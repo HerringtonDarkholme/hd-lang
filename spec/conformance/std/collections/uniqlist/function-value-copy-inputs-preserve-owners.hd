@@ -1,7 +1,6 @@
 # test: Copy function-value inputs lend while callbacks retain their own owners
 # Functions: fn.type.values, fn.capture.copies; References: ref.copy.structure.
 use std.meta.inline
-use std.collections.UniqList
 use std.ops.{Fn, Tuple}
 use std.url.Url
 use std.testing.assert_equal
@@ -19,7 +18,7 @@ struct Handler:
 
 struct OwnedPacket:
     owner: *i32
-    values: UniqList[usize]
+    values: List[usize]
 
 impl !Copy for OwnedPacket
 
@@ -31,11 +30,11 @@ fn invoke[A < ?Copy, B < ?Copy](callback: fn(A) -> B, value: A) -> B:
 fn invoke_spread[Args < ?Copy & Tuple, O < ?Copy](callback: Fn[Args, O, $()], value: Args) -> O:
     callback(value...)
 
-fn own_append(mut values: UniqList[usize], extra: usize) -> UniqList[usize]:
+fn own_append(mut values: List[usize], extra: usize) -> List[usize]:
     values.push(extra)
     values
 
-fn own_append_labeled(mut values: UniqList[usize], label: string) -> UniqList[usize]:
+fn own_append_labeled(mut values: List[usize], label: string) -> List[usize]:
     values.push(label.len())
     values
 
@@ -66,7 +65,7 @@ fn message_size(value: Message) -> usize:
 fn owned_size(value: OwnedPacket) -> usize:
     usize(*value.owner) + value.values.len()
 
-fn owned_take(value: OwnedPacket) -> UniqList[usize]:
+fn owned_take(value: OwnedPacket) -> List[usize]:
     value.values
 
 fn owned_reference(value: OwnedPacket, fallback: &i32) -> &i32:
@@ -140,13 +139,13 @@ pub fn main() -> void:
         reason="a callback snapshot survives writes through a captured alias",
     )
     assert_equal(source[0], "new", reason="the captured writer still changes its source")
-    let mut unique: UniqList[usize] = UniqList::new()
+    let mut unique: List[usize] = List::new()
     unique.push(3)
     let mut moved = invoke(identity, unique)
     moved.push(5)
     assert_equal(moved.len(), 2, reason="noncopy input and result transfer their single owner")
     pointer := box(+9)
-    let mut values: UniqList[usize] = UniqList::new()
+    let mut values: List[usize] = List::new()
     values.push(1)
     owned := OwnedPacket { owner: pointer, values: values }
     assert_equal(
@@ -154,13 +153,13 @@ pub fn main() -> void:
         10,
         reason="noncopy records transfer their owned fields",
     )
-    let mut transferred: UniqList[usize] = UniqList::new()
+    let mut transferred: List[usize] = List::new()
     transferred.push(2)
     resource_packet := OwnedPacket { owner: box(+4), values: transferred }
     let mut taken = invoke(owned_take, resource_packet)
     taken.push(8)
     assert_equal(taken.len(), 2, reason="a noncopy record field moves into the callback result")
-    let mut spread_values: UniqList[usize] = UniqList::new()
+    let mut spread_values: List[usize] = List::new()
     spread_values.push(3)
     let mut spread_result = invoke_spread(own_append, (spread_values, 7))
     spread_result.push(11)
@@ -180,7 +179,7 @@ pub fn main() -> void:
     fallback := box(+17)
     reference := invoke_reference(
         owned_reference,
-        OwnedPacket { owner: box(+17), values: UniqList::new() },
+        OwnedPacket { owner: box(+17), values: List::new() },
         fallback,
     )
     assert_equal(

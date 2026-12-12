@@ -1,7 +1,6 @@
-# test: a UniqMap lends, iterates, collects, and moves non-copyable values
+# test: a Map lends, iterates, collects, and moves non-copyable values
 # expect: test
-# Spec std/collections UniqMap: std-collections.uniq-map.get-or-insert, std-collections.uniq-map.into-iter.
-use std.collections.{UniqList, UniqMap}
+# Spec std/collections Map: std-collections.uniq-map.get-or-insert, std-collections.uniq-map.into-iter.
 use std.iter.Iterable
 
 struct Parcel:
@@ -18,7 +17,7 @@ tests:
     use std.testing.assert_equal
 
     it("moves values into and out of a unique map"):
-        let mut parcels = UniqMap::[string, Parcel].new()
+        let mut parcels = Map::[string, Parcel].new()
         assert_equal(parcels.is_empty(), true, reason="a new map is empty")
         assert_equal(
             label(parcels.insert("tea", Parcel { label: "first" })),
@@ -52,7 +51,7 @@ tests:
         assert_equal(parcels.contains_key("tea"), true, reason="the reused key is present")
 
     it("rehashes move-only values and clear drops them"):
-        let mut parcels = UniqMap::[usize, Parcel].new()
+        let mut parcels = Map::[usize, Parcel].new()
         let index: usize = 0
         while index < 40:
             _ := parcels.insert(index, Parcel { label: "$index" })
@@ -65,13 +64,13 @@ tests:
         assert_equal(parcels.contains_key(20), false, reason="a cleared key is absent")
 
     it("copies get results only for copyable values"):
-        let mut values = UniqMap::[string, i32].new()
+        let mut values = Map::[string, i32].new()
         _ := values.insert("tea", +3)
         assert_equal(values.get("tea"), .Some(+3), reason="get copies the stored value")
         assert_equal(values.get("cake"), .None, reason="get returns none for an absent key")
 
     it("lends values and counts through get_or_insert"):
-        let mut counts = UniqMap::[string, i32].new()
+        let mut counts = Map::[string, i32].new()
         for word in ["tea", "cake", "tea"]:
             *counts.get_or_insert(word, 0) += 1
         assert_equal(
@@ -93,10 +92,10 @@ tests:
         assert_equal(keys, 2, reason="keys borrows and yields every key")
 
     it("collects and consumes non-copyable values"):
-        let mut entries = UniqList::[(string, Parcel)].new()
+        let mut entries = List::[(string, Parcel)].new()
         entries.push(("tea", Parcel { label: "green" }))
         entries.push(("cake", Parcel { label: "sponge" }))
-        let parcels: UniqMap[string, Parcel] = Iterable::[(string, Parcel)]::into_iter(entries)
+        let parcels: Map[string, Parcel] = Iterable::[(string, Parcel)]::into_iter(entries)
             .collect()
         let seen = 0
         for (key, parcel) in parcels:

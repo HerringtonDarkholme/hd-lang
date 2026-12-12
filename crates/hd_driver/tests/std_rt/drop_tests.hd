@@ -4,7 +4,7 @@
 use std.meta.inline
 use std.rt.Drop
 use std.rt.cycle.marking
-use std.collections.{UniqList, UniqListIntoIter, UniqMap}
+use std.collections.ListIntoIter
 use std.iter.Iterable
 use std.rt.memory.pages
 use std.rt.checked.released
@@ -62,20 +62,20 @@ fn release_enum() -> void:
     _ := Payload.Token(Token { kind: 1 })
 
 fn release_list() -> void:
-    let mut items = UniqList::[Token].new()
+    let mut items = List::[Token].new()
     items.push(Token { kind: 2 })
 
-fn take_list(items: UniqList[Token]) -> usize:
+fn take_list(items: List[Token]) -> usize:
     items.len()
 
 fn release_param() -> void:
-    let mut items = UniqList::[Token].new()
+    let mut items = List::[Token].new()
     items.push(Token { kind: 2 })
     items.push(Token { kind: 2 })
     _ := take_list(items)
 
 fn release_popped() -> void:
-    let mut items = UniqList::[Token].new()
+    let mut items = List::[Token].new()
     items.push(Token { kind: 2 })
     items.push(Token { kind: 2 })
     items.push(Token { kind: 2 })
@@ -128,7 +128,7 @@ fn slot_parameter(mut held: Held, early: bool) -> usize:
     held.id
 
 fn release_map() -> void:
-    let mut items = UniqMap::[usize, Token].new()
+    let mut items = Map::[usize, Token].new()
     for key in 0..20:
         _ := items.insert(key, Token { kind: 2 })
     _ := items.insert(3, Token { kind: 2 })
@@ -138,7 +138,7 @@ fn release_cursor[T < ?Copy](value: T) -> void:
     pass
 
 fn release_list_cursor(taken: usize) -> void:
-    let mut items = UniqList::[Token].new()
+    let mut items = List::[Token].new()
     for _ in 0..3:
         items.push(Token { kind: 2 })
     let mut cursor = Iterable::[Token]::into_iter(items)
@@ -147,7 +147,7 @@ fn release_list_cursor(taken: usize) -> void:
     release_cursor(cursor)
 
 fn release_map_cursor(taken: usize) -> void:
-    let mut items = UniqMap::[string, Token].new()
+    let mut items = Map::[string, Token].new()
     for index in 0..4:
         _ := items.insert("key-$index", Token { kind: 2 })
     _ := items.remove("key-1")
@@ -157,7 +157,7 @@ fn release_map_cursor(taken: usize) -> void:
     release_cursor(cursor)
 
 fn scalars(n: i32) -> usize:
-    let mut items = UniqList::[i32].new()
+    let mut items = List::[i32].new()
     for i in 0..n:
         items.push(i)
     items.len()
@@ -172,7 +172,7 @@ impl Drop for EmptyToken:
             empty_drops = empty_drops + 1
 
 fn release_empty_cursor(taken: usize) -> void:
-    let mut items = UniqList::[EmptyToken].with_capacity(4)
+    let mut items = List::[EmptyToken].with_capacity(4)
     for _ in 0..4:
         items.push(EmptyToken {})
     let mut cursor = Iterable::[EmptyToken]::into_iter(items)
@@ -192,7 +192,7 @@ impl Drop for CycleToken:
             cycle_drops = cycle_drops + 1
 
 struct CursorCycle:
-    cursor: UniqListIntoIter[*mut CursorCycle]?
+    cursor: ListIntoIter[*mut CursorCycle]?
 
 impl !Copy for CursorCycle
 
@@ -203,7 +203,7 @@ impl Drop for CursorCycle:
 
 fn release_cursor_cycle() -> void:
     node := box(CursorCycle { cursor: .None })
-    let mut items = UniqList::[*mut CursorCycle].new()
+    let mut items = List::[*mut CursorCycle].new()
     items.push(node)
     items.push(node)
     let mut cursor = Iterable::[*mut CursorCycle]::into_iter(items)
@@ -269,22 +269,22 @@ tests:
         release_enum()
         assert(enum_drops == 1, "an enum payload drops once: $enum_drops")
 
-    it("a UniqList element calls Drop exactly once"):
+    it("a List element calls Drop exactly once"):
         list_drops = 0
         release_list()
-        assert(list_drops == 1, "a UniqList element drops once: $list_drops")
+        assert(list_drops == 1, "a List element drops once: $list_drops")
 
-    it("a UniqList parameter drops each element once"):
+    it("a List parameter drops each element once"):
         list_drops = 0
         release_param()
         assert(list_drops == 2, "both elements drop once: $list_drops")
 
-    it("a UniqList drops what pop and truncate remove, then the rest"):
+    it("a List drops what pop and truncate remove, then the rest"):
         list_drops = 0
         release_popped()
         assert(list_drops == 3, "each element drops once: $list_drops")
 
-    it("a UniqMap drops each value once"):
+    it("a Map drops each value once"):
         list_drops = 0
         release_map()
         assert(list_drops == 21, "each value drops once: $list_drops")
@@ -301,7 +301,7 @@ tests:
             release_map_cursor(taken)
             assert(list_drops == 4, "removed, yielded and unyielded values drop once: $list_drops")
 
-    it("UniqLists of scalars free their rooms"):
+    it("Lists of scalars free their rooms"):
         _ := scalars(+8)
         start := pages()
         let total: usize = 0

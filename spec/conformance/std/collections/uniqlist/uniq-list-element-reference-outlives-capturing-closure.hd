@@ -1,9 +1,8 @@
 # test: an element reference keeps a captured unique list alive past the closure
 # expect: test
-# Spec std/collections UniqList: std-collections.uniq-list.get-ref.
-use std.collections.UniqList
+# Spec std/collections List: std-collections.uniq-list.get-ref.
 
-fn first_len(words: UniqList[string]) -> usize:
+fn first_len(words: List[string]) -> usize:
     count := fn() -> usize: words.len()
     first := words.get_ref(0)
     n := count()
@@ -16,7 +15,7 @@ tests:
     use std.testing.assert_equal
 
     it("reads the element after the closure's last use"):
-        let mut words = UniqList::[string].new()
+        let mut words = List::[string].new()
         words.push("alpha-" + "x".repeat(31))
         words.push("beta")
         assert_equal(first_len(words), 39, reason="37 bytes and two elements")

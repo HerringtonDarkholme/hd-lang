@@ -7,7 +7,6 @@
 # `kept`, a parameter moved after the await, keeps its flag in the
 # frame: the abandoned-frame destructor, and the cycle collector tracing a
 # started frame through it, skip its hook by that flag.
-use std.collections.UniqList
 use std.rt.Drop
 use std.time.{Clock, ms, sleep}
 
@@ -21,7 +20,7 @@ impl Drop for Item:
         self.name = "dropped"
 
 # subject
-fn wait!(kept: Item, bag: *mut UniqList[Item], ready: bool, early: bool) -> void $ Clock:
+fn wait!(kept: Item, bag: *mut List[Item], ready: bool, early: bool) -> void $ Clock:
     if ready:
         item := Item { name: "x" }
         if early:

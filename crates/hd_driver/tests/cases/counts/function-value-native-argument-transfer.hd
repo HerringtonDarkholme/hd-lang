@@ -2,7 +2,6 @@
 # @build: std checked
 # Native Drop ownership transfers once while thin reference counts are lent.
 use std.meta.inline
-use std.collections.UniqList
 use std.ops.{Fn, Tuple}
 use std.rt.Drop
 use std.testing.assert_equal
@@ -13,7 +12,7 @@ let cold_starts: usize = 0
 
 struct Resource:
     seen: *mut i32
-    owned: UniqList[usize]
+    owned: List[usize]
 
 impl !Copy for Resource
 
@@ -62,25 +61,25 @@ fn keep(value: Resource) -> Resource:
 
 fn plain_controls() -> void:
     seen := box(+0)
-    assert_equal(read(size, Resource { seen: seen, owned: UniqList::new() }), 0)
+    assert_equal(read(size, Resource { seen: seen, owned: List::new() }), 0)
     assert_equal(*seen, +1, reason="named callback releases its native owner once")
     inspect := fn(value: Resource) -> usize: value.owned.len()
-    assert_equal(read(inspect, Resource { seen: seen, owned: UniqList::new() }), 0)
+    assert_equal(read(inspect, Resource { seen: seen, owned: List::new() }), 0)
     assert_equal(*seen, +2, reason="closure callback releases its native owner once")
-    returned := identity(keep, Resource { seen: seen, owned: UniqList::new() })
+    returned := identity(keep, Resource { seen: seen, owned: List::new() })
     assert_equal(*seen, +2, reason="returning callback transfers the native Drop hook")
     assert_equal(returned.owned.len(), 0)
     assert_equal(*seen, +3, reason="the returned native owner drops at its last use")
-    assert_equal(read(ignore, Resource { seen: seen, owned: UniqList::new() }), 0)
+    assert_equal(read(ignore, Resource { seen: seen, owned: List::new() }), 0)
     assert_equal(*seen, +4, reason="an unused native input still runs its Drop hook")
     assert_equal(
-        read_conditional(conditional_size, .Live(Resource { seen: seen, owned: UniqList::new() })),
+        read_conditional(conditional_size, .Live(Resource { seen: seen, owned: List::new() })),
         0,
     )
     assert_equal(*seen, +5, reason="a live conditional native payload transfers once")
     assert_equal(read_conditional(conditional_size, .Empty), 0)
     assert_equal(*seen, +5, reason="an absent conditional payload has no Drop hook")
-    owner := box(Resource { seen: seen, owned: UniqList::new() })
+    owner := box(Resource { seen: seen, owned: List::new() })
     alias := owner
     assert_equal(read_boxed(boxed_size, owner), 0)
     assert_equal(
@@ -127,7 +126,7 @@ fn empty_controls() -> void:
     assert_equal(empty_drops, 2, reason="a literal callback drops its zero-leaf owner once")
     seen := box(+0)
     label := ["ke", "pt"].join("")
-    let mut owned: UniqList[usize] = UniqList::new()
+    let mut owned: List[usize] = List::new()
     owned.push(23)
     assert_equal(
         read_spread(
@@ -153,7 +152,7 @@ fn prepared_native(literal: bool, seen: *mut i32) -> Suspend[usize] $ Clock:
             cold_starts += 1
             sleep!(ms(1))
             value.owned.len()
-    let mut owned: UniqList[usize] = UniqList::new()
+    let mut owned: List[usize] = List::new()
     owned.push(23)
     constructor(Resource { seen: seen, owned: owned })
 

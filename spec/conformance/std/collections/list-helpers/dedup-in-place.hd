@@ -1,6 +1,5 @@
-# test: List and UniqList each expose one in-place dedup returning void
-# Spec std/collections List Helpers: std-collections.helper.dedup-in-place; UniqList: std-collections.uniq-list.dedup.
-use std.collections.UniqList
+# test: List and List each expose one in-place dedup returning void
+# Spec std/collections List Helpers: std-collections.helper.dedup-in-place; List: std-collections.uniq-list.dedup.
 
 struct Item:
     key: i32
@@ -49,11 +48,11 @@ tests:
 
     it("works through a void-returning mutable function value"):
         let dedup: fn(&mut List[string]) -> void = List::[string]::dedup
-        let unique_dedup: fn(&mut UniqList[string]) -> void = UniqList::[string]::dedup
+        let unique_dedup: fn(&mut List[string]) -> void = List::[string]::dedup
         let mut words = ["same", "same", "same"]
         assert_equal(dedup(&mut words), ())
         assert_equal(words, ["same"])
-        let mut unique = UniqList::[string].from_list(["same", "same", "next"])
+        let mut unique = List::[string].from_list(["same", "same", "next"])
         assert_equal(unique_dedup(&mut unique), ())
         assert_equal(unique.to_list(), ["same", "next"])
 

@@ -1,5 +1,4 @@
 use std.meta.cold
-use std.collections.UniqList
 use std.testing.assert_equal
 
 struct Named:
@@ -26,7 +25,7 @@ fn read(value: &string) -> usize:
     value.len()
 
 @cold
-fn unique(value: UniqList[i32]) -> UniqList[i32]:
+fn unique(value: List[i32]) -> List[i32]:
     value
 
 pub fn main() -> void:
@@ -43,7 +42,7 @@ pub fn main() -> void:
     assert_equal(keep(shared)().text, "held7")
     assert_equal(keep(+7)(), 7)
     assert_equal(shared.text, "held7")
-    let mut items = UniqList::[i32].new()
+    let mut items = List::[i32].new()
     items.push(7)
     moved := unique(same(items))
     assert_equal(moved.len(), 1)

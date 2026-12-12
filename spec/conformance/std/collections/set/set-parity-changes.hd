@@ -1,6 +1,6 @@
 # test: set changes preserve snapshots, insertion order and duplicate keys
 # Spec: std-collections.set.clear.value, std-collections.set.retain.ordered, std-collections.set.extend.iterable.
-use std.collections.{Set, UniqList}
+use std.collections.Set
 use std.testing.assert_equal
 
 pub fn main() -> void:
@@ -16,7 +16,7 @@ pub fn main() -> void:
     assert_equal(visited, ["a", "bb", "ccc"])
     assert_equal(values.into_iter().collect::[List[string]](), ["a", "ccc"])
     assert_equal(saved.into_iter().collect::[List[string]](), ["a", "bb", "ccc"])
-    let mut extra: UniqList[string] = UniqList::new()
+    let mut extra: List[string] = List::new()
     extra.push("ccc")
     extra.push("last")
     values.extend(extra)
@@ -33,7 +33,7 @@ pub fn main() -> void:
     assert_equal(calls, 0)
 
     values.extend(["first", "second", "third"])
-    let mut positions: UniqList[usize] = UniqList::new()
+    let mut positions: List[usize] = List::new()
     linear := fn(_value: &string) -> bool:
         positions.push(positions.len())
         positions.len() <= 2

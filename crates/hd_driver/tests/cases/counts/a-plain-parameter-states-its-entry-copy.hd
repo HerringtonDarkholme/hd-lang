@@ -6,7 +6,6 @@
 # An owning call copies a live input; a returned-argument field read borrows its source.
 # Capture loading is separate from the creator's argument transfer.
 use std.meta.cold
-use std.collections.UniqList
 
 struct Named:
     text: string
@@ -32,7 +31,7 @@ fn read(value: &string) -> usize:
     value.len()
 
 @cold
-fn unique(value: UniqList[i32]) -> UniqList[i32]:
+fn unique(value: List[i32]) -> List[i32]:
     value
 
 pub fn main() -> void $ Console:
@@ -48,7 +47,7 @@ pub fn main() -> void $ Console:
     println(keep(shared)().text)
     println(keep(+7)())
     println(shared.text)
-    let mut items = UniqList::[i32].new()
+    let mut items = List::[i32].new()
     items.push(7)
     println(unique(items).len())
     println(original)

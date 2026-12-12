@@ -4,7 +4,6 @@
 # expect-stdout: 8 2 1
 # expect-stdout: 2 5 4 true
 # expect-stdout: 0
-use std.collections.UniqList
 use std.meta.Wire
 
 fn run[T < ?Copy & Wire](code: fn() -> T + Wire) -> T:
@@ -13,19 +12,19 @@ fn run[T < ?Copy & Wire](code: fn() -> T + Wire) -> T:
 fn skip(code: fn() -> usize + Wire) -> usize:
     0
 
-fn names(n: usize) -> UniqList[string]:
-    let mut out: UniqList[string] = UniqList::new()
+fn names(n: usize) -> List[string]:
+    let mut out: List[string] = List::new()
     for i in 0..n:
         out.push("n".repeat(i + 1))
     out
 
 struct Bag:
-    items: UniqList[string]
+    items: List[string]
     n: usize
 
 pub fn main() -> void $ Console:
     list := names(2)
-    moved := run(fn() -> UniqList[string]: list)
+    moved := run(fn() -> List[string]: list)
     read_only := names(3)
     count := run(fn() -> usize: read_only.len())
     println("${moved.len()} $count")
@@ -35,15 +34,15 @@ pub fn main() -> void $ Console:
     back := run(fn() -> Bag: other)
     println("$total ${back.items.len()} ${back.n}")
     pair := (names(2), 5)
-    let (items, k) = run(fn() -> (UniqList[string], i32): pair)
-    let maybe: UniqList[string]? = .Some(names(4))
+    let (items, k) = run(fn() -> (List[string], i32): pair)
+    let maybe: List[string]? = .Some(names(4))
     size := run(fn() -> usize:
         match &maybe:
             .Some(found) => found.len()
             .None => 0
     )
-    let kept: UniqList[string]? = .Some(names(1))
-    taken := run(fn() -> UniqList[string]?: kept)
+    let kept: List[string]? = .Some(names(1))
+    taken := run(fn() -> List[string]?: kept)
     println("${items.len()} $k $size ${taken.is_some()}")
     words := names(3)
     none := skip(fn() -> usize: words.len())

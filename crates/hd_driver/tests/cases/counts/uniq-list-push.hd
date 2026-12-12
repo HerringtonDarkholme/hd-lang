@@ -1,13 +1,12 @@
 # @dump: counts
 # @build: v8 release
-# expected: moving a Conn into UniqList.push has no count or uniqueness check.
-use std.collections.UniqList
+# expected: moving a Conn into List.push has no count or uniqueness check.
 
 struct Conn:
     qty: usize
 
 impl !Copy for Conn
 
-fn add(pool: &mut UniqList[Conn], conn: Conn) -> void:
+fn add(pool: &mut List[Conn], conn: Conn) -> void:
     pool.push(conn)
     #^^^^^^^^^^^^^^

@@ -1,7 +1,6 @@
 # Dyn calls hand off owned values and clean up values their targets only borrow.
 # The conformance runner adds this module to std so it can implement Drop.
 use std.rt.Drop
-use std.collections.UniqList
 
 let drops: usize = 0
 
@@ -18,7 +17,7 @@ trait Measure < ?Copy:
     fn amount(&self) -> usize
 
 struct Owner:
-    tokens: UniqList[Token]
+    tokens: List[Token]
 
 impl !Copy for Owner
 
@@ -27,7 +26,7 @@ impl Measure for Owner:
         self.tokens.get_ref(0).expect("the owned token").id
 
 fn make(id: usize) -> Owner:
-    let mut tokens = UniqList::[Token].new()
+    let mut tokens = List::[Token].new()
     tokens.push(Token { id: id })
     Owner { tokens: tokens }
 

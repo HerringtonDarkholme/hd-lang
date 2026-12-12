@@ -1,7 +1,6 @@
-# test: four threads lock a top-level Mutex of a struct and a lent Mutex of a UniqList, and no write is lost
+# test: four threads lock a top-level Mutex of a struct and a lent Mutex of a List, and no write is lost
 # Spec std/sync: std-sync.mutex.lock, std-sync.mutex.lock.order, std-sync.mutex.send, std-sync.mutex.holds. Spec lang/07 Crossing Closures: fn.crossing.global.send.
 # expect-stdout: hits 20000 peak 4999 kept 20
-use std.collections.UniqList
 use std.sync.Mutex
 use std.thread.{Scope, scope}
 
@@ -19,13 +18,13 @@ fn visit(size: u32) -> u64:
         t.hits
     )
 
-fn run(id: u32, seen: &Mutex[UniqList[u32]]) -> void:
+fn run(id: u32, seen: &Mutex[List[u32]]) -> void:
     for i in 0..5000u32:
         _ := visit(i)
         if i % 1000 == 0:
-            seen.lock(fn(pages: &mut UniqList[u32]) -> void: pages.push(id * 10000 + i))
+            seen.lock(fn(pages: &mut List[u32]) -> void: pages.push(id * 10000 + i))
 
-fn work(seen: &Mutex[UniqList[u32]]) -> void:
+fn work(seen: &Mutex[List[u32]]) -> void:
     scope(fn(s: &mut Scope) -> void:
         first := s.spawn(fn() -> void: run(0, seen))
         second := s.spawn(fn() -> void: run(1, seen))
@@ -38,7 +37,7 @@ fn work(seen: &Mutex[UniqList[u32]]) -> void:
     )
 
 pub fn main() -> void $ Console:
-    seen := Mutex::new(UniqList::[u32]::new())
+    seen := Mutex::new(List::[u32]::new())
     work(&seen)
     hits := TOTALS.lock(fn(t: &mut Totals) -> u64: t.hits)
     peak := TOTALS.lock(fn(t: &mut Totals) -> u32: t.peak)

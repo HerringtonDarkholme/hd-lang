@@ -3,7 +3,6 @@
 # Spec std/iter Iterator Adapters: std-iter.adapter.fold.fn-mut, std-iter.adapter.any.fn-mut, std-iter.adapter.all.fn-mut, std-iter.adapter.find.fn-mut.
 # Spec std/iter List And Optional Map: std-iter.option.map.fn-mut.
 # expect: test
-use std.collections.{UniqList, UniqMap}
 use std.ops.FnMut
 
 fn generic_any[F < ?Copy & FnMut(&i32) -> bool](values: &List[i32], predicate: F) -> bool:
@@ -179,7 +178,7 @@ tests:
         assert_equal(calls, 14)
 
     it("unique collection visitors accept mutable captures"):
-        let mut values = UniqList::[i32].from_list([+3, 1, 2])
+        let mut values = List::[i32].from_list([+3, 1, 2])
         let calls = 0
         assert(
             values.any(fn(value: &i32) -> bool:
@@ -217,7 +216,7 @@ tests:
         )
         assert_equal(key_calls, 2)
         assert_equal(values[0], +3)
-        let mut owned = UniqMap::[string, i32].new()
+        let mut owned = Map::[string, i32].new()
         _ := owned.insert("a", +1)
         _ := owned.insert("b", +2)
         let visited = 0
@@ -276,6 +275,6 @@ tests:
         assert_equal(calls, 1)
 
     it("generic optional mapping moves a noncopyable payload"):
-        owner := UniqList::[i32].from_list([+1, 2, 3])
-        let present: UniqList[i32]? = .Some(owner)
-        assert_equal(present.map(fn(value: UniqList[i32]) -> usize: value.len()), .Some(3))
+        owner := List::[i32].from_list([+1, 2, 3])
+        let present: List[i32]? = .Some(owner)
+        assert_equal(present.map(fn(value: List[i32]) -> usize: value.len()), .Some(3))

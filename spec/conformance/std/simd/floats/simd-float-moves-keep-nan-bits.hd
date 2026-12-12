@@ -7,7 +7,6 @@
 # expect-stdout: 4286578689
 # expect-stdout: 4286578689
 # expect-stdout: 4286578689
-use std.collections.UniqList
 use std.simd.{Mask, Simd}
 
 pub fn main() -> void $ Console:
@@ -19,7 +18,7 @@ pub fn main() -> void $ Console:
     let (low, _) = v.interleave(v)
     println(low.lane(1).to_bits())
     println(v.bitcast::[u32, 4]().lane(0))
-    let mut items = UniqList::[f32]::filled(4, 0.0)
+    let mut items = List::[f32]::filled(4, 0.0)
     v.store(&mut items, 0)
     println(Simd::[f32, 4]::load(&items, 0).lane(0).to_bits())
     println(v.with_lane(1, odd).lane(1).to_bits())

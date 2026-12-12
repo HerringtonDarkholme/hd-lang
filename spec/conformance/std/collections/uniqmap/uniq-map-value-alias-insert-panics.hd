@@ -1,9 +1,8 @@
 # test: inserting a new key through a box alias while a value reference into the unique map behind it is live panics borrow-conflict, as the reference holds the map's object
 # std Collections: std-collections.uniq-map.pinned-insert; Spec 13 Conflicts Through Aliases: ref.excl.alias.loan.
-use std.collections.UniqMap
 
 struct Stock:
-    counts: UniqMap[string, i32]
+    counts: Map[string, i32]
 
 fn add(apples: &mut i32, alias: *mut Stock) -> void:
     _ := alias.counts.insert("pear", 1) # panic: borrow-conflict
@@ -11,7 +10,7 @@ fn add(apples: &mut i32, alias: *mut Stock) -> void:
 
 tests:
     it("the value reference pins the unique map"):
-        stock := box(Stock { counts: UniqMap::[string, i32].new() })
+        stock := box(Stock { counts: Map::[string, i32].new() })
         _ := stock.counts.insert("apple", 3)
         alias := stock
         match stock.counts.get_mut("apple"):

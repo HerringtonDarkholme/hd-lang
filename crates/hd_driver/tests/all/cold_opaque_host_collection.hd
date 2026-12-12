@@ -1,13 +1,12 @@
 # module.boundary.codec; fn.suspension.hold: the opaque payload moves into
 # the cold leaf before the caller changes its own list and suspends.
-use std.collections.UniqList
 use std.encoding.{Serialize, Serializer}
 use std.task.block_on
 use std.testing.assert_equal
 
 pub struct Payload:
     values: List[string]
-    owner: UniqList[usize]
+    owner: List[usize]
 
 impl Serialize for Payload:
     fn serialize[W < ?Copy & Serializer](&self, out: &mut W) -> Result[void, W::Error]:
@@ -24,7 +23,7 @@ fn values!() -> (u32, u32, u32) $ Child:
     let child: &dyn Child = $.use(Child)
     inherited := child.parent!("initial", ["one"])
     let mut values = ["one"]
-    let mut owner = UniqList::new()
+    let mut owner = List::new()
     owner.push(9)
     payload := Payload { values: values, owner: owner }
     waiting := child.child("pending${inherited}", payload)

@@ -4,7 +4,6 @@
 # expect-stdout: a1 t b2 t3
 # expect-stdout: 1
 # expect-stdout: q7
-use std.collections.UniqList
 
 pub trait Tick:
     fn tick!(&mut self, note: string) -> void
@@ -16,12 +15,12 @@ fn show!(s: string, r: string) -> string $ Tick:
     host_wait!()
     "${s} ${r}"
 
-fn eaten!(u: UniqList[i32]) -> usize $ Tick:
+fn eaten!(u: List[i32]) -> usize $ Tick:
     host_wait!()
     1
 
-fn numbers() -> UniqList[i32]:
-    let mut u = UniqList::[i32].new()
+fn numbers() -> List[i32]:
+    let mut u = List::[i32].new()
     u.push(1)
     u
 

@@ -10,7 +10,6 @@
 # result is compared bit for bit. A line names the first lane that
 # differs.
 use std.cmp.Ordering
-use std.collections.UniqList
 use std.simd.{FloatLane, IntLane, Mask, SignedLane, Simd}
 
 # The scalar side: each float type's own methods, apart from std.simd.
@@ -358,7 +357,7 @@ fn check[T < Scalar, N < const usize](name: string, seed: u64, rounds: usize) ->
         for f in lt:
             every = every && f
         t.holds("all", m.all() == every)
-        let mut stored = UniqList::[T]::filled(n + 2, T::zero())
+        let mut stored = List::[T]::filled(n + 2, T::zero())
         a.store(&mut stored, 1)
         t.lane("store and load", Simd::[T, N]::load(&stored, 1), xs, false)
         let mut changed = xs

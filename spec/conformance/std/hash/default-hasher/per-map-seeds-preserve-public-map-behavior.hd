@@ -1,7 +1,6 @@
 # test: separate map seeds preserve iteration, lookup, emptying, and reuse
 # expect: test
 # Spec std/hash: std-hash.map.order-independent, std-hash.map.seed-empty.
-use std.collections.UniqMap
 
 fn key(index: usize) -> string:
     "key-é-${index % 7}-$index"
@@ -12,7 +11,7 @@ fn fill_map(values: &mut Map[string, usize]) -> void:
         values[key(index)] = index
         index += 1
 
-fn fill_unique(values: &mut UniqMap[string, usize]) -> void:
+fn fill_unique(values: &mut Map[string, usize]) -> void:
     let index = 0
     while index < 80:
         _ := values.insert(key(index), index)
@@ -24,7 +23,7 @@ fn map_keys(values: Map[string, usize]) -> List[string]:
         keys.push(*name)
     keys
 
-fn unique_keys(values: &UniqMap[string, usize]) -> List[string]:
+fn unique_keys(values: &Map[string, usize]) -> List[string]:
     let mut keys: List[string] = []
     for name in values.keys():
         keys.push(name)
@@ -101,8 +100,8 @@ tests:
         assert_equal(first.get(key(0)), .Some(0), reason="drained map storage accepts keys again")
 
     it("independent unique maps keep the same public order"):
-        let mut first = UniqMap::[string, usize].new()
-        let mut second = UniqMap::[string, usize].new()
+        let mut first = Map::[string, usize].new()
+        let mut second = Map::[string, usize].new()
         fill_unique(&mut first)
         fill_unique(&mut second)
         assert_equal(
@@ -134,8 +133,8 @@ tests:
         assert_equal(first.get(key(79)), .Some(79), reason="a reinserted unique key is found")
 
     it("cleared and drained unique maps can be reused"):
-        let mut first = UniqMap::[string, usize].new()
-        let mut second = UniqMap::[string, usize].new()
+        let mut first = Map::[string, usize].new()
+        let mut second = Map::[string, usize].new()
         fill_unique(&mut first)
         fill_unique(&mut second)
         first.clear()

@@ -1,5 +1,4 @@
 # test: optional lazy methods preserve payloads and call callbacks only when needed
-use std.collections.UniqList
 
 fn port(value: i32?) -> i32:
     value.filter(fn(port: &i32) -> bool: *port > 0).unwrap_or_else(fn() -> i32: 8080)
@@ -51,11 +50,11 @@ tests:
         assert_equal(calls, 1)
 
     it("filter and unwrap move a payload that is not copied"):
-        let mut payload = UniqList::[i32].new()
+        let mut payload = List::[i32].new()
         payload.push(9)
-        let present: UniqList[i32]? = .Some(payload)
-        kept := present.filter(fn(value: &UniqList[i32]) -> bool: value.len() == 1).unwrap()
+        let present: List[i32]? = .Some(payload)
+        kept := present.filter(fn(value: &List[i32]) -> bool: value.len() == 1).unwrap()
         assert_equal(kept[0], 9)
-        let absent: UniqList[i32]? = .None
-        empty := absent.unwrap_or_else(fn() -> UniqList[i32]: UniqList::[i32].new())
+        let absent: List[i32]? = .None
+        empty := absent.unwrap_or_else(fn() -> List[i32]: List::[i32].new())
         assert_equal(empty.len(), 0)

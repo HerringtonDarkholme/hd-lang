@@ -1,38 +1,37 @@
-# A UniqList and a UniqMap cross a package host through traits
+# A List and a Map cross a package host through traits
 # (module.boundary.sequence, module.boundary.map-traits): bytes, numbers,
 # strings, lists of lists and a map of lists, out as arguments and back in
 # as results.
-use std.collections.{UniqList, UniqMap}
 
 @host
 pub trait Surface:
-    fn bytes(&self, data: UniqList[u8]) -> UniqList[u8]
-    fn numbers(&self, data: UniqList[i64]) -> UniqList[i64]
-    fn words(&self, data: UniqList[string]) -> UniqList[string]
-    fn nested(&self, data: UniqList[UniqList[i32]]) -> UniqList[UniqList[i32]]
-    fn table(&self, data: UniqMap[string, UniqList[i32]]) -> UniqMap[string, UniqList[i32]]
+    fn bytes(&self, data: List[u8]) -> List[u8]
+    fn numbers(&self, data: List[i64]) -> List[i64]
+    fn words(&self, data: List[string]) -> List[string]
+    fn nested(&self, data: List[List[i32]]) -> List[List[i32]]
+    fn table(&self, data: Map[string, List[i32]]) -> Map[string, List[i32]]
 
 pub fn main() -> void $ Surface + Console:
     s := $.use(Surface)
-    let b: UniqList[u8] = [1, 2, 3]
+    let b: List[u8] = [1, 2, 3]
     rb := s.bytes(b)
     println("bytes ${rb.len()} ${rb[0]} ${rb[rb.len() - 1]}")
-    let n: UniqList[i64] = [-5, 7000000000]
+    let n: List[i64] = [-5, 7000000000]
     rn := s.numbers(n)
     println("numbers ${rn.len()} ${rn[0]} ${rn[1]}")
-    let w: UniqList[string] = ["a", "bé"]
+    let w: List[string] = ["a", "bé"]
     rw := s.words(w)
     println("words ${rw.len()} ${rw[0]} ${rw[1]}")
-    let inner: UniqList[i32] = [1, 2]
-    let other: UniqList[i32] = []
-    let nest: UniqList[UniqList[i32]] = [inner, other]
+    let inner: List[i32] = [1, 2]
+    let other: List[i32] = []
+    let nest: List[List[i32]] = [inner, other]
     rnest := s.nested(nest)
     a := rnest.get_ref(0).unwrap().len()
     c := rnest.get_ref(1).unwrap().len()
     d := rnest.get_ref(2).unwrap().get_ref(0).unwrap()
     println("nested ${rnest.len()} $a $c $d")
-    let firsts: UniqList[i32] = [4]
-    let m: UniqMap[string, UniqList[i32]] = { "x": firsts }
+    let firsts: List[i32] = [4]
+    let m: Map[string, List[i32]] = { "x": firsts }
     rm := s.table(m)
     x := rm.get_ref("x").unwrap().len()
     y := rm.get_ref("y").unwrap().get_ref(0).unwrap()

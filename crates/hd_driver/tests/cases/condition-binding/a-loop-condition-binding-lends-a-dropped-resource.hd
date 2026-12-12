@@ -6,7 +6,6 @@
 # parameter runs the hook. Each handle drops once; the last test's
 # `.None` drops nothing. (A `std` build, which `Drop` needs, did not
 # fail before the fix; the plain cases beside this one did.)
-use std.collections.UniqList
 use std.rt.Drop
 
 let drops: usize = 0
@@ -24,7 +23,7 @@ fn close(handle: Handle) -> usize:
     handle.id
 
 pub fn main() -> void $ Console:
-    let mut handles: UniqList[Handle] = UniqList::new()
+    let mut handles: List[Handle] = List::new()
     handles.push(Handle { id: 1 })
     handles.push(Handle { id: 2 })
     while (next := handles.pop()).is_some():

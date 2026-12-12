@@ -2,7 +2,6 @@
 # This module joins std because only std may implement its runtime trait.
 use std.rt.Drop
 use std.meta.inline
-use std.collections.UniqList
 
 let drops: usize = 0
 let empty_drops: usize = 0
@@ -326,9 +325,9 @@ fn wrapped_payload(id: usize) -> void:
     _ := identity(WrapChoice.Value(Wrapped(Token { id: id })))
 
 # `Wrapped` holds a `!Copy` base, so it moves (`types.newtype.holds`)
-# and its elements go in a `UniqList`.
+# and its elements go in a `List`.
 fn wrapped_elements(id: usize) -> usize:
-    let mut items = UniqList::[Wrapped].new()
+    let mut items = List::[Wrapped].new()
     items.push(Wrapped(Token { id: id }))
     items.push(Wrapped(Token { id: id + 1 }))
     identity(items).len()

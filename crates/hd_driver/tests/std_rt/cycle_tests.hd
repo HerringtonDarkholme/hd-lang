@@ -3,7 +3,6 @@
 # since a collection frees each cycle once the candidate buffer is full.
 # Only std may read the heap's size, so the conformance runner adds this
 # file to std as `std.rt_tests.cycle_tests`, as it does count_tests.hd.
-use std.collections.UniqList
 use std.rt.alloc.{alloc, block_size, free_block, metadata}
 use std.rt.cycle.{adopt, collect, detach, due, keep, opaque, pending, suspect}
 use std.rt.memory.{load_u32, pages, store_u32}
@@ -38,12 +37,12 @@ fn ring(round: i32) -> i32:
 # which take part only through their holders (§23.28).
 struct Knot:
     name: string
-    links: UniqList[*mut Knot]
+    links: List[*mut Knot]
 
 impl !Copy for Knot
 
 fn knot(name: string) -> *mut Knot:
-    box(Knot { name: name, links: UniqList::[*mut Knot].new() })
+    box(Knot { name: name, links: List::[*mut Knot].new() })
 
 fn knot_ring(round: i32) -> usize:
     a := knot("a $round")

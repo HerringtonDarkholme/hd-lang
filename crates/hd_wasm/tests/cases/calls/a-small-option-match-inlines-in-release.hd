@@ -4,20 +4,19 @@
 # per read or per iteration (issue: a loop reloads an unchanged struct
 # field read through a reference on every iteration)
 # A pure small match fits the size estimate, including its real branches.
-use std.collections.UniqList
 
 fn pick(value: f64?, fallback: f64) -> f64:
     match value:
         .Some(v) => v
         .None => fallback
 
-fn user_sum(xs: &UniqList[f64]) -> f64:
+fn user_sum(xs: &List[f64]) -> f64:
     let total = 0.0
     for i in 0..xs.len():
         total += pick(xs.get(i), 0.0)
     total
 
-fn std_sum(xs: &UniqList[f64]) -> f64:
+fn std_sum(xs: &List[f64]) -> f64:
     let total = 0.0
     for i in 0..xs.len():
         total += xs.get(i).unwrap_or(0.0)

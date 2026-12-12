@@ -1,6 +1,6 @@
 # @dump: stdout wat
 # @build: release | release checked
-# @helper: std/collections.uniq_list/impl[T < Copy] UniqList[T].to_list
+# @helper: std/collections.uniq_list/impl[T < Copy] List[T].to_list
 # @helper: std/collections.list/impl[T] List[T].map
 # @helper: std/collections.list/impl[T] List[T].take
 # @helper: std/collections.list/impl[T] List[T].reversed
@@ -11,7 +11,6 @@
 # @helper: std/collections.map/impl[K < Eq & Hash, V] Map[K, V] #2.entries
 # @helper: std/collections.view/impl[T] ListView[T].to_list
 # Exact reservations preserve values, aliases, view snapshots and callback order.
-use std.collections.UniqList
 use std.meta.inline
 
 @inline(.Never)
@@ -47,7 +46,7 @@ pub fn main() -> void $ Console:
     println("chunks ${debug(pieces[0].to_list())} ${debug(pieces[1].to_list())}")
     println("windows ${debug(windows[0].to_list())} ${debug(windows[1].to_list())}")
     println("view ${debug(view.to_list())}")
-    let mut unique = UniqList::[i32].with_capacity(3)
+    let mut unique = List::[i32].with_capacity(3)
     for value in snapshot:
         unique.push(value)
     println("unique ${debug(unique.to_list())}")

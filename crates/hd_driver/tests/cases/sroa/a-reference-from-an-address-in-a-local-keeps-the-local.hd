@@ -9,7 +9,6 @@
 # memory with 0xDE, so an early drop prints 3739147998 (as `field`,
 # `field_mut`, `nested` and `nested_mut` did before this case's commit).
 # Each form is its own function, never inlined into `main`.
-use std.collections.UniqList
 use std.meta.inline
 use std.rt.memory.{Buffer, Ptr, address_of, size_of}
 
@@ -84,24 +83,24 @@ fn own_storage() -> usize:
     *len
 
 # The conformance case lane 277 reduced: an element reference of a
-# sorted `UniqList` of `UniqList`s.
+# sorted `List` of `List`s.
 @inline(.Never)
 fn nested() -> usize:
-    let mut groups = UniqList::[UniqList[usize]].new()
-    groups.push(UniqList::[usize].from_list([3, 4, 5]))
-    groups.push(UniqList::[usize].from_list([1]))
-    groups.push(UniqList::[usize].from_list([2, 3]))
+    let mut groups = List::[List[usize]].new()
+    groups.push(List::[usize].from_list([3, 4, 5]))
+    groups.push(List::[usize].from_list([1]))
+    groups.push(List::[usize].from_list([2, 3]))
     groups.sort_by(
-        fn(left: &UniqList[usize], right: &UniqList[usize]) -> Ordering:
+        fn(left: &List[usize], right: &List[usize]) -> Ordering:
             left.len().cmp(&right.len())
     )
     groups.get_ref(2).expect("third group").len()
 
 @inline(.Never)
 fn nested_mut() -> usize:
-    let mut groups = UniqList::[UniqList[usize]].new()
-    groups.push(UniqList::[usize].from_list([3, 4, 5]))
-    groups.push(UniqList::[usize].from_list([1]))
+    let mut groups = List::[List[usize]].new()
+    groups.push(List::[usize].from_list([3, 4, 5]))
+    groups.push(List::[usize].from_list([1]))
     inner := groups.get_mut(0).expect("first group")
     inner.push(6)
     inner.len()

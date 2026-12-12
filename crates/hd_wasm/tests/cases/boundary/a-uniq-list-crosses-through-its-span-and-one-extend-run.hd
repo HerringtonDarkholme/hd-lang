@@ -2,17 +2,16 @@
 # @build: program
 # @profile: serde-vault
 # @helpers: hd:Vault/keep enc dec
-# expected: a `UniqList` crosses through traits, not its fields
+# expected: a `List` crosses through traits, not its fields
 # (module.boundary.sequence): its encoder reads `span_base()` and
 # `span_len()` and puts each element. Its decoder decodes the elements
 # into one room, wraps it in a `Run`, and builds the list with
 # `literal_with_capacity` and one `literal_extend_run`, which reserves
 # once and moves the elements in with one `memory.copy`.
-use std.collections.UniqList
 
 pub trait Vault:
-    fn keep(self, xs: UniqList[i64]) -> UniqList[i64]
+    fn keep(self, xs: List[i64]) -> List[i64]
 
 pub fn main() -> void $ Vault:
-    let xs: UniqList[i64] = [1, 2]
+    let xs: List[i64] = [1, 2]
     _ := $.use(Vault).keep(xs)

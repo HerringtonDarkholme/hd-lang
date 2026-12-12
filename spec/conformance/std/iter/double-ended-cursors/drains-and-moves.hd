@@ -1,5 +1,5 @@
 # test: reversing owned and borrowed drains preserves ownership and the original tail
-use std.collections.{UniqList, UniqListIntoIter}
+use std.collections.ListIntoIter
 use std.iter.{DoubleEndedIterator, ExactSizeIterator}
 
 struct Item:
@@ -8,22 +8,22 @@ impl !Copy for Item
 
 struct ZippedItem:
     id: i32
-    text: UniqList[string]
+    text: List[string]
 impl !Copy for ZippedItem
 
 fn zipped_item(id: i32) -> ZippedItem:
-    let mut text = UniqList::[string].new()
+    let mut text = List::[string].new()
     text.push("owned")
     ZippedItem { id: id, text: text }
 
-fn zipped_items(first: i32, second: i32) -> UniqList[ZippedItem]:
-    let mut items = UniqList::[ZippedItem].new()
+fn zipped_items(first: i32, second: i32) -> List[ZippedItem]:
+    let mut items = List::[ZippedItem].new()
     items.push(zipped_item(first))
     items.push(zipped_item(second))
     items
 
 struct SharedZippedCursor:
-    inner: *mut UniqListIntoIter[ZippedItem]
+    inner: *mut ListIntoIter[ZippedItem]
 
 impl Iterator[ZippedItem] for SharedZippedCursor:
     fn next(&mut self) -> ZippedItem?:
@@ -57,7 +57,7 @@ tests:
         assert_equal(list, [+0, 5])
 
     it("partial unique drain moves each item and restores only the unselected tail"):
-        let mut list = UniqList::[Item].new()
+        let mut list = List::[Item].new()
         for id in +0..6:
             list.push(Item { id: id })
         let mut drain = list.drain(1..5)
@@ -75,7 +75,7 @@ tests:
         assert_equal(consumed.next().is_none(), true)
 
     it("reversed noncopy cursors propagate through adapters"):
-        let mut list = UniqList::[Item].new()
+        let mut list = List::[Item].new()
         list.push(Item { id: +1 })
         list.push(Item { id: +2 })
         list.push(Item { id: +3 })
@@ -87,7 +87,7 @@ tests:
         assert_equal(ids, [+2, 1])
 
     it("zero sized unique items and dropped reversed drains preserve counts"):
-        let mut list = UniqList::[void].new()
+        let mut list = List::[void].new()
         list.push(())
         list.push(())
         list.push(())
@@ -97,11 +97,11 @@ tests:
         assert_equal(list.len(), 1)
 
     it("reverse zip moves noncopy pairs and drops an unpaired owned tail"):
-        let mut left = UniqList::[ZippedItem].new()
+        let mut left = List::[ZippedItem].new()
         left.push(zipped_item(+1))
         left.push(zipped_item(+2))
         left.push(zipped_item(+3))
-        let mut right = UniqList::[ZippedItem].new()
+        let mut right = List::[ZippedItem].new()
         right.push(zipped_item(+4))
         right.push(zipped_item(+5))
         let mut pairs = Iterable::[ZippedItem]::into_iter(left).zip(right)
@@ -129,8 +129,8 @@ tests:
         assert_equal(reversed, [+4, 3, 2, 1])
         source := zipped_items(+1, +2)
         flattened := Iterable::[ZippedItem]::into_iter(source)
-            .flat_map(fn(item: ZippedItem) -> UniqList[ZippedItem]:
-                let mut part = UniqList::[ZippedItem].new()
+            .flat_map(fn(item: ZippedItem) -> List[ZippedItem]:
+                let mut part = List::[ZippedItem].new()
                 part.push(item)
                 part
             )
@@ -142,8 +142,8 @@ tests:
     it("flat_map retains both partial noncopy inner cursors across mixed ends"):
         source := zipped_items(+1, +2)
         let mut flat = Iterable::[ZippedItem]::into_iter(source)
-            .flat_map(fn(item: ZippedItem) -> UniqList[ZippedItem]:
-                let mut part = UniqList::[ZippedItem].new()
+            .flat_map(fn(item: ZippedItem) -> List[ZippedItem]:
+                let mut part = List::[ZippedItem].new()
                 part.push(item)
                 part.push(zipped_item(+99))
                 part
@@ -156,7 +156,7 @@ tests:
         assert_equal(flat.next_back().is_none(), true)
 
     it("aliased counted cursors drop an unpaired owned value without asserting"):
-        let mut values = UniqList::[ZippedItem].new()
+        let mut values = List::[ZippedItem].new()
         values.push(zipped_item(+7))
         shared := box(Iterable::[ZippedItem]::into_iter(values))
         left := SharedZippedCursor { inner: shared }

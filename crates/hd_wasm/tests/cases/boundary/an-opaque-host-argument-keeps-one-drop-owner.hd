@@ -5,12 +5,11 @@
 # expected: the opaque encoder borrows a local-stack payload; no copied
 # Drop owner is made. The cold leaf takes the collection's existing count.
 use std.meta.inline
-use std.collections.UniqList
 use std.encoding.{Serialize, Serializer}
 
 pub struct Payload:
     values: List[string]
-    owner: UniqList[usize]
+    owner: List[usize]
 
 impl Serialize for Payload:
     fn serialize[W < ?Copy & Serializer](&self, out: &mut W) -> Result[void, W::Error]:
@@ -27,7 +26,7 @@ fn begin(sink: &dyn Sink, value: Payload) -> Suspend[usize]:
 
 pub fn main!() -> void $ Sink:
     sink := $.use(Sink)
-    let mut owner = UniqList::new()
+    let mut owner = List::new()
     owner.push(9)
     pending := begin(sink, Payload { values: ["one"], owner: owner })
     _ := pending!()

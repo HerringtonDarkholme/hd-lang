@@ -1,7 +1,7 @@
 # test: standard double ended roots share their front and back progress
 use std.num.Integer
 use std.iter.{DoubleEndedIterator, ExactSizeIterator}
-use std.collections.{Deque, UniqList}
+use std.collections.Deque
 
 fn reversed(text: string) -> string:
     text.chars().rev().collect()
@@ -104,7 +104,7 @@ tests:
         assert_equal(deque.into_iter().rev().collect::[List[i32]](), [+2, 1, 0])
 
     it("borrowed unique lists reverse references without copying elements"):
-        let mut values = UniqList::[string].new()
+        let mut values = List::[string].new()
         values.push("first")
         values.push("last")
         let mut cursor = values.iter()

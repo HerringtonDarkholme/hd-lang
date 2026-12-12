@@ -3,7 +3,6 @@
 # #1376: the common function-value ABI lends Copy arguments. Unknown calls
 # still write and may keep frame identities; owning targets take their own
 # counts through adapters or closure entry. Noncopy values still transfer.
-use std.collections.UniqList
 
 struct Handler:
     callback: fn(string) -> usize
@@ -33,7 +32,7 @@ fn duplicate(callback: fn(string, string) -> string, value: string) -> string:
     callback(value, value)
 
 fn moving(
-    callback: fn(UniqList[usize]) -> UniqList[usize],
-    value: UniqList[usize],
-) -> UniqList[usize]:
+    callback: fn(List[usize]) -> List[usize],
+    value: List[usize],
+) -> List[usize]:
     callback(value)

@@ -3,7 +3,6 @@
 # std may use a runtime module, so the conformance runner adds this file
 # to std as `std.rt_tests.thread_tests` (crates/hd_driver/tests/conformance.rs,
 # `STD_RT_TESTS`). A program that starts threads shares its heap with them.
-use std.collections.{UniqList, UniqMap}
 use std.core.{Eq, Hash}
 use std.meta.Send
 use std.rt.alloc.{alloc, block_of, free_block, metadata, block_bytes}
@@ -140,7 +139,7 @@ fn apart(text: &string, other: &string) -> bool:
     bytes_of(text) != bytes_of(other)
 
 # Where a map's first key's bytes are.
-fn first_key(entries: &UniqMap[string, string]) -> usize:
+fn first_key(entries: &Map[string, string]) -> usize:
     for key in entries.keys():
         return bytes_of(&key)
     0
@@ -587,11 +586,11 @@ tests:
         )
         assert(apart(&inner, &word))
 
-    it("unique copies the shared strings a UniqList and a UniqMap hold"):
+    it("unique copies the shared strings a List and a Map hold"):
         word := "ab".repeat(3)
-        let mut owned: UniqList[string] = UniqList::new()
+        let mut owned: List[string] = List::new()
         owned.push(word)
-        let mut keyed: UniqMap[string, string] = UniqMap::new()
+        let mut keyed: Map[string, string] = Map::new()
         keyed[word] = word
         unique(&mut owned)
         unique(&mut keyed)

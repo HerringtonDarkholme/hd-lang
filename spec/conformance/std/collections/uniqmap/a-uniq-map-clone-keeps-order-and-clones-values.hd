@@ -1,22 +1,21 @@
-# test: cloning a UniqMap keeps its entries and their order, and clones each value
+# test: cloning a Map keeps its entries and their order, and clones each value
 # expect-stdout: b 0 d 0
 # expect-stdout: b 1 d 0
 # expect-stdout: 2 true
-# Spec std/collections UniqMap: std-collections.uniq-map.clone.
-use std.collections.{UniqList, UniqMap}
+# Spec std/collections Map: std-collections.uniq-map.clone.
 
-fn show(map: &UniqMap[string, UniqList[i32]]) -> string:
+fn show(map: &Map[string, List[i32]]) -> string:
     let out = ""
     for (key, value) in map.iter():
         out = if out == "": "$key ${value.len()}" else: "$out $key ${value.len()}"
     out
 
 pub fn main() -> void $ Console:
-    let mut map = UniqMap::[string, UniqList[i32]].new()
-    _ := map.insert("a", UniqList::[i32].new())
-    _ := map.insert("b", UniqList::[i32].new())
+    let mut map = Map::[string, List[i32]].new()
+    _ := map.insert("a", List::[i32].new())
+    _ := map.insert("b", List::[i32].new())
     _ := map.remove("a")
-    _ := map.insert("d", UniqList::[i32].new())
+    _ := map.insert("d", List::[i32].new())
     let mut copy = map.clone()
     copy.get_mut("b").unwrap().push(1)
     println(show(&map))

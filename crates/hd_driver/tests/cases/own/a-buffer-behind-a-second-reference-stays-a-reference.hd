@@ -4,7 +4,7 @@
 # which is behind two references. A by-value receiver holding a
 # `std.rt.Drop` is taken only as fields of the one reference the caller
 # lends, so this one stays a reference and is never copied (the copy
-# verifier refuses a copy of a `Buffer`). `UniqMapIter.next` reads its
+# verifier refuses a copy of a `Buffer`). `MapIter.next` reads its
 # slots this way.
 use std.rt.memory.Buffer
 

@@ -1,16 +1,15 @@
 # test: boxed nodes linked through unique lists are collected
 # expect: test
-# Spec std/collections UniqList: std-collections.uniq-list.type, std-collections.uniq-list.push, std-collections.uniq-list.drop.
-use std.collections.UniqList
+# Spec std/collections List: std-collections.uniq-list.type, std-collections.uniq-list.push, std-collections.uniq-list.drop.
 
 struct Node:
     name: string
-    links: UniqList[*mut Node]
+    links: List[*mut Node]
 
 impl !Copy for Node
 
 fn node(name: string) -> *mut Node:
-    box(Node { name: name, links: UniqList::[*mut Node].new() })
+    box(Node { name: name, links: List::[*mut Node].new() })
 
 tests:
     use std.testing.assert_equal

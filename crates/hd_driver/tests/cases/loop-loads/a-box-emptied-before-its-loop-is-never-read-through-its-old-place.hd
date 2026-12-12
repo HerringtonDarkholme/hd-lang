@@ -5,11 +5,10 @@
 # holder moves on, a move in an outer loop, a copy through `&mut`, and
 # an inlined callee's parameter. A hoisted load reads through a local
 # that still holds the box, never through the emptied place.
-use std.collections.UniqList
 use std.meta.inline
 
 struct Table:
-    xs: UniqList[i64]
+    xs: List[i64]
 
 struct Holder:
     name: string
@@ -21,7 +20,7 @@ struct Outer:
 
 @inline(.Never)
 fn make(n: i64) -> Holder:
-    let mut xs: UniqList[i64] = UniqList.new()
+    let mut xs: List[i64] = List.new()
     for i in 0..n:
         xs.push(i * 3 + 1)
     Holder { name: "t$n", table: box(Table { xs: xs }) }

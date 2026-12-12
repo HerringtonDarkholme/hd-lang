@@ -1,8 +1,7 @@
 # expect-stdout: 2 3 2
-# test: a UniqMap literal inserts each entry in order, and a later equal key wins
+# test: a Map literal inserts each entry in order, and a later equal key wins
 # Spec std/collections uniq-map.literal.
-use std.collections.UniqMap
 
 pub fn main() -> void $ Console:
-    let map: UniqMap[string, i32] = { "a": 1, "b": 2, "a": 3 }
+    let map: Map[string, i32] = { "a": 1, "b": 2, "a": 3 }
     println("${map.len()} ${map["a"]} ${map["b"]}")

@@ -7,10 +7,9 @@
 # so `xs` keeps its frame slot and the loop reads its fields there. V8's
 # build of this loop is `a-mut-self-method-inlined-in-a-loop-keeps-its-
 # fields-in-locals`.
-use std.collections.UniqList
 
-fn build(n: i64) -> UniqList[i64]:
-    let mut xs: UniqList[i64] = UniqList::[i64].new()
+fn build(n: i64) -> List[i64]:
+    let mut xs: List[i64] = List::[i64].new()
     let mut i: i64 = 0
     while i < n:
         xs.push(i)

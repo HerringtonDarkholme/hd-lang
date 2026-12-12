@@ -1,16 +1,15 @@
-# test: cloning a UniqList clones each element in order into an independent list
+# test: cloning a List clones each element in order into an independent list
 # expect-stdout: 2 1
 # expect-stdout: 1 0
-# Spec std/collections UniqList: std-collections.uniq-list.clone.
-use std.collections.UniqList
+# Spec std/collections List: std-collections.uniq-list.clone.
 
 pub fn main() -> void $ Console:
-    let mut rows = UniqList::[UniqList[string]].new()
-    let mut row = UniqList::[string].new()
+    let mut rows = List::[List[string]].new()
+    let mut row = List::[string].new()
     row.push("a")
     rows.push(row)
     copy := rows.clone()
     rows[0].push("b")
     println("${rows[0].len()} ${copy[0].len()}")
-    empty := UniqList::[UniqList[string]].new()
+    empty := List::[List[string]].new()
     println("${copy.len()} ${empty.clone().len()}")

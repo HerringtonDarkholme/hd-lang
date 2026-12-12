@@ -1,17 +1,16 @@
 # test: appending from an alias's list while an element reference into it is live panics borrow-conflict, so it cannot move the elements
-use std.collections.UniqList
 
 struct Bag:
-    items: UniqList[string]
+    items: List[string]
 
 fn change(first: &mut string, alias: *mut Bag) -> void:
-    let mut destination = UniqList::[string].new()
+    let mut destination = List::[string].new()
     destination.append(&mut alias.items) # panic: borrow-conflict
     *first = "still live"
 
 tests:
     it("keeps a pinned element in its room"):
-        bag := box(Bag { items: UniqList::[string].new() })
+        bag := box(Bag { items: List::[string].new() })
         bag.items.push("original")
         alias := bag
         match bag.items.get_mut(0):

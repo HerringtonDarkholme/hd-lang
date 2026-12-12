@@ -4,9 +4,8 @@
 # `std.simd` on random integer lanes, each lane type at every lane count,
 # checked against a scalar oracle: plain code over a list of the lanes,
 # written apart from the reference bodies. Every offset and tail of a
-# `UniqList` is loaded and stored, and `Simd[u64, 64]` runs every
+# `List` is loaded and stored, and `Simd[u64, 64]` runs every
 # operation. A line names the first lane that differs.
-use std.collections.UniqList
 use std.simd.{IntLane, Mask, Simd}
 
 # SplitMix64: the same lanes on every run.
@@ -266,7 +265,7 @@ pub fn check[T < IntLane, N < const usize](name: string, seed: u64, rounds: usiz
         t.same("mask ==", m == m && (n == 0 || !(m == ~m)))
         # Memory: every offset, and every tail.
         size := n + usize(rng.next() % 3)
-        let mut items = UniqList::[T]::filled(size + n, T::zero())
+        let mut items = List::[T]::filled(size + n, T::zero())
         for i in 0..items.len():
             items[i] = rng.lane::[T]()
         fill := rng.lane::[T]()
@@ -277,7 +276,7 @@ pub fn check[T < IntLane, N < const usize](name: string, seed: u64, rounds: usiz
             t.lane("load_or", Simd::[T, N]::load_or(&items, at, fill), want_or)
             if at + n <= items.len():
                 t.lane("load", Simd::[T, N]::load(&items, at), want_or)
-            let mut stored = UniqList::from_list(items.to_list())
+            let mut stored = List::from_list(items.to_list())
             let mut want_stored = items.to_list()
             for i in 0..n:
                 if at + i < want_stored.len() && lt[i]:
@@ -285,7 +284,7 @@ pub fn check[T < IntLane, N < const usize](name: string, seed: u64, rounds: usiz
             a.store_select(&mut stored, at, m)
             t.same("store_select", stored.to_list() == want_stored)
             if at + n <= items.len():
-                let mut whole = UniqList::from_list(items.to_list())
+                let mut whole = List::from_list(items.to_list())
                 a.store(&mut whole, at)
                 t.same("store", Simd::[T, N]::load(&whole, at) == a)
     if t.failed > 0:

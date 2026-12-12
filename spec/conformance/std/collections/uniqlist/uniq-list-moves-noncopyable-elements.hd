@@ -1,7 +1,6 @@
-# test: a UniqList grows, shifts, swaps, truncates, and returns non-copyable elements without copying them
+# test: a List grows, shifts, swaps, truncates, and returns non-copyable elements without copying them
 # expect: test
-# Spec std/collections UniqList: std-collections.uniq-list.type, std-collections.uniq-list.bulk-moves, std-collections.uniq-list.get-ref, std-collections.uniq-list.sort.
-use std.collections.UniqList
+# Spec std/collections List: std-collections.uniq-list.type, std-collections.uniq-list.bulk-moves, std-collections.uniq-list.get-ref, std-collections.uniq-list.sort.
 use std.console.MemoryConsole
 use std.hash.hash_of
 use std.iter.Iterable
@@ -18,17 +17,17 @@ struct RankedTicket:
 
 impl !Copy for RankedTicket
 
-fn take_last(items: &mut UniqList[Ticket]) -> Ticket:
+fn take_last(items: &mut List[Ticket]) -> Ticket:
     match items.pop():
         .Some(ticket) => ticket
         .None => panic("expected a ticket")
 
 fn open_labels() -> List[string]:
-    let mut items = UniqList::[Ticket].new()
+    let mut items = List::[Ticket].new()
     items.push(Ticket { label: "open" })
     items.push(Ticket { label: "" })
     items.push(Ticket { label: "ready" })
-    let kept: UniqList[_] = Iterable::[Ticket]::into_iter(items)
+    let kept: List[_] = Iterable::[Ticket]::into_iter(items)
         .filter(fn(item: &Ticket) -> bool: item.label.len() > 0)
         .collect()
     let mut labels: List[string] = []
@@ -41,7 +40,7 @@ tests:
 
     it("moves non-copyable elements through every core mutation"):
         console := MemoryConsole::new()
-        let mut items = UniqList::[Ticket].with_capacity(1)
+        let mut items = List::[Ticket].with_capacity(1)
         assert_equal(items.is_empty(), true, reason="the new list is empty")
         items.push(Ticket { label: "a" })
         items.push(Ticket { label: "c" })
@@ -72,7 +71,7 @@ tests:
         assert_equal(items.len(), 0, reason="clear drops every element")
 
     it("copies access results only for copyable elements"):
-        let mut values = UniqList::[i32].new()
+        let mut values = List::[i32].new()
         values.push(+1)
         values.push(2)
         assert_equal(values.get(1), .Some(2), reason="get copies the indexed value")
@@ -81,7 +80,7 @@ tests:
         assert_equal(values.get(2), .None, reason="get outside the list returns none")
 
     it("lends non-copyable elements and changes them in place"):
-        let mut items = UniqList::[Ticket].new()
+        let mut items = List::[Ticket].new()
         items.push(Ticket { label: "pear" })
         items.push(Ticket { label: "fig" })
         items.push(Ticket { label: "plum" })
@@ -140,7 +139,7 @@ tests:
         )
 
     it("sorts and indexes copyable elements"):
-        let mut values = UniqList::[i32].new()
+        let mut values = List::[i32].new()
         values.push(3)
         values.push(+1)
         values.push(2)
@@ -148,7 +147,7 @@ tests:
         assert_equal(values[0], +1, reason="indexing copies the sorted item")
 
     it("driftsort is stable for non-copyable elements and sorts strings"):
-        let mut tickets = UniqList::[RankedTicket].new()
+        let mut tickets = List::[RankedTicket].new()
         for serial in 0..96:
             tickets.push(RankedTicket { rank: serial % 4, serial: serial, label: "ticket_$serial" })
         tickets.sort_by(
@@ -160,18 +159,18 @@ tests:
             expected_serial := expected_rank + (at % 24) * 4
             assert_equal(ticket.rank, expected_rank, reason="ranks are ordered")
             assert_equal(ticket.serial, expected_serial, reason="equal ranks stay stable")
-        let mut words = UniqList::[string].new()
+        let mut words = List::[string].new()
         for word in ["pear", "apple", "banana", "apple"]:
             words.push(word)
         words.sort()
         assert_equal(
             words.to_list(),
             ["apple", "apple", "banana", "pear"],
-            reason="a UniqList[string] sorts in order",
+            reason="a List[string] sorts in order",
         )
 
     it("driftsort detects and powersort-merges natural runs"):
-        let mut values = UniqList::[i32].new()
+        let mut values = List::[i32].new()
         for value in 64..128:
             values.push(i32(value))
         for value in 0..64:
@@ -183,7 +182,7 @@ tests:
         values.sort()
         for index in 0..256:
             assert_equal(values.get(index), .Some(i32(index)), reason="natural runs merge")
-        let mut reversed = UniqList::[i32].new()
+        let mut reversed = List::[i32].new()
         for index in 0..128:
             reversed.push(i32(127 - index))
         reversed.sort()
@@ -192,7 +191,7 @@ tests:
 
     it("both list families keep every item stable across small partition boundaries"):
         for size in 0..80:
-            let mut unique = UniqList::[RankedTicket].new()
+            let mut unique = List::[RankedTicket].new()
             let mut copied: List[(usize, usize)] = []
             for serial in 0..size:
                 rank := (serial * 37 + size * 3) % 17
@@ -220,7 +219,7 @@ tests:
 
     it("sort_by_key moves non-copyable values and computes every key exactly once"):
         for size in [0, 1, 17, 65, 128]:
-            let mut items = UniqList::[RankedTicket].new()
+            let mut items = List::[RankedTicket].new()
             for serial in 0..size:
                 items.push(RankedTicket { rank: serial % 4, serial: serial, label: "item_$serial" })
             let calls: usize = 0
@@ -240,12 +239,12 @@ tests:
             assert_equal(at, size)
 
     it("moves nested unique storage without dropping it during sorting"):
-        let mut groups = UniqList::[UniqList[usize]].new()
-        groups.push(UniqList::[usize].from_list([3, 4, 5]))
-        groups.push(UniqList::[usize].from_list([1]))
-        groups.push(UniqList::[usize].from_list([2, 3]))
+        let mut groups = List::[List[usize]].new()
+        groups.push(List::[usize].from_list([3, 4, 5]))
+        groups.push(List::[usize].from_list([1]))
+        groups.push(List::[usize].from_list([2, 3]))
         groups.sort_by(
-            fn(left: &UniqList[usize], right: &UniqList[usize]) -> Ordering:
+            fn(left: &List[usize], right: &List[usize]) -> Ordering:
                 left.len().cmp(&right.len())
         )
         assert_equal(groups.get_ref(0).expect("first group").to_list(), [1])
@@ -256,8 +255,8 @@ tests:
         assert_equal(open_labels(), ["open", "ready"], reason="the cursor moves matching items")
 
     it("converts and implements the value-looking traits"):
-        values := UniqList::[i32]::from_list([+1, 2, 3])
-        same := UniqList::[i32]::from_list([+1, 2, 3])
+        values := List::[i32]::from_list([+1, 2, 3])
+        same := List::[i32]::from_list([+1, 2, 3])
         assert_equal(values.to_list(), [+1, 2, 3], reason="to_list copies in order")
         assert(values == same, "Eq compares elements in order")
         assert_equal(debug(&values), "[1, 2, 3]", reason="Debug uses list syntax")

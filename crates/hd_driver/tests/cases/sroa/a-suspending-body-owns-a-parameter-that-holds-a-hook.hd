@@ -2,12 +2,11 @@
 # @build: release std | release checked std
 # `work!` has no suspension point, so it runs in its frame, and a parameter
 # it only reads could be lent from that frame. The frame's end releases
-# only counts: a `UniqList`'s buffer and elements, which its `Drop` frees,
+# only counts: a `List`'s buffer and elements, which its `Drop` frees,
 # would leak (the checked build's audit). `Bag` leaks that way on
-# origin/main; `UniqList` itself does once sroa forwards `consume`'s
+# origin/main; `List` itself does once sroa forwards `consume`'s
 # `list.len()`, so its parameter is only read. The body owns both, and
 # drops them on each path.
-use std.collections.UniqList
 
 struct Parcel:
     label: string
@@ -15,23 +14,23 @@ struct Parcel:
 impl !Copy for Parcel
 
 struct Bag:
-    items: UniqList[Parcel]
+    items: List[Parcel]
     count: usize
 
 impl !Copy for Bag
 
-fn parcels(n: usize) -> UniqList[Parcel]:
-    let mut out = UniqList::[Parcel].new()
+fn parcels(n: usize) -> List[Parcel]:
+    let mut out = List::[Parcel].new()
     let i: usize = 0
     while i < n:
         out.push(Parcel { label: "p$i" })
         i += 1
     out
 
-fn consume(list: UniqList[Parcel]) -> usize:
+fn consume(list: List[Parcel]) -> usize:
     list.len()
 
-fn work!(list: UniqList[Parcel], take: bool) -> usize:
+fn work!(list: List[Parcel], take: bool) -> usize:
     if take:
         return consume(list)
     +0

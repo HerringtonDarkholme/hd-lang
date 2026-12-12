@@ -6,7 +6,6 @@
 # expected: each `literal_push` inlines to a store with no growth check,
 # and the value stays in locals with no stack frame (perf follows the
 # switch, #3059)
-use std.collections.UniqList
 
-fn three(a: i64, b: i64, c: i64) -> UniqList[i64]:
+fn three(a: i64, b: i64, c: i64) -> List[i64]:
     [a, b, c]

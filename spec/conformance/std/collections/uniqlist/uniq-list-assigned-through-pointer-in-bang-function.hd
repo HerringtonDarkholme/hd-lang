@@ -1,13 +1,12 @@
 # expect-stdout: 1 a
 # test: a bang function assigns a new unique list through a `*mut` after a bang call, in every pipeline
 # std Collections: std-collections.uniq-list.type.
-use std.collections.UniqList
 
 struct Holder:
-    items: UniqList[string]
+    items: List[string]
 
-fn fresh(first: string) -> UniqList[string]:
-    let mut items = UniqList::[string].new()
+fn fresh(first: string) -> List[string]:
+    let mut items = List::[string].new()
     items.push(first)
     items
 
@@ -19,6 +18,6 @@ fn reset!(holder: *mut Holder) -> void:
     holder.items = fresh("a")
 
 pub fn main!() -> void $ Console:
-    holder := box(Holder { items: UniqList::[string].new() })
+    holder := box(Holder { items: List::[string].new() })
     reset!(holder)
     println("${holder.items.len()} ${holder.items.get(0).unwrap_or("")}")

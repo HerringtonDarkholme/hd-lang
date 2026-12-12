@@ -3,14 +3,13 @@
 # expected: a weakened local reference aliases the original writable place.
 use std.meta.{cold, inline}
 use std.ops.Fn
-use std.collections.UniqList
 use std.testing.assert_equal
 
 struct Counter:
     value: usize
 
 struct Packet:
-    payload: UniqList[usize]
+    payload: List[usize]
     text: string
 
 impl !Copy for Packet
@@ -173,7 +172,7 @@ pub fn main() -> void:
     assert_equal(read_element(&[7], 0), 7)
     assert_equal(grow(7), 2)
     assert_equal(
-        indirect_packet(packet_size, Packet { payload: UniqList::new(), text: "owned" }),
+        indirect_packet(packet_size, Packet { payload: List::new(), text: "owned" }),
         5,
     )
     assert_equal(double_reference(7), 7)

@@ -1,7 +1,6 @@
 # @dump: stdout
 # @build: dev | checked | release
 # expected: a map wrapper forwards a noncopyable predicate and preserves its shared snapshot
-use std.collections.UniqList
 use std.ops.FnMut
 use std.testing.assert_equal
 
@@ -13,7 +12,7 @@ pub fn main() -> void:
     for value in +0..+4:
         _ := entries.insert(value, true)
     snapshot := entries
-    let mut seen: UniqList[i32] = UniqList::new()
+    let mut seen: List[i32] = List::new()
     linear := fn(value: &i32) -> bool:
         seen.push(*value)
         *value % 2 == 0

@@ -1,24 +1,23 @@
-# test: a method call on a trait-indexed place of a UniqList of UniqLists or a UniqMap of UniqLists borrows the row in place in every expression context: interpolation, match scrutinee, if condition, closure body, return value, argument, chained call, operand, and tuple
+# test: a method call on a trait-indexed place of a List of Lists or a Map of Lists borrows the row in place in every expression context: interpolation, match scrutinee, if condition, closure body, return value, argument, chained call, operand, and tuple
 # Spec std/collections uniq-list.index-places, uniq-map.index-places; Expressions expr.index.trait.nested.
-use std.collections.{UniqList, UniqMap}
 use std.testing.assert_equal
 
-fn rows() -> UniqList[UniqList[i32]]:
-    let inner: UniqList[i32] = [1, 2]
-    let other: UniqList[i32] = []
+fn rows() -> List[List[i32]]:
+    let inner: List[i32] = [1, 2]
+    let other: List[i32] = []
     [inner, other]
 
-fn table() -> UniqMap[string, UniqList[i32]]:
-    let first: UniqList[i32] = [4, 5, 6]
+fn table() -> Map[string, List[i32]]:
+    let first: List[i32] = [4, 5, 6]
     { "x": first }
 
 fn plus(n: usize) -> usize:
     n + 100
 
-fn first_len(rows: &UniqList[UniqList[i32]]) -> usize:
+fn first_len(rows: &List[List[i32]]) -> usize:
     rows[0].len()
 
-fn entry_len(table: &UniqMap[string, UniqList[i32]]) -> usize:
+fn entry_len(table: &Map[string, List[i32]]) -> usize:
     return table["x"].len()
 
 pub fn main() -> void:

@@ -1,8 +1,7 @@
-# test: a UniqList field moves from an addressed binding after its borrow ends and keeps its elements
-use std.collections.UniqList
+# test: a List field moves from an addressed binding after its borrow ends and keeps its elements
 
 struct Holder:
-    words: UniqList[string]
+    words: List[string]
 
 impl !Copy for Holder
 
@@ -10,7 +9,7 @@ fn read(holder: &Holder) -> usize:
     holder.words.len()
 
 pub fn main() -> void:
-    let mut words = UniqList::[string].new()
+    let mut words = List::[string].new()
     words.push("word")
     holder := Holder { words: words }
     _ := read(&holder)

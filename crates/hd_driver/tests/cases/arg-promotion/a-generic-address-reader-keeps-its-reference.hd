@@ -2,11 +2,10 @@
 # @build: v8 release
 # A small generic reader may inline through its reference without
 # copying a uniquely owned receiver or its buffer (#1346).
-use std.collections.UniqList
 
 struct Room[T < ?Copy]:
     address: usize
-    owner: UniqList[T]
+    owner: List[T]
 
 impl[T < ?Copy] !Copy for Room[T]
 

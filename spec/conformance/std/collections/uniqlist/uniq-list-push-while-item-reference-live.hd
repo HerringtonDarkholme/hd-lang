@@ -1,9 +1,8 @@
-# test: a push while a UniqList get_ref result is live conflicts with the receiver borrow
-# Spec std/collections UniqList: std-collections.uniq-list.get-ref.
-use std.collections.UniqList
+# test: a push while a List get_ref result is live conflicts with the receiver borrow
+# Spec std/collections List: std-collections.uniq-list.get-ref.
 
 fn invalid() -> i32:
-    let mut items = UniqList::[i32].new()
+    let mut items = List::[i32].new()
     items.push(+1)
     first := match items.get_ref(0):
         .Some(item) => item

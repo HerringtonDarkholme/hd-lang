@@ -1,6 +1,6 @@
 # @dump: counts
 # @build: std release
-# A probe loop matches `at(entry).as_ref()`, as `UniqMap.insert` does
+# A probe loop matches `at(entry).as_ref()`, as `Map.insert` does
 # (#1230).
 # The reference only decides the match: its arms see copies of the
 # payload, so it ends before the found arm writes the buffer and returns.

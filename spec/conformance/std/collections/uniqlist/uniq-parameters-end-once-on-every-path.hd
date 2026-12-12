@@ -1,7 +1,6 @@
 # test: a unique list parameter ends once whether a path moves it, a part of it, or neither
 # expect: test
-# Spec std/collections UniqList: std-collections.uniq-list.drop.
-use std.collections.UniqList
+# Spec std/collections List: std-collections.uniq-list.drop.
 
 struct Parcel:
     label: string
@@ -9,23 +8,23 @@ struct Parcel:
 impl !Copy for Parcel
 
 struct Pair:
-    a: UniqList[Parcel]
-    b: UniqList[Parcel]
+    a: List[Parcel]
+    b: List[Parcel]
 
 impl !Copy for Pair
 
-fn parcels(n: usize) -> UniqList[Parcel]:
-    let mut out = UniqList::[Parcel].new()
+fn parcels(n: usize) -> List[Parcel]:
+    let mut out = List::[Parcel].new()
     let i: usize = 0
     while i < n:
         out.push(Parcel { label: "p$i" })
         i += 1
     out
 
-fn consume(list: UniqList[Parcel]) -> usize:
+fn consume(list: List[Parcel]) -> usize:
     list.len()
 
-fn maybe(list: UniqList[Parcel], take: bool) -> usize:
+fn maybe(list: List[Parcel], take: bool) -> usize:
     if take:
         return consume(list)
     +0
@@ -39,7 +38,7 @@ fn restored_part(pair: Pair) -> usize:
     p.a = parcels(2)
     first + p.a.len() + p.b.len()
 
-fn work!(list: UniqList[Parcel], take: bool) -> usize:
+fn work!(list: List[Parcel], take: bool) -> usize:
     if take:
         return consume(list)
     +0

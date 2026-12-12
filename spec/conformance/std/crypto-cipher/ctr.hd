@@ -1,9 +1,8 @@
 # test: CTR preserves chunk boundaries and caller IV, over a non-Copy block
 use std.crypto.cipher.{Block, Ctr}
-use std.collections.UniqList
 
 struct Toy:
-    key: UniqList[u8]
+    key: List[u8]
 
 impl Block for Toy:
     fn block_size(&self) -> usize:
@@ -14,7 +13,7 @@ impl Block for Toy:
             bytes[offset + index] = bytes[offset + index] ^ self.key[index]
 
 fn cipher() -> Toy:
-    let mut key: UniqList[u8] = UniqList::[u8].new()
+    let mut key: List[u8] = List::[u8].new()
     for index in 0..8:
         key.push(u8(index))
     Toy { key: key }

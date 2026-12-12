@@ -1,8 +1,7 @@
 # test: drain through an alias while a value reference into the unique map is live panics borrow-conflict, so it cannot move or drop the values
-use std.collections.UniqMap
 
 struct Bag:
-    items: UniqMap[string, string]
+    items: Map[string, string]
 
 fn change(first: &mut string, alias: *mut Bag) -> void:
     _ := alias.items.drain() # panic: borrow-conflict
@@ -10,7 +9,7 @@ fn change(first: &mut string, alias: *mut Bag) -> void:
 
 tests:
     it("keeps a pinned value in its room"):
-        bag := box(Bag { items: UniqMap::[string, string].new() })
+        bag := box(Bag { items: Map::[string, string].new() })
         _ := bag.items.insert("key", "original")
         alias := bag
         match bag.items.get_mut("key"):

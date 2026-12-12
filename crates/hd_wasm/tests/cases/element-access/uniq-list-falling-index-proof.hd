@@ -3,14 +3,13 @@
 # expected: an unchanged field read through a reference loads once, not
 # per read or per iteration (issue: a loop reloads an unchanged struct
 # field read through a reference on every iteration)
-# The inlined `Index` and `IndexSet` guards of a `UniqList` go where the
+# The inlined `Index` and `IndexSet` guards of a `List` go where the
 # loops prove the index below the length (#1689): `i` from the range test,
 # `j` and `j - 1` from `j > 0` and `j`'s start at `i`. The header is
 # unchanged, so the inner loop loads neither `len` nor the buffer address:
 # the access before the loop loaded the address once.
-use std.collections.UniqList
 
-fn sort(items: &mut UniqList[i32]) -> void:
+fn sort(items: &mut List[i32]) -> void:
     for i in 1..items.len():
         key := items[i]
         let j: usize = i

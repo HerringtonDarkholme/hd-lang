@@ -1,16 +1,15 @@
-# A reference to a UniqList of numbers crosses to a `{ c, js }` provider as
+# A reference to a List of numbers crosses to a `{ c, js }` provider as
 # its span (module.host.package.c-span): a `&mut` one is written in place.
-use std.collections.UniqList
 
 @host
 pub trait Both:
-    fn sum(&mut self, data: &UniqList[u8]) -> i32
-    fn fill(&mut self, into: &mut UniqList[i32], big: i64) -> bool
+    fn sum(&mut self, data: &List[u8]) -> i32
+    fn fill(&mut self, into: &mut List[i32], big: i64) -> bool
 
 pub fn main() -> void $ Console + Both:
     both := $.use(Both)
-    let data: UniqList[u8] = [1, 2, 3]
-    let mut into: UniqList[i32] = [0, 0, 7]
+    let data: List[u8] = [1, 2, 3]
+    let mut into: List[i32] = [0, 0, 7]
     n := both.sum(&data)
     ok := both.fill(&mut into, -5000000000)
     println(

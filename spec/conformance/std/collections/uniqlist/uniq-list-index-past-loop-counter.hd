@@ -1,15 +1,14 @@
-# test: a UniqList index one past a loop counter that stays below the length still panics
-# Spec std/collections UniqList: std-collections.uniq-list.index-places.
-use std.collections.UniqList
+# test: a List index one past a loop counter that stays below the length still panics
+# Spec std/collections List: std-collections.uniq-list.index-places.
 
-fn pairs(items: &UniqList[i32]) -> i32:
+fn pairs(items: &List[i32]) -> i32:
     let sum = +0
     for i in 0..items.len():
         sum += items[i + 1] # panic: index-out-of-bounds
     sum
 
 pub fn main() -> void:
-    let mut items = UniqList::[i32].new()
+    let mut items = List::[i32].new()
     items.push(1)
     items.push(2)
     _ := pairs(&items)

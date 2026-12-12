@@ -6,7 +6,6 @@
 # known to find its place empty has none: `s`'s first store, and `u`'s, whose
 # only `rt:drop` calls are at its last uses.
 use std.meta.inline
-use std.collections.UniqList
 
 struct P:
     name: string
@@ -32,8 +31,8 @@ fn field_over(r: &mut P, k: i32) -> void:
     r.name = make(k)
 
 @inline(.Never)
-fn fresh() -> UniqList[i32]:
-    UniqList::[i32].new()
+fn fresh() -> List[i32]:
+    List::[i32].new()
 
 fn declared(c: bool) -> usize:
     u := fresh()

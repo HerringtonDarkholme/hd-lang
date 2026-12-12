@@ -4,12 +4,11 @@
 # write summary covers it, and `xs` is `&mut`, whose referent is not
 # frozen: the buffer pointer loads on every iteration and the check
 # stays.
-use std.collections.UniqList
 
 pub trait Step:
     fn step(self, s: i64, x: i64) -> i64
 
-pub fn fold(xs: &mut UniqList[i64], f: &dyn Step) -> i64:
+pub fn fold(xs: &mut List[i64], f: &dyn Step) -> i64:
     let mut s: i64 = 0
     for i in 0..xs.len():
         s = f.step(s, xs[i])

@@ -1,22 +1,21 @@
 # test: unique map capacity, retention, extension, values and drain move non-copyable values
 # expect: test
-# Spec std/collections UniqMap: std-collections.uniq-map.with-capacity, std-collections.uniq-map.reserve, std-collections.uniq-map.retain.fn-mut, std-collections.uniq-map.values, std-collections.uniq-map.extend, std-collections.uniq-map.drain.
-use std.collections.{UniqList, UniqMap}
+# Spec std/collections Map: std-collections.uniq-map.with-capacity, std-collections.uniq-map.reserve, std-collections.uniq-map.retain.fn-mut, std-collections.uniq-map.values, std-collections.uniq-map.extend, std-collections.uniq-map.drain.
 use std.testing.assert_equal
 
 struct Item:
     label: string
-    payload: UniqList[i32]
+    payload: List[i32]
 
 impl !Copy for Item
 
 struct Stock:
-    items: UniqMap[string, Item]
+    items: Map[string, Item]
 
 fn item(label: string) -> Item:
-    Item { label: label, payload: UniqList::[i32].from_list([+1, 2]) }
+    Item { label: label, payload: List::[i32].from_list([+1, 2]) }
 
-fn drain_one(items: &mut UniqMap[string, Item]) -> string:
+fn drain_one(items: &mut Map[string, Item]) -> string:
     for (key, value) in items.drain():
         assert_equal(value.payload.len(), 2)
         return key
@@ -26,12 +25,12 @@ tests:
     use std.testing.{assert, assert_equal}
 
     it("starts at zero or arbitrary capacity, reserves and preserves entries after deletions"):
-        let mut empty = UniqMap::[string, Item].with_capacity(0)
+        let mut empty = Map::[string, Item].with_capacity(0)
         assert(empty.is_empty())
         assert_equal(empty.contains_key("absent"), false)
         _ := empty.insert("first", item("a"))
         assert_equal(empty.len(), 1)
-        let mut items = UniqMap::[string, Item].with_capacity(13)
+        let mut items = Map::[string, Item].with_capacity(13)
         let index: usize = 0
         while index < 30:
             _ := items.insert("k$index", item("v$index"))
@@ -51,7 +50,7 @@ tests:
         assert_equal(items.len(), 55)
 
     it("retains with mutable values and visits each entry once"):
-        let mut items = UniqMap::[string, Item].new()
+        let mut items = Map::[string, Item].new()
         _ := items.insert("a", item("old-a"))
         _ := items.insert("b", item("old-b"))
         _ := items.insert("c", item("old-c"))
@@ -77,9 +76,9 @@ tests:
         assert(values.next().is_none())
 
     it("extends by moving values, replacing equal keys and draining all entries"):
-        let mut items = UniqMap::[string, Item].with_capacity(3)
+        let mut items = Map::[string, Item].with_capacity(3)
         _ := items.insert("a", item("old"))
-        let mut source = UniqList::[(string, Item)].new()
+        let mut source = List::[(string, Item)].new()
         source.push(("a", item("new")))
         source.push(("b", item("b")))
         source.push(("a", item("last")))
@@ -109,7 +108,7 @@ tests:
         _ := items.drain()
 
     it("keeps a boxed map alive through a borrowed drain and then reuses it"):
-        stock := box(Stock { items: UniqMap::[string, Item].with_capacity(5) })
+        stock := box(Stock { items: Map::[string, Item].with_capacity(5) })
         _ := stock.items.insert("a", item("a"))
         _ := stock.items.insert("b", item("b"))
         _ := drain_one(&mut stock.items)

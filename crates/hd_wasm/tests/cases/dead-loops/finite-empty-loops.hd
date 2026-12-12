@@ -1,15 +1,14 @@
 # @dump: wat
 # @build: v8 release std
-# @helper: std/collections.uniq_list/impl[T < ?Copy] Drop for UniqList[T].drop
+# @helper: std/collections.uniq_list/impl[T < ?Copy] Drop for List[T].drop
 # expected: scalar destruction has no counter loop; string destruction
 # keeps releases; a wrapping +2 induction variable keeps its loop.
-use std.collections.UniqList
 use std.rt.Drop
 
-fn discard_scalars(items: &mut UniqList[i32]) -> void:
+fn discard_scalars(items: &mut List[i32]) -> void:
     items.drop()
 
-fn discard_strings(items: &mut UniqList[string]) -> void:
+fn discard_strings(items: &mut List[string]) -> void:
     items.drop()
 
 fn finite(n: usize) -> void:

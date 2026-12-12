@@ -2,12 +2,11 @@
 # A `!Copy` local in a frame slot moves in a branch once the last use of a
 # reference into it is behind (`ref.excl.move`): no copy, though its drop
 # comes after the branch.
-use std.collections.UniqList
 
-fn eat(xs: UniqList[string]) -> usize:
+fn eat(xs: List[string]) -> usize:
     xs.len()
 
-fn in_branch(xs: UniqList[string], c: bool) -> usize:
+fn in_branch(xs: List[string], c: bool) -> usize:
     r := &xs
     k := r.len()
     if c:

@@ -1,7 +1,6 @@
 # test: both sort families preserve stable records across lazy and natural-run merges
 # expect: test
 # Spec std/collections: std-collections.helper.sort.stable, std-collections.uniq-list.sort.
-use std.collections.UniqList
 
 struct Entry:
     key: usize
@@ -11,7 +10,7 @@ struct Entry:
 struct MovingEntry:
     key: usize
     serial: usize
-    payload: UniqList[string]
+    payload: List[string]
 
 impl !Copy for MovingEntry
 
@@ -20,7 +19,7 @@ tests:
         for stride in [1, 37]:
             for size in [0, 1, 2, 15, 16, 17, 63, 64, 65, 127, 128, 129, 256, 257, 512, 1024]:
                 let mut original: List[Entry] = []
-                let mut moving = UniqList::[MovingEntry].new()
+                let mut moving = List::[MovingEntry].new()
                 for serial in 0..size:
                     label := "record_$serial"
                     original.push(
@@ -30,7 +29,7 @@ tests:
                         MovingEntry {
                             key: (serial * stride) % 64,
                             serial: serial,
-                            payload: UniqList::[string].from_list([label]),
+                            payload: List::[string].from_list([label]),
                         },
                     )
                 sorted := original.sorted_by(
@@ -65,13 +64,13 @@ tests:
         let comparisons: List[Ordering] = [.Less, .Greater]
         for ordering in comparisons:
             for size in [17, 33, 65, 129]:
-                let mut moving = UniqList::[MovingEntry].new()
+                let mut moving = List::[MovingEntry].new()
                 for serial in 0..size:
                     moving.push(
                         MovingEntry {
                             key: serial,
                             serial: serial,
-                            payload: UniqList::[string].from_list(["record_$serial"]),
+                            payload: List::[string].from_list(["record_$serial"]),
                         },
                     )
                 moving.sort_by(fn(_left: &MovingEntry, _right: &MovingEntry) -> Ordering: ordering)

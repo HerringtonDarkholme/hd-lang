@@ -3,12 +3,11 @@
 # A reader too large to promote keeps its reference. The stored field
 # loan takes no count when the copy uses its evaluated argument (#1346).
 use std.meta.inline
-use std.collections.UniqList
 
 struct Room:
     text: string
     offset: usize
-    owner: UniqList[u8]
+    owner: List[u8]
 
 impl !Copy for Room
 

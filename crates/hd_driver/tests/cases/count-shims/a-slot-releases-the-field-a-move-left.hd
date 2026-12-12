@@ -6,22 +6,21 @@
 # left and nothing of the one moved out. Releasing a moved field's parts
 # where its slot said moved freed its buffer twice, and its hook read
 # freed memory.
-use std.collections.UniqList
 
 struct Pair:
-    a: UniqList[string]
-    b: UniqList[string]
+    a: List[string]
+    b: List[string]
 
-fn eat(xs: UniqList[string]) -> usize:
+fn eat(xs: List[string]) -> usize:
     xs.len()
 
 fn first_then_rest(p: Pair) -> usize:
     eat(p.a) + p.b.len()
 
 fn pair() -> Pair:
-    let mut a = UniqList::[string].new()
+    let mut a = List::[string].new()
     a.push("a${1}")
-    let mut b = UniqList::[string].new()
+    let mut b = List::[string].new()
     b.push("b${1}")
     b.push("b${2}")
     Pair { a: a, b: b }

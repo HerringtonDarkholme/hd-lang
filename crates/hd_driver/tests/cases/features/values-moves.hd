@@ -1,9 +1,8 @@
 # @dump: tir own counts wat
 # @build: v8 release
 # Feature: Moves, Copy (spec/lang/13-values-and-references.md, #1364).
-# expected: a `!Copy` value and a `UniqList` move with no count and no
+# expected: a `!Copy` value and a `List` move with no count and no
 # copy; `reborrow` passes `c` on with no count.
-use std.collections.UniqList
 
 struct Photo:
     width: u32
@@ -27,7 +26,7 @@ fn export(photo: Photo) -> Photo:
 fn into_field(photo: Photo) -> Album:
     Album { cover: photo }
 
-fn uniq(xs: UniqList[string], s: string) -> UniqList[string]:
+fn uniq(xs: List[string], s: string) -> List[string]:
     let mut ys = xs
     ys.push(s)
     ys

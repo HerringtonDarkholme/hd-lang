@@ -9,7 +9,6 @@
 # expect-stdout: 6 4
 # expect-stdout: 12
 # expect-stdout: 3
-use std.collections.UniqList
 
 pub trait Tick:
     fn tick!(&mut self, note: string) -> void
@@ -17,23 +16,23 @@ pub trait Tick:
 fn host_wait!() -> void $ Tick:
     $.use(Tick).tick!("")
 
-fn numbers(n: i32) -> UniqList[i32]:
-    let mut u = UniqList::[i32].new()
+fn numbers(n: i32) -> List[i32]:
+    let mut u = List::[i32].new()
     u.push(n)
     u.push(n)
     u
 
-fn eat(u: UniqList[i32]) -> usize:
+fn eat(u: List[i32]) -> usize:
     u.len()
 
-fn again(mut u: UniqList[i32]) -> usize:
+fn again(mut u: List[i32]) -> usize:
     u.push(1)
     a := eat(u)
     u = numbers(2)
     u.push(3)
     a + u.len()
 
-fn again_waiting!(mut u: UniqList[i32]) -> usize $ Tick:
+fn again_waiting!(mut u: List[i32]) -> usize $ Tick:
     u.push(1)
     host_wait!()
     a := eat(u)
@@ -43,7 +42,7 @@ fn again_waiting!(mut u: UniqList[i32]) -> usize $ Tick:
     host_wait!()
     a + u.len()
 
-fn on_a_path(mut u: UniqList[i32], c: bool) -> usize:
+fn on_a_path(mut u: List[i32], c: bool) -> usize:
     let mut a: usize = 0
     if c:
         a = eat(u)
@@ -52,7 +51,7 @@ fn on_a_path(mut u: UniqList[i32], c: bool) -> usize:
     u = numbers(2)
     a + u.len()
 
-fn on_a_path_waiting!(mut u: UniqList[i32], c: bool) -> usize $ Tick:
+fn on_a_path_waiting!(mut u: List[i32], c: bool) -> usize $ Tick:
     let mut a: usize = 0
     if c:
         a = eat(u)

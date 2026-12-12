@@ -1,11 +1,10 @@
 # test: a unique map's get_mut, and a match through a reference to an optional, a tuple or a struct, each lend a move-only payload
-use std.collections.UniqMap
 use std.testing.assert_equal
 struct Conn:
     qty: usize
 impl !Copy for Conn
 pub fn main() -> void:
-    let mut pool = UniqMap::[usize, Conn].new()
+    let mut pool = Map::[usize, Conn].new()
     _ := pool.insert(0, Conn { qty: 1 })
     item := pool.get_mut(0).expect("present")
     item.qty += 1

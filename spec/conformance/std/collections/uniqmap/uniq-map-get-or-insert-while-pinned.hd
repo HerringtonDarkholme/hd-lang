@@ -1,8 +1,7 @@
 # test: inserting a new key with get_or_insert through a box alias while a value reference into the unique map behind it is live panics borrow-conflict, as the insert can rehash the map's buffer
-use std.collections.UniqMap
 
 struct Stock:
-    counts: UniqMap[string, i32]
+    counts: Map[string, i32]
 
 fn add(apples: &mut i32, alias: *mut Stock) -> void:
     _ := alias.counts.get_or_insert("pear", 1) # panic: borrow-conflict
@@ -10,7 +9,7 @@ fn add(apples: &mut i32, alias: *mut Stock) -> void:
 
 tests:
     it("the value reference pins the unique map"):
-        stock := box(Stock { counts: UniqMap::[string, i32].new() })
+        stock := box(Stock { counts: Map::[string, i32].new() })
         _ := stock.counts.insert("apple", 3)
         alias := stock
         match stock.counts.get_mut("apple"):

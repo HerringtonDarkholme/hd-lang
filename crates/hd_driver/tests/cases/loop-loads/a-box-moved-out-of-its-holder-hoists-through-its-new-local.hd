@@ -3,11 +3,10 @@
 # #2463: `table := holder.table` moves the box out of `holder`, so a
 # load the loop reads through `table` leaves the loop through `table`,
 # never through `holder.table`, which the move emptied (invariant 23).
-use std.collections.UniqList
 use std.meta.inline
 
 struct Table:
-    xs: UniqList[i64]
+    xs: List[i64]
 
 struct Holder:
     name: string
@@ -15,7 +14,7 @@ struct Holder:
 
 @inline(.Never)
 fn make(n: i64) -> Holder:
-    let mut xs: UniqList[i64] = UniqList.new()
+    let mut xs: List[i64] = List.new()
     for i in 0..n:
         xs.push(i * 3)
     Holder { name: "t$n", table: box(Table { xs: xs }) }

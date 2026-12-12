@@ -7,17 +7,16 @@
 # as the import's address and length. The sequence has one owner, so a
 # `&mut` one is lent in place: no uniqueness test and no copy precede
 # the call, unlike a `&mut List` argument.
-use std.collections.UniqList
 
 @host
 pub trait Disk:
-    fn write(&mut self, data: &UniqList[u8]) -> i32
-    fn fill(&mut self, into: &mut UniqList[i32]) -> bool
+    fn write(&mut self, data: &List[u8]) -> i32
+    fn fill(&mut self, into: &mut List[i32]) -> bool
 
 pub fn main() -> void $ Disk + Console:
     disk := $.use(Disk)
-    let data: UniqList[u8] = [1, 2]
-    let mut into: UniqList[i32] = [3]
+    let data: List[u8] = [1, 2]
+    let mut into: List[i32] = [3]
     n := disk.write(&data)
     ok := disk.fill(&mut into)
     println("${n} ${ok} ${into.len()}")

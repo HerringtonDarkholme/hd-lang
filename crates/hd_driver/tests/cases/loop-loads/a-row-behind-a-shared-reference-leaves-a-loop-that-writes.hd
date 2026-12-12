@@ -10,7 +10,6 @@
 # inside the loop around the opaque `observe` call.
 # Plain scalar stores through another borrowed formal may be apart;
 # an allocation/check/call remains a possible aliasing barrier.
-use std.collections.UniqList
 use std.meta.inline
 
 struct Table:
@@ -29,7 +28,7 @@ impl Table:
 fn observe(k: i64) -> void $ Console:
     println("${k}")
 
-pub fn count(xs: &UniqList[i64]) -> i64 $ Console:
+pub fn count(xs: &List[i64]) -> i64 $ Console:
     let mut s: i64 = 0
     for i in 0..xs.len():
         s += xs[i]

@@ -1,18 +1,17 @@
 # test: take and replace move a payload that is not copied out of the optional, after a loan of it, in generic code, for an enum payload and through a closure's capture
 # Spec std/option Changing An Optional In Place: std-option.take, std-option.replace, std-option.in-place.inherent.
-use std.collections.UniqList
 
 enum Job:
-    Queued(UniqList[i32])
+    Queued(List[i32])
     Idle
 
-fn put(slot: &mut (UniqList[i32]?), value: UniqList[i32]) -> &mut UniqList[i32]:
+fn put(slot: &mut (List[i32]?), value: List[i32]) -> &mut List[i32]:
     *slot = .Some(value)
     match slot:
         .Some(stored) => stored
         .None => panic("just stored")
 
-fn present(slot: &(UniqList[i32]?)) -> bool:
+fn present(slot: &(List[i32]?)) -> bool:
     match slot:
         .Some(_) => true
         .None => false
@@ -34,33 +33,33 @@ tests:
     use std.testing.{assert, assert_equal}
 
     it("a payload lent before"):
-        let mut held: UniqList[i32]? = .None
-        list := held.get_or_insert_with(fn() -> UniqList[i32]: UniqList::[i32].new())
+        let mut held: List[i32]? = .None
+        list := held.get_or_insert_with(fn() -> List[i32]: List::[i32].new())
         list.push(1)
-        replaced := held.insert(UniqList::[i32].new())
+        replaced := held.insert(List::[i32].new())
         replaced.push(2)
         assert(held.is_some(), reason="insert stores")
         taken := held.take()
         assert(held.is_none(), reason="take leaves none")
-        assert_equal(taken.map(fn(items: UniqList[i32]) -> usize: items.len()), .Some(1usize))
-        old := held.replace(UniqList::[i32].new())
+        assert_equal(taken.map(fn(items: List[i32]) -> usize: items.len()), .Some(1usize))
+        old := held.replace(List::[i32].new())
         assert(old.is_none(), reason="replace of none")
         assert(held.is_some(), reason="replace stores")
 
     it("a match through a reference after a loan"):
-        let mut held: UniqList[i32]? = .None
-        stored := put(&mut held, UniqList::[i32].new())
+        let mut held: List[i32]? = .None
+        stored := put(&mut held, List::[i32].new())
         stored.push(4)
         assert(present(&held), reason="put stores")
 
     it("generic code"):
-        let mut slot: UniqList[i32]? = .Some(UniqList::[i32].new())
-        old := swap_out(&mut slot, UniqList::[i32].new())
+        let mut slot: List[i32]? = .Some(List::[i32].new())
+        old := swap_out(&mut slot, List::[i32].new())
         assert(old.is_some(), reason="old payload")
         assert(slot.is_some(), reason="new payload")
 
     it("an enum payload"):
-        let mut items = UniqList::[i32].new()
+        let mut items = List::[i32].new()
         items.push(7)
         items.push(8)
         let mut job: Job? = .Some(.Queued(items))
@@ -70,7 +69,7 @@ tests:
         assert_equal(queued(job), 0usize)
 
     it("a closure's capture"):
-        let mut held: UniqList[i32]? = .Some(UniqList::[i32].new())
+        let mut held: List[i32]? = .Some(List::[i32].new())
         let mut drain = fn() -> bool: held.take().is_some()
         assert(drain(), reason="first take")
         assert(!drain(), reason="second take")

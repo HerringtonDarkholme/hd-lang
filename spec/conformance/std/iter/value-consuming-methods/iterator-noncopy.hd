@@ -1,5 +1,4 @@
 # test: all four methods accept noncopy items and cursors without extra Copy bounds
-use std.collections.UniqList
 use std.ops.FnMut
 
 struct Ticket:
@@ -7,8 +6,8 @@ struct Ticket:
 
 impl !Copy for Ticket
 
-fn tickets() -> UniqList[Ticket]:
-    let mut items = UniqList::[Ticket].new()
+fn tickets() -> List[Ticket]:
+    let mut items = List::[Ticket].new()
     items.push(Ticket { label: "a" })
     items.push(Ticket { label: "b" })
     items

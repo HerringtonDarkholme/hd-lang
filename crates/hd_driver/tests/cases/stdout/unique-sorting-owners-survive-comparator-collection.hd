@@ -1,8 +1,7 @@
 # @dump: stdout
 # @build: std checked | std release checked
-# expected: a traced boxed UniqList owner survives comparator collection
+# expected: a traced boxed List owner survives comparator collection
 # while the shared raw sort temporarily moves its element owners.
-use std.collections.UniqList
 use std.meta.inline
 use std.rt.Drop
 use std.rt.cycle.{marking, pending}
@@ -13,7 +12,7 @@ let trash_destroyed: usize = 0
 
 struct Item:
     key: i32
-    items: UniqList[Entry]
+    items: List[Entry]
     tracked: bool
 
 struct Entry:
@@ -44,21 +43,21 @@ fn garbage() -> void:
         value.next = .Some(value)
 
 @inline(.Never)
-fn candidate(items: &UniqList[Entry]) -> void:
+fn candidate(items: &List[Entry]) -> void:
     let mut other = [for at in 0..items.len() => items[at]]
     other.push(
-        Entry { key: +0, node: box(Item { key: +0, items: UniqList::new(), tracked: false }) },
+        Entry { key: +0, node: box(Item { key: +0, items: List::new(), tracked: false }) },
     )
     assert_equal(other.len(), 33)
 
 fn exercise() -> void:
-    a := box(Item { key: +3, items: UniqList::new(), tracked: true })
-    let mut entries = UniqList::[Entry].new()
+    a := box(Item { key: +3, items: List::new(), tracked: true })
+    let mut entries = List::[Entry].new()
     for i in 0..16:
         entries.push(
             Entry {
                 key: +100 + i32(i),
-                node: box(Item { key: +0, items: UniqList::new(), tracked: false }),
+                node: box(Item { key: +0, items: List::new(), tracked: false }),
             },
         )
     for _ in 0..16:
@@ -83,7 +82,7 @@ fn exercise() -> void:
     for i in 0..16:
         assert_equal(a.items[i].key, +3)
         assert_equal(a.items[i + 16].key, +100 + i32(i))
-    a.items = UniqList::new()
+    a.items = List::new()
 
 pub fn main() -> void $ Console:
     exercise()

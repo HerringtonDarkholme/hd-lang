@@ -3,10 +3,9 @@
 # expected: an unchanged field read through a reference loads once, not
 # per read or per iteration (issue: a loop reloads an unchanged struct
 # field read through a reference on every iteration)
-use std.collections.UniqList
 
 # Eighteen falling links exceed the bounded proof depth; keep the final check.
-fn deep_falling(items: &UniqList[usize]) -> usize:
+fn deep_falling(items: &List[usize]) -> usize:
     let i: usize = 0
     let total: usize = 0
     while i < items.len():

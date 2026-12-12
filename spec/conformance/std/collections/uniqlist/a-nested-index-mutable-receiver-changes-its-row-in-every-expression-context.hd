@@ -1,23 +1,22 @@
-# test: a `&mut self` method call on a trait-indexed place of a UniqList of UniqLists or a UniqMap of UniqLists changes the row in place in every expression context: statement, interpolation, match scrutinee, if condition, argument, return value, and closure body
+# test: a `&mut self` method call on a trait-indexed place of a List of Lists or a Map of Lists changes the row in place in every expression context: statement, interpolation, match scrutinee, if condition, argument, return value, and closure body
 # Spec std/collections uniq-list.index-places, uniq-map.index-places; Expressions expr.index.trait.nested.
-use std.collections.{UniqList, UniqMap}
 use std.testing.assert_equal
 
-fn rows() -> UniqList[UniqList[i32]]:
-    let inner: UniqList[i32] = [1, 2]
-    let other: UniqList[i32] = []
+fn rows() -> List[List[i32]]:
+    let inner: List[i32] = [1, 2]
+    let other: List[i32] = []
     [inner, other]
 
 fn plus(n: i32) -> i32:
     n + 100
 
-fn pop_first(rows: &mut UniqList[UniqList[i32]]) -> i32?:
+fn pop_first(rows: &mut List[List[i32]]) -> i32?:
     rows[0].pop()
 
 pub fn main() -> void:
     let mut rnest = rows()
-    let first: UniqList[i32] = [4]
-    let mut rm: UniqMap[string, UniqList[i32]] = { "x": first }
+    let first: List[i32] = [4]
+    let mut rm: Map[string, List[i32]] = { "x": first }
     rnest[1].push(7)
     rm["x"].push(8)
     assert_equal(rnest[1].len() + rm["x"].len(), 3, reason="statement")

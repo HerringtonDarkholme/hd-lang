@@ -1,13 +1,12 @@
 # test: a field moves out of a binding while another field is still read, and each list is dropped once
 # expect: test
 # Spec 13 Moves: ref.move.field.
-use std.collections.UniqList
 
 struct Pair:
-    a: UniqList[string]
-    b: UniqList[string]
+    a: List[string]
+    b: List[string]
 
-fn eat(xs: UniqList[string]) -> usize:
+fn eat(xs: List[string]) -> usize:
     xs.len()
 
 fn first_then_rest(p: Pair) -> usize:
@@ -18,9 +17,9 @@ fn first_then_moved_rest(p: Pair) -> usize:
     n * 10 + eat(p.b)
 
 fn pair() -> Pair:
-    let mut a = UniqList::[string].new()
+    let mut a = List::[string].new()
     a.push("a${1}")
-    let mut b = UniqList::[string].new()
+    let mut b = List::[string].new()
     b.push("b${1}")
     b.push("b${2}")
     Pair { a: a, b: b }

@@ -1,12 +1,11 @@
-# test: a Mutex holds plain data and a list or map as UniqList or UniqMap, and threads may share it
+# test: a Mutex holds plain data and a list or map as List or Map, and threads may share it
 # Spec std/sync: std-sync.mutex.holds, std-sync.mutex.send.
-use std.collections.{UniqList, UniqMap}
 use std.meta.{Send, Sync}
 use std.sync.Mutex
 
 struct Index:
-    seen: UniqMap[u64, u32]
-    order: UniqList[u64]
+    seen: Map[u64, u32]
+    order: List[u64]
     total: u64
 
 fn shared[T < ?Copy & Send & Sync](value: &T) -> void:

@@ -5,15 +5,14 @@
 # `bounds` lives (invariant 23: "a borrow of [$0 [%44]] lives across
 # `Store`"). The payload's source folds the element's in, so `bounds`
 # keeps its own count and the element borrows.
-use std.collections.UniqList
 
 enum Inst:
     Char(i32)
     Class(List[i32], bool)
     Done
 
-fn lower(program: List[Inst]) -> UniqList[i32]:
-    let mut ranges = UniqList::[i32].new()
+fn lower(program: List[Inst]) -> List[i32]:
+    let mut ranges = List::[i32].new()
     for inst in program:
         match inst:
             .Char(value) => ranges.push(value)

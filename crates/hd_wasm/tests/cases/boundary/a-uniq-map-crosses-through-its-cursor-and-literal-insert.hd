@@ -2,16 +2,15 @@
 # @build: program
 # @profile: serde-vault
 # @helpers: hd:Vault/keep enc dec
-# expected: a `UniqMap` crosses through traits, not its fields
+# expected: a `Map` crosses through traits, not its fields
 # (module.boundary.map-traits): its encoder puts the `len()` of the
 # `iter()` cursor, then each entry `next()` yields. Its decoder sizes
 # the map with `literal_with_capacity` and puts each decoded entry with
 # `literal_insert`.
-use std.collections.UniqMap
 
 pub trait Vault:
-    fn keep(self, m: UniqMap[string, i32]) -> UniqMap[string, i32]
+    fn keep(self, m: Map[string, i32]) -> Map[string, i32]
 
 pub fn main() -> void $ Vault:
-    let m: UniqMap[string, i32] = {"a": +1}
+    let m: Map[string, i32] = {"a": +1}
     _ := $.use(Vault).keep(m)

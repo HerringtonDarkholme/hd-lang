@@ -2,29 +2,28 @@
 # expect-stdout: 1
 # expect-stdout: 2
 # expect-stdout: 2
-# Spec std/collections UniqList: std-collections.uniq-list.drop; Spec lang/11 Abandoning.
-use std.collections.UniqList
+# Spec std/collections List: std-collections.uniq-list.drop; Spec lang/11 Abandoning.
 use std.task.race
 use std.time.{Clock, ms, sleep}
 
 struct Pair:
-    a: UniqList[string]
-    b: UniqList[string]
+    a: List[string]
+    b: List[string]
 
 impl !Copy for Pair
 
-fn words(tag: string) -> UniqList[string]:
-    let mut out = UniqList::[string].new()
+fn words(tag: string) -> List[string]:
+    let mut out = List::[string].new()
     out.push("word_$tag")
     out
 
 fn pair() -> Pair:
     Pair { a: words("a"), b: words("b") }
 
-fn first_len(p: UniqList[string]) -> usize:
+fn first_len(p: List[string]) -> usize:
     p.len()
 
-fn take_two(list: UniqList[string], n: usize) -> usize:
+fn take_two(list: List[string], n: usize) -> usize:
     list.len() + n
 
 fn tick!() -> usize $ Clock:

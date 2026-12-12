@@ -4,11 +4,10 @@
 # inside it read one place through two inlined `self` references to
 # `w.items`, each set once: both key as `[*$w .items .len]`, so `i < n`
 # decides the guard and its test goes (#2368).
-use std.collections.UniqList
 use std.meta.inline
 
 struct Wrap:
-    items: UniqList[i64]
+    items: List[i64]
 
 impl Wrap:
     @inline(.Always)

@@ -1,7 +1,6 @@
 # test: unique collections drop their storage once on every ownership path
 # expect: test
-# Spec std/collections UniqList and UniqMap: std-collections.uniq-list.into-iter, std-collections.uniq-map.insert, std-collections.uniq-map.clear.
-use std.collections.{UniqList, UniqMap}
+# Spec std/collections List and Map: std-collections.uniq-list.into-iter, std-collections.uniq-map.insert, std-collections.uniq-map.clear.
 use std.iter.Iterable
 
 struct Parcel:
@@ -11,7 +10,7 @@ impl !Copy for Parcel
 
 struct Shelf:
     name: string
-    items: UniqList[Parcel]
+    items: List[Parcel]
 
 impl !Copy for Shelf
 
@@ -22,18 +21,18 @@ impl Count for Shelf:
     fn count(&self) -> usize:
         self.items.len()
 
-fn parcels(n: usize) -> UniqList[Parcel]:
-    let mut out = UniqList::[Parcel].new()
+fn parcels(n: usize) -> List[Parcel]:
+    let mut out = List::[Parcel].new()
     let i: usize = 0
     while i < n:
         out.push(Parcel { label: "p$i" })
         i += 1
     out
 
-fn consume(list: UniqList[Parcel]) -> usize:
+fn consume(list: List[Parcel]) -> usize:
     list.len()
 
-fn first_label(list: UniqList[Parcel]) -> string:
+fn first_label(list: List[Parcel]) -> string:
     for parcel in list:
         return parcel.label
     "none"
@@ -41,8 +40,8 @@ fn first_label(list: UniqList[Parcel]) -> string:
 fn shelf(n: usize) -> Shelf:
     Shelf { name: "s", items: parcels(n) }
 
-fn nested(n: usize) -> UniqList[UniqList[Parcel]]:
-    let mut out = UniqList::[UniqList[Parcel]].new()
+fn nested(n: usize) -> List[List[Parcel]]:
+    let mut out = List::[List[Parcel]].new()
     let i: usize = 0
     while i < n:
         out.push(parcels(i))
@@ -68,7 +67,7 @@ tests:
         assert_equal(list.len(), 3, reason="last wins")
 
     it("moves a list through a struct and a trait value"):
-        let mut store = UniqList::[Shelf].new()
+        let mut store = List::[Shelf].new()
         store.push(shelf(4))
         store.push(shelf(9))
         let total: usize = 0
@@ -89,7 +88,7 @@ tests:
             round += 1
 
     it("grows, removes and clears a map of lists"):
-        let mut shelves = UniqMap::[string, UniqList[Parcel]].new()
+        let mut shelves = Map::[string, List[Parcel]].new()
         let i: usize = 0
         while i < 40:
             _ := shelves.insert("k$i", parcels(i % 5))
@@ -101,7 +100,7 @@ tests:
         assert_equal(shelves.len(), 0, reason="cleared")
 
     it("drops a list left in an optional and on a break"):
-        let kept: UniqList[Parcel]? = .Some(parcels(3))
+        let kept: List[Parcel]? = .Some(parcels(3))
         let n: usize = 0
         while true:
             inner := parcels(4)

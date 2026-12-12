@@ -5,7 +5,6 @@
 # reference, and `expect` moves it later. Reading the binding as a
 # temporary copied a `Token?`, which no copy may take, and Collect
 # failed with an internal error.
-use std.collections.UniqList
 
 struct Token:
     value: usize
@@ -16,7 +15,7 @@ fn consume!(token: Token) -> void $ Console:
     println(token.value)
 
 pub fn main!() -> void $ Console:
-    let mut tokens: UniqList[Token] = UniqList::new()
+    let mut tokens: List[Token] = List::new()
     tokens.push(Token { value: 42 })
     # subject
     if (owned := tokens.pop()).is_some():

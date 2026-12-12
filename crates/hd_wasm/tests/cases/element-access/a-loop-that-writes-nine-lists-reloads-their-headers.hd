@@ -3,18 +3,17 @@
 # A loop's summary names at most eight buffer rooms it writes; past them
 # it may write any header, so each access in it loads the length and
 # the buffer address again (#1706).
-use std.collections.UniqList
 
 fn clear(
-    a: &mut UniqList[u8],
-    b: &mut UniqList[u8],
-    c: &mut UniqList[u8],
-    d: &mut UniqList[u8],
-    e: &mut UniqList[u8],
-    f: &mut UniqList[u8],
-    g: &mut UniqList[u8],
-    h: &mut UniqList[u8],
-    k: &mut UniqList[u8],
+    a: &mut List[u8],
+    b: &mut List[u8],
+    c: &mut List[u8],
+    d: &mut List[u8],
+    e: &mut List[u8],
+    f: &mut List[u8],
+    g: &mut List[u8],
+    h: &mut List[u8],
+    k: &mut List[u8],
     n: usize,
 ) -> void:
     # subject

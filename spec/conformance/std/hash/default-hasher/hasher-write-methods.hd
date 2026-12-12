@@ -4,7 +4,6 @@
 # trait.hash.typed-bytes, trait.hash.string-bytes, trait.hash.override-equivalent,
 # std-hash.default.typed-writes, std-hash.bytes.exact.
 use std.hash.Hasher
-use std.collections.UniqMap
 
 use std.hash.{DefaultHasher, hash_of}
 
@@ -224,8 +223,8 @@ tests:
             )
         assert_equal(values.len(), 17, reason="typed and raw modes are the same keys")
 
-    it("UniqMap keys hash equally through typed and raw writes at every block offset"):
-        let mut values = UniqMap::[ByteKey, usize].new()
+    it("Map keys hash equally through typed and raw writes at every block offset"):
+        let mut values = Map::[ByteKey, usize].new()
         for padding in 0..17:
             _ := values.insert(ByteKey { padding: padding, typed: false }, padding + 7)
             assert_equal(

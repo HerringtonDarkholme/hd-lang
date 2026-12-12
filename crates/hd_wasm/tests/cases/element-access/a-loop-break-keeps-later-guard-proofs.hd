@@ -6,16 +6,15 @@
 # The index check after an inlined helper's finite loop runs on every
 # normal return. The caller's repeated access needs no second bounds guard.
 use std.meta.inline
-use std.collections.UniqList
 
 @inline(.Always)
-fn checked_after_loop(items: &UniqList[i32], key: usize, turns: usize) -> i32:
+fn checked_after_loop(items: &List[i32], key: usize, turns: usize) -> i32:
     let cursor = 0
     while cursor < turns:
         cursor += 1
     i32(cursor) + items[key]
 
-fn reuse(items: &UniqList[i32], key: usize, turns: usize, rounds: usize) -> i32:
+fn reuse(items: &List[i32], key: usize, turns: usize, rounds: usize) -> i32:
     index := key
     let total = +0
     for _ in 0..rounds:

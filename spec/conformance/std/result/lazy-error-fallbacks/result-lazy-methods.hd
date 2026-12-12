@@ -1,5 +1,4 @@
 # test: result lazy methods preserve success and transform errors once
-use std.collections.UniqList
 use std.format.DebugWriter
 
 fn value_or_default(value: Result[i32, string]) -> i32:
@@ -50,12 +49,12 @@ tests:
         assert_equal(recovered, .Ok(9))
 
     it("success and error payloads need not be copied"):
-        let mut payload = UniqList::[i32].new()
+        let mut payload = List::[i32].new()
         payload.push(9)
-        let good: Result[UniqList[i32], string] = .Ok(payload)
+        let good: Result[List[i32], string] = .Ok(payload)
         assert_equal(good.unwrap()[0], 9)
-        let bad: Result[i32, UniqList[i32]] = .Err(UniqList::[i32].new())
+        let bad: Result[i32, List[i32]] = .Err(List::[i32].new())
         let recovered: Result[i32, bool] = bad.or_else(
-            fn(error: UniqList[i32]) -> Result[i32, bool]: .Ok(i32(error.len()))
+            fn(error: List[i32]) -> Result[i32, bool]: .Ok(i32(error.len()))
         )
         assert_equal(recovered, .Ok(0))

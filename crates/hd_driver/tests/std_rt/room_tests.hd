@@ -1,6 +1,5 @@
 # These tests always run checked: raw room blocks share the object ledger.
 use std.rt.checked.{allocate, allocated, free, live}
-use std.collections.UniqList
 use std.iter.FromListLiteral
 use std.rt.memory.{Buffer, Ptr, Run, load_u8, load_u32, room, run_of_room, size_of, store_u32}
 use std.rt.bytes.string_from_buffer
@@ -84,7 +83,7 @@ tests:
 
     it("a literal extends with a run in one copy, and the run frees its room"):
         before := live()
-        let mut list = UniqList::[string].with_capacity(1)
+        let mut list = List::[string].with_capacity(1)
         list.push("kept")
         given := allocated()
         list.literal_extend_run(words(2))
@@ -97,7 +96,7 @@ tests:
         Ptr::[i64] { address: address + 8 }.write(3)
         numbers.literal_extend_run(run_of_room::[i64](address, 2))
         assert(numbers == [1, 2, 3], "a List takes the run's values in order")
-        list = UniqList::[string].new()
+        list = List::[string].new()
         numbers = []
         assert(live() == before, "the lists own every value the runs handed over")
 

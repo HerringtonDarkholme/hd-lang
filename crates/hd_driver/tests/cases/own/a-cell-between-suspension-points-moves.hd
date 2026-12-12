@@ -5,14 +5,13 @@
 # suspension points: every use is in the inlined block, after `sleep!`,
 # and a store makes it first. So its last read moves the non-copyable
 # list out, as in a plain body, rather than copying it.
-use std.collections.UniqList
 use std.time.{Clock, ms, sleep}
 
 struct Holder:
-    items: UniqList[string]
+    items: List[string]
 
-fn fresh(first: string) -> UniqList[string]:
-    let mut items = UniqList::[string].new()
+fn fresh(first: string) -> List[string]:
+    let mut items = List::[string].new()
     items.push(first)
     items
 

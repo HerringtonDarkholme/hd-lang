@@ -1,13 +1,12 @@
 # @dump: own
 # Move liveness is per field (`ref.move.field`): `p.a` moves out though
 # `p.b` is read after it, and the local's drop releases the rest.
-use std.collections.UniqList
 
 struct Pair:
-    a: UniqList[string]
-    b: UniqList[string]
+    a: List[string]
+    b: List[string]
 
-fn eat(xs: UniqList[string]) -> usize:
+fn eat(xs: List[string]) -> usize:
     xs.len()
 
 fn split(p: Pair) -> usize:

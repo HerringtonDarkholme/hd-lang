@@ -1,9 +1,8 @@
 # expect-stdout: 4 1234
-# test: a UniqList literal pushes each written element and extends with each spread, in order
+# test: a List literal pushes each written element and extends with each spread, in order
 # Spec std/collections uniq-list.literal.
-use std.collections.UniqList
 
 pub fn main() -> void $ Console:
     tail := [3, 4]
-    let list: UniqList[i32] = [1, 2, tail...]
+    let list: List[i32] = [1, 2, tail...]
     println("${list.len()} ${list[0]}${list[1]}${list[2]}${list[3]}")

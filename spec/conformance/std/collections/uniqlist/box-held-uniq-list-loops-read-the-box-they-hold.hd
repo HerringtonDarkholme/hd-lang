@@ -1,12 +1,11 @@
 # expect-stdout: 6 6 6 15 10
-# Loops read a `UniqList` through the `*T` a struct holds: by a shared
+# Loops read a `List` through the `*T` a struct holds: by a shared
 # reference, by value, from a local, and in a loop that replaces the
 # box, which reads the new one after each replacement.
 use std.meta.inline
-use std.collections.UniqList
 
 struct Holder:
-    store: *UniqList[i64]
+    store: *List[i64]
 
 impl Holder:
     @inline
@@ -18,7 +17,7 @@ impl Holder:
         self.store.len()
 
 fn make(n: i64) -> Holder:
-    let mut u = UniqList::[i64].new()
+    let mut u = List::[i64].new()
     for i in 1..n + 1:
         u.push(i)
     Holder { store: box(u) }

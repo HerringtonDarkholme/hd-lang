@@ -1,15 +1,14 @@
 use std.meta.cold
-use std.collections.UniqMap
 
 let seed_map: *mut Map[i32, i32] = box({})
 let seed_peer: *mut Map[i32, i32] = box({})
 let seed_copy: *mut Map[i32, i32] = box({})
-let seed_uniq: *mut UniqMap[i32, i32] = box(UniqMap::[i32, i32].new())
-let seed_uniq_peer: *mut UniqMap[i32, i32] = box(UniqMap::[i32, i32].new())
+let seed_uniq: *mut Map[i32, i32] = box(Map::[i32, i32].new())
+let seed_uniq_peer: *mut Map[i32, i32] = box(Map::[i32, i32].new())
 
 # The test reads this actual backend layout, including the nested seed field.
 struct SeedUniqLayout:
-    value: UniqMap[i32, i32]
+    value: Map[i32, i32]
 
 @cold
 fn seed_probe_map_slot() -> *Map[i32, i32]:
@@ -24,11 +23,11 @@ fn seed_probe_copy_slot() -> *Map[i32, i32]:
     seed_copy
 
 @cold
-fn seed_probe_uniq_slot() -> *UniqMap[i32, i32]:
+fn seed_probe_uniq_slot() -> *Map[i32, i32]:
     seed_uniq
 
 @cold
-fn seed_probe_uniq_peer_slot() -> *UniqMap[i32, i32]:
+fn seed_probe_uniq_peer_slot() -> *Map[i32, i32]:
     seed_uniq_peer
 
 @cold
