@@ -49,23 +49,23 @@ fn poke(p: *mut Bag, alias: *mut Bag) -> void:
 
 pub fn main() -> void $ Console:
     let mut bag = Bag { items: [0.0, 0.0, 0.0], n: 3 }
-    let copy = bag.items
+    let copy = bag.items.clone()
     bag.fill(0.5)
-    println("${debug(bag.items)} ${debug(copy)}")
+    println("${debug(&bag.items)} ${debug(copy)}")
     let mut pack = Pack { bag: Bag { items: [0.0, 0.0], n: 2 } }
     pack.fill_nested()
-    println(debug(pack.bag.items))
+    println(debug(&pack.bag.items))
     let mut shared = Bag { items: [1.0, 2.0], n: 2 }
     let get = fn() -> f64: shared.items[1]
     let mut i = 0
     while i < shared.n:
         put(&mut shared.items, i, 4.0)
         i += 1
-    println("${run(get)} ${debug(shared.items)}")
+    println("${run(get)} ${debug(&shared.items)}")
     p := box(Bag { items: [0.0, 0.0], n: 2 })
     other := box(Bag { items: [0.0, 0.0], n: 2 })
     poke(p, other)
-    println("${debug(p.items)} ${debug(other.items)}")
+    println("${debug(&p.items)} ${debug(&other.items)}")
     alias := p
     poke(p, alias)
     println("not reached")

@@ -5,7 +5,7 @@ fn inspect(value: &i32) -> void:
 
 fn changed(values: List[i32], index: usize) -> (i32, i32):
     let mut out = values
-    snapshot := out
+    snapshot := out.clone()
     inspect(&out[index])
     out[index] += 1
     (snapshot[index], out[index])

@@ -1,14 +1,12 @@
 # @dump: wat
 # @build: release
 # @helper: std/crypto.block_internal/impl[S < Copy & BlockState] BlockHash[S].absorb
-# `absorb`, which every block hash shares, copies `self.block` into a
-# local, pushes to it and stores it back: the field is read nowhere between,
-# and `compress` is given only values, so the read moves out of the field
-# and the store refills it (`own::place_moves`). The function has no
-# retain and no release; the pushes check the block's uniqueness, which
-# a hasher copied before holds.
+# `absorb`, which every block hash shares, takes `self.block` into a
+# local (`take`), pushes to it and stores it back: the field is read
+# nowhere between, and `compress` is given only a reference, so the
+# function has no retain and no release.
 use std.crypto.sha256
 
 fn main() -> void:
     h := sha256.Sha256.new()
-    _ := h.update([1u8, 2u8])
+    _ := h.update(&[1u8, 2u8])

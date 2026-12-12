@@ -23,5 +23,5 @@ fn reference_then_store(values: List[Pair], at: usize) -> i64:
 
 pub fn main() -> void $ Console:
     values := [Pair { left: 1, right: 2 }]
-    println(reference_then_store(values, 0))
+    println(reference_then_store(values.clone(), 0))
     println(inspect(&values[0]))

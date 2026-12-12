@@ -78,7 +78,7 @@ fn inspected_wide!(value: Wide, inspect: fn(&Wide) -> usize) -> usize:
 pub fn main() -> void $ Console:
     text := fresh(7)
     words := [fresh(8)]
-    println(drive(echo(text, words)))
+    println(drive(echo(text, words.clone())))
     println(text + words[0])
     println(drive(addressed(fresh(9))))
     println(drive(inspected(fresh(10), length)))

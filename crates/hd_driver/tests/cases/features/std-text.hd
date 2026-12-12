@@ -10,7 +10,7 @@ use std.text.StringBuilder
 fn build(parts: &List[string]) -> string:
     sb := StringBuilder::new()
     for p in parts:
-        sb.push(p)
+        sb.push(*p)
         sb.push(",")
     sb.build()
 

@@ -26,7 +26,7 @@ pub fn pushed_before(n: usize) -> List[usize]:
 pub fn copied(n: usize) -> List[usize]:
     let mut out: List[usize] = []
     out.reserve(n)
-    snap := out
+    snap := out.clone()
     for i in 0..n:
         out.push(i + snap.len())
     out
@@ -54,7 +54,7 @@ pub fn captured(n: usize) -> List[usize]:
     for i in 0..n:
         f(i)
         out.push(i)
-    out
+    out.clone()
 
 pub fn wide(a: i64, n: i64) -> List[i64]:
     [for i in a..n => i]

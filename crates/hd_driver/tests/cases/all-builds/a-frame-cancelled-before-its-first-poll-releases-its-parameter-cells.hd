@@ -29,8 +29,8 @@ fn soon!() -> usize $ Clock:
 pub fn main!() -> void $ Console + Clock:
     xs := ["a${1}", "b"]
     s := "c${2}"
-    println("read unpolled ${race!(now(), read(xs))}")
+    println("read unpolled ${race!(now(), read(xs.clone()))}")
     println("shared unpolled ${race!(now(), shared(s))}")
-    println("read waiting ${race!(soon(), read(xs))}")
+    println("read waiting ${race!(soon(), read(xs.clone()))}")
     println("shared waiting ${race!(soon(), shared(s))}")
     println("done ${read!(xs) + shared!(s)}")

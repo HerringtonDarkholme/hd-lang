@@ -1,14 +1,16 @@
 # @dump: own counts wat
 # @build: v8 release
-# expected: MapGet states its hit payload's copy for counted or open values; scalar results need none, and an unused result is lent by the table, with no count (#1366).
-fn lookup[T](values: Map[string, T], key: string) -> T?:
+# expected: MapGet states its hit payload's copy for counted or open values; scalar results need none, and an unused result is lent by the table, with no count (#1366). A list payload is not Copy, so it is cloned from its reference.
+fn lookup[T < Copy](values: Map[string, T], key: string) -> T?:
     values.get(key)
 
 fn text(values: Map[string, string], key: string) -> string?:
     lookup(values, key)
 
 fn lists(values: Map[string, List[string]], key: string) -> List[string]?:
-    lookup(values, key)
+    match values.get_ref(key):
+        .Some(found) => .Some(found.clone())
+        .None => .None
 
 fn scalar(values: Map[string, i32], key: string) -> i32?:
     lookup(values, key)

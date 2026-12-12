@@ -3,8 +3,8 @@
 # Feature: a list literal of constants is static data only as a top-level
 # binding's initializer (#1399).
 # expected: the literal in `histogram` builds a fresh buffer (`rt:list_buf`),
-# and `shelf` copies the top-level `START`, whose literal is static data
-# (a retain of its address). Both `add` and `put` keep their check.
+# and `shelf` clones the top-level `START`, whose literal is static data.
+# Both `add` and `put` keep their check.
 let START: List[i64] = [7, 8]
 
 struct Histogram:
@@ -17,7 +17,7 @@ fn histogram() -> Histogram:
     Histogram { buckets: [0, 0, 0, 0] }
 
 fn shelf() -> Shelf:
-    Shelf { items: START }
+    Shelf { items: START.clone() }
 
 impl Histogram:
     fn add(&mut self, at: usize) -> void:

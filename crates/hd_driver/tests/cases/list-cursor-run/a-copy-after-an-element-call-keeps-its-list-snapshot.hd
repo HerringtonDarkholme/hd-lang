@@ -5,7 +5,7 @@ fn bump(value: &mut i32) -> void:
 fn changed(values: List[i32], index: usize) -> (i32, i32):
     let mut out = values
     bump(&mut out[index])
-    snapshot := out
+    snapshot := out.clone()
     out[index] += 1
     (snapshot[index], out[index])
 

@@ -1,6 +1,5 @@
 # @dump: stdout wat
 # @build: release | release checked
-# @helper: std/collections.list/impl[T < Copy] List[T].to_list
 # @helper: std/collections.list/impl[T] List[T].map
 # @helper: std/collections.list/impl[T] List[T].take
 # @helper: std/collections.list/impl[T] List[T].reversed
@@ -9,8 +8,9 @@
 # @helper: std/collections.list/impl[T] List[T].sorted_by_key
 # @helper: std/collections.list/impl[T] List[T].windows
 # @helper: std/collections.map/impl[K < Eq & Hash, V] Map[K, V] #2.entries
-# @helper: std/collections.view/impl[T] ListView[T].to_list
-# Exact reservations preserve values, aliases, view snapshots and callback order.
+# @helper: std/collections.list/impl[T < Copy] List[T].slice
+# Exact reservations preserve values, copies, slices and callback order.
+use std.collections.Span
 use std.meta.inline
 
 @inline(.Never)
@@ -18,15 +18,21 @@ fn map_once(values: &List[i32], transform: fn(&i32) -> i32) -> List[i32]:
     # subject
     values.map(transform)
 
+fn listed['a](part: Span[i32, 'a]) -> List[i32]:
+    let mut out: List[i32] = []
+    for x in part.iter():
+        out.push(*x)
+    out
+
 pub fn main() -> void $ Console:
     let mut values: List[i32] = [+3, +1, +2]
-    snapshot := values
+    snapshot := values.clone()
     let mut seen: List[i32] = []
     mapped := map_once(&values, fn(value: &i32) -> i32:
         seen.push(*value)
         value + 10
     )
-    println("map ${debug(mapped)} visits ${debug(seen)}")
+    println("map ${debug(mapped)} visits ${debug(&seen)}")
     println("take ${debug(values.take(0))} ${debug(values.take(2))} ${debug(values.take(10))}")
     println("reverse ${debug(values.reversed())}")
     println("sorted ${debug(values.sorted())}")
@@ -37,22 +43,24 @@ pub fn main() -> void $ Console:
         *value
     )
     println("keyed ${debug(keyed)} visits ${debug(keys_seen)}")
-    println("zip ${debug(values.zip([+7, +8]))}")
+    println("zip ${debug(values.zip(&[+7, +8]))}")
     pieces := values.chunks(2)
     windows := values.windows(2)
-    view := values.view(1, 3)
+    chunked := "chunks ${debug(listed(pieces[0]))} ${debug(listed(pieces[1]))}"
+    windowed := "windows ${debug(listed(windows[0]))} ${debug(listed(windows[1]))}"
+    view := values.slice(1, 3)
     values[0] = 9
-    println("aliases ${debug(values)} ${debug(snapshot)}")
-    println("chunks ${debug(pieces[0].to_list())} ${debug(pieces[1].to_list())}")
-    println("windows ${debug(windows[0].to_list())} ${debug(windows[1].to_list())}")
-    println("view ${debug(view.to_list())}")
+    println("aliases ${debug(&values)} ${debug(&snapshot)}")
+    println(chunked)
+    println(windowed)
+    println("view ${debug(view)}")
     let mut unique = List::[i32].with_capacity(3)
-    for value in snapshot:
-        unique.push(value)
-    println("unique ${debug(unique.to_list())}")
+    for value in &snapshot:
+        unique.push(*value)
+    println("unique ${debug(unique.clone())}")
     let table: Map[string, i32] = { "first": +4, "second": +5 }
     println("map keys ${debug(table.keys().collect::[List[string]]().sorted())}")
-    println("map values ${debug(table.values().collect::[List[i32]]().sorted())}")
+    println("map values ${debug(table.values().map(fn(v: &i32) -> i32: *v).collect::[List[i32]]().sorted())}")
     println("map entries ${debug(table.entries().sorted())}")
     let empty: List[i32] = []
     println("empty ${debug(empty.map(fn(x: &i32) -> i32: *x))} ${debug(empty.reversed())}")

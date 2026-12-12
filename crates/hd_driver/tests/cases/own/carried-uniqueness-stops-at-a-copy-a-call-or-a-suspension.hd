@@ -22,7 +22,7 @@ fn copied(xs: &mut List[i32]) -> List[i32]:
     n := xs.len()
     for i in 0..n:
         xs[i] = +1
-    ys := *xs
+    ys := (*xs).clone()
     for i in 0..n:
         xs[i] = +2
     ys

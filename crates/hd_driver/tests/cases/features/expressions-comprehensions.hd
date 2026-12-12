@@ -10,7 +10,7 @@ struct User:
     active: bool
 
 fn pairs(xs: List[string], ys: List[string]) -> List[(string, string)]:
-    [for x in xs for y in ys if x.len() == y.len() => (x, y)]
+    [for x in &xs for y in &ys if x.len() == y.len() => (*x, *y)]
 
 fn names(users: List[User]) -> List[string]:
     [for u in users if u.active => u.name]

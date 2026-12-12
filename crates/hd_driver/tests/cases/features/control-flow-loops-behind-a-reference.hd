@@ -25,7 +25,7 @@ impl Parser:
     fn snapshot(&mut self, n: usize) -> usize:
         let mut last: List[usize] = []
         for i in 0..n:
-            last = self.index
+            last = self.index.clone()
             self.index[i] = self.held
         last.len()
 

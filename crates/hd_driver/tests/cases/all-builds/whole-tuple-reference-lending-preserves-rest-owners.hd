@@ -7,7 +7,7 @@ use std.testing.assert_equal
 @cold
 fn consume(first: *i32, second: *i32) -> void:
     let source: (*i32, *i32, List[string]...) = (first, second, ["left", "right"]...)
-    let converted: (&i32, &i32, List[string]...) = source
+    let converted: (&i32, &i32, List[string]...) = source.clone()
     assert_equal(*converted._0 + *converted._1, 18)
     assert_equal(converted._2, ["left", "right"])
     assert_equal(source._2, ["left", "right"])

@@ -6,10 +6,10 @@
 # `replaced` stores `.batches` and releases the old one, and copies nothing.
 # `used_after` reads its old value after the store and `call_between`'s call
 # may write the place, so both keep their copies and the whole store.
-# `element` keeps its uniqueness check, as `main` shares the buffer.
+# The counted fields are shared pointers, so an `Item` copies.
 struct Item:
-    batches: List[i64]
-    depots: Map[string, i64]
+    batches: *List[i64]
+    depots: *Map[string, i64]
     r: usize
 
 struct Outer:
@@ -27,12 +27,12 @@ fn field(o: &mut Outer) -> void:
     o.item = Item { ...o.item, r: o.item.r + 1 }
 
 fn local_part() -> usize:
-    let mut o = Outer { item: Item { batches: [0], depots: { "a": 1 }, r: 0 }, tag: "t" }
+    let mut o = Outer { item: Item { batches: box([0]), depots: box({ "a": 1 }), r: 0 }, tag: "t" }
     o.item = Item { ...o.item, r: o.item.r + 1 }
     o.item.r + o.item.batches.len()
 
 fn replaced(p: &mut Item) -> void:
-    *p = Item { ...*p, batches: [1] }
+    *p = Item { ...*p, batches: box([1]) }
 
 fn used_after(items: &mut List[Item], i: usize) -> usize:
     previous := items[i]
@@ -40,18 +40,18 @@ fn used_after(items: &mut List[Item], i: usize) -> usize:
     previous.r
 
 fn grow(items: &mut List[Item], i: usize) -> usize:
-    items[i].batches = [9]
+    items[i].batches = box([9])
     +7
 
 fn call_between(items: &mut List[Item], i: usize) -> void:
     items[i] = Item { ...items[i], r: grow(items, i) }
 
 pub fn main() -> void $ Console:
-    let mut items = [Item { batches: [0], depots: { "a": 1 }, r: 0 }]
-    shared := items
+    let mut items = [Item { batches: box([0]), depots: box({ "a": 1 }), r: 0 }]
+    shared := items.clone()
     element(&mut items, 0)
     through_reference(&mut items[0])
-    let mut o = Outer { item: Item { batches: [0], depots: { "a": 1 }, r: 0 }, tag: "t" }
+    let mut o = Outer { item: Item { batches: box([0]), depots: box({ "a": 1 }), r: 0 }, tag: "t" }
     field(&mut o)
     replaced(&mut items[0])
     call_between(&mut items, 0)

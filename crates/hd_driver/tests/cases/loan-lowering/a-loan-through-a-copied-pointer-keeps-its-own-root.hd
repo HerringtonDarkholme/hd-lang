@@ -5,9 +5,9 @@
 # `cursor` is a copy of `start` too, but the loan checks a read through
 # `start`: `.at` and `.end` stay read through `self` (`$4`), and `main`
 # prints 3.
-use std.iter.ListIter
+use std.collections.ListIntoIter
 
-fn last_of(start: *mut ListIter[i32]) -> i32?:
+fn last_of(start: *mut ListIntoIter[i32]) -> i32?:
     let mut cursor = start
     let found: i32? = .None
     while true:

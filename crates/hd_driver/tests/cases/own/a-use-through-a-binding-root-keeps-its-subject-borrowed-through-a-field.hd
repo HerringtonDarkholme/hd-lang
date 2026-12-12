@@ -14,8 +14,8 @@ fn update(path: List[Value]) -> void:
 fn choose(p: Value) -> (Value, Value)?:
     let .Arr(pa) = p else:
         return .None
-    for q in pa.items:
+    for q in pa.items.clone():
         let .Arr(path) = q else:
             return .Some((p, q))
-        update(path.items)
+        update(path.items.clone())
     .None

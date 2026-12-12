@@ -19,7 +19,7 @@ fn read_cold!(value: &i32) -> i32:
     *value
 
 @cold
-fn extract[F](nested: NestedCallbacks[F]) -> F:
+fn extract[F < Copy](nested: NestedCallbacks[F]) -> F:
     nested.callbacks[0]._0
 
 @cold

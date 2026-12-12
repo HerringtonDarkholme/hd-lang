@@ -1,14 +1,15 @@
 # @dump: counts
-# Every count of a list or a map is one more count on its buffer (a
-# "retain" here), which a clone replaces when the collection is pinned: the
-# struct field, the element, the capture and the tuple member each take
-# one. A string's count stays a plain retain.
+# A list or a map is not Copy, so each copy of one is a written `.clone()`:
+# the struct field, the element, the capture and the tuple member each
+# take one, and the last use moves the list itself. A string's count
+# stays a plain retain.
 struct Bag:
     items: List[i64]
     name: string
 
 fn keep(xs: List[i64], name: string) -> (Bag, List[List[i64]], fn() -> usize, List[i64]):
-    bag := Bag { items: xs, name: name }
-    rows := [xs]
-    count := fn() -> usize: xs.len()
+    bag := Bag { items: xs.clone(), name: name }
+    rows := [xs.clone()]
+    held := xs.clone()
+    count := fn() -> usize: held.len()
     (bag, rows, count, xs)

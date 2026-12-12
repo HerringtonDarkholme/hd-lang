@@ -53,6 +53,6 @@ pub fn plains(n: u8) -> List[Shade]:
 pub fn main() -> void $ Console:
     s := "hd" + "!"
     words := ["a", "b", "c"]
-    n := flags(3).len() + bytes(2).len() + ones(words).len() + sevens(words).len()
+    n := flags(3).len() + bytes(2).len() + ones(words.clone()).len() + sevens(words).len()
     m := wide(2).len() + zeros(3).len() + halves([1, 2]).len() + names(3, s).len()
     println(n + m + points([1], s).len() + shades(2, s).len() + plains(2).len())

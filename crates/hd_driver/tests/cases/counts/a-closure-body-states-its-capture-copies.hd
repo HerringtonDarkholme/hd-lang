@@ -1,6 +1,6 @@
 # @dump: own counts wat
 # @build: v8 release program
-# expected: the closure body states its captured-edge copy separately from construction; string, pointer and List instances copy while scalar and lent captures add no count.
+# expected: the closure body states its captured-edge copy separately from construction; string and pointer instances copy while scalar and lent captures add no count. A list is not Copy, so it shares through a pointer.
 use std.meta.cold
 
 struct Named:
@@ -25,7 +25,7 @@ pub fn main() -> void $ Console:
     println(lend(original)())
     shared := box(Named { text: original })
     println(keep(shared)().text)
-    items := [original]
+    items := box([original])
     println(keep(items)().len())
     println(items[0])
     println(shared.text)

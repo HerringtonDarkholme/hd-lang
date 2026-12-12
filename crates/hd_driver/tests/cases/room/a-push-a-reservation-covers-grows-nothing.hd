@@ -34,4 +34,4 @@ pub fn sized(n: usize) -> List[usize]:
 pub fn main() -> void $ Console:
     xs := listed([1, 2, 3])
     println("${debug(ranged(4))} ${debug(signed(3))} ${debug(offset(-2, 2))}")
-    println("${debug(offset(5, 2))} ${debug(signed(-1))} ${debug(xs)} ${debug(mapped(&xs))} ${debug(sized(3))}")
+    println("${debug(offset(5, 2))} ${debug(signed(-1))} ${debug(&xs)} ${debug(mapped(&xs))} ${debug(sized(3))}")

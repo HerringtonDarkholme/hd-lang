@@ -8,7 +8,7 @@ use std.meta.inline
 fn bump(items: &mut Map[usize, usize]) -> usize:
     let total = 0
     # subject
-    for (key, value) in &mut items:
+    for (key, value) in items:
         *value += key
         total += *value
     total

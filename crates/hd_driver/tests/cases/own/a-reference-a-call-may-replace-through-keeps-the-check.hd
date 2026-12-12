@@ -24,7 +24,7 @@ fn replaced(count: usize, transform: fn(usize) -> usize) -> List[usize]:
 fn copied(count: usize, transform: fn(usize) -> usize) -> usize:
     let mut output: List[usize] = []
     output.reserve(count)
-    kept := output
+    kept := output.clone()
     for index in 0..count:
         output.push(transform(index))
     kept.len() + output.len()

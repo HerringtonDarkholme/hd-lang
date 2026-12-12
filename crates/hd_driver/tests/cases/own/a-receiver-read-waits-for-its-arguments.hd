@@ -1,10 +1,10 @@
 # @dump: own counts
 # A call's operand that reads a local's place moves to just before the
 # call when a later operand reads the same place and nothing between them
-# can change it. `m.at(m.infos[i].position)` then moves `m` into the call
-# and `m.peek(...)` takes the local's own reference, with no count, as when
-# the argument is read into a local first. `m.at(m.pop())` changes `m` in
-# its argument, so the receiver stays a copy read before it.
+# can change it. `m.peek(m.infos[i].position)` takes the local's own
+# reference, with no count, as when the argument is read into a local
+# first. A receiver taken by value is moved before its arguments run, so
+# `by_value` and `changed_by_argument` read their argument into a local.
 struct Info:
     position: usize
     name: string
@@ -25,11 +25,13 @@ impl Members:
             .None => 0
 
 fn by_value(m: Members, i: usize) -> usize:
-    m.at(m.infos[i].position)
+    position := m.infos[i].position
+    m.at(position)
 
 fn by_reference(m: Members, i: usize) -> usize:
     m.peek(m.infos[i].position)
 
 fn changed_by_argument(items: List[Info]) -> usize:
     let mut m = Members { infos: items }
-    m.at(m.pop())
+    position := m.pop()
+    m.at(position)

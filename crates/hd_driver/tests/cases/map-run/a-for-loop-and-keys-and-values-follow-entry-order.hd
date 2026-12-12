@@ -3,7 +3,7 @@ pub fn main() -> void $ Console:
     let mut m: Map[string, i32] = {"b": 1, "a": 2, "b": 3, "c": 4}
     m["a"] = 20
     m["d"] = 5
-    for (k, v) in m:
+    for (k, v) in &m:
         println("${k}=${v}")
     let line = ""
     for k in m.keys():

@@ -50,7 +50,7 @@ pub fn plains(n: u8) -> List[Shade]:
 pub fn main() -> void $ Console:
     s := "hd" + "!"
     words := ["a", "b", "c"]
-    println("${debug(flags(3))} ${debug(bytes(2))} ${debug(ones(words))} ${debug(sevens(words))}")
+    println("${debug(flags(3))} ${debug(bytes(2))} ${debug(ones(words.clone()))} ${debug(sevens(words))}")
     println("${debug(wide(2))} ${debug(zeros(3))} ${debug(halves([1, 2]))} ${debug(halves([]))}")
     println("${debug(names(3, s))} ${debug(names(0, s))} ${debug(points([1, 2], s))}")
     println("${debug(shades(2, s))} ${debug(shades(0, s))} ${debug(plains(2))}")

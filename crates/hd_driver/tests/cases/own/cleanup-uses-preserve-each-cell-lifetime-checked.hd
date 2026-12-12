@@ -32,9 +32,9 @@ fn run(trace: *mut Trace, early: bool) -> i32:
 pub fn main() -> void $ Console:
     first := box(Trace { items: [] })
     println(run(first, true))
-    for text in first.items:
+    for text in &first.items:
         println(text)
     second := box(Trace { items: [] })
     println(run(second, false))
-    for text in second.items:
+    for text in &second.items:
         println(text)

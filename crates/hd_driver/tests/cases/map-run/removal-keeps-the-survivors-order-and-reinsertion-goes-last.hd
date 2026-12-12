@@ -18,10 +18,10 @@ pub fn main() -> void $ Console:
     println(big.len())
     let last: i64 = -1
     let ordered = true
-    for (k, _) in big:
+    for (k, _) in &big:
         if k <= last:
             ordered = false
-        last = *k
+        last = k
     println(ordered)
     println(big[996])
     println(big.get(997).is_some())

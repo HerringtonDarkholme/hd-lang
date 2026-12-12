@@ -8,10 +8,10 @@
 use std.simd.Simd
 
 pub fn main() -> void $ Console:
-    values := List::[i32]::from_list([84, -9, -2147483648, 7])
-    divisors := List::[i32]::from_list([2, 3, -1, -1])
+    let values: List[i32] = [84, -9, -2147483648, 7]
+    let divisors: List[i32] = [2, 3, -1, -1]
     a := Simd::[i32, 2]::load(&values, 0) / Simd::[i32, 2]::load(&divisors, 0)
     b := Simd::[i32, 2]::load(&values, 2) / Simd::[i32, 2]::load(&divisors, 2)
-    bytes := List::[u8]::from_list([200, 9, 30])
+    let bytes: List[u8] = [200, 9, 30]
     c := Simd::[u8, 1]::load(&bytes, 0) / Simd::[u8, 1]::load(&bytes, 1)
     println("${a.lane(0)} ${a.lane(1)} ${b.lane(0)} ${b.lane(1)} ${c.lane(0)}")

@@ -18,27 +18,27 @@ fn counts(flags: &List[bool], k: i32) -> List[i32]:
     let other: i32 = 0
     let value: i32 = 0
     for flag in flags:
-        if flag:
+        if *flag:
             add += k
-        if flag:
+        if *flag:
             sub -= 1
-        if flag:
+        if *flag:
             mul *= 3
-        if flag:
+        if *flag:
             and &= -2
-        if flag:
+        if *flag:
             or |= 4
-        if flag:
+        if *flag:
             xor ^= 5
-        if flag:
+        if *flag:
             shl <<= 1
-        if flag:
+        if *flag:
             shr >>= 1
-        if flag:
+        if *flag:
             pass
         else:
             other += 1
-        value += if flag: 7 else: -1
+        value += if *flag: 7 else: -1
     [add, sub, mul, and, or, xor, shl, shr, other, value]
 
 fn wraps(n: usize) -> u8:
@@ -60,7 +60,7 @@ fn wide(n: i64) -> i64:
 fn called(xs: &List[i32], keep: fn(i32) -> bool) -> usize:
     let n: usize = 0
     for x in xs:
-        if keep(x):
+        if keep(*x):
             n += 1
     n
 

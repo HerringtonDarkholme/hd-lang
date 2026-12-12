@@ -27,6 +27,6 @@ pub fn main() -> void $ Console:
     for i in 0..4:
         trail.enter(i64(i))
     let mut local: List[i64] = [5, 6]
-    saved := local
+    saved := local.clone()
     set_first(&mut local, 9)
     println("${trail.depth} ${saved[0]} ${local[0]}")

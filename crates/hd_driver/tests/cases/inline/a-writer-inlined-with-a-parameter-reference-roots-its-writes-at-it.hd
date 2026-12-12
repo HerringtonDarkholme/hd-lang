@@ -17,7 +17,7 @@ impl Bump for Big:
     fn bump(&mut self) -> void:
         self.a += 1
 
-fn generic[T < Bump](xs: &mut List[T], i: usize) -> void:
+fn generic[T < Bump & Copy](xs: &mut List[T], i: usize) -> void:
     let mut c = xs[i]
     c.bump()
     xs[i] = c

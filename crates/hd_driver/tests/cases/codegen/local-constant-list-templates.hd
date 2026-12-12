@@ -466,7 +466,7 @@ pub fn main() -> void $ Console:
     assert_equal(v12[7], 'h')
     let mut first = table()
     second := table()
-    snapshot := first
+    snapshot := first.clone()
     first[0] = 9
     assert_equal(first[0], 9)
     assert_equal(second[0], 0)

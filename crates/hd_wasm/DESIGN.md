@@ -2412,8 +2412,10 @@ the value alive.
 - **Fixtures.** `hd_driver/tests/cases/counts/`: the element read and
   write of a local list, a method call on a local reference, a
   reference argument and a push to a list field take no count.
-  `local-replaced-inside-the-span`, `local-moved-inside-the-span` and
-  `local-lent-by-mut-reference` each keep the count, by rules 2, 2 and 3.
+  `local-moved-inside-the-span` keeps the count, by rule 2. A list
+  index whose argument replaces or lends the list mutably is a
+  `conflicting-access` (`ref.elem.access.index`), so rules 2 and 3 have
+  no index fixture.
 
 ### 23.37 Range Bounds
 

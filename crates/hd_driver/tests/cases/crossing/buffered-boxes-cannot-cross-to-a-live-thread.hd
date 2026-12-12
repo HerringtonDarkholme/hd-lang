@@ -17,8 +17,8 @@ fn direct() -> void:
     )
 
 fn collection() -> void:
-    values := [box(Cell { value: 7 })]
     scope(fn(s: &mut Scope) -> void:
+        values := [box(Cell { value: 7 })]
         _ := s.spawn(fn() -> usize: values.len())
     )
 

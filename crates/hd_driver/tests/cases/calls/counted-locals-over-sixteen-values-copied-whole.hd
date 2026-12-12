@@ -11,7 +11,8 @@
 # a list field (one more count on its buffer); a copy of a
 # parameter's field; a copy before a `?` and an early `return`; a tuple;
 # a generic instance; a copy whose field is then assigned (stays
-# leaves). The checked builds find no leak at exit.
+# leaves). The checked builds find no leak at exit. `Outer` holds a list,
+# so its copies are written `.clone()`.
 struct Big:
     f0: i32
     f1: i32
@@ -32,6 +33,7 @@ struct Big:
     f16: i32
     name: string
 
+@derive(Clone)
 struct Outer:
     inner: Big
     v: i32
@@ -58,7 +60,7 @@ fn copied(x: i32) -> string:
 
 fn copied_away(x: i32) -> i32:
     let a = mk_outer(x)
-    let b = a
+    let b = a.clone()
     let n = take(b)
     n + i32(a.tag.len()) + i32(a.xs.len())
 
@@ -84,7 +86,7 @@ fn looped(n: i32) -> i32:
     let acc = 0
     for k in 0..n:
         let a = mk_outer(k % 5)
-        let b = a
+        let b = a.clone()
         if k % 2 == 0:
             acc += take(b)
         acc += a.v + i32(a.tag.len()) + i32(a.xs.len()) + a.inner.f1
@@ -92,7 +94,7 @@ fn looped(n: i32) -> i32:
 
 fn nested(x: i32) -> string:
     let a = mk_outer(x)
-    let b = a
+    let b = a.clone()
     "${a.inner.name}${b.inner.name}${a.tag}${b.tag}${b.xs.len()}"
 
 fn from_param(o: Outer) -> i32:

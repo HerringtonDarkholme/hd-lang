@@ -1,8 +1,9 @@
 # @dump: tir own counts wat
 # @build: v8 release
 # Feature: method calls and `self` kinds (#1364).
-# expected: `by_self` and `by_ref` take no count; `use_methods` copies
+# expected: `by_self` and `by_ref` take no count; `use_methods` clones
 # `s` once into the changed `t` and releases nothing else.
+@derive(Clone)
 struct Shelf:
     books: List[string]
 
@@ -20,6 +21,6 @@ impl Shelf:
         self.books
 
 fn use_methods(s: Shelf, b: string) -> usize:
-    let mut t = s
+    let mut t = s.clone()
     t.by_mut(b)
-    s.by_self() + s.by_ref() + t.consume().len()
+    s.by_ref() + s.by_self() + t.consume().len()

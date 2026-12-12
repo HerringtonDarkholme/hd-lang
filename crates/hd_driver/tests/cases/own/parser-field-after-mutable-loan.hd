@@ -34,6 +34,6 @@ fn length_after_loan(text: string) -> Result[*i32, string]:
 
 fn length_across_write(text: string) -> usize:
     let mut parser = Parser { chars: text.chars().collect(), at: 0 }
-    chars := parser.chars
+    chars := parser.chars.clone()
     parser.chars.push('x')
     chars.len()

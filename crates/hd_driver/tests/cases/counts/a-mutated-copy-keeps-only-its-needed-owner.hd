@@ -19,7 +19,7 @@ fn only_copy(a: string) -> usize:
 
 @inline(.Never)
 fn list_copy(a: List[usize]) -> usize:
-    let mut t = a
+    let mut t = a.clone()
     t.push(3)
     t.len() + a.len()
 
@@ -32,7 +32,7 @@ fn early_copy(a: string) -> usize:
 
 @inline(.Never)
 fn early_list_copy(a: List[usize]) -> usize:
-    let mut t = a
+    let mut t = a.clone()
     n := a.len()
     t.push(3)
     n + t.len()

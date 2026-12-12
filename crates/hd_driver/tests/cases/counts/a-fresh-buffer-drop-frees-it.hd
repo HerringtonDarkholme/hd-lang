@@ -5,7 +5,7 @@
 # `pushed`'s local, pushed to and read, `aliased`'s, which a second name
 # only borrows, and `map`'s literal. Each neighbour keeps the tested
 # release: `lent` passes its list to a call, which may keep a copy;
-# `copied` puts it in a tuple twice, two counts; `empty` holds `[]`, which
+# `copied` puts it and its clone in a tuple; `empty` holds `[]`, which
 # may be the static empty buffer. A body's literal of constants is a buffer
 # of its own too (only a top-level binding's is static data): `literal`'s
 # element store needs no uniqueness check (`rt:list_unique`), and its drop
@@ -37,13 +37,13 @@ fn lent(n: i32) -> usize:
 @inline(.Never)
 fn aliased(n: i32) -> usize:
     xs := [n]
-    ys := xs
+    ys := &xs
     xs.len() + ys.len()
 
 @inline(.Never)
 fn copied(n: i32) -> usize:
     xs := [n]
-    pair := (xs, xs)
+    pair := (xs.clone(), xs)
     pair._0.len() + pair._1.len()
 
 @inline(.Never)

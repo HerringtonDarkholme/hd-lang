@@ -11,7 +11,7 @@ fn fill(xs: &mut List[u64], bound: usize, value: u64) -> void:
 fn finish(xs: &mut List[u64], bound: usize, events: &mut List[usize]) -> void:
     while true:
         if xs.len() >= bound:
-            snapshot := *xs
+            snapshot := (*xs).clone()
             events.push(snapshot.len())
             break
         else:
@@ -34,12 +34,12 @@ fn nested_exit(xs: &mut List[u64], ys: &mut List[u32]) -> usize:
 
 pub fn main() -> void $ Console:
     let mut xs: List[u64] = [1]
-    before := xs
+    before := xs.clone()
     fill(&mut xs, 0, 4)
-    assert_equal(xs, [1], reason="zero iterations preserve the shared list")
+    assert_equal(xs.clone(), [1], reason="zero iterations preserve the shared list")
     fill(&mut xs, 3, 4)
     assert_equal(before, [1], reason="a growing loop copies a shared value")
-    assert_equal(xs, [1, 4, 4], reason="the true guard runs every append")
+    assert_equal(xs.clone(), [1, 4, 4], reason="the true guard runs every append")
     let mut events: List[usize] = []
     finish(&mut xs, 2, &mut events)
     finish(&mut xs, 5, &mut events)

@@ -9,6 +9,6 @@ fn apply(mut f: impl FnMut() -> usize) -> usize:
 
 fn snapshot(xs: &mut List[string]) -> usize:
     apply:
-        before := *xs
+        before := (*xs).clone()
         xs.push("later")
         before.len()

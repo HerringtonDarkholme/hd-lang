@@ -4,7 +4,8 @@
 # writes nothing the caller can reach, so the read moves after the call
 # and reads one element in place, with no copy of the list, as
 # `i := self.pick()` then `self.items[i]` does (#1153). `bump` writes
-# `self`, so a read across it keeps its copy of the list. `drain` may
+# `self`, so it runs into a local before the read: an index argument
+# may not write the list it indexes (`conflicting-access`). `drain` may
 # write a stack through a `*mut Stack`, but `read_drain`'s `&self` freezes
 # its stack for the call: a write to it panics first
 # (`ref.excl.alias.conflict`), so that read borrows too (#2948).
@@ -28,7 +29,7 @@ impl Stack:
         self.open - 1
 
     fn drain(&self) -> usize:
-        for peer in self.peers:
+        for peer in &self.peers:
             peer.items = []
         0
 
@@ -39,7 +40,8 @@ impl Stack:
         self.items[self.pick()].home
 
     fn read_bump(&mut self) -> usize:
-        self.items[self.bump()].home
+        i := self.bump()
+        self.items[i].home
 
     fn read_drain(&self) -> usize:
         self.items[self.drain()].home

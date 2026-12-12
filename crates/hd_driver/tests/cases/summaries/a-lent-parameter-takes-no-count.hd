@@ -5,9 +5,8 @@
 # stores `f`, so `collect` still counts a copy for it. `apply` calls
 # `weight` through a function value: the value's caller passes `f` owned,
 # and the adapter releases it after the call. `set_first` keeps nothing,
-# but `pinned` passes it a reference into `xs` beside `xs`, so
-# `xs` is copied for the call (kept a call: inlined, it only reads both
-# and counts nothing). `weight` has more than 16 instructions, so
+# but `pinned` passes it a reference into `xs` beside a clone of `xs`
+# (kept a call: inlined, it only reads both and counts nothing). `weight` has more than 16 instructions, so
 # a release build leaves it a call.
 use std.meta.inline
 
@@ -43,7 +42,7 @@ fn set_first(target: &i64, xs: List[i64]) -> i64:
 fn pinned() -> i64:
     let mut xs: List[i64] = [1, 2]
     xs[1] = 3
-    set_first(&xs[0], xs)
+    set_first(&xs[0], xs.clone())
 
 pub fn main() -> void $ Console:
     f := Field { name: "abc${1}", n: 2 }

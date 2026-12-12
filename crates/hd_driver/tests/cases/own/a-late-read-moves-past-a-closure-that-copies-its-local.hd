@@ -6,7 +6,7 @@
 # reads `b`) and past the later `b.items` read, so it is `b`'s last access
 # and moves.
 struct Box:
-    items: List[i32]
+    items: *List[i32]
     n: usize
 
 fn pick(b: Box, f: fn() -> usize, k: usize) -> usize:

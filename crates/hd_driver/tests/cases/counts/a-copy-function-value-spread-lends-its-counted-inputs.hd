@@ -20,7 +20,7 @@ fn route(callback: fn(List[string], usize) -> usize, values: List[string]) -> us
 
 pub fn main() -> void $ Console:
     values := ["first", "second"]
-    assert_equal(route(length, values), 9, reason="the Copy input reaches its callback")
+    assert_equal(route(length, values.clone()), 9, reason="the Copy input reaches its callback")
     assert_equal(values[0], "first", reason="the caller keeps its first counted value")
     assert_equal(values[1], "second", reason="the caller keeps its second counted value")
     println("Copy input survives")

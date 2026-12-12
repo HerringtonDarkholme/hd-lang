@@ -14,7 +14,7 @@ fn captured_result(xs: &mut List[u64], bound: usize) -> fn() -> usize:
     while xs.len() < bound:
         xs.push(3)
     else:
-        snapshot := *xs
+        snapshot := (*xs).clone()
         fn(): snapshot.len()
 
 pub fn main() -> void $ Console:

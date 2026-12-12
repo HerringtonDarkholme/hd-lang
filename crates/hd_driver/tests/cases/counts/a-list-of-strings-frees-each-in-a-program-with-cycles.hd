@@ -23,7 +23,7 @@ fn plain(n: usize) -> usize:
     let mut names: List[string] = []
     for i in 0..n:
         names.push("p${i}")
-    copy := names
+    copy := names.clone()
     names.len() + copy.len()
 
 pub fn main() -> void $ Console:

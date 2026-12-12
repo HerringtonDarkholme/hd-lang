@@ -11,9 +11,9 @@ fn update(path: List[Value]) -> void:
 fn choose(p: Value) -> (Value, Value)?:
     match p:
         .Arr(pa) =>
-            for q in *pa:
+            for q in (*pa).clone():
                 match q:
-                    .Arr(_) => update(*pa)
+                    .Arr(_) => update((*pa).clone())
                     _ => return .Some((p, q))
         _ => pass
     .None

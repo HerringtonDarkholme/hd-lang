@@ -28,7 +28,7 @@ impl Probes:
     fn writing_call(items: *mut List[usize], alias: *mut List[usize], source: List[usize]) -> void:
         let i: usize = 0
         while i < 2:
-            Probes::replace(alias, source)
+            Probes::replace(alias, source.clone())
             items[0] += 1
             i += 1
 
@@ -36,7 +36,7 @@ impl Probes:
     fn alias_write(items: *mut List[usize], alias: *mut List[usize], source: List[usize]) -> void:
         let i: usize = 0
         while i < 2:
-            *alias = source
+            *alias = source.clone()
             items[0] += 1
             i += 1
 
@@ -45,7 +45,7 @@ impl Probes:
         let i: usize = 0
         let total: usize = 0
         while i < 2:
-            snapshot := *items
+            snapshot := (*items).clone()
             items[0] += 1
             total += snapshot[0]
             i += 1
@@ -58,9 +58,9 @@ pub fn main() -> void $ Console:
     source := [7, 9]
     let b: *mut List[usize] = box([0, 0])
     alias := b
-    Probes::writing_call(b, alias, source)
+    Probes::writing_call(b, alias, source.clone())
     println("${alias[0]} ${source[0]}")
-    Probes::alias_write(b, alias, source)
+    Probes::alias_write(b, alias, source.clone())
     println("${alias[0]} ${source[0]}")
     let mut c: List[usize] = [5, 0]
     sum := Probes::header_copy(&mut c)
@@ -74,10 +74,10 @@ tests:
         source := [7, 9]
         let b: *mut List[usize] = box([0, 0])
         alias := b
-        Probes::writing_call(b, alias, source)
+        Probes::writing_call(b, alias, source.clone())
         assert_equal(alias[0], 8)
         assert_equal(source[0], 7)
-        Probes::alias_write(b, alias, source)
+        Probes::alias_write(b, alias, source.clone())
         assert_equal(alias[0], 8)
         assert_equal(source[0], 7)
         let mut c: List[usize] = [5, 0]

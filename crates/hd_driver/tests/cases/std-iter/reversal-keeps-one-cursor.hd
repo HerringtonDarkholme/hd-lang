@@ -1,9 +1,10 @@
 # @dump: wat
 # @build: v8 release
 # expected: reversal construction copies only cursor state; advancing reads the shared back boundary, without buffering
-use std.iter.{Rev, ListIter}
+use std.iter.Rev
+use std.collections.ListIntoIter
 
-fn reversed(values: List[i32]) -> Rev[ListIter[i32], i32]:
+fn reversed(values: List[i32]) -> Rev[ListIntoIter[i32], i32]:
     values.into_iter().rev()
 
 fn back(values: List[i32]) -> i32?:

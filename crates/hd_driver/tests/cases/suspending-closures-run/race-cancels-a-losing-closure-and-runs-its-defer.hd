@@ -16,5 +16,5 @@ pub fn main!() -> void $ Console + Clock:
         n
     w := race!(guarded(2, 2), guarded(3, 500))
     println("race $w")
-    for line in log:
+    for line in &log:
         println(line)

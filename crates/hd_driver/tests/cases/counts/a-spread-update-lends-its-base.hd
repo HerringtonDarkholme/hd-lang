@@ -3,9 +3,10 @@
 # Spreading a list element into another list's slot needs one new count per
 # kept field and one release per overwritten field. The spread's base is only
 # read: it takes no count of its own, and no release when the update ends.
+# The counted field is a shared `*List`, so an element copies.
 struct Item:
     sku: i32
-    batches: List[i64]
+    batches: *List[i64]
     revision: usize
 
 fn touch(items: &List[Item], out: &mut List[Item], index: usize) -> void:

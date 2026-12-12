@@ -20,7 +20,7 @@ fn pushes(n: usize) -> List[i32]:
 
 fn copied(n: usize) -> List[i32]:
     let mut items: List[i32] = [+1]
-    other := items
+    other := items.clone()
     items.push(+2)
     items[0] = other[0]
     items

@@ -1,7 +1,8 @@
 # @dump: stdout wat counts
 # @build: dev | wasmtime release | wasmtime release checked | v8 release
 # expected: AOT embeds the count-one guard; checked/V8 retain the helper.
-# Shared and empty buffers still take the ordinary copy-on-write path.
+# An empty buffer still takes the ordinary path; `saved` and `snapshot`
+# are clones, so the changed buffers stay unique.
 use std.meta.inline
 use std.testing.assert
 
@@ -22,7 +23,7 @@ fn replace_map(values: &mut Map[string, string]) -> void:
 
 pub fn main() -> void $ Console:
     let mut values = ["original"]
-    saved := values
+    saved := values.clone()
     replace_list(&mut values)
     assert(saved[0] == "original" && values[0] == "changed")
     replace_list(&mut values)
@@ -33,7 +34,7 @@ pub fn main() -> void $ Console:
     assert(empty.len() == 1 && empty[0] == "added")
 
     let mut entries: Map[string, string] = { "key": "original" }
-    snapshot := entries
+    snapshot := entries.clone()
     replace_map(&mut entries)
     assert(snapshot.get("key").unwrap() == "original")
     assert(entries.get("key").unwrap() == "changed")

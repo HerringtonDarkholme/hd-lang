@@ -15,8 +15,8 @@ fn update(kids: List[Value]) -> void:
 fn choose(p: Value) -> (Value, Value)?:
     let .Obj(po) = p else:
         return .None
-    for q in po.kids:
+    for q in po.kids.clone():
         let .Obj(_) = q else:
             return .Some((p, q))
-        update(po.kids)
+        update(po.kids.clone())
     .None

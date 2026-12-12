@@ -14,5 +14,5 @@ fn choose(p: Value) -> (Value, Value)?:
     for q in &mut *pa:
         let .Arr(inner) = *q else:
             return .Some((p, *q))
-        update(*inner)
+        update((*inner).clone())
     .None

@@ -7,7 +7,7 @@
 # a copy for its first call. Both methods have more than 16 instructions,
 # so a release build leaves them calls.
 struct Handle[S]:
-    names: List[string]
+    names: *List[string]
     n: i64
     get: fn(S) -> i64
 
@@ -38,7 +38,7 @@ fn size(x: i32) -> i64:
     i64(x)
 
 pub fn main() -> void $ Console:
-    h := Handle::[i32] { names: ["a${1}"], n: 2, get: size }
+    h := Handle::[i32] { names: box(["a${1}"]), n: 2, get: size }
     println(total(h, 3))
     println(generic_total(h))
     println(collect(h))

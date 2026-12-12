@@ -4,12 +4,12 @@
 # Mutable references keep their checks; shared loans omit uniqueness inside and outside loops.
 fn read_only(values: &List[string]) -> usize:
     let total = 0
-    for item in &values:
+    for item in values:
         total += item.len()
     total
 
 fn mutable(values: &mut List[string]) -> void:
-    for item in &mut values:
+    for item in values:
         *item = "changed"
 
 fn not_a_loop(values: &List[string]) -> usize:

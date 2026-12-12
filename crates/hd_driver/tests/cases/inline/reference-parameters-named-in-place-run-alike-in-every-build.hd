@@ -47,7 +47,7 @@ fn reassigned(xs: &mut List[f64], ys: &mut List[f64], f: bool) -> void:
 
 pub fn main() -> void $ Console:
     let mut a = [1.0, 2.0, 3.0]
-    let b = a
+    let b = a.clone()
     via_helper(&mut a)
     println("${debug(a)} ${debug(b)}")
     let mut bag = Bag { items: [0.0, 0.0], n: 2 }
@@ -66,4 +66,4 @@ pub fn main() -> void $ Console:
     let mut list = [1.0, 2.0]
     let get = fn() -> f64: list[0]
     put(&mut list, 0, 3.0)
-    println("${run(get)} ${debug(list)}")
+    println("${run(get)} ${debug(&list)}")

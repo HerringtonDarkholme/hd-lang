@@ -80,7 +80,7 @@ fn heap(text: string) -> i64:
     value.n
 
 fn indexed(items: List[i64]) -> i64:
-    let mut value = Buffer { items }
+    let mut value = Buffer { items: items.clone() }
     view := &mut value
     view.items[0] = 9
     items[0] * 10 + value.items[0]

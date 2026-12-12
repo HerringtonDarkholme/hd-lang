@@ -6,7 +6,7 @@
 # a field, `same` returns it, `add` pushes it into a list and `later`
 # captures it, so each keeps it.
 struct Bag:
-    items: List[string]
+    items: *List[string]
     n: i64
 
 impl Bag:
@@ -17,7 +17,7 @@ fn twice(b: Bag) -> usize:
     b.size() + b.size()
 
 fn wrap(items: List[string]) -> Bag:
-    Bag { items: items, n: 0 }
+    Bag { items: box(items), n: 0 }
 
 fn same(b: Bag) -> Bag:
     b

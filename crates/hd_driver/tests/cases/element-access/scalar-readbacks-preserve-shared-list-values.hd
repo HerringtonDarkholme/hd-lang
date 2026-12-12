@@ -1,6 +1,6 @@
 # @dump: stdout
 # @build: dev | checked | release | release checked
-# expected: forwarding preserves narrow signed values and CoW snapshots.
+# expected: forwarding preserves narrow signed values and cloned snapshots.
 use std.meta.cold
 use std.testing.assert
 
@@ -16,12 +16,12 @@ fn unsigned(values: &mut List[u16], i: usize, value: u16) -> u16:
 
 pub fn main() -> void $ Console:
     let mut narrow: List[i8] = [1i8, 2i8]
-    snapshot := narrow
+    snapshot := narrow.clone()
     assert(signed(&mut narrow, 1, -128i8) == -128i8)
     assert(snapshot[1] == 2i8)
     assert(narrow[0] == 1i8)
     let mut wide: List[u16] = [1u16]
-    old := wide
+    old := wide.clone()
     assert(unsigned(&mut wide, 0, 65535u16) == 65535u16)
     assert(old[0] == 1u16)
     println("ok")

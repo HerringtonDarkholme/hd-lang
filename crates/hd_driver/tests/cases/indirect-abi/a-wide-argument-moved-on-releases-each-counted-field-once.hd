@@ -27,12 +27,12 @@ struct Sixteen:
 struct Holder[F]:
     keep: F
 
-fn poke[F < Copy & Fn(string) -> bool](holder: &mut Holder[F]) -> bool:
+fn poke[F < Fn(string) -> bool](holder: &mut Holder[F]) -> bool:
     (holder.keep)("x1")
 
 @inline(.Never)
 # subject
-fn consume[F < Copy & Fn(string) -> bool](holder: Holder[F]) -> bool:
+fn consume[F < Fn(string) -> bool](holder: Holder[F]) -> bool:
     let mut own = holder
     poke(&mut own)
 

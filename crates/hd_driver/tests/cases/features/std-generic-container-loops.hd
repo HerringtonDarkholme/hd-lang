@@ -37,25 +37,25 @@ pub fn numbers(a: i64, b: i64, c: i64) -> i64:
     q.add(a)
     q.add(b)
     q.add(c)
-    saved := q
+    saved := q.items.clone()
     q.settle(0, c)
-    q.items[0] + saved.items[0]
+    q.items[0] + saved[0]
 
 pub fn names(a: string, b: string) -> usize:
     let mut q = Queue::[string].new()
     q.add(a)
     q.add(b)
-    saved := q
+    saved := q.items.clone()
     q.settle(0, "z")
-    q.items[0].len() + saved.items[0].len()
+    q.items[0].len() + saved[0].len()
 
 pub fn pairs(a: i64, b: i64) -> i64:
     let mut q = Queue::[(i64, usize)].new()
     q.add((a, 0))
     q.add((b, 1))
-    saved := q
+    saved := q.items.clone()
     q.settle(0, (a, 2))
-    q.items[0]._0 + saved.items[0]._0
+    q.items[0]._0 + saved[0]._0
 
 # expected: the eager shared element argument checks larger before the copy;
 # release reuses that same bound for the following element copy in each instance.

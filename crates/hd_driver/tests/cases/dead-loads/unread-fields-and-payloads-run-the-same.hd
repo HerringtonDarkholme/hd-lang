@@ -8,8 +8,8 @@
 struct Item:
     sku: i32
     quantity: i64
-    batches: List[i64]
-    depots: Map[string, i64]
+    batches: *List[i64]
+    depots: *Map[string, i64]
     revision: usize
 
 struct Finder:
@@ -36,8 +36,8 @@ pub fn main() -> void $ Console:
             Item {
                 sku: i32(sku),
                 quantity: 10,
-                batches: [1, 2],
-                depots: { "east": 1 },
+                batches: box([1, 2]),
+                depots: box({ "east": 1 }),
                 revision: 0,
             },
         )
@@ -45,7 +45,7 @@ pub fn main() -> void $ Console:
         index := (step * 3) % items.len()
         previous := items[index]
         items[index] = Item { ...previous, revision: previous.revision + 1 }
-    for item in items:
+    for item in &items:
         println(
             "${item.sku} ${item.quantity} ${item.batches.len()} ${item.depots.len()} ${item.revision}",
         )

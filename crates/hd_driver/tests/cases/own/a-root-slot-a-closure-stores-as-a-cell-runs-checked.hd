@@ -21,8 +21,8 @@ fn rounds_cell(n: usize) -> usize:
     for _ in 0..n:
         add()
     let mut total = 0
-    for x in xs:
-        total = total + eat(x)
+    for x in &xs:
+        total = total + eat(*x)
     total
 
 pub fn main() -> void $ Console:

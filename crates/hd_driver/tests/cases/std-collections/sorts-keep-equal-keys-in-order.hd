@@ -77,9 +77,9 @@ pub fn main() -> void $ Console:
                 let mut records: List[Rec] = []
                 for (serial, key) in keys(shape, size, distinct).iter().enumerate():
                     records.push(Rec { key: *key, serial: serial })
-                let mut by_ord = records
+                let mut by_ord = records.clone()
                 by_ord.sort()
-                let mut by_fn = records
+                let mut by_fn = records.clone()
                 by_fn.sort_by(fn(a: &Rec, b: &Rec) -> Ordering: a.key.cmp(&b.key))
                 let mut by_key = records
                 by_key.sort_by_key(fn(r: &Rec) -> i64: r.key)

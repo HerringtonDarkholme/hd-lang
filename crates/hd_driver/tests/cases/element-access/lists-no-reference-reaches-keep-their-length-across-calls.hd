@@ -14,7 +14,7 @@ fn drain(b: &mut Bag) -> void:
     let _ = b.items.pop()
 
 fn pick(b: &mut Bag, whole: bool) -> i64:
-    ys := if whole: b.items else: [9i64]
+    ys := if whole: b.items.clone() else: [9i64]
     n := ys.len()
     let s = 0i64
     for i in 0..n:
@@ -66,4 +66,4 @@ pub fn main() -> void $ Console:
     println(captured([1i64, 2]))
     println(sorted_count([3i64, 1, 2]))
     let log: *mut List[string] = box(["ab", "c", "d"])
-    println(cleared(log, *log))
+    println(cleared(log, (*log).clone()))

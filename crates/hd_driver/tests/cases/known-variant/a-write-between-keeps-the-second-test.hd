@@ -70,7 +70,7 @@ pub fn looped(start: Shape, n: i64) -> i64:
     total
 
 pub fn copied(xs: List[Shape]) -> i64:
-    let mut ys = xs
+    let mut ys = xs.clone()
     match xs[0]:
         .Circle(_) =>
             ys[0] = .Dot

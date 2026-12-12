@@ -4,5 +4,5 @@
 fn alias_push() -> void:
     a := box([+1, 2])
     b := a
-    for c in &a:
+    for c in &*a:
         b.push(*c) # panic: borrow-conflict

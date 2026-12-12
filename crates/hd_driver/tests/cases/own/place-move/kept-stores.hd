@@ -14,7 +14,7 @@ use std.meta.inline
 struct Big:
     a: i64
     name: string
-    items: List[string]
+    items: *mut List[string]  # shared, so `Big` copies
 
 @inline(.Never)
 fn touch(xs: &mut List[Big]) -> void:
@@ -57,7 +57,7 @@ fn carried_round_a_loop(xs: &mut List[Big], i: usize) -> void:
         c.name = "next"
 
 fn set_in_one_arm(xs: &mut List[Big], i: usize, up: bool) -> void:
-    let mut c = Big { a: 0, name: "", items: [] }
+    let mut c = Big { a: 0, name: "", items: box::[List[string]]([]) }
     if up:
         c = xs[i]
     xs[i] = c

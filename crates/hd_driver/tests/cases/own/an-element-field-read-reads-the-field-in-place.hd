@@ -16,13 +16,13 @@ struct Members[T]:
     tag: T
 
 impl[T] Members[T]:
-    fn position_at(self, i: usize) -> usize:
+    fn position_at(&self, i: usize) -> usize:
         self.infos[i].position
 
-    fn name_at(self, i: usize) -> string:
+    fn name_at(&self, i: usize) -> string:
         self.infos[i].name
 
-    fn y_at(self, i: usize) -> i64:
+    fn y_at(&self, i: usize) -> i64:
         self.points[i].y
 
 fn position_at(infos: List[Info], i: usize) -> usize:

@@ -10,7 +10,7 @@ fn bind(s: string) -> usize:
     u.len()
 
 fn bind_twice(xs: List[string]) -> usize:
-    ys := xs
+    ys := &xs
     ys.len() + xs.len()
 
 fn bind_kept(xs: List[string], all: &mut List[List[string]]) -> void:

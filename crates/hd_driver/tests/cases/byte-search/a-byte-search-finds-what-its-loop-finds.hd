@@ -59,7 +59,7 @@ fn line(n: usize, at: usize?) -> string:
             xs[p] = 10
             signed[p] = -3
         .None => pass
-    text := match string::from_utf8(xs):
+    text := match string::from_utf8(xs.clone()):
         .Ok(t) => t
         .Err(_) => ""
     from := n / 3
@@ -67,7 +67,7 @@ fn line(n: usize, at: usize?) -> string:
         "${while_search(&xs, n)}",
         show(for_search(&xs, 0, n)),
         show(for_search(&xs, from, n)),
-        show(xs.index_of(10)),
+        show(xs.index_of(&10)),
         "${needle_search(&xs, 0, 10)}",
         "${needle_search(&xs, from, 10)}",
         "${string_search(text, 0)}",

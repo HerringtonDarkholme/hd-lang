@@ -24,6 +24,6 @@ fn popped(xs: List[i64], j: usize) -> i64:
 
 pub fn main() -> void $ Console:
     xs := [1i64, 2, 3]
-    println(read_write(xs, 2))
-    println(compound(xs, 1))
+    println(read_write(xs.clone(), 2))
+    println(compound(xs.clone(), 1))
     println(popped(xs, 2))

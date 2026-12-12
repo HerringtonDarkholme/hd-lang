@@ -23,7 +23,7 @@ fn forward(f: fn(string) -> string, x: string) -> string:
 @inline(.Never)
 fn each(xs: &List[string], f: fn(string) -> void) -> void:
     for x in xs:
-        f(x)
+        f(*x)
 
 @inline(.Never)
 fn call_all(fs: &List[fn(string) -> string]) -> string:
@@ -69,7 +69,7 @@ pub fn main() -> void $ Console:
     let mut total: usize = 0
     each(&words, fn(x: string) -> void: total += x.len() + suffix.len())
     println(total)
-    println(take(words))
+    println(take(words.clone()))
     println(first_long(["a", "bb", "cccc"], 9))
     println(named_in_loop(5))
     println(both("=" + "b"))

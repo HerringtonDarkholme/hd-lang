@@ -2,8 +2,8 @@
 # @build: release | release checked
 # A list whose elements are leaves (strings, optional strings, counted
 # references to plain values) frees each element's block at its last
-# count, with no drain (#2931): dropped while unique, while the list is
-# shared, and while its elements are shared. The checked build's exit
+# count, with no drain (#2931): dropped while unique, beside its clone,
+# and while its elements are shared. The checked build's exit
 # audit sees every block freed once.
 use std.console.println
 
@@ -23,7 +23,7 @@ fn unique(n: usize) -> usize:
 
 fn shared_list(n: usize) -> usize:
     xs := words(n, "s")
-    ys := xs
+    ys := xs.clone()
     xs.len() + ys.len()
 
 fn shared_elements(n: usize) -> usize:

@@ -11,7 +11,7 @@ pub fn main() -> void:
     let mut entries: Map[i32, bool] = {}
     for value in +0..+4:
         _ := entries.insert(value, true)
-    snapshot := entries
+    snapshot := entries.clone()
     let mut seen: List[i32] = List::new()
     linear := fn(value: &i32) -> bool:
         seen.push(*value)

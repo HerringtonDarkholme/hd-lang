@@ -15,7 +15,7 @@ use std.meta.inline
 struct Big:
     a: i64
     name: string
-    items: List[string]
+    items: *mut List[string]  # shared, so `Big` copies
 
 struct Holder:
     big: Big
@@ -61,7 +61,7 @@ fn tuple(h: &mut (Big, i64)) -> void:
     h._0 = c
 
 fn local_field(n: i64) -> i64:
-    let mut h = Holder { big: Big { a: n, name: "x", items: [] }, n: 0 }
+    let mut h = Holder { big: Big { a: n, name: "x", items: box::[List[string]]([]) }, n: 0 }
     let mut c = h.big
     c.a += 1
     h.big = c
@@ -89,7 +89,7 @@ fn method(xs: &mut List[Big], i: usize) -> void:
     c.bump()
     xs[i] = c
 
-fn generic[T < Bump](xs: &mut List[T], i: usize) -> void:
+fn generic[T < Bump & Copy](xs: &mut List[T], i: usize) -> void:
     let mut c = xs[i]
     c.bump()
     xs[i] = c

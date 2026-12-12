@@ -4,13 +4,13 @@
 pub struct Col[T]:
     values: List[T]
 
-pub trait Keyed:
+pub trait Keyed < Copy:
     fn keys(col: &Col[Self]) -> List[i64]?
     fn compare(a: Self, b: Self) -> Ordering
 
 impl Keyed for i64:
     fn keys(col: &Col[i64]) -> List[i64]?:
-        .Some(col.values)
+        .Some(col.values.clone())
     fn compare(a: i64, b: i64) -> Ordering:
         Ordering.Equal
 
@@ -26,7 +26,7 @@ impl[T < Keyed] Col[T]:
         match T::keys(self):
             .Some(keys) => rows.sort_by_key(fn(i: &usize) -> i64: keys[*i])
             .None =>
-                values := self.values
+                values := &self.values
                 rows.sort_by(fn(a: &usize, b: &usize) -> Ordering: T::compare(values[*a], values[*b]))
         rows
 

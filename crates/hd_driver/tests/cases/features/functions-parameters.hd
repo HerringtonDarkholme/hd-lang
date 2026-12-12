@@ -5,6 +5,7 @@
 # count, and `bumped` pushes in place; `kept_after` makes one
 # copy-on-write copy of `t.tags` (the caller still reads `t`);
 # `bump_only` frees its copy and keeps nothing else.
+@derive(Clone)
 struct Tagged:
     name: string
     tags: List[string]
@@ -21,5 +22,5 @@ fn last_use(t: Tagged, s: string) -> Tagged:
     bumped(t, s)
 
 fn kept_after(t: Tagged, s: string) -> usize:
-    u := bumped(t, s)
+    u := bumped(t.clone(), s)
     u.tags.len() + t.tags.len()

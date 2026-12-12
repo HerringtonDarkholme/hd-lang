@@ -5,7 +5,7 @@
 # release in the method. `weight` has more than 16 instructions, so a
 # release build leaves it a call.
 struct Shelf:
-    books: List[string]
+    books: *List[string]
     n: i64
 
 impl Shelf:

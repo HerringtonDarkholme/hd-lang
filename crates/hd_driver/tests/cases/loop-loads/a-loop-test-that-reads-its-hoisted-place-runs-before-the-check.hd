@@ -61,7 +61,7 @@ pub fn main() -> void $ Console:
     println("${shift(&mut top, 5)} ${debug(top)}")
     # The guard fails: the loop's first test reads the list and stops.
     let mut low = [9, 0, 8, 1, 4, 2, 3, 3, 0, 0]
-    let alias = low
+    let alias = low.clone()
     println("${shift(&mut low, 0)} ${debug(low)} ${debug(alias)}")
     let mut ys = [3]
     println("${drain_to_zero(&mut ys)} ${debug(ys)}")

@@ -17,7 +17,7 @@ fn read(value: &i32) -> i32:
 
 pub fn main() -> void $ Console:
     let mut items = { "a": +1 }
-    saved := items
+    saved := items.clone()
     bump(&mut items, "a")
     bump(&mut items, "b")
     println(items["a"])

@@ -15,7 +15,7 @@ fn copy(items: List[usize], n: usize) -> List[List[usize]]:
     let mut items = items
     let mut saved: List[List[usize]] = []
     for r in 0..n:
-        saved.push(items)
+        saved.push(items.clone())
         for i in 0..items.len():
             items[i] = r
     saved

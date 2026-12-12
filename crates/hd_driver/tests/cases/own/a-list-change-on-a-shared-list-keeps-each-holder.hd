@@ -2,8 +2,7 @@
 # @dump: wat stdout
 # #2217: aliased lists stay correct. In `captured`, the inlined closure
 # leaves `xs` no cell (#3018): its pushes and the updates write the one
-# local. In `copied`, the second holder keeps its element while
-# rt:list_room copies the buffer.
+# local. In `copied`, the clone keeps its element while `xs` grows.
 
 use std.meta.inline
 
@@ -20,11 +19,12 @@ fn captured(count: usize) -> usize:
 @inline(.Never)
 fn copied(count: usize) -> List[usize]:
     let mut xs: List[usize] = [count]
-    copy := xs
+    copy := xs.clone()
     xs.reserve(count)
     xs.push(count + 1)
+    n := copy.len()
     xs.extend(copy)
-    xs.push(copy.len())
+    xs.push(n)
     xs
 
 pub fn main() -> void $ Console:

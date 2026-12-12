@@ -31,8 +31,8 @@ fn sum_let_else(values: &Map[i32, i32], n: i32) -> i32:
 fn names(words: &Map[string, string], keys: &List[string]) -> string:
     let out = ""
     for key in keys:
-        out += words.get(key).unwrap_or("?")
-        out += match words.get(key):
+        out += words.get(*key).unwrap_or("?")
+        out += match words.get(*key):
             .Some(w) => "<$w>"
             .None => "."
     out

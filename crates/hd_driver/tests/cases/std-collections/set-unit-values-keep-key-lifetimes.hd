@@ -10,7 +10,7 @@ pub fn main() -> void $ Console:
     let mut units = Set::[void].with_capacity(4)
     assert(units.insert(()))
     assert(!units.insert(()))
-    saved_unit := units
+    saved_unit := units.clone()
     units.retain(fn(_key: &void) -> bool: true)
     assert(units.contains(&()))
     assert(units.remove(()))
@@ -20,14 +20,14 @@ pub fn main() -> void $ Console:
     let mut words = Set::[string].with_capacity(40)
     for index in 0..40:
         assert(words.insert("key-$index"))
-    saved_words := words
+    saved_words := words.clone()
     words.retain(fn(key: &string) -> bool: *key != "key-2")
     assert_equal(words.len(), 39)
     assert(saved_words.contains(&"key-2"))
     assert(!words.contains(&"key-2"))
     words.clear()
     assert_equal(saved_words.len(), 40)
-    let mut copied = saved_words
+    let mut copied = saved_words.clone()
     let mut removed = copied.drain()
     assert_equal(removed.len(), 40)
     assert_equal(removed.next(), .Some("key-0"))

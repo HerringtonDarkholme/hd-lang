@@ -13,7 +13,7 @@ fn total_len(xs: List[string]) -> usize:
 
 fn through_ref(r: &List[string]) -> usize:
     let n: usize = 0
-    for p in &r:
+    for p in r:
         n += p.len()
     n
 

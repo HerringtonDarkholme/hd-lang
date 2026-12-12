@@ -3,9 +3,9 @@
 # Carried uniqueness (#2919) never removes copy-on-write. Each function
 # updates a list in two loops, so the second loop's check is carried
 # from the first's, or kept where something between may add an owner.
-# The copies the caller still holds keep their values: a copy taken
-# between the loops (`copy_between`), a caller's list that shares its
-# buffer (`shared_arg`), a zero-trip first loop whose check never ran
+# The clones the caller still holds keep their values: a clone taken
+# between the loops (`copy_between`), a caller's list cloned before the
+# change (`shared_arg`), a zero-trip first loop whose check never ran
 # (`zero_trip`), and an outer loop whose second round skips the first
 # loop after its first round shared the list (`rounds`). `Grid.spread`
 # is plb2-sudoku's `update_rev`: the proofs put a conditional between
@@ -25,7 +25,7 @@ impl Grid:
                 sr[rr] -= 1
                 if sr[rr] != 0:
                     continue
-                p := self.columns[rr]
+                p := &self.columns[rr]
                 sc[p[0]] += 1
                 sc[p[1]] += 1
 
@@ -33,7 +33,7 @@ fn copy_between(xs: &mut List[i32]) -> List[i32]:
     n := xs.len()
     for i in 0..n:
         xs[i] = xs[i] + 1
-    ys := *xs
+    ys := (*xs).clone()
     for i in 0..n:
         xs[i] = xs[i] * 10
     ys
@@ -54,7 +54,7 @@ fn rounds(xs: &mut List[i32]) -> List[List[i32]]:
             xs[i] = xs[i] + 1
         for i in 0..n:
             xs[i] = xs[i] * 2
-        snaps.push(*xs)
+        snaps.push((*xs).clone())
     snaps
 
 pub fn main() -> void $ Console:
@@ -62,12 +62,12 @@ pub fn main() -> void $ Console:
     b := copy_between(&mut a)
     println("copy_between ${debug(a)} ${debug(b)}")
     c := [+1, +2, +3]
-    let mut d = c
+    let mut d = c.clone()
     k := d.len()
     twice(&mut d, k)
     println("shared_arg ${debug(c)} ${debug(d)}")
     e := [+1, +2, +3]
-    let mut f = e
+    let mut f = e.clone()
     twice(&mut f, 0)
     println("zero_trip ${debug(e)} ${debug(f)}")
     let mut g = [+1, +2, +3]
@@ -76,6 +76,6 @@ pub fn main() -> void $ Console:
     grid := Grid { columns: [[1, 2], [0, 2], [0, 1]] }
     let mut sr = [+1, +1, +2]
     sc0 := [+129, +130, +131]
-    let mut sc = sc0
+    let mut sc = sc0.clone()
     grid.spread(&mut sr, &mut sc, 0)
     println("spread ${debug(sr)} ${debug(sc0)} ${debug(sc)}")

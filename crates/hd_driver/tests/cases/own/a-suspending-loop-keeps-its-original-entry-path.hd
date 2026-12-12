@@ -12,10 +12,10 @@ fn fill_async!(xs: &mut List[u64], bound: usize) -> void $ Clock:
 
 pub fn main!() -> void $ Console + Clock:
     let mut xs: List[u64] = [1]
-    before := xs
+    before := xs.clone()
     fill_async!(&mut xs, 0)
-    assert_equal(xs, [1], reason="an empty suspending loop preserves its value")
+    assert_equal(xs.clone(), [1], reason="an empty suspending loop preserves its value")
     fill_async!(&mut xs, 3)
-    assert_equal(xs, [1, 4, 4], reason="the loop resumes and appends in order")
+    assert_equal(xs.clone(), [1, 4, 4], reason="the loop resumes and appends in order")
     assert_equal(before, [1], reason="the earlier snapshot remains a value")
     println("suspending loop exits preserved")
