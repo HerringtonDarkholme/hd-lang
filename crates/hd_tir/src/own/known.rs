@@ -836,11 +836,38 @@ impl Forward for Walk<'_> {
         self.t.uses(b, self.cx, x, s, st);
     }
 
-    /// A point's value is not made on its cancel exit.
+    /// A point's value is not made on its cancel exit, and its cancel block
+    /// starts by releasing every value that holds a count there (the
+    /// `Release`s [`run`] puts first in it), so none holds one in the rest
+    /// of the block: a suspension point there, as a `using!` writer's
+    /// `dispose!`, releases none of them again. Cost: one pass over the
+    /// value words of the state, and one clear per value set in it.
     fn cancel(&mut self, _: &Body, x: u32, s: &mut BitArena, st: usize) {
-        let bit = self.t.vbit[x as usize];
+        let t = &*self.t;
+        let bit = t.vbit[x as usize];
         if bit != NONE {
-            self.t.clear(s, st, bit);
+            t.clear(s, st, bit);
+        }
+        let (from, to) = (t.nl as usize, (t.nl + t.nv) as usize);
+        let mut held = Vec::new();
+        for (k, &word) in s.row(st).iter().enumerate().skip(from / 64) {
+            let mut word = word;
+            while word != 0 {
+                let at = k * 64 + word.trailing_zeros() as usize;
+                word &= word - 1;
+                if at >= to {
+                    break;
+                }
+                if at >= from {
+                    held.push(u32_of(at));
+                }
+            }
+            if (k + 1) * 64 >= to {
+                break;
+            }
+        }
+        for v in held {
+            t.clear(s, st, v);
         }
     }
 
