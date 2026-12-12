@@ -109,7 +109,7 @@ fn logout() -> Response:
 
 fn forward!(req: &Request, upstream: Url) -> Response $ Http:
     let mut out = Request::new(req.method, upstream)
-    out.headers = req.headers
+    out.headers = req.headers.clone()
     out.body = req.body
     out = out.set_header(.XForwardedFor, "10.0.0.1")
     match out.send!():
@@ -148,7 +148,7 @@ fn with_headers!(
 fn atoms(req: &Request) -> Response:
     # A parsed URL's parts are fields; one key at a time is param.
     origin := "${req.url.scheme.unwrap_or("")}://${req.url.host.unwrap_or("")}"
-    let mut next = req.url
+    let mut next = req.url.clone()
     next.add_param("cursor", 42)
     # The body is shared and read once; the message readers are shorthands.
     match req.body.text():
@@ -215,7 +215,7 @@ fn fetch_with_retry!(api: string) -> Result[string, HttpError] $ Http:
 
 # A proxy drops the caller's cookies; a mock answers with a configured code.
 fn strip_and_log(req: &Request, code: u16) -> Response:
-    let mut forwarded = req.headers
+    let mut forwarded = req.headers.clone()
     forwarded.remove(.Cookie)
     let mut seen: List[string] = []
     for (name, _) in forwarded.entries():
@@ -406,7 +406,7 @@ tests:
             response := forward!(&incoming, target)
             assert_equal(response.status, .Created, reason="status forwarded")
             assert_equal(response.text(), .Ok("upstream"), reason="response body forwarded")
-        sent := http.received()[0]
+        sent := &http.received()[0]
         assert_equal(sent.header(.XForwardedFor), .Some("10.0.0.1"), reason="forwarding metadata")
         assert_equal(sent.text(), .Ok("payload"), reason="request body forwarded")
         assert_equal(
@@ -433,7 +433,7 @@ tests:
                 .Ok(HttpStatus.Accepted),
                 reason="custom From conversion",
             )
-        sent := http.received()[0]
+        sent := &http.received()[0]
         assert_equal(sent.header(.Authorization), .Some("Bearer secret"), reason="converted header")
         assert_equal(sent.header(.XRequestId), .Some("r1"), reason="second converted header")
         assert_equal(sent.cookie("session"), .Some("s1"), reason="request cookie")
@@ -445,7 +445,7 @@ tests:
             reason="URL fields",
         )
         assert_equal(
-            response.url.expect("derived URL").param("cursor"),
+            response.url.as_ref().expect("derived URL").param("cursor"),
             .Some("42"),
             reason="appended parsed parameter",
         )
@@ -542,7 +542,7 @@ tests:
         clock := fixed_clock()
         $.with(FsRead=files, FsWrite=files, Http=http, Clock=clock):
             assert_equal(load_jar!(path), CookieJar::new(), reason="missing file starts empty")
-            match dashboard!(api, path):
+            match dashboard!(api.clone(), path):
                 .Ok(value) => assert_equal(value, "dashboard", reason="first dashboard send")
                 .Err(error) => panic("dashboard: $error")
             loaded := load_jar!(path)

@@ -38,8 +38,8 @@ tests:
             reason="unrelated header kept",
         )
         assert_equal(
-            received[1].url,
-            url("https://two.example/end"),
+            &received[1].url,
+            &url("https://two.example/end"),
             reason="old query not appended again",
         )
         assert_equal(
@@ -72,7 +72,7 @@ tests:
                 .set_header(.Other("transfer-encoding"), "chunked")
             $.with(Http=http, Clock=clock()):
                 _ := client.send!(&request).expect("redirect")
-            next := http.received()[1]
+            next := &http.received()[1]
             assert_equal(next.method, expected, reason="status-specific method")
             assert_equal(
                 next.header(.Authorization),
@@ -212,7 +212,7 @@ tests:
                     .expect("reference")
                 assert_equal(response.url, .Some(url(expected)), reason="RFC reference resolution")
             assert_equal(
-                http.received()[1].url,
-                url(expected),
+                &http.received()[1].url,
+                &url(expected),
                 reason="target sent to the provider",
             )
