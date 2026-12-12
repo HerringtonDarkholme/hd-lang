@@ -28,12 +28,12 @@ impl MapKey for Language:
 struct Marker: pass
 
 fn round_trip[K < Debug & Eq & Hash & MapKey](value: Map[K, i32]) -> void:
-    text := encode(value).expect("JSON value is writable")
+    text := encode(&value).expect("JSON value is writable")
     match decode::[Map[K, i32]](text):
-        .Ok(back) => assert_equal(back, value, reason="map key round trip")
+        .Ok(back) => assert_equal(&back, &value, reason="map key round trip")
         .Err(error) => panic("map key decode failed: $error")
-    match from_json::[Map[K, i32]](to_json(value).expect("JSON value is writable")):
-        .Ok(back) => assert_equal(back, value, reason="map key tree round trip")
+    match from_json::[Map[K, i32]](to_json(&value).expect("JSON value is writable")):
+        .Ok(back) => assert_equal(&back, &value, reason="map key tree round trip")
         .Err(error) => panic("map key tree read failed: $error")
 
 tests:
@@ -41,7 +41,7 @@ tests:
         let mut value: Map[i32, i32] = {}
         value[-7] = 1
         assert_equal(
-            encode(value).expect("JSON value is writable"),
+            encode(&value).expect("JSON value is writable"),
             "{\"-7\":1}",
             reason="signed key text",
         )
@@ -77,7 +77,7 @@ tests:
         let mut value: Map[char, i32] = {}
         value['é'] = 2
         assert_equal(
-            encode(value).expect("JSON value is writable"),
+            encode(&value).expect("JSON value is writable"),
             "{\"é\":2}",
             reason="character key text",
         )
@@ -87,7 +87,7 @@ tests:
         let mut value: Map[bool, i32] = {}
         value[true] = 3
         assert_equal(
-            encode(value).expect("JSON value is writable"),
+            encode(&value).expect("JSON value is writable"),
             "{\"true\":3}",
             reason="boolean key text",
         )
@@ -97,7 +97,7 @@ tests:
         let mut value: Map[State, i32] = {}
         value[State.Ready] = 4
         assert_equal(
-            encode(value).expect("JSON value is writable"),
+            encode(&value).expect("JSON value is writable"),
             "{\"Ready\":4}",
             reason="variant key text",
         )
@@ -107,7 +107,7 @@ tests:
         let mut value: Map[Language, i32] = {}
         value[Language { code: "hd" }] = 5
         assert_equal(
-            encode(value).expect("JSON value is writable"),
+            encode(&value).expect("JSON value is writable"),
             "{\"hd\":5}",
             reason="user key text",
         )
@@ -117,7 +117,7 @@ tests:
         let mut value: Map[Marker, i32] = {}
         value[Marker {}] = 6
         assert_equal(
-            encode(value).expect("JSON value is writable"),
+            encode(&value).expect("JSON value is writable"),
             "{\"Marker\":6}",
             reason="empty struct key text",
         )

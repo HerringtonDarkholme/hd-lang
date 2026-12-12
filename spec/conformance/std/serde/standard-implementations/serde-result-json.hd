@@ -27,7 +27,7 @@ fn round_trip(job: Job, expected: string) -> void:
         .Err(error) => panic("decode failed: $error")
     expected_value := parsed(expected)
     value := to_json(job).expect("JSON value is writable")
-    assert_equal(value, expected_value, reason="tree wire form")
+    assert_equal(&value, &expected_value, reason="tree wire form")
     match from_json::[Job](value):
         .Ok(back) =>
             assert_equal(

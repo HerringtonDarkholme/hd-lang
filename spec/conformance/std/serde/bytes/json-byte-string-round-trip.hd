@@ -5,7 +5,7 @@ use std.encoding.{Serialize, Deserialize, Serializer, Deserializer}
 use std.encoding.json.{Json, JsonError, decode, encode, encode_pretty, from_json, parse, to_json}
 use std.testing.{assert, assert_equal}
 
-@derive(Eq, Debug)
+@derive(Clone, Eq, Debug)
 struct Blob:
     value: List[u8]
 
@@ -24,39 +24,39 @@ pub fn main() -> void:
     for (value, expected) in [([], ""), ([255u8], "/w=="), ([0u8, 1, 255], "AAH/")]:
         blob := Blob { value }
         assert_equal(
-            to_json(blob).expect("JSON value is writable"),
+            to_json(&blob).expect("JSON value is writable"),
             Json.Text(expected),
             reason="tree writer uses base64",
         )
         assert_equal(
-            encode(blob).expect("JSON value is writable"),
+            encode(&blob).expect("JSON value is writable"),
             encode(expected).expect("JSON value is writable"),
             reason="direct writer uses base64",
         )
         assert_equal(
-            encode_pretty(blob).expect("JSON value is writable"),
+            encode_pretty(&blob).expect("JSON value is writable"),
             encode(expected).expect("JSON value is writable"),
             reason="pretty scalar uses base64",
         )
         assert_equal(
-            decode::[Blob](encode(blob).expect("JSON value is writable")),
-            .Ok(blob),
+            decode::[Blob](encode(&blob).expect("JSON value is writable")),
+            .Ok(blob.clone()),
             reason="direct reader round trip",
         )
         assert_equal(
-            from_json::[Blob](to_json(blob).expect("JSON value is writable")),
+            from_json::[Blob](to_json(&blob).expect("JSON value is writable")),
             .Ok(blob),
             reason="tree reader round trip",
         )
     all_bytes := Blob { value: [for value in 0..256 => u8(value)] }
     assert_equal(
-        decode::[Blob](encode(all_bytes).expect("JSON value is writable")),
-        .Ok(all_bytes),
+        decode::[Blob](encode(&all_bytes).expect("JSON value is writable")),
+        .Ok(all_bytes.clone()),
         reason="all byte values",
     )
     envelope := Envelope { data: all_bytes }
     assert_equal(
-        decode::[Envelope](encode(envelope).expect("JSON value is writable")),
+        decode::[Envelope](encode(&envelope).expect("JSON value is writable")),
         .Ok(envelope),
         reason="nested bytes",
     )

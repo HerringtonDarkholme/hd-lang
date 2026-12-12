@@ -60,7 +60,7 @@ pub fn main() -> void $ Console:
         seen.push(c)
         c.len_utf8() != 2 && c != '🦀'
     )
-    assert_equal(seen, ['a', 'é', '中', '🦀', 'z'])
+    assert_equal(&seen, &['a', 'é', '中', '🦀', 'z'])
     assert_equal(out.build(), "a中z")
     out.push(text)
     out.retain(fn(_c: char) -> bool: true)

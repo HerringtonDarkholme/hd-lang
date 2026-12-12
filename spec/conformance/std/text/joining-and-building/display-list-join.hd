@@ -68,11 +68,11 @@ tests:
             Piece { id: +2, trace: trace },
         ]
         assert_equal(values.join("/"), "<3>/<1>/<2>")
-        assert_equal(trace.writes, [+3, 1, 2])
+        assert_equal(&trace.writes, &[+3, 1, 2])
         assert_equal(trace.fallback, 0)
         trace.writes = []
         assert_equal(values.join(""), "<3><1><2>")
-        assert_equal(trace.writes, [+3, 1, 2])
+        assert_equal(&trace.writes, &[+3, 1, 2])
         assert_equal(trace.fallback, 0)
 
     it("a list of references formats noncopy referents without consuming them"):

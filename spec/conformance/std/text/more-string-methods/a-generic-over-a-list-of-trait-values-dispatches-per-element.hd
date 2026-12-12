@@ -43,7 +43,7 @@ fn label[T < Display](value: T) -> string:
 fn route[C < Channel](channel: C, message: string) -> string:
     label(channel) + " " + notify(channel, message)
 
-fn broadcast[C < Channel](channels: List[C], message: string) -> List[string]:
+fn broadcast[C < Channel](channels: &List[C], message: string) -> List[string]:
     channels.map(fn(channel: &C) -> string: notify(*channel, message))
 
 fn targets[C < Channel](channels: List[C]) -> List[string]:
@@ -54,7 +54,7 @@ pub fn main() -> void $ Console:
         box(Email { address: "a@example.com" }),
         box(Pager { number: 1 }),
     ]
-    for line in broadcast(all.clone(), "up"):
+    for line in broadcast(&all, "up"):
         println(line)
     for target in targets(all):
         println(target)
