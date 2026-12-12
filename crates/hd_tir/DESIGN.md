@@ -456,6 +456,12 @@ ranges, `Option` and tuples (`crates/hd_check/src/pat.rs`).
 
 #### 4.13.10 Module Initialization
 
+A binding whose initializer is a constant expression is
+constant-initialized (`module.init.constant`): the init body lists it in
+`const_inits` with its value, the backend gives it that value before any
+statement runs (`crates/hd_wasm/DESIGN.md` §15.4), and no order below
+needs it.
+
 Definite initialization of top-level bindings follows transitive read sets
 through function bodies
 ([`module.init.definite`](../../spec/lang/10-modules.md#r-module.init.definite)).
@@ -528,7 +534,7 @@ pub struct Body {
     pub fallback: Vec<[u32; 2]>,        // overflow checks on a literal's usize default; outside the hash
     pub exit_drops: Vec<(SubId, LocalId)>, // the ownership passes' exit set; the wire's owned section
     pub cancel: Vec<(u32, u32)>,        // each suspension point's cancel block: (point, block); the wire's owned section
-    pub stable_lists: Vec<(u32, u32)>,  // hoisting's stable list places: (loop, place word); the wire's owned section
+    pub stable_lists: Vec<(u32, u32)>,  // reserved: no pass writes a row; the wire's owned section
 }
 pub struct Inst(pub u32);
 pub struct Ref(pub u32);   // bit 31 clear: an Inst's value; set: a row in this body's consts
@@ -571,7 +577,8 @@ in `src/ir.rs`, so every encoding goes through it.
 - **Places** (`ir::place`, `Place`; [docs/compiler/tir-v2.md](../../docs/compiler/tir-v2.md#places)).
   A place is a root (a local, a top-level binding and its type, a value,
   a tier-2 frame slot, or a pointer's target) and projections (dereference, field by
-  declaration index, list element at an index value, enum variant). A
+  declaration index, enum variant, and a reserved element step that no
+  lowering writes). A
   place word with bit 31 set is a bare local `$n` (bits 0 to 30) with no
   record. Otherwise it is the offset of a place record
   `[len, root kind, root word, (root word 2), projection word ...]`: root
@@ -757,41 +764,34 @@ plain read of a local or a top-level binding a `Read` too (`[$l]`,
 newtype or tuple value (embedded fields included; the base's access
 carries to the field's type), `[*%o .k]` of a compiler-supplied data
 object, and `[%v as .V .k]` of a payload. `Body::read_step` names the
-step of such a read. A list element is `Read [%xs [%i]]`, a slot of the
-buffer of the list header `%xs` (`Body::element_read`); there is no
-element intrinsic. A read a change then goes through stays a `Read`
-too: insertion follows each change back
-through the reads it goes through (`own/insert.rs`, rule 5). A `mut
-self` receiver of a collection is the callee's own copy, a value
-argument like any `mut` parameter's. A `Store`
-writes a whole local
-(`[$l]`), a top-level binding (`[@g]`), a struct field of either, a
-place through a reference
-(`[*%r .x]`) or a list element (`[%xs [%i] .x]`).
+step of such a read. A collection element is no step: `xs[i]` is a call
+of the collection's `Index`, `IndexMut` or `IndexSet` implementation,
+and a read or write of the element goes through the reference the call
+returns. The place encoding keeps an element step that no lowering
+writes. A `Store` writes a whole local (`[$l]`), a top-level binding
+(`[@g]`), a struct field of either, or a place through a reference
+(`[*%r .x]`).
 
 **Places rooted at the local** (docs/compiler/tir-v2.md, "Places"). The
 checker builds a place one step at a time, a read of the base and a
 projection rooted at that read's value, since its own walkers (the
 writable check, `Ck::place_writable`) step back through those values. It
 then roots every such chain at its local when it finishes a body
-(`ir::root_places`, `src/ir/root.rs`): `bodies[i].x` through `&mut List[Body]` is one
-`Read [*$0 [%5] .x]`, `xs[i] = v` is `Store [$0 [%1]] v`, `self.x` is
-`Read [*$0 .x]`, and a top-level binding's chain is rooted at the
-binding, `bags[i].items` as `[@bags [%i] .items]`. A base read
+(`ir::root_places`, `src/ir/root.rs`): `self.pos.x` through `&mut self`
+is one `Read [*$0 .pos .x]`, and a top-level binding's chain is rooted
+at the binding, `state.items` as `[@state .items]`. A base read
 `%v = Read P` of a local's or a top-level binding's place folds into
 its uses when every use is the root of a `Read`, `Store` or `Ref` place
-(a `Store` or `Ref` one going into memory: a dereference or an element),
+(a `Store` or `Ref` one going into memory: a dereference),
 the uses are statements of `%v`'s block with only inert statements
-between (reads, primitives, constructions, coercions, lengths; with an
-element step in `P`, only reads that check nothing), and the local's
+between (reads, primitives, constructions, coercions), and the local's
 type names no type parameter of the body's own item and no opaque type
 (a binding's type is never open). The folded read goes, and the body
 is rebuilt once (`own::splice`). A base used as a value too (a match's
 scrutinee, an intrinsic's operand) keeps its read. A place rooted at a
 local lies in the local itself only when every step is a field or a
 variant (`Body::local_in_place`); a `Store` or `Ref` through a
-dereference or an element writes or addresses a referent or a buffer,
-not the local, and the passes and the verifier read it so. The old
+dereference writes or addresses a referent, not the local, and the passes and the verifier read it so. The old
 path's TIR keeps the base reads.
 
 | Tag | Operands | Type rule |
@@ -800,26 +800,20 @@ path's TIR keeps the base reads.
 | `Store` | a: place, b: value | `void`; replaces the value at the place. The place is writable (invariant 21) |
 | `Ref` | a: place, b: `0` shared or `1` mutable (`ref_word::MUT`), plus `8` (`ref_word::LOCAL`) for a local reference, `&T` or `&mut T`, which the checker sets as it erases the kind, `2` (`ref_word::TAKES`) after the move pass, and `16` (`ref_word::FRAME`) after insertion for a frame local's (`own/frame.rs`) | `&T` or `&mut T`: the place's address. A mutable one's place is writable (invariant 21). A taking one, of a whole local in a cell at its last access, takes the local's count of the cell and leaves the local empty. A frame one's local lives until the last use of every value that may point into it, so the backend may keep it in a frame slot |
 
-`value_operands` of these, and of `IsUnique`, is the place's
-value root and element indices (then a `Store`'s value); a local or
-global root is no value.
+`value_operands` of these is the place's value root (then a `Store`'s
+value); a local or global root is no value.
 
 **Ownership** ([docs/compiler/tir-v2.md](../../docs/compiler/tir-v2.md#ownership-statements)).
 The ownership passes write these after decoding; the checker never does
 (invariant 22), and only an owned body's wire form carries them (the
-owned section, below). Each has a place in a and
-nothing in b but `IsUnique`. Its b is 0 for a plain check,
-`unique_word::HOISTED` before a loop, `DEFERRED_INIT` for a loop decision
-initialized without copying, `DEFERRED_CACHE` for an initialized decision
-that can also cache a stable header, `DEFERRED` for covered writes, `FRESH`
-or `REPEAT` when an existing fact already proves uniqueness, or `CARRIED`
-for a later loop's check that runs only when its block's earlier hoisted
-check of the same place word did not ("Carried uniqueness"). The type is `void`.
+owned section, below). Each has a place in a and nothing in b, and its
+type is `void`. `IsUnique` is reserved: no collection shares a buffer,
+so no pass places one and a backend emits nothing for one.
 
 | Tag | Meaning |
 | --- | --- |
 | `Drop` | releases the value at the place and leaves it empty; a drop of an empty place does nothing |
-| `IsUnique` | makes the buffer of the list or map at the place its own, copying it when another holder shares it |
+| `IsUnique` | reserved; no pass places one |
 | `FlagSet`, `FlagClear` | set and clear the drop flag of a move path (`own/drop_flags.rs`): a is the path, a part of a local or a value in place, and b its `bool` flag local; the statement uses no value. A hook at node P runs when its nearest flagged path and every flagged path under P hold. On a cell or a frame slot the backend writes the flag slots of its layout instead of b, and a cell's clear for a whole move stands before the move, which may free the cell |
 
 A body's one exit per sub-body drops the locals of its exit set,
@@ -830,10 +824,8 @@ runs its cancel block, as rustc's `yield` names its `drop` target:
 point, which `own::scopes` makes (the cleanup suites around the point,
 then a cancelled `Return`) and the known-null pass starts with a
 `Release` (at `Value`, reason `cancelled`) of each value that may hold a
-count there. `stable_lists`, which
-the hoisting pass writes, holds rows of a loop and a place of a list
-whose header and buffer nothing in the loop replaces, sorted; the
-backend keeps the buffer's address and length in locals for that loop.
+count there. `stable_lists` is reserved: no pass writes a row, and no
+backend reads one.
 
 **Providers**
 
@@ -1070,17 +1062,14 @@ The verifier checks each of these:
 18. (Unused.)
 19. (Unused.)
 20. Every place operand is well formed: it decodes, a local root names a
-    local of the body, a value root and each element index precede the
-    user and are visible there, a frame root occurs only in tier 2, and a
+    local of the body, a value root precedes the user and is visible there, a frame root occurs only in tier 2, and a
     pointer root is the whole place of a `Read` or a `Store`.
 21. A `Store` or a mutable `Ref` reaches a writable place: a local,
-    global or pointer root, or a dereference or an element among its
-    projections (an element is a slot of the buffer a list header names).
+    global or pointer root, or a dereference among its projections.
     A value root is never written in place.
 22. **The checker's TIR has no ownership**: every `Read` has mode `use`,
-    no `Ref` takes a count, and there is no `Drop`, `IsUnique`,
-    `FlagSet` or `FlagClear`, no `exit_drops`, `cancel`
-    or `stable_lists` row.
+    no `Ref` takes a count, and there is no `Drop`, `FlagSet` or
+    `FlagClear`, no `exit_drops` or `cancel` row.
 23. **After the ownership passes, ownership balances**: every owned
     value has exactly one consumer or one `Drop` on each path; no `Read`
     of a place follows its `move` on any path without a `Store` in
@@ -1140,7 +1129,7 @@ Those test-only queries do not require a second checker-facing fact API.
   - 12: only that the row exists.
   - 15: only the operands, for a `DefaultCall` passed to a `Call` or
     `Await`.
-  - 23 (`src/ir/owned.rs`): a `Read` or `IsUnique` after a
+  - 23 (`src/ir/owned.rs`): a `Read` after a
     `move` read or a `Drop` of an overlapping place, joined over every
     path and to a fixed point around loops, with a `Store` that covers
     the place refilling it; a `borrow` value live (a backward liveness
@@ -1182,15 +1171,7 @@ Those test-only queries do not require a second checker-facing fact API.
     `own::operands` and `own::consumes`, with `OwnCx`'s parameter modes
     and counted types; `verify_owned` takes the same `OwnCx` as the
     passes. No `Ref` takes its local's count in a sub-body with a
-    suspension point. A hoisted `IsUnique` stands before a loop (among
-    other hoisted ones), names a place of an unaddressed local with one
-    leading dereference at most and fields, and in that loop nothing
-    copies it (a read of it, or of a place holding it, whose value a use
-    keeps), references, writes or suspends over it, and no call
-    may write unless it is a whole local no closure captures; the stable
-    list rows name loops and such places, in order. Deferred initializer
-    ranges for one canonical place are disjoint; every covered check
-    stands inside its initializer's loop.
+    suspension point.
 - **8.** The verifier rejects pending provider packets, malformed pair
   ranges and providers of the wrong reference kind. Explicit pairs may
   cover only projected keys: remaining keys retain exact lookup.
@@ -1233,14 +1214,9 @@ Those test-only queries do not require a second checker-facing fact API.
   the `check` entry (a dev build stores some owned bodies in `owned`
   entries, docs/compiler/tir-v2.md "Where and when the passes run"). They read
   places the checker roots at their local (above). Built so far:
-  insertion (`own/insert.rs`): copies, drops and
-  the exit set, an `IsUnique` before each change of a collection place
-  (an element store, a push, a map store or removal, a write through a
-  map value) and before each read such a change
-  goes through, of every list on that read's path, and an `IsUnique` of
-  each list on an element reference's path. A copy of a list or a map is
-  a count of its buffer, which the backend takes as any address's count;
-  the passes keep a parameter that a change reaches in place owned; then
+  insertion (`own/insert.rs`): copies, drops and the exit set; a list
+  or a map is a std struct that no statement counts or checks for
+  sharing; then
   borrow (`own/derive.rs`): a `copy` read whose value only lends,
   over a span no write of what it reads, call that may reach it or
   suspension point crosses, becomes a `borrow` and loses its `Drop`s
@@ -1259,13 +1235,7 @@ Those test-only queries do not require a second checker-facing fact API.
   removes the exit rows of locals empty at every way out (a `Return`,
   the root's end, a suspension point; never a parameter's or a
   capture's), and fills each suspension point's cancel block; then
-  hoisting (`own/hoist.rs`): an `IsUnique` in a loop's iteration block,
-  behind an entry test whose prefix is pure, moves before the loop
-  (marked hoisted) when nothing in the loop copies, references,
-  replaces or suspends over its place and no call may write unless
-  the place is a private local. Every other `IsUnique` of the place in
-  the loop goes, including through a dereference. The pass lists stable
-  list places in `stable_lists`. Insertion
+  hoisting (`own/hoist.rs`), which finds no `IsUnique` to move. Insertion
   rebuilds the body once, and the other passes record their edits for
   one more rebuild at the end, renumbering it (`own/splice.rs`). They
   read the body and `OwnCx` (counted types, parameter modes, how a body

@@ -96,7 +96,7 @@ this does not remove a collection's length or capacity metadata.
 A string is an address/length pair of `i32` values. Slices share bytes;
 empty strings use the static empty value. Ownership of dynamic buffers,
 static literals and interior views is described in
-[§23.7](../../crates/hd_wasm/DESIGN.md#237-strings-and-collection-buffers)
+[§23.7](../../crates/hd_wasm/DESIGN.md#237-strings-lists-and-maps)
 and [§23.15](../../crates/hd_wasm/DESIGN.md#2315-string-emission-and-host-primitives).
 
 From [a-string-literal.wat](../../crates/hd_wasm/tests/baselines/emitter/a-string-literal.wat):
@@ -111,10 +111,10 @@ for all programs. There is no allocation or literal getter at this read.
 
 ### Bytes: `List[u8]`
 
-Bytes occupy inline elements in a counted list buffer, with capacity,
-length and owner metadata. See
-[§23.7](../../crates/hd_wasm/DESIGN.md#237-strings-and-collection-buffers)
-and [list operations](../../crates/hd_wasm/DESIGN.md#2317-list-operations).
+Bytes are a `List[u8]`, a std struct whose `Buffer` holds the bytes
+inline. See
+[§23.7](../../crates/hd_wasm/DESIGN.md#237-strings-lists-and-maps)
+and [lists and maps](../../crates/hd_wasm/DESIGN.md#2317-lists-and-maps).
 The [host codecs](../../crates/hd_wasm/DESIGN.md#2323-host-value-codecs)
 describe exchange-buffer copies.
 
@@ -164,13 +164,22 @@ An optional reference uses address 0 for absence. Other optional values
 use an enum tag and payload slots. See
 [§23.3](../../crates/hd_wasm/DESIGN.md#233-values).
 From [option-unwrap-or.wat](../../crates/hd_wasm/tests/baselines/calls/option-unwrap-or.wat),
-a scalar option passes its tag, payload and fallback to the selected method:
+`unwrap_or` inlines, and a scalar option's tag picks its payload or the
+fallback:
 
 ```wat
-local.get $found.0
-local.get $found.1
+block
+  block
+    local.get $found.0
+    i32.eqz
+    br_if 1
+    br 0
+    unreachable
+  end
+  local.get $found.1
+  return
+end
 i64.const 0
-call $"impl[T < ?Copy] T?.unwrap_or[i64]"
 ```
 
 ### `Result`
@@ -203,19 +212,22 @@ for mutable captures and immutable self-recursion.
 
 ### `List[T]`
 
-A list is one counted buffer address. Elements occupy inline storage at
-their layout's stride, including wide aggregate elements. Copy-on-write,
-pinning and growth are described in
-[§23.7](../../crates/hd_wasm/DESIGN.md#237-strings-and-collection-buffers)
-and [§23.17](../../crates/hd_wasm/DESIGN.md#2317-list-operations).
+A list is the std struct `List[T]`: a `Buffer[T]` and a length, laid out
+as any struct. Elements occupy inline storage at their layout's stride,
+including wide aggregate elements. It is not `Copy` and has no count:
+binding, passing or storing one moves it, and `.clone()` copies it. Its
+methods, growth included, are hd in
+[list.hd](../../lib/std/collections/list.hd). See
+[§23.7](../../crates/hd_wasm/DESIGN.md#237-strings-lists-and-maps)
+and [§23.17](../../crates/hd_wasm/DESIGN.md#2317-lists-and-maps).
 There are no parallel per-field arrays or element-layout boxing threshold.
 
 ### `Map[K, V]`
 
-A map is one counted table address, with entries and a probing index in
-linear memory. See
-[§23.18](../../crates/hd_wasm/DESIGN.md#2318-map-operations)
-for hashing, updates, tombstones, iteration and copy-on-write.
+A map is the std struct `Map[K, V]`: a `Buffer` of slots, its counts and
+its seed, with hashing, updates, tombstones and iteration in hd
+([map.hd](../../lib/std/collections/map.hd)). It moves as a list does.
+See [§23.17](../../crates/hd_wasm/DESIGN.md#2317-lists-and-maps).
 
 ### `Set[T]`, `Deque[T]` And `Heap[T]`
 
@@ -364,21 +376,24 @@ and [string emission](../../crates/hd_wasm/DESIGN.md#2315-string-emission-and-ho
 ### Indexing And Slicing
 
 From [a-field-read-through-a-list-element.wat](../../crates/hd_wasm/tests/baselines/emitter/a-field-read-through-a-list-element.wat),
-the field address is buffer + index × stride + elements offset:
+`Index.index` inlines, and the field address is the buffer + index ×
+stride, plus a constant offset:
 
 ```wat
-local.get $t1
-local.get $t2
+local.get $bodies
+local.get $i
 i32.const 16
 i32.mul
 i32.add
+local.set $bodies
+local.get $bodies
 f64.load $heap offset=16
 ```
 
 The complete baseline includes the bounds check before this sequence.
-See [list operations](../../crates/hd_wasm/DESIGN.md#2317-list-operations),
+See [lists and maps](../../crates/hd_wasm/DESIGN.md#2317-lists-and-maps),
 [string operations](../../crates/hd_wasm/DESIGN.md#2315-string-emission-and-host-primitives)
-and [range bounds](../../crates/hd_wasm/DESIGN.md#2337-range-bounds-and-exact-list-indices)
+and [range bounds](../../crates/hd_wasm/DESIGN.md#2337-range-bounds)
 for slices and proved indices.
 
 ### Path Mutation And Compound Assignment
@@ -387,17 +402,19 @@ A field write evaluates the place and stores its scalar leaves. From
 [a-field-write-through-a-list-element.wat](../../crates/hd_wasm/tests/baselines/emitter/a-field-write-through-a-list-element.wat):
 
 ```wat
-local.get $t2
-local.get $t3
+local.get $t0
+local.get $i
 i32.const 16
 i32.mul
 i32.add
-local.get $t1
+local.set $bodies
+local.get $bodies
+local.get $x
 f64.store $heap offset=16
 ```
 
-The full baseline checks the index before this store. Place ownership,
-copy-on-write and loans are described in
+The full baseline checks the index before this store. Place ownership
+and loans are described in
 [TIR v2](tir-v2.md) and
 [element field stores](../../crates/hd_wasm/DESIGN.md#2332-element-field-stores-and-constant-branches).
 A local struct's fields can remain locals; a store into linear memory is
@@ -474,9 +491,9 @@ local.set $t0
 
 See [counted loops](../../crates/hd_mono/DESIGN.md#125-counted-loops-and-checks),
 [collection cursors](../../crates/hd_wasm/DESIGN.md#2319-closure-and-trait-values)
-and [range proofs](../../crates/hd_wasm/DESIGN.md#2337-range-bounds-and-exact-list-indices).
-Snapshots retain collection buffers; element references use addresses,
-rather than allocating an object and closures for every element.
+and [range proofs](../../crates/hd_wasm/DESIGN.md#2337-range-bounds).
+A loop over `&xs` borrows the list, and its element references are
+addresses, rather than an object and a closure for every element.
 
 ### `break` With A Value, `continue` And Loop `else`
 
@@ -488,10 +505,9 @@ backend sees only blocks and breaks.
 
 ### Comprehensions
 
-Comprehensions lower to loops and collection operations. See
-[Loops](#loops),
-[list operations](../../crates/hd_wasm/DESIGN.md#2317-list-operations)
-and [map operations](../../crates/hd_wasm/DESIGN.md#2318-map-operations).
+Comprehensions lower to loops and `FromListLiteral` or `FromMapLiteral`
+calls. See [Loops](#loops) and
+[lists and maps](../../crates/hd_wasm/DESIGN.md#2317-lists-and-maps).
 Their elements use inline layouts, not per-field arrays.
 
 ### Method Calls: Static, Bound, `dyn`
@@ -583,7 +599,8 @@ This is address comparison, not structural equality.
 
 ### Default Arguments
 
-An omitted argument calls its default body with the earlier arguments.
+An omitted argument calls its default body with the earlier arguments,
+lending each that does not copy as a shared borrow.
 A scalar constant default can instead become an immediate, without a
 default-body instance. See
 [§13.13](../../crates/hd_mono/DESIGN.md#1313-omitted-arguments-default-bodies-and-derived-facts)
@@ -592,7 +609,9 @@ and `default_call` in [emit.rs](../../crates/hd_wasm/src/emit.rs).
 ### Module Initialization Across Units
 
 `hd.init` initializes reachable module storage in dependency order; each
-binding has globals for its scalar leaves. See
+binding has globals for its scalar leaves. A constant-initialized binding
+(`module.init.constant`) has its value as its global's initializer and
+no init statement. See
 [§15.4](../../crates/hd_wasm/DESIGN.md#154-globals-and-module-initialization)
 and [§23.9](../../crates/hd_wasm/DESIGN.md#239-globals-the-entry-wrapper-and-the-host).
 

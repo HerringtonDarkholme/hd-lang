@@ -19,17 +19,17 @@ and `crates/hd_tir/src/own/`. The language rules are spec chapter 13.
   work measured 1.03 times the
   per-body instructions in release, 1.04 in dev, on 25 programs. The
   owner allows whole-program and cross-function analysis.
-- **Aliasing through `*T` is model A, loans** (owner): a
-  garbage-collected language iterates `for a in arr`, a copy, so the
-  friction cases are written as value loops over copy-on-write lists and
-  take no loan. Rejected: Go-style keep-alive (model B); a unique
+- **Aliasing through `*T` is model A, loans** (owner): the friction
+  cases are loops over `&xs`, which the checker proves statically, so
+  they take no loan. Rejected: Go-style keep-alive (model B); a unique
   `*mut T` with Rust's `Box`/`Rc`/`RefCell` split ("definitely a no go");
   call-scoped references only.
 - **Raw buffers** (owner): `Buffer` is `!Copy`, owns its
   memory and frees it when dropped, as Rust's `RawVec`; a list drops its
   elements through `std.rt.Drop`, which only std implements; no value of
   a non-copyable type is ever copied, and a verifier checks it in every
-  build. The counted `List` and `Map` are compiler built-ins (owner).
+  build. `List` and `Map` are std structs over a `Buffer`: not `Copy`, one
+  owner, no count and no copy-on-write.
 - **Not planned** (owner):
   - **Drop specialization:** a typed drop inline at the drop site. V8's
     inliner already inlines the generic release, so binary_trees ran
@@ -45,8 +45,8 @@ and `crates/hd_tir/src/own/`. The language rules are spec chapter 13.
 
 Decide every count once, in one TIR pass, per monomorphized instance.
 Before it, never-addressed locals become values and a storage pass picks
-where each remaining place lives. The pass writes every retain, release,
-uniqueness check and loan as a TIR statement with a reason. A checked
+where each remaining place lives. The pass writes every retain, release
+and loan as a TIR statement with a reason. A checked
 build verifies each reason; the emitter lowers the statements one to one
 and decides nothing.
 
@@ -93,7 +93,7 @@ check ─► decode ─► per instance:
            inline (release)                     hd_opt::inline
            values: never-addressed locals → SSA values
            storage: value | frame slot | heap cell, per place, env, frame
-           ownership: one derivation → Retain/Release/IsUnique/Loan* with reasons
+           ownership: one derivation → Retain/Release/Loan* with reasons
            verify (checked builds and CI)
          ─► emit: lowers each statement one to one ─► Wasm cleanup (no count rules)
 ```
@@ -132,7 +132,6 @@ when a reason holds:
 | `Release v` | last use | `v` is owned and its last use on this path lends, or it has none |
 | `Release p` | overwritten | a store replaces an owned value in a place not known to be empty |
 | `Release v` | cancelled | a suspension point is cancelled while `v` is live across it |
-| `IsUnique b` | may be shared | `b` is not fresh, and since its last check a retain, a consuming use or a keeping call may have shared it |
 | `LoanBegin`, `LoanClose` | pointer loan | a reference through a `*T` outlives its expression, and elision found a possible conflicting access |
 | any | by design | a `*dyn`'s data count, a suspension's counted reference |
 | any | conservative | a fact was not computed (a size cap); reported, and its budget may only fall |
@@ -160,24 +159,29 @@ Interprocedural facts stay release-only. The cost: in dev, a callee
 that stores a parameter takes one retain, where a by-type convention
 would move it. Dev is not a performance target.
 
+**Defaults.** A default expression reads the earlier arguments as shared
+borrows (`fn.default.earlier-borrows`). Its call lends each argument that
+does not copy, in every build (`Env::default_borrows`), and the default
+body leaves those parameters unowned. The call consumes its arguments as
+any call does: a default takes no count of an earlier argument.
+
 ### Moves Out Of A Place
 
 A `copy` read of a place behind a `&mut T` parameter (a field, a variant
-payload, a list element, nested) whose value a use keeps, and that every
+payload, nested) whose value a use keeps, and that every
 path overwrites whole before anything can see it again, is a `move`: no
 `Retain`, and the overwriting `Store` releases nothing
 (`hd_tir/src/own/place_moves.rs`). It is the place form of the move at a
 local's last use, and runs before the borrow derivation, which reads the
 `move` as a write. `let mut block = self.block; block.push(b); self.block
-= block` and `xs[i] = f(xs[i])` cost what an in-place change does. A read
+= block` costs what an in-place change does. A read
 only lent, or bound to a local nothing changes, stays a copy for the
 derivation to borrow: `*s += t` and a store keeping fields of its place
 change in place already.
 
 Anything that could see the moved place ends the move: a read, reference,
-check, drop or partial store of an overlapping place, a store into an
-index's local, a call or intrinsic given a reference into it, a
-suspension, a `return` and the body's end. A call given the whole
+drop or partial store of an overlapping place, a call or intrinsic
+given a reference into it, a suspension, a `return` and the body's end. A call given the whole
 reference touches only the fields its release summary names (the same
 census, run over the callee's body); in dev it touches all of them.
 Nothing else reaches the referent: `ref.excl.mut` makes the `&mut` the
@@ -193,26 +197,27 @@ out of `*r` (E0507) because unwinding would drop it, and takes
 window. A `Store` that one path reaches moved and another not would need
 a flag, so the place's moves stay copies. A local that holds the moved
 value for the whole window and is changed only in parts becomes the
-place itself, as `modify` does: `let mut c = xs[i]; c.a += 1; xs[i] = c`
-writes `xs[i].a` alone. The place, not the count, decides: a struct with
+place itself, as `modify` does: `let mut c = self.pos; c.x += 1;
+self.pos = c` writes `self.pos.x` alone. The place, not the count, decides: a struct with
 no counted field has nothing to move, so its read takes part only when
 it binds such a local, and stays a copy unless the local becomes the
 place. A local changed as a collection (`block.push`)
-stays a local, whose header a loop of pushes keeps in a register. A move out of an element makes
-the list unique first; the checks of that list inside the window then
-go. Map values change through `MapSet`, which releases the old value
-itself, so they keep their copies.
+stays a local, whose fields a loop of pushes keeps in registers. A
+collection element is no place of the parameter: `xs[i]` is an `Index` or
+`IndexMut` call whose result is a reference
+([Indexing](../../spec/lang/05-expressions.md#indexing)), so
+an element changes in place through it and needs no move.
 
 ### Proving No Redundant Count Remains
 
 1. **One producer.** Only the ownership pass writes count statements.
    The emitter lowers each to one helper call or inline sequence. A
-   checked build asserts every emitted retain, release and uniqueness
-   call traces to one TIR statement.
+   checked build asserts every emitted retain and release call traces to
+   one TIR statement.
 2. **A reason is a proof obligation.** The verifier recomputes the four
    facts by a slow, uncapped method and checks each statement's reason.
-   A `Retain` whose value is never consumed, a `Release` before a later
-   use, an `IsUnique` on a fresh buffer: each fails the checked build.
+   A `Retain` whose value is never consumed or a `Release` before a
+   later use fails the checked build.
 3. **Minimal relative to named facts.** Every remaining count traces to
    one fact. The facts are imprecise in two known places: a call not
    inlined and not summarized (dev) may write or keep its arguments; a
@@ -259,13 +264,12 @@ itself, so they keep their copies.
   in. A suspension that retains a counted reference its call lends
   ([Dependent Results](../../spec/lang/13-values-and-references.md#dependent-results))
   keeps that retain, with a reason.
-- **`List`/`Map` against `UniqList`/`UniqMap`**
+- **`List` and `Map`**
   ([Collection Values](../../spec/lang/04-type-system.md#collection-values),
-  [UniqList](../../spec/std/collections.md#list-ownership)). Copy-on-write
-  buffers get `IsUnique` only with "may be shared". A `UniqList` is not
-  `Copy`: it is moved, never retained, and never checked. The verifier
-  rejects any `Retain` of a non-`Copy` value, and checked builds trap on
-  a retained buffer.
+  [List Ownership](../../spec/std/collections.md#list-ownership)). They
+  are std structs and not `Copy`: moved, never retained, and never checked
+  for sharing; `.clone()` is the copy. The verifier rejects any `Retain`
+  of a non-`Copy` value, and checked builds trap on a retained buffer.
 - **`&dyn` and `&mut dyn`**
   ([Trait Values And `Any`](../../spec/lang/04-type-system.md#trait-values-and-any)).
   A trait reference lends like any reference and counts nothing.
@@ -321,9 +325,8 @@ summaries; (3) object granularity: a write to another field of a borrowed
 object through an alias panics, as `RefCell` does; (4) own loans: a write
 through the loan's own pointer, to a field the checker proves apart, skips
 the function's own loans, so `for x in &p.items: p.count += 1` runs;
-(5) element references: no copy of a collection while a `&mut` element
-reference lives, and no write while a `&` one lives, in place of the pin;
-(6) a variable a closure shares is behind a `*mut`, its cell; (7) past 31
+(5) temporaries: every value that holds a site's loan is a holder, checked
+statically until its last user; (6) a variable a closure shares is behind a `*mut`, its cell; (7) past 31
 shared loans the count spills to a side table.
 
 ### How It Works
@@ -370,9 +373,22 @@ whose implementations are not all known, a suspension point and an
 erased body count as writing everything. A type none of whose loans
 survive needs no check anywhere.
 
-**Element references.** With no pin, only a copy can detach a
-reference from its slot, so a copy while a `&mut` element reference
-lives and a write while a `&` one lives are `conflicting-access`.
+**Temporaries.** Every value that holds a site's loan is a holder,
+live until its last user (`ref.excl.call`, `ref.excl.live`): an
+`index_mut` result, a loop's cursor, a call result passed beside its
+source. `call_conflicts` checks the sites the holders hold, as rustc's NLL
+treats a two-phase borrow's temporaries, so `xs[0].push(bump(&mut xs))`
+and a loop body that changes the collection its cursor borrows are
+`conflicting-access`. Three order rules keep it precise:
+
+- a temporary counts only after its site;
+- a use inside a block its user runs does not conflict, except in a
+  match's decision block, which TIR emits after its arms;
+- a loop's cursor holds its loan only into an iteration that can follow:
+  a return, a break of that loop or a never-returning call ends it.
+
+`p[k] op= e` evaluates `e` before `index_mut` lends the place
+(`expr.assign.compound.once`), so `a[0] += a[1]` is no conflict.
 
 **Roots.** The local or parameter holding the first `*T` of a live
 reference's path lives until the reference's last use; a suspending
@@ -459,10 +475,8 @@ ownership passes keep its root alive until its last use
 (`ref.count.local`, `ref.box.root`). The new object `&e` makes belongs to
 the reference that made it: a hidden local the passes keep alive, a
 static cell in a top-level binding's initializer, or, for a default
-argument's `&mut []`, an object the caller releases after the call.
-There is no pin: no `Pin` statement, no eager copy at a collection's
-count, and no owner-word test in `rt:list_unique`, `rt:map_unique` or a
-push. A `Buffer`'s room keeps no count.
+argument's `&mut []`, an object the caller releases after the call. A
+`Buffer`'s room keeps no count.
 
 A borrowed `&dyn` reference counts nothing too; an owned trait
 value still releases the counted value it owns, as described above.
@@ -473,40 +487,37 @@ ordinary local reference or a `Buffer` room reference counted.
 
 ## Raw Buffers
 
-The two collection families: `List[T]` and `Map` are
-`Copy` with copy-on-write and are counted; `UniqList[T]` and `UniqMap`
-are `!Copy`, have one owner, and take no count and no copy-on-write
-check. The storage under them:
+`List[T]` and `Map[K, V]` are std structs: `!Copy`, one owner, no count
+and no copy-on-write check. The storage under them:
 
 - `std.rt.memory.Buffer[T]` is raw memory: an address and a capacity.
   It is `!Copy`, has one owner, and dropping it frees the memory and
   nothing else. It knows nothing about elements: no length, no element
   references, no element drops.
-- `UniqList[T]` is a buffer plus a length. It moves elements in and out
-  through `at(i)`, gives element references, and drops its first `len`
-  elements before its buffer frees the memory. `UniqMap` is the same over
-  a buffer of slots. `List[T]` and `Map` stay compiler built-ins with
-  their own counted storage (owner).
+- `List[T]` is a buffer plus a length. It moves elements in and out
+  through `at(i)`, gives element references through `Index` and
+  `IndexMut`, and drops its first `len` elements before its buffer frees
+  the memory. `Map[K, V]` is the same over a buffer of slots.
 - One invariant holds in every build: **no value of a non-copyable type
   is ever copied**. The ownership pass never chooses a copy for one, and
   a verifier checks it after the pass.
 
 ```text
-# hypothetical syntax; std.rt.memory
-pub struct Buffer[T < ?Copy]:           # raw memory; dropping it frees the room, never an element
-    address: usize
+# std.rt.memory, abridged
+pub struct Buffer[T]:                   # raw memory; dropping it frees the room, never an element
+    ptr: Ptr[T]
     capacity: usize
 
-impl[T < ?Copy] !Copy for Buffer[T]
+impl[T] !Copy for Buffer[T]
 
 # std.collections
-pub struct UniqList[T < ?Copy]:
+pub struct List[T]:
     buffer: Buffer[T]
     len: usize
 
-impl[T < ?Copy] !Copy for UniqList[T]
+impl[T] !Copy for List[T]
 
-impl[T < ?Copy] Drop for UniqList[T]:   # std.rt.Drop: only std implements it
+impl[T] Drop for List[T]:               # std.rt.Drop: only std implements it
     fn drop(&mut self) -> void:
         let index: usize = 0
         while index < self.len:

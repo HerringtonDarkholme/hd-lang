@@ -95,33 +95,35 @@ compiler does not carry yet returns a structured "not implemented".
 
 **Places rooted at the local; no ownership statements.** The checker
 builds a place one step at a time, a read of the base and a projection
-rooted at its value (`%h = Read [$0]`, `Read [%h [%i]]`): its own
+rooted at its value (`%h = Read [$0]`, `Read [%h .x]`): its own
 walkers read those values while it checks (the writable check, the
 conflicting-access paths). `finish_with` then roots every such chain at its
 local before the verifier runs (`hd_tir::ir::root_places`;
 crates/hd_tir/DESIGN.md, "Places rooted at the local"), so the ownership
-passes and the backend see `Read [*$0 [%i] .x]`. The checker leaves the
+passes and the backend see `Read [*$0 .pos .x]`. The checker leaves the
 ownership statements to the passes (docs/compiler/tir-v2.md,
-"Insertion"): an element reference is a `Ref` of the element place and
-nothing else, and a `for` over element references holds no pin of its
-own (`elem_refs.rs`); a map value is a place too, `[%m [%e]]` at
-the entry `MapEntry` finds just before each read, store or reference
-(`Ck::elem_index`), so a change through `m[k]` reaches the map as one
-through `xs[i]` reaches the list; and the checker writes
-no collection copy: a copy of a list or a map is a count of its buffer,
-which the backend takes as any address's count (`rt:retain_known`), and
-a change makes a shared buffer its own first.
+"Insertion"). `List` and `Map` are std structs: `xs[i]` and `m[k]` are
+calls of their `Index`, `IndexMut` or `IndexSet` implementation, and an
+element reference `&e[k]` is the reference such a call returns
+(`elem_refs.rs`). The checker writes no collection copy: a list or a map
+moves or borrows, and `.clone()` is an ordinary call.
 
 **Conflicting access.** `ref.excl.args` is checked once, on
 TIR loans, by the exclusivity pass (`dep_results/constraints/exclusive.rs`).
-An element reference's loan conflicts with a length change of its
-collection, or of a place holding it, while a binding that holds the
-loan is still read (`Gen::conflicts`); an element reference loop is one
-access for its whole body, a wildcard binding's included
-(`Order::ref_loop`). A call checks its element reference arguments, and
-a built-in `push` or map `remove` its element receiver, against the
-writes between that argument or receiver and the call, one window of
-the body's sorted writes each (`Gen::call_conflicts`).
+Every value that holds a site's loan is a holder, live until its last
+user (`ref.excl.call`, `ref.excl.live`): a binding, an `index_mut`
+result, a loop's cursor, a call result passed beside its source. A
+write to a place that overlaps a site's, or any use of one for an
+exclusive site, while a holder is still read conflicts
+(`Gen::conflicts`). A call checks the sites its argument holders hold
+against the writes between each argument and the call, one window of the
+body's sorted writes each (`Gen::call_conflicts`), as rustc's NLL treats
+a two-phase borrow's temporaries. Three order rules keep it precise: a
+temporary counts only after its site; a use inside a block its user runs
+does not conflict, except in a match's decision block, which TIR emits
+after its arms; and a loop's cursor holds its loan only into an
+iteration that can follow, so a return, a break of that loop or a
+never-returning call ends it.
 
 `Body(m)` gathers the module's bodies, its diagnostics, its derived
 methods, the inferred results and rows (section 9), the init summary
@@ -1194,7 +1196,7 @@ decided by its place (section 8.2).
 | binding, parameter, `self` | its declared or inferred type |
 | call | the declared result type |
 | field read `e.f` | the field's type |
-| index, iteration, lookup on a built-in collection | the declared element type, whatever the collection's access |
+| index, iteration, lookup on a collection | the declared element type, whatever the collection's access |
 | unwrapping, tuple element, generic payload | the declared contents |
 
 The binding forms then apply
