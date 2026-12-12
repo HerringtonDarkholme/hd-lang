@@ -39,4 +39,4 @@ fn first_item[B < Bag[i32]](bag: B) -> i32?:
     cursor.next()
 
 fn items[I < Iterable[i32]](source: I) -> I::IntoIter:
-    source.iter()
+    source.into_iter()

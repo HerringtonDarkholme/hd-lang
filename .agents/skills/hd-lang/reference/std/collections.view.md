@@ -3,7 +3,7 @@
 `ListView`, a read-only window on a run of a list's elements.
 
 - [`ListView`](#ListView): A read-only window on a run of a list's elements.
-- [`ListViewIter`](#ListViewIter): The cursor of a view's `iter`: the view's elements in order, each read from the snapshot.
+- [`ListViewIter`](#ListViewIter): The cursor of a view's `into_iter`: the view's elements in order, each read from the snapshot.
 - [`list_view`](#list_view)
 
 <a id="ListView"></a>
@@ -45,7 +45,7 @@ pub struct ListViewIter[T]:
     # private fields omitted
 ```
 
-The cursor of a view's `iter`: the view's elements in order, each read from the snapshot.
+The cursor of a view's `into_iter`: the view's elements in order, each read from the snapshot.
 See [std-collections.view.iter](../../../spec/std/collections.md#r-std-collections.view.iter).
 
 <a id="ListViewIter.rev"></a>

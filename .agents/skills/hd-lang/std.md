@@ -242,7 +242,7 @@ tests:
 
 ## Iterators and adapters
 
-`xs.iter()`, `m.iter()`, a range as `(1..=5).iter()`, and `s.chars()` give lazy iterators. The `std.iter` types
+`xs.into_iter()`, `m.into_iter()`, a range as `(1..=5).into_iter()`, and `s.chars()` give lazy iterators. The `std.iter` types
 (`Filter`, `Take`, `Rev`, ...) are what adapters return; you rarely name them.
 
 | Adapter (lazy) | Gives |
@@ -266,12 +266,12 @@ tests:
         let xs: List[i32] = [1, 2, 3, 4, 5]
         assert_equal(xs.windows(2).map(fn(w): w[1] - w[0]), [1, 1, 1, 1])
         assert_equal(xs.chunks(2).map(fn(c): c.len()), [2, 2, 1])
-        let evens: List[i32] = xs.iter().filter(fn(n): n % 2 == 0).collect()
+        let evens: List[i32] = xs.into_iter().filter(fn(n): n % 2 == 0).collect()
         assert_equal(evens, [2, 4])
-        assert_equal(xs.iter().position(fn(n): n == 3), .Some(2))
-        assert_equal(xs.iter().skip(3).enumerate().last(), .Some((1, 5)))
-        assert_equal((1..=4).iter().fold(0, fn(sum, n): sum + n), 10)
-        let index: Map[string, usize] = ["a", "bb"].iter().map(fn(name): (name, name.len())).collect()
+        assert_equal(xs.into_iter().position(fn(n): n == 3), .Some(2))
+        assert_equal(xs.into_iter().skip(3).enumerate().last(), .Some((1, 5)))
+        assert_equal((1..=4).into_iter().fold(0, fn(sum, n): sum + n), 10)
+        let index: Map[string, usize] = ["a", "bb"].into_iter().map(fn(name): (name, name.len())).collect()
         assert_equal(index["bb"], 2)
 ```
 

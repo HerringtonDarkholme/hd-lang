@@ -3,26 +3,25 @@
 # @build: v8 release
 # Feature: Opaque Results (spec/lang/07-functions.md, #1364).
 # expected: the opaque iterator is the concrete `ListIter`, with no box.
-# It owns a List snapshot, copied once and released when iteration ends.
+# It owns a List snapshot, moved once and released when iteration ends.
 # `next` returns an owned string option: the Some result is released after
 # `x.len()`. The proven None exit takes no payload count.
-fn names(xs: &List[string]) -> impl Iterator[string]:
-    xs.iter()
+fn names(xs: List[string]) -> impl Iterator[string]:
 > app/main/names
->   local $0 xs: &List[string] [param read]
->   local $1 self: List[string] [read]
->   %0 = Read borrow [*$0] : List[string]
->   %1 = Store [$1] %0 : ()
->   %2 = Read borrow [$1] : List[string]
->   %3 = Intrinsic ListLen [%2] : usize
->   %4 = Read copy [$1] : List[string]
->   %5 = Retain %4 Value #0 : ()
->   %6 = NewStruct [%4 0:usize %3] : ListIter[string]
->   %7 = Break L0 %6 : never
->   %8 = Block - : ListIter[string]
->   %9 = Scope %8 [] : ListIter[string]
->   %10 = Block %9 : ListIter[string]
->   summary kept []
+>   local $0 xs: List[string] [param read]
+>   %0 = Retain %9 Entry local $0 #0 : ()
+    xs.into_iter()
+>   %1 = Read borrow [$0] : List[string]
+>   %2 = Intrinsic ListLen [%1] : usize
+>   %3 = Read move [$0] : List[string]
+>   %4 = Intrinsic Empty [] : ()
+>   %5 = NewStruct [%3 0:usize %2] : ListIter[string]
+>   %6 = Break L0 %5 : never
+>   %7 = Block - : ListIter[string]
+>   %8 = Scope %7 [] : ListIter[string]
+>   %9 = Block %8 : ListIter[string]
+>   exit sub 0 drops [$0]
+>   summary kept [$0]
 
 fn count_long(xs: List[string]) -> usize:
     let n: usize = 0
@@ -39,7 +38,7 @@ fn count_long(xs: List[string]) -> usize:
 >   %55 = If %52 [%54 -] : ()
 >   %56 = Release %57 Exit local $0 #2 : ()
 >   %57 = Block %51 : usize
-    for x in names(&xs):
+    for x in names(xs):
 >   %1 = Read borrow [$0] : List[string]
 >   %2 = Intrinsic ListLen [%1] : usize
 >   %3 = Read borrow [$0] : List[string]

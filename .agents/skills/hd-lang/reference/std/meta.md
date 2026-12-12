@@ -164,7 +164,7 @@ See [module.prelude.inspect-reference-api](spec/lang/10-modules.md#r-module.prel
 ### `TypeId.of`
 
 ```hd
-pub fn of[T < Inspectable]() -> TypeId
+pub fn of[T < ?Copy & Inspectable]() -> TypeId
 ```
 
 The `TypeId` of `T`.
@@ -194,7 +194,7 @@ See [annot.structure.reference-facts](spec/lang/14-annotations.md#r-annot.struct
 ### `Facts.find`
 
 ```hd
-pub fn find[F < Copy & Inspectable](self) -> F?
+pub fn find[F < Copy & Inspectable](&self) -> F?
 ```
 
 Returns the fact whose concrete type is `F`, or `.None`.

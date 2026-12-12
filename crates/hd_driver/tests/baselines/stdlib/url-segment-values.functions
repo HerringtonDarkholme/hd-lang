@@ -35,7 +35,6 @@ std/rt.checked/retain#0
 std/rt.memory/impl[T < ?Copy] Buffer[T].new#0 [u8]
 std/rt.checked/allocate#0
 std/rt.bytes/impl ByteBuffer for TextBuffer.take_text#0
-std/iter/impl[T] Iterable[T] for List[T].iter#0 [u8]
 std/url_internal/url_ipv6#0
 std/url_internal/url_invalid_message#0
 std/rt.alloc/block_of#0
@@ -96,6 +95,7 @@ std/url/impl Url.parse#3
 std/rt.memory/impl[T < ?Copy] Buffer[T].capacity#0 [u8]
 std/text/impl TextBuilderValue for StringBuilder.new_value#0
 std/rt.memory/room#0
+std/iter/impl[T] Iterable[T] for List[T].into_iter#0 [u8]
 std/rt.alloc/alloc#0
 std/rt.checked/notify#0
 std/url_internal/url_encoded_byte#0
@@ -300,6 +300,7 @@ std/url/impl Url.parse#6
 std/text/split_searcher#0
 std/rt.checked/audit#0
 std/core/impl[T < ?Copy & Eq] Eq for T?.eq#0 [usize]
+std/collections.list/impl[T < Display] List[T].join#0 [string]
 std/rt.checked/skipped_test#0
 std/text/impl StringBuilder.push#0
 std/core/impl Eq for string.eq#0
@@ -319,7 +320,6 @@ std/format/impl[T < ?Copy & Display] Display for &T.write#0 [string]
 std/rt.entry/host_provider#0 [Console]
 std/rt.checked/released#0
 std/rt.memory/room#0
-std/collections.list/impl[T < Display] List[T].join#0 [string]
 std/rt.alloc/alloc#0
 std/rt.checked/notify#0
 std/url_internal/url_encoded_byte#0
@@ -334,7 +334,6 @@ std/text/maximal_suffix#0
 std/rt.alloc/start#0
 std/rt.alloc/free_block#0
 std/rt.bytes/unsigned_width#0
-std/format/impl Display for string.write#0
 std/rt.scan/utf8_vector_start#0
 std/rt.scan/utf8_valid_len#0
 std/text/impl Parse for u16.parse#0

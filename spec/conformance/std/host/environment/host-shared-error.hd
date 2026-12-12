@@ -14,19 +14,25 @@ tests:
     use std.testing.assert_equal
 
     it("one result type propagates system and environment failures"):
-        $.with(Env=ScriptedEnv::new({ "PORT": "bad" }), Sys=ScriptedSys::new({ "os": "linux" })):
+        $.with(
+            Env=box(ScriptedEnv::new({ "PORT": "bad" })),
+            Sys=ScriptedSys::new({ "os": "linux" }),
+        ):
             assert_equal(
                 port(),
                 .Err(HostError.InvalidValue("PORT", "invalid digit at position 0")),
                 reason="environment parse error",
             )
-        $.with(Env=ScriptedEnv::new({ "PORT": "8080" }), Sys=ScriptedSys::new({})):
+        $.with(Env=box(ScriptedEnv::new({ "PORT": "8080" })), Sys=ScriptedSys::new({})):
             assert_equal(
                 port(),
                 .Err(HostError.Unsupported("os")),
                 reason="system error propagates through the same result",
             )
-        $.with(Env=ScriptedEnv::new({ "PORT": "8080" }), Sys=ScriptedSys::new({ "os": "linux" })):
+        $.with(
+            Env=box(ScriptedEnv::new({ "PORT": "8080" })),
+            Sys=ScriptedSys::new({ "os": "linux" }),
+        ):
             assert_equal(port(), .Ok(8080u16), reason="both reads succeed")
 
     it("all error variants implement Error and retain their messages"):

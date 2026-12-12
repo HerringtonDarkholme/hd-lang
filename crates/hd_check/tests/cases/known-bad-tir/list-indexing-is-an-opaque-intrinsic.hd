@@ -18,7 +18,7 @@ struct Bag:
 
 impl Iterable[i32] for Bag:
     type IntoIter = ListIter[i32]
-    fn iter(self) -> ListIter[i32]: self.items.iter()
+    fn into_iter(self) -> ListIter[i32]: self.items.into_iter()
 # expected: Check bounds, compute the element address and load its value.
 fn at(items: List[i32], index: usize) -> i32:
     # subject

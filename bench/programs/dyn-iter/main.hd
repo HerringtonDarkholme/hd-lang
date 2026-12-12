@@ -44,7 +44,7 @@ fn plain(n: i64) -> i64:
 
 # (d) The chain over a range, whose `iter` is itself a trait value.
 fn over_range(n: i64) -> i64:
-    (0..n).iter().filter(fn(x): x % 3 != 0).map(fn(x): x * 2).sum::[i64]()
+    (0..n).into_iter().filter(fn(x): x % 3 != 0).map(fn(x): x * 2).sum::[i64]()
 
 # (e) Many short chains through (a): the per-call cost.
 fn many_dyn(calls: usize, n: i64) -> i64:

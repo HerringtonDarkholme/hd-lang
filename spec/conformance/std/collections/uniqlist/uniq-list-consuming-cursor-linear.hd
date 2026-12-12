@@ -24,12 +24,12 @@ tests:
         assert_equal(sum, 4999950000)
 
     it("empty and exhausted cursors keep returning None"):
-        let mut cursor = Iterable::[u32]::iter(UniqList::[u32].new())
+        let mut cursor = Iterable::[u32]::into_iter(UniqList::[u32].new())
         assert_equal(cursor.next(), .None)
         assert_equal(cursor.next(), .None)
         let mut items = UniqList::[u32].new()
         items.push(7)
-        let mut one = Iterable::[u32]::iter(items)
+        let mut one = Iterable::[u32]::into_iter(items)
         assert_equal(one.next(), .Some(7))
         assert_equal(one.next(), .None)
         assert_equal(one.next(), .None)

@@ -221,7 +221,7 @@
     local.get $t0
     i64.const 0
     i64.store $heap offset=16
-    ;; 45 |     let mut it = xs.iter()
+    ;; 45 |     let mut it = xs.into_iter()
     local.get $xs
     i32.load $heap offset=4
     local.set $it.end

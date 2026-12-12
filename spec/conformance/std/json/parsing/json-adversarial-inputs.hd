@@ -401,7 +401,7 @@ tests:
     ], body=fn!(row: (string, List[i32])):
         value := decode::[Set[i32]](row._0).expect("Set list")
         assert_equal(
-            value.iter().collect::[List[i32]]().sorted(),
+            value.into_iter().collect::[List[i32]]().sorted(),
             row._1,
             reason="distinct entries, compared sorted",
         )

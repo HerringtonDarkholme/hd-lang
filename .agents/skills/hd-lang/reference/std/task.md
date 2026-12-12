@@ -46,7 +46,7 @@ See [std-task.layer.decl](spec/std/task.md#r-std-task.layer.decl).
 ## `apply`
 
 ```hd
-pub fn apply![T, U, $ R, $ S, P < Layer[fn!() -> T $ R, Wrapped = fn!() -> U $ S]](
+pub fn apply![T < ?Copy, U < ?Copy, $ R, $ S, P < Layer[fn!() -> T $ R, Wrapped = fn!() -> U $ S]](
     policy: P,
     work: fn!() -> T $ R,
 ) -> U $ S
@@ -59,7 +59,7 @@ See [std-task.apply.decl](spec/std/task.md#r-std-task.apply.decl).
 ## `race`
 
 ```hd
-pub fn race![T](tasks...: List[Suspend[T]]) -> T
+pub fn race![T < ?Copy](tasks...: List[Suspend[T]]) -> T
 ```
 
 Drives the tasks together and returns the first one's value; the losers are cancelled. A compiler intrinsic.
@@ -368,7 +368,7 @@ See [std-task.channel.make](spec/std/task.md#r-std-task.channel.make).
 ## `Suspend`
 
 ```hd
-impl[T] Suspend[T]
+impl[T < ?Copy] Suspend[T]
 ```
 
 <a id="Suspend.cancel"></a>

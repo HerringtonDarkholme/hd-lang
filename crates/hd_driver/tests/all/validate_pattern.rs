@@ -84,18 +84,18 @@ fn regex_calls_allocate_the_same_at_both_text_sizes() -> Result<(), String> {
 /// facts, and the same per record at n and 10n records.
 #[test]
 fn fact_lookups_stop_at_a_members_last_rule_type() -> Result<(), String> {
-    let meta = include_str!("../../../../lib/std/meta.hd");
-    let site = "    pub fn fact[HdM < Inspectable](&self) -> HdM?:\n";
-    assert_eq!(meta.matches(site).count(), 1, "one handle lookup");
-    // The counter is bound before the impl that uses it.
-    let handles = "impl[HdS < ?Copy, HdF < ?Copy] FieldRecord[HdS, HdF]:\n";
-    assert_eq!(meta.matches(handles).count(), 1, "one handle impl");
+    let validate = include_str!("../../../../lib/std/validate.hd");
+    // Each rule type's lookup is one `run_fact` call.
+    let site = "    # cost: one linear scan per existing rule kind (14 kinds), no clones or allocations.\n";
+    assert_eq!(validate.matches(site).count(), 1, "one rule lookup");
     let counter = include_str!("validate_fact_counter.hd");
-    let instrumented = meta
-        .replacen(handles, &format!("{counter}{handles}"), 1)
-        .replace(site, &format!("{site}        fact_lookup_count += 1\n"));
+    let anchor = "fn run_fact[";
+    assert_eq!(validate.matches(anchor).count(), 1, "one lookup function");
+    let instrumented = validate
+        .replacen(anchor, &format!("{counter}{anchor}"), 1)
+        .replace(site, &format!("{site}    fact_lookup_count += 1\n"));
     run_instrumented(
-        "meta.hd",
+        "validate.hd",
         &instrumented,
         "validate_fact_lookups",
         include_str!("validate_fact_lookups.hd"),

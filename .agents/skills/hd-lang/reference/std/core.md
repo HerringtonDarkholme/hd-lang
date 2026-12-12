@@ -58,7 +58,7 @@ See [trait.cmp.equality](../../../spec/lang/09-traits.md#r-trait.cmp.equality).
 ## `Hasher`
 
 ```hd
-pub trait Hasher:
+pub trait Hasher < ?Copy:
     fn write(&mut self, bytes: List[u8]) -> void
     fn write_u8(&mut self, value: u8) -> void
     fn write_u16(&mut self, value: u16) -> void
@@ -180,7 +180,7 @@ See [trait.hash.typed-methods](../../../spec/lang/09-traits.md#r-trait.hash.type
 
 ```hd
 pub trait Hash < ?Copy:
-    fn hash[H < Hasher](&self, state: &mut H) -> void
+    fn hash[H < ?Copy & Hasher](&self, state: &mut H) -> void
 ```
 
 A type whose values write their hash bytes to a `Hasher`; a map key needs it with `Eq`.

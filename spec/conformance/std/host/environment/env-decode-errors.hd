@@ -28,7 +28,7 @@ enum Mode:
 
 fn failure[T < Deserialize](values: Map[string, string], prefix: string = "") -> HostError:
     vars := ScriptedEnv::new(values)
-    $.with(Env=vars):
+    $.with(Env=box(vars)):
         match env_decode::[T](prefix=prefix):
             .Err(error) => error
             .Ok(_) => panic("decoding should fail")
@@ -36,9 +36,9 @@ fn failure[T < Deserialize](values: Map[string, string], prefix: string = "") ->
 struct NoReadsEnv: pass
 
 impl Env for NoReadsEnv:
-    fn get(self, name: string) -> string?:
+    fn get(&self, name: string) -> string?:
         panic("the refused root must not read a variable")
-    fn names(self) -> List[string]:
+    fn names(&self) -> List[string]:
         panic("env_decode must not enumerate environment names")
 
 fn without_reads[T < Deserialize]() -> HostError:

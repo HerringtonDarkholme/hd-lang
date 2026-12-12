@@ -35,8 +35,8 @@ Operators: the operator and index traits, and the range types.
 - [`RangeFrom`](#RangeFrom): The range `a..`: a lower bound and no end.
 - [`RangeTo`](#RangeTo): The range `..b` or `..=b`: an upper bound and no start.
 - [`RangeFull`](#RangeFull): The range `..`: the whole extent.
-- [`RangeIter`](#RangeIter): The cursor of a range's `iter`: the integers from its start up to its end.
-- [`RangeFromIter`](#RangeFromIter): The cursor of an `a..` range's `iter`: the integers from its start on, with no end.
+- [`RangeIter`](#RangeIter): The cursor of a range's `into_iter`: the integers from its start up to its end.
+- [`RangeFromIter`](#RangeFromIter): The cursor of an `a..` range's `into_iter`: the integers from its start on, with no end.
 - [`RangeStepBy`](#RangeStepBy): The lazy cursor of `Range.step_by`: one value every `step` integers.
 - [`RangeFromStepBy`](#RangeFromStepBy): The lazy cursor of `RangeFrom.step_by`, retaining unbounded overflow rules.
 - [`Default`](#Default): A type's default value, which `T::default()` returns.
@@ -118,7 +118,7 @@ See [expr.literal-fn.fn-only](spec/lang/05-expressions.md#r-expr.literal-fn.fn-o
 ## `Add`
 
 ```hd
-pub trait Add[Rhs = Self]:
+pub trait Add[Rhs < ?Copy = Self] < ?Copy:
     type Out
     fn add(self, rhs: Rhs) -> Self::Out
 ```
@@ -130,7 +130,7 @@ See [expr.op.trait.std](spec/lang/05-expressions.md#r-expr.op.trait.std).
 ## `Sub`
 
 ```hd
-pub trait Sub[Rhs = Self]:
+pub trait Sub[Rhs < ?Copy = Self] < ?Copy:
     type Out
     fn sub(self, rhs: Rhs) -> Self::Out
 ```
@@ -142,7 +142,7 @@ See [expr.op.trait.std](spec/lang/05-expressions.md#r-expr.op.trait.std).
 ## `Mul`
 
 ```hd
-pub trait Mul[Rhs = Self]:
+pub trait Mul[Rhs < ?Copy = Self] < ?Copy:
     type Out
     fn mul(self, rhs: Rhs) -> Self::Out
 ```
@@ -154,7 +154,7 @@ See [expr.op.trait.std](spec/lang/05-expressions.md#r-expr.op.trait.std).
 ## `Div`
 
 ```hd
-pub trait Div[Rhs = Self]:
+pub trait Div[Rhs < ?Copy = Self] < ?Copy:
     type Out
     fn div(self, rhs: Rhs) -> Self::Out
 ```
@@ -166,7 +166,7 @@ See [expr.op.trait.std](spec/lang/05-expressions.md#r-expr.op.trait.std).
 ## `Rem`
 
 ```hd
-pub trait Rem[Rhs = Self]:
+pub trait Rem[Rhs < ?Copy = Self] < ?Copy:
     type Out
     fn rem(self, rhs: Rhs) -> Self::Out
 ```
@@ -178,7 +178,7 @@ See [expr.op.trait.std](spec/lang/05-expressions.md#r-expr.op.trait.std).
 ## `Neg`
 
 ```hd
-pub trait Neg:
+pub trait Neg < ?Copy:
     type Out
     fn neg(self) -> Self::Out
 ```
@@ -190,7 +190,7 @@ See [expr.op.trait.std](spec/lang/05-expressions.md#r-expr.op.trait.std).
 ## `BitAnd`
 
 ```hd
-pub trait BitAnd[Rhs = Self]:
+pub trait BitAnd[Rhs < ?Copy = Self] < ?Copy:
     type Out
     fn bit_and(self, rhs: Rhs) -> Self::Out
 ```
@@ -202,7 +202,7 @@ See [expr.op.trait.std](spec/lang/05-expressions.md#r-expr.op.trait.std).
 ## `BitOr`
 
 ```hd
-pub trait BitOr[Rhs = Self]:
+pub trait BitOr[Rhs < ?Copy = Self] < ?Copy:
     type Out
     fn bit_or(self, rhs: Rhs) -> Self::Out
 ```
@@ -214,7 +214,7 @@ See [expr.op.trait.std](spec/lang/05-expressions.md#r-expr.op.trait.std).
 ## `BitXor`
 
 ```hd
-pub trait BitXor[Rhs = Self]:
+pub trait BitXor[Rhs < ?Copy = Self] < ?Copy:
     type Out
     fn bit_xor(self, rhs: Rhs) -> Self::Out
 ```
@@ -226,7 +226,7 @@ See [expr.op.trait.std](spec/lang/05-expressions.md#r-expr.op.trait.std).
 ## `Not`
 
 ```hd
-pub trait Not:
+pub trait Not < ?Copy:
     type Out
     fn not(self) -> Self::Out
 ```
@@ -238,7 +238,7 @@ See [expr.op.trait.std](spec/lang/05-expressions.md#r-expr.op.trait.std).
 ## `Shl`
 
 ```hd
-pub trait Shl[Rhs = Self]:
+pub trait Shl[Rhs < ?Copy = Self] < ?Copy:
     type Out
     fn shl(self, rhs: Rhs) -> Self::Out
 ```
@@ -250,7 +250,7 @@ See [expr.op.trait.std](spec/lang/05-expressions.md#r-expr.op.trait.std).
 ## `Shr`
 
 ```hd
-pub trait Shr[Rhs = Self]:
+pub trait Shr[Rhs < ?Copy = Self] < ?Copy:
     type Out
     fn shr(self, rhs: Rhs) -> Self::Out
 ```
@@ -262,7 +262,7 @@ See [expr.op.trait.std](spec/lang/05-expressions.md#r-expr.op.trait.std).
 ## `Index`
 
 ```hd
-pub trait Index[K] < ?Copy:
+pub trait Index[K < ?Copy] < ?Copy:
     type Out
     fn index(&self, key: K) -> &Self::Out
 ```
@@ -274,7 +274,7 @@ See [expr.index.trait.std-places](spec/lang/05-expressions.md#r-expr.index.trait
 ## `IndexMut`
 
 ```hd
-pub trait IndexMut[K] < ?Copy & Index[K]:
+pub trait IndexMut[K < ?Copy] < ?Copy & Index[K]:
     fn index_mut(&mut self, key: K) -> &mut Self::Out
 ```
 
@@ -285,7 +285,7 @@ See [expr.index.trait.mutable-place](spec/lang/05-expressions.md#r-expr.index.tr
 ## `IndexSet`
 
 ```hd
-pub trait IndexSet[K, V < ?Copy] < ?Copy:
+pub trait IndexSet[K < ?Copy, V < ?Copy] < ?Copy:
     fn index_set(&mut self, key: K, value: V) -> void
 ```
 
@@ -296,7 +296,7 @@ See [expr.index.trait.std-places](spec/lang/05-expressions.md#r-expr.index.trait
 ## `Apply`
 
 ```hd
-pub trait Apply:
+pub trait Apply < ?Copy:
     type Out
     fn apply(self) -> Self::Out
 ```
@@ -308,7 +308,7 @@ See [expr.call.apply.std-ref](spec/lang/05-expressions.md#r-expr.call.apply.std-
 ## `Update`
 
 ```hd
-pub trait Update[V]:
+pub trait Update[V < ?Copy] < ?Copy:
     fn update(&mut self, value: V) -> void
 ```
 
@@ -330,7 +330,7 @@ See [flow.using.disposable.row](spec/lang/06-control-flow.md#r-flow.using.dispos
 ## `AsyncDisposable`
 
 ```hd
-pub trait AsyncDisposable[$ R = $()]:
+pub trait AsyncDisposable[$ R = $()] < ?Copy:
     fn dispose!(&mut self) -> void $ R
 ```
 
@@ -521,7 +521,7 @@ pub struct RangeIter[T]:
     # private fields omitted
 ```
 
-The cursor of a range's `iter`: the integers from its start up to its end.
+The cursor of a range's `into_iter`: the integers from its start up to its end.
 See [flow.for.range.cursor](spec/lang/06-control-flow.md#r-flow.for.range.cursor).
 
 <a id="RangeIter.step_by"></a>
@@ -551,7 +551,7 @@ pub struct RangeFromIter[T]:
     # private fields omitted
 ```
 
-The cursor of an `a..` range's `iter`: the integers from its start on, with no end.
+The cursor of an `a..` range's `into_iter`: the integers from its start on, with no end.
 See [flow.for.range.cursor](spec/lang/06-control-flow.md#r-flow.for.range.cursor).
 
 <a id="RangeFromIter.step_by"></a>
@@ -587,7 +587,7 @@ The lazy cursor of `RangeFrom.step_by`, retaining unbounded overflow rules.
 ## `Default`
 
 ```hd
-pub trait Default:
+pub trait Default < ?Copy:
     fn default() -> Self
 ```
 

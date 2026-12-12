@@ -62,7 +62,7 @@ impl[T < Eq & Hash] Set[T]:
     ## A lazy snapshot of elements in this set but not `other`.
     ## See [std-collections.set.difference.snapshots](../../../spec/std/collections.md#r-std-collections.set.difference.snapshots).
     pub fn difference(&self, other: &Set[T]) -> Difference[T]:
-        Difference { source: self.iter(), other: *other }
+        Difference { source: self.into_iter(), other: *other }
 
     ## A lazy snapshot of elements belonging to exactly one of the sets.
     ## See [std-collections.set.symmetric-difference.snapshots](../../../spec/std/collections.md#r-std-collections.set.symmetric-difference.snapshots).
@@ -96,17 +96,27 @@ impl[T < Eq & Hash] Set[T]:
     ## See [std-collections.set.union.value](../../../spec/std/collections.md#r-std-collections.set.union.value).
     pub fn union(&self, other: &Set[T]) -> Union[T]:
         if self.len() >= other.len():
-            Union { first: self.iter(), rest: other.iter(), seen: *self, first_open: true }
+            Union {
+                first: self.into_iter(),
+                rest: other.into_iter(),
+                seen: *self,
+                first_open: true,
+            }
         else:
-            Union { first: other.iter(), rest: self.iter(), seen: *other, first_open: true }
+            Union {
+                first: other.into_iter(),
+                rest: self.into_iter(),
+                seen: *other,
+                first_open: true,
+            }
 
     ## A lazy snapshot of the elements common to both sets.
     ## See [std-collections.set.intersection.value](../../../spec/std/collections.md#r-std-collections.set.intersection.value).
     pub fn intersection(&self, other: &Set[T]) -> Intersection[T]:
         if self.len() <= other.len():
-            Intersection { source: self.iter(), other: *other }
+            Intersection { source: self.into_iter(), other: *other }
         else:
-            Intersection { source: other.iter(), other: *self }
+            Intersection { source: other.into_iter(), other: *self }
 
     ## Returns the number of elements.
     ## See [std-collections.set.len](../../../spec/std/collections.md#r-std-collections.set.len).
@@ -139,15 +149,15 @@ impl[T < Eq & Hash] Set[T]:
     pub fn remove(&mut self, value: T) -> bool:
         self.entries.remove(value).is_some()
 
-# Over the set as it was when `iter` was called
+# Over the set as it was when `into_iter` was called
 # (r-std-collections.set.snapshot): the cursor walks a copy of the map.
 impl[T < Eq & Hash] Iterable[T] for Set[T]:
     type IntoIter = SetIter[T]
-    fn iter(self) -> SetIter[T]:
+    fn into_iter(self) -> SetIter[T]:
         let mut entries = self.entries
-        SetIter { entries: entries.iter() }
+        SetIter { entries: entries.into_iter() }
 
-## The cursor of a set's `iter`: its elements in the set's order.
+## The cursor of a set's `into_iter`: its elements in the set's order.
 ## See [std-collections.set.iter](../../../spec/std/collections.md#r-std-collections.set.iter).
 pub struct SetIter[T < Eq & Hash]:
     entries: MapEntries[T, void]

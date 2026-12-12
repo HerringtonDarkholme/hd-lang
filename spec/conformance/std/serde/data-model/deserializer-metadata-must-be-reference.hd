@@ -7,6 +7,13 @@ struct Reader: pass
 
 impl Deserializer for Reader:
     type Error = string
+    type Mark = void
+
+    fn mark(&mut self) -> void:
+        ()
+
+    fn reset(&mut self, to: void) -> void:
+        pass
 
     fn peek(&mut self) -> Result[ValueKind, string]:
         .Err("unused")

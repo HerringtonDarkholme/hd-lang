@@ -2205,8 +2205,8 @@ pub trait Serialize < ?Copy:
     fn is_absent(&self) -> bool:
         false
 
-pub trait Deserialize:
-    fn deserialize[R < Deserializer](input: &mut R) -> Result[Self, R::Error]
+pub trait Deserialize < ?Copy:
+    fn deserialize[R < ?Copy & Deserializer](input: &mut R) -> Result[Self, R::Error]
 
 pub trait Serializer < ?Copy:
     type Error
@@ -2236,8 +2236,13 @@ pub enum ValueKind:
     Map
     Bytes
 
-pub trait Deserializer:
+pub trait Deserializer < ?Copy:
     type Error
+    type Mark < Copy
+    fn mark(&mut self) -> Self::Mark
+    fn reset(&mut self, to: Self::Mark) -> void
+    fn release(&mut self, saved: Self::Mark) -> void:
+        pass
     fn peek(&mut self) -> Result[ValueKind, Self::Error]
     fn is_null(&mut self) -> Result[bool, Self::Error]
     fn bool(&mut self, expected: string) -> Result[bool, Self::Error]

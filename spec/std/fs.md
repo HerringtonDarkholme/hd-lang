@@ -108,15 +108,15 @@ pub struct Entry:
 ## Reading
 
 ```text
-pub trait FsRead:
-    fn read_bytes!(self, path: Path) -> Result[List[u8], FsError]
-    fn read_text!(self, path: Path) -> Result[string, FsError]
-    fn list_dir!(self, path: Path) -> Result[List[Entry], FsError]
-    fn stat!(self, path: Path) -> Result[Entry?, FsError]
-    fn lstat!(self, path: Path) -> Result[Entry?, FsError]
-    fn read_link!(self, path: Path) -> Result[Path?, FsError]
-    fn canonicalize!(self, path: Path) -> Result[Path, FsError]
-    fn open!(self, path: Path) -> Result[*mut dyn File, FsError]
+pub trait FsRead < ?Copy:
+    fn read_bytes!(&self, path: Path) -> Result[List[u8], FsError]
+    fn read_text!(&self, path: Path) -> Result[string, FsError]
+    fn list_dir!(&self, path: Path) -> Result[List[Entry], FsError]
+    fn stat!(&self, path: Path) -> Result[Entry?, FsError]
+    fn lstat!(&self, path: Path) -> Result[Entry?, FsError]
+    fn read_link!(&self, path: Path) -> Result[Path?, FsError]
+    fn canonicalize!(&self, path: Path) -> Result[Path, FsError]
+    fn open!(&self, path: Path) -> Result[*mut dyn File, FsError]
 ```
 
 1. r[std-fs.read.decl] `std.fs` declares the host capability trait `FsRead` with the methods above. Code imports it, as in `use std.fs.FsRead`.
@@ -133,7 +133,7 @@ pub trait FsRead:
 ## Writing
 
 ```text
-pub trait FsWrite:
+pub trait FsWrite < ?Copy:
     fn open_options!(*mut self, path: Path, options: OpenOptions) -> Result[*mut dyn File, FsError]
     fn write_bytes!(&mut self, path: Path, bytes: List[u8]) -> Result[void, FsError]
     fn write_text!(&mut self, path: Path, text: string) -> Result[void, FsError]

@@ -175,13 +175,17 @@
     i32.const 0
     i32.const 0
   )
-  (func $"impl[T < Copy & Eq] List[T].index_of[u8]" (param $t0 i32) (param $t4 i32) (result i32 i32) (local $t5 i32) (local $t1 i32) (local $t2 i32) (local $t3 i32) (local $t6 v128) (local $t7 i32) (local $t8 i32)
+  (func $"impl[T < Copy & Eq] List[T].index_of[u8]" (param $t0 i32) (param $t4 i32) (result i32 i32) (local $t1 i32) (local $t2 i32) (local $t3 i32) (local $t5 v128) (local $t6 i32)
     ;; (no span)
+    i32.const 0
     local.get $t0
     i32.load $heap
-    local.tee $t0
     i32.load $heap offset=4
     local.set $t1
+    local.set $t2
+    local.get $t0
+    i32.load $heap
+    local.set $t0
     block
       loop
         local.get $t2
@@ -189,31 +193,23 @@
         i32.lt_u
         i32.eqz
         br_if 1
-        local.get $t0
         local.get $t2
-        i32.add
-        i32.load8_u $heap offset=16
         local.set $t3
         local.get $t2
         i32.const 1
         i32.add
         local.set $t2
-        block
-          br 0
-          unreachable
-        end
+        local.get $t0
         local.get $t3
+        i32.add
+        i32.load8_u $heap offset=16
         local.get $t4
         i32.eq
         if
           i32.const 1
-          local.get $t5
+          local.get $t3
           return
         end
-        local.get $t5
-        i32.const 1
-        i32.add
-        local.set $t5
         block
           local.get $t2
           local.get $t1
@@ -225,13 +221,11 @@
           br_if 0
           local.get $t4
           i8x16.splat
-          local.set $t6
+          local.set $t5
           local.get $t0
           i32.const 16
           i32.add
           local.set $t3
-          local.get $t2
-          local.set $t7
           block
             loop
               local.get $t1
@@ -244,13 +238,13 @@
               local.get $t2
               i32.add
               v128.load $heap align=1
-              local.get $t6
+              local.get $t5
               i8x16.eq
               i8x16.bitmask
-              local.tee $t8
+              local.tee $t6
               if
                 local.get $t2
-                local.get $t8
+                local.get $t6
                 i32.ctz
                 i32.add
                 local.set $t2
@@ -263,12 +257,6 @@
               br 0
             end
           end
-          local.get $t5
-          local.get $t2
-          local.get $t7
-          i32.sub
-          i32.add
-          local.set $t5
         end
         br 0
       end

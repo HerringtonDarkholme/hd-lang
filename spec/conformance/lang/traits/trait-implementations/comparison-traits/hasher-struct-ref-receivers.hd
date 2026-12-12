@@ -17,7 +17,7 @@ impl Hasher for Tally:
             self.sum = self.sum + u64(byte)
 
 # Through a bound: `H` is the struct itself.
-fn feed[H < Hasher](h: &mut H, bytes: List[u8]) -> void:
+fn feed[H < ?Copy & Hasher](h: &mut H, bytes: List[u8]) -> void:
     h.write(bytes)
     h.write_u64(1)
 
@@ -26,7 +26,7 @@ fn feed_dyn(h: &mut dyn Hasher, text: string) -> void:
     h.write_str(text)
 
 # Bounds on both values keep Hash.hash's hasher calls static.
-fn hash_into[T < ?Copy & Hash, H < Hasher](value: T, h: &mut H) -> void:
+fn hash_into[T < ?Copy & Hash, H < ?Copy & Hasher](value: T, h: &mut H) -> void:
     value.hash(h)
 
 fn shown(tally: Tally) -> string:

@@ -17,5 +17,5 @@ pub fn main() -> void $ Console:
                     moved.text = "x"
                     println("${found.start} ${found.end} ${found.text}")
                     println("${moved.start} ${moved.text} ${moved == found}")
-            copy := re
+            copy := re.clone()
             println("${copy.pattern()} ${copy.is_match("cbb")} ${re.find_all("b ab").count()}")

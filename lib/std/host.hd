@@ -78,13 +78,13 @@ fn signal_wait_frame(cell: *mut WaitCell) -> Suspend[void]:
 
 ## The host capability to read the process's environment variables.
 ## See [std-host.env.decl](../../spec/std/host.md#r-std-host.env.decl).
-pub trait Env < Copy:
-    fn get(self, name: string) -> string?
-    fn names(self) -> List[string]
+pub trait Env < ?Copy:
+    fn get(&self, name: string) -> string?
+    fn names(&self) -> List[string]
 
     ## Returns the current name/value pairs; the compatibility default reads names then get.
     ## See [std-host.env.vars-default](../../spec/std/host.md#r-std-host.env.vars-default).
-    fn vars(self) -> List[(string, string)]:
+    fn vars(&self) -> List[(string, string)]:
         # cost: one names call and one get per listed name; no repeated name scan.
         let mut values: List[(string, string)] = []
         for name in self.names():
@@ -118,7 +118,7 @@ pub fn env_as[T < Parse[Error = E], E < Display](name: string) -> Result[T?, Hos
 
 ## Reads a record from its declared environment variables through Deserialize.
 ## See [std-host.env-decode.prefix-decl](../../spec/std/host.md#r-std-host.env-decode.prefix-decl).
-pub fn env_decode[T < Deserialize](prefix: string = "") -> Result[T, HostError] $ Env:
+pub fn env_decode[T < ?Copy & Deserialize](prefix: string = "") -> Result[T, HostError] $ Env:
     let mut reader = EnvReader { vars: $.use(Env), prefix: prefix }
     T::deserialize(&mut reader)
 
@@ -158,6 +158,18 @@ impl EnvReader:
 
 impl Deserializer for EnvReader:
     type Error = HostError
+    type Mark = (bool, bool, string, string?, usize, bool)
+
+    fn mark(&mut self) -> (bool, bool, string, string?, usize, bool):
+        (self.record, self.positioned, self.name, self.current, self.at, self.in_list)
+
+    fn reset(&mut self, to: (bool, bool, string, string?, usize, bool)) -> void:
+        self.record = to._0
+        self.positioned = to._1
+        self.name = to._2
+        self.current = to._3
+        self.at = to._4
+        self.in_list = to._5
 
     fn peek(&mut self) -> Result[ValueKind, HostError]:
         if !self.record || !self.positioned:
@@ -282,14 +294,14 @@ impl ScriptedEnv:
         ScriptedEnv { values: values }
 
 impl Env for ScriptedEnv:
-    fn vars(self) -> List[(string, string)]:
+    fn vars(&self) -> List[(string, string)]:
         # cost: visit each scripted entry once, without a key lookup per value.
         [for (name, value) in self.values => (*name, *value)]
 
-    fn get(self, name: string) -> string?:
+    fn get(&self, name: string) -> string?:
         self.values.get(name)
 
-    fn names(self) -> List[string]:
+    fn names(&self) -> List[string]:
         let mut found: List[string] = []
         for (key, _) in self.values:
             found.push(*key)
@@ -297,7 +309,7 @@ impl Env for ScriptedEnv:
 
 ## The host capability to read system facts and instance locations.
 ## See [std-host.sys.absolute-decl](../../spec/std/host.md#r-std-host.sys.absolute-decl).
-pub trait Sys:
+pub trait Sys < ?Copy:
     fn os(self) -> Result[string, HostError]
     fn arch(self) -> Result[string, HostError]
     fn hostname(self) -> Result[string, HostError]
@@ -498,17 +510,17 @@ use std.encoding.Serialize
 fn contract_panic(category: string, message: string) -> never:
     panic("intrinsic")
 
-fn host_encode[T < Serialize](value: T) -> string:
+fn host_encode[T < ?Copy & Serialize](value: T) -> string:
     match encode(value):
         .Ok(text) => text
         .Err(_) => contract_panic("host-contract", "a host boundary value does not serialize")
 
-fn host_decode[T < Deserialize](text: string) -> T:
+fn host_decode[T < ?Copy & Deserialize](text: string) -> T:
     match decode::[T](text):
         .Ok(value) => value
         .Err(_) => contract_panic("host-contract", "a host boundary value does not deserialize")
 
-fn package_encode[T < Serialize](value: T) -> string:
+fn package_encode[T < ?Copy & Serialize](value: T) -> string:
     initial := match to_json(value):
         .Ok(json) => json
         .Err(_) => contract_panic("host-contract", "a package host value does not serialize")
@@ -552,7 +564,7 @@ fn package_encode[T < Serialize](value: T) -> string:
         # ruled out: tokens contain only Json values, whose serialization is total.
         .Err(_) => contract_panic("host-contract", "invalid package host tokens")
 
-fn package_decode[T < Deserialize](text: string) -> T:
+fn package_decode[T < ?Copy & Deserialize](text: string) -> T:
     match package_read::[T](text):
         .Ok(value) => value
         .Err(_) => contract_panic("host-contract", "a host boundary value does not deserialize")
@@ -560,7 +572,7 @@ fn package_decode[T < Deserialize](text: string) -> T:
 fn package_error() -> JsonError:
     .WrongType(path="$", expected="a package host value")
 
-fn package_read[T < Deserialize](text: string) -> Result[T, JsonError]:
+fn package_read[T < ?Copy & Deserialize](text: string) -> Result[T, JsonError]:
     tokens := decode::[List[Json]](text)?
     let mut values: List[Json] = []
     let at = tokens.len()
@@ -660,7 +672,7 @@ impl Iterator[Path] for SplitPaths:
 impl Iterable[Path] for SplitPaths:
     type IntoIter = SplitPaths
 
-    fn iter(self) -> SplitPaths:
+    fn into_iter(self) -> SplitPaths:
         self
 
 ## Splits PATH using the runtime platform's delimiter and quoting rules.

@@ -671,7 +671,7 @@ impl KnownItems {
                     map_with_capacity: trait_method(map, "literal_with_capacity"),
                     insert: trait_method(map, "literal_insert"),
                     iterable,
-                    iter: trait_method(iterable, "iter"),
+                    into_iter: trait_method(iterable, "into_iter"),
                     iterator,
                     next: trait_method(iterator, "next"),
                     exact,

@@ -162,6 +162,7 @@ lang/annotations/typed-derivation/walk-describe-and-build/structure-build-fills-
 lang/annotations/typed-derivation/walk-describe-and-build/structure-describe-lists-every-variant-without-a-value.hd	runtime	accept	lang/14-annotations.md#describe
 lang/annotations/typed-derivation/walk-describe-and-build/structure-data-hooks.hd	runtime	accept	lang/14-annotations.md#r-annot.walk.data-variant-hook
 lang/annotations/typed-derivation/members-and-variants/structure-documentation.hd	runtime	accept	lang/14-annotations.md#r-annot.variant.type-documentation
+std/json/typed-json/json-untagged-rewinds-partial-tuple.hd	runtime	accept	std/json.md#r-std-json.derive.untagged.read
 std/json/typed-json/structure-every-traversal-passes-the-same-handle-instances.hd	runtime	accept	std/json.md#r-std-json.encode.fallible
 lang/annotations/typed-derivation/facts/structure-facts-arrive-in-source-order-per-derivation.hd	runtime	accept	lang/14-annotations.md#facts
 lang/annotations/typed-derivation/facts/structure-member-facts-run-once-when-the-handle-is-first-built.hd	runtime	accept	lang/14-annotations.md#r-annot.fact.eval.lazy
@@ -7668,6 +7669,7 @@ std/iter/value-consuming-methods/filter-map-callback-row.hd	type	reject:type-mis
 std/iter/value-consuming-methods/local-reference-dot-last-progress.hd	runtime	accept	std/iter.md#r-std-iter.adapter.mutable-reference-forwarding-noncopy
 std/iter/text-collection-and-list-enumeration/collection-and-enumeration.hd	runtime	accept	std/iter.md#text-collection-and-list-enumeration
 std/iter/text-collection-and-list-enumeration/noncopy-char-cursor.hd	runtime	accept	std/iter.md#text-collection-and-list-enumeration
+std/iter/text-collection-and-list-enumeration/list-iter-borrows-the-list.hd	runtime	accept	std/iter.md#r-std-iter.list.iter.borrow
 std/iter/text-collection-and-list-enumeration/collection-target-required.hd	type	reject:cannot-infer-type	std/iter.md#r-std-iter.collect.no-default
 lang/traits/numeric-traits/integer-limit-methods.hd	runtime	accept	lang/09-traits.md#r-trait.num.integer.max-value
 lang/traits/numeric-traits/integer-limit-function-values.hd	runtime	accept	lang/09-traits.md#r-trait.num.integer.min-value
@@ -8252,6 +8254,7 @@ std/json/writing/json-write-errors.hd	runtime	accept	std/json.md#r-std-json.writ
 std/collections/deque/deque-edits-match-a-list.hd	runtime	accept	std/collections.md#r-std-collections.deque.insert
 std/collections/deque/deque-edits-leave-copies-unchanged.hd	runtime	accept	std/collections.md#r-std-collections.deque.copy-on-write
 std/collections/deque/deque-insert-out-of-bounds.hd	runtime	panic:index-out-of-bounds	std/collections.md#r-std-collections.deque.insert
+std/collections/deque/deque-iter-borrows-the-deque.hd	runtime	accept	std/collections.md#r-std-collections.deque.iter.borrow
 std/collections/deque/deque-split-off-out-of-bounds.hd	runtime	panic:index-out-of-bounds	std/collections.md#r-std-collections.deque.split-off
 std/collections/deque/deque-swap-out-of-bounds.hd	runtime	panic:index-out-of-bounds	std/collections.md#r-std-collections.deque.swap
 std/collections/deque/deque-drain-out-of-bounds.hd	runtime	panic:index-out-of-bounds	std/collections.md#r-std-collections.deque.drain

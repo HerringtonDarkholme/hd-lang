@@ -7,8 +7,8 @@ use std.iter.ListIter
 
 impl Iterable[i32] for Bag:
     type IntoIter = ListIter[i32]
-    fn iter(self) -> ListIter[i32]:
-        self.items.iter()
+    fn into_iter(self) -> ListIter[i32]:
+        self.items.into_iter()
 
 fn sum(bag: Bag) -> i32:
     let total = +0

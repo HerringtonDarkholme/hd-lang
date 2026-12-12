@@ -7,7 +7,7 @@ fn conflict['a](alias: *mut Set[i32], held: &mut SetDrain[i32, 'a]) -> void:
     _ := held.next()
 
 pub fn main() -> void:
-    let values: Set[i32] = [+1, +2].iter().collect()
+    let values: Set[i32] = [+1, +2].into_iter().collect()
     root := box(values)
     alias := root
     let mut held = root.drain()

@@ -2,7 +2,7 @@
 # Spec std/iter More Adapters: std-iter.sum.target-bound.
 
 fn total(values: List[i32]) -> i32:
-    values.iter().sum()
+    values.into_iter().sum()
 
 fn joined(words: List[string]) -> string:
-    words.iter().sum() # diagnostic: unsatisfied-trait-bound
+    words.into_iter().sum() # diagnostic: unsatisfied-trait-bound

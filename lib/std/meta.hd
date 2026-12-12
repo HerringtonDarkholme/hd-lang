@@ -143,7 +143,7 @@ impl Sync for TypeId
 impl TypeId:
     ## The `TypeId` of `T`.
     @intrinsic("type_id_of")
-    pub fn of[T < Inspectable]() -> TypeId:
+    pub fn of[T < ?Copy & Inspectable]() -> TypeId:
         panic("intrinsic")
 
 # Keep handwritten Eq: descriptor identity ignores the descriptive name.
@@ -154,7 +154,7 @@ impl Eq for TypeId:
 # The descriptor address is deterministic within a build, as TypeId's
 # equality and hash promise. It is not a cross-build or boundary tag.
 impl Hash for TypeId:
-    fn hash[H < Hasher](&self, state: &mut H) -> void:
+    fn hash[H < ?Copy & Hasher](&self, state: &mut H) -> void:
         self.info.address.hash(state)
 
 # Keep handwritten Display: display only the descriptive type name; this is not an Error.
@@ -194,6 +194,7 @@ impl Debug for TypeId:
 # rather than `Any`.
 ## The facts attached to one type, member, variant, or module-level function, in source order.
 ## See [annot.structure.reference-facts](../../spec/lang/14-annotations.md#r-annot.structure.reference-facts).
+@derive(Clone)
 pub struct Facts:
     ## The fact values.
     ## See [annot.structure.reference-facts](../../spec/lang/14-annotations.md#r-annot.structure.reference-facts).
@@ -202,7 +203,7 @@ pub struct Facts:
 impl Facts:
     ## Returns the fact whose concrete type is `F`, or `.None`.
     ## See [annot.structure.find-exact](../../spec/lang/14-annotations.md#r-annot.structure.find-exact).
-    pub fn find[F < Copy & Inspectable](self) -> F?:
+    pub fn find[F < Copy & Inspectable](&self) -> F?:
         for item in self.items:
             match item.downcast_ref::[F]():
                 .Some(found) => return .Some(*found)
@@ -211,6 +212,7 @@ impl Facts:
 
 ## What the compiler tells a template about one member: name, position, facts, doc comment, and shape.
 ## See [annot.structure.decl](../../spec/lang/14-annotations.md#r-annot.structure.decl).
+@derive(Clone)
 pub struct Member:
     ## The member's declared name.
     ## See [annot.structure.decl](../../spec/lang/14-annotations.md#r-annot.structure.decl).
@@ -237,6 +239,7 @@ pub struct Member:
 # The prototype leaves `shared` empty.
 ## What the compiler tells a template about one variant.
 ## See [annot.structure.decl](../../spec/lang/14-annotations.md#r-annot.structure.decl).
+@derive(Clone)
 pub struct VariantInfo:
     ## The variant's name.
     ## See [annot.structure.decl](../../spec/lang/14-annotations.md#r-annot.structure.decl).

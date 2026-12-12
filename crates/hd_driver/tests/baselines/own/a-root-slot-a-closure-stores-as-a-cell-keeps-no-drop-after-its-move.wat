@@ -157,7 +157,7 @@
       i32.add
       local.set $env
       local.get $env
-      i32.const 577 ;; &"b"
+      i32.const 622 ;; &"b"
       i32.store $heap offset=16
       local.get $env
       i32.const 1
@@ -349,7 +349,7 @@
       local.get $t1
       local.set $xs
       local.get $xs
-      i32.const 578 ;; &"a"
+      i32.const 623 ;; &"a"
       i32.store $heap offset=16
       local.get $xs
       i32.const 1
@@ -463,7 +463,7 @@
             local.set $t7
             local.get $t7
             i32.const 0
-            i32.const 579 ;; &"r"
+            i32.const 624 ;; &"r"
             i32.const 1
             call $"impl StringBuilder.room_text"
             local.get $t7
@@ -640,7 +640,7 @@
       local.get $add.0
       local.set $xs
       local.get $xs
-      i32.const 578 ;; &"a"
+      i32.const 623 ;; &"a"
       i32.store $heap offset=16
       local.get $xs
       i32.const 1

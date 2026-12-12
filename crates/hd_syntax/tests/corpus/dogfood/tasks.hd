@@ -43,11 +43,11 @@ fn visit(
     if mark == 1:
         # name is somewhere on the path; the cycle runs from there back to name.
         let start: usize = 0
-        for (i, step) in path.iter().enumerate():
+        for (i, step) in path.into_iter().enumerate():
             if step == name:
                 start = i
         let mut cycle: List[string] = []
-        for (i, step) in path.iter().enumerate():
+        for (i, step) in path.into_iter().enumerate():
             if i >= start:
                 cycle.push(step)
         cycle.push(name)
@@ -63,7 +63,7 @@ fn visit(
 # Tasks in an order where every task follows its dependencies.
 fn plan(graph: Graph) -> Result[List[string], PlanError]:
     let mut walk = Walk { state: {}, order: [] }
-    let names: List[_] = graph.deps.iter()
+    let names: List[_] = graph.deps.into_iter()
         .map(fn(entry: (string, List[string])) -> string: entry._0)
         .collect()
     for name in names.sorted_by(fn(a: &string, b: &string) -> Ordering: a.cmp(b)):

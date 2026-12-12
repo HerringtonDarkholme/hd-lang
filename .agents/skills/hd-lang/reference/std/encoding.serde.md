@@ -268,10 +268,13 @@ See [std-serde.regular](../../../spec/std/serde.md#r-std-serde.regular).
 ## `Deserialize`
 
 ```hd
-pub trait Deserialize:
-    fn deserialize[R < Deserializer](input: &mut R) -> Result[Self, R::Error]
-    fn deserialize_inline[R < Deserializer](input: &mut R) -> Result[Self, R::Error]
-    fn deserialize_field[R < Deserializer](input: &mut R, facts: Facts) -> Result[Self, R::Error]
+pub trait Deserialize < ?Copy:
+    fn deserialize[R < ?Copy & Deserializer](input: &mut R) -> Result[Self, R::Error]
+    fn deserialize_inline[R < ?Copy & Deserializer](input: &mut R) -> Result[Self, R::Error]
+    fn deserialize_field[R < ?Copy & Deserializer](
+        input: &mut R,
+        facts: Facts,
+    ) -> Result[Self, R::Error]
 ```
 
 A type that can read itself from a `Deserializer`; the compiler knows it for the boundary rule.
@@ -281,7 +284,7 @@ See [annot.serde.module.v3](../../../spec/lang/14-annotations.md#r-annot.serde.m
 ## `read_parsed`
 
 ```hd
-pub fn read_parsed[T < Parse, R < Deserializer](
+pub fn read_parsed[T < Parse, R < ?Copy & Deserializer](
     input: &mut R,
     expected: string,
 ) -> Result[T, R::Error]
@@ -398,8 +401,12 @@ See [annot.serde.module.v3](../../../spec/lang/14-annotations.md#r-annot.serde.m
 ## `Deserializer`
 
 ```hd
-pub trait Deserializer:
+pub trait Deserializer < ?Copy:
     type Error
+    type Mark < Copy
+    fn mark(&mut self) -> Self::Mark
+    fn reset(&mut self, to: Self::Mark) -> void
+    fn release(&mut self, saved: Self::Mark) -> void
     fn peek(&mut self) -> Result[ValueKind, Self::Error]
     fn is_null(&mut self) -> Result[bool, Self::Error]
     fn bool(&mut self, expected: string) -> Result[bool, Self::Error]
@@ -430,7 +437,7 @@ pub trait Deserializer:
     fn end_variant(&mut self) -> Result[void, Self::Error]
     fn invalid(&mut self, expected: string) -> Self::Error
     fn prepare_fields(&mut self, members: &List[Member], facts: Facts) -> Result[void, Self::Error]
-    fn inline_field[F < Deserialize](&mut self, rest: bool) -> Result[F, Self::Error]
+    fn inline_field[F < ?Copy & Deserialize](&mut self, rest: bool) -> Result[F, Self::Error]
     fn is_absent(&mut self) -> bool
     fn keyed(&self) -> bool
     fn next_field(

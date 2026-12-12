@@ -16,7 +16,7 @@ fn press[F < FnMut() -> void](mut p: Plain[F]) -> void:
 
 fn total(xs: List[i32], c: &Counter) -> i32:
     let t = +0
-    for x in xs.iter().map(fn(x: i32) -> i32: x + c.n):
+    for x in xs.into_iter().map(fn(x: i32) -> i32: x + c.n):
         t = t + x
     t
 
@@ -24,4 +24,4 @@ fn bump(c: &mut Counter) -> void:
     press(wrap(fn(): c.n += 1))
 
 fn forward(xs: List[i32], f: fn(i32) -> i32) -> List[i32]:
-    xs.iter().map(f).collect()
+    xs.into_iter().map(f).collect()

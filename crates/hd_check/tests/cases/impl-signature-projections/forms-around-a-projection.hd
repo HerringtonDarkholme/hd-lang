@@ -76,6 +76,6 @@ struct ByIter[J < Iterable[i32]]:
 impl[J < Iterable[i32]] Lister for ByIter[J]:
     type Out = J::IntoIter
     fn of[I < Iterable[i32]](&self, it: I) -> I::IntoIter:
-        it.iter()
+        it.into_iter()
     fn out(&self, x: J::IntoIter) -> J::IntoIter:
         x

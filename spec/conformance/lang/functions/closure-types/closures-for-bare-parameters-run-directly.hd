@@ -29,7 +29,7 @@ pub fn main() -> void $ Console:
     k := +2
     let total = +0
     each([1, 2], fn(x): total += x)
-    count := [1, 5, 2, 7].iter().filter(fn(x): *x > k).count()
+    count := [1, 5, 2, 7].into_iter().filter(fn(x): *x > k).count()
     let mut keep = Keep { test: fn(x: i32) -> bool: x > 4 }
     big := (keep.test)(9)
     small := (keep.test)(1)

@@ -421,13 +421,13 @@ impl Compressor:
 
 ## A `Write` sink that compresses into `inner`. `finish!` ends the stream and returns `inner`; dropped unfinished, the stream is truncated and every decoder rejects it.
 ## See [std-compress.encoder](../../spec/std/compress.md#r-std-compress.encoder).
-pub struct Encoder[W < Write]:
+pub struct Encoder[W < ?Copy & Write]:
     inner: W
     # Behind a box, as a sink is a value: a copy of the encoder shares
     # the stream it writes.
     compressor: *mut Compressor
 
-impl[W < Write] Encoder[W]:
+impl[W < ?Copy & Write] Encoder[W]:
     ## A sink that writes `format` data at `level` into `inner`.
     ## See [std-compress.encoder](../../spec/std/compress.md#r-std-compress.encoder).
     pub fn new(inner: W, format: Format, level: Level = Level::default()) -> Encoder[W]:
@@ -444,7 +444,7 @@ impl[W < Write] Encoder[W]:
 
 # cost: one `inner.write!` per block the encoder finishes, at most 64 KiB
 # of input each, plus one per `flush!`.
-impl[W < Write] Write for Encoder[W]:
+impl[W < ?Copy & Write] Write for Encoder[W]:
     fn write!(&mut self, bytes: List[u8]) -> Result[void, IoError]:
         out := self.compressor.compress(bytes)
         if out.len() > 0:
@@ -458,7 +458,7 @@ impl[W < Write] Write for Encoder[W]:
 
 ## A `Read` source that decompresses `inner`. A decode failure is a read error, `IoError.InvalidData`.
 ## See [std-compress.decoder](../../spec/std/compress.md#r-std-compress.decoder).
-pub struct Decoder[R < Read]:
+pub struct Decoder[R < ?Copy & Read]:
     inner: R
     format: Format
     # Behind a box, as a source is a value: a copy of the decoder shares
@@ -467,7 +467,7 @@ pub struct Decoder[R < Read]:
     # `inner` returned its end.
     drained: bool
 
-impl[R < Read] Decoder[R]:
+impl[R < ?Copy & Read] Decoder[R]:
     ## A source of the bytes `inner` holds in `format`.
     ## See [std-compress.decoder](../../spec/std/compress.md#r-std-compress.decoder).
     pub fn new(inner: R, format: Format) -> Decoder[R]:
@@ -480,7 +480,7 @@ impl[R < Read] Decoder[R]:
 
 # cost: one `inner.read!` per 64 KiB of input; memory is the 96 KiB
 # window plus one chunk, whatever the stream's length.
-impl[R < Read] Read for Decoder[R]:
+impl[R < ?Copy & Read] Read for Decoder[R]:
     fn read!(&mut self, max: usize) -> Result[List[u8], IoError]:
         while true:
             if self.decompressor.eof():
@@ -512,7 +512,7 @@ impl[R < Read] Read for Decoder[R]:
                 return .Ok(out)
         .Ok([])
 
-impl[R < Read] Decoder[R]:
+impl[R < ?Copy & Read] Decoder[R]:
     fn decode(&mut self, input: List[u8], max: usize) -> Result[List[u8], IoError]:
         match self.decompressor.decompress(input, max):
             .Ok(out) => .Ok(out)

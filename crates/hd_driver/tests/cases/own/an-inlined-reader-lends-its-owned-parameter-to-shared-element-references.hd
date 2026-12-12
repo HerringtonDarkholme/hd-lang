@@ -1,0 +1,79 @@
+# @dump: own wat stdout
+# @build: dev | release | release checked
+# An owned list parameter that only inlined readers address is lent: no
+# count is taken, as nothing in the body can write the caller's list. A
+# shared reference to an element behind the lent address reads only;
+# after the ownership passes any uniqueness an element reference needs
+# is an `IsUnique` of its own, so the verifier's external-write scan
+# skips shared references, as the lending decision does.
+use std.meta.inline
+
+struct View[T, 'a]:
+    items: &'a List[T]
+    start: usize
+    end: usize
+
+impl[T, 'a] View[T, 'a]:
+    @inline(.Always)
+    fn len(&self) -> usize:
+        self.end - self.start
+
+    @inline(.Always)
+    fn get(self, index: usize) -> (&'a T)?:
+        if index >= self.len(): .None else: .Some(&self.items[self.start + index])
+
+    @inline(.Always)
+    fn iter(self) -> Walk[T, 'a]:
+        Walk { view: self, at: 0, end: self.len() }
+
+struct Walk[T, 'a]:
+    view: View[T, 'a]
+    at: usize
+    end: usize
+
+impl[T, 'a] Iterator[&'a T] for Walk[T, 'a]:
+    @inline(.Always)
+    fn next(&mut self) -> (&'a T)?:
+        if self.at >= self.end:
+            return .None
+        let at = self.at
+        self.at = self.at + 1
+        self.view.get(at)
+
+trait Walks[T]:
+    fn walk['a](&'a self) -> Walk[T, 'a]
+
+impl[T] Walks[T] for List[T]:
+    @inline(.Always)
+    fn walk['a](&'a self) -> Walk[T, 'a]:
+        View { items: self, start: 0, end: self.len() }.iter()
+
+@inline(.Never)
+fn indexed(values: List[i32]) -> usize?:
+    let mut cursor = values.walk().enumerate()
+    match cursor.next():
+        .Some(pair) => .Some(pair._0)
+        .None => .None
+
+@inline(.Never)
+fn twice(xs: List[string]) -> usize:
+    let n: usize = 0
+    for x in xs.walk():
+        n += x.len() * 2
+    n
+
+# A call that may write keeps the parameter owned: the caller's list
+# could change under a lent address.
+@inline(.Never)
+fn after_call(values: List[i32], f: fn() -> void) -> i32:
+    f()
+    let mut cursor = values.walk()
+    match cursor.next():
+        .Some(x) => *x
+        .None => 0
+
+fn nothing() -> void:
+    pass
+
+pub fn main() -> void $ Console:
+    println("${indexed([7, 8]).unwrap_or(9)} ${twice(["ab", "c"])} ${after_call([5], nothing)}")

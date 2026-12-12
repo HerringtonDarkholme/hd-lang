@@ -15,7 +15,7 @@ impl[T < ?Copy, E < ?Copy] Result[T, E]
 ### `Result.map`
 
 ```hd
-pub fn map[U](self, transform: fn(T) -> U) -> Result[U, E]
+pub fn map[U < ?Copy](self, transform: fn(T) -> U) -> Result[U, E]
 ```
 
 `.Ok` of `transform(value)` for an `.Ok`, and the error unchanged for an `.Err`.
@@ -25,7 +25,7 @@ See [std-result.map](spec/std/result.md#r-std-result.map).
 ### `Result.map_err`
 
 ```hd
-pub fn map_err[F](self, transform: fn(E) -> F) -> Result[T, F]
+pub fn map_err[F < ?Copy](self, transform: fn(E) -> F) -> Result[T, F]
 ```
 
 `.Err` of `transform(error)` for an `.Err`, and the value unchanged for an `.Ok`.
@@ -35,7 +35,7 @@ See [std-result.map-err](spec/std/result.md#r-std-result.map-err).
 ### `Result.and_then`
 
 ```hd
-pub fn and_then[U](self, transform: fn(T) -> Result[U, E]) -> Result[U, E]
+pub fn and_then[U < ?Copy](self, transform: fn(T) -> Result[U, E]) -> Result[U, E]
 ```
 
 For an `.Ok`, `transform(value)`; for an `.Err`, the error unchanged.
@@ -188,7 +188,7 @@ See [std-result.is-err-and](spec/std/result.md#r-std-result.is-err-and).
 ### `Result.map_or`
 
 ```hd
-pub fn map_or[U, F < ?Copy & FnMut(T) -> U $ R, $ R](
+pub fn map_or[U < ?Copy, F < ?Copy & FnMut(T) -> U $ R, $ R](
     self,
     fallback: U,
     mut transform: F,
@@ -202,11 +202,12 @@ See [std-result.map-or](spec/std/result.md#r-std-result.map-or).
 ### `Result.map_or_else`
 
 ```hd
-pub fn map_or_else[U, D < ?Copy & FnMut(E) -> U $ R, F < ?Copy & FnMut(T) -> U $ R, $ R](
-    self,
-    mut fallback: D,
-    mut transform: F,
-) -> U $ R
+pub fn map_or_else[
+    U < ?Copy,
+    D < ?Copy & FnMut(E) -> U $ R,
+    F < ?Copy & FnMut(T) -> U $ R,
+    $ R,
+](self, mut fallback: D, mut transform: F) -> U $ R
 ```
 
 `transform(value)` for an `.Ok`, and `fallback(error)` for an `.Err`.
@@ -242,7 +243,7 @@ See [std-result.inspect-err](spec/std/result.md#r-std-result.inspect-err).
 ### `Result.and`
 
 ```hd
-pub fn and[U](self, other: Result[U, E]) -> Result[U, E]
+pub fn and[U < ?Copy](self, other: Result[U, E]) -> Result[U, E]
 ```
 
 `other` for an `.Ok`, and the error unchanged for an `.Err`.
@@ -252,7 +253,7 @@ See [std-result.and](spec/std/result.md#r-std-result.and).
 ### `Result.or`
 
 ```hd
-pub fn or[F](self, other: Result[T, F]) -> Result[T, F]
+pub fn or[F < ?Copy](self, other: Result[T, F]) -> Result[T, F]
 ```
 
 The value unchanged for an `.Ok`, and `other` for an `.Err`.
@@ -288,15 +289,15 @@ pub fn expect_err(self, message: string) -> E
 The error of an `.Err`; for an `.Ok` it panics with `message: value`.
 See [std-result.expect-err](spec/std/result.md#r-std-result.expect-err).
 
-<a id="Result.iter"></a>
-### `Result.iter`
+<a id="Result.into_iter"></a>
+### `Result.into_iter`
 
 ```hd
-pub fn iter(self) -> OptionIter[T]
+pub fn into_iter(self) -> OptionIter[T]
 ```
 
 An iterator over the value of an `.Ok`: one item, or none for an `.Err`.
-See [std-result.iter](spec/std/result.md#r-std-result.iter).
+See [std-result.into-iter](spec/std/result.md#r-std-result.into-iter).
 
 <a id="Result.flatten"></a>
 ### `Result.flatten`

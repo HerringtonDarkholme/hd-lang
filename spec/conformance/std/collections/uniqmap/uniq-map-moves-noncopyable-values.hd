@@ -96,7 +96,8 @@ tests:
         let mut entries = UniqList::[(string, Parcel)].new()
         entries.push(("tea", Parcel { label: "green" }))
         entries.push(("cake", Parcel { label: "sponge" }))
-        let parcels: UniqMap[string, Parcel] = Iterable::[(string, Parcel)]::iter(entries).collect()
+        let parcels: UniqMap[string, Parcel] = Iterable::[(string, Parcel)]::into_iter(entries)
+            .collect()
         let seen = 0
         for (key, parcel) in parcels:
             if key == "tea":

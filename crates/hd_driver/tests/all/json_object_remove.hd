@@ -85,7 +85,7 @@ struct FirstItem:
     value: i32
 
 impl Deserialize for FirstItem:
-    fn deserialize[R < Deserializer](input: &mut R) -> Result[FirstItem, R::Error]:
+    fn deserialize[R < ?Copy & Deserializer](input: &mut R) -> Result[FirstItem, R::Error]:
         input.begin_map()?
         if input.next_item()?:
             .Ok(FirstItem { value: i32::deserialize(input)? })

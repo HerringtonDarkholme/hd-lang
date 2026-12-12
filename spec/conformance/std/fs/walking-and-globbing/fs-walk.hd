@@ -11,13 +11,13 @@ struct LinkFs:
     unused: i32
 
 impl FsRead for LinkFs:
-    fn read_bytes!(self, path: Path) -> Result[List[u8], FsError]:
+    fn read_bytes!(&self, path: Path) -> Result[List[u8], FsError]:
         .Err(FsError.NotFound(path=path))
 
-    fn read_text!(self, path: Path) -> Result[string, FsError]:
+    fn read_text!(&self, path: Path) -> Result[string, FsError]:
         .Err(FsError.NotFound(path=path))
 
-    fn list_dir!(self, path: Path) -> Result[List[Entry], FsError]:
+    fn list_dir!(&self, path: Path) -> Result[List[Entry], FsError]:
         match "${path}":
             "top" =>
                 .Ok(
@@ -49,10 +49,10 @@ impl FsRead for LinkFs:
                 )
             _ => .Err(FsError.Other(message="the walk followed a symlink: ${path}"))
 
-    fn stat!(self, path: Path) -> Result[Entry?, FsError]:
+    fn stat!(&self, path: Path) -> Result[Entry?, FsError]:
         .Ok(.None)
 
-    fn canonicalize!(self, path: Path) -> Result[Path, FsError]:
+    fn canonicalize!(&self, path: Path) -> Result[Path, FsError]:
         .Ok(path)
 
 fn names!(root: Path) -> Result[List[string], FsError] $ FsRead:
@@ -144,7 +144,7 @@ tests:
             )
 
     it("a symlink is reported and not followed"):
-        $.with(FsRead=LinkFs { unused: 0 }):
+        $.with(FsRead=box(LinkFs { unused: 0 })):
             assert_equal(
                 walk!(Path("top")),
                 .Ok(

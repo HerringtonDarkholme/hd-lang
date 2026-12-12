@@ -11,4 +11,4 @@ impl FromIterator[i32] for Bag:
         Bag { items: items.collect() }
 
 fn gather(values: List[i32]) -> Bag:
-    values.iter().collect()
+    values.into_iter().collect()

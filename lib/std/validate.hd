@@ -40,6 +40,7 @@ pub struct Problem:
     pub message: string
 
 ## One validation problem at a structural path.
+@derive(Clone)
 pub struct Violation:
     pub path: List[PathStep]
     pub problem: Problem
@@ -55,6 +56,7 @@ impl Violation:
         text
 
 @error
+@derive(Clone)
 pub enum ValidationError:
     @error("${format_issues(&issues, truncated)}")
     Invalid(issues: List[Violation], truncated: bool)
@@ -162,7 +164,7 @@ fn copy_member_value(member: &Member) -> Member:
     }
 
 ## A value that can validate itself and its nested values.
-pub trait Validate:
+pub trait Validate < ?Copy & Inspectable:
     fn collect(&self, context: &mut ValidationContext) -> void
 
     ## Runs checks that require the completed record. It is skipped after the positive issue cap.
@@ -206,14 +208,14 @@ pub trait Validate:
     ) -> void:
         apply_member_facts(self, field, context)
 
-fn visit_value[F < Validate](value: &F, context: &mut ValidationContext) -> void:
+fn visit_value[F < ?Copy & Validate](value: &F, context: &mut ValidationContext) -> void:
     if !context.begin():
         return
     value.collect(context)
     if context.begin():
         value.record(context)
 
-impl[T] Validate for T by Structure:
+impl[T < ?Copy] Validate for T by Structure:
     fn collect(&self, context: &mut ValidationContext) -> void:
         let mut walker = ValidationWalker::[T] { context: context }
         _ := Structure::walk(self, &mut walker)
@@ -389,10 +391,10 @@ impl[T < Validate] Validate for List[T]:
             left = left + 1
         .Some(true)
 
-impl[T < Copy & Validate] Validate for T?:
+impl[T < ?Copy & Validate] Validate for T?:
     fn collect(&self, context: &mut ValidationContext) -> void:
         match self:
-            .Some(value) => visit_value(&value, context)
+            .Some(value) => visit_value(value, context)
             .None => pass
 
     fn length_of(&self) -> usize?:
@@ -407,14 +409,14 @@ impl[T < Copy & Validate] Validate for T?:
 
     fn partial_cmp_of(&self, other: &(T?)) -> Result[Ordering?, void]:
         match (self, other):
-            (.Some(left), .Some(right)) => left.partial_cmp_of(&right)
+            (.Some(left), .Some(right)) => left.partial_cmp_of(right)
             (.Some(_), .None) => .Ok(.Some(.Greater))
             (.None, .Some(_)) => .Ok(.Some(.Less))
             (.None, .None) => .Ok(.Some(.Equal))
 
     fn equal_to(&self, other: &(T?)) -> bool?:
         match (self, other):
-            (.Some(left), .Some(right)) => left.equal_to(&right)
+            (.Some(left), .Some(right)) => left.equal_to(right)
             (.None, .None) => .Some(true)
             _ => .Some(false)
 
@@ -429,7 +431,7 @@ impl[T < Copy & Validate] Validate for T?:
         context: &mut ValidationContext,
     ) -> void:
         match self:
-            .Some(value) => apply_optional_facts(&value, field, context)
+            .Some(value) => apply_optional_facts(value, field, context)
             .None => pass
 
 impl[K < Copy & Eq & Hash & Validate, V < Copy & Validate] Validate for Map[K, V]:
@@ -572,11 +574,11 @@ impl Validate for char:
         .Some(*self == *other)
 
 ## Applies one statically dispatched rule. Concrete built-in facts contain only rule data.
-pub trait Rule[F]:
+pub trait Rule[F < ?Copy] < ?Copy:
     fn apply(&self, value: &F, context: &mut ValidationContext) -> void
 
 ## Strings count Unicode scalars; collections count elements or entries.
-pub trait HasLength:
+pub trait HasLength < ?Copy:
     fn length(&self) -> usize
 
 impl HasLength for string:
@@ -591,19 +593,19 @@ impl[K < Eq & Hash, V] HasLength for Map[K, V]:
     fn length(&self) -> usize:
         self.len()
 
-impl[T < HasLength] HasLength for T?:
+impl[T < ?Copy & HasLength] HasLength for T?:
     fn length(&self) -> usize:
         match self:
             .Some(value) => value.length()
             .None => 0
 
 @annotate::[F](.Field)
-pub struct Range[F]:
+pub struct Range[F < ?Copy]:
     low: F
     high: F
     message: string?
 
-impl[F < Validate] Rule[F] for Range[F]:
+impl[F < ?Copy & Validate] Rule[F] for Range[F]:
     fn apply(&self, value: &F, context: &mut ValidationContext) -> void:
         if !valid_bounds(&self.low, &self.high, context):
             return
@@ -624,11 +626,11 @@ impl[F < Validate] Rule[F] for Range[F]:
             _ => context.definition("range requires ordered values")
 
 @annotate::[F](.Field)
-pub struct Min[F]:
+pub struct Min[F < ?Copy]:
     bound: F
     message: string?
 
-impl[F < Validate] Rule[F] for Min[F]:
+impl[F < ?Copy & Validate] Rule[F] for Min[F]:
     fn apply(&self, value: &F, context: &mut ValidationContext) -> void:
         match value.partial_cmp_of(&self.bound):
             .Ok(.Some(.Less)) =>
@@ -637,11 +639,11 @@ impl[F < Validate] Rule[F] for Min[F]:
             _ => context.definition("min requires ordered values")
 
 @annotate::[F](.Field)
-pub struct Max[F]:
+pub struct Max[F < ?Copy]:
     bound: F
     message: string?
 
-impl[F < Validate] Rule[F] for Max[F]:
+impl[F < ?Copy & Validate] Rule[F] for Max[F]:
     fn apply(&self, value: &F, context: &mut ValidationContext) -> void:
         match value.partial_cmp_of(&self.bound):
             .Ok(.Some(.Greater)) =>
@@ -651,12 +653,12 @@ impl[F < Validate] Rule[F] for Max[F]:
 
 @derive(Debug, Eq)
 @annotate::[F](.Field)
-pub struct Length[F]:
+pub struct Length[F < ?Copy]:
     minimum: usize
     maximum: usize
     message: string?
 
-impl[F < Validate] Rule[F] for Length[F]:
+impl[F < ?Copy & Validate] Rule[F] for Length[F]:
     fn apply(&self, value: &F, context: &mut ValidationContext) -> void:
         if self.minimum > self.maximum:
             context.definition("length minimum exceeds maximum")
@@ -668,11 +670,11 @@ impl[F < Validate] Rule[F] for Length[F]:
             .None => context.definition("length requires a value with length")
 
 @annotate::[F](.Field)
-pub struct MinLength[F]:
+pub struct MinLength[F < ?Copy]:
     minimum: usize
     message: string?
 
-impl[F < Validate] Rule[F] for MinLength[F]:
+impl[F < ?Copy & Validate] Rule[F] for MinLength[F]:
     fn apply(&self, value: &F, context: &mut ValidationContext) -> void:
         match value.length_of():
             .Some(size) =>
@@ -681,11 +683,11 @@ impl[F < Validate] Rule[F] for MinLength[F]:
             .None => context.definition("min_length requires a value with length")
 
 @annotate::[F](.Field)
-pub struct MaxLength[F]:
+pub struct MaxLength[F < ?Copy]:
     maximum: usize
     message: string?
 
-impl[F < Validate] Rule[F] for MaxLength[F]:
+impl[F < ?Copy & Validate] Rule[F] for MaxLength[F]:
     fn apply(&self, value: &F, context: &mut ValidationContext) -> void:
         match value.length_of():
             .Some(size) =>
@@ -694,12 +696,12 @@ impl[F < Validate] Rule[F] for MaxLength[F]:
             .None => context.definition("max_length requires a value with length")
 
 @annotate::[F](.Field)
-pub struct ByteLength[F]:
+pub struct ByteLength[F < ?Copy]:
     minimum: usize
     maximum: usize
     message: string?
 
-impl[F < Validate] Rule[F] for ByteLength[F]:
+impl[F < ?Copy & Validate] Rule[F] for ByteLength[F]:
     fn apply(&self, value: &F, context: &mut ValidationContext) -> void:
         if self.minimum > self.maximum:
             context.definition("byte_length minimum exceeds maximum")
@@ -715,11 +717,11 @@ impl[F < Validate] Rule[F] for ByteLength[F]:
             .None => context.definition("byte_length requires text")
 
 @annotate::[F](.Field)
-pub struct Pattern[F]:
+pub struct Pattern[F < ?Copy]:
     compiled: Result[Regex, RegexError]
     message: string?
 
-impl[F < Validate] Rule[F] for Pattern[F]:
+impl[F < ?Copy & Validate] Rule[F] for Pattern[F]:
     fn apply(&self, value: &F, context: &mut ValidationContext) -> void:
         text := match value.text_of():
             .Some(text) => text
@@ -738,10 +740,10 @@ impl[F < Validate] Rule[F] for Pattern[F]:
             )
 
 @annotate::[F](.Field)
-pub struct Email[F]:
+pub struct Email[F < ?Copy]:
     message: string?
 
-impl[F < Validate] Rule[F] for Email[F]:
+impl[F < ?Copy & Validate] Rule[F] for Email[F]:
     fn apply(&self, value: &F, context: &mut ValidationContext) -> void:
         text := match value.text_of():
             .Some(text) => text
@@ -756,10 +758,10 @@ impl[F < Validate] Rule[F] for Email[F]:
             context.reject("email", rule_message(self.message, "must be a valid email address"))
 
 @annotate::[F](.Field)
-pub struct Url[F]:
+pub struct Url[F < ?Copy]:
     message: string?
 
-impl[F < Validate] Rule[F] for Url[F]:
+impl[F < ?Copy & Validate] Rule[F] for Url[F]:
     fn apply(&self, value: &F, context: &mut ValidationContext) -> void:
         text := match value.text_of():
             .Some(text) => text
@@ -778,10 +780,10 @@ impl[F < Validate] Rule[F] for Url[F]:
             context.reject("url", rule_message(self.message, "must be an absolute HTTP URL"))
 
 @annotate::[F](.Field)
-pub struct Uuid[F]:
+pub struct Uuid[F < ?Copy]:
     message: string?
 
-impl[F < Validate] Rule[F] for Uuid[F]:
+impl[F < ?Copy & Validate] Rule[F] for Uuid[F]:
     fn apply(&self, value: &F, context: &mut ValidationContext) -> void:
         text := match value.text_of():
             .Some(text) => text
@@ -796,26 +798,21 @@ impl[F < Validate] Rule[F] for Uuid[F]:
             context.reject("uuid", rule_message(self.message, "must be a UUID"))
 
 @annotate::[F](.Field)
-pub struct OneOf[F]:
-    values: List[F]
+pub struct OneOf[F < ?Copy]:
+    contains: fn(&F) -> bool
     message: string?
 
-impl[F < Validate] Rule[F] for OneOf[F]:
+impl[F < ?Copy & Validate] Rule[F] for OneOf[F]:
     fn apply(&self, value: &F, context: &mut ValidationContext) -> void:
-        for allowed in self.values:
-            match value.equal_to(&allowed):
-                .Some(true) => return
-                .Some(false) => pass
-                .None =>
-                    context.definition("one_of requires comparable values")
-                    return
+        if (self.contains)(value):
+            return
         context.reject("one-of", rule_message(self.message, "is not one of the allowed values"))
 
 @annotate::[F](.Field)
-pub struct Unique[F]:
+pub struct Unique[F < ?Copy]:
     message: string?
 
-impl[F < Validate] Rule[F] for Unique[F]:
+impl[F < ?Copy & Validate] Rule[F] for Unique[F]:
     fn apply(&self, value: &F, context: &mut ValidationContext) -> void:
         match value.unique_items():
             .Some(true) => pass
@@ -824,17 +821,17 @@ impl[F < Validate] Rule[F] for Unique[F]:
             .None => context.definition("unique requires comparable values")
 
 @annotate::[F](.Field)
-pub struct Check[F]:
+pub struct Check[F < ?Copy]:
     test: fn(&F) -> Result[void, Problem]
     message: string?
 
-impl[F] Rule[F] for Check[F]:
+impl[F < ?Copy] Rule[F] for Check[F]:
     fn apply(&self, value: &F, context: &mut ValidationContext) -> void:
         match (self.test)(value):
             .Ok(_) => pass
             .Err(problem) => context.reject(problem.code, self.message.unwrap_or(problem.message))
 
-fn valid_bounds[F < Validate](low: &F, high: &F, context: &mut ValidationContext) -> bool:
+fn valid_bounds[F < ?Copy & Validate](low: &F, high: &F, context: &mut ValidationContext) -> bool:
     match low.partial_cmp_of(high):
         .Ok(.Some(.Less)) => true
         .Ok(.Some(.Equal)) => true
@@ -853,117 +850,128 @@ fn rule_message(message: string?, fallback: string) -> string:
 # one more of the member's facts; once all are accounted for, no later
 # lookup can find one, and the lookups stop. A member without facts makes
 # none, and one whose facts are all rules stops at its last rule type.
-fn apply_member_facts[S < ?Copy, F < Validate](
+fn apply_member_facts[S < ?Copy, F < ?Copy & Validate](
     value: &F,
     field: Field[S, F],
     context: &mut ValidationContext,
 ) -> void:
     let left = field.info.facts.items.len()
     if left > 0:
-        left = run_fact(field.fact::[Range[F]](), value, context, left)
+        left = run_fact::[F, Range[F]](&field.info.facts, value, context, left)
     if left > 0:
-        left = run_fact(field.fact::[Min[F]](), value, context, left)
+        left = run_fact::[F, Min[F]](&field.info.facts, value, context, left)
     if left > 0:
-        left = run_fact(field.fact::[Max[F]](), value, context, left)
+        left = run_fact::[F, Max[F]](&field.info.facts, value, context, left)
     if left > 0:
-        left = run_fact(field.fact::[Length[F]](), value, context, left)
+        left = run_fact::[F, Length[F]](&field.info.facts, value, context, left)
     if left > 0:
-        left = run_fact(field.fact::[MinLength[F]](), value, context, left)
+        left = run_fact::[F, MinLength[F]](&field.info.facts, value, context, left)
     if left > 0:
-        left = run_fact(field.fact::[MaxLength[F]](), value, context, left)
+        left = run_fact::[F, MaxLength[F]](&field.info.facts, value, context, left)
     if left > 0:
-        left = run_fact(field.fact::[ByteLength[F]](), value, context, left)
+        left = run_fact::[F, ByteLength[F]](&field.info.facts, value, context, left)
     if left > 0:
-        left = run_fact(field.fact::[Pattern[F]](), value, context, left)
+        left = run_fact::[F, Pattern[F]](&field.info.facts, value, context, left)
     if left > 0:
-        left = run_fact(field.fact::[Email[F]](), value, context, left)
+        left = run_fact::[F, Email[F]](&field.info.facts, value, context, left)
     if left > 0:
-        left = run_fact(field.fact::[Url[F]](), value, context, left)
+        left = run_fact::[F, Url[F]](&field.info.facts, value, context, left)
     if left > 0:
-        left = run_fact(field.fact::[Uuid[F]](), value, context, left)
+        left = run_fact::[F, Uuid[F]](&field.info.facts, value, context, left)
     if left > 0:
-        left = run_fact(field.fact::[OneOf[F]](), value, context, left)
+        left = run_fact::[F, OneOf[F]](&field.info.facts, value, context, left)
     if left > 0:
-        left = run_fact(field.fact::[Unique[F]](), value, context, left)
+        left = run_fact::[F, Unique[F]](&field.info.facts, value, context, left)
     if left > 0:
-        left = run_fact(field.fact::[Check[F]](), value, context, left)
+        left = run_fact::[F, Check[F]](&field.info.facts, value, context, left)
 
 # The same for an optional member, whose rule facts target its payload.
-fn apply_optional_facts[S < ?Copy, F < Validate](
+fn apply_optional_facts[S < ?Copy, F < ?Copy & Validate](
     value: &F,
     field: Field[S, F?],
     context: &mut ValidationContext,
 ) -> void:
     let left = field.info.facts.items.len()
     if left > 0:
-        left = run_fact(field.fact::[Range[F]](), value, context, left)
+        left = run_fact::[F, Range[F]](&field.info.facts, value, context, left)
     if left > 0:
-        left = run_fact(field.fact::[Min[F]](), value, context, left)
+        left = run_fact::[F, Min[F]](&field.info.facts, value, context, left)
     if left > 0:
-        left = run_fact(field.fact::[Max[F]](), value, context, left)
+        left = run_fact::[F, Max[F]](&field.info.facts, value, context, left)
     if left > 0:
-        left = run_fact(field.fact::[Length[F]](), value, context, left)
+        left = run_fact::[F, Length[F]](&field.info.facts, value, context, left)
     if left > 0:
-        left = run_fact(field.fact::[MinLength[F]](), value, context, left)
+        left = run_fact::[F, MinLength[F]](&field.info.facts, value, context, left)
     if left > 0:
-        left = run_fact(field.fact::[MaxLength[F]](), value, context, left)
+        left = run_fact::[F, MaxLength[F]](&field.info.facts, value, context, left)
     if left > 0:
-        left = run_fact(field.fact::[ByteLength[F]](), value, context, left)
+        left = run_fact::[F, ByteLength[F]](&field.info.facts, value, context, left)
     if left > 0:
-        left = run_fact(field.fact::[Pattern[F]](), value, context, left)
+        left = run_fact::[F, Pattern[F]](&field.info.facts, value, context, left)
     if left > 0:
-        left = run_fact(field.fact::[Email[F]](), value, context, left)
+        left = run_fact::[F, Email[F]](&field.info.facts, value, context, left)
     if left > 0:
-        left = run_fact(field.fact::[Url[F]](), value, context, left)
+        left = run_fact::[F, Url[F]](&field.info.facts, value, context, left)
     if left > 0:
-        left = run_fact(field.fact::[Uuid[F]](), value, context, left)
+        left = run_fact::[F, Uuid[F]](&field.info.facts, value, context, left)
     if left > 0:
-        left = run_fact(field.fact::[OneOf[F]](), value, context, left)
+        left = run_fact::[F, OneOf[F]](&field.info.facts, value, context, left)
     if left > 0:
-        left = run_fact(field.fact::[Unique[F]](), value, context, left)
+        left = run_fact::[F, Unique[F]](&field.info.facts, value, context, left)
     if left > 0:
-        left = run_fact(field.fact::[Check[F]](), value, context, left)
+        left = run_fact::[F, Check[F]](&field.info.facts, value, context, left)
 
 # Runs `rule` when the member holds it, and returns how many of the
 # member's facts are still unmatched.
-fn run_fact[F, R < Rule[F]](
-    rule: R?,
+fn run_fact[F < ?Copy, R < ?Copy & Inspectable & Rule[F]](
+    facts: &Facts,
     value: &F,
     context: &mut ValidationContext,
     left: usize,
 ) -> usize:
-    match rule:
-        .Some(rule) =>
-            run_rule(&rule, value, context)
-            left - 1
-        .None => left
+    # cost: one linear scan per existing rule kind (14 kinds), no clones or allocations.
+    for item in &facts.items:
+        match item.downcast_ref::[R]():
+            .Some(rule) =>
+                run_rule(rule, value, context)
+                return left - 1
+            .None => pass
+    left
 
-fn run_rule[F, R < Rule[F]](rule: &R, value: &F, context: &mut ValidationContext) -> void:
+fn run_rule[F < ?Copy, R < ?Copy & Rule[F]](
+    rule: &R,
+    value: &F,
+    context: &mut ValidationContext,
+) -> void:
     if context.begin():
         rule.apply(value, context)
 
 ## An inclusive lower and upper bound.
-pub fn range[F < PartialOrd](low: F, high: F, message: string? = .None) -> Range[F]:
+pub fn range[F < ?Copy & PartialOrd](low: F, high: F, message: string? = .None) -> Range[F]:
     Range::[F] { low: low, high: high, message: message }
 
 ## An inclusive lower bound.
-pub fn at_least[F < PartialOrd](bound: F, message: string? = .None) -> Min[F]:
+pub fn at_least[F < ?Copy & PartialOrd](bound: F, message: string? = .None) -> Min[F]:
     Min::[F] { bound: bound, message: message }
 
 ## An inclusive upper bound.
-pub fn max[F < PartialOrd](bound: F, message: string? = .None) -> Max[F]:
+pub fn max[F < ?Copy & PartialOrd](bound: F, message: string? = .None) -> Max[F]:
     Max::[F] { bound: bound, message: message }
 
 ## An inclusive character or collection length range.
-pub fn length[F < HasLength](minimum: usize, maximum: usize, message: string? = .None) -> Length[F]:
+pub fn length[F < ?Copy & HasLength](
+    minimum: usize,
+    maximum: usize,
+    message: string? = .None,
+) -> Length[F]:
     Length::[F] { minimum: minimum, maximum: maximum, message: message }
 
 ## An inclusive minimum character or collection length.
-pub fn min_length[F < HasLength](minimum: usize, message: string? = .None) -> MinLength[F]:
+pub fn min_length[F < ?Copy & HasLength](minimum: usize, message: string? = .None) -> MinLength[F]:
     MinLength::[F] { minimum: minimum, message: message }
 
 ## An inclusive maximum character or collection length.
-pub fn max_length[F < HasLength](maximum: usize, message: string? = .None) -> MaxLength[F]:
+pub fn max_length[F < ?Copy & HasLength](maximum: usize, message: string? = .None) -> MaxLength[F]:
     MaxLength::[F] { maximum: maximum, message: message }
 
 ## An inclusive UTF-8 byte-length range.
@@ -987,15 +995,15 @@ pub fn uuid(message: string? = .None) -> Uuid[string]:
     Uuid::[string] { message: message }
 
 ## Membership in the listed values.
-pub fn one_of[F < Eq](values: List[F], message: string? = .None) -> OneOf[F]:
-    OneOf::[F] { values: values, message: message }
+pub fn one_of[F < Copy & Eq & 'static](values: List[F], message: string? = .None) -> OneOf[F]:
+    OneOf::[F] { contains: fn(value: &F) -> bool: values.contains(value), message: message }
 
 ## No two list elements compare equal.
 pub fn unique[F < Eq & Hash & Validate](message: string? = .None) -> Unique[List[F]]:
     Unique::[List[F]] { message: message }
 
 ## A custom field check; it runs after every built-in fact on the field.
-pub fn check[F, G < 'static & Fn(&F) -> Result[void, Problem]](
+pub fn check[F < ?Copy, G < 'static & Fn(&F) -> Result[void, Problem]](
     test: G,
     message: string? = .None,
 ) -> Check[F]:

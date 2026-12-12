@@ -24,7 +24,7 @@ tests:
     use std.testing.assert_equal
 
     it("a set and a tuple are lists in a derived type"):
-        tags := order().tags.iter().collect::[List[string]]()
+        tags := order().tags.into_iter().collect::[List[string]]()
         assert_equal(tags.sorted(), ["gift", "rush"], reason="both tags")
         assert_equal(
             encode(order()).expect("JSON value is writable"),
@@ -47,7 +47,7 @@ tests:
         match decode::[Set[i32]]("[1,2,1,3,2]"):
             .Ok(found) =>
                 assert_equal(
-                    found.iter().collect::[List[i32]]().sorted(),
+                    found.into_iter().collect::[List[i32]]().sorted(),
                     [1, 2, 3],
                     reason="distinct, compared sorted",
                 )

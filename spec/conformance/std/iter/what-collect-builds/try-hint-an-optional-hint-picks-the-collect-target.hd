@@ -7,7 +7,7 @@ fn find(text: string) -> i32?:
     .Some(+3)
 
 fn all(items: List[string]) -> List[i32]?:
-    let xs: List[i32] = items.iter().map(find).collect()?
+    let xs: List[i32] = items.into_iter().map(find).collect()?
     .Some(xs)
 
 pub fn main() -> void $ Console:

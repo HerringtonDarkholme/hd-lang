@@ -18,7 +18,7 @@ struct Bag:
 
 impl Iterable[i32] for Bag:
     type IntoIter = ListIter[i32]
-    fn iter(self) -> ListIter[i32]: self.items.iter()
+    fn into_iter(self) -> ListIter[i32]: self.items.into_iter()
 # expected: Load the list header from its address without a getter closure.
 fn read[T](items: &mut List[T]) -> usize:
     # subject

@@ -139,7 +139,9 @@ impl Serializer for MessageFormWriter:
         self.finished = self.frames.is_empty()
         .Ok(())
 
-pub fn message_form_encode[T < Serialize](value: T) -> Result[List[(string, string)], FormError]:
+pub fn message_form_encode[T < ?Copy & Serialize](
+    value: T,
+) -> Result[List[(string, string)], FormError]:
     let mut writer = MessageFormWriter {}
     value.serialize(&mut writer)?
     if !writer.finished:
@@ -184,6 +186,21 @@ impl MessageFormReader:
 
 impl Deserializer for MessageFormReader:
     type Error = FormError
+    type Mark = (string, string?, bool, bool, usize, usize)
+
+    fn mark(&mut self) -> (string, string?, bool, bool, usize, usize):
+        (self.path, self.current, self.repeated, self.tagged, self.at, self.frames.len())
+
+    fn reset(&mut self, to: (string, string?, bool, bool, usize, usize)) -> void:
+        self.path = to._0
+        self.current = to._1
+        self.repeated = to._2
+        self.tagged = to._3
+        self.at = to._4
+        while self.frames.len() > to._5:
+            _ := self.frames.pop()
+        self.values = self.groups.get(self.path).unwrap_or([])
+
     fn peek(&mut self) -> Result[ValueKind, FormError]:
         .Ok(if self.current.is_some(): .Text else: .Null)
     fn is_null(&mut self) -> Result[bool, FormError]:
@@ -265,7 +282,9 @@ impl Deserializer for MessageFormReader:
     fn is_absent(&mut self) -> bool:
         !self.present()
 
-pub fn message_form_decode[T < Deserialize](pairs: &List[(string, string)]) -> Result[T, FormError]:
+pub fn message_form_decode[T < ?Copy & Deserialize](
+    pairs: &List[(string, string)],
+) -> Result[T, FormError]:
     let mut groups: Map[string, List[string]] = {}
     for (key, value) in pairs:
         groups.get_or_insert(key, []).push(value)
@@ -511,7 +530,7 @@ pub fn url_ipv4(text: &string) -> bool:
             return false
     true
 
-pub trait UrlWire:
+pub trait UrlWire < ?Copy:
     fn escaped_path(&self) -> string
     fn form_error(&self) -> FormError?
     fn has_user_info(&self) -> bool
@@ -542,7 +561,7 @@ pub fn client_url_parts(url: string) -> ClientUrl:
     match rest.split_once(":"):
         .Some((name, after)) =>
             let valid = !name.is_empty()
-            for (at, byte) in name.to_utf8().iter().enumerate():
+            for (at, byte) in name.to_utf8().into_iter().enumerate():
                 letter := (byte >= 65 && byte <= 90) || (byte >= 97 && byte <= 122)
                 if (
                     !letter

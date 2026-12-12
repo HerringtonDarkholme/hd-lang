@@ -5,20 +5,20 @@ tests:
 
     it("flattens in order"):
         assert_equal(
-            [1, 2].iter()
+            [1, 2].into_iter()
                 .flat_map::[i32](fn(n: i32) -> List[i32]: [n, n * 10])
                 .collect::[List[_]](),
             [1, 10, 2, 20],
             reason="in order",
         )
         assert_equal(
-            [1, 2].iter().flat_map::[i32](fn(n: i32) -> List[i32]: []).collect::[List[_]](),
+            [1, 2].into_iter().flat_map::[i32](fn(n: i32) -> List[i32]: []).collect::[List[_]](),
             [],
             reason="empty parts",
         )
     it("pulls only when asked"):
         let calls = 0
-        let mut flat = [1, 2, 3].iter()
+        let mut flat = [1, 2, 3].into_iter()
             .flat_map::[i32](fn(n: i32) -> List[i32]:
                 calls = calls + 1
                 [n]

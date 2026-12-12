@@ -188,7 +188,7 @@ trait Iterator[T < ?Copy] < ?Copy:
 
 trait Iterable[T < ?Copy] < ?Copy:
     type IntoIter < Iterator[T]
-    fn iter(self) -> Self::IntoIter
+    fn into_iter(self) -> Self::IntoIter
 ```
 
 1. r[flow.for.iterator.noncopy-trait] `Iterator[T < ?Copy] < ?Copy` is a prelude trait declaring `fn next(&mut self) -> T?`.
@@ -196,7 +196,7 @@ trait Iterable[T < ?Copy] < ?Copy:
 3. r[flow.for.collection-cursor.private] `std.iter.FromFn[T]` is a concrete cursor with one private `step: fn() -> T?` field.
 4. r[flow.for.iterator.next.trait] Calling `next` advances the cursor through its implementation of `Iterator[T]`.
 5. r[flow.for.iterator.value-state] Iterator values follow ordinary value semantics; copying a mutable reference shares the referenced cursor and its progress.
-6. r[flow.for.iter-independent] An ordinary iterable creates an independent iterator on every `iter()` call.
+6. r[flow.for.iter-independent] An ordinary iterable creates an independent iterator on every `into_iter()` call.
 7. r[flow.for.iterator-exhausted] The iterator stores traversal progress. Once `next` has returned `.None`, the iterator is **exhausted**.
 8. r[flow.for.iterator-after-none] What `next` returns when it is called again on an exhausted iterator is unspecified.
 9. r[flow.for.iterable-collections] `List[T]` and `Map[K, V]` implement `Iterable`: a list yields `T`, and a map `(K, V)`.
@@ -204,17 +204,17 @@ trait Iterable[T < ?Copy] < ?Copy:
 11. r[flow.for.string-not-iterable] `string` does not implement `Iterable`, so a loop over a string is an error. Error: `unsatisfied-trait-bound`.
 12. r[flow.for.string-explicit] A loop over a string's contents iterates `chars()`, `char_indices()`, or `bytes()`, which [String Methods](10-modules.md#string-methods) defines.
 13. r[flow.for.accepts-owned-cursor] `for` accepts an `Iterable[T]`, a value implementing `Iterator[T]`, or a mutable reference to such a cursor.
-14. r[flow.for.iterable.cursor] When the iterable expression's type implements `Iterable[T]` and is not a `List` or a `Map`, the loop calls `iter` once and advances the resulting cursor. A list or a map is iterated as [Snapshot Iteration](#snapshot-iteration) states.
-15. r[flow.for.iterable.noncopy-cursor] `Iterable[T < ?Copy] < ?Copy` declares the associated cursor type `IntoIter`, bounded by `Iterator[T]`, and `iter` returns a value of it. Each implementation names its cursor type, as in `type IntoIter = ListIter[T]`.
-16. r[flow.for.iterable.static-cursor] The loop holds the `IntoIter` value `iter` returned as its own writable copy, as it holds an iterator source, and calls its `next` through that type's `Iterator[T]` implementation, with no trait value.
-17. r[flow.for.iterator.owned-source] When the source is an iterator, the loop calls `next` on its owned binding without calling `iter`.
+14. r[flow.for.iterable.cursor] When the iterable expression's type implements `Iterable[T]` and is not a `List` or a `Map`, the loop calls `into_iter` once and advances the resulting cursor. A list or a map is iterated as [Snapshot Iteration](#snapshot-iteration) states.
+15. r[flow.for.iterable.noncopy-cursor] `Iterable[T < ?Copy] < ?Copy` declares the associated cursor type `IntoIter`, bounded by `Iterator[T]`, and `into_iter` returns a value of it. Each implementation names its cursor type, as in `type IntoIter = ListIter[T]`.
+16. r[flow.for.iterable.static-cursor] The loop holds the `IntoIter` value `into_iter` returned as its own writable copy, as it holds an iterator source, and calls its `next` through that type's `Iterator[T]` implementation, with no trait value.
+17. r[flow.for.iterator.owned-source] When the source is an iterator, the loop calls `next` on its owned binding without calling `into_iter`.
 18. r[flow.for.iterator.owned-position] Iteration starts at the copied cursor's current position and exhausts that copy unless the loop exits early.
 19. r[flow.for.iterator.shared-reference] A loop cannot advance a cursor through a shared reference. Error: `not-writable`.
 20. r[flow.for.iterator.owned-binding] A loop copies its cursor value into a hidden writable binding, regardless of whether the source expression is a writable place.
 21. r[flow.for.protocol-required] A source implementing neither `Iterable[T]` nor `Iterator[T]` is an error. Error: `unsatisfied-trait-bound`.
 22. r[flow.for.comprehension] Comprehension `for` clauses accept the same values by the same rules.
 23. r[flow.for.iterator.iterable-bound] An iterator without an `Iterable[T]` implementation does not satisfy an `Iterable[T]` bound. Error: `unsatisfied-trait-bound`.
-24. r[flow.for.iterator.noncopy] Both protocols accept non-copyable item types, cursors, and iterable values. A loop consumes a non-copyable iterable expression when its `iter(self)` implementation takes ownership.
+24. r[flow.for.iterator.noncopy] Both protocols accept non-copyable item types, cursors, and iterable values. A loop consumes a non-copyable iterable expression when its `into_iter(self)` implementation takes ownership.
 24. r[flow.for.iterator.evaluate-once] A loop evaluates its source expression once before iteration starts.
 25. r[flow.for.iterator.copy-preserves-source] Advancing the loop's owned cursor value does not change the original value.
 26. r[flow.for.iterator.reference-progress] Iterating a mutable cursor reference advances the referenced cursor's progress.
@@ -226,7 +226,7 @@ trait Iterable[T < ?Copy] < ?Copy:
 > never through a trait value.
 
 > **Why.** `Iterable[T]` promises a fresh, independent traversal on every
-> `iter()` call. A function bounded by it may loop over its argument twice,
+> `into_iter()` call. A function bounded by it may loop over its argument twice,
 > or zip it with itself, and see every element each time. An iterator is a
 > single cursor and cannot keep that promise. If it implemented `Iterable`,
 > a second pass would silently see only what the first pass left, or
@@ -262,9 +262,9 @@ fn drain(source: &mut dyn Iterator[i32]) -> i32:
 
 fn twice(values: List[i32]) -> i32:
     let total = +0
-    for value in values.iter():
+    for value in values.into_iter():
         total = total + value
-    for value in values.iter():
+    for value in values.into_iter():
         total = total + value
     total
 ```
@@ -303,7 +303,7 @@ fn from_iterator(source: Countdown) -> i32:
 ```
 
 > **Note.** An iterator is single-pass, and there is no `clone` or `tee`
-> of an iterator. To traverse the items twice, call `iter()` on the
+> of an iterator. To traverse the items twice, call `into_iter()` on the
 > collection again, as `twice` does, or collect the iterator into a list
 > first ([What Collect Builds](../std/iter.md#what-collect-builds)).
 
@@ -433,7 +433,7 @@ fn first_square_over(limit: usize) -> usize:
 4. r[flow.for.range.inclusive] Iterating `a..=b` yields `a` through `b`, and yields `b` even when it is the type's largest value. It yields nothing when `a > b`.
 5. r[flow.for.range.from] Iterating `a..` yields `a`, `a + 1`, and so on, with no end, so `for i in 0..:` runs until the loop exits another way.
 6. r[flow.for.range.from-overflow] An iterator over `a..` has no end. Asking it for the item after the type's largest value is a checked runtime panic in a debug or test build, as `a + 1` is. It wraps in a release build, again as `a + 1` does. Panic: `integer-overflow`.
-7. r[flow.for.range.fresh] Each `iter()` call on a range starts from its start bound, and iterating never changes the range value.
+7. r[flow.for.range.fresh] Each `into_iter()` call on a range starts from its start bound, and iterating never changes the range value.
 8. r[flow.for.range.to] `RangeTo[T]` does not implement `Iterable`, since it has no start, so a loop over `..b` is an error. Error: `unsatisfied-trait-bound`.
 9. r[flow.for.range.to-through] `..=b` is a `RangeTo[T]` too, so a loop over it is an error. Error: `unsatisfied-trait-bound`.
 10. r[flow.for.range.full] `RangeFull` does not implement `Iterable` either, so a loop over `..` is an error. Error: `unsatisfied-trait-bound`.
@@ -450,30 +450,30 @@ fn invalid(n: i32) -> void:
 ```
 
 > **Note.** `std` writes one implementation over `std.num.Integer`, so a
-> range of literals whose type is still open, as in `(1..4).iter()`,
+> range of literals whose type is still open, as in `(1..4).into_iter()`,
 > already has its cursor type.
 
 ### Iterator Snapshots
 
-An iterator that `iter()` returns over a list or a map iterates a snapshot,
+An iterator that `into_iter()` returns over a list or a map iterates a snapshot,
 as a `for` loop over one does ([Snapshot Iteration](#snapshot-iteration)).
 
-1. r[flow.for.cursor.snapshot] An iterator that `iter()` returns over a `List` or a `Map` yields the elements or entries the collection held when `iter()` ran. A later push, removal, or replacement changes the collection but not the iterator, and does not make it panic.
+1. r[flow.for.cursor.snapshot] An iterator that `into_iter()` returns over a `List` or a `Map` yields the elements or entries the collection held when `into_iter()` ran. A later push, removal, or replacement changes the collection but not the iterator, and does not make it panic.
 2. r[flow.for.user-defined] User-defined iterables must document equivalent mutation behavior in their own contract.
 3. r[flow.for.collection-cursor.copy] A copy of a list or map cursor has its own position and iterates the same snapshot.
 
 ```hd
 fn demo() -> void:
     let mut items: List[i32] = [+1, +2]
-    let mut cursor = items.iter()
+    let mut cursor = items.into_iter()
     _ := cursor.next()
     items.push(+3)
-    _ := cursor.next()   # .Some(+2): the list as iter() found it
+    _ := cursor.next()   # .Some(+2): the list as into_iter() found it
     _ := cursor.next()   # .None: the pushed element is not in the snapshot
 ```
 
 > **Why.** A cursor is a value made from a value. A change to the list
-> after `iter()` changes the list, as a change to any copy of it does
+> after `into_iter()` changes the list, as a change to any copy of it does
 > ([`types.coll.copy-on-write`](04-type-system.md#r-types.coll.copy-on-write)),
 > and no rule asks the author to know whether a cursor is live.
 

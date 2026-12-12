@@ -3,10 +3,10 @@
 # Terminal queries return a bool; inherited child calls keep the existing
 # i32/ProcessError result and the existing Process suspension machinery.
 use std.console.{ConsoleStream, is_terminal}
-use std.process.{Command, Process, ProcessError}
+use std.process.{Command, Process, ProcessError, status}
 
 fn terminal(stream: ConsoleStream) -> bool $ Console:
     is_terminal(stream)
 
 fn inherited!(command: Command) -> Result[i32, ProcessError] $ Process:
-    command.status!()
+    status!(command)

@@ -93,14 +93,14 @@ See [std-url.segment.list](spec/std/url.md#r-std-url.segment.list).
 ### `Url.query_as`
 
 ```hd
-pub fn query_as[T < Deserialize](&self) -> Result[T, FormError]
+pub fn query_as[T < ?Copy & Deserialize](&self) -> Result[T, FormError]
 ```
 
 <a id="Url.set_query_as"></a>
 ### `Url.set_query_as`
 
 ```hd
-pub fn set_query_as[T < Serialize](&mut self, value: T) -> void
+pub fn set_query_as[T < ?Copy & Serialize](&mut self, value: T) -> void
 ```
 
 <a id="Url.param"></a>

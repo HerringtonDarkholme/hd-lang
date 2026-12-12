@@ -5,7 +5,7 @@
 # expect-stdout: true
 use std.hash.{DefaultHasher, Hasher, hash_of}
 
-fn hash_twice[T < Hash, H < Hasher](value: T, hasher: &mut H) -> void:
+fn hash_twice[T < Hash, H < ?Copy & Hasher](value: T, hasher: &mut H) -> void:
     value.hash(hasher)
     value.hash(hasher)
 

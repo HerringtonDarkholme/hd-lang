@@ -247,7 +247,7 @@ tests:
             _ := value.insert(item)
             if !unique.contains(&item):
                 unique.push(item)
-        found := value.iter().collect::[List[i32]]()
+        found := value.into_iter().collect::[List[i32]]()
         assert_equal(found.sorted(), unique.sorted(), reason="each distinct element once")
         expected := "[" + [for item in found => integer(i64(item))].join(",") + "]"
         check(value, expected)

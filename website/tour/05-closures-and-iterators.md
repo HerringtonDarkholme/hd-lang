@@ -11,7 +11,7 @@ work runs.
 
 ```hd example
 fees := amounts
-    .iter()
+    .into_iter()
     .filter(fn(amount: &i32) -> bool: amount >= threshold)
 ```
 
@@ -26,7 +26,7 @@ before := calls
 let total: i32 = fees.sum()
 ```
 
-`iter()` starts a **lazy chain**. `filter` and `map` only describe work, and
+`into_iter()` starts a **lazy chain**. `filter` and `map` only describe work, and
 `sum()` pulls values through it. So `calls` is 0 before `sum()` and 2 after.
 
 ## Tuples
@@ -45,7 +45,7 @@ prints `map calls before sum: 0; after: 2; fees: 370 cents`.
 fn measure_fees(amounts: List[i32], threshold: i32) -> (i32, i32, i32):
     let calls = +0
     fees := amounts
-        .iter()
+        .into_iter()
         .filter(fn(amount: &i32) -> bool: amount >= threshold)
         .map(fn(amount: i32) -> i32:
             calls += 1

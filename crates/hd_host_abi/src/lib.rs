@@ -1515,6 +1515,8 @@ mod tests {
         supers
             .split('&')
             .map(|s| s.split('[').next().unwrap_or(s).trim().to_owned())
+            // `?Copy` relaxes a bound; it names no supertrait.
+            .filter(|s| !s.starts_with('?'))
             .map(|sup| {
                 // cost: test-only, once per test run: one scan of lib/std's
                 // top-level files per supertrait, two passes per handle trait.

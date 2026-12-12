@@ -15,7 +15,7 @@ impl Eq for Key:
         self.id == other.id
 
 impl Hash for Key:
-    fn hash[H < Hasher](&self, state: &mut H) -> void:
+    fn hash[H < ?Copy & Hasher](&self, state: &mut H) -> void:
         self.calls.hashes += 1
         state.write_usize(self.id)
 

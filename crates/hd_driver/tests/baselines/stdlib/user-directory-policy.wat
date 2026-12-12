@@ -717,7 +717,7 @@
       local.get $message.0'1
       local.get $t2
       local.get $t3
-      i32.const 1308 ;; &"/home/alice"
+      i32.const 1304 ;; &"/home/alice"
       i32.const 11
       call $rt:map_put
       local.set $t1
@@ -740,7 +740,7 @@
       i32.const 0
       local.set $t1
       local.get $t2
-      i32.const 1288 ;; &vtable[rt:dyn_read]
+      i32.const 1288 ;; &vtable[rt:dyn_slot]
       local.set $t1
       local.set $t3
       i32.const 0
@@ -778,7 +778,7 @@
       local.get $error'1
       local.get $t3
       local.get $message.0'1
-      i32.const 1319 ;; &"linux"
+      i32.const 1315 ;; &"linux"
       i32.const 5
       call $rt:map_put
       local.set $t1
@@ -801,7 +801,7 @@
       i32.const 0
       local.set $t1
       local.get $t3
-      i32.const 1296 ;; &vtable[rt:dyn_read]
+      i32.const 1292 ;; &vtable[rt:dyn_read]
       local.set $t1
       local.set $message.0'1
       i32.const 0
@@ -826,7 +826,7 @@
         local.set $error'1
         local.set $t6
         local.set $t7
-        i32.const 1324 ;; &"home"
+        i32.const 1320 ;; &"home"
         i32.const 4
         local.set $message.1'1
         local.set $message.0'2
@@ -929,7 +929,7 @@
               i32.const 0
               local.set $message.1'1
               local.get $error'2
-              i32.const 1300 ;; &vtable[rt:dyn_slot]
+              i32.const 1296 ;; &vtable[rt:dyn_slot]
               local.set $t8
               local.set $message.1'2
               i32.const 0
@@ -980,7 +980,7 @@
         local.set $message.1'1
         local.get $message.1'2
         local.get $t8
-        i32.const 1328 ;; &"available home"
+        i32.const 1324 ;; &"available home"
         i32.const 14
         call $"impl[T < ?Copy] T?.expect[std.path.Path]"
         local.set $value.1'1
@@ -1001,7 +1001,7 @@
         local.set $t8
         local.set $message.1'2
         local.set $message.0'3
-        i32.const 1342 ;; &"config"
+        i32.const 1338 ;; &"config"
         i32.const 6
         local.set $t1
         local.set $message.0'1
@@ -1104,7 +1104,7 @@
               i32.const 0
               local.set $t1
               local.get $error'1
-              i32.const 1300 ;; &vtable[rt:dyn_slot]
+              i32.const 1296 ;; &vtable[rt:dyn_slot]
               local.set $value.1'1
               local.set $value.0'1
               i32.const 0
@@ -1155,7 +1155,7 @@
         local.set $t1
         local.get $value.0'1
         local.get $value.1'1
-        i32.const 1348 ;; &"available config"
+        i32.const 1344 ;; &"available config"
         i32.const 16
         call $"impl[T < ?Copy] T?.expect[std.path.Path]"
         local.set $value.1'1
@@ -1176,7 +1176,7 @@
         local.set $value.1'1
         local.set $value.0'1
         local.set $t8
-        i32.const 1364 ;; &"cache"
+        i32.const 1360 ;; &"cache"
         i32.const 5
         local.set $message.1'2
         local.set $message.0'3
@@ -1279,7 +1279,7 @@
               i32.const 0
               local.set $message.1'2
               local.get $value.1'2
-              i32.const 1300 ;; &vtable[rt:dyn_slot]
+              i32.const 1296 ;; &vtable[rt:dyn_slot]
               local.set $message.0'3
               local.set $t0
               i32.const 0
@@ -1330,7 +1330,7 @@
         local.set $message.1'2
         local.get $t2
         local.get $t3
-        i32.const 1369 ;; &"available cache"
+        i32.const 1365 ;; &"available cache"
         i32.const 15
         call $"impl[T < ?Copy] T?.expect[std.path.Path]"
         local.set $t3
@@ -2054,7 +2054,7 @@
     local.get $t3
     i32.const 115 ;; &"HOME"
     i32.const 4
-    i32.const 1308 ;; &"/home/alice"
+    i32.const 1304 ;; &"/home/alice"
     i32.const 11
     call $rt:map_put
     local.set $t1
@@ -2085,7 +2085,7 @@
     local.get $t4
     i32.const 797 ;; &"os"
     i32.const 2
-    i32.const 1319 ;; &"linux"
+    i32.const 1315 ;; &"linux"
     i32.const 5
     call $rt:map_put
     local.set $t1
@@ -2098,9 +2098,9 @@
     ;; 9 |         println(home_dir().expect("home").expect("available home"))
     i32.const 0
     local.get $t3
-    i32.const 1296 ;; &vtable[rt:dyn_read]
+    i32.const 1292 ;; &vtable[rt:dyn_read]
     local.get $t2
-    i32.const 1288 ;; &vtable[rt:dyn_read]
+    i32.const 1288 ;; &vtable[rt:dyn_slot]
     call $user_directory
     local.set $t1
     local.set $t4
@@ -2155,12 +2155,12 @@
         end
         br 1
       end
-      i32.const 1324 ;; &"home"
+      i32.const 1320 ;; &"home"
       i32.const 4
       local.get $t0
       i32.const 72
       i32.add
-      i32.const 1300 ;; &vtable[rt:dyn_slot]
+      i32.const 1296 ;; &vtable[rt:dyn_slot]
       i32.const 6
       call_indirect $table0 (param i32 i32 i32 i32)
       unreachable
@@ -2187,7 +2187,7 @@
         end
         br 1
       end
-      i32.const 1328 ;; &"available home"
+      i32.const 1324 ;; &"available home"
       i32.const 14
       i32.const 7
       call_indirect $table0 (param i32 i32)
@@ -2208,9 +2208,9 @@
     end
     i32.const 1
     local.get $t3
-    i32.const 1296 ;; &vtable[rt:dyn_read]
+    i32.const 1292 ;; &vtable[rt:dyn_read]
     local.get $t2
-    i32.const 1288 ;; &vtable[rt:dyn_read]
+    i32.const 1288 ;; &vtable[rt:dyn_slot]
     call $user_directory
     local.set $t1
     local.set $t4
@@ -2265,12 +2265,12 @@
         end
         br 1
       end
-      i32.const 1342 ;; &"config"
+      i32.const 1338 ;; &"config"
       i32.const 6
       local.get $t0
       i32.const 40
       i32.add
-      i32.const 1300 ;; &vtable[rt:dyn_slot]
+      i32.const 1296 ;; &vtable[rt:dyn_slot]
       i32.const 6
       call_indirect $table0 (param i32 i32 i32 i32)
       unreachable
@@ -2297,7 +2297,7 @@
         end
         br 1
       end
-      i32.const 1348 ;; &"available config"
+      i32.const 1344 ;; &"available config"
       i32.const 16
       i32.const 7
       call_indirect $table0 (param i32 i32)
@@ -2318,9 +2318,9 @@
     end
     i32.const 2
     local.get $t3
-    i32.const 1296 ;; &vtable[rt:dyn_read]
+    i32.const 1292 ;; &vtable[rt:dyn_read]
     local.get $t2
-    i32.const 1288 ;; &vtable[rt:dyn_read]
+    i32.const 1288 ;; &vtable[rt:dyn_slot]
     call $user_directory
     local.set $t1
     local.set $t4
@@ -2375,12 +2375,12 @@
         end
         br 1
       end
-      i32.const 1364 ;; &"cache"
+      i32.const 1360 ;; &"cache"
       i32.const 5
       local.get $t0
       i32.const 8
       i32.add
-      i32.const 1300 ;; &vtable[rt:dyn_slot]
+      i32.const 1296 ;; &vtable[rt:dyn_slot]
       i32.const 6
       call_indirect $table0 (param i32 i32 i32 i32)
       unreachable
@@ -2407,7 +2407,7 @@
         end
         br 1
       end
-      i32.const 1369 ;; &"available cache"
+      i32.const 1365 ;; &"available cache"
       i32.const 15
       i32.const 7
       call_indirect $table0 (param i32 i32)

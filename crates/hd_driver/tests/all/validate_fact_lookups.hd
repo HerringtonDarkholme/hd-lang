@@ -2,9 +2,9 @@
 # handle lookup): they stop at a member's last rule type, a member without
 # facts makes none, and a non-rule fact keeps every rule type looked up.
 use std.encoding.rename
-use std.meta.{Structure, fact_lookups}
+use std.meta.Structure
 use std.testing.{assert, assert_equal}
-use std.validate.{Validate, length, pattern, range}
+use std.validate.{Validate, fact_lookups, length, pattern, range}
 
 struct Row:
     @rename("recordId")

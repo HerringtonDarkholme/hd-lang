@@ -107,25 +107,25 @@ pub struct Entry:
 
 ## The host capability to read from the file system: `read_bytes!`, `read_text!`, `list_dir!`, `stat!`, `lstat!`, `read_link!`, `canonicalize!`, and `open!`.
 ## See [std-fs.read.decl](../../spec/std/fs.md#r-std-fs.read.decl).
-pub trait FsRead:
-    fn read_bytes!(self, path: Path) -> Result[List[u8], FsError]
-    fn read_text!(self, path: Path) -> Result[string, FsError]
-    fn list_dir!(self, path: Path) -> Result[List[Entry], FsError]
-    fn stat!(self, path: Path) -> Result[Entry?, FsError]
-    fn canonicalize!(self, path: Path) -> Result[Path, FsError]
+pub trait FsRead < ?Copy:
+    fn read_bytes!(&self, path: Path) -> Result[List[u8], FsError]
+    fn read_text!(&self, path: Path) -> Result[string, FsError]
+    fn list_dir!(&self, path: Path) -> Result[List[Entry], FsError]
+    fn stat!(&self, path: Path) -> Result[Entry?, FsError]
+    fn canonicalize!(&self, path: Path) -> Result[Path, FsError]
 
     # A provider with no symlinks answers `lstat!` as `stat!` and
     # `read_link!` with `.None` (r-std-fs.read.link-defaults).
-    fn lstat!(self, path: Path) -> Result[Entry?, FsError]:
+    fn lstat!(&self, path: Path) -> Result[Entry?, FsError]:
         self.stat!(path)
 
-    fn read_link!(self, path: Path) -> Result[Path?, FsError]:
+    fn read_link!(&self, path: Path) -> Result[Path?, FsError]:
         .Ok(.None)
 
     # The default read-only open serves a snapshot of the file's bytes
     # from memory (r-std-fs.open.default), including on MemoryFs. The host's
     # provider opens the file and reads each chunk with one host call.
-    fn open!(self, path: Path) -> Result[*mut dyn File, FsError]:
+    fn open!(&self, path: Path) -> Result[*mut dyn File, FsError]:
         bytes := self.read_bytes!(path)?
         # Boxed because the returned handle outlives this call.
         .Ok(
@@ -370,7 +370,7 @@ impl OpenOptions:
 
 ## The host capability to change the file system: `open_options!`, `write_bytes!`, `write_text!`, `append_text!`, `append_bytes!`, `create_dir_all!`, `create_dir!`, `remove_file!`, `remove_dir!`, `remove!`, `rename!`, `copy!`, `create_temp_dir!`, `remove_temp_dir!`, `remove_dir_all!`, `symlink!`, `hard_link!`, `set_permissions!`, `set_readonly!`, and `create!`.
 ## See [std-fs.write.owned-temp-methods](../../spec/std/fs.md#r-std-fs.write.owned-temp-methods).
-pub trait FsWrite:
+pub trait FsWrite < ?Copy:
     ## Opens with selected flags, retaining this provider as the handle owner.
     ## See [std-fs.options.provider](../../spec/std/fs.md#r-std-fs.options.provider).
     fn open_options!(*mut self, path: Path, options: OpenOptions) -> Result[*mut dyn File, FsError]
@@ -945,7 +945,7 @@ fn same_record(left: *StoredFile, right: *StoredFile) -> bool:
 
 ## The deterministic `FsRead` and `FsWrite` provider: a file system in memory for unit tests.
 ## See [std-fs.memory.decl](../../spec/std/fs.md#r-std-fs.memory.decl).
-@derive(Debug)
+@derive(Clone, Debug)
 pub struct MemoryFs:
     dialect: Dialect
     files: Map[string, u64]
@@ -1527,7 +1527,7 @@ impl MemoryFs:
         self.missing_parent(key, path)
 
 impl FsRead for MemoryFs:
-    fn read_bytes!(self, path: Path) -> Result[List[u8], FsError]:
+    fn read_bytes!(&self, path: Path) -> Result[List[u8], FsError]:
         key := self.resolve(path, true)?
         match self.file_at(key):
             .Some(bytes) => .Ok(bytes)
@@ -1537,7 +1537,7 @@ impl FsRead for MemoryFs:
                 else:
                     .Err(FsError.NotFound(path=path))
 
-    fn read_text!(self, path: Path) -> Result[string, FsError]:
+    fn read_text!(&self, path: Path) -> Result[string, FsError]:
         bytes := self.read_bytes!(path)?
         match string::from_utf8(bytes):
             .Ok(text) => .Ok(text)
@@ -1545,7 +1545,7 @@ impl FsRead for MemoryFs:
 
     # The entries directly inside, ordered by their paths' text
     # (r-std-fs.memory.dialect-list-order), each as `lstat!` reports it.
-    fn list_dir!(self, path: Path) -> Result[List[Entry], FsError]:
+    fn list_dir!(&self, path: Path) -> Result[List[Entry], FsError]:
         key := self.resolve(path, true)?
         match self.file_at(key):
             .Some(_) => return .Err(FsError.NotADirectory(path=path))
@@ -1593,13 +1593,13 @@ impl FsRead for MemoryFs:
             )
         )
 
-    fn stat!(self, path: Path) -> Result[Entry?, FsError]:
+    fn stat!(&self, path: Path) -> Result[Entry?, FsError]:
         key := self.resolve(path, true)?
         .Ok(self.entry_at(key, path))
 
     # A link's entry has the length of its target's text as its size, as
     # POSIX `lstat` reports it.
-    fn lstat!(self, path: Path) -> Result[Entry?, FsError]:
+    fn lstat!(&self, path: Path) -> Result[Entry?, FsError]:
         key := self.resolve(path, false)?
         match self.links.get(key):
             .Some(target) =>
@@ -1617,7 +1617,7 @@ impl FsRead for MemoryFs:
                 )
             .None => .Ok(self.entry_at(key, path))
 
-    fn read_link!(self, path: Path) -> Result[Path?, FsError]:
+    fn read_link!(&self, path: Path) -> Result[Path?, FsError]:
         key := self.resolve(path, false)?
         match self.links.get(key):
             .Some(target) => .Ok(.Some(Path(target)))
@@ -1626,7 +1626,7 @@ impl FsRead for MemoryFs:
     # The fake has no working directory, so a relative path stays relative
     # (owner decision 9): its links followed, then its `..` taken off
     # (r-std-fs.memory.canonicalize).
-    fn canonicalize!(self, path: Path) -> Result[Path, FsError]:
+    fn canonicalize!(&self, path: Path) -> Result[Path, FsError]:
         key := self.link_target(".", string(self.path(self.resolve(path, true)?)))
         if self.file_at(key).is_none() && !self.dir_at(key):
             return .Err(FsError.NotFound(path=path))

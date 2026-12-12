@@ -12,7 +12,7 @@ use std.ops.Range
 # and `$.use(Random)` is a `&mut dyn Random` (r-std-random.mut-ref.reference-values).
 ## The host capability to fill bytes from the system random source.
 ## See [std-random.decl-ref](../../spec/std/random.md#r-std-random.decl-ref).
-pub trait Random:
+pub trait Random < ?Copy:
     fn next_u64(&mut self) -> u64
     fn fill(&mut self, count: usize) -> List[u8]
 

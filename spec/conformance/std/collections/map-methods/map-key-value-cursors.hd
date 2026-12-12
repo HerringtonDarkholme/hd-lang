@@ -63,7 +63,7 @@ tests:
             name := "key$round"
             text := "value$round"
             let mut source = { name: [text] }
-            let mut cursor = source.iter()
+            let mut cursor = source.into_iter()
             source.clear()
             assert_equal(cursor.next(), .Some((name, [text])))
             assert_equal(cursor.next(), .None)
