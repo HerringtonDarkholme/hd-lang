@@ -105,7 +105,6 @@ std/cli/typed-records/cli-derived-subcommands.hd	#3081		#3059 migration: runtime
 std/cli/typed-records/cli-positional-fact.hd	#3076	wasmtime@dev	#3059 migration: use-of-moved-value
 std/cmp/derived-ordering/readonly-comparison-parameter-lifetimes.hd	#3076		#3059 migration: use-of-moved-value
 std/collections/list-helpers/list-sorted-by-key.hd	#3081	node@optimized	#3059 migration: internal-error
-std/collections/list-helpers/sorts-preserve-cow-and-counted-records.hd	#3076		#3059 migration: use-of-moved-value
 std/collections/list-methods/list-fill.hd	#3081		List.fill still requires Copy elements; nested List[string] is !Copy
 std/collections/list-methods/list-slice-mutable.hd	#3081	node@optimized	#3059 migration: internal-error
 std/collections/list-methods/slicing-full-run.hd	#3081	node@optimized	#3059 migration: internal-error
@@ -113,19 +112,9 @@ std/collections/list-methods/slicing-run.hd	#3081	node@optimized	#3059 migration
 std/collections/list-parity/chunks-exact.hd	#3076		#3059 migration: conflicting-access
 std/collections/map-insertion-and-clearing/map-insert-clear.hd	#3081	node@dev	#3059 migration: type-mismatch
 std/collections/map-insertion-and-clearing/map-insert-clear.hd	#3081	node@optimized	#3059 migration: type-mismatch
-std/collections/map-methods/map-capacity-and-shrink.hd	#3076		#3059 migration: use-of-moved-value
-std/collections/map-methods/map-entries-most-common.hd	#3081		#3059 migration: unsatisfied-trait-bound
-std/collections/map-methods/map-get-copies-and-element-place-lends-the-value.hd	#3081	node@dev	#3059 migration: unsatisfied-trait-bound
-std/collections/map-methods/map-get-copies-and-element-place-lends-the-value.hd	#3081	node@optimized	#3059 migration: unsatisfied-trait-bound
 std/collections/map-methods/map-get-mut-hashes-once.hd	#3076	node@dev	#3059 migration: use-of-moved-value
 std/collections/map-methods/map-get-mut-hashes-once.hd	#3076	node@optimized	#3059 migration: use-of-moved-value
-std/collections/map-methods/map-get-mut.hd	#3081		#3059 migration: unsatisfied-trait-bound
-std/collections/map-methods/map-key-value-cursors.hd	#3081	node@dev	#3059 migration: reference-result-without-source
-std/collections/map-methods/map-key-value-cursors.hd	#3081	node@optimized	#3059 migration: reference-result-without-source
-std/collections/map-methods/map-keys-values.hd	#3081		#3059 migration: unsatisfied-trait-bound
 std/collections/map-methods/map-probe-hashes-once.hd	#3076		#3059 migration: use-of-moved-value
-std/collections/map-methods/map-properties.hd	#3076		#3059 migration: move-out-of-place
-std/collections/map-methods/map-reserve.hd	#3076		#3059 migration: use-of-moved-value
 std/collections/set/set-parity-algebra.hd	#3081	node@dev	Set.difference still requires Copy elements rather than supporting the generic Eq/Hash keys
 std/collections/set/set-parity-algebra.hd	#3081	node@optimized	Set.difference still requires Copy elements rather than supporting the generic Eq/Hash keys
 std/collections/uniqlist/function-value-copy-inputs-preserve-owners.hd	#3076	node@dev	#3059 migration: use-of-moved-value
@@ -258,3 +247,7 @@ lang/requirements/cancellation/abandon-kills-waiting-dispose.hd	#3081	node	Cance
 lang/modules/prelude/dbg-without-requirement.hd	#3081		Collect copies List[usize] in std/format/dbg_layout
 lang/expressions/expression-categories/a-compound-element-store-whose-right-side-reads-the-same-list.hd	#3081		Nested compound RHS list reads are rejected as conflicting-access
 std/collections/list-methods/list-shrink-to-fit.hd	#3081	node	Runtime failure after explicit buffer snapshots and borrowed assertions
+std/collections/list-helpers/sorts-preserve-cow-and-counted-records.hd	#3081		std Copy bound rejects non-Copy list values or generic map keys after ownership migration
+std/collections/map-methods/map-capacity-and-shrink.hd	#3081		std Copy bound rejects non-Copy list values or generic map keys after ownership migration
+std/collections/map-methods/map-get-mut.hd	#3081		std Copy bound rejects non-Copy list values or generic map keys after ownership migration
+std/collections/map-methods/map-key-value-cursors.hd	#3081		std Copy bound rejects non-Copy list values or generic map keys after ownership migration

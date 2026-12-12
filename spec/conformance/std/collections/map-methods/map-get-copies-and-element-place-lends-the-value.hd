@@ -19,12 +19,12 @@ tests:
 
     it("copies with get and lends through an element place"):
         let mut tags: Map[string, List[string]] = { "fruit": ["pear"] }
-        copy := tags.get("fruit").expect("fruit")
+        copy := tags.get_ref("fruit").expect("fruit").clone()
         lent := &tags["fruit"]
         assert_equal(lent.len(), 1)
         tags["fruit"].push("fig")
         assert_equal(copy, ["pear"], reason="the copy is its own list")
-        assert_equal(tags.get("fruit"), .Some(["pear", "fig"]))
+        assert_equal(tags.get_ref("fruit"), .Some(&["pear", "fig"]))
 
     it("a miss after a hit gives .None"):
         let mut counts: Map[string, i32] = { "a": +1, "c": 3 }
