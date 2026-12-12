@@ -127,17 +127,15 @@ std/collections/list-access-and-building/list-access-building.hd	#3081	node@dev	
 std/collections/list-access-and-building/list-access-building.hd	#3081	node@optimized	#3059 migration: unsatisfied-trait-bound
 std/collections/list-access-and-building/std-list-extend-counted.hd	#3076	node@dev	#3059 migration: use-of-moved-value
 std/collections/list-access-and-building/std-list-extend-counted.hd	#3076	node@optimized	#3059 migration: use-of-moved-value
-std/collections/list-helpers/contains-borrows-value.hd	#3081		#3059 migration: unknown-method
 std/collections/list-helpers/dedup-in-place.hd	#3076	node@dev	#3059 migration: use-of-moved-value
 std/collections/list-helpers/dedup-in-place.hd	#3076	node@optimized	#3059 migration: use-of-moved-value
 std/collections/list-helpers/generic-fn-mut-callbacks.hd	#3076		#3059 migration: move-out-of-place
-std/collections/list-helpers/list-group-by.hd	#3081		#3059 migration: unsatisfied-trait-bound
 std/collections/list-helpers/list-partition-search.hd	#3081	node@dev	#3059 migration: type-mismatch
 std/collections/list-helpers/list-partition-search.hd	#3081	node@optimized	#3059 migration: type-mismatch
 std/collections/list-helpers/list-sorted-by-key.hd	#3081	node@optimized	#3059 migration: internal-error
 std/collections/list-helpers/sorts-preserve-cow-and-counted-records.hd	#3076		#3059 migration: use-of-moved-value
 std/collections/list-helpers/stable-sort-merges-noncopyable-records.hd	#3081		#3059 migration: unknown-method
-std/collections/list-methods/list-fill.hd	#3081		#3059 migration: unsatisfied-trait-bound
+std/collections/list-methods/list-fill.hd	#3081		List.fill still requires Copy elements; nested List[string] is !Copy
 std/collections/list-methods/list-shrink-to-fit.hd	#3076		#3059 migration: use-of-moved-value
 std/collections/list-methods/list-slice-mutable.hd	#3081	node@optimized	#3059 migration: internal-error
 std/collections/list-methods/slicing-full-run.hd	#3081	node@optimized	#3059 migration: internal-error
@@ -159,11 +157,8 @@ std/collections/map-methods/map-keys-values.hd	#3081		#3059 migration: unsatisfi
 std/collections/map-methods/map-probe-hashes-once.hd	#3076		#3059 migration: use-of-moved-value
 std/collections/map-methods/map-properties.hd	#3076		#3059 migration: move-out-of-place
 std/collections/map-methods/map-reserve.hd	#3076		#3059 migration: use-of-moved-value
-std/collections/set-operations/set-operations.hd	#3076	node@dev	#3059 migration: use-of-moved-value
-std/collections/set-operations/set-operations.hd	#3076	node@optimized	#3059 migration: use-of-moved-value
-std/collections/set/set-parity-algebra.hd	#3081	node@dev	#3059 migration: unsatisfied-trait-bound
-std/collections/set/set-parity-algebra.hd	#3081	node@optimized	#3059 migration: unsatisfied-trait-bound
-std/collections/set/set-properties.hd	#3081		#3059 migration: unsatisfied-trait-bound
+std/collections/set/set-parity-algebra.hd	#3081	node@dev	Set.difference still requires Copy elements rather than supporting the generic Eq/Hash keys
+std/collections/set/set-parity-algebra.hd	#3081	node@optimized	Set.difference still requires Copy elements rather than supporting the generic Eq/Hash keys
 std/collections/uniqlist/function-value-copy-inputs-preserve-owners.hd	#3076	node@dev	#3059 migration: use-of-moved-value
 std/collections/uniqlist/function-value-copy-inputs-preserve-owners.hd	#3076	node@optimized	#3059 migration: use-of-moved-value
 std/collections/uniqlist/masked-ring-indices-read-every-slot.hd	#3076		#3059 migration: use-of-moved-value

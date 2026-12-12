@@ -7,7 +7,7 @@ tests:
 
     it("list-fill"):
         let mut items = [["a"], ["b"]]
-        snapshot := items
+        snapshot := items.clone()
         items.fill(["new"])
         items[0].push("only-first")
         assert_equal(items, [["new", "only-first"], ["new"]])
