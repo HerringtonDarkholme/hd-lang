@@ -855,13 +855,13 @@ impl<'a, 'n> Gen<'a, 'n> {
         let s = self.target;
         let key_def = self.std("KeyRecord");
         let key_t = self.record_ref(key_def, &[s]);
-        // One read of each handle's information serves its entry and its
-        // key, and one capture-free closure serves every key.
+        // A `Member` holds its facts' list, so it does not copy: the entry
+        // and the key each build their own, as the field handle does. One
+        // capture-free closure serves every key.
         let any = self.closure(&[s], Ty::BOOL, |g, _| Ok(g.bool_(true)))?;
         for m in v.members.iter().filter(|m| !m.omitted) {
-            let handle = self.field_handle(v, m, m.ty);
-            let info = self.record_path(handle, &[(self.names.known.field, "info")], member_t);
-            infos.push(info);
+            infos.push(self.member_info(v, m));
+            let info = self.member_info(v, m);
             let key = self.new_data(key_def, &[s], &[("info", info), ("hd_type", any)]);
             keys.push(self.static_ref(key, key_t));
         }

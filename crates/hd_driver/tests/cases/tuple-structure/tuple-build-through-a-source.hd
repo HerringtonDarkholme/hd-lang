@@ -24,9 +24,9 @@ impl[S] Source[S] for Filler[S]:
         n := members.infos.len()
         if self.at >= n:
             return .Ok(.None)
-        info := members.infos[n - 1 - self.at]
+        position := members.infos[n - 1 - self.at].position
         self.at = self.at + 1
-        .Ok(members.at(info.position))
+        .Ok(members.at(position))
 
     fn member[F < Fill](&mut self, h: Field[S, F], previous: F?) -> Result[F, never]:
         .Ok(F::fill())

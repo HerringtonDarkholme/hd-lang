@@ -1,0 +1,10 @@
+# @dump: stdout
+# A tuple's `Clone` builds through its members directory
+# (`annot.structure.members.at-option`). A `Member` holds its facts' list,
+# so it does not copy: the directory's entry and its key each get their
+# own record, rather than a copy read out of the member's handle.
+pub fn main() -> void $ Console:
+    t := (1, "one", [2, 3])
+    c := t.clone()
+    println(debug(c))
+    println(debug(t))
