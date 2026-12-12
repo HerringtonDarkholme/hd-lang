@@ -42,9 +42,9 @@ impl Parser:
         for line in self.separators.split(text):
             if (found := self.header.captures(line)).is_some():
                 captures := found.expect("matched header")
-                key := group(captures, 1)
+                key := group(&captures, 1)
                 if !headers.contains_key(key):
-                    headers[key] = group(captures, 2)
+                    headers[key] = group(&captures, 2)
         tool := headers.get("tool").unwrap_or("check")
         if tool != "check" && tool != "lint":
             return .Err(.Host("$file: tool must be check or lint, got $tool"))
@@ -59,7 +59,7 @@ impl Parser:
             if !lines[index].starts_with("#"):
                 if (found := self.marker.captures(lines[index])).is_some():
                     captures := found.expect("matched marker")
-                    marked.push((index, group(captures, 1), group(captures, 2)))
+                    marked.push((index, group(&captures, 1), group(&captures, 2)))
         if marked.len() != 1:
             return .Err(.Host("$file: needs exactly one line marker"))
         let (index, kind, marked_code) = marked[0]

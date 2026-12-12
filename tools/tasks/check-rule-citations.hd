@@ -49,7 +49,7 @@ fn stale_citations(
         lines := [for split_piece in document.text.split("\n") => split_piece]
         for index in 0..lines.len():
             for found in backticked.captures_all(lines[index]):
-                token := group(found, 1)
+                token := group(&found, 1)
                 id := token.strip_suffix(".*").unwrap_or(token)
                 if (
                     !valid.is_match(id)

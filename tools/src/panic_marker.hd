@@ -199,7 +199,7 @@ fn bodied_functions(lines: List[string], patterns: &Patterns) -> Map[string, boo
         match header:
             .Some(found) =>
                 if previous != "@track_caller" && has_body(tokens(parts.join(" "), patterns)):
-                    names[group(found, 1)] = true
+                    names[group(&found, 1)] = true
             .None => pass
         if !line.trim().is_empty():
             previous = line.trim()
@@ -223,7 +223,7 @@ pub fn marker_on_call(text: string, patterns: &Patterns) -> string?:
             .Some(found) =>
                 if marked.is_none():
                     marked = .Some(lines.len())
-                    code = group(found, 1)
+                    code = group(&found, 1)
             .None => pass
         lines.push(patterns.clear.replace(scanned, ""))
     let .Some(marked) = marked else:

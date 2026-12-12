@@ -151,7 +151,7 @@ fn cli_failures!(
     name_pattern := pattern(r"^[a-z0-9][a-z0-9-]*$")?
     let mut rules: Map[string, bool] = {}
     for found in rule.captures_all(load!(context.spec.join("cli/command-line.md"))?):
-        rules[group(found, 1)] = true
+        rules[group(&found, 1)] = true
     rows := rows!(context.conformance.join("cli-cases.tsv"))?
     if rows.get(0).unwrap_or([]).join("\t") != "case\trules":
         failures.push("malformed conformance/cli-cases.tsv")

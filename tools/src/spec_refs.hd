@@ -80,7 +80,7 @@ fn citable_lines(file: string, text: string, patterns: &Patterns) -> List[string
     for raw in text.split("\n"):
         line := raw.strip_suffix("\r").unwrap_or(raw)
         if file.ends_with(".md"):
-            marker := patterns.fence.captures(line).map(fn(found): group(found, 1)).unwrap_or("")
+            marker := patterns.fence.captures(line).map(fn(found): group(&found, 1)).unwrap_or("")
             if fence.is_empty():
                 fence = marker
                 output.push(if marker.is_empty(): line else: "")
@@ -100,7 +100,7 @@ fn citable_lines(file: string, text: string, patterns: &Patterns) -> List[string
                 output.push(line)
             else:
                 output.push(
-                    patterns.comment.captures(line).map(fn(found): group(found, 1)).unwrap_or("")
+                    patterns.comment.captures(line).map(fn(found): group(&found, 1)).unwrap_or("")
                 )
         else:
             output.push(line)
@@ -134,11 +134,11 @@ pub fn citations_in(
                 if ascii_word_byte(before) || before == 35 || before == 45:
                     continue
             spans.push((whole.start, whole.end))
-            target := group(found, 1)
+            target := group(&found, 1)
             tail := content.slice(whole.end, content.len())
             if target.is_empty() && (tail.starts_with("](") || tail.starts_with("`](")):
                 continue
-            id := group(found, 2)
+            id := group(&found, 2)
             anchored[id] = true
             output.push(
                 Citation {
@@ -217,7 +217,7 @@ pub fn parse_history(text: string, patterns: &Patterns) -> History:
             if !line.starts_with("-") && !line.starts_with("+"):
                 continue
             for found in patterns.definition.captures_all(line):
-                id := group(found, 1)
+                id := group(&found, 1)
                 result.ids[id] = true
                 if line.starts_with("-"):
                     removed[id] = true

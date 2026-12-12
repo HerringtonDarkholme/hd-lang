@@ -43,7 +43,7 @@ impl Parser:
                 continue
             values := self.fields.map(fn(field):
                 field.captures(line)
-                    .map(fn(found): f64::parse(group(found, 1)).unwrap_or(0.0 / 0.0))
+                    .map(fn(found): f64::parse(group(&found, 1)).unwrap_or(0.0 / 0.0))
                     .unwrap_or(0.0 / 0.0)
             )
             if values.any(fn(value): !value.is_finite()) || !(values[1] * 1024.0).is_finite():

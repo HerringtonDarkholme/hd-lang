@@ -73,8 +73,8 @@ impl Patterns:
         let mut result: List[Quantity] = []
         for part in text.split(", "):
             found := self.quantity.captures(part)?
-            amount := group(found, 1).parse::[f64]().ok()?
-            unit := group(found, 2)
+            amount := group(&found, 1).parse::[f64]().ok()?
+            unit := group(&found, 2)
             let (scale, normalized) = match unit:
                 "s" => (1000.0, "ms")
                 "µs" => (0.001, "ms")

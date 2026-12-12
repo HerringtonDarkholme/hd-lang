@@ -47,7 +47,7 @@ impl Patterns:
             if self.package.is_match(heading):
                 let .Some(found) = self.manifest_version.captures(body) else:
                     break
-                version := group(found, 1)
+                version := group(&found, 1)
                 _ := self.version_parts(version)?
                 return .Ok(version)
         .Err(.Host("Cargo.toml has no workspace.package.version"))
@@ -95,7 +95,7 @@ impl Patterns:
                 for found in self.pin.captures_all(body):
                     whole := found.get(0).expect("successful match has group zero")
                     out.push(body.slice(at, whole.start))
-                    out.push(group(found, 1))
+                    out.push(group(&found, 1))
                     out.push("=$version\"")
                     at = whole.end
                     pins += 1
@@ -120,7 +120,7 @@ impl Patterns:
                         continue
                     for found in self.issue.captures_all(line):
                         # Preserve the legacy Number conversion before deduplication.
-                        value := group(found, 1).parse::[f64]().unwrap_or(1.0 / 0.0)
+                        value := group(&found, 1).parse::[f64]().unwrap_or(1.0 / 0.0)
                         issue := number_label(value)
                         if !seen.contains_key(issue):
                             seen[issue] = true

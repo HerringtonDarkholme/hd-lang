@@ -21,8 +21,8 @@ pub fn freed_bytes(text: string) -> Result[f64, ToolError]:
     let freed = 0.0
     for found in parser.captures_all(text):
         freed += (
-            f64::parse(group(found, 1)).unwrap_or(0.0)
-            - f64::parse(group(found, 2)).unwrap_or(0.0)
+            f64::parse(group(&found, 1)).unwrap_or(0.0)
+            - f64::parse(group(&found, 2)).unwrap_or(0.0)
         )
     .Ok(freed)
 

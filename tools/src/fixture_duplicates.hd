@@ -55,7 +55,7 @@ pub fn renamed(program: string, patterns: &Patterns) -> string:
     let mut declared: Map[string, bool] = {}
     for expression in patterns.declared:
         for found in expression.captures_all(text):
-            declared[group(found, 1)] = true
+            declared[group(&found, 1)] = true
     bytes := text.to_utf8()
     let mut names: Map[string, string] = {}
     # cost: six declaration scans and two word scans, with indexed names.
@@ -80,7 +80,7 @@ pub fn renamed(program: string, patterns: &Patterns) -> string:
     )
     let mut types: Map[string, string] = {}
     for found in patterns.type_names.captures_all(values):
-        name := group(found, 1)
+        name := group(&found, 1)
         if !types.contains_key(name):
             types[name] = "T${types.len() + 1}"
     value_bytes := values.to_utf8()

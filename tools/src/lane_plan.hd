@@ -49,7 +49,7 @@ fn captures(context: Context, expression: string) -> Result[List[string], ToolEr
     let mut values: Map[string, bool] = {}
     for path in context.live:
         match regex.captures(path):
-            .Some(found) => values[group(found, 1)] = true
+            .Some(found) => values[group(&found, 1)] = true
             .None => pass
     .Ok(names(values))
 
@@ -81,11 +81,11 @@ fn context(
     for path in paths:
         match crate_path.captures(path):
             .Some(found) =>
-                match workspace.by_dir.get(group(found, 1)):
+                match workspace.by_dir.get(group(&found, 1)):
                     .Some(name) =>
                         if (
                             workspace.defaults.contains_key(name)
-                            && !group(found, 2).ends_with(".md")
+                            && !group(&found, 2).ends_with(".md")
                         ):
                             touched[name] = true
                     _ => pass
@@ -294,7 +294,7 @@ pub fn build(
         ):
             continue
         match fixture_name.captures(path):
-            .Some(found) => fixtures[group(found, 1)] = true
+            .Some(found) => fixtures[group(&found, 1)] = true
             .None => pass
     cases := [for split_piece in [ctx.named, names(fixtures)...].join(",")
         .split(",") => split_piece].filter(fn(part): !part.is_empty() && *part != "none")

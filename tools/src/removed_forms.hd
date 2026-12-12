@@ -130,7 +130,7 @@ pub fn check_docs!(
             let mut found: List[string] = []
             parent := Path(document.file).parent().unwrap_or(Path(""))
             for captured in link.captures_all(prose):
-                target := [for split_piece in group(captured, 1).split("#") => split_piece][0]
+                target := [for split_piece in group(&captured, 1).split("#") => split_piece][0]
                 if target.is_empty() || scheme.is_match(target):
                     continue
                 reference := parsed_link(target)?
@@ -141,7 +141,7 @@ pub fn check_docs!(
                     found.push("link to missing ${target}")
             if !document.dated:
                 for captured in path.captures_all(line):
-                    target := group(captured, 1)
+                    target := group(&captured, 1)
                     if !source_path_exists!(root, document.file, target):
                         found.push("missing path ${target}")
                 if !says_removed.is_match(line):

@@ -114,7 +114,7 @@ impl Catalog:
             count += 1
             start = number.start
             end = number.end
-        name := group(mark, 1)
+        name := group(&mark, 1)
         if count != 1:
             return .Err(
                 .Host(

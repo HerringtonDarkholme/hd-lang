@@ -46,8 +46,8 @@ pub fn audit(readme: string, flow: string, cases: string) -> Result[Audit, ToolE
         let .Some(found) = expected.captures(fields.get(expectation).unwrap_or("")) else:
             continue
         checked += 1
-        kind := group(found, 1)
-        code := group(found, 2)
+        kind := group(&found, 1)
+        code := group(&found, 2)
         let owner: string? = if kind == "panic":
             if panics.contains_key(code): .Some("runtime") else: .None
         else:

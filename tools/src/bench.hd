@@ -173,7 +173,7 @@ fn timed!(
     ms := f64(elapsed(start).as_milliseconds())
     rss := pattern("([0-9]+)\\s+maximum resident set size")?
         .captures(output.stderr)
-        .map(fn(found): group(found, 1).parse::[f64]().unwrap_or(0.0) / 1048576.0)
+        .map(fn(found): group(&found, 1).parse::[f64]().unwrap_or(0.0) / 1048576.0)
     .Ok(
         Sample {
             ms,
@@ -471,7 +471,7 @@ fn checked!(
             )
         packed := pattern("PROBE (.*)")?
             .captures(output.stderr)
-            .and_then(fn(found): decode::[Json](group(found, 1)).ok())
+            .and_then(fn(found): decode::[Json](group(&found, 1)).ok())
         let retained: u64? = .None
         let released: u64? = .None
         if (record := packed).is_some():

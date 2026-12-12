@@ -316,10 +316,10 @@ pub fn audit(
                 whole := named.get(0).expect("named diagnostic match")
                 if whole.start > 0 && ascii_word_byte(block.text[whole.start - 1]):
                     continue
-                category := group(named, 1)
+                category := group(&named, 1)
                 known := if category == "Panic": panics else: table
-                for named_code in patterns.code.captures_all(group(named, 2)):
-                    code := group(named_code, 1)
+                for named_code in patterns.code.captures_all(group(&named, 2)):
+                    code := group(&named_code, 1)
                     if !known.contains_key(code):
                         list := if category == "Panic":
                             "panic category list"

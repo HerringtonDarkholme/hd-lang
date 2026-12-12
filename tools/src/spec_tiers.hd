@@ -79,8 +79,8 @@ impl Patterns:
 fn imported(source: string, patterns: &Patterns) -> List[string]:
     let mut paths: List[string] = []
     for found in patterns.imports.captures_all(source):
-        base := group(found, 1)
-        tail := group(found, 2)
+        base := group(&found, 1)
+        tail := group(&found, 2)
         if tail == "*":
             continue
         if tail.is_empty():
@@ -139,7 +139,7 @@ fn source!(
                 index.insert(path, 0)
             let mut methods: Map[string, bool] = {}
             for call in patterns.calls.captures_all(text):
-                methods[group(call, 1)] = true
+                methods[group(&call, 1)] = true
             found := Source { imports, index, methods }
             cache[path] = found
             .Ok(found)

@@ -65,8 +65,8 @@ impl Timer:
             found := bsd.expect("BSD times")
             return .Some(
                 Usage {
-                    cpu_ms: (number(group(found, 2)) + number(group(found, 3))) * 1000.0,
-                    rss_bytes: number(group(rss.expect("BSD RSS"), 1)),
+                    cpu_ms: (number(group(&found, 2)) + number(group(&found, 3))) * 1000.0,
+                    rss_bytes: number(group(&rss.expect("BSD RSS"), 1)),
                 },
             )
         user := self.user.captures(text)
@@ -77,11 +77,11 @@ impl Timer:
         .Some(
             Usage {
                 cpu_ms: (
-                    number(group(user.expect("GNU user"), 1))
-                    + number(group(system.expect("GNU system"), 1))
+                    number(group(&user.expect("GNU user"), 1))
+                    + number(group(&system.expect("GNU system"), 1))
                 )
                 * 1000.0,
-                rss_bytes: number(group(gnu.expect("GNU RSS"), 1)) * 1024.0,
+                rss_bytes: number(group(&gnu.expect("GNU RSS"), 1)) * 1024.0,
             },
         )
 

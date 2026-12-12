@@ -164,7 +164,7 @@ pub fn cache_cap(text: string) -> Result[string?, ToolError]:
     cap := pattern(
         r"(?:^|[^A-Za-z0-9_])(HD_CACHE_[A-Z_]*?(?:MAX|CAP|LIMIT)[A-Z_]*)(?:$|[^A-Za-z0-9_])",
     )?
-    .Ok(cap.captures(text).map(fn(found): group(found, 1)))
+    .Ok(cap.captures(text).map(fn(found): group(&found, 1)))
 
 tests:
     use std.fs.MemoryFs

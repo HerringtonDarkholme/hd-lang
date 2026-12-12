@@ -34,9 +34,9 @@ pub fn parse_strace(text: string) -> Result[Access, ToolError]:
     for line in text.split("\n"):
         let .Some(found) = parser.captures(line) else:
             continue
-        call := group(found, 1)
-        path := group(found, 2)
-        rest := group(found, 3)
+        call := group(&found, 1)
+        path := group(&found, 2)
+        rest := group(&found, 3)
         if path.is_empty():
             continue
         if (

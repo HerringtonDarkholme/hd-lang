@@ -43,12 +43,12 @@ pub fn sections(text: string, patterns: &Patterns) -> Map[string, (usize, usize)
             continue
         let .Some(found) = patterns.heading.captures(line.strip_suffix("\r").unwrap_or(line)) else:
             continue
-        base := slug(group(found, 2), &patterns.slug)
+        base := slug(group(&found, 2), &patterns.slug)
         index := counts.get(base).unwrap_or(0)
         counts[base] = index + 1
         if fenced:
             continue
-        level := group(found, 1).len()
+        level := group(&found, 1).len()
         while open.len() > 0 && open[open.len() - 1].level >= level:
             closed := open.pop().expect("a section is open")
             ranges[closed.name] = (closed.start, start)

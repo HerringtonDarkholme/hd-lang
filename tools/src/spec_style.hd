@@ -148,7 +148,7 @@ fn restored(text: string, values: List[string], patterns: &Patterns) -> string:
     for found in patterns.hole.captures_all(text):
         whole := found.get(0).expect("a successful regex has group zero")
         output.push(text.slice(start, whole.start))
-        index := group(found, 1).parse::[usize]().ok()
+        index := group(&found, 1).parse::[usize]().ok()
         value := index.and_then(fn(at): values.get(at)).unwrap_or("undefined")
         output.push(value)
         start = whole.end
@@ -181,12 +181,12 @@ pub fn sentences(text: string, patterns: &Patterns) -> List[string]:
 fn known_codes(readme: string, flow: string, patterns: &Patterns) -> Map[string, bool]:
     let mut codes: Map[string, bool] = {}
     for row in patterns.category.captures_all(readme):
-        for found in patterns.codes.captures_all(group(row, 2)):
-            codes[group(found, 1)] = true
+        for found in patterns.codes.captures_all(group(&row, 2)):
+            codes[group(&found, 1)] = true
     match patterns.panics.captures(flow):
         .Some(list) =>
-            for found in patterns.codes.captures_all(group(list, 1)):
-                codes[group(found, 1)] = true
+            for found in patterns.codes.captures_all(group(&list, 1)):
+                codes[group(&found, 1)] = true
         .None => pass
     codes
 
@@ -293,7 +293,7 @@ pub fn check!(specification: Path, all: bool = false) -> Result[StyleResult, Too
             if block.kind != .Code:
                 continue
             for found in patterns.error.captures_all(block.text):
-                code := group(found, 1)
+                code := group(&found, 1)
                 if !codes.contains_key(code):
                     failures.push(
                         "spec/$name:${block.line}: error example names unknown code $code",

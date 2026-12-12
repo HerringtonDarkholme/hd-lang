@@ -25,12 +25,12 @@ pub fn counts(output: string) -> Result[Counts?, ToolError]:
         if (matched := summary.captures(line)).is_some():
             fields := matched.expect("summary")
             found = true
-            result.passed += group(fields, 1)
+            result.passed += group(&fields, 1)
                 .parse::[f64]()
                 .map_err(fn(error): ToolError.Host("$error"))?
             result.selected += (
-                group(fields, 3).parse::[f64]().map_err(fn(error): ToolError.Host("$error"))?
-                - group(fields, 2).parse::[f64]().map_err(fn(error): ToolError.Host("$error"))?
+                group(&fields, 3).parse::[f64]().map_err(fn(error): ToolError.Host("$error"))?
+                - group(&fields, 2).parse::[f64]().map_err(fn(error): ToolError.Host("$error"))?
             )
     .Ok(if found: .Some(result) else: .None)
 

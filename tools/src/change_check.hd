@@ -99,7 +99,7 @@ impl Context:
                 continue
             match hunk.captures(line):
                 .Some(found) =>
-                    line_number = group(found, 1)
+                    line_number = group(&found, 1)
                         .parse::[usize]()
                         .map_err(fn(error): ToolError.Host("$error"))?
                     before = []
@@ -116,7 +116,7 @@ impl Context:
                     Added {
                         file,
                         body,
-                        before,
+                        before: before.clone(),
                         in_test: test_line.map(fn(start): line_number >= start).unwrap_or(false)
                     }
                 )
@@ -139,7 +139,7 @@ impl Context:
         else:
             pattern("(?mi)^${key}:\\s*(.+)\$")?
                 .captures(self.messages)
-                .map(fn(found): group(found, 1))
+                .map(fn(found): group(&found, 1))
         listed := [for row in rows => "  $row"].join("\n")
         match reason:
             .Some(reason) => self.stdout.push("$title (overridden, $key: $reason)\n$listed\n")
@@ -162,7 +162,7 @@ pub fn prefix(text: string, limit: usize) -> string:
         used += width
     text
 
-fn show(row: Added) -> string:
+fn show(row: &Added) -> string:
     "${row.file}: ${prefix(row.body.trim(), 120)}"
 
 pub fn audit!(root: Path, base: string, head: string) -> Result[Report, ToolError] $ Process:
@@ -172,18 +172,18 @@ pub fn audit!(root: Path, base: string, head: string) -> Result[Report, ToolErro
     lines := context.added!(["crates/*/src/**"])?
     context.report(
         "UNSUPPORTED IS BANNED: implement the case, or reject it under a real spec rule and ticket the gap",
-        [for row in lines if unsupported.is_match(row.body) && !comment(row.body) => show(row)],
+        [for row in lines if unsupported.is_match(row.body) && !comment(row.body) => show(&row)],
     )?
     risky := pattern(r"\btodo!\(|\bunimplemented!\(|\bunreachable!\(|\.expect\(" + "\"")?
     gap := pattern(r"gap: #[0-9]+")?
-    core_lines := context.added!([for name in CORE => "crates/$name/src/**"])?
+    core_lines := context.added!([for name in &CORE => "crates/$name/src/**"])?
     let mut shortcuts: List[string] = []
     for row in core_lines:
-        reasoned := [row.before..., row.body].any(
+        reasoned := row.before.any(
             fn(line): line.contains("ruled out:") || gap.is_match(*line)
-        )
+        ) || row.body.contains("ruled out:") || gap.is_match(row.body)
         if !row.in_test && risky.is_match(row.body) && !comment(row.body) && !reasoned:
-            shortcuts.push(show(row))
+            shortcuts.push(show(&row))
     context.report(
         "SHORTCUT CODE: state what rules the case out (`ruled out:`) or ticket it (`gap: #N`)",
         shortcuts,
@@ -216,8 +216,8 @@ pub fn audit!(root: Path, base: string, head: string) -> Result[Report, ToolErro
         "PER-RUN COST UNSTATED: a walk, spawn or index rewrite needs a `cost:` comment bounding it by the change",
         [for row in cost_lines if costly.is_match(row.body)
         && !comment(row.body)
-        && ![row.before..., row.body].any(fn(line): line.contains("cost:")) =>
-        show(row)],
+        && !row.before.any(fn(line): line.contains("cost:")) && !row.body.contains("cost:") =>
+        show(&row)],
         "Cost-OK",
     )?
     # Every std item the compiler singles out is one entry in known.rs,
@@ -228,19 +228,19 @@ pub fn audit!(root: Path, base: string, head: string) -> Result[Report, ToolErro
         "NEW KNOWN STD ITEM: an entry here lets the compiler single out one std item. Only a language rule may (an operator trait, a runtime entry point), never an optimization. Name that rule in a `Known-item-OK:` trailer",
         [for row in known if !row.in_test
         && !comment(row.body)
-        && !row.body.trim().is_empty() => show(row)],
+        && !row.body.trim().is_empty() => show(&row)],
         "Known-item-OK",
     )?
     std_text := pattern("\"std[./][A-Za-z]")?
     named := context.added!(
-        [for name in CORE => "crates/$name/src/**"],
+        [for name in &CORE => "crates/$name/src/**"],
         ["crates/hd_resolve/src/known.rs", "**/tests.rs", "**/tests/**", "**/testing.rs"],
     )?
     context.report(
         "STD ITEM NAMED OUTSIDE known.rs: reach a std item through `KnownItems` (crates/hd_resolve/src/known.rs), never by its path text",
         [for row in named if !row.in_test
         && std_text.is_match(row.body)
-        && !comment(row.body) => show(row)],
+        && !comment(row.body) => show(&row)],
         "Known-item-OK",
     )?
     check_fixes!(&mut context)?
@@ -375,17 +375,17 @@ fn added_programs!(context: &Context) -> Result[List[string], ToolError] $ Proce
     for section in sections.slice(1, sections.len()):
         let .Some(file_match) = new_file.captures(section) else:
             continue
-        file := group(file_match, 1)
+        file := group(&file_match, 1)
         let mut added: Map[usize, bool] = {}
         let mut removed: Map[usize, bool] = {}
         for found in hunks.captures_all(section):
-            old_start := group(found, 1)
+            old_start := group(&found, 1)
                 .parse::[usize]()
                 .map_err(fn(error): ToolError.Host("$error"))?
             old_len := found.get(2)
                 .map(fn(part): part.text.parse::[usize]().unwrap_or(0))
                 .unwrap_or(1)
-            new_start := group(found, 3)
+            new_start := group(&found, 3)
                 .parse::[usize]()
                 .map_err(fn(error): ToolError.Host("$error"))?
             new_len := found.get(4)
@@ -402,12 +402,12 @@ fn added_programs!(context: &Context) -> Result[List[string], ToolError] $ Proce
         let mut was: List[Program] = []
         match old_file.captures(section):
             .Some(found) =>
-                was = rules.programs(context.git!(["show", "$base:${group(found, 1)}"])?)
+                was = rules.programs(context.git!(["show", "$base:${group(&found, 1)}"])?)
                     .filter(fn(program): removed.contains_key(program.line))
             .None => pass
         let mut current_counts: Map[usize, usize] = {}
         let mut old_counts: Map[usize, usize] = {}
-        for program in now:
+        for program in &now:
             current_counts[program.key] = current_counts.get(program.key).unwrap_or(0) + 1
         for program in was:
             old_counts[program.key] = old_counts.get(program.key).unwrap_or(0) + 1

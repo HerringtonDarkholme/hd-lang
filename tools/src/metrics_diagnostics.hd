@@ -114,7 +114,7 @@ pub fn marker_problem(text: string, found: List[Diagnostic]) -> Result[string?, 
     for line in text.split("\n"):
         line_number += 1
         if (matched := mark.captures(line)).is_some():
-            code := group(matched.expect("marker"), 1)
+            code := group(&matched.expect("marker"), 1)
             marks[line_number] = code
             ordered.push((line_number, code))
     let mut seen: Map[usize, bool] = {}

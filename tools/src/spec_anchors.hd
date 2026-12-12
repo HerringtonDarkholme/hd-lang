@@ -33,7 +33,7 @@ fn anchors(text: string, patterns: &Patterns, markdown: bool = true) -> Anchors:
     let mut counts: Map[string, usize] = {}
     let mut result: Anchors = {}
     for heading in patterns.heading.captures_all(text):
-        base := slug(group(heading, 1), &patterns.slug)
+        base := slug(group(&heading, 1), &patterns.slug)
         index := counts.get(base).unwrap_or(0)
         counts[base] = index + 1
         name := if index == 0: base else: "$base-$index"
@@ -149,7 +149,7 @@ pub fn check!(specification: Path, cases: Path) -> Result[List[string], ToolErro
                 # The old negative lookbehind excludes Markdown images.
                 if whole.start > 0 && bytes[whole.start - 1] == 33:
                     continue
-                target := link_target(group(found, 1))
+                target := link_target(group(&found, 1))
                 match reference!(source, target, &mut cache, &patterns)?:
                     .Some(problem) => failures.push(problem)
                     .None => pass

@@ -38,7 +38,7 @@ impl CommentScanner:
                     return line
                 match marker.captures(comment):
                     .Some(found) =>
-                        return "${before.trim_end()} #${group(found, 1)}:${group(found, 2)}"
+                        return "${before.trim_end()} #${group(&found, 1)}:${group(&found, 2)}"
                     .None => return before
             if self.quote != 0:
                 if current == 92:

@@ -80,7 +80,7 @@ pub fn rebase(markdown: string, directory: string, file: string?, patterns: &Pat
     let start: usize = 0
     for found in patterns.links.captures_all(markdown):
         whole := found.get(0).expect("link match")
-        href := group(found, 1)
+        href := group(&found, 1)
         replacement := if href.starts_with("#"):
             file.map(fn(file): "]($file$href)").unwrap_or(whole.text)
         else if directory == "" || directory == "." || patterns.scheme.is_match(href):
@@ -128,12 +128,12 @@ fn handwritten(readme: string, directory: string, patterns: &Patterns) -> List[T
         let .Some(row) = patterns.row.captures(lines[index]) else:
             index += 1
             continue
-        definition := group(row, 2)
+        definition := group(&row, 2)
         see := patterns.see.captures(definition)
         link := see.or_else(fn(): patterns.link.captures(definition))
         match link:
             .Some(link) =>
-                target := joined(directory, group(link, 2))
+                target := joined(directory, group(&link, 2))
                 at := target.find("#").unwrap_or(target.len())
                 anchor := if at < target.len(): target.slice(at + 1, target.len()) else: ""
                 if anchor != "glossary":
@@ -143,12 +143,12 @@ fn handwritten(readme: string, directory: string, patterns: &Patterns) -> List[T
                         .None => definition
                     out.push(
                         Term {
-                            term: group(row, 1),
+                            term: group(&row, 1),
                             definition: rebase(body, directory, .None, patterns),
                             chapter: target.slice(0, at),
                             anchor,
                             rule: anchor.strip_prefix("r-"),
-                            label: group(link, 1),
+                            label: group(&link, 1),
                             source: "glossary",
                             at: "$file:${index + 1}",
                         },
@@ -194,7 +194,7 @@ fn bold_terms(text: string, patterns: &Patterns) -> List[string]:
     ]
     let mut terms: List[string] = []
     for found in patterns.bold.captures_all(output.build()):
-        term := group(found, 1).trim()
+        term := group(&found, 1).trim()
         if (
             patterns.ending.is_match(term)
             || ignored.contains(&term.lower())
@@ -240,7 +240,7 @@ fn sections(chapter: Chapter, patterns: &Patterns) -> List[Section]:
     sections
 
 fn leading(text: string, patterns: &Patterns) -> string?:
-    patterns.leading.captures(text).map(fn(found): group(found, 1))
+    patterns.leading.captures(text).map(fn(found): group(&found, 1))
 
 # Every literal **term** occurrence, including overlapping delimiter pairs.
 fn literal_terms(text: string, patterns: &Patterns) -> List[string]:

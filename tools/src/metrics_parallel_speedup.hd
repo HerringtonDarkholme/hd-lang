@@ -48,7 +48,7 @@ pub fn thread_control(check: string, all: string) -> Result[ThreadControl?, Tool
         r"(?:^|[^A-Za-z0-9_])(HD_(?:THREADS|JOBS|PARALLELISM|NUM_THREADS))(?:[^A-Za-z0-9_]|$)",
     )?
         .captures(all)
-        .map(fn(found): group(found, 1))
+        .map(fn(found): group(&found, 1))
     whitespace := "[${space()}]"
     for names in ["--jobs|--threads", "-j"]:
         found := pattern("(?:^|$whitespace)($names)(?:$whitespace|[=,]|\$)")?.captures(check)
@@ -56,7 +56,7 @@ pub fn thread_control(check: string, all: string) -> Result[ThreadControl?, Tool
             return .Ok(
                 .Some(
                     ThreadControl {
-                        name: group(found.expect("matched flag"), 1),
+                        name: group(&found.expect("matched flag"), 1),
                         variable: false,
                         fallback: variable,
                     },

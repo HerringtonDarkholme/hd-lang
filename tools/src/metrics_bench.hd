@@ -212,7 +212,7 @@ pub fn scaled!(
 pub fn printed(text: string, key: string) -> Result[f64, ToolError]:
     found := pattern("\\b$key=([0-9]+)\\b")?.captures(text)
     match found:
-        .Some(value) => .Ok(f64::parse(group(value, 1)).unwrap_or(0.0 / 0.0))
+        .Some(value) => .Ok(f64::parse(group(&value, 1)).unwrap_or(0.0 / 0.0))
         .None =>
             .Err(
                 .Host(
@@ -271,7 +271,7 @@ pub fn passed(text: string) -> usize:
     parser := pattern("\\b([0-9]+) passed\\b").expect("fixed pattern")
     let count: usize = 0
     for found in parser.captures_all(text):
-        count += group(found, 1).parse::[usize]().unwrap_or(0)
+        count += group(&found, 1).parse::[usize]().unwrap_or(0)
     count
 
 tests:

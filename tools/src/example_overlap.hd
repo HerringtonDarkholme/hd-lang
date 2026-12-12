@@ -55,12 +55,12 @@ fn salient(text: string, patterns: &Patterns) -> Map[string, bool]:
     for found in patterns.declared.captures_all(source):
         let .Some(whole) = found.get(0) else:
             continue
-        id := group(found, 1)
+        id := group(&found, 1)
         if boundary_before(bytes, whole.start) && all.contains_key(id):
             result[id] = true
     for expression in [patterns.member, patterns.associated]:
         for found in expression.captures_all(source):
-            id := group(found, 1)
+            id := group(&found, 1)
             if all.contains_key(id):
                 result[id] = true
     for found in patterns.capital.find_all(source):
@@ -123,7 +123,7 @@ pub fn check!(specification: Path, index: Path) -> Result[List[string], ToolErro
             .None =>
                 source := read_text!(specification.join(name))
                     .map_err(fn(error): ToolError.Host("$error"))?
-                parsed := [for found in patterns.examples.captures_all(source) => group(found, 1)]
+                parsed := [for found in patterns.examples.captures_all(source) => group(&found, 1)]
                 blocks[name] = parsed
                 parsed
         number := block.parse::[usize]().map_err(fn(error): ToolError.Host("$error"))?

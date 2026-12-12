@@ -81,12 +81,12 @@ impl Engine:
             if !line.comment:
                 match self.block.captures(text_line):
                     .Some(found) =>
-                        kind_name := group(found, 2)
+                        kind_name := group(&found, 2)
                         # ruled out: the block expression accepts only these three kinds.
                         kind := if kind_name == "each": 0 else if kind_name == "if": 1 else: 2
                         line.kind = .Some(kind)
-                        line.name = group(found, 3)
-                        line.closing = group(found, 1) == "/"
+                        line.name = group(&found, 3)
+                        line.closing = group(&found, 1) == "/"
                     .None => pass
             lines.push(line)
             match line.kind:
@@ -112,9 +112,9 @@ impl Engine:
             let .Some(whole) = found.get(0) else:
                 return .Err(.Host("$where: template field has no matched text"))
             out.push(text.slice(at, whole.start))
-            name := group(found, 1)
+            name := group(&found, 1)
             value := lookup(scope, name, where)?
-            arguments := [for word in self.word.find_all(group(found, 2)) => word.text]
+            arguments := [for word in self.word.find_all(group(&found, 2)) => word.text]
             callable := match value:
                 .Function(_) => true
                 _ => false
