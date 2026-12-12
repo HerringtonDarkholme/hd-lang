@@ -204,9 +204,18 @@ impl Facts:
     ## Returns the fact whose concrete type is `F`, or `.None`.
     ## See [annot.structure.find-exact](../../spec/lang/14-annotations.md#r-annot.structure.find-exact).
     pub fn find[F < Inspectable](&self) -> F?:
-        for item in self.items:
+        for item in &self.items:
             match item.downcast_ref::[F]():
                 .Some(found) => return .Some(*found)
+                .None => pass
+        .None
+
+    ## Returns a reference to the fact whose concrete type is `F`, or `.None`.
+    ## See [annot.structure.find-exact](../../spec/lang/14-annotations.md#r-annot.structure.find-exact).
+    pub fn find_ref[F < Inspectable](&self) -> (&F)?:
+        for item in &self.items:
+            match item.downcast_ref::[F]():
+                .Some(found) => return .Some(found)
                 .None => pass
         .None
 

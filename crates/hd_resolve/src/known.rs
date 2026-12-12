@@ -142,7 +142,10 @@ pub struct KnownItems {
     /// `Facts`, whose `items` list may be inspected only after the value is
     /// proved to be declaration facts.
     pub facts: DefId,
+    /// `Facts.find` and `Facts.find_ref`, whose lookups the fact proof
+    /// folds to one slot ([`Self::is_fact_lookup`]).
     pub fact_find: DefId,
+    pub fact_find_ref: DefId,
     /// `FieldRecord`, which a `Field` handle refers to.
     pub field: DefId,
     pub walker: DefId,
@@ -179,6 +182,8 @@ pub struct KnownItems {
     pub num_suffix: DefId,
     pub str_prefix: DefId,
     pub index: DefId,
+    /// `Index.index`, which a folded fact lookup reads its slot by.
+    pub index_method: DefId,
     pub index_mut: DefId,
     pub index_set: DefId,
     pub apply: DefId,
@@ -558,6 +563,7 @@ impl KnownItems {
             alias_params: item(CORE_MODULE, "'alias"),
             facts: item(META_MODULE, "Facts"),
             fact_find: inherent_method(META_MODULE, "impl Facts", "find"),
+            fact_find_ref: inherent_method(META_MODULE, "impl Facts", "find_ref"),
             field: item(META_MODULE, "FieldRecord"),
             walker,
             walker_data_variant: trait_method(walker, "data_variant"),
@@ -581,6 +587,7 @@ impl KnownItems {
             num_suffix: item("std.ops", "num_suffix"),
             str_prefix: item("std.ops", "str_prefix"),
             index: item("std.ops", "Index"),
+            index_method: trait_method(item("std.ops", "Index"), "index"),
             index_mut: item("std.ops", "IndexMut"),
             index_set: item("std.ops", "IndexSet"),
             apply: item("std.ops", "Apply"),
@@ -759,6 +766,13 @@ impl KnownItems {
 }
 
 impl KnownItems {
+    /// Whether `def` is a `Facts` lookup by fact type, `find` or
+    /// `find_ref`.
+    #[must_use]
+    pub fn is_fact_lookup(&self, def: DefId) -> bool {
+        def != DefId::NONE && (def == self.fact_find || def == self.fact_find_ref)
+    }
+
     /// The `simd-lane-count` message for the written `def[args]` when
     /// `def` is `Simd` or `Mask` and its known count `args[1]` is no lane
     /// count (`types.simd.lane-count.type`); `None` otherwise, after two
