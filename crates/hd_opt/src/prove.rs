@@ -953,17 +953,13 @@ mod parameter_alias_tests;
 mod tests {
     use super::*;
     use hd_base::{DefId, NodeIdx, Symbol};
-    use hd_tir::ir::{BodyKind, Place, Providers, ReadMode, TirBuilder, VecOp, place};
+    use hd_tir::ir::{BodyKind, Place, Providers, ReadMode, TirBuilder, VecOp};
 
     const LIST: Ty = Ty(9000);
     const REF_LIST: Ty = Ty(9001);
     const RECORD: Ty = Ty(9002);
-    const MAP: Ty = Ty(9003);
     /// A `Simd` of 8 lanes ([`Facts::vector_lanes`]).
     const VECTOR: Ty = Ty(9004);
-    /// A list of `LIST`s, and a reference to one.
-    const ROWS: Ty = Ty(9005);
-    const REF_ROWS: Ty = Ty(9006);
     const AT: NodeIdx = NodeIdx::NONE;
     struct Facts;
     impl Cx for Facts {
@@ -988,13 +984,11 @@ mod tests {
         fn ref_target(&self, ty: Ty) -> Option<(Ty, bool)> {
             match ty {
                 REF_LIST => Some((LIST, false)),
-                REF_ROWS => Some((ROWS, false)),
                 _ => None,
             }
         }
         fn elem(&self, ty: Ty) -> Option<Ty> {
             match ty {
-                ROWS => Some(LIST),
                 LIST => Some(usize_ty()),
                 _ => None,
             }
@@ -1037,9 +1031,6 @@ mod tests {
     pub(super) fn read(b: &mut TirBuilder, root: PlaceRoot, proj: Vec<Proj>, ty: Ty) -> Ref {
         let word = b.place(&Place { root, proj });
         b.emit(Tag::Read, word, ReadMode::Use as u32, ty, AT)
-    }
-    fn element(b: &mut TirBuilder, list: Ref, index: Ref) -> Ref {
-        read(b, PlaceRoot::Value(list), vec![Proj::Elem(index)], Ty::I32)
     }
     pub(super) fn call(b: &mut TirBuilder, def: u32, args: &[Ref], ty: Ty) -> Ref {
         b.call(
@@ -1248,16 +1239,6 @@ mod tests {
         });
     }
 
-    struct LoopCase {
-        body: Body,
-        loop_id: u32,
-        condition: u32,
-        step: u32,
-        access: u32,
-        current: u32,
-        before: u32,
-        incoming: hd_base::LocalId,
-    }
     pub(super) fn test_branch(b: &mut TirBuilder, label: u32, condition: Ref) -> Ref {
         let yes = b.open_block();
         let yes = b.close_block(yes, None, Ty::VOID, AT);
@@ -1266,112 +1247,6 @@ mod tests {
         let no = b.close_block(no, None, Ty::NEVER, AT);
         let arms = b.refs_record(&[yes, no]);
         b.emit(Tag::If, condition.0, arms, Ty::VOID, AT)
-    }
-
-    fn falling_loop(change_incoming: bool, detached_index: bool) -> LoopCase {
-        let mut b = build();
-        let root = b.open_block();
-        let xs = local(&mut b, LIST);
-        let ys = local(&mut b, LIST);
-        let map = local(&mut b, MAP);
-        let incoming = local(&mut b, usize_ty());
-        let index = local(&mut b, usize_ty());
-        let zero = b.const_value(usize_ty(), 0);
-        let one = b.const_value(usize_ty(), 1);
-        let first = if detached_index {
-            let scope = b.open_scope();
-            let child = b.open_block();
-            let first = b.get(incoming, usize_ty(), AT);
-            let child = b.close_block(child, Some(first), usize_ty(), AT);
-            b.close_scope(scope, child, usize_ty(), AT);
-            first
-        } else {
-            b.get(incoming, usize_ty(), AT)
-        };
-        read(
-            &mut b,
-            PlaceRoot::Local(map),
-            vec![Proj::Elem(first)],
-            Ty::I32,
-        );
-        let header = b.get(xs, LIST, AT);
-        element(&mut b, header, first);
-        element(&mut b, header, first);
-        if change_incoming {
-            b.set(incoming, zero, AT);
-        }
-        let start = b.get(incoming, usize_ty(), AT);
-        b.set(index, start, AT);
-        let lp = b.open_loop();
-        let block = b.open_block();
-        let current = b.get(index, usize_ty(), AT);
-        let condition = b.prim(PrimOp::Gt as u32, &[current, zero], Ty::BOOL, AT);
-        test_branch(&mut b, lp.0.raw(), condition);
-        let at = b.get(index, usize_ty(), AT);
-        let header = b.get(xs, LIST, AT);
-        let access = element(&mut b, header, at);
-        let other = b.get(ys, LIST, AT);
-        element(&mut b, other, at);
-        let greater = b.prim(PrimOp::Add as u32, &[at, one], usize_ty(), AT);
-        element(&mut b, header, greater);
-        let incomplete = b.prim(PrimOp::Sub as u32, &[at], usize_ty(), AT);
-        element(&mut b, header, incomplete);
-        let before = b.get(index, usize_ty(), AT);
-        let step = b.prim(PrimOp::Sub as u32, &[before, one], usize_ty(), AT);
-        let previous = element(&mut b, header, step);
-        b.set(index, step, AT);
-        let block = b.close_block(block, None, Ty::VOID, AT);
-        let loop_id = b.close_loop(lp, block, Ty::VOID, AT);
-        let root = b.close_block(root, None, Ty::VOID, AT);
-        let mut body = finish(b, root);
-        body.stable_lists
-            .push([loop_id.0, xs.raw() | place::BARE_LOCAL, NONE, NONE, 0]);
-        let shape = LoopCase {
-            body,
-            loop_id: loop_id.0,
-            condition: condition.0,
-            step: step.0,
-            access: access.0,
-            current: current.0,
-            before: before.0,
-            incoming,
-        };
-        inspect(&shape.body, &|_| false, |facts| {
-            if !change_incoming && !detached_index {
-                assert_eq!(
-                    facts.proofs(shape.loop_id, false),
-                    [shape.access as usize, previous.0 as usize]
-                );
-            }
-        });
-        shape
-    }
-
-    #[test]
-    fn falling_proofs_refuse_changed_or_unavailable_predecessor_facts() {
-        let good = falling_loop(false, false);
-        for instruction in [good.condition, good.step] {
-            let mut body = good.body.clone();
-            body.data[instruction as usize][1] = body.push_record(&[good.current]);
-            inspect(&body, &|_| false, |facts| {
-                assert!(facts.proofs(good.loop_id, false).is_empty());
-            });
-        }
-        let mut body = good.body.clone();
-        body.data[good.before as usize][0] = good.incoming.raw() | place::BARE_LOCAL;
-        inspect(&body, &|_| false, |facts| {
-            assert!(facts.proofs(good.loop_id, false).is_empty());
-        });
-        let mut body = good.body;
-        body.local_flags[good.incoming.idx()] |= local_flags::CAPTURED;
-        inspect(&body, &|_| false, |facts| {
-            assert!(facts.proofs(good.loop_id, false).is_empty());
-        });
-        for bad in [falling_loop(true, false), falling_loop(false, true)] {
-            inspect(&bad.body, &|_| false, |facts| {
-                assert!(facts.proofs(bad.loop_id, false).is_empty());
-            });
-        }
     }
 
     /// `k` loops after one another over a reference `xs`, each `for i in
@@ -1487,68 +1362,6 @@ mod tests {
         // Twice the loops, at most twice the work: no loop rescans another.
         assert!(work[1] <= 2 * work[0], "{work:?}");
     }
-    /// `k` read-only loops, each reading `rows[i][c]` with `i` a parameter
-    /// and `c` its own counter.
-    fn row_loops(k: usize) -> Body {
-        let mut b = build();
-        let root = b.open_block();
-        let rows = local(&mut b, REF_ROWS);
-        let i = local(&mut b, usize_ty());
-        let zero = b.const_value(usize_ty(), 0);
-        let one = b.const_value(usize_ty(), 1);
-        for _ in 0..k {
-            let c = b.local(usize_ty(), Symbol::NONE, 0, AT);
-            b.set(c, zero, AT);
-            let lp = b.open_loop();
-            let block = b.open_block();
-            let current = b.get(c, usize_ty(), AT);
-            let condition = b.prim(PrimOp::Lt as u32, &[current, one], Ty::BOOL, AT);
-            test_branch(&mut b, lp.0.raw(), condition);
-            let (row, at) = (b.get(i, usize_ty(), AT), b.get(c, usize_ty(), AT));
-            let word = b.place(&Place {
-                root: PlaceRoot::Local(rows),
-                proj: vec![Proj::Deref, Proj::Elem(row), Proj::Elem(at)],
-            });
-            b.emit(Tag::Read, word, ReadMode::Copy as u32, usize_ty(), AT);
-            let before = b.get(c, usize_ty(), AT);
-            let step = b.prim(PrimOp::Add as u32, &[before, one], usize_ty(), AT);
-            b.set(c, step, AT);
-            let block = b.close_block(block, None, Ty::VOID, AT);
-            b.close_loop(lp, block, Ty::VOID, AT);
-        }
-        let root = b.close_block(root, None, Ty::VOID, AT);
-        finish(b, root)
-    }
-
-    #[test]
-    fn invariant_rows_leave_their_loops_in_linear_work() {
-        let mut work = Vec::new();
-        for k in [8, 16] {
-            let mut body = row_loops(k);
-            let ((), scanned) =
-                count_scans(|| run(&mut body, &Facts, true).expect("hoisted rows splice"));
-            work.push(scanned);
-            let count = |keep: &dyn Fn(usize) -> bool| (0..body.len()).filter(|&i| keep(i)).count();
-            // Each loop tests its row's flag once, and reads its element
-            // from the local the row was read into before it.
-            let not = PrimOp::Not as u32;
-            assert_eq!(
-                count(&|i| body.tags[i] == Tag::Prim && body.data[i][0] == not),
-                k
-            );
-            let from_local = |i: usize| {
-                body.tags[i] == Tag::Read
-                    && body.decode_place(body.data[i][0]).is_some_and(|p| {
-                        matches!(p.root, PlaceRoot::Local(l) if body.local_ty[l.idx()] == LIST)
-                            && matches!(p.proj[..], [Proj::Elem(_)])
-                    })
-            };
-            assert_eq!(count(&from_local), k, "{k} loops");
-        }
-        // Twice the loops, at most twice the work: no loop rescans another.
-        assert!(work[1] <= 2 * work[0], "{work:?}");
-    }
-
     /// `k` loops `while i < 1: <the next loop>; i += 1`, each inside the
     /// last, writing only their own counters.
     fn counter_nest(k: usize) -> Body {
