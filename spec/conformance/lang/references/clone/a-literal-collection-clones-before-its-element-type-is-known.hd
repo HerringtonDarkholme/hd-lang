@@ -4,7 +4,7 @@
 pub fn main() -> void $ Console:
     nums := [+1, +2]
     copy := nums.clone()
-    names := {"a": 1}
+    names := { "a": 1 }
     again := names.clone()
     pair := (+1, [2.5]).clone()
     println("${copy[0] + copy[1]} ${again.len()} ${pair._1.len()}")
