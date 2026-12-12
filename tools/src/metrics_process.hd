@@ -86,7 +86,7 @@ fn attempt!(
     env: List[(string, string?)],
     seconds: i64,
 ) -> Result[ProcessOutput, InvocationError] $ Process + Clock:
-    command := Command {
+    let mut command = Command {
         program: hd.argv[0],
         args: [hd.argv.slice(1, hd.argv.len())..., args...],
         current_dir: .Some(cwd),
@@ -113,11 +113,12 @@ pub fn invoke!(
     env: List[(string, string)] = [],
     what: string = "",
 ) -> Result[ProcessOutput, ToolError] $ Process + Clock:
+    first := args.get(0).unwrap_or("")
     match invoke_timed!(hd, args, cwd, [for (key, value) in env => (key, .Some(value))]):
         .Ok(output) => .Ok(output)
         .Err(.Start(error)) => .Err(.Host("$error"))
         .Err(.Deadline(_error)) =>
-            label := if what.is_empty(): "hd ${args.get(0).unwrap_or("")}" else: what
+            label := if what.is_empty(): "hd $first" else: what
             .Err(.Host("$label timed out after 60 s"))
 
 pub fn supports_command!(
