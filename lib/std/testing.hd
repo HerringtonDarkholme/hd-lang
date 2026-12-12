@@ -1082,7 +1082,7 @@ impl[A < Arbitrary, B < Arbitrary, C < Arbitrary] Arbitrary for (A, B, C):
 # (module.testing.direct-call), so these bodies never run.
 ## Registers one test case for each element of `rows`, named `name[i]`, which runs `body` with that element.
 ## See [module.testing.reg.calls-ref](../../spec/lang/10-modules.md#r-module.testing.reg.calls-ref).
-pub fn it_each[A, T < Termination, $ R](
+pub fn it_each[A, T < ?Copy & Termination, $ R](
     name: string,
     rows: List[A],
     ignore: string? = .None,
@@ -1096,7 +1096,7 @@ pub fn it_each[A, T < Termination, $ R](
 ## After half the draw limit, derived recursive members take their simplest
 ## values, and containers in those members stop at their next continuation.
 ## See [module.testing.reg.calls-ref](../../spec/lang/10-modules.md#r-module.testing.reg.calls-ref).
-pub fn it_prop[T < Arbitrary & Debug, R < Termination, $ Q](
+pub fn it_prop[T < Arbitrary & Debug, R < ?Copy & Termination, $ Q](
     name: string,
     ignore: string? = .None,
     expect_panic: string? = .None,
@@ -1114,7 +1114,7 @@ pub fn it_prop[T < Arbitrary & Debug, R < Termination, $ Q](
 ## before ten valid cases fail the test. Draw a seed and expand it into a
 ## long input when the input needs more than 256 choices.
 ## See [module.testing.reg.calls-ref](../../spec/lang/10-modules.md#r-module.testing.reg.calls-ref).
-pub fn it_prop_with[T < Debug, R < Termination, $ Q](
+pub fn it_prop_with[T < Debug, R < ?Copy & Termination, $ Q](
     name: string,
     gen: fn(&mut Choices) -> T,
     ignore: string? = .None,
@@ -1287,13 +1287,13 @@ pub fn assert(condition: bool, reason: string = "") -> void:
 ## Compares two values and fails the assertion when they are unequal.
 ## See [module.testing.assertions.signatures](../../spec/lang/10-modules.md#r-module.testing.assertions.signatures).
 @track_caller
-pub fn assert_equal[T < Eq & Debug](actual: T, expected: T, reason: string = "") -> void:
+pub fn assert_equal[T < ?Copy & Eq & Debug](actual: T, expected: T, reason: string = "") -> void:
     check_equal(actual, expected, reason)
 
 # The check of `assert_equal`, the frame a failure names in std. A failure
 # shows a nonempty reason and both values as `debug` renders them
 # (spec/lang/10-modules.md#r-module.testing.assert-equal-debug).
-fn check_equal[T < Eq & Debug](actual: T, expected: T, reason: string) -> void:
+fn check_equal[T < ?Copy & Eq & Debug](actual: T, expected: T, reason: string) -> void:
     if actual != expected:
         details := "actual ${debug(actual)}, expected ${debug(expected)}"
         message := if reason == "": details else: "${reason}: ${details}"

@@ -24,7 +24,7 @@ pub type ExitCode(u8)
 
 ## What a `main` may return: `void`, an `ExitCode`, or a `Result` whose error is reported.
 ## See [module.entry.termination](../../spec/lang/10-modules.md#r-module.entry.termination).
-pub trait Termination:
+pub trait Termination < ?Copy:
     fn report(self) -> ExitCode
 
 impl Termination for ExitCode:
@@ -35,7 +35,7 @@ impl Termination for void:
     fn report(self) -> ExitCode:
         ExitCode(0)
 
-impl[T < Termination, E < Error] Termination for Result[T, E]:
+impl[T < ?Copy & Termination, E < Error] Termination for Result[T, E]:
     fn report(self) -> ExitCode:
         match self:
             .Ok(value) => value.report()

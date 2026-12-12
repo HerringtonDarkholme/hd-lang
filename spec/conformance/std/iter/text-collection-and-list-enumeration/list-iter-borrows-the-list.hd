@@ -1,0 +1,11 @@
+# test: a list's iter takes its address, so the list stays usable and a loop over the cursor sees every item
+# Spec std/iter: std-iter.list.iter.borrow.
+# expect-stdout: 6 3
+
+pub fn main() -> void $ Console:
+    items := [1, 2, 3]
+    cursor := items.iter()
+    let total = 0
+    for item in cursor:
+        total += item
+    println("${total} ${items.len()}")

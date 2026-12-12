@@ -665,6 +665,16 @@ pub fn windows(&self, size: usize) -> List[ListView[T]]
 Returns read-only views of every run of `size` consecutive elements, each starting one index later.
 See [std-collections.helper.windows.views](../../../spec/std/collections.md#r-std-collections.helper.windows.views).
 
+<a id="List.iter"></a>
+### `List.iter`
+
+```hd
+pub fn iter(&self) -> ListIter[T]
+```
+
+A lazy snapshot of the items in order. The call takes the list's address, so it does not move the list.
+See [std-iter.list.iter.borrow](../../../spec/std/iter.md#r-std-iter.list.iter.borrow).
+
 <a id="List.enumerate"></a>
 ### `List.enumerate`
 

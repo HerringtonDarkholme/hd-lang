@@ -7,7 +7,7 @@ use std.collections.span.{Span, SpanMut, list_span, list_span_mut}
 use std.collections.set.Set
 use std.collections.view.{ListView, list_view}
 use std.ops.FnMut
-use std.iter.{DoubleEndedIterator, ExactSizeIterator, Rev, Enumerate, ListIter}
+use std.iter.{DoubleEndedIterator, ExactSizeIterator, Rev, Enumerate, ListIter, Iterable}
 use std.num.Num
 use std.ops.Range
 use std.rt.{Drop}
@@ -619,10 +619,16 @@ impl[T] List[T]:
             start = start + 1
         runs
 
+    ## A lazy snapshot of the items in order. The call takes the list's address, so it does not move the list.
+    ## See [std-iter.list.iter.borrow](../../../spec/std/iter.md#r-std-iter.list.iter.borrow).
+    @inline(.Always)
+    pub fn iter(&self) -> ListIter[T]:
+        Iterable::[T]::iter(*self)
+
     ## A lazy snapshot of `(index, item)` pairs, starting at zero.
     ## See [std-iter.list.enumerate.borrow](../../../spec/std/iter.md#r-std-iter.list.enumerate.borrow).
     pub fn enumerate(&self) -> Enumerate[ListIter[T], T]:
-        self.iter().enumerate()
+        Iterable::[T]::iter(*self).enumerate()
 
     # A read-only window on the elements from `start` up to `end`, with no
     # copy (spec/std/collections.md#views).

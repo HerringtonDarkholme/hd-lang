@@ -42,7 +42,7 @@ pub trait Eq < ?Copy:
 
 ## A sink that hashes the bytes written to it; its methods change it through `&mut self`.
 ## See [trait.hash.generic-hasher](../../../spec/lang/09-traits.md#r-trait.hash.generic-hasher).
-pub trait Hasher:
+pub trait Hasher < ?Copy:
     fn write(&mut self, bytes: List[u8]) -> void
 
     ## Writes the byte `value`.
@@ -98,7 +98,7 @@ pub trait Hasher:
 ## A type whose values write their hash bytes to a `Hasher`; a map key needs it with `Eq`.
 ## See [trait.hash.module](../../../spec/lang/09-traits.md#r-trait.hash.module).
 pub trait Hash < ?Copy:
-    fn hash[H < Hasher](&self, state: &mut H) -> void
+    fn hash[H < ?Copy & Hasher](&self, state: &mut H) -> void
 
 ## The number of bytes in `text`.
 @intrinsic("bytes_len")
@@ -306,19 +306,19 @@ impl Eq for never:
 
 # Keep handwritten Hash: implement the builtin scalar protocol, which has no derivable declaration.
 impl Hash for string:
-    fn hash[H < Hasher](&self, state: &mut H) -> void:
+    fn hash[H < ?Copy & Hasher](&self, state: &mut H) -> void:
         state.write_u64(u64(bytes_len(*self)))
         state.write_str(*self)
 
 # Keep handwritten Hash: implement the builtin scalar protocol, which has no derivable declaration.
 impl Hash for char:
-    fn hash[H < Hasher](&self, state: &mut H) -> void:
+    fn hash[H < ?Copy & Hasher](&self, state: &mut H) -> void:
         char_scalar(*self).hash(state)
 
 # An optional writes the tag byte 0 for `.None`, or 1 and then its payload.
 # Keep handwritten Hash: keep one-byte variant tags instead of structural tag hashing.
 impl[T < ?Copy & Hash] Hash for T?:
-    fn hash[H < Hasher](&self, state: &mut H) -> void:
+    fn hash[H < ?Copy & Hasher](&self, state: &mut H) -> void:
         match self:
             .None => state.write_u8(0)
             .Some(value) =>
@@ -327,29 +327,29 @@ impl[T < ?Copy & Hash] Hash for T?:
 
 # Keep handwritten Hash: delegate through the reference; structural derivation is for its referent.
 impl[T < ?Copy & Hash] Hash for *T:
-    fn hash[H < Hasher](&self, state: &mut H) -> void:
+    fn hash[H < ?Copy & Hasher](&self, state: &mut H) -> void:
         (*(*self)).hash(state)
 
 # Keep handwritten Hash: delegate through the reference; structural derivation is for its referent.
 impl[T < ?Copy & Hash] Hash for *mut T:
-    fn hash[H < Hasher](&self, state: &mut H) -> void:
+    fn hash[H < ?Copy & Hasher](&self, state: &mut H) -> void:
         (*(*self)).hash(state)
 
 # Keep handwritten Hash: delegate through the reference; structural derivation is for its referent.
 impl[T < ?Copy & Hash] Hash for &T:
-    fn hash[H < Hasher](&self, state: &mut H) -> void:
+    fn hash[H < ?Copy & Hasher](&self, state: &mut H) -> void:
         (*(*self)).hash(state)
 
 # Keep handwritten Hash: delegate through the reference; structural derivation is for its referent.
 impl[T < ?Copy & Hash] Hash for &mut T:
-    fn hash[H < Hasher](&self, state: &mut H) -> void:
+    fn hash[H < ?Copy & Hasher](&self, state: &mut H) -> void:
         (*(*self)).hash(state)
 
 # A result writes the tag byte 0 and then its `.Ok` payload, or 1 and then
 # its `.Err` payload (spec/std/hash.md#r-std-hash.bytes.result).
 # Keep handwritten Hash: keep one-byte variant tags instead of structural tag hashing.
 impl[T < ?Copy & Hash, E < ?Copy & Hash] Hash for Result[T, E]:
-    fn hash[H < Hasher](&self, state: &mut H) -> void:
+    fn hash[H < ?Copy & Hasher](&self, state: &mut H) -> void:
         match self:
             .Ok(value) =>
                 state.write_u8(0)
@@ -360,7 +360,7 @@ impl[T < ?Copy & Hash, E < ?Copy & Hash] Hash for Result[T, E]:
 
 # Keep handwritten Hash: implement the builtin scalar protocol, which has no derivable declaration.
 impl Hash for bool:
-    fn hash[H < Hasher](&self, state: &mut H) -> void:
+    fn hash[H < ?Copy & Hasher](&self, state: &mut H) -> void:
         let byte: u8 = 0
         if *self:
             byte = 1
@@ -369,62 +369,62 @@ impl Hash for bool:
 # Keep handwritten Hash: implement the builtin scalar protocol, which has no derivable declaration.
 impl Hash for i8:
     @inline(.Always)
-    fn hash[H < Hasher](&self, state: &mut H) -> void:
+    fn hash[H < ?Copy & Hasher](&self, state: &mut H) -> void:
         state.write_i8(*self)
 
 # Keep handwritten Hash: implement the builtin scalar protocol, which has no derivable declaration.
 impl Hash for i16:
     @inline(.Always)
-    fn hash[H < Hasher](&self, state: &mut H) -> void:
+    fn hash[H < ?Copy & Hasher](&self, state: &mut H) -> void:
         state.write_i16(*self)
 
 # Keep handwritten Hash: implement the builtin scalar protocol, which has no derivable declaration.
 impl Hash for i32:
     @inline(.Always)
-    fn hash[H < Hasher](&self, state: &mut H) -> void:
+    fn hash[H < ?Copy & Hasher](&self, state: &mut H) -> void:
         state.write_i32(*self)
 
 # Keep handwritten Hash: implement the builtin scalar protocol, which has no derivable declaration.
 impl Hash for i64:
     @inline(.Always)
-    fn hash[H < Hasher](&self, state: &mut H) -> void:
+    fn hash[H < ?Copy & Hasher](&self, state: &mut H) -> void:
         state.write_i64(*self)
 
 # Keep handwritten Hash: implement the builtin scalar protocol, which has no derivable declaration.
 impl Hash for u8:
     @inline(.Always)
-    fn hash[H < Hasher](&self, state: &mut H) -> void:
+    fn hash[H < ?Copy & Hasher](&self, state: &mut H) -> void:
         state.write_u8(*self)
 
 # Keep handwritten Hash: implement the builtin scalar protocol, which has no derivable declaration.
 impl Hash for u16:
     @inline(.Always)
-    fn hash[H < Hasher](&self, state: &mut H) -> void:
+    fn hash[H < ?Copy & Hasher](&self, state: &mut H) -> void:
         state.write_u16(*self)
 
 # Keep handwritten Hash: implement the builtin scalar protocol, which has no derivable declaration.
 impl Hash for u32:
     @inline(.Always)
-    fn hash[H < Hasher](&self, state: &mut H) -> void:
+    fn hash[H < ?Copy & Hasher](&self, state: &mut H) -> void:
         state.write_u32(*self)
 
 # Keep handwritten Hash: implement the builtin scalar protocol, which has no derivable declaration.
 impl Hash for usize:
     @inline(.Always)
-    fn hash[H < Hasher](&self, state: &mut H) -> void:
+    fn hash[H < ?Copy & Hasher](&self, state: &mut H) -> void:
         state.write_usize(*self)
 
 # Keep handwritten Hash: implement the builtin scalar protocol, which has no derivable declaration.
 impl Hash for u64:
     @inline(.Always)
-    fn hash[H < Hasher](&self, state: &mut H) -> void:
+    fn hash[H < ?Copy & Hasher](&self, state: &mut H) -> void:
         state.write_u64(*self)
 
 # A list hashes its length as a `u64`, then each item in order
 # (spec/std/hash.md#list-hashing), so equal lists hash the same.
 # Keep handwritten Hash: hash the logical length and entries, not backing storage.
 impl[T < Hash] Hash for List[T]:
-    fn hash[H < Hasher](&self, state: &mut H) -> void:
+    fn hash[H < ?Copy & Hasher](&self, state: &mut H) -> void:
         state.write_u64(u64(self.len()))
         for item in self:
             item.hash(state)
@@ -432,22 +432,22 @@ impl[T < Hash] Hash for List[T]:
 # Derived `Hash` (spec/std/hash.md#derived-hashing): an enum's variant index
 # as a `u32`, then each member in declaration order.
 impl[T < ?Copy] Hash for T by Structure:
-    fn hash[H < Hasher](&self, state: &mut H) -> void:
+    fn hash[H < ?Copy & Hasher](&self, state: &mut H) -> void:
         let mut w = HashWalker::[T, H] { state: state }
         _ := Structure::walk(self, &mut w)
 
 # Union `Hash`: the ordinary enum derivation, including the active case index.
 impl[T < ?Copy & UnionType] Hash for T by Structure:
-    fn hash[H < Hasher](&self, state: &mut H) -> void:
+    fn hash[H < ?Copy & Hasher](&self, state: &mut H) -> void:
         let mut w = HashWalker::[T, H] { state: state }
         _ := Structure::walk(self, &mut w)
 
 # The field is public because the prototype checks the instantiated walker
 # in the deriving module.
-struct HashWalker[S < ?Copy, H < Hasher, 'a]:
+struct HashWalker[S < ?Copy, H < ?Copy & Hasher, 'a]:
     pub state: &'a mut H
 
-impl['a, S < ?Copy, H < Hasher] Walker[S] for HashWalker[S, H, 'a]:
+impl['a, S < ?Copy, H < ?Copy & Hasher] Walker[S] for HashWalker[S, H, 'a]:
     type Error = never
 
     fn variant(&mut self, v: Variant[S]) -> Result[void, never]:
@@ -468,7 +468,7 @@ impl['a, S < ?Copy, H < Hasher] Walker[S] for HashWalker[S, H, 'a]:
 # every size. A rest element hashes as its `List`, so a rest tuple is
 # hashable when its rest's items are (r-std-hash.tuple.rest-list).
 impl[T < ?Copy & Tuple] Hash for T by Structure:
-    fn hash[H < Hasher](&self, state: &mut H) -> void:
+    fn hash[H < ?Copy & Hasher](&self, state: &mut H) -> void:
         let mut w = HashWalker::[T, H] { state: state }
         _ := Structure::walk(self, &mut w)
 

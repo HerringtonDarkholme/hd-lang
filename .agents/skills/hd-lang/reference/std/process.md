@@ -38,7 +38,7 @@ See [module.entry.exit-code](spec/lang/10-modules.md#r-module.entry.exit-code).
 ## `Termination`
 
 ```hd
-pub trait Termination:
+pub trait Termination < ?Copy:
     fn report(self) -> ExitCode
 ```
 
