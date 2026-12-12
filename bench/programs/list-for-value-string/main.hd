@@ -7,7 +7,7 @@ pub fn main() -> void:
     let i: usize = 0
     while i < 1000000:
         # subject
-        for x in xs:
+        for x in &xs:
             total += x.len()
         i += 1
     if total != 36000000:

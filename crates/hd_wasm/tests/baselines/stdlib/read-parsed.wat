@@ -6,7 +6,7 @@
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "impl Parse for Leaf.parse" (func $"impl Parse for Leaf.parse" (param i32 i32) (result i32 i32)))
   (import "fixture" "impl Deserializer for JsonReader.invalid" (func $"impl Deserializer for JsonReader.invalid" (param i32 i32 i32) (result i32 i32 i32 i32 i32)))
-  (import "fixture" "from_json[Leaf]" (func $"from_json[Leaf]" (param i32 i32 i32 i64 f64 i32) (result i32 i32 i32 i32 i32)))
+  (import "fixture" "from_json[Leaf]" (func $"from_json[Leaf]" (param i32 i32 i32 i32 i32 i64 f64 i32 i32 i32 i32 i32 i32) (result i32 i32 i32 i32 i32)))
   (func $"read_parsed[Leaf, std.encoding.json.JsonReader]" (param $t1 i32) (param $t0 i32) (param $t2 i32) (result i32 i32 i32 i32 i32) (local $t7 i32) (local $t6 i32) (local $t5 i32) (local $t4 i32) (local $t3 i32)
     block
     ;; (no span)
@@ -108,7 +108,7 @@
     local.get $t4
     local.get $t3
   )
-  (func $parsed_leaf (param $value.0 i32) (param $value.1 i32) (param $value.2 i32) (param $value.3 i64) (param $value.4 f64) (param $value.5 i32) (result i32 i32 i32 i32 i32) (local $t5 i32) (local $t4 i32) (local $t3 i32) (local $t2 i64) (local $t1 f64) (local $t0 i32)
+  (func $parsed_leaf (param $value.0 i32) (param $value.1 i32) (param $value.2 i32) (param $value.3 i32) (param $value.4 i32) (param $value.5 i64) (param $value.6 f64) (param $value.7 i32) (param $value.8 i32) (param $value.9 i32) (param $value.10 i32) (param $value.11 i32) (param $value.12 i32) (result i32 i32 i32 i32 i32) (local $t12 i32) (local $t11 i32) (local $t10 i32) (local $t9 i32) (local $t8 i32) (local $t7 i64) (local $t6 f64) (local $t5 i32) (local $t4 i32) (local $t3 i32) (local $t2 i32) (local $t1 i32) (local $t0 i32)
     ;; 24 |     from_json(value)
     block
       local.get $value.0
@@ -117,24 +117,59 @@
       local.get $value.3
       local.get $value.4
       local.get $value.5
+      local.get $value.6
+      local.get $value.7
+      local.get $value.8
+      local.get $value.9
+      local.get $value.10
+      local.get $value.11
+      local.get $value.12
       local.set $t0
       local.set $t1
       local.set $t2
       local.set $t3
       local.set $t4
       local.set $t5
+      local.set $t6
+      local.set $t7
+      local.set $t8
+      local.set $t9
+      local.set $t10
+      local.set $t11
+      local.set $t12
       i32.const 0
       local.set $value.0
       i32.const 0
       local.set $value.1
       i32.const 0
       local.set $value.2
-      i64.const 0
-      local.set $value.3
-      f64.const 0x0p+0
-      local.set $value.4
       i32.const 0
+      local.set $value.3
+      i32.const 0
+      local.set $value.4
+      i64.const 0
       local.set $value.5
+      f64.const 0x0p+0
+      local.set $value.6
+      i32.const 0
+      local.set $value.7
+      i32.const 0
+      local.set $value.8
+      i32.const 0
+      local.set $value.9
+      i32.const 0
+      local.set $value.10
+      i32.const 0
+      local.set $value.11
+      i32.const 0
+      local.set $value.12
+      local.get $t12
+      local.get $t11
+      local.get $t10
+      local.get $t9
+      local.get $t8
+      local.get $t7
+      local.get $t6
       local.get $t5
       local.get $t4
       local.get $t3
@@ -145,11 +180,11 @@
       local.set $value.0
       local.set $value.1
       local.set $value.2
-      local.set $value.5
-      local.set $t0
+      local.set $value.3
+      local.set $value.4
     end
-    local.get $t0
-    local.get $value.5
+    local.get $value.4
+    local.get $value.3
     local.get $value.2
     local.get $value.1
     local.get $value.0
@@ -162,7 +197,7 @@
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "impl Parse for Leaf.parse" (func $"impl Parse for Leaf.parse" (param i32 i32) (result i32 i32)))
   (import "fixture" "impl Deserializer for JsonReader.invalid" (func $"impl Deserializer for JsonReader.invalid" (param i32 i32 i32) (result i32 i32 i32 i32 i32)))
-  (import "fixture" "from_json[Leaf]" (func $"from_json[Leaf]" (param i32 i32 i32 i64 f64 i32) (result i32 i32 i32 i32 i32)))
+  (import "fixture" "from_json[Leaf]" (func $"from_json[Leaf]" (param i32 i32 i32 i32 i32 i64 f64 i32 i32 i32 i32 i32 i32) (result i32 i32 i32 i32 i32)))
   (func $"read_parsed[Leaf, std.encoding.json.JsonReader]" (param $t1 i32) (param $t0 i32) (param $t2 i32) (result i32 i32 i32 i32 i32) (local $t7 i32) (local $t6 i32) (local $t5 i32) (local $t4 i32) (local $t3 i32)
     block
     ;; (no span)
@@ -264,7 +299,7 @@
     local.get $t4
     local.get $t3
   )
-  (func $parsed_leaf (param $value.0 i32) (param $value.1 i32) (param $value.2 i32) (param $value.3 i64) (param $value.4 f64) (param $value.5 i32) (result i32 i32 i32 i32 i32) (local $t5 i32) (local $t4 i32) (local $t3 i32) (local $t2 i64) (local $t1 f64) (local $t0 i32)
+  (func $parsed_leaf (param $value.0 i32) (param $value.1 i32) (param $value.2 i32) (param $value.3 i32) (param $value.4 i32) (param $value.5 i64) (param $value.6 f64) (param $value.7 i32) (param $value.8 i32) (param $value.9 i32) (param $value.10 i32) (param $value.11 i32) (param $value.12 i32) (result i32 i32 i32 i32 i32) (local $t12 i32) (local $t11 i32) (local $t10 i32) (local $t9 i32) (local $t8 i32) (local $t7 i64) (local $t6 f64) (local $t5 i32) (local $t4 i32) (local $t3 i32) (local $t2 i32) (local $t1 i32) (local $t0 i32)
     ;; 24 |     from_json(value)
     block
       local.get $value.0
@@ -273,24 +308,59 @@
       local.get $value.3
       local.get $value.4
       local.get $value.5
+      local.get $value.6
+      local.get $value.7
+      local.get $value.8
+      local.get $value.9
+      local.get $value.10
+      local.get $value.11
+      local.get $value.12
       local.set $t0
       local.set $t1
       local.set $t2
       local.set $t3
       local.set $t4
       local.set $t5
+      local.set $t6
+      local.set $t7
+      local.set $t8
+      local.set $t9
+      local.set $t10
+      local.set $t11
+      local.set $t12
       i32.const 0
       local.set $value.0
       i32.const 0
       local.set $value.1
       i32.const 0
       local.set $value.2
-      i64.const 0
-      local.set $value.3
-      f64.const 0x0p+0
-      local.set $value.4
       i32.const 0
+      local.set $value.3
+      i32.const 0
+      local.set $value.4
+      i64.const 0
       local.set $value.5
+      f64.const 0x0p+0
+      local.set $value.6
+      i32.const 0
+      local.set $value.7
+      i32.const 0
+      local.set $value.8
+      i32.const 0
+      local.set $value.9
+      i32.const 0
+      local.set $value.10
+      i32.const 0
+      local.set $value.11
+      i32.const 0
+      local.set $value.12
+      local.get $t12
+      local.get $t11
+      local.get $t10
+      local.get $t9
+      local.get $t8
+      local.get $t7
+      local.get $t6
       local.get $t5
       local.get $t4
       local.get $t3
@@ -301,11 +371,11 @@
       local.set $value.0
       local.set $value.1
       local.set $value.2
-      local.set $value.5
-      local.set $t0
+      local.set $value.3
+      local.set $value.4
     end
-    local.get $t0
-    local.get $value.5
+    local.get $value.4
+    local.get $value.3
     local.get $value.2
     local.get $value.1
     local.get $value.0
@@ -317,9 +387,9 @@
   (import "fixture" "impl Deserializer for JsonReader.invalid" (func $"impl Deserializer for JsonReader.invalid" (param i32 i32 i32) (result i32 i32 i32 i32 i32)))
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "rt:panic" (func $rt:panic))
-  (import "fixture" "impl JsonReader.new" (func $"impl JsonReader.new" (param i32 i32 i32 i64 f64 i32 i32)))
+  (import "fixture" "impl JsonReader.new" (func $"impl JsonReader.new" (param i32 i32 i32 i32 i32 i64 f64 i32 i32 i32 i32 i32 i32 i32)))
   (import "fixture" "impl Deserialize for Leaf.deserialize[std.encoding.json.JsonReader]" (func $"impl Deserialize for Leaf.deserialize[std.encoding.json.JsonReader]" (param i32) (result i32 i32 i32 i32 i32)))
-  (import "fixture" "release_value[std.encoding.json.JsonReader]" (func $"release_value[std.encoding.json.JsonReader]" (param i32 i32 i32 i32 i32 i32 i32 i64 f64 i32 i32 i32 i32 i32 i32 i32 i32 i32 i32 i32 i32 i32 i32 i32 i32 i32 i32 i32 i32 i32 i32)))
+  (import "fixture" "release_value[std.encoding.json.JsonReader]" (func $"release_value[std.encoding.json.JsonReader]" (param i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
@@ -384,19 +454,19 @@
     local.get $t9
     local.get $t8
   )
-  (func $parsed_leaf (param $value.0 i32) (param $value.1 i32) (param $value.2 i32) (param $value.3 i64) (param $value.4 f64) (param $value.5 i32) (result i32 i32 i32 i32 i32) (local $t0 i32)
+  (func $parsed_leaf (param $value.0 i32) (param $value.1 i32) (param $value.2 i32) (param $value.3 i32) (param $value.4 i32) (param $value.5 i64) (param $value.6 f64) (param $value.7 i32) (param $value.8 i32) (param $value.9 i32) (param $value.10 i32) (param $value.11 i32) (param $value.12 i32) (result i32 i32 i32 i32 i32) (local $t0 i32)
     ;; 24 |     from_json(value)
     global.get $stack
     global.get $stack_limit
     i32.sub
-    i32.const 120
+    i32.const 688
     i32.lt_u
     if
       call $rt:panic
       unreachable
     end
     global.get $stack
-    i32.const 120
+    i32.const 688
     i32.sub
     local.tee $t0
     global.set $stack
@@ -406,6 +476,13 @@
     local.get $value.3
     local.get $value.4
     local.get $value.5
+    local.get $value.6
+    local.get $value.7
+    local.get $value.8
+    local.get $value.9
+    local.get $value.10
+    local.get $value.11
+    local.get $value.12
     local.get $t0
     i32.const 8
     i32.add
@@ -414,74 +491,339 @@
     i64.const 0
     i64.store $heap
     local.get $t0
+    i32.const 1
+    i32.store $heap offset=256
+    local.get $t0
+    i32.const 1
+    i32.store $heap offset=260
+    local.get $t0
+    i32.const 1
+    i32.store $heap offset=264
+    local.get $t0
+    i32.const 1
+    i32.store $heap offset=268
+    local.get $t0
+    i32.const 1
+    i32.store $heap offset=272
+    local.get $t0
+    i32.const 1
+    i32.store $heap offset=276
+    local.get $t0
+    i32.const 1
+    i32.store $heap offset=280
+    local.get $t0
+    i32.const 1
+    i32.store $heap offset=284
+    local.get $t0
+    i32.const 1
+    i32.store $heap offset=288
+    local.get $t0
+    i32.const 1
+    i32.store $heap offset=292
+    local.get $t0
+    i32.const 1
+    i32.store $heap offset=296
+    local.get $t0
+    i32.const 1
+    i32.store $heap offset=300
+    local.get $t0
+    i32.const 1
+    i32.store $heap offset=304
+    local.get $t0
+    i32.const 1
+    i32.store $heap offset=308
+    local.get $t0
+    i32.const 1
+    i32.store $heap offset=312
+    local.get $t0
+    i32.const 1
+    i32.store $heap offset=316
+    local.get $t0
+    i32.const 1
+    i32.store $heap offset=320
+    local.get $t0
+    i32.const 1
+    i32.store $heap offset=324
+    local.get $t0
+    i32.const 1
+    i32.store $heap offset=328
+    local.get $t0
+    i32.const 1
+    i32.store $heap offset=332
+    local.get $t0
+    i32.const 1
+    i32.store $heap offset=336
+    local.get $t0
+    i32.const 1
+    i32.store $heap offset=340
+    local.get $t0
+    i32.const 1
+    i32.store $heap offset=344
+    local.get $t0
+    i32.const 1
+    i32.store $heap offset=348
+    local.get $t0
+    i32.const 1
+    i32.store $heap offset=352
+    local.get $t0
+    i32.const 1
+    i32.store $heap offset=356
+    local.get $t0
+    i32.const 1
+    i32.store $heap offset=360
+    local.get $t0
+    i32.const 1
+    i32.store $heap offset=364
+    local.get $t0
+    i32.const 1
+    i32.store $heap offset=368
+    local.get $t0
+    i32.const 1
+    i32.store $heap offset=372
+    local.get $t0
+    i32.const 1
+    i32.store $heap offset=376
+    local.get $t0
+    i32.const 1
+    i32.store $heap offset=380
+    local.get $t0
+    i32.const 1
+    i32.store $heap offset=384
+    local.get $t0
+    i32.const 1
+    i32.store $heap offset=388
+    local.get $t0
+    i32.const 1
+    i32.store $heap offset=392
+    local.get $t0
+    i32.const 1
+    i32.store $heap offset=396
+    local.get $t0
+    i32.const 1
+    i32.store $heap offset=400
+    local.get $t0
+    i32.const 1
+    i32.store $heap offset=404
+    local.get $t0
+    i32.const 1
+    i32.store $heap offset=408
+    local.get $t0
+    i32.const 1
+    i32.store $heap offset=412
+    local.get $t0
+    i32.const 1
+    i32.store $heap offset=416
+    local.get $t0
+    i32.const 1
+    i32.store $heap offset=420
+    local.get $t0
+    i32.const 1
+    i32.store $heap offset=424
+    local.get $t0
+    i32.const 1
+    i32.store $heap offset=428
+    local.get $t0
+    i32.const 1
+    i32.store $heap offset=432
+    local.get $t0
+    i32.const 1
+    i32.store $heap offset=436
+    local.get $t0
+    i32.const 1
+    i32.store $heap offset=440
+    local.get $t0
+    i32.const 1
+    i32.store $heap offset=444
+    local.get $t0
+    i32.const 1
+    i32.store $heap offset=448
+    local.get $t0
+    i32.const 1
+    i32.store $heap offset=452
+    local.get $t0
+    i32.const 1
+    i32.store $heap offset=456
+    local.get $t0
+    i32.const 1
+    i32.store $heap offset=460
+    local.get $t0
+    i32.const 1
+    i32.store $heap offset=464
+    local.get $t0
+    i32.const 1
+    i32.store $heap offset=468
+    local.get $t0
+    i32.const 1
+    i32.store $heap offset=472
+    local.get $t0
+    i32.const 1
+    i32.store $heap offset=476
+    local.get $t0
+    i32.const 1
+    i32.store $heap offset=480
+    local.get $t0
+    i32.const 1
+    i32.store $heap offset=484
+    local.get $t0
+    i32.const 1
+    i32.store $heap offset=488
+    local.get $t0
+    i32.const 1
+    i32.store $heap offset=492
+    local.get $t0
+    i32.const 1
+    i32.store $heap offset=496
+    local.get $t0
+    i32.const 1
+    i32.store $heap offset=500
+    local.get $t0
+    i32.const 1
+    i32.store $heap offset=504
+    local.get $t0
+    i32.const 1
+    i32.store $heap offset=508
+    local.get $t0
+    i32.const 1
+    i32.store $heap offset=512
+    local.get $t0
+    i32.const 1
+    i32.store $heap offset=516
+    local.get $t0
+    i32.const 1
+    i32.store $heap offset=520
+    local.get $t0
+    i32.const 1
+    i32.store $heap offset=524
+    local.get $t0
+    i32.const 1
+    i32.store $heap offset=528
+    local.get $t0
+    i32.const 1
+    i32.store $heap offset=532
+    local.get $t0
+    i32.const 1
+    i32.store $heap offset=536
+    local.get $t0
+    i32.const 1
+    i32.store $heap offset=540
+    local.get $t0
+    i32.const 1
+    i32.store $heap offset=544
+    local.get $t0
+    i32.const 1
+    i32.store $heap offset=548
+    local.get $t0
+    i32.const 1
+    i32.store $heap offset=552
+    local.get $t0
+    i32.const 1
+    i32.store $heap offset=556
+    local.get $t0
+    i32.const 1
+    i32.store $heap offset=560
+    local.get $t0
+    i32.const 1
+    i32.store $heap offset=564
+    local.get $t0
+    i32.const 1
+    i32.store $heap offset=568
+    local.get $t0
+    i32.const 1
+    i32.store $heap offset=572
+    local.get $t0
+    i32.const 1
+    i32.store $heap offset=576
+    local.get $t0
+    i32.const 1
+    i32.store $heap offset=580
+    local.get $t0
+    i32.const 1
+    i32.store $heap offset=584
+    local.get $t0
+    i32.const 1
+    i32.store $heap offset=588
+    local.get $t0
+    i32.const 1
+    i32.store $heap offset=592
+    local.get $t0
+    i32.const 1
+    i32.store $heap offset=596
+    local.get $t0
+    i32.const 1
+    i32.store $heap offset=600
+    local.get $t0
+    i32.const 1
+    i32.store $heap offset=604
+    local.get $t0
+    i32.const 1
+    i32.store $heap offset=608
+    local.get $t0
+    i32.const 1
+    i32.store $heap offset=612
+    local.get $t0
+    i32.const 1
+    i32.store $heap offset=616
+    local.get $t0
+    i32.const 1
+    i32.store $heap offset=620
+    local.get $t0
+    i32.const 1
+    i32.store $heap offset=624
+    local.get $t0
+    i32.const 1
+    i32.store $heap offset=628
+    local.get $t0
+    i32.const 1
+    i32.store $heap offset=632
+    local.get $t0
+    i32.const 1
+    i32.store $heap offset=636
+    local.get $t0
+    i32.const 1
+    i32.store $heap offset=640
+    local.get $t0
+    i32.const 1
+    i32.store $heap offset=644
+    local.get $t0
+    i32.const 1
+    i32.store $heap offset=648
+    local.get $t0
+    i32.const 1
+    i32.store $heap offset=652
+    local.get $t0
+    i32.const 1
+    i32.store $heap offset=656
+    local.get $t0
+    i32.const 1
+    i32.store $heap offset=660
+    local.get $t0
+    i32.const 1
+    i32.store $heap offset=664
+    local.get $t0
+    i32.const 1
+    i32.store $heap offset=668
+    local.get $t0
+    i32.const 1
+    i32.store $heap offset=672
+    local.get $t0
+    i32.const 1
+    i32.store $heap offset=676
+    local.get $t0
+    i32.const 1
+    i32.store $heap offset=680
+    local.get $t0
+    i32.const 1
+    i32.store $heap offset=684
+    local.get $t0
     i32.const 8
     i32.add
     call $"impl Deserialize for Leaf.deserialize[std.encoding.json.JsonReader]"
     local.get $t0
-    i32.load $heap offset=40
-    local.get $t0
-    i32.load $heap offset=92
-    local.get $t0
-    i32.load $heap offset=96
-    local.get $t0
-    i32.load $heap offset=100
-    local.get $t0
-    i32.load $heap offset=8
-    local.get $t0
-    i32.load8_u $heap offset=16
-    local.get $t0
-    i32.load $heap offset=16
-    local.get $t0
-    i64.load $heap offset=16
-    local.get $t0
-    f64.load $heap offset=16
-    local.get $t0
-    i32.load $heap offset=20
-    local.get $t0
-    i32.load8_u $heap offset=112
-    local.get $t0
-    i32.load $heap offset=104
-    local.get $t0
-    i32.load $heap offset=44
-    local.get $t0
-    i32.load $heap offset=48
-    local.get $t0
-    i32.load $heap offset=108
-    local.get $t0
-    i32.load $heap offset=52
-    local.get $t0
-    i32.load $heap offset=56
-    local.get $t0
-    i32.load $heap offset=60
-    local.get $t0
-    i32.load $heap offset=64
-    local.get $t0
-    i32.load $heap offset=68
-    local.get $t0
-    i32.load $heap offset=72
-    local.get $t0
-    i32.load $heap offset=76
-    local.get $t0
-    i32.load $heap offset=80
-    local.get $t0
-    i32.load $heap offset=84
-    local.get $t0
-    i32.load $heap offset=24
-    local.get $t0
-    i32.load $heap offset=28
-    local.get $t0
-    i32.load $heap offset=32
-    local.get $t0
-    i32.load $heap offset=36
-    local.get $t0
-    i32.load $heap offset=88
-    local.get $t0
-    i32.load8_u $heap offset=113
-    local.get $t0
-    i32.load8_u $heap offset=114
+    i32.const 8
+    i32.add
     call $"release_value[std.encoding.json.JsonReader]"
     local.get $t0
-    i32.const 120
+    i32.const 688
     i32.add
     global.set $stack
   )

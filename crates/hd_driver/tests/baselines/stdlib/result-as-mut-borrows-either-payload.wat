@@ -6,14 +6,14 @@
     ;; 12 |     value.as_mut()
     block
       local.get $value
-      call $"impl[T < ?Copy, E < ?Copy] Result[T, E].as_mut[Item, Item]"
+      call $"impl[T, E] Result[T, E].as_mut[Item, Item]"
       local.set $value
       local.set $t0
     end
     local.get $t0
     local.get $value
   )
-  (func $"impl[T < ?Copy, E < ?Copy] Result[T, E].as_mut[Item, Item]" (param $t0 i32) (result i32 i32) (local $t2 i32) (local $t1 i32)
+  (func $"impl[T, E] Result[T, E].as_mut[Item, Item]" (param $t0 i32) (result i32 i32) (local $t2 i32) (local $t1 i32)
     block
       block
         block
@@ -67,14 +67,14 @@
     ;; 12 |     value.as_mut()
     block
       local.get $value
-      call $"impl[T < ?Copy, E < ?Copy] Result[T, E].as_mut[Item, Item]"
+      call $"impl[T, E] Result[T, E].as_mut[Item, Item]"
       local.set $value
       local.set $t0
     end
     local.get $t0
     local.get $value
   )
-  (func $"impl[T < ?Copy, E < ?Copy] Result[T, E].as_mut[Item, Item]" (param $t0 i32) (result i32 i32) (local $t2 i32) (local $t1 i32)
+  (func $"impl[T, E] Result[T, E].as_mut[Item, Item]" (param $t0 i32) (result i32 i32) (local $t2 i32) (local $t1 i32)
     block
       block
         block
@@ -127,9 +127,9 @@
   (func $view (param $value i32) (result i32 i32)
     ;; 12 |     value.as_mut()
     local.get $value
-    return_call $"impl[T < ?Copy, E < ?Copy] Result[T, E].as_mut[Item, Item]"
+    return_call $"impl[T, E] Result[T, E].as_mut[Item, Item]"
   )
-  (func $"impl[T < ?Copy, E < ?Copy] Result[T, E].as_mut[Item, Item]" (param $t0 i32) (result i32 i32) (local $t1 i32)
+  (func $"impl[T, E] Result[T, E].as_mut[Item, Item]" (param $t0 i32) (result i32 i32) (local $t1 i32)
     block
       block
     ;; (no span)
@@ -167,9 +167,9 @@
   (func $view (param $value i32) (result i32 i32)
     ;; 12 |     value.as_mut()
     local.get $value
-    return_call $"impl[T < ?Copy, E < ?Copy] Result[T, E].as_mut[Item, Item]"
+    return_call $"impl[T, E] Result[T, E].as_mut[Item, Item]"
   )
-  (func $"impl[T < ?Copy, E < ?Copy] Result[T, E].as_mut[Item, Item]" (param $t0 i32) (result i32 i32) (local $t1 i32)
+  (func $"impl[T, E] Result[T, E].as_mut[Item, Item]" (param $t0 i32) (result i32 i32) (local $t1 i32)
     block
       block
     ;; (no span)

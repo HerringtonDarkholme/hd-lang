@@ -2,34 +2,33 @@
 # @dump: own
 # A tuple inside a variant: the payload moves out of the matched
 # temporary, and each part out of the payload; no read copies the parcel.
-use std.collections.UniqMap
 
 struct Parcel:
     label: string
 
 impl !Copy for Parcel
 
-fn drain(parcels: UniqMap[string, Parcel]) -> usize:
+fn drain(parcels: Map[string, Parcel]) -> usize:
     let n: usize = 0
 > app/main/drain
->   local $0 parcels: UniqMap[string, Parcel] [param read]
+>   local $0 parcels: Map[string, Parcel] [param read]
 >   local $1 n: usize [read assigned mutated]
->   local $2 $ref: UniqMapIntoIter[string, Parcel] [read assigned captured captured-assigned]
->   local $3 $iter: &mut UniqMapIntoIter[string, Parcel] [assigned]
+>   local $2 $ref: MapIntoIter[string, Parcel] [read assigned captured captured-assigned]
+>   local $3 $iter: &mut MapIntoIter[string, Parcel] [assigned]
 >   local $4 key: string [read assigned captured]
 >   local $5 parcel: Parcel [read assigned captured]
 >   %0 = Store [$1] 0:usize : ()
 >   %4 = Box #2 #0 : ()
 >   %49 = Block %48 : usize
     for (key, parcel) in parcels:
->   %1 = Read move [$0] : UniqMap[string, Parcel]
+>   %1 = Read move [$0] : Map[string, Parcel]
 >   %2 = Intrinsic Empty [] : ()
->   %3 = Call std/iter/Iterable.into_iter for UniqMap[string, Parcel] [(string, Parcel)] via Impl (%1) : UniqMapIntoIter[string, Parcel]
+>   %3 = Call std/iter/Iterable.into_iter for Map[string, Parcel] [(string, Parcel)] via Impl (%1) : MapIntoIter[string, Parcel]
 >   %5 = Store [$2] %3 : ()
->   %6 = Ref mut local frame [$2] : &mut UniqMapIntoIter[string, Parcel]
+>   %6 = Ref mut local frame [$2] : &mut MapIntoIter[string, Parcel]
 >   %7 = Store [$3] %6 : ()
->   %8 = Read borrow [$3] : &mut UniqMapIntoIter[string, Parcel]
->   %9 = Call std/iter/Iterator.next for UniqMapIntoIter[string, Parcel] [(string, Parcel)] via Impl (%8) : (string, Parcel)?
+>   %8 = Read borrow [$3] : &mut MapIntoIter[string, Parcel]
+>   %9 = Call std/iter/Iterator.next for MapIntoIter[string, Parcel] [(string, Parcel)] via Impl (%8) : (string, Parcel)?
 >   %10 = Box #4 #256 : ()
 >   %11 = Box #5 #256 : ()
 >   %22 = Block - : ()

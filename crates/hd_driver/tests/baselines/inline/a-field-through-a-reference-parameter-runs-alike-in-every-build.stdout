@@ -7,7 +7,7 @@ exit: 3
 4.0 [4.0, 4.0]
 [1.0, 1.0] [2.0, 2.0]
 -- stderr
-panic: borrow-conflict: a `app.main.Bag` a live reference borrows was written through another `*T`
+panic: borrow-conflict: a `app.main.Bag` a live reference borrows was read through another `*T`
 == @build: checked
 exit: 3
 -- stdout
@@ -16,7 +16,7 @@ exit: 3
 4.0 [4.0, 4.0]
 [1.0, 1.0] [2.0, 2.0]
 -- stderr
-panic: borrow-conflict: a `app.main.Bag` a live reference borrows was written through another `*T`
+panic: borrow-conflict: a `app.main.Bag` a live reference borrows was read through another `*T`
 == @build: release
 exit: 3
 -- stdout
@@ -25,7 +25,7 @@ exit: 3
 4.0 [4.0, 4.0]
 [1.0, 1.0] [2.0, 2.0]
 -- stderr
-panic: borrow-conflict: a `app.main.Bag` a live reference borrows was written through another `*T`
+panic: borrow-conflict: a `app.main.Bag` a live reference borrows was read through another `*T`
 == @build: release checked
 exit: 3
 -- stdout
@@ -34,4 +34,4 @@ exit: 3
 4.0 [4.0, 4.0]
 [1.0, 1.0] [2.0, 2.0]
 -- stderr
-panic: borrow-conflict: a `app.main.Bag` a live reference borrows was written through another `*T`
+panic: borrow-conflict: a `app.main.Bag` a live reference borrows was read through another `*T`

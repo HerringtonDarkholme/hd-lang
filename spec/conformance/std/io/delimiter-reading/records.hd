@@ -11,7 +11,7 @@ impl Read for Script:
     fn read!(&mut self, max: usize) -> Result[List[u8], IoError]:
         if max == 0 || self.at == self.steps.len():
             return .Ok([])
-        step := self.steps[self.at]
+        step := self.steps[self.at].clone()
         self.at += 1
         step
 
@@ -112,15 +112,15 @@ tests:
         let mut split = BufReader::with_capacity(2, source).split(44)
         assert(requests.is_empty())
         assert_equal(split.next!(), .Some(.Ok("a".to_utf8())))
-        assert_equal(*requests, [2])
+        assert_equal(&*requests, &[2])
 
     it("growing a delimiter-free record tenfold grows refill work proportionally"):
         for size in [100, 1000]:
             let requests: *mut List[usize] = box([])
             bytes := "x".repeat(size).to_utf8()
-            source := Counted { source: Cursor::new(bytes), requests }
+            source := Counted { source: Cursor::new(bytes.clone()), requests }
             let mut reader = BufReader::with_capacity(7, source)
             assert_equal(reader.read_until!(255), .Ok(bytes))
             assert_equal(requests.len(), (size + 6) / 7 + 1)
-            for request in *requests:
-                assert_equal(request, 7)
+            for request in &*requests:
+                assert_equal(*request, 7)

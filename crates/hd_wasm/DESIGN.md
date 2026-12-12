@@ -816,8 +816,6 @@ shims of the parts that have their own. A heap object's release glue
   TIR does not have, runs its cancel block (`Body::cancel`: the
   `Release` of each value it holds, then the cleanup suites around the
   point and a cancelled `Return`) in its cancellation branch.
-- **Uniqueness checks.** `IsUnique` emits nothing: no list or map is
-  shared, so no change copies one (§23.17).
 - **Moves of parts, taking references, borrows.** A `move` read of a
   part takes the part laid out in its root's locals (`Em::part_slots`:
   struct, tuple and newtype fields and enum payload fields), whose locals

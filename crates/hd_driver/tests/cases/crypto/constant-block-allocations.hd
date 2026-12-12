@@ -11,7 +11,7 @@ fn gcm_allocations(blocks: usize) -> (usize, usize, u8):
     nonce := [for _ in 0..12 => u8(0)]
     input := [for _ in 0..blocks * 16 => u8(7)]
     before_seal := allocated()
-    sealed := mode.seal(nonce, input, [])
+    sealed := mode.seal(nonce.clone(), input, [])
     seals := allocated() - before_seal
     before_open := allocated()
     opened := mode.open(nonce, sealed, []).unwrap()

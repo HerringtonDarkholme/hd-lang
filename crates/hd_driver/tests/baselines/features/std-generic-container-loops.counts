@@ -15,12 +15,6 @@ impl[T < Copy & Ord] Queue[T]:
 
     pub fn add(&mut self, value: T) -> void:
         self.items.push(value)
-> app/main/impl[T < Copy & Ord] Queue[T].add
->   unique List[(i64, usize)] (may be shared)
-> app/main/impl[T < Copy & Ord] Queue[T].add
->   unique List[string] (may be shared)
-> app/main/impl[T < Copy & Ord] Queue[T].add
->   unique List[i64] (may be shared)
 
     pub fn settle(&mut self, start: usize, value: T) -> void:
         size := self.items.len()
@@ -37,60 +31,36 @@ impl[T < Copy & Ord] Queue[T]:
                 _ => break
             self.items[parent] = self.items[larger]
 > app/main/impl[T < Copy & Ord] Queue[T].settle
->   unique List[(i64, usize)] (may be shared)
-> app/main/impl[T < Copy & Ord] Queue[T].settle
->   unique List[i64] (may be shared)
-> app/main/impl[T < Copy & Ord] Queue[T].settle
 >   retain string (stored)
->   unique List[string] (may be shared)
->   release string (overwritten)
+>   release string (last use)
             parent = larger
         self.items[parent] = value
->   unique List[(i64, usize)] (may be shared)
->   unique List[i64] (may be shared)
->   unique List[string] (may be shared)
->   release string (overwritten)
+>   release string (last use)
 
 pub fn numbers(a: i64, b: i64, c: i64) -> i64:
     let mut q = Queue::[i64].new()
     q.add(a)
     q.add(b)
     q.add(c)
-    saved := q
-> app/main/numbers
->   retain app.main.Queue[i64] (second owner)
+    saved := q.items.clone()
     q.settle(0, c)
-    q.items[0] + saved.items[0]
->   release app.main.Queue[i64] (last use)
->   release app.main.Queue[i64] (last use)
+    q.items[0] + saved[0]
 
 pub fn names(a: string, b: string) -> usize:
     let mut q = Queue::[string].new()
     q.add(a)
     q.add(b)
-    saved := q
-> app/main/names
->   retain app.main.Queue[string] (second owner)
+    saved := q.items.clone()
     q.settle(0, "z")
-    q.items[0].len() + saved.items[0].len()
->   retain string (conservative: copy read)
->   release app.main.Queue[string] (last use)
->   release string (last use)
->   retain string (conservative: copy read)
->   release app.main.Queue[string] (last use)
->   release string (last use)
+    q.items[0].len() + saved[0].len()
 
 pub fn pairs(a: i64, b: i64) -> i64:
     let mut q = Queue::[(i64, usize)].new()
     q.add((a, 0))
     q.add((b, 1))
-    saved := q
-> app/main/pairs
->   retain app.main.Queue[(i64, usize)] (second owner)
+    saved := q.items.clone()
     q.settle(0, (a, 2))
-    q.items[0]._0 + saved.items[0]._0
->   release app.main.Queue[(i64, usize)] (last use)
->   release app.main.Queue[(i64, usize)] (last use)
+    q.items[0]._0 + saved[0]._0
 
 # expected: the eager shared element argument checks larger before the copy;
 # release reuses that same bound for the following element copy in each instance.

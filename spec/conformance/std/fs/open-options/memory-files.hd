@@ -34,7 +34,7 @@ tests:
         fs.write_text!(Path("f"), "abc").unwrap()
         $.with(FsWrite=fs):
             using! file = OpenOptions::new().read(true).write(true).open!(Path("f")).unwrap()
-            let mut snapshot = *fs
+            let mut snapshot = (*fs).clone()
             fs.append_text!(Path("f"), "d").unwrap()
             assert_equal(file.read_at!(0, 8), .Ok([97u8, 98, 99, 100]))
             assert_equal(snapshot.read_text!(Path("f")), .Ok("abc"))
@@ -90,7 +90,7 @@ tests:
     it("restoring a snapshot detaches old handles from the restored namespace"):
         fs := MemoryFs::new()
         fs.write_text!(Path("f"), "abc").unwrap()
-        original := *fs
+        original := (*fs).clone()
         $.with(FsWrite=fs):
             using! old = OpenOptions::new().read(true).write(true).open!(Path("f")).unwrap()
             old.write!([88]).unwrap()

@@ -35,7 +35,6 @@ fn deferred(key: string, log: &mut List[string]) -> usize:
 > app/main/deferred
 >   release std.task.BlockOn[string] (last use)
     log.push("constructed")
->   unique List[string] (may be shared)
     match block_on(pending):
 >   release Suspend[string] (last use)
         .Completed(value) => value.len()

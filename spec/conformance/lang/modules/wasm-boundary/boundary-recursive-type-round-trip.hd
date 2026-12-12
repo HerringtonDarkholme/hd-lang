@@ -29,7 +29,7 @@ fn leaves(t: &Token) -> i32:
         Token.Node(kids) =>
             let total = +0
             for k in kids:
-                total += leaves(&k)
+                total += leaves(k)
             total
 
 pub fn main() -> void $ Vault:

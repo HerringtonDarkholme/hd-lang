@@ -3,18 +3,18 @@
 # @build: release
 # expected: open nested parts keep a copy when an unknown payload may own a Drop hook.
 
-struct Inner[T < ?Copy]:
+struct Inner[T]:
     payload: T
     label: string
 
-impl[T < ?Copy] !Copy for Inner[T]
+impl[T] !Copy for Inner[T]
 
-struct Outer[T < ?Copy]:
+struct Outer[T]:
     inner: Inner[T]
 
-impl[T < ?Copy] !Copy for Outer[T]
+impl[T] !Copy for Outer[T]
 
-fn label[T < ?Copy](value: Outer[T]) -> string:
+fn label[T](value: Outer[T]) -> string:
 > app/main/label
 >   local $0 value: Outer[T] [param read]
 >   %0 = Retain %4 Entry local $0 #0 : ()
@@ -26,13 +26,13 @@ fn label[T < ?Copy](value: Outer[T]) -> string:
 >   exit sub 0 drops [$0]
 >   summary kept [$0]
 
-enum Choice[T < ?Copy]:
+enum Choice[T]:
     Payload(value: T, label: string)
     Empty
 
-impl[T < ?Copy] !Copy for Choice[T]
+impl[T] !Copy for Choice[T]
 
-fn enum_label[T < ?Copy](value: Choice[T]) -> string:
+fn enum_label[T](value: Choice[T]) -> string:
     match value:
 > app/main/enum_label
 >   local $0 value: Choice[T] [param read]

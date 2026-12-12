@@ -397,7 +397,6 @@ fn closure_spec(
             | Tag::Store
             | Tag::Ref
             | Tag::Drop
-            | Tag::IsUnique
             | Tag::FlagSet
             | Tag::FlagClear
             | Tag::Box
@@ -420,7 +419,6 @@ fn closure_spec(
             | Tag::LoanEnd
             | Tag::Retain
             | Tag::Release
-            | Tag::MakeUnique
             | Tag::LoanBegin
             | Tag::LoanClose
             | Tag::OwnLoans

@@ -70,7 +70,7 @@ fn reading_params(b: &Body, candidates: u64, through: bool) -> u64 {
         let tag = b.tags[i];
         if !matches!(
             tag,
-            Tag::Read | Tag::Store | Tag::Ref | Tag::Drop | Tag::LoanEnd | Tag::IsUnique
+            Tag::Read | Tag::Store | Tag::Ref | Tag::Drop | Tag::LoanEnd
         ) {
             continue;
         }
@@ -160,7 +160,7 @@ impl Lending {
         );
         let n = b.local_ty.len();
         let root = |i: usize| match b.tags[i] {
-            Tag::Read | Tag::Store | Tag::Ref | Tag::Drop | Tag::LoanEnd | Tag::IsUnique => {
+            Tag::Read | Tag::Store | Tag::Ref | Tag::Drop | Tag::LoanEnd => {
                 match b.view(b.data[i][0]).root {
                     Root::Local(l) => Some(l as usize).filter(|&l| l < n),
                     _ => None,
@@ -302,7 +302,7 @@ impl ReadThroughUses {
         let tag = b.tags[at];
         if matches!(
             tag,
-            Tag::Read | Tag::Store | Tag::Ref | Tag::Drop | Tag::LoanEnd | Tag::IsUnique
+            Tag::Read | Tag::Store | Tag::Ref | Tag::Drop | Tag::LoanEnd
         ) {
             let word = b.data[at][0];
             let place = b.view(word);
@@ -481,8 +481,6 @@ pub fn promotable_ref(b: &Body, i: usize, user: usize) -> bool {
 enum Steps {
     /// Fields and variant payloads only: a part of the local.
     InPlace,
-    /// Elements too: a part of a list the local holds.
-    Elements,
     /// A dereference too: a part of what a reference refers to.
     Deref,
 }
@@ -612,8 +610,6 @@ fn lent_ref_with(
     }
     let steps = p.steps(b).fold(Steps::InPlace, |s, step| match step {
         Proj::Field(_) | Proj::Variant(_) => s,
-        Proj::Elem(_) if s == Steps::InPlace => Steps::Elements,
-        Proj::Elem(_) => s,
         Proj::Deref => Steps::Deref,
     });
     let addressed = |j: usize| {
@@ -686,7 +682,6 @@ pub fn inline_args(
             match lent_ref_with(b, i, call, Some(facts), false) {
                 Some(Steps::InPlace) => true,
                 Some(_) if relaxed & 1 << k == 0 => false,
-                Some(Steps::Elements) => true,
                 Some(Steps::Deref) => !copy_writes && !effects.in_range(i + 1..call, may_write),
                 None => false,
             }

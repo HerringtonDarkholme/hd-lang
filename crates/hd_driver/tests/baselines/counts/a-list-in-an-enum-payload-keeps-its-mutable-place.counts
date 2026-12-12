@@ -13,17 +13,15 @@ fn replace(value: &mut (Bucket?)) -> void:
     match value:
         .Some(bucket) => (*bucket).items[0] = "changed"
 > app/main/replace
->   unique List[string] (may be shared)
->   release string (overwritten)
+>   release string (last use)
         .None => pass
 
 pub fn main() -> void $ Console:
     let mut value: Bucket? = .Some(Bucket { items: ["original"] })
-> app/main/main
->   release app.main.Bucket? (last use)
     replace(&mut value)
     match &value:
         .Some(bucket) => println(bucket.items[0])
+> app/main/main
 >   retain string (stored)
         .None => println("missing")
 == @build: checked
@@ -40,17 +38,15 @@ fn replace(value: &mut (Bucket?)) -> void:
     match value:
         .Some(bucket) => (*bucket).items[0] = "changed"
 > app/main/replace
->   unique List[string] (may be shared)
->   release string (overwritten)
+>   release string (last use)
         .None => pass
 
 pub fn main() -> void $ Console:
     let mut value: Bucket? = .Some(Bucket { items: ["original"] })
-> app/main/main
->   release app.main.Bucket? (last use)
     replace(&mut value)
     match &value:
         .Some(bucket) => println(bucket.items[0])
+> app/main/main
 >   retain string (stored)
         .None => println("missing")
 == @build: release
@@ -67,17 +63,14 @@ fn replace(value: &mut (Bucket?)) -> void:
     match value:
         .Some(bucket) => (*bucket).items[0] = "changed"
 > app/main/replace
->   unique List[string] (may be shared)
->   release string (overwritten)
+>   release string (last use)
         .None => pass
 
 pub fn main() -> void $ Console:
     let mut value: Bucket? = .Some(Bucket { items: ["original"] })
-> app/main/main
->   release app.main.Bucket? (last use)
     replace(&mut value)
->   unique List[string] (may be shared)
->   release string (overwritten)
+> app/main/main
+>   release string (last use)
     match &value:
 >   release string (last use)
         .Some(bucket) => println(bucket.items[0])
@@ -97,17 +90,14 @@ fn replace(value: &mut (Bucket?)) -> void:
     match value:
         .Some(bucket) => (*bucket).items[0] = "changed"
 > app/main/replace
->   unique List[string] (may be shared)
->   release string (overwritten)
+>   release string (last use)
         .None => pass
 
 pub fn main() -> void $ Console:
     let mut value: Bucket? = .Some(Bucket { items: ["original"] })
-> app/main/main
->   release app.main.Bucket? (last use)
     replace(&mut value)
->   unique List[string] (may be shared)
->   release string (overwritten)
+> app/main/main
+>   release string (last use)
     match &value:
 >   release string (last use)
         .Some(bucket) => println(bucket.items[0])

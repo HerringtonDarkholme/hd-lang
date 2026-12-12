@@ -311,7 +311,6 @@ mod tests {
         let helpers = [
             Helper::ReleaseRef,
             Helper::ReleaseKnown,
-            Helper::ReleaseFresh,
             Helper::CycleRelease,
             Helper::DropParts {
                 leaves: vec![leaf],

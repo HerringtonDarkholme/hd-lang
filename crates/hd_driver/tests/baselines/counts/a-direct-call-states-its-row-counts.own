@@ -55,7 +55,7 @@ fn later![$ R](callback: fn() -> i32 $ R) -> i32 $ R:
 >   exit sub 0 drops [$0]
 >   summary none
 >   cancel %9 releases [%2147483648 %4294967295]
->   cancel %17 releases [%16 %21]
+>   cancel %17 releases [%4 %21]
 
 fn ordinary(callback: fn() -> i32 $ Tag) -> i32 $ Tag:
     forward(callback)
@@ -114,7 +114,7 @@ fn awaited!(callback: fn() -> i32 $ Tag) -> i32 $ Tag:
 >   exit sub 0 drops [$0]
 >   summary none
 >   cancel %8 releases [%4294967295]
->   cancel %12 releases [%16 %15]
+>   cancel %12 releases [%4 %15]
 
 fn empty(callback: fn() -> i32) -> i32:
     forward(callback)

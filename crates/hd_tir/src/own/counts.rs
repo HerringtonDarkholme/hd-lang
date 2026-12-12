@@ -146,7 +146,7 @@ pub(crate) fn verify(b: &Body, cx: &dyn OwnCx, topo: &Topology, mut err: impl Fn
     index.sort_stable_by_key(|&(key, _)| key);
     let mut seen = vec![0; expected.len()];
     for i in 0..b.len() {
-        if !matches!(b.tags[i], Tag::Retain | Tag::Release | Tag::MakeUnique) {
+        if !matches!(b.tags[i], Tag::Retain | Tag::Release) {
             continue;
         }
         let Some(info) = Info::read(b, i) else {

@@ -10,11 +10,13 @@ struct Rec:
 
 fn read_field(r: Rec) -> usize:
     r.name.len() + r.tags.len()
+> app/main/read_field
+>   release app.main.Rec [name.0] (last use)
 
 fn take_field(r: Rec) -> string:
     r.name
 > app/main/take_field
->   release app.main.Rec [name.0, tags] (last use)
+>   release std.collections.list.List[string] (last use)
 
 fn write_field(r: Rec, n: string) -> Rec:
     let mut s = r

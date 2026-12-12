@@ -2,16 +2,73 @@
 == @build: dev
 (module
   (import "fixture" "rt:panic" (func $rt:panic))
+  (import "fixture" "main#1" (func $main#1 (param i32 i32 i32) (result i32)))
   (import "fixture" "rt:new/class-1" (func $rt:new/class-1 (param i32 i32) (result i32)))
   (import "fixture" "rt:retain_fields" (func $rt:retain_fields (param i32)))
   (import "fixture" "apply[forward#closure1]" (func $"apply[forward#closure1]" (param i32) (result i32)))
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
-  (import "fixture" "main#1" (func $main#1 (param i32 i32 i32) (result i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
+  (func $"forward#1[main#closure1]" (param $env i32) (param $value i32) (param $t0 i32) (param $ctx i32) (result i32) (local $t1 i32)
+    ;; 19 |     apply(fn(value: &i32, _present: &mut bool) -> bool: predicate(value))
+    global.get $stack
+    global.get $stack_limit
+    i32.sub
+    i32.const 16
+    i32.lt_u
+    if
+      call $rt:panic
+      unreachable
+    end
+    global.get $stack
+    i32.const 16
+    i32.sub
+    local.tee $t0
+    global.set $stack
+    local.get $env
+    i32.load $heap offset=4
+    local.set $env
+    block
+      local.get $env
+      i32.load $heap offset=4
+      local.set $ctx
+      local.get $env
+      i32.load $heap
+      local.set $t1
+      local.get $value
+      local.set $ctx
+      i32.const 0
+      local.set $value
+      local.get $env
+      i32.load $heap offset=4
+      local.set $value
+      local.get $env
+      i32.load $heap
+      local.set $env
+      local.get $t0
+      i32.const 8
+      i32.add
+      local.set $value
+      local.get $value
+      local.get $env
+      i32.store $heap offset=4
+      local.get $value
+      local.get $ctx
+      i32.const 0
+      call $main#1
+      local.set $env
+      i32.const 0
+      local.set $ctx
+    end
+    local.get $env
+    local.get $t0
+    i32.const 16
+    i32.add
+    global.set $stack
+  )
   (func $"forward[main#closure1]" (param $t1 i32) (param $t2 i32) (result i32) (local $predicate i32) (local $t0 i32)
-    ;; 20 |     apply(fn(value: &i32, _present: &mut bool) -> bool: predicate(value))
+    ;; 19 |     apply(fn(value: &i32, _present: &mut bool) -> bool: predicate(value))
     global.get $stack
     global.get $stack_limit
     i32.sub
@@ -45,7 +102,7 @@
       call $rt:new/class-1
       local.set $t1
       local.get $t1
-      i32.const 5
+      i32.const 8
       i32.store $heap
       local.get $t1
       local.get $predicate
@@ -86,8 +143,20 @@
     i32.add
     global.set $stack
   )
-  (func $"forward#1[main#closure1]" (param $env i32) (param $value i32) (param $t0 i32) (param $ctx i32) (result i32)
-    ;; 20 |     apply(fn(value: &i32, _present: &mut bool) -> bool: predicate(value))
+)
+== @build: checked
+(module
+  (import "fixture" "rt:panic" (func $rt:panic))
+  (import "fixture" "main#1" (func $main#1 (param i32 i32 i32) (result i32)))
+  (import "fixture" "rt:new" (func $rt:new (param i32 i32) (result i32)))
+  (import "fixture" "rt:retain_fields" (func $rt:retain_fields (param i32)))
+  (import "fixture" "apply[forward#closure1]" (func $"apply[forward#closure1]" (param i32) (result i32)))
+  (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
+  (import "fixture" "stack" (global $stack (mut i32)))
+  (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
+  (import "fixture" "heap" (memory $heap 129))
+  (func $"forward#1[main#closure1]" (param $env i32) (param $value i32) (param $t0 i32) (param $ctx i32) (result i32) (local $t1 i32)
+    ;; 19 |     apply(fn(value: &i32, _present: &mut bool) -> bool: predicate(value))
     global.get $stack
     global.get $stack_limit
     i32.sub
@@ -111,11 +180,17 @@
       local.set $ctx
       local.get $env
       i32.load $heap
-      local.set $env
+      local.set $t1
       local.get $value
       local.set $ctx
       i32.const 0
       local.set $value
+      local.get $env
+      i32.load $heap offset=4
+      local.set $value
+      local.get $env
+      i32.load $heap
+      local.set $env
       local.get $t0
       i32.const 8
       i32.add
@@ -137,20 +212,8 @@
     i32.add
     global.set $stack
   )
-)
-== @build: checked
-(module
-  (import "fixture" "rt:panic" (func $rt:panic))
-  (import "fixture" "rt:new" (func $rt:new (param i32 i32) (result i32)))
-  (import "fixture" "rt:retain_fields" (func $rt:retain_fields (param i32)))
-  (import "fixture" "apply[forward#closure1]" (func $"apply[forward#closure1]" (param i32) (result i32)))
-  (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
-  (import "fixture" "main#1" (func $main#1 (param i32 i32 i32) (result i32)))
-  (import "fixture" "stack" (global $stack (mut i32)))
-  (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
-  (import "fixture" "heap" (memory $heap 129))
   (func $"forward[main#closure1]" (param $t1 i32) (param $t2 i32) (result i32) (local $predicate i32) (local $t0 i32)
-    ;; 20 |     apply(fn(value: &i32, _present: &mut bool) -> bool: predicate(value))
+    ;; 19 |     apply(fn(value: &i32, _present: &mut bool) -> bool: predicate(value))
     global.get $stack
     global.get $stack_limit
     i32.sub
@@ -184,7 +247,7 @@
       call $rt:new
       local.set $t1
       local.get $t1
-      i32.const 5
+      i32.const 7
       i32.store $heap
       local.get $t1
       local.get $predicate
@@ -225,8 +288,21 @@
     i32.add
     global.set $stack
   )
+)
+== @build: release
+(module
+  (import "fixture" "rt:panic" (func $rt:panic))
+  (import "fixture" "main#1" (func $main#1 (param i32 i32 i32) (result i32)))
+  (import "fixture" "rt:new/class-1" (func $rt:new/class-1 (param i32 i32) (result i32)))
+  (import "fixture" "rt:retain_fields" (func $rt:retain_fields (param i32)))
+  (import "fixture" "apply[forward#closure1]" (func $"apply[forward#closure1]" (param i32) (result i32)))
+  (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
+  (import "fixture" "stack" (global $stack (mut i32)))
+  (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
+  (import "fixture" "tracing" (global $tracing (mut i32)))
+  (import "fixture" "heap" (memory $heap 129))
   (func $"forward#1[main#closure1]" (param $env i32) (param $value i32) (param $t0 i32) (param $ctx i32) (result i32)
-    ;; 20 |     apply(fn(value: &i32, _present: &mut bool) -> bool: predicate(value))
+    ;; 19 |     apply(fn(value: &i32, _present: &mut bool) -> bool: predicate(value))
     global.get $stack
     global.get $stack_limit
     i32.sub
@@ -241,56 +317,24 @@
     i32.sub
     local.tee $t0
     global.set $stack
+    local.get $t0
     local.get $env
     i32.load $heap offset=4
-    local.set $env
-    block
-      local.get $env
-      i32.load $heap offset=4
-      local.set $ctx
-      local.get $env
-      i32.load $heap
-      local.set $env
-      local.get $value
-      local.set $ctx
-      i32.const 0
-      local.set $value
-      local.get $t0
-      i32.const 8
-      i32.add
-      local.set $value
-      local.get $value
-      local.get $env
-      i32.store $heap offset=4
-      local.get $value
-      local.get $ctx
-      i32.const 0
-      call $main#1
-      local.set $env
-      i32.const 0
-      local.set $ctx
-    end
-    local.get $env
+    i32.load $heap
+    i32.store $heap offset=12
+    local.get $t0
+    i32.const 8
+    i32.add
+    local.get $value
+    i32.const 0
+    call $main#1
     local.get $t0
     i32.const 16
     i32.add
     global.set $stack
   )
-)
-== @build: release
-(module
-  (import "fixture" "rt:panic" (func $rt:panic))
-  (import "fixture" "rt:new/class-1" (func $rt:new/class-1 (param i32 i32) (result i32)))
-  (import "fixture" "rt:retain_fields" (func $rt:retain_fields (param i32)))
-  (import "fixture" "apply[forward#closure1]" (func $"apply[forward#closure1]" (param i32) (result i32)))
-  (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
-  (import "fixture" "main#1" (func $main#1 (param i32 i32 i32) (result i32)))
-  (import "fixture" "stack" (global $stack (mut i32)))
-  (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
-  (import "fixture" "tracing" (global $tracing (mut i32)))
-  (import "fixture" "heap" (memory $heap 129))
   (func $"forward[main#closure1]" (param $t1 i32) (param $t2 i32) (result i32) (local $t0 i32)
-    ;; 20 |     apply(fn(value: &i32, _present: &mut bool) -> bool: predicate(value))
+    ;; 19 |     apply(fn(value: &i32, _present: &mut bool) -> bool: predicate(value))
     global.get $stack
     global.get $stack_limit
     i32.sub
@@ -318,7 +362,7 @@
     i32.const -2147450878
     call $rt:new/class-1
     local.tee $t1
-    i32.const 7
+    i32.const 8
     i32.store $heap
     local.get $t1
     local.get $t0
@@ -359,38 +403,6 @@
       end
     end
     local.get $t2
-    local.get $t0
-    i32.const 16
-    i32.add
-    global.set $stack
-  )
-  (func $"forward#1[main#closure1]" (param $env i32) (param $value i32) (param $t0 i32) (param $ctx i32) (result i32)
-    ;; 20 |     apply(fn(value: &i32, _present: &mut bool) -> bool: predicate(value))
-    global.get $stack
-    global.get $stack_limit
-    i32.sub
-    i32.const 16
-    i32.lt_u
-    if
-      call $rt:panic
-      unreachable
-    end
-    global.get $stack
-    i32.const 16
-    i32.sub
-    local.tee $t0
-    global.set $stack
-    local.get $t0
-    local.get $env
-    i32.load $heap offset=4
-    i32.load $heap
-    i32.store $heap offset=12
-    local.get $t0
-    i32.const 8
-    i32.add
-    local.get $value
-    i32.const 0
-    call $main#1
     local.get $t0
     i32.const 16
     i32.add

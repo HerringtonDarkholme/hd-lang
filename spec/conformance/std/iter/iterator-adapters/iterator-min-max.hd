@@ -35,11 +35,18 @@ pub fn main() -> void $ Console:
     println(
         debug(
             (
-                numbers.into_iter().max(),
-                numbers.into_iter().min(),
+                numbers.iter().map(fn(item): *item).max(),
+                numbers.iter().map(fn(item): *item).min(),
                 empty.into_iter().max(),
                 ["pear", "fig"].into_iter().min(),
-            ),
-        ),
+            )
+        )
     )
-    println(debug((jobs.into_iter().max().map(name), jobs.into_iter().min().map(name))))
+    println(
+        debug(
+            (
+                jobs.iter().map(fn(item): *item).max().map(name),
+                jobs.iter().map(fn(item): *item).min().map(name)
+            )
+        )
+    )

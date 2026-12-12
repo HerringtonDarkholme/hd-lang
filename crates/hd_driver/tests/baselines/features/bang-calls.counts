@@ -52,6 +52,7 @@ fn either!(a: string, b: string) -> usize:
 >   release counted reference (last use)
 >   release counted reference (last use)
 >   release counted reference (last use)
+>   release counted reference (last use)
 > app/main/either
 >   release string (cancelled)
 >   release string (cancelled)

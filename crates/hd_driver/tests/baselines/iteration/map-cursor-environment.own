@@ -2,24 +2,19 @@
 # @dump: own counts wat
 # @build: v8 release
 # expected: one iterator environment with two i32 fields (map table, used
-# count), keeping the map snapshot alive. Key/value padding is in the table.
-use std.iter.MapEntries
+# count), owning the map it walks. Key/value padding is in the table.
+use std.collections.MapIntoIter
 
-fn cursor(values: Map[u64, (u8, u64)]) -> MapEntries[u64, (u8, u64)]:
+fn cursor(values: Map[u64, (u8, u64)]) -> MapIntoIter[u64, (u8, u64)]:
     values.into_iter()
 > app/main/cursor
 >   local $0 values: Map[u64, (u8, u64)] [param read]
->   %0 = Read borrow [$0] : Map[u64, (u8, u64)]
->   %1 = Call std/iter/map_steps[u64, (u8, u64)] (%0) : fn(usize) -> (usize, (u64, (u8, u64)))?
->   %2 = Retain %1 Operation operand 0 #0 : ()
->   %3 = NewStruct [%1 0:usize] : MapEntries[u64, (u8, u64)]
->   %4 = Break L0 %3 : never
->   %5 = Block - : MapEntries[u64, (u8, u64)]
->   %6 = Scope %5 [] : MapEntries[u64, (u8, u64)]
->   %7 = Intrinsic ParamOwned [0:i32] : bool
->   %8 = Drop [$0] : ()
->   %9 = Block - : ()
->   %10 = If %7 [%9 -] : ()
->   %11 = Release %12 Exit local $0 #2 : ()
->   %12 = Block %6 : MapEntries[u64, (u8, u64)]
->   summary kept [] borrows [$0] writes
+>   %0 = Read move [$0] : Map[u64, (u8, u64)]
+>   %1 = Intrinsic Empty [] : ()
+>   %2 = NewStruct [%0 0:usize] : MapIntoIter[u64, (u8, u64)]
+>   %3 = Break L0 %2 : never
+>   %4 = Block - : MapIntoIter[u64, (u8, u64)]
+>   %5 = Scope %4 [] : MapIntoIter[u64, (u8, u64)]
+>   %6 = Block %5 : MapIntoIter[u64, (u8, u64)]
+>   exit sub 0 drops [$0]
+>   summary kept [$0]

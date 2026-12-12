@@ -397,18 +397,18 @@ tests:
             Internal.Box(Payload { value: 4 }),
             Internal.Entries({ "count": 5 }),
         ]:
-            text := encode_pretty(value).expect("JSON value is writable")
+            text := encode_pretty(&value).expect("JSON value is writable")
             assert_equal(
                 encode(decode::[Internal](text).expect("pretty internal"))
                     .expect("JSON value is writable"),
-                encode(value).expect("JSON value is writable"),
+                encode(&value).expect("JSON value is writable"),
                 reason="pretty internal",
             )
             crlf := text.replace("\n", "\r\n")
             assert_equal(
                 encode(decode::[Internal](crlf).expect("CRLF internal"))
                     .expect("JSON value is writable"),
-                encode(value).expect("JSON value is writable"),
+                encode(&value).expect("JSON value is writable"),
                 reason="CRLF internal",
             )
         for value in [
@@ -418,11 +418,11 @@ tests:
             Adjacent.Record(value=6),
             Adjacent.Maybe(value=.None),
         ]:
-            text := encode_pretty(value).expect("JSON value is writable")
+            text := encode_pretty(&value).expect("JSON value is writable")
             assert_equal(
                 encode(decode::[Adjacent](text).expect("pretty adjacent"))
                     .expect("JSON value is writable"),
-                encode(value).expect("JSON value is writable"),
+                encode(&value).expect("JSON value is writable"),
                 reason="pretty adjacent",
             )
         for value in [
@@ -431,20 +431,20 @@ tests:
             Untagged.Pair(1, 2),
             Untagged.Record(value=6),
         ]:
-            text := encode_pretty(value).expect("JSON value is writable")
+            text := encode_pretty(&value).expect("JSON value is writable")
             assert_equal(
                 encode(decode::[Untagged](text).expect("pretty untagged"))
                     .expect("JSON value is writable"),
-                encode(value).expect("JSON value is writable"),
+                encode(&value).expect("JSON value is writable"),
                 reason="pretty untagged",
             )
 
     it("an internal map tag collision is a write error"):
         value := Internal.Entries({ "type": 5 })
         error := JsonWriteError.DuplicateKey("\$.type")
-        assert_equal(to_json(value).err(), .Some(error))
-        assert_equal(encode(value).err(), .Some(error))
-        assert_equal(encode_pretty(value).err(), .Some(error))
+        assert_equal(to_json(&value).err(), .Some(error))
+        assert_equal(encode(&value).err(), .Some(error))
+        assert_equal(encode_pretty(&value).err(), .Some(error))
         match decode::[Internal]("{\"type\":\"Entries\",\"type\":5}"):
             .Err(error) => assert_equal(error, JsonError.DuplicateField("\$.type"))
             .Ok(_) => panic("duplicate tag field decoded")
@@ -456,7 +456,7 @@ tests:
             (Adjacent.Pair(1, 2), "{\"t\":\"Pair\",\"c\":[1,2]}"),
             (Adjacent.Record(value=6), "{\"t\":\"Record\",\"c\":{\"value\":6}}"),
         ]:
-            assert_equal(encode(value).expect("JSON value is writable"), expected, reason="write")
+            assert_equal(encode(&value).expect("JSON value is writable"), expected, reason="write")
             assert_equal(
                 encode(decode::[Adjacent](expected).expect("direct adjacent"))
                     .expect("JSON value is writable"),
@@ -622,7 +622,7 @@ tests:
             (Untagged.Pair(1, 2), "[1,2]"),
             (Untagged.Record(value=6), "{\"value\":6}"),
         ]:
-            assert_equal(encode(value).expect("JSON value is writable"), expected, reason="write")
+            assert_equal(encode(&value).expect("JSON value is writable"), expected, reason="write")
             assert_equal(
                 encode(decode::[Untagged](expected).expect("direct untagged"))
                     .expect("JSON value is writable"),

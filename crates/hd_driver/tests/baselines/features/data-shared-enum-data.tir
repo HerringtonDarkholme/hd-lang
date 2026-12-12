@@ -14,21 +14,27 @@ fn phrase_len(s: HttpStatus) -> usize:
     s.phrase.len()
 > app/main/phrase_len
 >   local $0 s: HttpStatus [param read]
->   local $1 $ref: string [read assigned captured captured-assigned]
 >   %0 = Read [$0] : HttpStatus
->   %1 = Read [@app/main/HttpStatus.Ok.phrase] : string
->   %2 = Block %1 : string
->   %3 = Read [@app/main/HttpStatus.NotFound.phrase] : string
->   %4 = Block %3 : string
->   %5 = Read [@app/main/HttpStatus.Busy.phrase] : string
->   %6 = Block %5 : string
->   %7 = SwitchTag %0 [#1 %4 %6] : string
->   %8 = Block %7 : string
->   %9 = SwitchTag %0 [#0 %2 %8] : string
->   %10 = Store [$1] %9 : ()
->   %11 = Ref local [$1] : &string
->   %12 = Call std/text/impl string.len[] (%11) : usize
->   %13 = Block %12 : usize
+>   %1 = Ref local [@app/main/HttpStatus.Ok.phrase] : &string
+>   %2 = LoanBegin %1 #0 : ()
+>   %3 = Block %1 : &string
+>   %4 = Ref local [@app/main/HttpStatus.NotFound.phrase] : &string
+>   %5 = LoanBegin %4 #0 : ()
+>   %6 = Block %4 : &string
+>   %7 = Ref local [@app/main/HttpStatus.Busy.phrase] : &string
+>   %8 = LoanBegin %7 #0 : ()
+>   %9 = Block %7 : &string
+>   %10 = SwitchTag %0 [#1 %6 %9] : &string
+>   %11 = Block %10 : &string
+>   %12 = SwitchTag %0 [#0 %3 %11] : &string
+>   %13 = Ref local [*%12] : &string
+>   %14 = LoanBegin %13 #0 : ()
+>   %15 = Call std/text/impl string.len[] (%13) : usize
+>   %16 = LoanClose %2 : ()
+>   %17 = LoanClose %5 : ()
+>   %18 = LoanClose %8 : ()
+>   %19 = LoanClose %14 : ()
+>   %20 = Block %15 : usize
 
 fn phrase_of(s: HttpStatus) -> string:
     s.phrase

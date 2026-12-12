@@ -21,7 +21,6 @@ fn maybe_change(alias: *mut Slots, change: bool) -> void:
 > app/main/maybe_change
 >   release *mut app.main.Slots (last use)
         alias.items.push("alias")
->   unique List[string] (may be shared)
 
 @inline(.Never)
 fn read(p: *mut Slots, alias: *mut Slots, early: bool) -> string:
@@ -43,12 +42,10 @@ pub fn main() -> void $ Console:
 >   retain *mut app.main.Slots (stored)
 >   retain *mut app.main.Slots (stored)
     p.items.push("after")
->   unique List[string] (may be shared)
     println(read(p, p, false))
 >   retain *mut app.main.Slots (stored)
 >   retain *mut app.main.Slots (stored)
     p.items.push("again")
->   unique List[string] (may be shared)
     println(p.items.len())
 >   release *mut app.main.Slots (last use)
 == @build: release
@@ -71,8 +68,6 @@ impl Slots:
 fn maybe_change(alias: *mut Slots, change: bool) -> void:
     if change:
         alias.items.push("alias")
-> app/main/maybe_change
->   unique List[string] (may be shared)
 
 @inline(.Never)
 fn read(p: *mut Slots, alias: *mut Slots, early: bool) -> string:
@@ -91,10 +86,8 @@ pub fn main() -> void $ Console:
 > app/main/main
 >   release string (last use)
     p.items.push("after")
->   unique List[string] (may be shared)
     println(read(p, p, false))
 >   release string (last use)
     p.items.push("again")
->   unique List[string] (may be shared)
     println(p.items.len())
 >   release *mut app.main.Slots (last use)

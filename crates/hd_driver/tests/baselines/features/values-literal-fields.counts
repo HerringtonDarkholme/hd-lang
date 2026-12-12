@@ -4,8 +4,8 @@
 # Feature: a list literal of constants is static data only as a top-level
 # binding's initializer (#1399).
 # expected: the literal in `histogram` builds a fresh buffer (`rt:list_buf`),
-# and `shelf` copies the top-level `START`, whose literal is static data
-# (a retain of its address). Both `add` and `put` keep their check.
+# and `shelf` clones the top-level `START`, whose literal is static data.
+# Both `add` and `put` keep their check.
 let START: List[i64] = [7, 8]
 
 struct Histogram:
@@ -18,30 +18,22 @@ fn histogram() -> Histogram:
     Histogram { buckets: [0, 0, 0, 0] }
 
 fn shelf() -> Shelf:
-    Shelf { items: START }
+    Shelf { items: START.clone() }
 
 impl Histogram:
     fn add(&mut self, at: usize) -> void:
         self.buckets[at] = self.buckets[at] + 1
-> app/main/impl Histogram.add
->   unique List[i64] (may be shared)
 
 impl Shelf:
     fn put(&mut self, v: i64) -> void:
         self.items[0] = v
-> app/main/impl Shelf.put
->   unique List[i64] (may be shared)
 
 pub fn main() -> void $ Console:
     let mut h = histogram()
 > app/main/main
 >   release string (last use)
     for i in 0..8:
->   unique List[i64] (may be shared)
         h.add(i % 4)
     let mut s = shelf()
     s.put(9)
->   unique List[i64] (may be shared)
     println("${h.buckets[1]} ${s.items[0]} ${START[0]}")
->   release app.main.Histogram (last use)
->   release app.main.Shelf (last use)

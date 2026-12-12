@@ -8,7 +8,7 @@
 # a copy for its first call. Both methods have more than 16 instructions,
 # so a release build leaves them calls.
 struct Handle[S]:
-    names: List[string]
+    names: *List[string]
     n: i64
     get: fn(S) -> i64
 
@@ -21,7 +21,6 @@ impl[S] Handle[S]:
 > app/main/impl[S] Handle[S].keep
 >   release app.main.Handle[i32] [names, get] (last use)
             all.push(self)
->   unique List[app.main.Handle[i32]] (may be shared)
 
 fn total(h: Handle[i32], times: i64) -> i64:
     let sum: i64 = 0
@@ -34,9 +33,8 @@ fn generic_total[S](h: Handle[S]) -> i64:
 
 fn collect(h: Handle[i32]) -> usize:
     let mut all: List[Handle[i32]] = []
-> app/main/collect
->   release List[app.main.Handle[i32]] (last use)
     h.keep(&mut all)
+> app/main/collect
 >   retain app.main.Handle[i32] [names, get] (stored)
     h.keep(&mut all)
     all.len()
@@ -45,10 +43,9 @@ fn size(x: i32) -> i64:
     i64(x)
 
 pub fn main() -> void $ Console:
-    h := Handle::[i32] { names: ["a${1}"], n: 2, get: size }
+    h := Handle::[i32] { names: box(["a${1}"]), n: 2, get: size }
     println(total(h, 3))
     println(generic_total(h))
     println(collect(h))
 > app/main/main
 >   retain app.main.Handle[i32] [names, get] (stored)
->   release List[app.main.Handle[i32]] (last use)

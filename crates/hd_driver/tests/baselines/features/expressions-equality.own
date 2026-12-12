@@ -55,7 +55,7 @@ fn list_ne(a: List[string], b: List[string]) -> bool:
 >   %17 = Release %18 Exit local $1 #2 : ()
 >   %18 = Block %7 : bool
 >   storage sub 0: $0 slot, $1 slot
->   summary kept [] borrows [$0 $1]
+>   summary kept [$0 $1]
 
 fn rec_eq(a: Rec, b: Rec) -> bool:
     a == b
@@ -69,19 +69,12 @@ fn rec_eq(a: Rec, b: Rec) -> bool:
 >   %4 = Call std/core/Eq.eq for Rec [] via Impl (%2, %3) : bool
 >   %5 = LoanEnd [%3] : ()
 >   %6 = LoanEnd [%2] : ()
->   %7 = Intrinsic ParamOwned [0:i32] : bool
->   %8 = Drop [$0] : ()
->   %9 = Block - : ()
->   %10 = If %7 [%9 -] : ()
->   %11 = Release %17 Exit local $0 #2 : ()
->   %12 = Intrinsic ParamOwned [1:i32] : bool
->   %13 = Drop [$1] : ()
->   %14 = Block - : ()
->   %15 = If %12 [%14 -] : ()
->   %16 = Release %17 Exit local $1 #2 : ()
->   %17 = Block %4 : bool
+>   %7 = Drop [$0] : ()
+>   %8 = Drop [$1] : ()
+>   %9 = Block %4 : bool
+>   exit sub 0 drops [$0 $1]
 >   storage sub 0: $0 slot, $1 slot
->   summary kept [] borrows [$0 $1]
+>   summary kept [$0 $1] writes
 
 fn opt_none(o: string?) -> bool:
     o == .None
@@ -146,10 +139,10 @@ fn map_eq(a: Map[string, string], b: Map[string, string]) -> bool:
 > app/main/map_eq
 >   local $0 a: Map[string, string] [param read captured]
 >   local $1 b: Map[string, string] [param read captured]
->   %0 = Box #0 #255 : ()
->   %1 = Box #1 #255 : ()
->   %2 = Ref local frame promoted [$0] : &Map[string, string]
->   %3 = Ref local frame promoted [$1] : &Map[string, string]
+>   %0 = Box #0 #0 : ()
+>   %1 = Box #1 #0 : ()
+>   %2 = Ref local frame [$0] : &Map[string, string]
+>   %3 = Ref local frame [$1] : &Map[string, string]
 >   %4 = Call std/core/Eq.eq for Map[string, string] [] via Impl (%2, %3) : bool
 >   %5 = LoanEnd [%3] : ()
 >   %6 = LoanEnd [%2] : ()
@@ -164,4 +157,5 @@ fn map_eq(a: Map[string, string], b: Map[string, string]) -> bool:
 >   %15 = If %12 [%14 -] : ()
 >   %16 = Release %17 Exit local $1 #2 : ()
 >   %17 = Block %4 : bool
->   summary kept [] borrows [$0 $1]
+>   storage sub 0: $0 slot, $1 slot
+>   summary kept [$0 $1]

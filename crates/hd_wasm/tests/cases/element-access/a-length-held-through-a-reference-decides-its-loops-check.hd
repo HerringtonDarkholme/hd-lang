@@ -21,8 +21,8 @@ fn held_for(xs: &List[i32], idx: &List[usize]) -> i32:
     let total = 0
     n := xs.len()
     for i in idx:
-        if i < n:
-            total += xs[i]
+        if *i < n:
+            total += xs[*i]
     total
 
 fn pushed_elsewhere(xs: &List[i32], out: &mut List[i32], m: usize) -> void:

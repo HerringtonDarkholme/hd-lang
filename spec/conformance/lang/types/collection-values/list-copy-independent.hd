@@ -36,7 +36,7 @@ tests:
 
     it("a list in a list is copied with it"):
         let mut grid = [[+1], [2]]
-        let mut other = grid
+        let mut other = grid.clone()
         other[0].push(5)
         assert_equal(grid[0].len(), 1, reason="the inner list of the source is unchanged")
         assert_equal(other[0].len(), 2, reason="the copy's inner list changed")

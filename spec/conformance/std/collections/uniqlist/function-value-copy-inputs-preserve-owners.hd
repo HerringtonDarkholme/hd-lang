@@ -5,6 +5,7 @@ use std.ops.{Fn, Tuple}
 use std.url.Url
 use std.testing.assert_equal
 
+@derive(Clone)
 struct Packet:
     name: string
     parts: List[string]
@@ -103,13 +104,17 @@ pub fn main() -> void:
         text + text,
         reason="duplicate inputs own separately",
     )
-    let mut copied = invoke(identity, parts)
+    let mut copied = invoke(identity, parts.clone())
     copied[0] = "changed"
     assert_equal(parts[0], "shared", reason="returned collection owns its COW copy")
     parts[1] = " source"
     assert_equal(text, "shared payload", reason="later source changes preserve an aliased argument")
     packet := Packet { name: text, parts: copied }
-    assert_equal(invoke(packet_size, packet), 16, reason="counted Copy record fields are lent")
+    assert_equal(
+        invoke(packet_size, packet.clone()),
+        16,
+        reason="counted Copy record fields are lent",
+    )
     assert_equal(packet.name, text, reason="record fields remain alive after a callback")
     message := Message.Text(text)
     assert_equal(invoke(message_size, message), 14, reason="counted enum inputs are lent")
@@ -134,7 +139,7 @@ pub fn main() -> void:
         source[0] = "new"
         values[0]
     assert_equal(
-        invoke(replace_source, *source),
+        invoke(replace_source, (*source).clone()),
         "old",
         reason="a callback snapshot survives writes through a captured alias",
     )

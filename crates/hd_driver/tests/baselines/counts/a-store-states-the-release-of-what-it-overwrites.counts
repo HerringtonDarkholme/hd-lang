@@ -7,7 +7,6 @@
 # known to find its place empty has none: `s`'s first store, and `u`'s, whose
 # only `rt:drop` calls are at its last uses.
 use std.meta.inline
-use std.collections.UniqList
 
 struct P:
     name: string
@@ -32,8 +31,7 @@ fn local_over(k: i32) -> usize:
 fn element_over(xs: &mut List[string], i: usize, k: i32) -> void:
     xs[i] = make(k)
 > app/main/element_over
->   unique List[string] (may be shared)
->   release string (overwritten)
+>   release string (last use)
 
 fn field_over(r: &mut P, k: i32) -> void:
     r.name = make(k)
@@ -41,14 +39,14 @@ fn field_over(r: &mut P, k: i32) -> void:
 >   release counted reference (overwritten)
 
 @inline(.Never)
-fn fresh() -> UniqList[i32]:
-    UniqList::[i32].new()
+fn fresh() -> List[i32]:
+    List::[i32].new()
 
 fn declared(c: bool) -> usize:
     u := fresh()
 > app/main/declared
->   release std.collections.uniq_list.UniqList[i32] (last use)
+>   release std.collections.list.List[i32] (last use)
     if c:
->   release std.collections.uniq_list.UniqList[i32] (last use)
+>   release std.collections.list.List[i32] (last use)
         return u.len()
     0

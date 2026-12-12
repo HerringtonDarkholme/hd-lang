@@ -26,7 +26,7 @@ fn read!(value: &i32) -> i32:
 >   exit sub 0 drops [$0]
 >   summary none
 >   cancel %6 releases [%2147483648 %4294967295]
->   cancel %10 releases [%16 %14]
+>   cancel %10 releases [%4 %14]
 
 fn plain(value: &i32) -> i32:
     *value

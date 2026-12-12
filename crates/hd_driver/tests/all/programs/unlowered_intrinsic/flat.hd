@@ -1,6 +1,19 @@
+use std.rt.{AsSpan, Ptr, run_of_room}
+use std.collections.list_extend_run
+
 @intrinsic("task_all_frame")
-pub fn frame[T](tasks: List[Suspend[T]]) -> Suspend[List[T]]:
+fn all_frame[T](tasks: &mut List[Suspend[T]], base: Ptr[Suspend[T]], len: usize) -> Suspend[usize]:
     panic("intrinsic")
+
+pub fn frame![T](tasks: List[Suspend[T]]) -> List[T]:
+    let mut tasks = tasks
+    base := tasks.span_base()
+    len := tasks.span_len()
+    let frame: Suspend[usize] = all_frame(&mut tasks, base, len)
+    results := frame!()
+    let mut out: List[T] = []
+    list_extend_run(&mut out, run_of_room::[T](results, len))
+    out
 
 @intrinsic("task_pending_frame")
 pub fn pending[T]() -> Suspend[T]:

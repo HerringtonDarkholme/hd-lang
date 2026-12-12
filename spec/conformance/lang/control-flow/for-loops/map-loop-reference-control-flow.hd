@@ -5,7 +5,7 @@
 use std.testing.assert_equal
 
 fn update_first(items: &mut Map[string, usize]) -> usize:
-    for (_, value) in &mut items:
+    for (_, value) in &mut *items:
         *value += 10
         return *value
     0
@@ -21,8 +21,8 @@ pub fn main() -> void:
     values["after"] = 4
     let mut found: List[usize] = []
     let total = 0
-    for (_, value) in values:
+    for (_, value) in &values:
         found.push(*value)
-        total += value
+        total += *value
     assert_equal(found.sorted(), [1, 4, 11, 21])
     assert_equal(total, 37)

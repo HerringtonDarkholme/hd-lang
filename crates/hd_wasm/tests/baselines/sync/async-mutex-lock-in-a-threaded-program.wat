@@ -27,8 +27,8 @@
   (import "fixture" "tracing" (global $tracing (mut i32)))
   (import "fixture" "forbid" (global $forbid (mut i32)))
   (import "fixture" "heap" (memory $heap 1 65536 shared))
-  (import "fixture" "table0" (table $table0 39 funcref))
-  (func $"impl[T < ?Copy] AsyncMutex[T].lock[u64, u64, {open row}]" (param $frame i32) (param $t3 i32) (param $t4 i32) (param $ctx i32) (result i64 i32) (local $t5 i32) (local $t6 i32) (local $t7 i64) (local $t0 i32) (local $t2 i32) (local $t1 i32)
+  (import "fixture" "table0" (table $table0 40 funcref))
+  (func $"impl[T] AsyncMutex[T].lock[u64, u64, {open row}]" (param $frame i32) (param $t3 i32) (param $t4 i32) (param $ctx i32) (result i64 i32) (local $t5 i32) (local $t6 i32) (local $t7 i64) (local $t0 i32) (local $t2 i32) (local $t1 i32)
     ;; (no span)
     global.get $stack
     global.get $stack_limit
@@ -625,7 +625,7 @@
     i32.add
     global.set $stack
   )
-  (func $"impl[T < ?Copy] AsyncMutex[T].lock.poll" (param $t0 i32) (result i32 i64) (local $t2 i64) (local $t1 i32)
+  (func $"impl[T] AsyncMutex[T].lock.poll" (param $t0 i32) (result i32 i64) (local $t2 i64) (local $t1 i32)
     ;; (no span)
     local.get $t0
     call $rt:poll_check
@@ -644,7 +644,7 @@
     i32.const 0
     i32.const 0
     i32.const 0
-    call $"impl[T < ?Copy] AsyncMutex[T].lock[u64, u64, {open row}]"
+    call $"impl[T] AsyncMutex[T].lock[u64, u64, {open row}]"
     local.set $t1
     local.set $t2
     local.get $t0
@@ -670,7 +670,7 @@
     i64.const 0
     return
   )
-  (func $"impl[T < ?Copy] AsyncMutex[T].lock.cancel" (param $t1 i32) (local $t0 i32) (local $t2 i32)
+  (func $"impl[T] AsyncMutex[T].lock.cancel" (param $t1 i32) (local $t0 i32) (local $t2 i32)
     ;; (no span)
     call $rt:cancel_enter
     local.set $t0
@@ -693,7 +693,7 @@
       i32.const 0
       i32.const 0
       i32.const 0
-      call $"impl[T < ?Copy] AsyncMutex[T].lock[u64, u64, {open row}]"
+      call $"impl[T] AsyncMutex[T].lock[u64, u64, {open row}]"
       local.set $t2
       drop
       local.get $t2
@@ -711,7 +711,7 @@
     local.get $t0
     call $rt:cancel_leave
   )
-  (func $"impl[T < ?Copy] AsyncMutex[T].lock.drop" (param $t0 i32) (local $t1 i32)
+  (func $"impl[T] AsyncMutex[T].lock.drop" (param $t0 i32) (local $t1 i32)
     ;; (no span)
     local.get $t0
     i32.load $heap offset=12
@@ -848,7 +848,7 @@
                 br_table 1 2 0
               end
               local.get $t1
-              i32.const 820 ;; &vtable[main#1]
+              i32.const 900 ;; &vtable[main#1]
               i32.store $heap offset=8
             end
             block
@@ -1395,7 +1395,7 @@
             i32.const 0
             call $rt:new/class-2
             local.tee $t5
-            i32.const 17
+            i32.const 18
             i32.store $heap
             local.get $t5
             local.get $t1
@@ -1431,7 +1431,7 @@
               local.get $t1
               i32.load $heap offset=12
               i32.const 0
-              call $"impl[T < ?Copy] AsyncMutex[T].lock[u64, u64, {open row}]"
+              call $"impl[T] AsyncMutex[T].lock[u64, u64, {open row}]"
               local.set $t4
               local.set $n
               local.get $t1

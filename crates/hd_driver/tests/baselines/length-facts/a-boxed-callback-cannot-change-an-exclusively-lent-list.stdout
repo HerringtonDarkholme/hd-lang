@@ -2,7 +2,7 @@
 == @build: dev
 exit: 3
 -- stderr
-panic: borrow-conflict: a `app.main.Bag` a live reference borrows was written through another `*T`
+panic: borrow-conflict: a `app.main.Bag` a live reference borrows was read through another `*T`
 == @build: checked
 exit: 3
 -- stderr
@@ -10,4 +10,4 @@ panic: borrow-conflict: a `app.main.Bag` a live reference borrows was written th
 == @build: release
 exit: 3
 -- stderr
-panic: borrow-conflict: a `app.main.Bag` a live reference borrows was written through another `*T`
+panic: borrow-conflict: a `app.main.Bag` a live reference borrows was read through another `*T`

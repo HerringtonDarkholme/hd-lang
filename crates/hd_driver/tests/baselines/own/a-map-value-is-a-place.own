@@ -20,30 +20,36 @@ fn add(stock: &mut Stock, n: i32) -> void:
 
 fn restock(mut shelves: Map[string, Stock], name: string) -> Map[string, Stock]:
 > app/main/restock
->   local $0 shelves: Map[string, Stock] [param read]
+>   local $0 shelves: Map[string, Stock] [param read assigned captured captured-assigned]
 >   local $1 name: string [param read]
->   %0 = Retain %20 Entry local $0 #0 : ()
+>   %1 = Retain %25 Entry local $1 #0 : ()
     add(&mut shelves[name], 1)
->   %1 = Read borrow [$0] : Map[string, Stock]
->   %2 = Read borrow [$1] : string
->   %3 = Intrinsic MapEntry [%1 %2] : usize
->   %4 = IsUnique [$0] : ()
->   %5 = Ref mut local [$0 [%3]] : &mut Stock
->   %6 = Call app/main/add[] (%5, 1:i32) : ()
->   %7 = LoanEnd [%5] : ()
->   %15 = Intrinsic ParamOwned [1:i32] : bool
->   %16 = Drop [$1] : ()
->   %17 = Block - : ()
->   %18 = If %15 [%17 -] : ()
->   %19 = Release %20 Exit local $1 #2 : ()
->   %20 = Block %13 : Map[string, Stock]
+>   %0 = FlagSet [$0] #2 : ()
+>   %2 = Box #0 #0 : ()
+>   %3 = Ref mut local frame [$0] : &mut Map[string, Stock]
+>   %4 = Read copy [$1] : string
+>   %5 = Retain %4 Value #0 : ()
+>   %6 = Call std/ops/IndexMut.index_mut for Map[string, Stock] [string] via Impl (%3, %4) : &mut Stock
+>   %7 = LoanEnd [%3] : ()
+>   %8 = Ref mut local [*%6] : &mut Stock
+>   %9 = Drop [%6] : ()
+>   %10 = LoanBegin %8 #1 : ()
+>   %11 = Call app/main/add[] (%8, 1:i32) : ()
+>   %12 = LoanClose %10 : ()
+>   %13 = Drop [%8] : ()
+>   %25 = Block %23 : Map[string, Stock]
     shelves[name].count = 5
->   %8 = Read borrow [$0] : Map[string, Stock]
->   %9 = Read borrow [$1] : string
->   %10 = Intrinsic MapEntry [%8 %9] : usize
->   %11 = IsUnique [$0] : ()
->   %12 = Store [$0 [%10] .0] 5:i32 : ()
+>   %14 = Ref mut local frame [$0] : &mut Map[string, Stock]
+>   %15 = Read move [$1] : string
+>   %16 = Intrinsic Empty [] : ()
+>   %17 = Call std/ops/IndexMut.index_mut for Map[string, Stock] [string] via Impl (%14, %15) : &mut Stock
+>   %18 = LoanEnd [%14] : ()
+>   %19 = Coerce 5:i32 [Weaken -] : i32
+>   %20 = Store [*%17 .count] %19 : ()
+>   %21 = Drop [%17] : ()
     shelves
->   %13 = Read move [$0] : Map[string, Stock]
->   %14 = Intrinsic Empty [] : ()
->   exit sub 0 drops [$0]
+>   %22 = FlagClear [$0] #2 : ()
+>   %23 = Read move [$0] : Map[string, Stock]
+>   %24 = Intrinsic Empty [] : ()
+>   exit sub 0 drops [$0 $1]
+>   storage sub 0: $0 slot

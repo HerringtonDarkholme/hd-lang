@@ -21,8 +21,11 @@ tests:
         assert_equal(shared.last(), .Some(3))
         assert_equal(shared.next(), .None)
 
-    it("an owned cursor consumer takes its own copy"):
-        let mut cursor = [+1, 2, 3].into_iter()
+    it("an owned cursor consumer takes an explicit independent snapshot"):
+        values := [+1, 2, 3]
+        let mut cursor = values.clone().into_iter()
         _ := cursor.next()
-        assert_equal(cursor.last(), .Some(3))
+        let mut independent = values.into_iter()
+        _ := independent.next()
+        assert_equal(independent.last(), .Some(3))
         assert_equal(cursor.next(), .Some(2))

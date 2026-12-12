@@ -6,83 +6,90 @@ fn evens(n: usize) -> List[usize]:
     [for i in 0..n if i % 2 == 0 => i]
 > app/main/evens
 >   local $0 n: usize [param read]
->   local $1 $acc: List[usize] [assigned]
+>   local $1 $ref: List[usize] [read assigned captured captured-assigned]
 >   local $2 $cur: usize [assigned]
 >   local $3 $end: usize [assigned]
 >   local $4 $incl: bool [assigned]
 >   local $5 i: usize [read assigned]
->   %0 = NewList - [] : List[usize]
->   %1 = Store [$1] %0 : ()
->   %2 = Read copy [$0] : usize
->   %3 = NewStruct [0:usize %2 0:bool] : Range[usize]
->   %4 = Read copy [%3 .start] : usize
->   %5 = Store [$2] %4 : ()
->   %6 = Read copy [%3 .end] : usize
->   %7 = Store [$3] %6 : ()
->   %8 = Read copy [%3 .inclusive] : bool
->   %9 = Store [$4] %8 : ()
->   %10 = Read copy [$2] : usize
->   %11 = Read copy [$3] : usize
->   %12 = Prim Lt [%10 %11] : bool
->   %13 = Read copy [$2] : usize
->   %14 = Store [$5] %13 : ()
+>   %0 = Call std/iter/FromListLiteral.literal_with_capacity for List[usize] [usize] via Impl (0:usize) : List[usize]
+>   %1 = Box #1 #0 : ()
+>   %2 = Store [$1] %0 : ()
+>   %3 = FlagSet [$1] #6 : ()
+>   %4 = Read copy [$0] : usize
+>   %5 = NewStruct [0:usize %4 0:bool] : Range[usize]
+>   %6 = Read copy [%5 .start] : usize
+>   %7 = Store [$2] %6 : ()
+>   %8 = Read copy [%5 .end] : usize
+>   %9 = Store [$3] %8 : ()
+>   %10 = Read copy [%5 .inclusive] : bool
+>   %11 = Store [$4] %10 : ()
+>   %12 = Read copy [$2] : usize
+>   %13 = Read copy [$3] : usize
+>   %14 = Prim Lt [%12 %13] : bool
 >   %15 = Read copy [$2] : usize
->   %16 = Prim Add [%15 1:usize] : usize
->   %17 = Store [$2] %16 : ()
->   %18 = Read copy [$5] : usize
->   %19 = Prim Rem [%18 2:usize] : usize
->   %20 = Prim Eq [%19 0:usize] : bool
->   %21 = Read copy [$5] : usize
->   %22 = IsUnique fresh [$1] : ()
->   %23 = Read borrow [$1] : List[usize]
->   %24 = Intrinsic ListPush [%23 %21] : ()
->   %25 = Block - : ()
->   %26 = If %20 [%25 -] : ()
+>   %16 = Store [$5] %15 : ()
+>   %17 = Read copy [$2] : usize
+>   %18 = Prim Add [%17 1:usize] : usize
+>   %19 = Store [$2] %18 : ()
+>   %20 = Read copy [$5] : usize
+>   %21 = Prim Rem [%20 2:usize] : usize
+>   %22 = Prim Eq [%21 0:usize] : bool
+>   %23 = Read copy [$5] : usize
+>   %24 = Ref mut local frame [$1] : &mut List[usize]
+>   %25 = Call std/iter/FromListLiteral.literal_push for List[usize] [usize] via Impl (%24, %23) : ()
+>   %26 = LoanEnd [%24] : ()
 >   %27 = Block - : ()
->   %28 = Break L0 - : never
+>   %28 = If %22 [%27 -] : ()
 >   %29 = Block - : ()
->   %30 = If %12 [%27 %29] : ()
+>   %30 = Break L0 - : never
 >   %31 = Block - : ()
->   %32 = Loop %31 - : ()
->   %33 = Read move [$1] : List[usize]
->   %34 = Intrinsic Empty [] : ()
->   %35 = Block %33 : List[usize]
+>   %32 = If %14 [%29 %31] : ()
+>   %33 = Block - : ()
+>   %34 = Loop %33 - : ()
+>   %35 = FlagClear [$1] #6 : ()
+>   %36 = Read move [$1] : List[usize]
+>   %37 = Intrinsic Empty [] : ()
+>   %38 = Block %36 : List[usize]
+>   storage sub 0: $1 slot
 
 fn counted(n: usize) -> List[usize]:
     [for i in (0..n).into_iter() => i]
 > app/main/counted
 >   local $0 n: usize [param read]
->   local $1 $acc: List[usize] [assigned]
+>   local $1 $ref: List[usize] [read assigned captured captured-assigned]
 >   local $2 $ref: RangeIter[usize] [read assigned captured captured-assigned]
 >   local $3 $iter: &mut RangeIter[usize] [assigned]
 >   local $4 i: usize [read assigned]
->   %0 = NewList - [] : List[usize]
->   %1 = Store [$1] %0 : ()
->   %2 = Read copy [$0] : usize
->   %3 = NewStruct [0:usize %2 0:bool] : Range[usize]
->   %4 = Call std/iter/Iterable.into_iter for Range[usize] [usize] via Impl (%3) : RangeIter[usize]
->   %5 = Box #2 #0 : ()
->   %6 = Store [$2] %4 : ()
->   %7 = Ref mut local frame [$2] : &mut RangeIter[usize]
->   %8 = Store [$3] %7 : ()
->   %9 = Read borrow [$3] : &mut RangeIter[usize]
->   %10 = Call std/iter/Iterator.next for RangeIter[usize] [usize] via Impl (%9) : usize?
->   %11 = Read copy [$4] : usize
->   %12 = IsUnique fresh [$1] : ()
->   %13 = Read borrow [$1] : List[usize]
->   %14 = Intrinsic ListPush [%13 %11] : ()
->   %15 = Block - : ()
->   %16 = Break L0 - : never
+>   %0 = Call std/iter/FromListLiteral.literal_with_capacity for List[usize] [usize] via Impl (0:usize) : List[usize]
+>   %1 = Box #1 #0 : ()
+>   %2 = Store [$1] %0 : ()
+>   %3 = FlagSet [$1] #5 : ()
+>   %4 = Read copy [$0] : usize
+>   %5 = NewStruct [0:usize %4 0:bool] : Range[usize]
+>   %6 = Call std/iter/Iterable.into_iter for Range[usize] [usize] via Impl (%5) : RangeIter[usize]
+>   %7 = Box #2 #0 : ()
+>   %8 = Store [$2] %6 : ()
+>   %9 = Ref mut local frame [$2] : &mut RangeIter[usize]
+>   %10 = Store [$3] %9 : ()
+>   %11 = Read borrow [$3] : &mut RangeIter[usize]
+>   %12 = Call std/iter/Iterator.next for RangeIter[usize] [usize] via Impl (%11) : usize?
+>   %13 = Read copy [$4] : usize
+>   %14 = Ref mut local frame [$1] : &mut List[usize]
+>   %15 = Call std/iter/FromListLiteral.literal_push for List[usize] [usize] via Impl (%14, %13) : ()
+>   %16 = LoanEnd [%14] : ()
 >   %17 = Block - : ()
->   %18 = Read copy [%10 as #1 .0] : usize
->   %19 = Store [$4] %18 : ()
->   %25 = Block - : never
->   %26 = Match %10 [%25 %15 %17] : ()
->   %27 = Block - : ()
->   %28 = Loop %27 - : ()
->   %29 = LoanEnd [$3] : ()
->   %30 = Drop [$2] : ()
->   %31 = Read move [$1] : List[usize]
->   %32 = Intrinsic Empty [] : ()
->   %33 = Block %31 : List[usize]
->   storage sub 0: $2 slot
+>   %18 = Break L0 - : never
+>   %19 = Block - : ()
+>   %20 = Read copy [%12 as #1 .0] : usize
+>   %21 = Store [$4] %20 : ()
+>   %27 = Block - : never
+>   %28 = Match %12 [%27 %17 %19] : ()
+>   %29 = Block - : ()
+>   %30 = Loop %29 - : ()
+>   %31 = LoanEnd [$3] : ()
+>   %32 = Drop [$2] : ()
+>   %33 = FlagClear [$1] #5 : ()
+>   %34 = Read move [$1] : List[usize]
+>   %35 = Intrinsic Empty [] : ()
+>   %36 = Block %34 : List[usize]
+>   storage sub 0: $1 slot, $2 slot

@@ -3,10 +3,8 @@
 //! drop that collection lives on the collection's own count. It takes no
 //! count of the buffer, and a shared one leaves the buffer unchanged.
 //!
-//! An **origin** is a reference-returning `map_probe` intrinsic, a
-//! `ptr_ref` intrinsic, a `MapGet` (its hit's value copy takes no count),
-//! or a shared `Ref` of an element of a local's list, or of a read of all
-//! of one. Its **holders** are the values
+//! An **origin** is a call of a `ptr_ref` lowering, a reference into a
+//! pointer's target. Its **holders** are the values
 //! and locals its reference flows into: a variant built around it, a
 //! block's tail its owner takes, a `break` value's target, a coercion
 //! that keeps its values, a local stored once from it, and a read of a
@@ -18,8 +16,8 @@
 //!
 //! Between the origin and that `Drop`, every statement that runs leaves
 //! the collection alone: no store but into a local that is not on the
-//! collection's path, no drop or move of that path, no `&mut`, no
-//! uniqueness check, no call that may write (`OwnCx::may_write`),
+//! collection's path, no drop or move of that path, no `&mut`, no call
+//! that may write (`OwnCx::may_write`),
 //! no intrinsic but a read, no return and no jump out. Anything else keeps
 //! the counted reference.
 //!
@@ -34,7 +32,6 @@
 
 use crate::ir::{
     Body, IntrinsicOp, NONE, Proj, ReadMode, Root, Tag, Topology, local_flags, ref_word,
-    unique_word,
 };
 use hd_base::HashSet;
 use hd_types::Ty;
@@ -58,14 +55,13 @@ pub struct Facts<'a> {
 }
 
 /// A proven short loan. Its holders use their collection's count until
-/// its ends; the listed checks serve only its shared element reference.
+/// its ends.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Mark {
     pub origin: u32,
     pub values: Vec<u32>,
     pub locals: Vec<usize>,
     pub ends: Vec<u32>,
-    pub skips: Vec<u32>,
 }
 
 /// Decide every short loan, in origin order, from the owned TIR and the
@@ -166,7 +162,7 @@ impl Pass<'_> {
         let local = std::sync::OnceLock::new();
         let uses = cache.unwrap_or(&local).get_or_init(|| self.loan_uses());
         let mut marks = Vec::new();
-        for (origin, mutable, skips) in origins {
+        for (origin, mutable) in origins {
             let Some(found) = self.short_loan(uses, origin, mutable) else {
                 continue;
             };
@@ -176,100 +172,15 @@ impl Pass<'_> {
                 values: found.values,
                 locals: found.locals,
                 ends: found.ends,
-                skips,
             });
         }
         marks
     }
 
     /// Whether this resolved instruction can start a short loan.
-    fn loan_origin(&self, x: u32) -> Option<(u32, bool, Vec<u32>)> {
-        let i = x as usize;
-        match self.b.tags[i] {
-            Tag::Call if self.call_kind(x) == CallKind::PointerRef => Some((x, false, Vec::new())),
-            Tag::Ref => Some((x, false, self.shared_elem_ref(x)?)),
-            _ => None,
-        }
-    }
-
-    /// For a shared `Ref` of an element of a local's list, `[$l [%i]]` or
-    /// `[*$l [%i]]`: the `IsUnique`s of the list that stand
-    /// right before it in its block, which insertion put there for it.
-    fn shared_elem_ref(&self, x: u32) -> Option<Vec<u32>> {
-        let i = x as usize;
-        let w = self.b.data[i][1];
-        let marks = ref_word::MUT | ref_word::TAKES | ref_word::FRAME;
-        if w & marks != 0
-            || self.cx.retyped.contains_key(&x)
-            || self.cx.cx.mutable_ref(self.value_type(x))
-        {
-            return None;
-        }
-        let p = self.b.view(self.b.data[i][0]);
-        // A list that a read of all of its local gives, `[%r [%i]]` after
-        // `%r = Read borrow [$l]`, is the local's.
-        let (l, read) = match p.root {
-            Root::Local(l) => (l, NONE),
-            Root::Value(r) => (self.whole_local_read(r)?, r),
-            _ => return None,
-        };
-        let steps: Vec<Proj> = p.steps(self.b).collect();
-        let lt = self.b.local_ty[l as usize];
-        let list = match steps.as_slice() {
-            [Proj::Elem(_)] => lt,
-            [Proj::Deref, Proj::Elem(_)] => self.cx.cx.reference(lt).filter(|t| !t.1)?.0,
-            _ => return None,
-        };
-        if self.cx.cells.contains(&(l as usize))
-            || self.cx.cx.is_map(list)
-            || self.cx.cx.list_element(list).is_none()
-        {
-            return None;
-        }
-        let blk = self.topo.blk[i];
-        if blk == NONE || self.b.tags[blk as usize] != Tag::Block {
-            return None;
-        }
-        let members = self.b.record(self.b.data[blk as usize][0]);
-        let mut skips = Vec::new();
-        for &m in members[..self.topo.pos[i] as usize].iter().rev() {
-            if m == read {
-                continue;
-            }
-            let k = m as usize;
-            let tag = self.b.tags[k];
-            let ours = matches!(tag, Tag::IsUnique)
-                && self.b.view(self.b.data[k][0]).root == Root::Local(l)
-                && !(tag == Tag::IsUnique
-                    && matches!(
-                        self.b.data[k][1],
-                        unique_word::HOISTED
-                            | unique_word::DEFERRED_INIT
-                            | unique_word::DEFERRED_CACHE
-                            | unique_word::CARRIED
-                    ));
-            if !ours {
-                break;
-            }
-            skips.push(m);
-        }
-        (!skips.is_empty()).then_some(skips)
-    }
-
-    /// The local that value `r` reads all of without moving it, `[$l]`.
-    fn whole_local_read(&self, r: u32) -> Option<u32> {
-        let k = r as usize;
-        if crate::ir::Ref(r).as_inst().is_none()
-            || self.b.tags.get(k) != Some(&Tag::Read)
-            || self.b.data[k][1] == ReadMode::Move as u32
-        {
-            return None;
-        }
-        let p = self.b.view(self.b.data[k][0]);
-        match p.root {
-            Root::Local(l) if p.whole() => Some(l),
-            _ => None,
-        }
+    fn loan_origin(&self, x: u32) -> Option<(u32, bool)> {
+        (self.b.tags[x as usize] == Tag::Call && self.call_kind(x) == CallKind::PointerRef)
+            .then_some((x, false))
     }
 
     /// Every instruction's uses of each value and of each local, the
@@ -299,7 +210,7 @@ impl Pass<'_> {
             }
             if matches!(
                 self.b.tags[j],
-                Tag::Read | Tag::Store | Tag::Ref | Tag::Drop | Tag::LoanEnd | Tag::IsUnique
+                Tag::Read | Tag::Store | Tag::Ref | Tag::Drop | Tag::LoanEnd
             ) && let Some(l) = self.b.view(self.b.data[j][0]).local()
             {
                 u.of_local[l as usize].push(x);
@@ -935,7 +846,6 @@ mod tests {
                 values: vec![origin],
                 locals: vec![],
                 ends: vec![end],
-                skips: vec![]
             }]
         );
     }
@@ -985,54 +895,5 @@ mod tests {
         assert!(!pass.drops_only_a_ref(Root::Value(scalar.0)));
         // An inconclusive long chain must conservatively retain its owner.
         assert!(!pass.drops_only_a_ref(Root::Value(deep.0)));
-    }
-
-    #[test]
-    fn a_shared_element_reference_marks_only_its_own_adjacent_check() {
-        for hoisted in [false, true] {
-            let mut b = TirBuilder::new(DefId::from_raw(1), BodyKind::Fn);
-            let syn = NodeIdx::from_raw(1);
-            let block = b.open_block();
-            let local = b.local(LIST, Symbol::from_raw(0), local_flags::PARAM, syn);
-            let index = b.local(Ty::I32, Symbol::from_raw(1), local_flags::PARAM, syn);
-            let index = b.get(index, Ty::I32, syn);
-            let whole = b.place(&Place::local(local));
-            let check = b.emit(
-                Tag::IsUnique,
-                whole,
-                if hoisted { unique_word::HOISTED } else { 0 },
-                Ty::VOID,
-                syn,
-            );
-            let element = b.place(&Place {
-                root: PlaceRoot::Local(local),
-                proj: vec![Proj::Elem(index)],
-            });
-            let origin = b.emit(Tag::Ref, element, 0, REFERENCE, syn);
-            let result = b.place(&Place {
-                root: PlaceRoot::Value(origin),
-                proj: vec![],
-            });
-            let end = b.emit(Tag::Drop, result, NONE, Ty::VOID, syn);
-            let root = b.close_block(block, None, Ty::VOID, syn);
-            let body = b
-                .finish_tolerating(root, &[], &[22])
-                .expect("owned TIR shape");
-            let marks = mark(&body, &Topology::new(&body), &facts());
-            if hoisted {
-                assert!(marks.is_empty());
-            } else {
-                assert_eq!(
-                    marks,
-                    vec![Mark {
-                        origin: origin.0,
-                        values: vec![origin.0],
-                        locals: vec![],
-                        ends: vec![end.0],
-                        skips: vec![check.0]
-                    }]
-                );
-            }
-        }
     }
 }

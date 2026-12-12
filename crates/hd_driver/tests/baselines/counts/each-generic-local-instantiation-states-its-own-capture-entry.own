@@ -78,7 +78,7 @@ fn counter() -> (fn!() -> usize):
 >   exit sub 1 drops [$0]
 >   storage sub 0: $0 cell
 >   storage sub 1: $0 cell
->   cancel %14 releases [%16 %20]
+>   cancel %14 releases [%4 %20]
 
 fn framed() -> usize:
     let count: usize = 0

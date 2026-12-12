@@ -40,7 +40,7 @@ fn assign_list(xs: List[string], ys: List[string]) -> usize:
 > app/main/assign_list
 >   local $0 xs: List[string] [param read]
 >   local $1 ys: List[string] [param read]
->   local $2 zs: List[string] [read assigned mutated]
+>   local $2 zs: List[string] [read assigned mutated captured]
 >   %0 = Read [$0] : List[string]
 >   %1 = Store [$2] %0 : ()
 >   %6 = Block %5 : usize
@@ -48,5 +48,5 @@ fn assign_list(xs: List[string], ys: List[string]) -> usize:
 >   %2 = Read [$1] : List[string]
 >   %3 = Store [$2] %2 : ()
     zs.len()
->   %4 = Read [$2] : List[string]
->   %5 = Intrinsic ListLen [%4] : usize
+>   %4 = Ref local [$2] : &List[string]
+>   %5 = Call std/collections.list/impl[T] List[T].len[string] (%4) : usize

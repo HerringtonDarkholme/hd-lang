@@ -53,10 +53,7 @@ impl Info {
 
     #[must_use]
     pub fn read(b: &Body, i: usize) -> Option<Self> {
-        if !matches!(
-            b.tags.get(i),
-            Some(Tag::Retain | Tag::Release | Tag::MakeUnique)
-        ) {
+        if !matches!(b.tags.get(i), Some(Tag::Retain | Tag::Release)) {
             return None;
         }
         let [at, part, index, reason] = *b.record(b.data[i][1]) else {

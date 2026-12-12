@@ -14,7 +14,7 @@
           unreachable
         end
     ;; 24 |             println("red")
-        i32.const 345 ;; &"red"
+        i32.const 425 ;; &"red"
         i32.const 3
         local.get $provider0
         local.get $provider0.vtable

@@ -14,3 +14,5 @@ fn bind_counted(s: string) -> usize:
 
 fn bind_param(xs: List[string]) -> usize:
     if (ys := xs).len() > 0: ys.len() else: 0
+> app/main/bind_param
+>   release std.collections.list.List[string] (last use)

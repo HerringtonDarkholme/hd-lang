@@ -264,16 +264,16 @@ pub(crate) fn returned_ends(
             Tag::Ref if b.data[i][1] & ref_word::MUT != 0 => {
                 let p = b.view(b.data[i][0]);
                 !matches!(p.root, Root::Local(_) | Root::Value(_))
-                    || p.steps(b).any(|s| matches!(s, Proj::Deref | Proj::Elem(_)))
+                    || p.steps(b).any(|s| matches!(s, Proj::Deref))
             }
-            Tag::Store | Tag::Drop | Tag::LoanEnd | Tag::IsUnique => {
+            Tag::Store | Tag::Drop | Tag::LoanEnd => {
                 let p = b.view(b.data[i][0]);
                 !matches!(p.root, Root::Local(_) | Root::Value(_))
-                    || p.steps(b).any(|s| matches!(s, Proj::Deref | Proj::Elem(_)))
+                    || p.steps(b).any(|s| matches!(s, Proj::Deref))
             }
             Tag::Read if b.data[i][1] == ReadMode::Move as u32 => {
                 let p = b.view(b.data[i][0]);
-                p.steps(b).any(|s| matches!(s, Proj::Deref | Proj::Elem(_)))
+                p.steps(b).any(|s| matches!(s, Proj::Deref))
             }
             _ => false,
         };
@@ -347,7 +347,7 @@ pub(crate) fn returned_ends(
         // Inline fields cannot change without addressing their holder.
         // Heap projections additionally need an effect-free frame: calls
         // and writes through another alias must not invalidate the loan.
-        if heap_changed && p.steps(b).any(|s| matches!(s, Proj::Deref | Proj::Elem(_))) {
+        if heap_changed && p.steps(b).any(|s| matches!(s, Proj::Deref)) {
             continue;
         }
         let info = &locals[l as usize];

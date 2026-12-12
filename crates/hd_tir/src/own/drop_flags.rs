@@ -280,10 +280,7 @@ pub(crate) fn after(b: &Body, topo: &Topology, i: usize) -> (u32, u32) {
         .iter()
         .take_while(|&&m| {
             super::flow::charge(1);
-            matches!(
-                b.tags[m as usize],
-                Tag::Retain | Tag::Release | Tag::MakeUnique
-            )
+            matches!(b.tags[m as usize], Tag::Retain | Tag::Release)
         })
         .count();
     (blk, pos + u32_of(counts))

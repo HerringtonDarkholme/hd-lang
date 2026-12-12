@@ -9,7 +9,7 @@
   (import "fixture" "impl StringBuilder.value_new" (func $"impl StringBuilder.value_new" (param i32) (result i32 i32)))
   (import "fixture" "impl StringBuilder.value_at" (func $"impl StringBuilder.value_at" (param i32 i32) (result i32)))
   (import "fixture" "impl StringBuilder.room_text" (func $"impl StringBuilder.room_text" (param i32 i32 i32 i32)))
-  (import "fixture" "impl[T < ?Copy, E < ?Copy] Result[T, E].is_err[(), ConsoleError]" (func $"impl[T < ?Copy, E < ?Copy] Result[T, E].is_err[(), ConsoleError]" (param i32) (result i32)))
+  (import "fixture" "impl[T, E] Result[T, E].is_err[(), ConsoleError]" (func $"impl[T, E] Result[T, E].is_err[(), ConsoleError]" (param i32) (result i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
@@ -142,7 +142,7 @@
       local.get $t2
       i32.store $heap offset=4
       local.get $provider0
-      call $"impl[T < ?Copy, E < ?Copy] Result[T, E].is_err[(), ConsoleError]"
+      call $"impl[T, E] Result[T, E].is_err[(), ConsoleError]"
       local.set $t2
       i32.const 0
       local.set $provider0

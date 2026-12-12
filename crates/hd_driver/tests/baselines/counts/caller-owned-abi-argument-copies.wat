@@ -11,62 +11,62 @@
   (import "fixture" "impl[S] Source[S] for Seeds.member[(string, i32), string]" (func $"impl[S] Source[S] for Seeds.member[(string, i32), string]" (param i32 i32 i32 i32) (result i32 i32)))
   (import "fixture" "impl[S] Source[S] for Seeds.member[(string, i32), i32]" (func $"impl[S] Source[S] for Seeds.member[(string, i32), i32]" (param i32 i32 i32 i32) (result i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (func $"impl[S] Describer[S] for Layout.member[(string, i32), string]" (param $self i32) (param $h i32) (local $t5 i32) (local $t0 i32) (local $t2 i32) (local $t1 i32) (local $t3 i32) (local $t4 i32)
+  (func $"impl[S] Describer[S] for Layout.member[(string, i32), string]" (param $self i32) (param $h i32) (local $t3 i32) (local $value.0 i32) (local $t0 i32) (local $size i32) (local $t1 i32) (local $t2 i32)
     ;; ...
     ;; 50 |         match s.member(h, .Some(F::seed(7))):
     i64.const 7
     call $"impl StringBuilder.unsigned_width"
-    local.set $t0
+    local.set $value.0
     i32.const 1
-    local.get $t0
+    local.get $value.0
     i32.add
     call $"impl StringBuilder.value_new"
-    local.set $t1
-    local.tee $t2
-    local.get $t1
+    local.set $size
+    local.tee $t0
+    local.get $size
     call $"impl StringBuilder.value_at"
-    local.tee $t3
+    local.tee $t1
     i32.const 0
-    i32.const 1322 ;; &"s"
+    i32.const 1718 ;; &"s"
     i32.const 1
     call $"impl StringBuilder.room_text"
-    local.get $t3
+    local.get $t1
     i32.const 1
     i64.const 7
-    local.get $t0
+    local.get $value.0
     call $"impl StringBuilder.room_unsigned"
-    local.get $t1
+    local.get $size
     i32.const 1
     i32.add
-    local.tee $t0
+    local.tee $value.0
     call $rt:str
-    local.tee $t3
-    local.tee $t4
-    local.get $t2
-    local.get $t1
+    local.tee $t1
+    local.tee $t2
+    local.get $t0
+    local.get $size
     call $rt:memory_copy/0/0
-    local.get $t4
-    local.get $t1
+    local.get $t2
+    local.get $size
     i32.add
     i32.const 33
     i32.store8 $heap
-    local.get $t2
+    local.get $t0
     if
-      local.get $t2
+      local.get $t0
       call $rt:release_ref
     end
-    local.get $t5
+    local.get $t3
     i32.const 8
     i32.add
     local.get $h
-    local.get $t3
-    local.get $t0
+    local.get $t1
+    local.get $value.0
     call $"impl[S] Source[S] for Seeds.member[(string, i32), string]"
     drop
     local.set $h
-    local.get $t3
+    local.get $t1
     if
-      local.get $t3
+      local.get $t1
       call $rt:release_ref
     end
     ;; ...

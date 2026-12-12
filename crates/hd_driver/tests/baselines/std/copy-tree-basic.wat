@@ -5,130 +5,130 @@
   (import "fixture" "rt:new/class-2" (func $rt:new/class-2 (param i32 i32) (result i32)))
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (import "fixture" "table0" (table $table0 82 funcref))
-  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $self.2'1 i32) (local $files i32) (local $self.1'1 i32) (local $message.0'2 i32) (local $message.0'1 i32) (local $message.1 i32) (local $self.0'1 i32) (local $value.19 i32) (local $value.20 i32) (local $value.18 i32) (local $self.0'2 i32) (local $self.1'2 i32) (local $self.2'2 i32) (local $value.11 i32) (local $value.13 i32)
+  (import "fixture" "table0" (table $table0 97 funcref))
+  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $self.2'1 i32) (local $self.1'2 i32) (local $self.0'1 i32) (local $self.1'1 i32) (local $files i32) (local $self.0'2 i32) (local $message.1 i32) (local $value.19 i32) (local $value.20 i32) (local $message.0 i32) (local $self.2'2 i32) (local $self.0'3 i32) (local $self.1'3 i32) (local $value.13 i32) (local $value.14 i32)
     block
       block
         ;; ...
         block
     ;; 14 |         copy_dir_all!(Path("source"), Path("destination")).expect("copy tree")
-          i32.const 2983 ;; &"source"
+          i32.const 6835 ;; &"source"
           i32.const 6
-          local.set $message.0'1
-          local.set $message.0'1
-          i32.const 2989 ;; &"destination"
+          local.set $self.1'1
+          local.set $self.1'1
+          i32.const 6841 ;; &"destination"
           i32.const 11
           local.set $self.2'1
           local.set $self.2'1
-          local.get $message.0'1
+          local.get $self.1'1
           i32.const 6
           local.get $self.2'1
           i32.const 11
-          local.get $message.1
-          i32.const 2648 ;; &vtable[rt:dyn_trap, rt:dyn_trap, rt:dyn_trap, rt:dyn_trap, rt:drive, rt:drive, rt:drive, rt:drive]
-          local.get $message.0'2
-          i32.const 2680 ;; &vtable[rt:dyn_trap, rt:dyn_trap, rt:dyn_trap, rt:drive, rt:drive, rt:drive]
+          local.get $self.0'1
+          i32.const 6308 ;; &vtable[rt:dyn_slot, rt:dyn_slot, rt:dyn_slot, rt:dyn_slot, rt:drive, rt:drive, rt:drive, rt:drive]
+          local.get $self.0'2
+          i32.const 6340 ;; &vtable[rt:dyn_slot, rt:dyn_slot, rt:dyn_slot, rt:drive, rt:drive, rt:drive]
           call $copy_dir_all
-          local.set $self.1'1
-          local.set $self.0'1
+          local.set $self.1'2
+          local.set $message.1
+          local.set $message.0
           local.set $value.20
           local.set $value.19
-          local.set $value.18
           i32.const 0
-          local.tee $message.0'1
-          local.tee $message.0'1
+          local.tee $self.1'1
+          local.tee $self.1'1
           local.tee $self.2'1
           local.set $self.2'1
-          local.get $value.18
           local.get $value.19
           local.get $value.20
-          local.get $self.0'1
-          local.get $self.1'1
-          local.set $message.0'1
+          local.get $message.0
+          local.get $message.1
+          local.get $self.1'2
+          local.set $self.1'1
           local.set $self.2'1
           local.set $self.2'2
-          local.set $self.1'2
-          local.set $self.0'2
+          local.set $self.1'3
+          local.set $self.0'3
           i32.const 0
-          local.tee $value.18
           local.tee $value.19
           local.tee $value.20
-          local.tee $self.0'1
-          local.set $self.1'1
-          i32.const 3000 ;; &"copy tree"
+          local.tee $message.0
+          local.tee $message.1
+          local.set $self.1'2
+          i32.const 6852 ;; &"copy tree"
           i32.const 9
-          local.set $self.1'1
-          local.set $self.0'1
+          local.set $self.1'2
+          local.set $message.1
           block
             block
-              local.get $self.0'2
-              local.get $self.1'2
+              local.get $self.0'3
+              local.get $self.1'3
               local.get $self.2'2
               local.get $self.2'1
-              local.get $message.0'1
+              local.get $self.1'1
+              local.set $message.0
               local.set $value.20
               local.set $value.19
-              local.set $value.18
+              local.set $value.14
               local.set $value.13
-              local.set $value.11
               i32.const 0
-              local.tee $self.0'2
-              local.tee $self.1'2
+              local.tee $self.0'3
+              local.tee $self.1'3
               local.tee $self.2'2
               local.tee $self.2'1
-              local.set $message.0'1
+              local.set $self.1'1
               i32.const 16
-              i32.const 7
+              i32.const 9
               call $rt:new/class-2
-              local.set $message.0'1
-              local.get $message.0'1
+              local.set $self.1'1
+              local.get $self.1'1
               i32.const 0
               i32.store $heap
-              local.get $message.0'1
+              local.get $self.1'1
               i32.const 0
               i32.store $heap offset=4
-              local.get $message.0'1
+              local.get $self.1'1
               i32.const 0
               i32.store $heap offset=8
-              local.get $message.0'1
+              local.get $self.1'1
               i32.const 0
               i32.store $heap offset=12
               block
                 block
                   block
-                    local.get $value.11
+                    local.get $value.13
                     i32.eqz
                     if
                       br 1
                     else
-                      local.get $value.13
-                      local.get $value.18
+                      local.get $value.14
                       local.get $value.19
                       local.get $value.20
+                      local.get $message.0
                       local.set $provider0
                       local.set $provider0.vtable
+                      local.set $self.0'1
                       local.set $files
-                      local.set $message.1
                       i32.const 0
-                      local.tee $value.13
-                      local.tee $value.18
+                      local.tee $value.14
                       local.tee $value.19
-                      local.set $value.20
-                      local.get $message.0'1
-                      local.get $message.1
-                      i32.store $heap
-                      local.get $message.0'1
+                      local.tee $value.20
+                      local.set $message.0
+                      local.get $self.1'1
                       local.get $files
+                      i32.store $heap
+                      local.get $self.1'1
+                      local.get $self.0'1
                       i32.store $heap offset=4
-                      local.get $message.0'1
+                      local.get $self.1'1
                       local.get $provider0.vtable
                       i32.store $heap offset=8
-                      local.get $message.0'1
+                      local.get $self.1'1
                       local.get $provider0
                       i32.store $heap offset=12
                       i32.const 0
-                      local.tee $message.1
                       local.tee $files
+                      local.tee $self.0'1
                       local.tee $provider0.vtable
                       local.set $provider0
                       br 2
@@ -137,42 +137,42 @@
                   end
                   br 1
                 end
-                local.get $self.0'1
+                local.get $message.1
                 local.set $self.2'1
                 i32.const 0
-                local.tee $self.0'1
+                local.tee $message.1
+                local.set $self.1'2
+                local.get $self.1'1
+                local.set $provider0
+                i32.const 0
                 local.set $self.1'1
-                local.get $message.0'1
-                local.set $provider0
-                i32.const 0
-                local.set $message.0'1
                 local.get $provider0
-                i32.const 2704 ;; &vtable[rt:dyn_slot]
+                i32.const 6364 ;; &vtable[rt:dyn_slot]
                 local.set $provider0.vtable
-                local.set $files
+                local.set $self.0'1
                 i32.const 0
                 local.set $provider0
-                local.get $files
+                local.get $self.0'1
                 local.set $provider0
                 i32.const 0
-                local.tee $files
+                local.tee $self.0'1
                 local.set $provider0.vtable
                 local.get $self.2'1
                 i32.const 9
                 local.get $provider0
-                i32.const 2704 ;; &vtable[rt:dyn_slot]
-                i32.const 59
+                i32.const 6364 ;; &vtable[rt:dyn_slot]
+                i32.const 81
                 call_indirect $table0 (param i32 i32 i32 i32)
                 unreachable
                 i32.const 0
                 local.tee $self.2'1
-                local.set $self.1'1
+                local.set $self.1'2
                 br 0
               end
-              local.get $message.0'1
+              local.get $self.1'1
               call $rt:release_ref
               i32.const 0
-              local.set $message.0'1
+              local.set $self.1'1
               br 0
             end
           end
@@ -190,130 +190,130 @@
   (import "fixture" "rt:new" (func $rt:new (param i32 i32) (result i32)))
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (import "fixture" "table0" (table $table0 81 funcref))
-  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $self.2'1 i32) (local $files i32) (local $self.1'1 i32) (local $message.0'2 i32) (local $message.0'1 i32) (local $message.1 i32) (local $self.0'1 i32) (local $value.19 i32) (local $value.20 i32) (local $value.18 i32) (local $self.0'2 i32) (local $self.1'2 i32) (local $self.2'2 i32) (local $value.11 i32) (local $value.13 i32)
+  (import "fixture" "table0" (table $table0 96 funcref))
+  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $self.2'1 i32) (local $self.1'2 i32) (local $self.0'1 i32) (local $self.1'1 i32) (local $files i32) (local $self.0'2 i32) (local $message.1 i32) (local $value.19 i32) (local $value.20 i32) (local $message.0 i32) (local $self.2'2 i32) (local $self.0'3 i32) (local $self.1'3 i32) (local $value.13 i32) (local $value.14 i32)
     block
       block
         ;; ...
         block
     ;; 14 |         copy_dir_all!(Path("source"), Path("destination")).expect("copy tree")
-          i32.const 3327 ;; &"source"
+          i32.const 7175 ;; &"source"
           i32.const 6
-          local.set $message.0'1
-          local.set $message.0'1
-          i32.const 3333 ;; &"destination"
+          local.set $self.1'1
+          local.set $self.1'1
+          i32.const 7181 ;; &"destination"
           i32.const 11
           local.set $self.2'1
           local.set $self.2'1
-          local.get $message.0'1
+          local.get $self.1'1
           i32.const 6
           local.get $self.2'1
           i32.const 11
-          local.get $message.1
-          i32.const 2992 ;; &vtable[rt:dyn_trap, rt:dyn_trap, rt:dyn_trap, rt:dyn_trap, rt:drive, rt:drive, rt:drive, rt:drive]
-          local.get $message.0'2
-          i32.const 3024 ;; &vtable[rt:dyn_trap, rt:dyn_trap, rt:dyn_trap, rt:drive, rt:drive, rt:drive]
+          local.get $self.0'1
+          i32.const 6648 ;; &vtable[rt:dyn_slot, rt:dyn_slot, rt:dyn_slot, rt:dyn_slot, rt:drive, rt:drive, rt:drive, rt:drive]
+          local.get $self.0'2
+          i32.const 6680 ;; &vtable[rt:dyn_slot, rt:dyn_slot, rt:dyn_slot, rt:drive, rt:drive, rt:drive]
           call $copy_dir_all
-          local.set $self.1'1
-          local.set $self.0'1
+          local.set $self.1'2
+          local.set $message.1
+          local.set $message.0
           local.set $value.20
           local.set $value.19
-          local.set $value.18
           i32.const 0
-          local.tee $message.0'1
-          local.tee $message.0'1
+          local.tee $self.1'1
+          local.tee $self.1'1
           local.tee $self.2'1
           local.set $self.2'1
-          local.get $value.18
           local.get $value.19
           local.get $value.20
-          local.get $self.0'1
-          local.get $self.1'1
-          local.set $message.0'1
+          local.get $message.0
+          local.get $message.1
+          local.get $self.1'2
+          local.set $self.1'1
           local.set $self.2'1
           local.set $self.2'2
-          local.set $self.1'2
-          local.set $self.0'2
+          local.set $self.1'3
+          local.set $self.0'3
           i32.const 0
-          local.tee $value.18
           local.tee $value.19
           local.tee $value.20
-          local.tee $self.0'1
-          local.set $self.1'1
-          i32.const 3344 ;; &"copy tree"
+          local.tee $message.0
+          local.tee $message.1
+          local.set $self.1'2
+          i32.const 7192 ;; &"copy tree"
           i32.const 9
-          local.set $self.1'1
-          local.set $self.0'1
+          local.set $self.1'2
+          local.set $message.1
           block
             block
-              local.get $self.0'2
-              local.get $self.1'2
+              local.get $self.0'3
+              local.get $self.1'3
               local.get $self.2'2
               local.get $self.2'1
-              local.get $message.0'1
+              local.get $self.1'1
+              local.set $message.0
               local.set $value.20
               local.set $value.19
-              local.set $value.18
+              local.set $value.14
               local.set $value.13
-              local.set $value.11
               i32.const 0
-              local.tee $self.0'2
-              local.tee $self.1'2
+              local.tee $self.0'3
+              local.tee $self.1'3
               local.tee $self.2'2
               local.tee $self.2'1
-              local.set $message.0'1
+              local.set $self.1'1
               i32.const 16
-              i32.const 7
+              i32.const 9
               call $rt:new
-              local.set $message.0'1
-              local.get $message.0'1
+              local.set $self.1'1
+              local.get $self.1'1
               i32.const 0
               i32.store $heap
-              local.get $message.0'1
+              local.get $self.1'1
               i32.const 0
               i32.store $heap offset=4
-              local.get $message.0'1
+              local.get $self.1'1
               i32.const 0
               i32.store $heap offset=8
-              local.get $message.0'1
+              local.get $self.1'1
               i32.const 0
               i32.store $heap offset=12
               block
                 block
                   block
-                    local.get $value.11
+                    local.get $value.13
                     i32.eqz
                     if
                       br 1
                     else
-                      local.get $value.13
-                      local.get $value.18
+                      local.get $value.14
                       local.get $value.19
                       local.get $value.20
+                      local.get $message.0
                       local.set $provider0
                       local.set $provider0.vtable
+                      local.set $self.0'1
                       local.set $files
-                      local.set $message.1
                       i32.const 0
-                      local.tee $value.13
-                      local.tee $value.18
+                      local.tee $value.14
                       local.tee $value.19
-                      local.set $value.20
-                      local.get $message.0'1
-                      local.get $message.1
-                      i32.store $heap
-                      local.get $message.0'1
+                      local.tee $value.20
+                      local.set $message.0
+                      local.get $self.1'1
                       local.get $files
+                      i32.store $heap
+                      local.get $self.1'1
+                      local.get $self.0'1
                       i32.store $heap offset=4
-                      local.get $message.0'1
+                      local.get $self.1'1
                       local.get $provider0.vtable
                       i32.store $heap offset=8
-                      local.get $message.0'1
+                      local.get $self.1'1
                       local.get $provider0
                       i32.store $heap offset=12
                       i32.const 0
-                      local.tee $message.1
                       local.tee $files
+                      local.tee $self.0'1
                       local.tee $provider0.vtable
                       local.set $provider0
                       br 2
@@ -322,42 +322,42 @@
                   end
                   br 1
                 end
-                local.get $self.0'1
+                local.get $message.1
                 local.set $self.2'1
                 i32.const 0
-                local.tee $self.0'1
+                local.tee $message.1
+                local.set $self.1'2
+                local.get $self.1'1
+                local.set $provider0
+                i32.const 0
                 local.set $self.1'1
-                local.get $message.0'1
-                local.set $provider0
-                i32.const 0
-                local.set $message.0'1
                 local.get $provider0
-                i32.const 3048 ;; &vtable[rt:dyn_slot]
+                i32.const 6704 ;; &vtable[rt:dyn_slot]
                 local.set $provider0.vtable
-                local.set $files
+                local.set $self.0'1
                 i32.const 0
                 local.set $provider0
-                local.get $files
+                local.get $self.0'1
                 local.set $provider0
                 i32.const 0
-                local.tee $files
+                local.tee $self.0'1
                 local.set $provider0.vtable
                 local.get $self.2'1
                 i32.const 9
                 local.get $provider0
-                i32.const 3048 ;; &vtable[rt:dyn_slot]
-                i32.const 59
+                i32.const 6704 ;; &vtable[rt:dyn_slot]
+                i32.const 81
                 call_indirect $table0 (param i32 i32 i32 i32)
                 unreachable
                 i32.const 0
                 local.tee $self.2'1
-                local.set $self.1'1
+                local.set $self.1'2
                 br 0
               end
-              local.get $message.0'1
+              local.get $self.1'1
               call $rt:release_ref
               i32.const 0
-              local.set $message.0'1
+              local.set $self.1'1
               br 0
             end
           end
@@ -376,27 +376,27 @@
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "tracing" (global $tracing (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (import "fixture" "table0" (table $table0 64 funcref))
-  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $value.1 i32) (local $error i32) (local $t0 i32) (local $t1 i32) (local $value.0 i32) (local $value.20 i32)
+  (import "fixture" "table0" (table $table0 89 funcref))
+  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $value.1'1 i32) (local $value.1'2 i32) (local $value.0 i32) (local $error i32) (local $t0 i32) (local $t1 i32)
     block
       ;; ...
     ;; 14 |         copy_dir_all!(Path("source"), Path("destination")).expect("copy tree")
-      i32.const 1703 ;; &"source"
+      i32.const 6723 ;; &"source"
       i32.const 6
-      i32.const 1709 ;; &"destination"
+      i32.const 6729 ;; &"destination"
       i32.const 11
       ;; ...
-      i32.const 1512 ;; &vtable[rt:dyn_trap, rt:dyn_trap, rt:dyn_trap, rt:dyn_trap, rt:drive, rt:drive, rt:drive, rt:drive]
+      i32.const 6268 ;; &vtable[rt:dyn_slot, rt:dyn_slot, rt:dyn_slot, rt:dyn_slot, rt:drive, rt:drive, rt:drive, rt:drive]
       ;; ...
-      i32.const 1544 ;; &vtable[rt:dyn_trap, rt:dyn_trap, rt:dyn_trap, rt:drive, rt:drive, rt:drive]
+      i32.const 6300 ;; &vtable[rt:dyn_slot, rt:dyn_slot, rt:dyn_slot, rt:drive, rt:drive, rt:drive]
       call $copy_dir_all
       local.set $t0
       local.set $t1
-      local.set $value.1
+      local.set $value.1'1
+      local.set $value.1'2
       local.set $value.0
-      local.set $value.20
       i32.const 16
-      i32.const 8
+      i32.const 10
       call $rt:new/class-2
       local.tee $error
       i32.const 0
@@ -413,14 +413,14 @@
       block
         block
           block
-            local.get $value.20
+            local.get $value.0
             i32.eqz
             br_if 0
             local.get $error
-            local.get $value.0
+            local.get $value.1'2
             i32.store $heap
             local.get $error
-            local.get $value.1
+            local.get $value.1'1
             i32.store $heap offset=4
             local.get $error
             local.get $t1
@@ -433,11 +433,11 @@
           end
           br 1
         end
-        i32.const 1720 ;; &"copy tree"
+        i32.const 6740 ;; &"copy tree"
         i32.const 9
         local.get $error
-        i32.const 1568 ;; &vtable[rt:dyn_slot]
-        i32.const 43
+        i32.const 6324 ;; &vtable[rt:dyn_slot]
+        i32.const 73
         call_indirect $table0 (param i32 i32 i32 i32)
         unreachable
       end

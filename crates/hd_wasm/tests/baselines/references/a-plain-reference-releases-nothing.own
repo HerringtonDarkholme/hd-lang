@@ -3,12 +3,11 @@
 # @build: v8 release
 # A reference made from a pointer, an element or a frame slot is a plain
 # address: its end is a `LoanEnd` and releases no reference count.
-use std.collections.{UniqList}
 
-fn set(xs: &mut UniqList[i32], i: usize, v: i32) -> void:
+fn set(xs: &mut List[i32], i: usize, v: i32) -> void:
     match xs.get_mut(i):
 > app/main/set
->   local $0 xs: &mut UniqList[i32] [param read]
+>   local $0 xs: &mut List[i32] [param read]
 >   local $1 i: usize [param read]
 >   local $2 v: i32 [param read]
 >   local $3 r: &mut i32 [read assigned]
@@ -27,11 +26,11 @@ fn set(xs: &mut UniqList[i32], i: usize, v: i32) -> void:
 >   %10 = Store [$7] %9 : ()
 >   %11 = Read copy [*$0 .buffer .ptr] : Ptr[i32]
 >   %12 = Read copy [$7] : usize
->   %13 = Call std/rt.memory/impl[T < ?Copy] Ptr[T].offset[i32] (%11, %12) : Ptr[i32]
+>   %13 = Call std/rt.memory/impl[T] Ptr[T].offset[i32] (%11, %12) : Ptr[i32]
 >   %14 = Break L0 %13 : never
 >   %15 = Block - : Ptr[i32]
 >   %16 = Scope %15 [] : Ptr[i32]
->   %17 = Call std/rt.memory/impl[T < ?Copy] Ptr[T].as_mut[i32] (%16) : &mut i32
+>   %17 = Call std/rt.memory/impl[T] Ptr[T].as_mut[i32] (%16) : &mut i32
 >   %19 = Break L2 - : never
 >   %20 = Block - : never
 >   %21 = If %5 [%7 %20] : never
@@ -63,14 +62,19 @@ fn first(xs: &List[string]) -> usize:
 > app/main/first
 >   local $0 xs: &List[string] [param read]
 >   local $1 a: &string [:= read assigned]
->   %0 = Ref local [*$0 [0:usize]] : &string
->   %1 = Store [$1] %0 : ()
->   %6 = Block %4 : usize
+>   %0 = Read borrow [$0] : &List[string]
+>   %1 = Call std/ops/Index.index for List[string] [usize] via Impl (%0, 0:usize) : &string
+>   %2 = Ref local [*%1] : &string
+>   %3 = Drop [%1] : ()
+>   %4 = LoanBegin %2 #0 : ()
+>   %5 = Store [$1] %2 : ()
+>   %11 = Block %8 : usize
     a.len()
->   %2 = Read move [$1] : &string
->   %3 = Intrinsic Empty [] : ()
->   %4 = Call std/text/impl string.len[] (%2) tail : usize
->   %5 = LoanEnd [%2] : ()
+>   %6 = Read move [$1] : &string
+>   %7 = Intrinsic Empty [] : ()
+>   %8 = Call std/text/impl string.len[] (%6) : usize
+>   %9 = LoanClose %4 : ()
+>   %10 = Drop [%6] : ()
 >   summary kept []
 
 fn slot() -> i32:

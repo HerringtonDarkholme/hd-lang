@@ -1,0 +1,42 @@
+# test: a closure made inside a crossing closure shares the crossing's own copy of each capture, whether moved or copied, and a later change outside reaches neither
+# Spec 07 Crossing Closures: fn.crossing.mode.move, fn.crossing.mode.copy.
+# expect-stdout: 3 abab 41
+# expect-stdout: 4 41 2
+# expect-stdout: 2 6
+use std.meta.Send
+
+fn run[T < Send](code: fn() -> T + Send) -> T:
+    code()
+
+struct Held:
+    name: string
+    items: List[string]
+
+pub fn main() -> void $ Console:
+    word := "ab".repeat(2)
+    items := [word, "q", "r"]
+    let mut n: i32 = 41
+    shared := run(fn() -> string:
+        read := fn() -> string: "${items.len()} $word $n"
+        read()
+    )
+    println(shared)
+    n = 2
+    held := Held { name: word, items: [word, "z"] }
+    let mut count: i32 = 41
+    changed := run(fn() -> string:
+        let mut more = held.items
+        more.push("w")
+        more.push("v")
+        (fn() -> string: "${more.len()} $count")()
+    )
+    count = 2
+    println("$changed $count")
+    kept := Held { name: word, items: [word] }
+    nested := run(fn() -> string:
+        inner := run(fn() -> i32:
+            (fn() -> i32: n + 4)()
+        )
+        "${(fn() -> usize: kept.items.len() + 1)()} ${inner}"
+    )
+    println(nested)

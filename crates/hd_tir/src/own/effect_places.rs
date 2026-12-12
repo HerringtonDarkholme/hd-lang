@@ -30,7 +30,7 @@ impl Places {
             ambiguous: vec![false; b.local_ty.len()],
         };
         // ruled out: invariant 21 forbids a mutation of Value-rooted
-        // storage without a dereference or element. Indirect mutation of
+        // storage without a dereference. Indirect mutation of
         // a local reference variable requires observing its mutable
         // address, which the census below invalidates.
         for i in 0..b.len() {
@@ -83,16 +83,7 @@ impl Places {
                     }
                 }
                 Tag::Ref if w & ref_word::LOCAL != 0 => {
-                    let (_, element) = out.get(b, a);
-                    let place = b.view(a);
-                    let checked_element = matches!(place.root, Root::Local(_) | Root::Value(_))
-                        && place.steps(b).any(|step| {
-                            super::flow::charge(1);
-                            matches!(step, Proj::Elem(_))
-                        });
-                    if checked_element {
-                        Origin::Elements
-                    } else if element {
+                    if out.get(b, a).1 {
                         Origin::External
                     } else {
                         out.source_at(b, a, i)
@@ -225,10 +216,11 @@ impl Places {
             .is_some_and(|v| self.references.get(v.0 as usize) == Some(&true))
     }
 
-    /// Whether the place is private storage, and whether it reaches a buffer.
+    /// Whether the place is private storage, and whether it may reach
+    /// storage no local or known value holds.
     pub(super) fn get(&self, b: &Body, word: u32) -> (bool, bool) {
         let p = b.view(word);
-        let (mut own, mut elem, reference) = match p.root {
+        let (mut own, elem, reference) = match p.root {
             Root::Local(l) => {
                 let (count, store) = self.stores[l as usize];
                 let reference = count == 1
@@ -254,7 +246,6 @@ impl Places {
                 // Fields of a reference-bearing aggregate and further derefs
                 // still reach unknown storage, including pointer/buffer loans.
                 Proj::Deref => own &= at == 0 && reference,
-                Proj::Elem(_) => elem = true,
                 Proj::Field(_) | Proj::Variant(_) => {}
             }
         }
@@ -265,7 +256,7 @@ impl Places {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::ir::{BodyKind, Coercion, Place, PlaceRoot, TirBuilder};
+    use crate::ir::{BodyKind, Place, PlaceRoot, TirBuilder};
     use hd_base::{DefId, NodeIdx, Symbol};
     use hd_types::Ty;
 
@@ -392,27 +383,10 @@ mod tests {
             root: PlaceRoot::Value(reference),
             proj: vec![Proj::Deref, Proj::Deref],
         });
-        let index = b.const_value(Ty::prim(hd_types::Prim::Usize), 0);
-        let element = b.place(&Place {
-            root: PlaceRoot::Local(local),
-            proj: vec![Proj::Elem(index)],
-        });
-        let buffer_reference = b.emit(Tag::Ref, element, ref_word::LOCAL, Ty::I32, n);
-        let buffer = b.place(&Place {
-            root: PlaceRoot::Value(buffer_reference),
-            proj: vec![Proj::Deref],
-        });
-        let external_value = b.emit(Tag::Read, external, ReadMode::Use as u32, Ty::I32, n);
-        let identity = b.coerce(Coercion::Identity, NONE, external_value, Ty::I32, n);
-        let coerced_element = b.place(&Place {
-            root: PlaceRoot::Value(identity),
-            proj: vec![Proj::Elem(index)],
-        });
         let root = b.close_block(block, None, Ty::VOID, n);
         let body = b.finish(root, &[]).map_err(|e| format!("{e:?}"))?;
         let places = Places::new(&body);
-        assert_eq!(places.get(&body, coerced_element), (false, true));
-        for target in [observed, external, pointer, twice, buffer] {
+        for target in [observed, external, pointer, twice] {
             assert!(!places.get(&body, target).0);
         }
         Ok(())

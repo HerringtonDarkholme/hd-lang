@@ -2,25 +2,28 @@
 # Spec 04 Collections: types.coll.move, types.value.copied.
 # expect: test
 
+@derive(Clone)
 struct Dir:
     value: i32
     kids: List[Dir]
 
+@derive(Clone)
 enum Tree:
     Leaf(value: i32)
     Branch(children: List[Tree])
 
+@derive(Clone)
 struct Catalog:
     value: i32
     entries: Map[string, Catalog]
 
-fn sum(dir: Dir) -> i32:
+fn sum(dir: &Dir) -> i32:
     let total = dir.value
-    for child in dir.kids:
+    for child in &dir.kids:
         total += sum(child)
     total
 
-fn leaves(tree: Tree) -> i32:
+fn leaves(tree: &Tree) -> i32:
     match tree:
         .Leaf(value) => value
         .Branch(children) =>
@@ -37,36 +40,36 @@ tests:
             value: +1,
             kids: [Dir { value: +2, kids: [Dir { value: +3, kids: [] }] }],
         }
-        let mut changed = original
+        let mut changed = original.clone()
         changed.kids[0].kids[0].value = +9
-        assert_equal(sum(original), +6, reason="the old nested children stay unchanged")
-        assert_equal(sum(changed), +12, reason="the changed children belong to the copy")
-        let mut parent = original
+        assert_equal(sum(&original), +6, reason="the old nested children stay unchanged")
+        assert_equal(sum(&changed), +12, reason="the changed children belong to the copy")
+        let mut parent = original.clone()
         parent.kids.push(original)
         assert_equal(
-            sum(parent),
+            sum(&parent),
             +12,
             reason="inserting an older value cannot form a reference cycle",
         )
 
     it("recursive enum payloads through lists keep their old leaves"):
         tree := Tree.Branch([Tree.Leaf(+3), Tree.Branch([Tree.Leaf(+4)])])
-        match tree:
+        match &tree:
             .Leaf(_) => assert_equal(+0, +1, reason="the fixture has a branch")
             .Branch(children) =>
-                let mut changed = children
+                let mut changed = children.clone()
                 changed[0] = .Leaf(+10)
-                assert_equal(leaves(tree), +7, reason="the old enum's list remains unchanged")
+                assert_equal(leaves(&tree), +7, reason="the old enum's list remains unchanged")
                 assert_equal(
-                    leaves(.Branch(changed)),
+                    leaves(&.Branch(changed)),
                     +14,
                     reason="the copied list has its new leaf",
                 )
 
     it("recursive maps keep independent values after a nested write"):
         original := Catalog { value: +1, entries: { "child": Catalog { value: +2, entries: {} } } }
-        let mut changed = original
-        let mut entry = changed.entries["child"]
+        let mut changed = original.clone()
+        let mut entry = changed.entries["child"].clone()
         entry.value = +9
         changed.entries["child"] = entry
         assert_equal(

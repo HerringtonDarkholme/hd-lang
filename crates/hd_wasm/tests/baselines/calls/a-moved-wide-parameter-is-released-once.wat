@@ -2,223 +2,74 @@
 (module
   (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "poke[main#closure1]" (func $"poke[main#closure1]" (param i32) (result i32)))
-  (import "fixture" "release_value[Holder[main#closure1]]" (func $"release_value[Holder[main#closure1]]" (param i32 i32 i32 i32 i32 i32 i32 i32 i32 i32 i32 i32 i32 i32 i32 i32 i32)))
+  (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (func $"consume[main#closure1]" (param $t1 i32) (result i32) (local $t17 i32) (local $t16 i32) (local $t15 i32) (local $t14 i32) (local $t13 i32) (local $t12 i32) (local $t11 i32) (local $t10 i32) (local $t9 i32) (local $t8 i32) (local $t7 i32) (local $t6 i32) (local $t5 i32) (local $t4 i32) (local $t3 i32) (local $t2 i32) (local $own i32) (local $t0 i32)
+  (func $"consume[main#closure1]" (param $holder.keep.0 i32) (param $holder.keep.1 i32) (result i32) (local $t2 i32) (local $t1 i32) (local $t0 i32)
     ;; 34 |     let mut own = holder
     global.get $stack
     global.get $stack_limit
     i32.sub
-    i32.const 80
+    i32.const 16
     i32.lt_u
     if
       call $rt:panic
       unreachable
     end
     global.get $stack
-    i32.const 80
+    i32.const 16
     i32.sub
     local.tee $t0
     global.set $stack
     block
-      local.get $t1
-      i32.load $heap offset=64
-      local.get $t1
-      i32.load $heap
-      local.get $t1
-      i32.load $heap offset=4
-      local.get $t1
-      i32.load $heap offset=8
-      local.get $t1
-      i32.load $heap offset=12
-      local.get $t1
-      i32.load $heap offset=16
-      local.get $t1
-      i32.load $heap offset=20
-      local.get $t1
-      i32.load $heap offset=24
-      local.get $t1
-      i32.load $heap offset=28
-      local.get $t1
-      i32.load $heap offset=32
-      local.get $t1
-      i32.load $heap offset=36
-      local.get $t1
-      i32.load $heap offset=40
-      local.get $t1
-      i32.load $heap offset=44
-      local.get $t1
-      i32.load $heap offset=48
-      local.get $t1
-      i32.load $heap offset=52
-      local.get $t1
-      i32.load $heap offset=56
-      local.get $t1
-      i32.load $heap offset=60
+      local.get $holder.keep.0
+      local.get $holder.keep.1
       local.set $t1
       local.set $t2
-      local.set $t3
-      local.set $t4
-      local.set $t5
-      local.set $t6
-      local.set $t7
-      local.set $t8
-      local.set $t9
-      local.set $t10
-      local.set $t11
-      local.set $t12
-      local.set $t13
-      local.set $t14
-      local.set $t15
-      local.set $t16
-      local.set $t17
+      i32.const 0
+      local.set $holder.keep.0
+      i32.const 0
+      local.set $holder.keep.1
       local.get $t0
       i64.const 0
       i64.store $heap
       local.get $t0
       i32.const 8
       i32.add
-      local.set $own
-      local.get $own
-      local.get $t17
-      i32.store $heap offset=64
-      local.get $own
-      local.get $t16
-      i32.store $heap
-      local.get $own
-      local.get $t15
-      i32.store $heap offset=4
-      local.get $own
-      local.get $t14
-      i32.store $heap offset=8
-      local.get $own
-      local.get $t13
-      i32.store $heap offset=12
-      local.get $own
-      local.get $t12
-      i32.store $heap offset=16
-      local.get $own
-      local.get $t11
-      i32.store $heap offset=20
-      local.get $own
-      local.get $t10
-      i32.store $heap offset=24
-      local.get $own
-      local.get $t9
-      i32.store $heap offset=28
-      local.get $own
-      local.get $t8
-      i32.store $heap offset=32
-      local.get $own
-      local.get $t7
-      i32.store $heap offset=36
-      local.get $own
-      local.get $t6
-      i32.store $heap offset=40
-      local.get $own
-      local.get $t5
-      i32.store $heap offset=44
-      local.get $own
-      local.get $t4
-      i32.store $heap offset=48
-      local.get $own
-      local.get $t3
-      i32.store $heap offset=52
-      local.get $own
+      local.set $holder.keep.0
+      local.get $holder.keep.0
       local.get $t2
-      i32.store $heap offset=56
-      local.get $own
+      i32.store $heap offset=4
+      local.get $holder.keep.0
       local.get $t1
-      i32.store $heap offset=60
+      i32.store $heap
     ;; 35 |     poke(&mut own)
-      local.get $own
-      local.set $t1
-      local.get $t1
+      local.get $holder.keep.0
+      local.set $holder.keep.1
+      local.get $holder.keep.1
       call $"poke[main#closure1]"
-      local.set $t2
+      local.set $t1
     ;; 34 |     let mut own = holder
       i32.const 0
-      local.set $t1
-      local.get $own
+      local.set $holder.keep.1
+      local.get $holder.keep.0
       if
-        local.get $own
-        i32.load $heap offset=64
-        local.set $t1
-        local.get $own
-        i32.load $heap
-        local.set $t3
-        local.get $own
+        local.get $holder.keep.0
         i32.load $heap offset=4
-        local.set $t4
-        local.get $own
-        i32.load $heap offset=8
-        local.set $t5
-        local.get $own
-        i32.load $heap offset=12
-        local.set $t6
-        local.get $own
-        i32.load $heap offset=16
-        local.set $t7
-        local.get $own
-        i32.load $heap offset=20
-        local.set $t8
-        local.get $own
-        i32.load $heap offset=24
-        local.set $t9
-        local.get $own
-        i32.load $heap offset=28
-        local.set $t10
-        local.get $own
-        i32.load $heap offset=32
-        local.set $t11
-        local.get $own
-        i32.load $heap offset=36
-        local.set $t12
-        local.get $own
-        i32.load $heap offset=40
-        local.set $t13
-        local.get $own
-        i32.load $heap offset=44
-        local.set $t14
-        local.get $own
-        i32.load $heap offset=48
-        local.set $t15
-        local.get $own
-        i32.load $heap offset=52
-        local.set $t16
-        local.get $own
-        i32.load $heap offset=56
-        local.set $t17
-        local.get $own
-        i32.load $heap offset=60
-        local.set $own
-        local.get $t1
-        local.get $t3
-        local.get $t4
-        local.get $t5
-        local.get $t6
-        local.get $t7
-        local.get $t8
-        local.get $t9
-        local.get $t10
-        local.get $t11
-        local.get $t12
-        local.get $t13
-        local.get $t14
-        local.get $t15
-        local.get $t16
-        local.get $t17
-        local.get $own
-        call $"release_value[Holder[main#closure1]]"
+        local.set $holder.keep.1
+        local.get $holder.keep.0
+        i32.load $heap
+        local.set $holder.keep.0
+        local.get $holder.keep.0
+        call $rt:release_ref
       end
       i32.const 0
-      local.set $own
+      local.set $holder.keep.0
     end
-    local.get $t2
+    local.get $t1
     local.get $t0
-    i32.const 80
+    i32.const 16
     i32.add
     global.set $stack
   )

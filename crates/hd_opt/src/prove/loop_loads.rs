@@ -1,5 +1,5 @@
 //! Loads hoisted out of read-only loops, and bounds guards a dominating
-//! loop test decides (#2368). Both run in release, after the list proofs.
+//! loop test decides (#2368). Both run in release, after the vector proofs.
 //!
 //! A load through a reference, `[*$xs .buffer .ptr]`, gives the same value
 //! on every iteration of a loop that writes no memory: the loop's stores go
@@ -14,10 +14,8 @@
 //! call (a `dyn` or function value call included), any count or drop that
 //! may free, and any suspension point make the loop not read-only.
 //!
-//! A loop with only plain stores through mutable borrowed parameters,
-//! and uniqueness checks of such a parameter's place, which replace only
-//! that header ([`super::load_reuse::check_scoped`]), may still give up
-//! loads through a shared borrowed parameter. The
+//! A loop with only plain stores through mutable borrowed parameters may
+//! still give up loads through a shared borrowed parameter. The
 //! pairwise parameter guarantee (`ref.excl.params.disjoint`) separates
 //! those accesses. It does not exclude global, counted-pointer or
 //! captured writes: such writers, opaque calls and possible finalizers
@@ -36,11 +34,7 @@
 //! The load is read once before the loop into a new local. That read runs
 //! even when the loop runs no iteration, which is safe: each step of its
 //! place is a field or a dereference of a live reference, never an
-//! element or a payload, so it reads valid memory. It goes before the
-//! loop's waiting hoisted checks, which must stand right before the loop.
-//! A check may replace its place's buffer, so a load whose place it may
-//! reach stays in the loop: only one that parts from every check's place
-//! at a field, through the same local, leaves.
+//! element or a payload, so it reads valid memory, right before the loop.
 //!
 //! A guard `if i >= n: panic(..)` in such a loop whose test is `i < m`,
 //! with `i` the exact induction from 0 by 1 ([`Lists::induction`]), is
@@ -158,9 +152,7 @@ pub(super) fn run(b: &mut Body, cx: &dyn super::Cx) -> Result<(), String> {
             let cell = |local: usize| stored(f.topo.sub[i], local);
             let lists = f.lists(b, cx, &cell);
             let scoped = kill
-                && (super::load_reuse::store_key(&lists, &defs, i)
-                    .is_some_and(|(_, scoped)| scoped)
-                    || super::load_reuse::check_scoped(&lists, &defs, i));
+                && super::load_reuse::store_key(&lists, &defs, i).is_some_and(|(_, scoped)| scoped);
             unscoped_kills[i + 1] = unscoped_kills[i] + u32::from(kill && !scoped);
             let (x, e) = (u32_of(i), f.nest.entry(u32_of(i)));
             if e == NONE {
@@ -210,28 +202,10 @@ pub(super) fn run(b: &mut Body, cx: &dyn super::Cx) -> Result<(), String> {
                 cell: &cell,
             };
             decided.extend(facts.guards(&guards));
-            // The loop's waiting checks run between its hoisted reads and
-            // it, and one may replace its place's buffer: a load moves
-            // above them only where its place is apart from theirs.
-            let (at, checks) = lists.waiting(u32_of(l));
-            let from = first.saturating_sub(1);
-            let written: Option<Vec<Key>> = checks
-                .iter()
-                .map(|&u| facts.place_key(b.data[u as usize][0], u, from))
-                .collect();
+            let at = (f.topo.blk[l], f.topo.pos[l]);
             for (key, ty, loads) in facts.invariant_loads(&body, &mut claimed) {
-                if written
-                    .as_ref()
-                    .is_some_and(|w| w.iter().all(|&c| facts.parts(c, key)))
-                {
-                    let place = (defs.local(key), defs.proj(key));
-                    hoists.push((u32_of(l), at, place, ty, loads));
-                } else {
-                    // An inner loop's own position may still take it.
-                    for x in loads {
-                        claimed[x as usize] = false;
-                    }
-                }
+                let place = (defs.local(key), defs.proj(key));
+                hoists.push((u32_of(l), at, place, ty, loads));
             }
         }
     }
@@ -482,24 +456,6 @@ impl LoopFacts<'_, '_> {
             }
         }
         out
-    }
-
-    /// Whether waiting check `c`'s place parts from `key`'s: at a field of
-    /// one local ([`Defs::apart`]), or as places through two distinct
-    /// [`super::load_reuse::fixed`] reference parameters, the check's
-    /// mutable, which never overlap (`ref.excl.params.disjoint`). A check
-    /// replaces only its own header.
-    fn parts(&self, c: Key, key: Key) -> bool {
-        let (lists, defs) = (self.lists, self.defs);
-        let b = lists.b;
-        let k = defs.local(key) as usize;
-        defs.apart(c, key)
-            || (defs.local(c) != defs.local(key)
-                && super::load_reuse::mutable_param_place(lists, defs, c)
-                && defs.derefs(key) == 1
-                && defs.proj(key).first() == Some(&Proj::Deref)
-                && (lists.cx.shared_ref(b.local_ty[k]) || lists.cx.mutable_ref(b.local_ty[k]))
-                && super::load_reuse::fixed(b, lists.sets, self.cell, k))
     }
 
     /// A shared parameter stable under this loop's scoped writers. Its

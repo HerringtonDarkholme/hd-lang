@@ -3,7 +3,7 @@
   (import "fixture" "loan_shared" (func $loan_shared (param i32) (result i32)))
   (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "heap" (memory $heap 1))
-  (func $both (param $t i32) (param $other i32) (result i32) (local $t2 i32) (local $x i32) (local $t1 i64) (local $t0 i32)
+  (func $both (param $t i32) (param $other i32) (result i32) (local $t1 i32) (local $x i32) (local $t0 i64) (local $value i32)
     block
     ;; 14 |     x := &mut t.a
       local.get $t
@@ -14,31 +14,31 @@
       i32.load $heap
       i32.const 4128768
       i32.and
-      local.tee $t0
+      local.tee $value
       i32.const 21
       i32.shr_u
-      local.get $t1
+      local.get $t0
       i64.const 32
       i64.shr_u
       i32.wrap_i64
       i32.eqz
       i32.eqz
       i32.xor
-      local.get $t0
+      local.get $value
       i32.const 2031616
       i32.and
-      local.tee $t0
+      local.tee $value
       i32.const 2031616
       i32.eq
       if (result i32)
         local.get $x
         call $loan_shared
       else
-        local.get $t0
+        local.get $value
         i32.const 16
         i32.shr_u
       end
-      local.get $t1
+      local.get $t0
       i32.wrap_i64
       i32.ne
       i32.or
@@ -46,20 +46,20 @@
         call $rt:panic
         unreachable
       end
-      local.get $t2
+      local.get $t1
       if
-        local.get $t1
+        local.get $t0
         i64.const 4294967296
         i64.sub
-        local.set $t1
-        local.get $t1
+        local.set $t0
+        local.get $t0
         i64.const 32
         i64.shr_u
         i32.wrap_i64
         i32.eqz
         if
-          local.get $t2
-          local.get $t2
+          local.get $t1
+          local.get $t1
           i32.load $heap
           i32.const 2097152
           i32.sub
@@ -67,20 +67,20 @@
         end
       end
       local.get $x
-      local.set $t2
-      local.get $t1
+      local.set $t1
+      local.get $t0
       i64.const 4294967296
       i64.add
-      local.set $t1
-      local.get $t1
+      local.set $t0
+      local.get $t0
       i64.const 32
       i64.shr_u
       i32.wrap_i64
       i32.const 1
       i32.eq
       if
-        local.get $t2
-        local.get $t2
+        local.get $t1
+        local.get $t1
         i32.load $heap
         i32.const 2097152
         i32.add

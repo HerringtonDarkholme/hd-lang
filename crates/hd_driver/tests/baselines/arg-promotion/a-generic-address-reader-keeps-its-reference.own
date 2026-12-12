@@ -3,18 +3,17 @@
 # @build: v8 release
 # A small generic reader may inline through its reference without
 # copying a uniquely owned receiver or its buffer (#1346).
-use std.collections.UniqList
 
-struct Room[T < ?Copy]:
+struct Room[T]:
     address: usize
-    owner: UniqList[T]
+    owner: List[T]
 
-impl[T < ?Copy] !Copy for Room[T]
+impl[T] !Copy for Room[T]
 
-impl[T < ?Copy] Room[T]:
+impl[T] Room[T]:
     fn at(&self, index: usize) -> usize:
         self.address + index * 4
-> app/main/impl[T < ?Copy] Room[T].at
+> app/main/impl[T] Room[T].at
 >   local $0 self: &Room[T] [param read]
 >   local $1 index: usize [param read]
 >   %0 = Read copy [*$0 .address] : usize
@@ -24,7 +23,7 @@ impl[T < ?Copy] Room[T]:
 >   %4 = Block %3 : usize
 >   summary kept []
 
-fn address[T < ?Copy](room: &Room[T], index: usize) -> usize:
+fn address[T](room: &Room[T], index: usize) -> usize:
     room.at(index)
 > app/main/address
 >   local $0 room: &Room[T] [param read]

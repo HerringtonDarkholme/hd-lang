@@ -9,8 +9,6 @@
 fn on_list(buf: &mut List[f64], n: usize) -> void:
     let mut i = 0
     while i < n:
-> app/main/on_list
->   unique List[f64] (may be shared)
         a := buf[i]
         c := buf[i + 2]
         buf[i] = a + c
@@ -20,9 +18,10 @@ fn on_list(buf: &mut List[f64], n: usize) -> void:
 pub fn main() -> void $ Console:
     let mut list = [for i in 0..64 => f64(i)]
 > app/main/main
+>   release counted reference (overwritten)
+>   release counted reference (overwritten)
 >   release string (last use)
     let mut run = fn() -> f64:
         on_list(&mut list, 60)
         list[3]
     println("${run()}")
->   release List[f64] (last use)

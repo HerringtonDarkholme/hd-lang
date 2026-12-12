@@ -5,7 +5,7 @@
 # expected: the final read of the mutated binding moves its count into Owner.
 # expected: release's inlined nonconsuming read through its mutable frame address borrows text.
 use std.rt.bytes.bytes_at
-use std.meta.Facts
+use std.meta.{Facts, Inspectable}
 
 struct Record:
     text: string
@@ -53,7 +53,7 @@ fn own_after_mutation(p: Record, root: usize) -> Owner:
         names: [],
         open: 0,
         frames: [],
-        facts: Facts { items: [] },
+        facts: Facts { items: box::[List[*dyn Inspectable]]([]) },
     }
 
 fn make_owner(text: string) -> Owner:
@@ -68,7 +68,7 @@ fn make_owner(text: string) -> Owner:
 # expected: the final read of the mutated binding moves its count into Owner.
 # expected: release's inlined nonconsuming read through its mutable frame address borrows text.
 use std.rt.bytes.bytes_at
-use std.meta.Facts
+use std.meta.{Facts, Inspectable}
 
 struct Record:
     text: string
@@ -116,7 +116,7 @@ fn own_after_mutation(p: Record, root: usize) -> Owner:
         names: [],
         open: 0,
         frames: [],
-        facts: Facts { items: [] },
+        facts: Facts { items: box::[List[*dyn Inspectable]]([]) },
     }
 
 fn make_owner(text: string) -> Owner:
@@ -132,7 +132,7 @@ fn make_owner(text: string) -> Owner:
 # expected: the final read of the mutated binding moves its count into Owner.
 # expected: release's inlined nonconsuming read through its mutable frame address borrows text.
 use std.rt.bytes.bytes_at
-use std.meta.Facts
+use std.meta.{Facts, Inspectable}
 
 struct Record:
     text: string
@@ -180,7 +180,7 @@ fn own_after_mutation(p: Record, root: usize) -> Owner:
         names: [],
         open: 0,
         frames: [],
-        facts: Facts { items: [] },
+        facts: Facts { items: box::[List[*dyn Inspectable]]([]) },
     }
 
 fn make_owner(text: string) -> Owner:

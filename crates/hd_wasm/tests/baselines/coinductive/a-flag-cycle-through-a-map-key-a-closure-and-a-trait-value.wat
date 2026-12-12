@@ -2,10 +2,10 @@
 (module
   (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "rt:map_seed" (func $rt:map_seed (result i64)))
-  (import "fixture" "rt:map_table" (func $rt:map_table (param i32 i64) (result i32)))
-  (import "fixture" "rt:map_hash" (func $rt:map_hash (param i32 i64) (result i32)))
-  (import "fixture" "rt:map_find" (func $rt:map_find (param i32 i32 i32) (result i32)))
-  (import "fixture" "rt:map_put" (func $rt:map_put (param i32 i32 i32 i32 i32) (result i32)))
+  (import "fixture" "impl[K < Eq & Hash, V] Map[K, V].with_capacity_seeded[Key, i32]" (func $"impl[K < Eq & Hash, V] Map[K, V].with_capacity_seeded[Key, i32]" (param i32 i64) (result i32 i32 i32 i32 i32 i64)))
+  (import "fixture" "impl[K < Copy & Eq & Hash, V] IndexSet[K, V] for Map[K, V].index_set[Key, i32]" (func $"impl[K < Copy & Eq & Hash, V] IndexSet[K, V] for Map[K, V].index_set[Key, i32]" (param i32 i32 i32)))
+  (import "fixture" "impl[K < Copy & Eq & Hash, V < Copy] Map[K, V].get[Key, i32]" (func $"impl[K < Copy & Eq & Hash, V < Copy] Map[K, V].get[Key, i32]" (param i32 i32) (result i32 i32)))
+  (import "fixture" "release_value[std.collections.map.Map[Key, i32]]" (func $"release_value[std.collections.map.Map[Key, i32]]" (param i32)))
   (import "fixture" "rt:release_ref'1" (func $rt:release_ref'1 (param i32)))
   (import "fixture" "rt:new/class-1" (func $rt:new/class-1 (param i32 i32) (result i32)))
   (import "fixture" "rt:release_ref'2" (func $rt:release_ref'2 (param i32)))
@@ -13,20 +13,20 @@
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "impl Fast for Tree.regular#evaluating" (global $"impl Fast for Tree.regular#evaluating" (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (import "fixture" "table0" (table $table0 4 funcref))
-  (func $"impl Fast for Tree.regular" (result i32) (local $seen i32) (local $step i32) (local $t1 i32) (local $t0 i32) (local $value i32)
+  (import "fixture" "table0" (table $table0 8 funcref))
+  (func $"impl Fast for Tree.regular" (result i32) (local $t6 i32) (local $t5 i32) (local $t4 i32) (local $t3 i32) (local $t2 i32) (local $t1 i64) (local $t0 i32) (local $value i32)
     ;; 39 |         let mut seen: Map[Key, i32] = {}
     global.get $stack
     global.get $stack_limit
     i32.sub
-    i32.const 16
+    i32.const 88
     i32.lt_u
     if
       call $rt:panic
       unreachable
     end
     global.get $stack
-    i32.const 16
+    i32.const 88
     i32.sub
     local.tee $t0
     global.set $stack
@@ -34,7 +34,7 @@
     if
       i32.const 1
       local.get $t0
-      i32.const 16
+      i32.const 88
       i32.add
       global.set $stack
       return
@@ -43,98 +43,102 @@
     global.set $"impl Fast for Tree.regular#evaluating"
     i32.const 0
     call $rt:map_seed
-    call $rt:map_table
-    ;; 40 |         seen[Key { id: +1 }] = +2
-    local.set $seen
-    i32.const 1
-    local.get $seen
-    i64.load $heap offset=24
-    call $rt:map_hash
-    local.set $step
-    local.get $seen
-    local.get $step
-    i32.const 1
-    call $rt:map_find
+    call $"impl[K < Eq & Hash, V] Map[K, V].with_capacity_seeded[Key, i32]"
     local.set $t1
-    local.get $seen
-    local.get $step
-    local.get $t1
-    i32.const 1
-    i32.const 2
-    call $rt:map_put
-    local.tee $seen
-    ;; 41 |         step := i32(seen.len())
-    i32.load $heap
-    local.set $step
-    ;; 51 |         apply(bump, seen.get(Key { id: +1 }).unwrap_or(0)) + sized().size() > 0 && Tree::regular()
+    local.set $t2
+    local.set $t3
+    local.set $t4
+    local.set $t5
+    local.set $t6
     local.get $t0
     i64.const 0
     i64.store $heap
     local.get $t0
-    ;; 42 |         bump := fn(n: i32) -> i32:
-    i32.const 1
-    ;; 51 |         apply(bump, seen.get(Key { id: +1 }).unwrap_or(0)) + sized().size() > 0 && Tree::regular()
+    local.get $t6
     i32.store $heap offset=8
     local.get $t0
-    ;; 42 |         bump := fn(n: i32) -> i32:
-    local.get $step
-    ;; 51 |         apply(bump, seen.get(Key { id: +1 }).unwrap_or(0)) + sized().size() > 0 && Tree::regular()
+    local.get $t5
     i32.store $heap offset=12
-    local.get $seen
-    local.set $step
+    local.get $t0
+    local.get $t4
+    i32.store $heap offset=24
+    local.get $t0
+    local.get $t3
+    i32.store $heap offset=28
+    local.get $t0
+    local.get $t2
+    i32.store $heap offset=32
+    local.get $t0
+    local.get $t1
+    i64.store $heap offset=16
+    local.get $t0
     i32.const 1
-    local.get $step
-    i64.load $heap offset=24
-    call $rt:map_hash
-    local.set $t1
+    i32.store $heap offset=40
+    local.get $t0
+    i32.const 1
+    i32.store $heap offset=44
+    local.get $t0
+    i32.const 1
+    i32.store $heap offset=48
+    local.get $t0
+    i32.const 1
+    i32.store $heap offset=52
+    local.get $t0
+    i32.const 1
+    i32.store $heap offset=56
+    local.get $t0
+    i32.const 1
+    i32.store $heap offset=60
+    local.get $t0
+    i32.const 1
+    i32.store $heap offset=64
+    local.get $t0
+    i32.const 1
+    i32.store $heap offset=68
+    ;; 40 |         seen[Key { id: +1 }] = +2
+    local.get $t0
+    i32.const 8
+    i32.add
+    i32.const 1
+    i32.const 2
+    call $"impl[K < Copy & Eq & Hash, V] IndexSet[K, V] for Map[K, V].index_set[Key, i32]"
+    ;; 41 |         step := i32(seen.len())
+    local.get $t0
+    i32.load $heap offset=28
+    local.set $t2
+    ;; 51 |         apply(bump, seen.get(Key { id: +1 }).unwrap_or(0)) + sized().size() > 0 && Tree::regular()
+    local.get $t0
+    i64.const 0
+    i64.store $heap offset=72
+    local.get $t0
+    ;; 42 |         bump := fn(n: i32) -> i32:
+    i32.const 4
+    ;; 51 |         apply(bump, seen.get(Key { id: +1 }).unwrap_or(0)) + sized().size() > 0 && Tree::regular()
+    i32.store $heap offset=80
+    local.get $t0
+    ;; 41 |         step := i32(seen.len())
+    local.get $t2
+    ;; 51 |         apply(bump, seen.get(Key { id: +1 }).unwrap_or(0)) + sized().size() > 0 && Tree::regular()
+    i32.store $heap offset=84
+    local.get $t0
+    i32.const 8
+    i32.add
+    i32.const 1
+    call $"impl[K < Copy & Eq & Hash, V < Copy] Map[K, V].get[Key, i32]"
+    local.set $t2
+    local.set $t3
+    local.get $t0
+    i32.const 8
+    i32.add
+    call $"release_value[std.collections.map.Map[Key, i32]]"
     block
       block
         block
-          local.get $step
-          local.get $t1
-          i32.const 1
-          call $rt:map_find
-          local.tee $t1
-          i32.const 0
-          i32.ge_s
-          if
-            local.get $step
-            local.get $step
-            i32.load $heap offset=12
-            i32.const 14
-            i32.mul
-            i32.add
-            local.get $t1
-            i32.const 8
-            i32.mul
-            i32.add
-            i32.load $heap offset=36
-            local.set $value
-            local.get $seen
-            if
-              local.get $seen
-              i32.const 8
-              i32.sub
-              i32.load $heap
-              if
-                local.get $seen
-                call $rt:release_ref'1
-              end
-            end
-          else
-            local.get $seen
-            if
-              local.get $seen
-              i32.const 8
-              i32.sub
-              i32.load $heap
-              if
-                local.get $seen
-                call $rt:release_ref'1
-              end
-            end
-            br 2
-          end
+          local.get $t3
+          i32.eqz
+          br_if 1
+          local.get $t2
+          local.set $value
           br 0
           unreachable
         end
@@ -142,23 +146,23 @@
       end
     end
     local.get $t0
-    i32.const 8
+    i32.const 80
     i32.add
     local.get $value
     i32.const 0
     local.get $t0
-    i32.load $heap offset=8
+    i32.load $heap offset=80
     call_indirect $table0 (param i32 i32 i32) (result i32)
     local.set $value
     local.get $t0
-    i32.const 8
+    i32.const 80
     i32.add
     if
       local.get $t0
-      i32.load $heap
+      i32.load $heap offset=72
       if
         local.get $t0
-        i32.const 8
+        i32.const 80
         i32.add
         call $rt:release_ref'1
       end
@@ -166,20 +170,20 @@
     i32.const 4
     i32.const 0
     call $rt:new/class-1
-    local.tee $seen
+    local.tee $t2
     i32.const 1
     i32.store $heap
-    local.get $seen
+    local.get $t2
     i32.const 0
     call_indirect $table0 (param i32) (result i32)
-    local.set $step
-    local.get $seen
+    local.set $t3
+    local.get $t2
     if
-      local.get $seen
+      local.get $t2
       call $rt:release_ref'2
     end
     local.get $value
-    local.get $step
+    local.get $t3
     i32.add
     i32.const 0
     i32.gt_s
@@ -192,7 +196,7 @@
     i32.const 0
     global.set $"impl Fast for Tree.regular#evaluating"
     local.get $t0
-    i32.const 16
+    i32.const 88
     i32.add
     global.set $stack
   )

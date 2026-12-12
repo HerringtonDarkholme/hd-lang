@@ -11,11 +11,16 @@ struct User:
 
 fn sizes(u: User) -> usize:
     match u:
+> app/main/sizes
+>   release std.collections.list.List[string] (last use)
+>   release app.main.User [name.0] (last use)
+>   release string (last use)
         User { name, tags } => name.len() + tags.len()
 
 fn pick(u: User) -> string:
     match u:
+> app/main/pick
+>   release app.main.User [name.0] (last use)
         User { age: 0 } => "none"
         User { name } => name
-> app/main/pick
 >   retain string (stored)

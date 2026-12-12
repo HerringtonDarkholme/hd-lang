@@ -74,10 +74,10 @@
   (func $"impl Probes.captured_copy" (param $value.0 i32) (param $value.1 i32) (result i32) (local $t0 i32)
     ;; 53 |         fn() -> usize:
     i32.const 12
-    i32.const 2
+    i32.const 3
     call $rt:new/class-2
     local.tee $t0
-    i32.const 5
+    i32.const 10
     i32.store $heap
     local.get $t0
     local.get $value.0

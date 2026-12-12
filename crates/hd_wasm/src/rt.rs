@@ -317,9 +317,6 @@ pub enum Helper {
     /// Count a statically known payload start without a block lookup.
     RetainKnown,
     ReleaseKnown,
-    /// The last count of a buffer this body allocated and nothing else
-    /// holds (`drop_word::FRESH`): straight to the free path.
-    ReleaseFresh,
     /// `(payload)`: one more count on each part of a new object's
     /// payload, laid out as `leaves`, that its construction copied in:
     /// each part's first leaf and how its type counts.
@@ -2951,7 +2948,6 @@ pub fn arity(helper: &Helper) -> (usize, usize) {
         | H::ReleaseDrain
         | H::RetainKnown
         | H::ReleaseKnown
-        | H::ReleaseFresh
         | H::DropParts { .. }
         | H::RetainFields { .. }
         | H::DropElems { .. }
@@ -3375,7 +3371,7 @@ pub fn helper(h: &Helper, m: &mut Module) -> Func {
             f.helper(Helper::New);
             f
         }
-        Helper::ReleaseRef | Helper::ReleaseKnown | Helper::ReleaseFresh => release_ref(m, h),
+        Helper::ReleaseRef | Helper::ReleaseKnown => release_ref(m, h),
         Helper::ReleaseDrain => release_drain(m),
         Helper::RetainKnown => {
             let mut f = m.func("rt:retain_known", vec![Val::I32], vec![]);
@@ -4430,27 +4426,13 @@ fn take_last_count(
 /// `visit` instead, checked here so that `visit` is called only during a
 /// collection (§23.28).
 ///
-/// `h` says what the address is: any address ([`Helper::ReleaseRef`]), a
-/// known payload start ([`Helper::ReleaseKnown`]), or a fresh buffer's
-/// last count, which no collector sees ([`Helper::ReleaseFresh`]).
+/// `h` says what the address is: any address ([`Helper::ReleaseRef`]) or
+/// a known payload start ([`Helper::ReleaseKnown`]).
 fn release_ref(m: &Module, h: &Helper) -> Func {
-    let fresh = *h == Helper::ReleaseFresh;
-    let name = if fresh {
-        "rt:release_fresh"
-    } else {
-        "rt:release_ref"
-    };
-    let mut f = m.func(name, vec![Val::I32], vec![]);
-    let block = if fresh { 0 } else { f.local(Val::I32) };
+    let mut f = m.func("rt:release_ref", vec![Val::I32], vec![]);
+    let block = f.local(Val::I32);
     let known = *h == Helper::ReleaseKnown;
-    if fresh {
-        f.get(0);
-        f.u32(HEADER);
-        f.op(Instruction::I32Sub);
-        f.set(block);
-    } else {
-        take_last_count(&mut f, m, 0, block, known, &|_| {});
-    }
+    take_last_count(&mut f, m, 0, block, known, &|_| {});
 
     // The final release already removed the block from cycle candidates.
     f.global_get(Global::Releasing);

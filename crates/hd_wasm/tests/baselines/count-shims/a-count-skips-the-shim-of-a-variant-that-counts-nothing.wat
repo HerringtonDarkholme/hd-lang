@@ -4,26 +4,27 @@
   (import "fixture" "res" (func $res (param i64) (result i32 i32 i32 i64)))
   (import "fixture" "opt" (func $opt (param i64) (result i32 i32)))
   (import "fixture" "item" (func $item (param i64) (result i32 i32 i64 i32 i32 i64 i32)))
-  (import "fixture" "both" (func $both (param i64) (result i32 i32)))
-  (import "fixture" "rank" (func $rank (param i32 i32 i32 i64 i32 i32 i32 i32 i32) (result i64)))
-  (import "fixture" "rt:release_ref'1" (func $rt:release_ref'1 (param i32)))
-  (import "fixture" "rt:release_ref'2" (func $rt:release_ref'2 (param i32)))
+  (import "fixture" "both" (func $both (param i64) (result i32 i32 i32 i32)))
+  (import "fixture" "rank" (func $rank (param i32 i32 i32 i64 i32 i32 i32 i32) (result i64)))
+  (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
+  (import "fixture" "impl[T] Drop for List[T].drop[i64]" (func $"impl[T] Drop for List[T].drop[i64]" (param i32)))
+  (import "fixture" "impl[T] Drop for Buffer[T].drop[i64]" (func $"impl[T] Drop for Buffer[T].drop[i64]" (param i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (func $drops (param $x i64) (result i64) (local $r.0 i32) (local $r.1 i32) (local $r.2 i32) (local $r.3 i64) (local $o.0 i32) (local $o.1 i32) (local $t5 i32) (local $t4 i32) (local $t3 i64) (local $t2 i32) (local $b.0 i32) (local $t1 i64) (local $b.1 i32) (local $t0 i32) (local $t6 i32)
+  (func $drops (param $x i64) (result i64) (local $r.0 i32) (local $r.1 i32) (local $r.2 i32) (local $r.3 i64) (local $o.0 i32) (local $o.1 i32) (local $t7 i32) (local $t6 i32) (local $t5 i64) (local $t4 i32) (local $t3 i32) (local $t2 i64) (local $t1 i32) (local $t0 i32) (local $t8 i32)
     ;; 54 |     if x >= 0:
     global.get $stack
     global.get $stack_limit
     i32.sub
-    i32.const 32
+    i32.const 96
     i32.lt_u
     if
       call $rt:panic
       unreachable
     end
     global.get $stack
-    i32.const 32
+    i32.const 96
     i32.sub
     local.tee $t0
     global.set $stack
@@ -46,46 +47,94 @@
     ;; 57 |         let i = item(x)
       local.get $x
       call $item
-      local.set $b.1
       local.set $t1
-      local.set $b.0
       local.set $t2
       local.set $t3
       local.set $t4
       local.set $t5
+      local.set $t6
+      local.set $t7
     ;; 55 |         let r = res(x)
       local.get $t0
       i64.const 0
       i64.store $heap
       local.get $t0
     ;; 57 |         let i = item(x)
-      local.get $t5
+      local.get $t7
     ;; 55 |         let r = res(x)
       i32.store $heap offset=8
     ;; 57 |         let i = item(x)
       local.get $t0
-      local.get $t4
+      local.get $t6
       i32.store $heap offset=16
       local.get $t0
-      local.get $t3
+      local.get $t5
       i64.store $heap offset=16
       local.get $t0
-      local.get $t2
+      local.get $t4
       i32.store $heap offset=20
       local.get $t0
-      local.get $b.0
+      local.get $t3
       i32.store $heap offset=24
       local.get $t0
-      local.get $t1
+      local.get $t2
       i64.store $heap offset=24
       local.get $t0
-      local.get $b.1
+      local.get $t1
       i32.store $heap offset=28
     ;; 58 |         let b = both(x)
       local.get $x
       call $both
-      local.set $b.1
-      local.set $b.0
+      local.set $t1
+      local.set $t3
+      local.set $t4
+      local.set $t6
+    ;; 55 |         let r = res(x)
+      local.get $t0
+      i64.const 0
+      i64.store $heap offset=32
+      local.get $t0
+    ;; 58 |         let b = both(x)
+      local.get $t6
+    ;; 55 |         let r = res(x)
+      i32.store $heap offset=40
+    ;; 58 |         let b = both(x)
+      local.get $t0
+      local.get $t4
+      i32.store $heap offset=44
+      local.get $t0
+      local.get $t3
+      i32.store $heap offset=48
+      local.get $t0
+      local.get $t1
+      i32.store $heap offset=52
+      local.get $t0
+      i32.const 1
+      i32.store $heap offset=56
+      local.get $t0
+      i32.const 1
+      i32.store $heap offset=60
+      local.get $t0
+      i32.const 1
+      i32.store $heap offset=64
+      local.get $t0
+      i32.const 1
+      i32.store $heap offset=68
+      local.get $t0
+      i32.const 1
+      i32.store $heap offset=72
+      local.get $t0
+      i32.const 1
+      i32.store $heap offset=76
+      local.get $t0
+      i32.const 1
+      i32.store $heap offset=80
+      local.get $t0
+      i32.const 1
+      i32.store $heap offset=84
+      local.get $t0
+      i32.const 1
+      i32.store $heap offset=88
     ;; 59 |         rank(&r, &o, &i, &b)
       local.get $r.1
       local.get $r.2
@@ -95,66 +144,68 @@
       local.get $t0
       i32.const 8
       i32.add
-      local.get $b.0
-      local.get $b.1
+      local.get $t0
+      i32.const 40
+      i32.add
       call $rank
       local.set $x
     ;; 54 |     if x >= 0:
-      local.get $b.0
-      local.get $b.1
-      call $"release_value[Both]"
+      local.get $t0
+      i32.const 40
+      i32.add
+      call $"std/rt.alloc/release_value[Both]'1"
       local.get $t0
       i32.load $heap offset=8
       local.tee $o.1
       local.get $t0
       i32.load $heap offset=16
-      local.set $b.1
-      local.get $t0
-      i64.load $heap offset=16
       local.set $t1
       local.get $t0
-      i32.load $heap offset=20
-      local.set $b.0
-      local.get $t0
-      i32.load $heap offset=24
+      i64.load $heap offset=16
       local.set $t2
       local.get $t0
-      i64.load $heap offset=24
+      i32.load $heap offset=20
       local.set $t3
       local.get $t0
-      i32.load $heap offset=28
+      i32.load $heap offset=24
       local.set $t4
-      local.tee $t5
+      local.get $t0
+      i64.load $heap offset=24
+      local.set $t5
+      local.get $t0
+      i32.load $heap offset=28
+      local.set $t6
+      local.tee $t7
       i32.const 1
       i32.sub
       i32.const 1
       i32.lt_u
-      local.set $t6
-      local.get $t5
+      local.set $t8
+      local.get $t7
       i32.eqz
       if
-        local.get $b.1
+        local.get $t1
         i32.const 2
         i32.sub
         i32.const 1
         i32.lt_u
-        local.set $t6
+        local.set $t8
       end
-      local.get $t6
+      local.get $t8
       if
         local.get $o.1
-        local.get $b.1
         local.get $t1
-        local.get $b.0
         local.get $t2
         local.get $t3
         local.get $t4
+        local.get $t5
+        local.get $t6
         call $"release_value[Item]"
       end
       local.get $o.0
       if
         local.get $o.0
-        call $rt:release_ref'1
+        call $rt:release_ref
       end
       local.get $r.0
       i32.const 1
@@ -173,24 +224,93 @@
       i64.const 0
     end
     local.get $t0
-    i32.const 32
+    i32.const 96
     i32.add
     global.set $stack
   )
-  (func $"release_value[Both]" (param $t0 i32) (param $t1 i32)
+  (func $"release_value[std.collections.list.List[i64]]" (param $t0 i32)
+    ;; (no span)
+    local.get $t0
+    call $"impl[T] Drop for List[T].drop[i64]"
+    local.get $t0
+    call $"release_value[std.rt.memory.Buffer[i64]]"
+  )
+  (func $"release_value[std.rt.memory.Buffer[i64]]" (param $t0 i32)
+    ;; (no span)
+    local.get $t0
+    call $"impl[T] Drop for Buffer[T].drop[i64]"
+  )
+  (func $"std/rt.alloc/release_value[Both]'1" (param $t0 i32)
+    ;; (no span)
+    local.get $t0
+    i32.load $heap offset=16
+    if
+      local.get $t0
+      call $"std/rt.alloc/release_value[Both]'2"
+    else
+      local.get $t0
+      i32.load $heap offset=24
+      if
+        local.get $t0
+        i32.load $heap
+        i32.eqz
+        if
+          local.get $t0
+          i32.load $heap offset=4
+          call $rt:release_ref
+        end
+      end
+      local.get $t0
+      i32.load $heap offset=32
+      if
+        local.get $t0
+        i32.load $heap
+        i32.const 1
+        i32.eq
+        if
+          local.get $t0
+          i32.const 4
+          i32.add
+          call $"release_value[std.collections.list.List[i64]]"
+        end
+      else
+        local.get $t0
+        i32.load $heap offset=36
+        if
+          local.get $t0
+          i32.load $heap
+          i32.const 1
+          i32.eq
+          if
+            local.get $t0
+            i32.const 4
+            i32.add
+            call $"release_value[std.rt.memory.Buffer[i64]]"
+          end
+        end
+      end
+    end
+  )
+  (func $"std/rt.alloc/release_value[Both]'2" (param $t0 i32) (local $t1 i32)
+    ;; (no span)
+    local.get $t0
+    i32.load $heap
+    local.set $t1
     block
       block
         block
-    ;; (no span)
-          local.get $t0
-          br_table 1 0
+          local.get $t1
+          br_table 0 1 2
         end
         local.get $t0
-        call $rt:release_ref'1
+        i32.load $heap offset=4
+        call $rt:release_ref
         return
       end
-      local.get $t1
-      call $rt:release_ref'2
+      local.get $t0
+      i32.const 4
+      i32.add
+      call $"release_value[std.collections.list.List[i64]]"
       return
     end
   )
@@ -217,7 +337,7 @@
         return
       end
       local.get $t3
-      call $rt:release_ref'1
+      call $rt:release_ref
       return
     end
   )
@@ -228,7 +348,7 @@
     i32.eq
     if
       local.get $t1
-      call $rt:release_ref'1
+      call $rt:release_ref
     end
   )
   (func $"release_value[Result[i64, string]]" (param $t0 i32) (param $t1 i32) (param $t2 i32) (param $t3 i64)
@@ -236,7 +356,7 @@
     local.get $t0
     if
       local.get $t1
-      call $rt:release_ref'1
+      call $rt:release_ref
     end
   )
 )

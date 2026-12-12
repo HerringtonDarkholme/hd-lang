@@ -8,29 +8,25 @@ fn replace(values: &mut Map[string, string], key: string, value: string) -> stri
 >   local $1 key: string [param read]
 >   local $2 value: string [param read]
 >   local $3 previous: string? [:= read assigned]
->   %0 = Retain %20 Entry local $2 #0 : ()
+>   %0 = Retain %16 Entry local $1 #0 : ()
+>   %1 = Retain %16 Entry local $2 #0 : ()
     previous := values.get(key)
->   %1 = Read borrow [*$0] : Map[string, string]
->   %2 = Read borrow [$1] : string
->   %3 = Intrinsic MapGet [%1 %2] : string?
->   %4 = Retain %3 Operation operand 0 #0 : ()
->   %5 = Store [$3] %3 : ()
->   %15 = Intrinsic ParamOwned [1:i32] : bool
->   %16 = Drop [$1] : ()
->   %17 = Block - : ()
->   %18 = If %15 [%17 -] : ()
->   %19 = Release %20 Exit local $1 #2 : ()
->   %20 = Block %13 : string?
+>   %2 = Read borrow [$0] : &mut Map[string, string]
+>   %3 = Coerce %2 [Weaken -] : &Map[string, string]
+>   %4 = Read copy [$1] : string
+>   %5 = Retain %4 Value #0 : ()
+>   %6 = Call std/collections.map/impl[K < Copy & Eq & Hash, V < Copy] Map[K, V].get[string, string] (%3, %4) : string?
+>   %7 = Store [$3] %6 : ()
+>   %16 = Block %14 : string?
     values[key] = value
->   %6 = Read borrow [$1] : string
->   %7 = Read move [$2] : string
->   %8 = Intrinsic Empty [] : ()
->   %9 = IsUnique [*$0] : ()
->   %10 = Read borrow [*$0] : Map[string, string]
->   %11 = Intrinsic MapSet [%10 %6 %7] : ()
->   %12 = Retain %11 Operation operand 1 #0 : ()
+>   %8 = Read borrow [$0] : &mut Map[string, string]
+>   %9 = Read move [$1] : string
+>   %10 = Intrinsic Empty [] : ()
+>   %11 = Read move [$2] : string
+>   %12 = Intrinsic Empty [] : ()
+>   %13 = Call std/ops/IndexSet.index_set for Map[string, string] [string, string] via Impl (%8, %9, %11) : ()
     previous
->   %13 = Read move [$3] : string?
->   %14 = Intrinsic Empty [] : ()
->   exit sub 0 drops [$2]
->   summary kept [$2] borrows [$1] writes
+>   %14 = Read move [$3] : string?
+>   %15 = Intrinsic Empty [] : ()
+>   exit sub 0 drops [$1 $2]
+>   summary kept [$1 $2] writes

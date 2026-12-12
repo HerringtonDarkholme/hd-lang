@@ -6,6 +6,8 @@
 # the value lives, so each keeps the value's retain and release.
 fn length(m: &Map[string, string], k: string) -> usize:
     match m.get(k):
+> app/main/length
+>   release string? (last use)
         .Some(v) => v.len()
         .None => 0
 
@@ -14,22 +16,18 @@ fn rewrite(m: &mut Map[string, string], k: string) -> usize:
 > app/main/rewrite
 >   retain string (stored)
 >   release string? (last use)
+>   release string (last use)
         .Some(v) =>
             m[k] = "x"
->   unique Map[string, string] (may be shared)
->   retain string (stored)
             v.len()
         .None => 0
 
 fn fill(m: &mut Map[string, string]) -> void:
     m["k"] = "x"
-> app/main/fill
->   unique Map[string, string] (may be shared)
 
 fn grow(m: &mut Map[string, string], k: string) -> usize:
     match m.get(k):
 > app/main/grow
->   retain string (stored)
 >   release string? (last use)
         .Some(v) =>
             fill(m)

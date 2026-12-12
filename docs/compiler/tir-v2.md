@@ -47,13 +47,13 @@ instance, after the folds and the inliner.
   to blocks first (`own/scopes.rs`). Then come returned-loan places,
   local references, struct copies, temporaries, value aliases and
   forwarding, late reads, and insertion. Borrow, move, capture moves,
-  known-null, hoisting and arm drops share one batch. Self-store
+  known-null and arm drops share one batch. Self-store
   narrowing and copied-parameter lending consume that result.
   Plain-reference ends precede overwritten-value releases,
   borrowed-result retains and operation and boundary counts, which share
   the final splice. Anchors and the non-`Copy` check finish the
   pipeline. Empty batches do not rebuild.
-- **Only weakening holds up to the splice.** Insertion to hoisting only
+- **Only weakening holds up to the splice.** Insertion to arm drops only
   weaken, delete or move what insertion wrote. The steps after the
   splice add statements (`LoanEnd`, `Release`, `Retain`, boundary
   counts), so "correct after any prefix" covers the first part only.
@@ -129,7 +129,6 @@ A place names where a value lives. It is a **root** and zero or more
 | --- | --- | --- |
 | dereference | `*` before the root or after a projection | the place a reference value refers to |
 | field | `.x` | a struct field or tuple element, by declaration index; embedded fields are explicit steps |
-| element | `[%5]` | reserved in the encoding; no lowering writes one. A collection element is reached through the reference an `Index` or `IndexMut` call returns |
 | variant | `as .Circle` | the payload of an enum value known to be that variant, before its fields |
 
 Examples, with the source they come from:
@@ -195,7 +194,6 @@ The passes write these; the checker writes none but the pointer loans.
 | Tag | Operands | Meaning |
 | --- | --- | --- |
 | `Drop` | a: place | releases the value at the place and leaves it empty. A drop of an empty place does nothing |
-| `IsUnique`, `MakeUnique` | reserved | no collection shares a buffer, so no pass places one and a backend emits nothing for one |
 | `Retain`, `Release` | a: the instruction whose value they count, b: a shared count record | a count the passes state: a copy's retain, an overwritten value's release, a borrowed result's retain, an operation's or a boundary's count (`own/counts.rs`) |
 | `FlagSet`, `FlagClear` | a: place, b: local | set and clear the drop flag local b of move path a, a part of a local or a value in place (`own/drop_flags.rs`). Every init of a path sets the flags at and under it, a move or a repeated drop clears them; a `Drop` hook runs when its nearest flag and every flag under it hold. A cell's or frame slot's statement writes the flag slots of its layout instead of b |
 | `Box` | a: local, b: a box word | makes local a's cell where its scope starts (`own::storage::boxes`) |
@@ -471,8 +469,8 @@ string writes `x` (`expr.interp.to-string`; `Ck::display_sink_expr`).
 `hd_tir::own` runs the passes over one body in the order
 [the summary](#summary) gives. Each pass reads the body and rewrites
 read modes or adds and removes ownership statements; none changes what
-the program computes. The core is insertion, borrow, move, known-null
-and hoisting, described below; before insertion, late operand reads
+the program computes. The core is insertion, borrow, move and
+known-null, described below; before insertion, late operand reads
 reorder a few pure reads ([Late operand reads](#late-operand-reads)).
 
 ### Where and when the passes run
@@ -745,13 +743,6 @@ with no null test.
 Why it is sound: each rule removes work only on a place whose state is
 certain on every path; an unknown state keeps the drop, the zeroing or
 the test.
-
-### Hoisting
-
-No collection shares a buffer, so no pass places an `IsUnique` and
-hoisting (`own/hoist.rs`) finds none to move. The pass, the reserved
-tags, the element projection and `Body::stable_lists` remain in the
-encoding; a backend reads none of them.
 
 ### Why this order
 

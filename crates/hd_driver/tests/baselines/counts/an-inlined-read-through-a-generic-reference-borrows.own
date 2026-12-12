@@ -2,22 +2,30 @@
 app/main/impl[S] Source[S].empty_at
   local $0 self: &Source[S] [param read]
   local $1 members: *Rec[S] [param read]
-  local $2 self: List[string] [read]
-  %0 = Read copy [*$0 .at] : usize
-  %1 = Read borrow [*$1 .infos [%0] .facts .items] : List[string]
-  %2 = LoanBegin %1 #0 : ()
-  %3 = Store [$2] %1 : ()
-  %4 = Read borrow [$2] : List[string]
-  %5 = Intrinsic ListLen [%4] : usize
-  %6 = Prim Eq [%5 0:usize] : bool
-  %7 = Break L0 %6 : never
-  %8 = Block - : bool
-  %9 = Scope %8 [] : bool
-  %10 = LoanClose %2 : ()
-  %11 = Intrinsic ParamOwned [1:i32] : bool
-  %12 = Drop [$1] : ()
-  %13 = Block - : ()
-  %14 = If %11 [%13 -] : ()
-  %15 = Release %16 Exit local $1 #2 : ()
-  %16 = Block %9 : bool
+  %0 = Ref local [*$1 .infos] : &List[Info]
+  %1 = LoanBegin %0 #0 : ()
+  %2 = Read copy [*$0 .at] : usize
+  %3 = Call std/ops/Index.index for List[Info] [usize] via Impl (%0, %2) : &Info
+  %4 = LoanEnd [%0] : ()
+  %5 = Ref local [*%3 .facts .items] : &List[string]
+  %6 = Drop [%3] : ()
+  %7 = LoanBegin %5 #0 : ()
+  %8 = Block - : ()
+  %9 = Read copy [*%5 .len] : usize
+  %10 = Break L0 %9 : never
+  %11 = Block - : usize
+  %12 = Scope %11 [] : usize
+  %13 = Prim Eq [%12 0:usize] : bool
+  %14 = Break L1 %13 : never
+  %15 = Block - : bool
+  %16 = Scope %15 [] : bool
+  %17 = LoanClose %1 : ()
+  %18 = LoanClose %7 : ()
+  %19 = Drop [%5] : ()
+  %20 = Intrinsic ParamOwned [1:i32] : bool
+  %21 = Drop [$1] : ()
+  %22 = Block - : ()
+  %23 = If %20 [%22 -] : ()
+  %24 = Release %25 Exit local $1 #2 : ()
+  %25 = Block %16 : bool
   summary kept [] borrows [$1]

@@ -124,7 +124,7 @@ tests:
                         reason="post checks status without reading the response",
                     )
                 _ => assert(false, reason="post must check 400")
-        sent := http.received()[0]
+        sent := &http.received()[0]
         assert_equal(sent.method, .Post, reason="POST method")
         assert_equal(sent.header(.ContentType), .Some("application/json"), reason="JSON header")
         assert_equal(sent.text(), .Ok("{\"name\":\"Ada\"}"), reason="JSON body")

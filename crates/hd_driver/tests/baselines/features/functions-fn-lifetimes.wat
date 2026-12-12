@@ -40,10 +40,10 @@
   )
   (func $demo (param $a i32) (result i32)
     ;; 16 |     apply(name_of, a) + apply(fn(u): &u.name, a)
-    i32.const 244 ;; &vtable[name_of#adapter]
+    i32.const 324 ;; &vtable[name_of#adapter]
     local.get $a
     call $apply'3
-    i32.const 256 ;; &vtable[demo#1]
+    i32.const 336 ;; &vtable[demo#1]
     local.get $a
     call $apply'2
     i32.add

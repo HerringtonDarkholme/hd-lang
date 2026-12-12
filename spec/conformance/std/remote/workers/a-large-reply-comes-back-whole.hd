@@ -14,7 +14,7 @@ pub fn main!() -> void $ Console + Workers:
     match $.use(Workers).run!(fn() -> List[u64]: count(n)):
         .Ok(values) =>
             let mut sum = u64(0)
-            for value in values:
-                sum += value
+            for value in &values:
+                sum += *value
             println("${values.len()} ${values[values.len() - 1]} $sum")
         .Err(cross) => println("lost $cross")

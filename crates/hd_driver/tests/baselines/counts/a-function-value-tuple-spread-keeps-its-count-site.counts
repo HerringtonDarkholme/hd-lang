@@ -11,4 +11,4 @@ fn call[Args < Tuple, O](f: Fn[Args, O, $()], args: Args) -> O:
 fn through(f: fn(string, List[i32]) -> usize, text: string, values: List[i32]) -> usize:
     call(f, (text, values))
 > app/main/through
->   release (string, List[i32]) [0.0, 1] (last use)
+>   release counted reference (last use)

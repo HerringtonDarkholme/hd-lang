@@ -2,7 +2,7 @@
 (module
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "heap" (memory $heap 1))
-  (import "fixture" "table0" (table $table0 2 funcref))
+  (import "fixture" "table0" (table $table0 0 funcref))
   (func $apply (param $ops i32) (param $a i64) (param $b i64) (result i64) (local $t0 i32) (local $t1 i32) (local $t2 i32) (local $t3 i32)
     ;; 16 |     (ops.neg)((ops.add)(a, b))
     local.get $ops

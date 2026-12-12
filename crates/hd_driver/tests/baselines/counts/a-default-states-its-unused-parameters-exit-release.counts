@@ -7,8 +7,7 @@ fn note(log: *mut List[string], text: string) -> string:
     log.push(text)
 > app/main/note
 >   retain string (stored)
->   unique List[string] (may be shared)
->   release *mut List[string] (last use)
+>   release *mut std.collections.list.List[string] (last use)
     text
 
 fn join(
@@ -19,7 +18,7 @@ fn join(
 >   release string (last use)
     limit: usize = 64,
 > app/main/join.limit
->   release *mut List[string] (last use)
+>   release *mut std.collections.list.List[string] (last use)
 >   release string (last use)
 >   release string (last use)
 ) -> string:
@@ -28,16 +27,12 @@ fn join(
 >   retain string (conservative: copy read)
 >   retain string (conservative: copy read)
 >   retain string (stored)
->   release *mut List[string] (last use)
+>   release *mut std.collections.list.List[string] (last use)
 
 pub fn main() -> void $ Console:
     log := box::[List[string]]([])
     println(join(log, "first"))
 > app/main/main
->   retain *mut List[string] (conservative: DefaultCall)
->   retain *mut List[string] (conservative: DefaultCall)
+>   retain *mut std.collections.list.List[string] (conservative: DefaultCall)
+>   retain *mut std.collections.list.List[string] (conservative: DefaultCall)
 >   retain string (conservative: DefaultCall)
->   retain *mut List[string] (stored)
->   retain string (stored)
->   release string (last use)
->   release *mut List[string] (last use)

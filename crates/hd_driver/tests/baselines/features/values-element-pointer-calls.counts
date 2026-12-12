@@ -16,10 +16,7 @@ trait Sink:
 
 fn walk(node: &Node, sink: &mut dyn Sink) -> void:
     sink.emit(node.value)
-> app/main/walk
->   release List[*app.main.Node] (last use)
     for child in &node.children:
->   retain List[*app.main.Node] (second owner)
         walk(*child, sink)
 
 struct Total:
@@ -34,15 +31,11 @@ pub struct Keeper:
 
 fn keep(n: *Node, k: &mut Keeper) -> void:
     k.saved.push(n)
-> app/main/keep
->   unique List[*app.main.Node] (may be shared)
 
 fn save(node: &Node, k: &mut Keeper) -> void:
     for e in &node.children:
-> app/main/save
->   retain List[*app.main.Node] (second owner)
->   release List[*app.main.Node] (last use)
         keep(*e, k)
+> app/main/save
 >   retain *app.main.Node (stored)
 
 pub fn run(root: *Node) -> i64:
@@ -51,5 +44,3 @@ pub fn run(root: *Node) -> i64:
     let mut keeper = Keeper { saved: [] }
     save(root, &mut keeper)
     total.sum + i64(keeper.saved.len())
-> app/main/run
->   release List[*app.main.Node] (last use)

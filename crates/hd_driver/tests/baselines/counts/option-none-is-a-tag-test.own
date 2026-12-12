@@ -107,7 +107,7 @@ fn none_first_ne(value: string?) -> bool:
 >   %17 = Block %11 : bool
 >   summary kept [] borrows [$0]
 
-fn generic[T < ?Copy & Eq](value: &(T?)) -> bool:
+fn generic[T < Eq](value: &(T?)) -> bool:
     value == .None
 > app/main/generic
 >   local $0 value: &(T?) [param read]

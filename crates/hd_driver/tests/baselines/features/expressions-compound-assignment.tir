@@ -11,24 +11,28 @@ struct Tally:
 fn map_add(m: &mut Map[string, i64], k: string) -> void:
     m[k] += 1
 > app/main/map_add
+>   local $0 m: &mut Map[string, i64] [param read]
 >   local $1 k: string [param read]
->   %0 = Read [*$0] : Map[string, i64]
+>   %0 = Read [$0] : &mut Map[string, i64]
 >   %1 = Read [$1] : string
->   %2 = Intrinsic MapEntry [%0 %1] : usize
->   %3 = Read [%0 [%2]] : i64
+>   %2 = Call std/ops/IndexMut.index_mut for Map[string, i64] [string] via Impl (%0, %1) : &mut i64
+>   %3 = Read [*%2] : i64
 >   %4 = Prim Add [%3 1:i64] : i64
->   %5 = Intrinsic MapSet [%0 %1 %4] : ()
+>   %5 = Store [*%2] %4 : ()
 >   %6 = Block - : ()
 
 fn list_append(xs: &mut List[string], i: usize) -> void:
     xs[i] += "!"
 > app/main/list_append
+>   local $0 xs: &mut List[string] [param read]
 >   local $1 i: usize [param read]
->   %0 = Read [$1] : usize
->   %1 = Read [*$0 [%0]] : string
->   %2 = Intrinsic StrConcat [%1 "!"] : string
->   %3 = Store [*$0 [%0]] %2 : ()
->   %4 = Block - : ()
+>   %0 = Read [$0] : &mut List[string]
+>   %1 = Read [$1] : usize
+>   %2 = Call std/ops/IndexMut.index_mut for List[string] [usize] via Impl (%0, %1) : &mut string
+>   %3 = Read [*%2] : string
+>   %4 = Intrinsic StrConcat [%3 "!"] : string
+>   %5 = Store [*%2] %4 : ()
+>   %6 = Block - : ()
 
 fn field_append(t: &mut Tally, s: string) -> void:
     t.log += s

@@ -3,19 +3,18 @@
 # @build: release program
 # #2888: `get_or_insert_with` and `insert` lend `held` to calls whose
 # results stay live, so `held` lives in a frame slot. Each inlined
-# `is_none`/`is_some` then matches through `&(UniqList[i32]?)`, and the
+# `is_none`/`is_some` then matches through `&(List[i32]?)`, and the
 # match's tag test writes nothing. expected: each read of the optional
 # behind that reference borrows, and none is a copy.
-use std.collections.UniqList
 
 pub fn main() -> void $ Console:
-    let mut held: UniqList[i32]? = .None
+    let mut held: List[i32]? = .None
 > app/main/main
->   local $0 held: UniqList[i32]? [read assigned captured captured-assigned]
->   local $1 list: &mut UniqList[i32] [:= assigned]
->   local $2 replaced: &mut UniqList[i32] [:= assigned]
->   local $3 taken: UniqList[i32]? [:= read assigned captured]
->   local $4 old: UniqList[i32]? [:= read assigned captured]
+>   local $0 held: List[i32]? [read assigned captured captured-assigned]
+>   local $1 list: &mut List[i32] [:= assigned]
+>   local $2 replaced: &mut List[i32] [:= assigned]
+>   local $3 taken: List[i32]? [:= read assigned captured]
+>   local $4 old: List[i32]? [:= read assigned captured]
 >   local $7 at: usize [read]
 >   local $8 offset: usize [read]
 >   local $9 text: string [read]
@@ -31,33 +30,33 @@ pub fn main() -> void $ Console:
 >   local $19 self: bool [read]
 >   local $21 value: string [read]
 >   local $22 self: bool [read]
->   local $25 self: &mut (UniqList[i32]?) [read]
+>   local $25 self: &mut (List[i32]?) [read]
 >   local $27 capacity: usize [read]
 >   local $28 capacity: usize [read]
 >   local $29 capacity: usize [read]
 >   local $30 capacity: usize [read]
->   local $31 self: &mut (UniqList[i32]?) [read]
->   local $32 value: &mut UniqList[i32] [read assigned]
+>   local $31 self: &mut (List[i32]?) [read]
+>   local $32 value: &mut List[i32] [read assigned]
 >   local $33 capacity: usize [read]
 >   local $34 capacity: usize [read]
->   %0 = NewVariant #0 [] : UniqList[i32]?
+>   %0 = NewVariant #0 [] : List[i32]?
 >   %1 = Box #0 #0 : ()
 >   %2 = Store [$0] %0 : ()
 >   %132 = Box #3 #0 : ()
 >   %177 = Box #4 #0 : ()
 >   %317 = Block - : ()
-    list := held.get_or_insert_with(fn() -> UniqList[i32]: UniqList::[i32].new())
->   %3 = Ref mut local frame [$0] : &mut (UniqList[i32]?)
+    list := held.get_or_insert_with(fn() -> List[i32]: List::[i32].new())
+>   %3 = Ref mut local frame [$0] : &mut (List[i32]?)
 >   %4 = Unreachable  : never
 >   %5 = Block %4 : never
 >   %6 = Store [$25] %3 : ()
->   %7 = Read borrow [$25] : &mut (UniqList[i32]?)
->   %8 = Coerce %7 [Weaken -] : &(UniqList[i32]?)
->   %9 = Read borrow [%8] : &(UniqList[i32]?)
->   %10 = Coerce %9 [Identity -] : &(UniqList[i32]?)
+>   %7 = Read borrow [$25] : &mut (List[i32]?)
+>   %8 = Coerce %7 [Weaken -] : &(List[i32]?)
+>   %9 = Read borrow [%8] : &(List[i32]?)
+>   %10 = Coerce %9 [Identity -] : &(List[i32]?)
 >   %11 = Block 0:bool : bool
 >   %12 = Block 1:bool : bool
->   %13 = Read borrow [*%10] : UniqList[i32]?
+>   %13 = Read borrow [*%10] : List[i32]?
 >   %15 = Block - : never
 >   %18 = SwitchTag %13 [#1 %15 %17] : never
 >   %19 = Block - : never
@@ -77,17 +76,17 @@ pub fn main() -> void $ Console:
 >   %33 = Break L22 %32 : never
 >   %34 = Block - : Buffer[i32]
 >   %35 = Scope %34 [] : Buffer[i32]
->   %36 = NewStruct [%35 0:usize] : UniqList[i32]
+>   %36 = NewStruct [%35 0:usize] : List[i32]
 >   %37 = Break L23 %36 : never
->   %38 = Block - : UniqList[i32]
->   %39 = Scope %38 [] : UniqList[i32]
+>   %38 = Block - : List[i32]
+>   %39 = Scope %38 [] : List[i32]
 >   %40 = Break L15 %39 : never
->   %41 = Block - : UniqList[i32]
->   %42 = Scope %41 [] : UniqList[i32]
+>   %41 = Block - : List[i32]
+>   %42 = Scope %41 [] : List[i32]
 >   %43 = Break L16 %42 : never
->   %44 = Block - : UniqList[i32]
->   %45 = Scope %44 [] : UniqList[i32]
->   %46 = NewVariant #1 [%45] : UniqList[i32]?
+>   %44 = Block - : List[i32]
+>   %45 = Scope %44 [] : List[i32]
+>   %46 = NewVariant #1 [%45] : List[i32]?
 >   %47 = Intrinsic CellFlag [2147483648:i32] : bool
 >   %48 = Drop [$0] : ()
 >   %49 = Intrinsic CellFlag [2278:i32] : bool
@@ -118,33 +117,33 @@ pub fn main() -> void $ Console:
 >   %74 = Store [$0] %46 : ()
 >   %75 = Block - : ()
 >   %76 = If %23 [%75 -] : ()
->   %77 = Read move [$25] : &mut (UniqList[i32]?)
+>   %77 = Read move [$25] : &mut (List[i32]?)
 >   %78 = Intrinsic Empty [] : ()
 >   %79 = Store [$31] %77 : ()
->   %80 = Read borrow [$31] : &mut (UniqList[i32]?)
->   %81 = Read move [$32] : &mut UniqList[i32]
+>   %80 = Read borrow [$31] : &mut (List[i32]?)
+>   %81 = Read move [$32] : &mut List[i32]
 >   %82 = Intrinsic Empty [] : ()
->   %83 = Block %81 : &mut UniqList[i32]
+>   %83 = Block %81 : &mut List[i32]
 >   %84 = Call std/core/panic[] ("unreachable: the optional was just made `.Some`") : never
 >   %85 = Block - : never
->   %86 = Read borrow [*$31] : UniqList[i32]?
->   %87 = Ref mut local [*%80 as #1 .0] : &mut UniqList[i32]
+>   %86 = Read borrow [*$31] : List[i32]?
+>   %87 = Ref mut local [*%80 as #1 .0] : &mut List[i32]
 >   %88 = Store [$32] %87 : ()
 >   %90 = Block - : never
 >   %93 = SwitchTag %86 [#1 %90 %92] : never
 >   %94 = Block - : never
->   %95 = Match %80 [%94 %83 %85] : &mut UniqList[i32]
+>   %95 = Match %80 [%94 %83 %85] : &mut List[i32]
 >   %96 = Break L21 %95 : never
->   %97 = Block - : &mut UniqList[i32]
->   %98 = Scope %97 [] : &mut UniqList[i32]
+>   %97 = Block - : &mut List[i32]
+>   %98 = Scope %97 [] : &mut List[i32]
 >   %99 = Break L14 %98 : never
->   %100 = Block - : &mut UniqList[i32]
->   %101 = Scope %100 [] : &mut UniqList[i32]
+>   %100 = Block - : &mut List[i32]
+>   %101 = Scope %100 [] : &mut List[i32]
 >   %102 = Store [$1] %101 : ()
 >   %103 = Drop [$1] : ()
 >   %104 = LoanEnd [$31] : ()
-    replaced := held.insert(UniqList::[i32].new())
->   %105 = Ref mut local frame [$0] : &mut (UniqList[i32]?)
+    replaced := held.insert(List::[i32].new())
+>   %105 = Ref mut local frame [$0] : &mut (List[i32]?)
 >   %106 = Store [$29] 0:usize : ()
 >   %107 = Read copy [$29] : usize
 >   %108 = Store [$30] %107 : ()
@@ -157,30 +156,30 @@ pub fn main() -> void $ Console:
 >   %115 = Break L19 %114 : never
 >   %116 = Block - : Buffer[i32]
 >   %117 = Scope %116 [] : Buffer[i32]
->   %118 = NewStruct [%117 0:usize] : UniqList[i32]
+>   %118 = NewStruct [%117 0:usize] : List[i32]
 >   %119 = Break L20 %118 : never
->   %120 = Block - : UniqList[i32]
->   %121 = Scope %120 [] : UniqList[i32]
+>   %120 = Block - : List[i32]
+>   %121 = Scope %120 [] : List[i32]
 >   %122 = Break L13 %121 : never
->   %123 = Block - : UniqList[i32]
->   %124 = Scope %123 [] : UniqList[i32]
->   %125 = Call std/option/impl[T < ?Copy] T? #3.insert[UniqList[i32]] (%105, %124) : &mut UniqList[i32]
+>   %123 = Block - : List[i32]
+>   %124 = Scope %123 [] : List[i32]
+>   %125 = Call std/option/impl[T] T? #4.insert[List[i32]] (%105, %124) : &mut List[i32]
 >   %126 = LoanEnd [%105] : ()
 >   %127 = Store [$2] %125 : ()
 >   %128 = Drop [$2] : ()
     taken := held.take()
->   %129 = Ref mut local frame [$0] : &mut (UniqList[i32]?)
->   %130 = Call std/option/impl[T < ?Copy] T? #3.take[UniqList[i32]] (%129) : UniqList[i32]?
+>   %129 = Ref mut local frame [$0] : &mut (List[i32]?)
+>   %130 = Call std/option/impl[T] T? #4.take[List[i32]] (%129) : List[i32]?
 >   %131 = LoanEnd [%129] : ()
 >   %133 = Store [$3] %130 : ()
     println(held.is_none())
->   %134 = Ref local frame [$0] : &(UniqList[i32]?)
->   %135 = Read copy [%134] : &(UniqList[i32]?)
+>   %134 = Ref local frame [$0] : &(List[i32]?)
+>   %135 = Read copy [%134] : &(List[i32]?)
 >   %136 = Retain %135 Value #0 : ()
->   %137 = Coerce %135 [Identity -] : &(UniqList[i32]?)
+>   %137 = Coerce %135 [Identity -] : &(List[i32]?)
 >   %138 = Block 0:bool : bool
 >   %139 = Block 1:bool : bool
->   %140 = Read borrow [*%137] : UniqList[i32]?
+>   %140 = Read borrow [*%137] : List[i32]?
 >   %142 = Block - : never
 >   %145 = SwitchTag %140 [#1 %142 %144] : never
 >   %146 = Block - : never
@@ -191,8 +190,8 @@ pub fn main() -> void $ Console:
 >   %151 = Scope %150 [] : bool
 >   %152 = LoanEnd [%134] : ()
 >   %153 = Call std/console/println[bool] (%151) : ()
-    old := held.replace(UniqList::[i32].new())
->   %154 = Ref mut local frame [$0] : &mut (UniqList[i32]?)
+    old := held.replace(List::[i32].new())
+>   %154 = Ref mut local frame [$0] : &mut (List[i32]?)
 >   %155 = Store [$27] 0:usize : ()
 >   %156 = Read copy [$27] : usize
 >   %157 = Store [$28] %156 : ()
@@ -205,24 +204,24 @@ pub fn main() -> void $ Console:
 >   %164 = Break L17 %163 : never
 >   %165 = Block - : Buffer[i32]
 >   %166 = Scope %165 [] : Buffer[i32]
->   %167 = NewStruct [%166 0:usize] : UniqList[i32]
+>   %167 = NewStruct [%166 0:usize] : List[i32]
 >   %168 = Break L18 %167 : never
->   %169 = Block - : UniqList[i32]
->   %170 = Scope %169 [] : UniqList[i32]
+>   %169 = Block - : List[i32]
+>   %170 = Scope %169 [] : List[i32]
 >   %171 = Break L11 %170 : never
->   %172 = Block - : UniqList[i32]
->   %173 = Scope %172 [] : UniqList[i32]
->   %174 = Call std/option/impl[T < ?Copy] T? #3.replace[UniqList[i32]] (%154, %173) : UniqList[i32]?
+>   %172 = Block - : List[i32]
+>   %173 = Scope %172 [] : List[i32]
+>   %174 = Call std/option/impl[T] T? #4.replace[List[i32]] (%154, %173) : List[i32]?
 >   %175 = LoanEnd [%154] : ()
 >   %176 = Drop [$0] : ()
 >   %178 = Store [$4] %174 : ()
     println("${taken.is_some()} ${old.is_none()}")
->   %179 = Ref local frame [$3] : &(UniqList[i32]?)
->   %180 = Read borrow [%179] : &(UniqList[i32]?)
->   %181 = Coerce %180 [Identity -] : &(UniqList[i32]?)
+>   %179 = Ref local frame [$3] : &(List[i32]?)
+>   %180 = Read borrow [%179] : &(List[i32]?)
+>   %181 = Coerce %180 [Identity -] : &(List[i32]?)
 >   %182 = Block 1:bool : bool
 >   %183 = Block 0:bool : bool
->   %184 = Read borrow [*%181] : UniqList[i32]?
+>   %184 = Read borrow [*%181] : List[i32]?
 >   %186 = Block - : never
 >   %189 = SwitchTag %184 [#1 %186 %188] : never
 >   %190 = Block - : never
@@ -247,12 +246,12 @@ pub fn main() -> void $ Console:
 >   %209 = Break L8 %208 : never
 >   %210 = Block - : usize
 >   %211 = Scope %210 [] : usize
->   %212 = Ref local frame [$4] : &(UniqList[i32]?)
->   %213 = Read borrow [%212] : &(UniqList[i32]?)
->   %214 = Coerce %213 [Identity -] : &(UniqList[i32]?)
+>   %212 = Ref local frame [$4] : &(List[i32]?)
+>   %213 = Read borrow [%212] : &(List[i32]?)
+>   %214 = Coerce %213 [Identity -] : &(List[i32]?)
 >   %215 = Block 0:bool : bool
 >   %216 = Block 1:bool : bool
->   %217 = Read borrow [*%214] : UniqList[i32]?
+>   %217 = Read borrow [*%214] : List[i32]?
 >   %219 = Block - : never
 >   %222 = SwitchTag %217 [#1 %219 %221] : never
 >   %223 = Block - : never

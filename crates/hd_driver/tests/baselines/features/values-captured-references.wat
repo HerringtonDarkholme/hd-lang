@@ -23,8 +23,7 @@
   (func $local (param $xs i32) (result i32)
     ;; 27 |     apply(fn() -> usize: xs.len())
     local.get $xs
-    i32.load $heap
-    i32.load $heap offset=4
+    i32.load $heap offset=8
   )
   (func $demo (param $s.0 i32) (param $s.1 i32) (result i32) (local $t0 i32)
     ;; 17 |     origin := box(Point { name: s, x: 0 })

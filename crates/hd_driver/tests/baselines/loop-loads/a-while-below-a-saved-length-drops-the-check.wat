@@ -2,11 +2,11 @@
 (module
   (import "fixture" "heap" (memory $heap 1))
   (func $sum_index (param $xs i32) (result i64) (local $s i64) (local $i i32) (local $n i32)
-    ;; 11 |     n := xs.len()
+    ;; 10 |     n := xs.len()
     local.get $xs
     i32.load $heap offset=8
     local.set $n
-    ;; 12 |     while i < n:
+    ;; 11 |     while i < n:
     local.get $xs
     i32.load $heap
     local.set $xs
@@ -17,7 +17,7 @@
         i32.lt_u
         i32.eqz
         br_if 1
-    ;; 13 |         s += xs[i]
+    ;; 12 |         s += xs[i]
         local.get $s
         local.get $xs
         local.get $i
@@ -27,16 +27,16 @@
         i64.load $heap
         i64.add
         local.set $s
-    ;; 14 |         i += 1
+    ;; 13 |         i += 1
         local.get $i
         i32.const 1
         i32.add
         local.set $i
-    ;; 12 |     while i < n:
+    ;; 11 |     while i < n:
         br 0
       end
     end
-    ;; 15 |     s
+    ;; 14 |     s
     local.get $s
   )
 )

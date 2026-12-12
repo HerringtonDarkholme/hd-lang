@@ -17,7 +17,7 @@
 //! and its entry value when it is a parameter, all in one block. A read of
 //! a value local is the value its last definition before it made.
 //!
-//! The ownership statements (`Drop`, `IsUnique`, `FlagSet`, `FlagClear`)
+//! The ownership statements (`Drop`, `FlagSet`, `FlagClear`)
 //! are not counted: the passes write them, and the classification is of
 //! what the checker and the inliner leave. It reads a body before the
 //! passes or after them alike.

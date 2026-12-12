@@ -5,15 +5,19 @@
   (import "fixture" "impl StringBuilder.value_at" (func $"impl StringBuilder.value_at" (param i32 i32) (result i32)))
   (import "fixture" "impl StringBuilder.room_text" (func $"impl StringBuilder.room_text" (param i32 i32 i32 i32)))
   (import "fixture" "impl StringBuilder.room_signed" (func $"impl StringBuilder.room_signed" (param i32 i32 i64 i32)))
-  (import "fixture" "rt:release_ref'1" (func $rt:release_ref'1 (param i32)))
-  (import "fixture" "rt:list_buf" (func $rt:list_buf (param i32) (result i32)))
-  (import "fixture" "rt:release_ref'2" (func $rt:release_ref'2 (param i32)))
+  (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
+  (import "fixture" "rt:panic'1" (func $rt:panic'1))
+  (import "fixture" "impl[T] List[T].with_capacity[i64]" (func $"impl[T] List[T].with_capacity[i64]" (param i32) (result i32 i32 i32)))
+  (import "fixture" "impl[T] FromListLiteral[T] for List[T].literal_push[i64]" (func $"impl[T] FromListLiteral[T] for List[T].literal_push[i64]" (param i32 i64)))
+  (import "fixture" "release_value[Nums]" (func $"release_value[Nums]" (param i32)))
   (import "fixture" "signed_magnitude" (func $signed_magnitude (param i64) (result i64)))
   (import "fixture" "unsigned_width" (func $unsigned_width (param i64) (result i32)))
   (import "fixture" "rt:str" (func $rt:str (param i32) (result i32)))
   (import "fixture" "write_signed_sized" (func $write_signed_sized (param i64 i32 i32)))
-  (import "fixture" "rt:panic" (func $rt:panic))
-  (import "fixture" "heap" (memory $heap 1))
+  (import "fixture" "rt:panic'2" (func $rt:panic'2))
+  (import "fixture" "stack" (global $stack (mut i32)))
+  (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
+  (import "fixture" "heap" (memory $heap 129))
   (func $named (param $n i32) (result i32) (local $t2 i32) (local $t0 i64) (local $t1 i32) (local $t3 i32)
     ;; 27 |     let w = make(n)
     local.get $n
@@ -31,7 +35,7 @@
     call $"impl StringBuilder.value_at"
     local.tee $t3
     i32.const 0
-    i32.const 326 ;; &"x"
+    i32.const 438 ;; &"x"
     i32.const 1
     call $"impl StringBuilder.room_text"
     local.get $t3
@@ -47,35 +51,127 @@
     local.get $t2
     if
       local.get $t2
-      call $rt:release_ref'1
+      call $rt:release_ref
     end
   )
-  (func $nums (param $n i64) (result i32) (local $t0 i32)
+  (func $nums (param $n i64) (result i32) (local $t3 i32) (local $t2 i32) (local $t1 i32) (local $t0 i32)
     ;; 42 |     Nums { xs: [n, n] }.count()
-    i32.const 2
-    call $rt:list_buf
-    local.tee $t0
-    i32.const 2
-    i32.store $heap offset=4
-    local.get $t0
-    local.get $n
-    i64.store $heap offset=16
-    local.get $t0
-    local.get $n
-    i64.store $heap offset=24
-    local.get $t0
-    call $"impl Nums.count'1"
-    local.get $t0
+    global.get $stack
+    global.get $stack_limit
+    i32.sub
+    i32.const 88
+    i32.lt_u
     if
-      local.get $t0
-      i32.const 8
-      i32.sub
-      i32.load $heap
-      if
-        local.get $t0
-        call $rt:release_ref'2
-      end
+      call $rt:panic'1
+      unreachable
     end
+    global.get $stack
+    i32.const 88
+    i32.sub
+    local.tee $t0
+    global.set $stack
+    i32.const 2
+    call $"impl[T] List[T].with_capacity[i64]"
+    local.set $t1
+    local.set $t2
+    local.set $t3
+    local.get $t0
+    i64.const 0
+    i64.store $heap
+    local.get $t0
+    local.get $t3
+    i32.store $heap offset=8
+    local.get $t0
+    local.get $t2
+    i32.store $heap offset=12
+    local.get $t0
+    local.get $t1
+    i32.store $heap offset=16
+    local.get $t0
+    i32.const 1
+    i32.store $heap offset=20
+    local.get $t0
+    i32.const 1
+    i32.store $heap offset=24
+    local.get $t0
+    i32.const 1
+    i32.store $heap offset=28
+    local.get $t0
+    i32.const 1
+    i32.store $heap offset=32
+    local.get $t0
+    i32.const 1
+    i32.store $heap offset=36
+    local.get $t0
+    i32.const 8
+    i32.add
+    local.get $n
+    call $"impl[T] FromListLiteral[T] for List[T].literal_push[i64]"
+    local.get $t0
+    i32.const 8
+    i32.add
+    local.get $n
+    call $"impl[T] FromListLiteral[T] for List[T].literal_push[i64]"
+    local.get $t0
+    i32.load $heap offset=8
+    local.set $t1
+    local.get $t0
+    i32.load $heap offset=12
+    local.set $t2
+    local.get $t0
+    i32.load $heap offset=16
+    local.set $t3
+    local.get $t0
+    i32.const 0
+    i32.store $heap offset=8
+    local.get $t0
+    i32.const 0
+    i32.store $heap offset=12
+    local.get $t0
+    i32.const 0
+    i32.store $heap offset=16
+    local.get $t0
+    i64.const 0
+    i64.store $heap offset=40
+    local.get $t0
+    local.get $t1
+    i32.store $heap offset=48
+    local.get $t0
+    local.get $t2
+    i32.store $heap offset=52
+    local.get $t0
+    local.get $t3
+    i32.store $heap offset=56
+    local.get $t0
+    i32.const 1
+    i32.store $heap offset=60
+    local.get $t0
+    i32.const 1
+    i32.store $heap offset=64
+    local.get $t0
+    i32.const 1
+    i32.store $heap offset=68
+    local.get $t0
+    i32.const 1
+    i32.store $heap offset=72
+    local.get $t0
+    i32.const 1
+    i32.store $heap offset=76
+    local.get $t0
+    i32.const 1
+    i32.store $heap offset=80
+    local.get $t0
+    i32.const 48
+    i32.add
+    call $"impl Nums.count"
+    local.get $t0
+    i32.const 48
+    i32.add
+    call $"release_value[Nums]"
+    local.get $t0
+    i32.const 88
+    i32.add
+    global.set $stack
   )
   (func $make (param $n i32) (result i32 i32) (local $t0 i64) (local $value i64) (local $t1 i32) (local $t2 i32)
     ;; 16 |     Wrap { name: "x${n}" }
@@ -142,7 +238,7 @@
     local.tee $self
     i32.eqz
     if
-      call $rt:panic
+      call $rt:panic'2
       unreachable
     end
     local.get $self
@@ -167,7 +263,7 @@
     local.tee $self.name.0
     i32.eqz
     if
-      call $rt:panic
+      call $rt:panic'2
       unreachable
     end
     local.get $self.name.0
@@ -190,7 +286,7 @@
     call $"impl StringBuilder.value_at"
     local.tee $t3
     i32.const 0
-    i32.const 326 ;; &"x"
+    i32.const 438 ;; &"x"
     i32.const 1
     call $"impl StringBuilder.room_text"
     local.get $t3
@@ -204,21 +300,13 @@
     local.get $t2
     if
       local.get $t2
-      call $rt:release_ref'1
+      call $rt:release_ref
     end
   )
-  (func $"impl Nums.count'1" (param $self i32) (result i32)
+  (func $"impl Nums.count" (param $self i32) (result i32)
     ;; 39 |         self.xs.len() + 1
     local.get $self
-    i32.load $heap offset=4
-    i32.const 1
-    i32.add
-  )
-  (func $"impl Nums.count'2" (param $self i32) (result i32)
-    ;; 39 |         self.xs.len() + 1
-    local.get $self
-    i32.load $heap
-    i32.load $heap offset=4
+    i32.load $heap offset=8
     i32.const 1
     i32.add
   )

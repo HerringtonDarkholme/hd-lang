@@ -14,15 +14,14 @@ fn total_len(xs: List[string]) -> usize:
 
 fn through_ref(r: &List[string]) -> usize:
     let n: usize = 0
-    for p in &r:
+    for p in r:
         n += p.len()
     n
 
 fn shouted(prices: List[string]) -> List[string]:
     let mut out = prices
     for p in &mut out:
-> app/main/shouted
->   unique List[string] (may be shared)
         *p = *p + "!"
+> app/main/shouted
 >   release counted reference (overwritten)
     out

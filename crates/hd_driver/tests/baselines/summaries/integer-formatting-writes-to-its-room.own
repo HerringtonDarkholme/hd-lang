@@ -17,7 +17,7 @@ fn signed(value: i64, room: &mut Buffer[u8]) -> (usize, usize):
 >   %3 = Store [$3] 0:usize : ()
 >   %4 = Read copy [*$1 .ptr] : Ptr[u8]
 >   %5 = Read copy [$3] : usize
->   %6 = Call std/rt.memory/impl[T < ?Copy] Ptr[T].offset[u8] (%4, %5) : Ptr[u8]
+>   %6 = Call std/rt.memory/impl[T] Ptr[T].offset[u8] (%4, %5) : Ptr[u8]
 >   %7 = Break L0 %6 : never
 >   %8 = Block - : Ptr[u8]
 >   %9 = Scope %8 [] : Ptr[u8]
@@ -37,7 +37,7 @@ fn unsigned(value: u64, room: &mut Buffer[u8]) -> (usize, usize):
 >   %3 = Store [$3] 0:usize : ()
 >   %4 = Read copy [*$1 .ptr] : Ptr[u8]
 >   %5 = Read copy [$3] : usize
->   %6 = Call std/rt.memory/impl[T < ?Copy] Ptr[T].offset[u8] (%4, %5) : Ptr[u8]
+>   %6 = Call std/rt.memory/impl[T] Ptr[T].offset[u8] (%4, %5) : Ptr[u8]
 >   %7 = Break L0 %6 : never
 >   %8 = Block - : Ptr[u8]
 >   %9 = Scope %8 [] : Ptr[u8]

@@ -25,11 +25,10 @@ fn choose(p: Value) -> (Value, Value)?:
 > app/main/choose
 >   local $0 p: Value [param read]
 >   local $1 po: *mut Node [read assigned]
->   local $2 $coll: List[Value] [assigned]
->   local $4 $pos: usize [assigned]
->   local $5 $end: usize [assigned]
->   local $6 q: Value [read assigned]
->   %0 = Retain %65 Entry local $0 #0 : ()
+>   local $2 $ref: ListIntoIter[Value] [read assigned captured captured-assigned]
+>   local $3 $iter: &mut ListIntoIter[Value] [assigned]
+>   local $4 q: Value [read assigned]
+>   %0 = Retain %70 Entry local $0 #0 : ()
     let .Obj(po) = p else:
 >   %1 = Read borrow [$0] : Value
 >   %2 = Block - : ()
@@ -40,64 +39,65 @@ fn choose(p: Value) -> (Value, Value)?:
 >   %12 = SwitchTag %1 [#1 %9 %11] : never
 >   %13 = Block - : never
 >   %14 = Match %1 [%13 %2 %5] : ()
->   %65 = Block %64 : (Value, Value)?
->   %68 = Drop [$2] : ()
->   %69 = Block - : ()
+>   %21 = Box #2 #0 : ()
+>   %70 = Block %69 : (Value, Value)?
+>   %75 = Drop [$3] : ()
+>   %76 = Block - : ()
         return .None
 >   %3 = NewVariant #0 [] : (Value, Value)?
 >   %4 = Return %3 : never
-    for q in po.kids:
->   %15 = Read copy [*$1 .kids] : List[Value]
->   %16 = Retain %15 Value #0 : ()
->   %17 = Store [$2] %15 : ()
->   %18 = Read borrow [$2] : List[Value]
->   %19 = Intrinsic ListLen [%18] : usize
->   %20 = Store [$5] %19 : ()
->   %21 = Store [$4] 0:usize : ()
->   %22 = Read copy [$4] : usize
->   %23 = Read copy [$5] : usize
->   %24 = Prim Lt [%22 %23] : bool
->   %25 = Read copy [$4] : usize
->   %26 = Read borrow [$2 [%25]] : Value
->   %27 = Read copy [$4] : usize
->   %28 = Prim Add [%27 1:usize] : usize
->   %29 = Store [$4] %28 : ()
+    for q in po.kids.clone():
+>   %15 = Ref local [*$1 .kids] : &List[Value]
+>   %16 = LoanBegin %15 #0 : ()
+>   %17 = Call std/core/Clone.clone for List[Value] [] via Impl (%15) : List[Value]
+>   %18 = LoanClose %16 : ()
+>   %19 = LoanEnd [%15] : ()
+>   %20 = Call std/iter/Iterable.into_iter for List[Value] [Value] via Impl (%17) : ListIntoIter[Value]
+>   %22 = Store [$2] %20 : ()
+>   %23 = Ref mut local frame [$2] : &mut ListIntoIter[Value]
+>   %24 = Store [$3] %23 : ()
+>   %25 = Read borrow [$3] : &mut ListIntoIter[Value]
+>   %26 = Call std/iter/Iterator.next for ListIntoIter[Value] [Value] via Impl (%25) : Value?
 >   %50 = Block - : ()
->   %51 = Read borrow [%26] : Value
->   %52 = Store [$6] %51 : ()
->   %54 = Block - : never
->   %55 = Match %26 [%54 %50] : ()
->   %56 = Block - : ()
->   %57 = Break L0 - : never
->   %58 = Block - : ()
->   %59 = If %24 [%56 %58] : ()
->   %60 = Block - : ()
->   %61 = Loop %60 - : ()
->   %62 = Drop [$2] : ()
->   %63 = Drop [$0] : ()
+>   %51 = Break L0 - : never
+>   %52 = Block - : ()
+>   %53 = Read move [%26 as #1 .0] : Value
+>   %54 = Intrinsic Empty [] : ()
+>   %55 = Store [$4] %53 : ()
+>   %61 = Block - : never
+>   %62 = Match %26 [%61 %50 %52] : ()
+>   %63 = Drop [$4] : ()
+>   %64 = Block - : ()
+>   %65 = Loop %64 - : ()
+>   %66 = LoanEnd [$3] : ()
+>   %67 = Drop [$2] : ()
+>   %68 = Drop [$0] : ()
         let .Obj(_) = q else:
->   %30 = Read borrow [$6] : Value
->   %31 = Block - : ()
->   %39 = Block - : never
->   %41 = Block - : never
->   %44 = SwitchTag %30 [#1 %41 %43] : never
->   %45 = Block - : never
->   %46 = Match %30 [%45 %31 %39] : ()
+>   %27 = Read borrow [$4] : Value
+>   %28 = Block - : ()
+>   %36 = Block - : never
+>   %38 = Block - : never
+>   %41 = SwitchTag %27 [#1 %38 %40] : never
+>   %42 = Block - : never
+>   %43 = Match %27 [%42 %28 %36] : ()
             return .Some((p, q))
->   %32 = Read copy [$0] : Value
->   %33 = Retain %32 Value #0 : ()
->   %34 = Read copy [$6] : Value
->   %35 = Retain %34 Value #0 : ()
->   %36 = NewTuple - [%32 %34] : (Value, Value)
->   %37 = NewVariant #1 [%36] : (Value, Value)?
->   %38 = Return %37 : never
-        update(po.kids)
->   %47 = Read copy [*$1 .kids] : List[Value]
->   %48 = Retain %47 Value #0 : ()
->   %49 = Call app/main/update[] (%47) : ()
+>   %29 = Read move [$0] : Value
+>   %30 = Intrinsic Empty [] : ()
+>   %31 = Read move [$4] : Value
+>   %32 = Intrinsic Empty [] : ()
+>   %33 = NewTuple - [%29 %31] : (Value, Value)
+>   %34 = NewVariant #1 [%33] : (Value, Value)?
+>   %35 = Return %34 : never
+        update(po.kids.clone())
+>   %44 = Ref local [*$1 .kids] : &List[Value]
+>   %45 = LoanBegin %44 #0 : ()
+>   %46 = Call std/core/Clone.clone for List[Value] [] via Impl (%44) : List[Value]
+>   %47 = LoanClose %45 : ()
+>   %48 = LoanEnd [%44] : ()
+>   %49 = Call app/main/update[] (%46) : ()
     .None
->   %64 = NewVariant #0 [] : (Value, Value)?
->   exit sub 0 drops [$0 $2]
->   exit sub 0 nodes: %67 -> out, %69 -> %67
->   exit sub 0 entries: %4 -> %67, %38 -> %69
->   loop %61 keeps [$2] (%17..%62)
+>   %69 = NewVariant #0 [] : (Value, Value)?
+>   exit sub 0 drops [$0 $2 $3]
+>   exit sub 0 nodes: %72 -> out, %74 -> out, %76 -> %74
+>   exit sub 0 entries: %4 -> %72, %35 -> %76
+>   storage sub 0: $2 slot

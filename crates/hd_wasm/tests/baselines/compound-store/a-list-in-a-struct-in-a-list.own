@@ -9,8 +9,22 @@
 struct Row:
     cells: List[i32] = [0, 0]
 > app/main/Row.cells
->   %0 = NewList - [0:i32 0:i32] : List[i32]
->   %1 = Block %0 : List[i32]
+>   local $0 $ref: List[i32] [read assigned captured captured-assigned]
+>   %0 = Call std/iter/FromListLiteral.literal_with_capacity for List[i32] [i32] via Impl (2:usize) : List[i32]
+>   %1 = Box #0 #0 : ()
+>   %2 = Store [$0] %0 : ()
+>   %3 = FlagSet [$0] #1 : ()
+>   %4 = Ref mut local frame [$0] : &mut List[i32]
+>   %5 = Call std/iter/FromListLiteral.literal_push for List[i32] [i32] via Impl (%4, 0:i32) : ()
+>   %6 = LoanEnd [%4] : ()
+>   %7 = Ref mut local frame [$0] : &mut List[i32]
+>   %8 = Call std/iter/FromListLiteral.literal_push for List[i32] [i32] via Impl (%7, 0:i32) : ()
+>   %9 = LoanEnd [%7] : ()
+>   %10 = FlagClear [$0] #1 : ()
+>   %11 = Read move [$0] : List[i32]
+>   %12 = Intrinsic Empty [] : ()
+>   %13 = Block %11 : List[i32]
+>   storage sub 0: $0 slot
 
 fn add(rows: &mut List[Row], row: usize, at: usize, amount: i32) -> void:
     rows[row].cells[at] += amount
@@ -19,39 +33,69 @@ fn add(rows: &mut List[Row], row: usize, at: usize, amount: i32) -> void:
 >   local $1 row: usize [param read]
 >   local $2 at: usize [param read]
 >   local $3 amount: i32 [param read]
->   %0 = Read copy [$1] : usize
->   %1 = Read borrow [*$0 [%0] .cells] : List[i32]
->   %2 = Read copy [$2] : usize
->   %3 = Read copy [%1 [%2]] : i32
->   %4 = Read copy [$3] : i32
->   %5 = Prim Add [%3 %4] : i32
->   %6 = IsUnique [*$0] : ()
->   %7 = IsUnique [*$0 [%0] .cells] : ()
->   %8 = Store [*$0 [%0] .cells [%2]] %5 : ()
->   %9 = Block - : ()
+>   %0 = Read borrow [$0] : &mut List[Row]
+>   %1 = Read copy [$1] : usize
+>   %2 = Call std/ops/IndexMut.index_mut for List[Row] [usize] via Impl (%0, %1) : &mut Row
+>   %3 = Ref mut local [*%2 .cells] : &mut List[i32]
+>   %4 = Drop [%2] : ()
+>   %5 = LoanBegin %3 #0 : ()
+>   %6 = Read copy [$2] : usize
+>   %7 = Read copy [$3] : i32
+>   %8 = LoanBegin %3 #2 : ()
+>   %9 = Call std/ops/IndexMut.index_mut for List[i32] [usize] via Impl (%3, %6) : &mut i32
+>   %10 = Drop [%3] : ()
+>   %11 = Read copy [*%9] : i32
+>   %12 = Prim Add [%11 %7] : i32
+>   %13 = Store [*%9] %12 : ()
+>   %14 = LoanClose %5 : ()
+>   %15 = Drop [%9] : ()
+>   %16 = Block - : ()
 
 pub fn main() -> void $ Console:
     let mut rows = [Row {}, Row {}]
 > app/main/main
->   local $0 rows: List[Row] [read assigned captured captured-assigned]
->   %0 = DefaultCall [app/main/Row.cells []] [] : List[i32]
->   %1 = NewStruct [%0] : Row
->   %2 = Coerce %1 [Identity -] : Row
->   %3 = DefaultCall [app/main/Row.cells []] [] : List[i32]
->   %4 = NewStruct [%3] : Row
->   %5 = NewList - [%2 %4] : List[Row]
->   %6 = Box #0 #0 : ()
->   %7 = Store [$0] %5 : ()
->   %14 = Block - : ()
+>   local $0 $ref: List[Row] [read assigned captured captured-assigned]
+>   local $1 rows: List[Row] [read assigned captured captured-assigned]
+>   %0 = Call std/iter/FromListLiteral.literal_with_capacity for List[Row] [Row] via Impl (2:usize) : List[Row]
+>   %1 = Box #0 #0 : ()
+>   %2 = Store [$0] %0 : ()
+>   %3 = FlagSet [$0] #2 : ()
+>   %4 = DefaultCall [app/main/Row.cells []] [] : List[i32]
+>   %5 = NewStruct [%4] : Row
+>   %6 = Coerce %5 [Identity -] : Row
+>   %7 = DefaultCall [app/main/Row.cells []] [] : List[i32]
+>   %8 = NewStruct [%7] : Row
+>   %9 = Ref mut local frame [$0] : &mut List[Row]
+>   %10 = Call std/iter/FromListLiteral.literal_push for List[Row] [Row] via Impl (%9, %6) : ()
+>   %11 = LoanEnd [%9] : ()
+>   %12 = Ref mut local frame [$0] : &mut List[Row]
+>   %13 = Call std/iter/FromListLiteral.literal_push for List[Row] [Row] via Impl (%12, %8) : ()
+>   %14 = LoanEnd [%12] : ()
+>   %15 = FlagClear [$0] #2 : ()
+>   %16 = Read move [$0] : List[Row]
+>   %17 = Intrinsic Empty [] : ()
+>   %18 = Box #1 #0 : ()
+>   %19 = Store [$1] %16 : ()
+>   %36 = Block - : ()
     add(&mut rows, 1, 1, 3)
->   %8 = Ref mut local frame [$0] : &mut List[Row]
->   %9 = Call app/main/add[] (%8, 1:usize, 1:usize, 3:i32) : ()
->   %10 = LoanEnd [%8] : ()
+>   %20 = Ref mut local frame [$1] : &mut List[Row]
+>   %21 = Call app/main/add[] (%20, 1:usize, 1:usize, 3:i32) : ()
+>   %22 = LoanEnd [%20] : ()
     println(rows[1].cells[1])
->   %11 = Read copy [$0 [1:usize] .cells [1:usize]] : i32
->   %12 = Drop [$0] : ()
->   %13 = Call std/console/println[i32] (%11) : ()
->   storage sub 0: $0 slot
+>   %23 = Ref local frame [$1] : &List[Row]
+>   %24 = Call std/ops/Index.index for List[Row] [usize] via Impl (%23, 1:usize) : &Row
+>   %25 = LoanEnd [%23] : ()
+>   %26 = Ref local [*%24 .cells] : &List[i32]
+>   %27 = Drop [%24] : ()
+>   %28 = LoanBegin %26 #0 : ()
+>   %29 = Call std/ops/Index.index for List[i32] [usize] via Impl (%26, 1:usize) : &i32
+>   %30 = Drop [%26] : ()
+>   %31 = Read copy [*%29] : i32
+>   %32 = LoanClose %28 : ()
+>   %33 = Drop [%29] : ()
+>   %34 = Call std/console/println[i32] (%31) : ()
+>   %35 = Drop [$1] : ()
+>   storage sub 0: $0 slot, $1 slot
 
 # expected: release reuses the eager outer rows[row] check for the store;
 # the inner buffer and inner index still follow the existing checked path.
@@ -64,6 +108,30 @@ pub fn main() -> void $ Console:
 # inner index again (#2979 left this form).
 struct Row:
     cells: List[i32] = [0, 0]
+> app/main/Row.cells
+>   local $0 $ref: List[i32] [read assigned captured captured-assigned]
+>   local $1 capacity: usize [read]
+>   %0 = Store [$1] 2:usize : ()
+>   %1 = Read copy [$1] : usize
+>   %2 = Call std/collections.list/impl[T] List[T].with_capacity[i32] (%1) : List[i32]
+>   %3 = Break L0 %2 : never
+>   %4 = Block - : List[i32]
+>   %5 = Scope %4 [] : List[i32]
+>   %6 = Box #0 #0 : ()
+>   %7 = Store [$0] %5 : ()
+>   %8 = FlagSet [$0] #2 : ()
+>   %9 = Ref mut local frame [$0] : &mut List[i32]
+>   %10 = Call std/iter/FromListLiteral.literal_push for List[i32] [i32] via Impl (%9, 0:i32) : ()
+>   %11 = LoanEnd [%9] : ()
+>   %12 = Ref mut local frame [$0] : &mut List[i32]
+>   %13 = Call std/iter/FromListLiteral.literal_push for List[i32] [i32] via Impl (%12, 0:i32) : ()
+>   %14 = LoanEnd [%12] : ()
+>   %15 = FlagClear [$0] #2 : ()
+>   %16 = Read move [$0] : List[i32]
+>   %17 = Intrinsic Empty [] : ()
+>   %18 = Block %16 : List[i32]
+>   storage sub 0: $0 slot
+>   summary kept [] writes
 
 fn add(rows: &mut List[Row], row: usize, at: usize, amount: i32) -> void:
     rows[row].cells[at] += amount
@@ -72,59 +140,93 @@ fn add(rows: &mut List[Row], row: usize, at: usize, amount: i32) -> void:
 >   local $1 row: usize [param read]
 >   local $2 at: usize [param read]
 >   local $3 amount: i32 [param read]
->   %0 = Read copy [$1] : usize
->   %1 = Read borrow [*$0 [%0] .cells] : List[i32]
->   %2 = Read copy [$2] : usize
->   %3 = Read copy [%1 [%2]] : i32
->   %4 = Read copy [$3] : i32
->   %5 = Prim Add [%3 %4] : i32
->   %6 = IsUnique [*$0] : ()
->   %7 = IsUnique [*$0 [%0] .cells] : ()
->   %8 = Store [*$0 [%0] .cells [%2]] %5 : ()
->   %9 = Block - : ()
+>   %0 = Read borrow [$0] : &mut List[Row]
+>   %1 = Read copy [$1] : usize
+>   %2 = Call std/ops/IndexMut.index_mut for List[Row] [usize] via Impl (%0, %1) : &mut Row
+>   %3 = Ref mut local [*%2 .cells] : &mut List[i32]
+>   %4 = Drop [%2] : ()
+>   %5 = LoanBegin %3 #0 : ()
+>   %6 = Read copy [$2] : usize
+>   %7 = Read copy [$3] : i32
+>   %8 = LoanBegin %3 #2 : ()
+>   %9 = Call std/ops/IndexMut.index_mut for List[i32] [usize] via Impl (%3, %6) : &mut i32
+>   %10 = Drop [%3] : ()
+>   %11 = Read copy [*%9] : i32
+>   %12 = Prim Add [%11 %7] : i32
+>   %13 = Store [*%9] %12 : ()
+>   %14 = LoanClose %5 : ()
+>   %15 = Drop [%9] : ()
+>   %16 = Block - : ()
 >   summary kept [] writes
 
 pub fn main() -> void $ Console:
     let mut rows = [Row {}, Row {}]
 > app/main/main
->   local $0 rows: List[Row] [read assigned mutated]
->   local $2 row: usize [read]
->   local $3 at: usize [read]
->   local $4 amount: i32 [read]
->   %0 = NewList - [0:i32 0:i32] : List[i32]
->   %1 = Break L2 %0 : never
->   %2 = Block - : List[i32]
->   %3 = Scope %2 [] : List[i32]
->   %4 = NewStruct [%3] : Row
->   %5 = Coerce %4 [Identity -] : Row
->   %6 = NewList - [0:i32 0:i32] : List[i32]
->   %7 = Break L1 %6 : never
->   %8 = Block - : List[i32]
->   %9 = Scope %8 [] : List[i32]
->   %10 = NewStruct [%9] : Row
->   %11 = NewList - [%5 %10] : List[Row]
->   %12 = Store [$0] %11 : ()
->   %31 = Block - : ()
+>   local $0 $ref: List[Row] [read assigned captured captured-assigned]
+>   local $1 rows: List[Row] [read assigned captured captured-assigned]
+>   local $2 capacity: usize [read]
+>   local $3 capacity: usize [read]
+>   local $4 capacity: usize [read]
+>   %0 = Store [$2] 2:usize : ()
+>   %1 = Read copy [$2] : usize
+>   %2 = Store [$3] %1 : ()
+>   %3 = Read copy [$3] : usize
+>   %4 = Store [$4] %3 : ()
+>   %5 = Read copy [$4] : usize
+>   %6 = Call std/rt.memory/size_of[Row] () : usize
+>   %7 = Call std/rt.memory/room[] (%5, %6) : usize
+>   %8 = NewStruct [%7] : Ptr[Row]
+>   %9 = Read copy [$4] : usize
+>   %10 = NewStruct [%8 %9] : Buffer[Row]
+>   %11 = Break L1 %10 : never
+>   %12 = Block - : Buffer[Row]
+>   %13 = Scope %12 [] : Buffer[Row]
+>   %14 = NewStruct [%13 0:usize] : List[Row]
+>   %15 = Break L2 %14 : never
+>   %16 = Block - : List[Row]
+>   %17 = Scope %16 [] : List[Row]
+>   %18 = Break L0 %17 : never
+>   %19 = Block - : List[Row]
+>   %20 = Scope %19 [] : List[Row]
+>   %21 = Box #0 #0 : ()
+>   %22 = Store [$0] %20 : ()
+>   %23 = FlagSet [$0] #5 : ()
+>   %24 = DefaultCall [app/main/Row.cells []] [] : List[i32]
+>   %25 = NewStruct [%24] : Row
+>   %26 = Coerce %25 [Identity -] : Row
+>   %27 = DefaultCall [app/main/Row.cells []] [] : List[i32]
+>   %28 = NewStruct [%27] : Row
+>   %29 = Ref mut local frame [$0] : &mut List[Row]
+>   %30 = Call std/iter/FromListLiteral.literal_push for List[Row] [Row] via Impl (%29, %26) : ()
+>   %31 = LoanEnd [%29] : ()
+>   %32 = Ref mut local frame [$0] : &mut List[Row]
+>   %33 = Call std/iter/FromListLiteral.literal_push for List[Row] [Row] via Impl (%32, %28) : ()
+>   %34 = LoanEnd [%32] : ()
+>   %35 = FlagClear [$0] #5 : ()
+>   %36 = Read move [$0] : List[Row]
+>   %37 = Intrinsic Empty [] : ()
+>   %38 = Box #1 #0 : ()
+>   %39 = Store [$1] %36 : ()
+>   %56 = Block - : ()
     add(&mut rows, 1, 1, 3)
->   %13 = Store [$2] 1:usize : ()
->   %14 = Store [$3] 1:usize : ()
->   %15 = Store [$4] 3:i32 : ()
->   %16 = Read copy [$2] : usize
->   %17 = Read borrow [$0 [%16] .cells] : List[i32]
->   %18 = Read copy [$3] : usize
->   %19 = Read copy [%17 [%18]] : i32
->   %20 = Read copy [$4] : i32
->   %21 = Prim Add [%19 %20] : i32
->   %22 = IsUnique fresh [$0] : ()
->   %23 = IsUnique [$0 [%16] .cells] : ()
->   %24 = Store [$0 [%16] .cells [%18]] %21 : ()
->   %25 = Break L0 - : never
->   %26 = Block - : ()
->   %27 = Scope %26 [] : ()
+>   %40 = Ref mut local frame [$1] : &mut List[Row]
+>   %41 = Call app/main/add[] (%40, 1:usize, 1:usize, 3:i32) : ()
+>   %42 = LoanEnd [%40] : ()
     println(rows[1].cells[1])
->   %28 = Read copy [$0 [1:usize] .cells [1:usize]] : i32
->   %29 = Drop [$0] : ()
->   %30 = Call std/console/println[i32] (%28) tail : ()
+>   %43 = Ref local frame [$1] : &List[Row]
+>   %44 = Call std/ops/Index.index for List[Row] [usize] via Impl (%43, 1:usize) : &Row
+>   %45 = LoanEnd [%43] : ()
+>   %46 = Ref local [*%44 .cells] : &List[i32]
+>   %47 = Drop [%44] : ()
+>   %48 = LoanBegin %46 #0 : ()
+>   %49 = Call std/ops/Index.index for List[i32] [usize] via Impl (%46, 1:usize) : &i32
+>   %50 = Drop [%46] : ()
+>   %51 = Read copy [*%49] : i32
+>   %52 = LoanClose %48 : ()
+>   %53 = Drop [%49] : ()
+>   %54 = Call std/console/println[i32] (%51) : ()
+>   %55 = Drop [$1] : ()
+>   storage sub 0: $0 slot, $1 slot
 >   summary kept [] writes
 
 # expected: release reuses the eager outer rows[row] check for the store;

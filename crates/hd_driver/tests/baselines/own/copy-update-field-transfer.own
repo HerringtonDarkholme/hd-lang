@@ -4,6 +4,7 @@
 # expected: a dead spread moves kept fields; a live source keeps its owner.
 # Only the replaced name is destroyed; the inherited list takes no count.
 # Rules: ref.move.field and expr.update.copy-time (#1367).
+@derive(Clone)
 struct Rec:
     name: string
     tags: List[string]
@@ -12,60 +13,101 @@ fn update(r: Rec, name: string) -> Rec:
 > app/main/update
 >   local $0 r: Rec [param read]
 >   local $1 name: string [param read]
->   %0 = Retain %9 Entry local $0 #0 : ()
->   %1 = Retain %9 Entry local $1 #0 : ()
+>   local $2 $temporary_owner: bool [read assigned]
+>   local $3 $temporary_owner: bool [read assigned]
+>   %3 = Retain %26 Entry local $1 #0 : ()
     Rec { ...r, name }
->   %2 = Read borrow [$0] : Rec
->   %3 = Read move [$0 .tags] : List[string]
->   %4 = Intrinsic Empty [] : ()
->   %5 = Drop [$0] : ()
->   %6 = Read move [$1] : string
->   %7 = Intrinsic Empty [] : ()
->   %8 = NewStruct [%6 %3] : Rec
->   %9 = Block %8 : Rec
+>   %0 = FlagSet [$0 .tags] #3 : ()
+>   %1 = Intrinsic ParamOwned [0:i32] : bool
+>   %2 = Store [$2] %1 : ()
+>   %4 = Read borrow [$0] : Rec
+>   %5 = Read move [$0 .tags] : List[string]
+>   %6 = Intrinsic Empty [] : ()
+>   %7 = FlagClear [$0 .tags] #3 : ()
+>   %8 = Read copy [$2] : bool
+>   %9 = Drop [$0] : ()
+>   %10 = Read copy [$3] : bool
+>   %11 = Drop [$0 .name] : ()
+>   %12 = Read copy [$3] : bool
+>   %13 = Drop [$0 .tags] : ()
+>   %14 = Block - : ()
+>   %15 = If %12 [%14 -] : ()
+>   %16 = Block - : ()
+>   %17 = Block - : ()
+>   %18 = If %10 [%16 %17] : ()
+>   %19 = Block - : ()
+>   %20 = If %8 [%19 -] : ()
+>   %21 = FlagClear [$0] #2 : ()
+>   %22 = FlagClear [$0 .tags] #3 : ()
+>   %23 = Read move [$1] : string
+>   %24 = Intrinsic Empty [] : ()
+>   %25 = NewStruct [%23 %5] : Rec
+>   %26 = Block %25 : Rec
 >   exit sub 0 drops [$0 $1]
 >   summary kept [$0 $1]
 
 fn still_live(r: Rec, name: string) -> (Rec, Rec):
 > app/main/still_live
->   local $0 r: Rec [param read]
+>   local $0 r: Rec [param read captured]
 >   local $1 name: string [param read]
->   %0 = Retain %11 Entry local $0 #0 : ()
->   %1 = Retain %11 Entry local $1 #0 : ()
-    next := Rec { ...r, name }
->   %2 = Read borrow [$0] : Rec
->   %3 = Read copy [$0 .tags] : List[string]
->   %4 = Retain %3 Value #0 : ()
->   %5 = Read move [$1] : string
->   %6 = Intrinsic Empty [] : ()
->   %7 = NewStruct [%5 %3] : Rec
->   %11 = Block %10 : (Rec, Rec)
-    (r, next)
->   %8 = Read move [$0] : Rec
+>   local $3 $temporary_owner: bool [read assigned]
+>   local $4 $temporary_owner: bool [read assigned]
+>   %1 = Retain %31 Entry local $1 #0 : ()
+    next := Rec { ...r.clone(), name }
+>   %0 = FlagSet [$0] #5 : ()
+>   %2 = Box #0 #0 : ()
+>   %3 = Ref local frame [$0] : &Rec
+>   %4 = Call std/core/Clone.clone for Rec [] via Impl (%3) : Rec
+>   %5 = FlagSet [%4] #3 : ()
+>   %6 = FlagSet [%4 .tags] #4 : ()
+>   %7 = LoanEnd [%3] : ()
+>   %8 = Read move [%4 .tags] : List[string]
 >   %9 = Intrinsic Empty [] : ()
->   %10 = NewTuple - [%8 %7] : (Rec, Rec)
+>   %10 = FlagClear [%4 .tags] #4 : ()
+>   %11 = Read copy [$3] : bool
+>   %12 = Drop [%4] : ()
+>   %13 = Read copy [$4] : bool
+>   %14 = Drop [%4 .name] : ()
+>   %15 = Read copy [$4] : bool
+>   %16 = Drop [%4 .tags] : ()
+>   %17 = Block - : ()
+>   %18 = If %15 [%17 -] : ()
+>   %19 = Block - : ()
+>   %20 = Block - : ()
+>   %21 = If %13 [%19 %20] : ()
+>   %22 = Block - : ()
+>   %23 = If %11 [%22 -] : ()
+>   %24 = Read move [$1] : string
+>   %25 = Intrinsic Empty [] : ()
+>   %26 = NewStruct [%24 %8] : Rec
+>   %31 = Block %30 : (Rec, Rec)
+    (r, next)
+>   %27 = FlagClear [$0] #5 : ()
+>   %28 = Read move [$0] : Rec
+>   %29 = Intrinsic Empty [] : ()
+>   %30 = NewTuple - [%28 %26] : (Rec, Rec)
 >   exit sub 0 drops [$0 $1]
->   summary kept [$0 $1]
+>   storage sub 0: $0 slot
+>   summary kept [$0 $1] writes
 
 fn replace_all(r: Rec, name: string, tags: List[string]) -> Rec:
 > app/main/replace_all
 >   local $0 r: Rec [param read]
 >   local $1 name: string [param read]
 >   local $2 tags: List[string] [param read]
->   %0 = Retain %13 Entry local $1 #0 : ()
->   %1 = Retain %13 Entry local $2 #0 : ()
+>   %0 = Retain %12 Entry local $1 #0 : ()
     Rec { ...r, name, tags }
->   %2 = Read borrow [$0] : Rec
->   %3 = Read move [$1] : string
->   %4 = Intrinsic Empty [] : ()
->   %5 = Read move [$2] : List[string]
->   %6 = Intrinsic Empty [] : ()
->   %7 = NewStruct [%3 %5] : Rec
->   %8 = Intrinsic ParamOwned [0:i32] : bool
->   %9 = Drop [$0] : ()
->   %10 = Block - : ()
->   %11 = If %8 [%10 -] : ()
->   %12 = Release %13 Exit local $0 #2 : ()
->   %13 = Block %7 : Rec
+>   %1 = Read borrow [$0] : Rec
+>   %2 = Read move [$1] : string
+>   %3 = Intrinsic Empty [] : ()
+>   %4 = Read move [$2] : List[string]
+>   %5 = Intrinsic Empty [] : ()
+>   %6 = NewStruct [%2 %4] : Rec
+>   %7 = Intrinsic ParamOwned [0:i32] : bool
+>   %8 = Drop [$0] : ()
+>   %9 = Block - : ()
+>   %10 = If %7 [%9 -] : ()
+>   %11 = Release %12 Exit local $0 #2 : ()
+>   %12 = Block %6 : Rec
 >   exit sub 0 drops [$1 $2]
->   summary kept [$1 $2] borrows [$0]
+>   summary kept [$0 $1 $2]

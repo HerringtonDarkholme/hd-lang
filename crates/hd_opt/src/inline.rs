@@ -2574,9 +2574,7 @@ impl dyn InlineEnv + '_ {
 
     /// The existing cost filter: local references and value-layout types,
     /// no lowered collection intrinsics (`push`), and no continuing calls
-    /// except compiler intrinsics. An element place is plain memory too
-    /// (`self.cells[self.at] += n`): its bounds check never returns, and a
-    /// write's uniqueness test runs no other code. Value-layout aggregates
+    /// except compiler intrinsics. Value-layout aggregates
     /// may still hold counted fields. Counts are placed after copying; a
     /// writer's call site separately proves its storage origin and loan
     /// boundary.
@@ -2839,12 +2837,10 @@ fn drop_dead_reads(body: &mut Body, words: &[u32]) {
                     matches!(
                         p.root,
                         hd_tir::ir::PlaceRoot::Value(_) | hd_tir::ir::PlaceRoot::Local(_)
-                    ) && !p.proj.iter().any(|s| matches!(s, Proj::Elem(_)))
+                    )
                 })
         }
-        Tag::Ref => b
-            .decode_place(b.data[i][0])
-            .is_some_and(|p| !p.proj.iter().any(|s| matches!(s, Proj::Elem(_)))),
+        Tag::Ref => true,
         Tag::Coerce => b.same_value_coercion(i),
         _ => false,
     };

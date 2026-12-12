@@ -7,6 +7,9 @@
 # all of the binding's value (an inlined `fact` binding its `self`, #165).
 # Dev's outlined calls conservatively copy the whole binding instead.
 # When the binding's read could move, it still copies into the binding.
+# A list part is not Copy, so `read_again` lends the binding and clones
+# the part it passes.
+@derive(Clone)
 struct Facts:
     items: List[string]
 
@@ -18,60 +21,67 @@ struct Member:
 fn count(facts: Facts) -> usize:
     facts.items.len()
 > app/main/count
->   local $0 facts: Facts [param read]
->   %0 = Read borrow [$0 .items] : List[string]
->   %1 = Intrinsic ListLen [%0] : usize
->   %2 = Intrinsic ParamOwned [0:i32] : bool
->   %3 = Drop [$0] : ()
->   %4 = Block - : ()
->   %5 = If %2 [%4 -] : ()
->   %6 = Release %7 Exit local $0 #2 : ()
->   %7 = Block %1 : usize
+>   local $0 facts: Facts [param read captured]
+>   %0 = Box #0 #0 : ()
+>   %1 = Ref local frame [$0 .items] : &List[string]
+>   %2 = Call std/collections.list/impl[T] List[T].len[string] (%1) : usize
+>   %3 = LoanEnd [%1] : ()
+>   %4 = Drop [$0] : ()
+>   %5 = Block %2 : usize
+>   exit sub 0 drops [$0]
+>   storage sub 0: $0 slot
 
 fn read_again(m: Member) -> usize:
+    x := &m
 > app/main/read_again
 >   local $0 m: Member [param read captured]
->   local $1 x: Member [:= read assigned]
->   %0 = Retain %14 Entry local $0 #0 : ()
-    x := m
->   %1 = Box #0 #0 : ()
->   %2 = Read copy [$0] : Member
->   %3 = Retain %2 Value #0 : ()
->   %4 = Store [$1] %2 : ()
->   %14 = Block %13 : usize
-    count(x.facts) + m.name.len()
->   %5 = Read move [$1 .facts] : Facts
->   %6 = Intrinsic Empty [] : ()
->   %7 = Drop [$1] : ()
->   %8 = Call app/main/count[] (%5) : usize
->   %9 = Ref local frame [$0 .name] : &string
->   %10 = Call std/text/impl string.len[] (%9) : usize
->   %11 = LoanEnd [%9] : ()
->   %12 = Drop [$0] : ()
->   %13 = Prim Add [%8 %10] : usize
+>   local $1 x: &Member [:= read assigned]
+>   %0 = Box #0 #0 : ()
+>   %1 = Ref local frame [$0] : &Member
+>   %2 = Store [$1] %1 : ()
+>   %15 = Block %14 : usize
+    count(x.facts.clone()) + m.name.len()
+>   %3 = Ref local [*$1 .facts] : &Facts
+>   %4 = LoanBegin %3 #0 : ()
+>   %5 = Call std/core/Clone.clone for Facts [] via Impl (%3) : Facts
+>   %6 = LoanClose %4 : ()
+>   %7 = LoanEnd [%3] : ()
+>   %8 = LoanEnd [$1] : ()
+>   %9 = Call app/main/count[] (%5) : usize
+>   %10 = Ref local frame [$0 .name] : &string
+>   %11 = Call std/text/impl string.len[] (%10) : usize
+>   %12 = LoanEnd [%10] : ()
+>   %13 = Drop [$0] : ()
+>   %14 = Prim Add [%9 %11] : usize
 >   exit sub 0 drops [$0]
 >   storage sub 0: $0 slot
 
 fn last_read(m: Member) -> usize:
+    x := m
 > app/main/last_read
 >   local $0 m: Member [param read]
 >   local $1 x: Member [:= read assigned captured]
->   %0 = Retain %13 Entry local $0 #0 : ()
-    x := m
->   %1 = Read move [$0] : Member
->   %2 = Intrinsic Empty [] : ()
->   %3 = Box #1 #0 : ()
->   %4 = Store [$1] %1 : ()
->   %13 = Block %12 : usize
+>   local $3 $temporary_owner: bool [read assigned]
+>   %0 = Read move [$0] : Member
+>   %1 = Intrinsic Empty [] : ()
+>   %2 = Box #1 #0 : ()
+>   %3 = Store [$1] %0 : ()
+>   %4 = FlagSet [$1] #3 : ()
+>   %5 = FlagSet [$1 .facts] #4 : ()
+>   %18 = Block %17 : usize
     count(x.facts) + x.doc.len()
->   %5 = Read move [$1 .facts] : Facts
->   %6 = Intrinsic Empty [] : ()
->   %7 = Call app/main/count[] (%5) : usize
->   %8 = Ref local frame [$1 .doc] : &string
->   %9 = Call std/text/impl string.len[] (%8) : usize
->   %10 = LoanEnd [%8] : ()
->   %11 = Drop [$1] : ()
->   %12 = Prim Add [%7 %9] : usize
+>   %6 = FlagClear [$1 .facts] #4 : ()
+>   %7 = Read move [$1 .facts] : Facts
+>   %8 = Intrinsic Empty [] : ()
+>   %9 = Call app/main/count[] (%7) : usize
+>   %10 = Ref local frame [$1 .doc] : &string
+>   %11 = Call std/text/impl string.len[] (%10) : usize
+>   %12 = LoanEnd [%10] : ()
+>   %13 = Read copy [$3] : bool
+>   %14 = Drop [$1] : ()
+>   %15 = Block - : ()
+>   %16 = If %13 [%15 -] : ()
+>   %17 = Prim Add [%9 %11] : usize
 >   exit sub 0 drops [$0]
 >   storage sub 0: $1 slot
 == @build: release
@@ -82,6 +92,9 @@ fn last_read(m: Member) -> usize:
 # all of the binding's value (an inlined `fact` binding its `self`, #165).
 # Dev's outlined calls conservatively copy the whole binding instead.
 # When the binding's read could move, it still copies into the binding.
+# A list part is not Copy, so `read_again` lends the binding and clones
+# the part it passes.
+@derive(Clone)
 struct Facts:
     items: List[string]
 
@@ -94,45 +107,62 @@ fn count(facts: Facts) -> usize:
     facts.items.len()
 > app/main/count
 >   local $0 facts: Facts [param read]
->   %0 = Read borrow [$0 .items] : List[string]
->   %1 = Intrinsic ListLen [%0] : usize
->   %2 = Intrinsic ParamOwned [0:i32] : bool
->   %3 = Drop [$0] : ()
->   %4 = Block - : ()
->   %5 = If %2 [%4 -] : ()
->   %6 = Release %7 Exit local $0 #2 : ()
->   %7 = Block %1 : usize
->   summary kept [] borrows [$0]
+>   %0 = Read copy [$0 .items .len] : usize
+>   %1 = Break L0 %0 : never
+>   %2 = Block - : usize
+>   %3 = Scope %2 [] : usize
+>   %4 = Intrinsic ParamOwned [0:i32] : bool
+>   %5 = Drop [$0] : ()
+>   %6 = Block - : ()
+>   %7 = If %4 [%6 -] : ()
+>   %8 = Release %9 Exit local $0 #2 : ()
+>   %9 = Block %3 : usize
+>   summary kept [$0]
 
 fn read_again(m: Member) -> usize:
-    x := m
+    x := &m
 > app/main/read_again
->   local $0 m: Member [param read]
+>   local $0 m: Member [param read captured]
 >   local $2 self: string [read]
 >   local $3 facts: Facts [read]
->   %15 = Intrinsic ParamOwned [0:i32] : bool
->   %16 = Drop [$0] : ()
->   %17 = Block - : ()
->   %18 = If %15 [%17 -] : ()
->   %19 = Release %20 Exit local $0 #2 : ()
->   %20 = Block %14 : usize
-    count(x.facts) + m.name.len()
->   %0 = Read borrow [$0 .facts] : Facts
->   %1 = Store [$3] %0 : ()
->   %2 = Read borrow [$3 .items] : List[string]
->   %3 = Intrinsic ListLen [%2] : usize
->   %4 = Break L1 %3 : never
->   %5 = Block - : usize
->   %6 = Scope %5 [] : usize
->   %7 = Read borrow [$0 .name] : string
->   %8 = Store [$2] %7 : ()
->   %9 = Read borrow [$2] : string
->   %10 = Call std/core/bytes_len[] (%9) : usize
->   %11 = Break L0 %10 : never
->   %12 = Block - : usize
->   %13 = Scope %12 [] : usize
->   %14 = Prim Add [%6 %13] : usize
->   summary kept [] borrows [$0]
+>   local $5 $temporary_owner: bool [read assigned]
+>   %0 = FlagSet [$0] #5 : ()
+>   %1 = FlagSet [$0 .name] #6 : ()
+>   %2 = Box #0 #0 : ()
+>   %32 = Block %31 : usize
+    count(x.facts.clone()) + m.name.len()
+>   %3 = Ref local frame [$0 .facts] : &Facts
+>   %4 = LoanBegin %3 #0 : ()
+>   %5 = Call std/core/Clone.clone for Facts [] via Impl (%3) : Facts
+>   %6 = LoanClose %4 : ()
+>   %7 = LoanEnd [%3] : ()
+>   %8 = Store [$3] %5 : ()
+>   %9 = Read copy [$3 .items .len] : usize
+>   %10 = Break L1 %9 : never
+>   %11 = Block - : usize
+>   %12 = Scope %11 [] : usize
+>   %13 = Break L2 %12 : never
+>   %14 = Block - : usize
+>   %15 = Scope %14 [] : usize
+>   %16 = Drop [$3] : ()
+>   %17 = FlagClear [$0 .name] #6 : ()
+>   %18 = Read move [$0 .name] : string
+>   %19 = Intrinsic Empty [] : ()
+>   %20 = Read copy [$5] : bool
+>   %21 = Drop [$0] : ()
+>   %22 = Block - : ()
+>   %23 = If %20 [%22 -] : ()
+>   %24 = Store [$2] %18 : ()
+>   %25 = Read borrow [$2] : string
+>   %26 = Call std/core/bytes_len[] (%25) : usize
+>   %27 = Break L0 %26 : never
+>   %28 = Block - : usize
+>   %29 = Scope %28 [] : usize
+>   %30 = Drop [$2] : ()
+>   %31 = Prim Add [%15 %29] : usize
+>   exit sub 0 drops [$0]
+>   storage sub 0: $0 slot
+>   summary kept [$0] writes
 
 fn last_read(m: Member) -> usize:
     x := m
@@ -140,26 +170,59 @@ fn last_read(m: Member) -> usize:
 >   local $0 m: Member [param read]
 >   local $2 self: string [read]
 >   local $3 facts: Facts [read]
->   %15 = Intrinsic ParamOwned [0:i32] : bool
->   %16 = Drop [$0] : ()
->   %17 = Block - : ()
->   %18 = If %15 [%17 -] : ()
->   %19 = Release %20 Exit local $0 #2 : ()
->   %20 = Block %14 : usize
+>   local $5 $temporary_owner: bool [read assigned]
+>   local $6 $temporary_owner: bool [read assigned]
+>   local $7 $temporary_owner: bool [read assigned]
+>   %0 = FlagSet [$0 .doc] #7 : ()
+>   %1 = FlagSet [$0 .facts] #6 : ()
+>   %2 = Intrinsic ParamOwned [0:i32] : bool
+>   %3 = Store [$5] %2 : ()
+>   %49 = Block %48 : usize
     count(x.facts) + x.doc.len()
->   %0 = Read borrow [$0 .facts] : Facts
->   %1 = Store [$3] %0 : ()
->   %2 = Read borrow [$3 .items] : List[string]
->   %3 = Intrinsic ListLen [%2] : usize
->   %4 = Break L1 %3 : never
->   %5 = Block - : usize
->   %6 = Scope %5 [] : usize
->   %7 = Read borrow [$0 .doc] : string
->   %8 = Store [$2] %7 : ()
->   %9 = Read borrow [$2] : string
->   %10 = Call std/core/bytes_len[] (%9) : usize
->   %11 = Break L0 %10 : never
->   %12 = Block - : usize
->   %13 = Scope %12 [] : usize
->   %14 = Prim Add [%6 %13] : usize
->   summary kept [] borrows [$0]
+>   %4 = Read move [$0 .facts] : Facts
+>   %5 = Intrinsic Empty [] : ()
+>   %6 = FlagClear [$0 .facts] #6 : ()
+>   %7 = Store [$3] %4 : ()
+>   %8 = Read copy [$3 .items .len] : usize
+>   %9 = Break L1 %8 : never
+>   %10 = Block - : usize
+>   %11 = Scope %10 [] : usize
+>   %12 = Break L2 %11 : never
+>   %13 = Block - : usize
+>   %14 = Scope %13 [] : usize
+>   %15 = Drop [$3] : ()
+>   %16 = Read move [$0 .doc] : string
+>   %17 = Intrinsic Empty [] : ()
+>   %18 = FlagClear [$0 .doc] #7 : ()
+>   %19 = Read copy [$5] : bool
+>   %20 = Drop [$0] : ()
+>   %21 = Read copy [$6] : bool
+>   %22 = Read copy [$7] : bool
+>   %23 = Prim And [%21 %22] : bool
+>   %24 = Drop [$0 .name] : ()
+>   %25 = Read copy [$6] : bool
+>   %26 = Drop [$0 .facts] : ()
+>   %27 = Block - : ()
+>   %28 = If %25 [%27 -] : ()
+>   %29 = Read copy [$7] : bool
+>   %30 = Drop [$0 .doc] : ()
+>   %31 = Block - : ()
+>   %32 = If %29 [%31 -] : ()
+>   %33 = Block - : ()
+>   %34 = Block - : ()
+>   %35 = If %23 [%33 %34] : ()
+>   %36 = Block - : ()
+>   %37 = If %19 [%36 -] : ()
+>   %38 = FlagClear [$0] #5 : ()
+>   %39 = FlagClear [$0 .facts] #6 : ()
+>   %40 = FlagClear [$0 .doc] #7 : ()
+>   %41 = Store [$2] %16 : ()
+>   %42 = Read borrow [$2] : string
+>   %43 = Call std/core/bytes_len[] (%42) : usize
+>   %44 = Break L0 %43 : never
+>   %45 = Block - : usize
+>   %46 = Scope %45 [] : usize
+>   %47 = Drop [$2] : ()
+>   %48 = Prim Add [%14 %46] : usize
+>   exit sub 0 drops [$0]
+>   summary kept [$0]

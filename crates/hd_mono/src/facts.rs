@@ -434,7 +434,7 @@ impl Origins {
         }
     }
 
-    fn project(&self, body: &Body, mut origin: Origin, path: &[Proj]) -> Origin {
+    fn project(&self, mut origin: Origin, path: &[Proj]) -> Origin {
         for step in path {
             origin = match step {
                 Proj::Field(field) => self.field(origin, *field as usize),
@@ -442,13 +442,6 @@ impl Origins {
                     Some(Node::Reference(inner)) => *inner,
                     _ => UNKNOWN,
                 },
-                Proj::Elem(index) => (index.0 & Ref::CONST_BIT != 0)
-                    .then_some(index.0 & !Ref::CONST_BIT)
-                    .and_then(|k| {
-                        let (_, bits) = body.consts.get(k as usize)?;
-                        Some(self.field(origin, usize::try_from(*bits).ok()?))
-                    })
-                    .unwrap_or(UNKNOWN),
                 Proj::Variant(_) => UNKNOWN,
             };
         }
@@ -572,7 +565,7 @@ impl Origins {
                             PlaceRoot::Value(v) => value(v.0),
                             _ => UNKNOWN,
                         };
-                        self.project(body, root, &p.proj)
+                        self.project(root, &p.proj)
                     });
                     if body.tags[i] == Tag::Ref {
                         // Metadata factories have finite source-owned shapes.

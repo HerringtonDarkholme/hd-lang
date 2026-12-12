@@ -14,8 +14,8 @@ struct Point:
 fn keep(vs: &mut List[Variant[Point]], v: Variant[Point], ks: &mut List[Key[Point]], members: Members[Point]) -> void:
     vs.push(v)
 > app/main/keep
->   unique List[*std.meta.VariantRecord[app.main.Point]] (may be shared)
+>   release *std.meta.KeyRecord[app.main.Point]? (last use)
     match members.at(0):
         .Some(key) => ks.push(key)
->   unique List[*std.meta.KeyRecord[app.main.Point]] (may be shared)
+>   retain *std.meta.KeyRecord[app.main.Point] (stored)
         .None => pass

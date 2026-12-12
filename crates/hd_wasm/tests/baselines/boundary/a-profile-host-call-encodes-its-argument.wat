@@ -10,9 +10,9 @@
   (import "fixture" "rt:panic'2" (func $rt:panic'2))
   (import "fixture" "rt:str" (func $rt:str (param i32) (result i32)))
   (import "fixture" "rt:memory_copy/1/0" (func $rt:memory_copy/1/0 (param i32 i32 i32)))
-  (import "fixture" "heap" (memory $heap 1))
+  (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "buf" (memory $buf 1))
-  (import "fixture" "table0" (table $table0 3 funcref))
+  (import "fixture" "table0" (table $table0 10 funcref))
   (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $t1 i32) (local $t0 i32) (local $t2 i32)
     ;; 15 |     _ := $.use(Vault).keep(Token { owner: "ada", id: +7 })
     block
@@ -24,7 +24,7 @@
       local.set $provider0
       i32.const 0
       local.set $provider0.vtable
-      i32.const 376 ;; &"ada"
+      i32.const 568 ;; &"ada"
       i32.const 3
       i32.const 7
       local.set $provider0

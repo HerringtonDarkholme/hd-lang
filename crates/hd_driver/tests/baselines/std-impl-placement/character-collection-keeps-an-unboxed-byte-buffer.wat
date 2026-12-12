@@ -4,11 +4,11 @@
   (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "room" (func $room (param i32 i32) (result i32)))
   (import "fixture" "impl Iterator[char] for Chars.next" (func $"impl Iterator[char] for Chars.next" (param i32) (result i32)))
-  (import "fixture" "impl UniqList[u8].grow_bytes" (func $"impl UniqList[u8].grow_bytes" (param i32 i32)))
+  (import "fixture" "impl List[u8].grow_bytes" (func $"impl List[u8].grow_bytes" (param i32 i32)))
   (import "fixture" "write_char_sized" (func $write_char_sized (param i32 i32)))
-  (import "fixture" "impl ByteBuffer for UniqList[u8].take_text" (func $"impl ByteBuffer for UniqList[u8].take_text" (param i32) (result i32 i32)))
+  (import "fixture" "impl ByteBuffer for List[u8].take_text" (func $"impl ByteBuffer for List[u8].take_text" (param i32) (result i32 i32)))
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
-  (import "fixture" "release_value[std.collections.uniq_list.UniqList[u8]]" (func $"release_value[std.collections.uniq_list.UniqList[u8]]" (param i32)))
+  (import "fixture" "release_value[std.collections.list.List[u8]]" (func $"release_value[std.collections.list.List[u8]]" (param i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
@@ -127,7 +127,7 @@
               i32.const 32
               i32.add
               local.get $t3
-              call $"impl UniqList[u8].grow_bytes"
+              call $"impl List[u8].grow_bytes"
             end
             local.get $t0
             i32.load $heap offset=40
@@ -149,7 +149,7 @@
           local.get $t0
           i32.const 32
           i32.add
-          call $"impl ByteBuffer for UniqList[u8].take_text"
+          call $"impl ByteBuffer for List[u8].take_text"
           local.set $t1
           local.set $t2
           local.get $t0
@@ -162,7 +162,7 @@
           local.get $t0
           i32.const 32
           i32.add
-          call $"release_value[std.collections.uniq_list.UniqList[u8]]"
+          call $"release_value[std.collections.list.List[u8]]"
           br 2
         end
         br 0
@@ -170,7 +170,7 @@
       local.get $t0
       i32.const 32
       i32.add
-      call $"release_value[std.collections.uniq_list.UniqList[u8]]"
+      call $"release_value[std.collections.list.List[u8]]"
       local.get $t0
       i32.load $heap offset=8
       local.tee $t2
@@ -201,12 +201,12 @@
   (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "room" (func $room (param i32 i32) (result i32)))
   (import "fixture" "impl Iterator[char] for Chars.next" (func $"impl Iterator[char] for Chars.next" (param i32) (result i32)))
-  (import "fixture" "impl UniqList[u8].grow_bytes" (func $"impl UniqList[u8].grow_bytes" (param i32 i32)))
+  (import "fixture" "impl List[u8].grow_bytes" (func $"impl List[u8].grow_bytes" (param i32 i32)))
   (import "fixture" "write_char_sized" (func $write_char_sized (param i32 i32)))
-  (import "fixture" "impl ByteBuffer for UniqList[u8].take_text" (func $"impl ByteBuffer for UniqList[u8].take_text" (param i32) (result i32 i32)))
+  (import "fixture" "impl ByteBuffer for List[u8].take_text" (func $"impl ByteBuffer for List[u8].take_text" (param i32) (result i32 i32)))
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "skipped_test" (func $skipped_test))
-  (import "fixture" "release_value[std.collections.uniq_list.UniqList[u8]]" (func $"release_value[std.collections.uniq_list.UniqList[u8]]" (param i32)))
+  (import "fixture" "release_value[std.collections.list.List[u8]]" (func $"release_value[std.collections.list.List[u8]]" (param i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
@@ -325,7 +325,7 @@
               i32.const 32
               i32.add
               local.get $t3
-              call $"impl UniqList[u8].grow_bytes"
+              call $"impl List[u8].grow_bytes"
             end
             local.get $t0
             i32.load $heap offset=40
@@ -347,7 +347,7 @@
           local.get $t0
           i32.const 32
           i32.add
-          call $"impl ByteBuffer for UniqList[u8].take_text"
+          call $"impl ByteBuffer for List[u8].take_text"
           local.set $t1
           local.set $t2
           local.get $t0
@@ -362,7 +362,7 @@
           local.get $t0
           i32.const 32
           i32.add
-          call $"release_value[std.collections.uniq_list.UniqList[u8]]"
+          call $"release_value[std.collections.list.List[u8]]"
           br 2
         end
         br 0
@@ -370,7 +370,7 @@
       local.get $t0
       i32.const 32
       i32.add
-      call $"release_value[std.collections.uniq_list.UniqList[u8]]"
+      call $"release_value[std.collections.list.List[u8]]"
       local.get $t0
       i32.load $heap offset=8
       local.tee $t2

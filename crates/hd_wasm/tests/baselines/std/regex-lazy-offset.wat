@@ -8,18 +8,18 @@
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (import "fixture" "table0" (table $table0 17 funcref))
+  (import "fixture" "table0" (table $table0 37 funcref))
   (func $search_start (param $t2 i32) (param $t1 i32) (param $t0 i32) (result i32) (local $t3 i32)
     ;; (no span)
     local.get $t0
     local.get $t1
     i32.gt_u
     if
-      i32.const 832 ;; &"index-out-of-bounds"
+      i32.const 3948 ;; &"index-out-of-bounds"
       i32.const 19
-      i32.const 929 ;; &"regex search start is past the text"
+      i32.const 4040 ;; &"regex search start is past the text"
       i32.const 35
-      i32.const 4
+      i32.const 32
       call_indirect $table0 (param i32 i32 i32 i32)
       unreachable
     end
@@ -94,14 +94,14 @@
     global.get $stack
     global.get $stack_limit
     i32.sub
-    i32.const 80
+    i32.const 96
     i32.lt_u
     if
       call $rt:panic
       unreachable
     end
     global.get $stack
-    i32.const 80
+    i32.const 96
     i32.sub
     local.tee $t0
     global.set $stack
@@ -113,14 +113,14 @@
     global.get $stack
     global.get $stack_limit
     i32.sub
-    i32.const 88
+    i32.const 104
     i32.lt_u
     if
       call $rt:panic
       unreachable
     end
     global.get $stack
-    i32.const 88
+    i32.const 104
     i32.sub
     local.tee $regex
     global.set $stack
@@ -131,7 +131,7 @@
     local.get $regex
     call $"Iterator.count[std.iter.Take[std.regex.Matches, std.regex.Match], std.regex.Match]"
     local.get $t0
-    i32.const 80
+    i32.const 96
     i32.add
     global.set $stack
   )

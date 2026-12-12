@@ -2,8 +2,9 @@
 # @dump: tir own counts wat
 # @build: v8 release
 # Feature: method calls and `self` kinds (#1364).
-# expected: `by_self` and `by_ref` take no count; `use_methods` copies
+# expected: `by_self` and `by_ref` take no count; `use_methods` clones
 # `s` once into the changed `t` and releases nothing else.
+@derive(Clone)
 struct Shelf:
     books: List[string]
 
@@ -11,16 +12,16 @@ impl Shelf:
     fn by_self(self) -> usize:
         (self.books.len() + 1) * (self.books.len() + 2) * (self.books.len() + 3) / 7
 > app/main/impl Shelf.by_self
->   local $0 self: Shelf [param read]
->   %0 = Read [$0 .books] : List[string]
->   %1 = Intrinsic ListLen [%0] : usize
+>   local $0 self: Shelf [param read captured]
+>   %0 = Ref local [$0 .books] : &List[string]
+>   %1 = Call std/collections.list/impl[T] List[T].len[string] (%0) : usize
 >   %2 = Prim Add [%1 1:usize] : usize
->   %3 = Read [$0 .books] : List[string]
->   %4 = Intrinsic ListLen [%3] : usize
+>   %3 = Ref local [$0 .books] : &List[string]
+>   %4 = Call std/collections.list/impl[T] List[T].len[string] (%3) : usize
 >   %5 = Prim Add [%4 2:usize] : usize
 >   %6 = Prim Mul [%2 %5] : usize
->   %7 = Read [$0 .books] : List[string]
->   %8 = Intrinsic ListLen [%7] : usize
+>   %7 = Ref local [$0 .books] : &List[string]
+>   %8 = Call std/collections.list/impl[T] List[T].len[string] (%7) : usize
 >   %9 = Prim Add [%8 3:usize] : usize
 >   %10 = Prim Mul [%6 %9] : usize
 >   %11 = Prim Div [%10 7:usize] : usize
@@ -29,15 +30,15 @@ impl Shelf:
     fn by_ref(&self) -> usize:
         (self.books.len() + 1) * (self.books.len() + 2) * (self.books.len() + 3) / 7
 > app/main/impl Shelf.by_ref
->   %0 = Read [*$0 .books] : List[string]
->   %1 = Intrinsic ListLen [%0] : usize
+>   %0 = Ref local [*$0 .books] : &List[string]
+>   %1 = Call std/collections.list/impl[T] List[T].len[string] (%0) : usize
 >   %2 = Prim Add [%1 1:usize] : usize
->   %3 = Read [*$0 .books] : List[string]
->   %4 = Intrinsic ListLen [%3] : usize
+>   %3 = Ref local [*$0 .books] : &List[string]
+>   %4 = Call std/collections.list/impl[T] List[T].len[string] (%3) : usize
 >   %5 = Prim Add [%4 2:usize] : usize
 >   %6 = Prim Mul [%2 %5] : usize
->   %7 = Read [*$0 .books] : List[string]
->   %8 = Intrinsic ListLen [%7] : usize
+>   %7 = Ref local [*$0 .books] : &List[string]
+>   %8 = Call std/collections.list/impl[T] List[T].len[string] (%7) : usize
 >   %9 = Prim Add [%8 3:usize] : usize
 >   %10 = Prim Mul [%6 %9] : usize
 >   %11 = Prim Div [%10 7:usize] : usize
@@ -47,9 +48,9 @@ impl Shelf:
         self.books.push(b)
 > app/main/impl Shelf.by_mut
 >   local $1 b: string [param read]
->   %0 = Read [*$0 .books] : List[string]
+>   %0 = Ref mut local [*$0 .books] : &mut List[string]
 >   %1 = Read [$1] : string
->   %2 = Intrinsic ListPush [%0 %1] : ()
+>   %2 = Call std/collections.list/impl[T] List[T].push[string] (%0, %1) : ()
 >   %3 = Block - : ()
 
     fn consume(self) -> List[string]:
@@ -60,25 +61,29 @@ impl Shelf:
 >   %1 = Block %0 : List[string]
 
 fn use_methods(s: Shelf, b: string) -> usize:
-    let mut t = s
+    let mut t = s.clone()
 > app/main/use_methods
 >   local $0 s: Shelf [param read captured]
 >   local $1 b: string [param read]
 >   local $2 t: Shelf [read assigned captured captured-assigned]
->   %0 = Read [$0] : Shelf
->   %1 = Store [$2] %0 : ()
->   %14 = Block %13 : usize
+>   local $3 $ref: List[string] [read assigned captured captured-assigned]
+>   %0 = Ref local [$0] : &Shelf
+>   %1 = Call std/core/Clone.clone for Shelf [] via Impl (%0) : Shelf
+>   %2 = Store [$2] %1 : ()
+>   %17 = Block %16 : usize
     t.by_mut(b)
->   %2 = Ref mut local [$2] : &mut Shelf
->   %3 = Read [$1] : string
->   %4 = Call app/main/impl Shelf.by_mut[] (%2, %3) : ()
-    s.by_self() + s.by_ref() + t.consume().len()
->   %5 = Read [$0] : Shelf
->   %6 = Call app/main/impl Shelf.by_self[] (%5) : usize
->   %7 = Ref local [$0] : &Shelf
->   %8 = Call app/main/impl Shelf.by_ref[] (%7) : usize
->   %9 = Prim Add [%6 %8] : usize
->   %10 = Read [$2] : Shelf
->   %11 = Call app/main/impl Shelf.consume[] (%10) : List[string]
->   %12 = Intrinsic ListLen [%11] : usize
->   %13 = Prim Add [%9 %12] : usize
+>   %3 = Ref mut local [$2] : &mut Shelf
+>   %4 = Read [$1] : string
+>   %5 = Call app/main/impl Shelf.by_mut[] (%3, %4) : ()
+    s.by_ref() + s.by_self() + t.consume().len()
+>   %6 = Ref local [$0] : &Shelf
+>   %7 = Call app/main/impl Shelf.by_ref[] (%6) : usize
+>   %8 = Read [$0] : Shelf
+>   %9 = Call app/main/impl Shelf.by_self[] (%8) : usize
+>   %10 = Prim Add [%7 %9] : usize
+>   %11 = Read [$2] : Shelf
+>   %12 = Call app/main/impl Shelf.consume[] (%11) : List[string]
+>   %13 = Store [$3] %12 : ()
+>   %14 = Ref local [$3] : &List[string]
+>   %15 = Call std/collections.list/impl[T] List[T].len[string] (%14) : usize
+>   %16 = Prim Add [%10 %15] : usize

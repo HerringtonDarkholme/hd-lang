@@ -2,13 +2,14 @@
 (module
   (import "fixture" "impl string.repeat" (func $"impl string.repeat" (param i32 i32 i32) (result i32 i32)))
   (import "fixture" "println[string]" (func $"println[string]" (param i32 i32 i32 i32)))
+  (import "fixture" "std/encoding.serde/init.init" (func $std/encoding.serde/init.init))
   (import "fixture" "std/float_text_internal/init.init" (func $std/float_text_internal/init.init))
   (import "fixture" "std/hash_crc32_internal/init.init" (func $std/hash_crc32_internal/init.init))
   (import "fixture" "forbid" (global $forbid (mut i32)))
   (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $t1 i32) (local $t0 i32)
-    ;; 8 |     println("ab".repeat(3))
+    ;; 10 |     println("ab".repeat(3))
     block
-      i32.const 596 ;; &"ab"
+      i32.const 632 ;; &"ab"
       i32.const 2
       i32.const 3
       call $"impl string.repeat"
@@ -23,6 +24,15 @@
   )
   (func $rt:entry_init
     ;; (no span)
+    global.get $forbid
+    i32.const 1
+    i32.add
+    global.set $forbid
+    call $std/encoding.serde/init.init
+    global.get $forbid
+    i32.const -1
+    i32.add
+    global.set $forbid
     global.get $forbid
     i32.const 1
     i32.add

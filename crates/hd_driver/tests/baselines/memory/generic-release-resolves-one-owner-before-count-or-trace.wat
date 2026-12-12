@@ -14,8 +14,6 @@
   (import "fixture" "tracing" (global $tracing (mut i32)))
   (import "fixture" "std/rt.alloc/heap" (global $std/rt.alloc/heap (mut i32)))
   (import "fixture" "std/rt.cycle/mode" (global $std/rt.cycle/mode (mut i32)))
-  (import "fixture" "std/rt.cycle/IDLE" (global $std/rt.cycle/IDLE (mut i32)))
-  (import "fixture" "std/rt.alloc/CYCLIC" (global $std/rt.alloc/CYCLIC (mut i32)))
   (import "fixture" "heap" (memory $heap 1))
   (import "fixture" "table0" (table $table0 9 funcref))
   (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $t0 i32) (local $t1 i32) (local $t2 i32) (local $t3 i32)
@@ -135,8 +133,6 @@
       return
     end
     global.get $std/rt.cycle/mode
-    global.get $std/rt.cycle/IDLE
-    i32.ne
     if
       local.get $t0
       local.get $t1
@@ -161,7 +157,7 @@
     i32.store $heap
     local.get $t1
     i32.load $heap offset=4
-    global.get $std/rt.alloc/CYCLIC
+    i32.const -2147483648
     i32.and
     if
       local.get $t1
@@ -189,8 +185,6 @@
   (import "fixture" "tracing" (global $tracing (mut i32)))
   (import "fixture" "std/rt.alloc/heap" (global $std/rt.alloc/heap (mut i32)))
   (import "fixture" "std/rt.cycle/mode" (global $std/rt.cycle/mode (mut i32)))
-  (import "fixture" "std/rt.cycle/IDLE" (global $std/rt.cycle/IDLE (mut i32)))
-  (import "fixture" "std/rt.alloc/CYCLIC" (global $std/rt.alloc/CYCLIC (mut i32)))
   (import "fixture" "heap" (memory $heap 1))
   (import "fixture" "table0" (table $table0 9 funcref))
   (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $t0 i32) (local $t1 i32) (local $t2 i32) (local $t3 i32) (local $t4 i32) (local $t5 i32)
@@ -367,8 +361,6 @@
       return
     end
     global.get $std/rt.cycle/mode
-    global.get $std/rt.cycle/IDLE
-    i32.ne
     if
       local.get $t0
       local.get $t1
@@ -393,7 +385,7 @@
     i32.store $heap
     local.get $t1
     i32.load $heap offset=4
-    global.get $std/rt.alloc/CYCLIC
+    i32.const -2147483648
     i32.and
     if
       local.get $t1

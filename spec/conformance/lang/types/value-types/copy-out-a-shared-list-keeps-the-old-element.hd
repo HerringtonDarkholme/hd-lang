@@ -1,14 +1,15 @@
-# test: a copy changed and stored back into a list whose buffer another copy shares changes only the list it is stored into
+# test: changing an explicitly cloned element and storing it back affects only that list, leaving the independent list snapshot unchanged
 # Spec 04 Value Types: types.value.copied.
 # expect-stdout: new 2 2 | old 1 1
 
+@derive(Clone)
 struct Big:
     a: i64
     name: string
     items: List[string]
 
 fn change(xs: &mut List[Big]) -> void:
-    let mut c = xs[0]
+    let mut c = xs[0].clone()
     c.a += 1
     c.name = "new"
     c.items.push("y")
@@ -16,7 +17,7 @@ fn change(xs: &mut List[Big]) -> void:
 
 pub fn main() -> void $ Console:
     let mut xs = [Big { a: 1, name: "old", items: ["x"] }]
-    ys := xs
+    ys := xs.clone()
     change(&mut xs)
     println(
         "${xs[0].name} ${xs[0].a} ${xs[0].items.len()} | ${ys[0].name} ${ys[0].a} ${ys[0].items.len()}",

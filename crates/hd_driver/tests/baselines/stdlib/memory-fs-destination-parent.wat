@@ -4,7 +4,7 @@
   (import "fixture" "impl FsWrite for MemoryFs.write_text" (func $"impl FsWrite for MemoryFs.write_text" (param i32 i32 i32 i32 i32) (result i32 i32 i32)))
   (import "fixture" "rt:release_ref'1" (func $rt:release_ref'1 (param i32)))
   (import "fixture" "rt:new/class-2" (func $rt:new/class-2 (param i32 i32) (result i32)))
-  (import "fixture" "impl[T < ?Copy, E < ?Copy] Result[T, E].is_err[(), std.fs.FsError]" (func $"impl[T < ?Copy, E < ?Copy] Result[T, E].is_err[(), std.fs.FsError]" (param i32) (result i32)))
+  (import "fixture" "impl[T, E] Result[T, E].is_err[(), std.fs.FsError]" (func $"impl[T, E] Result[T, E].is_err[(), std.fs.FsError]" (param i32) (result i32)))
   (import "fixture" "println[bool]" (func $"println[bool]" (param i32 i32 i32)))
   (import "fixture" "rt:poll_check" (func $rt:poll_check (param i32) (result i32)))
   (import "fixture" "rt:release_ref'2" (func $rt:release_ref'2 (param i32)))
@@ -28,14 +28,14 @@
       local.set $t0
       i32.const 0
       local.set $files
-      i32.const 1556 ;; &"missing/f"
+      i32.const 4020 ;; &"missing/f"
       i32.const 9
       local.set $files
       local.set $files
       local.get $t0
       local.get $files
       i32.const 9
-      i32.const 1565 ;; &"value"
+      i32.const 4029 ;; &"value"
       i32.const 5
       call $"impl FsWrite for MemoryFs.write_text"
       local.set $t1
@@ -70,7 +70,7 @@
       local.get $t0
       local.set $files
       local.get $files
-      call $"impl[T < ?Copy, E < ?Copy] Result[T, E].is_err[(), std.fs.FsError]"
+      call $"impl[T, E] Result[T, E].is_err[(), std.fs.FsError]"
       local.set $t1
       i32.const 0
       local.set $files

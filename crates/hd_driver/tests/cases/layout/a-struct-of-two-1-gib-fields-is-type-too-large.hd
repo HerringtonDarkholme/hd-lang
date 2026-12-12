@@ -1,4 +1,5 @@
 # @dump: stdout
+# expected: the diagnostic names the user's line, once; since the List switch it points into std or repeats (#3101).
 # Two fields of 2^30 bytes each sum to 2^31 bytes, one past the limit.
 type D0 = i32
 type D1 = (D0, D0)

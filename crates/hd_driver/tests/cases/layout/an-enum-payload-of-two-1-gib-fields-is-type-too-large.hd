@@ -1,4 +1,5 @@
 # @dump: stdout
+# expected: the diagnostic names the user's line, once; since the List switch it points into std or repeats (#3101).
 # A payload of two 2^30-byte fields passes the limit before its tag is added.
 type D0 = i32
 type D1 = (D0, D0)

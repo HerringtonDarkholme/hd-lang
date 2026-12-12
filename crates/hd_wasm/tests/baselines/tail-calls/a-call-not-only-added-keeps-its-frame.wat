@@ -44,7 +44,7 @@
     call $"impl StringBuilder.value_at"
     local.tee $t4
     i32.const 0
-    i32.const 345 ;; &"tick "
+    i32.const 425 ;; &"tick "
     i32.const 5
     call $"impl StringBuilder.room_text"
     local.get $t4

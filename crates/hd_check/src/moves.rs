@@ -548,7 +548,7 @@ fn field_prefix(proj: &[Proj]) -> (Vec<u32>, bool) {
         match *p {
             Proj::Field(k) => path.push(k),
             Proj::Variant(k) => path.push(k | VARIANT),
-            _ => return (path, false),
+            Proj::Deref => return (path, false),
         }
     }
     (path, true)
@@ -1309,8 +1309,8 @@ impl Ck<'_, '_> {
     }
 
     /// Whether place `p`'s declared type is `&mut`: a dereference's
-    /// referent or a struct field written `&mut`. An element is a type
-    /// argument's; a field of a field is not typed here, and reborrows.
+    /// referent or a struct field written `&mut`. A field of a field is
+    /// not typed here, and reborrows.
     fn place_is_mut(&self, b: &Body, p: &hd_tir::ir::Place) -> bool {
         let pool = self.pool();
         let mut t = match p.root {
@@ -1332,7 +1332,6 @@ impl Ck<'_, '_> {
                         .field_decl(t, variant, j)
                         .is_some_and(|d| is_mut_ref(pool, d));
                 }
-                (Proj::Elem(_), _) => return !last,
                 _ => return true,
             };
         }

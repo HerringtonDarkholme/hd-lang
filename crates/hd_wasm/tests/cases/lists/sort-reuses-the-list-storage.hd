@@ -1,15 +1,14 @@
 # @dump: wat
 # @build: release
-# @helper: std/collections.list/impl[T < Copy & Ord] List[T].sort
-# @helper: std/collections.list/impl[T < Copy] List[T].sort_by
-# expected: one existing COW preparation, then sort the List's element
-# range directly; no from_list, allocation/transfer back, or scalar push.
-# Shared Lists must still take the existing ListUnique copy branch.
+# @helper: std/collections.list/impl[T < Ord] List[T].sort
+# @helper: std/collections.list/impl[T] List[T].sort_by
+# expected: sort the List's element range directly; no from_list,
+# allocation/transfer back, or scalar push. `shared` sorts a clone.
 fn ordinary(items: &mut List[u32]) -> void:
     items.sort()
 
 fn shared(items: List[u32]) -> (List[u32], List[u32]):
-    let mut changed = items
+    let mut changed = items.clone()
     changed.sort()
     (items, changed)
 

@@ -255,7 +255,7 @@ fn removal_churn(size: usize) -> void:
     let mut seen: List[bool] = [for _ in 0..size => false]
     for (key, value) in &actual:
         assert(key >= i32(size) && key < i32(size * 2), reason="only the new key range is present")
-        offset := usize(*key) - size
+        offset := usize(key) - size
         assert(!seen[offset], reason="each new key is visited once")
         seen[offset] = true
         assert_equal(*value, key * 3 + 7, reason="each new key has its own value")

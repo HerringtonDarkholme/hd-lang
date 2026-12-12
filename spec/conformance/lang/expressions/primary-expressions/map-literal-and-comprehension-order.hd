@@ -16,11 +16,11 @@ fn flag(log: &mut Log, tag: string, value: bool) -> bool:
     log.text = log.text + tag
     value
 
-fn keys(values: Map[string, i32]) -> List[string]:
+fn keys(values: &Map[string, i32]) -> List[string]:
     let mut result: List[string] = []
     for (name, value) in values:
-        if value >= 0:
-            result.push(*name)
+        if *value >= 0:
+            result.push(name)
     result
 
 tests:
@@ -38,7 +38,7 @@ tests:
     it("a duplicate key keeps one entry with the later value"):
         values := { "a": +1, "b": 2, "a": 3 }
         let three: i32? = 3
-        assert_equal(keys(values).len(), 2, reason="one key each")
+        assert_equal(keys(&values).len(), 2, reason="one key each")
         assert_equal(values.get("a"), three, reason="later value wins")
         assert_equal(values.len(), 2, reason="one entry per key")
 

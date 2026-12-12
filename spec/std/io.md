@@ -216,6 +216,7 @@ tests:
 9. r[std-io.cursor.write-gap] A write past the end first extends the buffer to the position with zero bytes, even for an empty write.
 10. r[std-io.cursor.write-overflow] A write whose position or resulting length cannot fit the target's byte-list index, or whose u64 addition overflows, returns `IoError.Other` before changing the buffer or position.
 11. r[std-io.cursor.position-cost] Reading or setting the position takes constant work; a write takes linear work in its zero-filled gap and payload, plus any copy required by value semantics.
+12. r[std-io.cursor.clone] `Cursor` implements `Clone`. A clone owns an independent copy of the byte buffer and starts at the same position.
 
 
 ## Reading At An Offset

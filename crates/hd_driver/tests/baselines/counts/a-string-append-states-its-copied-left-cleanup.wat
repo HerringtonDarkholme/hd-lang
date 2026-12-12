@@ -184,7 +184,7 @@
     local.get $text
     i32.load $heap
     local.get $text
-    i32.const 358 ;; &"replacement"
+    i32.const 438 ;; &"replacement"
     i32.store $heap
     local.get $text
     i32.const 11
@@ -194,7 +194,7 @@
       local.get $text
       call $rt:release_ref
     end
-    i32.const 369 ;; &"!"
+    i32.const 449 ;; &"!"
     i32.const 1
   )
   (func $changed_rhs (param $text i32) (local $t1 i32) (local $t0 i32) (local $t3 i32) (local $t2 i32) (local $t4 i32) (local $t5 i32) (local $t6 i32)

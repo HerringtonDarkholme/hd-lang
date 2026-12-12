@@ -43,7 +43,7 @@ pub fn main!() -> void $ Console:
     right := box(Cell { value: "right" })
     let references: List[Suspend[*mut Cell]] = [ready(left), ready(right)]
     let reference_frame: Suspend[List[*mut Cell]] = frame(references)
-    shared := reference_frame!()
+    let mut shared = reference_frame!()
     check(shared[0] is left)
     check(shared[1] is right)
     shared[0].value = "changed"

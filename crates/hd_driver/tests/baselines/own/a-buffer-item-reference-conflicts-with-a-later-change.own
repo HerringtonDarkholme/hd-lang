@@ -8,13 +8,13 @@ struct Parcel:
 
 impl !Copy for Parcel
 
-struct Bag[T < ?Copy]:
+struct Bag[T]:
     buffer: Buffer[T]
     len: usize
 
-impl[T < ?Copy] !Copy for Bag[T]
+impl[T] !Copy for Bag[T]
 
-impl[T < ?Copy] Bag[T]:
+impl[T] Bag[T]:
     fn first['a](&'a self) -> &'a T:
         self.buffer.at(0).as_ref()
 
@@ -27,4 +27,4 @@ fn conflict(items: &mut Bag[Parcel]) -> i32:
     first := items.first()
     items.push(Parcel { qty: +2 })
     first.qty
-> error: rt_tests/stage_case.hd:514..519: conflicting-access: this changes `items` while `first` refers to it and is used later; make the change after `first`'s last use
+> error: rt_tests/stage_case.hd:490..495: conflicting-access: this changes `items` while `first` refers to it and is used later; make the change after `first`'s last use

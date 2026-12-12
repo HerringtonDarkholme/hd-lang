@@ -31,7 +31,7 @@ fn bump!(t: &mut Tally) -> void:
 >   exit sub 0 drops [$0]
 >   summary none
 >   cancel %6 releases [%2147483648 %4294967295]
->   cancel %12 releases [%16 %16]
+>   cancel %12 releases [%4 %16]
 
 fn read!(t: &Tally) -> i64:
 > app/main/read
@@ -57,7 +57,7 @@ fn read!(t: &Tally) -> i64:
 >   exit sub 0 drops [$0]
 >   summary none
 >   cancel %6 releases [%2147483648 %4294967295]
->   cancel %10 releases [%16 %14]
+>   cancel %10 releases [%4 %14]
 
 fn local!() -> i64:
     run := fn!() -> i64:
@@ -155,9 +155,9 @@ fn shared!() -> i64:
 >   storage sub 1: $0 cell
 >   summary none
 >   cancel %12 releases [%10 %2147483648 %4294967295]
->   cancel %18 releases [%16 %48]
+>   cancel %18 releases [%4 %48]
 >   cancel %25 releases [%22 %24 %2147483648 %4294967295]
->   cancel %33 releases [%16 %43]
+>   cancel %33 releases [%4 %43]
 
 fn copied!() -> i64:
     tally := Tally { n: 0 }
@@ -203,9 +203,9 @@ fn copied!() -> i64:
 >   exit sub 1 drops [$0]
 >   summary none
 >   cancel %9 releases [%7 %2147483648 %4294967295]
->   cancel %14 releases [%16 %42]
+>   cancel %14 releases [%4 %42]
 >   cancel %21 releases [%18 %20 %2147483648 %4294967295]
->   cancel %27 releases [%16 %37]
+>   cancel %27 releases [%4 %37]
 
 # A suspension point: awaiting a suspending closure, so a caller of
 # `pause!` keeps its frame and child (#2419).

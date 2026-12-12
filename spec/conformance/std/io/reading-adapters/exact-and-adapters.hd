@@ -13,8 +13,8 @@ impl Read for Script:
         self.calls.push(max)
         if max == 0 || self.at == self.steps.len():
             return .Ok([])
-        result := self.steps[self.at]
-        match result:
+        result := self.steps[self.at].clone()
+        match &result:
             .Ok(bytes) if bytes.len() > max =>
                 self.steps[self.at] = .Ok(bytes.slice(max, bytes.len()))
                 .Ok(bytes.slice(0, max))
@@ -28,16 +28,16 @@ tests:
             steps: [.Err(.Interrupted("signal")), .Ok([1, 2]), .Ok([3, 4, 5, 6])],
         }
         assert_equal(source.read_exact!(4), .Ok([1u8, 2, 3, 4]))
-        assert_equal(source.calls, [4, 4, 2])
+        assert_equal(&source.calls, &[4, 4, 2])
         assert_equal(source.read!(2), .Ok([5u8, 6]))
         assert_equal(source.read_exact!(1), .Err(IoError.UnexpectedEof))
 
     it("zero exact reads make no call and a short source reports UnexpectedEof"):
         let mut source = Script { steps: [.Ok([1, 2])] }
         assert_equal(read_exact!(&mut source, 0), .Ok([]))
-        assert_equal(source.calls, [])
+        assert_equal(&source.calls, &[])
         assert_equal(source.read_exact!(3), .Err(IoError.UnexpectedEof))
-        assert_equal(source.calls, [3, 1])
+        assert_equal(&source.calls, &[3, 1])
 
     it("whole UTF-8 reads cross chunk boundaries and reject invalid bytes"):
         let mut source = Script {

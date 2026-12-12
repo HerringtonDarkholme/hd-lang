@@ -33,7 +33,8 @@ fn escaped_elements(n: i32) -> void:
     let mut result: List[string] = []
     let mut closures: List[fn() -> string] = []
     words := ["first $n", "second $n"]
-    for word in words:
+    snapshot := words.clone()
+    for word in snapshot:
         result.push(word)
         closures.push(fn() -> string: word)
     assert_equal(result, words, reason="stored elements own their counts")
@@ -43,7 +44,8 @@ fn escaped_elements(n: i32) -> void:
 fn snapshot_elements(n: i32) -> void:
     let mut words = ["first $n", "second $n"]
     let mut result: List[string] = []
-    for word in words:
+    snapshot := words.clone()
+    for word in snapshot:
         result.push(word)
         words[0] = "changed $n"
     assert_equal(result, ["first $n", "second $n"], reason="the loop owns an unchanged snapshot")

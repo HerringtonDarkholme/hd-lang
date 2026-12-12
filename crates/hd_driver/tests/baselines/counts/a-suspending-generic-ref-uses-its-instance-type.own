@@ -19,4 +19,4 @@ app/main/generic
   storage sub 0: $0 cell
   summary none
   cancel %9 releases [%8 %2147483648 %4294967295]
-  cancel %13 releases [%16 %18]
+  cancel %13 releases [%4 %18]

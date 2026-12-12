@@ -2,11 +2,12 @@
 (module
   (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "derive PartialOrd for Key.partial_cmp" (func $"derive PartialOrd for Key.partial_cmp" (param i32 i32) (result i32)))
+  (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "derive Eq for Key.eq" (func $"derive Eq for Key.eq" (param i32 i32) (result i32)))
-  (import "fixture" "rt:map_hash'1" (func $rt:map_hash'1 (param i32 i32 i32 i64) (result i32)))
-  (import "fixture" "rt:map_find'1" (func $rt:map_find'1 (param i32 i32 i32 i32 i32) (result i32)))
-  (import "fixture" "rt:map_hash'2" (func $rt:map_hash'2 (param i32 i32 i32 i64) (result i32)))
-  (import "fixture" "rt:map_find'2" (func $rt:map_find'2 (param i32 i32 i32 i32 i32) (result i32)))
+  (import "fixture" "impl[K < Copy & Eq & Hash, V < Copy] Map[K, V].get[Key, string]" (func $"impl[K < Copy & Eq & Hash, V < Copy] Map[K, V].get[Key, string]" (param i32 i32 i32 i32) (result i32 i32)))
+  (import "fixture" "release_value[std.collections.map.Map[Key, string]]" (func $"release_value[std.collections.map.Map[Key, string]]" (param i32)))
+  (import "fixture" "impl[K < Copy & Eq & Hash, V < Copy] Map[K, V].get[(string, i32), i32]" (func $"impl[K < Copy & Eq & Hash, V < Copy] Map[K, V].get[(string, i32), i32]" (param i32 i32 i32 i32) (result i32 i32)))
+  (import "fixture" "release_value[std.collections.map.Map[(string, i32), i32]]" (func $"release_value[std.collections.map.Map[(string, i32), i32]]" (param i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
@@ -57,6 +58,22 @@
     i32.const 32
     i32.add
     call $"derive PartialOrd for Key.partial_cmp"
+    local.set $t1
+    local.get $t0
+    i32.load $heap offset=8
+    local.tee $t2
+    if
+      local.get $t2
+      call $rt:release_ref
+    end
+    local.get $t0
+    i32.load $heap offset=32
+    local.tee $t2
+    if
+      local.get $t2
+      call $rt:release_ref
+    end
+    local.get $t1
     i32.eqz
     local.get $t0
     i32.const 48
@@ -110,104 +127,220 @@
     i32.const 32
     i32.add
     call $"derive Eq for Key.eq"
+    local.set $t1
+    local.get $t0
+    i32.load $heap offset=8
+    local.tee $t2
+    if
+      local.get $t2
+      call $rt:release_ref
+    end
+    local.get $t0
+    i32.load $heap offset=32
+    local.tee $t2
+    if
+      local.get $t2
+      call $rt:release_ref
+    end
+    local.get $t1
     local.get $t0
     i32.const 48
     i32.add
     global.set $stack
   )
-  (func $lookup (param $m i32) (param $k.name.0 i32) (param $k.name.1 i32) (param $k.n i32) (result i32) (local $t0 i32) (local $v.1 i32)
+  (func $lookup (param $t1 i32) (param $t2 i32) (param $t3 i32) (param $t4 i32) (param $t5 i32) (param $t6 i64) (param $k.name.0 i32) (param $k.name.1 i32) (param $k.n i32) (result i32) (local $t0 i32) (local $v.1 i32)
     ;; 21 |     match m.get(k):
-    local.get $m
-    local.get $k.name.0
-    local.get $k.name.1
-    local.get $k.n
-    local.get $m
-    i64.load $heap offset=24
-    call $rt:map_hash'1
-    local.get $k.name.0
-    local.get $k.name.1
-    local.get $k.n
-    call $rt:map_find'1
-    local.tee $k.name.0
-    i32.const 0
-    i32.ge_s
+    global.get $stack
+    global.get $stack_limit
+    i32.sub
+    i32.const 72
+    i32.lt_u
     if
-      local.get $m
-      local.get $m
-      i32.load $heap offset=12
-      i32.const 14
-      i32.mul
-      i32.add
-      i32.const 32
-      i32.add
-      local.get $k.name.0
-      i32.const 20
-      i32.mul
-      i32.add
-      local.tee $v.1
-      i32.load $heap offset=12
-      local.get $v.1
-      i32.load $heap offset=16
-      local.set $v.1
-      local.set $t0
+      call $rt:panic
+      unreachable
     end
+    global.get $stack
+    i32.const 72
+    i32.sub
+    local.tee $t0
+    global.set $stack
+    local.get $t0
+    i64.const 0
+    i64.store $heap
+    local.get $t0
+    local.get $t1
+    i32.store $heap offset=8
+    local.get $t0
+    local.get $t2
+    i32.store $heap offset=12
+    local.get $t0
+    local.get $t3
+    i32.store $heap offset=24
+    local.get $t0
+    local.get $t4
+    i32.store $heap offset=28
+    local.get $t0
+    local.get $t5
+    i32.store $heap offset=32
+    local.get $t0
+    local.get $t6
+    i64.store $heap offset=16
+    local.get $t0
+    i32.const 1
+    i32.store $heap offset=40
+    local.get $t0
+    i32.const 1
+    i32.store $heap offset=44
+    local.get $t0
+    i32.const 1
+    i32.store $heap offset=48
+    local.get $t0
+    i32.const 1
+    i32.store $heap offset=52
+    local.get $t0
+    i32.const 1
+    i32.store $heap offset=56
+    local.get $t0
+    i32.const 1
+    i32.store $heap offset=60
+    local.get $t0
+    i32.const 1
+    i32.store $heap offset=64
+    local.get $t0
+    i32.const 1
+    i32.store $heap offset=68
+    local.get $t0
+    i32.const 8
+    i32.add
+    local.get $k.name.0
+    local.get $k.name.1
+    local.get $k.n
+    call $"impl[K < Copy & Eq & Hash, V < Copy] Map[K, V].get[Key, string]"
+    local.set $t1
+    local.set $t2
+    local.get $t0
+    i32.const 8
+    i32.add
+    call $"release_value[std.collections.map.Map[Key, string]]"
     block
       block
+        block
     ;; 22 |         .Some(v) => v.len()
-        local.get $t0
-        i32.eqz
-        br_if 1
-        br 0
+          local.get $t2
+          i32.eqz
+          br_if 1
+          local.get $t1
+          local.set $v.1
+          br 0
     ;; 21 |     match m.get(k):
-        unreachable
+          unreachable
+        end
+        br 1
       end
-    ;; 22 |         .Some(v) => v.len()
-      local.get $v.1
-    ;; 21 |     match m.get(k):
-      return
     end
-    i32.const 0
+    local.get $t2
+    if
+      local.get $t2
+      call $rt:release_ref
+    end
+    local.get $v.1
+    local.get $t0
+    i32.const 72
+    i32.add
+    global.set $stack
   )
-  (func $tuple_key (param $m i32) (param $s.0 i32) (param $s.1 i32) (result i32) (local $t0 i32)
+  (func $tuple_key (param $t1 i32) (param $t2 i32) (param $t3 i32) (param $t4 i32) (param $t5 i32) (param $t6 i64) (param $s.0 i32) (param $s.1 i32) (result i32) (local $t0 i32) (local $value i32)
     ;; 26 |     m.get((s, 1)).unwrap_or(0)
+    global.get $stack
+    global.get $stack_limit
+    i32.sub
+    i32.const 72
+    i32.lt_u
+    if
+      call $rt:panic
+      unreachable
+    end
+    global.get $stack
+    i32.const 72
+    i32.sub
+    local.tee $t0
+    global.set $stack
+    local.get $t0
+    i64.const 0
+    i64.store $heap
+    local.get $t0
+    local.get $t1
+    i32.store $heap offset=8
+    local.get $t0
+    local.get $t2
+    i32.store $heap offset=12
+    local.get $t0
+    local.get $t3
+    i32.store $heap offset=24
+    local.get $t0
+    local.get $t4
+    i32.store $heap offset=28
+    local.get $t0
+    local.get $t5
+    i32.store $heap offset=32
+    local.get $t0
+    local.get $t6
+    i64.store $heap offset=16
+    local.get $t0
+    i32.const 1
+    i32.store $heap offset=40
+    local.get $t0
+    i32.const 1
+    i32.store $heap offset=44
+    local.get $t0
+    i32.const 1
+    i32.store $heap offset=48
+    local.get $t0
+    i32.const 1
+    i32.store $heap offset=52
+    local.get $t0
+    i32.const 1
+    i32.store $heap offset=56
+    local.get $t0
+    i32.const 1
+    i32.store $heap offset=60
+    local.get $t0
+    i32.const 1
+    i32.store $heap offset=64
+    local.get $t0
+    i32.const 1
+    i32.store $heap offset=68
+    local.get $t0
+    i32.const 8
+    i32.add
     local.get $s.0
     local.get $s.1
     i32.const 1
-    local.get $m
-    i64.load $heap offset=24
-    call $rt:map_hash'2
-    local.set $t0
+    call $"impl[K < Copy & Eq & Hash, V < Copy] Map[K, V].get[(string, i32), i32]"
+    local.set $t1
+    local.set $t2
+    local.get $t0
+    i32.const 8
+    i32.add
+    call $"release_value[std.collections.map.Map[(string, i32), i32]]"
     block
       block
-        local.get $m
-        local.get $t0
-        local.get $s.0
-        local.get $s.1
-        i32.const 1
-        call $rt:map_find'2
-        local.tee $s.0
-        i32.const 0
-        i32.ge_s
-        i32.eqz
-        br_if 1
-        local.get $m
-        local.get $m
-        i32.load $heap offset=12
-        i32.const 14
-        i32.mul
-        i32.add
-        local.get $s.0
-        i32.const 16
-        i32.mul
-        i32.add
-        i32.load $heap offset=44
-        local.set $m
-        br 0
-        unreachable
+        block
+          local.get $t2
+          i32.eqz
+          br_if 1
+          local.get $t1
+          local.set $value
+          br 0
+          unreachable
+        end
+        br 1
       end
-      local.get $m
-      return
     end
-    i32.const 0
+    local.get $value
+    local.get $t0
+    i32.const 72
+    i32.add
+    global.set $stack
   )
 )

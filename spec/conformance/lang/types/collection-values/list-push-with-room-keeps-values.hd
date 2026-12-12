@@ -30,8 +30,8 @@ pub fn main() -> void $ Console:
         add_word(&mut words, i)
     let mut row = [+1]
     let mut rows: List[List[i32]] = []
-    rows.push(row)
-    rows.push(row)
+    rows.push(row.clone())
+    rows.push(row.clone())
     row.push(2)
     rows.push(row)
     let mut bag = Bag { items: [] }

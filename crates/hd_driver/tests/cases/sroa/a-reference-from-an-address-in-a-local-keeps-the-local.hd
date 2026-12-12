@@ -87,9 +87,9 @@ fn own_storage() -> usize:
 @inline(.Never)
 fn nested() -> usize:
     let mut groups = List::[List[usize]].new()
-    groups.push(List::[usize].from_list([3, 4, 5]))
-    groups.push(List::[usize].from_list([1]))
-    groups.push(List::[usize].from_list([2, 3]))
+    groups.push([3usize, 4, 5])
+    groups.push([1usize])
+    groups.push([2usize, 3])
     groups.sort_by(
         fn(left: &List[usize], right: &List[usize]) -> Ordering:
             left.len().cmp(&right.len())
@@ -99,8 +99,8 @@ fn nested() -> usize:
 @inline(.Never)
 fn nested_mut() -> usize:
     let mut groups = List::[List[usize]].new()
-    groups.push(List::[usize].from_list([3, 4, 5]))
-    groups.push(List::[usize].from_list([1]))
+    groups.push([3usize, 4, 5])
+    groups.push([1usize])
     inner := groups.get_mut(0).expect("first group")
     inner.push(6)
     inner.len()

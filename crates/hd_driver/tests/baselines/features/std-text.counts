@@ -13,9 +13,9 @@ fn build(parts: &List[string]) -> string:
 > app/main/build
 >   release *mut std.text.StringBuilder (last use)
     for p in parts:
->   retain List[string] (second owner)
->   release List[string] (last use)
-        sb.push(p)
+        sb.push(*p)
+>   retain string (second owner)
+>   release string (last use)
         sb.push(",")
     sb.build()
 

@@ -19,7 +19,7 @@ fn through_reference(bag: &Bag) -> usize:
 > std/rt_tests.stage_case/through_reference
 >   local $0 bag: &Bag [param read]
 >   %0 = Ref local [*$0 .buffer] : &Buffer[i32]
->   %1 = Call std/rt.memory/impl[T < ?Copy] Buffer[T].capacity[i32] (%0) : usize
+>   %1 = Call std/rt.memory/impl[T] Buffer[T].capacity[i32] (%0) : usize
 >   %2 = LoanEnd [%0] : ()
 >   %3 = Block %1 : usize
 
@@ -28,7 +28,7 @@ fn through_owned_box() -> usize:
 > std/rt_tests.stage_case/through_owned_box
 >   local $0 $ref: Bag [read assigned captured captured-assigned]
 >   local $1 bag: *mut Bag [:= read assigned]
->   %0 = Call std/rt.memory/impl[T < ?Copy] Buffer[T].new[i32] (4:usize) : Buffer[i32]
+>   %0 = Call std/rt.memory/impl[T] Buffer[T].new[i32] (4:usize) : Buffer[i32]
 >   %1 = NewStruct [%0] : Bag
 >   %2 = Box #0 #1 : ()
 >   %3 = Store [$0] %1 : ()
@@ -38,7 +38,7 @@ fn through_owned_box() -> usize:
     bag.buffer.capacity()
 >   %6 = Ref local [*$1 .buffer] : &Buffer[i32]
 >   %7 = LoanBegin %6 #0 : ()
->   %8 = Call std/rt.memory/impl[T < ?Copy] Buffer[T].capacity[i32] (%6) : usize
+>   %8 = Call std/rt.memory/impl[T] Buffer[T].capacity[i32] (%6) : usize
 >   %9 = LoanClose %7 : ()
 >   %10 = LoanEnd [%6] : ()
 >   %11 = Drop [$1] : ()

@@ -12,11 +12,15 @@ struct User:
 fn read_user(u: User) -> usize:
     let User { name, tags } = u
     name.len() + tags.len()
+> app/main/read_user
+>   release string (last use)
+>   release std.collections.list.List[string] (last use)
 
 fn take_name(u: User) -> string:
     let User { name } = u
-    name
 > app/main/take_name
+>   release app.main.User [name.0] (last use)
+    name
 >   retain string (stored)
 
 fn pair(p: (string, string)) -> usize:

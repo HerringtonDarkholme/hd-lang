@@ -10,13 +10,15 @@ fn collect(item: string, into: &mut List[string] = &mut []) -> usize:
     into.push(item)
 > app/main/collect
 >   local $0 item: string [param read]
->   %0 = Read [*$1] : List[string]
+>   local $1 into: &mut List[string] [param read]
+>   %0 = Read [$1] : &mut List[string]
 >   %1 = Read [$0] : string
->   %2 = Intrinsic ListPush [%0 %1] : ()
->   %5 = Block %4 : usize
+>   %2 = Call std/collections.list/impl[T] List[T].push[string] (%0, %1) : ()
+>   %6 = Block %5 : usize
     into.len()
->   %3 = Read [*$1] : List[string]
->   %4 = Intrinsic ListLen [%3] : usize
+>   %3 = Read [$1] : &mut List[string]
+>   %4 = Coerce %3 [Weaken -] : &List[string]
+>   %5 = Call std/collections.list/impl[T] List[T].len[string] (%4) : usize
 
 fn with_default(s: string) -> usize:
     collect(s)
@@ -85,10 +87,11 @@ fn returned_default(source: &mut List[string], fresh: bool) -> usize:
 >   %2 = DefaultCall [app/main/reference_default.into []] [%0 %1] : &mut List[string]
 >   %3 = Call app/main/reference_default[] (%0, %1, %2) : &mut List[string]
 >   %4 = Store [$2] %3 : ()
->   %9 = Block %8 : usize
+>   %10 = Block %9 : usize
     into.push("held")
->   %5 = Read [*$2] : List[string]
->   %6 = Intrinsic ListPush [%5 "held"] : ()
+>   %5 = Read [$2] : &mut List[string]
+>   %6 = Call std/collections.list/impl[T] List[T].push[string] (%5, "held") : ()
     into.len()
->   %7 = Read [*$2] : List[string]
->   %8 = Intrinsic ListLen [%7] : usize
+>   %7 = Read [$2] : &mut List[string]
+>   %8 = Coerce %7 [Weaken -] : &List[string]
+>   %9 = Call std/collections.list/impl[T] List[T].len[string] (%8) : usize

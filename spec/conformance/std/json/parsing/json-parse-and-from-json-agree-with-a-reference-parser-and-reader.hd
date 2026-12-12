@@ -19,19 +19,19 @@ struct ParsedText:
 
 fn old_parse(text: string) -> Result[Json, JsonError]:
     bytes := text.to_utf8()
-    parsed := parse_value(bytes, 0, 0)?
-    end := skip_space(bytes, parsed.end)
+    parsed := parse_value(&bytes, 0, 0)?
+    end := skip_space(&bytes, parsed.end)
     if end < bytes.len():
         return .Err(JsonError.UnexpectedCharacter(end))
-    .Ok(parsed.value)
+    .Ok(parsed.value.clone())
 
 # The error for a byte that cannot continue the text at `offset`.
-fn unexpected(bytes: List[u8], offset: usize) -> JsonError:
+fn unexpected(bytes: &List[u8], offset: usize) -> JsonError:
     if offset >= bytes.len():
         return JsonError.UnexpectedEnd(offset)
     JsonError.UnexpectedCharacter(offset)
 
-fn skip_space(bytes: List[u8], start: usize) -> usize:
+fn skip_space(bytes: &List[u8], start: usize) -> usize:
     let index = start
     while index < bytes.len():
         byte := bytes[index]
@@ -40,7 +40,7 @@ fn skip_space(bytes: List[u8], start: usize) -> usize:
         index = index + 1
     index
 
-fn parse_value(bytes: List[u8], start: usize, depth: usize) -> Result[*Parsed, JsonError]:
+fn parse_value(bytes: &List[u8], start: usize, depth: usize) -> Result[*Parsed, JsonError]:
     index := skip_space(bytes, start)
     if index >= bytes.len():
         return .Err(unexpected(bytes, index))
@@ -63,7 +63,7 @@ fn parse_value(bytes: List[u8], start: usize, depth: usize) -> Result[*Parsed, J
     .Err(unexpected(bytes, index))
 
 fn parse_word(
-    bytes: List[u8],
+    bytes: &List[u8],
     start: usize,
     word: string,
     value: Json,
@@ -75,7 +75,7 @@ fn parse_word(
         index = index + 1
     .Ok(box(Parsed { value: value, end: index }))
 
-fn parse_array(bytes: List[u8], open: usize, depth: usize) -> Result[*Parsed, JsonError]:
+fn parse_array(bytes: &List[u8], open: usize, depth: usize) -> Result[*Parsed, JsonError]:
     if depth >= 128:
         return .Err(JsonError.NestingTooDeep(open))
     let mut items: List[Json] = []
@@ -84,7 +84,7 @@ fn parse_array(bytes: List[u8], open: usize, depth: usize) -> Result[*Parsed, Js
         return .Ok(box(Parsed { value: Json.Array(items), end: index + 1 }))
     while true:
         found := parse_value(bytes, index, depth + 1)?
-        items.push(found.value)
+        items.push(found.value.clone())
         index = skip_space(bytes, found.end)
         if index < bytes.len() && bytes[index] == 44:
             index = index + 1
@@ -93,7 +93,7 @@ fn parse_array(bytes: List[u8], open: usize, depth: usize) -> Result[*Parsed, Js
         else:
             return .Err(unexpected(bytes, index))
 
-fn parse_object(bytes: List[u8], open: usize, depth: usize) -> Result[*Parsed, JsonError]:
+fn parse_object(bytes: &List[u8], open: usize, depth: usize) -> Result[*Parsed, JsonError]:
     if depth >= 128:
         return .Err(JsonError.NestingTooDeep(open))
     let mut fields = JsonObject::new()
@@ -108,7 +108,7 @@ fn parse_object(bytes: List[u8], open: usize, depth: usize) -> Result[*Parsed, J
         if index >= bytes.len() || bytes[index] != 58:
             return .Err(unexpected(bytes, index))
         found := parse_value(bytes, index + 1, depth + 1)?
-        fields.set(key.text, found.value)
+        fields.set(key.text, found.value.clone())
         index = skip_space(bytes, found.end)
         if index < bytes.len() && bytes[index] == 44:
             index = skip_space(bytes, index + 1)
@@ -118,7 +118,7 @@ fn parse_object(bytes: List[u8], open: usize, depth: usize) -> Result[*Parsed, J
             return .Err(unexpected(bytes, index))
 
 # The string that starts at the quote at `open`.
-fn parse_string(bytes: List[u8], open: usize) -> Result[*ParsedText, JsonError]:
+fn parse_string(bytes: &List[u8], open: usize) -> Result[*ParsedText, JsonError]:
     let mut buffer: List[u8] = []
     let index = open + 1
     while true:
@@ -175,7 +175,7 @@ fn parse_string(bytes: List[u8], open: usize) -> Result[*ParsedText, JsonError]:
 
 # The value of the four hex digits at `at`, -1 when one is not a hex digit,
 # or -2 when the text ends first.
-fn read_hex4(bytes: List[u8], at: usize) -> i32:
+fn read_hex4(bytes: &List[u8], at: usize) -> i32:
     let value: i32 = 0
     let offset: usize = 0
     while offset < 4:
@@ -225,7 +225,7 @@ fn u64_max() -> u64:
 # digits. An integer in the i64 or u64 range is exact; `-0` is the float
 # -0.0, as in serde_json. A fraction, an exponent, or an integer past both
 # ranges is the float that `f64` parsing gives (r-std-json.parse.number.float-via-parse).
-fn parse_number(bytes: List[u8], start: usize) -> Result[*Parsed, JsonError]:
+fn parse_number(bytes: &List[u8], start: usize) -> Result[*Parsed, JsonError]:
     size := bytes.len()
     let index = start
     negative := bytes[index] == 45
@@ -281,7 +281,7 @@ fn parse_number(bytes: List[u8], start: usize) -> Result[*Parsed, JsonError]:
 # The float of the number text from `start` up to `end`, which the caller
 # has read to the end of its grammar; past the f64 range it is a
 # `NumberOutOfRange` at `start` (r-std-json.parse.number.nonfinite-parse-result).
-fn float_number(bytes: List[u8], start: usize, end: usize) -> Result[*Parsed, JsonError]:
+fn float_number(bytes: &List[u8], start: usize, end: usize) -> Result[*Parsed, JsonError]:
     let mut digits: List[u8] = []
     let index = start
     while index < end:
@@ -327,7 +327,7 @@ struct OldReader:
 impl OldReader:
     # A missing key is a `MissingField`; any other value that does not fit
     # is a `WrongType` (r-std-json.derive.from-json.missing).
-    fn fail(self, expected: string) -> JsonError:
+    fn fail(&self, expected: string) -> JsonError:
         if !self.present:
             return JsonError.MissingField(self.path)
         JsonError.WrongType(self.path, expected)
@@ -336,7 +336,7 @@ impl OldReader:
         self.frames.push(frame)
         self.at.push(0)
 
-    fn top(self) -> *mut OldFrame:
+    fn top(&self) -> *mut OldFrame:
         match self.frames.last():
             .Some(frame) => frame
             .None => panic("std.encoding.json: no open container")
@@ -352,7 +352,7 @@ impl Deserializer for OldReader:
     type Mark = (usize, bool, string)
 
     fn mark(&mut self) -> (usize, bool, string):
-        self.checkpoints.push(self.value)
+        self.checkpoints.push(self.value.clone())
         (self.frames.len(), self.present, self.path)
 
     fn reset(&mut self, to: (usize, bool, string)) -> void:
@@ -368,7 +368,7 @@ impl Deserializer for OldReader:
     fn peek(&mut self) -> Result[ValueKind, JsonError]:
         if !self.present:
             return .Ok(ValueKind.Null)
-        match self.value:
+        match &self.value:
             .Null => .Ok(ValueKind.Null)
             .Bool(_) => .Ok(ValueKind.Bool)
             .Number(number) =>
@@ -388,7 +388,7 @@ impl Deserializer for OldReader:
 
     fn bool(&mut self, expected: string) -> Result[bool, JsonError]:
         if self.present:
-            match self.value:
+            match &self.value:
                 .Bool(flag) => return .Ok(flag)
                 _ => pass
         .Err(self.fail(expected))
@@ -396,7 +396,7 @@ impl Deserializer for OldReader:
     # A float is never an integer (r-std-json.std.integer.read).
     fn int(&mut self, expected: string) -> Result[i64, JsonError]:
         if self.present:
-            match self.value:
+            match &self.value:
                 .Number(number) =>
                     match number.as_i64():
                         .Some(found) => return .Ok(found)
@@ -406,7 +406,7 @@ impl Deserializer for OldReader:
 
     fn uint(&mut self, expected: string) -> Result[u64, JsonError]:
         if self.present:
-            match self.value:
+            match &self.value:
                 .Number(number) =>
                     match number.as_u64():
                         .Some(found) => return .Ok(found)
@@ -416,7 +416,7 @@ impl Deserializer for OldReader:
 
     fn float(&mut self, expected: string) -> Result[f64, JsonError]:
         if self.present:
-            match self.value:
+            match &self.value:
                 .Number(number) =>
                     match number.as_f64():
                         .Some(found) => return .Ok(found)
@@ -426,21 +426,21 @@ impl Deserializer for OldReader:
 
     fn text(&mut self, expected: string) -> Result[string, JsonError]:
         if self.present:
-            match self.value:
+            match &self.value:
                 .Text(found) => return .Ok(found)
                 _ => pass
         .Err(self.fail(expected))
 
     fn begin_list(&mut self) -> Result[void, JsonError]:
         if self.present:
-            match self.value:
+            match &self.value:
                 .Array(items) =>
                     self.push(
                         box(
                             OldFrame {
                                 base: self.path,
                                 home: self.path,
-                                items: box(items),
+                                items: box((*items).clone()),
                                 keys: box([]),
                                 fields: JsonObject::new(),
                                 variant_payload: .None,
@@ -461,18 +461,19 @@ impl Deserializer for OldReader:
             self.pop()
             return .Ok(false)
         self.at[last] = index + 1
-        self.value = frame.items[index]
+        self.value = frame.items[index].clone()
         self.present = true
         self.path = "${frame.base}[$index]"
         .Ok(true)
 
     fn begin_map(&mut self) -> Result[void, JsonError]:
         if self.present:
-            match self.value:
+            match &self.value:
                 .Object(fields) =>
                     keys := box::[List[string]]([])
                     items := box::[List[Json]]([])
-                    for entry in fields:
+                    snapshot := (*fields).clone()
+                    for entry in snapshot:
                         keys.push(entry._0)
                         items.push(entry._1)
                     self.push(
@@ -502,7 +503,7 @@ impl Deserializer for OldReader:
             return .Ok(.None)
         self.at[last] = index + 1
         key := frame.keys[index]
-        self.value = frame.items[index]
+        self.value = frame.items[index].clone()
         self.present = true
         self.path = "${frame.base}.$key"
         .Ok(.Some(key))
@@ -517,7 +518,7 @@ impl Deserializer for OldReader:
     ) -> Result[usize, JsonError]:
         if choices.len() == 1 && choices[0].of_data:
             if self.present:
-                match self.value:
+                match &self.value:
                     .Object(fields) =>
                         self.push(
                             box(
@@ -526,7 +527,7 @@ impl Deserializer for OldReader:
                                     home: self.path,
                                     items: box([]),
                                     keys: box([]),
-                                    fields: fields,
+                                    fields: fields.clone(),
                                     variant_payload: .None,
                                     newtype: false,
                                 },
@@ -539,14 +540,15 @@ impl Deserializer for OldReader:
             return .Err(self.fail("variant"))
         let name = ""
         let payload = Json.Null
-        match self.value:
+        match &self.value:
             .Text(text) =>
                 name = text
                 payload = Json.Object(JsonObject::new())
             .Object(fields) =>
                 if fields.len() != 1:
                     return .Err(self.fail("variant"))
-                for entry in fields:
+                snapshot := (*fields).clone()
+                for entry in snapshot:
                     name = entry._0
                     payload = entry._1
             _ => return .Err(self.fail("variant"))
@@ -554,8 +556,8 @@ impl Deserializer for OldReader:
         while index < choices.len():
             if choices[index].name == name:
                 base := "${self.path}.$name"
-                fields := match payload:
-                    .Object(found) => found
+                fields := match &payload:
+                    .Object(found) => found.clone()
                     _ => JsonObject::new()
                 self.push(
                     box(
@@ -564,7 +566,7 @@ impl Deserializer for OldReader:
                             home: self.path,
                             items: box([]),
                             keys: box([]),
-                            fields: fields,
+                            fields: fields.clone(),
                             variant_payload: .Some(payload),
                             newtype: false,
                         },
@@ -576,10 +578,10 @@ impl Deserializer for OldReader:
 
     fn begin_newtype_variant(&mut self) -> Result[void, JsonError]:
         frame := self.top()
-        match frame.variant_payload:
+        match &frame.variant_payload:
             .Some(payload) =>
                 frame.newtype = true
-                self.value = payload
+                self.value = payload.clone()
                 self.present = true
                 self.path = frame.base
                 .Ok(())
@@ -588,12 +590,12 @@ impl Deserializer for OldReader:
     fn begin_tuple_variant(&mut self, len: usize) -> Result[void, JsonError]:
         frame := self.top()
         self.path = frame.base
-        match frame.variant_payload:
+        match &frame.variant_payload:
             .Some(payload) =>
                 match payload:
                     .Array(items) =>
                         if items.len() == len:
-                            frame.items = box(items)
+                            frame.items = box((*items).clone())
                             frame.newtype = true
                             self.present = true
                             return .Ok(())
@@ -605,7 +607,7 @@ impl Deserializer for OldReader:
     # (r-std-json.derive.from-json.member-wire-name).
     fn member(&mut self, m: &Member) -> Result[void, JsonError]:
         frame := self.top()
-        match frame.variant_payload:
+        match &frame.variant_payload:
             .Some(payload) =>
                 match payload:
                     .Object(_) => pass
@@ -624,7 +626,7 @@ impl Deserializer for OldReader:
     fn end_variant(&mut self) -> Result[void, JsonError]:
         frame := self.top()
         if !frame.newtype:
-            match frame.variant_payload:
+            match &frame.variant_payload:
                 .Some(payload) =>
                     match payload:
                         .Object(_) => pass
@@ -641,7 +643,7 @@ fn old_from_json[T < Deserialize](value: Json) -> Result[T, JsonError]:
 
 fn old_decode[T < Deserialize](text: string) -> Result[T, JsonError]:
     value := old_parse(text)?
-    old_from_json::[T](value)
+    old_from_json::[T](value.clone())
 
 # A result as text: the value's debug text, or the error's debug text and
 # its message.
@@ -665,8 +667,8 @@ fn parse_disagreement(text: string) -> string:
 
 # Where from_json differs from the old reader, or "".
 fn tree_disagreement[T < Deserialize & Debug](value: Json) -> string:
-    old := result_text(old_from_json::[T](value))
-    now := result_text(from_json::[T](value))
+    old := result_text(old_from_json::[T](value.clone()))
+    now := result_text(from_json::[T](value.clone()))
     if now != old:
         return "from_json ${debug(value)}: new $now, old $old"
     ""
@@ -686,7 +688,7 @@ fn typed_error(error: JsonError) -> bool:
 # either, so two typed errors agree in kind only. A value and a parse
 # error must be the same.
 fn read_disagreement[T < Deserialize & Debug](value: Json) -> string:
-    tree := tree_disagreement::[T](value)
+    tree := tree_disagreement::[T](value.clone())
     if tree != "":
         return tree
     text := "$value"
@@ -808,15 +810,15 @@ fn number_text(c: &mut Choices) -> string:
     match c.int(0..=3):
         0 => "${c.int(-1000000000..=1000000000)}"
         1 => "${c.int(-1000..=1000)}.${c.int(0..=99999)}e${c.int(-30..=30)}"
-        _ => c.choose(NUMBERS)
+        _ => c.choose(NUMBERS.clone())
 
 fn push_string(c: &mut Choices, parts: &mut List[string], bad: bool) -> void:
     parts.push("\"")
     for _ in 0..c.int(0..=6):
         if bad && c.int(0..=7) == 7:
-            parts.push(c.choose(BAD_PIECES))
+            parts.push(c.choose(BAD_PIECES.clone()))
         else:
-            parts.push(c.choose(STRING_PIECES))
+            parts.push(c.choose(STRING_PIECES.clone()))
     parts.push("\"")
 
 fn push_value(c: &mut Choices, parts: &mut List[string], depth: i32, bad: bool) -> void:
@@ -848,7 +850,7 @@ fn push_value(c: &mut Choices, parts: &mut List[string], depth: i32, bad: bool) 
             if bad && c.int(0..=7) == 7:
                 push_string(c, parts, true)
             else:
-                parts.push("\"${c.choose(KEYS)}\"")
+                parts.push("\"${c.choose(KEYS.clone())}\"")
             space(c, parts)
             parts.push(":")
             push_value(c, parts, depth + 1, bad)
@@ -869,12 +871,12 @@ fn broken_text(c: &mut Choices) -> string:
     for ch in parts.join("").chars():
         chars.push("$ch")
     if chars.len() == 0:
-        return c.choose(INSERTS)
+        return c.choose(INSERTS.clone())
     at := c.int(usize(0)..=chars.len() - 1)
     match c.int(0..=4):
         0 => _ := chars.remove(at)
-        1 => chars.insert(at, c.choose(INSERTS))
-        2 => chars[at] = c.choose(INSERTS)
+        1 => chars.insert(at, c.choose(INSERTS.clone()))
+        2 => chars[at] = c.choose(INSERTS.clone())
         3 =>
             while chars.len() > at:
                 _ := chars.pop()
@@ -1011,7 +1013,7 @@ fn any_json(c: &mut Choices, depth: i32) -> Json:
                     Json.Number(Number::from_u64(18446744073709551615)),
                 ],
             )
-        4 => Json.Text(c.choose(TEXTS))
+        4 => Json.Text(c.choose(TEXTS.clone()))
         5 => Json.Array([])
         6 =>
             let mut items: List[Json] = []
@@ -1102,7 +1104,7 @@ fn wrap(name: string, payload: Json) -> Json:
 
 fn address_json(c: &mut Choices) -> Json:
     let mut pairs: List[(string, Json)] = []
-    put(c, &mut pairs, "city", Json.Text(c.choose(TEXTS)))
+    put(c, &mut pairs, "city", Json.Text(c.choose(TEXTS.clone())))
     put(
         c,
         &mut pairs,
@@ -1113,7 +1115,7 @@ fn address_json(c: &mut Choices) -> Json:
 
 fn user_json(c: &mut Choices, depth: i32) -> Json:
     let mut pairs: List[(string, Json)] = []
-    put(c, &mut pairs, "name", Json.Text(c.choose(TEXTS)))
+    put(c, &mut pairs, "name", Json.Text(c.choose(TEXTS.clone())))
     put(
         c,
         &mut pairs,
@@ -1157,11 +1159,11 @@ fn user_json(c: &mut Choices, depth: i32) -> Json:
     )
     let mut tags: List[Json] = []
     for _ in 0..c.int(0..=3):
-        tags.push(maybe(c, Json.Text(c.choose(TEXTS))))
+        tags.push(maybe(c, Json.Text(c.choose(TEXTS.clone()))))
     put(c, &mut pairs, "tags", Json.Array(tags))
     let mut scores: List[(string, Json)] = []
     for _ in 0..c.int(0..=3):
-        scores.push((c.choose(TEXTS), maybe(c, int_json(c.int(-9..=9)))))
+        scores.push((c.choose(TEXTS.clone()), maybe(c, int_json(c.int(-9..=9)))))
     put(c, &mut pairs, "scores", object_of(c, scores))
     put(c, &mut pairs, "role", role_json(c))
     put(c, &mut pairs, "home", if c.bool(): Json.Null else: address_json(c))
@@ -1200,19 +1202,19 @@ fn typed_gen(c: &mut Choices) -> *Typed:
         4 =>
             let mut roles: List[(string, Json)] = []
             for _ in 0..c.int(0..=4):
-                roles.push((c.choose(TEXTS), role_json(c)))
+                roles.push((c.choose(TEXTS.clone()), role_json(c)))
             object_of(c, roles)
         _ => any_json(c, 0)
     box(Typed { target: target, value: value })
 
 fn typed_disagreement(typed: &Typed) -> string:
     match typed.target:
-        0 => read_disagreement::[*User](typed.value)
-        1 => read_disagreement::[List[*User]](typed.value)
-        2 => read_disagreement::[*Wide](typed.value)
-        3 => read_disagreement::[Role](typed.value)
-        4 => read_disagreement::[Map[string, Role]](typed.value)
-        _ => read_disagreement::[Json](typed.value)
+        0 => read_disagreement::[*User](typed.value.clone())
+        1 => read_disagreement::[List[*User]](typed.value.clone())
+        2 => read_disagreement::[*Wide](typed.value.clone())
+        3 => read_disagreement::[Role](typed.value.clone())
+        4 => read_disagreement::[Map[string, Role]](typed.value.clone())
+        _ => read_disagreement::[Json](typed.value.clone())
 
 # ---------------------------------------------------------------------------
 # A hand-written `Deserialize` that drives the reader through calls derived
@@ -1467,16 +1469,16 @@ fn probed(stop: i32, value: Json) -> Json:
 # honours keys in declaration order only (std-serde.read.keyed), so its
 # walk is run for its answers, not compared.
 fn probe_disagreement(value: Json) -> string:
-    _ := decode::[*Probe]("${probed(-1, value)}")
-    all := tree_disagreement::[*Probe](probed(-1, value))
+    _ := decode::[*Probe]("${probed(-1, value.clone())}")
+    all := tree_disagreement::[*Probe](probed(-1, value.clone()))
     if all != "":
         return all
-    count := match from_json::[*Probe](probed(-1, value)):
+    count := match from_json::[*Probe](probed(-1, value.clone())):
         .Ok(found) => found.errors
         .Err(_) => +0
     let stop = +1
     while stop <= count && stop <= 40:
-        found := tree_disagreement::[*Probe](probed(stop, value))
+        found := tree_disagreement::[*Probe](probed(stop, value.clone()))
         if found != "":
             return found
         stop = stop + 1
@@ -1485,7 +1487,7 @@ fn probe_disagreement(value: Json) -> string:
 fn probe_gen(c: &mut Choices) -> Json:
     if c.bool():
         return any_json(c, 0)
-    typed_gen(c).value
+    typed_gen(c).value.clone()
 
 # ---------------------------------------------------------------------------
 # `JsonObject` against a list of pairs searched from the front: a new key
@@ -1502,14 +1504,19 @@ struct Sets:
 
 fn sets_gen(c: &mut Choices) -> *Sets:
     box(
-        Sets { keys: box(c.list(40, fn(inner: &mut Choices) -> string: inner.choose(OBJECT_KEYS))) }
+        Sets {
+            keys: box(
+                c.list(40, fn(inner: &mut Choices) -> string: inner.choose(OBJECT_KEYS.clone()))
+            )
+        }
     )
 
 fn object_disagreement(sets: &Sets) -> string:
     let mut object = JsonObject::new()
     let mut model: List[(string, i64)] = []
     let step: i64 = 0
-    for key in sets.keys:
+    for key_ref in &*sets.keys:
+        key := *key_ref
         step = step + 1
         object.set(key, int_json(step))
         let found = false
@@ -1524,17 +1531,18 @@ fn object_disagreement(sets: &Sets) -> string:
             model.push((key, step))
         if object.len() != model.len():
             return "len after ${debug(key)}"
-        for wanted in OBJECT_KEYS:
+        for wanted_ref in &OBJECT_KEYS:
+            wanted := *wanted_ref
             let expected: Json? = .None
-            for pair in model:
+            for pair in &model:
                 if pair._0 == wanted:
                     expected = .Some(int_json(pair._1))
-            if debug(object.get(wanted)) != debug(expected):
+            if debug(object.get(wanted)) != debug(&expected):
                 return "get ${debug(wanted)} after ${debug(key)}"
             if object.contains_key(wanted) != expected.is_some():
                 return "contains_key ${debug(wanted)} after ${debug(key)}"
     let mut order: List[string] = []
-    for pair in model:
+    for pair in &model:
         order.push(pair._0)
     if object.keys() != order:
         return "keys ${debug(object.keys())}, model ${debug(order)}"
@@ -1542,7 +1550,7 @@ fn object_disagreement(sets: &Sets) -> string:
     for entry in object:
         entries.push("${entry._0}=${entry._1}")
     let mut expected_entries: List[string] = []
-    for pair in model:
+    for pair in &model:
         expected_entries.push("${pair._0}=${pair._1}")
     if entries != expected_entries:
         return "iteration"

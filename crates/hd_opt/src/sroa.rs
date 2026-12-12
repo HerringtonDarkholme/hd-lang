@@ -217,12 +217,6 @@ pub fn run(
             if b.tags[i] == Tag::Read && !copies(b.ty[i]) {
                 continue;
             }
-            // A reference into a local list's element asks for its buffer
-            // unique (insertion's `IsUnique`); through a shared reference
-            // it borrows. Such a `Ref` keeps the reference it goes through.
-            if b.tags[i] == Tag::Ref && p.proj.iter().any(|s| matches!(s, Proj::Elem(_))) {
-                continue;
-            }
             let mut proj = f.proj;
             proj.extend_from_slice(&p.proj[1..]);
             b.data[i][x] = place_word(b, f.local, proj);

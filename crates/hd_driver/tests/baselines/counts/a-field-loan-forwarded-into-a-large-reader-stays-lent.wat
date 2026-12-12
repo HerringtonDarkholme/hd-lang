@@ -2,7 +2,7 @@
 (module
   (import "fixture" "heap" (memory $heap 1))
   (func $measure (param $room i32) (result i32)
-    ;; 21 |     room.text.len() + room.offset
+    ;; 20 |     room.text.len() + room.offset
     local.get $room
     i32.load $heap offset=4
     local.get $room
@@ -10,7 +10,7 @@
     i32.add
   )
   (func $total (param $owner i32) (param $depth i32) (result i32)
-    ;; 26 |     below := if depth == 0: 0 else: total(owner, depth - 1)
+    ;; 25 |     below := if depth == 0: 0 else: total(owner, depth - 1)
     local.get $depth
     i32.eqz
     if (result i32)
@@ -23,7 +23,7 @@
       call $total
     end
     local.set $depth
-    ;; 27 |     measure(field) + below
+    ;; 26 |     measure(field) + below
     local.get $owner
     i32.load $heap offset=4
     local.get $owner

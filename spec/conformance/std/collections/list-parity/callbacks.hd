@@ -15,14 +15,14 @@ struct Key:
 tests:
     it("dedup caches the last kept key and preserves snapshot values"):
         let mut items = ["aa", "ab", "bbb", "cc", "dd"]
-        saved := items
+        saved := items.clone()
         let mut visited: List[string] = []
         items.dedup_by_key(fn(x):
             visited.push(*x)
             Key { value: x.len() }
         )
         assert_equal(items, ["aa", "bbb", "cc"])
-        assert_equal(visited, saved)
+        assert_equal(&visited, &saved)
         assert_equal(saved, ["aa", "ab", "bbb", "cc", "dd"])
         let mut empty: List[usize] = []
         let calls: usize = 0
@@ -57,7 +57,7 @@ tests:
                 x.len()
             )
         )
-        assert_equal(visited, items)
+        assert_equal(&visited, &items)
         visited.clear()
         assert(
             !["bbb", "a", "cc"].is_sorted_by_key(fn(x):

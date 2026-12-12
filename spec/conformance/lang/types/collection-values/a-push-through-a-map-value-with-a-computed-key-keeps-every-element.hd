@@ -26,10 +26,10 @@ tests:
 
     it("a copy taken before the pushes keeps its own lists"):
         let mut m: Map[string, List[i64]] = { "k0": [7] }
-        copy := m
+        copy := m.clone()
         let n: i64 = 0
         while n < 30:
             m["k${n * 0}"].push(n)
             n += 1
         assert_equal(m["k0"].len(), 31, reason="the map's list has every push")
-        assert_equal(copy["k0"], [7], reason="the copy's list is unchanged")
+        assert_equal(&copy["k0"], &[7], reason="the copy's list is unchanged")

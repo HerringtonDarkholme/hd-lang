@@ -10,19 +10,17 @@
 fn after_last_use(index: Map[string, List[string]], key: string) -> usize:
     tags := &index[key]
     count := tags.len()
-> app/main/after_last_use
->   retain List[string] (conservative: copy read)
->   release List[string] (last use)
     println("$count")
+> app/main/after_last_use
 >   release string (last use)
     count
 
 fn inside_the_access(index: Map[string, List[string]], key: string) -> usize:
     tags := &index[key]
 > app/main/inside_the_access
->   unique Map[string, List[string]] (may be shared)
->   release List[string] (last use)
->   release Map[string, List[string]] (last use)
+>   retain string (stored)
     println("$key")
+>   retain string (conservative: copy read)
+>   release string (last use)
+>   release string (last use)
     tags.len()
->   retain List[string] (conservative: copy read)

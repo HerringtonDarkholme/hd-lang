@@ -72,7 +72,7 @@ tests:
         }
         text := encode(team).expect("JSON value is writable")
         back := read::[Team](text)
-        assert_equal(encode(back).expect("JSON value is writable"), text, reason="same text")
+        assert_equal(encode(&back).expect("JSON value is writable"), text, reason="same text")
         assert_equal(back.members[1].address.zip, .Some("0150"), reason="nested optional")
         assert_equal(back.members[0].scores.get("a"), .Some(-1), reason="map value")
         assert_equal(back.lead.map(fn(found): found.name), .Some("Ada"), reason="optional data")
@@ -109,9 +109,9 @@ tests:
             reason="nested lists",
         )
         maps := read::[Map[string, List[bool]]]("{\"z\":[true],\"a\":[]}")
-        assert_equal(maps, { "z": [true], "a": [] }, reason="every entry")
+        assert_equal(&maps, &{ "z": [true], "a": [] }, reason="every entry")
         assert_equal(
-            read::[Map[string, List[bool]]](encode(maps).expect("JSON value is writable")),
-            maps,
+            &read::[Map[string, List[bool]]](encode(&maps).expect("JSON value is writable")),
+            &maps,
             reason="map round trip",
         )

@@ -43,7 +43,7 @@ fn left_or_right(pair: &Pair, left: bool) -> &User:
 >   %8 = Read move [$2] : &User?
 >   %9 = Intrinsic Empty [] : ()
 >   %10 = Ref local [*$0 .right] : &User
->   %11 = Call std/option/impl[T < ?Copy] T?.unwrap_or[&User] (%8, %10) tail : &User
+>   %11 = Call std/option/impl[T] T?.unwrap_or[&User] (%8, %10) tail : &User
 >   %12 = Retain %11 Operation operand 0 #0 : ()
 >   %13 = LoanEnd [%10] : ()
 >   %14 = LoanEnd [%8] : ()

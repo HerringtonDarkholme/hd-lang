@@ -7,6 +7,4 @@ fn replace(values: &mut Map[string, string], key: string, value: string) -> stri
 > app/main/replace
 >   retain string (stored)
     values[key] = value
->   unique Map[string, string] (may be shared)
->   retain string (stored)
     previous

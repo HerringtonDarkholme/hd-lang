@@ -9,185 +9,280 @@ fn by_value(m: Map[string, string]) -> usize:
 > app/main/by_value
 >   local $0 m: Map[string, string] [param read]
 >   local $1 n: usize [read assigned mutated]
->   local $3 $len: usize [assigned]
->   local $4 $pos: usize [assigned]
->   local $5 $end: usize [assigned]
->   local $6 k: &string [read assigned]
->   local $7 v: &string [read assigned]
+>   local $2 $ref: MapIntoIter[string, string] [read assigned captured captured-assigned]
+>   local $3 $iter: &mut MapIntoIter[string, string] [assigned]
+>   local $4 k: string [read assigned]
+>   local $5 v: string [read assigned]
 >   %0 = Store [$1] 0:usize : ()
->   %46 = Intrinsic ParamOwned [0:i32] : bool
->   %47 = Drop [$0] : ()
->   %48 = Block - : ()
->   %49 = If %46 [%48 -] : ()
->   %50 = Release %51 Exit local $0 #2 : ()
->   %51 = Block %45 : usize
+>   %7 = Box #2 #0 : ()
+>   %48 = Block %47 : usize
     for (k, v) in m:
->   %1 = Read borrow [$0] : Map[string, string]
->   %2 = Intrinsic MapLen [%1] : usize
->   %3 = Store [$3] %2 : ()
->   %4 = Read borrow [$0] : Map[string, string]
->   %5 = Intrinsic MapSlots [%4] : usize
->   %6 = Store [$5] %5 : ()
->   %7 = Store [$4] 0:usize : ()
->   %8 = Read borrow [$0] : Map[string, string]
->   %9 = Read copy [$4] : usize
->   %10 = Read copy [$5] : usize
->   %11 = Intrinsic MapSlotNext [%8 %9 %10] : usize
->   %12 = Store [$4] %11 : ()
->   %13 = Read copy [$4] : usize
->   %14 = Read copy [$5] : usize
->   %15 = Prim Lt [%13 %14] : bool
->   %16 = Read borrow [$0] : Map[string, string]
->   %17 = Read copy [$4] : usize
->   %18 = Intrinsic MapSlotEntry [%16 %17] : (&string, &string)
->   %19 = Read copy [$4] : usize
->   %20 = Prim Add [%19 1:usize] : usize
->   %21 = Store [$4] %20 : ()
->   %30 = Block - : ()
->   %31 = Read borrow [%18 .0] : &string
->   %32 = Store [$6] %31 : ()
->   %33 = Read borrow [%18 .1] : &string
->   %34 = Store [$7] %33 : ()
->   %36 = Block - : never
->   %37 = Match %18 [%36 %30] : ()
->   %38 = Drop [%18] : ()
->   %39 = Block - : ()
->   %40 = Break L0 - : never
->   %41 = Block - : ()
->   %42 = If %15 [%39 %41] : ()
+>   %1 = Read move [$0] : Map[string, string]
+>   %2 = Intrinsic Empty [] : ()
+>   %3 = NewStruct [%1 0:usize] : MapIntoIter[string, string]
+>   %4 = Break L3 %3 : never
+>   %5 = Block - : MapIntoIter[string, string]
+>   %6 = Scope %5 [] : MapIntoIter[string, string]
+>   %8 = Store [$2] %6 : ()
+>   %9 = Ref mut local frame [$2] : &mut MapIntoIter[string, string]
+>   %10 = Store [$3] %9 : ()
+>   %11 = Read borrow [$3] : &mut MapIntoIter[string, string]
+>   %12 = Call std/iter/Iterator.next for MapIntoIter[string, string] [(string, string)] via Impl (%11) : (string, string)?
+>   %27 = Block - : ()
+>   %28 = Break L0 - : never
+>   %29 = Block - : ()
+>   %30 = Read borrow [%12 as #1 .0] : (string, string)
+>   %31 = Read borrow [%30 .0] : string
+>   %32 = Store [$4] %31 : ()
+>   %33 = Read borrow [%30 .1] : string
+>   %34 = Store [$5] %33 : ()
+>   %40 = Block - : never
+>   %41 = Match %12 [%40 %27 %29] : ()
+>   %42 = Drop [%12] : ()
 >   %43 = Block - : ()
 >   %44 = Loop %43 - : ()
+>   %45 = LoanEnd [$3] : ()
+>   %46 = Drop [$2] : ()
         n += k.len() + v.len()
->   %22 = Read copy [$1] : usize
->   %23 = Read borrow [$6] : &string
->   %24 = Call std/text/impl string.len[] (%23) : usize
->   %25 = Read borrow [$7] : &string
->   %26 = Call std/text/impl string.len[] (%25) : usize
->   %27 = Prim Add [%24 %26] : usize
->   %28 = Prim Add [%22 %27] : usize
->   %29 = Store [$1] %28 : ()
+>   %13 = Read copy [$1] : usize
+>   %14 = Read borrow [$4] : string
+>   %15 = Call std/core/bytes_len[] (%14) : usize
+>   %16 = Break L2 %15 : never
+>   %17 = Block - : usize
+>   %18 = Scope %17 [] : usize
+>   %19 = Read borrow [$5] : string
+>   %20 = Call std/core/bytes_len[] (%19) : usize
+>   %21 = Break L1 %20 : never
+>   %22 = Block - : usize
+>   %23 = Scope %22 [] : usize
+>   %24 = Prim Add [%18 %23] : usize
+>   %25 = Prim Add [%13 %24] : usize
+>   %26 = Store [$1] %25 : ()
     n
->   %45 = Read copy [$1] : usize
->   summary kept [] borrows [$0]
+>   %47 = Read copy [$1] : usize
+>   exit sub 0 drops [$0]
+>   storage sub 0: $2 slot
+>   summary kept [$0] writes
 
 fn by_ref(m: &Map[string, string]) -> usize:
     let n: usize = 0
 > app/main/by_ref
 >   local $0 m: &Map[string, string] [param read]
 >   local $1 n: usize [read assigned mutated]
->   local $2 $coll: Map[string, string] [assigned]
->   local $3 $len: usize [assigned]
->   local $4 $pos: usize [assigned]
->   local $5 $end: usize [assigned]
->   local $6 v: &string [read assigned]
+>   local $2 $ref: MapIter[string, string] [read assigned captured captured-assigned]
+>   local $4 v: &string [read assigned]
+>   local $6 index: usize [:= read assigned]
+>   local $7 key: string [read assigned]
+>   local $8 value: &string [read assigned]
+>   local $10 index: usize [read]
+>   local $11 self: &Map[string, string] [read]
 >   %0 = Store [$1] 0:usize : ()
->   %43 = Block %42 : usize
+>   %93 = Block %92 : usize
     for (_, v) in m:
->   %1 = Read borrow [*$0] : Map[string, string]
->   %2 = Store [$2] %1 : ()
->   %3 = Read borrow [$2] : Map[string, string]
->   %4 = Intrinsic MapLen [%3] : usize
->   %5 = Store [$3] %4 : ()
->   %6 = Read borrow [$2] : Map[string, string]
->   %7 = Intrinsic MapSlots [%6] : usize
->   %8 = Store [$5] %7 : ()
->   %9 = Store [$4] 0:usize : ()
->   %10 = Read borrow [$2] : Map[string, string]
->   %11 = Read copy [$4] : usize
->   %12 = Read copy [$5] : usize
->   %13 = Intrinsic MapSlotNext [%10 %11 %12] : usize
->   %14 = Store [$4] %13 : ()
->   %15 = Read copy [$4] : usize
->   %16 = Read copy [$5] : usize
->   %17 = Prim Lt [%15 %16] : bool
->   %18 = Read borrow [$2] : Map[string, string]
->   %19 = Read copy [$4] : usize
->   %20 = Intrinsic MapSlotEntry [%18 %19] : (&string, &string)
->   %21 = Read copy [$4] : usize
->   %22 = Prim Add [%21 1:usize] : usize
->   %23 = Store [$4] %22 : ()
->   %29 = Block - : ()
->   %30 = Read borrow [%20 .1] : &string
->   %31 = Store [$6] %30 : ()
->   %33 = Block - : never
->   %34 = Match %20 [%33 %29] : ()
->   %35 = Drop [%20] : ()
->   %36 = Block - : ()
->   %37 = Break L0 - : never
->   %38 = Block - : ()
->   %39 = If %17 [%36 %38] : ()
->   %40 = Block - : ()
->   %41 = Loop %40 - : ()
+>   %1 = Read borrow [$0] : &Map[string, string]
+>   %2 = Store [$11] %1 : ()
+>   %3 = Read copy [*$11 .size] : usize
+>   %4 = Read copy [$11] : &Map[string, string]
+>   %5 = Retain %4 Value #0 : ()
+>   %6 = NewStruct [%4 0:usize %3] : MapIter[string, string]
+>   %7 = Break L4 %6 : never
+>   %8 = Block - : MapIter[string, string]
+>   %9 = Scope %8 [] : MapIter[string, string]
+>   %10 = Store [$2] %9 : ()
+>   %11 = Read copy [$2 .at] : usize
+>   %12 = Read copy [$2 .items * .used] : usize
+>   %13 = Prim Lt [%11 %12] : bool
+>   %14 = Read copy [$2 .at] : usize
+>   %15 = Store [$6] %14 : ()
+>   %16 = Read copy [$2 .at] : usize
+>   %17 = Prim Add [%16 1:usize] : usize
+>   %18 = Store [$2 .at] %17 : ()
+>   %19 = Ref local [$2 .items * .slots] : &Buffer[MapSlot[string, string]]
+>   %20 = LoanBegin %19 #0 : ()
+>   %21 = Read copy [$6] : usize
+>   %22 = Store [$10] %21 : ()
+>   %23 = Read copy [*%19 .ptr] : Ptr[MapSlot[string, string]]
+>   %24 = Read copy [$10] : usize
+>   %25 = Call std/rt.memory/impl[T] Ptr[T].offset[MapSlot[string, string]] (%23, %24) : Ptr[MapSlot[string, string]]
+>   %26 = Break L2 %25 : never
+>   %27 = Block - : Ptr[MapSlot[string, string]]
+>   %28 = Scope %27 [] : Ptr[MapSlot[string, string]]
+>   %29 = LoanClose %20 : ()
+>   %30 = LoanEnd [%19] : ()
+>   %31 = Call std/rt.memory/impl[T] Ptr[T].as_ref[MapSlot[string, string]] (%28) : &MapSlot[string, string]
+>   %32 = Read copy [$2 .left] : usize
+>   %33 = Prim Sub [%32 1:usize] : usize
+>   %34 = Store [$2 .left] %33 : ()
+>   %35 = Read copy [$7] : string
+>   %36 = Retain %35 Value #0 : ()
+>   %37 = Read move [$8] : &string
+>   %38 = Intrinsic Empty [] : ()
+>   %39 = NewTuple - [%35 %37] : (string, &string)
+>   %40 = NewVariant #1 [%39] : (string, &string)?
+>   %41 = LoanClose %48 : ()
+>   %42 = LoanEnd [%31] : ()
+>   %43 = Break L3 %40 : never
+>   %44 = Block - : never
+>   %45 = Block - : ()
+>   %46 = Read borrow [*%31] : MapSlot[string, string]
+>   %47 = Ref local [*%31 as #1 .2] : &string
+>   %48 = LoanBegin %47 #0 : ()
+>   %49 = Read borrow [*%31 as #1 .1] : string
+>   %50 = Store [$7] %49 : ()
+>   %51 = Store [$8] %47 : ()
+>   %53 = Block - : never
+>   %56 = SwitchTag %46 [#1 %53 %55] : never
+>   %57 = Block - : never
+>   %58 = Match %31 [%57 %44 %45] : ()
+>   %59 = LoanEnd [%31] : ()
+>   %60 = Block - : ()
+>   %61 = Break L1 - : never
+>   %62 = Block - : ()
+>   %63 = If %13 [%60 %62] : ()
+>   %64 = Block - : ()
+>   %65 = Loop %64 - : ()
+>   %66 = NewVariant #0 [] : (string, &string)?
+>   %67 = Break L3 %66 : never
+>   %68 = Block - : (string, &string)?
+>   %69 = Scope %68 [] : (string, &string)?
+>   %75 = Block - : ()
+>   %76 = Break L0 - : never
+>   %77 = Block - : ()
+>   %78 = Read borrow [%69 as #1 .0] : (string, &string)
+>   %79 = Read borrow [%78 .1] : &string
+>   %80 = Store [$4] %79 : ()
+>   %86 = Block - : never
+>   %87 = Match %69 [%86 %75 %77] : ()
+>   %88 = Drop [%69] : ()
+>   %89 = Block - : ()
+>   %90 = Loop %89 - : ()
+>   %91 = Drop [$2] : ()
         n += v.len()
->   %24 = Read copy [$1] : usize
->   %25 = Read borrow [$6] : &string
->   %26 = Call std/text/impl string.len[] (%25) : usize
->   %27 = Prim Add [%24 %26] : usize
->   %28 = Store [$1] %27 : ()
+>   %70 = Read copy [$1] : usize
+>   %71 = Read borrow [$4] : &string
+>   %72 = Call std/text/impl string.len[] (%71) : usize
+>   %73 = Prim Add [%70 %72] : usize
+>   %74 = Store [$1] %73 : ()
     n
->   %42 = Read copy [$1] : usize
+>   %92 = Read copy [$1] : usize
 >   summary kept []
 
 fn keys(m: Map[string, string]) -> List[string]:
     let mut out: List[string] = []
 > app/main/keys
 >   local $0 m: Map[string, string] [param read]
->   local $1 out: List[string] [read assigned]
->   local $3 $len: usize [assigned]
->   local $4 $pos: usize [assigned]
->   local $5 $end: usize [assigned]
->   local $6 k: &string [read assigned]
->   %0 = NewList - [] : List[string]
->   %1 = Store [$1] %0 : ()
->   %45 = Intrinsic ParamOwned [0:i32] : bool
->   %46 = Drop [$0] : ()
->   %47 = Block - : ()
->   %48 = If %45 [%47 -] : ()
->   %49 = Release %50 Exit local $0 #2 : ()
->   %50 = Block %43 : List[string]
+>   local $2 out: List[string] [read assigned mutated]
+>   local $3 $ref: MapIntoIter[string, string] [read assigned captured captured-assigned]
+>   local $4 $iter: &mut MapIntoIter[string, string] [assigned]
+>   local $5 k: string [read assigned]
+>   local $8 size: usize [:= read assigned]
+>   local $10 index: usize [read]
+>   local $11 left: usize [read]
+>   local $12 right: usize [read]
+>   local $16 capacity: usize [read]
+>   local $17 out: List[string] [read assigned mutated]
+>   %0 = Store [$16] 0:usize : ()
+>   %1 = Read copy [$16] : usize
+>   %2 = Call std/collections.list/impl[T] List[T].with_capacity[string] (%1) : List[string]
+>   %3 = Break L7 %2 : never
+>   %4 = Block - : List[string]
+>   %5 = Scope %4 [] : List[string]
+>   %6 = Store [$2] %5 : ()
+>   %13 = Box #3 #0 : ()
+>   %103 = Block %101 : List[string]
     for (k, _) in m:
->   %2 = Read borrow [$0] : Map[string, string]
->   %3 = Intrinsic MapLen [%2] : usize
->   %4 = Store [$3] %3 : ()
->   %5 = Read borrow [$0] : Map[string, string]
->   %6 = Intrinsic MapSlots [%5] : usize
->   %7 = Store [$5] %6 : ()
->   %8 = Store [$4] 0:usize : ()
->   %9 = Read borrow [$0] : Map[string, string]
->   %10 = Read copy [$4] : usize
->   %11 = Read copy [$5] : usize
->   %12 = Intrinsic MapSlotNext [%9 %10 %11] : usize
->   %13 = Store [$4] %12 : ()
->   %14 = Read copy [$4] : usize
->   %15 = Read copy [$5] : usize
->   %16 = Prim Lt [%14 %15] : bool
->   %17 = Read borrow [$0] : Map[string, string]
->   %18 = Read copy [$4] : usize
->   %19 = Intrinsic MapSlotEntry [%17 %18] : (&string, &string)
->   %20 = Read copy [$4] : usize
->   %21 = Prim Add [%20 1:usize] : usize
->   %22 = Store [$4] %21 : ()
->   %28 = Block - : ()
->   %29 = Read move [%19 .0] : &string
->   %30 = Intrinsic Empty [] : ()
->   %31 = Store [$6] %29 : ()
->   %33 = Block - : never
->   %34 = Match %19 [%33 %28] : ()
->   %35 = Drop [$6] : ()
->   %36 = Drop [%19] : ()
->   %37 = Block - : ()
->   %38 = Break L0 - : never
->   %39 = Block - : ()
->   %40 = If %16 [%37 %39] : ()
->   %41 = Block - : ()
->   %42 = Loop %41 - : ()
-        out.push(*k)
->   %23 = Read copy [*$6] : string
->   %24 = Retain %23 Value #0 : ()
->   %25 = IsUnique fresh [$1] : ()
->   %26 = Read borrow [$1] : List[string]
->   %27 = Intrinsic ListPush [%26 %23] : ()
+>   %7 = Read move [$0] : Map[string, string]
+>   %8 = Intrinsic Empty [] : ()
+>   %9 = NewStruct [%7 0:usize] : MapIntoIter[string, string]
+>   %10 = Break L6 %9 : never
+>   %11 = Block - : MapIntoIter[string, string]
+>   %12 = Scope %11 [] : MapIntoIter[string, string]
+>   %14 = Store [$3] %12 : ()
+>   %15 = Ref mut local frame [$3] : &mut MapIntoIter[string, string]
+>   %16 = Store [$4] %15 : ()
+>   %17 = Read borrow [$4] : &mut MapIntoIter[string, string]
+>   %18 = Call std/iter/Iterator.next for MapIntoIter[string, string] [(string, string)] via Impl (%17) : (string, string)?
+>   %83 = Block - : ()
+>   %84 = Break L0 - : never
+>   %85 = Block - : ()
+>   %86 = Read borrow [%18 as #1 .0] : (string, string)
+>   %87 = Read borrow [%86 .0] : string
+>   %88 = Store [$5] %87 : ()
+>   %94 = Block - : never
+>   %95 = Match %18 [%94 %83 %85] : ()
+>   %96 = Drop [%18] : ()
+>   %97 = Block - : ()
+>   %98 = Loop %97 - : ()
+>   %99 = LoanEnd [$4] : ()
+>   %100 = Drop [$3] : ()
+        out.push(k)
+>   %19 = Block - : ()
+>   %20 = Block - : ()
+>   %21 = Read copy [$2 .len] : usize
+>   %22 = Break L4 %21 : never
+>   %23 = Block - : usize
+>   %24 = Scope %23 [] : usize
+>   %25 = Store [$8] %24 : ()
+>   %26 = Block - : ()
+>   %27 = Read copy [$2 .buffer .capacity] : usize
+>   %28 = Break L3 %27 : never
+>   %29 = Block - : usize
+>   %30 = Scope %29 [] : usize
+>   %31 = Read copy [$8] : usize
+>   %32 = Prim Le [%30 %31] : bool
+>   %33 = Read copy [$8] : usize
+>   %34 = Store [$11] %33 : ()
+>   %35 = Store [$12] 1:usize : ()
+>   %36 = Read copy [$12] : usize
+>   %37 = Prim Not [0:usize] : usize
+>   %38 = Read copy [$11] : usize
+>   %39 = Prim Sub [%37 %38] : usize
+>   %40 = Prim Gt [%36 %39] : bool
+>   %41 = Call std/rt.bytes/panic_with[] ("heap-exhausted", "collection capacity does not fit the address space") : never
+>   %42 = Block - : never
+>   %43 = If %40 [%42 -] : ()
+>   %44 = Read copy [$11] : usize
+>   %45 = Read copy [$12] : usize
+>   %46 = Prim Add [%44 %45] : usize
+>   %47 = Break L2 %46 : never
+>   %48 = Block - : usize
+>   %49 = Scope %48 [] : usize
+>   %50 = Read move [$2] : List[string]
+>   %51 = Intrinsic Empty [] : ()
+>   %52 = Box #17 #0 : ()
+>   %53 = Store [$17] %50 : ()
+>   %54 = FlagSet [$17] #20 : ()
+>   %55 = Ref mut local frame [$17] : &mut List[string]
+>   %56 = Call std/collections.list/impl[T] List[T].reserve_for[string] (%55, %49) : ()
+>   %57 = LoanEnd [%55] : ()
+>   %58 = FlagClear [$17] #20 : ()
+>   %59 = Read move [$17] : List[string]
+>   %60 = Intrinsic Empty [] : ()
+>   %61 = Store [$2] %59 : ()
+>   %62 = Block - : ()
+>   %63 = If %32 [%62 -] : ()
+>   %64 = Block - : ()
+>   %65 = Read copy [$8] : usize
+>   %66 = Store [$10] %65 : ()
+>   %67 = Read copy [$2 .buffer .ptr] : Ptr[string]
+>   %68 = Read copy [$10] : usize
+>   %69 = Call std/rt.memory/impl[T] Ptr[T].offset[string] (%67, %68) : Ptr[string]
+>   %70 = Break L1 %69 : never
+>   %71 = Block - : Ptr[string]
+>   %72 = Scope %71 [] : Ptr[string]
+>   %73 = Read copy [$5] : string
+>   %74 = Retain %73 Value #0 : ()
+>   %75 = Store [ptr %72] %73 : ()
+>   %76 = Release %75 Operation #3 : ()
+>   %77 = Read copy [$8] : usize
+>   %78 = Prim Add [%77 1:usize] : usize
+>   %79 = Store [$2 .len] %78 : ()
+>   %80 = Break L5 - : never
+>   %81 = Block - : ()
+>   %82 = Scope %81 [] : ()
     out
->   %43 = Read move [$1] : List[string]
->   %44 = Intrinsic Empty [] : ()
->   summary kept [] borrows [$0]
+>   %101 = Read move [$2] : List[string]
+>   %102 = Intrinsic Empty [] : ()
+>   exit sub 0 drops [$0]
+>   storage sub 0: $3 slot, $17 slot
+>   summary kept [$0] writes

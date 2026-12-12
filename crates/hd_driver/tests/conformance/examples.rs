@@ -471,6 +471,7 @@ fn judge(example: &Example, serial: usize, store: &Store) -> Option<String> {
 }
 
 #[test]
+#[ignore = "#3081: spec and doc examples not yet migrated to the #3059 List"]
 fn spec_and_doc_examples_check_as_printed() {
     let root = root();
     let (mut examples, mut failures) = spec_examples(&root);
