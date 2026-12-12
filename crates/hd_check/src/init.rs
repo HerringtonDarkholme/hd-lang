@@ -1659,10 +1659,22 @@ impl Ck<'_, '_> {
             }
             return;
         }
-        // An impl of another module has no body here. It reaches this
-        // module only through the types it is generic over.
-        if row.module != OWN_TABLE && table.plan[at].is_empty() {
-            return;
+        // An impl of another module has no body here, but a module cycle
+        // orders its statements through every module's bodies
+        // (`module.init.cycle.dependency`): its methods are calls, as a
+        // list literal's builder calls `FromListLiteral`'s. Beyond that,
+        // it reaches this module only through the types it is generic over.
+        if row.module != OWN_TABLE {
+            if let Some(ItemData::Impl { methods, .. }) =
+                cx.lookup.item(table.def[at]).map(|i| &i.data)
+            {
+                for m in methods {
+                    self.fact_call(m.1);
+                }
+            }
+            if table.plan[at].is_empty() {
+                return;
+            }
         }
         self.fact_dispatch(trait_);
         for step in &table.plan[at] {
