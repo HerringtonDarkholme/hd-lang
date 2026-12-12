@@ -6,7 +6,7 @@
 pub fn main() -> void $ Console:
     let none: i32? = .None
     x := 7
-    entries := {"a": x, "b": none}
+    entries := { "a": x, "b": none }
     let typed: Map[string, i32?] = entries
     println("${typed.len()} ${typed["a"] == .Some(7)} ${typed["b"].is_none()}")
     xs := [1, 2]
