@@ -8,68 +8,73 @@
 # own count for the first two, and the store reads the place again.
 fn put(mut m: Map[string, List[i64]], k: string, n: i64) -> Map[string, List[i64]]:
 > app/main/put
->   local $0 m: Map[string, List[i64]] [param read]
+>   local $0 m: Map[string, List[i64]] [param read assigned captured captured-assigned]
 >   local $1 k: string [param read]
 >   local $2 n: i64 [param read]
->   %0 = Retain %29 Entry local $0 #0 : ()
+>   local $4 $ref: List[i64] [read assigned captured captured-assigned]
+>   %1 = Retain %34 Entry local $1 #0 : ()
     m[k] = []
->   %1 = Read borrow [$1] : string
->   %2 = NewList - [] : List[i64]
->   %3 = IsUnique [$0] : ()
->   %4 = Read borrow [$0] : Map[string, List[i64]]
->   %5 = Intrinsic MapSet [%4 %1 %2] : ()
->   %6 = Retain %5 Operation operand 1 #0 : ()
->   %24 = Intrinsic ParamOwned [1:i32] : bool
->   %25 = Drop [$1] : ()
->   %26 = Block - : ()
->   %27 = If %24 [%26 -] : ()
->   %28 = Release %29 Exit local $1 #2 : ()
->   %29 = Block %22 : Map[string, List[i64]]
+>   %0 = FlagSet [$0] #6 : ()
+>   %2 = Box #0 #0 : ()
+>   %3 = Ref mut local frame [$0] : &mut Map[string, List[i64]]
+>   %4 = Read copy [$1] : string
+>   %5 = Retain %4 Value #0 : ()
+>   %6 = Call std/iter/FromListLiteral.literal_with_capacity for List[i64] [i64] via Impl (0:usize) : List[i64]
+>   %7 = Call std/ops/IndexSet.index_set for Map[string, List[i64]] [string, List[i64]] via Impl (%3, %4, %6) : ()
+>   %8 = LoanEnd [%3] : ()
+>   %13 = Box #4 #0 : ()
+>   %34 = Block %32 : Map[string, List[i64]]
     m[k] = [n]
->   %7 = Read borrow [$1] : string
->   %8 = Read copy [$2] : i64
->   %9 = NewList - [%8] : List[i64]
->   %10 = IsUnique [$0] : ()
->   %11 = Read borrow [$0] : Map[string, List[i64]]
->   %12 = Intrinsic MapSet [%11 %7 %9] : ()
->   %13 = Retain %12 Operation operand 1 #0 : ()
+>   %9 = Ref mut local frame [$0] : &mut Map[string, List[i64]]
+>   %10 = Read copy [$1] : string
+>   %11 = Retain %10 Value #0 : ()
+>   %12 = Call std/iter/FromListLiteral.literal_with_capacity for List[i64] [i64] via Impl (1:usize) : List[i64]
+>   %14 = Store [$4] %12 : ()
+>   %15 = FlagSet [$4] #5 : ()
+>   %16 = Read copy [$2] : i64
+>   %17 = Ref mut local frame [$4] : &mut List[i64]
+>   %18 = Call std/iter/FromListLiteral.literal_push for List[i64] [i64] via Impl (%17, %16) : ()
+>   %19 = LoanEnd [%17] : ()
+>   %20 = FlagClear [$4] #5 : ()
+>   %21 = Read move [$4] : List[i64]
+>   %22 = Intrinsic Empty [] : ()
+>   %23 = Call std/ops/IndexSet.index_set for Map[string, List[i64]] [string, List[i64]] via Impl (%9, %10, %21) : ()
+>   %24 = LoanEnd [%9] : ()
     _ := m.remove(k)
->   %14 = Read borrow [$1] : string
->   %15 = IsUnique [$0] : ()
->   %16 = Read borrow [$0] : Map[string, List[i64]]
->   %17 = Intrinsic MapRemove [%16 %14] : List[i64]?
->   %18 = Retain %17 Operation operand 0 #0 : ()
->   %19 = Release %17 Operation operand 0 #2 : ()
->   %20 = Release %17 Operation operand 1 #2 : ()
->   %21 = Drop [%17] : ()
+>   %25 = Ref mut local frame [$0] : &mut Map[string, List[i64]]
+>   %26 = Read move [$1] : string
+>   %27 = Intrinsic Empty [] : ()
+>   %28 = Call std/collections.map/impl[K < Copy & Eq & Hash, V] Map[K, V].remove[string, List[i64]] (%25, %26) : List[i64]?
+>   %29 = Drop [%28] : ()
+>   %30 = LoanEnd [%25] : ()
     m
->   %22 = Read move [$0] : Map[string, List[i64]]
->   %23 = Intrinsic Empty [] : ()
->   exit sub 0 drops [$0]
+>   %31 = FlagClear [$0] #6 : ()
+>   %32 = Read move [$0] : Map[string, List[i64]]
+>   %33 = Intrinsic Empty [] : ()
+>   exit sub 0 drops [$0 $1]
+>   storage sub 0: $0 slot, $4 slot
 
 fn tally(mut counts: Map[string, i64], k: string) -> Map[string, i64]:
 > app/main/tally
->   local $0 counts: Map[string, i64] [param read]
+>   local $0 counts: Map[string, i64] [param read assigned captured captured-assigned]
 >   local $1 k: string [param read]
->   %0 = Retain %18 Entry local $0 #0 : ()
+>   %1 = Retain %15 Entry local $1 #0 : ()
     counts[k] += 1
->   %1 = Read borrow [$0] : Map[string, i64]
->   %2 = Read borrow [$1] : string
->   %3 = Intrinsic MapEntry [%1 %2] : usize
->   %4 = Read copy [%1 [%3]] : i64
->   %5 = Drop [%1] : ()
->   %6 = Prim Add [%4 1:i64] : i64
->   %7 = IsUnique [$0] : ()
->   %8 = Read borrow [$0] : Map[string, i64]
->   %9 = Intrinsic MapSet [%8 %2 %6] : ()
->   %10 = Retain %9 Operation operand 1 #0 : ()
->   %13 = Intrinsic ParamOwned [1:i32] : bool
->   %14 = Drop [$1] : ()
->   %15 = Block - : ()
->   %16 = If %13 [%15 -] : ()
->   %17 = Release %18 Exit local $1 #2 : ()
->   %18 = Block %11 : Map[string, i64]
+>   %0 = FlagSet [$0] #2 : ()
+>   %2 = Box #0 #0 : ()
+>   %3 = Ref mut local frame [$0] : &mut Map[string, i64]
+>   %4 = Read move [$1] : string
+>   %5 = Intrinsic Empty [] : ()
+>   %6 = Call std/ops/IndexMut.index_mut for Map[string, i64] [string] via Impl (%3, %4) : &mut i64
+>   %7 = LoanEnd [%3] : ()
+>   %8 = Read copy [*%6] : i64
+>   %9 = Prim Add [%8 1:i64] : i64
+>   %10 = Store [*%6] %9 : ()
+>   %11 = Drop [%6] : ()
+>   %15 = Block %13 : Map[string, i64]
     counts
->   %11 = Read move [$0] : Map[string, i64]
->   %12 = Intrinsic Empty [] : ()
->   exit sub 0 drops [$0]
+>   %12 = FlagClear [$0] #2 : ()
+>   %13 = Read move [$0] : Map[string, i64]
+>   %14 = Intrinsic Empty [] : ()
+>   exit sub 0 drops [$0 $1]
+>   storage sub 0: $0 slot

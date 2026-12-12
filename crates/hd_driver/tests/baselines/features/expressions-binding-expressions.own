@@ -62,18 +62,22 @@ fn bind_param(xs: List[string]) -> usize:
     if (ys := xs).len() > 0: ys.len() else: 0
 > app/main/bind_param
 >   local $0 xs: List[string] [param read]
->   %0 = Read borrow [$0] : List[string]
->   %1 = Intrinsic ListLen [%0] : usize
->   %2 = Prim Gt [%1 0:usize] : bool
->   %3 = Read borrow [$0] : List[string]
->   %4 = Intrinsic ListLen [%3] : usize
->   %5 = Block %4 : usize
->   %6 = Block 0:usize : usize
->   %7 = If %2 [%5 %6] : usize
->   %8 = Intrinsic ParamOwned [0:i32] : bool
->   %9 = Drop [$0] : ()
->   %10 = Block - : ()
->   %11 = If %8 [%10 -] : ()
->   %12 = Release %13 Exit local $0 #2 : ()
->   %13 = Block %7 : usize
->   summary kept [] borrows [$0]
+>   %0 = Read copy [$0 .len] : usize
+>   %1 = Break L1 %0 : never
+>   %2 = Block - : usize
+>   %3 = Scope %2 [] : usize
+>   %4 = Prim Gt [%3 0:usize] : bool
+>   %5 = Read copy [$0 .len] : usize
+>   %6 = Break L0 %5 : never
+>   %7 = Block - : usize
+>   %8 = Scope %7 [] : usize
+>   %9 = Block %8 : usize
+>   %10 = Block 0:usize : usize
+>   %11 = If %4 [%9 %10] : usize
+>   %12 = Intrinsic ParamOwned [0:i32] : bool
+>   %13 = Drop [$0] : ()
+>   %14 = Block - : ()
+>   %15 = If %12 [%14 -] : ()
+>   %16 = Release %17 Exit local $0 #2 : ()
+>   %17 = Block %11 : usize
+>   summary kept [$0]

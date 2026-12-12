@@ -2,11 +2,11 @@
 (module
   (import "fixture" "heap" (memory $heap 1))
   (func $total (param $bag i32) (result i64) (local $s i64) (local $t1 i32) (local $t0 i32)
-    ;; 12 |     let mut s: i64 = bag.label
+    ;; 11 |     let mut s: i64 = bag.label
     local.get $bag
     i64.load $heap
     local.set $s
-    ;; 13 |     for i in 0..bag.items.len():
+    ;; 12 |     for i in 0..bag.items.len():
     local.get $bag
     i32.load $heap offset=16
     local.set $t0
@@ -20,27 +20,27 @@
         i32.lt_u
         i32.eqz
         br_if 1
-    ;; 14 |         s += bag.items[i]
+    ;; 13 |         s += bag.items[i]
         local.get $s
         local.get $bag
-    ;; 13 |     for i in 0..bag.items.len():
+    ;; 12 |     for i in 0..bag.items.len():
         local.get $t1
         local.get $t1
         i32.const 1
         i32.add
         local.set $t1
-    ;; 14 |         s += bag.items[i]
+    ;; 13 |         s += bag.items[i]
         i32.const 8
         i32.mul
         i32.add
         i64.load $heap
         i64.add
         local.set $s
-    ;; 13 |     for i in 0..bag.items.len():
+    ;; 12 |     for i in 0..bag.items.len():
         br 0
       end
     end
-    ;; 15 |     s
+    ;; 14 |     s
     local.get $s
   )
 )

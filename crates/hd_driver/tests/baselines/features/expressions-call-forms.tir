@@ -21,9 +21,9 @@ fn join2(first: string, second: string) -> usize:
 fn count(values...: List[string]) -> usize:
     values.len()
 > app/main/count
->   local $0 values: List[string] [param read]
->   %0 = Read [$0] : List[string]
->   %1 = Intrinsic ListLen [%0] : usize
+>   local $0 values: List[string] [param read captured]
+>   %0 = Ref local [$0] : &List[string]
+>   %1 = Call std/collections.list/impl[T] List[T].len[string] (%0) : usize
 >   %2 = Block %1 : usize
 
 fn named(a: string, b: string) -> usize:
@@ -68,8 +68,15 @@ fn collect(a: string, b: string) -> usize:
 > app/main/collect
 >   local $0 a: string [param read]
 >   local $1 b: string [param read]
+>   local $2 $ref: List[string] [read assigned captured captured-assigned]
 >   %0 = Read [$0] : string
 >   %1 = Read [$1] : string
->   %2 = NewList - [%0 %1] : List[string]
->   %3 = Call app/main/count[] (%2) : usize
->   %4 = Block %3 : usize
+>   %2 = Call std/iter/FromListLiteral.literal_with_capacity for List[string] [string] via Impl (2:usize) : List[string]
+>   %3 = Store [$2] %2 : ()
+>   %4 = Ref mut local [$2] : &mut List[string]
+>   %5 = Call std/iter/FromListLiteral.literal_push for List[string] [string] via Impl (%4, %0) : ()
+>   %6 = Ref mut local [$2] : &mut List[string]
+>   %7 = Call std/iter/FromListLiteral.literal_push for List[string] [string] via Impl (%6, %1) : ()
+>   %8 = Read [$2] : List[string]
+>   %9 = Call app/main/count[] (%8) : usize
+>   %10 = Block %9 : usize

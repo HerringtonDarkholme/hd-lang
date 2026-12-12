@@ -70,21 +70,31 @@ fn temp_receiver(s: string) -> usize:
 fn element_receiver(xs: &mut List[Vec2], i: usize) -> void:
     xs[i].shift(1)
 > app/main/element_receiver
+>   local $0 xs: &mut List[Vec2] [param read]
 >   local $1 i: usize [param read]
->   %0 = Read [$1] : usize
->   %1 = Ref mut local [*$0 [%0]] : &mut Vec2
->   %2 = Call app/main/impl Vec2.shift[] (%1, 1:i64) : ()
->   %3 = Block - : ()
+>   %0 = Read [$0] : &mut List[Vec2]
+>   %1 = Read [$1] : usize
+>   %2 = Call std/ops/IndexMut.index_mut for List[Vec2] [usize] via Impl (%0, %1) : &mut Vec2
+>   %3 = Ref mut local [*%2] : &mut Vec2
+>   %4 = LoanBegin %3 #0 : ()
+>   %5 = LoanBegin %3 #2 : ()
+>   %6 = Call app/main/impl Vec2.shift[] (%3, 1:i64) : ()
+>   %7 = LoanClose %4 : ()
+>   %8 = Block - : ()
 
 fn element_read(xs: List[Vec2], i: usize) -> usize:
     xs[i].label_len()
 > app/main/element_read
->   local $0 xs: List[Vec2] [param read]
+>   local $0 xs: List[Vec2] [param read captured]
 >   local $1 i: usize [param read]
->   %0 = Read [$1] : usize
->   %1 = Ref local [$0 [%0]] : &Vec2
->   %2 = Call app/main/impl Vec2.label_len[] (%1) : usize
->   %3 = Block %2 : usize
+>   %0 = Ref local [$0] : &List[Vec2]
+>   %1 = Read [$1] : usize
+>   %2 = Call std/ops/Index.index for List[Vec2] [usize] via Impl (%0, %1) : &Vec2
+>   %3 = Ref local [*%2] : &Vec2
+>   %4 = LoanBegin %3 #0 : ()
+>   %5 = Call app/main/impl Vec2.label_len[] (%3) : usize
+>   %6 = LoanClose %4 : ()
+>   %7 = Block %5 : usize
 
 fn place_receiver(s: string) -> i64:
     let mut p = make(s)

@@ -3,7 +3,7 @@
   (import "fixture" "heap" (memory $heap 1))
   (import "fixture" "table0" (table $table0 2 funcref))
   (func $clear (param $a i32) (param $b i32) (param $c i32) (param $d i32) (param $e i32) (param $f i32) (param $g i32) (param $h i32) (param $k i32) (param $n i32) (local $t0 i32) (local $i i32) (local $key i32)
-    ;; 21 |     for i in 0..n:
+    ;; 20 |     for i in 0..n:
     block
       loop
         local.get $t0
@@ -17,16 +17,16 @@
         i32.const 1
         i32.add
         local.set $t0
-    ;; 22 |         a[i] = 0
+    ;; 21 |         a[i] = 0
         local.tee $key
         local.get $a
         i32.load $heap offset=8
         i32.ge_u
         if
-          i32.const 159 ;; &"index-out-of-bounds"
+          i32.const 239 ;; &"index-out-of-bounds"
           i32.const 19
-          i32.const 178 ;; &"uniq list index out of bounds"
-          i32.const 29
+          i32.const 258 ;; &"list index out of bounds"
+          i32.const 24
           i32.const 0
           call_indirect $table0 (param i32 i32 i32 i32)
           unreachable
@@ -37,16 +37,16 @@
         i32.add
         i32.const 0
         i32.store8 $heap
-    ;; 23 |         b[i] = 0
+    ;; 22 |         b[i] = 0
         local.get $i
         local.get $b
         i32.load $heap offset=8
         i32.ge_u
         if
-          i32.const 159 ;; &"index-out-of-bounds"
+          i32.const 239 ;; &"index-out-of-bounds"
           i32.const 19
-          i32.const 178 ;; &"uniq list index out of bounds"
-          i32.const 29
+          i32.const 258 ;; &"list index out of bounds"
+          i32.const 24
           i32.const 0
           call_indirect $table0 (param i32 i32 i32 i32)
           unreachable
@@ -57,16 +57,16 @@
         i32.add
         i32.const 0
         i32.store8 $heap
-    ;; 24 |         c[i] = 0
+    ;; 23 |         c[i] = 0
         local.get $i
         local.get $c
         i32.load $heap offset=8
         i32.ge_u
         if
-          i32.const 159 ;; &"index-out-of-bounds"
+          i32.const 239 ;; &"index-out-of-bounds"
           i32.const 19
-          i32.const 178 ;; &"uniq list index out of bounds"
-          i32.const 29
+          i32.const 258 ;; &"list index out of bounds"
+          i32.const 24
           i32.const 0
           call_indirect $table0 (param i32 i32 i32 i32)
           unreachable
@@ -77,16 +77,16 @@
         i32.add
         i32.const 0
         i32.store8 $heap
-    ;; 25 |         d[i] = 0
+    ;; 24 |         d[i] = 0
         local.get $i
         local.get $d
         i32.load $heap offset=8
         i32.ge_u
         if
-          i32.const 159 ;; &"index-out-of-bounds"
+          i32.const 239 ;; &"index-out-of-bounds"
           i32.const 19
-          i32.const 178 ;; &"uniq list index out of bounds"
-          i32.const 29
+          i32.const 258 ;; &"list index out of bounds"
+          i32.const 24
           i32.const 0
           call_indirect $table0 (param i32 i32 i32 i32)
           unreachable
@@ -97,16 +97,16 @@
         i32.add
         i32.const 0
         i32.store8 $heap
-    ;; 26 |         e[i] = 0
+    ;; 25 |         e[i] = 0
         local.get $i
         local.get $e
         i32.load $heap offset=8
         i32.ge_u
         if
-          i32.const 159 ;; &"index-out-of-bounds"
+          i32.const 239 ;; &"index-out-of-bounds"
           i32.const 19
-          i32.const 178 ;; &"uniq list index out of bounds"
-          i32.const 29
+          i32.const 258 ;; &"list index out of bounds"
+          i32.const 24
           i32.const 0
           call_indirect $table0 (param i32 i32 i32 i32)
           unreachable
@@ -117,16 +117,16 @@
         i32.add
         i32.const 0
         i32.store8 $heap
-    ;; 27 |         f[i] = 0
+    ;; 26 |         f[i] = 0
         local.get $i
         local.get $f
         i32.load $heap offset=8
         i32.ge_u
         if
-          i32.const 159 ;; &"index-out-of-bounds"
+          i32.const 239 ;; &"index-out-of-bounds"
           i32.const 19
-          i32.const 178 ;; &"uniq list index out of bounds"
-          i32.const 29
+          i32.const 258 ;; &"list index out of bounds"
+          i32.const 24
           i32.const 0
           call_indirect $table0 (param i32 i32 i32 i32)
           unreachable
@@ -137,16 +137,16 @@
         i32.add
         i32.const 0
         i32.store8 $heap
-    ;; 28 |         g[i] = 0
+    ;; 27 |         g[i] = 0
         local.get $i
         local.get $g
         i32.load $heap offset=8
         i32.ge_u
         if
-          i32.const 159 ;; &"index-out-of-bounds"
+          i32.const 239 ;; &"index-out-of-bounds"
           i32.const 19
-          i32.const 178 ;; &"uniq list index out of bounds"
-          i32.const 29
+          i32.const 258 ;; &"list index out of bounds"
+          i32.const 24
           i32.const 0
           call_indirect $table0 (param i32 i32 i32 i32)
           unreachable
@@ -157,16 +157,16 @@
         i32.add
         i32.const 0
         i32.store8 $heap
-    ;; 29 |         h[i] = 0
+    ;; 28 |         h[i] = 0
         local.get $i
         local.get $h
         i32.load $heap offset=8
         i32.ge_u
         if
-          i32.const 159 ;; &"index-out-of-bounds"
+          i32.const 239 ;; &"index-out-of-bounds"
           i32.const 19
-          i32.const 178 ;; &"uniq list index out of bounds"
-          i32.const 29
+          i32.const 258 ;; &"list index out of bounds"
+          i32.const 24
           i32.const 0
           call_indirect $table0 (param i32 i32 i32 i32)
           unreachable
@@ -177,16 +177,16 @@
         i32.add
         i32.const 0
         i32.store8 $heap
-    ;; 30 |         k[i] = 0
+    ;; 29 |         k[i] = 0
         local.get $i
         local.get $k
         i32.load $heap offset=8
         i32.ge_u
         if
-          i32.const 159 ;; &"index-out-of-bounds"
+          i32.const 239 ;; &"index-out-of-bounds"
           i32.const 19
-          i32.const 178 ;; &"uniq list index out of bounds"
-          i32.const 29
+          i32.const 258 ;; &"list index out of bounds"
+          i32.const 24
           i32.const 0
           call_indirect $table0 (param i32 i32 i32 i32)
           unreachable
@@ -197,7 +197,7 @@
         i32.add
         i32.const 0
         i32.store8 $heap
-    ;; 21 |     for i in 0..n:
+    ;; 20 |     for i in 0..n:
         br 0
       end
     end

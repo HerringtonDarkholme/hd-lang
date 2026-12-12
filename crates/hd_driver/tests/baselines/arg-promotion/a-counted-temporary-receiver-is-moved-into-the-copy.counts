@@ -45,5 +45,3 @@ impl Nums:
 
 fn nums(n: i64) -> usize:
     Nums { xs: [n, n] }.count()
-> app/main/nums
->   release app.main.Nums (last use)

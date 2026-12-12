@@ -34,7 +34,7 @@
     i64.store $heap offset=16
     local.get $t0
     ;; 20 |     user := User { name: "ada", age: 36 }
-    i32.const 311 ;; &"ada"
+    i32.const 391 ;; &"ada"
     ;; 19 |     let mut seen = +0
     i32.store $heap offset=24
     ;; 20 |     user := User { name: "ada", age: 36 }

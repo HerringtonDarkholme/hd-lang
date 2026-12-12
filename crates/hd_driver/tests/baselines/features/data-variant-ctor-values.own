@@ -16,148 +16,142 @@ fn wrap_all(errors: List[FsError]) -> List[SyncError]:
     [for e in errors => SyncError.Fs(e)]
 > app/main/wrap_all
 >   local $0 errors: List[FsError] [param read]
->   local $1 $acc: List[SyncError] [assigned]
->   local $3 $len: usize [assigned]
->   local $4 $pos: usize [assigned]
->   local $5 $end: usize [assigned]
->   local $6 e: FsError [read assigned]
->   %0 = NewList - [] : List[SyncError]
->   %1 = Store [$1] %0 : ()
->   %2 = Read borrow [$0] : List[FsError]
->   %3 = Intrinsic ListLen [%2] : usize
->   %4 = Store [$3] %3 : ()
->   %5 = Read copy [$3] : usize
->   %6 = IsUnique fresh [$1] : ()
->   %7 = Read borrow [$1] : List[SyncError]
->   %8 = Intrinsic ListReserve [%7 %5] : ()
->   %9 = Read copy [$3] : usize
->   %10 = Store [$5] %9 : ()
->   %11 = Store [$4] 0:usize : ()
->   %12 = Read copy [$4] : usize
->   %13 = Read copy [$5] : usize
->   %14 = Prim Lt [%12 %13] : bool
->   %15 = Read copy [$4] : usize
->   %16 = Read borrow [$0 [%15]] : FsError
->   %17 = Read copy [$4] : usize
->   %18 = Prim Add [%17 1:usize] : usize
->   %19 = Store [$4] %18 : ()
->   %20 = Read copy [$6] : FsError
->   %21 = Retain %20 Value #0 : ()
->   %22 = NewVariant #0 [%20] : SyncError
->   %23 = IsUnique fresh [$1] : ()
->   %24 = Read borrow [$1] : List[SyncError]
->   %25 = Intrinsic ListPush [%24 %22] : ()
->   %26 = Block - : ()
->   %27 = Read borrow [%16] : FsError
->   %28 = Store [$6] %27 : ()
->   %30 = Block - : never
->   %31 = Match %16 [%30 %26] : ()
->   %32 = Block - : ()
->   %33 = Break L0 - : never
->   %34 = Block - : ()
->   %35 = If %14 [%32 %34] : ()
->   %36 = Block - : ()
->   %37 = Loop %36 - : ()
->   %38 = Read move [$1] : List[SyncError]
->   %39 = Intrinsic Empty [] : ()
->   %40 = Intrinsic ParamOwned [0:i32] : bool
->   %41 = Drop [$0] : ()
->   %42 = Block - : ()
->   %43 = If %40 [%42 -] : ()
->   %44 = Release %45 Exit local $0 #2 : ()
->   %45 = Block %38 : List[SyncError]
->   summary kept [] borrows [$0]
->   loop %37 keeps len [$0] (-..-)
+>   local $1 $ref: List[SyncError] [read assigned captured captured-assigned]
+>   local $2 $ref: ListIntoIter[FsError] [read assigned captured captured-assigned]
+>   local $3 $iter: &mut ListIntoIter[FsError] [assigned]
+>   local $4 e: FsError [read assigned]
+>   local $7 capacity: usize [read]
+>   %0 = Store [$7] 0:usize : ()
+>   %1 = Read copy [$7] : usize
+>   %2 = Call std/collections.list/impl[T] List[T].with_capacity[SyncError] (%1) : List[SyncError]
+>   %3 = Break L2 %2 : never
+>   %4 = Block - : List[SyncError]
+>   %5 = Scope %4 [] : List[SyncError]
+>   %6 = Box #1 #0 : ()
+>   %7 = Store [$1] %5 : ()
+>   %8 = FlagSet [$1] #8 : ()
+>   %9 = Read copy [$0 .len] : usize
+>   %10 = Read move [$0 .buffer] : Buffer[FsError]
+>   %11 = Intrinsic Empty [] : ()
+>   %12 = NewStruct [%10 0:usize %9] : ListIntoIter[FsError]
+>   %13 = Break L1 %12 : never
+>   %14 = Block - : ListIntoIter[FsError]
+>   %15 = Scope %14 [] : ListIntoIter[FsError]
+>   %16 = Box #2 #0 : ()
+>   %17 = Store [$2] %15 : ()
+>   %18 = Ref mut local frame [$2] : &mut ListIntoIter[FsError]
+>   %19 = Store [$3] %18 : ()
+>   %20 = Read borrow [$3] : &mut ListIntoIter[FsError]
+>   %21 = Call std/iter/Iterator.next for ListIntoIter[FsError] [FsError] via Impl (%20) : FsError?
+>   %22 = Read move [$4] : FsError
+>   %23 = Intrinsic Empty [] : ()
+>   %24 = NewVariant #0 [%22] : SyncError
+>   %25 = Ref mut local frame [$1] : &mut List[SyncError]
+>   %26 = Call std/iter/FromListLiteral.literal_push for List[SyncError] [SyncError] via Impl (%25, %24) : ()
+>   %27 = LoanEnd [%25] : ()
+>   %28 = Block - : ()
+>   %29 = Break L0 - : never
+>   %30 = Block - : ()
+>   %31 = Read move [%21 as #1 .0] : FsError
+>   %32 = Intrinsic Empty [] : ()
+>   %33 = Store [$4] %31 : ()
+>   %39 = Block - : never
+>   %40 = Match %21 [%39 %28 %30] : ()
+>   %41 = Block - : ()
+>   %42 = Loop %41 - : ()
+>   %43 = LoanEnd [$3] : ()
+>   %44 = Drop [$2] : ()
+>   %45 = FlagClear [$1] #8 : ()
+>   %46 = Read move [$1] : List[SyncError]
+>   %47 = Intrinsic Empty [] : ()
+>   %48 = Block %46 : List[SyncError]
+>   exit sub 0 drops [$0]
+>   storage sub 0: $1 slot, $2 slot
+>   summary kept [$0] writes
 
 fn wrap_with(errors: List[FsError], wrap: fn(FsError) -> SyncError) -> List[SyncError]:
     [for e in errors => wrap(e)]
 > app/main/wrap_with
 >   local $0 errors: List[FsError] [param read]
 >   local $1 wrap: fn(FsError) -> SyncError [param read]
->   local $2 $acc: List[SyncError] [assigned]
->   local $4 $len: usize [assigned]
->   local $5 $pos: usize [assigned]
->   local $6 $end: usize [assigned]
->   local $7 e: FsError [read assigned]
->   %0 = NewList - [] : List[SyncError]
->   %1 = Store [$2] %0 : ()
->   %2 = Read borrow [$0] : List[FsError]
->   %3 = Intrinsic ListLen [%2] : usize
->   %4 = Store [$4] %3 : ()
->   %5 = Read copy [$4] : usize
->   %6 = IsUnique fresh [$2] : ()
->   %7 = Read borrow [$2] : List[SyncError]
->   %8 = Intrinsic ListReserve [%7 %5] : ()
->   %9 = Read copy [$4] : usize
->   %10 = Store [$6] %9 : ()
->   %11 = Store [$5] 0:usize : ()
->   %12 = Read copy [$5] : usize
->   %13 = Read copy [$6] : usize
->   %14 = Prim Lt [%12 %13] : bool
->   %15 = Read copy [$5] : usize
->   %16 = Read borrow [$0 [%15]] : FsError
->   %17 = Read copy [$5] : usize
->   %18 = Prim Add [%17 1:usize] : usize
->   %19 = Store [$5] %18 : ()
->   %20 = Read borrow [$1] : fn(FsError) -> SyncError
->   %21 = Read copy [$7] : FsError
->   %22 = Retain %21 Value #0 : ()
->   %23 = CallValue %20 [%21] : SyncError
->   %24 = Drop [%21] : ()
->   %25 = IsUnique fresh [$2] : ()
->   %26 = Read borrow [$2] : List[SyncError]
->   %27 = Intrinsic ListPush [%26 %23] : ()
+>   local $2 $ref: List[SyncError] [read assigned captured captured-assigned]
+>   local $3 $ref: ListIntoIter[FsError] [read assigned captured captured-assigned]
+>   local $4 $iter: &mut ListIntoIter[FsError] [assigned]
+>   local $5 e: FsError [read assigned]
+>   local $8 capacity: usize [read]
+>   %0 = Store [$8] 0:usize : ()
+>   %1 = Read copy [$8] : usize
+>   %2 = Call std/collections.list/impl[T] List[T].with_capacity[SyncError] (%1) : List[SyncError]
+>   %3 = Break L2 %2 : never
+>   %4 = Block - : List[SyncError]
+>   %5 = Scope %4 [] : List[SyncError]
+>   %6 = Box #2 #0 : ()
+>   %7 = Store [$2] %5 : ()
+>   %8 = FlagSet [$2] #9 : ()
+>   %9 = Read copy [$0 .len] : usize
+>   %10 = Read move [$0 .buffer] : Buffer[FsError]
+>   %11 = Intrinsic Empty [] : ()
+>   %12 = NewStruct [%10 0:usize %9] : ListIntoIter[FsError]
+>   %13 = Break L1 %12 : never
+>   %14 = Block - : ListIntoIter[FsError]
+>   %15 = Scope %14 [] : ListIntoIter[FsError]
+>   %16 = Box #3 #0 : ()
+>   %17 = Store [$3] %15 : ()
+>   %18 = Ref mut local frame [$3] : &mut ListIntoIter[FsError]
+>   %19 = Store [$4] %18 : ()
+>   %20 = Read borrow [$4] : &mut ListIntoIter[FsError]
+>   %21 = Call std/iter/Iterator.next for ListIntoIter[FsError] [FsError] via Impl (%20) : FsError?
+>   %22 = Read borrow [$1] : fn(FsError) -> SyncError
+>   %23 = Read borrow [$5] : FsError
+>   %24 = CallValue %22 [%23] : SyncError
+>   %25 = Ref mut local frame [$2] : &mut List[SyncError]
+>   %26 = Call std/iter/FromListLiteral.literal_push for List[SyncError] [SyncError] via Impl (%25, %24) : ()
+>   %27 = LoanEnd [%25] : ()
 >   %28 = Block - : ()
->   %29 = Read borrow [%16] : FsError
->   %30 = Store [$7] %29 : ()
->   %32 = Block - : never
->   %33 = Match %16 [%32 %28] : ()
->   %34 = Block - : ()
->   %35 = Break L0 - : never
->   %36 = Block - : ()
->   %37 = If %14 [%34 %36] : ()
->   %38 = Block - : ()
->   %39 = Loop %38 - : ()
->   %40 = Read move [$2] : List[SyncError]
->   %41 = Intrinsic Empty [] : ()
->   %42 = Intrinsic ParamOwned [0:i32] : bool
->   %43 = Drop [$0] : ()
->   %44 = Block - : ()
->   %45 = If %42 [%44 -] : ()
->   %46 = Release %52 Exit local $0 #2 : ()
->   %47 = Intrinsic ParamOwned [1:i32] : bool
->   %48 = Drop [$1] : ()
->   %49 = Block - : ()
->   %50 = If %47 [%49 -] : ()
->   %51 = Release %52 Exit local $1 #2 : ()
->   %52 = Block %40 : List[SyncError]
->   summary kept [] borrows [$0 $1] writes
->   loop %39 keeps len [$0] (-..-)
+>   %29 = Break L0 - : never
+>   %30 = Block - : ()
+>   %31 = Read borrow [%21 as #1 .0] : FsError
+>   %32 = Store [$5] %31 : ()
+>   %38 = Block - : never
+>   %39 = Match %21 [%38 %28 %30] : ()
+>   %40 = Drop [%21] : ()
+>   %41 = Block - : ()
+>   %42 = Loop %41 - : ()
+>   %43 = LoanEnd [$4] : ()
+>   %44 = Drop [$3] : ()
+>   %45 = FlagClear [$2] #9 : ()
+>   %46 = Read move [$2] : List[SyncError]
+>   %47 = Intrinsic Empty [] : ()
+>   %48 = Intrinsic ParamOwned [1:i32] : bool
+>   %49 = Drop [$1] : ()
+>   %50 = Block - : ()
+>   %51 = If %48 [%50 -] : ()
+>   %52 = Release %53 Exit local $1 #2 : ()
+>   %53 = Block %46 : List[SyncError]
+>   exit sub 0 drops [$0]
+>   storage sub 0: $2 slot, $3 slot
+>   summary kept [$0] borrows [$1] writes
 
 fn as_value(errors: List[FsError]) -> List[SyncError]:
     wrap_with(errors, SyncError.Fs)
 > app/main/as_value
 >   local $0 errors: List[FsError] [param read]
 >   local $1 $0: FsError [param]
->   %0 = Read borrow [$0] : List[FsError]
->   %1 = Retain %5 Entry local $1 #0 : ()
->   %2 = Read move [$1] : FsError
->   %3 = Intrinsic Empty [] : ()
->   %4 = NewVariant #0 [%2] : SyncError
->   %5 = Block %4 : SyncError
->   %6 = Closure #1 : fn(FsError) -> SyncError
->   %7 = Call app/main/wrap_with[] (%0, %6) : List[SyncError]
->   %8 = Retain %7 Operation operand 0 #0 : ()
->   %9 = Retain %7 Operation operand 1 #0 : ()
->   %10 = Drop [%6] : ()
->   %11 = Intrinsic ParamOwned [0:i32] : bool
->   %12 = Drop [$0] : ()
->   %13 = Block - : ()
->   %14 = If %11 [%13 -] : ()
->   %15 = Release %16 Exit local $0 #2 : ()
->   %16 = Block %7 : List[SyncError]
+>   %0 = Read move [$0] : List[FsError]
+>   %1 = Intrinsic Empty [] : ()
+>   %2 = Retain %6 Entry local $1 #0 : ()
+>   %3 = Read move [$1] : FsError
+>   %4 = Intrinsic Empty [] : ()
+>   %5 = NewVariant #0 [%3] : SyncError
+>   %6 = Block %5 : SyncError
+>   %7 = Closure #1 : fn(FsError) -> SyncError
+>   %8 = Call app/main/wrap_with[] (%0, %7) : List[SyncError]
+>   %9 = Retain %8 Operation operand 1 #0 : ()
+>   %10 = Drop [%7] : ()
+>   %11 = Block %8 : List[SyncError]
+>   exit sub 0 drops [$0]
 >   exit sub 1 drops [$1]
->   summary kept [] borrows [$0] writes
+>   summary kept [$0] writes
 
 fn named(p: string) -> SyncError:
 > app/main/named

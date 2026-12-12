@@ -43,4 +43,4 @@ fn make() -> (fn!(string) -> usize $ Clock):
 >   storage sub 1: $0 cell
 >   summary kept [] writes
 >   cancel %13 releases [%2147483648 %4294967295]
->   cancel %19 releases [%16 %25]
+>   cancel %19 releases [%4 %25]

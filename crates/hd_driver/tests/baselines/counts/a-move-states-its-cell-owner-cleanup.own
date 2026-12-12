@@ -54,7 +54,7 @@ fn take![T < 'static](value: T) -> T $ Clock:
 >   exit sub 0 drops [$0]
 >   storage sub 0: $0 cell
 >   cancel %17 releases [%2147483648 %4294967295]
->   cancel %23 releases [%16 %27]
+>   cancel %23 releases [%4 %27]
 
 @cold
 > std/rt_tests.stage_case/stack

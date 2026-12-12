@@ -3,8 +3,8 @@
   (import "fixture" "rt:leb_put" (func $rt:leb_put (param i32 i64) (result i32)))
   (import "fixture" "rt:leb_get" (func $rt:leb_get (param i32) (result i64 i32)))
   (import "fixture" "rt:panic" (func $rt:panic))
-  (import "fixture" "heap" (memory $heap 1))
-  (import "fixture" "table0" (table $table0 3 funcref))
+  (import "fixture" "heap" (memory $heap 129))
+  (import "fixture" "table0" (table $table0 10 funcref))
   (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $t1 i32) (local $t0 i32)
     ;; 12 |     _ := $.use(Vault).keep('A')
     block

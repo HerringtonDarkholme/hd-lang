@@ -3,21 +3,10 @@
   (import "fixture" "free_block" (func $free_block (param i32)))
   (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "release_value[std.sync.Arc[i64]]" (func $"release_value[std.sync.Arc[i64]]" (param i32)))
-  (import "fixture" "std/sync/WEAK" (global $std/sync/WEAK (mut i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (func $"impl[T < ?Copy] Clone for Arc[T].clone[i64]" (param $t0 i32) (result i32)
-    ;; (no span)
-    local.get $t0
-    i32.load $heap
-    i32.const 1
-    i32.atomic.rmw.add
-    drop
-    local.get $t0
-    i32.load $heap
-  )
-  (func $"impl[T < ?Copy] Drop for Arc[T].drop[i64]" (param $t0 i32) (local $t1 i32)
+  (func $"impl[T] Drop for Arc[T].drop[i64]" (param $t0 i32) (local $t1 i32)
     block
     ;; (no span)
       local.get $t0
@@ -37,7 +26,7 @@
       local.set $t0
       block
         local.get $t0
-        global.get $std/sync/WEAK
+        i32.const 4
         i32.add
         i32.const 1
         i32.atomic.rmw.sub
@@ -51,6 +40,16 @@
         br 0
       end
     end
+  )
+  (func $"impl[T] Clone for Arc[T].clone[i64]" (param $t0 i32) (result i32)
+    ;; (no span)
+    local.get $t0
+    i32.load $heap
+    i32.const 1
+    i32.atomic.rmw.add
+    drop
+    local.get $t0
+    i32.load $heap
   )
   (func $clone_count (param $arc i32) (result i32) (local $t0 i32)
     ;; 13 |     copy := arc.clone()
@@ -69,7 +68,7 @@
     local.tee $t0
     global.set $stack
     local.get $arc
-    call $"impl[T < ?Copy] Clone for Arc[T].clone[i64]"
+    call $"impl[T] Clone for Arc[T].clone[i64]"
     local.set $arc
     local.get $t0
     i64.const 0
@@ -87,7 +86,7 @@
     local.get $t0
     i32.const 8
     i32.add
-    call $"impl[T < ?Copy] Arc[T].strong_count[i64]"
+    call $"impl[T] Arc[T].strong_count[i64]"
     ;; 13 |     copy := arc.clone()
     local.get $t0
     i32.const 8
@@ -98,7 +97,7 @@
     i32.add
     global.set $stack
   )
-  (func $"impl[T < ?Copy] Arc[T].strong_count[i64]" (param $t0 i32) (result i32)
+  (func $"impl[T] Arc[T].strong_count[i64]" (param $t0 i32) (result i32)
     ;; (no span)
     local.get $t0
     i32.load $heap

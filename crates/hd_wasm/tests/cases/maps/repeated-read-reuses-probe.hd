@@ -19,7 +19,7 @@ fn wide_key(values: &Map[u64, i64], key: u64) -> i64:
     second := values.get(key).unwrap_or(0)
     first + second
 
-fn counted(values: &Map[string, List[string]], key: string) -> (List[string]?, List[string]?):
+fn counted(values: &Map[string, *List[string]], key: string) -> (*List[string]?, *List[string]?):
     first := values.get(key)
     second := values.get(key)
     (first, second)

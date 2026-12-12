@@ -7,15 +7,15 @@
     block
       loop
         ;; ...
-    ;; 18 |         total += items[key]
+    ;; 17 |         total += items[key]
         local.get $key
         local.get $t0
         i32.ge_u
         if
-          i32.const 159 ;; &"index-out-of-bounds"
+          i32.const 239 ;; &"index-out-of-bounds"
           i32.const 19
-          i32.const 178 ;; &"uniq list index out of bounds"
-          i32.const 29
+          i32.const 258 ;; &"list index out of bounds"
+          i32.const 24
           i32.const 0
           call_indirect $table0 (param i32 i32 i32 i32)
           unreachable

@@ -2,7 +2,7 @@
 == @build: dev
 (module
   (import "fixture" "rt:panic'1" (func $rt:panic'1))
-  (import "fixture" "impl[T < Copy & Ord] Heap[T] #3.iter[i32]" (func $"impl[T < Copy & Ord] Heap[T] #3.iter[i32]" (param i32) (result i32 i32 i32 i32 i32)))
+  (import "fixture" "impl[T < Ord] Heap[T] #3.iter[i32]" (func $"impl[T < Ord] Heap[T] #3.iter[i32]" (param i32) (result i32 i32 i32 i32 i32)))
   (import "fixture" "rt:panic'2" (func $rt:panic'2))
   (import "fixture" "impl[T, 'a] Span[T, 'a].len[i32]" (func $"impl[T, 'a] Span[T, 'a].len[i32]" (param i32) (result i32)))
   (import "fixture" "impl[T, I < Unsigned] Index[I] for List[T].index[i32, usize]" (func $"impl[T, I < Unsigned] Index[I] for List[T].index[i32, usize]" (param i32 i32) (result i32)))
@@ -27,7 +27,7 @@
     global.set $stack
     block
       local.get $heap
-      call $"impl[T < Copy & Ord] Heap[T] #3.iter[i32]"
+      call $"impl[T < Ord] Heap[T] #3.iter[i32]"
       local.set $heap
       local.set $value
       local.set $at
@@ -280,7 +280,7 @@
 == @build: checked
 (module
   (import "fixture" "rt:panic'1" (func $rt:panic'1))
-  (import "fixture" "impl[T < Copy & Ord] Heap[T] #3.iter[i32]" (func $"impl[T < Copy & Ord] Heap[T] #3.iter[i32]" (param i32) (result i32 i32 i32 i32 i32)))
+  (import "fixture" "impl[T < Ord] Heap[T] #3.iter[i32]" (func $"impl[T < Ord] Heap[T] #3.iter[i32]" (param i32) (result i32 i32 i32 i32 i32)))
   (import "fixture" "rt:panic'2" (func $rt:panic'2))
   (import "fixture" "impl[T, 'a] Span[T, 'a].len[i32]" (func $"impl[T, 'a] Span[T, 'a].len[i32]" (param i32) (result i32)))
   (import "fixture" "impl[T, I < Unsigned] Index[I] for List[T].index[i32, usize]" (func $"impl[T, I < Unsigned] Index[I] for List[T].index[i32, usize]" (param i32 i32) (result i32)))
@@ -305,7 +305,7 @@
     global.set $stack
     block
       local.get $heap
-      call $"impl[T < Copy & Ord] Heap[T] #3.iter[i32]"
+      call $"impl[T < Ord] Heap[T] #3.iter[i32]"
       local.set $heap
       local.set $value
       local.set $at
@@ -557,13 +557,13 @@
 )
 == @build: release
 (module
-  (import "fixture" "impl[T < Copy & Ord] Heap[T] #3.iter[i32]" (func $"impl[T < Copy & Ord] Heap[T] #3.iter[i32]" (param i32) (result i32 i32 i32 i32 i32)))
+  (import "fixture" "impl[T < Ord] Heap[T] #3.iter[i32]" (func $"impl[T < Ord] Heap[T] #3.iter[i32]" (param i32) (result i32 i32 i32 i32 i32)))
   (import "fixture" "impl[T, I < Unsigned] Index[I] for List[T].index[i32, usize]" (func $"impl[T, I < Unsigned] Index[I] for List[T].index[i32, usize]" (param i32 i32) (result i32)))
   (import "fixture" "heap" (memory $heap 1))
   (func $first (param $heap i32) (result i32 i32) (local $cursor.span.items i32) (local $cursor.span.start i32) (local $cursor.span.end i32) (local $cursor.at i32)
     ;; 7 |     let mut cursor = heap.iter()
     local.get $heap
-    call $"impl[T < Copy & Ord] Heap[T] #3.iter[i32]"
+    call $"impl[T < Ord] Heap[T] #3.iter[i32]"
     local.set $heap
     local.set $cursor.at
     local.set $cursor.span.end

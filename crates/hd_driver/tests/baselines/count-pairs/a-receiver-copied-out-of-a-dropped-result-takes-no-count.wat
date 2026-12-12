@@ -25,7 +25,7 @@
         end
         br 1
       end
-      i32.const 251 ;; &"first"
+      i32.const 331 ;; &"first"
       i32.const 5
       i32.const 0
       call_indirect $table0 (param i32 i32)

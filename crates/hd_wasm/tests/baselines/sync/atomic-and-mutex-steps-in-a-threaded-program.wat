@@ -15,8 +15,9 @@
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "held_locks" (global $held_locks (mut i32)))
+  (import "fixture" "tracing" (global $tracing (mut i32)))
   (import "fixture" "heap" (memory $heap 1 65536 shared))
-  (import "fixture" "table0" (table $table0 12 funcref))
+  (import "fixture" "table0" (table $table0 17 funcref))
   (func $main#2 (param $env i32) (param $ctx i32) (result i64)
     ;; 37 |     total := scope(fn(s: &mut Scope) -> u64: s.spawn(fn() -> u64: bump() + u64(seen()) + add(2)).join())
     i32.const 16 ;; &HITS
@@ -85,7 +86,7 @@
   )
   (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $t0 i64) (local $t1 i32) (local $t3 i32) (local $t2 i32)
     ;; 37 |     total := scope(fn(s: &mut Scope) -> u64: s.spawn(fn() -> u64: bump() + u64(seen()) + add(2)).join())
-    i32.const 6
+    i32.const 10
     call $"scope[u64, main#closure1]"
     ;; 38 |     println("$total")
     local.tee $t0
@@ -152,7 +153,7 @@
     i64.const 0
     i64.store $heap
     local.get $t0
-    i32.const 7
+    i32.const 11
     i32.store $heap offset=8
     local.get $t0
     local.get $n
@@ -164,7 +165,7 @@
       i32.atomic.rmw.cmpxchg
       if
         i32.const 40
-        i32.const 8
+        i32.const 12
         call_indirect $table0 (param i32)
       end
       global.get $held_locks
@@ -200,6 +201,8 @@
     end
     local.get $t0
     i32.load $heap
+    global.get $tracing
+    i32.or
     if
       local.get $t0
       i32.const 8
@@ -231,17 +234,17 @@
   (func $main#1 (param $env i32) (param $s i32) (param $ctx i32) (result i64)
     ;; 37 |     total := scope(fn(s: &mut Scope) -> u64: s.spawn(fn() -> u64: bump() + u64(seen()) + add(2)).join())
     local.get $s
-    i32.const 716 ;; &vtable[main#2]
+    i32.const 720 ;; &vtable[main#2]
     call $"impl['s] Scope['s].spawn[u64]"
     local.tee $env
     call $wait
     i32.eqz
     if
-      i32.const 177 ;; &"thread-stopped"
+      i32.const 195 ;; &"thread-stopped"
       i32.const 14
-      i32.const 724 ;; &"a thread stopped before its closure returned"
+      i32.const 764 ;; &"a thread stopped before its closure returned"
       i32.const 44
-      i32.const 5
+      i32.const 9
       call_indirect $table0 (param i32 i32 i32 i32)
       unreachable
     end

@@ -8,15 +8,15 @@ use std.sync.Arc
 
 let SHARED = Arc::new(41)
 > app/main/init.init
->   %0 = Call std/sync/impl[T < ?Copy] Arc[T].new[usize] (41:usize) : Arc[usize]
+>   %0 = Call std/sync/impl[T] Arc[T].new[usize] (41:usize) : Arc[usize]
 >   %1 = Store [@app/main/SHARED] %0 : ()
 
 let mut COUNTER = Arc::new(0)
->   %2 = Call std/sync/impl[T < ?Copy] Arc[T].new[usize] (0:usize) : Arc[usize]
+>   %2 = Call std/sync/impl[T] Arc[T].new[usize] (0:usize) : Arc[usize]
 >   %3 = Store [@app/main/COUNTER] %2 : ()
 
 COUNTER = Arc::new(1)
->   %4 = Call std/sync/impl[T < ?Copy] Arc[T].new[usize] (1:usize) : Arc[usize]
+>   %4 = Call std/sync/impl[T] Arc[T].new[usize] (1:usize) : Arc[usize]
 >   %5 = Store [@app/main/COUNTER] %4 : ()
 >   %6 = Release %5 Operation #3 : ()
 
@@ -26,7 +26,7 @@ pub fn main() -> void:
 >   %0 = Read borrow [@app/main/SHARED] : Arc[usize]
 >   %1 = Ref local [@app/main/SHARED] : &Arc[usize]
 >   %2 = LoanBegin %1 #0 : ()
->   %3 = Call std/sync/impl[T < ?Copy] Arc[T].get[usize] (%1) : &usize
+>   %3 = Call std/sync/impl[T] Arc[T].get[usize] (%1) : &usize
 >   %4 = LoanEnd [%1] : ()
 >   %5 = Read copy [*%3] : usize
 >   %6 = LoanClose %2 : ()
@@ -34,7 +34,7 @@ pub fn main() -> void:
 >   %8 = Read borrow [@app/main/COUNTER] : Arc[usize]
 >   %9 = Ref local [@app/main/COUNTER] : &Arc[usize]
 >   %10 = LoanBegin %9 #0 : ()
->   %11 = Call std/sync/impl[T < ?Copy] Arc[T].get[usize] (%9) : &usize
+>   %11 = Call std/sync/impl[T] Arc[T].get[usize] (%9) : &usize
 >   %12 = LoanEnd [%9] : ()
 >   %13 = Read copy [*%11] : usize
 >   %14 = LoanClose %10 : ()

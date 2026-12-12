@@ -89,3 +89,4 @@ fn first!(n: usize) -> usize $ Clock:
 >   release counted reference (last use)
 >   release counted reference (last use)
 >   release counted reference (last use)
+>   release counted reference (last use)

@@ -36,7 +36,7 @@ fn last_write() -> usize:
 >   %11 = Store [$7] 0:usize : ()
 >   %12 = Read copy [$0 .ptr] : Ptr[usize]
 >   %13 = Read copy [$7] : usize
->   %14 = Call std/rt.memory/impl[T < ?Copy] Ptr[T].offset[usize] (%12, %13) : Ptr[usize]
+>   %14 = Call std/rt.memory/impl[T] Ptr[T].offset[usize] (%12, %13) : Ptr[usize]
 >   %15 = Break L2 %14 : never
 >   %16 = Block - : Ptr[usize]
 >   %17 = Scope %16 [] : Ptr[usize]
@@ -45,7 +45,7 @@ fn last_write() -> usize:
 >   %19 = Store [$5] 0:usize : ()
 >   %20 = Read copy [$0 .ptr] : Ptr[usize]
 >   %21 = Read copy [$5] : usize
->   %22 = Call std/rt.memory/impl[T < ?Copy] Ptr[T].offset[usize] (%20, %21) : Ptr[usize]
+>   %22 = Call std/rt.memory/impl[T] Ptr[T].offset[usize] (%20, %21) : Ptr[usize]
 >   %23 = Break L1 %22 : never
 >   %24 = Block - : Ptr[usize]
 >   %25 = Scope %24 [] : Ptr[usize]
@@ -55,7 +55,7 @@ fn last_write() -> usize:
 >   %28 = Store [$3] 1:usize : ()
 >   %29 = Read copy [$0 .ptr] : Ptr[usize]
 >   %30 = Read copy [$3] : usize
->   %31 = Call std/rt.memory/impl[T < ?Copy] Ptr[T].offset[usize] (%29, %30) : Ptr[usize]
+>   %31 = Call std/rt.memory/impl[T] Ptr[T].offset[usize] (%29, %30) : Ptr[usize]
 >   %32 = Break L0 %31 : never
 >   %33 = Block - : Ptr[usize]
 >   %34 = Scope %33 [] : Ptr[usize]

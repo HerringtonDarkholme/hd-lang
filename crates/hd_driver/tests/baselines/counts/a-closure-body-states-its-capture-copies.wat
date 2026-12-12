@@ -4,20 +4,25 @@
   (import "fixture" "unsigned_width" (func $unsigned_width (param i64) (result i32)))
   (import "fixture" "rt:str" (func $rt:str (param i32) (result i32)))
   (import "fixture" "write_signed_sized" (func $write_signed_sized (param i64 i32 i32)))
+  (import "fixture" "rt:new/class-1" (func $rt:new/class-1 (param i32 i32) (result i32)))
+  (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "retain" (func $retain (param i32)))
   (import "fixture" "rt:release_ref'1" (func $rt:release_ref'1 (param i32)))
   (import "fixture" "println[string]" (func $"println[string]" (param i32 i32 i32 i32)))
   (import "fixture" "rt:release_ref'2" (func $rt:release_ref'2 (param i32)))
   (import "fixture" "println[i32]" (func $"println[i32]" (param i32 i32 i32)))
   (import "fixture" "println[usize]" (func $"println[usize]" (param i32 i32 i32)))
-  (import "fixture" "rt:new/class-1" (func $rt:new/class-1 (param i32 i32) (result i32)))
   (import "fixture" "retain_known" (func $retain_known (param i32)))
-  (import "fixture" "rt:list_buf" (func $rt:list_buf (param i32) (result i32)))
-  (import "fixture" "rt:panic" (func $rt:panic))
+  (import "fixture" "impl[T] List[T].with_capacity[string]" (func $"impl[T] List[T].with_capacity[string]" (param i32) (result i32 i32 i32)))
+  (import "fixture" "impl[T] FromListLiteral[T] for List[T].literal_push[string]" (func $"impl[T] FromListLiteral[T] for List[T].literal_push[string]" (param i32 i32 i32)))
+  (import "fixture" "rt:new/class-3" (func $rt:new/class-3 (param i32 i32) (result i32)))
+  (import "fixture" "impl[T, I < Unsigned] Index[I] for List[T].index[string, usize]" (func $"impl[T, I < Unsigned] Index[I] for List[T].index[string, usize]" (param i32 i32) (result i32)))
   (import "fixture" "rt:new/class-2" (func $rt:new/class-2 (param i32 i32) (result i32)))
+  (import "fixture" "stack" (global $stack (mut i32)))
+  (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "tracing" (global $tracing (mut i32)))
-  (import "fixture" "heap" (memory $heap 1))
-  (import "fixture" "table0" (table $table0 24 funcref))
+  (import "fixture" "heap" (memory $heap 129))
+  (import "fixture" "table0" (table $table0 25 funcref))
   (func $"keep#1[i32]" (param $env i32) (param $ctx i32) (result i32)
     ;; 15 |     fn() -> T: value
     local.get $env
@@ -59,71 +64,98 @@
     local.get $t2
     local.get $t1
   )
-  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $original.0 i32) (local $original.1 i32) (local $t0 i32) (local $t1 i32) (local $items i32) (local $t2 i32)
+  (func $"keep[*std.collections.list.List[string]]" (param $t1 i32) (result i32) (local $t0 i32)
+    ;; 15 |     fn() -> T: value
+    i32.const 8
+    i32.const -2147450878
+    call $rt:new/class-1
+    local.tee $t0
+    i32.const 10
+    i32.store $heap
+    local.get $t0
+    local.get $t1
+    i32.store $heap offset=4
+    local.get $t0
+  )
+  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $original.0 i32) (local $original.1 i32) (local $t1 i32) (local $t3 i32) (local $t2 i32) (local $t4 i32) (local $t0 i32) (local $t5 i32)
     ;; 22 |     original := word(7)
+    global.get $stack
+    global.get $stack_limit
+    i32.sub
+    i32.const 40
+    i32.lt_u
+    if
+      call $rt:panic
+      unreachable
+    end
+    global.get $stack
+    i32.const 40
+    i32.sub
+    local.tee $t0
+    global.set $stack
     i32.const 7
-    i32.const 9
+    i32.const 11
     call_indirect $table0 (param i32) (result i32 i32)
     local.set $original.1
     local.tee $original.0
     ;; 23 |     println(keep(original)())
-    local.tee $t0
+    local.tee $t1
     if
-      local.get $t0
+      local.get $t1
       call $retain
     end
-    local.get $t0
+    local.get $t1
     local.get $original.1
-    i32.const 10
+    i32.const 12
     call_indirect $table0 (param i32 i32) (result i32)
-    local.tee $t0
+    local.tee $t1
     i32.const 0
-    local.get $t0
+    local.get $t1
     i32.load $heap
     call_indirect $table0 (param i32 i32) (result i32 i32)
-    local.set $items
-    local.tee $t1
-    local.get $t0
+    local.set $t2
+    local.tee $t3
+    local.get $t1
     if
-      local.get $t0
+      local.get $t1
       i32.const 8
       i32.sub
       i32.load $heap
       global.get $tracing
       i32.or
       if
-        local.get $t0
+        local.get $t1
         call $rt:release_ref'1
       end
     end
-    local.get $items
+    local.get $t2
     local.get $provider0
     local.get $provider0.vtable
     call $"println[string]"
-    local.get $t1
+    local.get $t3
     if
-      local.get $t1
+      local.get $t3
       call $rt:release_ref'2
     end
     ;; 24 |     println(keep(+7)())
     i32.const 7
-    i32.const 11
+    i32.const 13
     call_indirect $table0 (param i32) (result i32)
-    local.tee $t0
+    local.tee $t1
     i32.const 0
-    local.get $t0
+    local.get $t1
     i32.load $heap
     call_indirect $table0 (param i32 i32) (result i32)
-    local.get $t0
+    local.get $t1
     if
-      local.get $t0
+      local.get $t1
       i32.const 8
       i32.sub
       i32.load $heap
       global.get $tracing
       i32.or
       if
-        local.get $t0
+        local.get $t1
         call $rt:release_ref'1
       end
     end
@@ -138,23 +170,23 @@
     end
     local.get $original.0
     local.get $original.1
-    i32.const 12
+    i32.const 14
     call_indirect $table0 (param i32 i32) (result i32)
-    local.tee $t0
+    local.tee $t1
     i32.const 0
-    local.get $t0
+    local.get $t1
     i32.load $heap
     call_indirect $table0 (param i32 i32) (result i32)
-    local.get $t0
+    local.get $t1
     if
-      local.get $t0
+      local.get $t1
       i32.const 8
       i32.sub
       i32.load $heap
       global.get $tracing
       i32.or
       if
-        local.get $t0
+        local.get $t1
         call $rt:release_ref'1
       end
     end
@@ -169,127 +201,37 @@
     end
     ;; 22 |     original := word(7)
     i32.const 8
-    i32.const 1
+    i32.const 2
     call $rt:new/class-1
-    local.tee $t0
+    local.tee $t1
     ;; 26 |     shared := box(Named { text: original })
     local.get $original.0
     i32.store $heap
-    local.get $t0
+    local.get $t1
     local.get $original.1
     i32.store $heap offset=4
-    local.get $t0
+    local.get $t1
     ;; 27 |     println(keep(shared)().text)
-    local.tee $items
+    local.tee $t2
     if
-      local.get $items
+      local.get $t2
       i32.const 8
       i32.sub
       i32.load $heap
       if
-        local.get $items
+        local.get $t2
         call $retain_known
       end
     end
-    local.get $items
-    i32.const 13
+    local.get $t2
+    i32.const 15
     call_indirect $table0 (param i32) (result i32)
-    local.tee $items
+    local.tee $t2
     i32.const 0
-    local.get $items
+    local.get $t2
     i32.load $heap
     call_indirect $table0 (param i32 i32) (result i32)
-    local.tee $t1
-    local.get $items
-    if
-      local.get $items
-      i32.const 8
-      i32.sub
-      i32.load $heap
-      global.get $tracing
-      i32.or
-      if
-        local.get $items
-        call $rt:release_ref'1
-      end
-    end
-    local.tee $items
-    i32.load $heap
-    local.get $items
-    i32.load $heap offset=4
-    local.set $items
-    local.tee $t2
-    if
-      local.get $t2
-      call $retain
-    end
-    local.get $t1
-    if
-      local.get $t1
-      i32.const 8
-      i32.sub
-      i32.load $heap
-      global.get $tracing
-      i32.or
-      if
-        local.get $t1
-        call $rt:release_ref'1
-      end
-    end
-    local.get $t2
-    local.get $items
-    local.get $provider0
-    local.get $provider0.vtable
-    call $"println[string]"
-    local.get $t2
-    if
-      local.get $t2
-      call $rt:release_ref'2
-    end
-    ;; 28 |     items := [original]
-    local.get $original.0
-    if
-      local.get $original.0
-      call $retain
-    end
-    i32.const 1
-    call $rt:list_buf
-    local.tee $items
-    i32.const 1
-    i32.store $heap offset=4
-    local.get $items
-    local.get $original.0
-    i32.store $heap offset=16
-    local.get $items
-    local.get $original.1
-    i32.store $heap offset=20
-    local.get $items
-    ;; 29 |     println(keep(items)().len())
-    local.tee $t1
-    call $retain_known
-    local.get $t1
-    i32.const 14
-    call_indirect $table0 (param i32) (result i32)
-    local.tee $t1
-    i32.const 0
-    local.get $t1
-    i32.load $heap
-    call_indirect $table0 (param i32 i32) (result i32)
-    local.tee $t2
-    local.get $t1
-    if
-      local.get $t1
-      i32.const 8
-      i32.sub
-      i32.load $heap
-      global.get $tracing
-      i32.or
-      if
-        local.get $t1
-        call $rt:release_ref'1
-      end
-    end
-    i32.load $heap offset=4
+    local.tee $t3
     local.get $t2
     if
       local.get $t2
@@ -303,82 +245,257 @@
         call $rt:release_ref'1
       end
     end
-    local.get $provider0
-    local.get $provider0.vtable
-    call $"println[usize]"
-    ;; 30 |     println(items[0])
-    i32.const 0
-    local.get $items
-    i32.load $heap offset=4
-    i32.ge_u
-    if
-      call $rt:panic
-      unreachable
-    end
-    local.get $items
-    i32.load $heap offset=16
-    local.get $items
-    i32.load $heap offset=20
-    local.set $t1
     local.tee $t2
+    i32.load $heap
+    local.get $t2
+    i32.load $heap offset=4
+    local.set $t2
+    local.tee $t4
     if
-      local.get $t2
+      local.get $t4
       call $retain
     end
-    local.get $items
+    local.get $t3
     if
-      local.get $items
+      local.get $t3
       i32.const 8
       i32.sub
       i32.load $heap
       global.get $tracing
       i32.or
       if
-        local.get $items
+        local.get $t3
+        call $rt:release_ref'1
+      end
+    end
+    local.get $t4
+    local.get $t2
+    local.get $provider0
+    local.get $provider0.vtable
+    call $"println[string]"
+    local.get $t4
+    if
+      local.get $t4
+      call $rt:release_ref'2
+    end
+    ;; 28 |     items := box([original])
+    i32.const 1
+    call $"impl[T] List[T].with_capacity[string]"
+    local.set $t2
+    local.set $t3
+    local.set $t4
+    ;; 22 |     original := word(7)
+    local.get $t0
+    i64.const 0
+    i64.store $heap
+    local.get $t0
+    ;; 28 |     items := box([original])
+    local.get $t4
+    ;; 22 |     original := word(7)
+    i32.store $heap offset=8
+    ;; 28 |     items := box([original])
+    local.get $t0
+    local.get $t3
+    i32.store $heap offset=12
+    local.get $t0
+    local.get $t2
+    i32.store $heap offset=16
+    local.get $t0
+    i32.const 1
+    i32.store $heap offset=20
+    local.get $t0
+    i32.const 1
+    i32.store $heap offset=24
+    local.get $t0
+    i32.const 1
+    i32.store $heap offset=28
+    local.get $t0
+    i32.const 1
+    i32.store $heap offset=32
+    local.get $t0
+    i32.const 1
+    i32.store $heap offset=36
+    local.get $original.0
+    if
+      local.get $original.0
+      call $retain
+    end
+    local.get $t0
+    i32.const 8
+    i32.add
+    local.get $original.0
+    local.get $original.1
+    call $"impl[T] FromListLiteral[T] for List[T].literal_push[string]"
+    local.get $t0
+    i32.load $heap offset=8
+    local.set $t2
+    local.get $t0
+    i32.load $heap offset=12
+    local.set $t3
+    local.get $t0
+    i32.load $heap offset=16
+    local.set $t4
+    local.get $t0
+    i32.const 0
+    i32.store $heap offset=8
+    local.get $t0
+    i32.const 0
+    i32.store $heap offset=12
+    local.get $t0
+    i32.const 0
+    i32.store $heap offset=16
+    ;; 22 |     original := word(7)
+    i32.const 32
+    i32.const 3
+    call $rt:new/class-3
+    local.tee $t5
+    ;; 28 |     items := box([original])
+    local.get $t2
+    i32.store $heap
+    local.get $t5
+    local.get $t3
+    i32.store $heap offset=4
+    local.get $t5
+    local.get $t4
+    i32.store $heap offset=8
+    local.get $t5
+    i32.const 1
+    i32.store $heap offset=12
+    local.get $t5
+    i32.const 1
+    i32.store $heap offset=16
+    local.get $t5
+    i32.const 1
+    i32.store $heap offset=20
+    local.get $t5
+    i32.const 1
+    i32.store $heap offset=24
+    local.get $t5
+    i32.const 1
+    i32.store $heap offset=28
+    local.get $t5
+    ;; 29 |     println(keep(items)().len())
+    local.tee $t2
+    if
+      local.get $t2
+      i32.const 8
+      i32.sub
+      i32.load $heap
+      if
+        local.get $t2
+        call $retain_known
+      end
+    end
+    local.get $t2
+    i32.const 16
+    call_indirect $table0 (param i32) (result i32)
+    local.tee $t2
+    i32.const 0
+    local.get $t2
+    i32.load $heap
+    call_indirect $table0 (param i32 i32) (result i32)
+    local.set $t3
+    local.get $t2
+    if
+      local.get $t2
+      i32.const 8
+      i32.sub
+      i32.load $heap
+      global.get $tracing
+      i32.or
+      if
+        local.get $t2
+        call $rt:release_ref'1
+      end
+    end
+    local.get $t3
+    i32.load $heap offset=8
+    local.set $t2
+    local.get $t3
+    if
+      local.get $t3
+      i32.const 8
+      i32.sub
+      i32.load $heap
+      global.get $tracing
+      i32.or
+      if
+        local.get $t3
         call $rt:release_ref'1
       end
     end
     local.get $t2
-    local.get $t1
     local.get $provider0
     local.get $provider0.vtable
-    call $"println[string]"
-    local.get $t2
-    if
-      local.get $t2
-      call $rt:release_ref'2
-    end
-    ;; 31 |     println(shared.text)
-    local.get $t0
+    call $"println[usize]"
+    ;; 30 |     println(items[0])
+    local.get $t5
+    i32.const 0
+    call $"impl[T, I < Unsigned] Index[I] for List[T].index[string, usize]"
+    local.tee $t2
     i32.load $heap
-    local.get $t0
+    local.get $t2
     i32.load $heap offset=4
-    local.set $items
-    local.tee $t1
+    local.set $t2
+    local.tee $t3
     if
-      local.get $t1
+      local.get $t3
       call $retain
     end
-    local.get $t1
-    local.get $items
-    local.get $provider0
-    local.get $provider0.vtable
-    call $"println[string]"
-    local.get $t1
+    local.get $t5
     if
-      local.get $t1
-      call $rt:release_ref'2
-    end
-    local.get $t0
-    if
-      local.get $t0
+      local.get $t5
       i32.const 8
       i32.sub
       i32.load $heap
       global.get $tracing
       i32.or
       if
-        local.get $t0
+        local.get $t5
+        call $rt:release_ref'1
+      end
+    end
+    local.get $t3
+    local.get $t2
+    local.get $provider0
+    local.get $provider0.vtable
+    call $"println[string]"
+    local.get $t3
+    if
+      local.get $t3
+      call $rt:release_ref'2
+    end
+    ;; 31 |     println(shared.text)
+    local.get $t1
+    i32.load $heap
+    local.get $t1
+    i32.load $heap offset=4
+    local.set $t2
+    local.tee $t3
+    if
+      local.get $t3
+      call $retain
+    end
+    local.get $t3
+    local.get $t2
+    local.get $provider0
+    local.get $provider0.vtable
+    call $"println[string]"
+    local.get $t3
+    if
+      local.get $t3
+      call $rt:release_ref'2
+    end
+    local.get $t1
+    if
+      local.get $t1
+      i32.const 8
+      i32.sub
+      i32.load $heap
+      global.get $tracing
+      i32.or
+      if
+        local.get $t1
         call $rt:release_ref'1
       end
     end
@@ -394,63 +511,17 @@
       local.get $original.0
       call $rt:release_ref'2
     end
+    local.get $t0
+    i32.const 40
+    i32.add
+    global.set $stack
   )
   (func $lend#1 (param $env i32) (param $ctx i32) (result i32)
     ;; 19 |     fn() -> usize: value.len()
     local.get $env
     i32.load $heap offset=8
   )
-  (func $"keep[*Named]" (param $t1 i32) (result i32) (local $t0 i32)
-    ;; 15 |     fn() -> T: value
-    i32.const 8
-    i32.const -2147450878
-    call $rt:new/class-1
-    local.tee $t0
-    i32.const 15
-    i32.store $heap
-    local.get $t0
-    local.get $t1
-    i32.store $heap offset=4
-    local.get $t0
-  )
-  (func $"keep#1[List[string]]" (param $env i32) (param $ctx i32) (result i32)
-    ;; 15 |     fn() -> T: value
-    local.get $env
-    i32.load $heap offset=4
-    local.tee $env
-    call $retain_known
-    local.get $env
-  )
-  (func $"keep[List[string]]" (param $t1 i32) (result i32) (local $t0 i32)
-    ;; 15 |     fn() -> T: value
-    i32.const 8
-    i32.const 32770
-    call $rt:new/class-1
-    local.tee $t0
-    i32.const 16
-    i32.store $heap
-    local.get $t0
-    local.get $t1
-    i32.store $heap offset=4
-    local.get $t0
-  )
-  (func $lend (param $value.0 i32) (param $value.1 i32) (result i32) (local $t0 i32)
-    ;; 19 |     fn() -> usize: value.len()
-    i32.const 12
-    i32.const 2
-    call $rt:new/class-2
-    local.tee $t0
-    i32.const 18
-    i32.store $heap
-    local.get $t0
-    local.get $value.0
-    i32.store $heap offset=4
-    local.get $t0
-    local.get $value.1
-    i32.store $heap offset=8
-    local.get $t0
-  )
-  (func $"keep#1[*Named]" (param $env i32) (param $ctx i32) (result i32)
+  (func $"keep#1[*std.collections.list.List[string]]" (param $env i32) (param $ctx i32) (result i32)
     ;; 15 |     fn() -> T: value
     local.get $env
     i32.load $heap offset=4
@@ -467,13 +538,42 @@
     end
     local.get $env
   )
-  (func $"keep[string]" (param $t1 i32) (param $t2 i32) (result i32) (local $t0 i32)
+  (func $"keep[*Named]" (param $t1 i32) (result i32) (local $t0 i32)
     ;; 15 |     fn() -> T: value
+    i32.const 8
+    i32.const -2147450878
+    call $rt:new/class-1
+    local.tee $t0
+    i32.const 17
+    i32.store $heap
+    local.get $t0
+    local.get $t1
+    i32.store $heap offset=4
+    local.get $t0
+  )
+  (func $lend (param $value.0 i32) (param $value.1 i32) (result i32) (local $t0 i32)
+    ;; 19 |     fn() -> usize: value.len()
     i32.const 12
-    i32.const 2
+    i32.const 4
     call $rt:new/class-2
     local.tee $t0
     i32.const 19
+    i32.store $heap
+    local.get $t0
+    local.get $value.0
+    i32.store $heap offset=4
+    local.get $t0
+    local.get $value.1
+    i32.store $heap offset=8
+    local.get $t0
+  )
+  (func $"keep[string]" (param $t1 i32) (param $t2 i32) (result i32) (local $t0 i32)
+    ;; 15 |     fn() -> T: value
+    i32.const 12
+    i32.const 4
+    call $rt:new/class-2
+    local.tee $t0
+    i32.const 20
     i32.store $heap
     local.get $t0
     local.get $t1
@@ -489,7 +589,7 @@
     i32.const 0
     call $rt:new/class-1
     local.tee $t0
-    i32.const 20
+    i32.const 21
     i32.store $heap
     local.get $t0
     local.get $t1

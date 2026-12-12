@@ -22,3 +22,4 @@ app/main/moved
   %28 = Block - : never
   %29 = Match %13 [%28 %14] : ()
   exit sub 0 drops [$0]
+  storage sub 0: $6 slot

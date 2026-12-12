@@ -10,47 +10,87 @@ fn count_while(xs: List[string]) -> usize:
 >   local $0 xs: List[string] [param read]
 >   local $1 i: usize [read assigned mutated]
 >   local $2 n: usize [read assigned mutated]
->   local $3 self: string [read]
+>   local $3 self: &string [read]
+>   local $5 at: usize [read]
+>   local $6 key: usize [:= read assigned]
+>   local $8 index: usize [read]
+>   local $10 self: usize [read]
 >   %0 = Store [$1] 0:usize : ()
->   %27 = Intrinsic ParamOwned [0:i32] : bool
->   %28 = Drop [$0] : ()
->   %29 = Block - : ()
->   %30 = If %27 [%29 -] : ()
->   %31 = Release %32 Exit local $0 #2 : ()
->   %32 = Block %26 : usize
+>   %64 = Intrinsic ParamOwned [0:i32] : bool
+>   %65 = Drop [$0] : ()
+>   %66 = Block - : ()
+>   %67 = If %64 [%66 -] : ()
+>   %68 = Release %69 Exit local $0 #2 : ()
+>   %69 = Block %63 : usize
     let n: usize = 0
 >   %1 = Store [$2] 0:usize : ()
     while i < xs.len():
 >   %2 = Read copy [$1] : usize
->   %3 = Read borrow [$0] : List[string]
->   %4 = Intrinsic ListLen [%3] : usize
->   %5 = Prim Lt [%2 %4] : bool
->   %21 = Break L0 - : never
->   %22 = Block - : ()
->   %23 = If %5 [%20 %22] : ()
->   %24 = Block - : ()
->   %25 = Loop %24 - : ()
+>   %3 = Read copy [$0 .len] : usize
+>   %4 = Break L6 %3 : never
+>   %5 = Block - : usize
+>   %6 = Scope %5 [] : usize
+>   %7 = Prim Lt [%2 %6] : bool
+>   %58 = Break L0 - : never
+>   %59 = Block - : ()
+>   %60 = If %7 [%57 %59] : ()
+>   %61 = Block - : ()
+>   %62 = Loop %61 - : ()
         n += xs[i].len()
->   %6 = Read copy [$2] : usize
->   %7 = Read copy [$1] : usize
->   %8 = Read borrow [$0 [%7]] : string
->   %9 = Store [$3] %8 : ()
->   %10 = Read borrow [$3] : string
->   %11 = Call std/core/bytes_len[] (%10) : usize
->   %12 = Break L1 %11 : never
->   %13 = Block - : usize
->   %14 = Scope %13 [] : usize
->   %15 = Prim Add [%6 %14] : usize
->   %16 = Store [$2] %15 : ()
->   %20 = Block - : ()
+>   %8 = Read copy [$2] : usize
+>   %9 = Read copy [$1] : usize
+>   %10 = Store [$5] %9 : ()
+>   %11 = Read copy [$5] : usize
+>   %12 = Store [$10] %11 : ()
+>   %13 = Read copy [$10] : usize
+>   %14 = Break L4 %13 : never
+>   %15 = Block - : usize
+>   %16 = Scope %15 [] : usize
+>   %17 = Store [$6] %16 : ()
+>   %18 = Block - : ()
+>   %19 = Block - : ()
+>   %20 = Read copy [$0 .len] : usize
+>   %21 = Break L3 %20 : never
+>   %22 = Block - : usize
+>   %23 = Scope %22 [] : usize
+>   %24 = Block - : ()
+>   %25 = Unreachable  : never
+>   %26 = Block - : never
+>   %27 = If 0:bool [%26 -] : ()
+>   %28 = Block - : ()
+>   %29 = Read copy [$6] : usize
+>   %30 = Store [$8] %29 : ()
+>   %31 = Read copy [$0 .buffer .ptr] : Ptr[string]
+>   %32 = Read copy [$8] : usize
+>   %33 = Call std/rt.memory/impl[T] Ptr[T].offset[string] (%31, %32) : Ptr[string]
+>   %34 = Break L2 %33 : never
+>   %35 = Block - : Ptr[string]
+>   %36 = Scope %35 [] : Ptr[string]
+>   %37 = Call std/rt.memory/impl[T] Ptr[T].as_ref[string] (%36) : &string
+>   %38 = Break L5 %37 : never
+>   %39 = Block - : &string
+>   %40 = Scope %39 [] : &string
+>   %41 = Ref local [*%40] : &string
+>   %42 = LoanEnd [%40] : ()
+>   %43 = LoanBegin %41 #0 : ()
+>   %44 = Store [$3] %41 : ()
+>   %45 = Read borrow [*$3] : string
+>   %46 = Call std/core/bytes_len[] (%45) : usize
+>   %47 = Break L1 %46 : never
+>   %48 = Block - : usize
+>   %49 = Scope %48 [] : usize
+>   %50 = LoanClose %43 : ()
+>   %51 = Drop [$3] : ()
+>   %52 = Prim Add [%8 %49] : usize
+>   %53 = Store [$2] %52 : ()
+>   %57 = Block - : ()
         i += 1
->   %17 = Read copy [$1] : usize
->   %18 = Prim Add [%17 1:usize] : usize
->   %19 = Store [$1] %18 : ()
+>   %54 = Read copy [$1] : usize
+>   %55 = Prim Add [%54 1:usize] : usize
+>   %56 = Store [$1] %55 : ()
     n
->   %26 = Read copy [$2] : usize
->   summary kept [] borrows [$0]
->   loop %25 keeps [$0] (-..-)
+>   %63 = Read copy [$2] : usize
+>   summary kept [$0]
 
 fn build_while(s: string, k: usize) -> string:
     let out = s

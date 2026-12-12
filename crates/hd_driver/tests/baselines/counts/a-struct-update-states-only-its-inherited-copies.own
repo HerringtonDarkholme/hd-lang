@@ -16,13 +16,13 @@ fn update[T](base: Record[T], name: string) -> Record[T]:
 >   %1 = Retain %10 Entry local $1 #0 : ()
     Record::[T] { ...base, name }
 >   %2 = Read borrow [$0] : Record[T]
->   %3 = Read move [$0 .kept] : T
->   %4 = Intrinsic Empty [] : ()
->   %5 = Read copy [$0 .n] : usize
+>   %3 = Read copy [$0 .n] : usize
+>   %4 = Read move [$0 .kept] : T
+>   %5 = Intrinsic Empty [] : ()
 >   %6 = Drop [$0] : ()
 >   %7 = Read move [$1] : string
 >   %8 = Intrinsic Empty [] : ()
->   %9 = NewStruct [%3 %7 %5] : Record[T]
+>   %9 = NewStruct [%4 %7 %3] : Record[T]
 >   %10 = Block %9 : Record[T]
 >   exit sub 0 drops [$0 $1]
 >   summary kept [$0 $1]
@@ -31,21 +31,41 @@ fn counted(base: Record[List[string]], name: string) -> Record[List[string]]:
 > app/main/counted
 >   local $0 base: Record[List[string]] [param read]
 >   local $1 name: string [param read]
->   %0 = Retain %13 Entry local $0 #0 : ()
->   %1 = Retain %13 Entry local $1 #0 : ()
+>   local $4 $temporary_owner: bool [read assigned]
+>   local $5 $temporary_owner: bool [read assigned]
+>   %3 = Retain %31 Entry local $1 #0 : ()
     update(base, name)
->   %2 = Read borrow [$0] : Record[List[string]]
->   %3 = Read move [$0 .kept] : List[string]
->   %4 = Intrinsic Empty [] : ()
+>   %0 = FlagSet [$0 .kept] #5 : ()
+>   %1 = Intrinsic ParamOwned [0:i32] : bool
+>   %2 = Store [$4] %1 : ()
+>   %4 = Read borrow [$0] : Record[List[string]]
 >   %5 = Read copy [$0 .n] : usize
->   %6 = Read move [$1] : string
+>   %6 = Read move [$0 .kept] : List[string]
 >   %7 = Intrinsic Empty [] : ()
->   %8 = NewStruct [%3 %6 %5] : Record[List[string]]
->   %9 = Break L0 %8 : never
->   %10 = Block - : Record[List[string]]
->   %11 = Scope %10 [] : Record[List[string]]
->   %12 = Drop [$0] : ()
->   %13 = Block %11 : Record[List[string]]
+>   %8 = FlagClear [$0 .kept] #5 : ()
+>   %9 = Read move [$1] : string
+>   %10 = Intrinsic Empty [] : ()
+>   %11 = NewStruct [%6 %9 %5] : Record[List[string]]
+>   %12 = Break L0 %11 : never
+>   %13 = Block - : Record[List[string]]
+>   %14 = Scope %13 [] : Record[List[string]]
+>   %15 = Read copy [$4] : bool
+>   %16 = Drop [$0] : ()
+>   %17 = Read copy [$5] : bool
+>   %18 = Read copy [$5] : bool
+>   %19 = Drop [$0 .kept] : ()
+>   %20 = Block - : ()
+>   %21 = If %18 [%20 -] : ()
+>   %22 = Drop [$0 .name] : ()
+>   %23 = Drop [$0 .n] : ()
+>   %24 = Block - : ()
+>   %25 = Block - : ()
+>   %26 = If %17 [%24 %25] : ()
+>   %27 = Block - : ()
+>   %28 = If %15 [%27 -] : ()
+>   %29 = FlagClear [$0] #4 : ()
+>   %30 = FlagClear [$0 .kept] #5 : ()
+>   %31 = Block %14 : Record[List[string]]
 >   exit sub 0 drops [$0 $1]
 >   summary kept [$0 $1]
 
@@ -56,11 +76,11 @@ fn scalar(base: Record[i32], name: string) -> Record[i32]:
 >   %0 = Retain %15 Entry local $1 #0 : ()
     update(base, name)
 >   %1 = Read borrow [$0] : Record[i32]
->   %2 = Read copy [$0 .kept] : i32
->   %3 = Read copy [$0 .n] : usize
+>   %2 = Read copy [$0 .n] : usize
+>   %3 = Read copy [$0 .kept] : i32
 >   %4 = Read move [$1] : string
 >   %5 = Intrinsic Empty [] : ()
->   %6 = NewStruct [%2 %4 %3] : Record[i32]
+>   %6 = NewStruct [%3 %4 %2] : Record[i32]
 >   %7 = Break L0 %6 : never
 >   %8 = Block - : Record[i32]
 >   %9 = Scope %8 [] : Record[i32]

@@ -2,50 +2,49 @@
 # @dump: own
 # A match through a reference reads the scrutinee in place. Its non-copyable
 # payload binding is a reference into that place, never a copy of the option.
-use std.collections.UniqList
 
-fn append(value: &mut Option[UniqList[string]], item: string) -> usize:
+fn append(value: &mut Option[List[string]], item: string) -> usize:
 > app/main/append
->   local $0 value: &mut (UniqList[string]?) [param read]
+>   local $0 value: &mut (List[string]?) [param read]
 >   local $1 item: string [param read]
->   local $2 items: &mut UniqList[string] [read assigned]
->   local $3 self: &mut UniqList[string] [read]
+>   local $2 items: &mut List[string] [read assigned]
+>   local $3 self: &mut List[string] [read]
 >   local $5 size: usize [:= read assigned]
 >   %0 = Retain %50 Entry local $1 #0 : ()
     match value:
->   %1 = Read borrow [$0] : &mut (UniqList[string]?)
+>   %1 = Read borrow [$0] : &mut (List[string]?)
 >   %36 = Drop [$2] : ()
 >   %38 = Drop [$1] : ()
 >   %48 = Block - : never
 >   %49 = Match %1 [%48 %37 %39] : usize
 >   %50 = Block %49 : usize
         .Some(items) =>
->   %40 = Read borrow [*$0] : UniqList[string]?
->   %41 = Ref mut local [*%1 as #1 .0] : &mut UniqList[string]
+>   %40 = Read borrow [*$0] : List[string]?
+>   %41 = Ref mut local [*%1 as #1 .0] : &mut List[string]
 >   %42 = Store [$2] %41 : ()
 >   %44 = Block - : never
 >   %47 = SwitchTag %40 [#1 %44 %46] : never
             items.push(item)
->   %2 = Read borrow [$2] : &mut UniqList[string]
+>   %2 = Read borrow [$2] : &mut List[string]
 >   %3 = Store [$3] %2 : ()
->   %4 = Read borrow [$3] : &mut UniqList[string]
->   %5 = Coerce %4 [Weaken -] : &UniqList[string]
->   %6 = Call std/collections.uniq_list/impl[T < ?Copy] UniqList[T].len[string] (%5) : usize
+>   %4 = Read borrow [$3] : &mut List[string]
+>   %5 = Coerce %4 [Weaken -] : &List[string]
+>   %6 = Call std/collections.list/impl[T] List[T].len[string] (%5) : usize
 >   %7 = Store [$5] %6 : ()
 >   %8 = Ref local [*$3 .buffer] : &Buffer[string]
->   %9 = Call std/rt.memory/impl[T < ?Copy] Buffer[T].capacity[string] (%8) : usize
+>   %9 = Call std/rt.memory/impl[T] Buffer[T].capacity[string] (%8) : usize
 >   %10 = LoanEnd [%8] : ()
 >   %11 = Read copy [$5] : usize
 >   %12 = Prim Le [%9 %11] : bool
->   %13 = Read borrow [$3] : &mut UniqList[string]
+>   %13 = Read borrow [$3] : &mut List[string]
 >   %14 = Read copy [$5] : usize
 >   %15 = Call std/rt.bytes/collection_capacity_sum[] (%14, 1:usize) : usize
->   %16 = Call std/collections.uniq_list/impl[T < ?Copy] UniqList[T].reserve_for[string] (%13, %15) : ()
+>   %16 = Call std/collections.list/impl[T] List[T].reserve_for[string] (%13, %15) : ()
 >   %17 = Block - : ()
 >   %18 = If %12 [%17 -] : ()
 >   %19 = Ref local [*$3 .buffer] : &Buffer[string]
 >   %20 = Read copy [$5] : usize
->   %21 = Call std/rt.memory/impl[T < ?Copy] Buffer[T].at[string] (%19, %20) : Ptr[string]
+>   %21 = Call std/rt.memory/impl[T] Buffer[T].at[string] (%19, %20) : Ptr[string]
 >   %22 = LoanEnd [%19] : ()
 >   %23 = Read move [$1] : string
 >   %24 = Intrinsic Empty [] : ()
@@ -59,9 +58,9 @@ fn append(value: &mut Option[UniqList[string]], item: string) -> usize:
 >   %32 = Scope %31 [] : ()
 >   %37 = Block %35 : usize
             items.len()
->   %33 = Read borrow [$2] : &mut UniqList[string]
->   %34 = Coerce %33 [Weaken -] : &UniqList[string]
->   %35 = Call std/collections.uniq_list/impl[T < ?Copy] UniqList[T].len[string] (%34) : usize
+>   %33 = Read borrow [$2] : &mut List[string]
+>   %34 = Coerce %33 [Weaken -] : &List[string]
+>   %35 = Call std/collections.list/impl[T] List[T].len[string] (%34) : usize
         .None => 0
 >   %39 = Block 0:usize : usize
 >   exit sub 0 drops [$1]

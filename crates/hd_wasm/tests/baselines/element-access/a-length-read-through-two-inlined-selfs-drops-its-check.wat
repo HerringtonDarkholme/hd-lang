@@ -3,7 +3,7 @@
   (import "fixture" "heap" (memory $heap 1))
   (func $total (param $w i32) (result i64) (local $s i64) (local $i i32) (local $n i32)
     ;; ...
-    ;; 27 |     while i < n:
+    ;; 26 |     while i < n:
     local.get $w
     i32.load $heap
     local.set $w
@@ -14,7 +14,7 @@
         i32.lt_u
         i32.eqz
         br_if 1
-    ;; 28 |         s = s + w.at(i)
+    ;; 27 |         s = s + w.at(i)
         local.get $s
         local.get $w
         local.get $i
@@ -24,12 +24,12 @@
         i64.load $heap
         i64.add
         local.set $s
-    ;; 29 |         i = i + 1
+    ;; 28 |         i = i + 1
         local.get $i
         i32.const 1
         i32.add
         local.set $i
-    ;; 27 |     while i < n:
+    ;; 26 |     while i < n:
         br 0
       end
     end

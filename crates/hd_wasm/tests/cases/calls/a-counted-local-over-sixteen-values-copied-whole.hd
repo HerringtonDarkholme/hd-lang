@@ -3,7 +3,7 @@
 # (#2031). `copied`'s `let b = a` copies `a`'s slot into `b`'s with one
 # memory.copy, then `Outer`'s retain shim takes the copy's counts from
 # `b`'s address: `Big`'s shim for `inner`, the string and the list's
-# buffer retained; `take(b)`
+# box retained (a `List` is not `Copy`, so `Outer` holds a `*List`); `take(b)`
 # passes `b`'s address and clears its TIR flag. `moved`'s `let b = a`
 # shares `a`'s bits (no copy is needed), and its exit releases them.
 # `moved_on` moves `a` whole to `take`, clearing its TIR flag, so its
@@ -35,9 +35,9 @@ struct Big:
 struct Outer:
     inner: Big
     tag: string
-    xs: List[i32]
+    xs: *List[i32]
 
-fn mk(x: i32) -> Outer: Outer { inner: Big { f0: x, f1: x, f2: x, f3: x, f4: x, f5: x, f6: x, f7: x, f8: x, f9: x, f10: x, f11: x, f12: x, f13: x, f14: x, f15: x, f16: x, name: "n${x}" }, tag: "t${x}", xs: [x] }
+fn mk(x: i32) -> Outer: Outer { inner: Big { f0: x, f1: x, f2: x, f3: x, f4: x, f5: x, f6: x, f7: x, f8: x, f9: x, f10: x, f11: x, f12: x, f13: x, f14: x, f15: x, f16: x, name: "n${x}" }, tag: "t${x}", xs: box([x]) }
 
 fn take(o: Outer) -> i32: o.inner.f3 + i32(o.xs.len())
 

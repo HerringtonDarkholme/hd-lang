@@ -3,7 +3,7 @@
   (import "fixture" "heap" (memory $heap 1))
   (import "fixture" "table0" (table $table0 2 funcref))
   (func $sum (param $xs i32) (result i64) (local $total i64) (local $t0 i32) (local $t2 i32) (local $t1 i32) (local $key i32)
-    ;; 53 |     for index in 0..length10(xs):
+    ;; 52 |     for index in 0..length10(xs):
     local.get $xs
     i32.load $heap offset=8
     local.tee $t0
@@ -26,7 +26,7 @@
           i32.const 1
           i32.add
           local.set $t2
-    ;; 54 |         total += xs[index]
+    ;; 53 |         total += xs[index]
           local.set $key
           local.get $total
           local.get $xs
@@ -37,7 +37,7 @@
           i64.load $heap
           i64.add
           local.set $total
-    ;; 53 |     for index in 0..length10(xs):
+    ;; 52 |     for index in 0..length10(xs):
           br 0
         end
       end
@@ -54,15 +54,15 @@
           i32.const 1
           i32.add
           local.set $t2
-    ;; 54 |         total += xs[index]
+    ;; 53 |         total += xs[index]
           local.tee $key
           local.get $t0
           i32.ge_u
           if
-            i32.const 159 ;; &"index-out-of-bounds"
+            i32.const 239 ;; &"index-out-of-bounds"
             i32.const 19
-            i32.const 178 ;; &"uniq list index out of bounds"
-            i32.const 29
+            i32.const 258 ;; &"list index out of bounds"
+            i32.const 24
             i32.const 0
             call_indirect $table0 (param i32 i32 i32 i32)
             unreachable
@@ -76,12 +76,12 @@
           i64.load $heap
           i64.add
           local.set $total
-    ;; 53 |     for index in 0..length10(xs):
+    ;; 52 |     for index in 0..length10(xs):
           br 0
         end
       end
     end
-    ;; 55 |     total
+    ;; 54 |     total
     local.get $total
   )
 )

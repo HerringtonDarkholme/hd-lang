@@ -50,7 +50,7 @@ fn size!(text: &string) -> usize $ Clock:
 >   exit sub 0 drops [$0]
 >   summary none
 >   cancel %15 releases [%2147483648 %4294967295]
->   cancel %24 releases [%16 %28]
+>   cancel %24 releases [%4 %28]
 
 fn later!(n: usize) -> usize $ Clock:
     let text = "x".repeat(n)
@@ -146,16 +146,19 @@ fn first!(n: usize) -> usize $ Clock:
 >   local $0 n: usize [param read]
 >   local $1 a: string [read assigned captured]
 >   local $2 b: string [read assigned captured]
->   %0 = Retain %23 Cold row #0 : ()
->   %1 = Retain %23 Materialize row #0 : ()
->   %2 = Release %23 FrameDrop row #2 : ()
->   %3 = Release %23 FrameDrop child #2 : ()
+>   local $3 $ref: List[Suspend[usize]] [read assigned captured captured-assigned]
+>   local $4 capacity: usize [read]
+>   %0 = Retain %41 Cold row #0 : ()
+>   %1 = Retain %41 Materialize row #0 : ()
+>   %2 = Release %41 FrameDrop row #2 : ()
+>   %3 = Release %41 FrameDrop child #2 : ()
 >   %4 = Read copy [$0] : usize
 >   %5 = Call std/text/impl string.repeat[] ("a", %4) : string
 >   %6 = Box #1 #1 : ()
 >   %7 = Store [$1] %5 : ()
 >   %10 = Box #2 #1 : ()
->   %23 = Block %19 : usize
+>   %24 = Box #3 #1 : ()
+>   %41 = Block %37 : usize
     let b = "b".repeat(n)
 >   %8 = Read copy [$0] : usize
 >   %9 = Call std/text/impl string.repeat[] ("b", %8) : string
@@ -167,15 +170,32 @@ fn first!(n: usize) -> usize $ Clock:
 >   %15 = Ref local [$2] : &string
 >   %16 = Call app/main/size[] (%15) : Suspend[usize]
 >   %17 = LoanEnd [%15] : ()
->   %18 = NewList - [%13 %16] : List[Suspend[usize]]
->   %19 = Await std/task/race[usize] (%18) : usize
->   %20 = Release %19 Operation child #2 : ()
->   %21 = Drop [$2] : ()
->   %22 = Drop [$1] : ()
->   %24 = Drop [$1] : ()
->   %25 = Drop [$2] : ()
->   %26 = Return - #2 : never
+>   %18 = Store [$4] 2:usize : ()
+>   %19 = Read copy [$4] : usize
+>   %20 = Call std/collections.list/impl[T] List[T].with_capacity[Suspend[usize]] (%19) : List[Suspend[usize]]
+>   %21 = Break L0 %20 : never
+>   %22 = Block - : List[Suspend[usize]]
+>   %23 = Scope %22 [] : List[Suspend[usize]]
+>   %25 = Store [$3] %23 : ()
+>   %26 = FlagSet [$3] #5 : ()
+>   %27 = Ref mut local [$3] : &mut List[Suspend[usize]]
+>   %28 = Call std/iter/FromListLiteral.literal_push for List[Suspend[usize]] [Suspend[usize]] via Impl (%27, %13) : ()
+>   %29 = LoanEnd [%27] : ()
+>   %30 = Ref mut local [$3] : &mut List[Suspend[usize]]
+>   %31 = Call std/iter/FromListLiteral.literal_push for List[Suspend[usize]] [Suspend[usize]] via Impl (%30, %16) : ()
+>   %32 = LoanEnd [%30] : ()
+>   %33 = FlagClear [$3] #5 : ()
+>   %34 = Read move [$3] : List[Suspend[usize]]
+>   %35 = Intrinsic Empty [] : ()
+>   %36 = Drop [$3] : ()
+>   %37 = Await std/task/race[usize] (%34) : usize
+>   %38 = Release %37 Operation child #2 : ()
+>   %39 = Drop [$2] : ()
+>   %40 = Drop [$1] : ()
+>   %42 = Drop [$1] : ()
+>   %43 = Drop [$2] : ()
+>   %44 = Return - #2 : never
 >   exit sub 0 drops [$1 $2]
->   storage sub 0: $1 cell, $2 cell
+>   storage sub 0: $1 cell, $2 cell, $3 cell
 >   summary none
->   cancel %19 releases [%2147483649 %2147483650 %4294967295]
+>   cancel %37 releases [%2147483649 %2147483650 %4294967295]

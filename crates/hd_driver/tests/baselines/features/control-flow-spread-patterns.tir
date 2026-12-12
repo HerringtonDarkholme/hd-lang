@@ -10,7 +10,7 @@ fn total(t: (string, List[string]...)) -> usize:
 > app/main/total
 >   local $0 t: (string, List[string]...) [param read]
 >   local $1 a: string [read assigned captured]
->   local $2 xs: List[string] [read assigned]
+>   local $2 xs: List[string] [read assigned captured]
 >   %0 = Read [$0] : (string, List[string]...)
 >   %1 = Block - : ()
 >   %2 = Read [%0 .0] : string
@@ -23,22 +23,22 @@ fn total(t: (string, List[string]...)) -> usize:
     a.len() + xs.len()
 >   %9 = Ref local [$1] : &string
 >   %10 = Call std/text/impl string.len[] (%9) : usize
->   %11 = Read [$2] : List[string]
->   %12 = Intrinsic ListLen [%11] : usize
+>   %11 = Ref local [$2] : &List[string]
+>   %12 = Call std/collections.list/impl[T] List[T].len[string] (%11) : usize
 >   %13 = Prim Add [%10 %12] : usize
 
 fn describe(t: (string, List[string]...)) -> usize:
     match t:
 > app/main/describe
 >   local $0 t: (string, List[string]...) [param read]
->   local $1 xs: List[string] [read assigned]
+>   local $1 xs: List[string] [read assigned captured]
 >   %0 = Read [$0] : (string, List[string]...)
 >   %7 = Block - : never
 >   %8 = Match %0 [%7 %3] : usize
 >   %9 = Block %8 : usize
         (_, xs...) => xs.len()
->   %1 = Read [$1] : List[string]
->   %2 = Intrinsic ListLen [%1] : usize
+>   %1 = Ref local [$1] : &List[string]
+>   %2 = Call std/collections.list/impl[T] List[T].len[string] (%1) : usize
 >   %3 = Block %2 : usize
 >   %4 = Read [%0 .1] : List[string]
 >   %5 = Store [$1] %4 : ()

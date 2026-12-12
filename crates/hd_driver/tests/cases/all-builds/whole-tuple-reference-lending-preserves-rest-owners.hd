@@ -1,5 +1,6 @@
 # @dump: stdout
 # @build: dev | checked | release | release checked
+# expected: builds; since the List switch own Collect reports a copy of a non-copyable value (#3099).
 # Private control for the existing accepted whole-tuple kind conversion.
 use std.meta.cold
 use std.testing.assert_equal

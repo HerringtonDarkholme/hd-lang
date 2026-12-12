@@ -39,49 +39,58 @@ fn tuple_slot(a: string, b: string, s: string) -> (string, string):
 fn pick(xs: List[*mut Node], i: usize) -> *mut Node:
     xs[i]
 > app/main/pick
->   local $0 xs: List[*mut Node] [param read]
+>   local $0 xs: List[*mut Node] [param read captured]
 >   local $1 i: usize [param read]
->   %0 = Read copy [$1] : usize
->   %1 = Read copy [$0 [%0]] : *mut Node
->   %2 = Retain %1 Value #0 : ()
->   %3 = Intrinsic ParamOwned [0:i32] : bool
->   %4 = Drop [$0] : ()
->   %5 = Block - : ()
->   %6 = If %3 [%5 -] : ()
->   %7 = Release %8 Exit local $0 #2 : ()
->   %8 = Block %1 : *mut Node
->   summary kept [] borrows [$0]
+>   %0 = Box #0 #0 : ()
+>   %1 = Ref local frame [$0] : &List[*mut Node]
+>   %2 = Read copy [$1] : usize
+>   %3 = Call std/ops/Index.index for List[*mut Node] [usize] via Impl (%1, %2) : &*mut Node
+>   %4 = LoanEnd [%1] : ()
+>   %5 = Read copy [*%3] : *mut Node
+>   %6 = Retain %5 Value #0 : ()
+>   %7 = Drop [%3] : ()
+>   %8 = Intrinsic ParamOwned [0:i32] : bool
+>   %9 = Drop [$0] : ()
+>   %10 = Block - : ()
+>   %11 = If %8 [%10 -] : ()
+>   %12 = Release %13 Exit local $0 #2 : ()
+>   %13 = Block %5 : *mut Node
+>   storage sub 0: $0 slot
+>   summary kept [$0]
 
 fn call_receiver(xs: List[*mut Node], s: string) -> void:
 > app/main/call_receiver
 >   local $0 xs: List[*mut Node] [param read]
 >   local $1 s: string [param read]
->   local $2 xs: List[*mut Node] [read]
+>   local $2 xs: List[*mut Node] [read captured]
 >   local $3 i: usize [read]
->   %0 = Retain %20 Entry local $1 #0 : ()
+>   %0 = Retain %22 Entry local $1 #0 : ()
     pick(xs, 0).name = s
->   %1 = Read borrow [$0] : List[*mut Node]
->   %2 = Store [$2] %1 : ()
->   %3 = Store [$3] 0:usize : ()
->   %4 = Read copy [$3] : usize
->   %5 = Read copy [$2 [%4]] : *mut Node
->   %6 = Retain %5 Value #0 : ()
->   %7 = Break L0 %5 : never
->   %8 = Block - : *mut Node
->   %9 = Scope %8 [] : *mut Node
->   %10 = Read move [$1] : string
->   %11 = Intrinsic Empty [] : ()
->   %12 = Store [*%9 .name] %10 : ()
->   %13 = Release %12 Operation #3 : ()
->   %14 = Drop [%9] : ()
->   %15 = Intrinsic ParamOwned [0:i32] : bool
->   %16 = Drop [$0] : ()
->   %17 = Block - : ()
->   %18 = If %15 [%17 -] : ()
->   %19 = Release %20 Exit local $0 #2 : ()
->   %20 = Block - : ()
->   exit sub 0 drops [$1]
->   summary kept [$1] borrows [$0] writes
+>   %1 = Read move [$0] : List[*mut Node]
+>   %2 = Intrinsic Empty [] : ()
+>   %3 = Box #2 #0 : ()
+>   %4 = Store [$2] %1 : ()
+>   %5 = Store [$3] 0:usize : ()
+>   %6 = Ref local frame [$2] : &List[*mut Node]
+>   %7 = Read copy [$3] : usize
+>   %8 = Call std/ops/Index.index for List[*mut Node] [usize] via Impl (%6, %7) : &*mut Node
+>   %9 = LoanEnd [%6] : ()
+>   %10 = Read copy [*%8] : *mut Node
+>   %11 = Retain %10 Value #0 : ()
+>   %12 = Drop [%8] : ()
+>   %13 = Break L0 %10 : never
+>   %14 = Block - : *mut Node
+>   %15 = Scope %14 [] : *mut Node
+>   %16 = Read move [$1] : string
+>   %17 = Intrinsic Empty [] : ()
+>   %18 = Store [*%15 .name] %16 : ()
+>   %19 = Release %18 Operation #3 : ()
+>   %20 = Drop [%15] : ()
+>   %21 = Drop [$2] : ()
+>   %22 = Block - : ()
+>   exit sub 0 drops [$0 $1]
+>   storage sub 0: $2 slot
+>   summary kept [$0 $1] writes
 
 fn deref_store(r: &mut string, s: string) -> void:
 > app/main/deref_store

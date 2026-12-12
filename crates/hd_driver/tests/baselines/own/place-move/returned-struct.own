@@ -10,7 +10,7 @@ use std.meta.inline
 struct Big:
     a: i64
     name: string
-    items: List[string]
+    items: *mut List[string]  # shared, so `Big` copies
 
 fn bump(b: Big) -> Big:
 > app/main/bump
@@ -58,26 +58,86 @@ fn inlined(xs: &mut List[Big], i: usize) -> void:
 > app/main/inlined
 >   local $0 xs: &mut List[Big] [param read]
 >   local $1 i: usize [param read]
->   local $2 b: Big [read]
->   local $3 r: Big [read assigned mutated]
->   %0 = Read copy [$1] : usize
+>   local $3 at: usize [read]
+>   local $4 value: Big [read]
+>   local $5 key: usize [:= read assigned]
+>   local $6 previous: Big [:= read assigned]
+>   local $8 index: usize [read]
+>   local $10 index: usize [read]
+>   local $12 self: usize [read]
+>   local $13 b: Big [read]
+>   local $14 r: Big [read assigned mutated]
+>   %0 = Block - : ()
 >   %1 = Read copy [$1] : usize
->   %2 = Read borrow [*$0 [%1]] : Big
->   %3 = Store [$2] %2 : ()
->   %4 = Read borrow [$2] : Big
->   %5 = Store [$3] %4 : ()
->   %6 = Read copy [$3 .a] : i64
->   %7 = Prim Add [%6 1:i64] : i64
->   %8 = Store [$3 .a] %7 : ()
->   %9 = Read copy [$3] : Big
->   %10 = Retain %9 Value #0 : ()
->   %11 = Break L0 %9 : never
->   %12 = Block - : Big
->   %13 = Scope %12 [] : Big
->   %14 = IsUnique [*$0] : ()
->   %15 = Store [*$0 [%0]] %13 : ()
->   %16 = Release %15 Operation #3 : ()
->   %17 = Block - : ()
+>   %2 = Read borrow [$0] : &mut List[Big]
+>   %3 = Read copy [$1] : usize
+>   %4 = Coerce %2 [Weaken -] : &List[Big]
+>   %5 = Call std/ops/Index.index for List[Big] [usize] via Impl (%4, %3) : &Big
+>   %6 = Read copy [*%5] : Big
+>   %7 = Retain %6 Value #0 : ()
+>   %8 = Drop [%5] : ()
+>   %9 = Store [$13] %6 : ()
+>   %10 = Read move [$13] : Big
+>   %11 = Intrinsic Empty [] : ()
+>   %12 = Store [$14] %10 : ()
+>   %13 = Read copy [$14 .a] : i64
+>   %14 = Prim Add [%13 1:i64] : i64
+>   %15 = Store [$14 .a] %14 : ()
+>   %16 = Read move [$14] : Big
+>   %17 = Intrinsic Empty [] : ()
+>   %18 = Break L5 %16 : never
+>   %19 = Block - : Big
+>   %20 = Scope %19 [] : Big
+>   %21 = Store [$3] %1 : ()
+>   %22 = Store [$4] %20 : ()
+>   %23 = Read copy [$3] : usize
+>   %24 = Store [$12] %23 : ()
+>   %25 = Read copy [$12] : usize
+>   %26 = Break L3 %25 : never
+>   %27 = Block - : usize
+>   %28 = Scope %27 [] : usize
+>   %29 = Store [$5] %28 : ()
+>   %30 = Read copy [$5] : usize
+>   %31 = Block - : ()
+>   %32 = Block - : ()
+>   %33 = Read copy [*$0 .len] : usize
+>   %34 = Break L2 %33 : never
+>   %35 = Block - : usize
+>   %36 = Scope %35 [] : usize
+>   %37 = Prim Ge [%30 %36] : bool
+>   %38 = Call std/rt.bytes/panic_with[] ("index-out-of-bounds", "list index out of bounds") : never
+>   %39 = Block - : never
+>   %40 = If %37 [%39 -] : ()
+>   %41 = Block - : ()
+>   %42 = Read copy [$5] : usize
+>   %43 = Store [$10] %42 : ()
+>   %44 = Read copy [*$0 .buffer .ptr] : Ptr[Big]
+>   %45 = Read copy [$10] : usize
+>   %46 = Call std/rt.memory/impl[T] Ptr[T].offset[Big] (%44, %45) : Ptr[Big]
+>   %47 = Break L1 %46 : never
+>   %48 = Block - : Ptr[Big]
+>   %49 = Scope %48 [] : Ptr[Big]
+>   %50 = Read move [ptr %49] : Big
+>   %51 = Store [$6] %50 : ()
+>   %52 = Drop [$6] : ()
+>   %53 = Block - : ()
+>   %54 = Read copy [$5] : usize
+>   %55 = Store [$8] %54 : ()
+>   %56 = Read copy [*$0 .buffer .ptr] : Ptr[Big]
+>   %57 = Read copy [$8] : usize
+>   %58 = Call std/rt.memory/impl[T] Ptr[T].offset[Big] (%56, %57) : Ptr[Big]
+>   %59 = Break L0 %58 : never
+>   %60 = Block - : Ptr[Big]
+>   %61 = Scope %60 [] : Ptr[Big]
+>   %62 = Read move [$4] : Big
+>   %63 = Intrinsic Empty [] : ()
+>   %64 = Store [ptr %61] %62 : ()
+>   %65 = Release %64 Operation #3 : ()
+>   %66 = Block - : ()
+>   %67 = Break L4 - : never
+>   %68 = Block - : ()
+>   %69 = Scope %68 [] : ()
+>   %70 = Block - : ()
 >   summary kept [] writes
 
 fn out_of_line(xs: &mut List[Big], i: usize) -> void:
@@ -85,11 +145,71 @@ fn out_of_line(xs: &mut List[Big], i: usize) -> void:
 > app/main/out_of_line
 >   local $0 xs: &mut List[Big] [param read]
 >   local $1 i: usize [param read]
->   %0 = Read copy [$1] : usize
+>   local $3 at: usize [read]
+>   local $4 value: Big [read]
+>   local $5 key: usize [:= read assigned]
+>   local $6 previous: Big [:= read assigned]
+>   local $8 index: usize [read]
+>   local $10 index: usize [read]
+>   local $12 self: usize [read]
+>   %0 = Block - : ()
 >   %1 = Read copy [$1] : usize
->   %2 = IsUnique [*$0] : ()
->   %3 = Read move [*$0 [%1]] : Big
->   %4 = Call app/main/bump_out_of_line[] (%3) : Big
->   %5 = Store [*$0 [%1]] %4 : ()
->   %6 = Block - : ()
->   summary kept [$0] writes
+>   %2 = Read borrow [$0] : &mut List[Big]
+>   %3 = Read copy [$1] : usize
+>   %4 = Coerce %2 [Weaken -] : &List[Big]
+>   %5 = Call std/ops/Index.index for List[Big] [usize] via Impl (%4, %3) : &Big
+>   %6 = Read copy [*%5] : Big
+>   %7 = Retain %6 Value #0 : ()
+>   %8 = Drop [%5] : ()
+>   %9 = Call app/main/bump_out_of_line[] (%6) : Big
+>   %10 = Store [$3] %1 : ()
+>   %11 = Store [$4] %9 : ()
+>   %12 = Read copy [$3] : usize
+>   %13 = Store [$12] %12 : ()
+>   %14 = Read copy [$12] : usize
+>   %15 = Break L3 %14 : never
+>   %16 = Block - : usize
+>   %17 = Scope %16 [] : usize
+>   %18 = Store [$5] %17 : ()
+>   %19 = Read copy [$5] : usize
+>   %20 = Block - : ()
+>   %21 = Block - : ()
+>   %22 = Read copy [*$0 .len] : usize
+>   %23 = Break L2 %22 : never
+>   %24 = Block - : usize
+>   %25 = Scope %24 [] : usize
+>   %26 = Prim Ge [%19 %25] : bool
+>   %27 = Call std/rt.bytes/panic_with[] ("index-out-of-bounds", "list index out of bounds") : never
+>   %28 = Block - : never
+>   %29 = If %26 [%28 -] : ()
+>   %30 = Block - : ()
+>   %31 = Read copy [$5] : usize
+>   %32 = Store [$10] %31 : ()
+>   %33 = Read copy [*$0 .buffer .ptr] : Ptr[Big]
+>   %34 = Read copy [$10] : usize
+>   %35 = Call std/rt.memory/impl[T] Ptr[T].offset[Big] (%33, %34) : Ptr[Big]
+>   %36 = Break L1 %35 : never
+>   %37 = Block - : Ptr[Big]
+>   %38 = Scope %37 [] : Ptr[Big]
+>   %39 = Read move [ptr %38] : Big
+>   %40 = Store [$6] %39 : ()
+>   %41 = Drop [$6] : ()
+>   %42 = Block - : ()
+>   %43 = Read copy [$5] : usize
+>   %44 = Store [$8] %43 : ()
+>   %45 = Read copy [*$0 .buffer .ptr] : Ptr[Big]
+>   %46 = Read copy [$8] : usize
+>   %47 = Call std/rt.memory/impl[T] Ptr[T].offset[Big] (%45, %46) : Ptr[Big]
+>   %48 = Break L0 %47 : never
+>   %49 = Block - : Ptr[Big]
+>   %50 = Scope %49 [] : Ptr[Big]
+>   %51 = Read move [$4] : Big
+>   %52 = Intrinsic Empty [] : ()
+>   %53 = Store [ptr %50] %51 : ()
+>   %54 = Release %53 Operation #3 : ()
+>   %55 = Block - : ()
+>   %56 = Break L4 - : never
+>   %57 = Block - : ()
+>   %58 = Scope %57 [] : ()
+>   %59 = Block - : ()
+>   summary kept [] writes

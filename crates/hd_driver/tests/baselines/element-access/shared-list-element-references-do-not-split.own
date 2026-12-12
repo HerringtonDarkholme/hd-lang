@@ -9,34 +9,61 @@ fn direct(values: &List[string]) -> &string:
     &values[0]
 > app/main/direct
 >   local $0 values: &List[string] [param read]
->   %0 = Ref local [*$0 [0:usize]] : &string
->   %1 = Block %0 : &string
->   summary kept [] writes
+>   %0 = Read borrow [$0] : &List[string]
+>   %1 = Call std/ops/Index.index for List[string] [usize] via Impl (%0, 0:usize) : &string
+>   %2 = Ref local [*%1] : &string
+>   %3 = Drop [%1] : ()
+>   %4 = LoanBegin %2 #0 : ()
+>   %5 = LoanClose %4 : ()
+>   %6 = Block %2 : &string
+>   summary kept []
 
 fn nested(values: &List[List[string]]) -> &string:
     &values[0][0]
 > app/main/nested
 >   local $0 values: &List[List[string]] [param read]
->   %0 = Ref local [*$0 [0:usize] [0:usize]] : &string
->   %1 = Block %0 : &string
->   summary kept [] writes
+>   %0 = Read borrow [$0] : &List[List[string]]
+>   %1 = Call std/ops/Index.index for List[List[string]] [usize] via Impl (%0, 0:usize) : &List[string]
+>   %2 = Ref local [*%1] : &List[string]
+>   %3 = Drop [%1] : ()
+>   %4 = LoanBegin %2 #0 : ()
+>   %5 = Call std/ops/Index.index for List[string] [usize] via Impl (%2, 0:usize) : &string
+>   %6 = Drop [%2] : ()
+>   %7 = Ref local [*%5] : &string
+>   %8 = Drop [%5] : ()
+>   %9 = LoanBegin %7 #0 : ()
+>   %10 = LoanClose %4 : ()
+>   %11 = LoanClose %9 : ()
+>   %12 = Block %7 : &string
+>   summary kept []
 
 fn field(holder: &Holder) -> &string:
     &holder.values[0]
 > app/main/field
 >   local $0 holder: &Holder [param read]
->   %0 = Ref local [*$0 .values [0:usize]] : &string
->   %1 = Block %0 : &string
->   summary kept [] writes
+>   %0 = Ref local [*$0 .values] : &List[string]
+>   %1 = Call std/ops/Index.index for List[string] [usize] via Impl (%0, 0:usize) : &string
+>   %2 = LoanEnd [%0] : ()
+>   %3 = Ref local [*%1] : &string
+>   %4 = Drop [%1] : ()
+>   %5 = LoanBegin %3 #0 : ()
+>   %6 = LoanClose %5 : ()
+>   %7 = Block %3 : &string
+>   summary kept []
 
 fn exclusive(values: &mut List[string]) -> &string:
     &values[0]
 > app/main/exclusive
 >   local $0 values: &mut List[string] [param read]
->   %0 = IsUnique [*$0] : ()
->   %1 = Ref local [*$0 [0:usize]] : &string
->   %2 = Block %1 : &string
->   summary kept [] writes
+>   %0 = Read borrow [$0] : &mut List[string]
+>   %1 = Coerce %0 [Weaken -] : &List[string]
+>   %2 = Call std/ops/Index.index for List[string] [usize] via Impl (%1, 0:usize) : &string
+>   %3 = Ref local [*%2] : &string
+>   %4 = Drop [%2] : ()
+>   %5 = LoanBegin %3 #0 : ()
+>   %6 = LoanClose %5 : ()
+>   %7 = Block %3 : &string
+>   summary kept []
 
 fn helper_base(values: &List[List[string]], i: usize) -> &string:
     let base = &values[i]
@@ -44,16 +71,25 @@ fn helper_base(values: &List[List[string]], i: usize) -> &string:
 >   local $0 values: &List[List[string]] [param read]
 >   local $1 i: usize [param read]
 >   local $2 base: &List[string] [read assigned]
->   %0 = Read copy [$1] : usize
->   %1 = Ref local [*$0 [%0]] : &List[string]
->   %2 = Store [$2] %1 : ()
->   %7 = Block %3 : &string
-    &base[0]
->   %3 = Ref local [*$2 [0:usize]] : &string
->   %4 = LoanEnd [$2] : ()
+>   %0 = Read borrow [$0] : &List[List[string]]
+>   %1 = Read copy [$1] : usize
+>   %2 = Call std/ops/Index.index for List[List[string]] [usize] via Impl (%0, %1) : &List[string]
+>   %3 = Ref local [*%2] : &List[string]
+>   %4 = Drop [%2] : ()
 >   %5 = LoanBegin %3 #0 : ()
->   %6 = LoanClose %5 : ()
->   summary kept [] writes
+>   %6 = Store [$2] %3 : ()
+>   %16 = Block %11 : &string
+    &base[0]
+>   %7 = Read move [$2] : &List[string]
+>   %8 = Intrinsic Empty [] : ()
+>   %9 = Call std/ops/Index.index for List[string] [usize] via Impl (%7, 0:usize) : &string
+>   %10 = Drop [%7] : ()
+>   %11 = Ref local [*%9] : &string
+>   %12 = Drop [%9] : ()
+>   %13 = LoanBegin %11 #0 : ()
+>   %14 = LoanClose %5 : ()
+>   %15 = LoanClose %13 : ()
+>   summary kept []
 
 struct PointerHolder:
     values: *mut List[string]
@@ -62,11 +98,17 @@ fn through_pointer(holder: &PointerHolder) -> &string:
     &holder.values[0]
 > app/main/through_pointer
 >   local $0 holder: &PointerHolder [param read]
->   %0 = Ref local [*$0 .values * [0:usize]] : &string
+>   %0 = Read borrow [*$0 .values] : *mut List[string]
 >   %1 = LoanBegin %0 #0 : ()
->   %2 = LoanClose %1 : ()
->   %3 = Block %0 : &string
->   summary kept [] writes
+>   %2 = Coerce %0 [Weaken -] : *List[string]
+>   %3 = Call std/ops/Index.index for List[string] [usize] via Impl (%2, 0:usize) : &string
+>   %4 = Ref local [*%3] : &string
+>   %5 = Drop [%3] : ()
+>   %6 = LoanBegin %4 #0 : ()
+>   %7 = LoanClose %1 : ()
+>   %8 = LoanClose %6 : ()
+>   %9 = Block %4 : &string
+>   summary kept []
 
 struct BorrowedHolder['a]:
     values: &'a List[string]
@@ -75,23 +117,29 @@ fn through_borrowed['a](holder: &BorrowedHolder['a]) -> &'a string:
     &holder.values[0]
 > app/main/through_borrowed
 >   local $0 holder: &BorrowedHolder [param read]
->   %0 = Ref local [*$0 .values * [0:usize]] : &string
->   %1 = LoanBegin %0 #0 : ()
->   %2 = LoanClose %1 : ()
->   %3 = Block %0 : &string
->   summary kept [] writes
+>   %0 = Read borrow [*$0 .values] : &List[string]
+>   %1 = Call std/ops/Index.index for List[string] [usize] via Impl (%0, 0:usize) : &string
+>   %2 = Ref local [*%1] : &string
+>   %3 = Drop [%1] : ()
+>   %4 = LoanBegin %2 #0 : ()
+>   %5 = LoanClose %4 : ()
+>   %6 = Block %2 : &string
+>   summary kept []
 
 fn through_owned_borrowed['a](holder: BorrowedHolder['a]) -> &'a string:
     &holder.values[0]
 > app/main/through_owned_borrowed
 >   local $0 holder: BorrowedHolder [param read]
->   %0 = Ref local [$0 .values * [0:usize]] : &string
->   %1 = LoanBegin %0 #0 : ()
->   %2 = LoanClose %1 : ()
->   %3 = Intrinsic ParamOwned [0:i32] : bool
->   %4 = Drop [$0] : ()
->   %5 = Block - : ()
->   %6 = If %3 [%5 -] : ()
->   %7 = Release %8 Exit local $0 #2 : ()
->   %8 = Block %0 : &string
->   summary kept [] borrows [$0] writes
+>   %0 = Read borrow [$0 .values] : &List[string]
+>   %1 = Call std/ops/Index.index for List[string] [usize] via Impl (%0, 0:usize) : &string
+>   %2 = Ref local [*%1] : &string
+>   %3 = Drop [%1] : ()
+>   %4 = LoanBegin %2 #0 : ()
+>   %5 = LoanClose %4 : ()
+>   %6 = Intrinsic ParamOwned [0:i32] : bool
+>   %7 = Drop [$0] : ()
+>   %8 = Block - : ()
+>   %9 = If %6 [%8 -] : ()
+>   %10 = Release %11 Exit local $0 #2 : ()
+>   %11 = Block %2 : &string
+>   summary kept [] borrows [$0]

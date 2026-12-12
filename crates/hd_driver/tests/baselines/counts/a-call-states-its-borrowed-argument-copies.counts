@@ -7,31 +7,23 @@ use std.meta.cold
 @cold
 fn store[T](value: T, into: &mut List[T] = &mut []) -> usize:
     into.push(value)
-> app/main/store
->   unique List[i32] (may be shared)
-> app/main/store
->   unique List[List[string]] (may be shared)
-> app/main/store
->   unique List[string] (may be shared)
     into.len()
 
 @cold
 fn store_pair(first: string, second: string, into: &mut List[string] = &mut []) -> usize:
     into.push(first)
-> app/main/store_pair
->   unique List[string] (may be shared)
     into.push(second)
     into.len()
 
 fn text(value: string) -> usize:
     store(value)
 > app/main/text
->   release List[string] (last use)
+>   release counted reference (last use)
 
 fn collection(values: List[string]) -> usize:
     store(values)
 > app/main/collection
->   release List[List[string]] (last use)
+>   release counted reference (last use)
 
 fn generic[T](value: T) -> usize:
     store(value)
@@ -39,12 +31,12 @@ fn generic[T](value: T) -> usize:
 fn pair(first: string, second: string) -> usize:
     store_pair(first, second)
 > app/main/pair
->   release List[string] (last use)
+>   release counted reference (last use)
 
 fn scalar(value: i32) -> usize:
     store(value)
 > app/main/scalar
->   release List[i32] (last use)
+>   release counted reference (last use)
 
 @cold
 fn length(value: string) -> usize:

@@ -23,8 +23,9 @@ fn swap_elements(names: &mut List[string], i: usize, j: usize) -> void:
     (names[i], names[j]) = (names[j], names[i])
 > app/main/swap_elements
 >   retain string (stored)
->   unique List[string] (may be shared)
->   release string (overwritten)
+>   retain string (stored)
+>   release string (last use)
+>   release string (last use)
 
 fn swap_fields(pair: &mut Pair) -> void:
     (pair.left, pair.right) = (pair.right, pair.left)
@@ -52,8 +53,9 @@ fn swap_elements(names: &mut List[string], i: usize, j: usize) -> void:
     (names[i], names[j]) = (names[j], names[i])
 > app/main/swap_elements
 >   retain string (stored)
->   unique List[string] (may be shared)
->   release string (overwritten)
+>   retain string (stored)
+>   release string (last use)
+>   release string (last use)
 
 fn swap_fields(pair: &mut Pair) -> void:
     (pair.left, pair.right) = (pair.right, pair.left)

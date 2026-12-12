@@ -12,21 +12,21 @@
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $t1 i32) (local $t2 i64) (local $t3 i32) (local $t4 i32) (local $t5 i32) (local $t6 i32) (local $t7 i32) (local $t8 i32) (local $t9 i32) (local $t10 i32) (local $t11 i32) (local $t12 i32) (local $t13 i32) (local $t14 i32) (local $t15 i32) (local $t16 i32) (local $t17 i32) (local $t0 i32)
+  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $t1 i32) (local $t2 i64) (local $t3 i32) (local $t4 i32) (local $t5 i32) (local $t6 i32) (local $t7 i32) (local $t8 i32) (local $t9 i32) (local $t10 i32) (local $t11 i32) (local $t12 i32) (local $t13 i32) (local $t14 i32) (local $t15 i32) (local $t16 i32) (local $t17 i32) (local $t18 i32) (local $t19 i32) (local $t20 i32) (local $t21 i32) (local $t22 i32) (local $t23 i32) (local $t0 i32)
     block
       ;; ...
     ;; 27 |     println("${finish(opts)}")
       global.get $stack
       global.get $stack_limit
       i32.sub
-      i32.const 40
+      i32.const 64
       i32.lt_u
       if
         call $rt:panic
         unreachable
       end
       global.get $stack
-      i32.const 40
+      i32.const 64
       i32.sub
       local.tee $t0
       global.set $stack
@@ -38,40 +38,40 @@
       i64.store $heap offset=8
       local.get $t0
       local.get $t3
-      i32.store8 $heap offset=28
+      i32.store8 $heap offset=52
       local.get $t0
       local.get $t4
-      i32.store8 $heap offset=29
+      i32.store8 $heap offset=53
       local.get $t0
       local.get $t5
-      i32.store8 $heap offset=30
+      i32.store8 $heap offset=54
       local.get $t0
       local.get $t6
-      i32.store8 $heap offset=31
+      i32.store8 $heap offset=55
       local.get $t0
       local.get $t7
-      i32.store8 $heap offset=32
+      i32.store8 $heap offset=56
       local.get $t0
       local.get $t8
-      i32.store8 $heap offset=33
+      i32.store8 $heap offset=57
       local.get $t0
       local.get $t9
-      i32.store8 $heap offset=34
+      i32.store8 $heap offset=58
       local.get $t0
       local.get $t10
-      i32.store8 $heap offset=35
+      i32.store8 $heap offset=59
       local.get $t0
       local.get $t11
-      i32.store8 $heap offset=36
+      i32.store8 $heap offset=60
       local.get $t0
       local.get $t12
-      i32.store8 $heap offset=37
+      i32.store8 $heap offset=61
       local.get $t0
       local.get $t13
-      i32.store8 $heap offset=38
+      i32.store8 $heap offset=62
       local.get $t0
       local.get $t14
-      i32.store8 $heap offset=39
+      i32.store8 $heap offset=63
       local.get $t0
       local.get $t15
       i32.store $heap offset=16
@@ -82,11 +82,29 @@
       local.get $t17
       i32.store $heap offset=24
       local.get $t0
+      local.get $t18
+      i32.store $heap offset=28
+      local.get $t0
+      local.get $t19
+      i32.store $heap offset=32
+      local.get $t0
+      local.get $t20
+      i32.store $heap offset=36
+      local.get $t0
+      local.get $t21
+      i32.store $heap offset=40
+      local.get $t0
+      local.get $t22
+      i32.store $heap offset=44
+      local.get $t0
+      local.get $t23
+      i32.store $heap offset=48
+      local.get $t0
       local.get $provider0
       local.get $provider0.vtable
       call $finish
       local.get $t0
-      i32.const 40
+      i32.const 64
       i32.add
       global.set $stack
       local.set $t2
@@ -133,21 +151,21 @@
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $t1 i32) (local $t2 i64) (local $t3 i32) (local $t4 i32) (local $t5 i32) (local $t6 i32) (local $t7 i32) (local $t8 i32) (local $t9 i32) (local $t10 i32) (local $t11 i32) (local $t12 i32) (local $t13 i32) (local $t14 i32) (local $t15 i32) (local $t16 i32) (local $t17 i32) (local $t0 i32)
+  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $t1 i32) (local $t2 i64) (local $t3 i32) (local $t4 i32) (local $t5 i32) (local $t6 i32) (local $t7 i32) (local $t8 i32) (local $t9 i32) (local $t10 i32) (local $t11 i32) (local $t12 i32) (local $t13 i32) (local $t14 i32) (local $t15 i32) (local $t16 i32) (local $t17 i32) (local $t18 i32) (local $t19 i32) (local $t20 i32) (local $t21 i32) (local $t22 i32) (local $t23 i32) (local $t0 i32)
     block
       ;; ...
     ;; 27 |     println("${finish(opts)}")
       global.get $stack
       global.get $stack_limit
       i32.sub
-      i32.const 40
+      i32.const 64
       i32.lt_u
       if
         call $rt:panic
         unreachable
       end
       global.get $stack
-      i32.const 40
+      i32.const 64
       i32.sub
       local.tee $t0
       global.set $stack
@@ -159,40 +177,40 @@
       i64.store $heap offset=8
       local.get $t0
       local.get $t3
-      i32.store8 $heap offset=28
+      i32.store8 $heap offset=52
       local.get $t0
       local.get $t4
-      i32.store8 $heap offset=29
+      i32.store8 $heap offset=53
       local.get $t0
       local.get $t5
-      i32.store8 $heap offset=30
+      i32.store8 $heap offset=54
       local.get $t0
       local.get $t6
-      i32.store8 $heap offset=31
+      i32.store8 $heap offset=55
       local.get $t0
       local.get $t7
-      i32.store8 $heap offset=32
+      i32.store8 $heap offset=56
       local.get $t0
       local.get $t8
-      i32.store8 $heap offset=33
+      i32.store8 $heap offset=57
       local.get $t0
       local.get $t9
-      i32.store8 $heap offset=34
+      i32.store8 $heap offset=58
       local.get $t0
       local.get $t10
-      i32.store8 $heap offset=35
+      i32.store8 $heap offset=59
       local.get $t0
       local.get $t11
-      i32.store8 $heap offset=36
+      i32.store8 $heap offset=60
       local.get $t0
       local.get $t12
-      i32.store8 $heap offset=37
+      i32.store8 $heap offset=61
       local.get $t0
       local.get $t13
-      i32.store8 $heap offset=38
+      i32.store8 $heap offset=62
       local.get $t0
       local.get $t14
-      i32.store8 $heap offset=39
+      i32.store8 $heap offset=63
       local.get $t0
       local.get $t15
       i32.store $heap offset=16
@@ -203,11 +221,29 @@
       local.get $t17
       i32.store $heap offset=24
       local.get $t0
+      local.get $t18
+      i32.store $heap offset=28
+      local.get $t0
+      local.get $t19
+      i32.store $heap offset=32
+      local.get $t0
+      local.get $t20
+      i32.store $heap offset=36
+      local.get $t0
+      local.get $t21
+      i32.store $heap offset=40
+      local.get $t0
+      local.get $t22
+      i32.store $heap offset=44
+      local.get $t0
+      local.get $t23
+      i32.store $heap offset=48
+      local.get $t0
       local.get $provider0
       local.get $provider0.vtable
       call $finish
       local.get $t0
-      i32.const 40
+      i32.const 64
       i32.add
       global.set $stack
       local.set $t2

@@ -19,93 +19,130 @@ impl Parser:
 >   local $0 self: &mut Parser [param read]
 >   local $1 self: char [read]
 >   local $2 point: i32 [read]
->   local $3 $load: usize [read assigned]
+>   local $4 at: usize [read]
+>   local $5 key: usize [:= read assigned]
+>   local $7 index: usize [read]
+>   local $9 self: usize [read]
+>   local $11 $load: usize [read assigned]
 >   %0 = Read copy [*$0 .at] : usize
->   %1 = Store [$3] %0 : ()
->   %2 = Read copy [$3] : usize
->   %3 = Read borrow [*$0 .chars] : List[char]
->   %4 = Intrinsic ListLen [%3] : usize
->   %5 = Prim Lt [%2 %4] : bool
->   %6 = Read copy [$3] : usize
->   %7 = Read copy [*$0 .chars [%6]] : char
->   %8 = Store [$1] %7 : ()
->   %9 = Read copy [$1] : char
->   %10 = Call std/core/char_scalar[] (%9) : u32
->   %11 = Prim Conv [%10] : i32
->   %12 = Store [$2] %11 : ()
->   %13 = Read copy [$2] : i32
->   %14 = Prim Le [%13 32:i32] : bool
->   %15 = Read copy [$2] : i32
->   %16 = Prim Eq [%15 32:i32] : bool
->   %17 = Read copy [$2] : i32
->   %18 = Prim Ge [%17 9:i32] : bool
->   %19 = Read copy [$2] : i32
->   %20 = Prim Le [%19 13:i32] : bool
->   %21 = Block %20 : bool
->   %22 = And %18 %21 : bool
->   %23 = Block %22 : bool
->   %24 = Or %16 %23 : bool
->   %25 = Break L1 %24 : never
->   %26 = Block - : never
->   %27 = If %14 [%26 -] : ()
->   %28 = Read copy [$2] : i32
->   %29 = Prim Lt [%28 8192:i32] : bool
->   %30 = Read copy [$2] : i32
->   %31 = Prim Eq [%30 133:i32] : bool
->   %32 = Read copy [$2] : i32
->   %33 = Prim Eq [%32 160:i32] : bool
->   %34 = Block %33 : bool
->   %35 = Or %31 %34 : bool
->   %36 = Read copy [$2] : i32
->   %37 = Prim Eq [%36 5760:i32] : bool
->   %38 = Block %37 : bool
->   %39 = Or %35 %38 : bool
->   %40 = Break L1 %39 : never
->   %41 = Block - : never
->   %42 = If %29 [%41 -] : ()
->   %43 = Read copy [$2] : i32
->   %44 = Prim Le [%43 8202:i32] : bool
->   %45 = Read copy [$2] : i32
->   %46 = Prim Eq [%45 8232:i32] : bool
->   %47 = Block %46 : bool
->   %48 = Or %44 %47 : bool
+>   %1 = Store [$11] %0 : ()
+>   %2 = Read copy [$11] : usize
+>   %3 = Block - : ()
+>   %4 = Read copy [*$0 .chars .len] : usize
+>   %5 = Break L7 %4 : never
+>   %6 = Block - : usize
+>   %7 = Scope %6 [] : usize
+>   %8 = Prim Lt [%2 %7] : bool
+>   %9 = Block - : ()
+>   %10 = Read copy [$11] : usize
+>   %11 = Store [$4] %10 : ()
+>   %12 = Read copy [$4] : usize
+>   %13 = Store [$9] %12 : ()
+>   %14 = Read copy [$9] : usize
+>   %15 = Break L5 %14 : never
+>   %16 = Block - : usize
+>   %17 = Scope %16 [] : usize
+>   %18 = Store [$5] %17 : ()
+>   %19 = Block - : ()
+>   %20 = Block - : ()
+>   %23 = Block - : ()
+>   %24 = Block - : ()
+>   %25 = Block - : ()
+>   %26 = Unreachable  : never
+>   %27 = Block - : never
+>   %28 = If 0:bool [%27 -] : ()
+>   %29 = Block - : ()
+>   %30 = Read copy [$5] : usize
+>   %31 = Store [$7] %30 : ()
+>   %32 = Read copy [*$0 .chars .buffer .ptr] : Ptr[char]
+>   %33 = Read copy [$7] : usize
+>   %34 = Call std/rt.memory/impl[T] Ptr[T].offset[char] (%32, %33) : Ptr[char]
+>   %35 = Break L3 %34 : never
+>   %36 = Block - : Ptr[char]
+>   %37 = Scope %36 [] : Ptr[char]
+>   %38 = Call std/rt.memory/impl[T] Ptr[T].as_ref[char] (%37) : &char
+>   %39 = Break L6 %38 : never
+>   %40 = Block - : &char
+>   %41 = Scope %40 [] : &char
+>   %42 = Read copy [*%41] : char
+>   %43 = LoanEnd [%41] : ()
+>   %44 = Store [$1] %42 : ()
+>   %45 = Read copy [$1] : char
+>   %46 = Call std/core/char_scalar[] (%45) : u32
+>   %47 = Prim Conv [%46] : i32
+>   %48 = Store [$2] %47 : ()
 >   %49 = Read copy [$2] : i32
->   %50 = Prim Eq [%49 8233:i32] : bool
->   %51 = Block %50 : bool
->   %52 = Or %48 %51 : bool
+>   %50 = Prim Le [%49 32:i32] : bool
+>   %51 = Read copy [$2] : i32
+>   %52 = Prim Eq [%51 32:i32] : bool
 >   %53 = Read copy [$2] : i32
->   %54 = Prim Eq [%53 8239:i32] : bool
->   %55 = Block %54 : bool
->   %56 = Or %52 %55 : bool
->   %57 = Read copy [$2] : i32
->   %58 = Prim Eq [%57 8287:i32] : bool
+>   %54 = Prim Ge [%53 9:i32] : bool
+>   %55 = Read copy [$2] : i32
+>   %56 = Prim Le [%55 13:i32] : bool
+>   %57 = Block %56 : bool
+>   %58 = And %54 %57 : bool
 >   %59 = Block %58 : bool
->   %60 = Or %56 %59 : bool
->   %61 = Read copy [$2] : i32
->   %62 = Prim Eq [%61 12288:i32] : bool
->   %63 = Block %62 : bool
->   %64 = Or %60 %63 : bool
->   %65 = Break L1 %64 : never
->   %66 = Block - : bool
->   %67 = Scope %66 [] : bool
->   %68 = Break L2 %67 : never
->   %69 = Block - : bool
->   %70 = Scope %69 [] : bool
->   %71 = Block %70 : bool
->   %72 = And %5 %71 : bool
->   %77 = Break L0 - : never
->   %78 = Block - : ()
->   %79 = If %72 [%76 %78] : ()
->   %80 = Block - : ()
->   %81 = Loop %80 - : ()
->   %82 = Block - : ()
+>   %60 = Or %52 %59 : bool
+>   %61 = Break L1 %60 : never
+>   %62 = Block - : never
+>   %63 = If %50 [%62 -] : ()
+>   %64 = Read copy [$2] : i32
+>   %65 = Prim Lt [%64 8192:i32] : bool
+>   %66 = Read copy [$2] : i32
+>   %67 = Prim Eq [%66 133:i32] : bool
+>   %68 = Read copy [$2] : i32
+>   %69 = Prim Eq [%68 160:i32] : bool
+>   %70 = Block %69 : bool
+>   %71 = Or %67 %70 : bool
+>   %72 = Read copy [$2] : i32
+>   %73 = Prim Eq [%72 5760:i32] : bool
+>   %74 = Block %73 : bool
+>   %75 = Or %71 %74 : bool
+>   %76 = Break L1 %75 : never
+>   %77 = Block - : never
+>   %78 = If %65 [%77 -] : ()
+>   %79 = Read copy [$2] : i32
+>   %80 = Prim Le [%79 8202:i32] : bool
+>   %81 = Read copy [$2] : i32
+>   %82 = Prim Eq [%81 8232:i32] : bool
+>   %83 = Block %82 : bool
+>   %84 = Or %80 %83 : bool
+>   %85 = Read copy [$2] : i32
+>   %86 = Prim Eq [%85 8233:i32] : bool
+>   %87 = Block %86 : bool
+>   %88 = Or %84 %87 : bool
+>   %89 = Read copy [$2] : i32
+>   %90 = Prim Eq [%89 8239:i32] : bool
+>   %91 = Block %90 : bool
+>   %92 = Or %88 %91 : bool
+>   %93 = Read copy [$2] : i32
+>   %94 = Prim Eq [%93 8287:i32] : bool
+>   %95 = Block %94 : bool
+>   %96 = Or %92 %95 : bool
+>   %97 = Read copy [$2] : i32
+>   %98 = Prim Eq [%97 12288:i32] : bool
+>   %99 = Block %98 : bool
+>   %100 = Or %96 %99 : bool
+>   %101 = Break L1 %100 : never
+>   %102 = Block - : bool
+>   %103 = Scope %102 [] : bool
+>   %104 = Break L2 %103 : never
+>   %105 = Block - : bool
+>   %106 = Scope %105 [] : bool
+>   %107 = Block %106 : bool
+>   %108 = And %8 %107 : bool
+>   %113 = Break L0 - : never
+>   %114 = Block - : ()
+>   %115 = If %108 [%112 %114] : ()
+>   %116 = Block - : ()
+>   %117 = Loop %116 - : ()
+>   %118 = Block - : ()
             self.at += 1
->   %73 = Read copy [$3] : usize
->   %74 = Prim Add [%73 1:usize] : usize
->   %75 = Store [*$0 .at] %74 : ()
->   %76 = Block - : ()
+>   %109 = Read copy [$11] : usize
+>   %110 = Prim Add [%109 1:usize] : usize
+>   %111 = Store [*$0 .at] %110 : ()
+>   %112 = Block - : ()
 >   summary kept [] writes
->   loop %81 keeps [*$0 .chars] (-..-)
 
     @inline(.Never)
     fn expression(&mut self) -> Result[*i32, string]:
@@ -113,33 +150,36 @@ impl Parser:
 > app/main/impl Parser.expression
 >   local $0 self: &mut Parser [param read]
 >   local $1 $ref: i32 [read assigned captured captured-assigned]
->   local $2 $load: usize [read assigned]
+>   local $3 $load: usize [read assigned]
 >   %0 = Read borrow [$0] : &mut Parser
 >   %1 = Call app/main/impl Parser.whitespace[] (%0) : ()
->   %16 = Box #1 #1 : ()
->   %21 = Block %20 : Result[*i32, string]
+>   %19 = Box #1 #1 : ()
+>   %24 = Block %23 : Result[*i32, string]
         if self.at < self.chars.len():
 >   %2 = Read copy [*$0 .at] : usize
->   %3 = Store [$2] %2 : ()
->   %4 = Read copy [$2] : usize
->   %5 = Read borrow [*$0 .chars] : List[char]
->   %6 = Intrinsic ListLen [%5] : usize
->   %7 = Prim Lt [%4 %6] : bool
->   %15 = If %7 [%14 -] : ()
+>   %3 = Store [$3] %2 : ()
+>   %4 = Read copy [$3] : usize
+>   %5 = Block - : ()
+>   %6 = Read copy [*$0 .chars .len] : usize
+>   %7 = Break L0 %6 : never
+>   %8 = Block - : usize
+>   %9 = Scope %8 [] : usize
+>   %10 = Prim Lt [%4 %9] : bool
+>   %18 = If %10 [%17 -] : ()
             self.at += 1
->   %8 = Read copy [$2] : usize
->   %9 = Prim Add [%8 1:usize] : usize
->   %10 = Store [*$0 .at] %9 : ()
->   %14 = Block - : never
+>   %11 = Read copy [$3] : usize
+>   %12 = Prim Add [%11 1:usize] : usize
+>   %13 = Store [*$0 .at] %12 : ()
+>   %17 = Block - : never
             return self.expression()
->   %11 = Read borrow [$0] : &mut Parser
->   %12 = Call app/main/impl Parser.expression[] (%11) tail : Result[*i32, string]
->   %13 = Return %12 : never
+>   %14 = Read borrow [$0] : &mut Parser
+>   %15 = Call app/main/impl Parser.expression[] (%14) tail : Result[*i32, string]
+>   %16 = Return %15 : never
         .Ok(box(+1))
->   %17 = Store [$1] 1:i32 : ()
->   %18 = Ref take mut [$1] : *mut i32
->   %19 = Coerce %18 [Weaken -] : *i32
->   %20 = NewVariant #0 [%19] : Result[*i32, string]
+>   %20 = Store [$1] 1:i32 : ()
+>   %21 = Ref take mut [$1] : *mut i32
+>   %22 = Coerce %21 [Weaken -] : *i32
+>   %23 = NewVariant #0 [%22] : Result[*i32, string]
 >   storage sub 0: $1 cell
 >   summary kept [] writes recursive
 
@@ -148,30 +188,30 @@ fn length_after_loan(text: string) -> Result[*i32, string]:
 >   local $0 text: string [param read]
 >   local $1 parser: Parser [read assigned captured captured-assigned]
 >   local $2 root: *i32 [:= read assigned]
->   local $3 self: Chars [read]
->   %0 = Retain %46 Entry local $0 #0 : ()
+>   local $4 self: Chars [read]
+>   %0 = Retain %47 Entry local $0 #0 : ()
     let mut parser = Parser { chars: text.chars().collect(), at: 0 }
 >   %1 = Read borrow [$0] : string
 >   %2 = Call std/core/bytes_len[] (%1) : usize
 >   %3 = Read move [$0] : string
 >   %4 = Intrinsic Empty [] : ()
 >   %5 = NewStruct [%3 0:usize %2] : Chars
->   %6 = Break L1 %5 : never
+>   %6 = Break L2 %5 : never
 >   %7 = Block - : Chars
 >   %8 = Scope %7 [] : Chars
->   %9 = Store [$3] %8 : ()
->   %10 = Read move [$3] : Chars
+>   %9 = Store [$4] %8 : ()
+>   %10 = Read move [$4] : Chars
 >   %11 = Intrinsic Empty [] : ()
 >   %12 = Call std/iter/FromIterator.from_iter for List[char] [char, Chars] via Impl (%10) : List[char]
->   %13 = Break L0 %12 : never
+>   %13 = Break L1 %12 : never
 >   %14 = Block - : List[char]
 >   %15 = Scope %14 [] : List[char]
 >   %16 = NewStruct [%15 0:usize] : Parser
 >   %17 = Box #1 #0 : ()
 >   %18 = Store [$1] %16 : ()
->   %46 = Block %45 : Result[*i32, string]
->   %49 = Drop [$2] : ()
->   %50 = Block - : ()
+>   %47 = Block %46 : Result[*i32, string]
+>   %50 = Drop [$2] : ()
+>   %51 = Block - : ()
     root := parser.expression()?
 >   %19 = Ref mut local frame [$1] : &mut Parser
 >   %20 = Call app/main/impl Parser.expression[] (%19) : Result[*i32, string]
@@ -190,65 +230,129 @@ fn length_after_loan(text: string) -> Result[*i32, string]:
 >   %32 = LoanEnd [%30] : ()
     if parser.at != parser.chars.len():
 >   %33 = Read copy [$1 .at] : usize
->   %34 = Read move [$1 .chars] : List[char]
->   %35 = Intrinsic Empty [] : ()
->   %36 = Intrinsic ListLen [%34] : usize
->   %37 = Drop [%34] : ()
->   %38 = Prim Ne [%33 %36] : bool
->   %42 = If %38 [%41 -] : ()
+>   %34 = Read copy [$1 .chars .len] : usize
+>   %35 = Break L0 %34 : never
+>   %36 = Block - : usize
+>   %37 = Scope %36 [] : usize
+>   %38 = Drop [$1] : ()
+>   %39 = Prim Ne [%33 %37] : bool
+>   %43 = If %39 [%42 -] : ()
         return .Err("trailing input")
->   %39 = NewVariant #1 ["trailing input"] : Result[*i32, string]
->   %40 = Return %39 : never
->   %41 = Block - : never
+>   %40 = NewVariant #1 ["trailing input"] : Result[*i32, string]
+>   %41 = Return %40 : never
+>   %42 = Block - : never
     .Ok(root)
->   %43 = Read move [$2] : *i32
->   %44 = Intrinsic Empty [] : ()
->   %45 = NewVariant #0 [%43] : Result[*i32, string]
+>   %44 = Read move [$2] : *i32
+>   %45 = Intrinsic Empty [] : ()
+>   %46 = NewVariant #0 [%44] : Result[*i32, string]
 >   exit sub 0 drops [$0 $1 $2]
->   exit sub 0 nodes: %48 -> out, %50 -> out
->   exit sub 0 entries: %26 -> %48, %40 -> %50
+>   exit sub 0 nodes: %49 -> out, %51 -> out
+>   exit sub 0 entries: %26 -> %49, %41 -> %51
 >   storage sub 0: $1 slot
->   summary kept [$0]
+>   summary kept [$0] writes
 
 fn length_across_write(text: string) -> usize:
 > app/main/length_across_write
 >   local $0 text: string [param read]
->   local $1 parser: Parser [read assigned]
+>   local $1 parser: Parser [read assigned captured captured-assigned]
 >   local $2 chars: List[char] [:= read assigned]
->   local $3 self: Chars [read]
->   %0 = Retain %29 Entry local $0 #0 : ()
+>   local $4 self: &mut List[char] [read]
+>   local $5 value: char [read]
+>   local $6 size: usize [:= read assigned]
+>   local $8 index: usize [read]
+>   local $9 left: usize [read]
+>   local $10 right: usize [read]
+>   local $13 self: Chars [read]
+>   %0 = Retain %85 Entry local $0 #0 : ()
     let mut parser = Parser { chars: text.chars().collect(), at: 0 }
 >   %1 = Read borrow [$0] : string
 >   %2 = Call std/core/bytes_len[] (%1) : usize
 >   %3 = Read move [$0] : string
 >   %4 = Intrinsic Empty [] : ()
 >   %5 = NewStruct [%3 0:usize %2] : Chars
->   %6 = Break L1 %5 : never
+>   %6 = Break L7 %5 : never
 >   %7 = Block - : Chars
 >   %8 = Scope %7 [] : Chars
->   %9 = Store [$3] %8 : ()
->   %10 = Read move [$3] : Chars
+>   %9 = Store [$13] %8 : ()
+>   %10 = Read move [$13] : Chars
 >   %11 = Intrinsic Empty [] : ()
 >   %12 = Call std/iter/FromIterator.from_iter for List[char] [char, Chars] via Impl (%10) : List[char]
->   %13 = Break L0 %12 : never
+>   %13 = Break L6 %12 : never
 >   %14 = Block - : List[char]
 >   %15 = Scope %14 [] : List[char]
 >   %16 = NewStruct [%15 0:usize] : Parser
->   %17 = Store [$1] %16 : ()
->   %29 = Block %27 : usize
-    chars := parser.chars
->   %18 = Read copy [$1 .chars] : List[char]
->   %19 = Retain %18 Value #0 : ()
->   %20 = Store [$2] %18 : ()
+>   %17 = Box #1 #0 : ()
+>   %18 = Store [$1] %16 : ()
+>   %85 = Block %83 : usize
+    chars := parser.chars.clone()
+>   %19 = Ref local frame [$1 .chars] : &List[char]
+>   %20 = Call std/core/Clone.clone for List[char] [] via Impl (%19) : List[char]
+>   %21 = LoanEnd [%19] : ()
+>   %22 = Store [$2] %20 : ()
     parser.chars.push('x')
->   %21 = IsUnique [$1 .chars] : ()
->   %22 = Read borrow [$1 .chars] : List[char]
->   %23 = Intrinsic ListPush [%22 120:char] : ()
->   %24 = Drop [$1] : ()
+>   %23 = Ref mut local frame [$1 .chars] : &mut List[char]
+>   %24 = Store [$4] %23 : ()
+>   %25 = Store [$5] 120:char : ()
+>   %26 = Block - : ()
+>   %27 = Block - : ()
+>   %28 = Read copy [$1 .chars .len] : usize
+>   %29 = Break L4 %28 : never
+>   %30 = Block - : usize
+>   %31 = Scope %30 [] : usize
+>   %32 = Store [$6] %31 : ()
+>   %33 = Block - : ()
+>   %34 = Read copy [$1 .chars .buffer .capacity] : usize
+>   %35 = Break L3 %34 : never
+>   %36 = Block - : usize
+>   %37 = Scope %36 [] : usize
+>   %38 = Read copy [$6] : usize
+>   %39 = Prim Le [%37 %38] : bool
+>   %40 = Read borrow [$4] : &mut List[char]
+>   %41 = Read copy [$6] : usize
+>   %42 = Store [$9] %41 : ()
+>   %43 = Store [$10] 1:usize : ()
+>   %44 = Read copy [$10] : usize
+>   %45 = Prim Not [0:usize] : usize
+>   %46 = Read copy [$9] : usize
+>   %47 = Prim Sub [%45 %46] : usize
+>   %48 = Prim Gt [%44 %47] : bool
+>   %49 = Call std/rt.bytes/panic_with[] ("heap-exhausted", "collection capacity does not fit the address space") : never
+>   %50 = Block - : never
+>   %51 = If %48 [%50 -] : ()
+>   %52 = Read copy [$9] : usize
+>   %53 = Read copy [$10] : usize
+>   %54 = Prim Add [%52 %53] : usize
+>   %55 = Break L2 %54 : never
+>   %56 = Block - : usize
+>   %57 = Scope %56 [] : usize
+>   %58 = Call std/collections.list/impl[T] List[T].reserve_for[char] (%40, %57) : ()
+>   %59 = Block - : ()
+>   %60 = If %39 [%59 -] : ()
+>   %61 = Block - : ()
+>   %62 = Read copy [$6] : usize
+>   %63 = Store [$8] %62 : ()
+>   %64 = Read copy [$1 .chars .buffer .ptr] : Ptr[char]
+>   %65 = Read copy [$8] : usize
+>   %66 = Call std/rt.memory/impl[T] Ptr[T].offset[char] (%64, %65) : Ptr[char]
+>   %67 = Break L1 %66 : never
+>   %68 = Block - : Ptr[char]
+>   %69 = Scope %68 [] : Ptr[char]
+>   %70 = Read copy [$5] : char
+>   %71 = Store [ptr %69] %70 : ()
+>   %72 = Read copy [$6] : usize
+>   %73 = Prim Add [%72 1:usize] : usize
+>   %74 = Store [$1 .chars .len] %73 : ()
+>   %75 = Break L5 - : never
+>   %76 = Block - : ()
+>   %77 = Scope %76 [] : ()
+>   %78 = LoanEnd [$4] : ()
+>   %79 = Drop [$1] : ()
     chars.len()
->   %25 = Read move [$2] : List[char]
->   %26 = Intrinsic Empty [] : ()
->   %27 = Intrinsic ListLen [%25] : usize
->   %28 = Drop [%25] : ()
+>   %80 = Read copy [$2 .len] : usize
+>   %81 = Break L0 %80 : never
+>   %82 = Block - : usize
+>   %83 = Scope %82 [] : usize
+>   %84 = Drop [$2] : ()
 >   exit sub 0 drops [$0]
->   summary kept [$0]
+>   storage sub 0: $1 slot
+>   summary kept [$0] writes

@@ -8,14 +8,17 @@
 fn until_long(xs: List[string]) -> usize:
     let n: usize = 0
     for x in xs:
+> app/main/until_long
+>   release string? (last use)
         t := x + "!"
         if t.len() < 3:
             continue
-> app/main/until_long
 >   release string (last use)
+>   release string? (last use)
         if t.len() > 9:
             break
 >   release string (last use)
+>   release string? (last use)
         n += t.len()
 >   release string (last use)
     n

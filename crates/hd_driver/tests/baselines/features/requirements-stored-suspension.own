@@ -51,7 +51,7 @@ fn fetch!(key: string) -> string:
 >   exit sub 0 drops [$0]
 >   summary none
 >   cancel %3 releases [%2147483648 %4294967295]
->   cancel %9 releases [%16 %13]
+>   cancel %9 releases [%4 %13]
 
 fn tagged!() -> usize $ Tag:
     pause!()
@@ -117,7 +117,7 @@ fn later!(key: string) -> usize:
 >   storage sub 0: $2 cell
 >   summary none
 >   cancel %9 releases [%7 %4294967295]
->   cancel %19 releases [%16 %23]
+>   cancel %19 releases [%4 %23]
 
 fn blocking(key: string) -> usize:
 > app/main/blocking
@@ -217,7 +217,7 @@ fn bound!(s: string) -> usize:
 >   storage sub 0: $3 cell
 >   summary none
 >   cancel %30 releases [%28 %4294967295]
->   cancel %34 releases [%16 %38]
+>   cancel %34 releases [%4 %38]
 
 # Keep the frame path live: the stored closure can wait.
 fn pause!() -> void:

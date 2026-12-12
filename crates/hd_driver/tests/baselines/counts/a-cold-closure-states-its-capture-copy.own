@@ -27,7 +27,7 @@ fn text(value: string) -> fn!() -> string:
 >   exit sub 0 drops [$0]
 >   exit sub 1 drops [$0]
 >   summary kept [$0]
->   cancel %8 releases [%16 %13]
+>   cancel %8 releases [%4 %13]
 
 fn number(value: usize) -> fn!() -> usize:
     fn!() -> usize: value

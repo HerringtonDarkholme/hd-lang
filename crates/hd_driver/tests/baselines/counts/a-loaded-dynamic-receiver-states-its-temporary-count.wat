@@ -3,7 +3,7 @@
   (import "fixture" "retain" (func $retain (param i32)))
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "heap" (memory $heap 1))
-  (import "fixture" "table0" (table $table0 2 funcref))
+  (import "fixture" "table0" (table $table0 0 funcref))
   (func $direct (param $value.0 i32) (param $value.1 i32) (result i32 i32)
     ;; 9 |     value.to_string()
     local.get $value.0

@@ -10,13 +10,10 @@ struct User:
 
 fn remember['a](seen: &mut List[&'a User], u: &'a User) -> void:
     seen.push(u)
-> app/main/remember
->   unique List[&app.main.User] (may be shared)
 
 fn index['a](by: &mut Map[string, &'a User], u: &'a User) -> void:
     by[u.name] = u
 > app/main/index
->   unique Map[string, &app.main.User] (may be shared)
 >   retain string (stored)
 
 fn total(a: User, b: User) -> usize:
@@ -27,7 +24,5 @@ fn total(a: User, b: User) -> usize:
     index(&mut by, &a)
     seen[0].name.len() + seen[1].name.len() + by.len()
 > app/main/total
->   release List[&app.main.User] (last use)
 >   release app.main.User [name.0] (last use)
->   release Map[string, &app.main.User] (last use)
 >   release app.main.User [name.0] (last use)

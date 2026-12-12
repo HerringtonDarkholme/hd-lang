@@ -9,13 +9,13 @@
 fn total(parts...: List[string]) -> usize:
     let n: usize = 0
     for p in parts:
+> app/main/total
+>   release string? (last use)
         n += p.len()
     n
 
 fn three(a: string, b: string, c: string) -> usize:
     total(a, b, c)
-> app/main/three
->   release List[string] (last use)
 
 fn spread(xs: List[string]) -> usize:
     total(xs...)
@@ -25,6 +25,4 @@ fn none() -> usize:
 
 fn through_value(a: string, b: string) -> usize:
     f := total
-> app/main/through_value
->   release List[string] (last use)
     f(a, b)

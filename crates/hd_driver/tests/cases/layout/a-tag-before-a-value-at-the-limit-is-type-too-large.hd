@@ -1,4 +1,5 @@
 # @dump: stdout
+# expected: the diagnostic names the user's line, once; since the List switch it points into std or repeats (#3101).
 # `Limit` takes 2^31 - 1 bytes, the most a value may take;
 # a union with `i32` puts a 1-byte tag before it, one byte past the limit.
 type B0 = u8

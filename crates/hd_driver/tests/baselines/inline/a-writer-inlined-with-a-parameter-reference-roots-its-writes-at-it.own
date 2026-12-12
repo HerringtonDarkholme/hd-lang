@@ -25,56 +25,52 @@ impl Bump for Big:
 >   %3 = Block - : ()
 >   summary kept [] writes
 
-fn generic[T < Bump](xs: &mut List[T], i: usize) -> void:
+fn generic[T < Bump & Copy](xs: &mut List[T], i: usize) -> void:
     let mut c = xs[i]
 > app/main/generic
 >   local $0 xs: &mut List[T] [param read]
 >   local $1 i: usize [param read]
 >   local $2 c: T [read assigned captured captured-assigned]
->   %0 = Read copy [$1] : usize
->   %1 = IsUnique [*$0] : ()
->   %2 = Read move [*$0 [%0]] : T
->   %3 = Box #2 #0 : ()
->   %4 = Store [$2] %2 : ()
->   %5 = FlagSet [$2] #3 : ()
->   %16 = Block - : ()
+>   %0 = Read borrow [$0] : &mut List[T]
+>   %1 = Read copy [$1] : usize
+>   %2 = Coerce %0 [Weaken -] : &List[T]
+>   %3 = Call std/ops/Index.index for List[T] [usize] via Impl (%2, %1) : &T
+>   %4 = Retain %3 Operation dynamic receiver #1 : ()
+>   %5 = Release %3 Operation dynamic receiver #2 : ()
+>   %6 = Read copy [*%3] : T
+>   %7 = Retain %6 Value #0 : ()
+>   %8 = Drop [%3] : ()
+>   %9 = Box #2 #0 : ()
+>   %10 = Store [$2] %6 : ()
+>   %11 = FlagSet [$2] #4 : ()
+>   %25 = Block - : ()
     c.bump()
->   %6 = Ref mut local frame [$2] : &mut T
->   %7 = Call app/main/Bump.bump for T [] via Bound (%6) : ()
->   %8 = Retain %7 Operation dynamic receiver #1 : ()
->   %9 = Release %7 Operation dynamic receiver #2 : ()
->   %10 = Drop [%6] : ()
+>   %12 = Ref mut local frame [$2] : &mut T
+>   %13 = Call app/main/Bump.bump for T [] via Bound (%12) : ()
+>   %14 = Retain %13 Operation dynamic receiver #1 : ()
+>   %15 = Release %13 Operation dynamic receiver #2 : ()
+>   %16 = Drop [%12] : ()
     xs[i] = c
->   %11 = Read copy [$1] : usize
->   %12 = FlagClear [$2] #3 : ()
->   %13 = Read move [$2] : T
->   %14 = Intrinsic Empty [] : ()
->   %15 = Store [*$0 [%0]] %13 : ()
+>   %17 = Read borrow [$0] : &mut List[T]
+>   %18 = Read copy [$1] : usize
+>   %19 = FlagClear [$2] #4 : ()
+>   %20 = Read move [$2] : T
+>   %21 = Intrinsic Empty [] : ()
+>   %22 = Call std/ops/IndexSet.index_set for List[T] [usize, T] via Impl (%17, %18, %20) : ()
+>   %23 = Retain %22 Operation dynamic receiver #1 : ()
+>   %24 = Release %22 Operation dynamic receiver #2 : ()
 >   storage sub 0: $2 slot
->   summary kept [$0] writes
+>   summary kept [] writes
 
 fn generic_big(xs: &mut List[Big], i: usize) -> void:
     generic(xs, i)
 > app/main/generic_big
 >   local $0 xs: &mut List[Big] [param read]
 >   local $1 i: usize [param read]
->   local $3 i: usize [read]
->   %0 = Block - : ()
+>   %0 = Read borrow [$0] : &mut List[Big]
 >   %1 = Read copy [$1] : usize
->   %2 = Store [$3] %1 : ()
->   %3 = Read copy [$3] : usize
->   %4 = IsUnique [*$0] : ()
->   %5 = Read copy [*$0 [%3] .a] : i64
->   %6 = Prim Add [%5 1:i64] : i64
->   %7 = Store [*$0 [%3] .a] %6 : ()
->   %8 = Break L0 - : never
->   %9 = Block - : ()
->   %10 = Scope %9 [] : ()
->   %11 = Read copy [$3] : usize
->   %12 = Break L1 - : never
->   %13 = Block - : ()
->   %14 = Scope %13 [] : ()
->   %15 = Block - : ()
+>   %2 = Call app/main/generic[Big] (%0, %1) tail : ()
+>   %3 = Block - : ()
 >   summary kept [] writes
 
 fn via_local(xs: &mut List[Big], ys: &mut List[Big], i: usize, f: bool) -> void:
@@ -85,13 +81,10 @@ fn via_local(xs: &mut List[Big], ys: &mut List[Big], i: usize, f: bool) -> void:
 >   local $2 i: usize [param read]
 >   local $3 f: bool [param read]
 >   local $4 r: &mut List[Big] [read assigned mutated]
->   local $5 xs: &mut List[Big] [read]
->   local $6 i: usize [read]
->   local $7 c: Big [read assigned mutated]
 >   %0 = Read copy [$0] : &mut List[Big]
 >   %1 = Retain %0 Value #0 : ()
 >   %2 = Store [$4] %0 : ()
->   %34 = Block - : ()
+>   %15 = Block - : ()
     if f:
 >   %3 = Read copy [$3] : bool
 >   %9 = If %3 [%8 -] : ()
@@ -105,65 +98,31 @@ fn via_local(xs: &mut List[Big], ys: &mut List[Big], i: usize, f: bool) -> void:
 >   %10 = Read move [$4] : &mut List[Big]
 >   %11 = Intrinsic Empty [] : ()
 >   %12 = Read copy [$2] : usize
->   %13 = Store [$5] %10 : ()
->   %14 = Store [$6] %12 : ()
->   %15 = Read copy [$6] : usize
->   %16 = Read borrow [*$5 [%15]] : Big
->   %17 = Store [$7] %16 : ()
->   %18 = Read copy [$7 .a] : i64
->   %19 = Prim Add [%18 1:i64] : i64
->   %20 = Store [$7 .a] %19 : ()
->   %21 = Break L0 - : never
->   %22 = Block - : ()
->   %23 = Scope %22 [] : ()
->   %24 = Read copy [$6] : usize
->   %25 = Read copy [$7] : Big
->   %26 = Retain %25 Value #0 : ()
->   %27 = IsUnique [*$5] : ()
->   %28 = Store [*$5 [%24]] %25 : ()
->   %29 = Release %28 Operation #3 : ()
->   %30 = Break L1 - : never
->   %31 = Block - : ()
->   %32 = Scope %31 [] : ()
->   %33 = Drop [$5] : ()
+>   %13 = Call app/main/generic[Big] (%10, %12) : ()
+>   %14 = Drop [%10] : ()
 >   summary kept [$0 $1] writes
 
 fn via_value(xs: List[Big], i: usize) -> List[Big]:
+    let mut v = xs
 > app/main/via_value
 >   local $0 xs: List[Big] [param read]
 >   local $1 i: usize [param read]
->   local $2 v: List[Big] [read assigned mutated]
->   local $4 i: usize [read]
->   local $5 c: Big [read assigned mutated]
->   %0 = Retain %26 Entry local $0 #0 : ()
-    let mut v = xs
->   %1 = Read move [$0] : List[Big]
->   %2 = Intrinsic Empty [] : ()
->   %3 = Store [$2] %1 : ()
->   %26 = Block %24 : List[Big]
+>   local $2 v: List[Big] [read assigned captured captured-assigned]
+>   %0 = Read move [$0] : List[Big]
+>   %1 = Intrinsic Empty [] : ()
+>   %2 = Box #2 #0 : ()
+>   %3 = Store [$2] %0 : ()
+>   %4 = FlagSet [$2] #4 : ()
+>   %12 = Block %10 : List[Big]
     generic(&mut v, i)
->   %4 = Read copy [$1] : usize
->   %5 = Store [$4] %4 : ()
->   %6 = Read copy [$4] : usize
->   %7 = Read borrow [$2 [%6]] : Big
->   %8 = Store [$5] %7 : ()
->   %9 = Read copy [$5 .a] : i64
->   %10 = Prim Add [%9 1:i64] : i64
->   %11 = Store [$5 .a] %10 : ()
->   %12 = Break L0 - : never
->   %13 = Block - : ()
->   %14 = Scope %13 [] : ()
->   %15 = Read copy [$4] : usize
->   %16 = Read copy [$5] : Big
->   %17 = Retain %16 Value #0 : ()
->   %18 = IsUnique [$2] : ()
->   %19 = Store [$2 [%15]] %16 : ()
->   %20 = Release %19 Operation #3 : ()
->   %21 = Break L1 - : never
->   %22 = Block - : ()
->   %23 = Scope %22 [] : ()
+>   %5 = Ref mut local frame [$2] : &mut List[Big]
+>   %6 = Read copy [$1] : usize
+>   %7 = Call app/main/generic[Big] (%5, %6) : ()
+>   %8 = LoanEnd [%5] : ()
     v
->   %24 = Read move [$2] : List[Big]
->   %25 = Intrinsic Empty [] : ()
+>   %9 = FlagClear [$2] #4 : ()
+>   %10 = Read move [$2] : List[Big]
+>   %11 = Intrinsic Empty [] : ()
 >   exit sub 0 drops [$0]
->   summary kept [$0]
+>   storage sub 0: $2 slot
+>   summary kept [$0] writes

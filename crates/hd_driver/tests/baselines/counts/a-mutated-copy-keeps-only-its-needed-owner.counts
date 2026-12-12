@@ -25,13 +25,11 @@ fn only_copy(a: string) -> usize:
 
 @inline(.Never)
 fn list_copy(a: List[usize]) -> usize:
-    let mut t = a
+    let mut t = a.clone()
 > app/main/list_copy
->   retain List[usize] (conservative: copy read)
+>   release std.collections.list.List[usize] (last use)
     t.push(3)
->   unique List[usize] (may be shared)
     t.len() + a.len()
->   release List[usize] (last use)
 
 @inline(.Never)
 fn early_copy(a: string) -> usize:
@@ -46,15 +44,12 @@ fn early_copy(a: string) -> usize:
 
 @inline(.Never)
 fn early_list_copy(a: List[usize]) -> usize:
-    let mut t = a
+    let mut t = a.clone()
 > app/main/early_list_copy
->   retain List[usize] (conservative: copy read)
+>   release std.collections.list.List[usize] (last use)
     n := a.len()
->   release List[usize] (last use)
     t.push(3)
->   unique List[usize] (may be shared)
     n + t.len()
->   release List[usize] (last use)
 
 enum Answer:
     Good(value: string)

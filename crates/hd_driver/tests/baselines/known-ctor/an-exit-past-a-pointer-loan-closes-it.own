@@ -266,7 +266,7 @@ pub fn main() -> void $ Console:
 >   %32 = Drop [$3] : ()
 >   %34 = Store [$2] %30 : ()
 >   %35 = Ref local frame [$2] : &(usize?)
->   %36 = Call std/option/impl[T < ?Copy] T?.is_none[usize] (%35) : bool
+>   %36 = Call std/option/impl[T] T?.is_none[usize] (%35) : bool
 >   %37 = LoanEnd [%35] : ()
 >   %38 = Drop [$2] : ()
 >   %39 = Call std/console/println[bool] (%36) : ()

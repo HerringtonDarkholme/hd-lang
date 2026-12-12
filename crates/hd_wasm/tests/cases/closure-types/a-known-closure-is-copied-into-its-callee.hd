@@ -17,14 +17,14 @@ use std.meta.inline
 fn each[F < FnMut(i64) -> i64](xs: &List[i64], mut f: F) -> i64:
     let mut total = 0
     for x in xs:
-        total += f(x)
+        total += f(*x)
     total
 
 @inline(.Never)
 fn keep[F < Fn(i64) -> bool](xs: &List[i64], f: F) -> i64:
     let mut count = 0
     for x in xs:
-        if f(x):
+        if f(*x):
             count += 1
     count
 
@@ -32,7 +32,7 @@ fn keep[F < Fn(i64) -> bool](xs: &List[i64], f: F) -> i64:
 fn lengths[F < Fn(i64) -> usize](xs: &List[i64], f: F) -> usize:
     let mut total: usize = 0
     for x in xs:
-        total += f(x)
+        total += f(*x)
     total
 
 @inline(.Never)

@@ -1,5 +1,7 @@
 # @dump: stdout
 # @build: std dev | std checked | std release | std release checked
+# expected: this case tests a shared (copy-on-write) List, which a unique
+# List no longer has; it needs a rewrite or deletion (#3059 follow-up).
 # Shared truncation copies only the prefix. Capacity matches a full
 # detach; no-op truncation keeps its reservation. Unique suffix drops
 # remain ordered, and shared boxed/address-kept owners drop only once.

@@ -50,8 +50,8 @@ fn sum(xs: &List[i64]) -> i64:
     i64(xs.len())
 > app/main/sum
 >   local $0 xs: &List[i64] [param read]
->   %0 = Read borrow [*$0] : List[i64]
->   %1 = Intrinsic ListLen [%0] : usize
+>   %0 = Read borrow [$0] : &List[i64]
+>   %1 = Call std/collections.list/impl[T] List[T].len[i64] (%0) : usize
 >   %2 = Prim Conv [%1] : i64
 >   %3 = Block %2 : i64
 
@@ -59,20 +59,33 @@ fn lend(n: i64) -> i64:
     xs := [n, n]
 > app/main/lend
 >   local $0 n: i64 [param read]
->   local $1 xs: List[i64] [:= read assigned captured]
->   %0 = Read copy [$0] : i64
->   %1 = Coerce %0 [Identity -] : i64
->   %2 = Read copy [$0] : i64
->   %3 = NewList - [%1 %2] : List[i64]
->   %4 = Box #1 #0 : ()
->   %5 = Store [$1] %3 : ()
->   %10 = Block %7 : i64
+>   local $1 $ref: List[i64] [read assigned captured captured-assigned]
+>   local $2 xs: List[i64] [:= read assigned captured]
+>   %0 = Call std/iter/FromListLiteral.literal_with_capacity for List[i64] [i64] via Impl (2:usize) : List[i64]
+>   %1 = Box #1 #0 : ()
+>   %2 = Store [$1] %0 : ()
+>   %3 = FlagSet [$1] #3 : ()
+>   %4 = Read copy [$0] : i64
+>   %5 = Coerce %4 [Identity -] : i64
+>   %6 = Read copy [$0] : i64
+>   %7 = Ref mut local frame [$1] : &mut List[i64]
+>   %8 = Call std/iter/FromListLiteral.literal_push for List[i64] [i64] via Impl (%7, %5) : ()
+>   %9 = LoanEnd [%7] : ()
+>   %10 = Ref mut local frame [$1] : &mut List[i64]
+>   %11 = Call std/iter/FromListLiteral.literal_push for List[i64] [i64] via Impl (%10, %6) : ()
+>   %12 = LoanEnd [%10] : ()
+>   %13 = FlagClear [$1] #3 : ()
+>   %14 = Read move [$1] : List[i64]
+>   %15 = Intrinsic Empty [] : ()
+>   %16 = Box #2 #0 : ()
+>   %17 = Store [$2] %14 : ()
+>   %22 = Block %19 : i64
     sum(&xs)
->   %6 = Ref local frame [$1] : &List[i64]
->   %7 = Call app/main/sum[] (%6) : i64
->   %8 = LoanEnd [%6] : ()
->   %9 = Drop [$1] : ()
->   storage sub 0: $1 slot
+>   %18 = Ref local frame [$2] : &List[i64]
+>   %19 = Call app/main/sum[] (%18) : i64
+>   %20 = LoanEnd [%18] : ()
+>   %21 = Drop [$2] : ()
+>   storage sub 0: $1 slot, $2 slot
 
 fn deferred(n: i64) -> i64:
     let mut k = 0
@@ -190,30 +203,53 @@ fn sum(xs: &List[i64]) -> i64:
     i64(xs.len())
 > app/main/sum
 >   local $0 xs: &List[i64] [param read]
->   %0 = Read borrow [*$0] : List[i64]
->   %1 = Intrinsic ListLen [%0] : usize
->   %2 = Prim Conv [%1] : i64
->   %3 = Block %2 : i64
+>   %0 = Block - : ()
+>   %1 = Read copy [*$0 .len] : usize
+>   %2 = Break L0 %1 : never
+>   %3 = Block - : usize
+>   %4 = Scope %3 [] : usize
+>   %5 = Prim Conv [%4] : i64
+>   %6 = Block %5 : i64
 >   summary kept []
 
 fn lend(n: i64) -> i64:
     xs := [n, n]
 > app/main/lend
 >   local $0 n: i64 [param read]
->   local $1 xs: List[i64] [:= read assigned captured]
->   %0 = Read copy [$0] : i64
->   %1 = Coerce %0 [Identity -] : i64
->   %2 = Read copy [$0] : i64
->   %3 = NewList - [%1 %2] : List[i64]
->   %4 = Box #1 #255 : ()
->   %5 = Store [$1] %3 : ()
->   %10 = Block %7 : i64
+>   local $1 $ref: List[i64] [read assigned captured captured-assigned]
+>   local $2 xs: List[i64] [:= read assigned captured]
+>   local $3 capacity: usize [read]
+>   %0 = Store [$3] 2:usize : ()
+>   %1 = Read copy [$3] : usize
+>   %2 = Call std/collections.list/impl[T] List[T].with_capacity[i64] (%1) : List[i64]
+>   %3 = Break L0 %2 : never
+>   %4 = Block - : List[i64]
+>   %5 = Scope %4 [] : List[i64]
+>   %6 = Box #1 #0 : ()
+>   %7 = Store [$1] %5 : ()
+>   %8 = FlagSet [$1] #4 : ()
+>   %9 = Read copy [$0] : i64
+>   %10 = Coerce %9 [Identity -] : i64
+>   %11 = Read copy [$0] : i64
+>   %12 = Ref mut local frame [$1] : &mut List[i64]
+>   %13 = Call std/iter/FromListLiteral.literal_push for List[i64] [i64] via Impl (%12, %10) : ()
+>   %14 = LoanEnd [%12] : ()
+>   %15 = Ref mut local frame [$1] : &mut List[i64]
+>   %16 = Call std/iter/FromListLiteral.literal_push for List[i64] [i64] via Impl (%15, %11) : ()
+>   %17 = LoanEnd [%15] : ()
+>   %18 = FlagClear [$1] #4 : ()
+>   %19 = Read move [$1] : List[i64]
+>   %20 = Intrinsic Empty [] : ()
+>   %21 = Box #2 #0 : ()
+>   %22 = Store [$2] %19 : ()
+>   %27 = Block %24 : i64
     sum(&xs)
->   %6 = Ref local frame promoted [$1] : &List[i64]
->   %7 = Call app/main/sum[] (%6) : i64
->   %8 = LoanEnd [%6] : ()
->   %9 = Drop [$1] : ()
->   summary kept []
+>   %23 = Ref local frame [$2] : &List[i64]
+>   %24 = Call app/main/sum[] (%23) : i64
+>   %25 = LoanEnd [%23] : ()
+>   %26 = Drop [$2] : ()
+>   storage sub 0: $1 slot, $2 slot
+>   summary kept [] writes
 
 fn deferred(n: i64) -> i64:
     let mut k = 0

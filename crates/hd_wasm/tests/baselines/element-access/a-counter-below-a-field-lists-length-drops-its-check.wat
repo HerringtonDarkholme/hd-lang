@@ -4,25 +4,26 @@
   (func $total (param $b i32) (result i64) (local $s i64) (local $i i32) (local $t0 i32)
     ;; 14 |     while i < b.xs.len():
     local.get $b
-    i32.load $heap
+    i32.load $heap offset=8
     local.set $t0
+    local.get $b
+    i32.load $heap
+    local.set $b
     block
       loop
         local.get $i
         local.get $t0
-        i32.load $heap offset=4
         i32.lt_u
         i32.eqz
         br_if 1
     ;; 15 |         s = s + b.xs[i]
         local.get $s
         local.get $b
-        i32.load $heap
         local.get $i
         i32.const 8
         i32.mul
         i32.add
-        i64.load $heap offset=16
+        i64.load $heap
         i64.add
         local.set $s
     ;; 16 |         i = i + 1

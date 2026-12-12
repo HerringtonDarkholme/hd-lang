@@ -15,28 +15,22 @@ impl Parser:
         held := self.held
         let word = mark
         while word < held:
-> app/main/impl Parser.drain_into
->   unique List[usize] (may be shared)
             self.index.push(self.pending[word])
             word = word + 1
         self.held = mark
 
     fn refill(&mut self, n: usize) -> void:
         for i in 0..n:
-> app/main/impl Parser.refill
->   unique List[usize] (may be shared)
             self.index[i] = self.held
 
     fn snapshot(&mut self, n: usize) -> usize:
         let mut last: List[usize] = []
 > app/main/impl Parser.snapshot
->   release List[usize] (last use)
+>   release std.collections.list.List[usize] (last use)
         for i in 0..n:
-            last = self.index
->   retain List[usize] (stored)
->   release List[usize] (overwritten)
+>   release std.collections.list.List[usize] (overwritten)
+            last = self.index.clone()
             self.index[i] = self.held
->   unique List[usize] (may be shared)
         last.len()
 
 pub fn main() -> void $ Console:
@@ -44,11 +38,8 @@ pub fn main() -> void $ Console:
 > app/main/main
 >   release string (last use)
     for i in 0..4:
->   unique List[usize] (may be shared)
         p.pending.push(i)
     p.held = 4
     p.drain_into(0)
     p.refill(2)
->   unique List[usize] (may be shared)
     println("${p.index.len()} ${p.snapshot(2)}")
->   release app.main.Parser [index, pending] (last use)

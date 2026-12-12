@@ -14,8 +14,13 @@ impl Disposable for Guard:
     fn dispose(&mut self) -> void:
         self.log.push(self.label)
 > app/main/impl Disposable for Guard.dispose
+>   retain *mut std.collections.list.List[string] (second owner)
 >   retain string (stored)
->   unique List[string] (may be shared)
+>   release *mut std.collections.list.List[string] (last use)
+> app/main/impl Disposable for Guard.dispose
+>   retain *mut std.collections.list.List[string] (second owner)
+>   retain string (stored)
+>   release *mut std.collections.list.List[string] (last use)
 
 impl AutoClosing for Guard:
     pass
@@ -27,7 +32,7 @@ fn guard(log: *mut List[string], label: string) -> Guard:
 fn work(log: *mut List[string], label: string) -> void:
     guard(log, label)
 > app/main/work
->   retain *mut List[string] (stored)
+>   retain *mut std.collections.list.List[string] (stored)
 >   release app.main.Guard [log, label.0] (last use)
+>   release *mut std.collections.list.List[string] (last use)
     log.push("work")
->   unique List[string] (may be shared)

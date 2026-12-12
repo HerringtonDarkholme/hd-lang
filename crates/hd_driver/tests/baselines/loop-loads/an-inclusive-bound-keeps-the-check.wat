@@ -3,12 +3,12 @@
   (import "fixture" "heap" (memory $heap 1))
   (import "fixture" "table0" (table $table0 2 funcref))
   (func $sum_through (param $xs i32) (result i64) (local $s i64) (local $i i32) (local $t0 i32) (local $n i32)
-    ;; 10 |     n := xs.len()
+    ;; 9 |     n := xs.len()
     local.get $xs
     i32.load $heap offset=8
     local.tee $t0
     local.set $n
-    ;; 11 |     while i <= n:
+    ;; 10 |     while i <= n:
     local.get $xs
     i32.load $heap
     local.set $xs
@@ -19,15 +19,15 @@
         i32.le_u
         i32.eqz
         br_if 1
-    ;; 12 |         s += xs[i]
+    ;; 11 |         s += xs[i]
         local.get $i
         local.get $t0
         i32.ge_u
         if
-          i32.const 159 ;; &"index-out-of-bounds"
+          i32.const 239 ;; &"index-out-of-bounds"
           i32.const 19
-          i32.const 178 ;; &"uniq list index out of bounds"
-          i32.const 29
+          i32.const 258 ;; &"list index out of bounds"
+          i32.const 24
           i32.const 0
           call_indirect $table0 (param i32 i32 i32 i32)
           unreachable
@@ -41,16 +41,16 @@
         i64.load $heap
         i64.add
         local.set $s
-    ;; 13 |         i += 1
+    ;; 12 |         i += 1
         local.get $i
         i32.const 1
         i32.add
         local.set $i
-    ;; 11 |     while i <= n:
+    ;; 10 |     while i <= n:
         br 0
       end
     end
-    ;; 14 |     s
+    ;; 13 |     s
     local.get $s
   )
 )

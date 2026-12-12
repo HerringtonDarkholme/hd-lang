@@ -6,7 +6,7 @@
   (import "fixture" "heap" (memory $heap 1))
   (import "fixture" "table0" (table $table0 3 funcref))
   (func $replaced (param $h i32) (param $n i32) (result i64) (local $s i64) (local $t0 i32) (local $self i32) (local $key i32)
-    ;; 13 |     for i in 0..n:
+    ;; 12 |     for i in 0..n:
     block
       loop
         local.get $t0
@@ -19,7 +19,7 @@
         i32.const 1
         i32.add
         local.set $t0
-    ;; 14 |         s = s + h.store[i]
+    ;; 13 |         s = s + h.store[i]
         local.get $h
         i32.load $heap
         local.set $self
@@ -28,10 +28,10 @@
         i32.load $heap offset=8
         i32.ge_u
         if
-          i32.const 265 ;; &"index-out-of-bounds"
+          i32.const 315 ;; &"index-out-of-bounds"
           i32.const 19
-          i32.const 284 ;; &"uniq list index out of bounds"
-          i32.const 29
+          i32.const 334 ;; &"list index out of bounds"
+          i32.const 24
           i32.const 1
           call_indirect $table0 (param i32 i32 i32 i32)
           unreachable
@@ -46,17 +46,17 @@
         i64.load $heap
         i64.add
         local.set $s
-    ;; 15 |         h.store = box(UniqList::[i64].new())
+    ;; 14 |         h.store = box(List::[i64].new())
         i32.const 0
         i32.const 8
         call $room
         local.set $self
-    ;; 13 |     for i in 0..n:
+    ;; 12 |     for i in 0..n:
         i32.const 32
         i32.const 1
         call $rt:new/class-3
         local.tee $key
-    ;; 15 |         h.store = box(UniqList::[i64].new())
+    ;; 14 |         h.store = box(List::[i64].new())
         local.get $self
         i32.store $heap
         local.get $key
@@ -96,7 +96,7 @@
             call $rt:release_ref
           end
         end
-    ;; 13 |     for i in 0..n:
+    ;; 12 |     for i in 0..n:
         br 0
       end
     end

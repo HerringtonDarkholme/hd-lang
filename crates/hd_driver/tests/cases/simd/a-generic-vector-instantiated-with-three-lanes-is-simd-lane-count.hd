@@ -1,4 +1,5 @@
 # @dump: stdout
+# expected: the diagnostic names the user's line, once; since the List switch it points into std or repeats (#3101).
 # A const parameter as the lane count is checked once generic code is
 # instantiated (types.simd.lane-count.instance): `count::[3]` makes
 # `Simd[u8, 3]`, which `hd check` cannot see and the build reports.

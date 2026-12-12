@@ -34,29 +34,36 @@ fn phrase_len(s: HttpStatus) -> usize:
     s.phrase.len()
 > app/main/phrase_len
 >   local $0 s: HttpStatus [param read]
->   local $1 $ref: string [read assigned mutated]
+>   local $1 self: &string [read]
 >   %0 = Read copy [$0] : HttpStatus
->   %1 = Read copy [@app/main/HttpStatus.Ok.phrase] : string
->   %2 = Retain %1 Value #0 : ()
->   %3 = Block %1 : string
->   %4 = Read copy [@app/main/HttpStatus.NotFound.phrase] : string
->   %5 = Retain %4 Value #0 : ()
->   %6 = Block %4 : string
->   %7 = Read copy [@app/main/HttpStatus.Busy.phrase] : string
->   %8 = Retain %7 Value #0 : ()
->   %9 = Block %7 : string
->   %10 = SwitchTag %0 [#1 %6 %9] : string
->   %11 = Block %10 : string
->   %12 = SwitchTag %0 [#0 %3 %11] : string
->   %13 = Store [$1] %12 : ()
->   %14 = Read borrow [$1] : string
->   %15 = Call std/core/bytes_len[] (%14) : usize
->   %16 = Break L0 %15 : never
->   %17 = Block - : usize
->   %18 = Scope %17 [] : usize
->   %19 = Drop [$1] : ()
->   %20 = Block %18 : usize
->   summary kept []
+>   %1 = Ref local [@app/main/HttpStatus.Ok.phrase] : &string
+>   %2 = LoanBegin %1 #0 : ()
+>   %3 = Block %1 : &string
+>   %4 = Ref local [@app/main/HttpStatus.NotFound.phrase] : &string
+>   %5 = LoanBegin %4 #0 : ()
+>   %6 = Block %4 : &string
+>   %7 = Ref local [@app/main/HttpStatus.Busy.phrase] : &string
+>   %8 = LoanBegin %7 #0 : ()
+>   %9 = Block %7 : &string
+>   %10 = SwitchTag %0 [#1 %6 %9] : &string
+>   %11 = Block %10 : &string
+>   %12 = SwitchTag %0 [#0 %3 %11] : &string
+>   %13 = Ref local [*%12] : &string
+>   %14 = Drop [%12] : ()
+>   %15 = LoanBegin %13 #0 : ()
+>   %16 = Store [$1] %13 : ()
+>   %17 = Read borrow [*$1] : string
+>   %18 = Call std/core/bytes_len[] (%17) : usize
+>   %19 = Break L0 %18 : never
+>   %20 = Block - : usize
+>   %21 = Scope %20 [] : usize
+>   %22 = LoanClose %2 : ()
+>   %23 = LoanClose %5 : ()
+>   %24 = LoanClose %8 : ()
+>   %25 = LoanClose %15 : ()
+>   %26 = Drop [$1] : ()
+>   %27 = Block %21 : usize
+>   summary kept [] writes
 
 fn phrase_of(s: HttpStatus) -> string:
     s.phrase

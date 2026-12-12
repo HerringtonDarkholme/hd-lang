@@ -1,5 +1,7 @@
 # @dump: stdout
 # @build: std release | std wasmtime release | std release checked | std wasmtime release checked
+# expected: this case tests a shared (copy-on-write) List, which a unique
+# List no longer has; it needs a rewrite or deletion (#3059 follow-up).
 # Buffered final counts, shared releases during tracing, and a restored
 # live ring all keep the helper's collector/drop behavior.
 use std.meta.inline

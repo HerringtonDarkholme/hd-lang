@@ -2,7 +2,7 @@
 (module
   (import "fixture" "heap" (memory $heap 1))
   (func $rounds (param $xs i32) (param $n i64) (result i64) (local $s i64) (local $t1 i64) (local $t0 i32) (local $t2 i32)
-    ;; 15 |     for _ in 0..n:
+    ;; 14 |     for _ in 0..n:
     local.get $xs
     i32.load $heap offset=8
     local.set $t0
@@ -20,7 +20,7 @@
         i64.const 1
         i64.add
         local.set $t1
-    ;; 16 |         for i in 0..xs.len():
+    ;; 15 |         for i in 0..xs.len():
         i32.const 0
         local.set $t2
         block
@@ -30,35 +30,35 @@
             i32.lt_u
             i32.eqz
             br_if 1
-    ;; 17 |             s = mix(s, xs[i])
+    ;; 16 |             s = mix(s, xs[i])
             local.get $s
             local.get $xs
-    ;; 16 |         for i in 0..xs.len():
+    ;; 15 |         for i in 0..xs.len():
             local.get $t2
             local.get $t2
             i32.const 1
             i32.add
             local.set $t2
-    ;; 17 |             s = mix(s, xs[i])
+    ;; 16 |             s = mix(s, xs[i])
             i32.const 8
             i32.mul
             i32.add
             i64.load $heap
             call $mix
             local.set $s
-    ;; 16 |         for i in 0..xs.len():
+    ;; 15 |         for i in 0..xs.len():
             br 0
           end
         end
-    ;; 15 |     for _ in 0..n:
+    ;; 14 |     for _ in 0..n:
         br 0
       end
     end
-    ;; 18 |     s
+    ;; 17 |     s
     local.get $s
   )
   (func $mix (param $s i64) (param $x i64) (result i64)
-    ;; 11 |     s * 31 + x
+    ;; 10 |     s * 31 + x
     local.get $s
     i64.const 31
     i64.mul

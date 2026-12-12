@@ -4,13 +4,11 @@
   (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "impl Facts.find[Choice]" (func $"impl Facts.find[Choice]" (param i32) (result i32 i32 i32 i64)))
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
-  (import "fixture" "impl Facts.find[List[i64]]" (func $"impl Facts.find[List[i64]]" (param i32) (result i32)))
   (import "fixture" "impl Facts.find[*std.meta.Inspectable]" (func $"impl Facts.find[*std.meta.Inspectable]" (param i32) (result i32 i32)))
   (import "fixture" "impl Facts.find[Empty]" (func $"impl Facts.find[Empty]" (param i32) (result i32)))
   (import "fixture" "impl Facts.find[*mut Cell]" (func $"impl Facts.find[*mut Cell]" (param i32) (result i32)))
   (import "fixture" "impl Facts.find[i64]" (func $"impl Facts.find[i64]" (param i32) (result i32 i64)))
   (import "fixture" "impl Facts.find[Payload]" (func $"impl Facts.find[Payload]" (param i32) (result i32 i32 i64 i32)))
-  (import "fixture" "impl Facts.find[Map[string, i64]]" (func $"impl Facts.find[Map[string, i64]]" (param i32) (result i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
@@ -65,57 +63,6 @@
     local.get $t5
     local.get $t4
     local.get $t3
-    local.get $t2
-    local.get $t0
-    i32.const 16
-    i32.add
-    global.set $stack
-  )
-  (func $"read[List[i64]]" (param $t1 i32) (result i32) (local $t2 i32) (local $facts i32) (local $t0 i32)
-    ;; 24 |     facts.find::[F]()
-    global.get $stack
-    global.get $stack_limit
-    i32.sub
-    i32.const 16
-    i32.lt_u
-    if
-      call $rt:panic
-      unreachable
-    end
-    global.get $stack
-    i32.const 16
-    i32.sub
-    local.tee $t0
-    global.set $stack
-    local.get $t0
-    i64.const 0
-    i64.store $heap
-    local.get $t0
-    i32.const 8
-    i32.add
-    local.set $facts
-    local.get $facts
-    local.get $t1
-    i32.store $heap
-    block
-      local.get $facts
-      local.set $t1
-      local.get $t1
-      call $"impl Facts.find[List[i64]]"
-      local.set $t2
-      i32.const 0
-      local.set $t1
-      local.get $facts
-      if
-        local.get $facts
-        i32.load $heap
-        local.set $facts
-        local.get $facts
-        call $rt:release_ref
-      end
-      i32.const 0
-      local.set $facts
-    end
     local.get $t2
     local.get $t0
     i32.const 16
@@ -387,77 +334,19 @@
     i32.add
     global.set $stack
   )
-  (func $"read[Map[string, i64]]" (param $t1 i32) (result i32) (local $t2 i32) (local $facts i32) (local $t0 i32)
-    ;; 24 |     facts.find::[F]()
-    global.get $stack
-    global.get $stack_limit
-    i32.sub
-    i32.const 16
-    i32.lt_u
-    if
-      call $rt:panic
-      unreachable
-    end
-    global.get $stack
-    i32.const 16
-    i32.sub
-    local.tee $t0
-    global.set $stack
-    local.get $t0
-    i64.const 0
-    i64.store $heap
-    local.get $t0
-    i32.const 8
-    i32.add
-    local.set $facts
-    local.get $facts
-    local.get $t1
-    i32.store $heap
-    block
-      local.get $facts
-      local.set $t1
-      local.get $t1
-      call $"impl Facts.find[Map[string, i64]]"
-      local.set $t2
-      i32.const 0
-      local.set $t1
-      local.get $facts
-      if
-        local.get $facts
-        i32.load $heap
-        local.set $facts
-        local.get $facts
-        call $rt:release_ref
-      end
-      i32.const 0
-      local.set $facts
-    end
-    local.get $t2
-    local.get $t0
-    i32.const 16
-    i32.add
-    global.set $stack
-  )
 )
 == @build: v8 release checked
 (module
   (import "fixture" "impl Facts.find[Choice]" (func $"impl Facts.find[Choice]" (param i32) (result i32 i32 i32 i64)))
-  (import "fixture" "impl Facts.find[List[i64]]" (func $"impl Facts.find[List[i64]]" (param i32) (result i32)))
   (import "fixture" "impl Facts.find[*std.meta.Inspectable]" (func $"impl Facts.find[*std.meta.Inspectable]" (param i32) (result i32 i32)))
   (import "fixture" "impl Facts.find[Empty]" (func $"impl Facts.find[Empty]" (param i32) (result i32)))
   (import "fixture" "impl Facts.find[*mut Cell]" (func $"impl Facts.find[*mut Cell]" (param i32) (result i32)))
   (import "fixture" "impl Facts.find[i64]" (func $"impl Facts.find[i64]" (param i32) (result i32 i64)))
   (import "fixture" "impl Facts.find[Payload]" (func $"impl Facts.find[Payload]" (param i32) (result i32 i32 i64 i32)))
-  (import "fixture" "impl Facts.find[Map[string, i64]]" (func $"impl Facts.find[Map[string, i64]]" (param i32) (result i32)))
   (func $"read[Choice]" (param $facts i32) (result i32 i32 i32 i64)
     ;; 24 |     facts.find::[F]()
     local.get $facts
     call $"impl Facts.find[Choice]"
-  )
-  (func $"read[List[i64]]" (param $facts i32) (result i32)
-    ;; 24 |     facts.find::[F]()
-    local.get $facts
-    call $"impl Facts.find[List[i64]]"
   )
   (func $"read[*std.meta.Inspectable]" (param $facts i32) (result i32 i32)
     ;; 24 |     facts.find::[F]()
@@ -483,32 +372,20 @@
     ;; 24 |     facts.find::[F]()
     local.get $facts
     call $"impl Facts.find[Payload]"
-  )
-  (func $"read[Map[string, i64]]" (param $facts i32) (result i32)
-    ;; 24 |     facts.find::[F]()
-    local.get $facts
-    call $"impl Facts.find[Map[string, i64]]"
   )
 )
 == @build: v8 release
 (module
   (import "fixture" "impl Facts.find[Choice]" (func $"impl Facts.find[Choice]" (param i32) (result i32 i32 i32 i64)))
-  (import "fixture" "impl Facts.find[List[i64]]" (func $"impl Facts.find[List[i64]]" (param i32) (result i32)))
   (import "fixture" "impl Facts.find[*std.meta.Inspectable]" (func $"impl Facts.find[*std.meta.Inspectable]" (param i32) (result i32 i32)))
   (import "fixture" "impl Facts.find[Empty]" (func $"impl Facts.find[Empty]" (param i32) (result i32)))
   (import "fixture" "impl Facts.find[*mut Cell]" (func $"impl Facts.find[*mut Cell]" (param i32) (result i32)))
   (import "fixture" "impl Facts.find[i64]" (func $"impl Facts.find[i64]" (param i32) (result i32 i64)))
   (import "fixture" "impl Facts.find[Payload]" (func $"impl Facts.find[Payload]" (param i32) (result i32 i32 i64 i32)))
-  (import "fixture" "impl Facts.find[Map[string, i64]]" (func $"impl Facts.find[Map[string, i64]]" (param i32) (result i32)))
   (func $"read[Choice]" (param $facts i32) (result i32 i32 i32 i64)
     ;; 24 |     facts.find::[F]()
     local.get $facts
     call $"impl Facts.find[Choice]"
-  )
-  (func $"read[List[i64]]" (param $facts i32) (result i32)
-    ;; 24 |     facts.find::[F]()
-    local.get $facts
-    call $"impl Facts.find[List[i64]]"
   )
   (func $"read[*std.meta.Inspectable]" (param $facts i32) (result i32 i32)
     ;; 24 |     facts.find::[F]()
@@ -534,10 +411,5 @@
     ;; 24 |     facts.find::[F]()
     local.get $facts
     call $"impl Facts.find[Payload]"
-  )
-  (func $"read[Map[string, i64]]" (param $facts i32) (result i32)
-    ;; 24 |     facts.find::[F]()
-    local.get $facts
-    call $"impl Facts.find[Map[string, i64]]"
   )
 )

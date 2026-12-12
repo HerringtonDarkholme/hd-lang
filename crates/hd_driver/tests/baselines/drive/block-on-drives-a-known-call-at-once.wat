@@ -7,14 +7,14 @@
   (import "fixture" "rt:frame" (func $rt:frame (result i32)))
   (import "fixture" "rt:forbid_check" (func $rt:forbid_check))
   (import "fixture" "release_value[std.task.BlockOn[string]]" (func $"release_value[std.task.BlockOn[string]]" (param i32 i32 i32)))
-  (import "fixture" "rt:list_unique" (func $rt:list_unique (param i32) (result i32)))
+  (import "fixture" "impl[T] List[T].reserve_for[string]" (func $"impl[T] List[T].reserve_for[string]" (param i32 i32)))
   (import "fixture" "rt:idle_block" (func $rt:idle_block (result i32)))
   (import "fixture" "rt:wake_mark" (func $rt:wake_mark (param i32)))
   (import "fixture" "rt:release_ref'2" (func $rt:release_ref'2 (param i32)))
   (import "fixture" "rewake" (global $rewake (mut i32)))
   (import "fixture" "tracing" (global $tracing (mut i32)))
   (import "fixture" "heap" (memory $heap 1))
-  (import "fixture" "table0" (table $table0 13 funcref))
+  (import "fixture" "table0" (table $table0 10 funcref))
   (func $fetch'1 (param $key.0 i32) (param $key.1 i32) (result i32 i32) (local $t0 i32) (local $t1 i32) (local $t2 i32)
     ;; 11 |     key + "?"
     local.get $key.1
@@ -187,43 +187,50 @@
     local.set $key.0
     ;; 26 |     log.push("constructed")
     local.get $log
-    i32.load $heap
-    call $rt:list_unique
+    i32.load $heap offset=8
     local.set $key.1
     local.get $log
-    local.get $key.1
-    i32.store $heap
-    local.get $key.1
     i32.load $heap offset=4
-    local.tee $t0
     local.get $key.1
-    i32.load $heap
-    i32.eq
+    i32.le_u
     if
+      i32.const 1
+      i32.const -1
       local.get $key.1
-      i32.const 6
-      call_indirect $table0 (param i32) (result i32)
-      local.set $key.1
+      i32.sub
+      i32.gt_u
+      if
+        i32.const 16 ;; &"heap-exhausted"
+        i32.const 14
+        i32.const 65 ;; &"collection capacity does not fit the address space"
+        i32.const 50
+        i32.const 4
+        call_indirect $table0 (param i32 i32 i32 i32)
+        unreachable
+      end
       local.get $log
       local.get $key.1
-      i32.store $heap
+      i32.const 1
+      i32.add
+      call $"impl[T] List[T].reserve_for[string]"
     end
+    local.get $log
+    i32.load $heap
     local.get $key.1
-    local.get $t0
     i32.const 8
     i32.mul
     i32.add
-    local.tee $log
-    i32.const 561 ;; &"constructed"
-    i32.store $heap offset=16
-    local.get $log
-    i32.const 11
-    i32.store $heap offset=20
-    local.get $key.1
+    local.tee $t0
+    i32.const 597 ;; &"constructed"
+    i32.store $heap
     local.get $t0
+    i32.const 11
+    i32.store $heap offset=4
+    local.get $log
+    local.get $key.1
     i32.const 1
     i32.add
-    i32.store $heap offset=4
+    i32.store $heap offset=8
     ;; 27 |     match block_on(pending):
     call $rt:forbid_check
     block

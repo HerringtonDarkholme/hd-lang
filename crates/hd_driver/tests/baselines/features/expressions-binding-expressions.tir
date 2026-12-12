@@ -42,14 +42,14 @@ fn bind_param(xs: List[string]) -> usize:
     if (ys := xs).len() > 0: ys.len() else: 0
 > app/main/bind_param
 >   local $0 xs: List[string] [param read]
->   local $1 ys: List[string] [:= read assigned]
+>   local $1 ys: List[string] [:= read assigned captured]
 >   %0 = Read [$0] : List[string]
 >   %1 = Store [$1] %0 : ()
->   %2 = Read [$1] : List[string]
->   %3 = Intrinsic ListLen [%2] : usize
+>   %2 = Ref local [$1] : &List[string]
+>   %3 = Call std/collections.list/impl[T] List[T].len[string] (%2) : usize
 >   %4 = Prim Gt [%3 0:usize] : bool
->   %5 = Read [$1] : List[string]
->   %6 = Intrinsic ListLen [%5] : usize
+>   %5 = Ref local [$1] : &List[string]
+>   %6 = Call std/collections.list/impl[T] List[T].len[string] (%5) : usize
 >   %7 = Block %6 : usize
 >   %8 = Block 0:usize : usize
 >   %9 = If %4 [%7 %8] : usize

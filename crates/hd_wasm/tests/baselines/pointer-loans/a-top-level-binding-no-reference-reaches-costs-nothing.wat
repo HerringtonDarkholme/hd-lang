@@ -6,9 +6,6 @@
   (import "fixture" "COUNT" (global $COUNT (mut i32)))
   (import "fixture" "heap" (memory $heap 1))
   (func $init.init (local $t0 i32)
-    ;; 10 | let COUNT: i32 = +0
-    i32.const 0
-    global.set $COUNT
     ;; 11 | let mut TOTAL: Sum = Sum { value: +0 }
     i32.const 20
     i32.load $heap

@@ -13,7 +13,10 @@
   (import "fixture" "impl StringBuilder.room_text" (func $"impl StringBuilder.room_text" (param i32 i32 i32 i32)))
   (import "fixture" "println[string]" (func $"println[string]" (param i32 i32 i32 i32)))
   (import "fixture" "rt:drop" (func $rt:drop (param i32)))
-  (import "fixture" "rt:list_buf" (func $rt:list_buf (param i32) (result i32)))
+  (import "fixture" "impl[T] FromListLiteral[T] for List[T].literal_with_capacity[i32]" (func $"impl[T] FromListLiteral[T] for List[T].literal_with_capacity[i32]" (param i32) (result i32 i32 i32)))
+  (import "fixture" "impl[T] FromListLiteral[T] for List[T].literal_push[i32]" (func $"impl[T] FromListLiteral[T] for List[T].literal_push[i32]" (param i32 i32)))
+  (import "fixture" "rt:new/class-3" (func $rt:new/class-3 (param i32 i32) (result i32)))
+  (import "fixture" "impl[T] List[T].len[i32]" (func $"impl[T] List[T].len[i32]" (param i32) (result i32)))
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
@@ -837,7 +840,7 @@
       call $"impl StringBuilder.room_signed"
       local.get $t22
       local.get $t10
-      i32.const 465 ;; &" "
+      i32.const 501 ;; &" "
       i32.const 1
       call $"impl StringBuilder.room_text"
       local.get $t22
@@ -847,7 +850,7 @@
       call $"impl StringBuilder.room_signed"
       local.get $t22
       local.get $t14
-      i32.const 465 ;; &" "
+      i32.const 501 ;; &" "
       i32.const 1
       call $"impl StringBuilder.room_text"
       local.get $t22
@@ -857,7 +860,7 @@
       call $"impl StringBuilder.room_signed"
       local.get $t22
       local.get $t16
-      i32.const 465 ;; &" "
+      i32.const 501 ;; &" "
       i32.const 1
       call $"impl StringBuilder.room_text"
       local.get $t22
@@ -867,7 +870,7 @@
       call $"impl StringBuilder.room_signed"
       local.get $t22
       local.get $t18
-      i32.const 465 ;; &" "
+      i32.const 501 ;; &" "
       i32.const 1
       call $"impl StringBuilder.room_text"
       local.get $t22
@@ -1290,19 +1293,19 @@
     i32.add
     global.set $stack
   )
-  (func $mk (param $t1 i32) (param $t26 i32) (local $x i32) (local $t0 i32) (local $t2 i32) (local $t3 i32) (local $t4 i32) (local $t5 i32) (local $t6 i32) (local $t7 i32) (local $t8 i32) (local $t9 i32) (local $t10 i32) (local $t11 i32) (local $t12 i32) (local $t13 i32) (local $t14 i32) (local $t15 i32) (local $t16 i32) (local $t17 i32) (local $t18 i32) (local $t19 i32) (local $t20 i64) (local $t21 i64) (local $t22 i64) (local $t23 i32) (local $t24 i32) (local $t25 i32)
-    ;; 40 | fn mk(x: i32) -> Outer: Outer { inner: Big { f0: x, f1: x, f2: x, f3: x, f4: x, f5: x, f6: x, f7: x, f8: x, f9: x, f10: x, f11: x, f12: x, f13: x, f14: x, f15: x, f16: x, name: "n${x}" }, tag: "t${x}", xs: [x] }
+  (func $mk (param $t1 i32) (param $t26 i32) (local $x i32) (local $t0 i32) (local $t2 i32) (local $t3 i32) (local $t4 i32) (local $t5 i32) (local $t6 i32) (local $t7 i32) (local $t8 i32) (local $t9 i32) (local $t10 i32) (local $t11 i32) (local $t12 i32) (local $t13 i32) (local $t14 i32) (local $t15 i32) (local $t16 i32) (local $t17 i32) (local $t18 i32) (local $t19 i32) (local $t20 i64) (local $t21 i64) (local $t22 i64) (local $t23 i32) (local $t24 i32) (local $t25 i32) (local $t27 i32) (local $t28 i32) (local $t29 i32)
+    ;; 40 | fn mk(x: i32) -> Outer: Outer { inner: Big { f0: x, f1: x, f2: x, f3: x, f4: x, f5: x, f6: x, f7: x, f8: x, f9: x, f10: x, f11: x, f12: x, f13: x, f14: x, f15: x, f16: x, name: "n${x}" }, tag: "t${x}", xs: box([x]) }
     global.get $stack
     global.get $stack_limit
     i32.sub
-    i32.const 16
+    i32.const 56
     i32.lt_u
     if
       call $rt:panic'1
       unreachable
     end
     global.get $stack
-    i32.const 16
+    i32.const 56
     i32.sub
     local.tee $t0
     global.set $stack
@@ -1426,7 +1429,7 @@
       local.set $t25
       local.get $t25
       i32.const 0
-      i32.const 466 ;; &"n"
+      i32.const 502 ;; &"n"
       i32.const 1
       call $"impl StringBuilder.room_text"
       local.get $t25
@@ -1549,7 +1552,7 @@
       local.set $t5
       local.get $t5
       i32.const 0
-      i32.const 467 ;; &"t"
+      i32.const 503 ;; &"t"
       i32.const 1
       call $"impl StringBuilder.room_text"
       local.get $t5
@@ -1557,26 +1560,106 @@
       local.get $t20
       local.get $t1
       call $"impl StringBuilder.room_signed"
+      i32.const 1
+      call $"impl[T] FromListLiteral[T] for List[T].literal_with_capacity[i32]"
+      local.set $t1
+      local.set $t2
+      local.set $t5
+      local.get $t0
+      i64.const 0
+      i64.store $heap offset=16
+      local.get $t0
+      i32.const 24
+      i32.add
+      local.set $t6
+      local.get $t6
+      local.get $t5
+      i32.store $heap
+      local.get $t6
+      local.get $t2
+      i32.store $heap offset=4
+      local.get $t6
+      local.get $t1
+      i32.store $heap offset=8
+      local.get $t6
+      i32.const 1
+      i32.store $heap offset=12
+      local.get $t6
+      i32.const 1
+      i32.store $heap offset=16
+      local.get $t6
+      i32.const 1
+      i32.store $heap offset=20
+      local.get $t6
+      i32.const 1
+      i32.store $heap offset=24
+      local.get $t6
+      i32.const 1
+      i32.store $heap offset=28
+      i32.const 1
+      local.set $t1
       local.get $x
       i32.load $heap
       local.set $t1
-      i32.const 1
-      local.set $x
-      local.get $x
-      call $rt:list_buf
-      local.set $t2
-      local.get $t2
-      local.get $x
-      i32.store $heap offset=4
-      local.get $t2
+      local.get $t6
       local.set $x
       local.get $x
       local.get $t1
-      i32.store $heap offset=16
-      local.get $x
-      i32.const 4
-      i32.add
+      call $"impl[T] FromListLiteral[T] for List[T].literal_push[i32]"
+      i32.const 0
       local.set $x
+      i32.const 0
+      local.set $t1
+      local.get $t6
+      i32.load $heap
+      local.set $t1
+      local.get $t6
+      i32.load $heap offset=4
+      local.set $x
+      local.get $t6
+      i32.load $heap offset=8
+      local.set $t2
+      local.get $t6
+      local.get $t27
+      i32.store $heap
+      local.get $t6
+      local.get $t28
+      i32.store $heap offset=4
+      local.get $t6
+      local.get $t29
+      i32.store $heap offset=8
+      i32.const 32
+      i32.const 1
+      call $rt:new/class-3
+      local.set $t27
+      local.get $t27
+      local.get $t1
+      i32.store $heap
+      local.get $t27
+      local.get $x
+      i32.store $heap offset=4
+      local.get $t27
+      local.get $t2
+      i32.store $heap offset=8
+      local.get $t27
+      i32.const 1
+      i32.store $heap offset=12
+      local.get $t27
+      i32.const 1
+      i32.store $heap offset=16
+      local.get $t27
+      i32.const 1
+      i32.store $heap offset=20
+      local.get $t27
+      i32.const 1
+      i32.store $heap offset=24
+      local.get $t27
+      i32.const 1
+      i32.store $heap offset=28
+      local.get $t27
+      local.set $t1
+      i32.const 0
+      local.set $t27
       local.get $t26
       local.get $t4
       i32.store $heap offset=76
@@ -1584,11 +1667,11 @@
       local.get $t3
       i32.store $heap offset=80
       local.get $t26
-      local.get $t2
+      local.get $t1
       i32.store $heap offset=84
     end
     local.get $t0
-    i32.const 16
+    i32.const 56
     i32.add
     global.set $stack
   )
@@ -1604,7 +1687,7 @@
       i32.load $heap offset=84
       local.set $t3
       local.get $t3
-      i32.load $heap offset=4
+      call $"impl[T] List[T].len[i32]"
       local.set $t3
       local.get $t2
       i64.extend_i32_s

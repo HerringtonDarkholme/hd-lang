@@ -3,16 +3,14 @@
   (import "fixture" "new_block[bool]" (func $"new_block[bool]" (result i32)))
   (import "fixture" "hd:rt/thread_spawn" (func $hd:rt/thread_spawn (param i32) (result i32)))
   (import "fixture" "run_here[bool]" (func $"run_here[bool]" (param i32)))
-  (import "fixture" "rt:list_unique" (func $rt:list_unique (param i32) (result i32)))
+  (import "fixture" "impl[T] List[T].reserve_for[usize]" (func $"impl[T] List[T].reserve_for[usize]" (param i32 i32)))
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "detach" (func $detach (result i32)))
   (import "fixture" "adopt" (func $adopt (param i32) (result i32)))
   (import "fixture" "scope[bool, std.rt_tests.stage_case.run#closure1]" (func $"scope[bool, std.rt_tests.stage_case.run#closure1]" (param i32) (result i32)))
   (import "fixture" "take[bool]" (func $"take[bool]" (param i32) (result i32)))
   (import "fixture" "rt:release_spilled" (func $rt:release_spilled (param i32)))
-  (import "fixture" "std/rt.alloc/init.init" (func $std/rt.alloc/init.init))
-  (import "fixture" "std/rt.cycle/init.init" (func $std/rt.cycle/init.init))
-  (import "fixture" "std/rt.loan/init.init" (func $std/rt.loan/init.init))
+  (import "fixture" "init.init" (func $init.init))
   (import "fixture" "free_block" (func $free_block (param i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
@@ -20,14 +18,14 @@
   (import "fixture" "wake_tab" (global $wake_tab (mut i32)))
   (import "fixture" "wake_cap" (global $wake_cap (mut i32)))
   (import "fixture" "heap" (memory $heap 1 65536 shared))
-  (import "fixture" "table0" (table $table0 8 funcref))
+  (import "fixture" "table0" (table $table0 6 funcref))
   (func $"impl['s] Scope['s].spawn[bool]" (param $t3 i32) (param $t2 i32) (result i32) (local $t0 i32) (local $t1 i32)
     block
     ;; (no span)
       call $"new_block[bool]"
       local.tee $t0
       local.tee $t1
-      i32.const 320 ;; &vtable[std/rt.thread/run#adapter]
+      i32.const 228 ;; &vtable[std/rt.thread/run#adapter]
       i32.store $heap offset=8
       local.get $t1
       local.get $t2
@@ -52,40 +50,68 @@
       drop
       br 0
     end
-    local.get $t3
-    i32.load $heap
-    call $rt:list_unique
-    local.set $t2
-    local.get $t3
-    local.get $t2
-    i32.store $heap
-    local.get $t2
-    i32.load $heap offset=4
-    local.tee $t1
-    local.get $t2
-    i32.load $heap
-    i32.eq
-    if
+    block
+      block
+        local.get $t3
+        i32.load $heap offset=8
+        local.set $t2
+        br 0
+      end
+      block
+        local.get $t3
+        i32.load $heap offset=4
+        local.set $t1
+        br 0
+      end
+      local.get $t1
       local.get $t2
-      i32.const 4
-      call_indirect $table0 (param i32) (result i32)
-      local.set $t2
+      i32.le_u
+      if
+        block
+          i32.const 1
+          i32.const -1
+          local.get $t2
+          i32.sub
+          i32.gt_u
+          if
+            i32.const 256 ;; &"heap-exhausted"
+            i32.const 14
+            i32.const 305 ;; &"collection capacity does not fit the address space"
+            i32.const 50
+            i32.const 3
+            call_indirect $table0 (param i32 i32 i32 i32)
+            unreachable
+          end
+          local.get $t2
+          i32.const 1
+          i32.add
+          local.set $t1
+          br 0
+        end
+        local.get $t3
+        local.get $t1
+        call $"impl[T] List[T].reserve_for[usize]"
+      end
+      block
+        local.get $t3
+        i32.load $heap
+        local.get $t2
+        i32.const 4
+        i32.mul
+        i32.add
+        local.set $t1
+        br 0
+      end
+      local.get $t1
+      local.get $t0
+      i32.store $heap
       local.get $t3
       local.get $t2
-      i32.store $heap
+      i32.const 1
+      i32.add
+      i32.store $heap offset=8
+      br 0
     end
-    local.get $t2
-    local.get $t1
-    i32.const 4
-    i32.mul
-    i32.add
-    local.get $t0
-    i32.store $heap offset=16
-    local.get $t2
-    local.get $t1
-    i32.const 1
-    i32.add
-    i32.store $heap offset=4
     local.get $t0
   )
   (func $"run[bool]" (param $t0 i32) (local $t1 i32) (local $t2 i32) (local $t3 i32)
@@ -155,7 +181,7 @@
   )
   (func $run (result i32)
     ;; 20 |     scope(fn(s: &mut Scope) -> bool: s.spawn(fn() -> bool: true).join())
-    i32.const 5
+    i32.const 4
     call $"scope[bool, std.rt_tests.stage_case.run#closure1]"
   )
   (func $wait (param $t0 i32) (result i32) (local $t1 i32)
@@ -198,15 +224,15 @@
   (func $run#1 (param $env i32) (param $s i32) (param $ctx i32) (result i32)
     ;; 20 |     scope(fn(s: &mut Scope) -> bool: s.spawn(fn() -> bool: true).join())
     local.get $s
-    i32.const 344 ;; &vtable[run#2]
+    i32.const 252 ;; &vtable[run#2]
     call $"impl['s] Scope['s].spawn[bool]"
     local.tee $env
     call $wait
     i32.eqz
     if
-      i32.const 477 ;; &"thread-stopped"
+      i32.const 429 ;; &"thread-stopped"
       i32.const 14
-      i32.const 543 ;; &"a thread stopped before its closure returned"
+      i32.const 495 ;; &"a thread stopped before its closure returned"
       i32.const 44
       i32.const 3
       call_indirect $table0 (param i32 i32 i32 i32)
@@ -232,10 +258,10 @@
       i32.const 1
       i32.add
       global.set $forbid
-      call $std/rt.alloc/init.init
-      call $std/rt.cycle/init.init
-      call $std/rt.loan/init.init
-      call $std/rt.loan/init.init
+      call $init.init
+      call $init.init
+      call $init.init
+      call $init.init
       global.get $forbid
       i32.const -1
       i32.add

@@ -1,5 +1,7 @@
 # @dump: stdout
 # @build: std checked | std release checked
+# expected: this case tests a shared (copy-on-write) List, which a unique
+# List no longer has; it needs a rewrite or deletion (#3059 follow-up).
 # expected: allocating during merge never collects a live backedge owner;
 # the two sorted runs briefly duplicate owners in raw storage.
 use std.meta.inline

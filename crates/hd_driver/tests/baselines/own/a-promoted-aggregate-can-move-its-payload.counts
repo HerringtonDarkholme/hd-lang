@@ -37,7 +37,6 @@ fn first[T < Copy](items: List[T]) -> T?:
     if items.len() > 0: .Some(items[0]) else: .None
 > app/main/first
 >   retain string (stored)
->   release List[string] (last use)
 
 fn option_len(items: List[string]) -> usize:
     first(items).unwrap_or("").len()
@@ -60,8 +59,6 @@ fn loop_read(text: string, n: usize) -> usize:
 
 fn mixed_lookup(values: Map[usize, i32]) -> i32:
     let total: i32 = 0
-> app/main/mixed_lookup
->   release Map[usize, i32] (last use)
     let i = 0
     while i < 4:
         total += values.get(i % 2).unwrap_or(0)
@@ -159,7 +156,6 @@ fn first[T < Copy](items: List[T]) -> T?:
     if items.len() > 0: .Some(items[0]) else: .None
 > app/main/first
 >   retain string (stored)
->   release List[string] (last use)
 
 fn option_len(items: List[string]) -> usize:
     first(items).unwrap_or("").len()
@@ -182,8 +178,6 @@ fn loop_read(text: string, n: usize) -> usize:
 
 fn mixed_lookup(values: Map[usize, i32]) -> i32:
     let total: i32 = 0
-> app/main/mixed_lookup
->   release Map[usize, i32] (last use)
     let i = 0
     while i < 4:
         total += values.get(i % 2).unwrap_or(0)
@@ -285,7 +279,6 @@ fn option_len(items: List[string]) -> usize:
     first(items).unwrap_or("").len()
 > app/main/option_len
 >   retain string (stored)
->   release List[string] (last use)
 >   release string (last use)
 
 fn loop_read(text: string, n: usize) -> usize:
@@ -349,7 +342,6 @@ pub fn main() -> void $ Console:
 > app/main/main
 >   release string? (last use)
 >   release string (last use)
->   release List[string] (last use)
 >   release string (last use)
     println(option_len([]))
 >   release string? (last use)
@@ -362,7 +354,6 @@ pub fn main() -> void $ Console:
 >   release string (last use)
     println(loop_read("b" + "eta", 3))
     println(mixed_lookup({ 0: 7 }))
->   release Map[usize, i32] (last use)
     shared := box(Names { left: "b" + "eta", right: "other" + "word" })
     println(snapshot(shared, shared))
 >   retain *mut app.main.Names (conservative: copy read)

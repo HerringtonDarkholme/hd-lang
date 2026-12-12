@@ -16,7 +16,7 @@ enum Choice:
     Text(string)
     Number(i64)
 
-fn stopped[T < ?Copy](value: T?) -> T:
+fn stopped[T](value: T?) -> T:
 > std/rt_tests.stage_case/stopped
 >   local $0 value: T? [param read]
 >   local $1 found: T [read assigned]
@@ -121,31 +121,31 @@ pub fn main() -> void:
 >   %6 = Call std/rt_tests.stage_case/record[] (%5) : Packet
 >   %7 = Read move [%6 .text] : string
 >   %8 = DefaultCall [std/testing/assert_equal.reason [string]] [%7 "kept"] : string
->   %9 = Call std/testing/assert_equal[string] (%7, "kept", %8) : ()
->   %10 = Retain %9 Operation operand 0 #0 : ()
->   %11 = Drop [%7] : ()
+>   %9 = Read move [%7] : string
+>   %10 = Intrinsic Empty [] : ()
+>   %11 = Call std/testing/assert_equal[string] (%9, "kept", %8) : ()
     assert_equal(variant(.Some(Choice::Text("variant"))), Choice::Text("variant"))
 >   %12 = NewVariant #0 ["variant"] : Choice
 >   %13 = NewVariant #1 [%12] : Choice?
 >   %14 = Call std/rt_tests.stage_case/variant[] (%13) : Choice
 >   %15 = NewVariant #0 ["variant"] : Choice
 >   %16 = DefaultCall [std/testing/assert_equal.reason [Choice]] [%14 %15] : string
->   %17 = Call std/testing/assert_equal[Choice] (%14, %15, %16) : ()
->   %18 = Retain %17 Operation operand 0 #0 : ()
->   %19 = Retain %17 Operation operand 1 #0 : ()
->   %20 = Drop [%15] : ()
->   %21 = Drop [%14] : ()
+>   %17 = Read move [%14] : Choice
+>   %18 = Intrinsic Empty [] : ()
+>   %19 = Read move [%15] : Choice
+>   %20 = Intrinsic Empty [] : ()
+>   %21 = Call std/testing/assert_equal[Choice] (%17, %19, %16) : ()
     assert_equal(pair(.Some((9, "pair"))), (9, "pair"))
 >   %22 = NewTuple - [9:i64 "pair"] : (i64, string)
 >   %23 = NewVariant #1 [%22] : (i64, string)?
 >   %24 = Call std/rt_tests.stage_case/pair[] (%23) : (i64, string)
 >   %25 = NewTuple - [9:i64 "pair"] : (i64, string)
 >   %26 = DefaultCall [std/testing/assert_equal.reason [(i64, string)]] [%24 %25] : string
->   %27 = Call std/testing/assert_equal[(i64, string)] (%24, %25, %26) : ()
->   %28 = Retain %27 Operation operand 0 #0 : ()
->   %29 = Retain %27 Operation operand 1 #0 : ()
->   %30 = Drop [%25] : ()
->   %31 = Drop [%24] : ()
+>   %27 = Read move [%24] : (i64, string)
+>   %28 = Intrinsic Empty [] : ()
+>   %29 = Read move [%25] : (i64, string)
+>   %30 = Intrinsic Empty [] : ()
+>   %31 = Call std/testing/assert_equal[(i64, string)] (%27, %29, %26) : ()
     assert_equal(callback(.Some(fn() -> i64: 11))(), 11)
 >   %32 = Block 11:i64 : i64
 >   %33 = Closure #1 : fn() -> i64
@@ -187,7 +187,7 @@ enum Choice:
     Text(string)
     Number(i64)
 
-fn stopped[T < ?Copy](value: T?) -> T:
+fn stopped[T](value: T?) -> T:
 > std/rt_tests.stage_case/stopped
 >   local $0 value: T? [param read]
 >   local $1 found: T [read assigned]
@@ -292,31 +292,31 @@ pub fn main() -> void:
 >   %6 = Call std/rt_tests.stage_case/record[] (%5) : Packet
 >   %7 = Read move [%6 .text] : string
 >   %8 = DefaultCall [std/testing/assert_equal.reason [string]] [%7 "kept"] : string
->   %9 = Call std/testing/assert_equal[string] (%7, "kept", %8) : ()
->   %10 = Retain %9 Operation operand 0 #0 : ()
->   %11 = Drop [%7] : ()
+>   %9 = Read move [%7] : string
+>   %10 = Intrinsic Empty [] : ()
+>   %11 = Call std/testing/assert_equal[string] (%9, "kept", %8) : ()
     assert_equal(variant(.Some(Choice::Text("variant"))), Choice::Text("variant"))
 >   %12 = NewVariant #0 ["variant"] : Choice
 >   %13 = NewVariant #1 [%12] : Choice?
 >   %14 = Call std/rt_tests.stage_case/variant[] (%13) : Choice
 >   %15 = NewVariant #0 ["variant"] : Choice
 >   %16 = DefaultCall [std/testing/assert_equal.reason [Choice]] [%14 %15] : string
->   %17 = Call std/testing/assert_equal[Choice] (%14, %15, %16) : ()
->   %18 = Retain %17 Operation operand 0 #0 : ()
->   %19 = Retain %17 Operation operand 1 #0 : ()
->   %20 = Drop [%15] : ()
->   %21 = Drop [%14] : ()
+>   %17 = Read move [%14] : Choice
+>   %18 = Intrinsic Empty [] : ()
+>   %19 = Read move [%15] : Choice
+>   %20 = Intrinsic Empty [] : ()
+>   %21 = Call std/testing/assert_equal[Choice] (%17, %19, %16) : ()
     assert_equal(pair(.Some((9, "pair"))), (9, "pair"))
 >   %22 = NewTuple - [9:i64 "pair"] : (i64, string)
 >   %23 = NewVariant #1 [%22] : (i64, string)?
 >   %24 = Call std/rt_tests.stage_case/pair[] (%23) : (i64, string)
 >   %25 = NewTuple - [9:i64 "pair"] : (i64, string)
 >   %26 = DefaultCall [std/testing/assert_equal.reason [(i64, string)]] [%24 %25] : string
->   %27 = Call std/testing/assert_equal[(i64, string)] (%24, %25, %26) : ()
->   %28 = Retain %27 Operation operand 0 #0 : ()
->   %29 = Retain %27 Operation operand 1 #0 : ()
->   %30 = Drop [%25] : ()
->   %31 = Drop [%24] : ()
+>   %27 = Read move [%24] : (i64, string)
+>   %28 = Intrinsic Empty [] : ()
+>   %29 = Read move [%25] : (i64, string)
+>   %30 = Intrinsic Empty [] : ()
+>   %31 = Call std/testing/assert_equal[(i64, string)] (%27, %29, %26) : ()
     assert_equal(callback(.Some(fn() -> i64: 11))(), 11)
 >   %32 = Block 11:i64 : i64
 >   %33 = Closure #1 : fn() -> i64
@@ -358,7 +358,7 @@ enum Choice:
     Text(string)
     Number(i64)
 
-fn stopped[T < ?Copy](value: T?) -> T:
+fn stopped[T](value: T?) -> T:
 > std/rt_tests.stage_case/stopped
 >   local $0 value: T? [param read]
 >   local $1 found: T [read assigned]

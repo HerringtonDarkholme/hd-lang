@@ -26,7 +26,7 @@ impl Bytes:
 >   %3 = Store [*$0 .size] %2 : ()
         string_from_buffer(self.room.take(), size)
 >   %4 = Ref mut local [*$0 .room] : &mut Buffer[u8]
->   %5 = Call std/rt.memory/impl[T < ?Copy] Buffer[T].take[u8] (%4) : Buffer[u8]
+>   %5 = Call std/rt.memory/impl[T] Buffer[T].take[u8] (%4) : Buffer[u8]
 >   %6 = LoanEnd [%4] : ()
 >   %7 = Read copy [$1] : usize
 >   %8 = Call std/rt.bytes/string_from_buffer[] (%5, %7) : string
@@ -60,7 +60,7 @@ impl Bytes:
 >   %3 = Store [*$0 .size] %2 : ()
         string_from_buffer(self.room.take(), size)
 >   %4 = Ref mut local [*$0 .room] : &mut Buffer[u8]
->   %5 = Call std/rt.memory/impl[T < ?Copy] Buffer[T].take[u8] (%4) : Buffer[u8]
+>   %5 = Call std/rt.memory/impl[T] Buffer[T].take[u8] (%4) : Buffer[u8]
 >   %6 = LoanEnd [%4] : ()
 >   %7 = Read copy [$1] : usize
 >   %8 = Store [$2] %5 : ()

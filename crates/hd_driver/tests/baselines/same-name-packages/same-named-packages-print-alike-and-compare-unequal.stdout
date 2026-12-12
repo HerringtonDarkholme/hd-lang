@@ -3,4 +3,4 @@ exit: 0
 -- stdout
 money.Coin money.Coin
 false
-List[money.Coin?]
+std.collections.list.List[money.Coin?]

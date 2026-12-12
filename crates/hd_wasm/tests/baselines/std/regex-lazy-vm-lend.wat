@@ -4,31 +4,30 @@
   (import "fixture" "retain" (func $retain (param i32)))
   (import "fixture" "impl Regex.take" (func $"impl Regex.take" (param i32 i32 i32 i32 i64) (result i32)))
   (import "fixture" "rt:release_ref'1" (func $rt:release_ref'1 (param i32)))
-  (import "fixture" "impl[T < ?Copy] T?.as_mut[*std.regex.Vm]" (func $"impl[T < ?Copy] T?.as_mut[*std.regex.Vm]" (param i32) (result i32)))
+  (import "fixture" "impl[T] T?.as_mut[*std.regex.Vm]" (func $"impl[T] T?.as_mut[*std.regex.Vm]" (param i32) (result i32)))
   (import "fixture" "advance" (func $advance (param i32) (result i32)))
   (import "fixture" "rt:release_ref'2" (func $rt:release_ref'2 (param i32)))
-  (import "fixture" "retain_known" (func $retain_known (param i32)))
-  (import "fixture" "impl Vm.groups" (func $"impl Vm.groups" (param i32 i32) (result i32 i32 i32 i32)))
+  (import "fixture" "impl Vm.groups" (func $"impl Vm.groups" (param i32 i32) (result i32 i32 i32 i32 i32 i32 i32 i32)))
   (import "fixture" "impl Vm.whole" (func $"impl Vm.whole" (param i32) (result i32 i32 i32 i32)))
   (import "fixture" "tracing" (global $tracing (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
   (func $"impl SearchCursor.next" (param $t0 i32) (result i32) (local $t1 i64) (local $t3 i32) (local $t2 i32) (local $t4 i32) (local $t5 i32)
     ;; (no span)
     local.get $t0
-    i32.load8_u $heap offset=72
+    i32.load8_u $heap offset=88
     if
       i32.const 0
       return
     end
     local.get $t0
-    i32.load $heap offset=68
+    i32.load $heap offset=84
     i32.eqz
     if
       local.get $t0
       local.get $t0
-      i32.load $heap offset=56
+      i32.load $heap offset=72
       local.get $t0
-      i32.load $heap offset=60
+      i32.load $heap offset=76
       call $"impl Regex.first_literal"
       local.tee $t1
       i64.const 0
@@ -36,14 +35,14 @@
       if
         local.get $t0
         i32.const 1
-        i32.store8 $heap offset=72
+        i32.store8 $heap offset=88
         i32.const 0
         return
       end
       local.get $t0
-      i32.load $heap offset=56
+      i32.load $heap offset=72
       local.get $t0
-      i32.load $heap offset=60
+      i32.load $heap offset=76
       local.set $t2
       local.tee $t3
       if
@@ -51,7 +50,7 @@
         call $retain
       end
       local.get $t0
-      i32.load $heap offset=64
+      i32.load $heap offset=80
       local.set $t4
       local.get $t0
       local.get $t3
@@ -61,7 +60,7 @@
       call $"impl Regex.take"
       local.set $t2
       local.get $t0
-      i32.const 68
+      i32.const 84
       i32.add
       local.tee $t3
       i32.load $heap
@@ -109,9 +108,9 @@
       end
     end
     local.get $t0
-    i32.const 68
+    i32.const 84
     i32.add
-    call $"impl[T < ?Copy] T?.as_mut[*std.regex.Vm]"
+    call $"impl[T] T?.as_mut[*std.regex.Vm]"
     local.set $t4
     block
       block
@@ -133,7 +132,7 @@
     i32.eqz
     if
       local.get $t0
-      i32.load $heap offset=68
+      i32.load $heap offset=84
       local.set $t4
       block
         block
@@ -164,9 +163,9 @@
           end
           local.get $t4
           i32.const 0
-          i32.store8 $heap offset=272
+          i32.store8 $heap offset=280
           local.get $t4
-          i32.const 64
+          i32.const 72
           i32.add
           local.tee $t2
           i32.load $heap
@@ -221,7 +220,7 @@
         end
       end
       local.get $t0
-      i32.const 68
+      i32.const 84
       i32.add
       local.tee $t2
       i32.load $heap
@@ -269,16 +268,16 @@
       end
       local.get $t0
       i32.const 1
-      i32.store8 $heap offset=72
+      i32.store8 $heap offset=88
     end
     local.get $t5
   )
-  (func $next_capture (param $matches i32) (result i32 i32 i32 i32)
+  (func $next_capture (param $matches i32) (result i32 i32 i32 i32 i32 i32 i32 i32)
     ;; 14 |     matches.next()
     local.get $matches
     return_call $"impl Iterator[Captures] for CaptureMatches.next"
   )
-  (func $"impl Iterator[Captures] for CaptureMatches.next" (param $t0 i32) (result i32 i32 i32 i32) (local $t1 i32)
+  (func $"impl Iterator[Captures] for CaptureMatches.next" (param $t0 i32) (result i32 i32 i32 i32 i32 i32 i32 i32) (local $t1 i32) (local $t2 i32) (local $t3 i32)
     ;; (no span)
     local.get $t0
     call $"impl SearchCursor.next"
@@ -288,12 +287,16 @@
       i32.const 0
       i32.const 0
       i32.const 0
+      i32.const 0
+      i32.const 0
+      i32.const 0
+      i32.const 0
       return
     end
     local.get $t0
-    i32.const 68
+    i32.const 84
     i32.add
-    call $"impl[T < ?Copy] T?.as_mut[*std.regex.Vm]"
+    call $"impl[T] T?.as_mut[*std.regex.Vm]"
     local.set $t1
     block
       block
@@ -306,13 +309,17 @@
       local.get $t1
       i32.load $heap
       local.get $t0
-      i32.load $heap offset=48
-      local.tee $t0
-      call $retain_known
-      local.get $t0
+      i32.const 56
+      i32.add
       call $"impl Vm.groups"
       return
     end
+    i32.const 0
+    local.set $t0
+    local.get $t0
+    local.get $t2
+    local.get $t3
+    i32.const 0
     i32.const 0
     i32.const 0
     i32.const 0
@@ -336,9 +343,9 @@
       return
     end
     local.get $t0
-    i32.const 68
+    i32.const 84
     i32.add
-    call $"impl[T < ?Copy] T?.as_mut[*std.regex.Vm]"
+    call $"impl[T] T?.as_mut[*std.regex.Vm]"
     local.set $t0
     block
       block

@@ -52,7 +52,7 @@ impl Sizer for Plain:
 >   %21 = Drop [%18] : ()
 >   exit sub 0 drops [$0 $1]
 >   cancel %16 releases [%2147483649 %4294967295]
->   cancel %22 releases [%16 %26 %16 %30]
+>   cancel %22 releases [%4 %26 %4 %30]
 
 fn known!(text: &string) -> usize $ Clock:
 > app/main/known
@@ -83,7 +83,7 @@ fn known!(text: &string) -> usize $ Clock:
 >   %15 = Drop [%12] : ()
 >   exit sub 0 drops [$0]
 >   cancel %10 releases [%2147483648 %4294967295]
->   cancel %16 releases [%16 %20]
+>   cancel %16 releases [%4 %20]
 
 fn through_known!(n: usize) -> usize $ Clock:
     let text = "k".repeat(n)
@@ -149,7 +149,7 @@ fn through_value!(sizer: &dyn Sizer, n: usize) -> usize $ Clock:
 >   exit sub 0 drops [$0 $2]
 >   storage sub 0: $2 cell
 >   cancel %15 releases [%14 %2147483648 %2147483650 %4294967295]
->   cancel %22 releases [%16 %28]
+>   cancel %22 releases [%4 %28]
 
 pub fn main!() -> void $ Console + Clock:
     let plain = Plain {}

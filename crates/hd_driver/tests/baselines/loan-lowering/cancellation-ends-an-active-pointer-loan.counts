@@ -21,7 +21,6 @@ fn maybe_change(alias: *mut Slots, change: bool) -> void:
 > app/main/maybe_change
 >   release *mut app.main.Slots (last use)
         alias.items.push("alias")
->   unique List[string] (may be shared)
 
 use std.task.race
 use std.time.{Clock, Duration, sleep}
@@ -67,6 +66,7 @@ fn quick!() -> string $ Clock:
 pub fn main!() -> void $ Console + Clock:
     p := box(Slots { items: ["held"] })
 > app/main/main
+>   release counted reference (last use)
 >   retain *mut app.main.Slots (stored)
 >   release counted reference (last use)
 > app/main/main
@@ -84,9 +84,9 @@ pub fn main!() -> void $ Console + Clock:
 >   retain *mut app.main.Slots (stored)
 >   release counted reference (last use)
 >   release counted reference (last use)
+>   release counted reference (last use)
 >   release *mut app.main.Slots (last use)
     p.items.push("after")
->   unique List[string] (may be shared)
     println(p.items.len())
 >   release *mut app.main.Slots (last use)
 == @build: release
@@ -109,8 +109,6 @@ impl Slots:
 fn maybe_change(alias: *mut Slots, change: bool) -> void:
     if change:
         alias.items.push("alias")
-> app/main/maybe_change
->   unique List[string] (may be shared)
 
 use std.task.race
 use std.time.{Clock, Duration, sleep}
@@ -158,6 +156,8 @@ pub fn main!() -> void $ Console + Clock:
     p := box(Slots { items: ["held"] })
 > app/main/main
 >   release counted reference (last use)
+> app/main/main
+>   release counted reference (last use)
 >   release counted reference (last use)
 >   release counted reference (last use)
 > app/main/main
@@ -167,14 +167,13 @@ pub fn main!() -> void $ Console + Clock:
 >   retain counted reference (stored)
 >   retain counted reference (stored)
     println(race!(held(p, p), quick()))
-> app/main/main
 >   retain *mut app.main.Slots (stored)
 >   retain *mut app.main.Slots (stored)
+>   release counted reference (last use)
 >   release counted reference (last use)
 >   release counted reference (last use)
 >   release *mut app.main.Slots (last use)
 >   release string (last use)
     p.items.push("after")
->   unique List[string] (may be shared)
     println(p.items.len())
 >   release *mut app.main.Slots (last use)

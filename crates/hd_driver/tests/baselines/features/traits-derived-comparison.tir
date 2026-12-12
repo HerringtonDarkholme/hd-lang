@@ -42,12 +42,12 @@ fn before(a: Key, b: Key) -> bool:
 fn lookup(m: Map[Key, string], k: Key) -> usize:
     match m.get(k):
 > app/main/lookup
->   local $0 m: Map[Key, string] [param read]
+>   local $0 m: Map[Key, string] [param read captured]
 >   local $1 k: Key [param read]
 >   local $2 v: string [read assigned captured]
->   %0 = Read [$0] : Map[Key, string]
+>   %0 = Ref local [$0] : &Map[Key, string]
 >   %1 = Read [$1] : Key
->   %2 = Intrinsic MapGet [%0 %1] : string?
+>   %2 = Call std/collections.map/impl[K < Copy & Eq & Hash, V < Copy] Map[K, V].get[Key, string] (%0, %1) : string?
 >   %14 = Block - : never
 >   %15 = Match %2 [%14 %5 %6] : usize
 >   %16 = Block %15 : usize
@@ -65,11 +65,11 @@ fn lookup(m: Map[Key, string], k: Key) -> usize:
 fn tuple_key(m: Map[(string, i32), i32], s: string) -> i32:
     m.get((s, 1)).unwrap_or(0)
 > app/main/tuple_key
->   local $0 m: Map[(string, i32), i32] [param read]
+>   local $0 m: Map[(string, i32), i32] [param read captured]
 >   local $1 s: string [param read]
->   %0 = Read [$0] : Map[(string, i32), i32]
+>   %0 = Ref local [$0] : &Map[(string, i32), i32]
 >   %1 = Read [$1] : string
 >   %2 = NewTuple - [%1 1:i32] : (string, i32)
->   %3 = Intrinsic MapGet [%0 %2] : i32?
->   %4 = Call std/option/impl[T < ?Copy] T?.unwrap_or[i32] (%3, 0:i32) : i32
+>   %3 = Call std/collections.map/impl[K < Copy & Eq & Hash, V < Copy] Map[K, V].get[(string, i32), i32] (%0, %2) : i32?
+>   %4 = Call std/option/impl[T] T?.unwrap_or[i32] (%3, 0:i32) : i32
 >   %5 = Block %4 : i32

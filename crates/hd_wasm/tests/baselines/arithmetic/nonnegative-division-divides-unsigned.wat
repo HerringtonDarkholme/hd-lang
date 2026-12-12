@@ -149,47 +149,55 @@
     ;; 48 |     total
     local.get $total
   )
-  (func $unreduced (param $xs i32) (result i32) (local $total i32) (local $t0 i32) (local $t2 i32) (local $x i32) (local $t1 i32)
+  (func $unreduced (param $xs i32) (result i32) (local $total i32) (local $t0 i32) (local $t1 i32) (local $at i32)
     ;; 36 |     for x in xs:
     local.get $xs
-    i32.load $heap
-    local.tee $xs
-    i32.load $heap offset=4
+    i32.load $heap offset=8
     local.set $t0
+    local.get $xs
+    i32.const 0
+    local.set $xs
+    local.set $t1
     block
-      local.get $xs
-      i32.const 16
-      i32.add
-      local.set $t1
       loop
-        local.get $t2
-        local.get $t0
-        i32.lt_u
-        i32.eqz
-        br_if 1
-        local.get $t1
-        local.get $t2
-        i32.const 4
-        i32.mul
-        i32.add
-        i32.load $heap
-        local.set $x
-        local.get $t2
-        i32.const 1
-        i32.add
-        local.set $t2
         block
-          br 0
-          unreachable
-        end
+          block
+            block
+              block
+                local.get $xs
+                local.tee $at
+                local.get $t0
+                i32.ge_u
+                br_if 2
+                local.get $at
+                i32.const 1
+                i32.add
+                local.set $xs
+                local.get $t1
+                i32.load $heap
+                local.get $at
+                i32.const 4
+                i32.mul
+                i32.add
+                local.set $at
+                br 1
+              end
+            end
     ;; 37 |         total = total + (x & 255)
-        local.get $total
-        local.get $x
-        i32.const 255
-        i32.and
-        i32.add
-        local.set $total
+            local.get $total
+            local.get $at
+            i32.load $heap
+            i32.const 255
+            i32.and
+            i32.add
+            local.set $total
     ;; 36 |     for x in xs:
+            br 1
+          end
+          block
+            br 3
+          end
+        end
         br 0
       end
     end
@@ -376,47 +384,55 @@
     ;; 48 |     total
     local.get $total
   )
-  (func $unreduced (param $xs i32) (result i32) (local $total i32) (local $t0 i32) (local $t2 i32) (local $x i32) (local $t1 i32)
+  (func $unreduced (param $xs i32) (result i32) (local $total i32) (local $t0 i32) (local $t1 i32) (local $at i32)
     ;; 36 |     for x in xs:
     local.get $xs
-    i32.load $heap
-    local.tee $xs
-    i32.load $heap offset=4
+    i32.load $heap offset=8
     local.set $t0
+    local.get $xs
+    i32.const 0
+    local.set $xs
+    local.set $t1
     block
-      local.get $xs
-      i32.const 16
-      i32.add
-      local.set $t1
       loop
-        local.get $t2
-        local.get $t0
-        i32.lt_u
-        i32.eqz
-        br_if 1
-        local.get $t1
-        local.get $t2
-        i32.const 4
-        i32.mul
-        i32.add
-        i32.load $heap
-        local.set $x
-        local.get $t2
-        i32.const 1
-        i32.add
-        local.set $t2
         block
-          br 0
-          unreachable
-        end
+          block
+            block
+              block
+                local.get $xs
+                local.tee $at
+                local.get $t0
+                i32.ge_u
+                br_if 2
+                local.get $at
+                i32.const 1
+                i32.add
+                local.set $xs
+                local.get $t1
+                i32.load $heap
+                local.get $at
+                i32.const 4
+                i32.mul
+                i32.add
+                local.set $at
+                br 1
+              end
+            end
     ;; 37 |         total = total + (x & 255)
-        local.get $total
-        local.get $x
-        i32.const 255
-        i32.and
-        i32.add
-        local.set $total
+            local.get $total
+            local.get $at
+            i32.load $heap
+            i32.const 255
+            i32.and
+            i32.add
+            local.set $total
     ;; 36 |     for x in xs:
+            br 1
+          end
+          block
+            br 3
+          end
+        end
         br 0
       end
     end

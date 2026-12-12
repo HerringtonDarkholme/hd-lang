@@ -10,80 +10,80 @@ fn until_long(xs: List[string]) -> usize:
 > app/main/until_long
 >   local $0 xs: List[string] [param read]
 >   local $1 n: usize [read assigned mutated]
->   local $4 $pos: usize [assigned]
->   local $5 $end: usize [assigned]
->   local $6 x: string [read assigned]
->   local $7 t: string [:= read assigned]
+>   local $2 $ref: ListIntoIter[string] [read assigned captured captured-assigned]
+>   local $3 $iter: &mut ListIntoIter[string] [assigned]
+>   local $4 x: string [read assigned]
+>   local $5 t: string [:= read assigned]
 >   %0 = Store [$1] 0:usize : ()
->   %58 = Intrinsic ParamOwned [0:i32] : bool
->   %59 = Drop [$0] : ()
->   %60 = Block - : ()
->   %61 = If %58 [%60 -] : ()
->   %62 = Release %63 Exit local $0 #2 : ()
->   %63 = Block %57 : usize
+>   %8 = Box #2 #0 : ()
+>   %66 = Block %65 : usize
     for x in xs:
->   %1 = Read borrow [$0] : List[string]
->   %2 = Intrinsic ListLen [%1] : usize
->   %3 = Store [$5] %2 : ()
->   %4 = Store [$4] 0:usize : ()
->   %5 = Read copy [$4] : usize
->   %6 = Read copy [$5] : usize
->   %7 = Prim Lt [%5 %6] : bool
->   %8 = Read copy [$4] : usize
->   %9 = Read borrow [$0 [%8]] : string
->   %10 = Read copy [$4] : usize
->   %11 = Prim Add [%10 1:usize] : usize
->   %12 = Store [$4] %11 : ()
->   %45 = Block - : ()
->   %46 = Read borrow [%9] : string
->   %47 = Store [$6] %46 : ()
->   %49 = Block - : never
->   %50 = Match %9 [%49 %45] : ()
->   %51 = Block - : ()
->   %52 = Break L0 - : never
->   %53 = Block - : ()
->   %54 = If %7 [%51 %53] : ()
->   %55 = Block - : ()
->   %56 = Loop %55 - : ()
+>   %1 = Read copy [$0 .len] : usize
+>   %2 = Read move [$0 .buffer] : Buffer[string]
+>   %3 = Intrinsic Empty [] : ()
+>   %4 = NewStruct [%2 0:usize %1] : ListIntoIter[string]
+>   %5 = Break L4 %4 : never
+>   %6 = Block - : ListIntoIter[string]
+>   %7 = Scope %6 [] : ListIntoIter[string]
+>   %9 = Store [$2] %7 : ()
+>   %10 = Ref mut local frame [$2] : &mut ListIntoIter[string]
+>   %11 = Store [$3] %10 : ()
+>   %12 = Read borrow [$3] : &mut ListIntoIter[string]
+>   %13 = Call std/iter/Iterator.next for ListIntoIter[string] [string] via Impl (%12) : string?
+>   %48 = Block - : ()
+>   %49 = Break L0 - : never
+>   %50 = Block - : ()
+>   %51 = Read borrow [%13 as #1 .0] : string
+>   %52 = Store [$4] %51 : ()
+>   %58 = Block - : never
+>   %59 = Match %13 [%58 %48 %50] : ()
+>   %60 = Drop [%13] : ()
+>   %61 = Block - : ()
+>   %62 = Loop %61 - : ()
+>   %63 = LoanEnd [$3] : ()
+>   %64 = Drop [$2] : ()
         t := x + "!"
->   %13 = Read borrow [$6] : string
->   %14 = Intrinsic StrConcat [%13 "!"] : string
->   %15 = Store [$7] %14 : ()
+>   %14 = Read borrow [$4] : string
+>   %15 = Intrinsic StrConcat [%14 "!"] : string
+>   %16 = Store [$5] %15 : ()
         if t.len() < 3:
->   %16 = Read borrow [$7] : string
->   %17 = Call std/core/bytes_len[] (%16) : usize
->   %18 = Break L3 %17 : never
->   %19 = Block - : usize
->   %20 = Scope %19 [] : usize
->   %21 = Prim Lt [%20 3:usize] : bool
->   %25 = If %21 [%24 -] : ()
+>   %17 = Read borrow [$5] : string
+>   %18 = Call std/core/bytes_len[] (%17) : usize
+>   %19 = Break L3 %18 : never
+>   %20 = Block - : usize
+>   %21 = Scope %20 [] : usize
+>   %22 = Prim Lt [%21 3:usize] : bool
+>   %27 = If %22 [%26 -] : ()
             continue
->   %22 = Drop [$7] : ()
->   %23 = Continue L0 : never
->   %24 = Block - : never
+>   %23 = Drop [$5] : ()
+>   %24 = Drop [%13] : ()
+>   %25 = Continue L0 : never
+>   %26 = Block - : never
         if t.len() > 9:
->   %26 = Read borrow [$7] : string
->   %27 = Call std/core/bytes_len[] (%26) : usize
->   %28 = Break L2 %27 : never
->   %29 = Block - : usize
->   %30 = Scope %29 [] : usize
->   %31 = Prim Gt [%30 9:usize] : bool
->   %35 = If %31 [%34 -] : ()
+>   %28 = Read borrow [$5] : string
+>   %29 = Call std/core/bytes_len[] (%28) : usize
+>   %30 = Break L2 %29 : never
+>   %31 = Block - : usize
+>   %32 = Scope %31 [] : usize
+>   %33 = Prim Gt [%32 9:usize] : bool
+>   %38 = If %33 [%37 -] : ()
             break
->   %32 = Drop [$7] : ()
->   %33 = Break L0 - : never
->   %34 = Block - : never
+>   %34 = Drop [$5] : ()
+>   %35 = Drop [%13] : ()
+>   %36 = Break L0 - : never
+>   %37 = Block - : never
         n += t.len()
->   %36 = Read copy [$1] : usize
->   %37 = Read borrow [$7] : string
->   %38 = Call std/core/bytes_len[] (%37) : usize
->   %39 = Break L1 %38 : never
->   %40 = Block - : usize
->   %41 = Scope %40 [] : usize
->   %42 = Drop [$7] : ()
->   %43 = Prim Add [%36 %41] : usize
->   %44 = Store [$1] %43 : ()
+>   %39 = Read copy [$1] : usize
+>   %40 = Read borrow [$5] : string
+>   %41 = Call std/core/bytes_len[] (%40) : usize
+>   %42 = Break L1 %41 : never
+>   %43 = Block - : usize
+>   %44 = Scope %43 [] : usize
+>   %45 = Drop [$5] : ()
+>   %46 = Prim Add [%39 %44] : usize
+>   %47 = Store [$1] %46 : ()
     n
->   %57 = Read copy [$1] : usize
->   summary kept [] borrows [$0]
->   loop %56 keeps [$0] (-..-)
+>   %65 = Read copy [$1] : usize
+>   exit sub 0 drops [$0]
+>   storage sub 0: $2 slot
+>   summary kept [$0]

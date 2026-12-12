@@ -7,7 +7,7 @@
 # reads `b`) and past the later `b.items` read, so it is `b`'s last access
 # and moves.
 struct Box:
-    items: List[i32]
+    items: *List[i32]
     n: usize
 
 fn pick(b: Box, f: fn() -> usize, k: usize) -> usize:
@@ -37,7 +37,7 @@ fn pick(b: Box, f: fn() -> usize, k: usize) -> usize:
 fn use(b: Box) -> usize:
 > app/main/use
 >   local $0 b: Box [param read captured]
->   %1 = Retain %13 Entry local $0 #0 : ()
+>   %1 = Retain %15 Entry local $0 #0 : ()
     pick(b, fn() -> usize: b.n, b.items.len())
 >   %0 = Retain %4 Entry captures #0 : ()
 >   %2 = Read copy [$0 .n] : usize
@@ -45,13 +45,15 @@ fn use(b: Box) -> usize:
 >   %4 = Block %2 : usize
 >   %5 = Closure #1 : fn() -> usize
 >   %6 = Retain %5 Operation captures #0 : ()
->   %7 = Read borrow [$0 .items] : List[i32]
->   %8 = Intrinsic ListLen [%7] : usize
->   %9 = Read move [$0] : Box
->   %10 = Intrinsic Empty [] : ()
->   %11 = Call app/main/pick[] (%9, %5, %8) : usize
->   %11 keeps %5
->   %12 = Drop [$0] : ()
->   %13 = Block %11 : usize
+>   %7 = Read borrow [$0 .items] : *List[i32]
+>   %8 = LoanBegin %7 #0 : ()
+>   %9 = Call std/collections.list/impl[T] List[T].len[i32] (%7) : usize
+>   %10 = LoanClose %8 : ()
+>   %11 = Read move [$0] : Box
+>   %12 = Intrinsic Empty [] : ()
+>   %13 = Call app/main/pick[] (%11, %5, %9) : usize
+>   %13 keeps %5
+>   %14 = Drop [$0] : ()
+>   %15 = Block %13 : usize
 >   exit sub 0 drops [$0]
 >   exit sub 1 drops [$0]

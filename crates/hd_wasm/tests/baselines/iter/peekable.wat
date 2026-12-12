@@ -4,9 +4,9 @@
   (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "impl string.chars" (func $"impl string.chars" (param i32 i32) (result i32 i32 i32 i32)))
   (import "fixture" "Iterator.peekable[std.text.Chars, char]" (func $"Iterator.peekable[std.text.Chars, char]" (param i32 i32 i32 i32) (result i32 i32 i32 i32 i32)))
-  (import "fixture" "impl[I < ?Copy & Iterator[T], T < ?Copy] Peekable[I, T].next_if[std.text.Chars, char, next_non_space#closure1]" (func $"impl[I < ?Copy & Iterator[T], T < ?Copy] Peekable[I, T].next_if[std.text.Chars, char, next_non_space#closure1]" (param i32 i32) (result i32)))
+  (import "fixture" "impl[I < Iterator[T], T] Peekable[I, T].next_if[std.text.Chars, char, next_non_space#closure1]" (func $"impl[I < Iterator[T], T] Peekable[I, T].next_if[std.text.Chars, char, next_non_space#closure1]" (param i32 i32) (result i32)))
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
-  (import "fixture" "impl[I < ?Copy & Iterator[T], T < ?Copy] Peekable[I, T].peek[std.text.Chars, char]" (func $"impl[I < ?Copy & Iterator[T], T < ?Copy] Peekable[I, T].peek[std.text.Chars, char]" (param i32) (result i32)))
+  (import "fixture" "impl[I < Iterator[T], T] Peekable[I, T].peek[std.text.Chars, char]" (func $"impl[I < Iterator[T], T] Peekable[I, T].peek[std.text.Chars, char]" (param i32) (result i32)))
   (import "fixture" "impl Iterator[char] for Chars.next" (func $"impl Iterator[char] for Chars.next" (param i32) (result i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
@@ -82,7 +82,7 @@
       local.set $text.1
       local.get $text.0
       local.get $text.1
-      call $"impl[I < ?Copy & Iterator[T], T < ?Copy] Peekable[I, T].next_if[std.text.Chars, char, next_non_space#closure1]"
+      call $"impl[I < Iterator[T], T] Peekable[I, T].next_if[std.text.Chars, char, next_non_space#closure1]"
       local.set $text.1
     ;; 10 |     let mut cursor = text.chars().peekable()
       i32.const 0
@@ -184,7 +184,7 @@
       local.get $cursor
       local.set $text.0
       local.get $text.0
-      call $"impl[I < ?Copy & Iterator[T], T < ?Copy] Peekable[I, T].peek[std.text.Chars, char]"
+      call $"impl[I < Iterator[T], T] Peekable[I, T].peek[std.text.Chars, char]"
       local.set $text.0
       i32.const 0
       local.set $text.0
@@ -287,9 +287,9 @@
 == @build: release
 (module
   (import "fixture" "rt:panic" (func $rt:panic))
-  (import "fixture" "impl[I < ?Copy & Iterator[T], T < ?Copy] Peekable[I, T].next_if[std.text.Chars, char, next_non_space#closure1]" (func $"impl[I < ?Copy & Iterator[T], T < ?Copy] Peekable[I, T].next_if[std.text.Chars, char, next_non_space#closure1]" (param i32 i32) (result i32)))
+  (import "fixture" "impl[I < Iterator[T], T] Peekable[I, T].next_if[std.text.Chars, char, next_non_space#closure1]" (func $"impl[I < Iterator[T], T] Peekable[I, T].next_if[std.text.Chars, char, next_non_space#closure1]" (param i32 i32) (result i32)))
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
-  (import "fixture" "impl[I < ?Copy & Iterator[T], T < ?Copy] Peekable[I, T].peek[std.text.Chars, char]" (func $"impl[I < ?Copy & Iterator[T], T < ?Copy] Peekable[I, T].peek[std.text.Chars, char]" (param i32) (result i32)))
+  (import "fixture" "impl[I < Iterator[T], T] Peekable[I, T].peek[std.text.Chars, char]" (func $"impl[I < Iterator[T], T] Peekable[I, T].peek[std.text.Chars, char]" (param i32) (result i32)))
   (import "fixture" "impl Iterator[char] for Chars.next" (func $"impl Iterator[char] for Chars.next" (param i32) (result i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
@@ -333,7 +333,7 @@
     i32.const 8
     i32.add
     i32.const 0
-    call $"impl[I < ?Copy & Iterator[T], T < ?Copy] Peekable[I, T].next_if[std.text.Chars, char, next_non_space#closure1]"
+    call $"impl[I < Iterator[T], T] Peekable[I, T].next_if[std.text.Chars, char, next_non_space#closure1]"
     local.set $text.0
     ;; 10 |     let mut cursor = text.chars().peekable()
     local.get $t0
@@ -387,7 +387,7 @@
     local.get $t0
     i32.const 8
     i32.add
-    call $"impl[I < ?Copy & Iterator[T], T < ?Copy] Peekable[I, T].peek[std.text.Chars, char]"
+    call $"impl[I < Iterator[T], T] Peekable[I, T].peek[std.text.Chars, char]"
     drop
     ;; 7 |     cursor.next()
     local.get $t0

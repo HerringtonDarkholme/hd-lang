@@ -28,7 +28,7 @@ fn sort_unique(size: usize) -> void:
 
 fn sort_shared(size: usize) -> void:
     let mut items = [for at in 0..size => box(Ticket { serial: size - at, label: "ticket_$at" })]
-    snapshot := items
+    snapshot := items.clone()
     items.sort_by(fn(left, right): left.serial.cmp(&right.serial))
     for at in 0..size:
         assert_equal(items[at].serial, at + 1)

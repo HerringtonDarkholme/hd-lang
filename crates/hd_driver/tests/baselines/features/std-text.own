@@ -13,74 +13,103 @@ fn build(parts: &List[string]) -> string:
 > app/main/build
 >   local $0 parts: &List[string] [param read]
 >   local $1 sb: *mut StringBuilder [:= read assigned]
->   local $2 $coll: List[string] [assigned]
->   local $4 $pos: usize [assigned]
->   local $5 $end: usize [assigned]
->   local $6 p: string [read assigned]
->   local $7 $ref: StringBuilder [read assigned captured captured-assigned]
+>   local $2 $ref: ListIter[string] [read assigned captured captured-assigned]
+>   local $4 p: &string [read assigned]
+>   local $6 at: usize [:= read assigned]
+>   local $8 index: usize [read]
+>   local $9 self: &List[string] [read]
+>   local $10 $ref: StringBuilder [read assigned captured captured-assigned]
 >   %0 = Call std/rt.bytes/impl TextBuffer.new[] () : TextBuffer
 >   %1 = NewStruct [%0] : StringBuilder
->   %2 = Box #7 #1 : ()
->   %3 = Store [$7] %1 : ()
->   %4 = Ref take mut [$7] : *mut StringBuilder
->   %5 = Break L1 %4 : never
+>   %2 = Box #10 #1 : ()
+>   %3 = Store [$10] %1 : ()
+>   %4 = Ref take mut [$10] : *mut StringBuilder
+>   %5 = Break L4 %4 : never
 >   %6 = Block - : *mut StringBuilder
 >   %7 = Scope %6 [] : *mut StringBuilder
 >   %8 = Store [$1] %7 : ()
->   %56 = Block %53 : string
+>   %84 = Block %81 : string
     for p in parts:
->   %9 = Read copy [*$0] : List[string]
->   %10 = Retain %9 Value #0 : ()
->   %11 = Store [$2] %9 : ()
->   %12 = Read borrow [$2] : List[string]
->   %13 = Intrinsic ListLen [%12] : usize
->   %14 = Store [$5] %13 : ()
->   %15 = Store [$4] 0:usize : ()
->   %16 = Read copy [$4] : usize
->   %17 = Read copy [$5] : usize
->   %18 = Prim Lt [%16 %17] : bool
->   %19 = Read copy [$4] : usize
->   %20 = Read borrow [$2 [%19]] : string
->   %21 = Read copy [$4] : usize
->   %22 = Prim Add [%21 1:usize] : usize
->   %23 = Store [$4] %22 : ()
->   %36 = Block - : ()
->   %37 = Read borrow [%20] : string
->   %38 = Store [$6] %37 : ()
->   %40 = Block - : never
->   %41 = Match %20 [%40 %36] : ()
->   %42 = Block - : ()
->   %43 = Break L0 - : never
->   %44 = Block - : ()
->   %45 = If %18 [%42 %44] : ()
->   %46 = Block - : ()
->   %47 = Loop %46 - : ()
->   %48 = Drop [$2] : ()
-        sb.push(p)
->   %24 = Read borrow [$1] : *mut StringBuilder
->   %25 = LoanBegin %24 #0 : ()
->   %26 = Read borrow [$6] : string
->   %27 = LoanBegin %24 #2 : ()
->   %28 = Call std/text/impl StringBuilder.push[] (%24, %26) : ()
->   %29 = Retain %28 Operation operand 1 #0 : ()
->   %30 = LoanClose %25 : ()
+>   %9 = Read borrow [$0] : &List[string]
+>   %10 = Store [$9] %9 : ()
+>   %11 = Read copy [*$9 .len] : usize
+>   %12 = Read copy [$9] : &List[string]
+>   %13 = Retain %12 Value #0 : ()
+>   %14 = NewStruct [%12 0:usize %11] : ListIter[string]
+>   %15 = Break L3 %14 : never
+>   %16 = Block - : ListIter[string]
+>   %17 = Scope %16 [] : ListIter[string]
+>   %18 = Store [$2] %17 : ()
+>   %19 = Read copy [$2 .at] : usize
+>   %20 = Store [$6] %19 : ()
+>   %21 = Read copy [$6] : usize
+>   %22 = Read copy [$2 .end] : usize
+>   %23 = Prim Ge [%21 %22] : bool
+>   %24 = Break L6 - : never
+>   %25 = Block - : never
+>   %26 = If %23 [%25 -] : ()
+>   %27 = Read copy [$6] : usize
+>   %28 = Prim Add [%27 1:usize] : usize
+>   %29 = Store [$2 .at] %28 : ()
+>   %30 = Ref local [$2 .items * .buffer] : &Buffer[string]
+>   %31 = LoanBegin %30 #0 : ()
+>   %32 = Read copy [$6] : usize
+>   %33 = Store [$8] %32 : ()
+>   %34 = Read copy [*%30 .ptr] : Ptr[string]
+>   %35 = Read copy [$8] : usize
+>   %36 = Call std/rt.memory/impl[T] Ptr[T].offset[string] (%34, %35) : Ptr[string]
+>   %37 = Break L1 %36 : never
+>   %38 = Block - : Ptr[string]
+>   %39 = Scope %38 [] : Ptr[string]
+>   %40 = LoanClose %31 : ()
+>   %41 = LoanEnd [%30] : ()
+>   %42 = Call std/rt.memory/impl[T] Ptr[T].as_ref[string] (%39) : &string
+>   %43 = Store [$4] %42 : ()
+>   %44 = Break L5 - : never
+>   %45 = Block - : never
+>   %46 = Scope %45 [] : never
+>   %47 = Block - : ()
+>   %48 = Scope %47 [] : ()
+>   %63 = Block - : ()
+>   %64 = Scope %63 [] : ()
+>   %65 = LoanEnd [$4] : ()
+>   %66 = Break L7 - : never
+>   %67 = Block - : ()
+>   %68 = Scope %67 [] : ()
+>   %69 = Break L0 - : never
+>   %70 = Block - : ()
+>   %71 = Scope %70 [] : ()
+>   %72 = Block - : ()
+>   %73 = Scope %72 [] : ()
+>   %74 = Block - : ()
+>   %75 = Loop %74 - : ()
+>   %76 = Drop [$2] : ()
+        sb.push(*p)
+>   %49 = Read borrow [$1] : *mut StringBuilder
+>   %50 = LoanBegin %49 #0 : ()
+>   %51 = Read copy [*$4] : string
+>   %52 = Retain %51 Value #0 : ()
+>   %53 = LoanBegin %49 #2 : ()
+>   %54 = Call std/text/impl StringBuilder.push[] (%49, %51) : ()
+>   %55 = Retain %54 Operation operand 1 #0 : ()
+>   %56 = LoanClose %50 : ()
+>   %57 = Drop [%51] : ()
         sb.push(",")
->   %31 = Read borrow [$1] : *mut StringBuilder
->   %32 = LoanBegin %31 #0 : ()
->   %33 = LoanBegin %31 #2 : ()
->   %34 = Call std/text/impl StringBuilder.push[] (%31, ",") : ()
->   %35 = LoanClose %32 : ()
+>   %58 = Read borrow [$1] : *mut StringBuilder
+>   %59 = LoanBegin %58 #0 : ()
+>   %60 = LoanBegin %58 #2 : ()
+>   %61 = Call std/text/impl StringBuilder.push[] (%58, ",") : ()
+>   %62 = LoanClose %59 : ()
     sb.build()
->   %49 = Read move [$1] : *mut StringBuilder
->   %50 = Intrinsic Empty [] : ()
->   %51 = LoanBegin %49 #0 : ()
->   %52 = LoanBegin %49 #2 : ()
->   %53 = Call std/text/impl StringBuilder.build[] (%49) : string
->   %54 = LoanClose %51 : ()
->   %55 = Drop [%49] : ()
->   storage sub 0: $7 cell
->   summary kept [$0] writes relies [$0]
->   loop %47 keeps [$2] (%11..%48)
+>   %77 = Read move [$1] : *mut StringBuilder
+>   %78 = Intrinsic Empty [] : ()
+>   %79 = LoanBegin %77 #0 : ()
+>   %80 = LoanBegin %77 #2 : ()
+>   %81 = Call std/text/impl StringBuilder.build[] (%77) : string
+>   %82 = LoanClose %79 : ()
+>   %83 = Drop [%77] : ()
+>   storage sub 0: $10 cell
+>   summary kept [] writes
 
 fn fields(line: string) -> usize:
 > app/main/fields

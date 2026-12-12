@@ -28,8 +28,7 @@
           br 2
         end
         local.get $t1
-        i32.load $heap offset=8
-        i32.load $heap offset=4
+        i32.load $heap offset=16
         i64.extend_i32_u
         local.get $t2
         call $seek_offset
@@ -132,7 +131,7 @@
       local.set $t2
     end
     i32.const 3
-    i32.const 109 ;; &"seek position is outside u64"
+    i32.const 189 ;; &"seek position is outside u64"
     local.set $t3
     local.set $t4
     block
@@ -213,8 +212,7 @@
           br 2
         end
         local.get $t1
-        i32.load $heap offset=8
-        i32.load $heap offset=4
+        i32.load $heap offset=16
         i64.extend_i32_u
         local.get $t2
         call $seek_offset
@@ -317,7 +315,7 @@
       local.set $t2
     end
     i32.const 3
-    i32.const 109 ;; &"seek position is outside u64"
+    i32.const 189 ;; &"seek position is outside u64"
     local.set $t3
     local.set $t4
     block

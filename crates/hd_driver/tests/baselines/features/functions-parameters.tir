@@ -6,6 +6,7 @@
 # count, and `bumped` pushes in place; `kept_after` makes one
 # copy-on-write copy of `t.tags` (the caller still reads `t`);
 # `bump_only` frees its copy and keeps nothing else.
+@derive(Clone)
 struct Tagged:
     name: string
     tags: List[string]
@@ -13,11 +14,11 @@ struct Tagged:
 fn bumped(mut t: Tagged, s: string) -> Tagged:
     t.tags.push(s)
 > app/main/bumped
->   local $0 t: Tagged [param read]
+>   local $0 t: Tagged [param read assigned captured captured-assigned]
 >   local $1 s: string [param read]
->   %0 = Read [$0 .tags] : List[string]
+>   %0 = Ref mut local [$0 .tags] : &mut List[string]
 >   %1 = Read [$1] : string
->   %2 = Intrinsic ListPush [%0 %1] : ()
+>   %2 = Call std/collections.list/impl[T] List[T].push[string] (%0, %1) : ()
 >   %4 = Block %3 : Tagged
     t
 >   %3 = Read [$0] : Tagged
@@ -25,15 +26,15 @@ fn bumped(mut t: Tagged, s: string) -> Tagged:
 fn bump_only(mut t: Tagged, s: string) -> usize:
     t.tags.push(s)
 > app/main/bump_only
->   local $0 t: Tagged [param read]
+>   local $0 t: Tagged [param read assigned captured captured-assigned]
 >   local $1 s: string [param read]
->   %0 = Read [$0 .tags] : List[string]
+>   %0 = Ref mut local [$0 .tags] : &mut List[string]
 >   %1 = Read [$1] : string
->   %2 = Intrinsic ListPush [%0 %1] : ()
+>   %2 = Call std/collections.list/impl[T] List[T].push[string] (%0, %1) : ()
 >   %5 = Block %4 : usize
     t.tags.len()
->   %3 = Read [$0 .tags] : List[string]
->   %4 = Intrinsic ListLen [%3] : usize
+>   %3 = Ref local [$0 .tags] : &List[string]
+>   %4 = Call std/collections.list/impl[T] List[T].len[string] (%3) : usize
 
 fn last_use(t: Tagged, s: string) -> Tagged:
     bumped(t, s)
@@ -46,19 +47,20 @@ fn last_use(t: Tagged, s: string) -> Tagged:
 >   %3 = Block %2 : Tagged
 
 fn kept_after(t: Tagged, s: string) -> usize:
-    u := bumped(t, s)
+    u := bumped(t.clone(), s)
 > app/main/kept_after
->   local $0 t: Tagged [param read]
+>   local $0 t: Tagged [param read captured]
 >   local $1 s: string [param read]
->   local $2 u: Tagged [:= read assigned]
->   %0 = Read [$0] : Tagged
->   %1 = Read [$1] : string
->   %2 = Call app/main/bumped[] (%0, %1) : Tagged
->   %3 = Store [$2] %2 : ()
->   %9 = Block %8 : usize
+>   local $2 u: Tagged [:= read assigned captured]
+>   %0 = Ref local [$0] : &Tagged
+>   %1 = Call std/core/Clone.clone for Tagged [] via Impl (%0) : Tagged
+>   %2 = Read [$1] : string
+>   %3 = Call app/main/bumped[] (%1, %2) : Tagged
+>   %4 = Store [$2] %3 : ()
+>   %10 = Block %9 : usize
     u.tags.len() + t.tags.len()
->   %4 = Read [$2 .tags] : List[string]
->   %5 = Intrinsic ListLen [%4] : usize
->   %6 = Read [$0 .tags] : List[string]
->   %7 = Intrinsic ListLen [%6] : usize
->   %8 = Prim Add [%5 %7] : usize
+>   %5 = Ref local [$2 .tags] : &List[string]
+>   %6 = Call std/collections.list/impl[T] List[T].len[string] (%5) : usize
+>   %7 = Ref local [$0 .tags] : &List[string]
+>   %8 = Call std/collections.list/impl[T] List[T].len[string] (%7) : usize
+>   %9 = Prim Add [%6 %8] : usize

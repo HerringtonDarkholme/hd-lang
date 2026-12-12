@@ -5,7 +5,7 @@
   (import "fixture" "release_value[std.encoding.serde.EnumTagging?]" (func $"release_value[std.encoding.serde.EnumTagging?]" (param i32 i32 i32 i32 i32)))
   (import "fixture" "tracing" (global $tracing (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (func $absent (param $value i64) (result i64) (local $t0 i32) (local $t5 i32) (local $t4 i32) (local $t3 i32) (local $t2 i32) (local $t1 i32) (local $t6 i32)
+  (func $absent (param $value i64) (result i64) (local $t2 i32) (local $t1 i32) (local $t0 i32) (local $t6 i32) (local $t5 i32) (local $t4 i32) (local $t3 i32)
     ;; ...
     ;; 13 |     if facts.find::[EnumTagging]().is_some():
     call $"impl Facts.find[std.encoding.serde.EnumTagging]"
@@ -32,42 +32,42 @@
     ;; ...
     local.get $t6
     local.get $t3
-    i32.store $heap offset=12
+    i32.store $heap offset=52
     local.get $t6
     local.get $t2
-    i32.store $heap offset=16
+    i32.store $heap offset=56
     local.get $t6
     local.get $t1
-    i32.store $heap offset=20
+    i32.store $heap offset=60
     local.get $t6
     local.get $t0
-    i32.store $heap offset=24
+    i32.store $heap offset=64
     local.get $t6
-    i32.load $heap offset=8
+    i32.load $heap offset=48
     i32.const 3
     i32.ne
     local.set $t0
     local.get $t6
-    i32.load $heap offset=8
-    local.tee $t5
+    i32.load $heap offset=48
+    local.tee $t1
     local.get $t6
-    i32.load $heap offset=12
-    local.set $t1
-    local.get $t6
-    i32.load $heap offset=16
+    i32.load $heap offset=52
     local.set $t2
     local.get $t6
-    i32.load $heap offset=20
+    i32.load $heap offset=56
+    local.set $t5
+    local.get $t6
+    i32.load $heap offset=60
     local.set $t3
     local.get $t6
-    i32.load $heap offset=24
+    i32.load $heap offset=64
     local.set $t4
     i32.const 2
     i32.lt_u
     if
-      local.get $t5
       local.get $t1
       local.get $t2
+      local.get $t5
       local.get $t3
       local.get $t4
       call $"release_value[std.encoding.serde.EnumTagging?]"

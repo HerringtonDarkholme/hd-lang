@@ -40,7 +40,7 @@
     local.get $s.0
     local.get $s.1
     ;; 21 |     add()
-    i32.const 282 ;; &"x"
+    i32.const 362 ;; &"x"
     i32.const 1
     call $rt:str_append
   )

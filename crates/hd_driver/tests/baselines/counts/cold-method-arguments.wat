@@ -9,12 +9,14 @@
   (import "fixture" "rt:cancel_enter" (func $rt:cancel_enter (result i32)))
   (import "fixture" "rt:cancel_check" (func $rt:cancel_check (param i32) (result i32)))
   (import "fixture" "rt:cancel_leave" (func $rt:cancel_leave (param i32 i32)))
-  (import "fixture" "rt:release_ref'2" (func $rt:release_ref'2 (param i32)))
+  (import "fixture" "rt:release_spilled" (func $rt:release_spilled (param i32 i32 i32)))
   (import "fixture" "rt:frame'1" (func $rt:frame'1 (result i32)))
-  (import "fixture" "rt:list_buf" (func $rt:list_buf (param i32) (result i32)))
+  (import "fixture" "impl[T] List[T].with_capacity[string]" (func $"impl[T] List[T].with_capacity[string]" (param i32) (result i32 i32 i32)))
+  (import "fixture" "impl[T] FromListLiteral[T] for List[T].literal_push[string]" (func $"impl[T] FromListLiteral[T] for List[T].literal_push[string]" (param i32 i32 i32)))
   (import "fixture" "rt:forbid_check" (func $rt:forbid_check))
   (import "fixture" "rt:idle_block" (func $rt:idle_block (result i32)))
   (import "fixture" "rt:wake_mark" (func $rt:wake_mark (param i32)))
+  (import "fixture" "rt:release_ref'2" (func $rt:release_ref'2 (param i32)))
   (import "fixture" "rt:new/class-1" (func $rt:new/class-1 (param i32 i32) (result i32)))
   (import "fixture" "impl Duration.milliseconds" (func $"impl Duration.milliseconds" (param i64) (result i64)))
   (import "fixture" "sleep" (func $sleep (param i32 i64 i32 i32) (result i32)))
@@ -22,23 +24,23 @@
   (import "fixture" "rt:frame'3" (func $rt:frame'3 (result i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
-  (import "fixture" "tracing" (global $tracing (mut i32)))
   (import "fixture" "rewake" (global $rewake (mut i32)))
+  (import "fixture" "tracing" (global $tracing (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (import "fixture" "table0" (table $table0 21 funcref))
-  (func $dynamic'1 (param $frame i32) (param $reader.0 i32) (param $reader.1 i32) (param $values i32) (param $provider0 i32) (param $provider0.vtable i32) (result i32 i32) (local $t3 i32) (local $t4 i32) (local $t0 i32) (local $t2 i32) (local $t1 i32)
+  (import "fixture" "table0" (table $table0 20 funcref))
+  (func $dynamic'1 (param $frame i32) (param $reader.0 i32) (param $reader.1 i32) (param $values.buffer.ptr i32) (param $values.buffer.capacity i32) (param $values.len i32) (param $provider0 i32) (param $provider0.vtable i32) (result i32 i32) (local $t3 i32) (local $t4 i32) (local $t0 i32) (local $t2 i32) (local $t1 i32)
     ;; 22 |     reader.measure!(values)
     global.get $stack
     global.get $stack_limit
     i32.sub
-    i32.const 32
+    i32.const 56
     i32.lt_u
     if
       call $rt:panic
       unreachable
     end
     global.get $stack
-    i32.const 32
+    i32.const 56
     i32.sub
     local.tee $t0
     global.set $stack
@@ -66,7 +68,7 @@
       local.get $t0
       local.tee $t1
       i32.const 0
-      i32.const 32
+      i32.const 56
       memory.fill $heap
       local.get $t1
       local.get $reader.0
@@ -75,14 +77,20 @@
       local.get $reader.1
       i32.store $heap offset=4
       local.get $t1
-      local.get $values
+      local.get $values.buffer.ptr
       i32.store $heap offset=8
       local.get $t1
-      local.get $provider0
+      local.get $values.buffer.capacity
       i32.store $heap offset=12
       local.get $t1
-      local.get $provider0.vtable
+      local.get $values.len
       i32.store $heap offset=16
+      local.get $t1
+      local.get $provider0
+      i32.store $heap offset=20
+      local.get $t1
+      local.get $provider0.vtable
+      i32.store $heap offset=24
     end
     block
       block
@@ -97,26 +105,50 @@
           i32.eqz
           if
             local.get $t1
+            i32.const 1
+            i32.store $heap offset=28
+            local.get $t1
             i32.load $heap
             local.get $t1
             i32.load $heap offset=4
             local.set $reader.0
             local.get $t1
             local.get $reader.0
-            i32.store $heap offset=24
+            i32.store $heap offset=36
             local.set $reader.0
             local.get $t1
             local.get $reader.0
-            i32.store $heap offset=20
+            i32.store $heap offset=32
             local.get $t1
             i32.load $heap offset=8
+            local.get $t1
+            i32.load $heap offset=12
+            local.get $t1
+            i32.load $heap offset=16
             local.set $reader.0
             local.get $t1
             local.get $reader.0
-            i32.store $heap offset=28
+            i32.store $heap offset=48
+            local.set $reader.0
+            local.get $t1
+            local.get $reader.0
+            i32.store $heap offset=44
+            local.set $reader.0
+            local.get $t1
+            local.get $reader.0
+            i32.store $heap offset=40
             local.get $t1
             i32.const 0
             i32.store $heap offset=8
+            local.get $t1
+            i32.const 0
+            i32.store $heap offset=12
+            local.get $t1
+            i32.const 0
+            i32.store $heap offset=16
+            local.get $t1
+            i32.const 0
+            i32.store $heap offset=28
           end
           block
             block
@@ -142,55 +174,65 @@
                 local.get $reader.1
                 i32.load $heap
                 call_indirect $table0 (param i32) (result i32 i32)
-                local.set $values
-                local.set $provider0
+                local.set $values.buffer.ptr
+                local.set $values.buffer.capacity
               else
                 local.get $t1
-                i32.load $heap offset=20
+                i32.load $heap offset=32
                 local.get $t1
-                i32.load $heap offset=28
+                i32.load $heap offset=40
+                local.get $t1
+                i32.load $heap offset=44
+                local.get $t1
+                i32.load $heap offset=48
                 i32.const 1
                 i32.const 0
                 call $rt:ctx_new
-                local.tee $values
+                local.tee $values.buffer.ptr
                 i64.const -5451866295234159286
                 i64.store $heap offset=16
-                local.get $values
+                local.get $values.buffer.ptr
                 local.get $t1
-                i32.load $heap offset=12
+                i32.load $heap offset=20
                 i32.store $heap offset=24
-                local.get $values
+                local.get $values.buffer.ptr
                 local.get $t1
-                i32.load $heap offset=16
+                i32.load $heap offset=24
                 i32.store $heap offset=28
                 local.get $t1
-                i32.load $heap offset=12
+                i32.load $heap offset=20
                 local.tee $reader.1
                 if
                   local.get $reader.1
                   call $retain
                 end
-                local.get $values
+                local.get $values.buffer.ptr
                 local.get $t1
-                i32.load $heap offset=24
+                i32.load $heap offset=36
                 i32.load $heap offset=4
-                call_indirect $table0 (param i32 i32 i32) (result i32 i32)
-                local.get $values
+                call_indirect $table0 (param i32 i32 i32 i32 i32) (result i32 i32)
+                local.get $values.buffer.ptr
                 if
-                  local.get $values
+                  local.get $values.buffer.ptr
                   call $rt:release_ref'1
                 end
-                local.set $values
+                local.set $values.buffer.ptr
                 local.tee $reader.1
                 local.get $t1
                 i32.const 0
-                i32.store $heap offset=28
+                i32.store $heap offset=40
+                local.get $t1
+                i32.const 0
+                i32.store $heap offset=44
+                local.get $t1
+                i32.const 0
+                i32.store $heap offset=48
                 i32.const 0
                 local.set $t3
                 i32.eqz
-                local.set $provider0
+                local.set $values.buffer.capacity
               end
-              local.get $provider0
+              local.get $values.buffer.capacity
               i32.eqz
               if
                 local.get $reader.1
@@ -220,7 +262,7 @@
                   br 2
                 end
                 i32.const 1
-                local.set $provider0
+                local.set $values.buffer.capacity
                 br 5
               end
               local.get $t3
@@ -246,7 +288,7 @@
             local.set $reader.1
             if
               i32.const 1
-              local.set $provider0
+              local.set $values.buffer.capacity
               br 4
             end
             local.get $reader.1
@@ -262,13 +304,13 @@
             end
             local.get $t1
             i32.load $heap
-            local.tee $values
+            local.tee $values.buffer.ptr
             if
-              local.get $values
+              local.get $values.buffer.ptr
               call $rt:release_ref'1
             end
             i32.const 0
-            local.set $values
+            local.set $values.buffer.ptr
             i32.const 1
             local.set $t4
             br 1
@@ -287,7 +329,7 @@
           i32.const 0
           i32.store $heap offset=4
         end
-        local.get $values
+        local.get $values.buffer.ptr
         local.get $frame
         if
           local.get $frame
@@ -321,7 +363,7 @@
           i32.store $heap offset=12
         end
         local.get $t0
-        i32.const 32
+        i32.const 56
         i32.add
         global.set $stack
         return
@@ -352,7 +394,7 @@
         i32.store $heap offset=12
       end
       local.get $t0
-      i32.const 32
+      i32.const 56
       i32.add
       global.set $stack
       return
@@ -367,7 +409,7 @@
     local.get $reader.1
     i32.store $heap offset=16
     local.get $frame
-    local.get $provider0
+    local.get $values.buffer.capacity
     i32.store $heap offset=8
     i32.const 0
     local.get $frame
@@ -383,7 +425,7 @@
       i32.store $heap offset=12
     end
     local.get $t0
-    i32.const 32
+    i32.const 56
     i32.add
     global.set $stack
     return
@@ -399,7 +441,7 @@
       i32.store $heap offset=12
     end
     local.get $t0
-    i32.const 32
+    i32.const 56
     i32.add
     global.set $stack
   )
@@ -419,6 +461,8 @@
     i32.or
     i32.store $heap offset=12
     local.get $t0
+    i32.const 0
+    i32.const 0
     i32.const 0
     i32.const 0
     i32.const 0
@@ -475,6 +519,8 @@
       i32.const 0
       i32.const 0
       i32.const 0
+      i32.const 0
+      i32.const 0
       call $dynamic'1
       local.set $t2
       drop
@@ -493,7 +539,7 @@
     local.get $t0
     call $rt:cancel_leave
   )
-  (func $dynamic.drop (param $t0 i32) (local $t1 i32) (local $t2 i32)
+  (func $dynamic.drop (param $t0 i32) (local $t1 i32) (local $t2 i32) (local $t3 i32) (local $t4 i32) (local $t5 i32)
     ;; 22 |     reader.measure!(values)
     local.get $t0
     i32.load $heap offset=12
@@ -506,27 +552,30 @@
       local.get $t0
       i32.load $heap offset=32
       local.set $t1
-      local.tee $t2
+      local.get $t0
+      i32.load $heap offset=36
+      local.set $t2
+      local.get $t0
+      i32.load $heap offset=40
+      local.set $t3
+      local.get $t0
+      i32.load $heap offset=52
+      local.set $t4
+      local.tee $t5
       if
-        local.get $t2
+        local.get $t5
         call $rt:release_ref'1
       end
-      local.get $t1
+      local.get $t4
       if
         local.get $t1
-        i32.const 8
-        i32.sub
-        i32.load $heap
-        global.get $tracing
-        i32.or
-        if
-          local.get $t1
-          call $rt:release_ref'2
-        end
+        local.get $t2
+        local.get $t3
+        call $rt:release_spilled
       end
     end
     local.get $t0
-    i32.load $heap offset=36
+    i32.load $heap offset=44
     local.tee $t1
     if
       local.get $t1
@@ -544,7 +593,7 @@
       end
     end
   )
-  (func $dynamic'2 (param $t1 i32) (param $t2 i32) (param $t3 i32) (param $t4 i32) (param $t5 i32) (result i32) (local $t0 i32)
+  (func $dynamic'2 (param $t1 i32) (param $t2 i32) (param $t3 i32) (param $t4 i32) (param $t5 i32) (param $t6 i32) (param $t7 i32) (result i32) (local $t0 i32)
     ;; 22 |     reader.measure!(values)
     call $rt:frame'1
     local.tee $t0
@@ -562,26 +611,35 @@
     local.get $t0
     local.get $t5
     i32.store $heap offset=40
-    local.get $t4
+    local.get $t0
+    local.get $t6
+    i32.store $heap offset=44
+    local.get $t0
+    local.get $t7
+    i32.store $heap offset=48
+    local.get $t0
+    i32.const 1
+    i32.store $heap offset=52
+    local.get $t6
     if
-      local.get $t4
+      local.get $t6
       call $retain
     end
     local.get $t0
   )
-  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $t0 i32) (local $t1 i32) (local $t2 i32) (local $t3 i32) (local $t4 i32) (local $t5 i32)
+  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $t0 i32) (local $t3 i32) (local $t2 i32) (local $t1 i32) (local $t4 i32) (local $t5 i32)
     ;; 25 |     reader := Reader { padding: 0 }
     global.get $stack
     global.get $stack_limit
     i32.sub
-    i32.const 16
+    i32.const 96
     i32.lt_u
     if
       call $rt:panic
       unreachable
     end
     global.get $stack
-    i32.const 16
+    i32.const 96
     i32.sub
     local.tee $t0
     global.set $stack
@@ -593,22 +651,73 @@
     i32.store $heap offset=8
     ;; 26 |     _ := block_on(known(&reader, ["known"]))
     i32.const 1
-    call $rt:list_buf
-    local.tee $t1
+    call $"impl[T] List[T].with_capacity[string]"
+    local.set $t1
+    local.set $t2
+    local.set $t3
+    ;; 25 |     reader := Reader { padding: 0 }
+    local.get $t0
+    i64.const 0
+    i64.store $heap offset=16
+    local.get $t0
+    ;; 26 |     _ := block_on(known(&reader, ["known"]))
+    local.get $t3
+    ;; 25 |     reader := Reader { padding: 0 }
+    i32.store $heap offset=24
+    ;; 26 |     _ := block_on(known(&reader, ["known"]))
+    local.get $t0
+    local.get $t2
+    i32.store $heap offset=28
+    local.get $t0
+    local.get $t1
+    i32.store $heap offset=32
+    local.get $t0
     i32.const 1
-    i32.store $heap offset=4
-    local.get $t1
-    i32.const 736 ;; &"known"
-    i32.store $heap offset=16
-    local.get $t1
+    i32.store $heap offset=36
+    local.get $t0
+    i32.const 1
+    i32.store $heap offset=40
+    local.get $t0
+    i32.const 1
+    i32.store $heap offset=44
+    local.get $t0
+    i32.const 1
+    i32.store $heap offset=48
+    local.get $t0
+    i32.const 1
+    i32.store $heap offset=52
+    local.get $t0
+    i32.const 24
+    i32.add
+    i32.const 816 ;; &"known"
     i32.const 5
-    i32.store $heap offset=20
+    call $"impl[T] FromListLiteral[T] for List[T].literal_push[string]"
+    local.get $t0
+    i32.load $heap offset=24
+    local.set $t1
+    local.get $t0
+    i32.load $heap offset=28
+    local.set $t2
+    local.get $t0
+    i32.load $heap offset=32
+    local.set $t3
+    local.get $t0
+    i32.const 0
+    i32.store $heap offset=24
+    local.get $t0
+    i32.const 0
+    i32.store $heap offset=28
+    local.get $t0
+    i32.const 0
+    i32.store $heap offset=32
     call $rt:forbid_check
     i32.const 0
     local.get $t0
     i32.const 8
     i32.add
     local.get $t1
+    local.get $t2
+    local.get $t3
     local.get $provider0
     local.get $provider0.vtable
     call $known'1
@@ -671,21 +780,72 @@
     local.get $t4
     i32.store $heap
     i32.const 1
-    call $rt:list_buf
-    local.tee $t4
+    call $"impl[T] List[T].with_capacity[string]"
+    local.set $t4
+    local.set $t2
+    local.set $t3
+    ;; 25 |     reader := Reader { padding: 0 }
+    local.get $t0
+    i64.const 0
+    i64.store $heap offset=56
+    local.get $t0
+    ;; 27 |     _ := block_on(dynamic(box(reader), ["dynamic"]))
+    local.get $t3
+    ;; 25 |     reader := Reader { padding: 0 }
+    i32.store $heap offset=64
+    ;; 27 |     _ := block_on(dynamic(box(reader), ["dynamic"]))
+    local.get $t0
+    local.get $t2
+    i32.store $heap offset=68
+    local.get $t0
+    local.get $t4
+    i32.store $heap offset=72
+    local.get $t0
     i32.const 1
-    i32.store $heap offset=4
-    local.get $t4
-    i32.const 741 ;; &"dynamic"
-    i32.store $heap offset=16
-    local.get $t4
+    i32.store $heap offset=76
+    local.get $t0
+    i32.const 1
+    i32.store $heap offset=80
+    local.get $t0
+    i32.const 1
+    i32.store $heap offset=84
+    local.get $t0
+    i32.const 1
+    i32.store $heap offset=88
+    local.get $t0
+    i32.const 1
+    i32.store $heap offset=92
+    local.get $t0
+    i32.const 64
+    i32.add
+    i32.const 821 ;; &"dynamic"
     i32.const 7
-    i32.store $heap offset=20
+    call $"impl[T] FromListLiteral[T] for List[T].literal_push[string]"
+    local.get $t0
+    i32.load $heap offset=64
+    local.set $t4
+    local.get $t0
+    i32.load $heap offset=68
+    local.set $t2
+    local.get $t0
+    i32.load $heap offset=72
+    local.set $t3
+    local.get $t0
+    i32.const 0
+    i32.store $heap offset=64
+    local.get $t0
+    i32.const 0
+    i32.store $heap offset=68
+    local.get $t0
+    i32.const 0
+    i32.store $heap offset=72
     call $rt:forbid_check
     i32.const 0
     local.get $t1
-    i32.const 692 ;; &vtable[rt:dyn_trap, rt:drive]
+    i32.const 772 ;; &vtable[rt:dyn_trap, rt:drive]
     local.get $t4
+    local.get $t2
+    local.get $t3
     local.get $provider0
     local.get $provider0.vtable
     call $dynamic'1
@@ -737,23 +897,23 @@
       end
     end
     local.get $t0
-    i32.const 16
+    i32.const 96
     i32.add
     global.set $stack
   )
-  (func $"impl Measure for Reader.measure'1" (param $frame i32) (param $self i32) (param $values i32) (param $provider0 i32) (param $provider0.vtable i32) (result i32 i32) (local $t3 i32) (local $t4 i32) (local $t0 i32) (local $t2 i32) (local $t1 i32)
+  (func $"impl Measure for Reader.measure'1" (param $frame i32) (param $self i32) (param $values.buffer.ptr i32) (param $values.buffer.capacity i32) (param $values.len i32) (param $provider0 i32) (param $provider0.vtable i32) (result i32 i32) (local $t3 i32) (local $t4 i32) (local $t0 i32) (local $t2 i32) (local $t1 i32)
     ;; 15 |         sleep!(ms(1))
     global.get $stack
     global.get $stack_limit
     i32.sub
-    i32.const 32
+    i32.const 40
     i32.lt_u
     if
       call $rt:panic
       unreachable
     end
     global.get $stack
-    i32.const 32
+    i32.const 40
     i32.sub
     local.tee $t0
     global.set $stack
@@ -781,20 +941,26 @@
       local.get $t0
       local.tee $t1
       i32.const 0
-      i32.const 32
+      i32.const 40
       memory.fill $heap
       local.get $t1
       local.get $self
       i32.store $heap
       local.get $t1
-      local.get $values
+      local.get $values.buffer.ptr
       i32.store $heap offset=4
       local.get $t1
-      local.get $provider0
+      local.get $values.buffer.capacity
       i32.store $heap offset=8
       local.get $t1
-      local.get $provider0.vtable
+      local.get $values.len
       i32.store $heap offset=12
+      local.get $t1
+      local.get $provider0
+      i32.store $heap offset=16
+      local.get $t1
+      local.get $provider0.vtable
+      i32.store $heap offset=20
     end
     block
       block
@@ -809,12 +975,15 @@
           i32.eqz
           if
             local.get $t1
+            i32.const 1
+            i32.store $heap offset=28
+            local.get $t1
             i32.const 0
             i32.store $heap
             local.get $t1
             i64.const 1
             call $"impl Duration.milliseconds"
-            i64.store $heap offset=24
+            i64.store $heap offset=32
           end
           block
             block
@@ -840,15 +1009,15 @@
               end
               local.get $self
               local.get $t1
-              i64.load $heap offset=24
+              i64.load $heap offset=32
               local.get $t1
-              i32.load $heap offset=8
+              i32.load $heap offset=16
               local.get $t1
-              i32.load $heap offset=12
+              i32.load $heap offset=20
               call $sleep
-              local.tee $values
+              local.tee $values.buffer.ptr
               if
-                local.get $values
+                local.get $values.buffer.ptr
                 i32.load $heap offset=12
                 i32.const 8
                 i32.and
@@ -864,7 +1033,7 @@
                   i32.add
                   local.set $t1
                   local.get $frame
-                  local.get $values
+                  local.get $values.buffer.ptr
                   i32.store $heap offset=16
                   local.get $frame
                   local.get $frame
@@ -875,7 +1044,7 @@
                   br 2
                 end
                 i32.const 1
-                local.set $provider0
+                local.set $values.buffer.capacity
                 br 5
               end
               local.get $self
@@ -895,76 +1064,77 @@
             call $rt:cancel_child
             local.get $frame
             i32.load $heap offset=16
-            local.set $values
+            local.set $values.buffer.ptr
             if
               i32.const 1
-              local.set $provider0
+              local.set $values.buffer.capacity
               br 4
             end
-            local.get $values
+            local.get $values.buffer.ptr
             if
               local.get $frame
               i32.const 0
               i32.store $heap offset=16
-              local.get $values
+              local.get $values.buffer.ptr
               if
-                local.get $values
+                local.get $values.buffer.ptr
                 call $rt:release_ref'1
               end
             end
             local.get $t1
-            i32.load $heap offset=4
-            local.tee $values
+            i32.load $heap offset=28
             if
-              local.get $values
-              i32.const 8
-              i32.sub
-              i32.load $heap
-              global.get $tracing
-              i32.or
-              if
-                local.get $values
-                call $rt:release_ref'2
-              end
+              local.get $t1
+              i32.load $heap offset=4
+              local.get $t1
+              i32.load $heap offset=8
+              local.get $t1
+              i32.load $heap offset=12
+              call $rt:release_spilled
             end
             i32.const 0
-            local.set $values
+            local.set $values.buffer.ptr
             i32.const 1
             local.set $t4
             br 1
           end
     ;; 16 |         values.len()
           local.get $t1
-          i32.load $heap offset=4
-          local.tee $provider0
+          i32.load $heap offset=12
+          local.set $values.buffer.ptr
+    ;; 15 |         sleep!(ms(1))
+          local.get $t1
+          i32.load $heap offset=28
+          if
+            local.get $t1
+            i32.load $heap offset=4
+            local.get $t1
+            i32.load $heap offset=8
+            local.get $t1
+            i32.load $heap offset=12
+            call $rt:release_spilled
+            local.get $t1
+            i32.const 0
+            i32.store $heap offset=4
+            local.get $t1
+            i32.const 0
+            i32.store $heap offset=8
+            local.get $t1
+            i32.const 0
+            i32.store $heap offset=12
+          end
           local.get $t1
           i32.const 0
-          i32.store $heap offset=4
-          i32.load $heap offset=4
-          local.set $values
-    ;; 15 |         sleep!(ms(1))
-          local.get $provider0
-          if
-            local.get $provider0
-            i32.const 8
-            i32.sub
-            i32.load $heap
-            global.get $tracing
-            i32.or
-            if
-              local.get $provider0
-              call $rt:release_ref'2
-            end
-          end
+          i32.store $heap offset=28
         end
         local.get $t1
-        i32.load $heap offset=16
+        i32.load $heap offset=24
         local.tee $t1
         if
           local.get $t1
           call $rt:release_ref'1
         end
-        local.get $values
+        local.get $values.buffer.ptr
         local.get $frame
         if
           local.get $frame
@@ -998,7 +1168,7 @@
           i32.store $heap offset=12
         end
         local.get $t0
-        i32.const 32
+        i32.const 40
         i32.add
         global.set $stack
         return
@@ -1029,7 +1199,7 @@
         i32.store $heap offset=12
       end
       local.get $t0
-      i32.const 32
+      i32.const 40
       i32.add
       global.set $stack
       return
@@ -1041,10 +1211,10 @@
     call $rt:frame_ensure'2
     drop
     local.tee $frame
-    local.get $values
+    local.get $values.buffer.ptr
     i32.store $heap offset=16
     local.get $frame
-    local.get $provider0
+    local.get $values.buffer.capacity
     i32.store $heap offset=8
     i32.const 0
     local.get $frame
@@ -1060,7 +1230,7 @@
       i32.store $heap offset=12
     end
     local.get $t0
-    i32.const 32
+    i32.const 40
     i32.add
     global.set $stack
     return
@@ -1076,7 +1246,7 @@
       i32.store $heap offset=12
     end
     local.get $t0
-    i32.const 32
+    i32.const 40
     i32.add
     global.set $stack
   )
@@ -1096,6 +1266,8 @@
     i32.or
     i32.store $heap offset=12
     local.get $t0
+    i32.const 0
+    i32.const 0
     i32.const 0
     i32.const 0
     i32.const 0
@@ -1150,6 +1322,8 @@
       i32.const 0
       i32.const 0
       i32.const 0
+      i32.const 0
+      i32.const 0
       call $"impl Measure for Reader.measure'1"
       local.set $t2
       drop
@@ -1168,7 +1342,7 @@
     local.get $t0
     call $rt:cancel_leave
   )
-  (func $"impl Measure for Reader.measure.drop" (param $t0 i32) (local $t1 i32)
+  (func $"impl Measure for Reader.measure.drop" (param $t0 i32) (local $t1 i32) (local $t2 i32) (local $t3 i32)
     ;; 15 |         sleep!(ms(1))
     local.get $t0
     i32.load $heap offset=12
@@ -1178,21 +1352,23 @@
     if
       local.get $t0
       i32.load $heap offset=28
-      local.tee $t1
+      local.set $t1
+      local.get $t0
+      i32.load $heap offset=32
+      local.set $t2
+      local.get $t0
+      i32.load $heap offset=36
+      local.set $t3
+      local.get $t0
+      i32.load $heap offset=52
       if
         local.get $t1
-        i32.const 8
-        i32.sub
-        i32.load $heap
-        global.get $tracing
-        i32.or
-        if
-          local.get $t1
-          call $rt:release_ref'2
-        end
+        local.get $t2
+        local.get $t3
+        call $rt:release_spilled
       end
       local.get $t0
-      i32.load $heap offset=40
+      i32.load $heap offset=48
       local.tee $t1
       if
         local.get $t1
@@ -1200,7 +1376,7 @@
       end
     end
     local.get $t0
-    i32.load $heap offset=32
+    i32.load $heap offset=40
     local.tee $t1
     if
       local.get $t1
@@ -1218,7 +1394,7 @@
       end
     end
   )
-  (func $"impl Measure for Reader.measure.lent" (param $t1 i32) (param $t2 i32) (param $t3 i32) (param $t4 i32) (result i32) (local $t0 i32)
+  (func $"impl Measure for Reader.measure.lent" (param $t1 i32) (param $t2 i32) (param $t3 i32) (param $t4 i32) (param $t5 i32) (param $t6 i32) (result i32) (local $t0 i32)
     ;; 15 |         sleep!(ms(1))
     call $rt:frame'2
     local.tee $t0
@@ -1233,14 +1409,23 @@
     local.get $t0
     local.get $t4
     i32.store $heap offset=36
-    local.get $t3
+    local.get $t0
+    local.get $t5
+    i32.store $heap offset=40
+    local.get $t0
+    local.get $t6
+    i32.store $heap offset=44
+    local.get $t0
+    i32.const 1
+    i32.store $heap offset=52
+    local.get $t5
     if
-      local.get $t3
+      local.get $t5
       call $retain
     end
     local.get $t0
   )
-  (func $"impl Measure for Reader.measure'2" (param $t1 i32) (param $t2 i32) (param $t3 i32) (param $t4 i32) (result i32) (local $t0 i32)
+  (func $"impl Measure for Reader.measure'2" (param $t1 i32) (param $t2 i32) (param $t3 i32) (param $t4 i32) (param $t5 i32) (param $t6 i32) (result i32) (local $t0 i32)
     ;; 15 |         sleep!(ms(1))
     call $rt:frame'2
     local.tee $t0
@@ -1255,6 +1440,12 @@
     local.get $t0
     local.get $t4
     i32.store $heap offset=36
+    local.get $t0
+    local.get $t5
+    i32.store $heap offset=40
+    local.get $t0
+    local.get $t6
+    i32.store $heap offset=44
     local.get $t1
     if
       local.get $t1
@@ -1262,27 +1453,30 @@
     end
     local.get $t0
     local.get $t1
-    i32.store $heap offset=40
-    local.get $t3
+    i32.store $heap offset=48
+    local.get $t0
+    i32.const 1
+    i32.store $heap offset=52
+    local.get $t5
     if
-      local.get $t3
+      local.get $t5
       call $retain
     end
     local.get $t0
   )
-  (func $known'1 (param $frame i32) (param $reader i32) (param $values i32) (param $provider0 i32) (param $provider0.vtable i32) (result i32 i32) (local $t3 i32) (local $t4 i32) (local $t0 i32) (local $t2 i32) (local $t1 i32)
+  (func $known'1 (param $frame i32) (param $reader i32) (param $values.buffer.ptr i32) (param $values.buffer.capacity i32) (param $values.len i32) (param $provider0 i32) (param $provider0.vtable i32) (result i32 i32) (local $t3 i32) (local $t4 i32) (local $t0 i32) (local $t2 i32) (local $t1 i32)
     ;; 19 |     reader.measure!(values)
     global.get $stack
     global.get $stack_limit
     i32.sub
-    i32.const 32
+    i32.const 48
     i32.lt_u
     if
       call $rt:panic
       unreachable
     end
     global.get $stack
-    i32.const 32
+    i32.const 48
     i32.sub
     local.tee $t0
     global.set $stack
@@ -1310,20 +1504,26 @@
       local.get $t0
       local.tee $t1
       i32.const 0
-      i32.const 32
+      i32.const 48
       memory.fill $heap
       local.get $t1
       local.get $reader
       i32.store $heap
       local.get $t1
-      local.get $values
+      local.get $values.buffer.ptr
       i32.store $heap offset=4
       local.get $t1
-      local.get $provider0
+      local.get $values.buffer.capacity
       i32.store $heap offset=8
       local.get $t1
-      local.get $provider0.vtable
+      local.get $values.len
       i32.store $heap offset=12
+      local.get $t1
+      local.get $provider0
+      i32.store $heap offset=16
+      local.get $t1
+      local.get $provider0.vtable
+      i32.store $heap offset=20
     end
     block
       block
@@ -1338,23 +1538,47 @@
           i32.eqz
           if
             local.get $t1
+            i32.const 1
+            i32.store $heap offset=28
+            local.get $t1
             i32.load $heap
             local.set $reader
             local.get $t1
             local.get $reader
-            i32.store $heap offset=20
+            i32.store $heap offset=32
             local.get $t1
             i32.const 0
             i32.store $heap
             local.get $t1
             i32.load $heap offset=4
+            local.get $t1
+            i32.load $heap offset=8
+            local.get $t1
+            i32.load $heap offset=12
             local.set $reader
             local.get $t1
             local.get $reader
-            i32.store $heap offset=24
+            i32.store $heap offset=44
+            local.set $reader
+            local.get $t1
+            local.get $reader
+            i32.store $heap offset=40
+            local.set $reader
+            local.get $t1
+            local.get $reader
+            i32.store $heap offset=36
             local.get $t1
             i32.const 0
             i32.store $heap offset=4
+            local.get $t1
+            i32.const 0
+            i32.store $heap offset=8
+            local.get $t1
+            i32.const 0
+            i32.store $heap offset=12
+            local.get $t1
+            i32.const 0
+            i32.store $heap offset=28
           end
           block
             block
@@ -1369,33 +1593,43 @@
                 br_if 1
               end
               i32.const 0
-              local.set $values
+              local.set $values.buffer.ptr
               local.get $t3
               i32.const 1
               i32.eq
               if
                 local.get $frame
                 i32.load $heap offset=16
-                local.set $values
+                local.set $values.buffer.ptr
               end
-              local.get $values
+              local.get $values.buffer.ptr
+              local.get $t1
+              i32.load $heap offset=32
+              local.get $t1
+              i32.load $heap offset=36
+              local.get $t1
+              i32.load $heap offset=40
+              local.get $t1
+              i32.load $heap offset=44
+              local.get $t1
+              i32.load $heap offset=16
               local.get $t1
               i32.load $heap offset=20
-              local.get $t1
-              i32.load $heap offset=24
-              local.get $t1
-              i32.load $heap offset=8
-              local.get $t1
-              i32.load $heap offset=12
               call $"impl Measure for Reader.measure'1"
-              local.set $provider0
-              local.set $provider0.vtable
+              local.set $values.buffer.capacity
+              local.set $values.len
               local.get $t1
               i32.const 0
-              i32.store $heap offset=24
-              local.get $provider0
+              i32.store $heap offset=36
+              local.get $t1
+              i32.const 0
+              i32.store $heap offset=40
+              local.get $t1
+              i32.const 0
+              i32.store $heap offset=44
+              local.get $values.buffer.capacity
               if
-                local.get $provider0
+                local.get $values.buffer.capacity
                 i32.load $heap offset=12
                 i32.const 8
                 i32.and
@@ -1411,7 +1645,7 @@
                   i32.add
                   local.set $t1
                   local.get $frame
-                  local.get $provider0
+                  local.get $values.buffer.capacity
                   i32.store $heap offset=16
                   local.get $frame
                   local.get $frame
@@ -1422,17 +1656,17 @@
                   br 2
                 end
                 i32.const 1
-                local.set $reader
+                local.set $provider0
                 br 5
               end
-              local.get $values
+              local.get $values.buffer.ptr
               if
                 local.get $frame
                 i32.const 0
                 i32.store $heap offset=16
-                local.get $values
+                local.get $values.buffer.ptr
                 if
-                  local.get $values
+                  local.get $values.buffer.ptr
                   call $rt:release_ref'1
                 end
               end
@@ -1442,44 +1676,44 @@
             call $rt:cancel_child
             local.get $frame
             i32.load $heap offset=16
-            local.set $provider0
+            local.set $values.buffer.capacity
             if
               i32.const 1
-              local.set $reader
+              local.set $provider0
               br 4
             end
-            local.get $provider0
+            local.get $values.buffer.capacity
             if
               local.get $frame
               i32.const 0
               i32.store $heap offset=16
-              local.get $provider0
+              local.get $values.buffer.capacity
               if
-                local.get $provider0
+                local.get $values.buffer.capacity
                 call $rt:release_ref'1
               end
             end
             local.get $t1
             i32.const 0
-            i32.store $heap offset=20
+            i32.store $heap offset=32
             i32.const 0
-            local.set $provider0.vtable
+            local.set $values.len
             i32.const 1
             local.set $t4
             br 1
           end
           local.get $t1
           i32.const 0
-          i32.store $heap offset=20
+          i32.store $heap offset=32
         end
         local.get $t1
-        i32.load $heap offset=16
+        i32.load $heap offset=24
         local.tee $t1
         if
           local.get $t1
           call $rt:release_ref'1
         end
-        local.get $provider0.vtable
+        local.get $values.len
         local.get $frame
         if
           local.get $frame
@@ -1513,7 +1747,7 @@
           i32.store $heap offset=12
         end
         local.get $t0
-        i32.const 32
+        i32.const 48
         i32.add
         global.set $stack
         return
@@ -1544,7 +1778,7 @@
         i32.store $heap offset=12
       end
       local.get $t0
-      i32.const 32
+      i32.const 48
       i32.add
       global.set $stack
       return
@@ -1556,10 +1790,10 @@
     call $rt:frame_ensure'3
     drop
     local.tee $frame
-    local.get $provider0
+    local.get $values.buffer.capacity
     i32.store $heap offset=16
     local.get $frame
-    local.get $reader
+    local.get $provider0
     i32.store $heap offset=8
     i32.const 0
     local.get $frame
@@ -1575,7 +1809,7 @@
       i32.store $heap offset=12
     end
     local.get $t0
-    i32.const 32
+    i32.const 48
     i32.add
     global.set $stack
     return
@@ -1591,7 +1825,7 @@
       i32.store $heap offset=12
     end
     local.get $t0
-    i32.const 32
+    i32.const 48
     i32.add
     global.set $stack
   )
@@ -1611,6 +1845,8 @@
     i32.or
     i32.store $heap offset=12
     local.get $t0
+    i32.const 0
+    i32.const 0
     i32.const 0
     i32.const 0
     i32.const 0
@@ -1665,6 +1901,8 @@
       i32.const 0
       i32.const 0
       i32.const 0
+      i32.const 0
+      i32.const 0
       call $known'1
       local.set $t2
       drop
@@ -1683,7 +1921,7 @@
     local.get $t0
     call $rt:cancel_leave
   )
-  (func $known.lent (param $t1 i32) (param $t2 i32) (param $t3 i32) (param $t4 i32) (result i32) (local $t0 i32)
+  (func $known.lent (param $t1 i32) (param $t2 i32) (param $t3 i32) (param $t4 i32) (param $t5 i32) (param $t6 i32) (result i32) (local $t0 i32)
     ;; 19 |     reader.measure!(values)
     call $rt:frame'3
     local.tee $t0
@@ -1698,14 +1936,23 @@
     local.get $t0
     local.get $t4
     i32.store $heap offset=36
-    local.get $t3
+    local.get $t0
+    local.get $t5
+    i32.store $heap offset=40
+    local.get $t0
+    local.get $t6
+    i32.store $heap offset=44
+    local.get $t0
+    i32.const 1
+    i32.store $heap offset=52
+    local.get $t5
     if
-      local.get $t3
+      local.get $t5
       call $retain
     end
     local.get $t0
   )
-  (func $known'2 (param $t1 i32) (param $t2 i32) (param $t3 i32) (param $t4 i32) (result i32) (local $t0 i32)
+  (func $known'2 (param $t1 i32) (param $t2 i32) (param $t3 i32) (param $t4 i32) (param $t5 i32) (param $t6 i32) (result i32) (local $t0 i32)
     ;; 19 |     reader.measure!(values)
     call $rt:frame'3
     local.tee $t0
@@ -1720,6 +1967,12 @@
     local.get $t0
     local.get $t4
     i32.store $heap offset=36
+    local.get $t0
+    local.get $t5
+    i32.store $heap offset=40
+    local.get $t0
+    local.get $t6
+    i32.store $heap offset=44
     local.get $t1
     if
       local.get $t1
@@ -1727,10 +1980,13 @@
     end
     local.get $t0
     local.get $t1
-    i32.store $heap offset=40
-    local.get $t3
+    i32.store $heap offset=48
+    local.get $t0
+    i32.const 1
+    i32.store $heap offset=52
+    local.get $t5
     if
-      local.get $t3
+      local.get $t5
       call $retain
     end
     local.get $t0
@@ -1751,7 +2007,7 @@
       i32.const 24
       i32.add
       local.get $t1
-      i32.const 32
+      i32.const 56
       memory.copy $heap $heap
       i32.const 1
       local.set $t2
@@ -1761,7 +2017,7 @@
     i32.and
     if
       local.get $t0
-      i32.load $heap offset=36
+      i32.load $heap offset=44
       call $retain
       i32.const 0
       local.set $t2
@@ -1785,7 +2041,7 @@
       i32.const 24
       i32.add
       local.get $t1
-      i32.const 32
+      i32.const 40
       memory.copy $heap $heap
       i32.const 1
       local.set $t2
@@ -1795,7 +2051,7 @@
     i32.and
     if
       local.get $t0
-      i32.load $heap offset=32
+      i32.load $heap offset=40
       call $retain
       i32.const 0
       local.set $t2
@@ -1819,7 +2075,7 @@
       i32.const 24
       i32.add
       local.get $t1
-      i32.const 32
+      i32.const 48
       memory.copy $heap $heap
       i32.const 1
       local.set $t2
@@ -1829,7 +2085,7 @@
     i32.and
     if
       local.get $t0
-      i32.load $heap offset=32
+      i32.load $heap offset=40
       call $retain
       i32.const 0
       local.set $t2

@@ -4,34 +4,33 @@ app/main/guarded
   local $1 photo: Photo [read assigned]
   local $2 photo: Photo [read assigned view]
   local $3 photo: Photo [read assigned]
-  %0 = Retain %35 Entry local $0 #0 : ()
-  %1 = Read move [$0] : Photo?
-  %2 = Intrinsic Empty [] : ()
-  %3 = Read borrow [%1 as #1 .0] : Photo
-  %4 = Store [$2] %3 : ()
-  %5 = Read copy [$2 .width] : u32
-  %6 = Prim Gt [%5 5:u32] : bool
-  %7 = Block %6 : bool
-  %8 = Read copy [$1 .width] : u32
-  %9 = Break L0 %8 : never
-  %10 = Block - : u32
-  %11 = Scope %10 [] : u32
-  %12 = Drop [$1] : ()
-  %13 = Block %11 : u32
-  %14 = Read copy [$3 .width] : u32
-  %15 = Drop [$3] : ()
-  %16 = Block %14 : u32
-  %17 = Block 0:u32 : u32
-  %18 = Read move [%1 as #1 .0] : Photo
-  %19 = Intrinsic Empty [] : ()
-  %20 = Store [$1] %18 : ()
-  %23 = Read move [%1 as #1 .0] : Photo
-  %24 = Intrinsic Empty [] : ()
-  %25 = Store [$3] %23 : ()
-  %29 = Block - : never
-  %32 = SwitchTag %1 [#1 %29 %31] : never
-  %33 = Block - : never
-  %34 = Match %1 [%33 %13 %16 %17] : u32
-  %35 = Block %34 : u32
+  %0 = Read move [$0] : Photo?
+  %1 = Intrinsic Empty [] : ()
+  %2 = Read borrow [%0 as #1 .0] : Photo
+  %3 = Store [$2] %2 : ()
+  %4 = Read copy [$2 .width] : u32
+  %5 = Prim Gt [%4 5:u32] : bool
+  %6 = Block %5 : bool
+  %7 = Read copy [$1 .width] : u32
+  %8 = Break L0 %7 : never
+  %9 = Block - : u32
+  %10 = Scope %9 [] : u32
+  %11 = Drop [$1] : ()
+  %12 = Block %10 : u32
+  %13 = Read copy [$3 .width] : u32
+  %14 = Drop [$3] : ()
+  %15 = Block %13 : u32
+  %16 = Block 0:u32 : u32
+  %17 = Read move [%0 as #1 .0] : Photo
+  %18 = Intrinsic Empty [] : ()
+  %19 = Store [$1] %17 : ()
+  %22 = Read move [%0 as #1 .0] : Photo
+  %23 = Intrinsic Empty [] : ()
+  %24 = Store [$3] %22 : ()
+  %28 = Block - : never
+  %31 = SwitchTag %0 [#1 %28 %30] : never
+  %32 = Block - : never
+  %33 = Match %0 [%32 %12 %15 %16] : u32
+  %34 = Block %33 : u32
   exit sub 0 drops [$0]
   summary kept [$0]

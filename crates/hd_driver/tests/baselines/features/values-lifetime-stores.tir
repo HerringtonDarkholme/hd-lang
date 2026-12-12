@@ -11,20 +11,22 @@ struct User:
 fn remember['a](seen: &mut List[&'a User], u: &'a User) -> void:
     seen.push(u)
 > app/main/remember
+>   local $0 seen: &mut List[&User] [param read]
 >   local $1 u: &User [param read]
->   %0 = Read [*$0] : List[&User]
+>   %0 = Read [$0] : &mut List[&User]
 >   %1 = Read [$1] : &User
->   %2 = Intrinsic ListPush [%0 %1] : ()
+>   %2 = Call std/collections.list/impl[T] List[T].push[&User] (%0, %1) : ()
 >   %3 = Block - : ()
 
 fn index['a](by: &mut Map[string, &'a User], u: &'a User) -> void:
     by[u.name] = u
 > app/main/index
+>   local $0 by: &mut Map[string, &User] [param read]
 >   local $1 u: &User [param read]
->   %0 = Read [*$0] : Map[string, &User]
+>   %0 = Read [$0] : &mut Map[string, &User]
 >   %1 = Read [*$1 .name] : string
 >   %2 = Read [$1] : &User
->   %3 = Intrinsic MapSet [%0 %1 %2] : ()
+>   %3 = Call std/ops/IndexSet.index_set for Map[string, &User] [string, &User] via Impl (%0, %1, %2) : ()
 >   %4 = Block - : ()
 
 fn total(a: User, b: User) -> usize:
@@ -32,36 +34,46 @@ fn total(a: User, b: User) -> usize:
 > app/main/total
 >   local $0 a: User [param read captured]
 >   local $1 b: User [param read captured]
->   local $2 seen: List[&User] [read assigned captured captured-assigned]
->   local $3 by: Map[string, &User] [read assigned captured captured-assigned]
->   %0 = NewList - [] : List[&User]
+>   local $2 $ref: List[&User] [assigned]
+>   local $3 seen: List[&User] [read assigned captured captured-assigned]
+>   local $4 $ref: Map[string, &User] [assigned]
+>   local $5 by: Map[string, &User] [read assigned captured captured-assigned]
+>   %0 = Call std/iter/FromListLiteral.literal_with_capacity for List[&User] [&User] via Impl (0:usize) : List[&User]
 >   %1 = Store [$2] %0 : ()
->   %25 = Block %24 : usize
+>   %2 = Read [$2] : List[&User]
+>   %3 = Store [$3] %2 : ()
+>   %33 = Block %32 : usize
     remember(&mut seen, &a)
->   %2 = Ref mut local [$2] : &mut List[&User]
->   %3 = Ref local [$0] : &User
->   %4 = Call app/main/remember[] (%2, %3) : ()
+>   %4 = Ref mut local [$3] : &mut List[&User]
+>   %5 = Ref local [$0] : &User
+>   %6 = Call app/main/remember[] (%4, %5) : ()
     remember(&mut seen, &b)
->   %5 = Ref mut local [$2] : &mut List[&User]
->   %6 = Ref local [$1] : &User
->   %7 = Call app/main/remember[] (%5, %6) : ()
+>   %7 = Ref mut local [$3] : &mut List[&User]
+>   %8 = Ref local [$1] : &User
+>   %9 = Call app/main/remember[] (%7, %8) : ()
     let mut by: Map[string, &User] = {}
->   %8 = NewMap [] : Map[string, &User]
->   %9 = Store [$3] %8 : ()
+>   %10 = Call std/iter/FromMapLiteral.literal_with_capacity for Map[string, &User] [string, &User] via Impl (0:usize) : Map[string, &User]
+>   %11 = Store [$4] %10 : ()
+>   %12 = Read [$4] : Map[string, &User]
+>   %13 = Store [$5] %12 : ()
     index(&mut by, &a)
->   %10 = Ref mut local [$3] : &mut Map[string, &User]
->   %11 = Ref local [$0] : &User
->   %12 = Call app/main/index[] (%10, %11) : ()
+>   %14 = Ref mut local [$5] : &mut Map[string, &User]
+>   %15 = Ref local [$0] : &User
+>   %16 = Call app/main/index[] (%14, %15) : ()
     seen[0].name.len() + seen[1].name.len() + by.len()
->   %13 = Ref local [$2 [0:usize] * .name] : &string
->   %14 = LoanBegin %13 #0 : ()
->   %15 = Call std/text/impl string.len[] (%13) : usize
->   %16 = LoanClose %14 : ()
->   %17 = Ref local [$2 [1:usize] * .name] : &string
->   %18 = LoanBegin %17 #0 : ()
->   %19 = Call std/text/impl string.len[] (%17) : usize
->   %20 = LoanClose %18 : ()
->   %21 = Prim Add [%15 %19] : usize
->   %22 = Read [$3] : Map[string, &User]
->   %23 = Intrinsic MapLen [%22] : usize
->   %24 = Prim Add [%21 %23] : usize
+>   %17 = Ref local [$3] : &List[&User]
+>   %18 = Call std/ops/Index.index for List[&User] [usize] via Impl (%17, 0:usize) : &(&User)
+>   %19 = Ref local [**%18 .name] : &string
+>   %20 = LoanBegin %19 #0 : ()
+>   %21 = Call std/text/impl string.len[] (%19) : usize
+>   %22 = LoanClose %20 : ()
+>   %23 = Ref local [$3] : &List[&User]
+>   %24 = Call std/ops/Index.index for List[&User] [usize] via Impl (%23, 1:usize) : &(&User)
+>   %25 = Ref local [**%24 .name] : &string
+>   %26 = LoanBegin %25 #0 : ()
+>   %27 = Call std/text/impl string.len[] (%25) : usize
+>   %28 = LoanClose %26 : ()
+>   %29 = Prim Add [%21 %27] : usize
+>   %30 = Ref local [$5] : &Map[string, &User]
+>   %31 = Call std/collections.map/impl[K < Eq & Hash, V] Map[K, V].len[string, &User] (%30) : usize
+>   %32 = Prim Add [%29 %31] : usize

@@ -9,15 +9,12 @@ struct Bag:
 fn fill(mut bag: Bag, other: Bag, n: usize) -> usize:
     match other.label:
 > app/main/fill
->   release List[i32] (last use)
->   release app.main.Bag [label.0, items] (last use)
+>   release app.main.Bag [label.0] (last use)
         "first" => pass
         _ => pass
     match bag.label:
         "keep" =>
             for _ in 0..n:
                 bag.items.push(1)
->   unique List[i32] (may be shared)
         _ => pass
     bag.items.len()
->   release app.main.Bag [label.0, items] (last use)

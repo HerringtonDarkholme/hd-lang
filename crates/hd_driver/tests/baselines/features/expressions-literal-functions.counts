@@ -25,6 +25,8 @@ fn sql(t: Template[i64]) -> Query:
 @str_prefix
 fn tag(t: Template[string]) -> usize:
     t.raw_parts.len() + t.values.len()
+> app/main/tag
+>   release std.ops.Template[string] (last use)
 
 fn suffixed() -> Label:
     12lbl
@@ -35,4 +37,4 @@ fn prefixed(id: i64) -> Query:
 fn tagged(s: string) -> usize:
     tag"<$s>"
 > app/main/tagged
->   release std.ops.Template[string] [raw_parts, values] (last use)
+>   release std.ops.Template[string] (last use)

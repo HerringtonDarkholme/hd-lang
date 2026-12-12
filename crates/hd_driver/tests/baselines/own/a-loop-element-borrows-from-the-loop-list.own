@@ -2,46 +2,42 @@
 app/main/count
   local $0 words: List[string] [param read]
   local $1 found: usize [read assigned mutated]
-  local $4 $pos: usize [assigned]
-  local $5 $end: usize [assigned]
-  local $6 word: string [read assigned]
-  %1 = Read borrow [$0] : List[string]
-  %2 = Intrinsic ListLen [%1] : usize
-  %3 = Store [$5] %2 : ()
-  %4 = Store [$4] 0:usize : ()
-  %5 = Read copy [$4] : usize
-  %6 = Read copy [$5] : usize
-  %7 = Prim Lt [%5 %6] : bool
-  %8 = Read copy [$4] : usize
-  %9 = Read borrow [$0 [%8]] : string
-  %10 = Read copy [$4] : usize
-  %11 = Prim Add [%10 1:usize] : usize
-  %12 = Store [$4] %11 : ()
+  local $2 $ref: ListIntoIter[string] [read assigned captured captured-assigned]
+  local $3 $iter: &mut ListIntoIter[string] [assigned]
+  local $4 word: string [read assigned]
+  %1 = Read move [$0] : List[string]
+  %2 = Intrinsic Empty [] : ()
+  %3 = Call std/iter/Iterable.into_iter for List[string] [string] via Impl (%1) : ListIntoIter[string]
+  %5 = Store [$2] %3 : ()
+  %6 = Ref mut local frame [$2] : &mut ListIntoIter[string]
+  %7 = Store [$3] %6 : ()
+  %8 = Read borrow [$3] : &mut ListIntoIter[string]
+  %9 = Call std/iter/Iterator.next for ListIntoIter[string] [string] via Impl (%8) : string?
+  %10 = Read copy [$1] : usize
+  %11 = Call app/main/note[] (%10) : ()
+  %12 = Read borrow [$4] : string
   %13 = Read copy [$1] : usize
-  %14 = Call app/main/note[] (%13) : ()
-  %15 = Read borrow [$6] : string
-  %16 = Read copy [$1] : usize
-  %17 = Prim Add [%16 1:usize] : usize
-  %18 = Store [$1] %17 : ()
-  %19 = Block - : ()
-  %20 = Block - : ()
-  %21 = Intrinsic StrEq [%15 "n1"] : bool
-  %23 = Block - : never
-  %25 = Block - : never
-  %26 = If %21 [%23 %25] : never
-  %27 = Block - : never
-  %28 = Match %15 [%27 %19 %20] : ()
-  %29 = Block - : ()
-  %30 = Read copy [%9] : string
-  %31 = Retain %30 Value #0 : ()
-  %32 = Store [$6] %30 : ()
-  %34 = Block - : never
-  %35 = Match %9 [%34 %29] : ()
-  %36 = Drop [$6] : ()
-  %37 = Block - : ()
-  %38 = Break L0 - : never
+  %14 = Prim Add [%13 1:usize] : usize
+  %15 = Store [$1] %14 : ()
+  %16 = Block - : ()
+  %17 = Block - : ()
+  %18 = Intrinsic StrEq [%12 "n1"] : bool
+  %20 = Block - : never
+  %22 = Block - : never
+  %23 = If %18 [%20 %22] : never
+  %24 = Block - : never
+  %25 = Match %12 [%24 %16 %17] : ()
+  %26 = Block - : ()
+  %27 = Break L0 - : never
+  %28 = Block - : ()
+  %29 = Read borrow [%9 as #1 .0] : string
+  %30 = Store [$4] %29 : ()
+  %36 = Block - : never
+  %37 = Match %9 [%36 %26 %28] : ()
+  %38 = Drop [%9] : ()
   %39 = Block - : ()
-  %40 = If %7 [%37 %39] : ()
-  %41 = Block - : ()
-  %42 = Loop %41 - : ()
-  loop %42 keeps len [$0] (-..-)
+  %40 = Loop %39 - : ()
+  %41 = LoanEnd [$3] : ()
+  %42 = Drop [$2] : ()
+  exit sub 0 drops [$0]
+  storage sub 0: $2 slot

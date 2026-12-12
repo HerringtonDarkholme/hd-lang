@@ -8,8 +8,8 @@
   (import "fixture" "rt:leb_get" (func $rt:leb_get (param i32) (result i64 i32)))
   (import "fixture" "rt:panic'2" (func $rt:panic'2))
   (import "fixture" "rt:panic'3" (func $rt:panic'3))
-  (import "fixture" "heap" (memory $heap 1))
-  (import "fixture" "table0" (table $table0 10 funcref))
+  (import "fixture" "heap" (memory $heap 129))
+  (import "fixture" "table0" (table $table0 11 funcref))
   (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $t1 i32) (local $t0 i32) (local $t2 i32) (local $t3 i32)
     ;; 18 |     _ := $.use(Vault).keep(box(Expr.Add(box(Expr.Num(+1)), box(Expr.Num(+2)))))
     block
@@ -26,7 +26,7 @@
       local.set $provider0
       local.set $provider0.vtable
       i32.const 8
-      i32.const -2147483647
+      i32.const -2147483646
       call $rt:new/class-1
       local.set $t2
       local.get $t2
@@ -44,7 +44,7 @@
       local.set $provider0.vtable
       local.set $t2
       i32.const 8
-      i32.const -2147483647
+      i32.const -2147483646
       call $rt:new/class-1
       local.set $t3
       local.get $t3
@@ -58,7 +58,7 @@
       i32.const 0
       local.set $t3
       i32.const 8
-      i32.const -2147483647
+      i32.const -2147483646
       call $rt:new/class-1
       local.set $t2
       local.get $t2
@@ -263,7 +263,7 @@
     local.set $t1
     local.set $t2
     i32.const 8
-    i32.const -2147483647
+    i32.const -2147483646
     call $rt:new/class-1
     local.set $t3
     local.get $t3

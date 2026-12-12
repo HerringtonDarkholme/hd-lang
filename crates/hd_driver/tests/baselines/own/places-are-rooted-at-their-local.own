@@ -21,49 +21,83 @@ fn step(w: &mut World, i: usize, j: usize, dt: f64) -> i32:
 >   local $1 i: usize [param read]
 >   local $2 j: usize [param read]
 >   local $3 dt: f64 [param read]
->   %0 = Read copy [$1] : usize
+>   %0 = Ref mut local [*$0 .bodies] : &mut List[Body]
 >   %1 = Read copy [$1] : usize
->   %2 = Read copy [*$0 .bodies [%1] .x] : f64
->   %3 = Read copy [$3] : f64
->   %4 = Read copy [$1] : usize
->   %5 = Read copy [*$0 .bodies [%4] .vx] : f64
->   %6 = Prim Mul [%3 %5] : f64
->   %7 = Prim Add [%2 %6] : f64
->   %8 = IsUnique [*$0 .bodies] : ()
->   %9 = Store [*$0 .bodies [%0] .x] %7 : ()
->   %17 = Block %16 : i32
+>   %2 = Call std/ops/IndexMut.index_mut for List[Body] [usize] via Impl (%0, %1) : &mut Body
+>   %3 = LoanEnd [%0] : ()
+>   %4 = Ref local [*$0 .bodies] : &List[Body]
+>   %5 = Read copy [$1] : usize
+>   %6 = Call std/ops/Index.index for List[Body] [usize] via Impl (%4, %5) : &Body
+>   %7 = LoanEnd [%4] : ()
+>   %8 = Read copy [*%6 .x] : f64
+>   %9 = Drop [%6] : ()
+>   %10 = Read copy [$3] : f64
+>   %11 = Ref local [*$0 .bodies] : &List[Body]
+>   %12 = Read copy [$1] : usize
+>   %13 = Call std/ops/Index.index for List[Body] [usize] via Impl (%11, %12) : &Body
+>   %14 = LoanEnd [%11] : ()
+>   %15 = Read copy [*%13 .vx] : f64
+>   %16 = Drop [%13] : ()
+>   %17 = Prim Mul [%10 %15] : f64
+>   %18 = Prim Add [%8 %17] : f64
+>   %19 = Store [*%2 .x] %18 : ()
+>   %20 = Drop [%2] : ()
+>   %48 = Block %47 : i32
     w.grid[i][j] + w.grid[j][i]
->   %10 = Read copy [$1] : usize
->   %11 = Read copy [$2] : usize
->   %12 = Read copy [*$0 .grid [%10] [%11]] : i32
->   %13 = Read copy [$2] : usize
->   %14 = Read copy [$1] : usize
->   %15 = Read copy [*$0 .grid [%13] [%14]] : i32
->   %16 = Prim Add [%12 %15] : i32
+>   %21 = Ref local [*$0 .grid] : &List[List[i32]]
+>   %22 = Read copy [$1] : usize
+>   %23 = Call std/ops/Index.index for List[List[i32]] [usize] via Impl (%21, %22) : &List[i32]
+>   %24 = LoanEnd [%21] : ()
+>   %25 = Ref local [*%23] : &List[i32]
+>   %26 = Drop [%23] : ()
+>   %27 = LoanBegin %25 #0 : ()
+>   %28 = Read copy [$2] : usize
+>   %29 = Call std/ops/Index.index for List[i32] [usize] via Impl (%25, %28) : &i32
+>   %30 = Drop [%25] : ()
+>   %31 = Read copy [*%29] : i32
+>   %32 = LoanClose %27 : ()
+>   %33 = Drop [%29] : ()
+>   %34 = Ref local [*$0 .grid] : &List[List[i32]]
+>   %35 = Read copy [$2] : usize
+>   %36 = Call std/ops/Index.index for List[List[i32]] [usize] via Impl (%34, %35) : &List[i32]
+>   %37 = LoanEnd [%34] : ()
+>   %38 = Ref local [*%36] : &List[i32]
+>   %39 = Drop [%36] : ()
+>   %40 = LoanBegin %38 #0 : ()
+>   %41 = Read copy [$1] : usize
+>   %42 = Call std/ops/Index.index for List[i32] [usize] via Impl (%38, %41) : &i32
+>   %43 = Drop [%38] : ()
+>   %44 = Read copy [*%42] : i32
+>   %45 = LoanClose %40 : ()
+>   %46 = Drop [%42] : ()
+>   %47 = Prim Add [%31 %44] : i32
 
 fn first(xs: List[Option[Body]]) -> f64:
     match xs[0]:
 > app/main/first
->   local $0 xs: List[Body?] [param read]
+>   local $0 xs: List[Body?] [param read captured]
 >   local $1 b: Body [read assigned]
->   %0 = Read copy [$0 [0:usize]] : Body?
->   %11 = Block - : never
->   %12 = Match %0 [%11 %2 %3] : f64
->   %13 = Intrinsic ParamOwned [0:i32] : bool
->   %14 = Drop [$0] : ()
->   %15 = Block - : ()
->   %16 = If %13 [%15 -] : ()
->   %17 = Release %18 Exit local $0 #2 : ()
->   %18 = Block %12 : f64
+>   %0 = Box #0 #0 : ()
+>   %1 = Ref local frame [$0] : &List[Body?]
+>   %2 = Call std/ops/Index.index for List[Body?] [usize] via Impl (%1, 0:usize) : &(Body?)
+>   %3 = LoanEnd [%1] : ()
+>   %4 = Read copy [*%2] : Body?
+>   %5 = Drop [%2] : ()
+>   %16 = Block - : never
+>   %17 = Match %4 [%16 %7 %8] : f64
+>   %18 = Drop [$0] : ()
+>   %19 = Block %17 : f64
         .Some(b) => b.x
->   %1 = Read copy [$1 .x] : f64
->   %2 = Block %1 : f64
->   %4 = Read copy [%0 as #1 .0] : Body
->   %5 = Store [$1] %4 : ()
->   %7 = Block - : never
->   %10 = SwitchTag %0 [#1 %7 %9] : never
+>   %6 = Read copy [$1 .x] : f64
+>   %7 = Block %6 : f64
+>   %9 = Read copy [%4 as #1 .0] : Body
+>   %10 = Store [$1] %9 : ()
+>   %12 = Block - : never
+>   %15 = SwitchTag %4 [#1 %12 %14] : never
         .None => 0.0
->   %3 = Block 0.0:f64 : f64
+>   %8 = Block 0.0:f64 : f64
+>   exit sub 0 drops [$0]
+>   storage sub 0: $0 slot
 
 fn sum(p: Body) -> f64:
     p.x + p.vx

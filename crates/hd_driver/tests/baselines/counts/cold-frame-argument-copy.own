@@ -27,7 +27,7 @@ fn length!(text: string) -> usize:
 >   storage sub 0: $0 cell
 >   summary none
 >   cancel %4 releases [%2147483648 %4294967295]
->   cancel %10 releases [%16 %14]
+>   cancel %10 releases [%4 %14]
 
 # Keep the frame path live: the stored closure can wait.
 fn pause!() -> void:

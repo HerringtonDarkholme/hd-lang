@@ -15,30 +15,50 @@ fn sizes(u: User) -> usize:
 >   local $0 u: User [param read]
 >   local $1 name: string [read assigned]
 >   local $2 tags: List[string] [read assigned]
->   %0 = Read borrow [$0] : User
->   %15 = Block - : never
->   %16 = Match %0 [%15 %9] : usize
->   %17 = Intrinsic ParamOwned [0:i32] : bool
->   %18 = Drop [$0] : ()
->   %19 = Block - : ()
->   %20 = If %17 [%19 -] : ()
->   %21 = Release %22 Exit local $0 #2 : ()
->   %22 = Block %16 : usize
+>   local $6 $temporary_owner: bool [read assigned]
+>   local $7 $temporary_owner: bool [read assigned]
+>   %0 = Read move [$0] : User
+>   %1 = Intrinsic Empty [] : ()
+>   %2 = FlagSet [%0] #6 : ()
+>   %3 = FlagSet [%0 .tags] #7 : ()
+>   %22 = Block - : never
+>   %23 = Match %0 [%22 %14] : usize
+>   %24 = Drop [$2] : ()
+>   %25 = Read copy [$6] : bool
+>   %26 = Drop [%0] : ()
+>   %27 = Read copy [$7] : bool
+>   %28 = Drop [%0 .name] : ()
+>   %29 = Read copy [$7] : bool
+>   %30 = Drop [%0 .tags] : ()
+>   %31 = Block - : ()
+>   %32 = If %29 [%31 -] : ()
+>   %33 = Drop [%0 .age] : ()
+>   %34 = Block - : ()
+>   %35 = Block - : ()
+>   %36 = If %27 [%34 %35] : ()
+>   %37 = Block - : ()
+>   %38 = If %25 [%37 -] : ()
+>   %39 = Block %23 : usize
         User { name, tags } => name.len() + tags.len()
->   %1 = Read borrow [$1] : string
->   %2 = Call std/core/bytes_len[] (%1) : usize
->   %3 = Break L0 %2 : never
->   %4 = Block - : usize
->   %5 = Scope %4 [] : usize
->   %6 = Read borrow [$2] : List[string]
->   %7 = Intrinsic ListLen [%6] : usize
->   %8 = Prim Add [%5 %7] : usize
->   %9 = Block %8 : usize
->   %10 = Read borrow [%0 .name] : string
->   %11 = Store [$1] %10 : ()
->   %12 = Read borrow [%0 .tags] : List[string]
->   %13 = Store [$2] %12 : ()
->   summary kept [] borrows [$0]
+>   %4 = Read borrow [$1] : string
+>   %5 = Call std/core/bytes_len[] (%4) : usize
+>   %6 = Break L1 %5 : never
+>   %7 = Block - : usize
+>   %8 = Scope %7 [] : usize
+>   %9 = Read copy [$2 .len] : usize
+>   %10 = Break L0 %9 : never
+>   %11 = Block - : usize
+>   %12 = Scope %11 [] : usize
+>   %13 = Prim Add [%8 %12] : usize
+>   %14 = Block %13 : usize
+>   %15 = Read borrow [%0 .name] : string
+>   %16 = Store [$1] %15 : ()
+>   %17 = Read move [%0 .tags] : List[string]
+>   %18 = Intrinsic Empty [] : ()
+>   %19 = FlagClear [%0 .tags] #7 : ()
+>   %20 = Store [$2] %17 : ()
+>   exit sub 0 drops [$0]
+>   summary kept [$0]
 
 fn pick(u: User) -> string:
     match u:
@@ -67,4 +87,4 @@ fn pick(u: User) -> string:
 >   %4 = Block %2 : string
 >   %9 = Read borrow [%0 .name] : string
 >   %10 = Store [$1] %9 : ()
->   summary kept [] borrows [$0]
+>   summary kept [$0]

@@ -26,7 +26,7 @@ fn ready!(value: string) -> string:
 >   exit sub 0 drops [$0]
 >   summary none
 >   cancel %3 releases [%2147483648 %4294967295]
->   cancel %7 releases [%16 %11]
+>   cancel %7 releases [%4 %11]
 
 fn sequential!(left: string, right: string) -> string:
 > app/main/sequential
@@ -109,7 +109,7 @@ fn sequential!(left: string, right: string) -> string:
 >   summary none
 >   cancel %10 releases [%6 %9 %2147483650 %4294967295]
 >   cancel %31 releases [%27 %30 %2147483650 %4294967295]
->   cancel %58 releases [%16 %69 %16 %73]
+>   cancel %58 releases [%4 %69 %4 %73]
 
 # Keep the frame path live: the stored closure can wait.
 fn pause!() -> void:

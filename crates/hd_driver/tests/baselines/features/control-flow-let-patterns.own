@@ -15,30 +15,33 @@ fn read_user(u: User) -> usize:
 >   local $0 u: User [param read]
 >   local $1 name: string [read assigned]
 >   local $2 tags: List[string] [read assigned]
->   %0 = Read borrow [$0] : User
->   %1 = Block - : ()
->   %2 = Read borrow [%0 .name] : string
->   %3 = Store [$1] %2 : ()
->   %4 = Read borrow [%0 .tags] : List[string]
->   %5 = Store [$2] %4 : ()
->   %7 = Block - : never
->   %8 = Match %0 [%7 %1] : ()
->   %17 = Intrinsic ParamOwned [0:i32] : bool
->   %18 = Drop [$0] : ()
->   %19 = Block - : ()
->   %20 = If %17 [%19 -] : ()
->   %21 = Release %22 Exit local $0 #2 : ()
->   %22 = Block %16 : usize
+>   %0 = Read move [$0] : User
+>   %1 = Intrinsic Empty [] : ()
+>   %2 = Block - : ()
+>   %3 = Read move [%0 .name] : string
+>   %4 = Intrinsic Empty [] : ()
+>   %5 = Store [$1] %3 : ()
+>   %6 = Read move [%0 .tags] : List[string]
+>   %7 = Intrinsic Empty [] : ()
+>   %8 = Store [$2] %6 : ()
+>   %10 = Block - : never
+>   %11 = Match %0 [%10 %2] : ()
+>   %24 = Block %23 : usize
     name.len() + tags.len()
->   %9 = Read borrow [$1] : string
->   %10 = Call std/core/bytes_len[] (%9) : usize
->   %11 = Break L0 %10 : never
->   %12 = Block - : usize
->   %13 = Scope %12 [] : usize
->   %14 = Read borrow [$2] : List[string]
->   %15 = Intrinsic ListLen [%14] : usize
->   %16 = Prim Add [%13 %15] : usize
->   summary kept [] borrows [$0]
+>   %12 = Read borrow [$1] : string
+>   %13 = Call std/core/bytes_len[] (%12) : usize
+>   %14 = Break L1 %13 : never
+>   %15 = Block - : usize
+>   %16 = Scope %15 [] : usize
+>   %17 = Drop [$1] : ()
+>   %18 = Read copy [$2 .len] : usize
+>   %19 = Break L0 %18 : never
+>   %20 = Block - : usize
+>   %21 = Scope %20 [] : usize
+>   %22 = Drop [$2] : ()
+>   %23 = Prim Add [%16 %21] : usize
+>   exit sub 0 drops [$0]
+>   summary kept [$0]
 
 fn take_name(u: User) -> string:
     let User { name } = u
@@ -60,7 +63,7 @@ fn take_name(u: User) -> string:
     name
 >   %7 = Read copy [$1] : string
 >   %8 = Retain %7 Value #0 : ()
->   summary kept [] borrows [$0]
+>   summary kept [$0]
 
 fn pair(p: (string, string)) -> usize:
     let (a, b) = p

@@ -1,5 +1,7 @@
 # @dump: wat
 # @build: v8 release
+# expected: since the List switch, `items[index]` calls `Index.index`, so
+# `bump` loads, retains and releases every field (#3069).
 # #2928: `items[i] = Item { ...previous, revision: previous.revision + 1 }`
 # stores only `revision` (the self-store rewrite), so `previous` is read
 # only for `revision`. The other fields are not loaded: a field of a live
@@ -7,8 +9,8 @@
 struct Item:
     sku: i32
     quantity: i64
-    batches: List[i64]
-    depots: Map[string, i64]
+    batches: *List[i64]
+    depots: *Map[string, i64]
     revision: usize
 
 fn bump(items: &mut List[Item], index: usize) -> void:

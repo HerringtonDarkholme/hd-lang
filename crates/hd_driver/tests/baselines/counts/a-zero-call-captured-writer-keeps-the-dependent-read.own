@@ -63,57 +63,116 @@ fn repeat[F < FnMut() -> void](n: usize, mut f: F) -> void:
 fn element() -> string:
     let mut ps = [box(P { name: "a" })]
 > app/main/element
->   local $0 $ref: P [read assigned captured captured-assigned]
->   local $1 ps: List[*mut P] [read assigned captured]
->     frame cell [$1]
->   local $2 change: closure fn() -> () [:= read assigned]
->   local $3 $ref: P [read assigned captured captured-assigned]
->   local $4 d: &string [:= read assigned]
->   %0 = NewStruct ["a"] : P
->   %1 = Box #0 #1 : ()
+>   local $0 $ref: List[*mut P] [read assigned captured captured-assigned]
+>   local $1 $ref: P [read assigned captured captured-assigned]
+>   local $2 ps: List[*mut P] [read assigned captured captured-assigned]
+>   local $3 change: closure fn() -> () [:= read assigned]
+>   local $4 $ref: P [read assigned captured captured-assigned]
+>   local $5 d: &string [:= read assigned]
+>   local $6 self: &mut List[*mut P] [read]
+>   local $7 at: usize [read]
+>   local $8 value: *mut P [read]
+>   local $9 key: usize [:= read assigned]
+>   local $10 previous: *mut P [:= read assigned]
+>   local $11 self: usize [read]
+>   %0 = Call std/iter/FromListLiteral.literal_with_capacity for List[*mut P] [*mut P] via Impl (1:usize) : List[*mut P]
+>   %1 = Box #0 #0 : ()
 >   %2 = Store [$0] %0 : ()
->   %3 = Ref take mut [$0] : *mut P
->   %4 = NewList - [%3] : List[*mut P]
->   %5 = Box #1 #0 : ()
+>   %3 = FlagSet [$0] #12 : ()
+>   %4 = NewStruct ["a"] : P
+>   %5 = Box #1 #1 : ()
 >   %6 = Store [$1] %4 : ()
->   %35 = Drop [$1] : ()
->   %36 = Block %30 : string
+>   %7 = Ref take mut [$1] : *mut P
+>   %8 = Ref mut local frame [$0] : &mut List[*mut P]
+>   %9 = Call std/iter/FromListLiteral.literal_push for List[*mut P] [*mut P] via Impl (%8, %7) : ()
+>   %10 = LoanEnd [%8] : ()
+>   %11 = FlagClear [$0] #12 : ()
+>   %12 = Read move [$0] : List[*mut P]
+>   %13 = Intrinsic Empty [] : ()
+>   %14 = Box #2 #1 : ()
+>   %15 = Store [$2] %12 : ()
+>   %88 = Drop [$2] : ()
+>   %89 = Block %82 : string
     change := fn() -> void: ps[0] = box(P { name: "b" })
->   %7 = Retain %17 Entry captures #0 : ()
->   %8 = NewStruct ["b"] : P
->   %9 = Box #3 #1 : ()
->   %10 = Store [$3] %8 : ()
->   %11 = Ref take mut [$3] : *mut P
->   %12 = IsUnique [$1] : ()
->   %13 = Store [$1 [0:usize]] %11 : ()
->   %14 = Release %13 Operation #3 : ()
->   %15 = Drop [$1] : ()
->   %16 = Drop [$1] : ()
->   %17 = Block - : ()
->   %18 = Closure #1 : closure fn() -> ()
->   %19 = Retain %18 Operation captures #0 : ()
->   %20 = Store [$2] %18 : ()
+>   %16 = Retain %65 Entry captures #0 : ()
+>   %17 = Ref mut local [$2] : &mut List[*mut P]
+>   %18 = LoanBegin %17 #0 : ()
+>   %19 = NewStruct ["b"] : P
+>   %20 = Box #4 #1 : ()
+>   %21 = Store [$4] %19 : ()
+>   %22 = Ref take mut [$4] : *mut P
+>   %23 = LoanBegin %17 #2 : ()
+>   %24 = Store [$6] %17 : ()
+>   %25 = Store [$7] 0:usize : ()
+>   %26 = Store [$8] %22 : ()
+>   %27 = Read copy [$7] : usize
+>   %28 = Store [$11] %27 : ()
+>   %29 = Read copy [$11] : usize
+>   %30 = Break L0 %29 : never
+>   %31 = Block - : usize
+>   %32 = Scope %31 [] : usize
+>   %33 = Store [$9] %32 : ()
+>   %34 = Read copy [$9] : usize
+>   %35 = Read borrow [$6] : &mut List[*mut P]
+>   %36 = Coerce %35 [Weaken -] : &List[*mut P]
+>   %37 = Call std/collections.list/impl[T] List[T].len[*mut P] (%36) : usize
+>   %38 = Prim Ge [%34 %37] : bool
+>   %39 = Call std/rt.bytes/panic_with[] ("index-out-of-bounds", "list index out of bounds") : never
+>   %40 = Block - : never
+>   %41 = If %38 [%40 -] : ()
+>   %42 = Ref local [*$6 .buffer] : &Buffer[*mut P]
+>   %43 = Read copy [$9] : usize
+>   %44 = Call std/rt.memory/impl[T] Buffer[T].at[*mut P] (%42, %43) : Ptr[*mut P]
+>   %45 = LoanEnd [%42] : ()
+>   %46 = Read move [ptr %44] : *mut P
+>   %47 = Store [$10] %46 : ()
+>   %48 = Ref local [*$6 .buffer] : &Buffer[*mut P]
+>   %49 = Read copy [$9] : usize
+>   %50 = Call std/rt.memory/impl[T] Buffer[T].at[*mut P] (%48, %49) : Ptr[*mut P]
+>   %51 = LoanEnd [%48] : ()
+>   %52 = Read move [$8] : *mut P
+>   %53 = Intrinsic Empty [] : ()
+>   %54 = Store [ptr %50] %52 : ()
+>   %55 = Release %54 Operation #3 : ()
+>   %56 = Read borrow [$10] : *mut P
+>   %57 = Drop [$10] : ()
+>   %58 = Break L1 - : never
+>   %59 = Block - : ()
+>   %60 = Scope %59 [] : ()
+>   %61 = LoanClose %18 : ()
+>   %62 = Drop [$6] : ()
+>   %63 = Drop [$2] : ()
+>   %64 = Drop [$2] : ()
+>   %65 = Block - : ()
+>   %66 = Closure #1 : closure fn() -> ()
+>   %67 = Retain %66 Operation captures #0 : ()
+>   %68 = Store [$3] %66 : ()
     d := name_of(ps[0])
->   %21 = IsUnique [$1] : ()
->   %22 = Ref local [$1 [0:usize] *] : &P
->   %23 = LoanBegin %22 #0 : ()
->   %24 = Call app/main/name_of[] (%22) : &string
->   %25 = LoanEnd [%22] : ()
->   %26 = Store [$4] %24 : ()
+>   %69 = Ref local [$2] : &List[*mut P]
+>   %70 = LoanBegin %69 #0 : ()
+>   %71 = Call std/ops/Index.index for List[*mut P] [usize] via Impl (%69, 0:usize) : &*mut P
+>   %72 = Drop [%69] : ()
+>   %73 = Ref local [**%71] : &P
+>   %74 = Drop [%71] : ()
+>   %75 = LoanBegin %73 #0 : ()
+>   %76 = Call app/main/name_of[] (%73) : &string
+>   %77 = Drop [%73] : ()
+>   %78 = Store [$5] %76 : ()
     repeat(0, change)
->   %27 = Read move [$2] : closure fn() -> ()
->   %28 = Intrinsic Empty [] : ()
->   %29 = Call app/main/repeat[closure fn() -> ()] (0:usize, %27) : ()
+>   %79 = Read move [$3] : closure fn() -> ()
+>   %80 = Intrinsic Empty [] : ()
+>   %81 = Call app/main/repeat[closure fn() -> ()] (0:usize, %79) : ()
     *d
->   %30 = Read copy [*$4] : string
->   %31 = Retain %30 Value #0 : ()
->   %32 = LoanClose %23 : ()
->   %33 = Drop [$4] : ()
->   %34 = Drop [$1] : ()
->   exit sub 0 drops [$1]
->   exit sub 1 drops [$1]
->   storage sub 0: $0 cell, $1 slot
->   storage sub 1: $1 cell, $3 cell
+>   %82 = Read copy [*$5] : string
+>   %83 = Retain %82 Value #0 : ()
+>   %84 = LoanClose %70 : ()
+>   %85 = LoanClose %75 : ()
+>   %86 = Drop [$5] : ()
+>   %87 = Drop [$2] : ()
+>   exit sub 0 drops [$2]
+>   exit sub 1 drops [$2]
+>   storage sub 0: $0 slot, $1 cell, $2 cell
+>   storage sub 1: $2 cell, $4 cell
 
 fn field() -> string:
     let mut h = Holder { p: box(P { name: "e" }) }

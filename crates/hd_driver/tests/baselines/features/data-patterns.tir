@@ -14,7 +14,7 @@ fn sizes(u: User) -> usize:
 > app/main/sizes
 >   local $0 u: User [param read]
 >   local $1 name: string [read assigned captured]
->   local $2 tags: List[string] [read assigned]
+>   local $2 tags: List[string] [read assigned captured]
 >   %0 = Read [$0] : User
 >   %12 = Block - : never
 >   %13 = Match %0 [%12 %6] : usize
@@ -22,8 +22,8 @@ fn sizes(u: User) -> usize:
         User { name, tags } => name.len() + tags.len()
 >   %1 = Ref local [$1] : &string
 >   %2 = Call std/text/impl string.len[] (%1) : usize
->   %3 = Read [$2] : List[string]
->   %4 = Intrinsic ListLen [%3] : usize
+>   %3 = Ref local [$2] : &List[string]
+>   %4 = Call std/collections.list/impl[T] List[T].len[string] (%3) : usize
 >   %5 = Prim Add [%2 %4] : usize
 >   %6 = Block %5 : usize
 >   %7 = Read [%0 .name] : string

@@ -18,11 +18,11 @@ struct Carrier[T]:
     value: T
 
 @inline(.Never)
-fn keep[T < ?Copy](value: T) -> T:
+fn keep[T](value: T) -> T:
     value
 
 @inline(.Never)
-fn optional[T < ?Copy](value: T?, fallback: T) -> T:
+fn optional[T](value: T?, fallback: T) -> T:
     match value:
         .Some(value) => value
         .None => fallback
@@ -37,7 +37,6 @@ pub fn through_generic(p: *mut Slots, alias: *mut Slots) -> string:
 >   release *mut app.main.Slots (last use)
 >   release *mut app.main.Slots (last use)
     alias.items.push("grown")
->   unique List[string] (may be shared)
     *held._1
 >   retain string (stored)
 
@@ -48,7 +47,6 @@ pub fn through_optional(p: *mut Slots, q: *mut Slots, alias: *mut Slots) -> stri
 >   release *mut app.main.Slots (last use)
 >   release *mut app.main.Slots (last use)
     alias.items.push("grown")
->   unique List[string] (may be shared)
     *held
 >   retain string (stored)
 
@@ -58,7 +56,6 @@ pub fn through_struct(p: *mut Slots, alias: *mut Slots) -> string:
 >   release *mut app.main.Slots (last use)
 >   release *mut app.main.Slots (last use)
     alias.items.push("grown")
->   unique List[string] (may be shared)
     *held
 >   retain string (stored)
 == @build: release
@@ -80,11 +77,11 @@ struct Carrier[T]:
     value: T
 
 @inline(.Never)
-fn keep[T < ?Copy](value: T) -> T:
+fn keep[T](value: T) -> T:
     value
 
 @inline(.Never)
-fn optional[T < ?Copy](value: T?, fallback: T) -> T:
+fn optional[T](value: T?, fallback: T) -> T:
     match value:
         .Some(value) => value
         .None => fallback
@@ -95,28 +92,21 @@ fn unwrap[T](value: Carrier[T]) -> T:
 
 pub fn through_generic(p: *mut Slots, alias: *mut Slots) -> string:
     held := keep((42, p.get_ref().expect("slot")))
-> app/main/through_generic
->   unique List[string] (may be shared)
     alias.items.push("grown")
->   unique List[string] (may be shared)
     *held._1
+> app/main/through_generic
 >   retain string (stored)
 
 pub fn through_optional(p: *mut Slots, q: *mut Slots, alias: *mut Slots) -> string:
     held := optional(.Some(p.get_ref().expect("slot")), q.get_ref().expect("slot"))
-> app/main/through_optional
->   unique List[string] (may be shared)
->   unique List[string] (may be shared)
     alias.items.push("grown")
->   unique List[string] (may be shared)
     *held
+> app/main/through_optional
 >   retain string (stored)
 
 pub fn through_struct(p: *mut Slots, alias: *mut Slots) -> string:
     held := unwrap(Carrier { padding: 42, value: p.get_ref().expect("slot") })
-> app/main/through_struct
->   unique List[string] (may be shared)
     alias.items.push("grown")
->   unique List[string] (may be shared)
     *held
+> app/main/through_struct
 >   retain string (stored)

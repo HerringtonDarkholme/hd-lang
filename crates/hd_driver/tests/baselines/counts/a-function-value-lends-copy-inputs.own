@@ -4,7 +4,6 @@
 # #1376: the common function-value ABI lends Copy arguments. Unknown calls
 # still write and may keep frame identities; owning targets take their own
 # counts through adapters or closure entry. Noncopy values still transfer.
-use std.collections.UniqList
 
 struct Handler:
     callback: fn(string) -> usize
@@ -143,22 +142,22 @@ fn duplicate(callback: fn(string, string) -> string, value: string) -> string:
 >   summary kept [] borrows [$0 $1] writes
 
 fn moving(
-    callback: fn(UniqList[usize]) -> UniqList[usize],
-    value: UniqList[usize],
-) -> UniqList[usize]:
+    callback: fn(List[usize]) -> List[usize],
+    value: List[usize],
+) -> List[usize]:
     callback(value)
 > app/main/moving
->   local $0 callback: fn(UniqList[usize]) -> UniqList[usize] [param read]
->   local $1 value: UniqList[usize] [param read]
->   %0 = Read borrow [$0] : fn(UniqList[usize]) -> UniqList[usize]
->   %1 = Read move [$1] : UniqList[usize]
+>   local $0 callback: fn(List[usize]) -> List[usize] [param read]
+>   local $1 value: List[usize] [param read]
+>   %0 = Read borrow [$0] : fn(List[usize]) -> List[usize]
+>   %1 = Read move [$1] : List[usize]
 >   %2 = Intrinsic Empty [] : ()
->   %3 = CallValue %0 [%1] tail : UniqList[usize]
+>   %3 = CallValue %0 [%1] tail : List[usize]
 >   %4 = Intrinsic ParamOwned [0:i32] : bool
 >   %5 = Drop [$0] : ()
 >   %6 = Block - : ()
 >   %7 = If %4 [%6 -] : ()
 >   %8 = Release %9 Exit local $0 #2 : ()
->   %9 = Block %3 : UniqList[usize]
+>   %9 = Block %3 : List[usize]
 >   exit sub 0 drops [$1]
 >   summary kept [$1] borrows [$0] writes

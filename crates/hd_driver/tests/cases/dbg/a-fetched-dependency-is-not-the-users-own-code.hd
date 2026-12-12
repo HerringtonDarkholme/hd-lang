@@ -1,6 +1,7 @@
 # @dump: stdout
 # @build: release
 # @main: src/main.hd
+# expected: dbg prints; since the List switch std/format emits invalid wasm or crashes Collect (#3098).
 # module.dbg.own-code: a package fetched for a version requirement is not
 # the user's own code, so its `dbg` call is no release error
 # (module.dbg.release) and the program builds and runs.

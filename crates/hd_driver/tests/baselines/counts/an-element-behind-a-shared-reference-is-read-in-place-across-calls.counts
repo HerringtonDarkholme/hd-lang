@@ -22,7 +22,10 @@ impl Grid:
     fn step(&self) -> void:
         for y in 0..self.cells.len():
             for x in 0..self.cells[y].len():
+> app/main/impl Grid.step
+>   release *mut app.main.Cell (last use)
                 cell := self.cells[y][x]
+>   retain *mut app.main.Cell (stored)
                 next := cell.decide(&self.cells)
                 cell.next = next
 
@@ -38,13 +41,14 @@ impl Grid:
 
 pub fn main() -> void $ Console:
     let a: *mut Cell = box(Cell { alive: true, next: false })
-> app/main/main
->   release app.main.Grid (last use)
     let b: *mut Cell = box(Cell { alive: false, next: false })
     let mut grid = Grid { cells: [[a, b]] }
     grid.step()
     grid.step_mut()
     println(grid.cells[0][1].next)
+> app/main/main
+>   retain *mut app.main.Cell (conservative: copy read)
+>   release *mut app.main.Cell (last use)
 == @build: release
 # @dump: counts
 # @build: dev | release
@@ -68,7 +72,10 @@ impl Grid:
     fn step(&self) -> void:
         for y in 0..self.cells.len():
             for x in 0..self.cells[y].len():
+> app/main/impl Grid.step
+>   release *mut app.main.Cell (last use)
                 cell := self.cells[y][x]
+>   retain *mut app.main.Cell (stored)
                 next := cell.decide(&self.cells)
                 cell.next = next
 
@@ -84,10 +91,11 @@ impl Grid:
 
 pub fn main() -> void $ Console:
     let a: *mut Cell = box(Cell { alive: true, next: false })
-> app/main/main
->   release app.main.Grid (last use)
     let b: *mut Cell = box(Cell { alive: false, next: false })
     let mut grid = Grid { cells: [[a, b]] }
     grid.step()
     grid.step_mut()
     println(grid.cells[0][1].next)
+> app/main/main
+>   retain *mut app.main.Cell (conservative: copy read)
+>   release *mut app.main.Cell (last use)
