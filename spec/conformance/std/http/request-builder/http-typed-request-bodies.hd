@@ -65,7 +65,7 @@ tests:
     it("json replaces the body once and detaches from the previous value"):
         calls := box::[List[usize]]([])
         original := request().set_bytes([0, 1])
-        changed := original.set_json(Once { calls: calls })
+        changed := original.clone().set_json(Once { calls: calls })
         assert_equal(calls.len(), 1, reason="one Serialize walk")
         assert_equal(changed.text(), .Ok("\"once\""), reason="JSON replacement")
         assert_equal(original.bytes(), .Ok([0, 1]), reason="original body independent")
@@ -76,14 +76,14 @@ tests:
         )
         value := Payload { count: 42, label: "é\"\n", note: .None, tags: ["a", "b"] }
         assert_equal(
-            request().set_json(value).bytes(),
-            .Ok(encode(value).expect("JSON value is writable").to_utf8()),
+            request().set_json(&value).bytes(),
+            .Ok(encode(&value).expect("JSON value is writable").to_utf8()),
             reason="ordinary JSON encoder",
         )
 
     it("typed writers replace content types and byte writers retain headers"):
         original := request().set_header(.ContentType, "custom/type")
-        json := original.set_json(+7)
+        json := original.clone().set_json(+7)
         assert_equal(
             json.header(.ContentType),
             .Some("application/json"),
@@ -102,7 +102,7 @@ tests:
             reason="text replaces form type",
         )
         assert_equal(
-            text.set_bytes([1]).header(.ContentType),
+            text.clone().set_bytes([1]).header(.ContentType),
             text.header(.ContentType),
             reason="bytes leave headers alone",
         )
@@ -160,7 +160,8 @@ tests:
 
     it("response setters detach bytes and set typed metadata"):
         original := Response::status(.Created).set_text("original")
-        changed := original.set_json(Payload { count: 42, label: "é", note: .None, tags: [] })
+        changed := original.clone()
+            .set_json(Payload { count: 42, label: "é", note: .None, tags: [] })
         assert_equal(changed.status, .Created, reason="status retained")
         assert_equal(
             changed.header(.ContentType),
@@ -173,10 +174,10 @@ tests:
     it("JSON write errors stay in fluent request and response bodies"):
         value := Unwritable.Entry({ "kind": 7 })
         error := BodyError.JsonWrite(JsonWriteError.DuplicateKey("\$.kind"))
-        request_value := request().set_json(value)
+        request_value := request().set_json(&value)
         assert_equal(request_value.header(.ContentType), .Some("application/json"))
         assert_equal(request_value.bytes(), .Err(error))
-        response_value := Response::status(.Ok).set_json(value)
+        response_value := Response::status(.Ok).set_json(&value)
         assert_equal(response_value.header(.ContentType), .Some("application/json"))
         assert_equal(response_value.bytes(), .Err(error))
 
@@ -184,10 +185,10 @@ tests:
         calls := box::[List[usize]]([])
         value := RestFailure { name: Once { calls }, extra: { "name": "b" } }
         error := BodyError.JsonWrite(JsonWriteError.DuplicateKey("\$.name"))
-        failed_request := request().set_json(value)
+        failed_request := request().set_json(&value)
         assert_equal(calls.len(), 1)
         assert_equal(failed_request.bytes(), .Err(error))
         calls.clear()
-        failed_response := Response::status(.Ok).set_json(value)
+        failed_response := Response::status(.Ok).set_json(&value)
         assert_equal(calls.len(), 1)
         assert_equal(failed_response.bytes(), .Err(error))

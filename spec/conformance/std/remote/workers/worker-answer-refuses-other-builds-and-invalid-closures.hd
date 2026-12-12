@@ -7,7 +7,7 @@ struct Probe:
 impl Workers for Probe:
     fn send!(&mut self, frame: List[u8]) -> Result[List[u8], CrossError]:
         assert_equal(worker_answer([]), [1u8, 3], reason="truncated head refuses WrongHome")
-        let mut changed = frame
+        let mut changed = frame.clone()
         changed[0] = changed[0] ^ 1
         assert_equal(worker_answer(changed), [1u8, 2], reason="another build refuses OtherBuild")
         let end = 0usize

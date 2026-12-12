@@ -43,8 +43,8 @@ tests:
         let (_, bytes) = join!(produce(sink, 5, log), consume(body, log))
         assert_equal(bytes, [0, 1, 2, 3, 4], reason="every byte, in order")
         assert_equal(
-            *log,
-            [
+            &*log,
+            &[
                 "wrote 0", "wrote 1", "read 0", "read 1", "wrote 2", "wrote 3", "read 2", "read 3",
                 "wrote 4", "read 4",
             ],

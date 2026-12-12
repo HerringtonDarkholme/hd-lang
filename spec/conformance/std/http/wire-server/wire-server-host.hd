@@ -120,15 +120,15 @@ tests:
         host := box(OneClient { leaves: false, clock: manual() })
         assert_equal(check_host!(host), .Ok(()), reason="the host contract")
         assert_equal(
-            host.calls,
-            ["read", "respond 200 more=true", "write 5 bytes", "finish RequestEnd.Completed"],
+            &host.calls,
+            &["read", "respond 200 more=true", "write 5 bytes", "finish RequestEnd.Completed"],
             reason="the body read through read!, the answer through respond! and write!",
         )
 
     it("a host reports a disconnect"):
         host := box(OneClient { leaves: true, clock: manual() })
         assert_equal(check_disconnect!(host), .Ok(()), reason="released once, then stopped")
-        assert_equal(host.calls, ["finish RequestEnd.Abandoned"], reason="no answer")
+        assert_equal(&host.calls, &["finish RequestEnd.Abandoned"], reason="no answer")
 
     it("a host that keeps the client is caught"):
         host := box(OneClient { leaves: false, clock: manual() })

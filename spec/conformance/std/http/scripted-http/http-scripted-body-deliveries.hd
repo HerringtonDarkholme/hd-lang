@@ -9,7 +9,7 @@ tests:
         url := Url::parse("https://example.test/repeat").expect("fixture URL")
         original := Response::status(.Created).set_text("reply bytes")
         http := ScriptedHttp::new()
-        http.reply(url.to_string(), .Ok(original))
+        http.reply(url.to_string(), .Ok(original.clone()))
         assert_equal(
             original.text(),
             .Ok("reply bytes"),
@@ -17,8 +17,8 @@ tests:
         )
         $.with(Http=http):
             for _ in 0..3:
-                response := Request::get(url).send!().expect("fresh delivery")
-                copy := response
+                response := Request::get(url.clone()).send!().expect("fresh delivery")
+                copy := response.clone()
                 assert_equal(
                     response.text(),
                     .Ok("reply bytes"),
@@ -34,7 +34,7 @@ tests:
         url := Url::parse("https://example.test/status").expect("fixture URL")
         original := Response::status(.BadRequest).set_text("retained error")
         http := ScriptedHttp::new()
-        http.reply(url.to_string(), .Err(HttpError.Status(original)))
+        http.reply(url.to_string(), .Err(HttpError.Status(original.clone())))
         assert_equal(
             original.text(),
             .Ok("retained error"),
@@ -42,7 +42,7 @@ tests:
         )
         $.with(Http=http):
             for _ in 0..2:
-                match Request::get(url).send!():
+                match Request::get(url.clone()).send!():
                     .Err(.Status(response)) =>
                         assert_equal(
                             response.text(),
