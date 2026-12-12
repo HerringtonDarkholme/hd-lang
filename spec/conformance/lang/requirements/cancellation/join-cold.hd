@@ -31,7 +31,7 @@ fn run!() -> void:
     assert_equal(tuple_result, (1, 2))
     assert_equal(log.len(), 4)
     let mut tasks: List[Suspend[usize]] = [captured(log, 3), captured(log, 4)]
-    let list: Suspend[List[usize]] = join(tasks...)
+    let list: Suspend[List[usize]] = join(tasks.clone()...)
     _ := tasks.push(child(log, 99))
     assert_equal(log.len(), 6)
     list_result := list!()

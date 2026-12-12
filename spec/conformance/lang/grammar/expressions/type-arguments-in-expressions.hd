@@ -27,8 +27,8 @@ impl Scale[i32] for Price:
     fn scale(self, factor: i32) -> i32:
         self.cents * factor
 
-fn first[T](items: List[T]) -> T:
-    items[0]
+fn first[T < Clone](items: &List[T]) -> T:
+    items[0].clone()
 
 fn convert[A, B](value: A, change: fn(A) -> B) -> B:
     change(value)
@@ -38,7 +38,7 @@ fn smaller[T < Ord](items: List[T], low: usize, high: usize) -> bool:
 
 pub fn main() -> void $ Console:
     names := ["Ada", "Grace"]
-    head := first::[string](names)
+    head := first::[string](&names)
     println(head)
     boxed := Box::[string] { value: head }
     println("${boxed.value} ${names.len()}")
