@@ -1152,6 +1152,20 @@ impl<'a> Empties<'a> {
         {
             return false;
         }
+        // A parameter's referent was there before the call: a place behind
+        // a parameter no store replaces lies outside every local the
+        // body's own storage holds (`[*$stub .transport]` is apart from
+        // `[$out .bytes]`, whatever borrows `$out` lent).
+        if !Cx::behind(p)
+            && let PlaceRoot::Local(l) = p.root
+            && self.cx.b.local_flags[l.idx()] & local_flags::PARAM == 0
+            && behind_param(self.cx, q).is_some_and(|k| {
+                let reassigned = local_flags::ASSIGNED | local_flags::CAPTURED_ASSIGNED;
+                self.cx.b.local_flags[k as usize] & reassigned == 0
+            })
+        {
+            return false;
+        }
         if let (Some(p), Some(q)) = (self.cx.local_place(p), self.cx.local_place(q)) {
             return self.cx.overlap(&p, &q);
         }
