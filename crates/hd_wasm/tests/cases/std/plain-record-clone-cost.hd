@@ -1,0 +1,13 @@
+# @dump: wat
+# @build: release
+# @helper: std/meta/derive Clone for Annotate.clone
+# @helper: std/crypto.aes/derive Clone for Aes.clone
+# expected: reflection traversal in derived Clone (#3103)
+use std.meta.Annotate
+use std.crypto.aes.Aes
+
+fn clone_metadata(value: &Annotate) -> Annotate:
+    value.clone()
+
+fn clone_aes(value: &Aes) -> Aes:
+    value.clone()

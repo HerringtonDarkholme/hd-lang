@@ -1724,11 +1724,11 @@ fn encode_component(out: *mut StringBuilder, text: string, form: bool) -> void:
         index += 1
 
 ## Plain cookie data; time is supplied explicitly rather than read implicitly.
-@derive(Debug, Eq, Serialize, Deserialize)
+@derive(Clone, Debug, Eq, Serialize, Deserialize)
 pub struct CookieJar:
     cookies: List[StoredCookie]
 
-@derive(Debug, Eq, Serialize, Deserialize)
+@derive(Clone, Debug, Eq, Serialize, Deserialize)
 struct StoredCookie:
     name: string
     value: string

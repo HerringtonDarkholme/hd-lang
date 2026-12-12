@@ -98,7 +98,7 @@ tests:
             &Response { headers: Headers::from([("Set-Cookie", "token=old")]) },
             Timestamp::from_unix_milliseconds(0),
         )
-        let mut client = Client::with_jar(jar)
+        let mut client = Client::with_jar(jar.clone())
         client.jar.store(
             &target,
             &Response { headers: Headers::from([("Set-Cookie", "token=new")]) },
