@@ -40,7 +40,7 @@ fn lazy_regex_prefixes_search_two_matches_at_both_haystack_sizes() -> Result<(),
             "    lazy_searches += 1\n",
         ),
         (
-            "    fn groups(&self, names: List[string]) -> Captures:\n",
+            "    fn groups(&self, names: &List[string]) -> Captures:\n",
             "        lazy_groups += 1\n",
         ),
     ];

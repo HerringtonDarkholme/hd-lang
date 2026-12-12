@@ -10,7 +10,7 @@ enum Stmt:
     Let(name: string, value: Expr)
     Seq(first: *Stmt, second: *Stmt)
 
-fn lookup(env: List[(string, i64)], name: string) -> i64:
+fn lookup(env: &List[(string, i64)], name: string) -> i64:
     let found: i64 = 0
     for entry in env:
         if entry._0 == name:
@@ -20,7 +20,7 @@ fn lookup(env: List[(string, i64)], name: string) -> i64:
 fn eval(e: Expr, env: &mut List[(string, i64)]) -> i64:
     match e:
         .Lit(value) => value
-        .Var(name) => lookup(*env, name)
+        .Var(name) => lookup(env, name)
         .Add(left, right) => eval(*left, env) + eval(*right, env)
         .Block(body, result) =>
             run(*body, env)
@@ -48,10 +48,8 @@ pub fn main() -> void $ Console:
     let mut env: List[(string, i64)] = []
     println(eval(program, &mut env))
     println(
-        (
-            Expr.Add(left=box(Expr.Lit(1)), right=box(Expr.Var("z")))
-            == Expr.Add(left=box(Expr.Lit(1)), right=box(Expr.Var("z")))
-        ),
+        Expr.Add(left=box(Expr.Lit(1)), right=box(Expr.Var("z")))
+        == Expr.Add(left=box(Expr.Lit(1)), right=box(Expr.Var("z"))),
     )
     println(Stmt.Let(name="a", value=Expr.Lit(1)) == Stmt.Let(name="a", value=Expr.Lit(2)))
     println(

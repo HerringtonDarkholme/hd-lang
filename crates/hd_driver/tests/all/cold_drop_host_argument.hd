@@ -57,7 +57,7 @@ pub fn main!() -> void $ Child:
     let child: &dyn Child = $.use(Child)
     counter := box(Counter { drops: 0 })
     let mut values = ["one"]
-    waiting := child.child(payload(counter, values))
+    waiting := child.child(payload(counter, values.clone()))
     values.push("two")
     if waiting!() != 7:
         panic("wrong pending host result")

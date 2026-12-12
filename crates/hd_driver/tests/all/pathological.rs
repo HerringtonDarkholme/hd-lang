@@ -3361,7 +3361,12 @@ fn element_loan_calls(n: usize) -> String {
         "fn bump(x: &mut i32, by: i32) -> void:\n    *x += by\n\npub fn main() -> void $ Console:\n    let mut xs: List[i32] = [+0, +0, +0]\n",
     );
     for i in 0..n {
-        let _ = writeln!(s, "    bump(&mut xs[{}], xs[{}])", i % 3, (i + 1) % 3);
+        let _ = writeln!(
+            s,
+            "    by{i} := xs[{}]\n    bump(&mut xs[{}], by{i})",
+            (i + 1) % 3,
+            i % 3
+        );
     }
     s.push_str("    println(xs[0])\n");
     s

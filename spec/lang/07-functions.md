@@ -572,7 +572,7 @@ fn demo(k: i32) -> i32:
 6. r[fn.closure.type.call] A value of a closure's own type is called as its signature, the bound's, and implements `Fn` or only `FnMut` by [`fn.trait.read-only`](#r-fn.trait.read-only).
 7. r[fn.closure.type.call.writable] A call of a value that implements only `FnMut` changes it, as [`fn.trait.mut.call`](#r-fn.trait.mut.call) states, so the value must be a writable place or a temporary. Error: `not-writable`.
 8. r[fn.closure.copy] A closure's own type is `Copy` when the types of its captures are: a captured `&mut T` makes it move.
-9. r[fn.closure.coerce] A value of a closure's own type may be used where its signature's `fn(...)` type is expected.
+9. r[fn.closure.coerce] A value of a closure's own type may be used where its signature's `fn(...)` type is expected. The function value takes the closure's captures, so a closure whose type is not `Copy` ([`fn.closure.copy`](#r-fn.closure.copy)) moves into it.
 
 ```text
 fn demo() -> i32:

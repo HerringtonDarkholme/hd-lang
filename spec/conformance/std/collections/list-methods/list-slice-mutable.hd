@@ -1,6 +1,6 @@
 # test: list slices are independent values, including full selections that may share storage
 # Spec 05 Slicing: std-collections.list.slice.value, std-collections.list.slice, std-collections.list.slice (owner decision SLICE-MUT, batch 54).
-fn grow(items: List[i32]) -> List[i32]:
+fn grow(items: &List[i32]) -> List[i32]:
     let mut part = items.slice(0, 2)
     part.push(9)
     let mut whole = items.slice(0, items.len())
@@ -12,7 +12,7 @@ tests:
 
     it("a slice can be changed, and the source list stays the same"):
         items := [+1, 2, 3]
-        assert_equal(grow(items), [1, 2, 9], reason="the slice grows")
+        assert_equal(grow(&items), [1, 2, 9], reason="the slice grows")
         assert_equal(items, [1, 2, 3], reason="the source is unchanged")
 
     it("a full string-list selection stays independent in both directions"):

@@ -1,0 +1,15 @@
+# test: a body cannot store a reference to its own local into the place a parameter refers to, so that place stays apart from the body's locals
+# Spec 13 Dependent Results: ref.dep.store.
+struct Slot['a]:
+    r: &'a mut List[i32]
+
+fn keep['a](slot: &mut Slot['a]) -> void:
+    let mut mine = [1]
+    slot.r = &mut mine # diagnostic: local-reference-escapes
+    moved := mine
+    _ := moved.len()
+
+pub fn main() -> void:
+    let mut a = [0]
+    let mut s = Slot { r: &mut a }
+    keep(&mut s)

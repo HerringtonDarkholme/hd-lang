@@ -5934,6 +5934,7 @@ lang/references/dependent-results/origins/dependent-result-element-source.hd	typ
 lang/references/dependent-results/dependent-result-local-source.hd	type	reject:local-reference-escapes	lang/13-values-and-references.md#r-ref.dep.call.local
 lang/references/dependent-results/dependent-result-captured.hd	type	reject:local-reference-escapes	lang/13-values-and-references.md#r-ref.dep.call.local
 lang/references/dependent-results/dependent-result-store-caller-place.hd	type	reject:local-reference-escapes	lang/13-values-and-references.md#r-ref.dep.store
+lang/references/dependent-results/a-local-reference-stored-into-a-parameters-referent-escapes.hd	type	reject:local-reference-escapes	lang/13-values-and-references.md#r-ref.dep.store
 lang/references/dependent-results/origins/a-dependent-result-of-a-pattern-bound-counted-reference-may-be-returned.hd	type	reject:local-reference-escapes	lang/13-values-and-references.md#r-ref.dep.origin.lend
 lang/references/dependent-results/origins/a-dependent-result-of-a-pattern-bound-counted-reference-walks-a-list.hd	runtime	accept	lang/13-values-and-references.md#r-ref.local.pointer
 lang/references/dependent-results/origins/dependent-result-counted-lend-bindings.hd	type	accept	lang/13-values-and-references.md#r-ref.local.pointer
@@ -7892,6 +7893,9 @@ lang/functions/closure-types/a-closure-value-calls-as-its-signature.hd	runtime	a
 lang/functions/closure-types/a-closure-capturing-only-copies-is-copy.hd	runtime	accept	lang/07-functions.md#r-fn.closure.copy
 lang/functions/closure-types/a-closure-capturing-a-mut-reference-moves.hd	type	reject:use-of-moved-value	lang/07-functions.md#r-fn.closure.copy
 lang/functions/closure-types/a-closure-value-goes-where-its-signature-is-expected.hd	runtime	accept	lang/07-functions.md#r-fn.closure.coerce
+lang/functions/closure-types/a-coerced-closure-holding-a-list-runs-twice-and-leaves-its-variable-readable.hd	runtime	accept	lang/07-functions.md#r-fn.closure.coerce
+lang/functions/closure-types/a-closure-holding-a-list-moves-into-its-function-value.hd	type	reject:use-of-moved-value	lang/07-functions.md#r-fn.closure.coerce
+lang/functions/closure-types/a-coerced-closure-that-outlives-its-frame-owns-its-captures.hd	runtime	accept	lang/07-functions.md#r-fn.closure.coerce
 lang/functions/closure-types/a-generic-items-closure-goes-where-its-signature-is-expected.hd	runtime	accept	lang/07-functions.md#r-fn.closure.coerce
 lang/functions/closure-types/an-fn-bounded-parameter-takes-a-closure-that-is-not-copy.hd	runtime	accept	lang/13-values-and-references.md#r-ref.copy.generic.explicit
 lang/functions/closure-types/shared-captures-of-closures-that-stay-or-leave.hd	runtime	accept	lang/07-functions.md#r-fn.closure.own-type

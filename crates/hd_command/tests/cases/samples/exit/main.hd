@@ -37,16 +37,16 @@ fn safe_div(a: i32, b: i32) -> Result[i32, string]:
         return .Err("divide by zero")
     .Ok(a / b)
 
-fn find(xs: List[i32], want: i32) -> i32?:
+fn find(xs: &List[i32], want: i32) -> i32?:
     for x in xs:
         if x == want:
-            return .Some(x)
+            return .Some(*x)
     .None
 
 pub fn main() -> void $ Console:
     xs := [+3, 1, 4, 1, 5]
     let total = +0
-    for x in xs:
+    for x in &xs:
         total = total + x
     println("total $total of ${xs.len()}")
     scale := +10
@@ -56,10 +56,10 @@ pub fn main() -> void $ Console:
     c := Circle { r: 2 }
     println("${r.name()} ${r.area()}")
     println("${c.name()} ${c.area()}")
-    match find(xs, 4):
+    match find(&xs, 4):
         .Some(v) => println("found $v")
         .None => println("missing")
-    match find(xs, 9):
+    match find(&xs, 9):
         .Some(v) => println("found $v")
         .None => println("missing")
     match safe_div(7, 2):

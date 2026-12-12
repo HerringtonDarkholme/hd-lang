@@ -12,9 +12,9 @@ tests:
 
     it("restores the tail after an early return and leaves snapshots unchanged"):
         let mut items = ["a", "b", "c", "d"]
-        snapshot := items
+        snapshot := items.clone()
         assert_equal(first(&mut items), "b")
-        assert_equal(items, ["a", "d"])
+        assert_equal(&items, &["a", "d"])
         assert_equal(snapshot, ["a", "b", "c", "d"])
 
     it("handles full, empty and inclusive ranges"):
@@ -23,10 +23,10 @@ tests:
         for value in items.drain(1..=2):
             found.push(value)
         assert_equal(found, ["b", "c"])
-        assert_equal(items, ["a", "d"])
+        assert_equal(&items, &["a", "d"])
         for value in items.drain(1..1):
             assert(false)
-        assert_equal(items, ["a", "d"])
+        assert_equal(&items, &["a", "d"])
         for value in items.drain(2..2):
             assert(false)
         for value in items.drain(0..2):
@@ -37,14 +37,14 @@ tests:
 
     it("drops a drain without reading it and drains nested fields"):
         let mut items = [["a"], ["b"], ["c"]]
-        snapshot := items
+        snapshot := items.clone()
         _ := items.drain(0..2)
         assert_equal(items, [["c"]])
         assert_equal(snapshot, [["a"], ["b"], ["c"]])
 
     it("drains a nested field and preserves unrelated fields"):
         let mut groups = [["a", "b", "c"], ["other"]]
-        snapshot := groups
+        snapshot := groups.clone()
         _ := groups[0].drain(1..2)
         assert_equal(groups, [["a", "c"], ["other"]])
         assert_equal(snapshot, [["a", "b", "c"], ["other"]])
