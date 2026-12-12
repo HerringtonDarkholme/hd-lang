@@ -1322,7 +1322,7 @@ In an expression, an explicit type-argument list follows `::`, the
 struct Box[T]:
     value: T
 
-fn first[T](items: List[T]) -> T: items[0]
+fn first[T < Copy](items: List[T]) -> T: items[0]
 
 fn demo(names: List[string]) -> Box[string]:
     head := first::[string](names)

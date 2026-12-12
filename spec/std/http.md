@@ -1540,7 +1540,7 @@ impl HttpServer for Logged:
 
     fn accept!(&mut self) -> Result[Incoming?, ServerError]:
         incoming := self.inner.accept!()?
-        match incoming:
+        match &incoming:
             .Some(next) => self.lines.push("${next.id.sequence} ${next.request.url}")
             .None => self.lines.push("stopping")
         .Ok(incoming)
