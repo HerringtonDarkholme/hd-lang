@@ -1,0 +1,29 @@
+# expect-stdout: 2 3 1 2
+# expect-stdout: 2 3
+# expect-stdout: 2 2 3
+# test: a Copy type's clone is a copy of its receiver as it stands, whether the receiver is a local, a field, or the target of a `&` or `&mut` reference, so a later change to either side leaves the other unchanged
+# Spec lang/13 ref.clone.copy.
+struct Bag:
+    items: List[i32]
+
+fn through(xs: &List[i32]) -> List[i32]:
+    xs.clone()
+
+fn grow_after(xs: &mut List[i32]) -> List[i32]:
+    kept := xs.clone()
+    xs.push(9)
+    kept
+
+pub fn main() -> void $ Console:
+    let mut xs = [+1, +2]
+    copy := xs.clone()
+    xs.push(3)
+    println("${copy.len()} ${xs.len()} ${copy[0]} ${copy[1]}")
+    let mut bag = Bag { items: [+4, +5] }
+    held := bag.items.clone()
+    bag.items.push(6)
+    println("${held.len()} ${bag.items.len()}")
+    let mut ys = [+7, +8]
+    first := through(&ys)
+    kept := grow_after(&mut ys)
+    println("${first.len()} ${kept.len()} ${ys.len()}")

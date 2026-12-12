@@ -7,6 +7,7 @@
 //! analyses whose result a backend consumes (`whole`). It depends on `hd_mono`, never the
 //! reverse, and never on `hd_wasm`.
 
+pub mod clone_copy;
 pub mod dead;
 pub mod fact_specialize;
 pub mod inline;

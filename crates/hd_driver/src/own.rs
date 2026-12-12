@@ -2593,8 +2593,13 @@ impl Env<'_> {
 enum Cleanup {
     /// An instance's own body: `inlined` when the inliner copied a call (a
     /// structure walk included), `decided` when generated structure or
-    /// facts folded.
-    Instance { inlined: bool, decided: bool },
+    /// facts folded, `clone_read` when a builtin `clone` became the copy it
+    /// is (`hd_opt::clone_copy`) and left its receiver's loan unused.
+    Instance {
+        inlined: bool,
+        decided: bool,
+        clone_read: bool,
+    },
     /// A callee's copy whose own calls were copied (`inlined`), before a
     /// caller prices it. The three passes that work on what a site gives
     /// wait for the site, where the caller's own cleanup runs them:
@@ -3573,6 +3578,11 @@ impl Env<'_> {
             let s = hd_mono::reveal(pool, self, s)?;
             InlineEnv::select_choice(self, t, s, a)
         });
+        // A `Copy` type's builtin `clone` is its copy, a read the
+        // ownership passes count as they count `let x = y`, never a call
+        // (`ref.clone.copy`). Before the inliner, so a copied callee has
+        // its reads too.
+        let clone_read = hd_opt::clone_copy::run(body, self.run.known.clone);
         let structure = hd_opt::structure_specialize::specialize_calls(self, body, hash);
         let facts = hd_opt::fact_specialize::specialize_calls(self, body, structure);
         // Generated structure accessors and declaration facts can both
@@ -3582,7 +3592,12 @@ impl Env<'_> {
         let walk_copied = structure != hash;
         let hash = hd_opt::inline::inline_calls(self, body, args, facts);
         let inlined = walk_copied || hash != facts;
-        self.simplify_inlined(body, Cleanup::Instance { inlined, decided }, hash)
+        let cleanup = Cleanup::Instance {
+            inlined,
+            decided,
+            clone_read,
+        };
+        self.simplify_inlined(body, cleanup, hash)
     }
 
     /// The cleanup [`Env::fold_and_inline`] gives a body after the
@@ -3603,9 +3618,13 @@ impl Env<'_> {
         cleanup: Cleanup,
         hash: Hash128,
     ) -> StageResult<Hash128> {
-        let (inlined, decided, instance) = match cleanup {
-            Cleanup::Instance { inlined, decided } => (inlined, decided, true),
-            Cleanup::Copy { inlined } => (inlined, false, false),
+        let (inlined, decided, instance, clone_read) = match cleanup {
+            Cleanup::Instance {
+                inlined,
+                decided,
+                clone_read,
+            } => (inlined, decided, true, clone_read),
+            Cleanup::Copy { inlined } => (inlined, false, false, false),
         };
         // Scalar replacement needs copies to work on (`hd_opt::sroa`).
         if self.run.sroa && inlined && instance {
@@ -3662,7 +3681,8 @@ impl Env<'_> {
         }
         // What the decided tests read, and the loans and locals that
         // carried it, go (`hd_opt::dead`).
-        if known || (inlined && self.run.const_fold) {
+        // So does the loan a builtin `clone`'s receiver took.
+        if known || clone_read || (inlined && self.run.const_fold) {
             // A local reference drops nothing, whatever it refers to.
             let drops = |t: Ty| {
                 !matches!(self.run.pool.get(t), TyData::Ref { counted: false, .. })
@@ -3689,7 +3709,7 @@ impl Env<'_> {
         // Copies, folds and sweeps leave capture facts behind the closures
         // and references they removed: recompute them from what is left
         // (`hd_tir::inline::settle_captures`), once, for every later pass.
-        if inlined || known || changed {
+        if inlined || known || changed || clone_read {
             hd_tir::inline::settle_captures(body);
         }
         // Those folds can decide what read a copied walk's handle record.
