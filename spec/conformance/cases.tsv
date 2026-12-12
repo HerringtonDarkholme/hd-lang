@@ -6747,6 +6747,8 @@ lang/modules/prelude/string-slice-method-types.hd	type	accept	lang/10-modules.md
 lang/modules/prelude/string-slice-signed-offset.hd	type	reject:type-mismatch	lang/10-modules.md#r-module.method.usize-sizes
 lang/expressions/postfix-expressions/indexing/index-range-unavailable.hd	type	reject:type-mismatch	lang/05-expressions.md#r-expr.index.range.unavailable
 std/collections/uniqlist/uniq-index-reference-places.hd	runtime	accept	std/collections.md#r-std-collections.uniq-list.index-places
+std/collections/uniqlist/a-nested-index-receiver-borrows-its-row-in-every-expression-context.hd	runtime	accept	std/collections.md#r-std-collections.uniq-list.index-places
+std/collections/uniqlist/a-nested-index-mutable-receiver-changes-its-row-in-every-expression-context.hd	runtime	accept	std/collections.md#r-std-collections.uniq-list.index-places
 lang/expressions/postfix-expressions/indexing/index-mut-generic-cow.hd	runtime	accept	lang/05-expressions.md#r-expr.index.std.list.places
 std/collections/uniqlist/uniq-index-reference-live.hd	type	reject:conflicting-access	std/collections.md#r-std-collections.uniq-list.index-places
 std/collections/uniqmap/uniq-map-index-missing.hd	runtime	panic:index-out-of-bounds	std/collections.md#r-std-collections.uniq-map.index-places
