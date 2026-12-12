@@ -1,0 +1,27 @@
+# test: a closure that changes a captured list, coerced to its function value and called twice, leaves the shared variable readable after
+# Spec 07 Closure Types: fn.closure.coerce; Copied And Shared Captures: fn.capture.cell.writes, fn.capture.call.any.
+# expect-stdout: 5 3
+# expect-stdout: 2 b a
+use std.meta.inline
+
+@inline(.Never)
+fn call_twice(f: fn() -> void) -> void:
+    f()
+    f()
+
+fn a_shared_list() -> void $ Console:
+    let mut values = [0, 1, 2]
+    change := fn() -> void: values.push(3)
+    call_twice(change)
+    println("${values.len()} ${values[4]}")
+
+fn an_owned_list() -> void $ Console:
+    names := ["a", "b"]
+    let mut seen: List[string] = []
+    keep := fn() -> void: seen.push(names[1])
+    call_twice(keep)
+    println("${seen.len()} ${seen[1]} a")
+
+pub fn main() -> void $ Console:
+    a_shared_list()
+    an_owned_list()

@@ -1,5 +1,5 @@
 # test: a generic item's closure coerced to its signature's fn type is called through it, in every instance
-# Spec 07 Closure Types: fn.closure.coerce.
+# Spec 07 Closure Types: fn.closure.coerce; `twice` calls its closure through two coercions, so its capture is Copy (fn.closure.copy).
 # expect-stdout: (q)
 # expect-stdout: (7)
 # expect-stdout: [q]
@@ -14,7 +14,7 @@ fn both[V < Display & 'static](v: V) -> string:
     g := fn(): "($v)"
     call(g)
 
-fn twice[V < Display & 'static](v: V) -> string:
+fn twice[V < Display & Copy & 'static](v: V) -> string:
     g := fn(): "<$v>"
     a := call(g)
     "$a|${call(g)}"

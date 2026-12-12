@@ -1,0 +1,10 @@
+# test: a closure whose captures hold a list is not Copy, so its coercion to a function value moves it
+# Spec 07 Closure Types: fn.closure.coerce, fn.closure.copy.
+fn call(f: fn() -> void) -> void:
+    f()
+
+pub fn main() -> void:
+    let mut values = [0]
+    let mut change = fn() -> void: values.push(1)
+    call(change)
+    change() # diagnostic: use-of-moved-value
