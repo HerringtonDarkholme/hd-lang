@@ -36,19 +36,19 @@ fn session!(log: *mut List[string]) -> string $ Tick:
 fn ready!() -> string:
     "won"
 
-fn waiter!(job: Suspend[string], log: &mut List[string]) -> string:
+fn waiter!(job: Suspend[string], log: *mut List[string]) -> string:
     match job.cancel!():
         .Finished => log.push("waiter finished")
         .Abandoned => log.push("waiter abandoned")
     "waited"
 
-fn stop!(job: Suspend[string], log: &mut List[string]) -> string:
+fn stop!(job: Suspend[string], log: *mut List[string]) -> string:
     log.push("abandon")
     job.abandon()
     log.push("abandon returned")
     "stopped"
 
-fn trio!(job: Suspend[string], log: &mut List[string]) -> string:
+fn trio!(job: Suspend[string], log: *mut List[string]) -> string:
     let (winner, waited, stopped) = join!(race(job, ready()), waiter(job, log), stop(job, log))
     "${winner} ${waited} ${stopped}"
 

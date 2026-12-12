@@ -47,42 +47,55 @@ fn name_of(m: &Member, frames: &List[Frame]) -> string:
 >   local $0 m: &Member [param read]
 >   local $1 frames: &List[Frame] [param read]
 >   local $2 member: &Member [read]
->   local $3 container: Facts [read]
->   local $4 self: List[*dyn Inspectable] [read]
->   local $5 self: List[*dyn Inspectable] [read]
+>   local $3 container: Facts [read captured]
 >   %0 = Read borrow [$0] : &Member
->   %1 = Read borrow [*$1 [0:usize] .facts] : Facts
->   %2 = Store [$2] %0 : ()
->   %3 = Store [$3] %1 : ()
->   %4 = Read borrow [*$2 .facts .items] : List[*dyn Inspectable]
->   %5 = Store [$5] %4 : ()
->   %6 = Read borrow [$5] : List[*dyn Inspectable]
->   %7 = Intrinsic ListLen [%6] : usize
->   %8 = Prim Eq [%7 0:usize] : bool
->   %9 = Break L1 %8 : never
->   %10 = Block - : bool
->   %11 = Scope %10 [] : bool
->   %12 = Read borrow [$3 .items] : List[*dyn Inspectable]
->   %13 = Store [$4] %12 : ()
->   %14 = Read borrow [$4] : List[*dyn Inspectable]
->   %15 = Intrinsic ListLen [%14] : usize
+>   %1 = Read borrow [$1] : &List[Frame]
+>   %2 = Call std/ops/Index.index for List[Frame] [usize] via Impl (%1, 0:usize) : &Frame
+>   %3 = Read copy [*%2 .facts] : Facts
+>   %4 = Retain %3 Value #0 : ()
+>   %5 = Drop [%2] : ()
+>   %6 = Store [$2] %0 : ()
+>   %7 = Box #3 #0 : ()
+>   %8 = Store [$3] %3 : ()
+>   %9 = Read borrow [*$2 .facts .items] : *List[*dyn Inspectable]
+>   %10 = LoanBegin %9 #0 : ()
+>   %11 = Block - : ()
+>   %12 = Read copy [*%9 .len] : usize
+>   %13 = Break L2 %12 : never
+>   %14 = Block - : usize
+>   %15 = Scope %14 [] : usize
 >   %16 = Prim Eq [%15 0:usize] : bool
->   %17 = Break L0 %16 : never
+>   %17 = Break L3 %16 : never
 >   %18 = Block - : bool
 >   %19 = Scope %18 [] : bool
->   %20 = Block %19 : bool
->   %21 = And %11 %20 : bool
->   %22 = Read copy [*$2 .name] : string
->   %23 = Retain %22 Value #0 : ()
->   %24 = Break L2 %22 : never
->   %25 = Block - : never
->   %26 = If %21 [%25 -] : ()
->   %27 = Read borrow [$2] : &Member
->   %28 = Read borrow [$3] : Facts
->   %29 = Call std/encoding.serde/member_name_nonempty[] (%27, %28) tail : string
->   %30 = Retain %29 Operation operand 1 #0 : ()
->   %31 = Break L2 %29 : never
->   %32 = Block - : string
->   %33 = Scope %32 [] : string
->   %34 = Block %33 : string
->   summary kept []
+>   %20 = LoanClose %10 : ()
+>   %21 = Read borrow [$3 .items] : *List[*dyn Inspectable]
+>   %22 = LoanBegin %21 #0 : ()
+>   %23 = Block - : ()
+>   %24 = Read copy [*%21 .len] : usize
+>   %25 = Break L0 %24 : never
+>   %26 = Block - : usize
+>   %27 = Scope %26 [] : usize
+>   %28 = Prim Eq [%27 0:usize] : bool
+>   %29 = Break L1 %28 : never
+>   %30 = Block - : bool
+>   %31 = Scope %30 [] : bool
+>   %32 = LoanClose %22 : ()
+>   %33 = Block %31 : bool
+>   %34 = And %19 %33 : bool
+>   %35 = Read copy [*$2 .name] : string
+>   %36 = Retain %35 Value #0 : ()
+>   %37 = Break L4 %35 : never
+>   %38 = Block - : never
+>   %39 = If %34 [%38 -] : ()
+>   %40 = Read borrow [$2] : &Member
+>   %41 = Ref local frame [$3] : &Facts
+>   %42 = Call std/encoding.serde/member_name_nonempty[] (%40, %41) : string
+>   %43 = LoanEnd [%41] : ()
+>   %44 = Break L4 %42 : never
+>   %45 = Block - : string
+>   %46 = Scope %45 [] : string
+>   %47 = Drop [$3] : ()
+>   %48 = Block %46 : string
+>   storage sub 0: $3 slot
+>   summary kept [] writes

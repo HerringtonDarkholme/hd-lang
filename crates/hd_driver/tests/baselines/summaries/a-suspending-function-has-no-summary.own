@@ -22,7 +22,7 @@ fn save!(m: Member) -> void:
 >   %8 = Block - : ()
 >   exit sub 0 drops [$0]
 >   summary none
->   cancel %3 releases [%16 %4]
+>   cancel %3 releases [%4 %4]
 
 fn unnamed(m: Member) -> bool:
     m.name == ""

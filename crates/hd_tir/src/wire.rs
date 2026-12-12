@@ -62,8 +62,6 @@ enum Holder {
     Extra(u32),
     /// A sub-body's parameter record (`Body::sub_params`).
     SubParams(usize),
-    /// A stable list's place word (`Body::stable_lists`).
-    StableList(usize),
     /// The place word of a `CellFlag`, the constant row its one argument
     /// names ([`crate::ir::IntrinsicOp::CellFlag`]).
     Const(usize),
@@ -111,11 +109,6 @@ fn references(b: &Body, f: &mut dyn FnMut(Reach)) -> StageResult<()> {
                 start: r.start,
                 end: bounded(b, payload, r.len)?,
             });
-        }
-    }
-    for (r, &[_, word, ..]) in b.stable_lists.iter().enumerate() {
-        if word & place::BARE_LOCAL == 0 {
-            place_refs(b, Holder::StableList(r), word, f)?;
         }
     }
     Ok(())
@@ -258,8 +251,6 @@ fn tag_ids(b: &Body, i: usize, f: &mut dyn FnMut(Reach)) -> StageResult<()> {
         | Tag::LoanEnd
         | Tag::Retain
         | Tag::Release
-        | Tag::MakeUnique
-        | Tag::IsUnique
         | Tag::FlagSet
         | Tag::FlagClear
         | Tag::Box
@@ -409,7 +400,6 @@ fn compact(b: &Body) -> StageResult<std::borrow::Cow<'_, Body>> {
             Holder::Data(i, k) => out.data[i][k] = to,
             Holder::Extra(at) => out.extra[moved(at) as usize] = to,
             Holder::SubParams(s) => out.sub_params[s].start = to,
-            Holder::StableList(r) => out.stable_lists[r][1] = to,
             Holder::Const(c) => out.consts[c].1 = u64::from(to),
         }
     }
@@ -881,7 +871,6 @@ columns! {
         exit_drops: Col<(SubId, LocalId)>,
         storage: Col<(SubId, LocalId, Storage)>,
         cancel: Col<(u32, u32)>,
-        stable_lists: Col<[u32; 5]>,
         anchors: Col<u32>,
         inlined: InlinedRows,
         forwarded_reads: Trailing<Col<(u32, u32)>>,
@@ -1354,7 +1343,6 @@ mod tests {
         body.exit_drops = vec![(SubId::from_raw(0), LocalId::from_raw(0))];
         body.storage = vec![(SubId::from_raw(0), LocalId::from_raw(0), Storage::Static)];
         body.cancel = vec![(1, 2)];
-        body.stable_lists = vec![[2, crate::ir::place::BARE_LOCAL, 0, crate::ir::NONE, 1]];
         body.forwarded_reads = vec![(2, 0)];
         body.tail_calls = vec![2];
         body.exit_tree = vec![[0, 2, crate::ir::NONE]];
@@ -1527,7 +1515,6 @@ mod tests {
         body.exit_drops = vec![(SubId::from_raw(0), LocalId::from_raw(0))];
         body.storage = vec![(SubId::from_raw(0), LocalId::from_raw(0), Storage::Cell)];
         body.cancel = vec![(1, 2)];
-        body.stable_lists = vec![[2, crate::ir::place::BARE_LOCAL, 0, crate::ir::NONE, 1]];
         body.forwarded_reads = vec![(2, 0)];
         body.anchors = vec![0, crate::ir::NONE, 2];
         body.inlined.frames = vec![[3, 2, g.raw(), 1]];
@@ -1545,8 +1532,8 @@ mod tests {
             (
                 317,
                 "2d6052b8db3c44f731cd2e034aea0e05".to_owned(),
-                559,
-                "68bdb25538425c0615008bdda2df925d".to_owned()
+                535,
+                "0512fad5bfcd29821c57abb82fdeb1b9".to_owned()
             )
         );
     }

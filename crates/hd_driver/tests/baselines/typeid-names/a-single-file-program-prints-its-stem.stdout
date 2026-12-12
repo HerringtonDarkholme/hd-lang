@@ -3,6 +3,6 @@ exit: 0
 -- stdout
 main.User
 main.User?
-List[main.User]
+std.collections.list.List[main.User]
 (main.User, i32)
-Map[string, main.User?]
+std.collections.map.Map[string, main.User?]

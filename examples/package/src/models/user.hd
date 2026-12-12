@@ -15,7 +15,7 @@ pub struct Invoice:
 
 pub fn invoice(customer: &User, tax_percent: u64) -> Invoice:
     let subtotal = 0u64
-    for line in customer.lines:
+    for line in &customer.lines:
         subtotal += u64(line.quantity) * line.unit_cents
     tax := subtotal * tax_percent / 100
     Invoice { subtotal, tax, total: subtotal + tax }

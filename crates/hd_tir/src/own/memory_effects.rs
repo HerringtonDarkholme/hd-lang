@@ -116,33 +116,16 @@ pub enum ValueSource {
 pub enum Origin {
     Private,
     Parameter(u32),
-    /// A checked loan into a buffer can change elements, never its parent's
-    /// descriptor. Its memory remains external to the current body.
-    Elements,
     #[default]
     External,
 }
 
 impl Origin {
-    /// Raw address arithmetic is not restricted to a checked element loan.
-    #[must_use]
-    pub fn raw(self) -> Self {
-        if self == Self::Elements {
-            Self::External
-        } else {
-            self
-        }
-    }
-
     #[must_use]
     pub fn writes(self) -> Writes {
         match self {
             Self::Private => Writes::default(),
             Self::Parameter(index) => Writes::parameter(index),
-            Self::Elements => Writes {
-                shapes: 0,
-                ..Writes::EXTERNAL
-            },
             Self::External => Writes::EXTERNAL,
         }
     }
@@ -361,10 +344,6 @@ mod tests {
                 shapes: 4,
                 ..external
             }
-        );
-        assert_eq!(
-            Transfer::Arguments(vec![Origin::Elements]).apply(combined),
-            external
         );
         let out = solve(&[
             Equation {

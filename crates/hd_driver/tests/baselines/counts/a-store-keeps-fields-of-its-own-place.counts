@@ -7,10 +7,10 @@
 # `replaced` stores `.batches` and releases the old one, and copies nothing.
 # `used_after` reads its old value after the store and `call_between`'s call
 # may write the place, so both keep their copies and the whole store.
-# `element` keeps its uniqueness check, as `main` shares the buffer.
+# The counted fields are shared pointers, so an `Item` copies.
 struct Item:
-    batches: List[i64]
-    depots: Map[string, i64]
+    batches: *List[i64]
+    depots: *Map[string, i64]
     r: usize
 
 struct Outer:
@@ -19,9 +19,10 @@ struct Outer:
 
 fn element(items: &mut List[Item], i: usize) -> void:
     previous := items[i]
-    items[i] = Item { ...previous, r: previous.r + 1 }
 > app/main/element
->   unique List[app.main.Item] (may be shared)
+>   retain app.main.Item [batches, depots] (stored)
+    items[i] = Item { ...previous, r: previous.r + 1 }
+>   release app.main.Item [batches, depots] (last use)
 
 fn through_reference(p: &mut Item) -> void:
     *p = Item { ...*p, r: p.r + 1 }
@@ -30,16 +31,16 @@ fn field(o: &mut Outer) -> void:
     o.item = Item { ...o.item, r: o.item.r + 1 }
 
 fn local_part() -> usize:
-    let mut o = Outer { item: Item { batches: [0], depots: { "a": 1 }, r: 0 }, tag: "t" }
+    let mut o = Outer { item: Item { batches: box([0]), depots: box({ "a": 1 }), r: 0 }, tag: "t" }
     o.item = Item { ...o.item, r: o.item.r + 1 }
     o.item.r + o.item.batches.len()
 > app/main/local_part
 >   release app.main.Outer [item.batches, item.depots, tag.0] (last use)
->   release List[i64] (last use)
 
 fn replaced(p: &mut Item) -> void:
-    *p = Item { ...*p, batches: [1] }
+    *p = Item { ...*p, batches: box([1]) }
 > app/main/replaced
+>   retain *std.collections.map.Map[string, i64] (stored)
 >   release counted reference (overwritten)
 
 fn used_after(items: &mut List[Item], i: usize) -> usize:
@@ -47,41 +48,31 @@ fn used_after(items: &mut List[Item], i: usize) -> usize:
 > app/main/used_after
 >   retain app.main.Item [batches, depots] (stored)
     items[i] = Item { ...previous, r: 1 }
->   unique List[app.main.Item] (may be shared)
->   release app.main.Item [batches, depots] (overwritten)
+>   release app.main.Item [batches, depots] (last use)
     previous.r
 
 fn grow(items: &mut List[Item], i: usize) -> usize:
-    items[i].batches = [9]
+    items[i].batches = box([9])
 > app/main/grow
->   unique List[app.main.Item] (may be shared)
->   release List[i64] (overwritten)
+>   release counted reference (overwritten)
     +7
 
 fn call_between(items: &mut List[Item], i: usize) -> void:
     items[i] = Item { ...items[i], r: grow(items, i) }
 > app/main/call_between
->   retain List[i64] (stored)
->   retain Map[string, i64] (stored)
->   unique List[app.main.Item] (may be shared)
->   release app.main.Item [batches, depots] (overwritten)
+>   retain *std.collections.list.List[i64] (stored)
+>   retain *std.collections.map.Map[string, i64] (stored)
+>   release app.main.Item [batches, depots] (last use)
 
 pub fn main() -> void $ Console:
-    let mut items = [Item { batches: [0], depots: { "a": 1 }, r: 0 }]
-    shared := items
-> app/main/main
->   retain List[app.main.Item] (second owner)
+    let mut items = [Item { batches: box([0]), depots: box({ "a": 1 }), r: 0 }]
+    shared := items.clone()
     element(&mut items, 0)
->   unique List[app.main.Item] (may be shared)
     through_reference(&mut items[0])
->   unique List[app.main.Item] (may be shared)
-    let mut o = Outer { item: Item { batches: [0], depots: { "a": 1 }, r: 0 }, tag: "t" }
+    let mut o = Outer { item: Item { batches: box([0]), depots: box({ "a": 1 }), r: 0 }, tag: "t" }
     field(&mut o)
     replaced(&mut items[0])
->   unique List[app.main.Item] (may be shared)
->   release counted reference (overwritten)
     call_between(&mut items, 0)
     println(used_after(&mut items, 0) + o.item.r + shared[0].r + local_part())
->   release List[app.main.Item] (last use)
+> app/main/main
 >   release app.main.Outer [item.batches, item.depots, tag.0] (last use)
->   release List[app.main.Item] (last use)

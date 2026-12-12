@@ -44,10 +44,10 @@ tests:
                 x * 10
             )
         let mut reverse = cursor.rev()
-        assert_equal(calls, [])
+        assert_equal(&calls, &[])
         assert_equal(reverse.next(), .Some(40))
         assert_equal(reverse.next_back(), .Some(10))
-        assert_equal(calls, [4, 1])
+        assert_equal(&calls, &[4, 1])
         assert_equal(reverse.len(), 2)
         assert_equal(reverse.collect::[List[usize]](), [30, 20])
         assert_equal(
@@ -126,18 +126,18 @@ tests:
         right := TracedCursor { front: 0, back: 0, tag: 2, log: log }
         let mut cursor = left.zip(right)
         assert_equal(cursor.next_back(), .None)
-        assert_equal(*log, [1, 2])
+        assert_equal(&*log, &[1, 2])
         assert_equal(cursor.next_back(), .None)
-        assert_equal(*log, [1, 2, 1, 2])
+        assert_equal(&*log, &[1, 2, 1, 2])
         log.clear()
         longer := TracedCursor { front: 0, back: 3, tag: 1, log: log }
         shorter := TracedCursor { front: 0, back: 2, tag: 2, log: log }
         let mut unequal = longer.zip(shorter)
         assert_equal(unequal.next_back(), .Some((1, 1)))
-        assert_equal(*log, [1, 1, 2])
+        assert_equal(&*log, &[1, 1, 2])
         log.clear()
         empty := TracedCursor { front: 0, back: 0, tag: 1, log: log }
         rest := TracedCursor { front: 0, back: 2, tag: 2, log: log }
         let mut right_longer = empty.zip(rest)
         assert_equal(right_longer.next_back(), .None)
-        assert_equal(*log, [2, 2, 1, 2])
+        assert_equal(&*log, &[2, 2, 1, 2])

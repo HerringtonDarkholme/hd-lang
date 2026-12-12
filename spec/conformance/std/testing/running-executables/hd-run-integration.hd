@@ -5,7 +5,8 @@ use std.process.Command
 use std.testing.{assert_equal, hd_run}
 
 it("prints a greeting"):
-    let out = hd_run!(*Command::new("hello").arg("--loud").stdin(""))
+    command := Command::new("hello").arg("--loud").stdin("")
+    let out = hd_run!((*command).clone())
     assert_equal(out.stdout, "hello, world\n", reason="the greeting")
     assert_equal(out.stderr, "", reason="no errors")
     assert_equal(out.status, 0, reason="a clean exit")

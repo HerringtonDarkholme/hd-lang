@@ -43,21 +43,23 @@ impl[T] Echo[T] for Echoer:
 >   %22 = Block - : ()
 >   exit sub 0 drops [$0 $1]
 >   summary none
->   cancel %13 releases [%16 %14 %16 %18]
+>   cancel %13 releases [%4 %14 %4 %18]
 
     fn read(&self, value: List[string]) -> usize:
         value.len()
 > app/main/impl[T] Echo[T] for Echoer.read
 >   local $1 value: List[string] [param read]
->   %0 = Read borrow [$1] : List[string]
->   %1 = Intrinsic ListLen [%0] : usize
->   %2 = Intrinsic ParamOwned [1:i32] : bool
->   %3 = Drop [$1] : ()
->   %4 = Block - : ()
->   %5 = If %2 [%4 -] : ()
->   %6 = Release %7 Exit local $1 #2 : ()
->   %7 = Block %1 : usize
->   summary kept [] borrows [$1]
+>   %0 = Read copy [$1 .len] : usize
+>   %1 = Break L0 %0 : never
+>   %2 = Block - : usize
+>   %3 = Scope %2 [] : usize
+>   %4 = Intrinsic ParamOwned [1:i32] : bool
+>   %5 = Drop [$1] : ()
+>   %6 = Block - : ()
+>   %7 = If %4 [%6 -] : ()
+>   %8 = Release %9 Exit local $1 #2 : ()
+>   %9 = Block %3 : usize
+>   summary kept [$1]
 
 fn cold_adapter(dynamic: *dyn Echo[List[string]]) -> (fn(List[string]) -> Suspend[List[string]]):
 > app/main/cold_adapter
@@ -87,23 +89,22 @@ fn reader_adapter(dynamic: *dyn Echo[List[string]]) -> (fn(List[string]) -> usiz
 > app/main/reader_adapter
 >   local $0 dynamic: *dyn Echo[List[string]] [param read captured]
 >   local $1 value: List[string] [param read]
->   %1 = Retain %15 Entry local $0 #0 : ()
+>   %1 = Retain %14 Entry local $0 #0 : ()
     fn(value: List[string]) -> usize: dynamic.read(value)
->   %0 = Retain %11 Entry captures #0 : ()
->   %2 = Retain %11 Entry local $1 #0 : ()
+>   %0 = Retain %10 Entry captures #0 : ()
+>   %2 = Retain %10 Entry local $1 #0 : ()
 >   %3 = Read borrow [*$0] : Echo[List[string]]
 >   %4 = LoanBegin %3 #0 : ()
 >   %5 = Read move [$1] : List[string]
 >   %6 = Intrinsic Empty [] : ()
 >   %7 = Call app/main/Echo.read for Echo[List[string]] [List[string]] via TraitValue (%3, %5) : usize
 >   %8 = LoanClose %4 : ()
->   %9 = Drop [%5] : ()
->   %10 = Drop [$0] : ()
->   %11 = Block %7 : usize
->   %12 = Closure #1 : fn(List[string]) -> usize
->   %13 = Retain %12 Operation captures #0 : ()
->   %14 = Drop [$0] : ()
->   %15 = Block %12 : fn(List[string]) -> usize
+>   %9 = Drop [$0] : ()
+>   %10 = Block %7 : usize
+>   %11 = Closure #1 : fn(List[string]) -> usize
+>   %12 = Retain %11 Operation captures #0 : ()
+>   %13 = Drop [$0] : ()
+>   %14 = Block %11 : fn(List[string]) -> usize
 >   exit sub 0 drops [$0]
 >   exit sub 1 drops [$0 $1]
 >   summary kept [$0] writes

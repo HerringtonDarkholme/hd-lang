@@ -507,7 +507,7 @@ pub(crate) fn boxes(b: &Body, topo: &Topology, edits: &mut splice::Tables) {
     let uses = |f: &mut dyn FnMut(usize, usize)| {
         for i in 0..b.len() {
             match b.tags[i] {
-                Tag::Read | Tag::Store | Tag::Ref | Tag::IsUnique | Tag::LoanEnd => {
+                Tag::Read | Tag::Store | Tag::Ref | Tag::LoanEnd => {
                     if let Some(l) = b.view(b.data[i][0]).local() {
                         f(i, l as usize);
                     }

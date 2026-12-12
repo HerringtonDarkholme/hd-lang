@@ -2,9 +2,9 @@
 (module
   (import "fixture" "retain" (func $retain (param i32)))
   (import "fixture" "split_searcher" (func $split_searcher (param i32 i32) (result i32 i32 i32 i64 i32 i32 i32)))
-  (import "fixture" "impl[T] FromIterator[T] for List[T].from_iter[Pair, std.iter.MapIter[std.text.Split, string, Pair, count#closure1]]" (func $"impl[T] FromIterator[T] for List[T].from_iter[Pair, std.iter.MapIter[std.text.Split, string, Pair, count#closure1]]" (param i32 i32 i32 i32 i32 i64 i32 i32 i32 i32 i32 i32) (result i32)))
-  (import "fixture" "rt:release_ref'1" (func $rt:release_ref'1 (param i32)))
-  (import "fixture" "rt:release_ref'2" (func $rt:release_ref'2 (param i32)))
+  (import "fixture" "impl[T] FromIterator[T] for List[T].from_iter[Pair, std.iter.MapIter[std.text.Split, string, Pair, count#closure1]]" (func $"impl[T] FromIterator[T] for List[T].from_iter[Pair, std.iter.MapIter[std.text.Split, string, Pair, count#closure1]]" (param i32 i32 i32 i32 i32 i64 i32 i32 i32 i32 i32 i32) (result i32 i32 i32)))
+  (import "fixture" "rt:release_spilled" (func $rt:release_spilled (param i32 i32 i32)))
+  (import "fixture" "release_value[Pair]" (func $"release_value[Pair]" (param i32 i32 i32 i32)))
   (import "fixture" "heap" (memory $heap 129))
   (func $count#1 (param $env i32) (param $s.0 i32) (param $s.1 i32) (param $ctx i32) (result i32 i32 i32 i32)
     ;; 12 |     pairs := text.split(",").map(fn(s): Pair { name: s, note: s }).collect::[List[Pair]]()
@@ -23,76 +23,51 @@
     local.get $s.0
     local.get $s.1
   )
-  (func $count (param $text.0 i32) (param $text.1 i32) (result i32) (local $t0 i32)
+  (func $count (param $text.0 i32) (param $text.1 i32) (result i32)
     ;; 12 |     pairs := text.split(",").map(fn(s): Pair { name: s, note: s }).collect::[List[Pair]]()
     local.get $text.0
     local.get $text.1
-    i32.const 528 ;; &","
+    i32.const 517 ;; &","
     i32.const 1
     call $split_searcher
     i32.const 0
     i32.const 0
-    i32.const 3
+    i32.const 1
     call $"impl[T] FromIterator[T] for List[T].from_iter[Pair, std.iter.MapIter[std.text.Split, string, Pair, count#closure1]]"
     local.tee $text.0
+    call $rt:release_spilled
     ;; 13 |     pairs.len()
-    i32.load $heap offset=4
-    ;; 12 |     pairs := text.split(",").map(fn(s): Pair { name: s, note: s }).collect::[List[Pair]]()
-    block
-      local.get $text.0
-      i32.eqz
-      br_if 0
-      local.get $text.0
-      i32.const 8
-      i32.sub
-      local.tee $text.1
-      i32.load $heap
-      local.tee $t0
-      i32.const 1
-      i32.gt_u
-      if
-        local.get $text.1
-        local.get $t0
-        i32.const 1
-        i32.sub
-        i32.store $heap
-      else
-        local.get $t0
-        if
-          local.get $text.0
-          call $rt:release_ref'1
-        end
-      end
-    end
+    local.get $text.0
   )
-  (func $rt:drop_elems (param $t0 i32) (local $t1 i32)
-    ;; (no span)
-    local.get $t0
-    i32.load $heap offset=4
-    local.set $t1
-    local.get $t0
-    i32.const 16
-    i32.add
-    local.set $t0
+  (func $"impl[T] Drop for List[T].drop[Pair]" (param $t1 i32) (local $t0 i32) (local $t2 i32)
     block
       loop
+    ;; (no span)
+        local.get $t0
         local.get $t1
+        i32.load $heap offset=8
+        i32.lt_u
         i32.eqz
         br_if 1
-        local.get $t0
+        local.get $t1
         i32.load $heap
-        call $rt:release_ref'2
-        local.get $t0
-        i32.load $heap offset=8
-        call $rt:release_ref'2
         local.get $t0
         i32.const 16
+        i32.mul
+        i32.add
+        local.tee $t2
+        i32.load $heap
+        local.get $t2
+        i32.load $heap offset=4
+        local.get $t2
+        i32.load $heap offset=8
+        local.get $t2
+        i32.load $heap offset=12
+        call $"release_value[Pair]"
+        local.get $t0
+        i32.const 1
         i32.add
         local.set $t0
-        local.get $t1
-        i32.const 1
-        i32.sub
-        local.set $t1
         br 0
       end
     end

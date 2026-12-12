@@ -405,7 +405,7 @@ pub struct Cursor:
 ```
 
 The `Read` source and `Write` sink over bytes in memory: each `read!` returns the next bytes, at most `max`, then an empty list; each `write!` writes at the position.
-See [std-io.cursor.decl](spec/std/io.md#r-std-io.cursor.decl).
+See [std-io.cursor.decl](spec/std/io.md#r-std-io.cursor.decl) and [std-io.cursor.clone](spec/std/io.md#r-std-io.cursor.clone).
 
 <a id="Cursor.new"></a>
 ### `Cursor.new`

@@ -14,7 +14,7 @@ fn update[T](base: Record[T], name: string) -> Record[T]:
 fn counted(base: Record[List[string]], name: string) -> Record[List[string]]:
     update(base, name)
 > app/main/counted
->   release app.main.Record[List[string]] [kept, name.0] (last use)
+>   release string (last use)
 
 fn scalar(base: Record[i32], name: string) -> Record[i32]:
     update(base, name)

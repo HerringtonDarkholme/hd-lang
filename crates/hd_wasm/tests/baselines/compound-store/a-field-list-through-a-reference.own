@@ -13,21 +13,35 @@ struct Tape:
 >   %0 = Block 0:usize : usize
     cells: List[i32] = [0]
 > app/main/Tape.cells
->   %0 = NewList - [0:i32] : List[i32]
->   %1 = Block %0 : List[i32]
+>   local $0 $ref: List[i32] [read assigned captured captured-assigned]
+>   %0 = Call std/iter/FromListLiteral.literal_with_capacity for List[i32] [i32] via Impl (1:usize) : List[i32]
+>   %1 = Box #0 #0 : ()
+>   %2 = Store [$0] %0 : ()
+>   %3 = FlagSet [$0] #1 : ()
+>   %4 = Ref mut local frame [$0] : &mut List[i32]
+>   %5 = Call std/iter/FromListLiteral.literal_push for List[i32] [i32] via Impl (%4, 0:i32) : ()
+>   %6 = LoanEnd [%4] : ()
+>   %7 = FlagClear [$0] #1 : ()
+>   %8 = Read move [$0] : List[i32]
+>   %9 = Intrinsic Empty [] : ()
+>   %10 = Block %8 : List[i32]
+>   storage sub 0: $0 slot
 
 fn add(tape: &mut Tape, amount: i32) -> void:
     tape.cells[tape.position] += amount
 > app/main/add
 >   local $0 tape: &mut Tape [param read]
 >   local $1 amount: i32 [param read]
->   %0 = Read copy [*$0 .position] : usize
->   %1 = IsUnique [*$0 .cells] : ()
->   %2 = Read copy [*$0 .cells [%0]] : i32
->   %3 = Read copy [$1] : i32
->   %4 = Prim Add [%2 %3] : i32
->   %5 = Store [*$0 .cells [%0]] %4 : ()
->   %6 = Block - : ()
+>   %0 = Ref mut local [*$0 .cells] : &mut List[i32]
+>   %1 = Read copy [*$0 .position] : usize
+>   %2 = Read copy [$1] : i32
+>   %3 = Call std/ops/IndexMut.index_mut for List[i32] [usize] via Impl (%0, %1) : &mut i32
+>   %4 = LoanEnd [%0] : ()
+>   %5 = Read copy [*%3] : i32
+>   %6 = Prim Add [%5 %2] : i32
+>   %7 = Store [*%3] %6 : ()
+>   %8 = Drop [%3] : ()
+>   %9 = Block - : ()
 
 pub fn main() -> void $ Console:
     let mut tape = Tape {}
@@ -38,15 +52,19 @@ pub fn main() -> void $ Console:
 >   %2 = NewStruct [%0 %1] : Tape
 >   %3 = Box #0 #0 : ()
 >   %4 = Store [$0] %2 : ()
->   %11 = Block - : ()
+>   %15 = Block - : ()
     add(&mut tape, 3)
 >   %5 = Ref mut local frame [$0] : &mut Tape
 >   %6 = Call app/main/add[] (%5, 3:i32) : ()
 >   %7 = LoanEnd [%5] : ()
     println(tape.cells[0])
->   %8 = Read copy [$0 .cells [0:usize]] : i32
->   %9 = Drop [$0] : ()
->   %10 = Call std/console/println[i32] (%8) : ()
+>   %8 = Ref local frame [$0 .cells] : &List[i32]
+>   %9 = Call std/ops/Index.index for List[i32] [usize] via Impl (%8, 0:usize) : &i32
+>   %10 = LoanEnd [%8] : ()
+>   %11 = Read copy [*%9] : i32
+>   %12 = Drop [%9] : ()
+>   %13 = Call std/console/println[i32] (%11) : ()
+>   %14 = Drop [$0] : ()
 >   storage sub 0: $0 slot
 == @build: release
 # @dump: own wat
@@ -62,47 +80,66 @@ struct Tape:
 >   %0 = Block 0:usize : usize
 >   summary kept []
     cells: List[i32] = [0]
+> app/main/Tape.cells
+>   local $0 $ref: List[i32] [read assigned captured captured-assigned]
+>   local $1 capacity: usize [read]
+>   %0 = Store [$1] 1:usize : ()
+>   %1 = Read copy [$1] : usize
+>   %2 = Call std/collections.list/impl[T] List[T].with_capacity[i32] (%1) : List[i32]
+>   %3 = Break L0 %2 : never
+>   %4 = Block - : List[i32]
+>   %5 = Scope %4 [] : List[i32]
+>   %6 = Box #0 #0 : ()
+>   %7 = Store [$0] %5 : ()
+>   %8 = FlagSet [$0] #2 : ()
+>   %9 = Ref mut local frame [$0] : &mut List[i32]
+>   %10 = Call std/iter/FromListLiteral.literal_push for List[i32] [i32] via Impl (%9, 0:i32) : ()
+>   %11 = LoanEnd [%9] : ()
+>   %12 = FlagClear [$0] #2 : ()
+>   %13 = Read move [$0] : List[i32]
+>   %14 = Intrinsic Empty [] : ()
+>   %15 = Block %13 : List[i32]
+>   storage sub 0: $0 slot
+>   summary kept [] writes
 
 fn add(tape: &mut Tape, amount: i32) -> void:
     tape.cells[tape.position] += amount
 > app/main/add
 >   local $0 tape: &mut Tape [param read]
 >   local $1 amount: i32 [param read]
->   %0 = Read copy [*$0 .position] : usize
->   %1 = IsUnique [*$0 .cells] : ()
->   %2 = Read copy [*$0 .cells [%0]] : i32
->   %3 = Read copy [$1] : i32
->   %4 = Prim Add [%2 %3] : i32
->   %5 = Store [*$0 .cells [%0]] %4 : ()
->   %6 = Block - : ()
+>   %0 = Ref mut local [*$0 .cells] : &mut List[i32]
+>   %1 = Read copy [*$0 .position] : usize
+>   %2 = Read copy [$1] : i32
+>   %3 = Call std/ops/IndexMut.index_mut for List[i32] [usize] via Impl (%0, %1) : &mut i32
+>   %4 = LoanEnd [%0] : ()
+>   %5 = Read copy [*%3] : i32
+>   %6 = Prim Add [%5 %2] : i32
+>   %7 = Store [*%3] %6 : ()
+>   %8 = Drop [%3] : ()
+>   %9 = Block - : ()
 >   summary kept [] writes
 
 pub fn main() -> void $ Console:
     let mut tape = Tape {}
 > app/main/main
->   local $0 tape: Tape [read assigned mutated]
->   local $2 amount: i32 [read]
+>   local $0 tape: Tape [read assigned captured captured-assigned]
 >   %0 = DefaultCall [app/main/Tape.position []] [] : usize
->   %1 = NewList - [0:i32] : List[i32]
->   %2 = Break L1 %1 : never
->   %3 = Block - : List[i32]
->   %4 = Scope %3 [] : List[i32]
->   %5 = NewStruct [%0 %4] : Tape
->   %6 = Store [$0] %5 : ()
->   %20 = Block - : ()
-    add(&mut tape, 3)
->   %7 = Store [$2] 3:i32 : ()
->   %8 = Read copy [$0 .position] : usize
->   %9 = IsUnique [$0 .cells] : ()
->   %10 = Read copy [$0 .cells [%8]] : i32
->   %11 = Read copy [$2] : i32
->   %12 = Prim Add [%10 %11] : i32
->   %13 = Store [$0 .cells [%8]] %12 : ()
->   %14 = Break L0 - : never
+>   %1 = DefaultCall [app/main/Tape.cells []] [] : List[i32]
+>   %2 = NewStruct [%0 %1] : Tape
+>   %3 = Box #0 #0 : ()
+>   %4 = Store [$0] %2 : ()
 >   %15 = Block - : ()
->   %16 = Scope %15 [] : ()
+    add(&mut tape, 3)
+>   %5 = Ref mut local frame [$0] : &mut Tape
+>   %6 = Call app/main/add[] (%5, 3:i32) : ()
+>   %7 = LoanEnd [%5] : ()
     println(tape.cells[0])
->   %17 = Read copy [$0 .cells [0:usize]] : i32
->   %18 = Drop [$0] : ()
->   %19 = Call std/console/println[i32] (%17) tail : ()
+>   %8 = Ref local frame [$0 .cells] : &List[i32]
+>   %9 = Call std/ops/Index.index for List[i32] [usize] via Impl (%8, 0:usize) : &i32
+>   %10 = LoanEnd [%8] : ()
+>   %11 = Read copy [*%9] : i32
+>   %12 = Drop [%9] : ()
+>   %13 = Call std/console/println[i32] (%11) : ()
+>   %14 = Drop [$0] : ()
+>   storage sub 0: $0 slot
 >   summary kept [] writes

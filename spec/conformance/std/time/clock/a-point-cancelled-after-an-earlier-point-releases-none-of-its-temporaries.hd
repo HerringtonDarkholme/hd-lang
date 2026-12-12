@@ -25,5 +25,5 @@ pub fn main!() -> void $ Console + Clock:
     result := apply!(timeout(ms(20))):
         let done: Result[usize, TimedOut] = .Ok(guarded!(trace, "word"))
         done
-    for line in trace.lines:
+    for line in &*trace.lines:
         println(line)

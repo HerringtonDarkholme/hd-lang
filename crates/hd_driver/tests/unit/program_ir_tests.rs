@@ -380,8 +380,6 @@ fn malformed_program_members_and_places_do_not_become_ownership_facts() {
     members.push(u32::try_from(body.len() + 7).expect("invalid member"));
     missing_member.data[root][0] = record(&mut missing_member, &members);
     assert!(!hd_tir::ir::verify_checked(&missing_member).is_empty());
-    let facts = hd_tir::own::ElementChecks::new(&missing_member);
-    assert!(!facts.repeats_bounds(body.len() + 7));
 
     let reference = body
         .tags

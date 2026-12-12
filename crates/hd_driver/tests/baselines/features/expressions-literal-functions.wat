@@ -5,18 +5,26 @@
   (import "fixture" "impl StringBuilder.value_at" (func $"impl StringBuilder.value_at" (param i32 i32) (result i32)))
   (import "fixture" "impl StringBuilder.room_text" (func $"impl StringBuilder.room_text" (param i32 i32 i32 i32)))
   (import "fixture" "impl StringBuilder.room_signed" (func $"impl StringBuilder.room_signed" (param i32 i32 i64 i32)))
-  (import "fixture" "rt:list_buf'1" (func $rt:list_buf'1 (param i32) (result i32)))
-  (import "fixture" "release_value[std.ops.Template[string]]" (func $"release_value[std.ops.Template[string]]" (param i32 i32)))
-  (import "fixture" "rt:list_buf'2" (func $rt:list_buf'2 (param i32) (result i32)))
+  (import "fixture" "rt:release_spilled" (func $rt:release_spilled (param i32 i32 i32 i32 i32 i32)))
+  (import "fixture" "rt:panic" (func $rt:panic))
+  (import "fixture" "impl[T] List[T].with_capacity[i64]" (func $"impl[T] List[T].with_capacity[i64]" (param i32) (result i32 i32 i32)))
+  (import "fixture" "impl[T] FromListLiteral[T] for List[T].literal_push[string]" (func $"impl[T] FromListLiteral[T] for List[T].literal_push[string]" (param i32 i32 i32)))
+  (import "fixture" "impl[T] FromListLiteral[T] for List[T].literal_push[i64]" (func $"impl[T] FromListLiteral[T] for List[T].literal_push[i64]" (param i32 i64)))
   (import "fixture" "signed_magnitude" (func $signed_magnitude (param i64) (result i64)))
   (import "fixture" "unsigned_width" (func $unsigned_width (param i64) (result i32)))
   (import "fixture" "rt:str" (func $rt:str (param i32) (result i32)))
   (import "fixture" "write_signed_sized" (func $write_signed_sized (param i64 i32 i32)))
-  (import "fixture" "heap" (memory $heap 1))
-  (func $sql (param $t.raw_parts i32) (param $t.values i32) (result i32 i32)
+  (import "fixture" "stack" (global $stack (mut i32)))
+  (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
+  (import "fixture" "heap" (memory $heap 129))
+  (func $sql (param $t.raw_parts.buffer.ptr i32) (param $t.raw_parts.buffer.capacity i32) (param $t.raw_parts.len i32) (param $t.values.buffer.ptr i32) (param $t.values.buffer.capacity i32) (param $t.values.len i32) (result i32 i32 i32 i32 i32 i32)
     ;; 22 |     Query { text: t.raw_parts, params: t.values }
-    local.get $t.raw_parts
-    local.get $t.values
+    local.get $t.raw_parts.buffer.ptr
+    local.get $t.raw_parts.buffer.capacity
+    local.get $t.raw_parts.len
+    local.get $t.values.buffer.ptr
+    local.get $t.values.buffer.capacity
+    local.get $t.values.len
   )
   (func $suffixed (result i32 i32) (local $t0 i32) (local $t2 i32) (local $t1 i32) (local $t3 i32)
     ;; 29 |     12lbl
@@ -33,7 +41,7 @@
     call $"impl StringBuilder.value_at"
     local.tee $t3
     i32.const 0
-    i32.const 326 ;; &"#"
+    i32.const 438 ;; &"#"
     i32.const 1
     call $"impl StringBuilder.room_text"
     local.get $t3
@@ -44,90 +52,296 @@
     local.get $t2
     local.get $t1
   )
-  (func $tag (param $t.raw_parts i32) (param $t.values i32) (result i32)
+  (func $tag (param $t.raw_parts.buffer.ptr i32) (param $t.raw_parts.buffer.capacity i32) (param $t.raw_parts.len i32) (param $t.values.buffer.ptr i32) (param $t.values.buffer.capacity i32) (param $t.values.len i32) (result i32)
     ;; 26 |     t.raw_parts.len() + t.values.len()
-    local.get $t.raw_parts
-    i32.load $heap offset=4
-    local.get $t.values
-    i32.load $heap offset=4
+    local.get $t.raw_parts.len
+    local.get $t.values.len
     i32.add
+    local.get $t.raw_parts.buffer.ptr
+    local.get $t.raw_parts.buffer.capacity
+    local.get $t.raw_parts.len
+    local.get $t.values.buffer.ptr
+    local.get $t.values.buffer.capacity
+    local.get $t.values.len
+    call $rt:release_spilled
   )
-  (func $tagged (param $s.0 i32) (param $s.1 i32) (result i32) (local $t.raw_parts i32) (local $t.values i32)
+  (func $tagged (param $s.0 i32) (param $s.1 i32) (result i32) (local $t1 i32) (local $t.raw_parts.len i32) (local $t.values.len i32) (local $t0 i32)
     ;; 35 |     tag"<$s>"
-    i32.const 2
-    call $rt:list_buf'1
-    local.tee $t.raw_parts
-    i32.const 2
-    i32.store $heap offset=4
-    local.get $t.raw_parts
-    local.tee $t.values
-    i32.const 327 ;; &"<"
-    i32.store $heap offset=16
-    local.get $t.values
-    i32.const 1
-    i32.store $heap offset=20
-    local.get $t.values
-    i32.const 8
-    i32.add
-    local.tee $t.values
-    i32.const 328 ;; &">"
-    i32.store $heap offset=16
-    local.get $t.values
-    i32.const 1
-    i32.store $heap offset=20
-    i32.const 1
-    call $rt:list_buf'1
-    local.tee $t.values
-    i32.const 1
-    i32.store $heap offset=4
-    local.get $t.values
-    local.get $s.0
-    i32.store $heap offset=16
-    local.get $t.values
-    local.get $s.1
-    i32.store $heap offset=20
-    local.get $t.raw_parts
-    i32.load $heap offset=4
-    local.get $t.values
-    i32.load $heap offset=4
-    i32.add
-    local.get $t.raw_parts
-    local.get $t.values
-    call $"release_value[std.ops.Template[string]]"
-  )
-  (func $prefixed (param $id i64) (result i32 i32) (local $t0 i32) (local $t1 i32)
-    ;; 32 |     sql"select * from users where id = $id"
-    i32.const 2
-    call $rt:list_buf'1
+    global.get $stack
+    global.get $stack_limit
+    i32.sub
+    i32.const 80
+    i32.lt_u
+    if
+      call $rt:panic
+      unreachable
+    end
+    global.get $stack
+    i32.const 80
+    i32.sub
     local.tee $t0
+    global.set $stack
     i32.const 2
-    i32.store $heap offset=4
+    call $"impl[T] List[T].with_capacity[i64]"
+    local.set $t.values.len
+    local.set $t.raw_parts.len
+    local.set $t1
     local.get $t0
-    local.tee $t1
-    i32.const 329 ;; &"select * from users where id = "
+    i64.const 0
+    i64.store $heap
+    local.get $t0
+    local.get $t1
+    i32.store $heap offset=8
+    local.get $t0
+    local.get $t.raw_parts.len
+    i32.store $heap offset=12
+    local.get $t0
+    local.get $t.values.len
     i32.store $heap offset=16
-    local.get $t1
-    i32.const 31
+    local.get $t0
+    i32.const 1
     i32.store $heap offset=20
-    local.get $t1
+    local.get $t0
+    i32.const 1
+    i32.store $heap offset=24
+    local.get $t0
+    i32.const 1
+    i32.store $heap offset=28
+    local.get $t0
+    i32.const 1
+    i32.store $heap offset=32
+    local.get $t0
+    i32.const 1
+    i32.store $heap offset=36
+    local.get $t0
     i32.const 8
     i32.add
-    local.tee $t1
-    i32.const 16 ;; &""
-    i32.store $heap offset=16
-    local.get $t1
+    i32.const 439 ;; &"<"
+    i32.const 1
+    call $"impl[T] FromListLiteral[T] for List[T].literal_push[string]"
+    local.get $t0
+    i32.const 8
+    i32.add
+    i32.const 440 ;; &">"
+    i32.const 1
+    call $"impl[T] FromListLiteral[T] for List[T].literal_push[string]"
+    local.get $t0
+    i32.load $heap offset=8
+    local.get $t0
+    i32.load $heap offset=12
+    local.get $t0
+    i32.load $heap offset=16
+    local.get $t0
     i32.const 0
-    i32.store $heap offset=20
+    i32.store $heap offset=8
+    local.get $t0
+    i32.const 0
+    i32.store $heap offset=12
+    local.get $t0
+    i32.const 0
+    i32.store $heap offset=16
     i32.const 1
-    call $rt:list_buf'2
-    local.tee $t1
-    i32.const 1
-    i32.store $heap offset=4
-    local.get $t1
-    local.get $id
-    i64.store $heap offset=16
+    call $"impl[T] List[T].with_capacity[i64]"
+    local.set $t.values.len
+    local.set $t.raw_parts.len
+    local.set $t1
+    local.get $t0
+    i64.const 0
+    i64.store $heap offset=40
     local.get $t0
     local.get $t1
+    i32.store $heap offset=48
+    local.get $t0
+    local.get $t.raw_parts.len
+    i32.store $heap offset=52
+    local.get $t0
+    local.get $t.values.len
+    i32.store $heap offset=56
+    local.get $t0
+    i32.const 1
+    i32.store $heap offset=60
+    local.get $t0
+    i32.const 1
+    i32.store $heap offset=64
+    local.get $t0
+    i32.const 1
+    i32.store $heap offset=68
+    local.get $t0
+    i32.const 1
+    i32.store $heap offset=72
+    local.get $t0
+    i32.const 1
+    i32.store $heap offset=76
+    local.get $t0
+    i32.const 48
+    i32.add
+    local.get $s.0
+    local.get $s.1
+    call $"impl[T] FromListLiteral[T] for List[T].literal_push[string]"
+    local.get $t0
+    i32.load $heap offset=48
+    local.set $s.0
+    local.get $t0
+    i32.load $heap offset=52
+    local.set $s.1
+    local.get $t0
+    i32.load $heap offset=56
+    local.get $t0
+    i32.const 0
+    i32.store $heap offset=48
+    local.get $t0
+    i32.const 0
+    i32.store $heap offset=52
+    local.get $t0
+    i32.const 0
+    i32.store $heap offset=56
+    local.set $t.values.len
+    local.tee $t.raw_parts.len
+    local.get $t.values.len
+    i32.add
+    local.set $t1
+    local.get $t.raw_parts.len
+    local.get $s.0
+    local.get $s.1
+    local.get $t.values.len
+    call $rt:release_spilled
+    local.get $t1
+    local.get $t0
+    i32.const 80
+    i32.add
+    global.set $stack
+  )
+  (func $prefixed (param $id i64) (result i32 i32 i32 i32 i32 i32) (local $t3 i32) (local $t2 i32) (local $t1 i32) (local $t0 i32)
+    ;; 32 |     sql"select * from users where id = $id"
+    global.get $stack
+    global.get $stack_limit
+    i32.sub
+    i32.const 80
+    i32.lt_u
+    if
+      call $rt:panic
+      unreachable
+    end
+    global.get $stack
+    i32.const 80
+    i32.sub
+    local.tee $t0
+    global.set $stack
+    i32.const 2
+    call $"impl[T] List[T].with_capacity[i64]"
+    local.set $t1
+    local.set $t2
+    local.set $t3
+    local.get $t0
+    i64.const 0
+    i64.store $heap
+    local.get $t0
+    local.get $t3
+    i32.store $heap offset=8
+    local.get $t0
+    local.get $t2
+    i32.store $heap offset=12
+    local.get $t0
+    local.get $t1
+    i32.store $heap offset=16
+    local.get $t0
+    i32.const 1
+    i32.store $heap offset=20
+    local.get $t0
+    i32.const 1
+    i32.store $heap offset=24
+    local.get $t0
+    i32.const 1
+    i32.store $heap offset=28
+    local.get $t0
+    i32.const 1
+    i32.store $heap offset=32
+    local.get $t0
+    i32.const 1
+    i32.store $heap offset=36
+    local.get $t0
+    i32.const 8
+    i32.add
+    i32.const 441 ;; &"select * from users where id = "
+    i32.const 31
+    call $"impl[T] FromListLiteral[T] for List[T].literal_push[string]"
+    local.get $t0
+    i32.const 8
+    i32.add
+    i32.const 16 ;; &""
+    i32.const 0
+    call $"impl[T] FromListLiteral[T] for List[T].literal_push[string]"
+    local.get $t0
+    i32.load $heap offset=8
+    local.get $t0
+    i32.load $heap offset=12
+    local.get $t0
+    i32.load $heap offset=16
+    local.get $t0
+    i32.const 0
+    i32.store $heap offset=8
+    local.get $t0
+    i32.const 0
+    i32.store $heap offset=12
+    local.get $t0
+    i32.const 0
+    i32.store $heap offset=16
+    i32.const 1
+    call $"impl[T] List[T].with_capacity[i64]"
+    local.set $t1
+    local.set $t2
+    local.set $t3
+    local.get $t0
+    i64.const 0
+    i64.store $heap offset=40
+    local.get $t0
+    local.get $t3
+    i32.store $heap offset=48
+    local.get $t0
+    local.get $t2
+    i32.store $heap offset=52
+    local.get $t0
+    local.get $t1
+    i32.store $heap offset=56
+    local.get $t0
+    i32.const 1
+    i32.store $heap offset=60
+    local.get $t0
+    i32.const 1
+    i32.store $heap offset=64
+    local.get $t0
+    i32.const 1
+    i32.store $heap offset=68
+    local.get $t0
+    i32.const 1
+    i32.store $heap offset=72
+    local.get $t0
+    i32.const 1
+    i32.store $heap offset=76
+    local.get $t0
+    i32.const 48
+    i32.add
+    local.get $id
+    call $"impl[T] FromListLiteral[T] for List[T].literal_push[i64]"
+    local.get $t0
+    i32.load $heap offset=48
+    local.get $t0
+    i32.load $heap offset=52
+    local.get $t0
+    i32.load $heap offset=56
+    local.get $t0
+    i32.const 0
+    i32.store $heap offset=48
+    local.get $t0
+    i32.const 0
+    i32.store $heap offset=52
+    local.get $t0
+    i32.const 0
+    i32.store $heap offset=56
+    local.get $t0
+    i32.const 80
+    i32.add
+    global.set $stack
   )
   (func $lbl (param $n i64) (result i32 i32) (local $t0 i32) (local $value i64) (local $t1 i32) (local $t2 i32)
     ;; 18 |     Label { text: "#${n}" }

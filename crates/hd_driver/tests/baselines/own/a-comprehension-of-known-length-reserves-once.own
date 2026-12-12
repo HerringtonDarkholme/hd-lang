@@ -7,85 +7,114 @@ fn fill(n: usize) -> List[bool]:
     [for _ in 0..n => true]
 > app/main/fill
 >   local $0 n: usize [param read]
->   local $1 $acc: List[bool] [assigned]
+>   local $1 $ref: List[bool] [read assigned captured captured-assigned]
 >   local $2 $cur: usize [assigned]
 >   local $3 $end: usize [assigned]
 >   local $4 $incl: bool [assigned]
->   local $5 $rounds: usize [assigned]
->   %0 = NewList - [] : List[bool]
->   %1 = Store [$1] %0 : ()
->   %2 = Read copy [$0] : usize
->   %3 = NewStruct [0:usize %2 0:bool] : Range[usize]
->   %4 = Read copy [%3 .start] : usize
->   %5 = Store [$2] %4 : ()
->   %6 = Read copy [%3 .end] : usize
->   %7 = Store [$3] %6 : ()
->   %8 = Read copy [%3 .inclusive] : bool
->   %9 = Store [$4] %8 : ()
->   %10 = Read copy [$3] : usize
->   %11 = Store [$5] %10 : ()
->   %12 = Read copy [$5] : usize
->   %13 = IsUnique fresh [$1] : ()
->   %14 = Read borrow [$1] : List[bool]
->   %15 = Intrinsic ListReserve [%14 %12] : ()
->   %16 = Read copy [$5] : usize
->   %17 = IsUnique fresh [$1] : ()
->   %18 = Read borrow [$1] : List[bool]
->   %19 = Intrinsic ListFill [%18 1:bool %16] : ()
->   %20 = Read move [$1] : List[bool]
->   %21 = Intrinsic Empty [] : ()
->   %22 = Block %20 : List[bool]
+>   local $5 $temporary_owner: bool [read assigned]
+>   %0 = Call std/iter/FromListLiteral.literal_with_capacity for List[bool] [bool] via Impl (0:usize) : List[bool]
+>   %1 = Box #1 #0 : ()
+>   %2 = Store [$1] %0 : ()
+>   %3 = FlagSet [$1] #5 : ()
+>   %4 = Read copy [$0] : usize
+>   %5 = NewStruct [0:usize %4 0:bool] : Range[usize]
+>   %6 = Read copy [%5 .start] : usize
+>   %7 = Store [$2] %6 : ()
+>   %8 = Read copy [%5 .end] : usize
+>   %9 = Store [$3] %8 : ()
+>   %10 = Read copy [%5 .inclusive] : bool
+>   %11 = Store [$4] %10 : ()
+>   %12 = Read copy [$3] : usize
+>   %13 = Call std/iter/FromListLiteral.literal_with_capacity for List[bool] [bool] via Impl (%12) : List[bool]
+>   %14 = Read copy [$5] : bool
+>   %15 = Intrinsic CellFlag [2147483649:i32] : bool
+>   %16 = Drop [$1] : ()
+>   %17 = Intrinsic CellFlag [223:i32] : bool
+>   %18 = Drop [$1 .buffer] : ()
+>   %19 = Intrinsic CellFlag [229:i32] : bool
+>   %20 = Drop [$1 .buffer .ptr] : ()
+>   %21 = Block - : ()
+>   %22 = If %19 [%21 -] : ()
+>   %23 = Intrinsic CellFlag [241:i32] : bool
+>   %24 = Drop [$1 .buffer .capacity] : ()
+>   %25 = Block - : ()
+>   %26 = If %23 [%25 -] : ()
+>   %27 = Block - : ()
+>   %28 = Block - : ()
+>   %29 = If %17 [%27 %28] : ()
+>   %30 = Intrinsic CellFlag [263:i32] : bool
+>   %31 = Drop [$1 .len] : ()
+>   %32 = Block - : ()
+>   %33 = If %30 [%32 -] : ()
+>   %34 = Block - : ()
+>   %35 = Block - : ()
+>   %36 = If %15 [%34 %35] : ()
+>   %37 = Block - : ()
+>   %38 = If %14 [%37 -] : ()
+>   %39 = Store [$1] %13 : ()
+>   %40 = FlagSet [$1] #5 : ()
+>   %41 = Read copy [$2] : usize
+>   %42 = Read copy [$3] : usize
+>   %43 = Prim Lt [%41 %42] : bool
+>   %44 = Read copy [$2] : usize
+>   %45 = Read copy [$2] : usize
+>   %46 = Prim Add [%45 1:usize] : usize
+>   %47 = Store [$2] %46 : ()
+>   %48 = Ref mut local frame [$1] : &mut List[bool]
+>   %49 = Call std/iter/FromListLiteral.literal_push for List[bool] [bool] via Impl (%48, 1:bool) : ()
+>   %50 = LoanEnd [%48] : ()
+>   %51 = Block - : ()
+>   %52 = Break L0 - : never
+>   %53 = Block - : ()
+>   %54 = If %43 [%51 %53] : ()
+>   %55 = Block - : ()
+>   %56 = Loop %55 - : ()
+>   %57 = FlagClear [$1] #5 : ()
+>   %58 = Read move [$1] : List[bool]
+>   %59 = Intrinsic Empty [] : ()
+>   %60 = Block %58 : List[bool]
+>   storage sub 0: $1 slot
 
 fn doubled(xs: List[i32]) -> List[i32]:
     [for x in xs => x * 2]
 > app/main/doubled
 >   local $0 xs: List[i32] [param read]
->   local $1 $acc: List[i32] [assigned]
->   local $3 $len: usize [assigned]
->   local $4 $pos: usize [assigned]
->   local $5 $end: usize [assigned]
->   local $6 x: i32 [read assigned]
->   %0 = NewList - [] : List[i32]
->   %1 = Store [$1] %0 : ()
->   %2 = Read borrow [$0] : List[i32]
->   %3 = Intrinsic ListLen [%2] : usize
->   %4 = Store [$3] %3 : ()
->   %5 = Read copy [$3] : usize
->   %6 = IsUnique fresh [$1] : ()
->   %7 = Read borrow [$1] : List[i32]
->   %8 = Intrinsic ListReserve [%7 %5] : ()
->   %9 = Read copy [$3] : usize
->   %10 = Store [$5] %9 : ()
->   %11 = Store [$4] 0:usize : ()
->   %12 = Read copy [$4] : usize
->   %13 = Read copy [$5] : usize
->   %14 = Prim Lt [%12 %13] : bool
->   %15 = Read copy [$4] : usize
->   %16 = Read copy [$0 [%15]] : i32
->   %17 = Read copy [$4] : usize
->   %18 = Prim Add [%17 1:usize] : usize
->   %19 = Store [$4] %18 : ()
->   %20 = Read copy [$6] : i32
->   %21 = Prim Mul [%20 2:i32] : i32
->   %22 = IsUnique fresh [$1] : ()
->   %23 = Read borrow [$1] : List[i32]
->   %24 = Intrinsic ListPush [%23 %21] : ()
->   %25 = Block - : ()
->   %26 = Store [$6] %16 : ()
+>   local $1 $ref: List[i32] [read assigned captured captured-assigned]
+>   local $2 $ref: ListIntoIter[i32] [read assigned captured captured-assigned]
+>   local $3 $iter: &mut ListIntoIter[i32] [assigned]
+>   local $4 x: i32 [read assigned]
+>   %0 = Call std/iter/FromListLiteral.literal_with_capacity for List[i32] [i32] via Impl (0:usize) : List[i32]
+>   %1 = Box #1 #0 : ()
+>   %2 = Store [$1] %0 : ()
+>   %3 = FlagSet [$1] #5 : ()
+>   %4 = Read move [$0] : List[i32]
+>   %5 = Intrinsic Empty [] : ()
+>   %6 = Call std/iter/Iterable.into_iter for List[i32] [i32] via Impl (%4) : ListIntoIter[i32]
+>   %7 = Box #2 #0 : ()
+>   %8 = Store [$2] %6 : ()
+>   %9 = Ref mut local frame [$2] : &mut ListIntoIter[i32]
+>   %10 = Store [$3] %9 : ()
+>   %11 = Read borrow [$3] : &mut ListIntoIter[i32]
+>   %12 = Call std/iter/Iterator.next for ListIntoIter[i32] [i32] via Impl (%11) : i32?
+>   %13 = Read copy [$4] : i32
+>   %14 = Prim Mul [%13 2:i32] : i32
+>   %15 = Ref mut local frame [$1] : &mut List[i32]
+>   %16 = Call std/iter/FromListLiteral.literal_push for List[i32] [i32] via Impl (%15, %14) : ()
+>   %17 = LoanEnd [%15] : ()
+>   %18 = Block - : ()
+>   %19 = Break L0 - : never
+>   %20 = Block - : ()
+>   %21 = Read copy [%12 as #1 .0] : i32
+>   %22 = Store [$4] %21 : ()
 >   %28 = Block - : never
->   %29 = Match %16 [%28 %25] : ()
+>   %29 = Match %12 [%28 %18 %20] : ()
 >   %30 = Block - : ()
->   %31 = Break L0 - : never
->   %32 = Block - : ()
->   %33 = If %14 [%30 %32] : ()
->   %34 = Block - : ()
->   %35 = Loop %34 - : ()
->   %36 = Read move [$1] : List[i32]
->   %37 = Intrinsic Empty [] : ()
->   %38 = Intrinsic ParamOwned [0:i32] : bool
->   %39 = Drop [$0] : ()
->   %40 = Block - : ()
->   %41 = If %38 [%40 -] : ()
->   %42 = Release %43 Exit local $0 #2 : ()
->   %43 = Block %36 : List[i32]
->   loop %35 keeps len [$0] (-..-)
+>   %31 = Loop %30 - : ()
+>   %32 = LoanEnd [$3] : ()
+>   %33 = Drop [$2] : ()
+>   %34 = FlagClear [$1] #5 : ()
+>   %35 = Read move [$1] : List[i32]
+>   %36 = Intrinsic Empty [] : ()
+>   %37 = Block %35 : List[i32]
+>   exit sub 0 drops [$0]
+>   storage sub 0: $1 slot, $2 slot

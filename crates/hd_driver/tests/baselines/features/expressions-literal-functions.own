@@ -101,17 +101,16 @@ fn lbl(n: i64) -> Label:
 >   summary kept [] writes
 
 @str_prefix
-> app/main/sql
->   local $0 t: Template[i64] [param read]
->   %0 = Retain %6 Entry local $0 #0 : ()
 fn sql(t: Template[i64]) -> Query:
     Query { text: t.raw_parts, params: t.values }
->   %1 = Read move [$0 .raw_parts] : List[string]
->   %2 = Intrinsic Empty [] : ()
->   %3 = Read move [$0 .values] : List[i64]
->   %4 = Intrinsic Empty [] : ()
->   %5 = NewStruct [%1 %3] : Query
->   %6 = Block %5 : Query
+> app/main/sql
+>   local $0 t: Template[i64] [param read]
+>   %0 = Read move [$0 .raw_parts] : List[string]
+>   %1 = Intrinsic Empty [] : ()
+>   %2 = Read move [$0 .values] : List[i64]
+>   %3 = Intrinsic Empty [] : ()
+>   %4 = NewStruct [%0 %2] : Query
+>   %5 = Block %4 : Query
 >   exit sub 0 drops [$0]
 >   summary kept [$0]
 
@@ -120,18 +119,22 @@ fn tag(t: Template[string]) -> usize:
     t.raw_parts.len() + t.values.len()
 > app/main/tag
 >   local $0 t: Template[string] [param read]
->   %0 = Read borrow [$0 .raw_parts] : List[string]
->   %1 = Intrinsic ListLen [%0] : usize
->   %2 = Read borrow [$0 .values] : List[string]
->   %3 = Intrinsic ListLen [%2] : usize
->   %4 = Prim Add [%1 %3] : usize
->   %5 = Intrinsic ParamOwned [0:i32] : bool
->   %6 = Drop [$0] : ()
->   %7 = Block - : ()
->   %8 = If %5 [%7 -] : ()
->   %9 = Release %10 Exit local $0 #2 : ()
->   %10 = Block %4 : usize
->   summary kept [] borrows [$0]
+>   %0 = Read copy [$0 .raw_parts .len] : usize
+>   %1 = Break L1 %0 : never
+>   %2 = Block - : usize
+>   %3 = Scope %2 [] : usize
+>   %4 = Read copy [$0 .values .len] : usize
+>   %5 = Break L0 %4 : never
+>   %6 = Block - : usize
+>   %7 = Scope %6 [] : usize
+>   %8 = Prim Add [%3 %7] : usize
+>   %9 = Intrinsic ParamOwned [0:i32] : bool
+>   %10 = Drop [$0] : ()
+>   %11 = Block - : ()
+>   %12 = If %9 [%11 -] : ()
+>   %13 = Release %14 Exit local $0 #2 : ()
+>   %14 = Block %8 : usize
+>   summary kept [$0]
 
 fn suffixed() -> Label:
     12lbl
@@ -160,44 +163,120 @@ fn prefixed(id: i64) -> Query:
     sql"select * from users where id = $id"
 > app/main/prefixed
 >   local $0 id: i64 [param read]
->   local $1 t: Template[i64] [read]
+>   local $1 $ref: List[string] [read assigned captured captured-assigned]
+>   local $2 $ref: List[i64] [read assigned captured captured-assigned]
+>   local $3 t: Template[i64] [read]
+>   local $4 capacity: usize [read]
+>   local $5 capacity: usize [read]
 >   %0 = Read copy [$0] : i64
->   %1 = NewList - ["select * from users where id = " ""] : List[string]
->   %2 = NewList - [%0] : List[i64]
->   %3 = NewStruct [%1 %2] : Template[i64]
->   %4 = Store [$1] %3 : ()
->   %5 = Read move [$1 .raw_parts] : List[string]
->   %6 = Intrinsic Empty [] : ()
->   %7 = Read move [$1 .values] : List[i64]
->   %8 = Intrinsic Empty [] : ()
->   %9 = NewStruct [%5 %7] : Query
->   %10 = Break L0 %9 : never
->   %11 = Block - : Query
->   %12 = Scope %11 [] : Query
->   %13 = Block %12 : Query
->   summary kept []
+>   %1 = Store [$5] 2:usize : ()
+>   %2 = Read copy [$5] : usize
+>   %3 = Call std/collections.list/impl[T] List[T].with_capacity[string] (%2) : List[string]
+>   %4 = Break L2 %3 : never
+>   %5 = Block - : List[string]
+>   %6 = Scope %5 [] : List[string]
+>   %7 = Box #1 #0 : ()
+>   %8 = Store [$1] %6 : ()
+>   %9 = FlagSet [$1] #6 : ()
+>   %10 = Ref mut local frame [$1] : &mut List[string]
+>   %11 = Call std/iter/FromListLiteral.literal_push for List[string] [string] via Impl (%10, "select * from users where id = ") : ()
+>   %12 = LoanEnd [%10] : ()
+>   %13 = Ref mut local frame [$1] : &mut List[string]
+>   %14 = Call std/iter/FromListLiteral.literal_push for List[string] [string] via Impl (%13, "") : ()
+>   %15 = LoanEnd [%13] : ()
+>   %16 = FlagClear [$1] #6 : ()
+>   %17 = Read move [$1] : List[string]
+>   %18 = Intrinsic Empty [] : ()
+>   %19 = Store [$4] 1:usize : ()
+>   %20 = Read copy [$4] : usize
+>   %21 = Call std/collections.list/impl[T] List[T].with_capacity[i64] (%20) : List[i64]
+>   %22 = Break L1 %21 : never
+>   %23 = Block - : List[i64]
+>   %24 = Scope %23 [] : List[i64]
+>   %25 = Box #2 #0 : ()
+>   %26 = Store [$2] %24 : ()
+>   %27 = FlagSet [$2] #7 : ()
+>   %28 = Ref mut local frame [$2] : &mut List[i64]
+>   %29 = Call std/iter/FromListLiteral.literal_push for List[i64] [i64] via Impl (%28, %0) : ()
+>   %30 = LoanEnd [%28] : ()
+>   %31 = FlagClear [$2] #7 : ()
+>   %32 = Read move [$2] : List[i64]
+>   %33 = Intrinsic Empty [] : ()
+>   %34 = NewStruct [%17 %32] : Template[i64]
+>   %35 = Store [$3] %34 : ()
+>   %36 = Read move [$3 .raw_parts] : List[string]
+>   %37 = Intrinsic Empty [] : ()
+>   %38 = Read move [$3 .values] : List[i64]
+>   %39 = Intrinsic Empty [] : ()
+>   %40 = NewStruct [%36 %38] : Query
+>   %41 = Break L0 %40 : never
+>   %42 = Block - : Query
+>   %43 = Scope %42 [] : Query
+>   %44 = Block %43 : Query
+>   storage sub 0: $1 slot, $2 slot
+>   summary kept [] writes
 
 fn tagged(s: string) -> usize:
 > app/main/tagged
 >   local $0 s: string [param read]
->   local $1 t: Template[string] [read]
->   %0 = Retain %16 Entry local $0 #0 : ()
+>   local $1 $ref: List[string] [read assigned captured captured-assigned]
+>   local $2 $ref: List[string] [read assigned captured captured-assigned]
+>   local $3 t: Template[string] [read]
+>   local $6 capacity: usize [read]
+>   local $7 capacity: usize [read]
+>   %0 = Retain %51 Entry local $0 #0 : ()
     tag"<$s>"
 >   %1 = Read move [$0] : string
 >   %2 = Intrinsic Empty [] : ()
->   %3 = NewList - ["<" ">"] : List[string]
->   %4 = NewList - [%1] : List[string]
->   %5 = NewStruct [%3 %4] : Template[string]
->   %6 = Store [$1] %5 : ()
->   %7 = Read borrow [$1 .raw_parts] : List[string]
->   %8 = Intrinsic ListLen [%7] : usize
->   %9 = Read borrow [$1 .values] : List[string]
->   %10 = Intrinsic ListLen [%9] : usize
->   %11 = Prim Add [%8 %10] : usize
->   %12 = Break L0 %11 : never
->   %13 = Block - : usize
->   %14 = Scope %13 [] : usize
->   %15 = Drop [$1] : ()
->   %16 = Block %14 : usize
+>   %3 = Store [$7] 2:usize : ()
+>   %4 = Read copy [$7] : usize
+>   %5 = Call std/collections.list/impl[T] List[T].with_capacity[string] (%4) : List[string]
+>   %6 = Break L4 %5 : never
+>   %7 = Block - : List[string]
+>   %8 = Scope %7 [] : List[string]
+>   %9 = Box #1 #0 : ()
+>   %10 = Store [$1] %8 : ()
+>   %11 = FlagSet [$1] #8 : ()
+>   %12 = Ref mut local frame [$1] : &mut List[string]
+>   %13 = Call std/iter/FromListLiteral.literal_push for List[string] [string] via Impl (%12, "<") : ()
+>   %14 = LoanEnd [%12] : ()
+>   %15 = Ref mut local frame [$1] : &mut List[string]
+>   %16 = Call std/iter/FromListLiteral.literal_push for List[string] [string] via Impl (%15, ">") : ()
+>   %17 = LoanEnd [%15] : ()
+>   %18 = FlagClear [$1] #8 : ()
+>   %19 = Read move [$1] : List[string]
+>   %20 = Intrinsic Empty [] : ()
+>   %21 = Store [$6] 1:usize : ()
+>   %22 = Read copy [$6] : usize
+>   %23 = Call std/collections.list/impl[T] List[T].with_capacity[string] (%22) : List[string]
+>   %24 = Break L3 %23 : never
+>   %25 = Block - : List[string]
+>   %26 = Scope %25 [] : List[string]
+>   %27 = Box #2 #0 : ()
+>   %28 = Store [$2] %26 : ()
+>   %29 = FlagSet [$2] #9 : ()
+>   %30 = Ref mut local frame [$2] : &mut List[string]
+>   %31 = Call std/iter/FromListLiteral.literal_push for List[string] [string] via Impl (%30, %1) : ()
+>   %32 = LoanEnd [%30] : ()
+>   %33 = FlagClear [$2] #9 : ()
+>   %34 = Read move [$2] : List[string]
+>   %35 = Intrinsic Empty [] : ()
+>   %36 = NewStruct [%19 %34] : Template[string]
+>   %37 = Store [$3] %36 : ()
+>   %38 = Read copy [$3 .raw_parts .len] : usize
+>   %39 = Break L1 %38 : never
+>   %40 = Block - : usize
+>   %41 = Scope %40 [] : usize
+>   %42 = Read copy [$3 .values .len] : usize
+>   %43 = Break L0 %42 : never
+>   %44 = Block - : usize
+>   %45 = Scope %44 [] : usize
+>   %46 = Prim Add [%41 %45] : usize
+>   %47 = Break L2 %46 : never
+>   %48 = Block - : usize
+>   %49 = Scope %48 [] : usize
+>   %50 = Drop [$3] : ()
+>   %51 = Block %49 : usize
 >   exit sub 0 drops [$0]
->   summary kept [$0]
+>   storage sub 0: $1 slot, $2 slot
+>   summary kept [$0] writes

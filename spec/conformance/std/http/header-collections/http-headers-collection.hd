@@ -54,7 +54,7 @@ tests:
 
     it("header values copy independently through the public collection operations"):
         original := Headers::from([("Accept", "a")])
-        let mut copy = original
+        let mut copy = original.clone()
         copy.set(.Accept, "b")
         let mut entries = original.entries()
         entries.push((HeaderName.Accept, "c"))

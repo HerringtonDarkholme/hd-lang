@@ -7,10 +7,10 @@
   (import "fixture" "release_value[std.text.Split]" (func $"release_value[std.text.Split]" (param i32 i32 i32 i32 i32 i64 i32 i32 i32 i32 i32)))
   (import "fixture" "impl TextBuffer.new" (func $"impl TextBuffer.new" (result i32 i32 i32)))
   (import "fixture" "rt:new/class-3" (func $rt:new/class-3 (param i32 i32) (result i32)))
-  (import "fixture" "retain_known" (func $retain_known (param i32)))
+  (import "fixture" "retain" (func $retain (param i32)))
   (import "fixture" "impl StringBuilder.push" (func $"impl StringBuilder.push" (param i32 i32 i32)))
-  (import "fixture" "rt:release_ref'2" (func $rt:release_ref'2 (param i32)))
   (import "fixture" "impl StringBuilder.build" (func $"impl StringBuilder.build" (param i32) (result i32 i32)))
+  (import "fixture" "rt:release_ref'2" (func $rt:release_ref'2 (param i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
@@ -151,113 +151,122 @@
     i32.add
     global.set $stack
   )
-  (func $build (param $parts i32) (result i32 i32) (local $p.0 i32) (local $p.1 i32) (local $t0 i32) (local $t1 i32) (local $t2 i32)
+  (func $build (param $parts i32) (result i32 i32) (local $at i32) (local $t1 i32) (local $t0 i32) (local $t2 i32) (local $t3 i32)
     ;; 11 |     sb := StringBuilder::new()
     call $"impl TextBuffer.new"
     local.set $t0
-    local.set $p.1
-    local.set $p.0
+    local.set $t1
+    local.set $at
     i32.const 36
     i32.const 1
     call $rt:new/class-3
-    local.tee $t1
-    local.get $p.0
+    local.tee $t2
+    local.get $at
     i32.store $heap
+    local.get $t2
     local.get $t1
-    local.get $p.1
     i32.store $heap offset=4
-    local.get $t1
+    local.get $t2
     local.get $t0
     i32.store $heap offset=8
-    local.get $t1
+    local.get $t2
     i32.const 1
     i32.store $heap offset=12
-    local.get $t1
+    local.get $t2
     i32.const 1
     i32.store $heap offset=16
-    local.get $t1
+    local.get $t2
     i32.const 1
     i32.store $heap offset=20
-    local.get $t1
+    local.get $t2
     i32.const 1
     i32.store $heap offset=24
-    local.get $t1
+    local.get $t2
     i32.const 1
     i32.store $heap offset=28
-    local.get $t1
+    local.get $t2
     i32.const 1
     i32.store $heap offset=32
     ;; 12 |     for p in parts:
     local.get $parts
-    i32.load $heap
-    local.tee $parts
-    call $retain_known
-    local.get $parts
-    i32.load $heap offset=4
+    i32.load $heap offset=8
     local.set $t0
+    local.get $parts
+    i32.const 0
+    local.set $parts
+    local.set $t1
     block
       loop
-        local.get $t2
-        local.get $t0
-        i32.lt_u
-        i32.eqz
-        br_if 1
-        local.get $parts
-        local.get $t2
-        i32.const 8
-        i32.mul
-        i32.add
-        local.tee $p.1
-        i32.load $heap offset=16
-        local.get $p.1
-        i32.load $heap offset=20
-        local.set $p.1
-        local.set $p.0
-        local.get $t2
-        i32.const 1
-        i32.add
-        local.set $t2
         block
-          br 0
-          unreachable
-        end
-    ;; 13 |         sb.push(p)
-        local.get $t1
-        local.get $p.0
-        local.get $p.1
-        call $"impl StringBuilder.push"
+          block
+            block
+              block
+                local.get $parts
+                local.tee $at
+                local.get $t0
+                i32.ge_u
+                br_if 2
+                local.get $at
+                i32.const 1
+                i32.add
+                local.set $parts
+                local.get $t1
+                i32.load $heap
+                local.get $at
+                i32.const 8
+                i32.mul
+                i32.add
+                local.set $at
+                br 1
+              end
+            end
+    ;; 13 |         sb.push(*p)
+            local.get $at
+            i32.load $heap
+            local.get $at
+            i32.load $heap offset=4
+            local.set $at
+            local.tee $t3
+            if
+              local.get $t3
+              call $retain
+            end
+            local.get $t2
+            local.get $t3
+            local.get $at
+            call $"impl StringBuilder.push"
+            local.get $t3
+            if
+              local.get $t3
+              call $rt:release_ref'1
+            end
     ;; 14 |         sb.push(",")
-        local.get $t1
-        i32.const 485 ;; &","
-        i32.const 1
-        call $"impl StringBuilder.push"
+            local.get $t2
+            i32.const 485 ;; &","
+            i32.const 1
+            call $"impl StringBuilder.push"
     ;; 12 |     for p in parts:
+            br 1
+          end
+          block
+            br 3
+          end
+        end
         br 0
       end
     end
-    local.get $parts
-    if
-      local.get $parts
-      i32.const 8
-      i32.sub
-      i32.load $heap
-      if
-        local.get $parts
-        call $rt:release_ref'2
-      end
-    end
     ;; 15 |     sb.build()
-    local.get $t1
+    local.get $t2
     call $"impl StringBuilder.build"
-    local.get $t1
+    local.get $t2
     ;; 11 |     sb := StringBuilder::new()
     if
-      local.get $t1
+      local.get $t2
       i32.const 8
       i32.sub
       i32.load $heap
       if
-        local.get $t1
+        local.get $t2
         call $rt:release_ref'2
       end
     end

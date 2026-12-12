@@ -11,20 +11,86 @@ struct Big:
     a: i64
     b: i64
     name: string
-    items: List[string]
+    items: *mut List[string]  # shared, so `Big` copies
 
 fn copy_out(xs: &mut List[Big], i: usize) -> void:
     let mut c = xs[i]
 > app/main/copy_out
 >   local $0 xs: &mut List[Big] [param read]
 >   local $1 i: usize [param read]
->   %0 = Read copy [$1] : usize
->   %1 = IsUnique [*$0] : ()
->   %6 = Block - : ()
+>   local $2 c: Big [read assigned mutated]
+>   local $4 at: usize [read]
+>   local $5 value: Big [read]
+>   local $6 key: usize [:= read assigned]
+>   local $7 previous: Big [:= read assigned]
+>   local $9 index: usize [read]
+>   local $11 index: usize [read]
+>   local $13 self: usize [read]
+>   %0 = Read borrow [$0] : &mut List[Big]
+>   %1 = Read copy [$1] : usize
+>   %2 = Coerce %0 [Weaken -] : &List[Big]
+>   %3 = Call std/ops/Index.index for List[Big] [usize] via Impl (%2, %1) : &Big
+>   %4 = Read copy [*%3] : Big
+>   %5 = Retain %4 Value #0 : ()
+>   %6 = Drop [%3] : ()
+>   %7 = Store [$2] %4 : ()
+>   %64 = Block - : ()
     c.a += 1
->   %2 = Read copy [*$0 [%0] .a] : i64
->   %3 = Prim Add [%2 1:i64] : i64
->   %4 = Store [*$0 [%0] .a] %3 : ()
+>   %8 = Read copy [$2 .a] : i64
+>   %9 = Prim Add [%8 1:i64] : i64
+>   %10 = Store [$2 .a] %9 : ()
     xs[i] = c
->   %5 = Read copy [$1] : usize
+>   %11 = Block - : ()
+>   %12 = Read copy [$1] : usize
+>   %13 = Read move [$2] : Big
+>   %14 = Intrinsic Empty [] : ()
+>   %15 = Store [$4] %12 : ()
+>   %16 = Store [$5] %13 : ()
+>   %17 = Read copy [$4] : usize
+>   %18 = Store [$13] %17 : ()
+>   %19 = Read copy [$13] : usize
+>   %20 = Break L3 %19 : never
+>   %21 = Block - : usize
+>   %22 = Scope %21 [] : usize
+>   %23 = Store [$6] %22 : ()
+>   %24 = Read copy [$6] : usize
+>   %25 = Block - : ()
+>   %26 = Block - : ()
+>   %27 = Read copy [*$0 .len] : usize
+>   %28 = Break L2 %27 : never
+>   %29 = Block - : usize
+>   %30 = Scope %29 [] : usize
+>   %31 = Prim Ge [%24 %30] : bool
+>   %32 = Call std/rt.bytes/panic_with[] ("index-out-of-bounds", "list index out of bounds") : never
+>   %33 = Block - : never
+>   %34 = If %31 [%33 -] : ()
+>   %35 = Block - : ()
+>   %36 = Read copy [$6] : usize
+>   %37 = Store [$11] %36 : ()
+>   %38 = Read copy [*$0 .buffer .ptr] : Ptr[Big]
+>   %39 = Read copy [$11] : usize
+>   %40 = Call std/rt.memory/impl[T] Ptr[T].offset[Big] (%38, %39) : Ptr[Big]
+>   %41 = Break L1 %40 : never
+>   %42 = Block - : Ptr[Big]
+>   %43 = Scope %42 [] : Ptr[Big]
+>   %44 = Read move [ptr %43] : Big
+>   %45 = Store [$7] %44 : ()
+>   %46 = Drop [$7] : ()
+>   %47 = Block - : ()
+>   %48 = Read copy [$6] : usize
+>   %49 = Store [$9] %48 : ()
+>   %50 = Read copy [*$0 .buffer .ptr] : Ptr[Big]
+>   %51 = Read copy [$9] : usize
+>   %52 = Call std/rt.memory/impl[T] Ptr[T].offset[Big] (%50, %51) : Ptr[Big]
+>   %53 = Break L0 %52 : never
+>   %54 = Block - : Ptr[Big]
+>   %55 = Scope %54 [] : Ptr[Big]
+>   %56 = Read move [$5] : Big
+>   %57 = Intrinsic Empty [] : ()
+>   %58 = Store [ptr %55] %56 : ()
+>   %59 = Release %58 Operation #3 : ()
+>   %60 = Block - : ()
+>   %61 = Break L4 - : never
+>   %62 = Block - : ()
+>   %63 = Scope %62 [] : ()
 >   summary kept [] writes

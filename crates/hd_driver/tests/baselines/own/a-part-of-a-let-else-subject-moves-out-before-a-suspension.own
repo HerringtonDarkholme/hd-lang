@@ -45,7 +45,7 @@ impl C:
         .Ok(())
 >   %13 = NewVariant #0 [-] : Result[(), string]
 >   exit sub 0 drops [$0 $1]
->   cancel %14 releases [%16 %15 %16 %19]
+>   cancel %14 releases [%4 %15 %4 %19]
 
     fn body!(&mut self, body: Body) -> Result[void, string]:
 > app/main/impl C.body
@@ -143,4 +143,4 @@ impl C:
 >   exit sub 0 entries: %13 -> %80, %38 -> %82, %45 -> %80, %74 -> %82
 >   cancel %31 releases [%4294967295]
 >   cancel %61 releases [%57 %4294967295]
->   cancel %73 releases [%16 %83 %16 %87]
+>   cancel %73 releases [%4 %83 %4 %87]

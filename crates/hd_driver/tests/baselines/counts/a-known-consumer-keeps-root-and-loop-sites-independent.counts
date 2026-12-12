@@ -5,21 +5,19 @@
 # fn.capture.cell; fn.capture.cell.fresh; fn.trait.mut.call.
 use std.ops.FnMut
 
-fn each[F < FnMut(string) -> void](xs: List[string], mut f: F) -> void:
+fn each[F < FnMut(string) -> void](xs: &List[string], mut f: F) -> void:
     for x in xs:
 > app/main/each
 >   release string (last use)
-        f(x)
+        f(*x)
 >   retain string (second owner)
 
 fn mixed(xs: List[string]) -> usize:
     let total: usize = 0
     for _ in 0..3:
-        each(xs, fn(x: string) -> void: total += x.len())
-    each(xs, fn(x: string) -> void: total += x.len())
+        each(&xs, fn(x: string) -> void: total += x.len())
+    each(&xs, fn(x: string) -> void: total += x.len())
     total
 
 pub fn main() -> void $ Console:
     println(mixed(["a", "bb"])) # prints: 12
-> app/main/main
->   release List[string] (last use)

@@ -10,7 +10,8 @@ fn url(text: string) -> Url:
 tests:
     it("constructs defaults and changes values without changing the original"):
         request := Request::get(url("https://example.test/"))
-        changed := request.set_header(.Other("X-One"), "1")
+        changed := request.clone()
+            .set_header(.Other("X-One"), "1")
             .set_header(.Other("x-one"), "2")
             .set_bytes([2, 3])
         assert_equal(request.headers.entries(), [], reason="original headers remain empty")
@@ -39,7 +40,7 @@ tests:
         target.add_param("", "v")
         target.add_param("safe", "AZaz09-._~")
         request := Request::get(target).set_header(.Other("X-One"), "1")
-        copy := request
+        copy := request.clone()
         $.with(Http=http):
             assert_equal(
                 request.send!(0).expect("first send").status,

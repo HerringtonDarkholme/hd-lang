@@ -23,7 +23,11 @@ tests:
         _ := seen.insert(7)
         assert_equal([+1].into_iter().chain(seen).collect::[List[_]](), [1, 7], reason="a set")
         let empty: List[i32] = []
-        assert_equal(empty.into_iter().chain(empty).collect::[List[_]](), [], reason="both empty")
+        assert_equal(
+            empty.iter().map(fn(item): *item).chain(List::[i32].new()).collect::[List[_]](),
+            [],
+            reason="both empty",
+        )
     it("chain takes iter once, when called, and reads other only after self"):
         let mut log: List[string] = []
         let at = +0
@@ -35,8 +39,8 @@ tests:
                 .Some(at * 10)
         }
         let mut joined = [+1].into_iter().chain(probe)
-        assert_equal(log, ["iter"], reason="iter at the call, and no next")
+        assert_equal(&log, &["iter"], reason="iter at the call, and no next")
         assert_equal(joined.next(), .Some(1), reason="self first")
-        assert_equal(log, ["iter"], reason="other not read yet")
+        assert_equal(&log, &["iter"], reason="other not read yet")
         assert_equal(joined.next(), .Some(10), reason="then other")
-        assert_equal(log, ["iter", "next"], reason="one read of other")
+        assert_equal(&log, &["iter", "next"], reason="one read of other")

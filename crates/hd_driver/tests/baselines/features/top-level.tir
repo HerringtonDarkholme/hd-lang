@@ -17,9 +17,12 @@ fn read_top() -> usize:
 >   %3 = Call std/text/impl string.len[] (%1) : usize
 >   %4 = LoanClose %2 : ()
 >   %5 = Read [@app/main/names] : List[string]
->   %6 = Intrinsic ListLen [%5] : usize
->   %7 = Prim Add [%3 %6] : usize
->   %8 = Block %7 : usize
+>   %6 = Ref local [@app/main/names] : &List[string]
+>   %7 = LoanBegin %6 #0 : ()
+>   %8 = Call std/collections.list/impl[T] List[T].len[string] (%6) : usize
+>   %9 = LoanClose %7 : ()
+>   %10 = Prim Add [%3 %8] : usize
+>   %11 = Block %10 : usize
 
 fn copy_top() -> string:
     greeting

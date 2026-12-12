@@ -1,4 +1,5 @@
 # @dump: stdout
+# expected: dbg prints; since the List switch std/format emits invalid wasm or crashes Collect (#3098).
 let fixed_calls = +0
 let rest_calls = +0
 

@@ -2,11 +2,11 @@
 (module
   (import "fixture" "println[string]" (func $"println[string]" (param i32 i32 i32 i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (import "fixture" "table0" (table $table0 5 funcref))
+  (import "fixture" "table0" (table $table0 12 funcref))
   (func $main (param $provider0 i32) (param $provider0.vtable i32) (param $provider1 i32) (param $provider1.vtable i32)
     ;; 13 |     println("before")
     block
-      i32.const 584 ;; &"before"
+      i32.const 700 ;; &"before"
       i32.const 6
       local.get $provider0
       local.get $provider0.vtable

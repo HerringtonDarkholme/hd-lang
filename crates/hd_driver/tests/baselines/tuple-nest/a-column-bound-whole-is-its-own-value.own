@@ -18,3 +18,4 @@ app/main/whole
   %25 = Block - : never
   %26 = Match %13 [%25 %14] : ()
   exit sub 0 drops [$0]
+  storage sub 0: $7 slot

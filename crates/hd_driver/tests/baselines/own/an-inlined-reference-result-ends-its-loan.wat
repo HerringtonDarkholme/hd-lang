@@ -2,7 +2,7 @@
 == @build: dev
 (module
   (import "fixture" "impl Slots.get_ref" (func $"impl Slots.get_ref" (param i32) (result i32)))
-  (import "fixture" "impl[T < ?Copy] T?.expect[&string]" (func $"impl[T < ?Copy] T?.expect[&string]" (param i32 i32 i32) (result i32)))
+  (import "fixture" "impl[T] T?.expect[&string]" (func $"impl[T] T?.expect[&string]" (param i32 i32 i32) (result i32)))
   (import "fixture" "read" (func $read (param i32) (result i32 i32)))
   (import "fixture" "impl Slots.push" (func $"impl Slots.push" (param i32)))
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
@@ -13,9 +13,9 @@
       call $"impl Slots.get_ref"
       local.set $t0
       local.get $t0
-      i32.const 521 ;; &"slot"
+      i32.const 555 ;; &"slot"
       i32.const 4
-      call $"impl[T < ?Copy] T?.expect[&string]"
+      call $"impl[T] T?.expect[&string]"
       local.set $t0
       local.get $t0
       call $read
@@ -47,21 +47,42 @@
 )
 == @build: checked
 (module
+  (import "fixture" "rt:panic'1" (func $rt:panic'1))
   (import "fixture" "impl Slots.get_ref" (func $"impl Slots.get_ref" (param i32) (result i32)))
-  (import "fixture" "impl[T < ?Copy] T?.expect[&string]" (func $"impl[T < ?Copy] T?.expect[&string]" (param i32 i32 i32) (result i32)))
+  (import "fixture" "impl[T] T?.expect[&string]" (func $"impl[T] T?.expect[&string]" (param i32 i32 i32) (result i32)))
   (import "fixture" "read" (func $read (param i32) (result i32 i32)))
+  (import "fixture" "loan_unshare" (func $loan_unshare (param i32)))
+  (import "fixture" "loan_share" (func $loan_share (param i32)))
+  (import "fixture" "rt:panic'2" (func $rt:panic'2))
   (import "fixture" "impl Slots.push" (func $"impl Slots.push" (param i32)))
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
-  (func $expression (param $p i32) (param $alias i32) (result i32 i32) (local $t1 i32) (local $t0 i32) (local $seen.0 i32) (local $seen.1 i32)
+  (import "fixture" "heap" (memory $heap 129))
+  (func $expression (param $p i32) (param $alias i32) (result i32 i32) (local $t2 i32) (local $t3 i32) (local $seen.1 i32) (local $t0 i32) (local $seen.0 i32) (local $t1 i32)
     ;; 30 |     seen := read(p.get_ref().expect("slot"))
     block
+      local.get $p
+      i32.const 4
+      i32.sub
+      local.set $seen.1
+      local.get $seen.1
+      i32.load $heap
+      i32.const 2097152
+      i32.and
+      local.get $t0
+      i32.const 2097152
+      i32.and
+      i32.ne
+      if
+        call $rt:panic'1
+        unreachable
+      end
       local.get $p
       call $"impl Slots.get_ref"
       local.set $t0
       local.get $t0
-      i32.const 862 ;; &"slot"
+      i32.const 1062 ;; &"slot"
       i32.const 4
-      call $"impl[T < ?Copy] T?.expect[&string]"
+      call $"impl[T] T?.expect[&string]"
       local.set $t0
       local.get $t0
       call $read
@@ -71,12 +92,183 @@
       local.set $t0
     ;; 31 |     alias.push()
       local.get $alias
+      i32.const 4
+      i32.sub
+      local.set $t0
+      local.get $t0
+      i32.load $heap
+      i32.const 2097152
+      i32.and
+      local.get $t1
+      i32.const 2097152
+      i32.and
+      i32.ne
+      if
+        call $rt:panic'1
+        unreachable
+      end
+      local.get $t2
+      if
+        local.get $t3
+        if
+          local.get $t2
+          local.get $t2
+          i32.load $heap
+          i32.const 2097152
+          i32.sub
+          i32.store $heap
+          local.get $t1
+          i32.const 2097152
+          i32.sub
+          local.set $t1
+        else
+          local.get $t2
+          i32.load $heap
+          local.set $t3
+          local.get $t3
+          i32.const 2031616
+          i32.and
+          i32.const 2031616
+          i32.eq
+          if
+            local.get $t2
+            call $loan_unshare
+          else
+            local.get $t2
+            local.get $t3
+            i32.const 65536
+            i32.sub
+            i32.store $heap
+          end
+          local.get $t1
+          i32.const 65536
+          i32.sub
+          local.set $t1
+        end
+        i32.const 0
+        local.set $t3
+      end
+      local.get $t0
+      local.set $t2
+      local.get $t2
+      i32.load $heap
+      local.set $t0
+      local.get $t0
+      i32.const 2031616
+      i32.and
+      i32.const 2031616
+      i32.eq
+      if
+        local.get $t2
+        call $loan_share
+      else
+        local.get $t2
+        local.get $t0
+        i32.const 65536
+        i32.add
+        i32.store $heap
+      end
+      local.get $t1
+      i32.const 65536
+      i32.add
+      local.set $t1
+      local.get $t2
+      if
+        local.get $t2
+        i32.load $heap
+        i32.const 4128768
+        i32.and
+        local.get $t1
+        i32.ne
+        if
+          call $rt:panic'2
+          unreachable
+        end
+        local.get $t2
+        i32.load $heap
+        local.set $t3
+        local.get $t3
+        i32.const 2031616
+        i32.and
+        i32.const 2031616
+        i32.eq
+        if
+          local.get $t2
+          call $loan_unshare
+        else
+          local.get $t2
+          local.get $t3
+          i32.const 65536
+          i32.sub
+          i32.store $heap
+        end
+        local.get $t1
+        i32.const 65536
+        i32.sub
+        local.set $t1
+        local.get $t2
+        local.get $t2
+        i32.load $heap
+        i32.const 2097152
+        i32.add
+        i32.store $heap
+        local.get $t1
+        i32.const 2097152
+        i32.add
+        local.set $t1
+        i32.const 1
+        local.set $t3
+      end
+      local.get $alias
       call $"impl Slots.push"
+      local.get $t2
+      if
+        local.get $t3
+        if
+          local.get $t2
+          local.get $t2
+          i32.load $heap
+          i32.const 2097152
+          i32.sub
+          i32.store $heap
+          local.get $t1
+          i32.const 2097152
+          i32.sub
+          local.set $t1
+        else
+          local.get $t2
+          i32.load $heap
+          local.set $t3
+          local.get $t3
+          i32.const 2031616
+          i32.and
+          i32.const 2031616
+          i32.eq
+          if
+            local.get $t2
+            call $loan_unshare
+          else
+            local.get $t2
+            local.get $t3
+            i32.const 65536
+            i32.sub
+            i32.store $heap
+          end
+          local.get $t1
+          i32.const 65536
+          i32.sub
+          local.set $t1
+        end
+        i32.const 0
+        local.set $t3
+        i32.const 0
+        local.set $t2
+      end
     ;; 32 |     seen
       local.get $seen.0
       local.get $seen.1
-      local.set $t0
-      local.set $t1
+      local.set $t2
+      local.set $t3
     ;; 30 |     seen := read(p.get_ref().expect("slot"))
       i32.const 0
       local.set $seen.0
@@ -87,96 +279,34 @@
       local.get $alias
       call $rt:release_ref
     end
-    local.get $t1
-    local.get $t0
+    local.get $t3
+    local.get $t2
   )
 )
 == @build: release
 (module
-  (import "fixture" "rt:panic'1" (func $rt:panic'1))
-  (import "fixture" "loan_share" (func $loan_share (param i32)))
-  (import "fixture" "rt:panic'2" (func $rt:panic'2))
-  (import "fixture" "rt:list_unique" (func $rt:list_unique (param i32) (result i32)))
-  (import "fixture" "rt:panic'3" (func $rt:panic'3))
+  (import "fixture" "impl[T] List[T].len[string]" (func $"impl[T] List[T].len[string]" (param i32) (result i32)))
+  (import "fixture" "impl[T, I < Unsigned] Index[I] for List[T].index[string, usize]" (func $"impl[T, I < Unsigned] Index[I] for List[T].index[string, usize]" (param i32 i32) (result i32)))
   (import "fixture" "read" (func $read (param i32) (result i32 i32)))
-  (import "fixture" "loan_unshare" (func $loan_unshare (param i32)))
   (import "fixture" "impl Slots.push" (func $"impl Slots.push" (param i32)))
-  (import "fixture" "heap" (memory $heap 1))
-  (import "fixture" "table0" (table $table0 6 funcref))
-  (func $expression (param $p i32) (param $alias i32) (result i32 i32) (local $t0 i32) (local $t1 i32) (local $t2 i32)
+  (import "fixture" "table0" (table $table0 4 funcref))
+  (func $expression (param $p i32) (param $alias i32) (result i32 i32) (local $t0 i32)
     ;; 30 |     seen := read(p.get_ref().expect("slot"))
     local.get $p
-    i32.const 4
-    i32.sub
-    local.tee $t0
-    i32.load $heap
-    i32.const 2097152
-    i32.and
-    if
-      call $rt:panic'1
-      unreachable
-    end
-    local.get $t0
-    i32.load $heap
-    local.tee $t1
-    i32.const 2031616
-    i32.and
-    i32.const 2031616
-    i32.eq
-    if
-      local.get $t0
-      call $loan_share
-    else
-      local.get $t0
-      local.get $t1
-      i32.const 65536
-      i32.add
-      i32.store $heap
-    end
-    local.get $p
-    i32.load $heap
-    i32.load $heap offset=4
+    call $"impl[T] List[T].len[string]"
     if (result i32)
       local.get $p
-      i32.const 4
-      i32.sub
-      i32.load $heap
-      i32.const 4128768
-      i32.and
-      i32.const 65536
-      i32.ne
-      if
-        call $rt:panic'2
-        unreachable
-      end
-      local.get $p
-      local.get $p
-      i32.load $heap
-      call $rt:list_unique
-      i32.store $heap
-      local.get $p
-      i32.load $heap
-      local.set $p
       i32.const 0
-      local.get $p
-      i32.load $heap offset=4
-      i32.ge_u
-      if
-        call $rt:panic'3
-        unreachable
-      end
-      local.get $p
-      i32.const 16
-      i32.add
+      call $"impl[T, I < Unsigned] Index[I] for List[T].index[string, usize]"
     else
       i32.const 0
     end
     local.tee $p
-    local.set $t1
+    local.set $t0
     block
       block
         block
-          local.get $t1
+          local.get $t0
           i32.eqz
           br_if 1
           br 0
@@ -184,7 +314,7 @@
         end
         br 1
       end
-      i32.const 667 ;; &"slot"
+      i32.const 587 ;; &"slot"
       i32.const 4
       i32.const 1
       call_indirect $table0 (param i32 i32)
@@ -192,43 +322,8 @@
     end
     local.get $p
     call $read
-    local.set $p
-    local.set $t1
-    local.get $t0
-    if
-      local.get $t0
-      i32.load $heap
-      local.tee $t2
-      i32.const 2031616
-      i32.and
-      i32.const 2031616
-      i32.eq
-      if
-        local.get $t0
-        call $loan_unshare
-      else
-        local.get $t0
-        local.get $t2
-        i32.const 65536
-        i32.sub
-        i32.store $heap
-      end
-    end
     ;; 31 |     alias.push()
     local.get $alias
-    i32.const 4
-    i32.sub
-    i32.load $heap
-    i32.const 4128768
-    i32.and
-    if
-      call $rt:panic'2
-      unreachable
-    end
-    local.get $alias
     call $"impl Slots.push"
-    ;; 30 |     seen := read(p.get_ref().expect("slot"))
-    local.get $t1
-    local.get $p
   )
 )

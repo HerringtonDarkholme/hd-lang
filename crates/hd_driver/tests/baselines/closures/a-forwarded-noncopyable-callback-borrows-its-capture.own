@@ -5,26 +5,27 @@ app/main/forward
     frame cell [$0]
   local $1 value: &i32 [param read]
   local $2 _present: &mut bool [param]
-  %0 = Retain %13 Entry captures #0 : ()
-  %1 = Retain %13 Entry local $1 #0 : ()
-  %2 = Retain %13 Entry local $2 #0 : ()
+  %0 = Retain %14 Entry captures #0 : ()
+  %1 = Retain %14 Entry local $1 #0 : ()
+  %2 = Retain %14 Entry local $2 #0 : ()
   %3 = Drop [$2] : ()
-  %4 = Retain %19 Entry local $0 #0 : ()
+  %4 = Retain %20 Entry local $0 #0 : ()
   %5 = Box #0 #0 : ()
   %6 = Read borrow [$0] : F
-  %7 = Drop [$0] : ()
-  %8 = Read move [$1] : &i32
-  %9 = Intrinsic Empty [] : ()
-  %10 = CallValue %6 [%8] : bool
-  %11 = Drop [%8] : ()
-  %12 = Drop [$0] : ()
-  %13 = Block %10 : bool
-  %14 = Closure #1 : closure fn(&i32, &mut bool) -> bool
-  %15 = Retain %14 Operation captures #0 : ()
-  %16 = Call app/main/apply[closure fn(&i32, &mut bool) -> bool] (%14) : bool
-  %17 = Drop [$0] : ()
+  %7 = Read move [$1] : &i32
+  %8 = Intrinsic Empty [] : ()
+  %9 = Read borrow [$0] : F
+  %10 = Drop [$0] : ()
+  %11 = CallValue %9 [%7] : bool
+  %12 = Drop [%7] : ()
+  %13 = Drop [$0] : ()
+  %14 = Block %11 : bool
+  %15 = Closure #1 : closure fn(&i32, &mut bool) -> bool
+  %16 = Retain %15 Operation captures #0 : ()
+  %17 = Call app/main/apply[closure fn(&i32, &mut bool) -> bool] (%15) : bool
   %18 = Drop [$0] : ()
-  %19 = Block %16 : bool
+  %19 = Drop [$0] : ()
+  %20 = Block %17 : bool
   exit sub 0 drops [$0]
   exit sub 1 drops [$0 $1 $2]
   storage sub 0: $0 slot
@@ -35,26 +36,27 @@ app/main/forward
     frame cell [$0]
   local $1 value: &i32 [param read]
   local $2 _present: &mut bool [param]
-  %0 = Retain %13 Entry captures #0 : ()
-  %1 = Retain %13 Entry local $1 #0 : ()
-  %2 = Retain %13 Entry local $2 #0 : ()
+  %0 = Retain %14 Entry captures #0 : ()
+  %1 = Retain %14 Entry local $1 #0 : ()
+  %2 = Retain %14 Entry local $2 #0 : ()
   %3 = Drop [$2] : ()
-  %4 = Retain %19 Entry local $0 #0 : ()
+  %4 = Retain %20 Entry local $0 #0 : ()
   %5 = Box #0 #0 : ()
   %6 = Read borrow [$0] : F
-  %7 = Drop [$0] : ()
-  %8 = Read move [$1] : &i32
-  %9 = Intrinsic Empty [] : ()
-  %10 = CallValue %6 [%8] : bool
-  %11 = Drop [%8] : ()
-  %12 = Drop [$0] : ()
-  %13 = Block %10 : bool
-  %14 = Closure #1 : closure fn(&i32, &mut bool) -> bool
-  %15 = Retain %14 Operation captures #0 : ()
-  %16 = Call app/main/apply[closure fn(&i32, &mut bool) -> bool] (%14) : bool
-  %17 = Drop [$0] : ()
+  %7 = Read move [$1] : &i32
+  %8 = Intrinsic Empty [] : ()
+  %9 = Read borrow [$0] : F
+  %10 = Drop [$0] : ()
+  %11 = CallValue %9 [%7] : bool
+  %12 = Drop [%7] : ()
+  %13 = Drop [$0] : ()
+  %14 = Block %11 : bool
+  %15 = Closure #1 : closure fn(&i32, &mut bool) -> bool
+  %16 = Retain %15 Operation captures #0 : ()
+  %17 = Call app/main/apply[closure fn(&i32, &mut bool) -> bool] (%15) : bool
   %18 = Drop [$0] : ()
-  %19 = Block %16 : bool
+  %19 = Drop [$0] : ()
+  %20 = Block %17 : bool
   exit sub 0 drops [$0]
   exit sub 1 drops [$0 $1 $2]
   storage sub 0: $0 slot
@@ -65,26 +67,27 @@ app/main/forward
     frame cell [$0]
   local $1 value: &i32 [param read]
   local $2 _present: &mut bool [param]
-  %0 = Retain %13 Entry captures #0 : ()
-  %1 = Retain %13 Entry local $1 #0 : ()
-  %2 = Retain %13 Entry local $2 #0 : ()
+  %0 = Retain %14 Entry captures #0 : ()
+  %1 = Retain %14 Entry local $1 #0 : ()
+  %2 = Retain %14 Entry local $2 #0 : ()
   %3 = Drop [$2] : ()
-  %4 = Retain %19 Entry local $0 #0 : ()
+  %4 = Retain %20 Entry local $0 #0 : ()
   %5 = Box #0 #0 : ()
   %6 = Read borrow [$0] : F
-  %7 = Drop [$0] : ()
-  %8 = Read move [$1] : &i32
-  %9 = Intrinsic Empty [] : ()
-  %10 = CallValue %6 [%8] : bool
-  %11 = Drop [%8] : ()
-  %12 = Drop [$0] : ()
-  %13 = Block %10 : bool
-  %14 = Closure #1 : closure fn(&i32, &mut bool) -> bool
-  %15 = Retain %14 Operation captures #0 : ()
-  %16 = Call app/main/apply[closure fn(&i32, &mut bool) -> bool] (%14) : bool
-  %17 = Drop [$0] : ()
+  %7 = Read move [$1] : &i32
+  %8 = Intrinsic Empty [] : ()
+  %9 = Read borrow [$0] : F
+  %10 = Drop [$0] : ()
+  %11 = CallValue %9 [%7] : bool
+  %12 = Drop [%7] : ()
+  %13 = Drop [$0] : ()
+  %14 = Block %11 : bool
+  %15 = Closure #1 : closure fn(&i32, &mut bool) -> bool
+  %16 = Retain %15 Operation captures #0 : ()
+  %17 = Call app/main/apply[closure fn(&i32, &mut bool) -> bool] (%15) : bool
   %18 = Drop [$0] : ()
-  %19 = Block %16 : bool
+  %19 = Drop [$0] : ()
+  %20 = Block %17 : bool
   exit sub 0 drops [$0]
   exit sub 1 drops [$0 $1 $2]
   storage sub 0: $0 slot

@@ -4,7 +4,7 @@ use hd_driver::{Goal, Packages, build_packages};
 #[test]
 fn ordered_object_removal_has_linear_work_for_unique_and_duplicate_keys() -> Result<(), String> {
     let json = &hd_testkit::demote_module_doc(include_str!("../../../../lib/std/encoding/json.hd"));
-    let scan = "        for entry in self.entries:";
+    let scan = "        for entry in replace(&mut self.entries, []):";
     let start = json
         .find("    fn compact(&mut self)")
         .ok_or("compaction method")?;

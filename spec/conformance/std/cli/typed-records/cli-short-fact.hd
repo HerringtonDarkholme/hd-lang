@@ -32,10 +32,10 @@ tests:
             ["--verbose", "--level", "9", "--exclude", "one", "--item-count", "42"],
         )
             .expect("long options")
-        assert_equal(via_short, via_long, reason="aliases")
+        assert_equal(&via_short, &via_long, reason="aliases")
         assert_equal(
-            via_short,
-            Pack { verbose: true, level: 9, exclude: ["one"], item_count: .Some(42) },
+            &via_short,
+            &Pack { verbose: true, level: 9, exclude: ["one"], item_count: .Some(42) },
             reason="typed values",
         )
 

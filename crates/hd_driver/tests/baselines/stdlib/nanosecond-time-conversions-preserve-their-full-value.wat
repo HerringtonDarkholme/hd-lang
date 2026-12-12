@@ -24,7 +24,7 @@
   (import "fixture" "assert_equal.reason[std.time.Timestamp]" (func $"assert_equal.reason[std.time.Timestamp]" (param i64 i32 i64 i32) (result i32 i32)))
   (import "fixture" "assert_equal[std.time.Timestamp]" (func $"assert_equal[std.time.Timestamp]" (param i64 i32 i64 i32 i32 i32)))
   (import "fixture" "impl Parse for Duration.parse" (func $"impl Parse for Duration.parse" (param i32 i32) (result i32 i32 i32 i64 i32)))
-  (import "fixture" "impl[T < ?Copy, E < ?Copy & Debug] Result[T, E].unwrap[std.time.Duration, std.time.ParseTimeError]" (func $"impl[T < ?Copy, E < ?Copy & Debug] Result[T, E].unwrap[std.time.Duration, std.time.ParseTimeError]" (param i32 i32 i32 i64 i32) (result i64)))
+  (import "fixture" "impl[T, E < Debug] Result[T, E].unwrap[std.time.Duration, std.time.ParseTimeError]" (func $"impl[T, E < Debug] Result[T, E].unwrap[std.time.Duration, std.time.ParseTimeError]" (param i32 i32 i32 i64 i32) (result i64)))
   (import "fixture" "impl[N < Integer] N.checked_sub[i64]" (func $"impl[N < Integer] N.checked_sub[i64]" (param i64 i64) (result i32 i64)))
   (import "fixture" "rt:panic'2" (func $rt:panic'2))
   (import "fixture" "impl f64.to_bits" (func $"impl f64.to_bits" (param f64) (result i64)))
@@ -37,18 +37,17 @@
   (import "fixture" "impl StringBuilder.room_text" (func $"impl StringBuilder.room_text" (param i32 i32 i32 i32)))
   (import "fixture" "rounded_duration" (func $rounded_duration (param i64 i32 i32) (result i64)))
   (import "fixture" "impl Timestamp.checked_add" (func $"impl Timestamp.checked_add" (param i64 i32 i64) (result i32 i64 i32)))
-  (import "fixture" "impl[T < ?Copy] T? #2.unwrap[std.time.Timestamp]" (func $"impl[T < ?Copy] T? #2.unwrap[std.time.Timestamp]" (param i32 i64 i32) (result i64 i32)))
+  (import "fixture" "impl[T] T? #2.unwrap[std.time.Timestamp]" (func $"impl[T] T? #2.unwrap[std.time.Timestamp]" (param i32 i64 i32) (result i64 i32)))
   (import "fixture" "impl Timestamp.checked_sub" (func $"impl Timestamp.checked_sub" (param i64 i32 i64) (result i32 i64 i32)))
   (import "fixture" "unit_factor_count" (func $unit_factor_count (param i64 i64) (result i32)))
   (import "fixture" "rfc3339_value" (func $rfc3339_value (param i32 i32 i32) (result i64)))
   (import "fixture" "power_of_ten" (func $power_of_ten (param i32) (result i64)))
   (import "fixture" "positive_gcd" (func $positive_gcd (param i64 i64) (result i64)))
   (import "fixture" "rt:panic'4" (func $rt:panic'4))
-  (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (import "fixture" "table0" (table $table0 40 funcref))
+  (import "fixture" "table0" (table $table0 37 funcref))
   (func $checked_point_add (param $t5 i64) (param $t3 i32) (param $t0 i64) (result i32 i64 i32) (local $t1 i64) (local $t2 i32) (local $t4 i64)
     ;; (no span)
     local.get $t0
@@ -367,7 +366,7 @@
       local.get $t2
       call $"assert_equal[std.time.Timestamp]"
     ;; 34 |     assert_equal(parsed("0.0000000000025h"), 9)
-      i32.const 3136 ;; &"0.0000000000025h"
+      i32.const 4444 ;; &"0.0000000000025h"
       i32.const 16
       call $parsed
       local.set $value
@@ -408,7 +407,7 @@
       local.get $text.1
       local.get $t2
       local.get $text.0
-      call $"impl[T < ?Copy, E < ?Copy & Debug] Result[T, E].unwrap[std.time.Duration, std.time.ParseTimeError]"
+      call $"impl[T, E < Debug] Result[T, E].unwrap[std.time.Duration, std.time.ParseTimeError]"
       local.set $t2
       local.get $t2
       call $"impl Duration #2.as_nanos"
@@ -610,7 +609,7 @@
         end
         local.get $t4
         if
-          i32.const 1939 ;; &"Duration::from_secs_f64 with NaN"
+          i32.const 3292 ;; &"Duration::from_secs_f64 with NaN"
           i32.const 32
           i32.const 31
           call_indirect $table0 (param i32 i32)
@@ -703,7 +702,7 @@
           local.set $t10
           local.get $t10
           i32.const 0
-          i32.const 1971 ;; &"Duration::from_secs_f64 with a negative value: "
+          i32.const 3324 ;; &"Duration::from_secs_f64 with a negative value: "
           i32.const 47
           call $"impl StringBuilder.room_text"
           local.get $t10
@@ -723,9 +722,9 @@
         local.set $t4
         local.get $t4
         if
-          i32.const 1086 ;; &"integer-overflow"
+          i32.const 2458 ;; &"integer-overflow"
           i32.const 16
-          i32.const 2018 ;; &"Duration::from_secs_f64 with an infinite value"
+          i32.const 3371 ;; &"Duration::from_secs_f64 with an infinite value"
           i32.const 46
           i32.const 27
           call_indirect $table0 (param i32 i32 i32 i32)
@@ -998,7 +997,7 @@
             local.set $t10
             local.get $t10
             i32.const 0
-            i32.const 2064 ;; &"Duration::from_secs_f64 overflows: "
+            i32.const 3417 ;; &"Duration::from_secs_f64 overflows: "
             i32.const 35
             call $"impl StringBuilder.room_text"
             local.get $t10
@@ -1006,7 +1005,7 @@
             local.get $t4
             local.get $t0
             call $"impl StringBuilder.room_text"
-            i32.const 1086 ;; &"integer-overflow"
+            i32.const 2458 ;; &"integer-overflow"
             i32.const 16
             local.get $t9
             local.get $t1
@@ -1278,7 +1277,7 @@
           local.set $t10
           local.get $t10
           i32.const 0
-          i32.const 2064 ;; &"Duration::from_secs_f64 overflows: "
+          i32.const 3417 ;; &"Duration::from_secs_f64 overflows: "
           i32.const 35
           call $"impl StringBuilder.room_text"
           local.get $t10
@@ -1286,7 +1285,7 @@
           local.get $t4
           local.get $t0
           call $"impl StringBuilder.room_text"
-          i32.const 1086 ;; &"integer-overflow"
+          i32.const 2458 ;; &"integer-overflow"
           i32.const 16
           local.get $t9
           local.get $t1
@@ -1414,7 +1413,7 @@
     local.get $t0
     local.get $point.seconds
     local.get $point.nanos
-    call $"impl[T < ?Copy] T? #2.unwrap[std.time.Timestamp]"
+    call $"impl[T] T? #2.unwrap[std.time.Timestamp]"
     local.set $point.nanos
     local.set $point.seconds
     local.get $point.seconds
@@ -1427,7 +1426,7 @@
     local.get $t0
     local.get $point.seconds
     local.get $point.nanos
-    call $"impl[T < ?Copy] T? #2.unwrap[std.time.Timestamp]"
+    call $"impl[T] T? #2.unwrap[std.time.Timestamp]"
     local.set $point.nanos
     local.set $point.seconds
     local.get $point.seconds
@@ -1435,232 +1434,223 @@
   )
   (func $duration_fraction (param $t8 i32) (param $t2 i32) (param $t0 i32) (param $t5 i64) (result i32 i64) (local $t1 i64) (local $t3 i64) (local $t4 i32) (local $t6 i32) (local $t7 i32) (local $t9 i64) (local $t10 i64)
     block
-      block
     ;; (no span)
-        local.get $t0
-        i64.extend_i32_u
-        local.set $t1
-        local.get $t2
-        i64.extend_i32_u
-        local.set $t3
-        local.get $t1
-        local.get $t3
-        i64.sub
-        local.set $t1
-        local.get $t1
-        i64.const 4294967295
-        i64.gt_u
-        if
-          call $rt:panic'1
-          unreachable
-        end
-        local.get $t1
-        i32.wrap_i64
-        local.set $t0
-        local.get $t0
-        i32.const 0
-        i32.eq
-        local.set $t4
-        local.get $t4
-        if
-          i32.const 1
-          i64.const 0
-          local.set $t1
-          local.set $t4
-          br 1
-        end
-        local.get $t5
-        i64.const 2
-        call $unit_factor_count
-        local.set $t4
-        local.get $t5
-        i64.const 5
-        call $unit_factor_count
-        local.set $t6
-        local.get $t4
-        local.get $t6
-        i32.gt_u
-        local.set $t7
-        local.get $t7
-        if
-        else
-          local.get $t6
-          local.set $t4
-        end
-        local.get $t0
-        local.get $t4
-        i32.gt_u
-        local.set $t4
-        local.get $t4
-        if
-          i32.const 0
-          i64.const 0
-          local.set $t1
-          local.set $t4
-          br 1
-        end
-        local.get $t8
-        local.set $t4
-        i32.const 0
-        local.set $t8
-        local.get $t4
-        local.get $t2
-        local.get $t0
-        call $rfc3339_value
-        local.set $t3
-        local.get $t0
-        call $power_of_ten
-        local.set $t1
-        local.get $t3
-        local.get $t1
-        call $positive_gcd
-        local.set $t9
-        local.get $t9
-        i64.eqz
-        if
-          call $rt:panic'4
-          unreachable
-        end
-        local.get $t1
-        i64.const -9223372036854775808
-        i64.eq
-        local.get $t9
-        i64.const -1
-        i64.eq
-        i32.and
-        if
-          call $rt:panic'1
-          unreachable
-        end
-        local.get $t1
-        local.get $t9
-        i64.div_s
-        local.set $t1
-        i32.const 0
-        if
-          call $rt:panic'1
-          unreachable
-        end
-        local.get $t5
-        local.get $t1
-        i64.eqz
-        if
-          call $rt:panic'4
-          unreachable
-        end
-        local.get $t1
-        i64.rem_s
-        local.set $t10
-        local.get $t10
-        i64.const 0
-        i64.ne
-        local.set $t4
-        local.get $t4
-        if
-          i32.const 0
-          i64.const 0
-          local.set $t1
-          local.set $t4
-          br 2
-        end
-        local.get $t9
-        i64.eqz
-        if
-          call $rt:panic'4
-          unreachable
-        end
-        local.get $t3
-        i64.const -9223372036854775808
-        i64.eq
-        local.get $t9
-        i64.const -1
-        i64.eq
-        i32.and
-        if
-          call $rt:panic'1
-          unreachable
-        end
-        local.get $t3
-        local.get $t9
-        i64.div_s
-        local.set $t3
-        i32.const 0
-        if
-          call $rt:panic'1
-          unreachable
-        end
-        local.get $t1
-        i64.eqz
-        if
-          call $rt:panic'4
-          unreachable
-        end
-        local.get $t5
-        i64.const -9223372036854775808
-        i64.eq
-        local.get $t1
-        i64.const -1
-        i64.eq
-        i32.and
-        if
-          call $rt:panic'1
-          unreachable
-        end
-        local.get $t5
-        local.get $t1
-        i64.div_s
-        local.set $t5
-        i32.const 0
-        if
-          call $rt:panic'1
-          unreachable
-        end
-        local.get $t3
-        local.get $t5
-        i64.mul
-        local.set $t1
-        local.get $t3
-        i64.const 2147483648
-        i64.add
-        local.get $t5
-        i64.const 2147483648
-        i64.add
-        i64.or
-        i64.const 32
-        i64.shr_u
-        i64.eqz
-        if (result i32)
-          i32.const 0
-        else
-          local.get $t3
-          i64.const 2147483648
-          i64.add
-          i64.const 32
-          i64.shr_u
-          i64.eqz
-          local.set $t4
-          local.get $t1
-          local.get $t5
-          local.get $t3
-          local.get $t4
-          select
-          i64.div_s
-          local.get $t3
-          local.get $t5
-          local.get $t4
-          select
-          i64.ne
-        end
-        if
-          call $rt:panic'1
-          unreachable
-        end
+      local.get $t0
+      i64.extend_i32_u
+      local.set $t1
+      local.get $t2
+      i64.extend_i32_u
+      local.set $t3
+      local.get $t1
+      local.get $t3
+      i64.sub
+      local.set $t1
+      local.get $t1
+      i64.const 4294967295
+      i64.gt_u
+      if
+        call $rt:panic'1
+        unreachable
+      end
+      local.get $t1
+      i32.wrap_i64
+      local.set $t0
+      local.get $t0
+      i32.const 0
+      i32.eq
+      local.set $t4
+      local.get $t4
+      if
         i32.const 1
+        i64.const 0
+        local.set $t1
+        local.set $t4
+        br 1
+      end
+      local.get $t5
+      i64.const 2
+      call $unit_factor_count
+      local.set $t4
+      local.get $t5
+      i64.const 5
+      call $unit_factor_count
+      local.set $t6
+      local.get $t4
+      local.get $t6
+      i32.gt_u
+      local.set $t7
+      local.get $t7
+      if
+      else
+        local.get $t6
+        local.set $t4
+      end
+      local.get $t0
+      local.get $t4
+      i32.gt_u
+      local.set $t4
+      local.get $t4
+      if
+        i32.const 0
+        i64.const 0
+        local.set $t1
         local.set $t4
         br 1
       end
       local.get $t8
-      call $rt:release_ref
+      local.get $t2
+      local.get $t0
+      call $rfc3339_value
+      local.set $t3
+      local.get $t0
+      call $power_of_ten
+      local.set $t1
+      local.get $t3
+      local.get $t1
+      call $positive_gcd
+      local.set $t9
+      local.get $t9
+      i64.eqz
+      if
+        call $rt:panic'4
+        unreachable
+      end
+      local.get $t1
+      i64.const -9223372036854775808
+      i64.eq
+      local.get $t9
+      i64.const -1
+      i64.eq
+      i32.and
+      if
+        call $rt:panic'1
+        unreachable
+      end
+      local.get $t1
+      local.get $t9
+      i64.div_s
+      local.set $t1
+      i32.const 0
+      if
+        call $rt:panic'1
+        unreachable
+      end
+      local.get $t5
+      local.get $t1
+      i64.eqz
+      if
+        call $rt:panic'4
+        unreachable
+      end
+      local.get $t1
+      i64.rem_s
+      local.set $t10
+      local.get $t10
+      i64.const 0
+      i64.ne
+      local.set $t4
+      local.get $t4
+      if
+        i32.const 0
+        i64.const 0
+        local.set $t1
+        local.set $t4
+        br 1
+      end
+      local.get $t9
+      i64.eqz
+      if
+        call $rt:panic'4
+        unreachable
+      end
+      local.get $t3
+      i64.const -9223372036854775808
+      i64.eq
+      local.get $t9
+      i64.const -1
+      i64.eq
+      i32.and
+      if
+        call $rt:panic'1
+        unreachable
+      end
+      local.get $t3
+      local.get $t9
+      i64.div_s
+      local.set $t3
+      i32.const 0
+      if
+        call $rt:panic'1
+        unreachable
+      end
+      local.get $t1
+      i64.eqz
+      if
+        call $rt:panic'4
+        unreachable
+      end
+      local.get $t5
+      i64.const -9223372036854775808
+      i64.eq
+      local.get $t1
+      i64.const -1
+      i64.eq
+      i32.and
+      if
+        call $rt:panic'1
+        unreachable
+      end
+      local.get $t5
+      local.get $t1
+      i64.div_s
+      local.set $t5
+      i32.const 0
+      if
+        call $rt:panic'1
+        unreachable
+      end
+      local.get $t3
+      local.get $t5
+      i64.mul
+      local.set $t1
+      local.get $t3
+      i64.const 2147483648
+      i64.add
+      local.get $t5
+      i64.const 2147483648
+      i64.add
+      i64.or
+      i64.const 32
+      i64.shr_u
+      i64.eqz
+      if (result i32)
+        i32.const 0
+      else
+        local.get $t3
+        i64.const 2147483648
+        i64.add
+        i64.const 32
+        i64.shr_u
+        i64.eqz
+        local.set $t4
+        local.get $t1
+        local.get $t5
+        local.get $t3
+        local.get $t4
+        select
+        i64.div_s
+        local.get $t3
+        local.get $t5
+        local.get $t4
+        select
+        i64.ne
+      end
+      if
+        call $rt:panic'1
+        unreachable
+      end
+      i32.const 1
+      local.set $t4
     end
     local.get $t4
     local.get $t1
@@ -1691,7 +1681,7 @@
   (import "fixture" "assert_equal.reason[std.time.Timestamp]" (func $"assert_equal.reason[std.time.Timestamp]" (param i64 i32 i64 i32) (result i32 i32)))
   (import "fixture" "assert_equal[std.time.Timestamp]" (func $"assert_equal[std.time.Timestamp]" (param i64 i32 i64 i32 i32 i32)))
   (import "fixture" "impl Parse for Duration.parse" (func $"impl Parse for Duration.parse" (param i32 i32) (result i32 i32 i32 i64 i32)))
-  (import "fixture" "impl[T < ?Copy, E < ?Copy & Debug] Result[T, E].unwrap[std.time.Duration, std.time.ParseTimeError]" (func $"impl[T < ?Copy, E < ?Copy & Debug] Result[T, E].unwrap[std.time.Duration, std.time.ParseTimeError]" (param i32 i32 i32 i64 i32) (result i64)))
+  (import "fixture" "impl[T, E < Debug] Result[T, E].unwrap[std.time.Duration, std.time.ParseTimeError]" (func $"impl[T, E < Debug] Result[T, E].unwrap[std.time.Duration, std.time.ParseTimeError]" (param i32 i32 i32 i64 i32) (result i64)))
   (import "fixture" "impl[N < Integer] N.checked_sub[i64]" (func $"impl[N < Integer] N.checked_sub[i64]" (param i64 i64) (result i32 i64)))
   (import "fixture" "rt:panic'2" (func $rt:panic'2))
   (import "fixture" "impl f64.to_bits" (func $"impl f64.to_bits" (param f64) (result i64)))
@@ -1704,18 +1694,17 @@
   (import "fixture" "impl StringBuilder.room_text" (func $"impl StringBuilder.room_text" (param i32 i32 i32 i32)))
   (import "fixture" "rounded_duration" (func $rounded_duration (param i64 i32 i32) (result i64)))
   (import "fixture" "impl Timestamp.checked_add" (func $"impl Timestamp.checked_add" (param i64 i32 i64) (result i32 i64 i32)))
-  (import "fixture" "impl[T < ?Copy] T? #2.unwrap[std.time.Timestamp]" (func $"impl[T < ?Copy] T? #2.unwrap[std.time.Timestamp]" (param i32 i64 i32) (result i64 i32)))
+  (import "fixture" "impl[T] T? #2.unwrap[std.time.Timestamp]" (func $"impl[T] T? #2.unwrap[std.time.Timestamp]" (param i32 i64 i32) (result i64 i32)))
   (import "fixture" "impl Timestamp.checked_sub" (func $"impl Timestamp.checked_sub" (param i64 i32 i64) (result i32 i64 i32)))
   (import "fixture" "unit_factor_count" (func $unit_factor_count (param i64 i64) (result i32)))
   (import "fixture" "rfc3339_value" (func $rfc3339_value (param i32 i32 i32) (result i64)))
   (import "fixture" "power_of_ten" (func $power_of_ten (param i32) (result i64)))
   (import "fixture" "positive_gcd" (func $positive_gcd (param i64 i64) (result i64)))
   (import "fixture" "rt:panic'4" (func $rt:panic'4))
-  (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (import "fixture" "table0" (table $table0 39 funcref))
+  (import "fixture" "table0" (table $table0 36 funcref))
   (func $checked_point_add (param $t5 i64) (param $t3 i32) (param $t0 i64) (result i32 i64 i32) (local $t1 i64) (local $t2 i32) (local $t4 i64)
     ;; (no span)
     local.get $t0
@@ -2034,7 +2023,7 @@
       local.get $t2
       call $"assert_equal[std.time.Timestamp]"
     ;; 34 |     assert_equal(parsed("0.0000000000025h"), 9)
-      i32.const 3480 ;; &"0.0000000000025h"
+      i32.const 4960 ;; &"0.0000000000025h"
       i32.const 16
       call $parsed
       local.set $value
@@ -2075,7 +2064,7 @@
       local.get $text.1
       local.get $t2
       local.get $text.0
-      call $"impl[T < ?Copy, E < ?Copy & Debug] Result[T, E].unwrap[std.time.Duration, std.time.ParseTimeError]"
+      call $"impl[T, E < Debug] Result[T, E].unwrap[std.time.Duration, std.time.ParseTimeError]"
       local.set $t2
       local.get $t2
       call $"impl Duration #2.as_nanos"
@@ -2277,7 +2266,7 @@
         end
         local.get $t4
         if
-          i32.const 2280 ;; &"Duration::from_secs_f64 with NaN"
+          i32.const 3633 ;; &"Duration::from_secs_f64 with NaN"
           i32.const 32
           i32.const 31
           call_indirect $table0 (param i32 i32)
@@ -2370,7 +2359,7 @@
           local.set $t10
           local.get $t10
           i32.const 0
-          i32.const 2312 ;; &"Duration::from_secs_f64 with a negative value: "
+          i32.const 3665 ;; &"Duration::from_secs_f64 with a negative value: "
           i32.const 47
           call $"impl StringBuilder.room_text"
           local.get $t10
@@ -2390,9 +2379,9 @@
         local.set $t4
         local.get $t4
         if
-          i32.const 1086 ;; &"integer-overflow"
+          i32.const 2458 ;; &"integer-overflow"
           i32.const 16
-          i32.const 2359 ;; &"Duration::from_secs_f64 with an infinite value"
+          i32.const 3712 ;; &"Duration::from_secs_f64 with an infinite value"
           i32.const 46
           i32.const 27
           call_indirect $table0 (param i32 i32 i32 i32)
@@ -2665,7 +2654,7 @@
             local.set $t10
             local.get $t10
             i32.const 0
-            i32.const 2405 ;; &"Duration::from_secs_f64 overflows: "
+            i32.const 3758 ;; &"Duration::from_secs_f64 overflows: "
             i32.const 35
             call $"impl StringBuilder.room_text"
             local.get $t10
@@ -2673,7 +2662,7 @@
             local.get $t4
             local.get $t0
             call $"impl StringBuilder.room_text"
-            i32.const 1086 ;; &"integer-overflow"
+            i32.const 2458 ;; &"integer-overflow"
             i32.const 16
             local.get $t9
             local.get $t1
@@ -2945,7 +2934,7 @@
           local.set $t10
           local.get $t10
           i32.const 0
-          i32.const 2405 ;; &"Duration::from_secs_f64 overflows: "
+          i32.const 3758 ;; &"Duration::from_secs_f64 overflows: "
           i32.const 35
           call $"impl StringBuilder.room_text"
           local.get $t10
@@ -2953,7 +2942,7 @@
           local.get $t4
           local.get $t0
           call $"impl StringBuilder.room_text"
-          i32.const 1086 ;; &"integer-overflow"
+          i32.const 2458 ;; &"integer-overflow"
           i32.const 16
           local.get $t9
           local.get $t1
@@ -3081,7 +3070,7 @@
     local.get $t0
     local.get $point.seconds
     local.get $point.nanos
-    call $"impl[T < ?Copy] T? #2.unwrap[std.time.Timestamp]"
+    call $"impl[T] T? #2.unwrap[std.time.Timestamp]"
     local.set $point.nanos
     local.set $point.seconds
     local.get $point.seconds
@@ -3094,7 +3083,7 @@
     local.get $t0
     local.get $point.seconds
     local.get $point.nanos
-    call $"impl[T < ?Copy] T? #2.unwrap[std.time.Timestamp]"
+    call $"impl[T] T? #2.unwrap[std.time.Timestamp]"
     local.set $point.nanos
     local.set $point.seconds
     local.get $point.seconds
@@ -3102,232 +3091,223 @@
   )
   (func $duration_fraction (param $t8 i32) (param $t2 i32) (param $t0 i32) (param $t5 i64) (result i32 i64) (local $t1 i64) (local $t3 i64) (local $t4 i32) (local $t6 i32) (local $t7 i32) (local $t9 i64) (local $t10 i64)
     block
-      block
     ;; (no span)
-        local.get $t0
-        i64.extend_i32_u
-        local.set $t1
-        local.get $t2
-        i64.extend_i32_u
-        local.set $t3
-        local.get $t1
-        local.get $t3
-        i64.sub
-        local.set $t1
-        local.get $t1
-        i64.const 4294967295
-        i64.gt_u
-        if
-          call $rt:panic'1
-          unreachable
-        end
-        local.get $t1
-        i32.wrap_i64
-        local.set $t0
-        local.get $t0
-        i32.const 0
-        i32.eq
-        local.set $t4
-        local.get $t4
-        if
-          i32.const 1
-          i64.const 0
-          local.set $t1
-          local.set $t4
-          br 1
-        end
-        local.get $t5
-        i64.const 2
-        call $unit_factor_count
-        local.set $t4
-        local.get $t5
-        i64.const 5
-        call $unit_factor_count
-        local.set $t6
-        local.get $t4
-        local.get $t6
-        i32.gt_u
-        local.set $t7
-        local.get $t7
-        if
-        else
-          local.get $t6
-          local.set $t4
-        end
-        local.get $t0
-        local.get $t4
-        i32.gt_u
-        local.set $t4
-        local.get $t4
-        if
-          i32.const 0
-          i64.const 0
-          local.set $t1
-          local.set $t4
-          br 1
-        end
-        local.get $t8
-        local.set $t4
-        i32.const 0
-        local.set $t8
-        local.get $t4
-        local.get $t2
-        local.get $t0
-        call $rfc3339_value
-        local.set $t3
-        local.get $t0
-        call $power_of_ten
-        local.set $t1
-        local.get $t3
-        local.get $t1
-        call $positive_gcd
-        local.set $t9
-        local.get $t9
-        i64.eqz
-        if
-          call $rt:panic'4
-          unreachable
-        end
-        local.get $t1
-        i64.const -9223372036854775808
-        i64.eq
-        local.get $t9
-        i64.const -1
-        i64.eq
-        i32.and
-        if
-          call $rt:panic'1
-          unreachable
-        end
-        local.get $t1
-        local.get $t9
-        i64.div_s
-        local.set $t1
-        i32.const 0
-        if
-          call $rt:panic'1
-          unreachable
-        end
-        local.get $t5
-        local.get $t1
-        i64.eqz
-        if
-          call $rt:panic'4
-          unreachable
-        end
-        local.get $t1
-        i64.rem_s
-        local.set $t10
-        local.get $t10
-        i64.const 0
-        i64.ne
-        local.set $t4
-        local.get $t4
-        if
-          i32.const 0
-          i64.const 0
-          local.set $t1
-          local.set $t4
-          br 2
-        end
-        local.get $t9
-        i64.eqz
-        if
-          call $rt:panic'4
-          unreachable
-        end
-        local.get $t3
-        i64.const -9223372036854775808
-        i64.eq
-        local.get $t9
-        i64.const -1
-        i64.eq
-        i32.and
-        if
-          call $rt:panic'1
-          unreachable
-        end
-        local.get $t3
-        local.get $t9
-        i64.div_s
-        local.set $t3
-        i32.const 0
-        if
-          call $rt:panic'1
-          unreachable
-        end
-        local.get $t1
-        i64.eqz
-        if
-          call $rt:panic'4
-          unreachable
-        end
-        local.get $t5
-        i64.const -9223372036854775808
-        i64.eq
-        local.get $t1
-        i64.const -1
-        i64.eq
-        i32.and
-        if
-          call $rt:panic'1
-          unreachable
-        end
-        local.get $t5
-        local.get $t1
-        i64.div_s
-        local.set $t5
-        i32.const 0
-        if
-          call $rt:panic'1
-          unreachable
-        end
-        local.get $t3
-        local.get $t5
-        i64.mul
-        local.set $t1
-        local.get $t3
-        i64.const 2147483648
-        i64.add
-        local.get $t5
-        i64.const 2147483648
-        i64.add
-        i64.or
-        i64.const 32
-        i64.shr_u
-        i64.eqz
-        if (result i32)
-          i32.const 0
-        else
-          local.get $t3
-          i64.const 2147483648
-          i64.add
-          i64.const 32
-          i64.shr_u
-          i64.eqz
-          local.set $t4
-          local.get $t1
-          local.get $t5
-          local.get $t3
-          local.get $t4
-          select
-          i64.div_s
-          local.get $t3
-          local.get $t5
-          local.get $t4
-          select
-          i64.ne
-        end
-        if
-          call $rt:panic'1
-          unreachable
-        end
+      local.get $t0
+      i64.extend_i32_u
+      local.set $t1
+      local.get $t2
+      i64.extend_i32_u
+      local.set $t3
+      local.get $t1
+      local.get $t3
+      i64.sub
+      local.set $t1
+      local.get $t1
+      i64.const 4294967295
+      i64.gt_u
+      if
+        call $rt:panic'1
+        unreachable
+      end
+      local.get $t1
+      i32.wrap_i64
+      local.set $t0
+      local.get $t0
+      i32.const 0
+      i32.eq
+      local.set $t4
+      local.get $t4
+      if
         i32.const 1
+        i64.const 0
+        local.set $t1
+        local.set $t4
+        br 1
+      end
+      local.get $t5
+      i64.const 2
+      call $unit_factor_count
+      local.set $t4
+      local.get $t5
+      i64.const 5
+      call $unit_factor_count
+      local.set $t6
+      local.get $t4
+      local.get $t6
+      i32.gt_u
+      local.set $t7
+      local.get $t7
+      if
+      else
+        local.get $t6
+        local.set $t4
+      end
+      local.get $t0
+      local.get $t4
+      i32.gt_u
+      local.set $t4
+      local.get $t4
+      if
+        i32.const 0
+        i64.const 0
+        local.set $t1
         local.set $t4
         br 1
       end
       local.get $t8
-      call $rt:release_ref
+      local.get $t2
+      local.get $t0
+      call $rfc3339_value
+      local.set $t3
+      local.get $t0
+      call $power_of_ten
+      local.set $t1
+      local.get $t3
+      local.get $t1
+      call $positive_gcd
+      local.set $t9
+      local.get $t9
+      i64.eqz
+      if
+        call $rt:panic'4
+        unreachable
+      end
+      local.get $t1
+      i64.const -9223372036854775808
+      i64.eq
+      local.get $t9
+      i64.const -1
+      i64.eq
+      i32.and
+      if
+        call $rt:panic'1
+        unreachable
+      end
+      local.get $t1
+      local.get $t9
+      i64.div_s
+      local.set $t1
+      i32.const 0
+      if
+        call $rt:panic'1
+        unreachable
+      end
+      local.get $t5
+      local.get $t1
+      i64.eqz
+      if
+        call $rt:panic'4
+        unreachable
+      end
+      local.get $t1
+      i64.rem_s
+      local.set $t10
+      local.get $t10
+      i64.const 0
+      i64.ne
+      local.set $t4
+      local.get $t4
+      if
+        i32.const 0
+        i64.const 0
+        local.set $t1
+        local.set $t4
+        br 1
+      end
+      local.get $t9
+      i64.eqz
+      if
+        call $rt:panic'4
+        unreachable
+      end
+      local.get $t3
+      i64.const -9223372036854775808
+      i64.eq
+      local.get $t9
+      i64.const -1
+      i64.eq
+      i32.and
+      if
+        call $rt:panic'1
+        unreachable
+      end
+      local.get $t3
+      local.get $t9
+      i64.div_s
+      local.set $t3
+      i32.const 0
+      if
+        call $rt:panic'1
+        unreachable
+      end
+      local.get $t1
+      i64.eqz
+      if
+        call $rt:panic'4
+        unreachable
+      end
+      local.get $t5
+      i64.const -9223372036854775808
+      i64.eq
+      local.get $t1
+      i64.const -1
+      i64.eq
+      i32.and
+      if
+        call $rt:panic'1
+        unreachable
+      end
+      local.get $t5
+      local.get $t1
+      i64.div_s
+      local.set $t5
+      i32.const 0
+      if
+        call $rt:panic'1
+        unreachable
+      end
+      local.get $t3
+      local.get $t5
+      i64.mul
+      local.set $t1
+      local.get $t3
+      i64.const 2147483648
+      i64.add
+      local.get $t5
+      i64.const 2147483648
+      i64.add
+      i64.or
+      i64.const 32
+      i64.shr_u
+      i64.eqz
+      if (result i32)
+        i32.const 0
+      else
+        local.get $t3
+        i64.const 2147483648
+        i64.add
+        i64.const 32
+        i64.shr_u
+        i64.eqz
+        local.set $t4
+        local.get $t1
+        local.get $t5
+        local.get $t3
+        local.get $t4
+        select
+        i64.div_s
+        local.get $t3
+        local.get $t5
+        local.get $t4
+        select
+        i64.ne
+      end
+      if
+        call $rt:panic'1
+        unreachable
+      end
+      i32.const 1
+      local.set $t4
     end
     local.get $t4
     local.get $t1
@@ -3347,7 +3327,7 @@
   (import "fixture" "impl Timestamp.checked_sub" (func $"impl Timestamp.checked_sub" (param i64 i32 i64) (result i32 i64 i32)))
   (import "fixture" "check_equal[std.time.Timestamp]" (func $"check_equal[std.time.Timestamp]" (param i64 i32 i64 i32 i32 i32)))
   (import "fixture" "parse_duration_text" (func $parse_duration_text (param i32 i32) (result i32 i32 i32 i64 i32)))
-  (import "fixture" "impl[T < ?Copy, E < ?Copy & Debug] Result[T, E].unwrap[std.time.Duration, std.time.ParseTimeError]" (func $"impl[T < ?Copy, E < ?Copy & Debug] Result[T, E].unwrap[std.time.Duration, std.time.ParseTimeError]" (param i32 i32 i32 i64 i32) (result i64)))
+  (import "fixture" "impl[T, E < Debug] Result[T, E].unwrap[std.time.Duration, std.time.ParseTimeError]" (func $"impl[T, E < Debug] Result[T, E].unwrap[std.time.Duration, std.time.ParseTimeError]" (param i32 i32 i32 i64 i32) (result i64)))
   (import "fixture" "release_value[Result[std.time.Duration, std.time.ParseTimeError]]" (func $"release_value[Result[std.time.Duration, std.time.ParseTimeError]]" (param i32 i32 i32 i64 i32)))
   (import "fixture" "impl[N < Integer] N.checked_sub[i64]" (func $"impl[N < Integer] N.checked_sub[i64]" (param i64 i64) (result i32 i64)))
   (import "fixture" "f64_text" (func $f64_text (param f64) (result i32 i32)))
@@ -3360,7 +3340,7 @@
   (import "fixture" "rt:panic'1" (func $rt:panic'1))
   (import "fixture" "rt:panic'2" (func $rt:panic'2))
   (import "fixture" "heap" (memory $heap 129))
-  (import "fixture" "table0" (table $table0 38 funcref))
+  (import "fixture" "table0" (table $table0 35 funcref))
   (func $checked_point_add (param $t2 i64) (param $t0 i32) (param $t1 i64) (result i32 i64 i32)
     ;; (no span)
     local.get $t0
@@ -3554,7 +3534,7 @@
         end
         br 1
       end
-      i32.const 3056 ;; &"called `Option::unwrap()` on a `None` value"
+      i32.const 4364 ;; &"called `Option::unwrap()` on a `None` value"
       i32.const 43
       i32.const 30
       call_indirect $table0 (param i32 i32)
@@ -3578,7 +3558,7 @@
         end
         br 1
       end
-      i32.const 3056 ;; &"called `Option::unwrap()` on a `None` value"
+      i32.const 4364 ;; &"called `Option::unwrap()` on a `None` value"
       i32.const 43
       i32.const 30
       call_indirect $table0 (param i32 i32)
@@ -3592,7 +3572,7 @@
     i32.const 0
     call $"check_equal[std.time.Timestamp]"
     ;; 34 |     assert_equal(parsed("0.0000000000025h"), 9)
-    i32.const 3099 ;; &"0.0000000000025h"
+    i32.const 4407 ;; &"0.0000000000025h"
     i32.const 16 ;; &""
     call $parse_duration_text
     local.set $start.nanos
@@ -3604,7 +3584,7 @@
     local.get $value.nanos
     local.get $value
     local.get $start.nanos
-    call $"impl[T < ?Copy, E < ?Copy & Debug] Result[T, E].unwrap[std.time.Duration, std.time.ParseTimeError]"
+    call $"impl[T, E < Debug] Result[T, E].unwrap[std.time.Duration, std.time.ParseTimeError]"
     local.set $delay
     local.get $t2
     i32.const 0
@@ -3650,7 +3630,7 @@
     local.get $text.1
     local.get $t0
     local.get $text.0
-    call $"impl[T < ?Copy, E < ?Copy & Debug] Result[T, E].unwrap[std.time.Duration, std.time.ParseTimeError]"
+    call $"impl[T, E < Debug] Result[T, E].unwrap[std.time.Duration, std.time.ParseTimeError]"
     local.set $t3
     local.get $t2
     i32.const 0
@@ -3745,7 +3725,7 @@
       i64.const 0
       i64.ne
       if
-        i32.const 1949 ;; &"Duration::from_secs_f64 with NaN"
+        i32.const 3345 ;; &"Duration::from_secs_f64 with NaN"
         i32.const 32
         i32.const 30
         call_indirect $table0 (param i32 i32)
@@ -3779,7 +3759,7 @@
         end
         local.get $t7
         local.tee $t8
-        i32.const 1981 ;; &"Duration::from_secs_f64 with a negative value: "
+        i32.const 3377 ;; &"Duration::from_secs_f64 with a negative value: "
         i32.const 47
         memory.copy $heap $heap
         local.get $t8
@@ -3804,9 +3784,9 @@
     i64.const 2047
     i64.eq
     if
-      i32.const 1220 ;; &"integer-overflow"
+      i32.const 2616 ;; &"integer-overflow"
       i32.const 16
-      i32.const 2028 ;; &"Duration::from_secs_f64 with an infinite value"
+      i32.const 3424 ;; &"Duration::from_secs_f64 with an infinite value"
       i32.const 46
       i32.const 27
       call_indirect $table0 (param i32 i32 i32 i32)
@@ -3909,7 +3889,7 @@
         end
         local.get $t7
         local.tee $t8
-        i32.const 2074 ;; &"Duration::from_secs_f64 overflows: "
+        i32.const 3470 ;; &"Duration::from_secs_f64 overflows: "
         i32.const 35
         memory.copy $heap $heap
         local.get $t8
@@ -3923,7 +3903,7 @@
           local.get $t5
           call $rt:release_ref
         end
-        i32.const 1220 ;; &"integer-overflow"
+        i32.const 2616 ;; &"integer-overflow"
         i32.const 16
         local.get $t7
         local.get $t6
@@ -4044,7 +4024,7 @@
       end
       local.get $t7
       local.tee $t8
-      i32.const 2074 ;; &"Duration::from_secs_f64 overflows: "
+      i32.const 3470 ;; &"Duration::from_secs_f64 overflows: "
       i32.const 35
       memory.copy $heap $heap
       local.get $t8
@@ -4058,7 +4038,7 @@
         local.get $t5
         call $rt:release_ref
       end
-      i32.const 1220 ;; &"integer-overflow"
+      i32.const 2616 ;; &"integer-overflow"
       i32.const 16
       local.get $t7
       local.get $t6
@@ -4115,7 +4095,7 @@
         end
         br 1
       end
-      i32.const 3056 ;; &"called `Option::unwrap()` on a `None` value"
+      i32.const 4364 ;; &"called `Option::unwrap()` on a `None` value"
       i32.const 43
       i32.const 30
       call_indirect $table0 (param i32 i32)
@@ -4141,7 +4121,7 @@
         local.get $point.nanos
         return
       end
-      i32.const 3056 ;; &"called `Option::unwrap()` on a `None` value"
+      i32.const 4364 ;; &"called `Option::unwrap()` on a `None` value"
       i32.const 43
       i32.const 30
       call_indirect $table0 (param i32 i32)

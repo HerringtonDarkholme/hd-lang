@@ -1,4 +1,5 @@
 # @dump: stdout
+# expected: dbg prints; since the List switch std/format emits invalid wasm or crashes Collect (#3098).
 pub fn main() -> void $ Console:
     dbg(1)
     let show: fn((i32,)) -> void = dbg

@@ -2,22 +2,22 @@
 (module
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "heap" (memory $heap 1))
-  (import "fixture" "table0" (table $table0 5 funcref))
+  (import "fixture" "table0" (table $table0 3 funcref))
   (func $early_view (param $first i32) (result i32)
     ;; 14 |     if first:
     local.get $first
     if
     ;; 15 |         return read
-      i32.const 244 ;; &vtable[read#adapter]
+      i32.const 324 ;; &vtable[read#adapter]
       return
     ;; 14 |     if first:
     end
     ;; 16 |     read
-    i32.const 244 ;; &vtable[read#adapter]
+    i32.const 324 ;; &vtable[read#adapter]
   )
   (func $use_view (param $value i32) (result i32) (local $t0 i32)
     ;; 23 |     view()(value) + control()(value)
-    i32.const 244 ;; &vtable[read#adapter]
+    i32.const 324 ;; &vtable[read#adapter]
     local.get $value
     i32.const 0
     i32.const 0
@@ -45,18 +45,18 @@
   )
   (func $view (result i32)
     ;; 11 |     read
-    i32.const 244 ;; &vtable[read#adapter]
+    i32.const 324 ;; &vtable[read#adapter]
   )
   (func $use_early_view (param $first i32) (param $value i32) (result i32)
     ;; 26 |     early_view(first)(value)
     block
       local.get $first
       if
-        i32.const 244 ;; &vtable[read#adapter]
+        i32.const 324 ;; &vtable[read#adapter]
         local.set $first
         br 1
       end
-      i32.const 244 ;; &vtable[read#adapter]
+      i32.const 324 ;; &vtable[read#adapter]
       local.set $first
     end
     local.get $first

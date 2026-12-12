@@ -58,8 +58,9 @@ fn apply(f: impl Fn() -> usize) -> usize:
 fn local(xs: &List[string]) -> usize:
     apply(fn() -> usize: xs.len())
 > app/main/local
->   %0 = Read [*$0] : List[string]
->   %1 = Intrinsic ListLen [%0] : usize
+>   local $0 xs: &List[string] [param read captured]
+>   %0 = Read [$0] : &List[string]
+>   %1 = Call std/collections.list/impl[T] List[T].len[string] (%0) : usize
 >   %2 = Block %1 : usize
 >   %3 = Closure #1 : closure fn() -> usize
 >   %4 = Call app/main/apply[closure fn() -> usize] (%3) : usize

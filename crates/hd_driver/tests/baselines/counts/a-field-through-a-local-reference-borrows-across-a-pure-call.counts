@@ -35,7 +35,9 @@ impl Reader:
         frame := self.top()
         name := member_name(m, frame.facts)
 > app/main/impl Reader.name
+>   retain std.meta.Facts (stored)
 >   retain string (stored)
+>   release std.meta.Facts (last use)
         frame.next = frame.next + 1
 >   release *mut app.main.Frame (last use)
         name

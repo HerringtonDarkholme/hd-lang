@@ -6,6 +6,8 @@
 # `s` once for `out` and appends in place each round.
 fn count_while(xs: List[string]) -> usize:
     let i: usize = 0
+> app/main/count_while
+>   release std.collections.list.List[string] (last use)
     let n: usize = 0
     while i < xs.len():
         n += xs[i].len()

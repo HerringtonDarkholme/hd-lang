@@ -18,14 +18,71 @@ impl Recorder for Log:
 > app/main/impl Recorder for Log.note
 >   local $0 self: &mut Log [param read]
 >   local $1 s: string [param read]
->   %0 = Retain %6 Entry local $1 #0 : ()
+>   local $2 self: &mut List[string] [read]
+>   local $4 size: usize [:= read assigned]
+>   local $6 index: usize [read]
+>   local $7 left: usize [read]
+>   local $8 right: usize [read]
+>   %0 = Retain %58 Entry local $1 #0 : ()
         self.lines.push(s)
->   %1 = Read move [$1] : string
->   %2 = Intrinsic Empty [] : ()
->   %3 = IsUnique [*$0 .lines] : ()
->   %4 = Read borrow [*$0 .lines] : List[string]
->   %5 = Intrinsic ListPush [%4 %1] : ()
->   %6 = Block - : ()
+>   %1 = Ref mut local [*$0 .lines] : &mut List[string]
+>   %2 = Store [$2] %1 : ()
+>   %3 = Block - : ()
+>   %4 = Block - : ()
+>   %5 = Read copy [*$2 .len] : usize
+>   %6 = Break L3 %5 : never
+>   %7 = Block - : usize
+>   %8 = Scope %7 [] : usize
+>   %9 = Store [$4] %8 : ()
+>   %10 = Block - : ()
+>   %11 = Read copy [*$2 .buffer .capacity] : usize
+>   %12 = Break L2 %11 : never
+>   %13 = Block - : usize
+>   %14 = Scope %13 [] : usize
+>   %15 = Read copy [$4] : usize
+>   %16 = Prim Le [%14 %15] : bool
+>   %17 = Read borrow [$2] : &mut List[string]
+>   %18 = Read copy [$4] : usize
+>   %19 = Store [$7] %18 : ()
+>   %20 = Store [$8] 1:usize : ()
+>   %21 = Read copy [$8] : usize
+>   %22 = Prim Not [0:usize] : usize
+>   %23 = Read copy [$7] : usize
+>   %24 = Prim Sub [%22 %23] : usize
+>   %25 = Prim Gt [%21 %24] : bool
+>   %26 = Call std/rt.bytes/panic_with[] ("heap-exhausted", "collection capacity does not fit the address space") : never
+>   %27 = Block - : never
+>   %28 = If %25 [%27 -] : ()
+>   %29 = Read copy [$7] : usize
+>   %30 = Read copy [$8] : usize
+>   %31 = Prim Add [%29 %30] : usize
+>   %32 = Break L1 %31 : never
+>   %33 = Block - : usize
+>   %34 = Scope %33 [] : usize
+>   %35 = Call std/collections.list/impl[T] List[T].reserve_for[string] (%17, %34) : ()
+>   %36 = Block - : ()
+>   %37 = If %16 [%36 -] : ()
+>   %38 = Block - : ()
+>   %39 = Read copy [$4] : usize
+>   %40 = Store [$6] %39 : ()
+>   %41 = Read copy [*$2 .buffer .ptr] : Ptr[string]
+>   %42 = Read copy [$6] : usize
+>   %43 = Call std/rt.memory/impl[T] Ptr[T].offset[string] (%41, %42) : Ptr[string]
+>   %44 = Break L0 %43 : never
+>   %45 = Block - : Ptr[string]
+>   %46 = Scope %45 [] : Ptr[string]
+>   %47 = Read move [$1] : string
+>   %48 = Intrinsic Empty [] : ()
+>   %49 = Store [ptr %46] %47 : ()
+>   %50 = Release %49 Operation #3 : ()
+>   %51 = Read copy [$4] : usize
+>   %52 = Prim Add [%51 1:usize] : usize
+>   %53 = Store [*$2 .len] %52 : ()
+>   %54 = Break L4 - : never
+>   %55 = Block - : ()
+>   %56 = Scope %55 [] : ()
+>   %57 = LoanEnd [$2] : ()
+>   %58 = Block - : ()
 >   exit sub 0 drops [$1]
 >   summary kept [$1] writes
 
@@ -33,9 +90,12 @@ impl Recorder for Log:
         self.lines.len()
 > app/main/impl Recorder for Log.total
 >   local $0 self: &Log [param read]
->   %0 = Read borrow [*$0 .lines] : List[string]
->   %1 = Intrinsic ListLen [%0] : usize
->   %2 = Block %1 : usize
+>   %0 = Block - : ()
+>   %1 = Read copy [*$0 .lines .len] : usize
+>   %2 = Break L0 %1 : never
+>   %3 = Block - : usize
+>   %4 = Scope %3 [] : usize
+>   %5 = Block %4 : usize
 >   summary kept []
 
 fn tick(s: string) -> usize $ Recorder:
@@ -72,82 +132,94 @@ fn demo(a: string, b: string) -> usize:
 > app/main/demo
 >   local $0 a: string [param read]
 >   local $1 b: string [param read]
->   local $2 $ref: Log [read assigned captured captured-assigned]
->   local $3 tally: *mut Log [:= read assigned]
->   local $4 $ref: *mut Log [read assigned captured]
->   local $6 rec: &mut dyn Recorder [:= read assigned]
+>   local $3 $ref: Log [read assigned captured captured-assigned]
+>   local $4 tally: *mut Log [:= read assigned]
+>   local $5 $ref: *mut Log [read assigned captured]
 >   local $8 rec: &mut dyn Recorder [:= read assigned]
->   %0 = NewList - [] : List[string]
->   %1 = NewStruct [%0] : Log
->   %2 = Box #2 #1 : ()
->   %3 = Store [$2] %1 : ()
->   %4 = Ref take mut [$2] : *mut Log
->   %5 = Store [$3] %4 : ()
->   %57 = Intrinsic ParamOwned [0:i32] : bool
->   %58 = Drop [$0] : ()
->   %59 = Block - : ()
->   %60 = If %57 [%59 -] : ()
->   %61 = Release %67 Exit local $0 #2 : ()
->   %62 = Intrinsic ParamOwned [1:i32] : bool
->   %63 = Drop [$1] : ()
->   %64 = Block - : ()
->   %65 = If %62 [%64 -] : ()
->   %66 = Release %67 Exit local $1 #2 : ()
->   %67 = Block %55 : usize
+>   local $10 rec: &mut dyn Recorder [:= read assigned]
+>   local $11 capacity: usize [read]
+>   %0 = Store [$11] 0:usize : ()
+>   %1 = Read copy [$11] : usize
+>   %2 = Call std/collections.list/impl[T] List[T].with_capacity[string] (%1) : List[string]
+>   %3 = Break L3 %2 : never
+>   %4 = Block - : List[string]
+>   %5 = Scope %4 [] : List[string]
+>   %6 = NewStruct [%5] : Log
+>   %7 = Box #3 #1 : ()
+>   %8 = Store [$3] %6 : ()
+>   %9 = Ref take mut [$3] : *mut Log
+>   %10 = Store [$4] %9 : ()
+>   %68 = Intrinsic ParamOwned [0:i32] : bool
+>   %69 = Drop [$0] : ()
+>   %70 = Block - : ()
+>   %71 = If %68 [%70 -] : ()
+>   %72 = Release %78 Exit local $0 #2 : ()
+>   %73 = Intrinsic ParamOwned [1:i32] : bool
+>   %74 = Drop [$1] : ()
+>   %75 = Block - : ()
+>   %76 = If %73 [%75 -] : ()
+>   %77 = Release %78 Exit local $1 #2 : ()
+>   %78 = Block %64 : usize
     $.with(Recorder=tally):
->   %6 = Read copy [$3] : *mut Log
->   %7 = Retain %6 Value #0 : ()
->   %8 = Store [$4] %6 : ()
->   %9 = Read move [$4] : *mut Log
->   %10 = Intrinsic Empty [] : ()
->   %11 = Coerce %9 [RefToTraitValue -] : Recorder
->   %12 = LoanEnd [%9] : ()
->   %13 = Block %11 : Recorder
->   %14 = RefDyn %13 : *mut dyn Recorder
->   %15 = Coerce %14 [RefAsProvider -] : Recorder
->   %16 = LoanEnd [%14] : ()
->   %52 = With [Recorder %15] %51 : ()
->   %53 = Drop [%15] : ()
+>   %11 = Read copy [$4] : *mut Log
+>   %12 = Retain %11 Value #0 : ()
+>   %13 = Store [$5] %11 : ()
+>   %14 = Read move [$5] : *mut Log
+>   %15 = Intrinsic Empty [] : ()
+>   %16 = Coerce %14 [RefToTraitValue -] : Recorder
+>   %17 = LoanEnd [%14] : ()
+>   %18 = Block %16 : Recorder
+>   %19 = RefDyn %18 : *mut dyn Recorder
+>   %20 = Coerce %19 [RefAsProvider -] : Recorder
+>   %21 = LoanEnd [%19] : ()
+>   %57 = With [Recorder %20] %56 : ()
+>   %58 = Drop [%20] : ()
         _ := tick(a)
->   %17 = ProviderGet #131 : Recorder
->   %18 = Coerce %17 [ProviderAsRef -] : &mut dyn Recorder
->   %19 = Store [$8] %18 : ()
->   %20 = Read borrow [*$8] : Recorder
->   %21 = LoanBegin %20 #0 : ()
->   %22 = Read borrow [$0] : string
->   %23 = LoanBegin %20 #2 : ()
->   %24 = Call app/main/Recorder.note for Recorder [] via TraitValue (%20, %22) : ()
->   %25 = LoanClose %21 : ()
->   %26 = Read borrow [*$8] : Recorder
->   %27 = LoanBegin %26 #0 : ()
->   %28 = Call app/main/Recorder.total for Recorder [] via TraitValue (%26) : usize
->   %29 = LoanClose %27 : ()
->   %30 = Drop [$8] : ()
->   %31 = Break L1 %28 : never
->   %32 = Block - : usize
->   %33 = Scope %32 [] : usize
->   %51 = Block - : ()
+>   %22 = ProviderGet #171 : Recorder
+>   %23 = Coerce %22 [ProviderAsRef -] : &mut dyn Recorder
+>   %24 = Store [$10] %23 : ()
+>   %25 = Read borrow [*$10] : Recorder
+>   %26 = LoanBegin %25 #0 : ()
+>   %27 = Read borrow [$0] : string
+>   %28 = LoanBegin %25 #2 : ()
+>   %29 = Call app/main/Recorder.note for Recorder [] via TraitValue (%25, %27) : ()
+>   %30 = LoanClose %26 : ()
+>   %31 = Read borrow [*$10] : Recorder
+>   %32 = LoanBegin %31 #0 : ()
+>   %33 = Call app/main/Recorder.total for Recorder [] via TraitValue (%31) : usize
+>   %34 = LoanClose %32 : ()
+>   %35 = Drop [$10] : ()
+>   %36 = Break L2 %33 : never
+>   %37 = Block - : usize
+>   %38 = Scope %37 [] : usize
+>   %56 = Block - : ()
         _ := tick(b)
->   %34 = ProviderGet #60 : Recorder
->   %35 = Coerce %34 [ProviderAsRef -] : &mut dyn Recorder
->   %36 = Store [$6] %35 : ()
->   %37 = Read borrow [*$6] : Recorder
->   %38 = LoanBegin %37 #0 : ()
->   %39 = Read borrow [$1] : string
->   %40 = LoanBegin %37 #2 : ()
->   %41 = Call app/main/Recorder.note for Recorder [] via TraitValue (%37, %39) : ()
->   %42 = LoanClose %38 : ()
->   %43 = Read borrow [*$6] : Recorder
->   %44 = LoanBegin %43 #0 : ()
->   %45 = Call app/main/Recorder.total for Recorder [] via TraitValue (%43) : usize
->   %46 = LoanClose %44 : ()
->   %47 = Drop [$6] : ()
->   %48 = Break L0 %45 : never
->   %49 = Block - : usize
->   %50 = Scope %49 [] : usize
+>   %39 = ProviderGet #100 : Recorder
+>   %40 = Coerce %39 [ProviderAsRef -] : &mut dyn Recorder
+>   %41 = Store [$8] %40 : ()
+>   %42 = Read borrow [*$8] : Recorder
+>   %43 = LoanBegin %42 #0 : ()
+>   %44 = Read borrow [$1] : string
+>   %45 = LoanBegin %42 #2 : ()
+>   %46 = Call app/main/Recorder.note for Recorder [] via TraitValue (%42, %44) : ()
+>   %47 = LoanClose %43 : ()
+>   %48 = Read borrow [*$8] : Recorder
+>   %49 = LoanBegin %48 #0 : ()
+>   %50 = Call app/main/Recorder.total for Recorder [] via TraitValue (%48) : usize
+>   %51 = LoanClose %49 : ()
+>   %52 = Drop [$8] : ()
+>   %53 = Break L1 %50 : never
+>   %54 = Block - : usize
+>   %55 = Scope %54 [] : usize
     tally.lines.len()
->   %54 = Read borrow [*$3 .lines] : List[string]
->   %55 = Intrinsic ListLen [%54] : usize
->   %56 = Drop [$3] : ()
->   storage sub 0: $2 cell
+>   %59 = Ref local [*$4 .lines] : &List[string]
+>   %60 = LoanBegin %59 #0 : ()
+>   %61 = Read copy [*%59 .len] : usize
+>   %62 = Break L0 %61 : never
+>   %63 = Block - : usize
+>   %64 = Scope %63 [] : usize
+>   %65 = LoanClose %60 : ()
+>   %66 = LoanEnd [%59] : ()
+>   %67 = Drop [$4] : ()
+>   storage sub 0: $3 cell
 >   summary kept [] borrows [$0 $1] writes

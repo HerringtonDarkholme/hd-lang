@@ -22,6 +22,6 @@ pub fn main!() -> void:
     assert_equal(posix.lstat!(Path("data/a\\b.hd")).unwrap().unwrap().name, "a\\b.hd")
     $.with(FsRead=posix):
         matches := glob!("data/*.hd").unwrap()
-        assert_equal(matches, [Path("data/a\\b.hd")])
+        assert_equal(&matches, &[Path("data/a\\b.hd")])
         assert_equal(walk!(Path("data")).unwrap()[0].name, "a\\b.hd")
         assert(!matches.is_empty())

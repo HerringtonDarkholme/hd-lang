@@ -2,15 +2,15 @@
 == @build: dev
 (module
   (import "fixture" "rt:panic'1" (func $rt:panic'1))
-  (import "fixture" "impl[T < ?Copy] UniqList[T].len[i32]" (func $"impl[T < ?Copy] UniqList[T].len[i32]" (param i32) (result i32)))
-  (import "fixture" "release_value[std.collections.uniq_list.UniqList[i32]]" (func $"release_value[std.collections.uniq_list.UniqList[i32]]" (param i32)))
+  (import "fixture" "impl[T] List[T].len[i32]" (func $"impl[T] List[T].len[i32]" (param i32) (result i32)))
+  (import "fixture" "release_value[std.collections.list.List[i32]]" (func $"release_value[std.collections.list.List[i32]]" (param i32)))
   (import "fixture" "rt:panic'2" (func $rt:panic'2))
-  (import "fixture" "release_value[(std.collections.uniq_list.UniqList[i32], usize)]" (func $"release_value[(std.collections.uniq_list.UniqList[i32], usize)]" (param i32)))
+  (import "fixture" "release_value[(std.collections.list.List[i32], usize)]" (func $"release_value[(std.collections.list.List[i32], usize)]" (param i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
   (func $total (param $moved.0.buffer.ptr i32) (param $moved.0.buffer.capacity i32) (param $moved.0.len i32) (param $moved.1 i32) (param $t0 i32) (param $t1 i32) (param $t2 i32) (param $t3 i32) (result i32) (local $read i32) (local $t4 i64) (local $t5 i64)
-    ;; 10 |     let taken = moved._0
+    ;; 9 |     let taken = moved._0
     global.get $stack
     global.get $stack_limit
     i32.sub
@@ -109,25 +109,25 @@
       local.get $moved.0.buffer.ptr
       i32.const 1
       i32.store $heap offset=28
-    ;; 11 |     taken.len() + read._0.len() + read._1
+    ;; 10 |     taken.len() + read._0.len() + read._1
       local.get $moved.0.buffer.ptr
       local.set $moved.0.buffer.capacity
       local.get $moved.0.buffer.capacity
-      call $"impl[T < ?Copy] UniqList[T].len[i32]"
+      call $"impl[T] List[T].len[i32]"
       local.set $moved.0.len
       i32.const 0
       local.set $moved.0.buffer.capacity
       local.get $moved.0.buffer.ptr
       if
         local.get $moved.0.buffer.ptr
-        call $"release_value[std.collections.uniq_list.UniqList[i32]]"
+        call $"release_value[std.collections.list.List[i32]]"
       end
       i32.const 0
       local.set $moved.0.buffer.ptr
       local.get $read
       local.set $moved.0.buffer.ptr
       local.get $moved.0.buffer.ptr
-      call $"impl[T < ?Copy] UniqList[T].len[i32]"
+      call $"impl[T] List[T].len[i32]"
       local.set $moved.0.buffer.capacity
       i32.const 0
       local.set $moved.0.buffer.ptr
@@ -166,7 +166,7 @@
       local.get $read
       if
         local.get $read
-        call $"release_value[(std.collections.uniq_list.UniqList[i32], usize)]"
+        call $"release_value[(std.collections.list.List[i32], usize)]"
       end
       i32.const 0
       local.set $read
@@ -190,7 +190,7 @@
       local.get $t4
       i32.wrap_i64
       local.set $moved.0.buffer.ptr
-    ;; 10 |     let taken = moved._0
+    ;; 9 |     let taken = moved._0
     end
     local.get $moved.0.buffer.ptr
     local.get $moved.1
@@ -202,15 +202,15 @@
 == @build: checked
 (module
   (import "fixture" "rt:panic'1" (func $rt:panic'1))
-  (import "fixture" "impl[T < ?Copy] UniqList[T].len[i32]" (func $"impl[T < ?Copy] UniqList[T].len[i32]" (param i32) (result i32)))
-  (import "fixture" "release_value[std.collections.uniq_list.UniqList[i32]]" (func $"release_value[std.collections.uniq_list.UniqList[i32]]" (param i32)))
+  (import "fixture" "impl[T] List[T].len[i32]" (func $"impl[T] List[T].len[i32]" (param i32) (result i32)))
+  (import "fixture" "release_value[std.collections.list.List[i32]]" (func $"release_value[std.collections.list.List[i32]]" (param i32)))
   (import "fixture" "rt:panic'2" (func $rt:panic'2))
-  (import "fixture" "release_value[(std.collections.uniq_list.UniqList[i32], usize)]" (func $"release_value[(std.collections.uniq_list.UniqList[i32], usize)]" (param i32)))
+  (import "fixture" "release_value[(std.collections.list.List[i32], usize)]" (func $"release_value[(std.collections.list.List[i32], usize)]" (param i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
   (func $total (param $moved.0.buffer.ptr i32) (param $moved.0.buffer.capacity i32) (param $moved.0.len i32) (param $moved.1 i32) (param $t0 i32) (param $t1 i32) (param $t2 i32) (param $t3 i32) (result i32) (local $read i32) (local $t4 i64) (local $t5 i64)
-    ;; 10 |     let taken = moved._0
+    ;; 9 |     let taken = moved._0
     global.get $stack
     global.get $stack_limit
     i32.sub
@@ -309,25 +309,25 @@
       local.get $moved.0.buffer.ptr
       i32.const 1
       i32.store $heap offset=28
-    ;; 11 |     taken.len() + read._0.len() + read._1
+    ;; 10 |     taken.len() + read._0.len() + read._1
       local.get $moved.0.buffer.ptr
       local.set $moved.0.buffer.capacity
       local.get $moved.0.buffer.capacity
-      call $"impl[T < ?Copy] UniqList[T].len[i32]"
+      call $"impl[T] List[T].len[i32]"
       local.set $moved.0.len
       i32.const 0
       local.set $moved.0.buffer.capacity
       local.get $moved.0.buffer.ptr
       if
         local.get $moved.0.buffer.ptr
-        call $"release_value[std.collections.uniq_list.UniqList[i32]]"
+        call $"release_value[std.collections.list.List[i32]]"
       end
       i32.const 0
       local.set $moved.0.buffer.ptr
       local.get $read
       local.set $moved.0.buffer.ptr
       local.get $moved.0.buffer.ptr
-      call $"impl[T < ?Copy] UniqList[T].len[i32]"
+      call $"impl[T] List[T].len[i32]"
       local.set $moved.0.buffer.capacity
       i32.const 0
       local.set $moved.0.buffer.ptr
@@ -366,7 +366,7 @@
       local.get $read
       if
         local.get $read
-        call $"release_value[(std.collections.uniq_list.UniqList[i32], usize)]"
+        call $"release_value[(std.collections.list.List[i32], usize)]"
       end
       i32.const 0
       local.set $read
@@ -390,7 +390,7 @@
       local.get $t4
       i32.wrap_i64
       local.set $moved.0.buffer.ptr
-    ;; 10 |     let taken = moved._0
+    ;; 9 |     let taken = moved._0
     end
     local.get $moved.0.buffer.ptr
     local.get $moved.1
@@ -404,10 +404,10 @@
   (import "fixture" "rt:release_spilled'1" (func $rt:release_spilled'1 (param i32 i32 i32)))
   (import "fixture" "rt:release_spilled'2" (func $rt:release_spilled'2 (param i32 i32 i32 i32)))
   (func $total (param $moved.0.buffer.ptr i32) (param $moved.0.buffer.capacity i32) (param $moved.0.len i32) (param $moved.1 i32) (param $read.0.buffer.ptr i32) (param $read.0.buffer.capacity i32) (param $read.0.len i32) (param $read.1 i32) (result i32)
-    ;; 10 |     let taken = moved._0
+    ;; 9 |     let taken = moved._0
     local.get $moved.0.buffer.ptr
     local.get $moved.0.buffer.capacity
-    ;; 11 |     taken.len() + read._0.len() + read._1
+    ;; 10 |     taken.len() + read._0.len() + read._1
     local.get $moved.0.len
     call $rt:release_spilled'1
     local.get $moved.0.len
@@ -415,7 +415,7 @@
     i32.add
     local.get $read.1
     i32.add
-    ;; 10 |     let taken = moved._0
+    ;; 9 |     let taken = moved._0
     local.get $read.0.buffer.ptr
     local.get $read.0.buffer.capacity
     local.get $read.0.len

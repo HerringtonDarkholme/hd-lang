@@ -8,116 +8,148 @@
 # value; `group` pushes `v` into the entry's list in place, once per
 # call, with no copy of the list.
 fn lookup(m: &Map[string, string], k: string) -> usize:
-    match m.get(k):
 > app/main/lookup
 >   local $0 m: &Map[string, string] [param read]
 >   local $1 k: string [param read]
 >   local $2 v: string [read assigned]
->   %0 = Read borrow [*$0] : Map[string, string]
->   %1 = Read borrow [$1] : string
->   %2 = Intrinsic MapGet [%0 %1] : string?
->   %3 = Retain %2 Operation operand 0 #0 : ()
->   %18 = Block - : never
->   %19 = Match %2 [%18 %9 %10] : usize
->   %20 = Drop [%2] : ()
->   %21 = Intrinsic ParamOwned [1:i32] : bool
->   %22 = Drop [$1] : ()
->   %23 = Block - : ()
->   %24 = If %21 [%23 -] : ()
->   %25 = Release %26 Exit local $1 #2 : ()
->   %26 = Block %19 : usize
+>   %0 = Retain %22 Entry local $1 #0 : ()
+    match m.get(k):
+>   %1 = Read borrow [$0] : &Map[string, string]
+>   %2 = Read move [$1] : string
+>   %3 = Intrinsic Empty [] : ()
+>   %4 = Call std/collections.map/impl[K < Copy & Eq & Hash, V < Copy] Map[K, V].get[string, string] (%1, %2) : string?
+>   %19 = Block - : never
+>   %20 = Match %4 [%19 %10 %11] : usize
+>   %21 = Drop [%4] : ()
+>   %22 = Block %20 : usize
         .Some(v) => v.len()
->   %4 = Read borrow [$2] : string
->   %5 = Call std/core/bytes_len[] (%4) : usize
->   %6 = Break L0 %5 : never
->   %7 = Block - : usize
->   %8 = Scope %7 [] : usize
->   %9 = Block %8 : usize
->   %11 = Read borrow [%2 as #1 .0] : string
->   %12 = Store [$2] %11 : ()
->   %14 = Block - : never
->   %17 = SwitchTag %2 [#1 %14 %16] : never
+>   %5 = Read borrow [$2] : string
+>   %6 = Call std/core/bytes_len[] (%5) : usize
+>   %7 = Break L0 %6 : never
+>   %8 = Block - : usize
+>   %9 = Scope %8 [] : usize
+>   %10 = Block %9 : usize
+>   %12 = Read borrow [%4 as #1 .0] : string
+>   %13 = Store [$2] %12 : ()
+>   %15 = Block - : never
+>   %18 = SwitchTag %4 [#1 %15 %17] : never
         .None => 0
->   %10 = Block 0:usize : usize
->   summary kept [] borrows [$1]
+>   %11 = Block 0:usize : usize
+>   exit sub 0 drops [$1]
+>   summary kept [$1]
 
 fn put(m: &mut Map[string, string], k: string, v: string) -> void:
 > app/main/put
 >   local $0 m: &mut Map[string, string] [param read]
 >   local $1 k: string [param read]
 >   local $2 v: string [param read]
->   %0 = Retain %13 Entry local $2 #0 : ()
+>   %0 = Retain %8 Entry local $1 #0 : ()
+>   %1 = Retain %8 Entry local $2 #0 : ()
     m[k] = v
->   %1 = Read borrow [$1] : string
->   %2 = Read move [$2] : string
->   %3 = Intrinsic Empty [] : ()
->   %4 = IsUnique [*$0] : ()
->   %5 = Read borrow [*$0] : Map[string, string]
->   %6 = Intrinsic MapSet [%5 %1 %2] : ()
->   %7 = Retain %6 Operation operand 1 #0 : ()
->   %8 = Intrinsic ParamOwned [1:i32] : bool
->   %9 = Drop [$1] : ()
->   %10 = Block - : ()
->   %11 = If %8 [%10 -] : ()
->   %12 = Release %13 Exit local $1 #2 : ()
->   %13 = Block - : ()
->   exit sub 0 drops [$2]
->   summary kept [$2] borrows [$1] writes
+>   %2 = Read borrow [$0] : &mut Map[string, string]
+>   %3 = Read move [$1] : string
+>   %4 = Intrinsic Empty [] : ()
+>   %5 = Read move [$2] : string
+>   %6 = Intrinsic Empty [] : ()
+>   %7 = Call std/ops/IndexSet.index_set for Map[string, string] [string, string] via Impl (%2, %3, %5) tail : ()
+>   %8 = Block - : ()
+>   exit sub 0 drops [$1 $2]
+>   summary kept [$1 $2] writes
 
 fn group(m: &mut Map[string, List[string]], k: string, v: string) -> void:
 > app/main/group
 >   local $0 m: &mut Map[string, List[string]] [param read]
 >   local $1 k: string [param read]
 >   local $2 v: string [param read]
->   %0 = Retain %20 Entry local $2 #0 : ()
+>   local $4 self: &mut List[string] [read]
+>   local $6 size: usize [:= read assigned]
+>   local $8 index: usize [read]
+>   local $9 left: usize [read]
+>   local $10 right: usize [read]
+>   local $13 capacity: usize [read]
+>   %0 = Retain %68 Entry local $1 #0 : ()
+>   %1 = Retain %68 Entry local $2 #0 : ()
     m.get_or_insert(k, []).push(v)
->   %1 = Read borrow [$0] : &mut Map[string, List[string]]
->   %2 = Read borrow [$1] : string
->   %3 = NewList - [] : List[string]
->   %4 = Call std/collections.map/impl[K < Eq & Hash, V] Map[K, V].get_or_insert[string, List[string]] (%1, %2, %3) : &mut List[string]
->   %5 = MakeUnique %4 Operation operand 0 #5 : ()
->   %6 = Retain %4 Operation operand 1 #0 : ()
->   %7 = Retain %4 Operation operand 2 #0 : ()
->   %8 = Drop [%3] : ()
->   %9 = Read move [$2] : string
->   %10 = Intrinsic Empty [] : ()
->   %11 = IsUnique [*%4] : ()
->   %12 = Read borrow [*%4] : List[string]
->   %13 = Intrinsic ListPush [%12 %9] : ()
->   %14 = Drop [%4] : ()
->   %15 = Intrinsic ParamOwned [1:i32] : bool
->   %16 = Drop [$1] : ()
->   %17 = Block - : ()
->   %18 = If %15 [%17 -] : ()
->   %19 = Release %20 Exit local $1 #2 : ()
+>   %2 = Read borrow [$0] : &mut Map[string, List[string]]
+>   %3 = Read move [$1] : string
+>   %4 = Intrinsic Empty [] : ()
+>   %5 = Store [$13] 0:usize : ()
+>   %6 = Read copy [$13] : usize
+>   %7 = Call std/collections.list/impl[T] List[T].with_capacity[string] (%6) : List[string]
+>   %8 = Break L5 %7 : never
+>   %9 = Block - : List[string]
+>   %10 = Scope %9 [] : List[string]
+>   %11 = Call std/collections.map/impl[K < Copy & Eq & Hash, V] Map[K, V].get_or_insert[string, List[string]] (%2, %3, %10) : &mut List[string]
+>   %12 = Store [$4] %11 : ()
+>   %13 = Block - : ()
+>   %14 = Block - : ()
+>   %15 = Read copy [*$4 .len] : usize
+>   %16 = Break L3 %15 : never
+>   %17 = Block - : usize
+>   %18 = Scope %17 [] : usize
+>   %19 = Store [$6] %18 : ()
 >   %20 = Block - : ()
->   exit sub 0 drops [$2]
->   summary kept [$2] borrows [$1] writes
+>   %21 = Read copy [*$4 .buffer .capacity] : usize
+>   %22 = Break L2 %21 : never
+>   %23 = Block - : usize
+>   %24 = Scope %23 [] : usize
+>   %25 = Read copy [$6] : usize
+>   %26 = Prim Le [%24 %25] : bool
+>   %27 = Read borrow [$4] : &mut List[string]
+>   %28 = Read copy [$6] : usize
+>   %29 = Store [$9] %28 : ()
+>   %30 = Store [$10] 1:usize : ()
+>   %31 = Read copy [$10] : usize
+>   %32 = Prim Not [0:usize] : usize
+>   %33 = Read copy [$9] : usize
+>   %34 = Prim Sub [%32 %33] : usize
+>   %35 = Prim Gt [%31 %34] : bool
+>   %36 = Call std/rt.bytes/panic_with[] ("heap-exhausted", "collection capacity does not fit the address space") : never
+>   %37 = Block - : never
+>   %38 = If %35 [%37 -] : ()
+>   %39 = Read copy [$9] : usize
+>   %40 = Read copy [$10] : usize
+>   %41 = Prim Add [%39 %40] : usize
+>   %42 = Break L1 %41 : never
+>   %43 = Block - : usize
+>   %44 = Scope %43 [] : usize
+>   %45 = Call std/collections.list/impl[T] List[T].reserve_for[string] (%27, %44) : ()
+>   %46 = Block - : ()
+>   %47 = If %26 [%46 -] : ()
+>   %48 = Block - : ()
+>   %49 = Read copy [$6] : usize
+>   %50 = Store [$8] %49 : ()
+>   %51 = Read copy [*$4 .buffer .ptr] : Ptr[string]
+>   %52 = Read copy [$8] : usize
+>   %53 = Call std/rt.memory/impl[T] Ptr[T].offset[string] (%51, %52) : Ptr[string]
+>   %54 = Break L0 %53 : never
+>   %55 = Block - : Ptr[string]
+>   %56 = Scope %55 [] : Ptr[string]
+>   %57 = Read move [$2] : string
+>   %58 = Intrinsic Empty [] : ()
+>   %59 = Store [ptr %56] %57 : ()
+>   %60 = Release %59 Operation #3 : ()
+>   %61 = Read copy [$6] : usize
+>   %62 = Prim Add [%61 1:usize] : usize
+>   %63 = Store [*$4 .len] %62 : ()
+>   %64 = Break L4 - : never
+>   %65 = Block - : ()
+>   %66 = Scope %65 [] : ()
+>   %67 = Drop [$4] : ()
+>   %68 = Block - : ()
+>   exit sub 0 drops [$1 $2]
+>   summary kept [$1 $2] writes
 
 fn has(m: &Map[string, string], k: string) -> bool:
-    m.contains_key(k)
 > app/main/has
 >   local $0 m: &Map[string, string] [param read]
 >   local $1 k: string [param read]
->   %0 = Block - : ()
->   %1 = Read borrow [*$0] : Map[string, string]
->   %2 = Read borrow [$1] : string
->   %3 = Intrinsic MapGet [%1 %2] : string?
->   %4 = Retain %3 Operation operand 0 #0 : ()
->   %5 = Block 1:bool : bool
->   %6 = Block 0:bool : bool
->   %8 = Block - : never
->   %11 = SwitchTag %3 [#1 %8 %10] : never
->   %12 = Block - : never
->   %13 = Match %3 [%12 %5 %6] : bool
->   %14 = Drop [%3] : ()
->   %15 = Break L0 %13 : never
->   %16 = Block - : bool
->   %17 = Scope %16 [] : bool
->   %18 = Intrinsic ParamOwned [1:i32] : bool
->   %19 = Drop [$1] : ()
->   %20 = Block - : ()
->   %21 = If %18 [%20 -] : ()
->   %22 = Release %23 Exit local $1 #2 : ()
->   %23 = Block %17 : bool
->   summary kept [] borrows [$1]
+>   %0 = Retain %5 Entry local $1 #0 : ()
+    m.contains_key(k)
+>   %1 = Read borrow [$0] : &Map[string, string]
+>   %2 = Read move [$1] : string
+>   %3 = Intrinsic Empty [] : ()
+>   %4 = Call std/collections.map/impl[K < Copy & Eq & Hash, V] Map[K, V].contains_key[string, string] (%1, %2) tail : bool
+>   %5 = Block %4 : bool
+>   exit sub 0 drops [$1]
+>   summary kept [$1]

@@ -37,7 +37,7 @@ tests:
         let set_has: fn(&Set[string], &string) -> bool = Set::[string]::contains
         needle := "value"
         assert(list(&[needle], &needle))
-        items := List::[string].from_list([needle])
+        items := [needle]
         assert(unique(&items, &needle))
         assert(unique_has(&items, &needle))
         let mut set = Set::[string].new()

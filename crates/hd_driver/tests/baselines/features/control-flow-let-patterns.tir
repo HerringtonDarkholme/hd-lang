@@ -14,7 +14,7 @@ fn read_user(u: User) -> usize:
 > app/main/read_user
 >   local $0 u: User [param read]
 >   local $1 name: string [read assigned captured]
->   local $2 tags: List[string] [read assigned]
+>   local $2 tags: List[string] [read assigned captured]
 >   %0 = Read [$0] : User
 >   %1 = Block - : ()
 >   %2 = Read [%0 .name] : string
@@ -27,8 +27,8 @@ fn read_user(u: User) -> usize:
     name.len() + tags.len()
 >   %9 = Ref local [$1] : &string
 >   %10 = Call std/text/impl string.len[] (%9) : usize
->   %11 = Read [$2] : List[string]
->   %12 = Intrinsic ListLen [%11] : usize
+>   %11 = Ref local [$2] : &List[string]
+>   %12 = Call std/collections.list/impl[T] List[T].len[string] (%11) : usize
 >   %13 = Prim Add [%10 %12] : usize
 
 fn take_name(u: User) -> string:

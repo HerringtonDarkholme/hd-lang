@@ -8,13 +8,21 @@
 fn total(t: (string, List[string]...)) -> usize:
     let (a, xs...) = t
     a.len() + xs.len()
+> app/main/total
+>   release string (last use)
+>   release std.collections.list.List[string] (last use)
 
 fn describe(t: (string, List[string]...)) -> usize:
     match t:
+> app/main/describe
+>   release std.collections.list.List[string] (last use)
+>   release (string, std.collections.list.List[string]...) [0.0] (last use)
+>   release string (last use)
         (_, xs...) => xs.len()
 
 fn rest(t: (string, List[string]...)) -> List[string]:
     let (_, xs...) = t
-    xs
 > app/main/rest
->   retain List[string] (stored)
+>   release (string, std.collections.list.List[string]...) [0.0] (last use)
+>   release string (last use)
+    xs

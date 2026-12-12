@@ -61,29 +61,29 @@
                                                                             block
                                                                               loop
                                                                                 ;; ...
-    ;; 52 |                                                                                     + items[j17]
+    ;; 51 |                                                                                     + items[j17]
                                                                                 local.get $j17
                                                                                 local.get $t0
                                                                                 i32.ge_u
                                                                                 if
-                                                                                  i32.const 159 ;; &"index-out-of-bounds"
+                                                                                  i32.const 239 ;; &"index-out-of-bounds"
                                                                                   i32.const 19
-                                                                                  i32.const 178 ;; &"uniq list index out of bounds"
-                                                                                  i32.const 29
+                                                                                  i32.const 258 ;; &"list index out of bounds"
+                                                                                  i32.const 24
                                                                                   i32.const 0
                                                                                   call_indirect $table0 (param i32 i32 i32 i32)
                                                                                   unreachable
                                                                                 end
-    ;; 51 |                                                                                     total
+    ;; 50 |                                                                                     total
                                                                                 local.get $total
-    ;; 52 |                                                                                     + items[j17]
+    ;; 51 |                                                                                     + items[j17]
                                                                                 local.get $items
                                                                                 local.get $j17
                                                                                 i32.const 4
                                                                                 i32.mul
                                                                                 i32.add
                                                                                 i32.load $heap
-    ;; 51 |                                                                                     total
+    ;; 50 |                                                                                     total
                                                                                 i32.add
                                                                                 ;; ...
                                                                               end

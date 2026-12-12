@@ -2,7 +2,7 @@
 (module
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "heap" (memory $heap 1))
-  (import "fixture" "table0" (table $table0 2 funcref))
+  (import "fixture" "table0" (table $table0 0 funcref))
   (func $"impl Mapper.apply'1" (param $self i32) (param $x i32) (result i32)
     ;; 19 |         (self.transform)(x)
     local.get $self

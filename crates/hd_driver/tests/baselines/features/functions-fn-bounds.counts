@@ -20,9 +20,8 @@ fn static_bound(s: string) -> usize:
 fn each[F < FnMut(string) -> void](xs: List[string], mut f: F) -> void:
     for x in xs:
 > app/main/each
->   release string (last use)
+>   release string? (last use)
         f(x)
->   retain string (second owner)
 
 fn fn_mut(xs: List[string]) -> usize:
     let n: usize = 0

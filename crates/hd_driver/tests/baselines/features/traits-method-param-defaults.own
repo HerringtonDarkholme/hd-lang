@@ -23,20 +23,23 @@ impl Joiner:
 > app/main/impl Joiner.join
 >   local $0 self: &Joiner [param read]
 >   local $1 sep: string [param read]
->   %0 = Read borrow [*$0 .parts] : List[string]
->   %1 = Intrinsic ListLen [%0] : usize
->   %2 = Read borrow [$1] : string
->   %3 = Call std/core/bytes_len[] (%2) : usize
->   %4 = Break L0 %3 : never
->   %5 = Block - : usize
->   %6 = Scope %5 [] : usize
->   %7 = Prim Mul [%1 %6] : usize
->   %8 = Intrinsic ParamOwned [1:i32] : bool
->   %9 = Drop [$1] : ()
->   %10 = Block - : ()
->   %11 = If %8 [%10 -] : ()
->   %12 = Release %13 Exit local $1 #2 : ()
->   %13 = Block %7 : usize
+>   %0 = Block - : ()
+>   %1 = Read copy [*$0 .parts .len] : usize
+>   %2 = Break L1 %1 : never
+>   %3 = Block - : usize
+>   %4 = Scope %3 [] : usize
+>   %5 = Read borrow [$1] : string
+>   %6 = Call std/core/bytes_len[] (%5) : usize
+>   %7 = Break L0 %6 : never
+>   %8 = Block - : usize
+>   %9 = Scope %8 [] : usize
+>   %10 = Prim Mul [%4 %9] : usize
+>   %11 = Intrinsic ParamOwned [1:i32] : bool
+>   %12 = Drop [$1] : ()
+>   %13 = Block - : ()
+>   %14 = If %11 [%13 -] : ()
+>   %15 = Release %16 Exit local $1 #2 : ()
+>   %16 = Block %10 : usize
 >   summary kept [] borrows [$1]
 
     fn tagged[T](&self, value: T) -> T:
@@ -51,19 +54,18 @@ impl Joiner:
 >   summary kept [$1] returns $1
 
 fn joined(j: Joiner) -> usize:
+    j.join()
 > app/main/joined
 >   local $0 j: Joiner [param read captured]
->   %0 = Retain %9 Entry local $0 #0 : ()
-    j.join()
->   %1 = Box #0 #0 : ()
->   %2 = Ref local frame [$0] : &Joiner
->   %3 = DefaultCall [app/main/impl Joiner.join.sep []] [%2] : string
->   %4 = Call app/main/impl Joiner.join[] (%2, %3) : usize
->   %5 = Retain %4 Operation operand 1 #0 : ()
->   %6 = Drop [%3] : ()
->   %7 = LoanEnd [%2] : ()
->   %8 = Drop [$0] : ()
->   %9 = Block %4 : usize
+>   %0 = Box #0 #0 : ()
+>   %1 = Ref local frame [$0] : &Joiner
+>   %2 = DefaultCall [app/main/impl Joiner.join.sep []] [%1] : string
+>   %3 = Call app/main/impl Joiner.join[] (%1, %2) : usize
+>   %4 = Retain %3 Operation operand 1 #0 : ()
+>   %5 = Drop [%2] : ()
+>   %6 = LoanEnd [%1] : ()
+>   %7 = Drop [$0] : ()
+>   %8 = Block %3 : usize
 >   exit sub 0 drops [$0]
 >   storage sub 0: $0 slot
 >   summary kept [$0] writes
@@ -71,21 +73,21 @@ fn joined(j: Joiner) -> usize:
 fn generic_method(j: Joiner, s: string) -> usize:
     j.tagged(s).len()
 > app/main/generic_method
->   local $0 j: Joiner [param read]
+>   local $0 j: Joiner [param read captured]
 >   local $1 s: string [param read]
 >   local $2 $ref: string [read assigned mutated]
->   %0 = Block - : ()
->   %1 = Block - : ()
+>   %0 = Box #0 #0 : ()
+>   %1 = Ref local frame [$0] : &Joiner
 >   %2 = Read borrow [$1] : string
->   %3 = Break L1 %2 : never
->   %4 = Block - : string
->   %5 = Scope %4 [] : string
->   %6 = Store [$2] %5 : ()
->   %7 = Read borrow [$2] : string
->   %8 = Call std/core/bytes_len[] (%7) tail : usize
->   %9 = Break L0 %8 : never
->   %10 = Block - : usize
->   %11 = Scope %10 [] : usize
+>   %3 = Call app/main/impl Joiner.tagged[string] (%1, %2) : string
+>   %4 = LoanEnd [%1] : ()
+>   %5 = Store [$2] %3 : ()
+>   %6 = Read borrow [$2] : string
+>   %7 = Call std/core/bytes_len[] (%6) tail : usize
+>   %8 = Break L0 %7 : never
+>   %9 = Block - : usize
+>   %10 = Scope %9 [] : usize
+>   %11 = LoanEnd [$2] : ()
 >   %12 = Intrinsic ParamOwned [0:i32] : bool
 >   %13 = Drop [$0] : ()
 >   %14 = Block - : ()
@@ -96,5 +98,6 @@ fn generic_method(j: Joiner, s: string) -> usize:
 >   %19 = Block - : ()
 >   %20 = If %17 [%19 -] : ()
 >   %21 = Release %22 Exit local $1 #2 : ()
->   %22 = Block %11 : usize
->   summary kept [] borrows [$0 $1]
+>   %22 = Block %10 : usize
+>   storage sub 0: $0 slot
+>   summary kept [$0] borrows [$1]

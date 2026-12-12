@@ -15,8 +15,13 @@ impl Disposable for Res:
     fn dispose(&mut self) -> void:
         self.log.push(self.name)
 > app/main/impl Disposable for Res.dispose
+>   retain *mut std.collections.list.List[string] (second owner)
 >   retain string (stored)
->   unique List[string] (may be shared)
+>   release *mut std.collections.list.List[string] (last use)
+> app/main/impl Disposable for Res.dispose
+>   retain *mut std.collections.list.List[string] (second owner)
+>   retain string (stored)
+>   release *mut std.collections.list.List[string] (last use)
 
 fn must(s: string, n: i32) -> usize:
     t := s + "!"

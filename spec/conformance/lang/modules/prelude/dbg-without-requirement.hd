@@ -19,8 +19,8 @@ fn audit(account: Account) -> string:
     account.owner
 
 fn first[T](items: List[T]) -> T:
-    dbg(items[0])
-    items[0]
+    dbg(&items[0])
+    items.into_iter().next().expect("first element was inspected")
 
 fn show_all(pair: (i32, string)) -> void:
     dbg(pair...)

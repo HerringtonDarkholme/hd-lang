@@ -9,6 +9,6 @@ pub fn create(r: *mut Ring) -> *mut Ring:
     box(Ring { next: .Some(r) })
 
 pub fn replace(xs: List[*mut Ring]) -> List[*mut Ring]:
-    let mut held = xs
+    let mut held = xs.clone()
     held = [xs[0]]
     held

@@ -39,7 +39,7 @@ fn by_value(xs: List[i64]) -> i64:
     s
 
 fn bump(xs: &mut List[i64]) -> void:
-    for x in &mut xs:
+    for x in xs:
         *x += 1
 
 fn names(xs: &mut List[string]) -> void:

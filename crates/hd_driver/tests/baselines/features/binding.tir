@@ -22,29 +22,30 @@ fn bind(s: string) -> usize:
 >   %5 = Call std/text/impl string.len[] (%4) : usize
 
 fn bind_twice(xs: List[string]) -> usize:
-    ys := xs
+    ys := &xs
 > app/main/bind_twice
->   local $0 xs: List[string] [param read]
->   local $1 ys: List[string] [:= read assigned]
->   %0 = Read [$0] : List[string]
+>   local $0 xs: List[string] [param read captured]
+>   local $1 ys: &List[string] [:= read assigned]
+>   %0 = Ref local [$0] : &List[string]
 >   %1 = Store [$1] %0 : ()
 >   %7 = Block %6 : usize
     ys.len() + xs.len()
->   %2 = Read [$1] : List[string]
->   %3 = Intrinsic ListLen [%2] : usize
->   %4 = Read [$0] : List[string]
->   %5 = Intrinsic ListLen [%4] : usize
+>   %2 = Read [$1] : &List[string]
+>   %3 = Call std/collections.list/impl[T] List[T].len[string] (%2) : usize
+>   %4 = Ref local [$0] : &List[string]
+>   %5 = Call std/collections.list/impl[T] List[T].len[string] (%4) : usize
 >   %6 = Prim Add [%3 %5] : usize
 
 fn bind_kept(xs: List[string], all: &mut List[List[string]]) -> void:
     ys := xs
 > app/main/bind_kept
 >   local $0 xs: List[string] [param read]
+>   local $1 all: &mut List[List[string]] [param read]
 >   local $2 ys: List[string] [:= read assigned]
 >   %0 = Read [$0] : List[string]
 >   %1 = Store [$2] %0 : ()
 >   %5 = Block - : ()
     all.push(ys)
->   %2 = Read [*$1] : List[List[string]]
+>   %2 = Read [$1] : &mut List[List[string]]
 >   %3 = Read [$2] : List[string]
->   %4 = Intrinsic ListPush [%2 %3] : ()
+>   %4 = Call std/collections.list/impl[T] List[T].push[List[string]] (%2, %3) : ()

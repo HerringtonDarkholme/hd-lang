@@ -11,7 +11,7 @@ tests:
 
     it("list snapshots and options share their remaining interval"):
         let mut list = ["a", "b", "c", "d"]
-        let mut cursor = list.into_iter()
+        let mut cursor = list.clone().into_iter()
         list[0] = "changed"
         assert_equal(cursor.len(), 4)
         assert_equal(cursor.next_back(), .Some("d"))

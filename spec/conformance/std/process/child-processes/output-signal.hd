@@ -17,7 +17,7 @@ tests:
         $.with(Process=processes):
             output := Command::new("server").run!().expect("ran")
             assert_equal((output.status, output.signal), (137, .Some(9)), reason="as scripted")
-            match run!(*Command::new("server")):
+            match run!((*Command::new("server")).clone()):
                 .Err(ProcessError.Exited(failed)) =>
                     assert_equal(failed.signal, .Some(9), reason="Exited keeps the signal")
                 _ => panic("a signalled child is not a success")

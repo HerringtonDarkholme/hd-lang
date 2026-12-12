@@ -198,7 +198,7 @@ fn compute_params(input: &Input<'_>, b: &hd_tir::ir::Body) -> Option<Arc<[Option
         let tag = b.tags[i];
         if !matches!(
             tag,
-            Tag::Read | Tag::Store | Tag::Ref | Tag::Drop | Tag::IsUnique | Tag::LoanEnd
+            Tag::Read | Tag::Store | Tag::Ref | Tag::Drop | Tag::LoanEnd
         ) {
             continue;
         }
@@ -1101,7 +1101,7 @@ impl Em<'_, '_, '_> {
             let tag = b.tags[i as usize];
             if !matches!(
                 tag,
-                Tag::Read | Tag::Store | Tag::Ref | Tag::Drop | Tag::IsUnique | Tag::LoanEnd
+                Tag::Read | Tag::Store | Tag::Ref | Tag::Drop | Tag::LoanEnd
             ) {
                 continue;
             }

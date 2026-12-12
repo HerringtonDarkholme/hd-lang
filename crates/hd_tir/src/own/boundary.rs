@@ -484,7 +484,6 @@ mod tests {
             (Tag::Ref, 4, vec![place::PROJ_VARIANT]),
             (Tag::Read, 5, vec![place::PROJ_FIELD]),
             (Tag::Store, 6, vec![place::PROJ_DEREF]),
-            (Tag::Ref, 7, vec![place::PROJ_ELEM, 0]),
         ] {
             let word = record(&mut body, place::ROOT_LOCAL, local, &steps)?;
             emit(&mut body, tag, word, ReadMode::Use as u32);
@@ -536,11 +535,9 @@ mod tests {
             ReadMode::Use as u32,
         );
         let first_word = u32::try_from(first)?;
-        for steps in [vec![place::PROJ_DEREF], vec![place::PROJ_ELEM, first_word]] {
-            let word = record(&mut body, place::ROOT_LOCAL, 0, &steps)?;
-            for tag in [Tag::Read, Tag::Store, Tag::Ref] {
-                emit(&mut body, tag, word, ReadMode::Use as u32);
-            }
+        let word = record(&mut body, place::ROOT_LOCAL, 0, &[place::PROJ_DEREF])?;
+        for tag in [Tag::Read, Tag::Store, Tag::Ref] {
+            emit(&mut body, tag, word, ReadMode::Use as u32);
         }
         let word = record(&mut body, place::ROOT_VALUE, first_word, &[])?;
         emit(&mut body, Tag::Read, word, ReadMode::Use as u32);

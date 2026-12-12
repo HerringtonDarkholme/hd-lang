@@ -2,7 +2,7 @@
 # expected: direct leaf loads/stores, collection copy and old-value release; no aggregate box
 struct Record:
     label: string
-    tags: List[string]
+    tags: *List[string]
     id: i64
     weight: f64
 

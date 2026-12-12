@@ -11,7 +11,7 @@ tests:
         let mut command = Command { program: "editor", args: ["a b"], stdin: "ignored" }
         $.with(Process=process):
             assert_equal(command.status!(), .Ok(7), reason="nonzero is data")
-            assert_equal(status!(command), .Ok(143), reason="helper and signal convention")
+            assert_equal(status!(command.clone()), .Ok(143), reason="helper and signal convention")
             assert_equal(command.status!(), .Ok(143), reason="last reply repeats")
             assert_equal(command.run!().unwrap().status, 4, reason="run queue is independent")
             assert_equal(

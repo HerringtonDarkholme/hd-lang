@@ -16,9 +16,9 @@ tests:
         assert_equal(summary(stock), "2 items", reason="through a helper")
 
     it("keys and values come in one deterministic order"):
-        stock := { "tea": 3, "milk": 1 }
+        let stock: Map[string, i32] = { "tea": 3, "milk": 1 }
         names := stock.keys().collect::[List[string]]()
-        amounts := stock.values().collect::[List[i32]]()
+        amounts := stock.values().map(fn(value): *value).collect::[List[i32]]()
         assert_equal(names.sorted(), ["milk", "tea"], reason="every key once")
         assert_equal(stock.get(names[0]), .Some(amounts[0]), reason="values in the keys' order")
         assert_equal(stock.get(names[1]), .Some(amounts[1]), reason="values in the keys' order")

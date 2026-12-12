@@ -295,7 +295,7 @@ fn eligible_roots(b: &Body, topo: &Topology, cx: &dyn OwnCx) -> Vec<bool> {
 /// body (rule 1), or runs code only on a backend's decision, which its
 /// lowering then sees after the call: a block, which runs at its owner; a
 /// count record lowered at its target's operation or boundary; an
-/// own-loan or uniqueness record; a pointer loan's end; the drop of an
+/// own-loan record; a pointer loan's end; the drop of an
 /// `inert` local; whether the body owns a parameter, and the drop that
 /// answer guards, which runs only for a parameter the link gives the body.
 fn quiet(b: &Body, inert: &[bool], i: usize) -> bool {
@@ -307,7 +307,7 @@ fn quiet(b: &Body, inert: &[bool], i: usize) -> bool {
                     .local()
                     .is_some_and(|l| inert.get(l as usize) == Some(&true))
         }
-        Tag::Block | Tag::OwnLoans | Tag::MakeUnique => true,
+        Tag::Block | Tag::OwnLoans => true,
         // A pointer loan's end runs code only where the backend keeps the
         // loan (`ownership.md`, "Pointer Loans"); a call into the frame
         // is out by rule 2 already.

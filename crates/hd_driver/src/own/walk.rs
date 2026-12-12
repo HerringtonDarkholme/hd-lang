@@ -66,7 +66,6 @@ fn put_origin(w: &mut Writer, o: Origin) {
             w.u32(k);
         }
         Origin::External => w.u8(2),
-        Origin::Elements => w.u8(3),
     }
 }
 
@@ -75,7 +74,6 @@ fn get_origin(r: &mut Reader<'_>) -> Option<Origin> {
         0 => Origin::Private,
         1 => Origin::Parameter(r.u32()),
         2 => Origin::External,
-        3 => Origin::Elements,
         _ => return None,
     })
 }
@@ -324,14 +322,15 @@ mod shape_wire_tests {
     }
 
     #[test]
-    fn element_loan_origins_round_trip() -> Result<(), String> {
+    fn loan_origins_round_trip() -> Result<(), String> {
+        let origins = [Origin::Private, Origin::Parameter(2), Origin::External];
         let mut encoded = Writer::default();
-        put_transfer(&mut encoded, &Transfer::Arguments(vec![Origin::Elements]));
+        put_transfer(&mut encoded, &Transfer::Arguments(origins.to_vec()));
         let mut reader = Reader::new(&encoded.bytes);
         let Some(Transfer::Arguments(arguments)) = get_transfer(&mut reader) else {
-            return Err("an element loan must round-trip".to_owned());
+            return Err("a loan's origins must round-trip".to_owned());
         };
-        assert_eq!(arguments, [Origin::Elements]);
+        assert_eq!(arguments, origins);
         assert!(reader.ok() && reader.at_end());
         Ok(())
     }

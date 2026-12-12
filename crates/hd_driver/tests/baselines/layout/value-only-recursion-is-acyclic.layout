@@ -4,37 +4,70 @@
 # open function fields remain capable. Direct recursive payloads are illegal.
 
 struct Tree:
-> app.main.Tree size=8 align=4 cycle-capable=false niche=0:4/0x1..=0xffffffff
->   counted: 0, 4
->   left: List[app.main.Tree] offset=0 size=4 align=4 counted=0 niche=0:4/0x1..=0xffffffff
->   right: List[app.main.Tree] offset=4 size=4 align=4 counted=4 niche=4:4/0x1..=0xffffffff
+> app.main.Tree size=24 align=4 cycle-capable=false
+>   counted: none
+>   left: std.collections.list.List[app.main.Tree] offset=0 size=12 align=4 counted=none
+>   left.buffer: std.rt.memory.Buffer[app.main.Tree] offset=0 size=8 align=4 counted=none
+>   left.buffer.ptr: std.rt.memory.Ptr[app.main.Tree] offset=0 size=4 align=4 counted=none
+>   left.buffer.ptr.address: usize offset=0 size=4 align=4 counted=none
+>   left.buffer.capacity: usize offset=4 size=4 align=4 counted=none
+>   left.len: usize offset=8 size=4 align=4 counted=none
+>   right: std.collections.list.List[app.main.Tree] offset=12 size=12 align=4 counted=none
+>   right.buffer: std.rt.memory.Buffer[app.main.Tree] offset=12 size=8 align=4 counted=none
+>   right.buffer.ptr: std.rt.memory.Ptr[app.main.Tree] offset=12 size=4 align=4 counted=none
+>   right.buffer.ptr.address: usize offset=12 size=4 align=4 counted=none
+>   right.buffer.capacity: usize offset=16 size=4 align=4 counted=none
+>   right.len: usize offset=20 size=4 align=4 counted=none
     left: List[Tree]
     right: List[Tree]
 
 struct Dir:
-> app.main.Dir size=4 align=4 cycle-capable=false niche=0:4/0x1..=0xffffffff
->   counted: 0
->   kids: List[app.main.Dir] offset=0 size=4 align=4 counted=0 niche=0:4/0x1..=0xffffffff
+> app.main.Dir size=12 align=4 cycle-capable=false
+>   counted: none
+>   kids: std.collections.list.List[app.main.Dir] offset=0 size=12 align=4 counted=none
+>   kids.buffer: std.rt.memory.Buffer[app.main.Dir] offset=0 size=8 align=4 counted=none
+>   kids.buffer.ptr: std.rt.memory.Ptr[app.main.Dir] offset=0 size=4 align=4 counted=none
+>   kids.buffer.ptr.address: usize offset=0 size=4 align=4 counted=none
+>   kids.buffer.capacity: usize offset=4 size=4 align=4 counted=none
+>   kids.len: usize offset=8 size=4 align=4 counted=none
     kids: List[Dir]
 
 struct Catalog:
-> app.main.Catalog size=4 align=4 cycle-capable=false niche=0:4/0x1..=0xffffffff
->   counted: 0
->   entries: Map[string, app.main.Catalog] offset=0 size=4 align=4 counted=0 niche=0:4/0x1..=0xffffffff
+> app.main.Catalog size=32 align=8 cycle-capable=false
+>   counted: none
+>   entries: std.collections.map.Map[string, app.main.Catalog] offset=0 size=32 align=8 counted=none
+>   entries.slots: std.rt.memory.Buffer[std.collections.map.MapSlot[string, app.main.Catalog]] offset=0 size=8 align=4 counted=none
+>   entries.slots.ptr: std.rt.memory.Ptr[std.collections.map.MapSlot[string, app.main.Catalog]] offset=0 size=4 align=4 counted=none
+>   entries.slots.ptr.address: usize offset=0 size=4 align=4 counted=none
+>   entries.slots.capacity: usize offset=4 size=4 align=4 counted=none
+>   entries.entry_capacity: usize offset=16 size=4 align=4 counted=none
+>   entries.size: usize offset=20 size=4 align=4 counted=none
+>   entries.used: usize offset=24 size=4 align=4 counted=none
+>   entries.seed: u64 offset=8 size=8 align=8 counted=none
     entries: Map[string, Catalog]
 
 struct RefDir:
-> app.main.RefDir size=8 align=4 cycle-capable=true niche=0:4/0x1..=0xffffffff
->   counted: 0, 4?
->   kids: List[app.main.RefDir] offset=0 size=4 align=4 counted=0 niche=0:4/0x1..=0xffffffff
->   parent: *mut app.main.RefDir? offset=4 size=4 align=4 counted=4?
+> app.main.RefDir size=16 align=4 cycle-capable=true
+>   counted: 12?
+>   kids: std.collections.list.List[app.main.RefDir] offset=0 size=12 align=4 counted=none
+>   kids.buffer: std.rt.memory.Buffer[app.main.RefDir] offset=0 size=8 align=4 counted=none
+>   kids.buffer.ptr: std.rt.memory.Ptr[app.main.RefDir] offset=0 size=4 align=4 counted=none
+>   kids.buffer.ptr.address: usize offset=0 size=4 align=4 counted=none
+>   kids.buffer.capacity: usize offset=4 size=4 align=4 counted=none
+>   kids.len: usize offset=8 size=4 align=4 counted=none
+>   parent: *mut app.main.RefDir? offset=12 size=4 align=4 counted=12?
     kids: List[RefDir]
     parent: (*mut RefDir)?
 
 struct CallbackDir:
-> app.main.CallbackDir size=8 align=4 cycle-capable=true niche=0:4/0x1..=0xffffffff
->   counted: 0, 4
->   kids: List[app.main.CallbackDir] offset=0 size=4 align=4 counted=0 niche=0:4/0x1..=0xffffffff
->   callback: fn() -> i32 offset=4 size=4 align=4 counted=4 niche=4:4/0x1..=0xffffffff
+> app.main.CallbackDir size=16 align=4 cycle-capable=true niche=0:4/0x1..=0xffffffff
+>   counted: 0
+>   kids: std.collections.list.List[app.main.CallbackDir] offset=4 size=12 align=4 counted=none
+>   kids.buffer: std.rt.memory.Buffer[app.main.CallbackDir] offset=4 size=8 align=4 counted=none
+>   kids.buffer.ptr: std.rt.memory.Ptr[app.main.CallbackDir] offset=4 size=4 align=4 counted=none
+>   kids.buffer.ptr.address: usize offset=4 size=4 align=4 counted=none
+>   kids.buffer.capacity: usize offset=8 size=4 align=4 counted=none
+>   kids.len: usize offset=12 size=4 align=4 counted=none
+>   callback: fn() -> i32 offset=0 size=4 align=4 counted=0 niche=0:4/0x1..=0xffffffff
     kids: List[CallbackDir]
     callback: fn() -> i32

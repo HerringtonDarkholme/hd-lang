@@ -22,7 +22,8 @@ fn sample() -> List[u8]:
     let mut block = lcg(2048, 1)
     let mut out: List[u8] = []
     for k in 0..5:
-        out.extend(block)
+        for byte in &block:
+            out.push(*byte)
         block[k * 100] = block[k * 100] ^ 1
         for i in 0..30000 + k:
             out.push(u8(97 + i % 7))
@@ -35,7 +36,8 @@ fn inputs() -> List[List[u8]]:
 
 fn round_trip(input: &List[u8], level: u8) -> bool:
     (
-        decompress(compress((*input), .Deflate, Level::new(level)), .Deflate, input.len()).as_ref()
+        decompress(compress(input.clone(), .Deflate, Level::new(level)), .Deflate, input.len())
+            .as_ref()
         == .Ok(input)
     )
 
@@ -77,10 +79,10 @@ tests:
 
     it("higher levels find more"):
         input := sample()
-        stored := compress(input, .Deflate, Level::new(0)).len()
-        fast := compress(input, .Deflate, Level::fast()).len()
-        default := compress(input, .Deflate).len()
-        best := compress(input, .Deflate, Level::best()).len()
+        stored := compress(input.clone(), .Deflate, Level::new(0)).len()
+        fast := compress(input.clone(), .Deflate, Level::fast()).len()
+        default := compress(input.clone(), .Deflate).len()
+        best := compress(input.clone(), .Deflate, Level::best()).len()
         assert(stored > input.len(), "level 0 stores")
         assert(fast < input.len() / 20, "level 1 finds the repeats")
         assert(default <= fast, "level 6 is no larger than level 1")

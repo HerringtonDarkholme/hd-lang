@@ -4,6 +4,7 @@
 use std.io as console_io
 use std.console.{MemoryConsole, eprintln}
 
+@derive(Clone)
 struct Numbered:
     lines: List[string]
     next: i32
@@ -35,11 +36,11 @@ tests:
         $.with(Console=fake):
             greet("Ada")
         assert_equal(
-            fake.lines,
-            ["1: hello, Ada\n", "2: error: greeted Ada\n"],
+            &fake.lines,
+            &["1: hello, Ada\n", "2: error: greeted Ada\n"],
             reason="two chunks, in order, numbered by the struct",
         )
-        copy := *fake
+        copy := (*fake).clone()
         fake.lines.clear()
         assert_equal(copy.next, 2, reason="a copy keeps the count")
         assert_equal(copy.lines.len(), 2, reason="a copy is its own value")
@@ -52,8 +53,8 @@ tests:
         $.with(Console=same):
             println("again")
         assert_equal(
-            console.output(),
-            ["hello, Bo\n", "again\n"],
+            &console.output(),
+            &["hello, Bo\n", "again\n"],
             reason="both scopes wrote to the one object",
         )
         assert_equal(same.error_output(), ["greeted Bo\n"], reason="error lines apart")

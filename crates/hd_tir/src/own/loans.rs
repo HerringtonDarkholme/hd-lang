@@ -87,7 +87,7 @@ pub fn place(b: &mut Body, sites: &[Site], rows: &[(Holder, u32)]) -> Result<(),
 #[must_use]
 pub fn site_pointer(b: &Body, site: u32, lent: bool) -> Option<u32> {
     let tag = *b.tags.get(site as usize)?;
-    if !matches!(tag, Tag::Ref | Tag::Read | Tag::Store | Tag::IsUnique) {
+    if !matches!(tag, Tag::Ref | Tag::Read | Tag::Store) {
         return None;
     }
     let p = b.view(b.data[site as usize][0]);

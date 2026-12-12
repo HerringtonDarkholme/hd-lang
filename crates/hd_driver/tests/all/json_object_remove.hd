@@ -23,7 +23,7 @@ fn unique(size: usize) -> void $ Console:
     while index < size:
         object.set("k$index", numbered(index))
         index += 1
-    snapshot := object
+    snapshot := object.clone()
     index = 0
     while index < size:
         assert_equal(object.remove("k$index"), .Some(numbered(index)))
@@ -31,9 +31,9 @@ fn unique(size: usize) -> void $ Console:
         assert(!object.contains_key("k$index"))
         if index == size / 2:
             let expected = index + 1
-            for (key, value) in object:
+            for key in object.keys():
                 assert_equal(key, "k$expected")
-                assert_equal(value, numbered(expected))
+                assert_equal(object.get(key), .Some(numbered(expected)))
                 expected += 1
             assert_equal(expected, size)
         index += 1
@@ -57,7 +57,7 @@ fn duplicates(size: usize) -> void $ Console:
     steps := compaction_steps_for_test()
     let mut object = duplicate_object_for_test(size)
     assert_equal(object.remove("same"), .Some(numbered(0)))
-    snapshot := object
+    snapshot := object.clone()
     let index: usize = 1
     while index < size:
         assert_equal(object.len(), size - index)
@@ -100,7 +100,7 @@ fn small_churn() -> void:
     let index: usize = 0
     while index < 10000:
         value := Json.Bool(index % 2 == 0)
-        object.set("", value)
+        object.set("", value.clone())
         assert_equal(object.remove(""), .Some(value))
         index += 1
     assert(object.is_empty())

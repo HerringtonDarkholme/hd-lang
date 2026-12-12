@@ -87,7 +87,7 @@ fn leases(clock: *mut dyn Clock, cancel_after: i64) -> *mut Leases:
     box(Leases { clock: clock, cancel_after: cancel_after, log: box(Log {}) })
 
 fn abandoned(server: *mut Leases) -> List[u64]:
-    [for (sequence, end) in server.log.finished if end == RequestEnd.Abandoned => sequence]
+    [for (sequence, end) in &server.log.finished if end == RequestEnd.Abandoned => sequence]
 
 fn working!(server: *mut Leases, events: *mut List[string]) -> string $ Clock:
     $.with(HttpServer=server):
@@ -120,8 +120,8 @@ tests:
         assert_equal(server.log.replies.len(), 2, reason="the other two workers respond")
         assert_equal(server.log.finished.len(), 3, reason="all three leases are finished")
         assert_equal(
-            *events,
-            ["started", "closing", "closed"],
+            &*events,
+            &["started", "closing", "closed"],
             reason="cleanup ends before release",
         )
         assert_equal(abandoned(server), [], reason="every cleanup finished")
@@ -137,7 +137,7 @@ tests:
             )
             assert(result.is_ok(), reason="abandonment does not cancel the worker group")
         assert_equal(server.log.replies.len(), 2, reason="unrelated requests complete")
-        assert_equal(*events, ["started", "closing"], reason="the waiting cleanup was cut short")
+        assert_equal(&*events, &["started", "closing"], reason="the waiting cleanup was cut short")
         assert_equal(abandoned(server), [1u64], reason="only the cancelled request is abandoned")
         assert(
             time.now().unix_milliseconds() < 1000,
@@ -151,7 +151,7 @@ tests:
         $.with(Clock=time):
             assert_equal(race!(working(server, events), stop()), "stopped", reason="outer cancel")
         assert_equal(server.log.finished.len(), 3, reason="every lease is released during unwind")
-        assert_equal(*events, ["started", "closing"], reason="outer cancel keeps the bound")
+        assert_equal(&*events, &["started", "closing"], reason="outer cancel keeps the bound")
         assert_equal(abandoned(server), [1u64], reason="only the waiting cleanup is abandoned")
 
     it("an expired response is released and the worker keeps accepting"):
@@ -181,8 +181,8 @@ tests:
             )
             assert(result.is_ok(), reason="a deadline is a response, not a server error")
         assert_equal(
-            server.log.replies,
-            [(2u64, 200u16), (3u64, 200u16), (1u64, 504u16)],
+            &server.log.replies,
+            &[(2u64, 200u16), (3u64, 200u16), (1u64, 504u16)],
             reason="the timed-out request gets its own 504",
         )
         assert_equal(abandoned(server), [1u64], reason="the timed-out cleanup is abandoned once")

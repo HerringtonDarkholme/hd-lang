@@ -40,4 +40,4 @@ app/main/run
   storage sub 0: $0 cell
   summary none
   cancel %14 releases [%9 %2147483648 %4294967295]
-  cancel %29 releases [%16 %34]
+  cancel %29 releases [%4 %34]

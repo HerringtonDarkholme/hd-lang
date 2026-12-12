@@ -30,7 +30,7 @@ fn fetch!(key: string) -> string:
 >   exit sub 0 drops [$0]
 >   summary none
 >   cancel %3 releases [%2147483648 %4294967295]
->   cancel %9 releases [%16 %13]
+>   cancel %9 releases [%4 %13]
 
 fn stop!(key: string) -> bool:
 > app/main/stop
@@ -54,7 +54,7 @@ fn stop!(key: string) -> bool:
     end := job.cancel!()
 >   %7 = Read move [$1] : Suspend[string]
 >   %8 = Intrinsic Empty [] : ()
->   %9 = Await std/task/impl[T < ?Copy] Suspend[T].cancel[string] (%7) : CleanupEnd
+>   %9 = Await std/task/impl[T] Suspend[T].cancel[string] (%7) : CleanupEnd
 >   %10 = Release %9 Operation child #2 : ()
 >   %11 = Store [$2] %9 : ()
     match end:
@@ -70,7 +70,7 @@ fn stop!(key: string) -> bool:
 >   exit sub 0 drops [$0]
 >   summary none
 >   cancel %9 releases [%4294967295]
->   cancel %22 releases [%16 %25]
+>   cancel %22 releases [%4 %25]
 
 fn drop_now(key: string) -> void:
 > app/main/drop_now

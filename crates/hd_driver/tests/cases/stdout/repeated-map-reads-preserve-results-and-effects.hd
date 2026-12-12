@@ -1,5 +1,7 @@
 # @dump: stdout
 # @build: std checked | std release checked
+# expected: the `std checked` build runs; since the List switch Collect
+# fails invariant 23 in std/rt.hash/hash_key (#3099).
 # expected: probe reuse preserves misses, independent counted results,
 # intervening mutations, and every custom hash/equality call.
 use std.hash.{Hash, Hasher}
@@ -31,8 +33,8 @@ fn reads(values: &Map[string, i64], key: string) -> i64:
 
 @inline(.Never)
 fn counted(values: &Map[string, List[string]], key: string) -> (List[string]?, List[string]?):
-    first := values.get(key)
-    second := values.get(key)
+    first := values.get_ref(key).map(fn(x): x.clone())
+    second := values.get_ref(key).map(fn(x): x.clone())
     (first, second)
 
 @inline(.Never)
@@ -107,7 +109,7 @@ pub fn main() -> void $ Console:
     first.push("new")
     assert_equal(first, ["kept", "new"])
     assert_equal(second, ["kept"])
-    assert_equal(nested["items"], ["kept"])
+    assert_equal(nested["items"].clone(), ["kept"])
     missing := counted(&nested, "absent")
     assert(missing._0.is_none())
     assert(missing._1.is_none())

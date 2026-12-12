@@ -1,4 +1,5 @@
 # @dump: stdout
+# expected: dbg prints; since the List switch std/format emits invalid wasm or crashes Collect (#3098).
 pub fn main() -> void:
     let tail: List[i32] = [1, 2]
     let values: (i32, List[i32]...) = (0, tail...)

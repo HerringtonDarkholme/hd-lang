@@ -1,0 +1,21 @@
+# test: when the last counted field of a local a suspending function keeps in a heap cell moves out, the local's drop still frees the cell
+# Spec 13 Values And References: ref.move.field.
+# expect-stdout: 2
+struct R:
+    chunks: List[u8]
+    n: usize
+
+fn bump(r: &mut R) -> void:
+    r.n = 1
+
+fn take(c: List[u8]) -> usize:
+    c.len()
+
+fn run!() -> usize:
+    let mut s = R { chunks: [1], n: 0 }
+    bump(&mut s)
+    k := take(s.chunks)
+    k + s.n
+
+pub fn main!() -> void $ Console:
+    println("${run!()}")

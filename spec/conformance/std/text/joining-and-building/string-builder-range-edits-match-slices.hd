@@ -19,7 +19,8 @@ pub fn main() -> void $ Console:
     out := StringBuilder::new()
     assert_equal(out.len(), 0)
     assert_equal(out.is_empty(), true)
-    for start in bounds:
+    for start_ref in &bounds:
+        start := *start_ref
         prefix := text.slice(0, start)
         suffix := text.slice(start, size)
         out.push(text)
@@ -37,7 +38,8 @@ pub fn main() -> void $ Console:
             let first: List[char] = suffix.chars().take(1).collect()
             assert_equal([removed], first)
             assert_equal(out.build(), prefix + suffix.slice(removed.len_utf8(), suffix.len()))
-        for end in bounds:
+        for end_ref in &bounds:
+            end := *end_ref
             if end >= start:
                 middle := text.slice(start, end)
                 rest := text.slice(end, size)

@@ -59,4 +59,4 @@ fn awaited!(work: &dyn Work) -> i32 $ Tag:
 >   exit sub 0 drops [$0]
 >   summary none
 >   cancel %10 releases [%2147483648 %4294967295]
->   cancel %15 releases [%16 %19]
+>   cancel %15 releases [%4 %19]

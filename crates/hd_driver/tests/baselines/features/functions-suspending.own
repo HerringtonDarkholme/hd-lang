@@ -28,7 +28,7 @@ fn fetch!(key: string) -> string:
 >   exit sub 0 drops [$0]
 >   summary none
 >   cancel %3 releases [%2147483648 %4294967295]
->   cancel %9 releases [%16 %13]
+>   cancel %9 releases [%4 %13]
 
 fn construct(key: string) -> usize:
     _ := fetch(key)
@@ -99,7 +99,7 @@ fn run_twice!(body: fn!() -> string) -> usize:
 >   summary none
 >   cancel %5 releases [%4 %2147483648 %4294967295]
 >   cancel %18 releases [%15 %17 %4294967295]
->   cancel %30 releases [%16 %39]
+>   cancel %30 releases [%4 %39]
 
 fn closure_bang!(key: string) -> usize:
 > app/main/closure_bang
@@ -135,9 +135,9 @@ fn closure_bang!(key: string) -> usize:
 >   exit sub 1 drops [$0]
 >   summary none
 >   cancel %11 releases [%4294967295]
->   cancel %13 releases [%16 %30]
+>   cancel %13 releases [%4 %30]
 >   cancel %16 releases [%2147483648 %4294967295]
->   cancel %19 releases [%16 %25]
+>   cancel %19 releases [%4 %25]
 
 fn stored!(key: string) -> usize:
 > app/main/stored
@@ -191,9 +191,9 @@ fn stored!(key: string) -> usize:
 >   storage sub 0: $3 cell
 >   summary none
 >   cancel %11 releases [%4294967295]
->   cancel %13 releases [%16 %46]
+>   cancel %13 releases [%4 %46]
 >   cancel %21 releases [%16 %18 %20 %4294967295]
->   cancel %33 releases [%16 %41]
+>   cancel %33 releases [%4 %41]
 
 # A suspension point: awaiting a suspending closure, so a caller of
 # `pause!` keeps its frame and child (#2419).

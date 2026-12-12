@@ -13,15 +13,13 @@ fn local_capture(prefix: string, xs: List[string]) -> usize:
 >   local $2 s: string [param read captured]
 >   local $3 width: fn(string) -> usize [:= read assigned]
 >   local $4 total: usize [read assigned mutated]
->   local $5 $coll: List[string] [assigned]
->   local $6 $len: usize [assigned]
->   local $7 $pos: usize [assigned]
->   local $8 $end: usize [assigned]
->   local $9 x: string [read assigned]
+>   local $5 $ref: ListIntoIter[string] [read assigned captured captured-assigned]
+>   local $6 $iter: &mut ListIntoIter[string] [assigned]
+>   local $7 x: string [read assigned]
 >   %7 = Block %6 : usize
 >   %8 = Closure #1 : fn(string) -> usize
 >   %9 = Store [$3] %8 : ()
->   %45 = Block %44 : usize
+>   %39 = Block %38 : usize
         prefix.len() + s.len()
 >   %0 = Ref local [$0] : &string
 >   %1 = LoanBegin %0 #0 : ()
@@ -34,61 +32,55 @@ fn local_capture(prefix: string, xs: List[string]) -> usize:
 >   %10 = Store [$4] 0:usize : ()
     for x in xs:
 >   %11 = Read [$1] : List[string]
->   %12 = Store [$5] %11 : ()
->   %13 = Read [$5] : List[string]
->   %14 = Intrinsic ListLen [%13] : usize
+>   %12 = Call std/iter/Iterable.into_iter for List[string] [string] via Impl (%11) : ListIntoIter[string]
+>   %13 = Store [$5] %12 : ()
+>   %14 = Ref mut local [$5] : &mut ListIntoIter[string]
 >   %15 = Store [$6] %14 : ()
->   %16 = Read [$6] : usize
->   %17 = Store [$8] %16 : ()
->   %18 = Store [$7] 0:usize : ()
->   %19 = Read [$7] : usize
->   %20 = Read [$8] : usize
->   %21 = Prim Lt [%19 %20] : bool
->   %22 = Read [$7] : usize
->   %23 = Read [$5 [%22]] : string
->   %24 = Read [$7] : usize
->   %25 = Prim Add [%24 1:usize] : usize
->   %26 = Store [$7] %25 : ()
->   %33 = Block - : ()
->   %34 = Store [$9] %23 : ()
->   %36 = Block - : never
->   %37 = Match %23 [%36 %33] : ()
->   %38 = Block - : ()
->   %39 = Break L0 - : never
->   %40 = Block - : ()
->   %41 = If %21 [%38 %40] : ()
->   %42 = Block - : ()
->   %43 = Loop %42 - : ()
+>   %16 = Read [$6] : &mut ListIntoIter[string]
+>   %17 = Call std/iter/Iterator.next for ListIntoIter[string] [string] via Impl (%16) : string?
+>   %24 = Block - : ()
+>   %25 = Break L0 - : never
+>   %26 = Block - : ()
+>   %27 = Read [%17 as #1 .0] : string
+>   %28 = Store [$7] %27 : ()
+>   %34 = Block - : never
+>   %35 = Match %17 [%34 %24 %26] : ()
+>   %36 = Block - : ()
+>   %37 = Loop %36 - : ()
         total += width(x)
->   %27 = Read [$4] : usize
->   %28 = Read [$3] : fn(string) -> usize
->   %29 = Read [$9] : string
->   %30 = CallValue %28 [%29] : usize
->   %31 = Prim Add [%27 %30] : usize
->   %32 = Store [$4] %31 : ()
+>   %18 = Read [$4] : usize
+>   %19 = Read [$3] : fn(string) -> usize
+>   %20 = Read [$7] : string
+>   %21 = CallValue %19 [%20] : usize
+>   %22 = Prim Add [%18 %21] : usize
+>   %23 = Store [$4] %22 : ()
     total
->   %44 = Read [$4] : usize
+>   %38 = Read [$4] : usize
 
 fn local_plain(xs: List[string]) -> usize:
     fn first_len(ys: List[string]) -> usize:
 > app/main/local_plain
 >   local $0 xs: List[string] [param read]
->   local $1 ys: List[string] [param read]
+>   local $1 ys: List[string] [param read captured]
 >   local $2 first_len: fn(List[string]) -> usize [:= read assigned]
->   %8 = Block %7 : usize
->   %9 = Closure #1 : fn(List[string]) -> usize
->   %10 = Store [$2] %9 : ()
->   %14 = Block %13 : usize
+>   %12 = Block %11 : usize
+>   %13 = Closure #1 : fn(List[string]) -> usize
+>   %14 = Store [$2] %13 : ()
+>   %18 = Block %17 : usize
         if ys.len() > 0: ys[0].len() else: 0
->   %0 = Read [$1] : List[string]
->   %1 = Intrinsic ListLen [%0] : usize
+>   %0 = Ref local [$1] : &List[string]
+>   %1 = Call std/collections.list/impl[T] List[T].len[string] (%0) : usize
 >   %2 = Prim Gt [%1 0:usize] : bool
->   %3 = Ref local [$1 [0:usize]] : &string
->   %4 = Call std/text/impl string.len[] (%3) : usize
->   %5 = Block %4 : usize
->   %6 = Block 0:usize : usize
->   %7 = If %2 [%5 %6] : usize
+>   %3 = Ref local [$1] : &List[string]
+>   %4 = Call std/ops/Index.index for List[string] [usize] via Impl (%3, 0:usize) : &string
+>   %5 = Ref local [*%4] : &string
+>   %6 = LoanBegin %5 #0 : ()
+>   %7 = Call std/text/impl string.len[] (%5) : usize
+>   %8 = LoanClose %6 : ()
+>   %9 = Block %7 : usize
+>   %10 = Block 0:usize : usize
+>   %11 = If %2 [%9 %10] : usize
     first_len(xs)
->   %11 = Read [$2] : fn(List[string]) -> usize
->   %12 = Read [$0] : List[string]
->   %13 = CallValue %11 [%12] : usize
+>   %15 = Read [$2] : fn(List[string]) -> usize
+>   %16 = Read [$0] : List[string]
+>   %17 = CallValue %15 [%16] : usize

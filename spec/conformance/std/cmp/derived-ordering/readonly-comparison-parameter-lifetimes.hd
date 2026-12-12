@@ -16,7 +16,7 @@ fn before(left: Key, right: Key) -> bool:
     left < right
 
 @cold
-fn different(left: List[string], right: List[string]) -> bool:
+fn different(left: &List[string], right: &List[string]) -> bool:
     left != right
 
 @cold
@@ -35,7 +35,7 @@ tests:
             before(Key { name: word(1), number: +2 }, Key { name: word(1), number: +3 }),
             reason="fresh ordered values",
         )
-        assert(different([word(1)], [word(2)]), reason="fresh different lists")
+        assert(different(&[word(1)], &[word(2)]), reason="fresh different lists")
 
     it("live owners and list snapshots survive repeated comparisons"):
         low := Key { name: word(1), number: +2 }
@@ -45,8 +45,8 @@ tests:
         assert(same(low, low), reason="the same owner can lend both operands")
         assert_equal(low.name, word(1), reason="the caller still owns the string")
         let mut values = [word(1), word(2)]
-        snapshot := values
-        assert(!different(values, snapshot), reason="aliased snapshots compare")
+        snapshot := values.clone()
+        assert(!different(&values, &snapshot), reason="aliased snapshots compare")
         values.push(word(3))
         assert_equal(snapshot.len(), 2, reason="later mutation preserves the snapshot")
         assert_equal(snapshot[1], word(2), reason="the snapshot still owns its elements")

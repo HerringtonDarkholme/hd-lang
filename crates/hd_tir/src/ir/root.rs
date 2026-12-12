@@ -1,55 +1,43 @@
-//! Places rooted at the local (`docs/compiler/tir-v2.md`, "Places"): the checker's TIR names each place from the local it starts at, `bodies[i].x` through
-//! `&mut List[Body]` as one `Read [*$0 [%5] .x]`, `xs[i] = v` as
-//! `Store [$0 [%1]] v`, the payload of a matched local's value as
-//! `Read [$0 as .1 .0]`. The checker builds each place one step at a time,
-//! a read of the base and then a projection rooted at that read's value
-//! (`%h = Read [$0]`, `Read [%h [%i]]`), since its own walkers (the
-//! writable check, `Ck::place_writable`) step back through those values while
-//! it checks. [`root_places`] then folds every such chain into one place
-//! when the body is finished.
+//! Places rooted at the local (`docs/compiler/tir-v2.md`, "Places"): the
+//! checker's TIR names each place from the local it starts at, `p.pos.x`
+//! through `p: &mut Body` as one `Read [*$0 .1 .0]`, the payload of a
+//! matched local's value as `Read [$0 as .1 .0]`. The checker builds each
+//! place one step at a time, a read of the base and then a projection
+//! rooted at that read's value (`%h = Read [$0]`, `Read [*%h .1]`), since
+//! its own walkers (the writable check, `Ck::place_writable`) step back
+//! through those values while it checks. [`root_places`] then folds every
+//! such chain into one place when the body is finished.
 //!
 //! A base read `%v = Read P`, with `P` rooted at a local or a top-level
 //! binding, folds into its uses when all of these hold:
 //!
 //! 1. every use of `%v` is the root of a place of a `Read`, `Store` or
-//!    `Ref` (`[%v .x]`, `[*%v]`, `[%v [%i]]`), so nothing but those places
-//!    needs its value: each becomes `P` followed by its own steps, and the
-//!    read goes. A `MapEntry` of the map `%v` may use it too, and keeps
-//!    the read: `m[k]` reads `[$m [%e]]`, at the entry `%e` that
-//!    `MapEntry [%v k]` found;
+//!    `Ref` (`[%v .x]`, `[*%v]`), so nothing but those places needs its
+//!    value: each becomes `P` followed by its own steps, and the read goes;
 //! 2. the uses are statements of `%v`'s own block, and every statement
 //!    between `%v` and its last use is inert: it writes no place and calls
-//!    nothing (a read, a primitive, a construction, a coercion, a length),
-//!    so the local holds the same value at every use as at `%v`. When `P`
-//!    has an element step, which checks its index, only other uses of `%v`
-//!    and reads that check nothing (an index local's) may stand between,
-//!    so no other check runs before that one. When `P` is a local's own
-//!    value or a field of it, with no element or dereference, any
+//!    nothing (a read, a primitive, a construction, a coercion), so the
+//!    local holds the same value at every use as at `%v`. When `P` is a
+//!    local's own value or a field of it, with no dereference, any
 //!    statement may stand between, a call included, if nothing between
 //!    names the local and nothing can reach it: no reference to it and no
-//!    closure capture (`m["k$n"].push(v)`, whose key calls a formatter
-//!    between the map's read and its `MapEntry`);
+//!    closure capture.
 //!
 //! The checker's rooting lets no call stand between a read through
 //! memory and its uses. The driver roots each body again before the
 //! ownership passes, where it knows which calls write nothing the body
 //! can reach (`OwnCx::may_write`), and folds only the reads such a call
 //! kept apart: it, and a shared reference such as the `&self` it takes,
-//! may stand between a read whose place has no element step, since that
-//! read checks nothing and neither changes its place. So
-//! `self.items[self.pick()]` reads `[*$0 .items [%i]]` after `pick`, as
-//! `i := self.pick()` and then `self.items[i]` would (#1153), and does
-//! not copy the list first.
+//! may stand between, since neither changes the read's place (#1153).
 //!
 //! When only rule 2's statements between fail, the `Store`s and `Ref`s
 //! among the uses still become `P` followed by their steps, and the read
-//! stays only for the reads among them: `xs[i] = f(i)` stores into
-//! `[$xs [%i]]`, so the store names its place, as a change does.
+//! stays only for the reads among them, so a store names its place.
 //!
 //! The reads run in instruction order, so a chain folds from its root:
-//! `%r = Read [$0]`, `%h = Read [*%r]`, `%e = Read [%h [%i]]` and
-//! `Read [%e .x]` become `Read [*$0 [%i] .x]`. A read that does not fold
-//! keeps its place, which the passes resolve through its value as before.
+//! `%r = Read [$0]`, `%h = Read [*%r]` and `Read [%h .x]` become
+//! `Read [*$0 .x]`. A read that does not fold keeps its place, which the
+//! passes resolve through its value as before.
 
 use super::{Body, Callee, IntrinsicOp, NONE, PlaceView, Root, Tag, Topology, place, u32_of};
 use crate::own::{Loc, operands};
@@ -72,14 +60,14 @@ pub struct RootTables {
     edits: crate::own::splice::Tables,
 }
 
-/// Whether place `p` goes into memory: an element or a dereference.
+/// Whether place `p` goes into memory: a dereference.
 fn has_mem(b: &Body, p: PlaceView) -> bool {
-    p.kinds(b) != (0, false)
+    p.derefs(b) != 0
 }
 
 /// Whether statement `i` leaves every place as it was and calls nothing:
-/// a read, a primitive, a coercion, a construction, a type test, a length
-/// or a lookup.
+/// a read, a primitive, a coercion, a construction, a type test or a
+/// string intrinsic.
 fn inert(b: &Body, i: usize) -> bool {
     match b.tags[i] {
         Tag::Read
@@ -109,16 +97,6 @@ fn pure_step(b: &Body, s: usize, pure: &dyn Fn(&Callee) -> bool) -> bool {
     }
 }
 
-/// Whether statement `s` is inert and checks nothing that could stop the
-/// program: a read of a place with no element step, such as an index
-/// local's.
-fn unchecked(b: &Body, s: usize) -> bool {
-    if b.tags[s] != Tag::Read {
-        return false;
-    }
-    !b.view(b.data[s][0]).kinds(b).1
-}
-
 /// Whether local `l` keeps its value from read `v` to its last use `last`
 /// whatever runs between: no instruction between but `v`'s own uses
 /// (marked in `mark`) names it, and no closure captures it or reference
@@ -136,8 +114,8 @@ fn unreached(b: &Body, l: u32, v: usize, last: usize, mark: &[u32]) -> bool {
 /// Folds every base read of a local's place into the places rooted at its
 /// value (the module docs' rules), and deletes the reads it folds.
 /// With `pure`, which says whether a call of a callee writes nothing the
-/// body can reach, it folds only the reads with no element step that such
-/// a call (and the shared references it takes) kept from folding: the
+/// body can reach, it folds only the reads that such a call (and the
+/// shared references it takes) kept from folding: the
 /// driver's second rooting of a body the checker rooted.
 pub fn root_places(b: &mut Body, pure: Option<&dyn Fn(&Callee) -> bool>, t: &mut RootTables) {
     let n = b.len();
@@ -184,7 +162,7 @@ pub fn root_places(b: &mut Body, pure: Option<&dyn Fn(&Callee) -> bool>, t: &mut
         {
             continue;
         }
-        // A read through memory from another value (a list behind a
+        // A read through memory from another value (a struct behind a
         // reference a call returned) folds into its stores and references
         // alone, which name their place.
         let w = b.data[v][0];
@@ -222,7 +200,6 @@ pub fn root_places(b: &mut Body, pure: Option<&dyn Fn(&Callee) -> bool>, t: &mut
         // Whether a pure call or a shared reference stands between.
         let mut crossed = false;
         if ok {
-            let elem = p.kinds(b).1;
             let members = b.record(b.data[blk as usize][0]);
             let between = &members[t.topo.pos[v] as usize + 1..last as usize];
             let calm = p.local().is_some_and(|l| {
@@ -230,11 +207,8 @@ pub fn root_places(b: &mut Body, pure: Option<&dyn Fn(&Callee) -> bool>, t: &mut
             });
             for &s in between {
                 let s = s as usize;
-                let fine = t.gone[s]
-                    || t.mark[s] == u32_of(v)
-                    || calm
-                    || if elem { unchecked(b, s) } else { inert(b, s) };
-                let across = !fine && !elem && pure.is_some_and(|f| pure_step(b, s, f));
+                let fine = t.gone[s] || t.mark[s] == u32_of(v) || calm || inert(b, s);
+                let across = !fine && pure.is_some_and(|f| pure_step(b, s, f));
                 crossed |= across;
                 if !fine && !across {
                     quiet = false;

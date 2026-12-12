@@ -3,101 +3,78 @@
 # @build: v8 release
 # A remove hit moves the value out of the entry it removes to its result, with no copy and release, and ends the table's key count; scalar parts need none, and constant keys still clean up the stored key.
 fn remove_value[V](values: &mut Map[string, V], key: string) -> V?:
-    values.remove(key)
 > app/main/remove_value
 >   local $0 values: &mut Map[string, V] [param read]
 >   local $1 key: string [param read]
->   %0 = Read borrow [$1] : string
->   %1 = IsUnique [*$0] : ()
->   %2 = Read borrow [*$0] : Map[string, V]
->   %3 = Intrinsic MapRemove [%2 %0] : V?
->   %4 = Retain %3 Operation operand 0 #0 : ()
->   %5 = Release %3 Operation operand 0 #2 : ()
->   %6 = Release %3 Operation operand 1 #2 : ()
->   %7 = Intrinsic ParamOwned [1:i32] : bool
->   %8 = Drop [$1] : ()
->   %9 = Block - : ()
->   %10 = If %7 [%9 -] : ()
->   %11 = Release %12 Exit local $1 #2 : ()
->   %12 = Block %3 : V?
->   summary kept [] borrows [$1] writes
+>   %0 = Retain %5 Entry local $1 #0 : ()
+    values.remove(key)
+>   %1 = Read borrow [$0] : &mut Map[string, V]
+>   %2 = Read move [$1] : string
+>   %3 = Intrinsic Empty [] : ()
+>   %4 = Call std/collections.map/impl[K < Copy & Eq & Hash, V] Map[K, V].remove[string, V] (%1, %2) tail : V?
+>   %5 = Block %4 : V?
+>   exit sub 0 drops [$1]
+>   summary kept [$1] writes
 
 fn text(values: &mut Map[string, string], key: string) -> string?:
-    remove_value(values, key)
 > app/main/text
 >   local $0 values: &mut Map[string, string] [param read]
 >   local $1 key: string [param read]
->   %0 = Read borrow [$0] : &mut Map[string, string]
->   %1 = Read borrow [$1] : string
->   %2 = Call app/main/remove_value[string] (%0, %1) tail : string?
->   %3 = Retain %2 Operation operand 1 #0 : ()
->   %4 = Intrinsic ParamOwned [1:i32] : bool
->   %5 = Drop [$1] : ()
->   %6 = Block - : ()
->   %7 = If %4 [%6 -] : ()
->   %8 = Release %9 Exit local $1 #2 : ()
->   %9 = Block %2 : string?
->   summary kept [] borrows [$1] writes
+>   %0 = Retain %5 Entry local $1 #0 : ()
+    remove_value(values, key)
+>   %1 = Read borrow [$0] : &mut Map[string, string]
+>   %2 = Read move [$1] : string
+>   %3 = Intrinsic Empty [] : ()
+>   %4 = Call app/main/remove_value[string] (%1, %2) tail : string?
+>   %5 = Block %4 : string?
+>   exit sub 0 drops [$1]
+>   summary kept [$1] writes
 
 fn lists(values: &mut Map[string, List[string]], key: string) -> List[string]?:
-    remove_value(values, key)
 > app/main/lists
 >   local $0 values: &mut Map[string, List[string]] [param read]
 >   local $1 key: string [param read]
->   %0 = Read borrow [$0] : &mut Map[string, List[string]]
->   %1 = Read borrow [$1] : string
->   %2 = Call app/main/remove_value[List[string]] (%0, %1) tail : List[string]?
->   %3 = Retain %2 Operation operand 1 #0 : ()
->   %4 = Intrinsic ParamOwned [1:i32] : bool
->   %5 = Drop [$1] : ()
->   %6 = Block - : ()
->   %7 = If %4 [%6 -] : ()
->   %8 = Release %9 Exit local $1 #2 : ()
->   %9 = Block %2 : List[string]?
->   summary kept [] borrows [$1] writes
+>   %0 = Retain %5 Entry local $1 #0 : ()
+    remove_value(values, key)
+>   %1 = Read borrow [$0] : &mut Map[string, List[string]]
+>   %2 = Read move [$1] : string
+>   %3 = Intrinsic Empty [] : ()
+>   %4 = Call app/main/remove_value[List[string]] (%1, %2) tail : List[string]?
+>   %5 = Block %4 : List[string]?
+>   exit sub 0 drops [$1]
+>   summary kept [$1] writes
 
 fn scalar(values: &mut Map[usize, i32], key: usize) -> i32?:
     values.remove(key)
 > app/main/scalar
 >   local $0 values: &mut Map[usize, i32] [param read]
 >   local $1 key: usize [param read]
->   %0 = Read copy [$1] : usize
->   %1 = IsUnique [*$0] : ()
->   %2 = Read borrow [*$0] : Map[usize, i32]
->   %3 = Intrinsic MapRemove [%2 %0] : i32?
->   %4 = Block %3 : i32?
+>   %0 = Read borrow [$0] : &mut Map[usize, i32]
+>   %1 = Read copy [$1] : usize
+>   %2 = Call std/collections.map/impl[K < Copy & Eq & Hash, V] Map[K, V].remove[usize, i32] (%0, %1) tail : i32?
+>   %3 = Block %2 : i32?
 >   summary kept [] writes
 
 fn constant_key(values: &mut Map[string, List[string]]) -> List[string]?:
     values.remove("fixed")
 > app/main/constant_key
 >   local $0 values: &mut Map[string, List[string]] [param read]
->   %0 = IsUnique [*$0] : ()
->   %1 = Read borrow [*$0] : Map[string, List[string]]
->   %2 = Intrinsic MapRemove [%1 "fixed"] : List[string]?
->   %3 = Retain %2 Operation operand 0 #0 : ()
->   %4 = Release %2 Operation operand 0 #2 : ()
->   %5 = Release %2 Operation operand 1 #2 : ()
->   %6 = Block %2 : List[string]?
+>   %0 = Read borrow [$0] : &mut Map[string, List[string]]
+>   %1 = Call std/collections.map/impl[K < Copy & Eq & Hash, V] Map[K, V].remove[string, List[string]] (%0, "fixed") tail : List[string]?
+>   %2 = Block %1 : List[string]?
 >   summary kept [] writes
 
 fn unused(values: &mut Map[string, string], key: string) -> void:
-    _ := values.remove(key)
 > app/main/unused
 >   local $0 values: &mut Map[string, string] [param read]
 >   local $1 key: string [param read]
->   %0 = Read borrow [$1] : string
->   %1 = IsUnique [*$0] : ()
->   %2 = Read borrow [*$0] : Map[string, string]
->   %3 = Intrinsic MapRemove [%2 %0] : string?
->   %4 = Retain %3 Operation operand 0 #0 : ()
->   %5 = Release %3 Operation operand 0 #2 : ()
->   %6 = Release %3 Operation operand 1 #2 : ()
->   %7 = Drop [%3] : ()
->   %8 = Intrinsic ParamOwned [1:i32] : bool
->   %9 = Drop [$1] : ()
->   %10 = Block - : ()
->   %11 = If %8 [%10 -] : ()
->   %12 = Release %13 Exit local $1 #2 : ()
->   %13 = Block - : ()
->   summary kept [] borrows [$1] writes
+>   %0 = Retain %6 Entry local $1 #0 : ()
+    _ := values.remove(key)
+>   %1 = Read borrow [$0] : &mut Map[string, string]
+>   %2 = Read move [$1] : string
+>   %3 = Intrinsic Empty [] : ()
+>   %4 = Call std/collections.map/impl[K < Copy & Eq & Hash, V] Map[K, V].remove[string, string] (%1, %2) : string?
+>   %5 = Drop [%4] : ()
+>   %6 = Block - : ()
+>   exit sub 0 drops [$1]
+>   summary kept [$1] writes

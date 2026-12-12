@@ -38,7 +38,7 @@ tests:
     it("for_each consumes items in order with mutable captures"):
         let mut seen: List[i32] = []
         [+3, 1, 2].into_iter().for_each(fn(value): seen.push(value))
-        assert_equal(seen, [+3, 1, 2])
+        assert_equal(&seen, &[+3, 1, 2])
         let empty: List[i32] = []
         empty.into_iter().for_each(fn(value): seen.push(value))
         assert_equal(seen.len(), 3)
@@ -69,5 +69,5 @@ tests:
         let remaining: *mut dyn Iterator[i32] = box([+5, 6].into_iter())
         let mut seen: List[i32] = []
         remaining.for_each(fn(value): seen.push(value))
-        assert_equal(seen, [+5, 6])
+        assert_equal(&seen, &[+5, 6])
         assert_equal(remaining.next(), .None)

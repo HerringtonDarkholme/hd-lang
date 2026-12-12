@@ -9,10 +9,10 @@
 //!   forward values, and place late operand reads. Each structural rewrite
 //!   materializes before the next stage reads its changed instructions.
 //! - **Insert ownership:** frame/cell analysis and storage planning feed
-//!   insertion's initial read modes, lifetime ends and uniqueness checks.
+//!   insertion's initial read modes and lifetime ends.
 //! - **Derive and optimize:** moves out of places, which apply their own
-//!   edits first, then borrowing, moves, capture moves, known-null,
-//!   hoisting and arm drops share one edit batch. Self-store narrowing and
+//!   edits first, then borrowing, moves, capture moves, known-null and
+//!   arm drops share one edit batch. Self-store narrowing and
 //!   copied-parameter lending then consume the materialized result, each
 //!   applying its own edits when needed.
 //! - **Finalize counts:** plain-reference loan ends, overwritten-value
@@ -37,7 +37,7 @@ use crate::ir::{
     Word, slots, u32_of,
 };
 
-pub use hoist::{EntryTest, entry_test, loop_statements, loop_test};
+pub use loop_entry::{EntryTest, entry_test, loop_statements, loop_test};
 
 pub(crate) mod abi;
 pub(crate) mod append_copy;
@@ -65,15 +65,13 @@ mod local_refs;
 pub(crate) mod test_cx;
 pub use frame::store_finds_empty;
 mod effect_places;
-mod element_checks;
-mod readonly_elements;
-pub use element_checks::ElementChecks;
-pub(crate) mod hoist;
 mod insert;
 mod known;
 mod late;
+mod lending_calls;
 mod lent;
 pub mod loans;
+pub(crate) mod loop_entry;
 mod moves;
 #[cfg(feature = "test-utils")]
 pub use moves::part_hook_guard;
@@ -442,7 +440,7 @@ pub trait OwnCx {
     }
     /// Whether a call of `callee` may reach memory outside its arguments:
     /// false only for the few std functions known pure. The borrow pass
-    /// and hoisting read it.
+    /// reads it.
     fn may_write(&self, callee: &Callee) -> bool;
     /// A complete effect summary. The default preserves the existing unknown
     /// call policy; a parameter-only answer must account for every write.
@@ -768,8 +766,6 @@ pub(crate) fn owned_value(b: &Body, i: usize) -> bool {
             | Tag::LoanEnd
             | Tag::Retain
             | Tag::Release
-            | Tag::MakeUnique
-            | Tag::IsUnique
             | Tag::FlagSet
             | Tag::FlagClear
             | Tag::Defer
@@ -1040,7 +1036,6 @@ pub struct OwnScratch {
     pub(crate) topo: Topology,
     pub(crate) derive: derive::Tables,
     pub(crate) frame: frame::Tables,
-    pub(crate) hoist: hoist::Tables,
     pub(crate) insert: insert::Tables,
     pub(crate) known: known::Tables,
     pub(crate) late: late::Tables,
@@ -1056,11 +1051,10 @@ impl OwnScratch {
     /// Bit k: exclusive mode borrowed a read through reference parameter k
     /// across a call that may write, in the body the passes ran over last;
     /// in release, for a plain body, that it would have (a probe that
-    /// changes no decision). Hoisting reports the same for a check it
-    /// lifts over such a call.
+    /// changes no decision).
     #[must_use]
     pub fn relies(&self) -> u64 {
-        self.derive.relies | self.hoist.relies
+        self.derive.relies
     }
 
     /// Per reference parameter of the body the passes ran over last, by
@@ -1226,7 +1220,7 @@ pub fn copy_captures(b: &mut Body, cx: &dyn OwnCx) {
 
 /// Runs the pipeline documented above over every sub-body. Dependent
 /// structural stages materialize their edits before the next reader;
-/// derivation through hoisting share one batch, as do final count producers.
+/// derivation through arm drops share one batch, as do final count producers.
 /// The copy verifier ([`uncopied`]) leaves its findings in `scratch`.
 /// Malformed insertion or splice inputs return their structural error.
 pub fn run(b: &mut Body, cx: &dyn OwnCx, scratch: &mut OwnScratch) -> Result<(), String> {
@@ -1285,7 +1279,6 @@ pub fn run(b: &mut Body, cx: &dyn OwnCx, scratch: &mut OwnScratch) -> Result<(),
     derive::borrow_called_values(b, cx, &scratch.derive);
     known::run(b, topo, cx, &mut scratch.known, edits);
     (scratch.known.empty_stores).extend_from_slice(&scratch.place_moves.empty_stores);
-    hoist::run(b, topo, cx, &mut scratch.hoist, edits);
     known::place_arm_drops(b, &scratch.known, edits);
     splice::apply(b, topo, edits)?;
     edits.remap(&mut scratch.known.empty_stores);
@@ -1325,10 +1318,6 @@ pub fn run(b: &mut Body, cx: &dyn OwnCx, scratch: &mut OwnScratch) -> Result<(),
     scratch.splice.clear();
     drop_flags::run(b, cx, &scratch.topo, &mut scratch.splice);
     splice::apply(b, &scratch.topo, &mut scratch.splice)?;
-    // Each `Drop` of all of a buffer only this body holds, and that every
-    // path reaching it holds, frees it (#2201, #2517).
-    scratch.topo.build(b);
-    hoist::mark_fresh_drops(b, cx, &scratch.topo);
     // Resident backend slots no longer require per-point serialized rows.
     // Keep the wire column readable for older artifacts and diagnostics.
     uncopied(b, cx, &mut scratch.uncopied);
@@ -1471,6 +1460,23 @@ pub fn exclusive_call(b: &Body, call: usize, relies: u64, own: u64) -> bool {
     })
 }
 
+/// Whether the place at parameter `l`, with steps `s`, lies behind a `&T`
+/// or `&mut T` parameter of a body that can have an exclusive copy: an
+/// exclusive call leaves nothing else able to reach it.
+pub(crate) fn exclusive_place(b: &Body, cx: &dyn OwnCx, l: u32, s: &[u32]) -> bool {
+    let params = params(b);
+    s.first() == Some(&crate::ir::DEREF)
+        && matches!(
+            b.kind,
+            crate::ir::BodyKind::Fn | crate::ir::BodyKind::DeriveInstance
+        )
+        && !b.tags.iter().any(|&tag| tag.is_await())
+        && params
+            .iter()
+            .position(|&p| p == l)
+            .is_some_and(|k| k < 64 && cx.local_ref_param(b.item, k, params.len()))
+}
+
 /// The local whose referent argument `i` of a call lends on, as
 /// [`exclusive_call`] accepts it from a parameter: a whole read of the
 /// local, or a `Ref` of a part of its referent, reached by a dereference
@@ -1534,7 +1540,7 @@ pub fn returned_param(b: &Body) -> Option<u8> {
     }
     let shared = |c: usize| b.cap_local[c].raw() == at && b.cap_mode[c].shares();
     let touched = |i: usize| {
-        matches!(b.tags[i], Tag::Store | Tag::Ref | Tag::IsUnique)
+        matches!(b.tags[i], Tag::Store | Tag::Ref)
             && b.local_in_place(b.data[i][0]).map(hd_base::LocalId::raw) == Some(at)
     };
     if (0..b.cap_local.len()).any(shared) || (0..b.len()).any(touched) {
@@ -1679,7 +1685,7 @@ impl<'a> AllocationOrigins<'a> {
                     .map_or(Origin::External, |&v| self.room(places, v)),
                 _ => Origin::External,
             },
-            Tag::Read if !p.kinds(b).1 && self.cx.room_pointer(b, a) => places.source_at(b, a, i),
+            Tag::Read if self.cx.room_pointer(b, a) => places.source_at(b, a, i),
             Tag::Read if p.in_place(b) => match p.root {
                 Root::Local(l) => (places.single_store(b, l, i))
                     .map_or(Origin::External, |v| self.room(places, v)),
@@ -1707,7 +1713,6 @@ impl<'a> AllocationOrigins<'a> {
                 .map_or(Origin::External, |v| self.room(places, v)),
             _ => Origin::External,
         };
-        let origin = origin.raw();
         self.rooms[i] = Some(origin);
         origin
     }
@@ -1891,9 +1896,8 @@ impl<'a> AllocationOrigins<'a> {
 pub struct EffectIndex {
     places: effect_places::Places,
     suspends: bool,
-    element_calls: std::sync::OnceLock<readonly_elements::Calls>,
+    lending_calls: std::sync::OnceLock<lending_calls::Calls>,
     aliases: std::sync::OnceLock<Vec<memory_effects::ValueSource>>,
-    pinned: std::sync::OnceLock<Vec<bool>>,
 }
 
 impl EffectIndex {
@@ -1907,9 +1911,8 @@ impl EffectIndex {
         Self {
             places,
             suspends,
-            element_calls: std::sync::OnceLock::new(),
+            lending_calls: std::sync::OnceLock::new(),
             aliases: std::sync::OnceLock::new(),
-            pinned: std::sync::OnceLock::new(),
         }
     }
 
@@ -1966,10 +1969,8 @@ impl<'a> WriteEffects<'a> {
     }
 
     /// Whether the body may write memory its caller can reach
-    /// ([`Summary::writes`]): a store, uniqueness check, pin or move of a
-    /// place that is not its own, a `&mut` or element reference of one that
-    /// may need uniqueness, an in-place change of a collection read from
-    /// one, a call `cx` says may write, or a call it cannot name (a function
+    /// ([`Summary::writes`]): a store or move of a place that is not its
+    /// own, a `&mut` reference of one, a call `cx` says may write, or a call it cannot name (a function
     /// value, a trait value, the host, a provider, a default, a suspension).
     /// A place is its own when it is rooted at a local or a fresh value (a
     /// copy included), through the reads that name their place or an exact
@@ -2002,15 +2003,9 @@ impl<'a> WriteEffects<'a> {
         use memory_effects::{BodyEffects, CallEffect, Transfer, Writes};
         let b = self.body;
         let census = self
-            .element_calls
-            .get_or_init(|| readonly_elements::Calls::new(b));
+            .lending_calls
+            .get_or_init(|| lending_calls::Calls::new(b));
         let lending = census.lending(b, cx);
-        // An address an inline reference binding holds splits nothing
-        // unless a call in its access writes: each such call is an edge.
-        let reach = census
-            .accesses(b, cx, &lending, Some(&self.places), None)
-            .map(|accesses| accesses.reach(b, &mut |_| false, true));
-        let mut held = Vec::new();
         let mut origins = AllocationOrigins::new(b, cx);
         let mut out = BodyEffects {
             direct: Writes::default(),
@@ -2083,7 +2078,7 @@ impl<'a> WriteEffects<'a> {
                             // A raw address can escape the checked loan graph.
                             out.direct.shapes |=
                                 b.call_args(i).get(k as usize).map_or(u64::MAX, |&value| {
-                                    self.places.reference_source(value).raw().writes().shapes
+                                    self.places.reference_source(value).writes().shapes
                                 });
                         }
                         CallMemory::Write(k) => {
@@ -2104,12 +2099,10 @@ impl<'a> WriteEffects<'a> {
                 continue;
             }
             let mut writes = match b.tags[i] {
-                Tag::Store
-                | Tag::IsUnique
-                | Tag::FlagSet
-                | Tag::FlagClear
-                | Tag::Read
-                | Tag::Ref => match b.view(a).root {
+                Tag::Store | Tag::FlagSet | Tag::FlagClear | Tag::Read | Tag::Ref => match b
+                    .view(a)
+                    .root
+                {
                     Root::Ptr(p) if b.view(a).in_place(b) => origins.room(&self.places, p).writes(),
                     _ => self.places.source_at(b, a, i).writes(),
                 },
@@ -2121,12 +2114,10 @@ impl<'a> WriteEffects<'a> {
                 }
                 _ => Writes::EXTERNAL,
             };
-            if matches!(
-                b.tags[i],
-                Tag::IsUnique | Tag::FlagSet | Tag::FlagClear | Tag::Ref
-            ) || (matches!(b.tags[i], Tag::Store | Tag::Read)
-                && !matches!(b.view(a).root, Root::Ptr(_))
-                && self.places.get(b, a).1)
+            if matches!(b.tags[i], Tag::FlagSet | Tag::FlagClear | Tag::Ref)
+                || (matches!(b.tags[i], Tag::Store | Tag::Read)
+                    && !matches!(b.view(a).root, Root::Ptr(_))
+                    && self.places.get(b, a).1)
             {
                 writes = writes.elements();
             }
@@ -2162,15 +2153,10 @@ impl<'a> WriteEffects<'a> {
                     callee,
                     transfer: Transfer::Any(writes),
                 });
-            } else if let Some(&end) = reach.as_ref().and_then(|reach| reach.get(i))
-                && end != NONE
-            {
-                held.push((crate::ir::u32_of(i), end, writes));
             } else {
                 out.direct.join(writes);
             }
         }
-        held_edges(b, &held, active, read_only_calls, &mut out);
         out
     }
 
@@ -2187,102 +2173,6 @@ impl<'a> WriteEffects<'a> {
     }
 }
 
-/// The edges of the addresses inline reference bindings hold
-/// (`readonly_elements`): `held` lists each address, the last instruction
-/// its access may reach, and the write its split would be, by address.
-/// Each call in an access writes that address's write when the call
-/// writes at all. One sweep over the instructions keeps a count per
-/// written parameter bit of the accesses open there, so each call gets
-/// one edge whatever the accesses' overlap.
-///
-/// cost: O(instructions + addresses): an address's write is external or
-/// one parameter, so opening or closing an access is O(1).
-fn held_edges(
-    b: &Body,
-    held: &[(u32, u32, memory_effects::Writes)],
-    active: &[bool],
-    read_only_calls: &[bool],
-    out: &mut memory_effects::BodyEffects,
-) {
-    use memory_effects::{CallEffect, Transfer, Writes};
-    if held.is_empty() {
-        return;
-    }
-    // Accesses by their last instruction, for closing (`held` is already
-    // in address order, for opening).
-    let mut start = vec![0u32; b.len() + 1];
-    for &(_, end, _) in held {
-        flow::charge(1);
-        start[end as usize + 1] += 1;
-    }
-    for k in 0..b.len() {
-        start[k + 1] += start[k];
-    }
-    let mut fill = start.clone();
-    let mut closing = vec![0u32; held.len()];
-    for (k, &(_, end, _)) in held.iter().enumerate() {
-        flow::charge(1);
-        closing[fill[end as usize] as usize] = crate::ir::u32_of(k);
-        fill[end as usize] += 1;
-    }
-    let mut external = 0u32;
-    let mut bits = [0u32; 64];
-    let mut open = Writes::default();
-    let mut change = |w: Writes, add: bool, open: &mut Writes| {
-        let count = if w.external {
-            &mut external
-        } else if let Some(k) = (w.parameters != 0).then(|| w.parameters.trailing_zeros()) {
-            &mut bits[k as usize]
-        } else {
-            return;
-        };
-        if add {
-            *count += 1;
-        } else {
-            *count -= 1;
-        }
-        let on = *count > 0;
-        if w.external {
-            open.external = on;
-        } else if on {
-            open.parameters |= w.parameters;
-        } else {
-            open.parameters &= !w.parameters;
-        }
-    };
-    let mut next = 0;
-    for i in 0..b.len() {
-        flow::charge(1);
-        while let Some(&(address, _, w)) = held.get(next)
-            && (address as usize) < i
-        {
-            change(w, true, &mut open);
-            next += 1;
-        }
-        let writes = if open.external {
-            Writes::EXTERNAL
-        } else {
-            open
-        };
-        if writes.any()
-            && b.tags[i] == Tag::Call
-            && active.get(i) != Some(&false)
-            && read_only_calls.get(i) != Some(&true)
-            && let Some(callee) = b.callee(i)
-        {
-            out.calls.push(CallEffect {
-                instruction: crate::ir::u32_of(i),
-                callee,
-                transfer: Transfer::Any(writes),
-            });
-        }
-        for &k in &closing[start[i] as usize..start[i + 1] as usize] {
-            flow::charge(1);
-            change(held[k as usize].2, false, &mut open);
-        }
-    }
-}
-
 /// A single whole-body or range query. Repeated range queries should share
 /// a [`WriteEffects`] index rather than rebuilding O(N + P) for each range.
 #[must_use]
@@ -2294,11 +2184,8 @@ pub fn writes_in(
     WriteEffects::new(b).in_range(range, may_write)
 }
 
-/// [`writes_in`] for a body the ownership passes have run on: a shared
-/// `Ref` writes nothing. Before the passes an element reference may still
-/// need its list made unique; insertion makes that an `IsUnique` of its
-/// own (`insert`, "Element references"), which this query sees as a write,
-/// so the `Ref` after it only reads.
+/// [`writes_in`] for a body the ownership passes have run on, where a
+/// shared `Ref` writes nothing.
 #[must_use]
 pub fn owned_writes_in(
     b: &Body,
@@ -2324,7 +2211,7 @@ fn write_at(
     let [a, w] = b.data[i];
 
     match b.tags[i] {
-        Tag::Store | Tag::IsUnique | Tag::FlagSet | Tag::FlagClear => {
+        Tag::Store | Tag::FlagSet | Tag::FlagClear => {
             !place(a).0
                 && !origins
                     .as_mut()
@@ -2342,19 +2229,10 @@ fn write_at(
                     .is_some_and(|origins| origins.owns_pointer_place(a, i))
         }
         Tag::Ref => {
-            let writes = matches!(place(a), (false, elem) if elem || w & crate::ir::ref_word::MUT != 0)
+            matches!(place(a), (false, elem) if elem || w & crate::ir::ref_word::MUT != 0)
                 && !origins
                     .as_mut()
-                    .is_some_and(|origins| origins.owns_pointer_place(a, i));
-            if !writes || w & crate::ir::ref_word::MUT != 0 {
-                return writes;
-            }
-            let pinned = effects.pinned.get_or_init(|| {
-                let mut elements = Vec::new();
-                insert::pinned_elements(b, &Topology::new(b), &mut elements);
-                elements
-            });
-            !pinned[i]
+                    .is_some_and(|origins| origins.owns_pointer_place(a, i))
         }
         Tag::Intrinsic => {
             matches!(IntrinsicOp::from_u32(a), None | Some(IntrinsicOp::Item))
@@ -2635,7 +2513,7 @@ pub(crate) mod tests {
             let mut line = format!("%{i} {}", tag.name());
             if matches!(
                 tag,
-                Tag::Read | Tag::Drop | Tag::LoanEnd | Tag::Store | Tag::Ref | Tag::IsUnique
+                Tag::Read | Tag::Drop | Tag::LoanEnd | Tag::Store | Tag::Ref
             ) && let Some(p) = b.decode_place(b.data[i][0])
             {
                 if tag == Tag::Read
@@ -2648,30 +2526,6 @@ pub(crate) mod tests {
                 }
                 if tag == Tag::Ref && b.data[i][1] & crate::ir::ref_word::FRAME != 0 {
                     line.push_str(" frame");
-                }
-                if tag == Tag::Ref && b.data[i][1] & crate::ir::ref_word::PINS != 0 {
-                    line.push_str(" pins");
-                }
-                if tag == Tag::IsUnique && b.data[i][1] == crate::ir::unique_word::HOISTED {
-                    line.push_str(" hoisted");
-                }
-                if tag == Tag::IsUnique && b.data[i][1] == crate::ir::unique_word::DEFERRED_INIT {
-                    line.push_str(" deferred-init");
-                }
-                if tag == Tag::IsUnique && b.data[i][1] == crate::ir::unique_word::DEFERRED_CACHE {
-                    line.push_str(" deferred-cache");
-                }
-                if tag == Tag::IsUnique && b.data[i][1] == crate::ir::unique_word::DEFERRED {
-                    line.push_str(" deferred");
-                }
-                if tag == Tag::IsUnique && b.data[i][1] == crate::ir::unique_word::FRESH {
-                    line.push_str(" fresh");
-                }
-                if tag == Tag::IsUnique && b.data[i][1] == crate::ir::unique_word::REPEAT {
-                    line.push_str(" repeat");
-                }
-                if tag == Tag::IsUnique && b.data[i][1] == crate::ir::unique_word::CARRIED {
-                    line.push_str(" carried");
                 }
                 let _ = write!(line, " {p}");
                 if tag == Tag::Store {
@@ -2701,11 +2555,6 @@ pub(crate) mod tests {
         }
         for (at, v) in b.cancel_releases() {
             let _ = writeln!(out, "cancel %{at} releases %{v}");
-        }
-        for [at, word, ..] in &b.stable_lists {
-            if let Some(p) = b.decode_place(*word) {
-                let _ = writeln!(out, "stable %{at} {p}");
-            }
         }
         out
     }
@@ -2768,15 +2617,7 @@ pub(crate) mod tests {
     #[test]
     fn dynamic_calls_invalidate_only_received_shapes() -> Result<(), String> {
         use super::memory_effects::Writes;
-        use crate::ir::{Place, PlaceRoot, Proj, ref_word};
-        for case in [
-            "unrelated",
-            "whole",
-            "element",
-            "aggregate",
-            "wide",
-            "await",
-        ] {
+        for case in ["unrelated", "whole", "aggregate", "wide", "await"] {
             let n = NodeIdx::from_raw(1);
             let mut b = TirBuilder::new(DefId::from_raw(4), BodyKind::Fn);
             let block = b.open_block();
@@ -2788,13 +2629,6 @@ pub(crate) mod tests {
                     args.resize(70, function);
                 }
                 args.push(b.get(xs, LOCAL_REF, n));
-            } else if case == "element" {
-                let index = b.const_value(Ty::I32, 0);
-                let place = b.place(&Place {
-                    root: PlaceRoot::Local(xs),
-                    proj: vec![Proj::Deref, Proj::Elem(index)],
-                });
-                args.push(b.emit(Tag::Ref, place, ref_word::LOCAL, LOCAL_REF, n));
             } else if case == "aggregate" {
                 // An opaque value carrying a loan supplies no exact origin.
                 args.push(call(&mut b, 8, &[], LOCAL_REF));
@@ -2813,7 +2647,7 @@ pub(crate) mod tests {
                 .evaluate(|_| Writes::default());
             assert!(effects.external, "memory effects stay unknown: {case}");
             let expected = match case {
-                "unrelated" | "element" => 0,
+                "unrelated" => 0,
                 "whole" | "wide" => 1,
                 _ => u64::MAX,
             };
@@ -2829,7 +2663,6 @@ pub(crate) mod tests {
             "replace",
             "alias",
             "address",
-            "element-address",
             "returned",
             "implicit",
             "callback",
@@ -2856,15 +2689,6 @@ pub(crate) mod tests {
                 }
                 "address" => {
                     let value = b.get(parameter, LOCAL_REF, n);
-                    call(&mut b, 20, &[value], Ty::I32);
-                }
-                "element-address" => {
-                    let index = b.const_value(Ty::I32, 0);
-                    let place = b.place(&Place {
-                        root: PlaceRoot::Local(parameter),
-                        proj: vec![Proj::Deref, Proj::Elem(index)],
-                    });
-                    let value = b.emit(Tag::Ref, place, crate::ir::ref_word::LOCAL, LOCAL_REF, n);
                     call(&mut b, 20, &[value], Ty::I32);
                 }
                 "returned" => {
@@ -2901,15 +2725,14 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn element_shape_equations_count_linear_body_and_alias_work() -> Result<(), String> {
+    fn shape_equations_count_linear_body_and_alias_work() -> Result<(), String> {
         use super::memory_effects::Writes;
         use crate::ir::{Place, PlaceRoot, Proj};
-        let run = |width: usize, depth: usize, element: bool| -> Result<usize, String> {
+        let run = |width: usize, depth: usize| -> Result<usize, String> {
             let n = NodeIdx::from_raw(1);
             let mut b = TirBuilder::new(DefId::from_raw(4), BodyKind::Fn);
             let block = b.open_block();
             let parameter = b.local(LOCAL_REF, Symbol::NONE, local_flags::PARAM, n);
-            let index = b.const_value(Ty::prim(hd_types::Prim::Usize), 0);
             let replacement = b.const_value(Ty::I32, 7);
             for _ in 0..width {
                 let mut alias = parameter;
@@ -2918,13 +2741,9 @@ pub(crate) mod tests {
                     alias = b.local(LOCAL_REF, Symbol::NONE, 0, n);
                     b.set(alias, value, n);
                 }
-                let mut proj = vec![Proj::Deref];
-                if element {
-                    proj.push(Proj::Elem(index));
-                }
                 let place = b.place(&Place {
                     root: PlaceRoot::Local(alias),
-                    proj,
+                    proj: vec![Proj::Deref],
                 });
                 b.emit(Tag::Store, place, replacement.0, Ty::VOID, n);
             }
@@ -2932,22 +2751,14 @@ pub(crate) mod tests {
             let body = b.finish(root, &[]).map_err(|e| format!("{e:?}"))?;
             let (equation, work) =
                 super::flow::work::measure(|| super::WriteEffects::new(&body).equation(&Shapes));
-            assert_eq!(
-                equation.direct,
-                if element {
-                    Writes::parameter(0).elements()
-                } else {
-                    Writes::parameter(0)
-                }
-            );
+            assert_eq!(equation.direct, Writes::parameter(0));
             assert!(work <= 40 * body.len(), "{width}x{depth}: {work}");
             Ok(work)
         };
-        let n = run(250, 20, true)?;
-        let four_n = run(1_000, 20, true)?;
+        let n = run(250, 20)?;
+        let four_n = run(1_000, 20)?;
         assert!(four_n <= 5 * n, "n: {n}; 4n: {four_n}");
-        run(1_000, 20, false)?;
-        run(20, 1_000, true)?;
+        run(20, 1_000)?;
         Ok(())
     }
 
@@ -3419,8 +3230,7 @@ pub(crate) mod tests {
                 let l = call(b, 6, &[], us);
                 b.set(list, l, n);
                 let h = b.get(list, us, n);
-                let i = call(b, 6, &[], us);
-                let word = b.place(&format!("[%{} [%{}]]", h.0, i.0).parse().expect("place"));
+                let word = b.place(&format!("[%{} .0]", h.0).parse().expect("place"));
                 let e = b.emit(Tag::Read, word, ReadMode::Use as u32, Ty::STRING, n);
                 b.set(item, e, n);
                 let r = b.get(item, Ty::STRING, n);
@@ -3433,7 +3243,7 @@ pub(crate) mod tests {
             },
             Ty::VOID,
         );
-        assert!(text.contains("Read borrow [%2 [%3]]"), "{text}");
+        assert!(text.contains("Read borrow [%2 .0]"), "{text}");
         assert!(text.contains("Read borrow [$1]"), "{text}");
         assert!(text.contains("Read copy [*%"), "{text}");
         assert!(!text.contains("Drop [$1]"), "{text}");

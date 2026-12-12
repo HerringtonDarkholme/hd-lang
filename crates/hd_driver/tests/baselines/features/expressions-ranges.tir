@@ -26,17 +26,17 @@ fn width(r: Range[usize]) -> usize:
 fn lens(xs: List[string]) -> usize:
     let n: usize = 0
 > app/main/lens
->   local $0 xs: List[string] [param read]
+>   local $0 xs: List[string] [param read captured]
 >   local $1 n: usize [read assigned mutated]
 >   local $2 $cur: usize [assigned]
 >   local $3 $end: usize [assigned]
 >   local $4 $incl: bool [assigned]
 >   local $5 i: usize [read assigned]
 >   %0 = Store [$1] 0:usize : ()
->   %31 = Block %30 : usize
+>   %35 = Block %34 : usize
     for i in 0..xs.len():
->   %1 = Read [$0] : List[string]
->   %2 = Intrinsic ListLen [%1] : usize
+>   %1 = Ref local [$0] : &List[string]
+>   %2 = Call std/collections.list/impl[T] List[T].len[string] (%1) : usize
 >   %3 = NewStruct [0:usize %2 0:bool] : Range[usize]
 >   %4 = Read [%3 .start] : usize
 >   %5 = Store [$2] %4 : ()
@@ -52,18 +52,22 @@ fn lens(xs: List[string]) -> usize:
 >   %15 = Read [$2] : usize
 >   %16 = Prim Add [%15 1:usize] : usize
 >   %17 = Store [$2] %16 : ()
->   %24 = Block - : ()
->   %25 = Break L0 - : never
->   %26 = Block - : ()
->   %27 = If %12 [%24 %26] : ()
 >   %28 = Block - : ()
->   %29 = Loop %28 - : ()
+>   %29 = Break L0 - : never
+>   %30 = Block - : ()
+>   %31 = If %12 [%28 %30] : ()
+>   %32 = Block - : ()
+>   %33 = Loop %32 - : ()
         n += xs[i].len()
 >   %18 = Read [$1] : usize
->   %19 = Read [$5] : usize
->   %20 = Ref local [$0 [%19]] : &string
->   %21 = Call std/text/impl string.len[] (%20) : usize
->   %22 = Prim Add [%18 %21] : usize
->   %23 = Store [$1] %22 : ()
+>   %19 = Ref local [$0] : &List[string]
+>   %20 = Read [$5] : usize
+>   %21 = Call std/ops/Index.index for List[string] [usize] via Impl (%19, %20) : &string
+>   %22 = Ref local [*%21] : &string
+>   %23 = LoanBegin %22 #0 : ()
+>   %24 = Call std/text/impl string.len[] (%22) : usize
+>   %25 = LoanClose %23 : ()
+>   %26 = Prim Add [%18 %24] : usize
+>   %27 = Store [$1] %26 : ()
     n
->   %30 = Read [$1] : usize
+>   %34 = Read [$1] : usize

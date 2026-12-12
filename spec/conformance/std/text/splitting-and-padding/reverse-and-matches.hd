@@ -40,7 +40,7 @@ pub fn main() -> void $ Console:
     assert_equal(one_boundary, [(0, "")])
     let mut first = "a,b,c".rsplit(",")
     assert_equal(first.next(), .Some("c"))
-    let mut saved = first
+    let mut saved = first.clone()
     assert_equal(first.next(), .Some("b"))
     assert_equal(saved.next(), .Some("b"))
     assert_equal(saved.next(), .Some("a"))

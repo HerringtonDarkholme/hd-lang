@@ -9,7 +9,7 @@
       ;; ...
     ;; 45 |     t.count += 1
       local.get $t
-      i32.load $heap offset=4
+      i32.load $heap offset=12
       local.set $t0
       local.get $t0
       i32.const 2147483646
@@ -63,7 +63,7 @@
         unreachable
       end
       local.get $t
-      i32.const 4
+      i32.const 12
       i32.add
       local.set $t1
       local.get $t1

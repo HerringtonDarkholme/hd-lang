@@ -57,7 +57,7 @@
     ;; 11 |         "first" => 7
               local.get $value.0
               local.get $value.1
-              i32.const 235 ;; &"first"
+              i32.const 315 ;; &"first"
               i32.const 5
               drop
               local.set $t0
@@ -91,7 +91,7 @@
     ;; 12 |         "second" => 8
                 local.get $value.0
                 local.get $value.1
-                i32.const 240 ;; &"second"
+                i32.const 320 ;; &"second"
                 i32.const 6
                 drop
                 local.set $value.1

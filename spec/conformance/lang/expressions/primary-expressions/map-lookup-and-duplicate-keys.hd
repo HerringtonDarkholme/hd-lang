@@ -3,7 +3,7 @@
 # expr.map.keys, expr.collection.expected,
 # expr.collection.inferred, expr.collection.inferred.rows.
 
-fn lookup[T](values: Map[string, T], key: string) -> T?:
+fn lookup[T < Copy](values: &Map[string, T], key: string) -> T?:
     values.get(key)
 
 fn unwrap(value: i32?) -> i32:
@@ -16,7 +16,7 @@ tests:
 
     it("a later duplicate key replaces the value"):
         scores := { "answer": +20, "other": 2, "answer": 40 }
-        assert_equal(unwrap(lookup(scores, "answer")), 40, reason="the later value wins")
+        assert_equal(unwrap(lookup(&scores, "answer")), 40, reason="the later value wins")
         assert_equal(scores.len(), 2, reason="the duplicate key adds no entry")
 
     it("scalar keys replace the same way"):

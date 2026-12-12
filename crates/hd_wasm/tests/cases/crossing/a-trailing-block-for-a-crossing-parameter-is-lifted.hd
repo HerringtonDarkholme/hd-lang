@@ -23,7 +23,7 @@ fn wire(base: i32, words: List[string]) -> i32:
         base + i32(words.len())
 
 fn send(words: List[string]) -> usize:
-    shared := words
+    shared := words.clone()
     count := run_send():
         shared.len()
     count + words.len()

@@ -38,7 +38,7 @@ pub fn main() -> void:
 >   %11 = Store [$11] 0:usize : ()
 >   %12 = Read copy [$0 .ptr] : Ptr[Buffer[u8]]
 >   %13 = Read copy [$11] : usize
->   %14 = Call std/rt.memory/impl[T < ?Copy] Ptr[T].offset[Buffer[u8]] (%12, %13) : Ptr[Buffer[u8]]
+>   %14 = Call std/rt.memory/impl[T] Ptr[T].offset[Buffer[u8]] (%12, %13) : Ptr[Buffer[u8]]
 >   %15 = Break L5 %14 : never
 >   %16 = Block - : Ptr[Buffer[u8]]
 >   %17 = Scope %16 [] : Ptr[Buffer[u8]]
@@ -58,7 +58,7 @@ pub fn main() -> void:
 >   %30 = Store [$8] 1:usize : ()
 >   %31 = Read copy [$0 .ptr] : Ptr[Buffer[u8]]
 >   %32 = Read copy [$8] : usize
->   %33 = Call std/rt.memory/impl[T < ?Copy] Ptr[T].offset[Buffer[u8]] (%31, %32) : Ptr[Buffer[u8]]
+>   %33 = Call std/rt.memory/impl[T] Ptr[T].offset[Buffer[u8]] (%31, %32) : Ptr[Buffer[u8]]
 >   %34 = Break L3 %33 : never
 >   %35 = Block - : Ptr[Buffer[u8]]
 >   %36 = Scope %35 [] : Ptr[Buffer[u8]]
@@ -66,7 +66,7 @@ pub fn main() -> void:
 >   %38 = Store [$6] 0:usize : ()
 >   %39 = Read copy [$0 .ptr] : Ptr[Buffer[u8]]
 >   %40 = Read copy [$6] : usize
->   %41 = Call std/rt.memory/impl[T < ?Copy] Ptr[T].offset[Buffer[u8]] (%39, %40) : Ptr[Buffer[u8]]
+>   %41 = Call std/rt.memory/impl[T] Ptr[T].offset[Buffer[u8]] (%39, %40) : Ptr[Buffer[u8]]
 >   %42 = Break L2 %41 : never
 >   %43 = Block - : Ptr[Buffer[u8]]
 >   %44 = Scope %43 [] : Ptr[Buffer[u8]]
@@ -77,7 +77,7 @@ pub fn main() -> void:
 >   %48 = Store [$4] 0:usize : ()
 >   %49 = Read copy [$0 .ptr] : Ptr[Buffer[u8]]
 >   %50 = Read copy [$4] : usize
->   %51 = Call std/rt.memory/impl[T < ?Copy] Ptr[T].offset[Buffer[u8]] (%49, %50) : Ptr[Buffer[u8]]
+>   %51 = Call std/rt.memory/impl[T] Ptr[T].offset[Buffer[u8]] (%49, %50) : Ptr[Buffer[u8]]
 >   %52 = Break L1 %51 : never
 >   %53 = Block - : Ptr[Buffer[u8]]
 >   %54 = Scope %53 [] : Ptr[Buffer[u8]]
@@ -87,7 +87,7 @@ pub fn main() -> void:
 >   %57 = Store [$2] 1:usize : ()
 >   %58 = Read copy [$0 .ptr] : Ptr[Buffer[u8]]
 >   %59 = Read copy [$2] : usize
->   %60 = Call std/rt.memory/impl[T < ?Copy] Ptr[T].offset[Buffer[u8]] (%58, %59) : Ptr[Buffer[u8]]
+>   %60 = Call std/rt.memory/impl[T] Ptr[T].offset[Buffer[u8]] (%58, %59) : Ptr[Buffer[u8]]
 >   %61 = Break L0 %60 : never
 >   %62 = Block - : Ptr[Buffer[u8]]
 >   %63 = Scope %62 [] : Ptr[Buffer[u8]]

@@ -1,4 +1,4 @@
-# test: a cursor is a value: each `iter()` call makes a new one, a copy advances on its own, and a `&mut` reference, a loop over it, or a callee given it advances the one cursor it refers to
+# test: explicit list snapshots create independent owning cursors; a mutable reference, a loop over it, or a callee given it advances the referenced cursor
 # Spec 06 Iteration Protocols: flow.for.iterator.value-state, flow.for.iterator.next.trait, flow.for.iterator.reference-progress, flow.for.iterator.copy-preserves-source; Iterator Snapshots: flow.for.cursor.not-copy.
 use std.iter.{from_fn}
 fn take_two(source: &mut dyn Iterator[i32]) -> List[i32]:
@@ -21,28 +21,33 @@ tests:
         assert_equal(rest, [2, 3], reason="the loop continues after it")
         assert_equal(cursor.next(), .None, reason="the loop left it exhausted")
 
-    it("a loop over the value walks a copy"):
-        let mut cursor = [+1, 2, 3].into_iter()
+    it("a loop over an explicit snapshot leaves the source cursor"):
+        values := [+1, 2, 3]
+        let mut cursor = values.clone().into_iter()
         _ := cursor.next()
         let mut rest: List[i32] = []
-        for item in cursor:
+        snapshot := values
+        let mut independent = snapshot.into_iter()
+        _ := independent.next()
+        for item in independent:
             rest.push(item)
         assert_equal(rest, [2, 3], reason="the copy starts where the cursor stands")
         assert_equal(cursor.next(), .Some(2), reason="the cursor itself did not move")
 
-    it("a copy advances on its own, a reference does not"):
-        let mut first = [+1, 2, 3].into_iter()
-        let mut second = first
+    it("independent cursors advance apart, a reference shares progress"):
+        values := [+1, 2, 3]
+        let mut first = values.clone().into_iter()
+        let mut second = values.into_iter()
         _ := second.next()
         assert_equal(first.next(), .Some(1), reason="the copy advanced itself")
         shared := &mut first
         _ := shared.next()
         assert_equal(first.next(), .Some(3), reason="the reference advanced it")
 
-    it("a copy iterates the same snapshot"):
+    it("explicit snapshots yield the same original elements"):
         let mut values: List[i32] = [+1, 2, 3]
-        let mut first = values.into_iter()
-        let mut second = first
+        let mut first = values.clone().into_iter()
+        let mut second = values.clone().into_iter()
         _ := first.next()
         values[1] = 20
         assert_equal(second.next(), .Some(1), reason="the copy keeps its own position")
@@ -56,7 +61,7 @@ tests:
 
     it("each iter call makes a new iterator"):
         values := [+1, 2]
-        let mut first = values.into_iter()
+        let mut first = values.clone().into_iter()
         let mut second = values.into_iter()
         _ := first.next()
         assert_equal(second.next(), .Some(1), reason="the second starts at the front")

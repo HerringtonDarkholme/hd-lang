@@ -38,7 +38,7 @@ fn reference_parts(text: string) -> List[Piece]:
     keep_piece(&mut parts, text, start, text.len(), text.starts_with("/"))
     parts
 
-fn reference_render(parts: List[Piece], count: usize, absolute: bool) -> string:
+fn reference_render(parts: &List[Piece], count: usize, absolute: bool) -> string:
     let result = if absolute: "/" else: ""
     for index in 0..count:
         if index > 0:
@@ -50,7 +50,7 @@ fn reference_parent(text: string) -> string?:
     parts := reference_parts(text)
     if parts.len() == 0:
         return .None
-    .Some(reference_render(parts, parts.len() - 1, text.starts_with("/")))
+    .Some(reference_render(&parts, parts.len() - 1, text.starts_with("/")))
 
 fn reference_file(text: string) -> Piece?:
     parts := reference_parts(text)
@@ -135,11 +135,11 @@ fn verify_model(text: string, extension: string) -> void:
         reason="replacement preserves the raw prefix and removes trailing separators",
     )
 
-fn structured_path(bytes: List[u8]) -> string:
+fn structured_path(bytes: &List[u8]) -> string:
     tokens := ["", "/", ".", "..", "a", "b", "x.y", ".bashrc", "λ", "a.", "//", "/."]
     let result = ""
     for byte in bytes:
-        result += tokens[usize(byte) % tokens.len()]
+        result += tokens[usize(*byte) % tokens.len()]
     result
 
 struct PathCase:
@@ -167,16 +167,16 @@ tests:
     it_prop("structured separators and dots match the component reference", cases=100, prop=fn!(
         bytes: List[u8],
     ):
-        verify_model(structured_path(bytes), ".new")
-        verify_model(structured_path(bytes), "δ")
+        verify_model(structured_path(&bytes), ".new")
+        verify_model(structured_path(&bytes), "δ")
     )
 
     it_prop("joining one relative component then taking parent returns the canonical base", cases=100, prop=fn!(
         bytes: List[u8],
     ):
-        raw := structured_path(bytes)
+        raw := structured_path(&bytes)
         parts := reference_parts(raw)
-        base := reference_render(parts, parts.len(), raw.starts_with("/"))
+        base := reference_render(&parts, parts.len(), raw.starts_with("/"))
         child := "leaf${bytes.len()}"
         joined := posix.join(Path(base), child)
         assert_equal(
@@ -194,7 +194,7 @@ tests:
     it_prop("file stem and optional extension reconstruct the file name", cases=100, prop=fn!(
         bytes: List[u8],
     ):
-        text := structured_path(bytes)
+        text := structured_path(&bytes)
         path := Path(text)
         verify_model(text, "new")
         match posix.file_name(path):
@@ -212,7 +212,7 @@ tests:
     it_prop("replacing with a plain nonempty extension returns that extension", cases=100, prop=fn!(
         bytes: List[u8],
     ):
-        text := structured_path(bytes)
+        text := structured_path(&bytes)
         extension := "ext${bytes.len()}"
         changed := posix.with_extension(Path(text), extension)
         assert_equal(

@@ -29,7 +29,7 @@ fn bump!(c: &mut Counter) -> void:
 >   %13 = If %10 [%12 -] : ()
 >   %14 = Block - : ()
 >   exit sub 0 drops [$0]
->   cancel %9 releases [%16 %10]
+>   cancel %9 releases [%4 %10]
 
 fn tick(c: &mut Counter) -> void:
     c.hits = c.hits + 1

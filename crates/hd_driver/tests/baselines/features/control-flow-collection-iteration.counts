@@ -7,19 +7,25 @@
 fn by_value(m: Map[string, string]) -> usize:
     let n: usize = 0
     for (k, v) in m:
+> app/main/by_value
+>   release (string, string)? (last use)
         n += k.len() + v.len()
     n
 
 fn by_ref(m: &Map[string, string]) -> usize:
     let n: usize = 0
     for (_, v) in m:
+> app/main/by_ref
+>   retain string (stored)
+>   release (string, &string)? (last use)
         n += v.len()
     n
 
 fn keys(m: Map[string, string]) -> List[string]:
     let mut out: List[string] = []
     for (k, _) in m:
-        out.push(*k)
 > app/main/keys
+>   release (string, string)? (last use)
+        out.push(k)
 >   retain string (stored)
     out

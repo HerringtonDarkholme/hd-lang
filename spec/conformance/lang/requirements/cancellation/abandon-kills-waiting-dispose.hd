@@ -40,11 +40,11 @@ fn ended!(job: Suspend[string]) -> string:
         .Finished => "finished"
         .Abandoned => "abandoned"
 
-fn waiter!(job: Suspend[string], log: &mut List[string]) -> string:
+fn waiter!(job: Suspend[string], log: *mut List[string]) -> string:
     log.push("waiter ${ended!(job)}")
     "waited"
 
-fn stop!(job: Suspend[string], log: &mut List[string]) -> string:
+fn stop!(job: Suspend[string], log: *mut List[string]) -> string:
     log.push("abandon")
     job.abandon()
     log.push("abandon returned")

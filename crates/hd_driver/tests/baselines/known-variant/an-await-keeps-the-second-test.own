@@ -68,4 +68,4 @@ pub fn waited!(h: &mut Holder) -> i64 $ Clock:
 >   exit sub 0 drops [$0]
 >   summary none
 >   cancel %16 releases [%2147483648 %4294967295]
->   cancel %41 releases [%16 %45]
+>   cancel %41 releases [%4 %45]

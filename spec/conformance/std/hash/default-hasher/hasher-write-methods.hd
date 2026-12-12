@@ -194,12 +194,12 @@ tests:
             let mut typed = DefaultHasher::new()
             let mut raw = DefaultHasher::new()
             for _index in 0..padding:
-                typed.write([23])
-                raw.write([23])
+                typed.write(&[u8(23)])
+                raw.write(&[u8(23)])
             write_typed(&mut typed)
             write_edges(&mut typed)
-            raw.write(typed_bytes())
-            raw.write(edge_bytes())
+            raw.write(&typed_bytes())
+            raw.write(&edge_bytes())
             assert_equal(
                 typed.finish(),
                 raw.finish(),

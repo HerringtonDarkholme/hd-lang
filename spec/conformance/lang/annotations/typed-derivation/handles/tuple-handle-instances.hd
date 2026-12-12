@@ -5,12 +5,12 @@ use std.ops.Tuple
 use std.meta.{Structure, Field, Variant, Members, Key, Walker, Describer, Source}
 
 trait Sample:
-    fn render(self) -> string
+    fn render(&self) -> string
     fn seed(start: usize) -> Self
     fn layout() -> string
 
 impl Sample for i32:
-    fn render(self) -> string:
+    fn render(&self) -> string:
         "$self"
     fn seed(start: usize) -> i32:
         i32(start)
@@ -18,7 +18,7 @@ impl Sample for i32:
         "i32"
 
 impl Sample for string:
-    fn render(self) -> string:
+    fn render(&self) -> string:
         "'$self'"
     fn seed(start: usize) -> string:
         "s$start"
@@ -26,7 +26,7 @@ impl Sample for string:
         "string"
 
 impl[T < Sample] Sample for List[T]:
-    fn render(self) -> string:
+    fn render(&self) -> string:
         parts := [for value in self => value.render()]
         "[${parts.join(",")}]"
     fn seed(start: usize) -> List[T]:
@@ -34,16 +34,16 @@ impl[T < Sample] Sample for List[T]:
     fn layout() -> string:
         "List[${T::layout()}]"
 
-struct Trace[S]:
-    original: S
+struct Trace[S, 'a]:
+    original: &'a S
     parts: List[string]
 
-impl[S] Walker[S] for Trace[S]:
+impl[S, 'a] Walker[S] for Trace[S, 'a]:
     type Error = never
     fn variant(&mut self, v: Variant[S]) -> Result[void, never]:
         .Ok(())
-    fn member[F < Sample & Copy](&mut self, h: Field[S, F], value: &F) -> Result[void, never]:
-        if value.render() != h.get(&self.original).render():
+    fn member[F < Sample](&mut self, h: Field[S, F], value: &F) -> Result[void, never]:
+        if value.render() != h.get(self.original).render():
             panic("the field getter must read the visited position")
         self.parts.push("${h.info.name}=${value.render()}")
         .Ok(())
@@ -87,12 +87,12 @@ impl[S] Source[S] for Seeds:
     fn missing[F](&mut self, h: Field[S, F]) -> Result[F, never]:
         panic("the source provides every member")
 
-impl[T < Tuple & Copy] Sample for T by Structure:
-    fn render(self) -> string:
+impl[T < Tuple] Sample for T by Structure:
+    fn render(&self) -> string:
         let mut trace = Trace { original: self, parts: [] }
-        _ := Structure::walk(&self, &mut trace)
+        _ := Structure::walk(self, &mut trace)
         let mut count = Count { members: 0 }
-        _ := Structure::walk(&self, &mut count)
+        _ := Structure::walk(self, &mut count)
         if count.members != trace.parts.len():
             panic("different walkers must visit the same members")
         "(${trace.parts.join(";")})"

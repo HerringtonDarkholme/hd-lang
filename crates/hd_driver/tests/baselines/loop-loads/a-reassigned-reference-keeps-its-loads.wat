@@ -3,7 +3,7 @@
   (import "fixture" "heap" (memory $heap 1))
   (import "fixture" "table0" (table $table0 2 funcref))
   (func $alternate (param $xs i32) (param $ys i32) (result i64) (local $s i64) (local $t1 i32) (local $t0 i32) (local $key i32)
-    ;; 10 |     for i in 0..xs.len():
+    ;; 9 |     for i in 0..xs.len():
     local.get $xs
     i32.load $heap offset=8
     local.set $t0
@@ -19,16 +19,16 @@
         i32.const 1
         i32.add
         local.set $t1
-    ;; 11 |         s += r[i]
+    ;; 10 |         s += r[i]
         local.tee $key
         local.get $xs
         i32.load $heap offset=8
         i32.ge_u
         if
-          i32.const 159 ;; &"index-out-of-bounds"
+          i32.const 239 ;; &"index-out-of-bounds"
           i32.const 19
-          i32.const 178 ;; &"uniq list index out of bounds"
-          i32.const 29
+          i32.const 258 ;; &"list index out of bounds"
+          i32.const 24
           i32.const 0
           call_indirect $table0 (param i32 i32 i32 i32)
           unreachable
@@ -43,14 +43,14 @@
         i64.load $heap
         i64.add
         local.set $s
-    ;; 12 |         r = ys
+    ;; 11 |         r = ys
         local.get $ys
         local.set $xs
-    ;; 10 |     for i in 0..xs.len():
+    ;; 9 |     for i in 0..xs.len():
         br 0
       end
     end
-    ;; 13 |     s
+    ;; 12 |     s
     local.get $s
   )
 )

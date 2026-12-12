@@ -1,5 +1,6 @@
 # @dump: stdout
 # @build: release std | release checked std
+# expected: a value is dropped twice or read after its drop since the List switch; the output below shows it (#3096).
 # A store into a slot local whose value the round may have moved out. A
 # call that is not inlined takes the local's address each round, so the
 # local lives in a frame slot. The store releases the old value only when

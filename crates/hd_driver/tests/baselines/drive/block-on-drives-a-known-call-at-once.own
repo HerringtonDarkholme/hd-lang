@@ -26,7 +26,7 @@ fn fetch!(key: string) -> string:
 >   %11 = Block - : ()
 >   exit sub 0 drops [$0]
 >   summary none
->   cancel %6 releases [%16 %7]
+>   cancel %6 releases [%4 %7]
 
 fn direct(key: string) -> usize:
 > app/main/direct
@@ -97,37 +97,97 @@ fn deferred(key: string, log: &mut List[string]) -> usize:
 >   local $1 log: &mut List[string] [param read]
 >   local $2 pending: Suspend[string] [read assigned]
 >   local $3 value: string [read assigned]
->   %0 = Retain %29 Entry local $0 #0 : ()
+>   local $5 self: &mut List[string] [read]
+>   local $6 value: string [read]
+>   local $7 size: usize [:= read assigned]
+>   local $9 index: usize [read]
+>   local $10 left: usize [read]
+>   local $11 right: usize [read]
+>   %0 = Retain %83 Entry local $0 #0 : ()
     let pending: Suspend[string] = fetch(key)
 >   %1 = Read move [$0] : string
 >   %2 = Intrinsic Empty [] : ()
 >   %3 = Call app/main/fetch[] (%1) : Suspend[string]
 >   %4 = Store [$2] %3 : ()
->   %29 = Block %27 : usize
+>   %83 = Block %81 : usize
     log.push("constructed")
->   %5 = IsUnique [*$1] : ()
->   %6 = Read borrow [*$1] : List[string]
->   %7 = Intrinsic ListPush [%6 "constructed"] : ()
+>   %5 = Read borrow [$1] : &mut List[string]
+>   %6 = Store [$5] %5 : ()
+>   %7 = Store [$6] "constructed" : ()
+>   %8 = Block - : ()
+>   %9 = Block - : ()
+>   %10 = Read copy [*$5 .len] : usize
+>   %11 = Break L4 %10 : never
+>   %12 = Block - : usize
+>   %13 = Scope %12 [] : usize
+>   %14 = Store [$7] %13 : ()
+>   %15 = Block - : ()
+>   %16 = Read copy [*$5 .buffer .capacity] : usize
+>   %17 = Break L3 %16 : never
+>   %18 = Block - : usize
+>   %19 = Scope %18 [] : usize
+>   %20 = Read copy [$7] : usize
+>   %21 = Prim Le [%19 %20] : bool
+>   %22 = Read borrow [$5] : &mut List[string]
+>   %23 = Read copy [$7] : usize
+>   %24 = Store [$10] %23 : ()
+>   %25 = Store [$11] 1:usize : ()
+>   %26 = Read copy [$11] : usize
+>   %27 = Prim Not [0:usize] : usize
+>   %28 = Read copy [$10] : usize
+>   %29 = Prim Sub [%27 %28] : usize
+>   %30 = Prim Gt [%26 %29] : bool
+>   %31 = Call std/rt.bytes/panic_with[] ("heap-exhausted", "collection capacity does not fit the address space") : never
+>   %32 = Block - : never
+>   %33 = If %30 [%32 -] : ()
+>   %34 = Read copy [$10] : usize
+>   %35 = Read copy [$11] : usize
+>   %36 = Prim Add [%34 %35] : usize
+>   %37 = Break L2 %36 : never
+>   %38 = Block - : usize
+>   %39 = Scope %38 [] : usize
+>   %40 = Call std/collections.list/impl[T] List[T].reserve_for[string] (%22, %39) : ()
+>   %41 = Block - : ()
+>   %42 = If %21 [%41 -] : ()
+>   %43 = Block - : ()
+>   %44 = Read copy [$7] : usize
+>   %45 = Store [$9] %44 : ()
+>   %46 = Read copy [*$5 .buffer .ptr] : Ptr[string]
+>   %47 = Read copy [$9] : usize
+>   %48 = Call std/rt.memory/impl[T] Ptr[T].offset[string] (%46, %47) : Ptr[string]
+>   %49 = Break L1 %48 : never
+>   %50 = Block - : Ptr[string]
+>   %51 = Scope %50 [] : Ptr[string]
+>   %52 = Read move [$6] : string
+>   %53 = Intrinsic Empty [] : ()
+>   %54 = Store [ptr %51] %52 : ()
+>   %55 = Release %54 Operation #3 : ()
+>   %56 = Read copy [$7] : usize
+>   %57 = Prim Add [%56 1:usize] : usize
+>   %58 = Store [*$5 .len] %57 : ()
+>   %59 = Break L5 - : never
+>   %60 = Block - : ()
+>   %61 = Scope %60 [] : ()
     match block_on(pending):
->   %8 = Read move [$2] : Suspend[string]
->   %9 = Intrinsic Empty [] : ()
->   %10 = Call std/task/block_on[string] (%8) : BlockOn[string]
->   %11 = Drop [%8] : ()
->   %26 = Block - : never
->   %27 = Match %10 [%26 %17 %18] : usize
->   %28 = Drop [%10] : ()
+>   %62 = Read move [$2] : Suspend[string]
+>   %63 = Intrinsic Empty [] : ()
+>   %64 = Call std/task/block_on[string] (%62) : BlockOn[string]
+>   %65 = Drop [%62] : ()
+>   %80 = Block - : never
+>   %81 = Match %64 [%80 %71 %72] : usize
+>   %82 = Drop [%64] : ()
         .Completed(value) => value.len()
->   %12 = Read borrow [$3] : string
->   %13 = Call std/core/bytes_len[] (%12) : usize
->   %14 = Break L0 %13 : never
->   %15 = Block - : usize
->   %16 = Scope %15 [] : usize
->   %17 = Block %16 : usize
->   %19 = Read borrow [%10 as #0 .0] : string
->   %20 = Store [$3] %19 : ()
->   %22 = Block - : never
->   %25 = SwitchTag %10 [#0 %22 %24] : never
+>   %66 = Read borrow [$3] : string
+>   %67 = Call std/core/bytes_len[] (%66) : usize
+>   %68 = Break L0 %67 : never
+>   %69 = Block - : usize
+>   %70 = Scope %69 [] : usize
+>   %71 = Block %70 : usize
+>   %73 = Read borrow [%64 as #0 .0] : string
+>   %74 = Store [$3] %73 : ()
+>   %76 = Block - : never
+>   %79 = SwitchTag %64 [#0 %76 %78] : never
         _ => 0
->   %18 = Block 0:usize : usize
+>   %72 = Block 0:usize : usize
 >   exit sub 0 drops [$0]
 >   summary kept [$0] writes

@@ -51,18 +51,16 @@ pub(super) fn hidden_reads_of(
             Some((l, true)) if hidden[l.idx()] => Some(l),
             _ => None,
         };
-        match b.tags[i] {
-            Tag::Read => {
-                if let Some(l) = whole(i) {
-                    reads.entry(l).or_default().push(w(i));
-                }
-            }
-            Tag::Ref => {
-                if let Some(l) = whole(i) {
-                    held.insert(l);
-                }
-            }
-            _ => {}
+        // Only whole-local reads and references matter here.
+        let tag = b.tags[i];
+        if tag != Tag::Read && tag != Tag::Ref {
+            continue;
+        }
+        let Some(l) = whole(i) else { continue };
+        if tag == Tag::Read {
+            reads.entry(l).or_default().push(w(i));
+        } else {
+            held.insert(l);
         }
     }
     (reads, held)
@@ -581,9 +579,6 @@ impl Ck<'_, '_> {
             PlaceRoot::Value(r) if (r.0 as usize) < b.len() => b.ty[r.0 as usize],
             _ => return None,
         };
-        if p.proj.iter().any(|x| matches!(x, Proj::Elem(_))) {
-            return None;
-        }
         let mut variant = None;
         for proj in &p.proj {
             match *proj {
@@ -608,7 +603,6 @@ impl Ck<'_, '_> {
                 Proj::Field(j) => {
                     t = self.field_ty(t, variant.take(), j)?;
                 }
-                Proj::Elem(_) => return None,
             }
         }
         None
@@ -671,10 +665,7 @@ fn local_place(b: &Body, word: u32) -> Option<(LocalId, Vec<Proj>)> {
 }
 
 /// Whether two paths from one local overlap: one is a prefix of the
-/// other. Two elements of a list may be the same one.
+/// other.
 fn overlaps(a: &[Proj], c: &[Proj]) -> bool {
-    a.iter().zip(c).all(|(x, y)| match (x, y) {
-        (Proj::Elem(_), Proj::Elem(_)) => true,
-        _ => x == y,
-    })
+    a.iter().zip(c).all(|(x, y)| x == y)
 }

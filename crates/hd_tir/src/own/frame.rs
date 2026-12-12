@@ -332,12 +332,11 @@ impl Tables {
             match s {
                 // Through a reference: where it points, and what is there.
                 Proj::Deref if held != 0 => (lies, held) = (held.clone(), self.holdings(&held)),
-                Proj::Deref | Proj::Elem(_) if !self.targets.is_empty() => {
+                Proj::Deref if !self.targets.is_empty() => {
                     return Some((lies, held));
                 }
-                // An element lies in the buffer, and what it holds is what
-                // the list holds: its local's reference or closure.
-                Proj::Deref | Proj::Elem(_) => lies = Origins::default(),
+                // Through a reference no candidate holds: no origin known.
+                Proj::Deref => lies = Origins::default(),
                 _ => {}
             }
         }
@@ -346,14 +345,9 @@ impl Tables {
 
     /// The locals whose values hold the slot at `word`, as a store into it
     /// reaches them: the root local when no reference lies on the way, and
-    /// the candidates a reference on the way points into. An element is
-    /// held by whatever holds its list. A frame cell's closure in an element
-    /// has no such holder: it escapes ([`Self::stored`]).
+    /// the candidates a reference on the way points into.
     fn slot_holders(&self, b: &Body, word: u32) -> (Option<u32>, Origins) {
         let p = b.view(word);
-        if self.cells && p.kinds(b).1 {
-            return (None, Origins::default());
-        }
         let (mut direct, mut lies, mut held) = match p.root {
             Root::Local(l) => (
                 Some(l),
@@ -1215,7 +1209,7 @@ fn root_uses(b: &Body, cx: &dyn OwnCx, uses: &mut impl FnMut(u32, u32, bool, Use
         let lent = b.tags[i] == Tag::Read
             && (lent_reads.binary_search(&u32_of(i)).is_ok() || super::lending_read(b, cx, i));
         if let Some(l) = b.root_local(&read_roots, b.data[i][0])
-            && (lent || p.steps(b).any(|s| matches!(s, Proj::Deref | Proj::Elem(_))))
+            && (lent || p.derefs(b) > 0)
             && cx.counted(b.local_ty[l as usize])
         {
             locals.push(l);
@@ -1376,7 +1370,7 @@ fn used_at(
     ops: &mut Vec<super::Operand>,
 ) -> (Origins, Origins) {
     let (mut access, mut raw) = (Origins::default(), Origins::default());
-    if matches!(b.tags[i], Tag::Read | Tag::Store | Tag::Ref | Tag::IsUnique)
+    if matches!(b.tags[i], Tag::Read | Tag::Store | Tag::Ref)
         && let Some(l) = b.view(b.data[i][0]).local()
     {
         access |= t.fact(Column::Held, l as usize);
@@ -1443,8 +1437,7 @@ fn grow(set: &mut Origins, m: Origins) -> bool {
 /// call that is one (`address_of(&x) + 8`), the tail of a block and the blocks of a
 /// branch that is one, the value a `Break` gives one, and the value
 /// stored where a read of one may find it: a store whose place overlaps
-/// such a read's (one's steps a prefix of the other's, an element step
-/// matching any index). A read of `[$x .buffer .ptr]` reaches back to a
+/// such a read's (one's steps a prefix of the other's). A read of `[$x .buffer .ptr]` reaches back to a
 /// store of all of `$x` or of `.buffer`, never to one of `.len`, so a
 /// list's length stays an integer that points nowhere. [`step`] carries
 /// origins through these values only: other integers point nowhere.
@@ -1452,7 +1445,7 @@ fn grow(set: &mut Origins, m: Origins) -> bool {
 /// Cost: one backward pass over the body, and one more each time a local
 /// gains an addressed place. A store compares its steps with its local's
 /// addressed places, whose number the local's type bounds (each distinct
-/// field path, element steps merged), not the body.
+/// field path), not the body.
 fn addresses(b: &Body, cx: &dyn OwnCx, t: &mut Tables) {
     fill(&mut t.addr, b.len(), false);
     t.laddr.truncate(b.local_ty.len());
@@ -1667,8 +1660,8 @@ fn numeric(ty: hd_types::Ty) -> bool {
 }
 
 /// Pushes onto `ops` each raw address instruction `i` accesses memory
-/// through: the pointer of a place `[ptr %p]` a `Read`, `Store`, `Ref`,
-/// `Drop` or `IsUnique` reads, writes, lends or drops (`Ptr.read` and
+/// through: the pointer of a place `[ptr %p]` a `Read`, `Store`, `Ref` or
+/// `Drop` reads, writes, lends or drops (`Ptr.read` and
 /// `Ptr.write` once checking lowers them), and each argument of a call
 /// the intrinsic table marks ([`OwnCx::raw_addresses`]: `load_u32`,
 /// `copy`'s two, `fill`, the atomics, `Ptr.as_ref`). Every raw memory
@@ -1678,10 +1671,8 @@ fn numeric(ty: hd_types::Ty) -> bool {
 fn raw_access(b: &Body, cx: &dyn OwnCx, i: usize, ops: &mut Vec<u32>) {
     let a = b.data[i][0];
     let tag = b.tags[i];
-    if matches!(
-        tag,
-        Tag::Read | Tag::Store | Tag::Ref | Tag::Drop | Tag::IsUnique
-    ) && let Root::Ptr(p) = b.view(a).root
+    if matches!(tag, Tag::Read | Tag::Store | Tag::Ref | Tag::Drop)
+        && let Root::Ptr(p) = b.view(a).root
     {
         ops.push(p);
     }
@@ -1940,7 +1931,15 @@ fn step_val(
     if matches!(tag, Tag::Call | Tag::CallValue) {
         m |= lent_from(b, cx, t, i);
     }
-    if tag == Tag::Return || tag.is_await() {
+    // An awaited call lends its arguments until it returns, as a call
+    // does: what its result holds, `ref.dep.suspension` gives it below.
+    // Frame planning keeps a candidate whose reference is awaited in its
+    // cell (rule 3), but a use count of given places (`origin_uses`) ends
+    // there, so a field of a local lent to `copy!(&mut src, &mut sink)`
+    // may move out after it.
+    let call =
+        matches!(tag, Tag::Call | Tag::CallValue) || (tag.is_await() && !t.targets.is_empty());
+    if tag == Tag::Return || (tag.is_await() && !call) {
         return grow(&mut t.out, m);
     }
     let mut changed = false;
@@ -1962,7 +1961,7 @@ fn step_val(
     // `&mut` of a local whose type holds a reference (`ref.generic.store`,
     // `ref.lifetime.store.call`), so that local holds them: a candidate
     // the reference points into, or the local its place lies in.
-    if matches!(tag, Tag::Call | Tag::CallValue) {
+    if call {
         for op in ops.iter() {
             let v = op.value as usize;
             if Ref(op.value).as_inst().is_none()
@@ -2011,7 +2010,7 @@ fn step_val(
     // a reference into `users`, which the cursor's local holds. So it
     // takes what the locals it points into hold, to a fixed point (at
     // most one step per candidate), as a read through a reference does.
-    if matches!(tag, Tag::Call | Tag::CallValue) {
+    if call {
         // An address argument points where the storage it was read out of
         // lies: `Ptr.as_ref` of a cursor's buffer address is a reference
         // into the list the cursor walks.

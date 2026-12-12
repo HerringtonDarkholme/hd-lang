@@ -87,7 +87,7 @@ tests:
     it("HTTP errors retain body failures and invalid header names"):
         body := BodyError.Form(FormError.Invalid("port", "zero?"))
         error := HttpError::from(body)
-        assert_equal(error, HttpError.Body(body), reason="typed body conversion")
+        assert_equal(&error, &HttpError.Body(body), reason="typed body conversion")
         assert_equal(error.to_string(), body.to_string(), reason="body diagnostic retained")
         assert(!error.is_transient(), reason="body errors cannot recover through retry")
         header := HttpError.InvalidHeader("X-User-Value")

@@ -17,115 +17,138 @@ fn has(xs: &List[usize?], v: usize) -> bool:
 > app/main/has
 >   local $0 xs: &List[usize?] [param read]
 >   local $1 v: usize [param read]
->   local $2 $coll: List[usize?] [assigned]
->   local $4 $pos: usize [assigned]
->   local $5 $end: usize [assigned]
->   local $6 x: usize? [read assigned captured]
->   local $7 $ref: usize? [read assigned captured captured-assigned]
->   local $10 left: &usize [read assigned]
->   local $11 right: &usize [read assigned]
->   local $12 $len: usize [read assigned]
->   %0 = Read borrow [*$0] : List[usize?]
->   %1 = Store [$2] %0 : ()
->   %2 = Read borrow [$2] : List[usize?]
->   %3 = Intrinsic ListLen [%2] : usize
->   %4 = Store [$5] %3 : ()
->   %5 = Store [$4] 0:usize : ()
->   %6 = Read borrow [$2] : List[usize?]
->   %7 = Intrinsic ListLen [%6] : usize
->   %8 = Store [$12] %7 : ()
->   %9 = Read copy [$4] : usize
->   %10 = Read copy [$5] : usize
->   %11 = Prim Lt [%9 %10] : bool
->   %12 = Read copy [$4] : usize
->   %13 = Read copy [%6 [%12]] : usize?
->   %14 = Read copy [$4] : usize
->   %15 = Prim Add [%14 1:usize] : usize
->   %16 = Store [$4] %15 : ()
->   %17 = Box #6 #256 : ()
->   %21 = Box #7 #0 : ()
->   %81 = Block - : ()
->   %82 = Store [$6] %13 : ()
->   %83 = Release %82 Operation #3 : ()
->   %85 = Block - : never
->   %86 = Match %13 [%85 %81] : ()
->   %87 = Drop [$6] : ()
->   %88 = Block - : ()
->   %89 = Break L0 - : never
->   %90 = Block - : ()
->   %91 = If %11 [%88 %90] : ()
->   %92 = Block - : ()
->   %93 = Loop %92 - : ()
->   %94 = Block 0:bool : bool
+>   local $2 $ref: ListIter[usize?] [read assigned captured captured-assigned]
+>   local $4 x: &(usize?) [read assigned]
+>   local $5 $ref: usize? [read assigned captured captured-assigned]
+>   local $8 left: &usize [read assigned]
+>   local $9 right: &usize [read assigned]
+>   local $11 at: usize [:= read assigned]
+>   local $13 index: usize [read]
+>   local $14 self: &List[usize?] [read]
+>   %0 = Read borrow [$0] : &List[usize?]
+>   %1 = Store [$14] %0 : ()
+>   %2 = Read copy [*$14 .len] : usize
+>   %3 = Read copy [$14] : &List[usize?]
+>   %4 = Retain %3 Value #0 : ()
+>   %5 = NewStruct [%3 0:usize %2] : ListIter[usize?]
+>   %6 = Break L4 %5 : never
+>   %7 = Block - : ListIter[usize?]
+>   %8 = Scope %7 [] : ListIter[usize?]
+>   %9 = Store [$2] %8 : ()
+>   %10 = Read copy [$2 .at] : usize
+>   %11 = Store [$11] %10 : ()
+>   %12 = Read copy [$11] : usize
+>   %13 = Read copy [$2 .end] : usize
+>   %14 = Prim Ge [%12 %13] : bool
+>   %15 = Break L6 - : never
+>   %16 = Block - : never
+>   %17 = If %14 [%16 -] : ()
+>   %18 = Read copy [$11] : usize
+>   %19 = Prim Add [%18 1:usize] : usize
+>   %20 = Store [$2 .at] %19 : ()
+>   %21 = Ref local [$2 .items * .buffer] : &Buffer[usize?]
+>   %22 = LoanBegin %21 #0 : ()
+>   %23 = Read copy [$11] : usize
+>   %24 = Store [$13] %23 : ()
+>   %25 = Read copy [*%21 .ptr] : Ptr[usize?]
+>   %26 = Read copy [$13] : usize
+>   %27 = Call std/rt.memory/impl[T] Ptr[T].offset[usize?] (%25, %26) : Ptr[usize?]
+>   %28 = Break L2 %27 : never
+>   %29 = Block - : Ptr[usize?]
+>   %30 = Scope %29 [] : Ptr[usize?]
+>   %31 = LoanClose %22 : ()
+>   %32 = LoanEnd [%21] : ()
+>   %33 = Call std/rt.memory/impl[T] Ptr[T].as_ref[usize?] (%30) : &(usize?)
+>   %34 = Store [$4] %33 : ()
+>   %35 = Break L5 - : never
+>   %36 = Block - : never
+>   %37 = Scope %36 [] : never
+>   %38 = Block - : ()
+>   %39 = Scope %38 [] : ()
+>   %43 = Box #5 #0 : ()
+>   %103 = Block - : ()
+>   %104 = Scope %103 [] : ()
+>   %105 = LoanEnd [$4] : ()
+>   %106 = Break L7 - : never
+>   %107 = Block - : ()
+>   %108 = Scope %107 [] : ()
+>   %109 = Break L0 - : never
+>   %110 = Block - : ()
+>   %111 = Scope %110 [] : ()
+>   %112 = Block - : ()
+>   %113 = Scope %112 [] : ()
+>   %114 = Block - : ()
+>   %115 = Loop %114 - : ()
+>   %116 = Drop [$2] : ()
+>   %117 = Block 0:bool : bool
         if x == .Some(v):
->   %18 = Ref local frame [$6] : &(usize?)
->   %19 = Read copy [$1] : usize
->   %20 = NewVariant #1 [%19] : usize?
->   %22 = Store [$7] %20 : ()
->   %23 = Release %22 Operation #3 : ()
->   %24 = Ref local frame [$7] : &(usize?)
->   %25 = Read borrow [%18] : &(usize?)
->   %26 = Coerce %25 [Identity -] : &(usize?)
->   %27 = Read borrow [%24] : &(usize?)
->   %28 = Coerce %27 [Identity -] : &(usize?)
->   %29 = Read borrow [$10] : &usize
->   %30 = Read borrow [$11] : &usize
->   %31 = Call std/core/Eq.eq for usize [] via Impl (%29, %30) : bool
->   %32 = Drop [$11] : ()
->   %33 = Block %31 : bool
->   %34 = Block 0:bool : bool
->   %35 = Read copy [$7] : usize?
->   %36 = Ref local [*%28 as #1 .0] : &usize
->   %37 = Store [$11] %36 : ()
->   %39 = Block - : never
->   %42 = SwitchTag %35 [#1 %39 %41] : never
->   %43 = Block - : never
->   %44 = Match %28 [%43 %33 %34] : bool
->   %45 = Drop [$10] : ()
->   %46 = Block %44 : bool
->   %47 = Read borrow [%24] : &(usize?)
+>   %40 = Read borrow [$4] : &(usize?)
+>   %41 = Read copy [$1] : usize
+>   %42 = NewVariant #1 [%41] : usize?
+>   %44 = Store [$5] %42 : ()
+>   %45 = Release %44 Operation #3 : ()
+>   %46 = Ref local frame [$5] : &(usize?)
+>   %47 = Read borrow [%40] : &(usize?)
 >   %48 = Coerce %47 [Identity -] : &(usize?)
->   %49 = Block 0:bool : bool
->   %50 = Block 1:bool : bool
->   %51 = Read move [$7] : usize?
->   %52 = Intrinsic Empty [] : ()
->   %54 = Block - : never
->   %57 = SwitchTag %51 [#1 %54 %56] : never
->   %58 = Block - : never
->   %59 = Match %48 [%58 %49 %50] : bool
->   %60 = Block %59 : bool
->   %61 = Read copy [$6] : usize?
->   %62 = Ref local [*%26 as #1 .0] : &usize
->   %63 = Store [$10] %62 : ()
+>   %49 = Read borrow [%46] : &(usize?)
+>   %50 = Coerce %49 [Identity -] : &(usize?)
+>   %51 = Read borrow [$8] : &usize
+>   %52 = Read borrow [$9] : &usize
+>   %53 = Call std/core/Eq.eq for usize [] via Impl (%51, %52) : bool
+>   %54 = Drop [$9] : ()
+>   %55 = Block %53 : bool
+>   %56 = Block 0:bool : bool
+>   %57 = Read copy [$5] : usize?
+>   %58 = Ref local [*%50 as #1 .0] : &usize
+>   %59 = Store [$9] %58 : ()
+>   %61 = Block - : never
+>   %64 = SwitchTag %57 [#1 %61 %63] : never
 >   %65 = Block - : never
->   %68 = SwitchTag %61 [#1 %65 %67] : never
->   %69 = Block - : never
->   %70 = Match %26 [%69 %46 %60] : bool
->   %71 = Break L1 %70 : never
->   %72 = Block - : bool
->   %73 = Scope %72 [] : bool
->   %74 = LoanEnd [%24] : ()
->   %75 = Drop [$7] : ()
->   %76 = LoanEnd [%18] : ()
->   %80 = If %73 [%79 -] : ()
+>   %66 = Match %50 [%65 %55 %56] : bool
+>   %67 = Drop [$8] : ()
+>   %68 = Block %66 : bool
+>   %69 = Read borrow [%46] : &(usize?)
+>   %70 = Coerce %69 [Identity -] : &(usize?)
+>   %71 = Block 0:bool : bool
+>   %72 = Block 1:bool : bool
+>   %73 = Read move [$5] : usize?
+>   %74 = Intrinsic Empty [] : ()
+>   %76 = Block - : never
+>   %79 = SwitchTag %73 [#1 %76 %78] : never
+>   %80 = Block - : never
+>   %81 = Match %70 [%80 %71 %72] : bool
+>   %82 = Block %81 : bool
+>   %83 = Read copy [*%48] : usize?
+>   %84 = Ref local [*%48 as #1 .0] : &usize
+>   %85 = Store [$8] %84 : ()
+>   %87 = Block - : never
+>   %90 = SwitchTag %83 [#1 %87 %89] : never
+>   %91 = Block - : never
+>   %92 = Match %48 [%91 %68 %82] : bool
+>   %93 = Break L1 %92 : never
+>   %94 = Block - : bool
+>   %95 = Scope %94 [] : bool
+>   %96 = LoanEnd [%46] : ()
+>   %97 = Drop [$5] : ()
+>   %102 = If %95 [%101 -] : ()
             return true
->   %77 = Drop [$6] : ()
->   %78 = Return 1:bool : never
->   %79 = Block - : never
->   exit sub 0 drops [$6]
->   storage sub 0: $6 slot, $7 slot
+>   %98 = Drop [$2] : ()
+>   %99 = Drop [$4] : ()
+>   %100 = Return 1:bool : never
+>   %101 = Block - : never
+>   exit sub 0 drops [$2 $4]
+>   storage sub 0: $5 slot
 >   summary kept []
->   loop %93 keeps [$2] (%1..-)
     false
 
-enum Maybe[T < ?Copy]:
+enum Maybe[T]:
     Just(T)
     Nothing
 
-impl[T < ?Copy & Eq] Eq for Maybe[T]:
+impl[T < Eq] Eq for Maybe[T]:
     fn eq(&self, other: &Self) -> bool:
         match self:
-> app/main/impl[T < ?Copy & Eq] Eq for Maybe[T].eq
+> app/main/impl[T < Eq] Eq for Maybe[T].eq
 >   local $0 self: &Maybe[T] [param read]
 >   local $1 other: &Maybe[T] [param read]
 >   local $2 left: &T [read assigned]
@@ -180,105 +203,128 @@ fn has_just(xs: &List[Maybe[usize]], v: usize) -> bool:
 > app/main/has_just
 >   local $0 xs: &List[Maybe[usize]] [param read]
 >   local $1 v: usize [param read]
->   local $2 $coll: List[Maybe[usize]] [assigned]
->   local $4 $pos: usize [assigned]
->   local $5 $end: usize [assigned]
->   local $6 x: Maybe[usize] [read assigned captured]
->   local $7 $ref: Maybe[usize] [read assigned captured captured-assigned]
->   local $10 left: &usize [read assigned]
->   local $11 right: &usize [read assigned]
->   local $12 $len: usize [read assigned]
->   %0 = Read borrow [*$0] : List[Maybe[usize]]
->   %1 = Store [$2] %0 : ()
->   %2 = Read borrow [$2] : List[Maybe[usize]]
->   %3 = Intrinsic ListLen [%2] : usize
->   %4 = Store [$5] %3 : ()
->   %5 = Store [$4] 0:usize : ()
->   %6 = Read borrow [$2] : List[Maybe[usize]]
->   %7 = Intrinsic ListLen [%6] : usize
->   %8 = Store [$12] %7 : ()
->   %9 = Read copy [$4] : usize
->   %10 = Read copy [$5] : usize
->   %11 = Prim Lt [%9 %10] : bool
->   %12 = Read copy [$4] : usize
->   %13 = Read copy [%6 [%12]] : Maybe[usize]
->   %14 = Read copy [$4] : usize
->   %15 = Prim Add [%14 1:usize] : usize
->   %16 = Store [$4] %15 : ()
->   %17 = Box #6 #256 : ()
->   %21 = Box #7 #0 : ()
->   %81 = Block - : ()
->   %82 = Store [$6] %13 : ()
->   %83 = Release %82 Operation #3 : ()
->   %85 = Block - : never
->   %86 = Match %13 [%85 %81] : ()
->   %87 = Drop [$6] : ()
->   %88 = Block - : ()
->   %89 = Break L0 - : never
->   %90 = Block - : ()
->   %91 = If %11 [%88 %90] : ()
->   %92 = Block - : ()
->   %93 = Loop %92 - : ()
->   %94 = Block 0:bool : bool
+>   local $2 $ref: ListIter[Maybe[usize]] [read assigned captured captured-assigned]
+>   local $4 x: &Maybe[usize] [read assigned]
+>   local $5 $ref: Maybe[usize] [read assigned captured captured-assigned]
+>   local $8 left: &usize [read assigned]
+>   local $9 right: &usize [read assigned]
+>   local $11 at: usize [:= read assigned]
+>   local $13 index: usize [read]
+>   local $14 self: &List[Maybe[usize]] [read]
+>   %0 = Read borrow [$0] : &List[Maybe[usize]]
+>   %1 = Store [$14] %0 : ()
+>   %2 = Read copy [*$14 .len] : usize
+>   %3 = Read copy [$14] : &List[Maybe[usize]]
+>   %4 = Retain %3 Value #0 : ()
+>   %5 = NewStruct [%3 0:usize %2] : ListIter[Maybe[usize]]
+>   %6 = Break L4 %5 : never
+>   %7 = Block - : ListIter[Maybe[usize]]
+>   %8 = Scope %7 [] : ListIter[Maybe[usize]]
+>   %9 = Store [$2] %8 : ()
+>   %10 = Read copy [$2 .at] : usize
+>   %11 = Store [$11] %10 : ()
+>   %12 = Read copy [$11] : usize
+>   %13 = Read copy [$2 .end] : usize
+>   %14 = Prim Ge [%12 %13] : bool
+>   %15 = Break L6 - : never
+>   %16 = Block - : never
+>   %17 = If %14 [%16 -] : ()
+>   %18 = Read copy [$11] : usize
+>   %19 = Prim Add [%18 1:usize] : usize
+>   %20 = Store [$2 .at] %19 : ()
+>   %21 = Ref local [$2 .items * .buffer] : &Buffer[Maybe[usize]]
+>   %22 = LoanBegin %21 #0 : ()
+>   %23 = Read copy [$11] : usize
+>   %24 = Store [$13] %23 : ()
+>   %25 = Read copy [*%21 .ptr] : Ptr[Maybe[usize]]
+>   %26 = Read copy [$13] : usize
+>   %27 = Call std/rt.memory/impl[T] Ptr[T].offset[Maybe[usize]] (%25, %26) : Ptr[Maybe[usize]]
+>   %28 = Break L2 %27 : never
+>   %29 = Block - : Ptr[Maybe[usize]]
+>   %30 = Scope %29 [] : Ptr[Maybe[usize]]
+>   %31 = LoanClose %22 : ()
+>   %32 = LoanEnd [%21] : ()
+>   %33 = Call std/rt.memory/impl[T] Ptr[T].as_ref[Maybe[usize]] (%30) : &Maybe[usize]
+>   %34 = Store [$4] %33 : ()
+>   %35 = Break L5 - : never
+>   %36 = Block - : never
+>   %37 = Scope %36 [] : never
+>   %38 = Block - : ()
+>   %39 = Scope %38 [] : ()
+>   %43 = Box #5 #0 : ()
+>   %103 = Block - : ()
+>   %104 = Scope %103 [] : ()
+>   %105 = LoanEnd [$4] : ()
+>   %106 = Break L7 - : never
+>   %107 = Block - : ()
+>   %108 = Scope %107 [] : ()
+>   %109 = Break L0 - : never
+>   %110 = Block - : ()
+>   %111 = Scope %110 [] : ()
+>   %112 = Block - : ()
+>   %113 = Scope %112 [] : ()
+>   %114 = Block - : ()
+>   %115 = Loop %114 - : ()
+>   %116 = Drop [$2] : ()
+>   %117 = Block 0:bool : bool
         if x == .Just(v):
->   %18 = Ref local frame [$6] : &Maybe[usize]
->   %19 = Read copy [$1] : usize
->   %20 = NewVariant #0 [%19] : Maybe[usize]
->   %22 = Store [$7] %20 : ()
->   %23 = Release %22 Operation #3 : ()
->   %24 = Ref local frame [$7] : &Maybe[usize]
->   %25 = Read borrow [%18] : &Maybe[usize]
->   %26 = Coerce %25 [Identity -] : &Maybe[usize]
->   %27 = Read borrow [%24] : &Maybe[usize]
->   %28 = Coerce %27 [Identity -] : &Maybe[usize]
->   %29 = Read borrow [$10] : &usize
->   %30 = Read borrow [$11] : &usize
->   %31 = Call std/core/Eq.eq for usize [] via Impl (%29, %30) : bool
->   %32 = Drop [$11] : ()
->   %33 = Block %31 : bool
->   %34 = Block 0:bool : bool
->   %35 = Read copy [$7] : Maybe[usize]
->   %36 = Ref local [*%28 as #0 .0] : &usize
->   %37 = Store [$11] %36 : ()
->   %39 = Block - : never
->   %42 = SwitchTag %35 [#0 %39 %41] : never
->   %43 = Block - : never
->   %44 = Match %28 [%43 %33 %34] : bool
->   %45 = Drop [$10] : ()
->   %46 = Block %44 : bool
->   %47 = Read borrow [%24] : &Maybe[usize]
+>   %40 = Read borrow [$4] : &Maybe[usize]
+>   %41 = Read copy [$1] : usize
+>   %42 = NewVariant #0 [%41] : Maybe[usize]
+>   %44 = Store [$5] %42 : ()
+>   %45 = Release %44 Operation #3 : ()
+>   %46 = Ref local frame [$5] : &Maybe[usize]
+>   %47 = Read borrow [%40] : &Maybe[usize]
 >   %48 = Coerce %47 [Identity -] : &Maybe[usize]
->   %49 = Block 0:bool : bool
->   %50 = Block 1:bool : bool
->   %51 = Read move [$7] : Maybe[usize]
->   %52 = Intrinsic Empty [] : ()
->   %54 = Block - : never
->   %57 = SwitchTag %51 [#0 %54 %56] : never
->   %58 = Block - : never
->   %59 = Match %48 [%58 %49 %50] : bool
->   %60 = Block %59 : bool
->   %61 = Read copy [$6] : Maybe[usize]
->   %62 = Ref local [*%26 as #0 .0] : &usize
->   %63 = Store [$10] %62 : ()
+>   %49 = Read borrow [%46] : &Maybe[usize]
+>   %50 = Coerce %49 [Identity -] : &Maybe[usize]
+>   %51 = Read borrow [$8] : &usize
+>   %52 = Read borrow [$9] : &usize
+>   %53 = Call std/core/Eq.eq for usize [] via Impl (%51, %52) : bool
+>   %54 = Drop [$9] : ()
+>   %55 = Block %53 : bool
+>   %56 = Block 0:bool : bool
+>   %57 = Read copy [$5] : Maybe[usize]
+>   %58 = Ref local [*%50 as #0 .0] : &usize
+>   %59 = Store [$9] %58 : ()
+>   %61 = Block - : never
+>   %64 = SwitchTag %57 [#0 %61 %63] : never
 >   %65 = Block - : never
->   %68 = SwitchTag %61 [#0 %65 %67] : never
->   %69 = Block - : never
->   %70 = Match %26 [%69 %46 %60] : bool
->   %71 = Break L1 %70 : never
->   %72 = Block - : bool
->   %73 = Scope %72 [] : bool
->   %74 = LoanEnd [%24] : ()
->   %75 = Drop [$7] : ()
->   %76 = LoanEnd [%18] : ()
->   %80 = If %73 [%79 -] : ()
+>   %66 = Match %50 [%65 %55 %56] : bool
+>   %67 = Drop [$8] : ()
+>   %68 = Block %66 : bool
+>   %69 = Read borrow [%46] : &Maybe[usize]
+>   %70 = Coerce %69 [Identity -] : &Maybe[usize]
+>   %71 = Block 0:bool : bool
+>   %72 = Block 1:bool : bool
+>   %73 = Read move [$5] : Maybe[usize]
+>   %74 = Intrinsic Empty [] : ()
+>   %76 = Block - : never
+>   %79 = SwitchTag %73 [#0 %76 %78] : never
+>   %80 = Block - : never
+>   %81 = Match %70 [%80 %71 %72] : bool
+>   %82 = Block %81 : bool
+>   %83 = Read copy [*%48] : Maybe[usize]
+>   %84 = Ref local [*%48 as #0 .0] : &usize
+>   %85 = Store [$8] %84 : ()
+>   %87 = Block - : never
+>   %90 = SwitchTag %83 [#0 %87 %89] : never
+>   %91 = Block - : never
+>   %92 = Match %48 [%91 %68 %82] : bool
+>   %93 = Break L1 %92 : never
+>   %94 = Block - : bool
+>   %95 = Scope %94 [] : bool
+>   %96 = LoanEnd [%46] : ()
+>   %97 = Drop [$5] : ()
+>   %102 = If %95 [%101 -] : ()
             return true
->   %77 = Drop [$6] : ()
->   %78 = Return 1:bool : never
->   %79 = Block - : never
->   exit sub 0 drops [$6]
->   storage sub 0: $6 slot, $7 slot
+>   %98 = Drop [$2] : ()
+>   %99 = Drop [$4] : ()
+>   %100 = Return 1:bool : never
+>   %101 = Block - : never
+>   exit sub 0 drops [$2 $4]
+>   storage sub 0: $5 slot
 >   summary kept []
->   loop %93 keeps [$2] (%1..-)
     false
 
 @inline(.Never)
@@ -287,115 +333,138 @@ fn has_ok(xs: &List[Result[usize, i32]], v: usize) -> bool:
 > app/main/has_ok
 >   local $0 xs: &List[Result[usize, i32]] [param read]
 >   local $1 v: usize [param read]
->   local $2 $coll: List[Result[usize, i32]] [assigned]
->   local $4 $pos: usize [assigned]
->   local $5 $end: usize [assigned]
->   local $6 x: Result[usize, i32] [read assigned captured]
->   local $7 $ref: Result[usize, i32] [read assigned captured captured-assigned]
->   local $10 left: &usize [read assigned]
->   local $11 right: &usize [read assigned]
->   local $12 left: &i32 [read assigned]
->   local $13 right: &i32 [read assigned]
->   local $14 $len: usize [read assigned]
->   %0 = Read borrow [*$0] : List[Result[usize, i32]]
->   %1 = Store [$2] %0 : ()
->   %2 = Read borrow [$2] : List[Result[usize, i32]]
->   %3 = Intrinsic ListLen [%2] : usize
->   %4 = Store [$5] %3 : ()
->   %5 = Store [$4] 0:usize : ()
->   %6 = Read borrow [$2] : List[Result[usize, i32]]
->   %7 = Intrinsic ListLen [%6] : usize
->   %8 = Store [$14] %7 : ()
->   %9 = Read copy [$4] : usize
->   %10 = Read copy [$5] : usize
->   %11 = Prim Lt [%9 %10] : bool
->   %12 = Read copy [$4] : usize
->   %13 = Read copy [%6 [%12]] : Result[usize, i32]
->   %14 = Read copy [$4] : usize
->   %15 = Prim Add [%14 1:usize] : usize
->   %16 = Store [$4] %15 : ()
->   %17 = Box #6 #256 : ()
->   %21 = Box #7 #0 : ()
->   %89 = Block - : ()
->   %90 = Store [$6] %13 : ()
->   %91 = Release %90 Operation #3 : ()
->   %93 = Block - : never
->   %94 = Match %13 [%93 %89] : ()
->   %95 = Drop [$6] : ()
->   %96 = Block - : ()
->   %97 = Break L0 - : never
->   %98 = Block - : ()
->   %99 = If %11 [%96 %98] : ()
->   %100 = Block - : ()
->   %101 = Loop %100 - : ()
->   %102 = Block 0:bool : bool
+>   local $2 $ref: ListIter[Result[usize, i32]] [read assigned captured captured-assigned]
+>   local $4 x: &Result[usize, i32] [read assigned]
+>   local $5 $ref: Result[usize, i32] [read assigned captured captured-assigned]
+>   local $8 left: &usize [read assigned]
+>   local $9 right: &usize [read assigned]
+>   local $10 left: &i32 [read assigned]
+>   local $11 right: &i32 [read assigned]
+>   local $13 at: usize [:= read assigned]
+>   local $15 index: usize [read]
+>   local $16 self: &List[Result[usize, i32]] [read]
+>   %0 = Read borrow [$0] : &List[Result[usize, i32]]
+>   %1 = Store [$16] %0 : ()
+>   %2 = Read copy [*$16 .len] : usize
+>   %3 = Read copy [$16] : &List[Result[usize, i32]]
+>   %4 = Retain %3 Value #0 : ()
+>   %5 = NewStruct [%3 0:usize %2] : ListIter[Result[usize, i32]]
+>   %6 = Break L4 %5 : never
+>   %7 = Block - : ListIter[Result[usize, i32]]
+>   %8 = Scope %7 [] : ListIter[Result[usize, i32]]
+>   %9 = Store [$2] %8 : ()
+>   %10 = Read copy [$2 .at] : usize
+>   %11 = Store [$13] %10 : ()
+>   %12 = Read copy [$13] : usize
+>   %13 = Read copy [$2 .end] : usize
+>   %14 = Prim Ge [%12 %13] : bool
+>   %15 = Break L6 - : never
+>   %16 = Block - : never
+>   %17 = If %14 [%16 -] : ()
+>   %18 = Read copy [$13] : usize
+>   %19 = Prim Add [%18 1:usize] : usize
+>   %20 = Store [$2 .at] %19 : ()
+>   %21 = Ref local [$2 .items * .buffer] : &Buffer[Result[usize, i32]]
+>   %22 = LoanBegin %21 #0 : ()
+>   %23 = Read copy [$13] : usize
+>   %24 = Store [$15] %23 : ()
+>   %25 = Read copy [*%21 .ptr] : Ptr[Result[usize, i32]]
+>   %26 = Read copy [$15] : usize
+>   %27 = Call std/rt.memory/impl[T] Ptr[T].offset[Result[usize, i32]] (%25, %26) : Ptr[Result[usize, i32]]
+>   %28 = Break L2 %27 : never
+>   %29 = Block - : Ptr[Result[usize, i32]]
+>   %30 = Scope %29 [] : Ptr[Result[usize, i32]]
+>   %31 = LoanClose %22 : ()
+>   %32 = LoanEnd [%21] : ()
+>   %33 = Call std/rt.memory/impl[T] Ptr[T].as_ref[Result[usize, i32]] (%30) : &Result[usize, i32]
+>   %34 = Store [$4] %33 : ()
+>   %35 = Break L5 - : never
+>   %36 = Block - : never
+>   %37 = Scope %36 [] : never
+>   %38 = Block - : ()
+>   %39 = Scope %38 [] : ()
+>   %43 = Box #5 #0 : ()
+>   %111 = Block - : ()
+>   %112 = Scope %111 [] : ()
+>   %113 = LoanEnd [$4] : ()
+>   %114 = Break L7 - : never
+>   %115 = Block - : ()
+>   %116 = Scope %115 [] : ()
+>   %117 = Break L0 - : never
+>   %118 = Block - : ()
+>   %119 = Scope %118 [] : ()
+>   %120 = Block - : ()
+>   %121 = Scope %120 [] : ()
+>   %122 = Block - : ()
+>   %123 = Loop %122 - : ()
+>   %124 = Drop [$2] : ()
+>   %125 = Block 0:bool : bool
         if x == .Ok(v):
->   %18 = Ref local frame [$6] : &Result[usize, i32]
->   %19 = Read copy [$1] : usize
->   %20 = NewVariant #0 [%19] : Result[usize, i32]
->   %22 = Store [$7] %20 : ()
->   %23 = Release %22 Operation #3 : ()
->   %24 = Ref local frame [$7] : &Result[usize, i32]
->   %25 = Read borrow [%18] : &Result[usize, i32]
->   %26 = Coerce %25 [Identity -] : &Result[usize, i32]
->   %27 = Read borrow [%24] : &Result[usize, i32]
->   %28 = Coerce %27 [Identity -] : &Result[usize, i32]
->   %29 = Read borrow [$10] : &usize
->   %30 = Read borrow [$11] : &usize
->   %31 = Call std/core/Eq.eq for usize [] via Impl (%29, %30) : bool
->   %32 = Drop [$11] : ()
->   %33 = Block %31 : bool
->   %34 = Block 0:bool : bool
->   %35 = Read copy [$7] : Result[usize, i32]
->   %36 = Ref local [*%28 as #0 .0] : &usize
->   %37 = Store [$11] %36 : ()
->   %39 = Block - : never
->   %42 = SwitchTag %35 [#0 %39 %41] : never
->   %43 = Block - : never
->   %44 = Match %28 [%43 %33 %34] : bool
->   %45 = Drop [$10] : ()
->   %46 = Block %44 : bool
->   %47 = Read borrow [%24] : &Result[usize, i32]
+>   %40 = Read borrow [$4] : &Result[usize, i32]
+>   %41 = Read copy [$1] : usize
+>   %42 = NewVariant #0 [%41] : Result[usize, i32]
+>   %44 = Store [$5] %42 : ()
+>   %45 = Release %44 Operation #3 : ()
+>   %46 = Ref local frame [$5] : &Result[usize, i32]
+>   %47 = Read borrow [%40] : &Result[usize, i32]
 >   %48 = Coerce %47 [Identity -] : &Result[usize, i32]
->   %49 = Read borrow [$12] : &i32
->   %50 = Read borrow [$13] : &i32
->   %51 = Call std/core/Eq.eq for i32 [] via Impl (%49, %50) : bool
->   %52 = Drop [$13] : ()
->   %53 = Block %51 : bool
->   %54 = Block 0:bool : bool
->   %55 = Read copy [$7] : Result[usize, i32]
->   %56 = Ref local [*%48 as #1 .0] : &i32
->   %57 = Store [$13] %56 : ()
->   %59 = Block - : never
->   %62 = SwitchTag %55 [#1 %59 %61] : never
->   %63 = Block - : never
->   %64 = Match %48 [%63 %53 %54] : bool
->   %65 = Drop [$12] : ()
->   %66 = Block %64 : bool
->   %67 = Read copy [$6] : Result[usize, i32]
->   %68 = Ref local [*%26 as #0 .0] : &usize
->   %69 = Store [$10] %68 : ()
->   %71 = Block - : never
->   %72 = Ref local [*%26 as #1 .0] : &i32
->   %73 = Store [$12] %72 : ()
->   %76 = SwitchTag %67 [#0 %71 %75] : never
->   %77 = Block - : never
->   %78 = Match %26 [%77 %46 %66] : bool
->   %79 = Break L1 %78 : never
->   %80 = Block - : bool
->   %81 = Scope %80 [] : bool
->   %82 = LoanEnd [%24] : ()
->   %83 = Drop [$7] : ()
->   %84 = LoanEnd [%18] : ()
->   %88 = If %81 [%87 -] : ()
+>   %49 = Read borrow [%46] : &Result[usize, i32]
+>   %50 = Coerce %49 [Identity -] : &Result[usize, i32]
+>   %51 = Read borrow [$8] : &usize
+>   %52 = Read borrow [$9] : &usize
+>   %53 = Call std/core/Eq.eq for usize [] via Impl (%51, %52) : bool
+>   %54 = Drop [$9] : ()
+>   %55 = Block %53 : bool
+>   %56 = Block 0:bool : bool
+>   %57 = Read copy [$5] : Result[usize, i32]
+>   %58 = Ref local [*%50 as #0 .0] : &usize
+>   %59 = Store [$9] %58 : ()
+>   %61 = Block - : never
+>   %64 = SwitchTag %57 [#0 %61 %63] : never
+>   %65 = Block - : never
+>   %66 = Match %50 [%65 %55 %56] : bool
+>   %67 = Drop [$8] : ()
+>   %68 = Block %66 : bool
+>   %69 = Read borrow [%46] : &Result[usize, i32]
+>   %70 = Coerce %69 [Identity -] : &Result[usize, i32]
+>   %71 = Read borrow [$10] : &i32
+>   %72 = Read borrow [$11] : &i32
+>   %73 = Call std/core/Eq.eq for i32 [] via Impl (%71, %72) : bool
+>   %74 = Drop [$11] : ()
+>   %75 = Block %73 : bool
+>   %76 = Block 0:bool : bool
+>   %77 = Read copy [$5] : Result[usize, i32]
+>   %78 = Ref local [*%70 as #1 .0] : &i32
+>   %79 = Store [$11] %78 : ()
+>   %81 = Block - : never
+>   %84 = SwitchTag %77 [#1 %81 %83] : never
+>   %85 = Block - : never
+>   %86 = Match %70 [%85 %75 %76] : bool
+>   %87 = Drop [$10] : ()
+>   %88 = Block %86 : bool
+>   %89 = Read copy [*%48] : Result[usize, i32]
+>   %90 = Ref local [*%48 as #0 .0] : &usize
+>   %91 = Store [$8] %90 : ()
+>   %93 = Block - : never
+>   %94 = Ref local [*%48 as #1 .0] : &i32
+>   %95 = Store [$10] %94 : ()
+>   %98 = SwitchTag %89 [#0 %93 %97] : never
+>   %99 = Block - : never
+>   %100 = Match %48 [%99 %68 %88] : bool
+>   %101 = Break L1 %100 : never
+>   %102 = Block - : bool
+>   %103 = Scope %102 [] : bool
+>   %104 = LoanEnd [%46] : ()
+>   %105 = Drop [$5] : ()
+>   %110 = If %103 [%109 -] : ()
             return true
->   %85 = Drop [$6] : ()
->   %86 = Return 1:bool : never
->   %87 = Block - : never
->   exit sub 0 drops [$6]
->   storage sub 0: $6 slot, $7 slot
+>   %106 = Drop [$2] : ()
+>   %107 = Drop [$4] : ()
+>   %108 = Return 1:bool : never
+>   %109 = Block - : never
+>   exit sub 0 drops [$2 $4]
+>   storage sub 0: $5 slot
 >   summary kept []
->   loop %101 keeps [$2] (%1..-)
     false
 
 fn clear(text: &mut string) -> void:
@@ -407,10 +476,10 @@ fn clear(text: &mut string) -> void:
 >   %2 = Block - : ()
 >   summary kept [] writes
 
-impl[T < ?Copy] Maybe[T]:
+impl[T] Maybe[T]:
     fn update(&mut self, change: fn(&mut T) -> void) -> void:
         match self:
-> app/main/impl[T < ?Copy] Maybe[T].update
+> app/main/impl[T] Maybe[T].update
 >   local $0 self: &mut Maybe[T] [param read]
 >   local $1 change: fn(&mut T) -> () [param read]
 >   local $2 item: &mut T [read assigned]
@@ -440,7 +509,7 @@ impl[T < ?Copy] Maybe[T]:
 
     fn first(&self) -> &T:
         match self:
-> app/main/impl[T < ?Copy] Maybe[T].first
+> app/main/impl[T] Maybe[T].first
 >   local $0 self: &Maybe[T] [param read]
 >   local $1 item: &T [read assigned]
 >   %0 = Read borrow [$0] : &Maybe[T]
@@ -468,42 +537,85 @@ fn clear_all(xs: &mut List[Maybe[string]]) -> void:
 >   local $0 xs: &mut List[Maybe[string]] [param read]
 >   local $1 $cur: usize [assigned]
 >   local $2 $end: usize [assigned]
->   local $3 $incl: bool [assigned]
 >   local $4 i: usize [read assigned]
->   %0 = Read borrow [*$0] : List[Maybe[string]]
->   %1 = Intrinsic ListLen [%0] : usize
->   %2 = NewStruct [0:usize %1 0:bool] : Range[usize]
->   %3 = Read copy [%2 .start] : usize
->   %4 = Store [$1] %3 : ()
->   %5 = Read copy [%2 .end] : usize
->   %6 = Store [$2] %5 : ()
->   %7 = Read copy [%2 .inclusive] : bool
->   %8 = Store [$3] %7 : ()
->   %9 = Read copy [$1] : usize
->   %10 = Read copy [$2] : usize
->   %11 = Prim Lt [%9 %10] : bool
->   %12 = Read copy [$1] : usize
->   %13 = Store [$4] %12 : ()
->   %14 = Read copy [$1] : usize
->   %15 = Prim Add [%14 1:usize] : usize
->   %16 = Store [$1] %15 : ()
->   %25 = Block - : ()
->   %26 = Break L0 - : never
->   %27 = Block - : ()
->   %28 = If %11 [%25 %27] : ()
->   %29 = Block - : ()
->   %30 = Loop %29 - : ()
->   %31 = Block - : ()
+>   local $6 at: usize [read]
+>   local $7 key: usize [:= read assigned]
+>   local $9 index: usize [read]
+>   local $11 self: usize [read]
+>   %0 = Block - : ()
+>   %1 = Block - : ()
+>   %2 = Read copy [*$0 .len] : usize
+>   %3 = Break L5 %2 : never
+>   %4 = Block - : usize
+>   %5 = Scope %4 [] : usize
+>   %6 = NewStruct [0:usize %5 0:bool] : Range[usize]
+>   %7 = Read copy [%6 .start] : usize
+>   %8 = Store [$1] %7 : ()
+>   %9 = Read copy [%6 .end] : usize
+>   %10 = Store [$2] %9 : ()
+>   %11 = Block - : ()
+>   %12 = Block - : ()
+>   %13 = Read copy [$1] : usize
+>   %14 = Read copy [$2] : usize
+>   %15 = Prim Lt [%13 %14] : bool
+>   %16 = Read copy [$1] : usize
+>   %17 = Store [$4] %16 : ()
+>   %18 = Read copy [$1] : usize
+>   %19 = Prim Add [%18 1:usize] : usize
+>   %20 = Store [$1] %19 : ()
+>   %65 = Block - : ()
+>   %66 = Break L0 - : never
+>   %67 = Block - : ()
+>   %68 = If %15 [%65 %67] : ()
+>   %69 = Block - : ()
+>   %70 = Loop %69 - : ()
+>   %71 = Block - : ()
         xs[i].update(clear)
->   %17 = Read copy [$4] : usize
->   %18 = IsUnique [*$0] : ()
->   %19 = Ref mut local [*$0 [%17]] : &mut Maybe[string]
->   %20 = ItemRef #34 [..] : fn(&mut string) -> ()
->   %21 = Call app/main/impl[T < ?Copy] Maybe[T].update[string] (%19, %20) : ()
->   %22 = Retain %21 Operation operand 1 #0 : ()
->   %23 = Drop [%20] : ()
->   %24 = LoanEnd [%19] : ()
->   summary kept [] writes relies [$0]
+>   %21 = Block - : ()
+>   %22 = Read copy [$4] : usize
+>   %23 = Store [$6] %22 : ()
+>   %24 = Read copy [$6] : usize
+>   %25 = Store [$11] %24 : ()
+>   %26 = Read copy [$11] : usize
+>   %27 = Break L3 %26 : never
+>   %28 = Block - : usize
+>   %29 = Scope %28 [] : usize
+>   %30 = Store [$7] %29 : ()
+>   %31 = Read copy [$7] : usize
+>   %32 = Block - : ()
+>   %33 = Block - : ()
+>   %34 = Read copy [*$0 .len] : usize
+>   %35 = Break L2 %34 : never
+>   %36 = Block - : usize
+>   %37 = Scope %36 [] : usize
+>   %38 = Prim Ge [%31 %37] : bool
+>   %39 = Call std/rt.bytes/panic_with[] ("index-out-of-bounds", "list index out of bounds") : never
+>   %40 = Block - : never
+>   %41 = If %38 [%40 -] : ()
+>   %42 = Block - : ()
+>   %43 = Read copy [$7] : usize
+>   %44 = Store [$9] %43 : ()
+>   %45 = Read copy [*$0 .buffer .ptr] : Ptr[Maybe[string]]
+>   %46 = Read copy [$9] : usize
+>   %47 = Call std/rt.memory/impl[T] Ptr[T].offset[Maybe[string]] (%45, %46) : Ptr[Maybe[string]]
+>   %48 = Break L1 %47 : never
+>   %49 = Block - : Ptr[Maybe[string]]
+>   %50 = Scope %49 [] : Ptr[Maybe[string]]
+>   %51 = Call std/rt.memory/impl[T] Ptr[T].as_mut[Maybe[string]] (%50) : &mut Maybe[string]
+>   %52 = Break L4 %51 : never
+>   %53 = Block - : &mut Maybe[string]
+>   %54 = Scope %53 [] : &mut Maybe[string]
+>   %55 = Ref mut local [*%54] : &mut Maybe[string]
+>   %56 = LoanEnd [%54] : ()
+>   %57 = LoanBegin %55 #0 : ()
+>   %58 = ItemRef #52 [..] : fn(&mut string) -> ()
+>   %59 = LoanBegin %55 #2 : ()
+>   %60 = Call app/main/impl[T] Maybe[T].update[string] (%55, %58) : ()
+>   %61 = Retain %60 Operation operand 1 #0 : ()
+>   %62 = LoanClose %57 : ()
+>   %63 = Drop [%58] : ()
+>   %64 = Drop [%55] : ()
+>   summary kept [] writes
 
 @inline(.Never)
 fn first_len(xs: &List[Maybe[string]]) -> usize:
@@ -511,71 +623,94 @@ fn first_len(xs: &List[Maybe[string]]) -> usize:
 > app/main/first_len
 >   local $0 xs: &List[Maybe[string]] [param read]
 >   local $1 total: usize [read assigned mutated]
->   local $2 $coll: List[Maybe[string]] [assigned]
->   local $4 $pos: usize [assigned]
->   local $5 $end: usize [assigned]
->   local $6 x: Maybe[string] [read assigned captured]
->   local $7 self: &Maybe[string] [read]
->   local $8 item: &string [read assigned]
+>   local $2 $ref: ListIter[Maybe[string]] [read assigned captured captured-assigned]
+>   local $4 x: &Maybe[string] [read assigned]
+>   local $5 self: &Maybe[string] [read]
+>   local $6 item: &string [read assigned]
+>   local $8 at: usize [:= read assigned]
+>   local $10 index: usize [read]
+>   local $11 self: &List[Maybe[string]] [read]
 >   %0 = Store [$1] 0:usize : ()
->   %59 = Block %58 : usize
+>   %82 = Block %81 : usize
     for x in xs:
->   %1 = Read borrow [*$0] : List[Maybe[string]]
->   %2 = Store [$2] %1 : ()
->   %3 = Read borrow [$2] : List[Maybe[string]]
->   %4 = Intrinsic ListLen [%3] : usize
->   %5 = Store [$5] %4 : ()
->   %6 = Store [$4] 0:usize : ()
->   %7 = Read copy [$4] : usize
->   %8 = Read copy [$5] : usize
->   %9 = Prim Lt [%7 %8] : bool
->   %10 = Read copy [$4] : usize
->   %11 = Read borrow [$2 [%10]] : Maybe[string]
->   %12 = Read copy [$4] : usize
->   %13 = Prim Add [%12 1:usize] : usize
->   %14 = Store [$4] %13 : ()
->   %15 = Box #6 #256 : ()
->   %43 = Block - : ()
->   %44 = Read copy [%11] : Maybe[string]
->   %45 = Retain %44 Value #0 : ()
->   %46 = Store [$6] %44 : ()
->   %47 = Release %46 Operation #3 : ()
->   %49 = Block - : never
->   %50 = Match %11 [%49 %43] : ()
->   %51 = Drop [$6] : ()
->   %52 = Block - : ()
->   %53 = Break L0 - : never
->   %54 = Block - : ()
->   %55 = If %9 [%52 %54] : ()
->   %56 = Block - : ()
->   %57 = Loop %56 - : ()
+>   %1 = Read borrow [$0] : &List[Maybe[string]]
+>   %2 = Store [$11] %1 : ()
+>   %3 = Read copy [*$11 .len] : usize
+>   %4 = Read copy [$11] : &List[Maybe[string]]
+>   %5 = Retain %4 Value #0 : ()
+>   %6 = NewStruct [%4 0:usize %3] : ListIter[Maybe[string]]
+>   %7 = Break L4 %6 : never
+>   %8 = Block - : ListIter[Maybe[string]]
+>   %9 = Scope %8 [] : ListIter[Maybe[string]]
+>   %10 = Store [$2] %9 : ()
+>   %11 = Read copy [$2 .at] : usize
+>   %12 = Store [$8] %11 : ()
+>   %13 = Read copy [$8] : usize
+>   %14 = Read copy [$2 .end] : usize
+>   %15 = Prim Ge [%13 %14] : bool
+>   %16 = Break L6 - : never
+>   %17 = Block - : never
+>   %18 = If %15 [%17 -] : ()
+>   %19 = Read copy [$8] : usize
+>   %20 = Prim Add [%19 1:usize] : usize
+>   %21 = Store [$2 .at] %20 : ()
+>   %22 = Ref local [$2 .items * .buffer] : &Buffer[Maybe[string]]
+>   %23 = LoanBegin %22 #0 : ()
+>   %24 = Read copy [$8] : usize
+>   %25 = Store [$10] %24 : ()
+>   %26 = Read copy [*%22 .ptr] : Ptr[Maybe[string]]
+>   %27 = Read copy [$10] : usize
+>   %28 = Call std/rt.memory/impl[T] Ptr[T].offset[Maybe[string]] (%26, %27) : Ptr[Maybe[string]]
+>   %29 = Break L2 %28 : never
+>   %30 = Block - : Ptr[Maybe[string]]
+>   %31 = Scope %30 [] : Ptr[Maybe[string]]
+>   %32 = LoanClose %23 : ()
+>   %33 = LoanEnd [%22] : ()
+>   %34 = Call std/rt.memory/impl[T] Ptr[T].as_ref[Maybe[string]] (%31) : &Maybe[string]
+>   %35 = Store [$4] %34 : ()
+>   %36 = Break L5 - : never
+>   %37 = Block - : never
+>   %38 = Scope %37 [] : never
+>   %39 = Block - : ()
+>   %40 = Scope %39 [] : ()
+>   %67 = Block - : ()
+>   %68 = Scope %67 [] : ()
+>   %69 = LoanEnd [$4] : ()
+>   %70 = Break L7 - : never
+>   %71 = Block - : ()
+>   %72 = Scope %71 [] : ()
+>   %73 = Break L0 - : never
+>   %74 = Block - : ()
+>   %75 = Scope %74 [] : ()
+>   %76 = Block - : ()
+>   %77 = Scope %76 [] : ()
+>   %78 = Block - : ()
+>   %79 = Loop %78 - : ()
+>   %80 = Drop [$2] : ()
         total += x.first().len()
->   %16 = Read copy [$1] : usize
->   %17 = Ref local frame [$6] : &Maybe[string]
->   %18 = Store [$7] %17 : ()
->   %19 = Read borrow [$7] : &Maybe[string]
->   %20 = Read move [$8] : &string
->   %21 = Intrinsic Empty [] : ()
->   %22 = Block %20 : &string
->   %23 = Call std/core/panic[] ("nothing") : never
->   %24 = Block - : never
->   %25 = Read borrow [$6] : Maybe[string]
->   %26 = Ref local [*%19 as #0 .0] : &string
->   %27 = Store [$8] %26 : ()
->   %29 = Block - : never
->   %32 = SwitchTag %25 [#0 %29 %31] : never
->   %33 = Block - : never
->   %34 = Match %19 [%33 %22 %24] : &string
->   %35 = Break L1 %34 : never
->   %36 = Block - : &string
->   %37 = Scope %36 [] : &string
->   %38 = Call std/text/impl string.len[] (%37) : usize
->   %39 = Drop [%37] : ()
->   %40 = LoanEnd [$7] : ()
->   %41 = Prim Add [%16 %38] : usize
->   %42 = Store [$1] %41 : ()
+>   %41 = Read copy [$1] : usize
+>   %42 = Read borrow [$4] : &Maybe[string]
+>   %43 = Store [$5] %42 : ()
+>   %44 = Read borrow [$5] : &Maybe[string]
+>   %45 = Read move [$6] : &string
+>   %46 = Intrinsic Empty [] : ()
+>   %47 = Block %45 : &string
+>   %48 = Call std/core/panic[] ("nothing") : never
+>   %49 = Block - : never
+>   %50 = Read borrow [*$5] : Maybe[string]
+>   %51 = Ref local [*%44 as #0 .0] : &string
+>   %52 = Store [$6] %51 : ()
+>   %54 = Block - : never
+>   %57 = SwitchTag %50 [#0 %54 %56] : never
+>   %58 = Block - : never
+>   %59 = Match %44 [%58 %47 %49] : &string
+>   %60 = Break L1 %59 : never
+>   %61 = Block - : &string
+>   %62 = Scope %61 [] : &string
+>   %63 = Call std/text/impl string.len[] (%62) : usize
+>   %64 = Drop [%62] : ()
+>   %65 = Prim Add [%41 %63] : usize
+>   %66 = Store [$1] %65 : ()
     total
->   %58 = Read copy [$1] : usize
->   storage sub 0: $6 slot
+>   %81 = Read copy [$1] : usize
 >   summary kept []
->   loop %57 keeps [$2] (%2..-)

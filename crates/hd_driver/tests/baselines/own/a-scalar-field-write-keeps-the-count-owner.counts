@@ -107,15 +107,10 @@ fn heap(text: string) -> i64:
     value.n
 
 fn indexed(items: List[i64]) -> i64:
-    let mut value = Buffer { items }
-> app/main/indexed
->   retain List[i64] (stored)
+    let mut value = Buffer { items: items.clone() }
     view := &mut value
     view.items[0] = 9
->   unique List[i64] (may be shared)
     items[0] * 10 + value.items[0]
->   release List[i64] (last use)
->   release app.main.Buffer (last use)
 
 pub fn main() -> void $ Console:
     text := "b" + "eta"
@@ -250,15 +245,10 @@ fn heap(text: string) -> i64:
     value.n
 
 fn indexed(items: List[i64]) -> i64:
-    let mut value = Buffer { items }
-> app/main/indexed
->   retain List[i64] (stored)
+    let mut value = Buffer { items: items.clone() }
     view := &mut value
     view.items[0] = 9
->   unique List[i64] (may be shared)
     items[0] * 10 + value.items[0]
->   release List[i64] (last use)
->   release app.main.Buffer (last use)
 
 pub fn main() -> void $ Console:
     text := "b" + "eta"
@@ -380,15 +370,10 @@ fn heap(text: string) -> i64:
     value.n
 
 fn indexed(items: List[i64]) -> i64:
-    let mut value = Buffer { items }
-> app/main/indexed
->   retain List[i64] (stored)
+    let mut value = Buffer { items: items.clone() }
     view := &mut value
     view.items[0] = 9
->   unique List[i64] (may be shared)
     items[0] * 10 + value.items[0]
->   release List[i64] (last use)
->   release app.main.Buffer (last use)
 
 pub fn main() -> void $ Console:
     text := "b" + "eta"
@@ -411,8 +396,4 @@ pub fn main() -> void $ Console:
 >   retain string (stored)
 >   release *mut app.main.Record (last use)
     println(indexed([1]))
->   retain List[i64] (stored)
->   unique List[i64] (may be shared)
->   release app.main.Buffer (last use)
->   release List[i64] (last use)
     println(text)

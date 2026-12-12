@@ -20,31 +20,47 @@ fn advance(bodies: &mut List[Body], dt: f64) -> void:
 >   local $2 n: usize [:= read assigned]
 >   local $3 $cur: usize [assigned]
 >   local $4 $end: usize [assigned]
->   local $5 $incl: bool [assigned]
 >   local $6 i: usize [read assigned]
 >   local $7 $cur: usize [assigned]
 >   local $8 $end: usize [assigned]
->   local $9 $incl: bool [assigned]
 >   local $10 i: usize [read assigned]
->   local $11 $len: usize [read assigned]
->   local $12 $len: usize [read assigned]
->   %0 = Read borrow [*$0] : List[Body]
->   %1 = Intrinsic ListLen [%0] : usize
->   %2 = Store [$2] %1 : ()
->   %70 = Block - : ()
+>   local $12 at: usize [read]
+>   local $13 key: usize [:= read assigned]
+>   local $15 index: usize [read]
+>   local $17 self: usize [read]
+>   local $19 at: usize [read]
+>   local $20 key: usize [:= read assigned]
+>   local $22 index: usize [read]
+>   local $24 self: usize [read]
+>   local $26 at: usize [read]
+>   local $27 key: usize [:= read assigned]
+>   local $29 index: usize [read]
+>   local $31 self: usize [read]
+>   local $33 at: usize [read]
+>   local $34 key: usize [:= read assigned]
+>   local $36 index: usize [read]
+>   local $38 self: usize [read]
+>   local $40 at: usize [read]
+>   local $41 key: usize [:= read assigned]
+>   local $43 index: usize [read]
+>   local $45 self: usize [read]
+>   %0 = Block - : ()
+>   %1 = Block - : ()
+>   %2 = Read copy [*$0 .len] : usize
+>   %3 = Break L22 %2 : never
+>   %4 = Block - : usize
+>   %5 = Scope %4 [] : usize
+>   %6 = Store [$2] %5 : ()
+>   %236 = Block - : ()
     for i in 0..n:
->   %3 = Read copy [$2] : usize
->   %4 = NewStruct [0:usize %3 0:bool] : Range[usize]
->   %5 = Read copy [%4 .start] : usize
->   %6 = Store [$3] %5 : ()
->   %7 = Read copy [%4 .end] : usize
->   %8 = Store [$4] %7 : ()
->   %9 = Read copy [%4 .inclusive] : bool
->   %10 = Store [$5] %9 : ()
->   %11 = Read borrow [*$0] : List[Body]
->   %12 = Intrinsic ListLen [%11] : usize
->   %13 = Store [$11] %12 : ()
->   %14 = IsUnique hoisted [*$0] : List[Body]
+>   %7 = Read copy [$2] : usize
+>   %8 = NewStruct [0:usize %7 0:bool] : Range[usize]
+>   %9 = Read copy [%8 .start] : usize
+>   %10 = Store [$3] %9 : ()
+>   %11 = Read copy [%8 .end] : usize
+>   %12 = Store [$4] %11 : ()
+>   %13 = Block - : ()
+>   %14 = Block - : ()
 >   %15 = Read copy [$3] : usize
 >   %16 = Read copy [$4] : usize
 >   %17 = Prim Lt [%15 %16] : bool
@@ -53,103 +69,289 @@ fn advance(bodies: &mut List[Body], dt: f64) -> void:
 >   %20 = Read copy [$3] : usize
 >   %21 = Prim Add [%20 1:usize] : usize
 >   %22 = Store [$3] %21 : ()
->   %29 = Block - : ()
->   %30 = Break L0 - : never
->   %31 = Block - : ()
->   %32 = If %17 [%29 %31] : ()
->   %33 = Block - : ()
->   %34 = Loop %33 - : ()
+>   %97 = Block - : ()
+>   %98 = Break L0 - : never
+>   %99 = Block - : ()
+>   %100 = If %17 [%97 %99] : ()
+>   %101 = Block - : ()
+>   %102 = Loop %101 - : ()
         bodies[i].v = bodies[i].v + dt
->   %23 = Read copy [$6] : usize
+>   %23 = Block - : ()
 >   %24 = Read copy [$6] : usize
->   %25 = Read copy [%14 [%24] .v] : f64
->   %26 = Read copy [$1] : f64
->   %27 = Prim Add [%25 %26] : f64
->   %28 = Store [%14 [%23] .v] %27 : ()
+>   %25 = Store [$40] %24 : ()
+>   %26 = Read copy [$40] : usize
+>   %27 = Store [$45] %26 : ()
+>   %28 = Read copy [$45] : usize
+>   %29 = Break L20 %28 : never
+>   %30 = Block - : usize
+>   %31 = Scope %30 [] : usize
+>   %32 = Store [$41] %31 : ()
+>   %33 = Read copy [$41] : usize
+>   %34 = Block - : ()
+>   %35 = Block - : ()
+>   %36 = Read copy [*$0 .len] : usize
+>   %37 = Break L19 %36 : never
+>   %38 = Block - : usize
+>   %39 = Scope %38 [] : usize
+>   %40 = Prim Ge [%33 %39] : bool
+>   %41 = Call std/rt.bytes/panic_with[] ("index-out-of-bounds", "list index out of bounds") : never
+>   %42 = Block - : never
+>   %43 = If %40 [%42 -] : ()
+>   %44 = Block - : ()
+>   %45 = Read copy [$41] : usize
+>   %46 = Store [$43] %45 : ()
+>   %47 = Read copy [*$0 .buffer .ptr] : Ptr[Body]
+>   %48 = Read copy [$43] : usize
+>   %49 = Call std/rt.memory/impl[T] Ptr[T].offset[Body] (%47, %48) : Ptr[Body]
+>   %50 = Break L18 %49 : never
+>   %51 = Block - : Ptr[Body]
+>   %52 = Scope %51 [] : Ptr[Body]
+>   %53 = Call std/rt.memory/impl[T] Ptr[T].as_mut[Body] (%52) : &mut Body
+>   %54 = Break L21 %53 : never
+>   %55 = Block - : &mut Body
+>   %56 = Scope %55 [] : &mut Body
+>   %57 = Block - : ()
+>   %58 = Read copy [$6] : usize
+>   %59 = Block - : ()
+>   %60 = Store [$33] %58 : ()
+>   %61 = Read copy [$33] : usize
+>   %62 = Store [$38] %61 : ()
+>   %63 = Read copy [$38] : usize
+>   %64 = Break L16 %63 : never
+>   %65 = Block - : usize
+>   %66 = Scope %65 [] : usize
+>   %67 = Store [$34] %66 : ()
+>   %68 = Read copy [$34] : usize
+>   %69 = Block - : ()
+>   %70 = Read copy [*$0 .len] : usize
+>   %71 = Break L15 %70 : never
+>   %72 = Block - : usize
+>   %73 = Scope %72 [] : usize
+>   %74 = Prim Ge [%68 %73] : bool
+>   %75 = Call std/rt.bytes/panic_with[] ("index-out-of-bounds", "list index out of bounds") : never
+>   %76 = Block - : never
+>   %77 = If %74 [%76 -] : ()
+>   %78 = Block - : ()
+>   %79 = Read copy [$34] : usize
+>   %80 = Store [$36] %79 : ()
+>   %81 = Read copy [*$0 .buffer .ptr] : Ptr[Body]
+>   %82 = Read copy [$36] : usize
+>   %83 = Call std/rt.memory/impl[T] Ptr[T].offset[Body] (%81, %82) : Ptr[Body]
+>   %84 = Break L14 %83 : never
+>   %85 = Block - : Ptr[Body]
+>   %86 = Scope %85 [] : Ptr[Body]
+>   %87 = Call std/rt.memory/impl[T] Ptr[T].as_ref[Body] (%86) : &Body
+>   %88 = Break L17 %87 : never
+>   %89 = Block - : &Body
+>   %90 = Scope %89 [] : &Body
+>   %91 = Read copy [*%90 .v] : f64
+>   %92 = LoanEnd [%90] : ()
+>   %93 = Read copy [$1] : f64
+>   %94 = Prim Add [%91 %93] : f64
+>   %95 = Store [*%56 .v] %94 : ()
+>   %96 = LoanEnd [%56] : ()
     for i in 0..n:
->   %35 = Read copy [$2] : usize
->   %36 = NewStruct [0:usize %35 0:bool] : Range[usize]
->   %37 = Read copy [%36 .start] : usize
->   %38 = Store [$7] %37 : ()
->   %39 = Read copy [%36 .end] : usize
->   %40 = Store [$8] %39 : ()
->   %41 = Read copy [%36 .inclusive] : bool
->   %42 = Store [$9] %41 : ()
->   %43 = IsUnique carried [*$0] : ()
->   %44 = Read borrow [*$0] : List[Body]
->   %45 = Intrinsic ListLen [%44] : usize
->   %46 = Store [$12] %45 : ()
->   %47 = Read copy [$7] : usize
->   %48 = Read copy [$8] : usize
->   %49 = Prim Lt [%47 %48] : bool
->   %50 = Read copy [$7] : usize
->   %51 = Store [$10] %50 : ()
->   %52 = Read copy [$7] : usize
->   %53 = Prim Add [%52 1:usize] : usize
->   %54 = Store [$7] %53 : ()
->   %64 = Block - : ()
->   %65 = Break L1 - : never
->   %66 = Block - : ()
->   %67 = If %49 [%64 %66] : ()
->   %68 = Block - : ()
->   %69 = Loop %68 - : ()
+>   %103 = Read copy [$2] : usize
+>   %104 = NewStruct [0:usize %103 0:bool] : Range[usize]
+>   %105 = Read copy [%104 .start] : usize
+>   %106 = Store [$7] %105 : ()
+>   %107 = Read copy [%104 .end] : usize
+>   %108 = Store [$8] %107 : ()
+>   %109 = Block - : ()
+>   %110 = Block - : ()
+>   %111 = Read copy [$7] : usize
+>   %112 = Read copy [$8] : usize
+>   %113 = Prim Lt [%111 %112] : bool
+>   %114 = Read copy [$7] : usize
+>   %115 = Store [$10] %114 : ()
+>   %116 = Read copy [$7] : usize
+>   %117 = Prim Add [%116 1:usize] : usize
+>   %118 = Store [$7] %117 : ()
+>   %230 = Block - : ()
+>   %231 = Break L1 - : never
+>   %232 = Block - : ()
+>   %233 = If %113 [%230 %232] : ()
+>   %234 = Block - : ()
+>   %235 = Loop %234 - : ()
         bodies[i].x = bodies[i].x + dt * bodies[i].v
->   %55 = Read copy [$10] : usize
->   %56 = Read copy [$10] : usize
->   %57 = Read copy [%44 [%56] .x] : f64
->   %58 = Read copy [$1] : f64
->   %59 = Read copy [$10] : usize
->   %60 = Read copy [%44 [%59] .v] : f64
->   %61 = Prim Mul [%58 %60] : f64
->   %62 = Prim Add [%57 %61] : f64
->   %63 = Store [%44 [%55] .x] %62 : ()
+>   %119 = Block - : ()
+>   %120 = Read copy [$10] : usize
+>   %121 = Store [$26] %120 : ()
+>   %122 = Read copy [$26] : usize
+>   %123 = Store [$31] %122 : ()
+>   %124 = Read copy [$31] : usize
+>   %125 = Break L12 %124 : never
+>   %126 = Block - : usize
+>   %127 = Scope %126 [] : usize
+>   %128 = Store [$27] %127 : ()
+>   %129 = Read copy [$27] : usize
+>   %130 = Block - : ()
+>   %131 = Block - : ()
+>   %132 = Read copy [*$0 .len] : usize
+>   %133 = Break L11 %132 : never
+>   %134 = Block - : usize
+>   %135 = Scope %134 [] : usize
+>   %136 = Prim Ge [%129 %135] : bool
+>   %137 = Call std/rt.bytes/panic_with[] ("index-out-of-bounds", "list index out of bounds") : never
+>   %138 = Block - : never
+>   %139 = If %136 [%138 -] : ()
+>   %140 = Block - : ()
+>   %141 = Read copy [$27] : usize
+>   %142 = Store [$29] %141 : ()
+>   %143 = Read copy [*$0 .buffer .ptr] : Ptr[Body]
+>   %144 = Read copy [$29] : usize
+>   %145 = Call std/rt.memory/impl[T] Ptr[T].offset[Body] (%143, %144) : Ptr[Body]
+>   %146 = Break L10 %145 : never
+>   %147 = Block - : Ptr[Body]
+>   %148 = Scope %147 [] : Ptr[Body]
+>   %149 = Call std/rt.memory/impl[T] Ptr[T].as_mut[Body] (%148) : &mut Body
+>   %150 = Break L13 %149 : never
+>   %151 = Block - : &mut Body
+>   %152 = Scope %151 [] : &mut Body
+>   %153 = Block - : ()
+>   %154 = Read copy [$10] : usize
+>   %155 = Block - : ()
+>   %156 = Store [$19] %154 : ()
+>   %157 = Read copy [$19] : usize
+>   %158 = Store [$24] %157 : ()
+>   %159 = Read copy [$24] : usize
+>   %160 = Break L8 %159 : never
+>   %161 = Block - : usize
+>   %162 = Scope %161 [] : usize
+>   %163 = Store [$20] %162 : ()
+>   %164 = Read copy [$20] : usize
+>   %165 = Block - : ()
+>   %166 = Read copy [*$0 .len] : usize
+>   %167 = Break L7 %166 : never
+>   %168 = Block - : usize
+>   %169 = Scope %168 [] : usize
+>   %170 = Prim Ge [%164 %169] : bool
+>   %171 = Call std/rt.bytes/panic_with[] ("index-out-of-bounds", "list index out of bounds") : never
+>   %172 = Block - : never
+>   %173 = If %170 [%172 -] : ()
+>   %174 = Block - : ()
+>   %175 = Read copy [$20] : usize
+>   %176 = Store [$22] %175 : ()
+>   %177 = Read copy [*$0 .buffer .ptr] : Ptr[Body]
+>   %178 = Read copy [$22] : usize
+>   %179 = Call std/rt.memory/impl[T] Ptr[T].offset[Body] (%177, %178) : Ptr[Body]
+>   %180 = Break L6 %179 : never
+>   %181 = Block - : Ptr[Body]
+>   %182 = Scope %181 [] : Ptr[Body]
+>   %183 = Call std/rt.memory/impl[T] Ptr[T].as_ref[Body] (%182) : &Body
+>   %184 = Break L9 %183 : never
+>   %185 = Block - : &Body
+>   %186 = Scope %185 [] : &Body
+>   %187 = Read copy [*%186 .x] : f64
+>   %188 = LoanEnd [%186] : ()
+>   %189 = Read copy [$1] : f64
+>   %190 = Block - : ()
+>   %191 = Read copy [$10] : usize
+>   %192 = Block - : ()
+>   %193 = Store [$12] %191 : ()
+>   %194 = Read copy [$12] : usize
+>   %195 = Store [$17] %194 : ()
+>   %196 = Read copy [$17] : usize
+>   %197 = Break L4 %196 : never
+>   %198 = Block - : usize
+>   %199 = Scope %198 [] : usize
+>   %200 = Store [$13] %199 : ()
+>   %201 = Read copy [$13] : usize
+>   %202 = Block - : ()
+>   %203 = Read copy [*$0 .len] : usize
+>   %204 = Break L3 %203 : never
+>   %205 = Block - : usize
+>   %206 = Scope %205 [] : usize
+>   %207 = Prim Ge [%201 %206] : bool
+>   %208 = Call std/rt.bytes/panic_with[] ("index-out-of-bounds", "list index out of bounds") : never
+>   %209 = Block - : never
+>   %210 = If %207 [%209 -] : ()
+>   %211 = Block - : ()
+>   %212 = Read copy [$13] : usize
+>   %213 = Store [$15] %212 : ()
+>   %214 = Read copy [*$0 .buffer .ptr] : Ptr[Body]
+>   %215 = Read copy [$15] : usize
+>   %216 = Call std/rt.memory/impl[T] Ptr[T].offset[Body] (%214, %215) : Ptr[Body]
+>   %217 = Break L2 %216 : never
+>   %218 = Block - : Ptr[Body]
+>   %219 = Scope %218 [] : Ptr[Body]
+>   %220 = Call std/rt.memory/impl[T] Ptr[T].as_ref[Body] (%219) : &Body
+>   %221 = Break L5 %220 : never
+>   %222 = Block - : &Body
+>   %223 = Scope %222 [] : &Body
+>   %224 = Read copy [*%223 .v] : f64
+>   %225 = LoanEnd [%223] : ()
+>   %226 = Prim Mul [%189 %224] : f64
+>   %227 = Prim Add [%187 %226] : f64
+>   %228 = Store [*%152 .x] %227 : ()
+>   %229 = LoanEnd [%152] : ()
 >   summary kept [] writes
->   loop %34 keeps [*$0] (-..-)
->   loop %69 keeps [*$0] (-..-)
 
 pub fn run(steps: i64) -> f64:
     let mut bodies = [Body { x: 0.0, v: 1.0 }, Body { x: 1.0, v: 0.5 }]
 > app/main/run
 >   local $0 steps: i64 [param read]
->   local $1 bodies: List[Body] [read assigned captured captured-assigned]
->   local $2 $cur: i64 [assigned]
->   local $3 $end: i64 [assigned]
->   local $4 $incl: bool [assigned]
->   %0 = NewStruct [0.0:f64 1.0:f64] : Body
->   %1 = Coerce %0 [Identity -] : Body
->   %2 = NewStruct [1.0:f64 0.5:f64] : Body
->   %3 = NewList - [%1 %2] : List[Body]
->   %4 = Box #1 #0 : ()
->   %5 = Store [$1] %3 : ()
->   %32 = Block %30 : f64
+>   local $1 $ref: List[Body] [read assigned captured captured-assigned]
+>   local $2 bodies: List[Body] [read assigned captured captured-assigned]
+>   local $3 $cur: i64 [assigned]
+>   local $4 $end: i64 [assigned]
+>   local $6 capacity: usize [read]
+>   %0 = Store [$6] 2:usize : ()
+>   %1 = Read copy [$6] : usize
+>   %2 = Call std/collections.list/impl[T] List[T].with_capacity[Body] (%1) : List[Body]
+>   %3 = Break L1 %2 : never
+>   %4 = Block - : List[Body]
+>   %5 = Scope %4 [] : List[Body]
+>   %6 = Box #1 #0 : ()
+>   %7 = Store [$1] %5 : ()
+>   %8 = FlagSet [$1] #7 : ()
+>   %9 = NewStruct [0.0:f64 1.0:f64] : Body
+>   %10 = Coerce %9 [Identity -] : Body
+>   %11 = NewStruct [1.0:f64 0.5:f64] : Body
+>   %12 = Ref mut local frame [$1] : &mut List[Body]
+>   %13 = Call std/iter/FromListLiteral.literal_push for List[Body] [Body] via Impl (%12, %10) : ()
+>   %14 = LoanEnd [%12] : ()
+>   %15 = Ref mut local frame [$1] : &mut List[Body]
+>   %16 = Call std/iter/FromListLiteral.literal_push for List[Body] [Body] via Impl (%15, %11) : ()
+>   %17 = LoanEnd [%15] : ()
+>   %18 = FlagClear [$1] #7 : ()
+>   %19 = Read move [$1] : List[Body]
+>   %20 = Intrinsic Empty [] : ()
+>   %21 = Box #2 #0 : ()
+>   %22 = Store [$2] %19 : ()
+>   %53 = Block %50 : f64
     for _ in 0..steps:
->   %6 = Read copy [$0] : i64
->   %7 = NewStruct [0:i64 %6 0:bool] : Range[i64]
->   %8 = Read copy [%7 .start] : i64
->   %9 = Store [$2] %8 : ()
->   %10 = Read copy [%7 .end] : i64
->   %11 = Store [$3] %10 : ()
->   %12 = Read copy [%7 .inclusive] : bool
->   %13 = Store [$4] %12 : ()
->   %14 = Read copy [$2] : i64
->   %15 = Read copy [$3] : i64
->   %16 = Prim Lt [%14 %15] : bool
->   %17 = Read copy [$2] : i64
->   %18 = Read copy [$2] : i64
->   %19 = Prim Add [%18 1:i64] : i64
->   %20 = Store [$2] %19 : ()
->   %24 = Block - : ()
->   %25 = Break L0 - : never
->   %26 = Block - : ()
->   %27 = If %16 [%24 %26] : ()
->   %28 = Block - : ()
->   %29 = Loop %28 - : ()
+>   %23 = Read copy [$0] : i64
+>   %24 = NewStruct [0:i64 %23 0:bool] : Range[i64]
+>   %25 = Read copy [%24 .start] : i64
+>   %26 = Store [$3] %25 : ()
+>   %27 = Read copy [%24 .end] : i64
+>   %28 = Store [$4] %27 : ()
+>   %29 = Block - : ()
+>   %30 = Block - : ()
+>   %31 = Read copy [$3] : i64
+>   %32 = Read copy [$4] : i64
+>   %33 = Prim Lt [%31 %32] : bool
+>   %34 = Block - : ()
+>   %35 = Read copy [$3] : i64
+>   %36 = Prim Add [%35 1:i64] : i64
+>   %37 = Store [$3] %36 : ()
+>   %41 = Block - : ()
+>   %42 = Break L0 - : never
+>   %43 = Block - : ()
+>   %44 = If %33 [%41 %43] : ()
+>   %45 = Block - : ()
+>   %46 = Loop %45 - : ()
         advance(&mut bodies, 0.01)
->   %21 = Ref mut local frame [$1] : &mut List[Body]
->   %22 = Call app/main/advance[] (%21, 0.01:f64) : ()
->   %23 = LoanEnd [%21] : ()
+>   %38 = Ref mut local frame [$2] : &mut List[Body]
+>   %39 = Call app/main/advance[] (%38, 0.01:f64) : ()
+>   %40 = LoanEnd [%38] : ()
     bodies[0].x
->   %30 = Read copy [$1 [0:usize] .x] : f64
->   %31 = Drop [$1] : ()
->   storage sub 0: $1 slot
->   summary kept []
+>   %47 = Ref local frame [$2] : &List[Body]
+>   %48 = Call std/ops/Index.index for List[Body] [usize] via Impl (%47, 0:usize) : &Body
+>   %49 = LoanEnd [%47] : ()
+>   %50 = Read copy [*%48 .x] : f64
+>   %51 = Drop [%48] : ()
+>   %52 = Drop [$2] : ()
+>   storage sub 0: $1 slot, $2 slot
+>   summary kept [] writes

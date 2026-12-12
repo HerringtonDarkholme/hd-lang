@@ -1,0 +1,23 @@
+# test: a list field of a local that a suspending call borrowed moves out after the call returns, and the local's other field stays readable
+# Spec 13 Values And References: ref.move.field, ref.dep.suspension.
+# expect-stdout: 2 1
+struct Recorder:
+    chunks: List[List[u8]]
+    flushes: usize
+
+fn fill!(sink: &mut Recorder) -> void:
+    sink.chunks.push([1, 2])
+    sink.chunks.push([3])
+    sink.flushes = sink.flushes + 1
+
+fn count(chunks: List[List[u8]]) -> usize:
+    chunks.len()
+
+fn run!() -> string:
+    let mut sink = Recorder { chunks: [], flushes: 0 }
+    fill!(&mut sink)
+    n := count(sink.chunks)
+    "$n ${sink.flushes}"
+
+pub fn main!() -> void $ Console:
+    println(run!())

@@ -255,37 +255,18 @@ fn eager(b: &Body, topo: &Topology, wraps: bool, at: u32) -> Option<Plan> {
 }
 
 /// Whether member `m` of a right side may run where its operator does
-/// not: it has no effect and never traps. A read of a scalar local; a
-/// read of a scalar through fields and at least one element, each
-/// element's bounds check removed by a proof, from a value or a local
-/// (no dereference or variant payload, which this pass leaves alone); or
+/// not: it has no effect and never traps. A read of a scalar local, or
 /// a scalar operation that cannot trap: a comparison, a bitwise or
 /// logical one, a lesser or greater, a select, and where overflow wraps
 /// `+ - * << >>` and negation. Division, remainder, power and conversion
 /// may trap.
 fn speculable(b: &Body, wraps: bool, m: u32) -> bool {
-    use hd_tir::ir::{PlaceRoot, Proj};
     let i = m as usize;
     if !scalar(b.ty[i]) {
         return false;
     }
     match b.tags[i] {
-        Tag::Read if local_read(b, m).is_some() => true,
-        Tag::Read => {
-            let Some(p) = b.decode_place(b.data[i][0]) else {
-                return false;
-            };
-            matches!(
-                ReadMode::from_u32(b.data[i][1]),
-                Some(ReadMode::Use | ReadMode::Copy)
-            ) && matches!(p.root, PlaceRoot::Value(_) | PlaceRoot::Local(_))
-                && p.proj.iter().enumerate().all(|(k, step)| match step {
-                    Proj::Field(_) => true,
-                    Proj::Elem(_) => b.elem_unchecked(i, k),
-                    Proj::Deref | Proj::Variant(_) => false,
-                })
-                && p.proj.iter().any(|s| matches!(s, Proj::Elem(_)))
-        }
+        Tag::Read => local_read(b, m).is_some(),
         Tag::Prim => match PrimOp::from_u32(b.data[i][0]) {
             Some(
                 PrimOp::Eq

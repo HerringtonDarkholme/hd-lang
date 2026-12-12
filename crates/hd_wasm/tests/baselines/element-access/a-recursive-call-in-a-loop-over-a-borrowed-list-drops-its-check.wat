@@ -2,18 +2,15 @@
 (module
   (import "fixture" "depth" (func $depth (param i64) (result i64)))
   (import "fixture" "heap" (memory $heap 1))
-  (func $total (param $xs i32) (result i64) (local $s i64) (local $i i32) (local $t0 i32) (local $t1 i32)
+  (func $total (param $xs i32) (result i64) (local $s i64) (local $i i32) (local $t0 i32)
     ;; 16 |     while i < xs.len():
     local.get $xs
-    i32.load $heap
-    local.tee $xs
-    i32.load $heap offset=4
+    i32.load $heap offset=8
     local.set $t0
+    local.get $xs
+    i32.load $heap
+    local.set $xs
     block
-      local.get $xs
-      i32.const 16
-      i32.add
-      local.set $t1
       loop
         local.get $i
         local.get $t0
@@ -22,7 +19,7 @@
         br_if 1
     ;; 17 |         s = s + xs[i] + depth(3)
         local.get $s
-        local.get $t1
+        local.get $xs
         local.get $i
         i32.const 8
         i32.mul

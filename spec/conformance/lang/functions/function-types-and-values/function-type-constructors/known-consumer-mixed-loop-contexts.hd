@@ -7,7 +7,7 @@ use std.ops.FnMut
 
 fn each[F < FnMut(string) -> void](xs: &List[string], mut f: F) -> void:
     for x in xs:
-        f(x)
+        f(*x)
 
 fn mixed(xs: List[string]) -> usize:
     let total: usize = 0

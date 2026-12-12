@@ -2,7 +2,7 @@
 (module
   (import "fixture" "heap" (memory $heap 1))
   (func $mix (param $s i64) (param $x i64) (result i64)
-    ;; 12 |     s * 31 + x
+    ;; 11 |     s * 31 + x
     local.get $s
     i64.const 31
     i64.mul
@@ -10,7 +10,7 @@
     i64.add
   )
   (func $fold (param $xs i32) (result i64) (local $s i64) (local $t1 i32) (local $t0 i32)
-    ;; 16 |     for i in 0..xs.len():
+    ;; 15 |     for i in 0..xs.len():
     local.get $xs
     i32.load $heap offset=8
     local.set $t0
@@ -24,27 +24,27 @@
         i32.lt_u
         i32.eqz
         br_if 1
-    ;; 17 |         s = mix(s, xs[i])
+    ;; 16 |         s = mix(s, xs[i])
         local.get $s
         local.get $xs
-    ;; 16 |     for i in 0..xs.len():
+    ;; 15 |     for i in 0..xs.len():
         local.get $t1
         local.get $t1
         i32.const 1
         i32.add
         local.set $t1
-    ;; 17 |         s = mix(s, xs[i])
+    ;; 16 |         s = mix(s, xs[i])
         i32.const 8
         i32.mul
         i32.add
         i64.load $heap
         call $mix
         local.set $s
-    ;; 16 |     for i in 0..xs.len():
+    ;; 15 |     for i in 0..xs.len():
         br 0
       end
     end
-    ;; 18 |     s
+    ;; 17 |     s
     local.get $s
   )
 )

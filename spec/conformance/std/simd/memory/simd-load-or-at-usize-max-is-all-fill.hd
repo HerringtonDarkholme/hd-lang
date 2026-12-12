@@ -8,7 +8,7 @@ use std.num.Integer
 use std.simd.Simd
 
 pub fn main() -> void $ Console:
-    items := List::[u32]::from_list([1, 2, 3, 4])
+    let items: List[u32] = [1, 2, 3, 4]
     println(debug(Simd::[u32, 4]::load_or(&items, usize::max_value(), 9)))
     println(debug(Simd::[u32, 4]::load_or(&items, 2, 9)))
     println(debug(Simd::[u32, 4]::load_or(&items, 0, 9)))

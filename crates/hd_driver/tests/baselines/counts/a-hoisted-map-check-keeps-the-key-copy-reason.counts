@@ -10,10 +10,7 @@ struct Frame:
 fn fill(frame: &mut Frame) -> void:
     let index: usize = 0
     while index < frame.keys.len():
-> app/main/fill
->   unique Map[string, usize] (may be shared)
         frame.entries[frame.keys[index]] = index
->   retain string (second owner)
+> app/main/fill
 >   retain string (stored)
->   release string (last use)
         index += 1

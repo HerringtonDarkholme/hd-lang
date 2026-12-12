@@ -15,14 +15,13 @@ use std.meta.inline
 struct Big:
     a: i64
     name: string
-    items: List[string]
+    items: *mut List[string]  # shared, so `Big` copies
 
 @inline(.Never)
 fn touch(xs: &mut List[Big]) -> void:
     xs[0].name = "touched"
 > app/main/touch
->   unique List[app.main.Big] (may be shared)
->   release string (overwritten)
+>   release counted reference (overwritten)
 
 @inline(.Never)
 fn size(text: string) -> usize:
@@ -41,37 +40,33 @@ fn call_between(xs: &mut List[Big], i: usize) -> void:
     c.a += 1
     touch(xs)
     xs[i] = c
->   unique List[app.main.Big] (may be shared)
->   release app.main.Big [name.0, items] (overwritten)
+>   release app.main.Big [name.0, items] (last use)
 
 fn write_between(xs: &mut List[Big], i: usize) -> void:
     let mut c = xs[i]
 > app/main/write_between
 >   retain app.main.Big [name.0, items] (stored)
     xs[i].name = "new"
->   unique List[app.main.Big] (may be shared)
->   release string (overwritten)
+>   release counted reference (overwritten)
     xs[i] = c
->   release app.main.Big [name.0, items] (overwritten)
+>   release app.main.Big [name.0, items] (last use)
 
 fn other_index(xs: &mut List[Big], i: usize, j: usize) -> void:
     let mut c = xs[i]
-    c.a += 1
-    xs[j] = c
 > app/main/other_index
 >   retain app.main.Big [name.0, items] (stored)
->   unique List[app.main.Big] (may be shared)
->   release app.main.Big [name.0, items] (overwritten)
+    c.a += 1
+    xs[j] = c
+>   release app.main.Big [name.0, items] (last use)
 
 fn index_changed(xs: &mut List[Big], i: usize) -> void:
     let mut at = i
     let mut c = xs[at]
-    at += 1
-    xs[at] = c
 > app/main/index_changed
 >   retain app.main.Big [name.0, items] (stored)
->   unique List[app.main.Big] (may be shared)
->   release app.main.Big [name.0, items] (overwritten)
+    at += 1
+    xs[at] = c
+>   release app.main.Big [name.0, items] (last use)
 
 fn carried_round_a_loop(xs: &mut List[Big], i: usize) -> void:
     let mut c = xs[i]
@@ -79,56 +74,52 @@ fn carried_round_a_loop(xs: &mut List[Big], i: usize) -> void:
 >   retain app.main.Big [name.0, items] (stored)
 >   release app.main.Big [name.0, items] (last use)
     for _ in 0..3:
->   unique List[app.main.Big] (may be shared)
         xs[i] = c
 >   retain app.main.Big [name.0, items] (stored)
->   release app.main.Big [name.0, items] (overwritten)
+>   release app.main.Big [name.0, items] (last use)
         c.name = "next"
 >   release string (overwritten)
 
 fn set_in_one_arm(xs: &mut List[Big], i: usize, up: bool) -> void:
-    let mut c = Big { a: 0, name: "", items: [] }
+    let mut c = Big { a: 0, name: "", items: box::[List[string]]([]) }
     if up:
         c = xs[i]
 > app/main/set_in_one_arm
 >   retain app.main.Big [name.0, items] (stored)
 >   release app.main.Big [name.0, items] (overwritten)
     xs[i] = c
->   unique List[app.main.Big] (may be shared)
->   release app.main.Big [name.0, items] (overwritten)
+>   release app.main.Big [name.0, items] (last use)
 
 fn callee_reads_it(xs: &mut List[Big], i: usize) -> string:
     let mut c = xs[i]
+> app/main/callee_reads_it
+>   retain app.main.Big [name.0, items] (stored)
     c.a += 1
     name := first_name(xs)
     xs[i] = c
-> app/main/callee_reads_it
->   retain app.main.Big [name.0, items] (stored)
->   unique List[app.main.Big] (may be shared)
->   release app.main.Big [name.0, items] (overwritten)
+>   release app.main.Big [name.0, items] (last use)
     name
 
 fn read_between(xs: &mut List[Big], i: usize) -> i64:
     let mut c = xs[i]
+> app/main/read_between
+>   retain app.main.Big [name.0, items] (stored)
     c.a += 1
     n := xs[i].a
     xs[i] = c
-> app/main/read_between
->   retain app.main.Big [name.0, items] (stored)
->   unique List[app.main.Big] (may be shared)
->   release app.main.Big [name.0, items] (overwritten)
+>   release app.main.Big [name.0, items] (last use)
     n
 
 fn returned_between(xs: &mut List[Big], i: usize, stop: bool) -> void:
     let mut c = xs[i]
-    c.a += 1
-    if stop:
-        return
-    xs[i] = c
 > app/main/returned_between
 >   retain app.main.Big [name.0, items] (stored)
->   unique List[app.main.Big] (may be shared)
->   release app.main.Big [name.0, items] (overwritten)
+    c.a += 1
+    if stop:
+>   release app.main.Big [name.0, items] (last use)
+        return
+    xs[i] = c
+>   release app.main.Big [name.0, items] (last use)
 
 fn lent_then_dropped(b: &mut Big) -> usize:
     n := size(b.name)

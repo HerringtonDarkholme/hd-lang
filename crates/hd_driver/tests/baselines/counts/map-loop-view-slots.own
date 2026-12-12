@@ -2,57 +2,95 @@
 app/main/bump
   local $0 items: &mut Map[usize, usize] [param read]
   local $1 total: usize [read assigned mutated]
-  local $2 $coll: &mut Map[usize, usize] [assigned]
-  local $3 $len: usize [assigned]
-  local $4 $pos: usize [assigned]
-  local $5 $end: usize [assigned]
-  local $6 key: &usize [read assigned]
-  local $7 value: &mut usize [read assigned]
-  %1 = Ref mut local [*$0] : &mut Map[usize, usize]
-  %2 = Store [$2] %1 : ()
-  %3 = Read borrow [*$2] : Map[usize, usize]
-  %4 = Intrinsic MapLen [%3] : usize
-  %5 = Store [$3] %4 : ()
-  %6 = Read borrow [*$2] : Map[usize, usize]
-  %7 = Intrinsic MapSlots [%6] : usize
-  %8 = Store [$5] %7 : ()
-  %9 = Store [$4] 0:usize : ()
-  %10 = Read borrow [*$2] : Map[usize, usize]
-  %11 = Read copy [$4] : usize
-  %12 = Read copy [$5] : usize
-  %13 = Intrinsic MapSlotNext [%10 %11 %12] : usize
-  %14 = Store [$4] %13 : ()
-  %15 = Read copy [$4] : usize
-  %16 = Read copy [$5] : usize
-  %17 = Prim Lt [%15 %16] : bool
-  %18 = Read copy [$4] : usize
-  %19 = IsUnique [*$2] : ()
-  %20 = Read borrow [*$2] : Map[usize, usize]
-  %21 = Intrinsic MapSlotEntryMut [%20 %18] : (&usize, &mut usize)
-  %22 = Read copy [$4] : usize
-  %23 = Prim Add [%22 1:usize] : usize
-  %24 = Store [$4] %23 : ()
-  %25 = Read copy [*$7] : usize
-  %26 = Read copy [*$6] : usize
-  %27 = Prim Add [%25 %26] : usize
-  %28 = Store [*$7] %27 : ()
-  %29 = Read copy [$1] : usize
-  %30 = Read copy [*$7] : usize
-  %31 = Prim Add [%29 %30] : usize
-  %32 = Store [$1] %31 : ()
-  %33 = Block - : ()
-  %34 = Read borrow [%21 .0] : &usize
-  %35 = Store [$6] %34 : ()
-  %36 = Read borrow [%21 .1] : &mut usize
-  %37 = Store [$7] %36 : ()
+  local $2 $ref: MapIterMut[usize, usize] [read assigned captured captured-assigned]
+  local $4 key: usize [read assigned]
+  local $5 value: &mut usize [read assigned]
+  local $7 index: usize [:= read assigned]
+  local $8 key: usize [read assigned]
+  local $9 value: &mut usize [read assigned]
+  local $11 index: usize [read]
+  local $12 self: &mut Map[usize, usize] [read]
+  %1 = Read borrow [$0] : &mut Map[usize, usize]
+  %2 = Store [$12] %1 : ()
+  %3 = Read copy [$12] : &mut Map[usize, usize]
+  %4 = Retain %3 Value #0 : ()
+  %5 = NewStruct [%3 0:usize] : MapIterMut[usize, usize]
+  %6 = Break L4 %5 : never
+  %7 = Block - : MapIterMut[usize, usize]
+  %8 = Scope %7 [] : MapIterMut[usize, usize]
+  %9 = Store [$2] %8 : ()
+  %10 = Read copy [$2 .at] : usize
+  %11 = Read copy [$2 .items * .used] : usize
+  %12 = Prim Lt [%10 %11] : bool
+  %13 = Read copy [$2 .at] : usize
+  %14 = Store [$7] %13 : ()
+  %15 = Read copy [$2 .at] : usize
+  %16 = Prim Add [%15 1:usize] : usize
+  %17 = Store [$2 .at] %16 : ()
+  %18 = Ref local [$2 .items * .slots] : &Buffer[MapSlot[usize, usize]]
+  %19 = LoanBegin %18 #0 : ()
+  %20 = Read copy [$7] : usize
+  %21 = Store [$11] %20 : ()
+  %22 = Read copy [*%18 .ptr] : Ptr[MapSlot[usize, usize]]
+  %23 = Read copy [$11] : usize
+  %24 = Call std/rt.memory/impl[T] Ptr[T].offset[MapSlot[usize, usize]] (%22, %23) : Ptr[MapSlot[usize, usize]]
+  %25 = Break L2 %24 : never
+  %26 = Block - : Ptr[MapSlot[usize, usize]]
+  %27 = Scope %26 [] : Ptr[MapSlot[usize, usize]]
+  %28 = LoanClose %19 : ()
+  %29 = LoanEnd [%18] : ()
+  %30 = Call std/rt.memory/impl[T] Ptr[T].as_mut[MapSlot[usize, usize]] (%27) : &mut MapSlot[usize, usize]
+  %31 = Read copy [$8] : usize
+  %32 = Read move [$9] : &mut usize
+  %33 = Intrinsic Empty [] : ()
+  %34 = NewTuple - [%31 %32] : (usize, &mut usize)
+  %35 = NewVariant #1 [%34] : (usize, &mut usize)?
+  %36 = LoanClose %43 : ()
+  %37 = LoanEnd [%30] : ()
+  %38 = Break L3 %35 : never
   %39 = Block - : never
-  %40 = Match %21 [%39 %33] : ()
-  %41 = Drop [%21] : ()
-  %42 = Block - : ()
-  %43 = Break L0 - : never
-  %44 = Block - : ()
-  %45 = If %17 [%42 %44] : ()
-  %46 = Block - : ()
-  %47 = Loop %46 - : ()
-  %48 = LoanEnd [$2] : ()
+  %40 = Block - : ()
+  %41 = Read borrow [*%30] : MapSlot[usize, usize]
+  %42 = Ref mut local [*%30 as #1 .2] : &mut usize
+  %43 = LoanBegin %42 #1 : ()
+  %44 = Read copy [*%30 as #1 .1] : usize
+  %45 = Store [$8] %44 : ()
+  %46 = Store [$9] %42 : ()
+  %48 = Block - : never
+  %51 = SwitchTag %41 [#1 %48 %50] : never
+  %52 = Block - : never
+  %53 = Match %30 [%52 %39 %40] : ()
+  %54 = LoanEnd [%30] : ()
+  %55 = Block - : ()
+  %56 = Break L1 - : never
+  %57 = Block - : ()
+  %58 = If %12 [%55 %57] : ()
+  %59 = Block - : ()
+  %60 = Loop %59 - : ()
+  %61 = NewVariant #0 [] : (usize, &mut usize)?
+  %62 = Break L3 %61 : never
+  %63 = Block - : (usize, &mut usize)?
+  %64 = Scope %63 [] : (usize, &mut usize)?
+  %65 = Read copy [*$5] : usize
+  %66 = Read copy [$4] : usize
+  %67 = Prim Add [%65 %66] : usize
+  %68 = Store [*$5] %67 : ()
+  %69 = Read copy [$1] : usize
+  %70 = Read copy [*$5] : usize
+  %71 = Prim Add [%69 %70] : usize
+  %72 = Store [$1] %71 : ()
+  %73 = Block - : ()
+  %74 = Break L0 - : never
+  %75 = Block - : ()
+  %76 = Read borrow [%64 as #1 .0] : (usize, &mut usize)
+  %77 = Read copy [%76 .0] : usize
+  %78 = Store [$4] %77 : ()
+  %79 = Read borrow [%76 .1] : &mut usize
+  %80 = Store [$5] %79 : ()
+  %86 = Block - : never
+  %87 = Match %64 [%86 %73 %75] : ()
+  %88 = Drop [%64] : ()
+  %89 = Block - : ()
+  %90 = Loop %89 - : ()
+  %91 = Drop [$2] : ()
   summary kept [] writes

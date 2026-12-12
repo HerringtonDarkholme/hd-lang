@@ -112,7 +112,7 @@ fn text(count: usize) -> List[u8]:
     [for i in 0..count => u8(97 + (i * 7 + i / 100) % 26)]
 
 fn corrupt(result: Result[Archive, ZipError]) -> bool:
-    match result:
+    match &result:
         .Err(.Corrupt(_)) => true
         _ => false
 
@@ -182,12 +182,15 @@ tests:
         let mut result: Result[List[u8], IoError] = .Ok([])
         while true:
             result = reader.read!(4)
-            match result:
+            match &result:
                 .Ok(chunk) =>
                     if chunk.is_empty():
                         break
                 .Err(_) => break
-        assert_equal(result, .Err(.InvalidData("entry `bomb` does not match its size or checksum")))
+        assert_equal(
+            &result,
+            &.Err(.InvalidData("entry `bomb` does not match its size or checksum")),
+        )
         assert_equal(reader.read!(4), result, reason="the error again, not past the bound")
 
     it("encryption and other methods are refused when the entry is read"):

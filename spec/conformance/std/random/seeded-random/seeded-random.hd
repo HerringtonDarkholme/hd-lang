@@ -24,6 +24,6 @@ tests:
             assert_equal(a.next_u64(), b.next_u64(), reason="the same draw")
             index = index + 1
         bytes := a.fill(16)
-        assert_equal(bytes, b.fill(16), reason="the same bytes")
+        assert_equal(&bytes, &b.fill(16), reason="the same bytes")
         assert_equal(bytes.len(), 16, reason="fill returns count bytes")
         assert_equal(a.next_u64(), b.next_u64(), reason="fill advances both alike")

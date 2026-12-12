@@ -293,8 +293,8 @@ PIECES := [
 
 fn text_gen(c: &mut Choices) -> string:
     if c.int(0..=3) == 0:
-        return c.choose(EDGES)
-    parts := c.list(24, fn(inner: &mut Choices) -> string: inner.choose(PIECES))
+        return c.choose(EDGES.clone())
+    parts := c.list(24, fn(inner: &mut Choices) -> string: inner.choose(PIECES.clone()))
     parts.join("")
 
 # Digits only, up to 22 of them with an optional sign: reaches every width's range.
@@ -305,8 +305,8 @@ fn number_gen(c: &mut Choices) -> string:
 
 tests:
     it("the edge texts match the old readers"):
-        for text in EDGES:
-            assert_equal(disagreement(text), "", reason="edge text ${debug(text)}")
+        for text in &EDGES:
+            assert_equal(disagreement(*text), "", reason="edge text ${debug(text)}")
 
     it_prop_with(
         "random texts match the old readers",

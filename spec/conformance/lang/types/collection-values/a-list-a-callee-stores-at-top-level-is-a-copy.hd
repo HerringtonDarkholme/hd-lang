@@ -14,10 +14,10 @@ tests:
         n := save(xs.clone())
         xs.push(n)
         assert_equal(xs, [+7, 1], reason="the caller's list has the push")
-        assert_equal(saved, [+7], reason="the saved clone does not")
+        assert_equal(&saved, &[+7], reason="the saved clone does not")
 
     it("a push of the call's result leaves the saved list unchanged"):
         let mut xs: List[usize] = [7, 8]
         xs.push(save(xs.clone()))
         assert_equal(xs, [+7, 8, 2], reason="the caller's list has the push")
-        assert_equal(saved, [+7, 8], reason="the saved clone does not")
+        assert_equal(&saved, &[+7, 8], reason="the saved clone does not")

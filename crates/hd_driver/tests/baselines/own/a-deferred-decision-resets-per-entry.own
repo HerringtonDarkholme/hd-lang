@@ -13,19 +13,28 @@ fn repeat_after_callback(xs: &mut List[i32], rounds: usize, tick: fn() -> i32) -
 >   local $3 total: i32 [read assigned mutated]
 >   local $4 $cur: usize [assigned]
 >   local $5 $end: usize [assigned]
->   local $6 $incl: bool [assigned]
 >   local $7 round: usize [read assigned]
 >   local $8 $cur: usize [assigned]
 >   local $9 $end: usize [assigned]
->   local $10 $incl: bool [assigned]
 >   local $11 i: usize [read assigned]
+>   local $13 at: usize [read]
+>   local $14 key: usize [:= read assigned]
+>   local $16 index: usize [read]
+>   local $18 self: usize [read]
+>   local $20 at: usize [read]
+>   local $21 value: i32 [read]
+>   local $22 key: usize [:= read assigned]
+>   local $23 previous: i32 [:= read assigned]
+>   local $25 index: usize [read]
+>   local $27 index: usize [read]
+>   local $29 self: usize [read]
 >   %0 = Store [$3] 0:i32 : ()
->   %67 = Intrinsic ParamOwned [2:i32] : bool
->   %68 = Drop [$2] : ()
->   %69 = Block - : ()
->   %70 = If %67 [%69 -] : ()
->   %71 = Release %72 Exit local $2 #2 : ()
->   %72 = Block %66 : i32
+>   %149 = Intrinsic ParamOwned [2:i32] : bool
+>   %150 = Drop [$2] : ()
+>   %151 = Block - : ()
+>   %152 = If %149 [%151 -] : ()
+>   %153 = Release %154 Exit local $2 #2 : ()
+>   %154 = Block %148 : i32
     for round in 0..rounds:
 >   %1 = Read copy [$1] : usize
 >   %2 = NewStruct [0:usize %1 0:bool] : Range[usize]
@@ -33,8 +42,8 @@ fn repeat_after_callback(xs: &mut List[i32], rounds: usize, tick: fn() -> i32) -
 >   %4 = Store [$4] %3 : ()
 >   %5 = Read copy [%2 .end] : usize
 >   %6 = Store [$5] %5 : ()
->   %7 = Read copy [%2 .inclusive] : bool
->   %8 = Store [$6] %7 : ()
+>   %7 = Block - : ()
+>   %8 = Block - : ()
 >   %9 = Read copy [$4] : usize
 >   %10 = Read copy [$5] : usize
 >   %11 = Prim Lt [%9 %10] : bool
@@ -43,12 +52,12 @@ fn repeat_after_callback(xs: &mut List[i32], rounds: usize, tick: fn() -> i32) -
 >   %14 = Read copy [$4] : usize
 >   %15 = Prim Add [%14 1:usize] : usize
 >   %16 = Store [$4] %15 : ()
->   %60 = Block - : ()
->   %61 = Break L0 - : never
->   %62 = Block - : ()
->   %63 = If %11 [%60 %62] : ()
->   %64 = Block - : ()
->   %65 = Loop %64 - : ()
+>   %142 = Block - : ()
+>   %143 = Break L0 - : never
+>   %144 = Block - : ()
+>   %145 = If %11 [%142 %144] : ()
+>   %146 = Block - : ()
+>   %147 = Loop %146 - : ()
         total += tick()
 >   %17 = Read copy [$3] : i32
 >   %18 = Read borrow [$2] : fn() -> i32
@@ -56,49 +65,130 @@ fn repeat_after_callback(xs: &mut List[i32], rounds: usize, tick: fn() -> i32) -
 >   %20 = Prim Add [%17 %19] : i32
 >   %21 = Store [$3] %20 : ()
         for i in 0..xs.len():
->   %22 = Read borrow [*$0] : List[i32]
->   %23 = Intrinsic ListLen [%22] : usize
->   %24 = NewStruct [0:usize %23 0:bool] : Range[usize]
->   %25 = Read copy [%24 .start] : usize
->   %26 = Store [$8] %25 : ()
->   %27 = Read copy [%24 .end] : usize
->   %28 = Store [$9] %27 : ()
->   %29 = Read copy [%24 .inclusive] : bool
->   %30 = Store [$10] %29 : ()
->   %31 = IsUnique deferred-cache [*$0] : ()
->   %32 = Read copy [$8] : usize
->   %33 = Read copy [$9] : usize
->   %34 = Prim Lt [%32 %33] : bool
+>   %22 = Block - : ()
+>   %23 = Block - : ()
+>   %24 = Read copy [*$0 .len] : usize
+>   %25 = Break L11 %24 : never
+>   %26 = Block - : usize
+>   %27 = Scope %26 [] : usize
+>   %28 = NewStruct [0:usize %27 0:bool] : Range[usize]
+>   %29 = Read copy [%28 .start] : usize
+>   %30 = Store [$8] %29 : ()
+>   %31 = Read copy [%28 .end] : usize
+>   %32 = Store [$9] %31 : ()
+>   %33 = Block - : ()
+>   %34 = Block - : ()
 >   %35 = Read copy [$8] : usize
->   %36 = Store [$11] %35 : ()
->   %37 = Read copy [$8] : usize
->   %38 = Prim Add [%37 1:usize] : usize
->   %39 = Store [$8] %38 : ()
->   %50 = Block - : ()
->   %51 = Break L1 - : never
->   %52 = Block - : ()
->   %53 = If %34 [%50 %52] : ()
->   %54 = Block - : ()
->   %55 = Loop %54 - : ()
+>   %36 = Read copy [$9] : usize
+>   %37 = Prim Lt [%35 %36] : bool
+>   %38 = Read copy [$8] : usize
+>   %39 = Store [$11] %38 : ()
+>   %40 = Read copy [$8] : usize
+>   %41 = Prim Add [%40 1:usize] : usize
+>   %42 = Store [$8] %41 : ()
+>   %98 = Block - : ()
+>   %99 = Break L1 - : never
+>   %100 = Block - : ()
+>   %101 = If %37 [%98 %100] : ()
+>   %102 = Block - : ()
+>   %103 = Loop %102 - : ()
             if i == 128:
->   %40 = Read copy [$11] : usize
->   %41 = Prim Eq [%40 128:usize] : bool
->   %44 = If %41 [%43 -] : ()
+>   %43 = Read copy [$11] : usize
+>   %44 = Prim Eq [%43 128:usize] : bool
+>   %47 = If %44 [%46 -] : ()
                 break
->   %42 = Break L1 - : never
->   %43 = Block - : never
+>   %45 = Break L1 - : never
+>   %46 = Block - : never
             xs[i] = i32(round)
->   %45 = Read copy [$11] : usize
->   %46 = Read copy [$7] : usize
->   %47 = Prim Conv [%46] : i32
->   %48 = IsUnique deferred [*$0] : ()
->   %49 = Store [*$0 [%45]] %47 : ()
+>   %48 = Block - : ()
+>   %49 = Read copy [$11] : usize
+>   %50 = Read copy [$7] : usize
+>   %51 = Prim Conv [%50] : i32
+>   %52 = Store [$20] %49 : ()
+>   %53 = Store [$21] %51 : ()
+>   %54 = Read copy [$20] : usize
+>   %55 = Store [$29] %54 : ()
+>   %56 = Read copy [$29] : usize
+>   %57 = Break L9 %56 : never
+>   %58 = Block - : usize
+>   %59 = Scope %58 [] : usize
+>   %60 = Store [$22] %59 : ()
+>   %61 = Read copy [$22] : usize
+>   %62 = Block - : ()
+>   %63 = Block - : ()
+>   %64 = Read copy [*$0 .len] : usize
+>   %65 = Break L8 %64 : never
+>   %66 = Block - : usize
+>   %67 = Scope %66 [] : usize
+>   %68 = Prim Ge [%61 %67] : bool
+>   %69 = Call std/rt.bytes/panic_with[] ("index-out-of-bounds", "list index out of bounds") : never
+>   %70 = Block - : never
+>   %71 = If %68 [%70 -] : ()
+>   %72 = Block - : ()
+>   %73 = Read copy [$22] : usize
+>   %74 = Store [$27] %73 : ()
+>   %75 = Read copy [*$0 .buffer .ptr] : Ptr[i32]
+>   %76 = Read copy [$27] : usize
+>   %77 = Call std/rt.memory/impl[T] Ptr[T].offset[i32] (%75, %76) : Ptr[i32]
+>   %78 = Break L7 %77 : never
+>   %79 = Block - : Ptr[i32]
+>   %80 = Scope %79 [] : Ptr[i32]
+>   %81 = Read move [ptr %80] : i32
+>   %82 = Store [$23] %81 : ()
+>   %83 = Block - : ()
+>   %84 = Read copy [$22] : usize
+>   %85 = Store [$25] %84 : ()
+>   %86 = Read copy [*$0 .buffer .ptr] : Ptr[i32]
+>   %87 = Read copy [$25] : usize
+>   %88 = Call std/rt.memory/impl[T] Ptr[T].offset[i32] (%86, %87) : Ptr[i32]
+>   %89 = Break L6 %88 : never
+>   %90 = Block - : Ptr[i32]
+>   %91 = Scope %90 [] : Ptr[i32]
+>   %92 = Read copy [$21] : i32
+>   %93 = Store [ptr %91] %92 : ()
+>   %94 = Block - : ()
+>   %95 = Break L10 - : never
+>   %96 = Block - : ()
+>   %97 = Scope %96 [] : ()
         total += xs[0]
->   %56 = Read copy [$3] : i32
->   %57 = Read copy [*$0 [0:usize]] : i32
->   %58 = Prim Add [%56 %57] : i32
->   %59 = Store [$3] %58 : ()
+>   %104 = Read copy [$3] : i32
+>   %105 = Block - : ()
+>   %106 = Block - : ()
+>   %107 = Store [$13] 0:usize : ()
+>   %108 = Read copy [$13] : usize
+>   %109 = Store [$18] %108 : ()
+>   %110 = Read copy [$18] : usize
+>   %111 = Break L4 %110 : never
+>   %112 = Block - : usize
+>   %113 = Scope %112 [] : usize
+>   %114 = Store [$14] %113 : ()
+>   %115 = Read copy [$14] : usize
+>   %116 = Block - : ()
+>   %117 = Read copy [*$0 .len] : usize
+>   %118 = Break L3 %117 : never
+>   %119 = Block - : usize
+>   %120 = Scope %119 [] : usize
+>   %121 = Prim Ge [%115 %120] : bool
+>   %122 = Call std/rt.bytes/panic_with[] ("index-out-of-bounds", "list index out of bounds") : never
+>   %123 = Block - : never
+>   %124 = If %121 [%123 -] : ()
+>   %125 = Block - : ()
+>   %126 = Read copy [$14] : usize
+>   %127 = Store [$16] %126 : ()
+>   %128 = Read copy [*$0 .buffer .ptr] : Ptr[i32]
+>   %129 = Read copy [$16] : usize
+>   %130 = Call std/rt.memory/impl[T] Ptr[T].offset[i32] (%128, %129) : Ptr[i32]
+>   %131 = Break L2 %130 : never
+>   %132 = Block - : Ptr[i32]
+>   %133 = Scope %132 [] : Ptr[i32]
+>   %134 = Call std/rt.memory/impl[T] Ptr[T].as_ref[i32] (%133) : &i32
+>   %135 = Break L5 %134 : never
+>   %136 = Block - : &i32
+>   %137 = Scope %136 [] : &i32
+>   %138 = Read copy [*%137] : i32
+>   %139 = LoanEnd [%137] : ()
+>   %140 = Prim Add [%104 %138] : i32
+>   %141 = Store [$3] %140 : ()
     total
->   %66 = Read copy [$3] : i32
->   summary kept [] borrows [$2] writes relies [$0]
->   loop %55 keeps len [*$0] (%19..-)
+>   %148 = Read copy [$3] : i32
+>   summary kept [] borrows [$2] writes

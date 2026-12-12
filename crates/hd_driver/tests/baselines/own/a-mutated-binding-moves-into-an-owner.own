@@ -5,7 +5,7 @@
 # expected: the final read of the mutated binding moves its count into Owner.
 # expected: release's inlined nonconsuming read through its mutable frame address borrows text.
 use std.rt.bytes.bytes_at
-use std.meta.Facts
+use std.meta.{Facts, Inspectable}
 
 struct Record:
     text: string
@@ -84,17 +84,20 @@ impl Record:
 >   %38 = Store [*$0 .at] %37 : ()
 
 fn own_after_mutation(p: Record, root: usize) -> Owner:
+    let mut s = p
 > std/rt_tests.stage_case/own_after_mutation
 >   local $0 p: Record [param read]
 >   local $1 root: usize [param read]
 >   local $2 s: Record [read assigned mutated captured captured-assigned]
->   %0 = Retain %19 Entry local $0 #0 : ()
-    let mut s = p
->   %1 = Read move [$0] : Record
->   %2 = Intrinsic Empty [] : ()
->   %3 = Box #2 #0 : ()
->   %4 = Store [$2] %1 : ()
->   %19 = Block %18 : Owner
+>   local $7 $ref: List[*dyn Inspectable] [assigned]
+>   local $8 $ref: List[*dyn Inspectable] [read assigned captured captured-assigned]
+>   %0 = Read move [$0] : Record
+>   %1 = Intrinsic Empty [] : ()
+>   %2 = Box #2 #0 : ()
+>   %3 = Store [$2] %0 : ()
+>   %4 = FlagSet [$2] #10 : ()
+>   %21 = Box #8 #1 : ()
+>   %27 = Block %26 : Owner
     s.at = 0
 >   %5 = Store [$2 .at] 0:usize : ()
     s.mutate()
@@ -104,27 +107,34 @@ fn own_after_mutation(p: Record, root: usize) -> Owner:
     start := s.at
 >   %9 = Read copy [$2 .at] : usize
     Owner {
->   %18 = NewStruct [%10 %9 %12 1:bool 0:usize %13 %14 0:usize %15 %17] : Owner
+>   %26 = NewStruct [%11 %9 %13 1:bool 0:usize %14 %15 0:usize %16 %25] : Owner
         inner: s,
->   %10 = Read move [$2] : Record
->   %11 = Intrinsic Empty [] : ()
+>   %10 = FlagClear [$2] #10 : ()
+>   %11 = Read move [$2] : Record
+>   %12 = Intrinsic Empty [] : ()
         at: start,
         entry: root,
->   %12 = Read copy [$1] : usize
+>   %13 = Read copy [$1] : usize
         present: true,
         depth: 0,
         steps: [],
->   %13 = NewList - [] : List[i64]
+>   %14 = Call std/iter/FromListLiteral.literal_with_capacity for List[i64] [i64] via Impl (0:usize) : List[i64]
         names: [],
->   %14 = NewList - [] : List[string]
+>   %15 = Call std/iter/FromListLiteral.literal_with_capacity for List[string] [string] via Impl (0:usize) : List[string]
         open: 0,
         frames: [],
->   %15 = NewList - [] : List[usize]
-        facts: Facts { items: [] },
->   %16 = NewList - [] : List[*dyn Inspectable]
->   %17 = NewStruct [%16] : Facts
+>   %16 = Call std/iter/FromListLiteral.literal_with_capacity for List[usize] [usize] via Impl (0:usize) : List[usize]
+        facts: Facts { items: box::[List[*dyn Inspectable]]([]) },
+>   %17 = Call std/iter/FromListLiteral.literal_with_capacity for List[*dyn Inspectable] [*dyn Inspectable] via Impl (0:usize) : List[*dyn Inspectable]
+>   %18 = Store [$7] %17 : ()
+>   %19 = Read move [$7] : List[*dyn Inspectable]
+>   %20 = Intrinsic Empty [] : ()
+>   %22 = Store [$8] %19 : ()
+>   %23 = Ref take mut [$8] : *mut List[*dyn Inspectable]
+>   %24 = Coerce %23 [Weaken -] : *List[*dyn Inspectable]
+>   %25 = NewStruct [%24] : Facts
 >   exit sub 0 drops [$0]
->   storage sub 0: $2 slot
+>   storage sub 0: $2 slot, $8 cell
     }
 
 fn make_owner(text: string) -> Owner:
@@ -139,8 +149,8 @@ fn make_owner(text: string) -> Owner:
 >   %5 = Call std/text/impl string.len[] (%4) : usize
 >   %6 = LoanEnd [%4] : ()
 >   %7 = Drop [$0] : ()
->   %8 = NewList - [] : List[usize]
->   %9 = NewList - [] : List[usize]
+>   %8 = Call std/iter/FromListLiteral.literal_with_capacity for List[usize] [usize] via Impl (0:usize) : List[usize]
+>   %9 = Call std/iter/FromListLiteral.literal_with_capacity for List[usize] [usize] via Impl (0:usize) : List[usize]
 >   %10 = NewStruct [%2 %5 0:usize %8 %9 0:usize] : Record
 >   %12 = Block %11 : Owner
     own_after_mutation(p, 0)
@@ -153,7 +163,7 @@ fn make_owner(text: string) -> Owner:
 # expected: the final read of the mutated binding moves its count into Owner.
 # expected: release's inlined nonconsuming read through its mutable frame address borrows text.
 use std.rt.bytes.bytes_at
-use std.meta.Facts
+use std.meta.{Facts, Inspectable}
 
 struct Record:
     text: string
@@ -232,17 +242,20 @@ impl Record:
 >   %38 = Store [*$0 .at] %37 : ()
 
 fn own_after_mutation(p: Record, root: usize) -> Owner:
+    let mut s = p
 > std/rt_tests.stage_case/own_after_mutation
 >   local $0 p: Record [param read]
 >   local $1 root: usize [param read]
 >   local $2 s: Record [read assigned mutated captured captured-assigned]
->   %0 = Retain %19 Entry local $0 #0 : ()
-    let mut s = p
->   %1 = Read move [$0] : Record
->   %2 = Intrinsic Empty [] : ()
->   %3 = Box #2 #0 : ()
->   %4 = Store [$2] %1 : ()
->   %19 = Block %18 : Owner
+>   local $7 $ref: List[*dyn Inspectable] [assigned]
+>   local $8 $ref: List[*dyn Inspectable] [read assigned captured captured-assigned]
+>   %0 = Read move [$0] : Record
+>   %1 = Intrinsic Empty [] : ()
+>   %2 = Box #2 #0 : ()
+>   %3 = Store [$2] %0 : ()
+>   %4 = FlagSet [$2] #10 : ()
+>   %21 = Box #8 #1 : ()
+>   %27 = Block %26 : Owner
     s.at = 0
 >   %5 = Store [$2 .at] 0:usize : ()
     s.mutate()
@@ -252,27 +265,34 @@ fn own_after_mutation(p: Record, root: usize) -> Owner:
     start := s.at
 >   %9 = Read copy [$2 .at] : usize
     Owner {
->   %18 = NewStruct [%10 %9 %12 1:bool 0:usize %13 %14 0:usize %15 %17] : Owner
+>   %26 = NewStruct [%11 %9 %13 1:bool 0:usize %14 %15 0:usize %16 %25] : Owner
         inner: s,
->   %10 = Read move [$2] : Record
->   %11 = Intrinsic Empty [] : ()
+>   %10 = FlagClear [$2] #10 : ()
+>   %11 = Read move [$2] : Record
+>   %12 = Intrinsic Empty [] : ()
         at: start,
         entry: root,
->   %12 = Read copy [$1] : usize
+>   %13 = Read copy [$1] : usize
         present: true,
         depth: 0,
         steps: [],
->   %13 = NewList - [] : List[i64]
+>   %14 = Call std/iter/FromListLiteral.literal_with_capacity for List[i64] [i64] via Impl (0:usize) : List[i64]
         names: [],
->   %14 = NewList - [] : List[string]
+>   %15 = Call std/iter/FromListLiteral.literal_with_capacity for List[string] [string] via Impl (0:usize) : List[string]
         open: 0,
         frames: [],
->   %15 = NewList - [] : List[usize]
-        facts: Facts { items: [] },
->   %16 = NewList - [] : List[*dyn Inspectable]
->   %17 = NewStruct [%16] : Facts
+>   %16 = Call std/iter/FromListLiteral.literal_with_capacity for List[usize] [usize] via Impl (0:usize) : List[usize]
+        facts: Facts { items: box::[List[*dyn Inspectable]]([]) },
+>   %17 = Call std/iter/FromListLiteral.literal_with_capacity for List[*dyn Inspectable] [*dyn Inspectable] via Impl (0:usize) : List[*dyn Inspectable]
+>   %18 = Store [$7] %17 : ()
+>   %19 = Read move [$7] : List[*dyn Inspectable]
+>   %20 = Intrinsic Empty [] : ()
+>   %22 = Store [$8] %19 : ()
+>   %23 = Ref take mut [$8] : *mut List[*dyn Inspectable]
+>   %24 = Coerce %23 [Weaken -] : *List[*dyn Inspectable]
+>   %25 = NewStruct [%24] : Facts
 >   exit sub 0 drops [$0]
->   storage sub 0: $2 slot
+>   storage sub 0: $2 slot, $8 cell
     }
 
 fn make_owner(text: string) -> Owner:
@@ -287,8 +307,8 @@ fn make_owner(text: string) -> Owner:
 >   %5 = Call std/text/impl string.len[] (%4) : usize
 >   %6 = LoanEnd [%4] : ()
 >   %7 = Drop [$0] : ()
->   %8 = NewList - [] : List[usize]
->   %9 = NewList - [] : List[usize]
+>   %8 = Call std/iter/FromListLiteral.literal_with_capacity for List[usize] [usize] via Impl (0:usize) : List[usize]
+>   %9 = Call std/iter/FromListLiteral.literal_with_capacity for List[usize] [usize] via Impl (0:usize) : List[usize]
 >   %10 = NewStruct [%2 %5 0:usize %8 %9 0:usize] : Record
 >   %12 = Block %11 : Owner
     own_after_mutation(p, 0)
@@ -301,7 +321,7 @@ fn make_owner(text: string) -> Owner:
 # expected: the final read of the mutated binding moves its count into Owner.
 # expected: release's inlined nonconsuming read through its mutable frame address borrows text.
 use std.rt.bytes.bytes_at
-use std.meta.Facts
+use std.meta.{Facts, Inspectable}
 
 struct Record:
     text: string
@@ -384,107 +404,220 @@ impl Record:
 >   summary kept [] writes
 
 fn own_after_mutation(p: Record, root: usize) -> Owner:
+    let mut s = p
 > std/rt_tests.stage_case/own_after_mutation
 >   local $0 p: Record [param read]
 >   local $1 root: usize [param read]
 >   local $2 s: Record [read assigned mutated]
->   local $5 size: usize [:= read assigned]
->   local $6 index: usize [read assigned mutated]
->   local $7 byte: u8 [:= read assigned]
->   %0 = Retain %57 Entry local $0 #0 : ()
-    let mut s = p
->   %1 = Read move [$0] : Record
->   %2 = Intrinsic Empty [] : ()
->   %3 = Store [$2] %1 : ()
->   %57 = Block %56 : Owner
+>   local $7 $ref: List[*dyn Inspectable] [assigned]
+>   local $8 $ref: List[*dyn Inspectable] [read assigned captured captured-assigned]
+>   local $9 capacity: usize [read]
+>   local $10 capacity: usize [read]
+>   local $11 capacity: usize [read]
+>   local $12 capacity: usize [read]
+>   local $14 size: usize [:= read assigned]
+>   local $15 index: usize [read assigned mutated]
+>   local $16 byte: u8 [:= read assigned]
+>   local $17 capacity: usize [read]
+>   local $18 capacity: usize [read]
+>   local $19 capacity: usize [read]
+>   local $20 capacity: usize [read]
+>   local $21 capacity: usize [read]
+>   local $22 capacity: usize [read]
+>   local $23 capacity: usize [read]
+>   local $24 capacity: usize [read]
+>   %0 = Read move [$0] : Record
+>   %1 = Intrinsic Empty [] : ()
+>   %2 = Store [$2] %0 : ()
+>   %137 = Box #8 #1 : ()
+>   %143 = Block %142 : Owner
     s.at = 0
->   %4 = Store [$2 .at] 0:usize : ()
+>   %3 = Store [$2 .at] 0:usize : ()
     s.mutate()
->   %5 = Read copy [$2 .size] : usize
->   %6 = Store [$5] %5 : ()
->   %7 = Read copy [$2 .at] : usize
->   %8 = Store [$6] %7 : ()
->   %9 = Read copy [$6] : usize
->   %10 = Read copy [$5] : usize
->   %11 = Prim Lt [%9 %10] : bool
->   %12 = Read borrow [$2 .text] : string
->   %13 = Read copy [$6] : usize
->   %14 = Call std/rt.bytes/bytes_at[] (%12, %13) : u8
->   %15 = Store [$7] %14 : ()
->   %16 = Read copy [$7] : u8
->   %17 = Prim Ne [%16 32:u8] : bool
->   %18 = Read copy [$7] : u8
->   %19 = Prim Ne [%18 9:u8] : bool
->   %20 = Block %19 : bool
->   %21 = And %17 %20 : bool
->   %22 = Read copy [$7] : u8
->   %23 = Prim Ne [%22 10:u8] : bool
->   %24 = Block %23 : bool
->   %25 = And %21 %24 : bool
->   %26 = Read copy [$7] : u8
->   %27 = Prim Ne [%26 13:u8] : bool
->   %28 = Block %27 : bool
->   %29 = And %25 %28 : bool
->   %30 = Break L0 - : never
->   %31 = Block - : never
->   %32 = If %29 [%31 -] : ()
->   %33 = Read copy [$6] : usize
->   %34 = Prim Add [%33 1:usize] : usize
->   %35 = Store [$6] %34 : ()
->   %36 = Block - : ()
->   %37 = Break L0 - : never
->   %38 = Block - : ()
->   %39 = If %11 [%36 %38] : ()
->   %40 = Block - : ()
->   %41 = Loop %40 - : ()
->   %42 = Read copy [$6] : usize
->   %43 = Store [$2 .at] %42 : ()
->   %44 = Break L1 - : never
->   %45 = Block - : ()
->   %46 = Scope %45 [] : ()
+>   %4 = Read copy [$2 .size] : usize
+>   %5 = Store [$14] %4 : ()
+>   %6 = Read copy [$2 .at] : usize
+>   %7 = Store [$15] %6 : ()
+>   %8 = Read copy [$15] : usize
+>   %9 = Read copy [$14] : usize
+>   %10 = Prim Lt [%8 %9] : bool
+>   %11 = Read borrow [$2 .text] : string
+>   %12 = Read copy [$15] : usize
+>   %13 = Call std/rt.bytes/bytes_at[] (%11, %12) : u8
+>   %14 = Store [$16] %13 : ()
+>   %15 = Read copy [$16] : u8
+>   %16 = Prim Ne [%15 32:u8] : bool
+>   %17 = Read copy [$16] : u8
+>   %18 = Prim Ne [%17 9:u8] : bool
+>   %19 = Block %18 : bool
+>   %20 = And %16 %19 : bool
+>   %21 = Read copy [$16] : u8
+>   %22 = Prim Ne [%21 10:u8] : bool
+>   %23 = Block %22 : bool
+>   %24 = And %20 %23 : bool
+>   %25 = Read copy [$16] : u8
+>   %26 = Prim Ne [%25 13:u8] : bool
+>   %27 = Block %26 : bool
+>   %28 = And %24 %27 : bool
+>   %29 = Break L4 - : never
+>   %30 = Block - : never
+>   %31 = If %28 [%30 -] : ()
+>   %32 = Read copy [$15] : usize
+>   %33 = Prim Add [%32 1:usize] : usize
+>   %34 = Store [$15] %33 : ()
+>   %35 = Block - : ()
+>   %36 = Break L4 - : never
+>   %37 = Block - : ()
+>   %38 = If %10 [%35 %37] : ()
+>   %39 = Block - : ()
+>   %40 = Loop %39 - : ()
+>   %41 = Read copy [$15] : usize
+>   %42 = Store [$2 .at] %41 : ()
+>   %43 = Break L5 - : never
+>   %44 = Block - : ()
+>   %45 = Scope %44 [] : ()
     start := s.at
->   %47 = Read copy [$2 .at] : usize
+>   %46 = Read copy [$2 .at] : usize
     Owner {
->   %56 = NewStruct [%48 %47 %50 1:bool 0:usize %51 %52 0:usize %53 %55] : Owner
+>   %142 = NewStruct [%47 %46 %49 1:bool 0:usize %70 %91 0:usize %112 %141] : Owner
         inner: s,
->   %48 = Read move [$2] : Record
->   %49 = Intrinsic Empty [] : ()
+>   %47 = Read move [$2] : Record
+>   %48 = Intrinsic Empty [] : ()
         at: start,
         entry: root,
->   %50 = Read copy [$1] : usize
+>   %49 = Read copy [$1] : usize
         present: true,
         depth: 0,
         steps: [],
->   %51 = NewList - [] : List[i64]
+>   %50 = Store [$12] 0:usize : ()
+>   %51 = Read copy [$12] : usize
+>   %52 = Store [$23] %51 : ()
+>   %53 = Read copy [$23] : usize
+>   %54 = Store [$24] %53 : ()
+>   %55 = Read copy [$24] : usize
+>   %56 = Call std/rt.memory/size_of[i64] () : usize
+>   %57 = Call std/rt.memory/room[] (%55, %56) : usize
+>   %58 = NewStruct [%57] : Ptr[i64]
+>   %59 = Read copy [$24] : usize
+>   %60 = NewStruct [%58 %59] : Buffer[i64]
+>   %61 = Break L12 %60 : never
+>   %62 = Block - : Buffer[i64]
+>   %63 = Scope %62 [] : Buffer[i64]
+>   %64 = NewStruct [%63 0:usize] : List[i64]
+>   %65 = Break L13 %64 : never
+>   %66 = Block - : List[i64]
+>   %67 = Scope %66 [] : List[i64]
+>   %68 = Break L3 %67 : never
+>   %69 = Block - : List[i64]
+>   %70 = Scope %69 [] : List[i64]
         names: [],
->   %52 = NewList - [] : List[string]
+>   %71 = Store [$11] 0:usize : ()
+>   %72 = Read copy [$11] : usize
+>   %73 = Store [$21] %72 : ()
+>   %74 = Read copy [$21] : usize
+>   %75 = Store [$22] %74 : ()
+>   %76 = Read copy [$22] : usize
+>   %77 = Call std/rt.memory/size_of[string] () : usize
+>   %78 = Call std/rt.memory/room[] (%76, %77) : usize
+>   %79 = NewStruct [%78] : Ptr[string]
+>   %80 = Read copy [$22] : usize
+>   %81 = NewStruct [%79 %80] : Buffer[string]
+>   %82 = Break L10 %81 : never
+>   %83 = Block - : Buffer[string]
+>   %84 = Scope %83 [] : Buffer[string]
+>   %85 = NewStruct [%84 0:usize] : List[string]
+>   %86 = Break L11 %85 : never
+>   %87 = Block - : List[string]
+>   %88 = Scope %87 [] : List[string]
+>   %89 = Break L2 %88 : never
+>   %90 = Block - : List[string]
+>   %91 = Scope %90 [] : List[string]
         open: 0,
         frames: [],
->   %53 = NewList - [] : List[usize]
-        facts: Facts { items: [] },
->   %54 = NewList - [] : List[*dyn Inspectable]
->   %55 = NewStruct [%54] : Facts
+>   %92 = Store [$10] 0:usize : ()
+>   %93 = Read copy [$10] : usize
+>   %94 = Store [$19] %93 : ()
+>   %95 = Read copy [$19] : usize
+>   %96 = Store [$20] %95 : ()
+>   %97 = Read copy [$20] : usize
+>   %98 = Call std/rt.memory/size_of[usize] () : usize
+>   %99 = Call std/rt.memory/room[] (%97, %98) : usize
+>   %100 = NewStruct [%99] : Ptr[usize]
+>   %101 = Read copy [$20] : usize
+>   %102 = NewStruct [%100 %101] : Buffer[usize]
+>   %103 = Break L8 %102 : never
+>   %104 = Block - : Buffer[usize]
+>   %105 = Scope %104 [] : Buffer[usize]
+>   %106 = NewStruct [%105 0:usize] : List[usize]
+>   %107 = Break L9 %106 : never
+>   %108 = Block - : List[usize]
+>   %109 = Scope %108 [] : List[usize]
+>   %110 = Break L1 %109 : never
+>   %111 = Block - : List[usize]
+>   %112 = Scope %111 [] : List[usize]
+        facts: Facts { items: box::[List[*dyn Inspectable]]([]) },
+>   %113 = Store [$9] 0:usize : ()
+>   %114 = Read copy [$9] : usize
+>   %115 = Store [$17] %114 : ()
+>   %116 = Read copy [$17] : usize
+>   %117 = Store [$18] %116 : ()
+>   %118 = Read copy [$18] : usize
+>   %119 = Call std/rt.memory/size_of[*dyn Inspectable] () : usize
+>   %120 = Call std/rt.memory/room[] (%118, %119) : usize
+>   %121 = NewStruct [%120] : Ptr[*dyn Inspectable]
+>   %122 = Read copy [$18] : usize
+>   %123 = NewStruct [%121 %122] : Buffer[*dyn Inspectable]
+>   %124 = Break L6 %123 : never
+>   %125 = Block - : Buffer[*dyn Inspectable]
+>   %126 = Scope %125 [] : Buffer[*dyn Inspectable]
+>   %127 = NewStruct [%126 0:usize] : List[*dyn Inspectable]
+>   %128 = Break L7 %127 : never
+>   %129 = Block - : List[*dyn Inspectable]
+>   %130 = Scope %129 [] : List[*dyn Inspectable]
+>   %131 = Break L0 %130 : never
+>   %132 = Block - : List[*dyn Inspectable]
+>   %133 = Scope %132 [] : List[*dyn Inspectable]
+>   %134 = Store [$7] %133 : ()
+>   %135 = Read move [$7] : List[*dyn Inspectable]
+>   %136 = Intrinsic Empty [] : ()
+>   %138 = Store [$8] %135 : ()
+>   %139 = Ref take mut [$8] : *mut List[*dyn Inspectable]
+>   %140 = Coerce %139 [Weaken -] : *List[*dyn Inspectable]
+>   %141 = NewStruct [%140] : Facts
 >   exit sub 0 drops [$0]
->   summary kept [$0]
+>   storage sub 0: $8 cell
+>   summary kept [$0] writes
     }
 
 fn make_owner(text: string) -> Owner:
 > std/rt_tests.stage_case/make_owner
 >   local $0 text: string [param read]
->   %0 = Retain %12 Entry local $0 #0 : ()
+>   local $4 capacity: usize [read]
+>   local $5 capacity: usize [read]
+>   %0 = Retain %22 Entry local $0 #0 : ()
     p := Record { text: text, size: text.len(), at: 0, index: [], pending: [], held: 0 }
 >   %1 = Read borrow [$0] : string
 >   %2 = Call std/core/bytes_len[] (%1) : usize
->   %3 = Break L0 %2 : never
+>   %3 = Break L2 %2 : never
 >   %4 = Block - : usize
 >   %5 = Scope %4 [] : usize
->   %6 = NewList - [] : List[usize]
->   %7 = NewList - [] : List[usize]
->   %8 = Read move [$0] : string
->   %9 = Intrinsic Empty [] : ()
->   %10 = NewStruct [%8 %5 0:usize %6 %7 0:usize] : Record
->   %12 = Block %11 : Owner
+>   %6 = Store [$5] 0:usize : ()
+>   %7 = Read copy [$5] : usize
+>   %8 = Call std/collections.list/impl[T] List[T].with_capacity[usize] (%7) : List[usize]
+>   %9 = Break L1 %8 : never
+>   %10 = Block - : List[usize]
+>   %11 = Scope %10 [] : List[usize]
+>   %12 = Store [$4] 0:usize : ()
+>   %13 = Read copy [$4] : usize
+>   %14 = Call std/collections.list/impl[T] List[T].with_capacity[usize] (%13) : List[usize]
+>   %15 = Break L0 %14 : never
+>   %16 = Block - : List[usize]
+>   %17 = Scope %16 [] : List[usize]
+>   %18 = Read move [$0] : string
+>   %19 = Intrinsic Empty [] : ()
+>   %20 = NewStruct [%18 %5 0:usize %11 %17 0:usize] : Record
+>   %22 = Block %21 : Owner
     own_after_mutation(p, 0)
->   %11 = Call std/rt_tests.stage_case/own_after_mutation[] (%10, 0:usize) tail : Owner
+>   %21 = Call std/rt_tests.stage_case/own_after_mutation[] (%20, 0:usize) tail : Owner
 >   exit sub 0 drops [$0]
->   summary kept [$0]
+>   summary kept [$0] writes

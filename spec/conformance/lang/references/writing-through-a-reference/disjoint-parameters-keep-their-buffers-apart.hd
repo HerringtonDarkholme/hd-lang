@@ -56,7 +56,7 @@ tests:
 
     it("two lists sharing a buffer separate before either loop writes"):
         let mut xs = [+0, +0, +0]
-        let mut ys = xs
+        let mut ys = xs.clone()
         both(&mut xs, &mut ys)
         assert_equal(xs, [+6, +6, +6], reason="only the first list gains")
         assert_equal(ys, [-3, -3, -3], reason="only the second list loses")
@@ -68,17 +68,17 @@ tests:
         table.tally(&mut marks, &mut counts, 0)
         assert_equal(marks, [+2, +2, +2], reason="each hit row is marked per column")
         assert_equal(counts, [+20, +20, +20], reason="each first hit counts two columns")
-        let mut out = table.rows[2]
+        let mut out = table.rows[2].clone()
         rewrite(&table, &mut out)
         assert_equal(out, [+3, +4, +5], reason="the rows read are the table's own")
-        assert_equal(table.rows[2], [+0, +1, +2], reason="the table keeps its row")
+        assert_equal(&table.rows[2], &[+0, +1, +2], reason="the table keeps its row")
 
     it("fields of two borrowed records change apart"):
         let mut a = Holder { items: [+1, +2, +3] }
-        let mut b = Holder { items: a.items }
+        let mut b = Holder { items: a.items.clone() }
         fields(&mut a, &mut b)
-        assert_equal(a.items, [+2, +4, +6], reason="the doubled list is the first record's")
-        assert_equal(b.items, [+1, +2, +3, +2, +4, +6], reason="the grown list is the second's")
+        assert_equal(&a.items, &[+2, +4, +6], reason="the doubled list is the first record's")
+        assert_equal(&b.items, &[+1, +2, +3, +2, +4, +6], reason="the grown list is the second's")
 
     it("one parameter's row is read while another's elements change"):
         let mut scratch = [+5, +6]
@@ -92,7 +92,7 @@ tests:
         )
         assert_equal(scratch, [+8, +6], reason="the scratch changes only by its own writes")
         let mut shared = [+1, +2, +3, +4]
-        let mut row = shared
+        let mut row = shared.clone()
         let mut seen = [+0]
         save(&mut shared, &mut row, &mut seen, 2)
         assert_equal(shared, [+1, +2, +3, +4], reason="the copied row is the shared buffer's own")

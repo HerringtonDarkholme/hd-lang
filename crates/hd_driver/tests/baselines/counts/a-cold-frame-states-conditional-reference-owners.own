@@ -43,7 +43,7 @@ fn optional!(value: (&i32)?) -> i32:
 >   exit sub 0 drops [$0]
 >   summary none
 >   cancel %6 releases [%2147483648 %4294967295]
->   cancel %23 releases [%16 %27]
+>   cancel %23 releases [%4 %27]
 
 fn tagged!(value: Input[(&i32, i32)]) -> i32:
 > app/main/tagged
@@ -95,7 +95,7 @@ fn tagged!(value: Input[(&i32, i32)]) -> i32:
 >   storage sub 0: $2 cell
 >   summary none
 >   cancel %6 releases [%2147483648 %4294967295]
->   cancel %34 releases [%16 %38]
+>   cancel %34 releases [%4 %38]
 
 # Keep the frame path live: the stored closure can wait.
 fn pause!() -> void:

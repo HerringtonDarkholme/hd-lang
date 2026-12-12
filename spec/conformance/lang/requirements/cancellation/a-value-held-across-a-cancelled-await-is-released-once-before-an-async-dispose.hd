@@ -1,0 +1,41 @@
+# fixture-runtime-profile: pending-tick
+# expect-stdout: won
+# expect-stdout: closed
+# test: a list made before an await that a cancel reaches is released once, before a using! dispose that suspends runs, and never again when that dispose suspends
+# Spec lang/11 Cancellation: req.cancel.async-dispose, req.cancel.steps.
+use std.ops.AsyncDisposable
+use std.task.race
+
+pub trait Tick:
+    fn tick!(&mut self, note: string) -> void
+
+fn host_wait!() -> void $ Tick:
+    $.use(Tick).tick!("")
+
+struct Closer:
+    log: *mut List[string]
+
+impl AsyncDisposable for Closer:
+    fn dispose!(&mut self) -> void:
+        self.log.push("closed")
+
+fn first!() -> List[u8]:
+    [1]
+
+fn second!() -> List[u8] $ Tick:
+    host_wait!()
+    [2]
+
+fn talk!(log: *mut List[string]) -> string $ Tick:
+    using! closer = &mut Closer { log: log }
+    found := (first!(), second!())
+    "${found._0.len() + found._1.len()}"
+
+fn ready!() -> string:
+    "won"
+
+pub fn main!() -> void $ Console + Tick:
+    log := box::[List[string]]([])
+    let job: Suspend[string] = talk(log)
+    println(race!(job, ready()))
+    println(log.join(", "))

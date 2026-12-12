@@ -31,27 +31,28 @@ impl[S] Walker[S] for Reader[S]:
 > app/main/impl[S] Walker[S] for Reader[S].member
 >   local $0 self: &mut Reader[S] [param read]
 >   local $1 handle: *FieldRecord[S, F] [param read]
->   local $3 self: List[*dyn Inspectable] [read]
->   %0 = Read borrow [*$1 .info .facts .items] : List[*dyn Inspectable]
+>   %0 = Read borrow [*$1 .info .facts .items] : *List[*dyn Inspectable]
 >   %1 = LoanBegin %0 #0 : ()
->   %2 = Store [$3] %0 : ()
->   %3 = Read borrow [$3] : List[*dyn Inspectable]
->   %4 = Intrinsic ListLen [%3] : usize
->   %5 = Prim Eq [%4 0:usize] : bool
->   %6 = Break L0 %5 : never
->   %7 = Block - : bool
->   %8 = Scope %7 [] : bool
->   %9 = LoanClose %1 : ()
->   %10 = Prim Not [%8] : bool
->   %11 = Store [*$0 .found] %10 : ()
->   %13 = Intrinsic ParamOwned [1:i32] : bool
->   %14 = Drop [$1] : ()
->   %15 = Block - : ()
->   %16 = If %13 [%15 -] : ()
->   %17 = Release %18 Exit local $1 #2 : ()
->   %18 = Block %12 : Result[(), never]
+>   %2 = Block - : ()
+>   %3 = Read copy [*%0 .len] : usize
+>   %4 = Break L0 %3 : never
+>   %5 = Block - : usize
+>   %6 = Scope %5 [] : usize
+>   %7 = Prim Eq [%6 0:usize] : bool
+>   %8 = Break L1 %7 : never
+>   %9 = Block - : bool
+>   %10 = Scope %9 [] : bool
+>   %11 = LoanClose %1 : ()
+>   %12 = Prim Not [%10] : bool
+>   %13 = Store [*$0 .found] %12 : ()
+>   %15 = Intrinsic ParamOwned [1:i32] : bool
+>   %16 = Drop [$1] : ()
+>   %17 = Block - : ()
+>   %18 = If %15 [%17 -] : ()
+>   %19 = Release %20 Exit local $1 #2 : ()
+>   %20 = Block %14 : Result[(), never]
         .Ok(())
->   %12 = NewVariant #0 [-] : Result[(), never]
+>   %14 = NewVariant #0 [-] : Result[(), never]
 >   summary kept [] borrows [$1] writes
 
 trait HasFacts:
@@ -102,12 +103,32 @@ struct Record:
 > app/main/impl HasFacts for Record by Structure.structure member facts 0 0
 >   local $0 $ref: Mark [read assigned captured captured-assigned]
 >   local $1 $ref: *Mark [read assigned captured]
->   %0 = Retain %15 CacheRead #0 : ()
->   %1 = Retain %15 CacheWrite #0 : ()
+>   local $2 $ref: List[*dyn Inspectable] [read assigned captured captured-assigned]
+>   local $3 $ref: List[*dyn Inspectable] [read assigned captured captured-assigned]
+>   local $4 capacity: usize [read]
+>   %0 = Retain %32 CacheRead #0 : ()
+>   %1 = Retain %32 CacheWrite #0 : ()
 >   %3 = Box #0 #1 : ()
->   %13 = NewList - [%12] : List[*dyn Inspectable]
->   %14 = NewStruct [%13] : Facts
->   %15 = Block %14 : Facts
+>   %13 = Store [$4] 1:usize : ()
+>   %14 = Read copy [$4] : usize
+>   %15 = Call std/collections.list/impl[T] List[T].with_capacity[*dyn Inspectable] (%14) : List[*dyn Inspectable]
+>   %16 = Break L0 %15 : never
+>   %17 = Block - : List[*dyn Inspectable]
+>   %18 = Scope %17 [] : List[*dyn Inspectable]
+>   %19 = Box #2 #0 : ()
+>   %20 = Store [$2] %18 : ()
+>   %21 = FlagSet [$2] #5 : ()
+>   %22 = Ref mut local frame [$2] : &mut List[*dyn Inspectable]
+>   %23 = Call std/iter/FromListLiteral.literal_push for List[*dyn Inspectable] [*dyn Inspectable] via Impl (%22, %12) : ()
+>   %24 = LoanEnd [%22] : ()
+>   %25 = FlagClear [$2] #5 : ()
+>   %26 = Read move [$2] : List[*dyn Inspectable]
+>   %27 = Intrinsic Empty [] : ()
+>   %28 = Box #3 #1 : ()
+>   %29 = Store [$3] %26 : ()
+>   %30 = Ref take [$3] : *List[*dyn Inspectable]
+>   %31 = NewStruct [%30] : Facts
+>   %32 = Block %31 : Facts
     name: string
 
 impl HasFacts for Record by Structure:
@@ -122,7 +143,7 @@ impl HasFacts for Record by Structure:
 >   %10 = LoanEnd [%7] : ()
 >   %11 = Block %9 : Inspectable
 >   %12 = RefDyn %11 : *dyn Inspectable
->   storage sub 0: $0 cell
+>   storage sub 0: $0 cell, $2 slot, $3 cell
 
 fn inspect_field() -> bool:
     Record { name: "name" }.has_facts()

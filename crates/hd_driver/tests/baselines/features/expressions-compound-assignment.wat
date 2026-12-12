@@ -3,12 +3,10 @@
   (import "fixture" "rt:str" (func $rt:str (param i32) (result i32)))
   (import "fixture" "rt:memory_copy/0/0" (func $rt:memory_copy/0/0 (param i32 i32 i32)))
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
-  (import "fixture" "rt:panic'1" (func $rt:panic'1))
-  (import "fixture" "rt:list_unique" (func $rt:list_unique (param i32) (result i32)))
-  (import "fixture" "rt:map_lookup" (func $rt:map_lookup (param i32 i32 i32 i32) (result i32)))
-  (import "fixture" "rt:panic'2" (func $rt:panic'2))
-  (import "fixture" "rt:map_unique" (func $rt:map_unique (param i32) (result i32)))
-  (import "fixture" "heap" (memory $heap 1))
+  (import "fixture" "impl[T, I < Unsigned] IndexMut[I] for List[T].index_mut[string, usize]" (func $"impl[T, I < Unsigned] IndexMut[I] for List[T].index_mut[string, usize]" (param i32 i32) (result i32)))
+  (import "fixture" "rt:str_append" (func $rt:str_append (param i32 i32 i32 i32) (result i32 i32)))
+  (import "fixture" "impl[K < Copy & Eq & Hash, V] IndexMut[K] for Map[K, V].index_mut[string, i64]" (func $"impl[K < Copy & Eq & Hash, V] IndexMut[K] for Map[K, V].index_mut[string, i64]" (param i32 i32 i32) (result i32)))
+  (import "fixture" "heap" (memory $heap 129))
   (func $field_append (param $t i32) (param $s.0 i32) (param $s.1 i32) (local $t1 i32) (local $t0 i32) (local $t2 i32) (local $t3 i32) (local $t4 i32)
     ;; 17 |     t.log += s
     local.get $t
@@ -53,128 +51,54 @@
       call $rt:release_ref
     end
   )
-  (func $list_append (param $xs i32) (param $i i32) (local $t0 i32) (local $t1 i32) (local $t2 i32) (local $t3 i32) (local $t4 i32)
+  (func $list_append (param $xs i32) (param $i i32) (local $t0 i32)
     ;; 14 |     xs[i] += "!"
+    local.get $xs
     local.get $i
-    local.get $xs
+    call $"impl[T, I < Unsigned] IndexMut[I] for List[T].index_mut[string, usize]"
+    local.tee $xs
+    local.tee $i
     i32.load $heap
-    local.set $t0
-    local.tee $t1
-    local.get $t0
+    local.get $i
+    i32.const 0
+    i32.store $heap
+    local.get $i
     i32.load $heap offset=4
-    i32.ge_u
-    if
-      call $rt:panic'1
-      unreachable
-    end
-    local.get $t0
-    local.get $t1
-    i32.const 8
-    i32.mul
-    i32.add
-    local.tee $t0
-    i32.load $heap offset=16
-    local.get $t0
-    i32.load $heap offset=20
-    local.set $t0
-    local.set $t1
-    local.get $t0
+    local.get $i
+    i32.const 0
+    i32.store $heap offset=4
+    i32.const 618 ;; &"!"
     i32.const 1
-    i32.add
-    local.tee $t2
-    call $rt:str
-    local.tee $t3
-    local.tee $t4
-    local.get $t1
-    local.get $t0
-    call $rt:memory_copy/0/0
-    local.get $t4
-    local.get $t0
-    i32.add
-    i32.const 33
-    i32.store8 $heap
+    call $rt:str_append
+    local.set $i
+    local.set $t0
     local.get $xs
     i32.load $heap
-    call $rt:list_unique
-    local.set $t0
     local.get $xs
     local.get $t0
     i32.store $heap
+    local.get $xs
     local.get $i
-    local.get $t0
-    i32.load $heap offset=4
-    i32.ge_u
-    if
-      call $rt:panic'1
-      unreachable
-    end
-    local.get $t0
-    local.get $i
-    i32.const 8
-    i32.mul
-    i32.add
+    i32.store $heap offset=4
     local.tee $xs
-    i32.load $heap offset=16
-    local.tee $i
     if
-      local.get $i
+      local.get $xs
       call $rt:release_ref
     end
-    local.get $xs
-    local.get $t3
-    i32.store $heap offset=16
-    local.get $xs
-    local.get $t2
-    i32.store $heap offset=20
   )
-  (func $map_add (param $m i32) (param $k.0 i32) (param $k.1 i32) (local $t0 i32) (local $t1 i64)
+  (func $map_add (param $m i32) (param $k.0 i32) (param $k.1 i32) (local $t0 i64)
     ;; 11 |     m[k] += 1
     local.get $m
-    i32.load $heap
-    local.tee $t0
-    i32.const 0
     local.get $k.0
     local.get $k.1
-    call $rt:map_lookup
-    local.tee $k.0
-    i32.const 0
-    i32.lt_s
-    if
-      call $rt:panic'2
-      unreachable
-    end
-    local.get $t0
-    local.get $t0
-    i32.load $heap offset=12
-    i32.const 14
-    i32.mul
-    i32.add
-    local.get $k.0
-    i32.const 16
-    i32.mul
-    i32.add
-    i64.load $heap offset=40
+    call $"impl[K < Copy & Eq & Hash, V] IndexMut[K] for Map[K, V].index_mut[string, i64]"
+    local.tee $m
+    i64.load $heap
     i64.const 1
     i64.add
-    local.set $t1
+    local.set $t0
     local.get $m
-    i32.load $heap
-    call $rt:map_unique
-    local.set $k.1
-    local.get $m
-    local.get $k.1
-    i32.store $heap
-    local.get $k.1
-    local.get $k.1
-    i32.load $heap offset=12
-    i32.const 14
-    i32.mul
-    i32.add
-    local.get $k.0
-    i32.const 16
-    i32.mul
-    i32.add
-    local.get $t1
-    i64.store $heap offset=40
+    local.get $t0
+    i64.store $heap
   )
 )

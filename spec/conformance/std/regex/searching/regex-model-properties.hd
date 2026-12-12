@@ -87,9 +87,10 @@ fn verify_match(found: Match, text: string) -> void:
         reason="match text is its exact byte slice",
     )
 
-fn verify_all(found: List[Match], text: string) -> void:
+fn verify_all(found: &List[Match], text: string) -> void:
     let previous: Match? = .None
-    for current in found:
+    for current_ref in found:
+        current := *current_ref
         verify_match(current, text)
         match previous:
             .Some(before) =>
@@ -107,7 +108,7 @@ fn verify_all(found: List[Match], text: string) -> void:
             .None => pass
         previous = .Some(current)
 
-fn verify_captures(found: Captures, whole: Match, text: string) -> void:
+fn verify_captures(found: &Captures, whole: Match, text: string) -> void:
     assert_equal(found.get(0), .Some(whole), reason="capture zero is the whole match")
     for index in 0..found.len():
         match found.get(index):
@@ -199,11 +200,11 @@ tests:
         compiled := Regex::new(quote_literal(literal)).expect("an escaped literal compiles")
         actual := compiled.find_all(text).collect::[List[Match]]()
         assert_equal(
-            actual,
-            literal_all(literal, text),
+            &actual,
+            &literal_all(literal, text),
             reason="independent nonoverlapping searches",
         )
-        verify_all(actual, text)
+        verify_all(&actual, text)
     )
 
     it_prop("the empty pattern advances across Unicode scalar boundaries", cases=100, prop=fn!(
@@ -214,11 +215,11 @@ tests:
             expected.push(Match { start: boundary, end: boundary, text: "" })
         actual := Regex::new("").expect("empty compiles").find_all(text).collect::[List[Match]]()
         assert_equal(
-            actual,
-            expected,
+            &actual,
+            &expected,
             reason="one empty match at each boundary including both ends",
         )
-        verify_all(actual, text)
+        verify_all(&actual, text)
     )
 
     it_prop("is_match agrees with find and all matches advance", cases=100, prop=fn!(
@@ -232,7 +233,7 @@ tests:
                 compiled.find(text).is_some(),
                 reason="search APIs agree",
             )
-            verify_all(compiled.find_all(text).collect::[List[Match]](), text)
+            verify_all(&compiled.find_all(text).collect::[List[Match]](), text)
     )
 
     it_prop("capture spans stay inside the chosen whole match", cases=100, prop=fn!(
@@ -244,7 +245,7 @@ tests:
             match compiled.captures(text):
                 .Some(groups) =>
                     verify_captures(
-                        groups,
+                        &groups,
                         compiled.find(text).expect("captures imply a match"),
                         text,
                     )
@@ -258,7 +259,7 @@ tests:
                 reason="captures_all reports every find_all match",
             )
             for index in 0..matches.len():
-                verify_captures(captured[index], matches[index], text)
+                verify_captures(&captured[index], matches[index], text)
     )
 
     it_each("empty anchors multiline and Unicode classes have explicit spans", rows=[
@@ -321,8 +322,8 @@ tests:
     ], body=fn!(row: MatchCase):
         compiled := Regex::new(row.pattern).expect("the explicit pattern compiles")
         assert_equal(
-            compiled.find_all(row.text).collect::[List[Match]](),
-            row.found,
+            &compiled.find_all(row.text).collect::[List[Match]](),
+            &row.found,
             reason="exact leftmost-first and byte-offset expectations",
         )
         let first: Match? = .None
@@ -330,7 +331,7 @@ tests:
             first = .Some(row.found[0])
         assert_equal(compiled.find(row.text), first, reason="find is the first listed match")
         assert_equal(compiled.is_match(row.text), first.is_some(), reason="is_match agrees")
-        verify_all(row.found, row.text)
+        verify_all(&row.found, row.text)
     )
 
     it_each("optional repeated and Unicode captures have explicit spans", rows=[
@@ -411,7 +412,7 @@ tests:
                 row.groups[index],
                 reason="exact group span and optional participation",
             )
-        verify_captures(found, row.groups[0].expect("whole match"), row.text)
+        verify_captures(&found, row.groups[0].expect("whole match"), row.text)
     )
 
     # Invalid flags and properties stay typed errors rather than literals.

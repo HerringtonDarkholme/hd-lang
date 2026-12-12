@@ -19,5 +19,5 @@ pub fn main!() -> void $ Console + Clock:
         log.push("done $n")
         n
     println(guarded!(1))
-    for line in log:
+    for line in &log:
         println(line)

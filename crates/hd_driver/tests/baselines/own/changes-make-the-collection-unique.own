@@ -10,45 +10,158 @@ struct Bag:
     items: List[i32]
 
 fn change(mut rows: List[List[i32]], mut bags: List[Bag], mut m: Map[string, List[i32]], i: usize) -> void:
-> app/main/change
->   local $0 rows: List[List[i32]] [param read]
->   local $1 bags: List[Bag] [param read]
->   local $2 m: Map[string, List[i32]] [param read]
->   local $3 i: usize [param read]
->   %0 = Retain %30 Entry local $0 #0 : ()
->   %1 = Retain %30 Entry local $1 #0 : ()
->   %2 = Retain %30 Entry local $2 #0 : ()
     rows[i].push(1)
->   %3 = Read copy [$3] : usize
->   %4 = IsUnique [$0] : ()
->   %5 = IsUnique [$0 [%3]] : ()
->   %6 = Read borrow [$0 [%3]] : List[i32]
->   %7 = Intrinsic ListPush [%6 1:i32] : ()
->   %8 = Drop [$0] : ()
->   %30 = Block - : ()
+> app/main/change
+>   local $0 rows: List[List[i32]] [param read assigned captured captured-assigned]
+>   local $1 bags: List[Bag] [param read assigned captured captured-assigned]
+>   local $2 m: Map[string, List[i32]] [param read assigned captured captured-assigned]
+>   local $3 i: usize [param read]
+>   local $5 self: &mut List[i32] [read]
+>   local $6 value: i32 [read]
+>   local $7 size: usize [:= read assigned]
+>   local $8 self: &mut List[i32] [read]
+>   local $9 value: i32 [read]
+>   local $10 size: usize [:= read assigned]
+>   local $11 self: &mut List[i32] [read]
+>   local $12 value: i32 [read]
+>   local $13 size: usize [:= read assigned]
+>   %0 = Box #0 #0 : ()
+>   %1 = Box #1 #0 : ()
+>   %2 = Box #2 #0 : ()
+>   %3 = Ref mut local frame [$0] : &mut List[List[i32]]
+>   %4 = Read copy [$3] : usize
+>   %5 = Call std/ops/IndexMut.index_mut for List[List[i32]] [usize] via Impl (%3, %4) : &mut List[i32]
+>   %6 = LoanEnd [%3] : ()
+>   %7 = Ref mut local [*%5] : &mut List[i32]
+>   %8 = Drop [%5] : ()
+>   %9 = LoanBegin %7 #0 : ()
+>   %10 = LoanBegin %7 #2 : ()
+>   %11 = Store [$11] %7 : ()
+>   %12 = Store [$12] 1:i32 : ()
+>   %13 = Read borrow [$11] : &mut List[i32]
+>   %14 = Coerce %13 [Weaken -] : &List[i32]
+>   %15 = Call std/collections.list/impl[T] List[T].len[i32] (%14) : usize
+>   %16 = Store [$13] %15 : ()
+>   %17 = Ref local [*$11 .buffer] : &Buffer[i32]
+>   %18 = Call std/rt.memory/impl[T] Buffer[T].capacity[i32] (%17) : usize
+>   %19 = LoanEnd [%17] : ()
+>   %20 = Read copy [$13] : usize
+>   %21 = Prim Le [%18 %20] : bool
+>   %22 = Read borrow [$11] : &mut List[i32]
+>   %23 = Read copy [$13] : usize
+>   %24 = Call std/rt.bytes/collection_capacity_sum[] (%23, 1:usize) : usize
+>   %25 = Call std/collections.list/impl[T] List[T].reserve_for[i32] (%22, %24) : ()
+>   %26 = Block - : ()
+>   %27 = If %21 [%26 -] : ()
+>   %28 = Ref local [*$11 .buffer] : &Buffer[i32]
+>   %29 = Read copy [$13] : usize
+>   %30 = Call std/rt.memory/impl[T] Buffer[T].at[i32] (%28, %29) : Ptr[i32]
+>   %31 = LoanEnd [%28] : ()
+>   %32 = Read copy [$12] : i32
+>   %33 = Store [ptr %30] %32 : ()
+>   %34 = Read copy [$13] : usize
+>   %35 = Prim Add [%34 1:usize] : usize
+>   %36 = Store [*$11 .len] %35 : ()
+>   %37 = Break L2 - : never
+>   %38 = Block - : ()
+>   %39 = Scope %38 [] : ()
+>   %40 = LoanClose %9 : ()
+>   %41 = Drop [$11] : ()
+>   %42 = Drop [$0] : ()
+>   %133 = Block - : ()
     bags[i].count = 2
->   %9 = Read copy [$3] : usize
->   %10 = IsUnique [$1] : ()
->   %11 = Store [$1 [%9] .count] 2:i32 : ()
+>   %43 = Ref mut local frame [$1] : &mut List[Bag]
+>   %44 = Read copy [$3] : usize
+>   %45 = Call std/ops/IndexMut.index_mut for List[Bag] [usize] via Impl (%43, %44) : &mut Bag
+>   %46 = LoanEnd [%43] : ()
+>   %47 = Coerce 2:i32 [Weaken -] : i32
+>   %48 = Store [*%45 .count] %47 : ()
+>   %49 = Drop [%45] : ()
     bags[i].items.push(3)
->   %12 = Read copy [$3] : usize
->   %13 = IsUnique repeat [$1] : ()
->   %14 = IsUnique [$1 [%12] .items] : ()
->   %15 = Read borrow [$1 [%12] .items] : List[i32]
->   %16 = Intrinsic ListPush [%15 3:i32] : ()
->   %17 = Drop [$1] : ()
+>   %50 = Ref mut local frame [$1] : &mut List[Bag]
+>   %51 = Read copy [$3] : usize
+>   %52 = Call std/ops/IndexMut.index_mut for List[Bag] [usize] via Impl (%50, %51) : &mut Bag
+>   %53 = LoanEnd [%50] : ()
+>   %54 = Ref mut local [*%52 .items] : &mut List[i32]
+>   %55 = Drop [%52] : ()
+>   %56 = LoanBegin %54 #0 : ()
+>   %57 = LoanBegin %54 #2 : ()
+>   %58 = Store [$8] %54 : ()
+>   %59 = Store [$9] 3:i32 : ()
+>   %60 = Read borrow [$8] : &mut List[i32]
+>   %61 = Coerce %60 [Weaken -] : &List[i32]
+>   %62 = Call std/collections.list/impl[T] List[T].len[i32] (%61) : usize
+>   %63 = Store [$10] %62 : ()
+>   %64 = Ref local [*$8 .buffer] : &Buffer[i32]
+>   %65 = Call std/rt.memory/impl[T] Buffer[T].capacity[i32] (%64) : usize
+>   %66 = LoanEnd [%64] : ()
+>   %67 = Read copy [$10] : usize
+>   %68 = Prim Le [%65 %67] : bool
+>   %69 = Read borrow [$8] : &mut List[i32]
+>   %70 = Read copy [$10] : usize
+>   %71 = Call std/rt.bytes/collection_capacity_sum[] (%70, 1:usize) : usize
+>   %72 = Call std/collections.list/impl[T] List[T].reserve_for[i32] (%69, %71) : ()
+>   %73 = Block - : ()
+>   %74 = If %68 [%73 -] : ()
+>   %75 = Ref local [*$8 .buffer] : &Buffer[i32]
+>   %76 = Read copy [$10] : usize
+>   %77 = Call std/rt.memory/impl[T] Buffer[T].at[i32] (%75, %76) : Ptr[i32]
+>   %78 = LoanEnd [%75] : ()
+>   %79 = Read copy [$9] : i32
+>   %80 = Store [ptr %77] %79 : ()
+>   %81 = Read copy [$10] : usize
+>   %82 = Prim Add [%81 1:usize] : usize
+>   %83 = Store [*$8 .len] %82 : ()
+>   %84 = Break L1 - : never
+>   %85 = Block - : ()
+>   %86 = Scope %85 [] : ()
+>   %87 = LoanClose %56 : ()
+>   %88 = Drop [$8] : ()
+>   %89 = Drop [$1] : ()
     m["a"] = []
->   %18 = NewList - [] : List[i32]
->   %19 = IsUnique [$2] : ()
->   %20 = Read borrow [$2] : Map[string, List[i32]]
->   %21 = Intrinsic MapSet [%20 "a" %18] : ()
->   %22 = Retain %21 Operation operand 1 #0 : ()
+>   %90 = Ref mut local frame [$2] : &mut Map[string, List[i32]]
+>   %91 = Call std/iter/FromListLiteral.literal_with_capacity for List[i32] [i32] via Impl (0:usize) : List[i32]
+>   %92 = Call std/ops/IndexSet.index_set for Map[string, List[i32]] [string, List[i32]] via Impl (%90, "a", %91) : ()
+>   %93 = LoanEnd [%90] : ()
     m["a"].push(4)
->   %23 = Read borrow [$2] : Map[string, List[i32]]
->   %24 = Intrinsic MapEntry [%23 "a"] : usize
->   %25 = IsUnique [$2] : ()
->   %26 = IsUnique [$2 [%24]] : ()
->   %27 = Read borrow [$2 [%24]] : List[i32]
->   %28 = Intrinsic ListPush [%27 4:i32] : ()
->   %29 = Drop [$2] : ()
+>   %94 = Ref mut local frame [$2] : &mut Map[string, List[i32]]
+>   %95 = Call std/ops/IndexMut.index_mut for Map[string, List[i32]] [string] via Impl (%94, "a") : &mut List[i32]
+>   %96 = LoanEnd [%94] : ()
+>   %97 = Ref mut local [*%95] : &mut List[i32]
+>   %98 = Drop [%95] : ()
+>   %99 = LoanBegin %97 #0 : ()
+>   %100 = LoanBegin %97 #2 : ()
+>   %101 = Store [$5] %97 : ()
+>   %102 = Store [$6] 4:i32 : ()
+>   %103 = Read borrow [$5] : &mut List[i32]
+>   %104 = Coerce %103 [Weaken -] : &List[i32]
+>   %105 = Call std/collections.list/impl[T] List[T].len[i32] (%104) : usize
+>   %106 = Store [$7] %105 : ()
+>   %107 = Ref local [*$5 .buffer] : &Buffer[i32]
+>   %108 = Call std/rt.memory/impl[T] Buffer[T].capacity[i32] (%107) : usize
+>   %109 = LoanEnd [%107] : ()
+>   %110 = Read copy [$7] : usize
+>   %111 = Prim Le [%108 %110] : bool
+>   %112 = Read borrow [$5] : &mut List[i32]
+>   %113 = Read copy [$7] : usize
+>   %114 = Call std/rt.bytes/collection_capacity_sum[] (%113, 1:usize) : usize
+>   %115 = Call std/collections.list/impl[T] List[T].reserve_for[i32] (%112, %114) : ()
+>   %116 = Block - : ()
+>   %117 = If %111 [%116 -] : ()
+>   %118 = Ref local [*$5 .buffer] : &Buffer[i32]
+>   %119 = Read copy [$7] : usize
+>   %120 = Call std/rt.memory/impl[T] Buffer[T].at[i32] (%118, %119) : Ptr[i32]
+>   %121 = LoanEnd [%118] : ()
+>   %122 = Read copy [$6] : i32
+>   %123 = Store [ptr %120] %122 : ()
+>   %124 = Read copy [$7] : usize
+>   %125 = Prim Add [%124 1:usize] : usize
+>   %126 = Store [*$5 .len] %125 : ()
+>   %127 = Break L0 - : never
+>   %128 = Block - : ()
+>   %129 = Scope %128 [] : ()
+>   %130 = LoanClose %99 : ()
+>   %131 = Drop [$5] : ()
+>   %132 = Drop [$2] : ()
 >   exit sub 0 drops [$0 $1 $2]
+>   storage sub 0: $0 slot, $1 slot, $2 slot

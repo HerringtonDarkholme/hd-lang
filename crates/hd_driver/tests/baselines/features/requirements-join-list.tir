@@ -22,93 +22,72 @@ fn all!(keys: List[string]) -> usize:
     let tasks: List[Suspend[string]] = [for k in keys => fetch(k)]
 > app/main/all
 >   local $0 keys: List[string] [param read]
->   local $1 $acc: List[Suspend[string]] [assigned]
->   local $2 $coll: List[string] [assigned]
->   local $3 $len: usize [assigned]
->   local $4 $pos: usize [assigned]
->   local $5 $end: usize [assigned]
->   local $6 k: string [read assigned]
->   local $7 tasks: List[Suspend[string]] [read assigned]
->   local $8 results: List[string] [:= read assigned]
->   local $9 n: usize [read assigned mutated]
->   local $10 $len: usize [assigned]
->   local $11 $pos: usize [assigned]
->   local $12 r: &string [read assigned]
->   %0 = NewList - [] : List[Suspend[string]]
+>   local $1 $ref: List[Suspend[string]] [read assigned captured captured-assigned]
+>   local $2 $ref: ListIntoIter[string] [read assigned captured captured-assigned]
+>   local $3 $iter: &mut ListIntoIter[string] [assigned]
+>   local $4 k: string [read assigned]
+>   local $5 tasks: List[Suspend[string]] [read assigned]
+>   local $6 results: List[string] [:= read assigned captured]
+>   local $7 n: usize [read assigned mutated]
+>   local $8 $ref: ListIter[string] [read assigned captured captured-assigned]
+>   local $9 $iter: &mut ListIter[string] [assigned]
+>   local $10 r: &string [read assigned]
+>   %0 = Call std/iter/FromListLiteral.literal_with_capacity for List[Suspend[string]] [Suspend[string]] via Impl (0:usize) : List[Suspend[string]]
 >   %1 = Store [$1] %0 : ()
 >   %2 = Read [$0] : List[string]
->   %3 = Store [$2] %2 : ()
->   %4 = Read [$2] : List[string]
->   %5 = Intrinsic ListLen [%4] : usize
+>   %3 = Call std/iter/Iterable.into_iter for List[string] [string] via Impl (%2) : ListIntoIter[string]
+>   %4 = Store [$2] %3 : ()
+>   %5 = Ref mut local [$2] : &mut ListIntoIter[string]
 >   %6 = Store [$3] %5 : ()
->   %7 = Read [$3] : usize
->   %8 = Read [$1] : List[Suspend[string]]
->   %9 = Intrinsic ListReserve [%8 %7] : ()
->   %10 = Read [$3] : usize
->   %11 = Store [$5] %10 : ()
->   %12 = Store [$4] 0:usize : ()
->   %13 = Read [$4] : usize
->   %14 = Read [$5] : usize
->   %15 = Prim Lt [%13 %14] : bool
->   %16 = Read [$4] : usize
->   %17 = Read [$2 [%16]] : string
->   %18 = Read [$4] : usize
->   %19 = Prim Add [%18 1:usize] : usize
->   %20 = Store [$4] %19 : ()
->   %21 = Read [$1] : List[Suspend[string]]
->   %22 = Read [$6] : string
->   %23 = Call app/main/fetch[] (%22) : Suspend[string]
->   %24 = Intrinsic ListPush [%21 %23] : ()
+>   %7 = Read [$3] : &mut ListIntoIter[string]
+>   %8 = Call std/iter/Iterator.next for ListIntoIter[string] [string] via Impl (%7) : string?
+>   %9 = Read [$4] : string
+>   %10 = Call app/main/fetch[] (%9) : Suspend[string]
+>   %11 = Ref mut local [$1] : &mut List[Suspend[string]]
+>   %12 = Call std/iter/FromListLiteral.literal_push for List[Suspend[string]] [Suspend[string]] via Impl (%11, %10) : ()
+>   %13 = Block - : ()
+>   %14 = Break L0 - : never
+>   %15 = Block - : ()
+>   %16 = Read [%8 as #1 .0] : string
+>   %17 = Store [$4] %16 : ()
+>   %23 = Block - : never
+>   %24 = Match %8 [%23 %13 %15] : ()
 >   %25 = Block - : ()
->   %26 = Store [$6] %17 : ()
->   %28 = Block - : never
->   %29 = Match %17 [%28 %25] : ()
->   %30 = Block - : ()
->   %31 = Break L0 - : never
->   %32 = Block - : ()
->   %33 = If %15 [%30 %32] : ()
->   %34 = Block - : ()
->   %35 = Loop %34 - : ()
->   %36 = Read [$1] : List[Suspend[string]]
->   %37 = Store [$7] %36 : ()
->   %71 = Block %70 : usize
+>   %26 = Loop %25 - : ()
+>   %27 = Read [$1] : List[Suspend[string]]
+>   %28 = Store [$5] %27 : ()
+>   %60 = Block %59 : usize
     results := join!(tasks...)
->   %38 = Read [$7] : List[Suspend[string]]
->   %39 = Await std/task/all_list[string] (%38) : List[string]
->   %40 = Store [$8] %39 : ()
+>   %29 = Read [$5] : List[Suspend[string]]
+>   %30 = Await std/task/all_list[string] (%29) : List[string]
+>   %31 = Store [$6] %30 : ()
     let mut n = 0
->   %41 = Store [$9] 0:usize : ()
+>   %32 = Store [$7] 0:usize : ()
     for r in &results:
->   %42 = Read [$8] : List[string]
->   %43 = Intrinsic ListLen [%42] : usize
->   %44 = Store [$10] %43 : ()
->   %45 = Store [$11] 0:usize : ()
->   %46 = Read [$11] : usize
->   %47 = Read [$10] : usize
->   %48 = Prim Lt [%46 %47] : bool
->   %49 = Read [$11] : usize
->   %50 = Read [$11] : usize
->   %51 = Prim Add [%50 1:usize] : usize
->   %52 = Store [$11] %51 : ()
->   %53 = Ref local [%42 [%49]] : &string
->   %59 = Block - : ()
->   %60 = Store [$12] %53 : ()
->   %62 = Block - : never
->   %63 = Match %53 [%62 %59] : ()
->   %64 = Block - : ()
->   %65 = Break L1 - : never
->   %66 = Block - : ()
->   %67 = If %48 [%64 %66] : ()
->   %68 = Block - : ()
->   %69 = Loop %68 - : ()
+>   %33 = Ref local [$6] : &List[string]
+>   %34 = Call std/iter/Iterable.into_iter for &List[string] [&string] via Impl (%33) : ListIter[string]
+>   %35 = Store [$8] %34 : ()
+>   %36 = Ref mut local [$8] : &mut ListIter[string]
+>   %37 = Store [$9] %36 : ()
+>   %38 = Read [$9] : &mut ListIter[string]
+>   %39 = Call std/iter/Iterator.next for ListIter[string] [&string] via Impl (%38) : &string?
+>   %45 = Block - : ()
+>   %46 = Break L1 - : never
+>   %47 = Block - : ()
+>   %48 = Read [%39 as #1 .0] : &string
+>   %49 = Store [$10] %48 : ()
+>   %55 = Block - : never
+>   %56 = Match %39 [%55 %45 %47] : ()
+>   %57 = Block - : ()
+>   %58 = Loop %57 - : ()
         n += r.len()
->   %54 = Read [$9] : usize
->   %55 = Read [$12] : &string
->   %56 = Call std/text/impl string.len[] (%55) : usize
->   %57 = Prim Add [%54 %56] : usize
->   %58 = Store [$9] %57 : ()
+>   %40 = Read [$7] : usize
+>   %41 = Read [$10] : &string
+>   %42 = Call std/text/impl string.len[] (%41) : usize
+>   %43 = Prim Add [%40 %42] : usize
+>   %44 = Store [$7] %43 : ()
     n
->   %70 = Read [$9] : usize
+>   %59 = Read [$7] : usize
 
 # Keep the frame path live: the stored closure can wait.
 fn pause!() -> void:

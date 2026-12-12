@@ -32,7 +32,7 @@ fn change!(n: *mut Note) -> usize:
 >   %8 = LoanEnd [%4] : ()
 >   %9 = Drop [$0] : ()
 >   exit sub 0 drops [$0]
->   cancel %10 releases [%16 %11]
+>   cancel %10 releases [%4 %11]
 
 fn other!() -> usize:
     1

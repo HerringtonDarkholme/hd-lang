@@ -3,7 +3,7 @@
   (import "fixture" "heap" (memory $heap 1))
   (import "fixture" "table0" (table $table0 2 funcref))
   (func $uniq_after_guard (param $xs i32) (param $head i32) (param $n i32) (result i32) (local $sum i32) (local $t1 i32) (local $t0 i32) (local $i i32) (local $t2 i32)
-    ;; 39 |     for i in 0..n:
+    ;; 38 |     for i in 0..n:
     local.get $xs
     i32.load $heap offset=8
     local.set $t0
@@ -23,15 +23,15 @@
         i32.const 1
         i32.add
         local.set $t1
-    ;; 40 |         sum += xs[head] * xs[(xs.len() - 1) & (head + i)]
+    ;; 39 |         sum += xs[head] * xs[(xs.len() - 1) & (head + i)]
         local.get $head
         local.get $t0
         i32.ge_u
         if
-          i32.const 159 ;; &"index-out-of-bounds"
+          i32.const 239 ;; &"index-out-of-bounds"
           i32.const 19
-          i32.const 178 ;; &"uniq list index out of bounds"
-          i32.const 29
+          i32.const 258 ;; &"list index out of bounds"
+          i32.const 24
           i32.const 0
           call_indirect $table0 (param i32 i32 i32 i32)
           unreachable
@@ -54,10 +54,10 @@
         local.get $t0
         i32.ge_u
         if
-          i32.const 159 ;; &"index-out-of-bounds"
+          i32.const 239 ;; &"index-out-of-bounds"
           i32.const 19
-          i32.const 178 ;; &"uniq list index out of bounds"
-          i32.const 29
+          i32.const 258 ;; &"list index out of bounds"
+          i32.const 24
           i32.const 0
           call_indirect $table0 (param i32 i32 i32 i32)
           unreachable
@@ -75,74 +75,79 @@
         i32.mul
         i32.add
         local.set $sum
-    ;; 39 |     for i in 0..n:
+    ;; 38 |     for i in 0..n:
         br 0
       end
     end
-    ;; 41 |     sum
+    ;; 40 |     sum
     local.get $sum
   )
-  (func $list_wrapping (param $xs i32) (param $head i32) (param $n i32) (result i32) (local $sum i32) (local $t2 i32) (local $t0 i32) (local $i i32) (local $t1 i32)
-    ;; 58 |     if !(xs.len() <= 0):
+  (func $list_wrapping (param $xs i32) (param $head i32) (param $n i32) (result i32) (local $sum i32) (local $t0 i32) (local $t1 i32) (local $i i32)
+    ;; 57 |     if !(xs.len() <= 0):
     local.get $xs
-    i32.load $heap
-    i32.load $heap offset=4
+    i32.load $heap offset=8
+    local.tee $t0
     i32.const 0
     i32.le_u
     i32.eqz
     if
-    ;; 59 |         for i in 0..n:
+    ;; 58 |         for i in 0..n:
       local.get $xs
       i32.load $heap
-      local.tee $xs
-      i32.load $heap offset=4
-      local.set $t0
+      local.set $xs
       block
-        local.get $xs
-        i32.const 16
-        i32.add
-        local.set $t1
         loop
-          local.get $t2
+          local.get $t1
           local.get $n
           i32.lt_u
           i32.eqz
           br_if 1
-          local.get $t2
+          local.get $t1
           local.set $i
-          local.get $t2
+          local.get $t1
           i32.const 1
           i32.add
-          local.set $t2
-    ;; 60 |             sum += xs[(head + i) & xs.len().wrapping_sub(1)]
+          local.set $t1
+    ;; 59 |             sum += xs[(head + i) & xs.len().wrapping_sub(1)]
           local.get $head
           local.get $i
           i32.add
-          local.set $i
-          local.get $sum
-          local.get $t1
-          local.get $i
           local.get $t0
           i32.const 1
           i32.sub
           i32.and
+          local.tee $i
+          local.get $t0
+          i32.ge_u
+          if
+            i32.const 239 ;; &"index-out-of-bounds"
+            i32.const 19
+            i32.const 258 ;; &"list index out of bounds"
+            i32.const 24
+            i32.const 0
+            call_indirect $table0 (param i32 i32 i32 i32)
+            unreachable
+          end
+          local.get $sum
+          local.get $xs
+          local.get $i
           i32.const 4
           i32.mul
           i32.add
           i32.load $heap
           i32.add
           local.set $sum
-    ;; 59 |         for i in 0..n:
+    ;; 58 |         for i in 0..n:
           br 0
         end
       end
-    ;; 58 |     if !(xs.len() <= 0):
+    ;; 57 |     if !(xs.len() <= 0):
     end
-    ;; 61 |     sum
+    ;; 60 |     sum
     local.get $sum
   )
   (func $uniq_after_break (param $xs i32) (param $head i32) (param $n i32) (result i32) (local $sum i32) (local $t1 i32) (local $t0 i32) (local $i i32)
-    ;; 65 |     for i in 0..n:
+    ;; 64 |     for i in 0..n:
     local.get $xs
     i32.load $heap offset=8
     local.set $t0
@@ -162,11 +167,11 @@
         i32.const 1
         i32.add
         local.set $t1
-    ;; 66 |         if xs.len() == 0:
+    ;; 65 |         if xs.len() == 0:
         local.get $t0
         i32.eqz
         br_if 1
-    ;; 68 |         sum += xs[(head + i) & (xs.len() - 1)]
+    ;; 67 |         sum += xs[(head + i) & (xs.len() - 1)]
         local.get $head
         local.get $i
         i32.add
@@ -178,10 +183,10 @@
         local.get $t0
         i32.ge_u
         if
-          i32.const 159 ;; &"index-out-of-bounds"
+          i32.const 239 ;; &"index-out-of-bounds"
           i32.const 19
-          i32.const 178 ;; &"uniq list index out of bounds"
-          i32.const 29
+          i32.const 258 ;; &"list index out of bounds"
+          i32.const 24
           i32.const 0
           call_indirect $table0 (param i32 i32 i32 i32)
           unreachable
@@ -195,22 +200,22 @@
         i32.load $heap
         i32.add
         local.set $sum
-    ;; 65 |     for i in 0..n:
+    ;; 64 |     for i in 0..n:
         br 0
       end
     end
-    ;; 69 |     sum
+    ;; 68 |     sum
     local.get $sum
   )
   (func $uniq_arm (param $xs i32) (param $head i32) (param $n i32) (result i32) (local $sum i32) (local $t0 i32) (local $t1 i32) (local $i i32)
-    ;; 32 |     if 0 != xs.len():
+    ;; 31 |     if 0 != xs.len():
     i32.const 0
     local.get $xs
     i32.load $heap offset=8
     local.tee $t0
     i32.ne
     if
-    ;; 33 |         for i in 0..n:
+    ;; 32 |         for i in 0..n:
       local.get $xs
       i32.load $heap
       local.set $xs
@@ -227,7 +232,7 @@
           i32.const 1
           i32.add
           local.set $t1
-    ;; 34 |             sum += xs[(head + i) & (xs.len() - 1)]
+    ;; 33 |             sum += xs[(head + i) & (xs.len() - 1)]
           local.get $head
           local.get $i
           i32.add
@@ -239,10 +244,10 @@
           local.get $t0
           i32.ge_u
           if
-            i32.const 159 ;; &"index-out-of-bounds"
+            i32.const 239 ;; &"index-out-of-bounds"
             i32.const 19
-            i32.const 178 ;; &"uniq list index out of bounds"
-            i32.const 29
+            i32.const 258 ;; &"list index out of bounds"
+            i32.const 24
             i32.const 0
             call_indirect $table0 (param i32 i32 i32 i32)
             unreachable
@@ -256,17 +261,17 @@
           i32.load $heap
           i32.add
           local.set $sum
-    ;; 33 |         for i in 0..n:
+    ;; 32 |         for i in 0..n:
           br 0
         end
       end
-    ;; 32 |     if 0 != xs.len():
+    ;; 31 |     if 0 != xs.len():
     end
-    ;; 35 |     sum
+    ;; 34 |     sum
     local.get $sum
   )
   (func $uniq_loop_test (param $xs i32) (param $head i32) (result i32) (local $sum i32) (local $t0 i32) (local $t2 i32) (local $t1 i32) (local $i i32)
-    ;; 45 |     for i in 0..xs.len():
+    ;; 44 |     for i in 0..xs.len():
     local.get $xs
     i32.load $heap offset=8
     local.tee $t0
@@ -287,7 +292,7 @@
         i32.const 1
         i32.add
         local.set $t2
-    ;; 46 |         sum += xs[(head + i) & (xs.len() - 1)]
+    ;; 45 |         sum += xs[(head + i) & (xs.len() - 1)]
         local.get $head
         local.get $i
         i32.add
@@ -299,10 +304,10 @@
         local.get $t0
         i32.ge_u
         if
-          i32.const 159 ;; &"index-out-of-bounds"
+          i32.const 239 ;; &"index-out-of-bounds"
           i32.const 19
-          i32.const 178 ;; &"uniq list index out of bounds"
-          i32.const 29
+          i32.const 258 ;; &"list index out of bounds"
+          i32.const 24
           i32.const 0
           call_indirect $table0 (param i32 i32 i32 i32)
           unreachable
@@ -316,22 +321,22 @@
         i32.load $heap
         i32.add
         local.set $sum
-    ;; 45 |     for i in 0..xs.len():
+    ;; 44 |     for i in 0..xs.len():
         br 0
       end
     end
-    ;; 47 |     sum
+    ;; 46 |     sum
     local.get $sum
   )
   (func $uniq_wrapping (param $xs i32) (param $head i32) (param $n i32) (result i32) (local $sum i32) (local $t0 i32) (local $t1 i32) (local $i i32)
-    ;; 51 |     if xs.len() >= 1:
+    ;; 50 |     if xs.len() >= 1:
     local.get $xs
     i32.load $heap offset=8
     local.tee $t0
     i32.const 1
     i32.ge_u
     if
-    ;; 52 |         for i in 0..n:
+    ;; 51 |         for i in 0..n:
       local.get $xs
       i32.load $heap
       local.set $xs
@@ -348,7 +353,7 @@
           i32.const 1
           i32.add
           local.set $t1
-    ;; 53 |             sum += xs[(head + i) & xs.len().wrapping_sub(1)]
+    ;; 52 |             sum += xs[(head + i) & xs.len().wrapping_sub(1)]
           local.get $head
           local.get $i
           i32.add
@@ -360,10 +365,10 @@
           local.get $t0
           i32.ge_u
           if
-            i32.const 159 ;; &"index-out-of-bounds"
+            i32.const 239 ;; &"index-out-of-bounds"
             i32.const 19
-            i32.const 178 ;; &"uniq list index out of bounds"
-            i32.const 29
+            i32.const 258 ;; &"list index out of bounds"
+            i32.const 24
             i32.const 0
             call_indirect $table0 (param i32 i32 i32 i32)
             unreachable
@@ -377,43 +382,37 @@
           i32.load $heap
           i32.add
           local.set $sum
-    ;; 52 |         for i in 0..n:
+    ;; 51 |         for i in 0..n:
           br 0
         end
       end
-    ;; 51 |     if xs.len() >= 1:
+    ;; 50 |     if xs.len() >= 1:
     end
-    ;; 54 |     sum
+    ;; 53 |     sum
     local.get $sum
   )
-  (func $list_early (param $xs i32) (param $head i32) (param $n i32) (result i32) (local $mask i32) (local $sum i32) (local $t1 i32) (local $i i32) (local $t0 i32)
-    ;; 22 |     if xs.len() == 0:
+  (func $list_early (param $xs i32) (param $head i32) (param $n i32) (result i32) (local $t0 i32) (local $mask i32) (local $sum i32) (local $t1 i32) (local $i i32)
+    ;; 21 |     if xs.len() == 0:
     local.get $xs
-    i32.load $heap
-    i32.load $heap offset=4
+    i32.load $heap offset=8
+    local.tee $t0
     i32.eqz
     if
-    ;; 23 |         return 0
+    ;; 22 |         return 0
       i32.const 0
       return
-    ;; 22 |     if xs.len() == 0:
+    ;; 21 |     if xs.len() == 0:
     end
-    ;; 24 |     mask := xs.len() - 1
-    local.get $xs
-    i32.load $heap
-    i32.load $heap offset=4
+    ;; 23 |     mask := xs.len() - 1
+    local.get $t0
     i32.const 1
     i32.sub
     local.set $mask
-    ;; 26 |     for i in 0..n:
+    ;; 25 |     for i in 0..n:
     local.get $xs
     i32.load $heap
     local.set $xs
     block
-      local.get $xs
-      i32.const 16
-      i32.add
-      local.set $t0
       loop
         local.get $t1
         local.get $n
@@ -426,81 +425,99 @@
         i32.const 1
         i32.add
         local.set $t1
-    ;; 27 |         sum += xs[mask & (head + i)]
-        local.get $sum
-        local.get $t0
+    ;; 26 |         sum += xs[mask & (head + i)]
         local.get $mask
         local.get $head
         local.get $i
         i32.add
         i32.and
+        local.tee $i
+        local.get $t0
+        i32.ge_u
+        if
+          i32.const 239 ;; &"index-out-of-bounds"
+          i32.const 19
+          i32.const 258 ;; &"list index out of bounds"
+          i32.const 24
+          i32.const 0
+          call_indirect $table0 (param i32 i32 i32 i32)
+          unreachable
+        end
+        local.get $sum
+        local.get $xs
+        local.get $i
         i32.const 4
         i32.mul
         i32.add
         i32.load $heap
         i32.add
         local.set $sum
-    ;; 26 |     for i in 0..n:
+    ;; 25 |     for i in 0..n:
         br 0
       end
     end
-    ;; 28 |     sum
+    ;; 27 |     sum
     local.get $sum
   )
-  (func $list_arm (param $xs i32) (param $head i32) (param $n i32) (result i32) (local $sum i32) (local $t2 i32) (local $t0 i32) (local $i i32) (local $t1 i32)
-    ;; 16 |     if xs.len() > 0:
+  (func $list_arm (param $xs i32) (param $head i32) (param $n i32) (result i32) (local $sum i32) (local $t0 i32) (local $t1 i32) (local $i i32)
+    ;; 15 |     if xs.len() > 0:
     local.get $xs
-    i32.load $heap
-    i32.load $heap offset=4
+    i32.load $heap offset=8
+    local.tee $t0
     if
-    ;; 17 |         for i in 0..n:
+    ;; 16 |         for i in 0..n:
       local.get $xs
       i32.load $heap
-      local.tee $xs
-      i32.load $heap offset=4
-      local.set $t0
+      local.set $xs
       block
-        local.get $xs
-        i32.const 16
-        i32.add
-        local.set $t1
         loop
-          local.get $t2
+          local.get $t1
           local.get $n
           i32.lt_u
           i32.eqz
           br_if 1
-          local.get $t2
+          local.get $t1
           local.set $i
-          local.get $t2
+          local.get $t1
           i32.const 1
           i32.add
-          local.set $t2
-    ;; 18 |             sum += xs[(head + i) & (xs.len() - 1)]
+          local.set $t1
+    ;; 17 |             sum += xs[(head + i) & (xs.len() - 1)]
           local.get $head
           local.get $i
           i32.add
-          local.set $i
-          local.get $sum
-          local.get $t1
-          local.get $i
           local.get $t0
           i32.const 1
           i32.sub
           i32.and
+          local.tee $i
+          local.get $t0
+          i32.ge_u
+          if
+            i32.const 239 ;; &"index-out-of-bounds"
+            i32.const 19
+            i32.const 258 ;; &"list index out of bounds"
+            i32.const 24
+            i32.const 0
+            call_indirect $table0 (param i32 i32 i32 i32)
+            unreachable
+          end
+          local.get $sum
+          local.get $xs
+          local.get $i
           i32.const 4
           i32.mul
           i32.add
           i32.load $heap
           i32.add
           local.set $sum
-    ;; 17 |         for i in 0..n:
+    ;; 16 |         for i in 0..n:
           br 0
         end
       end
-    ;; 16 |     if xs.len() > 0:
+    ;; 15 |     if xs.len() > 0:
     end
-    ;; 19 |     sum
+    ;; 18 |     sum
     local.get $sum
   )
 )

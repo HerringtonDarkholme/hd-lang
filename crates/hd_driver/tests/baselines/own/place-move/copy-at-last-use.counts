@@ -18,11 +18,11 @@ struct Holder:
 @inline(.Never)
 fn keep(b: Big, out: &mut List[Big]) -> void:
     out.push(b)
-> app/main/keep
->   unique List[app.main.Big] (may be shared)
 
 fn binding(b: Big) -> i64:
     c := b
+> app/main/binding
+>   release app.main.Big [name.0] (last use)
     c.a
 
 fn argument(b: Big, out: &mut List[Big]) -> void:
@@ -43,5 +43,4 @@ fn into_an_element(xs: &mut List[Big], b: Big) -> void:
     c := b
     xs[0] = c
 > app/main/into_an_element
->   unique List[app.main.Big] (may be shared)
->   release app.main.Big [name.0, items] (overwritten)
+>   release app.main.Big [name.0] (last use)

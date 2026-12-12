@@ -10,150 +10,236 @@ use std.meta.inline
 
 let shared: List[usize] = [1, 2, 3]
 > app/main/init.init
->   %0 = NewList - [1:usize 2:usize 3:usize] : List[usize]
->   %1 = Store [@app/main/shared] %0 : ()
+>   local $0 $ref: List[usize] [read assigned captured captured-assigned]
+>   %0 = Call std/iter/FromListLiteral.literal_with_capacity for List[usize] [usize] via Impl (3:usize) : List[usize]
+>   %2 = Store [$0] %0 : ()
+>   %3 = FlagSet [$0] #1 : ()
+>   %4 = Ref mut local frame [$0] : &mut List[usize]
+>   %5 = Call std/iter/FromListLiteral.literal_push for List[usize] [usize] via Impl (%4, 1:usize) : ()
+>   %6 = LoanEnd [%4] : ()
+>   %7 = Ref mut local frame [$0] : &mut List[usize]
+>   %8 = Call std/iter/FromListLiteral.literal_push for List[usize] [usize] via Impl (%7, 2:usize) : ()
+>   %9 = LoanEnd [%7] : ()
+>   %10 = Ref mut local frame [$0] : &mut List[usize]
+>   %11 = Call std/iter/FromListLiteral.literal_push for List[usize] [usize] via Impl (%10, 3:usize) : ()
+>   %12 = LoanEnd [%10] : ()
+>   %13 = FlagClear [$0] #1 : ()
+>   %14 = Read move [$0] : List[usize]
+>   %15 = Intrinsic Empty [] : ()
+>   %16 = Store [@app/main/shared] %14 : ()
+>   storage sub 0: $0 slot
 
 @inline(.Never)
 fn swap_in(xs: &mut List[usize]) -> void:
-    *xs = shared
+    *xs = shared.clone()
 > app/main/swap_in
 >   local $0 xs: &mut List[usize] [param read]
->   %0 = Read copy [@app/main/shared] : List[usize]
->   %1 = Retain %0 Value #0 : ()
->   %2 = Store [*$0] %0 : ()
->   %3 = Release %2 Operation #3 : ()
->   %4 = Block - : ()
+>   %0 = Read borrow [@app/main/shared] : List[usize]
+>   %1 = Ref local [@app/main/shared] : &List[usize]
+>   %2 = LoanBegin %1 #0 : ()
+>   %3 = Call std/core/Clone.clone for List[usize] [] via Impl (%1) : List[usize]
+>   %4 = LoanClose %2 : ()
+>   %5 = LoanEnd [%1] : ()
+>   %6 = Store [*$0] %3 : ()
+>   %7 = Release %6 Operation #3 : ()
+>   %8 = Block - : ()
 
 fn replaced(count: usize, transform: fn(usize) -> usize) -> List[usize]:
     let mut output: List[usize] = []
 > app/main/replaced
 >   local $0 count: usize [param read]
 >   local $1 transform: fn(usize) -> usize [param read]
->   local $2 output: List[usize] [read assigned captured captured-assigned]
->   local $3 $cur: usize [assigned]
->   local $4 $end: usize [assigned]
->   local $5 $incl: bool [assigned]
->   local $6 index: usize [read assigned]
->   %0 = NewList - [] : List[usize]
->   %1 = Box #2 #0 : ()
->   %2 = Store [$2] %0 : ()
->   %40 = Intrinsic ParamOwned [1:i32] : bool
->   %41 = Drop [$1] : ()
->   %42 = Block - : ()
->   %43 = If %40 [%42 -] : ()
->   %44 = Release %45 Exit local $1 #2 : ()
->   %45 = Block %38 : List[usize]
+>   local $3 output: List[usize] [read assigned captured captured-assigned]
+>   local $4 $cur: usize [assigned]
+>   local $5 $end: usize [assigned]
+>   local $6 $incl: bool [assigned]
+>   local $7 index: usize [read assigned]
+>   local $8 self: &mut List[usize] [read]
+>   local $9 value: usize [read]
+>   local $10 size: usize [:= read assigned]
+>   %0 = Call std/iter/FromListLiteral.literal_with_capacity for List[usize] [usize] via Impl (0:usize) : List[usize]
+>   %1 = Box #3 #0 : ()
+>   %2 = Store [$3] %0 : ()
+>   %3 = FlagSet [$3] #11 : ()
+>   %70 = Intrinsic ParamOwned [1:i32] : bool
+>   %71 = Drop [$1] : ()
+>   %72 = Block - : ()
+>   %73 = If %70 [%72 -] : ()
+>   %74 = Release %75 Exit local $1 #2 : ()
+>   %75 = Block %68 : List[usize]
     output.reserve(count)
->   %3 = Ref mut local frame [$2] : &mut List[usize]
->   %4 = Read copy [$0] : usize
->   %5 = Call std/collections.list/impl[T < Copy] List[T].reserve[usize] (%3, %4) : ()
->   %6 = LoanEnd [%3] : ()
+>   %4 = Ref mut local frame [$3] : &mut List[usize]
+>   %5 = Read copy [$0] : usize
+>   %6 = Call std/collections.list/impl[T] List[T].reserve[usize] (%4, %5) : ()
+>   %7 = LoanEnd [%4] : ()
     swap_in(&mut output)
->   %7 = Ref mut local frame [$2] : &mut List[usize]
->   %8 = Call app/main/swap_in[] (%7) : ()
->   %9 = LoanEnd [%7] : ()
+>   %8 = Ref mut local frame [$3] : &mut List[usize]
+>   %9 = Call app/main/swap_in[] (%8) : ()
+>   %10 = LoanEnd [%8] : ()
     for index in 0..count:
->   %10 = Read copy [$0] : usize
->   %11 = NewStruct [0:usize %10 0:bool] : Range[usize]
->   %12 = Read copy [%11 .start] : usize
->   %13 = Store [$3] %12 : ()
->   %14 = Read copy [%11 .end] : usize
->   %15 = Store [$4] %14 : ()
->   %16 = Read copy [%11 .inclusive] : bool
->   %17 = Store [$5] %16 : ()
->   %18 = IsUnique hoisted [$2] : ()
->   %19 = Read copy [$3] : usize
->   %20 = Read copy [$4] : usize
+>   %11 = Read copy [$0] : usize
+>   %12 = NewStruct [0:usize %11 0:bool] : Range[usize]
+>   %13 = Read copy [%12 .start] : usize
+>   %14 = Store [$4] %13 : ()
+>   %15 = Read copy [%12 .end] : usize
+>   %16 = Store [$5] %15 : ()
+>   %17 = Read copy [%12 .inclusive] : bool
+>   %18 = Store [$6] %17 : ()
+>   %19 = Read copy [$4] : usize
+>   %20 = Read copy [$5] : usize
 >   %21 = Prim Lt [%19 %20] : bool
->   %22 = Read copy [$3] : usize
->   %23 = Store [$6] %22 : ()
->   %24 = Read copy [$3] : usize
+>   %22 = Read copy [$4] : usize
+>   %23 = Store [$7] %22 : ()
+>   %24 = Read copy [$4] : usize
 >   %25 = Prim Add [%24 1:usize] : usize
->   %26 = Store [$3] %25 : ()
->   %32 = Block - : ()
->   %33 = Break L0 - : never
->   %34 = Block - : ()
->   %35 = If %21 [%32 %34] : ()
->   %36 = Block - : ()
->   %37 = Loop %36 - : ()
+>   %26 = Store [$4] %25 : ()
+>   %61 = Block - : ()
+>   %62 = Break L0 - : never
+>   %63 = Block - : ()
+>   %64 = If %21 [%61 %63] : ()
+>   %65 = Block - : ()
+>   %66 = Loop %65 - : ()
         output.push(transform(index))
->   %27 = Read borrow [$1] : fn(usize) -> usize
->   %28 = Read copy [$6] : usize
->   %29 = CallValue %27 [%28] : usize
->   %30 = Read borrow [$2] : List[usize]
->   %31 = Intrinsic ListPush [%30 %29] : ()
+>   %27 = Ref mut local frame [$3] : &mut List[usize]
+>   %28 = Read borrow [$1] : fn(usize) -> usize
+>   %29 = Read copy [$7] : usize
+>   %30 = CallValue %28 [%29] : usize
+>   %31 = Store [$8] %27 : ()
+>   %32 = Store [$9] %30 : ()
+>   %33 = Read borrow [$8] : &mut List[usize]
+>   %34 = Coerce %33 [Weaken -] : &List[usize]
+>   %35 = Call std/collections.list/impl[T] List[T].len[usize] (%34) : usize
+>   %36 = Store [$10] %35 : ()
+>   %37 = Ref local [*$8 .buffer] : &Buffer[usize]
+>   %38 = Call std/rt.memory/impl[T] Buffer[T].capacity[usize] (%37) : usize
+>   %39 = LoanEnd [%37] : ()
+>   %40 = Read copy [$10] : usize
+>   %41 = Prim Le [%38 %40] : bool
+>   %42 = Read borrow [$8] : &mut List[usize]
+>   %43 = Read copy [$10] : usize
+>   %44 = Call std/rt.bytes/collection_capacity_sum[] (%43, 1:usize) : usize
+>   %45 = Call std/collections.list/impl[T] List[T].reserve_for[usize] (%42, %44) : ()
+>   %46 = Block - : ()
+>   %47 = If %41 [%46 -] : ()
+>   %48 = Ref local [*$8 .buffer] : &Buffer[usize]
+>   %49 = Read copy [$10] : usize
+>   %50 = Call std/rt.memory/impl[T] Buffer[T].at[usize] (%48, %49) : Ptr[usize]
+>   %51 = LoanEnd [%48] : ()
+>   %52 = Read copy [$9] : usize
+>   %53 = Store [ptr %50] %52 : ()
+>   %54 = Read copy [$10] : usize
+>   %55 = Prim Add [%54 1:usize] : usize
+>   %56 = Store [*$8 .len] %55 : ()
+>   %57 = Break L1 - : never
+>   %58 = Block - : ()
+>   %59 = Scope %58 [] : ()
+>   %60 = LoanEnd [$8] : ()
     output
->   %38 = Read move [$2] : List[usize]
->   %39 = Intrinsic Empty [] : ()
->   storage sub 0: $2 slot
+>   %67 = FlagClear [$3] #11 : ()
+>   %68 = Read move [$3] : List[usize]
+>   %69 = Intrinsic Empty [] : ()
+>   storage sub 0: $3 slot
 
 fn copied(count: usize, transform: fn(usize) -> usize) -> usize:
     let mut output: List[usize] = []
 > app/main/copied
 >   local $0 count: usize [param read]
 >   local $1 transform: fn(usize) -> usize [param read]
->   local $2 output: List[usize] [read assigned captured captured-assigned]
->   local $3 kept: List[usize] [:= read assigned]
->   local $4 $cur: usize [assigned]
->   local $5 $end: usize [assigned]
->   local $6 $incl: bool [assigned]
->   local $7 index: usize [read assigned]
->   %0 = NewList - [] : List[usize]
->   %1 = Box #2 #0 : ()
->   %2 = Store [$2] %0 : ()
->   %47 = Intrinsic ParamOwned [1:i32] : bool
->   %48 = Drop [$1] : ()
->   %49 = Block - : ()
->   %50 = If %47 [%49 -] : ()
->   %51 = Release %52 Exit local $1 #2 : ()
->   %52 = Block %46 : usize
+>   local $3 output: List[usize] [read assigned captured captured-assigned]
+>   local $4 kept: List[usize] [:= read assigned captured]
+>   local $5 $cur: usize [assigned]
+>   local $6 $end: usize [assigned]
+>   local $7 $incl: bool [assigned]
+>   local $8 index: usize [read assigned]
+>   local $9 self: &mut List[usize] [read]
+>   local $10 value: usize [read]
+>   local $11 size: usize [:= read assigned]
+>   %0 = Call std/iter/FromListLiteral.literal_with_capacity for List[usize] [usize] via Impl (0:usize) : List[usize]
+>   %1 = Box #3 #0 : ()
+>   %2 = Store [$3] %0 : ()
+>   %10 = Box #4 #0 : ()
+>   %77 = Intrinsic ParamOwned [1:i32] : bool
+>   %78 = Drop [$1] : ()
+>   %79 = Block - : ()
+>   %80 = If %77 [%79 -] : ()
+>   %81 = Release %82 Exit local $1 #2 : ()
+>   %82 = Block %76 : usize
     output.reserve(count)
->   %3 = Ref mut local frame [$2] : &mut List[usize]
+>   %3 = Ref mut local frame [$3] : &mut List[usize]
 >   %4 = Read copy [$0] : usize
->   %5 = Call std/collections.list/impl[T < Copy] List[T].reserve[usize] (%3, %4) : ()
+>   %5 = Call std/collections.list/impl[T] List[T].reserve[usize] (%3, %4) : ()
 >   %6 = LoanEnd [%3] : ()
-    kept := output
->   %7 = Read copy [$2] : List[usize]
->   %8 = Retain %7 Value #0 : ()
->   %9 = Store [$3] %7 : ()
+    kept := output.clone()
+>   %7 = Ref local frame [$3] : &List[usize]
+>   %8 = Call std/core/Clone.clone for List[usize] [] via Impl (%7) : List[usize]
+>   %9 = LoanEnd [%7] : ()
+>   %11 = Store [$4] %8 : ()
     for index in 0..count:
->   %10 = Read copy [$0] : usize
->   %11 = NewStruct [0:usize %10 0:bool] : Range[usize]
->   %12 = Read copy [%11 .start] : usize
->   %13 = Store [$4] %12 : ()
->   %14 = Read copy [%11 .end] : usize
+>   %12 = Read copy [$0] : usize
+>   %13 = NewStruct [0:usize %12 0:bool] : Range[usize]
+>   %14 = Read copy [%13 .start] : usize
 >   %15 = Store [$5] %14 : ()
->   %16 = Read copy [%11 .inclusive] : bool
+>   %16 = Read copy [%13 .end] : usize
 >   %17 = Store [$6] %16 : ()
->   %18 = Read copy [$4] : usize
->   %19 = Read copy [$5] : usize
->   %20 = Prim Lt [%18 %19] : bool
->   %21 = Read copy [$4] : usize
->   %22 = Store [$7] %21 : ()
->   %23 = Read copy [$4] : usize
->   %24 = Prim Add [%23 1:usize] : usize
->   %25 = Store [$4] %24 : ()
->   %32 = Block - : ()
->   %33 = Break L0 - : never
->   %34 = Block - : ()
->   %35 = If %20 [%32 %34] : ()
->   %36 = Block - : ()
->   %37 = Loop %36 - : ()
+>   %18 = Read copy [%13 .inclusive] : bool
+>   %19 = Store [$7] %18 : ()
+>   %20 = Read copy [$5] : usize
+>   %21 = Read copy [$6] : usize
+>   %22 = Prim Lt [%20 %21] : bool
+>   %23 = Read copy [$5] : usize
+>   %24 = Store [$8] %23 : ()
+>   %25 = Read copy [$5] : usize
+>   %26 = Prim Add [%25 1:usize] : usize
+>   %27 = Store [$5] %26 : ()
+>   %62 = Block - : ()
+>   %63 = Break L0 - : never
+>   %64 = Block - : ()
+>   %65 = If %22 [%62 %64] : ()
+>   %66 = Block - : ()
+>   %67 = Loop %66 - : ()
         output.push(transform(index))
->   %26 = Read borrow [$1] : fn(usize) -> usize
->   %27 = Read copy [$7] : usize
->   %28 = CallValue %26 [%27] : usize
->   %29 = IsUnique [$2] : ()
->   %30 = Read borrow [$2] : List[usize]
->   %31 = Intrinsic ListPush [%30 %28] : ()
+>   %28 = Ref mut local frame [$3] : &mut List[usize]
+>   %29 = Read borrow [$1] : fn(usize) -> usize
+>   %30 = Read copy [$8] : usize
+>   %31 = CallValue %29 [%30] : usize
+>   %32 = Store [$9] %28 : ()
+>   %33 = Store [$10] %31 : ()
+>   %34 = Read borrow [$9] : &mut List[usize]
+>   %35 = Coerce %34 [Weaken -] : &List[usize]
+>   %36 = Call std/collections.list/impl[T] List[T].len[usize] (%35) : usize
+>   %37 = Store [$11] %36 : ()
+>   %38 = Ref local [*$9 .buffer] : &Buffer[usize]
+>   %39 = Call std/rt.memory/impl[T] Buffer[T].capacity[usize] (%38) : usize
+>   %40 = LoanEnd [%38] : ()
+>   %41 = Read copy [$11] : usize
+>   %42 = Prim Le [%39 %41] : bool
+>   %43 = Read borrow [$9] : &mut List[usize]
+>   %44 = Read copy [$11] : usize
+>   %45 = Call std/rt.bytes/collection_capacity_sum[] (%44, 1:usize) : usize
+>   %46 = Call std/collections.list/impl[T] List[T].reserve_for[usize] (%43, %45) : ()
+>   %47 = Block - : ()
+>   %48 = If %42 [%47 -] : ()
+>   %49 = Ref local [*$9 .buffer] : &Buffer[usize]
+>   %50 = Read copy [$11] : usize
+>   %51 = Call std/rt.memory/impl[T] Buffer[T].at[usize] (%49, %50) : Ptr[usize]
+>   %52 = LoanEnd [%49] : ()
+>   %53 = Read copy [$10] : usize
+>   %54 = Store [ptr %51] %53 : ()
+>   %55 = Read copy [$11] : usize
+>   %56 = Prim Add [%55 1:usize] : usize
+>   %57 = Store [*$9 .len] %56 : ()
+>   %58 = Break L1 - : never
+>   %59 = Block - : ()
+>   %60 = Scope %59 [] : ()
+>   %61 = LoanEnd [$9] : ()
     kept.len() + output.len()
->   %38 = Read move [$3] : List[usize]
->   %39 = Intrinsic Empty [] : ()
->   %40 = Intrinsic ListLen [%38] : usize
->   %41 = Drop [%38] : ()
->   %42 = Read move [$2] : List[usize]
->   %43 = Intrinsic Empty [] : ()
->   %44 = Intrinsic ListLen [%42] : usize
->   %45 = Drop [%42] : ()
->   %46 = Prim Add [%40 %44] : usize
->   storage sub 0: $2 slot
+>   %68 = Ref local frame [$4] : &List[usize]
+>   %69 = Call std/collections.list/impl[T] List[T].len[usize] (%68) : usize
+>   %70 = LoanEnd [%68] : ()
+>   %71 = Drop [$4] : ()
+>   %72 = Ref local frame [$3] : &List[usize]
+>   %73 = Call std/collections.list/impl[T] List[T].len[usize] (%72) : usize
+>   %74 = LoanEnd [%72] : ()
+>   %75 = Drop [$3] : ()
+>   %76 = Prim Add [%69 %73] : usize
+>   storage sub 0: $3 slot, $4 slot

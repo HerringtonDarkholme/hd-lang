@@ -214,7 +214,7 @@ impl Hooks {
                 Proj::Field(k) => k as usize,
                 // ruled out: a read the walk moves reads in place
                 // (`PlaceView::in_place`), by fields and variants only.
-                Proj::Deref | Proj::Elem(_) => return false,
+                Proj::Deref => return false,
             };
             if steps.peek().is_none() {
                 return false;
@@ -903,7 +903,7 @@ fn touches(b: &Body, t: &mut Tables) {
                 }
             };
             match b.tags[i] {
-                Tag::Read | Tag::Store | Tag::Ref | Tag::Drop | Tag::IsUnique => {
+                Tag::Read | Tag::Store | Tag::Ref | Tag::Drop => {
                     if let Some(l) = b.view(b.data[i][0]).local()
                         && t.lnum[l as usize] != NONE
                     {
@@ -971,11 +971,11 @@ impl Backward for Tables {
             }
         }
         self.place_root = match b.tags[i] {
-            Tag::Read | Tag::Ref | Tag::IsUnique | Tag::Store => b.view(a).value().unwrap_or(NONE),
+            Tag::Read | Tag::Ref | Tag::Store => b.view(a).value().unwrap_or(NONE),
             _ => NONE,
         };
         match b.tags[i] {
-            Tag::Read | Tag::Ref | Tag::IsUnique => {
+            Tag::Read | Tag::Ref => {
                 // A read through a binding local reads what its read lives on.
                 self.place_deps(b, a, &mut |bit| s.set(live, bit, true));
                 if let Some(bit) = self.bit(b, a) {

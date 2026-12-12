@@ -23,7 +23,7 @@ tests:
         provider := ScriptedEnv::new({ "A": "one", "EMPTY": "", "UNICODE": "é🦀" })
         snapshot := provider.vars()
         assert_equal(snapshot.len(), 3)
-        assert_equal([for (name, _) in snapshot => name], provider.names())
+        assert_equal([for (name, _) in &snapshot => name], provider.names())
         assert(snapshot.contains(&("A", "one")))
         assert(snapshot.contains(&("EMPTY", "")))
         assert(snapshot.contains(&("UNICODE", "é🦀")))

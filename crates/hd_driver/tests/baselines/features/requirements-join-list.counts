@@ -25,14 +25,17 @@ fn fetch!(key: string) -> string:
 fn all!(keys: List[string]) -> usize:
     let tasks: List[Suspend[string]] = [for k in keys => fetch(k)]
 > app/main/all
->   retain string (stored)
->   release List[string] (last use)
+>   release counted reference (last use)
+>   release counted reference (last use)
+> app/main/all
+>   release std.collections.list.List[string] (cancelled)
+>   release counted reference (last use)
     results := join!(tasks...)
 >   release counted reference (last use)
 >   release counted reference (last use)
     let mut n = 0
     for r in &results:
->   release List[string] (last use)
+>   release counted reference (last use)
         n += r.len()
     n
 

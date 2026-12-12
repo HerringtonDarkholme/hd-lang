@@ -44,7 +44,7 @@ tests:
         files := MemoryFs::new()
         _ := files.write_bytes!(Path("file"), [65, 66])
         bytes := files.read_bytes!(Path("file")).expect("read")
-        let mut snapshot = *files
+        let mut snapshot = (*files).clone()
         _ := files.append_text!(Path("./file"), "C")
         assert_equal(bytes, [65, 66], reason="previous read is a value snapshot")
         assert_equal(

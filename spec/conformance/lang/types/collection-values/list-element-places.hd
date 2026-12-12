@@ -1,9 +1,11 @@
 # test: elements of a writable list and fields of a writable struct change in place, and a copy taken before is unchanged
 # Spec 04 Collection Values: types.coll.element-place, types.coll.nested; Writable Places: types.value.writable-places.
+@derive(Clone)
 struct Member:
     name: string
     tags: List[string]
 
+@derive(Clone)
 struct Team:
     title: string
     members: List[Member]
@@ -21,12 +23,12 @@ tests:
 
     it("a struct field of an element changes in place"):
         let mut team = Team { title: "core", members: [Member { name: "ada", tags: [] }] }
-        before := team
+        before := team.clone()
         team.members[0].name = "grace"
         team.members[0].tags.push("lead")
         team.members.push(Member { name: "lin", tags: [] })
         assert_equal(team.members[0].name, "grace", reason="the element's field changed")
-        assert_equal(team.members[0].tags, ["lead"], reason="the element's list changed")
+        assert_equal(&team.members[0].tags, &["lead"], reason="the element's list changed")
         assert_equal(team.members.len(), 2, reason="the field's list changed")
         assert_equal(before.members[0].name, "ada", reason="the earlier copy is unchanged")
         assert_equal(before.members[0].tags.len(), 0, reason="its inner list too")

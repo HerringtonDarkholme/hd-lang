@@ -3,7 +3,7 @@
 (module
   (import "fixture" "rt:panic'1" (func $rt:panic'1))
   (import "fixture" "retain_known" (func $retain_known (param i32)))
-  (import "fixture" "impl[T < ?Copy] T?.expect[*Node]" (func $"impl[T < ?Copy] T?.expect[*Node]" (param i32 i32 i32) (result i32)))
+  (import "fixture" "impl[T] T?.expect[*Node]" (func $"impl[T] T?.expect[*Node]" (param i32 i32 i32) (result i32)))
   (import "fixture" "rt:panic'2" (func $rt:panic'2))
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "heap" (memory $heap 129))
@@ -37,9 +37,9 @@
       local.get $self
       call $retain_known
       local.get $self
-      i32.const 716 ;; &"child"
+      i32.const 796 ;; &"child"
       i32.const 5
-      call $"impl[T < ?Copy] T?.expect[*Node]"
+      call $"impl[T] T?.expect[*Node]"
       local.set $self
       local.get $self
       i32.const 4
@@ -69,7 +69,7 @@
 (module
   (import "fixture" "rt:panic'1" (func $rt:panic'1))
   (import "fixture" "rt:retain_known" (func $rt:retain_known (param i32)))
-  (import "fixture" "impl[T < ?Copy] T?.expect[*Node]" (func $"impl[T < ?Copy] T?.expect[*Node]" (param i32 i32 i32) (result i32)))
+  (import "fixture" "impl[T] T?.expect[*Node]" (func $"impl[T] T?.expect[*Node]" (param i32 i32 i32) (result i32)))
   (import "fixture" "rt:panic'2" (func $rt:panic'2))
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "heap" (memory $heap 129))
@@ -103,9 +103,9 @@
       local.get $self
       call $rt:retain_known
       local.get $self
-      i32.const 1056 ;; &"child"
+      i32.const 1136 ;; &"child"
       i32.const 5
-      call $"impl[T < ?Copy] T?.expect[*Node]"
+      call $"impl[T] T?.expect[*Node]"
       local.set $self
       local.get $self
       i32.const 4
@@ -173,7 +173,7 @@
         end
         br 1
       end
-      i32.const 640 ;; &"child"
+      i32.const 720 ;; &"child"
       i32.const 5
       i32.const 3
       call_indirect $table0 (param i32 i32)
@@ -255,7 +255,7 @@
         end
         br 1
       end
-      i32.const 640 ;; &"child"
+      i32.const 720 ;; &"child"
       i32.const 5
       i32.const 3
       call_indirect $table0 (param i32 i32)

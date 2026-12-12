@@ -10,7 +10,7 @@ impl User:
 
 fn longest(people: &List[User]) -> usize:
     let best = 0usize
-    for p in &people:
+    for p in people:
         n := p.name()
         if n.len() > best:
             best = n.len()

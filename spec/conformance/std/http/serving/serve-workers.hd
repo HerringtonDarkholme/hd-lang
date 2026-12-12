@@ -138,8 +138,8 @@ tests:
             serve!(fn!(_request: Request) -> Response: Response::status(.Ok).set_text("reply"))
                 .expect("the source ends normally")
         assert_equal(
-            *events,
-            [
+            &*events,
+            &[
                 "accept 1",
                 "respond 1 reply",
                 "finish 1 RequestEnd.Completed",

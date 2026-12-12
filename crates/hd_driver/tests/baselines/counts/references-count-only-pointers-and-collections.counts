@@ -3,10 +3,9 @@
 # @build: std release
 # A local reference counts nothing (#1336 phase 10): a field of a local
 # struct, a field in a cell a closure shares, a field behind a `*T`, a
-# `List` element and a `UniqList` element are all plain addresses. The
+# `List` element and a `List` element are all plain addresses. The
 # ownership passes keep each one's root alive until its last use.
 # Rule: ref.count.pointer, ref.count.local.
-use std.collections.UniqList
 
 struct Pair:
     name: string
@@ -24,12 +23,12 @@ fn show(text: &string) -> usize:
 fn bump(n: &mut i64) -> void:
     *n += 1
 
-fn first_len(words: &UniqList[string]) -> usize:
+fn first_len(words: &List[string]) -> usize:
     match words.get_ref(0):
         .Some(word) => word.len()
         .None => 0
 
-fn total(words: &UniqList[string]) -> usize:
+fn total(words: &List[string]) -> usize:
     let total: usize = 0
     for word in words.iter():
         total += word.len()
@@ -61,7 +60,5 @@ fn behind_pointer(h: *mut Holder, alias: *mut Holder) -> usize:
 
 fn pinned(xs: &mut List[i64]) -> void:
     r := &mut xs[0]
-> std/rt_tests.stage_case/pinned
->   unique List[i64] (may be shared)
     bump(r)
     bump(r)

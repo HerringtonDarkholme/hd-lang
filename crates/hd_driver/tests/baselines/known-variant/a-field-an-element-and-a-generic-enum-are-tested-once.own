@@ -51,40 +51,50 @@ pub fn field(h: Holder) -> i64:
 pub fn element(xs: List[Shape], i: usize) -> i64:
     match xs[i]:
 > app/main/element
->   local $0 xs: List[Shape] [param read]
+>   local $0 xs: List[Shape] [param read captured]
 >   local $1 i: usize [param read]
 >   local $2 r: i64 [read assigned]
->   %0 = Read copy [$1] : usize
->   %1 = Read copy [$0 [%0]] : Shape
->   %23 = Block - : never
->   %24 = Match %1 [%23 %16 %17] : i64
->   %25 = Intrinsic ParamOwned [0:i32] : bool
->   %26 = Drop [$0] : ()
->   %27 = Block - : ()
->   %28 = If %25 [%27 -] : ()
->   %29 = Release %30 Exit local $0 #2 : ()
->   %30 = Block %24 : i64
-        .Circle(_) =>
->   %19 = Block - : never
->   %22 = SwitchTag %1 [#1 %19 %21] : never
-            match xs[i]:
+>   %0 = Box #0 #0 : ()
+>   %1 = Ref local frame [$0] : &List[Shape]
 >   %2 = Read copy [$1] : usize
->   %3 = Read copy [$0 [%2]] : Shape
->   %14 = Block - : never
->   %15 = Match %3 [%14 %5 %6] : i64
->   %16 = Block %15 : i64
+>   %3 = Call std/ops/Index.index for List[Shape] [usize] via Impl (%1, %2) : &Shape
+>   %4 = LoanEnd [%1] : ()
+>   %5 = Read copy [*%3] : Shape
+>   %6 = Drop [%3] : ()
+>   %32 = Block - : never
+>   %33 = Match %5 [%32 %25 %26] : i64
+>   %34 = Intrinsic ParamOwned [0:i32] : bool
+>   %35 = Drop [$0] : ()
+>   %36 = Block - : ()
+>   %37 = If %34 [%36 -] : ()
+>   %38 = Release %39 Exit local $0 #2 : ()
+>   %39 = Block %33 : i64
+        .Circle(_) =>
+>   %28 = Block - : never
+>   %31 = SwitchTag %5 [#1 %28 %30] : never
+            match xs[i]:
+>   %7 = Ref local frame [$0] : &List[Shape]
+>   %8 = Read copy [$1] : usize
+>   %9 = Call std/ops/Index.index for List[Shape] [usize] via Impl (%7, %8) : &Shape
+>   %10 = LoanEnd [%7] : ()
+>   %11 = Read copy [*%9] : Shape
+>   %12 = Drop [%9] : ()
+>   %23 = Block - : never
+>   %24 = Match %11 [%23 %14 %15] : i64
+>   %25 = Block %24 : i64
                 .Circle(r) => r
->   %4 = Read copy [$2] : i64
->   %5 = Block %4 : i64
->   %7 = Read copy [%3 as #1 .0] : i64
->   %8 = Store [$2] %7 : ()
->   %10 = Block - : never
->   %13 = SwitchTag %3 [%10] : never
+>   %13 = Read copy [$2] : i64
+>   %14 = Block %13 : i64
+>   %16 = Read copy [%11 as #1 .0] : i64
+>   %17 = Store [$2] %16 : ()
+>   %19 = Block - : never
+>   %22 = SwitchTag %11 [#1 %19 %21] : never
                 .Dot => 0
->   %6 = Block 0:i64 : i64
+>   %15 = Block 0:i64 : i64
         .Dot => 1
->   %17 = Block 1:i64 : i64
->   summary kept [] borrows [$0]
+>   %26 = Block 1:i64 : i64
+>   storage sub 0: $0 slot
+>   summary kept [$0]
 
 pub fn generic(e: Either[i64, string]) -> i64:
     match e:

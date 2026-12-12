@@ -4,12 +4,6 @@
 # A remove hit moves the value out of the entry it removes to its result, with no copy and release, and ends the table's key count; scalar parts need none, and constant keys still clean up the stored key.
 fn remove_value[V](values: &mut Map[string, V], key: string) -> V?:
     values.remove(key)
-> app/main/remove_value
->   unique Map[string, List[string]] (may be shared)
->   release string (last use)
-> app/main/remove_value
->   unique Map[string, string] (may be shared)
->   release string (last use)
 
 fn text(values: &mut Map[string, string], key: string) -> string?:
     remove_value(values, key)
@@ -19,18 +13,11 @@ fn lists(values: &mut Map[string, List[string]], key: string) -> List[string]?:
 
 fn scalar(values: &mut Map[usize, i32], key: usize) -> i32?:
     values.remove(key)
-> app/main/scalar
->   unique Map[usize, i32] (may be shared)
 
 fn constant_key(values: &mut Map[string, List[string]]) -> List[string]?:
     values.remove("fixed")
-> app/main/constant_key
->   unique Map[string, List[string]] (may be shared)
->   release string (last use)
 
 fn unused(values: &mut Map[string, string], key: string) -> void:
     _ := values.remove(key)
 > app/main/unused
->   unique Map[string, string] (may be shared)
->   release string (last use)
 >   release string? (last use)

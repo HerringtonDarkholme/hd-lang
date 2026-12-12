@@ -35,15 +35,15 @@ tests:
 
     it("gzip members decode in sequence, raw and zlib data after the end is corrupt"):
         let mut twice: List[u8] = [bytes(GZIP)..., bytes(GZIP_FIELDS)...]
-        assert(decompress(twice, .Gzip, 100) == .Ok([text()..., text()...]), "two members")
+        assert(decompress(twice.clone(), .Gzip, 100) == .Ok([text()..., text()...]), "two members")
         assert_equal(
-            decompress(twice, .Gzip, 63),
+            decompress(twice.clone(), .Gzip, 63),
             .Err(.TooLarge(63)),
             reason="the bound covers all members",
         )
         twice.push(0)
         assert_equal(
-            decompress(twice, .Gzip, 100),
+            decompress(twice.clone(), .Gzip, 100),
             .Err(.InvalidHeader("gzip")),
             reason="zero padding, as Go",
         )

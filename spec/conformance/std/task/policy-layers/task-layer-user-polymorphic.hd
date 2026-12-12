@@ -88,7 +88,7 @@ tests:
         assert_equal(counts.wraps, 3, reason="each application calls wrap once")
         assert_equal(counts.runs, 3, reason="each returned function is invoked once")
         assert_equal(
-            *events,
-            ["enter", "leave", "enter", "leave", "enter", "leave"],
+            &*events,
+            &["enter", "leave", "enter", "leave", "enter", "leave"],
             reason="the added Audit provider and original SourceName provider reach every call",
         )

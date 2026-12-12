@@ -2,81 +2,70 @@
 # @dump: tir own counts wat
 # @build: v8 release
 # Feature: Snapshot Iteration and Iterator Snapshots (spec/lang/06-control-flow.md, #1364).
-# expected: the loop's snapshot is one retain of the list (a second
-# owner); the first `push` copies the list once, not once per round;
+# expected: the loop's snapshot is one written clone of the list (a
+# second owner); the `push` changes only the original;
 # `cursor_then_push` explicitly snapshots the list before borrowing it.
 fn doubled(values: List[string]) -> List[string]:
     let mut out = values
 > app/main/doubled
 >   local $0 values: List[string] [param read]
->   local $1 out: List[string] [read assigned]
->   local $2 $coll: List[string] [assigned]
->   local $3 $len: usize [assigned]
->   local $4 $pos: usize [assigned]
->   local $5 $end: usize [assigned]
->   local $6 v: string [read assigned]
+>   local $1 out: List[string] [read assigned captured captured-assigned]
+>   local $2 $ref: ListIntoIter[string] [read assigned captured captured-assigned]
+>   local $3 $iter: &mut ListIntoIter[string] [assigned]
+>   local $4 v: string [read assigned]
 >   %0 = Read [$0] : List[string]
 >   %1 = Store [$1] %0 : ()
->   %33 = Block %32 : List[string]
-    for v in out:
->   %2 = Read [$1] : List[string]
->   %3 = Store [$2] %2 : ()
->   %4 = Read [$2] : List[string]
->   %5 = Intrinsic ListLen [%4] : usize
->   %6 = Store [$3] %5 : ()
->   %7 = Read [$3] : usize
->   %8 = Store [$5] %7 : ()
->   %9 = Store [$4] 0:usize : ()
->   %10 = Read [$4] : usize
->   %11 = Read [$5] : usize
->   %12 = Prim Lt [%10 %11] : bool
->   %13 = Read [$4] : usize
->   %14 = Read [$2 [%13]] : string
->   %15 = Read [$4] : usize
->   %16 = Prim Add [%15 1:usize] : usize
+>   %28 = Block %27 : List[string]
+    for v in out.clone():
+>   %2 = Ref local [$1] : &List[string]
+>   %3 = Call std/core/Clone.clone for List[string] [] via Impl (%2) : List[string]
+>   %4 = Call std/iter/Iterable.into_iter for List[string] [string] via Impl (%3) : ListIntoIter[string]
+>   %5 = Store [$2] %4 : ()
+>   %6 = Ref mut local [$2] : &mut ListIntoIter[string]
+>   %7 = Store [$3] %6 : ()
+>   %8 = Read [$3] : &mut ListIntoIter[string]
+>   %9 = Call std/iter/Iterator.next for ListIntoIter[string] [string] via Impl (%8) : string?
+>   %13 = Block - : ()
+>   %14 = Break L0 - : never
+>   %15 = Block - : ()
+>   %16 = Read [%9 as #1 .0] : string
 >   %17 = Store [$4] %16 : ()
->   %21 = Block - : ()
->   %22 = Store [$6] %14 : ()
->   %24 = Block - : never
->   %25 = Match %14 [%24 %21] : ()
->   %26 = Block - : ()
->   %27 = Break L0 - : never
->   %28 = Block - : ()
->   %29 = If %12 [%26 %28] : ()
->   %30 = Block - : ()
->   %31 = Loop %30 - : ()
+>   %23 = Block - : never
+>   %24 = Match %9 [%23 %13 %15] : ()
+>   %25 = Block - : ()
+>   %26 = Loop %25 - : ()
         out.push(v)
->   %18 = Read [$1] : List[string]
->   %19 = Read [$6] : string
->   %20 = Intrinsic ListPush [%18 %19] : ()
+>   %10 = Ref mut local [$1] : &mut List[string]
+>   %11 = Read [$4] : string
+>   %12 = Call std/collections.list/impl[T] List[T].push[string] (%10, %11) : ()
     out
->   %32 = Read [$1] : List[string]
+>   %27 = Read [$1] : List[string]
 
 fn cursor_then_push(values: List[string], s: string) -> usize:
     let mut items = values
 > app/main/cursor_then_push
 >   local $0 values: List[string] [param read]
 >   local $1 s: string [param read]
->   local $2 items: List[string] [read assigned captured]
+>   local $2 items: List[string] [read assigned captured captured-assigned]
 >   local $3 snapshot: List[string] [:= read assigned captured]
->   local $4 $ref: SpanIter[string] [read assigned captured captured-assigned]
->   local $5 $iter: &mut SpanIter[string] [assigned]
+>   local $4 $ref: ListIter[string] [read assigned captured captured-assigned]
+>   local $5 $iter: &mut ListIter[string] [assigned]
 >   local $6 first: &string [read assigned]
 >   %0 = Read [$0] : List[string]
 >   %1 = Store [$2] %0 : ()
 >   %40 = Block %39 : usize
     snapshot := items.clone()
 >   %2 = Ref local [$2] : &List[string]
->   %3 = Call std/core/Clone.clone for List[string] [] via Builtin (%2) : List[string]
+>   %3 = Call std/core/Clone.clone for List[string] [] via Impl (%2) : List[string]
 >   %4 = Store [$3] %3 : ()
     for first in snapshot.iter():
 >   %5 = Ref local [$3] : &List[string]
->   %6 = Call std/collections.list/impl[T < Copy] List[T].iter[string] (%5) : SpanIter[string]
+>   %6 = Call std/collections.list/impl[T] List[T].iter[string] (%5) : ListIter[string]
 >   %7 = Store [$4] %6 : ()
->   %8 = Ref mut local [$4] : &mut SpanIter[string]
+>   %8 = Ref mut local [$4] : &mut ListIter[string]
 >   %9 = Store [$5] %8 : ()
->   %10 = Read [$5] : &mut SpanIter[string]
->   %11 = Call std/iter/Iterator.next for SpanIter[string] [&string] via Impl (%10) : &string?
+>   %10 = Read [$5] : &mut ListIter[string]
+>   %11 = Call std/iter/Iterator.next for ListIter[string] [&string] via Impl (%10) : &string?
 >   %21 = Block - : ()
 >   %22 = Break L0 - : never
 >   %23 = Block - : ()
@@ -87,20 +76,20 @@ fn cursor_then_push(values: List[string], s: string) -> usize:
 >   %33 = Block - : ()
 >   %34 = Loop %33 - : ()
         items.push(s)
->   %12 = Read [$2] : List[string]
+>   %12 = Ref mut local [$2] : &mut List[string]
 >   %13 = Read [$1] : string
->   %14 = Intrinsic ListPush [%12 %13] : ()
+>   %14 = Call std/collections.list/impl[T] List[T].push[string] (%12, %13) : ()
         return first.len() + items.len()
 >   %15 = Read [$6] : &string
 >   %16 = Call std/text/impl string.len[] (%15) : usize
->   %17 = Read [$2] : List[string]
->   %18 = Intrinsic ListLen [%17] : usize
+>   %17 = Ref local [$2] : &List[string]
+>   %18 = Call std/collections.list/impl[T] List[T].len[string] (%17) : usize
 >   %19 = Prim Add [%16 %18] : usize
 >   %20 = Return %19 : never
     items.push(s)
->   %35 = Read [$2] : List[string]
+>   %35 = Ref mut local [$2] : &mut List[string]
 >   %36 = Read [$1] : string
->   %37 = Intrinsic ListPush [%35 %36] : ()
+>   %37 = Call std/collections.list/impl[T] List[T].push[string] (%35, %36) : ()
     items.len()
->   %38 = Read [$2] : List[string]
->   %39 = Intrinsic ListLen [%38] : usize
+>   %38 = Ref local [$2] : &List[string]
+>   %39 = Call std/collections.list/impl[T] List[T].len[string] (%38) : usize

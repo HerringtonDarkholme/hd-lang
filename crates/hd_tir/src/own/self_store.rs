@@ -1,7 +1,7 @@
 //! A store of a struct that keeps fields of the place it replaces
-//! (`items[i] = Item { ...items[i], n: 1 }`) stores only the fields it
+//! (`p.item = Item { ...p.item, n: 1 }`) stores only the fields it
 //! changes. A kept field takes no count and no write, so the old value stays
-//! whole until the field stores, and its buffer gains no second owner.
+//! whole until the field stores, and no part of it gains a second owner.
 //!
 //! This is the fourth fact of a value, its source doesn't change while it
 //! lives ([`super::derive`]), carried up to the store. A kept read's chain up
@@ -132,42 +132,16 @@ impl Facts {
             && b.data[v as usize][1] == ReadMode::Copy as u32
             && self.snapshots[v as usize]
     }
+}
 
-    /// Whether two index values are one value: the same value or constant,
-    /// or reads of a local nothing else reaches, with no store between them.
-    fn same_index(&self, b: &Body, x: Ref, y: Ref) -> bool {
-        if x == y {
-            return true;
-        }
-        let (Some(rx), Some(ry)) = (x.as_inst(), y.as_inst()) else {
-            let constant = |r: Ref| b.consts.get((r.0 & !Ref::CONST_BIT) as usize);
-            return x.as_inst().is_none() && y.as_inst().is_none() && constant(x) == constant(y);
-        };
-        let (rx, ry) = (rx.0 as usize, ry.0 as usize);
-        if b.tags[rx] != Tag::Read || b.tags[ry] != Tag::Read {
-            return false;
-        }
-        let (px, py) = (b.view(b.data[rx][0]), b.view(b.data[ry][0]));
-        let (Some(l), Some(m)) = (px.local(), py.local()) else {
-            return false;
-        };
-        l == m
-            && px.whole()
-            && py.whole()
-            && matches!(self.classes[l as usize], Local::Value(_))
-            && !(rx.min(ry)..rx.max(ry))
-                .any(|i| b.tags[i] == Tag::Store && b.view(b.data[i][0]).local() == Some(l))
-    }
-
-    fn same_steps(&self, b: &Body, x: &[Proj], y: &[Proj]) -> bool {
-        x.len() == y.len()
-            && x.iter().zip(y).all(|(s, t)| match (*s, *t) {
-                (Proj::Elem(i), Proj::Elem(j)) => self.same_index(b, i, j),
-                (Proj::Field(i), Proj::Field(j)) => i == j,
-                (Proj::Deref, Proj::Deref) => true,
-                _ => false,
-            })
-    }
+/// Whether two step lists are one: fields and dereferences, step by step.
+fn same_steps(x: &[Proj], y: &[Proj]) -> bool {
+    x.len() == y.len()
+        && x.iter().zip(y).all(|(s, t)| match (*s, *t) {
+            (Proj::Field(i), Proj::Field(j)) => i == j,
+            (Proj::Deref, Proj::Deref) => true,
+            _ => false,
+        })
 }
 
 fn borrowed_read(b: &Body, v: u32) -> bool {
@@ -194,28 +168,14 @@ fn parts(b: &Body, a: usize) -> Option<Vec<(u32, u32)>> {
     }
 }
 
-/// Whether instruction `i` leaves place `target` as it is. Anything not named
-/// here may write it. A uniqueness check of what holds the place only moves
-/// the same contents to a buffer of its own.
-fn leaves(
-    b: &Body,
-    cx: &dyn OwnCx,
-    topo: &Topology,
-    f: &Facts,
-    i: usize,
-    target: &Resolved,
-) -> bool {
+/// Whether instruction `i` leaves the store's place as it is. Anything not
+/// named here may write it.
+fn leaves(b: &Body, cx: &dyn OwnCx, i: usize) -> bool {
     match b.tags[i] {
         Tag::Read => b.data[i][1] != ReadMode::Move as u32,
         Tag::Ref => b.data[i][1] & ref_word::MUT == 0,
         Tag::Prim | Tag::NewStruct | Tag::CopyStruct => true,
         Tag::Call => b.callee(i).is_some_and(|c| !cx.may_write(&c)),
-        Tag::IsUnique => {
-            let check = f.resolve(b, topo, b.data[i][0], i);
-            check.root == target.root
-                && check.steps.len() < target.steps.len()
-                && f.same_steps(b, &check.steps, &target.steps[..check.steps.len()])
-        }
         _ => false,
     }
 }
@@ -249,7 +209,7 @@ fn rewrite(b: &Body, cx: &dyn OwnCx, topo: &Topology, f: &Facts, s: usize) -> Op
             return None;
         }
         let from = f.resolve(b, topo, b.data[base as usize][0], s);
-        if from.root != target.root || !f.same_steps(b, &from.steps, &target.steps) {
+        if from.root != target.root || !same_steps(&from.steps, &target.steps) {
             return None;
         }
         first = base as usize;
@@ -273,8 +233,7 @@ fn rewrite(b: &Body, cx: &dyn OwnCx, topo: &Topology, f: &Facts, s: usize) -> Op
                 && {
                     let from = f.resolve(b, topo, b.data[r][0], s);
                     target.steps.push(Proj::Field(field));
-                    let same =
-                        from.root == target.root && f.same_steps(b, &from.steps, &target.steps);
+                    let same = from.root == target.root && same_steps(&from.steps, &target.steps);
                     target.steps.pop();
                     same
                 }
@@ -333,7 +292,7 @@ fn rewrite(b: &Body, cx: &dyn OwnCx, topo: &Topology, f: &Facts, s: usize) -> Op
     gone.extend_from_slice(&kept);
     gone.sort_stable();
     (first..s)
-        .all(|i| gone.binary_search(&u32_of(i)).is_ok() || leaves(b, cx, topo, f, i, &target))
+        .all(|i| gone.binary_search(&u32_of(i)).is_ok() || leaves(b, cx, i))
         .then_some(Narrowed {
             kept,
             changed,

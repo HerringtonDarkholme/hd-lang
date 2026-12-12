@@ -10,7 +10,7 @@ use std.meta.inline
 struct Big:
     a: i64
     name: string
-    items: List[string]
+    items: *mut List[string]  # shared, so `Big` copies
 
 fn bump(b: Big) -> Big:
     let mut r = b
@@ -27,10 +27,10 @@ fn inlined(xs: &mut List[Big], i: usize) -> void:
     xs[i] = bump(xs[i])
 > app/main/inlined
 >   retain app.main.Big [name.0, items] (stored)
->   unique List[app.main.Big] (may be shared)
->   release app.main.Big [name.0, items] (overwritten)
+>   release app.main.Big [name.0, items] (last use)
 
 fn out_of_line(xs: &mut List[Big], i: usize) -> void:
     xs[i] = bump_out_of_line(xs[i])
 > app/main/out_of_line
->   unique List[app.main.Big] (may be shared)
+>   retain app.main.Big [name.0, items] (stored)
+>   release app.main.Big [name.0, items] (last use)

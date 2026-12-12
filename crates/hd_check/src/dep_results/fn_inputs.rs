@@ -381,7 +381,7 @@ impl Ck<'_, '_> {
                     let args = pool.list_items(args);
                     pool.subst_owner(f.ty, def, args)
                 }
-                Proj::Variant(_) | Proj::Elem(_) => return None,
+                Proj::Variant(_) => return None,
             };
         }
         if let TyData::Ref { inner, .. } = pool.get(t) {

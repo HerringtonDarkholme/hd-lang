@@ -28,41 +28,49 @@ fn rewarded(players: List[Player], best: usize, s: string) -> List[Player]:
 >   local $0 players: List[Player] [param read]
 >   local $1 best: usize [param read]
 >   local $2 s: string [param read]
->   local $3 out: List[Player] [read assigned]
+>   local $3 out: List[Player] [read assigned captured captured-assigned]
 >   %0 = Read [$0] : List[Player]
 >   %1 = Store [$3] %0 : ()
->   %14 = Block %13 : List[Player]
+>   %20 = Block %19 : List[Player]
     reward(&mut out[best], 10)
->   %2 = Read [$1] : usize
->   %3 = Ref mut local [$3 [%2]] : &mut Player
->   %4 = Call app/main/reward[] (%3, 10:i32) : ()
+>   %2 = Ref mut local [$3] : &mut List[Player]
+>   %3 = Read [$1] : usize
+>   %4 = Call std/ops/IndexMut.index_mut for List[Player] [usize] via Impl (%2, %3) : &mut Player
+>   %5 = Ref mut local [*%4] : &mut Player
+>   %6 = LoanBegin %5 #1 : ()
+>   %7 = Call app/main/reward[] (%5, 10:i32) : ()
+>   %8 = LoanClose %6 : ()
     out[best].score += 1
->   %5 = Read [$1] : usize
->   %6 = Read [$3 [%5] .score] : i32
->   %7 = Prim Add [%6 1:i32] : i32
->   %8 = Store [$3 [%5] .score] %7 : ()
+>   %9 = Ref mut local [$3] : &mut List[Player]
+>   %10 = Read [$1] : usize
+>   %11 = Call std/ops/IndexMut.index_mut for List[Player] [usize] via Impl (%9, %10) : &mut Player
+>   %12 = Read [*%11 .score] : i32
+>   %13 = Prim Add [%12 1:i32] : i32
+>   %14 = Store [*%11 .score] %13 : ()
     out.push(Player { name: s, score: 0 })
->   %9 = Read [$3] : List[Player]
->   %10 = Read [$2] : string
->   %11 = NewStruct [%10 0:i32] : Player
->   %12 = Intrinsic ListPush [%9 %11] : ()
+>   %15 = Ref mut local [$3] : &mut List[Player]
+>   %16 = Read [$2] : string
+>   %17 = NewStruct [%16 0:i32] : Player
+>   %18 = Call std/collections.list/impl[T] List[T].push[Player] (%15, %17) : ()
     out
->   %13 = Read [$3] : List[Player]
+>   %19 = Read [$3] : List[Player]
 
 fn by_key(m: Map[string, Player], k: string) -> Map[string, Player]:
     let mut out = m
 > app/main/by_key
 >   local $0 m: Map[string, Player] [param read]
 >   local $1 k: string [param read]
->   local $2 out: Map[string, Player] [read assigned]
+>   local $2 out: Map[string, Player] [read assigned captured captured-assigned]
 >   %0 = Read [$0] : Map[string, Player]
 >   %1 = Store [$2] %0 : ()
->   %8 = Block %7 : Map[string, Player]
+>   %10 = Block %9 : Map[string, Player]
     reward(&mut out[k], 10)
->   %2 = Read [$2] : Map[string, Player]
+>   %2 = Ref mut local [$2] : &mut Map[string, Player]
 >   %3 = Read [$1] : string
->   %4 = Intrinsic MapEntry [%2 %3] : usize
->   %5 = Ref mut local [$2 [%4]] : &mut Player
->   %6 = Call app/main/reward[] (%5, 10:i32) : ()
+>   %4 = Call std/ops/IndexMut.index_mut for Map[string, Player] [string] via Impl (%2, %3) : &mut Player
+>   %5 = Ref mut local [*%4] : &mut Player
+>   %6 = LoanBegin %5 #1 : ()
+>   %7 = Call app/main/reward[] (%5, 10:i32) : ()
+>   %8 = LoanClose %6 : ()
     out
->   %7 = Read [$2] : Map[string, Player]
+>   %9 = Read [$2] : Map[string, Player]

@@ -39,6 +39,6 @@ pub fn main() -> void $ Console:
     let mut b = counter()
     b.bump(2)
     c := counter()
-    let mut s = Shelf { items: START }
+    let mut s = Shelf { items: START.clone() }
     s.put(9)
     println("${a.slots[0]} ${b.slots[0]} ${c.slots[0]}; ${START[0]} ${START[1]}")

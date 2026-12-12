@@ -16,158 +16,209 @@ impl Measure for Reader:
 > app/main/impl Measure for Reader.measure
 >   local $0 self: &Reader [param]
 >   local $1 values: List[string] [param read]
->   local $2 count: i64 [read]
->   %0 = Retain %24 Cold local $0 #0 : ()
->   %1 = Retain %24 Entry local $0 #0 : ()
->   %2 = Retain %24 Cold local $1 #0 : ()
->   %3 = Retain %24 Entry local $1 #0 : ()
->   %7 = Retain %24 Cold referent $0 #8 : ()
->   %8 = Release %24 FrameDrop referent $0 #2 : ()
->   %9 = Release %24 Exit referent $0 #8 : ()
+>   local $3 count: i64 [read]
+>   local $4 $temporary_owner: bool [read assigned]
+>   %2 = Retain %29 Cold local $0 #0 : ()
+>   %3 = Retain %29 Entry local $0 #0 : ()
+>   %7 = Retain %29 Cold referent $0 #8 : ()
+>   %8 = Release %29 FrameDrop referent $0 #2 : ()
+>   %9 = Release %29 Exit referent $0 #8 : ()
         sleep!(ms(1))
->   %4 = Retain %24 Cold row #0 : ()
->   %5 = Retain %24 Materialize row #0 : ()
->   %6 = Release %24 FrameDrop row #2 : ()
->   %10 = Release %24 FrameDrop child #2 : ()
+>   %0 = Intrinsic ParamOwned [1:i32] : bool
+>   %1 = Store [$4] %0 : ()
+>   %4 = Retain %29 Cold row #0 : ()
+>   %5 = Retain %29 Materialize row #0 : ()
+>   %6 = Release %29 FrameDrop row #2 : ()
+>   %10 = Release %29 FrameDrop child #2 : ()
 >   %11 = Drop [$0] : ()
->   %12 = Store [$2] 1:i64 : ()
->   %13 = Read copy [$2] : i64
+>   %12 = Store [$3] 1:i64 : ()
+>   %13 = Read copy [$3] : i64
 >   %14 = Call std/time/impl Duration.milliseconds[] (%13) : Duration
->   %15 = Break L0 %14 : never
+>   %15 = Break L1 %14 : never
 >   %16 = Block - : Duration
 >   %17 = Scope %16 [] : Duration
 >   %18 = Await std/time/sleep[] (%17) : ()
 >   %19 = Release %18 Operation child #2 : ()
->   %24 = Block %22 : usize
->   %28 = Intrinsic ParamOwned [0:i32] : bool
->   %29 = Drop [$0] : ()
->   %30 = Block - : ()
->   %31 = If %28 [%30 -] : ()
->   %32 = Intrinsic ParamOwned [1:i32] : bool
->   %33 = Drop [$1] : ()
->   %34 = Block - : ()
->   %35 = If %32 [%34 -] : ()
->   %36 = Block - : ()
+>   %29 = Block %23 : usize
+>   %36 = Intrinsic ParamOwned [0:i32] : bool
+>   %37 = Drop [$0] : ()
+>   %38 = Block - : ()
+>   %39 = If %36 [%38 -] : ()
+>   %40 = Intrinsic ParamOwned [1:i32] : bool
+>   %41 = Read copy [$4] : bool
+>   %42 = Drop [$1] : ()
+>   %43 = Block - : ()
+>   %44 = If %41 [%43 -] : ()
+>   %45 = Block - : ()
+>   %46 = If %40 [%45 -] : ()
+>   %47 = Block - : ()
         values.len()
->   %20 = Read move [$1] : List[string]
->   %21 = Intrinsic Empty [] : ()
->   %22 = Intrinsic ListLen [%20] : usize
->   %23 = Drop [%20] : ()
+>   %20 = Read copy [$1 .len] : usize
+>   %21 = Break L0 %20 : never
+>   %22 = Block - : usize
+>   %23 = Scope %22 [] : usize
+>   %24 = Read copy [$4] : bool
+>   %25 = Drop [$1] : ()
+>   %26 = Block - : ()
+>   %27 = If %24 [%26 -] : ()
+>   %28 = FlagClear [$1] #4 : ()
 >   exit sub 0 drops [$0 $1]
 >   summary none
->   cancel %18 releases [%2147483649 %4294967295]
->   cancel %24 releases [%16 %28 %16 %32]
+>   cancel %18 releases [%2147483652 %30 %4294967295]
+>   cancel %29 releases [%4 %36 %4 %40]
 
 pub fn known!(reader: &Reader, values: List[string]) -> usize $ Clock:
 > app/main/known
 >   local $0 reader: &Reader [param read]
 >   local $1 values: List[string] [param read]
->   %0 = Retain %18 Cold local $0 #0 : ()
->   %1 = Retain %18 Entry local $0 #0 : ()
->   %2 = Retain %18 Cold local $1 #0 : ()
->   %3 = Retain %18 Entry local $1 #0 : ()
->   %7 = Retain %18 Cold referent $0 #8 : ()
->   %8 = Release %18 FrameDrop referent $0 #2 : ()
->   %9 = Release %18 Exit referent $0 #8 : ()
+>   local $2 $temporary_owner: bool [read assigned]
+>   %2 = Retain %19 Cold local $0 #0 : ()
+>   %3 = Retain %19 Entry local $0 #0 : ()
+>   %7 = Retain %19 Cold referent $0 #8 : ()
+>   %8 = Release %19 FrameDrop referent $0 #2 : ()
+>   %9 = Release %19 Exit referent $0 #8 : ()
     reader.measure!(values)
->   %4 = Retain %18 Cold row #0 : ()
->   %5 = Retain %18 Materialize row #0 : ()
->   %6 = Release %18 FrameDrop row #2 : ()
->   %10 = Release %18 FrameDrop child #2 : ()
+>   %0 = Intrinsic ParamOwned [1:i32] : bool
+>   %1 = Store [$2] %0 : ()
+>   %4 = Retain %19 Cold row #0 : ()
+>   %5 = Retain %19 Materialize row #0 : ()
+>   %6 = Release %19 FrameDrop row #2 : ()
+>   %10 = Release %19 FrameDrop child #2 : ()
 >   %11 = Read move [$0] : &Reader
 >   %12 = Intrinsic Empty [] : ()
 >   %13 = Read move [$1] : List[string]
 >   %14 = Intrinsic Empty [] : ()
->   %15 = Await app/main/Measure.measure for Reader [] via Impl (%11, %13) : usize
->   %16 = Release %15 Operation child #2 : ()
->   %17 = Drop [%11] : ()
->   %18 = Block %15 : usize
->   %22 = Intrinsic ParamOwned [0:i32] : bool
->   %23 = Drop [$0] : ()
->   %24 = Block - : ()
->   %25 = If %22 [%24 -] : ()
->   %26 = Intrinsic ParamOwned [1:i32] : bool
->   %27 = Drop [$1] : ()
->   %28 = Block - : ()
->   %29 = If %26 [%28 -] : ()
+>   %15 = FlagClear [$1] #2 : ()
+>   %16 = Await app/main/Measure.measure for Reader [] via Impl (%11, %13) : usize
+>   %17 = Release %16 Operation child #2 : ()
+>   %18 = Drop [%11] : ()
+>   %19 = Block %16 : usize
+>   %23 = Intrinsic ParamOwned [0:i32] : bool
+>   %24 = Drop [$0] : ()
+>   %25 = Block - : ()
+>   %26 = If %23 [%25 -] : ()
+>   %27 = Intrinsic ParamOwned [1:i32] : bool
+>   %28 = Read copy [$2] : bool
+>   %29 = Drop [$1] : ()
 >   %30 = Block - : ()
+>   %31 = If %28 [%30 -] : ()
+>   %32 = Block - : ()
+>   %33 = If %27 [%32 -] : ()
+>   %34 = Block - : ()
 >   exit sub 0 drops [$0 $1]
 >   summary none
->   cancel %15 releases [%11 %4294967295]
->   cancel %18 releases [%16 %22 %16 %26]
+>   cancel %16 releases [%11 %4294967295]
+>   cancel %19 releases [%4 %23 %4 %27]
 
 pub fn dynamic!(reader: *dyn Measure, values: List[string]) -> usize $ Clock:
 > app/main/dynamic
 >   local $0 reader: *dyn Measure [param read]
 >   local $1 values: List[string] [param read]
->   %0 = Retain %18 Cold local $0 #0 : ()
->   %1 = Retain %18 Entry local $0 #0 : ()
->   %2 = Retain %18 Cold local $1 #0 : ()
->   %3 = Retain %18 Entry local $1 #0 : ()
+>   local $2 $temporary_owner: bool [read assigned]
+>   %2 = Retain %19 Cold local $0 #0 : ()
+>   %3 = Retain %19 Entry local $0 #0 : ()
     reader.measure!(values)
->   %4 = Retain %18 Cold row #0 : ()
->   %5 = Retain %18 Materialize row #0 : ()
->   %6 = Release %18 FrameDrop row #2 : ()
->   %7 = Release %18 FrameDrop child #2 : ()
+>   %0 = Intrinsic ParamOwned [1:i32] : bool
+>   %1 = Store [$2] %0 : ()
+>   %4 = Retain %19 Cold row #0 : ()
+>   %5 = Retain %19 Materialize row #0 : ()
+>   %6 = Release %19 FrameDrop row #2 : ()
+>   %7 = Release %19 FrameDrop child #2 : ()
 >   %8 = Read borrow [*$0] : Measure
 >   %9 = LoanBegin %8 #0 : ()
 >   %10 = Read move [$1] : List[string]
 >   %11 = Intrinsic Empty [] : ()
->   %12 = Await app/main/Measure.measure for Measure [] via TraitValue (%8, %10) : usize
->   %13 = Retain %12 Operation row #0 : ()
->   %14 = Release %12 Operation row #2 : ()
->   %15 = Release %12 Operation child #2 : ()
->   %16 = LoanClose %9 : ()
->   %17 = Drop [$0] : ()
->   %18 = Block %12 : usize
->   %22 = Intrinsic ParamOwned [0:i32] : bool
->   %23 = Drop [$0] : ()
->   %24 = Block - : ()
->   %25 = If %22 [%24 -] : ()
->   %26 = Intrinsic ParamOwned [1:i32] : bool
->   %27 = Drop [$1] : ()
->   %28 = Block - : ()
->   %29 = If %26 [%28 -] : ()
+>   %12 = FlagClear [$1] #2 : ()
+>   %13 = Await app/main/Measure.measure for Measure [] via TraitValue (%8, %10) : usize
+>   %14 = Retain %13 Operation row #0 : ()
+>   %15 = Release %13 Operation row #2 : ()
+>   %16 = Release %13 Operation child #2 : ()
+>   %17 = LoanClose %9 : ()
+>   %18 = Drop [$0] : ()
+>   %19 = Block %13 : usize
+>   %23 = Intrinsic ParamOwned [0:i32] : bool
+>   %24 = Drop [$0] : ()
+>   %25 = Block - : ()
+>   %26 = If %23 [%25 -] : ()
+>   %27 = Intrinsic ParamOwned [1:i32] : bool
+>   %28 = Read copy [$2] : bool
+>   %29 = Drop [$1] : ()
 >   %30 = Block - : ()
+>   %31 = If %28 [%30 -] : ()
+>   %32 = Block - : ()
+>   %33 = If %27 [%32 -] : ()
+>   %34 = Block - : ()
 >   exit sub 0 drops [$0 $1]
 >   summary none
->   cancel %12 releases [%2147483648 %4294967295]
->   cancel %18 releases [%16 %22 %16 %26]
+>   cancel %13 releases [%2147483648 %4294967295]
+>   cancel %19 releases [%4 %23 %4 %27]
 
 pub fn main() -> void $ Clock:
     reader := Reader { padding: 0 }
 > app/main/main
 >   local $0 reader: Reader [:= read assigned captured]
->   local $1 $ref: Reader [read assigned captured captured-assigned]
->   local $2 $ref: *Reader [read assigned captured]
+>   local $1 $ref: List[string] [read assigned captured captured-assigned]
+>   local $2 $ref: Reader [read assigned captured captured-assigned]
+>   local $3 $ref: *Reader [read assigned captured]
+>   local $4 $ref: List[string] [read assigned captured captured-assigned]
+>   local $5 capacity: usize [read]
+>   local $6 capacity: usize [read]
 >   %0 = NewStruct [0:usize] : Reader
 >   %1 = Box #0 #0 : ()
 >   %2 = Store [$0] %0 : ()
->   %11 = Box #1 #1 : ()
->   %26 = Block - : ()
+>   %10 = Box #1 #0 : ()
+>   %25 = Box #2 #1 : ()
+>   %42 = Box #4 #0 : ()
+>   %54 = Block - : ()
     _ := block_on(known(&reader, ["known"]))
 >   %3 = Ref local frame [$0] : &Reader
->   %4 = NewList - ["known"] : List[string]
->   %5 = Call app/main/known[] (%3, %4) : Suspend[usize]
->   %6 = LoanEnd [%3] : ()
->   %7 = Call std/task/block_on[usize] (%5) : BlockOn[usize]
->   %8 = Drop [%5] : ()
+>   %4 = Store [$6] 1:usize : ()
+>   %5 = Read copy [$6] : usize
+>   %6 = Call std/collections.list/impl[T] List[T].with_capacity[string] (%5) : List[string]
+>   %7 = Break L1 %6 : never
+>   %8 = Block - : List[string]
+>   %9 = Scope %8 [] : List[string]
+>   %11 = Store [$1] %9 : ()
+>   %12 = FlagSet [$1] #7 : ()
+>   %13 = Ref mut local frame [$1] : &mut List[string]
+>   %14 = Call std/iter/FromListLiteral.literal_push for List[string] [string] via Impl (%13, "known") : ()
+>   %15 = LoanEnd [%13] : ()
+>   %16 = FlagClear [$1] #7 : ()
+>   %17 = Read move [$1] : List[string]
+>   %18 = Intrinsic Empty [] : ()
+>   %19 = Call app/main/known[] (%3, %17) : Suspend[usize]
+>   %20 = LoanEnd [%3] : ()
+>   %21 = Call std/task/block_on[usize] (%19) : BlockOn[usize]
+>   %22 = Drop [%19] : ()
     _ := block_on(dynamic(box(reader), ["dynamic"]))
->   %9 = Read move [$0] : Reader
->   %10 = Intrinsic Empty [] : ()
->   %12 = Store [$1] %9 : ()
->   %13 = Ref take mut [$1] : *mut Reader
->   %14 = Coerce %13 [Weaken -] : *Reader
->   %15 = Store [$2] %14 : ()
->   %16 = Read move [$2] : *Reader
->   %17 = Intrinsic Empty [] : ()
->   %18 = Coerce %16 [RefToTraitValue -] : Measure
->   %19 = LoanEnd [%16] : ()
->   %20 = Block %18 : Measure
->   %21 = RefDyn %20 : *dyn Measure
->   %22 = NewList - ["dynamic"] : List[string]
->   %23 = Call app/main/dynamic[] (%21, %22) : Suspend[usize]
->   %24 = Call std/task/block_on[usize] (%23) : BlockOn[usize]
->   %25 = Drop [%23] : ()
->   storage sub 0: $0 slot, $1 cell
+>   %23 = Read move [$0] : Reader
+>   %24 = Intrinsic Empty [] : ()
+>   %26 = Store [$2] %23 : ()
+>   %27 = Ref take mut [$2] : *mut Reader
+>   %28 = Coerce %27 [Weaken -] : *Reader
+>   %29 = Store [$3] %28 : ()
+>   %30 = Read move [$3] : *Reader
+>   %31 = Intrinsic Empty [] : ()
+>   %32 = Coerce %30 [RefToTraitValue -] : Measure
+>   %33 = LoanEnd [%30] : ()
+>   %34 = Block %32 : Measure
+>   %35 = RefDyn %34 : *dyn Measure
+>   %36 = Store [$5] 1:usize : ()
+>   %37 = Read copy [$5] : usize
+>   %38 = Call std/collections.list/impl[T] List[T].with_capacity[string] (%37) : List[string]
+>   %39 = Break L0 %38 : never
+>   %40 = Block - : List[string]
+>   %41 = Scope %40 [] : List[string]
+>   %43 = Store [$4] %41 : ()
+>   %44 = FlagSet [$4] #8 : ()
+>   %45 = Ref mut local frame [$4] : &mut List[string]
+>   %46 = Call std/iter/FromListLiteral.literal_push for List[string] [string] via Impl (%45, "dynamic") : ()
+>   %47 = LoanEnd [%45] : ()
+>   %48 = FlagClear [$4] #8 : ()
+>   %49 = Read move [$4] : List[string]
+>   %50 = Intrinsic Empty [] : ()
+>   %51 = Call app/main/dynamic[] (%35, %49) : Suspend[usize]
+>   %52 = Call std/task/block_on[usize] (%51) : BlockOn[usize]
+>   %53 = Drop [%51] : ()
+>   storage sub 0: $0 slot, $1 slot, $2 cell, $4 slot
 >   summary kept [] writes

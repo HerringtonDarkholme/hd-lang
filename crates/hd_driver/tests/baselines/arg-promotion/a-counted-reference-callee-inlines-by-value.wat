@@ -35,7 +35,7 @@
     call $"impl StringBuilder.value_at"
     local.tee $t3
     i32.const 0
-    i32.const 282 ;; &"x"
+    i32.const 362 ;; &"x"
     i32.const 1
     call $"impl StringBuilder.room_text"
     local.get $t3
@@ -157,7 +157,7 @@
     call $"impl StringBuilder.value_at"
     local.tee $t1
     i32.const 0
-    i32.const 282 ;; &"x"
+    i32.const 362 ;; &"x"
     i32.const 1
     call $"impl StringBuilder.room_text"
     local.get $t1

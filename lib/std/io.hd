@@ -405,8 +405,8 @@ pub fn copy![R < Read, W < Write](source: &mut R, sink: &mut W) -> Result[u64, I
     .Ok(total)
 
 ## The `Read` source and `Write` sink over bytes in memory: each `read!` returns the next bytes, at most `max`, then an empty list; each `write!` writes at the position.
-## See [std-io.cursor.decl](../../spec/std/io.md#r-std-io.cursor.decl).
-@derive(Debug)
+## See [std-io.cursor.decl](../../spec/std/io.md#r-std-io.cursor.decl) and [std-io.cursor.clone](../../spec/std/io.md#r-std-io.cursor.clone).
+@derive(Debug, Clone)
 pub struct Cursor:
     bytes: List[u8]
     at: u64

@@ -34,7 +34,7 @@ tests:
     it("a copy of the struct is its own file system"):
         files := MemoryFs::new()
         seed!(files)
-        snapshot := *files
+        snapshot := (*files).clone()
         _ := files.write_text!(Path("later.txt"), "x")
         assert_equal(
             snapshot.read_text!(Path("later.txt")).is_err(),

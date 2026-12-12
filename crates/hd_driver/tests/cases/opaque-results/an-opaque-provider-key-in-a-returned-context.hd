@@ -14,7 +14,13 @@ impl[T < Display & Copy] Feed[T] for Source[T]:
 struct Envelope[$ R]:
     work: fn() -> string $ R
 
-fn hidden() -> impl Display:
+# A shown value is a copied one: an opaque result is `Copy` only when its
+# bound implies it.
+trait Shown < Copy & Display
+
+impl Shown for i32
+
+fn hidden() -> impl Shown:
     +7
 
 fn make[T < Display & Copy](value: T) -> $.Context[$ Feed[T]]:

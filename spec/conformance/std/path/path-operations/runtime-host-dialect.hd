@@ -33,7 +33,8 @@ pub fn main() -> void:
         "a/λ//b.",
     ]
     parts := ["", "child", ".", "..", "/root", "C:\\other", "\\tail", "λ", "a\\b"]
-    for text in paths:
+    for text_ref in &paths:
+        text := *text_ref
         path := Path(text)
         assert_equal(
             path.is_absolute(),
@@ -44,7 +45,8 @@ pub fn main() -> void:
         assert_equal(path.file_name(), if win: windows.file_name(path) else: posix.file_name(path))
         assert_equal(path.extension(), if win: windows.extension(path) else: posix.extension(path))
         assert_equal(path.file_stem(), if win: windows.file_stem(path) else: posix.file_stem(path))
-        for part in parts:
+        for part_ref in &parts:
+            part := *part_ref
             assert_equal(
                 path.join(part),
                 if win: windows.join(path, part) else: posix.join(path, part)
@@ -53,7 +55,8 @@ pub fn main() -> void:
                 path.with_extension(part),
                 if win: windows.with_extension(path, part) else: posix.with_extension(path, part)
             )
-        for text_base in paths:
+        for text_base_ref in &paths:
+            text_base := *text_base_ref
             base := Path(text_base)
             assert_equal(
                 path.strip_prefix(base),

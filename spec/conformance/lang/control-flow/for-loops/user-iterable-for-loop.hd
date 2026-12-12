@@ -1,13 +1,14 @@
 # test: a user type implements Iterable and drives a for loop
 
+@derive(Clone)
 struct Bag:
     items: List[i32]
 
-use std.iter.ListIter
+use std.collections.ListIntoIter
 
 impl Iterable[i32] for Bag:
-    type IntoIter = ListIter[i32]
-    fn into_iter(self) -> ListIter[i32]:
+    type IntoIter = ListIntoIter[i32]
+    fn into_iter(self) -> ListIntoIter[i32]:
         self.items.into_iter()
 
 fn sum(bag: Bag) -> i32:
@@ -24,6 +25,6 @@ tests:
 
     it("a user Iterable drives loops and comprehensions"):
         bag := Bag { items: [1, 2, 3] }
-        assert_equal(sum(bag), 6, reason="each loop obtains a fresh iterator")
-        assert_equal(sum(bag), 6, reason="each loop obtains a fresh iterator")
+        assert_equal(sum(bag.clone()), 6, reason="each loop obtains a fresh iterator")
+        assert_equal(sum(bag.clone()), 6, reason="each loop obtains a fresh iterator")
         assert_equal(doubled(bag).len(), 3, reason="a comprehension accepts an Iterable")

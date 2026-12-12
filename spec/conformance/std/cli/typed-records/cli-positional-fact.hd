@@ -113,10 +113,10 @@ tests:
             .arg(Arg { name: "head", kind: .Positional, required: true })
             .arg(Arg { name: "tail", kind: .Positional, repeated: true })
         parsed := parser.parse(["first", "second", "third"]).expect("raw rest")
-        assert_equal(parsed.values("tail"), ["second", "third"], reason="all rest values")
-        assert_equal(parsed.value("tail"), .Some("third"), reason="last value")
+        assert_equal(parsed.clone().values("tail"), ["second", "third"], reason="all rest values")
+        assert_equal(parsed.clone().value("tail"), .Some("third"), reason="last value")
         assert_equal(
-            parsed.positionals(),
+            parsed.clone().positionals(),
             ["first", "second", "third"],
             reason="all raw positional input",
         )

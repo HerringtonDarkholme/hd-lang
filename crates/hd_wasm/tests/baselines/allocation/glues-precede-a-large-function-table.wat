@@ -13,141 +13,141 @@
   (import "fixture" "impl StringBuilder.room_text" (func $"impl StringBuilder.room_text" (param i32 i32 i32 i32)))
   (import "fixture" "println[string]" (func $"println[string]" (param i32 i32 i32 i32)))
   (import "fixture" "heap" (memory $heap 131))
-  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $sum i32) (local $out i32) (local $t1 i32) (local $t0 i32) (local $g.1 i32) (local $g.0 i32) (local $t6 i32) (local $t7 i32) (local $t2 i64) (local $t3 i64) (local $t4 i64) (local $t5 i64)
+  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $t0 i32) (local $t7 i32) (local $t3 i32) (local $t9 i32) (local $t8 i32) (local $t1 i32) (local $g.1 i32) (local $g.0 i32) (local $t2 i64) (local $t4 i64) (local $t5 i64) (local $t6 i64)
     ;; ...
     block
       ;; ...
     ;; 263 |     if sum > 0:
-      local.get $sum
-      i32.load $heap
-      local.set $t0
       local.get $t0
+      i32.load $heap
+      local.set $t1
+      local.get $t1
       i32.const 0
       i32.gt_s
-      local.set $t0
-      local.get $t0
+      local.set $t1
+      local.get $t1
       if
     ;; 264 |         target := box(Leaf { value: apply(fn(x: i32) -> i32: x + sum, +1) })
         i32.const 8
         i32.const -2147450878
         call $rt:new/class-1
-        local.set $t0
-        local.get $t0
-        i32.const 32775
+        local.set $t1
+        local.get $t1
+        i32.const 32773
         i32.store $heap
+        local.get $t1
         local.get $t0
-        local.get $sum
         i32.store $heap offset=4
-        local.get $t0
+        local.get $t1
         call $rt:retain_fields
-        local.get $t0
+        local.get $t1
         i32.const 1
         call $apply
-        local.set $t0
+        local.set $t1
         i32.const 4
         i32.const 0
         call $rt:new/class-1
-        local.set $out
-        local.get $out
-        local.get $t0
+        local.set $g.1
+        local.get $g.1
+        local.get $t1
         i32.store $heap
-        local.get $out
-        local.set $t0
-        i32.const 0
-        local.set $out
-    ;; 265 |         println("$sum ${target.value}")
-        local.get $sum
-        local.set $out
-        local.get $out
-        i32.load $heap
+        local.get $g.1
         local.set $t1
         i32.const 0
-        local.set $out
-        local.get $t1
+        local.set $g.1
+    ;; 265 |         println("$sum ${target.value}")
+        local.get $t0
+        local.set $g.1
+        local.get $g.1
+        i32.load $heap
+        local.set $g.0
+        i32.const 0
+        local.set $g.1
+        local.get $g.0
         i64.extend_i32_s
         local.set $t2
         local.get $t2
         call $"impl StringBuilder.signed_width"
-        local.set $out
-        local.get $t0
-        local.set $t1
-        local.get $t1
-        i32.load $heap
         local.set $g.1
-        i32.const 0
-        local.set $t1
-        local.get $g.1
-        i64.extend_i32_s
+        local.get $t1
+        local.set $g.0
+        local.get $g.0
+        i32.load $heap
         local.set $t3
-        local.get $t0
+        i32.const 0
+        local.set $g.0
+        local.get $t3
+        i64.extend_i32_s
+        local.set $t4
+        local.get $t1
         call $rt:release_ref
         i32.const 0
-        local.set $t0
-        local.get $t3
-        call $"impl StringBuilder.signed_width"
-        local.set $t0
-        i32.const 0
-        local.get $out
-        i32.add
         local.set $t1
-        local.get $t1
+        local.get $t4
+        call $"impl StringBuilder.signed_width"
+        local.set $t1
+        i32.const 0
+        local.get $g.1
+        i32.add
+        local.set $g.0
+        local.get $g.0
         i32.const -2
         i32.gt_u
         if
           call $rt:panic
           unreachable
         end
-        local.get $t1
+        local.get $g.0
         i32.const 1
         i32.add
-        local.set $g.1
-        local.get $g.1
-        i64.extend_i32_u
-        local.set $t4
-        local.get $t0
+        local.set $t3
+        local.get $t3
         i64.extend_i32_u
         local.set $t5
-        local.get $t4
+        local.get $t1
+        i64.extend_i32_u
+        local.set $t6
         local.get $t5
+        local.get $t6
         i64.add
-        local.set $t4
-        local.get $t4
+        local.set $t5
+        local.get $t5
         i64.const 4294967295
         i64.gt_u
         if
           call $rt:panic
           unreachable
         end
-        local.get $t4
+        local.get $t5
         i32.wrap_i64
-        local.set $g.0
-        local.get $g.0
-        call $"impl StringBuilder.value_new"
-        local.set $g.0
-        local.set $t6
-        local.get $t6
-        call $retain
-        local.get $t6
-        local.get $g.0
-        call $"impl StringBuilder.value_at"
         local.set $t7
         local.get $t7
+        call $"impl StringBuilder.value_new"
+        local.set $t7
+        local.set $t8
+        local.get $t8
+        call $retain
+        local.get $t8
+        local.get $t7
+        call $"impl StringBuilder.value_at"
+        local.set $t9
+        local.get $t9
         i32.const 0
         local.get $t2
-        local.get $out
+        local.get $g.1
         call $"impl StringBuilder.room_signed"
-        local.get $t7
-        local.get $t1
-        i32.const 131608 ;; &" "
+        local.get $t9
+        local.get $g.0
+        i32.const 131612 ;; &" "
         i32.const 1
         call $"impl StringBuilder.room_text"
-        local.get $t7
-        local.get $g.1
+        local.get $t9
         local.get $t3
-        local.get $t0
+        local.get $t4
+        local.get $t1
         call $"impl StringBuilder.room_signed"
-        local.get $t6
-        local.get $g.0
+        local.get $t8
+        local.get $t7
         local.get $provider0
         local.get $provider0.vtable
         call $"println[string]"

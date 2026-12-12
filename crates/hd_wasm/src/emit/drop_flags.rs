@@ -60,7 +60,6 @@ fn path_order(a: &[Proj], b: &[Proj]) -> std::cmp::Ordering {
         Proj::Field(i) => (0, i),
         Proj::Variant(v) => (1, v),
         Proj::Deref => (2, 0),
-        Proj::Elem(r) => (3, r.0),
     };
     a.iter().map(step).cmp(b.iter().map(step))
 }

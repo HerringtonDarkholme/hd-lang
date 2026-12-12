@@ -8,14 +8,12 @@
 # static data with no count.
 fn collect(item: string, into: &mut List[string] = &mut []) -> usize:
     into.push(item)
-> app/main/collect
->   unique List[string] (may be shared)
     into.len()
 
 fn with_default(s: string) -> usize:
     collect(s)
 > app/main/with_default
->   release List[string] (last use)
+>   release counted reference (last use)
 
 fn with_given(s: string, out: &mut List[string]) -> usize:
     collect(s, out)
@@ -36,7 +34,6 @@ fn reference_default['a](
 fn returned_default(source: &mut List[string], fresh: bool) -> usize:
     into := reference_default(source, fresh)
 > app/main/returned_default
->   release List[string] (last use)
+>   release counted reference (last use)
     into.push("held")
->   unique List[string] (may be shared)
     into.len()

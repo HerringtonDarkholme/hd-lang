@@ -13,8 +13,8 @@ impl Joiner:
         self.parts.len() * sep.len()
 > app/main/impl Joiner.join
 >   local $1 sep: string [param read captured]
->   %0 = Read [*$0 .parts] : List[string]
->   %1 = Intrinsic ListLen [%0] : usize
+>   %0 = Ref local [*$0 .parts] : &List[string]
+>   %1 = Call std/collections.list/impl[T] List[T].len[string] (%0) : usize
 >   %2 = Ref local [$1] : &string
 >   %3 = Call std/text/impl string.len[] (%2) : usize
 >   %4 = Prim Mul [%1 %3] : usize

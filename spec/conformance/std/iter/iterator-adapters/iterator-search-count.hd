@@ -26,7 +26,11 @@ tests:
         assert_equal(source.next(), .None, reason="drained")
     it("an exhausted iterator"):
         let empty: List[i32] = []
-        assert(!empty.into_iter().any(fn(n: &i32) -> bool: true), reason="any")
-        assert(empty.into_iter().all(fn(n: &i32) -> bool: false), reason="all")
-        assert_equal(empty.into_iter().find(fn(n: &i32) -> bool: true), .None, reason="find")
-        assert_equal(empty.into_iter().count(), 0, reason="count")
+        assert(!empty.iter().map(fn(item): *item).any(fn(n: &i32) -> bool: true), reason="any")
+        assert(empty.iter().map(fn(item): *item).all(fn(n: &i32) -> bool: false), reason="all")
+        assert_equal(
+            empty.iter().map(fn(item): *item).find(fn(n: &i32) -> bool: true),
+            .None,
+            reason="find",
+        )
+        assert_equal(empty.iter().map(fn(item): *item).count(), 0, reason="count")

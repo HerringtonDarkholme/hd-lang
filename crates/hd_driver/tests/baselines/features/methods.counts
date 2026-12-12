@@ -2,31 +2,30 @@
 # @dump: tir own counts wat
 # @build: v8 release
 # Feature: method calls and `self` kinds (#1364).
-# expected: `by_self` and `by_ref` take no count; `use_methods` copies
+# expected: `by_self` and `by_ref` take no count; `use_methods` clones
 # `s` once into the changed `t` and releases nothing else.
+@derive(Clone)
 struct Shelf:
     books: List[string]
 
 impl Shelf:
     fn by_self(self) -> usize:
         (self.books.len() + 1) * (self.books.len() + 2) * (self.books.len() + 3) / 7
+> app/main/impl Shelf.by_self
+>   release app.main.Shelf (last use)
 
     fn by_ref(&self) -> usize:
         (self.books.len() + 1) * (self.books.len() + 2) * (self.books.len() + 3) / 7
 
     fn by_mut(&mut self, b: string) -> void:
         self.books.push(b)
-> app/main/impl Shelf.by_mut
->   unique List[string] (may be shared)
 
     fn consume(self) -> List[string]:
         self.books
 
 fn use_methods(s: Shelf, b: string) -> usize:
-    let mut t = s
-> app/main/use_methods
->   retain app.main.Shelf (stored)
+    let mut t = s.clone()
     t.by_mut(b)
-    s.by_self() + s.by_ref() + t.consume().len()
->   release app.main.Shelf (last use)
->   release List[string] (last use)
+    s.by_ref() + s.by_self() + t.consume().len()
+> app/main/use_methods
+>   release std.collections.list.List[string] (last use)

@@ -63,8 +63,8 @@ tests:
             two!(events)
         assert_equal(result, 7, reason="double is inside add, rather than add inside double")
         assert_equal(
-            *events,
-            [
+            &*events,
+            &[
                 "wrap double",
                 "wrap add",
                 "enter add",

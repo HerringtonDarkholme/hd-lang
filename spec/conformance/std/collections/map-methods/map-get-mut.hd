@@ -9,6 +9,7 @@ struct Wide:
     fourth: i64
     label: string
 
+@derive(Clone)
 struct Holder:
     values: Map[string, List[string]]
 
@@ -21,7 +22,7 @@ fn bump[K < Eq & Hash](values: &mut Map[K, i32], key: K) -> bool:
 
 pub fn main() -> void:
     let mut values: Map[string, i32] = { "first": +1, "second": +2 }
-    saved := values
+    saved := values.clone()
     assert_equal(bump(&mut values, "first"), true)
     assert_equal(bump(&mut values, "missing"), false)
     assert_equal(values.entries(), [("first", +2), ("second", +2)])
@@ -34,15 +35,15 @@ pub fn main() -> void:
     assert_equal(empty.capacity(), 0)
 
     let mut holder = Holder { values: { "kept": ["before"] } }
-    copy := holder
+    copy := holder.clone()
     match holder.values.get_mut("kept"):
         .Some(value) => value.push("after")
         .None => panic("existing value")
-    assert_equal(holder.values["kept"], ["before", "after"])
-    assert_equal(copy.values["kept"], ["before"])
+    assert_equal(&holder.values["kept"], &["before", "after"])
+    assert_equal(&copy.values["kept"], &["before"])
 
     let mut wide = { "wide": Wide { first: 1, second: 2, third: 3, fourth: 4, label: "before" } }
-    old := wide
+    old := wide.clone()
     match wide.get_mut("wide"):
         .Some(value) =>
             value.fourth = 9

@@ -5,14 +5,14 @@
   (import "fixture" "OPS" (global $OPS (mut i32)))
   (import "fixture" "OPS.1" (global $OPS.1 (mut i32)))
   (import "fixture" "heap" (memory $heap 1))
-  (import "fixture" "table0" (table $table0 6 funcref))
+  (import "fixture" "table0" (table $table0 4 funcref))
   (func $swap
     ;; 18 |     OPS = Ops { add: minus, neg: fn(x): x }
     global.get $OPS
     global.get $OPS.1
     call $"release_value[Ops]"
-    i32.const 244 ;; &vtable[minus#adapter]
-    i32.const 256 ;; &vtable[swap#1]
+    i32.const 324 ;; &vtable[minus#adapter]
+    i32.const 336 ;; &vtable[swap#1]
     global.set $OPS.1
     global.set $OPS
   )
@@ -28,8 +28,8 @@
   )
   (func $init.init
     ;; 15 | let OPS = Ops { add: plus, neg: fn(x): -x }
-    i32.const 268 ;; &vtable[plus#adapter]
-    i32.const 280 ;; &vtable[init.init#1]
+    i32.const 348 ;; &vtable[plus#adapter]
+    i32.const 360 ;; &vtable[init.init#1]
     global.set $OPS.1
     global.set $OPS
   )

@@ -49,7 +49,7 @@
     local.get $t0
     i32.const 8
     i32.add
-    i32.const 312 ;; &vtable[rt:dyn_slot]
+    i32.const 392 ;; &vtable[rt:dyn_slot]
     call $call_dyn
     local.set $t1
     local.get $t0

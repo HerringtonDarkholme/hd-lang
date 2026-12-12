@@ -7,37 +7,41 @@
 fn count_while(xs: List[string]) -> usize:
     let i: usize = 0
 > app/main/count_while
->   local $0 xs: List[string] [param read]
+>   local $0 xs: List[string] [param read captured]
 >   local $1 i: usize [read assigned mutated]
 >   local $2 n: usize [read assigned mutated]
 >   %0 = Store [$1] 0:usize : ()
->   %22 = Block %21 : usize
+>   %26 = Block %25 : usize
     let n: usize = 0
 >   %1 = Store [$2] 0:usize : ()
     while i < xs.len():
 >   %2 = Read [$1] : usize
->   %3 = Read [$0] : List[string]
->   %4 = Intrinsic ListLen [%3] : usize
+>   %3 = Ref local [$0] : &List[string]
+>   %4 = Call std/collections.list/impl[T] List[T].len[string] (%3) : usize
 >   %5 = Prim Lt [%2 %4] : bool
->   %16 = Break L0 - : never
->   %17 = Block - : ()
->   %18 = If %5 [%15 %17] : ()
->   %19 = Block - : ()
->   %20 = Loop %19 - : ()
+>   %20 = Break L0 - : never
+>   %21 = Block - : ()
+>   %22 = If %5 [%19 %21] : ()
+>   %23 = Block - : ()
+>   %24 = Loop %23 - : ()
         n += xs[i].len()
 >   %6 = Read [$2] : usize
->   %7 = Read [$1] : usize
->   %8 = Ref local [$0 [%7]] : &string
->   %9 = Call std/text/impl string.len[] (%8) : usize
->   %10 = Prim Add [%6 %9] : usize
->   %11 = Store [$2] %10 : ()
->   %15 = Block - : ()
+>   %7 = Ref local [$0] : &List[string]
+>   %8 = Read [$1] : usize
+>   %9 = Call std/ops/Index.index for List[string] [usize] via Impl (%7, %8) : &string
+>   %10 = Ref local [*%9] : &string
+>   %11 = LoanBegin %10 #0 : ()
+>   %12 = Call std/text/impl string.len[] (%10) : usize
+>   %13 = LoanClose %11 : ()
+>   %14 = Prim Add [%6 %12] : usize
+>   %15 = Store [$2] %14 : ()
+>   %19 = Block - : ()
         i += 1
->   %12 = Read [$1] : usize
->   %13 = Prim Add [%12 1:usize] : usize
->   %14 = Store [$1] %13 : ()
+>   %16 = Read [$1] : usize
+>   %17 = Prim Add [%16 1:usize] : usize
+>   %18 = Store [$1] %17 : ()
     n
->   %21 = Read [$2] : usize
+>   %25 = Read [$2] : usize
 
 fn build_while(s: string, k: usize) -> string:
     let out = s

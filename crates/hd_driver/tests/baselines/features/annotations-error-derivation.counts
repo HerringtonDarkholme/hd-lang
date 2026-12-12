@@ -21,26 +21,23 @@ impl Error for YamlError
 enum FsError:
     @error("not found: $path")
 > app/main/error Display for FsError.to_string
+>   retain string (second owner)
 >   release string (last use)
     NotFound(path: string)
->   retain string (second owner)
     Busy
 
 @error
 enum LoadError:
     @error("cannot read $path")
 > app/main/error Display for LoadError.to_string
+>   retain string (second owner)
 >   release string (last use)
     Read(
         path: string,
->   retain string (second owner)
         @source
-> app/main/error Error for LoadError.source
->   retain app.main.FsError (stored)
         error: FsError,
     )
     @error("bad config")
->   release app.main.FsError (last use)
     Yaml(
         @from
         error: YamlError,
@@ -48,7 +45,6 @@ enum LoadError:
     @error(transparent)
     Fs(
         @from
->   retain app.main.FsError (stored)
         error: FsError,
     )
 

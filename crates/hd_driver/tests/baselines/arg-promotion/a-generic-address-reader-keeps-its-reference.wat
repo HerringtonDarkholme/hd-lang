@@ -2,7 +2,7 @@
 (module
   (import "fixture" "heap" (memory $heap 1))
   (func $caller (param $room i32) (param $index i32) (result i32)
-    ;; 21 |     address(room, index)
+    ;; 20 |     address(room, index)
     local.get $room
     i32.load $heap
     local.get $index

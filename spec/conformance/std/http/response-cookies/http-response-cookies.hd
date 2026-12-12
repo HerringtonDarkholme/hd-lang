@@ -183,8 +183,8 @@ tests:
             reason="max-age carried on one line",
         )
         assert_equal(headers.get(.Accept), .Some("text/plain"), reason="other headers unchanged")
-        copy := headers
-        assert_equal(copy, headers, reason="copy retains cookie preparation state")
+        copy := headers.clone()
+        assert_equal(&copy, &headers, reason="copy retains cookie preparation state")
         headers.set_response_cookie(Cookie::expired("session"))
         assert_equal(
             headers.response_cookies()[2].max_age,

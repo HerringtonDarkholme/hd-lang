@@ -1294,9 +1294,6 @@ struct Em<'i, 'a, 'm> {
     input_transferred: HashMap<u32, (u32, Carried)>,
     /// The short-loan origins (`emit/loan.rs`).
     short_origins: hd_base::HashSet<u32>,
-    /// The `IsUnique`s a shared element reference's short loan
-    /// makes unneeded.
-    short_skips: hd_base::HashSet<u32>,
     /// The values that hold a short loan: a copy of one for a consumer
     /// takes no count either.
     short_holders: hd_base::HashSet<u32>,
@@ -1618,7 +1615,6 @@ impl<'i, 'a, 'm> Em<'i, 'a, 'm> {
             vals: HashMap::default(),
             input_transferred: HashMap::default(),
             short_origins: hd_base::HashSet::default(),
-            short_skips: hd_base::HashSet::default(),
             short_holders: hd_base::HashSet::default(),
             locals: HashMap::default(),
             providers: Vec::new(),
@@ -2695,8 +2691,6 @@ impl Em<'_, '_, '_> {
                     self.because(Reason::from_word(c.reason), |em| em.release_value(a))?;
                 }
             }
-            // Lowered in its store's walk of the place.
-            Tag::MakeUnique => {}
             Tag::LoanBegin => self.loan_begin(i),
             Tag::LoanClose => self.loan_close(i),
             // The counter it names is read where the loan code needs it.
@@ -2711,9 +2705,6 @@ impl Em<'_, '_, '_> {
             }
             Tag::FlagSet | Tag::FlagClear => self.flag_statement(i)?,
             Tag::Box => self.box_statement(i)?,
-            // No collection shares a buffer: `List` and `Map` are std
-            // structs, so no ownership pass places a check.
-            Tag::IsUnique => {}
             // Places (`emit/refs.rs`).
             Tag::Ref => self.place_ref(i)?,
             Tag::Read => self.place_read(i)?,
@@ -2984,10 +2975,7 @@ impl Em<'_, '_, '_> {
                         let (blk, pos) = (self.topo.blk[i as usize], self.topo.pos[i as usize]);
                         let list = self.rec(self.b.data[blk as usize][0]);
                         let read = list[..pos as usize].iter().rev().copied().find(|&m| {
-                            !matches!(
-                                self.b.tags[m as usize],
-                                Tag::Retain | Tag::Release | Tag::MakeUnique
-                            )
+                            !matches!(self.b.tags[m as usize], Tag::Retain | Tag::Release)
                         });
                         self.empty_place(self.b.data[read.unwrap_or(i) as usize][0])?;
                     }

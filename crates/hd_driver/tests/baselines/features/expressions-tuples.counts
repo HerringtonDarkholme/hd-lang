@@ -8,6 +8,8 @@
 # once (a shared list), never per element.
 fn select(t: (string, List[string])) -> usize:
     t._0.len() + t._1.len()
+> app/main/select
+>   release (string, std.collections.list.List[string]) [0.0] (last use)
 
 fn nested(t: ((string, string), string)) -> usize:
     t._0._1.len()
@@ -15,7 +17,7 @@ fn nested(t: ((string, string), string)) -> usize:
 fn take_first(t: (string, List[string])) -> string:
     t._0
 > app/main/take_first
->   release (string, List[string]) [0.0, 1] (last use)
+>   release std.collections.list.List[string] (last use)
 
 fn rest_collect(a: string, b: string, c: string) -> (string, List[string]...):
     (a, b, c)

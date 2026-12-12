@@ -9,7 +9,7 @@
   (import "fixture" "heap" (memory $heap 1))
   (import "fixture" "table0" (table $table0 3 funcref))
   (func $observe (param $k i64) (param $provider0 i32) (param $provider0.vtable i32) (local $t0 i32) (local $value i64) (local $t2 i32) (local $t1 i32)
-    ;; 11 |     println("${k}")
+    ;; 10 |     println("${k}")
     local.get $k
     local.tee $value
     call $signed_magnitude
@@ -43,7 +43,7 @@
     end
   )
   (func $sum_index (param $xs i32) (param $provider0 i32) (param $provider0.vtable i32) (result i64) (local $s i64) (local $t1 i32) (local $t0 i32) (local $key i32)
-    ;; 15 |     for i in 0..xs.len():
+    ;; 14 |     for i in 0..xs.len():
     local.get $xs
     i32.load $heap offset=8
     local.set $t0
@@ -59,16 +59,16 @@
         i32.const 1
         i32.add
         local.set $t1
-    ;; 16 |         s += xs[i]
+    ;; 15 |         s += xs[i]
         local.tee $key
         local.get $xs
         i32.load $heap offset=8
         i32.ge_u
         if
-          i32.const 345 ;; &"index-out-of-bounds"
+          i32.const 425 ;; &"index-out-of-bounds"
           i32.const 19
-          i32.const 364 ;; &"uniq list index out of bounds"
-          i32.const 29
+          i32.const 444 ;; &"list index out of bounds"
+          i32.const 24
           i32.const 1
           call_indirect $table0 (param i32 i32 i32 i32)
           unreachable
@@ -83,15 +83,15 @@
         i64.load $heap
         i64.add
         local.tee $s
-    ;; 17 |         observe(s)
+    ;; 16 |         observe(s)
         local.get $provider0
         local.get $provider0.vtable
         call $observe
-    ;; 15 |     for i in 0..xs.len():
+    ;; 14 |     for i in 0..xs.len():
         br 0
       end
     end
-    ;; 18 |     s
+    ;; 17 |     s
     local.get $s
   )
 )
