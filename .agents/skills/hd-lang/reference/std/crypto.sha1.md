@@ -50,7 +50,7 @@ See [std-crypto.sha1.hasher](../../../spec/std/crypto.md#r-std-crypto.sha1.hashe
 ### `Sha1.finish`
 
 ```hd
-pub fn finish(self) -> Digest
+pub fn finish(&self) -> Digest
 ```
 
 Returns the digest of every byte added so far. The hasher is unchanged, so it can take more bytes.

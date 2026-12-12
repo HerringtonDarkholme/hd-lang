@@ -43,7 +43,7 @@ impl BlockState for Sha256State:
     fn little_endian() -> bool:
         false
 
-    fn compress(self, bytes: List[u8], at: usize) -> Sha256State:
+    fn compress(self, bytes: &List[u8], at: usize) -> Sha256State:
         Sha256State { words: compress(self.words, bytes, at) }
 
     fn digest(self) -> List[u8]:
@@ -78,12 +78,12 @@ impl Sha256:
     ## Adds `bytes` to the message and returns the hasher, so calls chain.
     ## See [std-crypto.sha256.update-ref](../../../spec/std/crypto.md#r-std-crypto.sha256.update-ref).
     pub fn update(*mut self, bytes: List[u8]) -> *mut Sha256:
-        self.core.absorb(bytes)
+        self.core.absorb(&bytes)
         self
 
     ## Returns the digest of every byte added so far, or the HMAC-SHA256 under the key of `hmac`. The hasher is unchanged, so it can take more bytes.
     ## See [std-crypto.sha256.finish](../../../spec/std/crypto.md#r-std-crypto.sha256.finish).
-    pub fn finish(self) -> Digest:
+    pub fn finish(&self) -> Digest:
         self.core.finish()
 
 # Go's `hash.Hash` is an `io.Writer`: so a hasher is a sink, and
@@ -91,7 +91,7 @@ impl Sha256:
 # never waits and never fails; it is `update`.
 impl Write for Sha256:
     fn write!(&mut self, bytes: List[u8]) -> Result[void, IoError]:
-        self.core.absorb(bytes)
+        self.core.absorb(&bytes)
         .Ok(())
 
 @inline(.Always)
@@ -123,7 +123,7 @@ fn round(s: State, k: u32, w: u32) -> State:
 # section 6.2.2), as Go's crypto/sha256 blockGeneric with its 64-word
 # schedule kept as sixteen locals that each round from 16 on rewrites in
 # place, and each round's constant written into its call.
-fn compress(state: State, bytes: List[u8], at: usize) -> State:
+fn compress(state: State, bytes: &List[u8], at: usize) -> State:
     let w0 = word(bytes, at + 0)
     let w1 = word(bytes, at + 4)
     let w2 = word(bytes, at + 8)

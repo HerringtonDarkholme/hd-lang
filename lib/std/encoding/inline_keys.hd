@@ -29,7 +29,7 @@ pub struct InlineCache:
 
 impl InlineCache:
     pub fn new() -> InlineCache:
-        InlineCache { finished: {}, empty: box({}), definitions: 0, links: 0 }
+        InlineCache { finished: {}, empty: box::[Map[string, bool]]({}), definitions: 0, links: 0 }
 
     pub fn keys(&mut self, factory: InlineFactory, variant: usize?) -> (*Map[string, bool])?:
         root := match factory(variant):
@@ -78,7 +78,7 @@ impl InlineCache:
             at += 1
         components := schema_components(&nodes)
         let mut resolved: List[*Map[string, bool]] = []
-        for _ in components.groups:
+        for _ in &components.groups:
             resolved.push(self.empty)
         # Kosaraju numbers components in source-to-sink order. Every outgoing
         # component is therefore resolved before this reverse pass visits it.
@@ -88,7 +88,8 @@ impl InlineCache:
             let mut candidates: List[*Map[string, bool]] = []
             let mut seen: Map[usize, bool] = {}
             let largest = self.empty
-            for node in components.groups[group]:
+            for index in &components.groups[group]:
+                node := *index
                 match nodes[node].ready:
                     .Some(ready) =>
                         if seen.get(address_of(&*ready)).is_none():
@@ -97,7 +98,8 @@ impl InlineCache:
                             if ready.len() > largest.len():
                                 largest = ready
                     .None => pass
-                for child in nodes[node].edges:
+                for edge in &nodes[node].edges:
+                    child := *edge
                     target := components.of[child]
                     if target != group:
                         keys := resolved[target]
@@ -106,25 +108,33 @@ impl InlineCache:
                             candidates.push(keys)
                             if keys.len() > largest.len():
                                 largest = keys
-            # Reuse the largest child set. COW copies it only if this component
-            # adds a key; empty forwarding chains share the exact same set.
-            let mut names = *largest
-            let changed = false
-            for node in components.groups[group]:
-                for name in nodes[node].names:
-                    if names.get(name).is_none():
+            # Collect additions first so a forwarding component shares its child set.
+
+            let mut names: Map[string, bool] = {}
+
+            for index in &components.groups[group]:
+                node := *index
+                for item in &nodes[node].names:
+                    name := *item
+                    if largest.get(name).is_none():
                         names[name] = true
-                        changed = true
+
             for keys in candidates:
                 if keys is largest:
                     continue
-                for (name, _present) in *keys:
-                    if names.get(*name).is_none():
-                        names[*name] = true
-                        changed = true
-            let result: *Map[string, bool] = if changed: box(names) else: largest
+                for (name, _present) in &*keys:
+                    if largest.get(name).is_none():
+                        names[name] = true
+
+            let result: *Map[string, bool] = if names.is_empty():
+                largest
+            else:
+                for (name, _) in &*largest:
+                    names[name] = true
+                box(names)
             resolved[group] = result
-            for node in components.groups[group]:
+            for index in &components.groups[group]:
+                node := *index
                 shape := nodes[node].shape
                 self.finished[(shape.id, shape.variant)] = result
         self.finished.get(root_key)
@@ -142,7 +152,8 @@ fn schema_components(nodes: &List[Node]) -> Components:
         reverse.push([])
         visited.push(false)
     for node in 0..nodes.len():
-        for child in nodes[node].edges:
+        for edge in &nodes[node].edges:
+            child := *edge
             reverse[child].push(node)
     let mut order: List[usize] = []
     let mut frames: List[(usize, usize)] = []
@@ -186,7 +197,8 @@ fn schema_components(nodes: &List[Node]) -> Components:
             node := stack[stack.len() - 1]
             _ := stack.pop()
             members.push(node)
-            for parent in reverse[node]:
+            for incoming in &reverse[node]:
+                parent := *incoming
                 if !assigned[parent]:
                     assigned[parent] = true
                     of[parent] = group

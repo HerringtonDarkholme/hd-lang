@@ -3,6 +3,7 @@
 use std.format.DebugWriter
 use std.meta.inline
 use std.rt
+use std.mem.replace
 use std.iter.{DoubleEndedIterator, ExactSizeIterator, Rev}
 use std.iter.FromIterator
 use std.ops.{FnMut, Range}
@@ -10,20 +11,19 @@ use std.rt.{panic_with}
 
 # A double-ended queue (spec/std/collections.md#deque): a ring buffer.
 # `slots` holds the `count` elements from `head` on, wrapping at its end,
-# and every other slot is `.None`. A push into a full buffer first copies
+# and every other slot is `.None`. A push into a full buffer first moves
 # the elements, front first, into a buffer twice its size, so each push is
 # amortized O(1). The prototype has no `List.pop` yet, so a pop clears its slot.
-# A deque is a value: a copy shares `slots` until either side changes, as a
-# list does (r-std-collections.struct.value).
+# Moving a deque transfers its slots. An explicit clone owns separate slots.
 ## A double-ended queue: pushes and pops at both ends, in amortized constant time.
 ## See [std-collections.deque.collect-surface](../../../spec/std/collections.md#r-std-collections.deque.collect-surface).
 @derive(Clone)
-pub struct Deque[T]:
+pub struct Deque[T < ?Copy]:
     slots: List[T?]
     head: usize
     count: usize
 
-impl[T] Deque[T]:
+impl[T < ?Copy] Deque[T]:
     ## Returns an empty deque.
     ## See [std-collections.deque.order](../../../spec/std/collections.md#r-std-collections.deque.order).
     pub fn new() -> Deque[T]:
@@ -87,8 +87,7 @@ impl[T] Deque[T]:
     pub fn pop_front(&mut self) -> T?:
         if self.count == 0:
             return .None
-        value := self.slots[self.head]
-        self.slots[self.head] = .None
+        value := replace(&mut self.slots[self.head], .None)
         self.head = self.slot(1)
         self.count = self.count - 1
         value
@@ -99,11 +98,38 @@ impl[T] Deque[T]:
         if self.count == 0:
             return .None
         last := self.slot(self.count - 1)
-        value := self.slots[last]
-        self.slots[last] = .None
+        value := replace(&mut self.slots[last], .None)
         self.count = self.count - 1
         value
 
+    # The slot `offset` places after the front, wrapping at the end.
+    fn slot(&self, offset: usize) -> usize:
+        (self.head + offset) % self.slots.len()
+
+    # Makes room for one more element.
+    fn reserve_one(&mut self) -> void:
+        capacity := self.slots.len()
+        if self.count < capacity:
+            return
+        size := if capacity < 4:
+            4
+        else:
+            capacity.checked_mul(2).unwrap_or(rt.collection_capacity_sum(self.count, 1))
+        self.grow([], size)
+
+    @inline(.Always)
+    fn grow(&mut self, mut grown: List[T?], capacity: usize) -> void:
+        # cost: move live elements once in logical order, then initialize
+        # remaining ring slots once. No repeated grow-to-fit rebuilds.
+        for index in 0..self.count:
+            at := self.slot(index)
+            grown.push(replace(&mut self.slots[at], .None))
+        while grown.len() < capacity:
+            grown.push(.None)
+        self.slots = grown
+        self.head = 0
+
+impl[T] Deque[T]:
     ## Returns a copy of the front element without removing it, or `.None` when the deque is empty.
     ## See [std-collections.deque.ends-copy](../../../spec/std/collections.md#r-std-collections.deque.ends-copy).
     pub fn front(&self) -> T?:
@@ -267,10 +293,6 @@ impl[T] Deque[T]:
         self.close(range.start, end - range.start)
         DequeDrain { items: items, at: 0, end: end - range.start }
 
-    # The slot `offset` places after the front, wrapping at the end.
-    fn slot(&self, offset: usize) -> usize:
-        (self.head + offset) % self.slots.len()
-
     # Frees the slot at `index` for one more element, which the caller
     # stores there, by moving the shorter side outward one place, as Rust's
     # `VecDeque::insert` does: the front back one slot, or the back on one.
@@ -310,28 +332,6 @@ impl[T] Deque[T]:
     fn vacate(&mut self, from: usize, to: usize) -> void:
         for at in from..to:
             self.slots[self.slot(at)] = .None
-
-    # Makes room for one more element.
-    fn reserve_one(&mut self) -> void:
-        capacity := self.slots.len()
-        if self.count < capacity:
-            return
-        size := if capacity < 4:
-            4
-        else:
-            capacity.checked_mul(2).unwrap_or(rt.collection_capacity_sum(self.count, 1))
-        self.grow([], size)
-
-    @inline(.Always)
-    fn grow(&mut self, mut grown: List[T?], capacity: usize) -> void:
-        # cost: copy live elements once in logical order, then initialize
-        # remaining ring slots once. No repeated grow-to-fit rebuilds.
-        for index in 0..self.count:
-            grown.push(self.slots[self.slot(index)])
-        while grown.len() < capacity:
-            grown.push(.None)
-        self.slots = grown
-        self.head = 0
 
 impl[T < Eq] Deque[T]:
     ## True exactly when the deque has an element equal to `value`.
@@ -396,7 +396,7 @@ pub struct DequeIter[T]:
 # cost: constant cursor state and O(1) construction and advance.
 ## A cursor borrowing a deque's elements from front to back.
 ## See [std-collections.deque.iter.borrow](../../../spec/std/collections.md#r-std-collections.deque.iter.borrow).
-pub struct DequeBorrowIter[T, 'a]:
+pub struct DequeBorrowIter[T < ?Copy, 'a]:
     deque: &'a Deque[T]
     at: usize
     end: usize

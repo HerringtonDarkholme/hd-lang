@@ -473,20 +473,21 @@ pub fn map_join![T < 'static, U < 'static, F < Fn(T) -> Suspend[U] $ R, $ R](
     limit: usize,
     work: F,
 ) -> List[U] $ R:
-    # Both are boxed because worker suspension frames retain them across suspension and later calls.
+    # Workers share the boxed input, output slots and cursor across suspensions.
     slots := box::[List[U?]]([])
-    for _ in items:
+    for _ in &items:
         slots.push(.None)
+    items_box := box(items)
     cursor := box(Cursor { next: 0 })
     let mut workers: List[Suspend[void]] = []
     width := if limit < 1: 1 else: limit
     let count: usize = 0
-    while count < width && count < items.len():
-        workers.push(map_join_worker(items, work, slots, cursor))
+    while count < width && count < items_box.len():
+        workers.push(map_join_worker(items_box, work, slots, cursor))
         count = count + 1
     all_list!(workers)
     let mut values: List[U] = []
-    for slot in *slots:
+    for slot in &*slots:
         match slot:
             .Some(value) => values.push(value)
             .None => panic("map_join!: an item finished without a value")
@@ -497,7 +498,7 @@ struct Cursor:
     next: usize
 
 fn map_join_worker![T, U, F < Fn(T) -> Suspend[U] $ R, $ R](
-    items: List[T],
+    items: *List[T],
     work: F,
     slots: &mut List[U?],
     cursor: &mut Cursor,

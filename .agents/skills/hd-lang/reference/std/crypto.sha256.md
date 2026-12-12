@@ -60,7 +60,7 @@ See [std-crypto.sha256.update-ref](../../../spec/std/crypto.md#r-std-crypto.sha2
 ### `Sha256.finish`
 
 ```hd
-pub fn finish(self) -> Digest
+pub fn finish(&self) -> Digest
 ```
 
 Returns the digest of every byte added so far, or the HMAC-SHA256 under the key of `hmac`. The hasher is unchanged, so it can take more bytes.

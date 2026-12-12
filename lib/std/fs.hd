@@ -15,6 +15,7 @@ use std.path.{Dialect, Path}
 use std.path.posix
 use std.path.windows
 use std.path_windows_internal as windows_parts
+use std.mem.take
 use std.path_parts_internal.{parse_glob_component, glob_component_matches}
 use std.rt
 use std.time.Timestamp
@@ -161,7 +162,7 @@ impl FileTimes:
 
 ## A closable file with selected read/write access; aliases share its cursor and close state.
 ## See [std-fs.open.seek-access-handle](../../spec/std/fs.md#r-std-fs.open.seek-access-handle).
-pub trait File < Read & ReadAt & Write & Seek & AsyncDisposable:
+pub trait File < ?Copy & Read & ReadAt & Write & Seek & AsyncDisposable:
     ## An opaque host resource id, not an operating-system descriptor; ordinary providers return None.
     ## See [std-fs.file.host-handle](../../spec/std/fs.md#r-std-fs.file.host-handle).
     fn host_handle(&self) -> u64?:
@@ -837,7 +838,7 @@ pub fn glob!(pattern: string) -> Result[List[Path], FsError] $ FsRead:
         start = start + component.len() + 1
     let mut found: List[Path] = []
     if components.len() > 0:
-        glob_from!(if pattern.starts_with("/"): "/" else: "", components, 0, &mut found)?
+        glob_from!(if pattern.starts_with("/"): "/" else: "", &components, 0, &mut found)?
     let mut texts: List[string] = []
     for path in found:
         texts.push("${path}")
@@ -857,7 +858,7 @@ fn glob_has_meta(component: string) -> bool:
 # for the current directory (r-std-fs.glob.relative).
 fn glob_from!(
     base: string,
-    components: List[string],
+    components: &List[string],
     index: usize,
     found: &mut List[Path],
 ) -> Result[void, FsError] $ FsRead:
@@ -884,7 +885,7 @@ fn glob_from!(
     pieces := parse_glob_component(component, 0).unwrap_or([])
     for entry in sorted_entries!(glob_dir(base))?:
         name := entry.name
-        if glob_component_matches(pieces, name):
+        if glob_component_matches(&pieces, name):
             glob_step!(entry, "${posix.join(Path(base), name)}", components, index, found)?
     .Ok(())
 
@@ -893,7 +894,7 @@ fn glob_from!(
 fn glob_step!(
     entry: Entry,
     text: string,
-    components: List[string],
+    components: &List[string],
     index: usize,
     found: &mut List[Path],
 ) -> Result[void, FsError] $ FsRead:
@@ -917,7 +918,7 @@ fn glob_dir(base: string) -> Path:
 # The record keeps its complete public identity, including its original namespace.
 # Both maps are values, so a MemoryFs copy owns its snapshot while aliases
 # within either snapshot resolve to one record.
-@derive(Debug)
+@derive(Clone, Debug)
 struct StoredFile:
     bytes: List[u8]
     kind: EntryKind
@@ -1059,7 +1060,8 @@ impl MemoryOpenState:
         if named:
             _ := files.records.remove(self.id)
         slot.data = .None
-        let mut data = *old
+        # Other filesystem snapshots may still reference this immutable version.
+        let mut data = (*old).clone()
         body(&mut data)
         let stored: *StoredFile = box(data)
         if named:
@@ -1442,9 +1444,9 @@ impl MemoryFs:
             .Some(found) => self.modified[target] = found
             .None => pass
 
-    fn file_at(&self, key: string) -> List[u8]?:
+    fn file_at(&self, key: string) -> (*StoredFile)?:
         match self.files.get(key):
-            .Some(id) => .Some(self.records[id].bytes)
+            .Some(id) => .Some(self.records[id])
             .None => .None
 
     # Cost: expected O(1) index operations. Detach old record references before
@@ -1462,7 +1464,8 @@ impl MemoryFs:
                         live = .Some(slot)
                     _ => pass
             _ => pass
-        (*old, live)
+        # A snapshot may still own the previous immutable version.
+        ((*old).clone(), live)
 
     fn edit_record(&mut self, id: u64, change: fn(&mut StoredFile) -> void) -> void:
         let (mut data, live) = self.take_record(id)
@@ -1492,8 +1495,8 @@ impl MemoryFs:
             return true
         if self.dialect == .Windows && windows.parent(self.path(key)).is_none():
             return true
-        for made in self.dirs:
-            if made == key:
+        for made in &self.dirs:
+            if *made == key:
                 return true
         false
 
@@ -1530,7 +1533,8 @@ impl FsRead for MemoryFs:
     fn read_bytes!(&self, path: Path) -> Result[List[u8], FsError]:
         key := self.resolve(path, true)?
         match self.file_at(key):
-            .Some(bytes) => .Ok(bytes)
+            # Reads return owned bytes while the file retains its contents.
+            .Some(file) => .Ok(file.bytes.clone())
             .None =>
                 if self.dir_at(key):
                     .Err(FsError.IsADirectory(path=path))
@@ -1556,20 +1560,20 @@ impl FsRead for MemoryFs:
         shown := self.key(path)
         under := if shown == ".": "" else if shown == "/": "/" else: "${shown}/"
         let mut names: List[string] = []
-        for made in self.dirs:
-            if !self.in_tree(&made, &key, &within):
+        for made in &self.dirs:
+            if !self.in_tree(made, &key, &within):
                 continue
             match made.strip_prefix(within):
                 .Some(rest) => names.push(rest.split("/").collect::[List[string]]()[0])
                 .None => pass
-        for (stored, _) in self.files:
-            if !self.in_tree(stored, &key, &within):
+        for (stored, _) in &self.files:
+            if !self.in_tree(&stored, &key, &within):
                 continue
             match stored.strip_prefix(within):
                 .Some(rest) => names.push(rest.split("/").collect::[List[string]]()[0])
                 .None => pass
-        for (stored, _) in self.links:
-            if !self.in_tree(stored, &key, &within):
+        for (stored, _) in &self.links:
+            if !self.in_tree(&stored, &key, &within):
                 continue
             match stored.strip_prefix(within):
                 .Some(rest) => names.push(rest.split("/").collect::[List[string]]()[0])
@@ -1641,10 +1645,10 @@ fn memory_in_tree(name: &string, root: &string, prefix: &string) -> bool:
 # L links and C occupied candidate names, plus directory creation's O(D) scan.
 fn memory_temp_path(files: &MemoryFs, prefix: string) -> (Path, usize):
     let mut occupied: Map[string, bool] = {}
-    for directory in files.dirs:
-        occupied[directory] = true
-    for (link, _) in files.links:
-        occupied[*link] = true
+    for directory in &files.dirs:
+        occupied[*directory] = true
+    for (link, _) in &files.links:
+        occupied[link] = true
     let candidate: usize = 0
     let path = Path("/tmp/$prefix$candidate")
     while files.files.contains_key(files.key(path)) || occupied.contains_key(files.key(path)):
@@ -1744,38 +1748,38 @@ impl FsWrite for MemoryFs:
         # The existing flat fake stores entries by complete path. Deleting a
         # tree filters each map/list once, O(all virtual entries), without recursion.
         let mut files: Map[string, u64] = {}
-        for (name, id) in self.files:
-            if self.in_tree(name, &key, &prefix):
-                self.release_record(*id)
+        for (name, id) in take(&mut self.files):
+            if self.in_tree(&name, &key, &prefix):
+                self.release_record(id)
             else:
-                files[*name] = *id
+                files[name] = id
         self.files = files
         let mut ids: Map[string, FileId] = {}
-        for (name, id) in self.ids:
-            if !self.in_tree(name, &key, &prefix):
-                ids[*name] = *id
+        for (name, id) in &self.ids:
+            if !self.in_tree(&name, &key, &prefix):
+                ids[name] = *id
         self.ids = ids
         let mut modified: Map[string, Timestamp] = {}
-        for (name, stamp) in self.modified:
-            if !self.in_tree(name, &key, &prefix):
-                modified[*name] = *stamp
+        for (name, stamp) in &self.modified:
+            if !self.in_tree(&name, &key, &prefix):
+                modified[name] = *stamp
         self.modified = modified
         let mut directories: List[string] = []
-        for directory in self.dirs:
+        for directory in take(&mut self.dirs):
             if !self.in_tree(&directory, &key, &prefix):
                 directories.push(directory)
         self.dirs = directories
         if !self.links.is_empty():
             let mut links: Map[string, string] = {}
-            for (name, target) in self.links:
-                if !self.in_tree(name, &key, &prefix):
-                    links[*name] = *target
+            for (name, target) in &self.links:
+                if !self.in_tree(&name, &key, &prefix):
+                    links[name] = *target
             self.links = links
         if !self.modes.is_empty():
             let mut modes: Map[string, u32] = {}
-            for (name, mode) in self.modes:
-                if !self.in_tree(name, &key, &prefix):
-                    modes[*name] = *mode
+            for (name, mode) in &self.modes:
+                if !self.in_tree(&name, &key, &prefix):
+                    modes[name] = *mode
             self.modes = modes
         .Ok(())
 
@@ -1793,8 +1797,9 @@ impl FsWrite for MemoryFs:
             .None => pass
         match self.files.get(key):
             .Some(id) =>
+                let mut pending = bytes
                 self.edit_record(id, fn(file):
-                    file.bytes = bytes
+                    file.bytes = take(&mut pending)
                     file.modified = .None
                 )
             .None =>
@@ -1821,8 +1826,9 @@ impl FsWrite for MemoryFs:
                 self.records[made.index] = box(StoredFile { bytes: [], kind: .File, file_id: made })
                 self.files[key] = made.index
                 made.index
+        let mut pending = bytes
         self.edit_record(id, fn(file):
-            file.bytes.extend(bytes)
+            file.bytes.extend(take(&mut pending))
             file.modified = .None
         )
         .Ok(())
@@ -1967,7 +1973,7 @@ impl FsWrite for MemoryFs:
         if self.list_dir!(path)?.len() > 0:
             return .Err(FsError.Other(message="directory not empty: ${path}"))
         let mut kept: List[string] = []
-        for made in self.dirs:
+        for made in take(&mut self.dirs):
             if made != key:
                 kept.push(made)
         self.dirs = kept
@@ -2024,26 +2030,26 @@ impl FsWrite for MemoryFs:
             .None => pass
         under := "${source}/"
         let mut identities: List[(string, FileId)] = []
-        for (stored, id) in self.ids:
+        for (stored, id) in &self.ids:
             if stored == source || stored.starts_with(under):
-                identities.push((*stored, *id))
-        for (stored, _) in identities:
+                identities.push((stored, *id))
+        for (stored, _) in &identities:
             _ := self.ids.remove(stored)
         _ := self.ids.remove(target)
         let mut times: List[(string, Timestamp)] = []
-        for (stored, time) in self.modified:
+        for (stored, time) in &self.modified:
             if stored == source || stored.starts_with(under):
-                times.push((*stored, *time))
-        for (stored, _) in times:
+                times.push((stored, *time))
+        for (stored, _) in &times:
             _ := self.modified.remove(stored)
         _ := self.modified.remove(target)
         let mut moved: List[(string, u64)] = []
-        for (stored, bytes) in self.files:
+        for (stored, bytes) in &self.files:
             if stored.starts_with(under):
-                moved.push((*stored, *bytes))
+                moved.push((stored, *bytes))
         # Remove all source names before inserting destinations so overlap
         # never discards a source record that still has a name to move.
-        for (stored, _) in moved:
+        for (stored, _) in &moved:
             _ := self.files.remove(stored)
         for (stored, id) in moved:
             destination := "${target}${stored.slice(source.len(), stored.len())}"
@@ -2052,23 +2058,23 @@ impl FsWrite for MemoryFs:
             _ := self.modified.remove(destination)
         if !self.modes.is_empty():
             let mut moved_modes: List[(string, u32)] = []
-            for (stored, mode) in self.modes:
+            for (stored, mode) in &self.modes:
                 if stored == source || stored.starts_with(under):
-                    moved_modes.push((*stored, *mode))
-            for (stored, _) in moved_modes:
+                    moved_modes.push((stored, *mode))
+            for (stored, _) in &moved_modes:
                 _ := self.modes.remove(stored)
             for (stored, mode) in moved_modes:
                 self.modes["${target}${stored.slice(source.len(), stored.len())}"] = mode
         if !self.links.is_empty():
             let mut relinked: List[(string, string)] = []
-            for (stored, points) in self.links:
+            for (stored, points) in &self.links:
                 if stored.starts_with(under):
-                    relinked.push((*stored, *points))
+                    relinked.push((stored, *points))
             for (stored, points) in relinked:
                 _ := self.links.remove(stored)
                 self.links["${target}${stored.slice(source.len(), stored.len())}"] = points
         let mut renamed: List[string] = []
-        for made in self.dirs:
+        for made in take(&mut self.dirs):
             if made == source || made.starts_with(under):
                 destination := "${target}${made.slice(source.len(), made.len())}"
                 renamed.push(destination)

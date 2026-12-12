@@ -27,7 +27,8 @@ fn message_form_path(parent: &string, name: &string) -> string:
     if parent.is_empty(): *name else: "$parent[$name]"
 
 fn message_form_member_name(frame: &MessageFormFrame, member: &Member) -> Result[string, FormError]:
-    name := member_name(member, frame.facts)
+    # The naming hook owns its facts while the frame serves later fields.
+    name := member_name(member, frame.facts.clone())
     path := message_form_path(&frame.path, &name)
     if name.contains("[") || name.contains("]"):
         return .Err(.Unsupported(path))
@@ -121,8 +122,8 @@ impl Serializer for MessageFormWriter:
     fn member(&mut self, member: &Member) -> Result[void, FormError]:
         if self.frames.is_empty() || self.keyed || self.repeated || self.tagged:
             return .Err(self.unsupported())
-        frame := self.frames[self.frames.len() - 1]
-        self.path = message_form_member_name(&frame, member)?
+        frame := &self.frames[self.frames.len() - 1]
+        self.path = message_form_member_name(frame, member)?
         self.keyed = true
         .Ok(())
     fn end_variant(&mut self) -> Result[void, FormError]:
@@ -166,7 +167,7 @@ impl MessageFormReader:
         if self.groups.contains_key(self.path):
             return true
         prefix := self.path + "["
-        for (key, _) in self.groups:
+        for (key, _) in &self.groups:
             if key.starts_with(prefix):
                 return true
         false
@@ -199,7 +200,10 @@ impl Deserializer for MessageFormReader:
         self.at = to._4
         while self.frames.len() > to._5:
             _ := self.frames.pop()
-        self.values = self.groups.get(self.path).unwrap_or([])
+        # Restore a cursor snapshot without consuming the backing group.
+        self.values = match self.groups.get_ref(self.path):
+            .Some(values) => values.clone()
+            .None => []
 
     fn peek(&mut self) -> Result[ValueKind, FormError]:
         .Ok(if self.current.is_some(): .Text else: .Null)
@@ -261,10 +265,11 @@ impl Deserializer for MessageFormReader:
     fn member(&mut self, member: &Member) -> Result[void, FormError]:
         if self.tagged || self.frames.is_empty():
             return .Err(self.unsupported())
-        frame := self.frames[self.frames.len() - 1]
-        self.path = message_form_member_name(&frame, member)?
-        self.values = match self.groups.get(self.path):
-            .Some(values) => values
+        frame := &self.frames[self.frames.len() - 1]
+        self.path = message_form_member_name(frame, member)?
+        self.values = match self.groups.get_ref(self.path):
+            # The group remains available to rewind.
+            .Some(values) => values.clone()
             .None => []
         self.current = self.values.get(0)
         .Ok(())
@@ -441,8 +446,8 @@ pub fn url_host_valid(host: &string) -> bool:
     if host.is_empty():
         return false
     bytes := host.to_utf8()
-    for byte in bytes:
-        if byte >= 128:
+    for byte in &bytes:
+        if *byte >= 128:
             return false
     if host.starts_with("["):
         if !host.ends_with("]"):

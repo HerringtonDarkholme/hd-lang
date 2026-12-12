@@ -112,14 +112,16 @@ impl MemoryConsole:
     ## Text chunks in order; each raw byte write adds one lossily decoded chunk.
     ## See [std-console.buffer.output-text-sync](../../spec/std/console.md#r-std-console.buffer.output-text-sync).
     pub fn output(&self) -> List[string]:
-        self.lines.text
+        # Return a snapshot while later writes extend the log.
+        self.lines.text.clone()
 
     # The lines `write_error_sync` received, in order
     # (r-std-console.buffer.error-text-sync).
     ## Error chunks in order; each raw byte write adds one lossily decoded chunk.
     ## See [std-console.buffer.error-text-sync](../../spec/std/console.md#r-std-console.buffer.error-text-sync).
     pub fn error_output(&self) -> List[string]:
-        self.error_lines.text
+        # Return a snapshot while later writes extend the error log.
+        self.error_lines.text.clone()
 
     ## All standard-output bytes, in write order, without text decoding.
     ## See [std-console.buffer.byte-views](../../spec/std/console.md#r-std-console.buffer.byte-views).
@@ -153,15 +155,18 @@ impl ConsoleRecord:
         self.chunks.push(.Text(text))
 
     fn write_bytes(&mut self, bytes: List[u8]) -> void:
-        self.text.push(string::from_utf8_lossy(bytes))
+        # Keep raw bytes alongside the independently decoded text.
+        self.text.push(string::from_utf8_lossy(bytes.clone()))
         self.chunks.push(.Bytes(bytes))
 
     fn bytes(&self) -> List[u8]:
         let mut out: List[u8] = []
-        for chunk in self.chunks:
+        for chunk in &self.chunks:
             match chunk:
                 .Text(text) => out.extend(text.to_utf8())
-                .Bytes(bytes) => out.extend(bytes)
+                .Bytes(bytes) =>
+                    for byte in bytes:
+                        out.push(*byte)
         out
 
 struct MemoryWriter:

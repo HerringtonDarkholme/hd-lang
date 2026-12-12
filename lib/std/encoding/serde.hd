@@ -9,6 +9,7 @@
 # implementations and the templates are spec/std/serde.md.
 pub use std.encoding.inline_keys.{InlineFactory, InlineFields, InlineShape}
 use std.meta.{annotate, cold, inline}
+use std.mem.replace
 use std.collections.Set
 use std.ops.Tuple
 use std.hash.Hash
@@ -139,10 +140,10 @@ pub fn untagged() -> EnumTagging:
 pub fn member_name(member: &Member, container: Facts) -> string:
     if member.facts.items.is_empty() && container.items.is_empty():
         return member.name
-    member_name_nonempty(member, container)
+    member_name_nonempty(member, &container)
 
 @inline(.Never)
-fn member_name_nonempty(member: &Member, container: Facts) -> string:
+fn member_name_nonempty(member: &Member, container: &Facts) -> string:
     # Most members and containers have no facts, so the searches are skipped.
     if !member.facts.items.is_empty():
         match member.facts.find::[Rename]():
@@ -156,7 +157,7 @@ fn member_name_nonempty(member: &Member, container: Facts) -> string:
 
 ## Resolves a variant wire name: variant rename, then enum rename_all, then source name.
 ## See [std-serde.rename.variant-fact](../../../spec/std/serde.md#r-std-serde.rename.variant-fact).
-fn variant_name(variant: &VariantInfo, container: Facts) -> string:
+fn variant_name(variant: &VariantInfo, container: &Facts) -> string:
     if !variant.facts.items.is_empty():
         match variant.facts.find::[Rename]():
             .Some(fact) => return fact.name
@@ -167,18 +168,20 @@ fn variant_name(variant: &VariantInfo, container: Facts) -> string:
         .Some(fact) => variant_case_name(variant.name, fact.style)
         .None => variant.name
 
-fn wire_variant(variant: &VariantInfo, container: Facts) -> VariantInfo:
+fn wire_variant(variant: &VariantInfo, container: &Facts) -> VariantInfo:
     VariantInfo {
         name: variant_name(variant, container),
         index: variant.index,
-        facts: variant.facts,
+        # The hook owns its metadata while reflection retains the original.
+        facts: variant.facts.clone(),
         doc: variant.doc,
         type_doc: variant.type_doc,
         of_data: variant.of_data,
         positional: variant.positional,
         named: variant.named,
         included_positional: variant.included_positional,
-        shared: variant.shared,
+        # The wire descriptor and original variant both own the shared metadata.
+        shared: variant.shared.clone(),
         self_ref: variant.self_ref,
     }
 
@@ -717,7 +720,7 @@ enum InlineMode:
     Fields
     Payload
 
-fn inline_mode(v: &VariantInfo, facts: Facts, selected: usize?) -> InlineMode:
+fn inline_mode(v: &VariantInfo, facts: &Facts, selected: usize?) -> InlineMode:
     match selected:
         .Some(index) =>
             if index == v.index: InlineMode.Fields else: InlineMode.None
@@ -745,22 +748,22 @@ struct InlineFieldNames:
 impl[S < ?Copy] Describer[S] for InlineFieldNames:
     type Error = void
     fn variant(&mut self, v: Variant[S]) -> Result[void, void]:
-        self.mode = inline_mode(&v.info, self.facts, self.selected)
+        self.mode = inline_mode(&v.info, &self.facts, self.selected)
         if self.selected.is_none() && !v.info.of_data:
-            match enum_tagging(self.facts):
+            match enum_tagging(&self.facts):
                 .Some(.Internal(tag)) => self.names.push(tag)
                 .Some(.Adjacent(tag, content)) =>
                     self.names.push(tag)
                     if v.info.named != 0 || v.info.included_positional != 0:
                         self.names.push(content)
                 .Some(.Untagged) => pass
-                .None => self.names.push(wire_variant(&v.info, self.facts).name)
+                .None => self.names.push(variant_name(&v.info, &self.facts))
         .Ok(())
     fn member[F < ?Copy](&mut self, h: Field[S, F]) -> Result[void, void]:
         match self.mode:
             .Fields =>
                 if inline_kind(&h.info) == 0:
-                    self.names.push(member_name(&h.info, self.facts))
+                    self.names.push(member_name_nonempty(&h.info, &self.facts))
             _ => pass
         .Ok(())
 
@@ -774,7 +777,7 @@ struct InlineFieldChildren[W < ?Copy & Serializer]:
 impl[S < ?Copy, W < ?Copy & Serializer] Describer[S] for InlineFieldChildren[W]:
     type Error = void
     fn variant(&mut self, v: Variant[S]) -> Result[void, void]:
-        self.mode = inline_mode(&v.info, self.facts, self.selected)
+        self.mode = inline_mode(&v.info, &self.facts, self.selected)
         .Ok(())
     fn member[F < ?Copy & Serialize](&mut self, h: Field[S, F]) -> Result[void, void]:
         match self.mode:
@@ -839,27 +842,30 @@ impl['a, S < ?Copy, W < ?Copy & Serializer] Walker[S] for SerializeWalker[S, W, 
     fn data_variant(&mut self, v: Variant[S]) -> Result[void, W::Error]:
         self.form = VariantForm.Data
         self.variant_index = v.info.index
-        self.out.begin_data(self.facts, &v.info)
+        # Transfer the container metadata once to the selected writer hook.
+        facts := replace(&mut self.facts, Facts { items: [] })
+        self.out.begin_data(facts, &v.info)
 
     fn variant(&mut self, v: Variant[S]) -> Result[void, W::Error]:
         self.form = variant_form(&v.info)
         self.variant_index = v.info.index
-        if self.facts.items.is_empty() && !variant_has_rename(&v.info):
+        # Transfer the container metadata once to the selected writer hook.
+        facts := replace(&mut self.facts, Facts { items: [] })
+        if facts.items.is_empty() && !variant_has_rename(&v.info):
             return match self.form:
-                .Data => self.out.begin_data(self.facts, &v.info)
-                .Record => self.out.begin_variant(self.facts, &v.info)
-                .Newtype => self.out.begin_newtype_variant(self.facts, &v.info)
-                .Tuple =>
-                    self.out.begin_tuple_variant(self.facts, &v.info, v.info.included_positional)
+                .Data => self.out.begin_data(facts, &v.info)
+                .Record => self.out.begin_variant(facts, &v.info)
+                .Newtype => self.out.begin_newtype_variant(facts, &v.info)
+                .Tuple => self.out.begin_tuple_variant(facts, &v.info, v.info.included_positional)
                 .Raw => .Ok(())
                 .List => .Ok(())
                 .Exhausted => .Ok(())
-        wire := wire_variant(&v.info, self.facts)
+        wire := wire_variant(&v.info, &facts)
         match self.form:
-            .Data => self.out.begin_data(self.facts, &v.info)
-            .Record => self.out.begin_variant(self.facts, &wire)
-            .Newtype => self.out.begin_newtype_variant(self.facts, &wire)
-            .Tuple => self.out.begin_tuple_variant(self.facts, &wire, v.info.included_positional)
+            .Data => self.out.begin_data(facts, &v.info)
+            .Record => self.out.begin_variant(facts, &wire)
+            .Newtype => self.out.begin_newtype_variant(facts, &wire)
+            .Tuple => self.out.begin_tuple_variant(facts, &wire, v.info.included_positional)
             .Raw => .Ok(())
             .List => .Ok(())
             .Exhausted => .Ok(())
@@ -919,7 +925,8 @@ impl[S < ?Copy, W < ?Copy & Serializer, 'a] SerializeWalker[S, W, 'a]:
             .Data => self.out.member(&h.info)?
             .Record => self.out.member(&h.info)?
             _ => pass
-        value.serialize_field(&mut *self.out, h.info.facts)
+        # The hook owns its metadata while reflection retains the original.
+        value.serialize_field(&mut *self.out, h.info.facts.clone())
 
 # A separate callback type keeps an ordinary Structure.walk single-use, so
 # compile-time field facts still specialize it. Only records with Rest visit
@@ -1112,7 +1119,7 @@ impl[E, 'a] InlineWriter[E, 'a]:
         self.mapping_depth = self.frames.len()
         self.facts = facts
 
-    fn tagged(&mut self, facts: Facts, v: &VariantInfo) -> Result[bool, E]:
+    fn tagged(&mut self, facts: &Facts, v: &VariantInfo) -> Result[bool, E]:
         match enum_tagging(facts):
             .Some(.Internal(tag)) =>
                 self.out.key(tag)?
@@ -1258,13 +1265,13 @@ impl[E, 'a] Serializer for InlineWriter[E, 'a]:
             if v.of_data:
                 self.open_mapping(facts, .MappingVariant)
                 return .Ok(())
-            inline := self.tagged(facts, v)?
+            inline := self.tagged(&facts, v)?
             if inline:
                 self.open_mapping(facts, .MappingVariant)
                 return .Ok(())
             if v.named == 0 && v.included_positional == 0:
                 self.frames.push(.ValueVariant)
-                if enum_tagging(facts).is_none():
+                if enum_tagging(&facts).is_none():
                     return self.out.null()
                 return .Ok(())
             self.frames.push(.DataVariant)
@@ -1275,7 +1282,7 @@ impl[E, 'a] Serializer for InlineWriter[E, 'a]:
     fn begin_newtype_variant(&mut self, facts: Facts, v: &VariantInfo) -> Result[void, E]:
         if self.root():
             self.start_root()?
-            inline := self.tagged(facts, v)?
+            inline := self.tagged(&facts, v)?
             self.frames.push(if inline: .TransparentEmpty else: .ValueVariant)
             return .Ok(())
         self.frames.push(.Variant)
@@ -1284,7 +1291,7 @@ impl[E, 'a] Serializer for InlineWriter[E, 'a]:
     fn begin_tuple_variant(&mut self, facts: Facts, v: &VariantInfo, len: usize) -> Result[void, E]:
         if self.root():
             self.start_root()?
-            if self.tagged(facts, v)?:
+            if self.tagged(&facts, v)?:
                 return .Err(self.out.invalid_flatten())
             self.frames.push(.ListVariant)
             return self.out.begin_list(len)
@@ -1293,7 +1300,7 @@ impl[E, 'a] Serializer for InlineWriter[E, 'a]:
 
     fn member(&mut self, m: &Member) -> Result[void, E]:
         if self.mapping():
-            return self.key(member_name(m, self.facts))
+            return self.key(member_name_nonempty(m, &self.facts))
         self.out.member(m)
 
     fn end_data(&mut self) -> Result[void, E]:
@@ -1321,14 +1328,15 @@ impl[T < ?Copy] Deserialize for T by Structure:
     fn deserialize[R < ?Copy & Deserializer](input: &mut R) -> Result[T, R::Error]:
         facts := T::facts()
         if !facts.items.is_empty():
-            match enum_tagging(facts):
+            match enum_tagging(&facts):
                 .Some(.Untagged) =>
                     let attempt: usize = 0
                     while true:
                         saved := input.mark()
                         let mut source = DeserializeSource::[T, R] {
                             input: input,
-                            facts: facts,
+                            # The reader owns this metadata and later field visits still need it.
+                            facts: facts.clone(),
                             form: VariantForm.Raw,
                             keyed: input.keyed(),
                             walk: KeyWalk {
@@ -1529,7 +1537,7 @@ fn read_member_nonempty(m: &Member) -> bool:
     m.facts.find::[Skip]().is_none()
 
 @cold
-fn enum_tagging(facts: Facts) -> EnumTagging?:
+fn enum_tagging(facts: &Facts) -> EnumTagging?:
     facts.find::[EnumTagging]()
 
 # The fields are public because the prototype checks the instantiated
@@ -1555,7 +1563,8 @@ impl['a, S < ?Copy, R < ?Copy & Deserializer] DeserializeSource[S, R, 'a]:
         if self.keyed:
             if self.walk.absent:
                 self.walk.absent = false
-                self.input.absent_field(m, self.facts)
+                # The reader owns this metadata and later field visits still need it.
+                self.input.absent_field(m, self.facts.clone())
             return .Ok(())
         self.input.member(m)
 
@@ -1572,12 +1581,13 @@ impl['a, S < ?Copy, R < ?Copy & Deserializer] Source[S] for DeserializeSource[S,
 
     fn data_variant(&mut self, choice: Variant[S]) -> Result[Variant[S], R::Error]:
         self.form = VariantForm.Data
-        _ := self.input.begin_data(self.facts, [choice.info])?
+        # The reader owns this metadata and later field visits still need it.
+        _ := self.input.begin_data(self.facts.clone(), [choice.info.clone()])?
         .Ok(choice)
 
     fn variant(&mut self, choices: List[Variant[S]]) -> Result[Variant[S], R::Error]:
         if !self.facts.items.is_empty():
-            match enum_tagging(self.facts):
+            match enum_tagging(&self.facts):
                 .Some(.Untagged) =>
                     attempt := self.walk.at - 1
                     self.walk.at = 0
@@ -1592,7 +1602,11 @@ impl['a, S < ?Copy, R < ?Copy & Deserializer] Source[S] for DeserializeSource[S,
                                     return .Err(self.input.invalid("null"))
                                 self.form = VariantForm.Raw
                             else:
-                                _ := self.input.begin_data(self.facts, [choice.info])?
+                                # The reader owns this metadata and later field visits still need it.
+                                _ := self.input.begin_data(
+                                    self.facts.clone(),
+                                    [choice.info.clone()],
+                                )?
                                 self.form = VariantForm.Data
                         .Newtype => self.form = VariantForm.Raw
                         .Tuple =>
@@ -1604,17 +1618,19 @@ impl['a, S < ?Copy, R < ?Copy & Deserializer] Source[S] for DeserializeSource[S,
         let mut infos: List[VariantInfo] = []
         let any_variant_rename = false
         if self.facts.items.is_empty():
-            for choice in choices:
+            for choice in &choices:
                 if variant_has_rename(&choice.info):
                     any_variant_rename = true
                     break
         if self.facts.items.is_empty() && !any_variant_rename:
-            for choice in choices:
-                infos.push(choice.info)
+            for choice in &choices:
+                # The reader owns this metadata and later field visits still need it.
+                infos.push(choice.info.clone())
         else:
-            for choice in choices:
-                infos.push(wire_variant(&choice.info, self.facts))
-        index := self.input.begin_variant(self.facts, infos)?
+            for choice in &choices:
+                infos.push(wire_variant(&choice.info, &self.facts))
+        # The reader owns this metadata and later field visits still need it.
+        index := self.input.begin_variant(self.facts.clone(), infos)?
         self.form = variant_form(&choices[index].info)
         match self.form:
             .Data => pass
@@ -1631,14 +1647,16 @@ impl['a, S < ?Copy, R < ?Copy & Deserializer] Source[S] for DeserializeSource[S,
     fn next(&mut self, members: Members[S]) -> Result[Key[S]?, R::Error]:
         if !self.walk.prepared:
             if self.record_form() && has_inline(&members.infos):
-                self.input.prepare_fields(&members.infos, self.facts)?
+                # The reader owns this metadata and later field visits still need it.
+                self.input.prepare_fields(&members.infos, self.facts.clone())?
             self.walk.prepared = true
         keyed := self.keyed && self.record_form()
         match next_index(
             &mut *self.input,
             &members.infos,
             members.id(),
-            self.facts,
+            # The reader owns this metadata and later field visits still need it.
+            self.facts.clone(),
             keyed,
             &mut self.walk,
         )?:
@@ -1663,7 +1681,8 @@ impl['a, S < ?Copy, R < ?Copy & Deserializer] Source[S] for DeserializeSource[S,
         if h.info.facts.items.is_empty():
             F::deserialize(&mut *self.input)
         else:
-            F::deserialize_field(&mut *self.input, h.info.facts)
+            # The hook owns its metadata while reflection retains the original.
+            F::deserialize_field(&mut *self.input, h.info.facts.clone())
 
     fn member[F < ?Copy & Deserialize](
         &mut self,
@@ -1692,7 +1711,8 @@ impl['a, S < ?Copy, R < ?Copy & Deserializer] Source[S] for DeserializeSource[S,
         if h.info.facts.items.is_empty():
             F::deserialize(&mut *self.input)
         else:
-            F::deserialize_field(&mut *self.input, h.info.facts)
+            # The hook owns its metadata while reflection retains the original.
+            F::deserialize_field(&mut *self.input, h.info.facts.clone())
 
     fn missing[F < ?Copy](&mut self, h: Field[S, F]) -> Result[F, R::Error]:
         if h.fact::[Skip]().is_none():
@@ -2333,7 +2353,7 @@ impl MapKey for usize:
 # A MapKey's format-neutral scalar selects the wire key
 # (r-std-serde.std.map-key-bound).
 # Keep handwritten Serialize: write the collection wire form rather than backing storage.
-impl[T < Serialize] Serialize for List[T]:
+impl[T < ?Copy & Serialize] Serialize for List[T]:
     fn regular() -> bool:
         T::regular()
 
@@ -2344,7 +2364,7 @@ impl[T < Serialize] Serialize for List[T]:
         out.end_list()
 
 # Keep handwritten Deserialize: build logical entries from the collection wire form.
-impl[T < Deserialize] Deserialize for List[T]:
+impl[T < ?Copy & Deserialize] Deserialize for List[T]:
     fn deserialize[R < ?Copy & Deserializer](input: &mut R) -> Result[List[T], R::Error]:
         input.begin_list()?
         let mut found: List[T] = []
@@ -2353,7 +2373,7 @@ impl[T < Deserialize] Deserialize for List[T]:
         .Ok(found)
 
 # Keep handwritten Serialize: write the collection wire form rather than backing storage.
-impl[K < Eq & Hash & MapKey, V < Serialize] Serialize for Map[K, V]:
+impl[K < ?Copy & Eq & Hash & MapKey, V < ?Copy & Serialize] Serialize for Map[K, V]:
     fn regular() -> bool:
         K::distinct() && V::regular()
 
@@ -2365,7 +2385,7 @@ impl[K < Eq & Hash & MapKey, V < Serialize] Serialize for Map[K, V]:
         out.end_map()
 
 # Keep handwritten Deserialize: build logical entries from the collection wire form.
-impl[K < Eq & Hash & MapKey, V < Deserialize] Deserialize for Map[K, V]:
+impl[K < ?Copy & Eq & Hash & MapKey, V < ?Copy & Deserialize] Deserialize for Map[K, V]:
     fn deserialize[R < ?Copy & Deserializer](input: &mut R) -> Result[Map[K, V], R::Error]:
         input.begin_map()?
         let mut found: Map[K, V] = {}
@@ -2388,7 +2408,7 @@ impl[T < Eq & Hash & Serialize] Serialize for Set[T]:
 
     fn serialize[W < ?Copy & Serializer](&self, out: &mut W) -> Result[void, W::Error]:
         out.begin_list(self.len())?
-        for item in *self:
+        for item in self:
             item.serialize(out)?
         out.end_list()
 
@@ -2450,7 +2470,8 @@ impl['a, S < ?Copy, W < ?Copy & Serializer] Walker[S] for TupleWriter[S, W, 'a]:
         if h.info.facts.items.is_empty():
             value.serialize(&mut *self.out)
         else:
-            value.serialize_field(&mut *self.out, h.info.facts)
+            # The hook owns its metadata while reflection retains the original.
+            value.serialize_field(&mut *self.out, h.info.facts.clone())
 
 # Tuple `Deserialize` (r-std-serde.std.tuple): a list with one item per
 # member, in order. A short or a long list is the reader's `invalid`
@@ -2477,7 +2498,7 @@ impl['a, S < ?Copy, R < ?Copy & Deserializer] Source[S] for TupleReader[S, R, 'a
     fn next(&mut self, members: Members[S]) -> Result[Key[S]?, R::Error]:
         if self.at >= members.infos.len():
             return .Ok(.None)
-        info := members.infos[self.at]
+        info := &members.infos[self.at]
         self.at = self.at + 1
         .Ok(members.at(info.position))
 
@@ -2492,7 +2513,8 @@ impl['a, S < ?Copy, R < ?Copy & Deserializer] Source[S] for TupleReader[S, R, 'a
         if h.info.facts.items.is_empty():
             F::deserialize(&mut *self.input)
         else:
-            F::deserialize_field(&mut *self.input, h.info.facts)
+            # The hook owns its metadata while reflection retains the original.
+            F::deserialize_field(&mut *self.input, h.info.facts.clone())
 
     fn missing[F < ?Copy](&mut self, h: Field[S, F]) -> Result[F, R::Error]:
         panic("std.encoding: the source names every member")

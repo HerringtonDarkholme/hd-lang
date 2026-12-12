@@ -1694,7 +1694,7 @@ fn byte_codes(text: string) -> List[i32]:
 # Where `shape` stops matching the codes from `start`: `d` is a digit,
 # `T` is `T` or `t`, and any other character is itself. It is the index
 # of the first mismatch, or the index after the shape when all match.
-fn rfc3339_reach(codes: List[i32], start: usize, shape: string) -> usize:
+fn rfc3339_reach(codes: &List[i32], start: usize, shape: string) -> usize:
     let index = start
     for need in shape.bytes():
         if index >= codes.len():
@@ -1712,13 +1712,13 @@ fn rfc3339_reach(codes: List[i32], start: usize, shape: string) -> usize:
     index
 
 # The error at `index`, where the shape stopped matching.
-fn rfc3339_mismatch(codes: List[i32], index: usize) -> ParseTimeError:
+fn rfc3339_mismatch(codes: &List[i32], index: usize) -> ParseTimeError:
     if index >= codes.len():
         return ParseTimeError.TooShort(codes.len())
     ParseTimeError.InvalidCharacter(index)
 
 # The value of the `width` digits from `start`, which the shape checked.
-fn rfc3339_value(codes: List[i32], start: usize, width: usize) -> i64:
+fn rfc3339_value(codes: &List[i32], start: usize, width: usize) -> i64:
     let value: i64 = 0
     let index = start
     while index < start + width:
@@ -1730,15 +1730,15 @@ fn rfc3339_value(codes: List[i32], start: usize, width: usize) -> i64:
 # match, before any later mismatch, so the first error from the left wins
 # (r-std-time.parse-error.order).
 fn parse_byte_codes(codes: List[i32]) -> Result[Timestamp, ParseTimeError]:
-    reach := rfc3339_reach(codes, 0, "dddd-dd-ddTdd:dd:dd")
+    reach := rfc3339_reach(&codes, 0, "dddd-dd-ddTdd:dd:dd")
     # year, month, day, hour, minute, second
     let mut parts: List[i64] = []
     let starts: List[usize] = [0, 5, 8, 11, 14, 17]
     for start in starts:
         let width: usize = if start == 0: 4 else: 2
         if reach < start + width:
-            return .Err(rfc3339_mismatch(codes, reach))
-        value := rfc3339_value(codes, start, width)
+            return .Err(rfc3339_mismatch(&codes, reach))
+        value := rfc3339_value(&codes, start, width)
         parts.push(value)
         let high: i64 = 59
         if start == 0:
@@ -1761,7 +1761,7 @@ fn parse_byte_codes(codes: List[i32]) -> Result[Timestamp, ParseTimeError]:
                 fraction = fraction * 10 + i64(codes[index] - 48)
             index = index + 1
         if index == start:
-            return .Err(rfc3339_mismatch(codes, index))
+            return .Err(rfc3339_mismatch(&codes, index))
         let read = index - start
         while read < 9:
             fraction = fraction * 10
@@ -1773,15 +1773,15 @@ fn parse_byte_codes(codes: List[i32]) -> Result[Timestamp, ParseTimeError]:
     if zone == 90 || zone == 122:
         index = index + 1
     else if zone == 43 || zone == 45:
-        zone_reach := rfc3339_reach(codes, index + 1, "dd:dd")
+        zone_reach := rfc3339_reach(&codes, index + 1, "dd:dd")
         if zone_reach < index + 3:
-            return .Err(rfc3339_mismatch(codes, zone_reach))
-        hours := rfc3339_value(codes, index + 1, 2)
+            return .Err(rfc3339_mismatch(&codes, zone_reach))
+        hours := rfc3339_value(&codes, index + 1, 2)
         if hours > 23:
             return .Err(ParseTimeError.OutOfRange(index + 1))
         if zone_reach < index + 6:
-            return .Err(rfc3339_mismatch(codes, zone_reach))
-        minutes := rfc3339_value(codes, index + 4, 2)
+            return .Err(rfc3339_mismatch(&codes, zone_reach))
+        minutes := rfc3339_value(&codes, index + 4, 2)
         if minutes > 59:
             return .Err(ParseTimeError.OutOfRange(index + 4))
         offset = (hours * 60 + minutes) * 60
@@ -2182,7 +2182,7 @@ fn positive_gcd(mut left: i64, mut right: i64) -> i64:
 # Like num-rational's Ratio::reduce, cancel the denominator before scaling.
 # cost: linear in the component's digits; integer work is bounded by i64's
 # width. The reduced product is below one unit, so it cannot overflow.
-fn duration_fraction(codes: List[i32], first: usize, last: usize, unit: i64) -> i64?:
+fn duration_fraction(codes: &List[i32], first: usize, last: usize, unit: i64) -> i64?:
     places := last - first
     if places == 0:
         return .Some(0)
@@ -2261,7 +2261,7 @@ fn parse_duration_text(text: string) -> Result[Duration, ParseTimeError]:
             .None => return .Err(ParseTimeError.UnknownUnit(unit_start))
         if overflow || whole > limit / unit:
             return .Err(ParseTimeError.OutOfRange(start))
-        part := match duration_fraction(codes, first, last, unit):
+        part := match duration_fraction(&codes, first, last, unit):
             .Some(part) => part
             .None => return .Err(ParseTimeError.Inexact(start))
         if whole * unit > limit - part:

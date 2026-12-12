@@ -3,6 +3,7 @@
 # std.encoding.json: the untyped JSON value, its parser, and its writers, and
 # typed JSON over the `std.encoding` opt-in: `to_json`, `from_json`,
 # `encode`, `encode_pretty`, and `decode` (spec/std/json.md).
+use std.mem.replace
 use std.encoding.inline_keys.InlineCache
 use std.format.DebugWriter
 use std.encoding.base64.Base64
@@ -45,7 +46,7 @@ fn map_key_text(key: MapKeyValue) -> string:
         .Text(value) => value
 
 @cold
-fn enum_tagging(facts: Facts) -> EnumTagging?:
+fn enum_tagging(facts: &Facts) -> EnumTagging?:
     facts.find::[EnumTagging]()
 
 # One JSON value (r-std-json.value.decl). An object keeps its members in
@@ -115,7 +116,7 @@ impl JsonObject:
     ## See [std-json.object.set-ref](../../../spec/std/json.md#r-std-json.object.set-ref).
     pub fn set(&mut self, key: string, value: Json) -> void:
         match self.position(key):
-            .Some(at) => self.entries[at] = .Member(key, value)
+            .Some(at) => self.entries[at] = ObjectEntry.Member(key, value)
             .None =>
                 let at = self.entries.len()
                 if self.has_metadata():
@@ -148,7 +149,7 @@ impl JsonObject:
                 metadata := self.take_metadata()
                 live := metadata._0 - 1
                 let mut next = metadata._1
-                self.entries[at] = .Removed
+                self.entries[at] = ObjectEntry.Removed
                 if !self.index.is_empty():
                     match next.remove(at):
                         .Some(following) => self.index[key] = following
@@ -240,7 +241,7 @@ impl JsonObject:
     # drops the old buffer, so retained storage follows live member count.
     fn compact(&mut self) -> void:
         let mut entries: List[ObjectEntry] = []
-        for entry in self.entries:
+        for entry in replace(&mut self.entries, []):
             match entry:
                 .Member(_, _) => entries.push(entry)
                 _ => pass
@@ -253,7 +254,7 @@ impl JsonObject:
     ## See [std-json.object.order](../../../spec/std/json.md#r-std-json.object.order).
     pub fn keys(&self) -> List[string]:
         let mut keys: List[string] = []
-        for entry in self.entries:
+        for entry in &self.entries:
             match entry:
                 .Member(key, _) => keys.push(key)
                 _ => pass
@@ -282,12 +283,16 @@ impl Eq for JsonObject:
     fn eq(&self, other: &JsonObject) -> bool:
         if self.len() != other.len():
             return false
-        for (key, value) in *self:
-            match other.get(key):
-                .Some(found) =>
-                    if found != value:
-                        return false
-                .None => return false
+        for entry in &self.entries:
+            match entry:
+                .Member(key, value) =>
+                    match other.get(key):
+                        .Some(found) =>
+                            if found != *value:
+                                return false
+                        .None => return false
+                _ => pass
+
         true
 
 # What a `Number` holds: an integer below zero, an integer from zero up, or
@@ -365,7 +370,7 @@ impl Json:
     ## See [std-json.value.pretty](../../../spec/std/json.md#r-std-json.value.pretty).
     pub fn pretty(&self) -> string:
         let mut out = TextRoom::new()
-        render(*self, &mut out, true, 0)
+        render(self, &mut out, true, 0)
         out.take_text()
 
     ## The value of `key` when the value is an `Object` with that key.
@@ -380,7 +385,8 @@ impl Json:
     pub fn at(&self, index: usize) -> Json?:
         match self:
             .Array(items) =>
-                if index < items.len(): .Some(items[index]) else: .None
+                # Return an owned value without consuming the array.
+                if index < items.len(): .Some(items[index].clone()) else: .None
             _ => .None
 
     ## The string of a `Text` value.
@@ -434,10 +440,11 @@ impl Json:
     pub fn pointer(&self, path: string) -> Json?:
         size := bytes_len(path)
         if size == 0:
-            return .Some(*self)
+            # An empty pointer selects the whole borrowed value.
+            return .Some(self.clone())
         if bytes_at(path, 0) != 47:
             return .None
-        let current = *self
+        let current = self
         let start: usize = 1
         while start <= size:
             end := bytes_index(path, start, 47)
@@ -445,16 +452,23 @@ impl Json:
                 .Some(next) => current = next
                 .None => return .None
             start = end + 1
-        .Some(current)
+        # Only the selected subtree escapes the borrowed traversal.
+        .Some(current.clone())
 
 # One pointer step: an object's member named `token`, or an array's item
 # at the index `token` writes (r-std-json.pointer.step).
-fn pointer_step(value: Json, token: string) -> Json?:
+fn pointer_step['a](value: &'a Json, token: string) -> (&'a Json)?:
     match value:
-        .Object(fields) => fields.get(token)
+        .Object(fields) =>
+            match fields.position(token):
+                .Some(at) =>
+                    match &fields.entries[at]:
+                        .Member(_, item) => .Some(item)
+                        _ => .None
+                .None => .None
         .Array(items) =>
             match pointer_index(token, items.len()):
-                .Some(index) => .Some(items[index])
+                .Some(index) => items.get_ref(index)
                 .None => .None
         _ => .None
 
@@ -504,13 +518,13 @@ fn pointer_token(path: string, start: usize, end: usize) -> string:
 impl Display for Json:
     fn to_string(&self) -> string:
         let mut out = TextRoom::new()
-        render(*self, &mut out, false, 0)
+        render(self, &mut out, false, 0)
         out.take_text()
 
 # The text is appended to one byte buffer. Every piece is valid UTF-8 (a
 # literal, a number's text, or a run of a string cut next to an ASCII
 # byte), so the text needs no check.
-fn render(value: Json, out: &mut TextRoom, spaced: bool, depth: usize) -> void:
+fn render(value: &Json, out: &mut TextRoom, spaced: bool, depth: usize) -> void:
     match value:
         .Null => TextSink::append_text(out, "null")
         .Bool(flag) =>
@@ -541,14 +555,18 @@ fn render(value: Json, out: &mut TextRoom, spaced: bool, depth: usize) -> void:
                 return
             TextSink::append_text(out, "{")
             let first = true
-            for entry in fields:
-                if !first:
-                    TextSink::append_text(out, ",")
-                first = false
-                line_break(out, spaced, depth + 1)
-                push_quoted(out, entry._0)
-                TextSink::append_text(out, if spaced: ": " else: ":")
-                render(entry._1, out, spaced, depth + 1)
+            for member in &fields.entries:
+                match member:
+                    .Member(key, item) =>
+                        if !first:
+                            TextSink::append_text(out, ",")
+                        first = false
+                        line_break(out, spaced, depth + 1)
+                        push_quoted(out, key)
+                        TextSink::append_text(out, if spaced: ": " else: ":")
+                        render(item, out, spaced, depth + 1)
+                    _ => pass
+
             line_break(out, spaced, depth)
             TextSink::append_text(out, "}")
 
@@ -1262,8 +1280,10 @@ impl Debug for Number:
 impl Debug for JsonObject:
     fn debug(&self, out: *mut DebugWriter) -> void:
         let mut list = out.debug_list()
-        for entry in *self:
-            _ := list.entry(entry)
+        for entry in &self.entries:
+            match entry:
+                .Member(key, value) => _ := list.entry((key, value))
+                _ => pass
         list.finish()
 
 # ---------------------------------------------------------------------------
@@ -1358,7 +1378,7 @@ impl Serialize for Json:
         true
 
     fn serialize[W < ?Copy & Serializer](&self, out: &mut W) -> Result[void, W::Error]:
-        match *self:
+        match self:
             .Null => out.null()
             .Bool(flag) => out.bool(flag)
             .Number(number) =>
@@ -1374,9 +1394,13 @@ impl Serialize for Json:
                 out.end_list()
             .Object(fields) =>
                 out.begin_map(fields.len())?
-                for entry in fields:
-                    out.key(entry._0)?
-                    entry._1.serialize(out)?
+                for entry in &fields.entries:
+                    match entry:
+                        .Member(key, value) =>
+                            out.key(key)?
+                            value.serialize(out)?
+                        _ => pass
+
                 out.end_map()
 
 # Keep handwritten Deserialize: read the JSON value itself, not an externally tagged enum.
@@ -1484,7 +1508,7 @@ impl JsonWriter:
                 if frame.kind == 3 || !frame.seen.is_empty():
                     path.push(".${frame.name}")
             if frame.kind >= 5:
-                match enum_tagging(frame.facts):
+                match enum_tagging(&frame.facts):
                     .Some(.Adjacent(_tag, content)) => path.push(".$content")
                     _ => pass
         path.build()
@@ -1524,7 +1548,7 @@ impl JsonWriter:
             return .Err(self.fail(.InvalidCall(self.container_path(), expected)))
         if !self.written:
             return .Err(self.fail(.InvalidCall("\$", "one root value")))
-        .Ok(self.result)
+        .Ok(replace(&mut self.result, Json.Null))
 
     fn start_value(&mut self) -> Result[void, JsonWriteError]:
         self.check_error()?
@@ -1617,7 +1641,7 @@ impl JsonWriter:
         let index = frame.start
         while index < self.values.len():
             keys.push(self.keys[index])
-            values.push(self.values[index])
+            values.push(replace(&mut self.values[index], Json.Null))
             index += 1
         while self.values.len() > frame.start:
             _ := self.values.pop()
@@ -1686,12 +1710,12 @@ impl Serializer for JsonWriter:
         self.text(Base64.Standard.encode(value))
 
     fn begin_list(&mut self, len: usize) -> Result[void, JsonWriteError]:
-        self.open(0, "", false, self.no_facts, .List)
+        self.open(0, "", false, Facts { items: [] }, .List)
     fn end_list(&mut self) -> Result[void, JsonWriteError]:
         closed := self.close(.List)?
         self.commit_value(.Array(closed._2))
     fn begin_map(&mut self, len: usize) -> Result[void, JsonWriteError]:
-        self.open(1, "", false, self.no_facts, .Map)
+        self.open(1, "", false, Facts { items: [] }, .Map)
 
     fn key(&mut self, key: string) -> Result[void, JsonWriteError]:
         self.check_error()?
@@ -1723,7 +1747,7 @@ impl Serializer for JsonWriter:
 
     fn begin_variant(&mut self, facts: Facts, v: &VariantInfo) -> Result[void, JsonWriteError]:
         if !facts.items.is_empty():
-            match enum_tagging(facts):
+            match enum_tagging(&facts):
                 .Some(_) =>
                     form := if v.named == 0 && v.included_positional == 0: 0 else: 1
                     return self.open_tagged(v.name, facts, form)
@@ -1736,7 +1760,7 @@ impl Serializer for JsonWriter:
         facts: Facts,
         v: &VariantInfo,
     ) -> Result[void, JsonWriteError]:
-        if !facts.items.is_empty() && enum_tagging(facts).is_some():
+        if !facts.items.is_empty() && enum_tagging(&facts).is_some():
             return self.open_tagged(v.name, facts, 2)
         self.begin_map(1)?
         self.key(v.name)?
@@ -1751,8 +1775,8 @@ impl Serializer for JsonWriter:
         v: &VariantInfo,
         len: usize,
     ) -> Result[void, JsonWriteError]:
-        if !facts.items.is_empty() && enum_tagging(facts).is_some():
-            match enum_tagging(facts):
+        if !facts.items.is_empty() && enum_tagging(&facts).is_some():
+            match enum_tagging(&facts):
                 .Some(.Internal(_)) =>
                     return .Err(self.fail(.InvalidTaggedPayload(self.value_path())))
                 _ => pass
@@ -1767,10 +1791,10 @@ impl Serializer for JsonWriter:
 
     fn member(&mut self, m: &Member) -> Result[void, JsonWriteError]:
         facts := if self.frames.is_empty():
-            self.no_facts
+            &self.no_facts
         else:
-            self.frames[self.frames.len() - 1].facts
-        self.key(member_name(m, facts))
+            &self.frames[self.frames.len() - 1].facts
+        self.key(json_member_name(m, facts))
     fn end_data(&mut self) -> Result[void, JsonWriteError]:
         closed := self.close(.Data)?
         self.commit_value(.Object(object_of(closed._1, closed._2, closed._0.seen)))
@@ -1779,16 +1803,16 @@ impl Serializer for JsonWriter:
         closed := self.close(.Variant)?
         frame := closed._0
         if frame.kind >= 4:
-            tagging := match enum_tagging(frame.facts):
+            tagging := match enum_tagging(&frame.facts):
                 .Some(found) => found
                 .None =>
                     return .Err(
                         self.fail(.InvalidCall(self.value_path(), "an enum representation")),
                     )
+            prefix := self.closed_value_path(&frame)
             return match tagged_json(frame, closed._1, closed._2, tagging):
                 .Ok(value) => self.commit_value(value)
                 .Err(error) =>
-                    prefix := self.closed_value_path(&frame)
                     let located: JsonWriteError = match error:
                         .DuplicateKey(path) =>
                             .DuplicateKey(prefix + path.strip_prefix("\$").unwrap_or(path))
@@ -1811,8 +1835,8 @@ impl Serializer for JsonWriter:
 fn object_of(keys: List[string], values: List[Json], index: Map[string, usize]) -> JsonObject:
     # cost: one entry per key; the validated frame already built the index.
     let mut entries: List[ObjectEntry] = []
-    for at in 0..keys.len():
-        entries.push(.Member(keys[at], values[at]))
+    for (at, value) in values.into_iter().enumerate():
+        entries.push(.Member(keys[at], value))
     JsonObject { entries: entries, index: index }
 
 fn tagged_json(
@@ -1825,7 +1849,7 @@ fn tagged_json(
     match tagging:
         .Internal(tag) =>
             payload := if form == 2:
-                if values.is_empty(): Json.Null else: values[0]
+                values.into_iter().next().unwrap_or(Json.Null)
             else:
                 Json.Object(object_of(keys, values, frame.seen))
             fields := match payload:
@@ -1845,8 +1869,7 @@ fn tagged_json(
             if form != 0:
                 payload := match form:
                     1 => Json.Object(object_of(keys, values, frame.seen))
-                    2 =>
-                        if values.is_empty(): Json.Null else: values[0]
+                    2 => values.into_iter().next().unwrap_or(Json.Null)
                     _ => Json.Array(values)
                 object.set(content, payload)
             .Ok(Json.Object(object))
@@ -1854,8 +1877,7 @@ fn tagged_json(
             match form:
                 0 => .Ok(Json.Null)
                 1 => .Ok(Json.Object(object_of(keys, values, frame.seen)))
-                2 =>
-                    .Ok(if values.is_empty(): Json.Null else: values[0])
+                2 => .Ok(values.into_iter().next().unwrap_or(Json.Null))
                 _ => .Ok(Json.Array(values))
 
 # What an open container of the text writer is.
@@ -2244,14 +2266,14 @@ impl[P < TextPolicy] Serializer for TextWriter[P]:
         self.text(Base64.Standard.encode(value))
 
     fn begin_list(&mut self, len: usize) -> Result[void, Irregular]:
-        self.open(FrameKind.Items, "", self.no_facts, .List)
+        self.open(FrameKind.Items, "", Facts { items: [] }, .List)
 
     fn end_list(&mut self) -> Result[void, Irregular]:
         self.matching_end(.List)?
         self.close(FrameKind.Items)
 
     fn begin_map(&mut self, len: usize) -> Result[void, Irregular]:
-        self.open(FrameKind.Entries, "", self.no_facts, .Map)
+        self.open(FrameKind.Entries, "", Facts { items: [] }, .Map)
 
     fn key(&mut self, key: string) -> Result[void, Irregular]:
         self.name_next(key)
@@ -2267,7 +2289,7 @@ impl[P < TextPolicy] Serializer for TextWriter[P]:
         self.open(FrameKind.Record, v.name, facts, .Data)
 
     fn begin_variant(&mut self, facts: Facts, v: &VariantInfo) -> Result[void, Irregular]:
-        if !facts.items.is_empty() && enum_tagging(facts).is_some():
+        if !facts.items.is_empty() && enum_tagging(&facts).is_some():
             return self.give_up()
         kind := if v.of_data:
             FrameKind.Record
@@ -2278,7 +2300,7 @@ impl[P < TextPolicy] Serializer for TextWriter[P]:
         self.open(kind, v.name, facts, .Variant)
 
     fn begin_newtype_variant(&mut self, facts: Facts, v: &VariantInfo) -> Result[void, Irregular]:
-        if !facts.items.is_empty() && enum_tagging(facts).is_some():
+        if !facts.items.is_empty() && enum_tagging(&facts).is_some():
             return self.give_up()
         self.begin_map(1)?
         self.key(v.name)?
@@ -2293,7 +2315,7 @@ impl[P < TextPolicy] Serializer for TextWriter[P]:
         v: &VariantInfo,
         len: usize,
     ) -> Result[void, Irregular]:
-        if !facts.items.is_empty() && enum_tagging(facts).is_some():
+        if !facts.items.is_empty() && enum_tagging(&facts).is_some():
             return self.give_up()
         self.begin_map(1)?
         self.key(v.name)?
@@ -2306,7 +2328,7 @@ impl[P < TextPolicy] Serializer for TextWriter[P]:
     fn member(&mut self, m: &Member) -> Result[void, Irregular]:
         if !self.regular || self.depth == 0:
             return self.give_up()
-        self.name_next(member_name(m, self.facts[self.depth - 1]))
+        self.name_next(json_member_name(m, &self.facts[self.depth - 1]))
 
     fn end_data(&mut self) -> Result[void, Irregular]:
         self.matching_end(.Data)?
@@ -2413,17 +2435,19 @@ struct InlineNode:
     right: usize
     count: usize
 
+# The builder fills the boxed tables before any reader can snapshot them.
+# Readers share the immutable entries and copy only the claim root.
 struct InlineObject:
-    items: List[(string, Json)]
-    index: Map[string, (usize, usize)]
+    items: *mut List[(string, Json)]
+    index: *mut Map[string, (usize, usize)]
     root: usize
     nodes: *mut List[InlineNode]
 
 impl InlineObject:
     fn new() -> InlineObject:
         InlineObject {
-            items: [],
-            index: {},
+            items: box::[List[(string, Json)]]([]),
+            index: box::[Map[string, (usize, usize)]]({}),
             root: 0,
             nodes: box([InlineNode { left: 0, right: 0, count: 0 }]),
         }
@@ -2490,7 +2514,8 @@ impl InlineObject:
                 if count > 1:
                     return .Err(())
                 self.claim(at)
-                .Ok(.Some(self.items[at]._1))
+                # The inline table also backs reader checkpoints.
+                .Ok(.Some(self.items[at]._1.clone()))
             .None => .Ok(.None)
 
     fn next_at(&self, start: usize) -> usize?:
@@ -2512,14 +2537,21 @@ impl InlineObject:
         match self.next_at(0):
             .Some(at) =>
                 self.claim(at)
-                .Some(self.items[at])
+                # The inline table also backs reader checkpoints.
+                .Some(self.items[at].clone())
             .None => .None
+
+fn json_member_name(member: &Member, facts: &Facts) -> string:
+    if facts.items.is_empty() && member.facts.items.is_empty():
+        return member.name
+    # The public naming hook owns its facts, shared here across sibling fields.
+    member_name(member, facts.clone())
 
 fn inline_names(members: &List[Member], facts: Facts) -> Map[string, bool]:
     let mut names: Map[string, bool] = {}
     for member in members:
-        if inline_kind(&member) == 0:
-            names[member_name(&member, facts)] = true
+        if inline_kind(member) == 0:
+            names[json_member_name(member, &facts)] = true
     names
 
 # What an open container of the reader is.
@@ -2674,27 +2706,29 @@ impl JsonReader:
         name: string,
         facts: Facts,
     ) -> void:
-        let opened = container
+        let mut opened = container
         match kind:
             .Entries =>
-                match container:
+                match &mut opened:
                     .Object(fields) =>
                         if fields.has_holes():
-                            let mut dense = fields
-                            dense.compact()
-                            opened = Json.Object(dense)
+                            fields.compact()
+
                     _ => pass
             _ => pass
         at := self.open
         if at < self.containers.len():
+            old_containers := replace(&mut self.containers[at], opened)
             if at < self.frame_limit:
-                self.trail.push(.Containers(at, self.containers[at]))
-            self.containers[at] = opened
+                self.trail.push(.Containers(at, old_containers))
             if at < self.frame_limit:
+                # The checkpoint keeps the previous slot for rewind.
                 self.trail.push(.InlineObjects(at, self.inline_objects[at]))
             self.inline_objects[at] = if at == 0:
+                # Nested readers advance their own claim cursor.
                 self.inline_root
             else if self.inline_pending:
+                # Nested readers advance their own claim cursor.
                 self.inline_objects[at - 1]
             else:
                 .None
@@ -2716,15 +2750,17 @@ impl JsonReader:
             if at < self.frame_limit:
                 self.trail.push(.Variants(at, self.variants[at]))
             self.variants[at] = name
+            old_facts := replace(&mut self.facts[at], facts)
             if at < self.frame_limit:
-                self.trail.push(.Facts(at, self.facts[at]))
-            self.facts[at] = facts
+                self.trail.push(.Facts(at, old_facts))
         else:
             self.containers.push(opened)
             self.inline_objects.push(
                 if at == 0:
+                    # Nested readers advance their own claim cursor.
                     self.inline_root
                 else if self.inline_pending:
+                    # Nested readers advance their own claim cursor.
                     self.inline_objects[at - 1]
                 else:
                     .None
@@ -2751,6 +2787,7 @@ impl JsonReader:
         last := self.top()?
         if last > 0 && self.virtual_frames[last] && self.virtual_frames[last - 1]:
             if last - 1 < self.frame_limit:
+                # The checkpoint keeps the previous slot for rewind.
                 self.trail.push(.InlineObjects(last - 1, self.inline_objects[last - 1]))
             self.inline_objects[last - 1] = self.inline_objects[last]
         self.depth = self.homes[last]
@@ -2823,7 +2860,8 @@ impl Deserializer for JsonReader:
         self.active += 1
         self.frame_limit = self.open
         self.path_limit = self.depth
-        self.trail.push(.Cursor(self.value, self.inline_root))
+        # Rewind must restore the saved cursor independently of subsequent reads.
+        self.trail.push(.Cursor(self.value.clone(), self.inline_root))
         saved
 
     fn release(&mut self, saved: JsonMark) -> void:
@@ -2932,7 +2970,13 @@ impl Deserializer for JsonReader:
         if self.present:
             match self.value:
                 .Array(_) =>
-                    self.enter(self.value, ReadKind.Items, self.depth, "", self.no_facts)
+                    self.enter(
+                        replace(&mut self.value, Json.Null),
+                        ReadKind.Items,
+                        self.depth,
+                        "",
+                        Facts { items: [] },
+                    )
                     return .Ok(())
                 _ => pass
         .Err(self.fail("array"))
@@ -2947,7 +2991,8 @@ impl Deserializer for JsonReader:
                 match self.containers[last]:
                     .Array(items) =>
                         if index < items.len():
-                            self.read_item(last, items[index], index)
+                            # The parent frame remains available for reader rewind.
+                            self.read_item(last, items[index].clone(), index)
                             return .Ok(true)
                     _ => pass
             .Entries =>
@@ -2981,10 +3026,16 @@ impl Deserializer for JsonReader:
                             .Tagged => tagged = true
                             _ => pass
                         if tagged && !self.facts[last].items.is_empty():
-                            match enum_tagging(self.facts[last]):
+                            match enum_tagging(&self.facts[last]):
                                 .Some(.Internal(_)) => name = self.variants[last]
                                 _ => pass
-                    self.enter(self.value, ReadKind.Entries, self.depth, name, self.no_facts)
+                    self.enter(
+                        replace(&mut self.value, Json.Null),
+                        ReadKind.Entries,
+                        self.depth,
+                        name,
+                        Facts { items: [] },
+                    )
                     return .Ok(())
                 _ => pass
         .Err(self.fail("object"))
@@ -3003,7 +3054,8 @@ impl Deserializer for JsonReader:
                     else:
                         match pending.next_at(self.next[last]):
                             .Some(at) =>
-                                item = .Some(pending.items[at])
+                                # The claim advances independently of the inline checkpoint.
+                                item = .Some(pending.items[at].clone())
                                 if last < self.frame_limit:
                                     self.trail.push(.Next(last, self.next[last]))
                                 self.next[last] = at + 1
@@ -3011,6 +3063,7 @@ impl Deserializer for JsonReader:
                     match item:
                         .Some((key, value)) =>
                             if last < self.frame_limit:
+                                # The checkpoint keeps the previous slot for rewind.
                                 self.trail.push(.InlineObjects(last, self.inline_objects[last]))
                             self.inline_objects[last] = .Some(pending)
                             self.value = value
@@ -3066,7 +3119,13 @@ impl Deserializer for JsonReader:
         if self.present:
             match self.value:
                 .Object(_) =>
-                    self.enter(self.value, ReadKind.Record, self.depth, "", facts)
+                    self.enter(
+                        replace(&mut self.value, Json.Null),
+                        ReadKind.Record,
+                        self.depth,
+                        "",
+                        facts,
+                    )
                     return .Ok(0)
                 _ => pass
         .Err(self.fail("object"))
@@ -3085,7 +3144,7 @@ impl Deserializer for JsonReader:
                     let mut pending = buffer
                     let mut object = JsonObject::new()
                     let unit_name: string? = .None
-                    match enum_tagging(facts):
+                    match enum_tagging(&facts):
                         .Some(.Internal(tag)) =>
                             value := match pending.take(tag):
                                 .Ok(.Some(value)) => value
@@ -3112,7 +3171,7 @@ impl Deserializer for JsonReader:
                                         )
                         _ =>
                             let chosen = false
-                            for choice in choices:
+                            for choice in &choices:
                                 match pending.take(choice.name):
                                     .Ok(.Some(value)) =>
                                         if choice.named == 0 && choice.included_positional == 0:
@@ -3140,37 +3199,48 @@ impl Deserializer for JsonReader:
             if self.present:
                 match self.value:
                     .Object(_) =>
-                        self.enter(self.value, ReadKind.Record, self.depth, "", facts)
+                        self.enter(
+                            replace(&mut self.value, Json.Null),
+                            ReadKind.Record,
+                            self.depth,
+                            "",
+                            facts,
+                        )
                         return .Ok(0)
                     _ => pass
             return .Err(self.fail("object"))
         if !facts.items.is_empty():
-            match enum_tagging(facts):
+            match enum_tagging(&facts):
                 .Some(.Internal(tag)) =>
                     if !self.present:
                         return .Err(self.fail("variant"))
-                    object := self.value
-                    fields := match object:
+                    object := replace(&mut self.value, Json.Null)
+                    fields := match &object:
                         .Object(found) => found
                         _ => return .Err(self.fail("object"))
                     let tag_value: Json? = .None
                     let matches: usize = 0
-                    for (key, value) in fields:
-                        if key == tag:
-                            matches += 1
-                            if matches == 1:
-                                tag_value = .Some(value)
+                    for entry in &fields.entries:
+                        match entry:
+                            .Member(key, value) =>
+                                if key == tag:
+                                    matches += 1
+                                    if matches == 1:
+                                        # Preserve the enclosing object until its fields are read.
+                                        tag_value = .Some(value.clone())
+                            _ => pass
+
                     if matches > 1:
                         return .Err(JsonError.DuplicateField(self.path_to(self.depth) + "." + tag))
                     depth := self.depth
                     self.step_key(depth, tag)
-                    self.value = tag_value.unwrap_or(Json.Null)
                     self.present = tag_value.is_some()
+                    self.value = tag_value.unwrap_or(Json.Null)
                     self.depth = depth + 1
                     variant_name := match self.value:
                         .Text(found) => found
                         _ => return .Err(self.fail("variant tag"))
-                    self.value = object
+
                     self.present = true
                     self.depth = depth
                     let index: usize = 0
@@ -3189,8 +3259,8 @@ impl Deserializer for JsonReader:
                     depth := self.depth
                     tag_value := fields.get(tag)
                     self.step_key(depth, tag)
-                    self.value = tag_value.unwrap_or(Json.Null)
                     self.present = tag_value.is_some()
+                    self.value = tag_value.unwrap_or(Json.Null)
                     self.depth = depth + 1
                     name := match self.value:
                         .Text(found) => found
@@ -3200,9 +3270,10 @@ impl Deserializer for JsonReader:
                     while index < choices.len():
                         if choices[index].name == name:
                             found := fields.get(content)
+                            present := found.is_some()
                             payload := found.unwrap_or(Json.Null)
                             self.step_key(depth, content)
-                            self.present = found.is_some()
+                            self.present = present
                             if (
                                 !self.present
                                 && (
@@ -3214,7 +3285,7 @@ impl Deserializer for JsonReader:
                                 return .Err(self.fail("variant content"))
                             self.enter(
                                 payload,
-                                if found.is_some(): ReadKind.Tagged else: ReadKind.Unit,
+                                if present: ReadKind.Tagged else: ReadKind.Unit,
                                 depth + 1,
                                 content,
                                 facts,
@@ -3261,9 +3332,10 @@ impl Deserializer for JsonReader:
         match self.kinds[last]:
             .Tagged =>
                 if !self.facts[last].items.is_empty():
-                    match enum_tagging(self.facts[last]):
+                    match enum_tagging(&self.facts[last]):
                         .Some(.Internal(_)) =>
-                            self.value = self.containers[last]
+                            # The active frame retains the payload for rewind.
+                            self.value = self.containers[last].clone()
                             self.present = true
                             self.depth = self.bases[last]
                             if self.virtual_frames[last]:
@@ -3277,7 +3349,8 @@ impl Deserializer for JsonReader:
                     if last < self.frame_limit:
                         self.trail.push(.Next(last, self.next[last]))
                     self.next[last] = 1
-                    self.value = self.containers[last]
+                    # The active frame retains the payload for rewind.
+                    self.value = self.containers[last].clone()
                     self.depth = self.bases[last]
                     return .Ok(())
             _ => pass
@@ -3307,7 +3380,7 @@ impl Deserializer for JsonReader:
     # (r-std-json.derive.from-json.member-wire-name). A list or a map has no members.
     fn member(&mut self, m: &Member) -> Result[void, JsonError]:
         last := self.top()?
-        name := member_name(m, self.facts[last])
+        name := json_member_name(m, &self.facts[last])
         base := self.bases[last]
         if self.virtual_frames[last]:
             match self.inline_objects[last]:
@@ -3319,6 +3392,7 @@ impl Deserializer for JsonReader:
                         .Ok(found) => found
                         .Err(_) => return .Err(JsonError.DuplicateField(self.path_to(self.depth)))
                     if last < self.frame_limit:
+                        # The checkpoint keeps the previous slot for rewind.
                         self.trail.push(.InlineObjects(last, self.inline_objects[last]))
                     self.inline_objects[last] = .Some(pending)
                     self.present = found.is_some()
@@ -3330,7 +3404,7 @@ impl Deserializer for JsonReader:
             .Tagged =>
                 let internal = false
                 if !self.facts[last].items.is_empty():
-                    match enum_tagging(self.facts[last]):
+                    match enum_tagging(&self.facts[last]):
                         .Some(.Internal(_)) => internal = true
                         _ => pass
                 if internal:
@@ -3360,6 +3434,7 @@ impl Deserializer for JsonReader:
                         buffer.add(key, value)
             _ => pass
         if last < self.frame_limit:
+            # The checkpoint keeps the previous slot for rewind.
             self.trail.push(.InlineObjects(last, self.inline_objects[last]))
         self.inline_objects[last] = .Some(buffer)
         .Ok(())
@@ -3377,6 +3452,7 @@ impl Deserializer for JsonReader:
             .Err(error) => return .Err(prefixed_error(error, self.path_to(self.bases[last])))
         if !reader.inline_objects.is_empty():
             if last < self.frame_limit:
+                # The checkpoint keeps the previous slot for rewind.
                 self.trail.push(.InlineObjects(last, self.inline_objects[last]))
             self.inline_objects[last] = reader.inline_objects[0]
         .Ok(value)
@@ -3559,7 +3635,9 @@ struct StreamReader:
 impl StreamReader:
     fn inline_object(&self, at: usize) -> InlineObject?:
         match self.inline_objects.as_ref():
-            .Some(objects) => objects.get(at).unwrap_or(.None)
+            .Some(objects) =>
+                # The caller advances its own claim cursor.
+                if at < objects.len(): objects[at] else: .None
             .None => .None
 
     fn store_inline(&mut self, at: usize, value: InlineObject?) -> void:
@@ -3862,14 +3940,14 @@ impl StreamReader:
         quote: usize,
         members: &List[Member],
         id: usize,
-        facts: Facts,
+        facts: &Facts,
         guess: usize,
     ) -> Result[usize, JsonError]:
         count := members.len()
         plain := self.plain
         length := self.parser.at - quote - 2
         if guess < count && named(&members[guess]):
-            name := member_name(&members[guess], facts)
+            name := json_member_name(&members[guess], facts)
             if (!plain || bytes_len(name) == length) && self.parser.key_is(quote, name)?:
                 return .Ok(guess)
         # A small type, or the first misses of a decode, scan the members by
@@ -3886,7 +3964,7 @@ impl StreamReader:
             let k: usize = 0
             while k < count:
                 if k != guess && named(&members[k]):
-                    name := member_name(&members[k], facts)
+                    name := json_member_name(&members[k], facts)
                     if (!plain || bytes_len(name) == length) && self.parser.key_is(quote, name)?:
                         return .Ok(k)
                 k = k + 1
@@ -3902,7 +3980,7 @@ impl StreamReader:
 
     # The name table of the open record's type: the frame's, or one made
     # once per type per decode, found by the type's directory id.
-    fn table_for(&mut self, members: &List[Member], id: usize, facts: Facts) -> usize:
+    fn table_for(&mut self, members: &List[Member], id: usize, facts: &Facts) -> usize:
         top := self.open - 1
         known := self.frame_tables[top]
         if known != no_offset():
@@ -3918,7 +3996,7 @@ impl StreamReader:
         let k: usize = 0
         while k < members.len():
             if named(&members[k]):
-                index[member_name(&members[k], facts)] = k
+                index[json_member_name(&members[k], facts)] = k
             k = k + 1
         self.tables.push(index)
         made := self.tables.len() - 1
@@ -4358,9 +4436,9 @@ impl Deserializer for StreamReader:
         if self.value_byte("object")? != 123:
             return .Err(self.fail("object"))
         self.open_object(StreamKind.Record)?
+        old_frame_facts := replace(&mut self.frame_facts[self.open - 1], facts)
         if self.open - 1 < self.frame_limit:
-            self.trail.push(.FrameFacts(self.open - 1, self.frame_facts[self.open - 1]))
-        self.frame_facts[self.open - 1] = facts
+            self.trail.push(.FrameFacts(self.open - 1, old_frame_facts))
         .Ok(0)
 
     fn begin_variant(
@@ -4369,7 +4447,7 @@ impl Deserializer for StreamReader:
         choices: List[VariantInfo],
     ) -> Result[usize, JsonError]:
         if !facts.items.is_empty():
-            match enum_tagging(facts):
+            match enum_tagging(&facts):
                 .Some(tagging) => return self.begin_tagged(facts, choices, tagging)
                 .None => pass
         if self.inner:
@@ -4385,7 +4463,7 @@ impl Deserializer for StreamReader:
             return .Err(self.fail("variant"))
         name := if object: self.key()? else: self.parser.string()?
         index := choose(&choices, name, self)?
-        info := choices[index]
+        info := &choices[index]
         # The frame goes first, so a payload error's path has the variant.
         # A variant object's payload form is fixed by the next call: a
         # newtype reads it directly, a tuple opens a list, and a record's
@@ -4395,9 +4473,9 @@ impl Deserializer for StreamReader:
         if top < self.frame_limit:
             self.trail.push(.Variants(top, self.variants[top]))
         self.variants[top] = name
+        old_frame_facts := replace(&mut self.frame_facts[top], facts)
         if top < self.frame_limit:
-            self.trail.push(.FrameFacts(top, self.frame_facts[top]))
-        self.frame_facts[top] = facts
+            self.trail.push(.FrameFacts(top, old_frame_facts))
         if !object:
             # A name alone: its members are absent.
             if info.included_positional > 0 && info.named == 0:
@@ -4447,7 +4525,7 @@ impl Deserializer for StreamReader:
     fn member(&mut self, m: &Member) -> Result[void, JsonError]:
         self.absent = false
         top := self.top()?
-        name := member_name(m, self.frame_facts[top])
+        name := json_member_name(m, &self.frame_facts[top])
         if self.record_frame(top)?:
             self.settle()?
             at := self.parser.at
@@ -4485,7 +4563,7 @@ impl Deserializer for StreamReader:
         while true:
             match self.next_quote(top)?:
                 .Some(quote) =>
-                    k := self.match_key(quote, members, id, facts, guess)?
+                    k := self.match_key(quote, members, id, &facts, guess)?
                     self.expect(58)?
                     if k < members.len():
                         if top < self.frame_limit:
@@ -4493,7 +4571,7 @@ impl Deserializer for StreamReader:
                         self.steps[top] = -1
                         if top < self.frame_limit:
                             self.trail.push(.Names(top, self.names[top]))
-                        self.names[top] = member_name(&members[k], facts)
+                        self.names[top] = json_member_name(&members[k], &facts)
                         self.pending = true
                         return .Ok(.Some(k))
                     match self.inline_object(top):
@@ -4560,7 +4638,7 @@ impl Deserializer for StreamReader:
         self.steps[top] = -1
         if top < self.frame_limit:
             self.trail.push(.Names(top, self.names[top]))
-        self.names[top] = member_name(m, facts)
+        self.names[top] = json_member_name(m, &facts)
         self.absent = true
 
     fn is_absent(&mut self) -> bool:
@@ -4677,9 +4755,9 @@ impl StreamReader:
             .Internal(tag) =>
                 self.open_object(StreamKind.Record)?
                 top := self.open - 1
+                old_frame_facts := replace(&mut self.frame_facts[top], facts)
                 if top < self.frame_limit:
-                    self.trail.push(.FrameFacts(top, self.frame_facts[top]))
-                self.frame_facts[top] = facts
+                    self.trail.push(.FrameFacts(top, old_frame_facts))
                 if top < self.frame_limit:
                     self.trail.push(.Tags(top, self.tags[top]))
                 self.tags[top] = tag
@@ -4694,9 +4772,9 @@ impl StreamReader:
                 self.bracket(123)?
                 self.push(StreamKind.Adjacent)
                 top := self.open - 1
+                old_frame_facts := replace(&mut self.frame_facts[top], facts)
                 if top < self.frame_limit:
-                    self.trail.push(.FrameFacts(top, self.frame_facts[top]))
-                self.frame_facts[top] = facts
+                    self.trail.push(.FrameFacts(top, old_frame_facts))
                 if top < self.frame_limit:
                     self.trail.push(.Tags(top, self.tags[top]))
                 self.tags[top] = tag

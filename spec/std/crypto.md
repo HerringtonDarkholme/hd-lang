@@ -118,7 +118,7 @@ pub struct Sha256: ...
 impl Sha256:
     pub fn new() -> *mut Sha256
     pub fn update(*mut self, bytes: List[u8]) -> *mut Sha256
-    pub fn finish(self) -> Digest
+    pub fn finish(&self) -> Digest
 ```
 
 ```text

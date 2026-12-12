@@ -11,7 +11,7 @@
 ## `Deque`
 
 ```hd
-pub struct Deque[T]:
+pub struct Deque[T < ?Copy]:
     # private fields omitted
 ```
 
@@ -338,7 +338,7 @@ See [std-iter.double-ended.rev](../../../spec/std/iter.md#r-std-iter.double-ende
 ## `DequeBorrowIter`
 
 ```hd
-pub struct DequeBorrowIter[T, 'a]:
+pub struct DequeBorrowIter[T < ?Copy, 'a]:
     # private fields omitted
 ```
 

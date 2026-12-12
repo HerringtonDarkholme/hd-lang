@@ -279,7 +279,7 @@ pub fn set_modified(self, time: Timestamp) -> FileTimes
 ## `File`
 
 ```hd
-pub trait File < Read & ReadAt & Write & Seek & AsyncDisposable:
+pub trait File < ?Copy & Read & ReadAt & Write & Seek & AsyncDisposable:
     fn host_handle(&self) -> u64?
     fn set_len!(&mut self, length: u64) -> Result[void, IoError]
     fn sync_all!(&mut self) -> Result[void, IoError]

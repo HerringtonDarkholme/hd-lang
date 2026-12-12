@@ -236,8 +236,8 @@ impl DebugWriter:
     # a cycle: this writes `<cycle>` and returns false
     # (spec/lang/10-modules.md#r-module.dbg.cycle.reference).
     fn enter(&mut self, value: *dyn Any) -> bool:
-        for seen in self.active:
-            if seen is value:
+        for seen in &self.active:
+            if *seen is value:
                 self.write("<cycle>")
                 return false
         self.active.push(value)
@@ -744,7 +744,7 @@ pub fn dbg[Args < ?Copy & Tuple](values...: Args) -> void:
 @track_caller
 fn dbg_lines[Args < ?Copy & Tuple](place: string, heads: List[string], values: Args) -> void:
     let mut columns: List[usize] = []
-    for head in heads:
+    for head in &heads:
         columns.push(head.len())
     if columns.is_empty():
         columns.push(place.len())
@@ -793,7 +793,7 @@ fn dbg_writer(pretty: bool) -> DebugWriter:
     DebugWriter { parts: [], limited: true, pretty: pretty, depth: 0, active: [] }
 
 # The column element `at` starts at: its own, or the last one.
-fn dbg_column(columns: List[usize], at: usize) -> usize:
+fn dbg_column(columns: &List[usize], at: usize) -> usize:
     if at < columns.len(): columns[at] else: columns[columns.len() - 1]
 
 # The text of `value`, written by `show`, after `width` columns of its line:
@@ -821,7 +821,7 @@ fn dbg_rest_texts[T](
 ) -> List[string]:
     let mut out = texts
     for value in items:
-        out.push(dbg_layout(dbg_column(columns, out.len()), value, show))
+        out.push(dbg_layout(dbg_column(&columns, out.len()), value, show))
     out
 
 # Writes one line to the program's standard output through the runtime, not
@@ -941,9 +941,9 @@ fn dbg_map[K < Eq & Hash, V](
         let count: usize = 0
         for (key, item) in value:
             if out.entry_item(count, "{"):
-                show_key(*key, out)
+                show_key(key, out)
                 out.write(": ")
-                show_value(*item, out)
+                show_value(item, out)
                 out.end_item()
             count = count + 1
         out.entry_close(count, "{", "}")
@@ -1007,7 +1007,7 @@ impl[S < ?Copy] Walker[S] for DbgFields[S]:
 
     fn rest[I](&mut self, h: Field[S, List[I]], items: &List[I]) -> Result[void, never]:
         show := dbg_printer::[&I]()
-        for item in &items:
+        for item in items:
             _ := self.tuple.part(item, show)
         .Ok(())
 
@@ -1122,7 +1122,7 @@ impl[S < ?Copy] Walker[S] for DebugFields[S]:
         .Ok(())
 
     fn rest[I < Debug](&mut self, h: Field[S, List[I]], items: &List[I]) -> Result[void, never]:
-        for item in &items:
+        for item in items:
             _ := self.tuple.field(item)
         .Ok(())
 
@@ -1157,7 +1157,7 @@ impl[S < ?Copy] Walker[S] for TupleText[S]:
         .Ok(())
 
     fn rest[I < Display](&mut self, h: Field[S, List[I]], items: &List[I]) -> Result[void, never]:
-        for item in &items:
+        for item in items:
             self.parts.push("$item")
         .Ok(())
 

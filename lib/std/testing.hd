@@ -792,6 +792,9 @@ impl Choices:
     ## Draws one of `items`; earlier items shrink first.
     ## See [std-testing.choices.choose](../../spec/std/testing.md#r-std-testing.choices.choose).
     pub fn choose[T](&mut self, items: List[T]) -> T:
+        self.choose_from(&items)
+
+    fn choose_from[T](&mut self, items: &List[T]) -> T:
         if items.len() == 0:
             panic("Choices.choose: no items to choose from")
         if self.spent():
@@ -837,7 +840,7 @@ impl Choices:
         let mut chosen: List[string] = []
         while self.more(chosen.len(), max_chars):
             self.span(string_label())
-            chosen.push(self.choose(letters))
+            chosen.push(self.choose_from(&letters))
             self.span_end()
         chosen.join("")
 
@@ -931,7 +934,7 @@ impl['a, S] Source[S] for ArbitrarySource[S, 'a]:
     # .no-finite.data).
     fn variant(&mut self, choices: List[Variant[S]]) -> Result[Variant[S], NoFiniteValue]:
         let simplest: usize? = .None
-        for v in choices:
+        for v in &choices:
             if simplest.is_none():
                 match v.info.self_ref:
                     .Required => pass
@@ -951,7 +954,7 @@ impl['a, S] Source[S] for ArbitrarySource[S, 'a]:
     fn next(&mut self, members: Members[S]) -> Result[Key[S]?, NoFiniteValue]:
         if self.at >= members.infos.len():
             return .Ok(.None)
-        info := members.infos[self.at]
+        info := &members.infos[self.at]
         self.at = self.at + 1
         .Ok(members.at(info.position))
 
@@ -1337,7 +1340,7 @@ fn snapshot_site(at: Location, args: List[CallArg], text: string) -> string:
     let start = at
     let end = at
     let positional: usize = 0
-    for arg in args:
+    for arg in &args:
         given := match arg.name:
             .Some(name) => name == "expect"
             .None =>

@@ -92,7 +92,7 @@ The call named an object its destination does not serve.
 ## `Transport`
 
 ```hd
-pub trait Transport:
+pub trait Transport < ?Copy:
     fn call!(&mut self, frame: List[u8]) -> Result[List[u8], CrossError]
 ```
 

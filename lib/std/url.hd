@@ -124,6 +124,7 @@ impl Url:
                         .map_err(fn(offset): UrlError.InvalidEncoding(text, offset))?
                 )
             .None => pass
+        force_query := parts.query.is_some() && query.is_empty()
         .Ok(
             Url {
                 scheme: scheme,
@@ -134,7 +135,7 @@ impl Url:
                 fragment: fragment,
                 raw_path: raw_path,
                 user_info: user_info,
-                force_query: parts.query.is_some() && query.is_empty(),
+                force_query: force_query,
             },
         )
 
@@ -204,7 +205,7 @@ impl Url:
                 self.query_error = .Some(error)
 
     pub fn param(&self, name: string) -> string?:
-        for (key, value) in self.query:
+        for (key, value) in &self.query:
             if key == name:
                 return .Some(value)
         .None
@@ -246,7 +247,7 @@ impl Display for Url:
         text += self.escaped_path()
         if !self.query.is_empty():
             let mut pairs: List[string] = []
-            for (name, value) in self.query:
+            for (name, value) in &self.query:
                 pairs.push(
                     "${url_encode_component(&name, .Query)}=${url_encode_component(&value, .Query)}",
                 )

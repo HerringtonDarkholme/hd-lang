@@ -60,7 +60,7 @@ See [std-crypto-sha512.update](../../../spec/std/crypto-sha512.md#r-std-crypto-s
 ### `Sha512.finish`
 
 ```hd
-pub fn finish(self) -> Digest
+pub fn finish(&self) -> Digest
 ```
 
 Returns the digest so far, leaving the hasher available for more input.

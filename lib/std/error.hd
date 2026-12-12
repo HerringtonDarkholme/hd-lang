@@ -98,8 +98,8 @@ pub struct ErrorReport:
 impl Display for ErrorReport:
     fn to_string(&self) -> string:
         let mut lines: List[string] = [self.message]
-        for source in self.sources:
-            lines.push(source)
+        for source in &self.sources:
+            lines.push(*source)
         lines.join("\nsource: ")
 
 # The `Display` text of the error and of each source that `chain` yields

@@ -11,6 +11,7 @@
 # the draw buffers, outcomes, origins, reproduction, shrinking, validation,
 # the regression file's format and the report's texts are all here.
 use std.testing.CaseRequest
+use std.mem.replace
 
 ## The host capability of the property engine: the host's input for one step, and the engine's answer.
 ## See [std-testing.runner.declares-ref.reference-values](../../../spec/std/testing.md#r-std-testing.runner.declares-ref.reference-values).
@@ -135,7 +136,10 @@ struct Span:
 # origin, its node keys with each one's entry tag, its spans over those
 # keys, its nodes (entry tag and value bits each), as an exact replay reads
 # them, and what its report shows.
-struct Run:
+# The trace cache, current best and retained runs share one immutable record.
+type Run = *RunRecord
+
+struct RunRecord:
     request: CaseRequest?
     outcome: i32
     valid: bool
@@ -195,7 +199,7 @@ fn fatal(category: string?) -> bool:
         || category == .Some("time-limit")
     )
 
-fn word32(b: List[u8], at: usize) -> u64:
+fn word32(b: &List[u8], at: usize) -> u64:
     u64(b[at]) | (u64(b[at + 1]) << 8) | (u64(b[at + 2]) << 16) | (u64(b[at + 3]) << 24)
 
 # Reads a run's record (`std-testing.runner.buffer`): the buffer's header,
@@ -212,18 +216,19 @@ fn read(p: *mut Prop, record: CaseRecord) -> Run:
     let mut spans: List[Span] = []
     let mut open: List[usize] = []
     let mut nodes: List[i64] = []
+    where_ := origin(p, &record)
     available := record.buffer.is_some()
     match record.buffer:
         .Some(b) =>
-            version := word32(b, 0)
+            version := word32(&b, 0)
             if version != 2:
                 panic("the draw buffer has format $version, and this engine reads format 2")
-            status = word32(b, 4)
-            end := min(16 + usize(word32(b, 8)), b.len())
+            status = word32(&b, 4)
+            end := min(16 + usize(word32(&b, 8)), b.len())
             let mut words: List[i64] = []
             let mut at: usize = 16
             while at + 8 <= end:
-                words.push(i64(word32(b, at) | (word32(b, at + 4) << 32)))
+                words.push(i64(word32(&b, at) | (word32(&b, at + 4) << 32)))
                 at = at + 8
             let mut w: usize = 0
             while w < words.len():
@@ -280,32 +285,34 @@ fn read(p: *mut Prop, record: CaseRecord) -> Run:
     panic_text := match record.category:
         .Some(c) => "$c: ${record.message.unwrap_or("")}"
         .None => ""
-    Run {
-        request: record.request,
-        outcome: outcome,
-        valid: status != 3,
-        origin: origin(p, record),
-        available: available,
-        draws: draws,
-        kinds: kinds,
-        tops: tops,
-        spans: spans,
-        nodes: nodes,
-        shown: record.shown,
-        panic: panic_text,
-        skipped: record.skipped,
-        reused: record.reused,
-    }
+    box(
+        RunRecord {
+            request: record.request,
+            outcome: outcome,
+            valid: status != 3,
+            origin: where_,
+            available: available,
+            draws: draws,
+            kinds: kinds,
+            tops: tops,
+            spans: spans,
+            nodes: nodes,
+            shown: record.shown,
+            panic: panic_text,
+            skipped: record.skipped,
+            reused: record.reused,
+        },
+    )
 
 # A run's origin (`std-testing.prop.origin`): the first frame the classes
 # do not hide, and its caller when that frame is std's or the case's. A
 # resource exhaustion's site is the outermost frame inside the property
 # case, since its innermost frame moves with the input.
-fn origin(p: *mut Prop, record: CaseRecord) -> Origin:
+fn origin(p: *mut Prop, record: &CaseRecord) -> Origin:
     class := fn(frame: i64) -> u8:
         f := usize(frame >> 32)
         if f < p.classes.len(): p.classes[f] else: 117
-    frames := record.frames
+    frames := &record.frames
     if fatal(record.category):
         let mut site: i64 = -1
         for at in 0..frames.len():
@@ -316,8 +323,8 @@ fn origin(p: *mut Prop, record: CaseRecord) -> Origin:
         return Origin { category: record.category, site: site, caller: -1 }
     let mut shown: List[i64] = []
     for f in frames:
-        if class(f) != 104:
-            shown.push(f)
+        if class(*f) != 104:
+            shown.push(*f)
     site := if shown.len() > 0: shown[0] else: -1
     k := if site >= 0: class(site) else: 0
     caller := if (k == 115 || k == 112) && shown.len() > 1: shown[1] else: -1
@@ -393,7 +400,7 @@ let mut shrinker: *mut Shrinker? = .None
 
 # `a` is simpler than `b`: shorter, or as long and smaller at its first
 # difference, each key unsigned.
-fn simpler(a: List[i64], b: List[i64]) -> bool:
+fn simpler(a: &List[i64], b: &List[i64]) -> bool:
     if a.len() != b.len():
         return a.len() < b.len()
     for at in 0..a.len():
@@ -416,15 +423,15 @@ fn judge(p: *mut Prop, s: *mut Shrinker, r: Run) -> bool?:
         s.calls = s.calls + 1
     stopped := r.request.is_none() || r.origin.category == .Some("time-limit")
     if !stopped:
-        note(&mut s.asked, digest(s.candidate), r)
-        note(&mut s.traces, digest(r.draws), r)
+        note(&mut s.asked, digest(&s.candidate), r)
+        note(&mut s.traces, digest(&r.draws), r)
     s.seen = .Some(r)
     holds := !stopped && r.outcome == 4 && r.valid && same(r.origin, p.runs[s.chain[0]].origin)
     let accepted = if stopped:
         s.left = 0
         s.halted = true
         false
-    else if !holds || !simpler(r.draws, s.best.draws):
+    else if !holds || !simpler(&r.draws, &s.best.draws):
         false
     else if r.reused && !s.strict && !s.confirming && s.left > 0:
         s.confirming = true
@@ -459,7 +466,7 @@ fn next_candidate(s: *mut Shrinker, verdict: bool) -> bool:
         s.seen = .None
         ok = s.candidate == s.best.draws
         stalled := s.improvements > 0 && s.calls - s.quiet >= s.stall
-        if !ok && !stalled && below(s.candidate, s.best.draws):
+        if !ok && !stalled && below(&s.candidate, &s.best.draws):
             match cached(s):
                 .Some(r) =>
                     s.calls = s.calls + 1
@@ -470,8 +477,10 @@ fn next_candidate(s: *mut Shrinker, verdict: bool) -> bool:
 
 # Whether a candidate may beat the best: Hegel runs one longer than the
 # best unless its first keys alone are above it (shrinker/mod.rs:428).
-fn below(c: List[i64], best: List[i64]) -> bool:
-    !simpler(best, if c.len() > best.len(): c.slice(0, best.len()) else: c)
+fn below(c: &List[i64], best: &List[i64]) -> bool:
+    if c.len() <= best.len():
+        return !simpler(best, c)
+    !simpler(best, &c.slice(0, best.len()))
 
 # Hegel's scheduler (scheduling.rs:126-200). A round steps each pass in
 # order, again while its steps improve; a deterministic pass stops after
@@ -484,8 +493,8 @@ fn schedule(s: *mut Shrinker, verdict: bool) -> List[i64]?:
     let mut ok = verdict
     while true:
         # A probe at a distance rejected above the simplest tries below it.
-        other := s.w.alt
-        s.w.alt = []
+        other := replace(&mut s.w.alt, [])
+
         if other.len() > 0 && !ok:
             return .Some(other)
         match pass_step(s, if s.pre: 0 else: s.order[s.slot], ok):
@@ -509,7 +518,7 @@ fn schedule(s: *mut Shrinker, verdict: bool) -> List[i64]?:
                 if !s.any:
                     return .None
                 let mut order: List[usize] = []
-                for r in [-1, 0, 1]:
+                for r in [i64(-1), 0, 1]:
                     for x in 0..s.ranks.len():
                         if s.ranks[x] == r:
                             order.push(s.order[x])
@@ -656,7 +665,7 @@ fn record(q: Search, ok: bool) -> Search:
     r
 
 # The keys without `start..end`.
-fn cut(keys: List[i64], start: usize, end: usize) -> List[i64]:
+fn cut(keys: &List[i64], start: usize, end: usize) -> List[i64]:
     let mut c = keys.slice(0, start)
     c.extend(keys.slice(end, keys.len()))
     c
@@ -668,10 +677,10 @@ fn cut(keys: List[i64], start: usize, end: usize) -> List[i64]:
 fn remove_discarded(s: *mut Shrinker, ok: bool) -> List[i64]?:
     if s.w.phase == 2 && !ok:
         return .None
-    b := s.best.draws
+    b := &s.best.draws
     let mut c: List[i64] = []
     let mut at: usize = 0
-    for sp in s.best.spans:
+    for sp in &s.best.spans:
         if sp.end > sp.start && sp.discarded && sp.start >= at && sp.end <= b.len():
             c.extend(b.slice(at, sp.start))
             at = sp.end
@@ -700,12 +709,12 @@ fn delete_spans(s: *mut Shrinker, ok: bool) -> List[i64]?:
         if s.improvements != s.w.epoch:
             s.w.epoch = s.improvements
             s.w.list = []
-        b := s.best.draws
+        b := &s.best.draws
         n := b.len()
         sp := s.best.spans[s.w.i]
         let mut widened = n
         let mut after = false
-        for o in s.best.spans:
+        for o in &s.best.spans:
             if o.start >= sp.end && o.start < widened:
                 widened = o.start
             if o.end == sp.start && o.start < sp.start:
@@ -744,7 +753,7 @@ fn delete_spans(s: *mut Shrinker, ok: bool) -> List[i64]?:
                 at := f - (hi - lo)
                 if s.w.k == 2 || c[at] != 0:
                     let mut nudged = c
-                    nudged[at] = if s.w.k == 1: c[at] - 1 else: c[at] + 1
+                    nudged[at] = if s.w.k == 1: nudged[at] - 1 else: nudged[at] + 1
                     return .Some(nudged)
                 s.w.k = 2
             .None => s.w.k = 3
@@ -782,7 +791,8 @@ fn try_trivial_spans(s: *mut Shrinker, ok: bool) -> List[i64]?:
     s.w.phase = 1
     while s.w.i < s.best.spans.len():
         sp := s.best.spans[s.w.i]
-        let mut c = s.best.draws
+        # A candidate changes independently of its retained starting point.
+        let mut c = s.best.draws.clone()
         if sp.end <= c.len():
             let mut zeroed = false
             for at in sp.start..sp.end:
@@ -799,7 +809,7 @@ fn try_trivial_spans(s: *mut Shrinker, ok: bool) -> List[i64]?:
 fn pass_to_descendant(s: *mut Shrinker) -> List[i64]?:
     if s.w.phase == 0:
         s.w.phase = 1
-        spans := s.best.spans
+        spans := &s.best.spans
         let mut order: List[usize] = []
         for at in 0..spans.len():
             order.push(at)
@@ -816,7 +826,7 @@ fn pass_to_descendant(s: *mut Shrinker) -> List[i64]?:
     while s.w.i + 4 <= s.w.list.len():
         q := s.w.list.slice(s.w.i, s.w.i + 4)
         s.w.i = s.w.i + 4
-        b := s.best.draws
+        b := &s.best.draws
         if usize(q[1]) <= b.len():
             let mut c = b.slice(0, usize(q[0]))
             c.extend(b.slice(usize(q[2]), usize(q[3])))
@@ -835,7 +845,7 @@ fn pass_to_descendant(s: *mut Shrinker) -> List[i64]?:
 fn reorder_spans(s: *mut Shrinker, ok: bool) -> List[i64]?:
     if s.w.phase == 0:
         # cost: quadratic in the spans, which the draw limit bounds.
-        spans := s.best.spans
+        spans := &s.best.spans
         for at in 0..spans.len():
             let mut kids: List[i64] = []
             for o in 0..spans.len():
@@ -851,17 +861,18 @@ fn reorder_spans(s: *mut Shrinker, ok: bool) -> List[i64]?:
     while s.w.j < s.w.list.len():
         count := usize(s.w.list[s.w.j])
         if s.w.phase == 1:
-            s.w.base = s.best.draws
+            # Later probes must retain this baseline across improvements.
+            s.w.base = s.best.draws.clone()
             s.w.perm = []
             for x in 0..count:
                 s.w.perm.push(i64(x))
             s.w.phase = 5
             if usize(s.w.list[s.w.j + 2 * count]) <= s.w.base.len():
-                s.w.trial = ordered(s, s.w.perm, 0, count)
+                s.w.trial = ordered(s, 0, count)
                 s.w.phase = 3
                 if s.w.trial != s.w.perm:
                     s.w.phase = 2
-                    return .Some(arranged(s, s.w.trial))
+                    return .Some(arranged(s))
         else if s.w.phase == 2:
             s.w.phase = if ok: 5 else: 3
         if s.w.phase == 3:
@@ -871,26 +882,28 @@ fn reorder_spans(s: *mut Shrinker, ok: bool) -> List[i64]?:
             s.w.phase = 4
         if s.w.phase == 4:
             if s.w.k == 1 && ok:
-                s.w.kept = s.w.trial
+                s.w.kept = replace(&mut s.w.trial, [])
             if s.w.k == 1:
                 s.w.search = record(s.w.search, ok)
             s.w.k = 0
             match probe(s.w.search):
                 .Some(size) =>
                     end := s.w.i + usize(size)
-                    let mut region = s.w.perm
-                    if end <= count:
-                        region = ordered(s, s.w.perm, s.w.i, end)
-                    if end > count || region == s.w.perm:
-                        s.w.search = record(s.w.search, end <= count)
+                    if end > count:
+                        s.w.search = record(s.w.search, false)
+                        continue
+                    region := ordered(s, s.w.i, end)
+
+                    if region == s.w.perm:
+                        s.w.search = record(s.w.search, true)
                         continue
                     s.w.trial = region
                     s.w.k = 1
-                    return .Some(arranged(s, region))
+                    return .Some(arranged(s))
                 .None =>
                     if s.w.kept.len() > 0:
-                        s.w.perm = s.w.kept
-                        s.w.kept = []
+                        s.w.perm = replace(&mut s.w.kept, [])
+
                     s.w.i = s.w.i + (if s.w.search.lo > 1: usize(s.w.search.lo) else: 1)
                     s.w.search = finding()
                     if s.w.i + 1 < count:
@@ -906,24 +919,25 @@ fn child(s: *mut Shrinker, at: i64) -> List[i64]:
     s.w.base.slice(usize(s.w.list[e]), usize(s.w.list[e + 1]))
 
 # `perm` with `from..to` sorted by its children's keys, stably.
-fn ordered(s: *mut Shrinker, perm: List[i64], from: usize, to: usize) -> List[i64]:
-    let mut out = perm
+fn ordered(s: *mut Shrinker, from: usize, to: usize) -> List[i64]:
+    # Sort the trial independently of the currently accepted ordering.
+    let mut out = s.w.perm.clone()
     for x in (from + 1)..to:
         let mut y = x
-        while y > from && simpler(child(s, out[y]), child(s, out[y - 1])):
+        while y > from && simpler(&child(s, out[y]), &child(s, out[y - 1])):
             out.swap(y, y - 1)
             y = y - 1
     out
 
 # `base` with the group's children in the order `perm`.
-fn arranged(s: *mut Shrinker, perm: List[i64]) -> List[i64]:
+fn arranged(s: *mut Shrinker) -> List[i64]:
     count := usize(s.w.list[s.w.j])
     let mut c: List[i64] = []
     let mut at: usize = 0
     for x in 0..count:
         e := s.w.j + 1 + 2 * x
         c.extend(s.w.base.slice(at, usize(s.w.list[e])))
-        c.extend(child(s, perm[x]))
+        c.extend(child(s, s.w.trial[x]))
         at = usize(s.w.list[e + 1])
     c.extend(s.w.base.slice(at, s.w.base.len()))
     c
@@ -973,10 +987,12 @@ fn key_at(s: *mut Shrinker, at: usize, d: u64, up: bool) -> i64:
 fn at_distance(s: *mut Shrinker, at: usize, d: u64) -> List[i64]?:
     if !integer(s, at) || d > 0x7fffffffffffffff:
         return .None
-    let mut c = s.best.draws
+    # A candidate changes independently of its retained starting point.
+    let mut c = s.best.draws.clone()
     c[at] = key_at(s, at, d, true)
     if s.best.kinds[at] == 257 && d > 0:
-        let mut other = c
+        # Keep the opposite sign available for the next probe.
+        let mut other = c.clone()
         other[at] = key_at(s, at, d, false)
         s.w.alt = other
     .Some(c)
@@ -1008,7 +1024,8 @@ fn delete_chunks(s: *mut Shrinker, ok: bool) -> List[i64]?:
         s.w.k = 8
         s.w.i = if n > 9: n - 9 else: 0
     else if s.w.phase == 2 && !ok && s.w.i > 0 && s.w.base[s.w.i - 1] != 0:
-        let mut c = s.w.base
+        # A candidate changes independently of its retained starting point.
+        let mut c = s.w.base.clone()
         c[s.w.i - 1] = lower(s.best.kinds[s.w.i - 1], c[s.w.i - 1])
         s.w.phase = 3
         return .Some(c)
@@ -1023,9 +1040,10 @@ fn delete_chunks(s: *mut Shrinker, ok: bool) -> List[i64]?:
         s.w.i = if n > s.w.k + 1: n - s.w.k - 1 else: 0
     if s.w.k == 0:
         return .None
-    s.w.base = cut(s.best.draws, s.w.i, min(s.w.i + s.w.k, n))
+    s.w.base = cut(&s.best.draws, s.w.i, min(s.w.i + s.w.k, n))
     s.w.phase = 2
-    .Some(s.w.base)
+    # The next probe uses the same deletion as its starting point.
+    .Some(s.w.base.clone())
 
 # Hegel's `zero_choices` (integers.rs:121): sets blocks of keys to 0, the
 # whole sequence first, then halves.
@@ -1034,7 +1052,8 @@ fn zero_choices(s: *mut Shrinker) -> List[i64]?:
         s.w.phase = 1
         s.w.k = s.best.draws.len()
     while s.w.k > 0:
-        let mut c = s.best.draws
+        # A candidate changes independently of its retained starting point.
+        let mut c = s.best.draws.clone()
         if s.w.i + s.w.k > c.len():
             s.w.k = s.w.k / 2
             s.w.i = 0
@@ -1068,7 +1087,8 @@ fn minimize_individual_choices(s: *mut Shrinker, ok: bool) -> List[i64]?:
             match searched(s, ok):
                 .Some(key) =>
                     if s.w.i < s.best.draws.len():
-                        let mut c = s.best.draws
+                        # A candidate changes independently of its retained starting point.
+                        let mut c = s.best.draws.clone()
                         c[s.w.i] = i64(key)
                         s.w.k = 1
                         return .Some(c)
@@ -1079,7 +1099,8 @@ fn minimize_individual_choices(s: *mut Shrinker, ok: bool) -> List[i64]?:
                         s.w.i = s.w.i + 1
                         s.w.phase = 0
                         continue
-                    let mut c = s.best.draws
+                    # A candidate changes independently of its retained starting point.
+                    let mut c = s.best.draws.clone()
                     c[s.w.i] = lower(s.best.kinds[s.w.i], c[s.w.i])
                     s.w.j = c.len()
                     s.w.phase = 2
@@ -1091,9 +1112,10 @@ fn minimize_individual_choices(s: *mut Shrinker, ok: bool) -> List[i64]?:
                 .Some(r) =>
                     at := s.w.i - 1
                     if r.draws.len() < s.w.j && r.draws.len() > at + 1:
-                        s.w.base = r.draws
+                        # Later probes must retain this baseline across improvements.
+                        s.w.base = r.draws.clone()
                         s.w.list = []
-                        for sp in r.spans:
+                        for sp in &r.spans:
                             if sp.start > at && sp.end <= r.draws.len() && sp.end > sp.start:
                                 s.w.list.push(i64(sp.start))
                                 s.w.list.push(i64(sp.end))
@@ -1108,7 +1130,7 @@ fn minimize_individual_choices(s: *mut Shrinker, ok: bool) -> List[i64]?:
                 s.w.phase = 0
                 continue
             s.w.j = s.w.j + 2
-            return .Some(cut(s.w.base, usize(s.w.list[s.w.j - 2]), usize(s.w.list[s.w.j - 1])))
+            return .Some(cut(&s.w.base, usize(s.w.list[s.w.j - 2]), usize(s.w.list[s.w.j - 1])))
     .None
 
 # Hegel's `binary_search_integer_towards_zero` (integers.rs:187), per
@@ -1240,7 +1262,8 @@ fn binary_search_integer_towards_zero(s: *mut Shrinker, ok: bool) -> List[i64]?:
 # holds each group's count and positions; `j` is the group.
 fn shrink_duplicates(s: *mut Shrinker, ok: bool) -> List[i64]?:
     if s.w.phase == 0:
-        b := s.best.draws
+        best := s.best
+        b := &best.draws
         let mut groups: Map[i64, List[i64]] = {}
         let mut firsts: List[i64] = []
         for at in 0..b.len():
@@ -1250,7 +1273,7 @@ fn shrink_duplicates(s: *mut Shrinker, ok: bool) -> List[i64]?:
                     firsts.push(key)
                 groups.get_or_insert(key, []).push(i64(at))
         for key in firsts:
-            members := groups[key]
+            members := groups.remove(key).expect("group recorded above")
             if members.len() > 1:
                 s.w.list.push(i64(members.len()))
                 s.w.list.extend(members)
@@ -1287,7 +1310,8 @@ fn shrink_duplicates(s: *mut Shrinker, ok: bool) -> List[i64]?:
                     s.w.search = finding()
         match value:
             .Some(d) =>
-                let mut c = s.best.draws
+                # A candidate changes independently of its retained starting point.
+                let mut c = s.best.draws.clone()
                 let mut moved = 0
                 for x in 0..count:
                     at := usize(s.w.list[s.w.j + 1 + x])
@@ -1393,7 +1417,8 @@ fn moved(s: *mut Shrinker, x: u64) -> List[i64]?:
     signed := s.best.kinds[b] == 257
     if signed && d > 0x7fffffffffffffff || !signed && !up && d > 0:
         return .None
-    let mut c = s.best.draws
+    # A candidate changes independently of its retained starting point.
+    let mut c = s.best.draws.clone()
     c[a] = key_at(s, a, x, up_a)
     c[b] = key_at(s, b, d, up)
     # Hegel's `replace` range-checks each value (shrinker/mod.rs:609).
@@ -1431,7 +1456,8 @@ fn lower_integers_together(s: *mut Shrinker, ok: bool) -> List[i64]?:
         match searched(s, verdict):
             .Some(n) =>
                 if n <= s.w.d && n <= s.w.e && b < s.best.draws.len() && integer(s, b):
-                    let mut c = s.best.draws
+                    # A candidate changes independently of its retained starting point.
+                    let mut c = s.best.draws.clone()
                     c[a] = key_at(s, a, s.w.d - n, above(s, a))
                     c[b] = key_at(s, b, s.w.e - n, above(s, b))
                     s.w.k = 1
@@ -1451,7 +1477,7 @@ fn lower_integers_together(s: *mut Shrinker, ok: bool) -> List[i64]?:
 fn sort_values(s: *mut Shrinker, ok: bool) -> List[i64]?:
     while s.w.j < 2:
         let kind: i64 = if s.w.j == 0: 257 else: 1
-        b := s.best.draws
+        b := &s.best.draws
         if s.w.phase == 0:
             s.w.list = []
             let mut keys: List[u64] = []
@@ -1462,12 +1488,13 @@ fn sort_values(s: *mut Shrinker, ok: bool) -> List[i64]?:
             s.w.phase = 3
             s.w.i = 1
             s.w.k = 1
-            let mut sorted = keys
-            sorted.sort()
-            if sorted != keys:
-                let mut c = b
+            if !keys.is_sorted():
+                keys.sort()
+
+                # A candidate changes independently of its retained starting point.
+                let mut c = b.clone()
                 for x in 0..keys.len():
-                    c[usize(s.w.list[x])] = i64(sorted[x])
+                    c[usize(s.w.list[x])] = i64(keys[x])
                 s.w.phase = 2
                 return .Some(c)
         else if s.w.phase == 2:
@@ -1492,7 +1519,8 @@ fn sort_values(s: *mut Shrinker, ok: bool) -> List[i64]?:
                     s.w.i = s.w.i + 1
                     s.w.k = s.w.i
                 else:
-                    let mut c = b
+                    # A candidate changes independently of its retained starting point.
+                    let mut c = b.clone()
                     c.swap(prev, at)
                     s.w.phase = 4
                     return .Some(c)
@@ -1504,12 +1532,12 @@ fn sort_values(s: *mut Shrinker, ok: bool) -> List[i64]?:
 # The 64-bit FNV-1a digest of keys, eight bytes each, little-endian: the
 # cache's key (exec_cache.rs:46 digests with FNV-1a too). A collision can
 # only skip a candidate's run, never report a failure no run showed.
-fn digest(keys: List[i64]) -> u64:
+fn digest(keys: &List[i64]) -> u64:
     let mut h: u64 = 0xcbf29ce484222325
     for k in keys:
         let mut b: u64 = 0
         while b < 64:
-            h = (h ^ ((u64(k) >> b) & 255)).wrapping_mul(0x100000001b3)
+            h = (h ^ ((u64(*k) >> b) & 255)).wrapping_mul(0x100000001b3)
             b = b + 8
     h
 
@@ -1527,7 +1555,7 @@ fn note(cache: &mut Map[u64, Run], key: u64, r: Run) -> void:
 # and the session is not strict: a failure there may owe itself to the
 # runs before it, so the candidate runs again, after a failure, fresh.
 fn cached(s: *mut Shrinker) -> Run?:
-    key := digest(s.candidate)
+    key := digest(&s.candidate)
     let found: Run? = match s.asked.get(key):
         .Some(r) => .Some(r)
         .None => s.traces.get(key)
@@ -1568,7 +1596,8 @@ fn stopped(p: *mut Prop, s: *mut Shrinker) -> PropertyReport?:
     .Some(report)
 
 fn guided(s: *mut Shrinker) -> CaseRequest:
-    CaseRequest { example: .None, seed: s.seed, size: s.size, replay: s.candidate, mode: 1 }
+    # The host owns the replay while the shrinker keeps the candidate for comparison.
+    CaseRequest { example: .None, seed: s.seed, size: s.size, replay: s.candidate.clone(), mode: 1 }
 
 # The validation of the improvement under validation came to `r`.
 fn validated(p: *mut Prop, s: *mut Shrinker, r: Run) -> EngineStep:
@@ -1582,12 +1611,11 @@ fn validated(p: *mut Prop, s: *mut Shrinker, r: Run) -> EngineStep:
 
 # An exact replay of a run's nodes (`std-testing.replay.uses`).
 fn exact(r: Run) -> CaseRequest:
-    let mut request = r.request.unwrap_or(
-        CaseRequest { example: .None, seed: 0, size: 0, replay: [], mode: 0 },
-    )
-    request.replay = r.nodes
-    request.mode = 2
-    request
+    # A validation request owns its replay while the retained run keeps its nodes.
+    replay := r.nodes.clone()
+    match &r.request:
+        .Some(q) => CaseRequest { example: q.example, seed: q.seed, size: q.size, replay, mode: 2 }
+        .None => CaseRequest { example: .None, seed: 0, size: 0, replay, mode: 2 }
 
 # Keeps the run that just ended; its number among the kept runs.
 fn keep(p: *mut Prop) -> usize:
@@ -1737,6 +1765,7 @@ fn advance(input: EngineInput) -> EngineStep:
             let saved: List[i64]?? = match spec.saved:
                 .Some(text) => .Some(saved_nodes(text))
                 .None => .None
+            let notice: string? = if saved == .Some(.None): .Some(unsupported()) else: .None
             let p: *mut Prop = box(
                 Prop {
                     cases: spec.cases,
@@ -1750,7 +1779,7 @@ fn advance(input: EngineInput) -> EngineStep:
                     overruns: 0,
                     generation_overruns: 0,
                     saved: saved.unwrap_or(.None),
-                    notice: if saved == .Some(.None): .Some(unsupported()) else: .None,
+                    notice: notice,
                     expect_panic: spec.expect_panic,
                     classes: spec.classes,
                     strict: spec.strict,
@@ -1762,7 +1791,7 @@ fn advance(input: EngineInput) -> EngineStep:
                     replayed: 0,
                     note: "",
                     replays: 0,
-                }
+                },
             )
             prop = .Some(p)
             next(p)
@@ -1850,10 +1879,9 @@ fn next(p: *mut Prop) -> EngineStep:
             false,
             .None,
         )
-    match p.saved:
+    match replace(&mut p.saved, .None):
         .Some(nodes) =>
             p.seed = seed + 1
-            p.saved = .None
             return run(
                 p,
                 CaseRequest { example: .None, seed: seed, size: p.size, replay: nodes, mode: 2 },
@@ -1918,7 +1946,7 @@ fn reproduced(p: *mut Prop, r: Run) -> EngineStep:
 fn begin(p: *mut Prop, at: usize) -> EngineStep:
     t := p.runs[at]
     expected := p.expect_panic.is_some() && p.expect_panic == t.origin.category
-    request := match t.request:
+    request := match &t.request:
         .Some(q) => q
         .None => return report(p, failure(p, at, .None))
     if request.example.is_some() || !t.available || expected:
@@ -2268,7 +2296,7 @@ tests:
         let p = current()
         let mut r = failing([])
         r.frames = [(0 << 32) | 1, (1 << 32) | 2, (2 << 32) | 3]
-        o := origin(p, r)
+        o := origin(p, &r)
         assert_equal(o.site, (1 << 32) | 2)
         assert_equal(o.caller, (2 << 32) | 3)
         r.frames = [(2 << 32) | 3, (1 << 32) | 2]

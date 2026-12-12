@@ -518,7 +518,7 @@ impl['a, S < ?Copy] Source[S] for CloneSource[S, 'a]:
     fn next(&mut self, members: Members[S]) -> Result[Key[S]?, never]:
         if self.at >= members.infos.len():
             return .Ok(.None)
-        info := members.infos[self.at]
+        info := &members.infos[self.at]
         self.at = self.at + 1
         .Ok(members.at(info.position))
 

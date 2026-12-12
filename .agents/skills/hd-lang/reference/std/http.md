@@ -1468,7 +1468,7 @@ A provider that starts with `limits` instead of the host's defaults.
 ## `RequestInfo`
 
 ```hd
-pub trait RequestInfo:
+pub trait RequestInfo < ?Copy:
     fn client_address(&self) -> string?
     fn deadline(&self) -> Instant
     fn wait_until(&mut self, work: Suspend[void]) -> void

@@ -41,7 +41,7 @@ pub enum CrossError:
 
 ## Carries call frames to one home.
 ## See [module.remote.items](../../spec/lang/10-modules.md#r-module.remote.items).
-pub trait Transport:
+pub trait Transport < ?Copy:
     ## Sends one call frame and returns the encoded reply.
     fn call!(&mut self, frame: List[u8]) -> Result[List[u8], CrossError]
 
@@ -129,7 +129,8 @@ struct HttpTransport:
 
 impl Transport for HttpTransport:
     fn call!(&mut self, frame: List[u8]) -> Result[List[u8], CrossError]:
-        response := match self.http.send!(&Request::post(self.url).set_bytes(frame), 0):
+        # Each request owns its URL while the transport retains the endpoint.
+        response := match self.http.send!(&Request::post(self.url.clone()).set_bytes(frame), 0):
             .Ok(response) => response
             .Err(error) => return .Err(http_cross(error))
         if response.status == .Forbidden:
@@ -841,7 +842,8 @@ fn wire_take_string(input: &mut WireIn) -> string?:
 
 fn wire_put_bytes(value: &List[u8], out: &mut WireOut) -> void:
     out.leb(u64(value.len()))
-    out.bytes.extend(*value)
+    for byte in value:
+        out.bytes.push(*byte)
 
 fn wire_take_bytes(input: &mut WireIn) -> List[u8]?:
     n := input.count(1)?
@@ -851,7 +853,7 @@ fn wire_put_list[T](value: &List[T], out: &mut WireOut) -> void:
     out.leb(u64(value.len()))
     put := wire_put::[T]()
     for item in value:
-        put(&item, out)
+        put(item, out)
 
 # An element takes at least no bytes, so the count bounds only the
 # reservation, by the bytes left.
@@ -872,7 +874,7 @@ fn wire_put_map[K < Eq & Hash, V](value: &Map[K, V], out: &mut WireOut) -> void:
     put_key := wire_put::[K]()
     put_value := wire_put::[V]()
     for (key, item) in value:
-        put_key(key, out)
+        put_key(&key, out)
         put_value(item, out)
 
 fn wire_take_map[K < Eq & Hash, V](input: &mut WireIn) -> Map[K, V]?:

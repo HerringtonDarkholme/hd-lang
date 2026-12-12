@@ -33,7 +33,7 @@ impl BlockState for Sha1State:
     fn little_endian() -> bool:
         false
 
-    fn compress(self, bytes: List[u8], at: usize) -> Sha1State:
+    fn compress(self, bytes: &List[u8], at: usize) -> Sha1State:
         Sha1State { words: compress(self.words, bytes, at) }
 
     fn digest(self) -> List[u8]:
@@ -61,12 +61,12 @@ impl Sha1:
     ## Adds `bytes` to the message and returns the hasher, so calls chain.
     ## See [std-crypto.sha1.hasher](../../../spec/std/crypto.md#r-std-crypto.sha1.hasher).
     pub fn update(*mut self, bytes: List[u8]) -> *mut Sha1:
-        self.core.absorb(bytes)
+        self.core.absorb(&bytes)
         self
 
     ## Returns the digest of every byte added so far. The hasher is unchanged, so it can take more bytes.
     ## See [std-crypto.sha1.hasher](../../../spec/std/crypto.md#r-std-crypto.sha1.hasher).
-    pub fn finish(self) -> Digest:
+    pub fn finish(&self) -> Digest:
         self.core.finish()
 
 # Go's `hash.Hash` is an `io.Writer`: so a hasher is a sink, and
@@ -74,7 +74,7 @@ impl Sha1:
 # never waits and never fails; it is `update`.
 impl Write for Sha1:
     fn write!(&mut self, bytes: List[u8]) -> Result[void, IoError]:
-        self.core.absorb(bytes)
+        self.core.absorb(&bytes)
         .Ok(())
 
 # One round (FIPS 180-4, section 6.1.2): the five words shift by one,
@@ -111,7 +111,7 @@ fn majority(s: State, w: u32) -> State:
 # crypto/sha1/sha1block.go blockGeneric: a sixteen-word schedule that
 # each round from 16 on rewrites in place, kept as locals, and each
 # round's word named in its call (FIPS 180-4, section 6.1.2).
-fn compress(state: State, bytes: List[u8], at: usize) -> State:
+fn compress(state: State, bytes: &List[u8], at: usize) -> State:
     let w0 = word(bytes, at + 0)
     let w1 = word(bytes, at + 4)
     let w2 = word(bytes, at + 8)
