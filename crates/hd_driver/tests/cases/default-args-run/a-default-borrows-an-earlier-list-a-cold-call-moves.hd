@@ -1,6 +1,6 @@
 # @dump: tests counts
 # @build: dev | checked | release | release checked
-# fn.default.scope: as a plain call, a suspending call that omits a
+# fn.default.earlier-borrows: as a plain call, a suspending call that omits a
 # default moves a `List` argument into its frame, here a list literal,
 # as `it_each`'s rows are; the default borrows it.
 use std.testing.{assert_equal, it_each}

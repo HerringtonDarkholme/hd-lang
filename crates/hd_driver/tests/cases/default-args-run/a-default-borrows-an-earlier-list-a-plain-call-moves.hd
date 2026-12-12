@@ -1,6 +1,6 @@
 # @dump: tests counts
 # @build: dev | checked | release | release checked
-# fn.default.scope: a default borrows the earlier arguments, so a call
+# fn.default.earlier-borrows: a default borrows the earlier arguments, so a call
 # that omits one still moves a `List` argument into its callee: no copy
 # of the list, and the default body drops none of it.
 use std.testing.assert_equal

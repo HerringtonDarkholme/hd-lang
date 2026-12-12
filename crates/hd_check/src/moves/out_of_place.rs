@@ -84,7 +84,7 @@ enum From {
     /// A guard's twin of its arm's binding (`flow.match.guard.borrow`).
     Guard,
     /// An earlier parameter in a default expression, which its call lends
-    /// (`fn.default.scope`).
+    /// (`fn.default.earlier-borrows`).
     Earlier,
 }
 

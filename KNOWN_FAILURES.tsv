@@ -1,6 +1,1 @@
 path	issue	engine	reason
-lang/references/element-references/a-mut-element-argument-beside-a-read-of-another-element-conflicts.hd	#3059		needs the exclusivity fix that holds an element or loop borrow until its use (switch-8)
-lang/references/element-references/a-push-on-a-list-element-reading-its-list-conflicts.hd	#3059		needs the exclusivity fix that holds an element or loop borrow until its use (switch-8)
-lang/references/element-references/a-store-in-a-shared-loop-with-no-binding-conflicts.hd	#3059		needs the exclusivity fix that holds an element or loop borrow until its use (switch-8)
-lang/control-flow/for-loops/changing-a-map-in-a-borrowing-loop-conflicts.hd	#3059		needs the exclusivity fix that holds an element or loop borrow until its use (switch-8)
-lang/control-flow/for-loops/removing-from-a-list-in-a-borrowing-loop-conflicts.hd	#3059		needs the exclusivity fix that holds an element or loop borrow until its use (switch-8)
