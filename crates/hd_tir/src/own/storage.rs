@@ -315,10 +315,21 @@ pub(crate) fn run(b: &mut Body, topo: &Topology, cx: &dyn OwnCx, framed: bool) {
     let recursive = RecursiveBindings::new(b);
     let mut uses = vec![Vec::new(); n];
     let mut copies = hd_base::HashSet::default();
+    // Where a shared local needs its cell: in a sub-body whose own
+    // closures share it, one that receives it shared, and one that takes
+    // a reference of it. A sub-body that holds it by value (a crossing
+    // closure's capture) needs a cell of its own only when its closures
+    // share it, as a parameter a closure shares does; one that only passes
+    // it on by value to a crossing needs none.
+    let mut made_shared = hd_base::HashSet::default();
+    let mut needs_cell = hd_base::HashSet::default();
     super::flow::charge(n + b.sub_root.len());
     let (refs, shared) = census(b, cx, &recursive, &topo.sub, |i| {
         super::flow::charge(1);
         let sub = topo.sub[i];
+        if let Some(l) = root_of(b, cx, i) {
+            needs_cell.insert((sub, l));
+        }
         let (a, w) = b.tags[i].operands();
         for (kind, word) in [(a, b.data[i][0]), (w, b.data[i][1])] {
             if kind == Op::Place
@@ -333,7 +344,10 @@ pub(crate) fn run(b: &mut Body, topo: &Topology, cx: &dyn OwnCx, framed: bool) {
             for (l, shared) in captures(b, i, &recursive) {
                 super::flow::charge(1);
                 uses[l.idx()].extend([sub, child]);
-                if !shared {
+                if shared {
+                    made_shared.insert((sub, l.idx()));
+                    needs_cell.extend([(sub, l.idx()), (child, l.idx())]);
+                } else {
                     copies.insert((child, l.idx()));
                 }
             }
@@ -341,7 +355,9 @@ pub(crate) fn run(b: &mut Body, topo: &Topology, cx: &dyn OwnCx, framed: bool) {
     });
     for &(sub, capture) in &b.inlined.shared {
         super::flow::charge(1);
-        uses[b.cap_local[capture as usize].idx()].push(sub.raw());
+        let l = b.cap_local[capture as usize].idx();
+        uses[l].push(sub.raw());
+        needs_cell.insert((sub.raw(), l));
     }
     let roots: Vec<bool> = refs.iter().map(|&r| r > 0).collect();
     let mut rows = vec![Vec::new(); b.sub_root.len()];
@@ -367,7 +383,11 @@ pub(crate) fn run(b: &mut Body, topo: &Topology, cx: &dyn OwnCx, framed: bool) {
             for sub in subs {
                 super::flow::charge(1);
                 let s = sub as usize;
-                if s >= rows.len() || seen[s] == u32_of(l) || copies.contains(&(sub, l)) {
+                if s >= rows.len()
+                    || seen[s] == u32_of(l)
+                    || (copies.contains(&(sub, l)) && !made_shared.contains(&(sub, l)))
+                    || (shared[l] && !needs_cell.contains(&(sub, l)))
+                {
                     continue;
                 }
                 seen[s] = u32_of(l);
@@ -417,9 +437,11 @@ pub fn declarations(b: &Body, subs: &[u32]) -> Vec<u32> {
 /// an early return before it (`swiftc -emit-silgen`): in the innermost
 /// block holding its local's declaration and every use, right before the
 /// first statement of that block holding one, and a parameter's at its
-/// sub-body's root. A capture's cell arrives in the environment and gets
-/// none. `box_word::ZERO` is set when a return, break, continue or await
-/// may run between the box and the declaration, or a conditional block
+/// sub-body's root. A shared capture's cell arrives in the environment
+/// and gets none; a capture held by value whose sub-body's own closures
+/// share it gets its box at that sub-body's root, as a parameter does.
+/// `box_word::ZERO` is set when a return, break, continue or await may
+/// run between the box and the declaration, or a conditional block
 /// between them can be skipped. Unconditional
 /// scope/provider/reference wrappers do not require clearing. One [`Nest`]
 /// and preorder prefixes give O(N + rows) work,
@@ -429,6 +451,15 @@ pub(crate) fn boxes(b: &Body, topo: &Topology, edits: &mut splice::Tables) {
         return;
     }
     let decl = declarations(b, &topo.sub);
+    let recursive = RecursiveBindings::new(b);
+    let mut by_value = hd_base::HashSet::default();
+    for i in (0..b.len()).filter(|&i| b.tags[i] == Tag::Closure) {
+        for (l, shared) in captures(b, i, &recursive) {
+            if !shared {
+                by_value.insert((b.data[i][0] as usize, l.idx()));
+            }
+        }
+    }
     let mut param_sub = vec![0; b.local_ty.len()];
     for s in 1..b.sub_params.len() {
         for &l in b.sub_param_locals(s) {
@@ -517,6 +548,8 @@ pub(crate) fn boxes(b: &Body, topo: &Topology, edits: &mut splice::Tables) {
             if param_sub[li] != s {
                 continue;
             }
+            (b.sub_root[s], 0, word)
+        } else if s != 0 && by_value.contains(&(s, li)) {
             (b.sub_root[s], 0, word)
         } else {
             let d = decl[li];
