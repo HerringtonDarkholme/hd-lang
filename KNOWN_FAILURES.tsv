@@ -90,8 +90,6 @@ lang/types/map-key-types/small-map-lookups-preserve-deleted-and-shared-entries.h
 lang/types/numeric-conversions/a-cast-of-a-map-loop-value-names-the-reference-argument.hd	#3081	wasmtime@dev	#3059 migration: no-diagnostic
 lang/types/numeric-conversions/integer-add-overflow.hd	#3081		#3059 migration: const-evaluation-failed
 lang/types/transparent-aliases-and-newtypes/newtype-map-key-without-hash.hd	#3081	wasmtime@dev	#3059 migration: unsatisfied-trait-bound
-lang/types/value-types/copy-out-the-copy-keeps-its-own-value-after-the-store.hd	#3076	node@dev	#3059 migration: move-out-of-place
-lang/types/value-types/copy-out-the-copy-keeps-its-own-value-after-the-store.hd	#3076	node@optimized	#3059 migration: move-out-of-place
 lang/types/value-types/count-elision-borrows.hd	#3076	wasmtime@dev	#3059 migration: use-of-moved-value
 std/archive/tar/builder-round-trips.hd	#3076		#3059 migration: use-of-moved-value
 std/archive/tar/fifo-metadata-only.hd	#3076		#3059 migration: use-of-moved-value
@@ -106,24 +104,12 @@ std/cli/typed-records/cli-derived-records.hd	#3081	node@optimized+checked	#3059 
 std/cli/typed-records/cli-derived-subcommands.hd	#3081		#3059 migration: runtime-exit
 std/cli/typed-records/cli-positional-fact.hd	#3076	wasmtime@dev	#3059 migration: use-of-moved-value
 std/cmp/derived-ordering/readonly-comparison-parameter-lifetimes.hd	#3076		#3059 migration: use-of-moved-value
-std/collections/list-access-and-building/list-access-building.hd	#3081	node@dev	#3059 migration: unsatisfied-trait-bound
-std/collections/list-access-and-building/list-access-building.hd	#3081	node@optimized	#3059 migration: unsatisfied-trait-bound
-std/collections/list-access-and-building/std-list-extend-counted.hd	#3076	node@dev	#3059 migration: use-of-moved-value
-std/collections/list-access-and-building/std-list-extend-counted.hd	#3076	node@optimized	#3059 migration: use-of-moved-value
-std/collections/list-helpers/dedup-in-place.hd	#3076	node@dev	#3059 migration: use-of-moved-value
-std/collections/list-helpers/dedup-in-place.hd	#3076	node@optimized	#3059 migration: use-of-moved-value
-std/collections/list-helpers/generic-fn-mut-callbacks.hd	#3076		#3059 migration: move-out-of-place
-std/collections/list-helpers/list-partition-search.hd	#3081	node@dev	#3059 migration: type-mismatch
-std/collections/list-helpers/list-partition-search.hd	#3081	node@optimized	#3059 migration: type-mismatch
 std/collections/list-helpers/list-sorted-by-key.hd	#3081	node@optimized	#3059 migration: internal-error
 std/collections/list-helpers/sorts-preserve-cow-and-counted-records.hd	#3076		#3059 migration: use-of-moved-value
-std/collections/list-helpers/stable-sort-merges-noncopyable-records.hd	#3081		#3059 migration: unknown-method
 std/collections/list-methods/list-fill.hd	#3081		List.fill still requires Copy elements; nested List[string] is !Copy
-std/collections/list-methods/list-shrink-to-fit.hd	#3076		#3059 migration: use-of-moved-value
 std/collections/list-methods/list-slice-mutable.hd	#3081	node@optimized	#3059 migration: internal-error
 std/collections/list-methods/slicing-full-run.hd	#3081	node@optimized	#3059 migration: internal-error
 std/collections/list-methods/slicing-run.hd	#3081	node@optimized	#3059 migration: internal-error
-std/collections/list-parity/callbacks.hd	#3076		#3059 migration: use-of-moved-value
 std/collections/list-parity/chunks-exact.hd	#3076		#3059 migration: conflicting-access
 std/collections/map-insertion-and-clearing/map-insert-clear.hd	#3081	node@dev	#3059 migration: type-mismatch
 std/collections/map-insertion-and-clearing/map-insert-clear.hd	#3081	node@optimized	#3059 migration: type-mismatch
@@ -192,8 +178,6 @@ std/json/writing/json-rest-collisions.hd	#3081	node@dev	#3059 migration: unsatis
 std/json/writing/json-rest-collisions.hd	#3081	node@optimized	#3059 migration: unsatisfied-trait-bound
 std/json/writing/json-write-errors.hd	#3081		#3059 migration: unsatisfied-trait-bound
 std/net/local-address/net-local-address.hd	#3076		#3059 migration: move-out-of-place
-std/net/net-trait/net-connect-deadline.hd	#3076		#3059 migration: move-out-of-place
-std/net/socket-handles/net-handle-ref-shared.hd	#3076		#3059 migration: use-of-moved-value
 std/option/borrowed-payloads/map-loop-view-entry-references.hd	#3081	node@dev	#3059 migration: not-writable
 std/option/borrowed-payloads/map-loop-view-entry-references.hd	#3081	node@optimized	#3059 migration: not-writable
 std/option/optional-methods/map-get-unwrap-or.hd	#3076	node@dev	#3059 migration: use-of-moved-value
@@ -273,3 +257,4 @@ std/task/result-timeouts/task-with-timeout.hd	#3076		SelectiveRetry Layer still 
 lang/requirements/cancellation/abandon-kills-waiting-dispose.hd	#3081	node	Cancellation runtime exit after using explicit shared log
 lang/modules/prelude/dbg-without-requirement.hd	#3081		Collect copies List[usize] in std/format/dbg_layout
 lang/expressions/expression-categories/a-compound-element-store-whose-right-side-reads-the-same-list.hd	#3081		Nested compound RHS list reads are rejected as conflicting-access
+std/collections/list-methods/list-shrink-to-fit.hd	#3081	node	Runtime failure after explicit buffer snapshots and borrowed assertions
