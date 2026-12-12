@@ -17,13 +17,15 @@ fn work!(gauge: *mut Gauge, item: usize) -> usize $ Clock:
     item
 
 fn batch!(gauge: *mut Gauge, items: List[usize]) -> List[usize] $ Clock:
-    map_join!(items, items.len(), fn!(item: usize) -> usize $ Clock: work!(gauge, item))
+    limit := items.len()
+    map_join!(items, limit, fn!(item: usize) -> usize $ Clock: work!(gauge, item))
 
 pub fn main!() -> void $ Console + Clock:
     let mut items: List[usize] = []
     for item in 0..2000:
         items.push(item)
-    values := map_join!(items, items.len(), fn!(item: usize) -> usize: item + 1)
+    count := items.len()
+    values := map_join!(items.clone(), count, fn!(item: usize) -> usize: item + 1)
     assert_equal(values.len(), 2000, reason="one value per item")
     for item in 0..2000:
         assert_equal(values[item], item + 1, reason="results keep input order")
