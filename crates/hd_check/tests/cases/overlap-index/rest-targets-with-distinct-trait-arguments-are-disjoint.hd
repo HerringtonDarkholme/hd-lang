@@ -1,6 +1,6 @@
 # @dump: diagnostics tir
 # expected: a rest-tuple target's unknown head is indexed by its distinct trait arguments.
-trait Pick[A]:
+trait Pick[A] < ?Copy:
     fn pick(self, value: A) -> i32
 
 impl[T] Pick[i32] for (i32, List[T]...):

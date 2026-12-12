@@ -1998,9 +1998,8 @@ impl<'a> ItemCheck<'_, 'a> {
                     let shown = self.show(field);
                     message.push_str(&crate::marker_part::note(
                         &cx.names,
-                        self.pool(),
                         tref.trait_,
-                        (&name, field),
+                        &name,
                         &shown,
                     ));
                     break;

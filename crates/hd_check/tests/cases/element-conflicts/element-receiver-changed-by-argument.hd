@@ -1,8 +1,9 @@
 # @dump: diagnostics
-# A built-in `push` or `remove` whose receiver is an element changes that
-# element in place: its access to the collection begins with the receiver,
-# before the arguments run (`fn.method.eval-order`, `ref.elem.access.live`).
-# An argument that changes the collection, or a place holding it, conflicts.
+# A receiver that `index_mut` returned holds its `&mut` loan of the
+# collection from the indexing, before the arguments run, to the call
+# (`fn.method.eval-order`, `ref.excl.call`, `ref.excl.live`). An argument that changes
+# the collection or a place holding it conflicts, and so does one that
+# reads it. One that changes another collection does not.
 fn bump(v: &mut List[List[i32]]) -> i32:
     v.push([2])
     0

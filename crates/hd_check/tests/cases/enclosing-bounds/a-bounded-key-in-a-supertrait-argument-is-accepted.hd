@@ -1,5 +1,5 @@
 # @dump: diagnostics
-trait Holds[T]:
+trait Holds[T < ?Copy]:
     fn get(self) -> T
 
 trait Keyed[K < Eq & Hash, V] < Holds[Map[K, V]]:

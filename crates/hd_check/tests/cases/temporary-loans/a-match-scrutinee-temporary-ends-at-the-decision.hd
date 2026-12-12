@@ -1,0 +1,34 @@
+# @dump: diagnostics
+# A `match` takes its scrutinee before its arms run, so a temporary
+# scrutinee's loan ends at the decision (`ref.excl.live`): an arm may
+# change the place it was taken from. A pattern binding that holds the
+# loan keeps it while the binding is used, so a change before that use
+# conflicts. An arm that binds nothing, or another arm, is free. A
+# value made before the loan was taken does not hold it.
+struct Book:
+    pages: Map[string, List[i32]]
+    marks: List[i32]?
+
+impl Book:
+    fn add(&mut self, name: string, n: i32) -> void:
+        match self.pages.get_ref(name):
+            .Some(_) => self.pages[name].push(n)
+            .None => self.pages[name] = [n]
+
+    fn mark(&mut self, at: usize, n: i32) -> void:
+        match self.marks.as_mut():
+            .Some(marks) =>
+                if at < marks.len(): marks[at] = n else: marks.push(n)
+            .None => self.marks = .Some([n])
+
+    fn held(&mut self, name: string, n: i32) -> usize:
+        match self.pages.get_ref(name):
+            .Some(page) =>
+                self.pages[name].push(n)
+                page.len()
+            .None => 0
+
+fn lend(o: &mut i32?) -> (&mut i32)?:
+    match o:
+        .Some(value) => .Some(value)
+        .None => .None

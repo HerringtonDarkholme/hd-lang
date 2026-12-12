@@ -43,31 +43,8 @@ pub(crate) fn fields(
     }
 }
 
-/// What threads share holds no counted buffer (`module.marker.sync.leaf`).
-const SYNC_HINT: &str = "; what threads share holds no counted buffer, so hold a list as `UniqList` and a map as `UniqMap`";
-
-/// The note on the field `name` of type `field` that lacks `trait_`.
-pub(crate) fn note(
-    names: &Names<'_>,
-    pool: Types<'_>,
-    trait_: DefId,
-    (name, field): (&str, Ty),
-    shown: &str,
-) -> String {
+/// The note on the field `name`, shown as `shown`, that lacks `trait_`.
+pub(crate) fn note(names: &Names<'_>, trait_: DefId, name: &str, shown: &str) -> String {
     let marker = names.display_name(trait_);
-    format!(
-        ": its field `{name}` is {shown}, which is not {marker}{}",
-        leaf(names, pool, trait_, field)
-    )
-}
-
-/// The hint for a `List` or `Map` that lacks `Sync` itself.
-pub(crate) fn leaf(names: &Names<'_>, pool: Types<'_>, trait_: DefId, ty: Ty) -> &'static str {
-    let known = &names.known;
-    match pool.adt(ty) {
-        Some((def, _)) if trait_ == known.sync && (def == known.list || def == known.map) => {
-            SYNC_HINT
-        }
-        _ => "",
-    }
+    format!(": its field `{name}` is {shown}, which is not {marker}")
 }

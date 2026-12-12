@@ -1,0 +1,26 @@
+# @dump: diagnostics
+# A `for` loop's cursor holds the loan of its source for every iteration
+# (`flow.for.ref.access`), whatever the loop binds: a change of the
+# collection in the body conflicts, through `&` or `&mut`, and so does any
+# use of it under a `&mut` source. Changing it through the loop binding,
+# or after the loop, does not.
+fn shared_list() -> void:
+    let mut xs = [1, 2]
+    for x in &xs:
+        xs.push(*x)
+
+fn map_insert() -> void:
+    let mut m: Map[string, i32] = {"a": 1}
+    for (_, v) in &mut m:
+        _ := m.insert("b", *v)
+
+fn map_use() -> void:
+    let mut m: Map[string, i32] = {"a": 1}
+    for _ in &mut m:
+        _ := m.len()
+
+fn through_binding() -> void:
+    let mut m: Map[string, i32] = {"a": 1}
+    for (_, v) in &mut m:
+        *v += 1
+    _ := m.insert("b", 2)

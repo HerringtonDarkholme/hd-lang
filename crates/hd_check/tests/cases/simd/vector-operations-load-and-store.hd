@@ -1,11 +1,10 @@
 # @dump: tir
-# Loads and stores take a `UniqList` or a string (spec/std/simd.md,
+# Loads and stores take a `List` or a string (spec/std/simd.md,
 # "Memory"); each is one `Vector` operation over the reference and the
 # offset.
-use std.collections.UniqList
 use std.simd.Simd
 
-fn copy_block(from: &UniqList[u32], to: &mut UniqList[u32], at: usize) -> void:
+fn copy_block(from: &List[u32], to: &mut List[u32], at: usize) -> void:
     Simd::[u32, 4]::load(from, at).store(to, at)
 
 fn text_block(text: string, at: usize) -> Simd[u8, 16]:

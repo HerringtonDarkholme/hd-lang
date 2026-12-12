@@ -23,5 +23,5 @@ fn serve_all(handlers: List[fn() -> void $ Db + Clock]) -> void:
     pass
 
 fn wire(handlers: List[fn() -> void $ Db]) -> void:
-    serve_all(handlers)
+    serve_all(handlers.clone())
     serve_all(handlers)

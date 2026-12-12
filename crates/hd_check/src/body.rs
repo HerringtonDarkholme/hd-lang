@@ -2545,23 +2545,6 @@ impl Ck<'_, '_> {
         true
     }
 
-    /// The locals the body's crossing closures capture
-    /// (`ref.frozen.definition`).
-    pub(crate) fn frozen_locals(&self) -> Vec<u32> {
-        let body = self.b.body();
-        let mut out = Vec::new();
-        for &(i, _) in &self.crossing_closures {
-            if let [start, len, ..] = *body.record(body.data[i as usize][1]) {
-                for c in start..start.saturating_add(len) {
-                    if let Some(l) = body.cap_local.get(c as usize) {
-                        out.push(l.raw());
-                    }
-                }
-            }
-        }
-        out
-    }
-
     /// Marks each open closure that local `l`, declared at scope depth
     /// `depth`, crosses as one that changes a capture
     /// (`fn.trait.read-only`).
@@ -5598,12 +5581,22 @@ impl Ck<'_, '_> {
     ) -> StageResult<()> {
         let (kr, kt) = self.expr(key, None)?;
         if let Some(k) = compound {
+            // `expr.assign.compound.once`: the receiver and the index,
+            // then the right side, then `index_mut`, so the place's
+            // reference lives only for the read and the store.
+            let operand = match self.index_out(bt, kt)? {
+                Some(t) => Some(self.compound_rhs(k, t, rhs)?),
+                None => None,
+            };
             let (reference, rt) = self.index_reference((br, bt), (kr, kt), (key, lhs), true)?;
             if self.ref_of(rt).is_none() {
                 return Ok(());
             }
             let (cur, ct) = self.emit_deref(reference, rt, lhs.index());
-            let value = self.compound(k, cur, ct, rhs, s)?;
+            let value = match operand {
+                Some(operand) => self.compound_apply(operand, (cur, ct), rhs, s)?,
+                None => self.compound(k, cur, ct, rhs, s)?,
+            };
             self.emit_ref_store(reference, rt, value, s.index());
             return Ok(());
         }
@@ -5625,6 +5618,32 @@ impl Ck<'_, '_> {
         let (vr, vt) = self.stored_expr(rhs, want, "through this index")?;
         self.trait_call_args(set, "index_set", br, bt, &[(kr, kt, key), (vr, vt, rhs)], s)?;
         Ok(())
+    }
+
+    /// The `Out` of `Index[kt]` for receiver type `bt` (or what it refers
+    /// to), the type of the place `index_mut` lends, when it normalizes;
+    /// else none, and the call itself reports.
+    fn index_out(&mut self, bt: Ty, kt: Ty) -> StageResult<Option<Ty>> {
+        let pool = self.pool();
+        let index = self.cx.names.known.index;
+        let target = self.ref_of(bt).map_or(bt, |(inner, _)| inner);
+        let target = self.resolved(self.infer.resolve(pool, target));
+        let kt = self.resolved(self.infer.resolve(pool, kt));
+        if matches!(pool.get(target), TyData::Infer(_))
+            || pool.has_poison(target)
+            || pool.has_poison(kt)
+            || !self.op_fits(self.cx.names.known.index_mut, bt, Some(kt))?
+        {
+            return Ok(None);
+        }
+        let proj = pool.intern_ty(&TyData::Assoc {
+            assoc: (self.cx.names).member(index, hd_intern::PathKind::Member, "Out"),
+            trait_: index,
+            self_ty: target,
+            args: pool.list(&[kt]),
+        });
+        let out = self.normalize_deep(proj)?;
+        Ok((!pool.has_assoc(out) && !pool.has_poison(out)).then_some(out))
     }
 
     /// The value type `V` that `IndexSet[kt, V]` of receiver type `bt`
@@ -5664,6 +5683,18 @@ impl Ck<'_, '_> {
         rhs: NodeRef<'_>,
         at: NodeRef<'_>,
     ) -> StageResult<Ref> {
+        let operand = self.compound_rhs(k, t, rhs)?;
+        self.compound_apply(operand, (cur, t), rhs, at)
+    }
+
+    /// The right side of `p op= rhs` for a place of type `t`, checked
+    /// against the operator's parameter: the operator and the operand.
+    fn compound_rhs(
+        &mut self,
+        k: TokenKind,
+        t: Ty,
+        rhs: NodeRef<'_>,
+    ) -> StageResult<(TokenKind, Ref, Ty)> {
         let op = match k {
             TokenKind::PlusEq => TokenKind::Plus,
             TokenKind::MinusEq => TokenKind::Minus,
@@ -5685,6 +5716,18 @@ impl Ck<'_, '_> {
         // the place keeps its own type.
         let (r, rt, _) = self.ref_operand(op, (r, rt, false), rhs);
         self.operand_takes(rt, &param);
+        Ok((op, r, rt))
+    }
+
+    /// `cur op r` for a compound assignment, `(op, r, rt)` from
+    /// [`Self::compound_rhs`], converted to the place's type `t`.
+    fn compound_apply(
+        &mut self,
+        (op, r, rt): (TokenKind, Ref, Ty),
+        (cur, t): (Ref, Ty),
+        rhs: NodeRef<'_>,
+        at: NodeRef<'_>,
+    ) -> StageResult<Ref> {
         let v = self.binary_values(op, (cur, t), (r, rt), at, rhs)?;
         // `expr.assign.compound.meaning`: the result is stored as
         // `p = p op e` stores it, so an operator whose `Out` is not the

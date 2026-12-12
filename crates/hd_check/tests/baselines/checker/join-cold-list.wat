@@ -2,26 +2,38 @@
 (module
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (import "fixture" "table0" (table $table0 17 funcref))
-  (func $later_list (param $tasks i32) (result i32) (local $t1 i32) (local $t0 i32)
+  (import "fixture" "table0" (table $table0 19 funcref))
+  (func $later_list (param $tasks.buffer.ptr i32) (param $tasks.buffer.capacity i32) (param $tasks.len i32) (result i32) (local $t2 i32) (local $t1 i32) (local $t0 i32)
     ;; 6 |     join(tasks...)
     block
-      i32.const 596 ;; &vtable[std/task/all_list#adapter]
+      local.get $tasks.buffer.ptr
+      local.get $tasks.buffer.capacity
+      local.get $tasks.len
       local.set $t0
-      local.get $t0
-      local.get $tasks
-      i32.const 0
-      local.get $t0
-      i32.load $heap
-      call_indirect $table0 (param i32 i32 i32) (result i32)
       local.set $t1
+      local.set $t2
+      i32.const 0
+      local.set $tasks.buffer.ptr
+      i32.const 0
+      local.set $tasks.buffer.capacity
+      i32.const 0
+      local.set $tasks.len
+      i32.const 680 ;; &vtable[std/task/all_list#adapter]
+      local.set $tasks.buffer.ptr
+      local.get $tasks.buffer.ptr
+      local.get $t2
+      local.get $t1
       local.get $t0
+      i32.const 0
+      local.get $tasks.buffer.ptr
+      i32.load $heap
+      call_indirect $table0 (param i32 i32 i32 i32 i32) (result i32)
+      local.set $tasks.buffer.capacity
+      local.get $tasks.buffer.ptr
       call $rt:release_ref
       i32.const 0
-      local.set $t0
-      local.get $tasks
-      call $rt:release_ref
+      local.set $tasks.buffer.ptr
     end
-    local.get $t1
+    local.get $tasks.buffer.capacity
   )
 )

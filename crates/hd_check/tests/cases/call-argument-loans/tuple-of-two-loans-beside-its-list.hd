@@ -1,6 +1,7 @@
 # @dump: diagnostics
 # A tuple argument holds two loans of two lifetimes, `&mut xs[0]` and
-# `&ys[0]`: `&xs` beside it conflicts, `&ys` does not (`ref.elem.access.mut`).
+# `&ys[0]`: `&xs` beside it conflicts, `&ys` does not (`ref.excl.call`,
+# `ref.excl.live`).
 fn take(p: (&mut i32, &i32), n: &List[i32]) -> void:
     *p._0 += *p._1
 

@@ -5,8 +5,14 @@
 # advice but gets no fix, which would drop the comment.
 fn run() -> void:
     let e: Map[string, i32] = Map.new()
+> app/main/run
+>   local $0 e: Map[string, i32] [assigned]
+>   local $1 f: Map[string, i32] [assigned]
+>   %0 = Call std/collections.map/impl[K < Eq & Hash, V < ?Copy] Map[K, V].new[string, i32] () : Map[string, i32]
+>   %1 = Store [$0] %0 : ()
+>   %4 = Block - : ()
     let f: Map[string, i32] = Map.new(
+>   %2 = Call std/collections.map/impl[K < Eq & Hash, V < ?Copy] Map[K, V].new[string, i32] () : Map[string, i32]
+>   %3 = Store [$1] %2 : ()
         # kept
     )
-> error: main.hd:259..268: unknown-method: no method `new` on Map[?, ?]; write `{}` for an empty map
-> error: main.hd:299..328: unknown-method: no method `new` on Map[?, ?]; write `{}` for an empty map

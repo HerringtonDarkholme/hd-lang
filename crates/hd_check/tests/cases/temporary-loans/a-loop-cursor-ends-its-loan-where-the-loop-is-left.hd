@@ -1,0 +1,36 @@
+# @dump: diagnostics
+# A loop's cursor holds its loan only into an iteration that can follow
+# (`ref.excl.live`): a change of the collection followed by a `return`,
+# a `break` of that loop, or a call that never returns, leaves the loop,
+# so the cursor is not used again. A `continue`, or a `break` of an
+# inner loop, reaches the next iteration, so the change conflicts.
+fn by_return(xs: &mut List[i32], v: i32) -> bool:
+    for seen in &*xs:
+        if *seen == v:
+            xs.push(0)
+            return false
+    true
+
+fn by_break(xs: &mut List[i32], v: i32) -> void:
+    for seen in &*xs:
+        if *seen == v:
+            xs.push(0)
+            break
+
+fn by_panic(xs: &mut List[i32], v: i32) -> void:
+    for seen in &*xs:
+        if *seen == v:
+            xs.push(0)
+            panic("seen")
+
+fn by_continue(xs: &mut List[i32], v: i32) -> void:
+    for seen in &*xs:
+        if *seen == v:
+            xs.push(0)
+            continue
+
+fn by_inner_break(xs: &mut List[i32], v: i32) -> void:
+    for seen in &*xs:
+        while true:
+            xs.push(*seen + v)
+            break

@@ -7,89 +7,73 @@ fn before(xs: List[i32]):
 > app/main/before
 >   local $0 xs: List[i32] [param read]
 >   local $1 none: i32? [read assigned]
->   local $2 $coll: List[i32] [assigned]
->   local $3 $len: usize [assigned]
->   local $4 $pos: usize [assigned]
->   local $5 $acc: List[i32?] [assigned]
+>   local $2 $ref: List[i32?] [read assigned captured captured-assigned]
+>   local $3 $ref: ListIntoIter[i32] [read assigned captured captured-assigned]
+>   local $4 $spread: &mut ListIntoIter[i32] [assigned]
 >   %0 = NewVariant #0 [] : i32?
 >   %1 = Store [$1] %0 : ()
->   %34 = Block %33 : List[i32?]
+>   %27 = Block %26 : List[i32?]
     [none, xs...]
->   %2 = Read [$1] : i32?
->   %3 = Coerce %2 [Identity -] : i32?
->   %4 = Read [$0] : List[i32]
->   %5 = Store [$2] %4 : ()
->   %6 = Read [$2] : List[i32]
->   %7 = Intrinsic ListLen [%6] : usize
->   %8 = Store [$3] %7 : ()
->   %9 = NewList - [] : List[i32?]
->   %10 = Store [$5] %9 : ()
->   %11 = Read [$3] : usize
->   %12 = Read [$5] : List[i32?]
->   %13 = Intrinsic ListReserve [%12 %11] : ()
->   %14 = Store [$4] 0:usize : ()
->   %15 = Read [$4] : usize
->   %16 = Read [$3] : usize
->   %17 = Prim Lt [%15 %16] : bool
->   %18 = Read [$4] : usize
->   %19 = Read [$2 [%18]] : i32
->   %20 = Prim Add [%18 1:usize] : usize
->   %21 = Store [$4] %20 : ()
->   %22 = Coerce %19 [WrapSome -] : i32?
->   %23 = Read [$5] : List[i32?]
->   %24 = Intrinsic ListPush [%23 %22] : ()
->   %25 = Block - : ()
->   %26 = Break L0 - : never
->   %27 = Block - : ()
->   %28 = If %17 [%25 %27] : ()
->   %29 = Block - : ()
->   %30 = Loop %29 - : ()
->   %31 = Read [$5] : List[i32?]
->   %32 = NewList [#1] [%3 %31] : List[i32?]
->   %33 = Coerce %32 [Identity -] : List[i32?]
+>   %2 = Call std/iter/FromListLiteral.literal_with_capacity for List[i32?] [i32?] via Impl (1:usize) : List[i32?]
+>   %3 = Store [$2] %2 : ()
+>   %4 = Read [$1] : i32?
+>   %5 = Coerce %4 [Identity -] : i32?
+>   %6 = Read [$0] : List[i32]
+>   %7 = Ref mut local [$2] : &mut List[i32?]
+>   %8 = Call std/iter/FromListLiteral.literal_push for List[i32?] [i32?] via Impl (%7, %5) : ()
+>   %9 = Call std/iter/Iterable.into_iter for List[i32] [i32] via Impl (%6) : ListIntoIter[i32]
+>   %10 = Store [$3] %9 : ()
+>   %11 = Ref mut local [$3] : &mut ListIntoIter[i32]
+>   %12 = Store [$4] %11 : ()
+>   %13 = Read [$4] : &mut ListIntoIter[i32]
+>   %14 = Call std/iter/Iterator.next for ListIntoIter[i32] [i32] via Impl (%13) : i32?
+>   %15 = Read [%14 as #1 .0] : i32
+>   %16 = Coerce %15 [WrapSome -] : i32?
+>   %17 = Ref mut local [$2] : &mut List[i32?]
+>   %18 = Call std/iter/FromListLiteral.literal_push for List[i32?] [i32?] via Impl (%17, %16) : ()
+>   %19 = Block - : ()
+>   %20 = Break L0 - : never
+>   %21 = Block - : never
+>   %22 = SwitchTag %14 [#1 %19 %21] : ()
+>   %23 = Block - : ()
+>   %24 = Loop %23 - : ()
+>   %25 = Read [$2] : List[i32?]
+>   %26 = Coerce %25 [Identity -] : List[i32?]
 
 fn after(xs: List[i32]):
     let none: i32? = .None
 > app/main/after
 >   local $0 xs: List[i32] [param read]
 >   local $1 none: i32? [read assigned]
->   local $2 $coll: List[i32] [assigned]
->   local $3 $len: usize [assigned]
->   local $4 $pos: usize [assigned]
->   local $5 $acc: List[i32?] [assigned]
+>   local $2 $ref: List[i32?] [read assigned captured captured-assigned]
+>   local $3 $ref: ListIntoIter[i32] [read assigned captured captured-assigned]
+>   local $4 $spread: &mut ListIntoIter[i32] [assigned]
 >   %0 = NewVariant #0 [] : i32?
 >   %1 = Store [$1] %0 : ()
->   %34 = Block %33 : List[i32?]
+>   %27 = Block %26 : List[i32?]
     [xs..., none]
->   %2 = Read [$0] : List[i32]
->   %3 = Read [$1] : i32?
->   %4 = Coerce %3 [Identity -] : i32?
->   %5 = Store [$2] %2 : ()
->   %6 = Read [$2] : List[i32]
->   %7 = Intrinsic ListLen [%6] : usize
+>   %2 = Call std/iter/FromListLiteral.literal_with_capacity for List[i32?] [i32?] via Impl (1:usize) : List[i32?]
+>   %3 = Store [$2] %2 : ()
+>   %4 = Read [$0] : List[i32]
+>   %5 = Read [$1] : i32?
+>   %6 = Coerce %5 [Identity -] : i32?
+>   %7 = Call std/iter/Iterable.into_iter for List[i32] [i32] via Impl (%4) : ListIntoIter[i32]
 >   %8 = Store [$3] %7 : ()
->   %9 = NewList - [] : List[i32?]
->   %10 = Store [$5] %9 : ()
->   %11 = Read [$3] : usize
->   %12 = Read [$5] : List[i32?]
->   %13 = Intrinsic ListReserve [%12 %11] : ()
->   %14 = Store [$4] 0:usize : ()
->   %15 = Read [$4] : usize
->   %16 = Read [$3] : usize
->   %17 = Prim Lt [%15 %16] : bool
->   %18 = Read [$4] : usize
->   %19 = Read [$2 [%18]] : i32
->   %20 = Prim Add [%18 1:usize] : usize
->   %21 = Store [$4] %20 : ()
->   %22 = Coerce %19 [WrapSome -] : i32?
->   %23 = Read [$5] : List[i32?]
->   %24 = Intrinsic ListPush [%23 %22] : ()
->   %25 = Block - : ()
->   %26 = Break L0 - : never
->   %27 = Block - : ()
->   %28 = If %17 [%25 %27] : ()
->   %29 = Block - : ()
->   %30 = Loop %29 - : ()
->   %31 = Read [$5] : List[i32?]
->   %32 = NewList [#0] [%31 %4] : List[i32?]
->   %33 = Coerce %32 [Identity -] : List[i32?]
+>   %9 = Ref mut local [$3] : &mut ListIntoIter[i32]
+>   %10 = Store [$4] %9 : ()
+>   %11 = Read [$4] : &mut ListIntoIter[i32]
+>   %12 = Call std/iter/Iterator.next for ListIntoIter[i32] [i32] via Impl (%11) : i32?
+>   %13 = Read [%12 as #1 .0] : i32
+>   %14 = Coerce %13 [WrapSome -] : i32?
+>   %15 = Ref mut local [$2] : &mut List[i32?]
+>   %16 = Call std/iter/FromListLiteral.literal_push for List[i32?] [i32?] via Impl (%15, %14) : ()
+>   %17 = Block - : ()
+>   %18 = Break L0 - : never
+>   %19 = Block - : never
+>   %20 = SwitchTag %12 [#1 %17 %19] : ()
+>   %21 = Block - : ()
+>   %22 = Loop %21 - : ()
+>   %23 = Ref mut local [$2] : &mut List[i32?]
+>   %24 = Call std/iter/FromListLiteral.literal_push for List[i32?] [i32?] via Impl (%23, %6) : ()
+>   %25 = Read [$2] : List[i32?]
+>   %26 = Coerce %25 [Identity -] : List[i32?]

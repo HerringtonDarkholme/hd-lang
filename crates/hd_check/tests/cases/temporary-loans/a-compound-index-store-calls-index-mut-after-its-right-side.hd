@@ -1,0 +1,18 @@
+# @dump: diagnostics
+# `p[k] op= e` evaluates the receiver and the index, then `e`, and only
+# then takes the place `index_mut` lends (`expr.assign.compound.once`):
+# the right side may read the collection or change it, and the place's
+# reference lives only for the read and the store.
+fn grow(xs: &mut List[i64]) -> i64:
+    xs.push(0)
+    1
+
+fn sums(xs: &mut List[i64]) -> void:
+    xs[0] += xs[1]
+    xs[1] *= i64(xs.len())
+    xs[0] -= grow(xs)
+
+fn floats() -> f64:
+    let mut x = [1.5, 2.0]
+    x[0] += x[1]
+    x[0]

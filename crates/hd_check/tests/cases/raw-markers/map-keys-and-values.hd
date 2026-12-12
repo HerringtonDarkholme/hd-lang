@@ -1,7 +1,6 @@
 # @dump: diagnostics
-# A `UniqMap` holds its keys and values in a `Buffer`, so it is `Send` or
+# A `Map` holds its keys and values in a `Buffer`, so it is `Send` or
 # `Sync` only when they are (`module.marker.structural`).
-use std.collections.UniqMap
 use std.hash.Hasher
 use std.meta.{Send, Sync}
 
@@ -24,9 +23,9 @@ fn need_sync[T < ?Copy & Sync]() -> void:
     pass
 
 fn keys() -> void:
-    need_send::[UniqMap[Key, i32]]()
-    need_sync::[UniqMap[string, i32]]()
+    need_send::[Map[Key, i32]]()
+    need_sync::[Map[string, i32]]()
 
 fn values() -> void:
-    need_send::[UniqMap[i32, *mut i32]]()
-    need_sync::[UniqMap[i32, string]]()
+    need_send::[Map[i32, *mut i32]]()
+    need_sync::[Map[i32, string]]()

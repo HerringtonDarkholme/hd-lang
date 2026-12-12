@@ -2,10 +2,10 @@
 # @file: a.hd
 use pkg.b.{feed}
 
-pub fn bite[T](x: T) -> void:
+pub fn bite[T < ?Copy](x: T) -> void:
     feed([x])
 # @file: b.hd
 use pkg.a.{bite}
 
-pub fn feed[T](x: T) -> void:
+pub fn feed[T < ?Copy](x: T) -> void:
     bite([x])

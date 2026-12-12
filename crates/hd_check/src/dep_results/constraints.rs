@@ -20,7 +20,7 @@ use crate::local_refs::capturing_field;
 use crate::regions::{Category, Constraints, Edge, Loan, Region, RegionTable, Solution};
 
 mod exclusive;
-pub(super) use exclusive::{elem_ref, writes_place};
+pub(super) use exclusive::writes_place;
 
 #[cfg(feature = "testing")]
 pub(super) fn testing_terminal_bases(b: &hd_tir::ir::Body) -> Vec<bool> {

@@ -1,0 +1,34 @@
+# @dump: diagnostics
+# A call's result that holds a reference it was given holds that loan as
+# an argument (`ref.excl.call`, `ref.excl.live`, `ref.excl.args`): another
+# argument that uses the same list conflicts with a `&mut` one, and one
+# that changes it conflicts with a `&` one. Another list does not.
+fn first_mut(xs: &mut List[i32]) -> &mut i32:
+    &mut xs[0]
+
+fn first(xs: &List[i32]) -> &i32:
+    &xs[0]
+
+fn take(p: &mut i32, n: &List[i32]) -> void:
+    *p += i32(n.len())
+
+fn look(p: &i32, n: i32) -> i32:
+    *p + n
+
+fn grow(xs: &mut List[i32]) -> i32:
+    xs.push(0)
+    0
+
+fn exclusive() -> void:
+    let mut xs = [1, 2]
+    take(first_mut(&mut xs), &xs)
+
+fn shared() -> i32:
+    let mut xs = [1, 2]
+    look(first(&xs), grow(&mut xs))
+
+fn other_list() -> i32:
+    let mut xs = [1, 2]
+    let mut ys = [3]
+    take(first_mut(&mut xs), &ys)
+    look(first(&xs), grow(&mut ys))

@@ -19,7 +19,6 @@
 
 use hd_base::{DefId, HashMap, NodeIdx, SliceSort as _};
 use hd_tir::ir::{Body, NONE, PlaceRoot, Proj, Ref, Tag, Topology, Word, local_flags, slots};
-use hd_types::AdtId;
 use hd_types::{Ty, TyData, Types};
 
 use hd_syntax::SyntaxKind;
@@ -34,13 +33,6 @@ pub(super) enum StorageRoot {
 }
 
 impl StorageRoot {
-    fn ty(self, s: &Inputs<'_>) -> Ty {
-        match self {
-            Self::Local(l) => s.b.local_ty[l as usize],
-            Self::Global(_, ty) => ty,
-        }
-    }
-
     fn name<'a>(self, s: &'a Inputs<'_>) -> &'a str {
         match self {
             Self::Local(l) => s.cx.names.text(s.b.local_name[l as usize]),
@@ -196,56 +188,11 @@ pub(super) fn testing_paths(b: &Body, words: &[u32]) -> Vec<Option<hd_tir::ir::P
         .collect()
 }
 
-/// Follow a local reference's single structural source. A loop binding
-/// refers to its element slot; it is not an independently counted copy of
-/// that slot's pointer. Keep following only local references, never `*T`.
-fn source_path(s: &Inputs<'_>, mut path: Path) -> Path {
-    let b = s.b;
-    for _ in 0..b.local_ty.len() {
-        let (root, steps) = &path;
-        let StorageRoot::Local(l) = *root else { break };
-        if steps.first() != Some(&Proj::Deref)
-            || b.local_flags[l as usize] & local_flags::PARAM != 0
-            || super::local_ref(s.pool, b.local_ty[l as usize]).is_none_or(|(counted, _)| counted)
-        {
-            break;
-        }
-        let store = s.sole_stores()[l as usize] as usize;
-        if store == u32::MAX as usize {
-            break;
-        }
-        let Some(mut v) = Ref(b.data[store][1]).as_inst().map(|v| v.0 as usize) else {
-            break;
-        };
-        while b.same_value_coercion(v) {
-            v = b.data[v][0] as usize;
-        }
-        let Some(tag) = b.tags.get(v) else { break };
-        let skip = match tag {
-            Tag::Ref => 1,
-            Tag::Read if super::local_ref(s.pool, b.ty[v]).is_some_and(|(counted, _)| !counted) => {
-                0
-            }
-            _ => break,
-        };
-        let Some((root, mut source)) = path_of(s, b.data[v][0]) else {
-            break;
-        };
-        source.extend_from_slice(&steps[skip..]);
-        path = (root, source);
-    }
-    path
-}
-
-/// What a site loan excludes (`ref.excl.shared`, `ref.excl.mut`,
-/// `ref.elem.access.length`, `ref.elem.access.mut`).
+/// What a site loan excludes (`ref.excl.shared`, `ref.excl.mut`).
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Kind {
     Shared,
     Excl,
-    /// An element reference, `&mut` when set: a loan of its whole
-    /// collection ([`Gen::elem_conflict`]).
-    Elem(bool),
 }
 
 /// A site loan of `call_conflicts`: its id, its `Ref`, the place a call's
@@ -274,13 +221,6 @@ pub(in crate::dep_results) fn writes_place(pool: Types<'_>, b: &Body, i: usize) 
     }
 }
 
-/// Whether instruction `i` takes a reference to an element place.
-pub(in crate::dep_results) fn elem_ref(b: &Body, i: usize) -> bool {
-    b.tags[i] == Tag::Ref
-        && b.decode_place(b.data[i][0])
-            .is_some_and(|p| p.proj.iter().any(|s| matches!(s, Proj::Elem(_))))
-}
-
 /// The entries of `xs`, sorted by `key`, with `lo < key < hi`.
 fn window<T>(xs: &[T], key: impl Fn(&T) -> u32, lo: u32, hi: u32) -> &[T] {
     let a = xs.partition_point(|x| key(x) <= lo);
@@ -289,49 +229,23 @@ fn window<T>(xs: &[T], key: impl Fn(&T) -> u32, lo: u32, hi: u32) -> &[T] {
     &xs[a..b]
 }
 
-/// The element and site loans one argument holds, as indexes into
-/// `call_conflicts`' lists, each ascending.
+/// The site loans one argument holds, as indexes into `call_conflicts`'
+/// list, ascending.
 #[derive(Clone, Default)]
 struct Held {
-    elems: Vec<u32>,
     sites: Vec<u32>,
 }
-
-/// A loan's place in `call_conflicts`' element or site list.
-#[derive(Clone, Copy)]
-enum Slot {
-    Other,
-    Elem(u32),
-    Site(u32),
-}
-
-/// Call `c`, its argument `v` with the loans it holds, and every
-/// argument of the call with theirs (`Gen::elem_arg_conflict`).
-type ArgLoans<'x> = (usize, (u32, &'x Held), (&'x [u32], &'x [&'x Held]));
 
 /// The sorted union of `lists`, for a value whose regions reach several
 /// components.
 fn merge_held<'x>(lists: impl Iterator<Item = &'x Held>) -> Held {
     let mut out = Held::default();
     for h in lists {
-        out.elems.extend_from_slice(&h.elems);
         out.sites.extend_from_slice(&h.sites);
     }
-    for v in [&mut out.elems, &mut out.sites] {
-        v.sort_stable();
-        v.dedup();
-    }
+    out.sites.sort_stable();
+    out.sites.dedup();
     out
-}
-
-/// What an access that conflicts with an element reference does, for its
-/// message: a `Reference` into the collection is `&mut` when set.
-#[derive(Clone, Copy)]
-enum ElemWhat {
-    Resize,
-    Replace,
-    Reference(bool),
-    Use,
 }
 
 /// How an instruction accesses a place a loan may cover.
@@ -345,58 +259,7 @@ enum Access {
     Use,
 }
 
-/// Whether an element path then reads through a counted pointer. That
-/// pointer slot keeps the pointee alive: replacing it must keep the loan
-/// of the root, even though the referent is outside the collection buffer.
-fn counted_after_element(s: &Inputs<'_>, root: StorageRoot, path: &[Proj], element: usize) -> bool {
-    let mut ty = root.ty(s);
-    let mut variant = None;
-    for (at, step) in path.iter().enumerate() {
-        ty = match *step {
-            Proj::Elem(_) => {
-                let Some((def, args)) = s.pool.adt(ty) else {
-                    return false;
-                };
-                let known = &s.cx.names.known;
-                let slot = if def == known.list {
-                    0
-                } else if def == known.map {
-                    1
-                } else {
-                    return false;
-                };
-                let Some(&inner) = s.pool.list_items(args).get(slot) else {
-                    return false;
-                };
-                inner
-            }
-            Proj::Deref => {
-                let TyData::Ref { counted, inner, .. } = s.pool.get(ty) else {
-                    return false;
-                };
-                if at > element {
-                    // A copied local reference has its independent source;
-                    // later pointer fields do not borrow the element slot.
-                    return counted;
-                }
-                inner
-            }
-            Proj::Variant(k) => {
-                variant = Some(k);
-                ty
-            }
-            Proj::Field(j) => {
-                let Some((inner, _)) = s.ls.field_slots(s.cx, ty, variant.take(), j) else {
-                    return false;
-                };
-                inner
-            }
-        };
-    }
-    false
-}
-
-/// The path before resolving a borrowed slot's local reference source.
+/// The place `Ref` or `Read` `i` borrows.
 fn raw_loan_path(s: &Inputs<'_>, i: u32) -> Option<Path> {
     let (b, i) = (s.b, i as usize);
     let excl = is_mut(s.pool, b.ty[i]);
@@ -430,48 +293,18 @@ fn raw_loan_path(s: &Inputs<'_>, i: u32) -> Option<Path> {
 
 /// The place loan `i` covers and its kind: a `Ref`'s place, or what a
 /// `&mut` binding refers to where a call reads it as `&` or as `&mut`
-/// (`ref.excl.call`). An element reference covers the collection its last
-/// element step indexes, when only fields follow that step; any other path with an
-/// element through a counted pointer still borrows the slot that holds it.
+/// (`ref.excl.call`).
 fn loan_path(s: &Inputs<'_>, i: u32) -> Option<(Path, Kind)> {
-    let b = s.b;
-    let excl = is_mut(s.pool, b.ty[i as usize]);
-    let original = raw_loan_path(s, i)?;
-    let resolved = source_path(s, original.clone());
-    // An element access alone permits slot stores. Its dependent read
-    // through a counted pointer is a separate loan protecting that slot.
-    let (l, mut path) = if resolved
-        .1
-        .iter()
-        .rposition(|p| matches!(p, Proj::Elem(_)))
-        .is_some_and(|k| counted_after_element(s, resolved.0, &resolved.1, k))
-    {
-        resolved
-    } else {
-        original
-    };
-    let Some(k) = path.iter().rposition(|s| matches!(s, Proj::Elem(_))) else {
-        return Some(((l, path), if excl { Kind::Excl } else { Kind::Shared }));
-    };
-    if counted_after_element(s, l, &path, k) {
-        return Some(((l, path), if excl { Kind::Excl } else { Kind::Shared }));
-    }
-    if b.tags[i as usize] != Tag::Ref || !path[k + 1..].iter().all(|s| matches!(s, Proj::Field(_)))
-    {
-        return None;
-    }
-    path.truncate(k);
-    Some(((l, path), Kind::Elem(excl)))
+    let excl = is_mut(s.pool, s.b.ty[i as usize]);
+    let path = raw_loan_path(s, i)?;
+    Some((path, if excl { Kind::Excl } else { Kind::Shared }))
 }
 
 /// The place a call's result holds for loan `i`, a site of `loan_path`:
 /// the call that takes `i` and the place extended by the steps the
 /// callee's result paths name for that argument (`ref.result.path.caller`).
 /// While the call runs, `i` still covers its whole place.
-fn held_path(s: &Inputs<'_>, i: u32, (l, path): &Path, kind: Kind) -> Option<(usize, Path)> {
-    if matches!(kind, Kind::Elem(_)) {
-        return None;
-    }
+fn held_path(s: &Inputs<'_>, i: u32, (l, path): &Path) -> Option<(usize, Path)> {
     let (c, steps) = s.held_by(i)?;
     let mut path = path.clone();
     path.extend(steps.iter().copied());
@@ -643,6 +476,50 @@ impl Gen<'_, '_> {
     }
 
     /// The instruction that first takes each value as an operand.
+    /// Per loan, the temporaries that hold it, each with its last user:
+    /// the values no store keeps, such as a call's result, whose regions
+    /// hold a site loan (`ref.excl.call`, `ref.excl.live`). Each solved
+    /// component's site loans are listed once.
+    /// Cost: one pass over the body, plus the loans each value holds.
+    fn temporaries(&self, sol: &Solution) -> Vec<Vec<(u32, u32)>> {
+        let b = self.s.b;
+        crate::work::scan_work(b.tags.len());
+        let mut last_user = vec![NONE; b.tags.len()];
+        for j in 0..b.tags.len() {
+            slots(b, j, |_, v, word| {
+                if matches!(word, Word::Value(_)) && (v as usize) < j {
+                    last_user[v as usize] = w(j);
+                }
+            });
+        }
+        let is_site: Vec<bool> = (self.loans.iter())
+            .map(|o| matches!(o, Origin::Site(_)))
+            .collect();
+        let mut by_comp: HashMap<u32, Vec<u32>> = HashMap::default();
+        let mut out = vec![Vec::new(); self.loans.len()];
+        for (u, &user) in last_user.iter().enumerate() {
+            // A value a store keeps is held by the place's local instead.
+            if user == NONE || b.tags[u] == Tag::Store || b.tags[user as usize] == Tag::Store {
+                continue;
+            }
+            let Some((regions, _)) = self.val(w(u)) else {
+                continue;
+            };
+            for g in regions {
+                let sites = by_comp
+                    .entry(sol.component(g))
+                    .or_insert_with(|| (sol.loans(g)).filter(|&l| is_site[l as usize]).collect());
+                for &l in sites.iter() {
+                    let held: &mut Vec<(u32, u32)> = &mut out[l as usize];
+                    if held.last().map(|x| x.0) != Some(w(u)) {
+                        held.push((w(u), user));
+                    }
+                }
+            }
+        }
+        out
+    }
+
     fn users(&self) -> Vec<u32> {
         let b = self.s.b;
         crate::work::scan_work(b.tags.len());
@@ -795,7 +672,7 @@ impl Gen<'_, '_> {
 
     /// `ref.excl.shared`, `ref.excl.mut`: each write to a place that
     /// overlaps a site's, or each use of one for an exclusive site, while
-    /// a binding that holds the site is still read.
+    /// a binding or a temporary that holds the site is still read.
     pub(super) fn conflicts(&self, sol: &Solution) -> Vec<(NodeIdx, String)> {
         let b = self.s.b;
         if !self.loans.iter().any(|o| matches!(o, Origin::Site(_))) {
@@ -807,11 +684,7 @@ impl Gen<'_, '_> {
             b,
             t: &topo,
             cx: self,
-            loops: std::cell::OnceCell::new(),
         };
-        // Each site: its `Ref`, its place, the bindings that hold it, each
-        // with its stores of a value that does not, and an element
-        // reference loop's loop.
         let mut sites: Vec<Site> = Vec::new();
         // The locals that hold each loan, ascending, read from each
         // local's regions' loan sets in one pass, not by asking every
@@ -827,9 +700,10 @@ impl Gen<'_, '_> {
                 }
             }
         }
+        let temps_by = self.temporaries(sol);
         for (loan, o) in self.loans.iter().enumerate() {
             let Origin::Site(i) = *o else { continue };
-            let Some((mut place, mut kind)) = loan_path(self.s, i) else {
+            let Some((mut place, kind)) = loan_path(self.s, i) else {
                 continue;
             };
             // Global accesses outside one call retain their run-time checks
@@ -837,18 +711,7 @@ impl Gen<'_, '_> {
             if matches!(place.0, StorageRoot::Global(..)) {
                 continue;
             }
-            // A frozen loan lets no store reach its place, an element's
-            // included (`ref.frozen.write`): it is a shared loan of the
-            // element's own place.
-            if let Kind::Elem(false) = kind
-                && (self.s.frozen.iter()).any(|&h| has(&self.local(h).0, w(loan)))
-                && let Some(own) = raw_loan_path(self.s, i)
-            {
-                (place, kind) = (own, Kind::Shared);
-            }
-            let is_rooted = !matches!(kind, Kind::Elem(_))
-                && raw_loan_path(self.s, i).is_some_and(|original| original != place);
-            if let Some((_, p)) = held_path(self.s, i, &place, kind) {
+            if let Some((_, p)) = held_path(self.s, i, &place) {
                 place = p;
             }
             let holders: Vec<(u32, Vec<u32>)> = held_by[loan]
@@ -866,12 +729,22 @@ impl Gen<'_, '_> {
                     (h, other)
                 })
                 .collect();
-            let lp = matches!(kind, Kind::Elem(_))
-                .then(|| order.ref_loop(i))
-                .flatten();
-            sites.push((i, place, kind, holders, lp, is_rooted));
+            let temps: Vec<(u32, u32)> = (temps_by[loan].iter())
+                .copied()
+                .filter(|&(v, _)| v != i)
+                .collect();
+            if holders.is_empty() && temps.is_empty() {
+                continue;
+            }
+            sites.push(Site {
+                at: i,
+                place,
+                kind,
+                holders,
+                temps,
+            });
         }
-        if sites.iter().all(|s| s.3.is_empty() && s.4.is_none()) {
+        if sites.is_empty() {
             return Vec::new();
         }
         let users = self.users();
@@ -888,30 +761,17 @@ impl Gen<'_, '_> {
             .into_iter()
             .map(|(i, p, at)| (i, p, at, Access::Write));
         let index = self.site_index(&order, &sites, &reads);
-        let needs_uses = sites
-            .iter()
-            .any(|s| matches!(s.2, Kind::Excl | Kind::Elem(true)));
+        let needs_uses = sites.iter().any(|s| s.kind == Kind::Excl);
         let touches = needs_uses
             .then(|| self.accesses())
             .into_iter()
             .flatten()
             .filter_map(|(i, word)| {
                 let root = path_root(self.s, word)?;
-                // Only a local uncounted reference can change storage root.
-                let resolves = index.any_rooted
-                    && matches!(root, StorageRoot::Local(l)
-                    if b.local_flags[l as usize] & local_flags::PARAM == 0
-                    && super::local_ref(self.s.pool, b.local_ty[l as usize])
-                        .is_some_and(|(counted, _)| !counted));
-                if !resolves
-                    && !index
-                        .candidates(&order, b, i, root, index.any_rooted.then_some(root))
-                        .iter()
-                        .any(|&k| {
-                            sites[k as usize].1.0 == root
-                                && matches!(sites[k as usize].2, Kind::Excl | Kind::Elem(true))
-                        })
-                {
+                if !index.candidates(&order, b, i, root).iter().any(|&k| {
+                    let s = &sites[k as usize];
+                    s.place.0 == root && s.kind == Kind::Excl
+                }) {
                     return None;
                 }
                 Some((i, path_of(self.s, word)?, i, Access::Use))
@@ -922,36 +782,28 @@ impl Gen<'_, '_> {
         // The first conflict of one access (`place`, at `at`) with the sites
         // `cands`, in site order.
         let first_conflict = |wi: u32,
-                              place: &Path,
+                              (root, path): &Path,
                               at: u32,
                               access: Access,
-                              resolved: &Option<Path>,
-                              cands: &[u32],
-                              node: NodeIdx|
-         -> Option<String> {
+                              cands: &[u32]| {
             for &k in cands {
-                let (i, (r, sp), kind, holders, lp, is_rooted) = &sites[k as usize];
-                // A rooted loan's source resolves through the binding that
-                // holds it; `resolved` is computed whenever any loan is rooted.
-                let (root, path) = match resolved {
-                    Some(source) if *is_rooted => source,
-                    _ => place,
-                };
-                let root = *root;
-                if *r != root
+                let Site {
+                    at: i,
+                    place: (r, sp),
+                    kind,
+                    holders,
+                    temps,
+                } = &sites[k as usize];
+                let (i, kind) = (*i, *kind);
+                if r != root
                     || !overlap(sp, path)
-                    || *i == wi
-                    || access == Access::Use && !matches!(kind, Kind::Excl | Kind::Elem(true))
-                {
-                    continue;
-                }
-                if let Kind::Elem(excl) = *kind
-                    && !self.elem_conflict(excl, access, wi, path.len(), sp.len())
+                    || i == wi
+                    || access == Access::Use && kind != Kind::Excl
                 {
                     continue;
                 }
                 for (h, other) in holders {
-                    let (i, h) = (*i, *h);
+                    let h = *h;
                     if !order.hop(i, at, h) || order.kills(other, i, at) {
                         continue;
                     }
@@ -961,82 +813,45 @@ impl Gen<'_, '_> {
                     // loan until the call ends, so for the rest of the
                     // closure's body (`fn.closure.lifetime.call`).
                     let held = (self.bound.iter())
-                        .any(|x| x.0 == h && (x.2.0..x.2.1).contains(&node.raw()));
+                        .any(|x| x.0 == h && (x.2.0..x.2.1).contains(&b.syn[wi as usize].raw()));
                     if held || reads[h as usize].iter().any(|&u| live(u)) {
-                        let inner = matches!(kind, Kind::Elem(_))
-                            && sp.iter().any(|s| matches!(s, Proj::Field(_)));
-                        let msg = if access == Access::Move {
-                            self.move_message(root, h, *kind, inner)
-                        } else if let Kind::Elem(excl) = *kind {
-                            let what = self.elem_what(excl, access, wi, path.len() <= sp.len());
-                            self.elem_message(root, Some(h), what, inner)
+                        return Some(if access == Access::Move {
+                            self.move_message(*root, Some(h))
                         } else {
-                            self.conflict_message(root, h, *kind, inner)
-                        };
-                        return Some(msg);
+                            self.conflict_message(*root, Some(h), kind)
+                        });
                     }
                 }
-                // A loop over element references is one access for the
-                // whole loop (`flow.for.ref.access`), whatever its binding
-                // still reads, a wildcard's included.
-                if let (Kind::Elem(excl), Some(l)) = (*kind, *lp)
-                    && access != Access::Move
-                    && order.chain(at).contains(&l)
-                {
-                    let inner = sp.iter().any(|s| matches!(s, Proj::Field(_)));
-                    let what = self.elem_what(excl, access, wi, path.len() <= sp.len());
-                    let h = holders.first().map(|x| x.0);
-                    let msg = self.elem_message(root, h, what, inner);
-                    let msg = match msg.split_once(" and is used later; ") {
-                        Some((head, _)) => {
-                            format!("{head} in a loop over its elements; do it after the loop")
-                        }
-                        None => msg,
-                    };
-                    return Some(msg);
-                }
-                // A mutable source reference is the loop's loan, even
-                // when none of its yielded bindings is read afterward.
-                if let (Kind::Excl, Some(l), Some(_)) =
-                    (*kind, order.source_loop(*i), holders.first())
-                    && order.chain(at).contains(&l)
-                {
-                    let name = root.name(self.s);
-                    let place = if name.starts_with('$') {
-                        "the borrowed collection".to_owned()
+                // A temporary that holds the site, such as a receiver an
+                // `index_mut` call returned, holds it from its evaluation
+                // to its last use, within one evaluation: an access in
+                // between conflicts (`ref.excl.call`, `ref.excl.live`).
+                if temps.iter().any(|&(v, user)| {
+                    v != wi && order.flows(i, v) && order.flows(v, at) && order.before_use(at, user)
+                }) {
+                    return Some(if access == Access::Move {
+                        self.move_message(*root, None)
                     } else {
-                        format!("`{name}`")
-                    };
-                    return Some(format!(
-                        "this accesses {place} while its `&mut` borrowing loop is active; use the loop binding or wait until the loop ends"
-                    ));
+                        self.conflict_message(*root, None, kind)
+                    });
                 }
             }
             None
         };
         for (wi, place, at, access) in moves.chain(writes).chain(touches) {
-            let resolved = index.any_rooted.then(|| source_path(self.s, place.clone()));
             let node = b.syn[wi as usize];
             if node == NodeIdx::NONE || out.iter().any(|x| nests(range(x.0), range(node))) {
                 continue;
             }
-            let cands = index.candidates(&order, b, at, place.0, resolved.as_ref().map(|p| p.0));
+            let cands = index.candidates(&order, b, at, place.0);
             crate::work::loan_pairs(cands.len());
-            if let Some(msg) = first_conflict(wi, &place, at, access, &resolved, &cands, node) {
+            if let Some(msg) = first_conflict(wi, &place, at, access, &cands) {
                 out.push((node, msg));
             }
         }
         out
     }
 
-    /// `ref.excl.args`: a `&mut` a call takes against the call's other
-    /// arguments and receiver. One that holds a loan of an overlapping
-    /// place conflicts, and so does a use of one after a written `&mut`.
-    /// `ref.excl.args.shared`: a `&` a call takes against a write or a
-    /// move of an overlapping place in a later argument. `ref.elem.conflict`: an
-    /// element reference argument or a built-in call's element receiver
-    /// against a length change of its collection. A call that holds an
-    /// error of `found` already gets no other.
     pub(super) fn call_conflicts(
         &self,
         sol: &Solution,
@@ -1044,31 +859,24 @@ impl Gen<'_, '_> {
     ) -> Vec<(NodeIdx, String)> {
         let b = self.s.b;
         let range = |n: NodeIdx| super::super::range(self.s.cx.src.parse.tree.node(n));
-        // Each site loan: its id, its `Ref`, its place, and whether it is
-        // an element reference's.
-        let (elems, sites): (Vec<_>, Vec<_>) = (self.loans.iter().enumerate())
+        // Each site loan: its id, its `Ref`, the place a call's result
+        // holds after that call, which covers only its result path, and
+        // its place.
+        let sites: Vec<SiteLoan> = (self.loans.iter().enumerate())
             .filter_map(|(loan, o)| match *o {
-                Origin::Site(i) => loan_path(self.s, i).map(|(p, k)| (w(loan), i, p, k)),
+                Origin::Site(i) => {
+                    let (p, _) = loan_path(self.s, i)?;
+                    Some((w(loan), i, held_path(self.s, i, &p), p))
+                }
                 _ => None,
             })
-            .partition(|x| matches!(x.3, Kind::Elem(_)));
-        let elems: Vec<(u32, u32, Path, bool)> = (elems.into_iter())
-            .map(|x| (x.0, x.1, x.2, x.3 == Kind::Elem(true)))
             .collect();
-        // A site a call's result holds covers only its result path after
-        // that call.
-        let sites: Vec<SiteLoan> = (sites.into_iter())
-            .map(|(loan, i, p, k)| (loan, i, held_path(self.s, i, &p, k), p))
-            .collect();
-        // Each loan's place in `elems` or `sites`, so an argument's loans
-        // are read from its regions' values, never by a scan of every
-        // loan per argument.
-        let mut slot = vec![Slot::Other; self.loans.len()];
-        for (k, e) in elems.iter().enumerate() {
-            slot[e.0 as usize] = Slot::Elem(w(k));
-        }
+        // Each loan's place in `sites`, so an argument's loans are read
+        // from its regions' values, never by a scan of every loan per
+        // argument.
+        let mut slot = vec![None; self.loans.len()];
         for (k, x) in sites.iter().enumerate() {
-            slot[x.0 as usize] = Slot::Site(w(k));
+            slot[x.0 as usize] = Some(w(k));
         }
         // Per solved component an argument reaches, the loans its value
         // holds: `lists[by_comp[c]]`.
@@ -1100,10 +908,6 @@ impl Gen<'_, '_> {
                     args.push(v);
                 }
             });
-            // An element reference falls under `ref.elem.conflict`.
-            let elem = |j: u32, _: &Path| {
-                loan_path(self.s, j).is_some_and(|(_, kind)| matches!(kind, Kind::Elem(_)))
-            };
             if args.is_empty() {
                 continue;
             }
@@ -1125,20 +929,11 @@ impl Gen<'_, '_> {
                     _ => m,
                 })
                 .collect();
-            for (a, &v) in args.iter().enumerate() {
-                let arg = (c, (v, held[a]), (&args[..], &held[..]));
-                if let Some(e) = self.elem_arg_conflict(arg, &elems, &sites, t) {
-                    if !out.iter().any(|x| x.0 == e.0) {
-                        out.push(e);
-                    }
-                    break;
-                }
-                // An element reference falls under `ref.elem.conflict`.
-                let ((root, path), excl) = match loan_path(self.s, v) {
-                    Some((p, Kind::Shared)) => (p, false),
-                    Some((p, Kind::Excl)) => (p, true),
-                    _ => continue,
+            for &v in &args {
+                let Some(((root, path), kind)) = loan_path(self.s, v) else {
+                    continue;
                 };
+                let excl = kind == Kind::Excl;
                 let hit = |q: &Path| q.0 == root && overlap(&path, &q.1);
                 let mut hits = Vec::new();
                 let cw = w(c);
@@ -1148,7 +943,7 @@ impl Gen<'_, '_> {
                 if !excl {
                     let mut later: Vec<(u32, u32)> = window(&t.writes, |x| x.2, v, cw)
                         .iter()
-                        .filter(|(i, q, _)| !elem(*i, q) && hit(q))
+                        .filter(|(_, q, _)| hit(q))
                         .map(|x| (x.0, x.2))
                         .collect();
                     later.sort_stable_by_key(|x| x.0);
@@ -1183,7 +978,7 @@ impl Gen<'_, '_> {
                 if excl && site(self.s, v) {
                     hits.extend(
                         self.touched_paths(t, v, cw, root)
-                            .filter(|(j, q)| !elem(*j, q) && hit(q))
+                            .filter(|(_, q)| hit(q))
                             .map(|x| x.0),
                     );
                 }
@@ -1213,16 +1008,16 @@ impl Gen<'_, '_> {
         out
     }
 
-    /// The lists of the element and site loans value `u` holds, one per
-    /// solved component its regions reach, as indexes into `lists`. A
+    /// The lists of the site loans value `u` holds, one per solved
+    /// component its regions reach, as indexes into `lists`. A
     /// component's list is made once, from its value's loans and `slot`,
-    /// each loan's place in `call_conflicts`' element or site list, so its
-    /// loans are read once per body.
+    /// each loan's place in `call_conflicts`' site list, so its loans are
+    /// read once per body.
     fn held_lists(
         &self,
         sol: &Solution,
         u: u32,
-        slot: &[Slot],
+        slot: &[Option<u32>],
         (by_comp, lists): (&mut HashMap<u32, u32>, &mut Vec<Held>),
     ) -> Vec<u32> {
         let mut out: Vec<u32> = (self.val(u).map_or_default(|x| x.0).into_iter())
@@ -1230,13 +1025,8 @@ impl Gen<'_, '_> {
                 *by_comp.entry(sol.component(g)).or_insert_with(|| {
                     let mut h = Held::default();
                     crate::work::scan_work(1);
-                    for l in sol.loans(g) {
-                        match slot[l as usize] {
-                            Slot::Elem(k) => h.elems.push(k),
-                            Slot::Site(k) => h.sites.push(k),
-                            Slot::Other => {}
-                        }
-                    }
+                    h.sites
+                        .extend(sol.loans(g).filter_map(|l| slot[l as usize]));
                     lists.push(h);
                     w(lists.len() - 1)
                 })
@@ -1247,260 +1037,40 @@ impl Gen<'_, '_> {
         out
     }
 
-    /// `ref.elem.conflict`, `ref.elem.access.mut`: argument `v` of call
-    /// `c`, whose arguments are `args`, holds an element reference of
-    /// `elems`. It conflicts with a move of its collection or of a place
-    /// holding it in a later argument, a change of one in a later argument
-    /// or by the call ([`Self::elem_conflict`]), and a `&mut` into the
-    /// collection in any argument. A `&mut` element reference also
-    /// conflicts with any reference into the collection in another
-    /// argument, and with a use of the collection or of a place holding it
-    /// in a later one.
-    fn elem_arg_conflict(
-        &self,
-        (c, (v, held_v), (args, held)): ArgLoans<'_>,
-        elems: &[(u32, u32, Path, bool)],
-        sites: &[SiteLoan],
-        t: &CallTables,
-    ) -> Option<(NodeIdx, String)> {
-        let b = self.s.b;
-        let cw = w(c);
-        let name = |r: StorageRoot, sp: &[Proj]| {
-            let n = r.name(self.s);
-            let place = if n.starts_with('$') {
-                "a temporary".to_owned()
-            } else {
-                format!("`{n}`")
-            };
-            let inner = sp.iter().any(|s| matches!(s, Proj::Field(_)));
-            (place, inner)
-        };
-        let node_of = |xs: &[u32]| {
-            xs.iter()
-                .map(|&x| b.syn[x as usize])
-                .find(|&n| n != NodeIdx::NONE)
-        };
-        for &k in &held_v.elems {
-            let (loan, _, (root, sp), excl) = &elems[k as usize];
-            let (mut place, inner) = name(*root, sp);
-            let what = if inner {
-                "an element of a collection in it"
-            } else {
-                "an element of it"
-            };
-            for (mi, (r, q)) in window(&t.moves, |x| x.0, v, cw) {
-                let node = b.syn[*mi as usize];
-                if r == root && q.len() <= sp.len() && overlap(sp, q) && node != NodeIdx::NONE {
-                    return Some((
-                        node,
-                        format!(
-                            "this moves {place} while another argument of the same call refers to {what}; move it after the call"
-                        ),
-                    ));
-                }
-            }
-            if inner {
-                place = format!("a collection in {place}");
-            }
-            // The first such write the body lists: a write at the call
-            // itself counts too.
-            let mut first: Option<(NodeIdx, String)> = None;
-            let mut first_at = u32::MAX;
-            for &(wi, (r, ref q), at) in window(&t.writes, |x| x.2, v, cw + 1) {
-                if wi >= first_at || at == cw && wi == v || r != *root || !overlap(sp, q) {
-                    continue;
-                }
-                let whole = q.len() <= sp.len();
-                let into = !whole && b.tags[wi as usize] == Tag::Ref;
-                if !(into
-                    || whole && self.elem_conflict(false, Access::Write, wi, q.len(), sp.len()))
-                {
-                    continue;
-                }
-                let Some(node) = node_of(&[wi, at]) else {
-                    continue;
-                };
-                let msg = if into {
-                    format!(
-                        "this takes `&mut` of an element of {place} while another argument of the same call refers to an element of it; pass the indexes instead, or take one reference outside the call"
-                    )
-                } else {
-                    format!(
-                        "this may change {place} while another argument of the same call refers to an element of it; pass the element's index instead, or make the change outside the call"
-                    )
-                };
-                (first, first_at) = (Some((node, msg)), wi);
-            }
-            if first.is_some() {
-                return first;
-            }
-            if !excl {
-                continue;
-            }
-            // A `&mut` element reference: another reference into the
-            // collection, or a later use of it or of a place holding it.
-            let into = |u: u32, h: &Held| {
-                if b.tags[u as usize] == Tag::Ref
-                    && let Some((r, q)) = path_of(self.s, b.data[u as usize][0])
-                {
-                    return r == *root && overlap(sp, &q);
-                }
-                let other_elem = h.elems.iter().any(|&k2| {
-                    let (l2, _, (r, q), _) = &elems[k2 as usize];
-                    l2 != loan && r == root && overlap(sp, q)
-                });
-                let other_site = h.sites.iter().any(|&k2| {
-                    let (_, _, after, q) = &sites[k2 as usize];
-                    let q = after.as_ref().filter(|x| x.0 != c).map_or(q, |x| &x.1);
-                    q.0 == *root && overlap(sp, &q.1)
-                });
-                other_elem || other_site
-            };
-            if let Some(node) = node_of(
-                &(args.iter().zip(held))
-                    .filter(|&(&u, h)| u != v && into(u, h))
-                    .map(|x| *x.0)
-                    .collect::<Vec<_>>(),
-            ) {
-                return Some((
-                    node,
-                    format!(
-                        "this refers to {place} while another argument of the same call refers to an element of it as `&mut`; pass the indexes instead, or copy what this argument needs into a local before the call"
-                    ),
-                ));
-            }
-            let later: Vec<u32> = self
-                .touched_paths(t, v, cw, *root)
-                .filter(|(_, (_, q))| q.len() <= sp.len() && overlap(sp, q))
-                .map(|x| x.0)
-                .collect();
-            if let Some(node) = node_of(&later) {
-                return Some((
-                    node,
-                    format!(
-                        "this uses {place} while another argument of the same call refers to an element of it as `&mut`; copy what this argument needs into a local before the call"
-                    ),
-                ));
-            }
-        }
-        None
-    }
-
-    /// Whether access `wi` of a place `len` steps long conflicts with an
-    /// element reference of a collection `sp` steps long, `&mut` when
-    /// `excl`, whose place it overlaps. A move or a change of the
-    /// collection or of a place holding it conflicts
-    /// (`ref.elem.access.length`); a `&mut` into the collection
-    /// conflicts too. For a `&mut` reference, so does any use of the
-    /// collection or of a place holding it, and any reference into it
-    /// (`ref.elem.access.mut`). Reads and stores of its elements do not.
-    fn elem_conflict(&self, excl: bool, access: Access, wi: u32, len: usize, sp: usize) -> bool {
-        let whole = len <= sp;
-        let reference = self.s.b.tags[wi as usize] == Tag::Ref;
-        match access {
-            Access::Move | Access::Write if whole => true,
-            Access::Move => false,
-            Access::Write => reference,
-            Access::Use => excl && (whole || reference),
-        }
-    }
-
-    /// What an access that [`Self::elem_conflict`] found does, for its
-    /// message.
-    fn elem_what(&self, excl: bool, access: Access, wi: u32, whole: bool) -> ElemWhat {
-        let tag = self.s.b.tags[wi as usize];
-        match (access, whole, tag) {
-            (_, false, _) => ElemWhat::Reference(excl),
-            (Access::Write, true, Tag::Store) => ElemWhat::Replace,
-            (Access::Write, true, _) => ElemWhat::Resize,
-            _ => ElemWhat::Use,
-        }
-    }
-
-    /// The message of an element reference's conflict on local `root`,
-    /// held by local `holder` if any, `inner` when the collection is a
-    /// part of it.
-    fn elem_message(
-        &self,
-        root: StorageRoot,
-        holder: Option<u32>,
-        what: ElemWhat,
-        inner: bool,
-    ) -> String {
-        let (b, names) = (self.s.b, &self.s.cx.names);
-        let name = |l: u32| {
-            let n = names.text(b.local_name[l as usize]);
-            (!n.starts_with('$')).then(|| format!("`{n}`"))
-        };
-        let mut place = root
-            .display(self.s)
-            .unwrap_or_else(|| "a temporary".to_owned());
-        if inner {
-            place = format!("a collection in {place}");
-        }
-        let (h, after) = match holder.and_then(name) {
-            Some(h) => (h.clone(), format!("{h}'s last use")),
-            None => ("a reference".to_owned(), "that use".to_owned()),
-        };
-        let mutable = if matches!(what, ElemWhat::Use | ElemWhat::Reference(true)) {
-            " as `&mut`"
-        } else {
-            ""
-        };
-        let does = match what {
-            ElemWhat::Resize => format!("may change the length of {place}"),
-            ElemWhat::Replace => format!("replaces {place}"),
-            ElemWhat::Reference(_) => format!("takes a reference into {place}"),
-            ElemWhat::Use => format!("uses {place}"),
-        };
-        format!(
-            "this {does} while {h} refers to an element of it{mutable} and is used later; do it after {after}"
-        )
-    }
-
     /// The message of a move of local `root` or a part of it while a
-    /// loan of it is live (`ref.excl.move`), `inner` when an element
-    /// reference's collection is a part of it.
-    fn move_message(&self, root: StorageRoot, holder: u32, kind: Kind, inner: bool) -> String {
+    /// loan of it that `holder`, or a temporary, holds is live
+    /// (`ref.excl.move`).
+    fn move_message(&self, root: StorageRoot, holder: Option<u32>) -> String {
         let (b, names) = (self.s.b, &self.s.cx.names);
-        let name = |l: u32| {
-            let n = names.text(b.local_name[l as usize]);
+        let name = |l: Option<u32>| {
+            let n = names.text(b.local_name[l? as usize]);
             (!n.starts_with('$')).then(|| format!("`{n}`"))
         };
         let place = root
             .display(self.s)
             .unwrap_or_else(|| "a temporary".to_owned());
-        let what = match (kind, inner) {
-            (Kind::Elem(_), true) => "an element of a collection in it",
-            (Kind::Elem(_), false) => "an element of it",
-            _ => "it",
-        };
         match name(holder) {
             Some(h) => format!(
-                "this moves {place} while {h} refers to {what} and is used later; move it after {h}'s last use"
+                "this moves {place} while {h} refers to it and is used later; move it after {h}'s last use"
             ),
             None => format!(
-                "this moves {place} while a reference to {what} is used later; move it after that use"
+                "this moves {place} while a reference to it is used later; move it after that use"
             ),
         }
     }
 
-    /// The message of a conflict on local `root`, `inner` when the
-    /// collection is a part of it.
-    fn conflict_message(&self, root: StorageRoot, holder: u32, kind: Kind, inner: bool) -> String {
+    /// The message of a conflict on local `root` with a loan of kind
+    /// `kind` that `holder`, or a temporary, holds.
+    fn conflict_message(&self, root: StorageRoot, holder: Option<u32>, kind: Kind) -> String {
         let (b, names) = (self.s.b, &self.s.cx.names);
-        let name = |l: u32| {
-            let n = names.text(b.local_name[l as usize]);
+        let name = |l: Option<u32>| {
+            let n = names.text(b.local_name[l? as usize]);
             (!n.starts_with('$')).then(|| format!("`{n}`"))
         };
-        let mut place = root
+        let place = root
             .display(self.s)
             .unwrap_or_else(|| "a temporary".to_owned());
-        if inner {
-            place = format!("a collection in {place}");
-        }
         match (name(holder), kind) {
-            (_, Kind::Elem(_)) => self.elem_message(root, Some(holder), ElemWhat::Resize, inner),
             (Some(h), Kind::Excl) => format!(
                 "this uses {place} while {h} refers to it as `&mut` and is used later; use {place} after {h}'s last use, or through {h}"
             ),
@@ -1522,9 +1092,6 @@ struct Order<'x, 's, 'a> {
     b: &'x Body,
     t: &'x Topology,
     cx: &'x Gen<'s, 'a>,
-    /// The first loop whose written source is each node, indexed once on
-    /// first use ([`Order::source_loop`]).
-    loops: std::cell::OnceCell<HashMap<u32, u32>>,
 }
 
 impl Order<'_, '_, '_> {
@@ -1543,60 +1110,6 @@ impl Order<'_, '_, '_> {
         (p != NONE).then_some(p)
     }
 
-    /// A loop whose written source expression made reference `i`.
-    /// Its exclusive source loan covers every iteration's whole body.
-    fn source_loop(&self, i: u32) -> Option<u32> {
-        let b = self.b;
-        let at = b.syn[i as usize];
-        if at == NodeIdx::NONE || b.tags[i as usize] != Tag::Ref {
-            return None;
-        }
-        let pool = self.cx.s.pool;
-        let TyData::Ref { inner, .. } = pool.get(b.ty[i as usize]) else {
-            return None;
-        };
-        if !matches!(pool.get(inner), TyData::Adt(AdtId::Declared(def), _) if def == self.cx.s.cx.names.known.map)
-        {
-            return None;
-        }
-        let loops = self.loops.get_or_init(|| {
-            let tree = &self.cx.s.cx.src.parse.tree;
-            let mut out = HashMap::default();
-            for l in 0..b.tags.len() {
-                if b.tags[l] != Tag::Loop || b.syn[l] == NodeIdx::NONE {
-                    continue;
-                }
-                let node = tree.node(b.syn[l]);
-                if node.kind() != SyntaxKind::ForExpr {
-                    continue;
-                }
-                if let Some(source) = node.children().nth(1) {
-                    let source = crate::elem_refs::strip_parens(source);
-                    out.entry(source.index().raw()).or_insert(w(l));
-                }
-            }
-            out
-        });
-        loops.get(&at.raw()).copied()
-    }
-
-    /// The loop of `for p in &xs` or `for p in &mut xs` whose element
-    /// reference `Ref` `i` is: the innermost loop around it, when its
-    /// place starts at a read of `xs` made before that loop, once.
-    fn ref_loop(&self, i: u32) -> Option<u32> {
-        let b = self.b;
-        let p = b.decode_place(b.data[i as usize][0])?;
-        let PlaceRoot::Value(r) = p.root else {
-            return None;
-        };
-        let r = r.as_inst()?.0;
-        if b.tags.get(r as usize) != Some(&Tag::Read) {
-            return None;
-        }
-        let l = (self.chain(i).into_iter()).find(|&a| b.tags[a as usize] == Tag::Loop)?;
-        (!self.chain(r).contains(&l)).then_some(l)
-    }
-
     fn chain(&self, x: u32) -> Vec<u32> {
         std::iter::successors(Some(x), |&y| self.up(y))
             .take(self.t.blk.len())
@@ -1607,6 +1120,19 @@ impl Order<'_, '_, '_> {
     /// lifetime: later in the block structure, or in a later iteration of
     /// a loop that holds both and that `h` was declared outside.
     fn hop(&self, x: u32, y: u32, h: u32) -> bool {
+        self.after(x, y, |l| self.outside(h, l))
+    }
+
+    /// Whether `y` may run after `x` in one evaluation: later in the block
+    /// structure, with no loop iteration between them, as a temporary
+    /// lives from its evaluation to its last use.
+    fn flows(&self, x: u32, y: u32) -> bool {
+        self.after(x, y, |_| false)
+    }
+
+    /// [`Self::hop`] where `carries(l)` says whether loop `l` carries what
+    /// one iteration made into the next.
+    fn after(&self, x: u32, y: u32, carries: impl Fn(u32) -> bool) -> bool {
         let (cx, cy) = (self.chain(x), self.chain(y));
         let Some(k) = cy.iter().position(|a| cx.contains(a)) else {
             return x < y;
@@ -1614,9 +1140,66 @@ impl Order<'_, '_, '_> {
         let lca = cy[k];
         let again = cy[k..]
             .iter()
-            .any(|&l| self.b.tags[l as usize] == Tag::Loop && self.outside(h, l));
-        let before = x < y || self.decides(&cx, &cy, k, lca);
+            .any(|&l| self.b.tags[l as usize] == Tag::Loop && carries(l) && !self.leaves(&cx, l));
+        // A match's arms run after the block that decides it, wherever
+        // the body lists them.
+        let before = if self.decides(&cx, &cy, k, lca) {
+            true
+        } else if let Some(j) = cx.iter().position(|&a| a == lca)
+            && self.decides(&cy, &cx, j, lca)
+        {
+            false
+        } else {
+            x < y
+        };
         again || before && !self.apart(&cx, &cy, k, lca) && !self.ends(&cx, lca)
+    }
+
+    /// Whether access `at` runs before instruction `user` uses its operand:
+    /// earlier in the block structure, and not in a block `user` runs
+    /// after it has taken the operand, as a `match` takes its scrutinee
+    /// before its arms and an `if` its condition before its branches.
+    fn before_use(&self, at: u32, user: u32) -> bool {
+        if !self.flows(at, user) {
+            return false;
+        }
+        let chain = self.chain(at);
+        let Some(j) = chain.iter().position(|&c| c == user) else {
+            return true;
+        };
+        let b = self.b;
+        j > 0
+            && b.tags[user as usize] == Tag::Match
+            && b.record(b.data[user as usize][1]).first() == Some(&chain[j - 1])
+    }
+
+    /// Whether a statement after `x`'s, in a block between `x` and loop
+    /// `l`, leaves `l` on every path: a `return`, a call that never
+    /// returns, or a `break` with no inner loop between it and `l`. Such
+    /// an `x` never reaches `l`'s next iteration.
+    fn leaves(&self, cx: &[u32], l: u32) -> bool {
+        let b = self.b;
+        let Some(end) = cx.iter().position(|&a| a == l) else {
+            return false;
+        };
+        (0..end.saturating_sub(1)).any(|j| {
+            let (c, blk) = (cx[j], cx[j + 1] as usize);
+            let inner = cx[j + 1..end]
+                .iter()
+                .any(|&a| b.tags[a as usize] == Tag::Loop);
+            b.tags[blk] == Tag::Block
+                && self.t.blk[c as usize] == cx[j + 1]
+                && (b.record(b.data[blk][0]).iter())
+                    .skip(self.t.pos[c as usize] as usize + 1)
+                    .any(|&s| {
+                        b.ty[s as usize] == Ty::NEVER
+                            && match b.tags[s as usize] {
+                                Tag::Return | Tag::Call => true,
+                                Tag::Break => !inner,
+                                _ => false,
+                            }
+                    })
+        })
     }
 
     /// Whether `x` lies in the block that decides match `lca` and `y` in
@@ -1693,7 +1276,8 @@ impl Order<'_, '_, '_> {
     }
 
     /// Whether local `h` was declared outside loop `l`, so that it keeps
-    /// what an iteration put in it.
+    /// what an iteration put in it. A local declared at the loop itself,
+    /// such as a `for` loop's cursor, is set before its first iteration.
     fn outside(&self, h: u32, l: u32) -> bool {
         let b = self.b;
         let decl = b.local_syn[h as usize];
@@ -1705,15 +1289,22 @@ impl Order<'_, '_, '_> {
             return true;
         }
         let (lo, hi) = super::super::range(self.cx.s.cx.src.parse.tree.node(at));
-        !(lo <= decl.raw() && decl.raw() < hi)
+        decl == at || !(lo <= decl.raw() && decl.raw() < hi)
     }
 }
 
-/// A site loan checked by [`Gen::conflicts`]: its `Ref`, its place, its
-/// kind, the locals that hold it each with its stores of a value that does
-/// not, an element reference loop's loop, and whether its source resolves
-/// through the binding that holds it.
-type Site = (u32, Path, Kind, Vec<(u32, Vec<u32>)>, Option<u32>, bool);
+/// A site loan checked by [`Gen::conflicts`].
+struct Site {
+    /// Its `Ref`.
+    at: u32,
+    place: Path,
+    kind: Kind,
+    /// The locals that hold it, each with its stores of a value that does
+    /// not.
+    holders: Vec<(u32, Vec<u32>)>,
+    /// The temporaries that hold it, each with its last user.
+    temps: Vec<(u32, u32)>,
+}
 
 /// A static index over intervals `(lo, hi, item)`: the items whose
 /// interval holds a point, in `O((found + 1) log n)`, by a maximum tree
@@ -1775,13 +1366,10 @@ impl Stab {
 /// each of those containers lists the sites it can make candidates.
 #[derive(Default)]
 struct SiteIndex {
-    /// By the root a site covers: the sites that compare it with their
-    /// accesses' own root, and the rooted ones, with their sources'.
+    /// By the root a site covers: the sites, by the span from the site to
+    /// its holders' last read.
     plain: HashMap<StorageRoot, Stab>,
-    rooted: HashMap<StorageRoot, Stab>,
-    any_rooted: bool,
-    /// By loop: the sites a holder outside it, or an element or source
-    /// loop of it, ties to accesses inside it.
+    /// By loop: the sites a holder outside it ties to accesses inside it.
     loops: HashMap<u32, Vec<u32>>,
     /// By `match`: the sites made in its scrutinee block.
     arms: HashMap<u32, Vec<u32>>,
@@ -1798,13 +1386,9 @@ impl SiteIndex {
         b: &Body,
         at: u32,
         root: StorageRoot,
-        resolved: Option<StorageRoot>,
     ) -> Vec<u32> {
         let mut out = Vec::new();
         if let Some(stab) = self.plain.get(&root) {
-            stab.query(at, &mut out);
-        }
-        if let Some(stab) = resolved.and_then(|r| self.rooted.get(&r)) {
             stab.query(at, &mut out);
         }
         let chain = order.chain(at);
@@ -1841,14 +1425,14 @@ impl Gen<'_, '_> {
         let b = self.s.b;
         let bound: hd_base::HashSet<u32> = self.bound.iter().map(|x| x.0).collect();
         let mut index = SiteIndex::default();
-        let (mut plain, mut rooted): (HashMap<StorageRoot, Vec<_>>, HashMap<StorageRoot, Vec<_>>) =
-            Default::default();
+        let mut plain: HashMap<StorageRoot, Vec<_>> = HashMap::default();
         // The loops and matches around each local's reads.
         let mut around: HashMap<u32, Vec<u32>> = HashMap::default();
         let is_container = |c: u32| matches!(b.tags[c as usize], Tag::Loop | Tag::Match);
-        for (k, (i, (root, _), _, holders, lp, is_rooted)) in sites.iter().enumerate() {
-            let k = w(k);
-            let chain = order.chain(*i);
+        for (k, site) in sites.iter().enumerate() {
+            let (k, i, root) = (w(k), site.at, site.place.0);
+            let (holders, temps) = (&site.holders, &site.temps);
+            let chain = order.chain(i);
             let mine: Vec<u32> = chain.iter().copied().filter(|&c| is_container(c)).collect();
             // In a match's scrutinee block, which runs before its arms.
             for (j, &c) in chain.iter().enumerate().skip(1) {
@@ -1858,7 +1442,7 @@ impl Gen<'_, '_> {
                     index.arms.entry(c).or_default().push(k);
                 }
             }
-            let mut last: Option<u32> = None;
+            let mut last: Option<u32> = temps.iter().map(|x| x.1).max();
             for (h, _) in holders {
                 let end = if bound.contains(h) {
                     Some(u32::MAX)
@@ -1891,20 +1475,11 @@ impl Gen<'_, '_> {
                     }
                 }
             }
-            for l in [*lp, order.source_loop(*i).filter(|_| !holders.is_empty())]
-                .into_iter()
-                .flatten()
-            {
-                index.loops.entry(l).or_default().push(k);
-            }
             if let Some(hi) = last {
-                let into = if *is_rooted { &mut rooted } else { &mut plain };
-                into.entry(*root).or_default().push((*i, hi, k));
+                plain.entry(root).or_default().push((i, hi, k));
             }
-            index.any_rooted |= *is_rooted;
         }
         index.plain = plain.into_iter().map(|(r, v)| (r, Stab::new(v))).collect();
-        index.rooted = rooted.into_iter().map(|(r, v)| (r, Stab::new(v))).collect();
         for l in index.loops.values_mut() {
             l.sort_stable();
             l.dedup();

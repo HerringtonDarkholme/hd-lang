@@ -7,7 +7,10 @@ fn f(a: Nope) -> i32: 1
 
 fn h() -> i32: f([])
 > app/main/h
->   %0 = NewList - [] : List[_]
->   %1 = Call app/main/f[] (%0) : i32
->   %2 = Block %1 : i32
+>   local $0 $ref: List[_] [assigned]
+>   %0 = Call std/iter/FromListLiteral.literal_with_capacity for List[_] [_] via Impl (0:usize) : List[_]
+>   %1 = Store [$0] %0 : ()
+>   %2 = Read [$0] : List[_]
+>   %3 = Call app/main/f[] (%2) : i32
+>   %4 = Block %3 : i32
 > error: main.hd:100..104: unknown-type: no type named `Nope`

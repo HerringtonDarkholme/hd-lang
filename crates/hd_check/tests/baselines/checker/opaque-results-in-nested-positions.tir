@@ -6,8 +6,15 @@
 fn many() -> List[impl Display]:
     [1, 2]
 > app/main/many
->   %0 = NewList - [1:usize 2:usize] : List[usize]
->   %1 = Block %0 : List[usize]
+>   local $0 $ref: List[usize] [read assigned captured captured-assigned]
+>   %0 = Call std/iter/FromListLiteral.literal_with_capacity for List[usize] [usize] via Impl (2:usize) : List[usize]
+>   %1 = Store [$0] %0 : ()
+>   %2 = Ref mut local [$0] : &mut List[usize]
+>   %3 = Call std/iter/FromListLiteral.literal_push for List[usize] [usize] via Impl (%2, 1:usize) : ()
+>   %4 = Ref mut local [$0] : &mut List[usize]
+>   %5 = Call std/iter/FromListLiteral.literal_push for List[usize] [usize] via Impl (%4, 2:usize) : ()
+>   %6 = Read [$0] : List[usize]
+>   %7 = Block %6 : List[usize]
 
 fn pair() -> (impl Display, impl Display):
     (1, "a")
@@ -30,9 +37,16 @@ fn maybe(b: bool) -> (impl Display)?:
 fn rest() -> (i32, List[impl Display]...):
     (1, 2, 3)
 > app/main/rest
->   %0 = NewList - [2:usize 3:usize] : List[usize]
->   %1 = NewTuple %0 [1:i32] : (i32, List[usize]...)
->   %2 = Block %1 : (i32, List[usize]...)
+>   local $0 $ref: List[usize] [read assigned captured captured-assigned]
+>   %0 = Call std/iter/FromListLiteral.literal_with_capacity for List[usize] [usize] via Impl (2:usize) : List[usize]
+>   %1 = Store [$0] %0 : ()
+>   %2 = Ref mut local [$0] : &mut List[usize]
+>   %3 = Call std/iter/FromListLiteral.literal_push for List[usize] [usize] via Impl (%2, 2:usize) : ()
+>   %4 = Ref mut local [$0] : &mut List[usize]
+>   %5 = Call std/iter/FromListLiteral.literal_push for List[usize] [usize] via Impl (%4, 3:usize) : ()
+>   %6 = Read [$0] : List[usize]
+>   %7 = NewTuple %6 [1:i32] : (i32, List[usize]...)
+>   %8 = Block %7 : (i32, List[usize]...)
 
 fn maker() -> (fn() -> i32, impl Display):
     (fn() -> i32: 1, 2)
@@ -55,24 +69,31 @@ fn count(n: i32) -> List[impl Display]:
     if n == 0:
 > app/main/count
 >   local $0 n: i32 [param read]
+>   local $1 $ref: List[usize] [read assigned captured captured-assigned]
 >   %0 = Read [$0] : i32
 >   %1 = Prim Eq [%0 0:i32] : bool
->   %5 = If %1 [%4 -] : ()
->   %9 = Block %8 : List[usize]
+>   %9 = If %1 [%8 -] : ()
+>   %13 = Block %12 : List[usize]
         return [1]
->   %2 = NewList - [1:usize] : List[usize]
->   %3 = Return %2 : never
->   %4 = Block - : never
+>   %2 = Call std/iter/FromListLiteral.literal_with_capacity for List[usize] [usize] via Impl (1:usize) : List[usize]
+>   %3 = Store [$1] %2 : ()
+>   %4 = Ref mut local [$1] : &mut List[usize]
+>   %5 = Call std/iter/FromListLiteral.literal_push for List[usize] [usize] via Impl (%4, 1:usize) : ()
+>   %6 = Read [$1] : List[usize]
+>   %7 = Return %6 : never
+>   %8 = Block - : never
     count(n - 1)
->   %6 = Read [$0] : i32
->   %7 = Prim Sub [%6 1:i32] : i32
->   %8 = Call app/main/count[] (%7) : List[impl Display]
+>   %10 = Read [$0] : i32
+>   %11 = Prim Sub [%10 1:i32] : i32
+>   %12 = Call app/main/count[] (%11) : List[impl Display]
 
 fn use_all() -> usize:
     _ := pair()
 > app/main/use_all
+>   local $0 $ref: List[impl Display] [read assigned captured captured-assigned]
+>   local $1 $ref: List[impl Display] [read assigned captured captured-assigned]
 >   %0 = Call app/main/pair[] () : (impl Display, impl Display)
->   %10 = Block %9 : usize
+>   %14 = Block %13 : usize
     _ := maybe(true)
 >   %1 = Call app/main/maybe[] (1:bool) : impl Display?
     _ := rest()
@@ -83,7 +104,11 @@ fn use_all() -> usize:
 >   %4 = Call app/main/boxed[] () : *impl Display
     many().len() + count(2).len()
 >   %5 = Call app/main/many[] () : List[impl Display]
->   %6 = Intrinsic ListLen [%5] : usize
->   %7 = Call app/main/count[] (2:i32) : List[impl Display]
->   %8 = Intrinsic ListLen [%7] : usize
->   %9 = Prim Add [%6 %8] : usize
+>   %6 = Store [$0] %5 : ()
+>   %7 = Ref local [$0] : &List[impl Display]
+>   %8 = Call std/collections.list/impl[T < ?Copy] List[T].len[impl Display] (%7) : usize
+>   %9 = Call app/main/count[] (2:i32) : List[impl Display]
+>   %10 = Store [$1] %9 : ()
+>   %11 = Ref local [$1] : &List[impl Display]
+>   %12 = Call std/collections.list/impl[T < ?Copy] List[T].len[impl Display] (%11) : usize
+>   %13 = Prim Add [%8 %12] : usize

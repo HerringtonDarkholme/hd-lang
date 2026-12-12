@@ -3,11 +3,16 @@
 fn make[T, $ R, N < const i32](value: T) -> (impl Eq, List[impl Eq]):
     (+1, [+2])
 > app/main/make
->   %0 = NewList - [2:i32] : List[i32]
->   %1 = NewTuple - [1:i32 %0] : (i32, List[i32])
->   %2 = Block %1 : (i32, List[i32])
+>   local $1 $ref: List[i32] [read assigned captured captured-assigned]
+>   %0 = Call std/iter/FromListLiteral.literal_with_capacity for List[i32] [i32] via Impl (1:usize) : List[i32]
+>   %1 = Store [$1] %0 : ()
+>   %2 = Ref mut local [$1] : &mut List[i32]
+>   %3 = Call std/iter/FromListLiteral.literal_push for List[i32] [i32] via Impl (%2, 2:i32) : ()
+>   %4 = Read [$1] : List[i32]
+>   %5 = NewTuple - [1:i32 %4] : (i32, List[i32])
+>   %6 = Block %5 : (i32, List[i32])
 
-fn same[T](left: T, right: T) -> void:
+fn same[T < ?Copy](left: T, right: T) -> void:
     pass
 > app/main/same
 >   %0 = Block - : ()

@@ -4,5 +4,5 @@
 pub fn main() -> void:
     a := box([+1, 2])
     b := a
-    for c in &a:
+    for c in &*a:
         b.push(*c)

@@ -37,10 +37,10 @@ fn handler[R]() -> Handler[fn(i64) -> R]:
     Handler::[fn(i64) -> R] {}
 
 @annotate::[F](.Field)
-struct Fallback[F]:
+struct Fallback[F < ?Copy]:
     make: fn() -> F?
 
-fn fallback[F, G < Fn() -> F? & 'static](make: G) -> Fallback[F]:
+fn fallback[F < ?Copy, G < Fn() -> F? & 'static](make: G) -> Fallback[F]:
     Fallback::[F] { make: fn(): make() }
 
 fn missing[T]() -> T?:

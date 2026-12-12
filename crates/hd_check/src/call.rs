@@ -5994,16 +5994,10 @@ impl Ck<'_, '_> {
             };
             if matches!(self.solve(tref), Ok(Answer::Fails(_))) {
                 let shown = self.show(field);
-                return crate::marker_part::note(
-                    &cx.names,
-                    self.pool(),
-                    trait_,
-                    (&name, field),
-                    &shown,
-                );
+                return crate::marker_part::note(&cx.names, trait_, &name, &shown);
             }
         }
-        crate::marker_part::leaf(&cx.names, self.pool(), trait_, ty).to_owned()
+        String::new()
     }
 
     fn inherent_where(

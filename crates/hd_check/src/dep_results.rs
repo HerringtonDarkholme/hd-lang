@@ -2523,12 +2523,6 @@ struct Inputs<'a> {
     /// Per instruction, whether it may take a run-time loan
     /// ([`runtime_sites`]).
     runtime: Vec<bool>,
-    /// The locals a crossing closure captures: a reference one holds is a
-    /// frozen loan, whose element stores conflict too (`ref.frozen.write`).
-    frozen: Vec<u32>,
-    /// The one `Store` of the whole of each local, indexed once on first
-    /// use ([`Inputs::sole_stores`]).
-    sole: std::cell::OnceCell<Vec<u32>>,
     /// Canonical words and terminal roots of read/coercion chains, built lazily once.
     place_words: std::cell::OnceCell<(Vec<u32>, Vec<u32>)>,
     /// The call that returns a result holding each site loan, with the
@@ -2541,28 +2535,6 @@ struct Inputs<'a> {
 }
 
 impl<'a> Inputs<'a> {
-    /// Per local, its only whole-value `Store`, or `u32::MAX` for none or
-    /// several: one pass over the body, so resolving a reference binding's
-    /// source reads a table instead of scanning every instruction.
-    fn sole_stores(&self) -> &[u32] {
-        self.sole.get_or_init(|| {
-            let b = self.b;
-            let mut out = vec![u32::MAX; b.local_ty.len()];
-            let mut seen = vec![false; b.local_ty.len()];
-            for i in 0..b.tags.len() {
-                if let Some((l, true)) = b.stored_local(i) {
-                    let l = l.raw() as usize;
-                    out[l] = if std::mem::replace(&mut seen[l], true) {
-                        u32::MAX
-                    } else {
-                        w(i)
-                    };
-                }
-            }
-            out
-        })
-    }
-
     /// The call whose result holds site loan `i`, with the steps its result
     /// paths name (`ref.result.path.caller`); the lowest call when
     /// several do. One pass over the calls, then a lookup per loan.
@@ -5123,7 +5095,7 @@ impl Ck<'_, '_> {
         let mut calls: HashMap<u32, CallSig> = HashMap::default();
         let mut closures: Vec<(usize, DepSig)> = Vec::new();
         let mut through = !statics.is_empty() || !markers.is_empty();
-        let mut first_elem_ref = u32::MAX;
+        let mut first_held = u32::MAX;
         for i in 0..body.tags.len() {
             if matches!(body.tags[i], Tag::Call | Tag::Await | Tag::CallValue)
                 && let Some((mut sig, took)) = self.call_sig(ls, body, i, &values)
@@ -5154,6 +5126,9 @@ impl Ck<'_, '_> {
             }
             // A call that takes a reference beside another argument
             // (`ref.excl.args`, `ref.excl.args.shared`).
+            // A call that takes a reference and returns one may hand its
+            // loan to a temporary, such as an `index_mut` receiver or a
+            // loop's cursor (`ref.excl.call`, `ref.excl.live`).
             if matches!(body.tags[i], Tag::Call | Tag::Await | Tag::CallValue) {
                 let (mut n, mut m) = (0, false);
                 slots(body, i, |_, v, word| {
@@ -5163,14 +5138,13 @@ impl Ck<'_, '_> {
                     }
                 });
                 through |= m && n > 1;
+                if m && !ls.of(body.ty[i]).slots.is_empty() {
+                    first_held = first_held.min(w(i));
+                }
             }
-            // A write after an element reference, a wildcard loop's
-            // included (`ref.elem.conflict`).
+            // A write after such a call (`ref.excl.call`, `ref.excl.live`).
             if constraints::writes_place(pool, body, i) {
-                through |= first_elem_ref < w(i);
-            }
-            if constraints::elem_ref(body, i) {
-                first_elem_ref = first_elem_ref.min(w(i));
+                through |= first_held < w(i);
             }
             match body.tags[i] {
                 // A block's or a loop's value may leave a local's scope.
@@ -5331,8 +5305,6 @@ impl Ck<'_, '_> {
             markers: &markers,
             lent,
             runtime,
-            frozen: self.frozen_locals(),
-            sole: std::cell::OnceCell::new(),
             place_words: std::cell::OnceCell::new(),
             held: std::cell::OnceCell::new(),
         };

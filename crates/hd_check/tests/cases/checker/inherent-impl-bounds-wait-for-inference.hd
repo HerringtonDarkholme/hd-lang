@@ -3,10 +3,9 @@
 # decides later reports `unsatisfied-trait-bound` at that call (#1773):
 # `max`, `min` and `sort` of `impl[T < Ord] List[T]` on float literals;
 # `Heap::new()` and `push` of `impl[T < Ord] Heap[T]`; `Set::new()` and
-# `contains` of `impl[T < Eq & Hash] Set[T]`; and an empty `{}` with
-# `keys` of `impl[K < Eq & Hash, V] Map[K, V]` and collecting its cursor,
-# each once the element
-# settles to `f64`. A call whose types lookup already knew adds no goal.
+# `contains` of `impl[T < Eq & Hash] Set[T]`; and a map built from `{}`,
+# at its index store and at `keys` of `impl[K < Eq & Hash, V] Map[K, V]`,
+# each once the element settles to `f64`. A call whose types lookup already knew adds no goal.
 use std.collections.{Heap, Set}
 
 pub fn largest() -> f64?:

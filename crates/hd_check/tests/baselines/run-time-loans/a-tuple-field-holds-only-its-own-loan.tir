@@ -10,9 +10,13 @@ impl Slots:
         &self.items[index]
 > app/main/impl Slots.at
 >   local $1 index: usize [param read]
->   %0 = Read [$1] : usize
->   %1 = Ref local [*$0 .items [%0]] : &string
->   %2 = Block %1 : &string
+>   %0 = Ref local [*$0 .items] : &List[string]
+>   %1 = Read [$1] : usize
+>   %2 = Call std/ops/Index.index for List[string] [usize] via Impl (%0, %1) : &string
+>   %3 = Ref local [*%2] : &string
+>   %4 = LoanBegin %3 #0 : ()
+>   %5 = LoanClose %4 : ()
+>   %6 = Block %3 : &string
 
 fn pick(p: *mut Slots, q: *mut Slots) -> string:
     first := (p.at(0), q.at(0))._0
@@ -32,10 +36,13 @@ fn pick(p: *mut Slots, q: *mut Slots) -> string:
 >   %9 = Read [%8 .0] : &string
 >   %10 = LoanClose %5 : ()
 >   %11 = Store [$2] %9 : ()
->   %16 = Block %14 : string
+>   %19 = Block %17 : string
     q.items.push("x")
->   %12 = Read [*$1 .items] : List[string]
->   %13 = Intrinsic ListPush [%12 "x"] : ()
+>   %12 = Ref mut local [*$1 .items] : &mut List[string]
+>   %13 = LoanBegin %12 #0 : ()
+>   %14 = LoanBegin %12 #2 : ()
+>   %15 = Call std/collections.list/impl[T < ?Copy] List[T].push[string] (%12, "x") : ()
+>   %16 = LoanClose %13 : ()
     *first
->   %14 = Read [*$2] : string
->   %15 = LoanClose %1 : ()
+>   %17 = Read [*$2] : string
+>   %18 = LoanClose %1 : ()

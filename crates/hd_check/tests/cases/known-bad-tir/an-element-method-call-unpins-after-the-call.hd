@@ -1,7 +1,7 @@
 # @dump: tir
 # Current RC TIR patterns for the IR design study (#667, #668).
 # Snapshots record today's output; each expected note names the desired IR shape.
-use std.iter.ListIter
+use std.collections.ListIntoIter
 
 struct Body:
     x: f64
@@ -17,8 +17,8 @@ struct Bag:
     items: List[i32]
 
 impl Iterable[i32] for Bag:
-    type IntoIter = ListIter[i32]
-    fn into_iter(self) -> ListIter[i32]: self.items.into_iter()
+    type IntoIter = ListIntoIter[i32]
+    fn into_iter(self) -> ListIntoIter[i32]: self.items.into_iter()
 # expected: Keep the buffer alive around the ordinary call with visible count operations.
 impl Body:
     fn speed(&self) -> f64: self.vx

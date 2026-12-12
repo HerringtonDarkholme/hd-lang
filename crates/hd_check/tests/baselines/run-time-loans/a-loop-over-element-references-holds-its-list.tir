@@ -6,48 +6,53 @@ pub fn main() -> void:
     a := box([+1, 2])
 > app/main/main
 >   local $0 $ref: List[i32] [read assigned captured captured-assigned]
->   local $1 a: *mut List[i32] [:= read assigned]
->   local $2 b: *mut List[i32] [:= read assigned]
->   local $3 $len: usize [assigned]
->   local $4 $pos: usize [assigned]
->   local $5 c: &i32 [read assigned]
->   %0 = Coerce 1:i32 [Identity -] : i32
->   %1 = Coerce 2:i32 [Identity -] : i32
->   %2 = NewList - [%0 %1] : List[i32]
->   %3 = Store [$0] %2 : ()
->   %4 = Ref mut [$0] : *mut List[i32]
->   %5 = Store [$1] %4 : ()
->   %37 = Block - : ()
+>   local $1 $ref: List[i32] [read assigned captured captured-assigned]
+>   local $2 a: *mut List[i32] [:= read assigned]
+>   local $3 b: *mut List[i32] [:= read assigned]
+>   local $4 $ref: ListIter[i32] [read assigned captured captured-assigned]
+>   local $5 $iter: &mut ListIter[i32] [assigned]
+>   local $6 c: &i32 [read assigned]
+>   %0 = Call std/iter/FromListLiteral.literal_with_capacity for List[i32] [i32] via Impl (2:usize) : List[i32]
+>   %1 = Store [$0] %0 : ()
+>   %2 = Coerce 1:i32 [Identity -] : i32
+>   %3 = Coerce 2:i32 [Identity -] : i32
+>   %4 = Ref mut local [$0] : &mut List[i32]
+>   %5 = Call std/iter/FromListLiteral.literal_push for List[i32] [i32] via Impl (%4, %2) : ()
+>   %6 = Ref mut local [$0] : &mut List[i32]
+>   %7 = Call std/iter/FromListLiteral.literal_push for List[i32] [i32] via Impl (%6, %3) : ()
+>   %8 = Read [$0] : List[i32]
+>   %9 = Store [$1] %8 : ()
+>   %10 = Ref mut [$1] : *mut List[i32]
+>   %11 = Store [$2] %10 : ()
+>   %47 = Block - : ()
     b := a
->   %6 = Read [$1] : *mut List[i32]
->   %7 = Store [$2] %6 : ()
-    for c in &a:
->   %8 = Read [*$1] : List[i32]
->   %9 = Intrinsic ListLen [%8] : usize
->   %10 = Store [$3] %9 : ()
->   %11 = Store [$4] 0:usize : ()
->   %12 = Read [$4] : usize
->   %13 = Read [$3] : usize
->   %14 = Prim Lt [%12 %13] : bool
->   %15 = Read [$4] : usize
->   %16 = Read [$4] : usize
->   %17 = Prim Add [%16 1:usize] : usize
->   %18 = Store [$4] %17 : ()
->   %19 = Ref local [%8 [%15]] : &i32
->   %20 = LoanBegin %19 #0 : ()
->   %24 = Block - : ()
->   %25 = Store [$5] %19 : ()
->   %27 = Block - : never
->   %28 = Match %19 [%27 %24] : ()
+>   %12 = Read [$2] : *mut List[i32]
+>   %13 = Store [$3] %12 : ()
+    for c in &*a:
+>   %14 = Ref local [*$2] : &List[i32]
+>   %15 = LoanBegin %14 #0 : ()
+>   %16 = Call std/iter/Iterable.into_iter for &List[i32] [&i32] via Impl (%14) : ListIter[i32]
+>   %17 = Store [$4] %16 : ()
+>   %18 = Ref mut local [$4] : &mut ListIter[i32]
+>   %19 = Store [$5] %18 : ()
+>   %20 = Read [$5] : &mut ListIter[i32]
+>   %21 = Call std/iter/Iterator.next for ListIter[i32] [&i32] via Impl (%20) : &i32?
 >   %29 = Block - : ()
->   %30 = LoanClose %20 : ()
+>   %30 = LoanClose %15 : ()
 >   %31 = Break L0 - : never
 >   %32 = Block - : ()
->   %33 = If %14 [%29 %32] : ()
->   %34 = Block - : ()
->   %35 = Loop %34 - : ()
->   %36 = LoanClose %20 : ()
+>   %33 = Read [%21 as #1 .0] : &i32
+>   %34 = Store [$6] %33 : ()
+>   %42 = Block - : never
+>   %43 = Match %21 [%42 %29 %32] : ()
+>   %44 = Block - : ()
+>   %45 = Loop %44 - : ()
+>   %46 = LoanClose %15 : ()
         b.push(*c)
->   %21 = Read [*$2] : List[i32]
->   %22 = Read [*$5] : i32
->   %23 = Intrinsic ListPush [%21 %22] : ()
+>   %22 = Read [$3] : *mut List[i32]
+>   %23 = LoanBegin %22 #0 : ()
+>   %24 = Coerce %22 [Weaken -] : *mut List[i32]
+>   %25 = Read [*$6] : i32
+>   %26 = LoanBegin %22 #2 : ()
+>   %27 = Call std/collections.list/impl[T < ?Copy] List[T].push[i32] (%24, %25) : ()
+>   %28 = LoanClose %23 : ()

@@ -487,7 +487,16 @@ impl Ck<'_, '_> {
         let item = self.resolved(self.infer.resolve(pool, spread.item));
         let target = self.resolved(self.infer.resolve(pool, elem));
         if item == target || pool.has_poison(item) || pool.has_poison(target) {
+            // `literal_extend`'s bound `I < Iterable[T]`: an operand whose
+            // type was open, such as an integer literal's, meets it here,
+            // once inference closes that type.
             let ty = self.resolved(self.infer.resolve(pool, spread.ty));
+            let goal = TraitRef {
+                trait_: self.cx.names.known.iterable,
+                self_ty: ty,
+                args: pool.list(&[target]),
+            };
+            self.require_ref_as(goal, operand, Code::UnsatisfiedTraitBound)?;
             self.builder_method(bd, ("literal_extend", &[ty]), &[spread.value], operand);
             return Ok(());
         }

@@ -1,0 +1,53 @@
+# @dump: diagnostics
+# A reference `index_mut` returns holds its `&mut` loan of the base from
+# the indexing to its last use (`ref.excl.call`, `ref.excl.live`), as any
+# temporary does, whatever type implements `IndexMut`: a later argument that takes
+# `&mut` of the base conflicts, as it does beside `&mut rows.a`. Indexing
+# after the change, or changing the base after the call, does not.
+use std.ops.{Index, IndexMut}
+
+struct Row:
+    n: i32
+
+impl Row:
+    fn add(&mut self, k: i32) -> void:
+        self.n = self.n + k
+
+struct Rows:
+    a: Row
+    b: Row
+
+impl Index[usize] for Rows:
+    type Out = Row
+    fn index(&self, i: usize) -> &Row:
+        if i == 0: &self.a else: &self.b
+
+impl IndexMut[usize] for Rows:
+    fn index_mut(&mut self, i: usize) -> &mut Row:
+        if i == 0: &mut self.a else: &mut self.b
+
+fn bump(v: &mut Rows) -> i32:
+    v.b.n = 9
+    0
+
+fn direct(r: &mut Row, k: i32) -> void:
+    r.add(k)
+
+fn receiver() -> void:
+    let mut rows = Rows { a: Row { n: 1 }, b: Row { n: 2 } }
+    rows[0].add(bump(&mut rows))
+
+fn argument() -> void:
+    let mut rows = Rows { a: Row { n: 1 }, b: Row { n: 2 } }
+    direct(&mut rows[0], bump(&mut rows))
+
+fn field() -> void:
+    let mut rows = Rows { a: Row { n: 1 }, b: Row { n: 2 } }
+    direct(&mut rows.a, bump(&mut rows))
+
+fn apart() -> void:
+    let mut rows = Rows { a: Row { n: 1 }, b: Row { n: 2 } }
+    k := bump(&mut rows)
+    rows[0].add(k)
+    direct(&mut rows[1], 2)
+    _ := bump(&mut rows)

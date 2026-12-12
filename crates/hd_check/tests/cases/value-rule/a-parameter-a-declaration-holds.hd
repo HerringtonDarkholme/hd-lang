@@ -10,10 +10,10 @@ struct Box[T]:
 struct Outer[T]:
     inner: Box[(i32, T?)]
 
-struct Ref[T]:
+struct Ref[T < ?Copy]:
     p: *T
 
-struct Many[T]:
+struct Many[T < ?Copy]:
     xs: List[T]
     f: fn(T) -> T
 
