@@ -6,7 +6,7 @@
 
 pub fn main() -> void $ Console:
     let mut xs = [+1, +2]
-    let mut ys = [xs..., +3]
+    let mut ys = [xs.clone()..., +3]
     ys[0] = +9
     xs.push(+4)
     println(xs[0])

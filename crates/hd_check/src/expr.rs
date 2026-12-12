@@ -4356,7 +4356,7 @@ impl Ck<'_, '_> {
     /// The loop's own writable copy of cursor `v` of type `t`, and a local
     /// `&mut` to it, as `for p in &mut it` advances `it`: its `next`
     /// results keep the origins the cursor holds (`ref.dep.call`).
-    fn cursor_ref(&mut self, v: Ref, t: Ty, n: NodeRef<'_>) -> Ref {
+    pub(crate) fn cursor_ref(&mut self, v: Ref, t: Ty, n: NodeRef<'_>) -> Ref {
         self.object_ref(v, t, (true, false), n).0
     }
 
@@ -4773,7 +4773,7 @@ impl Ck<'_, '_> {
         } else {
             known.from_list_literal
         };
-        let Some(c) = self.literal_target(trait_, want)? else {
+        let Some(target) = self.literal_target(trait_, want)? else {
             self.err(
                 Code::TypeMismatch,
                 n,
@@ -4781,8 +4781,9 @@ impl Ck<'_, '_> {
             );
             return Ok(self.poison_value(n));
         };
+        let c = target.ty;
         let zero = self.b.const_value(Ty::prim(Prim::Usize), 0);
-        let bd = self.start_builder(trait_, c, zero, n)?;
+        let bd = self.start_builder(trait_, target, zero, n)?;
         if !is_map
             && let [c] = clauses
             && c.kind() == SyntaxKind::ComprehensionFor

@@ -6,8 +6,8 @@
 
 pub fn main() -> void $ Console:
     let none: List[i32] = []
-    a := [none..., +1, none..., none...]
-    let b: List[i32] = [none..., none...]
+    a := [none.clone()..., +1, none.clone()..., none.clone()...]
+    let b: List[i32] = [none.clone()..., none...]
     println(a.len())
     println(a[0])
     println(b.len())

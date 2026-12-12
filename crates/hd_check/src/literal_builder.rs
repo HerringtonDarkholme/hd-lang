@@ -5,10 +5,11 @@
 //! `literal_push` per item, `literal_extend` per spread and
 //! `literal_insert` per entry, in order, as Swift's
 //! `ExpressibleByArrayLiteral` and Rust's `FromIterator` with `Extend`
-//! build a collection. Each item is an argument of its call, so the
-//! call checks it against the trait's item type as any argument is
-//! checked. A literal with no expected type builds the trait's
-//! `@literal_default` implementation (`annot.literal-default.use`).
+//! build a collection. Each item is checked against the trait's item
+//! type, or joins the least common type of the items where nothing fixes
+//! that type ([`Ck::build_literal`]). A literal with no expected type
+//! builds the trait's `@literal_default` implementation
+//! (`annot.literal-default.use`).
 //!
 //! A comprehension, a tuple's rest and a call's variadic tail build the
 //! same way ([`Builder`]), with items the caller already checked.
@@ -17,13 +18,34 @@ use hd_base::{LocalId, StageResult};
 use hd_diag::Code;
 use hd_intern::PathKind;
 use hd_syntax::{NodeRef, SyntaxKind};
-use hd_tir::ir::{Callee, ChoiceKind, Ref};
+use hd_tir::ir::{Callee, ChoiceKind, NONE, Ref, Tag};
 use hd_types::solver::{Answer, TraitRef};
 use hd_types::{Prim, Ty, TyData, VarKind};
 
-use crate::body::Ck;
-use crate::call::{Args, TraitTarget};
+use crate::body::{Ck, ExpectPosition};
 use crate::refs::{Place, Root};
+
+/// The type a literal builds, with its trait arguments when the literal
+/// default's implementation gives them.
+pub(crate) struct Target {
+    pub(crate) ty: Ty,
+    pub(crate) targs: Option<Vec<Ty>>,
+}
+
+/// A literal's checked item, in element order: a written item's
+/// arguments (one, or a map entry's key and value), or a spread.
+enum Item<'t> {
+    Written(Vec<Ref>, NodeRef<'t>),
+    Spread(Spread, NodeRef<'t>),
+}
+
+/// A spread's operand value, of type `ty`, which yields `item`s.
+#[derive(Clone, Copy)]
+struct Spread {
+    value: Ref,
+    ty: Ty,
+    item: Ty,
+}
 
 /// A value of `ty` being built through `trait_` (`FromListLiteral` or
 /// `FromMapLiteral`): held in `local`, at scope `depth`, extended by the
@@ -48,7 +70,7 @@ impl Ck<'_, '_> {
         &mut self,
         trait_: hd_base::DefId,
         want: Option<Ty>,
-    ) -> StageResult<Option<Ty>> {
+    ) -> StageResult<Option<Target>> {
         let pool = self.pool();
         // An optional expected type expects its payload, which the value
         // then converts to, as for any literal.
@@ -65,27 +87,38 @@ impl Ck<'_, '_> {
             && !matches!(pool.get(w), TyData::Infer(_))
             && self.builds(trait_, w)?
         {
-            return Ok(Some(w));
+            return Ok(Some(Target { ty: w, targs: None }));
         }
-        Ok(self.literal_default(trait_).map(|(_, target)| target))
+        Ok(self.literal_default(trait_).map(|(_, ty, targs)| Target {
+            ty,
+            targs: Some(targs),
+        }))
     }
 
-    /// The `@literal_default` implementation of `trait_` and its target,
-    /// with fresh parameters that inference then fixes
-    /// (`annot.literal-default.use`).
+    /// The `@literal_default` implementation of `trait_`, its target and
+    /// its arguments of `trait_`, with fresh parameters that inference
+    /// then fixes (`annot.literal-default.use`).
     pub(crate) fn literal_default(
         &mut self,
         trait_: hd_base::DefId,
-    ) -> Option<(hd_base::DefId, Ty)> {
+    ) -> Option<(hd_base::DefId, Ty, Vec<Ty>)> {
         let pool = self.pool();
         let imp = self.cx.lookup.literal_default_of(trait_)?;
-        let hd_resolve::ItemData::Impl { self_ty, .. } = imp.data else {
+        let hd_resolve::ItemData::Impl {
+            self_ty,
+            trait_args,
+            ..
+        } = imp.data
+        else {
             return None;
         };
         let vars: Vec<Ty> = (imp.generics.iter())
             .map(|_| self.infer.fresh(pool, VarKind::General))
             .collect();
-        Some((imp.def, pool.subst_owner(self_ty, imp.def, &vars)))
+        let targs = (pool.list_items(trait_args).iter())
+            .map(|&t| pool.subst_owner(t, imp.def, &vars))
+            .collect();
+        Some((imp.def, pool.subst_owner(self_ty, imp.def, &vars), targs))
     }
 
     /// Whether `c` implements `trait_` for some item type, or may once
@@ -108,20 +141,25 @@ impl Ck<'_, '_> {
 
     /// Starts building a value of `c` through `trait_`: its
     /// `literal_with_capacity(capacity)`, held in a local the builder's
-    /// calls extend in place.
+    /// calls extend in place. The trait's arguments are `targs` where the
+    /// literal default's implementation gives them, so the items' types
+    /// reach the target's parameters with no wait on its bounds, else
+    /// fresh variables the implementation the solver picks fixes.
     pub(crate) fn start_builder(
         &mut self,
         trait_: hd_base::DefId,
-        c: Ty,
+        Target { ty: c, targs }: Target,
         capacity: Ref,
         n: NodeRef<'_>,
     ) -> StageResult<Builder> {
         let pool = self.pool();
         let names = self.cx.names;
         let arity = self.cx.lookup.item(trait_).map_or(0, |i| i.generics.len());
-        let targs: Vec<Ty> = (0..arity)
-            .map(|_| self.infer.fresh(pool, VarKind::General))
-            .collect();
+        let targs: Vec<Ty> = targs.unwrap_or_else(|| {
+            (0..arity)
+                .map(|_| self.infer.fresh(pool, VarKind::General))
+                .collect()
+        });
         let tl = pool.list(&targs);
         let ev = self.require_ref_noting(
             TraitRef {
@@ -239,7 +277,11 @@ impl Ck<'_, '_> {
         let written = parts.iter().filter(|p| !p.1).count();
         let count = u64::try_from(written).unwrap_or(u64::MAX);
         let capacity = self.b.const_value(Ty::prim(Prim::Usize), count);
-        let bd = self.start_builder(trait_, list_ty, capacity, n)?;
+        let target = Target {
+            ty: list_ty,
+            targs: None,
+        };
+        let bd = self.start_builder(trait_, target, capacity, n)?;
         for &(x, spread) in parts {
             if spread {
                 let t = self.b.ty_of(x);
@@ -252,17 +294,28 @@ impl Ck<'_, '_> {
     }
 
     /// `[items]` or, when `map`, `{entries}` built as a value of `c`
-    /// through `trait_`
-    /// (`expr.list.builder`, `expr.map.builder`): `literal_with_capacity`
-    /// of the written items, then each item's call on the value in order.
+    /// through `trait_` (`expr.list.builder`, `expr.map.builder`):
+    /// `literal_with_capacity` of the written items, then each item's
+    /// call on the value in order.
+    ///
+    /// An item type that nothing fixes, such as the default `List[T]`'s,
+    /// is the least common type of the items (`types.lct.sites`): every
+    /// item is checked first, in element order, then the site closes and
+    /// the calls build the value, so an item checked before a later one
+    /// widened the site converts as well (`expr.list.spread.inferred`).
+    /// A spread whose items have the final item type moves its operand
+    /// in through `literal_extend`; any other converts each item it
+    /// yields as a written one would (`expr.list.spread.convert`).
+    /// Cost: one check per item, one call per item and per spread, and a
+    /// loop per converting spread.
     pub(crate) fn build_literal(
         &mut self,
         n: NodeRef<'_>,
         kids: &[NodeRef<'_>],
         (trait_, map): (hd_base::DefId, bool),
-        c: Ty,
+        target: Target,
     ) -> StageResult<(Ref, Ty)> {
-        let names = self.cx.names;
+        let c = target.ty;
         let written = kids
             .iter()
             .filter(|k| k.kind() != SyntaxKind::SpreadExpr)
@@ -270,37 +323,212 @@ impl Ck<'_, '_> {
         let capacity = self
             .b
             .const_value(Ty::prim(Prim::Usize), u64::try_from(written).unwrap_or(0));
-        let bd = self.start_builder(trait_, c, capacity, n)?;
-        for &k in kids {
-            let (name, positional) = if map {
-                ("literal_insert", k.parts::<2>().to_vec())
-            } else if k.kind() == SyntaxKind::SpreadExpr {
-                ("literal_extend", k.parts::<1>().to_vec())
-            } else {
-                ("literal_push", vec![k])
-            };
-            // The value's own place, which each call extends in place.
-            let recv = self.builder_receiver(&bd, k);
-            let args = Args {
-                positional,
-                spread: None,
-                after_spread: Vec::new(),
-                named: Vec::new(),
-                trailing: None,
-            };
-            self.trait_method_call(
-                TraitTarget {
-                    trait_,
-                    method: names.member(trait_, PathKind::Member, name),
-                    self_ty: c,
-                    args: bd.targs.clone(),
-                },
-                Some((recv, bd.choice)),
-                &args,
-                k,
-                (false, Some(Ty::VOID)),
-            )?;
+        let bd = self.start_builder(trait_, target, capacity, n)?;
+        let parts = self.joined_items(&bd.targs.clone(), &mut Vec::new(), &mut |this, sites| {
+            this.literal_items(kids, map, sites, c)
+        })?;
+        let add = if map {
+            "literal_insert"
+        } else {
+            "literal_push"
+        };
+        for part in parts {
+            match part {
+                Item::Written(args, k) => self.builder_add(&bd, add, &args, k),
+                Item::Spread(value, operand) => self.builder_spread(&bd, value, operand)?,
+            }
         }
         Ok((self.builder_value(&bd, n), c))
+    }
+
+    /// `run` over one least-common-type site per type in `targs` that
+    /// nothing fixes yet (`types.lct.sites`), or the type itself where it
+    /// is fixed; each site closes, and its type then solves its variable.
+    fn joined_items<R>(
+        &mut self,
+        targs: &[Ty],
+        sites: &mut Vec<Ty>,
+        run: &mut dyn FnMut(&mut Self, &[Ty]) -> StageResult<R>,
+    ) -> StageResult<R> {
+        let Some((&t, rest)) = targs.split_first() else {
+            return run(self, sites);
+        };
+        let mut site = t;
+        let out = self.join_site(Some(t), |this, s| {
+            site = s;
+            sites.push(s);
+            let out = this.joined_items(rest, sites, run);
+            sites.pop();
+            out
+        })?;
+        if site != t {
+            let pool = self.pool();
+            let _ = self.infer.unify(pool, t, site);
+        }
+        Ok(out)
+    }
+
+    /// Checks the items `kids` of a literal building `c`, in order, each
+    /// against its site in `sites` (`T`, or `K` and `V` when `map`).
+    fn literal_items<'t>(
+        &mut self,
+        kids: &[NodeRef<'t>],
+        map: bool,
+        sites: &[Ty],
+        c: Ty,
+    ) -> StageResult<Vec<Item<'t>>> {
+        let mut items = Vec::with_capacity(kids.len());
+        for &k in kids {
+            if map {
+                let [key, value] = k.parts();
+                let (kr, kt) = self.stored_expr(key, Some(sites[0]), "as this map key")?;
+                let kr = self.coerce(kr, kt, sites[0], key, "map key", ExpectPosition::General);
+                let (vr, vt) = self.stored_expr(value, Some(sites[1]), "as this map value")?;
+                let vr = self.coerce(
+                    vr,
+                    vt,
+                    sites[1],
+                    value,
+                    "map value",
+                    ExpectPosition::General,
+                );
+                items.push(Item::Written(vec![kr, vr], k));
+            } else if k.kind() == SyntaxKind::SpreadExpr {
+                let [operand] = k.parts();
+                if let Some(spread) = self.spread_operand(operand, sites[0], c)? {
+                    items.push(Item::Spread(spread, operand));
+                }
+            } else {
+                let (r, t) = self.stored_expr(k, Some(sites[0]), "in this list")?;
+                let r = self.coerce(r, t, sites[0], k, "list element", ExpectPosition::General);
+                items.push(Item::Written(vec![r], k));
+            }
+        }
+        Ok(items)
+    }
+
+    /// A spread's operand, evaluated once in element order
+    /// (`expr.list.spread.once`): an `Iterable` value, whose item type
+    /// joins the site `elem` (`expr.list.spread.inferred`). `None` for a
+    /// value that never exists, or one already reported, such as items
+    /// that do not join the site.
+    fn spread_operand(
+        &mut self,
+        operand: NodeRef<'_>,
+        elem: Ty,
+        c: Ty,
+    ) -> StageResult<Option<Spread>> {
+        let pool = self.pool();
+        let site = self.joins.is_site(elem);
+        let (r, t) = self.expr(operand, (!site).then_some(c))?;
+        let resolved = self.resolved(self.infer.resolve(pool, t));
+        if resolved == Ty::NEVER || pool.has_poison(resolved) {
+            return Ok(None);
+        }
+        // `expr.list.spread.type`: the operand is iterable. One whose type
+        // is still open is required to be when the spread builds.
+        let item = if matches!(pool.get(resolved), TyData::Infer(_)) {
+            self.infer.fresh(pool, VarKind::General)
+        } else if let Some(item) = self.iterable_item(resolved)? {
+            item
+        } else {
+            let msg = format!(
+                "in spread: expected an iterable value, found {}",
+                self.show(resolved)
+            );
+            self.err(Code::TypeMismatch, operand, &msg);
+            return Ok(None);
+        };
+        if site && !self.join_spread(item, elem, operand, "list spread") {
+            return Ok(None);
+        }
+        Ok(Some(Spread {
+            value: r,
+            ty: t,
+            item,
+        }))
+    }
+
+    /// The item type of `Iterable` value type `ty`, when it has one.
+    fn iterable_item(&mut self, ty: Ty) -> StageResult<Option<Ty>> {
+        let pool = self.pool();
+        let snap = self.infer.snapshot();
+        let item = self.infer.fresh(pool, VarKind::General);
+        let goal = TraitRef {
+            trait_: self.cx.names.known.iterable,
+            self_ty: ty,
+            args: pool.list(&[item]),
+        };
+        if let Answer::Holds { learned, .. } = self.solve(goal)? {
+            for (v, t) in learned {
+                let var = pool.intern_ty(&TyData::Infer(v));
+                let _ = self.infer.unify(pool, var, t);
+            }
+            Ok(Some(self.infer.resolve(pool, item)))
+        } else {
+            self.infer.rollback(snap);
+            Ok(None)
+        }
+    }
+
+    /// Adds `spread`'s items to `bd`'s value, its item type now final. Items
+    /// of that type move in with the operand (`literal_extend`), as Rust's
+    /// `extend` takes its iterable; others each convert as a written item
+    /// does (`expr.list.spread.convert`), in a loop over the operand's
+    /// cursor: `into_iter`, then `next` until `.None`.
+    fn builder_spread(
+        &mut self,
+        bd: &Builder,
+        spread: Spread,
+        operand: NodeRef<'_>,
+    ) -> StageResult<()> {
+        let pool = self.pool();
+        let elem = bd.targs[0];
+        let item = self.resolved(self.infer.resolve(pool, spread.item));
+        let target = self.resolved(self.infer.resolve(pool, elem));
+        if item == target || pool.has_poison(item) || pool.has_poison(target) {
+            let ty = self.resolved(self.infer.resolve(pool, spread.ty));
+            self.builder_method(bd, ("literal_extend", &[ty]), &[spread.value], operand);
+            return Ok(());
+        }
+        let at = operand.index();
+        let iterable = self.cx.names.known.iterable;
+        let (it, it_ty, _) =
+            self.trait_call_inferred(iterable, "into_iter", spread.value, spread.ty, &[], operand)?;
+        let it_ty = self.normalize_deep(it_ty)?;
+        let it_ty = self.resolved(self.infer.resolve(pool, it_ty));
+        if pool.has_poison(it_ty) {
+            return Ok(());
+        }
+        let cursor = self.cursor_ref(it, it_ty, operand);
+        let cursor_ty = self.b.ty_of(cursor);
+        let name = self.cx.names.syms.intern("$spread");
+        let held = (self.b).local(cursor_ty, name, hd_tir::ir::local_flags::ASSIGNED, at);
+        self.set_local(held, cursor, at);
+        let lp = self.b.open_loop();
+        let round = self.b.open_block();
+        let cur = self.b.get(held, cursor_ty, at);
+        let iterator = self.cx.names.known.iterator;
+        let (next, _) = self.trait_call_args(iterator, "next", cur, it_ty, &[], operand)?;
+        let some = self.b.open_block();
+        let value = self.b.payload(next, 1, 0, item, at);
+        let value = self.coerce(
+            value,
+            item,
+            elem,
+            operand,
+            "list spread",
+            ExpectPosition::General,
+        );
+        self.builder_add(bd, "literal_push", &[value], operand);
+        let some = self.b.close_block(some, None, Ty::VOID, at);
+        let none = self.b.open_block();
+        self.b.emit(Tag::Break, lp.0.raw(), NONE, Ty::NEVER, at);
+        let none = self.b.close_block(none, None, Ty::NEVER, at);
+        let arms = self.b.refs_record(&[Ref(1), some, none]);
+        self.b.emit(Tag::SwitchTag, next.0, arms, Ty::VOID, at);
+        let round = self.b.close_block(round, None, Ty::VOID, at);
+        self.b.close_loop(lp, round, Ty::VOID, at);
+        Ok(())
     }
 }
