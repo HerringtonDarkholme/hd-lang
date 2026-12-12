@@ -1,7 +1,7 @@
 # test: blanket impl for list
 # Spec 09 Traits: trait.target.builtin, trait.target.arguments.
 
-trait Score:
+trait Score < ?Copy:
     fn score(self) -> i32
 
 struct Point:

@@ -1,6 +1,6 @@
 # test: a shared prefix and rest parameter must agree
 # Spec: trait.overlap.unify; types.tuple.rest.same.
-trait Pick[A]:
+trait Pick[A] < ?Copy:
     fn pick(self, value: A) -> i32
 
 impl[T] Pick[i32] for (T, List[T]...):

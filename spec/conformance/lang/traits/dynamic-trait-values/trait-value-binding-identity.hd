@@ -1,6 +1,6 @@
 # test: trait value types with the same bindings in another order are one type, and a matching implementation converts
 # Spec 09 Bound Associated Types: trait.dyn.binding.complete.reference-values, trait.dyn.binding.reference-convert, trait.dyn.binding.identity.
-trait Lookup:
+trait Lookup < ?Copy:
     type Key
     type Value
     fn find(self, key: Self::Key) -> Self::Value?

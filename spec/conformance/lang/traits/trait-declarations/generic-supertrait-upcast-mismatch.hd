@@ -1,7 +1,7 @@
 # test: generic supertraits reject upcasts with incompatible parent arguments
 # Spec 09 Traits: trait.dyn.widen.
 
-trait Source[Output]:
+trait Source[Output < ?Copy]:
     fn source(self) -> Output
 
 trait Wrapped[Item] < Source[List[Item]]:

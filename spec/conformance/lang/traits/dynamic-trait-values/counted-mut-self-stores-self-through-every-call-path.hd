@@ -1,16 +1,16 @@
 # test: a *self or *mut self method of a struct or an enum keeps one count of its object per holder it stores, and releases any it does not keep, whether it is an impl method or a default body, called through a counted trait value, on the box, or as an inherent method
 # Spec 09 Trait Value References: trait.dyn.ref.counted.member, trait.dyn.ref.write-ref-receiver. Spec 07 Method Receivers: fn.method.counted-self, fn.method.counted-self.reference.
-trait Sink:
+trait Sink < ?Copy:
     fn put(&mut self, x: i32) -> void
     fn handle(*mut self) -> *mut Holder
     fn size(*mut self) -> usize
 
-trait Kept:
+trait Kept < ?Copy:
     fn add(&mut self, x: i32) -> void
     fn keep(*mut self) -> *mut Keeper:
         box(Keeper { sink: self })
 
-trait Look:
+trait Look < ?Copy:
     fn count(&self) -> usize
     fn view(*self) -> *Viewer
 
