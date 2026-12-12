@@ -3,11 +3,12 @@
 
 pub fn main() -> void:
     rows := [[+1, +2], [+3, +4]]
+    let empty: List[i32] = []
     let total: usize = 0
     let i: usize = 0
     while i < 5000000:
         # subject
-        row := rows.get(i % 2).unwrap_or([])
+        row := rows.get_ref(i % 2).unwrap_or(&empty)
         total += row.len()
         i += 1
     if total != 10000000:

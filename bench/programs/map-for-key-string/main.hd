@@ -7,7 +7,7 @@ pub fn main() -> void:
     let i: usize = 0
     while i < 2000000:
         # subject
-        for (key, value) in values:
+        for (key, value) in &values:
             total += key.len() + usize(*value)
         i += 1
     if total != 220000000:
