@@ -195,7 +195,7 @@ use std.hash.{Fnv1a, Hasher}
 
 fn digest() -> u64:
     let mut hasher = Fnv1a::new()
-    hasher.write([97])
+    hasher.write(&[97])
     hasher.finish()  # 12638187200555641996
 ```
 

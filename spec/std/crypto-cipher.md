@@ -11,7 +11,8 @@ use std.crypto.cipher.{CipherError, Gcm}
 
 fn round_trip(key: Aes, nonce: List[u8], plain: List[u8]) -> Result[List[u8], CipherError]:
     mode := Gcm::[Aes].new(key)?
-    mode.open(nonce, mode.seal(nonce, plain, []), [])
+    sealed := mode.seal(nonce.clone(), plain, [])
+    mode.open(nonce, sealed, [])
 ```
 
 1. r[std-crypto-cipher.import] `std.crypto.cipher` declares `Block`, `CipherError`, `Gcm`, and `Ctr`, none a prelude name.

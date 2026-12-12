@@ -106,8 +106,9 @@ use std.path.Path
 
 fn one_file!(name: string, body: List[u8]) -> Result[List[u8], TarError]:
     let mut builder = Builder::new(Cursor::new([]))
+    size := u64(body.len())
     let mut source = Cursor::new(body)
-    builder.append!(Header::new(name, .File, u64(body.len())), &mut source)?
+    builder.append!(Header::new(name, .File, size), &mut source)?
     .Ok(builder.finish!()?.into_inner())
 
 fn tree!(root: Path) -> Result[List[u8], TarError] $ FsRead:

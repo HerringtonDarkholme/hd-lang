@@ -189,7 +189,7 @@ tests:
         process.reply("git", .Ok(ProcessOutput { stdout: "git 2.0" }))
         $.with(Process=process):
             assert_equal(version!(), "git 2.0", reason="git is scripted")
-        assert_equal(process.received()[0].args, ["--version"], reason="the arguments")
+        assert_equal(&process.received()[0].args, &["--version"], reason="the arguments")
 ```
 
 1. r[std-process.scripted.decl] `std.process` declares `ScriptedProcess`, which implements `Process` and `Debug`, with private fields. Code imports it, as in `use std.process.ScriptedProcess`.
