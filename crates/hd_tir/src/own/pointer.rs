@@ -262,6 +262,8 @@ fn accesses(
         .filter(|&&i| b.tags[i] == Tag::LoanBegin && b.data[i][1] & loan_word::ACTIVATE != 0)
         .map(|&i| b.data[i][0])
         .collect();
+    // ruled out: instruction ids are u32 (`Ref`), so a body has fewer than
+    // 2^32 instructions.
     let lend = |out: &mut HashMap<u32, Acc>, v: usize, mutable: bool, target: Ty| {
         let acc = out.entry(u32::try_from(v).expect("insts")).or_default();
         let (seen, owned) = if mutable {

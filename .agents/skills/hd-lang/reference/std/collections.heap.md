@@ -14,7 +14,7 @@ pub struct Heap[T < Ord]:
 ```
 
 A max-heap: `pop` and `peek` see a largest element.
-See [std-collections.heap.collect-surface](../../../spec/std/collections.md#r-std-collections.heap.collect-surface).
+See [std-collections.heap.surface-borrowed](../../../spec/std/collections.md#r-std-collections.heap.surface-borrowed).
 
 <a id="Heap.new"></a>
 ### `Heap.new`
@@ -100,11 +100,11 @@ See [std-collections.heap.pop](../../../spec/std/collections.md#r-std-collection
 ### `Heap.peek`
 
 ```hd
-pub fn peek(&self) -> T?
+pub fn peek(&self) -> (&T)?
 ```
 
-Returns a copy of a largest element without removing it, or `.None` when the heap is empty.
-See [std-collections.heap.peek-copy](../../../spec/std/collections.md#r-std-collections.heap.peek-copy).
+Returns a reference to a largest element without removing it, or `.None` when the heap is empty.
+See [std-collections.heap.peek-ref](../../../spec/std/collections.md#r-std-collections.heap.peek-ref).
 
 <a id="Heap.to_sorted_list"></a>
 ### `Heap.to_sorted_list`
@@ -114,7 +114,7 @@ pub fn to_sorted_list(&self) -> List[T]
 ```
 
 Returns a new list of every element in ascending order by `Ord`, and leaves the heap unchanged.
-See [std-collections.heap.sorted](../../../spec/std/collections.md#r-std-collections.heap.sorted).
+See [std-collections.heap.sorted-clone](../../../spec/std/collections.md#r-std-collections.heap.sorted-clone).
 
 <a id="Heap.clear"></a>
 ### `Heap.clear`

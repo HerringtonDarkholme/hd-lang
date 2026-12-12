@@ -907,22 +907,23 @@ fn smallest(items: List[i32]) -> i32?:
 | `len`, `is_empty` | `len(&self) -> usize`; `is_empty(&self) -> bool` |
 | `push` | `push(&mut self, value: T) -> void` |
 | `pop` | `pop(&mut self) -> T?` |
-| `peek` | `peek(&self) -> T?` |
+| `peek` | `peek(&self) -> (&T)?` |
 | `iter` | `iter['a](&'a self) -> SpanIter[T, 'a]` |
-| `to_sorted_list` | `to_sorted_list(&self) -> List[T]` |
+| `to_sorted_list` | `to_sorted_list(&self) -> List[T]` when `T < Clone` |
 | `clear`, `retain` | `clear(&mut self) -> void`; `retain[F < FnMut(&T) -> bool](&mut self, keep: F) -> void` |
 | `extend`, `append` | `extend[I < Iterable[T]](&mut self, other: I) -> void`; `append(&mut self, other: &mut Heap[T]) -> void` |
 | `drain`, `into_list` | `drain(&mut self) -> HeapDrain[T]`; `into_list(self) -> List[T]` |
 | `Debug` | when `T < Debug` |
+| `Clone` | when `T < Clone` |
 | `collect` | `FromIterator[T]` |
 
-1. r[std-collections.heap.collect-surface] `std.collections` declares `Heap[T < Ord]` with private fields, the surface in the table above, and no other method or trait implementation. Code imports it, as in `use std.collections.Heap`.
+1. r[std-collections.heap.surface-borrowed] `std.collections` declares `Heap[T < Ord]` with private fields, the surface in the table above, and no other method or trait implementation. Code imports it, as in `use std.collections.Heap`.
 2. r[std-collections.heap.len] `new` returns an empty heap. `len` returns the number of elements, and `is_empty` is true exactly when that number is 0.
 3. r[std-collections.heap.push] `push(value)` adds `value` to the heap.
 4. r[std-collections.heap.pop] `pop` removes a largest element by `Ord` and returns it in `.Some`. On an empty heap, it returns `.None`.
-5. r[std-collections.heap.peek-copy] `peek` returns a copy of a largest element without removing it, or `.None` when the heap is empty.
+5. r[std-collections.heap.peek-ref] `peek` returns a local reference to a largest element without removing it, or `.None` when the heap is empty.
 6. r[std-collections.heap.ties] When several elements are equal by `cmp`, which of them `pop` and `peek` return is not specified.
-7. r[std-collections.heap.sorted] `to_sorted_list` returns a new list of every element in ascending order by `Ord`, and leaves the heap unchanged.
+7. r[std-collections.heap.sorted-clone] For `T < Clone`, `to_sorted_list` returns a new list of every element in ascending order by `Ord`, and leaves the heap unchanged.
 8. r[std-collections.heap.min] `std` has no separate min-heap: a `Heap[Reverse[T]]` pops the smallest `T` first, by [`std-cmp.reverse.order`](cmp.md#r-std-cmp.reverse.order).
 9. r[std-collections.heap.collect] A heap implements `FromIterator[T]`, collecting every element into a max-heap.
 10. r[std-collections.heap.collect.linear] Heapification of `n` collected elements performs O(n) comparisons, by sifting non-leaves from the bottom up.

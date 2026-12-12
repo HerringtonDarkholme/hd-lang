@@ -2145,6 +2145,7 @@ lang/types/least-common-type/none-with-expected-list-type.hd	runtime	accept	lang
 lang/traits/any/optional-erased-to-any.hd	runtime	accept	lang/09-traits.md#any
 lang/types/least-common-type/optional-join-if-and-match-join-a-value-and-an-optional.hd	runtime	accept	lang/04-type-system.md#r-types.lct.optional
 lang/types/least-common-type/optional-join-list-literals-join-a-value-and-an-optional.hd	runtime	accept	lang/04-type-system.md#r-types.lct.optional
+lang/types/least-common-type/optional-join-map-literal-values-join-a-value-and-an-optional.hd	runtime	accept	lang/04-type-system.md#r-types.lct.sites
 lang/types/least-common-type/optional-join-loop-values-join-a-value-and-an-optional.hd	runtime	accept	lang/04-type-system.md#r-types.lct.optional
 lang/types/least-common-type/optional-join-three-branches-and-nested-sites-join-to-the-optional.hd	runtime	accept	lang/04-type-system.md#r-types.lct.optional
 lang/modules/prelude/lowercase-list-type.hd	type	reject:unknown-type	lang/10-modules.md#prelude
@@ -8420,6 +8421,7 @@ lang/references/conversions/a-counted-receiver-lent-to-self-is-released-once-whe
 std/validate/coverage/set-validation-visits-invalid-elements.hd	runtime	accept	std/validate.md#r-std-validate.trait.decl
 std/validate/coverage/deque-validation-visits-invalid-elements.hd	runtime	accept	std/validate.md#r-std-validate.trait.decl
 std/collections/set-deque-and-heap-values/collection-clone-bounds.hd	runtime	accept	std/collections.md#r-std-collections.struct.value
+std/collections/heap/heap-noncopy-hole-sift.hd	runtime	accept	std/collections.md#r-std-collections.heap.surface-borrowed
 lang/references/pointer-loans/expr/pointer-loan-expr-ref-local-write.hd	runtime	accept	lang/13-values-and-references.md#r-ref.excl.alias.untracked-path
 lang/references/pointer-loans/expr/pointer-loan-expr-ref-local-write-through-call.hd	runtime	accept	lang/13-values-and-references.md#r-ref.excl.alias.untracked-path
 lang/references/pointer-loans/expr/pointer-loan-expr-ref-local-write-through-generic.hd	runtime	accept	lang/13-values-and-references.md#r-ref.excl.alias.untracked-path
