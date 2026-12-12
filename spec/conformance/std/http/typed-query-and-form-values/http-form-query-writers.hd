@@ -74,10 +74,10 @@ tests:
             active: true,
             optional: .None,
         }
-        url.set_query_as(value)
+        url.set_query_as(&value)
         assert_equal(
-            url.query,
-            [
+            &url.query,
+            &[
                 ("filter[wire-count]", "42"),
                 ("filter[note]", "a b+c"),
                 ("tags", "tea"),
@@ -100,7 +100,7 @@ tests:
     it("empty query writes clear the explicit empty-query marker"):
         let mut url = parsed("https://x/path?#frag")
         url.set_query_as(Empty {})
-        assert_equal(url.query, [], reason="empty parameter record")
+        assert_equal(&url.query, &[], reason="empty parameter record")
         assert_equal(
             url.to_string(),
             "https://x/path#frag",
@@ -110,18 +110,18 @@ tests:
     it("unit variants and scalar tuples share repeated-key encoding"):
         let mut url = parsed("https://x/")
         units := Units { state: .Done, states: [.Draft, .Done] }
-        url.set_query_as(units)
+        url.set_query_as(&units)
         assert_equal(
-            url.query,
-            [("state", "Done"), ("states", "Draft"), ("states", "Done")],
+            &url.query,
+            &[("state", "Done"), ("states", "Draft"), ("states", "Done")],
             reason="units are named scalars",
         )
         assert_equal(url.query_as::[Units](), .Ok(units), reason="unit enum round-trip")
         pair := Pair { values: ("tea", 42) }
         url.set_query_as(pair)
         assert_equal(
-            url.query,
-            [("values", "tea"), ("values", "42")],
+            &url.query,
+            &[("values", "tea"), ("values", "42")],
             reason="tuple uses serde list model",
         )
         assert_equal(

@@ -93,8 +93,8 @@ tests:
             optional: .None,
         }
         assert_equal(
-            parsed("https://x/?$text").query_as::[Query](),
-            .Ok(expected),
+            parsed("https://x/?$text").query_as::[Query]().as_ref(),
+            .Ok(&expected),
             reason="decoded query pairs",
         )
         body := Body::from_bytes(text.to_utf8())

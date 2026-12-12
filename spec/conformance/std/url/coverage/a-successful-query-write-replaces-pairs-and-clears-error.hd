@@ -16,7 +16,7 @@ pub fn main() -> void:
     value.set_query_as(Nested { values: [[+1]] })
     assert(value.query_as::[Query]().is_err(), reason="failed preparation")
     expected := Query { name: "fixed", ids: [+2] }
-    value.set_query_as(expected)
+    value.set_query_as(&expected)
     assert_equal(
         value.query_as::[Query](),
         .Ok(expected),

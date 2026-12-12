@@ -19,4 +19,8 @@ pub fn main() -> void:
     $.with(WorkerPort=port):
         worker_serve()
     assert_equal(port.reads, 3, reason="two frames followed by None")
-    assert_equal(port.outgoing, [[1u8, 3], [1u8, 3]], reason="each frame gets one encoded refusal")
+    assert_equal(
+        &port.outgoing,
+        &[[1u8, 3], [1u8, 3]],
+        reason="each frame gets one encoded refusal",
+    )
