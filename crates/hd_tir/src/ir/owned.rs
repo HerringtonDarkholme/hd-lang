@@ -59,14 +59,7 @@
 //!   roots at; in that loop nothing copies it (a read of it or of a place
 //!   holding it whose value a use keeps), takes a `Ref` that overlaps it,
 //!   writes a place holding it, pins or suspends, and no call may write
-//!   unless it is a whole local no closure captures ([`hoisted`]);
-//! - a collection change's operand that reads a place rooted at a local
-//!   or a top-level binding reads it right after the place's `IsUnique`
-//!   (or a hoisted one names the place), with nothing that may write
-//!   between that read and the change; any other operand, and the root
-//!   of an `IsUnique` rooted at a value, reads no such place through
-//!   other reads, so the buffer a check or a change leaves reaches the
-//!   place it replaced ([`change_places`]).
+//!   unless it is a whole local no closure captures ([`hoisted`]).
 //!
 //! A census groups facts and sparse part keys by sub-body. The walks use
 //! dense instruction tables and bitsets sized to that sub-body's moves,
@@ -140,7 +133,6 @@ pub fn verify_owned(b: &Body, cx: &dyn OwnCx) -> Vec<VerifyError> {
     instance(b, own, &mut errs);
     crate::own::return_loan::verify(b, own, |at, message| err(&mut errs, at, message));
     crate::own::counts::verify(b, own, &topo, |at, message| err(&mut errs, at, message));
-    change_places(b, &topo, &mut errs);
     hoisted(b, &topo, own, &mut errs);
     Empties::new(&cx, own).walk(&mut errs);
     borrow_spans(&cx, own, &mut errs);
@@ -212,131 +204,6 @@ fn err(errs: &mut Vec<VerifyError>, inst: u32, what: String) {
         inst,
         what,
     });
-}
-
-/// A collection change's operand that reads a place rooted at a local or
-/// a top-level binding (insertion's rule 5) is a `Read` of that place in
-/// the change's block, right after the place's `IsUnique` (or anywhere,
-/// where a hoisted `IsUnique` names the place), with only reads,
-/// arithmetic steps, coercions, constructions and drops between it and
-/// the change: nothing that may write the place or
-/// replace its buffer. Any other operand, and the root value of an
-/// `IsUnique` rooted at a value, reads no place rooted at a local or a
-/// binding through reads and coercions: once a collection is its buffer's
-/// address, a check or a change can store the buffer it leaves only into
-/// the place it names, and one rooted at such a value would leave the
-/// place with the old one.
-fn change_places(b: &Body, topo: &Topology, errs: &mut Vec<VerifyError>) {
-    let n = b.len();
-    let unique = |x: usize, p: &Place| {
-        b.tags[x] == Tag::IsUnique
-            && !matches!(
-                b.data[x][1],
-                super::unique_word::DEFERRED_INIT | super::unique_word::DEFERRED_CACHE
-            )
-            && b.decode_place(b.data[x][0]).as_ref() == Some(p)
-    };
-    let quiet = |&x: &u32| {
-        matches!(
-            b.tags[x as usize],
-            Tag::Read
-                | Tag::Prim
-                | Tag::Coerce
-                | Tag::NewTuple
-                | Tag::NewStruct
-                | Tag::NewVariant
-                | Tag::Drop
-        )
-    };
-    // Whether value `v` reads a place rooted at a local or a binding.
-    let in_memory = |p: &Place| {
-        p.proj
-            .iter()
-            .any(|s| matches!(s, Proj::Elem(_) | Proj::Deref))
-    };
-    // Whether value `v` reads a place rooted at a local or a binding, or
-    // goes into memory on the way: an element, a referent.
-    let placed = |mut v: u32| {
-        let mut memory = false;
-        for _ in 0..64 {
-            let r = v as usize;
-            if Ref(v).as_inst().is_none() || r >= n {
-                return memory;
-            }
-            match (b.tags[r], b.decode_place(b.data[r][0])) {
-                (Tag::Coerce, _) if b.row_adaptation(r).is_none() => v = b.data[r][0],
-                (Tag::Read, Some(p)) => match p.root {
-                    PlaceRoot::Value(u) => {
-                        memory |= in_memory(&p);
-                        v = u.0;
-                    }
-                    PlaceRoot::Local(_) | PlaceRoot::Global(..) => return true,
-                    PlaceRoot::Ptr(_) => return memory,
-                },
-                _ => return memory,
-            }
-        }
-        false
-    };
-    for x in (0..n).filter(|&x| b.tags[x] == Tag::IsUnique) {
-        if let Some(PlaceRoot::Value(v)) = b.decode_place(b.data[x][0]).map(|p| p.root)
-            && placed(v.0)
-        {
-            let what = format!(
-                "`IsUnique` rooted at %{} leaves its buffer in no place",
-                v.0
-            );
-            err(errs, u32_of(x), what);
-        }
-    }
-    // The places hoisted `IsUnique`s name, collected once: a change in
-    // their loop reads its place there, away from any `IsUnique`.
-    let hoisted: hd_base::HashSet<Place> = (0..n)
-        .filter(|&x| {
-            b.tags[x] == Tag::IsUnique
-                && matches!(
-                    b.data[x][1],
-                    super::unique_word::HOISTED | super::unique_word::CARRIED
-                )
-        })
-        .filter_map(|x| b.decode_place(b.data[x][0]))
-        .collect();
-    charge(n);
-    for c in 0..n {
-        for (_, v) in crate::own::changed(b, c) {
-            let r = v as usize;
-            let Some(p) = (Ref(v).as_inst().is_some() && r < n && b.tags[r] == Tag::Read)
-                .then(|| b.decode_place(b.data[r][0]))
-                .flatten()
-                .filter(|p| match p.root {
-                    PlaceRoot::Local(_) | PlaceRoot::Global(..) => true,
-                    // Memory behind another value: a referent, a buffer.
-                    PlaceRoot::Value(u) => !placed(u.0) && in_memory(p),
-                    PlaceRoot::Ptr(_) => false,
-                })
-            else {
-                if placed(v) {
-                    let what = format!("change operand %{r} leaves its buffer in no place");
-                    err(errs, u32_of(c), what);
-                }
-                continue;
-            };
-            let (blk, cb) = (topo.blk[r], topo.blk[c]);
-            let (pos, cp) = (topo.pos[r] as usize, topo.pos[c] as usize);
-            let list = if blk == NONE {
-                &[][..]
-            } else {
-                b.record(b.data[blk as usize][0])
-            };
-            charge(1);
-            let checked = pos > 0 && unique(list[pos - 1] as usize, &p) || hoisted.contains(&p);
-            if !checked || blk != cb || cp <= pos || !list[pos + 1..cp].iter().all(quiet) {
-                let what =
-                    format!("change operand %{r} is no read of its place after its `IsUnique`");
-                err(errs, u32_of(c), what);
-            }
-        }
-    }
 }
 
 /// Hoisting's `IsUnique`s (`docs/compiler/tir-v2.md`, "Hoisting"): what
@@ -536,20 +403,6 @@ fn hoisted(b: &Body, topo: &Topology, cx: &dyn OwnCx, errs: &mut Vec<VerifyError
                 Some("pins or suspends")
             } else if !whole && !excl && hoist::writes(b, cx, xi) {
                 Some("calls what may write")
-            } else if w == DEFERRED_CACHE
-                && tag == Tag::Intrinsic
-                && hoist::changes_header(super::IntrinsicOp::from_u32(a))
-            {
-                let coll = b.record(xw).first().copied().unwrap_or(NONE);
-                let same = Ref(coll).as_inst().is_some_and(|read| {
-                    let r = read.0 as usize;
-                    if b.tags[r] != Tag::Read {
-                        return false;
-                    }
-                    let (ol, _) = hoist::resolve(b, b.data[r][0], &mut other, &mut raw);
-                    ol == local && other == steps
-                });
-                same.then_some("replaces its deferred cached header")
             } else if matches!(tag, Tag::Read | Tag::Store | Tag::Drop | Tag::Ref) {
                 let (ol, temp) = hoist::resolve(b, a, &mut other, &mut raw);
                 let mine = ol == local;
@@ -3315,128 +3168,6 @@ pub(crate) fn owned_guard(
             .unwrap_or(NONE);
     }
     false
-}
-
-#[cfg(test)]
-mod deferred_tests {
-    use super::*;
-    use crate::ir::{BodyKind, TirBuilder, local_flags, place, unique_word};
-    use hd_base::{DefId, NodeIdx, Symbol};
-    use hd_types::Ty;
-
-    /// A loop of `pushes` pushes onto a list local whose `IsUnique` is
-    /// hoisted before the loop (`hoisted`), or absent.
-    fn hoisted_pushes(pushes: usize, hoisted: bool) -> Result<Body, String> {
-        use crate::ir::{IntrinsicOp, ReadMode};
-        let mut build = TirBuilder::new(DefId::from_raw(1), BodyKind::Fn);
-        let root = build.open_block();
-        let local = build.local(Ty::STRING, Symbol::NONE, local_flags::PARAM, NodeIdx::NONE);
-        let word = local.raw() | place::BARE_LOCAL;
-        if hoisted {
-            let w = unique_word::HOISTED;
-            build.emit(Tag::IsUnique, word, w, Ty::VOID, NodeIdx::NONE);
-        }
-        let lp = build.open_loop();
-        let body = build.open_block();
-        for _ in 0..pushes {
-            let mode = ReadMode::Borrow as u32;
-            let list = build.emit(Tag::Read, word, mode, Ty::STRING, NodeIdx::NONE);
-            let value = build.const_value(Ty::I32, 0);
-            let args = build.refs_record(&[list, value]);
-            let push = IntrinsicOp::ListPush as u32;
-            build.emit(Tag::Intrinsic, push, args, Ty::VOID, NodeIdx::NONE);
-        }
-        let body = build.close_block(body, None, Ty::VOID, NodeIdx::NONE);
-        build.close_loop(lp, body, Ty::VOID, NodeIdx::NONE);
-        let root = build.close_block(root, None, Ty::VOID, NodeIdx::NONE);
-        build
-            .finish_tolerating(root, &[], &[22])
-            .map_err(|e| format!("{e:?}"))
-    }
-
-    /// Each change in a loop finds its hoisted `IsUnique` with one probe
-    /// of the hoisted places, so the work grows with the changes, not
-    /// with changes times instructions; without the check each is
-    /// rejected.
-    #[test]
-    fn a_hoisted_loops_changes_are_checked_in_linear_work() -> Result<(), String> {
-        let mut work = Vec::new();
-        for pushes in [10, 100] {
-            let body = hoisted_pushes(pushes, true)?;
-            let topo = Topology::new(&body);
-            let mut errors = Vec::new();
-            let ((), units) = crate::own::flow::work::measure(|| {
-                change_places(&body, &topo, &mut errors);
-            });
-            assert!(errors.is_empty(), "{errors:?}");
-            work.push((units, body.len()));
-        }
-        // One unit per instruction for the set, one per change.
-        assert_eq!(work[0].0, work[0].1 + 10, "{work:?}");
-        assert_eq!(work[1].0, work[1].1 + 100, "{work:?}");
-        let body = hoisted_pushes(3, false)?;
-        let mut errors = Vec::new();
-        change_places(&body, &Topology::new(&body), &mut errors);
-        let after = "is no read of its place after its `IsUnique`";
-        assert_eq!(errors.iter().filter(|e| e.what.contains(after)).count(), 3);
-        Ok(())
-    }
-
-    #[test]
-    fn a_deferred_cache_rejects_buffer_growth() -> Result<(), String> {
-        use crate::ir::{IntrinsicOp, ReadMode};
-        let mut build = TirBuilder::new(DefId::from_raw(1), BodyKind::Fn);
-        let root = build.open_block();
-        // The ownership unit context uses string as a counted-header stand-in.
-        let local = build.local(Ty::STRING, Symbol::NONE, local_flags::PARAM, NodeIdx::NONE);
-        let word = local.raw() | place::BARE_LOCAL;
-        build.emit(
-            Tag::IsUnique,
-            word,
-            unique_word::DEFERRED_CACHE,
-            Ty::VOID,
-            NodeIdx::NONE,
-        );
-        let lp = build.open_loop();
-        let body = build.open_block();
-        build.emit(
-            Tag::IsUnique,
-            word,
-            unique_word::DEFERRED,
-            Ty::VOID,
-            NodeIdx::NONE,
-        );
-        let header = build.emit(
-            Tag::Read,
-            word,
-            ReadMode::Borrow as u32,
-            Ty::STRING,
-            NodeIdx::NONE,
-        );
-        let value = build.const_value(Ty::I32, 0);
-        let args = build.refs_record(&[header, value]);
-        build.emit(
-            Tag::Intrinsic,
-            IntrinsicOp::ListPush as u32,
-            args,
-            Ty::VOID,
-            NodeIdx::NONE,
-        );
-        let body = build.close_block(body, None, Ty::VOID, NodeIdx::NONE);
-        build.close_loop(lp, body, Ty::VOID, NodeIdx::NONE);
-        let root = build.close_block(root, None, Ty::VOID, NodeIdx::NONE);
-        let body = build
-            .finish_tolerating(root, &[], &[22])
-            .map_err(|e| format!("{e:?}"))?;
-        let errors = verify_owned(&body, &crate::own::tests::Cx);
-        assert!(
-            errors
-                .iter()
-                .any(|e| e.what.contains("replaces its deferred cached header")),
-            "{errors:?}"
-        );
-        Ok(())
-    }
 }
 
 #[cfg(test)]

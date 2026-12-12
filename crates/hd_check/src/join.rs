@@ -469,13 +469,6 @@ impl Ck<'_, '_> {
         r
     }
 
-    /// A spread contributes its element type to the join. Once the site
-    /// closes, list assembly converts its captured list value's elements
-    /// (`expr.list.spread.convert`).
-    pub(crate) fn join_spread(&mut self, got: Ty, var: Ty, n: NodeRef<'_>, what: &str) {
-        self.join_type(got, var, n, what);
-    }
-
     /// Joins a value's type into the site of `var`, or reports why it
     /// does not join. True when the value joined and takes a conversion
     /// when the site closes.

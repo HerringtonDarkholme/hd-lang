@@ -135,10 +135,7 @@ impl Em<'_, '_, '_> {
                         self.inst(i)?;
                         continue;
                     }
-                    let state = self.begin_inst(i)?;
-                    // count::read_after only names a Read. An If never consumes
-                    // that cached place walk; inst's ordinary fallback discards it.
-                    self.walked = None;
+                    let state = self.begin_inst(i);
                     self.borrow_access(i)?;
                     work.push(Task::EndIfInst(i, state));
                     work.push(Task::If(i));

@@ -316,13 +316,10 @@ fn fact_list_steps(
             refs.push(ck.build_dyn_ref(r, t, trait_value, false, Coercion::RefToTraitValue, e));
         }
     }
-    let rec = ck.b.refs_record(&refs);
-    let marks = if spreads.is_empty() {
-        NONE
-    } else {
-        ck.b.words_record(&spreads)
-    };
-    let list = ck.b.emit(Tag::NewList, marks, rec, items_ty, at.index());
+    let parts: Vec<(Ref, bool)> = (refs.iter().enumerate())
+        .map(|(k, &r)| (r, spreads.contains(&u32::try_from(k).unwrap_or(0))))
+        .collect();
+    let list = ck.list_of_parts(&parts, items_ty, at)?;
     let rec = ck.b.refs_record(&[list]);
     let value = ck.b.emit(Tag::NewStruct, NONE, rec, facts_ty, at.index());
     let root = ck.b.close_block(blk, Some(value), facts_ty, at.index());
@@ -1529,8 +1526,7 @@ impl Ck<'_, '_> {
             .and_then(Item::fn_attrs)
             .is_some_and(|a| a.has_facts)
         {
-            let rec = self.b.refs_record(&[]);
-            let list = self.b.emit(Tag::NewList, NONE, rec, items_ty, n.index());
+            let list = self.list_of(&[], items_ty, n)?;
             let rec = self.b.refs_record(&[list]);
             let value = self.b.emit(Tag::NewStruct, NONE, rec, facts_ty, n.index());
             return Ok((value, facts_ty));

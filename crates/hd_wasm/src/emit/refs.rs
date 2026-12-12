@@ -24,8 +24,8 @@ use super::excl::fields;
 use super::value::{Dst, Src};
 use crate::layout::facts::place_part;
 use crate::layout::{Kind, Leaf, LeafOps as _, Part, mem as mem_of};
-use crate::module::{EMPTY, HEAP, Val, mem};
-use crate::rt::{self, LIST_ELEMS, LIST_LEN, RefLayout};
+use crate::module::{EMPTY, Val};
+use crate::rt::{self, RefLayout};
 
 /// A value-backed root after globals and raw-pointer instructions split off.
 #[derive(Clone, Copy)]
@@ -464,103 +464,6 @@ impl Em<'_, '_, '_> {
         Ok(true)
     }
 
-    /// The list or map buffer at the place `word` of an `IsUnique`, in a
-    /// local, with the collection's type: the place resolved
-    /// from its root's value ([`Em::walk_place`]), each element
-    /// bounds-checked. Nothing takes a count: the buffer is the one the
-    /// place holds. Also where the
-    /// walk found it in memory, where the place keeps it ([`Em::put_at`]).
-    pub(super) fn place_header(&mut self, word: u32) -> StageResult<(u32, Ty, Option<At>)> {
-        let p = self.place(word);
-        let (at, ty) = self.walk_place(NONE, &p, p.proj.len(), None)?;
-        let h = self.at_i32(&at);
-        Ok((h, ty, (!matches!(at, At::Vals(_))).then_some(at)))
-    }
-
-    /// Stores the buffer in local `b` at `at`, where a walk found the
-    /// place's collection ([`Em::place_header`]).
-    pub(super) fn put_at(&mut self, at: &At, b: u32) {
-        match at.value() {
-            ValueAt::Vals(ls) => {
-                // ruled out: List/Map headers occupy one Wasm local.
-                assert_eq!(ls.len(), 1, "collection headers must have one word");
-                if ls[0] != b {
-                    self.f.get(b);
-                    self.f.set(ls[0]);
-                }
-            }
-            ValueAt::Mem(a, off) => {
-                self.f.get(a);
-                self.f.get(b);
-                self.f.op(I::I32Store(mem(HEAP, u64::from(off), 2)));
-            }
-        }
-    }
-
-    /// Stores the buffer in local `b`, which a change of its operand `r`
-    /// left, where `r` came from: into the place a `borrow` read `r` names
-    /// right after its `IsUnique`, else into `r`'s own value.
-    pub(super) fn put_back(&mut self, r: u32, b: u32) -> StageResult<()> {
-        if self.b.is_borrow(r) {
-            return self.put_buffer(self.b.data[r as usize][0], b);
-        }
-        let ls = self.local_value_of(r)?;
-        self.put_at(&At::Vals(ls), b);
-        Ok(())
-    }
-
-    /// Stores the buffer in local `b` into place `word`, raw: the change
-    /// that replaced the place's buffer gave up its count of the old one,
-    /// and the new one's count is the place's (`docs/compiler/tir-v2.md`,
-    /// "List and Map buffers"). The walk goes to the place's last
-    /// element or dereference: an element's slot, or a reference's
-    /// referent at its address, past the fields that follow. A place with
-    /// neither is in its root: a local's Wasm locals or cell, a value's
-    /// locals, a top-level binding's static slot or Wasm globals.
-    pub(super) fn put_buffer(&mut self, word: u32, b: u32) -> StageResult<()> {
-        let p = self.place(word);
-        let (at, ty, from) = match self.last_through(&p)? {
-            Some((d, Some((target, false)))) => {
-                let (at, _) = self.walk_place(NONE, &p, d, None)?;
-                let r = self.at_i32(&at);
-                (At::Mem(r, 0), target, d + 1)
-            }
-            Some(_) => {
-                let (at, ty) = self.walk_place(NONE, &p, p.proj.len(), None)?;
-                (at, ty, p.proj.len())
-            }
-            None => match p.root {
-                PlaceRoot::Local(l) if self.is_cell(l.idx()) => {
-                    let t = self.at_root_ty(p.root);
-                    // The change read the place, so the cell exists.
-                    (At::Mem(self.local(l.raw())?[0], 0), t, 0)
-                }
-                root => {
-                    let (at, ty) = self.at_root(root)?;
-                    (at, ty, 0)
-                }
-            },
-        };
-        let globals = match (&at, p.root) {
-            (At::Vals(ls), PlaceRoot::Global(def, _)) => Some((self.def_hash(def), ls.clone())),
-            _ => None,
-        };
-        let (at, _) = self.walk_steps(at, ty, &p.proj[from..])?;
-        self.put_at(&at, b);
-        // A binding in Wasm globals takes its changed value back.
-        if let (Some((h, ls)), At::Vals(x)) = (globals, &at) {
-            // cost: the same first-match search and zero fallback.
-            let k = (0u32..=u32::MAX)
-                .zip(&ls)
-                .find_map(|(k, l)| (x.first() == Some(l)).then_some(k))
-                .unwrap_or(0);
-            self.f.get(b);
-            self.f
-                .global_set(crate::module::Global::Storage(h, k, Val::I32));
-        }
-        Ok(())
-    }
-
     /// `Ref` `i`: the place's address, or the trait value
     /// there for a reference to a trait value, with a count of its own.
     pub(super) fn place_ref(&mut self, i: u32) -> StageResult<()> {
@@ -638,37 +541,7 @@ impl Em<'_, '_, '_> {
         if let Some(through) = head {
             from += 1;
             (at, ty) = match (p.proj[upto], through) {
-                (Proj::Elem(ix), _) if self.rooted_at(i) => {
-                    let b = self.at_i32(&at);
-                    let (et, slot) = self.elem_slot(b, ty, ix.0)?;
-                    (At::Mem(slot, LIST_ELEMS), et)
-                }
-                (Proj::Elem(ix), _) if self.cx().is_map(ty) => {
-                    let h = self.at_i32(&at);
-                    let (vt, a) = self.map_value_at(h, ty, ix.0)?;
-                    (At::Mem(a, 0), vt)
-                }
-                (Proj::Elem(ix), _) => {
-                    let (et, e) = self.elem(ty)?;
-                    let b = self.at_i32(&at);
-                    let ix = self.index(b, ix.0, None)?;
-                    let a = self.f.local(Val::I32);
-                    self.f.get(b);
-                    // An element of no bytes lies at no address of its own;
-                    // the length word keeps the address inside the buffer.
-                    if e.size == 0 {
-                        self.f.u32(LIST_LEN);
-                    } else {
-                        self.f.get(ix);
-                        self.f.u32(e.size);
-                        self.f.op(I::I32Mul);
-                        self.f.op(I::I32Add);
-                        self.f.u32(LIST_ELEMS);
-                    }
-                    self.f.op(I::I32Add);
-                    self.f.set(a);
-                    (At::Mem(a, 0), et)
-                }
+                (Proj::Elem(_), _) => return Err(no_elem()),
                 (_, through) => {
                     // ruled out: last_through selects only Elem/Deref; the
                     // Elem arms leave a checked reference with its target.
@@ -1205,10 +1078,10 @@ impl Em<'_, '_, '_> {
         debug_assert!(tag != Tag::Store || !rooted || last.is_some());
         let at = match (p.root, last) {
             _ if rooted => return Ok(None),
-            (PlaceRoot::Value(r), Some((0, _)))
+            (PlaceRoot::Value(_), Some((0, _)))
                 if tag != Tag::Ref && matches!(p.proj[0], Proj::Elem(_)) =>
             {
-                At::Vals(vec![self.buffer(r.0)?])
+                return Err(no_elem());
             }
             (root, Some((0, through)))
                 if tag == Tag::Store || tag == Tag::Read && matches!(through, Some((_, false))) =>
@@ -1498,17 +1371,7 @@ impl Em<'_, '_, '_> {
         let mut k = 0;
         let mut at;
         let mut ty;
-        if let Some((_, elem, header)) = self.walked_store.filter(|&(store, elem, _)| {
-            store == i
-                && elem < steps.len()
-                && self.b.decode_place(self.b.data[store as usize][0]).as_ref() == Some(p)
-        }) {
-            // IsUnique just resolved this same collection. The ordinary walk
-            // resumes at its explicit element step, preserving bounds checks.
-            ty = self.walk_ty(self.at_root_ty(p.root), &steps[..elem])?;
-            at = At::Vals(vec![header]);
-            k = elem;
-        } else if let Some(&(step, o)) = self.walked_access.get(&i).filter(|&&(step, _)| {
+        if let Some(&(step, o)) = self.walked_access.get(&i).filter(|&&(step, _)| {
             step > 0
                 && step <= steps.len()
                 && self.b.decode_place(self.b.data[i as usize][0]).as_ref() == Some(p)
@@ -1526,7 +1389,7 @@ impl Em<'_, '_, '_> {
             };
         }
         while k < steps.len() {
-            let Proj::Elem(ix) = steps[k] else {
+            let Proj::Elem(_) = steps[k] else {
                 let next = steps[k + 1..]
                     .iter()
                     .position(|s| matches!(s, Proj::Elem(_)))
@@ -1535,35 +1398,7 @@ impl Em<'_, '_, '_> {
                 k = next;
                 continue;
             };
-            // A map's value at entry `ix` (`ref.elem.map`).
-            if self.cx().is_map(ty) {
-                let h = self.at_i32(&at);
-                let (vt, a) = self.map_value_at(h, ty, ix.0)?;
-                at = At::Mem(a, 0);
-                ty = vt;
-                k += 1;
-                continue;
-            }
-            let (et, e) = self.elem(ty)?;
-            let b = self.at_i32(&at);
-            // An element `hd_opt::prove` cleared.
-            let proven = self.b.elem_unchecked(i as usize, k);
-            let ix = if proven {
-                let x = self.f.local(Val::I32);
-                self.comp(ix.0, 0)?;
-                self.f.set(x);
-                x
-            } else {
-                let len = match self.b.elem_len(i as usize, k) {
-                    Some(l) => Some(self.local_value(l.raw())?[0]),
-                    None => None,
-                };
-                self.index(b, ix.0, len)?
-            };
-            let slot = self.slot_at(b, ix, e.size);
-            at = At::Mem(slot, LIST_ELEMS);
-            ty = et;
-            k += 1;
+            return Err(no_elem());
         }
         Ok((at, ty))
     }
@@ -1584,8 +1419,7 @@ impl Em<'_, '_, '_> {
         while let Some(&step) = steps.next() {
             match step {
                 Proj::Field(f) => ty = self.path_step(ty, f)?.0,
-                Proj::Elem(_) if self.cx().is_map(ty) => ty = self.map_types(ty).1,
-                Proj::Elem(_) => ty = self.elem_ty(ty),
+                Proj::Elem(_) => return Err(no_elem()),
                 Proj::Deref => ty = self.checked_ref_target(ty).0,
                 Proj::Variant(v) => {
                     let f = place_field(steps.next());
@@ -1700,4 +1534,10 @@ pub(super) fn ref_layout(
         leaves: mem.leaves,
         counted: crate::rt::counted_of(input, m, ty)?,
     })
+}
+
+/// ruled out: no type has element places since `List` and `Map` are std
+/// structs, whose elements code reaches through `Index` and pointers.
+fn no_elem() -> hd_base::NotImplemented {
+    hd_base::NotImplemented::bug(hd_base::Stage::Emit, "a place with an element step")
 }

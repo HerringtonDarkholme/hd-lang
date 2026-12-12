@@ -453,37 +453,6 @@ impl Ck<'_, '_> {
         Ok(())
     }
 
-    /// `Map[K < Eq & Hash, V]` (types.map-key.declared-bound): one error
-    /// for a key type that misses either trait.
-    pub(crate) fn check_map_key(&mut self, k: Ty, at: NodeRef<'_>) -> StageResult<()> {
-        let before = self.diags.len();
-        for tr in [self.cx.names.known.eq, self.cx.names.known.hash] {
-            let tref = hd_types::solver::TraitRef {
-                trait_: tr,
-                self_ty: k,
-                args: hd_types::TyList::EMPTY,
-            };
-            self.require_ref(tref, at)?;
-            if self.diags.len() != before {
-                break;
-            }
-        }
-        Ok(())
-    }
-
-    /// `t` is `Copy`: a list or map literal's item type, as a collection
-    /// holds copyable items (`ref.copy.collections`), or a constructed
-    /// type's argument.
-    pub(crate) fn check_collection_item(&mut self, t: Ty, at: NodeRef<'_>) -> StageResult<()> {
-        let tref = hd_types::solver::TraitRef {
-            trait_: self.cx.names.known.copy,
-            self_ty: t,
-            args: hd_types::TyList::EMPTY,
-        };
-        self.require_ref_as(tref, at, Code::UnsatisfiedTraitBound)?;
-        Ok(())
-    }
-
     /// The type arguments of a struct literal or variant construction of
     /// `def` meet its parameters' declared bounds and their bindings, as a
     /// written `def[..]` does (`trait.bound.unsatisfied`,

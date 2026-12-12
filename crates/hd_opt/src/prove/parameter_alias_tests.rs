@@ -1,8 +1,8 @@
 //! The parameter guarantee supplies a scope, not whole-call immutability.
 use super::tests::{build, call, finish, local, test_branch};
 use super::*;
-use hd_base::{DefId, NodeIdx, Symbol};
-use hd_tir::ir::{BodyKind, TirBuilder};
+use hd_base::{DefId, LocalId, NodeIdx, Symbol};
+use hd_tir::ir::{BodyKind, Place, TirBuilder};
 
 const LIST: Ty = Ty(29_000);
 const SHARED: Ty = Ty(29_001);

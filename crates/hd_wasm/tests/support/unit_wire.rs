@@ -3,10 +3,10 @@
 use super::{
     BTreeMap, BTreeSet, BlockType, CallRes, CountAction, CountOrigin, Counted, Disc, Discr, Edit,
     Elem, Emitted, Enc, Flat, FrameSpill, Global, GlobalId, Hash128, Helper, HostArg, HostCounts,
-    HostRes, Ieee32, Ieee64, Import, In, Ins, LBuild, LCodec, LEnum, LFill, LHandle, LHeld, LList,
-    LMap, LNamed, LObject, LSeq, LTable, LTy, LWalk, LabelListId, Leaf, Mem, MemArg, Niche, Out,
-    Part, Portion, Reader, Reason, RefLayout, RefRead, Shim, ShimSyms, SigId, SlotCtx, Static,
-    Stored, Sym, SymId, Symbols, TestGraph, Ty, TypeIdParts, Unit, ValType, Wire, decode, encode,
+    HostRes, Ieee32, Ieee64, Import, In, Ins, LBuild, LCodec, LEnum, LFill, LHandle, LHeld, LNamed,
+    LObject, LSeq, LTable, LTy, LWalk, LabelListId, Leaf, Mem, MemArg, Niche, Out, Part, Portion,
+    Reader, Reason, RefLayout, RefRead, Shim, ShimSyms, SigId, SlotCtx, Static, Stored, Sym, SymId,
+    Symbols, TestGraph, Ty, TypeIdParts, Unit, ValType, Wire, decode, encode,
 };
 use crate::op::Op;
 use std::fmt::Debug;
@@ -295,18 +295,6 @@ impl Sample for crate::rt::Skip {
         }
     }
 }
-impl Sample for crate::map::Entry {
-    fn sample(seed: u32) -> Self {
-        Self {
-            size: s(seed),
-            leaves: s(seed + 1),
-            keys: s(seed + 2),
-            key_counted: s(seed + 3),
-            val_counted: s(seed + 4),
-            cyclic: s(seed + 5),
-        }
-    }
-}
 impl Sample for crate::rt::row::RowAdapter {
     fn sample(seed: u32) -> Self {
         Self {
@@ -411,14 +399,6 @@ impl Sample for Flat {
         }
     }
 }
-impl Sample for LList {
-    fn sample(seed: u32) -> Self {
-        Self {
-            elem: s(seed),
-            ty: s(seed + 1),
-        }
-    }
-}
 impl Sample for LEnum {
     fn sample(seed: u32) -> Self {
         Self {
@@ -434,16 +414,6 @@ impl Sample for LCodec {
             size: s(seed + 1),
             leaves: s(seed + 2),
             codec: s(seed + 3),
-        }
-    }
-}
-impl Sample for LMap {
-    fn sample(seed: u32) -> Self {
-        Self {
-            entry: s(seed),
-            ops: s(seed + 1),
-            key: s(seed + 2),
-            val: s(seed + 3),
         }
     }
 }
@@ -571,11 +541,6 @@ impl Sample for Ins {
 impl Sample for Counted {
     fn sample(_seed: u32) -> Self {
         Counted::None
-    }
-}
-impl Sample for crate::map::KeyOps {
-    fn sample(_seed: u32) -> Self {
-        crate::map::KeyOps::I32(s(11))
     }
 }
 impl Sample for HostArg {
@@ -919,7 +884,6 @@ pub fn round_trip_records() {
     check(&Helper::RetainKnown);
     check(&Helper::ReleaseKnown);
     check(&Helper::ReleaseFresh);
-    check(&Helper::RetainColl);
     check(&Helper::RetainFields {
         leaves: s(11),
         parts: s(12),
@@ -940,31 +904,7 @@ pub fn round_trip_records() {
     check(&Helper::CtxNew);
     check(&Helper::RowAdapter(s(11)));
     check(&Helper::CopyElems { elem: s(11) });
-    check(&Helper::ListUnique { elem: s(11) });
-    check(&Helper::ListCopy { elem: s(11) });
-    check(&Helper::ListCopyPrefix { elem: s(11) });
-    check(&Helper::ListGrow { elem: s(11) });
     check(&Helper::MapSeed);
-    check(&Helper::MapTable { entry: s(11) });
-    check(&Helper::DropEntries { entry: s(11) });
-    check(&Helper::MapHash {
-        key: s(11),
-        ops: s(12),
-    });
-    check(&Helper::MapFind {
-        entry: s(11),
-        ops: s(12),
-    });
-    check(&Helper::MapLookup {
-        entry: s(11),
-        ops: s(12),
-        probe: s(13),
-    });
-    check(&Helper::MapPut { entry: s(11) });
-    check(&Helper::MapGrow { entry: s(11) });
-    check(&Helper::MapRehash { entry: s(11) });
-    check(&Helper::MapUnique { entry: s(11) });
-    check(&Helper::MapSlotNext);
     check(&Helper::DynSlot {
         target: s(11),
         body: true,
@@ -989,13 +929,6 @@ pub fn round_trip_records() {
         given: s(17),
         ctx: s(18),
     });
-    check(&Helper::MapStep {
-        entry: s(11),
-        item: s(12),
-    });
-    check(&Helper::ListTruncate { elem: s(11) });
-    check(&Helper::ListRoom { elem: s(11) });
-    check(&Helper::ListExtend { elem: s(11) });
     check(&Helper::TypeIdOf(s(11)));
     check(&Helper::TypeInfo(s(11)));
     check(&Helper::RuntimeType(s(11)));
@@ -1003,8 +936,6 @@ pub fn round_trip_records() {
         params: s(11),
         results: s(12),
     });
-    check(&Helper::StrFromBytes);
-    check(&Helper::StrToBytes { elem: s(11) });
     check(&Helper::StrAppend);
     check(&Helper::FmtInt { signed: s(11) });
     check(&Helper::StrEq);
@@ -1182,24 +1113,14 @@ pub fn round_trip_records() {
         index: s(11),
         known: s(12),
     });
-    check(&Counted::Coll { index: s(11) });
     check(&Counted::Optional {
         index: s(11),
         known: s(12),
     });
     check(&Counted::Shims(s(11)));
-    check(&crate::map::KeyOps::I32(s(11)));
-    check(&crate::map::KeyOps::I64(s(11)));
-    check(&crate::map::KeyOps::Str(s(11), s(12)));
-    check(&crate::map::KeyOps::Call {
-        hash: s(11),
-        eq: s(12),
-        own: s(13),
-    });
     check(&HostArg::Str);
     check(&HostArg::Scalar(s(11)));
     check(&HostArg::Buf(s(11)));
-    check(&HostArg::List(s(11)));
     check(&HostArg::Span(s(11)));
     check(&HostRes::Void);
     check(&HostRes::Tags);
@@ -1216,14 +1137,11 @@ pub fn round_trip_records() {
     check(&LTy::F32);
     check(&LTy::F64);
     check(&LTy::Str);
-    check(&LTy::Bytes);
-    check(&LTy::List(s(11)));
     check(&LTy::Record(s(11)));
     check(&LTy::Enum(s(11)));
     check(&LTy::Handle(s(11)));
     check(&LTy::Codec(s(11)));
     check(&LTy::Named(s(11)));
-    check(&LTy::Map(s(11)));
     check(&LTy::Never(s(11)));
     check(&LTy::Object(s(11)));
     check(&LTy::Seq(s(11)));
@@ -1231,7 +1149,6 @@ pub fn round_trip_records() {
     check(&CountAction::Retain);
     check(&CountAction::Release);
     check(&CountAction::Free);
-    check(&CountAction::Unique);
     check(&Reason::Stored);
     check(&Reason::SecondOwner);
     check(&Reason::LastUse);
@@ -1273,7 +1190,6 @@ pub fn round_trip_records() {
     check(&s::<Elem>(19));
     check(&s::<HostCounts>(19));
     check(&s::<ShimSyms>(19));
-    check(&s::<crate::map::Entry>(19));
     check(&s::<crate::rt::row::RowAdapter>(19));
     check(&s::<crate::rt::row::RowEntry>(19));
     check(&s::<FrameSpill>(19));
@@ -1284,10 +1200,8 @@ pub fn round_trip_records() {
     check(&s::<Mem>(19));
     check(&s::<Discr>(19));
     check(&s::<Flat>(19));
-    check(&s::<LList>(19));
     check(&s::<LEnum>(19));
     check(&s::<LCodec>(19));
-    check(&s::<LMap>(19));
     check(&s::<LObject>(19));
 }
 

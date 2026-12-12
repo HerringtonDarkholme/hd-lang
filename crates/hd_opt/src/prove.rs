@@ -13,13 +13,9 @@
 //! - an element of a private local list that a call already received in
 //!   the same straight-line run, at the same index
 //!   ([`ElementChecks::repeats_bounds`]);
-//! - per loop, each element or `std.simd` access whose index the loop's
-//!   table of interval facts bounds ([`table`], #2730): a tested index
-//!   below an unchanged list's length, a falling index below an index an
-//!   earlier access checked, an offset load within a string, and, in
-//!   release, a masked index `y & (xs.len() - 1)` behind a test that the
-//!   length is above zero, and an index below a count the list was built
-//!   with ([`lengths`]).
+//! - per loop, each `std.simd` access whose index the loop's table of
+//!   interval facts bounds ([`table`], #2730): a lane below the vector's
+//!   lane count, an offset load within a string.
 //!
 //! In release, an access whose list and index an identical dominating
 //! check covers, nothing on the way changing either ([`dominated`],
@@ -29,32 +25,27 @@
 //! proof shows nonnegative divides unsigned ([`signs`], #2922).
 //!
 //! In release, a loop that writes no memory then reads each load through
-//! a reference, and each element prefix whose list and index it never
-//! changes (#2935), once before it, and loses each `if i >= n: panic`
-//! guard its test decides ([`loop_loads`], #2368).
+//! a reference once before it, and loses each `if i >= n: panic` guard
+//! its test decides ([`loop_loads`], #2368).
 //!
-//! A list keeps its length where the hoisting pass's region row says so
-//! (`Body::stable_lists`). Cost: one pass over the body for its stores,
+//! Cost: one pass over the body for its stores,
 //! the dominance and loop forest once per body with a loop
 //! ([`Nest`]), and per loop the cheap tests, then one walk of its body
 //! only once they pass.
 
-use hd_base::LocalId;
 use hd_base::SliceSort as _;
 use hd_tir::ir::{
-    Body, Callee, Coercion, IntrinsicOp, LocalStores, NONE, Nest, Place, PlaceRoot, PrimOp, Proj,
-    ReadMode, Ref, Step, Tag, Topology, loan_word, local_flags,
+    Body, Callee, Coercion, LocalStores, NONE, Nest, PlaceRoot, PrimOp, Proj, ReadMode, Ref, Step,
+    Tag, Topology, loan_word, local_flags,
 };
 use hd_tir::own::ElementChecks;
 use hd_types::{Prim, Ty};
 
 mod clamp;
 mod dominated;
-mod lengths;
 mod load_reuse;
 mod loop_loads;
 mod places;
-mod room;
 mod signs;
 mod table;
 mod vectors;
@@ -114,8 +105,8 @@ pub trait Cx {
     }
 }
 
-/// Clears the bounds check of each element access `b` proves in range.
-/// `release` enables the masked index ([`table`]). A sub-body with an await point is
+/// Clears the bounds check of each access `b` proves in range.
+/// `release` enables the release-only proofs. A sub-body with an await point is
 /// left alone: a resume enters its blocks in the middle, where the
 /// dominance the proofs read does not hold. One with none runs straight
 /// through, even as a suspending function's (an entry `main!` that never
@@ -131,8 +122,6 @@ pub fn run(b: &mut Body, cx: &dyn Cx, release: bool) -> Result<(), String> {
         }
     }
     let mut proven = Vec::new();
-    let mut room = Vec::new();
-    let mut headers = Vec::new();
     let dominated = release && dominated::candidates(b);
     let divides = release && signs::divides(b);
     let facts = (dominated || divides || b.tags.contains(&Tag::Loop)).then(|| BodyFacts::new(b));
@@ -153,16 +142,7 @@ pub fn run(b: &mut Body, cx: &dyn Cx, release: bool) -> Result<(), String> {
             let cell = |local| stored(b, sub, local);
             let lists = f.lists(b, cx, &cell);
             proven.extend(lists.proofs(hd_tir::ir::u32_of(l), release));
-            if release {
-                room.extend(lists.room(hd_tir::ir::u32_of(l)));
-            }
-            headers.extend(lists.kept(hd_tir::ir::u32_of(l)));
         }
-        headers = outermost(headers, &f.topo, &f.nest);
-        uses(b, cx, &f.topo, &mut headers);
-    }
-    for p in room {
-        b.data[p][0] |= IntrinsicOp::ROOM;
     }
     // Two proofs may clear one access; each record is copied once.
     proven.sort_stable();
@@ -174,22 +154,6 @@ pub fn run(b: &mut Body, cx: &dyn Cx, release: bool) -> Result<(), String> {
             continue;
         }
         uncheck_first(b, i);
-    }
-    if let Some(f) = &facts
-        && !headers.is_empty()
-    {
-        root_at_headers(b, cx, &f.topo, &headers)?;
-        // The kept lists' accesses now root at their headers, values
-        // nothing stores, so a dominating access of the same header and
-        // index covers one whose list was a frame or captured local.
-        if release && dominated::candidates(b) {
-            let f = BodyFacts::new(b);
-            let found =
-                dominated::proofs(b, &f.topo, &f.nest, &f.awaits, &|i| call_writes(b, cx, i));
-            for i in found {
-                uncheck_first(b, i);
-            }
-        }
     }
     if release {
         loop_loads::run(b, cx)?;
@@ -219,151 +183,6 @@ fn call_writes(b: &Body, cx: &dyn Cx, i: usize) -> bool {
         && callee.is_none_or(|c| cx.call_writes(&c))
 }
 
-/// A list loop `l` keeps whole (a `Body::stable_lists` row with its
-/// buffer bit): its header becomes value `%h`, which the loop's element
-/// accesses root at, and its length a local written before the loop,
-/// which they are checked against and its `ListLen`s read (#2175).
-struct Header {
-    l: u32,
-    root: ListRoot,
-    /// The row's place word and the list's type.
-    word: u32,
-    ty: Ty,
-    /// The hoisted `IsUnique` whose value is the header after its check;
-    /// with none, a new `Read borrow` of the place before the loop.
-    unique: Option<u32>,
-    /// Where the length is written: before the loop's hoisted checks,
-    /// which a copy keeps the length across, so they stay guarded.
-    at: (u32, u32),
-    /// The loop's element accesses and `ListLen`s of the list.
-    uses: Vec<u32>,
-}
-
-/// The headers whose list no enclosing loop already keeps: loops in
-/// preorder (an outer loop starts no later and ends later), with per list
-/// the stack of loops keeping it that may still enclose the next.
-/// O(headers log headers).
-fn outermost(mut headers: Vec<Header>, topo: &Topology, nest: &Nest) -> Vec<Header> {
-    headers.sort_stable_by_key(|h| (topo.first[h.l as usize], std::cmp::Reverse(h.l)));
-    let mut open: hd_base::HashMap<ListRoot, Vec<u32>> = hd_base::HashMap::default();
-    headers.retain(|h| {
-        let stack = open.entry(h.root.clone()).or_default();
-        while stack.last().is_some_and(|&o| !nest.in_loop(h.l, o)) {
-            stack.pop();
-        }
-        let kept = stack.is_empty();
-        stack.push(h.l);
-        kept
-    });
-    headers
-}
-
-/// Each header's element accesses and `ListLen`s of its list in its loop:
-/// one pass over the body, each access's list looked up by its root, then
-/// the loop holding it among that list's loops, which [`outermost`] left
-/// disjoint, by binary search over their spans (`first..loop`).
-/// O(instructions × log headers).
-fn uses(b: &Body, cx: &dyn Cx, topo: &Topology, headers: &mut [Header]) {
-    let mut spans: hd_base::HashMap<ListRoot, Vec<(u32, u32, usize)>> = hd_base::HashMap::default();
-    for (k, h) in headers.iter().enumerate() {
-        let span = (topo.first[h.l as usize], h.l, k);
-        spans.entry(h.root.clone()).or_default().push(span);
-    }
-    for row in spans.values_mut() {
-        row.sort_stable();
-    }
-    scans(b.len());
-    for i in 0..b.len() {
-        let root = match b.tags[i] {
-            Tag::Intrinsic if IntrinsicOp::from_u32(b.data[i][0]) == Some(IntrinsicOp::ListLen) => {
-                b.record(b.data[i][1])
-                    .first()
-                    .and_then(|&r| list_root(b, cx, r))
-            }
-            // `[%xs [%i] ..]`, or a place rooted at a local.
-            Tag::Read | Tag::Store => match b.decode_place(b.data[i][0]) {
-                Some(Place {
-                    root: PlaceRoot::Value(v),
-                    proj,
-                }) if matches!(proj.first(), Some(Proj::Elem(_))) => list_root(b, cx, v.0),
-                _ => rooted_elem(b, i).map(|(root, _)| root),
-            },
-            _ => None,
-        };
-        let x = hd_tir::ir::u32_of(i);
-        if let Some(row) = root.and_then(|r| spans.get(&r))
-            && let Some(&(_, l, k)) = row[..row.partition_point(|s| s.0 <= x)].last()
-            && x < l
-        {
-            headers[k].uses.push(x);
-        }
-    }
-}
-
-/// Writes each header's length local and statements before its loop, in
-/// one splice, and roots its loop's accesses at `%h`: an element access
-/// becomes `[%h [%i] ..]`, checked against the length local unless a
-/// proof cleared it, and a `ListLen` a read of the local. O(instructions
-/// plus the headers' uses).
-fn root_at_headers(
-    b: &mut Body,
-    cx: &dyn Cx,
-    topo: &Topology,
-    headers: &[Header],
-) -> Result<(), String> {
-    use hd_tir::ir::place;
-    let n = b.len();
-    let mut inserts = Vec::new();
-    for h in headers {
-        let len = new_local(
-            b,
-            usize_ty(),
-            cx.length_name(),
-            b.local_syn[h.root.local as usize],
-        );
-        // Insertion `k` is value `n + k` (`insert_batch`).
-        let read = hd_tir::ir::u32_of(n + inserts.len());
-        let rec = b.push_record(&[read]);
-        let syn = b.syn[h.l as usize];
-        for (tag, data, ty) in [
-            (Tag::Read, [h.word, ReadMode::Borrow as u32], h.ty),
-            (
-                Tag::Intrinsic,
-                [IntrinsicOp::ListLen as u32, rec],
-                usize_ty(),
-            ),
-            (Tag::Store, [len | place::BARE_LOCAL, read + 1], Ty::VOID),
-        ] {
-            let (block, pos) = h.at;
-            inserts.push(hd_tir::own::BatchInsert {
-                block,
-                pos,
-                tag,
-                data,
-                ty,
-                syn,
-            });
-        }
-        let header = match h.unique {
-            Some(u) => {
-                b.ty[u as usize] = h.ty;
-                u
-            }
-            None => read,
-        };
-        for &x in &h.uses {
-            let x = x as usize;
-            if b.tags[x] == Tag::Intrinsic {
-                b.tags[x] = Tag::Read;
-                b.data[x] = [len | place::BARE_LOCAL, ReadMode::Copy as u32];
-            } else {
-                b.reroot_elem(x, Ref(header), LocalId::from_raw(len));
-            }
-        }
-    }
-    hd_tir::own::insert_batch(b, topo, &inserts).map(|_| ())
-}
-
 /// A list place as a `Body::stable_lists` row names it: a local and a
 /// path of fields and dereferences from it (`[$l]`, `[*$l]`,
 /// `[*$l .xs]`, #2187).
@@ -380,16 +199,6 @@ impl ListRoot {
         path.iter()
             .all(|s| matches!(s, Proj::Field(_) | Proj::Deref))
             .then_some(ListRoot { local, path })
-    }
-
-    /// Whether the list is behind the reference the local holds, for
-    /// a local's own list and its reference's referent only.
-    fn indirect(&self) -> Option<bool> {
-        match self.path.as_slice() {
-            [] => Some(false),
-            [Proj::Deref] => Some(true),
-            _ => None,
-        }
     }
 }
 
@@ -415,12 +224,9 @@ struct Sets {
     loan_roots: Vec<bool>,
     /// Each block's number of `Break`s to its label.
     breaks: Vec<u32>,
-    index_reads: std::sync::OnceLock<(Vec<u32>, Vec<u32>)>,
     /// The element and vector accesses, each with its preorder number,
     /// sorted by it: a loop's are a slice per block it runs.
     accesses: std::sync::OnceLock<Vec<(u32, u32)>>,
-    /// The pushes and list lengths [`lengths`] reads.
-    lengths: lengths::Lengths,
 }
 
 impl Sets {
@@ -473,9 +279,7 @@ impl Sets {
             referenced,
             loan_roots,
             breaks,
-            index_reads: std::sync::OnceLock::new(),
             accesses: std::sync::OnceLock::new(),
-            lengths: lengths::Lengths::default(),
         }
     }
 
@@ -613,18 +417,6 @@ fn stored(b: &Body, sub: u32, local: usize) -> bool {
         .is_ok()
 }
 
-/// Whether local `local` of sub-body `sub` lives in a cell or static data,
-/// which a closure shares, rather than in a frame slot or Wasm locals. A
-/// frame slot's local is as private as a Wasm local in a loop its row
-/// keeps: the row's proof (`hoist::hoist_loop`) found no reference to it
-/// live in the loop and no closure capturing it (#1353), so the loop may
-/// hold its header and length in locals as it does a Wasm local's (#2863).
-fn shared_storage(b: &Body, sub: u32, local: usize) -> bool {
-    b.storage
-        .binary_search_by(|&(s, x, _)| (s.idx(), x.idx()).cmp(&(sub as usize, local)))
-        .is_ok_and(|k| b.storage[k].2 != hd_tir::ir::Storage::Slot)
-}
-
 /// Each comparison's negation, on `usize` operands.
 const NEGATION: [(PrimOp, PrimOp); 6] = [
     (PrimOp::Lt, PrimOp::Ge),
@@ -732,54 +524,6 @@ fn access_index(b: &Body, x: usize) -> Option<u32> {
 }
 
 impl Lists<'_> {
-    /// The lists loop `l` keeps whole (`Body::stable_lists` rows with the
-    /// buffer bit) that the backend holds whole: a local's own list or
-    /// its thin reference's referent, in no cell (a frame slot is no cell
-    /// here: [`shared_storage`]), whose elements hold no
-    /// counts. Each with its hoisted `IsUnique`. O(the loop's rows and
-    /// hoisted checks).
-    fn kept(&self, l: u32) -> Vec<Header> {
-        use hd_tir::ir::unique_word::HOISTED;
-        let b = self.b;
-        let mut out: Vec<Header> = Vec::new();
-        let (at, mine) = self.waiting(l);
-        for (root, [_, word, _, _, buffer]) in stable_rows(b, l) {
-            let Some(indirect) = root.indirect().filter(|_| buffer == 1) else {
-                continue;
-            };
-            let local = root.local as usize;
-            let mut ty = b.local_ty[local];
-            if indirect {
-                ty = self.cx.ref_target(ty).map_or(ty, |(target, _)| target);
-            }
-            if shared_storage(b, self.topo.sub[l as usize], local)
-                || !self.cx.list(ty)
-                || self.cx.elems_tracked(ty)
-            {
-                continue;
-            }
-            // A row keeps its buffer only under an eager hoisted check,
-            // or with no live check in the loop (`hoist::hoist_loop`).
-            let unique = mine.iter().copied().find(|&u| {
-                b.data[u as usize][1] == HOISTED
-                    && b.decode_place(b.data[u as usize][0]).is_some_and(|q| {
-                        q.root == PlaceRoot::Local(LocalId::from_raw(root.local))
-                            && q.proj == root.path
-                    })
-            });
-            out.push(Header {
-                l,
-                root,
-                word,
-                ty,
-                unique,
-                at,
-                uses: Vec::new(),
-            });
-        }
-        out
-    }
-
     /// The hoisted checks waiting for loop `l`, which the backend runs
     /// before it: they stand right before it in its block (`verify_owned`'s
     /// invariant 23), so whatever runs once before the loop goes before
@@ -882,7 +626,6 @@ impl Lists<'_> {
             Tag::Read if let Some(l) = b.local_read(i as usize) => !(self.cell)(l.idx()),
             Tag::Read => self.field_read(i as usize),
             Tag::Prim | Tag::Coerce => true,
-            Tag::Intrinsic => IntrinsicOp::from_u32(a) == Some(IntrinsicOp::ListLen),
             // A string's byte length, as an inlined `text.len()`: its
             // scope's block, a statement before it, ends in a `Break` to
             // itself.
@@ -962,33 +705,6 @@ impl Lists<'_> {
             }
         }
         r
-    }
-
-    /// The list and `usize` index of element access `x`: an element read
-    /// or store of a list value (`[%xs [%i]]`), or of a local's list or
-    /// the list its reference refers to ([`rooted_elem`]).
-    fn elem_access(&self, x: usize) -> Option<(ListRoot, u32)> {
-        let b = self.b;
-        let (root, index) = if let Some((list, index)) = b.element_read(x) {
-            (self.list_root(list)?, index)
-        } else if let Some((list, index)) = elem_store_list(b, x) {
-            (self.list_root(list)?, index)
-        } else {
-            let (root, index) = rooted_elem(b, x)?;
-            // A map's entry is an element step too.
-            let mut ty = b.local_ty[root.local as usize];
-            for step in &root.path {
-                ty = match *step {
-                    Proj::Field(k) => self.cx.field(ty, k)?,
-                    _ => self.cx.ref_target(ty)?.0,
-                };
-            }
-            if !self.cx.list(ty) {
-                return None;
-            }
-            (root, index)
-        };
-        (self.ty_of(index) == usize_ty()).then_some((root, index))
     }
 
     /// The exact `usize` induction of loop `l` whose `test` goes on while
@@ -1131,89 +847,6 @@ impl Lists<'_> {
         self.dominates(test, x) || go_on.is_some_and(|arm| self.nest.child_above(arm, x).is_some())
     }
 
-    /// The `xs.len()` read of list `root` that value `r` stands for.
-    fn len_of(&self, root: &ListRoot, r: u32) -> Option<u32> {
-        let n = self.source(r);
-        (self.is_op(n, Tag::Intrinsic, IntrinsicOp::ListLen as u32)
-            && self
-                .b
-                .record(self.b.data[n as usize][1])
-                .first()
-                .is_some_and(|&list| self.list_root(list).as_ref() == Some(root)))
-        .then_some(n)
-    }
-
-    /// The length read `n` and the `&` of index `index` when it is
-    /// `y & (n - 1)` in either order, `n` a length of list `root`.
-    fn masked_len(&self, root: &ListRoot, index: u32) -> Option<(u32, u32)> {
-        let and = self.source(index);
-        if !self.is_op(and, Tag::Prim, PrimOp::BitAnd as u32) {
-            return None;
-        }
-        let mask = |m: u32| self.len_of(root, self.minus_one_of(self.source(m))?);
-        let [y, z] = *self.b.record(self.b.data[and as usize][1]) else {
-            return None;
-        };
-        Some((mask(y).or_else(|| mask(z))?, and))
-    }
-
-    /// A length read of list `root` that a test showed above zero before
-    /// `at` runs: a test whose arm holds `at`, or an earlier statement of
-    /// a block around `at` whose other arm never falls through.
-    fn positive_len(&self, root: &ListRoot, at: u32) -> Option<u32> {
-        let b = self.b;
-        let shown = |test: u32, outcome: bool| {
-            let c = self.source(b.data[test as usize][0]);
-            self.positive_operand(c, outcome)
-                .and_then(|n| self.len_of(root, n))
-        };
-        for (blk, pos) in Nest::block_path(self.topo, b, at)? {
-            let owner = self.topo.owner[blk as usize];
-            if owner != NONE && b.tags[owner as usize] == Tag::If {
-                let arms = b.record(b.data[owner as usize][1]);
-                if let Some(n) = shown(owner, arms.first() == Some(&blk)) {
-                    return Some(n);
-                }
-            }
-            for &s in &b.record(b.data[blk as usize][0])[..pos] {
-                if b.tags[s as usize] != Tag::If {
-                    continue;
-                }
-                let arms = b.record(b.data[s as usize][1]);
-                for (k, outcome) in [(1, true), (0, false)] {
-                    if let Some(&other) = arms.get(k)
-                        && other != NONE
-                        && self.arm_exit(other, s).is_some()
-                        && let Some(n) = shown(s, outcome)
-                    {
-                        return Some(n);
-                    }
-                }
-            }
-        }
-        None
-    }
-
-    /// Whether list `root` keeps its length from `from`, which dominates
-    /// loop `l` or runs in it, through the loop: the hoisting pass's row
-    /// for the list at the loop (`Body::stable_lists`), whose region, when
-    /// `from` runs before the loop, starts before `from` and ends after
-    /// the statement of `from`'s block that holds the loop. A frame cell's
-    /// list has no row. O(log rows + the loop's rows + the block depth).
-    fn keeps_length(&self, root: &ListRoot, l: u32, from: u32) -> bool {
-        let Some([_, _, first, after, _]) =
-            stable_rows(self.b, l).find_map(|(r, w)| (r == *root).then_some(w))
-        else {
-            return false;
-        };
-        if self.in_loop(from, l) {
-            return true;
-        }
-        self.nest
-            .child_above(self.topo.blk[from as usize], l)
-            .is_some_and(|holder| (first == NONE || first < from) && holder < after)
-    }
-
     /// The operand that `Prim` condition `c` shows above zero when it
     /// comes out `outcome`, on `usize`: `a < n` puts `n` above `a`, so
     /// above zero, and `n != 0` and `n >= 1` do directly; a failed
@@ -1253,38 +886,6 @@ impl Lists<'_> {
         }
     }
 
-    /// How arm `arm` of `If` `x` ends when it never ends normally: its
-    /// last statement returns, panics, traps, or breaks or continues to a
-    /// label past `x`, and no break inside it ends at the arm or at `x`.
-    /// `Some(true)` when nothing in it leaves for a label outside it, so
-    /// the run ends there; `Some(false)` when it may go on past the block
-    /// that holds `x`. `None` when it may fall through.
-    fn arm_exit(&self, arm: u32, x: u32) -> Option<bool> {
-        let b = self.b;
-        let last = *(b.tags[arm as usize] == Tag::Block)
-            .then(|| b.record(b.data[arm as usize][0]))?
-            .iter()
-            .rev()
-            .find(|&&s| b.tags[s as usize] != Tag::Block)?;
-        let first = self.topo.first[arm as usize];
-        let target = |i: u32| b.label_inst[b.data[i as usize][0] as usize];
-        let ends = match b.tags[last as usize] {
-            Tag::Return | Tag::Unreachable => true,
-            Tag::Break | Tag::Continue if target(last) != arm && target(last) != x => false,
-            Tag::Call if self.calls_panic(last) => true,
-            _ => return None,
-        };
-        let (mut inside, mut past) = (true, true);
-        for i in first..arm {
-            if matches!(b.tags[i as usize], Tag::Break | Tag::Continue) {
-                let t = target(i);
-                past &= t != arm && t != x;
-                inside &= (first..arm).contains(&t);
-            }
-        }
-        past.then_some(ends && inside)
-    }
-
     /// The intrinsic call `s` makes, if it calls one.
     fn intrinsic(&self, s: u32) -> Option<String> {
         let b = self.b;
@@ -1317,25 +918,6 @@ impl Lists<'_> {
         };
         (self.const_usize(one) == Some(1)).then_some(r)
     }
-}
-
-/// The stable list places the hoisting pass lists for loop `l`
-/// (`Body::stable_lists`, sorted by loop), each with its row: the place
-/// word, the region's bounds and whether the loop keeps its buffer too
-/// (else only its length). O(log rows + its rows).
-fn stable_rows(b: &Body, l: u32) -> impl Iterator<Item = (ListRoot, [u32; 5])> + '_ {
-    let rows = &b.stable_lists;
-    let from = rows.partition_point(|r| r[0] < l);
-    rows[from..]
-        .iter()
-        .take_while(move |r| r[0] == l)
-        .filter_map(|&row| {
-            let p = b.decode_place(row[1])?;
-            let PlaceRoot::Local(local) = p.root else {
-                return None;
-            };
-            Some((ListRoot::at(local.raw(), p.proj)?, row))
-        })
 }
 
 /// A local's two stores (`Sets::sets`), the one `in_loop` rejects first:
@@ -1371,7 +953,7 @@ mod parameter_alias_tests;
 mod tests {
     use super::*;
     use hd_base::{DefId, NodeIdx, Symbol};
-    use hd_tir::ir::{BodyKind, Providers, ReadMode, TirBuilder, VecOp, place};
+    use hd_tir::ir::{BodyKind, Place, Providers, ReadMode, TirBuilder, VecOp, place};
 
     const LIST: Ty = Ty(9000);
     const REF_LIST: Ty = Ty(9001);
@@ -1470,57 +1052,6 @@ mod tests {
             ty,
             AT,
         )
-    }
-
-    #[test]
-    fn element_places_and_unknown_field_types_do_not_share_index_facts() {
-        let mut b = build();
-        let root = b.open_block();
-        let xs = local(&mut b, LIST);
-        let record = local(&mut b, RECORD);
-        let index = b.const_value(usize_ty(), 2);
-        let header = b.get(xs, LIST, AT);
-        let copied = b.coerce(Coercion::Identity, NONE, header, LIST, AT);
-        let loaded = element(&mut b, copied, index);
-        let word = b.place(&Place {
-            root: PlaceRoot::Value(header),
-            proj: vec![Proj::Elem(index)],
-        });
-        let value = b.const_value(Ty::I32, 7);
-        let stored = b.emit(Tag::Store, word, value.0, Ty::VOID, AT);
-        let unknown = read(
-            &mut b,
-            PlaceRoot::Local(record),
-            vec![Proj::Field(0), Proj::Elem(index)],
-            Ty::I32,
-        );
-        let root = b.close_block(root, None, Ty::VOID, AT);
-        let body = finish(b, root);
-        assert_eq!(
-            list_root(&body, &Facts, copied.0),
-            list_root(&body, &Facts, header.0)
-        );
-        assert_eq!(access_index(&body, loaded.0 as usize), Some(index.0));
-        assert_eq!(access_index(&body, stored.0 as usize), Some(index.0));
-        assert_eq!(
-            elem_store_list(&body, stored.0 as usize),
-            Some((header.0, index.0))
-        );
-        inspect(&body, &|_| false, |facts| {
-            assert_eq!(
-                facts.elem_access(stored.0 as usize).map(|(_, index)| index),
-                Some(index.0)
-            );
-            assert!(
-                facts.elem_access(unknown.0 as usize).is_none(),
-                "no field type means no list proof"
-            );
-            assert_eq!(facts.ty_of(NONE), Ty::VOID);
-            assert!(
-                !facts.scalar_loop_test(loaded.0, &mut 0),
-                "exhausted traversal supplies no fact"
-            );
-        });
     }
 
     #[test]
@@ -1717,38 +1248,9 @@ mod tests {
         });
     }
 
-    #[test]
-    fn wrapping_subtraction_and_conditional_exit_forms_keep_their_meaning() {
-        let mut b = build();
-        let root = b.open_block();
-        let number = local(&mut b, usize_ty());
-        let x = b.get(number, usize_ty(), AT);
-        let one = b.const_value(usize_ty(), 1);
-        let wrapped = call(&mut b, 3, &[x, one], usize_ty());
-        let condition = b.const_value(Ty::BOOL, 1);
-        let panic_arm = b.open_block();
-        call(&mut b, 2, &[], Ty::NEVER);
-        let panic_arm = b.close_block(panic_arm, None, Ty::NEVER, AT);
-        let arms = b.refs_record(&[panic_arm]);
-        let test = b.emit(Tag::If, condition.0, arms, Ty::VOID, AT);
-        let ordinary_arm = b.open_block();
-        call(&mut b, 4, &[], Ty::VOID);
-        let ordinary_arm = b.close_block(ordinary_arm, None, Ty::VOID, AT);
-        let ordinary_arms = b.refs_record(&[ordinary_arm]);
-        let ordinary = b.emit(Tag::If, condition.0, ordinary_arms, Ty::VOID, AT);
-        let root = b.close_block(root, None, Ty::VOID, AT);
-        let body = finish(b, root);
-        inspect(&body, &|_| false, |facts| {
-            assert_eq!(facts.minus_one_of(wrapped.0), Some(x.0));
-            assert_eq!(facts.arm_exit(panic_arm.0, test.0), Some(true));
-            assert_eq!(facts.arm_exit(ordinary_arm.0, ordinary.0), None);
-        });
-    }
-
     struct LoopCase {
         body: Body,
         loop_id: u32,
-        test: u32,
         condition: u32,
         step: u32,
         access: u32,
@@ -1764,168 +1266,6 @@ mod tests {
         let no = b.close_block(no, None, Ty::NEVER, AT);
         let arms = b.refs_record(&[yes, no]);
         b.emit(Tag::If, condition.0, arms, Ty::VOID, AT)
-    }
-    fn rising_loop(conditional_bound: bool) -> LoopCase {
-        let mut b = build();
-        let root = b.open_block();
-        let xs = local(&mut b, LIST);
-        let index = local(&mut b, usize_ty());
-        let bound = local(&mut b, usize_ty());
-        let zero = b.const_value(usize_ty(), 0);
-        let one = b.const_value(usize_ty(), 1);
-        b.set(index, zero, AT);
-        let header = b.get(xs, LIST, AT);
-        let args = b.refs_record(&[header]);
-        let length = b.emit(
-            Tag::Intrinsic,
-            IntrinsicOp::ListLen as u32,
-            args,
-            usize_ty(),
-            AT,
-        );
-        if conditional_bound {
-            let flag = local(&mut b, Ty::BOOL);
-            let flag = b.get(flag, Ty::BOOL, AT);
-            let arm = b.open_block();
-            b.set(bound, length, AT);
-            let arm = b.close_block(arm, None, Ty::VOID, AT);
-            let arms = b.refs_record(&[arm]);
-            b.emit(Tag::If, flag.0, arms, Ty::VOID, AT);
-        } else {
-            b.set(bound, length, AT);
-        }
-        b.emit(
-            Tag::IsUnique,
-            xs.raw() | place::BARE_LOCAL,
-            hd_tir::ir::unique_word::FRESH,
-            Ty::VOID,
-            AT,
-        );
-        b.emit(
-            Tag::IsUnique,
-            xs.raw() | place::BARE_LOCAL,
-            hd_tir::ir::unique_word::HOISTED,
-            Ty::VOID,
-            AT,
-        );
-        let lp = b.open_loop();
-        let block = b.open_block();
-        let current = b.get(index, usize_ty(), AT);
-        let end = b.get(bound, usize_ty(), AT);
-        let condition = b.prim(PrimOp::Lt as u32, &[current, end], Ty::BOOL, AT);
-        let test = test_branch(&mut b, lp.0.raw(), condition);
-        let at = b.get(index, usize_ty(), AT);
-        let header = b.get(xs, LIST, AT);
-        let access = element(&mut b, header, at);
-        let before = b.get(index, usize_ty(), AT);
-        let step = b.prim(PrimOp::Add as u32, &[before, one], usize_ty(), AT);
-        b.set(index, step, AT);
-        let block = b.close_block(block, None, Ty::VOID, AT);
-        let loop_id = b.close_loop(lp, block, Ty::VOID, AT);
-        let root = b.close_block(root, None, Ty::VOID, AT);
-        let mut body = finish(b, root);
-        // Ownership splicing puts hoisted checks after the listed child block,
-        // immediately before the Loop. Match that producer's member order.
-        let mut members = body.record(body.data[root.0 as usize][0]).to_vec();
-        let checks: Vec<_> = members
-            .iter()
-            .copied()
-            .filter(|&i| body.tags[i as usize] == Tag::IsUnique)
-            .collect();
-        members.retain(|&i| body.tags[i as usize] != Tag::IsUnique);
-        let position = members
-            .iter()
-            .position(|&i| i == loop_id.0)
-            .expect("loop member");
-        members.splice(position..position, checks);
-        body.data[root.0 as usize][0] = body.push_record(&members);
-        body.stable_lists
-            .push([loop_id.0, xs.raw() | place::BARE_LOCAL, NONE, NONE, 1]);
-        LoopCase {
-            body,
-            loop_id: loop_id.0,
-            test: test.0,
-            condition: condition.0,
-            step: step.0,
-            access: access.0,
-            current: current.0,
-            before: before.0,
-            incoming: index,
-        }
-    }
-
-    /// `i < n` gives `i` a row `i + 1 <= xs.len()` that holds after the
-    /// test, before any change of `i` in the loop, whatever that change
-    /// is, and `n` one that it is above zero; a test that is not a
-    /// comparison, or a bound set on one path only, gives no bound.
-    #[test]
-    fn a_tested_index_is_below_the_bound_until_it_changes() {
-        let good = rising_loop(false);
-        inspect(&good.body, &|_| false, |facts| {
-            assert_eq!(facts.loop_guard(good.loop_id), Some((good.test, false)));
-            let table = facts.table(good.loop_id, good.test, false);
-            let index = facts
-                .b
-                .local_read(good.current as usize)
-                .expect("index")
-                .idx();
-            let (list, _) = facts.elem_access(good.access as usize).expect("access");
-            assert!(table.facts.contains(&table::Fact {
-                local: index,
-                upper: Some((table::Upper::List(list), 1)),
-                low: 0,
-                valid: table::Valid::Test,
-            }));
-            assert_eq!(facts.proofs(good.loop_id, false), [good.access as usize]);
-            assert!(facts.kept(good.loop_id)[0].unique.is_some());
-        });
-        // A unary step still changes `i` after the access.
-        for (instruction, proven) in [(good.condition, false), (good.step, true)] {
-            let mut body = good.body.clone();
-            body.data[instruction as usize][1] = body.push_record(&[good.before]);
-            inspect(&body, &|_| false, |facts| {
-                assert_eq!(!facts.proofs(good.loop_id, false).is_empty(), proven);
-            });
-        }
-        let conditional = rising_loop(true);
-        inspect(&conditional.body, &|_| false, |facts| {
-            assert!(facts.proofs(conditional.loop_id, false).is_empty());
-        });
-        let mut extra = good.body.clone();
-        let topology = Topology::new(&extra);
-        let block = extra.data[good.loop_id as usize][0];
-        let position = hd_tir::ir::u32_of(extra.record(extra.data[block as usize][0]).len());
-        let mapping = hd_tir::own::insert_batch(
-            &mut extra,
-            &topology,
-            &[hd_tir::own::BatchInsert {
-                block,
-                pos: position,
-                tag: Tag::Store,
-                data: [good.incoming.raw() | place::BARE_LOCAL, Ref::konst(0).0],
-                ty: Ty::VOID,
-                syn: AT,
-            }],
-        )
-        .expect("third induction store");
-        // A third store, after the access, leaves the row in force.
-        inspect(&extra, &|_| false, |facts| {
-            assert_eq!(
-                facts.proofs(mapping[good.loop_id as usize], false),
-                [mapping[good.access as usize] as usize]
-            );
-        });
-        let mut body = good.body;
-        let (((), inner), outer) =
-            count_scans(|| count_scans(|| run(&mut body, &Facts, false).expect("header splice")));
-        assert!(inner > 0);
-        assert_eq!(outer, inner, "nested measurements retain actual proof work");
-        assert!(
-            body.tags
-                .iter()
-                .enumerate()
-                .any(|(i, tag)| *tag == Tag::Read && body.elem_unchecked(i, 0))
-        );
     }
 
     fn falling_loop(change_incoming: bool, detached_index: bool) -> LoopCase {
@@ -1966,7 +1306,7 @@ mod tests {
         let block = b.open_block();
         let current = b.get(index, usize_ty(), AT);
         let condition = b.prim(PrimOp::Gt as u32, &[current, zero], Ty::BOOL, AT);
-        let test = test_branch(&mut b, lp.0.raw(), condition);
+        test_branch(&mut b, lp.0.raw(), condition);
         let at = b.get(index, usize_ty(), AT);
         let header = b.get(xs, LIST, AT);
         let access = element(&mut b, header, at);
@@ -1989,7 +1329,6 @@ mod tests {
         let shape = LoopCase {
             body,
             loop_id: loop_id.0,
-            test: test.0,
             condition: condition.0,
             step: step.0,
             access: access.0,
@@ -2032,109 +1371,6 @@ mod tests {
             inspect(&bad.body, &|_| false, |facts| {
                 assert!(facts.proofs(bad.loop_id, false).is_empty());
             });
-        }
-    }
-
-    #[test]
-    fn masked_proofs_use_nonfallthrough_positive_guards_and_require_a_binary_mask() {
-        for leaves_loop in [false, true] {
-            let mut b = build();
-            let root = b.open_block();
-            let xs = local(&mut b, LIST);
-            let y = local(&mut b, usize_ty());
-            let header = b.get(xs, LIST, AT);
-            let args = b.refs_record(&[header]);
-            let length = b.emit(
-                Tag::Intrinsic,
-                IntrinsicOp::ListLen as u32,
-                args,
-                usize_ty(),
-                AT,
-            );
-            let zero = b.const_value(usize_ty(), 0);
-            let one = b.const_value(usize_ty(), 1);
-            let lp = b.open_loop();
-            let block = b.open_block();
-            let empty = b.prim(PrimOp::Le as u32, &[length, zero], Ty::BOOL, AT);
-            let exit = b.open_block();
-            if leaves_loop {
-                b.emit(Tag::Break, lp.0.raw(), NONE, Ty::NEVER, AT);
-            } else {
-                call(&mut b, 2, &[], Ty::NEVER);
-            }
-            let exit = b.close_block(exit, None, Ty::NEVER, AT);
-            let arms = b.refs_record(&[exit]);
-            b.emit(Tag::If, empty.0, arms, Ty::VOID, AT);
-            let y = b.get(y, usize_ty(), AT);
-            let mask = b.prim(PrimOp::Sub as u32, &[length, one], usize_ty(), AT);
-            let index = b.prim(PrimOp::BitAnd as u32, &[y, mask], usize_ty(), AT);
-            let bad = b.prim(PrimOp::BitAnd as u32, &[mask], usize_ty(), AT);
-            let access = element(&mut b, header, index);
-            let block = b.close_block(block, None, Ty::VOID, AT);
-            let lp = b.close_loop(lp, block, Ty::VOID, AT);
-            let root = b.close_block(root, None, Ty::VOID, AT);
-            let mut body = finish(b, root);
-            body.stable_lists
-                .push([lp.0, xs.raw() | place::BARE_LOCAL, NONE, NONE, 0]);
-            let list = ListRoot {
-                local: xs.raw(),
-                path: Vec::new(),
-            };
-            inspect(&body, &|_| false, |facts| {
-                assert_eq!(facts.masked_len(&list, index.0), Some((length.0, index.0)));
-                assert_eq!(facts.masked_len(&list, bad.0), None);
-                assert_eq!(facts.positive_len(&list, index.0), Some(length.0));
-                assert_eq!(facts.proofs(lp.0, true), [access.0 as usize]);
-                assert!(facts.proofs(lp.0, false).is_empty());
-            });
-        }
-    }
-
-    #[test]
-    fn an_arm_that_can_jump_back_to_its_if_or_own_end_is_not_a_terminating_guard() {
-        for target in 0..3 {
-            for continues in [false, true] {
-                let mut b = build();
-                let root = b.open_block();
-                let flag = local(&mut b, Ty::BOOL);
-                let flag = b.get(flag, Ty::BOOL, AT);
-                let lp = b.open_loop();
-                let block = b.open_block();
-                let arm_label = hd_tir::ir::u32_of(b.body().label_inst.len());
-                b.body_mut().label_inst.extend([NONE, NONE]);
-                let if_label = arm_label + 1;
-                let outer = b.open_block();
-                let jump = b.open_block();
-                let label = match target {
-                    0 => arm_label,
-                    1 => if_label,
-                    _ => lp.0.raw(),
-                };
-                b.emit(Tag::Break, label, NONE, Ty::NEVER, AT);
-                let jump = b.close_block(jump, None, Ty::NEVER, AT);
-                let arms = b.refs_record(&[jump]);
-                b.emit(Tag::If, flag.0, arms, Ty::VOID, AT);
-                if continues {
-                    b.emit(Tag::Continue, lp.0.raw(), NONE, Ty::NEVER, AT);
-                } else {
-                    b.emit(Tag::Return, NONE, NONE, Ty::NEVER, AT);
-                }
-                let outer = b.close_block(outer, None, Ty::NEVER, AT);
-                let arms = b.refs_record(&[outer]);
-                let test = b.emit(Tag::If, flag.0, arms, Ty::VOID, AT);
-                b.body_mut().label_inst[arm_label as usize] = outer.0;
-                b.body_mut().label_inst[if_label as usize] = test.0;
-                let block = b.close_block(block, None, Ty::VOID, AT);
-                b.close_loop(lp, block, Ty::VOID, AT);
-                let root = b.close_block(root, None, Ty::VOID, AT);
-                let body = finish(b, root);
-                inspect(&body, &|_| false, |facts| {
-                    assert_eq!(
-                        facts.arm_exit(outer.0, test.0),
-                        (target == 2).then_some(false)
-                    );
-                });
-            }
         }
     }
 
@@ -2351,224 +1587,6 @@ mod tests {
         let mut work = Vec::new();
         for k in [16, 32] {
             let mut body = counter_nest(k);
-            let ((), scanned) = count_scans(|| run(&mut body, &Facts, true).expect("no splice"));
-            work.push(scanned);
-        }
-        assert!(work[1] <= 2 * work[0] + 64, "{work:?}");
-    }
-
-    /// `acc = []; i = 0; while i < n: (if c:) acc.push(i); i += 1`, then
-    /// `xs = move acc`, then `k` loops `j = 0; while j < n: xs[j]; j += 1`
-    /// that keep `xs`'s length, `n` a parameter. The accesses, per loop.
-    fn built_list_loops(k: usize, filtered: bool) -> (Body, Vec<(u32, u32)>) {
-        let mut b = build();
-        let root = b.open_block();
-        let n = local(&mut b, usize_ty());
-        let acc = local(&mut b, LIST);
-        let xs = local(&mut b, LIST);
-        let flag = local(&mut b, Ty::BOOL);
-        let zero = b.const_value(usize_ty(), 0);
-        let one = b.const_value(usize_ty(), 1);
-        let empty = b.refs_record(&[]);
-        let fresh = b.emit(Tag::NewList, NONE, empty, LIST, AT);
-        b.set(acc, fresh, AT);
-        let counter = local(&mut b, usize_ty());
-        b.set(counter, zero, AT);
-        let lp = b.open_loop();
-        let block = b.open_block();
-        let current = b.get(counter, usize_ty(), AT);
-        let end = b.get(n, usize_ty(), AT);
-        let condition = b.prim(PrimOp::Lt as u32, &[current, end], Ty::BOOL, AT);
-        test_branch(&mut b, lp.0.raw(), condition);
-        let push = |b: &mut TirBuilder| {
-            let list = b.get(acc, LIST, AT);
-            let item = b.get(counter, usize_ty(), AT);
-            let args = b.refs_record(&[list, item]);
-            b.emit(
-                Tag::Intrinsic,
-                IntrinsicOp::ListPush as u32,
-                args,
-                Ty::VOID,
-                AT,
-            );
-        };
-        if filtered {
-            let c = b.get(flag, Ty::BOOL, AT);
-            let arm = b.open_block();
-            push(&mut b);
-            let arm = b.close_block(arm, None, Ty::VOID, AT);
-            let arms = b.refs_record(&[arm, Ref(NONE)]);
-            b.emit(Tag::If, c.0, arms, Ty::VOID, AT);
-        } else {
-            push(&mut b);
-        }
-        let before = b.get(counter, usize_ty(), AT);
-        let step = b.prim(PrimOp::Add as u32, &[before, one], usize_ty(), AT);
-        b.set(counter, step, AT);
-        let block = b.close_block(block, None, Ty::VOID, AT);
-        b.close_loop(lp, block, Ty::VOID, AT);
-        let moved = b.emit(
-            Tag::Read,
-            acc.raw() | place::BARE_LOCAL,
-            ReadMode::Move as u32,
-            LIST,
-            AT,
-        );
-        b.set(xs, moved, AT);
-        let mut loops = Vec::new();
-        for _ in 0..k {
-            let index = local(&mut b, usize_ty());
-            b.set(index, zero, AT);
-            let lp = b.open_loop();
-            let block = b.open_block();
-            let current = b.get(index, usize_ty(), AT);
-            let end = b.get(n, usize_ty(), AT);
-            let condition = b.prim(PrimOp::Lt as u32, &[current, end], Ty::BOOL, AT);
-            test_branch(&mut b, lp.0.raw(), condition);
-            let at = b.get(index, usize_ty(), AT);
-            let header = b.get(xs, LIST, AT);
-            let access = element(&mut b, header, at);
-            let before = b.get(index, usize_ty(), AT);
-            let step = b.prim(PrimOp::Add as u32, &[before, one], usize_ty(), AT);
-            b.set(index, step, AT);
-            let block = b.close_block(block, None, Ty::VOID, AT);
-            let l = b.close_loop(lp, block, Ty::VOID, AT);
-            loops.push((l.0, access.0));
-        }
-        let root = b.close_block(root, None, Ty::VOID, AT);
-        let mut body = finish(b, root);
-        for &(l, _) in &loops {
-            body.stable_lists
-                .push([l, xs.raw() | place::BARE_LOCAL, NONE, NONE, 1]);
-        }
-        (body, loops)
-    }
-
-    /// In release, `[for i in 0..n => i]` holds at least `n` elements, so
-    /// `j < n` bounds `j` below its length; a dev build, and a push in
-    /// only some rounds, prove nothing. Each loop costs its own walk,
-    /// and the count loop is walked once, not once per loop that reads
-    /// the list.
-    #[test]
-    fn a_count_a_list_was_built_with_bounds_its_length_in_linear_work() {
-        let (body, loops) = built_list_loops(2, false);
-        inspect(&body, &|_| false, |facts| {
-            for &(l, access) in &loops {
-                assert_eq!(facts.proofs(l, true), [access as usize]);
-                assert!(facts.proofs(l, false).is_empty());
-            }
-        });
-        let (body, loops) = built_list_loops(2, true);
-        inspect(&body, &|_| false, |facts| {
-            for &(l, _) in &loops {
-                assert!(facts.proofs(l, true).is_empty());
-            }
-        });
-        let mut work = Vec::new();
-        for k in [16, 32] {
-            let (mut body, _) = built_list_loops(k, false);
-            let ((), scanned) = count_scans(|| run(&mut body, &Facts, true).expect("no splice"));
-            work.push(scanned);
-        }
-        assert!(work[1] <= 2 * work[0] + 64, "{work:?}");
-    }
-
-    /// `k` lists `acc = []; acc.reserve(n)`, then per list one loop
-    /// `i = 0; while i < n: acc.push(i); i += 1`, or with `pushed`, a
-    /// push onto each list between its reservation and its loop.
-    fn reserved_loops(k: usize, pushed: bool) -> (Body, Vec<(u32, u32)>) {
-        let mut b = build();
-        let root = b.open_block();
-        let n = local(&mut b, usize_ty());
-        let zero = b.const_value(usize_ty(), 0);
-        let one = b.const_value(usize_ty(), 1);
-        let empty = b.refs_record(&[]);
-        let push = |b: &mut TirBuilder, acc: hd_base::LocalId, item: Ref| {
-            let list = b.get(acc, LIST, AT);
-            let args = b.refs_record(&[list, item]);
-            b.emit(
-                Tag::Intrinsic,
-                IntrinsicOp::ListPush as u32,
-                args,
-                Ty::VOID,
-                AT,
-            )
-        };
-        let mut lists = Vec::new();
-        for _ in 0..k {
-            let acc = b.local(LIST, Symbol::NONE, 0, AT);
-            let fresh = b.emit(Tag::NewList, NONE, empty, LIST, AT);
-            b.set(acc, fresh, AT);
-            let list = b.get(acc, LIST, AT);
-            let count = b.get(n, usize_ty(), AT);
-            let args = b.refs_record(&[list, count]);
-            b.emit(
-                Tag::Intrinsic,
-                IntrinsicOp::ListReserve as u32,
-                args,
-                Ty::VOID,
-                AT,
-            );
-            lists.push(acc);
-        }
-        let mut loops = Vec::new();
-        for acc in lists {
-            if pushed {
-                push(&mut b, acc, zero);
-            }
-            let counter = local(&mut b, usize_ty());
-            b.set(counter, zero, AT);
-            let lp = b.open_loop();
-            let block = b.open_block();
-            let current = b.get(counter, usize_ty(), AT);
-            let end = b.get(n, usize_ty(), AT);
-            let condition = b.prim(PrimOp::Lt as u32, &[current, end], Ty::BOOL, AT);
-            test_branch(&mut b, lp.0.raw(), condition);
-            let item = b.get(counter, usize_ty(), AT);
-            let p = push(&mut b, acc, item);
-            let before = b.get(counter, usize_ty(), AT);
-            let step = b.prim(PrimOp::Add as u32, &[before, one], usize_ty(), AT);
-            b.set(counter, step, AT);
-            let block = b.close_block(block, None, Ty::VOID, AT);
-            let l = b.close_loop(lp, block, Ty::VOID, AT);
-            loops.push((l.0, p.0));
-        }
-        let root = b.close_block(root, None, Ty::VOID, AT);
-        (finish(b, root), loops)
-    }
-
-    #[test]
-    fn a_push_a_reservation_covers_has_room_in_linear_work() {
-        let (body, loops) = reserved_loops(3, false);
-        inspect(&body, &|_| false, |facts| {
-            for &(l, p) in &loops {
-                assert_eq!(facts.room(l), [p as usize]);
-            }
-        });
-        let (body, loops) = reserved_loops(3, true);
-        inspect(&body, &|_| false, |facts| {
-            for &(l, _) in &loops {
-                assert!(facts.room(l).is_empty());
-            }
-        });
-        let (mut body, loops) = reserved_loops(2, false);
-        run(&mut body, &Facts, false).expect("no splice");
-        assert!(
-            loops
-                .iter()
-                .all(|&(_, p)| !IntrinsicOp::has_room(body.data[p as usize][0]))
-        );
-        run(&mut body, &Facts, true).expect("no splice");
-        assert!(
-            loops
-                .iter()
-                .all(|&(_, p)| IntrinsicOp::has_room(body.data[p as usize][0]))
-        );
-        // Every reservation sits before every loop, so each walk back
-        // passes the other lists' instructions; it lists only its own.
-        let mut work = Vec::new();
-        for k in [16, 32] {
-            let (mut body, _) = reserved_loops(k, false);
             let ((), scanned) = count_scans(|| run(&mut body, &Facts, true).expect("no splice"));
             work.push(scanned);
         }

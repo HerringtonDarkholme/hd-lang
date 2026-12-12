@@ -88,21 +88,11 @@ fn inert(b: &Body, i: usize) -> bool {
         | Tag::NewStruct
         | Tag::NewTuple
         | Tag::NewVariant
-        | Tag::NewList
-        | Tag::NewMap
         | Tag::Is
         | Tag::ItemRef => true,
         Tag::Intrinsic => matches!(
             IntrinsicOp::from_u32(b.data[i][0]),
-            Some(
-                IntrinsicOp::ListLen
-                    | IntrinsicOp::MapLen
-                    | IntrinsicOp::MapGet
-                    | IntrinsicOp::MapEntry
-                    | IntrinsicOp::StrIndex
-                    | IntrinsicOp::StrConcat
-                    | IntrinsicOp::StrEq
-            )
+            Some(IntrinsicOp::StrIndex | IntrinsicOp::StrConcat | IntrinsicOp::StrEq)
         ),
         _ => false,
     }
@@ -212,19 +202,15 @@ pub fn root_places(b: &mut Body, pure: Option<&dyn Fn(&Callee) -> bool>, t: &mut
         let mut last = t.topo.pos[v];
         let (mut ok, mut kept) = (true, false);
         for &(u, root) in &t.uses[lo..hi] {
-            let entry = !root
-                && b.tags[u as usize] == Tag::Intrinsic
-                && IntrinsicOp::from_u32(b.data[u as usize][0]) == Some(IntrinsicOp::MapEntry);
-            kept |= entry;
             // A `Store` or a `Ref` rooted at a value writes or addresses
             // memory the value names (a referent, a buffer): one that names
             // the value's own parts would change or address a copy, which
             // the local does not hold.
             let through = |b: &Body| has_mem(b, b.view(b.data[u as usize][0]));
-            if !(root || entry)
+            if !root
                 || t.topo.blk[u as usize] != blk
                 || t.topo.pos[u as usize] <= t.topo.pos[v]
-                || (root && b.tags[u as usize] != Tag::Read && !through(b))
+                || (b.tags[u as usize] != Tag::Read && !through(b))
             {
                 ok = false;
                 break;

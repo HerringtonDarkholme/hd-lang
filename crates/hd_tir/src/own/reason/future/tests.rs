@@ -219,7 +219,6 @@ fn changed_while(
             Tag::Ref => b.data[i][1] & crate::ir::ref_word::MUT != 0 && names_local(i),
             Tag::Call => src.behind && b.callee(i).is_none_or(|c| cx.may_write(&c)),
             Tag::CallValue => src.behind,
-            Tag::Intrinsic => src.behind && crate::own::changed(b, i).next().is_some(),
             _ => false,
         }
     })

@@ -22,16 +22,14 @@ use hd_resolve::{FnSig, Item, ItemData, Lookup, ModuleScope, MustUse, Names, Src
 use hd_syntax::{NodeRef, SyntaxKind, TokenKind};
 use hd_tir::Body;
 use hd_tir::ir::{
-    BodyKind, Callee, Coercion, IntrinsicOp, LoopMark, NONE, Ref, SubMark, Tag, TirBuilder,
-    VerifyError, local_flags,
+    BodyKind, Callee, Coercion, LoopMark, NONE, Ref, SubMark, Tag, TirBuilder, VerifyError,
+    local_flags,
 };
 use hd_types::solver::{
     Answer, BodyMemo, BuiltinImpl, Evidence, FailReason, GlobalMemo, Goal, ImplTable, ImplView,
     Impls, ParamEnv, SolveCx, Solver, TraitRef,
 };
 use hd_types::{InferTable, ParamRef, Prim, RowId, Ty, TyData, TyList, VarKind, holds};
-
-use crate::expr::Indexed;
 
 /// What a body sees: the run's tables, its module's scope, the items of
 /// its closure and its view of the impls (owner tables and its impl
@@ -700,14 +698,10 @@ pub(crate) struct Ck<'a, 'c> {
     pub bare_step: bool,
     /// The next `for` loop's `else` suite and the loop's result type.
     pub loop_else: Option<(NodeRefIdx, Ty)>,
-    /// The next `for` loop's comprehension result, a local and its type,
-    /// which reserves room once before the loop when the source's length
-    /// is known then, and whether the comprehension's element is invariant
-    /// and computes nothing observable, so that the loop may become one
-    /// `ListFill` (`crate::expr`'s `fills`).
-    pub reserve_into: Option<((hd_base::LocalId, Ty), bool)>,
-    /// The local holding the round count a `ListFill` element stores.
-    pub fill_count: Option<hd_base::LocalId>,
+    /// The next `for` loop's comprehension value, which starts again
+    /// with room for every round when the loop's round count is known
+    /// before it.
+    pub reserve_into: Option<crate::literal_builder::Builder>,
     /// The function body block, for `missing-return-value`.
     pub fn_body: Option<NodeRefIdx>,
     /// Whether the function omits its result type: its result is
@@ -1074,7 +1068,6 @@ pub(crate) fn new_ck<'a, 'c>(
         bare_step: false,
         loop_else: None,
         reserve_into: None,
-        fill_count: None,
         fn_body: None,
         result_omitted: false,
         crossing_params: Vec::new(),
@@ -5548,65 +5541,19 @@ impl Ck<'_, '_> {
                     );
                     return Ok(());
                 }
-                let builtin = self.index_kind(bt);
-                let Some((op_get, kt, vt)) = builtin else {
-                    // No place: a `&mut` reference stores through what it
-                    // refers to.
-                    if let Some(recv) = self.stored_through(
-                        br,
-                        bt,
-                        if compound.is_some() {
-                            "index_mut"
-                        } else {
-                            "index_set"
-                        },
-                        base,
-                    ) {
-                        self.index_set(recv, (base, key), rhs, compound, (lhs, s))?;
-                    }
-                    return Ok(());
-                };
-                let (kr, key_ty) = self.index_key_value(key, builtin)?;
-                // `expr.index.range.no-store`: no range type stores into a
-                // list.
-                if op_get != Indexed::Map && self.is_range_ty(key_ty) {
-                    self.err(
-                        Code::InvalidAssignmentTarget,
-                        lhs,
-                        "this index cannot be assigned",
-                    );
-                    return Ok(());
-                }
-                self.check_store_target((br, bt), lhs);
-                let kr = self.index_key((kr, key_ty), key, kt);
-                let v = match compound {
-                    None => {
-                        let (r, t) = self.stored_expr(rhs, Some(vt), "in this element")?;
-                        self.coerce(r, t, vt, rhs, "assignment", ExpectPosition::General)
-                    }
-                    Some(k) => {
-                        let cur = self.index_read(op_get, (br, kr), vt, lhs.index());
-                        self.compound(k, cur, vt, rhs, s)?
-                    }
-                };
-                // A list element is a place of the list's buffer:
-                // `Store [%xs [%i]] v` (`docs/compiler/tir-v2.md`, "Element
-                // reads and writes"); a map value is no place.
-                if op_get == Indexed::List {
-                    let word = self.b.place(&hd_tir::ir::Place {
-                        root: hd_tir::ir::PlaceRoot::Value(br),
-                        proj: vec![hd_tir::ir::Proj::Elem(kr)],
-                    });
-                    self.b.emit(Tag::Store, word, v.0, Ty::VOID, s.index());
-                } else {
-                    let rec = self.b.refs_record(&[br, kr, v]);
-                    self.b.emit(
-                        Tag::Intrinsic,
-                        IntrinsicOp::MapSet as u32,
-                        rec,
-                        Ty::VOID,
-                        s.index(),
-                    );
+                // No place: a `&mut` reference stores through what it
+                // refers to.
+                if let Some(recv) = self.stored_through(
+                    br,
+                    bt,
+                    if compound.is_some() {
+                        "index_mut"
+                    } else {
+                        "index_set"
+                    },
+                    base,
+                ) {
+                    self.index_set(recv, (base, key), rhs, compound, (lhs, s))?;
                 }
             }
             SyntaxKind::CallExpr => self.call_place(lhs, rhs, compound, s)?,
@@ -6368,13 +6315,10 @@ impl Ck<'_, '_> {
                     // finishes (a generic call or default may supply a type),
                     // then report every independent empty literal. Other
                     // unsolved instructions still produce only the first error.
-                    let tag = self.b.body().tags[i];
-                    let empty_collection =
-                        matches!(
-                            (tag, node.kind()),
-                            (Tag::NewList, SyntaxKind::ListExpr)
-                                | (Tag::NewMap, SyntaxKind::MapExpr)
-                        ) && self.b.body().record(self.b.body().data[i][1]).is_empty();
+                    // An empty literal's builder start, its one call.
+                    let empty_collection = self.b.body().tags[i] == Tag::Call
+                        && matches!(node.kind(), SyntaxKind::ListExpr | SyntaxKind::MapExpr)
+                        && node.children().next().is_none();
                     if !reported || empty_collection {
                         let tree = &self.cx.src.parse.tree;
                         let parent = tree.parent(at).map(|p| tree.node(p));

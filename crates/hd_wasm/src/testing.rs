@@ -78,8 +78,7 @@ pub fn define_runtime(module: &mut Module) {
 
 pub mod boundary {
     pub use crate::boundary::{
-        CallRes, LCodec, LEnum, LHandle, LList, LNamed, LTy, package_module,
-        record_package_interface,
+        CallRes, LCodec, LEnum, LHandle, LNamed, LTy, package_module, record_package_interface,
     };
 }
 pub mod bulk {
@@ -138,8 +137,8 @@ pub mod emit {
     pub mod control {
         pub use crate::emit::control::Stack;
     }
-    pub mod list {
-        pub use crate::emit::list::{constant_origin, empty_loop_exit};
+    pub mod value {
+        pub use crate::emit::value::constant_origin;
     }
     pub mod refs {
         pub use crate::emit::refs::{bare_local, project_reference};
@@ -159,9 +158,6 @@ pub mod frame_referents {
 }
 pub mod layout {
     pub use crate::layout::{Discr, Enc, Leaf, Mem, flat_of, variant_steps};
-}
-pub mod map {
-    pub use crate::map::{Entry, KeyOps, SEED};
 }
 pub mod module {
     /// Runs initializer null-release compaction without the other link passes.

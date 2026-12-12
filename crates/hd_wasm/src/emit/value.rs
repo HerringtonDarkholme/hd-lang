@@ -6,6 +6,7 @@
 
 use crate::op::Op as I;
 use hd_base::StageResult;
+use hd_tir::ir::{Coercion, NONE, Ref, Tag};
 use hd_types::AdtId;
 use hd_types::{Ty, TyData};
 use std::rc::Rc;
@@ -16,7 +17,37 @@ use crate::layout::{
     variant_steps, variants,
 };
 use crate::module::{HEAP, Sym, Val};
-use crate::rt::Helper;
+use crate::rt::{Elem, Helper};
+
+/// The constant at the end of `r`'s chain of transparent wrappers, which
+/// `parent` follows one step at a time, memoized in `origins`.
+///
+/// cost: each transparent wrapper is visited once per body and cached,
+/// including misses; each query adds at most one cached lookup. `parent`
+/// follows value operands, which precede users (TIR invariant 1), so this
+/// walk terminates without recursion or a depth cap.
+pub fn constant_origin(
+    origins: &mut hd_base::HashMap<u32, Option<u32>>,
+    mut r: u32,
+    mut parent: impl FnMut(u32) -> Option<u32>,
+) -> Option<u32> {
+    let mut path = Vec::new();
+    let constant = loop {
+        let Some(i) = Ref(r).as_inst() else {
+            break (r != NONE).then_some(r);
+        };
+        if let Some(&found) = origins.get(&r) {
+            break found;
+        }
+        path.push(r);
+        let Some(next) = parent(i.0) else { break None };
+        r = next;
+    };
+    for r in path {
+        origins.insert(r, constant);
+    }
+    constant
+}
 
 /// Where a payload field's values come from: a TIR value, or locals.
 #[derive(Clone)]
@@ -127,21 +158,6 @@ impl Em<'_, '_, '_> {
                 Ok(())
             }
         }
-    }
-
-    /// Stores into leaf `l` at `address + base` the value that `value`
-    /// pushes.
-    pub(super) fn store_leaf(
-        &mut self,
-        address: &dyn Fn(&mut Self) -> StageResult<()>,
-        base: u32,
-        l: Leaf,
-        value: &mut dyn FnMut(&mut Self) -> StageResult<()>,
-    ) -> StageResult<()> {
-        address(self)?;
-        value(self)?;
-        self.f.op(l.store(base));
-        Ok(())
     }
 
     /// A new counted object whose payload is laid out as `m` and holds

@@ -513,8 +513,6 @@ impl Forward for Walk<'_> {
             | Tag::CopyStruct
             | Tag::NewVariant
             | Tag::NewTuple
-            | Tag::NewList
-            | Tag::NewMap
             | Tag::With
             | Tag::ContextNew => {}
             tag => debug_assert!(tag.is_inert(), "{tag:?}"),

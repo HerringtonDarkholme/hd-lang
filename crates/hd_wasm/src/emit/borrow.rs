@@ -61,7 +61,7 @@ use wasm_encoder::BlockType;
 
 use super::Em;
 use super::excl::{call_args, call_info};
-use crate::layout::{Kind, coll_kind, kind, ref_mutable, strip_newtype, variants};
+use crate::layout::{Kind, kind, ref_mutable, strip_newtype, variants};
 use crate::module::{HEAP, LOAN_EXCL, LOAN_SHARED, LOAN_STATE, Sym, Val, mem};
 use crate::op::Op as I;
 use crate::rt::Helper;
@@ -396,17 +396,9 @@ fn walk_crossings(
     while k < steps.len() {
         let next = match steps[k] {
             Proj::Field(f) => field_ty(pool, env, ty, f),
-            Proj::Elem(_) => {
-                let TyData::Adt(_, args) = pool.get(strip_newtype(pool, env, ty)) else {
-                    break;
-                };
-                let items = pool.list_items(args);
-                match coll_kind(pool, env, ty) {
-                    Some(hd_mono::layout::StdKind::List) => items.first().copied(),
-                    Some(hd_mono::layout::StdKind::Map) => items.get(1).copied(),
-                    _ => None,
-                }
-            }
+            // ruled out: element places belong to no std type since `List`
+            // and `Map` are std structs.
+            Proj::Elem(_) => None,
             Proj::Variant(v) => {
                 k += 1;
                 let Some(Proj::Field(f)) = steps.get(k) else {

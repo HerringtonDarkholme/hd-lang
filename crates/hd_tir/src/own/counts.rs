@@ -2,8 +2,7 @@
 
 use super::{
     OwnCx, abi, append_copy, arguments, cache, call_args, call_row, captures, child, cold,
-    cold_row, context, copy_struct, join_results, list_fill, map_key, map_probe_unique, map_value,
-    parameter_copy, referent, splice,
+    cold_row, context, copy_struct, join_results, parameter_copy, referent, splice,
 };
 use crate::ir::{
     Body, Tag, Topology,
@@ -55,35 +54,19 @@ fn expected(b: &Body, cx: &dyn OwnCx, topo: &Topology) -> Vec<(Tag, u32, Info)> 
         context::counts(b, cx, i, &mut out);
         arguments::counts(b, cx, i, &mut out);
         join_results::counts(b, cx, i, &mut out);
-        map_value::counts(b, cx, i, &mut out);
-        list_fill::counts(b, cx, i, &mut out);
-        map_probe_unique::counts(b, cx, i, &mut out);
         if b.tags[i].is_call()
             && let Some(callee) = b.callee(i)
+            && let Some(&receiver) = b.record(b.data[i][1]).first()
+            && let Some(receiver) = crate::ir::Ref(receiver).as_inst()
+            && cx.dynamic_receiver_may_load(&callee, b.ty[receiver.0 as usize])
         {
-            if b.tags[i] == Tag::Call && cx.copies_map_snapshot(&callee) {
+            for (tag, reason) in [(Tag::Retain, 1), (Tag::Release, 2)] {
                 out.push((
-                    Tag::Retain,
+                    tag,
                     u32_of(i),
-                    Info::new(At::Operation, Part::Operand(0), 0),
+                    Info::new(At::Operation, Part::DynamicReceiver, reason),
                 ));
             }
-            if let Some(&receiver) = b.record(b.data[i][1]).first()
-                && let Some(receiver) = crate::ir::Ref(receiver).as_inst()
-                && cx.dynamic_receiver_may_load(&callee, b.ty[receiver.0 as usize])
-            {
-                for (tag, reason) in [(Tag::Retain, 1), (Tag::Release, 2)] {
-                    out.push((
-                        tag,
-                        u32_of(i),
-                        Info::new(At::Operation, Part::DynamicReceiver, reason),
-                    ));
-                }
-            }
-        }
-        for k in (1..3).filter(|&k| map_key::needed(b, cx, i, k as usize)) {
-            let info = Info::new(At::Operation, Part::Operand(k), 0);
-            out.push((Tag::Retain, u32_of(i), info));
         }
     }
     out

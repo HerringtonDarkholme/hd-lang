@@ -159,7 +159,6 @@ fn holds(pool: &InternPool, env: &dyn ProgramEnv, t: Ty) -> Holds {
         }
         TyData::Ref { inner, .. } => Holds::Ref(inner),
         TyData::Adt(AdtId::Declared(def), args) => match env.std_kind(def) {
-            StdKind::List | StdKind::Map => Holds::Parts(pool.list_items(args).to_vec()),
             StdKind::Suspend => Holds::Open,
             StdKind::Other if env.raw_buffer(def) => Holds::Parts(pool.list_items(args).to_vec()),
             StdKind::Other => match kind(pool, env, t) {

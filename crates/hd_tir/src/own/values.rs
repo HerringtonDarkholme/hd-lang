@@ -358,22 +358,10 @@ pub(crate) fn aliases(
     classify(b, &mut t.classes);
     topo.build(b);
     let n = b.local_ty.len();
-    // Locals a change in place reaches, whose copies differ afterwards, and
-    // locals a closure captures.
-    let mut fixed = vec![true; n];
+    // Locals a closure captures.
     let mut unshared = vec![true; n];
     for c in &b.cap_local {
         unshared[c.idx()] = false;
-    }
-    for i in 0..b.len() {
-        for (_, v) in super::changed(b, i) {
-            if (v as usize) < b.len()
-                && b.tags[v as usize] == Tag::Read
-                && let Some(l) = b.view(b.data[v as usize][0]).local()
-            {
-                fixed[l as usize] = false;
-            }
-        }
     }
     let mut named = vec![0u32; b.len()];
     for i in 0..b.len() {
@@ -401,8 +389,6 @@ pub(crate) fn aliases(
             && once(&t.classes, from)
             && b.local_flags[xi] & crate::ir::local_flags::PARAM == 0
             && unshared[xi]
-            && fixed[xi]
-            && fixed[fi]
             && b.local_ty[xi] == b.local_ty[fi]
             && cx.counted(b.local_ty[xi])
             && (!cx.holds_ref(b.local_ty[xi]) || cx.function_value(b.local_ty[xi]))

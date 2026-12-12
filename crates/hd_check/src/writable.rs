@@ -25,9 +25,6 @@ pub(crate) enum Use<'s> {
     Receiver(&'s str),
     /// A write to a struct field (`types.value.write.let`).
     FieldWrite,
-    /// A change, named by the text, to a collection of the type
-    /// (`types.coll.writable`).
-    Coll(&'s str, Ty),
     /// A call of an `FnMut` value (`fn.trait.mut.call`).
     FnMutCall,
 }
@@ -37,8 +34,6 @@ pub(crate) enum Use<'s> {
 pub(crate) enum Unwritable {
     /// The local is not writable, and the change is to its own value.
     Local(LocalId),
-    /// The change is to a value inside the local, which is not writable.
-    Inside(LocalId),
     /// A top-level binding that is not `let mut`; `true` for one bound
     /// with `:=`.
     Global(Symbol, bool),
@@ -101,20 +96,6 @@ impl Ck<'_, '_> {
             // `ref.write.field`: through `&mut` only.
             Root::Deref(_, rt) if self.ref_of(rt).is_some_and(|(_, m)| m) => return true,
             Root::Deref(_, rt) => Unwritable::ReadOnlyRef(rt),
-            // A write names no pinned element (`PlaceUse::Write`).
-            Root::Elem(..) if matches!(use_, Use::FieldWrite) => return true,
-            Root::Slot(list, _, lt, e) if matches!(use_, Use::FieldWrite) => {
-                let index = self.cx.src.parse.tree.node(e);
-                let list_node = index.children().next().unwrap_or(index);
-                return self.coll_change(list, lt, "this field write", list_node);
-            }
-            Root::Elem(list, _, lt) | Root::Slot(list, _, lt, _) => {
-                let what = match use_ {
-                    Use::Ref => "a `&mut` element reference",
-                    _ => "this call",
-                };
-                return self.coll_change(list, lt, what, at);
-            }
         };
         self.why_unwritable(why, use_, at);
         false
@@ -124,7 +105,7 @@ impl Ck<'_, '_> {
     /// `why`, with the fix-it that makes a blocked local writable.
     pub(crate) fn why_unwritable(&mut self, why: Unwritable, use_: Use<'_>, at: NodeRef<'_>) {
         let (name, kind, decl) = match why {
-            Unwritable::Local(l) | Unwritable::Inside(l) => {
+            Unwritable::Local(l) => {
                 let body = self.b.body_mut();
                 let (sym, flags, syn) = (
                     body.local_name[l.idx()],
@@ -185,7 +166,6 @@ impl Ck<'_, '_> {
             Use::Receiver(m) => {
                 format!("`{m}` takes `&mut self`, which changes `{b}` in place, but ")
             }
-            Use::Coll(what, _) => format!("{what} changes `{b}` in place, but "),
             Use::FieldWrite | Use::FnMutCall => String::new(),
         };
         let fn_mut = "may change it, since its value may change a capture, but";
@@ -204,7 +184,6 @@ impl Ck<'_, '_> {
             (_, Unwritable::ReadOnlyRef(rt), _) => {
                 let who = match use_ {
                     Use::Ref => "`&mut` refers".to_owned(),
-                    Use::Coll(what, ct) => format!("{what} changes this {}", self.show(ct)),
                     _ => "this writes".to_owned(),
                 };
                 format!(
@@ -212,20 +191,6 @@ impl Ck<'_, '_> {
                     self.show(rt)
                 )
             }
-            (Use::Coll(what, ct), Unwritable::NotAPlace, _) => format!(
-                "{what} changes this {} in place, but it is not a variable or a field of one; bind it with `let mut` first",
-                self.show(ct)
-            ),
-            (Use::Coll(what, ct), Unwritable::Inside(_), _) => format!(
-                "{what} changes a {} inside `{b}`, but `{b}` is not writable; bind it with `let mut`",
-                self.show(ct)
-            ),
-            (Use::Coll(what, _), _, Kind::SelfParam) => format!(
-                "{what} changes `self`, which is this method's own read-only copy; take `&mut self` to change the caller's value"
-            ),
-            (Use::Coll(what, _), _, Kind::Param) => format!(
-                "{what} changes parameter `{b}`, which is the function's own copy and never changes; write `mut {b}`"
-            ),
             (Use::Receiver(m), _, Kind::SelfParam) => format!(
                 "`{m}` takes `&mut self`, but this method's `self` is its own read-only copy; take `&mut self` to change the caller's value"
             ),
@@ -260,7 +225,7 @@ impl Ck<'_, '_> {
             Use::FieldWrite if !d.short && !d.using => {
                 self.writable_binding_fix(name, false, d.param, d.syn);
             }
-            Use::Receiver(_) | Use::Coll(..) if !d.using => {
+            Use::Receiver(_) if !d.using => {
                 self.writable_binding_fix(name, d.short, d.param, d.syn);
             }
             Use::FnMutCall => {
@@ -278,7 +243,7 @@ impl Ck<'_, '_> {
             }
             // A `using` binding, and a `:=` one under `&mut` or a field
             // write, take no fix-it (`ref.place.not-writable.fix`).
-            Use::Ref | Use::FieldWrite | Use::Receiver(_) | Use::Coll(..) => {}
+            Use::Ref | Use::FieldWrite | Use::Receiver(_) => {}
         }
     }
 

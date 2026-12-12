@@ -53,7 +53,9 @@ pub use unify::{InferTable, UnifyError, VarKind, holds};
 /// `module.boundary.map-traits`): a sequence's `AsSpan` out and
 /// `FromListLiteral` in, over a `run_of_room` of a scratch `room`; a
 /// map's borrowed `Iterable` cursor and its `ExactSizeIterator` length out,
-/// and `FromMapLiteral` in.
+/// and `FromMapLiteral` in. `push` is `FromListLiteral.literal_push`,
+/// which a list built in generated code calls, and the facts proof reads
+/// (`hd_mono::facts`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct BoundaryItems {
     pub as_span: hd_base::DefId,
@@ -64,6 +66,7 @@ pub struct BoundaryItems {
     pub room: hd_base::DefId,
     pub run_of_room: hd_base::DefId,
     pub list_with_capacity: hd_base::DefId,
+    pub push: hd_base::DefId,
     pub extend_run: hd_base::DefId,
     pub map_with_capacity: hd_base::DefId,
     pub insert: hd_base::DefId,

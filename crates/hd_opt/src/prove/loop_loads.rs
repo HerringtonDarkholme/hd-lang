@@ -51,35 +51,9 @@
 //! backend folds as any literal condition. `i <= m` and any other test keep
 //! the guard.
 //!
-//! An element prefix (#2935): an access `a[i][k]` whose list place and
-//! index `i` such a loop never changes reads the row `a[i]` once before
-//! the loop into a new local, and the access then reads `row[k]`. The
-//! prefix runs from the place's root through each element whose index is
-//! a constant, a value made before the loop or a local the loop never
-//! writes, and the fields after it; it stops before an element whose
-//! index changes, and before a dereference or payload after an element,
-//! which may read memory valid only where the access runs. Its read
-//! before the loop first tests each element's index against its list's
-//! length and sets a flag when all hold, so nothing is read out of bounds,
-//! even by a loop that runs no iteration. The check stays where the access
-//! stands: the access tests the flag, and the failing arm reads the prefix
-//! there, checked, so a bad index panics at the same access, line and
-//! order as before. LLVM's LICM hoists a load only where it is safe to
-//! speculate (`isSafeToSpeculativelyExecute`) or must run
-//! (`isGuaranteedToExecute`), and its `LoopPredication` widens a guard into
-//! the preheader with a deoptimization behind it. Here the bounds tests
-//! make the read safe to speculate, and the flag test and its checked read
-//! stand in for the deoptimization, so neither a rotated loop nor an entry
-//! test is needed, and an access in a branch leaves too. An access its
-//! group's first access dominates tests no flag: that one already would
-//! have panicked. The prefix's place, like a load's, must part from every
-//! waiting check's, and one rooted at a value made before the loop needs
-//! none waiting. An index computed in the loop stays: its arithmetic may
-//! panic on overflow in a build that checks it.
-//!
 //! Cost: one census of the body's instructions marks, by preorder number,
-//! the ones that may write memory, the loads through a reference, the
-//! reads with an element and the guards of a panicking bounds test. A loop is read-only when no writer
+//! the ones that may write memory, the loads through a reference and
+//! the guards of a panicking bounds test. A loop is read-only when no writer
 //! falls in its body's interval, a binary search per block it runs, and
 //! it walks only its marked loads, and its marked guards when its test
 //! is an induction's, as `Lists::loop_accesses` does: O(n + Σ marked
@@ -87,16 +61,13 @@
 //! Each definition a key follows is computed once ([`super::places`]).
 //! The scoped-writer census adds O(n) storage and at most two destination queries
 //! per store; prefix counts answer intervening writes without rescanning.
-//! A marked read costs one walk of its place's words; the rows an element
-//! prefix adds are linear in its steps and its accesses, and they are
-//! spliced in by one renumbering.
+//! A marked read costs one walk of its place's words.
 
 use super::places::{Def, Defs, Key};
 use super::{Induction, Lists, Topology};
-use hd_base::{LocalId, NodeIdx, SliceSort as _};
+use hd_base::{LocalId, SliceSort as _};
 use hd_tir::ir::{
-    Body, IntrinsicOp, NONE, PlaceRoot, PrimOp, Proj, ReadMode, Ref, Root, Tag, local_flags, place,
-    u32_of,
+    Body, IntrinsicOp, NONE, PlaceRoot, Proj, ReadMode, Ref, Tag, local_flags, place, u32_of,
 };
 use hd_types::Ty;
 
@@ -133,50 +104,6 @@ pub(super) const PURE: &[&str] = &[
 /// A load group leaving its loop: the loop, the block and position its
 /// read goes to, its place's root local and steps, its type and its loads.
 type Hoist = (u32, (u32, u32), (u32, Vec<Proj>), Ty, Vec<u32>);
-
-/// Where an element prefix starts (#2935): a place through a local that
-/// holds across the loop, or a value made before the loop.
-#[derive(Clone, Copy, PartialEq, Eq, Hash)]
-enum Base {
-    Place(Key),
-    Value(u32),
-}
-
-/// An element index the loop never changes: a constant or a value made
-/// before the loop, used as it is, or a local the loop never writes, read
-/// again before it.
-#[derive(Clone, Copy, PartialEq, Eq, Hash)]
-enum Index {
-    Word(u32),
-    Local(u32),
-}
-
-/// A step of an element prefix after its base: an element at an
-/// invariant index, or a field.
-#[derive(Clone, Copy, PartialEq, Eq, Hash)]
-enum Step {
-    Elem(Index),
-    Field(u32),
-}
-
-/// An access's element prefix: its base, steps, the type after each, read
-/// mode, and the number of the place's step words it covers.
-type Prefix = (Base, Vec<Step>, Vec<Ty>, u32, u32);
-
-/// An element prefix leaving its loop (#2935): the statement its read goes
-/// before, its base as a local and steps or a value, its steps and the type
-/// after each (the base's first), its read mode, the syntax of its loop,
-/// and its accesses, each with the number of its place's step words the
-/// prefix covers and whether it keeps a test of the prefix's flag.
-struct ElemHoist {
-    before: u32,
-    base: Result<(u32, Vec<Proj>), u32>,
-    steps: Vec<Step>,
-    tys: Vec<Ty>,
-    mode: u32,
-    syn: NodeIdx,
-    loads: Vec<(u32, u32, bool)>,
-}
 
 /// One loop's facts.
 struct LoopFacts<'a, 'b> {
@@ -216,7 +143,6 @@ pub(super) fn run(b: &mut Body, cx: &dyn super::Cx) -> Result<(), String> {
     let mut unscoped_kills = vec![0u32; b.len() + 1];
     let mut decided = Vec::new();
     let mut hoists: Vec<Hoist> = Vec::new();
-    let mut elems: Vec<ElemHoist> = Vec::new();
     {
         let plain = |i: usize| -> bool {
             let sub = f.topo.sub[i];
@@ -226,7 +152,6 @@ pub(super) fn run(b: &mut Body, cx: &dyn super::Cx) -> Result<(), String> {
         // Each pairs an instruction with its preorder number, sorted.
         let (mut writers, mut loads, mut guards) = (Vec::new(), Vec::new(), Vec::new());
         let mut unscoped = Vec::new();
-        let mut accesses = Vec::new();
         for i in 0..b.len() {
             let kill = !plain(i);
             kills[i + 1] = kills[i] + u32::from(kill);
@@ -251,19 +176,12 @@ pub(super) fn run(b: &mut Body, cx: &dyn super::Cx) -> Result<(), String> {
                 loads.push((e, x));
             } else if in_loop && guard_shape(&lists, x).is_some() {
                 guards.push((e, x));
-            } else if in_loop
-                && b.tags[i] == Tag::Read
-                && b.data[i][1] != ReadMode::Move as u32
-                && b.view(b.data[i][0]).kinds(b).1
-            {
-                accesses.push((e, x));
             }
         }
         writers.sort_stable();
         unscoped.sort_stable();
         loads.sort_stable();
         guards.sort_stable();
-        accesses.sort_stable();
         let mut claimed = vec![false; b.len()];
         // Outer loops first (a loop follows its body), so a load leaves
         // the outermost read-only loop it is invariant in.
@@ -315,25 +233,6 @@ pub(super) fn run(b: &mut Body, cx: &dyn super::Cx) -> Result<(), String> {
                     }
                 }
             }
-            let members = lists.loop_members(u32_of(l), &accesses);
-            for (base, mut h) in facts.invariant_elems(&members, &mut claimed) {
-                let place = match base {
-                    Base::Place(key) => (written
-                        .as_ref()
-                        .is_some_and(|w| w.iter().all(|&c| facts.parts(c, key))))
-                    .then(|| Ok((defs.local(key), defs.proj(key)))),
-                    Base::Value(v) => checks.is_empty().then_some(Err(v)),
-                };
-                if let Some(place) = place {
-                    h.base = place;
-                    h.before = b.record(b.data[at.0 as usize][0])[at.1 as usize];
-                    elems.push(h);
-                } else {
-                    for &(x, _, _) in &h.loads {
-                        claimed[x as usize] = false;
-                    }
-                }
-            }
         }
     }
     if !decided.is_empty() {
@@ -344,37 +243,19 @@ pub(super) fn run(b: &mut Body, cx: &dyn super::Cx) -> Result<(), String> {
         }
     }
     if !hoists.is_empty() {
-        let new_of = hoist_loads(b, cx, &f.topo, hoists)?;
-        let at = |x: &mut u32| *x = new_of[*x as usize];
-        for h in &mut elems {
-            at(&mut h.before);
-            if let Err(v) = &mut h.base {
-                at(v);
-            }
-            for s in &mut h.steps {
-                if let Step::Elem(Index::Word(w)) = s
-                    && Ref(*w).as_inst().is_some()
-                {
-                    at(w);
-                }
-            }
-            h.loads.iter_mut().for_each(|(x, _, _)| at(x));
-        }
+        hoist_loads(b, cx, &f.topo, hoists)?;
     }
-    if elems.is_empty() {
-        return Ok(());
-    }
-    hoist_elems(b, cx, &elems)
+    Ok(())
 }
 
 /// Reads each of `hoists`' places into a new local before its loop and
-/// its loads from the local; the old-to-new instruction numbers.
+/// its loads from the local.
 fn hoist_loads(
     b: &mut Body,
     cx: &dyn super::Cx,
     topo: &Topology,
     hoists: Vec<Hoist>,
-) -> Result<Vec<u32>, String> {
+) -> Result<(), String> {
     let n = b.len();
     let mut inserts = Vec::new();
     for (l, (block, pos), (root, proj), ty, loads) in hoists {
@@ -408,168 +289,7 @@ fn hoist_loads(
             b.data[x as usize] = [local | place::BARE_LOCAL, mode];
         }
     }
-    hd_tir::own::insert_batch(b, topo, &inserts)
-}
-
-/// Appends a row and returns it; `anchor` is its line-table anchor.
-fn push(b: &mut Body, tag: Tag, data: [u32; 2], ty: Ty, syn: NodeIdx, anchor: u32) -> u32 {
-    b.tags.push(tag);
-    b.data.push(data);
-    b.ty.push(ty);
-    b.syn.push(syn);
-    if !b.anchors.is_empty() {
-        b.anchors.push(anchor);
-    }
-    u32_of(b.len() - 1)
-}
-
-/// Reads each element prefix of `hoists` before its loop, under a test of
-/// each of its elements' index, which sets a flag (#2935): no element is
-/// read out of bounds, even by a loop that runs no iteration. Each access
-/// then starts at the read, after a test of the flag whose failing arm
-/// reads the prefix where the access stands, so a panic comes where and
-/// when it did. New rows are appended in evaluation order, each group
-/// listed before a statement and numbered before its first instruction,
-/// and the body renumbered once ([`hd_tir::own::reorder`]).
-///
-/// # Errors
-/// A malformed body that the renumbering refuses.
-fn hoist_elems(b: &mut Body, cx: &dyn super::Cx, hoists: &[ElemHoist]) -> Result<(), String> {
-    let topo = Topology::new(b);
-    let n = b.len();
-    super::scans(n);
-    let konst = |b: &mut Body, on: bool| {
-        b.consts.push((Ty::BOOL, u64::from(on)));
-        Ref::konst(u32_of(b.consts.len() - 1)).0
-    };
-    let (off, on) = (konst(b, false), konst(b, true));
-    let (bare, borrow) = (place::BARE_LOCAL, ReadMode::Borrow as u32);
-    let elem = place::PROJ_ELEM | place::ELEM_UNCHECKED;
-    // Per group: the statement it goes before, its rows, its statements.
-    let mut groups: Vec<(u32, std::ops::Range<u32>, Vec<u32>)> = Vec::new();
-    for h in hoists {
-        let (syn, start, ty) = (h.syn, u32_of(b.len()), h.tys[h.tys.len() - 1]);
-        // New rows run at the source position of the statement they stand
-        // before, and take its line-table anchor (`hd_tir::own::splice`).
-        let at = b.anchors.get(h.before as usize).copied().unwrap_or(NONE);
-        let flag = super::new_local(b, Ty::BOOL, cx.load_name(), syn);
-        let local = super::new_local(b, ty, cx.load_name(), syn);
-        let mut level = vec![push(b, Tag::Store, [flag | bare, off], Ty::VOID, syn, at)];
-        let mut cur = match &h.base {
-            Ok((root, proj)) => {
-                let words = hd_tir::ir::Place {
-                    root: PlaceRoot::Local(LocalId::from_raw(*root)),
-                    proj: proj.clone(),
-                }
-                .words()
-                .map_or(*root | bare, |w| b.push_record(&w));
-                let read = push(b, Tag::Read, [words, borrow], h.tys[0], syn, at);
-                level.push(read);
-                read
-            }
-            Err(v) => *v,
-        };
-        // Each element's test opens a block the steps after it run in.
-        let (mut levels, mut tests, mut k) = (Vec::new(), Vec::new(), 0);
-        while let Some(&Step::Elem(ix)) = h.steps.get(k) {
-            let ix = match ix {
-                Index::Word(w) => w,
-                Index::Local(l) => {
-                    let data = [l | bare, ReadMode::Copy as u32];
-                    let read = push(b, Tag::Read, data, super::usize_ty(), syn, at);
-                    level.push(read);
-                    read
-                }
-            };
-            let op = [IntrinsicOp::ListLen as u32, b.push_record(&[cur])];
-            let len = push(b, Tag::Intrinsic, op, super::usize_ty(), syn, at);
-            let op = [PrimOp::Lt as u32, b.push_record(&[ix, len])];
-            tests.push(push(b, Tag::Prim, op, Ty::BOOL, syn, at));
-            level.push(len);
-            level.push(tests[tests.len() - 1]);
-            levels.push(std::mem::take(&mut level));
-            let mut words = vec![place::ROOT_VALUE, cur, elem, ix];
-            k += 1;
-            while let Some(&Step::Field(f)) = h.steps.get(k) {
-                words.push(place::PROJ_FIELD | f);
-                k += 1;
-            }
-            let mode = if k == h.steps.len() { h.mode } else { borrow };
-            let word = b.push_record(&words);
-            cur = push(b, Tag::Read, [word, mode], h.tys[k], syn, at);
-            level.push(cur);
-        }
-        level.push(push(b, Tag::Store, [local | bare, cur], Ty::VOID, syn, at));
-        level.push(push(b, Tag::Store, [flag | bare, on], Ty::VOID, syn, at));
-        while let (Some(mut outer), Some(test)) = (levels.pop(), tests.pop()) {
-            let list = b.push_record(&level);
-            let blk = push(b, Tag::Block, [list, NONE], Ty::VOID, syn, at);
-            let arms = b.push_record(&[blk, NONE]);
-            outer.extend([blk, push(b, Tag::If, [test, arms], Ty::VOID, syn, at)]);
-            level = outer;
-        }
-        groups.push((h.before, start..u32_of(b.len()), level));
-        for &(x, cut, tested) in &h.loads {
-            let (i, syn) = (x as usize, b.syn[x as usize]);
-            let at = b.anchors.get(i).copied().unwrap_or(NONE);
-            let v = b.view(b.data[i][0]);
-            let word = b.data[i][0] as usize;
-            let (root, steps) = (word + 1..v.from as usize, v.from as usize..v.to as usize);
-            if tested {
-                let start = u32_of(b.len());
-                let data = [flag | bare, ReadMode::Copy as u32];
-                let read = push(b, Tag::Read, data, Ty::BOOL, syn, at);
-                let op = [PrimOp::Not as u32, b.push_record(&[read])];
-                let not = push(b, Tag::Prim, op, Ty::BOOL, syn, at);
-                // The access's own prefix, checked: it panics as the access did.
-                let mut words = b.extra[root.clone()].to_vec();
-                words.extend_from_slice(&b.extra[steps.start..steps.start + cut as usize]);
-                let word = b.push_record(&words);
-                let cold = push(b, Tag::Read, [word, h.mode], ty, syn, at);
-                let never = push(b, Tag::Unreachable, [NONE, NONE], Ty::NEVER, syn, at);
-                let list = b.push_record(&[cold, never]);
-                let blk = push(b, Tag::Block, [list, NONE], Ty::NEVER, syn, at);
-                let arms = b.push_record(&[blk, NONE]);
-                let test = push(b, Tag::If, [not, arms], Ty::VOID, syn, at);
-                groups.push((x, start..u32_of(b.len()), vec![read, not, blk, test]));
-            }
-            let rest = b.extra[steps.start + cut as usize..steps.end].to_vec();
-            b.data[i][0] = if rest.is_empty() {
-                local | bare
-            } else {
-                b.push_record(&[&[place::ROOT_LOCAL, local][..], &rest].concat())
-            };
-        }
-    }
-    // Each group's statements join its statement's block before it.
-    let mut by_block: hd_base::HashMap<u32, Vec<(u32, usize)>> = hd_base::HashMap::default();
-    for (g, &(before, _, _)) in groups.iter().enumerate() {
-        let (blk, pos) = (topo.blk[before as usize], topo.pos[before as usize]);
-        by_block.entry(blk).or_default().push((pos, g));
-    }
-    for (blk, mut at) in by_block {
-        at.sort_stable();
-        let mut list = Vec::new();
-        let mut next = at.iter().peekable();
-        for (p, &m) in b.record(b.data[blk as usize][0]).iter().enumerate() {
-            while let Some(&(_, g)) = next.next_if(|&&(q, _)| q as usize == p) {
-                list.extend_from_slice(&groups[g].2);
-            }
-            list.push(m);
-        }
-        b.data[blk as usize][0] = b.push_record(&list);
-    }
-    // Each group's rows before its statement's first instruction.
-    groups.sort_stable_by_key(|g| topo.first[g.0 as usize]);
-    let mut order = Vec::with_capacity(b.len());
-    let mut next = groups.iter().peekable();
-    for i in 0..u32_of(n) {
-        while let Some(g) = next.next_if(|g| topo.first[g.0 as usize] == i) {
-            order.extend(g.1.clone());
-        }
-        order.push(i);
-    }
-    hd_tir::own::reorder(b, &order, &mut Vec::new())
+    hd_tir::own::insert_batch(b, topo, &inserts).map(|_| ())
 }
 
 /// The operands `[i, n]` of `If` `x` when it is `if i >= n: panic(..)`,
@@ -677,9 +397,7 @@ impl Lists<'_> {
             Tag::Intrinsic => !matches!(
                 IntrinsicOp::from_u32(b.data[i][0]),
                 Some(
-                    IntrinsicOp::ListLen
-                        | IntrinsicOp::MapLen
-                        | IntrinsicOp::StrIndex
+                    IntrinsicOp::StrIndex
                         | IntrinsicOp::StrEq
                         | IntrinsicOp::ParamOwned
                         | IntrinsicOp::CellFlag
@@ -804,159 +522,6 @@ impl LoopFacts<'_, '_> {
             || lists.sets.stores[k as usize]
                 .iter()
                 .any(|&(s, _)| lists.dominates(s, self.l))
-    }
-
-    /// Index word `w` when the loop never changes it: a `usize` constant,
-    /// a value made before the loop, or a copy of a local that holds from
-    /// before the loop to its end ([`Self::holds`]).
-    fn index(&self, w: u32) -> Option<Index> {
-        let lists = self.lists;
-        let b = lists.b;
-        if lists.ty_of(w) != super::usize_ty() {
-            return None;
-        }
-        let Some(r) = Ref(w).as_inst().map(|r| r.0) else {
-            return Some(Index::Word(w));
-        };
-        if !lists.in_loop(r, self.l) {
-            return lists.dominates(r, self.l).then_some(Index::Word(w));
-        }
-        let k = b.local_read(r as usize)?.raw();
-        (b.data[r as usize][1] != ReadMode::Move as u32
-            && self.ready(k)
-            && self
-                .place_key(b.data[r as usize][0], r, self.first.saturating_sub(1))
-                .is_some())
-        .then_some(Index::Local(k))
-    }
-
-    /// The type after step `p` from a place of type `t`.
-    fn ty_after(&self, t: Ty, p: Proj) -> Option<Ty> {
-        let cx = self.lists.cx;
-        match p {
-            Proj::Deref => cx.ref_target(t).map(|(t, _)| t),
-            Proj::Field(k) => cx.field(t, k),
-            Proj::Elem(_) => cx.elem(t),
-            Proj::Variant(_) => None,
-        }
-    }
-
-    /// The prefix of access `x`'s place the loop never changes, up to and
-    /// past its first element: its base, steps and their types, its read
-    /// mode, and how many of the place's step words it covers. It ends at
-    /// the place's end, at an element whose index changes, or before a
-    /// dereference or payload after an element, which may read memory
-    /// only valid where the access runs; its value is then a list or a
-    /// reference.
-    fn elem_prefix(&self, x: u32) -> Option<Prefix> {
-        let lists = self.lists;
-        let b = lists.b;
-        let v = b.view(b.data[x as usize][0]);
-        let words = &b.extra[v.from as usize..v.to as usize];
-        super::scans(words.len());
-        // Before the first element, each step is one word.
-        let head = words
-            .iter()
-            .position(|&w| w & place::PROJ_KIND == place::PROJ_ELEM)?;
-        let from = self.first.saturating_sub(1);
-        let (base, mut ty) = match v.root {
-            Root::Value(r) if head == 0 && !lists.in_loop(r, self.l) => {
-                (lists.dominates(r, self.l)).then_some((Base::Value(r), b.ty[r as usize]))?
-            }
-            Root::Local(_) | Root::Value(_) => {
-                let mut p = b.decode_place(b.data[x as usize][0])?;
-                p.proj.truncate(head);
-                let key = self.holds(self.defs.place(&p, x)?, from)?;
-                let mut ty = b.local_ty[self.defs.local(key) as usize];
-                for step in self.defs.proj(key) {
-                    ty = self.ty_after(ty, step)?;
-                }
-                (Base::Place(key), ty)
-            }
-            _ => return None,
-        };
-        let holds = match base {
-            Base::Place(key) => {
-                self.ready(self.defs.local(key)) && (self.read_only || self.frozen(key))
-            }
-            Base::Value(_) => self.read_only,
-        };
-        if !holds {
-            return None;
-        }
-        let (mut steps, mut tys, mut at) = (Vec::new(), vec![ty], head);
-        while let Some(&w) = words.get(at) {
-            let (step, proj, next) = match w & place::PROJ_KIND {
-                place::PROJ_ELEM => match self.index(*words.get(at + 1)?) {
-                    Some(ix) => (Step::Elem(ix), Proj::Elem(Ref(NONE)), at + 2),
-                    None => break,
-                },
-                place::PROJ_FIELD => {
-                    let k = w & place::PROJ_INDEX;
-                    (Step::Field(k), Proj::Field(k), at + 1)
-                }
-                _ => break,
-            };
-            ty = self.ty_after(ty, proj)?;
-            steps.push(step);
-            tys.push(ty);
-            at = next;
-        }
-        let tracked = lists.cx.tracked(ty);
-        let mode = match words.get(at) {
-            // The whole place: the access's own read, as a load through a
-            // reference is.
-            None => {
-                let mode = b.data[x as usize][1];
-                (mode == ReadMode::Borrow as u32 || mode == ReadMode::Copy as u32 && !tracked)
-                    .then_some(mode)?
-            }
-            Some(&w) if w & place::PROJ_KIND == place::PROJ_VARIANT => return None,
-            Some(_) if tracked => ReadMode::Borrow as u32,
-            Some(_) => ReadMode::Copy as u32,
-        };
-        (!steps.is_empty()).then_some((base, steps, tys, mode, u32_of(at)))
-    }
-
-    /// The loop's accesses whose element prefix it never changes, grouped
-    /// by prefix ([`Self::elem_prefix`]); each access after the group's
-    /// first that the first dominates needs no flag test of its own.
-    fn invariant_elems(&self, body: &[u32], claimed: &mut [bool]) -> Vec<(Base, ElemHoist)> {
-        let b = self.lists.b;
-        let mut out: Vec<(Base, ElemHoist)> = Vec::new();
-        let mut group = hd_base::HashMap::default();
-        for &x in body {
-            if claimed[x as usize]
-                || self.lists.topo.sub[x as usize] != self.lists.topo.sub[self.l as usize]
-            {
-                continue;
-            }
-            let Some((base, steps, tys, mode, cut)) = self.elem_prefix(x) else {
-                continue;
-            };
-            claimed[x as usize] = true;
-            let k = *group.entry((base, steps.clone(), mode)).or_insert_with(|| {
-                out.push((
-                    base,
-                    ElemHoist {
-                        before: NONE,
-                        base: Err(NONE),
-                        steps,
-                        tys,
-                        mode,
-                        syn: b.syn[self.l as usize],
-                        loads: Vec::new(),
-                    },
-                ));
-                out.len() - 1
-            });
-            let loads = &mut out[k].1.loads;
-            let tested = loads
-                .first()
-                .is_none_or(|&(g, _, _)| !self.lists.dominates(g, x));
-            loads.push((x, cut, tested));
-        }
-        out
     }
 
     /// The loop's guards `if i >= n: panic` that its test `i < m` decides,

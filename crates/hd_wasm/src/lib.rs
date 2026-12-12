@@ -36,7 +36,6 @@ mod frame_referents;
 mod layout;
 #[cfg(feature = "ledger")]
 mod ledger;
-mod map;
 mod module;
 mod op;
 mod opt;

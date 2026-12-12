@@ -18,9 +18,7 @@
 //! of its elements stay apart.
 
 use hd_base::{DefId, HashMap, NodeIdx, SliceSort as _};
-use hd_tir::ir::{
-    Body, IntrinsicOp, NONE, PlaceRoot, Proj, Ref, Tag, Topology, Word, local_flags, slots,
-};
+use hd_tir::ir::{Body, NONE, PlaceRoot, Proj, Ref, Tag, Topology, Word, local_flags, slots};
 use hd_types::AdtId;
 use hd_types::{Ty, TyData, Types};
 
@@ -255,11 +253,9 @@ enum Kind {
 type SiteLoan = (u32, u32, Option<(usize, Path)>, Path);
 
 /// What `Gen::call_conflicts` reads of the whole body, built once per
-/// body (#2134): each value's first user, and the writes, moves and uses
-/// of places, each sorted by where it happens, so the accesses between an
+/// body (#2134): the writes, moves and uses of places, each sorted by where it happens, so the accesses between an
 /// argument and its call are one binary search and the window itself.
 struct CallTables {
-    firsts: Vec<u32>,
     /// `Gen::writes`, by where each write happens.
     writes: Vec<(u32, Path, u32)>,
     /// `Gen::moves`, by instruction.
@@ -269,22 +265,11 @@ struct CallTables {
 }
 
 /// Whether instruction `i` may write a place, as [`Gen::writes`] lists:
-/// a store, a `&mut` taken or passed on, or a built-in call that changes
-/// its receiver.
+/// a store, or a `&mut` taken or passed on.
 pub(in crate::dep_results) fn writes_place(pool: Types<'_>, b: &Body, i: usize) -> bool {
     match b.tags[i] {
         Tag::Store => true,
         Tag::Ref | Tag::Read => is_mut(pool, b.ty[i]),
-        Tag::Intrinsic => matches!(
-            IntrinsicOp::from_u32(b.data[i][0]),
-            Some(
-                IntrinsicOp::ListPush
-                    | IntrinsicOp::ListFill
-                    | IntrinsicOp::ListReserve
-                    | IntrinsicOp::MapSet
-                    | IntrinsicOp::MapRemove
-            )
-        ),
         _ => false,
     }
 }
@@ -294,29 +279,6 @@ pub(in crate::dep_results) fn elem_ref(b: &Body, i: usize) -> bool {
     b.tags[i] == Tag::Ref
         && b.decode_place(b.data[i][0])
             .is_some_and(|p| p.proj.iter().any(|s| matches!(s, Proj::Elem(_))))
-}
-
-/// The receiver read of instruction `c` when `c` is a built-in `push` or
-/// map `remove` whose receiver is an element of a collection: the call
-/// changes that element in place.
-pub(in crate::dep_results) fn elem_receiver(b: &Body, c: usize) -> Option<u32> {
-    if b.tags[c] != Tag::Intrinsic
-        || !matches!(
-            IntrinsicOp::from_u32(b.data[c][0]),
-            Some(IntrinsicOp::ListPush | IntrinsicOp::ListFill | IntrinsicOp::MapRemove)
-        )
-    {
-        return None;
-    }
-    let &recv = (b.data[c][1] != NONE)
-        .then(|| b.record(b.data[c][1]))?
-        .first()?;
-    let p = (b.tags.get(recv as usize) == Some(&Tag::Read))
-        .then(|| b.decode_place(b.data[recv as usize][0]))??;
-    p.proj
-        .iter()
-        .any(|s| matches!(s, Proj::Elem(_)))
-        .then_some(recv)
 }
 
 /// The entries of `xs`, sorted by `key`, with `lo < key < hi`.
@@ -611,47 +573,6 @@ fn passes_pointer(s: &Inputs<'_>, u: u32, root: StorageRoot) -> bool {
         && path_of(s, b.data[v as usize][0]).is_some_and(|(r, path)| r == root && path.is_empty())
 }
 
-/// Whether two key values are one key: one constant, or reads of one
-/// `:=` binding, which nothing reassigns.
-fn same_key(b: &Body, x: u32, y: u32) -> bool {
-    let strip = |mut v: u32| {
-        while (v as usize) < b.tags.len()
-            && b.tags[v as usize] == Tag::Coerce
-            && b.row_adaptation(v as usize).is_none()
-        {
-            v = b.data[v as usize][0];
-        }
-        v
-    };
-    let (x, y) = (strip(x), strip(y));
-    let short = |v: u32| {
-        let at = b.data.get(v as usize)?[0];
-        let p = b
-            .decode_place(at)
-            .filter(|_| b.tags[v as usize] == Tag::Read)?;
-        match p.root {
-            PlaceRoot::Local(l) if p.proj.is_empty() => {
-                (b.local_flags[l.idx()] & local_flags::SHORT != 0).then_some(l)
-            }
-            _ => None,
-        }
-    };
-    // A constant, with a string's text in place of its number.
-    let value = |v: u32| {
-        let (t, bits) = *b.consts.get((v & !Ref::CONST_BIT) as usize)?;
-        let text = (t == Ty::STRING).then(|| b.strings.get(usize::try_from(bits).ok()?));
-        Some(match text {
-            Some(s) => (t, 0, Some(s?)),
-            None => (t, bits, None),
-        })
-    };
-    match (Ref(x).as_inst(), Ref(y).as_inst()) {
-        (None, None) => value(x).is_some() && value(x) == value(y),
-        (Some(_), Some(_)) => short(x).is_some_and(|l| short(y) == Some(l)),
-        _ => false,
-    }
-}
-
 /// Whether two paths of one local overlap: no step of the one is a field
 /// other than the other's at the same depth (`ref.excl.place`).
 fn overlap(a: &[Proj], b: &[Proj]) -> bool {
@@ -696,7 +617,7 @@ impl Gen<'_, '_> {
         let (b, pool) = (self.s.b, self.s.pool);
         let mut out = Vec::new();
         for (i, &u) in users.iter().enumerate() {
-            let [a, d] = b.data[i];
+            let a = b.data[i][0];
             let (u, calls) = (u as usize, |t: Option<&Tag>| {
                 matches!(t, Some(Tag::Call | Tag::CallValue | Tag::Await))
             });
@@ -709,25 +630,6 @@ impl Gen<'_, '_> {
                     (a, if calls(b.tags.get(u)) { u } else { i }, false)
                 }
                 Tag::Read if is_mut(pool, b.ty[i]) && calls(b.tags.get(u)) => (a, u, true),
-                Tag::Intrinsic
-                    if matches!(
-                        IntrinsicOp::from_u32(a),
-                        Some(
-                            IntrinsicOp::ListPush
-                                | IntrinsicOp::ListFill
-                                | IntrinsicOp::ListReserve
-                                | IntrinsicOp::MapSet
-                                | IntrinsicOp::MapRemove
-                        )
-                    ) =>
-                {
-                    match b.record(d).first() {
-                        Some(&c) if b.tags.get(c as usize) == Some(&Tag::Read) => {
-                            (b.data[c as usize][0], i, false)
-                        }
-                        _ => continue,
-                    }
-                }
                 _ => continue,
             };
             if let Some((l, mut p)) = path_of(self.s, word) {
@@ -1044,9 +946,7 @@ impl Gen<'_, '_> {
                     continue;
                 }
                 if let Kind::Elem(excl) = *kind
-                    && (!self.elem_conflict(excl, access, wi, path.len(), sp.len(), *i)
-                        || access == Access::Use
-                            && self.map_element_operand(wi, &users, path.len() == sp.len()))
+                    && !self.elem_conflict(excl, access, wi, path.len(), sp.len())
                 {
                     continue;
                 }
@@ -1176,34 +1076,22 @@ impl Gen<'_, '_> {
         let mut tables: Option<CallTables> = None;
         let mut out: Vec<(NodeIdx, String)> = Vec::new();
         let tables_of = || {
-            let firsts = self.users();
-            let mut writes = self.writes(&firsts);
+            let mut writes = self.writes(&self.users());
             writes.sort_stable_by_key(|x| x.2);
             CallTables {
-                firsts,
                 writes,
                 moves: self.moves(),
                 touches: self.accesses(),
             }
         };
         for c in 0..b.tags.len() {
-            let receiver = elem_receiver(b, c);
-            if !(receiver.is_some() || matches!(b.tags[c], Tag::Call | Tag::CallValue | Tag::Await))
+            if !matches!(b.tags[c], Tag::Call | Tag::CallValue | Tag::Await)
                 || b.syn[c] == NodeIdx::NONE
             {
                 continue;
             }
             let (lo, hi) = range(b.syn[c]);
             if found.iter().any(|x| (lo..hi).contains(&range(x.0).0)) {
-                continue;
-            }
-            if let Some(recv) = receiver {
-                let t = tables.get_or_insert_with(tables_of);
-                if let Some(e) = self.elem_receiver_conflict(c, recv, t)
-                    && !out.iter().any(|x| x.0 == e.0)
-                {
-                    out.push(e);
-                }
                 continue;
             }
             let mut args = Vec::new();
@@ -1393,7 +1281,7 @@ impl Gen<'_, '_> {
                 .find(|&n| n != NodeIdx::NONE)
         };
         for &k in &held_v.elems {
-            let (loan, i, (root, sp), excl) = &elems[k as usize];
+            let (loan, _, (root, sp), excl) = &elems[k as usize];
             let (mut place, inner) = name(*root, sp);
             let what = if inner {
                 "an element of a collection in it"
@@ -1425,7 +1313,7 @@ impl Gen<'_, '_> {
                 let whole = q.len() <= sp.len();
                 let into = !whole && b.tags[wi as usize] == Tag::Ref;
                 if !(into
-                    || whole && self.elem_conflict(false, Access::Write, wi, q.len(), sp.len(), *i))
+                    || whole && self.elem_conflict(false, Access::Write, wi, q.len(), sp.len()))
                 {
                     continue;
                 }
@@ -1483,11 +1371,7 @@ impl Gen<'_, '_> {
             }
             let later: Vec<u32> = self
                 .touched_paths(t, v, cw, *root)
-                .filter(|(j, (_, q))| {
-                    q.len() <= sp.len()
-                        && overlap(sp, q)
-                        && !self.map_element_operand(*j, &t.firsts, q.len() == sp.len())
-                })
+                .filter(|(_, (_, q))| q.len() <= sp.len() && overlap(sp, q))
                 .map(|x| x.0)
                 .collect();
             if let Some(node) = node_of(&later) {
@@ -1502,89 +1386,23 @@ impl Gen<'_, '_> {
         None
     }
 
-    /// `ref.elem.access.live`, `fn.method.eval-order`: the element
-    /// receiver read `recv` of built-in call `c` accesses its collection
-    /// from that read until the call, so a change of the collection or of
-    /// a place holding it in an argument conflicts. One binary search in
-    /// `t.writes` and the writes between the two.
-    fn elem_receiver_conflict(
-        &self,
-        c: usize,
-        recv: u32,
-        t: &CallTables,
-    ) -> Option<(NodeIdx, String)> {
-        let b = self.s.b;
-        let (root, mut sp) = path_of(self.s, b.data[recv as usize][0])?;
-        sp.truncate(sp.iter().rposition(|s| matches!(s, Proj::Elem(_)))?);
-        let (wi, at) = window(&t.writes, |x| x.2, recv, w(c))
-            .iter()
-            .filter(|(wi, (r, q), _)| {
-                *r == root
-                    && q.len() <= sp.len()
-                    && overlap(&sp, q)
-                    && self.elem_conflict(false, Access::Write, *wi, q.len(), sp.len(), recv)
-            })
-            .map(|x| (x.0, x.2))
-            .min()?;
-        let node = [wi, at]
-            .into_iter()
-            .map(|x| b.syn[x as usize])
-            .find(|&n| n != NodeIdx::NONE)?;
-        let n = root.name(self.s);
-        let place = if n.starts_with('$') {
-            "a temporary".to_owned()
-        } else {
-            format!("`{n}`")
-        };
-        Some((
-            node,
-            format!(
-                "this may change {place} while the call's receiver is an element of it; make the change before the call"
-            ),
-        ))
-    }
-
-    /// Whether access `wi` of a place `len` steps long conflicts with the
-    /// element reference `site` of a collection `sp` steps long, `&mut`
-    /// when `excl`, whose place it overlaps. A move of the collection or
-    /// of a place holding it conflicts, and so does a change of one but a
-    /// map store of the key the reference refers to, which writes that
-    /// element (`ref.elem.access.length`); a `&mut` into the collection
+    /// Whether access `wi` of a place `len` steps long conflicts with an
+    /// element reference of a collection `sp` steps long, `&mut` when
+    /// `excl`, whose place it overlaps. A move or a change of the
+    /// collection or of a place holding it conflicts
+    /// (`ref.elem.access.length`); a `&mut` into the collection
     /// conflicts too. For a `&mut` reference, so does any use of the
     /// collection or of a place holding it, and any reference into it
     /// (`ref.elem.access.mut`). Reads and stores of its elements do not.
-    fn elem_conflict(
-        &self,
-        excl: bool,
-        access: Access,
-        wi: u32,
-        len: usize,
-        sp: usize,
-        site: u32,
-    ) -> bool {
+    fn elem_conflict(&self, excl: bool, access: Access, wi: u32, len: usize, sp: usize) -> bool {
         let whole = len <= sp;
         let reference = self.s.b.tags[wi as usize] == Tag::Ref;
         match access {
-            Access::Move => whole,
-            Access::Write if whole => !self.writes_entry(wi, len == sp, site),
+            Access::Move | Access::Write if whole => true,
+            Access::Move => false,
             Access::Write => reference,
             Access::Use => excl && (whole || reference),
         }
-    }
-
-    /// Whether read `wi` is the map operand of an access of one of its
-    /// elements (a lookup, an entry's number, or a store), `own` when the
-    /// map is the collection an element reference indexes: that access
-    /// reads or writes an element, not the map (`ref.elem.access.mut`).
-    fn map_element_operand(&self, wi: u32, users: &[u32], own: bool) -> bool {
-        let b = self.s.b;
-        let u = users.get(wi as usize).copied().unwrap_or(NONE) as usize;
-        own && b.tags[wi as usize] == Tag::Read
-            && b.tags.get(u) == Some(&Tag::Intrinsic)
-            && matches!(
-                IntrinsicOp::from_u32(b.data[u][0]),
-                Some(IntrinsicOp::MapGet | IntrinsicOp::MapEntry | IntrinsicOp::MapSet)
-            )
     }
 
     /// What an access that [`Self::elem_conflict`] found does, for its
@@ -1638,30 +1456,6 @@ impl Gen<'_, '_> {
         format!(
             "this {does} while {h} refers to an element of it{mutable} and is used later; do it after {after}"
         )
-    }
-
-    /// Whether write `i`, `own` when it writes the collection element
-    /// reference `site` indexes, writes only that element: a map store of
-    /// the key `site` refers to.
-    fn writes_entry(&self, i: u32, own: bool, site: u32) -> bool {
-        let b = self.s.b;
-        let [op, rec] = b.data[i as usize];
-        match (b.tags[i as usize], IntrinsicOp::from_u32(op)) {
-            (Tag::Intrinsic, Some(IntrinsicOp::MapSet)) if own => {
-                let entry = b.decode_place(b.data[site as usize][0]).and_then(|p| {
-                    p.proj.iter().rev().find_map(|s| match s {
-                        Proj::Elem(e) => Some(e.as_inst().map(|e| e.0 as usize)),
-                        _ => None,
-                    })?
-                });
-                let key = entry
-                    .filter(|&e| b.tags.get(e) == Some(&Tag::Intrinsic))
-                    .filter(|&e| IntrinsicOp::from_u32(b.data[e][0]) == Some(IntrinsicOp::MapEntry))
-                    .and_then(|e| b.record(b.data[e][1]).get(1).copied());
-                matches!((key, b.record(rec).get(1)), (Some(k), Some(&s)) if same_key(b, k, s))
-            }
-            _ => false,
-        }
     }
 
     /// The message of a move of local `root` or a part of it while a

@@ -227,14 +227,10 @@ impl Walk<'_> {
     }
 
     /// The instruction whose value instruction `i`, when it is a length,
-    /// is the length of: `ListLen`'s operand, a [`Check::Len`] call's
-    /// argument.
+    /// is the length of: a [`Check::Len`] call's argument.
     pub(super) fn length_of(&self, i: usize) -> Option<u32> {
         let b = self.b;
         let of = match b.tags[i] {
-            Tag::Intrinsic if IntrinsicOp::from_u32(b.data[i][0]) == Some(IntrinsicOp::ListLen) => {
-                *b.record(b.data[i][1]).first()?
-            }
             Tag::Call
                 if b.callee(i)
                     .is_some_and(|c| self.access.and_then(|a| a(&c)) == Some(Check::Len)) =>

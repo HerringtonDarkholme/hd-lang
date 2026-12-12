@@ -367,12 +367,6 @@ impl Calls {
                         }
                         Tag::Intrinsic => {
                             matches!(IntrinsicOp::from_u32(a), None | Some(IntrinsicOp::Item))
-                                || super::changed(b, i).any(|(_, v)| {
-                                    Ref(v)
-                                        .as_inst()
-                                        .filter(|r| b.tags[r.0 as usize] == Tag::Read)
-                                        .is_none_or(|r| changes(b.data[r.0 as usize][0]))
-                                })
                         }
                         Tag::CallValue
                         | Tag::DefaultCall

@@ -27,7 +27,7 @@ use wasm_encoder::BlockType;
 use crate::Input;
 use crate::layout::{self, IsOps as _, Leaf};
 use crate::module::{BUF, EMPTY, Func, HEAP, Import, Ins, Module, Sym, Val, mem};
-use crate::rt::{Elem, Helper, LIST_ELEMS, LIST_LEN, own_arg};
+use crate::rt::{Elem, Helper, own_arg};
 use crate::task::{HostArg, HostRes};
 
 /// A boundary type on this backend: its structure, and what its codecs
@@ -49,10 +49,6 @@ pub enum LTy {
     F64,
     /// A string `(address, length)`: its length, then its bytes.
     Str,
-    /// `List[u8]`, a buffer's address: its length, then its bytes.
-    Bytes,
-    /// Any other list: its count, then its elements.
-    List(Box<LList>),
     /// A struct or a tuple, inline: its fields in order, whose values
     /// follow one another.
     Record(Vec<LTy>),
@@ -67,10 +63,6 @@ pub enum LTy {
     /// A recursive data type: its one encoder and one decoder, which call
     /// themselves where the type recurs ([`Named`]).
     Named(Box<LNamed>),
-    /// `Map[K, V]`, a table's address: its live entry count, then each
-    /// entry's key and value in the order they were added
-    /// (`module.boundary.allowed`).
-    Map(Box<LMap>),
     /// A host method's `never` result (`module.boundary.never-result`): no
     /// bytes and no values. Its decoder is the `host-contract` panic that
     /// names the method `label`, for a host that answers anyway.
@@ -79,11 +71,11 @@ pub enum LTy {
     /// address: its referent's tree (`module.boundary.tree`).
     Object(Box<LObject>),
     /// A sequence that crosses through its traits
-    /// (`module.boundary.sequence`): as `List`, its count, then its
+    /// (`module.boundary.sequence`): a list, its count, then its
     /// elements, or its bytes for `u8` elements.
     Seq(Box<LSeq>),
     /// A map that crosses through its traits
-    /// (`module.boundary.map-traits`): as `Map`, its entry count, then each
+    /// (`module.boundary.map-traits`): a map, its entry count, then each
     /// entry's key and value in its cursor's order.
     Table(Box<LTable>),
 }
@@ -211,17 +203,6 @@ pub struct LObject {
 /// taken in between is given back around the bit.
 const ON_PATH: u32 = 1 << 30;
 
-/// A map at the boundary: its entry as the map glue lays it out, the key
-/// operations its decoder rebuilds the table with
-/// (`module.boundary.map-decode`), and its key and value types.
-#[derive(Clone, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
-pub struct LMap {
-    pub entry: crate::map::Entry,
-    pub ops: crate::map::KeyOps,
-    pub key: LTy,
-    pub val: LTy,
-}
-
 /// A recursive data type's codec pair by number, in [`Named`], and its
 /// Wasm values. Every occurrence of the type, the recursive ones inside
 /// its own definition included, is this one node, so the type has one
@@ -255,13 +236,6 @@ impl Named {
             .as_ref()
             .expect("ruled out: a named boundary type is defined before its codec is built")
     }
-}
-
-/// A list's element: its layout in the buffer and its boundary type.
-#[derive(Clone, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
-pub struct LList {
-    pub elem: Elem,
-    pub ty: LTy,
 }
 
 /// An enum's layout (`layout::Flat`: its cells, its tag, each payload
@@ -314,14 +288,7 @@ impl LTy {
             visit();
             count += match ty {
                 LTy::Void | LTy::Never(_) => 0,
-                LTy::Int { .. }
-                | LTy::Char
-                | LTy::F32
-                | LTy::F64
-                | LTy::Bytes
-                | LTy::List(_)
-                | LTy::Map(_)
-                | LTy::Object(_) => 1,
+                LTy::Int { .. } | LTy::Char | LTy::F32 | LTy::F64 | LTy::Object(_) => 1,
                 LTy::Str | LTy::Handle(_) => 2,
                 LTy::Seq(q) => q.held.vals.len(),
                 LTy::Table(t) => t.held.vals.len(),
@@ -347,7 +314,7 @@ impl LTy {
             LTy::F32 => vec![Val::F32],
             LTy::F64 => vec![Val::F64],
             LTy::Str | LTy::Handle(_) => vec![Val::I32, Val::I32],
-            LTy::Bytes | LTy::List(_) | LTy::Map(_) | LTy::Object(_) => vec![Val::I32],
+            LTy::Object(_) => vec![Val::I32],
             LTy::Record(fields) => fields.iter().flat_map(LTy::vals).collect(),
             LTy::Enum(e) => e.layout.mem.vals(),
             LTy::Codec(c) => c.vals.clone(),
@@ -380,8 +347,6 @@ impl LTy {
         while let Some(t) = work.pop() {
             match t {
                 LTy::Handle(_) => return true,
-                LTy::List(l) => work.push(&l.ty),
-                LTy::Map(mp) => work.extend([&mp.key, &mp.val]),
                 LTy::Seq(q) => work.extend(&q.ty),
                 LTy::Table(t) => work.extend([&t.key, &t.val]),
                 LTy::Object(o) => work.push(&o.ty),
@@ -399,7 +364,6 @@ impl LTy {
                 | LTy::F32
                 | LTy::F64
                 | LTy::Str
-                | LTy::Bytes
                 | LTy::Codec(_) => {}
             }
         }
@@ -543,60 +507,6 @@ fn of_at(
             return enum_of(input, m, &variants, path, at);
         }
         TyData::Adt(AdtId::Declared(def), args) => match env.std_kind(def) {
-            hd_mono::layout::StdKind::List => {
-                let items = pool.list_items(args);
-                debug_assert_eq!(items.len(), 1, "ruled out: `List` has one element type");
-                let e = items[0];
-                // ruled out: std's `List` comes with `std.rt`, whose
-                // runtime items hd_driver roots whenever std has their
-                // bodies, so a program with a list links the allocator.
-
-                if matches!(
-                    pool.get(layout::strip_newtype(pool, env, e)),
-                    TyData::Prim(Prim::U8)
-                ) {
-                    LTy::Bytes
-                } else {
-                    let mem = layout::mem(pool, env, e)?;
-                    let counted = crate::rt::counted_of(input, m, e)?;
-                    let elem = Elem {
-                        size: mem.size,
-                        leaves: mem.leaves,
-                        counted,
-                        parts: Vec::new(),
-                        cyclic: crate::cycle::object(pool, env, t),
-                        leaf: crate::rt::leaf_object(input, e)?,
-                    };
-                    let ty = of_at(input, m, e, path, at)?;
-                    LTy::List(Box::new(LList { elem, ty }))
-                }
-            }
-            hd_mono::layout::StdKind::Map => {
-                let items = pool.list_items(args);
-                debug_assert_eq!(
-                    items.len(),
-                    2,
-                    "ruled out: `Map` has a key and a value type"
-                );
-                let (k, v) = (items[0], items[1]);
-                let entry = crate::map::Entry::of(input, m, s, (k, v))?;
-                let collected = &input.collected.boundary;
-                // ruled out: hd_mono's note_boundary_value selects the key
-                // operations of every map type a boundary value reaches.
-                let ops = (collected.get(&t).or_else(|| collected.get(&s)))
-                    .and_then(|c| c.map_key.as_ref())
-                    .map(|o| crate::map::KeyOps::of(input, m, o, &entry.key_vals()))
-                    .transpose()?
-                    .expect("ruled out: a boundary map without its key operations");
-                let key = of_at(input, m, k, path, at)?;
-                let val = of_at(input, m, v, path, at)?;
-                LTy::Map(Box::new(LMap {
-                    entry,
-                    ops,
-                    key,
-                    val,
-                }))
-            }
             StdKind::Other | StdKind::Suspend => {
                 // ruled out: module.boundary.not-safe.error (hd_check
                 // header::crossing_fault) rejects a suspension, a live
@@ -1190,8 +1100,8 @@ pub fn host_slot(
 /// method `m` at row `cm` of its C table: each argument is an import
 /// parameter, with no exchange buffer. A number or `bool` is its value, a
 /// reference to a number its address, a `string` its bytes' address and
-/// length, and a reference to a list its elements' address and length
-/// ([`HostArg::List`]). A method that returns at once answers its number
+/// length, and a reference to a sequence its elements' address and
+/// length through `AsSpan` ([`HostArg::Span`]). A method that returns at once answers its number
 /// as the import's result; a suspending one is the `.start` and
 /// `.finish` pair, whose completion crosses in the buffer as any
 /// suspending host result does.
@@ -1239,9 +1149,10 @@ pub fn c_slot(
                 args.push(HostArg::Scalar(one(*pt)?));
             }
             Param::Str => args.extend([HostArg::Scalar(Val::I32), HostArg::Scalar(Val::I32)]),
-            Param::List { num, mutable } => {
-                // A sequence that crosses through `AsSpan` lends its span;
-                // hd_mono's note_boundary_value recorded its instances.
+            Param::List { .. } => {
+                // A sequence crosses through `AsSpan`, lending its span
+                // (`module.boundary.sequence`); hd_mono's
+                // note_boundary_value recorded its instances.
                 let span = match pool.get(*pt) {
                     TyData::Ref { inner, .. } => {
                         let collected = &input.collected.boundary;
@@ -1254,10 +1165,13 @@ pub fn c_slot(
                     }
                     _ => None,
                 };
-                args.push(match span {
-                    Some(span) => HostArg::Span(span),
-                    None => HostArg::List(mutable.then(|| num_elem(num))),
-                });
+                let Some(span) = span else {
+                    return Err(hd_base::NotImplemented::bug(
+                        hd_base::Stage::Emit,
+                        "a C list parameter without its `AsSpan` instances",
+                    ));
+                };
+                args.push(HostArg::Span(span));
             }
         }
     }
@@ -1313,32 +1227,6 @@ pub fn c_slot(
     })
 }
 
-/// The element of a `List` of the C number `num`: its bytes, uncounted.
-fn num_elem(num: hd_host_abi::c::Num) -> Elem {
-    use hd_host_abi::c::Num;
-    let (val, signed) = match num {
-        Num::I8 | Num::I16 | Num::I32 => (Val::I32, true),
-        Num::U8 | Num::U16 | Num::U32 | Num::Usize => (Val::I32, false),
-        Num::I64 => (Val::I64, true),
-        Num::U64 => (Val::I64, false),
-        Num::F32 => (Val::F32, false),
-        Num::F64 => (Val::F64, false),
-    };
-    Elem {
-        size: u32::from(num.bytes()),
-        leaves: vec![Leaf {
-            offset: 0,
-            val,
-            bytes: num.bytes(),
-            signed,
-        }],
-        counted: crate::rt::Counted::None,
-        parts: Vec::new(),
-        cyclic: false,
-        leaf: false,
-    }
-}
-
 /// Whether `ty`, a host method's result, is `never`
 /// (`module.boundary.never-result`).
 fn never(input: &Input<'_>, ty: Ty) -> bool {
@@ -1386,14 +1274,6 @@ fn args_area(
     // Inline Drop arguments move even under the borrowed cold convention,
     // exactly as OwnCx::cold_moves and Em::push_cold_operand require.
     let transfers = |ty| env.cold_transfers(method, ty) || layout::holds_drop(pool, env, ty);
-    for &ty in types {
-        // ruled out: accepted host collection arguments are owned values;
-        // local references cannot cross a host boundary. Drop values also move.
-        assert!(
-            !hd_mono::holds_coll(pool, env, ty) || transfers(ty),
-            "host collection arguments transfer"
-        );
-    }
     let (mem, at) = layout::payload_mem(pool, env, types)?;
     let mut parts = Vec::new();
     let (mut borrowed, mut owned) = (Vec::new(), Vec::new());
@@ -1941,15 +1821,11 @@ pub fn push_args(f: &mut Func, args: &[HostArg], get: &dyn Fn(&mut Func, u32)) -
                 f.set(len);
                 structured = true;
             }
-            HostArg::Scalar(_) | HostArg::List(_) | HostArg::Span(_) => scalars.push((k, a)),
+            HostArg::Scalar(_) | HostArg::Span(_) => scalars.push((k, a)),
         }
         k += n;
     }
     let mut params = Vec::new();
-    let buffer = scalars
-        .iter()
-        .any(|(_, a)| matches!(a, HostArg::List(_)))
-        .then(|| f.local(Val::I32));
     for (k, a) in scalars {
         match a {
             HostArg::Scalar(v) => {
@@ -1963,26 +1839,7 @@ pub fn push_args(f: &mut Func, args: &[HostArg], get: &dyn Fn(&mut Func, u32)) -
                 f.call(Sym::Inst(*len));
                 params.extend([Val::I32, Val::I32]);
             }
-            HostArg::List(unique) => {
-                // ruled out: `buffer` is made when any argument is a list.
-                let b = buffer.unwrap_or(len);
-                if let Some(elem) = unique {
-                    get(f, k);
-                    get(f, k);
-                    f.op(I::I32Load(mem(HEAP, 0, 2)));
-                    f.helper(Helper::ListUnique { elem: elem.clone() });
-                    f.op(I::I32Store(mem(HEAP, 0, 2)));
-                }
-                get(f, k);
-                f.op(I::I32Load(mem(HEAP, 0, 2)));
-                f.op(I::LocalTee(b));
-                f.u32(LIST_ELEMS);
-                f.op(I::I32Add);
-                f.get(b);
-                f.op(I::I32Load(mem(HEAP, u64::from(LIST_LEN), 2)));
-                params.extend([Val::I32, Val::I32]);
-            }
-            // ruled out: the first loop keeps only scalars, lists and spans.
+            // ruled out: the first loop keeps only scalars and spans.
             HostArg::Str | HostArg::Buf(_) => {}
         }
     }
@@ -2331,46 +2188,6 @@ fn enc_body(f: &mut Func, b: &LTy, m: &Module) {
             });
             copy(f, 0, 2, true, |f| f.get(1));
         }
-        LTy::Bytes => {
-            let (buf, n) = (1, f.local(Val::I32));
-            f.get(buf);
-            f.op(I::I32Load(mem(HEAP, u64::from(LIST_LEN), 2)));
-            f.set(n);
-            put(f, 0, |f| {
-                f.get(n);
-                f.op(I::I64ExtendI32U);
-            });
-            copy(f, 0, n, true, |f| {
-                f.get(buf);
-                f.u32(LIST_ELEMS);
-                f.op(I::I32Add);
-            });
-        }
-        LTy::List(l) => {
-            let [at, n, i] = f.locals([Val::I32, Val::I32, Val::I32]);
-            f.get(1);
-            f.set(at);
-            f.get(at);
-            f.op(I::I32Load(mem(HEAP, u64::from(LIST_LEN), 2)));
-            f.set(n);
-            put(f, 0, |f| {
-                f.get(n);
-                f.op(I::I64ExtendI32U);
-            });
-            f.get(at);
-            f.u32(LIST_ELEMS);
-            f.op(I::I32Add);
-            f.set(at);
-            f.while_lt(i, n, |f| {
-                enc_call(f, 0, &l.ty, |f| {
-                    f.push_leaves(at, &l.elem.leaves);
-                });
-                f.get(at);
-                f.u32(l.elem.size);
-                f.op(I::I32Add);
-                f.set(at);
-            });
-        }
         LTy::Record(fields) => {
             let mut params = 1..;
             for fb in fields {
@@ -2381,24 +2198,6 @@ fn enc_body(f: &mut Func, b: &LTy, m: &Module) {
                     }
                 });
             }
-        }
-        LTy::Map(mp) => {
-            let t = f.local(Val::I32);
-            f.get(1);
-            f.set(t);
-            put(f, 0, |f| {
-                f.get(t);
-                f.op(I::I32Load(mem(HEAP, crate::map::LIVE, 2)));
-                f.op(I::I64ExtendI32U);
-            });
-            let (key, val) = mp.entry.leaves.split_at(mp.entry.keys);
-            crate::map::each_entry(f, t, mp.entry.size, &|f, at| {
-                for (ty, leaves) in [(&mp.key, key), (&mp.val, val)] {
-                    enc_call(f, 0, ty, |f| {
-                        f.push_leaves(at, leaves);
-                    });
-                }
-            });
         }
         LTy::Enum(e) => {
             let flat = &e.layout;
@@ -2870,63 +2669,6 @@ fn dec_body(f: &mut Func, b: &LTy, m: &mut Module) {
             f.get(s);
             f.get(n);
         }
-        LTy::Bytes => {
-            let [n, buf] = f.locals([Val::I32, Val::I32]);
-            get_len(f, 0);
-            f.set(n);
-            check_room(f, 0, n);
-            f.get(n);
-            f.helper(Helper::ListBuf { elem: byte_elem() });
-            f.set(buf);
-            f.get(buf);
-            f.get(n);
-            f.op(I::I32Store(mem(HEAP, u64::from(LIST_LEN), 2)));
-            copy(f, 0, n, false, |f| {
-                f.get(buf);
-                f.u32(LIST_ELEMS);
-                f.op(I::I32Add);
-            });
-            f.get(buf);
-        }
-        LTy::List(l) => {
-            let [n, buf, at, i] = f.locals([Val::I32, Val::I32, Val::I32, Val::I32]);
-            get_len(f, 0);
-            f.set(n);
-            // Every element takes at least one byte.
-            check_room(f, 0, n);
-            f.get(n);
-            f.helper(Helper::ListBuf {
-                elem: l.elem.clone(),
-            });
-            f.set(buf);
-            f.get(buf);
-            f.u32(LIST_ELEMS);
-            f.op(I::I32Add);
-            f.set(at);
-            f.op(I::Block(BlockType::Empty));
-            f.op(I::Loop(BlockType::Empty));
-            f.get(i);
-            f.get(n);
-            f.op(I::I32GeU);
-            f.op(I::BrIf(1));
-            let vals = dec_into(f, 0, &l.ty);
-            f.store_locals(at, &l.elem.leaves, vals.iter().copied());
-            // The buffer's length counts the element only once it is
-            // stored, so its glue never releases an unwritten one.
-            f.get(buf);
-            f.bump(i, 1);
-            f.get(i);
-            f.op(I::I32Store(mem(HEAP, u64::from(LIST_LEN), 2)));
-            f.get(at);
-            f.u32(l.elem.size);
-            f.op(I::I32Add);
-            f.set(at);
-            f.op(I::Br(0));
-            f.op(I::End);
-            f.op(I::End);
-            f.get(buf);
-        }
-        LTy::Map(mp) => dec_map(f, mp),
         LTy::Object(o) => {
             // The referent's values, each with its count, move into a new
             // object, as `box` makes one (`emit::value`'s `object_parts`).
@@ -3074,95 +2816,6 @@ fn wrap_handle(f: &mut Func, m: &Module, h: &LHandle, number: u32) {
     release(f, m, &[data], &ADDRESS);
 }
 
-/// [`dec_body`] of a map: its count, then each entry put into a table
-/// sized for them all, so no put grows it. Each key hashes and probes
-/// through the operations collection chose, so a repeated key's later
-/// value replaces the earlier one in its place, as in a literal
-/// (`module.boundary.map-decode`, `expr.map.duplicate.last`).
-///
-/// Cost: one hash, one probe and one put per entry; the table is
-/// allocated once.
-fn dec_map(f: &mut Func, mp: &LMap) {
-    let e = &mp.entry;
-    let [n, t, cap, i, h, probe] =
-        f.locals([Val::I32, Val::I32, Val::I32, Val::I32, Val::I32, Val::I32]);
-    get_len(f, 0);
-    f.set(n);
-    // Every entry takes at least one byte.
-    check_room(f, 0, n);
-    // The capacity: the least power of two of at least `n` entries, and
-    // at least 4, as a literal's (`1 << (32 - clz(n - 1))`; Wasm shifts
-    // by the count mod 32, so 0 and 1 entries give 1).
-    f.i32(1);
-    f.i32(32);
-    f.get(n);
-    f.sub(1);
-    f.op(I::I32Clz);
-    f.op(I::I32Sub);
-    f.op(I::I32Shl);
-    f.set(cap);
-    f.get(cap);
-    f.i32(4);
-    f.get(cap);
-    f.i32(4);
-    f.op(I::I32GtU);
-    f.op(I::Select);
-    f.helper(Helper::MapSeed);
-    f.helper(Helper::MapTable { entry: e.clone() });
-    f.set(t);
-    f.while_lt(i, n, |f| {
-        let key = dec_into(f, 0, &mp.key);
-        let val = dec_into(f, 0, &mp.val);
-        for l in &key {
-            f.get(*l);
-        }
-        f.get(t);
-        f.op(I::I64Load(mem(HEAP, crate::map::SEED, 3)));
-        f.helper(Helper::MapHash {
-            key: e.key_vals(),
-            ops: mp.ops.clone(),
-        });
-        f.set(h);
-        f.get(t);
-        f.get(h);
-        for l in &key {
-            f.get(*l);
-        }
-        f.helper(Helper::MapFind {
-            entry: e.clone(),
-            ops: mp.ops.clone(),
-        });
-        f.set(probe);
-        // The table takes the key's and the value's counts as they stand.
-        f.get(t);
-        f.get(h);
-        f.get(probe);
-        for l in key.iter().chain(&val) {
-            f.get(*l);
-        }
-        f.helper(Helper::MapPut { entry: e.clone() });
-        f.set(t);
-    });
-    f.get(t);
-}
-
-/// The element of a `List[u8]`.
-fn byte_elem() -> Elem {
-    Elem {
-        size: 1,
-        leaves: vec![Leaf {
-            offset: 0,
-            val: Val::I32,
-            bytes: 1,
-            signed: false,
-        }],
-        counted: crate::rt::Counted::None,
-        parts: Vec::new(),
-        cyclic: false,
-        leaf: false,
-    }
-}
-
 /// Length-delimited full nominal identity, independent of dependency aliases.
 /// Role separates a default provider from a returned handle of the same trait.
 #[must_use]
@@ -3281,9 +2934,9 @@ fn package_value(
     use hd_host_abi::schema::Value;
     let (pool, env) = (input.pool, input.env);
     let s = layout::strip_newtype(pool, env, t);
-    // A sequence or a map crosses through its traits, as the builtin
-    // `List` and `Map` do (`module.boundary.sequence`,
-    // `module.boundary.map-traits`), before the private-field route.
+    // A sequence or a map crosses through its traits
+    // (`module.boundary.sequence`, `module.boundary.map-traits`), before
+    // the private-field route.
     let collected = &input.collected.boundary;
     if let Some(c) = collected.get(&t).or_else(|| collected.get(&s)) {
         if let Some(seq) = &c.seq {
@@ -3337,32 +2990,6 @@ fn package_value(
         }
         TyData::Adt(..) if let Some(inner) = pool.sole_arg(t, env.option()) => {
             Value::Option(Box::new(package_value(input, inner, path)?))
-        }
-        TyData::Adt(AdtId::Declared(def), args)
-            if env.std_kind(def) == hd_mono::layout::StdKind::List =>
-        {
-            let items = pool.list_items(args);
-            debug_assert_eq!(items.len(), 1, "ruled out: `List` has one element type");
-            let elem = items[0];
-            if pool.get(layout::strip_newtype(pool, env, elem)) == TyData::Prim(Prim::U8) {
-                Value::Bytes
-            } else {
-                Value::List(Box::new(package_value(input, elem, path)?))
-            }
-        }
-        TyData::Adt(AdtId::Declared(def), args)
-            if env.std_kind(def) == hd_mono::layout::StdKind::Map =>
-        {
-            let items = pool.list_items(args);
-            debug_assert_eq!(
-                items.len(),
-                2,
-                "ruled out: `Map` has a key and a value type"
-            );
-            Value::Map(
-                Box::new(package_value(input, items[0], path)?),
-                Box::new(package_value(input, items[1], path)?),
-            )
         }
         TyData::Adt(def, args) => {
             if def.get().is_none() {

@@ -2045,8 +2045,6 @@ fn kill(b: &Body, i: usize, watched: &[bool], writes: &dyn Fn(&Callee) -> bool) 
         | Tag::CopyStruct
         | Tag::NewVariant
         | Tag::NewTuple
-        | Tag::NewList
-        | Tag::NewMap
         | Tag::Closure
         | Tag::ItemRef
         | Tag::ProviderGet
@@ -2080,9 +2078,7 @@ fn kill(b: &Body, i: usize, watched: &[bool], writes: &dyn Fn(&Callee) -> bool) 
         },
         Tag::Intrinsic => match IntrinsicOp::from_u32(a) {
             Some(
-                IntrinsicOp::ListLen
-                | IntrinsicOp::MapLen
-                | IntrinsicOp::StrIndex
+                IntrinsicOp::StrIndex
                 | IntrinsicOp::StrConcat
                 | IntrinsicOp::StrEq
                 | IntrinsicOp::ParamOwned

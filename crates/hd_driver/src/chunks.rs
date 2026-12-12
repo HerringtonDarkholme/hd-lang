@@ -126,12 +126,7 @@ impl Program {
                 match t {
                     Target::Call(t)
                     | Target::CrossingNumber { call: t, .. }
-                    | Target::Default { call: t, .. }
-                    | Target::MapInline(t) => call(i, t, &mut pairs),
-                    Target::MapKey { hash, eq } => {
-                        call(i, hash, &mut pairs);
-                        call(i, eq, &mut pairs);
-                    }
+                    | Target::Default { call: t, .. } => call(i, t, &mut pairs),
                     Target::Closure(k) | Target::KnownClosure(k) => {
                         if let Some(&to) = index.get(k) {
                             pairs.push((i, to));

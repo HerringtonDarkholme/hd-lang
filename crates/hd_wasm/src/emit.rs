@@ -58,10 +58,7 @@ pub(crate) use excl::collect_loans;
 mod indirect;
 mod int_switch;
 pub(crate) use indirect::Params as IndirectParams;
-mod iter;
-pub(crate) mod list;
 mod loan;
-mod map;
 mod match_value;
 mod ordering;
 mod promote;
@@ -73,7 +70,7 @@ pub(crate) mod susp;
 pub(crate) mod susp_spill;
 mod switch;
 mod text;
-mod value;
+pub(crate) mod value;
 mod vector;
 
 /// Read a fact guaranteed by the named checked/collected producer.
@@ -1208,16 +1205,6 @@ struct Lazy {
     ref_ty: Ty,
 }
 
-#[derive(Clone, Copy)]
-struct MapProbe {
-    hash: u32,
-    entry: u32,
-    /// The reserved hash-result slot immediately after its lookup call.
-    /// Emission only appends; the nonzero slot stores both patch locations
-    /// in one word, with no separate Option discriminant.
-    lookup: Option<std::num::NonZeroUsize>,
-}
-
 #[derive(Clone)]
 pub struct FrameRefs {
     local: LocalId,
@@ -1302,13 +1289,6 @@ struct Em<'i, 'a, 'm> {
     /// Per owned argument value: whether a callback has taken its native
     /// components, leaving only the lent thin-reference counts to release.
     input_transferred: HashMap<u32, (u32, Carried)>,
-    /// A map read's hash and entry locals, for a following store that the
-    /// TIR proves reaches the same map and key without an intervening change.
-    map_probes: HashMap<u32, MapProbe>,
-    /// A direct map-probe result and the table whose count its interior
-    /// reference owns. The direct drop can release the known table without
-    /// resolving the interior address through the page table.
-    map_probe_refs: HashMap<u32, (u32, bool)>,
     /// The short-loan origins (`emit/loan.rs`).
     short_origins: hd_base::HashSet<u32>,
     /// The `IsUnique`s a shared element reference's short loan
@@ -1521,22 +1501,6 @@ struct Em<'i, 'a, 'm> {
     /// value in the block with their positions, in order: indexed with one
     /// pass over a block when first asked ([`Em::own_drop_rest`]).
     taken: HashMap<u32, HashMap<u32, Vec<TakenPart>>>,
-    /// The hoisted `IsUnique`s met before the loop that follows them
-    /// (`docs/compiler/tir-v2.md`, "Hoisting"), which run at that loop
-    /// under its entry test ([`Em::hoisted_uniques`]).
-    hoisted: Vec<u32>,
-    /// Deferred uniqueness flags, keyed by the pass's canonical place.
-    deferred_uniques: HashMap<u32, (u32, bool)>,
-    /// Carried uniqueness flags (`unique_word::CARRIED`), keyed by place
-    /// word: set when a check of that word ran since the last hoisted
-    /// one's guard. `None` until a hoisted check asks which words a
-    /// carried check names ([`Em::carried_flag`]).
-    carried: Option<HashMap<u32, Option<u32>>>,
-    /// The `Read` right after a plain `IsUnique` of its place, and the
-    /// local holding the buffer the check left ([`Em::own_unique`]).
-    walked: Option<(u32, u32)>,
-    /// The next element store and its already resolved collection header.
-    walked_store: Option<(u32, usize, u32)>,
     /// Each instruction whose borrow check walked its place up to a step
     /// and loaded the pointer there, with the local holding it: the
     /// access's own walk, here or where a read is emitted at its use,
@@ -1650,8 +1614,6 @@ impl<'i, 'a, 'm> Em<'i, 'a, 'm> {
             f,
             vals: HashMap::default(),
             input_transferred: HashMap::default(),
-            map_probes: HashMap::default(),
-            map_probe_refs: HashMap::default(),
             short_origins: hd_base::HashSet::default(),
             short_skips: hd_base::HashSet::default(),
             short_holders: hd_base::HashSet::default(),
@@ -1729,11 +1691,6 @@ impl<'i, 'a, 'm> Em<'i, 'a, 'm> {
             captured: std::sync::Arc::clone(&facts.captured),
             topo: std::sync::Arc::clone(&facts.topo),
             taken: HashMap::default(),
-            hoisted: Vec::new(),
-            deferred_uniques: HashMap::default(),
-            carried: None,
-            walked: None,
-            walked_store: None,
             walked_access: HashMap::default(),
             lent_read: None,
             driven: HashMap::default(),
@@ -2502,9 +2459,6 @@ impl Em<'_, '_, '_> {
         tail: u32,
         labelled: bool,
     ) -> StageResult<()> {
-        if !self.hoisted.is_empty() {
-            self.hoisted_uniques(None)?;
-        }
         if tail != NONE
             && let Some(d) = dest
         {
@@ -2561,22 +2515,12 @@ impl Em<'_, '_, '_> {
     /// Emits instruction `i`; the operands whose counts it took are zeroed
     /// once it has read them ([`Em::take`]).
     fn inst(&mut self, i: u32) -> StageResult<()> {
-        let state = self.begin_inst(i)?;
-        let r = match self.walked.take() {
-            Some((x, h)) if x == i => self.read_walked(i, h),
-            _ => self.inst_body(i),
-        };
+        let state = self.begin_inst(i);
+        let r = self.inst_body(i);
         self.end_inst(i, state, r)
     }
 
-    fn begin_inst(&mut self, i: u32) -> StageResult<control::InstState> {
-        // A hoisted `IsUnique` waits for its loop; anything else first
-        // runs any that wait, unguarded (a body a default argument's
-        // specialization folded may have lost the loop's test).
-        if !self.hoisted.is_empty() && !matches!(self.b.tags[i as usize], Tag::Loop | Tag::IsUnique)
-        {
-            self.hoisted_uniques(None)?;
-        }
+    fn begin_inst(&mut self, i: u32) -> control::InstState {
         // An instruction with a source position anchors the calls it
         // writes, for a panic's frames (`crates/hd_wasm/DESIGN.md` §15.9);
         // the enclosing anchor holds again after it.
@@ -2610,11 +2554,11 @@ impl Em<'_, '_, '_> {
                 .or_else(|| hd_tir::own::reason(self.b, i as usize))
                 .or_else(|| glue_site(self.b.tags[i as usize]));
         }
-        Ok(control::InstState {
+        control::InstState {
             at: outer,
             origin_at: origin_outer,
             reason: was,
-        })
+        }
     }
 
     fn end_inst(
@@ -2758,14 +2702,15 @@ impl Em<'_, '_, '_> {
                 self.own_loan_end(i);
             }
             Tag::Drop => {
-                if !self.provider_transferred_drop(i) && !self.drop_map_probe_ref(i) {
+                if !self.provider_transferred_drop(i) {
                     self.own_drop(i)?;
                 }
             }
             Tag::FlagSet | Tag::FlagClear => self.flag_statement(i)?,
             Tag::Box => self.box_statement(i)?,
-            Tag::IsUnique if self.short_skips.contains(&i) => {}
-            Tag::IsUnique => self.own_unique(i)?,
+            // No collection shares a buffer: `List` and `Map` are std
+            // structs, so no ownership pass places a check.
+            Tag::IsUnique => {}
             // Places (`emit/refs.rs`).
             Tag::Ref => self.place_ref(i)?,
             Tag::Read => self.place_read(i)?,
@@ -2887,7 +2832,6 @@ impl Em<'_, '_, '_> {
             Tag::If => self.control(control::Task::If(i))?,
             Tag::Loop => {
                 self.slot(i)?;
-                let guarded = self.hoisted_uniques(Some(i))?;
                 self.open(Ctl::Brk(i));
                 self.f.op(Instruction::Loop(BlockType::Empty));
                 self.ctl.push(Ctl::Cont(i));
@@ -2897,9 +2841,6 @@ impl Em<'_, '_, '_> {
                 self.f.op(Instruction::Br(0));
                 self.close();
                 self.close();
-                if guarded {
-                    self.close();
-                }
             }
             Tag::Break | Tag::Continue => {
                 // A `Label` operand is one of the body's labels.
@@ -3020,10 +2961,6 @@ impl Em<'_, '_, '_> {
                 assert!(op.is_some());
                 let args = self.rec(bw);
                 match op.as_slice()[0] {
-                    IntrinsicOp::ListLen => self.list_len(i, args[0])?,
-                    IntrinsicOp::ListPush => self.list_push(&args, IntrinsicOp::has_room(a))?,
-                    IntrinsicOp::ListReserve => self.list_reserve(&args)?,
-                    IntrinsicOp::ListFill => self.list_fill(i, &args)?,
                     IntrinsicOp::StrConcat => self.concat(i, &args)?,
                     IntrinsicOp::StrIndex => {
                         self.str_at(i, args[0], args[1], !IntrinsicOp::in_range(a))?;
@@ -3035,16 +2972,6 @@ impl Em<'_, '_, '_> {
                             self.f.helper(Helper::StrEq);
                             self.store(i)?;
                         }
-                    }
-                    IntrinsicOp::MapLen => self.map_len(i, args[0])?,
-                    op @ (IntrinsicOp::MapGet
-                    | IntrinsicOp::MapSet
-                    | IntrinsicOp::MapRemove
-                    | IntrinsicOp::MapEntry) => self.map_op(i, op, &args)?,
-                    IntrinsicOp::MapSlots => self.map_slots(i, args[0])?,
-                    IntrinsicOp::MapSlotNext => self.map_slot_next(i, &args)?,
-                    IntrinsicOp::MapSlotEntry | IntrinsicOp::MapSlotEntryMut => {
-                        self.map_slot_entry(i, args[0], args[1])?;
                     }
                     // A constant where it is used ([`Em::param_owned`]).
                     // Read where it is used ([`Em::push`]).
@@ -3090,8 +3017,6 @@ impl Em<'_, '_, '_> {
                 self.new_in_locals(i, &members, &tys)?;
             }
             Tag::Is => self.is(i, a, bw)?,
-            Tag::NewList => self.new_list(i, a, bw)?,
-            Tag::NewMap => self.new_map(i, bw)?,
             Tag::Closure => self.closure(i)?,
             Tag::ItemRef => {
                 let Some(Target::Closure(key)) = self.calls.get(&i).cloned() else {
@@ -3574,7 +3499,6 @@ impl Em<'_, '_, '_> {
         let args = self.b.call_args(i as usize).to_vec();
         let target = self.calls.get(&i).cloned();
         match target {
-            Some(Target::MapKey { .. } | Target::MapInline(_)) => self.map_probe(i, &args),
             Some(Target::CrossingNumber { call, number }) => {
                 self.call_instance(i, &call, &args, Some(number))
             }
@@ -3588,9 +3512,6 @@ impl Em<'_, '_, '_> {
                     ) =>
                 {
                     self.downcast(i, ct.args, args[0], key == "downcast_ref_proven")
-                }
-                TargetKind::Intrinsic(key) if key == "crossing_unbuffer" => {
-                    self.crossing_unbuffer(ct.args, &args)
                 }
                 TargetKind::Intrinsic(key) if matches!(key.as_str(), "ptr_ref" | "ptr_mut") => {
                     self.ptr_ref(i, &args)
@@ -4394,7 +4315,11 @@ impl Em<'_, '_, '_> {
                 self.f.op(Instruction::End);
                 Ok(())
             }
-            "map_hash_seed" => self.hash_seed(i),
+            // std's per-map seed: the next of the run's sequence.
+            "map_hash_seed" => {
+                self.f.helper(Helper::MapSeed);
+                self.store(i)
+            }
             "path_is_windows" => {
                 self.f.helper(Helper::PathIsWindows);
                 self.store(i)
@@ -4424,49 +4349,6 @@ impl Em<'_, '_, '_> {
                 self.f.call(out);
                 Ok(())
             }
-            // std's list changes through a reference (`emit/list.rs`).
-            "list_truncate" | "list_extend" | "list_room" => self.list_ref_change(key, args),
-            "list_capacity" => {
-                self.comp(args[0], 0)?;
-                self.f.op(I::I32Load(mem(HEAP, 0, 2)));
-                self.f.op(I::I32Load(mem(HEAP, 0, 2)));
-                self.store(i)
-            }
-            "map_capacity" => {
-                self.comp(args[0], 0)?;
-                self.f.op(I::I32Load(mem(HEAP, 0, 2)));
-                let table = self.f.local(Val::I32);
-                self.f.set(table);
-                // Tombstones occupy dense entry slots until a rehash. As in
-                // hashbrown, capacity is len plus the available growth room.
-                self.f.get(table);
-                self.f.op(I::I32Load(mem(HEAP, crate::map::LIVE, 2)));
-                self.f.get(table);
-                self.f.op(I::I32Load(mem(HEAP, crate::map::CAP, 2)));
-                self.f.op(I::I32Add);
-                self.f.get(table);
-                self.f.op(I::I32Load(mem(HEAP, crate::map::USED, 2)));
-                self.f.op(I::I32Sub);
-                self.store(i)
-            }
-            "map_rehash" => {
-                let at = self.f.local(Val::I32);
-                self.comp(args[0], 0)?;
-                self.f.set(at);
-                let mt = self.cx().reference(self.ty_of(args[0])).map(|(t, _)| t);
-                // ruled out: the intrinsic signature requires a reference.
-                let mt = required(mt, "map_rehash has a reference receiver");
-                let (_, _, entry) = self.entry(mt)?;
-                self.f.get(at);
-                self.f.get(at);
-                self.f.op(I::I32Load(mem(HEAP, 0, 2)));
-                self.push(args[1])?;
-                self.f.helper(Helper::MapRehash { entry });
-                self.f.op(I::I32Store(mem(HEAP, 0, 2)));
-                Ok(())
-            }
-            // std's map cursor step closure (`emit/iter.rs`).
-            "map_steps" => self.map_iter(i, args[0]),
             "bytes_len" => {
                 self.comp(args[0], 1)?;
                 self.store(i)
@@ -4716,37 +4598,6 @@ impl Em<'_, '_, '_> {
         }
         self.f.op(op);
         self.store(i)
-    }
-
-    /// The existing generated uniqueness walk supplies this operation at
-    /// each list/map leaf, after its temporary releases. Cycle analysis and
-    /// thread reachability are currently link facts; moving this decision
-    /// into TIR awaits sharing that analysis with the TIR generator.
-    fn crossing_unbuffer(&mut self, targs: TyList, args: &[u32]) -> StageResult<()> {
-        if !self.m.threads {
-            return Ok(());
-        }
-        // ruled out: the resolver validates this private intrinsic's one
-        // type argument and one reference argument.
-        let ty = self.pool().list_items(targs)[0];
-        let hd_types::TyData::Adt(AdtId::Declared(def), parts) = self.pool().get(ty) else {
-            return Ok(());
-        };
-        if !matches!(
-            self.env().std_kind(def),
-            hd_mono::layout::StdKind::List | hd_mono::layout::StdKind::Map
-        ) || !crate::cycle::holding(self.pool(), self.env(), self.pool().list_items(parts))
-        {
-            return Ok(());
-        }
-        // Cost: the existing cached type analysis and one indexed removal,
-        // with no additional value traversal or candidate scan.
-        self.comp(args[0], 0)?;
-        self.f.op(I::I32Load(mem(HEAP, 0, 2)));
-        self.f.call(Sym::Inst(self.m.runtime.block_of));
-        self.f.call(Sym::Inst(self.m.runtime.cycle.unregister));
-        self.f.op(I::Drop);
-        Ok(())
     }
 
     /// `std.rt.memory`'s typed intrinsics on the heap (`module.rt.ptr.*`).

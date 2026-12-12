@@ -223,7 +223,7 @@ impl Ck<'_, '_> {
         // `fn.ref.bound`: the base names a value. A `&self` or `&mut self`
         // method takes the address of a place now (`fn.ref.bound.address`).
         let base = self.bound_name(base)?;
-        let (recv, rt) = match self.auto_address(base, &name, false)? {
+        let (recv, rt) = match self.auto_address(base, &name)? {
             Receiver::Addressed(recv, rt) => {
                 self.bound_receiver_kept(recv, base, n);
                 return self.bound_ref(recv, rt, &name, method_targs, want, n);

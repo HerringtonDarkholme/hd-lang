@@ -391,8 +391,6 @@ fn closure_spec(
             | Tag::CopyStruct
             | Tag::NewVariant
             | Tag::NewTuple
-            | Tag::NewList
-            | Tag::NewMap
             | Tag::RefDyn
             | Tag::RefIdentity
             | Tag::Read

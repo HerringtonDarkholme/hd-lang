@@ -516,12 +516,7 @@ fn target_names(
     match target {
         Target::Call(ct)
         | Target::CrossingNumber { call: ct, .. }
-        | Target::Default { call: ct, .. }
-        | Target::MapInline(ct) => call_target_names(pool, ct, defs, tys),
-        Target::MapKey { hash, eq } => {
-            call_target_names(pool, hash, defs, tys);
-            call_target_names(pool, eq, defs, tys);
-        }
+        | Target::Default { call: ct, .. } => call_target_names(pool, ct, defs, tys),
         Target::ConstDefault(_)
         | Target::VTable(_)
         | Target::Dyn
@@ -576,15 +571,6 @@ fn target_hash(
         Target::KnownClosure(k) => {
             h.u8(7);
             h.hash(*k);
-        }
-        Target::MapKey { hash, eq } => {
-            h.u8(8);
-            call_target_hash(h, hash, canon, env);
-            call_target_hash(h, eq, canon, env);
-        }
-        Target::MapInline(ct) => {
-            h.u8(9);
-            call_target_hash(h, ct, canon, env);
         }
         Target::Dead => h.u8(10),
     }

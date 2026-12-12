@@ -21,7 +21,7 @@ use crate::body::{Ck, ExpectPosition, OpenSub};
 /// with whether its element may fill it (`Comprehension::fills`).
 type LoopEnds = (
     Option<(hd_base::NodeIdx, Ty)>,
-    Option<((hd_base::LocalId, Ty), bool)>,
+    Option<crate::literal_builder::Builder>,
 );
 
 /// What the base of a `**` is (`expr.power.*`).
@@ -38,11 +38,6 @@ enum PowerBase {
 /// What a built-in index reads ([`Ck::index_kind`]).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Indexed {
-    /// A list's element: a place of the list's buffer, `[%xs [%i]]`.
-    List,
-    /// A map's value: a place of its entry, `[%m [%e]]` at the number
-    /// `MapEntry` finds.
-    Map,
     /// A string's byte: `StrIndex`.
     Str,
 }
@@ -3078,14 +3073,7 @@ impl Ck<'_, '_> {
         if t == Ty::STRING {
             return Some((Indexed::Str, Ty::prim(Prim::Usize), Ty::prim(Prim::U8)));
         }
-        let (def, types) = pool.adt(t)?;
-        let argv = pool.list_items(types);
-        let known = self.cx.names.known;
-        match def {
-            d if d == known.list => Some((Indexed::List, Ty::prim(Prim::Usize), *argv.first()?)),
-            d if d == known.map => Some((Indexed::Map, *argv.first()?, *argv.get(1)?)),
-            _ => None,
-        }
+        None
     }
 
     /// The read of built-in index `get` of `base` at the key `key`, of
@@ -3100,10 +3088,6 @@ impl Ck<'_, '_> {
         at: hd_base::NodeIdx,
     ) -> Ref {
         let op = match get {
-            Indexed::List | Indexed::Map => {
-                let index = self.elem_index(base, key, self.b.ty_of(base), at);
-                return self.b.element(base, index, vt, at);
-            }
             Indexed::Str => IntrinsicOp::StrIndex,
         };
         let rec = self.b.refs_record(&[base, key]);
@@ -3126,7 +3110,7 @@ impl Ck<'_, '_> {
             let builtin = self.index_kind(vt);
             let traited = match builtin {
                 None => true,
-                Some((get, _, _)) => get != Indexed::Map && key.kind() == SyntaxKind::RangeExpr,
+                Some(_) => key.kind() == SyntaxKind::RangeExpr,
             };
             if traited {
                 let (br, bt) = self.index_place_receiver(base)?;
@@ -3159,7 +3143,7 @@ impl Ck<'_, '_> {
         // Built-in element reads use their direct operation. A range has
         // no fitting Index implementation (`expr.index.range.unavailable`).
         if let Some((get, bkt, vt)) = builtin
-            && !(get != Indexed::Map && self.is_range_ty(kt))
+            && !self.is_range_ty(kt)
         {
             let kr = self.index_key((kr, kt), key, bkt);
             return Ok((self.index_read(get, (br, kr), vt, n.index()), vt));
@@ -3214,19 +3198,10 @@ impl Ck<'_, '_> {
         self.trait_call_args(index, method, br, bt, &[(kr, kt, key)], n)
     }
 
-    /// Whether a known place's indexing needs the trait's returned
-    /// reference, rather than the built-in list/map element place.
+    /// Whether indexing `base` borrows a known place: its element is the
+    /// place the trait's returned reference names.
     pub(crate) fn trait_index_base(&mut self, base: NodeRef<'_>) -> StageResult<bool> {
-        let Some(mut t) = self.indexed_place_ty(base)? else {
-            return Ok(false);
-        };
-        while let Some((inner, _)) = self.ref_of(t) {
-            t = inner;
-        }
-        Ok(!matches!(
-            self.index_kind(t),
-            Some((Indexed::List | Indexed::Map, ..))
-        ))
+        Ok(self.indexed_place_ty(base)?.is_some())
     }
 
     /// A trait-indexed element, borrowing the receiver instead of copying
@@ -3317,8 +3292,8 @@ impl Ck<'_, '_> {
         key: NodeRef<'_>,
         builtin: Option<(Indexed, Ty, Ty)>,
     ) -> StageResult<(Ref, Ty)> {
-        let want = builtin.map(|(get, kt, _)| {
-            if key.kind() == SyntaxKind::RangeExpr && get != Indexed::Map {
+        let want = builtin.map(|(_, kt, _)| {
+            if key.kind() == SyntaxKind::RangeExpr {
                 let known = self.cx.names.known;
                 self.pool().intern_ty(&TyData::Adt(
                     AdtId::Declared(known.range),
@@ -3473,7 +3448,7 @@ impl Ck<'_, '_> {
             (Some((r, _, _)), None) => Some(*r),
             (None, _) => None,
         };
-        let r = self.rest_tuple_value(tt, &refs, tail, n);
+        let r = self.rest_tuple_value(tt, &refs, tail, n)?;
         Ok((r, tt))
     }
 
@@ -3512,10 +3487,10 @@ impl Ck<'_, '_> {
         items: &[Ref],
         tail: Option<Ref>,
         at: NodeRef<'_>,
-    ) -> Ref {
+    ) -> StageResult<Ref> {
         let pool = self.pool();
         let Some((elems, Some(list_ty))) = pool.product_parts(tt) else {
-            return Ref(NONE);
+            return Ok(Ref(NONE));
         };
         let fixed = elems.len();
         if items.len() < fixed || (tail.is_some() && items.len() != fixed) {
@@ -3526,294 +3501,57 @@ impl Ck<'_, '_> {
                 items.len()
             );
             self.err(Code::TypeMismatch, at, &msg);
-            return Ref(NONE);
+            return Ok(Ref(NONE));
         }
-        let rest = tail.unwrap_or_else(|| {
-            let rec = self.b.refs_record(&items[fixed..]);
-            self.b.emit(Tag::NewList, NONE, rec, list_ty, at.index())
-        });
+        let rest = match tail {
+            Some(t) => t,
+            None => self.list_of(&items[fixed..], list_ty, at)?,
+        };
         let rec = self.b.refs_record(&items[..fixed]);
-        self.b.emit(Tag::NewTuple, rest.0, rec, tt, at.index())
+        Ok(self.b.emit(Tag::NewTuple, rest.0, rec, tt, at.index()))
     }
 
+    /// `[items]` (`expr.list.builder`): built through `FromListLiteral`.
     fn list_expr(
         &mut self,
         n: NodeRef<'_>,
         kids: &[NodeRef<'_>],
         want: Option<Ty>,
     ) -> StageResult<(Ref, Ty)> {
-        let pool = self.pool();
         let trait_ = self.cx.names.known.from_list_literal;
-        if let Some(c) = self.literal_target(trait_, want)? {
-            return self.build_literal(n, kids, (trait_, false), c);
-        }
-        let list = self.cx.names.known.list;
-        let elem = match self
-            .literal_want(want)
-            .map(|w| self.infer.shallow(pool, w))
-            .map(|w| pool.get(w))
-        {
-            Some(TyData::Adt(AdtId::Declared(def), args)) if def == list => {
-                pool.list_items(args).first().copied()
-            }
-            _ => None,
-        };
-        let inferred = elem.is_none();
-        let mut pending = None;
-        let result = self.join_site(elem, |this, elem| {
-            this.row_argument_vars(list, &[elem], n);
-            let mut refs = Vec::new();
-            let mut spreads = Vec::new();
-            for (k, e) in kids.iter().enumerate() {
-                if e.kind() == SyntaxKind::SpreadExpr {
-                    let [operand] = e.parts();
-                    let list_ty =
-                        pool.intern_ty(&TyData::Adt(AdtId::Declared(list), pool.list(&[elem])));
-                    let (r, t) = this.expr(operand, Some(list_ty))?;
-                    // `expr.list.spread.type`: the operand is a list.
-                    let Some(item) = this.list_item(this.infer.resolve(pool, t)) else {
-                        let t = this.resolved(t);
-                        if t == Ty::NEVER {
-                            return Ok((Ref(NONE), Ty::NEVER));
-                        }
-                        if t != Ty::POISON {
-                            let msg = format!("in spread: expected a list, found {}", this.show(t));
-                            this.err(Code::TypeMismatch, operand, &msg);
-                        }
-                        return Ok((Ref(NONE), Ty::POISON));
-                    };
-                    // `expr.list.spread.expected`, `expr.list.spread.inferred`.
-                    // Each element converts; a conversion with no run-time
-                    // meaning leaves the list as it is.
-                    if this.joins.is_site(elem) {
-                        this.join_spread(item, elem, operand, "list spread");
-                    } else {
-                        let cp = this.b.checkpoint();
-                        let before = this.diags.len();
-                        let c = this.coerce(
-                            r,
-                            item,
-                            elem,
-                            operand,
-                            "list spread",
-                            ExpectPosition::General,
-                        );
-                        if c != r {
-                            let body = this.b.body_mut();
-                            let kind = c
-                                .as_inst()
-                                .filter(|i| body.tags[i.0 as usize] == Tag::Coerce)
-                                .and_then(|i| {
-                                    body.record(body.data[i.0 as usize][1]).first().copied()
-                                });
-                            let static_kinds =
-                                [Coercion::Weaken, Coercion::Variance, Coercion::RowSubsume];
-                            this.b.rollback(cp);
-                            // A conversion with run-time meaning converts
-                            // each element as a written one would
-                            // (`expr.list.spread.convert`): the spread
-                            // inserts a converted copy. One that failed
-                            // was reported.
-                            if this.diags.len() == before
-                                && !kind
-                                    .is_some_and(|k| static_kinds.iter().any(|s| *s as u32 == k))
-                            {
-                                let copy = this.convert_spread((r, t), (item, elem), operand);
-                                // `[xs...]` alone is the copy itself.
-                                if kids.len() == 1 {
-                                    let t = this.b.ty_of(copy);
-                                    return Ok((copy, t));
-                                }
-                                spreads.push(u32::try_from(k).unwrap_or(0));
-                                refs.push(copy);
-                                continue;
-                            }
-                        }
-                    }
-                    spreads.push(u32::try_from(k).unwrap_or(0));
-                    refs.push(r);
-                    continue;
-                }
-                let (r, t) = this.stored_expr(*e, Some(elem), "in this list")?;
-                refs.push(this.coerce(r, t, elem, *e, "list element", ExpectPosition::General));
-            }
-            // An expected element type was checked where it is written.
-            if inferred {
-                this.check_collection_item(elem, n)?;
-            }
-            let t = pool.intern_ty(&TyData::Adt(AdtId::Declared(list), pool.list(&[elem])));
-            if inferred {
-                // The join closes before assembly, so every spread converts
-                // to the final element type, even one widened by a later value.
-                // Each operand was evaluated once to its captured list value.
-                pending = Some((refs, spreads, elem));
-                return Ok((Ref(NONE), t));
-            }
-            let rec = this.b.refs_record(&refs);
-            let marks = if spreads.is_empty() {
-                NONE
-            } else {
-                this.b.words_record(&spreads)
-            };
-            Ok((this.b.emit(Tag::NewList, marks, rec, t, n.index()), t))
-        })?;
-        let Some((mut refs, spreads, elem)) = pending else {
-            return Ok(result);
-        };
-        let target = self.infer.resolve(pool, elem);
-        for &index in &spreads {
-            let index = index as usize;
-            let r = refs[index];
-            let t = self.b.ty_of(r);
-            let Some(item) = self.list_item(self.infer.resolve(pool, t)) else {
-                continue;
-            };
-            // Optional injection is the join's representation-changing
-            // conversion. Static variance conversions keep the list as is.
-            if self.option_layers(self.resolved(item)) < self.option_layers(target) {
-                let [operand] = kids[index].parts();
-                refs[index] = self.convert_spread((r, t), (item, target), operand);
-            }
-        }
-        let rec = self.b.refs_record(&refs);
-        let marks = if spreads.is_empty() {
-            NONE
-        } else {
-            self.b.words_record(&spreads)
-        };
-        let t = result.1;
-        Ok((self.b.emit(Tag::NewList, marks, rec, t, n.index()), t))
+        self.literal_expr(n, kids, (trait_, false), want)
     }
 
-    /// The elements of the list `r` (`List[item]`, or a reference to
-    /// one) converted to `elem`, as a new list for a spread to insert
-    /// (`expr.list.spread.convert`): one counted loop, the element type's
-    /// coercion per element, into a list reserved to the source's length.
-    fn convert_spread(
-        &mut self,
-        (r, t): (Ref, Ty),
-        (item, elem): (Ty, Ty),
-        operand: NodeRef<'_>,
-    ) -> Ref {
-        use hd_tir::ir::local_flags::ASSIGNED;
-        let pool = self.pool();
-        let at = operand.index();
-        let us = Ty::prim(Prim::Usize);
-        let list = self.cx.names.known.list;
-        let list_t = pool.intern_ty(&TyData::Adt(AdtId::Declared(list), pool.list(&[elem])));
-        let acc_t = list_t;
-        let sym = |me: &Self, s: &str| me.cx.names.syms.intern(s);
-        let src_l = self.b.local(t, sym(self, "$coll"), ASSIGNED, at);
-        self.set_local(src_l, r, at);
-        let source = |me: &mut Self| {
-            let v = me.b.get(src_l, t, at);
-            if me.ref_of(t).is_some() {
-                me.emit_deref(v, t, at).0
-            } else {
-                v
-            }
-        };
-        let intr = |me: &mut Self, op: IntrinsicOp, args: &[Ref], ty: Ty| {
-            let rec = me.b.refs_record(args);
-            me.b.emit(Tag::Intrinsic, op as u32, rec, ty, at)
-        };
-        let len_l = self.b.local(us, sym(self, "$len"), ASSIGNED, at);
-        let pos_l = self.b.local(us, sym(self, "$pos"), ASSIGNED, at);
-        let out_l = self.b.local(acc_t, sym(self, "$acc"), ASSIGNED, at);
-        let c = source(self);
-        let n = intr(self, IntrinsicOp::ListLen, &[c], us);
-        self.set_local(len_l, n, at);
-        let empty = self.b.refs_record(&[]);
-        let fresh = self.b.emit(Tag::NewList, NONE, empty, acc_t, at);
-        self.set_local(out_l, fresh, at);
-        let count = self.b.get(len_l, us, at);
-        self.reserve_room((out_l, acc_t), count, at);
-        let zero = self.b.const_value(us, 0);
-        self.set_local(pos_l, zero, at);
-        let lp = self.b.open_loop();
-        let lb = self.b.open_block();
-        let (p, d) = (self.b.get(pos_l, us, at), self.b.get(len_l, us, at));
-        let go = self.b.prim(PrimOp::Lt as u32, &[p, d], Ty::BOOL, at);
-        // The round: read, advance, convert and push.
-        let tb = self.b.open_block();
-        let (c, p) = (source(self), self.b.get(pos_l, us, at));
-        let x = self.b.element(c, p, item, at);
-        self.step_pos(pos_l, p, at);
-        let x = self.coerce(
-            x,
-            item,
-            elem,
-            operand,
-            "list spread",
-            ExpectPosition::General,
-        );
-        let acc = self.b.get(out_l, acc_t, at);
-        intr(self, IntrinsicOp::ListPush, &[acc, x], Ty::VOID);
-        let then = self.b.close_block(tb, None, Ty::VOID, at);
-        let eb = self.b.open_block();
-        self.b.emit(Tag::Break, lp.0.raw(), NONE, Ty::NEVER, at);
-        let els = self.b.close_block(eb, None, Ty::VOID, at);
-        let rec = self.b.refs_record(&[then, els]);
-        self.b.emit(Tag::If, go.0, rec, Ty::VOID, at);
-        let lbody = self.b.close_block(lb, None, Ty::VOID, at);
-        self.b.close_loop(lp, lbody, Ty::VOID, at);
-        let v = self.b.get(out_l, acc_t, at);
-        self.retype(v, list_t, at)
-    }
-
+    /// `{entries}` (`expr.map.builder`): built through `FromMapLiteral`.
     fn map_expr(
         &mut self,
         n: NodeRef<'_>,
         kids: &[NodeRef<'_>],
         want: Option<Ty>,
     ) -> StageResult<(Ref, Ty)> {
-        let pool = self.pool();
         let trait_ = self.cx.names.known.from_map_literal;
+        self.literal_expr(n, kids, (trait_, true), want)
+    }
+
+    /// A list or map literal built as the type [`Self::literal_target`]
+    /// picks; a poison value when std declares no default to build.
+    fn literal_expr(
+        &mut self,
+        n: NodeRef<'_>,
+        kids: &[NodeRef<'_>],
+        (trait_, map): (hd_base::DefId, bool),
+        want: Option<Ty>,
+    ) -> StageResult<(Ref, Ty)> {
         if let Some(c) = self.literal_target(trait_, want)? {
-            return self.build_literal(n, kids, (trait_, true), c);
+            self.build_literal(n, kids, (trait_, map), c)
+        } else {
+            self.err(
+                Code::TypeMismatch,
+                n,
+                "std declares no type for this literal to build",
+            );
+            Ok(self.poison_value(n))
         }
-        let map = self.cx.names.known.map;
-        let (kw, vw) = match self
-            .literal_want(want)
-            .map(|w| self.infer.shallow(pool, w))
-            .map(|w| pool.get(w))
-        {
-            Some(TyData::Adt(AdtId::Declared(def), args)) if def == map => {
-                let a = pool.list_items(args);
-                (Some(a[0]), Some(a[1]))
-            }
-            _ => (None, None),
-        };
-        // `types.lct.sites`: the keys join, and so do the values.
-        self.join_site(kw, |this, k| {
-            this.join_site(vw, |this, v| {
-                this.row_argument_vars(map, &[k, v], n);
-                let mut refs = Vec::new();
-                for e in kids {
-                    let [ke, ve] = e.parts();
-                    let (kr, kt) = this.stored_expr(ke, Some(k), "as this map key")?;
-                    refs.push(this.coerce(kr, kt, k, ke, "map key", ExpectPosition::General));
-                    let (vr, vt) = this.stored_expr(ve, Some(v), "as this map value")?;
-                    refs.push(this.coerce(vr, vt, v, ve, "map value", ExpectPosition::General));
-                }
-                // A key type an expected map type did not fix meets the key
-                // bound here (types.map-key.declared-bound). The key of an
-                // empty `{}` is not known yet, so its bound waits for the
-                // end of the body, as `m[1.5] = 1` decides it.
-                if kw.is_none() {
-                    this.check_map_key(k, n)?;
-                }
-                if kw.is_none() {
-                    this.check_collection_item(k, n)?;
-                }
-                if vw.is_none() {
-                    this.check_collection_item(v, n)?;
-                }
-                let t = pool.intern_ty(&TyData::Adt(AdtId::Declared(map), pool.list(&[k, v])));
-                let rec = this.b.refs_record(&refs);
-                Ok((this.b.emit(Tag::NewMap, NONE, rec, t, n.index()), t))
-            })
-        })
     }
 
     /// `unknown-field` for the field `fname` that the literal field `a` of
@@ -4405,14 +4143,6 @@ impl Ck<'_, '_> {
         Ok((self.b.close_loop(lp, lbody, ty, at), ty))
     }
 
-    /// Sets the `usize` local `pos` to `p + 1`.
-    pub(crate) fn step_pos(&mut self, pos: hd_base::LocalId, p: Ref, at: hd_base::NodeIdx) {
-        let us = Ty::prim(Prim::Usize);
-        let one = self.b.const_value(us, 1);
-        let next = self.b.prim(PrimOp::Add as u32, &[p, one], us, at);
-        self.set_local(pos, next, at);
-    }
-
     pub(crate) fn has_break(n: NodeRef<'_>) -> bool {
         n.children().any(|c| match c.kind() {
             SyntaxKind::BreakStmt => true,
@@ -4446,28 +4176,10 @@ impl Ck<'_, '_> {
         let pool = self.pool();
         let els = self.loop_else.take();
         let reserve = self.reserve_into.take();
-        // `for p in &xs` and `for p in &mut xs` over a list bind element
-        // references (`flow.for.ref`).
-        let refsrc = crate::elem_refs::strip_parens(src);
-        if refsrc.kind() == SyntaxKind::RefExpr
-            && let Some(done) = self.ref_loop(pat, refsrc, els, e, body)?
-        {
-            return Ok(done);
-        }
         // The source is evaluated once. A cursor value becomes the loop's
         // own writable copy; an explicit reference keeps sharing its target
         // (`flow.for.iterator.owned-binding`).
         let (sr, st) = self.expr(src, None)?;
-        // A named reference to a collection is a value source; the
-        // syntactic `&xs` element-reference loop was handled above.
-        let (sr, st) = if self
-            .ref_of(st)
-            .is_some_and(|(inner, _)| self.is_coll_ty(inner))
-        {
-            self.emit_deref(sr, st, src.index())
-        } else {
-            (sr, st)
-        };
         let st_r = self.infer.resolve(pool, st);
         let st_i = st_r;
         // A source whose type a waiting call or projection fixes, such as
@@ -4510,22 +4222,6 @@ impl Ck<'_, '_> {
             if self.numeric(et) && self.integer_like(et) {
                 return self.range_loop(pat, (sr, et), (els, reserve), e, body);
             }
-        }
-        if let TyData::Adt(AdtId::Declared(def), args) = pool.get(st_i)
-            && (def == self.cx.names.known.list || def == self.cx.names.known.map)
-        {
-            let items = pool.list_items(args);
-            let map = def == self.cx.names.known.map;
-            // A list has its one argument and a map its two (`ctor`).
-            let item = match items {
-                [k, v] => pool.product(
-                    pool.list(&[self.ref_ty(*k, false, false), self.ref_ty(*v, false, false)]),
-                    None,
-                ),
-                _ => items.first().copied().unwrap_or(Ty::POISON),
-            };
-            let reserve = reserve.filter(|_| !map);
-            return self.collection_loop(pat, (sr, st, item, map), (els, reserve), e, body);
         }
         let (referent, writable) = self.ref_of(st_i).unwrap_or((st_i, false));
         let mut direct = self.iterator_item(referent)?;
@@ -4738,89 +4434,6 @@ impl Ck<'_, '_> {
         }
     }
 
-    /// `ListReserve` of the list in local `acc`: room for `count` more
-    /// elements.
-    fn reserve_room(
-        &mut self,
-        (acc, at_ty): (hd_base::LocalId, Ty),
-        count: Ref,
-        at: hd_base::NodeIdx,
-    ) -> Ref {
-        let a = self.b.get(acc, at_ty, at);
-        let rec = self.b.refs_record(&[a, count]);
-        self.b.emit(
-            Tag::Intrinsic,
-            IntrinsicOp::ListReserve as u32,
-            rec,
-            Ty::VOID,
-            at,
-        )
-    }
-
-    /// A comprehension's loop as one fill when its element allows
-    /// ([`Self::fills`]): `count` rounds reserve room once, and the element,
-    /// computed once, is stored `count` times by `ListFill`, which stores
-    /// the length once. The round count goes in a local the element's
-    /// `ListFill` reads ([`Self::clauses`]). The pattern `pat` of item
-    /// type `et` is still declared, for its diagnostics; the element names
-    /// none of its locals, so nothing binds them.
-    ///
-    /// The syntax only proposes: the fill is a trial the element's own
-    /// instructions decide ([`Self::inert_since`]), since a data literal's
-    /// field defaults and a variant's parameter defaults run code the
-    /// syntax does not show. A trial that reports a diagnostic or whose
-    /// element runs code rolls back, `None`, and the caller writes the
-    /// loop, which checks the element as any loop body.
-    fn fill_rounds(
-        &mut self,
-        (pat, et): (NodeRef<'_>, Ty),
-        acc: (hd_base::LocalId, Ty),
-        count: Ref,
-        at: hd_base::NodeIdx,
-        body: &mut dyn FnMut(&mut Self) -> StageResult<()>,
-    ) -> StageResult<Option<(Ref, Ty)>> {
-        let trial = self.checkpoint();
-        let us = Ty::prim(Prim::Usize);
-        let sym = self.cx.names.syms.intern("$rounds");
-        let rounds = self.b.local(us, sym, hd_tir::ir::local_flags::ASSIGNED, at);
-        self.set_local(rounds, count, at);
-        let n = self.b.get(rounds, us, at);
-        let r = self.reserve_room(acc, n, at);
-        self.scopes.push(HashMap::default());
-        let declared = self.declare_pattern(pat, et, &mut Vec::new());
-        let element = self.b.body().len();
-        self.fill_count = Some(rounds);
-        let done = declared.and_then(|()| body(self));
-        self.fill_count = None;
-        self.scopes.pop();
-        if done.is_ok() && !self.reported_since(&trial) && self.inert_since(element) {
-            self.commit(trial);
-            return Ok(Some((r, Ty::VOID)));
-        }
-        self.rollback(trial);
-        done.map(|()| None)
-    }
-
-    /// Whether the instructions from `from` on, a fill's element and its
-    /// `ListFill`, only read, build values and coerce, so computing the
-    /// element once, or for no round, is the same as once a round: no
-    /// call (a field default's `DefaultCall` too), no operator, which may
-    /// trap (a negated literal is a constant), no element read, which
-    /// tests its index, no control flow.
-    fn inert_since(&self, from: usize) -> bool {
-        let b = self.b.body();
-        (from..b.len()).all(|i| match b.tags[i] {
-            Tag::Read => b.decode_place(b.data[i][0]).is_some_and(|p| {
-                !p.proj
-                    .iter()
-                    .any(|s| matches!(s, hd_tir::ir::Proj::Elem(_)))
-            }),
-            Tag::NewStruct | Tag::NewTuple | Tag::NewVariant | Tag::Coerce => true,
-            Tag::Intrinsic => IntrinsicOp::from_u32(b.data[i][0]) == Some(IntrinsicOp::ListFill),
-            _ => false,
-        })
-    }
-
     /// The number of rounds of a range loop over `cur..end` (`..=` when
     /// `incl` holds), as a `usize`, for an element type of at most 32
     /// bits: computed in `i64`, where no step overflows. A range of
@@ -4966,13 +4579,10 @@ impl Ck<'_, '_> {
         self.set_local(end_l, end, at);
         let inc = self.b.field(sr, 2, Ty::BOOL, at);
         self.set_local(inc_l, inc, at);
-        if let Some((acc, fill)) = reserve
+        if let Some(bd) = reserve
             && let Some(count) = self.range_count((sr, cur_l, end_l, inc_l), et, exclusive, at)
         {
-            if fill && let Some(done) = self.fill_rounds((pat, et), acc, count, at, body)? {
-                return Ok(done);
-            }
-            self.reserve_room(acc, count, at);
+            self.builder_reserve(&bd, count, e);
         }
         let lt = PrimOp::Lt as u32;
         let lp = self.b.open_loop();
@@ -5020,133 +4630,6 @@ impl Ck<'_, '_> {
         let next = self.b.prim(PrimOp::Add as u32, &[c, step], et, at);
         self.set_local(cur_l, next, at);
         body(self)?;
-        self.loop_tail((lp, lb, tb), go, loop_else, at)
-    }
-
-    /// The slot-entry operation for the fixed key/value pair a map loop yields.
-    pub(crate) fn map_loop_entry(&self, item_ty: Ty) -> StageResult<IntrinsicOp> {
-        let pool = self.pool();
-        let TyData::Adt(AdtId::Product { rest: false }, elems) = pool.get(item_ty) else {
-            return Err(invalid_map_loop_item());
-        };
-        let [_, value] = pool.list_items(elems) else {
-            return Err(invalid_map_loop_item());
-        };
-        Ok(if self.ref_of(*value).is_some_and(|(_, mutable)| mutable) {
-            IntrinsicOp::MapSlotEntryMut
-        } else {
-            IntrinsicOp::MapSlotEntry
-        })
-    }
-
-    /// A `for` over a built-in `List` or `Map` as a counted loop
-    /// (lowering-catalog "Loops"): no iterator value. The loop iterates a
-    /// snapshot of the collection as it was when the loop began
-    /// (`flow.for.snapshot`): `$coll` holds the source value, a copy of a
-    /// place's collection sharing its buffer, which a change to the place
-    /// during the loop copies first. Each round reads the next element or
-    /// live entry, advances, and binds it.
-    pub(crate) fn collection_loop(
-        &mut self,
-        pat: NodeRef<'_>,
-        (sr, st, item_ty, map): (Ref, Ty, Ty, bool),
-        (loop_else, reserve): LoopEnds,
-        e: NodeRef<'_>,
-        body: &mut dyn FnMut(&mut Self) -> StageResult<()>,
-    ) -> StageResult<(Ref, Ty)> {
-        use hd_tir::ir::local_flags::ASSIGNED;
-        let map_entry = if map {
-            Some(self.map_loop_entry(item_ty)?)
-        } else {
-            None
-        };
-        let result = loop_else.map(|(_, t)| t);
-        let at = e.index();
-        let us = Ty::prim(Prim::Usize);
-        let intr = |me: &mut Self, op: IntrinsicOp, args: &[Ref], t: Ty| {
-            let rec = me.b.refs_record(args);
-            me.b.emit(Tag::Intrinsic, op as u32, rec, t, at)
-        };
-        let sym = |me: &Self, s: &str| me.cx.names.syms.intern(s);
-        let (src_s, len_s, pos_s, end_s) = (
-            sym(self, "$coll"),
-            sym(self, "$len"),
-            sym(self, "$pos"),
-            sym(self, "$end"),
-        );
-        // An ordinary stored value: the ownership passes lend it when
-        // nothing in the loop can change the place, and move it at the
-        // place's last use.
-        let src_l = self.b.local(st, src_s, ASSIGNED, at);
-        self.set_local(src_l, sr, at);
-        let collection = |me: &mut Self| {
-            let value = me.b.get(src_l, st, at);
-            if me.ref_of(st).is_some() {
-                me.emit_deref(value, st, at).0
-            } else {
-                value
-            }
-        };
-        let len_l = self.b.local(us, len_s, ASSIGNED, at);
-        let pos_l = self.b.local(us, pos_s, ASSIGNED, at);
-        let end_l = self.b.local(us, end_s, ASSIGNED, at);
-        let c = collection(self);
-        let len_op = if map {
-            IntrinsicOp::MapLen
-        } else {
-            IntrinsicOp::ListLen
-        };
-        let n = intr(self, len_op, &[c], us);
-        self.set_local(len_l, n, at);
-        if let Some((acc, fill)) = reserve {
-            let count = self.b.get(len_l, us, at);
-            if fill && let Some(done) = self.fill_rounds((pat, item_ty), acc, count, at, body)? {
-                return Ok(done);
-            }
-            self.reserve_room(acc, count, at);
-        }
-        // A map's loop visits the slots written when it began; a list's,
-        // its captured length.
-        let end = if map {
-            let c = collection(self);
-            intr(self, IntrinsicOp::MapSlots, &[c], us)
-        } else {
-            self.b.get(len_l, us, at)
-        };
-        self.set_local(end_l, end, at);
-        let zero = self.b.const_value(us, 0);
-        self.set_local(pos_l, zero, at);
-        let lp = self.b.open_loop();
-        let lb = self.b.open_block();
-        if map {
-            let (c, p, d) = (
-                collection(self),
-                self.b.get(pos_l, us, at),
-                self.b.get(end_l, us, at),
-            );
-            let next = intr(self, IntrinsicOp::MapSlotNext, &[c, p, d], us);
-            self.set_local(pos_l, next, at);
-        }
-        let (p, d) = (self.b.get(pos_l, us, at), self.b.get(end_l, us, at));
-        let go = self.b.prim(PrimOp::Lt as u32, &[p, d], Ty::BOOL, at);
-        // The round: read, advance, then bind and run the body.
-        let tb = self.b.open_block();
-        self.loops.push((lp, result));
-        self.scopes.push(HashMap::default());
-        let (c, p) = (collection(self), self.b.get(pos_l, us, at));
-        // A map's live entry, or a list's element place `[%c [%p]]`.
-        let item = if let Some(op) = map_entry {
-            let record = self.b.refs_record(&[c, p]);
-            self.b
-                .emit(Tag::Intrinsic, op as u32, record, item_ty, pat.index())
-        } else {
-            self.b.element(c, p, item_ty, at)
-        };
-        let p = self.b.get(pos_l, us, at);
-        self.step_pos(pos_l, p, at);
-        let (binds, arm) = self.loop_arm(pat, item_ty, at, body)?;
-        let rows = [crate::pat::Row::arm0(pat, binds)];
-        self.loop_match(&rows, (item, item_ty), &[arm], at)?;
         self.loop_tail((lp, lb, tb), go, loop_else, at)
     }
 
@@ -5270,6 +4753,12 @@ impl Ck<'_, '_> {
 
     /// `[for p in xs if c => e]` and `{for p in xs => k: v}`: an empty
     /// list or map, the clauses' loops and tests, a push or an insert.
+    /// `[for .. => e]` or `{for .. => k: v}`, built through
+    /// `FromListLiteral` or `FromMapLiteral` as a literal of the same
+    /// expected type would be (`expr.list.builder`, `expr.map.builder`):
+    /// one `literal_push` or `literal_insert` per round. A list
+    /// comprehension of one `for` over a range whose round count is known
+    /// before the loop starts its value again with room for every round.
     fn comprehension(
         &mut self,
         n: NodeRef<'_>,
@@ -5277,106 +4766,64 @@ impl Ck<'_, '_> {
         element: NodeRef<'_>,
         want: Option<Ty>,
     ) -> StageResult<(Ref, Ty)> {
-        let pool = self.pool();
         let is_map = self.cx.src.tkind(self.cx.src.first(n)) == Some(TokenKind::LBrace);
-        let want = want.map(|w| self.resolved(w));
-        let (def, args) = if is_map {
-            let map = self.cx.names.known.map;
-            let a = match want.map(|w| pool.get(w)) {
-                Some(TyData::Adt(AdtId::Declared(def), args)) if def == map => {
-                    pool.list_items(args).to_vec()
-                }
-                _ => vec![
-                    self.infer.fresh(pool, VarKind::General),
-                    self.infer.fresh(pool, VarKind::General),
-                ],
-            };
-            (map, a)
+        let known = self.cx.names.known;
+        let trait_ = if is_map {
+            known.from_map_literal
         } else {
-            let list = self.cx.names.known.list;
-            let a = match want.map(|w| pool.get(w)) {
-                Some(TyData::Adt(AdtId::Declared(def), args)) if def == list => {
-                    pool.list_items(args).to_vec()
-                }
-                _ => vec![self.infer.fresh(pool, VarKind::General)],
-            };
-            (list, a)
+            known.from_list_literal
         };
-        self.row_argument_vars(def, &args, n);
-        let t = pool.intern_ty(&TyData::Adt(AdtId::Declared(def), pool.list(&args)));
-        let mt = t;
-        let acc_sym = self.cx.names.syms.intern("$acc");
-        let acc = self
-            .b
-            .local(mt, acc_sym, hd_tir::ir::local_flags::ASSIGNED, n.index());
-        let empty = self.b.refs_record(&[]);
-        let tag = if is_map { Tag::NewMap } else { Tag::NewList };
-        let fresh = self.b.emit(tag, NONE, empty, mt, n.index());
-        self.set_local(acc, fresh, n.index());
-        // A list comprehension of one `for` and no `if` pushes one element
-        // per round: a source whose length is known before the loop, a
-        // range or a list, reserves room for all of them once there, and
-        // an element that may be the same every round may fill them
-        // (`Self::fills`).
+        let Some(c) = self.literal_target(trait_, want)? else {
+            self.err(
+                Code::TypeMismatch,
+                n,
+                "std declares no type for this comprehension to build",
+            );
+            return Ok(self.poison_value(n));
+        };
+        let zero = self.b.const_value(Ty::prim(Prim::Usize), 0);
+        let bd = self.start_builder(trait_, c, zero, n)?;
         if !is_map
             && let [c] = clauses
             && c.kind() == SyntaxKind::ComprehensionFor
         {
-            let [pat, _] = c.parts();
-            self.reserve_into = Some(((acc, mt), self.fills(pat, element)));
+            self.reserve_into = Some(bd.clone());
         }
         self.scopes.push(HashMap::default());
-        let r = self.clauses(clauses, element, (acc, mt), &args, n);
+        let r = self.clauses(clauses, element, &bd);
         self.scopes.pop();
+        self.reserve_into = None;
         r?;
-        let v = self.b.get(acc, mt, n.index());
-        Ok((self.retype(v, t, n.index()), t))
+        Ok((self.builder_value(&bd, n), c))
     }
 
     fn clauses(
         &mut self,
         clauses: &[NodeRef<'_>],
         last: NodeRef<'_>,
-        acc: (hd_base::LocalId, Ty),
-        args: &[Ty],
-        n: NodeRef<'_>,
+        bd: &crate::literal_builder::Builder,
     ) -> StageResult<()> {
         let Some((c, rest)) = clauses.split_first() else {
             // The element: a push, or a map insert.
-            let a = self.b.get(acc.0, acc.1, n.index());
+            let args = &bd.targs;
             if last.kind() == SyntaxKind::MapEntry {
                 let [k, v] = last.parts();
                 let (kr, kt) = self.stored_expr(k, Some(args[0]), "as this map key")?;
                 let kr = self.coerce(kr, kt, args[0], k, "map key", ExpectPosition::General);
                 let (vr, vt) = self.stored_expr(v, Some(args[1]), "as this map value")?;
                 let vr = self.coerce(vr, vt, args[1], v, "map value", ExpectPosition::General);
-                let rec = self.b.refs_record(&[a, kr, vr]);
-                self.b.emit(
-                    Tag::Intrinsic,
-                    IntrinsicOp::MapSet as u32,
-                    rec,
-                    Ty::VOID,
-                    n.index(),
-                );
+                self.builder_add(bd, "literal_insert", &[kr, vr], last);
             } else {
                 let (r, t) = self.stored_expr(last, Some(args[0]), "in this list")?;
                 let r = self.coerce(r, t, args[0], last, "element", ExpectPosition::General);
-                let (op, rec) = match self.fill_count.take() {
-                    Some(rounds) => {
-                        let count = self.b.get(rounds, Ty::prim(Prim::Usize), n.index());
-                        (IntrinsicOp::ListFill, self.b.refs_record(&[a, r, count]))
-                    }
-                    None => (IntrinsicOp::ListPush, self.b.refs_record(&[a, r])),
-                };
-                self.b
-                    .emit(Tag::Intrinsic, op as u32, rec, Ty::VOID, n.index());
+                self.builder_add(bd, "literal_push", &[r], last);
             }
             return Ok(());
         };
         if c.kind() == SyntaxKind::ComprehensionFor {
             let [pat, src] = c.parts();
             self.iterate(pat, src, *c, &mut |me: &mut Self| {
-                me.clauses(rest, last, acc, args, n)
+                me.clauses(rest, last, bd)
             })?;
         } else {
             // A `ComprehensionIf`, the parser's one other clause.
@@ -5384,81 +4831,12 @@ impl Ck<'_, '_> {
             let (cr, ct) = self.expr(cond, Some(Ty::BOOL))?;
             self.expect_ty(ct, Ty::BOOL, cond, "condition", ExpectPosition::General);
             let tb = self.b.open_block();
-            self.clauses(rest, last, acc, args, n)?;
+            self.clauses(rest, last, bd)?;
             let then = self.b.close_block(tb, None, Ty::VOID, c.index());
             let rec = self.b.refs_record(&[then, Ref(NONE)]);
             self.b.emit(Tag::If, cr.0, rec, Ty::VOID, c.index());
         }
         Ok(())
-    }
-
-    /// Whether a comprehension over pattern `pat` may try to compute
-    /// `element` once and store it every round (`ListFill`): it names
-    /// nothing `pat` binds, so every round's value is the same, and it is
-    /// built only of literals, plain strings, names, paths, parentheses,
-    /// tuples, data and variant literals, and a negated literal, so that
-    /// computing it likely calls no code, cannot panic and has no effect.
-    /// Then computing it once, or for no round, is not observable, and,
-    /// values being copies, neither is the rounds sharing one. Any other
-    /// element, such as an operator a type may overload, a call or an
-    /// index, keeps the loop without a trial. The element's instructions
-    /// decide ([`Self::fill_rounds`]); this filter, like Go's
-    /// `isStaticCompositeLiteral`, keeps trials to the elements that
-    /// likely pass, in O(the element's nodes and tokens).
-    fn fills(&self, pat: NodeRef<'_>, element: NodeRef<'_>) -> bool {
-        let src = &self.cx.src;
-        let names: Vec<&str> = src
-            .tokens(pat)
-            .filter(|&t| matches!(src.tkind(t), Some(TokenKind::Ident | TokenKind::RawIdent)))
-            .map(|t| src.text(t))
-            .collect();
-        let invariant = src.tokens(element).all(|t| {
-            !matches!(src.tkind(t), Some(TokenKind::Ident | TokenKind::RawIdent))
-                || !names.contains(&src.text(t))
-        });
-        invariant
-            && matches!(
-                pat.kind(),
-                SyntaxKind::BindingPattern | SyntaxKind::WildcardPattern
-            )
-            && Self::inert(element)
-    }
-
-    /// Whether expression `e`'s syntax shows no call but a variant's, no
-    /// operator but a negated literal, no index and no interpolation
-    /// ([`Self::fills`]).
-    fn inert(e: NodeRef<'_>) -> bool {
-        match e.kind() {
-            SyntaxKind::LiteralExpr
-            | SyntaxKind::NameExpr
-            | SyntaxKind::PathExpr
-            | SyntaxKind::VariantExpr => e.children().all(|c| c.kind().is_type()),
-            SyntaxKind::StringExpr => e.children().next().is_none(),
-            SyntaxKind::ParenExpr | SyntaxKind::TupleExpr | SyntaxKind::DataExpr => {
-                e.children().all(|c| c.kind().is_type() || Self::inert(c))
-            }
-            SyntaxKind::DataFieldInit => e.children().all(Self::inert),
-            // `.Some(x)`: a variant built of inert parts.
-            SyntaxKind::CallExpr => {
-                let mut parts = e.children();
-                parts
-                    .next()
-                    .is_some_and(|f| f.kind() == SyntaxKind::VariantExpr && Self::inert(f))
-                    && parts.all(|a| {
-                        a.kind() == SyntaxKind::ArgumentList
-                            && a.children().all(Self::inert_argument)
-                    })
-            }
-            SyntaxKind::UnaryExpr => e.children().all(|c| c.kind() == SyntaxKind::LiteralExpr),
-            _ => false,
-        }
-    }
-
-    fn inert_argument(a: NodeRef<'_>) -> bool {
-        match a.kind() {
-            SyntaxKind::Argument | SyntaxKind::NamedArgument => a.children().all(Self::inert),
-            _ => Self::inert(a),
-        }
     }
 
     /// `fn(params) -> R: body`: a sub-body with its captures. It has a type
@@ -6660,11 +6038,6 @@ impl Ck<'_, '_> {
         }
         Ok((self.b.emit(Tag::ProviderGet, at, NONE, pt, n.index()), pt))
     }
-}
-
-#[cold]
-fn invalid_map_loop_item() -> NotImplemented {
-    NotImplemented::bug(Stage::Body, "map loop requires a fixed key/value pair item")
 }
 
 /// The source parts of a closure: a `fn(...)` expression's, or a trailing

@@ -282,16 +282,6 @@ pub fn ref_mutable(pool: &InternPool, env: &dyn ProgramEnv, t: Ty) -> bool {
     )
 }
 
-/// The kind of `t`, once stripped, when it is a list or a map.
-pub fn coll_kind(pool: &InternPool, env: &dyn ProgramEnv, t: Ty) -> Option<StdKind> {
-    match pool.get(strip_newtype(pool, env, t)) {
-        TyData::Adt(AdtId::Declared(def), _) => {
-            Some(env.std_kind(def)).filter(|k| matches!(k, StdKind::List | StdKind::Map))
-        }
-        _ => None,
-    }
-}
-
 /// The type of struct, tuple or newtype field `f` of `t`.
 pub fn field_ty(pool: &InternPool, env: &dyn ProgramEnv, t: Ty, f: u32) -> Option<Ty> {
     match pool.get(t) {
@@ -809,7 +799,6 @@ fn mem_one(
         TyData::Adt(..) if let Some(shape) = vector_shape(pool, env, t) => shape?.mem(),
         TyData::Adt(def, args) => match def.get().map_or(StdKind::Other, |d| env.std_kind(d)) {
             StdKind::Suspend => Mem::address(),
-            StdKind::List | StdKind::Map => Mem::nonnull(),
             StdKind::Other => match hd_mono::layout::enum_variants(pool, env, def, args) {
                 Some(variants) => enum_flat_by(t, &variants, part, &named, full)?,
                 None => payload_mem_by(&value_parts(pool, env, t), part, &named)?.0,
