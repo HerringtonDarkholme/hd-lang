@@ -8,11 +8,11 @@ fn run() -> void:
 > app/main/run
 >   local $0 e: Map[string, i32] [assigned]
 >   local $1 f: Map[string, i32] [assigned]
->   %0 = Call std/collections.map/impl[K < Eq & Hash, V < ?Copy] Map[K, V].new[string, i32] () : Map[string, i32]
+>   %0 = Call std/collections.map/impl[K < Eq & Hash, V] Map[K, V].new[string, i32] () : Map[string, i32]
 >   %1 = Store [$0] %0 : ()
 >   %4 = Block - : ()
     let f: Map[string, i32] = Map.new(
->   %2 = Call std/collections.map/impl[K < Eq & Hash, V < ?Copy] Map[K, V].new[string, i32] () : Map[string, i32]
+>   %2 = Call std/collections.map/impl[K < Eq & Hash, V] Map[K, V].new[string, i32] () : Map[string, i32]
 >   %3 = Store [$1] %2 : ()
         # kept
     )

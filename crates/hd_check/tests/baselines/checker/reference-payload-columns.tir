@@ -55,7 +55,7 @@ fn mutable(slot: &mut Slot) -> &mut Conn:
 >   %3 = Call std/core/panic[] ("empty") : never
 >   %4 = Block - : never
 
-fn generic[T < ?Copy](slot: &mut (T?)) -> &mut T:
+fn generic[T](slot: &mut (T?)) -> &mut T:
     match slot:
 > app/main/generic
 >   local $0 slot: &mut (T?) [param read]

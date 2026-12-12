@@ -12,13 +12,16 @@ use std.encoding.Serialize
 >   local $0 $ref: EnumTagging [read assigned captured captured-assigned]
 >   local $1 $ref: *EnumTagging [read assigned captured]
 >   local $2 $ref: List[*dyn Inspectable] [read assigned captured captured-assigned]
+>   local $3 $ref: List[*dyn Inspectable] [read assigned captured captured-assigned]
 >   %8 = Call std/iter/FromListLiteral.literal_with_capacity for List[*dyn Inspectable] [*dyn Inspectable] via Impl (1:usize) : List[*dyn Inspectable]
 >   %9 = Store [$2] %8 : ()
 >   %10 = Ref mut local [$2] : &mut List[*dyn Inspectable]
 >   %11 = Call std/iter/FromListLiteral.literal_push for List[*dyn Inspectable] [*dyn Inspectable] via Impl (%10, %7) : ()
 >   %12 = Read [$2] : List[*dyn Inspectable]
->   %13 = NewStruct [%12] : Facts
->   %14 = Block %13 : Facts
+>   %13 = Store [$3] %12 : ()
+>   %14 = Ref [$3] : *List[*dyn Inspectable]
+>   %15 = NewStruct [%14] : Facts
+>   %16 = Block %15 : Facts
 @encoding.EnumTagging.Internal("kind")
 >   %0 = NewVariant #0 ["kind"] : EnumTagging
 >   %1 = Store [$0] %0 : ()
@@ -38,6 +41,7 @@ enum Point:
 >   local $2 $ref: RenameAll [read assigned captured captured-assigned]
 >   local $3 $ref: *RenameAll [read assigned captured]
 >   local $4 $ref: List[*dyn Inspectable] [read assigned captured captured-assigned]
+>   local $5 $ref: List[*dyn Inspectable] [read assigned captured captured-assigned]
 >   %18 = Call std/iter/FromListLiteral.literal_with_capacity for List[*dyn Inspectable] [*dyn Inspectable] via Impl (2:usize) : List[*dyn Inspectable]
 >   %19 = Store [$4] %18 : ()
 >   %20 = Ref mut local [$4] : &mut List[*dyn Inspectable]
@@ -45,19 +49,24 @@ enum Point:
 >   %22 = Ref mut local [$4] : &mut List[*dyn Inspectable]
 >   %23 = Call std/iter/FromListLiteral.literal_push for List[*dyn Inspectable] [*dyn Inspectable] via Impl (%22, %17) : ()
 >   %24 = Read [$4] : List[*dyn Inspectable]
->   %25 = NewStruct [%24] : Facts
->   %26 = Block %25 : Facts
+>   %25 = Store [$5] %24 : ()
+>   %26 = Ref [$5] : *List[*dyn Inspectable]
+>   %27 = NewStruct [%26] : Facts
+>   %28 = Block %27 : Facts
 > app/main/Shape.structure variant facts 0
 >   local $0 $ref: Rename [read assigned captured captured-assigned]
 >   local $1 $ref: *Rename [read assigned captured]
 >   local $2 $ref: List[*dyn Inspectable] [read assigned captured captured-assigned]
+>   local $3 $ref: List[*dyn Inspectable] [read assigned captured captured-assigned]
 >   %8 = Call std/iter/FromListLiteral.literal_with_capacity for List[*dyn Inspectable] [*dyn Inspectable] via Impl (1:usize) : List[*dyn Inspectable]
 >   %9 = Store [$2] %8 : ()
 >   %10 = Ref mut local [$2] : &mut List[*dyn Inspectable]
 >   %11 = Call std/iter/FromListLiteral.literal_push for List[*dyn Inspectable] [*dyn Inspectable] via Impl (%10, %7) : ()
 >   %12 = Read [$2] : List[*dyn Inspectable]
->   %13 = NewStruct [%12] : Facts
->   %14 = Block %13 : Facts
+>   %13 = Store [$3] %12 : ()
+>   %14 = Ref [$3] : *List[*dyn Inspectable]
+>   %15 = NewStruct [%14] : Facts
+>   %16 = Block %15 : Facts
 @encoding.tag("kind")
 >   %0 = DefaultCall [std/encoding.serde/tag.content []] ["kind"] : string?
 >   %1 = Call std/encoding.serde/tag[] ("kind", %0) : EnumTagging
@@ -96,13 +105,16 @@ enum Shape:
 >   local $0 $ref: EnumTagging [read assigned captured captured-assigned]
 >   local $1 $ref: *EnumTagging [read assigned captured]
 >   local $2 $ref: List[*dyn Inspectable] [read assigned captured captured-assigned]
+>   local $3 $ref: List[*dyn Inspectable] [read assigned captured captured-assigned]
 >   %8 = Call std/iter/FromListLiteral.literal_with_capacity for List[*dyn Inspectable] [*dyn Inspectable] via Impl (1:usize) : List[*dyn Inspectable]
 >   %9 = Store [$2] %8 : ()
 >   %10 = Ref mut local [$2] : &mut List[*dyn Inspectable]
 >   %11 = Call std/iter/FromListLiteral.literal_push for List[*dyn Inspectable] [*dyn Inspectable] via Impl (%10, %7) : ()
 >   %12 = Read [$2] : List[*dyn Inspectable]
->   %13 = NewStruct [%12] : Facts
->   %14 = Block %13 : Facts
+>   %13 = Store [$3] %12 : ()
+>   %14 = Ref [$3] : *List[*dyn Inspectable]
+>   %15 = NewStruct [%14] : Facts
+>   %16 = Block %15 : Facts
 @encoding.untagged()
 >   %0 = Call std/encoding.serde/untagged[] () : EnumTagging
 >   %1 = Store [$0] %0 : ()

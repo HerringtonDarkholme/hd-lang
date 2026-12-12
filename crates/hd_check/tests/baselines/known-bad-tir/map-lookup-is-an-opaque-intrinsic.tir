@@ -4,5 +4,5 @@ app/main/lookup
   local $1 key: string [param read]
   %0 = Ref local [$0] : &Map[string, i32]
   %1 = Read [$1] : string
-  %2 = Call std/collections.map/impl[K < Eq & Hash, V < Copy] Map[K, V].get[string, i32] (%0, %1) : i32?
+  %2 = Call std/collections.map/impl[K < Copy & Eq & Hash, V < Copy] Map[K, V].get[string, i32] (%0, %1) : i32?
   %3 = Block %2 : i32?
