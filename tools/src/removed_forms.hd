@@ -50,9 +50,10 @@ fn escaped(text: string) -> string:
 pub fn check_sources(rows: List[Row], files: List[DocFile]) -> Result[SourceResult, ToolError]:
     let mut failures: List[string] = []
     let mut done: List[string] = []
-    for row in rows:
+    for row in &rows:
         let left = 0
-        for name in row.names:
+        for name_ref in &row.names:
+            name := *name_ref
             # This is an existence predicate, so consuming the boundary
             # characters has the same result as the original lookarounds.
             word := pattern("(^|[^A-Za-z0-9_])${escaped(name)}([^A-Za-z0-9_]|\$)")?
@@ -145,8 +146,8 @@ pub fn check_docs!(
                     if !source_path_exists!(root, document.file, target):
                         found.push("missing path ${target}")
                 if !says_removed.is_match(line):
-                    for row in rows:
-                        match row.doc_pattern:
+                    for row in &rows:
+                        match &row.doc_pattern:
                             .Some(expression) =>
                                 if expression.is_match(line):
                                     found.push("removed form (${row.form}): ${preview(line)}")

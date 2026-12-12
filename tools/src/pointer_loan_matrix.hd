@@ -310,9 +310,12 @@ pub fn fixtures() -> List[Fixture]:
     # catalog maps are constructed once, not for every generated program.
     # Like itertools.product, the rightmost dimension advances first:
     # https://docs.python.org/3/library/itertools.html#itertools.product
-    for life in LIVES:
-        for kind in KINDS:
-            for path in PATHS:
+    for life_ref in &LIVES:
+        life := *life_ref
+        for kind_ref in &KINDS:
+            kind := *kind_ref
+            for path_ref in &PATHS:
+                path := *path_ref
                 for action in actions(path, life):
                     for call in ["", "call", "generic", "carrier"]:
                         found.push(fixture(Selection { kind, path, life, action, call }, &data))
@@ -365,9 +368,9 @@ fn churn() -> List[string]:
     found
 
 pub fn directories() -> List[string]:
-    [LIVES..., "adversarial", "same-root"].map(fn(leaf): "conformance/$TOPIC/$leaf")
+    [[for life in &LIVES => *life]..., "adversarial", "same-root"].map(fn(leaf): "conformance/$TOPIC/$leaf")
 
-pub fn index(previous: string, generated: List[Fixture]) -> string:
+pub fn index(previous: string, generated: &List[Fixture]) -> string:
     # cost: one index pass and one pass over generated rows; no per-row search.
     kept := [for split_piece in previous.split("\n") => split_piece].filter(
         fn(line): !line.is_empty() && !line.starts_with("$TOPIC/")
@@ -404,4 +407,4 @@ tests:
 
     it("index replacement keeps unrelated rows and writes each generated row once"):
         generated := [Fixture { path: "", contents: "", row: "new row" }]
-        assert_equal(index("header\n$TOPIC/old\nother\n\n", generated), "header\nother\nnew row\n")
+        assert_equal(index("header\n$TOPIC/old\nother\n\n", &generated), "header\nother\nnew row\n")

@@ -67,7 +67,7 @@ impl CommentScanner:
                 at += self.quote
                 continue
             if current == 39:
-                at = character_end(bytes, at)
+                at = character_end(&bytes, at)
                 continue
             if !self.frames.is_empty():
                 last := self.frames.len() - 1
@@ -84,7 +84,7 @@ impl CommentScanner:
 # Match the old /'(?:\\.[^']*|[^'\\])'/, without copying the remaining
 # suffix for each apostrophe. Non-BMP scalars occupy two JavaScript code units,
 # so its non-u one-character arm does not consume them.
-fn character_end(bytes: List[u8], at: usize) -> usize:
+fn character_end(bytes: &List[u8], at: usize) -> usize:
     if at + 2 >= bytes.len():
         return at + 1
     first := bytes[at + 1]

@@ -123,10 +123,10 @@ pub fn tsv!(
 fn source!(
     directory: Path,
     path: string,
-    cache: &mut Map[string, Source],
+    cache: &mut Map[string, *Source],
     patterns: &Patterns,
-    loaded: Map[string, string?],
-) -> Result[Source, ToolError] $ FsRead:
+    loaded: &Map[string, string?],
+) -> Result[*Source, ToolError] $ FsRead:
     match cache.get(path):
         .Some(found) => .Ok(found)
         .None =>
@@ -135,19 +135,20 @@ fn source!(
                 _ => read!(directory.join(path))?
             imports := imported(text, patterns)
             let mut index = Index {}
-            for path in imports:
+            for path_ref in &imports:
+                path := *path_ref
                 index.insert(path, 0)
             let mut methods: Map[string, bool] = {}
             for call in patterns.calls.captures_all(text):
                 methods[group(&call, 1)] = true
-            found := Source { imports, index, methods }
+            found := box(Source { imports, index, methods })
             cache[path] = found
             .Ok(found)
 
 ## Validate language-tier fixture imports and the explicitly recorded crossings.
 pub fn check!(
     specification: Path,
-    loaded: Map[string, string?] = {},
+    loaded: &Map[string, string?] = &{},
 ) -> Result[List[string], ToolError] $ FsRead:
     directory := specification.join("conformance")
     patterns := Patterns::new()?
@@ -177,7 +178,8 @@ pub fn check!(
             problems.push(
                 "stdlib-items.tsv: $item must cite an existing std/ chapter, not $chapter",
             )
-    let mut cache: Map[string, Source] = {}
+    # Each source is parsed once; immutable shared handles make cache hits O(1).
+    let mut cache: Map[string, *Source] = {}
     let mut allowed: Map[string, Index] = {}
     let mut seen: Map[string, bool] = {}
     for crossing in crossings:
@@ -221,8 +223,10 @@ pub fn check!(
         if chapter.starts_with("std/"):
             continue
         source := source!(directory, path, &mut cache, &patterns, loaded)?
-        permitted := allowed.get(path).unwrap_or(Index {})
-        for name in source.imports:
+        empty := Index {}
+        permitted := allowed.get_ref(path).unwrap_or(&empty)
+        for name_ref in &source.imports:
+            name := *name_ref
             let .Some(index) = listed.overlap(name) else:
                 continue
             if permitted.overlap(name).is_some():
@@ -309,14 +313,14 @@ tests:
         fs := MemoryFs::new()
         $.with(FsRead=fs):
             patterns := Patterns::new().expect("patterns")
-            let mut cache: Map[string, Source] = {}
+            let mut cache: Map[string, *Source] = {}
             let loaded: Map[string, string?] = { "case.hd": .Some("use std.time.now\n") }
-            found := source!(Path("/absent"), "case.hd", &mut cache, &patterns, loaded)
+            found := source!(Path("/absent"), "case.hd", &mut cache, &patterns, &loaded)
                 .expect("supplied fixture")
-            assert_equal(found.imports, ["std.time.now"])
-            again := source!(Path("/absent"), "case.hd", &mut cache, &patterns, {})
+            assert_equal(&found.imports, &["std.time.now"])
+            again := source!(Path("/absent"), "case.hd", &mut cache, &patterns, &{})
                 .expect("analysis cache")
-            assert_equal(again.imports, found.imports)
+            assert_equal(&again.imports, &found.imports)
 
     it("tiers preserve the reference module, member and language-item crossings"):
         fs := MemoryFs::new()

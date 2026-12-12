@@ -53,7 +53,7 @@ impl Patterns:
 pub fn renamed(program: string, patterns: &Patterns) -> string:
     text := patterns.trivial_main.replace(program, "")
     let mut declared: Map[string, bool] = {}
-    for expression in patterns.declared:
+    for expression in &patterns.declared:
         for found in expression.captures_all(text):
             declared[group(&found, 1)] = true
     bytes := text.to_utf8()
@@ -65,7 +65,7 @@ pub fn renamed(program: string, patterns: &Patterns) -> string:
         word := found.text
         first := word[0]
         if (
-            !boundary(bytes, found.start)
+            !boundary(&bytes, found.start)
             || patterns.keep.contains_key(word)
             || (first >= 65 && first <= 90)
             || !declared.contains_key(word)
@@ -86,7 +86,7 @@ pub fn renamed(program: string, patterns: &Patterns) -> string:
     value_bytes := values.to_utf8()
     patterns.type_words.replace_all(values, fn(captures: &Captures) -> string:
         found := captures.get(0).expect("successful replacement has group zero")
-        if boundary(value_bytes, found.start):
+        if boundary(&value_bytes, found.start):
             types.get(found.text).unwrap_or(found.text)
         else:
             found.text
@@ -97,7 +97,7 @@ struct First:
     program: string
 
 ## Report later duplicate fixtures against the first, preserving inventory order.
-pub fn fixtures(cases: List[Fixture], patterns: &Patterns) -> List[string]:
+pub fn fixtures(cases: &List[Fixture], patterns: &Patterns) -> List[string]:
     let mut first: Map[string, First] = {}
     let mut failures: List[string] = []
     for fixture in cases:
@@ -123,8 +123,10 @@ pub fn trees(trees: List[PackageTree]) -> List[string]:
     # Hash a tree once and index its digest; never compare pairs of trees.
     for tree in trees:
         hash := Sha256::new()
-        for (path, bytes) in tree.files.sorted_by_key(fn(file): file._0):
-            _ := hash.update((path + "\0").to_utf8()).update(bytes).update([0])
+        let mut sorted = tree.files.iter().collect::[List[&(string, List[u8])]]()
+        sorted.sort_by_key(fn(file): file._0)
+        for (path, bytes) in sorted:
+            _ := hash.update(&(path + "\0").to_utf8()).update(bytes).update(&[0u8])
         digest := hash.finish().to_hex()
         match first.get(digest):
             .None => first[digest] = tree.name
@@ -159,7 +161,7 @@ tests:
         code := "fn f(a: i32) -> i32:\n    a # diagnostic: type-mismatch\n"
         renamed_code := "# test: renamed\nfn g(b: i32) -> i32:\n    b # diagnostic: type-mismatch\n"
         result := fixtures(
-            [
+            &[
                 Fixture {
                     path: "a.hd",
                     phase: "type",
@@ -258,7 +260,7 @@ tests:
             },
         ]
         assert_equal(
-            fixtures(cases, &Patterns::new().expect("patterns")),
+            fixtures(&cases, &Patterns::new().expect("patterns")),
             [
                 "fixtures a.hd and b.hd test the same program with the same phase and expectation; delete one, or make them differ in what they test",
                 "fixtures a.hd and c.hd test the same program up to names with the same phase and expectation; delete one, or make them differ in what they test",

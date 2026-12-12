@@ -108,8 +108,8 @@ impl Patterns:
         if a.is_empty() || b.is_empty():
             return 0.0
         let shared: usize = 0
-        for (token, _) in a:
-            if b.contains_key(*token):
+        for (token, _) in &a:
+            if b.contains_key(token):
                 shared += 1
         f64(2 * shared) / f64(a.len() + b.len())
 

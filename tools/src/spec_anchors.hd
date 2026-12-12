@@ -8,7 +8,8 @@ use std.text.r
 use std.url.decode_component
 
 type Anchors = Map[string, bool]
-type Cache = Map[string, Anchors]
+# Immutable cached anchor maps have O(1) handles; lookups never clone all anchors.
+type Cache = Map[string, *Anchors]
 
 struct Patterns:
     heading: Regex
@@ -65,12 +66,12 @@ fn known!(
     path: Path,
     cache: &mut Cache,
     patterns: &Patterns,
-) -> Result[Anchors, ToolError] $ FsRead:
+) -> Result[*Anchors, ToolError] $ FsRead:
     key := string(path)
     match cache.get(key):
         .Some(found) => .Ok(found)
         .None =>
-            found := anchors(load!(path)?, patterns, string(path).ends_with(".md"))
+            found := box(anchors(load!(path)?, patterns, string(path).ends_with(".md")))
             cache[key] = found
             .Ok(found)
 

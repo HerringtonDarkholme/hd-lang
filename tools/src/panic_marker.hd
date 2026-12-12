@@ -54,7 +54,7 @@ struct Group:
     parts: List[List[string]]
     next: usize
 
-fn grouped(items: List[string], start: usize, close: string) -> Group?:
+fn grouped(items: &List[string], start: usize, close: string) -> Group?:
     let mut parts: List[List[string]] = [[]]
     let nest: i64 = 0
     for index in start..items.len():
@@ -85,7 +85,7 @@ fn literal(token: string?) -> bool:
             first := value.to_utf8()[0]
             (first >= 48 && first <= 57) || first == 34 || first == 39
 
-fn value_start(items: List[string], index: usize, patterns: &Patterns) -> i32:
+fn value_start(items: &List[string], index: usize, patterns: &Patterns) -> i32:
     token := items[index]
     if token == "[" || token == "(":
         return 0
@@ -97,7 +97,7 @@ fn value_start(items: List[string], index: usize, patterns: &Patterns) -> i32:
         return 2
     if name(.Some(token), patterns) || literal(.Some(token)): 1 else: -1
 
-fn inert(expression: List[string], patterns: &Patterns) -> bool:
+fn inert(expression: &List[string], patterns: &Patterns) -> bool:
     let index: usize = if (
         expression.len() >= 2
         && name(expression.get(0), patterns)
@@ -121,7 +121,7 @@ fn inert(expression: List[string], patterns: &Patterns) -> bool:
         index += 1
     !want_value
 
-fn binding_length(items: List[string]) -> usize:
+fn binding_length(items: &List[string]) -> usize:
     if items.get(0) == .Some("return"):
         return 1
     if items.get(0) == .Some("let"):
@@ -134,7 +134,7 @@ fn binding_length(items: List[string]) -> usize:
     else:
         0
 
-fn inert_callee(items: List[string], patterns: &Patterns) -> string?:
+fn inert_callee(items: &List[string], patterns: &Patterns) -> string?:
     let at: usize = 0
     let callee: string? = .None
     while name(items.get(at), patterns):
@@ -157,11 +157,11 @@ fn inert_callee(items: List[string], patterns: &Patterns) -> string?:
     if arguments.next != items.len():
         return .None
     for argument in arguments.parts:
-        if !inert(argument, patterns):
+        if !inert(&argument, patterns):
             return .None
     callee
 
-fn has_body(items: List[string]) -> bool:
+fn has_body(items: &List[string]) -> bool:
     let params: usize? = .None
     for index in 0..items.len():
         if items[index] == "(":
@@ -198,7 +198,7 @@ fn bodied_functions(lines: List[string], patterns: &Patterns) -> Map[string, boo
             index += 1
         match header:
             .Some(found) =>
-                if previous != "@track_caller" && has_body(tokens(parts.join(" "), patterns)):
+                if previous != "@track_caller" && has_body(&tokens(parts.join(" "), patterns)):
                     names[group(&found, 1)] = true
             .None => pass
         if !line.trim().is_empty():
@@ -239,7 +239,7 @@ pub fn marker_on_call(text: string, patterns: &Patterns) -> string?:
         open += depth(lines[start], patterns)
     statement.reverse()
     items := tokens(statement.join(" "), patterns)
-    callee := inert_callee(items.slice(binding_length(items), items.len()), patterns)
+    callee := inert_callee(&items.slice(binding_length(&items), items.len()), patterns)
     match callee:
         .Some(name) =>
             if bodied_functions(lines, patterns).contains_key(name): .Some(name) else: .None

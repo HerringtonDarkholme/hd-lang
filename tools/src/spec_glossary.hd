@@ -130,6 +130,7 @@ fn handwritten(readme: string, directory: string, patterns: &Patterns) -> List[T
             continue
         definition := group(&row, 2)
         see := patterns.see.captures(definition)
+        see_start := see.as_ref().map(fn(found): found.get(0).expect("see match").start)
         link := see.or_else(fn(): patterns.link.captures(definition))
         match link:
             .Some(link) =>
@@ -137,9 +138,8 @@ fn handwritten(readme: string, directory: string, patterns: &Patterns) -> List[T
                 at := target.find("#").unwrap_or(target.len())
                 anchor := if at < target.len(): target.slice(at + 1, target.len()) else: ""
                 if anchor != "glossary":
-                    body := match see:
-                        .Some(see) =>
-                            definition.slice(0, see.get(0).expect("see match").start).trim()
+                    body := match see_start:
+                        .Some(start) => definition.slice(0, start).trim()
                         .None => definition
                     out.push(
                         Term {
@@ -212,11 +212,11 @@ struct Section:
     anchor: string
     first: Block? = .None
 
-fn sections(chapter: Chapter, patterns: &Patterns) -> List[Section]:
+fn sections(chapter: &Chapter, patterns: &Patterns) -> List[Section]:
     lines := [for split_piece in chapter.text.split("\n") => split_piece]
     let mut counts: Map[string, usize] = {}
     let mut sections: List[Section] = []
-    for block in chapter.blocks:
+    for block in &chapter.blocks:
         if block.kind == .Heading:
             raw := lines[block.line - 1]
             let level: usize = 0
@@ -236,7 +236,7 @@ fn sections(chapter: Chapter, patterns: &Patterns) -> List[Section]:
         else if !sections.is_empty() && (block.kind == .Paragraph || block.kind == .Item):
             at := sections.len() - 1
             if sections[at].first.is_none():
-                sections[at].first = .Some(block)
+                sections[at].first = .Some(*block)
     sections
 
 fn leading(text: string, patterns: &Patterns) -> string?:
@@ -259,8 +259,8 @@ fn literal_terms(text: string, patterns: &Patterns) -> List[string]:
 
 fn definitions(
     block: Block,
-    parts: List[string],
-    terms: List[string],
+    parts: &List[string],
+    terms: &List[string],
     patterns: &Patterns,
 ) -> Map[string, string]:
     let mut found: Map[string, string] = {}
@@ -272,7 +272,8 @@ fn definitions(
                 if !found.contains_key(raw):
                     found[raw] = sentence
         fallback := patterns.leading.replace(block.text, "")
-        for term in terms:
+        for term_ref in terms:
+            term := *term_ref
             if !found.contains_key(term):
                 found[term] = fallback
         return found
@@ -288,7 +289,8 @@ fn definitions(
             kept.push(plain)
         offsets.push(kept.len())
     let mut rendered: Map[usize, string] = {}
-    for term in terms:
+    for term_ref in terms:
+        term := *term_ref
         next := after.get(term).unwrap_or(0)
         begin := if next > 0 && next < parts.len(): offsets[next] else: 0
         if !rendered.contains_key(begin):
@@ -297,25 +299,26 @@ fn definitions(
     found
 
 fn chapter_terms(chapter: Chapter, patterns: &Patterns) -> Result[List[Term], ToolError]:
-    sections := sections(chapter, patterns)
+    sections := sections(&chapter, patterns)
     directory := string(posix.parent(Path(chapter.name)).unwrap_or(Path(".")))
     let mut out: List[Term] = []
     let section_at: usize = 0
-    for block in chapter.blocks:
+    for block in &chapter.blocks:
         while section_at < sections.len() && sections[section_at].line <= block.line:
             section_at += 1
         if block.kind != .Paragraph && block.kind != .Item && block.kind != .Row:
             continue
         parts := if block.kind == .Row: table_cells(block.text) else: [block.text]
         let rule: string? = .None
-        for part in parts:
+        for part_ref in &parts:
+            part := *part_ref
             rule = leading(part, patterns)
             if rule.is_some():
                 break
         terms := bold_terms(block.text, patterns)
         if terms.is_empty():
             continue
-        definitions := definitions(block, parts, terms, patterns)
+        definitions := definitions(*block, &parts, &terms, patterns)
         for term in terms:
             let anchor = ""
             let label = chapter.name
@@ -386,7 +389,7 @@ pub fn glossary(
 ) -> Result[Glossary, ToolError]:
     listed := [handwritten(readme, "", patterns)..., handwritten(std_readme, "std", patterns)...]
     let mut known: Map[string, bool] = {}
-    for term in listed:
+    for term in &listed:
         for key in term_keys(term.term):
             known[key] = true
     let mut missing: List[Term] = []
@@ -398,15 +401,13 @@ pub fn glossary(
             for key in keys:
                 known[key] = true
             missing.push(term)
-    .Ok(
-        Glossary {
-            handWritten: !listed.is_empty(),
-            terms: [listed..., missing...].sorted_by_key(
-                fn(term): (term.term.lower(), term.chapter)
-            ),
-            missing: missing.sorted_by_key(fn(term): (term.term.lower(), term.chapter))
-        }
-    )
+    hand_written := !listed.is_empty()
+    let mut terms = listed
+    for term in &missing:
+        terms.push(*term)
+    terms.sort_by_key(fn(term): (term.term.lower(), term.chapter))
+    missing.sort_by_key(fn(term): (term.term.lower(), term.chapter))
+    .Ok(Glossary { handWritten: hand_written, terms, missing })
 
 pub fn load!(spec: Path) -> Result[Glossary, ToolError] $ FsRead:
     patterns := Patterns::new()?
@@ -420,28 +421,28 @@ pub fn load!(spec: Path) -> Result[Glossary, ToolError] $ FsRead:
 
 pub fn duplicates(result: Glossary) -> List[string]:
     let mut groups: Map[string, List[Term]] = {}
-    for term in result.terms:
+    for term in &result.terms:
         key := duplicate_key(term.term)
         if !groups.contains_key(key):
             groups[key] = []
-        groups[key].push(term)
+        groups[key].push(*term)
     let mut out: List[string] = []
     for (_, terms) in groups:
         let mut raw: Map[string, bool] = {}
         let handwritten: usize = 0
-        for term in *terms:
+        for term in &terms:
             raw[term.term] = true
             if term.source == "glossary":
                 handwritten += 1
         if raw.len() < 2 && handwritten < 2:
             continue
-        for term in *terms:
+        for term in terms:
             out.push("${term.term} at ${term.at}")
     out.sorted()
 
-pub fn report(result: Glossary) -> string:
+pub fn report(result: &Glossary) -> string:
     let mut counts: Map[string, usize] = { "glossary": 0, "chapter-bold": 0, "chapter-heading": 0 }
-    for term in result.terms:
+    for term in &result.terms:
         counts[term.source] += 1
     let mut out = [
         "Glossary terms: ${result.terms.len()} (${counts["glossary"]} hand-written, ${counts["chapter-bold"]} bold in a chapter, ${counts["chapter-heading"]} from a heading)",
@@ -451,7 +452,7 @@ pub fn report(result: Glossary) -> string:
     out.push(
         "Defined in a chapter but missing from the hand-written glossaries: ${result.missing.len()}",
     )
-    for term in result.missing:
+    for term in &result.missing:
         out.push("  ${term.at}: ${term.term} (${term.rule.unwrap_or("#${term.anchor}")})")
     out.join("\n") + "\n"
 
@@ -468,7 +469,7 @@ fn escaped(text: string) -> string:
     output.push(text.slice(start, text.len()))
     output.build()
 
-pub fn markdown(result: Glossary, patterns: &Patterns) -> string:
+pub fn markdown(result: &Glossary, patterns: &Patterns) -> string:
     let mut out = [
         "# Glossary",
         "",
@@ -480,7 +481,7 @@ pub fn markdown(result: Glossary, patterns: &Patterns) -> string:
         "is quoted from the specification.",
     ]
     let letter = ""
-    for term in result.terms:
+    for term in &result.terms:
         let initial = "#"
         for character in term.term.chars():
             if patterns.letter.is_match("$character"):
@@ -529,8 +530,8 @@ tests:
         assert_equal(result.missing.map(fn(term): term.term), ["gadget", "sprockets"])
         assert_equal(result.terms[3].definition, "A blue thing.")
         assert_equal(result.terms[0].definition, "A **gadget** sits beside a widget.")
-        assert(markdown(result, &patterns).contains("## M\n"))
-        assert(report(result).contains("missing from the hand-written glossaries: 2"))
+        assert(markdown(&result, &patterns).contains("## M\n"))
+        assert(report(&result).contains("missing from the hand-written glossaries: 2"))
 
     it("glossary duplicate terms remove articles without conflating plurals"):
         patterns := Patterns::new().expect("patterns")

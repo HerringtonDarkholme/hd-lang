@@ -93,7 +93,7 @@ fn case_failures!(
             continue
         indexed.push(Fixture { path, phase, expectation, text, specification: section })
         lines := [for split_piece in text.split("\n") => split_piece]
-        count := lines.iter().filter(fn(line): marker.is_match(*line)).count()
+        count := lines.iter().filter(fn(line): marker.is_match(*(*line))).count()
         if lines.any(fn(line): warning.is_match(*line)):
             failures.push(
                 "fixture $path declares a # warning: marker; test a lint in its cli/lint-* case",
@@ -128,7 +128,7 @@ fn case_failures!(
                 if kind == "reject" || kind == "panic":
                     directive := if kind == "reject": "diagnostic" else: "panic"
                     category := if kind == "reject": "error" else: "panic"
-                    names := if kind == "reject": error_names else: panic_names
+                    names := if kind == "reject": &error_names else: &panic_names
                     if !text.contains("# $directive: $code"):
                         failures.push("fixture $path does not declare $directive $code")
                     if !names.contains_key(code):
@@ -246,7 +246,7 @@ pub fn check!(spec: Path) -> Result[Checked, ToolError] $ FsRead:
             count := entries.get(path).unwrap_or(0)
             if count != 1:
                 failures.push("fixture $path has $count manifest entries")
-    failures.extend(duplicates(indexed, &DuplicatePatterns::new()?))
+    failures.extend(duplicates(&indexed, &DuplicatePatterns::new()?))
     failures.extend(guards(indexed)?)
     for tier in ["lang", "std"]:
         root := context.conformance.join(tier).join("trees")

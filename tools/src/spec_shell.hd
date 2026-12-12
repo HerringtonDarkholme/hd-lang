@@ -43,7 +43,7 @@ fn package(path: string) -> string?:
     .None
 
 ## Check fixture headers in one scan, then report the shell's first failing category.
-pub fn headers!(spec: Path, loaded: Map[string, string?]) -> Result[Failure?, ToolError] $ FsRead:
+pub fn headers!(spec: Path, loaded: &Map[string, string?]) -> Result[Failure?, ToolError] $ FsRead:
     root := spec.join("conformance")
     legacy := pattern(r"^# expect-(error|warning|panic):")?
     header := pattern(r"^# [a-z][a-z-]*:")?
@@ -254,18 +254,18 @@ tests:
             ]:
                 write_text!(Path("/spec/conformance/case.hd"), text).expect("fixture")
                 assert_equal(
-                    headers!(Path("/spec"), {}).expect("headers").expect("failure").message,
+                    headers!(Path("/spec"), &{}).expect("headers").expect("failure").message,
                     message,
                 )
             write_text!(Path("/spec/conformance/case.hd"), "# expect-error: x\n").expect("fixture")
-            problem := headers!(Path("/spec"), {}).expect("headers").expect("failure")
+            problem := headers!(Path("/spec"), &{}).expect("headers").expect("failure")
             assert_equal(problem.output, ["/spec/conformance/case.hd:1:# expect-error: x"])
             write_text!(
                 Path("/spec/conformance/case.hd"),
                 "# expect-stdout:\n# expect: accept\t\n# fixture-target: wasm32\n",
             )
                 .expect("fixture")
-            assert(headers!(Path("/spec"), {}).expect("headers").is_none())
+            assert(headers!(Path("/spec"), &{}).expect("headers").is_none())
 
     it("shell package guards and tree occupancy use the fixture tier"):
         fs := MemoryFs::new()
@@ -274,7 +274,7 @@ tests:
             file := Path("/spec/conformance/std/trees/tree/body.hd")
             write_text!(file, "fn f() -> i32: +1 # diagnostic: x\n").expect("source")
             assert_equal(
-                headers!(Path("/spec"), {}).expect("headers").expect("failure").message,
+                headers!(Path("/spec"), &{}).expect("headers").expect("failure").message,
                 "package sources under conformance/std/trees must not carry fixture directives",
             )
             write_text!(file, "fn f() -> i32: +1\n").expect("source")
@@ -284,7 +284,7 @@ tests:
             )
                 .expect("fixture")
             assert_equal(
-                headers!(Path("/spec"), {}).expect("headers").expect("failure").message,
+                headers!(Path("/spec"), &{}).expect("headers").expect("failure").message,
                 "fixture std/case.hd takes tree/body.hd, which the tree already holds",
             )
             write_text!(
@@ -292,7 +292,7 @@ tests:
                 "# fixture-package-tree: tree/free.hd\n",
             )
                 .expect("fixture")
-            assert(headers!(Path("/spec"), {}).expect("headers").is_none())
+            assert(headers!(Path("/spec"), &{}).expect("headers").is_none())
 
     it("shell checks preserve fence, example-index and grammar rules"):
         assert(fences("```hd\ncode\n```\n"))

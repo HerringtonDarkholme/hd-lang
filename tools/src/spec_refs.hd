@@ -110,7 +110,7 @@ pub fn citations_in(
     file: string,
     text: string,
     area: string,
-    known: Map[string, bool],
+    known: &Map[string, bool],
     patterns: &Patterns,
 ) -> List[Citation]:
     lines := citable_lines(file, text, patterns)
@@ -224,8 +224,8 @@ pub fn parse_history(text: string, patterns: &Patterns) -> History:
                 else:
                     added[id] = true
         for (id, _) in removed:
-            if !added.contains_key(*id) && !result.removed.contains_key(*id):
-                result.removed[*id] = label
+            if !added.contains_key(id) && !result.removed.contains_key(id):
+                result.removed[id] = label
     result
 
 pub fn rule_history!(root: Path, patterns: &Patterns, rev: string = "HEAD") -> History $ Process:
@@ -299,19 +299,19 @@ pub fn build_index!(
 ) -> Result[Index, ToolError] $ FsRead + Process:
     patterns := Patterns::new()?
     let mut index = Index { history: rule_history!(root, &patterns) }
-    let mut known = index.history.ids
+    let mut known: Map[string,bool] = {for (id, _) in &index.history.ids => id: true}
     match live:
         .Some(values) => index.live = values
         .None =>
             for chapter in load!(root.join("spec"), {})?:
                 for rule in chapter.rules:
                     index.live[rule.id] = "spec/${chapter.name}:${rule.line}"
-    for (id, _) in index.live:
-        known[*id] = true
+    for (id, _) in &index.live:
+        known[id] = true
     for file in scanned_files!(root)?:
         text := read_text!(root.join(file)).map_err(fn(error): ToolError.Host("$error"))?
         index.citations.extend(
-            citations_in(file, text, area_of(file).unwrap_or(""), known, &patterns),
+            citations_in(file, text, area_of(file).unwrap_or(""), &known, &patterns),
         )
     .Ok(index)
 
@@ -332,7 +332,7 @@ pub fn dead_json(dead: List[DeadCitation]) -> Json:
     .Array(
         dead.map(fn(found):
             # ruled out: derived serialization of Citation always emits an object.
-            let .Object(fields) = to_json(found.citation) else:
+            let .Object(fields) = to_json(found.citation).expect("citations contain only text and integer positions") else:
                 return Json.Null
             let mut object = fields
             object.set("reason", .Text(found.reason))
@@ -343,7 +343,8 @@ pub fn dead_json(dead: List[DeadCitation]) -> Json:
 
 pub fn dead_citations(index: &Index) -> List[DeadCitation]:
     let mut output: List[DeadCitation] = []
-    for citation in index.citations:
+    for citation_ref in &index.citations:
+        citation := *citation_ref
         let reason = ""
         match index.live.get(citation.id):
             .Some(home) =>
@@ -379,7 +380,8 @@ pub fn refs_report(index: &Index, id: string) -> string:
     ]
     let mut areas: Map[string, usize] = {}
     let total: usize = 0
-    for citation in index.citations:
+    for citation_ref in &index.citations:
+        citation := *citation_ref
         if citation.id != id:
             continue
         total += 1
@@ -389,14 +391,15 @@ pub fn refs_report(index: &Index, id: string) -> string:
             "${citation.file}:${citation.line}: ${citation.area}, ${citation.form}$historical: ${excerpt(citation.text)}",
         )
     let mut shares: List[string] = []
-    for area in AREAS:
+    for area_ref in &AREAS:
+        area := *area_ref
         if areas.contains_key(area):
             shares.push("$area ${areas[area]}")
     suffix := if shares.is_empty(): "" else: " (${shares.join(", ")})"
     output.push("$total citation${(if total == 1: "" else: "s")}$suffix")
     output.join("\n") + "\n"
 
-pub fn dead_report(dead: List[DeadCitation], brief: bool, all: bool) -> string:
+pub fn dead_report(dead: &List[DeadCitation], brief: bool, all: bool) -> string:
     let mut output: List[string] = []
     let mut counts: Map[string, usize] = {}
     let mut totals: Map[string, usize] = {}
@@ -433,25 +436,25 @@ tests:
         patterns := Patterns::new().expect("citation patterns")
         known := { "data.embed.width": true }
         markdown := "See [`data.embed.width`](08-data-and-enums.md#r-data.embed.width).\r\n```text\r\ndata.embed.width\r\n```\r\nA record: `data.embed.width` (since retired)."
-        found := citations_in("website/guide/X.md", markdown, "guide", known, &patterns)
+        found := citations_in("website/guide/X.md", markdown, "guide", &known, &patterns)
         assert_equal(
             found.map(fn(item): (item.line, item.form, item.target, item.history)),
             [(1, "anchor", "08-data-and-enums.md", false), (5, "id", "", true)],
         )
         source := "const x = data.embed.width; // see data.embed.width\n/* spec/lang/08-data-and-enums.md#r-data.embed.width */\nconst url = \"#r-data.embed.width\";"
         assert_equal(
-            citations_in("crates/x.rs", source, "crates", known, &patterns)
+            citations_in("crates/x.rs", source, "crates", &known, &patterns)
                 .map(fn(item): (item.line, item.form)),
             [(1, "id"), (2, "anchor")],
         )
         hd := "# (spec/lang/08-data-and-enums.md#r-data.embed.width)\nx := data.embed.width\n"
-        assert_equal(citations_in("lib/std/x.hd", hd, "lib-std", known, &patterns).len(), 1)
+        assert_equal(citations_in("lib/std/x.hd", hd, "lib-std", &known, &patterns).len(), 1)
 
     it("refs preserves boundary, overlap, fence and neighbouring-history rules"):
         patterns := Patterns::new().expect("citation patterns")
         known := { "types.one": true, "types.two": true }
         source := "r-types.one types.one types.two types.two\n~~~hd\nr-types.two\n~~~~ trailing text closes the legacy scanner\nr-types.one\nformerly\ntypes.two\n\nmodule.types.one @types.one types.one() types.one.* /types.one types.missing"
-        found := citations_in("spec/test.md", source, "spec", known, &patterns)
+        found := citations_in("spec/test.md", source, "spec", &known, &patterns)
         assert_equal(
             found.map(fn(item): (item.line, item.id, item.form, item.history)),
             [
@@ -524,7 +527,7 @@ tests:
         assert_equal(dead[3].reason, "retired (in git history)")
         assert_equal(dead[4].reason, "never a rule ID in the chapters' history")
         assert_equal(dead.map(fn(found): found.failing), [true, true, false, false, false])
-        brief := dead_report(dead, true, false)
+        brief := dead_report(&dead, true, false)
         assert(
             brief.contains(
                 "dead citations: 2 failing (spec 1, fixtures 0, guide 1, lib-std 0, records 0, crates 0)",
@@ -533,7 +536,7 @@ tests:
         assert(brief.contains("dead citations: 2 warnings"))
         assert(brief.contains("dead citations: 1 allowed as history"))
         assert(!brief.contains("allowed history: dead"))
-        assert(dead_report(dead, false, true).contains("allowed history: dead"))
+        assert(dead_report(&dead, false, true).contains("allowed history: dead"))
         assert_equal(
             dead_json(dead)
                 .at(0)
@@ -551,6 +554,6 @@ tests:
         known := { "types.one": true, "types.two": true }
         for size in [100, 1000]:
             source := "r-types.one types.one types.two ".repeat(size)
-            found := citations_in("spec/note.md", source, "spec", known, &patterns)
+            found := citations_in("spec/note.md", source, "spec", &known, &patterns)
             assert_equal(found.len(), size * 2)
             assert_equal(found.filter(fn(item): item.form == "anchor").len(), size)

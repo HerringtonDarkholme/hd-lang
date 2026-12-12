@@ -84,7 +84,7 @@ pub fn check!(specification: Path) -> Result[List[string], ToolError] $ FsRead:
                 text := read_text!(specification.join(file))
                     .map_err(fn(error): ToolError.Host("$error"))?
                 chapters[file] = Chapter { text, sections: sections(text, &patterns) }
-            chapter := chapters[file]
+            chapter := chapters.get_ref(file).expect("cached chapter")
             # An unresolved anchor is the anchor check's failure, not this one's.
             let (start, end) = if fragment.is_empty():
                 (0, chapter.text.len())

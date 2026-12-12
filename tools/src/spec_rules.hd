@@ -232,7 +232,7 @@ fn consider(text: string, line: usize, patterns: &ProsePatterns, scan: &mut Mark
         )
 
 ## Validate markers while excluding headings, fenced code and inline code.
-pub fn rule_markers(blocks: List[Block], patterns: &ProsePatterns) -> MarkerScan:
+pub fn rule_markers(blocks: &List[Block], patterns: &ProsePatterns) -> MarkerScan:
     let mut scan = MarkerScan {}
     for block in blocks:
         if block.kind == .Code || block.kind == .Heading:
@@ -344,5 +344,5 @@ r[flow.continuation] Not a block opening.
         assert_equal(blocks[3].info, "hd")
         assert_equal(blocks[3].text, "raw code")
 
-pub fn ascii_boundary_before(bytes: List[u8], at: usize) -> bool:
+pub fn ascii_boundary_before(bytes: &List[u8], at: usize) -> bool:
     at == 0 || !ascii_word_byte(bytes[at - 1])

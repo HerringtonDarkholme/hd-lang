@@ -30,7 +30,7 @@ pub fn parse(
     style: &StylePatterns,
 ) -> Chapter:
     blocks := prose_blocks(text, patterns, true)
-    scan := rule_markers(blocks, patterns)
+    scan := rule_markers(&blocks, patterns)
     rules := scan.markers.map(
         fn(marker):
             RuleMarker { id: marker.id, line: marker.line, text: display(marker.text, style) }

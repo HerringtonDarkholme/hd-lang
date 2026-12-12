@@ -142,14 +142,16 @@ fn masked(text: string) -> Mask:
     output.push(text.slice(start, text.len()))
     Mask { text: output.build(), values }
 
-fn restored(text: string, values: List[string], patterns: &Patterns) -> string:
+fn restored(text: string, values: &List[string], patterns: &Patterns) -> string:
     output := StringBuilder::new()
     let start: usize = 0
     for found in patterns.hole.captures_all(text):
         whole := found.get(0).expect("a successful regex has group zero")
         output.push(text.slice(start, whole.start))
         index := group(&found, 1).parse::[usize]().ok()
-        value := index.and_then(fn(at): values.get(at)).unwrap_or("undefined")
+        value := match index:
+            .Some(at) => values.get(at).unwrap_or("undefined")
+            .None => "undefined"
         output.push(value)
         start = whole.end
     output.push(text.slice(start, text.len()))
@@ -158,7 +160,7 @@ fn restored(text: string, values: List[string], patterns: &Patterns) -> string:
 ## Prose as displayed in inventory reports, retaining inline code verbatim.
 pub fn display(text: string, patterns: &Patterns) -> string:
     mask := masked(text)
-    restored(readable(mask.text, patterns), mask.values, patterns)
+    restored(readable(mask.text, patterns), &mask.values, patterns)
 
 pub fn sentences(text: string, patterns: &Patterns) -> List[string]:
     mask := masked(text)
@@ -169,11 +171,11 @@ pub fn sentences(text: string, patterns: &Patterns) -> List[string]:
     # scalar. Consecutive boundaries cannot overlap, so no lookaround is needed.
     for found in patterns.sentence.captures_all(source):
         gap := found.get(2).expect("the sentence pattern has group two")
-        part := restored(source.slice(start, gap.start), mask.values, patterns).trim()
+        part := restored(source.slice(start, gap.start), &mask.values, patterns).trim()
         if !part.is_empty():
             parts.push(part)
         start = gap.end
-    tail := restored(source.slice(start, source.len()), mask.values, patterns).trim()
+    tail := restored(source.slice(start, source.len()), &mask.values, patterns).trim()
     if !tail.is_empty():
         parts.push(tail)
     parts
@@ -192,7 +194,7 @@ fn known_codes(readme: string, flow: string, patterns: &Patterns) -> Map[string,
 
 fn self_check(patterns: &Patterns) -> List[string]:
     sample := "1. r[data.good.one] A rule. Error: `x`.\n2. r[Data.Bad] A malformed ID.\nA paragraph that mentions r[data.stray] mid-sentence, and `r[data.quoted]` in code.\n\n| Rule | Text |\n| --- | --- |\n| r[data.good.cell] Cell | text |\n\n```text\n1. r[data.in.fence] not a marker\n```"
-    scan := rule_markers(prose_blocks(sample, &patterns.prose, true), &patterns.prose)
+    scan := rule_markers(&prose_blocks(sample, &patterns.prose, true), &patterns.prose)
     found := scan.markers.map(fn(marker): marker.id).join(",")
     let mut failures: List[string] = []
     if found != "data.good.one,data.good.cell":
@@ -207,10 +209,10 @@ fn self_check(patterns: &Patterns) -> List[string]:
         failures.push("self-check problems: ${scan.problems.join("; ")}")
     split := sentences("Use `a. B` here. Then stop.", patterns)
     if split.len() != 2:
-        failures.push("self-check split ${encode(split)}")
+        failures.push("self-check split ${encode(split).expect("sentences are strings")}")
     failures
 
-fn warnings(blocks: List[Block], name: string, patterns: &Patterns) -> List[string]:
+fn warnings(blocks: &List[Block], name: string, patterns: &Patterns) -> List[string]:
     let mut warnings: List[string] = []
     for block in blocks:
         if block.kind != .Paragraph && block.kind != .Item && block.kind != .Quote:
@@ -270,11 +272,11 @@ pub fn check!(specification: Path, all: bool = false) -> Result[StyleResult, Too
     for name in names:
         text := read!(specification.join(name))?
         blocks := prose_blocks(text, &patterns.prose, true)
-        scan := rule_markers(blocks, &patterns.prose)
+        scan := rule_markers(&blocks, &patterns.prose)
         for problem in scan.problems:
             failures.push("spec/$name:$problem")
         prefix := chapters.get(name)
-        for marker in scan.markers:
+        for marker in &scan.markers:
             location := "spec/$name:${marker.line}"
             let .Some(required) = prefix else:
                 failures.push("$location: rule ID ${marker.id} outside a chapter")
@@ -289,7 +291,7 @@ pub fn check!(specification: Path, all: bool = false) -> Result[StyleResult, Too
                 .None => seen[marker.id] = location
         if prefix.is_none():
             continue
-        for block in blocks:
+        for block in &blocks:
             if block.kind != .Code:
                 continue
             for found in patterns.error.captures_all(block.text):
@@ -298,7 +300,7 @@ pub fn check!(specification: Path, all: bool = false) -> Result[StyleResult, Too
                     failures.push(
                         "spec/$name:${block.line}: error example names unknown code $code",
                     )
-        notes := warnings(blocks, name, &patterns)
+        notes := warnings(&blocks, name, &patterns)
         if notes.is_empty():
             continue
         if all || !scan.markers.is_empty():
