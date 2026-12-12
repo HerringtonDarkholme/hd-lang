@@ -11,13 +11,13 @@ pub trait Tick:
 fn host_wait!() -> void $ Tick:
     $.use(Tick).tick!("")
 
-fn first!(log: &mut List[string]) -> usize $ Tick:
+fn first!(log: *mut List[string]) -> usize $ Tick:
     log.push("first a")
     host_wait!()
     log.push("first b")
     1
 
-fn second!(log: &mut List[string]) -> usize $ Tick:
+fn second!(log: *mut List[string]) -> usize $ Tick:
     log.push("second a")
     host_wait!()
     log.push("second b")

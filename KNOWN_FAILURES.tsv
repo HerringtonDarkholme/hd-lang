@@ -2,30 +2,22 @@ path	issue	engine	reason
 lang/annotations/typed-derivation/facts/structure-member-facts-run-once-when-the-handle-is-first-built.hd	#3076		#3059 migration: move-out-of-place
 lang/annotations/typed-derivation/handles/structure-a-generic-owner-has-one-handle-per-instantiation.hd	#3076	node@dev	#3059 migration: move-out-of-place
 lang/annotations/typed-derivation/handles/structure-a-generic-owner-has-one-handle-per-instantiation.hd	#3076	node@optimized	#3059 migration: move-out-of-place
-lang/annotations/typed-derivation/handles/tuple-handle-instances.hd	#3081	node@dev	#3059 migration: unsatisfied-trait-bound
-lang/annotations/typed-derivation/handles/tuple-handle-instances.hd	#3081	node@optimized	#3059 migration: unsatisfied-trait-bound
 lang/control-flow/for-loops/a-borrowing-loop-can-replace-a-pointer-after-its-dependent-loan-ends.hd	#3076		#3059 migration: conflicting-access
 lang/control-flow/for-loops/for-element-references-body-reads-list.hd	#3076		#3059 migration: conflicting-access
 lang/control-flow/for-loops/for-element-references-mut-short-binding.hd	#3081	wasmtime@dev	#3059 migration: non-reassignable-binding
 lang/control-flow/for-loops/for-mut-root-readonly-element.hd	#3081	wasmtime@dev	#3059 migration: no-diagnostic
 lang/control-flow/for-loops/map-loop-mutable-entry-references.hd	#3076	node@dev	#3059 migration: non-reassignable-parameter-binding
 lang/control-flow/for-loops/map-loop-mutable-entry-references.hd	#3076	node@optimized	#3059 migration: non-reassignable-parameter-binding
-lang/control-flow/for-loops/map-loop-mutable-readonly-place.hd	#3076	wasmtime@dev	#3059 migration: non-reassignable-parameter-binding
 lang/control-flow/for-loops/map-loop-shared-entry-references.hd	#3081		#3059 migration: type-mismatch
 lang/control-flow/for-loops/readonly-loop-element-mutation.hd	#3093	wasmtime@dev	#3059 migration: no-diagnostic
 lang/control-flow/match-expressions/a-second-match-on-a-place-reads-the-variant-it-holds-then.hd	#3076	node@dev	#3059 migration: use-of-moved-value
 lang/control-flow/match-expressions/a-second-match-on-a-place-reads-the-variant-it-holds-then.hd	#3076	node@optimized	#3059 migration: use-of-moved-value
 lang/expressions/expression-categories/a-compound-element-store-checks-its-index-before-the-right-side.hd	#3076		#3059 migration: use-of-moved-value
-lang/expressions/expression-categories/a-compound-element-store-whose-right-side-reads-the-same-list.hd	#3076		#3059 migration: conflicting-access
 lang/expressions/postfix-expressions/calls/spread-after-tuple-vararg-arguments.hd	#3081	node@optimized+checked	#3059 migration: runtime-exit
 lang/expressions/postfix-expressions/indexing/compound-assign-map-run.hd	#3076	node@dev	#3059 migration: use-of-moved-value
 lang/expressions/postfix-expressions/indexing/compound-assign-map-run.hd	#3076	node@optimized	#3059 migration: use-of-moved-value
 lang/expressions/postfix-expressions/indexing/index-traits-run.hd	#3081	node@optimized+checked	#3059 migration: runtime-exit
 lang/expressions/postfix-expressions/indexing/map-put-keeps-its-key-copy.hd	#3076		#3059 migration: invalid-assignment-target
-lang/expressions/primary-expressions/map-iteration-order.hd	#3081		#3059 migration: type-mismatch
-lang/expressions/primary-expressions/map-literal-and-comprehension-order.hd	#3081	node@dev	#3059 migration: type-mismatch
-lang/expressions/primary-expressions/map-literal-and-comprehension-order.hd	#3081	node@optimized	#3059 migration: type-mismatch
-lang/expressions/primary-expressions/map-lookup-and-duplicate-keys.hd	#3081		#3059 migration: unsatisfied-trait-bound
 lang/expressions/unary-and-binary-operators/invalid-shift.hd	#3081	node@dev	#3059 migration: const-evaluation-failed
 lang/expressions/unary-and-binary-operators/invalid-shift.hd	#3081	node@optimized	#3059 migration: const-evaluation-failed
 lang/expressions/unary-and-binary-operators/ordering/readonly-element-calls-preserve-cow-snapshots.hd	#3076	node@dev	#3059 migration: use-of-moved-value
@@ -45,12 +37,9 @@ lang/grammar/generic-parameters-and-bounds/generic-parameter-forms.hd	#3081		#30
 lang/modules/prelude/dbg-prints-void.hd	#3081	node@dev	#3059 migration: runtime-exit
 lang/modules/prelude/dbg-prints-void.hd	#3081	node@optimized	#3059 migration: runtime-exit
 lang/modules/prelude/dbg-tuple-rest-arguments.hd	#3076		#3059 migration: use-of-moved-value
-lang/modules/prelude/dbg-without-requirement.hd	#3076		#3059 migration: move-out-of-place
 lang/references/dependent-results/a-counted-copy-in-a-borrowing-loop-keeps-its-own-loan.hd	#3076	node@dev	#3059 migration: conflicting-access
 lang/references/dependent-results/a-counted-copy-in-a-borrowing-loop-keeps-its-own-loan.hd	#3076	node@optimized	#3059 migration: conflicting-access
 lang/references/dependent-results/a-pointer-loan-keeps-its-independent-owner-owned-copy.hd	#3076		#3059 migration: conflicting-access
-lang/references/dependent-results/conflicts-through-aliases/map-loop-mutable-box-alias.hd	#3081	node@dev	#3059 migration: non-reassignable-binding
-lang/references/dependent-results/conflicts-through-aliases/map-loop-mutable-box-alias.hd	#3081	node@optimized	#3059 migration: non-reassignable-binding
 lang/references/element-references/element-reference-length-argument.hd	#3076	wasmtime@dev	#3059 migration: conflicting-access
 lang/references/element-references/element-reference-nested-copy-independent.hd	#3076		#3059 migration: use-of-moved-value
 lang/references/moves/copy-list-literal-of-mut-holder.hd	#3076	wasmtime@dev	#3059 migration: move-out-of-place
@@ -60,16 +49,6 @@ lang/references/reading-through-a-reference/a-reference-layout-keeps-copy-and-st
 lang/references/reading-through-a-reference/reference-copy-out.hd	#3081		#3059 migration: not-writable
 lang/references/writing-through-a-reference/disjoint-parameters-keep-their-buffers-apart.hd	#3076	node@dev	#3059 migration: use-of-moved-value
 lang/references/writing-through-a-reference/disjoint-parameters-keep-their-buffers-apart.hd	#3076	node@optimized	#3059 migration: use-of-moved-value
-lang/requirements/cancellation/abandon-kills-waiting-dispose.hd	#3076		#3059 migration: conflicting-access
-lang/requirements/cancellation/join-list-cancelled-child.hd	#3076	node@dev	#3059 migration: conflicting-access
-lang/requirements/cancellation/join-list-cancelled-child.hd	#3076	node@optimized	#3059 migration: conflicting-access
-lang/requirements/cancellation/nested-waker-cancellation-reuse.hd	#3076	node@dev	#3059 migration: conflicting-access
-lang/requirements/cancellation/nested-waker-cancellation-reuse.hd	#3076	node@optimized	#3059 migration: conflicting-access
-lang/requirements/suspending-functions/block-on-abandon-wakes-waiter.hd	#3076	node@dev	#3059 migration: conflicting-access
-lang/requirements/suspending-functions/block-on-abandon-wakes-waiter.hd	#3076	node@optimized	#3059 migration: conflicting-access
-lang/requirements/suspendt-protocol/race-ready-children-poll-in-argument-order.hd	#3076	node@dev	#3059 migration: conflicting-access
-lang/requirements/suspendt-protocol/race-ready-children-poll-in-argument-order.hd	#3076	node@optimized	#3059 migration: conflicting-access
-lang/requirements/suspendt-protocol/race-woken-child-polls-before-sibling.hd	#3076		#3059 migration: conflicting-access
 lang/traits/dynamic-trait-values/trait-value-binding-identity.hd	#3081	node@dev	#3059 migration: runtime-exit
 lang/traits/dynamic-trait-values/trait-value-binding-identity.hd	#3081	node@optimized+checked	#3059 migration: runtime-exit
 lang/traits/dynamic-trait-values/trait-value-satisfies-instantiated-bound.hd	#3081	node@dev	#3059 migration: runtime-exit
@@ -442,3 +421,6 @@ std/time/clock/a-cancelled-cleanup-scope-releases-a-moved-temporary-once.hd	#308
 std/time/clock/a-point-cancelled-after-an-earlier-point-releases-none-of-its-temporaries.hd	#3081		#3059 migration: unsatisfied-trait-bound
 std/validate/coverage/validate-collect-record-and-default-entry-point.hd	#3081	node@dev	#3059 migration: runtime-exit
 std/validate/coverage/validate-collect-record-and-default-entry-point.hd	#3081	wasmtime@dev	#3059 migration: runtime-exit
+lang/requirements/cancellation/abandon-kills-waiting-dispose.hd	#3081	node	Cancellation runtime exit after using explicit shared log
+lang/modules/prelude/dbg-without-requirement.hd	#3081		Collect copies List[usize] in std/format/dbg_layout
+lang/expressions/expression-categories/a-compound-element-store-whose-right-side-reads-the-same-list.hd	#3081		Nested compound RHS list reads are rejected as conflicting-access
