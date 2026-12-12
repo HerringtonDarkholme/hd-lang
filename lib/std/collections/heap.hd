@@ -1,5 +1,7 @@
 ## `Heap`, a binary max-heap, as Rust's `BinaryHeap`.
 
+use std.collections.list.ListIntoIter
+use std.mem.{replace, swap}
 use std.format.DebugWriter
 use std.iter.{DoubleEndedIterator, ExactSizeIterator, FromIterator, Rev}
 
@@ -199,12 +201,9 @@ impl[T < Ord] Heap[T]:
     ## See [std-collections.heap.append](../../../spec/std/collections.md#r-std-collections.heap.append).
     pub fn append(&mut self, other: &mut Heap[T]) -> void:
         if self.items.len() < other.items.len():
-            held := self.items
-            self.items = other.items
-            other.items = held
+            swap(&mut self.items, &mut other.items)
         start := self.items.len()
-        self.items.extend(other.items)
-        other.items.clear()
+        self.items.append(&mut other.items)
         self.rebuild_tail(start)
 
     ## Keeps the elements for which `keep` is true and removes the rest;
@@ -215,27 +214,24 @@ impl[T < Ord] Heap[T]:
         # The elements before the first one removed keep their places, so
         # only those after it need their order restored.
         let first = size
-        let kept: usize = 0
-        for index in 0..size:
-            item := self.items[index]
-            if keep(&item):
-                if kept != index:
-                    self.items[kept] = item
-                kept += 1
-            else if first == size:
+        let index: usize = 0
+        self.items.retain(fn(item: &T) -> bool:
+            kept := keep(item)
+            if !kept && first == size:
                 first = index
-        if kept == size:
-            return
-        self.items.truncate(kept)
-        self.rebuild_tail(first)
+            index += 1
+            kept
+        )
+        if first < size:
+            self.rebuild_tail(first)
 
     ## Removes every element and returns a cursor over them, in an
     ## unspecified order; the heap keeps its capacity.
     ## See [std-collections.heap.drain](../../../spec/std/collections.md#r-std-collections.heap.drain).
     pub fn drain(&mut self) -> HeapDrain[T]:
-        items := self.items
-        self.items = List::[T].with_capacity(items.capacity())
-        HeapDrain { items: items, at: 0, end: items.len() }
+        capacity := self.items.capacity()
+        items := replace(&mut self.items, List::[T].with_capacity(capacity))
+        HeapDrain { items: Iterable::[T]::iter(items) }
 
     ## Returns the heap's elements as a list, in an unspecified order.
     ## See [std-collections.heap.into-list](../../../spec/std/collections.md#r-std-collections.heap.into-list).
@@ -245,27 +241,19 @@ impl[T < Ord] Heap[T]:
 ## The cursor `Heap.drain` returns: the removed elements, in an unspecified order.
 ## See [std-collections.heap.drain](../../../spec/std/collections.md#r-std-collections.heap.drain).
 pub struct HeapDrain[T]:
-    items: List[T]
-    at: usize
-    end: usize
+    items: ListIntoIter[T]
 
 impl[T] Iterator[T] for HeapDrain[T]:
     fn next(&mut self) -> T?:
-        if self.at >= self.end:
-            return .None
-        self.at += 1
-        .Some(self.items[self.at - 1])
+        self.items.next()
 
 impl[T] DoubleEndedIterator[T] for HeapDrain[T]:
     fn next_back(&mut self) -> T?:
-        if self.at >= self.end:
-            return .None
-        self.end -= 1
-        .Some(self.items[self.end])
+        self.items.next_back()
 
 impl[T] ExactSizeIterator[T] for HeapDrain[T]:
     fn len(&self) -> usize:
-        self.end - self.at
+        self.items.len()
 
 impl[T] HeapDrain[T]:
     ## Reverses the remaining sequence without advancing or buffering it.

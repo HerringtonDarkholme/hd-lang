@@ -380,7 +380,7 @@ impl[K < Eq & Hash, V < Copy] Map[K, V]:
     ## See [std-collections.map.entries](../../../spec/std/collections.md#r-std-collections.map.entries).
     pub fn entries(&self) -> List[(K, V)]:
         let mut found = List::[(K, V)].with_capacity(self.size)
-        for (key, value) in self:
+        for (key, value) in self.iter():
             found.push((key, *value))
         found
 

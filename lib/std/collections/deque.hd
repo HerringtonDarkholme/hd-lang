@@ -381,7 +381,8 @@ impl[T] DequeDrain[T]:
 impl[T] Iterable[T] for Deque[T]:
     type IntoIter = DequeIter[T]
     fn iter(self) -> DequeIter[T]:
-        DequeIter { deque: self, at: 0, end: self.count }
+        end := self.count
+        DequeIter { deque: self, at: 0, end: end }
 
 ## The cursor of a deque's `iter`: its elements front to back.
 ## See [std-collections.deque.iter](../../../spec/std/collections.md#r-std-collections.deque.iter).
