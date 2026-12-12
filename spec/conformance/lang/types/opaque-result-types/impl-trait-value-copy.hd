@@ -1,5 +1,5 @@
 # expect-stdout: 2 1
-trait Buffer < ?Copy:
+trait Buffer:
     fn push(&mut self, value: i32) -> void
     fn len(&self) -> usize
 
