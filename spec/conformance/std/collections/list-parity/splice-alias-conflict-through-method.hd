@@ -1,0 +1,14 @@
+# test: an aliased read inside a method on a pointer holder conflicts with the live splice receiver borrow
+struct Holder:
+    items: *mut List[i32]
+
+impl Holder:
+    fn size(&self) -> usize:
+        self.items.len() # panic: borrow-conflict
+
+pub fn main() -> void:
+    shared := box([1, 2])
+    holder := Holder { items: shared }
+    let mut cursor = shared.splice(0..1, [3])
+    _ := holder.size()
+    _ := cursor.next()
