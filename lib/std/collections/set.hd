@@ -96,9 +96,19 @@ impl[T < Eq & Hash] Set[T]:
     ## See [std-collections.set.union.value](../../../spec/std/collections.md#r-std-collections.set.union.value).
     pub fn union(&self, other: &Set[T]) -> Union[T]:
         if self.len() >= other.len():
-            Union { first: self.into_iter(), rest: other.into_iter(), seen: *self, first_open: true }
+            Union {
+                first: self.into_iter(),
+                rest: other.into_iter(),
+                seen: *self,
+                first_open: true,
+            }
         else:
-            Union { first: other.into_iter(), rest: self.into_iter(), seen: *other, first_open: true }
+            Union {
+                first: other.into_iter(),
+                rest: self.into_iter(),
+                seen: *other,
+                first_open: true,
+            }
 
     ## A lazy snapshot of the elements common to both sets.
     ## See [std-collections.set.intersection.value](../../../spec/std/collections.md#r-std-collections.set.intersection.value).

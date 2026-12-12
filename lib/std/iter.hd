@@ -312,7 +312,10 @@ pub trait Iterator[T < ?Copy] < ?Copy:
                     firsts.push(first)
                     seconds.push(second)
                 .None => break
-        (CA::from_iter(Iterable::[A]::into_iter(firsts)), CB::from_iter(Iterable::[B]::into_iter(seconds)))
+        (
+            CA::from_iter(Iterable::[A]::into_iter(firsts)),
+            CB::from_iter(Iterable::[B]::into_iter(seconds)),
+        )
 
     ## Folds items with `step` until it returns `.Err`, which it returns at once; the rest stay unread.
     ## See [std-iter.try-fold](../../spec/std/iter.md#r-std-iter.try-fold).
