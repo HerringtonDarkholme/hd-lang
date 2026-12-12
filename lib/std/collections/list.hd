@@ -11,6 +11,7 @@ use std.collections.set.Set
 use std.collections.span.{Span, SpanMut, list_span, list_span_mut}
 use std.num.Num
 use std.text.StringBuilder
+use std.rt.TextBuilderValue
 use std.iter.FromIterator
 use std.ops.Index
 use std.ops.IndexMut
@@ -597,7 +598,7 @@ impl[T < ?Copy] List[T]:
         range: Range[usize],
         items: I,
     ) -> ListSplice[T, I, 'a]:
-        replacement := items.into_iter()
+        replacement := items.iter()
         ListSplice { drain: self.drain(range), replacement: replacement }
 
     # cost: O(removed + appended).
@@ -704,13 +705,15 @@ impl[T < ?Copy] List[T]:
     ## See [std-collections.list.shrink-to-fit](../../../spec/std/collections.md#r-std-collections.list.shrink-to-fit).
     pub fn shrink_to_fit(&mut self) -> void:
         if self.len < self.capacity():
-            self.buffer.resize(self.len)
+            let mut room = Buffer::[T].new(self.len)
+            copy_bytes(room.at(0).address, self.buffer.at(0).address, self.len * size_of::[T]())
+            self.buffer = room
 
     ## Returns a new list with `transform` applied to each element, in order.
     ## See [std-collections.list.map](../../../spec/std/collections.md#r-std-collections.list.map).
     pub fn map[U < ?Copy, F < ?Copy & FnMut(&T) -> U](&self, mut transform: F) -> List[U]:
         let mut mapped = List::[U].with_capacity(self.len)
-        for item in self:
+        for item in self.iter():
             mapped.push(transform(item))
         mapped
 
@@ -721,7 +724,7 @@ impl[T < ?Copy] List[T]:
         mut transform: F,
     ) -> List[U]:
         let mut flat: List[U] = []
-        for item in self:
+        for item in self.iter():
             for part in transform(item):
                 flat.push(part)
         flat
@@ -731,9 +734,8 @@ impl[T < ?Copy] List[T]:
     pub fn chunks['a](&'a self, size: usize) -> List[Span[T, 'a]]:
         if size == 0:
             panic("chunks: size must be positive")
-        let mut pieces = List::[Span[T, 'a]].with_capacity(
-            if self.len == 0: 0 else: (self.len - 1) / size + 1,
-        )
+        let mut pieces = []
+        pieces.reserve(if self.len == 0: 0 else: (self.len - 1) / size + 1)
         let start: usize = 0
         while start < self.len:
             remaining := self.len - start
@@ -750,7 +752,8 @@ impl[T < ?Copy] List[T]:
         if size > self.len:
             return []
         last := self.len - size
-        let mut runs = List::[Span[T, 'a]].with_capacity(last + 1)
+        let mut runs = []
+        runs.reserve(last + 1)
         let start: usize = 0
         while start <= last:
             runs.push(self.span().slice(start..start + size))
@@ -817,7 +820,7 @@ impl[T < Copy] List[T]:
     ## See [std-collections.list.filter](../../../spec/std/collections.md#r-std-collections.list.filter).
     pub fn filter[F < ?Copy & FnMut(&T) -> bool](&self, mut keep: F) -> List[T]:
         let mut kept: List[T] = []
-        for item in self:
+        for item in self.iter():
             if keep(item):
                 kept.push(*item)
         kept
@@ -862,8 +865,8 @@ impl[T < Copy] List[T]:
         mut key: F,
     ) -> Map[K, List[T]]:
         let mut groups: Map[K, List[T]] = {}
-        for item in self:
-            groups.get_or_insert(key(item), fn() -> List[T]: []).push(*item)
+        for item in self.iter():
+            groups.get_or_insert(key(item), []).push(*item)
         groups
 
     ## Splits copies of the elements into those for which `keep` is true and the rest, each in list order.
@@ -871,7 +874,7 @@ impl[T < Copy] List[T]:
     pub fn partition[F < ?Copy & FnMut(&T) -> bool](&self, mut keep: F) -> (List[T], List[T]):
         let mut kept: List[T] = []
         let mut rest: List[T] = []
-        for item in self:
+        for item in self.iter():
             if keep(item):
                 kept.push(*item)
             else:
@@ -996,7 +999,7 @@ impl[T < Num] List[T]:
     ## See [std-collections.list.sum](../../../spec/std/collections.md#r-std-collections.list.sum).
     pub fn sum(&self) -> T:
         let total = T::zero()
-        for item in self:
+        for item in self.iter():
             total = total + *item
         total
 
@@ -1024,7 +1027,7 @@ impl[T < Copy & Eq & Hash] List[T]:
     pub fn unique(&self) -> List[T]:
         let mut seen: Set[T] = Set::new()
         let mut kept: List[T] = []
-        for item in self:
+        for item in self.iter():
             if seen.insert(*item):
                 kept.push(*item)
         kept
@@ -1044,10 +1047,10 @@ impl[T < ?Copy & Display] List[T]:
 
 ## The elements that occur in `items`, each with how many times it occurs.
 ## See [std-collections.list.counts](../../../spec/std/collections.md#r-std-collections.list.counts).
-pub fn counts[T < Copy & Eq & Hash](items: &List[T]) -> Map[T, usize]:
+pub fn counts[T < Eq & Hash](items: List[T]) -> Map[T, usize]:
     let mut tally: Map[T, usize] = {}
     for item in items:
-        *tally.get_or_insert(*item, fn() -> usize: 0) += 1
+        *tally.get_or_insert(item, 0) += 1
     tally
 
 ## A cursor that drains a list range and, when dropped, puts the replacement items in its place.
@@ -1154,7 +1157,7 @@ impl[T < ?Copy, 'a] ChunksExact[T, 'a]:
     ## Reverses only the full chunks, preserving their internal element order.
     ## See [std-iter.double-ended.rev](../../../spec/std/iter.md#r-std-iter.double-ended.rev).
     pub fn rev(self) -> Rev[Self, Span[T, 'a]]:
-        DoubleEndedIterator::[Span[T, 'a]]::rev(self)
+        DoubleEndedIterator::[_]::rev(self)
 
 ## A cursor that borrows a `List` and yields its elements by reference.
 ## See [std-collections.uniq-list.iter](../../../spec/std/collections.md#r-std-collections.uniq-list.iter).
