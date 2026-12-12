@@ -525,3 +525,4 @@ lint-unused-expression-i64	cli.lint.unused-expression
 lint-unused-expression-nested-call	cli.lint.unused-expression.effects
 lint-unused-expression-user-add	cli.lint.unused-expression.effects
 lint-unused-expression-quiet	cli.lint.unused-expression,cli.lint.unused-expression.effects,cli.lint.unused-expression.exclusions
+property-consumes-list	cli.test.runner,cli.test.seed.flag

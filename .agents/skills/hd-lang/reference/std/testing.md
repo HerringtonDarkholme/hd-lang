@@ -252,13 +252,13 @@ pub fn it_each[A, T < Termination, $ R](
 ```
 
 Registers one test case for each element of `rows`, named `name[i]`, which runs `body` with that element.
-See [module.testing.reg.calls-ref](spec/lang/10-modules.md#r-module.testing.reg.calls-ref).
+See [module.testing.reg.calls-clone-input](spec/lang/10-modules.md#r-module.testing.reg.calls-clone-input).
 
 <a id="it_prop"></a>
 ## `it_prop`
 
 ```hd
-pub fn it_prop[T < Arbitrary & Debug, R < Termination, $ Q](
+pub fn it_prop[T < Arbitrary & Clone & Debug, R < Termination, $ Q](
     name: string,
     ignore: string? = .None,
     expect_panic: string? = .None,
@@ -273,13 +273,13 @@ pub fn it_prop[T < Arbitrary & Debug, R < Termination, $ Q](
 Registers one property test case, whose inputs `T`'s `Arbitrary` draws.
 After half the draw limit, derived recursive members take their simplest
 values, and containers in those members stop at their next continuation.
-See [module.testing.reg.calls-ref](spec/lang/10-modules.md#r-module.testing.reg.calls-ref).
+See [module.testing.reg.calls-clone-input](spec/lang/10-modules.md#r-module.testing.reg.calls-clone-input).
 
 <a id="it_prop_with"></a>
 ## `it_prop_with`
 
 ```hd
-pub fn it_prop_with[T < Debug, R < Termination, $ Q](
+pub fn it_prop_with[T < Clone & Debug, R < Termination, $ Q](
     name: string,
     gen: fn(&mut Choices) -> T,
     ignore: string? = .None,
@@ -297,7 +297,7 @@ Each generated case has limits of 256 draws or 16,384 draw-buffer bytes. An over
 that case; the result names the dropped count and limits. Twenty overruns
 before ten valid cases fail the test. Draw a seed and expand it into a
 long input when the input needs more than 256 choices.
-See [module.testing.reg.calls-ref](spec/lang/10-modules.md#r-module.testing.reg.calls-ref).
+See [module.testing.reg.calls-clone-input](spec/lang/10-modules.md#r-module.testing.reg.calls-clone-input).
 
 <a id="assert"></a>
 ## `assert`

@@ -22,7 +22,7 @@ pub fn main() -> void $ Console + Probe:
     let xs: List[u8] = [1, 2, 3, 250]
     println("sum ${probe.sum(&xs)}")
     let mut into: List[i32] = [0, 0, 0]
-    let kept = into
+    let kept = into.clone()
     let mut at: u64 = 1
     let v = 2.5
     probe.fill(&mut into, &mut at, &v)
