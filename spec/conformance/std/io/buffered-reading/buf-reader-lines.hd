@@ -19,7 +19,7 @@ tests:
         input := "ab\r\ncdefg\n\nlast\r".to_utf8()
         for capacity in [1, 2, 3, 8192]:
             assert_equal(
-                all_lines!(BufReader::with_capacity(capacity, Cursor::new(input))),
+                all_lines!(BufReader::with_capacity(capacity, Cursor::new(input.clone()))),
                 [.Ok("ab\r\n"), .Ok("cdefg\n"), .Ok("\n"), .Ok("last\r")],
                 reason="capacity $capacity",
             )

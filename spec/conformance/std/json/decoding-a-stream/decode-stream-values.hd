@@ -50,10 +50,10 @@ tests:
             .Ok(Json.Null),
             .Ok(json("3.5")),
         ]
-        assert_equal(values!(Cursor::new(text.to_utf8())), want, reason="one chunk")
+        assert_equal(&values!(Cursor::new(text.to_utf8())), &want, reason="one chunk")
         for step in [1, 2, 3, 7]:
             source := Trickle { bytes: text.to_utf8(), at: 0, step: step }
-            assert_equal(values!(source), want, reason="chunks of $step")
+            assert_equal(&values!(source), &want, reason="chunks of $step")
 
     it("decodes each value as the type next! asks for"):
         let mut stream = decode_stream(

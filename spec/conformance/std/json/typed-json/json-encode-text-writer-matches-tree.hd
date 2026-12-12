@@ -101,10 +101,10 @@ fn old_encode[T < Serialize](value: T) -> string:
     old_text(to_json(value).expect("JSON value is writable"), false)
 
 # Where encode, Display, or pretty differ from the old renderer, or "".
-fn disagreement[T < Serialize & Copy](value: T) -> string:
-    tree := to_json(value).expect("JSON value is writable")
-    expected := old_text(tree, false)
-    now := encode(value).expect("JSON value is writable")
+fn disagreement[T < Serialize](value: T) -> string:
+    tree := to_json(&value).expect("JSON value is writable")
+    expected := old_text(tree.clone(), false)
+    now := encode(&value).expect("JSON value is writable")
     if now != expected:
         return "encode: new ${debug(now)}, old ${debug(expected)}"
     shown := "$tree"
@@ -183,7 +183,7 @@ PIECES := [
 ]
 
 fn text_gen(c: &mut Choices) -> string:
-    parts := c.list(8, fn(inner: &mut Choices) -> string: inner.choose(PIECES))
+    parts := c.list(8, fn(inner: &mut Choices) -> string: inner.choose(PIECES.clone()))
     parts.join("")
 
 fn float_gen(c: &mut Choices) -> f64:
@@ -343,7 +343,7 @@ fn variant_named(name: string, of_data: bool) -> VariantInfo:
 
 impl Serialize for Script:
     fn serialize[W < Serializer](&self, out: &mut W) -> Result[void, W::Error]:
-        for step in self.steps:
+        for step in &*self.steps:
             _ := match step:
                 .Null => out.null()
                 .Int(value) => out.int(value)

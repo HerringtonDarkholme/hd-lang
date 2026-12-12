@@ -49,7 +49,7 @@ impl Read for ReadScript:
         *self.calls += 1
         if max == 0 || self.at == self.steps.len():
             return .Ok([])
-        step := self.steps[self.at]
+        step := self.steps[self.at].clone()
         self.at += 1
         step
 
@@ -91,8 +91,8 @@ tests:
     it("writes strings verbatim including empty strings, NUL and Unicode"):
         let mut output = Recorded {}
         rows := ["a", "\r\n", "", "é😀", "\u{0}"]
-        assert_equal(write_lines!(&mut output, rows), .Ok(()))
-        assert_equal(output.writes, rows.map(fn(line): line.to_utf8()))
+        assert_equal(write_lines!(&mut output, rows.clone()), .Ok(()))
+        assert_equal(&output.writes, &rows.map(fn(line): line.to_utf8()))
         assert_equal(output.flushes, 0)
         let empty_rows: List[string] = []
         assert_equal(write_lines!(&mut output, empty_rows), .Ok(()))
@@ -104,7 +104,7 @@ tests:
         assert(yielded.is_empty())
         let mut output = Recorded { fail_at: .Some(1) }
         assert_equal(write_lines!(&mut output, rows), .Err(IoError.Closed))
-        assert_equal(*yielded, ["a", "b"])
+        assert_equal(&*yielded, &["a", "b"])
         assert_equal(output.writes, ["a".to_utf8()])
         assert_equal(output.flushes, 0)
 

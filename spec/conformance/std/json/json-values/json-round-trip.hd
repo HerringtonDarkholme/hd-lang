@@ -33,22 +33,22 @@ tests:
         value := read("{\"a\":[10,\"s\",null,true]}")
         items := value.get("a")
         assert_equal(
-            items.and_then(fn(found): found.at(1)).and_then(fn(found): found.as_text()),
+            items.as_ref().and_then(fn(found): found.at(1)).and_then(fn(found): found.as_text()),
             .Some("s"),
             reason="text",
         )
         assert_equal(
-            items.and_then(fn(found): found.at(3)).and_then(fn(found): found.as_bool()),
+            items.as_ref().and_then(fn(found): found.at(3)).and_then(fn(found): found.as_bool()),
             .Some(true),
             reason="bool",
         )
         assert_equal(
-            items.and_then(fn(found): found.at(2)).map(fn(found): found.is_null()),
+            items.as_ref().and_then(fn(found): found.at(2)).map(fn(found): found.is_null()),
             .Some(true),
             reason="null",
         )
         assert_equal(
-            items.and_then(fn(found): found.at(0)).and_then(fn(found): found.as_u64()),
+            items.as_ref().and_then(fn(found): found.at(0)).and_then(fn(found): found.as_u64()),
             .Some(10),
             reason="number",
         )
