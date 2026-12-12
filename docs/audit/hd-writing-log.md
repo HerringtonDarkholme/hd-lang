@@ -596,3 +596,7 @@ Append one row per mistake. Kind is `syntax`, `type`, `api` or `semantic`; Helpe
 | 2026-12-12 | #3066 http | Type | Borrowed a success response twice. | ``in argument: expected &Response, found &(&Response)`` | Yes | Pass the existing reference. | GPT-6 (Codex) |
 | 2026-12-12 | #3066 http | Type | Borrowed the status response twice. | ``in argument: expected &Response, found &(&Response)`` | Yes | Pass the existing reference. | GPT-6 (Codex) |
 | 2026-12-12 | #3066 http | Type | Borrowed a recorded answer twice. | ``in argument: expected &Response, found &(&Response)`` | Yes | Pass the existing reference. | GPT-6 (Codex) |
+| 2026-12-12 | #3066 engine frames | Type | Passed a borrowed frame to class. | ``in argument: expected i64, found &i64`` | Yes | Dereference the frame. | GPT-6 (Codex) |
+| 2026-12-12 | #3066 engine duplicates | Borrow | Borrowed the best draws through the mutable shrinker. | ``this changes `s` while `b` refers to it and is used later; make the change after `b`'s last use`` | Yes | Keep the immutable run handle locally. | GPT-6 (Codex) |
+| 2026-12-12 | #3066 engine notice | Type | Inferred an optional notice from two unqualified variants. | `` `.Some` needs an expected enum type`` | Yes | Annotate the binding as string?. | GPT-6 (Codex) |
+| 2026-12-12 | #3066 engine region | Syntax | Indented the record call a level too far. | ``column 25 is not an active indentation level`` | Yes | Align the statements in the conditional. | GPT-6 (Codex) |
