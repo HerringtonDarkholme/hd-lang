@@ -257,9 +257,46 @@ fn accesses(
     roots: &Roots,
 ) -> HashMap<u32, Acc> {
     let mut out: HashMap<u32, Acc> = HashMap::default();
+    // The sites whose shared loan becomes exclusive at their call.
+    let activated: HashSet<u32> = (cx.instructions(id).iter())
+        .filter(|&&i| b.tags[i] == Tag::LoanBegin && b.data[i][1] & loan_word::ACTIVATE != 0)
+        .map(|&i| b.data[i][0])
+        .collect();
+    let lend = |out: &mut HashMap<u32, Acc>, v: usize, mutable: bool, target: Ty| {
+        let acc = out.entry(u32::try_from(v).expect("insts")).or_default();
+        let (seen, owned) = if mutable {
+            (&mut acc.w, &mut acc.owned_w)
+        } else {
+            (&mut acc.r, &mut acc.owned_r)
+        };
+        if !seen.contains(&target) {
+            seen.push(target);
+            owned.push(0);
+        }
+    };
     for &i in cx.instructions(id) {
         let iu = u32::try_from(i).expect("insts");
         match b.tags[i] {
+            // A call's loan on a `*T` it lends is an access of the whole
+            // object at the pointer's read, whether or not the call is
+            // still there: an inlined callee whose own accesses fold away
+            // (`alias.len()` discarded) still lends, and its check panics
+            // `borrow-conflict` (`ref.convert.lend.loan`).
+            Tag::LoanBegin if b.data[i][1] & loan_word::ACTIVATE == 0 => {
+                let [site, word] = b.data[i];
+                let v = site as usize;
+                if b.tags.get(v) == Some(&Tag::Read)
+                    && let Some(Reference {
+                        target,
+                        whole: true,
+                        fat: false,
+                        ..
+                    }) = cx.reference(b.ty[v])
+                {
+                    let mutable = word & loan_word::EXCL != 0 || activated.contains(&site);
+                    lend(&mut out, v, mutable, target);
+                }
+            }
             Tag::Store | Tag::IsUnique | Tag::Ref | Tag::Read => {
                 let Some(p) = b.decode_place(b.data[i][0]) else {
                     continue;
@@ -327,14 +364,7 @@ fn accesses(
                 for (mutable, target) in
                     lent_objects(cx, types, id, b, params.get(k), v, k, receiver)
                 {
-                    let acc = out.entry(u32::try_from(v).expect("insts")).or_default();
-                    if mutable {
-                        acc.w.push(target);
-                        acc.owned_w.push(0);
-                    } else {
-                        acc.r.push(target);
-                        acc.owned_r.push(0);
-                    }
+                    lend(&mut out, v, mutable, target);
                 }
             }
         }
