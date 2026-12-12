@@ -1,5 +1,5 @@
 # test: a clone of a map with unit or tuple values, a set and a deque is independent and each copy is released once
-# Spec: std-collections.map.clone, std-collections.struct.clone.
+# Spec: std-collections.map.clone-members, std-collections.struct.clone.
 use std.collections.{Deque, Set}
 use std.testing.assert_equal
 

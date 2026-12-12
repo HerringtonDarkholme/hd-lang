@@ -29,22 +29,34 @@ tests:
 
     it("a collected deque keeps order and supports wrapping and growth"):
         let mut queue = [+1, 2, 3, 4].into_iter().collect::[Deque[i32]]()
-        assert_equal(queue.into_iter().collect(), [+1, 2, 3, 4], reason="source order")
+        assert_equal(
+            queue.iter().map(fn(value): *value).collect(),
+            [+1, 2, 3, 4],
+            reason="source order",
+        )
         assert_equal(queue.pop_front(), .Some(1), reason="front")
         queue.push_back(5)
         queue.push_front(0)
-        assert_equal(queue.into_iter().collect(), [+0, 2, 3, 4, 5], reason="wrap then grow")
+        assert_equal(
+            queue.iter().map(fn(value): *value).collect(),
+            [+0, 2, 3, 4, 5],
+            reason="wrap then grow",
+        )
         assert_equal(queue.pop_back(), .Some(5), reason="back")
         queue.push_back(6)
-        assert_equal(queue.into_iter().collect(), [+0, 2, 3, 4, 6], reason="write after pop")
+        assert_equal(
+            queue.iter().map(fn(value): *value).collect(),
+            [+0, 2, 3, 4, 6],
+            reason="write after pop",
+        )
 
     it("empty and single-item collections work at both ends"):
         let empty: List[i32] = []
-        let mut queue = empty.into_iter().collect::[Deque[i32]]()
+        let mut queue = empty.iter().map(fn(value): *value).collect::[Deque[i32]]()
         assert(queue.is_empty(), reason="empty deque")
         queue.push_front(7)
         assert_equal(queue.pop_back(), .Some(7), reason="empty deque can grow")
-        let mut heap = empty.into_iter().collect::[Heap[i32]]()
+        let mut heap = empty.iter().map(fn(value): *value).collect::[Heap[i32]]()
         assert_equal(heap.pop(), .None, reason="empty heap")
         heap.push(8)
         assert_equal(heap.pop(), .Some(8), reason="empty heap can grow")
@@ -58,7 +70,7 @@ tests:
         assert_equal(source.next(), .None, reason="by_ref drains the original owned cursor")
         assert_equal(heap.len(), 7, reason="every item")
         assert_equal(heap.peek(), .Some(9), reason="largest first")
-        copy := heap
+        copy := heap.clone()
         let mut popped: List[i32] = []
         while true:
             match heap.pop():

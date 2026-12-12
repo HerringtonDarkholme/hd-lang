@@ -112,7 +112,7 @@ fn positive_stock() -> Map[string, i32]:
 | reference access | `get_ref['a](&'a self, key: K) -> (&'a V)?` |
 | borrowed iteration | `iter['a](&'a self) -> MapIter[K, V, 'a]`; `iter_mut['a](&'a mut self) -> MapIterMut[K, V, 'a]` |
 | consuming cursor | `Iterable[(K, V)]` with `MapIntoIter[K, V]`; `FromIterator[(K, V)]` |
-| `Clone` | when `V < Clone` |
+| `Clone` | when `K < Clone` and `V < Clone` |
 
 1. r[std-collections.map.type] `std.collections` declares `Map[K < Eq & Hash, V]` with private fields and `impl[K < Eq & Hash, V] !Copy for Map[K, V]`. It is a prelude name.
 2. r[std-collections.map.len] `len()` returns the number of entries, and `is_empty()` is true exactly when that number is zero.
@@ -129,7 +129,7 @@ fn positive_stock() -> Map[string, i32]:
 13. r[std-collections.map.index-set] Its `IndexSet[K, V]` implementation inserts or replaces the key's value, moving `V` and dropping any previous value.
 14. r[std-collections.map.pinned-bulk] `drain`, `retain`, and `reserve` hold the whole map, by [`ref.excl.alias.conflict`](../lang/13-values-and-references.md#r-ref.excl.alias.conflict). Called through an alias while a reference into an entry is live, each panics. Panic: `borrow-conflict`.
 15. r[std-collections.map.pinned-insert] `insert`, `get_or_insert`, `extend`, and the `IndexSet` implementation (`map[key] = value`) can rehash the map's buffer, so each holds the whole map, by [`ref.excl.alias.conflict`](../lang/13-values-and-references.md#r-ref.excl.alias.conflict). Called through an alias while a reference into an entry is live, each panics. Panic: `borrow-conflict`.
-16. r[std-collections.map.clone] For `V < Clone`, `Map[K, V]` implements [`Clone`](../lang/13-values-and-references.md#clone): `clone` returns a map with the same entries, iteration order, capacity and seed, each value cloned, without rehashing a key.
+16. r[std-collections.map.clone-members] For `K < Clone` and `V < Clone`, `Map[K, V]` implements [`Clone`](../lang/13-values-and-references.md#clone): `clone` returns a map with the same entries, iteration order, capacity and seed, each key and value cloned, without rehashing a key.
 
 > Note: the collection extensions consume `Iterable` sources; [`flow.for.iterator.iterable-not-implied`](../lang/06-control-flow.md#r-flow.for.iterator.iterable-not-implied) keeps cursors distinct from iterables.
 

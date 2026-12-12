@@ -11,11 +11,12 @@ tests:
         for value in ["b", "a", "c"]:
             heap.push(value)
             assert_equal(heap.capacity(), initial)
-        saved := heap
+        saved := heap.clone()
+        saved_capacity := saved.capacity()
         heap.reserve(1000)
         assert(heap.capacity() >= heap.len() + 1000)
         assert_equal(heap.peek(), .Some("c"))
-        assert_equal(saved.capacity(), initial)
+        assert_equal(saved.capacity(), saved_capacity)
         heap.push("z")
         assert_equal(heap.pop(), .Some("z"))
         assert_equal(saved.peek(), .Some("c"))
