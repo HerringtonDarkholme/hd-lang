@@ -6,7 +6,7 @@
 # `next` returns an owned string option: the Some result is released after
 # `x.len()`. The proven None exit takes no payload count.
 fn names(xs: List[string]) -> impl Iterator[string]:
-    Iterable::[string]::into_iter(xs)
+    xs.into_iter()
 
 fn count_long(xs: List[string]) -> usize:
     let n: usize = 0

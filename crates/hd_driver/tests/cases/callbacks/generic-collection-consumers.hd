@@ -8,7 +8,7 @@ fn any(values: &List[i32], target: i32) -> bool:
     values.any(fn(value: &i32) -> bool: *value == target)
 
 fn folded(values: List[i32], scale: i32) -> i32:
-    Iterable::[i32]::into_iter(values).fold(+0, fn(total: i32, value: i32) -> i32: total + value * scale)
+    values.into_iter().fold(+0, fn(total: i32, value: i32) -> i32: total + value * scale)
 
 fn sorted(values: &mut List[i32]) -> void:
     values.sort()

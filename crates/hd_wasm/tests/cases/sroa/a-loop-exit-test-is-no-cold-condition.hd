@@ -42,7 +42,7 @@ fn over_range(n: i64) -> i64:
 
 fn by_hand(xs: List[i64]) -> i64:
     let mut c = Counter { hits: 0, misses: 0 }
-    let mut it = Iterable::[i64]::into_iter(xs)
+    let mut it = xs.into_iter()
     while true:
         match it.next():
             .Some(x) =>
