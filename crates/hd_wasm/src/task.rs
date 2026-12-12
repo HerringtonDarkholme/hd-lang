@@ -2174,8 +2174,8 @@ fn idle_block(m: &Module) -> Func {
     f
 }
 
-// A homogeneous all frame holds a count on the object that owns its tasks
-// (std boxes the list) and reads them at their span's base; it owns a
+// A homogeneous all frame reads its tasks at their span's base, in a
+// list its caller holds and lends it for the frame's life; it owns a
 // result room (std's `room`: count 1, descriptor 0) that it hands over
 // once complete, per-child initialized bits, and a compact 31-way waker
 // tree. Internal nodes summarize ready branches; draining set bits visits
@@ -2186,8 +2186,7 @@ const ALL_LEFT: u64 = 32;
 const ALL_LEN: u64 = 36;
 const ALL_COUNT: u64 = 40;
 const ALL_NODES: u64 = 44;
-const ALL_OWNER: u64 = 48;
-const ALL_CELLS: u32 = 52;
+const ALL_CELLS: u32 = 48;
 const ALL_NODE_SIZE: u32 = 16;
 const ALL_LEAF: i32 = i32::MIN;
 
@@ -2240,10 +2239,10 @@ fn all_done(f: &mut Func, index: u32, state: i32) {
     f.op(Instruction::I32Store(mem(HEAP, ALL_LEFT, 2)));
 }
 
-/// [`Helper::All`] part 0: `(owner, base, len) -> frame`, the frame over
-/// the `len` tasks at `base`, which counted object `owner` keeps alive.
+/// [`Helper::All`] part 0: `(base, len) -> frame`, the frame over the
+/// `len` tasks at `base`.
 fn all_cold(m: &Module, elem: &Elem) -> Func {
-    let mut f = m.func("rt:all_cold", vec![Val::I32; 3], vec![Val::I32]);
+    let mut f = m.func("rt:all_cold", vec![Val::I32; 2], vec![Val::I32]);
     let [n, count, width, previous, offset, row, base, children, at] = f.locals([
         Val::I32,
         Val::I32,
@@ -2255,7 +2254,7 @@ fn all_cold(m: &Module, elem: &Elem) -> Func {
         Val::I32,
         Val::I32,
     ]);
-    f.get(2);
+    f.get(1);
     f.set(n);
     // No overflowing n+30: quotient plus a nonzero remainder.
     f.get(n);
@@ -2360,13 +2359,9 @@ fn all_cold(m: &Module, elem: &Elem) -> Func {
     f.op(Instruction::I32Add);
     f.op(Instruction::I32Add);
     f.op(Instruction::I32Store(mem(HEAP, ALL_NODES, 2)));
-    for (k, field) in [(0, ALL_OWNER), (1, ALL_TASKS)] {
-        f.get(at);
-        f.get(k);
-        f.op(Instruction::I32Store(mem(HEAP, field, 2)));
-    }
+    f.get(at);
     f.get(0);
-    f.helper(Helper::RetainAny);
+    f.op(Instruction::I32Store(mem(HEAP, ALL_TASKS, 2)));
     f.get(at);
     results_room(&mut f, n, elem.size);
     f.op(Instruction::I32Store(mem(HEAP, ALL_RESULTS, 2)));
@@ -2922,8 +2917,6 @@ fn all_drop(m: &Module, elem: &Elem) -> Func {
     }
     f.get(buffer);
     f.helper(Helper::ReleaseRef);
-    all_field(&mut f, 0, ALL_OWNER);
-    f.helper(Helper::ReleaseRef);
     all_field(&mut f, 0, ALL_COUNT);
     f.set(count);
     all_for(&mut f, count, |f, index| {
@@ -2934,15 +2927,13 @@ fn all_drop(m: &Module, elem: &Elem) -> Func {
     f
 }
 
-/// The counted object that owns a race frame's tasks (std boxes the
-/// list), which the frame holds with a count of its own.
-const RACE_OWNER: u32 = F_SAVED;
-/// The address of the race's first task in its owner's span.
-const RACE_BASE: u32 = F_SAVED + 4;
+/// The address of the race's first task, in a list its caller holds and
+/// lends the frame for the frame's life.
+const RACE_BASE: u32 = F_SAVED;
 /// The number of tasks.
-const RACE_LEN: u32 = F_SAVED + 8;
+const RACE_LEN: u32 = F_SAVED + 4;
 /// Where a race frame keeps its winner's value while losers settle.
-const RACE_WIN: u32 = F_SAVED + 16;
+const RACE_WIN: u32 = F_SAVED + 8;
 
 /// Each value of a race's result with its offset in the frame, and the
 /// frame's payload size.
@@ -2958,12 +2949,11 @@ fn race_area(results: &[Val]) -> (Vec<(u32, Val)>, u32) {
     (out, at.div_ceil(8) * 8)
 }
 
-/// [`Helper::Race`] part 0: `(owner, base, len) -> frame`, `race!`'s
-/// frame over the `len` tasks at `base`, which counted object `owner`
-/// keeps alive; the frame holds the owner with a count of its own.
+/// [`Helper::Race`] part 0: `(base, len) -> frame`, `race!`'s frame over
+/// the `len` tasks at `base`.
 fn race_cold(m: &Module, results: &[Val], counted: &crate::rt::Counted) -> Func {
     let (_, size) = race_area(results);
-    let mut f = m.func("rt:race_cold", vec![Val::I32; 3], vec![Val::I32]);
+    let mut f = m.func("rt:race_cold", vec![Val::I32; 2], vec![Val::I32]);
     let drop = Sym::Helper(Helper::RaceDrop {
         results: results.to_vec(),
         counted: counted.clone(),
@@ -2978,13 +2968,11 @@ fn race_cold(m: &Module, results: &[Val], counted: &crate::rt::Counted) -> Func 
     f.table_slot(Sym::Helper(h(1)));
     f.op(Instruction::I32Store(mem(HEAP, F_POLL, 2)));
     cancel_slot(&mut f, m, fr, Sym::Helper(h(2)));
-    for (k, at) in [(0, RACE_OWNER), (1, RACE_BASE), (2, RACE_LEN)] {
+    for (k, at) in [(0, RACE_BASE), (1, RACE_LEN)] {
         f.get(fr);
         f.get(k);
         f.op(Instruction::I32Store(mem(HEAP, u64::from(at), 2)));
     }
-    f.get(0);
-    f.helper(Helper::RetainAny);
     f.get(fr);
     f
 }
@@ -3147,14 +3135,11 @@ fn race_cancel(m: &Module) -> Func {
     f
 }
 
-/// [`Helper::RaceDrop`]: one count less on the tasks' owner, and on a winner's
-/// value that no poll handed out.
+/// [`Helper::RaceDrop`]: one count less on a winner's value that no poll
+/// handed out.
 fn race_drop(m: &Module, results: &[Val], counted: &crate::rt::Counted) -> Func {
     let (area, _) = race_area(results);
     let mut f = m.func("rt:race_drop", vec![Val::I32], vec![]);
-    f.get(0);
-    f.op(Instruction::I32Load(mem(HEAP, u64::from(RACE_OWNER), 2)));
-    f.helper(Helper::ReleaseRef);
     if counted.counts() {
         f.get(0);
         f.op(Instruction::I32Load(mem(HEAP, F_STATE, 2)));

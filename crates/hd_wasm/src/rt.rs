@@ -2920,7 +2920,7 @@ pub fn arity(helper: &Helper) -> (usize, usize) {
         | H::RuntimeType(_) => (1, 1),
         // A combinator frame's tasks: their owner, `span_base` and
         // `span_len` (`std.task`).
-        H::Race { part: 0, .. } | H::All { part: 0, .. } => (3, 1),
+        H::Race { part: 0, .. } | H::All { part: 0, .. } => (2, 1),
         H::Opaque
         | H::FreeClass
         | H::FreeFrame

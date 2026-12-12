@@ -466,7 +466,10 @@ assert.deepEqual(finished, [h1, h3, h1 + 0x100000, h2 + 0x200000]);
                 2,
             )));
         });
+        // The frame's `base`: the first task's address.
         f.get(buffer);
+        f.u32(hd_wasm::testing::rt::LIST_ELEMS);
+        f.op(I::I32Add);
         let tasks = Sym::Inst(hd_base::Hash128(48_903));
         m.define(tasks.clone(), f);
         m.export("tasks", tasks);
@@ -476,11 +479,8 @@ assert.deepEqual(finished, [h1, h3, h1 + 0x100000, h2 + 0x200000]);
         f.i32(4);
         f.op(I::I32Mul);
         f.op(I::I32Add);
-        f.op(I::I32Load(mem(
-            HEAP,
-            u64::from(hd_wasm::testing::rt::LIST_ELEMS),
-            2,
-        )));
+        // The results are a room: the values from its address on.
+        f.op(I::I32Load(mem(HEAP, 0, 2)));
         let peek = Sym::Inst(hd_base::Hash128(48_904));
         m.define(peek.clone(), f);
         m.export("peek", peek);
@@ -502,7 +502,7 @@ for (const n of [0, 1, 31, 32, 961, 962, 2000]) {
     (imports[im.module] ??= {})[im.name] ??= () => { throw Error(im.module + ':' + im.name); };
   }
   const w = new WebAssembly.Instance(module_, imports).exports;
-  const frame = w.all(w.tasks(n));
+  const frame = w.all(w.tasks(n), n);
   let [complete, values] = w.poll(frame);
   assert.deepEqual(calls, Array.from({length: n}, (_, i) => i));
   if (!n) { assert.equal(complete, 1); continue; }
@@ -522,7 +522,7 @@ for (const n of [0, 1, 31, 32, 961, 962, 2000]) {
   for (let id = 0; id < n; id++) assert.equal(w.peek(values, id), id * 3);
   assert.equal(Number(w['hd.all_polls'].value), n * 2);
   w.cancel(frame); assert.deepEqual(cancelled, [], 'completed children are not cancelled');
-  const other = w.all(w.tasks(n)); calls.length = 0; regs.clear(); done.clear();
+  const other = w.all(w.tasks(n), n); calls.length = 0; regs.clear(); done.clear();
   w.poll(other); w.cancel(other);
   assert.deepEqual(cancelled, Array.from({length: n}, (_, i) => i));
   calls.length = 0; w.poll(other); assert.deepEqual(calls, [], 'cancelled all never polls children');
