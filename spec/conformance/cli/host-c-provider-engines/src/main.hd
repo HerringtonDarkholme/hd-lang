@@ -9,7 +9,7 @@ pub fn main!() -> void $ Console + Both:
     let mut at: u64 = 7
     let data: List[u8] = [1, 2, 3]
     let mut into: List[i32] = [0, 0]
-    let kept = into
+    let kept = into.clone()
     n := both.write("é.txt", &data, &mut at, 1.5)
     println("write ${n}, at ${at}")
     ok := both.fill(&mut into, -5000000000, 4000000000)

@@ -1,0 +1,27 @@
+# Property inputs may be consumed, including explicitly supplied examples.
+use std.testing.{Choices, assert_equal, it_prop, it_prop_with}
+
+fn consume(values: List[usize]) -> void:
+    expected := values.len()
+    let count: usize = 0
+    for _value in values:
+        count += 1
+    assert_equal(count, expected, reason="the property consumes its list")
+
+fn values(c: &mut Choices) -> List[usize]:
+    c.list(4, fn(inner: &mut Choices) -> usize: inner.int(0..=9))
+
+tests:
+    it_prop(
+        "arbitrary lists can be consumed",
+        cases=3,
+        examples=[[1, 2], []],
+        prop=fn!(xs: List[usize]): consume(xs),
+    )
+    it_prop_with(
+        "generated lists can be consumed",
+        gen=values,
+        cases=3,
+        examples=[[3], []],
+        prop=fn!(xs: List[usize]): consume(xs),
+    )

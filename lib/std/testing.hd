@@ -1088,7 +1088,7 @@ impl[A < Arbitrary, B < Arbitrary, C < Arbitrary] Arbitrary for (A, B, C):
 # the call's arguments that body takes. Any other call is an error
 # (module.testing.direct-call), so these bodies never run.
 ## Registers one test case for each element of `rows`, named `name[i]`, which runs `body` with that element.
-## See [module.testing.reg.calls-ref](../../spec/lang/10-modules.md#r-module.testing.reg.calls-ref).
+## See [module.testing.reg.calls-clone-input](../../spec/lang/10-modules.md#r-module.testing.reg.calls-clone-input).
 pub fn it_each[A, T < Termination, $ R](
     name: string,
     rows: List[A],
@@ -1102,8 +1102,8 @@ pub fn it_each[A, T < Termination, $ R](
 ## Registers one property test case, whose inputs `T`'s `Arbitrary` draws.
 ## After half the draw limit, derived recursive members take their simplest
 ## values, and containers in those members stop at their next continuation.
-## See [module.testing.reg.calls-ref](../../spec/lang/10-modules.md#r-module.testing.reg.calls-ref).
-pub fn it_prop[T < Arbitrary & Debug, R < Termination, $ Q](
+## See [module.testing.reg.calls-clone-input](../../spec/lang/10-modules.md#r-module.testing.reg.calls-clone-input).
+pub fn it_prop[T < Arbitrary & Clone & Debug, R < Termination, $ Q](
     name: string,
     ignore: string? = .None,
     expect_panic: string? = .None,
@@ -1120,8 +1120,8 @@ pub fn it_prop[T < Arbitrary & Debug, R < Termination, $ Q](
 ## that case; the result names the dropped count and limits. Twenty overruns
 ## before ten valid cases fail the test. Draw a seed and expand it into a
 ## long input when the input needs more than 256 choices.
-## See [module.testing.reg.calls-ref](../../spec/lang/10-modules.md#r-module.testing.reg.calls-ref).
-pub fn it_prop_with[T < Debug, R < Termination, $ Q](
+## See [module.testing.reg.calls-clone-input](../../spec/lang/10-modules.md#r-module.testing.reg.calls-clone-input).
+pub fn it_prop_with[T < Clone & Debug, R < Termination, $ Q](
     name: string,
     gen: fn(&mut Choices) -> T,
     ignore: string? = .None,
@@ -1160,7 +1160,7 @@ fn each_case![A, T, $ R](
 # example the case names or draws the input with `T`'s `Arbitrary` from a
 # fresh `Choices`, shows the input's `Debug` text, and runs `prop`
 # (r-std-testing.runner.show-before-body).
-fn prop_case![T < Copy & Arbitrary & Debug, R < Skipped, $ Q](
+fn prop_case![T < Clone & Arbitrary & Debug, R < Skipped, $ Q](
     _name: string,
     _ignore: string?,
     _expect_panic: string?,
@@ -1174,20 +1174,19 @@ fn prop_case![T < Copy & Arbitrary & Debug, R < Skipped, $ Q](
     current := runner.request(cases, shrink, examples.len())
     match current.example:
         .Some(index) =>
-            value := examples[index]
-            runner.show(debug(value))
-            prop!(value)
+            runner.show(debug(&examples[index]))
+            prop!(examples[index].clone())
         .None =>
             let mut c = choices(runner, current)
             value := c.draw::[T]()
             if !c.done():
                 c.show("")
                 return R::skipped()
-            c.show(debug(value))
-            prop!(value)
+            c.show(debug(&value))
+            prop!(value.clone())
 
 # The same for `it_prop_with`, which draws the input with `gen`.
-fn prop_with_case![T < Copy & Debug, R < Skipped, $ Q](
+fn prop_with_case![T < Clone & Debug, R < Skipped, $ Q](
     _name: string,
     gen: fn(&mut Choices) -> T,
     _ignore: string?,
@@ -1202,17 +1201,16 @@ fn prop_with_case![T < Copy & Debug, R < Skipped, $ Q](
     current := runner.request(cases, shrink, examples.len())
     match current.example:
         .Some(index) =>
-            value := examples[index]
-            runner.show(debug(value))
-            prop!(value)
+            runner.show(debug(&examples[index]))
+            prop!(examples[index].clone())
         .None =>
             let mut c = choices(runner, current)
             value := gen(&mut c)
             if !c.done():
                 c.show("")
                 return R::skipped()
-            c.show(debug(value))
-            prop!(value)
+            c.show(debug(&value))
+            prop!(value.clone())
 
 # The result of a property case whose body does not run: an invalid
 # replay, a discard, or a draw past the limit (r-std-testing.prop.outcome).
