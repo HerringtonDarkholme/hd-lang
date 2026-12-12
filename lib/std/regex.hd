@@ -185,16 +185,16 @@ impl Regex:
         source := Pattern::of(pattern)
         let mut names: List[string] = [""]
         let mut context = ParseContext { flags: 0, folds: [] }
-        parsed := parse_alternation(source, 0, &mut names, &mut context)?
+        parsed := parse_alternation(&source, 0, &mut names, &mut context)?
         if parsed.next < source.chars.len():
             return .Err(RegexError.UnmatchedParen(source.offsets[parsed.next]))
-        if program_size(parsed.node) > max_program():
+        if program_size(&parsed.node) > max_program():
             return .Err(RegexError.TooLarge(0))
         let mut program: List[Inst] = []
-        compile(parsed.node, &mut program)
+        compile(&parsed.node, &mut program)
         program.push(Inst.Done)
         # Boxed because every copy of the regex and every search share it.
-        filter := prefilter(parsed.node)
+        filter := prefilter(&parsed.node)
         let mut plain = lower(program)
         pair := rare_pair(filter.literal)
         plain.rare1 = pair._0
@@ -202,17 +202,25 @@ impl Regex:
         lowered := box(plain)
         built := automaton(lowered)
         done := lowered.ops.len() - 1
-        forward := new_dfa(built.forward, &built, built.nodes, done, true, filter.literal != "")
-        reverse := new_dfa(built.reverse, &built, done, 0, false, false)
+        forward := new_dfa(
+            built.forward,
+            &built.classes,
+            &built.reps,
+            built.nodes,
+            done,
+            true,
+            filter.literal != "",
+        )
+        reverse := new_dfa(built.reverse, &built.classes, &built.reps, done, 0, false, false)
         .Ok(
             Regex {
                 text: pattern,
                 program: lowered,
-                filter: filter,
+                filter: filter.clone(),
                 forward: forward,
                 reverse: reverse,
                 # Boxed because every copy of the regex shares it between calls.
-                idle: box(blank_vm(lowered, filter, forward, reverse)),
+                idle: box(blank_vm(lowered, &filter, forward, reverse)),
                 names: names,
             },
         )
@@ -221,8 +229,8 @@ impl Regex:
     ## See [std-regex.regex.capture-names](../../spec/std/regex.md#r-std-regex.regex.capture-names).
     pub fn capture_names(&self) -> List[string?]:
         let mut out: List[string?] = []
-        for name in self.names:
-            out.push(if name == "": .None else: .Some(name))
+        for name in &self.names:
+            out.push(if *name == "": .None else: .Some(*name))
         out
 
     # The pattern as written.
@@ -267,7 +275,7 @@ impl Regex:
     ## Every non-overlapping match in `text`, from left to right.
     ## See [std-regex.find-all.iterator](../../spec/std/regex.md#r-std-regex.find-all.iterator).
     pub fn find_all(&self, text: string) -> Matches:
-        Matches { cursor: SearchCursor::new(*self, text, 2) }
+        Matches { cursor: SearchCursor::new(self.clone(), text, 2) }
 
     # The groups of the first match (r-std-regex.captures): the DFAs find
     # its bounds and the Pike VM its groups (`locate`).
@@ -284,7 +292,7 @@ impl Regex:
         if first < 0:
             return .None
         vm := self.take(text, self.slot_count(), first)
-        let found: Captures? = if locate(vm, from): .Some(vm.groups(self.names)) else: .None
+        let found: Captures? = if locate(vm, from): .Some(vm.groups(&self.names)) else: .None
         self.give(vm)
         found
 
@@ -300,7 +308,7 @@ impl Regex:
     ## The capture groups of every non-overlapping match, from left to right.
     ## See [std-regex.captures-all.iterator](../../spec/std/regex.md#r-std-regex.captures-all.iterator).
     pub fn captures_all(&self, text: string) -> CaptureMatches:
-        CaptureMatches { cursor: SearchCursor::new(*self, text, self.slot_count()) }
+        CaptureMatches { cursor: SearchCursor::new(self.clone(), text, self.slot_count()) }
 
     # `text` with its first match replaced (r-std-regex.replace.replacer). The
     # groups come from the Pike VM when the replacer needs captures.
@@ -397,7 +405,7 @@ impl Regex:
 
     # The groups of the match `vm` found, as a replacement expands them.
     fn groups_of(&self, vm: &Vm) -> Captures:
-        if vm.slot_count > 2: vm.groups(self.names) else: vm.groups([""])
+        if vm.slot_count > 2: vm.groups(&self.names) else: vm.groups(&[""])
 
     # The VM for one call on `text`: the regex's own, readied for it, or a
     # new one when a search holds that one. A replacement callback can
@@ -407,7 +415,7 @@ impl Regex:
         let vm = self.idle
         if vm.busy:
             # Boxed because a call holds its VM by reference, as it holds the shared one.
-            vm = box(blank_vm(self.program, self.filter, self.forward, self.reverse))
+            vm = box(blank_vm(self.program, &self.filter, self.forward, self.reverse))
         ready(vm, text, slot_count, first)
         vm.busy = true
         vm
@@ -483,7 +491,7 @@ impl Iterator[Captures] for CaptureMatches:
         if !self.cursor.next():
             return .None
         match self.cursor.vm.as_ref():
-            .Some(vm) => .Some((&*(*vm)).groups(self.cursor.regex.names))
+            .Some(vm) => .Some((&*(*vm)).groups(&self.cursor.regex.names))
             .None => .None
 
 ## A lazy cursor over the pieces between non-overlapping matches.
@@ -670,7 +678,7 @@ impl Deserializer for CaptureReader:
         .Err(self.invalid("tuple variant"))
 
     fn member(&mut self, m: &Member) -> Result[void, RegexError]:
-        name := member_name(m, self.facts)
+        name := member_name(m, self.facts.clone())
         if self.variant:
             return .Err(self.invalid("payload-free variant"))
         self.group = name
@@ -716,16 +724,16 @@ impl Pattern:
         Pattern { text: text, chars: chars, offsets: offsets }
 
     # The text from character `start` up to character `end`.
-    fn piece(self, start: usize, end: usize) -> string:
+    fn piece(&self, start: usize, end: usize) -> string:
         self.text.slice(self.offsets[start], self.offsets[end])
 
-    fn at(self, index: usize) -> char?:
+    fn at(&self, index: usize) -> char?:
         if index < self.chars.len(): .Some(self.chars[index]) else: .None
 
-    fn has(self, index: usize, c: char) -> bool:
+    fn has(&self, index: usize, c: char) -> bool:
         index < self.chars.len() && self.chars[index] == c
 
-    fn offset(self, index: usize) -> usize:
+    fn offset(&self, index: usize) -> usize:
         self.offsets[index]
 
 # The syntax tree.
@@ -763,7 +771,7 @@ struct ParseContext:
 
 # `a|b|c`: one or more concatenations.
 fn parse_alternation(
-    source: Pattern,
+    source: &Pattern,
     start: usize,
     names: &mut List[string],
     context: &mut ParseContext,
@@ -779,13 +787,13 @@ fn parse_alternation(
         else:
             break
     if branches.len() == 1:
-        return .Ok(Step { node: branches[0], next: at })
+        return .Ok(Step { node: branches.pop().unwrap(), next: at })
     .Ok(Step { node: Node.Alternate(branches), next: at })
 
 # A run of atoms, each with at most one quantifier, up to `|`, `)`, or the
 # end.
 fn parse_concat(
-    source: Pattern,
+    source: &Pattern,
     start: usize,
     names: &mut List[string],
     context: &mut ParseContext,
@@ -828,10 +836,10 @@ fn parse_concat(
     if items.len() == 0:
         return .Ok(Step { node: Node.Empty, next: at })
     if items.len() == 1:
-        return .Ok(Step { node: items[0], next: at })
+        return .Ok(Step { node: items.pop().unwrap(), next: at })
     .Ok(Step { node: Node.Concat(items), next: at })
 
-fn quantifier_at(source: Pattern, at: usize) -> bool:
+fn quantifier_at(source: &Pattern, at: usize) -> bool:
     match source.at(at):
         .Some(c) =>
             if c == '*' || c == '+' || c == '?':
@@ -846,7 +854,7 @@ struct Counts:
     max: usize?
     next: usize
 
-fn counts_at(source: Pattern, start: usize) -> Counts?:
+fn counts_at(source: &Pattern, start: usize) -> Counts?:
     if !source.has(start, '{'):
         return .None
     low := number_at(source, start + 1)?
@@ -868,7 +876,7 @@ struct Number:
     next: usize
 
 # A run of ASCII digits, held below 100000 so it cannot overflow.
-fn number_at(source: Pattern, start: usize) -> Number?:
+fn number_at(source: &Pattern, start: usize) -> Number?:
     let value: usize = 0
     let at = start
     while true:
@@ -891,7 +899,7 @@ fn char_digit(c: char) -> usize:
     0
 
 # A quantifier after `atom`, if one follows, with its lazy `?`.
-fn parse_repeat(source: Pattern, atom: Step, flags: u32) -> Result[Step, RegexError]:
+fn parse_repeat(source: &Pattern, atom: Step, flags: u32) -> Result[Step, RegexError]:
     at := atom.next
     let min: usize = 0
     let max: usize? = .None
@@ -924,7 +932,7 @@ fn parse_repeat(source: Pattern, atom: Step, flags: u32) -> Result[Step, RegexEr
     .Ok(Step { node: Node.Repeat(box(atom.node), min, max, greedy), next: next })
 
 fn parse_atom(
-    source: Pattern,
+    source: &Pattern,
     at: usize,
     names: &mut List[string],
     context: &mut ParseContext,
@@ -974,7 +982,7 @@ fn literal_node(value: char, context: &mut ParseContext) -> Node:
 # takes the next number when its `(` is read
 # (r-std-regex.syntax.group.capture-numbering).
 fn parse_group(
-    source: Pattern,
+    source: &Pattern,
     open: usize,
     names: &mut List[string],
     context: &mut ParseContext,
@@ -1012,8 +1020,8 @@ fn parse_group(
                 if close >= source.chars.len() || !group_name(source, name_at, close):
                     return .Err(RegexError.BadGroupName(source.offset(open)))
                 name = source.piece(name_at, close)
-                for taken in names:
-                    if taken == name:
+                for taken in &*names:
+                    if *taken == name:
                         return .Err(RegexError.DuplicateGroupName(source.offset(open)))
                 start = close + 1
     index := names.len()
@@ -1030,7 +1038,7 @@ fn parse_group(
 
 # Go regexp/syntax's inline-flag scope: set before '-', clear after it.
 fn inline_flags(
-    source: Pattern,
+    source: &Pattern,
     start: usize,
     initial: u32,
     open: usize,
@@ -1064,7 +1072,7 @@ fn inline_flags(
 
 # Whether characters `start` to `end` form a group name: an ASCII letter or
 # `_`, then ASCII letters, digits, and `_` (r-std-regex.syntax.group.name).
-fn group_name(source: Pattern, start: usize, end: usize) -> bool:
+fn group_name(source: &Pattern, start: usize, end: usize) -> bool:
     if end <= start:
         return false
     first := source.chars[start]
@@ -1083,7 +1091,7 @@ struct Escape:
     value: char
     next: usize
 
-fn parse_escape(source: Pattern, at: usize) -> Result[Escape, RegexError]:
+fn parse_escape(source: &Pattern, at: usize) -> Result[Escape, RegexError]:
     e := source.at(at + 1).ok_or(RegexError.BadEscape(source.offset(at)))?
     next := at + 2
     if e == 'd' || e == 'D':
@@ -1178,7 +1186,7 @@ fn ascii_punctuation(c: char) -> bool:
 
 # `[...]` and `[^...]`. A `]` first is a literal (r-std-regex.syntax.class).
 fn parse_class(
-    source: Pattern,
+    source: &Pattern,
     open: usize,
     context: &mut ParseContext,
 ) -> Result[Step, RegexError]:
@@ -1228,7 +1236,7 @@ struct ClassChar:
     value: char
     next: usize
 
-fn class_char(source: Pattern, at: usize) -> Result[ClassChar, RegexError]:
+fn class_char(source: &Pattern, at: usize) -> Result[ClassChar, RegexError]:
     c := source.chars[at]
     if c == '\\':
         escaped := parse_escape(source, at)?
@@ -1249,7 +1257,7 @@ fn finish_class(items: List[ClassItem], negated: bool, context: &mut ParseContex
             .Word(reverse) => ([+48, +57, +65, +90, +95, +95, +97, +122], reverse)
             .Space(reverse) => ([+9, +10, +12, +13, +32, +32], reverse)
         folded := folded_ranges(pair._0, context)
-        push_ranges(&mut out, folded, pair._1)
+        push_ranges(&mut out, &folded, pair._1)
     Node.Class([ClassItem.Scalars(merge_ranges(out), false)], negated)
 
 # A single sorted range union. It is also what makes a complement unambiguous.
@@ -1319,10 +1327,10 @@ enum Inst:
 # How many instructions `compile` emits for `node`, the written-out size
 # (r-std-regex.time.size), held at
 # max_program() + 1 so it cannot overflow.
-fn program_size(node: Node) -> usize:
+fn program_size(node: &Node) -> usize:
     match node:
         .Empty => 0
-        .Group(body, _) => program_size(*body)
+        .Group(body, _) => program_size(&*body)
         .Concat(items) =>
             let total: usize = 0
             for item in items:
@@ -1334,7 +1342,7 @@ fn program_size(node: Node) -> usize:
                 total = capped(total + program_size(branch) + 2)
             total - 2
         .Repeat(body, min, max, _) =>
-            size := program_size(*body)
+            size := program_size(&*body)
             match max:
                 .None =>
                     if min == 0:
@@ -1353,7 +1361,7 @@ fn scaled(size: usize, count: usize) -> usize:
         return max_program() + 1
     size * count
 
-fn compile(node: Node, program: &mut List[Inst]) -> void:
+fn compile(node: &Node, program: &mut List[Inst]) -> void:
     match node:
         .Empty => pass
         .Literal(value) => program.push(Inst.Char(i32(char_scalar(value))))
@@ -1364,7 +1372,7 @@ fn compile(node: Node, program: &mut List[Inst]) -> void:
         .Assert(kind) => program.push(Inst.Assert(kind))
         .Group(body, index) =>
             program.push(Inst.Save(2 * index))
-            compile(*body, program)
+            compile(&*body, program)
             program.push(Inst.Save(2 * index + 1))
         .Concat(items) =>
             for item in items:
@@ -1377,12 +1385,12 @@ fn compile(node: Node, program: &mut List[Inst]) -> void:
                 if index + 1 < branches.len():
                     split := program.len()
                     program.push(Inst.Split(split + 1, 0))
-                    compile(branches[index], program)
+                    compile(&branches[index], program)
                     jumps.push(program.len())
                     program.push(Inst.Jump(0))
                     program[split] = Inst.Split(split + 1, program.len())
                 else:
-                    compile(branches[index], program)
+                    compile(&branches[index], program)
                 index = index + 1
             for jump in jumps:
                 program[jump] = Inst.Jump(program.len())
@@ -1394,27 +1402,27 @@ fn compile(node: Node, program: &mut List[Inst]) -> void:
                         # loop: split body, out; body; jump loop
                         loop_start := program.len()
                         program.push(Inst.Split(0, 0))
-                        compile(*body, program)
+                        compile(&*body, program)
                         program.push(Inst.Jump(loop_start))
                         program[loop_start] = choice(loop_start + 1, program.len(), greedy)
                     else:
                         while copies < min - 1:
-                            compile(*body, program)
+                            compile(&*body, program)
                             copies = copies + 1
                         # last: body; split last, out
                         last := program.len()
-                        compile(*body, program)
+                        compile(&*body, program)
                         program.push(choice(last, program.len() + 1, greedy))
                 .Some(high) =>
                     while copies < min:
-                        compile(*body, program)
+                        compile(&*body, program)
                         copies = copies + 1
                     # each optional copy: split body, out
                     let mut splits: List[usize] = []
                     while copies < high:
                         splits.push(program.len())
                         program.push(Inst.Split(0, 0))
-                        compile(*body, program)
+                        compile(&*body, program)
                         copies = copies + 1
                     for split in splits:
                         program[split] = choice(split + 1, program.len(), greedy)
@@ -1733,7 +1741,7 @@ fn automaton(program: &Program) -> Automaton:
         guards.push(guard)
         pc += 1
     guards.resize(count, +0)
-    reverse := graph(count, &edges, true, guards)
+    reverse := graph(count, &edges, true, guards.clone())
     # Past byte 0 a pattern that starts with `^` can start no match, and
     # the prefix would only read the rest of the text.
     edges.add(count, -1, -1, 0)
@@ -2002,13 +2010,13 @@ struct Summary:
     hi: i64
     firsts: List[u64]
 
-fn prefilter(node: Node) -> Prefilter:
+fn prefilter(node: &Node) -> Prefilter:
     summary := summarize(node)
     if summary.min == 0:
         # An empty match holds no literal and has no first byte.
         return Prefilter { literal: "", lo: 0, hi: 0, firsts: [] }
     let firsts: List[u64] = summary.firsts
-    if count_bits(firsts) >= 128:
+    if count_bits(&firsts) >= 128:
         # A set this full skips too little to pay for testing each byte.
         firsts = []
     Prefilter { literal: summary.literal, lo: usize(summary.lo), hi: summary.hi, firsts: firsts }
@@ -2064,7 +2072,7 @@ fn byte_rank(byte: u8) -> u32:
 fn hex_digit(digit: u8) -> u32:
     if digit >= 97: u32(digit) - 87 else: u32(digit) - 48
 
-fn summarize(node: Node) -> Summary:
+fn summarize(node: &Node) -> Summary:
     match node:
         .Empty => exact_summary("", no_bytes())
         .Begin => exact_summary("", no_bytes())
@@ -2084,10 +2092,10 @@ fn summarize(node: Node) -> Summary:
             add_bytes(&mut firsts, 192, 255)
             open_summary(1, 4, firsts)
         .Class(items, negated) => class_summary(class_ranges(items), negated)
-        .Group(body, _) => summarize(*body)
+        .Group(body, _) => summarize(&*body)
         .Concat(items) => concat_summary(items)
         .Alternate(branches) => alternate_summary(branches)
-        .Repeat(body, min, max, _) => repeat_summary(summarize(*body), min, max)
+        .Repeat(body, min, max, _) => repeat_summary(summarize(&*body), min, max)
 
 fn exact_summary(text: string, firsts: List[u64]) -> Summary:
     size := i64(bytes_len(text))
@@ -2123,7 +2131,7 @@ fn class_summary(ranges: List[i32], negated: bool) -> Summary:
     if negated:
         let byte = +0
         while byte < 128:
-            if !in_class(ranges, byte):
+            if !in_class(&ranges, byte):
                 add_bytes(&mut firsts, byte, byte)
             byte = byte + 1
         add_bytes(&mut firsts, 192, 255)
@@ -2146,7 +2154,7 @@ fn class_summary(ranges: List[i32], negated: bool) -> Summary:
         index = index + 2
     open_summary(min, max, firsts)
 
-fn in_class(ranges: List[i32], point: i32) -> bool:
+fn in_class(ranges: &List[i32], point: i32) -> bool:
     let index: usize = 0
     while index < ranges.len():
         if point >= ranges[index] && point <= ranges[index + 1]:
@@ -2182,7 +2190,7 @@ fn scalar_bytes(point: i32) -> i64:
 # Items in sequence: the starts of the items after the first come later by
 # the lengths before them; a run of exact items and the prefix of the item
 # after it form one literal.
-fn concat_summary(items: List[Node]) -> Summary:
+fn concat_summary(items: &List[Node]) -> Summary:
     let min: i64 = 0
     let max: i64 = 0
     let literal = ""
@@ -2244,8 +2252,8 @@ fn concat_summary(items: List[Node]) -> Summary:
 
 # Alternatives: a literal is required only when every alternative holds
 # it, and the alternatives' common prefix is one too.
-fn alternate_summary(branches: List[Node]) -> Summary:
-    first := summarize(branches[0])
+fn alternate_summary(branches: &List[Node]) -> Summary:
+    first := summarize(&branches[0])
     let min = first.min
     let max = first.max
     let exact = first.exact
@@ -2256,7 +2264,7 @@ fn alternate_summary(branches: List[Node]) -> Summary:
     let firsts = first.firsts
     let index: usize = 1
     while index < branches.len():
-        other := summarize(branches[index])
+        other := summarize(&branches[index])
         if other.min < min:
             min = other.min
         max = if max < 0 || other.max < 0: -1 else if other.max > max: other.max else: max
@@ -2383,10 +2391,10 @@ fn add_bytes(set: &mut List[u64], low: i32, high: i32) -> void:
 fn union(left: List[u64], right: List[u64]) -> List[u64]:
     [left[0] | right[0], left[1] | right[1], left[2] | right[2], left[3] | right[3]]
 
-fn count_bits(set: List[u64]) -> u32:
+fn count_bits(set: &List[u64]) -> u32:
     let total: u32 = 0
     for word in set:
-        total = total + word.count_ones()
+        total = total + (*word).count_ones()
     total
 
 fn continuation(byte: u8) -> bool:
@@ -2503,12 +2511,12 @@ struct Vm:
 # A walk visits each instruction at most once and pushes at most one
 # entry for it, so the stack never holds more than width + 1.
 fn new_vm(regex: &Regex, text: string, slot_count: usize) -> Vm:
-    let mut vm = blank_vm(regex.program, regex.filter, regex.forward, regex.reverse)
+    let mut vm = blank_vm(regex.program, &regex.filter, regex.forward, regex.reverse)
     ready(&mut vm, text, slot_count, regex.first_literal(text))
     vm
 
 # A VM with the thread lists and stack `program` needs and no slots yet.
-fn blank_vm(program: *Program, filter: Prefilter, forward: *mut Dfa, reverse: *mut Dfa) -> Vm:
+fn blank_vm(program: *Program, filter: &Prefilter, forward: *mut Dfa, reverse: *mut Dfa) -> Vm:
     width := program.ops.len()
     let mut single = List::[i32].with_capacity(width)
     while single.len() < width:
@@ -2542,7 +2550,7 @@ fn blank_vm(program: *Program, filter: Prefilter, forward: *mut Dfa, reverse: *m
         from: 0,
         last_end: -1,
         finished: false,
-        filter: filter,
+        filter: filter.clone(),
         # A pattern anchored at byte 0 tries only there, so it has nothing
         # to skip to.
         filtered: !program.anchored && (bytes_len(filter.literal) > 0 || filter.firsts.len() > 0),
@@ -2601,7 +2609,7 @@ impl Vm:
     # result is dropped. List copy-on-write detaches once when changed
     # offsets would otherwise mutate a retained snapshot. Equal offsets
     # need no writes, even when a snapshot is retained on different text.
-    fn groups(&self, names: List[string]) -> Captures:
+    fn groups(&self, names: &List[string]) -> Captures:
         slots := &mut *self.group_slots
         if slots.len() != self.found.len():
             let mut initial = List::[i64].with_capacity(self.found.len())
@@ -2613,7 +2621,7 @@ impl Vm:
                 value := self.found[slot]
                 if slots[slot] != value:
                     slots[slot] = value
-        Captures { text: self.text, slots: *slots, names: names }
+        Captures { text: self.text, slots: slots.clone(), names: names.clone() }
 
 # Runs the next search of a `find_all` series (r-std-regex.find-all.next)
 # and leaves the match to report in `found`: after a match the next search
@@ -3769,6 +3777,9 @@ struct Dfa:
     start_codes: List[usize]
     # The closure's scratch: a sparse set of the nodes it has visited, and
     # its stack, which never holds more than the graph's edges plus one.
+    scratch: DfaScratch
+
+struct DfaScratch:
     dense: List[usize]
     sparse: List[usize]
     stack: List[usize]
@@ -3788,7 +3799,8 @@ fn cache_limit() -> usize:
 
 fn new_dfa(
     graph: Graph,
-    built: &Automaton,
+    class_ids: &List[usize],
+    representatives: &List[i32],
     start: usize,
     accept: usize,
     forward: bool,
@@ -3797,16 +3809,16 @@ fn new_dfa(
     count := graph.at.len() - 1
     edges := graph.to.len()
     let mut classes = List::[usize].with_capacity(256)
-    for class in built.classes:
-        classes.push(class)
+    for class in class_ids:
+        classes.push(*class)
     # Boxed because each regex shares its cache across its searches.
     dfa := box(
         Dfa {
             graph: graph,
             nodes: count,
             classes: classes,
-            reps: built.reps,
-            stride: built.reps.len(),
+            reps: representatives.clone(),
+            stride: representatives.len(),
             accept: accept,
             forward: forward,
             late: if forward: +2 else: +1,
@@ -3823,14 +3835,28 @@ fn new_dfa(
             set_at: List::[usize].new(),
             table: uniq_zeros(64),
             start_codes: List::[usize].new(),
-            dense: uniq_zeros(count),
-            sparse: uniq_zeros(count),
-            stack: uniq_zeros(edges + 1),
+            scratch: DfaScratch {
+                dense: uniq_zeros(count),
+                sparse: uniq_zeros(count),
+                stack: uniq_zeros(edges + 1),
+            },
         }
     )
     for variant in [true, false]:
         let mut set: List[usize] = []
-        _ := close(dfa, &mut set, 0, start, forward && variant, !forward && variant)
+        _ := close(
+            &dfa.graph,
+            &mut dfa.scratch,
+            dfa.accept,
+            dfa.late,
+            dfa.nodes,
+            dfa.forward,
+            &mut set,
+            0,
+            start,
+            forward && variant,
+            !forward && variant,
+        )
         if !forward:
             set.sort()
         dfa.starts.push(set)
@@ -3862,42 +3888,45 @@ fn reset(dfa: *mut Dfa) -> void:
 # byte, is `accept`, or is a guard's marker. Reaching `accept` going
 # forward ends the walk: the threads still on the stack rank below it.
 fn close(
-    dfa: *mut Dfa,
+    graph: &Graph,
+    scratch: &mut DfaScratch,
+    accept: usize,
+    late: i32,
+    nodes: usize,
+    forward: bool,
     set: &mut List[usize],
     seen: usize,
     node: usize,
     begin: bool,
     end: bool,
 ) -> usize:
-    graph := &dfa.graph
-    accept := dfa.accept
     let count = seen
-    dfa.stack[0] = node
+    scratch.stack[0] = node
     let top: usize = 1
     while top > 0:
         top -= 1
-        here := dfa.stack[top]
-        place := dfa.sparse[here]
-        if place < count && dfa.dense[place] == here:
+        here := scratch.stack[top]
+        place := scratch.sparse[here]
+        if place < count && scratch.dense[place] == here:
             continue
-        dfa.sparse[here] = count
-        dfa.dense[count] = here
+        scratch.sparse[here] = count
+        scratch.dense[count] = here
         count += 1
         guard := graph.guards[here]
         if (guard == 1 && !begin) || (guard == 2 && !end):
-            if guard == dfa.late:
-                set.push(dfa.nodes + here)
+            if guard == late:
+                set.push(nodes + here)
             continue
         if here == accept:
             set.push(here)
-            if dfa.forward:
+            if forward:
                 return count
         let reads = false
         let edge = graph.at[here + 1]
         while edge > graph.at[here]:
             edge -= 1
             if graph.lows[edge] < 0:
-                dfa.stack[top] = graph.to[edge]
+                scratch.stack[top] = graph.to[edge]
                 top += 1
             else:
                 reads = true
@@ -3910,7 +3939,7 @@ fn close(
 fn intern(dfa: *mut Dfa, set: &List[usize]) -> usize:
     let hash: u32 = 2166136261
     for node in set:
-        hash = (hash ^ u32(node)).wrapping_mul(16777619)
+        hash = (hash ^ u32(*node)).wrapping_mul(16777619)
     let mask = dfa.table.len() - 1
     let slot = usize(hash) & mask
     while dfa.table[slot] != 0:
@@ -3923,7 +3952,7 @@ fn intern(dfa: *mut Dfa, set: &List[usize]) -> usize:
         return unknown()
     id := dfa.hashes.len()
     for node in set:
-        dfa.sets.push(node)
+        dfa.sets.push(*node)
     dfa.set_at.push(dfa.sets.len())
     dfa.hashes.push(hash)
     let column: usize = 0
@@ -3975,7 +4004,7 @@ fn start_code(dfa: *mut Dfa, variant: usize) -> usize:
     known := dfa.start_codes[variant]
     if known != unknown():
         return known
-    set := dfa.starts[variant]
+    set := dfa.starts[variant].clone()
     let found = intern(dfa, &set)
     if found == unknown() && !dfa.cleared:
         reset(dfa)
@@ -3988,11 +4017,12 @@ fn start_code(dfa: *mut Dfa, variant: usize) -> usize:
 # The code of the state that state `id` goes to on byte class `class`,
 # computed and kept, or `unknown()` when the cache gave out.
 fn transition(dfa: *mut Dfa, id: usize, class: usize) -> usize:
-    # Copies, which share the lists: `close` below changes `dfa`.
-    at := dfa.graph.at
-    to := dfa.graph.to
-    lows := dfa.graph.lows
-    highs := dfa.graph.highs
+    # The graph stays fixed while `close` changes the search scratch state.
+    graph := &dfa.graph
+    at := &graph.at
+    to := &graph.to
+    lows := &graph.lows
+    highs := &graph.highs
     byte := dfa.reps[class]
     let mut set: List[usize] = []
     let seen: usize = 0
@@ -4007,7 +4037,19 @@ fn transition(dfa: *mut Dfa, id: usize, class: usize) -> usize:
         while edge < at[node + 1]:
             low := lows[edge]
             if low >= 0 && byte >= low && byte <= highs[edge]:
-                seen = close(dfa, &mut set, seen, to[edge], false, false)
+                seen = close(
+                    &dfa.graph,
+                    &mut dfa.scratch,
+                    dfa.accept,
+                    dfa.late,
+                    dfa.nodes,
+                    dfa.forward,
+                    &mut set,
+                    seen,
+                    to[edge],
+                    false,
+                    false,
+                )
                 if dfa.forward && set.len() > 0 && set[set.len() - 1] == dfa.accept:
                     index = end
                     break
@@ -4041,7 +4083,19 @@ fn ends_matching(dfa: *mut Dfa, id: usize, begin: bool, end: bool) -> bool:
     while index < dfa.set_at[id + 1]:
         node := dfa.sets[index]
         if node >= dfa.nodes:
-            seen = close(dfa, &mut set, seen, node - dfa.nodes, begin, end)
+            seen = close(
+                &dfa.graph,
+                &mut dfa.scratch,
+                dfa.accept,
+                dfa.late,
+                dfa.nodes,
+                dfa.forward,
+                &mut set,
+                seen,
+                node - dfa.nodes,
+                begin,
+                end,
+            )
         index += 1
     matching := set.contains(&dfa.accept)
     dfa.ends[key] = if matching: 2 else: 1
@@ -4284,7 +4338,7 @@ fn group_text(group: Match?) -> string:
 # The ranges of scalar values a class's items match. `\d` and `\w` are
 # ASCII; `\s` uses RE2/Go ASCII whitespace (r-std-regex.syntax.escape.digit,
 # r-std-regex.syntax.escape.space-ascii).
-fn class_ranges(items: List[ClassItem]) -> List[i32]:
+fn class_ranges(items: &List[ClassItem]) -> List[i32]:
     let mut ranges: List[i32] = []
     for item in items:
         match item:
@@ -4292,18 +4346,18 @@ fn class_ranges(items: List[ClassItem]) -> List[i32]:
                 ranges.push(i32(char_scalar(low)))
                 ranges.push(i32(char_scalar(high)))
             .Scalars(bounds, negated) => push_ranges(&mut ranges, bounds, negated)
-            .Digit(negated) => push_ranges(&mut ranges, [+48, +57], negated)
+            .Digit(negated) => push_ranges(&mut ranges, &[+48, +57], negated)
             .Word(negated) =>
-                push_ranges(&mut ranges, [+48, +57, +65, +90, +95, +95, +97, +122], negated)
-            .Space(negated) => push_ranges(&mut ranges, [+9, +10, +12, +13, +32, +32], negated)
+                push_ranges(&mut ranges, &[+48, +57, +65, +90, +95, +95, +97, +122], negated)
+            .Space(negated) => push_ranges(&mut ranges, &[+9, +10, +12, +13, +32, +32], negated)
     ranges
 
 # Pushes the sorted ranges `set`, or, when `negated`, the ranges between
 # them up to the largest scalar value.
-fn push_ranges(ranges: &mut List[i32], set: List[i32], negated: bool) -> void:
+fn push_ranges(ranges: &mut List[i32], set: &List[i32], negated: bool) -> void:
     if !negated:
         for bound in set:
-            ranges.push(bound)
+            ranges.push(*bound)
         return
     let low = +0
     let index: usize = 0
@@ -4334,8 +4388,8 @@ impl Debug for Captures:
             slots.push(if value < 0: .None else: .Some(usize(value)))
         out.debug_struct("Captures")
             .field("text", self.text)
-            .field("slots", slots)
-            .field("names", self.names)
+            .field("slots", &slots)
+            .field("names", &self.names)
             .finish()
 
 impl Debug for Regex:

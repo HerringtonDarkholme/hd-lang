@@ -61,14 +61,14 @@ impl Aes:
     pub fn encrypt_block(&self, block: List[u8]) -> List[u8]:
         if block.len() != 16:
             panic("AES encryption requires exactly 16 bytes")
-        encrypt(self.keys, block)
+        encrypt(&self.keys, block)
 
     ## Encrypts sixteen bytes in a caller buffer, starting at offset.
     ## See [std-crypto-aes.encrypt-into](../../../spec/std/crypto-aes.md#r-std-crypto-aes.encrypt-into).
     pub fn encrypt_block_into(&self, block: &mut List[u8], offset: usize) -> void:
         if offset > block.len() || block.len() - offset < 16:
             panic("AES encryption requires sixteen bytes at the given offset")
-        state := encrypt_planes(self.keys, read_planes(block, offset, 16))
+        state := encrypt_planes(&self.keys, read_planes(block, offset, 16))
         for byte in 0..16:
             block[offset + byte] = lane(state, byte)
 
@@ -77,7 +77,7 @@ impl Aes:
     pub fn decrypt_block(&self, block: List[u8]) -> List[u8]:
         if block.len() != 16:
             panic("AES decryption requires exactly 16 bytes")
-        decrypt(self.keys, block)
+        decrypt(&self.keys, block)
 
 # Fixed scalar tuples keep the complete block state in Wasm locals.
 # The only List construction below is the optional value-returning wrapper.
@@ -123,7 +123,8 @@ fn unplane(state: Planes, count: usize) -> List[u8]:
     [for index in 0..count => lane(state, index)]
 
 fn substitute(bytes: List[u8], inverse: bool) -> List[u8]:
-    unplane(substitute_planes(planes(bytes), inverse), bytes.len())
+    count := bytes.len()
+    unplane(substitute_planes(planes(bytes), inverse), count)
 
 fn substitute_planes(state: Planes, inverse: bool) -> Planes:
     if inverse:
@@ -273,19 +274,20 @@ fn sbox(q: Planes) -> Planes:
 # FIPS 197 key expansion; the public constructor validates key length.
 # Key sizes are public; all key-word substitutions use the Boolean circuit.
 fn expand_key(key: List[u8]) -> List[Planes]:
+    key_size := key.len()
     let mut expanded = key
-    rounds := key.len() / 4 + 6
+    rounds := key_size / 4 + 6
     let rcon: u8 = 1
     while expanded.len() < 16 * (rounds + 1):
         let mut word = expanded.slice(expanded.len() - 4, expanded.len())
-        if expanded.len() % key.len() == 0:
+        if expanded.len() % key_size == 0:
             word = substitute([word[1], word[2], word[3], word[0]], false)
             word[0] = word[0] ^ rcon
             rcon = xtime(rcon)
-        else if key.len() == 32 && expanded.len() % key.len() == 16:
+        else if key_size == 32 && expanded.len() % key_size == 16:
             word = substitute(word, false)
         for index in 0..4:
-            expanded.push(expanded[expanded.len() - key.len()] ^ word[index])
+            expanded.push(expanded[expanded.len() - key_size] ^ word[index])
     [for round in 0..(rounds + 1) => planes(expanded.slice(16 * round, 16 * (round + 1)))]
 
 fn xtime(value: u8) -> u8:
@@ -374,7 +376,7 @@ fn mix_columns(state: Planes, inverse: bool) -> Planes:
         mixed_word(work._7) ^ adjacent._7,
     )
 
-fn encrypt_planes(keys: List[Planes], first: Planes) -> Planes:
+fn encrypt_planes(keys: &List[Planes], first: Planes) -> Planes:
     let state = add_key(first, keys[0])
     for round in 1..keys.len():
         state = shift_rows(substitute_planes(state, false), false)
@@ -383,10 +385,10 @@ fn encrypt_planes(keys: List[Planes], first: Planes) -> Planes:
         state = add_key(state, keys[round])
     state
 
-fn encrypt(keys: List[Planes], block: List[u8]) -> List[u8]:
+fn encrypt(keys: &List[Planes], block: List[u8]) -> List[u8]:
     unplane(encrypt_planes(keys, read_planes(&block, 0, 16)), 16)
 
-fn decrypt(keys: List[Planes], block: List[u8]) -> List[u8]:
+fn decrypt(keys: &List[Planes], block: List[u8]) -> List[u8]:
     let round = keys.len() - 1
     let state = add_key(read_planes(&block, 0, 16), keys[round])
     while round > 0:
@@ -455,8 +457,8 @@ tests:
         ]:
             keys := expand_key(vector(key))
             expected := vector(ciphertext)
-            assert_equal(encrypt(keys, plain), expected, reason="FIPS encryption")
-            assert_equal(decrypt(keys, expected), plain, reason="FIPS inverse")
+            assert_equal(encrypt(&keys, plain), expected, reason="FIPS encryption")
+            assert_equal(decrypt(&keys, expected), plain, reason="FIPS inverse")
 
     it("public AES construction validates key sizes and keeps the expanded key immutable"):
         for length in [0, 1, 15, 17, 23, 25, 31, 33]:

@@ -13,6 +13,7 @@
 # symbol or header when more arrives. A header is re-read from its start,
 # so a header fed one byte at a time costs its length squared, at most
 # about 300 bytes.
+use std.mem.replace
 use std.meta.inline
 use std.rt.{Buffer, copy, fill, load_u8, load_u64, store_u8, store_u64}
 use std.compress.huffman_internal.{code_order, reverse}
@@ -348,7 +349,7 @@ impl Inflater:
         nclen := usize(self.bits_of(4)) + 4
         if nlit > 286 || ndist > 30:
             return .Err(self.offset())
-        let mut lengths = self.lengths
+        let mut lengths = replace(&mut self.lengths, [])
         lengths.clear()
         lengths.resize(19, 0)
         for i in 0..nclen:
@@ -361,14 +362,16 @@ impl Inflater:
             return .Err(self.offset())
         lengths.clear()
         total := nlit + ndist
-        code_lengths := self.lit
+        code_lengths := replace(&mut self.lit, [])
         while lengths.len() < total:
             entry := self.symbol(&code_lengths)
             if entry == NEED_INPUT:
                 self.lengths = lengths
+                self.lit = code_lengths
                 return .Ok(.Input)
             if (entry >> 4) & 15 == INVALID:
                 self.lengths = lengths
+                self.lit = code_lengths
                 return .Err(self.offset())
             # The code length code's entries are kind BASE with the
             # symbol as their value.
@@ -381,6 +384,7 @@ impl Inflater:
             if symbol == 16:
                 if lengths.len() == 0:
                     self.lengths = lengths
+                    self.lit = code_lengths
                     return .Err(self.offset())
                 value = lengths[lengths.len() - 1]
             else if symbol == 17:
@@ -390,13 +394,16 @@ impl Inflater:
                 extra = 7
             if !self.need(extra):
                 self.lengths = lengths
+                self.lit = code_lengths
                 return .Ok(.Input)
             count := repeat + usize(self.bits_of(extra))
             if lengths.len() + count > total:
                 self.lengths = lengths
+                self.lit = code_lengths
                 return .Err(self.offset())
             for _ in 0..count:
                 lengths.push(value)
+        self.lit = code_lengths
         ok := (
             build(&mut self.lit, &lengths, 0, nlit, LITERALS)
             && build(&mut self.dist, &lengths, nlit, ndist, DISTANCES)
@@ -422,8 +429,8 @@ impl Inflater:
     fn codes(&mut self, limit: usize) -> Result[Stop, u64]:
         input := self.input.at(0).address
         window := self.window.at(0).address
-        lit := self.lit
-        dist := self.dist
+        lit := replace(&mut self.lit, [])
+        dist := replace(&mut self.dist, [])
         end := self.len
         let bits = self.bits
         let nbits = self.nbits
@@ -512,6 +519,8 @@ impl Inflater:
         self.nbits = nbits
         self.pos = pos
         self.wr = wr
+        self.lit = lit
+        self.dist = dist
         if bad:
             return .Err(self.offset())
         .Ok(stop)

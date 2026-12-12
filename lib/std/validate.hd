@@ -12,6 +12,7 @@ use std.meta.{Facts, Field, FieldRecord, Member, Structure, Variant, Walker}
 use std.text.r
 
 ## One structural step in the path to an invalid value.
+@derive(Clone)
 pub enum PathStep:
     Field(member: Member)
     Index(value: usize)
@@ -337,7 +338,7 @@ impl['a, S] Walker[S] for ValidationOrderWalker[S, 'a]:
 impl[T < Validate] Validate for List[T]:
     fn collect(&self, context: &mut ValidationContext) -> void:
         let index: usize = 0
-        for value in &self:
+        for value in self:
             context.push(.Index(index))
             visit_value(value, context)
             context.pop()
@@ -424,9 +425,9 @@ impl[T < Validate] Validate for T?:
 
 impl[K < Copy & Eq & Hash & Validate, V < Copy & Validate] Validate for Map[K, V]:
     fn collect(&self, context: &mut ValidationContext) -> void:
-        for (key, value) in &self:
+        for (key, value) in self:
             context.push(.Key(key.path_name().unwrap_or("<key>")))
-            visit_value(key, context)
+            visit_value(&key, context)
             visit_value(value, context)
             context.pop()
 

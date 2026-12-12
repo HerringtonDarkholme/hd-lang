@@ -228,7 +228,7 @@ impl Archive:
     ## The entries, in directory order.
     ## See [std-archive.zip.entries](../../../spec/std/archive.md#r-std-archive.zip.entries).
     pub fn entries(&self) -> List[Entry]:
-        self.entries
+        self.entries.clone()
 
     ## The first entry named `name`, or `.None`.
     ## See [std-archive.zip.by-name](../../../spec/std/archive.md#r-std-archive.zip.by-name).
@@ -277,7 +277,7 @@ impl Archive:
     ## See [std-archive.zip.extract](../../../spec/std/archive.md#r-std-archive.zip.extract).
     pub fn extract!(&self, dest: Path) -> Result[void, ZipError] $ FsRead + FsWrite:
         fs.create_dir_all!(dest)?
-        for entry in self.entries:
+        for entry in &self.entries:
             parts := match local_parts(entry.name):
                 .Some(found) => found
                 .None => return .Err(.InsecurePath(entry.name))
@@ -288,7 +288,7 @@ impl Archive:
             if parts.is_empty():
                 return .Err(.InsecurePath(entry.name))
             make_parent!(dest, &parts)?
-            let mut reader = self.reader(entry)
+            let mut reader = self.reader(*entry)
             write_entry!(&mut reader, path)?
             match entry.mode:
                 .Some(mode) => fs.set_permissions!(path, mode & 0o755)?
@@ -668,9 +668,10 @@ impl[W < Write] Writer[W]:
         put16(&mut header, if seconds.is_some(): 9u16 else: 0u16)
         header.extend(names)
         put_time(&mut header, seconds)
+        size := header.len()
         self.inner.write!(header)?
         offset := self.written
-        self.written += u64(header.len())
+        self.written += u64(size)
         self.current = .Some(
             Pending {
                 name,
@@ -714,8 +715,9 @@ impl[W < Write] Writer[W]:
                 put32(&mut tail, u32(entry.compressed))
                 put32(&mut tail, u32(entry.size))
         if !tail.is_empty():
+            size := tail.len()
             self.inner.write!(tail)?
-            self.written += u64(tail.len())
+            self.written += u64(size)
         self.record(&entry)
         .Ok(())
 
@@ -822,8 +824,9 @@ impl[W < Write] Write for Writer[W]:
         entry.compressed += u64(out.len())
         self.current = .Some(entry)
         if !out.is_empty():
+            size := out.len()
             self.inner.write!(out)?
-            self.written += u64(out.len())
+            self.written += u64(size)
         .Ok(())
 
     fn flush!(&mut self) -> Result[void, IoError]:

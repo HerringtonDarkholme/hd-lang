@@ -72,7 +72,7 @@ impl ArgParser:
             if arg.short.is_some():
                 panic("std.cli: a positional has no short option")
             if !self.positional_slots.is_empty():
-                previous := self.declarations[
+                previous := &self.declarations[
                     self.positional_slots[self.positional_slots.len() - 1]
                 ]
                 if previous.repeated:
@@ -98,7 +98,7 @@ impl ArgParser:
     pub fn command(*mut self, name: string, parser: ArgParser) -> *mut ArgParser:
         if self.positional_slots.len() > 0:
             panic("std.cli: a parser with positionals takes no commands")
-        if self.commands.get(name).is_some():
+        if self.commands.get_ref(name).is_some():
             panic("std.cli: command $name declared twice")
         self.commands[name] = parser
         self
@@ -133,18 +133,23 @@ impl ArgParser:
                 return .Err(CliError.Help(self.usage()))
             if only_positionals || argument == "-" || !argument.starts_with("-"):
                 if self.commands.len() > 0:
-                    parser := match self.commands.get(argument):
+                    parser := match self.commands.get_ref(argument):
                         .Some(parser) => parser
                         .None => return .Err(CliError.UnknownCommand(argument))
                     selected.push((argument, parser.parse_from(arguments, index)?))
                     break
                 if positionals.len() < self.positional_slots.len():
                     slot := self.positional_slots[positionals.len()]
-                    store_value(self.declarations[slot], argument, &mut values, &mut histories)?
+                    store_value(&self.declarations[slot], argument, &mut values, &mut histories)?
                 else if !self.positional_slots.is_empty():
                     slot := self.positional_slots[self.positional_slots.len() - 1]
                     if self.declarations[slot].repeated:
-                        store_value(self.declarations[slot], argument, &mut values, &mut histories)?
+                        store_value(
+                            &self.declarations[slot],
+                            argument,
+                            &mut values,
+                            &mut histories,
+                        )?
                 positionals.push(argument)
                 continue
             if argument == "--":
@@ -174,7 +179,7 @@ impl ArgParser:
                 slot := match self.options.get(written):
                     .None => return .Err(CliError.UnknownOption(written))
                     .Some(found) => found
-                option := self.declarations[slot]
+                option := &self.declarations[slot]
                 if short_group && option.kind == .Option && short_end < argument.len():
                     rest := argument.slice(short_end, argument.len())
                     attached = .Some(rest.strip_prefix("=").unwrap_or(rest))
@@ -198,7 +203,7 @@ impl ArgParser:
                     break
         if self.commands.len() > 0 && self.command_required && selected.is_empty():
             return .Err(CliError.MissingCommand)
-        for arg in self.declarations:
+        for arg in &self.declarations:
             if arg.required:
                 present := if arg.kind == .Flag:
                     flags.get(arg.name).unwrap_or(false)
@@ -229,8 +234,8 @@ impl ArgParser:
             text.push(" [options]")
         if self.commands.len() > 0:
             text.push(if self.command_required: " <command>" else: " [<command>]")
-        for slot in self.positional_slots:
-            arg := self.declarations[slot]
+        for slot in &self.positional_slots:
+            arg := &self.declarations[*slot]
             text.push(" ")
             if !arg.required:
                 text.push("[")
@@ -245,25 +250,25 @@ impl ArgParser:
         if self.commands.len() > 0:
             text.push("\n\ncommands:")
             let command_width: usize = 0
-            for (name, _) in self.commands:
+            for (name, _) in &self.commands:
                 command_width = max(command_width, name.chars().count())
-            for (name, parser) in self.commands:
+            for (name, parser) in &self.commands:
                 text.push("\n  ")
-                text.push(*name)
+                text.push(name)
                 if parser.about != "":
                     text.push("".pad_end(command_width - name.chars().count(), ' '))
                     text.push("  ")
                     text.push(parser.about)
         let mut terms: List[string] = []
         let width: usize = 0
-        for arg in self.declarations:
+        for arg in &self.declarations:
             term := argument_term(arg)
             terms.push(term)
             width = max(width, term.chars().count())
         if self.positional_slots.len() > 0:
             text.push("\n\narguments:")
-            for slot in self.positional_slots:
-                write_entry(text, terms[slot], &self.declarations[slot], width)
+            for slot in &self.positional_slots:
+                write_entry(text, terms[*slot], &self.declarations[*slot], width)
         if self.options.len() > 0:
             text.push("\n\noptions:")
             let mut declarations = self.declarations.enumerate()
@@ -274,10 +279,10 @@ impl ArgParser:
             write_entry(text, terms[help_slot], &self.declarations[help_slot], width)
         text.build()
 
-fn argument_name(arg: Arg) -> string:
+fn argument_name(arg: &Arg) -> string:
     if arg.kind == .Positional: "<${arg.name}>" else: "--${arg.name}"
 
-fn argument_term(arg: Arg) -> string:
+fn argument_term(arg: &Arg) -> string:
     if arg.kind == .Positional:
         return arg.name
     suffix := if arg.kind == .Option: " <value>" else: ""
@@ -302,7 +307,7 @@ fn write_entry(text: &mut StringBuilder, term: string, arg: &Arg, width: usize) 
 # Repeated values append through a private shared buffer while parsing;
 # Parsed exposes copies, so no caller can mutate a parsed result through it.
 fn store_value(
-    arg: Arg,
+    arg: &Arg,
     value: string,
     values: &mut Map[string, string],
     histories: &mut Map[string, List[string]],
@@ -333,7 +338,7 @@ pub struct Parsed:
 impl Parsed:
     ## The selected command and a copy of its parsed arguments, when present.
     pub fn command(self) -> (string, Parsed)?:
-        self.selected_command.get(0)
+        self.selected_command.get_ref(0).map(fn(value): value.clone())
 
     ## A copy of every positional in input order, including extra positionals.
     pub fn positionals(self) -> List[string]:
@@ -353,7 +358,7 @@ impl Parsed:
             .Some(selected) =>
                 if name != selected:
                     return .None
-                match self.value_histories.get(name):
+                match self.value_histories.get_ref(name):
                     .Some(values) => return values.get(self.one_index)
                     .None =>
                         if self.one_index > 0:
@@ -365,8 +370,8 @@ impl Parsed:
     pub fn values(self, name: string) -> List[string]:
         if self.one_name.is_some():
             return self.value(name).map(fn(value): [value]).unwrap_or([])
-        match self.value_histories.get(name):
-            .Some(buffer) => buffer
+        match self.value_histories.get_ref(name):
+            .Some(buffer) => buffer.clone()
             .None =>
                 match self.option_values.get(name):
                     .Some(value) => [value]
@@ -374,19 +379,28 @@ impl Parsed:
 
     # One field's presence and an O(1) view of one repeated value; the
     # source maps stay shared and every public list accessor returns a copy.
-    fn has(self, name: string) -> bool:
+    fn has(&self, name: string) -> bool:
         if self.one_name.is_some() && self.one_name != .Some(name):
             return false
         (
-            self.flag(name)
-            || self.value(name).is_some()
+            self.present_flags.get(name).unwrap_or(false)
             || (self.command_field == .Some(name) && !self.selected_command.is_empty())
+            || self.has_value(name)
         )
 
-    fn count(self, name: string) -> usize:
+    fn has_value(&self, name: string) -> bool:
+        if self.one_name.is_some():
+            match self.value_histories.get_ref(name):
+                .Some(values) => return self.one_index < values.len()
+                .None =>
+                    if self.one_index > 0:
+                        return false
+        self.option_values.contains_key(name)
+
+    fn count(&self, name: string) -> usize:
         if self.one_name.is_some():
             return if self.has(name): 1 else: 0
-        match self.value_histories.get(name):
+        match self.value_histories.get_ref(name):
             .Some(values) => return values.len()
             .None => pass
         match self.flag_counts.get(name):
@@ -457,20 +471,20 @@ impl Debug for ArgParser:
         fields := out.debug_struct("ArgParser")
             .field("program", self.program)
             .field("about", self.about)
-            .field("arguments", self.declarations)
+            .field("arguments", &self.declarations)
         if self.commands.len() > 0:
-            fields.field("commands", self.commands)
+            fields.field("commands", &self.commands)
         fields.finish()
 
 # Keep handwritten Debug: keep public-facing field labels instead of private storage names.
 impl Debug for Parsed:
     fn debug(&self, out: *mut DebugWriter) -> void:
         fields := out.debug_struct("Parsed")
-            .field("flags", self.present_flags)
-            .field("values", self.option_values)
-            .field("positionals", self.position_values)
+            .field("flags", &self.present_flags)
+            .field("values", &self.option_values)
+            .field("positionals", &self.position_values)
         if !self.selected_command.is_empty():
-            fields.field("command", self.command())
+            fields.field("command", self.clone().command())
         fields.finish()
 
 # Keep handwritten Debug: empty tuple builders apply dbg depth limits to these variants.
@@ -529,7 +543,7 @@ impl[T] Cli for T by Structure:
             parser.program = cli_name(T::name())
         let mut describer = CliDescriber::[T] {
             parser: parser,
-            arg: arg,
+            arg: arg.clone(),
             record: false,
             choices: [],
             choice_help: [],
@@ -544,7 +558,7 @@ impl[T] Cli for T by Structure:
         if !describer.record:
             if describer.payload:
                 describer.finish_variant()
-                binding := scalar_arg(arg).name
+                binding := scalar_arg(arg.clone()).name
                 if arg.short.is_some():
                     parser.declaration_error = .Some(
                         .InvalidValue(
@@ -581,7 +595,7 @@ impl[T] Cli for T by Structure:
                 parser.command_required = arg.required
                 for (name, child) in describer.commands:
                     child.set_program("${parser.program} $name")
-                    _ := parser.command(name, *child)
+                    _ := parser.command(name, child.clone())
             else:
                 let help = arg.help
                 if !describer.choice_help.is_empty():
@@ -687,9 +701,9 @@ impl[S] Source[S] for CliSource[S]:
     fn variant(&mut self, choices: List[Variant[S]]) -> Result[Variant[S], CliError]:
         if choices.len() == 1 && choices[0].info.of_data:
             return .Ok(choices[0])
-        arg := scalar_arg(self.arg)
+        arg := scalar_arg(self.arg.clone())
         if self.parsed.command_field == .Some(arg.name):
-            let (name, child) = match self.parsed.command():
+            let (name, child) = match self.parsed.clone().command():
                 .Some(command) => command
                 .None => return .Err(.MissingCommand)
             for choice in choices:
@@ -698,9 +712,9 @@ impl[S] Source[S] for CliSource[S]:
                     self.command_payload = true
                     return .Ok(choice)
             return .Err(.UnknownCommand(name))
-        value := match self.parsed.value(arg.name):
+        value := match self.parsed.clone().value(arg.name):
             .Some(value) => value
-            .None => return .Err(.MissingArgument(argument_name(arg)))
+            .None => return .Err(.MissingArgument(argument_name(&arg)))
         let mut names: List[string] = []
         for choice in choices:
             name := cli_name(choice.info.name)
@@ -712,17 +726,17 @@ impl[S] Source[S] for CliSource[S]:
     fn next(&mut self, members: Members[S]) -> Result[Key[S]?, CliError]:
         if self.at >= members.infos.len():
             return .Ok(.None)
-        info := members.infos[self.at]
+        position := members.infos[self.at].position
         self.at += 1
-        .Ok(members.at(info.position))
+        .Ok(members.at(position))
 
     fn member[F < Cli](&mut self, field: Field[S, F], previous: F?) -> Result[F, CliError]:
         if self.command_payload:
-            return F::read(self.parsed, Arg { name: "", required: true })
+            return F::read(self.parsed.clone(), Arg { name: "", required: true })
         arg := cli_arg(field)
         if field.has_default() && !self.parsed.has(arg.name):
             return .Ok(field.default().expect("a declared default"))
-        F::read(self.parsed, arg)
+        F::read(self.parsed.clone(), arg)
 
     fn missing[F](&mut self, field: Field[S, F]) -> Result[F, CliError]:
         panic("std.cli: the source names every member")
@@ -769,7 +783,7 @@ fn read_scalar[T < Parse[Error = E], E < Display](parsed: Parsed, arg: Arg) -> R
     declared := scalar_arg(arg)
     match parsed.value_as::[T](declared.name)?:
         .Some(value) => .Ok(value)
-        .None => .Err(.MissingArgument(argument_name(declared)))
+        .None => .Err(.MissingArgument(argument_name(&declared)))
 
 impl Cli for bool:
     fn declare(parser: *mut ArgParser, arg: Arg) -> void:
@@ -788,7 +802,7 @@ impl[T < Cli] Cli for T?:
         T::declare(parser, Arg { ...arg, required: false })
 
     fn read(parsed: Parsed, arg: Arg) -> Result[T?, CliError]:
-        name := scalar_arg(arg).name
+        name := scalar_arg(arg.clone()).name
         if !parsed.has(name):
             return .Ok(.None)
         .Ok(.Some(T::read(parsed, arg)?))
@@ -798,10 +812,10 @@ impl[T < Cli] Cli for List[T]:
         T::declare(parser, Arg { ...arg, repeated: true, required: false })
 
     fn read(parsed: Parsed, arg: Arg) -> Result[List[T], CliError]:
-        name := scalar_arg(arg).name
+        name := scalar_arg(arg.clone()).name
         let mut values: List[T] = []
         for index in 0..parsed.count(name):
-            values.push(T::read(parsed.nth(name, index), arg)?)
+            values.push(T::read(parsed.clone().nth(name, index), arg.clone())?)
         .Ok(values)
 
 impl Cli for string:
