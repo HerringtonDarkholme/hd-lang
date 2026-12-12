@@ -19,7 +19,7 @@ fn chunk_ok(kind: List[u8], data: List[u8], stored: u32) -> bool:
 
 fn check_values() -> (u32, u32):
     let digits: List[u8] = "123456789".bytes().collect()
-    (crc32(digits.clone()), adler32(digits))
+    (crc32(digits), adler32(digits))
 
 tests:
     use std.testing.{assert, assert_equal}
@@ -47,14 +47,14 @@ tests:
 
     it("a 43-byte input crosses the slicing path and its tail"):
         fox := text("The quick brown fox jumps over the lazy dog")
-        assert_equal(crc32(fox.clone()), u32(0x414fa339), reason="crc32 fox")
+        assert_equal(crc32(fox), u32(0x414fa339), reason="crc32 fox")
         assert_equal(adler32(fox), u32(0x5bdc0fda), reason="adler32 fox")
 
     it("long inputs give zlib's values"):
         assert_equal(crc32(pattern()), u32(1746351868), reason="crc32 of the pattern")
         assert_equal(adler32(pattern()), u32(2469184902), reason="adler32 of the pattern")
         ones := [for _ in 0..100000 => u8(255)]
-        assert_equal(crc32(ones.clone()), u32(1757859524), reason="crc32 of 0xff bytes")
+        assert_equal(crc32(ones), u32(1757859524), reason="crc32 of 0xff bytes")
         assert_equal(
             adler32(ones),
             u32(345649196),
@@ -63,5 +63,5 @@ tests:
 
     it("a PNG chunk's CRC covers its type and its data"):
         kind := text("IEND")
-        assert(chunk_ok(kind.clone(), [], 0xae426082), reason="the IEND chunk's stored CRC")
+        assert(chunk_ok(kind, [], 0xae426082), reason="the IEND chunk's stored CRC")
         assert(!chunk_ok(kind, [0], 0xae426082), reason="one more byte changes it")

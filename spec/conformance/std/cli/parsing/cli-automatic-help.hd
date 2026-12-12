@@ -18,8 +18,8 @@ fn notes() -> *mut ArgParser:
                 help: "Print each file as it is converted.",
             },
         )
-        .command("build", (*build).clone())
-        .command("clean", (*clean).clone())
+        .command("build", (*build))
+        .command("clean", (*clean))
 
 fn help(parser: &ArgParser, args: List[string]) -> string:
     match parser.parse(args):

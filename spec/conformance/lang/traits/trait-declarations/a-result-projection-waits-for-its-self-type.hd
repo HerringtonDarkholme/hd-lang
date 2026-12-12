@@ -27,13 +27,13 @@ fn pair[I < Supplier](xs: List[I]) -> (List[I::Item], usize):
     (all(xs), size)
 
 fn later[I < Supplier & 'static](xs: List[I]) -> fn() -> List[I::Item]:
-    fn(): all(xs.clone())
+    fn(): all(xs)
 
 pub fn main() -> void $ Console:
     let mut a = []
-    let xs = all(a.clone())
-    let p = pair(a.clone())
-    let f = later(a.clone())
+    let xs = all(a)
+    let p = pair(a)
+    let f = later(a)
     a.push(Box { v: +1 })
     println(xs.len() + p._1 + f().len())
     println(all(a).len())

@@ -76,7 +76,7 @@ fn reference_decode(text: string, digits: string, width: usize) -> List[u8]:
 
 fn verify_hex(bytes: &List[u8]) -> void:
     expected := reference_encode(bytes, "0123456789abcdef", 4, false)
-    actual := hex_encode((*bytes).clone())
+    actual := hex_encode((*bytes))
     assert_equal(actual, expected, reason="hex agrees with independent binary digits")
     assert_equal(
         &reference_decode(actual, "0123456789abcdef", 4),
@@ -90,7 +90,7 @@ fn verify_hex(bytes: &List[u8]) -> void:
 fn verify_base64(encoding: Base64, bytes: &List[u8]) -> void:
     digits := alphabet(encoding)
     expected := reference_encode(bytes, digits, 6, padded(encoding))
-    actual := encoding.encode((*bytes).clone())
+    actual := encoding.encode((*bytes))
     assert_equal(actual, expected, reason="base64 agrees with independent binary digits")
     assert_equal(
         &reference_decode(actual, digits, 6),
@@ -184,7 +184,7 @@ tests:
         Vector { bytes: [251, 255], hex: "fbff", standard: "+/8=", url: "-_8=" },
         Vector { bytes: [251, 255, 191], hex: "fbffbf", standard: "+/+/", url: "-_-_" },
     ], body=fn!(row: Vector):
-        assert_equal(hex_encode(row.bytes.clone()), row.hex, reason="known hex vector")
+        assert_equal(hex_encode(row.bytes), row.hex, reason="known hex vector")
         assert_equal(hex_decode(row.hex).as_ref(), .Ok(&row.bytes), reason="known hex payload")
         for encoding in [Base64.Standard, Base64.StandardNoPad, Base64.Url, Base64.UrlNoPad]:
             let expected = if encoding == .Standard || encoding == .StandardNoPad:
@@ -193,7 +193,7 @@ tests:
                 row.url
             if !padded(encoding):
                 expected = without_padding(expected)
-            assert_equal(encoding.encode(row.bytes.clone()), expected, reason="known base64 vector")
+            assert_equal(encoding.encode(row.bytes), expected, reason="known base64 vector")
             assert_equal(
                 encoding.decode(expected).as_ref(),
                 .Ok(&row.bytes),
