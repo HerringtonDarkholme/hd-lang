@@ -1739,17 +1739,18 @@ fn step(b: &Body, cx: &dyn OwnCx, t: &mut Tables, ops: &mut Vec<super::Operand>,
     };
     let p = b.view(a);
     let d = match b.tags[i] {
-        // A read the ownership passes decided copies or moves its value,
-        // which holds no reference or only counted ones: the value carries
-        // its own counts and lives on nothing it was read from, as a string
-        // or a `*T` read out of a list's element (a counted reference is
-        // never made from a local one, [`owns_referents`]). Before that
-        // decision (`Use`) the read may still borrow ([`super::derive`]),
-        // so it lives on its root.
+        // A read the ownership passes decided copies or moves its value:
+        // the value carries its own counts and lives on nothing it was
+        // read from, as a string or a `*T` read out of a list's element (a
+        // counted reference is never made from a local one,
+        // [`owns_referents`]). A local reference it holds points where the
+        // place's did, which its value's origins say (`Column::Value`),
+        // not into the place: `best = seen[0]` of a `List[&User]` borrows
+        // no `seen`, as in Rust. Before that decision (`Use`) the read may
+        // still borrow ([`super::derive`]), so it lives on its root.
         Tag::Read
             if (w == ReadMode::Copy as u32 || w == ReadMode::Move as u32)
                 && !t.cells
-                && (!holds(cx, b.ty[i]) || cx.counted_refs_only(b.ty[i]))
                 && !t.addr[i] =>
         {
             Origins::default()
@@ -2005,5 +2006,27 @@ fn step_val(
             m |= t.of(x);
         }
     });
+    // A call's result may point wherever its arguments reach, not only
+    // where they point: `next(&mut it)` of a cursor over `&users` returns
+    // a reference into `users`, which the cursor's local holds. So it
+    // takes what the locals it points into hold, to a fixed point (at
+    // most one step per candidate), as a read through a reference does.
+    if matches!(tag, Tag::Call | Tag::CallValue) {
+        // An address argument points where the storage it was read out of
+        // lies: `Ptr.as_ref` of a cursor's buffer address is a reference
+        // into the list the cursor walks.
+        for op in ops.iter() {
+            if Ref(op.value).as_inst().is_some() && t.addr[op.value as usize] {
+                m |= t.addressed(op.value);
+            }
+        }
+        loop {
+            let more = t.holdings(&m).without(&m);
+            if more.is_empty() {
+                break;
+            }
+            m |= more;
+        }
+    }
     t.grow_fact(Column::Value, i, m) | changed
 }

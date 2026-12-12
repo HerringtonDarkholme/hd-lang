@@ -1,0 +1,21 @@
+# test: a reference copied out of a list of references borrows its referent, not the list, so the list then moves into a loop
+# Spec 13 Lifetime Stores: ref.lifetime.store.element.
+# expect-stdout: di 2
+struct User:
+    name: string
+    age: i32
+
+fn oldest(users: &List[User]) -> string:
+    let mut seen: List[&User] = []
+    for u in users:
+        if u.age > 30:
+            seen.push(u)
+    let mut best = seen[0]
+    for u in seen:
+        if u.age > best.age:
+            best = u
+    best.name
+
+pub fn main() -> void $ Console:
+    users := [User { name: "cy", age: 20 }, User { name: "di", age: 50 }, User { name: "ed", age: 33 }]
+    println("${oldest(&users)} ${users.len() - 1}")

@@ -1,0 +1,36 @@
+# test: references a loop over `&users` stores into another list keep `users` alive while a copy of one is read after both loops
+# Spec 13 Lifetime Stores: ref.lifetime.store.collection, ref.lifetime.store.element.
+# expect-stdout: di di
+struct User:
+    name: string
+    age: i32
+
+fn remember[T, 'a](seen: &mut List[&'a T], u: &'a T) -> void:
+    seen.push(u)
+
+fn oldest(users: List[User]) -> string:
+    let mut seen: List[&User] = []
+    for u in &users:
+        if u.age > 30:
+            remember(&mut seen, u)
+    let mut best = seen[0]
+    for u in &seen:
+        if u.age > best.age:
+            best = *u
+    best.name
+
+fn oldest_pushed(users: List[User]) -> string:
+    let mut seen: List[&User] = []
+    for u in &users:
+        if u.age > 30:
+            seen.push(u)
+    let mut best = seen[0]
+    for u in &seen:
+        if u.age > best.age:
+            best = *u
+    best.name
+
+pub fn main() -> void $ Console:
+    let a = oldest([User { name: "cy", age: 20 }, User { name: "di", age: 50 }, User { name: "ed", age: 33 }])
+    let b = oldest_pushed([User { name: "cy", age: 20 }, User { name: "di", age: 50 }, User { name: "ed", age: 33 }])
+    println("$a $b")
