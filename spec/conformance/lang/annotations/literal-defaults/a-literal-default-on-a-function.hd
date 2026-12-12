@@ -1,0 +1,5 @@
+# test: a @literal_default line before a function is an error
+# Spec lang/14 annot.literal-default.target.
+@literal_default # diagnostic: decorator-target-kind
+fn one() -> i32:
+    1

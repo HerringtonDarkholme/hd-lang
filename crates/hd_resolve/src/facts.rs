@@ -21,6 +21,7 @@ const COMPILER_DECORATORS: &[&str] = &[
     "auto_closing",
     "track_caller",
     "must_use",
+    "literal_default",
 ];
 
 /// A decorator line's callee, without its call and type-argument wrappers.
@@ -72,14 +73,21 @@ pub(crate) fn decorator_parts(d: NodeRef<'_>) -> Option<DecoParts<'_>> {
 
 /// Whether a decorator line is one the compiler consumes as a marker of
 /// its target (`@intrinsic`, `@from`, `@source`, `@auto_closing`,
-/// `@track_caller`, `@must_use`) rather than a value it attaches.
+/// `@track_caller`, `@must_use`, `@literal_default`) rather than a value
+/// it attaches.
 #[must_use]
 pub fn is_marker(src: &Src<'_>, d: NodeRef<'_>) -> bool {
     matches!(
         line(src, d),
         Some((Some(name), _)) if matches!(
             name.as_str(),
-            "intrinsic" | "from" | "source" | "auto_closing" | "track_caller" | "must_use"
+            "intrinsic"
+                | "from"
+                | "source"
+                | "auto_closing"
+                | "track_caller"
+                | "must_use"
+                | "literal_default"
         )
     )
 }

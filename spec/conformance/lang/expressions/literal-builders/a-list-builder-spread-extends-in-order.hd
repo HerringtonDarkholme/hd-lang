@@ -1,0 +1,24 @@
+# expect-stdout: [0, 1, 2, 3, 4]
+# test: a builder's literal_extend receives each spread's operand in element order
+# Spec lang/05 expr.list.builder.
+use std.iter.FromListLiteral
+
+struct Log:
+    items: List[i32]
+
+impl FromListLiteral[i32] for Log:
+    fn literal_with_capacity(capacity: usize) -> Log:
+        Log { items: [] }
+
+    fn literal_push(&mut self, item: i32) -> void:
+        self.items.push(item)
+
+    fn literal_extend[I < ?Copy & Iterable[i32]](&mut self, items: I) -> void:
+        for item in items:
+            self.items.push(item)
+
+pub fn main() -> void $ Console:
+    middle := [1, 2]
+    last := [4]
+    let log: Log = [0, middle..., 3, last...]
+    println("${debug(log.items)}")

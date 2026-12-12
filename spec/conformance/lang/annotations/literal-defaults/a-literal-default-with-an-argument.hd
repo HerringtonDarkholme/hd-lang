@@ -1,0 +1,9 @@
+# test: a @literal_default line with an argument is an error
+# Spec lang/14 annot.literal-default.form.
+trait Unit:
+    fn unit() -> Self
+
+@literal_default(i32) # diagnostic: invalid-literal-default
+impl Unit for i32:
+    fn unit() -> i32:
+        1

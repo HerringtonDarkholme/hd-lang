@@ -2,7 +2,7 @@
 
 use std.collections.uniq_list.collection_capacity_sum
 use std.ops.FnMut
-use std.iter.FromIterator
+use std.iter.{FromIterator, FromMapLiteral}
 use std.ops.Index
 use std.ops.IndexMut
 use std.ops.IndexSet
@@ -523,6 +523,16 @@ impl[K < Eq & Hash, V < ?Copy] FromIterator[(K, V)] for UniqMap[K, V]:
                 .Some((key, value)) => _ := out.insert(key, value)
                 .None => break
         out
+
+impl[K < Eq & Hash, V < ?Copy] FromMapLiteral[K, V] for UniqMap[K, V]:
+    ## `let map: UniqMap[K, V] = {k: v, ...}` reserves room for the written
+    ## entries, then inserts each in order; a later equal key wins.
+    ## See [std-collections.uniq-map.literal](../../../spec/std/collections.md#r-std-collections.uniq-map.literal).
+    fn literal_with_capacity(capacity: usize) -> UniqMap[K, V]:
+        UniqMap::[K, V].with_capacity(capacity)
+
+    fn literal_insert(&mut self, key: K, value: V) -> void:
+        _ := self.insert(key, value)
 
 impl[K < Eq & Hash, V < ?Copy] Index[K] for UniqMap[K, V]:
     type Out = V

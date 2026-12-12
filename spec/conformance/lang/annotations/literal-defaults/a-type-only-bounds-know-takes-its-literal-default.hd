@@ -1,0 +1,34 @@
+# expect-stdout: 9 12
+# test: a type that only a trait bound names takes that trait's literal default
+# Spec lang/14 annot.literal-default.fallback.
+trait Shape:
+    fn make() -> Self
+    fn area(&self) -> i32
+
+struct Square:
+    side: i32
+
+struct Circle:
+    radius: i32
+
+@literal_default
+impl Shape for Square:
+    fn make() -> Square:
+        Square { side: 3 }
+
+    fn area(&self) -> i32:
+        self.side * self.side
+
+impl Shape for Circle:
+    fn make() -> Circle:
+        Circle { radius: 2 }
+
+    fn area(&self) -> i32:
+        3 * self.radius * self.radius
+
+fn measure[S < Shape](shape: S) -> i32:
+    shape.area()
+
+pub fn main() -> void $ Console:
+    let circle: Circle = Shape.make()
+    println("${measure(Shape.make())} ${measure(circle)}")

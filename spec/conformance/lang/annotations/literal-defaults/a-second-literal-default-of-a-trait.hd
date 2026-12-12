@@ -1,0 +1,14 @@
+# test: a second @literal_default implementation of one trait is an error
+# Spec lang/14 annot.literal-default.one.
+trait Unit:
+    fn unit() -> Self
+
+@literal_default
+impl Unit for i32:
+    fn unit() -> i32:
+        1
+
+@literal_default # diagnostic: invalid-literal-default
+impl Unit for i64:
+    fn unit() -> i64:
+        1

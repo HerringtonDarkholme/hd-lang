@@ -1,0 +1,21 @@
+# expect-stdout: 4
+# test: selecting a member of a value whose type only a bound names takes the literal default there
+# Spec lang/14 annot.literal-default.fallback.
+trait Unit:
+    fn unit() -> Self
+
+struct Meter:
+    value: i32
+
+impl Meter:
+    fn twice(&self) -> i32:
+        self.value * 2
+
+@literal_default
+impl Unit for Meter:
+    fn unit() -> Meter:
+        Meter { value: 2 }
+
+pub fn main() -> void $ Console:
+    one := Unit.unit()
+    println("${one.twice()}")

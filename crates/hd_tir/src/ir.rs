@@ -1651,6 +1651,14 @@ impl Body {
                 })
     }
 
+    /// Whether instruction `i` is an optional injection, a `Coerce` that
+    /// wraps its operand in `.Some`.
+    #[must_use]
+    pub fn wraps_some(&self, i: usize) -> bool {
+        self.tags.get(i) == Some(&Tag::Coerce)
+            && self.extra.get(self.data[i][1] as usize + 1) == Some(&(Coercion::WrapSome as u32))
+    }
+
     /// The explicit arguments of any call form, before its provider footer.
     /// Noncalls and empty argument records have no arguments.
     #[must_use]

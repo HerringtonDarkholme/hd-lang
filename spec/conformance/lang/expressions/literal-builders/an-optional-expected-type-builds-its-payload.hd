@@ -1,0 +1,24 @@
+# expect-stdout: 3
+# test: a list literal expected as an optional builds the payload type, then converts to the optional
+# Spec lang/05 expr.list.builder.
+use std.iter.FromListLiteral
+
+struct Count:
+    items: i32
+
+impl !Copy for Count
+
+impl FromListLiteral[i32] for Count:
+    fn literal_with_capacity(capacity: usize) -> Count:
+        Count { items: 0 }
+
+    fn literal_push(&mut self, item: i32) -> void:
+        self.items += 1
+
+fn size(count: Count?) -> i32:
+    match count:
+        .Some(c) => c.items
+        .None => 0
+
+pub fn main() -> void $ Console:
+    println("${size([1, 2, 3])}")

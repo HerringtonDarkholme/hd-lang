@@ -123,6 +123,7 @@ Its surface is:
 45. r[std-collections.uniq-list.filled] For `T < Copy`, `UniqList::[T]::filled(count, value)` returns a new list of `count` elements, each `value`, in one allocation.
 46. r[std-collections.uniq-list.into-list] For `T < Copy`, `into_list(self)` consumes the list and returns a `List` of its elements in order. The elements move: one allocation of the list's buffer and one copy of their `len * size_of(T)` bytes, with no element counted or dropped.
 47. r[std-collections.uniq-list.clone] For `T < ?Copy & Clone`, `UniqList[T]` implements [`Clone`](../lang/13-values-and-references.md#clone): `clone` returns a list of the same length with each element cloned, in order, in one allocation.
+48. r[std-collections.uniq-list.literal] `UniqList[T]` implements [`FromListLiteral[T]`](iter.md#what-literals-build), so `let list: UniqList[T] = [a, b, xs...]` reserves room for the written elements, then pushes each element and extends with each spread, in order.
 
 > Note: hd's `Range[usize]` also represents inclusive bounds, as in `drain(1..=3)`.
 > As with [`Span.slice`](#r-std-collections.span.slice), open bounds are written explicitly: `drain(0..items.len())` drains the whole list.
@@ -201,6 +202,7 @@ This surface has no literal construction.
 28. r[std-collections.uniq-map.pinned-bulk] `drain`, `retain`, and `reserve` hold the whole map, by [`ref.excl.alias.conflict`](../lang/13-values-and-references.md#r-ref.excl.alias.conflict). Called through an alias while a reference into an entry is live, each panics. Panic: `borrow-conflict`.
 29. r[std-collections.uniq-map.pinned-insert] `insert`, `get_or_insert`, `extend`, and the `IndexSet` implementation (`map[key] = value`) can rehash the map's buffer, so each holds the whole map, by [`ref.excl.alias.conflict`](../lang/13-values-and-references.md#r-ref.excl.alias.conflict). Called through an alias while a reference into an entry is live, each panics. Panic: `borrow-conflict`.
 30. r[std-collections.uniq-map.clone] For `V < ?Copy & Clone`, `UniqMap[K, V]` implements [`Clone`](../lang/13-values-and-references.md#clone): `clone` returns a map with the same entries, iteration order, capacity and seed, each value cloned, without rehashing a key.
+31. r[std-collections.uniq-map.literal] `UniqMap[K, V]` implements [`FromMapLiteral[K, V]`](iter.md#what-literals-build), so `let map: UniqMap[K, V] = {k: v, ...}` reserves room for the written entries, then inserts each in order; a later equal key replaces the earlier value.
 
 ## List And Map Values
 

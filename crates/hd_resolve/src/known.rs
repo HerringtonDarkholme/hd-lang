@@ -269,6 +269,10 @@ pub struct KnownItems {
     // std.iter, std.convert, std.error
     pub iterator: DefId,
     pub iterable: DefId,
+    /// `std.iter.FromListLiteral` and `FromMapLiteral`: what a list and a
+    /// map literal build through (`expr.list.builder`, `expr.map.builder`).
+    pub from_list_literal: DefId,
+    pub from_map_literal: DefId,
     pub from: DefId,
     pub error: DefId,
     // std.ops: cleanup protocols and the auto-registration marker
@@ -643,6 +647,8 @@ impl KnownItems {
             host_provider: item(ENTRY_MODULE, "host_provider"),
             iterator: item("std.iter", "Iterator"),
             iterable: item("std.iter", "Iterable"),
+            from_list_literal: item("std.iter", "FromListLiteral"),
+            from_map_literal: item("std.iter", "FromMapLiteral"),
             from: item("std.convert", "From"),
             error: item("std.error", "Error"),
             suspend,

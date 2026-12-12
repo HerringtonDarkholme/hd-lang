@@ -44,6 +44,7 @@ pub mod init;
 pub mod inst_cycles;
 mod interp_spec;
 mod join;
+mod literal_builder;
 mod literals;
 mod local;
 mod local_refs;

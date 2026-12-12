@@ -3540,6 +3540,10 @@ impl Ck<'_, '_> {
         want: Option<Ty>,
     ) -> StageResult<(Ref, Ty)> {
         let pool = self.pool();
+        let trait_ = self.cx.names.known.from_list_literal;
+        if let Some(c) = self.literal_target(trait_, want)? {
+            return self.build_literal(n, kids, (trait_, false), c);
+        }
         let list = self.cx.names.known.list;
         let elem = match self
             .literal_want(want)
@@ -3761,6 +3765,10 @@ impl Ck<'_, '_> {
         want: Option<Ty>,
     ) -> StageResult<(Ref, Ty)> {
         let pool = self.pool();
+        let trait_ = self.cx.names.known.from_map_literal;
+        if let Some(c) = self.literal_target(trait_, want)? {
+            return self.build_literal(n, kids, (trait_, true), c);
+        }
         let map = self.cx.names.known.map;
         let (kw, vw) = match self
             .literal_want(want)

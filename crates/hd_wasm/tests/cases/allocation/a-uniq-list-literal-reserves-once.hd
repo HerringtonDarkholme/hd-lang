@@ -1,0 +1,12 @@
+# @dump: wat
+# @build: v8 release
+# The cost of a list literal built through `FromListLiteral`: one
+# `with_capacity(3)` reservation for the three written items, then one
+# `literal_push` call per item on the value in a stack slot.
+# expected: each `literal_push` inlines to a store with no growth check,
+# and the value stays in locals with no stack frame (perf follows the
+# switch, #3059)
+use std.collections.UniqList
+
+fn three(a: i64, b: i64, c: i64) -> UniqList[i64]:
+    [a, b, c]

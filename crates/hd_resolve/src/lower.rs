@@ -3178,6 +3178,9 @@ struct Lower<'a, 'r, 'x> {
     /// passes its call site on to (`fn.caller.chain`). [`caller_chains`]
     /// follows them once every module is lowered.
     chains: Vec<(DefId, DefId)>,
+    /// The traits whose `@literal_default` implementation this module has
+    /// lowered: a trait has one (`annot.literal-default.one`).
+    literal_defaults: HashSet<DefId>,
 }
 
 impl<'a, 'r, 'x> Lower<'a, 'r, 'x> {
@@ -3215,6 +3218,7 @@ impl<'a, 'r, 'x> Lower<'a, 'r, 'x> {
             outer_trait: None,
             outer_takes_self: false,
             chains: Vec::new(),
+            literal_defaults: HashSet::default(),
         }
     }
 }
@@ -6539,6 +6543,7 @@ impl Lower<'_, '_, '_> {
                 assoc_lifetimes.push(if written { slots } else { Vec::new() });
             }
         }
+        let literal_default = self.check_literal_default((h.node, h.def), trait_, kind);
         let mut it = Item::new(
             h.def,
             h.name,
@@ -6556,6 +6561,7 @@ impl Lower<'_, '_, '_> {
                 by: by.map(|b| self.sym(&b)),
                 kind,
                 fills_defaults: self.fills_defaults(h.node),
+                literal_default,
                 skips: self.skips(h.node, &gn),
             },
         );

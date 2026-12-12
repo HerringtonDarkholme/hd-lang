@@ -332,6 +332,58 @@ struct Response:
 > result must be used each declare it, so std's `Result` gets the rule from
 > its declaration like any user type.
 
+#### Literal Defaults
+
+`@literal_default` marks the implementation whose target a type takes when
+a trait is all that is known of it. std marks `List` and `Map`, so a list
+or map literal with no expected type is one:
+
+```hd
+trait Shape:
+    fn make() -> Self
+    fn area(&self) -> i32
+
+struct Square:
+    side: i32
+
+@literal_default
+impl Shape for Square:
+    fn make() -> Square:
+        Square { side: 3 }
+
+    fn area(&self) -> i32:
+        self.side * self.side
+
+fn measure[S < Shape](shape: S) -> i32:
+    shape.area()
+
+fn demo() -> i32:
+    measure(Shape.make())  # a `Square`: only `Shape` is known
+```
+
+1. r[annot.literal-default.compiler-decorator] `literal_default` is a compiler-known prefix decorator. It is not a value, needs no import, and attaches no fact.
+2. r[annot.literal-default.target] A `@literal_default` line precedes only a trait implementation. Before any other item or member it is an error. Error: `decorator-target-kind`.
+3. r[annot.literal-default.form] The line is bare, and the implementation is a written one, not a template, derivation or delegation. Error: `invalid-literal-default`.
+4. r[annot.literal-default.module] The implementation is in the module that declares its trait, so a trait's owner chooses its default. Error: `invalid-literal-default`.
+5. r[annot.literal-default.one] A trait has at most one `@literal_default` implementation. Error: `invalid-literal-default`.
+6. r[annot.literal-default.fallback] When inference has decided nothing else of a type that waiting trait bounds name, and the traits among them with a `@literal_default` implementation all name the same one, the type is that implementation's target, its parameters left to inference. The type takes it at the end of the body, or earlier where a member of a value of the type is selected. Traits that name different defaults decide nothing: `cannot-infer-type`.
+7. r[annot.literal-default.use] A [list](05-expressions.md#r-expr.list.builder.default) or [map](05-expressions.md#r-expr.map.builder.default) literal with no expected type is its literal trait's default at once.
+
+```text
+trait Unit:
+    fn unit() -> Self
+
+@literal_default(i32)  # error: invalid-literal-default
+impl Unit for i32:
+    fn unit() -> i32:
+        1
+```
+
+> **Why.** Haskell's `default` declarations and Swift's literal protocols
+> give an otherwise ambiguous type a declared choice. The marker sits on
+> one implementation in the trait's own module, so a type has at most one
+> default and a dependency cannot change it.
+
 #### Build-Profile Bodies
 
 `@cfg(.Debug)` and `@cfg(.Release)` give one callable two checked bodies:

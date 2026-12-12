@@ -4542,7 +4542,13 @@ impl Ck<'_, '_> {
             .copied()
             .collect();
         if goals.is_empty() {
-            return Ok(false);
+            // A type only bounds know takes its `@literal_default` now,
+            // as the member needs it (`annot.literal-default.fallback`).
+            self.take_literal_defaults(Some(root));
+            return Ok(!matches!(
+                pool.get(self.infer.shallow(pool, t)),
+                TyData::Infer(_)
+            ));
         }
         let here = self.at;
         for g in goals {
@@ -4554,6 +4560,42 @@ impl Ck<'_, '_> {
             pool.get(self.infer.shallow(pool, t)),
             TyData::Infer(_)
         ))
+    }
+
+    /// Where inference ends with types still unknown: one that waiting
+    /// goals bound only by traits with the same `@literal_default`
+    /// implementation takes that implementation's target, its parameters
+    /// left to inference (`annot.literal-default.fallback`), as Haskell's
+    /// `default` declarations pick a type for an ambiguous class
+    /// constraint. Two traits with different defaults pick none. With
+    /// `only`, that type alone.
+    fn take_literal_defaults(&mut self, only: Option<Ty>) {
+        let pool = self.pool();
+        // Each unknown type's default, `None` where its traits disagree.
+        let mut picks: Vec<(Ty, Option<(DefId, Ty)>)> = Vec::new();
+        for g in self.pending.clone() {
+            let root = self.infer.shallow(pool, g.tref.self_ty);
+            if !matches!(pool.get(root), TyData::Infer(_)) || only.is_some_and(|o| o != root) {
+                continue;
+            }
+            let Some((imp, target)) = self.literal_default(g.tref.trait_) else {
+                continue;
+            };
+            match picks.iter_mut().find(|(r, _)| *r == root) {
+                Some((_, pick)) => {
+                    if pick.is_some_and(|(p, _)| p != imp) {
+                        *pick = None;
+                    }
+                }
+                None => picks.push((root, Some((imp, target)))),
+            }
+        }
+        for (root, pick) in picks {
+            if let Some((_, target)) = pick {
+                // A fresh variable takes any target.
+                let _ = self.infer.unify(pool, root, target);
+            }
+        }
     }
 
     /// The types that the call and projection goals pending since
@@ -6076,7 +6118,10 @@ impl Ck<'_, '_> {
         // evidence is chosen again per instance at collection. What one
         // call goal learns may decide another, so a pass that settled any
         // is followed by another; what still waits then is left to the
-        // types that stayed unknown (`cannot-infer-type`).
+        // types that stayed unknown (`cannot-infer-type`). A type only
+        // bounds know takes a `@literal_default` first, as nothing else
+        // can decide it now.
+        self.take_literal_defaults(None);
         let mut defaults = Defaults::Receiver;
         while !self.pending.is_empty() {
             let mut settled = false;

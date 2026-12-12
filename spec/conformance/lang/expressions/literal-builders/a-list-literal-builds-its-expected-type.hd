@@ -1,0 +1,20 @@
+# expect-stdout: 3 90
+# test: a list literal of an expected type that implements FromListLiteral reserves its written items, then pushes each and extends with each spread
+# Spec lang/05 expr.list.builder.
+use std.iter.FromListLiteral
+
+struct Tally:
+    room: usize
+    sum: i32
+
+impl FromListLiteral[i32] for Tally:
+    fn literal_with_capacity(capacity: usize) -> Tally:
+        Tally { room: capacity, sum: 0 }
+
+    fn literal_push(&mut self, item: i32) -> void:
+        self.sum += item * 10
+
+pub fn main() -> void $ Console:
+    more := [1, 2]
+    let tally: Tally = [1, more..., 2, 3]
+    println("${tally.room} ${tally.sum}")

@@ -813,6 +813,10 @@ pub enum ItemData {
         /// (`annot.impl-fact.fills-defaults`): as a derivation's source, its
         /// `build` fills each member that declares a default from it.
         fills_defaults: bool,
+        /// Carries `@literal_default` (`annot.literal-default`): its target
+        /// is the type a value takes when the trait is all that is known of
+        /// it, as a list literal with no expected type.
+        literal_default: bool,
         /// The fact types the implementation names with `std.meta`'s
         /// `skips::[F]()` (`annot.impl-fact.skips`): as a derivation's
         /// walker, describer or source, it omits each member whose known
@@ -878,6 +882,7 @@ impl ItemData {
             by: None,
             kind,
             fills_defaults: false,
+            literal_default: false,
             skips: vec![],
         }
     }
@@ -978,6 +983,29 @@ impl Item {
     #[must_use]
     pub fn configured(&self) -> bool {
         self.call().is_some_and(|c| c.configured)
+    }
+    /// Whether this is a `@literal_default` implementation
+    /// (`annot.literal-default`).
+    #[must_use]
+    pub fn literal_default(&self) -> bool {
+        matches!(
+            self.data,
+            ItemData::Impl {
+                literal_default: true,
+                ..
+            }
+        )
+    }
+    /// The item's index flags: whether its `Self` is its first parameter,
+    /// and the attributes found without its record.
+    fn index_flags(&self, own: bool) -> u8 {
+        u8::from(own)
+            | if self.configured() { CONFIGURED } else { 0 }
+            | if self.literal_default() {
+                LITERAL_DEFAULT_ITEM
+            } else {
+                0
+            }
     }
     /// A module-level function's attributes.
     #[must_use]
@@ -1480,6 +1508,9 @@ pub struct Lookup<'a> {
     /// The own items' derivation templates by trait, made on the first
     /// derivation that asks.
     templates: std::sync::OnceLock<HashMap<DefId, DefId>>,
+    /// The own items' `@literal_default` implementations by trait, made
+    /// on the first ask.
+    literal_defaults: std::sync::OnceLock<HashMap<DefId, DefId>>,
 }
 
 /// Each trait's derivation template among `items`: the first in order.
@@ -1516,6 +1547,7 @@ impl<'a> Lookup<'a> {
             index,
             import_hints,
             templates: std::sync::OnceLock::new(),
+            literal_defaults: std::sync::OnceLock::new(),
         }
     }
 
@@ -1542,6 +1574,41 @@ impl<'a> Lookup<'a> {
             .get(&trait_)
             .copied()
             .or_else(|| self.ifaces.iter().find_map(|f| f.template_of(trait_)))
+    }
+    /// The `@literal_default` implementation of `trait_`
+    /// (`annot.literal-default`): one lives in the trait's own module, so
+    /// the own items answer, or the interface of the trait's unit does.
+    #[must_use]
+    pub fn literal_default_of(&self, trait_: DefId) -> Option<&'a Item> {
+        let own = self.literal_defaults.get_or_init(|| {
+            let mut out = HashMap::default();
+            for it in self.own {
+                if let ItemData::Impl {
+                    trait_,
+                    literal_default: true,
+                    ..
+                } = it.data
+                {
+                    out.entry(trait_).or_insert(it.def);
+                }
+            }
+            out
+        });
+        if let Some(d) = own.get(&trait_) {
+            return self.item(*d);
+        }
+        match self.index.location(trait_) {
+            IfaceIndex::AMBIGUOUS | IfaceIndex::MISSING => self
+                .ifaces
+                .iter()
+                .find_map(|f| f.items.literal_default_of(trait_)),
+            location => {
+                let unit = u32::try_from(location >> 32).ok()?;
+                self.unit(UnitId::from_raw(unit))?
+                    .items
+                    .literal_default_of(trait_)
+            }
+        }
     }
     /// The interface of `unit`, when the closure holds it.
     #[must_use]
@@ -2215,6 +2282,7 @@ fn put_item(w: &mut Writer, t: &mut TableWriter<'_>, it: &Item) -> StageResult<(
             by,
             kind,
             fills_defaults,
+            literal_default,
             skips,
         } => {
             w.u8(3);
@@ -2245,7 +2313,9 @@ fn put_item(w: &mut Writer, t: &mut TableWriter<'_>, it: &Item) -> StageResult<(
             }
             put_lifetime_lists(w, assoc_lifetimes);
             w.u32(by.map_or(u32::MAX, |s| t.sym(s)));
-            w.u8(*kind as u8 | if *fills_defaults { FILLS_DEFAULTS } else { 0 });
+            w.u8(*kind as u8
+                | if *fills_defaults { FILLS_DEFAULTS } else { 0 }
+                | if *literal_default { LITERAL_DEFAULT } else { 0 });
             put_tys(w, t, skips)?;
         }
         ItemData::Method {
@@ -2385,7 +2455,7 @@ fn get_item(r: &mut Reader<'_>, t: &Tables) -> Option<Item> {
             let b = r.u32();
             let by = if b == u32::MAX { None } else { Some(t.sym(b)?) };
             let k = r.u8();
-            let kind = *ImplKind::ALL.get(usize::from(k & !FILLS_DEFAULTS))?;
+            let kind = *ImplKind::ALL.get(usize::from(k & !(FILLS_DEFAULTS | LITERAL_DEFAULT)))?;
             ItemData::Impl {
                 trait_,
                 trait_args,
@@ -2399,6 +2469,7 @@ fn get_item(r: &mut Reader<'_>, t: &Tables) -> Option<Item> {
                 by,
                 kind,
                 fills_defaults: k & FILLS_DEFAULTS != 0,
+                literal_default: k & LITERAL_DEFAULT != 0,
                 skips: get_tys(r, t)?,
             }
         }
@@ -2467,6 +2538,8 @@ fn get_item(r: &mut Reader<'_>, t: &Tables) -> Option<Item> {
 
 /// In an impl record's kind byte: the impl carries `fills_defaults()`.
 const FILLS_DEFAULTS: u8 = 0x80;
+/// In an impl record's kind byte: the impl carries `@literal_default`.
+const LITERAL_DEFAULT: u8 = 0x40;
 
 /// A callable's attributes: the intrinsic key, the inline choice, and one
 /// flags byte whose bit 0 is `configured` and bit 1 `step`; the caller's
@@ -2591,7 +2664,7 @@ pub fn encode_items(names: &Names<'_>, items: &[Item], exports: &[Export]) -> St
         index.u32(u32::try_from(body.bytes.len()).expect("blob"));
         index.u8(impl_tag(it));
         let (own, params) = param_names(it);
-        index.u8(u8::from(own) | if it.configured() { CONFIGURED } else { 0 });
+        index.u8(it.index_flags(own));
         index.len_of(params);
         for g in params {
             index.u32(t.sym(g.name));
@@ -2637,7 +2710,7 @@ pub fn item_fingerprint(
     body.u32(t.def(it.def));
     body.u8(impl_tag(it));
     let (own, params) = param_names(it);
-    body.u8(u8::from(own) | if it.configured() { CONFIGURED } else { 0 });
+    body.u8(it.index_flags(own));
     body.len_of(params);
     for g in params {
         body.u32(t.sym(g.name));
@@ -2685,6 +2758,9 @@ const TRAIT: u8 = 0xfe;
 const INHERENT: u8 = 0x80;
 /// In an item's index flags: the item is `configured`, read without its record.
 const CONFIGURED: u8 = 2;
+/// In an item's index flags: the item is a `@literal_default`
+/// implementation, found without its record.
+const LITERAL_DEFAULT_ITEM: u8 = 4;
 
 /// The generic parameters `record_params` names for an item, and whether
 /// its own `Self` comes first (a trait's).
@@ -2735,7 +2811,7 @@ pub fn decode_lazy_in(
         Vec::with_capacity(n),
         Vec::with_capacity(n),
     );
-    let mut configured = Vec::new();
+    let (mut configured, mut literal_defaults) = (Vec::new(), Vec::new());
     for i in 0..n {
         let def = t.def(r.u32())?;
         offsets.push(r.u32());
@@ -2744,6 +2820,9 @@ pub fn decode_lazy_in(
         let own = flags & 1 != 0;
         if flags & CONFIGURED != 0 {
             configured.push(u32::try_from(i).ok()?);
+        }
+        if flags & LITERAL_DEFAULT_ITEM != 0 {
+            literal_defaults.push(u32::try_from(i).ok()?);
         }
         let owner = PathId::from_raw(def.raw());
         if own {
@@ -2783,6 +2862,7 @@ pub fn decode_lazy_in(
     });
     let mut items = Items::with_source(defs, tags, source);
     items.configured = configured;
+    items.literal_defaults = literal_defaults;
     Some((items, exports))
 }
 
@@ -2807,6 +2887,8 @@ pub struct Items {
     tags: Vec<u8>,
     /// The positions of the `configured` items, so one is found without its record.
     configured: Vec<u32>,
+    /// The positions of the `@literal_default` implementations, likewise.
+    literal_defaults: Vec<u32>,
     slots: Vec<std::sync::OnceLock<Option<Item>>>,
     source: Option<Source>,
     decoded: std::sync::atomic::AtomicUsize,
@@ -2818,10 +2900,15 @@ impl Items {
     pub fn new(items: Vec<Item>) -> Self {
         let defs = items.iter().map(|i| i.def).collect();
         let tags = items.iter().map(impl_tag).collect();
-        let configured = (0..items.len())
-            .filter(|&i| items[i].configured())
-            .map(|i| u32::try_from(i).expect("items"))
-            .collect();
+        let positions = |keep: fn(&Item) -> bool| {
+            (0..items.len())
+                .filter(|&i| keep(&items[i]))
+                // ruled out: more than 2^32 items; `encode_items` indexes them in u32 words.
+                .map(|i| u32::try_from(i).expect("items"))
+                .collect()
+        };
+        let configured = positions(Item::configured);
+        let literal_defaults = positions(Item::literal_default);
         let slots = items
             .into_iter()
             .map(|i| std::sync::OnceLock::from(Some(i)))
@@ -2830,6 +2917,7 @@ impl Items {
             defs,
             tags,
             configured,
+            literal_defaults,
             slots,
             source: None,
             decoded: std::sync::atomic::AtomicUsize::new(0),
@@ -2842,6 +2930,7 @@ impl Items {
             defs,
             tags,
             configured: Vec::new(),
+            literal_defaults: Vec::new(),
             slots,
             source,
             decoded: std::sync::atomic::AtomicUsize::new(0),
@@ -2939,6 +3028,16 @@ impl Items {
     /// The `configured` items, in order, decoding only their records.
     pub fn configured(&self) -> impl Iterator<Item = &Item> {
         self.configured.iter().filter_map(|i| self.get(*i as usize))
+    }
+
+    /// The `@literal_default` implementation of `trait_` among the items
+    /// (`annot.literal-default`), decoding only the marked records.
+    #[must_use]
+    pub fn literal_default_of(&self, trait_: DefId) -> Option<&Item> {
+        self.literal_defaults
+            .iter()
+            .filter_map(|i| self.get(*i as usize))
+            .find(|it| matches!(it.data, ItemData::Impl { trait_: t, .. } if t == trait_))
     }
 
     /// The traits, in order, decoding only their records.

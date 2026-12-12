@@ -160,7 +160,13 @@ pub fn slots(b: &Body, i: usize, mut f: impl FnMut(Loc, u32, Word)) {
     // original callable in its new environment, as a closure's function
     // value owns the closure's value (`fn.closure.coerce`). Its evidence
     // is opaque.
-    if b.same_value_coercion(i) || b.row_adaptation(i).is_some() || b.closure_to_fn(i) {
+    // Optional injection makes `.Some(v)` as `NewVariant` does, so it
+    // takes `v`'s count, and a value that owns a `Drop` moves into it.
+    if b.same_value_coercion(i)
+        || b.row_adaptation(i).is_some()
+        || b.closure_to_fn(i)
+        || b.wraps_some(i)
+    {
         layouts[0] = L::One(Word::Value(Role::Consume));
     }
     for k in if tag == Tag::NewTuple { [1, 0] } else { [0, 1] } {

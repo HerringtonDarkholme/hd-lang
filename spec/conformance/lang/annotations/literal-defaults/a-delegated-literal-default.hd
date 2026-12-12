@@ -1,0 +1,18 @@
+# test: a @literal_default line on a delegated implementation is an error
+# Spec lang/14 annot.literal-default.form.
+trait Describe:
+    fn describe(self) -> string
+
+struct Logger:
+    name: string
+
+impl Describe for Logger:
+    fn describe(self) -> string:
+        self.name
+
+struct Service:
+    Logger
+    port: i32
+
+@literal_default # diagnostic: invalid-literal-default
+impl Describe for Service by Logger
