@@ -4,7 +4,7 @@
   (import "fixture" "impl[T] List[T].with_capacity[string]" (func $"impl[T] List[T].with_capacity[string]" (param i32) (result i32 i32 i32)))
   (import "fixture" "impl[K < Copy & Eq & Hash, V] Map[K, V].get_or_insert[string, std.collections.list.List[string]]" (func $"impl[K < Copy & Eq & Hash, V] Map[K, V].get_or_insert[string, std.collections.list.List[string]]" (param i32 i32 i32 i32 i32 i32) (result i32)))
   (import "fixture" "impl[T] List[T].reserve_for[string]" (func $"impl[T] List[T].reserve_for[string]" (param i32 i32)))
-  (import "fixture" "impl[K < Copy & Eq & Hash, V < Copy] Map[K, V].get[string, string]" (func $"impl[K < Copy & Eq & Hash, V < Copy] Map[K, V].get[string, string]" (param i32 i32 i32) (result i32 i32)))
+  (import "fixture" "impl[K < Copy & Eq & Hash, V < Clone] Map[K, V].get[string, string]" (func $"impl[K < Copy & Eq & Hash, V < Clone] Map[K, V].get[string, string]" (param i32 i32 i32) (result i32 i32)))
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "impl[K < Copy & Eq & Hash, V] Map[K, V].contains_key[string, string]" (func $"impl[K < Copy & Eq & Hash, V] Map[K, V].contains_key[string, string]" (param i32 i32 i32) (result i32)))
   (import "fixture" "heap" (memory $heap 129))
@@ -46,11 +46,11 @@
       i32.sub
       i32.gt_u
       if
-        i32.const 73 ;; &"heap-exhausted"
+        i32.const 48 ;; &"heap-exhausted"
         i32.const 14
-        i32.const 175 ;; &"collection capacity does not fit the address space"
+        i32.const 150 ;; &"collection capacity does not fit the address space"
         i32.const 50
-        i32.const 1
+        i32.const 0
         call_indirect $table0 (param i32 i32 i32 i32)
         unreachable
       end
@@ -83,7 +83,7 @@
     local.get $m
     local.get $k.0
     local.get $k.1
-    call $"impl[K < Copy & Eq & Hash, V < Copy] Map[K, V].get[string, string]"
+    call $"impl[K < Copy & Eq & Hash, V < Clone] Map[K, V].get[string, string]"
     local.set $m
     local.set $k.0
     block

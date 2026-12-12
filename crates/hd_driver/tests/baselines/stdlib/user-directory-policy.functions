@@ -2,7 +2,6 @@
 == @build: checked program
 std/rt.cycle/compact#0
 std/rt.alloc/class_of#0
-std/collections.map/impl[K < Copy & Eq & Hash, V < Copy] Map[K, V].get#0 [string, string]
 std/path_posix_internal/is_absolute#0
 std/rt.cycle/push#0
 std/rt.memory/impl[T] Drop for Buffer[T].drop#0 [u64]
@@ -147,6 +146,7 @@ std/rt.alloc/allocation_pages#0
 std/rt.memory/impl[T] Buffer[T].grow#0 [u64]
 std/path_windows_internal/component_end#0
 std/host/user_directory#1
+std/collections.map/impl[K < Copy & Eq & Hash, V < Clone] Map[K, V].get#0 [string, string]
 std/collections.list/growth_capacity#0
 std/rt.hash/hash_key#0 [string]
 std/rt.cycle/visit#0
@@ -223,7 +223,6 @@ rt:dec#3
 == @build: release checked program
 std/rt.cycle/compact#0
 std/rt.alloc/class_of#0
-std/collections.map/impl[K < Copy & Eq & Hash, V < Copy] Map[K, V].get#0 [string, string]
 std/rt.cycle/push#0
 std/rt.memory/impl[T] Drop for Buffer[T].drop#0 [u64]
 std/rt.checked/free#0
@@ -305,6 +304,7 @@ std/rt.cycle/mark#0
 std/text/bytes_match#0
 std/rt.memory/impl[T] Buffer[T].grow#0 [u64]
 std/path_windows_internal/component_end#0
+std/collections.map/impl[K < Copy & Eq & Hash, V < Clone] Map[K, V].get#0 [string, string]
 std/collections.list/growth_capacity#0
 std/rt.cycle/visit#0
 std/collections.map/impl[K < Copy & Eq & Hash, V] Map[K, V].index_entry#0 [string, string]

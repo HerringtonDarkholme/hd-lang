@@ -1,3 +1,4 @@
+# expected: Copy fill wrapper stays out of line and the list header is reloaded (#3069)
 # @dump: wat
 # @build: wasmtime release
 # expected: infer that raw buffer fill keeps the extent (#3038). Without

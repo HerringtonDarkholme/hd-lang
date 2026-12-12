@@ -53,12 +53,12 @@ std/encoding.json/impl JsonWriter.finish#0
 std/meta/impl Facts.find#0 [std.encoding.serde.Skip]
 std/collections.map/impl[K < Copy & Eq & Hash, V] Map[K, V].grow#0 [string, usize]
 std/meta/impl[HdS] MembersRecord[HdS].at#0 [std.encoding.json.Json]
+std/collections.map/impl[K < Copy & Eq & Hash, V < Clone] Map[K, V].get#0 [string, usize]
 std/rt.cycle/drain#0
 std/collections.list/impl[T] List[T].with_capacity#0 [(string, *std.meta.Inspectable)]
 std/rt.alloc/metadata#0
 std/rt.cycle/suspect#0
 std/collections.map/impl[K < Clone & Eq & Hash, V < Clone] Clone for Map[K, V].clone#0 [string, usize]
-std/collections.map/impl[K < Copy & Eq & Hash, V < Copy] Map[K, V].get#0 [(usize, usize?), usize]
 std/rt.alloc/grown#0
 std/rt.alloc/block_bytes#0
 std/core/impl Hash for string.hash#0 [std.rt.hash.FoldHasher]
@@ -157,12 +157,10 @@ std/float_text_internal/pow5#0
 std/encoding.json/impl Iterator[(string, Json)] for JsonObjectIter.next#0
 std/encoding.json/JsonObject.structure handle 0 0#2
 std/rt.bytes/impl TextRoom.take_text#0
-std/collections.map/impl[K < Copy & Eq & Hash, V < Copy] Map[K, V].get#0 [string, usize]
 std/collections.map/impl[K < Copy & Eq & Hash, V] Map[K, V].grow#0 [string, bool]
 std/rt.bytes/impl TextSink for TextRoom.append_signed#0
 std/encoding.json/render#0
 std/encoding.json/Json.structure handle 3 0#1
-std/collections.map/impl[K < Copy & Eq & Hash, V < Copy] Map[K, V].get#0 [string, bool]
 std/meta/Facts.structure handle 0 0#1
 std/encoding.json/impl[P < TextPolicy] TextWriter[P].matching_end#0 [std.encoding.json.TrustedText]
 std/encoding.json/enum_tagging#0
@@ -181,6 +179,7 @@ std/encoding.json/JsonObject.structure handle 0 1#0
 std/encoding.serde/Serialize.serialize_field#0 [i64, std.encoding.json.TextWriter[std.encoding.json.ObservedText]]
 std/collections.list/impl[T < Clone] Clone for List[T].clone#0 [std.encoding.json.Json]
 std/meta/impl Facts.find#0 [std.encoding.serde.Rest]
+std/collections.map/impl[K < Copy & Eq & Hash, V < Clone] Map[K, V].get#0 [(usize, usize?), *std.collections.map.Map[string, bool]]
 std/meta/impl Facts.find#0 [std.encoding.serde.EnumTagging]
 std/encoding.serde/Serialize.serialize_field#0 [i64, std.encoding.json.TextWriter[std.encoding.json.TrustedText]]
 std/encoding.json/ObjectEntry.structure handle 0 1#0
@@ -257,15 +256,14 @@ std/encoding.serde/impl[E, 'a] InlineWriter[E, 'a].start_root#0 [std.encoding.js
 std/float_text_internal/mul_wide#0
 std/encoding.serde/write_inline#0 [std.encoding.json.TextWriter[std.encoding.json.TrustedText], i64]
 std/encoding.json/Json.structure members 5#0
-std/collections.map/impl[K < Copy & Eq & Hash, V < Copy] Map[K, V].get#0 [(usize, usize?), *std.collections.map.Map[string, bool]]
 std/collections.map/impl[K < Copy & Eq & Hash, V] Map[K, V].find_index#0 [string, bool]
 std/meta/Facts.structure members 0#0
-std/collections.map/impl[K < Copy & Eq & Hash, V < Copy] Map[K, V].get#0 [usize, bool]
 std/collections.list/impl[T] Drop for ListIntoIter[T].drop#0 [string]
 std/collections.map/impl[K < Copy & Eq & Hash, V] Map[K, V].index_entry#0 [(usize, usize?), *std.collections.map.Map[string, bool]]
 std/encoding.serde/impl Serialize for i64.serialize#0 [std.encoding.json.TextWriter[std.encoding.json.TrustedText]]
 std/encoding.json/Json.structure members 0#0
 std/collections.list/impl ByteBuffer for List[u8].take_text#0
+std/collections.map/impl[K < Copy & Eq & Hash, V < Clone] Map[K, V].get#0 [usize, bool]
 std/core/impl['a, S] Source[S] for CloneSource[S, 'a].missing#0 [std.encoding.json.Json, std.encoding.json.JsonObject]
 app/main/derive Serialize for Pair.inline_shape#0 [std.encoding.json.JsonWriter]
 std/meta/Facts.structure handle 0#0
@@ -449,7 +447,9 @@ std/encoding.json/impl[P < TextPolicy] Serializer for TextWriter[P].end_variant#
 std/encoding.json/Json.structure handle 4 0#1
 std/collections.map/impl[K < Copy & Eq & Hash, V] Map[K, V].find_index#0 [string, usize]
 std/text/pair_windows#0
+std/collections.map/impl[K < Copy & Eq & Hash, V < Clone] Map[K, V].get#0 [string, bool]
 std/encoding.json/ObjectEntry.structure handle 0#1
+std/collections.map/impl[K < Copy & Eq & Hash, V < Clone] Map[K, V].get#0 [(usize, usize?), usize]
 std/encoding.json/impl JsonObject.len#0
 std/encoding.json/Json.structure handle 1 0#2
 std/encoding.json/impl JsonObject.has_metadata#0

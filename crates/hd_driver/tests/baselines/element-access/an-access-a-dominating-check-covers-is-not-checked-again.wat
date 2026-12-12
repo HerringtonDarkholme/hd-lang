@@ -4,13 +4,14 @@
   (import "fixture" "impl[T, I < Unsigned] IndexMut[I] for List[T].index_mut[i64, usize]" (func $"impl[T, I < Unsigned] IndexMut[I] for List[T].index_mut[i64, usize]" (param i32 i32) (result i32)))
   (import "fixture" "impl[T, I < Unsigned] Index[I] for List[T].index[i64, usize]" (func $"impl[T, I < Unsigned] Index[I] for List[T].index[i64, usize]" (param i32 i32) (result i32)))
   (import "fixture" "release_value[std.collections.list.List[i64]]" (func $"release_value[std.collections.list.List[i64]]" (param i32)))
+  (import "fixture" "copy_clone[i64]" (func $"copy_clone[i64]" (param i32) (result i64)))
   (import "fixture" "rt:release_spilled" (func $rt:release_spilled (param i32 i32 i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 2 funcref))
   (func $compound (param $xs.buffer.ptr i32) (param $xs.buffer.capacity i32) (param $xs.len i32) (param $j i32) (result i64) (local $t0 i32) (local $t1 i64)
-    ;; 22 |     let mut ys = xs
+    ;; 23 |     let mut ys = xs
     global.get $stack
     global.get $stack_limit
     i32.sub
@@ -52,7 +53,7 @@
     local.get $t0
     i32.const 1
     i32.store $heap offset=36
-    ;; 23 |     ys[j] += 1
+    ;; 24 |     ys[j] += 1
     local.get $t0
     i32.const 8
     i32.add
@@ -66,14 +67,14 @@
     local.get $xs.buffer.ptr
     local.get $t1
     i64.store $heap
-    ;; 24 |     ys[0]
+    ;; 25 |     ys[0]
     local.get $t0
     i32.const 8
     i32.add
     i32.const 0
     call $"impl[T, I < Unsigned] Index[I] for List[T].index[i64, usize]"
     i64.load $heap
-    ;; 22 |     let mut ys = xs
+    ;; 23 |     let mut ys = xs
     local.get $t0
     i32.const 8
     i32.add
@@ -84,7 +85,7 @@
     global.set $stack
   )
   (func $read_write (param $xs.buffer.ptr i32) (param $xs.buffer.capacity i32) (param $xs.len i32) (param $j i32) (result i64) (local $t0 i32) (local $c i64)
-    ;; 11 |     let mut ys = xs
+    ;; 12 |     let mut ys = xs
     global.get $stack
     global.get $stack_limit
     i32.sub
@@ -126,7 +127,7 @@
     local.get $t0
     i32.const 1
     i32.store $heap offset=36
-    ;; 12 |     c := ys[j]
+    ;; 13 |     c := ys[j]
     local.get $t0
     i32.const 8
     i32.add
@@ -134,7 +135,7 @@
     call $"impl[T, I < Unsigned] Index[I] for List[T].index[i64, usize]"
     i64.load $heap
     local.set $c
-    ;; 13 |     ys[j] = 0
+    ;; 14 |     ys[j] = 0
     local.get $j
     local.get $t0
     i32.load $heap offset=16
@@ -156,7 +157,7 @@
     i32.add
     i64.const 0
     i64.store $heap
-    ;; 14 |     c + ys[0]
+    ;; 15 |     c + ys[0]
     local.get $c
     local.get $t0
     i32.const 8
@@ -165,7 +166,7 @@
     call $"impl[T, I < Unsigned] Index[I] for List[T].index[i64, usize]"
     i64.load $heap
     i64.add
-    ;; 11 |     let mut ys = xs
+    ;; 12 |     let mut ys = xs
     local.get $t0
     i32.const 8
     i32.add
@@ -176,7 +177,7 @@
     global.set $stack
   )
   (func $get_index (param $xs.buffer.ptr i32) (param $xs.buffer.capacity i32) (param $xs.len i32) (param $j i32) (result i64) (local $t0 i32) (local $value i64)
-    ;; 43 |     let mut ys = xs
+    ;; 44 |     let mut ys = xs
     global.get $stack
     global.get $stack_limit
     i32.sub
@@ -218,7 +219,7 @@
     local.get $t0
     i32.const 1
     i32.store $heap offset=36
-    ;; 44 |     v := ys.get(j).unwrap_or(0)
+    ;; 45 |     v := ys.get(j).unwrap_or(0)
     block
       block
         block
@@ -233,7 +234,7 @@
           i32.const 8
           i32.mul
           i32.add
-          i64.load $heap
+          call $"copy_clone[i64]"
           local.set $value
           br 0
           unreachable
@@ -241,7 +242,7 @@
         br 1
       end
     end
-    ;; 45 |     ys[j] = v
+    ;; 46 |     ys[j] = v
     local.get $j
     local.get $t0
     i32.load $heap offset=16
@@ -263,14 +264,14 @@
     i32.add
     local.get $value
     i64.store $heap
-    ;; 46 |     ys[0]
+    ;; 47 |     ys[0]
     local.get $t0
     i32.const 8
     i32.add
     i32.const 0
     call $"impl[T, I < Unsigned] Index[I] for List[T].index[i64, usize]"
     i64.load $heap
-    ;; 43 |     let mut ys = xs
+    ;; 44 |     let mut ys = xs
     local.get $t0
     i32.const 8
     i32.add
@@ -281,7 +282,7 @@
     global.set $stack
   )
   (func $in_arm (param $xs.buffer.ptr i32) (param $xs.buffer.capacity i32) (param $xs.len i32) (param $j i32) (param $c i32) (result i64) (local $t0 i32) (local $v i64)
-    ;; 27 |     let mut ys = xs
+    ;; 28 |     let mut ys = xs
     global.get $stack
     global.get $stack_limit
     i32.sub
@@ -323,7 +324,7 @@
     local.get $t0
     i32.const 1
     i32.store $heap offset=36
-    ;; 28 |     v := ys[j]
+    ;; 29 |     v := ys[j]
     local.get $t0
     i32.const 8
     i32.add
@@ -331,10 +332,10 @@
     call $"impl[T, I < Unsigned] Index[I] for List[T].index[i64, usize]"
     i64.load $heap
     local.set $v
-    ;; 29 |     if c:
+    ;; 30 |     if c:
     local.get $c
     if
-    ;; 30 |         ys[j] = v + 1
+    ;; 31 |         ys[j] = v + 1
       local.get $v
       i64.const 1
       i64.add
@@ -360,16 +361,16 @@
       i32.add
       local.get $v
       i64.store $heap
-    ;; 29 |     if c:
+    ;; 30 |     if c:
     end
-    ;; 31 |     ys[0]
+    ;; 32 |     ys[0]
     local.get $t0
     i32.const 8
     i32.add
     i32.const 0
     call $"impl[T, I < Unsigned] Index[I] for List[T].index[i64, usize]"
     i64.load $heap
-    ;; 27 |     let mut ys = xs
+    ;; 28 |     let mut ys = xs
     local.get $t0
     i32.const 8
     i32.add
@@ -380,7 +381,7 @@
     global.set $stack
   )
   (func $write_read (param $xs.buffer.ptr i32) (param $xs.buffer.capacity i32) (param $xs.len i32) (param $j i32) (result i64) (local $t0 i32)
-    ;; 17 |     let mut ys = xs
+    ;; 18 |     let mut ys = xs
     global.get $stack
     global.get $stack_limit
     i32.sub
@@ -422,7 +423,7 @@
     local.get $t0
     i32.const 1
     i32.store $heap offset=36
-    ;; 18 |     ys[j] = 5
+    ;; 19 |     ys[j] = 5
     local.get $j
     local.get $t0
     i32.load $heap offset=16
@@ -444,7 +445,7 @@
     i32.add
     i64.const 5
     i64.store $heap
-    ;; 19 |     ys[j] * 2
+    ;; 20 |     ys[j] * 2
     local.get $t0
     i32.const 8
     i32.add
@@ -453,7 +454,7 @@
     i64.load $heap
     i64.const 2
     i64.mul
-    ;; 17 |     let mut ys = xs
+    ;; 18 |     let mut ys = xs
     local.get $t0
     i32.const 8
     i32.add
@@ -464,7 +465,7 @@
     global.set $stack
   )
   (func $each (param $xs.buffer.ptr i32) (param $xs.buffer.capacity i32) (param $xs.len i32) (param $n i32) (result i64) (local $s i64) (local $t0 i32) (local $j i32) (local $key i32) (local $c i64)
-    ;; 36 |     for j in 0..n:
+    ;; 37 |     for j in 0..n:
     local.get $n
     local.get $xs.len
     i32.le_u
@@ -482,7 +483,7 @@
           i32.const 1
           i32.add
           local.set $t0
-    ;; 37 |         c := ys[j]
+    ;; 38 |         c := ys[j]
           local.set $key
           local.get $xs.buffer.ptr
           local.get $key
@@ -491,7 +492,7 @@
           i32.add
           i64.load $heap
           local.set $c
-    ;; 38 |         ys[j] = 0
+    ;; 39 |         ys[j] = 0
           local.get $xs.buffer.ptr
           local.get $j
           i32.const 8
@@ -499,12 +500,12 @@
           i32.add
           i64.const 0
           i64.store $heap
-    ;; 39 |         s += c
+    ;; 40 |         s += c
           local.get $s
           local.get $c
           i64.add
           local.set $s
-    ;; 36 |     for j in 0..n:
+    ;; 37 |     for j in 0..n:
           br 0
         end
       end
@@ -522,7 +523,7 @@
           i32.const 1
           i32.add
           local.set $t0
-    ;; 37 |         c := ys[j]
+    ;; 38 |         c := ys[j]
           local.tee $key
           local.get $xs.len
           i32.ge_u
@@ -542,7 +543,7 @@
           i32.add
           i64.load $heap
           local.set $c
-    ;; 38 |         ys[j] = 0
+    ;; 39 |         ys[j] = 0
           local.get $j
           local.get $xs.len
           i32.ge_u
@@ -562,22 +563,22 @@
           i32.add
           i64.const 0
           i64.store $heap
-    ;; 39 |         s += c
+    ;; 40 |         s += c
           local.get $s
           local.get $c
           i64.add
           local.set $s
-    ;; 36 |     for j in 0..n:
+    ;; 37 |     for j in 0..n:
           br 0
         end
       end
     end
-    ;; 34 |     let mut ys = xs
+    ;; 35 |     let mut ys = xs
     local.get $xs.buffer.ptr
     local.get $xs.buffer.capacity
     local.get $xs.len
     call $rt:release_spilled
-    ;; 40 |     s
+    ;; 41 |     s
     local.get $s
   )
 )

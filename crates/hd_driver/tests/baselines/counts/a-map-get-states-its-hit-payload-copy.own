@@ -13,7 +13,7 @@ fn lookup[T < Copy](values: Map[string, T], key: string) -> T?:
 >   %3 = Ref local frame [$0] : &Map[string, T]
 >   %4 = Read move [$1] : string
 >   %5 = Intrinsic Empty [] : ()
->   %6 = Call std/collections.map/impl[K < Copy & Eq & Hash, V < Copy] Map[K, V].get[string, T] (%3, %4) : T?
+>   %6 = Call std/collections.map/impl[K < Copy & Eq & Hash, V < Clone] Map[K, V].get[string, T] (%3, %4) : T?
 >   %7 = Drop [%3] : ()
 >   %8 = Drop [$0] : ()
 >   %9 = Block %6 : T?
@@ -34,7 +34,7 @@ fn text(values: Map[string, string], key: string) -> string?:
 >   %4 = Ref local frame [$2] : &Map[string, string]
 >   %5 = Read move [$1] : string
 >   %6 = Intrinsic Empty [] : ()
->   %7 = Call std/collections.map/impl[K < Copy & Eq & Hash, V < Copy] Map[K, V].get[string, string] (%4, %5) : string?
+>   %7 = Call std/collections.map/impl[K < Copy & Eq & Hash, V < Clone] Map[K, V].get[string, string] (%4, %5) : string?
 >   %8 = LoanEnd [%4] : ()
 >   %9 = Break L0 %7 : never
 >   %10 = Block - : string?
@@ -96,7 +96,7 @@ fn scalar(values: Map[string, i32], key: string) -> i32?:
 >   %4 = Ref local frame [$2] : &Map[string, i32]
 >   %5 = Read move [$1] : string
 >   %6 = Intrinsic Empty [] : ()
->   %7 = Call std/collections.map/impl[K < Copy & Eq & Hash, V < Copy] Map[K, V].get[string, i32] (%4, %5) : i32?
+>   %7 = Call std/collections.map/impl[K < Copy & Eq & Hash, V < Clone] Map[K, V].get[string, i32] (%4, %5) : i32?
 >   %8 = LoanEnd [%4] : ()
 >   %9 = Break L0 %7 : never
 >   %10 = Block - : i32?
@@ -121,7 +121,7 @@ fn unused(values: Map[string, string], key: string) -> void:
 >   %2 = Ref local frame [$0] : &Map[string, string]
 >   %3 = Read move [$1] : string
 >   %4 = Intrinsic Empty [] : ()
->   %5 = Call std/collections.map/impl[K < Copy & Eq & Hash, V < Copy] Map[K, V].get[string, string] (%2, %3) : string?
+>   %5 = Call std/collections.map/impl[K < Copy & Eq & Hash, V < Clone] Map[K, V].get[string, string] (%2, %3) : string?
 >   %6 = Drop [%5] : ()
 >   %7 = LoanEnd [%2] : ()
 >   %8 = Intrinsic ParamOwned [0:i32] : bool

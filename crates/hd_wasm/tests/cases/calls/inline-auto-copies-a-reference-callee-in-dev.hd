@@ -1,3 +1,4 @@
+# expected: Copy Clone wrapper remains a call rather than a copy (#3069)
 # @dump: wat
 # `@inline(.Auto)` copies in a dev build and allows a reference parameter.
 use std.meta.inline

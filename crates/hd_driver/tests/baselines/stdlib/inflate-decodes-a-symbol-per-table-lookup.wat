@@ -382,7 +382,7 @@
           if
             i32.const 5438 ;; &"index-out-of-bounds"
             i32.const 19
-            i32.const 6087 ;; &"list index out of bounds"
+            i32.const 6137 ;; &"list index out of bounds"
             i32.const 24
             i32.const 52
             call_indirect $table0 (param i32 i32 i32 i32)
@@ -429,7 +429,7 @@
           if
             i32.const 5438 ;; &"index-out-of-bounds"
             i32.const 19
-            i32.const 6087 ;; &"list index out of bounds"
+            i32.const 6137 ;; &"list index out of bounds"
             i32.const 24
             i32.const 52
             call_indirect $table0 (param i32 i32 i32 i32)
@@ -570,7 +570,7 @@
           if
             i32.const 5438 ;; &"index-out-of-bounds"
             i32.const 19
-            i32.const 6087 ;; &"list index out of bounds"
+            i32.const 6137 ;; &"list index out of bounds"
             i32.const 24
             i32.const 52
             call_indirect $table0 (param i32 i32 i32 i32)
@@ -617,7 +617,7 @@
           if
             i32.const 5438 ;; &"index-out-of-bounds"
             i32.const 19
-            i32.const 6087 ;; &"list index out of bounds"
+            i32.const 6137 ;; &"list index out of bounds"
             i32.const 24
             i32.const 52
             call_indirect $table0 (param i32 i32 i32 i32)

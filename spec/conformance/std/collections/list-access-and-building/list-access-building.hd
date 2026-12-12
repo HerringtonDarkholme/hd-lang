@@ -1,5 +1,5 @@
 # test: List get, is_empty, first, last, take, filter, reversed, sorted_by, zip, and extend
-# Spec std/collections List Access And Building: std-collections.access.get-copy, .is-empty, .first-last-copy, .take,
+# Spec std/collections List Access And Building: std-collections.access.get-copy.clone-elements, .is-empty, .first-last-copy, .take,
 # .filter, .reversed, .sorted-by, .zip, .extend, .extend.self (spec pass 89, audit items 5 and 6).
 fn second(items: List[string]) -> string?:
     items.get(1)

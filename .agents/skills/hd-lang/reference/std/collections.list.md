@@ -384,7 +384,7 @@ pub fn filled(count: usize, value: T) -> List[T]
 ```
 
 A new list of `count` copies of `value`: one allocation.
-See [std-collections.list.filled](../../../spec/std/collections.md#r-std-collections.list.filled).
+See [std-collections.list.filled.clone-elements](../../../spec/std/collections.md#r-std-collections.list.filled.clone-elements).
 
 <a id="List.get"></a>
 ### `List.get`
@@ -394,7 +394,7 @@ pub fn get(&self, index: usize) -> T?
 ```
 
 Returns `.Some` of a copy of the element at `index`, or `.None` outside the list.
-See [std-collections.access.get-copy](../../../spec/std/collections.md#r-std-collections.access.get-copy).
+See [std-collections.access.get-copy.clone-elements](../../../spec/std/collections.md#r-std-collections.access.get-copy.clone-elements).
 
 <a id="List.first"></a>
 ### `List.first`
@@ -404,7 +404,7 @@ pub fn first(&self) -> T?
 ```
 
 Returns a copy of the first element, or `.None` for an empty list.
-See [std-collections.access.first-last-copy](../../../spec/std/collections.md#r-std-collections.access.first-last-copy).
+See [std-collections.access.first-last-copy.clone-elements](../../../spec/std/collections.md#r-std-collections.access.first-last-copy.clone-elements).
 
 <a id="List.last"></a>
 ### `List.last`
@@ -414,7 +414,7 @@ pub fn last(&self) -> T?
 ```
 
 Returns a copy of the last element, or `.None` for an empty list.
-See [std-collections.access.first-last-copy](../../../spec/std/collections.md#r-std-collections.access.first-last-copy).
+See [std-collections.access.first-last-copy.clone-elements](../../../spec/std/collections.md#r-std-collections.access.first-last-copy.clone-elements).
 
 <a id="List.binary_search"></a>
 ### `List.binary_search`
@@ -635,7 +635,7 @@ pub fn resize(&mut self, len: usize, value: T) -> void
 ```
 
 Changes the length to `len`, copying `value` into new elements.
-See [std-collections.list.resize](../../../spec/std/collections.md#r-std-collections.list.resize).
+See [std-collections.list.resize.clone-elements](../../../spec/std/collections.md#r-std-collections.list.resize.clone-elements).
 
 <a id="List.fill"></a>
 ### `List.fill`
@@ -645,7 +645,7 @@ pub fn fill(&mut self, value: T) -> void
 ```
 
 Replaces every element with a copy of `value`.
-See [std-collections.list.fill](../../../spec/std/collections.md#r-std-collections.list.fill).
+See [std-collections.list.fill.clone-elements](../../../spec/std/collections.md#r-std-collections.list.fill.clone-elements).
 
 <a id="List.slice"></a>
 ### `List.slice`
@@ -655,7 +655,7 @@ pub fn slice(&self, start: usize, end: usize) -> List[T]
 ```
 
 Returns a new list of copies of the elements from `start` up to `end`.
-See [std-collections.list.slice](../../../spec/std/collections.md#r-std-collections.list.slice).
+See [std-collections.list.slice.clone-elements](../../../spec/std/collections.md#r-std-collections.list.slice.clone-elements).
 
 <a id="List.filter"></a>
 ### `List.filter`
@@ -665,7 +665,7 @@ pub fn filter[F < FnMut(&T) -> bool](&self, mut keep: F) -> List[T]
 ```
 
 Returns a new list of copies of the elements for which `keep` is true, in list order.
-See [std-collections.list.filter](../../../spec/std/collections.md#r-std-collections.list.filter).
+See [std-collections.list.filter.clone-elements](../../../spec/std/collections.md#r-std-collections.list.filter.clone-elements).
 
 <a id="List.take"></a>
 ### `List.take`
@@ -675,7 +675,7 @@ pub fn take(&self, count: usize) -> List[T]
 ```
 
 Returns a new list of copies of the first `count` elements, or of every element when `count` is at least `len()`.
-See [std-collections.access.take](../../../spec/std/collections.md#r-std-collections.access.take).
+See [std-collections.access.take.clone-elements](../../../spec/std/collections.md#r-std-collections.access.take.clone-elements).
 
 <a id="List.reversed"></a>
 ### `List.reversed`
@@ -685,17 +685,17 @@ pub fn reversed(&self) -> List[T]
 ```
 
 Returns a new list of copies of the elements in reverse order.
-See [std-collections.list.reversed](../../../spec/std/collections.md#r-std-collections.list.reversed).
+See [std-collections.access.reversed.clone-elements](../../../spec/std/collections.md#r-std-collections.access.reversed.clone-elements).
 
 <a id="List.zip"></a>
 ### `List.zip`
 
 ```hd
-pub fn zip[U < Copy](&self, other: &List[U]) -> List[(T, U)]
+pub fn zip[U < Clone](&self, other: &List[U]) -> List[(T, U)]
 ```
 
 Returns a new list of pairs `(self[i], other[i])` for each index `i` of both lists, stopping at the shorter one.
-See [std-collections.list.zip](../../../spec/std/collections.md#r-std-collections.list.zip).
+See [std-collections.list.zip.clone-elements](../../../spec/std/collections.md#r-std-collections.list.zip.clone-elements).
 
 <a id="List.sorted_by_key"></a>
 ### `List.sorted_by_key`
@@ -705,7 +705,7 @@ pub fn sorted_by_key[K < Ord, F < FnMut(&T) -> K](&self, mut key: F) -> List[T]
 ```
 
 Returns copies of the elements in ascending order of `key(element)` by `Ord`, calling `key` once per element.
-See [std-collections.list.sorted-by-key](../../../spec/std/collections.md#r-std-collections.list.sorted-by-key).
+See [std-collections.list.sorted-by-key.clone-elements](../../../spec/std/collections.md#r-std-collections.list.sorted-by-key.clone-elements).
 
 <a id="List.group_by"></a>
 ### `List.group_by`
@@ -715,7 +715,7 @@ pub fn group_by[K < Copy & Eq & Hash, F < FnMut(&T) -> K](&self, mut key: F) -> 
 ```
 
 Groups copies of the elements by `key(element)`, each group in list order.
-See [std-collections.list.group-by](../../../spec/std/collections.md#r-std-collections.list.group-by).
+See [std-collections.list.group-by.clone-elements](../../../spec/std/collections.md#r-std-collections.list.group-by.clone-elements).
 
 <a id="List.partition"></a>
 ### `List.partition`
@@ -725,7 +725,7 @@ pub fn partition[F < FnMut(&T) -> bool](&self, mut keep: F) -> (List[T], List[T]
 ```
 
 Splits copies of the elements into those for which `keep` is true and the rest, each in list order.
-See [std-collections.list.partition](../../../spec/std/collections.md#r-std-collections.list.partition).
+See [std-collections.list.partition.clone-elements](../../../spec/std/collections.md#r-std-collections.list.partition.clone-elements).
 
 <a id="List.find"></a>
 ### `List.find`
@@ -735,7 +735,7 @@ pub fn find[F < FnMut(&T) -> bool](&self, mut test: F) -> T?
 ```
 
 Returns a copy of the first element for which `test` is true, in `.Some`, or `.None`.
-See [std-collections.list.find](../../../spec/std/collections.md#r-std-collections.list.find).
+See [std-collections.list.find.clone-elements](../../../spec/std/collections.md#r-std-collections.list.find.clone-elements).
 
 <a id="List.sorted_by"></a>
 ### `List.sorted_by`
@@ -745,7 +745,7 @@ pub fn sorted_by[F < FnMut(&T, &T) -> Ordering](&self, compare: F) -> List[T]
 ```
 
 Returns a new list in ascending order by `compare`. The sort is stable.
-See [std-collections.list.sorted-by](../../../spec/std/collections.md#r-std-collections.list.sorted-by).
+See [std-collections.list.sorted-by.clone-elements](../../../spec/std/collections.md#r-std-collections.list.sorted-by.clone-elements).
 
 <a id="List.min_by"></a>
 ### `List.min_by`
@@ -755,7 +755,7 @@ pub fn min_by[F < FnMut(&T, &T) -> Ordering](&self, mut compare: F) -> T?
 ```
 
 Returns a copy of the first minimum under compare, or None for an empty list.
-See [std-collections.list.min-by](../../../spec/std/collections.md#r-std-collections.list.min-by).
+See [std-collections.list.min-by.clone-elements](../../../spec/std/collections.md#r-std-collections.list.min-by.clone-elements).
 
 <a id="List.max_by"></a>
 ### `List.max_by`
@@ -765,7 +765,7 @@ pub fn max_by[F < FnMut(&T, &T) -> Ordering](&self, mut compare: F) -> T?
 ```
 
 Returns a copy of the last maximum under compare, or None for an empty list.
-See [std-collections.list.max-by](../../../spec/std/collections.md#r-std-collections.list.max-by).
+See [std-collections.list.max-by.clone-elements](../../../spec/std/collections.md#r-std-collections.list.max-by.clone-elements).
 
 <a id="List.min_by_key"></a>
 ### `List.min_by_key`
@@ -775,7 +775,7 @@ pub fn min_by_key[K < Ord, F < FnMut(&T) -> K](&self, mut key: F) -> T?
 ```
 
 Returns a copy of the first element with the smallest `key` by `Ord` in `.Some`, or `.None` for an empty list.
-See [std-collections.list.min-by-key](../../../spec/std/collections.md#r-std-collections.list.min-by-key).
+See [std-collections.list.min-by-key.clone-elements](../../../spec/std/collections.md#r-std-collections.list.min-by-key.clone-elements).
 
 <a id="List.max_by_key"></a>
 ### `List.max_by_key`
@@ -785,7 +785,7 @@ pub fn max_by_key[K < Ord, F < FnMut(&T) -> K](&self, mut key: F) -> T?
 ```
 
 Returns a copy of the last element with the largest `key` by `Ord` in `.Some`, or `.None` for an empty list.
-See [std-collections.list.max-by-key](../../../spec/std/collections.md#r-std-collections.list.max-by-key).
+See [std-collections.list.max-by-key.clone-elements](../../../spec/std/collections.md#r-std-collections.list.max-by-key.clone-elements).
 
 <a id="List.is_sorted"></a>
 ### `List.is_sorted`
@@ -835,7 +835,7 @@ pub fn min(&self) -> T?
 ```
 
 Returns a copy of the first smallest element by `Ord` in `.Some`, or `.None` for an empty list.
-See [std-collections.list.min](../../../spec/std/collections.md#r-std-collections.list.min).
+See [std-collections.list.min.clone-elements](../../../spec/std/collections.md#r-std-collections.list.min.clone-elements).
 
 <a id="List.max"></a>
 ### `List.max`
@@ -845,7 +845,7 @@ pub fn max(&self) -> T?
 ```
 
 Returns a copy of the last largest element by `Ord` in `.Some`, or `.None` for an empty list.
-See [std-collections.list.max](../../../spec/std/collections.md#r-std-collections.list.max).
+See [std-collections.list.max.clone-elements](../../../spec/std/collections.md#r-std-collections.list.max.clone-elements).
 
 <a id="List.sorted"></a>
 ### `List.sorted`
@@ -855,7 +855,7 @@ pub fn sorted(&self) -> List[T]
 ```
 
 Returns copies of the elements in ascending order by `Ord`.
-See [std-collections.list.sorted](../../../spec/std/collections.md#r-std-collections.list.sorted).
+See [std-collections.list.sorted.clone-elements](../../../spec/std/collections.md#r-std-collections.list.sorted.clone-elements).
 
 <a id="List.unique"></a>
 ### `List.unique`

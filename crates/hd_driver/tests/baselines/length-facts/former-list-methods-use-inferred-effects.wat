@@ -9,7 +9,7 @@
     ;; ...
     block
       ;; ...
-    ;; 33 |     for i in 0..n:
+    ;; 34 |     for i in 0..n:
       i32.const 0
       local.get $n
       i32.const 0
@@ -37,7 +37,7 @@
             i32.const 1
             i32.add
             local.set $t1
-    ;; 34 |         s0 += filled[i]
+    ;; 35 |         s0 += filled[i]
             local.get $filled
             local.set $t2
             local.get $t2
@@ -71,7 +71,7 @@
             local.get $t5
             i32.wrap_i64
             local.set $t4
-    ;; 35 |         s1 += reversed[i]
+    ;; 36 |         s1 += reversed[i]
             local.get $reversed
             local.set $t2
             local.get $t2
@@ -105,7 +105,7 @@
             local.get $t5
             i32.wrap_i64
             local.set $t7
-    ;; 36 |         s2 += swapped[i]
+    ;; 37 |         s2 += swapped[i]
             local.get $t8
             local.set $t2
             local.get $t2
@@ -139,7 +139,7 @@
             local.get $t5
             i32.wrap_i64
             local.set $t9
-    ;; 37 |         s3 += sorted[i]
+    ;; 38 |         s3 += sorted[i]
             local.get $t10
             local.set $t2
             local.get $t2
@@ -173,7 +173,7 @@
             local.get $t5
             i32.wrap_i64
             local.set $s3
-    ;; 38 |         s4 += compared[i]
+    ;; 39 |         s4 += compared[i]
             local.get $t11
             local.set $t2
             local.get $t2
@@ -207,7 +207,7 @@
             local.get $t5
             i32.wrap_i64
             local.set $s4
-    ;; 39 |         s5 += keyed[i]
+    ;; 40 |         s5 += keyed[i]
             local.get $t12
             local.set $t2
             local.get $t2
@@ -241,7 +241,7 @@
             local.get $t5
             i32.wrap_i64
             local.set $t13
-    ;; 33 |     for i in 0..n:
+    ;; 34 |     for i in 0..n:
           else
             br 2
           end
@@ -304,7 +304,7 @@
     ;; ...
     block
       ;; ...
-    ;; 33 |     for i in 0..n:
+    ;; 34 |     for i in 0..n:
       i32.const 0
       local.get $n
       i32.const 0
@@ -332,7 +332,7 @@
             i32.const 1
             i32.add
             local.set $t1
-    ;; 34 |         s0 += filled[i]
+    ;; 35 |         s0 += filled[i]
             local.get $filled
             local.set $t2
             local.get $t2
@@ -366,7 +366,7 @@
             local.get $t5
             i32.wrap_i64
             local.set $t4
-    ;; 35 |         s1 += reversed[i]
+    ;; 36 |         s1 += reversed[i]
             local.get $reversed
             local.set $t2
             local.get $t2
@@ -400,7 +400,7 @@
             local.get $t5
             i32.wrap_i64
             local.set $t7
-    ;; 36 |         s2 += swapped[i]
+    ;; 37 |         s2 += swapped[i]
             local.get $t8
             local.set $t2
             local.get $t2
@@ -434,7 +434,7 @@
             local.get $t5
             i32.wrap_i64
             local.set $t9
-    ;; 37 |         s3 += sorted[i]
+    ;; 38 |         s3 += sorted[i]
             local.get $t10
             local.set $t2
             local.get $t2
@@ -468,7 +468,7 @@
             local.get $t5
             i32.wrap_i64
             local.set $s3
-    ;; 38 |         s4 += compared[i]
+    ;; 39 |         s4 += compared[i]
             local.get $t11
             local.set $t2
             local.get $t2
@@ -502,7 +502,7 @@
             local.get $t5
             i32.wrap_i64
             local.set $s4
-    ;; 39 |         s5 += keyed[i]
+    ;; 40 |         s5 += keyed[i]
             local.get $t12
             local.set $t2
             local.get $t2
@@ -536,7 +536,7 @@
             local.get $t5
             i32.wrap_i64
             local.set $t13
-    ;; 33 |     for i in 0..n:
+    ;; 34 |     for i in 0..n:
           else
             br 2
           end
@@ -592,18 +592,14 @@
 == @build: release
 (module
   (import "fixture" "release_value[std.collections.list.List[usize]]" (func $"release_value[std.collections.list.List[usize]]" (param i32)))
-  (import "fixture" "rt:release_spilled" (func $rt:release_spilled (param i32 i32 i32)))
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 5 funcref))
-  (func $former (param $n i32) (result i32 i32 i32 i32 i32 i32) (local $s0 i32) (local $s1 i32) (local $s2 i32) (local $s3 i32) (local $s4 i32) (local $capacity i32) (local $t1 i32) (local $t0 i32) (local $filled.buffer.capacity i32) (local $filled.buffer.ptr i32) (local $t3 i32) (local $t4 i32) (local $t2 i32)
+  (func $former (param $n i32) (result i32 i32 i32 i32 i32 i32) (local $s0 i32) (local $s1 i32) (local $s2 i32) (local $s3 i32) (local $s4 i32) (local $i i32) (local $t0 i32) (local $t2 i32) (local $t3 i32) (local $t1 i32)
     ;; ...
     block
       ;; ...
-    ;; 33 |     for i in 0..n:
-      local.get $n
+    ;; 34 |     for i in 0..n:
       local.get $t0
-      i32.le_u
-      local.get $t1
       i32.const 16
       i32.shr_u
       i32.const 1
@@ -612,14 +608,29 @@
       i32.lt_u
       if (result i32)
         local.get $n
-        local.get $t1
-        i32.load $heap offset=96
+        local.get $t0
+        i32.load $heap offset=56
+        i32.le_u
+      else
+        i32.const 0
+      end
+      local.get $t0
+      i32.const 16
+      i32.shr_u
+      i32.const 1
+      i32.add
+      memory.size $heap
+      i32.lt_u
+      if (result i32)
+        local.get $n
+        local.get $t0
+        i32.load $heap offset=136
         i32.le_u
       else
         i32.const 0
       end
       i32.and
-      local.get $t1
+      local.get $t0
       i32.const 16
       i32.shr_u
       i32.const 1
@@ -628,14 +639,14 @@
       i32.lt_u
       if (result i32)
         local.get $n
-        local.get $t1
-        i32.load $heap offset=176
+        local.get $t0
+        i32.load $heap offset=216
         i32.le_u
       else
         i32.const 0
       end
       i32.and
-      local.get $t1
+      local.get $t0
       i32.const 16
       i32.shr_u
       i32.const 1
@@ -644,14 +655,14 @@
       i32.lt_u
       if (result i32)
         local.get $n
-        local.get $t1
-        i32.load $heap offset=256
+        local.get $t0
+        i32.load $heap offset=296
         i32.le_u
       else
         i32.const 0
       end
       i32.and
-      local.get $t1
+      local.get $t0
       i32.const 16
       i32.shr_u
       i32.const 1
@@ -660,14 +671,14 @@
       i32.lt_u
       if (result i32)
         local.get $n
-        local.get $t1
-        i32.load $heap offset=336
+        local.get $t0
+        i32.load $heap offset=376
         i32.le_u
       else
         i32.const 0
       end
       i32.and
-      local.get $t1
+      local.get $t0
       i32.const 16
       i32.shr_u
       i32.const 1
@@ -676,8 +687,8 @@
       i32.lt_u
       if (result i32)
         local.get $n
-        local.get $t1
-        i32.load $heap offset=416
+        local.get $t0
+        i32.load $heap offset=456
         i32.le_u
       else
         i32.const 0
@@ -686,104 +697,106 @@
       if
         block
           loop
-            local.get $t2
+            local.get $t1
             local.get $n
             i32.lt_u
             i32.eqz
             br_if 1
-            local.get $t2
-            local.tee $t3
-            local.get $t2
+            local.get $t1
+            local.tee $t2
+            local.get $t1
             i32.const 1
             i32.add
-            local.set $t2
-    ;; 34 |         s0 += filled[i]
-            local.set $t4
+            local.set $t1
+    ;; 35 |         s0 += filled[i]
+            local.set $t3
             local.get $s0
-            local.get $filled.buffer.ptr
-            local.get $t4
+            local.get $t0
+            i32.load $heap offset=48
+            local.get $t3
             i32.const 4
             i32.mul
             i32.add
             i32.load $heap
             i32.add
             local.set $s0
-    ;; 35 |         s1 += reversed[i]
+    ;; 36 |         s1 += reversed[i]
             local.get $s1
-            local.get $t1
-            i32.load $heap offset=88
-            local.get $t3
+            local.get $t0
+            i32.load $heap offset=128
+            local.get $t2
             i32.const 4
             i32.mul
             i32.add
             i32.load $heap
             i32.add
             local.set $s1
-    ;; 36 |         s2 += swapped[i]
+    ;; 37 |         s2 += swapped[i]
             local.get $s2
-            local.get $t1
-            i32.load $heap offset=168
-            local.get $t3
+            local.get $t0
+            i32.load $heap offset=208
+            local.get $t2
             i32.const 4
             i32.mul
             i32.add
             i32.load $heap
             i32.add
             local.set $s2
-    ;; 37 |         s3 += sorted[i]
+    ;; 38 |         s3 += sorted[i]
             local.get $s3
-            local.get $t1
-            i32.load $heap offset=248
-            local.get $t3
+            local.get $t0
+            i32.load $heap offset=288
+            local.get $t2
             i32.const 4
             i32.mul
             i32.add
             i32.load $heap
             i32.add
             local.set $s3
-    ;; 38 |         s4 += compared[i]
+    ;; 39 |         s4 += compared[i]
             local.get $s4
-            local.get $t1
-            i32.load $heap offset=328
-            local.get $t3
+            local.get $t0
+            i32.load $heap offset=368
+            local.get $t2
             i32.const 4
             i32.mul
             i32.add
             i32.load $heap
             i32.add
             local.set $s4
-    ;; 39 |         s5 += keyed[i]
-            local.get $capacity
-            local.get $t1
-            i32.load $heap offset=408
-            local.get $t3
+    ;; 40 |         s5 += keyed[i]
+            local.get $i
+            local.get $t0
+            i32.load $heap offset=448
+            local.get $t2
             i32.const 4
             i32.mul
             i32.add
             i32.load $heap
             i32.add
-            local.set $capacity
-    ;; 33 |     for i in 0..n:
+            local.set $i
+    ;; 34 |     for i in 0..n:
             br 0
           end
         end
       else
         block
           loop
-            local.get $t2
+            local.get $t1
             local.get $n
             i32.lt_u
             i32.eqz
             br_if 1
-            local.get $t2
-            local.tee $t3
-            local.get $t2
+            local.get $t1
+            local.tee $t2
+            local.get $t1
             i32.const 1
             i32.add
-            local.set $t2
-    ;; 34 |         s0 += filled[i]
-            local.tee $t4
+            local.set $t1
+    ;; 35 |         s0 += filled[i]
+            local.tee $t3
             local.get $t0
+            i32.load $heap offset=56
             i32.ge_u
             if
               i32.const 286 ;; &"index-out-of-bounds"
@@ -795,18 +808,19 @@
               unreachable
             end
             local.get $s0
-            local.get $filled.buffer.ptr
-            local.get $t4
+            local.get $t0
+            i32.load $heap offset=48
+            local.get $t3
             i32.const 4
             i32.mul
             i32.add
             i32.load $heap
             i32.add
             local.set $s0
-    ;; 35 |         s1 += reversed[i]
-            local.get $t3
-            local.get $t1
-            i32.load $heap offset=96
+    ;; 36 |         s1 += reversed[i]
+            local.get $t2
+            local.get $t0
+            i32.load $heap offset=136
             i32.ge_u
             if
               i32.const 286 ;; &"index-out-of-bounds"
@@ -818,19 +832,19 @@
               unreachable
             end
             local.get $s1
-            local.get $t1
-            i32.load $heap offset=88
-            local.get $t3
+            local.get $t0
+            i32.load $heap offset=128
+            local.get $t2
             i32.const 4
             i32.mul
             i32.add
             i32.load $heap
             i32.add
             local.set $s1
-    ;; 36 |         s2 += swapped[i]
-            local.get $t3
-            local.get $t1
-            i32.load $heap offset=176
+    ;; 37 |         s2 += swapped[i]
+            local.get $t2
+            local.get $t0
+            i32.load $heap offset=216
             i32.ge_u
             if
               i32.const 286 ;; &"index-out-of-bounds"
@@ -842,19 +856,19 @@
               unreachable
             end
             local.get $s2
-            local.get $t1
-            i32.load $heap offset=168
-            local.get $t3
+            local.get $t0
+            i32.load $heap offset=208
+            local.get $t2
             i32.const 4
             i32.mul
             i32.add
             i32.load $heap
             i32.add
             local.set $s2
-    ;; 37 |         s3 += sorted[i]
-            local.get $t3
-            local.get $t1
-            i32.load $heap offset=256
+    ;; 38 |         s3 += sorted[i]
+            local.get $t2
+            local.get $t0
+            i32.load $heap offset=296
             i32.ge_u
             if
               i32.const 286 ;; &"index-out-of-bounds"
@@ -866,19 +880,19 @@
               unreachable
             end
             local.get $s3
-            local.get $t1
-            i32.load $heap offset=248
-            local.get $t3
+            local.get $t0
+            i32.load $heap offset=288
+            local.get $t2
             i32.const 4
             i32.mul
             i32.add
             i32.load $heap
             i32.add
             local.set $s3
-    ;; 38 |         s4 += compared[i]
-            local.get $t3
-            local.get $t1
-            i32.load $heap offset=336
+    ;; 39 |         s4 += compared[i]
+            local.get $t2
+            local.get $t0
+            i32.load $heap offset=376
             i32.ge_u
             if
               i32.const 286 ;; &"index-out-of-bounds"
@@ -890,19 +904,19 @@
               unreachable
             end
             local.get $s4
-            local.get $t1
-            i32.load $heap offset=328
-            local.get $t3
+            local.get $t0
+            i32.load $heap offset=368
+            local.get $t2
             i32.const 4
             i32.mul
             i32.add
             i32.load $heap
             i32.add
             local.set $s4
-    ;; 39 |         s5 += keyed[i]
-            local.get $t3
-            local.get $t1
-            i32.load $heap offset=416
+    ;; 40 |         s5 += keyed[i]
+            local.get $t2
+            local.get $t0
+            i32.load $heap offset=456
             i32.ge_u
             if
               i32.const 286 ;; &"index-out-of-bounds"
@@ -913,45 +927,45 @@
               call_indirect $table0 (param i32 i32 i32 i32)
               unreachable
             end
-            local.get $capacity
-            local.get $t1
-            i32.load $heap offset=408
-            local.get $t3
+            local.get $i
+            local.get $t0
+            i32.load $heap offset=448
+            local.get $t2
             i32.const 4
             i32.mul
             i32.add
             i32.load $heap
             i32.add
-            local.set $capacity
-    ;; 33 |     for i in 0..n:
+            local.set $i
+    ;; 34 |     for i in 0..n:
             br 0
           end
         end
       end
-      local.get $t1
-      i32.const 408
-      i32.add
-      call $"release_value[std.collections.list.List[usize]]"
-      local.get $t1
-      i32.const 328
-      i32.add
-      call $"release_value[std.collections.list.List[usize]]"
-      local.get $t1
-      i32.const 248
-      i32.add
-      call $"release_value[std.collections.list.List[usize]]"
-      local.get $t1
-      i32.const 168
-      i32.add
-      call $"release_value[std.collections.list.List[usize]]"
-      local.get $t1
-      i32.const 88
-      i32.add
-      call $"release_value[std.collections.list.List[usize]]"
-      local.get $filled.buffer.ptr
-      local.get $filled.buffer.capacity
       local.get $t0
-      call $rt:release_spilled
+      i32.const 448
+      i32.add
+      call $"release_value[std.collections.list.List[usize]]"
+      local.get $t0
+      i32.const 368
+      i32.add
+      call $"release_value[std.collections.list.List[usize]]"
+      local.get $t0
+      i32.const 288
+      i32.add
+      call $"release_value[std.collections.list.List[usize]]"
+      local.get $t0
+      i32.const 208
+      i32.add
+      call $"release_value[std.collections.list.List[usize]]"
+      local.get $t0
+      i32.const 128
+      i32.add
+      call $"release_value[std.collections.list.List[usize]]"
+      local.get $t0
+      i32.const 48
+      i32.add
+      call $"release_value[std.collections.list.List[usize]]"
     end
     ;; ...
   )

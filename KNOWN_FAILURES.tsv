@@ -80,7 +80,6 @@ std/cli/typed-records/cli-derived-records.hd	#3081	node@optimized+checked	#3059 
 std/cli/typed-records/cli-derived-subcommands.hd	#3081		#3059 migration: runtime-exit
 std/cli/typed-records/cli-positional-fact.hd	#3076	wasmtime@dev	#3059 migration: use-of-moved-value
 std/collections/list-helpers/list-sorted-by-key.hd	#3081	node@optimized	#3059 migration: internal-error
-std/collections/list-methods/list-fill.hd	#3081		List.fill still requires Copy elements; nested List[string] is !Copy
 std/collections/list-methods/list-slice-mutable.hd	#3081	node@optimized	#3059 migration: internal-error
 std/collections/list-methods/slicing-full-run.hd	#3081	node@optimized	#3059 migration: internal-error
 std/collections/list-methods/slicing-run.hd	#3081	node@optimized	#3059 migration: internal-error
@@ -98,8 +97,6 @@ std/collections/uniqlist/uniq-list-drain-inclusive-overflow.hd	#3081	node@optimi
 std/collections/uniqlist/uniq-list-drain-past-end.hd	#3081		#3059 migration: unknown-method
 std/collections/uniqlist/uniq-list-drain-reversed.hd	#3081	node@dev	#3059 migration: unknown-method
 std/collections/uniqlist/uniq-list-drain-reversed.hd	#3081	node@optimized	#3059 migration: unknown-method
-std/collections/uniqlist/uniq-list-filled-repeats-a-value.hd	#3081	node@dev	#3059 migration: unknown-method
-std/collections/uniqlist/uniq-list-filled-repeats-a-value.hd	#3081	node@optimized	#3059 migration: unknown-method
 std/collections/uniqlist/uniq-list-moves-noncopyable-elements.hd	#3081	node@dev	#3059 migration: unknown-method
 std/collections/uniqlist/uniq-list-moves-noncopyable-elements.hd	#3081	node@optimized	#3059 migration: unknown-method
 std/collections/uniqlist/uniq-list-reserve-overflow.hd	#3081		#3059 migration: unknown-method
@@ -218,10 +215,7 @@ lang/modules/prelude/dbg-without-requirement.hd	#3081		Collect copies List[usize
 lang/expressions/expression-categories/a-compound-element-store-whose-right-side-reads-the-same-list.hd	#3081		Nested compound RHS list reads are rejected as conflicting-access
 std/collections/list-methods/list-shrink-to-fit.hd	#3081	node@dev	Runtime failure after explicit buffer snapshots and borrowed assertions
 std/collections/list-methods/list-shrink-to-fit.hd	#3081	node@optimized	Runtime failure after explicit buffer snapshots and borrowed assertions
-std/collections/list-helpers/sorts-preserve-cow-and-counted-records.hd	#3081		std Copy bound rejects non-Copy list values or generic map keys after ownership migration
-std/collections/map-methods/map-capacity-and-shrink.hd	#3081		std Copy bound rejects non-Copy list values or generic map keys after ownership migration
 std/collections/map-methods/map-get-mut.hd	#3081		std Copy bound rejects non-Copy list values or generic map keys after ownership migration
-std/collections/map-methods/map-key-value-cursors.hd	#3081		std Copy bound rejects non-Copy list values or generic map keys after ownership migration
 lang/references/element-references/element-reference-nested-copy-independent.hd	#3076		explicit snapshot during nested index evaluation reports conflicting-access
 lang/types/collection-values/recursive-value-copies-stay-independent.hd	#3076	node@optimized	Collect invariant: Read copy of non-Copy Dir after explicit Clone
 lang/references/reading-through-a-reference/a-reference-layout-keeps-copy-and-store-counts-balanced.hd	#3076	node@optimized+checked	explicit cloned reference record exits at runtime; dev and optimized pass

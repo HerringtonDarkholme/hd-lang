@@ -1,4 +1,4 @@
 # test: a negated literal slice bound negates a usize
-# Spec std/collections List Slices: std-collections.list.slice.
+# Spec std/collections List Slices: std-collections.list.slice.clone-elements.
 fn invalid(items: List[i32]) -> void:
     a := items.slice(-1, items.len()) # diagnostic: type-mismatch

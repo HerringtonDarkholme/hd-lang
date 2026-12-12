@@ -17,7 +17,7 @@ fn lookup(m: &Map[string, string], k: string) -> usize:
 >   %1 = Read borrow [$0] : &Map[string, string]
 >   %2 = Read move [$1] : string
 >   %3 = Intrinsic Empty [] : ()
->   %4 = Call std/collections.map/impl[K < Copy & Eq & Hash, V < Copy] Map[K, V].get[string, string] (%1, %2) : string?
+>   %4 = Call std/collections.map/impl[K < Copy & Eq & Hash, V < Clone] Map[K, V].get[string, string] (%1, %2) : string?
 >   %19 = Block - : never
 >   %20 = Match %4 [%19 %10 %11] : usize
 >   %21 = Drop [%4] : ()
