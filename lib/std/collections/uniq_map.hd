@@ -131,6 +131,11 @@ impl[K < Eq & Hash, V < ?Copy] UniqMap[K, V]:
     pub fn iter['a](&'a self) -> UniqMapIter[K, V, 'a]:
         UniqMapIter { items: self, at: 0 }
 
+    ## Returns a cursor that borrows the map mutably and yields each key with a writable reference to its value.
+    ## See [std-collections.uniq-map.iter-mut](../../../spec/std/collections.md#r-std-collections.uniq-map.iter-mut).
+    pub fn iter_mut['a](&'a mut self) -> UniqMapIterMut[K, V, 'a]:
+        UniqMapIterMut { items: self, at: 0 }
+
     ## Returns a cursor that borrows the map and yields its values.
     ## See [std-collections.uniq-map.values](../../../spec/std/collections.md#r-std-collections.uniq-map.values).
     pub fn values['a](&'a self) -> UniqMapValues[K, V, 'a]:
@@ -375,6 +380,23 @@ impl[K < Eq & Hash, V < ?Copy, 'a] Iterator[(K, &'a V)] for UniqMapIter[K, V, 'a
                 .Deleted => pass
         .None
 
+## A cursor that borrows a `UniqMap` mutably and yields its keys and writable value references.
+## See [std-collections.uniq-map.iter-mut](../../../spec/std/collections.md#r-std-collections.uniq-map.iter-mut).
+pub struct UniqMapIterMut[K < Eq & Hash, V < ?Copy, 'a]:
+    items: &'a mut UniqMap[K, V]
+    at: usize
+
+impl[K < Eq & Hash, V < ?Copy, 'a] Iterator[(K, &'a mut V)] for UniqMapIterMut[K, V, 'a]:
+    fn next(&mut self) -> (K, &'a mut V)?:
+        while self.at < self.items.used:
+            index := self.at
+            self.at += 1
+            # Each slot is yielded once, so no two value references overlap.
+            match self.items.slots.at(index).as_mut():
+                .Occupied(_, key, value) => return .Some((key, value))
+                .Deleted => pass
+        .None
+
 ## A cursor that borrows a `UniqMap` and yields its keys.
 ## See [std-collections.uniq-map.keys](../../../spec/std/collections.md#r-std-collections.uniq-map.keys).
 pub struct UniqMapKeys[K < Eq & Hash, V < ?Copy, 'a]:
@@ -477,6 +499,20 @@ impl[K < Eq & Hash, V < ?Copy] Iterable[(K, V)] for UniqMap[K, V]:
     type IntoIter = UniqMapIntoIter[K, V]
     fn iter(self) -> UniqMapIntoIter[K, V]:
         UniqMapIntoIter { items: self, at: 0 }
+
+impl[K < Eq & Hash, V < ?Copy, 'a] Iterable[(K, &'a V)] for &'a UniqMap[K, V]:
+    type IntoIter = UniqMapIter[K, V, 'a]
+    ## `for (key, value) in &map` yields each key with a shared reference to its value.
+    ## See [std-collections.uniq-map.iterable-ref](../../../spec/std/collections.md#r-std-collections.uniq-map.iterable-ref).
+    fn iter(self) -> UniqMapIter[K, V, 'a]:
+        UniqMapIter { items: self, at: 0 }
+
+impl[K < Eq & Hash, V < ?Copy, 'a] Iterable[(K, &'a mut V)] for &'a mut UniqMap[K, V]:
+    type IntoIter = UniqMapIterMut[K, V, 'a]
+    ## `for (key, value) in &mut map` yields each key with a writable reference to its value.
+    ## See [std-collections.uniq-map.iterable-ref](../../../spec/std/collections.md#r-std-collections.uniq-map.iterable-ref).
+    fn iter(self) -> UniqMapIterMut[K, V, 'a]:
+        UniqMapIterMut { items: self, at: 0 }
 
 impl[K < Eq & Hash, V < ?Copy] FromIterator[(K, V)] for UniqMap[K, V]:
     fn from_iter[I < ?Copy & Iterator[(K, V)]](items: I) -> UniqMap[K, V]:

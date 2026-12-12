@@ -4,6 +4,7 @@
 
 - [`UniqList`](#UniqList): A uniquely owned growable list that may hold non-copyable elements.
 - [`UniqListIter`](#UniqListIter): A cursor that borrows a `UniqList` and yields its elements by reference.
+- [`UniqListIterMut`](#UniqListIterMut): A cursor that borrows a `UniqList` mutably and yields a writable reference to each element.
 - [`UniqListDrain`](#UniqListDrain): A borrowing cursor that moves a list range out and restores the remaining tail on drop.
 - [`UniqListIntoIter`](#UniqListIntoIter): The consuming cursor of a `UniqList`; it moves the elements out in order.
 - [`collection_capacity_sum`](spec/std/iter.md): re-export of `std.rt.bytes.collection_capacity_sum`
@@ -200,6 +201,16 @@ pub fn iter['a](&'a self) -> UniqListIter[T, 'a]
 
 Returns a cursor that borrows and yields the list's elements in order.
 See [std-collections.uniq-list.iter](../../../spec/std/collections.md#r-std-collections.uniq-list.iter).
+
+<a id="UniqList.iter_mut"></a>
+### `UniqList.iter_mut`
+
+```hd
+pub fn iter_mut['a](&'a mut self) -> UniqListIterMut[T, 'a]
+```
+
+Returns a cursor that borrows the list mutably and yields a writable reference to each element in order.
+See [std-collections.uniq-list.iter-mut](../../../spec/std/collections.md#r-std-collections.uniq-list.iter-mut).
 
 <a id="UniqList.find_ref"></a>
 ### `UniqList.find_ref`
@@ -471,6 +482,17 @@ pub fn rev(self) -> Rev[Self, (&'a T)]
 
 Reverses the remaining sequence without advancing or buffering it.
 See [std-iter.double-ended.rev](../../../spec/std/iter.md#r-std-iter.double-ended.rev).
+
+<a id="UniqListIterMut"></a>
+## `UniqListIterMut`
+
+```hd
+pub struct UniqListIterMut[T < ?Copy, 'a]:
+    # private fields omitted
+```
+
+A cursor that borrows a `UniqList` mutably and yields a writable reference to each element.
+See [std-collections.uniq-list.iter-mut](../../../spec/std/collections.md#r-std-collections.uniq-list.iter-mut).
 
 <a id="UniqListDrain"></a>
 ## `UniqListDrain`

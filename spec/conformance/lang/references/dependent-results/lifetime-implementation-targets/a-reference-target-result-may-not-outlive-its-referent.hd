@@ -1,0 +1,17 @@
+# test: a result that keeps a reference target's lifetime depends on the referent, which may not end before it
+# Spec lang/13 ref.lifetime.impl-target.
+struct Cell:
+    value: i32
+
+trait Pick:
+    type Out
+    fn pick(self) -> Self::Out
+
+impl['a] Pick for &'a Cell:
+    type Out = &'a i32
+    fn pick(self) -> &'a i32:
+        &self.value
+
+fn leak['outer]() -> &'outer i32:
+    cell := Cell { value: 5 }
+    (&cell).pick() # diagnostic: local-reference-escapes

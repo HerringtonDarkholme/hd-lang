@@ -1,0 +1,14 @@
+# @dump: wat
+# @build: v8 release
+# The cost of `for x in xs` over a `&UniqList`, through the `Iterable`
+# impl of `&UniqList[T]`: `next` inlines, so a round is a bounds compare,
+# a load of the buffer's base and the element load, with no call and no
+# copy of the list. The base load is not hoisted out of the loop yet; a
+# later loop-invariant pass may take it out.
+use std.collections.UniqList
+
+fn sum(xs: &UniqList[i64]) -> i64:
+    let mut total: i64 = 0
+    for x in xs:
+        total = total + *x
+    total
