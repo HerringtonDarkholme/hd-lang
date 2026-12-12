@@ -911,15 +911,16 @@ fn self_recursive_bound_environment_clauses() {
 
 /// A local generic header of `n` parameter pairs, each `T{i}` bounded by
 /// `Marker[A{i}]`, or `n` local generic functions nested in each other,
-/// each with one pair.
+/// each with one pair. `Marker`'s parameter is `Copy`, so the header
+/// proves each `A{i}: Copy` against its environment.
 fn local_generic_headers(n: usize, nested: bool) -> String {
-    let mut s = String::from("trait Marker[A]:\n    pass\n\nfn inspect() -> void:\n");
+    let mut s = String::from("trait Marker[A < Copy]:\n    pass\n\nfn inspect() -> void:\n");
     if nested {
         for i in 0..n {
             let indent = "    ".repeat(i + 1);
             let _ = writeln!(
                 s,
-                "{indent}fn g{i}[A{i}, T{i} < Marker[A{i}]](value: T{i}) -> void:"
+                "{indent}fn g{i}[A{i} < Copy, T{i} < Marker[A{i}]](value: T{i}) -> void:"
             );
         }
         for i in (0..n).rev() {
@@ -930,7 +931,7 @@ fn local_generic_headers(n: usize, nested: bool) -> String {
         for i in 0..n {
             let _ = write!(
                 s,
-                "{}A{i}, T{i} < Marker[A{i}]",
+                "{}A{i} < Copy, T{i} < Marker[A{i}]",
                 if i == 0 { "" } else { ", " }
             );
         }
