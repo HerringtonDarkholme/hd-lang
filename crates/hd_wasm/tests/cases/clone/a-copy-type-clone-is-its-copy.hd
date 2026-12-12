@@ -1,0 +1,32 @@
+# @dump: own wat
+# @build: v8 release
+# ref.clone.copy: a Copy type with no Clone implementation of its own
+# clones by copying, so `copied` and `cloned` emit the same code: one
+# retain of the list, no call of a clone shim.
+use std.meta.inline
+
+@inline(.Never)
+pub fn copied(template: List[string]) -> usize:
+    let mut xs = template
+    xs.sort()
+    xs.len() + template.len()
+
+@inline(.Never)
+pub fn cloned(template: List[string]) -> usize:
+    let mut xs = template.clone()
+    xs.sort()
+    xs.len() + template.len()
+
+# Through a reference, the clone reads the referent and retains it, as
+# `*xs` does.
+@inline(.Never)
+pub fn read_through(xs: &List[string]) -> List[string]:
+    *xs
+
+@inline(.Never)
+pub fn clone_through(xs: &List[string]) -> List[string]:
+    xs.clone()
+
+@inline(.Never)
+pub fn clone_through_mut(xs: &mut List[string]) -> List[string]:
+    xs.clone()

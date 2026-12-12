@@ -8292,6 +8292,7 @@ std/num/float-parsing/heap-float-text-keeps-its-source.hd	runtime	accept	std/num
 std/testing/property-tests/property-draw-overrun-after-valid-window.hd	runtime	accept	std/testing.md#r-std-testing.prop.draw-overrun-health
 std/testing/draw-limit/property-draws-exactly-node-limit.hd	runtime	accept	std/testing.md#r-std-testing.limit.nodes
 lang/references/clone/copy-types-clone-by-copy.hd	runtime	accept	lang/13-values-and-references.md#r-ref.clone.copy
+lang/references/clone/a-copy-clone-is-a-copy-of-the-receiver-as-it-stands.hd	runtime	accept	lang/13-values-and-references.md#r-ref.clone.copy
 lang/references/clone/a-literal-collection-clones-before-its-element-type-is-known.hd	runtime	accept	lang/13-values-and-references.md#r-ref.clone.copy
 lang/references/clone/a-not-copy-type-clones-through-its-implementation.hd	runtime	accept	lang/13-values-and-references.md#r-ref.clone.written
 lang/references/clone/a-copy-type-with-its-own-clone-uses-it.hd	runtime	accept	lang/13-values-and-references.md#r-ref.clone.written
