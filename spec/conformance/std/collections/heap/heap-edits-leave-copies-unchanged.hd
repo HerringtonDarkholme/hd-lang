@@ -11,13 +11,13 @@ tests:
     it("each edit copies a shared heap first"):
         for edit in 0..6:
             let mut heap = filled()
-            copy := heap
+            copy := heap.clone()
             match edit:
                 0 => heap.clear()
                 1 => heap.extend(["z"])
                 2 =>
                     let mut other = filled()
-                    other_copy := other
+                    other_copy := other.clone()
                     heap.append(&mut other)
                     assert_equal(
                         other_copy.to_sorted_list(),
@@ -29,7 +29,7 @@ tests:
                 4 => _ := heap.drain()
                 _ =>
                     let mut big: Heap[string] = ["e", "f", "g", "h", "i"].into_iter().collect()
-                    big_copy := big
+                    big_copy := big.clone()
                     big.append(&mut heap)
                     assert_equal(
                         big_copy.to_sorted_list(),

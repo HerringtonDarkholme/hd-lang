@@ -26,12 +26,12 @@ tests:
         for (base, added) in [(100, 3), (100, 300), (5, 1), (3000, 100), (3000, 2000), (0, 9)]:
             let mut heap: Heap[usize] = scrambled(base, 997).into_iter().collect()
             more := scrambled(added, 991)
-            heap.extend(more)
+            heap.extend(more.clone())
             let mut all = scrambled(base, 997)
             all.extend(more)
             assert_equal(popped(heap), descending(all), reason="extend ${base} by ${added}")
         let mut doubled: Heap[usize] = [3, 1, 2].into_iter().collect()
-        doubled.extend(doubled.into_list())
+        doubled.extend(doubled.clone().into_list())
         assert_equal(popped(doubled), [3, 3, 2, 2, 1, 1], reason="extend by its own elements")
 
     it("append moves everything and empties the source"):

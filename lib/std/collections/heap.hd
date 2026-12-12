@@ -11,6 +11,7 @@ use std.iter.{DoubleEndedIterator, ExactSizeIterator, FromIterator, Rev}
 # elements into a hole instead of swapping at every level.
 ## A max-heap: `pop` and `peek` see a largest element.
 ## See [std-collections.heap.collect-surface](../../../spec/std/collections.md#r-std-collections.heap.collect-surface).
+@derive(Clone)
 pub struct Heap[T < Ord]:
     items: List[T]
 

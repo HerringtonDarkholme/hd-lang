@@ -13,7 +13,7 @@ use std.ops.FnMut
 pub struct Set[T < Eq & Hash]:
     entries: Map[T, void]
 
-impl[T < Copy & Eq & Hash] Clone for Set[T]:
+impl[T < Clone & Eq & Hash] Clone for Set[T]:
     ## Returns a set with the same elements, in the same order.
     fn clone(&self) -> Set[T]:
         Set { entries: self.entries.clone() }
