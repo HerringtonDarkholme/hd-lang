@@ -28,5 +28,5 @@ tests:
         console := box(MemoryConsole { lines: [] })
         $.with(Console=console):
             greet("Ada")
-        assert_equal(console.lines.len(), 1, reason="text and newline share one write")
-        assert_equal(console.lines, ["hello, Ada\n"], reason="the provider received one line")
+        assert_equal(&console.lines.len(), &1, reason="text and newline share one write")
+        assert_equal(&console.lines, &["hello, Ada\n"], reason="the provider received one line")

@@ -48,7 +48,7 @@ tests:
         $.with(Clock=clock):
             values := map_join!([4, 3, 2, 1], 3, fn!(id: i32) -> i32 $ Clock: measured!(gauge, id))
             assert_equal(values, [40, 30, 20, 10], reason="results at the item's index")
-        assert_equal(*gauge.started, [4, 3, 2, 1], reason="calls start in item order")
+        assert_equal(&*gauge.started, &[4, 3, 2, 1], reason="calls start in item order")
         assert_equal(gauge.live, 0, reason="every call completed")
 
     it("keeps at most limit calls in flight"):
@@ -73,4 +73,4 @@ tests:
         $.with(Clock=clock):
             values := map_join!(items, 4, fn!(id: i32) -> i32 $ Clock: measured!(gauge, id))
             assert_equal(values, [], reason="nothing to map")
-        assert_equal(*gauge.started, [], reason="work never called")
+        assert_equal(&*gauge.started, &[], reason="work never called")
