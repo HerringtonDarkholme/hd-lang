@@ -253,6 +253,28 @@ fn documents(root: &Path) -> Vec<String> {
         listed.sort_stable();
         documents.extend(listed.into_iter().map(|name| format!("{directory}/{name}")));
     }
+    // Skill pages include nested scenario and reference directories. Visit each
+    // entry once with an explicit worklist, then give the inventory stable order.
+    let mut pending = vec![root.join(".agents/skills/hd-lang")];
+    let mut skill_documents = Vec::new();
+    while let Some(directory) = pending.pop() {
+        for entry in std::fs::read_dir(directory).expect("skill directory") {
+            let entry = entry.expect("skill directory entry");
+            let path = entry.path();
+            if entry.file_type().expect("skill entry type").is_dir() {
+                pending.push(path);
+            } else if path.extension().is_some_and(|extension| extension == "md") {
+                skill_documents.push(
+                    path.strip_prefix(root)
+                        .expect("skill page is below repository root")
+                        .to_string_lossy()
+                        .replace('\\', "/"),
+                );
+            }
+        }
+    }
+    skill_documents.sort_stable();
+    documents.extend(skill_documents);
     documents
 }
 
@@ -471,7 +493,6 @@ fn judge(example: &Example, serial: usize, store: &Store) -> Option<String> {
 }
 
 #[test]
-#[ignore = "#3081: spec and doc examples not yet migrated to the #3059 List"]
 fn spec_and_doc_examples_check_as_printed() {
     let root = root();
     let (mut examples, mut failures) = spec_examples(&root);

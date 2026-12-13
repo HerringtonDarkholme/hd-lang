@@ -36,7 +36,7 @@ fn parse(text: string) -> Result[List[Order], ImportError]:
     for (index, line) in text.lines().enumerate():
         if index == 0 || line.trim() == "":     # the header, and blank lines
             continue
-        match row.decode::[Order](line):        # match, then build an Order from the groups
+        match row.clone().decode::[Order](line):        # match, then build an Order from the groups
             .Ok(order) => orders.push(order)
             .Err(.NoMatch) => return .Err(.Shape(index + 1))
             .Err(error) => return .Err(.Field(index + 1, error))
@@ -84,7 +84,7 @@ tests:
 ## The pieces
 
 - **Decode, don't split by hand.** `@derive(Deserialize)` on the record,
-  and a regex with one named group per field: `row.decode::[Order](line)`
+  and a regex with one named group per field: `row.clone().decode::[Order](line)`
   matches the line and builds the record, parsing `cents` as an `i64`.
   `.Err(.NoMatch)` is a line of the wrong shape; any other `RegexError`
   names the group that did not parse.

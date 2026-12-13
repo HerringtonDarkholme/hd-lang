@@ -1,9 +1,11 @@
 # Values And References
 
-## Values copy
+## Copy values and owned values
 
-A struct, enum, tuple, `List`, `Map` and `string` are values. Assigning,
-passing or returning one gives an independent copy.
+Numbers, `string` and aggregates with only `Copy` fields copy when assigned,
+passed or returned. `Copy` is structural: `List` and `Map` are not `Copy`,
+and a struct, enum or tuple holding one moves too. `.clone()` explicitly
+copies a value when its type implements `Clone`.
 
 ```hd
 struct Order:
@@ -14,7 +16,7 @@ let mut order = Order { id: "A-1", cents: 5000 }
 saved := order                  # a copy
 order.cents += 500              # changes `order` only
 let mut a = [1, 2]
-b := a                          # a copy of the list
+b := a.clone()                  # an explicit copy of the list
 a.push(3)
 println("${saved.cents} ${order.cents} ${a.len()} ${b.len()}")
 ```
@@ -23,9 +25,9 @@ println("${saved.cents} ${order.cents} ${a.len()} ${b.len()}")
 5000 5500 3 2
 ```
 
-So a function that gets a plain `List[T]` or struct and changes it changes
-only its own copy. To change the caller's value, or to share one object,
-write a reference.
+A function receiving a plain `List[T]` owns it. Lend with `&` to read the
+caller's list, or `&mut` to change it. Use a counted reference to share an
+object.
 
 ## Which reference
 
@@ -67,7 +69,8 @@ println("${units(&local)} ${numbers.len()}")
   plain parameter are not writable (`not-writable`).
 - A method call needs no mark: `local.restock(3)` lends the receiver by
   itself when the method takes `&mut self`.
-- `*r` reads the whole value as a copy, and `*r = value` replaces it.
+- `*r` copies a `Copy` value; borrow non-Copy values in place.
+  `*r = value` replaces a value through a mutable reference.
 - Operators read through a reference: with `x: &i32`, `x + 1` and `x > 0`
   use the value.
 - A local reference lasts for the call. It cannot be put in a field or a
@@ -95,7 +98,7 @@ fn deposit(account: *mut Account, cents: i64) -> void:
     account.cents += cents
 
 ada := box(Account { owner: "Ada", cents: 0 })
-bank := Bank { accounts: [ada] }
+let mut bank = Bank { accounts: [ada] }
 deposit(ada, 500)
 bank.accounts[0].cents += 250       # the same object
 alias := ada
@@ -106,7 +109,8 @@ println("${ada.cents} ${alias.owner} ${ada is alias}")
 750 Ada true
 ```
 
-- `box` copies its argument. Box at the declaration,
+- `box` takes ownership of its argument (copying it only when it is `Copy`).
+  Box at the declaration,
   `x := box(Point { ... })`, never `box(y)` on a variable you keep using:
   the box and `y` would then differ.
 - A `*mut T` is accepted where `*T`, `&mut T` or `&T` is expected.
@@ -161,7 +165,7 @@ let mut tasks = [Task { name: "write", done: false }, Task { name: "test", done:
 tasks[0].done = true                # through an index
 for task in &mut tasks:             # or each element in place
     task.name = task.name.upper()
-finished := [for task in tasks if task.done => task.name]
+finished := [for task in &tasks if task.done => task.name]
 println("${finished.join(",")} ${tasks[1].name}")
 ```
 
@@ -169,6 +173,6 @@ println("${finished.join(",")} ${tasks[1].name}")
 WRITE TEST
 ```
 
-A plain `for task in tasks` gives copies: writing `task.done = true` there
-is `not-writable`. Use `for task in &mut tasks`, or store `*mut Task`
+A plain `for task in tasks` consumes the list and moves each task. Its
+plain element binding is not writable: `task.done = true` is `not-writable`. Use `for task in &mut tasks`, or store `*mut Task`
 elements.

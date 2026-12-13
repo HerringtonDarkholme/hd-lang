@@ -62,7 +62,7 @@ tests:
         # Inside this block, Radio is Earth and Clock is the manual clock.
         $.with(Radio=earth, Clock=clock):
             report!("hd-1")
-        assert_equal(earth.inbox, ["hd-1 is in orbit at 1970-01-01T00:00:00Z"])
+        assert_equal(&earth.inbox, &["hd-1 is in orbit at 1970-01-01T00:00:00Z"])
 ```
 
 The test swaps in a fake radio and a fixed clock, with no mocking library

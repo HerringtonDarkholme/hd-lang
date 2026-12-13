@@ -4,8 +4,8 @@
 a running total filled in by a helper, a cache used by two functions, a
 tree whose nodes point at each other.
 
-hd copies values by default, so each case is a choice of **who else must
-see the change**.
+Owned lists and maps move; `Copy` values copy. Choose **who else must
+see the change** when deciding whether to return, lend or share a value.
 
 | The change must be seen by | Use |
 | --- | --- |
@@ -17,12 +17,12 @@ see the change**.
 ## Return a new value
 
 ```hd
-fn with_tax(prices: List[i32], percent: i32) -> List[i32]:
+fn with_tax(prices: &List[i32], percent: i32) -> List[i32]:
     prices.map(fn(price): price + price * percent / 100)
 
 prices := [+100, 250]
-taxed := with_tax(prices, 10)
-println("${debug(prices)} ${debug(taxed)}")
+taxed := with_tax(&prices, 10)
+println("${debug(&prices)} ${debug(&taxed)}")
 ```
 
 ```output
@@ -65,7 +65,7 @@ struct Preview:
     cache: *mut Cache
 
 fn lookup(cache: *mut Cache, key: string) -> string:
-    match cache.entries.get(key):
+    match cache.entries.get(&key).copied():
         .Some(found) =>
             cache.hits += 1
             found
@@ -104,8 +104,8 @@ fn add(parent: *mut Folder, name: string, size: u64) -> *mut Folder:
 
 fn total(folder: *Folder) -> u64:
     let sum = folder.size
-    for child in folder.children:
-        sum += total(child)
+    for child in &folder.children:
+        sum += total(*child)
     sum
 
 root := box(Folder { name: "/", size: 1, children: [] })
@@ -146,7 +146,7 @@ pub fn main() -> void $ Console:
     $.with(Metrics=counters):
         for line in ["a", "", "bc"]:
             _ := parse(line)
-    println("${counters.seen["lines"]} lines, ${counters.seen["blank"]} blank")
+    println("${counters.seen[&"lines"]} lines, ${counters.seen[&"blank"]} blank")
 ```
 
 ```output
@@ -155,9 +155,10 @@ pub fn main() -> void $ Console:
 
 ## What goes wrong
 
-- Changing a copy and expecting the original to change: `b := a` copies,
-  and so does passing a plain struct or list to a function.
-- `box(existing_variable)` copies the variable. Box the literal.
+- Expecting assignment to share mutable state: `b := a` moves a list or
+  map, and copies only a `Copy` value. Lend or box when changes must be shared.
+- `box(existing_variable)` takes ownership. Box the literal, or explicitly
+  clone a value when an independent copy is needed.
 - Putting a `&mut` in a field: it is `local-reference-escapes`. A kept
   reference is a box.
 - Changing a list while a reference into it is still used:

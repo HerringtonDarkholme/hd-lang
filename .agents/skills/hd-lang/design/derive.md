@@ -94,7 +94,7 @@ struct Order:
     cached_total: u32 = 0
 
 order := Order { ...Order::default(), sizes: {.Large: 2}, cached_total: 7 }
-text := encode(order).expect("derived order writes")
+text := encode(&order).expect("derived order writes")
 println("${debug(Order::default())} $text")
 println(debug(decode::[Order](text)))
 ```
