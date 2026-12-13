@@ -17,7 +17,7 @@
 //! a place holding it, and with any reference into it. Reads and stores
 //! of its elements stay apart.
 
-use hd_base::{DefId, HashMap, HashSet, NodeIdx, SliceSort as _};
+use hd_base::{DefId, HashMap, NodeIdx, SliceSort as _};
 use hd_tir::ir::{
     Body, Callee, NONE, PlaceRoot, Proj, Ref, Role, Tag, Topology, Word, local_flags, slots,
 };
@@ -391,25 +391,15 @@ pub(super) fn runtime_site(s: &Inputs<'_>, i: u32) -> bool {
 /// Whether argument `u` passes local `root` itself as a counted pointer,
 /// `*T` or `*mut T`, through any same-value coercion.
 fn passes_pointer(s: &Inputs<'_>, u: u32, root: StorageRoot) -> bool {
-    passed_pointer(s, u).is_some_and(|(_, found)| found == root)
-}
-
-/// A passed pointer's normalized read and storage root, independent of
-/// which other argument lends its pointee.
-fn passed_pointer(s: &Inputs<'_>, u: u32) -> Option<(u32, StorageRoot)> {
     let b = s.b;
-    if !matches!(
-        s.pool.get(*b.ty.get(u as usize)?),
-        TyData::Ref { counted: true, .. }
-    ) {
-        return None;
+    let counted = |t: Ty| matches!(s.pool.get(t), TyData::Ref { counted: true, .. });
+    if b.ty.get(u as usize).is_none_or(|&t| !counted(t)) {
+        return false;
     }
-    let read = pointer_read(b, u);
-    if b.tags.get(read as usize) != Some(&Tag::Read) {
-        return None;
-    }
-    let (root, path) = path_of(s, b.data[read as usize][0])?;
-    path.is_empty().then_some((read, root))
+    let v = pointer_read(b, u);
+    (v as usize) < b.tags.len()
+        && b.tags[v as usize] == Tag::Read
+        && path_of(s, b.data[v as usize][0]).is_some_and(|(r, path)| r == root && path.is_empty())
 }
 
 /// Argument `u` past its coercions: the read a passed pointer is.
@@ -1002,16 +992,6 @@ impl Gen<'_, '_> {
                     _ => m,
                 })
                 .collect();
-            // Membership only: classify each argument once per call;
-            // diagnostics still follow argument order. Each member is an
-            // empty-path counted-pointer read. Root filtering stays below.
-            let opaque: HashSet<u32> = args
-                .iter()
-                .filter_map(|&u| {
-                    let (read, _) = passed_pointer(self.s, u)?;
-                    opaque_param(self.s, c, u).then_some(read)
-                })
-                .collect();
             for &v in &args {
                 let Some(((root, path), kind)) = loan_path(self.s, v) else {
                     continue;
@@ -1020,7 +1000,7 @@ impl Gen<'_, '_> {
                 // lends nothing (`ref.excl.args.pointer.opaque`).
                 if b.tags[pointer_read(b, v) as usize] == Tag::Read
                     && passes_pointer(self.s, v, root)
-                    && opaque.contains(&pointer_read(b, v))
+                    && opaque_param(self.s, c, v)
                 {
                     continue;
                 }
@@ -1062,10 +1042,13 @@ impl Gen<'_, '_> {
                 // A pointer passed to a type parameter with no method to
                 // call is no access, so neither is its read of the
                 // pointer (`ref.excl.args.pointer.opaque`).
-                // A direct pointer receiver is a Read (possibly retyped),
-                // while a field receiver is a Ref. Both loan paths name
-                // the pointee; the instruction tag does not change access.
-                let pointers = excl && path.first() == Some(&Proj::Deref);
+                let pointers =
+                    excl && b.tags[v as usize] == Tag::Ref && path.first() == Some(&Proj::Deref);
+                let opaque: Vec<u32> = (args.iter())
+                    .filter(|&&u| pointers && u != v && passes_pointer(self.s, u, root))
+                    .filter(|&&u| opaque_param(self.s, c, u))
+                    .map(|&u| pointer_read(b, u))
+                    .collect();
                 if pointers {
                     hits.extend(
                         (args.iter())
@@ -1080,7 +1063,7 @@ impl Gen<'_, '_> {
                 if excl && site(self.s, v) {
                     hits.extend(
                         self.touched_paths(t, v, cw, root)
-                            .filter(|(i, q)| hit(q) && !(pointers && opaque.contains(i)))
+                            .filter(|(i, q)| hit(q) && !opaque.contains(i))
                             .map(|x| x.0),
                     );
                 }

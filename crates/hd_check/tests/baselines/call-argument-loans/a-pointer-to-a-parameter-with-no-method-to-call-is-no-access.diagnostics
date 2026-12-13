@@ -2,5 +2,3 @@
 error: main.hd:48:22: conflicting-access: this uses `root` while the same call takes `&mut` of it; copy what this argument needs into a local before the call
 error: main.hd:51:22: conflicting-access: this uses `root` while the same call takes `&mut` of it; copy what this argument needs into a local before the call
 error: main.hd:54:24: conflicting-access: this uses `root` while the same call takes `&mut` of it; copy what this argument needs into a local before the call
-error: main.hd:67:18: conflicting-access: this uses `root` while the same call takes `&mut` of it; copy what this argument needs into a local before the call
-error: main.hd:73:29: conflicting-access: this uses `root` while the same call takes `&mut` of it; copy what this argument needs into a local before the call
