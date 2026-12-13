@@ -28,10 +28,6 @@ std/remote/homes/a-lease-ends-ten-minutes-after-the-last-call.hd	#3116	node@chec
 std/remote/homes/each-returned-object-draws-a-full-width-token.hd	#3116	node@checked	runtime-exit in checked builds only
 std/remote/http/a-handler-has-the-request-home-response-signature.hd	#3116	node@checked	runtime-exit in checked builds only
 std/http/streamed-bodies/serve-streams.hd	#3116	node@checked	runtime-exit in checked builds only
-cli/dbg-structural-printer	#3098		#3059 migration: CLI case fails after the switch
-cli/repl-host	#3098		List value display: dbg_layout copies a non-copyable List
-cli/repl-value	#3098		List value display: dbg_layout copies a non-copyable List
-lang/modules/prelude/dbg-without-requirement.hd	#3098		internal-error: dbg_layout copies a List
 lang/expressions/expression-categories/a-compound-element-store-whose-right-side-reads-the-same-list.hd	#3109		conflicting-access: compound element store reads the same list
 std/regex/searching/regex-matches-groups-replacements-and-splits-agree-with-a-reference-engine.hd	#3116	node@checked	runtime-exit in checked builds only
 lang/expressions/postfix-expressions/indexing/map-index-a-literal-key-is-no-string.hd	#3121		no-diagnostic: borrowed numeric literal accepted for a string Map key

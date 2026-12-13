@@ -47,7 +47,7 @@
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (import "fixture" "table0" (table $table0 37 funcref))
+  (import "fixture" "table0" (table $table0 31 funcref))
   (func $checked_point_add (param $t5 i64) (param $t3 i32) (param $t0 i64) (result i32 i64 i32) (local $t1 i64) (local $t2 i32) (local $t4 i64)
     ;; (no span)
     local.get $t0
@@ -366,7 +366,7 @@
       local.get $t2
       call $"assert_equal[std.time.Timestamp]"
     ;; 34 |     assert_equal(parsed("0.0000000000025h"), 9)
-      i32.const 4444 ;; &"0.0000000000025h"
+      i32.const 4408 ;; &"0.0000000000025h"
       i32.const 16
       call $parsed
       local.set $value
@@ -611,7 +611,7 @@
         if
           i32.const 3292 ;; &"Duration::from_secs_f64 with NaN"
           i32.const 32
-          i32.const 31
+          i32.const 28
           call_indirect $table0 (param i32 i32)
           unreachable
         end
@@ -712,7 +712,7 @@
           call $"impl StringBuilder.room_text"
           local.get $t9
           local.get $t1
-          i32.const 31
+          i32.const 28
           call_indirect $table0 (param i32 i32)
           unreachable
         end
@@ -726,7 +726,7 @@
           i32.const 16
           i32.const 3371 ;; &"Duration::from_secs_f64 with an infinite value"
           i32.const 46
-          i32.const 27
+          i32.const 24
           call_indirect $table0 (param i32 i32 i32 i32)
           unreachable
         end
@@ -1009,7 +1009,7 @@
             i32.const 16
             local.get $t9
             local.get $t1
-            i32.const 27
+            i32.const 24
             call_indirect $table0 (param i32 i32 i32 i32)
             unreachable
           end
@@ -1289,7 +1289,7 @@
           i32.const 16
           local.get $t9
           local.get $t1
-          i32.const 27
+          i32.const 24
           call_indirect $table0 (param i32 i32 i32 i32)
           unreachable
         end
@@ -1704,7 +1704,7 @@
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (import "fixture" "table0" (table $table0 36 funcref))
+  (import "fixture" "table0" (table $table0 31 funcref))
   (func $checked_point_add (param $t5 i64) (param $t3 i32) (param $t0 i64) (result i32 i64 i32) (local $t1 i64) (local $t2 i32) (local $t4 i64)
     ;; (no span)
     local.get $t0
@@ -2023,7 +2023,7 @@
       local.get $t2
       call $"assert_equal[std.time.Timestamp]"
     ;; 34 |     assert_equal(parsed("0.0000000000025h"), 9)
-      i32.const 4960 ;; &"0.0000000000025h"
+      i32.const 4924 ;; &"0.0000000000025h"
       i32.const 16
       call $parsed
       local.set $value
@@ -2268,7 +2268,7 @@
         if
           i32.const 3633 ;; &"Duration::from_secs_f64 with NaN"
           i32.const 32
-          i32.const 31
+          i32.const 28
           call_indirect $table0 (param i32 i32)
           unreachable
         end
@@ -2369,7 +2369,7 @@
           call $"impl StringBuilder.room_text"
           local.get $t9
           local.get $t1
-          i32.const 31
+          i32.const 28
           call_indirect $table0 (param i32 i32)
           unreachable
         end
@@ -2383,7 +2383,7 @@
           i32.const 16
           i32.const 3712 ;; &"Duration::from_secs_f64 with an infinite value"
           i32.const 46
-          i32.const 27
+          i32.const 24
           call_indirect $table0 (param i32 i32 i32 i32)
           unreachable
         end
@@ -2666,7 +2666,7 @@
             i32.const 16
             local.get $t9
             local.get $t1
-            i32.const 27
+            i32.const 24
             call_indirect $table0 (param i32 i32 i32 i32)
             unreachable
           end
@@ -2946,7 +2946,7 @@
           i32.const 16
           local.get $t9
           local.get $t1
-          i32.const 27
+          i32.const 24
           call_indirect $table0 (param i32 i32 i32 i32)
           unreachable
         end
@@ -3340,7 +3340,7 @@
   (import "fixture" "rt:panic'1" (func $rt:panic'1))
   (import "fixture" "rt:panic'2" (func $rt:panic'2))
   (import "fixture" "heap" (memory $heap 129))
-  (import "fixture" "table0" (table $table0 35 funcref))
+  (import "fixture" "table0" (table $table0 29 funcref))
   (func $checked_point_add (param $t2 i64) (param $t0 i32) (param $t1 i64) (result i32 i64 i32)
     ;; (no span)
     local.get $t0
@@ -3534,9 +3534,9 @@
         end
         br 1
       end
-      i32.const 4364 ;; &"called `Option::unwrap()` on a `None` value"
+      i32.const 4328 ;; &"called `Option::unwrap()` on a `None` value"
       i32.const 43
-      i32.const 30
+      i32.const 27
       call_indirect $table0 (param i32 i32)
       unreachable
     end
@@ -3558,9 +3558,9 @@
         end
         br 1
       end
-      i32.const 4364 ;; &"called `Option::unwrap()` on a `None` value"
+      i32.const 4328 ;; &"called `Option::unwrap()` on a `None` value"
       i32.const 43
-      i32.const 30
+      i32.const 27
       call_indirect $table0 (param i32 i32)
       unreachable
     end
@@ -3572,7 +3572,7 @@
     i32.const 0
     call $"check_equal[std.time.Timestamp]"
     ;; 34 |     assert_equal(parsed("0.0000000000025h"), 9)
-    i32.const 4407 ;; &"0.0000000000025h"
+    i32.const 4371 ;; &"0.0000000000025h"
     i32.const 16 ;; &""
     call $parse_duration_text
     local.set $start.nanos
@@ -3727,7 +3727,7 @@
       if
         i32.const 3345 ;; &"Duration::from_secs_f64 with NaN"
         i32.const 32
-        i32.const 30
+        i32.const 27
         call_indirect $table0 (param i32 i32)
         unreachable
       end
@@ -3775,7 +3775,7 @@
         end
         local.get $t7
         local.get $t6
-        i32.const 30
+        i32.const 27
         call_indirect $table0 (param i32 i32)
         unreachable
       end
@@ -3788,7 +3788,7 @@
       i32.const 16
       i32.const 3424 ;; &"Duration::from_secs_f64 with an infinite value"
       i32.const 46
-      i32.const 27
+      i32.const 24
       call_indirect $table0 (param i32 i32 i32 i32)
       unreachable
     end
@@ -3907,7 +3907,7 @@
         i32.const 16
         local.get $t7
         local.get $t6
-        i32.const 27
+        i32.const 24
         call_indirect $table0 (param i32 i32 i32 i32)
         unreachable
       end
@@ -4042,7 +4042,7 @@
       i32.const 16
       local.get $t7
       local.get $t6
-      i32.const 27
+      i32.const 24
       call_indirect $table0 (param i32 i32 i32 i32)
       unreachable
     end
@@ -4095,9 +4095,9 @@
         end
         br 1
       end
-      i32.const 4364 ;; &"called `Option::unwrap()` on a `None` value"
+      i32.const 4328 ;; &"called `Option::unwrap()` on a `None` value"
       i32.const 43
-      i32.const 30
+      i32.const 27
       call_indirect $table0 (param i32 i32)
       unreachable
     end
@@ -4121,9 +4121,9 @@
         local.get $point.nanos
         return
       end
-      i32.const 4364 ;; &"called `Option::unwrap()` on a `None` value"
+      i32.const 4328 ;; &"called `Option::unwrap()` on a `None` value"
       i32.const 43
-      i32.const 30
+      i32.const 27
       call_indirect $table0 (param i32 i32)
       unreachable
     end

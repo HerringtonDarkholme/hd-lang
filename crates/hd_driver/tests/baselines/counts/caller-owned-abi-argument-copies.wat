@@ -27,7 +27,7 @@
     call $"impl StringBuilder.value_at"
     local.tee $t1
     i32.const 0
-    i32.const 1718 ;; &"s"
+    i32.const 1682 ;; &"s"
     i32.const 1
     call $"impl StringBuilder.room_text"
     local.get $t1

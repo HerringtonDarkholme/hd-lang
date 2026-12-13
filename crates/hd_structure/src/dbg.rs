@@ -5,7 +5,9 @@
 use hd_base::{DefId, NotImplemented, StageResult};
 use hd_resolve::ItemData;
 use hd_tir::Body;
-use hd_tir::ir::{BlockMark, BodyKind, Callee, Place, Providers, Ref, Tag, TirBuilder, ref_word};
+use hd_tir::ir::{
+    BlockMark, BodyKind, Callee, Place, Proj, Providers, Ref, Tag, TirBuilder, ref_word,
+};
 use hd_types::{AdtId, Prim, Ty, TyData};
 
 use super::{Cx, Gen, Handles, Mem, SYN, Shape, Target, Var};
@@ -127,14 +129,28 @@ pub fn printer_body(cx: &Cx<'_, '_>, item: DefId, ty: Ty, debug: bool) -> StageR
     let mut g = Gen::new(cx, ty, item, Handles::Supplied);
     g.b = TirBuilder::new(item, BodyKind::Fn);
     let writer = pool.reference(g.format_ty("DebugWriter", &[]), true, true);
-    let ft = g.fn_ty(&[ty, writer], Ty::VOID);
+    let borrowed = pool.reference(ty, false, false);
+    let ft = g.fn_ty(&[borrowed, writer], Ty::VOID);
     let block = g.b.open_block();
     let (name, args) = if debug {
         ("dbg_nested", vec![ty])
     } else {
         match pool.get(ty) {
             TyData::Never => ("dbg_never", vec![ty]),
-            TyData::Ref { inner, .. } => ("dbg_ref_printer", vec![inner]),
+            TyData::Ref {
+                inner,
+                counted,
+                mutable,
+                ..
+            } => {
+                let name = match (counted, mutable) {
+                    (true, false) => "dbg_ref_printer",
+                    (true, true) => "dbg_mut_ref_printer",
+                    (false, false) => "dbg_local_ref_printer",
+                    (false, true) => "dbg_local_mut_ref_printer",
+                };
+                (name, vec![inner])
+            }
             TyData::Adt(AdtId::Declared(def), args) if def == names.known.option => {
                 ("dbg_option_printer", pool.list_items(args).to_vec())
             }
@@ -304,8 +320,11 @@ pub fn texts_body(cx: &Cx<'_, '_>, item: DefId, args: Ty) -> StageResult<Body> {
     let mut position = 0u32;
     for e in &elems {
         let e = *e;
-        let tuple = g.b.get(values, args, SYN);
-        let v = g.b.field(tuple, position, e, SYN);
+        let mut field = Place::local(values);
+        field.proj.push(Proj::Field(position));
+        let field = g.b.place(&field);
+        let borrowed = pool.reference(e, false, false);
+        let v = g.b.emit(Tag::Ref, field, ref_word::LOCAL, borrowed, SYN);
         let at = g.b.const_value(usize, u64::from(position));
         position += 1;
         // `dbg_column` takes `&List[usize]`: a local reference to the
@@ -335,9 +354,13 @@ pub fn texts_body(cx: &Cx<'_, '_>, item: DefId, args: Ty) -> StageResult<Body> {
         // ruled out: types.tuple.rest.list fixes the rest to List[T].
         debug_assert_eq!(def, names.known.list);
         let item = pool.list_items(args)[0];
-        let tuple = g.b.get(values, g.target, SYN);
-        let tail = g.b.field(tuple, position, rest_type, SYN);
-        let cols = g.b.get(columns, columns_ty, SYN);
+        let mut field = Place::local(values);
+        field.proj.push(Proj::Field(position));
+        let field = g.b.place(&field);
+        let tail_ref = pool.reference(rest_type, false, false);
+        let tail = g.b.emit(Tag::Ref, field, ref_word::LOCAL, tail_ref, SYN);
+        let place = g.b.place(&Place::local(columns));
+        let cols = g.b.emit(Tag::Ref, place, ref_word::LOCAL, columns_ref, SYN);
         let show = g.printer(item);
         let rest_texts = names.item(FORMAT, "dbg_rest_texts");
         list = call(
@@ -362,7 +385,8 @@ impl Gen<'_, '_> {
             .names
             .pool
             .reference(self.format_ty("DebugWriter", &[]), true, true);
-        let ft = self.fn_ty(&[ty, writer], Ty::VOID);
+        let borrowed = self.names.pool.reference(ty, false, false);
+        let ft = self.fn_ty(&[borrowed, writer], Ty::VOID);
         self.b.call(
             &Callee::Item {
                 def: self.names.item(FORMAT, "dbg_printer"),

@@ -1,0 +1,13 @@
+# @dump: stdout
+# expected: Option/Result/List/Map payloads use borrowed callbacks without
+# requiring Copy or Clone on the payload.
+struct Plain:
+    text: string
+    values: List[usize]
+
+pub fn main() -> void:
+    let optional: Plain? = .Some(Plain { text: "some", values: [1] })
+    let result: Result[Plain, Plain] = .Err(Plain { text: "error", values: [2] })
+    let items = [Plain { text: "item", values: [3] }]
+    let entries: Map[string, Plain] = { "key": Plain { text: "entry", values: [4] } }
+    dbg(optional, result, items, entries)

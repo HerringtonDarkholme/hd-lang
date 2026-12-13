@@ -25,7 +25,7 @@
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (import "fixture" "table0" (table $table0 10 funcref))
+  (import "fixture" "table0" (table $table0 4 funcref))
   (func $ranged (param $n i32) (result i32 i32 i32) (local $t2 i32) (local $t1 i32) (local $i i32) (local $t0 i32) (local $t3 i32)
     ;; 10 |     [for i in 0..n => i * 3]
     global.get $stack
@@ -277,7 +277,7 @@
                 i32.const 14
                 i32.const 113 ;; &"collection capacity does not fit the address space"
                 i32.const 50
-                i32.const 5
+                i32.const 2
                 call_indirect $table0 (param i32 i32 i32 i32)
                 unreachable
               end
@@ -1209,7 +1209,7 @@
             i32.const 14
             i32.const 113 ;; &"collection capacity does not fit the address space"
             i32.const 50
-            i32.const 5
+            i32.const 2
             call_indirect $table0 (param i32 i32 i32 i32)
             unreachable
           end

@@ -3,7 +3,7 @@
   (import "fixture" "dbg[(std.collections.list.List[string]...)]" (func $"dbg[(std.collections.list.List[string]...)]" (param i32 i32 i32 i32 i32)))
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (import "fixture" "table0" (table $table0 13 funcref))
+  (import "fixture" "table0" (table $table0 7 funcref))
   (func $function_value#1 (param $env i32) (param $t0 i32) (param $t1 i32) (param $t2 i32) (param $ctx i32) (local $t3 i32)
     ;; 8 |     let show: fn((List[string]...,)) -> void = dbg
     block
@@ -22,7 +22,7 @@
       local.get $t3
       local.get $ctx
       local.get $env
-      i32.const 820 ;; &"1\u{1f}8\u{1f}48\u{1f}main.hd"
+      i32.const 784 ;; &"1\u{1f}8\u{1f}48\u{1f}main.hd"
       i32.const 14
       call $"dbg[(std.collections.list.List[string]...)]"
     end
@@ -45,7 +45,7 @@
       local.get $t2
       local.get $t1
       local.get $t0
-      i32.const 834 ;; &"1\u{1f}5\u{1f}5\u{1f}main.hd"
+      i32.const 798 ;; &"1\u{1f}5\u{1f}5\u{1f}main.hd"
       i32.const 13
       call $"dbg[(std.collections.list.List[string]...)]"
     end

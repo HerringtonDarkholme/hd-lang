@@ -3167,8 +3167,9 @@ impl Ck<'_, '_> {
         }
         let (br, bt) = self.expr(base, None)?;
         // A base that already failed, such as a type name written where a
-        // value is needed, leaves nothing to index.
-        if br.0 == NONE && matches!(bt, Ty::NEVER | Ty::POISON) {
+        // value is needed, leaves nothing to index. Poison can have a real
+        // instruction reference, so recovery depends on its type, not its IR.
+        if bt == Ty::POISON || (br.0 == NONE && bt == Ty::NEVER) {
             return Ok((br, bt));
         }
         let (br, bt) = self.deref_index_base(br, bt, base.index());

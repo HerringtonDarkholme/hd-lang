@@ -1,0 +1,8 @@
+# @dump: diagnostics fixed
+# expected: dbg keeps its by-value call contract (#3098). Reusing the
+# moved List is rejected with the exact clone fix at the dbg argument;
+# the fixed file checks (ref.move.use.clone-fix).
+pub fn main() -> void:
+    let xs: List[usize] = [3, 6]
+    dbg(xs)
+    _ := xs.len()
