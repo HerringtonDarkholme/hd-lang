@@ -492,10 +492,18 @@ impl LoopFacts<'_, '_> {
             return Vec::new();
         };
         // The bound's place, unchanged from its load through the loop:
-        // nothing between writes memory, or the place is frozen.
+        // nothing between writes memory, or the place is frozen. A load
+        // before the loop reaches it again through each enclosing loop the
+        // load is outside of, so that loop's whole body lies between: a
+        // `pop` after the inner loop runs before its next entry (#3097).
         let bound = Ref(ind.len).as_inst().and_then(|len| {
             let len = len.0;
-            let (lo, hi) = (len.min(self.first), len.max(self.first));
+            let (lo, hi) = if len < self.first {
+                let end = super::load_reuse::range_end(lists.topo, len, self.first);
+                (len, end.max(self.first))
+            } else {
+                (self.first, len)
+            };
             let key = self.load_key(ind.len, lo)?;
             (self.read_only && self.kills[lo as usize] == self.kills[hi as usize + 1]
                 || self.frozen(key)

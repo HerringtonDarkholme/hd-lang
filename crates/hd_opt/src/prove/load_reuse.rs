@@ -428,7 +428,7 @@ fn key(defs: &Defs, p: &Place, at: u32) -> Option<Key> {
 /// The last instruction whose writes may reach load `x` from load `l`:
 /// the one before `x`, or the end of the outermost loop around `x` that
 /// `l` is outside of.
-fn range_end(topo: &Topology, l: u32, x: u32) -> u32 {
+pub(super) fn range_end(topo: &Topology, l: u32, x: u32) -> u32 {
     let mut hi = x - 1;
     let mut lp = topo.loop_of[x as usize];
     while lp != NONE && !(topo.first[lp as usize] <= l && l < lp) {

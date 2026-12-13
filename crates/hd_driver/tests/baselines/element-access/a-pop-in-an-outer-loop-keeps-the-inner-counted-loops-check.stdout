@@ -4,6 +4,6 @@ exit: 3
 -- stderr
 panic: index-out-of-bounds: list index out of bounds
 == @build: release
-exit: 0
--- stdout
-30
+exit: 3
+-- stderr
+panic: index-out-of-bounds: list index out of bounds
