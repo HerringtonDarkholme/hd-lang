@@ -115,9 +115,7 @@ anything says so with a `Breaking: none (<reason>)` trailer.
   trait Shape < Copy:                           # after
   ```
 
-  `?Copy` now relaxes nothing. It still parses, and `hd lint` warns with
-  `deprecated-relaxed-copy` and removes it under `hd lint --fix`. Several
-  std functions and implementations now state the `Copy` bound they used
+  Several std functions and implementations now state the `Copy` bound they used
   to get by default, so their item paths read `impl[T < Copy] List[T]`
   instead of `impl[T] List[T]`.
 
@@ -287,8 +285,8 @@ anything says so with a `Breaking: none (<reason>)` trailer.
   took `T` now takes `&T`; copy a Copy payload explicitly (`*item`) when
   collecting owned values. Use consuming iteration when the cursor must own
   the collection.
-- A handwritten `Deserialize.deserialize` implementation now repeats
-  `R < ?Copy & Deserializer`. Readers supply a Copy checkpoint type `Mark`,
+- A handwritten `Deserialize.deserialize` implementation now takes
+  `input: &mut R` with `R < Deserializer`. Readers supply a Copy checkpoint type `Mark`,
   `mark` and `reset` for untagged retries. Override `release` when a successful
   attempt must discard saved state.
 
@@ -419,8 +417,8 @@ anything says so with a `Breaking: none (<reason>)` trailer.
   Unique-list growth also reports capacity overflow as `heap-exhausted`
   in every profile (#2880).
 
-- Handwritten `Serialize.serialize` implementations accept
-  `W < ?Copy & Serializer`; writer adapters may now borrow an existing
+- Handwritten `Serialize.serialize` implementations take `out: &mut W`
+  with `W < Serializer`; writer adapters may now borrow an existing
   output. Write through `out` instead of copying `*out` (#2836).
 
 - `std.encoding.ValueKind` adds `Bytes`; exhaustive matches must handle it.
