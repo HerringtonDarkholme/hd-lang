@@ -49,10 +49,6 @@ std/cli/parsing/cli-error-exit.hd	#3116	node@checked	runtime-exit in checked bui
 std/cli/parsing/cli-parse-args.hd	#3116	node@checked	runtime-exit in checked builds only
 std/cli/typed-records/cli-derived-records.hd	#3116	node@checked	runtime-exit in checked builds only
 std/cli/typed-records/cli-derived-subcommands.hd	#3112		runtime-exit: memory access out of bounds in Cli.parse_args
-std/collections/list-helpers/list-sorted-by-key.hd	#3099	node@optimized	internal-error: Own copies a non-copyable value
-std/collections/list-methods/list-slice-mutable.hd	#3099	node@optimized	internal-error: Own copies a non-copyable value
-std/collections/list-methods/slicing-full-run.hd	#3099	node@optimized	internal-error: Own copies a non-copyable value
-std/collections/list-methods/slicing-run.hd	#3099	node@optimized	internal-error: Own copies a non-copyable value
 std/collections/list-parity/chunks-exact.hd	#3076		#3059 migration: conflicting-access
 std/collections/uniqlist/uniq-list-basic-api.hd	#3081		#3059 migration: unknown-method
 std/collections/uniqlist/uniq-list-drain-inclusive-overflow.hd	#3081		#3059 migration: unknown-method
@@ -100,11 +96,10 @@ cli/process-pending	#3080		conflicting-access: join! of a &mut and a & of one va
 cli/process-stdio	#3080		conflicting-access: join! of a &mut and a & of one value is rejected; owner question
 cli/property-generator-trap	#3080		#3059 migration: CLI case fails after the switch
 cli/repl-host	#3098		List value display: dbg_layout copies a non-copyable List
-cli/repl-panic	#3098		List value display: dbg_layout copies a non-copyable List
 cli/repl-value	#3098		List value display: dbg_layout copies a non-copyable List
 cli/unknown-name-suggestions	#3080		#3059 migration: CLI case fails after the switch
 std/hash/tuple-hashing/tuple-rest-map-key.hd	#3081		Map insertion/index still requires Copy for a rest-tuple key containing !Copy List (#3059 std key-bound follow-up)
-std/host/map-providers/map-args-env.hd	#3099		internal-error: Own copies a non-copyable value
+std/host/map-providers/map-args-env.hd	#3081		#3059 migration: use-of-moved-value
 std/task/result-timeouts/task-with-timeout.hd	#3076		SelectiveRetry Layer still requires Copy success/error payloads; Response and HttpError are !Copy
 lang/requirements/cancellation/abandon-kills-waiting-dispose.hd	#3081		Cancellation runtime exit after using explicit shared log
 lang/modules/prelude/dbg-without-requirement.hd	#3098		internal-error: dbg_layout copies a List

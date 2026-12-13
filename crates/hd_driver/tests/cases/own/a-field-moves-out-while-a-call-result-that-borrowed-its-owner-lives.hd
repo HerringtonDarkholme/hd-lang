@@ -1,0 +1,34 @@
+# @dump: own stdout
+# @build: dev | release | checked
+# `compare` borrows `current` and returns a `Rewrite` that holds no
+# reference, so `current.chapters` moves into the first loop while
+# `result` lives (`ref.move.field`). Reading `result.retired`'s length
+# and room pointer, as the second loop and the push do, reads memory
+# `result`'s own `List` owns, not memory made from `&current`: the
+# chapters read is a move, never a copy of the non-copyable list (#3099).
+pub struct Corpus:
+    pub chapters: List[string]
+    pub known: List[string]
+
+pub struct Rewrite:
+    pub base: string
+    pub retired: List[string]
+
+fn compare(current: &Corpus) -> Rewrite:
+    Rewrite { base: "", retired: [current.known.len().to_string()] }
+
+fn load() -> Rewrite:
+    current := Corpus { chapters: ["a", "bc"], known: ["k"] }
+    let mut result = compare(&current)
+    let mut n: usize = 0
+    for chapter in current.chapters:
+        n += chapter.len()
+    for rule in &result.retired:
+        n += rule.len()
+    result.retired.push("$n")
+    result.base = "${result.retired.len()}"
+    result
+
+pub fn main() -> void $ Console:
+    rewrite := load()
+    println("${rewrite.base} ${rewrite.retired[1]}")

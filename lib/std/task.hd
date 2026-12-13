@@ -471,14 +471,18 @@ pub fn map_join![T < 'static, U < 'static, F < Copy & Fn(T) -> Suspend[U] $ R, $
 ) -> List[U] $ R:
     # Workers share the boxed input, output slots and cursor across suspensions.
     slots := box::[List[U?]]([])
-    for _ in &items:
+    # Each item moves into the worker that takes its index.
+    let mut inputs: List[T?] = []
+    for item in items:
         slots.push(.None)
-    items_box := box(items)
+        inputs.push(.Some(item))
+    total := inputs.len()
+    items_box := box(inputs)
     cursor := box(Cursor { next: 0 })
     let mut workers: List[Suspend[void]] = []
     width := if limit < 1: 1 else: limit
     let count: usize = 0
-    while count < width && count < items_box.len():
+    while count < width && count < total:
         workers.push(map_join_worker(items_box, work, slots, cursor))
         count = count + 1
     all_list!(workers)
@@ -494,7 +498,7 @@ struct Cursor:
     next: usize
 
 fn map_join_worker![T, U, F < Fn(T) -> Suspend[U] $ R, $ R](
-    items: *List[T],
+    items: &mut List[T?],
     work: F,
     slots: &mut List[U?],
     cursor: &mut Cursor,
@@ -502,8 +506,11 @@ fn map_join_worker![T, U, F < Fn(T) -> Suspend[U] $ R, $ R](
     while cursor.next < items.len():
         index := cursor.next
         cursor.next = index + 1
-        let pending: Suspend[U] = work(items[index])
-        slots[index] = .Some(pending!())
+        match items[index].take():
+            .Some(item) =>
+                let pending: Suspend[U] = work(item)
+                slots[index] = .Some(pending!())
+            .None => panic("map_join!: an item was taken twice")
 
 # A channel's shared state: the queued items, at most `capacity` of them,
 # whether a sender closed it, and the cells its receivers and senders wait

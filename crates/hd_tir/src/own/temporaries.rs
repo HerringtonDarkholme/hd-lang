@@ -207,7 +207,65 @@ fn normalize(
         };
         body.data[i][0] = rewritten;
     }
+    // Once a temporary moves into its owner, every later access of it goes
+    // through the owner: a field the borrowers do not reach (the `List` of
+    // `(*i32, *i32, List[string]...)` beside the two lent pointers) moves
+    // out of the owner, never out of the moved value, whose whole copy would
+    // keep a second owner of that field. An access before the owner's store
+    // keeps the value.
+    for i in 0..instructions {
+        super::flow::charge(1);
+        if !matches!(body.tags[i], Tag::Read | Tag::Ref | Tag::Store | Tag::Drop) {
+            continue;
+        }
+        let word = body.data[i][0];
+        let Root::Value(value) = body.view(word).root else {
+            continue;
+        };
+        let value = value as usize;
+        if value >= instructions || tables.owners[value] == NONE {
+            continue;
+        }
+        let store = if tables.nested[value] {
+            topo.pos[value] + 1
+        } else {
+            tables.first[value]
+        };
+        if !runs_from(topo, i, topo.blk[value], store) {
+            continue;
+        }
+        let word = word as usize;
+        if tables.places[word] == NONE {
+            let words = body.extra[word] as usize + 1;
+            let rewritten = u32_of(body.extra.len());
+            body.extra.extend_from_within(word..word + words);
+            body.extra[rewritten as usize + 1] = place::ROOT_LOCAL;
+            body.extra[rewritten as usize + 2] = tables.owners[value];
+            tables.places[word] = rewritten;
+            super::flow::charge(words);
+        }
+        body.data[i][0] = tables.places[word];
+    }
     splice::apply(body, topo, edits)
+}
+
+/// Whether instruction `i` runs in block `blk` at position `at` or later:
+/// it, or the statement of `blk` whose blocks hold it, is there.
+/// Cost: the depth of `i`'s blocks.
+fn runs_from(topo: &Topology, i: usize, blk: u32, at: u32) -> bool {
+    let (mut b, mut p) = (topo.blk[i], topo.pos[i]);
+    loop {
+        if b == NONE {
+            return false;
+        }
+        if b == blk {
+            return p >= at;
+        }
+        let Some(up) = topo.up(b) else {
+            return false;
+        };
+        (b, p) = up;
+    }
 }
 
 #[cfg(test)]

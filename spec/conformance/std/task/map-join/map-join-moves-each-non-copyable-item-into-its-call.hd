@@ -1,0 +1,12 @@
+# expect-stdout: 3 items: a,b | c | d,e,f
+# test: map_join! hands each item to its call by value, so an item that does not copy moves in once
+# Spec std/task Map All: std-task.map-all.generic and .order; each item moves into the one call that takes it (#3099).
+use std.task.map_join
+
+fn joined!(words: List[string]) -> string:
+    words.join(",")
+
+pub fn main!() -> void $ Console:
+    let items: List[List[string]] = [["a", "b"], ["c"], ["d", "e", "f"]]
+    texts := map_join!(items, 2, fn!(words: List[string]) -> string: joined!(words))
+    println("${texts.len()} items: ${texts.join(" | ")}")

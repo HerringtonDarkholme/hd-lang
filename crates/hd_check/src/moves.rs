@@ -1339,8 +1339,12 @@ impl Ck<'_, '_> {
     }
 
     /// Whether call `i` declares argument `k`'s parameter `&mut`, so the
-    /// argument is reborrowed (`ref.move.reborrow`). An unknown callee
-    /// reborrows.
+    /// argument is reborrowed (`ref.move.reborrow`). A closure's value is
+    /// called as its signature (`fn.closure.own-type`). A callee whose
+    /// parameters are unknown here (a value of a type parameter with an
+    /// `Fn` bound) takes the argument at its own type, which the call
+    /// checked against the parameter's: it reborrows a `&mut` one and
+    /// takes any other.
     fn param_is_mut(&self, b: &Body, i: usize, k: usize) -> bool {
         let pool = self.pool();
         let sig = |def| {
@@ -1355,13 +1359,22 @@ impl Ck<'_, '_> {
                 None => None,
             },
             // A dynamic call's arguments follow its receiver.
-            Tag::CallValue => match b.ty.get(b.data[i][0] as usize).map(|&t| pool.get(t)) {
+            Tag::CallValue => match b
+                .ty
+                .get(b.data[i][0] as usize)
+                .map(|&t| pool.get(self.fn_view(t)))
+            {
                 Some(TyData::Fn { params, .. }) => Some(pool.list_items(params).to_vec()),
                 _ => None,
             },
             _ => None,
         };
         // A variadic parameter takes the arguments past the last.
-        params.is_none_or(|ps| ps.get(k).or(ps.last()).is_none_or(|&t| is_mut_ref(pool, t)))
+        let declared = params.and_then(|ps| ps.get(k).or(ps.last()).copied());
+        let t = declared.or_else(|| {
+            let v = Ref(*b.call_args(i).get(k)?).as_inst()?.0 as usize;
+            b.ty.get(v).copied()
+        });
+        t.is_none_or(|t| is_mut_ref(pool, t))
     }
 }

@@ -731,8 +731,8 @@ fn init_steps(
         // classes take their defaults at its end
         // (`types.literal.local.class.open`).
         ck.close_literals(start);
-        if let Some((_, Some((r, t)))) = ck.shown.take() {
-            ck.repl_value(r, t, *s);
+        if let Some((_, Some(shown))) = ck.shown.take() {
+            ck.repl_value(shown, *s);
         }
         let span = cx.src.span(*s);
         per_stmt.push(StmtSummary {

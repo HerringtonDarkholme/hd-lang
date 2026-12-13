@@ -79,18 +79,25 @@ impl Ck<'_, '_> {
     }
 
     /// The value line of a REPL input that is one expression
-    /// (`cli.repl.value`): `r` as `dbg` prints it, then ` : ` and its
-    /// type as diagnostics show types, which counts against the line's
-    /// 80 columns. It is written after the input's `dbg` lines, to the
+    /// (`cli.repl.value`): the value as `dbg` prints it, then ` : ` and
+    /// the type it shows as diagnostics show types, which counts against
+    /// the line's 80 columns. It is written after the input's `dbg` lines, to the
     /// same debug output (`cli.dbg.repl`). A `void` or `never` expression
     /// has no value to show.
-    pub(crate) fn repl_value(&mut self, r: Ref, t: Ty, n: NodeRef<'_>) {
+    pub(crate) fn repl_value(&mut self, shown: crate::body::ReplValue, n: NodeRef<'_>) {
+        let crate::body::ReplValue {
+            value: r,
+            ty: t,
+            shown,
+        } = shown;
         let t = self.zonk(t);
         let t = self.resolved(t);
-        if t == Ty::VOID || t == Ty::NEVER {
+        let shown = self.zonk(shown);
+        let shown = self.resolved(shown);
+        if shown == Ty::VOID || shown == Ty::NEVER {
             return;
         }
-        let ty = self.show(t);
+        let ty = self.show(shown);
         let text = if let Some(text) = self.function_text(r, t) {
             self.b.const_str(&text)
         } else {
