@@ -4170,18 +4170,6 @@
             i32.lt_u
             i32.eqz
             br_if 1
-            local.get $t9
-            local.get $t1
-            i32.ge_u
-            if
-              i32.const 96 ;; &"index-out-of-bounds"
-              i32.const 19
-              i32.const 142 ;; &"list index out of bounds"
-              i32.const 24
-              i32.const 8
-              call_indirect $table0 (param i32 i32 i32 i32)
-              unreachable
-            end
             local.get $t3
             local.get $t9
             i32.add
@@ -5505,18 +5493,6 @@
             i32.lt_u
             i32.eqz
             br_if 1
-            local.get $t9
-            local.get $t1
-            i32.ge_u
-            if
-              i32.const 96 ;; &"index-out-of-bounds"
-              i32.const 19
-              i32.const 142 ;; &"list index out of bounds"
-              i32.const 24
-              i32.const 8
-              call_indirect $table0 (param i32 i32 i32 i32)
-              unreachable
-            end
             local.get $t3
             local.get $t9
             i32.add
@@ -6461,18 +6437,6 @@
             i32.lt_u
             i32.eqz
             br_if 1
-            local.get $t9
-            local.get $t5
-            i32.ge_u
-            if
-              i32.const 96 ;; &"index-out-of-bounds"
-              i32.const 19
-              i32.const 142 ;; &"list index out of bounds"
-              i32.const 24
-              i32.const 8
-              call_indirect $table0 (param i32 i32 i32 i32)
-              unreachable
-            end
             local.get $t2
             local.get $t9
             i32.add

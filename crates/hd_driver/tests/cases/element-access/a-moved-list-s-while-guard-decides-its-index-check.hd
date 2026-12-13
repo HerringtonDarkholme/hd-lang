@@ -1,0 +1,39 @@
+# @dump: stdout wat
+# @build: dev | checked | release | release checked
+# A loop over a list moved into a local, as `url_decode_component` reads
+# `bytes := text.to_utf8()` (#3095). With the move kept, `bytes` is set
+# once and lent only shared, so its length is one fact no call in the
+# loop changes, and `at` is not written between the loop test and the
+# index. The dominating `at < bytes.len()` then decides `bytes[at]`'s
+# check, which release clears. The reads at the last index and at
+# `at + 2` run at the boundary; the read past it, which no test guards,
+# panics in every build.
+fn decode(text: &string) -> List[u8]:
+    bytes := text.to_utf8()
+    let mut out: List[u8] = []
+    let at = 0
+    while at < bytes.len():
+        byte := bytes[at]
+        if byte == 37 && at + 2 < bytes.len():
+            out.push(bytes[at + 1] + bytes[at + 2])
+            at += 3
+        else:
+            out.push(byte)
+            at += 1
+    out
+
+fn past(text: &string) -> u8:
+    bytes := text.to_utf8()
+    let at = 0
+    while at < bytes.len():
+        at += 1
+    bytes[at]
+
+pub fn main() -> void $ Console:
+    escaped := "ab%01"
+    short := "x%"
+    plain := "abc"
+    decoded := decode(&escaped)
+    println("${decoded.len()} ${decoded[2]}")
+    println("${decode(&short)[1]}")
+    println("${past(&plain)}")

@@ -93,7 +93,7 @@
     end
     i32.const 0
   )
-  (func $made (param $w i32) (result i32) (local $t2 i32) (local $t1 i32) (local $t0 i32) (local $t3 i32) (local $t4 i32)
+  (func $made (param $w i32) (result i32) (local $t2 i32) (local $t1 i32) (local $t0 i32) (local $t3 i32) (local $t4 i32) (local $t5 i32)
     ;; 34 |     match make(w):
     i32.const 0
     call $"impl[T] List[T].with_capacity[u8]"
@@ -102,16 +102,22 @@
     local.set $t2
     i32.const 1
     ;; 36 |         other => width(other) + 100
-    local.set $t3
+    local.tee $t3
+    local.set $t4
     ;; 34 |     match make(w):
     block
       block
     ;; 35 |         .Some(p) if p.width > 3 => p.width
-        local.get $w
-        i32.const 3
-        i32.gt_u
+        local.get $t4
         if
-          br 1
+          local.get $w
+          i32.const 3
+          i32.gt_u
+          if
+            br 2
+          else
+            br 3
+          end
         else
           br 2
         end
@@ -144,11 +150,11 @@
         local.get $t1
         local.get $t0
         call $rt:release_spilled
-        local.set $t4
+        local.set $t5
         br 1
       end
     end
-    local.get $t4
+    local.get $t5
     i32.const 100
     i32.add
     ;; 34 |     match make(w):
