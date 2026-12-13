@@ -1,4 +1,4 @@
-# test: Arc's explicit Send implementation needs its value to be Send and Sync, and a list is not Sync
+# test: Arc's explicit Send implementation needs its value to be Send and Sync, and a list of counted references is not Sync
 # Spec std/sync: std-sync.arc.send. Spec lang/10 Markers: module.marker.explicit.only.
 use std.meta.Send
 use std.sync.Arc
@@ -7,4 +7,4 @@ fn share[T < Send](value: T) -> void:
     pass
 
 fn main() -> void:
-    share(Arc::new([1, 2])) # diagnostic: unsatisfied-trait-bound
+    share(Arc::new([box(1), box(2)])) # diagnostic: unsatisfied-trait-bound
