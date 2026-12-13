@@ -110,3 +110,4 @@ lang/references/dependent-results/writes-while-borrowed/copied-value-read-while-
 lang/references/dependent-results/lifetime-stores/list-and-map-of-local-references-parameter.hd	#3076		#3059 migration: use-of-moved-value
 lang/references/moves/a-list-literal-of-a-newtype-over-a-not-copy-type.hd	#3081		#3059 migration: no-diagnostic
 std/path/components-and-ancestors/iterators-and-values.hd	#3081		#3059 migration: type-mismatch (a Path argument is now &Path)
+lang/expressions/postfix-expressions/indexing/map-index-a-literal-key-is-no-string.hd	#3121		no-diagnostic: borrowed numeric literal accepted for a string Map key

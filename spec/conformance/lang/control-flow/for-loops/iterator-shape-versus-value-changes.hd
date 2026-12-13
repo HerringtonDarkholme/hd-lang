@@ -16,7 +16,7 @@ tests:
                         values[other] = 30
             seen.push(value)
         assert_equal(seen.sorted(), [1, 2, 3], reason="the loop reads the values it began with")
-        assert_equal(values["c"], 30, reason="the replacement reached the map")
+        assert_equal(values[&"c"], 30, reason="the replacement reached the map")
 
     it("replacing a later list element during a loop over a clone"):
         let mut values: List[i32] = [1, 2, 3]
@@ -30,7 +30,7 @@ tests:
 
     it("an iterator created after removal and reinsertion sees both keys"):
         let mut values: Map[string, i32] = { "a": 1, "b": 2 }
-        _ := values.remove("a")
+        _ := values.remove(&"a")
         values["a"] = 3
         let mut names: List[string] = []
         let total = +0
@@ -42,7 +42,7 @@ tests:
 
     it("an iterator created after removal is valid"):
         let mut values: Map[string, i32] = { "a": 1, "b": 2 }
-        _ := values.remove("a")
+        _ := values.remove(&"a")
         let mut iterator = values.into_iter()
         let expected: (string, i32)? = ("b", 2)
         assert(iterator.next() == expected, reason="fresh iterator sees the new shape")

@@ -1,4 +1,4 @@
-# test: generic mutable indexing preserves List and Map value copying
+# test: generic mutable indexing preserves explicit List and Map clones
 use std.ops.{Index, IndexMut}
 use std.testing.assert_equal
 
@@ -16,9 +16,9 @@ pub fn main() -> void:
     assert_equal(before[0], 2)
     let mut counts: Map[string, usize] = { "a": 4 }
     old := counts.clone()
-    increment(&mut counts, "a")
-    assert_equal(read(&counts, "a"), 5)
-    assert_equal(old["a"], 4)
+    increment(&mut counts, &"a")
+    assert_equal(read(&counts, &"a"), 5)
+    assert_equal(old[&"a"], 4)
     text := "hé"
     let key: u8 = 1
     byte := &text[key]

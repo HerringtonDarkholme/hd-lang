@@ -28,7 +28,7 @@ fn make(seed: i64) -> Item:
     Item { batches: [seed], depots: { "a": seed - 1 }, r: 0 }
 
 fn show(label: string, it: &Item) -> void $ Console:
-    println("$label ${it.batches[0]} ${it.depots.get("a").unwrap_or(-1)} ${it.r}")
+    println("$label ${it.batches[0]} ${it.depots.get(&"a").copied().unwrap_or(-1)} ${it.r}")
 
 fn store_between(items: &mut List[Item]) -> void:
     previous := items[0].clone()
