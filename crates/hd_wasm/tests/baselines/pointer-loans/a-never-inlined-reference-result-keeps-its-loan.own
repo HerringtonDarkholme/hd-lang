@@ -20,14 +20,14 @@ impl Slots:
 >   %5 = Call std/ops/Index.index for List[string] [usize] via Impl (%4, 0:usize) : &string
 >   %6 = LoanEnd [%4] : ()
 >   %7 = Ref local [*%5] : &string
->   %8 = Drop [%5] : ()
->   %9 = LoanBegin %7 #0 : ()
->   %10 = NewVariant #1 [%7] : &string?
->   %11 = Block %10 : &string?
+>   %8 = LoanBegin %7 #0 : ()
+>   %9 = NewVariant #1 [%7] : &string?
+>   %10 = Drop [%5] : ()
+>   %11 = Block %9 : &string?
 >   %12 = NewVariant #0 [] : &string?
 >   %13 = Block %12 : &string?
 >   %14 = If %3 [%11 %13] : &string?
->   %15 = LoanClose %9 : ()
+>   %15 = LoanClose %8 : ()
 >   %16 = Block %14 : &string?
 
     fn push(&mut self) -> void:

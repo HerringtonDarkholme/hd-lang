@@ -70,14 +70,14 @@ impl Slots:
 >   %7 = Call std/ops/Index.index for List[string] [usize] via Impl (%5, %6) : &string
 >   %8 = LoanEnd [%5] : ()
 >   %9 = Ref local [*%7] : &string
->   %10 = Drop [%7] : ()
->   %11 = LoanBegin %9 #0 : ()
->   %12 = NewVariant #1 [%9] : &string?
->   %13 = Block %12 : &string?
+>   %10 = LoanBegin %9 #0 : ()
+>   %11 = NewVariant #1 [%9] : &string?
+>   %12 = Drop [%7] : ()
+>   %13 = Block %11 : &string?
 >   %14 = NewVariant #0 [] : &string?
 >   %15 = Block %14 : &string?
 >   %16 = If %4 [%13 %15] : &string?
->   %17 = LoanClose %11 : ()
+>   %17 = LoanClose %10 : ()
 >   %18 = Block %16 : &string?
 
     fn get_mut['a](&'a mut self, index: usize) -> (&'a mut string)?:
@@ -95,14 +95,14 @@ impl Slots:
 >   %7 = Call std/ops/IndexMut.index_mut for List[string] [usize] via Impl (%5, %6) : &mut string
 >   %8 = LoanEnd [%5] : ()
 >   %9 = Ref mut local [*%7] : &mut string
->   %10 = Drop [%7] : ()
->   %11 = LoanBegin %9 #1 : ()
->   %12 = NewVariant #1 [%9] : &mut string?
->   %13 = Block %12 : &mut string?
+>   %10 = LoanBegin %9 #1 : ()
+>   %11 = NewVariant #1 [%9] : &mut string?
+>   %12 = Drop [%7] : ()
+>   %13 = Block %11 : &mut string?
 >   %14 = NewVariant #0 [] : &mut string?
 >   %15 = Block %14 : &mut string?
 >   %16 = If %4 [%13 %15] : &mut string?
->   %17 = LoanClose %11 : ()
+>   %17 = LoanClose %10 : ()
 >   %18 = Block %16 : &mut string?
 
     fn push(&mut self, value: string) -> void:

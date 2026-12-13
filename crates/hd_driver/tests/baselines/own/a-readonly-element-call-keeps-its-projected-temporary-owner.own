@@ -28,12 +28,12 @@ app/main/probe
   %22 = Drop [%20] : ()
   %23 = LoanEnd [%19] : ()
   %24 = Ref local [*%21] : &u32
-  %25 = Drop [%21] : ()
-  %26 = LoanBegin %24 #0 : ()
-  %27 = Call app/main/read[] (%24) : u32
-  %28 = LoanClose %26 : ()
-  %29 = Drop [%24] : ()
+  %25 = LoanBegin %24 #0 : ()
+  %26 = Call app/main/read[] (%24) : u32
+  %27 = LoanClose %25 : ()
+  %28 = Drop [%24] : ()
+  %29 = Drop [%21] : ()
   %30 = Drop [$0] : ()
-  %31 = Block %27 : u32
+  %31 = Block %26 : u32
   storage sub 0: $0 slot, $2 slot
   summary kept [] writes

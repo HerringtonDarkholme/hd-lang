@@ -312,7 +312,7 @@ fn pinned() -> i64:
 >   %32 = Intrinsic Empty [] : ()
 >   %33 = Box #1 #0 : ()
 >   %34 = Store [$1] %31 : ()
->   %94 = Block %90 : i64
+>   %94 = Block %89 : i64
     xs[1] = 3
 >   %35 = Store [$3] 1:usize : ()
 >   %36 = Store [$4] 3:i64 : ()
@@ -365,14 +365,14 @@ fn pinned() -> i64:
 >   %82 = Call std/ops/Index.index for List[i64] [usize] via Impl (%81, 0:usize) : &i64
 >   %83 = LoanEnd [%81] : ()
 >   %84 = Ref local [*%82] : &i64
->   %85 = Drop [%82] : ()
->   %86 = LoanBegin %84 #0 : ()
->   %87 = Ref local frame [$1] : &List[i64]
->   %88 = Call std/core/Clone.clone for List[i64] [] via Impl (%87) : List[i64]
->   %89 = LoanEnd [%87] : ()
->   %90 = Call app/main/set_first[] (%84, %88) : i64
->   %91 = LoanClose %86 : ()
->   %92 = Drop [%84] : ()
+>   %85 = LoanBegin %84 #0 : ()
+>   %86 = Ref local frame [$1] : &List[i64]
+>   %87 = Call std/core/Clone.clone for List[i64] [] via Impl (%86) : List[i64]
+>   %88 = LoanEnd [%86] : ()
+>   %89 = Call app/main/set_first[] (%84, %87) : i64
+>   %90 = LoanClose %85 : ()
+>   %91 = Drop [%84] : ()
+>   %92 = Drop [%82] : ()
 >   %93 = Drop [$1] : ()
 >   storage sub 0: $0 slot, $1 slot
 >   summary kept []

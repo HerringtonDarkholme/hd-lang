@@ -24,9 +24,9 @@ impl Bag:
 >   %2 = Call std/ops/IndexMut.index_mut for List[Item] [usize] via Impl (%0, %1) : &mut Item
 >   %3 = LoanEnd [%0] : ()
 >   %4 = Ref mut local [*%2] : &mut Item
->   %5 = Drop [%2] : ()
->   %6 = LoanBegin %4 #1 : ()
->   %7 = LoanClose %6 : ()
+>   %5 = LoanBegin %4 #1 : ()
+>   %6 = LoanClose %5 : ()
+>   %7 = Drop [%2] : ()
 >   %8 = Block %4 : &mut Item
 
 fn change_then_read(name: string) -> usize:

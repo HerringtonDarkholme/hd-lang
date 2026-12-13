@@ -69,13 +69,11 @@
       i32.const 0
       local.set $t1
       local.get $index
-      local.set $t1
-      i32.const 0
-      local.set $index
-      local.get $t1
       call $accept
       i32.const 0
-      local.set $t1
+      local.set $index
+      i32.const 0
+      local.set $index
       local.get $t4
       if
         local.get $t4

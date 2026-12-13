@@ -336,12 +336,8 @@
       local.set $t10
       i32.const 0
       local.set $t8
-      local.get $t10
-      local.set $t8
-      i32.const 0
-      local.set $t10
       local.get $t9
-      local.get $t8
+      local.get $t10
       call $insert
       local.get $t14
       if
@@ -388,7 +384,9 @@
       end
     ;; 11 |     stock := box::[Map[string, i32]]({ "apple": 3 })
       i32.const 0
-      local.set $t8
+      local.set $t10
+      i32.const 0
+      local.set $t10
       local.get $stock
       call $rt:release_ref
       i32.const 0

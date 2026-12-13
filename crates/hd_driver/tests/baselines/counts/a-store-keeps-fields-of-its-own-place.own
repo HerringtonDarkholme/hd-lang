@@ -562,9 +562,9 @@ pub fn main() -> void $ Console:
 >   %76 = Call std/ops/IndexMut.index_mut for List[Item] [usize] via Impl (%75, 0:usize) : &mut Item
 >   %77 = LoanEnd [%75] : ()
 >   %78 = Ref mut local [*%76] : &mut Item
->   %79 = Drop [%76] : ()
->   %80 = LoanBegin %78 #1 : ()
->   %81 = Store [$16] %78 : ()
+>   %79 = LoanBegin %78 #1 : ()
+>   %80 = Store [$16] %78 : ()
+>   %81 = Drop [%76] : ()
 >   %82 = Read borrow [*$16] : Item
 >   %83 = Read copy [*$16 .r] : usize
 >   %84 = Prim Add [%83 1:usize] : usize
@@ -572,7 +572,7 @@ pub fn main() -> void $ Console:
 >   %86 = Break L4 - : never
 >   %87 = Block - : ()
 >   %88 = Scope %87 [] : ()
->   %89 = LoanClose %80 : ()
+>   %89 = LoanClose %79 : ()
 >   %90 = Drop [$16] : ()
     let mut o = Outer { item: Item { batches: box([0]), depots: box({ "a": 1 }), r: 0 }, tag: "t" }
 >   %91 = Store [$15] 1:usize : ()
@@ -641,11 +641,11 @@ pub fn main() -> void $ Console:
 >   %156 = Call std/ops/IndexMut.index_mut for List[Item] [usize] via Impl (%155, 0:usize) : &mut Item
 >   %157 = LoanEnd [%155] : ()
 >   %158 = Ref mut local [*%156] : &mut Item
->   %159 = Drop [%156] : ()
->   %160 = LoanBegin %158 #1 : ()
->   %161 = Call app/main/replaced[] (%158) : ()
->   %162 = LoanClose %160 : ()
->   %163 = Drop [%158] : ()
+>   %159 = LoanBegin %158 #1 : ()
+>   %160 = Call app/main/replaced[] (%158) : ()
+>   %161 = LoanClose %159 : ()
+>   %162 = Drop [%158] : ()
+>   %163 = Drop [%156] : ()
     call_between(&mut items, 0)
 >   %164 = Ref mut local frame [$5] : &mut List[Item]
 >   %165 = Call app/main/call_between[] (%164, 0:usize) : ()

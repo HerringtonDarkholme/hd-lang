@@ -1,0 +1,10 @@
+# @dump: stdout own
+# @build: dev checked std
+# The last read of `c` moves the box into the index call, whose result
+# refers into the list; the interpolation reads through a reference to
+# that result. The box is dropped after that read, not after the call
+# (#3096): before, the read found freed memory.
+pub fn main() -> void $ Console:
+    let c: *mut List[i64] = box([7, 8])
+    c.push(9)
+    println("${c[0]} ${c[2]}")

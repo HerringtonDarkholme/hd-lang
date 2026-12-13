@@ -385,14 +385,14 @@
       local.set $at
       local.get $k
       i32.load $heap
-      local.set $at
-      i32.const 0
       local.set $k
-      local.get $at
+      local.get $k
       call $"impl string.len"
+      local.set $at
+      i32.const 0
       local.set $k
       i32.const 0
-      local.set $at
+      local.set $k
       local.get $ps
       if
         local.get $ps
@@ -429,7 +429,7 @@
       local.get $t1
       i64.extend_i32_u
       local.set $t3
-      local.get $k
+      local.get $at
       i64.extend_i32_u
       local.set $t4
       local.get $t3

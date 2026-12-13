@@ -1,7 +1,7 @@
 # @dump: stdout
 # @build: dev checked std | release checked std
-# expected: `live 0` after `work`; since the List switch two blocks stay
-# live (#3096).
+# expected: `live 0` after `work`; the unread `shared` clone's elements
+# keep two blocks live (#3134).
 # Moves out of places (`take`, as a `List` is not `Copy`), run under the
 # checked runtime, which panics on a second release of a block: no block
 # stays live after `work`. `stop_early` returns between its read and its

@@ -161,15 +161,13 @@
       i32.const 0
       local.set $t2
       local.get $t3
+      i32.load8_u $heap
       local.set $t2
+      i32.const 0
+      local.set $t3
       i32.const 0
       local.set $t3
       local.get $t2
-      i32.load8_u $heap
-      local.set $t3
-      i32.const 0
-      local.set $t2
-      local.get $t3
       i64.extend_i32_u
       local.set $t6
       local.get $escaped
@@ -1148,15 +1146,13 @@
       i32.const 0
       local.set $t2
       local.get $t3
+      i32.load8_u $heap
       local.set $t2
+      i32.const 0
+      local.set $t3
       i32.const 0
       local.set $t3
       local.get $t2
-      i32.load8_u $heap
-      local.set $t3
-      i32.const 0
-      local.set $t2
-      local.get $t3
       i64.extend_i32_u
       local.set $t6
       local.get $escaped

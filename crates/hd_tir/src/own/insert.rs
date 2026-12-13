@@ -78,6 +78,9 @@ pub(crate) struct Tables {
     levels: Vec<(u32, u32)>,
     /// A value's uses and those of the coercions that lend it (rule 2).
     lent: Vec<usize>,
+    /// Per instruction: the value whose lent uses it joined, the last
+    /// time one did, or `NONE`.
+    lent_by: Vec<u32>,
     /// Local accesses as (sub-body, local, instruction), sorted.
     acc: Vec<(u32, u32, u32)>,
     /// Entry locals as (sub-body, local), sorted: parameters and a
@@ -129,6 +132,7 @@ impl Tables {
         fill(&mut self.placed, locals, NONE);
         fill(&mut self.item_start, n + 1, 0);
         fill(&mut self.decides, n, NONE);
+        fill(&mut self.lent_by, n, NONE);
         self.after.clear();
         self.uses.clear();
         self.ops.clear();
@@ -363,16 +367,21 @@ fn values(
         let mut home = 0;
         let mut stray = None;
         // A coercion that lends the value as a local reference
-        // (`ref.convert.lend`) uses it until the reference's own last use.
+        // (`ref.convert.lend`) uses it until the reference's own last use,
+        // and so does each reference made through one that does: a call's
+        // result that points into it (`ref.dep.call`) and a reference to a
+        // place behind that result (`[*%r]`), at any depth.
         let mut lent = std::mem::take(&mut t.lent);
         lent.clear();
         lent.extend(lo..hi);
+        t.lent_by[v] = u32_of(v);
         let mut x = 0;
         let mut through = Vec::new();
         while x < lent.len() {
             let (u, _) = t.uses[lent[x]];
-            if t.tracked[u as usize] && (u as usize) < b.len() {
-                super::lent_values(b, cx, u as usize, &mut through);
+            if t.tracked[u as usize] && (u as usize) < b.len() && t.lent_by[u as usize] != u32_of(v)
+            {
+                lent_through(b, cx, u as usize, &mut through);
                 let (ulo, uhi) = (
                     t.start[u as usize] as usize,
                     t.start[u as usize + 1] as usize,
@@ -384,7 +393,8 @@ fn values(
                     && t.uses[ulo..uhi]
                         .iter()
                         .any(|&(w, _)| b.tags[w as usize].is_await());
-                if awaited || through.contains(&u32_of(v)) {
+                if awaited || through.iter().any(|&w| t.lent_by[w as usize] == u32_of(v)) {
+                    t.lent_by[u as usize] = u32_of(v);
                     lent.extend(ulo..uhi);
                 }
             }
@@ -486,6 +496,19 @@ fn values(
         });
     }
     Ok(())
+}
+
+/// The values instruction `i`'s own value may point through
+/// ([`super::lent_values`]), and for a `Ref` to a place rooted at a value
+/// (`[*%r .k]`), that value: the reference points into what `%r` holds or
+/// refers to.
+fn lent_through(b: &Body, cx: &dyn OwnCx, i: usize, out: &mut Vec<u32>) {
+    super::lent_values(b, cx, i, out);
+    if b.tags[i] == Tag::Ref
+        && let crate::ir::Root::Value(r) = b.view(b.data[i][0]).root
+    {
+        out.push(r);
+    }
 }
 
 /// The drops after last uses, youngest first where several follow one

@@ -153,11 +153,11 @@ fn element() -> string:
 >   %71 = Call std/ops/Index.index for List[*mut P] [usize] via Impl (%69, 0:usize) : &*mut P
 >   %72 = Drop [%69] : ()
 >   %73 = Ref local [**%71] : &P
->   %74 = Drop [%71] : ()
->   %75 = LoanBegin %73 #0 : ()
->   %76 = Call app/main/name_of[] (%73) : &string
->   %77 = Drop [%73] : ()
->   %78 = Store [$5] %76 : ()
+>   %74 = LoanBegin %73 #0 : ()
+>   %75 = Call app/main/name_of[] (%73) : &string
+>   %76 = Drop [%73] : ()
+>   %77 = Drop [%71] : ()
+>   %78 = Store [$5] %75 : ()
     repeat(0, change)
 >   %79 = Read move [$3] : closure fn() -> ()
 >   %80 = Intrinsic Empty [] : ()
@@ -166,7 +166,7 @@ fn element() -> string:
 >   %82 = Read copy [*$5] : string
 >   %83 = Retain %82 Value #0 : ()
 >   %84 = LoanClose %70 : ()
->   %85 = LoanClose %75 : ()
+>   %85 = LoanClose %74 : ()
 >   %86 = Drop [$5] : ()
 >   %87 = Drop [$2] : ()
 >   exit sub 0 drops [$2]

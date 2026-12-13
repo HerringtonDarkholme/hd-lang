@@ -95,14 +95,12 @@
       i32.const 0
       local.set $t2
       local.get $t4
+      call $read
       local.set $t2
       i32.const 0
       local.set $t4
-      local.get $t2
-      call $read
-      local.set $t3
       i32.const 0
-      local.set $t2
+      local.set $t4
       local.get $t7
       if
         local.get $t7
@@ -111,7 +109,7 @@
       i32.const 0
       local.set $t7
     end
-    local.get $t3
+    local.get $t2
     local.get $t0
     i32.const 72
     i32.add

@@ -181,15 +181,15 @@ fn first_len(xs: &List[string]) -> usize:
 >   %9 = Read borrow [$0] : &List[string]
 >   %10 = Call std/ops/Index.index for List[string] [usize] via Impl (%9, 0:usize) : &string
 >   %11 = Ref local [*%10] : &string
->   %12 = Drop [%10] : ()
->   %13 = LoanBegin %11 #0 : ()
->   %14 = Store [$1] %11 : ()
+>   %12 = LoanBegin %11 #0 : ()
+>   %13 = Store [$1] %11 : ()
+>   %14 = Drop [%10] : ()
 >   %15 = Read borrow [*$1] : string
 >   %16 = Call std/core/bytes_len[] (%15) : usize
 >   %17 = Break L0 %16 : never
 >   %18 = Block - : usize
 >   %19 = Scope %18 [] : usize
->   %20 = LoanClose %13 : ()
+>   %20 = LoanClose %12 : ()
 >   %21 = Drop [$1] : ()
 >   summary kept []
 
@@ -214,15 +214,15 @@ fn use_first(xs: List[string]) -> usize:
 >   %12 = Read borrow [$1] : &List[string]
 >   %13 = Call std/ops/Index.index for List[string] [usize] via Impl (%12, 0:usize) : &string
 >   %14 = Ref local [*%13] : &string
->   %15 = Drop [%13] : ()
->   %16 = LoanBegin %14 #0 : ()
->   %17 = Store [$2] %14 : ()
+>   %15 = LoanBegin %14 #0 : ()
+>   %16 = Store [$2] %14 : ()
+>   %17 = Drop [%13] : ()
 >   %18 = Read borrow [*$2] : string
 >   %19 = Call std/core/bytes_len[] (%18) : usize
 >   %20 = Break L0 %19 : never
 >   %21 = Block - : usize
 >   %22 = Scope %21 [] : usize
->   %23 = LoanClose %16 : ()
+>   %23 = LoanClose %15 : ()
 >   %24 = Drop [$2] : ()
 >   %25 = Break L2 %22 : never
 >   %26 = Block - : usize

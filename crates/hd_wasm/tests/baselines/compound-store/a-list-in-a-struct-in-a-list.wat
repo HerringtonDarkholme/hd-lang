@@ -283,21 +283,19 @@
       i32.const 0
       local.set $t9
       local.get $t10
+      i32.const 1
+      call $"impl[T, I < Unsigned] Index[I] for List[T].index[i32, usize]"
       local.set $t9
       i32.const 0
       local.set $t10
+      i32.const 0
+      local.set $t10
       local.get $t9
-      i32.const 1
-      call $"impl[T, I < Unsigned] Index[I] for List[T].index[i32, usize]"
+      i32.load $heap
       local.set $t10
       i32.const 0
       local.set $t9
       local.get $t10
-      i32.load $heap
-      local.set $t9
-      i32.const 0
-      local.set $t10
-      local.get $t9
       local.get $provider0
       local.get $provider0.vtable
       call $"println[i32]"
@@ -323,19 +321,17 @@
       call $"impl[T, I < Unsigned] IndexMut[I] for List[T].index_mut[Row, usize]"
       local.set $rows
       local.get $rows
-      local.set $row
-      i32.const 0
-      local.set $rows
-      local.get $row
       local.get $at
       call $"impl[T, I < Unsigned] IndexMut[I] for List[T].index_mut[i32, usize]"
+      local.set $row
+      i32.const 0
       local.set $rows
       i32.const 0
-      local.set $row
-      local.get $rows
-      i32.load $heap
-      local.set $row
+      local.set $rows
       local.get $row
+      i32.load $heap
+      local.set $rows
+      local.get $rows
       i64.extend_i32_s
       local.set $t0
       local.get $amount
@@ -358,15 +354,15 @@
       end
       local.get $t0
       i32.wrap_i64
-      local.set $row
-      local.get $rows
+      local.set $rows
+      local.get $row
       i32.load $heap
       local.set $at
-      local.get $rows
       local.get $row
+      local.get $rows
       i32.store $heap
       i32.const 0
-      local.set $rows
+      local.set $row
     end
   )
 )
