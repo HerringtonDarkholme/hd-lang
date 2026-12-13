@@ -13,4 +13,4 @@ fn change(mut rows: List[List[i32]], mut bags: List[Bag], mut m: Map[string, Lis
     bags[i].count = 2
     bags[i].items.push(3)
     m["a"] = []
-    m["a"].push(4)
+    m[&"a"].push(4)

@@ -1662,7 +1662,11 @@ impl FsWrite for MemoryFs:
         if string(path).is_empty():
             return .Err(.NotFound(path))
         key := self.resolve(path, !options.create_new_file)?
-        exists := self.files.contains_key(&(key)) || self.links.contains_key(&(key)) || self.dir_at(key)
+        exists := (
+            self.files.contains_key(&(key))
+            || self.links.contains_key(&(key))
+            || self.dir_at(key)
+        )
         if options.create_new_file && exists:
             return .Err(.AlreadyExists(path))
         if self.file_above(key):
@@ -1856,7 +1860,11 @@ impl FsWrite for MemoryFs:
             if self.dir_at(source):
                 return .Err(.PermissionDenied(original))
             return .Err(.NotFound(original))
-        if self.file_at(target).is_some() || self.dir_at(target) || self.links.contains_key(&(target)):
+        if (
+            self.file_at(target).is_some()
+            || self.dir_at(target)
+            || self.links.contains_key(&(target))
+        ):
             return .Err(.AlreadyExists(link))
         if self.file_above(target):
             return .Err(.NotADirectory(link))

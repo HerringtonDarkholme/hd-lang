@@ -6,7 +6,7 @@ fn score(scores: &Map[string, i32], name: string) -> i32:
         .None => 0
 
 fn strict(scores: &Map[string, i32], name: string) -> i32:
-    scores[name]
+    scores[&name]
 
 tests:
     use std.testing.assert_equal

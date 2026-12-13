@@ -8,7 +8,7 @@ struct Tally:
     log: string
 
 fn map_add(m: &mut Map[string, i64], k: string) -> void:
-    m[k] += 1
+    m[&k] += 1
 
 fn list_append(xs: &mut List[string], i: usize) -> void:
     xs[i] += "!"

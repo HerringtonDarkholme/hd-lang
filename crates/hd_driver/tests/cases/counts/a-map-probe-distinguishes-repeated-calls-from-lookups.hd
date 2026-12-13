@@ -6,7 +6,7 @@ fn probes(items: &mut Map[string, i32], key: string) -> i32:
     first + second
 
 fn lookup(items: Map[string, i32], key: string) -> i32?:
-    items.get(key)
+    items.get(&key).copied()
 
 fn indexed(items: Map[string, i32], key: string) -> i32:
-    items[key]
+    items[&key]

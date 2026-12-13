@@ -11,8 +11,8 @@ struct Book:
 
 impl Book:
     fn add(&mut self, name: string, n: i32) -> void:
-        match self.pages.get_ref(name):
-            .Some(_) => self.pages[name].push(n)
+        match self.pages.get_ref(&name):
+            .Some(_) => self.pages[&name].push(n)
             .None => self.pages[name] = [n]
 
     fn mark(&mut self, at: usize, n: i32) -> void:
@@ -22,9 +22,9 @@ impl Book:
             .None => self.marks = .Some([n])
 
     fn held(&mut self, name: string, n: i32) -> usize:
-        match self.pages.get_ref(name):
+        match self.pages.get_ref(&name):
             .Some(page) =>
-                self.pages[name].push(n)
+                self.pages[&name].push(n)
                 page.len()
             .None => 0
 

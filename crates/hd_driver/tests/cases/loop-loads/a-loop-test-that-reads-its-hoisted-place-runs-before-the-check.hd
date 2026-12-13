@@ -34,8 +34,8 @@ fn either(xs: &mut List[i32]) -> i32:
 # A map the loop changes, read in the test.
 fn count_down(m: &mut Map[string, i32]) -> i32:
     let n = 0
-    while n < 10 && m["k"] > 0:
-        m["k"] = m["k"] - 1
+    while n < 10 && m[&"k"] > 0:
+        m["k"] = m[&"k"] - 1
         n += 1
     n
 
@@ -68,9 +68,9 @@ pub fn main() -> void $ Console:
     let mut zs = [0, 0, 5]
     println("${either(&mut zs)} ${debug(zs)}")
     let mut m: Map[string, i32] = {"k": 4}
-    println("${count_down(&mut m)} ${m["k"]}")
+    println("${count_down(&mut m)} ${m[&"k"]}")
     let mut z: Map[string, i32] = {"k": 0}
-    println("${count_down(&mut z)} ${z["k"]}")
+    println("${count_down(&mut z)} ${z[&"k"]}")
     let mut b = Board { cells: [0, 0, 1] }
     println("${fill(&mut b)} ${debug(b.cells)}")
     let mut full = Board { cells: [1, 0] }

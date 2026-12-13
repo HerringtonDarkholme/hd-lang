@@ -1023,15 +1023,15 @@ impl[T < Clone & Ord] List[T]:
         sorted.sort()
         sorted
 
-impl[T < Copy & Eq & Hash] List[T]:
+impl[T < Clone & Eq & Hash] List[T]:
     ## Returns copies of the elements with each one after its first occurrence dropped, in list order.
-    ## See [std-collections.list.unique](../../../spec/std/collections.md#r-std-collections.list.unique).
+    ## See [std-collections.list.unique.clone-elements](../../../spec/std/collections.md#r-std-collections.list.unique.clone-elements).
     pub fn unique(&self) -> List[T]:
-        let mut seen: Set[T] = Set::new()
+        let mut seen: Set[&T] = Set::new()
         let mut kept: List[T] = []
         for item in self.iter():
-            if seen.insert(*item):
-                kept.push(*item)
+            if seen.insert(item):
+                kept.push(item.clone())
         kept
 
 impl[T < Display] List[T]:

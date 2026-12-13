@@ -1,8 +1,9 @@
+# expected: static-key remove currently ends in call rather than return_call although no frame cleanup remains (#3069).
 # @dump: own counts wat
 # @build: v8 release
 # A remove hit moves the value out of the entry it removes to its result, with no copy and release, and ends the table's key count; scalar parts need none, and constant keys still clean up the stored key.
 fn remove_value[V](values: &mut Map[string, V], key: string) -> V?:
-    values.remove(key)
+    values.remove(&key)
 
 fn text(values: &mut Map[string, string], key: string) -> string?:
     remove_value(values, key)
@@ -11,10 +12,10 @@ fn lists(values: &mut Map[string, List[string]], key: string) -> List[string]?:
     remove_value(values, key)
 
 fn scalar(values: &mut Map[usize, i32], key: usize) -> i32?:
-    values.remove(key)
+    values.remove(&key)
 
 fn constant_key(values: &mut Map[string, List[string]]) -> List[string]?:
-    values.remove("fixed")
+    values.remove(&"fixed")
 
 fn unused(values: &mut Map[string, string], key: string) -> void:
-    _ := values.remove(key)
+    _ := values.remove(&key)

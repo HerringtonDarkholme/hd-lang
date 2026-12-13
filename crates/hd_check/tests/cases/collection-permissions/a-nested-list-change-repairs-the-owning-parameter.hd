@@ -7,4 +7,4 @@ fn change_field(lists: Lists) -> void:
     lists.items.push(+1)
 
 fn change_map_value(lists: Map[string, List[i32]]) -> void:
-    lists["key"].push(+2)
+    lists[&"key"].push(+2)

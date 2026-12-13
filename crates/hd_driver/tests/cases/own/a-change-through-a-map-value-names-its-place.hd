@@ -12,8 +12,8 @@ fn twice(n: i64) -> i64:
     n * 2
 
 fn add(mut m: Map[string, List[i64]], n: i64) -> Map[string, List[i64]]:
-    m["a"].push(n)
-    m["a"].push(twice(n))
+    m[&"a"].push(n)
+    m[&"a"].push(twice(n))
     m
 
 fn next(k: &mut string) -> i64:
@@ -21,5 +21,5 @@ fn next(k: &mut string) -> i64:
     1
 
 fn add_at(mut m: Map[string, List[i64]], mut k: string) -> Map[string, List[i64]]:
-    m[k].push(next(&mut k))
+    m[&k].push(next(&mut k))
     m

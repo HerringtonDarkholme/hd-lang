@@ -2291,8 +2291,8 @@ fn export(photo: Photo) -> Photo:
 12. r[ref.copy.trait.explicit] A trait's `Self` is `Copy` only when the trait names `Copy` among its supertraits, directly or through another supertrait. A bound on such a trait implies `Copy`, and an implementation of it for a type that is not `Copy` is an error. Error: `missing-supertrait-implementation`.
 13. r[ref.copy.trait.reference] A `&mut dyn` value meets no bound on a trait that implies `Copy`. Error: `unsatisfied-trait-bound`.
 14. r[ref.copy.list-map] [`std.core`](10-modules.md#core-layer) declares `impl !Copy` for `List[T]` and `Map[K, V]`, so a list, a map, and every type that holds one are not `Copy` ([`types.coll.move`](04-type-system.md#r-types.coll.move)). `Set`, `Deque`, and `Heap` hold one, so they are not `Copy` either.
-15. r[ref.keys.operations] `Map[K, V]` and `Set[T]` accept every key or item type implementing `Eq` and `Hash`, without `Copy`. Insertion moves an owned key; lookups borrow a key. Borrowed iteration lends keys and values, and owned iteration moves them. A list, deque, heap or map value may contain non-copyable elements.
-16. r[ref.keys.index-set] A store `m[k] = v` moves the key and value into `Map` through `IndexSet[K, V]`. Neither needs `Copy`.
+15. r[ref.keys.owned-insert-borrowed-query] `Map[K, V]` and `Set[T]` accept every key or item type implementing `Eq` and `Hash`, without `Copy`. Insertion moves an owned key; lookups borrow a key. Borrowed iteration lends keys and values, and owned iteration moves them. A list, deque, heap or map value may contain non-copyable elements.
+16. r[ref.keys.index-set-moves] A store `m[k] = v` moves the key and value into `Map` through `IndexSet[K, V]`. Neither needs `Copy`.
 17. r[ref.copy.opaque] An [opaque result type](04-type-system.md#opaque-result-types) is `Copy` only when its trait implies `Copy` ([`ref.copy.trait.explicit`](#r-ref.copy.trait.explicit)). Its hidden type's `Copy` does not leak ([`types.opaque.no-leakage`](04-type-system.md#r-types.opaque.no-leakage)), so a result of `impl Iterator[T]` moves.
 
 ```text

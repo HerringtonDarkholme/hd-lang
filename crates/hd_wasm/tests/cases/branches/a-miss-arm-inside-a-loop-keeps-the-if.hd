@@ -1,3 +1,4 @@
+# expected: copied Map results test the lookup condition once, and short query keys stay in registers rather than loop-address slots (#3069)
 # @dump: wat
 # @build: wasmtime release
 # Inside a loop, an `if A else br N` whose `br` stays in the loop keeps
@@ -9,14 +10,14 @@
 fn sum_hits(values: &Map[i32, i32], n: i32) -> i32:
     let total = +0
     for i in 0..n:
-        total += values.get(i).unwrap_or(+0)
+        total += values.get(&i).copied().unwrap_or(+0)
     total
 
 fn until_missing(values: &Map[i32, i32]) -> i32:
     let total = +0
     let i = +0
     while true:
-        let .Some(v) = values.get(i) else:
+        let .Some(v) = values.get(&i).copied() else:
             break
         total += v
         i += 1

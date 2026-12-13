@@ -3,8 +3,6 @@ lang/control-flow/for-loops/a-borrowing-loop-can-replace-a-pointer-after-its-dep
 lang/control-flow/for-loops/for-element-references-body-reads-list.hd	#3076		#3059 migration: conflicting-access
 lang/control-flow/for-loops/for-element-references-mut-short-binding.hd	#3081	wasmtime@dev	#3059 migration: non-reassignable-binding
 lang/control-flow/for-loops/for-mut-root-readonly-element.hd	#3081	wasmtime@dev	#3059 migration: no-diagnostic
-lang/control-flow/for-loops/map-loop-mutable-entry-references.hd	#3076	node@dev	#3059 migration: non-reassignable-parameter-binding
-lang/control-flow/for-loops/map-loop-mutable-entry-references.hd	#3076	node@optimized	#3059 migration: non-reassignable-parameter-binding
 lang/control-flow/for-loops/map-loop-shared-entry-references.hd	#3081		#3059 migration: type-mismatch
 lang/control-flow/for-loops/readonly-loop-element-mutation.hd	#3093	wasmtime@dev	#3059 migration: no-diagnostic
 lang/expressions/expression-categories/a-compound-element-store-checks-its-index-before-the-right-side.hd	#3076		#3059 migration: use-of-moved-value
@@ -38,7 +36,6 @@ lang/traits/dynamic-trait-values/trait-value-satisfies-instantiated-bound.hd	#30
 lang/traits/dynamic-trait-values/trait-value-satisfies-instantiated-bound.hd	#3081	node@optimized+checked	#3059 migration: runtime-exit
 lang/traits/dynamic-trait-values/trait-values-that-bind-differently-get-their-own-vtables.hd	#3081	node@dev	#3059 migration: runtime-exit
 lang/traits/dynamic-trait-values/trait-values-that-bind-differently-get-their-own-vtables.hd	#3081	node@optimized+checked	#3059 migration: runtime-exit
-lang/traits/generic-bounds-and-static-dispatch/declared-key-bounds.hd	#3081	wasmtime@dev	#3059 migration: unsatisfied-trait-bound
 lang/traits/runtime-type-identity/runtime-type-names-the-recorded-type.hd	#3081	node@dev	#3059 migration: stdout
 lang/traits/runtime-type-identity/runtime-type-names-the-recorded-type.hd	#3081	node@optimized	#3059 migration: stdout
 lang/traits/runtime-type-identity/typeid-counted-reference-name.hd	#3081		#3059 migration: runtime-exit
@@ -53,14 +50,12 @@ lang/types/collection-values/capture-loop-binding-element.hd	#3081	node@dev	#305
 lang/types/collection-values/capture-loop-binding-element.hd	#3081	node@optimized	#3059 migration: type-mismatch
 lang/types/collection-values/readonly-reference-loop-keeps-snapshots.hd	#3081		#3059 migration: unsatisfied-trait-bound
 lang/types/map-key-types/float-map-key.hd	#3092	wasmtime@dev	#3059 migration: unsatisfied-trait-bound
-lang/types/map-key-types/generic-map-key.hd	#3092	wasmtime@dev	#3059 migration: unsatisfied-trait-bound
 lang/types/map-key-types/invalid-map-key.hd	#3092	wasmtime@dev	#3059 migration: unsatisfied-trait-bound
 lang/types/map-key-types/list-map-key.hd	#3081		#3059 migration: unsatisfied-trait-bound
 lang/types/map-key-types/map-empty-literal-float-key.hd	#3092	wasmtime@dev	#3059 migration: cannot-infer-type
 lang/types/map-key-types/map-key-types.hd	#3081		#3059 migration: unsatisfied-trait-bound
 lang/types/map-key-types/reference-map-key.hd	#3076	node@dev	#3059 migration: invalid-assignment-target
 lang/types/map-key-types/reference-map-key.hd	#3076	node@optimized	#3059 migration: invalid-assignment-target
-lang/types/map-key-types/small-map-lookups-preserve-deleted-and-shared-entries.hd	#3081		#3059 migration: unsatisfied-trait-bound
 lang/types/numeric-conversions/a-cast-of-a-map-loop-value-names-the-reference-argument.hd	#3081	wasmtime@dev	#3059 migration: no-diagnostic
 lang/types/numeric-conversions/integer-add-overflow.hd	#3081		#3059 migration: const-evaluation-failed
 lang/types/transparent-aliases-and-newtypes/newtype-map-key-without-hash.hd	#3081		#3059 migration: unsatisfied-trait-bound
@@ -75,17 +70,11 @@ std/cli/parsing/cli-parse-args.hd	#3081	node@optimized+checked	#3059 migration: 
 std/cli/typed-records/cli-derived-records.hd	#3081	node@dev	#3059 migration: runtime-exit
 std/cli/typed-records/cli-derived-records.hd	#3081	node@optimized+checked	#3059 migration: runtime-exit
 std/cli/typed-records/cli-derived-subcommands.hd	#3081		#3059 migration: runtime-exit
-std/cli/typed-records/cli-positional-fact.hd	#3076	wasmtime@dev	#3059 migration: use-of-moved-value
 std/collections/list-helpers/list-sorted-by-key.hd	#3081	node@optimized	#3059 migration: internal-error
 std/collections/list-methods/list-slice-mutable.hd	#3081	node@optimized	#3059 migration: internal-error
 std/collections/list-methods/slicing-full-run.hd	#3081	node@optimized	#3059 migration: internal-error
 std/collections/list-methods/slicing-run.hd	#3081	node@optimized	#3059 migration: internal-error
 std/collections/list-parity/chunks-exact.hd	#3076		#3059 migration: conflicting-access
-std/collections/map-insertion-and-clearing/map-insert-clear.hd	#3081		#3059 migration: type-mismatch
-std/collections/map-methods/map-get-mut-hashes-once.hd	#3076		#3059 migration: use-of-moved-value
-std/collections/map-methods/map-probe-hashes-once.hd	#3076		#3059 migration: use-of-moved-value
-std/collections/set/set-parity-algebra.hd	#3081	node@dev	Set.difference still requires Copy elements rather than supporting the generic Eq/Hash keys
-std/collections/set/set-parity-algebra.hd	#3081	node@optimized	Set.difference still requires Copy elements rather than supporting the generic Eq/Hash keys
 std/collections/uniqlist/uniq-list-basic-api.hd	#3081		#3059 migration: unknown-method
 std/collections/uniqlist/uniq-list-drain-inclusive-overflow.hd	#3081	node@dev	#3059 migration: unknown-method
 std/collections/uniqlist/uniq-list-drain-inclusive-overflow.hd	#3081	node@optimized	#3059 migration: unknown-method
@@ -95,8 +84,6 @@ std/collections/uniqlist/uniq-list-drain-reversed.hd	#3081	node@optimized	#3059 
 std/collections/uniqlist/uniq-list-moves-noncopyable-elements.hd	#3081	node@dev	#3059 migration: unknown-method
 std/collections/uniqlist/uniq-list-moves-noncopyable-elements.hd	#3081	node@optimized	#3059 migration: unknown-method
 std/collections/uniqlist/uniq-list-reserve-overflow.hd	#3081		#3059 migration: unknown-method
-std/collections/uniqmap/uniq-map-basic-api.hd	#3081	node@dev	#3059 migration: unknown-method
-std/collections/uniqmap/uniq-map-basic-api.hd	#3081	node@optimized	#3059 migration: unknown-method
 std/contract/require/a-condition-reading-a-mut-parameter-lets-the-body-write-through-it.hd	#3081	node@dev	#3059 migration: stdout
 std/contract/require/a-condition-reading-a-mut-parameter-lets-the-body-write-through-it.hd	#3081	node@optimized+checked	#3059 migration: stdout
 std/error/root-cause-and-find/error-root-cause.hd	#3081	node@optimized+checked	#3059 migration: runtime-exit
@@ -119,17 +106,12 @@ std/json/typed-json/json-map-key-errors.hd	#3081		#3059 migration: unsatisfied-t
 std/json/typed-json/json-model-round-trips.hd	#3081		#3059 migration: type-mismatch
 std/json/writing/json-rest-collisions.hd	#3081		#3059 migration: unsatisfied-trait-bound
 std/json/writing/json-write-errors.hd	#3081		#3059 migration: unsatisfied-trait-bound
-std/option/borrowed-payloads/map-loop-view-entry-references.hd	#3081	node@dev	#3059 migration: not-writable
-std/option/borrowed-payloads/map-loop-view-entry-references.hd	#3081	node@optimized	#3059 migration: not-writable
-std/option/optional-methods/map-get-unwrap-or.hd	#3076	node@dev	#3059 migration: use-of-moved-value
-std/option/optional-methods/map-get-unwrap-or.hd	#3076	node@optimized	#3059 migration: use-of-moved-value
 std/path/path-operations/absolute-paths.hd	#3081	node@dev	#3059 migration: runtime-exit
 std/path/path-operations/absolute-paths.hd	#3081	node@optimized+checked	#3059 migration: runtime-exit
 std/serde/map-keys/serde-map-key-round-trip.hd	#3081	node@dev	#3059 migration: unsatisfied-trait-bound
 std/serde/map-keys/serde-map-key-round-trip.hd	#3081	node@optimized	#3059 migration: unsatisfied-trait-bound
 std/sync/arc/an-arc-of-a-value-that-is-not-sync-is-not-send.hd	#3081	wasmtime@dev	#3059 migration: no-diagnostic
 std/thread/a-scopes-closure-returns-a-reference-its-threads-borrow.hd	#3081		#3059 migration: internal-error
-std/time/checked-arithmetic-and-order/values.hd	#3076		#3059 migration: use-of-moved-value
 std/validate/coverage/validate-collect-record-and-default-entry-point.hd	#3081	node@dev	#3059 migration: runtime-exit
 std/validate/coverage/validate-collect-record-and-default-entry-point.hd	#3081	wasmtime@dev	#3059 migration: runtime-exit
 std/http/requests-and-responses/http-reviewed-examples.hd	#3081		Collect invariant23: fetch_with_retry references an unowned value
@@ -198,7 +180,6 @@ lang/requirements/cancellation/abandon-kills-waiting-dispose.hd	#3081	node@optim
 lang/modules/prelude/dbg-without-requirement.hd	#3081		Collect copies List[usize] in std/format/dbg_layout
 lang/expressions/expression-categories/a-compound-element-store-whose-right-side-reads-the-same-list.hd	#3081		Nested compound RHS list reads are rejected as conflicting-access
 std/collections/list-methods/list-shrink-to-fit.hd	#3081		Runtime failure after explicit buffer snapshots and borrowed assertions
-std/collections/map-methods/map-get-mut.hd	#3081		std Copy bound rejects non-Copy list values or generic map keys after ownership migration
 lang/references/element-references/element-reference-nested-copy-independent.hd	#3076		explicit snapshot during nested index evaluation reports conflicting-access
 lang/types/collection-values/recursive-value-copies-stay-independent.hd	#3076	node@optimized	Collect invariant: Read copy of non-Copy Dir after explicit Clone
 lang/references/reading-through-a-reference/a-reference-layout-keeps-copy-and-store-counts-balanced.hd	#3076	node@dev	explicit cloned reference record exits at runtime; dev and optimized pass
@@ -209,3 +190,7 @@ std/regex/searching/regex-matches-groups-replacements-and-splits-agree-with-a-re
 std/regex/searching/regex-matches-groups-replacements-and-splits-agree-with-a-reference-engine.hd	#3081	node@optimized+checked	#3059 migration: runtime-exit
 std/sync/arc/a-crossing-reaches-a-top-level-arc-only-of-a-sync-value.hd	#3081	wasmtime@dev	#3059 migration: no-diagnostic
 std/collections/uniqlist/uniq-list-filled-repeats-a-value.hd	#3081	wasmtime@dev	#3059 migration: unknown-method
+lang/modules/wasm-boundary/boundary-map-round-trip.hd	#3107		Collect selects the old borrowed Map Iterable item type in host codecs
+std/collections/uniqlist/a-uniq-list-and-a-uniq-map-cross-a-host-call-through-their-traits.hd	#3107		Collect selects the old borrowed Map Iterable item type in host codecs
+cli/host-binding-map	#3107		Collect selects the old borrowed Map Iterable item type in host codecs
+cli/host-binding-uniq-collections	#3107		Collect selects the old borrowed Map Iterable item type in host codecs

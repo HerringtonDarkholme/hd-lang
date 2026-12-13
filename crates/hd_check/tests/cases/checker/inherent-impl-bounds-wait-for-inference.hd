@@ -1,4 +1,5 @@
 # @dump: tir
+# expected: no cascade after the failed Hash bound (#3092)
 # expected: each call into a bounded inherent impl whose argument inference
 # decides later reports `unsatisfied-trait-bound` at that call (#1773):
 # `max`, `min` and `sort` of `impl[T < Ord] List[T]` on float literals;
@@ -30,7 +31,7 @@ pub fn seen() -> bool:
 pub fn keys() -> List[f64]:
     let mut m = {}
     m[1.5] = 1
-    m.keys().collect()
+    m.keys().map(fn(key): *key).collect()
 
 pub fn fine() -> List[i32]:
     [2, 1].sorted()

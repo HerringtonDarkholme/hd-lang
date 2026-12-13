@@ -10,10 +10,10 @@ pub fn main() -> void $ Console:
         .Err(_) => println("error")
         .Ok(parsed) =>
             copied := parsed.clone()
-            let mut changed = copied.clone().positionals()
+            let mut changed = copied.positionals()
             changed.push("b")
             println(
-                "${parsed.clone().flag("verbose")} ${parsed.clone().positionals().len()} ${changed.len()} ${parsed == copied}",
+                "${parsed.flag("verbose")} ${parsed.positionals().len()} ${changed.len()} ${parsed == copied}",
             )
     more := base.arg(Arg { name: "file", kind: .Positional, required: true, help: "input" })
     println(

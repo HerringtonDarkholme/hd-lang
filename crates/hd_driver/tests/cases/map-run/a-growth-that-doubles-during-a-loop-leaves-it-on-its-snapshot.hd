@@ -3,6 +3,6 @@ pub fn main() -> void $ Console:
     let mut m: Map[string, i32] = {"a": 1, "b": 2, "c": 3, "d": 4}
     for (k, _) in m.clone():
         println(k)
-        _ := m.remove("c")
+        _ := m.remove(&"c")
         m["e"] = 5
     println(m.len())

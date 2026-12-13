@@ -432,7 +432,8 @@ impl Sys for ScriptedSys:
         if !on_windows:
             if posix.is_absolute(path):
                 return .Ok(posix.absolute_at(path, Path("")))
-            base := self.values.get(&("current_dir")).copied()
+            base := self.values.get(&("current_dir"))
+                .copied()
                 .map(fn(value): Path(value))
                 .ok_or(HostError.Unsupported("absolute"))?
             if !posix.is_absolute(base):
@@ -441,7 +442,8 @@ impl Sys for ScriptedSys:
         head := windows.prefix(text)
         if head.end > 0 && head.rooted:
             return .Ok(if head.verbatim: path else: windows_absolute(path))
-        let base = self.values.get(&("current_dir")).copied()
+        let base = self.values.get(&("current_dir"))
+            .copied()
             .map(fn(value): Path(value))
             .ok_or(HostError.Unsupported("absolute"))?
         let part = text
@@ -462,12 +464,14 @@ impl Sys for ScriptedSys:
         .Ok(windows_absolute(windows.join(base, part)))
 
     fn current_dir(self) -> Result[Path, HostError]:
-        self.values.get(&("current_dir")).copied()
+        self.values.get(&("current_dir"))
+            .copied()
             .map(fn(text): Path(text))
             .ok_or(HostError.Unsupported("current_dir"))
 
     fn current_exe(self) -> Result[Path, HostError]:
-        self.values.get(&("current_exe")).copied()
+        self.values.get(&("current_exe"))
+            .copied()
             .map(fn(text): Path(text))
             .ok_or(HostError.Unsupported("current_exe"))
 

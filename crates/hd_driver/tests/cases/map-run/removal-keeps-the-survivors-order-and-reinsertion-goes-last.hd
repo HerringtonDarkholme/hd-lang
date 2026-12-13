@@ -1,9 +1,9 @@
 # @dump: stdout
 pub fn main() -> void $ Console:
     let mut m: Map[i32, string] = {1: "one", 2: "two", 3: "three"}
-    println(m.remove(2) == .Some("two"))
-    println(m.remove(2).is_some())
-    println(m.get(2).is_some())
+    println(m.remove(&2) == .Some("two"))
+    println(m.remove(&2).is_some())
+    println(m.get(&2).copied().is_some())
     m[2] = "again"
     for (k, v) in m:
         println("${k}=${v}")
@@ -12,7 +12,7 @@ pub fn main() -> void $ Console:
         big[i64(i)] = i64(i) * 3
     for i in 0..1000:
         if i % 4 != 0:
-            _ := big.remove(i64(i))
+            _ := big.remove(&i64(i))
     for i in 1000..1100:
         big[i64(i)] = 0
     println(big.len())
@@ -21,7 +21,7 @@ pub fn main() -> void $ Console:
     for (k, _) in &big:
         if k <= last:
             ordered = false
-        last = k
+        last = *k
     println(ordered)
-    println(big[996])
-    println(big.get(997).is_some())
+    println(big[&996])
+    println(big.get(&997).copied().is_some())

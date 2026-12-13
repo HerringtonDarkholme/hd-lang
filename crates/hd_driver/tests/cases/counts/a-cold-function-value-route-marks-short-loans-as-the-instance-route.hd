@@ -1,3 +1,4 @@
+# expected: direct and cold routes still agree, but their short borrowed query key currently gets a separate 8-byte counted box instead of remaining in the surrounding frame (#3069).
 # @dump: counts wat
 # expected: `lookup_direct` and `lookup_viewed` have one body.
 # `lookup_viewed` is emitted only as a cold function value, with no
@@ -9,14 +10,14 @@ use std.meta.cold
 @cold
 fn lookup_direct!(values: *Map[string, string], key: string) -> usize:
     pause!()
-    match values.get(key):
+    match values.get(&key):
         .Some(value) => value.len()
         .None => 0
 
 @cold
 fn lookup_viewed!(values: *Map[string, string], key: string) -> usize:
     pause!()
-    match values.get(key):
+    match values.get(&key):
         .Some(value) => value.len()
         .None => 0
 

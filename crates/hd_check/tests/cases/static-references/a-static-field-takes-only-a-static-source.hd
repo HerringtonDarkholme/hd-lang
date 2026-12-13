@@ -60,7 +60,7 @@ fn element(o: &Ops) -> List[Holder]:
 fn value(o: &Ops) -> Map[i32, Holder]:
     let mut m: Map[i32, Holder] = {}
     m[1] = Holder { ops: &table }
-    m[1].ops = o
+    m[&1].ops = o
     m
 
 fn kept_static() -> void:

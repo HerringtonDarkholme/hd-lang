@@ -9,4 +9,4 @@ pub fn main() -> void $ Surface + Console:
     let out = ""
     for (k, v) in &n:
         out = out + "$k=$v;"
-    println("${n.len()} $out ${n["a"]}")
+    println("${n.len()} $out ${n[&"a"]}")

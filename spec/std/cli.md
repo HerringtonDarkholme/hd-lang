@@ -237,13 +237,13 @@ fn first(arguments: List[string]) -> string?:
 ```
 
 1. r[std-cli.parsed.private] `Parsed` is a value with private storage and implements `Eq` and `Debug`; its methods expose copied values.
-2. r[std-cli.parsed.flag-presence] `flag(self, name: string) -> bool` returns whether the declared flag was present.
-3. r[std-cli.parsed.named-value] `value(self, name: string) -> string?` returns the last option value or the declared positional value, otherwise `.None`.
-4. r[std-cli.parsed.positional-copy] `positionals(self) -> List[string]` returns a copy of every positional in input order, including undeclared extras.
+2. r[std-cli.parsed.flag-borrowed] `flag(&self, name: string) -> bool` returns whether the declared flag was present.
+3. r[std-cli.parsed.named-value-borrowed] `value(&self, name: string) -> string?` returns the last option value or the declared positional value, otherwise `.None`.
+4. r[std-cli.parsed.positionals-borrowed] `positionals(&self) -> List[string]` returns a copy of every positional in input order, including undeclared extras.
 5. r[std-cli.parsed.unknown] For an undeclared name, `flag` returns false and `value` returns `.None`.
-6. r[std-cli.parsed.all-values] `values(self, name: string) -> List[string]` returns copied option or declared positional values for `name`, in argument order.
+6. r[std-cli.parsed.all-values-borrowed] `values(&self, name: string) -> List[string]` returns copied option or declared positional values for `name`, in argument order.
 7. r[std-cli.parsed.values-empty] For flags, absent arguments, and undeclared names, `values` returns an empty list.
-8. r[std-cli.parsed.command] `command(self) -> (string, Parsed)?` returns the selected command name and copied child result, or `.None` without a command.
+8. r[std-cli.parsed.command-borrowed] `command(&self) -> (string, Parsed)?` returns the selected command name and copied child result, or `.None` without a command.
 
 ### Typed Values
 
@@ -258,7 +258,7 @@ fn max_lines(args: List[string]) -> Result[usize, CliError]:
     .Ok(parsed.value_as::[usize]("max")?.unwrap_or(10))
 ```
 
-1. r[std-cli.parsed.value-as] `Parsed` has the method `pub fn value_as[T < Parse[Error = E], E < Display](self, name: string) -> Result[T?, CliError]`. The call names the type, as in `parsed.value_as::[usize]("max")`.
+1. r[std-cli.parsed.value-as-borrowed] `Parsed` has the method `pub fn value_as[T < Parse[Error = E], E < Display](&self, name: string) -> Result[T?, CliError]`. The call names the type, as in `parsed.value_as::[usize]("max")`.
 2. r[std-cli.value-as.absent] When `value(name)` is `.None`, `value_as` returns `.Ok(.None)`.
 3. r[std-cli.value-as.present] When `value(name)` is `.Some(text)` and `T::parse(text)` returns `.Ok(value)`, `value_as` returns `.Ok(.Some(value))`.
 4. r[std-cli.value-as.invalid] When `T::parse(text)` returns `.Err(error)`, `value_as` returns `.Err(CliError.InvalidValue(name, reason))`. `reason` is the `Display` text of `error`.

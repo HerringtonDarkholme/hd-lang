@@ -60,5 +60,5 @@ pub fn main() -> void $ Console:
 
     let entries: Map[string, i64] = { "key": 59 }
     mapping := read_clone::[Map[string, i64]](Facts { items: box::[List[*dyn Inspectable]]([box(entries)]) }).unwrap()
-    assert(mapping.get("key").unwrap() == 59)
+    assert(mapping.get(&"key").unwrap() == 59)
     println("payloads ok")

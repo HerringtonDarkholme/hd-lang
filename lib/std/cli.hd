@@ -340,23 +340,23 @@ pub struct Parsed:
 
 impl Parsed:
     ## The selected command and a copy of its parsed arguments, when present.
-    pub fn command(self) -> (string, Parsed)?:
+    pub fn command(&self) -> (string, Parsed)?:
         self.selected_command.get_ref(0).map(fn(value): value.clone())
 
     ## A copy of every positional in input order, including extra positionals.
-    pub fn positionals(self) -> List[string]:
-        self.position_values
+    pub fn positionals(&self) -> List[string]:
+        self.position_values.clone()
 
     ## True when the flag `name` was present.
-    ## See [std-cli.parsed.flag-presence](../../spec/std/cli.md#r-std-cli.parsed.flag-presence).
-    pub fn flag(self, name: string) -> bool:
+    ## See [std-cli.parsed.flag-borrowed](../../spec/std/cli.md#r-std-cli.parsed.flag-borrowed).
+    pub fn flag(&self, name: string) -> bool:
         if self.one_name.is_some() && self.one_name != .Some(name):
             return false
         self.present_flags.get(&name).copied().unwrap_or(false)
 
     ## The value of the option `name`, in `.Some`, or `.None` when it was absent.
-    ## See [std-cli.parsed.named-value](../../spec/std/cli.md#r-std-cli.parsed.named-value).
-    pub fn value(self, name: string) -> string?:
+    ## See [std-cli.parsed.named-value-borrowed](../../spec/std/cli.md#r-std-cli.parsed.named-value-borrowed).
+    pub fn value(&self, name: string) -> string?:
         match self.one_name:
             .Some(selected) =>
                 if name != selected:
@@ -370,7 +370,7 @@ impl Parsed:
         self.option_values.get(&name).copied()
 
     ## A copy of every value of the named option or positional, in argument order.
-    pub fn values(self, name: string) -> List[string]:
+    pub fn values(&self, name: string) -> List[string]:
         if self.one_name.is_some():
             return self.value(name).map(fn(value): [value]).unwrap_or([])
         match self.value_histories.get_ref(&name):
@@ -415,10 +415,10 @@ impl Parsed:
         at := if self.one_name == .Some(name): self.one_index + index else: index
         Parsed { ...self, one_name: .Some(name), one_index: at }
 
-    # `value` read as a `T` (r-std-cli.parsed.value-as).
+    # `value` read as a `T` (r-std-cli.parsed.value-as-borrowed).
     ## The value of the option `name` read as a `T`: `.None` when absent, an error naming the option when unreadable.
-    ## See [std-cli.parsed.value-as](../../spec/std/cli.md#r-std-cli.parsed.value-as).
-    pub fn value_as[T < Parse[Error = E], E < Display](self, name: string) -> Result[T?, CliError]:
+    ## See [std-cli.parsed.value-as-borrowed](../../spec/std/cli.md#r-std-cli.parsed.value-as-borrowed).
+    pub fn value_as[T < Parse[Error = E], E < Display](&self, name: string) -> Result[T?, CliError]:
         text := match self.value(name):
             .Some(found) => found
             .None => return .Ok(.None)
@@ -487,7 +487,7 @@ impl Debug for Parsed:
             .field("values", &self.option_values)
             .field("positionals", &self.position_values)
         if !self.selected_command.is_empty():
-            fields.field("command", self.clone().command())
+            fields.field("command", self.command())
         fields.finish()
 
 # Keep handwritten Debug: empty tuple builders apply dbg depth limits to these variants.
@@ -706,7 +706,7 @@ impl[S] Source[S] for CliSource[S]:
             return .Ok(choices[0])
         arg := scalar_arg(self.arg.clone())
         if self.parsed.command_field == .Some(arg.name):
-            let (name, child) = match self.parsed.clone().command():
+            let (name, child) = match self.parsed.command():
                 .Some(command) => command
                 .None => return .Err(.MissingCommand)
             for choice in choices:
@@ -715,7 +715,7 @@ impl[S] Source[S] for CliSource[S]:
                     self.command_payload = true
                     return .Ok(*choice)
             return .Err(.UnknownCommand(name))
-        value := match self.parsed.clone().value(arg.name):
+        value := match self.parsed.value(arg.name):
             .Some(value) => value
             .None => return .Err(.MissingArgument(argument_name(&arg)))
         let mut names: List[string] = []

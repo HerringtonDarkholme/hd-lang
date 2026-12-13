@@ -9,10 +9,10 @@ fn source(value: u32) -> Map[string, u32]:
 fn read(value: &u32) -> u32:
     replacement := source(99)
     actual := *value
-    if replacement["key"] != 99:
+    if replacement[&"key"] != 99:
         panic("replacement changed")
     actual
 
 fn probe() -> u32:
     # subject
-    read(&source(7)["key"])
+    read(&source(7)[&"key"])

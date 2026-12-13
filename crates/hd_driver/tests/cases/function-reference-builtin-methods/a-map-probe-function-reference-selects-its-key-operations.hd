@@ -10,7 +10,7 @@ pub fn main() -> void $ Console:
     println(*string_probe(&mut names, "new", +99))
     println(names.len())
     println(snapshot.len())
-    println(snapshot["old"])
+    println(snapshot[&"old"])
 
     let mut pairs: Map[(i32, i32), i32] = {}
     tuple_probe := Map::[(i32, i32), i32]::get_or_insert

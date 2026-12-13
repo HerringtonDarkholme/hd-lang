@@ -11,5 +11,5 @@ fn total(t: &Tab, y: usize) -> i64:
     let s = 0i64
     # subject
     for k in 0..3usize:
-        s = s + t.m[(y + k) & 3]
+        s = s + t.m[&((y + k) & 3)]
     s
