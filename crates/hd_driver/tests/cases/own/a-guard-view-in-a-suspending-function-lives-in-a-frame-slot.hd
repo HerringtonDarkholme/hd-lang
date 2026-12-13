@@ -1,0 +1,26 @@
+# @dump: own stdout
+# @build: dev checked std
+# flow.match.guard.borrow: a guard view whose address a guard call takes,
+# in a function that suspends, lives in a slot of its frame (`$3 slot`),
+# never a counted cell, which would release the payload it views (#3114).
+struct E:
+    codes: List[i64]
+
+impl E:
+    fn transient(&self) -> bool:
+        self.codes.len() > 1
+
+fn fetch!(n: i64) -> Result[string, E]:
+    if n > 0:
+        .Ok("ok")
+    else:
+        .Err(E { codes: [2, 3] })
+
+fn retry!(n: i64) -> Result[string, E]:
+    match fetch!(n):
+        .Ok(s) => .Ok(s)
+        .Err(error) if error.transient() => .Ok(fetch!(1)?)
+        .Err(error) => .Err(error)
+
+pub fn main!() -> void $ Console:
+    println("${retry!(0).unwrap_or("e")}")

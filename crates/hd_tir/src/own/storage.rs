@@ -181,7 +181,8 @@ fn slots(b: &Body, topo: &Topology, roots: &[bool]) -> Vec<bool> {
 /// frame, which holds the slot, outlives that frame: the caller tears the
 /// child down before its own locals' ends, on cancellation too. One scan
 /// of the body after a scan of its locals, and none when no local is a
-/// candidate.
+/// candidate. A frame reference (`ref_word::FRAME`, a guard's view in a
+/// suspending root) stays in the frame too, so it keeps the slot.
 fn awaited_slots(b: &Body, topo: &Topology, roots: &[bool]) -> Vec<bool> {
     use crate::ir::local_flags;
     // Each `Ref` of a candidate's storage: unseen, then awaited once, or
@@ -207,9 +208,10 @@ fn awaited_slots(b: &Body, topo: &Topology, roots: &[bool]) -> Vec<bool> {
         let Some(l) = b.local_in_place(b.data[i][0]).map(LocalId::idx) else {
             continue;
         };
-        if b.data[i][1] & ref_word::LOCAL == 0 || topo.sub[i] != 0 {
+        let w = b.data[i][1];
+        if w & ref_word::LOCAL == 0 || topo.sub[i] != 0 {
             out[l] = false;
-        } else if out[l] {
+        } else if out[l] && w & ref_word::FRAME == 0 {
             *st = UNSEEN;
         }
     }
