@@ -1,15 +1,18 @@
 # test: retry! stops at an error that when rejects, and retries every error without when
-# Spec std/task Retry: std-task.policy.retry.when.fn-mut, std-task.policy.selective-retry.layer.fn-mut, std-task.policy.retry.predicate, std-task.policy.retry.all-errors, and std-task.policy.retry.when-plain; Retry With Backoff: std-task.policy.retry.when-sleep (issue #369).
-use std.task.{Backoff, retry, apply}
+# Spec std/task Retry: std-task.policy.retry.when.fn-mut-ref, std-task.policy.selective-retry.layer.fn-mut-ref, std-task.policy.retry.predicate, std-task.policy.retry.all-errors, and std-task.policy.retry.when-borrowed; Retry With Backoff: std-task.policy.retry.when-sleep (issue #369).
+use std.task.{Backoff, retry, apply, hedged}
 use std.time.{Clock, ManualClock, Timestamp, ms}
 use std.time.{Duration, Instant, ms}
 
-fn is_busy(error: string) -> bool:
-    error == "busy"
+fn is_busy(error: &string) -> bool:
+    *error == "busy"
 
 fn connect!(replies: *mut List[Result[string, string]]) -> Result[string, string] $ Clock:
     apply!(retry(Backoff { attempts: 5, initial: 0ms }).when(is_busy)):
         replies.remove(0)
+
+struct OwnedPayload:
+    bytes: List[u8]
 
 struct RecordingClock:
     slept: List[i64]
@@ -36,9 +39,9 @@ fn ask!(server: &mut Server) -> Result[string, string]:
         return .Err(server.errors[index])
     .Ok("ready")
 
-fn judge(server: &mut Server, error: string) -> bool:
-    server.asked.push(error)
-    error == "busy"
+fn judge(server: &mut Server, error: &string) -> bool:
+    server.asked.push(*error)
+    *error == "busy"
 
 tests:
     use std.testing.assert_equal
@@ -66,7 +69,7 @@ tests:
             server := box(Server { errors: ["busy", "busy"], calls: 0, asked: [] })
             result := apply!(
                 retry(Backoff { attempts: 5, initial: 0ms })
-                    .when(fn(error: string): judge(server, error))
+                    .when(fn(error: &string): judge(server, error))
             ):
                 ask!(server)
             assert_equal(result, .Ok("ready"), reason="the third call succeeds")
@@ -93,3 +96,68 @@ tests:
                 assert_equal(result, .Err("refused"), reason="the second error is rejected")
             assert_equal(server.calls, 2, reason="no third call")
             assert_equal(&clock.slept, &[100], reason="one delay, before the second call only")
+
+    it("returns owned payloads without requiring Copy or Clone"):
+        clock := ManualClock::new(Timestamp::from_unix_milliseconds(0))
+        attempts := box::[usize](0)
+        $.with(Clock=clock):
+            let result: Result[OwnedPayload, OwnedPayload] = apply!(
+                retry(Backoff { attempts: 3, initial: 0ms }),
+            ):
+                *attempts += 1
+                let reply: Result[OwnedPayload, OwnedPayload] = if *attempts == 1:
+                    .Err(OwnedPayload { bytes: [1] })
+                else:
+                    .Ok(OwnedPayload { bytes: [2, 3] })
+                reply
+            match result:
+                .Ok(value) => assert_equal(&value.bytes, &[2, 3])
+                .Err(_) => panic("the second attempt succeeds")
+        assert_equal(*attempts, 2)
+
+    it("keeps the original rejected error and advances an owned mutable predicate"):
+        clock := ManualClock::new(Timestamp::from_unix_milliseconds(0))
+        attempts := box::[usize](0)
+        let mut observed: List[u8] = []
+        policy := retry(Backoff { attempts: 5, initial: 0ms })
+            .when(fn(error: &OwnedPayload):
+                observed.push(error.bytes[0])
+                observed.len() < 2
+            )
+        $.with(Clock=clock):
+            let result: Result[OwnedPayload, OwnedPayload] = apply!(policy):
+                *attempts += 1
+                let reply: Result[OwnedPayload, OwnedPayload] = .Err(
+                    OwnedPayload { bytes: [u8(*attempts)] },
+                )
+                reply
+            match result:
+                .Err(error) => assert_equal(&error.bytes, &[2])
+                .Ok(_) => panic("the second error is rejected")
+        assert_equal(*attempts, 2, reason="the predicate is called with its retained mutable state")
+
+    it("lets a hedge invoke a stateful retry while its first sleep is pending"):
+        clock := ManualClock::new(Timestamp::from_unix_milliseconds(0))
+        attempts := box::[usize](0)
+        let mut observed: List[u8] = []
+        selected := retry(Backoff { attempts: 3, initial: 1ms })
+            .when(fn(error: &OwnedPayload):
+                observed.push(error.bytes[0])
+                !observed.is_empty()
+            )
+        $.with(Clock=clock):
+            let result: Result[OwnedPayload, OwnedPayload] = apply!((selected, hedged(0ms))):
+                *attempts += 1
+                let reply: Result[OwnedPayload, OwnedPayload] = if *attempts == 1:
+                    .Err(OwnedPayload { bytes: [1] })
+                else:
+                    .Ok(OwnedPayload { bytes: [2] })
+                reply
+            match result:
+                .Ok(value) => assert_equal(&value.bytes, &[2])
+                .Err(_) => panic("the delayed invocation succeeds")
+        assert_equal(
+            *attempts,
+            2,
+            reason="the second invocation starts before the first retry wakes",
+        )

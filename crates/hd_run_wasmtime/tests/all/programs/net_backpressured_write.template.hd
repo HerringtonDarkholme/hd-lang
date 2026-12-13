@@ -1,0 +1,3 @@
+{{EXERCISE}}
+pub fn main!() -> Result[void, NetError] $ Net + Clock + Console:
+    exercise!({{PORT}})

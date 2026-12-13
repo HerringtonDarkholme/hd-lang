@@ -120,8 +120,8 @@ enum CallError:
 impl From[CircuitOpen] for CallError:           # `CircuitOpen` has no `Error` of its own
     fn from(error: CircuitOpen) -> CallError: .Open
 
-fn is_busy(error: CallError) -> bool:
-    error == .Busy
+fn is_busy(error: &CallError) -> bool:
+    *error == .Busy
 
 fn ask!(replies: *mut List[Result[string, CallError]]) -> Result[string, CallError]:
     replies.remove(0)

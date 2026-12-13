@@ -93,7 +93,7 @@ fn in_a_map() -> void $ Console:
     let mut by: Map[string, &P] = { "k": &p }
     by["k"] = &q
     j := junk()
-    println("${by["k"].name} $j")
+    println("${by[&"k"].name} $j")
 
 fn from_another_slot() -> void $ Console:
     p := make("a", 1)

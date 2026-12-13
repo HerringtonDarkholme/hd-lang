@@ -19,6 +19,6 @@ fn bump(c: *mut Cell) -> void:
     c.n += 1
 
 fn probe(a: *mut Outer) -> i32:
-    c := &a.map["k"]
+    c := &a.map[&"k"]
     a.map["z"] = 1 # diagnostic: conflicting-access
     *c

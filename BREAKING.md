@@ -29,6 +29,8 @@ anything says so with a `Breaking: none (<reason>)` trailer.
 
 ## Unreleased
 
+- Retry predicates now take `&E` (`FnMut(&E) -> bool`) instead of an owned error. Annotate predicate parameters with `&` and read Copy error values with `*error` when needed. Retry policies accept non-Copy success/error payloads without cloning them. (#3081)
+
 - A `for` over a reference value to a list, such as a `&List[T]` or
   `&mut List[T]` parameter, binds a reference to each element, as `for x
   in &xs` does (`flow.for.collection.reference`, #3093). Before, it bound

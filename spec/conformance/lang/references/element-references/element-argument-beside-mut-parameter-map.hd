@@ -5,4 +5,4 @@ fn change(stock: &mut Map[string, i32], apples: &mut i32) -> void:
     *apples += 1
 
 fn through(stock: &mut Map[string, i32]) -> void:
-    change(stock, &mut stock["apple"]) # diagnostic: conflicting-access
+    change(stock, &mut stock[&"apple"]) # diagnostic: conflicting-access

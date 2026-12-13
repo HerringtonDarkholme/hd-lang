@@ -10,7 +10,7 @@ fn scores() -> i32:
 
 fn stock() -> i32:
     let mut m: Map[string, i32] = { "apple": 3 }
-    apples := &mut m["apple"]
+    apples := &mut m[&"apple"]
     *apples += 1
     m["pear"] = 1
-    m["apple"]
+    m[&"apple"]

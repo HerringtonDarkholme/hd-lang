@@ -1,0 +1,19 @@
+pub fn main() -> void $ Console:
+    let mut narrow: Map[u32, u64] = {}
+    let mut wide: Map[u64, u64] = {}
+    let a: u64 = 0
+    while a < __N__:
+        key := ((a << 16) | a) * 244002641 & 4294967295
+        narrow[u32(key)] = a
+        wide[key << 32] = a
+        a = a + 1
+    let found: u64 = 0
+    a = 0
+    while a < __N__:
+        key := ((a << 16) | a) * 244002641 & 4294967295
+        if narrow.get(&u32(key)).copied().unwrap_or(0) == a && wide.get(&(key << 32)).copied().unwrap_or(0) == a:
+            found = found + 1
+        a = a + 1
+    println(narrow.len())
+    println(wide.len())
+    println(found)

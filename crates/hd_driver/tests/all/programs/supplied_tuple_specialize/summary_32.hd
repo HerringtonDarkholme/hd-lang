@@ -1,0 +1,7 @@
+use std.meta.cold
+type Words = (string, string, string, string, string, string, string, string, string, string, string, string, string, string, string, string, string, string, string, string, string, string, string, string, string, string, string, string, string, string, string, string)
+@cold
+fn ordered(left: Words, right: Words) -> bool:
+    left < right
+pub fn main() -> void:
+    pass

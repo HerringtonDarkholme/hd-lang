@@ -353,10 +353,16 @@ fn later_inputs_read_and_assign_earlier_bindings() {
 #[test]
 fn a_function_sees_a_later_change_to_an_earlier_binding() {
     let inputs = [
-        "let mut prices: Map[string, u32] = {}\n",
+        include_str!(
+            "programs/repl/a_function_sees_a_later_change_to_an_earlier_binding_input_1.hd"
+        ),
         include_str!("programs/repl/a_function_sees_a_later_change_to_an_earlier_binding.hd"),
-        "prices[\"tea\"] = +3\n",
-        "println(price(\"tea\"))\n",
+        include_str!(
+            "programs/repl/a_function_sees_a_later_change_to_an_earlier_binding_input_2.hd"
+        ),
+        include_str!(
+            "programs/repl/a_function_sees_a_later_change_to_an_earlier_binding_input_3.hd"
+        ),
     ];
     with_session(|session, io| {
         let mut repl = repl(session);
@@ -945,13 +951,23 @@ fn a_rebuilt_session_repeats_no_host_call() {
 #[test]
 fn a_string_keyed_map_is_found_after_a_panic_and_a_rebuild() {
     let inputs = [
-        "warm := +0\n",
-        "let mut m: Map[string, i32] = {}\n",
-        "m[\"tea\"] = +1\n",
+        include_str!(
+            "programs/repl/a_string_keyed_map_is_found_after_a_panic_and_a_rebuild_input_1.hd"
+        ),
+        include_str!(
+            "programs/repl/a_string_keyed_map_is_found_after_a_panic_and_a_rebuild_input_2.hd"
+        ),
+        include_str!(
+            "programs/repl/a_string_keyed_map_is_found_after_a_panic_and_a_rebuild_input_3.hd"
+        ),
         include_str!("programs/repl/a_string_keyed_map_is_found_after_a_panic_and_a_rebuild.hd"),
-        "println(m.get(\"tea\").unwrap_or(+0) * 10 + m.get(\"cake\").unwrap_or(+0))\n",
+        include_str!(
+            "programs/repl/a_string_keyed_map_is_found_after_a_panic_and_a_rebuild_input_4.hd"
+        ),
     ];
-    let show = "println(\"${m.len()} ${m.get(\"tea\").unwrap_or(+0)} ${m.get(\"cake\").unwrap_or(+0)}\")\n";
+    let show = include_str!(
+        "programs/repl/a_string_keyed_map_is_found_after_a_panic_and_a_rebuild_input_5.hd"
+    );
     with_session(|session, io| {
         let mut repl = repl(session);
         let mut codes = Vec::new();

@@ -32,7 +32,7 @@ pub fn main() -> void $ Console:
     let mut by: Map[string, &User] = {}
     index(&mut by, &ann)
     index(&mut by, &bob)
-    println("${seen.len()} ${seen[0].age + seen[1].age} ${by["bob"].name}")
+    println("${seen.len()} ${seen[0].age + seen[1].age} ${by[&"bob"].name}")
     println(
         oldest(
             [

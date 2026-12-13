@@ -5,42 +5,13 @@ use hd_cache::MemoryStore;
 use hd_driver::{BuildProfile, Goal, Host, OptLevel, Packages, build_packages};
 use hd_project::MemorySources;
 
-const SOURCE: &str = include_str!("programs/supplied_tuple_specialize/source.hd");
+const SOURCE: &str = include_str!("programs/supplied_tuple_specialize/source_32.hd");
 
 #[test]
 fn tuple_comparisons_keep_owners_walker_effects_and_unordered_results()
 -> Result<(), Box<dyn std::error::Error>> {
     let mut sources = MemorySources::default();
-    let fields = std::iter::repeat_n("string", 32)
-        .collect::<Vec<_>>()
-        .join(", ");
-    let wide =
-        format!("@cold\nfn wide(left: ({fields}), right: ({fields})) -> bool:\n    left < right");
-    let mut left = vec!["left._0"; 31];
-    left.push("\"a\"");
-    let mut right = vec!["right._0"; 31];
-    right.push("\"b\"");
-    let check = format!("check(wide(({}), ({})))", left.join(", "), right.join(", "));
-    let observed_fields = std::iter::repeat_n("Observed", 32)
-        .collect::<Vec<_>>()
-        .join(", ");
-    let wide_effect = format!(
-        "@cold\nfn wide_effect(left: ({observed_fields}), right: ({observed_fields})) -> bool:\n    left < right"
-    );
-    let mut effect_left = vec!["observed"; 31];
-    effect_left.push("Observed { value: +2 }");
-    let mut effect_right = vec!["observed"; 31];
-    effect_right.push("Observed { value: +3 }");
-    let effect_check = format!(
-        "check(wide_effect(({}), ({})))",
-        effect_left.join(", "),
-        effect_right.join(", ")
-    );
-    let source = SOURCE
-        .replace("# WIDE_FUNCTION", &format!("{wide}\n\n{wide_effect}"))
-        .replace("# WIDE_CHECK", &check)
-        .replace("# EFFECT_CHECK", &effect_check);
-    sources.insert("main.hd", &source);
+    sources.insert("main.hd", SOURCE);
     let store = MemoryStore::default();
     let host = Host {
         render_tir: &["app/main/wide_effect", "app/main/ordered"],
@@ -100,15 +71,26 @@ fn tuple_effect_summaries_borrow_small_and_shared_wide_operands() {
     let store = MemoryStore::default();
     // Exercise small and shared-wide instances. The separate scale test
     // also builds 4,096 fields and checks verifier work, not elapsed time.
-    for width in [2, 32, 128, 2048] {
-        let fields = std::iter::repeat_n("string", width)
-            .collect::<Vec<_>>()
-            .join(", ");
-        let source = format!(
-            "use std.meta.cold\ntype Words = ({fields})\n@cold\nfn ordered(left: Words, right: Words) -> bool:\n    left < right\npub fn main() -> void:\n    pass\n"
-        );
+    for (width, source) in [
+        (
+            2,
+            include_str!("programs/supplied_tuple_specialize/summary_2.hd"),
+        ),
+        (
+            32,
+            include_str!("programs/supplied_tuple_specialize/summary_32.hd"),
+        ),
+        (
+            128,
+            include_str!("programs/supplied_tuple_specialize/summary_128.hd"),
+        ),
+        (
+            2048,
+            include_str!("programs/supplied_tuple_specialize/summary_2048.hd"),
+        ),
+    ] {
         let mut sources = MemorySources::default();
-        sources.insert("main.hd", &source);
+        sources.insert("main.hd", source);
         let host = Host {
             render_tir: &["app/main/ordered"],
             ..hd_testkit::serial_host(&sources, &store)

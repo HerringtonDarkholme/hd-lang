@@ -159,11 +159,16 @@ fn a_body_edit_reuses_the_store() {
     let text = example("contracts.hd");
     let cold = s.compile([("src/main.hd", text.as_str())], "src/main.hd", Goal::Run);
     wasm(&cold);
-    let edited = text.replace(
-        "println(\"reserved $quantity $sku; $left left\")",
-        "println(\"reserved $quantity $sku; remaining $left\")",
-    );
+    let edited = include_str!("inputs/contracts_body_edit.hd");
     assert_ne!(edited, text);
+    assert_eq!(
+        text.lines()
+            .zip(edited.lines())
+            .filter(|(a, b)| a != b)
+            .count(),
+        1,
+        "the fixture changes one body line",
+    );
     let warm = s.compile([("src/main.hd", edited)], "src/main.hd", Goal::Run);
     wasm(&warm);
     assert!(

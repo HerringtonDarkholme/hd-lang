@@ -1,0 +1,12 @@
+# test: a mutable-reference holder cannot be reused after moving into a list literal
+# Spec 13 Moves: ref.move.use. Spec 04 Collection Values: types.coll.move.
+struct Holder['a]:
+    target: &'a mut i32
+
+fn take['a](value: Holder['a]) -> void:
+    pass
+
+fn invalid(target: &mut i32) -> void:
+    holder := Holder { target: target }
+    holders := [holder]
+    take(holder) # diagnostic: use-of-moved-value

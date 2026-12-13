@@ -1878,7 +1878,7 @@ pub fn same_root() -> List[SameRoot]:
             name: "map-store",
             what: "storing a new key in a map behind the pointer while a value reference lives",
             body: """fn probe(a: *mut Outer) -> i32:
-    c := &a.map["k"]
+    c := &a.map[&"k"]
     a.map["z"] = 1 # diagnostic: conflicting-access
     *c
 """,

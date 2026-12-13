@@ -565,7 +565,7 @@ fn demo(k: i32) -> i32:
 ```
 
 1. r[fn.closure.own-type] A closure literal has a type of its own, distinct from every other type. It keeps that type wherever it goes: a `let` binding, a type parameter it solves, a generic result and a generic struct's field.
-2. r[fn.closure.type.fixed] Where an explicit type argument, an earlier argument or the call's expected type has fixed the parameter, the closure is checked against that type as any other value is. The expected type reaches the parameter through the callee's result: a declared result, a tuple element, a field, a `let` annotation, and a type default any of these leaves, as `SelectiveRetry[string]` leaves `fn(string) -> bool`.
+2. r[fn.closure.type.fixed] Where an explicit type argument, an earlier argument or the call's expected type has fixed the parameter, the closure is checked against that type as any other value is. The expected type reaches the parameter through the callee's result: a declared result, a tuple element, a field, a `let` annotation, or a generic type's default.
 3. r[fn.closure.type.recursive] A closure that a `let` binds and that calls its own name has its signature's `fn(...)` type instead.
 4. r[fn.closure.type.distinct] Two closure literals for one type parameter, or a closure where another closure's type is expected, is an error. Error: `type-mismatch`.
 5. r[fn.closure.type.distinct.fix] When the first closure initializes a binding, the diagnostic offers to annotate the binding with the signature both closures coerce to.
