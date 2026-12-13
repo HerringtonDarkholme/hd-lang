@@ -90,62 +90,62 @@ fn empty[C = i32]() -> Option[C]:
 fn reader() -> fn(Counter) -> i32:
     Counter::read
 > app/main/reader
->   %0 = ItemRef #0 [..] : fn(Counter) -> i32
+>   %0 = ItemRef app/main/impl Counter.read [] : fn(Counter) -> i32
 >   %1 = Block %0 : fn(Counter) -> i32
 
 fn stepper() -> fn(&mut Counter, i32) -> void:
     Counter::bump
 > app/main/stepper
->   %0 = ItemRef #0 [..] : fn(&mut Counter, i32) -> ()
+>   %0 = ItemRef app/main/impl Counter.bump [] : fn(&mut Counter, i32) -> ()
 >   %1 = Block %0 : fn(&mut Counter, i32) -> ()
 
 fn maker() -> fn() -> Counter:
     Counter::zero
 > app/main/maker
->   %0 = ItemRef #0 [..] : fn() -> Counter
+>   %0 = ItemRef app/main/impl Counter.zero [] : fn() -> Counter
 >   %1 = Block %0 : fn() -> Counter
 
 fn factory() -> fn() -> Counter:
     Factory::create
 > app/main/factory
->   %0 = ItemRef #0 [..] : fn() -> Counter
+>   %0 = ItemRef app/main/Factory.create [Counter] : fn() -> Counter
 >   %1 = Block %0 : fn() -> Counter
 
 fn labels[T < Named](items: List[T]) -> fn(T) -> string:
     T::label
 > app/main/labels
->   %0 = ItemRef #0 [..] : fn(T) -> string
+>   %0 = ItemRef app/main/Named.label [T] : fn(T) -> string
 >   %1 = Block %0 : fn(T) -> string
 
 fn picker() -> fn(Counter, i32) -> i32:
     Counter::pick::[i32]
 > app/main/picker
->   %0 = ItemRef #0 [..] : fn(Counter, i32) -> i32
+>   %0 = ItemRef app/main/impl Counter.pick [i32] : fn(Counter, i32) -> i32
 >   %1 = Block %0 : fn(Counter, i32) -> i32
 
 fn loader() -> fn!(Store, i32) -> i32:
     Store::load
 > app/main/loader
->   %0 = ItemRef #0 [..] : fn!(Store, i32) -> i32
+>   %0 = ItemRef app/main/impl Store.load [] : fn!(Store, i32) -> i32
 >   %1 = Block %0 : fn!(Store, i32) -> i32
 
 fn counted() -> i32:
     apply(3, identity)
 > app/main/counted
->   %0 = ItemRef #0 [..] : fn(i32) -> i32
+>   %0 = ItemRef app/main/identity [i32] : fn(i32) -> i32
 >   %1 = Call app/main/apply[i32, i32] (3:i32, %0) : i32
 >   %2 = Block %1 : i32
 
 fn explicit() -> fn(string) -> string:
     identity::[string]
 > app/main/explicit
->   %0 = ItemRef #0 [..] : fn(string) -> string
+>   %0 = ItemRef app/main/identity [string] : fn(string) -> string
 >   %1 = Block %0 : fn(string) -> string
 
 fn made() -> void:
     make := empty
 > app/main/made
 >   local $0 make: fn() -> i32? [:= assigned]
->   %0 = ItemRef #0 [..] : fn() -> i32?
+>   %0 = ItemRef app/main/empty [i32] : fn() -> i32?
 >   %1 = Store [$0] %0 : ()
 >   %2 = Block - : ()

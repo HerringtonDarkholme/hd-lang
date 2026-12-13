@@ -52,9 +52,8 @@ fn element(xs: &mut List[Big], i: usize) -> void:
 >   release app.main.Big [name.0, items] (last use)
 
 fn map_value(m: &mut Map[string, Big], k: string) -> void:
-    let mut c = m[k]
+    let mut c = m[&k]
 > app/main/map_value
->   retain string (stored)
 >   retain app.main.Big [name.0, items] (stored)
     c.a += 1
     m[k] = c

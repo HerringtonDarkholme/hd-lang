@@ -2,10 +2,8 @@
 # @build: std release
 # In release, as in dev, a `List` owns a raw buffer, which has no count:
 # pushing, lending an element, iterating by reference and dropping the
-# list take no count of the list or its buffer. A reference to an element
-# that leaves a short loan (the cursor's) is still counted through the
-# page table, on the room's count word: the list is lent, so it may lie
-# behind a `*T`, and the count pins the room (#1320).
+# list take no count of the list or its buffer, and neither does a
+# reference to an element that leaves a short loan (the cursor's).
 # The list's drop, which moves its strings out, is summarized as a write.
 # `finish` owns its list in release too: a parameter that holds a `Drop`
 # value is never lent (#2068), so `finish` drops the list at its exit,

@@ -67,7 +67,7 @@ fn tagged!() -> usize $ Tag:
 >   %17 = Block %14 : usize
 >   %18 = Return - #2 : never
     $.use(Tag).name().len()
->   %6 = ProviderGet #8 : Tag
+>   %6 = ProviderGet Tag : Tag
 >   %7 = Coerce %6 [ProviderAsRef -] : &dyn Tag
 >   %8 = Read borrow [*%7] : Tag
 >   %9 = Drop [%7] : ()

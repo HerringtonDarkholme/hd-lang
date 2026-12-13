@@ -13,7 +13,7 @@
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
   (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $t3 i32) (local $t2 i32) (local $t1 i32) (local $t4 i32) (local $t0 i32) (local $t5 i32) (local $t6 i32) (local $t7 i32)
-    ;; 14 |     println(add([1, 2], 1, 3)[1])
+    ;; 13 |     println(add([1, 2], 1, 3)[1])
     global.get $stack
     global.get $stack_limit
     i32.sub
@@ -172,7 +172,7 @@
     global.set $stack
   )
   (func $add (param $cells.buffer.ptr i32) (param $cells.buffer.capacity i32) (param $cells.len i32) (param $at i32) (param $amount i32) (result i32 i32 i32) (local $t3 i32) (local $t2 i32) (local $t1 i32) (local $t0 i32) (local $t4 i64) (local $t5 i64) (local $t6 i32) (local $t7 i32) (local $t8 i32)
-    ;; 9 |     let mut cells = cells
+    ;; 8 |     let mut cells = cells
     global.get $stack
     global.get $stack_limit
     i32.sub
@@ -233,7 +233,7 @@
       i32.store $heap offset=28
       i32.const 1
       local.set $cells.buffer.capacity
-    ;; 10 |     cells[at] += amount
+    ;; 9 |     cells[at] += amount
       local.get $cells.buffer.ptr
       local.set $cells.buffer.capacity
       local.get $cells.buffer.capacity
@@ -277,7 +277,7 @@
       i32.store $heap
       i32.const 0
       local.set $cells.len
-    ;; 11 |     cells
+    ;; 10 |     cells
       i32.const 0
       local.set $cells.buffer.capacity
       local.get $cells.buffer.ptr
@@ -289,7 +289,7 @@
       local.get $cells.buffer.ptr
       i32.load $heap offset=8
       local.set $at
-    ;; 9 |     let mut cells = cells
+    ;; 8 |     let mut cells = cells
       local.get $cells.buffer.ptr
       local.get $t6
       i32.store $heap
@@ -322,7 +322,7 @@
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
   (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $cells.buffer.ptr i32) (local $cells.buffer.capacity i32) (local $cells.len i32) (local $t0 i32)
-    ;; 14 |     println(add([1, 2], 1, 3)[1])
+    ;; 13 |     println(add([1, 2], 1, 3)[1])
     global.get $stack
     global.get $stack_limit
     i32.sub
@@ -501,7 +501,7 @@
     global.set $stack
   )
   (func $add (param $cells.buffer.ptr i32) (param $cells.buffer.capacity i32) (param $cells.len i32) (param $at i32) (param $amount i32) (result i32 i32 i32) (local $t0 i32)
-    ;; 9 |     let mut cells = cells
+    ;; 8 |     let mut cells = cells
     global.get $stack
     global.get $stack_limit
     i32.sub
@@ -543,7 +543,7 @@
     local.get $t0
     i32.const 1
     i32.store $heap offset=36
-    ;; 10 |     cells[at] += amount
+    ;; 9 |     cells[at] += amount
     local.get $t0
     i32.const 8
     i32.add
@@ -557,14 +557,14 @@
     local.get $cells.buffer.ptr
     local.get $cells.buffer.capacity
     i32.store $heap
-    ;; 11 |     cells
+    ;; 10 |     cells
     local.get $t0
     i32.load $heap offset=8
     local.get $t0
     i32.load $heap offset=12
     local.get $t0
     i32.load $heap offset=16
-    ;; 9 |     let mut cells = cells
+    ;; 8 |     let mut cells = cells
     local.get $t0
     i32.const 0
     i32.store $heap offset=8

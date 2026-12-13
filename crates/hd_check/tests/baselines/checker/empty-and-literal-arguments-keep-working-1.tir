@@ -53,7 +53,7 @@ pub fn wire(handlers: List[fn() -> void]) -> void:
     run_all([quiet])
 >   %2 = Call std/iter/FromListLiteral.literal_with_capacity for List[fn() -> ()] [fn() -> ()] via Impl (1:usize) : List[fn() -> ()]
 >   %3 = Store [$1] %2 : ()
->   %4 = ItemRef #22 [..] : fn() -> ()
+>   %4 = ItemRef app/main/quiet [] : fn() -> ()
 >   %5 = Ref mut local [$1] : &mut List[fn() -> ()]
 >   %6 = Call std/iter/FromListLiteral.literal_push for List[fn() -> ()] [fn() -> ()] via Impl (%5, %4) : ()
 >   %7 = Read [$1] : List[fn() -> ()]

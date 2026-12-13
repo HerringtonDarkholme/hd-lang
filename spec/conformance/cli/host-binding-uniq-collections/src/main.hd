@@ -33,6 +33,6 @@ pub fn main() -> void $ Surface + Console:
     let firsts: List[i32] = [4]
     let m: Map[string, List[i32]] = { "x": firsts }
     rm := s.table(m)
-    x := rm.get_ref("x").unwrap().len()
-    y := rm.get_ref("y").unwrap().get_ref(0).unwrap()
+    x := rm.get_ref(&"x").unwrap().len()
+    y := rm.get_ref(&"y").unwrap().get_ref(0).unwrap()
     println("table ${rm.len()} $x $y")

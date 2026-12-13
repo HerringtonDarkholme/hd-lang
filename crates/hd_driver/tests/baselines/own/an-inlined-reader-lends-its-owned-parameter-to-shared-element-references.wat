@@ -30,7 +30,7 @@
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 4 funcref))
   (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $t3 i32) (local $t2 i32) (local $t1 i32) (local $t4 i32) (local $t0 i32) (local $t5 i32) (local $t6 i32) (local $t7 i32) (local $t8 i64) (local $t9 i32) (local $t10 i32) (local $t11 i32) (local $t12 i64) (local $t13 i32) (local $t14 i32) (local $t15 i32) (local $t16 i64) (local $t17 i64) (local $t18 i64)
-    ;; 79 |     println("${indexed([7, 8]).unwrap_or(9)} ${twice(["ab", "c"])} ${after_call([5], nothing)}")
+    ;; 78 |     println("${indexed([7, 8]).unwrap_or(9)} ${twice(["ab", "c"])} ${after_call([5], nothing)}")
     global.get $stack
     global.get $stack_limit
     i32.sub
@@ -412,7 +412,7 @@
     global.set $stack
   )
   (func $twice (param $n i32) (param $self'1 i32) (param $t1 i32) (result i32) (local $xs i32) (local $t0 i32) (local $at i32) (local $t5 i32) (local $self'2 i32) (local $self'3 i32) (local $t2 i32) (local $t3 i64) (local $t4 i64) (local $self'4 i32)
-    ;; 60 |     let n: usize = 0
+    ;; 59 |     let n: usize = 0
     global.get $stack
     global.get $stack_limit
     i32.sub
@@ -461,7 +461,7 @@
     block
       i32.const 0
       local.set $n
-    ;; 61 |     for x in xs.walk():
+    ;; 60 |     for x in xs.walk():
       local.get $xs
       local.set $self'1
       block
@@ -541,7 +541,7 @@
       end
       i32.const 0
       local.set $self'1
-    ;; 60 |     let n: usize = 0
+    ;; 59 |     let n: usize = 0
       local.get $t0
       i64.const 0
       i64.store $heap offset=40
@@ -549,7 +549,7 @@
       i32.const 48
       i32.add
       local.set $self'1
-    ;; 61 |     for x in xs.walk():
+    ;; 60 |     for x in xs.walk():
       local.get $self'1
       local.get $t1
       i32.store $heap
@@ -751,7 +751,7 @@
                 end
                 unreachable
               end
-    ;; 62 |         n += x.len() * 2
+    ;; 61 |         n += x.len() * 2
               local.get $self'2
               call $"impl string.len"
               local.set $self'2
@@ -786,7 +786,7 @@
               local.get $t3
               i32.wrap_i64
               local.set $n
-    ;; 61 |     for x in xs.walk():
+    ;; 60 |     for x in xs.walk():
               br 1
             end
             br 2
@@ -842,7 +842,7 @@
       end
       i32.const 0
       local.set $xs
-    ;; 60 |     let n: usize = 0
+    ;; 59 |     let n: usize = 0
     end
     local.get $n
     local.get $t0
@@ -851,7 +851,7 @@
     global.set $stack
   )
   (func $indexed (param $self'1 i32) (param $self'2 i32) (param $self'3 i32) (result i32 i32) (local $values i32) (local $t0 i32) (local $at i32) (local $self'5 i32) (local $self'4 i32) (local $t1 i32) (local $t2 i64) (local $t3 i64) (local $cursor i32)
-    ;; 53 |     let mut cursor = values.walk().enumerate()
+    ;; 52 |     let mut cursor = values.walk().enumerate()
     global.get $stack
     global.get $stack_limit
     i32.sub
@@ -1014,7 +1014,7 @@
       local.get $cursor
       local.get $self'1
       i32.store $heap offset=20
-    ;; 54 |     match cursor.next():
+    ;; 53 |     match cursor.next():
       local.get $cursor
       local.set $self'1
       block
@@ -1264,33 +1264,33 @@
       block
         block
           block
-    ;; 55 |         .Some(pair) => .Some(pair._0)
+    ;; 54 |         .Some(pair) => .Some(pair._0)
             local.get $self'1
             if
               br 1
             else
               br 2
             end
-    ;; 54 |     match cursor.next():
+    ;; 53 |     match cursor.next():
             unreachable
           end
-    ;; 55 |         .Some(pair) => .Some(pair._0)
+    ;; 54 |         .Some(pair) => .Some(pair._0)
           i32.const 1
           local.get $self'2
           local.set $self'3
           local.set $at
-    ;; 54 |     match cursor.next():
+    ;; 53 |     match cursor.next():
           br 1
         end
-    ;; 56 |         .None => .None
+    ;; 55 |         .None => .None
         i32.const 0
         i32.const 0
         local.set $self'3
         local.set $at
-    ;; 54 |     match cursor.next():
+    ;; 53 |     match cursor.next():
         br 0
       end
-    ;; 53 |     let mut cursor = values.walk().enumerate()
+    ;; 52 |     let mut cursor = values.walk().enumerate()
       i32.const 0
       local.set $self'1
       i32.const 0
@@ -1352,7 +1352,7 @@
     global.set $stack
   )
   (func $after_call (param $self'1 i32) (param $self'2 i32) (param $self'3 i32) (param $f i32) (result i32) (local $values i32) (local $t0 i32) (local $at i32) (local $self'5 i32) (local $self'4 i32) (local $t1 i32) (local $t2 i64) (local $t3 i64)
-    ;; 69 |     f()
+    ;; 68 |     f()
     global.get $stack
     global.get $stack_limit
     i32.sub
@@ -1404,7 +1404,7 @@
       local.get $f
       i32.load $heap
       call_indirect $table0 (param i32 i32)
-    ;; 70 |     let mut cursor = values.walk()
+    ;; 69 |     let mut cursor = values.walk()
       local.get $values
       local.set $self'1
       block
@@ -1484,7 +1484,7 @@
       end
       i32.const 0
       local.set $self'1
-    ;; 69 |     f()
+    ;; 68 |     f()
       local.get $t0
       i64.const 0
       i64.store $heap offset=40
@@ -1492,7 +1492,7 @@
       i32.const 48
       i32.add
       local.set $self'1
-    ;; 70 |     let mut cursor = values.walk()
+    ;; 69 |     let mut cursor = values.walk()
       local.get $self'1
       local.get $self'2
       i32.store $heap
@@ -1508,7 +1508,7 @@
       local.get $self'1
       local.get $t1
       i32.store $heap offset=16
-    ;; 71 |     match cursor.next():
+    ;; 70 |     match cursor.next():
       local.get $self'1
       local.set $self'2
       block
@@ -1685,28 +1685,28 @@
       block
         block
           block
-    ;; 72 |         .Some(x) => *x
+    ;; 71 |         .Some(x) => *x
             local.get $self'3
             if
               br 1
             else
               br 2
             end
-    ;; 71 |     match cursor.next():
+    ;; 70 |     match cursor.next():
             unreachable
           end
-    ;; 72 |         .Some(x) => *x
+    ;; 71 |         .Some(x) => *x
           local.get $self'3
           i32.load $heap
           local.set $at
-    ;; 71 |     match cursor.next():
+    ;; 70 |     match cursor.next():
           br 1
         end
         i32.const 0
         local.set $at
         br 0
       end
-    ;; 69 |     f()
+    ;; 68 |     f()
       i32.const 0
       local.set $self'3
       i32.const 0
@@ -1787,7 +1787,7 @@
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 4 funcref))
   (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $fallback i32) (local $t2 i32) (local $t1 i32) (local $t0 i32) (local $t3 i64) (local $t4 i32) (local $t5 i64) (local $t6 i32) (local $t7 i64) (local $value i64) (local $t8 i32) (local $t10 i32) (local $t9 i32) (local $t11 i32)
-    ;; 79 |     println("${indexed([7, 8]).unwrap_or(9)} ${twice(["ab", "c"])} ${after_call([5], nothing)}")
+    ;; 78 |     println("${indexed([7, 8]).unwrap_or(9)} ${twice(["ab", "c"])} ${after_call([5], nothing)}")
     global.get $stack
     global.get $stack_limit
     i32.sub
@@ -2074,7 +2074,7 @@
     global.set $stack
   )
   (func $twice (param $self.end i32) (param $self.start i32) (param $t1 i32) (result i32) (local $t0 i32) (local $n i32) (local $t3 i32) (local $t2 i32) (local $index i32)
-    ;; 60 |     let n: usize = 0
+    ;; 59 |     let n: usize = 0
     global.get $stack
     global.get $stack_limit
     i32.sub
@@ -2116,7 +2116,7 @@
     local.get $t0
     i32.const 1
     i32.store $heap offset=36
-    ;; 61 |     for x in xs.walk():
+    ;; 60 |     for x in xs.walk():
     local.get $t0
     i32.load $heap offset=16
     local.set $self.end
@@ -2184,7 +2184,7 @@
                 br 1
               end
             end
-    ;; 62 |         n += x.len() * 2
+    ;; 61 |         n += x.len() * 2
             local.get $n
             local.get $index
             call $"impl string.len"
@@ -2192,7 +2192,7 @@
             i32.mul
             i32.add
             local.set $n
-    ;; 61 |     for x in xs.walk():
+    ;; 60 |     for x in xs.walk():
             br 1
           end
           block
@@ -2202,21 +2202,21 @@
         br 0
       end
     end
-    ;; 60 |     let n: usize = 0
+    ;; 59 |     let n: usize = 0
     local.get $t0
     i32.const 8
     i32.add
     call $"release_value[std.collections.list.List[string]]"
-    ;; 63 |     n
+    ;; 62 |     n
     local.get $n
-    ;; 60 |     let n: usize = 0
+    ;; 59 |     let n: usize = 0
     local.get $t0
     i32.const 40
     i32.add
     global.set $stack
   )
   (func $indexed (param $self.end i32) (param $self.start i32) (param $cursor.source.end i32) (result i32 i32) (local $t0 i32) (local $cursor.source.view.items i32) (local $cursor.source.view.start i32) (local $item i32) (local $t1 i32)
-    ;; 53 |     let mut cursor = values.walk().enumerate()
+    ;; 52 |     let mut cursor = values.walk().enumerate()
     global.get $stack
     global.get $stack_limit
     i32.sub
@@ -2277,7 +2277,7 @@
     local.set $self.start
     local.set $cursor.source.view.start
     local.set $cursor.source.view.items
-    ;; 54 |     match cursor.next():
+    ;; 53 |     match cursor.next():
     block
       block
         block
@@ -2307,22 +2307,22 @@
     block
       block
         block
-    ;; 55 |         .Some(pair) => .Some(pair._0)
+    ;; 54 |         .Some(pair) => .Some(pair._0)
           local.get $item
           i32.eqz
           br_if 1
           br 0
-    ;; 54 |     match cursor.next():
+    ;; 53 |     match cursor.next():
           unreachable
         end
-    ;; 55 |         .Some(pair) => .Some(pair._0)
+    ;; 54 |         .Some(pair) => .Some(pair._0)
         i32.const 1
-    ;; 54 |     match cursor.next():
+    ;; 53 |     match cursor.next():
         local.set $t1
         br 1
       end
     end
-    ;; 53 |     let mut cursor = values.walk().enumerate()
+    ;; 52 |     let mut cursor = values.walk().enumerate()
     local.get $t0
     i32.const 8
     i32.add
@@ -2335,7 +2335,7 @@
     global.set $stack
   )
   (func $after_call (param $self.end i32) (param $self.start i32) (param $cursor.end i32) (param $f i32) (result i32) (local $t0 i32) (local $cursor.view.items i32) (local $x i32)
-    ;; 69 |     f()
+    ;; 68 |     f()
     global.get $stack
     global.get $stack_limit
     i32.sub
@@ -2382,7 +2382,7 @@
     local.get $f
     i32.load $heap
     call_indirect $table0 (param i32 i32)
-    ;; 70 |     let mut cursor = values.walk()
+    ;; 69 |     let mut cursor = values.walk()
     local.get $t0
     i32.const 8
     i32.add
@@ -2402,7 +2402,7 @@
     local.set $self.start
     local.set $f
     local.set $cursor.view.items
-    ;; 71 |     match cursor.next():
+    ;; 70 |     match cursor.next():
     block
       block
         block
@@ -2426,22 +2426,22 @@
             br 1
           end
         end
-    ;; 72 |         .Some(x) => *x
+    ;; 71 |         .Some(x) => *x
         local.get $x
         i32.load $heap
-    ;; 71 |     match cursor.next():
+    ;; 70 |     match cursor.next():
         local.set $x
         br 1
       end
     end
-    ;; 69 |     f()
+    ;; 68 |     f()
     local.get $t0
     i32.const 8
     i32.add
     call $"release_value[std.collections.list.List[i32]]"
-    ;; 71 |     match cursor.next():
+    ;; 70 |     match cursor.next():
     local.get $x
-    ;; 69 |     f()
+    ;; 68 |     f()
     local.get $t0
     i32.const 40
     i32.add
@@ -2472,7 +2472,7 @@
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 4 funcref))
   (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $fallback i32) (local $t2 i32) (local $t1 i32) (local $t0 i32) (local $t3 i64) (local $t4 i32) (local $t5 i64) (local $t6 i32) (local $t7 i64) (local $value i64) (local $t8 i32) (local $t10 i32) (local $t9 i32) (local $t11 i32)
-    ;; 79 |     println("${indexed([7, 8]).unwrap_or(9)} ${twice(["ab", "c"])} ${after_call([5], nothing)}")
+    ;; 78 |     println("${indexed([7, 8]).unwrap_or(9)} ${twice(["ab", "c"])} ${after_call([5], nothing)}")
     global.get $stack
     global.get $stack_limit
     i32.sub
@@ -2761,7 +2761,7 @@
     global.set $stack
   )
   (func $twice (param $self.end i32) (param $self.start i32) (param $t1 i32) (result i32) (local $t0 i32) (local $n i32) (local $t3 i32) (local $t2 i32) (local $index i32)
-    ;; 60 |     let n: usize = 0
+    ;; 59 |     let n: usize = 0
     global.get $stack
     global.get $stack_limit
     i32.sub
@@ -2803,7 +2803,7 @@
     local.get $t0
     i32.const 1
     i32.store $heap offset=36
-    ;; 61 |     for x in xs.walk():
+    ;; 60 |     for x in xs.walk():
     local.get $t0
     i32.load $heap offset=16
     local.set $self.end
@@ -2871,7 +2871,7 @@
                 br 1
               end
             end
-    ;; 62 |         n += x.len() * 2
+    ;; 61 |         n += x.len() * 2
             local.get $n
             local.get $index
             call $"impl string.len"
@@ -2879,7 +2879,7 @@
             i32.mul
             i32.add
             local.set $n
-    ;; 61 |     for x in xs.walk():
+    ;; 60 |     for x in xs.walk():
             br 1
           end
           block
@@ -2889,21 +2889,21 @@
         br 0
       end
     end
-    ;; 60 |     let n: usize = 0
+    ;; 59 |     let n: usize = 0
     local.get $t0
     i32.const 8
     i32.add
     call $"release_value[std.collections.list.List[string]]"
-    ;; 63 |     n
+    ;; 62 |     n
     local.get $n
-    ;; 60 |     let n: usize = 0
+    ;; 59 |     let n: usize = 0
     local.get $t0
     i32.const 40
     i32.add
     global.set $stack
   )
   (func $indexed (param $self.end i32) (param $self.start i32) (param $cursor.source.end i32) (result i32 i32) (local $t0 i32) (local $cursor.source.view.items i32) (local $cursor.source.view.start i32) (local $item i32) (local $t1 i32)
-    ;; 53 |     let mut cursor = values.walk().enumerate()
+    ;; 52 |     let mut cursor = values.walk().enumerate()
     global.get $stack
     global.get $stack_limit
     i32.sub
@@ -2964,7 +2964,7 @@
     local.set $self.start
     local.set $cursor.source.view.start
     local.set $cursor.source.view.items
-    ;; 54 |     match cursor.next():
+    ;; 53 |     match cursor.next():
     block
       block
         block
@@ -2994,22 +2994,22 @@
     block
       block
         block
-    ;; 55 |         .Some(pair) => .Some(pair._0)
+    ;; 54 |         .Some(pair) => .Some(pair._0)
           local.get $item
           i32.eqz
           br_if 1
           br 0
-    ;; 54 |     match cursor.next():
+    ;; 53 |     match cursor.next():
           unreachable
         end
-    ;; 55 |         .Some(pair) => .Some(pair._0)
+    ;; 54 |         .Some(pair) => .Some(pair._0)
         i32.const 1
-    ;; 54 |     match cursor.next():
+    ;; 53 |     match cursor.next():
         local.set $t1
         br 1
       end
     end
-    ;; 53 |     let mut cursor = values.walk().enumerate()
+    ;; 52 |     let mut cursor = values.walk().enumerate()
     local.get $t0
     i32.const 8
     i32.add
@@ -3022,7 +3022,7 @@
     global.set $stack
   )
   (func $after_call (param $self.end i32) (param $self.start i32) (param $cursor.end i32) (param $f i32) (result i32) (local $t0 i32) (local $cursor.view.items i32) (local $x i32)
-    ;; 69 |     f()
+    ;; 68 |     f()
     global.get $stack
     global.get $stack_limit
     i32.sub
@@ -3069,7 +3069,7 @@
     local.get $f
     i32.load $heap
     call_indirect $table0 (param i32 i32)
-    ;; 70 |     let mut cursor = values.walk()
+    ;; 69 |     let mut cursor = values.walk()
     local.get $t0
     i32.const 8
     i32.add
@@ -3089,7 +3089,7 @@
     local.set $self.start
     local.set $f
     local.set $cursor.view.items
-    ;; 71 |     match cursor.next():
+    ;; 70 |     match cursor.next():
     block
       block
         block
@@ -3113,22 +3113,22 @@
             br 1
           end
         end
-    ;; 72 |         .Some(x) => *x
+    ;; 71 |         .Some(x) => *x
         local.get $x
         i32.load $heap
-    ;; 71 |     match cursor.next():
+    ;; 70 |     match cursor.next():
         local.set $x
         br 1
       end
     end
-    ;; 69 |     f()
+    ;; 68 |     f()
     local.get $t0
     i32.const 8
     i32.add
     call $"release_value[std.collections.list.List[i32]]"
-    ;; 71 |     match cursor.next():
+    ;; 70 |     match cursor.next():
     local.get $x
-    ;; 69 |     f()
+    ;; 68 |     f()
     local.get $t0
     i32.const 40
     i32.add

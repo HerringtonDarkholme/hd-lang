@@ -5,7 +5,7 @@
 # stores `f`, so `collect` still counts a copy for it. `apply` calls
 # `weight` through a function value: the value's caller passes `f` owned,
 # and the adapter releases it after the call. `set_first` keeps nothing,
-# but `pinned` passes it a reference into `xs` beside a clone of `xs`
+# and `pinned` passes it a reference into `xs` beside a clone of `xs`
 # (kept a call: inlined, it only reads both and counts nothing). `weight` has more than 16 instructions, so
 # a release build leaves it a call.
 use std.meta.inline

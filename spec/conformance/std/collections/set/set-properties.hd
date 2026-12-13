@@ -47,7 +47,7 @@ fn model_remove[K < Eq](values: List[K], key: K) -> (List[K], bool):
 fn listed[K < Eq & Hash & Copy](set: &Set[K]) -> List[K]:
     let mut result: List[K] = []
     for key in set:
-        result.push(key)
+        result.push(*key)
     result
 
 fn verify[K < Eq & Hash & Debug & Copy](set: &Set[K], replay: &Set[K], model: &List[K]) -> void:
@@ -123,9 +123,9 @@ fn run_sequence[K < Eq & Hash & Debug & Copy](
             before := listed(&set)
             removed := model_remove(model, key)
             model = removed._0
-            assert_equal(set.remove(key), removed._1, reason="remove reports model membership")
+            assert_equal(set.remove(&key), removed._1, reason="remove reports model membership")
             assert_equal(
-                replay.remove(key),
+                replay.remove(&key),
                 removed._1,
                 reason="replayed removal reports the same change",
             )
@@ -186,7 +186,7 @@ tests:
         let mut snapshot = original.clone().into_iter()
         let mut copy = original.clone()
         for key in &before:
-            _ := original.remove(*key)
+            _ := original.remove(key)
         _ := original.insert(1000)
         assert_equal(
             &listed(&copy),
@@ -195,7 +195,7 @@ tests:
         )
         _ := copy.insert(2000)
         if before.len() > 0:
-            _ := copy.remove(before[0])
+            _ := copy.remove(&before[0])
         let mut walked: List[i32] = []
         while true:
             match snapshot.next():
@@ -259,8 +259,8 @@ tests:
         let mut remaining: List[CollisionKey] = []
         for key in model.iter().map(fn(key): *key):
             if key.id % 2 == 0:
-                assert_equal(set.remove(key), true, reason="remove an existing colliding key")
-                _ := replay.remove(key)
+                assert_equal(set.remove(&key), true, reason="remove an existing colliding key")
+                _ := replay.remove(&key)
             else:
                 remaining.push(key)
         model = remaining

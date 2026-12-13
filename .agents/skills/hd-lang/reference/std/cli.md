@@ -108,7 +108,7 @@ pub struct Parsed:
 ### `Parsed.command`
 
 ```hd
-pub fn command(self) -> (string, Parsed)?
+pub fn command(&self) -> (string, Parsed)?
 ```
 
 The selected command and a copy of its parsed arguments, when present.
@@ -117,7 +117,7 @@ The selected command and a copy of its parsed arguments, when present.
 ### `Parsed.positionals`
 
 ```hd
-pub fn positionals(self) -> List[string]
+pub fn positionals(&self) -> List[string]
 ```
 
 A copy of every positional in input order, including extra positionals.
@@ -126,27 +126,27 @@ A copy of every positional in input order, including extra positionals.
 ### `Parsed.flag`
 
 ```hd
-pub fn flag(self, name: string) -> bool
+pub fn flag(&self, name: string) -> bool
 ```
 
 True when the flag `name` was present.
-See [std-cli.parsed.flag-presence](spec/std/cli.md#r-std-cli.parsed.flag-presence).
+See [std-cli.parsed.flag-borrowed](spec/std/cli.md#r-std-cli.parsed.flag-borrowed).
 
 <a id="Parsed.value"></a>
 ### `Parsed.value`
 
 ```hd
-pub fn value(self, name: string) -> string?
+pub fn value(&self, name: string) -> string?
 ```
 
 The value of the option `name`, in `.Some`, or `.None` when it was absent.
-See [std-cli.parsed.named-value](spec/std/cli.md#r-std-cli.parsed.named-value).
+See [std-cli.parsed.named-value-borrowed](spec/std/cli.md#r-std-cli.parsed.named-value-borrowed).
 
 <a id="Parsed.values"></a>
 ### `Parsed.values`
 
 ```hd
-pub fn values(self, name: string) -> List[string]
+pub fn values(&self, name: string) -> List[string]
 ```
 
 A copy of every value of the named option or positional, in argument order.
@@ -155,11 +155,11 @@ A copy of every value of the named option or positional, in argument order.
 ### `Parsed.value_as`
 
 ```hd
-pub fn value_as[T < Parse[Error = E], E < Display](self, name: string) -> Result[T?, CliError]
+pub fn value_as[T < Parse[Error = E], E < Display](&self, name: string) -> Result[T?, CliError]
 ```
 
 The value of the option `name` read as a `T`: `.None` when absent, an error naming the option when unreadable.
-See [std-cli.parsed.value-as](spec/std/cli.md#r-std-cli.parsed.value-as).
+See [std-cli.parsed.value-as-borrowed](spec/std/cli.md#r-std-cli.parsed.value-as-borrowed).
 
 <a id="CliError"></a>
 ## `CliError`

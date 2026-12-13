@@ -63,7 +63,7 @@ fn phrase_len(s: HttpStatus) -> usize:
 >   %25 = LoanClose %15 : ()
 >   %26 = Drop [$1] : ()
 >   %27 = Block %21 : usize
->   summary kept [] writes
+>   summary kept []
 
 fn phrase_of(s: HttpStatus) -> string:
     s.phrase

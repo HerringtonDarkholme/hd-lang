@@ -1,7 +1,7 @@
 # @dump: own
 # @build: std
 # A List has one owner. Its push passes the receiver to ordinary hd
-# code and never emits List's `IsUnique` copy-on-write operation.
+# code, with no copy-on-write test before it.
 
 struct Ticket:
     label: string

@@ -12,10 +12,10 @@ fn source_record(value: u32) -> Record:
 fn read(value: &u32) -> u32:
     replacement := source_record(99)
     actual := *value
-    if replacement.items["key"] != 99:
+    if replacement.items[&"key"] != 99:
         panic("replacement changed")
     actual
 
 fn probe() -> u32:
     # subject
-    read(&source_record(59).items["key"])
+    read(&source_record(59).items[&"key"])

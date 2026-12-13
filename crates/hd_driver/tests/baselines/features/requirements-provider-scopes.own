@@ -31,7 +31,7 @@ fn read_tag() -> usize $ Tag:
     $.use(Tag).name().len()
 > app/main/read_tag
 >   local $0 $ref: string [read assigned mutated]
->   %0 = ProviderGet #0 : Tag
+>   %0 = ProviderGet Tag : Tag
 >   %1 = Coerce %0 [ProviderAsRef -] : &dyn Tag
 >   %2 = Read borrow [*%1] : Tag
 >   %3 = Drop [%1] : ()
@@ -76,7 +76,7 @@ fn by_value(s: string) -> usize:
 >   %36 = Drop [%17] : ()
 >   %37 = Block %35 : usize
         read_tag()
->   %19 = ProviderGet #41 : Tag
+>   %19 = ProviderGet Tag : Tag
 >   %20 = Coerce %19 [ProviderAsRef -] : &dyn Tag
 >   %21 = Read borrow [*%20] : Tag
 >   %22 = Drop [%20] : ()
@@ -132,7 +132,7 @@ fn nested(a: string, b: string) -> usize:
 >   %76 = Drop [%18] : ()
 >   %77 = Block %75 : usize
         outer := read_tag()
->   %20 = ProviderGet #182 : Tag
+>   %20 = ProviderGet Tag : Tag
 >   %21 = Coerce %20 [ProviderAsRef -] : &dyn Tag
 >   %22 = Read borrow [*%21] : Tag
 >   %23 = Drop [%21] : ()
@@ -172,7 +172,7 @@ fn nested(a: string, b: string) -> usize:
 >   %73 = Drop [%52] : ()
             outer + read_tag()
 >   %54 = Read copy [$2] : usize
->   %55 = ProviderGet #87 : Tag
+>   %55 = ProviderGet Tag : Tag
 >   %56 = Coerce %55 [ProviderAsRef -] : &dyn Tag
 >   %57 = Read borrow [*%56] : Tag
 >   %58 = Drop [%56] : ()
@@ -239,7 +239,7 @@ fn lexical(s: string) -> usize:
 >   %46 = Drop [%17] : ()
 >   %47 = Block %45 : usize
         tag := $.use(Tag)
->   %19 = ProviderGet #16 : Tag
+>   %19 = ProviderGet Tag : Tag
 >   %20 = Coerce %19 [ProviderAsRef -] : &dyn Tag
 >   %21 = Store [$1] %20 : ()
 >   %44 = Block %42 : usize
@@ -306,7 +306,7 @@ fn unrelated_provider(s: string) -> usize:
 >   %46 = With [Tag %16] %45 : usize
 >   %47 = Drop [%16] : ()
         read_tag() + f()
->   %18 = ProviderGet #91 : Tag
+>   %18 = ProviderGet Tag : Tag
 >   %19 = Coerce %18 [ProviderAsRef -] : &dyn Tag
 >   %20 = Read borrow [*%19] : Tag
 >   %21 = Drop [%19] : ()

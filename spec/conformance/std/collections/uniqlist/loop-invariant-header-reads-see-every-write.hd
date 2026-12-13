@@ -55,8 +55,8 @@ fn counted() -> usize:
 fn find_all(m: &Map[u32, u32], keys: &List[u32]) -> u32:
     let hits: u32 = 0
     for i in 0..keys.len():
-        if m.contains_key(keys[i]):
-            hits += m[keys[i]]
+        if m.contains_key(&keys[i]):
+            hits += m[&keys[i]]
     hits
 
 pub fn main() -> void $ Console:

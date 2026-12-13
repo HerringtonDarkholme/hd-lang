@@ -128,43 +128,44 @@ fn list_write(xs: &mut List[string], i: usize, s: string) -> void:
 >   summary kept [$2] writes
 
 fn map_read(m: Map[string, string], k: string) -> usize:
+    match m.get(&k):
 > app/main/map_read
 >   local $0 m: Map[string, string] [param read captured]
->   local $1 k: string [param read]
->   local $2 v: string [read assigned]
->   %0 = Retain %29 Entry local $1 #0 : ()
-    match m.get(k):
->   %1 = Box #0 #0 : ()
+>   local $1 k: string [param read captured]
+>   local $2 v: &string [read assigned]
+>   %0 = Box #0 #0 : ()
+>   %1 = Box #1 #0 : ()
 >   %2 = Ref local frame [$0] : &Map[string, string]
->   %3 = Read move [$1] : string
->   %4 = Intrinsic Empty [] : ()
->   %5 = Call std/collections.map/impl[K < Copy & Eq & Hash, V < Clone] Map[K, V].get[string, string] (%2, %3) : string?
+>   %3 = Ref local frame [$1] : &string
+>   %4 = Call std/collections.map/impl[K < Eq & Hash, V] Map[K, V] #3.get[string, string] (%2, %3) : &string?
+>   %5 = LoanEnd [%3] : ()
 >   %6 = LoanEnd [%2] : ()
->   %21 = Block - : never
->   %22 = Match %5 [%21 %12 %13] : usize
->   %23 = Drop [%5] : ()
->   %24 = Intrinsic ParamOwned [0:i32] : bool
->   %25 = Drop [$0] : ()
->   %26 = Block - : ()
->   %27 = If %24 [%26 -] : ()
->   %28 = Release %29 Exit local $0 #2 : ()
->   %29 = Block %22 : usize
+>   %18 = Block - : never
+>   %19 = Match %4 [%18 %9 %10] : usize
+>   %20 = Drop [%4] : ()
+>   %21 = Intrinsic ParamOwned [0:i32] : bool
+>   %22 = Drop [$0] : ()
+>   %23 = Block - : ()
+>   %24 = If %21 [%23 -] : ()
+>   %25 = Release %31 Exit local $0 #2 : ()
+>   %26 = Intrinsic ParamOwned [1:i32] : bool
+>   %27 = Drop [$1] : ()
+>   %28 = Block - : ()
+>   %29 = If %26 [%28 -] : ()
+>   %30 = Release %31 Exit local $1 #2 : ()
+>   %31 = Block %19 : usize
         .Some(v) => v.len()
->   %7 = Read borrow [$2] : string
->   %8 = Call std/core/bytes_len[] (%7) : usize
->   %9 = Break L0 %8 : never
->   %10 = Block - : usize
->   %11 = Scope %10 [] : usize
->   %12 = Block %11 : usize
->   %14 = Read borrow [%5 as #1 .0] : string
->   %15 = Store [$2] %14 : ()
->   %17 = Block - : never
->   %20 = SwitchTag %5 [#1 %17 %19] : never
+>   %7 = Read borrow [$2] : &string
+>   %8 = Call std/text/impl string.len[] (%7) : usize
+>   %9 = Block %8 : usize
+>   %11 = Read borrow [%4 as #1 .0] : &string
+>   %12 = Store [$2] %11 : ()
+>   %14 = Block - : never
+>   %17 = SwitchTag %4 [#1 %14 %16] : never
         .None => 0
->   %13 = Block 0:usize : usize
->   exit sub 0 drops [$1]
->   storage sub 0: $0 slot
->   summary kept [$0 $1]
+>   %10 = Block 0:usize : usize
+>   storage sub 0: $0 slot, $1 slot
+>   summary kept [$0] borrows [$1]
 
 fn map_write(m: &mut Map[string, string], k: string, v: string) -> void:
 > app/main/map_write

@@ -56,7 +56,7 @@ fn global() -> void:
 
 fn by_key(cells: &Map[string, *mut Cell]) -> void:
     for _ in 0..2:
-        cells["a"].update()
+        cells[&"a"].update()
 
 fn by_field(h: &Holder) -> void:
     for _ in 0..2:
@@ -88,4 +88,4 @@ pub fn main() -> void $ Console:
     by_key(&m)
     h := Holder { cell: box(Cell {}), pair: (box(Cell {}), 0) }
     by_field(&h)
-    println("map ${m["a"].alive} field ${h.cell.alive} tuple ${h.pair._0.alive}")
+    println("map ${m[&"a"].alive} field ${h.cell.alive} tuple ${h.pair._0.alive}")

@@ -1,0 +1,40 @@
+# @dump: own wat stdout
+# @build: release
+# expected: a changed parameter cell's `Box` stands at the root's start,
+# before the first statement's change (invariant 23, #2200). `escaping`'s
+# reader outlives the call, so its `items` keeps the cell; the others'
+# readers are inlined and leave no cell (#3018). Each reader sees the
+# later change: 2 four times.
+use std.meta.inline
+
+@inline(.Never)
+fn list_size(mut items: List[usize]) -> usize:
+    read := fn() -> usize: items.len()
+    items.push(91)
+    read()
+
+@inline(.Never)
+fn map_size(mut items: Map[string, usize]) -> usize:
+    read := fn() -> usize: items.len()
+    items["next"] = 91
+    read()
+
+@inline(.Never)
+# subject
+fn escaping(mut items: List[usize]) -> fn() -> usize:
+    read := fn() -> usize: items.len()
+    items.push(91)
+    read
+
+@inline(.Never)
+fn local_size() -> usize:
+    let mut items = [3]
+    read := fn() -> usize: items.len()
+    items.push(91)
+    read()
+
+pub fn main() -> void $ Console:
+    println(list_size([3]))
+    println(map_size({ "first": 3 }))
+    println(escaping([3])())
+    println(local_size())

@@ -1,6 +1,7 @@
 # @dump: wat
 # @build: v8 release
-# expected: a call reaching xs keeps per-access uniqueness and buffer/length loads.
+# expected: a call reaching `xs` in the loop keeps the per-access buffer
+# and length loads, since the call may push.
 fn grow(xs: &mut List[usize]) -> void:
     xs.push(99)
 

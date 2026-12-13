@@ -1269,11 +1269,11 @@ fn shrink_duplicates(s: *mut Shrinker, ok: bool) -> List[i64]?:
         for at in 0..b.len():
             if integer(s, at):
                 key := (s.best.kinds[at] << 56) ^ b[at]
-                if !groups.contains_key(key):
+                if !groups.contains_key(&key):
                     firsts.push(key)
                 groups.get_or_insert(key, []).push(i64(at))
         for key in firsts:
-            members := groups.remove(key).expect("group recorded above")
+            members := groups.remove(&key).expect("group recorded above")
             if members.len() > 1:
                 s.w.list.push(i64(members.len()))
                 s.w.list.extend(members)
@@ -1543,7 +1543,7 @@ fn digest(keys: &List[i64]) -> u64:
 
 # Keeps a run in the cache, unless only a reused run would replace a fresh one.
 fn note(cache: &mut Map[u64, Run], key: u64, r: Run) -> void:
-    match cache.get(key):
+    match cache.get(&key):
         .Some(old) =>
             if !old.reused && r.reused:
                 return
@@ -1556,9 +1556,9 @@ fn note(cache: &mut Map[u64, Run], key: u64, r: Run) -> void:
 # runs before it, so the candidate runs again, after a failure, fresh.
 fn cached(s: *mut Shrinker) -> Run?:
     key := digest(&s.candidate)
-    let found: Run? = match s.asked.get(key):
+    let found: Run? = match s.asked.get(&key).copied():
         .Some(r) => .Some(r)
-        .None => s.traces.get(key)
+        .None => s.traces.get(&key).copied()
     match found:
         .Some(r) =>
             if r.reused && (s.strict || r.outcome != 0): .None else: .Some(r)

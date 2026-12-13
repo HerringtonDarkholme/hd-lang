@@ -33,7 +33,7 @@ fn named_value(s: string) -> usize:
     apply(width, s)
 > app/main/named_value
 >   local $0 s: string [param read]
->   %0 = ItemRef #0 [..] : fn(string) -> usize
+>   %0 = ItemRef app/main/width [] : fn(string) -> usize
 >   %1 = Read [$0] : string
 >   %2 = Call app/main/apply[] (%0, %1) : usize
 >   %3 = Block %2 : usize
@@ -60,7 +60,7 @@ fn generic_value(s: string) -> string:
 > app/main/generic_value
 >   local $0 s: string [param read]
 >   %0 = Read [$0] : string
->   %1 = ItemRef #0 [..] : fn(string) -> string
+>   %1 = ItemRef app/main/ident [string] : fn(string) -> string
 >   %2 = Call app/main/map_one[string, string] (%0, %1) : string
 >   %3 = Block %2 : string
 
@@ -80,5 +80,5 @@ fn variant_value(s: string) -> Event:
 fn spelled() -> Fn[(string,), usize, $()]:
     width
 > app/main/spelled
->   %0 = ItemRef #0 [..] : fn(string) -> usize
+>   %0 = ItemRef app/main/width [] : fn(string) -> usize
 >   %1 = Block %0 : fn(string) -> usize

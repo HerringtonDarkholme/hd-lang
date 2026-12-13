@@ -9,6 +9,6 @@ impl !Copy for Parcel
 fn change_while_lent() -> string:
     let mut parcels = Map::[string, Parcel].new()
     _ := parcels.insert("tea", Parcel { label: "green" })
-    held := parcels.get_ref("tea").expect("tea exists")
+    held := parcels.get_ref(&"tea").expect("tea exists")
     _ := parcels.insert("cake", Parcel { label: "sponge" }) # diagnostic: conflicting-access
     held.label

@@ -1,3 +1,4 @@
+# expected: ScriptedProcess lookups borrow a program-name key without heap-boxing that nonescaping key (#3069)
 # @dump: wat
 # @build: v8 release | wasmtime release
 # @helper: std/process/impl Process for ScriptedProcess.status

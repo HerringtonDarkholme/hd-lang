@@ -207,7 +207,7 @@ impl Archive:
         check_overlap(&mut entries, start)?
         let mut index: Map[string, usize] = {}
         for position in 0..entries.len():
-            if !index.contains_key(entries[position].name):
+            if !index.contains_key(&entries[position].name):
                 index[entries[position].name] = position
         .Ok(Archive { source, file: .None, entries, index })
 
@@ -233,7 +233,7 @@ impl Archive:
     ## The first entry named `name`, or `.None`.
     ## See [std-archive.zip.by-name](../../../spec/std/archive.md#r-std-archive.zip.by-name).
     pub fn by_name(&self, name: string) -> Entry?:
-        match self.index.get(name):
+        match self.index.get(&name).copied():
             .Some(position) => .Some(self.entries[position])
             .None => .None
 

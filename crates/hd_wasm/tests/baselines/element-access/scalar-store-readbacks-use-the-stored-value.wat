@@ -7,7 +7,7 @@
   (import "fixture" "heap" (memory $heap 1))
   (import "fixture" "table0" (table $table0 2 funcref))
   (func $signed (param $values i32) (param $i i32) (param $value i32) (result i32)
-    ;; 6 |     values[i] = value
+    ;; 8 |     values[i] = value
     local.get $i
     local.get $values
     i32.load $heap offset=8
@@ -27,14 +27,14 @@
     i32.add
     local.get $value
     i32.store8 $heap
-    ;; 7 |     i32(values[i])
+    ;; 9 |     i32(values[i])
     local.get $values
     local.get $i
     call $"impl[T, I < Unsigned] Index[I] for List[T].index[bool, usize]"
     i32.load8_s $heap
   )
   (func $unsigned (param $values i32) (param $i i32) (param $value i32) (result i32)
-    ;; 10 |     values[i] = value
+    ;; 12 |     values[i] = value
     local.get $i
     local.get $values
     i32.load $heap offset=8
@@ -56,14 +56,14 @@
     i32.add
     local.get $value
     i32.store16 $heap
-    ;; 11 |     u32(values[i])
+    ;; 13 |     u32(values[i])
     local.get $values
     local.get $i
     call $"impl[T, I < Unsigned] Index[I] for List[T].index[u16, usize]"
     i32.load16_u $heap
   )
   (func $floating (param $values i32) (param $i i32) (param $value f64) (result f64)
-    ;; 14 |     values[i] = value
+    ;; 16 |     values[i] = value
     local.get $i
     local.get $values
     i32.load $heap offset=8
@@ -85,14 +85,14 @@
     i32.add
     local.get $value
     f64.store $heap
-    ;; 15 |     values[i]
+    ;; 17 |     values[i]
     local.get $values
     local.get $i
     call $"impl[T, I < Unsigned] Index[I] for List[T].index[f64, usize]"
     f64.load $heap
   )
   (func $booleans (param $values i32) (param $i i32) (param $value i32) (result i32)
-    ;; 18 |     values[i] = value
+    ;; 20 |     values[i] = value
     local.get $i
     local.get $values
     i32.load $heap offset=8
@@ -112,7 +112,7 @@
     i32.add
     local.get $value
     i32.store8 $heap
-    ;; 19 |     values[i]
+    ;; 21 |     values[i]
     local.get $values
     local.get $i
     call $"impl[T, I < Unsigned] Index[I] for List[T].index[bool, usize]"
@@ -127,7 +127,7 @@
   (import "fixture" "heap" (memory $heap 1))
   (import "fixture" "table0" (table $table0 2 funcref))
   (func $signed (param $values i32) (param $i i32) (param $value i32) (result i32)
-    ;; 6 |     values[i] = value
+    ;; 8 |     values[i] = value
     local.get $i
     local.get $values
     i32.load $heap offset=8
@@ -147,14 +147,14 @@
     i32.add
     local.get $value
     i32.store8 $heap
-    ;; 7 |     i32(values[i])
+    ;; 9 |     i32(values[i])
     local.get $values
     local.get $i
     call $"impl[T, I < Unsigned] Index[I] for List[T].index[bool, usize]"
     i32.load8_s $heap
   )
   (func $unsigned (param $values i32) (param $i i32) (param $value i32) (result i32)
-    ;; 10 |     values[i] = value
+    ;; 12 |     values[i] = value
     local.get $i
     local.get $values
     i32.load $heap offset=8
@@ -176,14 +176,14 @@
     i32.add
     local.get $value
     i32.store16 $heap
-    ;; 11 |     u32(values[i])
+    ;; 13 |     u32(values[i])
     local.get $values
     local.get $i
     call $"impl[T, I < Unsigned] Index[I] for List[T].index[u16, usize]"
     i32.load16_u $heap
   )
   (func $floating (param $values i32) (param $i i32) (param $value f64) (result f64)
-    ;; 14 |     values[i] = value
+    ;; 16 |     values[i] = value
     local.get $i
     local.get $values
     i32.load $heap offset=8
@@ -205,14 +205,14 @@
     i32.add
     local.get $value
     f64.store $heap
-    ;; 15 |     values[i]
+    ;; 17 |     values[i]
     local.get $values
     local.get $i
     call $"impl[T, I < Unsigned] Index[I] for List[T].index[f64, usize]"
     f64.load $heap
   )
   (func $booleans (param $values i32) (param $i i32) (param $value i32) (result i32)
-    ;; 18 |     values[i] = value
+    ;; 20 |     values[i] = value
     local.get $i
     local.get $values
     i32.load $heap offset=8
@@ -232,7 +232,7 @@
     i32.add
     local.get $value
     i32.store8 $heap
-    ;; 19 |     values[i]
+    ;; 21 |     values[i]
     local.get $values
     local.get $i
     call $"impl[T, I < Unsigned] Index[I] for List[T].index[bool, usize]"

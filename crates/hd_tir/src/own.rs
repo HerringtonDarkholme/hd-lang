@@ -289,17 +289,11 @@ pub trait OwnCx {
         self.returned_loan(callee)
     }
     /// Whether this compiler-known call only reads storage: no allocation,
-    /// COW reuse, callbacks or writes. Unknown source calls are conservative.
+    /// callbacks or writes. Unknown source calls are conservative.
     fn call_reads_storage_only(&self, _callee: &Callee) -> bool {
         false
     }
 
-    /// Whether this callee only changes the list its first argument
-    /// refers to in place and shares its buffer with nothing, copying a
-    /// shared one it gives room: std's `list_room`, a reserve or shrink.
-    fn keeps_unique(&self, _callee: &Callee) -> bool {
-        false
-    }
     /// Whether a value of `ty` holds a counted leaf. The passes run over
     /// instances, whose types are concrete, and over a generic item's own
     /// body past the instance limit, where a type parameter's value counts.
@@ -1970,13 +1964,13 @@ impl<'a> WriteEffects<'a> {
 
     /// Whether the body may write memory its caller can reach
     /// ([`Summary::writes`]): a store or move of a place that is not its
-    /// own, a `&mut` reference of one, a call `cx` says may write, or a call it cannot name (a function
-    /// value, a trait value, the host, a provider, a default, a suspension).
-    /// A place is its own when it is rooted at a local or a fresh value (a
-    /// copy included), through the reads that name their place or an exact
-    /// local-reference alias. Unknown references, further dereferences and
-    /// pointer roots remain conservative; its caller reaches neither private
-    /// storage nor a buffer made unique first.
+    /// own, a `&mut` reference of one, a call `cx` says may write, or a call
+    /// it cannot name (a function value, a trait value, the host, a
+    /// provider, a default, a suspension). A shared reference writes
+    /// nothing. A place is its own when it is rooted at a local or a fresh
+    /// value (a copy included), through the reads that name their place or
+    /// an exact local-reference alias. Unknown references, further
+    /// dereferences and pointer roots remain conservative.
     #[must_use]
     pub fn writes(&self, cx: &dyn OwnCx) -> bool {
         self.equation(cx)
@@ -2011,50 +2005,14 @@ impl<'a> WriteEffects<'a> {
             direct: Writes::default(),
             calls: Vec::new(),
         };
-        // A borrowed result may expose the descriptor after the call. A
-        // possible finalizer may change aliased state while locals die.
-        // cost: one local census alongside the existing instruction walk.
-        if self.suspends
-            || b.sub_root
-                .first()
-                .is_some_and(|&root| cx.holds_local_ref(b.ty[root as usize]))
-            || b.local_ty.iter().any(|&ty| {
-                flow::charge(1);
-                cx.holds_drop(ty) != Tri::No
-            })
-        {
-            out.direct.shapes = u64::MAX;
-        }
         for (i, &consumer) in lending.iter().enumerate() {
             if active.get(i) == Some(&false) || read_only_calls.get(i) == Some(&true) {
                 continue;
             }
             flow::charge(1);
             let [a, _] = b.data[i];
-            if cx.holds_drop(b.ty[i]) != Tri::No
-                || (b.tags[i] == Tag::Return
-                    && b.value_ty(a).is_some_and(|ty| cx.holds_local_ref(ty)))
-            {
-                out.direct.shapes = u64::MAX;
-            }
             if b.tags[i] == Tag::CallValue {
-                // Like rustc's &mut noalias / LLVM argument memory effects:
-                // ref.excl.place and ref.excl.alias.conflict prevent an
-                // unrelated alias from changing a live exclusive loan on
-                // normal return. Only received local loans expose shapes.
-                // Erased fn values cannot capture one (ref.local.escape.fn-capture).
-                // Cost: one visit per operand, including arguments past bit 63.
-                let mut writes = Writes {
-                    shapes: 0,
-                    ..Writes::EXTERNAL
-                };
-                for &value in std::iter::once(&a).chain(b.call_args(i)) {
-                    flow::charge(1);
-                    if b.value_ty(value).is_none_or(|ty| cx.holds_local_ref(ty)) {
-                        writes.shapes |= self.places.reference_source(value).writes().shapes;
-                    }
-                }
-                out.direct.join(writes);
+                out.direct.join(Writes::EXTERNAL);
                 continue;
             }
             if b.tags[i] == Tag::Call {
@@ -2073,14 +2031,10 @@ impl<'a> WriteEffects<'a> {
                                 transfer: Transfer::Arguments(arguments),
                             });
                         }
-                        CallMemory::Allocate | CallMemory::Derive(_) | CallMemory::Load(_) => {}
-                        CallMemory::Address(k) => {
-                            // A raw address can escape the checked loan graph.
-                            out.direct.shapes |=
-                                b.call_args(i).get(k as usize).map_or(u64::MAX, |&value| {
-                                    self.places.reference_source(value).writes().shapes
-                                });
-                        }
+                        CallMemory::Allocate
+                        | CallMemory::Derive(_)
+                        | CallMemory::Load(_)
+                        | CallMemory::Address(_) => {}
                         CallMemory::Write(k) => {
                             let address = origins.call_args(i).get(k as usize).copied();
                             if !address.is_some_and(|value| origins.fresh_before(value, i)) {
@@ -2114,13 +2068,6 @@ impl<'a> WriteEffects<'a> {
                 }
                 _ => Writes::EXTERNAL,
             };
-            if matches!(b.tags[i], Tag::FlagSet | Tag::FlagClear | Tag::Ref)
-                || (matches!(b.tags[i], Tag::Store | Tag::Read)
-                    && !matches!(b.view(a).root, Root::Ptr(_))
-                    && self.places.get(b, a).1)
-            {
-                writes = writes.elements();
-            }
             // Releasing the previous counted/Drop-bearing value can run
             // external destruction even when its slot is private. Its
             // replacement has the destination's checked type.
@@ -2184,22 +2131,6 @@ pub fn writes_in(
     WriteEffects::new(b).in_range(range, may_write)
 }
 
-/// [`writes_in`] for a body the ownership passes have run on, where a
-/// shared `Ref` writes nothing.
-#[must_use]
-pub fn owned_writes_in(
-    b: &Body,
-    range: std::ops::Range<usize>,
-    may_write: &dyn Fn(&Callee) -> bool,
-) -> bool {
-    let effects = WriteEffects::new(b);
-    range.into_iter().any(|i| {
-        flow::charge(1);
-        !(b.tags[i] == Tag::Ref && b.data[i][1] & crate::ir::ref_word::MUT == 0)
-            && write_at(&effects, i, may_write, None)
-    })
-}
-
 fn write_at(
     effects: &WriteEffects<'_>,
     i: usize,
@@ -2212,7 +2143,7 @@ fn write_at(
 
     match b.tags[i] {
         Tag::Store | Tag::FlagSet | Tag::FlagClear => {
-            !place(a).0
+            !place(a)
                 && !origins
                     .as_mut()
                     .is_some_and(|origins| origins.owns_pointer_place(a, i))
@@ -2223,13 +2154,15 @@ fn write_at(
         Tag::Read => {
             (w == ReadMode::Move as u32
                 || (w == ReadMode::Use as u32 && matches!(b.view(a).root, Root::Ptr(_))))
-                && !place(a).0
+                && !place(a)
                 && !origins
                     .as_mut()
                     .is_some_and(|origins| origins.owns_pointer_place(a, i))
         }
+        // A shared loan only computes an address.
         Tag::Ref => {
-            matches!(place(a), (false, elem) if elem || w & crate::ir::ref_word::MUT != 0)
+            w & crate::ir::ref_word::MUT != 0
+                && !place(a)
                 && !origins
                     .as_mut()
                     .is_some_and(|origins| origins.owns_pointer_place(a, i))
@@ -2584,9 +2517,9 @@ pub(crate) mod tests {
         Ok(())
     }
 
-    struct Shapes;
+    struct LocalRefs;
     crate::own_cx!(
-        Shapes,
+        LocalRefs,
         [
             temporary_owner_name,
             counted,
@@ -2615,117 +2548,7 @@ pub(crate) mod tests {
     );
 
     #[test]
-    fn dynamic_calls_invalidate_only_received_shapes() -> Result<(), String> {
-        use super::memory_effects::Writes;
-        for case in ["unrelated", "whole", "aggregate", "wide", "await"] {
-            let n = NodeIdx::from_raw(1);
-            let mut b = TirBuilder::new(DefId::from_raw(4), BodyKind::Fn);
-            let block = b.open_block();
-            let xs = b.local(LOCAL_REF, Symbol::NONE, local_flags::PARAM, n);
-            let function = b.const_value(Ty::I32, 0);
-            let mut args = Vec::new();
-            if matches!(case, "whole" | "wide") {
-                if case == "wide" {
-                    args.resize(70, function);
-                }
-                args.push(b.get(xs, LOCAL_REF, n));
-            } else if case == "aggregate" {
-                // An opaque value carrying a loan supplies no exact origin.
-                args.push(call(&mut b, 8, &[], LOCAL_REF));
-            }
-            let record = b.call_args_record(&args, Providers::None);
-            let tag = if case == "await" {
-                Tag::AwaitValue
-            } else {
-                Tag::CallValue
-            };
-            b.emit(tag, function.0, record, Ty::VOID, n);
-            let root = b.close_block(block, None, Ty::VOID, n);
-            let body = b.finish(root, &[]).map_err(|e| format!("{case}: {e:?}"))?;
-            let effects = super::WriteEffects::new(&body)
-                .equation(&Shapes)
-                .evaluate(|_| Writes::default());
-            assert!(effects.external, "memory effects stay unknown: {case}");
-            let expected = match case {
-                "unrelated" => 0,
-                "whole" | "wide" => 1,
-                _ => u64::MAX,
-            };
-            assert_eq!(effects.shapes, expected, "{case}: {effects:?}");
-        }
-        Ok(())
-    }
-
-    #[test]
-    fn shape_equations_keep_replacements_aliases_and_escapes_conservative() -> Result<(), String> {
-        use crate::ir::{Place, PlaceRoot, Proj};
-        for case in [
-            "replace",
-            "alias",
-            "address",
-            "returned",
-            "implicit",
-            "callback",
-            "finalizer",
-        ] {
-            let n = NodeIdx::from_raw(1);
-            let mut b = TirBuilder::new(DefId::from_raw(4), BodyKind::Fn);
-            let block = b.open_block();
-            let parameter = b.local(LOCAL_REF, Symbol::NONE, local_flags::PARAM, n);
-            let mut tail = None;
-            let mut result = Ty::VOID;
-            match case {
-                "replace" | "alias" => {
-                    let mut proj = vec![Proj::Deref];
-                    if case == "alias" {
-                        proj.push(Proj::Deref);
-                    }
-                    let place = b.place(&Place {
-                        root: PlaceRoot::Local(parameter),
-                        proj,
-                    });
-                    let value = b.const_value(Ty::I32, 0);
-                    b.emit(Tag::Store, place, value.0, Ty::VOID, n);
-                }
-                "address" => {
-                    let value = b.get(parameter, LOCAL_REF, n);
-                    call(&mut b, 20, &[value], Ty::I32);
-                }
-                "returned" => {
-                    let value = b.get(parameter, LOCAL_REF, n);
-                    b.emit(Tag::Return, value.0, NONE, Ty::NEVER, n);
-                    result = Ty::NEVER;
-                }
-                "implicit" => {
-                    tail = Some(b.get(parameter, LOCAL_REF, n));
-                    result = LOCAL_REF;
-                }
-                "callback" => {
-                    call(&mut b, 8, &[], Ty::VOID);
-                }
-                "finalizer" => {
-                    b.local(HOOKED, Symbol::NONE, local_flags::PARAM, n);
-                }
-                _ => return Err(format!("unknown shape test {case}")),
-            }
-            let root = b.close_block(block, tail, result, n);
-            let body = b.finish(root, &[]).map_err(|e| format!("{case}: {e:?}"))?;
-            let effects = super::WriteEffects::new(&body)
-                .equation(&Shapes)
-                .evaluate(|_| super::memory_effects::Writes::EXTERNAL);
-            assert!(!effects.keeps_shape(0), "{case}: {effects:?}");
-            if matches!(case, "address" | "replace") {
-                assert_eq!(effects.shapes, 1, "{case}: {effects:?}");
-            }
-            if matches!(case, "address" | "returned" | "implicit" | "finalizer") {
-                assert!(!effects.any(), "shape escape alone is not a write: {case}");
-            }
-        }
-        Ok(())
-    }
-
-    #[test]
-    fn shape_equations_count_linear_body_and_alias_work() -> Result<(), String> {
+    fn write_equations_count_linear_body_and_alias_work() -> Result<(), String> {
         use super::memory_effects::Writes;
         use crate::ir::{Place, PlaceRoot, Proj};
         let run = |width: usize, depth: usize| -> Result<usize, String> {
@@ -2750,7 +2573,7 @@ pub(crate) mod tests {
             let root = b.close_block(block, None, Ty::VOID, n);
             let body = b.finish(root, &[]).map_err(|e| format!("{e:?}"))?;
             let (equation, work) =
-                super::flow::work::measure(|| super::WriteEffects::new(&body).equation(&Shapes));
+                super::flow::work::measure(|| super::WriteEffects::new(&body).equation(&LocalRefs));
             assert_eq!(equation.direct, Writes::parameter(0));
             assert!(work <= 40 * body.len(), "{width}x{depth}: {work}");
             Ok(work)

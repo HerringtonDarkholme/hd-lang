@@ -29,7 +29,7 @@ fn calendar(
 
 fn key_roundtrip[K < Hash & Eq & Copy](key: K) -> void:
     let values: Map[K, u32] = { key: 7 }
-    assert_equal(values.get(key), .Some(7))
+    assert_equal(values.get(&key).copied(), .Some(7))
 
 tests:
     it("duration checked and saturating arithmetic cover zero and the maximum"):
@@ -112,7 +112,7 @@ tests:
         neighbour := calendar(2027)
         assert(malformed < neighbour)
         records := [utc, shifted, malformed, neighbour, calendar(-2147483648), calendar(2147483647)]
-        for left in records:
-            for right in records:
-                assert_equal(left.cmp(&right) == .Equal, left == right)
+        for left in &records:
+            for right in &records:
+                assert_equal(left.cmp(right) == .Equal, left == right)
                 assert_equal(left < right, right > left)

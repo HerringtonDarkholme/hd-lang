@@ -45,11 +45,11 @@ pub fn main() -> void $ Console:
                 fields[2],
                 amount,
             )
-    let mut keys = aggregates.keys().collect::[List[string]]()
+    let mut keys = aggregates.keys().map(fn(key): *key).collect::[List[string]]()
     keys.sort()
     report := StringBuilder::new()
     for key in keys:
-        stats := aggregates.get(key).expect("report key")
+        stats := aggregates.get(&key).expect("report key")
         report.push(
             "$key:${stats.count}:${stats.total}:${stats.errors}:${stats.letters}:${stats.last};",
         )

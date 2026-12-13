@@ -3,10 +3,8 @@
 # Feature: Element References, Call-Scoped Access
 # (spec/lang/13-values-and-references.md, #1364).
 # expected: `&mut out[best]` takes its checked element address without
-# an element count; `by_key` does the same for a map value.
-# Current cost: the inlined update drops the IsUnique repeat because
-# ElementChecks and hoist::repeats stop at the copied-body Scope. The
-# following score update repeats the uniqueness and bounds checks.
+# an element count; `by_key` does the same for a map value. Nothing is
+# counted.
 struct Player:
     name: string
     score: i32
@@ -23,5 +21,5 @@ fn rewarded(players: List[Player], best: usize, s: string) -> List[Player]:
 
 fn by_key(m: Map[string, Player], k: string) -> Map[string, Player]:
     let mut out = m
-    reward(&mut out[k], 10)
+    reward(&mut out[&k], 10)
     out

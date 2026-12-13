@@ -59,7 +59,7 @@ pub fn main() -> void $ Console:
         unique.push(*value)
     println("unique ${debug(unique.clone())}")
     let table: Map[string, i32] = { "first": +4, "second": +5 }
-    println("map keys ${debug(table.keys().collect::[List[string]]().sorted())}")
+    println("map keys ${debug(table.keys().map(fn(key): *key).collect::[List[string]]().sorted())}")
     println("map values ${debug(table.values().map(fn(v: &i32) -> i32: *v).collect::[List[i32]]().sorted())}")
     println("map entries ${debug(table.entries().sorted())}")
     let empty: List[i32] = []

@@ -4,12 +4,12 @@
 # The old path's checker copied only into `let` bindings, so there the
 # binding saw the push (stage 2 commit 13a).
 fn kept(mut m: Map[string, List[i64]]) -> usize:
-    let saved: List[i64]? = match m.get_ref("a"):
+    let saved: List[i64]? = match m.get_ref(&"a"):
         .Some(found) => .Some(found.clone())
         .None => .None
     # subject
     match saved:
         .Some(xs) =>
-            m["a"].push(3)
+            m[&"a"].push(3)
             xs.len()
         .None => 0

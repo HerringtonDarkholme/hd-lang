@@ -28,7 +28,7 @@ fn field(h: &mut Holder) -> void:
     c.name = "later"
 
 fn map_value(m: &mut Map[string, Big]) -> void:
-    let mut c = m["k"].clone()
+    let mut c = m[&"k"].clone()
     c.n += 1
     m["k"] = c.clone()
     c.items.clear()
@@ -42,7 +42,7 @@ pub fn main() -> void $ Console:
     m["k"] = Big { a: 0, name: "", n: 1, items: ["x"] }
     map_value(&mut m)
     x := &xs[0]
-    k := &m["k"]
+    k := &m[&"k"]
     println(
         "${x.a} ${x.name} ${x.n} ${x.items.len()} | ${c.a} ${c.name} ${c.n} ${c.items.len()} | ${h.big.a} ${h.big.name} ${k.n} ${k.items.len()}",
     )

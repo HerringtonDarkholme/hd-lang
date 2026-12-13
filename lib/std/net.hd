@@ -520,9 +520,9 @@ impl ScriptedNet:
     fn take_connection(&mut self, host: string, port: u16) -> Result[*mut dyn TcpStream, NetError]:
         address := "${host}:${port}"
         self.calls.push(address)
-        if !self.connections.contains_key(address):
+        if !self.connections.contains_key(&address):
             return .Err(.Refused(address))
-        match self.connections[address].pop_front():
+        match self.connections[&address].pop_front():
             .Some(.Stream(stream)) => .Ok(stream)
             .Some(.Failure(error)) => .Err(error)
             .None => .Err(.Refused(address))
@@ -533,7 +533,7 @@ impl ScriptedNet:
 impl Net for ScriptedNet:
     fn lookup!(&mut self, host: string) -> Result[List[string], NetError]:
         self.calls.push(host)
-        match self.hosts.get_ref(host):
+        match self.hosts.get_ref(&host):
             .Some(addresses) => .Ok(addresses.clone())
             .None => .Err(.Dns(host))
 
@@ -543,18 +543,18 @@ impl Net for ScriptedNet:
     fn listen!(&mut self, host: string, port: u16) -> Result[*mut dyn TcpListener, NetError]:
         address := "${host}:${port}"
         self.calls.push(address)
-        if !self.listeners.contains_key(address):
+        if !self.listeners.contains_key(&address):
             return .Err(.Refused(address))
-        match self.listeners[address].pop_front():
+        match self.listeners[&address].pop_front():
             .Some(handle) => .Ok(handle)
             .None => .Err(.Refused(address))
 
     fn bind_udp!(&mut self, host: string, port: u16) -> Result[*mut dyn UdpSocket, NetError]:
         address := "${host}:${port}"
         self.calls.push(address)
-        if !self.sockets.contains_key(address):
+        if !self.sockets.contains_key(&address):
             return .Err(.Refused(address))
-        match self.sockets[address].pop_front():
+        match self.sockets[&address].pop_front():
             .Some(handle) => .Ok(handle)
             .None => .Err(.Refused(address))
 

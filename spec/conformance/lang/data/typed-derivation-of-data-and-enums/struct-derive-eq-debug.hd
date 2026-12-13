@@ -17,7 +17,7 @@ pub fn main() -> void $ Console:
     let mut counts: Map[Key, i32] = {}
     counts[k] = 10
     other.tag = "a"
-    println(counts[other])
+    println(counts[&other])
     match k:
         Key { id: 1, tag } => println("one ${tag}")
         _ => println("other")

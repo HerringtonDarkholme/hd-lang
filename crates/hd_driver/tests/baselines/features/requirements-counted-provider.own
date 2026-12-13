@@ -15,7 +15,7 @@ struct Holder:
 fn keep() -> *dyn Store $ Store:
     $.use(Store)
 > app/main/keep
->   %0 = ProviderGet #0 : Store
+>   %0 = ProviderGet Store : Store
 >   %1 = Retain %0 Value #0 : ()
 >   %2 = Coerce %0 [ProviderAsRef -] : *dyn Store
 >   %3 = Block %2 : *dyn Store
@@ -24,7 +24,7 @@ fn keep() -> *dyn Store $ Store:
 fn holder() -> Holder $ Store:
     Holder { store: $.use(Store) }
 > app/main/holder
->   %0 = ProviderGet #0 : Store
+>   %0 = ProviderGet Store : Store
 >   %1 = Retain %0 Value #0 : ()
 >   %2 = Coerce %0 [ProviderAsRef -] : *dyn Store
 >   %3 = NewStruct [%2] : Holder
@@ -45,7 +45,7 @@ fn fetch!() -> usize $ Store:
 >   %17 = Block %14 : usize
 >   %18 = Return - #2 : never
     $.use(Store).get().len()
->   %6 = ProviderGet #8 : Store
+>   %6 = ProviderGet Store : Store
 >   %7 = Coerce %6 [ProviderAsRef -] : &dyn Store
 >   %8 = Read borrow [*%7] : Store
 >   %9 = Drop [%7] : ()

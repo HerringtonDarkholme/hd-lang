@@ -14,7 +14,7 @@
   (import "fixture" "forbid" (global $forbid (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
   (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $t1 i32) (local $t4 i32) (local $t3 i32) (local $t2 i32) (local $tape i32) (local $t0 i32)
-    ;; 16 |     let mut tape = Tape {}
+    ;; 15 |     let mut tape = Tape {}
     global.get $stack
     global.get $stack_limit
     i32.sub
@@ -84,7 +84,7 @@
       local.get $tape
       i32.const 1
       i32.store $heap offset=40
-    ;; 17 |     add(&mut tape, 3)
+    ;; 16 |     add(&mut tape, 3)
       local.get $tape
       local.set $t1
       local.get $t1
@@ -92,7 +92,7 @@
       call $add
       i32.const 0
       local.set $t1
-    ;; 18 |     println(tape.cells[0])
+    ;; 17 |     println(tape.cells[0])
       local.get $tape
       i32.const 4
       i32.add
@@ -112,7 +112,7 @@
       local.get $provider0
       local.get $provider0.vtable
       call $"println[i32]"
-    ;; 16 |     let mut tape = Tape {}
+    ;; 15 |     let mut tape = Tape {}
       local.get $tape
       if
         local.get $tape
@@ -127,7 +127,7 @@
     global.set $stack
   )
   (func $Tape.cells (result i32 i32 i32) (local $t3 i32) (local $t2 i32) (local $t1 i32) (local $t4 i32) (local $t0 i32) (local $t5 i32) (local $t6 i32) (local $t7 i32)
-    ;; 10 |     cells: List[i32] = [0]
+    ;; 9 |     cells: List[i32] = [0]
     global.get $stack
     global.get $stack_limit
     i32.sub
@@ -218,7 +218,7 @@
     global.set $stack
   )
   (func $add (param $tape i32) (param $amount i32) (local $t0 i32) (local $t1 i64) (local $t2 i64)
-    ;; 13 |     tape.cells[tape.position] += amount
+    ;; 12 |     tape.cells[tape.position] += amount
     block
       local.get $tape
       i32.const 4
@@ -285,7 +285,7 @@
   (import "fixture" "forbid" (global $forbid (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
   (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $t3 i32) (local $t2 i32) (local $t1 i32) (local $t0 i32)
-    ;; 16 |     let mut tape = Tape {}
+    ;; 15 |     let mut tape = Tape {}
     global.get $stack
     global.get $stack_limit
     i32.sub
@@ -348,13 +348,13 @@
     local.get $t0
     i32.const 1
     i32.store $heap offset=48
-    ;; 17 |     add(&mut tape, 3)
+    ;; 16 |     add(&mut tape, 3)
     local.get $t0
     i32.const 8
     i32.add
     i32.const 3
     call $add
-    ;; 18 |     println(tape.cells[0])
+    ;; 17 |     println(tape.cells[0])
     local.get $t0
     i32.const 12
     i32.add
@@ -364,7 +364,7 @@
     local.get $provider0
     local.get $provider0.vtable
     call $"println[i32]"
-    ;; 16 |     let mut tape = Tape {}
+    ;; 15 |     let mut tape = Tape {}
     local.get $t0
     i32.const 8
     i32.add
@@ -375,7 +375,7 @@
     global.set $stack
   )
   (func $Tape.cells (result i32 i32 i32) (local $t3 i32) (local $t2 i32) (local $t1 i32) (local $t0 i32)
-    ;; 10 |     cells: List[i32] = [0]
+    ;; 9 |     cells: List[i32] = [0]
     global.get $stack
     global.get $stack_limit
     i32.sub
@@ -448,7 +448,7 @@
     global.set $stack
   )
   (func $add (param $tape i32) (param $amount i32)
-    ;; 13 |     tape.cells[tape.position] += amount
+    ;; 12 |     tape.cells[tape.position] += amount
     local.get $tape
     i32.const 4
     i32.add

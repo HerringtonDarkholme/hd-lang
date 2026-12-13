@@ -865,7 +865,7 @@ pub fn unique(&self) -> List[T]
 ```
 
 Returns copies of the elements with each one after its first occurrence dropped, in list order.
-See [std-collections.list.unique](../../../spec/std/collections.md#r-std-collections.list.unique).
+See [std-collections.list.unique.clone-elements](../../../spec/std/collections.md#r-std-collections.list.unique.clone-elements).
 
 <a id="List.join"></a>
 ### `List.join`

@@ -72,12 +72,12 @@ fn by_ref(m: &Map[string, string]) -> usize:
 >   local $2 $ref: MapIter[string, string] [read assigned captured captured-assigned]
 >   local $4 v: &string [read assigned]
 >   local $6 index: usize [:= read assigned]
->   local $7 key: string [read assigned]
+>   local $7 key: &string [read assigned]
 >   local $8 value: &string [read assigned]
 >   local $10 index: usize [read]
 >   local $11 self: &Map[string, string] [read]
 >   %0 = Store [$1] 0:usize : ()
->   %93 = Block %92 : usize
+>   %95 = Block %94 : usize
     for (_, v) in m:
 >   %1 = Read borrow [$0] : &Map[string, string]
 >   %2 = Store [$11] %1 : ()
@@ -113,58 +113,60 @@ fn by_ref(m: &Map[string, string]) -> usize:
 >   %32 = Read copy [$2 .left] : usize
 >   %33 = Prim Sub [%32 1:usize] : usize
 >   %34 = Store [$2 .left] %33 : ()
->   %35 = Read copy [$7] : string
->   %36 = Retain %35 Value #0 : ()
+>   %35 = Read move [$7] : &string
+>   %36 = Intrinsic Empty [] : ()
 >   %37 = Read move [$8] : &string
 >   %38 = Intrinsic Empty [] : ()
->   %39 = NewTuple - [%35 %37] : (string, &string)
->   %40 = NewVariant #1 [%39] : (string, &string)?
->   %41 = LoanClose %48 : ()
->   %42 = LoanEnd [%31] : ()
->   %43 = Break L3 %40 : never
->   %44 = Block - : never
->   %45 = Block - : ()
->   %46 = Read borrow [*%31] : MapSlot[string, string]
->   %47 = Ref local [*%31 as #1 .2] : &string
->   %48 = LoanBegin %47 #0 : ()
->   %49 = Read borrow [*%31 as #1 .1] : string
->   %50 = Store [$7] %49 : ()
->   %51 = Store [$8] %47 : ()
->   %53 = Block - : never
->   %56 = SwitchTag %46 [#1 %53 %55] : never
->   %57 = Block - : never
->   %58 = Match %31 [%57 %44 %45] : ()
->   %59 = LoanEnd [%31] : ()
->   %60 = Block - : ()
->   %61 = Break L1 - : never
+>   %39 = NewTuple - [%35 %37] : (&string, &string)
+>   %40 = NewVariant #1 [%39] : (&string, &string)?
+>   %41 = LoanClose %49 : ()
+>   %42 = LoanClose %51 : ()
+>   %43 = LoanEnd [%31] : ()
+>   %44 = Break L3 %40 : never
+>   %45 = Block - : never
+>   %46 = Block - : ()
+>   %47 = Read borrow [*%31] : MapSlot[string, string]
+>   %48 = Ref local [*%31 as #1 .1] : &string
+>   %49 = LoanBegin %48 #0 : ()
+>   %50 = Ref local [*%31 as #1 .2] : &string
+>   %51 = LoanBegin %50 #0 : ()
+>   %52 = Store [$7] %48 : ()
+>   %53 = Store [$8] %50 : ()
+>   %55 = Block - : never
+>   %58 = SwitchTag %47 [#1 %55 %57] : never
+>   %59 = Block - : never
+>   %60 = Match %31 [%59 %45 %46] : ()
+>   %61 = LoanEnd [%31] : ()
 >   %62 = Block - : ()
->   %63 = If %13 [%60 %62] : ()
+>   %63 = Break L1 - : never
 >   %64 = Block - : ()
->   %65 = Loop %64 - : ()
->   %66 = NewVariant #0 [] : (string, &string)?
->   %67 = Break L3 %66 : never
->   %68 = Block - : (string, &string)?
->   %69 = Scope %68 [] : (string, &string)?
->   %75 = Block - : ()
->   %76 = Break L0 - : never
+>   %65 = If %13 [%62 %64] : ()
+>   %66 = Block - : ()
+>   %67 = Loop %66 - : ()
+>   %68 = NewVariant #0 [] : (&string, &string)?
+>   %69 = Break L3 %68 : never
+>   %70 = Block - : (&string, &string)?
+>   %71 = Scope %70 [] : (&string, &string)?
 >   %77 = Block - : ()
->   %78 = Read borrow [%69 as #1 .0] : (string, &string)
->   %79 = Read borrow [%78 .1] : &string
->   %80 = Store [$4] %79 : ()
->   %86 = Block - : never
->   %87 = Match %69 [%86 %75 %77] : ()
->   %88 = Drop [%69] : ()
->   %89 = Block - : ()
->   %90 = Loop %89 - : ()
->   %91 = Drop [$2] : ()
+>   %78 = Break L0 - : never
+>   %79 = Block - : ()
+>   %80 = Read borrow [%71 as #1 .0] : (&string, &string)
+>   %81 = Read borrow [%80 .1] : &string
+>   %82 = Store [$4] %81 : ()
+>   %88 = Block - : never
+>   %89 = Match %71 [%88 %77 %79] : ()
+>   %90 = Drop [%71] : ()
+>   %91 = Block - : ()
+>   %92 = Loop %91 - : ()
+>   %93 = Drop [$2] : ()
         n += v.len()
->   %70 = Read copy [$1] : usize
->   %71 = Read borrow [$4] : &string
->   %72 = Call std/text/impl string.len[] (%71) : usize
->   %73 = Prim Add [%70 %72] : usize
->   %74 = Store [$1] %73 : ()
+>   %72 = Read copy [$1] : usize
+>   %73 = Read borrow [$4] : &string
+>   %74 = Call std/text/impl string.len[] (%73) : usize
+>   %75 = Prim Add [%72 %74] : usize
+>   %76 = Store [$1] %75 : ()
     n
->   %92 = Read copy [$1] : usize
+>   %94 = Read copy [$1] : usize
 >   summary kept []
 
 fn keys(m: Map[string, string]) -> List[string]:

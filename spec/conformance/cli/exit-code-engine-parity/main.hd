@@ -1,0 +1,5 @@
+use std.process.ExitCode
+
+pub fn main() -> ExitCode $ Console:
+    println("bye")
+    ExitCode(7)

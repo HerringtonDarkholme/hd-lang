@@ -15,14 +15,14 @@ struct Holder:
 fn keep() -> *dyn Store $ Store:
     $.use(Store)
 > app/main/keep
->   %0 = ProviderGet #0 : Store
+>   %0 = ProviderGet Store : Store
 >   %1 = Coerce %0 [ProviderAsRef -] : *dyn Store
 >   %2 = Block %1 : *dyn Store
 
 fn holder() -> Holder $ Store:
     Holder { store: $.use(Store) }
 > app/main/holder
->   %0 = ProviderGet #0 : Store
+>   %0 = ProviderGet Store : Store
 >   %1 = Coerce %0 [ProviderAsRef -] : *dyn Store
 >   %2 = NewStruct [%1] : Holder
 >   %3 = Block %2 : Holder
@@ -34,7 +34,7 @@ fn fetch!() -> usize $ Store:
 >   %0 = Await app/main/pause[] () : ()
 >   %8 = Block %7 : usize
     $.use(Store).get().len()
->   %1 = ProviderGet #8 : Store
+>   %1 = ProviderGet Store : Store
 >   %2 = Coerce %1 [ProviderAsRef -] : &dyn Store
 >   %3 = Read [*%2] : Store
 >   %4 = Call app/main/Store.get for Store [] via TraitValue (%3) : string

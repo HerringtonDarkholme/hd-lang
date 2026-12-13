@@ -56,4 +56,4 @@ pub fn main() -> void $ Console:
     table := {
         "k": +9,
     }
-    println(table.get("k").unwrap_or(+0))
+    println(table.get(&"k").copied().unwrap_or(+0))

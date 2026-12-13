@@ -14,5 +14,5 @@ tests:
     use std.testing.assert_equal
 
     it("the receiver runs before the key"):
-        assert_equal(scores()[key()], +7, reason="the map read")
+        assert_equal(scores()[&key()], +7, reason="the map read")
         assert_equal(log, "rk", reason="receiver, then index")

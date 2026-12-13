@@ -89,7 +89,7 @@ fn through_value(a: string, b: string) -> usize:
 >   local $1 b: string [param read]
 >   local $2 f: fn(List[string]...) -> usize [:= read assigned]
 >   local $3 $ref: List[string] [read assigned captured captured-assigned]
->   %0 = ItemRef #0 [..] : fn(List[string]...) -> usize
+>   %0 = ItemRef app/main/total [] : fn(List[string]...) -> usize
 >   %1 = Store [$2] %0 : ()
 >   %13 = Block %12 : usize
     f(a, b)

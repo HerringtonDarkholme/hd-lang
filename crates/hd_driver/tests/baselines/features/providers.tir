@@ -22,7 +22,7 @@ fn ask() -> usize $ Namer:
     $.use(Namer).name().len()
 > app/main/ask
 >   local $0 $ref: string [read assigned captured captured-assigned]
->   %0 = ProviderGet #0 : Namer
+>   %0 = ProviderGet Namer : Namer
 >   %1 = Coerce %0 [ProviderAsRef -] : &dyn Namer
 >   %2 = Read [*%1] : Namer
 >   %3 = LoanBegin %2 #0 : ()

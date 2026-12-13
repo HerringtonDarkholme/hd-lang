@@ -873,15 +873,15 @@ fn wire_take_list[T < Copy](input: &mut WireIn) -> List[T]?:
         k += 1
     .Some(items)
 
-fn wire_put_map[K < Copy & Eq & Hash, V](value: &Map[K, V], out: &mut WireOut) -> void:
+fn wire_put_map[K < Eq & Hash, V](value: &Map[K, V], out: &mut WireOut) -> void:
     out.leb(u64(value.len()))
     put_key := wire_put::[K]()
     put_value := wire_put::[V]()
     for (key, item) in value:
-        put_key(&key, out)
+        put_key(key, out)
         put_value(item, out)
 
-fn wire_take_map[K < Copy & Eq & Hash, V](input: &mut WireIn) -> Map[K, V]?:
+fn wire_take_map[K < Eq & Hash, V](input: &mut WireIn) -> Map[K, V]?:
     n := input.leb()?
     let mut entries: Map[K, V] = {}
     take_key := wire_take::[K]()

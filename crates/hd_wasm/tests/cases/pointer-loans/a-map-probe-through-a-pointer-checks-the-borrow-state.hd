@@ -10,4 +10,4 @@ fn insert(stock: *mut Map[string, i32], apples: &mut i32) -> void:
 pub fn main() -> void:
     stock := box::[Map[string, i32]]({ "apple": 3 })
     alias := stock
-    insert(alias, &mut stock["apple"])
+    insert(alias, &mut stock[&"apple"])

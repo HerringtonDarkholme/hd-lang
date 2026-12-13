@@ -8,7 +8,7 @@ pub fn main() -> void:
     let i: usize = 0
     while i < 5000000:
         # subject
-        row := rows.get_ref("a").unwrap_or(&empty)
+        row := rows.get_ref(&"a").unwrap_or(&empty)
         total += row.len()
         i += 1
     if total != 15000000:

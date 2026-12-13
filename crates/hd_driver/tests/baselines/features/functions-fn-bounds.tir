@@ -32,7 +32,7 @@ fn static_bound(s: string) -> usize:
 > app/main/static_bound
 >   local $0 s: string [param read]
 >   local $1 x: string [param read captured]
->   %0 = ItemRef #0 [..] : fn(string) -> usize
+>   %0 = ItemRef app/main/width [] : fn(string) -> usize
 >   %1 = Read [$0] : string
 >   %2 = Call app/main/invoke[fn(string) -> usize] (%0, %1) : usize
 >   %3 = Ref local [$1] : &string

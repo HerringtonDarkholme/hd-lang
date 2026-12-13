@@ -31,5 +31,5 @@ pub fn main() -> void:
     assert_equal(total(&items, quantity), 3)
     change(&mut items, restock)
     assert_equal(total(&items, quantity), 5)
-    assert_equal(items["one"].label, "first!")
-    assert_equal(items["two"].label, "second!")
+    assert_equal(items[&"one"].label, "first!")
+    assert_equal(items[&"two"].label, "second!")

@@ -167,7 +167,7 @@ fn inst_refs(b: &Body, i: usize, f: &mut dyn FnMut(Reach)) -> StageResult<()> {
             record_span(b, Holder::Data(i, k), word, f)?;
         }
     }
-    if let Some((c, word)) = cell_flag_place(b, i)
+    if let Some((c, word)) = b.cell_flag_place(i)
         && word & place::BARE_LOCAL == 0
     {
         place_refs(b, Holder::Const(c), word, f)?;
@@ -186,21 +186,6 @@ fn inst_refs(b: &Body, i: usize, f: &mut dyn FnMut(Reach)) -> StageResult<()> {
         }
     }
     tag_ids(b, i, f)
-}
-
-/// A `CellFlag` instruction's constant row and the place word it holds.
-fn cell_flag_place(b: &Body, i: usize) -> Option<(usize, u32)> {
-    if b.tags[i] != Tag::Intrinsic
-        || crate::ir::IntrinsicOp::from_u32(b.data[i][0]) != Some(crate::ir::IntrinsicOp::CellFlag)
-    {
-        return None;
-    }
-    let arg = crate::ir::Ref(*b.extra.get(b.data[i][1] as usize + 1)?);
-    if arg.as_inst().is_some() {
-        return None;
-    }
-    let c = (arg.0 & !crate::ir::Ref::CONST_BIT) as usize;
-    Some((c, u32::try_from(b.consts.get(c)?.1).ok()?))
 }
 
 /// The ID words of instruction `i`'s tag-specific records.

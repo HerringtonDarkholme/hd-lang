@@ -5,7 +5,7 @@ pub fn main() -> void $ Console:
     match it.next():
         .Some((k, _)) => println(k)
         .None => println("none")
-    _ := m.remove("c")
+    _ := m.remove(&"c")
     m["e"] = 5
     while true:
         match it.next():

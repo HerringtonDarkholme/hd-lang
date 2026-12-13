@@ -8,7 +8,7 @@ use std.testing.assert_equal
 # subject
 fn lookup_size(values: *mut Map[string, string], key: string) -> usize:
     let readonly: *Map[string, string] = values
-    match readonly.get(key):
+    match readonly.get(&key):
         .Some(value) => value.len()
         .None => 0
 

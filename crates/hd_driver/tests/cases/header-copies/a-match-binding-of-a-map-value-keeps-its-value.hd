@@ -5,16 +5,16 @@
 # place afterwards. The checked runtime's exit audit fails on a leak or a
 # double free.
 fn kept(mut m: Map[string, List[i64]]) -> usize:
-    let saved: List[i64]? = match m.get_ref("a"):
+    let saved: List[i64]? = match m.get_ref(&"a"):
         .Some(xs) => .Some(xs.clone())
         .None => .None
     match saved:
         .Some(xs) =>
-            m["a"].push(3)
+            m[&"a"].push(3)
             xs.len()
         .None => 0
 
 pub fn main() -> void $ Console:
     let mut m: Map[string, List[i64]] = {"a": [1, 2]}
     println(kept(m.clone()))
-    println(m["a"].len())
+    println(m[&"a"].len())

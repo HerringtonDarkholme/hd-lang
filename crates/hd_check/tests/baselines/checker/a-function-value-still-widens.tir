@@ -26,7 +26,7 @@ fn take(f: fn() -> void $ Db + Clock) -> void:
 fn give() -> (fn() -> void $ Db + Clock):
     narrow
 > app/main/give
->   %0 = ItemRef #0 [..] : fn() -> ()
+>   %0 = ItemRef app/main/narrow [] : fn() -> ()
 >   %1 = Coerce %0 [RowSubsume -] : fn() -> ()
 >   %2 = Block %1 : fn() -> ()
 
@@ -35,24 +35,24 @@ fn wire() -> void:
 > app/main/wire
 >   local $0 wide: fn() -> () [read assigned]
 >   local $1 slot: fn() -> () [read assigned mutated]
->   %0 = ItemRef #0 [..] : fn() -> ()
+>   %0 = ItemRef app/main/narrow [] : fn() -> ()
 >   %1 = Coerce %0 [RowSubsume -] : fn() -> ()
 >   %2 = Call app/main/take[] (%1) : ()
 >   %20 = Block - : ()
     let wide: fn() -> void $ Db + Clock = narrow
->   %3 = ItemRef #16 [..] : fn() -> ()
+>   %3 = ItemRef app/main/narrow [] : fn() -> ()
 >   %4 = Coerce %3 [RowSubsume -] : fn() -> ()
 >   %5 = Store [$0] %4 : ()
     let slot: fn() -> void $ Db + Clock = other
->   %6 = ItemRef #23 [..] : fn() -> ()
+>   %6 = ItemRef app/main/other [] : fn() -> ()
 >   %7 = Coerce %6 [RowSubsume -] : fn() -> ()
 >   %8 = Store [$1] %7 : ()
     slot = narrow
->   %9 = ItemRef #30 [..] : fn() -> ()
+>   %9 = ItemRef app/main/narrow [] : fn() -> ()
 >   %10 = Coerce %9 [RowSubsume -] : fn() -> ()
 >   %11 = Store [$1] %10 : ()
     _ := Slot { handler: narrow }
->   %12 = ItemRef #37 [..] : fn() -> ()
+>   %12 = ItemRef app/main/narrow [] : fn() -> ()
 >   %13 = Coerce %12 [RowSubsume -] : fn() -> ()
 >   %14 = NewStruct [%13] : Slot
     _ := give()

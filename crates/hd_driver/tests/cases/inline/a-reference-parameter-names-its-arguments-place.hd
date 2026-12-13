@@ -5,8 +5,7 @@
 # `shared`, through a weakening in `weakened`), a field of a local no
 # closure captures (`fill_local`), a field through an unchanged reference
 # parameter (`fill_field`, `fill_nested`), through a nested copy
-# (`nested`) and at a generic copy's instance (`generic`). Each loop
-# checks uniqueness once and keeps its length, as written out. A field
+# (`nested`) and at a generic copy's instance (`generic`). A field
 # through a reference parameter takes no loan of its own: the receiver's
 # argument holds one for the whole call, and a write through another
 # name of its pointer (`fill_alias`) keeps its own run-time check.

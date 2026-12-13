@@ -23,4 +23,4 @@ tests:
         let mut unique = List::[(string, i32)].new()
         unique.push(("d", +4))
         items.extend(unique)
-        assert_equal(items["d"], +4)
+        assert_equal(items[&"d"], +4)

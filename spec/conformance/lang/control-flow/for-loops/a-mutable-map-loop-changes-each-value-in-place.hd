@@ -10,5 +10,5 @@ tests:
     it("every value changed in place"):
         let mut entries: Map[string, i32] = { "a": +1, "b": +2 }
         double(&mut entries)
-        assert_equal(entries["a"], +2, reason="a doubled")
-        assert_equal(entries["b"], +4, reason="b doubled")
+        assert_equal(entries[&"a"], +2, reason="a doubled")
+        assert_equal(entries[&"b"], +4, reason="b doubled")

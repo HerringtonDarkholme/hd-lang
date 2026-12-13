@@ -2,7 +2,7 @@
 # Spec: std-collections.map.get-mut.reference.
 fn conflict() -> i32:
     let mut values: Map[string, i32] = { "a": +1 }
-    held := values.get_mut("a")
+    held := values.get_mut(&"a")
     values["b"] = +2 # diagnostic: conflicting-access
     match held:
         .Some(value) => *value

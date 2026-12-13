@@ -112,7 +112,7 @@ pub fn main() -> void $ Console:
             .Some(callback) => println(callback())
             .None => panic("missing callback")
         println((pair._0)())
-        println((mapping["key"])())
+        println((mapping[&"key"])())
         println((*boxed)())
         println(Callback(wrapped)())
         match choice:

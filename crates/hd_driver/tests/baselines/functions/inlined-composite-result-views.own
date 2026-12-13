@@ -4,7 +4,7 @@ app/main/exercise
   local $1 value: *i32 [param read]
   local $2 first: bool [read]
   local $3 original: Holder[fn(&i32) -> i32] [read assigned]
-  %0 = ItemRef #94 [..] : fn(&i32) -> i32
+  %0 = ItemRef app/main/read [] : fn(&i32) -> i32
   %1 = NewStruct [%0] : Holder[fn(&i32) -> i32]
   %2 = Store [$3] %1 : ()
   %3 = Read move [$3] : Holder[fn(&i32) -> i32]
@@ -20,13 +20,13 @@ app/main/exercise
   %13 = Read copy [$0] : bool
   %14 = Store [$2] %13 : ()
   %15 = Read copy [$2] : bool
-  %16 = ItemRef #49 [..] : fn(&i32) -> i32
+  %16 = ItemRef app/main/read [] : fn(&i32) -> i32
   %17 = Coerce %16 [Weaken -] : fn(*i32) -> i32
   %18 = NewTuple - [%17] : (fn(*i32) -> i32,)
   %19 = Break L0 %18 : never
   %20 = Block - : never
   %21 = If %15 [%20 -] : ()
-  %22 = ItemRef #66 [..] : fn(&i32) -> i32
+  %22 = ItemRef app/main/read [] : fn(&i32) -> i32
   %23 = Coerce %22 [Weaken -] : fn(*i32) -> i32
   %24 = NewTuple - [%23] : (fn(*i32) -> i32,)
   %25 = Break L0 %24 : never

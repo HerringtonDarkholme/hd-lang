@@ -188,7 +188,7 @@ fn read_top() -> usize:
 >   %19 = LoanEnd [%12] : ()
 >   %20 = Prim Add [%8 %17] : usize
 >   %21 = Block %20 : usize
->   summary kept [] writes
+>   summary kept []
 
 fn copy_top() -> string:
     greeting

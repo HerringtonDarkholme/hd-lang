@@ -18,20 +18,20 @@ pub fn main() -> void:
     let first: List[i32] = [4]
     let mut rm: Map[string, List[i32]] = { "x": first }
     rnest[1].push(7)
-    rm["x"].push(8)
-    assert_equal(rnest[1].len() + rm["x"].len(), 3, reason="statement")
+    rm[&"x"].push(8)
+    assert_equal(rnest[1].len() + rm[&"x"].len(), 3, reason="statement")
     assert_equal("${rnest[1].pop().unwrap()}", "7", reason="interpolation")
-    let popped = match rm["x"].pop():
+    let popped = match rm[&"x"].pop():
         .Some(v) => v
         .None => 0
     assert_equal(popped, +8, reason="match scrutinee")
     let mut taken = false
-    if rm["x"].pop() == .Some(4):
+    if rm[&"x"].pop() == .Some(4):
         taken = true
     assert_equal(taken, true, reason="if condition")
     assert_equal(plus(rnest[0].pop().unwrap()), +102, reason="argument")
     assert_equal(pop_first(&mut rnest), .Some(1), reason="return value")
-    let mut g = fn() -> void: rm["x"].push(9)
+    let mut g = fn() -> void: rm[&"x"].push(9)
     g()
-    assert_equal(rm["x"].len(), 1, reason="closure body")
+    assert_equal(rm[&"x"].len(), 1, reason="closure body")
     assert_equal(rnest[0].len() + rnest[1].len(), 0, reason="every row changed in place")

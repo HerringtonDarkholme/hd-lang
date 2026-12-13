@@ -47,7 +47,7 @@ fn mixed_lookup(values: Map[usize, i32]) -> i32:
     let total: i32 = 0
     let i = 0
     while i < 4:
-        total += values.get(i % 2).unwrap_or(0)
+        total += values.get(&(i % 2)).copied().unwrap_or(0)
         i += 1
     total
 

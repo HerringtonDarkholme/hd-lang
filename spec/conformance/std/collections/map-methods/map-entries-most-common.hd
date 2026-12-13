@@ -9,7 +9,7 @@ tests:
     it("entries follow the map's order"):
         let stock: Map[string, i32] = { "tea": 3, "milk": 1, "jam": 2 }
         pairs := stock.entries()
-        keys := stock.keys().collect::[List[string]]()
+        keys := stock.keys().map(fn(key): *key).collect::[List[string]]()
         values := stock.values().map(fn(value): *value).collect::[List[i32]]()
         assert_equal(
             pairs.sorted(),
