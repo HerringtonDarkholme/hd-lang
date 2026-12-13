@@ -295,7 +295,6 @@ pub(super) fn memory_answer(w: Option<Writes>) -> Hash128 {
     h.u8(u8::from(w.external));
     h.u64(w.parameters);
     h.u64(w.handles);
-    h.u64(w.shapes);
     h.finish()
 }
 
@@ -848,18 +847,3 @@ impl Run<'_> {
 }
 
 use super::Named;
-
-#[cfg(test)]
-mod shape_answer_tests {
-    use super::*;
-
-    #[test]
-    fn a_shape_change_invalidates_an_equal_memory_write_answer() {
-        let whole = Writes::parameter(0);
-        let elements = whole.elements();
-        assert_eq!(whole.external, elements.external);
-        assert_eq!(whole.parameters, elements.parameters);
-        assert_eq!(whole.handles, elements.handles);
-        assert_ne!(memory_answer(Some(whole)), memory_answer(Some(elements)));
-    }
-}

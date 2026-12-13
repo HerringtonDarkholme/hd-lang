@@ -27,7 +27,7 @@ fn exercise(seen: *mut usize) -> void:
     key := Key { number: 1, label: "same" }
     entries[key] = values[0]
     entries[key] = values[1]
-    _ := entries.remove(key)
+    _ := entries.remove(&key)
     values.truncate(0)
 
 pub fn main() -> void $ Console:

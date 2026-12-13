@@ -25,7 +25,7 @@ tests:
             reason="a new key returns none",
         )
         assert_equal(parcels.len(), 1, reason="the first insert grows the map")
-        assert_equal(parcels.contains_key("tea"), true, reason="the inserted key is present")
+        assert_equal(parcels.contains_key(&"tea"), true, reason="the inserted key is present")
         assert_equal(
             label(parcels.insert("tea", Parcel { label: "second" })),
             "first",
@@ -33,13 +33,13 @@ tests:
         )
         assert_equal(parcels.len(), 1, reason="replacement keeps the size")
         assert_equal(
-            label(parcels.remove("tea")),
+            label(parcels.remove(&"tea")),
             "second",
             reason="remove moves out the current value",
         )
-        assert_equal(parcels.contains_key("tea"), false, reason="the removed key is absent")
+        assert_equal(parcels.contains_key(&"tea"), false, reason="the removed key is absent")
         assert_equal(
-            label(parcels.remove("tea")),
+            label(parcels.remove(&"tea")),
             "none",
             reason="removing an absent key returns none",
         )
@@ -48,7 +48,7 @@ tests:
             "none",
             reason="a deleted slot can be reused",
         )
-        assert_equal(parcels.contains_key("tea"), true, reason="the reused key is present")
+        assert_equal(parcels.contains_key(&"tea"), true, reason="the reused key is present")
 
     it("rehashes move-only values and clear drops them"):
         let mut parcels = Map::[usize, Parcel].new()
@@ -57,29 +57,33 @@ tests:
             _ := parcels.insert(index, Parcel { label: "$index" })
             index += 1
         assert_equal(parcels.len(), 40, reason="growth keeps every entry")
-        assert_equal(parcels.contains_key(0), true, reason="the first key survives growth")
-        assert_equal(parcels.contains_key(39), true, reason="the last key survives growth")
+        assert_equal(parcels.contains_key(&0), true, reason="the first key survives growth")
+        assert_equal(parcels.contains_key(&39), true, reason="the last key survives growth")
         parcels.clear()
         assert_equal(parcels.is_empty(), true, reason="clear removes every entry")
-        assert_equal(parcels.contains_key(20), false, reason="a cleared key is absent")
+        assert_equal(parcels.contains_key(&20), false, reason="a cleared key is absent")
 
     it("copies get results only for copyable values"):
         let mut values = Map::[string, i32].new()
         _ := values.insert("tea", +3)
-        assert_equal(values.get("tea"), .Some(+3), reason="get copies the stored value")
-        assert_equal(values.get("cake"), .None, reason="get returns none for an absent key")
+        assert_equal(values.get(&"tea").copied(), .Some(+3), reason="get copies the stored value")
+        assert_equal(values.get(&"cake"), .None, reason="get returns none for an absent key")
 
     it("lends values and counts through get_or_insert"):
         let mut counts = Map::[string, i32].new()
         for word in ["tea", "cake", "tea"]:
             *counts.get_or_insert(word, 0) += 1
         assert_equal(
-            *counts.get_ref("tea").expect("tea exists"),
+            *counts.get_ref(&"tea").expect("tea exists"),
             2,
             reason="get_ref lends the count",
         )
-        *counts.get_mut("cake").expect("cake exists") += 4
-        assert_equal(counts.get("cake"), .Some(5), reason="get_mut changes the value in place")
+        *counts.get_mut(&"cake").expect("cake exists") += 4
+        assert_equal(
+            counts.get(&"cake").copied(),
+            .Some(5),
+            reason="get_mut changes the value in place",
+        )
         let seen = 0
         for (key, value) in counts.iter():
             if key == "tea":

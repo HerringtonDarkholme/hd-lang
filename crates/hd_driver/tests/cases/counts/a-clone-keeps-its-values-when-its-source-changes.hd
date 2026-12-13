@@ -1,0 +1,48 @@
+# @dump: stdout wat counts
+# @build: dev | wasmtime release | wasmtime release checked | v8 release
+# expected: a change through `&mut` writes the list or map in place with
+# no guard. `saved` and `snapshot` are clones with buffers of their own,
+# so they keep their values; an empty list takes the push's ordinary
+# path, and a vacant map inserts.
+use std.meta.inline
+use std.testing.assert
+
+@inline(.Never)
+fn replace_list(values: &mut List[string]) -> void:
+    # subject
+    values[0] = "changed"
+
+@inline(.Never)
+fn append_list(values: &mut List[string]) -> void:
+    # subject
+    values.push("added")
+
+@inline(.Never)
+fn replace_map(values: &mut Map[string, string]) -> void:
+    # subject
+    values["key"] = "changed"
+
+pub fn main() -> void $ Console:
+    let mut values = ["original"]
+    saved := values.clone()
+    replace_list(&mut values)
+    assert(saved[0] == "original" && values[0] == "changed")
+    replace_list(&mut values)
+    assert(values[0] == "changed")
+
+    let mut empty: List[string] = []
+    append_list(&mut empty)
+    assert(empty.len() == 1 && empty[0] == "added")
+
+    let mut entries: Map[string, string] = { "key": "original" }
+    snapshot := entries.clone()
+    replace_map(&mut entries)
+    assert(snapshot.get(&"key").unwrap() == "original")
+    assert(entries.get(&"key").copied().unwrap() == "changed")
+    replace_map(&mut entries)
+    assert(entries.get(&"key").copied().unwrap() == "changed")
+
+    let mut vacant: Map[string, string] = {}
+    replace_map(&mut vacant)
+    assert(vacant.get(&"key").copied().unwrap() == "changed")
+    println("cow ok")

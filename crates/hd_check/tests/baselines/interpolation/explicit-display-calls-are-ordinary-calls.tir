@@ -30,7 +30,7 @@ fn aliases(n: i32, s: string) -> string:
 >   local $0 n: i32 [param read captured]
 >   local $1 s: string [param read captured]
 >   local $2 alias: fn(&i32) -> string [read assigned]
->   %0 = ItemRef #0 [..] : fn(&i32) -> string
+>   %0 = ItemRef std/format/Display.to_string [i32] : fn(&i32) -> string
 >   %1 = Store [$2] %0 : ()
 >   %18 = Block %13 : string
     "${alias(&n)}|${Display::to_string(&s)}"

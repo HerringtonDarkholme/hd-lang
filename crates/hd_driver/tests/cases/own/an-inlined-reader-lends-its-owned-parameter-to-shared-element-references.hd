@@ -2,10 +2,9 @@
 # @build: dev | release | release checked
 # An owned list parameter that only inlined readers address is lent: no
 # count is taken, as nothing in the body can write the caller's list. A
-# shared reference to an element behind the lent address reads only;
-# after the ownership passes any uniqueness an element reference needs
-# is an `IsUnique` of its own, so the verifier's external-write scan
-# skips shared references, as the lending decision does.
+# shared reference to an element behind the lent address reads only, so
+# the verifier's external-write scan skips shared references, as the
+# lending decision does.
 use std.meta.inline
 
 struct View[T, 'a]:

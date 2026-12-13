@@ -16,7 +16,7 @@ fn list_write(xs: &mut List[string], i: usize, s: string) -> void:
     xs[i] = s
 
 fn map_read(m: Map[string, string], k: string) -> usize:
-    match m.get(k):
+    match m.get(&k):
         .Some(v) => v.len()
         .None => 0
 

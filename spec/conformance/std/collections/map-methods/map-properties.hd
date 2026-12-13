@@ -1,8 +1,8 @@
 # test: map operation sequences agree with a list model and replay deterministically
 # Spec lang/04-type-system: types.map.eq-hash, types.map.order.deterministic,
 # types.map.order.unspecified, types.map.replace.in-place, types.map.semantics.
-# Spec std/collections: std-collections.map.contains-key, std-collections.map.keys.cursor,
-# std-collections.map.values.cursor, std-collections.map.cursor.borrow, std-collections.map.entries.
+# Spec std/collections: std-collections.map.contains-key, std-collections.map.keys.ref-cursor,
+# std-collections.map.values.cursor, std-collections.map.cursor.borrow, std-collections.map.entries.clone-elements.
 use std.hash.Hasher
 use std.testing.{Arbitrary, Choices, assert, assert_equal, it_each, it_prop}
 
@@ -89,10 +89,10 @@ fn apply_map(values: &mut Map[CollisionKey, i32], op: Operation) -> i32?:
         .Put(key, value) =>
             values[CollisionKey { id: key }] = value
             .None
-        .Remove(key) => values.remove(CollisionKey { id: key })
-        .Read(key) => values.get(CollisionKey { id: key })
+        .Remove(key) => values.remove(&CollisionKey { id: key })
+        .Read(key) => values.get(&CollisionKey { id: key }).copied()
         .Reinsert(key, value) =>
-            _ := values.remove(CollisionKey { id: key })
+            _ := values.remove(&CollisionKey { id: key })
             values[CollisionKey { id: key }] = value
             .None
 
@@ -117,11 +117,11 @@ fn check_map(values: &Map[CollisionKey, i32], model: &List[(i32, i32)]) -> void:
     for expected in model:
         key := CollisionKey { id: expected._0 }
         assert_equal(
-            values.get(key),
+            values.get(&key).copied(),
             .Some(expected._1),
             reason="each reference key is reachable with its current value",
         )
-        assert(values.contains_key(key), reason="each reference key is present")
+        assert(values.contains_key(&key), reason="each reference key is present")
         let occurrences: usize = 0
         for found in &actual:
             if found._0 == expected._0:
@@ -137,12 +137,12 @@ fn check_map(values: &Map[CollisionKey, i32], model: &List[(i32, i32)]) -> void:
     for key in i32(-16)..i32(17):
         expected := model_get(model, key)
         assert_equal(
-            values.get(CollisionKey { id: key }),
+            values.get(&CollisionKey { id: key }).copied(),
             expected,
             reason="lookup agrees for present and absent colliding keys",
         )
         assert_equal(
-            values.contains_key(CollisionKey { id: key }),
+            values.contains_key(&CollisionKey { id: key }),
             expected.is_some(),
             reason="membership agrees for present and absent keys",
         )
@@ -218,7 +218,7 @@ fn colliding_growth(size: usize) -> void:
         if index % 2 == 0:
             key := i32(index)
             assert_equal(
-                actual.remove(CollisionKey { id: key }),
+                actual.remove(&CollisionKey { id: key }),
                 model_remove(&mut model, key),
                 reason="removing alternate collision-chain entries",
             )
@@ -241,13 +241,13 @@ fn removal_churn(size: usize) -> void:
     for index in 0..size:
         key := i32(index)
         assert_equal(
-            actual.remove(key),
+            actual.remove(&key),
             .Some(key * 3 + 7),
             reason="every removal returns its own stored value",
         )
     assert_equal(actual.len(), 0, reason="all old entries are gone")
     assert_equal(actual.entries(), [], reason="removed entries never appear in iteration")
-    assert_equal(actual.remove(0), .None, reason="a second removal is absent")
+    assert_equal(actual.remove(&0), .None, reason="a second removal is absent")
     for index in 0..size:
         key := i32(size + index)
         actual[key] = key * 3 + 7
@@ -255,28 +255,40 @@ fn removal_churn(size: usize) -> void:
     let mut seen: List[bool] = [for _ in 0..size => false]
     for (key, value) in &actual:
         assert(key >= i32(size) && key < i32(size * 2), reason="only the new key range is present")
-        offset := usize(key) - size
+        offset := usize(*key) - size
         assert(!seen[offset], reason="each new key is visited once")
         seen[offset] = true
         assert_equal(*value, key * 3 + 7, reason="each new key has its own value")
     for index in 0..size:
         assert(seen[index], reason="no new key is omitted")
         assert_equal(
-            actual.get(i32(size + index)),
+            actual.get(&i32(size + index)).copied(),
             .Some(i32(size + index) * 3 + 7),
             reason="each new key is reachable",
         )
-        assert_equal(actual.get(i32(index)), .None, reason="an old removed key stays absent")
+        assert_equal(
+            actual.get(&i32(index)).copied(),
+            .None,
+            reason="an old removed key stays absent",
+        )
     actual[0] = 42
-    assert_equal(actual.get(0), .Some(42), reason="an old key can be reinserted after the churn")
-    before := actual.keys().collect::[List[i32]]()
+    assert_equal(
+        actual.get(&0).copied(),
+        .Some(42),
+        reason="an old key can be reinserted after the churn",
+    )
+    before := actual.keys().map(fn(value): *value).collect::[List[i32]]()
     actual[0] = 43
     assert_equal(
-        actual.keys().collect::[List[i32]](),
+        actual.keys().map(fn(value): *value).collect::[List[i32]](),
         before,
         reason="replacement after a rebuild retains order",
     )
-    assert_equal(actual.get(0), .Some(43), reason="replacement after a rebuild has the new value")
+    assert_equal(
+        actual.get(&0).copied(),
+        .Some(43),
+        reason="replacement after a rebuild has the new value",
+    )
 
 tests:
     it_prop(

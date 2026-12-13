@@ -1,5 +1,5 @@
 # test: map keys and values are lazy, independently advancing snapshot cursors
-# Spec std/collections Map Methods: std-collections.map.keys.cursor, .values.cursor, .cursor.snapshot, .keys.cursor-type, .values.cursor-type.
+# Spec std/collections Map Methods: std-collections.map.keys.ref-cursor, .values.cursor, .cursor.snapshot, .keys.cursor-type, .values.cursor-type.
 use std.collections.{MapKeys, MapValues}
 
 fn keys_after_return['a](
@@ -15,7 +15,7 @@ tests:
         let mut keys = source.keys()
         let mut values = source.values()
         for pair in source.entries():
-            assert_equal(keys.next(), .Some(pair._0))
+            assert_equal(keys.next(), .Some(&pair._0))
             assert_equal(values.next(), .Some(&pair._1))
         assert_equal(keys.next(), .None)
         assert_equal(keys.next(), .None)
@@ -28,15 +28,15 @@ tests:
         keys := snapshot.keys()
         values := snapshot.values()
         source["only"] = ["after"]
-        _ := source.remove("only")
+        _ := source.remove(&"only")
         source["new"] = ["later"]
-        let key_list: List[string] = keys.collect()
+        let key_list: List[string] = keys.map(fn(value): *value).collect()
         let value_list: List[List[string]] = values.map(fn(value): value.clone()).collect()
         assert_equal(key_list, ["only"])
         assert_equal(value_list, [["before"]])
         returned_source := { "only": ["value"] }
         let mut returned = keys_after_return(&returned_source)
-        assert_equal(returned.next(), .Some("only"))
+        assert_equal(returned.next(), .Some(&"only"))
         assert_equal(returned.next(), .None)
 
     it("supports ordinary adapters, cursor copies, function values and empty maps"):
@@ -48,7 +48,7 @@ tests:
         assert_equal(cursor.next(), copied.next())
         assert_equal(cursor.count(), 1)
         assert_equal(copied.count(), 1)
-        let first: List[string] = source.keys().take(1).collect()
+        let first: List[string] = source.keys().map(fn(value): *value).take(1).collect()
         assert_equal(first.len(), 1)
         let doubled: List[i32] = values_fn(&source)
             .map(fn(value): *value)

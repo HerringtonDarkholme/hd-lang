@@ -148,6 +148,6 @@ fn variant_value(s: string) -> Event:
 fn spelled() -> Fn[(string,), usize, $()]:
     width
 > app/main/spelled
->   %0 = ItemRef #0 [..] : fn(string) -> usize
+>   %0 = ItemRef app/main/width [] : fn(string) -> usize
 >   %1 = Block %0 : fn(string) -> usize
 >   summary kept []

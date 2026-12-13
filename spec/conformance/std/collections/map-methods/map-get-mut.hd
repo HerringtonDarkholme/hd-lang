@@ -14,7 +14,7 @@ struct Holder:
     values: Map[string, List[string]]
 
 fn bump[K < Eq & Hash](values: &mut Map[K, i32], key: K) -> bool:
-    match values.get_mut(key):
+    match values.get_mut(&key):
         .Some(value) =>
             *value += 1
             true
@@ -30,34 +30,34 @@ pub fn main() -> void:
     assert_equal(values.len(), 2)
 
     let mut empty: Map[string, List[string]] = {}
-    assert_equal(empty.get_mut("missing").is_none(), true)
+    assert_equal(empty.get_mut(&"missing").is_none(), true)
     assert_equal(empty.len(), 0)
     assert_equal(empty.capacity(), 0)
 
     let mut holder = Holder { values: { "kept": ["before"] } }
     copy := holder.clone()
-    match holder.values.get_mut("kept"):
+    match holder.values.get_mut(&"kept"):
         .Some(value) => value.push("after")
         .None => panic("existing value")
-    assert_equal(&holder.values["kept"], &["before", "after"])
-    assert_equal(&copy.values["kept"], &["before"])
+    assert_equal(&holder.values[&"kept"], &["before", "after"])
+    assert_equal(&copy.values[&"kept"], &["before"])
 
     let mut wide = { "wide": Wide { first: 1, second: 2, third: 3, fourth: 4, label: "before" } }
     old := wide.clone()
-    match wide.get_mut("wide"):
+    match wide.get_mut(&"wide"):
         .Some(value) =>
             value.fourth = 9
             value.label = "after"
         .None => panic("existing wide value")
-    assert_equal(wide["wide"].fourth, 9)
-    assert_equal(wide["wide"].label, "after")
-    assert_equal(old["wide"].fourth, 4)
-    assert_equal(old["wide"].label, "before")
+    assert_equal(wide[&"wide"].fourth, 9)
+    assert_equal(wide[&"wide"].label, "after")
+    assert_equal(old[&"wide"].fourth, 4)
+    assert_equal(old[&"wide"].label, "before")
 
     find := Map::[(i32, i32), i32]::get_mut
     let mut pairs = { (+1, +2): +3 }
-    match find(&mut pairs, (+1, +2)):
+    match find(&mut pairs, &(+1, +2)):
         .Some(value) => *value += 4
         .None => panic("existing pair")
-    assert_equal(pairs[(+1, +2)], 7)
-    assert_equal(find(&mut pairs, (+8, +9)).is_none(), true)
+    assert_equal(pairs[&(+1, +2)], 7)
+    assert_equal(find(&mut pairs, &(+8, +9)).is_none(), true)

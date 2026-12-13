@@ -10,7 +10,7 @@
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 2 funcref))
   (func $run (param $steps i64) (result f64) (local $t3 i32) (local $t2 i32) (local $t1 i32) (local $t0 i32) (local $t4 i64)
-    ;; 22 |     let mut bodies = [Body { x: 0.0, v: 1.0 }, Body { x: 1.0, v: 0.5 }]
+    ;; 20 |     let mut bodies = [Body { x: 0.0, v: 1.0 }, Body { x: 1.0, v: 0.5 }]
     global.get $stack
     global.get $stack_limit
     i32.sub
@@ -114,7 +114,7 @@
     local.get $t0
     i32.const 1
     i32.store $heap offset=76
-    ;; 23 |     for _ in 0..steps:
+    ;; 21 |     for _ in 0..steps:
     block
       loop
         local.get $t4
@@ -126,24 +126,24 @@
         i64.const 1
         i64.add
         local.set $t4
-    ;; 24 |         advance(&mut bodies, 0.01)
+    ;; 22 |         advance(&mut bodies, 0.01)
         local.get $t0
         i32.const 48
         i32.add
         f64.const 0x1.47ae147ae147bp-7
         call $advance
-    ;; 23 |     for _ in 0..steps:
+    ;; 21 |     for _ in 0..steps:
         br 0
       end
     end
-    ;; 25 |     bodies[0].x
+    ;; 23 |     bodies[0].x
     local.get $t0
     i32.const 48
     i32.add
     i32.const 0
     call $"impl[T, I < Unsigned] Index[I] for List[T].index[Body, usize]"
     f64.load $heap
-    ;; 22 |     let mut bodies = [Body { x: 0.0, v: 1.0 }, Body { x: 1.0, v: 0.5 }]
+    ;; 20 |     let mut bodies = [Body { x: 0.0, v: 1.0 }, Body { x: 1.0, v: 0.5 }]
     local.get $t0
     i32.const 48
     i32.add
@@ -154,11 +154,11 @@
     global.set $stack
   )
   (func $advance (param $bodies i32) (param $dt f64) (local $n i32) (local $t1 i32) (local $t0 i32) (local $i i32) (local $key i32) (local $t2 i32) (local $t3 f64) (local $t4 f64)
-    ;; 15 |     n := bodies.len()
+    ;; 13 |     n := bodies.len()
     local.get $bodies
     i32.load $heap offset=8
     local.tee $n
-    ;; 16 |     for i in 0..n:
+    ;; 14 |     for i in 0..n:
     local.set $t0
     block
       loop
@@ -173,7 +173,7 @@
         i32.const 1
         i32.add
         local.set $t1
-    ;; 17 |         bodies[i].v = bodies[i].v + dt
+    ;; 15 |         bodies[i].v = bodies[i].v + dt
         local.tee $key
         local.get $bodies
         i32.load $heap offset=8
@@ -218,11 +218,11 @@
         local.get $dt
         f64.add
         f64.store $heap offset=8
-    ;; 16 |     for i in 0..n:
+    ;; 14 |     for i in 0..n:
         br 0
       end
     end
-    ;; 18 |     for i in 0..n:
+    ;; 16 |     for i in 0..n:
     block
       loop
         local.get $t2
@@ -236,7 +236,7 @@
         i32.const 1
         i32.add
         local.set $t2
-    ;; 19 |         bodies[i].x = bodies[i].x + dt * bodies[i].v
+    ;; 17 |         bodies[i].x = bodies[i].x + dt * bodies[i].v
         local.tee $t0
         local.get $bodies
         i32.load $heap offset=8
@@ -306,7 +306,7 @@
         f64.mul
         f64.add
         f64.store $heap
-    ;; 18 |     for i in 0..n:
+    ;; 16 |     for i in 0..n:
         br 0
       end
     end

@@ -30,7 +30,7 @@ fn unique_bytes(entries: List[Entry]) -> u64:
     for entry in entries:
         match entry.file_id:
             .Some(id) =>
-                if seen.contains_key(id):
+                if seen.contains_key(&id):
                     continue
                 seen[id] = true
             .None => pass

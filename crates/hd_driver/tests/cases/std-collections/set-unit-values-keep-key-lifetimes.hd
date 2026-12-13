@@ -13,7 +13,7 @@ pub fn main() -> void $ Console:
     saved_unit := units.clone()
     units.retain(fn(_key: &void) -> bool: true)
     assert(units.contains(&()))
-    assert(units.remove(()))
+    assert(units.remove(&()))
     assert(units.is_empty())
     assert(saved_unit.contains(&()))
 

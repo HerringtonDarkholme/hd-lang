@@ -28,7 +28,7 @@ fn demo(a: &User) -> usize:
     apply(name_of, a) + apply(fn(u): &u.name, a)
 > app/main/demo
 >   local $0 a: &User [param read]
->   %0 = ItemRef #0 [..] : fn(&User) -> &string
+>   %0 = ItemRef app/main/name_of [] : fn(&User) -> &string
 >   %1 = Read [$0] : &User
 >   %2 = Call app/main/apply[] (%0, %1) : usize
 >   %3 = Ref local [*$1 .name] : &string

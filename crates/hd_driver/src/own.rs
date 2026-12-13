@@ -399,22 +399,10 @@ impl Env<'_> {
     /// answer of [`OwnCx::call_writes`] where no summary holds one.
     fn declared_writes(&self, callee: &Callee) -> hd_tir::own::memory_effects::Writes {
         use hd_tir::own::memory_effects::Writes;
-        if self.keeps_unique(callee) {
-            // A room change changes only the list it is lent (its buffer,
-            // and a shared one's count), dropping no element.
-            Writes::parameter(0).elements()
-        } else if self.declared_may_write(callee) {
+        if self.declared_may_write(callee) {
             Writes::EXTERNAL
         } else {
-            // Reading an address writes nothing, but exposes the argument
-            // beyond the call's checked loan. Keep that shape-only fact.
-            Writes {
-                shapes: match self.declared_call_memory(callee) {
-                    CallMemory::Address(k) => Writes::parameter(u32::from(k)).shapes,
-                    _ => 0,
-                },
-                ..Writes::default()
-            }
+            Writes::default()
         }
     }
 
@@ -814,12 +802,6 @@ impl OwnCx for Env<'_> {
             Some("sqrt" | "ptr_offset" | "mem_string_bytes" | "mem_ref_address" | "ptr_size_of" | "ptr_align_of" | "ptr_needs_drop" | "ptr_ref" | "ptr_mut"
                 | "type_id_of" | "bytes_len" | "bytes_at" | "bytes_index"
                 | "bytes_index_pair" | "bytes_mismatch" | "char_scalar" | "char_from_scalar")))
-    }
-
-    fn keeps_unique(&self, callee: &Callee) -> bool {
-        // `rt:list_room` moves the list's own buffer or copies a shared
-        // one, and keeps no second holder.
-        matches!(callee, Callee::Item { def, .. } if self.intrinsic(*def).as_deref() == Some("list_room"))
     }
 
     fn counted(&self, ty: Ty) -> bool {

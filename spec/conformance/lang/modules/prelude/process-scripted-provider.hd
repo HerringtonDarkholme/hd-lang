@@ -18,7 +18,7 @@ impl Process for ScriptedProcess:
 
     fn run!(&mut self, command: Command) -> Result[ProcessOutput, ProcessError]:
         program := command.program
-        match self.outputs.get(program):
+        match self.outputs.get(&program).copied():
             .Some(output) => .Ok(output)
             .None => .Err(.NotFound(program))
 

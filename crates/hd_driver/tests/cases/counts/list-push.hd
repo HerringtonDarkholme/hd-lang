@@ -1,6 +1,6 @@
 # @dump: counts
 # @build: v8 release
-# expected: moving a Conn into List.push has no count or uniqueness check.
+# expected: moving a Conn into List.push takes no count.
 
 struct Conn:
     qty: usize

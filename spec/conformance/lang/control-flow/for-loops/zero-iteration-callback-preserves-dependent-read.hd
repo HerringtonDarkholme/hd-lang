@@ -45,7 +45,7 @@ fn unchanged_field() -> string:
 fn unchanged_map() -> string:
     let mut m: Map[string, *P] = { "k": box(P { name: "g" }) }
     change := fn() -> void: m["k"] = box(P { name: "h" })
-    d := name_of(m["k"])
+    d := name_of(m[&"k"])
     repeat(0, change)
     *d
 

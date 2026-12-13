@@ -7,7 +7,7 @@
 # value; `group` pushes `v` into the entry's list in place, once per
 # call, with no copy of the list.
 fn lookup(m: &Map[string, string], k: string) -> usize:
-    match m.get(k):
+    match m.get(&k):
         .Some(v) => v.len()
         .None => 0
 
@@ -18,4 +18,4 @@ fn group(m: &mut Map[string, List[string]], k: string, v: string) -> void:
     m.get_or_insert(k, []).push(v)
 
 fn has(m: &Map[string, string], k: string) -> bool:
-    m.contains_key(k)
+    m.contains_key(&k)

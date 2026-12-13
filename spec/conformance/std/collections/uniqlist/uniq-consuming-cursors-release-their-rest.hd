@@ -17,7 +17,7 @@ fn deliveries() -> Map[string, Parcel]:
     let mut out = Map::[string, Parcel].new()
     for index in 0..4:
         _ := out.insert("key-$index", Parcel { label: "parcel-$index" })
-    _ := out.remove("key-1")
+    _ := out.remove(&"key-1")
     out
 
 fn first_parcel() -> Parcel:

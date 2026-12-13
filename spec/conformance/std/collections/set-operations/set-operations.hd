@@ -2,7 +2,7 @@
 use std.collections.{Set, Union, Intersection}
 
 fn combined(left: &Set[i32], right: &Set[i32]) -> Set[i32]:
-    left.union(right).collect()
+    left.union(right).map(fn(value): *value).collect()
 
 tests:
     use std.testing.{assert, assert_equal}
@@ -19,8 +19,8 @@ tests:
         assert_equal(&combined(&empty, &left), &left)
         assert_equal(&combined(&empty, &empty), &empty)
         assert_equal(&combined(&left, &left), &left)
-        let common: Set[i32] = left.intersection(&right).collect()
-        let reversed: Set[i32] = right.intersection(&left).collect()
+        let common: Set[i32] = left.intersection(&right).map(fn(value): *value).collect()
+        let reversed: Set[i32] = right.intersection(&left).map(fn(value): *value).collect()
         assert_equal(&common, &[+3].into_iter().collect::[Set[i32]]())
         assert_equal(&reversed, &common)
         assert_equal(left.intersection(&disjoint).count(), 0)
@@ -34,12 +34,12 @@ tests:
         right_snapshot := right.clone()
         let mut union: Union[string] = left_snapshot.union(&right_snapshot)
         let mut common: Intersection[string] = left_snapshot.intersection(&right_snapshot)
-        _ := left.remove("a")
+        _ := left.remove(&"a")
         _ := left.insert("new")
-        _ := right.remove("b")
+        _ := right.remove(&"b")
         _ := right.insert("later")
-        let values: List[string] = (&mut union).collect()
-        let shared: List[string] = (&mut common).collect()
+        let values: List[string] = (&mut union).map(fn(value): *value).collect()
+        let shared: List[string] = (&mut common).map(fn(value): *value).collect()
         assert_equal(values, ["a", "b", "c"])
         assert_equal(shared, ["b"])
         assert(union.next().is_none())

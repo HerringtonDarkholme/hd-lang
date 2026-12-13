@@ -1,0 +1,13 @@
+# test: span-fill clones non-Copy collection elements independently
+# Spec std/collections: std-collections.span-mut.fill.clone-elements.
+# expect: test
+
+tests:
+    use std.testing.assert_equal
+
+    it("span-fill with non-Copy elements"):
+        let mut source = [[+1], [2], [3]]
+        let mut span = source.span_mut()
+        span.fill([+7])
+        source[0].push(9)
+        assert_equal(source, [[+7, 9], [7], [7]])

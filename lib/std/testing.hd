@@ -877,7 +877,7 @@ impl Choices:
             self.span_end()
         items
 
-    fn map_of[K < Copy & Arbitrary & Eq & Hash, V < Arbitrary](&mut self, max: usize) -> Map[K, V]:
+    fn map_of[K < Arbitrary & Eq & Hash, V < Arbitrary](&mut self, max: usize) -> Map[K, V]:
         let mut entries: Map[K, V] = {}
         let drawn: usize = 0
         while self.more(drawn, max):
@@ -1046,7 +1046,7 @@ impl[T < Arbitrary] Arbitrary for List[T]:
     fn arbitrary(c: &mut Choices) -> List[T]:
         c.list_of::[T](8)
 
-impl[K < Copy & Arbitrary & Eq & Hash, V < Arbitrary] Arbitrary for Map[K, V]:
+impl[K < Arbitrary & Eq & Hash, V < Arbitrary] Arbitrary for Map[K, V]:
     fn arbitrary(c: &mut Choices) -> Map[K, V]:
         c.map_of::[K, V](8)
 

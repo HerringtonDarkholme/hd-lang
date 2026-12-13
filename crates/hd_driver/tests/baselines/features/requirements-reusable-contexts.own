@@ -27,7 +27,7 @@ fn read_tag() -> usize $ Tag:
     $.use(Tag).name().len()
 > app/main/read_tag
 >   local $0 $ref: string [read assigned mutated]
->   %0 = ProviderGet #0 : Tag
+>   %0 = ProviderGet Tag : Tag
 >   %1 = Coerce %0 [ProviderAsRef -] : &dyn Tag
 >   %2 = Read borrow [*%1] : Tag
 >   %3 = Drop [%1] : ()
@@ -89,7 +89,7 @@ fn run(ctx: $.Context[$ Tag]) -> usize:
 >   %22 = Release %23 Exit local $0 #2 : ()
 >   %23 = Block %17 : usize
         read_tag()
->   %1 = ProviderGet #17 : Tag
+>   %1 = ProviderGet Tag : Tag
 >   %2 = Coerce %1 [ProviderAsRef -] : &dyn Tag
 >   %3 = Read borrow [*%2] : Tag
 >   %4 = Drop [%2] : ()

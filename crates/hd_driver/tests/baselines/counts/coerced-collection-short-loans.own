@@ -11,7 +11,7 @@ app/main/lookup_size
   %5 = LoanBegin %4 #0 : ()
   %6 = Read move [$1] : string
   %7 = Intrinsic Empty [] : ()
-  %8 = Call std/collections.map/impl[K < Copy & Eq & Hash, V < Copy] Map[K, V].get[string, string] (%4, %6) : string?
+  %8 = Call std/collections.map/impl[K < Copy & Eq & Hash, V < Clone] Map[K, V].get[string, string] (%4, %6) : string?
   %9 = LoanClose %5 : ()
   %10 = Read borrow [$3] : string
   %11 = Call std/core/bytes_len[] (%10) : usize

@@ -14,7 +14,7 @@
   (import "fixture" "rt:cancel_check" (func $rt:cancel_check (param i32) (result i32)))
   (import "fixture" "rt:cancel_leave" (func $rt:cancel_leave (param i32 i32)))
   (import "fixture" "rt:frame'1" (func $rt:frame'1 (result i32)))
-  (import "fixture" "impl[K < Copy & Eq & Hash, V < Copy] Map[K, V].get[string, string]" (func $"impl[K < Copy & Eq & Hash, V < Copy] Map[K, V].get[string, string]" (param i32 i32 i32) (result i32 i32)))
+  (import "fixture" "impl[K < Copy & Eq & Hash, V < Clone] Map[K, V].get[string, string]" (func $"impl[K < Copy & Eq & Hash, V < Clone] Map[K, V].get[string, string]" (param i32 i32 i32) (result i32 i32)))
   (import "fixture" "rt:new/class-1" (func $rt:new/class-1 (param i32 i32) (result i32)))
   (import "fixture" "impl string.len" (func $"impl string.len" (param i32) (result i32)))
   (import "fixture" "rt:frame'2" (func $rt:frame'2 (result i32)))
@@ -355,7 +355,7 @@
               local.get $t5
               i32.const 840 ;; &"key"
               i32.const 3
-              i32.const 13
+              i32.const 12
               call_indirect $table0 (param i32 i32 i32) (result i32)
               local.set $f
               local.get $t1
@@ -501,7 +501,7 @@
             local.get $f
             i32.store $heap offset=36
     ;; 31 |     f := viewed()
-            i32.const 14
+            i32.const 13
             call_indirect $table0 (result i32)
             local.set $t5
             local.get $t5
@@ -1134,7 +1134,7 @@
           local.get $key.0
           local.get $t4
           local.get $values
-          call $"impl[K < Copy & Eq & Hash, V < Copy] Map[K, V].get[string, string]"
+          call $"impl[K < Copy & Eq & Hash, V < Clone] Map[K, V].get[string, string]"
           local.set $key.1
           local.set $t6
           i32.const 0
@@ -2305,7 +2305,7 @@
           local.get $key.0
           local.get $t4
           local.get $values
-          call $"impl[K < Copy & Eq & Hash, V < Copy] Map[K, V].get[string, string]"
+          call $"impl[K < Copy & Eq & Hash, V < Clone] Map[K, V].get[string, string]"
           local.set $key.1
           local.set $t6
           i32.const 0

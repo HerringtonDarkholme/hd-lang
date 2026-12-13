@@ -17,7 +17,7 @@ fn read!() -> i32 $ Value:
 >   %13 = Block %11 : i32
 >   %14 = Return - #2 : never
     $.use(Value).value()
->   %6 = ProviderGet #8 : Value
+>   %6 = ProviderGet Value : Value
 >   %7 = Coerce %6 [ProviderAsRef -] : &dyn Value
 >   %8 = Read borrow [*%7] : Value
 >   %9 = Drop [%7] : ()

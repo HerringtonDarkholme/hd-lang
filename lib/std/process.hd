@@ -631,22 +631,22 @@ impl ScriptedProcess:
     ## Queues `result` as the next answer for `program`; once the queue runs out, its last answer repeats.
     ## See [std-process.scripted.reply-ref](../../spec/std/process.md#r-std-process.scripted.reply-ref).
     pub fn reply(&mut self, program: string, result: Result[ProcessOutput, ProcessError]) -> void:
-        match self.answers.get_ref(program):
-            .Some(_) => self.answers[program].push(result)
+        match self.answers.get_ref(&(program)):
+            .Some(_) => self.answers[&(program)].push(result)
             .None => self.answers[program] = [result]
 
     ## Queues an inherited-stdio status answer, repeating the last answer.
     ## See [std-process.scripted.status](../../spec/std/process.md#r-std-process.scripted.status).
     pub fn reply_status(&mut self, program: string, result: Result[i32, ProcessError]) -> void:
-        match self.status_answers.get_ref(program):
-            .Some(_) => self.status_answers[program].push(result)
+        match self.status_answers.get_ref(&(program)):
+            .Some(_) => self.status_answers[&(program)].push(result)
             .None => self.status_answers[program] = [result]
 
     ## Queues `child` as the next one `spawn!` of `program` starts; once the queue runs out, its last child repeats.
     ## See [std-process.scripted.spawn](../../spec/std/process.md#r-std-process.scripted.spawn).
     pub fn reply_spawn(&mut self, program: string, child: ScriptedChild) -> void:
-        match self.children.get_ref(program):
-            .Some(_) => self.children[program].push(child)
+        match self.children.get_ref(&(program)):
+            .Some(_) => self.children[&(program)].push(child)
             .None => self.children[program] = [child]
 
     ## Every spawned child in order: its command, what it read, and how it ended.
@@ -666,8 +666,8 @@ impl ScriptedProcess:
 
     ## Queues a lookup answer, repeating its last value until more are supplied.
     pub fn reply_which(&mut self, name: string, result: Result[Path?, ProcessError]) -> void:
-        match self.lookup_answers.get_ref(name):
-            .Some(_) => self.lookup_answers[name].push(result)
+        match self.lookup_answers.get_ref(&(name)):
+            .Some(_) => self.lookup_answers[&(name)].push(result)
             .None => self.lookup_answers[name] = [result]
 
     ## The program names looked up, including missing and refused answers.
@@ -690,9 +690,9 @@ impl Process for ScriptedProcess:
 
     fn which!(&mut self, name: string) -> Result[Path?, ProcessError]:
         self.lookup_seen.push(name)
-        match self.lookup_answers.get_ref(name):
+        match self.lookup_answers.get_ref(&(name)):
             .Some(queued) =>
-                done := self.lookup_served.get(name).unwrap_or(0)
+                done := self.lookup_served.get(&(name)).copied().unwrap_or(0)
                 # Cursor stops just past the queue; extending a repeated last
                 # answer must expose every new answer, without overflow.
                 if done < queued.len():
@@ -704,9 +704,9 @@ impl Process for ScriptedProcess:
     # as `run!` answers it (r-std-process.scripted.spawn).
     fn spawn!(&mut self, command: Command) -> Result[*mut dyn ChildProcess, ProcessError]:
         program := command.program
-        match self.children.get_ref(program):
+        match self.children.get_ref(&(program)):
             .Some(queued) =>
-                done := self.children_served.get(program).unwrap_or(0)
+                done := self.children_served.get(&(program)).copied().unwrap_or(0)
                 self.children_served[program] = done + 1
                 script := queued[if done < queued.len(): done else: queued.len() - 1]
                 # Boxed because the provider and the child share the record.
@@ -719,9 +719,9 @@ impl Process for ScriptedProcess:
     fn status!(&mut self, command: Command) -> Result[i32, ProcessError]:
         program := command.program
         self.status_seen.push(command)
-        match self.status_answers.get_ref(program):
+        match self.status_answers.get_ref(&(program)):
             .Some(queued) =>
-                done := self.status_served.get(program).unwrap_or(0)
+                done := self.status_served.get(&(program)).copied().unwrap_or(0)
                 if done < queued.len():
                     self.status_served[program] = done + 1
                 queued[if done < queued.len(): done else: queued.len() - 1]
@@ -731,9 +731,9 @@ impl Process for ScriptedProcess:
         program := command.program
         merge_stderr := command.stderr == .Some(Stdio.Stdout)
         self.seen.push(command)
-        match self.answers.get_ref(program):
+        match self.answers.get_ref(&(program)):
             .Some(queued) =>
-                done := self.served.get(program).unwrap_or(0)
+                done := self.served.get(&(program)).copied().unwrap_or(0)
                 if done < queued.len():
                     self.served[program] = done + 1
                 match queued[if done < queued.len(): done else: queued.len() - 1]:

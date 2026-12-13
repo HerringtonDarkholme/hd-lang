@@ -35,7 +35,7 @@ fn tick(s: string) -> usize $ Recorder:
 > app/main/tick
 >   local $0 s: string [param read]
 >   local $1 rec: &mut dyn Recorder [:= read assigned]
->   %0 = ProviderGet #0 : Recorder
+>   %0 = ProviderGet Recorder : Recorder
 >   %1 = Coerce %0 [ProviderAsRef -] : &mut dyn Recorder
 >   %2 = Store [$1] %1 : ()
 >   %13 = Block %11 : usize

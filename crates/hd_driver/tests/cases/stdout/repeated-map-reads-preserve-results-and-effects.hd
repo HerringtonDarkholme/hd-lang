@@ -1,7 +1,5 @@
 # @dump: stdout
 # @build: std checked | std release checked
-# expected: the `std checked` build runs; since the List switch Collect
-# fails invariant 23 in std/rt.hash/hash_key (#3099).
 # expected: probe reuse preserves misses, independent counted results,
 # intervening mutations, and every custom hash/equality call.
 use std.hash.{Hash, Hasher}
@@ -27,14 +25,14 @@ impl Hash for Key:
 
 @inline(.Never)
 fn reads(values: &Map[string, i64], key: string) -> i64:
-    first := values.get(key).unwrap_or(0)
-    second := values.get(key).unwrap_or(0)
+    first := values.get(&key).copied().unwrap_or(0)
+    second := values.get(&key).copied().unwrap_or(0)
     first + second
 
 @inline(.Never)
 fn counted(values: &Map[string, List[string]], key: string) -> (List[string]?, List[string]?):
-    first := values.get_ref(key).map(fn(x): x.clone())
-    second := values.get_ref(key).map(fn(x): x.clone())
+    first := values.get_ref(&key).map(fn(x): x.clone())
+    second := values.get_ref(&key).map(fn(x): x.clone())
     (first, second)
 
 @inline(.Never)
@@ -43,30 +41,30 @@ fn mutate(values: &mut Map[string, i64], key: string) -> void:
 
 @inline(.Never)
 fn changed(values: &mut Map[string, i64], key: string) -> i64:
-    first := values.get(key).unwrap_or(0)
+    first := values.get(&key).copied().unwrap_or(0)
     mutate(values, key)
-    second := values.get(key).unwrap_or(0)
+    second := values.get(&key).copied().unwrap_or(0)
     first + second
 
 @inline(.Never)
 fn changed_key(values: &Map[string, i64], first_key: string, second_key: string) -> i64:
     let key = first_key
-    first := values.get(key).unwrap_or(0)
+    first := values.get(&key).copied().unwrap_or(0)
     key = second_key
-    second := values.get(key).unwrap_or(0)
+    second := values.get(&key).copied().unwrap_or(0)
     first + second
 
 @inline(.Never)
 fn update_after_reads(values: &mut Map[string, i64], key: string) -> i64:
-    first := values.get(key).unwrap_or(0)
-    second := values.get(key).unwrap_or(0)
+    first := values.get(&key).copied().unwrap_or(0)
+    second := values.get(&key).copied().unwrap_or(0)
     values[key] = first + second + 1
     first + second
 
 @inline(.Never)
 fn custom(values: &Map[Key, i64], key: Key) -> i64:
-    first := values.get(key).unwrap_or(0)
-    second := values.get(key).unwrap_or(0)
+    first := values.get(&key).copied().unwrap_or(0)
+    second := values.get(&key).copied().unwrap_or(0)
     first + second
 
 struct ClearOnDrop:
@@ -81,10 +79,10 @@ impl Drop for ClearOnDrop:
 
 @inline(.Never)
 fn drop_between(values: *mut Map[string, i64], key: string) -> i64:
-    first := values.get(key).unwrap_or(0)
+    first := values.get(&key).copied().unwrap_or(0)
     if true:
         _ := ClearOnDrop { values: values }
-    second := values.get(key).unwrap_or(0)
+    second := values.get(&key).copied().unwrap_or(0)
     first + second
 
 pub fn main() -> void $ Console:
@@ -92,15 +90,15 @@ pub fn main() -> void $ Console:
     assert_equal(reads(&values, "present"), 6)
     assert_equal(reads(&values, "missing"), 0)
     assert_equal(changed(&mut values, "present"), 12)
-    assert_equal(values["present"], 9)
+    assert_equal(values[&"present"], 9)
 
     let separate: Map[string, i64] = { "first": 3, "second": 9 }
     assert_equal(changed_key(&separate, "first", "second"), 12)
 
     assert_equal(update_after_reads(&mut values, "present"), 18)
-    assert_equal(values["present"], 19)
+    assert_equal(values[&"present"], 19)
     assert_equal(update_after_reads(&mut values, "inserted"), 0)
-    assert_equal(values["inserted"], 1)
+    assert_equal(values[&"inserted"], 1)
 
     let nested: Map[string, List[string]] = { "items": ["kept"] }
     pair := counted(&nested, "items")
@@ -109,7 +107,7 @@ pub fn main() -> void $ Console:
     first.push("new")
     assert_equal(first, ["kept", "new"])
     assert_equal(second, ["kept"])
-    assert_equal(nested["items"].clone(), ["kept"])
+    assert_equal(&nested[&"items"], &["kept"])
     missing := counted(&nested, "absent")
     assert(missing._0.is_none())
     assert(missing._1.is_none())
@@ -117,7 +115,7 @@ pub fn main() -> void $ Console:
     let before_drop: Map[string, i64] = { "present": 3 }
     dropped := box(before_drop)
     assert_equal(drop_between(dropped, "present"), 3)
-    assert_equal(dropped["other"], 9)
+    assert_equal(dropped[&"other"], 9)
 
     let keys: Map[Key, i64] = { Key { value: +7 }: 11 }
     hash_calls = 0

@@ -15,5 +15,5 @@ pub fn main() -> void $ Console:
     let mut total = 0
     for _ in 0..3:
         total += units.clone().len() + set.clone().len()
-        total += usize(pairs.clone()[1]._1)
+        total += usize(pairs.clone()[&1]._1)
     println("$total")

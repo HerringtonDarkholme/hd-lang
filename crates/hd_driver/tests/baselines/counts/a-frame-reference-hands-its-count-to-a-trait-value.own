@@ -76,7 +76,7 @@ pub fn main!() -> void $ Console + Clock:
 >   %98 = Drop [$1] : ()
 >   %99 = Return - #2 : never
         $.use(Meter).record()
->   %30 = ProviderGet #29 : Meter
+>   %30 = ProviderGet Meter : Meter
 >   %31 = Coerce %30 [ProviderAsRef -] : &mut dyn Meter
 >   %32 = Read borrow [*%31] : Meter
 >   %33 = Drop [%31] : ()

@@ -1,3 +1,4 @@
+# expected: copying a borrowed Map value forwards one result condition to its consumer without rebuilding an optional tag (#3069)
 # @dump: wat
 # @build: v8 release
 # A flag method on a call cycle whose code also indexes a map by a
@@ -48,5 +49,5 @@ impl Fast for Tree:
             for i in 0..step:
                 t = t * 17 + i
             t
-        apply(bump, seen.get(Key { id: +1 }).unwrap_or(0)) + sized().size() > 0 && Tree::regular()
+        apply(bump, seen.get(&Key { id: +1 }).copied().unwrap_or(0)) + sized().size() > 0 && Tree::regular()
 

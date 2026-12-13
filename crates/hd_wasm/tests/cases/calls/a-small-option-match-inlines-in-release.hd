@@ -1,3 +1,5 @@
+# expected: the Map copied-value fallback threads its nullable result directly to the consumer without retagging it (#3069)
+# expected: Copy Clone wrapper remains a call rather than a copy (#3069)
 # @dump: wat
 # @build: v8 release
 # expected: an unchanged field read through a reference loads once, not
@@ -31,7 +33,7 @@ fn copied_sum(xs: &List[f64]) -> f64:
     total
 
 fn map_value(values: &Map[i32, f64], key: i32) -> f64:
-    values.get(key).unwrap_or(0.0)
+    values.get(&key).copied().unwrap_or(0.0)
 
 # A loan-carrying result keeps the existing call boundary and loan ends.
 fn loan_value['a](value: (&'a string)?) -> &'a string:

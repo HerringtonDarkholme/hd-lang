@@ -1,0 +1,17 @@
+# test: sorted-by-key clones non-Copy collection elements independently
+# Spec std/collections: std-collections.list.sorted-by-key.clone-elements.
+# expect: test
+
+fn key(item: &List[i32]) -> i32:
+    item[0]
+
+tests:
+    use std.testing.assert_equal
+
+    it("sorted-by-key with non-Copy elements"):
+        let mut source = [[+3], [1]]
+        result := source.sorted_by_key(key)
+        source[0].push(9)
+        source[1].push(9)
+        assert_equal(result, [[+1], [3]])
+        assert_equal(source, [[+3, 9], [1, 9]])

@@ -32,7 +32,7 @@ fn table(offset: i64) -> Map[string, Function]:
     }
 
 fn call(funcs: &Map[string, Function], name: string, xs: List[i64]) -> string:
-    match funcs.get(name):
+    match funcs.get(&name):
         .Some(f) => "${(f.callback)(xs)}"
         .None => "none"
 

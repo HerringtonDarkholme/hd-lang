@@ -1,5 +1,5 @@
 # test: a Deque's inserts, removals, truncation, bulk edits, swaps and drains give what the same edits give a list, at every index, whether the ring wraps or not
-# Spec std/collections Deque: std-collections.deque.insert, std-collections.deque.remove, std-collections.deque.clear, std-collections.deque.truncate, std-collections.deque.extend, std-collections.deque.append, std-collections.deque.split-off, std-collections.deque.resize, std-collections.deque.retain, std-collections.deque.swap, std-collections.deque.drain, std-collections.deque.contains.
+# Spec std/collections Deque: std-collections.deque.insert, std-collections.deque.remove, std-collections.deque.clear, std-collections.deque.truncate, std-collections.deque.extend, std-collections.deque.append, std-collections.deque.split-off, std-collections.deque.resize.clone-elements, std-collections.deque.retain, std-collections.deque.swap, std-collections.deque.drain, std-collections.deque.contains.
 use std.collections.{Deque, DequeDrain}
 use std.iter.{DoubleEndedIterator, ExactSizeIterator}
 

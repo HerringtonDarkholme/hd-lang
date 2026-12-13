@@ -1,5 +1,5 @@
 # test: entries lists the pairs in the map's order, and most_common orders a tally by count with ties in the map's order
-# Spec std/collections Map Methods: std-collections.map.entries and std-collections.map.most-common,
+# Spec std/collections Map Methods: std-collections.map.entries.clone-elements and std-collections.map.most-common,
 # with std-collections.map.most-common.tie-order for the order of equal counts.
 use std.collections.counts
 
@@ -9,7 +9,7 @@ tests:
     it("entries follow the map's order"):
         let stock: Map[string, i32] = { "tea": 3, "milk": 1, "jam": 2 }
         pairs := stock.entries()
-        keys := stock.keys().collect::[List[string]]()
+        keys := stock.keys().map(fn(key): *key).collect::[List[string]]()
         values := stock.values().map(fn(value): *value).collect::[List[i32]]()
         assert_equal(
             pairs.sorted(),

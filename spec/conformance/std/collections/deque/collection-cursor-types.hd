@@ -1,5 +1,5 @@
 # test: a deque, a set and a span name their cursor types, which `into_iter` and `iter` return
-# Spec std/collections: std-collections.span.cursor, std-collections.set.cursor, std-collections.deque.cursor.
+# Spec std/collections: std-collections.span.cursor, std-collections.set.ref-cursor, std-collections.deque.cursor.
 use std.collections.{Deque, DequeIter, Set, SetIntoIter, SpanIter}
 
 fn first['a](cursor: SpanIter[i32, 'a]) -> i32:

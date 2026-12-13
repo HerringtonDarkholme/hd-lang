@@ -1,0 +1,12 @@
+# test: fill clones non-Copy collection elements independently
+# Spec std/collections: std-collections.list.fill.clone-elements.
+# expect: test
+
+tests:
+    use std.testing.assert_equal
+
+    it("fill with non-Copy elements"):
+        let mut result = [[+1], [2]]
+        result.fill([+7])
+        result[0].push(9)
+        assert_equal(result, [[+7, 9], [7]])

@@ -9,4 +9,4 @@ tests:
                 values[key] = "value"
             assert_equal(values.len(), capacity)
             for key in 0..capacity:
-                assert_equal(values.get(key), .Some("value"))
+                assert_equal(values.get(&key).copied(), .Some("value"))

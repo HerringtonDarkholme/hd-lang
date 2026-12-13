@@ -8,7 +8,8 @@ use super::memory_effects::Origin;
 use crate::ir::{Body, NONE, Proj, ReadMode, Ref, Root, Tag, local_flags, ref_word, u32_of};
 
 pub(super) struct Places {
-    storage: Vec<(bool, bool)>,
+    /// Whether a value's storage is the body's own.
+    storage: Vec<bool>,
     /// Whether a reference's first dereference reaches private local storage.
     references: Vec<bool>,
     reference_sources: Vec<Origin>,
@@ -21,7 +22,7 @@ pub(super) struct Places {
 impl Places {
     pub(super) fn new(b: &Body) -> Self {
         let mut out = Self {
-            storage: vec![(true, false); b.len()],
+            storage: vec![true; b.len()],
             references: vec![false; b.len()],
             reference_sources: vec![Origin::External; b.len()],
             storage_sources: vec![Origin::Private; b.len()],
@@ -82,13 +83,7 @@ impl Places {
                         _ => Origin::External,
                     }
                 }
-                Tag::Ref if w & ref_word::LOCAL != 0 => {
-                    if out.get(b, a).1 {
-                        Origin::External
-                    } else {
-                        out.source_at(b, a, i)
-                    }
-                }
+                Tag::Ref if w & ref_word::LOCAL != 0 => out.source_at(b, a, i),
                 Tag::Coerce if b.same_value_coercion(i) => {
                     if let Some(value) = Ref(a).as_inst() {
                         out.storage_sources[i] = out.storage_sources[value.0 as usize];
@@ -116,10 +111,7 @@ impl Places {
                         b.value_read(i).is_some_and(|value| out.reference(value))
                     }
                 }
-                Tag::Ref if w & ref_word::LOCAL != 0 => {
-                    let (own, elem) = out.get(b, a);
-                    own && !elem
-                }
+                Tag::Ref if w & ref_word::LOCAL != 0 => out.get(b, a),
                 Tag::Coerce if b.same_value_coercion(i) => {
                     if let Some(value) = Ref(a).as_inst() {
                         out.storage[i] = out.storage[value.0 as usize];
@@ -216,28 +208,24 @@ impl Places {
             .is_some_and(|v| self.references.get(v.0 as usize) == Some(&true))
     }
 
-    /// Whether the place is private storage, and whether it may reach
-    /// storage no local or known value holds.
-    pub(super) fn get(&self, b: &Body, word: u32) -> (bool, bool) {
+    /// Whether the place is private storage. A global or pointer root, or
+    /// a value read from one, is not.
+    pub(super) fn get(&self, b: &Body, word: u32) -> bool {
         let p = b.view(word);
-        let (mut own, elem, reference) = match p.root {
+        let (mut own, reference) = match p.root {
             Root::Local(l) => {
                 let (count, store) = self.stores[l as usize];
                 let reference = count == 1
                     && store != NONE
                     && !self.ambiguous[l as usize]
                     && self.reference(b.data[store as usize][1]);
-                (true, false, reference)
+                (true, reference)
             }
-            Root::Value(v) => {
-                let (own, elem) = self
-                    .storage
-                    .get(v as usize)
-                    .copied()
-                    .unwrap_or((false, true));
-                (own, elem, self.reference(v))
-            }
-            _ => return (false, true),
+            Root::Value(v) => (
+                self.storage.get(v as usize).copied().unwrap_or(false),
+                self.reference(v),
+            ),
+            _ => return false,
         };
         for (at, step) in p.steps(b).enumerate() {
             super::flow::charge(1);
@@ -249,7 +237,7 @@ impl Places {
                 Proj::Field(_) | Proj::Variant(_) => {}
             }
         }
-        (own, elem)
+        own
     }
 }
 
@@ -336,7 +324,7 @@ mod tests {
             let ((), work) = super::super::flow::work::measure(|| {
                 let places = Places::new(&body);
                 for target in targets {
-                    assert_eq!(places.get(&body, target), (true, false));
+                    assert!(places.get(&body, target));
                 }
             });
             assert!(
@@ -387,7 +375,7 @@ mod tests {
         let body = b.finish(root, &[]).map_err(|e| format!("{e:?}"))?;
         let places = Places::new(&body);
         for target in [observed, external, pointer, twice] {
-            assert!(!places.get(&body, target).0);
+            assert!(!places.get(&body, target));
         }
         Ok(())
     }

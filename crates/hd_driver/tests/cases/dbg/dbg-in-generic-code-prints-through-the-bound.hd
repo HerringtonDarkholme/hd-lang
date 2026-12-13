@@ -1,5 +1,4 @@
 # @dump: stdout
-# expected: dbg prints; since the List switch std/format emits invalid wasm or crashes Collect (#3098).
 fn show[T < Debug & Copy](value: T) -> T:
     dbg(value)
     value

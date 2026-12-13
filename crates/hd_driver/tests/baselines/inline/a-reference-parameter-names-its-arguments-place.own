@@ -6,8 +6,7 @@
 # `shared`, through a weakening in `weakened`), a field of a local no
 # closure captures (`fill_local`), a field through an unchanged reference
 # parameter (`fill_field`, `fill_nested`), through a nested copy
-# (`nested`) and at a generic copy's instance (`generic`). Each loop
-# checks uniqueness once and keeps its length, as written out. A field
+# (`nested`) and at a generic copy's instance (`generic`). A field
 # through a reference parameter takes no loan of its own: the receiver's
 # argument holds one for the whole call, and a write through another
 # name of its pointer (`fill_alias`) keeps its own run-time check.
@@ -786,22 +785,22 @@ fn fill_local(n: usize) -> f64:
 >   %52 = Block - : List[f64]
 >   %53 = Scope %52 [] : List[f64]
 >   %54 = Read copy [$28] : bool
->   %55 = Intrinsic CellFlag [2147483649:i32] : bool
+>   %55 = Intrinsic CellFlag [$1] : bool
 >   %56 = Drop [$1] : ()
->   %57 = Intrinsic CellFlag [966:i32] : bool
+>   %57 = Intrinsic CellFlag [$1 .buffer] : bool
 >   %58 = Drop [$1 .buffer] : ()
->   %59 = Intrinsic CellFlag [972:i32] : bool
+>   %59 = Intrinsic CellFlag [$1 .buffer .ptr] : bool
 >   %60 = Drop [$1 .buffer .ptr] : ()
 >   %61 = Block - : ()
 >   %62 = If %59 [%61 -] : ()
->   %63 = Intrinsic CellFlag [984:i32] : bool
+>   %63 = Intrinsic CellFlag [$1 .buffer .capacity] : bool
 >   %64 = Drop [$1 .buffer .capacity] : ()
 >   %65 = Block - : ()
 >   %66 = If %63 [%65 -] : ()
 >   %67 = Block - : ()
 >   %68 = Block - : ()
 >   %69 = If %57 [%67 %68] : ()
->   %70 = Intrinsic CellFlag [1006:i32] : bool
+>   %70 = Intrinsic CellFlag [$1 .len] : bool
 >   %71 = Drop [$1 .len] : ()
 >   %72 = Block - : ()
 >   %73 = If %70 [%72 -] : ()

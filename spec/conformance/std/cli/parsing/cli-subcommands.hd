@@ -1,5 +1,5 @@
 # test: command lookup delegates only the remaining arguments to the selected parser
-# Spec std/cli: std-cli.command.decl, std-cli.command.scope, std-cli.parsed.command.
+# Spec std/cli: std-cli.command.decl, std-cli.command.scope, std-cli.parsed.command-borrowed.
 use std.cli.{Arg, ArgParser, CliError, Parsed}
 
 fn tool() -> *mut ArgParser:
@@ -26,16 +26,12 @@ tests:
         parsed := tool()
             .parse(["-v", "build", "-x", "drafts", "docs/**/*.md"])
             .expect("known command")
-        assert(parsed.clone().flag("verbose"), reason="outer flag")
-        assert_equal(parsed.clone().positionals(), [], reason="parent has no positionals")
-        let (name, child) = parsed.clone().command().expect("selected command")
+        assert(parsed.flag("verbose"), reason="outer flag")
+        assert_equal(parsed.positionals(), [], reason="parent has no positionals")
+        let (name, child) = parsed.command().expect("selected command")
         assert_equal(name, "build", reason="selected name")
-        assert_equal(child.clone().values("exclude"), ["drafts"], reason="child option")
-        assert_equal(
-            child.clone().value("pattern"),
-            .Some("docs/**/*.md"),
-            reason="child positional",
-        )
+        assert_equal(child.values("exclude"), ["drafts"], reason="child option")
+        assert_equal(child.value("pattern"), .Some("docs/**/*.md"), reason="child positional")
         assert(!child.flag("verbose"), reason="global flags are not inherited")
         assert(parsed.value("exclude").is_none(), reason="child options are not promoted")
 
@@ -92,7 +88,7 @@ tests:
         root := ArgParser::new("root").command("remote", (*remote).clone())
         parsed := root.parse(["remote", "add", "origin"]).expect("nested command")
         copy := parsed.clone()
-        let (_, child) = copy.clone().command().expect("remote")
+        let (_, child) = copy.command().expect("remote")
         let (name, leaf_result) = child.command().expect("add")
         assert_equal(name, "add", reason="nested name")
         assert_equal(leaf_result.value("target"), .Some("origin"), reason="nested positional")

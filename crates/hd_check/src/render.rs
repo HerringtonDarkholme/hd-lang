@@ -376,6 +376,21 @@ pub fn render(names: &Names<'_>, b: &Body, fields: &FieldNames<'_>) -> String {
                             ops.push("unchecked".into());
                         }
                     }
+                    // A provider's key type and a function value's item:
+                    // IDs in a one-word record, never its `extra` offset.
+                    Op::Meta if side == 0 && tag == Tag::ProviderGet => {
+                        ops.push(
+                            b.record(word)
+                                .first()
+                                .map_or_else(|| "?".into(), |&t| ty(names, Ty(t))),
+                        );
+                    }
+                    Op::Meta if side == 0 && tag == Tag::ItemRef => {
+                        ops.push(b.record(word).first().map_or_else(
+                            || "?item".into(),
+                            |&d| names.path(hd_base::DefId::from_raw(d)),
+                        ));
+                    }
                     Op::Meta if tag == Tag::Return && word == NONE => {}
                     Op::Meta if tag == Tag::Return && word == hd_tir::ir::return_word::BORROWED => {
                         ops.push("borrowed".into());
@@ -394,8 +409,15 @@ pub fn render(names: &Names<'_>, b: &Body, fields: &FieldNames<'_>) -> String {
                                     args.iter().map(|x| value(names, b, *x)).collect();
                                 ops.push(format!("[{}]", vals.join(" ")));
                             }
-                        } else if tag == Tag::ProviderGet || tag == Tag::ItemRef {
-                            ops.push("[..]".into());
+                        } else if tag == Tag::ItemRef {
+                            let targs = b
+                                .record(word)
+                                .first()
+                                .map_or_else(|| "?".into(), |&l| list(names, TyList(l)));
+                            ops.push(format!("[{targs}]"));
+                        } else if let Some((_, at)) = b.cell_flag_place(i) {
+                            // The drop slot's place, never its `extra` offset.
+                            ops.push(place(names, b, at, fields));
                         } else if tag == Tag::Closure {
                             // The sub-body header already lists captures. The
                             // closure record has no value operands to print.

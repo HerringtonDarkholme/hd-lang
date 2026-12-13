@@ -2,9 +2,9 @@
 # @build: v8 release
 # Feature: Parameters, `mut` parameters (spec/lang/07-functions.md, #1364).
 # expected: `last_use` moves `t` into the `mut` parameter with no
-# count, and `bumped` pushes in place; `kept_after` makes one
-# copy-on-write copy of `t.tags` (the caller still reads `t`);
-# `bump_only` frees its copy and keeps nothing else.
+# count, and `bumped` pushes in place; `kept_after` passes `bumped` a
+# clone of `t`, as the caller still reads `t`; `bump_only` frees its
+# parameter at its exit and keeps nothing else.
 @derive(Clone)
 struct Tagged:
     name: string
