@@ -1,6 +1,6 @@
 use hd_base::{DefId, NodeIdx, Symbol};
 use hd_tir::ir::{
-    Body, BodyKind, Coercion, NONE, PrimOp, Ref, Tag, TirBuilder, local_flags, verify,
+    Body, BodyKind, Coercion, NONE, PrimOp, ReadMode, Ref, Tag, TirBuilder, local_flags, verify,
 };
 use hd_types::Ty;
 
@@ -28,9 +28,9 @@ fn updates(k: usize, op: PrimOp) -> Body {
     let zero = b.const_value(Ty::I32, 0);
     b.set(n, zero, N);
     for _ in 0..k {
-        let test = b.get(c, Ty::BOOL, N);
+        let test = b.get_as(c, ReadMode::Copy, Ty::BOOL, N);
         let arm = b.open_block();
-        let old = b.get(n, Ty::I32, N);
+        let old = b.get_as(n, ReadMode::Copy, Ty::I32, N);
         let one = b.const_value(Ty::I32, 1);
         let new = b.prim(op as u32, &[old, one], Ty::I32, N);
         b.set(n, new, N);
@@ -38,7 +38,7 @@ fn updates(k: usize, op: PrimOp) -> Body {
         let arms = b.refs_record(&[arm]);
         b.emit(Tag::If, test.0, arms, Ty::VOID, N);
     }
-    let value = b.get(n, Ty::I32, N);
+    let value = b.get_as(n, ReadMode::Copy, Ty::I32, N);
     let root = b.close_block(root, Some(value), Ty::I32, N);
     // ruled out: every local is stored before it is read, in one block.
     b.finish(root, &[]).expect("the updates verify")
@@ -115,9 +115,9 @@ fn ors(k: usize, op: PrimOp) -> Body {
     let no = b.const_value(Ty::BOOL, 0);
     b.set(n, no, N);
     for _ in 0..k {
-        let left = b.get(n, Ty::BOOL, N);
+        let left = b.get_as(n, ReadMode::Copy, Ty::BOOL, N);
         let rhs = b.open_block();
-        let value = b.get(m, Ty::I32, N);
+        let value = b.get_as(m, ReadMode::Copy, Ty::I32, N);
         let one = b.const_value(Ty::I32, 1);
         let ty = if op == PrimOp::Div { Ty::I32 } else { Ty::BOOL };
         let mut test = b.prim(op as u32, &[value, one], ty, N);
@@ -128,7 +128,7 @@ fn ors(k: usize, op: PrimOp) -> Body {
         let or = b.emit(Tag::Or, left.0, rhs.0, Ty::BOOL, N);
         b.set(n, or, N);
     }
-    let value = b.get(n, Ty::BOOL, N);
+    let value = b.get_as(n, ReadMode::Copy, Ty::BOOL, N);
     let root = b.close_block(root, Some(value), Ty::BOOL, N);
     // ruled out: every local is stored before it is read, in one block.
     b.finish(root, &[]).expect("the ors verify")
@@ -196,19 +196,19 @@ fn coerced_values(k: usize) -> Body {
     b.set(t, seven, N);
     b.set(n, seven, N);
     for _ in 0..k {
-        let test = b.get(c, Ty::BOOL, N);
+        let test = b.get_as(c, ReadMode::Copy, Ty::BOOL, N);
         let then = b.open_block();
-        let read = b.get(p, Ty::I32, N);
+        let read = b.get_as(p, ReadMode::Copy, Ty::I32, N);
         let same = b.coerce(Coercion::Identity, NONE, read, Ty::I32, N);
         let then = b.close_block(then, Some(same), Ty::I32, N);
         let otherwise = b.open_block();
-        let other = b.get(t, Ty::I32, N);
+        let other = b.get_as(t, ReadMode::Copy, Ty::I32, N);
         let otherwise = b.close_block(otherwise, Some(other), Ty::I32, N);
         let arms = b.refs_record(&[then, otherwise]);
         let value = b.emit(Tag::If, test.0, arms, Ty::I32, N);
         b.set(n, value, N);
     }
-    let value = b.get(n, Ty::I32, N);
+    let value = b.get_as(n, ReadMode::Copy, Ty::I32, N);
     let root = b.close_block(root, Some(value), Ty::I32, N);
     // ruled out: every local is stored before it is read, in one block.
     b.finish(root, &[]).expect("the coerced values verify")
