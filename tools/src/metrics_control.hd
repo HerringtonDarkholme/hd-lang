@@ -15,7 +15,7 @@ use std.host.{Env, Sys, env}
 use std.path.Path
 use std.process.Process
 use std.console.{print, eprintln}
-use std.time.{Clock, monotonic, elapsed, now}
+use std.time.{Clock, Timestamp, monotonic, elapsed, now}
 
 fn native!(
     definition: &Definition,
@@ -130,7 +130,8 @@ pub fn run!(
             .map_err(fn(error): ToolError.Host("$error"))?
             .stdout
             .trim()
-        let finished = now().to_rfc3339()
+        # The run record keeps millisecond precision, as JS's toISOString did.
+        let finished = Timestamp::from_unix_milliseconds(now().unix_milliseconds()).to_rfc3339()
         if !finished.contains("."):
             finished = finished.slice(0, finished.len() - 1) + ".000Z"
         record := Run { hd: hd.display, commit, finished, results, machine: machine!(root) }
@@ -146,7 +147,7 @@ tests:
     use std.host.{ScriptedEnv, ScriptedSys}
     use std.process.{ScriptedProcess, ScriptedChild}
     use std.console.MemoryConsole
-    use std.time.{ManualClock, Timestamp}
+    use std.time.ManualClock
 
     it("native controller routes registered task metadata without a second name list"):
         fs := MemoryFs::new()
