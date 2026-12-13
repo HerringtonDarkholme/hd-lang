@@ -181,8 +181,7 @@ fn slots(b: &Body, topo: &Topology, roots: &[bool]) -> Vec<bool> {
 /// frame, which holds the slot, outlives that frame: the caller tears the
 /// child down before its own locals' ends, on cancellation too. One scan
 /// of the body after a scan of its locals, and none when no local is a
-/// candidate. A frame reference (`ref_word::FRAME`, a guard's view in a
-/// suspending root) stays in the frame too, so it keeps the slot.
+/// candidate.
 fn awaited_slots(b: &Body, topo: &Topology, roots: &[bool]) -> Vec<bool> {
     use crate::ir::local_flags;
     // Each `Ref` of a candidate's storage: unseen, then awaited once, or
@@ -208,10 +207,9 @@ fn awaited_slots(b: &Body, topo: &Topology, roots: &[bool]) -> Vec<bool> {
         let Some(l) = b.local_in_place(b.data[i][0]).map(LocalId::idx) else {
             continue;
         };
-        let w = b.data[i][1];
-        if w & ref_word::LOCAL == 0 || topo.sub[i] != 0 {
+        if b.data[i][1] & ref_word::LOCAL == 0 || topo.sub[i] != 0 {
             out[l] = false;
-        } else if out[l] && w & ref_word::FRAME == 0 {
+        } else if out[l] {
             *st = UNSEEN;
         }
     }
@@ -373,6 +371,9 @@ pub(crate) fn run(b: &mut Body, topo: &Topology, cx: &dyn OwnCx, framed: bool) {
         } else {
             slots(b, topo, &roots)
         };
+        // A view's slot is in the frame of the one sub-body that takes its
+        // address (#3136); every other slot is the root's.
+        let views = super::frame::view_homes(b, topo);
         let kinds = cell_kinds(b);
         let mut seen = vec![NONE; b.sub_root.len()];
         // Visiting locals in order makes each sub-body's rows sorted without
@@ -394,6 +395,7 @@ pub(crate) fn run(b: &mut Body, topo: &Topology, cx: &dyn OwnCx, framed: bool) {
                 }
                 seen[s] = u32_of(l);
                 let storage = match (s, slot[l]) {
+                    _ if views[l] == sub => Storage::Slot,
                     (0, true) => Storage::Slot,
                     (0, false) => kinds[l],
                     _ => Storage::Cell,

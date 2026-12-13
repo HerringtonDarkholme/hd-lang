@@ -1,0 +1,33 @@
+# @dump: own stdout
+# @build: dev checked std
+# flow.match.guard.borrow: a guard view whose address the guard takes
+# lives in a slot of the frame of the sub-body that takes it (#3136): a
+# closure's local stack, or a suspending closure's frame object. Never a
+# counted cell, which would release the payload it views.
+struct E:
+    codes: List[i64]
+
+impl E:
+    fn transient(&self) -> bool:
+        self.codes.len() > 1
+
+fn fetch!(n: i64) -> Result[i64, E]:
+    if n > 0:
+        .Ok(n)
+    else:
+        .Err(E { codes: [2, 3] })
+
+pub fn main!() -> void $ Console:
+    k := 3
+    plain := fn(r: Result[i64, E]) -> i64:
+        match r:
+            .Ok(s) => s + k
+            .Err(error) if error.transient() => k
+            .Err(error) => i64(error.codes.len())
+    later := fn!(n: i64) -> i64:
+        match fetch!(n):
+            .Ok(s) => s + k
+            .Err(error) if error.transient() => fetch!(k).unwrap_or(0)
+            .Err(error) => i64(error.codes.len())
+    println("${plain(.Err(E { codes: [2, 3] }))} ${plain(.Err(E { codes: [] }))}")
+    println("${later!(0)} ${later!(1)}")
