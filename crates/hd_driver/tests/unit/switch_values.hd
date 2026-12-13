@@ -1,6 +1,6 @@
 # The template of `switches::constant_arm_matches_compute_in_work_linear_in_their_arms`.
 # The functions between `# each copy` and `# end of each copy` repeat
-# once per copy, with `copy0` renamed for each and `all_base` naming the
+# once per copy, with named placeholders for each copy and the function naming the
 # copy before, so `main` reaches every copy through the last one. Each
 # is a match over all 40 variants of `Tag` whose arms are constants: a
 # mask of a set, a line, and 2-bit values no 64-bit map holds, which
@@ -51,7 +51,7 @@ fn all_base(t: Tag) -> i32:
     0
 
 # each copy
-fn on_copy0(t: Tag) -> bool:
+fn on_{{COPY}}(t: Tag) -> bool:
     match t:
         .V0 => true
         .V1 => false
@@ -94,7 +94,7 @@ fn on_copy0(t: Tag) -> bool:
         .V38 => false
         .V39 => true
 
-fn at_copy0(t: Tag) -> i32:
+fn at_{{COPY}}(t: Tag) -> i32:
     match t:
         .V0 => -7
         .V1 => -4
@@ -137,7 +137,7 @@ fn at_copy0(t: Tag) -> i32:
         .V38 => 107
         .V39 => 110
 
-fn mod_copy0(t: Tag) -> u8:
+fn mod_{{COPY}}(t: Tag) -> u8:
     match t:
         .V0 => 0
         .V1 => 1
@@ -180,12 +180,12 @@ fn mod_copy0(t: Tag) -> u8:
         .V38 => 2
         .V39 => 3
 
-fn all_copy0(t: Tag) -> i32:
-    let n = at_copy0(t) + i32(mod_copy0(t)) + all_base(t)
-    if on_copy0(t):
+fn all_{{COPY}}(t: Tag) -> i32:
+    let n = at_{{COPY}}(t) + i32(mod_{{COPY}}(t)) + {{PREVIOUS}}(t)
+    if on_{{COPY}}(t):
         n += 1
     n
 
 # end of each copy
 pub fn main() -> void $ Console:
-    println(all_copy0(Tag.V3))
+    println(all_{{LAST}}(Tag.V3))
