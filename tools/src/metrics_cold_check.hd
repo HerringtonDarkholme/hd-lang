@@ -41,7 +41,7 @@ fn measure!(
     let mut catalog = Catalog::new(root)?
     package := generate_package!(&mut catalog, NAME, 10000)?
     source := directories.create!("pkg-10k")?
-    write_tree!(source, package.files)?
+    write_tree!(source, &package.files)?
     eprintln("  $NAME: ${package.lines} lines, 3 cold checks")
     let mut samples: List[i64] = []
     # cost: the original three sequential checks; each has a fresh copy and cache.
@@ -52,9 +52,9 @@ fn measure!(
         start := monotonic()
         output := capture!(
             hd,
-            ["check"],
+            &["check"],
             directory,
-            [("HD_CACHE", .Some(string(cache)))],
+            &[("HD_CACHE", .Some(string(cache)))],
             seconds=30,
         )?
         milliseconds := elapsed(start).as_milliseconds()

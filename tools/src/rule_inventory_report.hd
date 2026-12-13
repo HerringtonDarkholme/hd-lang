@@ -44,9 +44,10 @@ fn code_list(codes: Map[string, usize]) -> string:
     # Code spellings are lowercase ASCII letters, digits and hyphens.
     # This is the legacy default English collation's order on this domain.
     result := codes.keys()
+        .map(fn(key): *key)
         .collect::[List[string]]()
         .sorted()
-        .map(fn(code): "`$code` (${codes[*code]})")
+        .map(fn(code): "`$code` (${codes[&*code]})")
         .join(", ")
     if result.is_empty(): "none" else: result
 

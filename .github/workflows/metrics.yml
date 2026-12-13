@@ -44,11 +44,6 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
-      - name: Set up hd tools
-        uses: HerringtonDarkholme/setup-hd@v1
-        with:
-          version: v0.0.8
-
       - name: Cache Rust build
         uses: Swatinem/rust-cache@v2.9.3
 
@@ -56,6 +51,10 @@ jobs:
         run: |
           # The `dist` profile is the shipped binary (Cargo.toml): stripped, ThinLTO.
           cargo build --profile dist -p hd_command --features dist --message-format=json-render-diagnostics > target-dist-build.json
+          export PATH="$PWD/target/dist:$PATH"
+          node scripts/bootstrap-tools-std.ts target-dist-build.json
+          export HD_STD="$PWD/target/tools-bootstrap/lib/std"
+          echo "$PWD/target/dist" >> "$GITHUB_PATH"
           # A shipped hd reads std from `lib/std` beside it (no std in the
           # binary since 2026-12-01), so package that tree as the release
           # archive does. Without it every metric that runs hd failed with

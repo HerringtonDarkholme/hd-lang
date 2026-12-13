@@ -15,10 +15,15 @@ pub fn main!() -> ExitCode $ Args + Env + FsRead + Console:
     file := values[0]
     match read_bytes!(invocation_directory().join(file)):
         .Ok(bytes) =>
-            match report(file, bytes):
+            match report(file, &bytes):
                 .Ok(output) =>
-                    print(encode_pretty(output) + "\n")
-                    ExitCode(0)
+                    match encode_pretty(&output):
+                        .Ok(text) =>
+                            print(text + "\n")
+                            ExitCode(0)
+                        .Err(error) =>
+                            eprintln("$error")
+                            ExitCode(1)
                 .Err(error) =>
                     eprintln("$error")
                     ExitCode(1)

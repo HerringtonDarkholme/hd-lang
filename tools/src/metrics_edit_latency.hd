@@ -49,11 +49,11 @@ fn measure!(
     package := generate_package!(&mut catalog, NAME, 10000)?
     directory := directories.create!("pkg-10k")?
     cache := directories.create!("cache")?
-    write_tree!(directory, package.files)?
+    write_tree!(directory, &package.files)?
     let environment: List[(string, string?)] = [("HD_CACHE", .Some(string(cache)))]
-    settle!([directory])?
+    settle!(&[directory])?
     eprintln("  $NAME: ${package.lines} lines, ${package.modules.len()} modules; warm-up check")
-    warm := capture!(hd, ["check"], directory, environment, seconds=60)?
+    warm := capture!(hd, &["check"], directory, &environment, seconds=60)?
     if (reason := problem(&warm, 60, "the warm-up check")?).is_some():
         return .Ok(failed(reason))
     editors := Editors::new()?
@@ -61,12 +61,12 @@ fn measure!(
     # cost: the original twenty sequential edits/checks; one selected module
     # read/write per edit and a fixed twenty-sample sort. No whole-tree reread.
     for index in 0..20:
-        module := package.modules[(index * package.modules.len()) / 20]
+        module := &package.modules[(index * package.modules.len()) / 20]
         path := directory.join(module.file)
         original := read_text!(path).map_err(fn(error): ToolError.Host("$error"))?
         write_text!(path, editors.body(original)?).map_err(fn(error): ToolError.Host("$error"))?
         start := monotonic()
-        output := capture!(hd, ["check"], directory, environment, seconds=10)?
+        output := capture!(hd, &["check"], directory, &environment, seconds=10)?
         milliseconds := elapsed(start).as_milliseconds()
         if (failure := problem(&output, 10, "check after edit ${index + 1}")?).is_some():
             return .Ok(failed(failure))

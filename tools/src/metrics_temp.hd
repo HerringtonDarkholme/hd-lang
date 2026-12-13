@@ -77,10 +77,10 @@ impl AsyncDisposable for Directories:
     fn dispose!(&mut self) -> void:
         _ := self.close!()
 
-pub fn settle!(roots: List[Path]) -> Result[void, ToolError] $ FsRead + Clock:
+pub fn settle!(roots: &List[Path]) -> Result[void, ToolError] $ FsRead + Clock:
     let newest: i64 = 0
     # cost: one metadata walk, followed only by the wait's clock rechecks.
-    let mut pending = roots
+    let mut pending = roots.clone()
     while (directory := pending.pop()).is_some():
         for item in (
             list_dir!(directory.expect("pending directory"))

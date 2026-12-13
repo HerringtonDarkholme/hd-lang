@@ -47,12 +47,13 @@ fn escaped(text: string) -> string:
         output.push_char(character)
     output.build()
 
-pub fn check_sources(rows: List[Row], files: List[DocFile]) -> Result[SourceResult, ToolError]:
+pub fn check_sources(rows: &List[Row], files: List[DocFile]) -> Result[SourceResult, ToolError]:
     let mut failures: List[string] = []
     let mut done: List[string] = []
     for row in rows:
         let left = 0
-        for name in row.names:
+        for name_ref in &row.names:
+            name := *name_ref
             # This is an existence predicate, so consuming the boundary
             # characters has the same result as the original lookarounds.
             word := pattern("(^|[^A-Za-z0-9_])${escaped(name)}([^A-Za-z0-9_]|\$)")?
@@ -130,7 +131,7 @@ pub fn check_docs!(
             let mut found: List[string] = []
             parent := Path(document.file).parent().unwrap_or(Path(""))
             for captured in link.captures_all(prose):
-                target := [for split_piece in group(captured, 1).split("#") => split_piece][0]
+                target := [for split_piece in group(&captured, 1).split("#") => split_piece][0]
                 if target.is_empty() || scheme.is_match(target):
                     continue
                 reference := parsed_link(target)?
@@ -141,12 +142,12 @@ pub fn check_docs!(
                     found.push("link to missing ${target}")
             if !document.dated:
                 for captured in path.captures_all(line):
-                    target := group(captured, 1)
+                    target := group(&captured, 1)
                     if !source_path_exists!(root, document.file, target):
                         found.push("missing path ${target}")
                 if !says_removed.is_match(line):
-                    for row in rows:
-                        match row.doc_pattern:
+                    for row in &rows:
+                        match &row.doc_pattern:
                             .Some(expression) =>
                                 if expression.is_match(line):
                                     found.push("removed form (${row.form}): ${preview(line)}")
@@ -167,7 +168,7 @@ tests:
             DocFile { file: "a.rs", text: "Kind::Older; Kind::Old;", dated: false },
             DocFile { file: "b.rs", text: "PrefixKind::OldName", dated: false },
         ]
-        result := check_sources(rows, files).expect("source predicates")
+        result := check_sources(&rows, files).expect("source predicates")
         assert_equal(result.failures, ["Kind::Old (old form) is back in a.rs"])
         assert_equal(result.done, ["#9: every name of \"finished\" is gone; set its ticket to -"])
 

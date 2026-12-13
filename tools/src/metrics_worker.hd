@@ -2,14 +2,13 @@ use pkg.doc_files.ToolError
 use std.encoding.json.{Json, encode, decode}
 use std.io.{BufReader, Write}
 use std.ops.AsyncDisposable
-use std.collections.UniqList
 use std.path.Path
 use std.process.{Child, ChildStdin, ChildOutput, Command, Process}
 use std.task.race
 use std.time.{Clock, Duration}
 
 struct State:
-    children: UniqList[Child]
+    children: List[Child]
     input: (*mut dyn ChildStdin)?
     reader: BufReader[*mut dyn ChildOutput]?
     clock: *mut dyn Clock
@@ -23,9 +22,7 @@ pub struct Worker:
 impl Worker:
     pub fn new() -> Worker $ Clock:
         let clock: *mut dyn Clock = $.use(Clock)
-        Worker {
-            state: box(State { children: UniqList::new(), input: .None, reader: .None, clock }),
-        }
+        Worker { state: box(State { children: [], input: .None, reader: .None, clock }) }
 
     pub fn start!(
         &mut self,
@@ -53,7 +50,10 @@ impl Worker:
         if self.state.closed:
             return .Err(.Host("metric worker is closed"))
         input := self.state.input.ok_or(ToolError.Host("metric worker is not running"))?
-        input.write!((encode(value) + "\n").to_utf8()).map_err(fn(error): ToolError.Host("$error"))?
+        input.write!(
+            (encode(&value).map_err(fn(error): ToolError.Host("$error"))? + "\n").to_utf8()
+        )
+            .map_err(fn(error): ToolError.Host("$error"))?
         input.flush!().map_err(fn(error): ToolError.Host("$error"))?
         self.receive!()
 

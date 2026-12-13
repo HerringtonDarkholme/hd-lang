@@ -23,9 +23,9 @@ fn run!(options: Options) -> Result[ExitCode, ToolError] $ Console + Process + F
         return .Err(.Host("no bench packages found under bench/"))
     started := monotonic()
     let passed = 0
-    for manifest in manifests:
+    for manifest in &manifests:
         # ruled out: the glob pattern always includes bench/ before hd.toml.
-        package := Path(manifest).parent().expect("bench manifest has a parent")
+        package := Path(*manifest).parent().expect("bench manifest has a parent")
         label := "$package".strip_prefix("${directory}/").unwrap_or("$package")
         println("Checking $label")
         # cost: one check and at most one expected-output run per discovered package.

@@ -39,7 +39,9 @@ impl Bridge:
 
     # cost: one request and one reply; the persistent child starts only once.
     pub fn ask![T < Deserialize](&mut self, request: Request) -> Result[T, ToolError]:
-        self.input.write!((encode(request) + "\n").to_utf8())
+        self.input.write!(
+            (encode(&request).map_err(fn(error): ToolError.Host("$error"))? + "\n").to_utf8()
+        )
             .map_err(fn(error): ToolError.Host("web primitive input: $error"))?
         line := self.output.read_line!()
             .map_err(fn(error): ToolError.Host("web primitive output: $error"))?

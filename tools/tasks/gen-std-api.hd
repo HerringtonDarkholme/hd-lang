@@ -21,7 +21,7 @@ fn run!(
     root := repository_root!()?
     output := generate!(root, compiler!(root, options.hd)?)?
     if options.check:
-        outdated := stale!(root, output)
+        outdated := stale!(root, &output)
         if !outdated.is_empty():
             for file in outdated:
                 eprintln("stale std page: $file")
@@ -29,7 +29,7 @@ fn run!(
             return .Ok(ExitCode(1))
         println("std pages current (${output.len() - 1} modules)")
     else:
-        write!(root, output)?
+        write!(root, &output)?
         println("generated ${output.len() - 1} std pages and their index")
     .Ok(ExitCode(0))
 

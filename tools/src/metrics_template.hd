@@ -15,7 +15,9 @@ pub enum Value:
     Number(value: f64)
     Flag(value: bool)
     Function(call: fn(List[string]) -> Result[string, ToolError])
-    Rows(values: List[Map[string, Value]])
+    # Immutable row definitions share one owned tree across scope bindings.
+    # Copying a scope value is O(1), regardless of its row subtree size.
+    Rows(values: *List[Map[string, Value]])
 
 pub struct WorkCounts:
     pub parsed: usize = 0
@@ -32,7 +34,7 @@ struct Line:
 
 enum Work:
     Span(at: usize, end: usize, origin: usize)
-    Rows(start: usize, end: usize, rows: List[Map[string, Value]], next: usize)
+    Rows(start: usize, end: usize, rows: *List[Map[string, Value]], next: usize)
     Restore(changes: List[(string, Value?)])
 
 pub struct Engine:
@@ -81,12 +83,12 @@ impl Engine:
             if !line.comment:
                 match self.block.captures(text_line):
                     .Some(found) =>
-                        kind_name := group(found, 2)
+                        kind_name := group(&found, 2)
                         # ruled out: the block expression accepts only these three kinds.
                         kind := if kind_name == "each": 0 else if kind_name == "if": 1 else: 2
                         line.kind = .Some(kind)
-                        line.name = group(found, 3)
-                        line.closing = group(found, 1) == "/"
+                        line.name = group(&found, 3)
+                        line.closing = group(&found, 1) == "/"
                     .None => pass
             lines.push(line)
             match line.kind:
@@ -112,9 +114,9 @@ impl Engine:
             let .Some(whole) = found.get(0) else:
                 return .Err(.Host("$where: template field has no matched text"))
             out.push(text.slice(at, whole.start))
-            name := group(found, 1)
+            name := group(&found, 1)
             value := lookup(scope, name, where)?
-            arguments := [for word in self.word.find_all(group(found, 2)) => word.text]
+            arguments := [for word in self.word.find_all(group(&found, 2)) => word.text]
             callable := match value:
                 .Function(_) => true
                 _ => false
@@ -192,8 +194,8 @@ impl Engine:
                         continue
                     work.push(.Rows(start, end, rows, next + 1))
                     let mut changes: List[(string, Value?)] = []
-                    for (name, value) in rows[next]:
-                        changes.push((*name, scope.get(*name)))
+                    for (name, value) in &rows[next]:
+                        changes.push((*name, scope.get(name).copied()))
                         scope[*name] = *value
                         counts.bindings += 1
                     work.push(.Restore(changes))
@@ -202,11 +204,13 @@ impl Engine:
                     for (name, previous) in changes:
                         match previous:
                             .Some(value) => scope[name] = value
-                            .None => _ := scope.remove(name)
+                            .None => _ := scope.remove(&name)
         .Ok((output.join("\n"), counts))
 
 fn lookup(scope: &Map[string, Value], name: string, where: string) -> Result[Value, ToolError]:
-    scope.get(name).ok_or(ToolError.Host("$where: the template names {{$name}}, which is unset"))
+    scope.get(&name)
+        .copied()
+        .ok_or(ToolError.Host("$where: the template names {{$name}}, which is unset"))
 
 fn truthy(value: Value) -> bool:
     match value:
@@ -222,7 +226,11 @@ tests:
         scope := {
             "name": Value.Text("outer"),
             "show": .Flag(true),
-            "rows": .Rows([{ "name": .Text("one") }, { "name": .Text("two") }]),
+            "rows": .Rows(
+                box::[List[Map[string, Value]]](
+                    [{ "name": .Text("one") }, { "name": .Text("two") }],
+                ),
+            ),
             "call": .Function(fn(args): .Ok(args.join(":")))
         }
         text := "{{name}}\n{{#each rows}}\n{{name}} {{call a b}}\n{{/each}}\n{{name}}\n{{#if show}}\nyes\n{{/if}}"
@@ -233,7 +241,10 @@ tests:
 
     it("metrics template: skipped sections defer errors and lists stay truthy"):
         engine := Engine::new().expect("patterns")
-        scope := { "off": Value.Flag(false), "empty": Value.Rows([]) }
+        scope := {
+            "off": Value.Flag(false),
+            "empty": Value.Rows(box::[List[Map[string, Value]]]([])),
+        }
         text := "{{#if off}}\n{{missing}}\n{{/if}}\n{{#if empty}}\nlist\n{{/if}}\n{{! comment }}\n"
         assert_equal(engine.render("{{! a\r b }}", {}).expect("CR is text"), "{{! a\r b }}")
         assert_equal(engine.render("\u{feff}{{! comment }}", {}).expect("BOM is whitespace"), "")
@@ -259,7 +270,7 @@ tests:
             rows := [for index in 0..width => { "value": Value.Number(f64(index)) }]
             let (text, counts) = engine.render_counted(
                 "{{#each rows}}\n{{value}}\n{{/each}}",
-                { "rows": .Rows(rows) },
+                { "rows": .Rows(box::[List[Map[string, Value]]](rows)) },
             )
                 .expect("wide render")
             assert_equal(counts.parsed, 3)

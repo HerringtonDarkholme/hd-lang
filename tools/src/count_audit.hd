@@ -53,7 +53,7 @@ impl Audit:
                                 "count-audit: invalid or overflowing u64 count '${row.count}': $error",
                             )
                     )?
-                total := self.totals.get(site).unwrap_or(0)
+                total := self.totals.get(&site).copied().unwrap_or(0)
                 sum := match total.checked_add(count):
                     .Some(value) => value
                     .None =>
@@ -67,7 +67,7 @@ impl Audit:
 
     pub fn report(&self) -> string:
         let mut rows: List[Row] = []
-        for (site, count) in self.totals:
+        for (site, count) in &self.totals:
             rows.push(Row { site: *site, count: *count })
         rows.sort_by(fn(left, right) -> Ordering:
             if left.count != right.count:
@@ -97,7 +97,7 @@ tests:
     use std.encoding.json.encode
 
     fn input(function: string, file: string, line: u32, reason: string, count: string) -> string:
-        """{"sites":[{"function":${encode(function)},"file":${encode(file)},"line":${line},"reason":${encode(reason)},"count":${encode(count)}}]}"""
+        """{"sites":[{"function":${encode(function).expect("JSON string encodes")},"file":${encode(file).expect("JSON string encodes")},"line":${line},"reason":${encode(reason).expect("JSON string encodes")},"count":${encode(count).expect("JSON string encodes")}}]}"""
 
     it("merges reports by the complete site and sorts descending exact counts"):
         let mut audit = Audit::new()

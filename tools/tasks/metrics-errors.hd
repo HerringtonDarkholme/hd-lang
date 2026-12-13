@@ -41,7 +41,7 @@ pub fn main!() -> ExitCode $ Args + Console + Env + FsRead + FsWrite + Process +
     }
     match execute!(root, &hd, directory, environment):
         .Ok(results) =>
-            print(encode(results) + "\n")
+            print(encode(results).expect("metric rows contain only strings") + "\n")
             ExitCode(0)
         .Err(error) =>
             eprintln("$error")

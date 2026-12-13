@@ -23,7 +23,7 @@ struct State:
     max: bool
     long: bool
     suite: bool
-    groups: Map[string, *mut AsyncMutex[Result[List[Target], ToolError]?]] = {}
+    groups: Map[string, *mut AsyncMutex[Result[*List[Target], ToolError]?]] = {}
 
 pub struct Tasks:
     state: *mut State
@@ -33,7 +33,7 @@ fn execute!(
     cache: Path,
     keep: bool,
     task: string,
-    hd: HdCommand,
+    hd: &HdCommand,
     memo: Path,
     max: bool,
     long: bool,
@@ -63,7 +63,7 @@ fn execute!(
                     "$keep",
                     hd.display,
                     string(memo),
-                    hd.argv...,
+                    [for arg in &hd.argv => *arg]...,
                 ],
             )
             .current_dir(root.join("tools")),
@@ -94,12 +94,12 @@ impl Tasks:
         &self,
         task: string,
         hd: &HdCommand,
-    ) -> Result[List[Target], ToolError] $ Process + Clock + Sys + Console:
+    ) -> Result[*List[Target], ToolError] $ Process + Clock + Sys + Console:
         key := task + "\0" + hd.display
-        cell := match self.state.groups.get(key):
+        cell := match self.state.groups.get(&key).copied():
             .Some(value) => value
             .None =>
-                created := box(AsyncMutex::[Result[List[Target], ToolError]?]::new(.None))
+                created := box(AsyncMutex::[Result[*List[Target], ToolError]?]::new(.None))
                 self.state.groups[key] = created
                 created
         root := self.state.root
@@ -109,14 +109,15 @@ impl Tasks:
         max := self.state.max
         long := self.state.long
         suite := self.state.suite
-        owned := *hd
-        cell.lock!(fn!(saved: &mut (Result[List[Target], ToolError]?)) -> Result[
-            List[Target],
+        owned := box(hd.clone())
+        cell.lock!(fn!(saved: &mut (Result[*List[Target], ToolError]?)) -> Result[
+            *List[Target],
             ToolError,
         ] $ Process + Clock + Sys + Console:
             if (previous := *saved).is_some():
                 return previous.expect("cached group")
-            result := execute!(root, cache, keep, task, owned, memo, max, long, suite)
+            result := execute!(root, cache, keep, task, &*owned, memo, max, long, suite)
+                .map(fn(rows: List[Target]) -> *List[Target]: box(rows))
             *saved = .Some(result)
             result
         )
@@ -163,8 +164,8 @@ tests:
         assert_equal(spawned[0].command.input, .Some(.Null))
         assert_equal(spawned[0].command.current_dir, .Some(Path("/repo/tools")))
         assert_equal(
-            spawned[0].command.args,
-            [
+            &spawned[0].command.args,
+            &[
                 "run",
                 "metrics-mistakes",
                 "--release",

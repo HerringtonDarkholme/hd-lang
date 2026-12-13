@@ -18,9 +18,9 @@ pub fn problem(output: &Captured, seconds: i64, what: string) -> Result[string?,
 
 pub fn run!(
     hd: &HdCommand,
-    args: List[string],
+    args: &List[string],
     cwd: Path,
-    environment: List[(string, string?)] = [],
+    environment: &List[(string, string?)] = &[],
     seconds: i64 = 60,
 ) -> Result[Captured, ToolError] $ Process + Clock:
     match invoke_timed!(hd, args, cwd, environment, seconds=seconds):

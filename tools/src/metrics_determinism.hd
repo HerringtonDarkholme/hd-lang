@@ -27,7 +27,7 @@ pub fn run!(
     let mut catalog = Catalog::new(root)?
     package := failing_package!(&mut catalog, "determinism")?
     dir := dirs.create!("determinism-package")?
-    write_tree!(dir, package.files)?
+    write_tree!(dir, &package.files)?
     programs := dirs.create!("determinism")?
     let mut inputs: List[(string, List[string], Path)] = [
         ("check", ["check"], dir),
@@ -40,15 +40,15 @@ pub fn run!(
             .map_err(fn(e): ToolError.Host("$e"))?
         inputs.push((name, ["check", "--tests", "--format", "json", "$name.hd"], programs))
     let environment: List[(string, string?)] = [("HD_CACHE", .Some(string(cache)))]
-    help := capture!(hd, ["help", "doc"], dir, environment)?
+    help := capture!(hd, &["help", "doc"], dir, &environment)?
     if !help.timed_out && help.status == .Some(0):
         inputs.push(("doc", ["doc", "m001.Item1"], dir))
     let mut differing: List[string] = []
-    for (label, args, cwd) in inputs:
-        _ := capture!(hd, args, cwd, environment)?
+    for (label, args, cwd) in &inputs:
+        _ := capture!(hd, args, cwd, &environment)?
         let mut outputs: Map[string, bool] = {}
         for _ in 0..10:
-            outputs[outcome(capture!(hd, args, cwd, environment)?)] = true
+            outputs[outcome(capture!(hd, args, cwd, &environment)?)] = true
         if outputs.len() > 1:
             differing.push("$label (${outputs.len()} variants)")
     .Ok(

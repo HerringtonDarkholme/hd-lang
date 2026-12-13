@@ -43,12 +43,12 @@ pub fn sections(text: string, patterns: &Patterns) -> Map[string, (usize, usize)
             continue
         let .Some(found) = patterns.heading.captures(line.strip_suffix("\r").unwrap_or(line)) else:
             continue
-        base := slug(group(found, 2), &patterns.slug)
-        index := counts.get(base).unwrap_or(0)
+        base := slug(group(&found, 2), &patterns.slug)
+        index := counts.get(&base).copied().unwrap_or(0)
         counts[base] = index + 1
         if fenced:
             continue
-        level := group(found, 1).len()
+        level := group(&found, 1).len()
         while open.len() > 0 && open[open.len() - 1].level >= level:
             closed := open.pop().expect("a section is open")
             ranges[closed.name] = (closed.start, start)
@@ -79,19 +79,19 @@ pub fn check!(specification: Path) -> Result[List[string], ToolError] $ FsRead:
         if fragment.starts_with("r-"):
             continue
         key := "${row[3]}\0$code"
-        if !named.contains_key(key):
-            if !chapters.contains_key(file):
+        if !named.contains_key(&key):
+            if !chapters.contains_key(&file):
                 text := read_text!(specification.join(file))
                     .map_err(fn(error): ToolError.Host("$error"))?
                 chapters[file] = Chapter { text, sections: sections(text, &patterns) }
-            chapter := chapters[file]
+            chapter := chapters.get_ref(&file).expect("cached chapter")
             # An unresolved anchor is the anchor check's failure, not this one's.
             let (start, end) = if fragment.is_empty():
                 (0, chapter.text.len())
             else:
-                chapter.sections.get(fragment).unwrap_or((0, chapter.text.len()))
+                chapter.sections.get(&fragment).copied().unwrap_or((0, chapter.text.len()))
             named[key] = chapter.text.slice(start, end).contains(code)
-        if !named[key]:
+        if !named[&key]:
             failures.push(
                 "fixture $path cites ${row[3]}, whose section never names ${code}; cite the rule that states the code (pnpm run spec refs ID)",
             )
@@ -104,17 +104,17 @@ tests:
         patterns := Patterns::new().expect("patterns")
         text := "# Top\nintro\n## Part\n```hd\n# comment\n## fenced\n```\nbody\n### Deep\ndeep\n## Part\nagain\n# Next\n"
         ranges := sections(text, &patterns)
-        let (start, end) = ranges["part"]
+        let (start, end) = ranges[&"part"]
         assert_equal(
             text.slice(start, end),
             "## Part\n```hd\n# comment\n## fenced\n```\nbody\n### Deep\ndeep\n",
         )
-        let (again, next) = ranges["part-1"]
+        let (again, next) = ranges[&"part-1"]
         assert_equal(text.slice(again, next), "## Part\nagain\n")
-        let (top, after) = ranges["top"]
+        let (top, after) = ranges[&"top"]
         assert_equal(text.slice(top, after), text.slice(0, text.find("# Next").expect("next")))
-        assert(!ranges.contains_key("comment"))
-        let (last, close) = ranges["next"]
+        assert(!ranges.contains_key(&"comment"))
+        let (last, close) = ranges[&"next"]
         assert_equal(close, text.len())
         assert_equal(text.slice(last, close), "# Next\n")
 

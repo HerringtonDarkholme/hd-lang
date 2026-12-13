@@ -43,7 +43,10 @@ fn check_worktrees!(
     directories: &Directories,
 ) -> Result[Target, ToolError] $ FsRead + Process + Clock:
     cache := directories.create!("cache")?
-    let environment: List[(string, string?)] = [remote.env..., ("HD_CACHE", .Some(string(cache)))]
+    let environment: List[(string, string?)] = [
+        [for pair in &remote.env => *pair]...,
+        ("HD_CACHE", .Some(string(cache))),
+    ]
     start := remote.connections!()?
     let first = 0
     # cost: the original four sequential checks, one fresh copy each and one
@@ -51,9 +54,9 @@ fn check_worktrees!(
     for index in 0..4:
         output := capture!(
             hd,
-            ["check"],
+            &["check"],
             directories.copy!(source, NAME)?,
-            environment,
+            &environment,
             seconds=60,
         )?
         if (reason := problem(&output, 60, "hd check in worktree ${index + 1}")?).is_some():
@@ -117,8 +120,8 @@ tests:
             assert_equal(row.note, .Some("hd check in worktree 2 exited 17: first | second"))
             calls := process.received()
             assert_equal(calls.len(), 2)
-            assert_equal(calls[0].args, ["check"])
-            assert_equal(calls[0].env, calls[1].env)
+            assert_equal(&calls[0].args, &["check"])
+            assert_equal(&calls[0].env, &calls[1].env)
             assert(calls[0].current_dir != calls[1].current_dir)
             assert(directories.close!().is_ok())
             for call in calls:

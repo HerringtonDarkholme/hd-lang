@@ -96,16 +96,16 @@ fn case!(
     program := builder.build!(
         hd,
         {
-            "hd.toml": manifest("bench", ["Console", "Clock"]),
+            "hd.toml": manifest("bench", &["Console", "Clock"]),
             "src/main.hd": timed_source(source, 7)?,
         },
         "runtime-$name",
     )?
     let (output, _) = run_program!(&program, name, cache, seconds=60)?
     times := batches(output.stdout)?
-    p50 := percentile(times)
-    p10 := percentile(times, 10.0)
-    p90 := percentile(times, 90.0)
+    p50 := percentile(&times)
+    p10 := percentile(&times, 10.0)
+    p90 := percentile(&times, 90.0)
     js := read_text!(root.join("bench/programs/$name/main.js"))
         .map_err(fn(error): ToolError.Host("$error"))?
     js_ms := node_median(node!(root, dirs, name, node_body(js, 7)?)?, "ms")?

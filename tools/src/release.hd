@@ -12,15 +12,9 @@ use std.time.{Clock, Duration, now, s}
 @error
 enum InvocationError:
     @error("$error")
-    Process(
-        @from
-        error: ProcessError,
-    )
+    Process(@from error: ProcessError)
     @error("release command deadline exceeded")
-    Deadline(
-        @from
-        error: TimedOut,
-    )
+    Deadline(@from error: TimedOut)
 
 pub fn command!(
     root: Path,
@@ -31,7 +25,7 @@ pub fn command!(
     # cost: one bounded child per release operation; no shell interpolation.
     let outcome: Result[ProcessOutput, InvocationError] = apply!(timeout(limit, cleanup=2s)):
         Command::new(program)
-            .args(arguments)
+            .args(arguments.clone())
             .current_dir(root)
             .run!()
             .map_err(fn(error): InvocationError.Process(error))
@@ -50,15 +44,15 @@ fn git!(
 
 pub fn issue_titles!(
     root: Path,
-    commits: List[Change],
+    commits: &List[Change],
 ) -> Result[Map[string, string], ToolError] $ Process + Clock + Console:
     let mut seen: Map[string, bool] = {}
     let mut issues: List[string] = []
     for commit in commits:
-        for issue in commit.issues:
+        for issue in &commit.issues:
             if !seen.contains_key(issue):
-                seen[issue] = true
-                issues.push(issue)
+                seen[*issue] = true
+                issues.push(*issue)
     let mut titles: Map[string, string] = {}
     let offset: usize = 0
     # cost: exactly ceil(unique issues / 40) requests, preserving first-seen order.
@@ -72,11 +66,14 @@ pub fn issue_titles!(
         errors := response.get("errors")
         data := response.get("data")
         if (errors.is_some() && errors != .Some(.Null)) || data.is_none() || data == .Some(.Null):
-            detail := errors.map(encode).unwrap_or("undefined")
+            detail := errors.as_ref()
+                .map(fn(value): encode(value).expect("JSON encodes"))
+                .unwrap_or("undefined")
             return .Err(.Host("issue-title query failed: $detail"))
-        repository := data.and_then(fn(value): value.get("repository"))
+        repository := data.as_ref().and_then(fn(value): value.get("repository"))
         for number in batch:
-            title := repository.and_then(fn(value): value.get("i$number"))
+            title := repository.as_ref()
+                .and_then(fn(value): value.get("i$number"))
                 .and_then(fn(value): value.get("title"))
                 .and_then(fn(value): value.as_text())
             let .Some(text) = title else:
@@ -98,7 +95,7 @@ pub fn retired_rules!(root: Path, base: string) -> Result[List[Retired], ToolErr
     let mut retired: List[Retired] = []
     for chapter in before.chapters:
         for rule in chapter.rules:
-            if !live.contains_key(rule.id):
+            if !live.contains_key(&rule.id):
                 retired.push(Retired { id: rule.id, chapter: chapter.name })
     .Ok(retired)
 
@@ -112,9 +109,9 @@ pub fn notes!(
     commits := patterns.changes(
         git!(root, ["log", "--reverse", "--format=%H%x00%s%x00%b%x00", "$previous..HEAD"])?,
     )
-    titles := issue_titles!(root, commits)?
+    titles := issue_titles!(root, &commits)?
     retired := retired_rules!(root, previous)?
-    section(version, now().date().to_iso8601(), previous, commits, titles, retired)
+    section(version, now().date().to_iso8601(), previous, &commits, &titles, &retired)
 
 struct Saved:
     path: Path
@@ -185,17 +182,21 @@ pub fn cut!(
     let base: string? = .None
     let best: List[string] = []
     for (candidate, tag) in versions:
-        if base.is_none() || compare_parts(candidate, best) > 0:
+        if base.is_none() || compare_parts(&candidate, &best) > 0:
             base = .Some(tag)
             best = candidate
-    if base.is_none() || compare_parts(parts, best) <= 0:
+    if base.is_none() || compare_parts(&parts, &best) <= 0:
         previous := base.unwrap_or("missing")
         return .Err(.Host("v$version must be greater than the last version tag ($previous)"))
     previous := base.expect("a prior release tag was checked")
     _ := git!(root, ["merge-base", "--is-ancestor", previous, "HEAD"])?
     saved := save!(root)?
-    manifest := string::from_utf8_lossy(saved[0].bytes.unwrap_or([]))
-    old := string::from_utf8_lossy(saved[2].bytes.unwrap_or("# Changelog\n".to_utf8()))
+    manifest := string::from_utf8_lossy(
+        saved[0].bytes.as_ref().map(fn(bytes): bytes.clone()).unwrap_or([])
+    )
+    old := string::from_utf8_lossy(
+        saved[2].bytes.as_ref().map(fn(bytes): bytes.clone()).unwrap_or("# Changelog\n".to_utf8())
+    )
     notes := notes!(root, version, previous)?
     next_manifest := patterns.bump_manifest(manifest, version)?
     let mut staged = false
@@ -250,9 +251,9 @@ tests:
             clock := ManualClock::new(Timestamp::from_unix_milliseconds(0))
             console := MemoryConsole::new()
             $.with(Process=process, Clock=clock, Console=console):
-                titles := issue_titles!(Path("repo"), commits).expect("titles")
+                titles := issue_titles!(Path("repo"), &commits).expect("titles")
                 assert_equal(titles.len(), width)
-                assert_equal(titles["$width"], "Issue $width")
+                assert_equal(titles[&"$width"], "Issue $width")
             calls := process.received()
             assert_equal(calls.len(), (width + 39) / 40)
             for at in 0..calls.len():
@@ -300,8 +301,8 @@ tests:
             )
             if failing == "commit":
                 assert_equal(
-                    git_calls[9].args,
-                    ["restore", "--staged", "--", "Cargo.toml", "Cargo.lock", "CHANGELOG.md"],
+                    &git_calls[9].args,
+                    &["restore", "--staged", "--", "Cargo.toml", "Cargo.lock", "CHANGELOG.md"],
                 )
 
     it("keeps prepared files after a successful commit followed by a tag failure"):

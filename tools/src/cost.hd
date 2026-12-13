@@ -71,19 +71,19 @@ pub fn audit!(
                 "${ALLOWLIST}:${row.line}: the issue column must be an issue number, as #1502, or untracked",
             )
         k := key(row.rule, row.path, row.code)
-        if allowed.contains_key(k):
-            allowed[k].push(row)
+        if allowed.contains_key(&k):
+            allowed[&k].push(row)
         else:
             allowed[k] = [row]
     let mut texts: Map[string, List[string]] = {}
     for site in matches:
         if site.ruleId == "ban-unsupported" || site.ruleId.starts_with("sloppy-"):
             continue
-        if !texts.contains_key(site.file):
+        if !texts.contains_key(&site.file):
             # cost: one read per distinct hit file, cached for all its hits.
             text := read_text!(root.join(site.file)).map_err(fn(error): ToolError.Host("$error"))?
             texts[site.file] = [for split_piece in text.split("\n") => split_piece]
-        lines := texts[site.file]
+        lines := &texts[&site.file]
         start := site.range.start.line
         lower := if start > ABOVE: start - ABOVE else: 0
         let stated = false
@@ -95,8 +95,8 @@ pub fn audit!(
             continue
         code := lines.get(start).unwrap_or("").trim()
         k := key(site.ruleId, site.file, code)
-        consumed := used.get(k).unwrap_or(0)
-        match allowed.get(k):
+        consumed := used.get(&k).copied().unwrap_or(0)
+        match allowed.get(&k):
             .Some(group) =>
                 if consumed < group.len():
                     # Consume by cursor, so duplicate rows do not shift a list.
@@ -105,7 +105,7 @@ pub fn audit!(
             .None => pass
         failures.push("${site.file}:${start + 1}: ${site.ruleId}: ${site.message}\n    ${code}")
     for (k, group) in allowed:
-        for index in used.get(*k).unwrap_or(0)..group.len():
+        for index in used.get(&k).copied().unwrap_or(0)..group.len():
             row := group[index]
             failures.push(
                 "${ALLOWLIST}:${row.line}: ${row.rule} ${row.path} no longer matches an unstated hit; delete the row (${row.issue})",

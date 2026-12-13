@@ -8,7 +8,8 @@ use std.text.r
 use std.url.decode_component
 
 type Anchors = Map[string, bool]
-type Cache = Map[string, Anchors]
+# Immutable cached anchor maps have O(1) handles; lookups never clone all anchors.
+type Cache = Map[string, *Anchors]
 
 struct Patterns:
     heading: Regex
@@ -33,8 +34,8 @@ fn anchors(text: string, patterns: &Patterns, markdown: bool = true) -> Anchors:
     let mut counts: Map[string, usize] = {}
     let mut result: Anchors = {}
     for heading in patterns.heading.captures_all(text):
-        base := slug(group(heading, 1), &patterns.slug)
-        index := counts.get(base).unwrap_or(0)
+        base := slug(group(&heading, 1), &patterns.slug)
+        index := counts.get(&base).copied().unwrap_or(0)
         counts[base] = index + 1
         name := if index == 0: base else: "$base-$index"
         result[name] = true
@@ -65,12 +66,12 @@ fn known!(
     path: Path,
     cache: &mut Cache,
     patterns: &Patterns,
-) -> Result[Anchors, ToolError] $ FsRead:
+) -> Result[*Anchors, ToolError] $ FsRead:
     key := string(path)
-    match cache.get(key):
+    match cache.get(&key).copied():
         .Some(found) => .Ok(found)
         .None =>
-            found := anchors(load!(path)?, patterns, string(path).ends_with(".md"))
+            found := box(anchors(load!(path)?, patterns, string(path).ends_with(".md")))
             cache[key] = found
             .Ok(found)
 
@@ -101,7 +102,7 @@ fn reference!(
     fragment := parts.get(1).unwrap_or("")
     if !fragment.is_empty():
         name := decode_component(fragment).map_err(fn(error): ToolError.Host("$error"))?
-        if !known!(target, cache, patterns)?.contains_key(name):
+        if !known!(target, cache, patterns)?.contains_key(&name):
             return .Ok(.Some("$source: missing link anchor $destination"))
     .Ok(.None)
 
@@ -131,7 +132,7 @@ pub fn check!(specification: Path, cases: Path) -> Result[List[string], ToolErro
             failures.push("$fixture: missing specification $citation")
         else if (
             !fragment.is_empty()
-            && !known!(target, &mut cache, &patterns)?.contains_key(fragment)
+            && !known!(target, &mut cache, &patterns)?.contains_key(&fragment)
         ):
             failures.push("$fixture: missing specification anchor $citation")
     repository := specification.parent().unwrap_or(Path("."))
@@ -149,7 +150,7 @@ pub fn check!(specification: Path, cases: Path) -> Result[List[string], ToolErro
                 # The old negative lookbehind excludes Markdown images.
                 if whole.start > 0 && bytes[whole.start - 1] == 33:
                     continue
-                target := link_target(group(found, 1))
+                target := link_target(group(&found, 1))
                 match reference!(source, target, &mut cache, &patterns)?:
                     .Some(problem) => failures.push(problem)
                     .None => pass
@@ -162,11 +163,11 @@ tests:
         patterns := Patterns::new().expect("patterns")
         text := "# Héllo *World*\n# Héllo *World*\n\n1. r[flow.rule] Rule.\n\n```text\nr[flow.code]\n```\n"
         ids := anchors(text, &patterns)
-        assert(ids.contains_key("héllo-world"))
-        assert(ids.contains_key("héllo-world-1"))
-        assert(ids.contains_key("r-flow.rule"))
-        assert(!ids.contains_key("r-flow.code"))
-        assert(!anchors("r[flow.rule] Rule.", &patterns, false).contains_key("r-flow.rule"))
+        assert(ids.contains_key(&"héllo-world"))
+        assert(ids.contains_key(&"héllo-world-1"))
+        assert(ids.contains_key(&"r-flow.rule"))
+        assert(!ids.contains_key(&"r-flow.code"))
+        assert(!anchors("r[flow.rule] Rule.", &patterns, false).contains_key(&"r-flow.rule"))
 
     it("anchors parse angle targets and omit link titles"):
         assert_equal(link_target(" <chapter.md#part> title"), "chapter.md#part")

@@ -40,7 +40,7 @@ fn path_order(path: string) -> List[u16]:
 
 pub fn idempotence(once: Map[string, string], twice: Map[string, string], status: i32?) -> Target:
     # cost: one hash lookup per resulting file, then sort only changed names for reporting.
-    changed := [for (path, text) in twice if once.get(*path) != .Some(
+    changed := [for (path, text) in &twice if once.get(path).copied() != .Some(
         *text,
     ) => *path].sorted_by_key(fn(path): path_order(*path))
     Target {
@@ -67,20 +67,26 @@ pub fn run!(
         _ := directory.keep()
     let mut catalog = Catalog::new(root)?
     package := generate_package!(&mut catalog, "fmt", 10000)?
-    write_tree!(directory.path, package.files)?
-    if !supports_command!(hd, "fmt", directory.path, [("HD_CACHE", .Some(string(cache)))])?:
+    write_tree!(directory.path, &package.files)?
+    if !supports_command!(hd, "fmt", directory.path, &[("HD_CACHE", .Some(string(cache)))])?:
         return .Ok(unavailable("n/a", "not supported by this hd: no hd fmt"))
     start := monotonic()
-    first := invoke!(hd, ["fmt"], directory.path, [("HD_CACHE", .Some(string(cache)))], seconds=30)?
+    first := invoke!(
+        hd,
+        &["fmt"],
+        directory.path,
+        &[("HD_CACHE", .Some(string(cache)))],
+        seconds=30,
+    )?
     milliseconds := elapsed(start).as_milliseconds()
     if (reason := run_problem(&first, 30, "hd fmt")?).is_some():
         return .Ok(unavailable("fail", reason.expect("failed first format")))
     once := snapshot!(directory.path)?
     second := invoke!(
         hd,
-        ["fmt"],
+        &["fmt"],
         directory.path,
-        [("HD_CACHE", .Some(string(cache)))],
+        &[("HD_CACHE", .Some(string(cache)))],
         seconds=30,
     )?
     twice := snapshot!(directory.path)?

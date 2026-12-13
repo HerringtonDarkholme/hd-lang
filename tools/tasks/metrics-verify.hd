@@ -25,7 +25,7 @@ pub fn main!() -> ExitCode $ Args + Console + FsRead + Env:
             .Err(error) =>
                 eprintln("$error")
                 return ExitCode(1)
-    match verify(runs[0], runs[1]):
+    match verify(&runs[0], &runs[1]):
         .Ok(lines) =>
             println(lines.join("\n"))
             ExitCode(0)

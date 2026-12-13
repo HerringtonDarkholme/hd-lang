@@ -36,17 +36,17 @@ fn case_times!(
     repeat: i64,
 ) -> Result[(f64, f64), ToolError] $ FsRead + FsWrite + Process + Clock:
     dir := dirs.create!("dev-$name-$repeat")?
-    write_tree!(dir, micro_test_package!(catalog, root, name, repeat)?)?
+    write_tree!(dir, &micro_test_package!(catalog, root, name, repeat)?)?
     dev := percentile(
-        command_times!(hd, dirs, [dir], ["test"], cache, "hd test", seconds=120, warmup=false)?
+        &command_times!(hd, dirs, &[dir], &["test"], cache, "hd test", seconds=120, warmup=false)?
             .samples[0],
     )
     optimized := percentile(
-        command_times!(
+        &command_times!(
             hd,
             dirs,
-            [dir],
-            ["test", "--release"],
+            &[dir],
+            &["test", "--release"],
             cache,
             "hd test --release",
             seconds=120,
@@ -67,14 +67,14 @@ fn measure!(
     empty := dirs.create!("dev-empty")?
     write_tree!(
         empty,
-        program_files!(
+        &program_files!(
             &mut catalog,
-            programs.programs["dev-speed/empty-test"],
-            {},
+            &programs.programs[&"dev-speed/empty-test"],
+            &{},
             "dev-speed/empty-test",
         )?,
     )?
-    help := capture!(hd, ["help", "test"], empty)?
+    help := capture!(hd, &["help", "test"], empty)?
     if help.status != .Some(0) || !(help.stdout + help.stderr).contains("--release"):
         return .Ok(
             [
@@ -97,15 +97,15 @@ fn measure!(
             ],
         )
     baseline_dev := percentile(
-        command_times!(hd, dirs, [empty], ["test"], cache, "hd test", seconds=120, warmup=false)?
+        &command_times!(hd, dirs, &[empty], &["test"], cache, "hd test", seconds=120, warmup=false)?
             .samples[0],
     )
     baseline_opt := percentile(
-        command_times!(
+        &command_times!(
             hd,
             dirs,
-            [empty],
-            ["test", "--release"],
+            &[empty],
+            &["test", "--release"],
             cache,
             "hd test --release",
             seconds=120,
@@ -138,7 +138,7 @@ fn measure!(
     let worst = ratios[0]
     let logs = 0.0
     let mut labels: List[string] = []
-    for (name, ratio) in ratios:
+    for (name, ratio) in &ratios:
         logs += ratio.ln()
         labels.push("$name ${fixed_two(ratio)}x")
         if ratio > worst._1:

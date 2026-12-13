@@ -28,15 +28,9 @@ pub fn options(args: List[string]) -> Result[Map[string, string], ToolError]:
 @error
 enum InvocationError:
     @error("$error")
-    Process(
-        @from
-        error: ProcessError,
-    )
+    Process(@from error: ProcessError)
     @error("count-reasons command deadline exceeded")
-    Deadline(
-        @from
-        error: TimedOut,
-    )
+    Deadline(@from error: TimedOut)
 
 pub fn build_reports!(
     root: Path,
@@ -101,23 +95,24 @@ pub fn run!(
     values: Map[string, string],
 ) -> Result[bool, ToolError] $ FsRead + FsWrite + Process + Clock + Console + Env:
     output := cwd.join(
-        values.get("--output").unwrap_or(string(root.join("target/conservative-sites"))),
+        values.get(&"--output").copied().unwrap_or(string(root.join("target/conservative-sites"))),
     )
         .normalize()
-    input := cwd.join(values.get("--input").unwrap_or(string(output.join("reports")))).normalize()
+    input := cwd.join(values.get(&"--input").copied().unwrap_or(string(output.join("reports"))))
+        .normalize()
     create_dir_all!(output).map_err(fn(error): ToolError.Host("$error"))?
-    if !values.contains_key("--input"):
-        build_reports!(root, cwd, output, input, values.get("--runner"))?
+    if !values.contains_key(&"--input"):
+        build_reports!(root, cwd, output, input, values.get(&"--runner").copied())?
     programs := audit_paths!(root)?
     report := read_report(
         read_text!(input.join("reasons.tsv")).map_err(fn(error): ToolError.Host("$error"))?,
         read_text!(input.join("digests.tsv")).map_err(fn(error): ToolError.Host("$error"))?,
         programs,
     )?
-    write_text!(output.join("actual.json"), measurement(report))
+    write_text!(output.join("actual.json"), measurement(&report))
         .map_err(fn(error): ToolError.Host("$error"))?
     let base: Map[string, u64]? = .None
-    if (base_path := values.get("--base")).is_some():
+    if (base_path := values.get(&"--base").copied()).is_some():
         path := cwd.join(base_path.unwrap_or(""))
         if stat!(path).map_err(fn(error): ToolError.Host("$error"))?.is_some():
             match read_text!(path).map_err(fn(error): ToolError.Host("$error")).and_then(read_base):
@@ -126,8 +121,8 @@ pub fn run!(
                     eprintln(
                         "::warning::unreadable base ${base_path.unwrap_or("")} (Error: $error): report only",
                     )
-    compared := compare(report, base)
-    let (text, failed) = verdict(&compared, base.is_some(), values.get("--cost-ok"))
+    compared := compare(&report, &base)
+    let (text, failed) = verdict(&compared, base.is_some(), values.get(&"--cost-ok").copied())
     summary := "$text\n${compared.table}"
     write_text!(output.join("summary.md"), summary).map_err(fn(error): ToolError.Host("$error"))?
     print(summary)
@@ -185,34 +180,32 @@ tests:
                 )
             calls := process.received()
             assert_equal(calls.len(), 2)
-            call := calls[0]
+            call := &calls[0]
             filter := ["count_reasons", "--exact", "--ignored", "--nocapture"]
-            assert_equal(
-                call.args,
-                if runner.is_some():
-                    filter
-                else:
-                    [
-                        "test",
-                        "-q",
-                        "-j",
-                        "2",
-                        "-p",
-                        "hd_driver",
-                        "--test",
-                        "count_reasons",
-                        "--",
-                        filter...,
-                    ]
-            )
+            expected_args := if runner.is_some():
+                filter
+            else:
+                [
+                    "test",
+                    "-q",
+                    "-j",
+                    "2",
+                    "-p",
+                    "hd_driver",
+                    "--test",
+                    "count_reasons",
+                    "--",
+                    filter...,
+                ]
+            assert_equal(&call.args, &expected_args)
             assert_equal(
                 call.current_dir,
                 .Some(Path(if runner.is_some(): "/repo/crates/hd_driver" else: "/repo"))
             )
             assert(!call.env_cleared)
             assert_equal(
-                call.env,
-                [
+                &call.env,
+                &[
                     ("HD_CORPUS_DEV", .None),
                     ("HD_CORPUS_EVERY", .Some("1")),
                     ("HD_CORPUS_PARTS", .Some("bench")),
@@ -236,7 +229,7 @@ tests:
             )
         clock := ManualClock::new(Timestamp::from_unix_milliseconds(0))
         console := MemoryConsole::new()
-        environment := ScriptedEnv::new({})
+        environment := box(ScriptedEnv::new({}))
         $.with(
             FsRead=fs,
             FsWrite=fs,
@@ -253,12 +246,12 @@ tests:
             assert(write_text!(Path("/input/reasons.tsv"), rows).is_ok())
             assert(write_text!(Path("/input/digests.tsv"), digests).is_ok())
             actual := read_report(rows, digests, ["bench/programs/loop/main.hd"]).expect("base")
-            assert(write_text!(Path("/input/base.json"), measurement(actual)).is_ok())
+            assert(write_text!(Path("/input/base.json"), measurement(&actual)).is_ok())
             let mut values = options(
                 ["--input", "/input", "--output", "/output", "--base", "/input/base.json"],
             )
                 .expect("options")
-            assert(!run!(Path("/repo"), Path("/work"), values).expect("same counts"))
+            assert(!run!(Path("/repo"), Path("/work"), values.clone()).expect("same counts"))
             assert(
                 write_text!(
                     Path("/input/reasons.tsv"),
@@ -266,16 +259,16 @@ tests:
                 )
                     .is_ok(),
             )
-            assert(run!(Path("/repo"), Path("/work"), values).expect("increase"))
+            assert(run!(Path("/repo"), Path("/work"), values.clone()).expect("increase"))
             assert(console.error_output().join("").contains("conservative sites 1 -> 2 (+1)"))
             values["--cost-ok"] = "One new pending path."
-            assert(!run!(Path("/repo"), Path("/work"), values).expect("accepted"))
+            assert(!run!(Path("/repo"), Path("/work"), values.clone()).expect("accepted"))
             values["--base"] = "/missing.json"
-            assert(!run!(Path("/repo"), Path("/work"), values).expect("missing base"))
+            assert(!run!(Path("/repo"), Path("/work"), values.clone()).expect("missing base"))
             assert_equal(process.spawned().len(), 4)
 
     it("conservative options reject missing values and preserve last duplicate"):
         assert(options(["--input"]).is_err())
         assert(options(["--input", ""]).is_err())
         assert(options(["--unknown", "x"]).is_err())
-        assert_equal(options(["--input", "a", "--input", "b"]).expect("duplicate")["--input"], "b")
+        assert_equal(options(["--input", "a", "--input", "b"]).expect("duplicate")[&"--input"], "b")
