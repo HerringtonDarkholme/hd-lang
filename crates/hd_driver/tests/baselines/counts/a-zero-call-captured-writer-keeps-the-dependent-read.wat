@@ -343,7 +343,7 @@
       i32.store $heap
     end
   )
-  (func $element (result i32 i32) (local $t5 i32) (local $t3 i32) (local $t2 i32) (local $t1 i32) (local $t4 i32) (local $t0 i32) (local $ps i32) (local $change.0 i32) (local $change.1 i32) (local $t6 i32)
+  (func $element (result i32 i32) (local $t4 i32) (local $t2 i32) (local $d i32) (local $t1 i32) (local $t3 i32) (local $t0 i32) (local $ps i32) (local $change.0 i32) (local $change.1 i32) (local $t5 i32)
     ;; 24 |     let mut ps = [box(P { name: "a" })]
     global.get $stack
     global.get $stack_limit
@@ -363,37 +363,37 @@
       i32.const 1
       call $"impl[T] FromListLiteral[T] for List[T].literal_with_capacity[*P]"
       local.set $t1
+      local.set $d
       local.set $t2
-      local.set $t3
       local.get $t0
       i64.const 0
       i64.store $heap
       local.get $t0
       i32.const 8
       i32.add
-      local.set $t4
-      local.get $t4
+      local.set $t3
       local.get $t3
-      i32.store $heap
-      local.get $t4
       local.get $t2
+      i32.store $heap
+      local.get $t3
+      local.get $d
       i32.store $heap offset=4
-      local.get $t4
+      local.get $t3
       local.get $t1
       i32.store $heap offset=8
-      local.get $t4
+      local.get $t3
       i32.const 1
       i32.store $heap offset=12
-      local.get $t4
+      local.get $t3
       i32.const 1
       i32.store $heap offset=16
-      local.get $t4
+      local.get $t3
       i32.const 1
       i32.store $heap offset=20
-      local.get $t4
+      local.get $t3
       i32.const 1
       i32.store $heap offset=24
-      local.get $t4
+      local.get $t3
       i32.const 1
       i32.store $heap offset=28
       i32.const 1
@@ -401,46 +401,46 @@
       i32.const 942 ;; &"a"
       i32.const 1
       local.set $t1
-      local.set $t2
+      local.set $d
       i32.const 8
       i32.const 2
       call $rt:new/class-1
-      local.set $t3
-      local.get $t3
-      local.get $t2
-      i32.store $heap
-      local.get $t3
-      local.get $t1
-      i32.store $heap offset=4
-      local.get $t3
-      local.set $t1
-      i32.const 0
-      local.set $t3
-      local.get $t4
       local.set $t2
       local.get $t2
+      local.get $d
+      i32.store $heap
+      local.get $t2
+      local.get $t1
+      i32.store $heap offset=4
+      local.get $t2
+      local.set $t1
+      i32.const 0
+      local.set $t2
+      local.get $t3
+      local.set $d
+      local.get $d
       local.get $t1
       call $"impl[T] FromListLiteral[T] for List[T].literal_push[*P]"
       i32.const 0
-      local.set $t2
+      local.set $d
       i32.const 0
       local.set $t1
-      local.get $t4
+      local.get $t3
       i32.load $heap
       local.set $t1
-      local.get $t4
+      local.get $t3
       i32.load $heap offset=4
-      local.set $t2
-      local.get $t4
+      local.set $d
+      local.get $t3
       i32.load $heap offset=8
-      local.set $t3
-      local.get $t4
+      local.set $t2
+      local.get $t3
       local.get $ps
       i32.store $heap
-      local.get $t4
+      local.get $t3
       local.get $change.0
       i32.store $heap offset=4
-      local.get $t4
+      local.get $t3
       local.get $change.1
       i32.store $heap offset=8
       i32.const 32
@@ -451,10 +451,10 @@
       local.get $t1
       i32.store $heap
       local.get $ps
-      local.get $t2
+      local.get $d
       i32.store $heap offset=4
       local.get $ps
-      local.get $t3
+      local.get $t2
       i32.store $heap offset=8
       local.get $ps
       i32.const 1
@@ -484,35 +484,35 @@
       i32.sub
       local.set $t1
       local.get $ps
-      local.set $t2
-      local.get $t5
+      local.set $d
+      local.get $t4
       if
-        local.get $t5
+        local.get $t4
         i32.load $heap
-        local.set $t3
-        local.get $t3
+        local.set $t2
+        local.get $t2
         i32.const 2031616
         i32.and
         i32.const 2031616
         i32.eq
         if
-          local.get $t5
+          local.get $t4
           call $loan_unshare
         else
-          local.get $t5
-          local.get $t3
+          local.get $t4
+          local.get $t2
           i32.const 65536
           i32.sub
           i32.store $heap
         end
-        local.get $t6
+        local.get $t5
         i32.const 65536
         i32.sub
-        local.set $t6
+        local.set $t5
       end
       local.get $t1
-      local.set $t5
-      local.get $t5
+      local.set $t4
+      local.get $t4
       i32.load $heap
       local.set $t1
       local.get $t1
@@ -521,87 +521,87 @@
       i32.const 2031616
       i32.eq
       if
-        local.get $t5
+        local.get $t4
         call $loan_share
       else
-        local.get $t5
+        local.get $t4
         local.get $t1
         i32.const 65536
         i32.add
         i32.store $heap
       end
-      local.get $t6
+      local.get $t5
       i32.const 65536
       i32.add
-      local.set $t6
-      local.get $t2
+      local.set $t5
+      local.get $d
       i32.const 0
       call $"impl[T, I < Unsigned] Index[I] for List[T].index[*mut P, usize]"
       local.set $t1
       i32.const 0
-      local.set $t2
+      local.set $d
       local.get $t1
       i32.load $heap
-      local.set $t2
-      i32.const 0
       local.set $t1
-      local.get $t2
+      local.get $t1
       call $name_of
+      local.set $d
+      i32.const 0
       local.set $t1
       i32.const 0
-      local.set $t2
+      local.set $t1
     ;; 27 |     repeat(0, change)
       local.get $change.0
       local.get $change.1
+      local.set $t1
       local.set $t2
-      local.set $t3
       i32.const 0
       local.set $change.0
       i32.const 0
       local.set $change.1
       i32.const 0
-      local.get $t3
       local.get $t2
+      local.get $t1
       call $"repeat[element#closure1]"
     ;; 28 |     *d
-      local.get $t1
+      local.get $d
       i32.load $heap
       local.set $change.0
-      local.get $t1
+      local.get $d
       i32.load $heap offset=4
       local.set $change.1
       local.get $change.0
       call $retain
-      local.get $t5
+      local.get $t4
       if
-        local.get $t5
+        local.get $t4
         i32.load $heap
-        local.set $t1
-        local.get $t1
+        local.set $d
+        local.get $d
         i32.const 2031616
         i32.and
         i32.const 2031616
         i32.eq
         if
-          local.get $t5
+          local.get $t4
           call $loan_unshare
         else
-          local.get $t5
-          local.get $t1
+          local.get $t4
+          local.get $d
           i32.const 65536
           i32.sub
           i32.store $heap
         end
-        local.get $t6
+        local.get $t5
         i32.const 65536
         i32.sub
-        local.set $t6
-        i32.const 0
         local.set $t5
+        i32.const 0
+        local.set $t4
       end
     ;; 24 |     let mut ps = [box(P { name: "a" })]
       i32.const 0
-      local.set $t1
+      local.set $d
       local.get $ps
       call $rt:release_ref
       i32.const 0

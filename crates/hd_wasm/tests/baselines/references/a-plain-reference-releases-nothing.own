@@ -65,15 +65,15 @@ fn first(xs: &List[string]) -> usize:
 >   %0 = Read borrow [$0] : &List[string]
 >   %1 = Call std/ops/Index.index for List[string] [usize] via Impl (%0, 0:usize) : &string
 >   %2 = Ref local [*%1] : &string
->   %3 = Drop [%1] : ()
->   %4 = LoanBegin %2 #0 : ()
->   %5 = Store [$1] %2 : ()
+>   %3 = LoanBegin %2 #0 : ()
+>   %4 = Store [$1] %2 : ()
+>   %5 = Drop [%1] : ()
 >   %11 = Block %8 : usize
     a.len()
 >   %6 = Read move [$1] : &string
 >   %7 = Intrinsic Empty [] : ()
 >   %8 = Call std/text/impl string.len[] (%6) : usize
->   %9 = LoanClose %4 : ()
+>   %9 = LoanClose %3 : ()
 >   %10 = Drop [%6] : ()
 >   summary kept []
 

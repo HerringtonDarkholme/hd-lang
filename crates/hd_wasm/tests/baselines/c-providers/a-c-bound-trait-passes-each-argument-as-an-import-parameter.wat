@@ -829,15 +829,13 @@
               i32.const 0
               local.set $t7
               local.get $t12
+              i32.load $heap
               local.set $t7
+              i32.const 0
+              local.set $t12
               i32.const 0
               local.set $t12
               local.get $t7
-              i32.load $heap
-              local.set $t12
-              i32.const 0
-              local.set $t7
-              local.get $t12
               i64.extend_i32_s
               local.set $t13
               local.get $t13

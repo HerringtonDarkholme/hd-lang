@@ -673,7 +673,7 @@
     global.set $stack
   )
   (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $t5 i32) (local $t4 i32) (local $t3 i32) (local $error i32) (local $t2 i32) (local $t1 i64) (local $t6 i32) (local $t0 i32) (local $t7 i32) (local $t8 i32) (local $t9 i32) (local $t10 i32) (local $t11 i32) (local $t12 i64) (local $t13 i32) (local $t14 i32) (local $t15 i32) (local $message.0 i32) (local $message.1 i32) (local $t16 i64) (local $value.1'1 i32) (local $value.0'1 i32) (local $value.1'2 i32) (local $value.0'2 i32) (local $t17 i32) (local $t18 i32) (local $t19 i32) (local $t20 i32) (local $t21 i32) (local $t22 i32) (local $t23 i32) (local $t24 i32) (local $t25 i32) (local $t26 i32) (local $t27 i32)
-    ;; 9 |     $.with(Env=box(ScriptedEnv::new({"HOME": "/home/alice"})), Sys=box(ScriptedSys::new({"os": "linux"}))):
+    ;; 8 |     $.with(Env=box(ScriptedEnv::new({"HOME": "/home/alice"})), Sys=box(ScriptedSys::new({"os": "linux"}))):
     global.get $stack
     global.get $stack_limit
     i32.sub
@@ -1072,7 +1072,7 @@
       i32.const 0
       local.set $t7
       block
-    ;; 10 |         println(home_dir().expect("home").expect("available home"))
+    ;; 9 |         println(home_dir().expect("home").expect("available home"))
         local.get $t13
         local.get $t9
         local.get $t10
@@ -1247,7 +1247,7 @@
         local.get $provider0
         local.get $provider0.vtable
         call $"println[std.path.Path]"
-    ;; 11 |         println(config_dir().expect("config").expect("available config"))
+    ;; 10 |         println(config_dir().expect("config").expect("available config"))
         local.get $t13
         local.get $t9
         local.get $t10
@@ -1422,7 +1422,7 @@
         local.get $provider0
         local.get $provider0.vtable
         call $"println[std.path.Path]"
-    ;; 12 |         println(cache_dir().expect("cache").expect("available cache"))
+    ;; 11 |         println(cache_dir().expect("cache").expect("available cache"))
         local.get $t13
         local.get $t9
         local.get $t10
@@ -1597,7 +1597,7 @@
         local.get $provider0
         local.get $provider0.vtable
         call $"println[std.path.Path]"
-    ;; 9 |     $.with(Env=box(ScriptedEnv::new({"HOME": "/home/alice"})), Sys=box(ScriptedSys::new({"os": "linux"}))):
+    ;; 8 |     $.with(Env=box(ScriptedEnv::new({"HOME": "/home/alice"})), Sys=box(ScriptedSys::new({"os": "linux"}))):
       end
       local.get $t13
       call $rt:release_ref
@@ -2273,7 +2273,7 @@
     local.get $t8
   )
   (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $t4 i32) (local $value.0 i32) (local $value.1 i32) (local $t3 i32) (local $t2 i32) (local $t1 i64) (local $t0 i32) (local $t5 i32) (local $t6 i32)
-    ;; 9 |     $.with(Env=box(ScriptedEnv::new({"HOME": "/home/alice"})), Sys=box(ScriptedSys::new({"os": "linux"}))):
+    ;; 8 |     $.with(Env=box(ScriptedEnv::new({"HOME": "/home/alice"})), Sys=box(ScriptedSys::new({"os": "linux"}))):
     global.get $stack
     global.get $stack_limit
     i32.sub
@@ -2580,7 +2580,7 @@
     local.get $t6
     i32.const 1
     i32.store $heap offset=64
-    ;; 10 |         println(home_dir().expect("home").expect("available home"))
+    ;; 9 |         println(home_dir().expect("home").expect("available home"))
     i32.const 0
     local.get $t6
     i32.const 1464 ;; &vtable[rt:dyn_slot]
@@ -2683,7 +2683,7 @@
     local.get $provider0
     local.get $provider0.vtable
     call $"println[std.path.Path]"
-    ;; 11 |         println(config_dir().expect("config").expect("available config"))
+    ;; 10 |         println(config_dir().expect("config").expect("available config"))
     local.get $value.0
     if
       local.get $value.0
@@ -2793,7 +2793,7 @@
     local.get $provider0
     local.get $provider0.vtable
     call $"println[std.path.Path]"
-    ;; 12 |         println(cache_dir().expect("cache").expect("available cache"))
+    ;; 11 |         println(cache_dir().expect("cache").expect("available cache"))
     local.get $value.0
     if
       local.get $value.0
@@ -2903,7 +2903,7 @@
     local.get $provider0
     local.get $provider0.vtable
     call $"println[std.path.Path]"
-    ;; 9 |     $.with(Env=box(ScriptedEnv::new({"HOME": "/home/alice"})), Sys=box(ScriptedSys::new({"os": "linux"}))):
+    ;; 8 |     $.with(Env=box(ScriptedEnv::new({"HOME": "/home/alice"})), Sys=box(ScriptedSys::new({"os": "linux"}))):
     local.get $value.0
     if
       local.get $value.0

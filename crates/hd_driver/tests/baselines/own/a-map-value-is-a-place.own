@@ -33,11 +33,11 @@ fn restock(mut shelves: Map[string, Stock], name: string) -> Map[string, Stock]:
 >   %7 = LoanEnd [%5] : ()
 >   %8 = LoanEnd [%4] : ()
 >   %9 = Ref mut local [*%6] : &mut Stock
->   %10 = Drop [%6] : ()
->   %11 = LoanBegin %9 #1 : ()
->   %12 = Call app/main/add[] (%9, 1:i32) : ()
->   %13 = LoanClose %11 : ()
->   %14 = Drop [%9] : ()
+>   %10 = LoanBegin %9 #1 : ()
+>   %11 = Call app/main/add[] (%9, 1:i32) : ()
+>   %12 = LoanClose %10 : ()
+>   %13 = Drop [%9] : ()
+>   %14 = Drop [%6] : ()
 >   %27 = Block %25 : Map[string, Stock]
     shelves[&name].count = 5
 >   %15 = Ref mut local frame [$0] : &mut Map[string, Stock]

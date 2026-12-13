@@ -123,10 +123,10 @@ fn element_receiver(xs: &mut List[Vec2], i: usize) -> void:
 >   %1 = Read copy [$1] : usize
 >   %2 = Call std/ops/IndexMut.index_mut for List[Vec2] [usize] via Impl (%0, %1) : &mut Vec2
 >   %3 = Ref mut local [*%2] : &mut Vec2
->   %4 = Drop [%2] : ()
->   %5 = LoanBegin %3 #0 : ()
->   %6 = LoanBegin %3 #2 : ()
->   %7 = Store [$2] %3 : ()
+>   %4 = LoanBegin %3 #0 : ()
+>   %5 = LoanBegin %3 #2 : ()
+>   %6 = Store [$2] %3 : ()
+>   %7 = Drop [%2] : ()
 >   %8 = Store [$3] 1:i64 : ()
 >   %9 = Read copy [*$2 .x] : i64
 >   %10 = Read copy [$3] : i64
@@ -135,7 +135,7 @@ fn element_receiver(xs: &mut List[Vec2], i: usize) -> void:
 >   %13 = Break L0 - : never
 >   %14 = Block - : ()
 >   %15 = Scope %14 [] : ()
->   %16 = LoanClose %5 : ()
+>   %16 = LoanClose %4 : ()
 >   %17 = Drop [$2] : ()
 >   %18 = Block - : ()
 >   summary kept [] writes
@@ -153,9 +153,9 @@ fn element_read(xs: List[Vec2], i: usize) -> usize:
 >   %3 = Call std/ops/Index.index for List[Vec2] [usize] via Impl (%1, %2) : &Vec2
 >   %4 = LoanEnd [%1] : ()
 >   %5 = Ref local [*%3] : &Vec2
->   %6 = Drop [%3] : ()
->   %7 = LoanBegin %5 #0 : ()
->   %8 = Store [$2] %5 : ()
+>   %6 = LoanBegin %5 #0 : ()
+>   %7 = Store [$2] %5 : ()
+>   %8 = Drop [%3] : ()
 >   %9 = Read borrow [*$2 .name] : string
 >   %10 = Store [$3] %9 : ()
 >   %11 = Read borrow [$3] : string
@@ -166,7 +166,7 @@ fn element_read(xs: List[Vec2], i: usize) -> usize:
 >   %16 = Break L1 %15 : never
 >   %17 = Block - : usize
 >   %18 = Scope %17 [] : usize
->   %19 = LoanClose %7 : ()
+>   %19 = LoanClose %6 : ()
 >   %20 = Drop [$2] : ()
 >   %21 = Intrinsic ParamOwned [0:i32] : bool
 >   %22 = Drop [$0] : ()

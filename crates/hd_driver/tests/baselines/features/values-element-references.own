@@ -50,9 +50,9 @@ fn rewarded(players: List[Player], best: usize, s: string) -> List[Player]:
 >   %8 = Call std/ops/IndexMut.index_mut for List[Player] [usize] via Impl (%6, %7) : &mut Player
 >   %9 = LoanEnd [%6] : ()
 >   %10 = Ref mut local [*%8] : &mut Player
->   %11 = Drop [%8] : ()
->   %12 = LoanBegin %10 #1 : ()
->   %13 = Store [$13] %10 : ()
+>   %11 = LoanBegin %10 #1 : ()
+>   %12 = Store [$13] %10 : ()
+>   %13 = Drop [%8] : ()
 >   %14 = Store [$14] 10:i32 : ()
 >   %15 = Read copy [*$13 .score] : i32
 >   %16 = Read copy [$14] : i32
@@ -61,7 +61,7 @@ fn rewarded(players: List[Player], best: usize, s: string) -> List[Player]:
 >   %19 = Break L5 - : never
 >   %20 = Block - : ()
 >   %21 = Scope %20 [] : ()
->   %22 = LoanClose %12 : ()
+>   %22 = LoanClose %11 : ()
 >   %23 = Drop [$13] : ()
     out[best].score += 1
 >   %24 = Ref mut local frame [$3] : &mut List[Player]
@@ -166,9 +166,9 @@ fn by_key(m: Map[string, Player], k: string) -> Map[string, Player]:
 >   %11 = LoanEnd [%7] : ()
 >   %12 = Drop [$1] : ()
 >   %13 = Ref mut local [*%9] : &mut Player
->   %14 = Drop [%9] : ()
->   %15 = LoanBegin %13 #1 : ()
->   %16 = Store [$3] %13 : ()
+>   %14 = LoanBegin %13 #1 : ()
+>   %15 = Store [$3] %13 : ()
+>   %16 = Drop [%9] : ()
 >   %17 = Store [$4] 10:i32 : ()
 >   %18 = Read copy [*$3 .score] : i32
 >   %19 = Read copy [$4] : i32
@@ -177,7 +177,7 @@ fn by_key(m: Map[string, Player], k: string) -> Map[string, Player]:
 >   %22 = Break L0 - : never
 >   %23 = Block - : ()
 >   %24 = Scope %23 [] : ()
->   %25 = LoanClose %15 : ()
+>   %25 = LoanClose %14 : ()
 >   %26 = Drop [$3] : ()
     out
 >   %27 = FlagClear [$2] #6 : ()

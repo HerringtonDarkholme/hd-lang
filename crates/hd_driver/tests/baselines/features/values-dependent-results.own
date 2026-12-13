@@ -22,9 +22,9 @@ fn first_name(us: &List[User]) -> &string:
 >   %0 = Read borrow [$0] : &List[User]
 >   %1 = Call std/ops/Index.index for List[User] [usize] via Impl (%0, 0:usize) : &User
 >   %2 = Ref local [*%1 .name] : &string
->   %3 = Drop [%1] : ()
->   %4 = LoanBegin %2 #0 : ()
->   %5 = LoanClose %4 : ()
+>   %3 = LoanBegin %2 #0 : ()
+>   %4 = LoanClose %3 : ()
+>   %5 = Drop [%1] : ()
 >   %6 = Block %2 : &string
 >   summary kept []
 
@@ -59,9 +59,9 @@ fn read_list(us: List[User]) -> usize:
 >   %3 = Read borrow [$1] : &List[User]
 >   %4 = Call std/ops/Index.index for List[User] [usize] via Impl (%3, 0:usize) : &User
 >   %5 = Ref local [*%4 .name] : &string
->   %6 = Drop [%4] : ()
->   %7 = LoanBegin %5 #0 : ()
->   %8 = LoanClose %7 : ()
+>   %6 = LoanBegin %5 #0 : ()
+>   %7 = LoanClose %6 : ()
+>   %8 = Drop [%4] : ()
 >   %9 = Break L0 %5 : never
 >   %10 = Block - : &string
 >   %11 = Scope %10 [] : &string

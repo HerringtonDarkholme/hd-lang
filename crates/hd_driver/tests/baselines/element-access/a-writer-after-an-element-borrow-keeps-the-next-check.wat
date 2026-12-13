@@ -82,14 +82,12 @@
       i32.const 0
       local.set $values.buffer.capacity
       local.get $values.len
-      local.set $values.buffer.capacity
-      i32.const 0
-      local.set $values.len
-      local.get $values.buffer.capacity
       call $inspect
       local.set $before
       i32.const 0
-      local.set $values.buffer.capacity
+      local.set $values.len
+      i32.const 0
+      local.set $values.len
     ;; 24 |     shorten(&mut items)
       local.get $values.buffer.ptr
       local.set $values.buffer.capacity
@@ -258,14 +256,12 @@
       i32.const 0
       local.set $values.buffer.capacity
       local.get $values.len
-      local.set $values.buffer.capacity
-      i32.const 0
-      local.set $values.len
-      local.get $values.buffer.capacity
       call $inspect
       local.set $before
       i32.const 0
-      local.set $values.buffer.capacity
+      local.set $values.len
+      i32.const 0
+      local.set $values.len
     ;; 24 |     shorten(&mut items)
       local.get $values.buffer.ptr
       local.set $values.buffer.capacity

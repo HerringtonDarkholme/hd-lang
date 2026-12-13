@@ -9,11 +9,11 @@ app/main/total
   %78 = Call std/ops/Index.index for List[string] [usize] via Impl (%76, %77) : &string
   %79 = LoanEnd [%76] : ()
   %80 = Ref local [*%78] : &string
-  %81 = Drop [%78] : ()
-  %82 = LoanBegin %80 #0 : ()
-  %83 = Call std/text/impl string.len[] (%80) : usize
-  %84 = LoanClose %82 : ()
-  %85 = Drop [%80] : ()
-  %86 = Prim Add [%75 %83] : usize
+  %81 = LoanBegin %80 #0 : ()
+  %82 = Call std/text/impl string.len[] (%80) : usize
+  %83 = LoanClose %81 : ()
+  %84 = Drop [%80] : ()
+  %85 = Drop [%78] : ()
+  %86 = Prim Add [%75 %82] : usize
   %87 = Store [$7] %86 : ()
   storage sub 0: $2 slot

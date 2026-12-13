@@ -81,14 +81,12 @@
       i32.const 0
       local.set $values.buffer.capacity
       local.get $values.len
-      local.set $values.buffer.capacity
-      i32.const 0
-      local.set $values.len
-      local.get $values.buffer.capacity
       call $inspect
       local.set $before
       i32.const 0
-      local.set $values.buffer.capacity
+      local.set $values.len
+      i32.const 0
+      local.set $values.len
     ;; 20 |     items[at] = Pair { left: 7, right: 9 }
       i64.const 7
       i64.const 9
@@ -249,14 +247,12 @@
       i32.const 0
       local.set $values.buffer.capacity
       local.get $values.len
-      local.set $values.buffer.capacity
-      i32.const 0
-      local.set $values.len
-      local.get $values.buffer.capacity
       call $inspect
       local.set $before
       i32.const 0
-      local.set $values.buffer.capacity
+      local.set $values.len
+      i32.const 0
+      local.set $values.len
     ;; 20 |     items[at] = Pair { left: 7, right: 9 }
       i64.const 7
       i64.const 9

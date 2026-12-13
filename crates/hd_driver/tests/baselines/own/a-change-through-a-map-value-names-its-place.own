@@ -34,12 +34,12 @@ fn add(mut m: Map[string, List[i64]], n: i64) -> Map[string, List[i64]]:
 >   %5 = Drop [%3] : ()
 >   %6 = LoanEnd [%2] : ()
 >   %7 = Ref mut local [*%4] : &mut List[i64]
->   %8 = Drop [%4] : ()
->   %9 = LoanBegin %7 #0 : ()
->   %10 = Read copy [$1] : i64
->   %11 = LoanBegin %7 #2 : ()
->   %12 = Store [$5] %7 : ()
->   %13 = Store [$6] %10 : ()
+>   %8 = LoanBegin %7 #0 : ()
+>   %9 = Read copy [$1] : i64
+>   %10 = LoanBegin %7 #2 : ()
+>   %11 = Store [$5] %7 : ()
+>   %12 = Drop [%4] : ()
+>   %13 = Store [$6] %9 : ()
 >   %14 = Read borrow [$5] : &mut List[i64]
 >   %15 = Coerce %14 [Weaken -] : &List[i64]
 >   %16 = Call std/collections.list/impl[T] List[T].len[i64] (%15) : usize
@@ -67,7 +67,7 @@ fn add(mut m: Map[string, List[i64]], n: i64) -> Map[string, List[i64]]:
 >   %38 = Break L1 - : never
 >   %39 = Block - : ()
 >   %40 = Scope %39 [] : ()
->   %41 = LoanClose %9 : ()
+>   %41 = LoanClose %8 : ()
 >   %42 = Drop [$5] : ()
 >   %88 = Block %86 : Map[string, List[i64]]
     m[&"a"].push(twice(n))
@@ -77,13 +77,13 @@ fn add(mut m: Map[string, List[i64]], n: i64) -> Map[string, List[i64]]:
 >   %46 = Drop [%44] : ()
 >   %47 = LoanEnd [%43] : ()
 >   %48 = Ref mut local [*%45] : &mut List[i64]
->   %49 = Drop [%45] : ()
->   %50 = LoanBegin %48 #0 : ()
->   %51 = Read copy [$1] : i64
->   %52 = Call app/main/twice[] (%51) : i64
->   %53 = LoanBegin %48 #2 : ()
->   %54 = Store [$2] %48 : ()
->   %55 = Store [$3] %52 : ()
+>   %49 = LoanBegin %48 #0 : ()
+>   %50 = Read copy [$1] : i64
+>   %51 = Call app/main/twice[] (%50) : i64
+>   %52 = LoanBegin %48 #2 : ()
+>   %53 = Store [$2] %48 : ()
+>   %54 = Drop [%45] : ()
+>   %55 = Store [$3] %51 : ()
 >   %56 = Read borrow [$2] : &mut List[i64]
 >   %57 = Coerce %56 [Weaken -] : &List[i64]
 >   %58 = Call std/collections.list/impl[T] List[T].len[i64] (%57) : usize
@@ -111,7 +111,7 @@ fn add(mut m: Map[string, List[i64]], n: i64) -> Map[string, List[i64]]:
 >   %80 = Break L0 - : never
 >   %81 = Block - : ()
 >   %82 = Scope %81 [] : ()
->   %83 = LoanClose %50 : ()
+>   %83 = LoanClose %49 : ()
 >   %84 = Drop [$2] : ()
     m
 >   %85 = FlagClear [$0] #8 : ()
@@ -147,15 +147,15 @@ fn add_at(mut m: Map[string, List[i64]], mut k: string) -> Map[string, List[i64]
 >   %7 = LoanEnd [%5] : ()
 >   %8 = LoanEnd [%4] : ()
 >   %9 = Ref mut local [*%6] : &mut List[i64]
->   %10 = Drop [%6] : ()
->   %11 = LoanBegin %9 #0 : ()
->   %12 = Ref mut local frame [$1] : &mut string
->   %13 = Call app/main/next[] (%12) : i64
->   %14 = LoanEnd [%12] : ()
->   %15 = Drop [$1] : ()
->   %16 = LoanBegin %9 #2 : ()
->   %17 = Store [$2] %9 : ()
->   %18 = Store [$3] %13 : ()
+>   %10 = LoanBegin %9 #0 : ()
+>   %11 = Ref mut local frame [$1] : &mut string
+>   %12 = Call app/main/next[] (%11) : i64
+>   %13 = LoanEnd [%11] : ()
+>   %14 = Drop [$1] : ()
+>   %15 = LoanBegin %9 #2 : ()
+>   %16 = Store [$2] %9 : ()
+>   %17 = Drop [%6] : ()
+>   %18 = Store [$3] %12 : ()
 >   %19 = Read borrow [$2] : &mut List[i64]
 >   %20 = Coerce %19 [Weaken -] : &List[i64]
 >   %21 = Call std/collections.list/impl[T] List[T].len[i64] (%20) : usize
@@ -183,7 +183,7 @@ fn add_at(mut m: Map[string, List[i64]], mut k: string) -> Map[string, List[i64]
 >   %43 = Break L0 - : never
 >   %44 = Block - : ()
 >   %45 = Scope %44 [] : ()
->   %46 = LoanClose %11 : ()
+>   %46 = LoanClose %10 : ()
 >   %47 = Drop [$2] : ()
 >   %51 = Block %49 : Map[string, List[i64]]
     m

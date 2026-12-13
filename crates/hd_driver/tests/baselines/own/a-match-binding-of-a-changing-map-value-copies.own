@@ -11,10 +11,10 @@ app/main/kept
   %26 = Drop [%24] : ()
   %27 = LoanEnd [%23] : ()
   %28 = Ref mut local [*%25] : &mut List[i64]
-  %29 = Drop [%25] : ()
-  %30 = LoanBegin %28 #0 : ()
-  %31 = LoanBegin %28 #2 : ()
-  %32 = Store [$4] %28 : ()
+  %29 = LoanBegin %28 #0 : ()
+  %30 = LoanBegin %28 #2 : ()
+  %31 = Store [$4] %28 : ()
+  %32 = Drop [%25] : ()
   %33 = Store [$5] 3:i64 : ()
   %34 = Read borrow [$4] : &mut List[i64]
   %35 = Coerce %34 [Weaken -] : &List[i64]
@@ -43,7 +43,7 @@ app/main/kept
   %58 = Break L0 - : never
   %59 = Block - : ()
   %60 = Scope %59 [] : ()
-  %61 = LoanClose %30 : ()
+  %61 = LoanClose %29 : ()
   %62 = Drop [$4] : ()
   %63 = Ref local frame [$3] : &List[i64]
   %64 = Call std/collections.list/impl[T] List[T].len[i64] (%63) : usize

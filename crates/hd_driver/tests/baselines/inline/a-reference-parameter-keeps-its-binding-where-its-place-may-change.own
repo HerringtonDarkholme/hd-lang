@@ -485,9 +485,9 @@ fn element(rows: &mut List[List[f64]]) -> void:
 >   %0 = Read borrow [$0] : &mut List[List[f64]]
 >   %1 = Call std/ops/IndexMut.index_mut for List[List[f64]] [usize] via Impl (%0, 0:usize) : &mut List[f64]
 >   %2 = Ref mut local [*%1] : &mut List[f64]
->   %3 = Drop [%1] : ()
->   %4 = LoanBegin %2 #1 : ()
->   %5 = Store [$1] %2 : ()
+>   %3 = LoanBegin %2 #1 : ()
+>   %4 = Store [$1] %2 : ()
+>   %5 = Drop [%1] : ()
 >   %6 = Store [$2] 0:usize : ()
 >   %7 = Store [$3] 1.0:f64 : ()
 >   %8 = Block - : ()
@@ -542,7 +542,7 @@ fn element(rows: &mut List[List[f64]]) -> void:
 >   %57 = Break L5 - : never
 >   %58 = Block - : ()
 >   %59 = Scope %58 [] : ()
->   %60 = LoanClose %4 : ()
+>   %60 = LoanClose %3 : ()
 >   %61 = Drop [$1] : ()
 >   %62 = Block - : ()
 >   summary kept [] writes

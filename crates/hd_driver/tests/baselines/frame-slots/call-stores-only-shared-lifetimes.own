@@ -164,10 +164,10 @@ fn storing(xs: List[string]) -> usize:
 >   %14 = Call std/ops/Index.index for List[string] [usize] via Impl (%13, 0:usize) : &string
 >   %15 = LoanEnd [%13] : ()
 >   %16 = Ref local [*%14] : &string
->   %17 = Drop [%14] : ()
->   %18 = LoanBegin %16 #0 : ()
->   %19 = Call app/main/remember[] (%12, %16) : ()
->   %20 = Drop [%16] : ()
+>   %17 = LoanBegin %16 #0 : ()
+>   %18 = Call app/main/remember[] (%12, %16) : ()
+>   %19 = Drop [%16] : ()
+>   %20 = Drop [%14] : ()
 >   %21 = LoanEnd [%12] : ()
     out[0].len()
 >   %22 = Ref local frame [$2] : &List[&string]
@@ -178,7 +178,7 @@ fn storing(xs: List[string]) -> usize:
 >   %27 = Drop [%23] : ()
 >   %28 = LoanBegin %25 #0 : ()
 >   %29 = Call std/text/impl string.len[] (%25) : usize
->   %30 = LoanClose %18 : ()
+>   %30 = LoanClose %17 : ()
 >   %31 = LoanClose %28 : ()
 >   %32 = Drop [%25] : ()
 >   %33 = Drop [$2] : ()

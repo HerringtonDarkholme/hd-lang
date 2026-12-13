@@ -1,6 +1,5 @@
 # @dump: stdout
 # @build: release std | release checked std
-# expected: a value is dropped twice or read after its drop since the List switch; the output below shows it (#3096).
 # #2365: `add` is copied into the loop and `acc` splits; the cold `spill`
 # call gets a copy that moves back after it. The copy's store finds its
 # slot empty each round, so the `Drop` hook runs once, at the end.

@@ -10,11 +10,11 @@ app/main/probe
   %6 = Drop [%4] : ()
   %7 = LoanEnd [%3] : ()
   %8 = Ref local [*%5] : &u32
-  %9 = Drop [%5] : ()
-  %10 = LoanBegin %8 #0 : ()
-  %11 = Call app/main/read[] (%8) : u32
-  %12 = LoanClose %10 : ()
-  %13 = Drop [%8] : ()
+  %9 = LoanBegin %8 #0 : ()
+  %10 = Call app/main/read[] (%8) : u32
+  %11 = LoanClose %9 : ()
+  %12 = Drop [%8] : ()
+  %13 = Drop [%5] : ()
   %14 = Drop [$0] : ()
-  %15 = Block %11 : u32
+  %15 = Block %10 : u32
   storage sub 0: $0 slot

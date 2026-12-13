@@ -126,12 +126,12 @@ fn add(i: usize, n: i64) -> void:
 >   %78 = Call std/ops/IndexMut.index_mut for List[Bag] [usize] via Impl (%74, %76) : &mut Bag
 >   %79 = LoanEnd [%74] : ()
 >   %80 = Ref mut local [*%78 .items] : &mut List[i64]
->   %81 = Drop [%78] : ()
->   %82 = LoanBegin %80 #0 : ()
->   %83 = Read copy [$1] : i64
->   %84 = LoanBegin %80 #2 : ()
->   %85 = Store [$5] %80 : ()
->   %86 = Store [$6] %83 : ()
+>   %81 = LoanBegin %80 #0 : ()
+>   %82 = Read copy [$1] : i64
+>   %83 = LoanBegin %80 #2 : ()
+>   %84 = Store [$5] %80 : ()
+>   %85 = Drop [%78] : ()
+>   %86 = Store [$6] %82 : ()
 >   %87 = Read borrow [$5] : &mut List[i64]
 >   %88 = Coerce %87 [Weaken -] : &List[i64]
 >   %89 = Call std/collections.list/impl[T] List[T].len[i64] (%88) : usize
@@ -160,7 +160,7 @@ fn add(i: usize, n: i64) -> void:
 >   %112 = Block - : ()
 >   %113 = Scope %112 [] : ()
 >   %114 = LoanClose %75 : ()
->   %115 = LoanClose %82 : ()
+>   %115 = LoanClose %81 : ()
 >   %116 = Drop [$5] : ()
     bags[i].items.push(twice(n))
 >   %117 = Read borrow [@app/main/bags] : List[Bag]
@@ -171,13 +171,13 @@ fn add(i: usize, n: i64) -> void:
 >   %122 = Call std/ops/IndexMut.index_mut for List[Bag] [usize] via Impl (%118, %120) : &mut Bag
 >   %123 = LoanEnd [%118] : ()
 >   %124 = Ref mut local [*%122 .items] : &mut List[i64]
->   %125 = Drop [%122] : ()
->   %126 = LoanBegin %124 #0 : ()
->   %127 = Read copy [$1] : i64
->   %128 = Call app/main/twice[] (%127) : i64
->   %129 = LoanBegin %124 #2 : ()
->   %130 = Store [$2] %124 : ()
->   %131 = Store [$3] %128 : ()
+>   %125 = LoanBegin %124 #0 : ()
+>   %126 = Read copy [$1] : i64
+>   %127 = Call app/main/twice[] (%126) : i64
+>   %128 = LoanBegin %124 #2 : ()
+>   %129 = Store [$2] %124 : ()
+>   %130 = Drop [%122] : ()
+>   %131 = Store [$3] %127 : ()
 >   %132 = Read borrow [$2] : &mut List[i64]
 >   %133 = Coerce %132 [Weaken -] : &List[i64]
 >   %134 = Call std/collections.list/impl[T] List[T].len[i64] (%133) : usize
@@ -206,5 +206,5 @@ fn add(i: usize, n: i64) -> void:
 >   %157 = Block - : ()
 >   %158 = Scope %157 [] : ()
 >   %159 = LoanClose %119 : ()
->   %160 = LoanClose %126 : ()
+>   %160 = LoanClose %125 : ()
 >   %161 = Drop [$2] : ()
