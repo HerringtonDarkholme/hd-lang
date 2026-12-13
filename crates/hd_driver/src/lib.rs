@@ -10428,10 +10428,9 @@ impl Run<'_> {
                     Some(None) => continue,
                     None => None,
                 };
-                if let Some(mut body) =
+                if let Some(body) =
                     hd_tir::wire::read_body(&entry[at], &self.pool, &self.paths, &self.syms)
                 {
-                    hd_tir::ir::marks::unmark_reads(&mut body);
                     bodies.insert(selected.unwrap_or(body.item), body);
                 }
             }
@@ -11109,9 +11108,6 @@ impl Run<'_> {
                 let (m, entry, at) = b.wire.as_ref()?;
                 let bytes = entry.get(at.clone())?;
                 let mut body = hd_tir::wire::read_body(bytes, &self.pool, &self.paths, &self.syms)?;
-                // The passes take every read as `use` until they keep the
-                // checker's marks (#3095 phase 2).
-                hd_tir::ir::marks::unmark_reads(&mut body);
                 let mut hash = hd_tir::wire::tir_hash(bytes);
                 hash = self.checked_room_calls(&mut body, hash);
                 hash = self.simd_reference_calls(&mut body, hash, items);

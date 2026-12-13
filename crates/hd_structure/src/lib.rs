@@ -973,7 +973,7 @@ impl<'a, 'n> Gen<'a, 'n> {
             root: PlaceRoot::Value(r),
             proj,
         });
-        self.b.emit(Tag::Read, word, ReadMode::Use as u32, t, SYN)
+        self.b.emit(Tag::Read, word, ReadMode::Copy as u32, t, SYN)
     }
 
     /// A reference of type `t` to `record`, held in a local's cell, which
@@ -1118,7 +1118,7 @@ impl<'a, 'n> Gen<'a, 'n> {
             let r = (self.b).emit(Tag::Ref, word, ref_word::LOCAL | ref_word::MUT, rt, SYN);
             self.b.call(&push, &[r, x], Providers::None, Ty::VOID, SYN);
         }
-        self.b.get(l, lt, SYN)
+        self.b.get_as(l, ReadMode::Move, lt, SYN)
     }
 
     /// `Facts { items: box::[List[*dyn Inspectable]]([]) }`: the field is a `*List` every copy of
@@ -1194,7 +1194,11 @@ impl<'a, 'n> Gen<'a, 'n> {
         let mut pairs = Vec::new();
         for f in &v.shared {
             let name = self.str_(&f.name);
-            let x = self.b.read_global(f.global, f.ty, SYN);
+            let global = self.b.place(&Place {
+                root: PlaceRoot::Global(f.global, f.ty),
+                proj: vec![],
+            });
+            let x = (self.b).emit(Tag::Read, global, ReadMode::Copy as u32, f.ty, SYN);
             let value = self.erase_value_reference(x, f.ty, inner);
             let rec = self.b.refs_record(&[name, value]);
             pairs.push(self.b.emit(Tag::NewTuple, NONE, rec, pair_t, SYN));
@@ -1245,7 +1249,7 @@ impl<'a, 'n> Gen<'a, 'n> {
         self.b.set(held, src, SYN);
         let rt = pool.reference(tv, false, true);
         let addr = self.b.open_block();
-        let source = self.b.get(held, src_ty, SYN);
+        let source = self.b.get_as(held, ReadMode::Copy, src_ty, SYN);
         let value = self
             .b
             .coerce(Coercion::RefToTraitValue, NONE, source, tv, SYN);
@@ -1281,7 +1285,7 @@ impl<'a, 'n> Gen<'a, 'n> {
             proj: vec![Proj::Deref],
         });
         self.b
-            .emit(Tag::Read, place, ReadMode::Use as u32, self.target, SYN)
+            .emit(Tag::Read, place, ReadMode::Borrow as u32, self.target, SYN)
     }
 
     /// Lends member `m` in the target that `s` refers to, without copying it.
@@ -1450,7 +1454,7 @@ impl<'a, 'n> Gen<'a, 'n> {
             if of_data {
                 return Ok(g.bool_(true));
             }
-            let source = g.b.get(ps[0], borrowed, SYN);
+            let source = g.b.get_as(ps[0], ReadMode::Copy, borrowed, SYN);
             let tb = g.b.open_block();
             let t = g.bool_(true);
             let then = g.b.close_block(tb, Some(t), Ty::BOOL, SYN);
@@ -1499,7 +1503,7 @@ impl<'a, 'n> Gen<'a, 'n> {
         let borrowed = self.shared(s);
         let result = self.shared(f);
         let get = self.closure(&[borrowed], result, |g, ps| {
-            let x = g.b.get(ps[0], borrowed, SYN);
+            let x = g.b.get_as(ps[0], ReadMode::Copy, borrowed, SYN);
             if v.of_data() {
                 return Ok(g.member_reference(x, v, m, f));
             }
@@ -1570,7 +1574,7 @@ impl<'a, 'n> Gen<'a, 'n> {
         });
         let protocol = self.cx.protocol_args(trait_, s);
         let ret = hd_types::with_assoc_args(pool.types(), ret, trait_, pool.list(&protocol));
-        let recv = self.b.get(w.0, w.1, SYN);
+        let recv = self.b.get_as(w.0, ReadMode::Copy, w.1, SYN);
         let mut all = vec![recv];
         all.extend_from_slice(args);
         let mut targs = protocol;
@@ -1622,7 +1626,7 @@ impl<'a, 'n> Gen<'a, 'n> {
         let ob = self.b.open_block();
         let ok = self.b.close_block(ob, None, Ty::VOID, SYN);
         let eb = self.b.open_block();
-        let e = self.b.payload(r, 1, 0, err, SYN);
+        let e = self.b.payload_as(r, (1, 0), ReadMode::Move, err, SYN);
         let rec = self.b.refs_record(&[e]);
         let v = self.b.emit(Tag::NewVariant, 1, rec, ret, SYN);
         self.b.emit(Tag::Return, v.0, NONE, Ty::NEVER, SYN);
@@ -1730,7 +1734,7 @@ impl<'a, 'n> Gen<'a, 'n> {
         let [(s, st), w] = self.params(sig);
         let walker = self.names.known.walker;
         let blk = self.b.open_block();
-        let x = self.b.get(s, st, SYN);
+        let x = self.b.get_as(s, ReadMode::Copy, st, SYN);
         match vars {
             [v] if v.of_data() => self.visit(walker, w, v, Some(x), sig.ret),
             [] => {
@@ -1760,10 +1764,10 @@ impl<'a, 'n> Gen<'a, 'n> {
     fn try_value(&mut self, r: Ref, ret: Ty) -> Ref {
         let (ok_t, err) = self.result_args(r);
         let ob = self.b.open_block();
-        let v = self.b.payload(r, 0, 0, ok_t, SYN);
+        let v = self.b.payload_as(r, (0, 0), ReadMode::Move, ok_t, SYN);
         let ok = self.b.close_block(ob, Some(v), ok_t, SYN);
         let eb = self.b.open_block();
-        let e = self.b.payload(r, 1, 0, err, SYN);
+        let e = self.b.payload_as(r, (1, 0), ReadMode::Move, err, SYN);
         let rec = self.b.refs_record(&[e]);
         let v = self.b.emit(Tag::NewVariant, 1, rec, ret, SYN);
         self.b.emit(Tag::Return, v.0, NONE, Ty::NEVER, SYN);
@@ -1843,7 +1847,9 @@ impl<'a, 'n> Gen<'a, 'n> {
         self.b.emit(Tag::Break, lp.0.raw(), NONE, Ty::NEVER, SYN);
         let none = self.b.close_block(nb, None, Ty::NEVER, SYN);
         let sb = self.b.open_block();
-        let key = self.b.payload(key_option, 1, 0, key_ty, SYN);
+        let key = self
+            .b
+            .payload_as(key_option, (1, 0), ReadMode::Move, key_ty, SYN);
         let some = self.b.close_block(sb, Some(key), key_ty, SYN);
         let key = self.switch_tag(key_option, 0, none, some, key_ty);
         let member = self.std("Member");
@@ -1865,9 +1871,9 @@ impl<'a, 'n> Gen<'a, 'n> {
             let slot = slots[k];
             k += 1;
             let ot = pool.applied(names.known.option, m.ty);
-            let cur = self.b.get(slot, ot, SYN);
+            let cur = self.b.get_as(slot, ReadMode::Move, ot, SYN);
             let sb = self.b.open_block();
-            let got = self.b.payload(cur, 1, 0, m.ty, SYN);
+            let got = self.b.payload_as(cur, (1, 0), ReadMode::Move, m.ty, SYN);
             let some = self.b.close_block(sb, Some(got), m.ty, SYN);
             let nb = self.b.open_block();
             let h = self.field_handle(v, m, m.ty);
@@ -1910,7 +1916,7 @@ impl<'a, 'n> Gen<'a, 'n> {
         let tb = self.b.open_block();
         let ot = pool.applied(self.names.known.option, m.ty);
         let h = self.field_handle(v, m, m.ty);
-        let prev = self.b.get(slots[0], ot, SYN);
+        let prev = self.b.get_as(slots[0], ReadMode::Move, ot, SYN);
         let method = if v.shape == Shape::Data {
             "data_member"
         } else {

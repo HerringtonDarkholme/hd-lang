@@ -1091,12 +1091,15 @@ pub mod ref_word {
 }
 
 /// How a `Read` reads its place (its `Meta` word b;
-/// `docs/compiler/tir-v2.md`, "Read modes"). The checker writes `Use`;
-/// the ownership passes (stage 2) replace it.
+/// `docs/compiler/tir-v2.md`, "Read modes"). The checker marks each read
+/// `copy`, `move` or `borrow` ([`marks`]), as a pass that makes one does;
+/// the ownership passes (stage 2) keep the marks, and may only lend or
+/// move a `copy` of a `Copy` value.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 #[repr(u32)]
 pub enum ReadMode {
-    /// Undecided: the checker's.
+    /// Unmarked: a read the checker builds, before it marks it
+    /// ([`marks`]). None reaches the ownership passes.
     Use,
     /// One more count of each counted leaf; the place is unchanged.
     Copy,
@@ -2489,13 +2492,26 @@ impl TirBuilder {
     /// `Read [%base as .variant .k]`: field `k` of the payload of enum
     /// value `base`, known to hold `variant`, mode `use`.
     pub fn payload(&mut self, base: Ref, variant: u32, k: u32, ty: Ty, syn: NodeIdx) -> Ref {
+        self.payload_as(base, (variant, k), ReadMode::Use, ty, syn)
+    }
+
+    /// [`Self::payload`] marked `mode`, for a body the checker does not
+    /// mark: a generated one marks each read it writes (invariant 26).
+    pub fn payload_as(
+        &mut self,
+        base: Ref,
+        (variant, k): (u32, u32),
+        mode: ReadMode,
+        ty: Ty,
+        syn: NodeIdx,
+    ) -> Ref {
         let word = self.record(&[
             place::ROOT_VALUE,
             base.0,
             place::PROJ_VARIANT | variant,
             place::PROJ_FIELD | k,
         ]);
-        self.push(Tag::Read, word, ReadMode::Use as u32, ty, syn)
+        self.push(Tag::Read, word, mode as u32, ty, syn)
     }
 
     /// The body so far (for the checker's final type pass).
@@ -2712,8 +2728,13 @@ impl TirBuilder {
         l
     }
     pub fn get(&mut self, l: LocalId, ty: Ty, syn: NodeIdx) -> Ref {
+        self.get_as(l, ReadMode::Use, ty, syn)
+    }
+    /// [`Self::get`] marked `mode`, for a body the checker does not mark:
+    /// a generated one marks each read it writes (invariant 26).
+    pub fn get_as(&mut self, l: LocalId, mode: ReadMode, ty: Ty, syn: NodeIdx) -> Ref {
         let word = self.place(&Place::local(l));
-        self.push(Tag::Read, word, ReadMode::Use as u32, ty, syn)
+        self.push(Tag::Read, word, mode as u32, ty, syn)
     }
     pub fn set(&mut self, l: LocalId, v: Ref, syn: NodeIdx) {
         let word = self.place(&Place::local(l));
@@ -3152,7 +3173,7 @@ fn vector_error(b: &Body, op: u32, ops: u32) -> Option<String> {
 
 /// Invariant 22: the checker's TIR has no ownership
 /// (`docs/compiler/tir-v2.md`, "Invariants" 3): every `Read` has a mode,
-/// the checker's mark or `use` ([`marks`]), no `Ref` takes a count, and
+/// the checker's mark ([`marks`]), no `Ref` takes a count, and
 /// there is no ownership statement, exit set row or lifetime region row.
 fn no_ownership(b: &Body, errs: &mut Vec<VerifyError>) {
     for (i, (&tag, &[_, w])) in b.tags.iter().zip(&b.data).enumerate() {
@@ -4458,7 +4479,7 @@ mod tests {
     );
 
     /// Invariant 22: the checker's TIR has no ownership: a read has the
-    /// checker's mark or `use`, and there is no ownership statement, exit
+    /// checker's mark, and there is no ownership statement, exit
     /// set, cancel block or region row.
     #[test]
     fn checker_output_has_no_ownership() {

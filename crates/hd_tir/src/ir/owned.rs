@@ -3160,7 +3160,7 @@ mod sub_body_metadata_tests {
         let mut body = build
             .finish(root, &[])
             .map_err(|errors| format!("{errors:?}"))?;
-        crate::own::run(
+        crate::own::test_cx::run(
             &mut body,
             &crate::own::tests::Cx,
             &mut crate::own::OwnScratch::default(),

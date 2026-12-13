@@ -2993,7 +2993,6 @@ impl InlineEnv for Env<'_> {
         let (m, entry, at) = run.lazy_body(self.p, def)?.wire.as_ref()?;
         let mut fresh =
             hd_tir::wire::read_body(entry.get(at.clone())?, &run.pool, &run.paths, &run.syms)?;
-        hd_tir::ir::marks::unmark_reads(&mut fresh);
         run.checked_room_calls(&mut fresh, Hash128::default());
         run.simd_reference_calls(&mut fresh, Hash128::default(), Some(&self.p.items));
         // A fetched package's call-site records keep the cleared
@@ -3503,7 +3502,7 @@ impl Env<'_> {
                 root: PlaceRoot::Value(at),
                 proj: vec![Proj::Deref],
             });
-            let item = b.emit(Tag::Read, place, ReadMode::Use as u32, elem_ty, syn);
+            let item = b.emit(Tag::Read, place, ReadMode::Borrow as u32, elem_ty, syn);
             let receiver = b.coerce(Coercion::Weaken, NONE, item, recv_ty, syn);
             let found = b.call(&callee, &[receiver], Providers::None, downcast_ty, syn);
             if reads {
@@ -3513,12 +3512,12 @@ impl Env<'_> {
                 ) else {
                     return Ok(None);
                 };
-                let reference = b.payload(found, 1, 0, ref_ty, syn);
+                let reference = b.payload_as(found, (1, 0), ReadMode::Move, ref_ty, syn);
                 let place = b.place(&Place {
                     root: PlaceRoot::Value(reference),
                     proj: vec![Proj::Deref],
                 });
-                let value = b.emit(Tag::Read, place, ReadMode::Use as u32, ty, syn);
+                let value = b.emit(Tag::Read, place, ReadMode::Copy as u32, ty, syn);
                 let values = b.refs_record(&[value]);
                 b.emit(Tag::NewVariant, 1, values, ret, syn)
             } else {

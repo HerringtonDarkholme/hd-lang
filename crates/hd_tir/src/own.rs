@@ -1,7 +1,8 @@
 //! The ownership pipeline (`docs/compiler/tir-v2.md`, "The ownership
 //! passes") decides read modes, drops and count statements for one body
-//! after checking and before emission. Checked TIR has `use` reads and no
-//! ownership statements (invariant 22); the result satisfies invariant 23
+//! after checking and before emission. Checked TIR has marked reads
+//! (invariant 26) and no ownership statements (invariant 22); the result
+//! satisfies invariant 23
 //! ([`crate::ir::verify_owned`]). [`run`] executes these stages in order:
 //!
 //! - **Prepare places and values:** forward returned loans, normalize local
@@ -1197,22 +1198,32 @@ fn retained_ty(b: &Body, i: usize) -> Option<Ty> {
 }
 
 /// The checker's `borrow` of a value an instance copies, as a generic
-/// `T` read at `i32` or `string`, is a `use` like its `copy` marks:
-/// whether a read of a `Copy` value takes a count is the passes' question
-/// (#3095, Q1). A `borrow` of a value no instance copies stays: it takes
+/// `T` read at `i32` or `string`, becomes a `copy`: whether a read of a
+/// `Copy` value takes a count is the passes' question (#3095, Q1). A `borrow` of a value no instance copies stays: it takes
 /// no count, and its place outlives its value (invariant 26). So does a
 /// `borrow` whose value nothing uses: no read of a value, but the mark
 /// that keeps a place alive to a cleanup suite (`crate::inline`).
-fn copy_borrows(b: &mut Body, cx: &dyn OwnCx) {
-    let copied: Vec<usize> = (0..b.len())
-        .filter(|&i| {
-            b.tags[i] == Tag::Read
-                && b.data[i][1] == ReadMode::Borrow as u32
-                && cx.copies(b.ty[i]) == Tri::Yes
-        })
-        .collect();
+///
+/// Every read comes marked, by the checker or by the pass that made it
+/// (invariant 26): an unmarked `use` is refused.
+fn copy_borrows(b: &mut Body, cx: &dyn OwnCx) -> Result<(), String> {
+    let mut copied = Vec::new();
+    for i in 0..b.len() {
+        if b.tags[i] != Tag::Read {
+            continue;
+        }
+        let w = b.data[i][1];
+        if w == ReadMode::Use as u32 {
+            return Err(format!(
+                "instruction {i}: a `Read` reached the ownership passes unmarked"
+            ));
+        }
+        if w == ReadMode::Borrow as u32 && cx.copies(b.ty[i]) == Tri::Yes {
+            copied.push(i);
+        }
+    }
     if copied.is_empty() {
-        return;
+        return Ok(());
     }
     let mut used = vec![false; b.len()];
     let mut ops = Vec::new();
@@ -1224,9 +1235,10 @@ fn copy_borrows(b: &mut Body, cx: &dyn OwnCx) {
     }
     for i in copied {
         if used[i] {
-            b.data[i][1] = ReadMode::Use as u32;
+            b.data[i][1] = ReadMode::Copy as u32;
         }
     }
+    Ok(())
 }
 
 /// Each place rooted at a `borrow` read's value is the read's own place,
@@ -1337,7 +1349,7 @@ pub fn copy_captures(b: &mut Body, cx: &dyn OwnCx) {
 /// The copy verifier ([`uncopied`]) leaves its findings in `scratch`.
 /// Malformed insertion or splice inputs return their structural error.
 pub fn run(b: &mut Body, cx: &dyn OwnCx, scratch: &mut OwnScratch) -> Result<(), String> {
-    copy_borrows(b, cx);
+    copy_borrows(b, cx)?;
     lent_moves::run(b, cx, &mut scratch.lent_moves);
     lend_places(b);
     copy_captures(b, cx);
@@ -2270,12 +2282,11 @@ fn write_at(
                     .as_mut()
                     .is_some_and(|origins| origins.owns_pointer_place(a, i))
         }
-        // A move out of a place the body does not own; before the
-        // passes, a read of a pointer's target is one too, since
-        // `Ptr.read` moves its value out (`module.rt.ptr.read`).
+        // A move out of a place the body does not own, a read of a
+        // pointer's target among them, since `Ptr.read` moves its value
+        // out (`module.rt.ptr.read`).
         Tag::Read => {
-            (w == ReadMode::Move as u32
-                || (w == ReadMode::Use as u32 && matches!(b.view(a).root, Root::Ptr(_))))
+            w == ReadMode::Move as u32
                 && !place(a)
                 && !origins
                     .as_mut()
@@ -2323,7 +2334,7 @@ pub fn summary(
 pub(crate) mod tests {
     use std::fmt::Write as _;
 
-    use super::{OwnScratch, Pass, Tri, run};
+    use super::{OwnScratch, Pass, Tri};
     use crate::ir::{
         Body, BodyKind, Callee, NONE, Providers, ReadMode, Tag, TirBuilder, local_flags,
         verify_owned,
@@ -2552,7 +2563,7 @@ pub(crate) mod tests {
         let tail = f(&mut b);
         let root = b.close_block(blk, tail, ty, NodeIdx::from_raw(1));
         let mut body = b.finish(root, &[]).expect("verifies");
-        run(&mut body, cx, &mut OwnScratch::default()).expect("passes");
+        crate::own::test_cx::run(&mut body, cx, &mut OwnScratch::default()).expect("passes");
         let errs = verify_owned(&body, cx);
         assert!(errs.is_empty(), "{errs:?}\n{}", show(&body));
         show(&body)
@@ -2930,7 +2941,7 @@ pub(crate) mod tests {
         let root = b.close_block(blk, None, Ty::VOID, n);
         let mut body = b.finish(root, &[]).expect("verifies");
         let mut scratch = OwnScratch::default();
-        run(&mut body, &Cx, &mut scratch).expect("passes");
+        crate::own::test_cx::run(&mut body, &Cx, &mut scratch).expect("passes");
         let text = show(&body);
         let found: Vec<(String, Tri)> = scratch
             .uncopied()
@@ -3271,7 +3282,7 @@ pub(crate) mod tests {
             }
             let root = b.close_block(block, None, Ty::VOID, n);
             let mut body = b.finish(root, &[]).expect("verifies");
-            run(&mut body, &Cx, &mut OwnScratch::default()).expect("passes");
+            crate::own::test_cx::run(&mut body, &Cx, &mut OwnScratch::default()).expect("passes");
             let i = (0..body.len())
                 .find(|&i| body.tags[i] == Tag::Read && body.ty[i] == UNIQ)
                 .expect("field read");
@@ -3303,7 +3314,7 @@ pub(crate) mod tests {
         let root = b.close_block(block, None, Ty::VOID, n);
         let mut body = b.finish(root, &[]).expect("verifies");
         let mut scratch = OwnScratch::default();
-        run(&mut body, &Cx, &mut scratch).expect("passes");
+        crate::own::test_cx::run(&mut body, &Cx, &mut scratch).expect("passes");
         assert!(scratch.uncopied().is_empty(), "{}", show(&body));
         assert_eq!(
             (0..body.len())
@@ -3345,7 +3356,7 @@ pub(crate) mod tests {
                 body.sub_flags[0] |= EXCLUSIVE;
             }
             let mut scratch = OwnScratch::default();
-            run(&mut body, &Cx, &mut scratch).expect("passes");
+            crate::own::test_cx::run(&mut body, &Cx, &mut scratch).expect("passes");
             let errs = verify_owned(&body, &Cx);
             assert!(errs.is_empty(), "{errs:?}\n{}", show(&body));
             (show(&body), scratch.relies(), body)
@@ -3392,7 +3403,7 @@ pub(crate) mod tests {
                 body.sub_flags[0] |= EXCLUSIVE;
             }
             let mut scratch = OwnScratch::default();
-            run(&mut body, &Cx, &mut scratch).expect("passes");
+            crate::own::test_cx::run(&mut body, &Cx, &mut scratch).expect("passes");
             let errs = verify_owned(&body, &Cx);
             assert!(errs.is_empty(), "{errs:?}\n{}", show(&body));
             (show(&body), scratch.relies(), body)
@@ -3449,7 +3460,7 @@ pub(crate) mod tests {
         let passes = |mut body: Body| {
             body.sub_flags[0] |= EXCLUSIVE;
             let mut scratch = OwnScratch::default();
-            run(&mut body, &Cx, &mut scratch).expect("passes");
+            crate::own::test_cx::run(&mut body, &Cx, &mut scratch).expect("passes");
             let errs = verify_owned(&body, &Cx);
             assert!(errs.is_empty(), "{errs:?}\n{}", show(&body));
             (show(&body), scratch.relies())
@@ -3647,7 +3658,7 @@ pub(crate) mod tests {
         b.emit(Tag::If, c.0, arms, Ty::VOID, n);
         let root = b.close_block(blk, None, Ty::VOID, n);
         let mut body = b.finish(root, &[]).expect("verifies");
-        run(&mut body, &Cx, &mut OwnScratch::default()).expect("passes");
+        crate::own::test_cx::run(&mut body, &Cx, &mut OwnScratch::default()).expect("passes");
         super::elaborate(&mut body, &Cx).expect("elaborates");
         let leaks = |b: &Body| {
             let errs = verify_owned(b, &Cx);
@@ -3736,7 +3747,7 @@ pub(crate) mod tests {
         }
         let root = b.close_block(blk, None, Ty::VOID, at);
         let mut body = b.finish(root, &[]).expect("verifies");
-        run(&mut body, &Cx, &mut OwnScratch::default()).expect("passes");
+        crate::own::test_cx::run(&mut body, &Cx, &mut OwnScratch::default()).expect("passes");
         let errs = verify_owned(&body, &Cx);
         assert!(errs.is_empty(), "{errs:?}\n{}", show(&body));
         body
@@ -3792,7 +3803,8 @@ pub(crate) mod tests {
         let work = |n| {
             let mut body = flagged_after_counts(n);
             let ((), work) = super::flow::work::measure(|| {
-                run(&mut body, &Cx, &mut OwnScratch::default()).expect("passes");
+                crate::own::test_cx::run(&mut body, &Cx, &mut OwnScratch::default())
+                    .expect("passes");
             });
             work
         };
@@ -3871,7 +3883,7 @@ pub(crate) mod tests {
         call(&mut b, 9, &[t], Ty::VOID);
         let root = b.close_block(blk, None, Ty::VOID, n);
         let mut body = b.finish(root, &[]).expect("verifies");
-        run(&mut body, &Cx, &mut OwnScratch::default()).expect("passes");
+        crate::own::test_cx::run(&mut body, &Cx, &mut OwnScratch::default()).expect("passes");
         let errs = |b: &Body| -> Vec<String> {
             verify_owned(b, &Cx).into_iter().map(|e| e.what).collect()
         };
@@ -4121,7 +4133,7 @@ pub(crate) mod tests {
         let mut body = b.finish(root, &[]).expect("verifies");
         let returns = super::returned_param(&body);
         let mut scratch = OwnScratch::default();
-        run(&mut body, &Flat, &mut scratch).expect("passes");
+        crate::own::test_cx::run(&mut body, &Flat, &mut scratch).expect("passes");
         (returns, super::summary(&body, &Flat, &scratch, returns))
     }
 
@@ -4168,7 +4180,7 @@ pub(crate) mod tests {
         let root = b.close_block(blk, None, Ty::VOID, n);
         let mut body = b.finish(root, &[]).expect("verifies");
         let mut scratch = OwnScratch::default();
-        run(&mut body, &Dropping, &mut scratch).expect("passes");
+        crate::own::test_cx::run(&mut body, &Dropping, &mut scratch).expect("passes");
         let s = super::summary(&body, &Dropping, &scratch, None);
         assert_eq!(s.map(|s| (s.kept, s.borrows)), Some((0b1, 0b0)));
     }
@@ -4251,7 +4263,7 @@ pub(crate) mod tests {
             let root = b.close_block(blk, None, Ty::VOID, n);
             let mut body = b.finish(root, &[]).expect("verifies");
             let mut scratch = OwnScratch::default();
-            run(&mut body, &Summarizing, &mut scratch).expect("passes");
+            crate::own::test_cx::run(&mut body, &Summarizing, &mut scratch).expect("passes");
             assert!(scratch.uncopied().is_empty(), "{}", show(&body));
             let read = (0..body.len())
                 .find(|&i| body.local_read(i) == Some(parameter))

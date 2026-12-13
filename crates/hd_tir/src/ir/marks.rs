@@ -14,10 +14,8 @@
 //! move path. One forward walk per sub-body over the structured control
 //! flow (`own::flow`), one bit per move path and one per `borrow` read:
 //! O(instructions × bits / 64) a body. `use` reads, which bodies the
-//! checker did not write keep, are reads with no mark to check.
-//!
-//! Until the ownership passes keep the marks (#3095 phase 2), the driver
-//! gives them every read as `use` ([`unmark_reads`]).
+//! checker did not write keep, are reads with no mark to check. The
+//! ownership passes take the marks as they are, and no `use` reaches them.
 
 use hd_base::SliceSort as _;
 use hd_base::{HashMap, LocalId};
@@ -32,17 +30,6 @@ pub const MARKS_INVARIANT: u8 = 26;
 
 /// A variant step in a path, beside its index.
 const VARIANT: u32 = 1 << 31;
-
-/// Gives every `copy` read mode `use` and keeps each `move` and `borrow`:
-/// the ownership passes keep the checker's moves and borrows and still
-/// infer copies (#3095 phase 2).
-pub fn unmark_reads(b: &mut Body) {
-    for i in 0..b.len() {
-        if b.tags[i] == Tag::Read && b.data[i][1] == ReadMode::Copy as u32 {
-            b.data[i][1] = ReadMode::Use as u32;
-        }
-    }
-}
 
 /// The local and field path a place names, and whether the place is that
 /// path itself rather than behind a dereference in it.

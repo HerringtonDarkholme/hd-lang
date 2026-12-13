@@ -416,7 +416,7 @@ pub fn inline_bound_calls(
     // Rows keep their places until the permutation below.
     for (i, ty) in by_value_reads {
         b.tags[i as usize] = Tag::Read;
-        b.data[i as usize][1] = crate::ir::ReadMode::Use as u32;
+        b.data[i as usize][1] = crate::ir::ReadMode::Copy as u32;
         b.ty[i as usize] = ty;
     }
     if b.anchors.is_empty() {
@@ -1137,8 +1137,8 @@ mod tests {
         Body, BodyKind, Callee, ChoiceKind, Op, Place, PlaceRoot, Proj, Providers, ReadMode, Ref,
         Tag, TirBuilder, local_flags, map_body_types, verify, verify_owned,
     };
+    use crate::own::OwnScratch;
     use crate::own::tests::{Cx, show};
-    use crate::own::{OwnScratch, run};
 
     const N: NodeIdx = NodeIdx::from_raw(1);
 
@@ -1352,7 +1352,7 @@ mod tests {
             (b.tags[10], b.data[10]),
             (Tag::Break, [1, Ref::konst(u32_of(k)).0])
         );
-        run(&mut b, &Cx, &mut OwnScratch::default()).expect("passes");
+        crate::own::test_cx::run(&mut b, &Cx, &mut OwnScratch::default()).expect("passes");
         assert_eq!(verify_owned(&b, &Cx), []);
         assert_eq!(
             show(&b),
@@ -1400,7 +1400,7 @@ mod tests {
         let (callee, _, at) = b.inlined_frame(deepest).expect("inner frame");
         let (outer_callee, _, call) = b.inlined_frame(at).expect("outer frame");
         assert_eq!((callee.raw(), outer_callee.raw(), call), (3, 5, 1));
-        run(&mut b, &Cx, &mut OwnScratch::default()).expect("passes");
+        crate::own::test_cx::run(&mut b, &Cx, &mut OwnScratch::default()).expect("passes");
         assert_eq!(verify_owned(&b, &Cx), []);
     }
 
@@ -1473,7 +1473,7 @@ mod tests {
     #[test]
     fn one_splice_for_all_copies_equals_one_per_copy() {
         let mut b = one_splice_equals_one_per_copy(two_calls(), &callee);
-        run(&mut b, &Cx, &mut OwnScratch::default()).expect("passes");
+        crate::own::test_cx::run(&mut b, &Cx, &mut OwnScratch::default()).expect("passes");
         assert_eq!(verify_owned(&b, &Cx), []);
         // `x = 7(); 3(x.1, "q"); 3(x.1, "q")`: each copy binds `p` and `q`
         // and stores `p`; the later call's copy, appended first, has the

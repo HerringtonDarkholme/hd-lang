@@ -37,7 +37,7 @@ pub fn stub_as_body(cx: &Cx<'_, '_>, item: DefId, tv: Ty) -> StageResult<Body> {
     let [(held, boxed)] = g.params(&sig);
     let blk = g.b.open_block();
     let addr = g.b.open_block();
-    let source = g.b.get(held, boxed, SYN);
+    let source = g.b.get_as(held, ReadMode::Copy, boxed, SYN);
     let value = g.b.coerce(Coercion::RefToTraitValue, NONE, source, tv, SYN);
     let addr = g.b.close_block(addr, Some(value), tv, SYN);
     let reference = g.b.emit(Tag::RefDyn, addr.0, NONE, sig.ret, SYN);
@@ -74,9 +74,9 @@ pub fn stub_method_body(
         .collect();
     let (value, error) = public_parts(cx, sig.ret);
     let blk = g.b.open_block();
-    let receiver = g.b.get(params[0].0, params[0].1, SYN);
+    let receiver = g.b.get_as(params[0].0, ReadMode::Copy, params[0].1, SYN);
     let fields: Vec<Ref> = (params[1..].iter())
-        .map(|&(l, t)| g.b.get(l, t, SYN))
+        .map(|&(l, t)| g.b.get_as(l, ReadMode::Move, t, SYN))
         .collect();
     let arg_tys: Vec<Ty> = params[1..].iter().map(|p| p.1).collect();
     let args_ty = tuple(pool, &arg_tys);
@@ -121,7 +121,7 @@ pub fn serve_body(cx: &Cx<'_, '_>, item: DefId, root: Ty, served: &[Served]) -> 
     let [(s, s_ty), (head, head_ty)] = g.params(&sig);
     let bytes = sig.ret;
     let blk = g.b.open_block();
-    let interface = g.read_field(head, 1, Ty::prim(Prim::U64));
+    let interface = g.read_field(head, 1, ReadMode::Copy, Ty::prim(Prim::U64));
     // Each test's `else` holds the next test, so the blocks open forward
     // and close inward-out.
     let mut tests = Vec::with_capacity(served.len());
@@ -214,7 +214,7 @@ fn dispatch(
     let [(number, n_ty), (captures, c_ty)] = g.params(&sig);
     let out = sig.ret;
     let blk = g.b.open_block();
-    let n = g.b.get(number, n_ty, SYN);
+    let n = g.b.get_as(number, ReadMode::Copy, n_ty, SYN);
     let mut cases = Vec::with_capacity(2 * arms.len() + 1);
     for (k, f) in (0u32..).zip(arms) {
         let arm = g.b.open_block();
@@ -226,11 +226,11 @@ fn dispatch(
             _ => None,
         });
         let chosen = if let Some((f, held, result)) = lifted {
-            let bytes = g.b.get(captures, c_ty, SYN);
+            let bytes = g.b.get_as(captures, ReadMode::Move, c_ty, SYN);
             let option = g.adt(names.known.option, &[held]);
             let decoded = g.std_call("wire_decode", &[held], &[bytes], option);
             let some = g.b.open_block();
-            let value = g.b.payload(decoded, 1, 0, held, SYN);
+            let value = g.b.payload_as(decoded, (1, 0), ReadMode::Move, held, SYN);
             let a =
                 g.b.refs_record(&[Ref(names.item(REMOTE, "crossing_absent").raw())]);
             let bw = g.b.refs_record(&[Ref(pool.list(&[held, result]).0)]);
@@ -270,11 +270,11 @@ pub fn crossing_sent_body(cx: &Cx<'_, '_>, item: DefId, ty: Ty) -> StageResult<B
     let TyData::Fn { result, .. } = pool.get(ty) else {
         return Err(hd_base::NotImplemented::bug(cx.stage, "crossing code"));
     };
-    let f = g.b.get(code, ty, SYN);
+    let f = g.b.get_as(code, ReadMode::Move, ty, SYN);
     let yes = g.b.const_value(Ty::BOOL, 1);
     let rec = g.b.call_args_record(&[yes], Providers::None);
     let given = g.b.emit(Tag::CallValue, f.0, rec, result, SYN);
-    let frame = g.b.payload(given, 1, 0, sig.ret, SYN);
+    let frame = g.b.payload_as(given, (1, 0), ReadMode::Move, sig.ret, SYN);
     let root = g.b.close_block(blk, Some(frame), sig.ret, SYN);
     g.finish(root).map(|(body, _)| body)
 }
@@ -322,13 +322,13 @@ impl Gen<'_, '_> {
         self.b.call(&callee, args, Providers::None, ret, SYN)
     }
 
-    /// `Read [$l .k]`.
-    fn read_field(&mut self, l: hd_base::LocalId, k: u32, ty: Ty) -> Ref {
+    /// `Read mode [$l .k]`.
+    fn read_field(&mut self, l: hd_base::LocalId, k: u32, mode: ReadMode, ty: Ty) -> Ref {
         let word = self.b.place(&Place {
             root: PlaceRoot::Local(l),
             proj: vec![Proj::Field(k)],
         });
-        self.b.emit(Tag::Read, word, ReadMode::Use as u32, ty, SYN)
+        self.b.emit(Tag::Read, word, mode as u32, ty, SYN)
     }
 
     /// The block that switches on the frame's method number over `one`'s
@@ -348,7 +348,7 @@ impl Gen<'_, '_> {
         let targs = pool.list_items(one.args).to_vec();
         let methods = self.cx.trait_data(trait_).methods.clone();
         let blk = self.b.open_block();
-        let number = self.read_field(head, 2, Ty::prim(Prim::U32));
+        let number = self.read_field(head, 2, ReadMode::Copy, Ty::prim(Prim::U32));
         let mut arms = Vec::with_capacity(methods.len());
         for (k, &(_, method)) in methods.iter().enumerate() {
             let sig = subst_sig(names, self.cx.method_sig(method), &|p: ParamRef| {
@@ -368,22 +368,22 @@ impl Gen<'_, '_> {
             let decoded = self.adt(names.known.option, &[args_ty]);
             let a = self.std_call("serve_args", &[args_ty], &[h], decoded);
             let some = self.b.open_block();
-            let tuple = self.b.payload(a, 1, 0, args_ty, SYN);
+            let tuple = self.b.payload_as(a, (1, 0), ReadMode::Move, args_ty, SYN);
             let decoded_args = self.b.local(args_ty, names.syms.intern("$args"), 0, SYN);
             self.b.set(decoded_args, tuple, SYN);
             let receiver = if one.impl_.is_some() {
-                self.b.get(s, s_ty, SYN)
+                self.b.get_as(s, ReadMode::Copy, s_ty, SYN)
             } else {
                 let place = self.b.place(&Place {
                     root: PlaceRoot::Local(s),
                     proj: vec![Proj::Deref],
                 });
                 self.b
-                    .emit(Tag::Read, place, ReadMode::Use as u32, root, SYN)
+                    .emit(Tag::Read, place, ReadMode::Borrow as u32, root, SYN)
             };
             let mut refs = vec![receiver];
             for (i, &t) in (0u32..).zip(&arg_tys) {
-                refs.push(self.read_field(decoded_args, i, t));
+                refs.push(self.read_field(decoded_args, i, ReadMode::Move, t));
             }
             let callee = Callee::TraitMethod {
                 trait_,
@@ -398,7 +398,7 @@ impl Gen<'_, '_> {
             };
             let result = self.b.call(&callee, &refs, Providers::None, sig.ret, SYN);
             self.b.body_mut().tags[result.0 as usize] = Tag::Await;
-            let h = self.b.get(head, head_ty, SYN);
+            let h = self.b.get_as(head, ReadMode::Move, head_ty, SYN);
             let ran = self.std_call("serve_ran", &[sig.ret], &[h, result], bytes);
             let some = self.b.close_block(some, Some(ran), bytes, SYN);
             let none = self.b.open_block();

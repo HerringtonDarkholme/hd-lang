@@ -58,7 +58,7 @@ pub fn run(b: &mut Body, clone: DefId) -> bool {
             _ => b.push_record(&[place::ROOT_VALUE, receiver, place::PROJ_DEREF]),
         };
         b.tags[i] = Tag::Read;
-        b.data[i] = [at, ReadMode::Use as u32];
+        b.data[i] = [at, ReadMode::Copy as u32];
         read.push(hd_tir::ir::u32_of(i));
     }
     // A clone that became a read is a call no more: its call-loan rows

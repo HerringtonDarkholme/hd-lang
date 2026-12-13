@@ -895,7 +895,7 @@ pub fn bind_captures(copy: &mut Body, closure: Ty, repr: Ty, captures: &[Ty]) ->
     let mut inserts = vec![
         at(
             Tag::Read,
-            [place::BARE_LOCAL | env, ReadMode::Use as u32],
+            [place::BARE_LOCAL | env, ReadMode::Copy as u32],
             closure,
         ),
         at(Tag::Coerce, [first, coerce], repr),
@@ -904,7 +904,7 @@ pub fn bind_captures(copy: &mut Body, closure: Ty, repr: Ty, captures: &[Ty]) ->
         let j = u32_of(j);
         let field = copy.push_record(&[place::ROOT_VALUE, first + 1, place::PROJ_FIELD | (j + 1)]);
         let read = first + u32_of(inserts.len());
-        inserts.push(at(Tag::Read, [field, ReadMode::Use as u32], ty));
+        inserts.push(at(Tag::Read, [field, ReadMode::Copy as u32], ty));
         inserts.push(at(Tag::Store, [place::BARE_LOCAL | j, read], Ty::VOID));
         copy.local_flags[j as usize] |= local_flags::ASSIGNED;
     }
@@ -968,7 +968,7 @@ pub fn inline_local_closures(
                     topo.blk[made],
                     topo.pos[made],
                     Tag::Read,
-                    [place::BARE_LOCAL | outer, ReadMode::Use as u32],
+                    [place::BARE_LOCAL | outer, ReadMode::Copy as u32],
                     body.local_ty[outer as usize],
                     body.syn[made],
                 );

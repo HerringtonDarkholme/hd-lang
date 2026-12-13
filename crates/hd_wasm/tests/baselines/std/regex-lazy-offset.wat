@@ -15,9 +15,9 @@
     local.get $t1
     i32.gt_u
     if
-      i32.const 3948 ;; &"index-out-of-bounds"
+      i32.const 3916 ;; &"index-out-of-bounds"
       i32.const 19
-      i32.const 4040 ;; &"regex search start is past the text"
+      i32.const 4008 ;; &"regex search start is past the text"
       i32.const 35
       i32.const 32
       call_indirect $table0 (param i32 i32 i32 i32)
