@@ -55,7 +55,6 @@ lang/types/map-key-types/reference-map-key.hd	#3076	node@dev	#3059 migration: in
 lang/types/map-key-types/reference-map-key.hd	#3076	node@optimized	#3059 migration: invalid-assignment-target
 lang/types/numeric-conversions/a-cast-of-a-map-loop-value-names-the-reference-argument.hd	#3081	wasmtime@dev	#3059 migration: no-diagnostic
 lang/types/numeric-conversions/integer-add-overflow.hd	#3081		#3059 migration: const-evaluation-failed
-lang/types/transparent-aliases-and-newtypes/newtype-map-key-without-hash.hd	#3081		#3059 migration: unsatisfied-trait-bound
 lang/types/value-types/count-elision-borrows.hd	#3076	wasmtime@dev	#3059 migration: use-of-moved-value
 std/archive/tar/builder-round-trips.hd	#3076		#3059 migration: use-of-moved-value
 std/archive/tar/fifo-metadata-only.hd	#3076		#3059 migration: use-of-moved-value
