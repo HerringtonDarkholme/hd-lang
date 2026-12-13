@@ -3174,7 +3174,7 @@ fn workers() -> usize {
 /// before the parse and type cases, and within each the largest fixture
 /// file first. A runtime case costs about 30 times a type case on
 /// average, and the widest fixtures take many seconds to compile.
-fn run_all(cases: &[Case], store: &Store) -> Vec<Verdict> {
+fn run_all(cases: &[Case], store: &Store) -> (Vec<Verdict>, Vec<Duration>) {
     let timings = timings();
     let size =
         |case: &Case| std::fs::metadata(suite_root().join(&case.path)).map_or(0, |m| m.len());
@@ -3184,6 +3184,7 @@ fn run_all(cases: &[Case], store: &Store) -> Vec<Verdict> {
         (case.phase != Phase::Runtime, std::cmp::Reverse(size(case)))
     });
     pool(cases.len(), &order, |serial| {
+        let started = Instant::now();
         let case = &cases[serial];
         // The thread's Node worker starts while the case builds, so the
         // first run on each thread does not wait for Node to load.
@@ -3192,21 +3193,106 @@ fn run_all(cases: &[Case], store: &Store) -> Vec<Verdict> {
                 let _ = ensure_worker(&mut slot.borrow_mut());
             });
         }
-        let started = timings.then(Instant::now);
         let hash = hd_base::hash128(case.path.as_bytes()).0;
         let low = u64::try_from(hash & u128::from(u64::MAX)).expect("the low half");
         CASE_HASH.with(|h| h.set(low));
         let verdict = caught(|| run_case(case, store, serial));
-        if let Some(started) = started {
+        let elapsed = started.elapsed();
+        if timings {
             eprintln!(
                 "conformance-case\t{}\t{:.6}{}",
                 case.path,
-                started.elapsed().as_secs_f64(),
+                elapsed.as_secs_f64(),
                 take_split()
             );
         }
-        verdict
+        (verdict, elapsed)
     })
+    .into_iter()
+    .unzip()
+}
+
+/// At most ten entries per phase: one bounded insertion per case, O(n)
+/// work and thirty indices of storage. Equal times retain case order.
+fn slowest_cases(cases: &[Case], elapsed: &[Duration]) -> [(Phase, Vec<usize>); 3] {
+    assert_eq!(cases.len(), elapsed.len());
+    let mut phases = [
+        (Phase::Parse, Vec::with_capacity(10)),
+        (Phase::Type, Vec::with_capacity(10)),
+        (Phase::Runtime, Vec::with_capacity(10)),
+    ];
+    for (index, case) in cases.iter().enumerate() {
+        let phase = match case.phase {
+            Phase::Parse => 0,
+            Phase::Type => 1,
+            Phase::Runtime => 2,
+        };
+        let top: &mut Vec<usize> = &mut phases[phase].1;
+        let at = top.partition_point(|&other| elapsed[other] >= elapsed[index]);
+        if at < 10 {
+            if top.len() == 10 {
+                top.pop();
+            }
+            top.insert(at, index);
+        }
+    }
+    phases
+}
+
+#[test]
+fn slowest_cases_keeps_ten_per_phase_and_stable_ties() {
+    let cases: Vec<_> = (0..36)
+        .map(|i| Case {
+            path: format!("case-{i}"),
+            phase: [Phase::Parse, Phase::Type, Phase::Runtime][i % 3],
+            expectation: String::new(),
+            specification: String::new(),
+        })
+        .collect();
+    let elapsed: Vec<_> = (0..36).map(|i| Duration::from_secs(i / 3)).collect();
+    for (phase, (_, top)) in slowest_cases(&cases, &elapsed).iter().enumerate() {
+        assert_eq!(
+            *top,
+            (2..12)
+                .rev()
+                .map(|rank| rank * 3 + phase)
+                .collect::<Vec<_>>()
+        );
+    }
+    for (phase, (_, top)) in slowest_cases(&cases, &[Duration::ZERO; 36])
+        .iter()
+        .enumerate()
+    {
+        assert_eq!(
+            *top,
+            (0..10).map(|rank| rank * 3 + phase).collect::<Vec<_>>()
+        );
+    }
+}
+
+/// Print before verdict assertions, past the test harness's capture, so
+/// failing shards and successful shards both retain their timing report.
+fn report_slowest(cases: &[Case], elapsed: &[Duration]) {
+    let mut report = String::new();
+    for (phase, indices) in slowest_cases(cases, elapsed) {
+        let name = match phase {
+            Phase::Parse => "parse",
+            Phase::Type => "type",
+            Phase::Runtime => "runtime",
+        };
+        let _ = writeln!(report, "conformance slowest {name} cases (wall seconds):");
+        for index in indices {
+            let _ = writeln!(
+                report,
+                "  {:.6}\t{}",
+                elapsed[index].as_secs_f64(),
+                cases[index].path
+            );
+        }
+    }
+    std::io::stdout()
+        .write_all(report.as_bytes())
+        .expect("print slowest conformance cases");
 }
 
 /// `run`'s verdict, or a crash with the message of its panic.
@@ -3297,7 +3383,7 @@ fn specification_conformance_passes_except_known_failures() {
     }
     let store = new_store();
     let started = Instant::now();
-    let results = {
+    let (results, case_elapsed) = {
         // Installed for the run; its drop publishes the cache's sizes.
         let _code = (mode != EngineMode::Node)
             .then(wasmtime::code_cache)
@@ -3305,6 +3391,7 @@ fn specification_conformance_passes_except_known_failures() {
         run_all(&cases, &store)
     };
     let elapsed = started.elapsed();
+    report_slowest(&cases, &case_elapsed);
     finish_wasm_digests();
     if mode != EngineMode::Node || selected_tier.is_some() {
         report_runtime(&cases, &results, elapsed);
