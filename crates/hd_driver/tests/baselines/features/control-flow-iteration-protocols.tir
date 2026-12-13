@@ -14,7 +14,7 @@ impl Iterator[string] for Words:
     fn next(&mut self) -> string?:
         if self.at >= self.items.len():
 > app/main/impl Iterator[string] for Words.next
->   %0 = Read [*$0 .at] : usize
+>   %0 = Read copy [*$0 .at] : usize
 >   %1 = Ref local [*$0 .items] : &List[string]
 >   %2 = Call std/collections.list/impl[T] List[T].len[string] (%1) : usize
 >   %3 = Prim Ge [%0 %2] : bool
@@ -25,15 +25,15 @@ impl Iterator[string] for Words:
 >   %5 = Return %4 : never
 >   %6 = Block - : never
         self.at += 1
->   %8 = Read [*$0 .at] : usize
+>   %8 = Read copy [*$0 .at] : usize
 >   %9 = Prim Add [%8 1:usize] : usize
 >   %10 = Store [*$0 .at] %9 : ()
         .Some(self.items[self.at - 1])
 >   %11 = Ref local [*$0 .items] : &List[string]
->   %12 = Read [*$0 .at] : usize
+>   %12 = Read copy [*$0 .at] : usize
 >   %13 = Prim Sub [%12 1:usize] : usize
 >   %14 = Call std/ops/Index.index for List[string] [usize] via Impl (%11, %13) : &string
->   %15 = Read [*%14] : string
+>   %15 = Read copy [*%14] : string
 >   %16 = NewVariant #1 [%15] : string?
 
 fn user_cursor(words: Words) -> usize:
@@ -47,29 +47,29 @@ fn user_cursor(words: Words) -> usize:
 >   %0 = Store [$1] 0:usize : ()
 >   %27 = Block %26 : usize
     for w in words:
->   %1 = Read [$0] : Words
+>   %1 = Read move [$0] : Words
 >   %2 = Store [$2] %1 : ()
 >   %3 = Ref mut local [$2] : &mut Words
 >   %4 = Store [$3] %3 : ()
->   %5 = Read [$3] : &mut Words
+>   %5 = Read borrow [$3] : &mut Words
 >   %6 = Call std/iter/Iterator.next for Words [string] via Impl (%5) : string?
 >   %12 = Block - : ()
 >   %13 = Break L0 - : never
 >   %14 = Block - : ()
->   %15 = Read [%6 as #1 .0] : string
+>   %15 = Read copy [%6 as #1 .0] : string
 >   %16 = Store [$4] %15 : ()
 >   %22 = Block - : never
 >   %23 = Match %6 [%22 %12 %14] : ()
 >   %24 = Block - : ()
 >   %25 = Loop %24 - : ()
         n += w.len()
->   %7 = Read [$1] : usize
+>   %7 = Read copy [$1] : usize
 >   %8 = Ref local [$4] : &string
 >   %9 = Call std/text/impl string.len[] (%8) : usize
 >   %10 = Prim Add [%7 %9] : usize
 >   %11 = Store [$1] %10 : ()
     n
->   %26 = Read [$1] : usize
+>   %26 = Read copy [$1] : usize
 
 fn twice(xs: List[string]) -> usize:
     let n: usize = 0
@@ -90,20 +90,20 @@ fn twice(xs: List[string]) -> usize:
 >   %3 = Store [$2] %2 : ()
 >   %4 = Ref mut local [$2] : &mut ListIter[string]
 >   %5 = Store [$3] %4 : ()
->   %6 = Read [$3] : &mut ListIter[string]
+>   %6 = Read borrow [$3] : &mut ListIter[string]
 >   %7 = Call std/iter/Iterator.next for ListIter[string] [&string] via Impl (%6) : &string?
 >   %13 = Block - : ()
 >   %14 = Break L0 - : never
 >   %15 = Block - : ()
->   %16 = Read [%7 as #1 .0] : &string
+>   %16 = Read copy [%7 as #1 .0] : &string
 >   %17 = Store [$4] %16 : ()
 >   %23 = Block - : never
 >   %24 = Match %7 [%23 %13 %15] : ()
 >   %25 = Block - : ()
 >   %26 = Loop %25 - : ()
         n += x.len()
->   %8 = Read [$1] : usize
->   %9 = Read [$4] : &string
+>   %8 = Read copy [$1] : usize
+>   %9 = Read copy [$4] : &string
 >   %10 = Call std/text/impl string.len[] (%9) : usize
 >   %11 = Prim Add [%8 %10] : usize
 >   %12 = Store [$1] %11 : ()
@@ -113,22 +113,22 @@ fn twice(xs: List[string]) -> usize:
 >   %29 = Store [$5] %28 : ()
 >   %30 = Ref mut local [$5] : &mut ListIter[string]
 >   %31 = Store [$6] %30 : ()
->   %32 = Read [$6] : &mut ListIter[string]
+>   %32 = Read borrow [$6] : &mut ListIter[string]
 >   %33 = Call std/iter/Iterator.next for ListIter[string] [&string] via Impl (%32) : &string?
 >   %39 = Block - : ()
 >   %40 = Break L1 - : never
 >   %41 = Block - : ()
->   %42 = Read [%33 as #1 .0] : &string
+>   %42 = Read copy [%33 as #1 .0] : &string
 >   %43 = Store [$7] %42 : ()
 >   %49 = Block - : never
 >   %50 = Match %33 [%49 %39 %41] : ()
 >   %51 = Block - : ()
 >   %52 = Loop %51 - : ()
         n += x.len()
->   %34 = Read [$1] : usize
->   %35 = Read [$7] : &string
+>   %34 = Read copy [$1] : usize
+>   %35 = Read copy [$7] : &string
 >   %36 = Call std/text/impl string.len[] (%35) : usize
 >   %37 = Prim Add [%34 %36] : usize
 >   %38 = Store [$1] %37 : ()
     n
->   %53 = Read [$1] : usize
+>   %53 = Read copy [$1] : usize

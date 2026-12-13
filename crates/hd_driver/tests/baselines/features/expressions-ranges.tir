@@ -10,7 +10,7 @@ fn make(n: usize) -> Range[usize]:
     0..n
 > app/main/make
 >   local $0 n: usize [param read]
->   %0 = Read [$0] : usize
+>   %0 = Read copy [$0] : usize
 >   %1 = NewStruct [0:usize %0 0:bool] : Range[usize]
 >   %2 = Block %1 : Range[usize]
 
@@ -18,8 +18,8 @@ fn width(r: Range[usize]) -> usize:
     r.end - r.start
 > app/main/width
 >   local $0 r: Range[usize] [param read]
->   %0 = Read [$0 .end] : usize
->   %1 = Read [$0 .start] : usize
+>   %0 = Read copy [$0 .end] : usize
+>   %1 = Read copy [$0 .start] : usize
 >   %2 = Prim Sub [%0 %1] : usize
 >   %3 = Block %2 : usize
 
@@ -38,18 +38,18 @@ fn lens(xs: List[string]) -> usize:
 >   %1 = Ref local [$0] : &List[string]
 >   %2 = Call std/collections.list/impl[T] List[T].len[string] (%1) : usize
 >   %3 = NewStruct [0:usize %2 0:bool] : Range[usize]
->   %4 = Read [%3 .start] : usize
+>   %4 = Read copy [%3 .start] : usize
 >   %5 = Store [$2] %4 : ()
->   %6 = Read [%3 .end] : usize
+>   %6 = Read copy [%3 .end] : usize
 >   %7 = Store [$3] %6 : ()
->   %8 = Read [%3 .inclusive] : bool
+>   %8 = Read copy [%3 .inclusive] : bool
 >   %9 = Store [$4] %8 : ()
->   %10 = Read [$2] : usize
->   %11 = Read [$3] : usize
+>   %10 = Read copy [$2] : usize
+>   %11 = Read copy [$3] : usize
 >   %12 = Prim Lt [%10 %11] : bool
->   %13 = Read [$2] : usize
+>   %13 = Read copy [$2] : usize
 >   %14 = Store [$5] %13 : ()
->   %15 = Read [$2] : usize
+>   %15 = Read copy [$2] : usize
 >   %16 = Prim Add [%15 1:usize] : usize
 >   %17 = Store [$2] %16 : ()
 >   %28 = Block - : ()
@@ -59,9 +59,9 @@ fn lens(xs: List[string]) -> usize:
 >   %32 = Block - : ()
 >   %33 = Loop %32 - : ()
         n += xs[i].len()
->   %18 = Read [$1] : usize
+>   %18 = Read copy [$1] : usize
 >   %19 = Ref local [$0] : &List[string]
->   %20 = Read [$5] : usize
+>   %20 = Read copy [$5] : usize
 >   %21 = Call std/ops/Index.index for List[string] [usize] via Impl (%19, %20) : &string
 >   %22 = Ref local [*%21] : &string
 >   %23 = LoanBegin %22 #0 : ()
@@ -70,4 +70,4 @@ fn lens(xs: List[string]) -> usize:
 >   %26 = Prim Add [%18 %24] : usize
 >   %27 = Store [$1] %26 : ()
     n
->   %34 = Read [$1] : usize
+>   %34 = Read copy [$1] : usize

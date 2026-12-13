@@ -8,5 +8,5 @@ impl[T < Copy] Holder[T]:
     fn read(&self) -> T $ Key[T]:
         self.value
 > app/main/impl[T < Copy] Holder[T].read
->   %0 = Read [*$0 .value] : T
+>   %0 = Read copy [*$0 .value] : T
 >   %1 = Block %0 : T

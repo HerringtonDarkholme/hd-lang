@@ -20,6 +20,6 @@ fn select(value: (i32, List[bool]...)) -> i32:
     value.pick(3)
 > app/main/select
 >   local $0 value: (i32, List[bool]...) [param read]
->   %0 = Read [$0] : (i32, List[bool]...)
+>   %0 = Read move [$0] : (i32, List[bool]...)
 >   %1 = Call app/main/Pick.pick for (i32, List[bool]...) [i32] via Impl (%0, 3:i32) : i32
 >   %2 = Block %1 : i32

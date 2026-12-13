@@ -15,7 +15,7 @@ fn save(s: string) -> Result[string, SaveError]:
 >   %0 = Ref local [$0] : &string
 >   %1 = Call std/text/impl string.len[] (%0) : usize
 >   %2 = Prim Gt [%1 0:usize] : bool
->   %3 = Read [$0] : string
+>   %3 = Read copy [$0] : string
 >   %4 = Intrinsic StrConcat [%3 "!"] : string
 >   %5 = NewVariant #0 [%4] : Result[string, SaveError]
 >   %6 = Block %5 : Result[string, SaveError]
@@ -29,11 +29,11 @@ fn discard(s: string) -> usize:
     _ := save(s)
 > app/main/discard
 >   local $0 s: string [param read captured]
->   %0 = Read [$0] : string
+>   %0 = Read copy [$0] : string
 >   %1 = Call app/main/save[] (%0) : Result[string, SaveError]
 >   %10 = Block %9 : usize
     let _ = save(s)
->   %2 = Read [$0] : string
+>   %2 = Read copy [$0] : string
 >   %3 = Call app/main/save[] (%2) : Result[string, SaveError]
 >   %4 = Block - : ()
 >   %6 = Block - : never
@@ -47,7 +47,7 @@ fn unused(s: string) -> usize:
 > app/main/unused
 >   local $0 s: string [param read captured]
 >   local $1 _kept: string [:= assigned]
->   %0 = Read [$0] : string
+>   %0 = Read copy [$0] : string
 >   %1 = Store [$1] %0 : ()
 >   %4 = Block %3 : usize
     s.len()

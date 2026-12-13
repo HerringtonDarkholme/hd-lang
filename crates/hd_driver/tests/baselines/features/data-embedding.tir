@@ -26,9 +26,9 @@ fn make(s: string, t: string) -> Post:
 > app/main/make
 >   local $0 s: string [param read]
 >   local $1 t: string [param read]
->   %0 = Read [$0] : string
+>   %0 = Read copy [$0] : string
 >   %1 = NewStruct [%0] : Stamp
->   %2 = Read [$1] : string
+>   %2 = Read copy [$1] : string
 >   %3 = NewStruct [%1 %2] : Post
 >   %4 = Block %3 : Post
 
@@ -37,7 +37,7 @@ fn promoted(p: Post) -> usize:
 > app/main/promoted
 >   local $0 p: Post [param read captured]
 >   local $1 $ref: string [read assigned captured captured-assigned]
->   %0 = Read [$0 .Stamp .by] : string
+>   %0 = Read copy [$0 .Stamp .by] : string
 >   %1 = Store [$1] %0 : ()
 >   %2 = Ref local [$1] : &string
 >   %3 = Call std/text/impl string.len[] (%2) : usize
@@ -52,5 +52,5 @@ fn promoted(p: Post) -> usize:
 fn stamp_of(p: &Post) -> Stamp:
     p.Stamp
 > app/main/stamp_of
->   %0 = Read [*$0 .Stamp] : Stamp
+>   %0 = Read copy [*$0 .Stamp] : Stamp
 >   %1 = Block %0 : Stamp

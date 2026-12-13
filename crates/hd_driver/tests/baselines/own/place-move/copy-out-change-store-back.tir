@@ -19,19 +19,19 @@ fn copy_out(xs: &mut List[Big], i: usize) -> void:
 >   local $0 xs: &mut List[Big] [param read]
 >   local $1 i: usize [param read]
 >   local $2 c: Big [read assigned mutated]
->   %0 = Read [$0] : &mut List[Big]
->   %1 = Read [$1] : usize
+>   %0 = Read borrow [$0] : &mut List[Big]
+>   %1 = Read copy [$1] : usize
 >   %2 = Coerce %0 [Weaken -] : &List[Big]
 >   %3 = Call std/ops/Index.index for List[Big] [usize] via Impl (%2, %1) : &Big
->   %4 = Read [*%3] : Big
+>   %4 = Read copy [*%3] : Big
 >   %5 = Store [$2] %4 : ()
 >   %13 = Block - : ()
     c.a += 1
->   %6 = Read [$2 .a] : i64
+>   %6 = Read copy [$2 .a] : i64
 >   %7 = Prim Add [%6 1:i64] : i64
 >   %8 = Store [$2 .a] %7 : ()
     xs[i] = c
->   %9 = Read [$0] : &mut List[Big]
->   %10 = Read [$1] : usize
->   %11 = Read [$2] : Big
+>   %9 = Read borrow [$0] : &mut List[Big]
+>   %10 = Read copy [$1] : usize
+>   %11 = Read copy [$2] : Big
 >   %12 = Call std/ops/IndexSet.index_set for List[Big] [usize, Big] via Impl (%9, %10, %11) : ()

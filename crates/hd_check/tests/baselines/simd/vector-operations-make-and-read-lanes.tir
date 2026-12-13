@@ -12,20 +12,20 @@ fn lanes(byte: u8, at: usize) -> u8:
 >   local $1 at: usize [param read]
 >   local $2 v: Simd[u8, 16] [:= read assigned]
 >   local $3 w: Simd[u8, 16] [:= read assigned]
->   %0 = Read [$0] : u8
+>   %0 = Read copy [$0] : u8
 >   %1 = Vector splat [%0] : Simd[u8, 16]
 >   %2 = Store [$2] %1 : ()
 >   %12 = Block %11 : u8
     w := v.with_lane(at, byte + 1)
->   %3 = Read [$2] : Simd[u8, 16]
->   %4 = Read [$1] : usize
->   %5 = Read [$0] : u8
+>   %3 = Read copy [$2] : Simd[u8, 16]
+>   %4 = Read copy [$1] : usize
+>   %5 = Read copy [$0] : u8
 >   %6 = Prim Add [%5 1:u8] : u8
 >   %7 = Vector with_lane [%3 %4 %6] : Simd[u8, 16]
 >   %8 = Store [$3] %7 : ()
     w.lane(at)
->   %9 = Read [$3] : Simd[u8, 16]
->   %10 = Read [$1] : usize
+>   %9 = Read copy [$3] : Simd[u8, 16]
+>   %10 = Read copy [$1] : usize
 >   %11 = Vector lane [%9 %10] : u8
 
 fn masks(on: bool, count: usize) -> (Mask[u32, 4], Mask[u32, 4]):
@@ -33,9 +33,9 @@ fn masks(on: bool, count: usize) -> (Mask[u32, 4], Mask[u32, 4]):
 > app/main/masks
 >   local $0 on: bool [param read]
 >   local $1 count: usize [param read]
->   %0 = Read [$0] : bool
+>   %0 = Read copy [$0] : bool
 >   %1 = Vector mask_splat [%0] : Mask[u32, 4]
->   %2 = Read [$1] : usize
+>   %2 = Read copy [$1] : usize
 >   %3 = Vector first_n [%2] : Mask[u32, 4]
 >   %4 = NewTuple - [%1 %3] : (Mask[u32, 4], Mask[u32, 4])
 >   %5 = Block %4 : (Mask[u32, 4], Mask[u32, 4])

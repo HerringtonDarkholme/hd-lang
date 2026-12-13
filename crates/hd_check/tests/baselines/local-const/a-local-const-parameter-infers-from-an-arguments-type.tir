@@ -6,7 +6,7 @@ fn global_keep[N < const usize](value: Fixed[N]) -> Fixed[N]:
     value
 > app/main/global_keep
 >   local $0 value: Fixed[N] [param read]
->   %0 = Read [$0] : Fixed[N]
+>   %0 = Read copy [$0] : Fixed[N]
 >   %1 = Block %0 : Fixed[N]
 fn outer(value: Fixed[4]) -> Fixed[4]:
     fn first[B < const bool]() -> void:
@@ -25,14 +25,14 @@ fn outer(value: Fixed[4]) -> Fixed[4]:
 >   %5 = Block %4 : Fixed[N]
 >   %6 = Closure #2 : fn(Fixed[N]) -> Fixed[N]
         value
->   %4 = Read [$2] : Fixed[N]
+>   %4 = Read copy [$2] : Fixed[N]
     selected := keep::[4]
 >   %7 = Closure #2 : fn(Fixed[4]) -> Fixed[4]
 >   %8 = Store [$4] %7 : ()
     global_keep(global_keep(selected(keep(value))))
->   %9 = Read [$4] : fn(Fixed[4]) -> Fixed[4]
+>   %9 = Read copy [$4] : fn(Fixed[4]) -> Fixed[4]
 >   %10 = Closure #2 : fn(Fixed[4]) -> Fixed[4]
->   %11 = Read [$0] : Fixed[4]
+>   %11 = Read copy [$0] : Fixed[4]
 >   %12 = CallValue %10 [%11] : Fixed[4]
 >   %13 = CallValue %9 [%12] : Fixed[4]
 >   %14 = Call app/main/global_keep[4] (%13) : Fixed[4]

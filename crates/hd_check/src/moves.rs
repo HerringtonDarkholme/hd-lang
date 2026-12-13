@@ -19,7 +19,7 @@ use hd_diag::Code;
 use hd_resolve::{Item, ItemData};
 use hd_syntax::SyntaxKind;
 use hd_tir::Callee;
-use hd_tir::ir::{Body, NONE, PlaceRoot, Proj, Ref, Role, Tag, Topology};
+use hd_tir::ir::{Body, NONE, PlaceRoot, Proj, ReadMode, Ref, Role, Tag, Topology};
 use hd_tir::own::flow::{BitArena, Flow, Forward, Suites, forward};
 use hd_types::ANON_SUM;
 use hd_types::AdtId;
@@ -775,6 +775,48 @@ impl Ck<'_, '_> {
             root_result_moves: false,
             life: None,
         })
+    }
+
+    /// The read marks (#3095, `docs/future-work/OWNERSHIP_PER_RUST.md`):
+    /// each `use` read becomes `copy` when its type copies
+    /// (`ref.copy.structure`), `move` when its value moves where it is
+    /// used (`ref.move.sites`), a body's result to its caller and a
+    /// crossing parameter to its one call (`fn.crossing.once`) included,
+    /// and `borrow` when every use only lends it: MIR's `Copy` and `Move`
+    /// operands and its place uses. One question per read, over the use
+    /// graph [`Ck::check_moves`] walked.
+    pub(crate) fn mark_reads(&mut self, cx: &mut Uses) {
+        let n = self.b.body().len();
+        if cx.copied.len() != n {
+            cx.copied = self.copy_facts(&mut cx.q);
+        }
+        let b = self.b.body();
+        cx.follow(b, true);
+        let crossing: Vec<LocalId> = self.crossing_params.iter().map(|&(l, _)| l).collect();
+        let marks: Vec<(usize, ReadMode)> = (0..n)
+            .filter(|&i| b.tags[i] == Tag::Read && b.data[i][1] == ReadMode::Use as u32)
+            .map(|i| {
+                let called = || {
+                    local_of(b, b.data[i][0])
+                        .is_some_and(|(l, whole)| whole && crossing.contains(&l))
+                        && cx.users[i].iter().any(|&(u, _)| {
+                            b.tags[u as usize] == Tag::CallValue && b.data[u as usize][0] == w(i)
+                        })
+                };
+                let mark = if cx.copied[i] {
+                    ReadMode::Copy
+                } else if called() || self.moves(cx, w(i)) {
+                    ReadMode::Move
+                } else {
+                    ReadMode::Borrow
+                };
+                (i, mark)
+            })
+            .collect();
+        let body = self.b.body_mut();
+        for (i, mark) in marks {
+            body.data[i][1] = mark as u32;
+        }
     }
 
     /// `ref.move`: each use of a binding that is not copied, after its

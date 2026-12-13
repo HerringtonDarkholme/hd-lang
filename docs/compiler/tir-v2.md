@@ -277,7 +277,9 @@ The verifier's invariants are numbered in crates/hd_tir/DESIGN.md
    dereference or an element in its projections. A value root is never
    written in place.
 3. **Checker output has no ownership.** Before the passes every `Read`
-   has mode `use` and there is no `Drop`, flag statement,
+   has the checker's mark, `copy`, `move` or `borrow` (crates/hd_tir/DESIGN.md
+   invariant 26), which the driver reads as `use` until the passes keep
+   it (#3095), and there is no `Drop`, flag statement,
    `exit_drops`, `cancel` or stable-list row. The checker does write the
    run-time pointer loans, `LoanBegin` and `LoanClose`
    (`hd_tir::own::loans`), from its lifetime regions; the passes copy

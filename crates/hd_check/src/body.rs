@@ -6503,6 +6503,7 @@ impl Ck<'_, '_> {
             self.check_moves_out_of_place(&mut cx)?;
             self.check_guard_views(&mut cx);
             self.settle_unbound_disposables(&mut cx);
+            self.mark_reads(&mut cx);
         }
         if !self.too_many_slots && !slots.over(pool, ret) {
             self.check_dependent_results(root, ret, fun, &move_facts)?;
@@ -6631,6 +6632,31 @@ impl Ck<'_, '_> {
         // calls that write nothing, before the ownership passes.
         ROOTS.with(|r| hd_tir::ir::root_places(body, None, &mut r.borrow_mut()));
         let root = Ref(body.sub_root[0]);
+        // The read marks hold (invariant 26), where the checker's TIR is
+        // verified: each `copy` read's type's answer first, once a type.
+        if self.cx.verify_tir && !errors {
+            let body = self.b.body();
+            let mut copied: Vec<Ty> = (0..body.len())
+                .filter(|&i| {
+                    body.tags[i] == Tag::Read
+                        && body.data[i][1] == hd_tir::ir::ReadMode::Copy as u32
+                })
+                .map(|i| body.ty[i])
+                .collect();
+            copied.sort_stable_by_key(|t| t.0);
+            copied.dedup();
+            let mut q = self.copy_query();
+            let answers: HashMap<Ty, bool> = copied
+                .into_iter()
+                .map(|t| (t, self.copies_in(&mut q, t)))
+                .collect();
+            let errs = hd_tir::ir::marks::verify_marks(self.b.body(), &mut |t| {
+                answers.get(&t).copied().unwrap_or(true)
+            });
+            if !errs.is_empty() {
+                return Err(VerifyError::bug(Stage::Body, "read-mark verifier", &errs));
+            }
+        }
         let body = self
             .b
             .finish_tolerating(root, &modes, tolerated)

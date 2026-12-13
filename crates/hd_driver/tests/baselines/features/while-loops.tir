@@ -15,7 +15,7 @@ fn count_while(xs: List[string]) -> usize:
     let n: usize = 0
 >   %1 = Store [$2] 0:usize : ()
     while i < xs.len():
->   %2 = Read [$1] : usize
+>   %2 = Read copy [$1] : usize
 >   %3 = Ref local [$0] : &List[string]
 >   %4 = Call std/collections.list/impl[T] List[T].len[string] (%3) : usize
 >   %5 = Prim Lt [%2 %4] : bool
@@ -25,9 +25,9 @@ fn count_while(xs: List[string]) -> usize:
 >   %23 = Block - : ()
 >   %24 = Loop %23 - : ()
         n += xs[i].len()
->   %6 = Read [$2] : usize
+>   %6 = Read copy [$2] : usize
 >   %7 = Ref local [$0] : &List[string]
->   %8 = Read [$1] : usize
+>   %8 = Read copy [$1] : usize
 >   %9 = Call std/ops/Index.index for List[string] [usize] via Impl (%7, %8) : &string
 >   %10 = Ref local [*%9] : &string
 >   %11 = LoanBegin %10 #0 : ()
@@ -37,11 +37,11 @@ fn count_while(xs: List[string]) -> usize:
 >   %15 = Store [$2] %14 : ()
 >   %19 = Block - : ()
         i += 1
->   %16 = Read [$1] : usize
+>   %16 = Read copy [$1] : usize
 >   %17 = Prim Add [%16 1:usize] : usize
 >   %18 = Store [$1] %17 : ()
     n
->   %25 = Read [$2] : usize
+>   %25 = Read copy [$2] : usize
 
 fn build_while(s: string, k: usize) -> string:
     let out = s
@@ -50,14 +50,14 @@ fn build_while(s: string, k: usize) -> string:
 >   local $1 k: usize [param read]
 >   local $2 out: string [read assigned mutated]
 >   local $3 i: usize [read assigned mutated]
->   %0 = Read [$0] : string
+>   %0 = Read copy [$0] : string
 >   %1 = Store [$2] %0 : ()
 >   %20 = Block %19 : string
     let i: usize = 0
 >   %2 = Store [$3] 0:usize : ()
     while i < k:
->   %3 = Read [$3] : usize
->   %4 = Read [$1] : usize
+>   %3 = Read copy [$3] : usize
+>   %4 = Read copy [$1] : usize
 >   %5 = Prim Lt [%3 %4] : bool
 >   %14 = Break L0 - : never
 >   %15 = Block - : ()
@@ -65,14 +65,14 @@ fn build_while(s: string, k: usize) -> string:
 >   %17 = Block - : ()
 >   %18 = Loop %17 - : ()
         out += s
->   %6 = Read [$2] : string
->   %7 = Read [$0] : string
+>   %6 = Read copy [$2] : string
+>   %7 = Read copy [$0] : string
 >   %8 = Intrinsic StrConcat [%6 %7] : string
 >   %9 = Store [$2] %8 : ()
 >   %13 = Block - : ()
         i += 1
->   %10 = Read [$3] : usize
+>   %10 = Read copy [$3] : usize
 >   %11 = Prim Add [%10 1:usize] : usize
 >   %12 = Store [$3] %11 : ()
     out
->   %19 = Read [$2] : string
+>   %19 = Read copy [$2] : string

@@ -8,5 +8,5 @@ fn keep(value: Tail[string]) -> Tail[string]:
     value
 > app/main/keep
 >   local $0 value: Tail[string] [param read]
->   %0 = Read [$0] : Tail[string]
+>   %0 = Read move [$0] : Tail[string]
 >   %1 = Block %0 : Tail[string]

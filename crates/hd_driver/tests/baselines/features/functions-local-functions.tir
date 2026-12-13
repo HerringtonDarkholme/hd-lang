@@ -31,31 +31,31 @@ fn local_capture(prefix: string, xs: List[string]) -> usize:
     let total: usize = 0
 >   %10 = Store [$4] 0:usize : ()
     for x in xs:
->   %11 = Read [$1] : List[string]
+>   %11 = Read move [$1] : List[string]
 >   %12 = Call std/iter/Iterable.into_iter for List[string] [string] via Impl (%11) : ListIntoIter[string]
 >   %13 = Store [$5] %12 : ()
 >   %14 = Ref mut local [$5] : &mut ListIntoIter[string]
 >   %15 = Store [$6] %14 : ()
->   %16 = Read [$6] : &mut ListIntoIter[string]
+>   %16 = Read borrow [$6] : &mut ListIntoIter[string]
 >   %17 = Call std/iter/Iterator.next for ListIntoIter[string] [string] via Impl (%16) : string?
 >   %24 = Block - : ()
 >   %25 = Break L0 - : never
 >   %26 = Block - : ()
->   %27 = Read [%17 as #1 .0] : string
+>   %27 = Read copy [%17 as #1 .0] : string
 >   %28 = Store [$7] %27 : ()
 >   %34 = Block - : never
 >   %35 = Match %17 [%34 %24 %26] : ()
 >   %36 = Block - : ()
 >   %37 = Loop %36 - : ()
         total += width(x)
->   %18 = Read [$4] : usize
->   %19 = Read [$3] : fn(string) -> usize
->   %20 = Read [$7] : string
+>   %18 = Read copy [$4] : usize
+>   %19 = Read copy [$3] : fn(string) -> usize
+>   %20 = Read copy [$7] : string
 >   %21 = CallValue %19 [%20] : usize
 >   %22 = Prim Add [%18 %21] : usize
 >   %23 = Store [$4] %22 : ()
     total
->   %38 = Read [$4] : usize
+>   %38 = Read copy [$4] : usize
 
 fn local_plain(xs: List[string]) -> usize:
     fn first_len(ys: List[string]) -> usize:
@@ -81,6 +81,6 @@ fn local_plain(xs: List[string]) -> usize:
 >   %10 = Block 0:usize : usize
 >   %11 = If %2 [%9 %10] : usize
     first_len(xs)
->   %15 = Read [$2] : fn(List[string]) -> usize
->   %16 = Read [$0] : List[string]
+>   %15 = Read copy [$2] : fn(List[string]) -> usize
+>   %16 = Read move [$0] : List[string]
 >   %17 = CallValue %15 [%16] : usize

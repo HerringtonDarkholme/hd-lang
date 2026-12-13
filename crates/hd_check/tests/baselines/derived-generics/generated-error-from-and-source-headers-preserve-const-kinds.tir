@@ -14,7 +14,7 @@ struct Inner[N < const i32]:
 >   %2 = Block %1 : &dyn Error?
 > app/main/error From 0.0 for Outer.from
 >   local $0 value: Inner[N] [param]
->   %0 = Read [$0] : Inner[N]
+>   %0 = Read copy [$0] : Inner[N]
 >   %1 = NewVariant #0 [%0] : Outer[N]
 >   %2 = Block %1 : Outer[N]
 enum Outer[N < const i32]:
@@ -31,7 +31,7 @@ fn convert(value: Inner[2]) -> Outer[2]:
     Outer::from(value)
 > app/main/convert
 >   local $0 value: Inner[2] [param read]
->   %0 = Read [$0] : Inner[2]
+>   %0 = Read copy [$0] : Inner[2]
 >   %1 = Call std/convert/From.from for Outer[2] [Inner[2]] via Impl (%0) : Outer[2]
 >   %2 = Block %1 : Outer[2]
 fn need_error[T < Error](value: T) -> void:
@@ -42,6 +42,6 @@ fn check(value: Outer[2]) -> void:
     need_error(value)
 > app/main/check
 >   local $0 value: Outer[2] [param read]
->   %0 = Read [$0] : Outer[2]
+>   %0 = Read copy [$0] : Outer[2]
 >   %1 = Call app/main/need_error[Outer[2]] (%0) : ()
 >   %2 = Block - : ()

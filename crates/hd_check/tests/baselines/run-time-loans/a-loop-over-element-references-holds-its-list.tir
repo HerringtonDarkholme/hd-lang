@@ -20,13 +20,13 @@ pub fn main() -> void:
 >   %5 = Call std/iter/FromListLiteral.literal_push for List[i32] [i32] via Impl (%4, %2) : ()
 >   %6 = Ref mut local [$0] : &mut List[i32]
 >   %7 = Call std/iter/FromListLiteral.literal_push for List[i32] [i32] via Impl (%6, %3) : ()
->   %8 = Read [$0] : List[i32]
+>   %8 = Read move [$0] : List[i32]
 >   %9 = Store [$1] %8 : ()
 >   %10 = Ref mut [$1] : *mut List[i32]
 >   %11 = Store [$2] %10 : ()
 >   %46 = Block - : ()
     b := a
->   %12 = Read [$2] : *mut List[i32]
+>   %12 = Read copy [$2] : *mut List[i32]
 >   %13 = Store [$3] %12 : ()
     for c in &*a:
 >   %14 = Ref local [*$2] : &List[i32]
@@ -35,13 +35,13 @@ pub fn main() -> void:
 >   %17 = Store [$4] %16 : ()
 >   %18 = Ref mut local [$4] : &mut ListIter[i32]
 >   %19 = Store [$5] %18 : ()
->   %20 = Read [$5] : &mut ListIter[i32]
+>   %20 = Read borrow [$5] : &mut ListIter[i32]
 >   %21 = Call std/iter/Iterator.next for ListIter[i32] [&i32] via Impl (%20) : &i32?
 >   %28 = Block - : ()
 >   %29 = LoanClose %15 : ()
 >   %30 = Break L0 - : never
 >   %31 = Block - : ()
->   %32 = Read [%21 as #1 .0] : &i32
+>   %32 = Read copy [%21 as #1 .0] : &i32
 >   %33 = Store [$6] %32 : ()
 >   %41 = Block - : never
 >   %42 = Match %21 [%41 %28 %31] : ()
@@ -49,9 +49,9 @@ pub fn main() -> void:
 >   %44 = Loop %43 - : ()
 >   %45 = LoanClose %15 : ()
         b.push(*c)
->   %22 = Read [$3] : *mut List[i32]
+>   %22 = Read copy [$3] : *mut List[i32]
 >   %23 = LoanBegin %22 #0 : ()
->   %24 = Read [*$6] : i32
+>   %24 = Read copy [*$6] : i32
 >   %25 = LoanBegin %22 #2 : ()
 >   %26 = Call std/collections.list/impl[T] List[T].push[i32] (%22, %24) : ()
 >   %27 = LoanClose %23 : ()

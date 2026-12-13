@@ -15,7 +15,7 @@ fn make(name: string) -> Config:
     Config { name: name }
 > app/main/make
 >   local $0 name: string [param read]
->   %0 = Read [$0] : string
+>   %0 = Read copy [$0] : string
 >   %1 = DefaultCall [app/main/Config.retries []] [] : i32
 >   %2 = DefaultCall [app/main/Config.label []] [] : string
 >   %3 = DefaultCall [app/main/Config.tags []] [] : List[string]
@@ -27,8 +27,8 @@ fn shorthand(name: string, tags: List[string]) -> Config:
 > app/main/shorthand
 >   local $0 name: string [param read]
 >   local $1 tags: List[string] [param read]
->   %0 = Read [$0] : string
->   %1 = Read [$1] : List[string]
+>   %0 = Read copy [$0] : string
+>   %1 = Read move [$1] : List[string]
 >   %2 = DefaultCall [app/main/Config.retries []] [] : i32
 >   %3 = DefaultCall [app/main/Config.label []] [] : string
 >   %4 = NewStruct [%2 %3 %1 %0] : Config

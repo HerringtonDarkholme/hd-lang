@@ -17,7 +17,7 @@ impl Tag for Named:
         self.label
 > app/main/impl Tag for Named.name
 >   local $0 self: Named [param read]
->   %0 = Read [$0 .label] : string
+>   %0 = Read copy [$0 .label] : string
 >   %1 = Block %0 : string
 
 fn read_tag() -> usize $ Tag:
@@ -26,7 +26,7 @@ fn read_tag() -> usize $ Tag:
 >   local $0 $ref: string [read assigned captured captured-assigned]
 >   %0 = ProviderGet Tag : Tag
 >   %1 = Coerce %0 [ProviderAsRef -] : &dyn Tag
->   %2 = Read [*%1] : Tag
+>   %2 = Read copy [*%1] : Tag
 >   %3 = Call app/main/Tag.name for Tag [] via TraitValue (%2) : string
 >   %4 = Store [$0] %3 : ()
 >   %5 = Ref local [$0] : &string
@@ -38,7 +38,7 @@ fn with_tag[$ R](s: string, callback: fn() -> usize $ R + Tag) -> usize $ R:
 > app/main/with_tag
 >   local $0 s: string [param read]
 >   local $1 callback: fn() -> usize [param read]
->   %0 = Read [$0] : string
+>   %0 = Read copy [$0] : string
 >   %1 = NewStruct [%0] : Named
 >   %2 = Call std/rt.entry/host_provider[Named] (%1) : *mut Named
 >   %3 = Coerce %2 [RefToTraitValue -] : Tag
@@ -48,7 +48,7 @@ fn with_tag[$ R](s: string, callback: fn() -> usize $ R + Tag) -> usize $ R:
 >   %10 = With [Tag %6] %9 : usize
 >   %11 = Block %10 : usize
         callback()
->   %7 = Read [$1] : fn() -> usize
+>   %7 = Read copy [$1] : fn() -> usize
 >   %8 = CallValue %7 [] : usize
 >   %9 = Block %8 : usize
 
@@ -56,7 +56,7 @@ fn run(s: string) -> usize:
     with_tag(s, read_tag)
 > app/main/run
 >   local $0 s: string [param read]
->   %0 = Read [$0] : string
+>   %0 = Read copy [$0] : string
 >   %1 = ItemRef app/main/read_tag [] : fn() -> usize
 >   %2 = Call app/main/with_tag[$()] (%0, %1) : usize
 >   %3 = Block %2 : usize
@@ -66,10 +66,10 @@ fn closure(s: string) -> usize:
 > app/main/closure
 >   local $0 s: string [param read]
 >   local $1 $ref: string [read assigned captured captured-assigned]
->   %0 = Read [$0] : string
+>   %0 = Read copy [$0] : string
 >   %1 = ProviderGet Tag : Tag
 >   %2 = Coerce %1 [ProviderAsRef -] : &dyn Tag
->   %3 = Read [*%2] : Tag
+>   %3 = Read copy [*%2] : Tag
 >   %4 = Call app/main/Tag.name for Tag [] via TraitValue (%3) : string
 >   %5 = Store [$1] %4 : ()
 >   %6 = Ref local [$1] : &string

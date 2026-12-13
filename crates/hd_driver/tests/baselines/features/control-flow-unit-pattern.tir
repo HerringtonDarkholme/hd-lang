@@ -18,7 +18,7 @@ fn save(s: string) -> Result[void, string]:
 >   %4 = Return %3 : never
 >   %5 = Block - : never
     .Err(s + "?")
->   %7 = Read [$0] : string
+>   %7 = Read copy [$0] : string
 >   %8 = Intrinsic StrConcat [%7 "?"] : string
 >   %9 = NewVariant #1 [%8] : Result[(), string]
 
@@ -27,7 +27,7 @@ fn report(s: string) -> string:
 > app/main/report
 >   local $0 s: string [param read]
 >   local $1 message: string [read assigned]
->   %0 = Read [$0] : string
+>   %0 = Read copy [$0] : string
 >   %1 = Call app/main/save[] (%0) : Result[(), string]
 >   %12 = Block - : never
 >   %13 = Match %1 [%12 %2 %4] : string
@@ -37,7 +37,7 @@ fn report(s: string) -> string:
 >   %6 = Block - : never
 >   %11 = SwitchTag %1 [#0 %6 %10] : never
         .Err(message) => message
->   %3 = Read [$1] : string
+>   %3 = Read copy [$1] : string
 >   %4 = Block %3 : string
->   %7 = Read [%1 as #1 .0] : string
+>   %7 = Read copy [%1 as #1 .0] : string
 >   %8 = Store [$1] %7 : ()

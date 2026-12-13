@@ -22,15 +22,15 @@ trait Source:
 >   %3 = Block %2 : U
                         value: U
                     Inner { value }.value
->   %0 = Read [$1] : U
+>   %0 = Read move [$1] : U
 >   %1 = NewStruct [%0] : Inner[Self, U]
->   %2 = Read [%1 .value] : U
+>   %2 = Read move [%1 .value] : U
             held.pick(value)
->   %0 = Read [$1] : Held[Self]
->   %1 = Read [$2] : U
+>   %0 = Read move [$1] : Held[Self]
+>   %1 = Read move [$2] : U
 >   %2 = Call app/main/Source.wrapped.local#1.Pick.pick for Held[Self] [U] via Impl (%0, %1) : U
         inner(Held { value: self }, +3)
 >   %5 = Closure #1 : fn(Held[Self], i32) -> i32
->   %6 = Read [$0] : Self
+>   %6 = Read move [$0] : Self
 >   %7 = NewStruct [%6] : Held[Self]
 >   %8 = CallValue %5 [%7 3:i32] : i32

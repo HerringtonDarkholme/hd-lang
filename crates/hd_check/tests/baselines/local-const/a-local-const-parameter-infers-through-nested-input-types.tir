@@ -11,10 +11,10 @@ fn through_tuple(value: (Fixed[4], List[Fixed[4]])) -> Fixed[4]:
 >   %2 = Closure #1 : fn((Fixed[N], List[Fixed[N]])) -> Fixed[N]
 >   %6 = Block %5 : Fixed[4]
         value._0
->   %0 = Read [$1 .0] : Fixed[N]
+>   %0 = Read copy [$1 .0] : Fixed[N]
     inner(value)
 >   %3 = Closure #1 : fn((Fixed[4], List[Fixed[4]])) -> Fixed[4]
->   %4 = Read [$0] : (Fixed[4], List[Fixed[4]])
+>   %4 = Read move [$0] : (Fixed[4], List[Fixed[4]])
 >   %5 = CallValue %3 [%4] : Fixed[4]
 fn through_function(value: fn() -> Fixed[4]) -> Fixed[4]:
     fn inner[N < const usize](value: fn() -> Fixed[N]) -> Fixed[N]:
@@ -25,11 +25,11 @@ fn through_function(value: fn() -> Fixed[4]) -> Fixed[4]:
 >   %3 = Closure #1 : fn(fn() -> Fixed[N]) -> Fixed[N]
 >   %7 = Block %6 : Fixed[4]
         value()
->   %0 = Read [$1] : fn() -> Fixed[N]
+>   %0 = Read copy [$1] : fn() -> Fixed[N]
 >   %1 = CallValue %0 [] : Fixed[N]
     inner(value)
 >   %4 = Closure #1 : fn(fn() -> Fixed[4]) -> Fixed[4]
->   %5 = Read [$0] : fn() -> Fixed[4]
+>   %5 = Read copy [$0] : fn() -> Fixed[4]
 >   %6 = CallValue %4 [%5] : Fixed[4]
 fn through_reference(value: &Fixed[4]) -> Fixed[4]:
     fn inner[N < const usize](value: &Fixed[N]) -> Fixed[N]:
@@ -39,10 +39,10 @@ fn through_reference(value: &Fixed[4]) -> Fixed[4]:
 >   %2 = Closure #1 : fn(&Fixed[N]) -> Fixed[N]
 >   %7 = Block %6 : Fixed[4]
         *value
->   %0 = Read [*$1] : Fixed[N]
+>   %0 = Read copy [*$1] : Fixed[N]
     inner(value)
 >   %3 = Closure #1 : fn(&Fixed[4]) -> Fixed[4]
->   %4 = Read [$0] : &Fixed[4]
+>   %4 = Read copy [$0] : &Fixed[4]
 >   %5 = Coerce %4 [Weaken -] : &Fixed[4]
 >   %6 = CallValue %3 [%5] : Fixed[4]
 trait Get[N < const usize]:
@@ -55,10 +55,10 @@ fn through_trait_value(value: &dyn Get[4]) -> i32:
 >   %3 = Closure #1 : fn(&dyn Get[N]) -> i32
 >   %8 = Block %7 : i32
         value.get()
->   %0 = Read [*$1] : Get[N]
+>   %0 = Read copy [*$1] : Get[N]
 >   %1 = Call app/main/Get.get for Get[N] [N] via TraitValue (%0) : i32
     inner(value)
 >   %4 = Closure #1 : fn(&dyn Get[4]) -> i32
->   %5 = Read [$0] : &dyn Get[4]
+>   %5 = Read copy [$0] : &dyn Get[4]
 >   %6 = Coerce %5 [Weaken -] : &dyn Get[4]
 >   %7 = CallValue %4 [%6] : i32

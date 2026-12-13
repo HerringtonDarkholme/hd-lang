@@ -29,22 +29,22 @@ fn pairs(xs: List[string], ys: List[string]) -> List[(string, string)]:
 >   %4 = Store [$3] %3 : ()
 >   %5 = Ref mut local [$3] : &mut ListIter[string]
 >   %6 = Store [$4] %5 : ()
->   %7 = Read [$4] : &mut ListIter[string]
+>   %7 = Read borrow [$4] : &mut ListIter[string]
 >   %8 = Call std/iter/Iterator.next for ListIter[string] [&string] via Impl (%7) : &string?
 >   %9 = Ref local [$1] : &List[string]
 >   %10 = Call std/iter/Iterable.into_iter for &List[string] [&string] via Impl (%9) : ListIter[string]
 >   %11 = Store [$6] %10 : ()
 >   %12 = Ref mut local [$6] : &mut ListIter[string]
 >   %13 = Store [$7] %12 : ()
->   %14 = Read [$7] : &mut ListIter[string]
+>   %14 = Read borrow [$7] : &mut ListIter[string]
 >   %15 = Call std/iter/Iterator.next for ListIter[string] [&string] via Impl (%14) : &string?
->   %16 = Read [$5] : &string
+>   %16 = Read copy [$5] : &string
 >   %17 = Call std/text/impl string.len[] (%16) : usize
->   %18 = Read [$8] : &string
+>   %18 = Read copy [$8] : &string
 >   %19 = Call std/text/impl string.len[] (%18) : usize
 >   %20 = Prim Eq [%17 %19] : bool
->   %21 = Read [*$5] : string
->   %22 = Read [*$8] : string
+>   %21 = Read copy [*$5] : string
+>   %22 = Read copy [*$8] : string
 >   %23 = NewTuple - [%21 %22] : (string, string)
 >   %24 = Ref mut local [$2] : &mut List[(string, string)]
 >   %25 = Call std/iter/FromListLiteral.literal_push for List[(string, string)] [(string, string)] via Impl (%24, %23) : ()
@@ -53,7 +53,7 @@ fn pairs(xs: List[string], ys: List[string]) -> List[(string, string)]:
 >   %28 = Block - : ()
 >   %29 = Break L1 - : never
 >   %30 = Block - : ()
->   %31 = Read [%15 as #1 .0] : &string
+>   %31 = Read copy [%15 as #1 .0] : &string
 >   %32 = Store [$8] %31 : ()
 >   %38 = Block - : never
 >   %39 = Match %15 [%38 %28 %30] : ()
@@ -62,13 +62,13 @@ fn pairs(xs: List[string], ys: List[string]) -> List[(string, string)]:
 >   %42 = Block - : ()
 >   %43 = Break L0 - : never
 >   %44 = Block - : ()
->   %45 = Read [%8 as #1 .0] : &string
+>   %45 = Read copy [%8 as #1 .0] : &string
 >   %46 = Store [$5] %45 : ()
 >   %52 = Block - : never
 >   %53 = Match %8 [%52 %42 %44] : ()
 >   %54 = Block - : ()
 >   %55 = Loop %54 - : ()
->   %56 = Read [$2] : List[(string, string)]
+>   %56 = Read move [$2] : List[(string, string)]
 >   %57 = Block %56 : List[(string, string)]
 
 fn names(users: List[User]) -> List[string]:
@@ -81,15 +81,15 @@ fn names(users: List[User]) -> List[string]:
 >   local $4 u: User [read assigned]
 >   %0 = Call std/iter/FromListLiteral.literal_with_capacity for List[string] [string] via Impl (0:usize) : List[string]
 >   %1 = Store [$1] %0 : ()
->   %2 = Read [$0] : List[User]
+>   %2 = Read move [$0] : List[User]
 >   %3 = Call std/iter/Iterable.into_iter for List[User] [User] via Impl (%2) : ListIntoIter[User]
 >   %4 = Store [$2] %3 : ()
 >   %5 = Ref mut local [$2] : &mut ListIntoIter[User]
 >   %6 = Store [$3] %5 : ()
->   %7 = Read [$3] : &mut ListIntoIter[User]
+>   %7 = Read borrow [$3] : &mut ListIntoIter[User]
 >   %8 = Call std/iter/Iterator.next for ListIntoIter[User] [User] via Impl (%7) : User?
->   %9 = Read [$4 .active] : bool
->   %10 = Read [$4 .name] : string
+>   %9 = Read copy [$4 .active] : bool
+>   %10 = Read copy [$4 .name] : string
 >   %11 = Ref mut local [$1] : &mut List[string]
 >   %12 = Call std/iter/FromListLiteral.literal_push for List[string] [string] via Impl (%11, %10) : ()
 >   %13 = Block - : ()
@@ -97,13 +97,13 @@ fn names(users: List[User]) -> List[string]:
 >   %15 = Block - : ()
 >   %16 = Break L0 - : never
 >   %17 = Block - : ()
->   %18 = Read [%8 as #1 .0] : User
+>   %18 = Read copy [%8 as #1 .0] : User
 >   %19 = Store [$4] %18 : ()
 >   %25 = Block - : never
 >   %26 = Match %8 [%25 %15 %17] : ()
 >   %27 = Block - : ()
 >   %28 = Loop %27 - : ()
->   %29 = Read [$1] : List[string]
+>   %29 = Read move [$1] : List[string]
 >   %30 = Block %29 : List[string]
 
 fn by_name(users: List[User]) -> Map[string, i64]:
@@ -116,16 +116,16 @@ fn by_name(users: List[User]) -> Map[string, i64]:
 >   local $4 u: User [read assigned]
 >   %0 = Call std/iter/FromMapLiteral.literal_with_capacity for Map[string, i64] [string, i64] via Impl (0:usize) : Map[string, i64]
 >   %1 = Store [$1] %0 : ()
->   %2 = Read [$0] : List[User]
+>   %2 = Read move [$0] : List[User]
 >   %3 = Call std/iter/Iterable.into_iter for List[User] [User] via Impl (%2) : ListIntoIter[User]
 >   %4 = Store [$2] %3 : ()
 >   %5 = Ref mut local [$2] : &mut ListIntoIter[User]
 >   %6 = Store [$3] %5 : ()
->   %7 = Read [$3] : &mut ListIntoIter[User]
+>   %7 = Read borrow [$3] : &mut ListIntoIter[User]
 >   %8 = Call std/iter/Iterator.next for ListIntoIter[User] [User] via Impl (%7) : User?
->   %9 = Read [$4 .active] : bool
->   %10 = Read [$4 .name] : string
->   %11 = Read [$4 .id] : i64
+>   %9 = Read copy [$4 .active] : bool
+>   %10 = Read copy [$4 .name] : string
+>   %11 = Read copy [$4 .id] : i64
 >   %12 = Ref mut local [$1] : &mut Map[string, i64]
 >   %13 = Call std/iter/FromMapLiteral.literal_insert for Map[string, i64] [string, i64] via Impl (%12, %10, %11) : ()
 >   %14 = Block - : ()
@@ -133,13 +133,13 @@ fn by_name(users: List[User]) -> Map[string, i64]:
 >   %16 = Block - : ()
 >   %17 = Break L0 - : never
 >   %18 = Block - : ()
->   %19 = Read [%8 as #1 .0] : User
+>   %19 = Read copy [%8 as #1 .0] : User
 >   %20 = Store [$4] %19 : ()
 >   %26 = Block - : never
 >   %27 = Match %8 [%26 %16 %18] : ()
 >   %28 = Block - : ()
 >   %29 = Loop %28 - : ()
->   %30 = Read [$1] : Map[string, i64]
+>   %30 = Read move [$1] : Map[string, i64]
 >   %31 = Block %30 : Map[string, i64]
 
 fn sizes(users: List[User]) -> List[usize]:
@@ -153,19 +153,19 @@ fn sizes(users: List[User]) -> List[usize]:
 >   local $5 n: usize [:= read assigned]
 >   %0 = Call std/iter/FromListLiteral.literal_with_capacity for List[usize] [usize] via Impl (0:usize) : List[usize]
 >   %1 = Store [$1] %0 : ()
->   %2 = Read [$0] : List[User]
+>   %2 = Read move [$0] : List[User]
 >   %3 = Call std/iter/Iterable.into_iter for List[User] [User] via Impl (%2) : ListIntoIter[User]
 >   %4 = Store [$2] %3 : ()
 >   %5 = Ref mut local [$2] : &mut ListIntoIter[User]
 >   %6 = Store [$3] %5 : ()
->   %7 = Read [$3] : &mut ListIntoIter[User]
+>   %7 = Read borrow [$3] : &mut ListIntoIter[User]
 >   %8 = Call std/iter/Iterator.next for ListIntoIter[User] [User] via Impl (%7) : User?
 >   %9 = Ref local [$4 .name] : &string
 >   %10 = Call std/text/impl string.len[] (%9) : usize
 >   %11 = Store [$5] %10 : ()
->   %12 = Read [$5] : usize
+>   %12 = Read copy [$5] : usize
 >   %13 = Prim Gt [%12 0:usize] : bool
->   %14 = Read [$5] : usize
+>   %14 = Read copy [$5] : usize
 >   %15 = Ref mut local [$1] : &mut List[usize]
 >   %16 = Call std/iter/FromListLiteral.literal_push for List[usize] [usize] via Impl (%15, %14) : ()
 >   %17 = Block - : ()
@@ -173,11 +173,11 @@ fn sizes(users: List[User]) -> List[usize]:
 >   %19 = Block - : ()
 >   %20 = Break L0 - : never
 >   %21 = Block - : ()
->   %22 = Read [%8 as #1 .0] : User
+>   %22 = Read copy [%8 as #1 .0] : User
 >   %23 = Store [$4] %22 : ()
 >   %29 = Block - : never
 >   %30 = Match %8 [%29 %19 %21] : ()
 >   %31 = Block - : ()
 >   %32 = Loop %31 - : ()
->   %33 = Read [$1] : List[usize]
+>   %33 = Read move [$1] : List[usize]
 >   %34 = Block %33 : List[usize]

@@ -13,7 +13,7 @@ fn ordinal(value: Choice) -> usize:
     match value:
 > app/main/ordinal
 >   local $0 value: Choice [param read]
->   %0 = Read [$0] : Choice
+>   %0 = Read copy [$0] : Choice
 >   %11 = Block - : never
 >   %12 = Match %0 [%11 %1 %2 %3] : usize
 >   %13 = Block %12 : usize
@@ -35,7 +35,7 @@ fn binary(value: Binary) -> usize:
     match value:
 > app/main/binary
 >   local $0 value: Binary [param read]
->   %0 = Read [$0] : Binary
+>   %0 = Read copy [$0] : Binary
 >   %8 = Block - : never
 >   %9 = Match %0 [%8 %1 %2] : usize
 >   %10 = Block %9 : usize
@@ -50,7 +50,7 @@ fn partial(value: Choice) -> usize:
     match value:
 > app/main/partial
 >   local $0 value: Choice [param read]
->   %0 = Read [$0] : Choice
+>   %0 = Read copy [$0] : Choice
 >   %8 = Block - : never
 >   %9 = Match %0 [%8 %1 %2] : usize
 >   %10 = Block %9 : usize
@@ -66,14 +66,14 @@ fn optional(value: usize?) -> usize:
 > app/main/optional
 >   local $0 value: usize? [param read]
 >   local $1 number: usize [read assigned]
->   %0 = Read [$0] : usize?
+>   %0 = Read copy [$0] : usize?
 >   %11 = Block - : never
 >   %12 = Match %0 [%11 %2 %3] : usize
 >   %13 = Block %12 : usize
         .Some(number) => number
->   %1 = Read [$1] : usize
+>   %1 = Read copy [$1] : usize
 >   %2 = Block %1 : usize
->   %4 = Read [%0 as #1 .0] : usize
+>   %4 = Read copy [%0 as #1 .0] : usize
 >   %5 = Store [$1] %4 : ()
 >   %7 = Block - : never
 >   %10 = SwitchTag %0 [#1 %7 %9] : never

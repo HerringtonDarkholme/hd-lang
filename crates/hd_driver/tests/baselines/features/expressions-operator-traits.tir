@@ -17,8 +17,8 @@ impl Add for Tag:
 > app/main/impl Add for Tag.add
 >   local $0 self: Tag [param read]
 >   local $1 rhs: Tag [param read]
->   %0 = Read [$0 .text] : string
->   %1 = Read [$1 .text] : string
+>   %0 = Read copy [$0 .text] : string
+>   %1 = Read copy [$1 .text] : string
 >   %2 = Intrinsic StrConcat [%0 %1] : string
 >   %3 = NewStruct [%2] : Tag
 >   %4 = Block %3 : Tag
@@ -29,7 +29,7 @@ impl Neg for Tag:
         Tag { text: "-" + self.text }
 > app/main/impl Neg for Tag.neg
 >   local $0 self: Tag [param read]
->   %0 = Read [$0 .text] : string
+>   %0 = Read copy [$0 .text] : string
 >   %1 = Intrinsic StrConcat ["-" %0] : string
 >   %2 = NewStruct [%1] : Tag
 >   %3 = Block %2 : Tag
@@ -39,8 +39,8 @@ fn add_tags(a: Tag, b: Tag) -> Tag:
 > app/main/add_tags
 >   local $0 a: Tag [param read]
 >   local $1 b: Tag [param read]
->   %0 = Read [$0] : Tag
->   %1 = Read [$1] : Tag
+>   %0 = Read copy [$0] : Tag
+>   %1 = Read copy [$1] : Tag
 >   %2 = Call std/ops/Add.add for Tag [Tag] via Impl (%0, %1) : Tag
 >   %3 = Block %2 : Tag
 
@@ -48,7 +48,7 @@ fn neg_tag(a: Tag) -> Tag:
     -a
 > app/main/neg_tag
 >   local $0 a: Tag [param read]
->   %0 = Read [$0] : Tag
+>   %0 = Read copy [$0] : Tag
 >   %1 = Call std/ops/Neg.neg for Tag [] via Impl (%0) : Tag
 >   %2 = Block %1 : Tag
 
@@ -61,38 +61,38 @@ fn sum[T < Add[Out = T] & Copy](items: List[T], zero: T) -> T:
 >   local $3 $ref: ListIntoIter[T] [read assigned captured captured-assigned]
 >   local $4 $iter: &mut ListIntoIter[T] [assigned]
 >   local $5 item: T [read assigned]
->   %0 = Read [$1] : T
+>   %0 = Read copy [$1] : T
 >   %1 = Store [$2] %0 : ()
 >   %28 = Block %27 : T
     for item in items:
->   %2 = Read [$0] : List[T]
+>   %2 = Read move [$0] : List[T]
 >   %3 = Call std/iter/Iterable.into_iter for List[T] [T] via Impl (%2) : ListIntoIter[T]
 >   %4 = Store [$3] %3 : ()
 >   %5 = Ref mut local [$3] : &mut ListIntoIter[T]
 >   %6 = Store [$4] %5 : ()
->   %7 = Read [$4] : &mut ListIntoIter[T]
+>   %7 = Read borrow [$4] : &mut ListIntoIter[T]
 >   %8 = Call std/iter/Iterator.next for ListIntoIter[T] [T] via Impl (%7) : T?
 >   %13 = Block - : ()
 >   %14 = Break L0 - : never
 >   %15 = Block - : ()
->   %16 = Read [%8 as #1 .0] : T
+>   %16 = Read copy [%8 as #1 .0] : T
 >   %17 = Store [$5] %16 : ()
 >   %23 = Block - : never
 >   %24 = Match %8 [%23 %13 %15] : ()
 >   %25 = Block - : ()
 >   %26 = Loop %25 - : ()
         total = total + item
->   %9 = Read [$2] : T
->   %10 = Read [$5] : T
+>   %9 = Read copy [$2] : T
+>   %10 = Read copy [$5] : T
 >   %11 = Call std/ops/Add.add for T [T] via Bound (%9, %10) : T
 >   %12 = Store [$2] %11 : ()
     total
->   %27 = Read [$2] : T
+>   %27 = Read copy [$2] : T
 
 fn sum_strings(xs: List[string]) -> string:
     sum(xs, "")
 > app/main/sum_strings
 >   local $0 xs: List[string] [param read]
->   %0 = Read [$0] : List[string]
+>   %0 = Read move [$0] : List[string]
 >   %1 = Call app/main/sum[string] (%0, "") : string
 >   %2 = Block %1 : string

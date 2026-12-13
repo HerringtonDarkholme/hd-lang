@@ -20,7 +20,7 @@ fn read_nested(s: Shape) -> usize:
 >   local $2 n: string [read assigned captured]
 >   local $3 a: string [read assigned captured]
 >   local $4 b: string [read assigned captured]
->   %0 = Read [$0] : Shape
+>   %0 = Read copy [$0] : Shape
 >   %36 = Block - : never
 >   %37 = Match %0 [%36 %3 %7 %13] : usize
 >   %38 = Block %37 : usize
@@ -28,10 +28,10 @@ fn read_nested(s: Shape) -> usize:
 >   %1 = Ref local [$1] : &string
 >   %2 = Call std/text/impl string.len[] (%1) : usize
 >   %3 = Block %2 : usize
->   %14 = Read [%0 as #0 .0] : User
->   %15 = Read [%14 .age] : i32
+>   %14 = Read copy [%0 as #0 .0] : User
+>   %15 = Read copy [%14 .age] : i32
 >   %16 = Prim Eq [%15 0:i32] : bool
->   %17 = Read [%14 .name] : string
+>   %17 = Read copy [%14 .name] : string
 >   %18 = Store [$1] %17 : ()
 >   %20 = Block - : never
 >   %24 = Block - : never
@@ -43,7 +43,7 @@ fn read_nested(s: Shape) -> usize:
 >   %5 = Call std/text/impl string.len[] (%4) : usize
 >   %6 = Prim Add [%5 1:usize] : usize
 >   %7 = Block %6 : usize
->   %21 = Read [%14 .name] : string
+>   %21 = Read copy [%14 .name] : string
 >   %22 = Store [$2] %21 : ()
         .Line(start=User { name: a }, end=User { name: b }) => a.len() + b.len()
 >   %8 = Ref local [$3] : &string
@@ -52,11 +52,11 @@ fn read_nested(s: Shape) -> usize:
 >   %11 = Call std/text/impl string.len[] (%10) : usize
 >   %12 = Prim Add [%9 %11] : usize
 >   %13 = Block %12 : usize
->   %27 = Read [%0 as #1 .0] : User
->   %28 = Read [%0 as #1 .1] : User
->   %29 = Read [%27 .name] : string
+>   %27 = Read copy [%0 as #1 .0] : User
+>   %28 = Read copy [%0 as #1 .1] : User
+>   %29 = Read copy [%27 .name] : string
 >   %30 = Store [$3] %29 : ()
->   %31 = Read [%28 .name] : string
+>   %31 = Read copy [%28 .name] : string
 >   %32 = Store [$4] %31 : ()
 
 fn owner(s: Shape) -> string:
@@ -65,21 +65,21 @@ fn owner(s: Shape) -> string:
 >   local $0 s: Shape [param read]
 >   local $1 name: string [read assigned]
 >   local $2 name: string [read assigned]
->   %0 = Read [$0] : Shape
+>   %0 = Read copy [$0] : Shape
 >   %16 = Block - : never
 >   %17 = Match %0 [%16 %2 %4] : string
 >   %18 = Block %17 : string
         .Dot(User { name }) => name
->   %1 = Read [$1] : string
+>   %1 = Read copy [$1] : string
 >   %2 = Block %1 : string
->   %5 = Read [%0 as #0 .0] : User
->   %6 = Read [%5 .name] : string
+>   %5 = Read copy [%0 as #0 .0] : User
+>   %6 = Read copy [%5 .name] : string
 >   %7 = Store [$1] %6 : ()
 >   %9 = Block - : never
 >   %15 = SwitchTag %0 [#0 %9 %14] : never
         .Line(start=_, end=User { name }) => name
->   %3 = Read [$2] : string
+>   %3 = Read copy [$2] : string
 >   %4 = Block %3 : string
->   %10 = Read [%0 as #1 .1] : User
->   %11 = Read [%10 .name] : string
+>   %10 = Read copy [%0 as #1 .1] : User
+>   %11 = Read copy [%10 .name] : string
 >   %12 = Store [$2] %11 : ()

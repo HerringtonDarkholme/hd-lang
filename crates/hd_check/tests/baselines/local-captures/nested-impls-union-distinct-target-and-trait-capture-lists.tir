@@ -30,9 +30,9 @@ fn outer[T](x: T) -> void:
 >   %3 = Block %2 : U
                             value: U
                         Inner { value }.value
->   %0 = Read [$1] : U
+>   %0 = Read move [$1] : U
 >   %1 = NewStruct [%0] : Inner[T, U, V]
->   %2 = Read [%1 .value] : U
+>   %2 = Read move [%1 .value] : U
                 impl Own for Existing:
                     fn own(self, value: V) -> V:
                         struct Other:
@@ -41,9 +41,9 @@ fn outer[T](x: T) -> void:
 >   %3 = Block %2 : V
                             value: V
                         Other { value }.value
->   %0 = Read [$1] : V
+>   %0 = Read move [$1] : V
 >   %1 = NewStruct [%0] : Other[T, U, V]
->   %2 = Read [%1 .value] : V
+>   %2 = Read move [%1 .value] : V
                 impl Base for Child:
                     fn base(self) -> void:
                         pass
@@ -54,7 +54,7 @@ fn outer[T](x: T) -> void:
                         value
 > app/main/outer.local#4.impl Cell.visit.local#5.impl Own for Cell.own
 >   local $1 value: V [param read]
->   %0 = Read [$1] : V
+>   %0 = Read move [$1] : V
 >   %1 = Block %0 : V
                 pass
         pass

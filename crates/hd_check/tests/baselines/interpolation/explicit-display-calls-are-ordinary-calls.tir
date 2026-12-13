@@ -34,7 +34,7 @@ fn aliases(n: i32, s: string) -> string:
 >   %1 = Store [$2] %0 : ()
 >   %18 = Block %13 : string
     "${alias(&n)}|${Display::to_string(&s)}"
->   %2 = Read [$2] : fn(&i32) -> string
+>   %2 = Read copy [$2] : fn(&i32) -> string
 >   %3 = Ref local [$0] : &i32
 >   %4 = CallValue %2 [%3] : string
 >   %5 = Call std/text/impl StringBuilder.text_width[] (%4) : usize

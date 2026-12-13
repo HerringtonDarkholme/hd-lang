@@ -18,7 +18,7 @@ fn device_of(error: *dyn Error) -> string:
 > app/main/device_of
 >   local $0 error: *dyn Error [param read]
 >   local $1 found: &DiskError [read assigned]
->   %0 = Read [$0] : *dyn Error
+>   %0 = Read copy [$0] : *dyn Error
 >   %1 = LoanBegin %0 #0 : ()
 >   %2 = Call std/error/impl dyn Error.downcast_ref[DiskError] (%0) : &DiskError?
 >   %6 = LoanClose %1 : ()
@@ -27,10 +27,10 @@ fn device_of(error: *dyn Error) -> string:
 >   %19 = LoanClose %1 : ()
 >   %20 = Block %18 : string
         .Some(found) => found.device
->   %3 = Read [*$1 .device] : string
+>   %3 = Read copy [*$1 .device] : string
 >   %4 = LoanClose %1 : ()
 >   %5 = Block %3 : string
->   %8 = Read [%2 as #1 .0] : &DiskError
+>   %8 = Read copy [%2 as #1 .0] : &DiskError
 >   %9 = Store [$1] %8 : ()
 >   %11 = Block - : never
 >   %12 = LoanClose %1 : ()

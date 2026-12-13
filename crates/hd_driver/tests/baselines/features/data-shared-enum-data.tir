@@ -14,7 +14,7 @@ fn phrase_len(s: HttpStatus) -> usize:
     s.phrase.len()
 > app/main/phrase_len
 >   local $0 s: HttpStatus [param read]
->   %0 = Read [$0] : HttpStatus
+>   %0 = Read copy [$0] : HttpStatus
 >   %1 = Ref local [@app/main/HttpStatus.Ok.phrase] : &string
 >   %2 = LoanBegin %1 #0 : ()
 >   %3 = Block %1 : &string
@@ -40,12 +40,12 @@ fn phrase_of(s: HttpStatus) -> string:
     s.phrase
 > app/main/phrase_of
 >   local $0 s: HttpStatus [param read]
->   %0 = Read [$0] : HttpStatus
->   %1 = Read [@app/main/HttpStatus.Ok.phrase] : string
+>   %0 = Read copy [$0] : HttpStatus
+>   %1 = Read copy [@app/main/HttpStatus.Ok.phrase] : string
 >   %2 = Block %1 : string
->   %3 = Read [@app/main/HttpStatus.NotFound.phrase] : string
+>   %3 = Read copy [@app/main/HttpStatus.NotFound.phrase] : string
 >   %4 = Block %3 : string
->   %5 = Read [@app/main/HttpStatus.Busy.phrase] : string
+>   %5 = Read copy [@app/main/HttpStatus.Busy.phrase] : string
 >   %6 = Block %5 : string
 >   %7 = SwitchTag %0 [#1 %4 %6] : string
 >   %8 = Block %7 : string

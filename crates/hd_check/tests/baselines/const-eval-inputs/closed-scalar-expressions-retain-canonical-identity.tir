@@ -9,5 +9,5 @@ fn keep(value: Key[WIDTH]) -> Key[3]:
     value
 > app/main/keep
 >   local $0 value: Key[3] [param read]
->   %0 = Read [$0] : Key[3]
+>   %0 = Read copy [$0] : Key[3]
 >   %1 = Block %0 : Key[3]

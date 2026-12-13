@@ -11,7 +11,7 @@ fn unwrap(o: string?) -> usize:
 > app/main/unwrap
 >   local $0 o: string? [param read]
 >   local $1 s: string [read assigned captured]
->   %0 = Read [$0] : string?
+>   %0 = Read copy [$0] : string?
 >   %12 = Block - : never
 >   %13 = Match %0 [%12 %3 %4] : usize
 >   %14 = Block %13 : usize
@@ -19,7 +19,7 @@ fn unwrap(o: string?) -> usize:
 >   %1 = Ref local [$1] : &string
 >   %2 = Call std/text/impl string.len[] (%1) : usize
 >   %3 = Block %2 : usize
->   %5 = Read [%0 as #1 .0] : string
+>   %5 = Read copy [%0 as #1 .0] : string
 >   %6 = Store [$1] %5 : ()
 >   %8 = Block - : never
 >   %11 = SwitchTag %0 [#1 %8 %10] : never
@@ -31,8 +31,8 @@ fn question(o: string?) -> string?:
 > app/main/question
 >   local $0 o: string? [param read]
 >   local $1 s: string [:= read assigned]
->   %0 = Read [$0] : string?
->   %1 = Read [%0 as #1 .0] : string
+>   %0 = Read copy [$0] : string?
+>   %1 = Read copy [%0 as #1 .0] : string
 >   %2 = Block %1 : string
 >   %3 = NewVariant #0 [] : string?
 >   %4 = Return %3 : never
@@ -41,7 +41,7 @@ fn question(o: string?) -> string?:
 >   %7 = Store [$1] %6 : ()
 >   %11 = Block %10 : string?
     .Some(s + "!")
->   %8 = Read [$1] : string
+>   %8 = Read copy [$1] : string
 >   %9 = Intrinsic StrConcat [%8 "!"] : string
 >   %10 = NewVariant #1 [%9] : string?
 
@@ -49,6 +49,6 @@ fn or_default(o: string?) -> string:
     o.unwrap_or("none")
 > app/main/or_default
 >   local $0 o: string? [param read]
->   %0 = Read [$0] : string?
+>   %0 = Read copy [$0] : string?
 >   %1 = Call std/option/impl[T] T?.unwrap_or[string] (%0, "none") : string
 >   %2 = Block %1 : string

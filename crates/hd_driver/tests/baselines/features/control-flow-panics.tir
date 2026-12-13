@@ -15,9 +15,9 @@ impl Disposable for Res:
     fn dispose(&mut self) -> void:
         self.log.push(self.name)
 > app/main/impl Disposable for Res.dispose
->   %0 = Read [*$0 .log] : *mut List[string]
+>   %0 = Read copy [*$0 .log] : *mut List[string]
 >   %1 = LoanBegin %0 #0 : ()
->   %2 = Read [*$0 .name] : string
+>   %2 = Read copy [*$0 .name] : string
 >   %3 = LoanBegin %0 #2 : ()
 >   %4 = Call std/collections.list/impl[T] List[T].push[string] (%0, %2) : ()
 >   %5 = LoanClose %1 : ()
@@ -29,16 +29,16 @@ fn must(s: string, n: i32) -> usize:
 >   local $0 s: string [param read]
 >   local $1 n: i32 [param read]
 >   local $2 t: string [:= read assigned captured]
->   %0 = Read [$0] : string
+>   %0 = Read copy [$0] : string
 >   %1 = Intrinsic StrConcat [%0 "!"] : string
 >   %2 = Store [$2] %1 : ()
 >   %18 = Block %17 : usize
     if n < 0:
->   %3 = Read [$1] : i32
+>   %3 = Read copy [$1] : i32
 >   %4 = Prim Lt [%3 0:i32] : bool
 >   %15 = If %4 [%14 -] : ()
         panic("negative: $t")
->   %5 = Read [$2] : string
+>   %5 = Read copy [$2] : string
 >   %6 = Call std/text/impl StringBuilder.text_width[] (%5) : usize
 >   %7 = Prim Add [0:usize 10:usize] : usize
 >   %8 = Prim Add [%7 %6] : usize
@@ -59,9 +59,9 @@ fn guarded(log: *mut List[string], s: string, n: i32) -> usize:
 >   local $1 s: string [param read]
 >   local $2 n: i32 [param read]
 >   local $3 r: Res [:= read assigned captured captured-assigned]
->   %0 = Read [$1] : string
+>   %0 = Read copy [$1] : string
 >   %1 = Intrinsic StrConcat [%0 "?"] : string
->   %2 = Read [$0] : *mut List[string]
+>   %2 = Read copy [$0] : *mut List[string]
 >   %3 = NewStruct [%1 %2] : Res
 >   %4 = Store [$3] %3 : ()
 >   %5 = Ref mut local [$3] : &mut Res
@@ -72,7 +72,7 @@ fn guarded(log: *mut List[string], s: string, n: i32) -> usize:
 >   %17 = Scope %16 [%7] : usize
 >   %18 = Block %17 : usize
     if n < 0:
->   %9 = Read [$2] : i32
+>   %9 = Read copy [$2] : i32
 >   %10 = Prim Lt [%9 0:i32] : bool
 >   %13 = If %10 [%12 -] : ()
         panic("negative")

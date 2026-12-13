@@ -15,7 +15,7 @@ impl Describe for Logger:
     fn describe(&self) -> string:
         self.name
 > app/main/impl Describe for Logger.describe
->   %0 = Read [*$0 .name] : string
+>   %0 = Read copy [*$0 .name] : string
 >   %1 = Block %0 : string
 
 struct Service:

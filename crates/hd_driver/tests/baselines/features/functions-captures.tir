@@ -23,7 +23,7 @@ fn copied(s: string) -> usize:
 >   %6 = Store [$1] %5 : ()
 >   %14 = Block %13 : usize
     f() + s.len()
->   %7 = Read [$1] : closure fn() -> usize
+>   %7 = Read copy [$1] : closure fn() -> usize
 >   %8 = CallValue %7 [] : usize
 >   %9 = Ref local [$0] : &string
 >   %10 = LoanBegin %9 #0 : ()
@@ -40,13 +40,13 @@ fn shared_list(s: string) -> usize:
 >   local $3 add: closure fn() -> () [read assigned]
 >   %0 = Call std/iter/FromListLiteral.literal_with_capacity for List[string] [string] via Impl (0:usize) : List[string]
 >   %1 = Store [$1] %0 : ()
->   %2 = Read [$1] : List[string]
+>   %2 = Read move [$1] : List[string]
 >   %3 = Store [$2] %2 : ()
 >   %21 = Block %19 : usize
     let mut add = fn() -> void: xs.push(s)
 >   %4 = Ref mut local [$2] : &mut List[string]
 >   %5 = LoanBegin %4 #0 : ()
->   %6 = Read [$0] : string
+>   %6 = Read copy [$0] : string
 >   %7 = LoanBegin %4 #2 : ()
 >   %8 = Call std/collections.list/impl[T] List[T].push[string] (%4, %6) : ()
 >   %9 = LoanClose %5 : ()
@@ -54,10 +54,10 @@ fn shared_list(s: string) -> usize:
 >   %11 = Closure #1 : closure fn() -> ()
 >   %12 = Store [$3] %11 : ()
     add()
->   %13 = Read [$3] : closure fn() -> ()
+>   %13 = Read borrow [$3] : closure fn() -> ()
 >   %14 = CallValue %13 [] : ()
     add()
->   %15 = Read [$3] : closure fn() -> ()
+>   %15 = Read borrow [$3] : closure fn() -> ()
 >   %16 = CallValue %15 [] : ()
     xs.len()
 >   %17 = Ref local [$2] : &List[string]
@@ -75,7 +75,7 @@ fn copy_shares(s: string) -> usize:
 >   %0 = Store [$1] 0:usize : ()
 >   %18 = Block %17 : usize
     let mut inc = fn() -> void: n += s.len()
->   %1 = Read [$1] : usize
+>   %1 = Read copy [$1] : usize
 >   %2 = Ref local [$0] : &string
 >   %3 = LoanBegin %2 #0 : ()
 >   %4 = Call std/text/impl string.len[] (%2) : usize
@@ -86,25 +86,25 @@ fn copy_shares(s: string) -> usize:
 >   %9 = Closure #1 : closure fn() -> ()
 >   %10 = Store [$2] %9 : ()
     let mut again = inc
->   %11 = Read [$2] : closure fn() -> ()
+>   %11 = Read copy [$2] : closure fn() -> ()
 >   %12 = Store [$3] %11 : ()
     inc()
->   %13 = Read [$2] : closure fn() -> ()
+>   %13 = Read copy [$2] : closure fn() -> ()
 >   %14 = CallValue %13 [] : ()
     again()
->   %15 = Read [$3] : closure fn() -> ()
+>   %15 = Read copy [$3] : closure fn() -> ()
 >   %16 = CallValue %15 [] : ()
     n
->   %17 = Read [$1] : usize
+>   %17 = Read copy [$1] : usize
 
 fn through_ptr(items: *mut List[string], s: string) -> fn() -> void:
     fn() -> void: items.push(s)
 > app/main/through_ptr
 >   local $0 items: *mut List[string] [param read captured]
 >   local $1 s: string [param read captured]
->   %0 = Read [$0] : *mut List[string]
+>   %0 = Read copy [$0] : *mut List[string]
 >   %1 = LoanBegin %0 #0 : ()
->   %2 = Read [$1] : string
+>   %2 = Read copy [$1] : string
 >   %3 = LoanBegin %0 #2 : ()
 >   %4 = Call std/collections.list/impl[T] List[T].push[string] (%0, %2) : ()
 >   %5 = LoanClose %1 : ()

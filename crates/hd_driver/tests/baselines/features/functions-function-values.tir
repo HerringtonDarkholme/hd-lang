@@ -24,8 +24,8 @@ fn apply(f: fn(string) -> usize, s: string) -> usize:
 > app/main/apply
 >   local $0 f: fn(string) -> usize [param read]
 >   local $1 s: string [param read]
->   %0 = Read [$0] : fn(string) -> usize
->   %1 = Read [$1] : string
+>   %0 = Read copy [$0] : fn(string) -> usize
+>   %1 = Read copy [$1] : string
 >   %2 = CallValue %0 [%1] : usize
 >   %3 = Block %2 : usize
 
@@ -34,7 +34,7 @@ fn named_value(s: string) -> usize:
 > app/main/named_value
 >   local $0 s: string [param read]
 >   %0 = ItemRef app/main/width [] : fn(string) -> usize
->   %1 = Read [$0] : string
+>   %1 = Read copy [$0] : string
 >   %2 = Call app/main/apply[] (%0, %1) : usize
 >   %3 = Block %2 : usize
 
@@ -42,7 +42,7 @@ fn ident[T](x: T) -> T:
     x
 > app/main/ident
 >   local $0 x: T [param read]
->   %0 = Read [$0] : T
+>   %0 = Read move [$0] : T
 >   %1 = Block %0 : T
 
 fn map_one[A, B](x: A, f: fn(A) -> B) -> B:
@@ -50,8 +50,8 @@ fn map_one[A, B](x: A, f: fn(A) -> B) -> B:
 > app/main/map_one
 >   local $0 x: A [param read]
 >   local $1 f: fn(A) -> B [param read]
->   %0 = Read [$1] : fn(A) -> B
->   %1 = Read [$0] : A
+>   %0 = Read copy [$1] : fn(A) -> B
+>   %1 = Read move [$0] : A
 >   %2 = CallValue %0 [%1] : B
 >   %3 = Block %2 : B
 
@@ -59,7 +59,7 @@ fn generic_value(s: string) -> string:
     map_one(s, ident)
 > app/main/generic_value
 >   local $0 s: string [param read]
->   %0 = Read [$0] : string
+>   %0 = Read copy [$0] : string
 >   %1 = ItemRef app/main/ident [string] : fn(string) -> string
 >   %2 = Call app/main/map_one[string, string] (%0, %1) : string
 >   %3 = Block %2 : string
@@ -69,8 +69,8 @@ fn variant_value(s: string) -> Event:
 > app/main/variant_value
 >   local $0 s: string [param read]
 >   local $1 $0: string [param]
->   %0 = Read [$0] : string
->   %1 = Read [$1] : string
+>   %0 = Read copy [$0] : string
+>   %1 = Read copy [$1] : string
 >   %2 = NewVariant #0 [%1] : Event
 >   %3 = Block %2 : Event
 >   %4 = Closure #1 : fn(string) -> Event

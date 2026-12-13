@@ -36,7 +36,7 @@ fn fetch!() -> usize $ Store:
     $.use(Store).get().len()
 >   %1 = ProviderGet Store : Store
 >   %2 = Coerce %1 [ProviderAsRef -] : &dyn Store
->   %3 = Read [*%2] : Store
+>   %3 = Read copy [*%2] : Store
 >   %4 = Call app/main/Store.get for Store [] via TraitValue (%3) : string
 >   %5 = Store [$0] %4 : ()
 >   %6 = Ref local [$0] : &string
@@ -52,6 +52,6 @@ fn pause!() -> void:
 >   %2 = Store [$0] %1 : ()
 >   %6 = Block - : ()
     step!()
->   %3 = Read [$0] : closure fn!() -> ()
+>   %3 = Read copy [$0] : closure fn!() -> ()
 >   %4 = CallValue %3 [] : Suspend[()]
 >   %5 = AwaitValue %4 : ()

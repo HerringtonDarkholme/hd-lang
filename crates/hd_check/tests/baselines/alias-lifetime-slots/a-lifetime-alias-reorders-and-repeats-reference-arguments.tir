@@ -15,9 +15,9 @@ fn make['a, 'b, 'c](
 >   local $0 left: &string [param read]
 >   local $1 right: &string [param read]
 >   local $2 kept: &string [param read]
->   %0 = Read [$1] : &string
->   %1 = Read [$0] : &string
->   %2 = Read [$1] : &string
->   %3 = Read [$2] : &string
+>   %0 = Read copy [$1] : &string
+>   %1 = Read copy [$0] : &string
+>   %2 = Read copy [$1] : &string
+>   %3 = Read copy [$2] : &string
 >   %4 = NewTuple - [%0 %1 %2 %3] : (&string, &string, &string, &string)
 >   %5 = Block %4 : (&string, &string, &string, &string)

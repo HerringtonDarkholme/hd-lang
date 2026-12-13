@@ -15,11 +15,11 @@ fn read_user(u: User) -> usize:
 >   local $0 u: User [param read]
 >   local $1 name: string [read assigned captured]
 >   local $2 tags: List[string] [read assigned captured]
->   %0 = Read [$0] : User
+>   %0 = Read borrow [$0] : User
 >   %1 = Block - : ()
->   %2 = Read [%0 .name] : string
+>   %2 = Read copy [%0 .name] : string
 >   %3 = Store [$1] %2 : ()
->   %4 = Read [%0 .tags] : List[string]
+>   %4 = Read move [%0 .tags] : List[string]
 >   %5 = Store [$2] %4 : ()
 >   %7 = Block - : never
 >   %8 = Match %0 [%7 %1] : ()
@@ -36,15 +36,15 @@ fn take_name(u: User) -> string:
 > app/main/take_name
 >   local $0 u: User [param read]
 >   local $1 name: string [read assigned]
->   %0 = Read [$0] : User
+>   %0 = Read borrow [$0] : User
 >   %1 = Block - : ()
->   %2 = Read [%0 .name] : string
+>   %2 = Read copy [%0 .name] : string
 >   %3 = Store [$1] %2 : ()
 >   %5 = Block - : never
 >   %6 = Match %0 [%5 %1] : ()
 >   %8 = Block %7 : string
     name
->   %7 = Read [$1] : string
+>   %7 = Read copy [$1] : string
 
 fn pair(p: (string, string)) -> usize:
     let (a, b) = p
@@ -52,11 +52,11 @@ fn pair(p: (string, string)) -> usize:
 >   local $0 p: (string, string) [param read]
 >   local $1 a: string [read assigned captured]
 >   local $2 b: string [read assigned captured]
->   %0 = Read [$0] : (string, string)
+>   %0 = Read copy [$0] : (string, string)
 >   %1 = Block - : ()
->   %2 = Read [%0 .0] : string
+>   %2 = Read copy [%0 .0] : string
 >   %3 = Store [$1] %2 : ()
->   %4 = Read [%0 .1] : string
+>   %4 = Read copy [%0 .1] : string
 >   %5 = Store [$2] %4 : ()
 >   %7 = Block - : never
 >   %8 = Match %0 [%7 %1] : ()
@@ -73,10 +73,10 @@ fn present(o: string?) -> usize:
 > app/main/present
 >   local $0 o: string? [param read]
 >   local $1 s: string [read assigned captured]
->   %0 = Read [$0] : string?
+>   %0 = Read copy [$0] : string?
 >   %1 = Block - : ()
 >   %3 = Block - : never
->   %4 = Read [%0 as #1 .0] : string
+>   %4 = Read copy [%0 as #1 .0] : string
 >   %5 = Store [$1] %4 : ()
 >   %7 = Block - : never
 >   %10 = SwitchTag %0 [#1 %7 %9] : never

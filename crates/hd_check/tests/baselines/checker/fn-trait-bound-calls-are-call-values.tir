@@ -7,9 +7,9 @@ fn direct[F < Fn(i32) -> i32](f: F, value: i32) -> i32:
 > app/main/direct
 >   local $0 f: F [param read]
 >   local $1 value: i32 [param read]
->   %0 = Read [$0] : F
->   %1 = Read [$1] : i32
->   %2 = Read [$0] : F
+>   %0 = Read borrow [$0] : F
+>   %1 = Read copy [$1] : i32
+>   %2 = Read borrow [$0] : F
 >   %3 = CallValue %2 [%1] : i32
 >   %4 = Block %3 : i32
 
@@ -19,8 +19,8 @@ fn explicit[F < Fn(i32) -> i32](f: F, value: i32) -> i32:
 >   local $0 f: F [param read captured]
 >   local $1 value: i32 [param read]
 >   %0 = Ref local [$0] : &F
->   %1 = Read [$1] : i32
+>   %1 = Read copy [$1] : i32
 >   %2 = NewTuple - [%1] : (i32,)
->   %3 = Read [$0] : F
+>   %3 = Read borrow [$0] : F
 >   %4 = CallValue %3 [%2] : i32
 >   %5 = Block %4 : i32

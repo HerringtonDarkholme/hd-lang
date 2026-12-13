@@ -11,11 +11,11 @@ fn copy_block(from: &List[u32], to: &mut List[u32], at: usize) -> void:
 >   local $0 from: &List[u32] [param read]
 >   local $1 to: &mut List[u32] [param read]
 >   local $2 at: usize [param read]
->   %0 = Read [$0] : &List[u32]
->   %1 = Read [$2] : usize
+>   %0 = Read copy [$0] : &List[u32]
+>   %1 = Read copy [$2] : usize
 >   %2 = Vector load [%0 %1] : Simd[u32, 4]
->   %3 = Read [$1] : &mut List[u32]
->   %4 = Read [$2] : usize
+>   %3 = Read borrow [$1] : &mut List[u32]
+>   %4 = Read copy [$2] : usize
 >   %5 = Vector store [%2 %3 %4] : ()
 >   %6 = Block - : ()
 
@@ -24,7 +24,7 @@ fn text_block(text: string, at: usize) -> Simd[u8, 16]:
 > app/main/text_block
 >   local $0 text: string [param read]
 >   local $1 at: usize [param read]
->   %0 = Read [$0] : string
->   %1 = Read [$1] : usize
+>   %0 = Read copy [$0] : string
+>   %1 = Read copy [$1] : usize
 >   %2 = Vector load_str [%0 %1] : Simd[u8, 16]
 >   %3 = Block %2 : Simd[u8, 16]

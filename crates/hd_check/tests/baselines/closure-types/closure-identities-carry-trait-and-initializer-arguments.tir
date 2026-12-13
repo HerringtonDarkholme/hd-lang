@@ -7,7 +7,7 @@ fn invoke[T < 'static, F < Fn() -> T](f: F) -> T:
     f()
 > app/main/invoke
 >   local $0 f: F [param read]
->   %0 = Read [$0] : F
+>   %0 = Read borrow [$0] : F
 >   %1 = CallValue %0 [] : T
 >   %2 = Block %1 : T
 
@@ -16,7 +16,7 @@ trait Source[T < 'static & Copy]:
         invoke(fn(): value)
 > app/main/Source.choose
 >   local $1 value: T [param read captured]
->   %0 = Read [$1] : T
+>   %0 = Read copy [$1] : T
 >   %1 = Block %0 : T
 >   %2 = Closure #1 : closure fn() -> T
 >   %3 = Call app/main/invoke[T, closure fn() -> T] (%2) : T
@@ -27,7 +27,7 @@ let answer_value = invoke(fn(): +42)
 pub fn answer() -> i32:
     answer_value
 > app/main/answer
->   %0 = Read [@app/main/answer_value] : i32
+>   %0 = Read copy [@app/main/answer_value] : i32
 >   %1 = Block %0 : i32
 
 struct Cell[T < 'static]:
@@ -38,7 +38,7 @@ impl[T < 'static & Copy] Cell[T]:
         invoke(fn(): self.value)
 > app/main/impl[T < 'static & Copy] Cell[T].choose
 >   local $0 self: Cell[T] [param read captured]
->   %0 = Read [$0 .value] : T
+>   %0 = Read copy [$0 .value] : T
 >   %1 = Block %0 : T
 >   %2 = Closure #1 : closure fn() -> T
 >   %3 = Call app/main/invoke[T, closure fn() -> T] (%2) : T

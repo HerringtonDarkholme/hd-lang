@@ -20,8 +20,8 @@ fn walk(node: &Node, sink: &mut dyn Sink) -> void:
 >   local $2 $ref: ListIter[*Node] [read assigned captured captured-assigned]
 >   local $3 $iter: &mut ListIter[*Node] [assigned]
 >   local $4 child: &*Node [read assigned]
->   %0 = Read [*$1] : Sink
->   %1 = Read [*$0 .value] : i64
+>   %0 = Read copy [*$1] : Sink
+>   %1 = Read copy [*$0 .value] : i64
 >   %2 = Call app/main/Sink.emit for Sink [] via TraitValue (%0, %1) : ()
 >   %29 = Block - : ()
     for child in &node.children:
@@ -30,12 +30,12 @@ fn walk(node: &Node, sink: &mut dyn Sink) -> void:
 >   %5 = Store [$2] %4 : ()
 >   %6 = Ref mut local [$2] : &mut ListIter[*Node]
 >   %7 = Store [$3] %6 : ()
->   %8 = Read [$3] : &mut ListIter[*Node]
+>   %8 = Read borrow [$3] : &mut ListIter[*Node]
 >   %9 = Call std/iter/Iterator.next for ListIter[*Node] [&*Node] via Impl (%8) : &*Node?
 >   %15 = Block - : ()
 >   %16 = Break L0 - : never
 >   %17 = Block - : ()
->   %18 = Read [%9 as #1 .0] : &*Node
+>   %18 = Read copy [%9 as #1 .0] : &*Node
 >   %19 = Store [$4] %18 : ()
 >   %25 = Block - : never
 >   %26 = Match %9 [%25 %15 %17] : ()
@@ -44,7 +44,7 @@ fn walk(node: &Node, sink: &mut dyn Sink) -> void:
         walk(*child, sink)
 >   %10 = Ref local [**$4] : &Node
 >   %11 = LoanBegin %10 #0 : ()
->   %12 = Read [$1] : &mut dyn Sink
+>   %12 = Read borrow [$1] : &mut dyn Sink
 >   %13 = Call app/main/walk[] (%10, %12) : ()
 >   %14 = LoanClose %11 : ()
 
@@ -56,8 +56,8 @@ impl Sink for Total:
         self.sum += value
 > app/main/impl Sink for Total.emit
 >   local $1 value: i64 [param read]
->   %0 = Read [*$0 .sum] : i64
->   %1 = Read [$1] : i64
+>   %0 = Read copy [*$0 .sum] : i64
+>   %1 = Read copy [$1] : i64
 >   %2 = Prim Add [%0 %1] : i64
 >   %3 = Store [*$0 .sum] %2 : ()
 >   %4 = Block - : ()
@@ -70,7 +70,7 @@ fn keep(n: *Node, k: &mut Keeper) -> void:
 > app/main/keep
 >   local $0 n: *Node [param read]
 >   %0 = Ref mut local [*$1 .saved] : &mut List[*Node]
->   %1 = Read [$0] : *Node
+>   %1 = Read copy [$0] : *Node
 >   %2 = Call std/collections.list/impl[T] List[T].push[*Node] (%0, %1) : ()
 >   %3 = Block - : ()
 
@@ -86,12 +86,12 @@ fn save(node: &Node, k: &mut Keeper) -> void:
 >   %2 = Store [$2] %1 : ()
 >   %3 = Ref mut local [$2] : &mut ListIter[*Node]
 >   %4 = Store [$3] %3 : ()
->   %5 = Read [$3] : &mut ListIter[*Node]
+>   %5 = Read borrow [$3] : &mut ListIter[*Node]
 >   %6 = Call std/iter/Iterator.next for ListIter[*Node] [&*Node] via Impl (%5) : &*Node?
 >   %10 = Block - : ()
 >   %11 = Break L0 - : never
 >   %12 = Block - : ()
->   %13 = Read [%6 as #1 .0] : &*Node
+>   %13 = Read copy [%6 as #1 .0] : &*Node
 >   %14 = Store [$4] %13 : ()
 >   %20 = Block - : never
 >   %21 = Match %6 [%20 %10 %12] : ()
@@ -99,8 +99,8 @@ fn save(node: &Node, k: &mut Keeper) -> void:
 >   %23 = Loop %22 - : ()
 >   %24 = Block - : ()
         keep(*e, k)
->   %7 = Read [*$4] : *Node
->   %8 = Read [$1] : &mut Keeper
+>   %7 = Read copy [*$4] : *Node
+>   %8 = Read borrow [$1] : &mut Keeper
 >   %9 = Call app/main/keep[] (%7, %8) : ()
 
 pub fn run(root: *Node) -> i64:
@@ -118,7 +118,7 @@ pub fn run(root: *Node) -> i64:
 >   %3 = LoanBegin %2 #0 : ()
 >   %4 = Ref mut local [$1] : &mut Total
 >   %5 = Store [$2] %4 : ()
->   %6 = Read [$2] : &mut Total
+>   %6 = Read borrow [$2] : &mut Total
 >   %7 = Coerce %6 [RefToTraitValue -] : Sink
 >   %8 = Block %7 : Sink
 >   %9 = RefDyn %8 : &mut dyn Sink
@@ -127,7 +127,7 @@ pub fn run(root: *Node) -> i64:
     let mut keeper = Keeper { saved: [] }
 >   %12 = Call std/iter/FromListLiteral.literal_with_capacity for List[*Node] [*Node] via Impl (0:usize) : List[*Node]
 >   %13 = Store [$3] %12 : ()
->   %14 = Read [$3] : List[*Node]
+>   %14 = Read move [$3] : List[*Node]
 >   %15 = NewStruct [%14] : Keeper
 >   %16 = Store [$4] %15 : ()
     save(root, &mut keeper)
@@ -137,7 +137,7 @@ pub fn run(root: *Node) -> i64:
 >   %20 = Call app/main/save[] (%17, %19) : ()
 >   %21 = LoanClose %18 : ()
     total.sum + i64(keeper.saved.len())
->   %22 = Read [$1 .sum] : i64
+>   %22 = Read copy [$1 .sum] : i64
 >   %23 = Ref local [$4 .saved] : &List[*Node]
 >   %24 = Call std/collections.list/impl[T] List[T].len[*Node] (%23) : usize
 >   %25 = Prim Conv [%24] : i64

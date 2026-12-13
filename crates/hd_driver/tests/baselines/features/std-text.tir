@@ -20,37 +20,37 @@ fn build(parts: &List[string]) -> string:
 >   %1 = Store [$1] %0 : ()
 >   %39 = Block %37 : string
     for p in parts:
->   %2 = Read [$0] : &List[string]
+>   %2 = Read copy [$0] : &List[string]
 >   %3 = Call std/iter/Iterable.into_iter for &List[string] [&string] via Impl (%2) : ListIter[string]
 >   %4 = Store [$2] %3 : ()
 >   %5 = Ref mut local [$2] : &mut ListIter[string]
 >   %6 = Store [$3] %5 : ()
->   %7 = Read [$3] : &mut ListIter[string]
+>   %7 = Read borrow [$3] : &mut ListIter[string]
 >   %8 = Call std/iter/Iterator.next for ListIter[string] [&string] via Impl (%7) : &string?
 >   %20 = Block - : ()
 >   %21 = Break L0 - : never
 >   %22 = Block - : ()
->   %23 = Read [%8 as #1 .0] : &string
+>   %23 = Read copy [%8 as #1 .0] : &string
 >   %24 = Store [$4] %23 : ()
 >   %30 = Block - : never
 >   %31 = Match %8 [%30 %20 %22] : ()
 >   %32 = Block - : ()
 >   %33 = Loop %32 - : ()
         sb.push(*p)
->   %9 = Read [$1] : *mut StringBuilder
+>   %9 = Read copy [$1] : *mut StringBuilder
 >   %10 = LoanBegin %9 #0 : ()
->   %11 = Read [*$4] : string
+>   %11 = Read copy [*$4] : string
 >   %12 = LoanBegin %9 #2 : ()
 >   %13 = Call std/text/impl StringBuilder.push[] (%9, %11) : ()
 >   %14 = LoanClose %10 : ()
         sb.push(",")
->   %15 = Read [$1] : *mut StringBuilder
+>   %15 = Read copy [$1] : *mut StringBuilder
 >   %16 = LoanBegin %15 #0 : ()
 >   %17 = LoanBegin %15 #2 : ()
 >   %18 = Call std/text/impl StringBuilder.push[] (%15, ",") : ()
 >   %19 = LoanClose %16 : ()
     sb.build()
->   %34 = Read [$1] : *mut StringBuilder
+>   %34 = Read copy [$1] : *mut StringBuilder
 >   %35 = LoanBegin %34 #0 : ()
 >   %36 = LoanBegin %34 #2 : ()
 >   %37 = Call std/text/impl StringBuilder.build[] (%34) : string
@@ -67,27 +67,27 @@ fn fields(line: string) -> usize:
 >   %0 = Store [$1] 0:usize : ()
 >   %28 = Block %27 : usize
     for f in line.split(","):
->   %1 = Read [$0] : string
+>   %1 = Read copy [$0] : string
 >   %2 = Call std/text/impl string.split[] (%1, ",") : Split
 >   %3 = Store [$2] %2 : ()
 >   %4 = Ref mut local [$2] : &mut Split
 >   %5 = Store [$3] %4 : ()
->   %6 = Read [$3] : &mut Split
+>   %6 = Read borrow [$3] : &mut Split
 >   %7 = Call std/iter/Iterator.next for Split [string] via Impl (%6) : string?
 >   %13 = Block - : ()
 >   %14 = Break L0 - : never
 >   %15 = Block - : ()
->   %16 = Read [%7 as #1 .0] : string
+>   %16 = Read copy [%7 as #1 .0] : string
 >   %17 = Store [$4] %16 : ()
 >   %23 = Block - : never
 >   %24 = Match %7 [%23 %13 %15] : ()
 >   %25 = Block - : ()
 >   %26 = Loop %25 - : ()
         n += f.len()
->   %8 = Read [$1] : usize
+>   %8 = Read copy [$1] : usize
 >   %9 = Ref local [$4] : &string
 >   %10 = Call std/text/impl string.len[] (%9) : usize
 >   %11 = Prim Add [%8 %10] : usize
 >   %12 = Store [$1] %11 : ()
     n
->   %27 = Read [$1] : usize
+>   %27 = Read copy [$1] : usize

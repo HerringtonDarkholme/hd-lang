@@ -26,7 +26,7 @@ fn map_index_take(m: Map[string, string], k: string) -> string:
 >   %0 = Ref local [$0] : &Map[string, string]
 >   %1 = Ref local [$1] : &string
 >   %2 = Call std/ops/Index.index for Map[string, string] [&string] via Impl (%0, %1) : &string
->   %3 = Read [*%2] : string
+>   %3 = Read copy [*%2] : string
 >   %4 = Block %3 : string
 
 fn string_byte(s: string, i: usize) -> u8:
@@ -34,8 +34,8 @@ fn string_byte(s: string, i: usize) -> u8:
 > app/main/string_byte
 >   local $0 s: string [param read]
 >   local $1 i: usize [param read]
->   %0 = Read [$0] : string
->   %1 = Read [$1] : usize
+>   %0 = Read copy [$0] : string
+>   %1 = Read copy [$1] : usize
 >   %2 = Intrinsic StrIndex [%0 %1] : u8
 >   %3 = Block %2 : u8
 
@@ -44,8 +44,8 @@ fn ref_list_index(xs: &List[string], i: usize) -> usize:
 > app/main/ref_list_index
 >   local $0 xs: &List[string] [param read]
 >   local $1 i: usize [param read]
->   %0 = Read [$0] : &List[string]
->   %1 = Read [$1] : usize
+>   %0 = Read copy [$0] : &List[string]
+>   %1 = Read copy [$1] : usize
 >   %2 = Call std/ops/Index.index for List[string] [usize] via Impl (%0, %1) : &string
 >   %3 = Ref local [*%2] : &string
 >   %4 = LoanBegin %3 #0 : ()

@@ -12,11 +12,11 @@ fn value(node: &Node) -> i64:
 >   local $0 node: &Node [param read]
 >   local $1 alias: &Node [:= read assigned]
 >   local $2 left: *Node [read assigned]
->   %0 = Read [$0] : &Node
+>   %0 = Read copy [$0] : &Node
 >   %1 = Store [$1] %0 : ()
 >   %15 = Block %14 : i64
     match alias.left:
->   %2 = Read [*$1 .left] : *Node?
+>   %2 = Read copy [*$1 .left] : *Node?
 >   %13 = Block - : never
 >   %14 = Match %2 [%13 %3 %5] : i64
         .None => 0
@@ -24,7 +24,7 @@ fn value(node: &Node) -> i64:
 >   %7 = Block - : never
 >   %12 = SwitchTag %2 [#0 %7 %11] : never
         .Some(left) => left.value
->   %4 = Read [*$2 .value] : i64
+>   %4 = Read copy [*$2 .value] : i64
 >   %5 = Block %4 : i64
->   %8 = Read [%2 as #1 .0] : *Node
+>   %8 = Read copy [%2 as #1 .0] : *Node
 >   %9 = Store [$2] %8 : ()

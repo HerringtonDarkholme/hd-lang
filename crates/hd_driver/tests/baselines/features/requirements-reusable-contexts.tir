@@ -16,7 +16,7 @@ impl Tag for Named:
         self.label
 > app/main/impl Tag for Named.name
 >   local $0 self: Named [param read]
->   %0 = Read [$0 .label] : string
+>   %0 = Read copy [$0 .label] : string
 >   %1 = Block %0 : string
 
 fn read_tag() -> usize $ Tag:
@@ -25,7 +25,7 @@ fn read_tag() -> usize $ Tag:
 >   local $0 $ref: string [read assigned captured captured-assigned]
 >   %0 = ProviderGet Tag : Tag
 >   %1 = Coerce %0 [ProviderAsRef -] : &dyn Tag
->   %2 = Read [*%1] : Tag
+>   %2 = Read copy [*%1] : Tag
 >   %3 = Call app/main/Tag.name for Tag [] via TraitValue (%2) : string
 >   %4 = Store [$0] %3 : ()
 >   %5 = Ref local [$0] : &string
@@ -36,7 +36,7 @@ fn make(s: string) -> $.Context[$ Tag]:
     $.context(Tag=Named { label: s })
 > app/main/make
 >   local $0 s: string [param read]
->   %0 = Read [$0] : string
+>   %0 = Read copy [$0] : string
 >   %1 = NewStruct [%0] : Named
 >   %2 = Call std/rt.entry/host_provider[Named] (%1) : *mut Named
 >   %3 = Coerce %2 [RefToTraitValue -] : Tag
@@ -50,7 +50,7 @@ fn run(ctx: $.Context[$ Tag]) -> usize:
     $.with(ctx...):
 > app/main/run
 >   local $0 ctx: $.Context[$ Tag] [param read]
->   %0 = Read [$0] : $.Context[$ Tag]
+>   %0 = Read copy [$0] : $.Context[$ Tag]
 >   %3 = With [$.Context[$ Tag] %0] %2 : usize
 >   %4 = Block %3 : usize
         read_tag()

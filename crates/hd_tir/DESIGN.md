@@ -1062,9 +1062,10 @@ The verifier checks each of these:
 21. A `Store` or a mutable `Ref` reaches a writable place: a local,
     global or pointer root, or a dereference among its projections.
     A value root is never written in place.
-22. **The checker's TIR has no ownership**: every `Read` has mode `use`,
-    no `Ref` takes a count, and there is no `Drop`, `FlagSet` or
-    `FlagClear`, no `exit_drops` or `cancel` row.
+22. **The checker's TIR has no ownership**: every `Read` has a known
+    mode, the checker's mark or `use`, no `Ref` takes a count, and there
+    is no `Drop`, `FlagSet` or `FlagClear`, no `exit_drops` or `cancel`
+    row.
 23. **After the ownership passes, ownership balances**: every owned
     value has exactly one consumer or one `Drop` on each path; no `Read`
     of a place follows its `move` on any path without a `Store` in
@@ -1086,6 +1087,15 @@ The verifier checks each of these:
     (`ir/lift.rs`): its code is collection's closure instance at the
     item's arguments followed by its own; an instance body makes a bound
     one a plain sub-body and empties an open one, so it holds none.
+26. **The checker's read marks hold** (#3095, `ir::marks`): the checker
+    marks each read `copy` when its type copies, `move` when its value
+    moves where it is used, and `borrow` when every use only lends it.
+    A `copy` read's type copies; no use of a place follows its `move` on
+    any path without a `Store` in between; and no use of a `borrow`
+    read's value follows a `move` of or a `Store` into its place. The
+    checker checks it with invariant 22 where it verifies its TIR; the
+    driver gives the passes every read as `use` until they keep the
+    marks.
 
 `verify` checks invariants 1 to 6, 8 to 15
 and 20 to 22 (`CHECKED_INVARIANTS`), several in part, and `verify_owned` the

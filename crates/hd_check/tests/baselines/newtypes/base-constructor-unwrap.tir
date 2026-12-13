@@ -8,7 +8,7 @@ fn peel(value: Outer) -> Key:
     Key(value)
 > app/main/peel
 >   local $0 value: Outer [param read]
->   %0 = Read [$0 .0] : Key
+>   %0 = Read copy [$0 .0] : Key
 >   %1 = Block %0 : Key
 
 fn make() -> Outer:
@@ -22,5 +22,5 @@ fn once() -> Key:
     Key(make())
 > app/main/once
 >   %0 = Call app/main/make[] () : Outer
->   %1 = Read [%0 .0] : Key
+>   %1 = Read copy [%0 .0] : Key
 >   %2 = Block %1 : Key

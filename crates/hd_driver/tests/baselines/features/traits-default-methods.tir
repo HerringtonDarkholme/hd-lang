@@ -13,7 +13,7 @@ trait Describe:
         "* " + self.describe()
 > app/main/Describe.headline
 >   local $0 self: &Self [param read]
->   %0 = Read [$0] : &Self
+>   %0 = Read copy [$0] : &Self
 >   %1 = Call app/main/Describe.describe for Self [] via Bound (%0) : string
 >   %2 = Intrinsic StrConcat ["* " %1] : string
 >   %3 = Block %2 : string
@@ -25,7 +25,7 @@ impl Describe for Logger:
     fn describe(&self) -> string:
         self.name
 > app/main/impl Describe for Logger.describe
->   %0 = Read [*$0 .name] : string
+>   %0 = Read copy [*$0 .name] : string
 >   %1 = Block %0 : string
 
 fn direct(l: Logger) -> usize:
@@ -56,7 +56,7 @@ fn use_generic(l: Logger) -> usize:
     generic(l)
 > app/main/use_generic
 >   local $0 l: Logger [param read]
->   %0 = Read [$0] : Logger
+>   %0 = Read copy [$0] : Logger
 >   %1 = Call app/main/generic[Logger] (%0) : usize
 >   %2 = Block %1 : usize
 

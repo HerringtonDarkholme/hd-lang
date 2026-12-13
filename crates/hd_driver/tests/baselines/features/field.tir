@@ -23,7 +23,7 @@ fn take_field(r: Rec) -> string:
     r.name
 > app/main/take_field
 >   local $0 r: Rec [param read]
->   %0 = Read [$0 .name] : string
+>   %0 = Read copy [$0 .name] : string
 >   %1 = Block %0 : string
 
 fn write_field(r: Rec, n: string) -> Rec:
@@ -32,19 +32,19 @@ fn write_field(r: Rec, n: string) -> Rec:
 >   local $0 r: Rec [param read]
 >   local $1 n: string [param read]
 >   local $2 s: Rec [read assigned mutated]
->   %0 = Read [$0] : Rec
+>   %0 = Read move [$0] : Rec
 >   %1 = Store [$2] %0 : ()
 >   %5 = Block %4 : Rec
     s.name = n
->   %2 = Read [$1] : string
+>   %2 = Read copy [$1] : string
 >   %3 = Store [$2 .name] %2 : ()
     s
->   %4 = Read [$2] : Rec
+>   %4 = Read move [$2] : Rec
 
 fn write_through(r: &mut Rec, n: string) -> void:
     r.name = n
 > app/main/write_through
 >   local $1 n: string [param read]
->   %0 = Read [$1] : string
+>   %0 = Read copy [$1] : string
 >   %1 = Store [*$0 .name] %0 : ()
 >   %2 = Block - : ()

@@ -5,8 +5,8 @@ fn shared(route: &(fn(i32) -> i32), value: i32) -> i32:
     route(value)
 > app/main/shared
 >   local $1 value: i32 [param read]
->   %0 = Read [*$0] : fn(i32) -> i32
->   %1 = Read [$1] : i32
+>   %0 = Read copy [*$0] : fn(i32) -> i32
+>   %1 = Read copy [$1] : i32
 >   %2 = CallValue %0 [%1] : i32
 >   %3 = Block %2 : i32
 
@@ -14,8 +14,8 @@ fn writable(route: &mut (fn(i32) -> i32), value: i32) -> i32:
     route(value)
 > app/main/writable
 >   local $1 value: i32 [param read]
->   %0 = Read [*$0] : fn(i32) -> i32
->   %1 = Read [$1] : i32
+>   %0 = Read copy [*$0] : fn(i32) -> i32
+>   %1 = Read copy [$1] : i32
 >   %2 = CallValue %0 [%1] : i32
 >   %3 = Block %2 : i32
 
@@ -23,8 +23,8 @@ fn counted(route: *(fn(i32) -> i32), value: i32) -> i32:
     route(value)
 > app/main/counted
 >   local $1 value: i32 [param read]
->   %0 = Read [*$0] : fn(i32) -> i32
->   %1 = Read [$1] : i32
+>   %0 = Read copy [*$0] : fn(i32) -> i32
+>   %1 = Read copy [$1] : i32
 >   %2 = CallValue %0 [%1] : i32
 >   %3 = Block %2 : i32
 
@@ -32,7 +32,7 @@ fn counted_writable(route: *mut (fn(i32) -> i32), value: i32) -> i32:
     route(value)
 > app/main/counted_writable
 >   local $1 value: i32 [param read]
->   %0 = Read [*$0] : fn(i32) -> i32
->   %1 = Read [$1] : i32
+>   %0 = Read copy [*$0] : fn(i32) -> i32
+>   %1 = Read copy [$1] : i32
 >   %2 = CallValue %0 [%1] : i32
 >   %3 = Block %2 : i32

@@ -23,7 +23,7 @@ impl Probe for Point by Structure:
 >   %16 = Call std/iter/FromListLiteral.literal_extend for List[*dyn Inspectable] [*dyn Inspectable, List[*dyn Inspectable]] via Impl (%15, %3) : ()
 >   %17 = Ref mut local [$2] : &mut List[*dyn Inspectable]
 >   %18 = Call std/iter/FromListLiteral.literal_push for List[*dyn Inspectable] [*dyn Inspectable] via Impl (%17, %12) : ()
->   %19 = Read [$2] : List[*dyn Inspectable]
+>   %19 = Read move [$2] : List[*dyn Inspectable]
 >   %20 = Store [$3] %19 : ()
 >   %21 = Ref [$3] : *List[*dyn Inspectable]
 >   %22 = NewStruct [%21] : Facts
@@ -44,7 +44,7 @@ impl Probe for Point by Structure:
 >   %16 = Call std/iter/FromListLiteral.literal_extend for List[*dyn Inspectable] [*dyn Inspectable, List[*dyn Inspectable]] via Impl (%15, %3) : ()
 >   %17 = Ref mut local [$2] : &mut List[*dyn Inspectable]
 >   %18 = Call std/iter/FromListLiteral.literal_push for List[*dyn Inspectable] [*dyn Inspectable] via Impl (%17, %12) : ()
->   %19 = Read [$2] : List[*dyn Inspectable]
+>   %19 = Read move [$2] : List[*dyn Inspectable]
 >   %20 = Store [$3] %19 : ()
 >   %21 = Ref [$3] : *List[*dyn Inspectable]
 >   %22 = NewStruct [%21] : Facts
@@ -54,7 +54,7 @@ impl Probe for Point by Structure:
 >   %6 = Store [$0] %5 : ()
 >   %7 = Ref [$0] : *Note
 >   %8 = Store [$1] %7 : ()
->   %9 = Read [$1] : *Note
+>   %9 = Read copy [$1] : *Note
 >   %10 = Coerce %9 [RefToTraitValue -] : Inspectable
 >   %11 = Block %10 : Inspectable
 >   %12 = RefDyn %11 : *dyn Inspectable
@@ -63,7 +63,7 @@ impl Probe for Point by Structure:
 >   %6 = Store [$0] %5 : ()
 >   %7 = Ref [$0] : *Note
 >   %8 = Store [$1] %7 : ()
->   %9 = Read [$1] : *Note
+>   %9 = Read copy [$1] : *Note
 >   %10 = Coerce %9 [RefToTraitValue -] : Inspectable
 >   %11 = Block %10 : Inspectable
 >   %12 = RefDyn %11 : *dyn Inspectable

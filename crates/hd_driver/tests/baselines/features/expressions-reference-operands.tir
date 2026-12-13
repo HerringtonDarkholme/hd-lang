@@ -7,15 +7,15 @@
 fn eq_refs(a: &string, b: &mut string) -> bool:
     a == b
 > app/main/eq_refs
->   %0 = Read [*$0] : string
->   %1 = Read [*$1] : string
+>   %0 = Read copy [*$0] : string
+>   %1 = Read copy [*$1] : string
 >   %2 = Intrinsic StrEq [%0 %1] : bool
 >   %3 = Block %2 : bool
 
 fn eq_lit(name: &string) -> bool:
     name == "ada"
 > app/main/eq_lit
->   %0 = Read [*$0] : string
+>   %0 = Read copy [*$0] : string
 >   %1 = Intrinsic StrEq [%0 "ada"] : bool
 >   %2 = Block %1 : bool
 
@@ -23,28 +23,28 @@ fn arith(x: &i64, y: &i64) -> i64:
     let total = x * 2 + 1
 > app/main/arith
 >   local $2 total: i64 [read assigned mutated]
->   %0 = Read [*$0] : i64
+>   %0 = Read copy [*$0] : i64
 >   %1 = Prim Mul [%0 2:i64] : i64
 >   %2 = Prim Add [%1 1:i64] : i64
 >   %3 = Store [$2] %2 : ()
 >   %9 = Block %8 : i64
     total += y
->   %4 = Read [$2] : i64
->   %5 = Read [*$1] : i64
+>   %4 = Read copy [$2] : i64
+>   %5 = Read copy [*$1] : i64
 >   %6 = Prim Add [%4 %5] : i64
 >   %7 = Store [$2] %6 : ()
     total
->   %8 = Read [$2] : i64
+>   %8 = Read copy [$2] : i64
 
 fn order_refs(a: &string, b: &string) -> bool:
     a < b
 > app/main/order_refs
 >   local $0 a: &string [param read]
 >   local $1 b: &string [param read]
->   %0 = Read [$0] : &string
->   %1 = Read [$1] : &string
+>   %0 = Read copy [$0] : &string
+>   %1 = Read copy [$1] : &string
 >   %2 = Call std/cmp/PartialOrd.partial_cmp for string [] via Impl (%0, %1) : Ordering?
->   %3 = Read [%2 as #1 .0] : Ordering
+>   %3 = Read copy [%2 as #1 .0] : Ordering
 >   %4 = Block 1:bool : bool
 >   %5 = Block 0:bool : bool
 >   %6 = SwitchTag %3 [#0 %4 %5] : bool
@@ -58,7 +58,7 @@ fn list_eq(a: &List[string], b: &List[string]) -> bool:
 > app/main/list_eq
 >   local $0 a: &List[string] [param read]
 >   local $1 b: &List[string] [param read]
->   %0 = Read [$0] : &List[string]
->   %1 = Read [$1] : &List[string]
+>   %0 = Read copy [$0] : &List[string]
+>   %1 = Read copy [$1] : &List[string]
 >   %2 = Call std/core/Eq.eq for List[string] [] via Impl (%0, %1) : bool
 >   %3 = Block %2 : bool

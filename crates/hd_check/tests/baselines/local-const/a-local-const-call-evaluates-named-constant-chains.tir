@@ -13,8 +13,8 @@ fn outer(value: Fixed[4]) -> Fixed[4]:
 >   %2 = Closure #1 : fn(Fixed[N]) -> Fixed[N]
 >   %6 = Block %5 : Fixed[4]
         value
->   %0 = Read [$1] : Fixed[N]
+>   %0 = Read copy [$1] : Fixed[N]
     keep::[ALIAS](value)
 >   %3 = Closure #1 : fn(Fixed[4]) -> Fixed[4]
->   %4 = Read [$0] : Fixed[4]
+>   %4 = Read copy [$0] : Fixed[4]
 >   %5 = CallValue %3 [%4] : Fixed[4]

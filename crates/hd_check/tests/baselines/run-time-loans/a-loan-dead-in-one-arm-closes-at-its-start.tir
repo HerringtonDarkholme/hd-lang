@@ -16,16 +16,16 @@ fn pick(u: *mut User, alias: *mut User, c: bool) -> i32:
 >   %2 = Store [$3] %0 : ()
 >   %13 = Block 0:i32 : i32
     if c:
->   %3 = Read [$2] : bool
+>   %3 = Read copy [$2] : bool
 >   %8 = If %3 [%7 -] : ()
 >   %9 = LoanClose %1 : ()
         return *n
->   %4 = Read [*$3] : i32
+>   %4 = Read copy [*$3] : i32
 >   %5 = LoanClose %1 : ()
 >   %6 = Return %4 : never
 >   %7 = Block - : never
     alias.age += 1
->   %10 = Read [*$1 .age] : i32
+>   %10 = Read copy [*$1 .age] : i32
 >   %11 = Prim Add [%10 1:i32] : i32
 >   %12 = Store [*$1 .age] %11 : ()
     0

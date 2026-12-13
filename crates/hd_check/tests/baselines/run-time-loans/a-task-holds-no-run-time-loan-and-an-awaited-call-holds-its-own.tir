@@ -16,7 +16,7 @@ fn hold!(c: &mut Counter) -> i32 $ Clock:
 >   %1 = Await std/time/sleep[] (%0) : ()
 >   %3 = Block %2 : i32
     c.value
->   %2 = Read [*$0 .value] : i32
+>   %2 = Read copy [*$0 .value] : i32
 
 fn first!(p: *mut Counter) -> i32 $ Clock:
     hold!(p)
@@ -38,5 +38,5 @@ fn make(p: *mut Counter) -> void $ Clock:
 >   %4 = Store [$1] %2 : ()
 >   %7 = Block - : ()
     task.abandon()
->   %5 = Read [$1] : Suspend[i32]
+>   %5 = Read copy [$1] : Suspend[i32]
 >   %6 = Call std/task/impl[T] Suspend[T].abandon[i32] (%5) : ()

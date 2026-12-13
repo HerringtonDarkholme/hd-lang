@@ -11,11 +11,11 @@ fn bind(s: string) -> usize:
 >   local $0 s: string [param read]
 >   local $1 t: string [:= read assigned]
 >   local $2 u: string [read assigned captured]
->   %0 = Read [$0] : string
+>   %0 = Read copy [$0] : string
 >   %1 = Store [$1] %0 : ()
 >   %6 = Block %5 : usize
     let u = t
->   %2 = Read [$1] : string
+>   %2 = Read copy [$1] : string
 >   %3 = Store [$2] %2 : ()
     u.len()
 >   %4 = Ref local [$2] : &string
@@ -30,7 +30,7 @@ fn bind_twice(xs: List[string]) -> usize:
 >   %1 = Store [$1] %0 : ()
 >   %7 = Block %6 : usize
     ys.len() + xs.len()
->   %2 = Read [$1] : &List[string]
+>   %2 = Read copy [$1] : &List[string]
 >   %3 = Call std/collections.list/impl[T] List[T].len[string] (%2) : usize
 >   %4 = Ref local [$0] : &List[string]
 >   %5 = Call std/collections.list/impl[T] List[T].len[string] (%4) : usize
@@ -42,10 +42,10 @@ fn bind_kept(xs: List[string], all: &mut List[List[string]]) -> void:
 >   local $0 xs: List[string] [param read]
 >   local $1 all: &mut List[List[string]] [param read]
 >   local $2 ys: List[string] [:= read assigned]
->   %0 = Read [$0] : List[string]
+>   %0 = Read move [$0] : List[string]
 >   %1 = Store [$2] %0 : ()
 >   %5 = Block - : ()
     all.push(ys)
->   %2 = Read [$1] : &mut List[List[string]]
->   %3 = Read [$2] : List[string]
+>   %2 = Read borrow [$1] : &mut List[List[string]]
+>   %3 = Read move [$2] : List[string]
 >   %4 = Call std/collections.list/impl[T] List[T].push[List[string]] (%2, %3) : ()

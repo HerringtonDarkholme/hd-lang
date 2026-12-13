@@ -19,6 +19,6 @@ fn describe(value: Wrapped[2]) -> string:
     debug(value)
 > app/main/describe
 >   local $0 value: Wrapped[2] [param read]
->   %0 = Read [$0] : Wrapped[2]
+>   %0 = Read copy [$0] : Wrapped[2]
 >   %1 = Call std/format/debug[Wrapped[2]] (%0) : string
 >   %2 = Block %1 : string

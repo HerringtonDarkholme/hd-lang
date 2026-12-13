@@ -9,5 +9,5 @@ impl[T] Holder[T]:
         value
 > app/main/impl[T] Holder[T].identity
 >   local $0 value: T [param read]
->   %0 = Read [$0] : T
+>   %0 = Read move [$0] : T
 >   %1 = Block %0 : T

@@ -16,27 +16,27 @@ fn by_value(m: Map[string, string]) -> usize:
 >   %0 = Store [$1] 0:usize : ()
 >   %34 = Block %33 : usize
     for (k, v) in m:
->   %1 = Read [$0] : Map[string, string]
+>   %1 = Read move [$0] : Map[string, string]
 >   %2 = Call std/iter/Iterable.into_iter for Map[string, string] [(string, string)] via Impl (%1) : MapIntoIter[string, string]
 >   %3 = Store [$2] %2 : ()
 >   %4 = Ref mut local [$2] : &mut MapIntoIter[string, string]
 >   %5 = Store [$3] %4 : ()
->   %6 = Read [$3] : &mut MapIntoIter[string, string]
+>   %6 = Read borrow [$3] : &mut MapIntoIter[string, string]
 >   %7 = Call std/iter/Iterator.next for MapIntoIter[string, string] [(string, string)] via Impl (%6) : (string, string)?
 >   %16 = Block - : ()
 >   %17 = Break L0 - : never
 >   %18 = Block - : ()
->   %19 = Read [%7 as #1 .0] : (string, string)
->   %20 = Read [%19 .0] : string
+>   %19 = Read copy [%7 as #1 .0] : (string, string)
+>   %20 = Read copy [%19 .0] : string
 >   %21 = Store [$4] %20 : ()
->   %22 = Read [%19 .1] : string
+>   %22 = Read copy [%19 .1] : string
 >   %23 = Store [$5] %22 : ()
 >   %29 = Block - : never
 >   %30 = Match %7 [%29 %16 %18] : ()
 >   %31 = Block - : ()
 >   %32 = Loop %31 - : ()
         n += k.len() + v.len()
->   %8 = Read [$1] : usize
+>   %8 = Read copy [$1] : usize
 >   %9 = Ref local [$4] : &string
 >   %10 = Call std/text/impl string.len[] (%9) : usize
 >   %11 = Ref local [$5] : &string
@@ -45,7 +45,7 @@ fn by_value(m: Map[string, string]) -> usize:
 >   %14 = Prim Add [%8 %13] : usize
 >   %15 = Store [$1] %14 : ()
     n
->   %33 = Read [$1] : usize
+>   %33 = Read copy [$1] : usize
 
 fn by_ref(m: &Map[string, string]) -> usize:
     let n: usize = 0
@@ -58,31 +58,31 @@ fn by_ref(m: &Map[string, string]) -> usize:
 >   %0 = Store [$1] 0:usize : ()
 >   %29 = Block %28 : usize
     for (_, v) in m:
->   %1 = Read [$0] : &Map[string, string]
+>   %1 = Read copy [$0] : &Map[string, string]
 >   %2 = Call std/iter/Iterable.into_iter for &Map[string, string] [(&string, &string)] via Impl (%1) : MapIter[string, string]
 >   %3 = Store [$2] %2 : ()
 >   %4 = Ref mut local [$2] : &mut MapIter[string, string]
 >   %5 = Store [$3] %4 : ()
->   %6 = Read [$3] : &mut MapIter[string, string]
+>   %6 = Read borrow [$3] : &mut MapIter[string, string]
 >   %7 = Call std/iter/Iterator.next for MapIter[string, string] [(&string, &string)] via Impl (%6) : (&string, &string)?
 >   %13 = Block - : ()
 >   %14 = Break L0 - : never
 >   %15 = Block - : ()
->   %16 = Read [%7 as #1 .0] : (&string, &string)
->   %17 = Read [%16 .1] : &string
+>   %16 = Read copy [%7 as #1 .0] : (&string, &string)
+>   %17 = Read copy [%16 .1] : &string
 >   %18 = Store [$4] %17 : ()
 >   %24 = Block - : never
 >   %25 = Match %7 [%24 %13 %15] : ()
 >   %26 = Block - : ()
 >   %27 = Loop %26 - : ()
         n += v.len()
->   %8 = Read [$1] : usize
->   %9 = Read [$4] : &string
+>   %8 = Read copy [$1] : usize
+>   %9 = Read copy [$4] : &string
 >   %10 = Call std/text/impl string.len[] (%9) : usize
 >   %11 = Prim Add [%8 %10] : usize
 >   %12 = Store [$1] %11 : ()
     n
->   %28 = Read [$1] : usize
+>   %28 = Read copy [$1] : usize
 
 fn keys(m: Map[string, string]) -> List[string]:
     let mut out: List[string] = []
@@ -95,22 +95,22 @@ fn keys(m: Map[string, string]) -> List[string]:
 >   local $5 k: string [read assigned]
 >   %0 = Call std/iter/FromListLiteral.literal_with_capacity for List[string] [string] via Impl (0:usize) : List[string]
 >   %1 = Store [$1] %0 : ()
->   %2 = Read [$1] : List[string]
+>   %2 = Read move [$1] : List[string]
 >   %3 = Store [$2] %2 : ()
 >   %30 = Block %29 : List[string]
     for (k, _) in m:
->   %4 = Read [$0] : Map[string, string]
+>   %4 = Read move [$0] : Map[string, string]
 >   %5 = Call std/iter/Iterable.into_iter for Map[string, string] [(string, string)] via Impl (%4) : MapIntoIter[string, string]
 >   %6 = Store [$3] %5 : ()
 >   %7 = Ref mut local [$3] : &mut MapIntoIter[string, string]
 >   %8 = Store [$4] %7 : ()
->   %9 = Read [$4] : &mut MapIntoIter[string, string]
+>   %9 = Read borrow [$4] : &mut MapIntoIter[string, string]
 >   %10 = Call std/iter/Iterator.next for MapIntoIter[string, string] [(string, string)] via Impl (%9) : (string, string)?
 >   %14 = Block - : ()
 >   %15 = Break L0 - : never
 >   %16 = Block - : ()
->   %17 = Read [%10 as #1 .0] : (string, string)
->   %18 = Read [%17 .0] : string
+>   %17 = Read copy [%10 as #1 .0] : (string, string)
+>   %18 = Read copy [%17 .0] : string
 >   %19 = Store [$5] %18 : ()
 >   %25 = Block - : never
 >   %26 = Match %10 [%25 %14 %16] : ()
@@ -118,7 +118,7 @@ fn keys(m: Map[string, string]) -> List[string]:
 >   %28 = Loop %27 - : ()
         out.push(k)
 >   %11 = Ref mut local [$2] : &mut List[string]
->   %12 = Read [$5] : string
+>   %12 = Read copy [$5] : string
 >   %13 = Call std/collections.list/impl[T] List[T].push[string] (%11, %12) : ()
     out
->   %29 = Read [$2] : List[string]
+>   %29 = Read move [$2] : List[string]
