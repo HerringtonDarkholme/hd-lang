@@ -3,7 +3,7 @@ lang/control-flow/for-loops/a-borrowing-loop-can-replace-a-pointer-after-its-dep
 lang/control-flow/for-loops/for-element-references-body-reads-list.hd	#3076		#3059 migration: conflicting-access
 lang/control-flow/for-loops/for-element-references-mut-short-binding.hd	#3081		#3059 migration: non-reassignable-binding
 lang/control-flow/for-loops/for-mut-root-readonly-element.hd	#3093		no-diagnostic: a write to a read-only loop element is accepted
-lang/control-flow/for-loops/readonly-loop-element-mutation.hd	#3093	wasmtime@dev	#3059 migration: no-diagnostic
+lang/control-flow/for-loops/readonly-loop-element-mutation.hd	#3093		#3059 migration: no-diagnostic
 lang/expressions/expression-categories/a-compound-element-store-checks-its-index-before-the-right-side.hd	#3076		#3059 migration: use-of-moved-value
 lang/expressions/postfix-expressions/calls/spread-after-tuple-vararg-arguments.hd	#3116	node@optimized+checked	runtime-exit in optimized checked builds only
 lang/expressions/postfix-expressions/indexing/compound-assign-map-run.hd	#3076		#3059 migration: use-of-moved-value
@@ -31,17 +31,16 @@ lang/traits/runtime-type-identity/runtime-type-names-the-recorded-type.hd	#3111	
 lang/traits/runtime-type-identity/typeid-counted-reference-name.hd	#3111		runtime-exit: TypeId names List with its module
 lang/traits/runtime-type-identity/typeid-of-equality.hd	#3111		runtime-exit: TypeId names List with its module
 lang/traits/runtime-type-identity/typeid-qualified-trait-name.hd	#3111		runtime-exit: TypeId names List with its module
-lang/traits/trait-implementations/implementation-targets/tuple-template-bounds-a-rest-list-of-floats-is-no-map-key.hd	#3092	wasmtime@dev	#3059 migration: unsatisfied-trait-bound
-lang/traits/trait-implementations/implementation-targets/tuple-template-bounds-an-unbounded-generic-member-is-no-map-key.hd	#3092	wasmtime@dev	#3059 migration: unsatisfied-trait-bound
+lang/traits/trait-implementations/implementation-targets/tuple-template-bounds-a-rest-list-of-floats-is-no-map-key.hd	#3092		#3059 migration: unsatisfied-trait-bound
+lang/traits/trait-implementations/implementation-targets/tuple-template-bounds-an-unbounded-generic-member-is-no-map-key.hd	#3092		#3059 migration: unsatisfied-trait-bound
 lang/types/collection-values/capture-loop-binding-element.hd	#3081		#3059 migration: type-mismatch
 lang/types/collection-values/readonly-reference-loop-keeps-snapshots.hd	#3081		#3059 migration: unsatisfied-trait-bound
-lang/types/map-key-types/float-map-key.hd	#3092	wasmtime@dev	#3059 migration: unsatisfied-trait-bound
-lang/types/map-key-types/invalid-map-key.hd	#3092	wasmtime@dev	#3059 migration: unsatisfied-trait-bound
+lang/types/map-key-types/float-map-key.hd	#3092		#3059 migration: unsatisfied-trait-bound
+lang/types/map-key-types/invalid-map-key.hd	#3092		#3059 migration: unsatisfied-trait-bound
 lang/types/map-key-types/list-map-key.hd	#3081		#3059 migration: unsatisfied-trait-bound
-lang/types/map-key-types/map-empty-literal-float-key.hd	#3092	wasmtime@dev	#3059 migration: cannot-infer-type
+lang/types/map-key-types/map-empty-literal-float-key.hd	#3092		#3059 migration: cannot-infer-type
 lang/types/map-key-types/map-key-types.hd	#3081		#3059 migration: unsatisfied-trait-bound
 lang/types/map-key-types/reference-map-key.hd	#3076		#3059 migration: invalid-assignment-target
-lang/types/numeric-conversions/a-cast-of-a-map-loop-value-names-the-reference-argument.hd	#3081		#3059 migration: no-diagnostic
 lang/types/numeric-conversions/integer-add-overflow.hd	#3081		#3059 migration: const-evaluation-failed
 std/archive/tar/builder-round-trips.hd	#3076		#3059 migration: use-of-moved-value
 std/archive/tar/fifo-metadata-only.hd	#3076		#3059 migration: use-of-moved-value
@@ -67,18 +66,16 @@ std/host/environment/host-shared-error.hd	#3116	node@checked	runtime-exit in che
 std/host/map-sys/map-sys.hd	#3116	node@checked	runtime-exit in checked builds only
 std/host/system-reads/instance-locations.hd	#3116	node@checked	runtime-exit in checked builds only
 std/host/user-directories/directory-root-dialects.hd	#3116	node@checked	runtime-exit in checked builds only
-std/host/user-directories/user-directory-policy.hd	#3116	node@checked	runtime-exit in checked builds only
+std/host/user-directories/user-directory-policy.hd	#3081		#3059 migration: type-mismatch (Map.get yields &V?)
 std/http/scripted-http/http-scripted-replies.hd	#3081		#3059 migration: unsatisfied-trait-bound
 std/iter/collection-cursors/list-cursor-retains-source-and-counted-values.hd	#3081		#3059 migration: unknown-import
 std/iter/double-ended-cursors/noncopy-rev-without-trait-import.hd	#3081		#3059 migration: unknown-method
 std/iter/iterator-adapters/iterator-flat-map-iterable.hd	#3081		#3059 migration: unknown-import
 std/iter/value-consuming-methods/iterator-callback-rows.hd	#3081		#3059 migration: unknown-import
-std/json/typed-json/json-map-key-errors.hd	#3081		#3059 migration: unsatisfied-trait-bound
 std/json/typed-json/json-model-round-trips.hd	#3081		#3059 migration: type-mismatch
 std/json/writing/json-rest-collisions.hd	#3081		#3059 migration: unsatisfied-trait-bound
 std/json/writing/json-write-errors.hd	#3081		#3059 migration: unsatisfied-trait-bound
 std/path/path-operations/absolute-paths.hd	#3116	node@checked	runtime-exit in checked builds only
-std/serde/map-keys/serde-map-key-round-trip.hd	#3081		#3059 migration: unsatisfied-trait-bound
 std/sync/arc/an-arc-of-a-value-that-is-not-sync-is-not-send.hd	#3081		#3059 migration: no-diagnostic
 std/thread/a-scopes-closure-returns-a-reference-its-threads-borrow.hd	#3099		internal-error: Own copies a non-copyable value
 std/validate/coverage/validate-collect-record-and-default-entry-point.hd	#3113	node@dev	runtime-exit: List.validated() returns Ok in dev
@@ -92,10 +89,8 @@ std/http/streamed-bodies/serve-streams.hd	#3116	node@checked	runtime-exit in che
 std/json/parsing/json-parse-and-from-json-agree-with-a-reference-parser-and-reader.hd	#3076		List.reversed still requires Copy elements; Json is !Copy (#3059 std element-bound follow-up)
 lang/expressions/postfix-expressions/indexing/readonly-map-mutable-values.hd	#3081		#3059 migration: type-mismatch
 lang/traits/trait-implementations/implementation-targets/tuple-template-bounds-a-function-member-is-no-map-key.hd	#3081		#3059 migration: unsatisfied-trait-bound
-lang/traits/trait-implementations/implementation-targets/tuple-template-bounds-a-generic-member-meets-the-bound-through-the-environment.hd	#3081		#3059 migration: unsatisfied-trait-bound
 lang/traits/trait-implementations/implementation-targets/tuple-template-bounds-a-nested-tuple-with-a-float-member-is-no-map-key.hd	#3081		#3059 migration: unsatisfied-trait-bound
 lang/traits/trait-implementations/implementation-targets/tuple-template-bounds-an-unhashable-data-member-is-no-map-key.hd	#3081		#3059 migration: unsatisfied-trait-bound
-lang/types/map-key-types/a-map-literal-keyed-by-a-bounded-type-parameter.hd	#3081		#3059 migration: unsatisfied-trait-bound
 lang/types/map-key-types/nominal-map-key.hd	#3081		#3059 migration: unsatisfied-trait-bound
 lang/types/map-key-types/tuple-map-key.hd	#3081		#3059 migration: unsatisfied-trait-bound
 cli/dbg-structural-printer	#3098		#3059 migration: CLI case fails after the switch
@@ -116,9 +111,9 @@ lang/modules/prelude/dbg-without-requirement.hd	#3098		internal-error: dbg_layou
 lang/expressions/expression-categories/a-compound-element-store-whose-right-side-reads-the-same-list.hd	#3109		conflicting-access: compound element store reads the same list
 std/collections/list-methods/list-shrink-to-fit.hd	#3081		Runtime failure after explicit buffer snapshots and borrowed assertions
 lang/references/element-references/element-reference-nested-copy-independent.hd	#3076		explicit snapshot during nested index evaluation reports conflicting-access
-lang/types/collection-values/recursive-value-copies-stay-independent.hd	#3099	node@optimized	internal-error: Own copies a non-copyable value
+lang/types/collection-values/recursive-value-copies-stay-independent.hd	#3081		#3059 migration: type-mismatch (Map Index takes a borrowed key)
 lang/references/reading-through-a-reference/a-reference-layout-keeps-copy-and-store-counts-balanced.hd	#3116	node@checked	runtime-exit in checked builds only
-std/host/plain-reads/host-args-env.hd	#3116	node@checked	runtime-exit in checked builds only
+std/host/plain-reads/host-args-env.hd	#3081		#3059 migration: type-mismatch (Map.get yields &V?)
 std/regex/searching/regex-matches-groups-replacements-and-splits-agree-with-a-reference-engine.hd	#3116	node@checked	runtime-exit in checked builds only
 std/sync/arc/a-crossing-reaches-a-top-level-arc-only-of-a-sync-value.hd	#3081		#3059 migration: no-diagnostic
 lang/references/dependent-results/a-copied-box-keeps-a-dependent-reference-independent-of-its-list.hd	#3108		conflicting-access: a copied counted pointer keeps the list borrowed
@@ -129,3 +124,4 @@ lang/modules/wasm-boundary/boundary-map-round-trip.hd	#3107		Collect selects the
 std/collections/uniqlist/a-uniq-list-and-a-uniq-map-cross-a-host-call-through-their-traits.hd	#3107		Collect selects the old borrowed Map Iterable item type in host codecs
 cli/host-binding-map	#3107		Collect selects the old borrowed Map Iterable item type in host codecs
 cli/host-binding-uniq-collections	#3107		Collect selects the old borrowed Map Iterable item type in host codecs
+std/path/components-and-ancestors/iterators-and-values.hd	#3081		#3059 migration: type-mismatch (a Path argument is now &Path)
