@@ -14,4 +14,4 @@ tests:
         scores := { "a": +5 }
         assert_equal(items[1], through(items), reason="a list read")
         assert_equal(text[1], through(text), reason="a string read")
-        assert_equal(scores["a"], +5, reason="a map read")
+        assert_equal(scores[&"a"], +5, reason="a map read")
