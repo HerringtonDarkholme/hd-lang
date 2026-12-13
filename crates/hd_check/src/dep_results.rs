@@ -2650,6 +2650,13 @@ fn intrinsic_ops(b: &Body, i: usize) -> &[u32] {
 
 /// The value call `i` passes for parameter `k`, a trait value's receiver
 /// included.
+/// Whether a call result of type `t`, which holds no local reference in
+/// the checked body, may hold one in an instance: it names a type
+/// parameter, a projection or an opaque type.
+fn open_result(pool: Types<'_>, t: Ty) -> bool {
+    pool.has_param(t) || pool.has_assoc(t) || pool.has_opaque(t)
+}
+
 fn source_arg(b: &Body, i: usize, k: usize) -> Option<u32> {
     let mut found = None;
     let want = Word::Value(Role::Arg(w(k)));
@@ -3667,6 +3674,21 @@ impl Ck<'_, '_> {
                 .collect();
             let loan_slots = self.call_loan_slots(ls, b, i, &params, &outs, &bare, &origins);
             (held_args, loan_slots)
+        } else if open_result(pool, b.ty[i]) {
+            // A result whose type parameter, projection or opaque type
+            // holds no reference here may hold one in an instance. Its
+            // positions there depend only on lifetimes the body does not
+            // own (`ref.generic.body`, `fn.type.lifetime.result.param`),
+            // so no argument's own reference: one fragment whose origin
+            // no argument's shares says so to the ownership passes.
+            let open = hd_tir::ir::LoanSlot {
+                call: w(i),
+                value: w(i),
+                path: Vec::new(),
+                origin: NONE,
+                expand: true,
+            };
+            (Vec::new(), vec![open])
         } else {
             (Vec::new(), Vec::new())
         };

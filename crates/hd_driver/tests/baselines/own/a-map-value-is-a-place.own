@@ -45,10 +45,10 @@ fn restock(mut shelves: Map[string, Stock], name: string) -> Map[string, Stock]:
 >   %17 = Call std/ops/IndexMut.index_mut for Map[string, Stock] [&string] via Impl (%15, %16) : &mut Stock
 >   %18 = LoanEnd [%16] : ()
 >   %19 = LoanEnd [%15] : ()
->   %20 = Coerce 5:i32 [Weaken -] : i32
->   %21 = Store [*%17 .count] %20 : ()
->   %22 = Drop [%17] : ()
->   %23 = Drop [$1] : ()
+>   %20 = Drop [$1] : ()
+>   %21 = Coerce 5:i32 [Weaken -] : i32
+>   %22 = Store [*%17 .count] %21 : ()
+>   %23 = Drop [%17] : ()
     shelves
 >   %24 = FlagClear [$0] #2 : ()
 >   %25 = Read move [$0] : Map[string, Stock]

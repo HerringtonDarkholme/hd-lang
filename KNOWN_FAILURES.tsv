@@ -33,7 +33,6 @@ std/host/map-sys/map-sys.hd	#3116	node@checked	runtime-exit in checked builds on
 std/host/system-reads/instance-locations.hd	#3116	node@checked	runtime-exit in checked builds only
 std/host/user-directories/directory-root-dialects.hd	#3116	node@checked	runtime-exit in checked builds only
 std/path/path-operations/absolute-paths.hd	#3116	node@checked	runtime-exit in checked builds only
-std/thread/a-scopes-closure-returns-a-reference-its-threads-borrow.hd	#3095		internal-error: Own copies a non-copyable value: a call result takes every operand's origins, not only its dependencies'
 std/validate/coverage/validate-collect-record-and-default-entry-point.hd	#3113	node@dev	runtime-exit: List.validated() returns Ok in dev
 std/validate/coverage/validate-collect-record-and-default-entry-point.hd	#3113	wasmtime@dev	runtime-exit: List.validated() returns Ok in dev
 std/http/requests-and-responses/http-reviewed-examples.hd	#3114		internal-error: Own invariant 23 in fetch_with_retry

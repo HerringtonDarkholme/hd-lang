@@ -1112,16 +1112,24 @@
     ;; 13 |     match values.get(&key):
           local.get $t1
           i32.load $heap
-          local.set $t4
+          local.set $values
           local.get $t1
           i32.load $heap offset=4
-          local.set $values
-          local.get $t4
+          local.set $t4
           local.get $values
+          local.get $t4
           call $"impl[K < Eq & Hash, V] Map[K, V] #3.get[string, string]"
           local.set $value
           i32.const 0
+          local.set $t4
+          local.get $t1
+          i32.load $heap offset=4
+          call $rt:release_ref'1
+          i32.const 0
           local.set $values
+          local.get $t1
+          local.get $values
+          i32.store $heap offset=4
           block
             block
               block
@@ -1157,14 +1165,6 @@
           local.get $t1
           local.get $values
           i32.store $heap
-          local.get $t1
-          i32.load $heap offset=4
-          call $rt:release_ref'1
-          i32.const 0
-          local.set $values
-          local.get $t1
-          local.get $values
-          i32.store $heap offset=4
         end
         local.get $t4
         local.get $frame
@@ -2238,16 +2238,24 @@
     ;; 20 |     match values.get(&key):
           local.get $t1
           i32.load $heap
-          local.set $t4
+          local.set $values
           local.get $t1
           i32.load $heap offset=4
-          local.set $values
-          local.get $t4
+          local.set $t4
           local.get $values
+          local.get $t4
           call $"impl[K < Eq & Hash, V] Map[K, V] #3.get[string, string]"
           local.set $value
           i32.const 0
+          local.set $t4
+          local.get $t1
+          i32.load $heap offset=4
+          call $rt:release_ref'1
+          i32.const 0
           local.set $values
+          local.get $t1
+          local.get $values
+          i32.store $heap offset=4
           block
             block
               block
@@ -2283,14 +2291,6 @@
           local.get $t1
           local.get $values
           i32.store $heap
-          local.get $t1
-          i32.load $heap offset=4
-          call $rt:release_ref'1
-          i32.const 0
-          local.set $values
-          local.get $t1
-          local.get $values
-          i32.store $heap offset=4
         end
         local.get $t4
         local.get $frame

@@ -5,12 +5,10 @@
   (import "fixture" "impl[K < Eq & Hash, V] Map[K, V] #3.get[string, i64]" (func $"impl[K < Eq & Hash, V] Map[K, V] #3.get[string, i64]" (param i32 i32) (result i32)))
   (import "fixture" "impl[K < Eq & Hash, V] IndexSet[K, V] for Map[K, V].index_set[string, i64]" (func $"impl[K < Eq & Hash, V] IndexSet[K, V] for Map[K, V].index_set[string, i64]" (param i32 i32 i32 i64)))
   (import "fixture" "impl[K < Eq & Hash, V] Map[K, V] #3.get[u64, i64]" (func $"impl[K < Eq & Hash, V] Map[K, V] #3.get[u64, i64]" (param i32 i32) (result i32)))
-  (import "fixture" "rt:release_ref'1" (func $rt:release_ref'1 (param i32)))
+  (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "impl[K < Eq & Hash, V] Map[K, V] #3.get[Key, i64]" (func $"impl[K < Eq & Hash, V] Map[K, V] #3.get[Key, i64]" (param i32 i32) (result i32)))
-  (import "fixture" "rt:new/class-1" (func $rt:new/class-1 (param i32 i32) (result i32)))
   (import "fixture" "impl[K < Eq & Hash, V] Map[K, V] #3.get[string, *std.collections.list.List[string]]" (func $"impl[K < Eq & Hash, V] Map[K, V] #3.get[string, *std.collections.list.List[string]]" (param i32 i32) (result i32)))
   (import "fixture" "retain_known" (func $retain_known (param i32)))
-  (import "fixture" "rt:release_ref'2" (func $rt:release_ref'2 (param i32)))
   (import "fixture" "impl[K < Eq & Hash, V] Map[K, V] #3.get[i32, i64]" (func $"impl[K < Eq & Hash, V] Map[K, V] #3.get[i32, i64]" (param i32 i32) (result i32)))
   (import "fixture" "retain" (func $retain (param i32)))
   (import "fixture" "impl[K < Eq & Hash, V] Index[&K] for Map[K, V].index[string, i64]" (func $"impl[K < Eq & Hash, V] Index[&K] for Map[K, V].index[string, i64]" (param i32 i32) (result i32)))
@@ -447,7 +445,7 @@
     local.tee $first_key.0
     if
       local.get $first_key.0
-      call $rt:release_ref'1
+      call $rt:release_ref
     end
     ;; 47 |     second := values.get(&key).copied().unwrap_or(0)
     local.get $values
@@ -456,6 +454,13 @@
     i32.add
     call $"impl[K < Eq & Hash, V] Map[K, V] #3.get[string, i64]"
     local.set $values
+    local.get $t0
+    i32.load $heap offset=8
+    local.tee $first_key.0
+    if
+      local.get $first_key.0
+      call $rt:release_ref
+    end
     block
       block
         block
@@ -472,13 +477,6 @@
         local.set $t4
         br 1
       end
-    end
-    local.get $t0
-    i32.load $heap offset=8
-    local.tee $values
-    if
-      local.get $values
-      call $rt:release_ref'1
     end
     block
       block
@@ -615,19 +613,35 @@
     i32.add
     global.set $stack
   )
-  (func $counted (param $values i32) (param $value i32) (param $t0 i32) (result i32 i32) (local $key i32) (local $first i32) (local $t1 i32)
+  (func $counted (param $values i32) (param $value i32) (param $t1 i32) (result i32 i32) (local $t0 i32) (local $first i32) (local $t2 i32)
     ;; 24 |     first := values.get(&key).copied()
-    i32.const 8
-    i32.const 1
-    call $rt:new/class-1
-    local.tee $key
-    local.get $value
-    i32.store $heap
-    local.get $key
+    global.get $stack
+    global.get $stack_limit
+    i32.sub
+    i32.const 16
+    i32.lt_u
+    if
+      call $rt:panic
+      unreachable
+    end
+    global.get $stack
+    i32.const 16
+    i32.sub
+    local.tee $t0
+    global.set $stack
     local.get $t0
-    i32.store $heap offset=4
+    i64.const 0
+    i64.store $heap
+    local.get $t0
+    local.get $value
+    i32.store $heap offset=8
+    local.get $t0
+    local.get $t1
+    i32.store $heap offset=12
     local.get $values
-    local.get $key
+    local.get $t0
+    i32.const 8
+    i32.add
     call $"impl[K < Eq & Hash, V] Map[K, V] #3.get[string, *std.collections.list.List[string]]"
     local.set $value
     block
@@ -657,7 +671,9 @@
     end
     ;; 25 |     second := values.get(&key).copied()
     local.get $values
-    local.get $key
+    local.get $t0
+    i32.const 8
+    i32.add
     call $"impl[K < Eq & Hash, V] Map[K, V] #3.get[string, *std.collections.list.List[string]]"
     local.set $values
     block
@@ -671,14 +687,14 @@
         end
         local.get $values
         i32.load $heap
-        local.tee $t1
+        local.tee $t2
         if
-          local.get $t1
+          local.get $t2
           i32.const 8
           i32.sub
           i32.load $heap
           if
-            local.get $t1
+            local.get $t2
             call $retain_known
           end
         end
@@ -687,20 +703,13 @@
     end
     ;; 26 |     (first, second)
     local.get $first
-    ;; 24 |     first := values.get(&key).copied()
-    local.get $key
-    if
-      local.get $key
-      i32.const 8
-      i32.sub
-      i32.load $heap
-      if
-        local.get $key
-        call $rt:release_ref'2
-      end
-    end
     ;; 25 |     second := values.get(&key).copied()
-    local.get $t1
+    local.get $t2
+    ;; 24 |     first := values.get(&key).copied()
+    local.get $t0
+    i32.const 16
+    i32.add
+    global.set $stack
   )
   (func $integer (param $values i32) (param $value'1 i32) (result i64) (local $t0 i32) (local $t2 i32) (local $t1 i64) (local $value'2 i64) (local $t4 i32) (local $t3 i64) (local $value'3 i64)
     ;; 9 |     first := values.get(&key).copied().unwrap_or(0)
@@ -900,6 +909,13 @@
     i32.add
     call $"impl[K < Eq & Hash, V] Map[K, V] #3.get[string, i64]"
     local.set $values
+    local.get $t0
+    i32.load $heap offset=8
+    local.tee $value'1
+    if
+      local.get $value'1
+      call $rt:release_ref
+    end
     block
       block
         block
@@ -916,13 +932,6 @@
         local.set $t5
         br 1
       end
-    end
-    local.get $t0
-    i32.load $heap offset=8
-    local.tee $values
-    if
-      local.get $values
-      call $rt:release_ref'1
     end
     block
       block
@@ -1000,11 +1009,9 @@
   (import "fixture" "impl[K < Eq & Hash, V] Map[K, V] #3.get[string, i64]" (func $"impl[K < Eq & Hash, V] Map[K, V] #3.get[string, i64]" (param i32 i32) (result i32)))
   (import "fixture" "impl[K < Eq & Hash, V] IndexSet[K, V] for Map[K, V].index_set[string, i64]" (func $"impl[K < Eq & Hash, V] IndexSet[K, V] for Map[K, V].index_set[string, i64]" (param i32 i32 i32 i64)))
   (import "fixture" "impl[K < Eq & Hash, V] Map[K, V] #3.get[u64, i64]" (func $"impl[K < Eq & Hash, V] Map[K, V] #3.get[u64, i64]" (param i32 i32) (result i32)))
-  (import "fixture" "rt:release_ref'1" (func $rt:release_ref'1 (param i32)))
+  (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "impl[K < Eq & Hash, V] Map[K, V] #3.get[Key, i64]" (func $"impl[K < Eq & Hash, V] Map[K, V] #3.get[Key, i64]" (param i32 i32) (result i32)))
-  (import "fixture" "rt:new/class-1" (func $rt:new/class-1 (param i32 i32) (result i32)))
   (import "fixture" "impl[K < Eq & Hash, V] Map[K, V] #3.get[string, *std.collections.list.List[string]]" (func $"impl[K < Eq & Hash, V] Map[K, V] #3.get[string, *std.collections.list.List[string]]" (param i32 i32) (result i32)))
-  (import "fixture" "rt:release_ref'2" (func $rt:release_ref'2 (param i32)))
   (import "fixture" "impl[K < Eq & Hash, V] Map[K, V] #3.get[i32, i64]" (func $"impl[K < Eq & Hash, V] Map[K, V] #3.get[i32, i64]" (param i32 i32) (result i32)))
   (import "fixture" "retain" (func $retain (param i32)))
   (import "fixture" "impl[K < Eq & Hash, V] Index[&K] for Map[K, V].index[string, i64]" (func $"impl[K < Eq & Hash, V] Index[&K] for Map[K, V].index[string, i64]" (param i32 i32) (result i32)))
@@ -1441,7 +1448,7 @@
     local.tee $first_key.0
     if
       local.get $first_key.0
-      call $rt:release_ref'1
+      call $rt:release_ref
     end
     ;; 47 |     second := values.get(&key).copied().unwrap_or(0)
     local.get $values
@@ -1450,6 +1457,13 @@
     i32.add
     call $"impl[K < Eq & Hash, V] Map[K, V] #3.get[string, i64]"
     local.set $values
+    local.get $t0
+    i32.load $heap offset=8
+    local.tee $first_key.0
+    if
+      local.get $first_key.0
+      call $rt:release_ref
+    end
     block
       block
         block
@@ -1466,13 +1480,6 @@
         local.set $t4
         br 1
       end
-    end
-    local.get $t0
-    i32.load $heap offset=8
-    local.tee $values
-    if
-      local.get $values
-      call $rt:release_ref'1
     end
     block
       block
@@ -1609,19 +1616,35 @@
     i32.add
     global.set $stack
   )
-  (func $counted (param $values i32) (param $value i32) (param $t0 i32) (result i32 i32) (local $key i32) (local $first i32) (local $t2 i32) (local $t1 i32)
+  (func $counted (param $values i32) (param $value i32) (param $t1 i32) (result i32 i32) (local $t0 i32) (local $first i32) (local $t2 i32)
     ;; 24 |     first := values.get(&key).copied()
-    i32.const 8
-    i32.const 1
-    call $rt:new/class-1
-    local.tee $key
-    local.get $value
-    i32.store $heap
-    local.get $key
+    global.get $stack
+    global.get $stack_limit
+    i32.sub
+    i32.const 16
+    i32.lt_u
+    if
+      call $rt:panic
+      unreachable
+    end
+    global.get $stack
+    i32.const 16
+    i32.sub
+    local.tee $t0
+    global.set $stack
     local.get $t0
-    i32.store $heap offset=4
+    i64.const 0
+    i64.store $heap
+    local.get $t0
+    local.get $value
+    i32.store $heap offset=8
+    local.get $t0
+    local.get $t1
+    i32.store $heap offset=12
     local.get $values
-    local.get $key
+    local.get $t0
+    i32.const 8
+    i32.add
     call $"impl[K < Eq & Hash, V] Map[K, V] #3.get[string, *std.collections.list.List[string]]"
     local.set $value
     block
@@ -1644,13 +1667,13 @@
           local.get $value
           i32.const 8
           i32.sub
-          local.tee $t0
-          i32.load $heap
           local.tee $t1
+          i32.load $heap
+          local.tee $value
           i32.eqz
           br_if 0
-          local.get $t0
           local.get $t1
+          local.get $value
           i32.const 1
           i32.add
           i32.store $heap
@@ -1660,7 +1683,9 @@
     end
     ;; 25 |     second := values.get(&key).copied()
     local.get $values
-    local.get $key
+    local.get $t0
+    i32.const 8
+    i32.add
     call $"impl[K < Eq & Hash, V] Map[K, V] #3.get[string, *std.collections.list.List[string]]"
     local.set $value
     block
@@ -1683,13 +1708,13 @@
           local.get $value
           i32.const 8
           i32.sub
-          local.tee $t0
-          i32.load $heap
           local.tee $t1
+          i32.load $heap
+          local.tee $value
           i32.eqz
           br_if 0
-          local.get $t0
           local.get $t1
+          local.get $value
           i32.const 1
           i32.add
           i32.store $heap
@@ -1699,37 +1724,13 @@
     end
     ;; 26 |     (first, second)
     local.get $first
-    ;; 24 |     first := values.get(&key).copied()
-    local.get $key
-    local.set $value
-    block
-      local.get $value
-      i32.eqz
-      br_if 0
-      local.get $value
-      i32.const 8
-      i32.sub
-      local.tee $t0
-      i32.load $heap
-      local.tee $t1
-      i32.const 1
-      i32.gt_u
-      if
-        local.get $t0
-        local.get $t1
-        i32.const 1
-        i32.sub
-        i32.store $heap
-      else
-        local.get $t1
-        if
-          local.get $value
-          call $rt:release_ref'2
-        end
-      end
-    end
     ;; 25 |     second := values.get(&key).copied()
     local.get $t2
+    ;; 24 |     first := values.get(&key).copied()
+    local.get $t0
+    i32.const 16
+    i32.add
+    global.set $stack
   )
   (func $integer (param $values i32) (param $value'1 i32) (result i64) (local $t0 i32) (local $t2 i32) (local $t1 i64) (local $value'2 i64) (local $t4 i32) (local $t3 i64) (local $value'3 i64)
     ;; 9 |     first := values.get(&key).copied().unwrap_or(0)
@@ -1929,6 +1930,13 @@
     i32.add
     call $"impl[K < Eq & Hash, V] Map[K, V] #3.get[string, i64]"
     local.set $values
+    local.get $t0
+    i32.load $heap offset=8
+    local.tee $value'1
+    if
+      local.get $value'1
+      call $rt:release_ref
+    end
     block
       block
         block
@@ -1945,13 +1953,6 @@
         local.set $t5
         br 1
       end
-    end
-    local.get $t0
-    i32.load $heap offset=8
-    local.tee $values
-    if
-      local.get $values
-      call $rt:release_ref'1
     end
     block
       block

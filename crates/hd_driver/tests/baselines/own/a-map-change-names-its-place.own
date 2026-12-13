@@ -68,11 +68,11 @@ fn tally(mut counts: Map[string, i64], k: string) -> Map[string, i64]:
 >   %6 = Call std/ops/IndexMut.index_mut for Map[string, i64] [&string] via Impl (%4, %5) : &mut i64
 >   %7 = LoanEnd [%5] : ()
 >   %8 = LoanEnd [%4] : ()
->   %9 = Read copy [*%6] : i64
->   %10 = Prim Add [%9 1:i64] : i64
->   %11 = Store [*%6] %10 : ()
->   %12 = Drop [%6] : ()
->   %13 = Drop [$1] : ()
+>   %9 = Drop [$1] : ()
+>   %10 = Read copy [*%6] : i64
+>   %11 = Prim Add [%10 1:i64] : i64
+>   %12 = Store [*%6] %11 : ()
+>   %13 = Drop [%6] : ()
 >   %17 = Block %15 : Map[string, i64]
     counts
 >   %14 = FlagClear [$0] #2 : ()

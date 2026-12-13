@@ -89,7 +89,7 @@
       call $rt:release_ref
     end
   )
-  (func $map_add (param $m i32) (param $t1 i32) (param $t2 i32) (local $t0 i32) (local $t3 i64)
+  (func $map_add (param $m i32) (param $t1 i32) (param $t2 i32) (local $t0 i32)
     ;; 11 |     m[&k] += 1
     global.get $stack
     global.get $stack_limit
@@ -119,21 +119,20 @@
     i32.const 8
     i32.add
     call $"impl[K < Eq & Hash, V] IndexMut[&K] for Map[K, V].index_mut[string, i64]"
-    local.tee $m
+    local.set $m
+    local.get $t0
+    i32.load $heap offset=8
+    local.tee $t1
+    if
+      local.get $t1
+      call $rt:release_ref
+    end
+    local.get $m
+    local.get $m
     i64.load $heap
     i64.const 1
     i64.add
-    local.set $t3
-    local.get $m
-    local.get $t3
     i64.store $heap
-    local.get $t0
-    i32.load $heap offset=8
-    local.tee $m
-    if
-      local.get $m
-      call $rt:release_ref
-    end
     local.get $t0
     i32.const 16
     i32.add

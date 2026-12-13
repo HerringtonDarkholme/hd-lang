@@ -1,0 +1,43 @@
+# @dump: own stdout
+# @build: dev | release
+# A call result points into an argument `&place` only where the checker's
+# call-loan rows give the two one origin (ref.dep.call, #3095). Elsewhere
+# it reaches at most what that place holds.
+# `with_scratch` calls `code(&mut scratch)` for a type parameter `R`. The
+# bound writes no lifetime at its `&mut`, so the result never points into
+# `scratch` (fn.type.lifetime.result.param), and `scratch.items` moves out
+# while the result lives, as std.thread's `scope` does with its threads.
+# The result still holds what `code` captured: `call(fn(): seen)` points
+# into `names` through its closure argument (ref.generic.outlives.argument-result),
+# so `names` drops after the last read of `got`.
+use std.ops.{Fn, FnMut}
+
+struct Scratch:
+    items: List[i32]
+
+fn with_scratch[R](mut code: impl FnMut(&mut Scratch) -> R) -> R:
+    let mut scratch = Scratch { items: [] }
+    value := code(&mut scratch)
+    let total = 0
+    for item in scratch.items:
+        total += item
+    println("${total}")
+    value
+
+fn call[R](code: impl Fn() -> R) -> R:
+    code()
+
+fn pick(at: &List[string]) -> string:
+    found := with_scratch(fn(s: &mut Scratch):
+        s.items.push(4)
+        s.items.push(5)
+        at
+    )
+    found[0]
+
+pub fn main() -> void $ Console:
+    names := ["Ada", "Bob"]
+    seen := &names
+    got := call(fn(): seen)
+    println(got[1])
+    println(pick(&names))

@@ -5,8 +5,8 @@
   (import "fixture" "impl[K < Eq & Hash, V] Map[K, V] #2.get_ref[string, std.collections.list.List[string]]" (func $"impl[K < Eq & Hash, V] Map[K, V] #2.get_ref[string, std.collections.list.List[string]]" (param i32 i32) (result i32)))
   (import "fixture" "copy_clone[string]" (func $"copy_clone[string]" (param i32) (result i32 i32)))
   (import "fixture" "impl[K < Eq & Hash, V] Map[K, V] #3.get[string, string]" (func $"impl[K < Eq & Hash, V] Map[K, V] #3.get[string, string]" (param i32 i32) (result i32)))
-  (import "fixture" "retain" (func $retain (param i32)))
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
+  (import "fixture" "retain" (func $retain (param i32)))
   (import "fixture" "impl[T < Eq] Eq for T?.eq[string]" (func $"impl[T < Eq] Eq for T?.eq[string]" (param i32 i32) (result i32)))
   (import "fixture" "impl[K < Eq & Hash, V] Map[K, V] #3.get[string, bool]" (func $"impl[K < Eq & Hash, V] Map[K, V] #3.get[string, bool]" (param i32 i32) (result i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
@@ -124,6 +124,13 @@
         i32.add
         call $"impl[K < Eq & Hash, V] Map[K, V] #3.get[string, string]"
         local.set $t3
+        local.get $t0
+        i32.load $heap offset=8
+        local.tee $t1
+        if
+          local.get $t1
+          call $rt:release_ref
+        end
         block
           block
             block
@@ -145,13 +152,6 @@
             end
             br 1
           end
-        end
-        local.get $t0
-        i32.load $heap offset=8
-        local.tee $t3
-        if
-          local.get $t3
-          call $rt:release_ref
         end
         br 1
       end

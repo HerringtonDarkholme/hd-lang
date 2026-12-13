@@ -634,7 +634,7 @@
     i32.store $heap offset=176
     local.get $t0
   )
-  (func $"impl Process for ScriptedProcess.status" (param $t3 i32) (param $t0 i32) (param $t2 i32) (param $t7 i32) (param $t8 i32) (param $t9 i32) (param $t10 i32) (param $t11 i32) (param $t12 i32) (param $t13 i32) (param $t14 i32) (param $t15 i32) (param $t16 i32) (param $t17 i32) (param $t18 i32) (param $t19 i32) (param $t20 i64) (param $t21 i32) (param $t22 i32) (param $t23 i32) (param $t24 i32) (param $t25 i64) (param $t26 i32) (param $t27 i32) (param $t28 i32) (param $t29 i32) (param $t30 i64) (param $t31 i32) (param $t32 i32) (param $t33 i32) (param $t34 i32) (param $t35 i32) (param $t36 i32) (result i32 i32 i32 i32 i32 i32 i32 i32 i32) (local $t1 i32) (local $t4 i32) (local $t5 i32) (local $t6 i32) (local $t37 i32) (local $t41 i32) (local $t42 i32) (local $t44 i32) (local $t45 i32) (local $t43 i32) (local $t39 i32) (local $t38 i32) (local $t40 i32)
+  (func $"impl Process for ScriptedProcess.status" (param $t3 i32) (param $t0 i32) (param $t2 i32) (param $t7 i32) (param $t8 i32) (param $t9 i32) (param $t10 i32) (param $t11 i32) (param $t12 i32) (param $t13 i32) (param $t14 i32) (param $t15 i32) (param $t16 i32) (param $t17 i32) (param $t18 i32) (param $t19 i32) (param $t20 i64) (param $t21 i32) (param $t22 i32) (param $t23 i32) (param $t24 i32) (param $t25 i64) (param $t26 i32) (param $t27 i32) (param $t28 i32) (param $t29 i32) (param $t30 i64) (param $t31 i32) (param $t32 i32) (param $t33 i32) (param $t34 i32) (param $t35 i32) (param $t36 i32) (result i32 i32 i32 i32 i32 i32 i32 i32 i32) (local $t1 i32) (local $t4 i32) (local $t5 i32) (local $t6 i32) (local $t37 i32) (local $t42 i32) (local $t43 i32) (local $t44 i32) (local $t45 i32) (local $t41 i32) (local $t39 i32) (local $t38 i32) (local $t40 i32)
     ;; (no span)
     local.get $t0
     if
@@ -852,19 +852,15 @@
           i32.load $heap
           local.get $t1
           i32.load $heap offset=4
-          local.set $t37
-          local.tee $t41
-          if
-            local.get $t41
-            call $retain
-          end
+          local.get $t1
+          i32.const 0
+          i32.store $heap
+          local.get $t1
+          i32.const 0
+          i32.store $heap offset=4
           local.get $t40
           i32.const 1
           i32.add
-          local.set $t42
-          local.get $t41
-          local.get $t37
-          local.get $t42
           call $"impl[K < Eq & Hash, V] IndexSet[K, V] for Map[K, V].index_set[string, usize]"
         end
         local.get $t40
@@ -882,33 +878,33 @@
         local.get $t0
         local.get $t40
         call $"impl[T, I < Unsigned] Index[I] for List[T].index[Result[i32, std.process.ProcessError], usize]"
-        local.tee $t43
+        local.tee $t41
         i32.load $heap
         local.set $t3
-        local.get $t43
+        local.get $t41
         i32.load $heap offset=4
         local.set $t0
-        local.get $t43
+        local.get $t41
         i32.load $heap offset=8
         local.set $t2
-        local.get $t43
+        local.get $t41
         i32.load $heap offset=12
         local.set $t37
-        local.get $t43
+        local.get $t41
         i32.load $heap offset=16
-        local.set $t41
-        local.get $t43
-        i32.load $heap offset=20
         local.set $t42
-        local.get $t43
+        local.get $t41
+        i32.load $heap offset=20
+        local.set $t43
+        local.get $t41
         i32.load $heap offset=24
         local.set $t44
-        local.get $t43
+        local.get $t41
         i32.load $heap offset=28
         local.set $t45
-        local.get $t43
+        local.get $t41
         i32.load $heap offset=32
-        local.set $t43
+        local.set $t41
         i64.const 239
         local.get $t3
         i64.extend_i32_u
@@ -921,11 +917,11 @@
           local.get $t0
           local.get $t2
           local.get $t37
-          local.get $t41
           local.get $t42
+          local.get $t43
           local.get $t44
           local.get $t45
-          local.get $t43
+          local.get $t41
           call $"retain_value[Result[i32, std.process.ProcessError]]"
         end
         br 1
@@ -962,11 +958,11 @@
     local.get $t0
     local.get $t2
     local.get $t37
-    local.get $t41
     local.get $t42
+    local.get $t43
     local.get $t44
     local.get $t45
-    local.get $t43
+    local.get $t41
   )
   (func $status_sample'1 (param $script i32) (param $command.program.0 i32) (param $command.program.1 i32) (param $command.args.buffer.ptr i32) (param $command.args.buffer.capacity i32) (param $command.args.len i32) (param $command.env.buffer.ptr i32) (param $command.env.buffer.capacity i32) (param $command.env.len i32) (param $command.current_dir.0 i32) (param $command.current_dir.1 i32) (param $command.stdin.0 i32) (param $command.stdin.1 i32) (param $command.stdout.0 i32) (param $command.stdout.1 i32) (param $command.stdout.2 i32) (param $command.stdout.3 i64) (param $command.stdout.4 i32) (param $command.stderr.0 i32) (param $command.stderr.1 i32) (param $command.stderr.2 i32) (param $command.stderr.3 i64) (param $command.stderr.4 i32) (param $command.input.0 i32) (param $command.input.1 i32) (param $command.input.2 i32) (param $command.input.3 i64) (param $command.input.4 i32) (param $command.env_cleared i32) (param $command.stdin_bytes.0 i32) (param $command.stdin_bytes.1 i32) (param $command.stdin_bytes.2 i32) (param $command.stdin_bytes.3 i32) (result i32 i32 i32 i32 i32 i32 i32 i32 i32) (local $t0 i32) (local $t2 i32) (local $t1 i32)
     ;; 10 |     script.status!(command)
@@ -3252,7 +3248,7 @@
     i32.store $heap offset=176
     local.get $t0
   )
-  (func $"impl Process for ScriptedProcess.status" (param $t3 i32) (param $t0 i32) (param $t2 i32) (param $t7 i32) (param $t8 i32) (param $t9 i32) (param $t10 i32) (param $t11 i32) (param $t12 i32) (param $t13 i32) (param $t14 i32) (param $t15 i32) (param $t16 i32) (param $t17 i32) (param $t18 i32) (param $t19 i32) (param $t20 i64) (param $t21 i32) (param $t22 i32) (param $t23 i32) (param $t24 i32) (param $t25 i64) (param $t26 i32) (param $t27 i32) (param $t28 i32) (param $t29 i32) (param $t30 i64) (param $t31 i32) (param $t32 i32) (param $t33 i32) (param $t34 i32) (param $t35 i32) (param $t36 i32) (result i32 i32 i32 i32 i32 i32 i32 i32 i32) (local $t1 i32) (local $t4 i32) (local $t5 i32) (local $t6 i32) (local $t37 i32) (local $t41 i32) (local $t42 i32) (local $t44 i32) (local $t45 i32) (local $t43 i32) (local $t39 i32) (local $t38 i32) (local $t40 i32)
+  (func $"impl Process for ScriptedProcess.status" (param $t3 i32) (param $t0 i32) (param $t2 i32) (param $t7 i32) (param $t8 i32) (param $t9 i32) (param $t10 i32) (param $t11 i32) (param $t12 i32) (param $t13 i32) (param $t14 i32) (param $t15 i32) (param $t16 i32) (param $t17 i32) (param $t18 i32) (param $t19 i32) (param $t20 i64) (param $t21 i32) (param $t22 i32) (param $t23 i32) (param $t24 i32) (param $t25 i64) (param $t26 i32) (param $t27 i32) (param $t28 i32) (param $t29 i32) (param $t30 i64) (param $t31 i32) (param $t32 i32) (param $t33 i32) (param $t34 i32) (param $t35 i32) (param $t36 i32) (result i32 i32 i32 i32 i32 i32 i32 i32 i32) (local $t1 i32) (local $t4 i32) (local $t5 i32) (local $t6 i32) (local $t37 i32) (local $t42 i32) (local $t43 i32) (local $t44 i32) (local $t45 i32) (local $t41 i32) (local $t39 i32) (local $t38 i32) (local $t40 i32)
     ;; (no span)
     local.get $t0
     if
@@ -3470,19 +3466,15 @@
           i32.load $heap
           local.get $t1
           i32.load $heap offset=4
-          local.set $t37
-          local.tee $t41
-          if
-            local.get $t41
-            call $retain
-          end
+          local.get $t1
+          i32.const 0
+          i32.store $heap
+          local.get $t1
+          i32.const 0
+          i32.store $heap offset=4
           local.get $t40
           i32.const 1
           i32.add
-          local.set $t42
-          local.get $t41
-          local.get $t37
-          local.get $t42
           call $"impl[K < Eq & Hash, V] IndexSet[K, V] for Map[K, V].index_set[string, usize]"
         end
         local.get $t40
@@ -3500,33 +3492,33 @@
         local.get $t0
         local.get $t40
         call $"impl[T, I < Unsigned] Index[I] for List[T].index[Result[i32, std.process.ProcessError], usize]"
-        local.tee $t43
+        local.tee $t41
         i32.load $heap
         local.set $t3
-        local.get $t43
+        local.get $t41
         i32.load $heap offset=4
         local.set $t0
-        local.get $t43
+        local.get $t41
         i32.load $heap offset=8
         local.set $t2
-        local.get $t43
+        local.get $t41
         i32.load $heap offset=12
         local.set $t37
-        local.get $t43
+        local.get $t41
         i32.load $heap offset=16
-        local.set $t41
-        local.get $t43
-        i32.load $heap offset=20
         local.set $t42
-        local.get $t43
+        local.get $t41
+        i32.load $heap offset=20
+        local.set $t43
+        local.get $t41
         i32.load $heap offset=24
         local.set $t44
-        local.get $t43
+        local.get $t41
         i32.load $heap offset=28
         local.set $t45
-        local.get $t43
+        local.get $t41
         i32.load $heap offset=32
-        local.set $t43
+        local.set $t41
         i64.const 239
         local.get $t3
         i64.extend_i32_u
@@ -3539,11 +3531,11 @@
           local.get $t0
           local.get $t2
           local.get $t37
-          local.get $t41
           local.get $t42
+          local.get $t43
           local.get $t44
           local.get $t45
-          local.get $t43
+          local.get $t41
           call $"retain_value[Result[i32, std.process.ProcessError]]"
         end
         br 1
@@ -3603,11 +3595,11 @@
     local.get $t0
     local.get $t2
     local.get $t37
-    local.get $t41
     local.get $t42
+    local.get $t43
     local.get $t44
     local.get $t45
-    local.get $t43
+    local.get $t41
   )
   (func $status_sample'1 (param $script i32) (param $command.program.0 i32) (param $command.program.1 i32) (param $command.args.buffer.ptr i32) (param $command.args.buffer.capacity i32) (param $command.args.len i32) (param $command.env.buffer.ptr i32) (param $command.env.buffer.capacity i32) (param $command.env.len i32) (param $command.current_dir.0 i32) (param $command.current_dir.1 i32) (param $command.stdin.0 i32) (param $command.stdin.1 i32) (param $command.stdout.0 i32) (param $command.stdout.1 i32) (param $command.stdout.2 i32) (param $command.stdout.3 i64) (param $command.stdout.4 i32) (param $command.stderr.0 i32) (param $command.stderr.1 i32) (param $command.stderr.2 i32) (param $command.stderr.3 i64) (param $command.stderr.4 i32) (param $command.input.0 i32) (param $command.input.1 i32) (param $command.input.2 i32) (param $command.input.3 i64) (param $command.input.4 i32) (param $command.env_cleared i32) (param $command.stdin_bytes.0 i32) (param $command.stdin_bytes.1 i32) (param $command.stdin_bytes.2 i32) (param $command.stdin_bytes.3 i32) (result i32 i32 i32 i32 i32 i32 i32 i32 i32) (local $t0 i32) (local $t2 i32) (local $t1 i32)
     ;; 10 |     script.status!(command)

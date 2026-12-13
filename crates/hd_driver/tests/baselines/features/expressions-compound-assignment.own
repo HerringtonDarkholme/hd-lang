@@ -19,11 +19,11 @@ fn map_add(m: &mut Map[string, i64], k: string) -> void:
 >   %3 = Ref local frame [$1] : &string
 >   %4 = Call std/ops/IndexMut.index_mut for Map[string, i64] [&string] via Impl (%2, %3) : &mut i64
 >   %5 = LoanEnd [%3] : ()
->   %6 = Read copy [*%4] : i64
->   %7 = Prim Add [%6 1:i64] : i64
->   %8 = Store [*%4] %7 : ()
->   %9 = Drop [%4] : ()
->   %10 = Drop [$1] : ()
+>   %6 = Drop [$1] : ()
+>   %7 = Read copy [*%4] : i64
+>   %8 = Prim Add [%7 1:i64] : i64
+>   %9 = Store [*%4] %8 : ()
+>   %10 = Drop [%4] : ()
 >   %11 = Block - : ()
 >   exit sub 0 drops [$1]
 >   storage sub 0: $1 slot

@@ -19,7 +19,10 @@
 //!    `Break` to its target, and any other value that may hold a reference
 //!    ([`OwnCx::holds_ref`]) or a suspension, which holds what its call's
 //!    arguments held (`ref.dep.suspension`, [`OwnCx::holds_suspension`]),
-//!    takes its operands' and its blocks'. A read
+//!    takes its operands' and its blocks'. A call result takes an
+//!    argument `&place`'s only when the checker's call-loan rows link the
+//!    two (`Body::loan_slots`, `ref.dep.call`), and else what the place
+//!    holds ([`unlent_arg`]). A read
 //!    through a reference may become a borrow, which lives on what it
 //!    reads, so its uses keep those locals alive too (`dep`).
 //! 3. **Escapes.** A candidate keeps its cell when a value with its origin
@@ -159,6 +162,11 @@ pub(crate) struct Tables {
     edges: Vec<(u32, u32)>,
     edge_start: Vec<u32>,
     edge_to: Vec<u32>,
+    /// The checker's call-loan rows (`Body::loan_slots`), as (call,
+    /// value, origin), sorted ([`index_loans`]).
+    loans: Vec<(u32, u32, u32)>,
+    /// The calls whose rows are trusted, sorted ([`index_loans`]).
+    loan_calls: Vec<u32>,
     /// The candidates a use lets escape.
     out: Origins,
     /// The candidates the last run found frame locals.
@@ -571,6 +579,7 @@ fn analyze(
     fill(&mut t.dep, n, Origins::default());
     fill(&mut t.ldep, locals, Origins::default());
     addresses(b, cx, t);
+    index_loans(b, t);
     let mut ops = std::mem::take(&mut t.ops);
     let mut changed = true;
     while changed {
@@ -791,6 +800,7 @@ fn plan_cells(b: &Body, topo: &Topology, cx: &dyn OwnCx, t: &mut Tables) -> Orig
     fill(&mut t.dep, n, Origins::default());
     fill(&mut t.ldep, locals, Origins::default());
     addresses(b, cx, t);
+    index_loans(b, t);
     let mut ops = std::mem::take(&mut t.ops);
     t.work = Some(std::cell::RefCell::new(Worklist::new(n, locals)));
     loop {
@@ -1190,6 +1200,7 @@ fn root_uses(b: &Body, cx: &dyn OwnCx, uses: &mut impl FnMut(u32, u32, bool, Use
     // `Arc` whose `block` field becomes a `Ptr`) roots that address too.
     let mut probe = Tables::default();
     addresses(b, cx, &mut probe);
+    index_loans(b, &mut probe);
     for i in 0..b.len() {
         if !matches!(b.tags[i], Tag::Ref | Tag::Read) {
             continue;
@@ -1236,6 +1247,86 @@ fn root_uses(b: &Body, cx: &dyn OwnCx, uses: &mut impl FnMut(u32, u32, bool, Use
 /// (`ref.convert.lend`) points into: where the counted reference it reads
 /// lies, as a `Ref` through it would (`[*$p]`), so the local holding the
 /// counted reference lives until the local one's last use.
+/// Indexes the checker's call-loan rows (`Body::loan_slots`) for
+/// [`lends_result`]: one sort of the rows, which copies and splices leave
+/// in no order, then one pass per call over its rows and arguments.
+///
+/// A call's rows are trusted when the checker gave its result rows and
+/// each origin of the result's is an origin of a row of a current
+/// argument. A pass that replaced an argument, or dropped its row with a
+/// dead value, leaves a result origin no argument has, and the call then
+/// takes every operand's origins, as one made after checking does.
+fn index_loans(b: &Body, t: &mut Tables) {
+    t.loans.clear();
+    t.loan_calls.clear();
+    t.loans
+        .extend(b.loan_slots.iter().map(|r| (r.call, r.value, r.origin)));
+    t.loans.sort_stable();
+    t.loans.dedup();
+    let mut at = 0;
+    while at < t.loans.len() {
+        let call = t.loans[at].0;
+        let end = at + t.loans[at..].partition_point(|r| r.0 == call);
+        let rows = &t.loans[at..end];
+        at = end;
+        let i = call as usize;
+        if i >= b.len() || !matches!(b.tags[i], Tag::Call | Tag::CallValue) {
+            continue;
+        }
+        let args = b.call_args(i);
+        let arg_origins: Vec<u32> = rows
+            .iter()
+            .filter(|r| r.1 != call && r.2 != NONE && args.contains(&r.1))
+            .map(|r| r.2)
+            .collect();
+        let mut result = rows.iter().filter(|r| r.1 == call).peekable();
+        if result.peek().is_some() && result.all(|r| r.2 == NONE || arg_origins.contains(&r.2)) {
+            t.loan_calls.push(call);
+        }
+    }
+}
+
+/// Whether argument `v` of call `i` lends its own reference to the
+/// call's result: `Some` when the call's rows are trusted
+/// ([`index_loans`]), and then whether a row of `v` has the origin of one
+/// of the result's. A binary search for the call's rows, then a merge of
+/// two sorted runs.
+fn lends_result(t: &Tables, i: usize, v: u32) -> Option<bool> {
+    let call = u32_of(i);
+    t.loan_calls.binary_search(&call).ok()?;
+    let lo = t.loans.partition_point(|r| r.0 < call);
+    let rows = &t.loans[lo..lo + t.loans[lo..].partition_point(|r| r.0 == call)];
+    let run = |x: u32| {
+        let lo = rows.partition_point(|r| r.1 < x);
+        let hi = lo + rows[lo..].partition_point(|r| r.1 == x);
+        rows[lo..hi].iter().map(|r| r.2).filter(|&o| o != NONE)
+    };
+    let (mut a, mut c) = (run(v).peekable(), run(call).peekable());
+    while let (Some(&x), Some(&y)) = (a.peek(), c.peek()) {
+        match x.cmp(&y) {
+            std::cmp::Ordering::Less => _ = a.next(),
+            std::cmp::Ordering::Greater => _ = c.next(),
+            std::cmp::Ordering::Equal => return Some(true),
+        }
+    }
+    Some(false)
+}
+
+/// A call result points where an argument `&place` does only when the
+/// checker's call-loan rows give the two one origin (`ref.dep.call`).
+/// Otherwise the result reaches at most what the place holds
+/// (`ref.generic.body`, `fn.type.lifetime.result.param`): those origins,
+/// for such an argument of call `i`, and `None` for any other operand.
+fn unlent_arg(b: &Body, t: &Tables, i: usize, op: &super::Operand) -> Option<Origins> {
+    let v = op.value;
+    (matches!(b.tags[i], Tag::Call | Tag::CallValue)
+        && matches!(op.role, Role::Arg(_))
+        && Ref(v).as_inst().is_some()
+        && b.tags[v as usize] == Tag::Ref
+        && lends_result(t, i, v) == Some(false))
+    .then(|| t.place(b, b.data[v as usize][0]).unwrap_or_default().1)
+}
+
 fn lent_from(b: &Body, cx: &dyn OwnCx, t: &Tables, i: usize) -> Origins {
     let mut lent = Vec::new();
     super::lent_values(b, cx, i, &mut lent);
@@ -1331,6 +1422,7 @@ fn origin_uses(
     fill(&mut t.dep, n, Origins::default());
     fill(&mut t.ldep, locals, Origins::default());
     addresses(b, cx, t);
+    index_loans(b, t);
     let mut ops = std::mem::take(&mut t.ops);
     t.work = Some(std::cell::RefCell::new(Worklist::new(n, locals)));
     loop {
@@ -1813,10 +1905,9 @@ fn step(b: &Body, cx: &dyn OwnCx, t: &mut Tables, ops: &mut Vec<super::Operand>,
         _ if owns_referents(b, cx, t, i) => Origins::default(),
         _ if holds(cx, b.ty[i]) || t.addr[i] => {
             operands(b, i, ops);
-            let mut m = ops
-                .iter()
-                .fold(Origins::default(), |m, op| m | dep(t, op.value))
-                | lent_from(b, cx, t, i);
+            let mut m = ops.iter().fold(Origins::default(), |m, op| {
+                m | unlent_arg(b, t, i, op).unwrap_or_else(|| dep(t, op.value))
+            }) | lent_from(b, cx, t, i);
             slots(b, i, |_, x, word| {
                 if word == Word::Block {
                     m |= dep(t, x);
@@ -1958,10 +2049,13 @@ fn step_val(
     let mut consumed = Origins::default();
     for op in ops.iter() {
         let o = t.of(op.value);
-        m |= o.clone();
         if op.role == Role::Consume {
-            consumed |= o;
+            consumed |= o.clone();
         }
+        m |= match unlent_arg(b, t, i, op) {
+            Some(held) => held,
+            None => o,
+        };
     }
     // A result that depends on a counted reference the call lends points
     // where that reference lies (`ref.dep.call`).

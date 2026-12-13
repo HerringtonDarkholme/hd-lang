@@ -577,12 +577,10 @@ rt:panic_with
 rt:to_buf
 rt:new
 rt:new/class-1
-rt:new/class-2
 rt:new/class-3
 rt:new/class-5
 rt:new/class-7
 rt:alloc_class/1
-rt:alloc_class/2
 rt:alloc_class/3
 rt:alloc_class/5
 rt:alloc_class/7
