@@ -49,9 +49,6 @@ std/cli/parsing/cli-error-exit.hd	#3116	node@checked	runtime-exit in checked bui
 std/cli/parsing/cli-parse-args.hd	#3116	node@checked	runtime-exit in checked builds only
 std/cli/typed-records/cli-derived-records.hd	#3116	node@checked	runtime-exit in checked builds only
 std/cli/typed-records/cli-derived-subcommands.hd	#3112		runtime-exit: memory access out of bounds in Cli.parse_args
-std/collections/list-parity/chunks-exact.hd	#3076		#3059 migration: conflicting-access
-std/collections/uniqlist/uniq-list-basic-api.hd	#3081		#3059 migration: unknown-method
-std/collections/uniqlist/uniq-list-moves-noncopyable-elements.hd	#3081		#3059 migration: unknown-method
 std/contract/require/a-condition-reading-a-mut-parameter-lets-the-body-write-through-it.hd	#3116	node@checked	runtime-exit in checked builds only
 std/error/root-cause-and-find/error-root-cause.hd	#3116	node@optimized+checked	runtime-exit in optimized checked builds only
 std/host/environment/host-shared-error.hd	#3116	node@checked	runtime-exit in checked builds only
