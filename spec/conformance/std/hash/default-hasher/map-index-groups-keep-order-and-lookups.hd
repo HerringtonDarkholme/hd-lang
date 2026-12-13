@@ -66,7 +66,11 @@ tests:
         values := build_map()
         for index in 0..4000:
             let expected: u32? = if index < 3000 && index % 3 == 0: .None else: .Some(u32(index))
-            assert_equal(values.get(&(key(u32(index)))).copied(), expected, reason="a kept or removed key")
+            assert_equal(
+                values.get(&(key(u32(index)))).copied(),
+                expected,
+                reason="a kept or removed key",
+            )
             assert_equal(values.get(&(key(u32(index)) ^ 1)).copied(), .None, reason="an absent key")
 
     it("Map order is the same for every seed after growth and removal via insert"):
@@ -80,5 +84,9 @@ tests:
         values := build_unique()
         for index in 0..4000:
             let expected: u32? = if index < 3000 && index % 3 == 0: .None else: .Some(u32(index))
-            assert_equal(values.get(&(key(u32(index)))).copied(), expected, reason="a kept or removed key")
+            assert_equal(
+                values.get(&(key(u32(index)))).copied(),
+                expected,
+                reason="a kept or removed key",
+            )
             assert_equal(values.get(&(key(u32(index)) ^ 1)).copied(), .None, reason="an absent key")
