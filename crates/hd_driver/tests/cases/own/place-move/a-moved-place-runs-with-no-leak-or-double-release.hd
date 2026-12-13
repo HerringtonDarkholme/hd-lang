@@ -1,7 +1,5 @@
 # @dump: stdout
 # @build: dev checked std | release checked std
-# expected: `live 0` after `work`; the unread `shared` clone's elements
-# keep two blocks live (#3134).
 # Moves out of places (`take`, as a `List` is not `Copy`), run under the
 # checked runtime, which panics on a second release of a block: no block
 # stays live after `work`. `stop_early` returns between its read and its
@@ -67,6 +65,9 @@ fn work() -> string:
     "${hs[0].block.len()} ${hs[0].length} ${hs[0].names.len()} ${shared[0].names.len()}"
 
 pub fn main() -> void $ Console:
+    # A derived `Clone` builds its member directory once and keeps it:
+    # one clone first, so `live` counts only what `work` leaves.
+    _ := [Hasher { block: [], length: 0, names: [] }].clone()
     before := live()
     println(work())
     println("live ${live() - before}")
