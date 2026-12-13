@@ -1,0 +1,3 @@
+__BINDINGS__
+fn push_all() -> void:
+__PUSHES__    ()

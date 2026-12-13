@@ -1,0 +1,34 @@
+
+
+pub fn duplicate_object_for_test(count: usize) -> JsonObject:
+    let mut entries: List[ObjectEntry] = []
+    let index: usize = 0
+    while index < count:
+        entries.push(.Member("same", Json.Number(Number::from_u64(u64(index)))))
+        index += 1
+    JsonObject::from_entries(entries)
+
+pub fn slot_queries_for_test() -> bool:
+    let mut empty = JsonObject::new()
+    metadata := empty.take_metadata()
+    if metadata._0 != 0 || !metadata._1.is_empty() || !empty.is_empty():
+        return false
+    empty.set("", Json.Null)
+    if empty.remove("") != .Some(Json.Null):
+        return false
+    let mut object = JsonObject::new()
+    let index: usize = 0
+    while index < 9:
+        object.set("s$index", Json.Bool(true))
+        index += 1
+    _ := object.remove("s0")
+    (
+        object.value_at(0).is_none()
+        && object.value_at(object.entries.len() - 1).is_none()
+        && object.get("s1") == .Some(Json.Bool(true))
+    )
+
+pub fn object_storage_sizes_for_test() -> (usize, usize, usize):
+    (size_of::[JsonObject](), size_of::[ObjectEntry](), size_of::[Json]())
+
+pub fn compaction_steps_for_test() -> usize: object_compaction_steps
