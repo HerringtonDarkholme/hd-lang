@@ -17,7 +17,7 @@ fn first_long(xs: List[string]) -> string:
 fn first_index(xs: List[string]) -> usize:
     let i: usize = 0
 > app/main/first_index
->   release std.collections.list.List[string] (last use)
+>   release List[string] (last use)
     while i < xs.len():
         if xs[i].len() > 3:
             break i

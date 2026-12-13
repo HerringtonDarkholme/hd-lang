@@ -2,7 +2,7 @@
 (module
   (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "impl string.len" (func $"impl string.len" (param i32) (result i32)))
-  (import "fixture" "release_value[std.collections.list.List[string]]" (func $"release_value[std.collections.list.List[string]]" (param i32)))
+  (import "fixture" "release_value[List[string]]" (func $"release_value[List[string]]" (param i32)))
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "release_value[Words]" (func $"release_value[Words]" (param i32)))
   (import "fixture" "impl[T, I < Unsigned] Index[I] for List[T].index[string, usize]" (func $"impl[T, I < Unsigned] Index[I] for List[T].index[string, usize]" (param i32 i32) (result i32)))
@@ -159,7 +159,7 @@
     local.get $t0
     i32.const 8
     i32.add
-    call $"release_value[std.collections.list.List[string]]"
+    call $"release_value[List[string]]"
     ;; 31 |     n
     local.get $n
     ;; 26 |     let n: usize = 0

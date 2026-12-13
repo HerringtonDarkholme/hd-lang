@@ -5,7 +5,7 @@
   (import "fixture" "impl[T, I < Unsigned] IndexMut[I] for List[T].index_mut[Vec2, usize]" (func $"impl[T, I < Unsigned] IndexMut[I] for List[T].index_mut[Vec2, usize]" (param i32 i32) (result i32)))
   (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "impl[T, I < Unsigned] Index[I] for List[T].index[Vec2, usize]" (func $"impl[T, I < Unsigned] Index[I] for List[T].index[Vec2, usize]" (param i32 i32) (result i32)))
-  (import "fixture" "release_value[std.collections.list.List[Vec2]]" (func $"release_value[std.collections.list.List[Vec2]]" (param i32)))
+  (import "fixture" "release_value[List[Vec2]]" (func $"release_value[List[Vec2]]" (param i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
@@ -141,7 +141,7 @@
     local.get $t0
     i32.const 8
     i32.add
-    call $"release_value[std.collections.list.List[Vec2]]"
+    call $"release_value[List[Vec2]]"
     local.get $t0
     i32.const 40
     i32.add

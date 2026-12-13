@@ -7,7 +7,7 @@
   (import "fixture" "impl Compressor.compress" (func $"impl Compressor.compress" (param i32 i32 i32 i32) (result i32 i32 i32)))
   (import "fixture" "impl Compressor.finish" (func $"impl Compressor.finish" (param i32) (result i32 i32 i32)))
   (import "fixture" "release_value[std.compress.Compressor]" (func $"release_value[std.compress.Compressor]" (param i32)))
-  (import "fixture" "impl[T] List[T].extend[u8, std.collections.list.List[u8]]" (func $"impl[T] List[T].extend[u8, std.collections.list.List[u8]]" (param i32 i32 i32 i32)))
+  (import "fixture" "impl[T] List[T].extend[u8, List[u8]]" (func $"impl[T] List[T].extend[u8, List[u8]]" (param i32 i32 i32 i32)))
   (import "fixture" "rt:release_spilled" (func $rt:release_spilled (param i32 i32 i32)))
   (import "fixture" "println[usize]" (func $"println[usize]" (param i32 i32 i32)))
   (import "fixture" "impl Deflater.gains" (func $"impl Deflater.gains" (param i32 i32 i32 i32 i32) (result i32)))
@@ -358,7 +358,7 @@
     local.get $text.buffer.ptr
     local.get $text.buffer.capacity
     local.get $text.len
-    call $"impl[T] List[T].extend[u8, std.collections.list.List[u8]]"
+    call $"impl[T] List[T].extend[u8, List[u8]]"
     local.get $t0
     i32.load $heap offset=584
     local.get $t0

@@ -15,9 +15,9 @@ app.main.Rows size=696 align=8 cycle-capable=false niche=0:4/0x0..=0x1
   string_1: string? offset=576 size=8 align=4 counted=576?
   string_2: string?? offset=592 size=12 align=4 counted=596? niche=592:4/0x0..=0x1
   string_3: string??? offset=604 size=12 align=4 counted=608? niche=604:4/0x0..=0x2
-  list_1: std.collections.list.List[i32]? offset=24 size=16 align=4 counted=none niche=24:4/0x0..=0x1
-  list_2: std.collections.list.List[i32]?? offset=184 size=16 align=4 counted=none niche=184:4/0x0..=0x2
-  list_3: std.collections.list.List[i32]??? offset=312 size=16 align=4 counted=none niche=312:4/0x0..=0x3
+  list_1: List[i32]? offset=24 size=16 align=4 counted=none niche=24:4/0x0..=0x1
+  list_2: List[i32]?? offset=184 size=16 align=4 counted=none niche=184:4/0x0..=0x2
+  list_3: List[i32]??? offset=312 size=16 align=4 counted=none niche=312:4/0x0..=0x3
   a: app.main.A offset=200 size=8 align=4 counted=none niche=200:4/0x0..=0x2
   shape: app.main.Shape offset=328 size=24 align=8 counted=none niche=328:4/0x0..=0x3
   shape_1: app.main.Shape? offset=352 size=24 align=8 counted=none niche=352:4/0x0..=0x4

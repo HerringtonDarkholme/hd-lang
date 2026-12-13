@@ -5,7 +5,7 @@
   (import "fixture" "release_value[Names]" (func $"release_value[Names]" (param i32)))
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "retain" (func $retain (param i32)))
-  (import "fixture" "release_value[std.collections.list.List[string]]" (func $"release_value[std.collections.list.List[string]]" (param i32)))
+  (import "fixture" "release_value[List[string]]" (func $"release_value[List[string]]" (param i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
@@ -218,7 +218,7 @@
     local.get $t0
     i32.const 8
     i32.add
-    call $"release_value[std.collections.list.List[string]]"
+    call $"release_value[List[string]]"
     local.get $xs.buffer.capacity
     if
       local.get $xs.buffer.capacity

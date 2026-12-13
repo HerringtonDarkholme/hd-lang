@@ -2,7 +2,7 @@
 (module
   (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "impl[T] List[T].with_capacity[string]" (func $"impl[T] List[T].with_capacity[string]" (param i32) (result i32 i32 i32)))
-  (import "fixture" "impl[T] FromListLiteral[T] for List[T].literal_extend[string, std.collections.list.List[string]]" (func $"impl[T] FromListLiteral[T] for List[T].literal_extend[string, std.collections.list.List[string]]" (param i32 i32 i32 i32)))
+  (import "fixture" "impl[T] FromListLiteral[T] for List[T].literal_extend[string, List[string]]" (func $"impl[T] FromListLiteral[T] for List[T].literal_extend[string, List[string]]" (param i32 i32 i32 i32)))
   (import "fixture" "impl[T] FromListLiteral[T] for List[T].literal_push[string]" (func $"impl[T] FromListLiteral[T] for List[T].literal_push[string]" (param i32 i32 i32)))
   (import "fixture" "rt:map_seed" (func $rt:map_seed (result i64)))
   (import "fixture" "impl[K < Eq & Hash, V] Map[K, V].with_capacity_seeded[string, string]" (func $"impl[K < Eq & Hash, V] Map[K, V].with_capacity_seeded[string, string]" (param i32 i64) (result i32 i32 i32 i32 i32 i64)))
@@ -65,7 +65,7 @@
     local.get $xs.buffer.ptr
     local.get $xs.buffer.capacity
     local.get $xs.len
-    call $"impl[T] FromListLiteral[T] for List[T].literal_extend[string, std.collections.list.List[string]]"
+    call $"impl[T] FromListLiteral[T] for List[T].literal_extend[string, List[string]]"
     local.get $t0
     i32.const 8
     i32.add
@@ -146,14 +146,14 @@
     local.get $xs.buffer.ptr
     local.get $xs.buffer.capacity
     local.get $xs.len
-    call $"impl[T] FromListLiteral[T] for List[T].literal_extend[string, std.collections.list.List[string]]"
+    call $"impl[T] FromListLiteral[T] for List[T].literal_extend[string, List[string]]"
     local.get $t0
     i32.const 8
     i32.add
     local.get $ys.buffer.ptr
     local.get $ys.buffer.capacity
     local.get $ys.len
-    call $"impl[T] FromListLiteral[T] for List[T].literal_extend[string, std.collections.list.List[string]]"
+    call $"impl[T] FromListLiteral[T] for List[T].literal_extend[string, List[string]]"
     local.get $t0
     i32.load $heap offset=8
     local.get $t0

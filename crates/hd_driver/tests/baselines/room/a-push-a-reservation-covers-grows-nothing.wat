@@ -9,15 +9,15 @@
   (import "fixture" "impl[T] List[T].reserve[i64]" (func $"impl[T] List[T].reserve[i64]" (param i32 i32)))
   (import "fixture" "impl[T] List[T].reserve_for[string]" (func $"impl[T] List[T].reserve_for[string]" (param i32 i32)))
   (import "fixture" "impl[T] FromListLiteral[T] for List[T].literal_push[i64]" (func $"impl[T] FromListLiteral[T] for List[T].literal_push[i64]" (param i32 i64)))
-  (import "fixture" "debug[std.collections.list.List[usize]]" (func $"debug[std.collections.list.List[usize]]" (param i32 i32 i32) (result i32 i32)))
-  (import "fixture" "debug[std.collections.list.List[i32]]" (func $"debug[std.collections.list.List[i32]]" (param i32 i32 i32) (result i32 i32)))
+  (import "fixture" "debug[List[usize]]" (func $"debug[List[usize]]" (param i32 i32 i32) (result i32 i32)))
+  (import "fixture" "debug[List[i32]]" (func $"debug[List[i32]]" (param i32 i32 i32) (result i32 i32)))
   (import "fixture" "rt:str" (func $rt:str (param i32) (result i32)))
   (import "fixture" "rt:memory_copy/0/0" (func $rt:memory_copy/0/0 (param i32 i32 i32)))
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "println[string]" (func $"println[string]" (param i32 i32 i32 i32)))
-  (import "fixture" "debug[&std.collections.list.List[i64]]" (func $"debug[&std.collections.list.List[i64]]" (param i32) (result i32 i32)))
-  (import "fixture" "release_value[std.collections.list.List[i32]]" (func $"release_value[std.collections.list.List[i32]]" (param i32)))
-  (import "fixture" "debug[std.collections.list.List[i64]]" (func $"debug[std.collections.list.List[i64]]" (param i32 i32 i32) (result i32 i32)))
+  (import "fixture" "debug[&List[i64]]" (func $"debug[&List[i64]]" (param i32) (result i32 i32)))
+  (import "fixture" "release_value[List[i32]]" (func $"release_value[List[i32]]" (param i32)))
+  (import "fixture" "debug[List[i64]]" (func $"debug[List[i64]]" (param i32 i32 i32) (result i32 i32)))
   (import "fixture" "impl[T] Iterator[T] for ListIntoIter[T].next[i64]" (func $"impl[T] Iterator[T] for ListIntoIter[T].next[i64]" (param i32) (result i32 i64)))
   (import "fixture" "std/rt.alloc/release_value[std.collections.list.ListIntoIter[i64]]'2" (func $"std/rt.alloc/release_value[std.collections.list.ListIntoIter[i64]]'2" (param i32)))
   (import "fixture" "room" (func $room (param i32 i32) (result i32)))
@@ -446,18 +446,18 @@
     ;; 36 |     println("${debug(ranged(4))} ${debug(signed(3))} ${debug(offset(-2, 2))}")
     i32.const 4
     call $ranged
-    call $"debug[std.collections.list.List[usize]]"
+    call $"debug[List[usize]]"
     local.set $t1
     local.set $text.0'1
     i32.const 3
     call $signed
-    call $"debug[std.collections.list.List[i32]]"
+    call $"debug[List[i32]]"
     local.set $t2
     local.set $text.0'2
     i32.const -2
     i32.const 2
     call $offset
-    call $"debug[std.collections.list.List[i32]]"
+    call $"debug[List[i32]]"
     local.set $t3
     local.set $text.0'3
     local.get $t1
@@ -536,18 +536,18 @@
     i32.const 5
     i32.const 2
     call $offset
-    call $"debug[std.collections.list.List[i32]]"
+    call $"debug[List[i32]]"
     local.set $t1
     local.set $text.0'1
     i32.const -1
     call $signed
-    call $"debug[std.collections.list.List[i32]]"
+    call $"debug[List[i32]]"
     local.set $t2
     local.set $text.0'2
     local.get $t0
     i32.const 48
     i32.add
-    call $"debug[&std.collections.list.List[i64]]"
+    call $"debug[&List[i64]]"
     local.set $t3
     local.set $text.0'3
     local.get $t0
@@ -557,13 +557,13 @@
     local.get $t0
     i32.const 48
     i32.add
-    call $"release_value[std.collections.list.List[i32]]"
-    call $"debug[std.collections.list.List[i64]]"
+    call $"release_value[List[i32]]"
+    call $"debug[List[i64]]"
     local.set $t4
     local.set $text.0'4
     i32.const 3
     call $sized
-    call $"debug[std.collections.list.List[usize]]"
+    call $"debug[List[usize]]"
     local.set $t5
     local.set $text.0'5
     local.get $t1

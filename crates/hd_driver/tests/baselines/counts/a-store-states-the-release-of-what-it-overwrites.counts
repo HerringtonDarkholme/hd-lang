@@ -45,8 +45,8 @@ fn fresh() -> List[i32]:
 fn declared(c: bool) -> usize:
     u := fresh()
 > app/main/declared
->   release std.collections.list.List[i32] (last use)
+>   release List[i32] (last use)
     if c:
->   release std.collections.list.List[i32] (last use)
+>   release List[i32] (last use)
         return u.len()
     0

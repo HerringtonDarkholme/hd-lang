@@ -5,7 +5,7 @@
   (import "fixture" "impl[K < Eq & Hash, V] FromMapLiteral[K, V] for Map[K, V].literal_insert[string, u32]" (func $"impl[K < Eq & Hash, V] FromMapLiteral[K, V] for Map[K, V].literal_insert[string, u32]" (param i32 i32 i32 i32)))
   (import "fixture" "impl[K < Eq & Hash, V] Index[&K] for Map[K, V].index[string, u32]" (func $"impl[K < Eq & Hash, V] Index[&K] for Map[K, V].index[string, u32]" (param i32 i32) (result i32)))
   (import "fixture" "read" (func $read (param i32) (result i32)))
-  (import "fixture" "release_value[std.collections.map.Map[string, u32]]" (func $"release_value[std.collections.map.Map[string, u32]]" (param i32)))
+  (import "fixture" "release_value[Map[string, u32]]" (func $"release_value[Map[string, u32]]" (param i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
@@ -175,7 +175,7 @@
     local.get $t0
     i32.const 8
     i32.add
-    call $"release_value[std.collections.map.Map[string, u32]]"
+    call $"release_value[Map[string, u32]]"
     local.get $t0
     i32.const 144
     i32.add

@@ -1,0 +1,24 @@
+# @dump: stdout
+# @build: dev | release | release checked
+# Prelude identity follows resolved exports; aliases spell the same type.
+use std.meta.{Inspectable, TypeId}
+use std.collections.{List as Sequence, Map as Dictionary, Deque}
+use std.error.Error
+
+type Integers = List[i32]
+
+fn name_of(value: &dyn Inspectable) -> string:
+    value.runtime_type().to_string()
+
+pub fn main() -> void $ Console:
+    println(TypeId::of::[List[i32]]().to_string())
+    println(TypeId::of::[Sequence[i32]]().to_string())
+    println(TypeId::of::[Integers]().to_string())
+    println(TypeId::of::[Map[string, List[i32]]]().to_string())
+    println(TypeId::of::[Dictionary[string, List[i32]]]().to_string())
+    println(TypeId::of::[Deque[i32]]().to_string())
+    println(TypeId::of::[Ordering]().to_string())
+    println(TypeId::of::[*dyn Eq]().to_string())
+    println(TypeId::of::[*dyn Error]().to_string())
+    let values: List[i32] = [+1]
+    println(name_of(&values))

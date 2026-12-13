@@ -8,4 +8,4 @@ true false
 true
 true
 false
-std.collections.list.List[app.main.User]
+List[app.main.User]

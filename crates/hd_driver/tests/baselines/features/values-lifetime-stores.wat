@@ -8,9 +8,9 @@
   (import "fixture" "rt:map_seed" (func $rt:map_seed (result i64)))
   (import "fixture" "impl[K < Eq & Hash, V] Map[K, V].with_capacity_seeded[string, &User]" (func $"impl[K < Eq & Hash, V] Map[K, V].with_capacity_seeded[string, &User]" (param i32 i64) (result i32 i32 i32 i32 i32 i64)))
   (import "fixture" "impl[T, I < Unsigned] Index[I] for List[T].index[&User, usize]" (func $"impl[T, I < Unsigned] Index[I] for List[T].index[&User, usize]" (param i32 i32) (result i32)))
-  (import "fixture" "release_value[std.collections.list.List[&User]]" (func $"release_value[std.collections.list.List[&User]]" (param i32)))
+  (import "fixture" "release_value[List[&User]]" (func $"release_value[List[&User]]" (param i32)))
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
-  (import "fixture" "release_value[std.collections.map.Map[string, &User]]" (func $"release_value[std.collections.map.Map[string, &User]]" (param i32)))
+  (import "fixture" "release_value[Map[string, &User]]" (func $"release_value[Map[string, &User]]" (param i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
@@ -246,7 +246,7 @@
     local.get $t0
     i32.const 40
     i32.add
-    call $"release_value[std.collections.list.List[&User]]"
+    call $"release_value[List[&User]]"
     local.get $t0
     i32.load $heap offset=24
     local.tee $t3
@@ -264,7 +264,7 @@
     local.get $t0
     i32.const 80
     i32.add
-    call $"release_value[std.collections.map.Map[string, &User]]"
+    call $"release_value[Map[string, &User]]"
     local.get $t0
     i32.load $heap offset=8
     local.tee $t3
