@@ -37,7 +37,7 @@ fn make() -> *mut Outer:
     box(Outer { map: { "a": orig(), "b": second() }, other: second() })
 
 fn apply(alias: *Outer, read: impl Fn() -> string) -> string:
-    seen_alias := alias.map["a"] # panic: borrow-conflict
+    seen_alias := alias.map[&"a"] # panic: borrow-conflict
     junk := churn()
     _ := seen_alias.len()
     seen := read()
@@ -45,7 +45,7 @@ fn apply(alias: *Outer, read: impl Fn() -> string) -> string:
     seen
 
 fn probe(p: *mut Outer, alias: *Outer) -> string:
-    r := hold_mut(&mut p.map["a"])
+    r := hold_mut(&mut p.map[&"a"])
     apply(alias, fn() -> string: *r)
 
 pub fn main() -> void $ Console:

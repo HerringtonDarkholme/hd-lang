@@ -18,21 +18,21 @@ struct SlotMap:
 
 impl SlotMap:
     fn get(&self, key: string) -> string?:
-        self.map.get(key)
+        self.map.get(&key).copied()
 
     fn get_ref['a](&'a self, key: string) -> (&'a string)?:
-        if self.map.contains_key(key): .Some(&self.map[key]) else: .None
+        if self.map.contains_key(&key): .Some(&self.map[&key]) else: .None
 
     fn get_mut['a](&'a mut self, key: string) -> (&'a mut string)?:
-        if self.map.contains_key(key): .Some(&mut self.map[key]) else: .None
+        if self.map.contains_key(&key): .Some(&mut self.map[&key]) else: .None
 
     fn insert(&mut self, key: string, value: string) -> string?:
-        old := self.map.get(key)
+        old := self.map.get(&key).copied()
         self.map[key] = value
         old
 
     fn remove(&mut self, key: string) -> string?:
-        self.map.remove(key)
+        self.map.remove(&key)
 
 struct Outer:
     map: SlotMap
