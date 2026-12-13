@@ -1,0 +1,44 @@
+# @dump: diagnostics
+# A `*T` copied out of a list into a binding holds its own count, so a
+# result lent from the binding depends on the binding alone
+# (`ref.dep.call.pointer`): the list may change while the result is in
+# use, whether the copy is a `:=`, a pattern's payload or a loop's store.
+# Lent straight from the element, the result still borrows the list.
+struct P:
+    name: string
+
+fn name_of(p: &P) -> &string:
+    &p.name
+
+fn copied() -> string:
+    let mut ps = [box(P { name: "a" })]
+    p := ps[0]
+    d := name_of(p)
+    ps[0] = box(P { name: "b" })
+    *d
+
+fn pattern_bound() -> string:
+    let mut ps: List[*mut P?] = [.Some(box(P { name: "a" }))]
+    match ps[0]:
+        .Some(p) =>
+            d := name_of(p)
+            ps[0] = .None
+            *d
+        .None => ""
+
+fn stored_in_a_loop() -> string:
+    let mut ps = [box(P { name: "a" })]
+    let mut saved: (*mut P)? = .None
+    for p in &ps:
+        saved = .Some(*p)
+    let .Some(owner) = saved else:
+        return ""
+    d := name_of(owner)
+    ps[0] = box(P { name: "b" })
+    *d
+
+fn straight_from_the_element() -> string:
+    let mut ps = [box(P { name: "a" })]
+    d := name_of(ps[0])
+    ps[0] = box(P { name: "b" })
+    *d

@@ -706,8 +706,9 @@ set_name(&mut GLOBAL_USER.name, &GLOBAL_USER.name) # error: conflicting-access
 11. r[ref.excl.args.after] An argument after a written `&mut p` argument may not use `p` or an overlapping place. The arguments of a `&mut self` method call may read the receiver's place, as in `xs.push(xs.len())`, since the call takes the receiver's `&mut` when it runs. A receiver that is itself a call result, as `xs[0]` is, took its reference before the arguments ([`ref.excl.live`](#r-ref.excl.live)). Error: `conflicting-access`.
 12. r[ref.excl.args.shared] An argument after a `&` of `p` that the call takes, written or for a `&self` receiver, may not write or move `p` or an overlapping place: `referred(&ys, ys.pop())` is an error, and `referred(&ys, ys.len())` is valid. The same holds for an element reference, which refers to its whole collection ([`ref.elem.access.index`](#r-ref.elem.access.index)). Error: `conflicting-access`.
 13. r[ref.excl.args.pointer] A `*T` or `*mut T` argument accesses its whole pointee for the call's other arguments: a `*mut` writes it and a `*T` reads it. So `inspect(view, &mut view.n)` and `mutate(boxed, &boxed.n)` are errors, and `look(view, &view.n)` is valid. Passing a pointer is no access at run time. Error: `conflicting-access`.
-14. r[ref.excl.args.storage] The rules for overlapping call arguments also cover top-level bindings and their paths, with the overlap test of [`ref.excl.place`](#r-ref.excl.place).
-15. r[ref.excl.params.disjoint] The places lent to distinct `&` or `&mut` parameters never overlap when either parameter is `&mut`.
+14. r[ref.excl.args.pointer.opaque] A pointer passed to a parameter whose declared type is a type parameter whose bounds, supertraits included, declare no method is no access. The callee can only move, store or drop such a value, so `root.children.push(root)` is valid. A lifetime bound or a marker trait such as `Copy` declares no method; a bound such as `T < Display` does, so the pointer reads its pointee there. Error: `conflicting-access`.
+15. r[ref.excl.args.storage] The rules for overlapping call arguments also cover top-level bindings and their paths, with the overlap test of [`ref.excl.place`](#r-ref.excl.place).
+16. r[ref.excl.params.disjoint] The places lent to distinct `&` or `&mut` parameters never overlap when either parameter is `&mut`.
 
 ```text
 struct Bag:

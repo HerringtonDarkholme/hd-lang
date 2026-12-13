@@ -1,0 +1,20 @@
+# test: a pointer passed to a type parameter whose bound declares a method reads its pointee, so it may not sit beside a `&mut` of the object's field
+struct Shelf:
+    count: usize
+
+struct Holder:
+    shelf: Shelf
+
+trait Shown:
+    fn shown(&self) -> string
+
+impl Shown for *mut Holder:
+    fn shown(&self) -> string:
+        "${self.shelf.count}"
+
+impl Shelf:
+    fn keep[T < Shown](&mut self, x: T) -> void:
+        self.count += x.shown().len()
+
+fn store(h: *mut Holder) -> void:
+    h.shelf.keep(h) # diagnostic: conflicting-access

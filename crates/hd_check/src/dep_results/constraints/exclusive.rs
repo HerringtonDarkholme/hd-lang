@@ -18,7 +18,9 @@
 //! of its elements stay apart.
 
 use hd_base::{DefId, HashMap, NodeIdx, SliceSort as _};
-use hd_tir::ir::{Body, NONE, PlaceRoot, Proj, Ref, Tag, Topology, Word, local_flags, slots};
+use hd_tir::ir::{
+    Body, Callee, NONE, PlaceRoot, Proj, Ref, Role, Tag, Topology, Word, local_flags, slots,
+};
 use hd_types::{Ty, TyData, Types};
 
 use hd_syntax::SyntaxKind;
@@ -394,6 +396,14 @@ fn passes_pointer(s: &Inputs<'_>, u: u32, root: StorageRoot) -> bool {
     if b.ty.get(u as usize).is_none_or(|&t| !counted(t)) {
         return false;
     }
+    let v = pointer_read(b, u);
+    (v as usize) < b.tags.len()
+        && b.tags[v as usize] == Tag::Read
+        && path_of(s, b.data[v as usize][0]).is_some_and(|(r, path)| r == root && path.is_empty())
+}
+
+/// Argument `u` past its coercions: the read a passed pointer is.
+fn pointer_read(b: &Body, u: u32) -> u32 {
     let mut v = u;
     while (v as usize) < b.tags.len()
         && b.tags[v as usize] == Tag::Coerce
@@ -401,9 +411,62 @@ fn passes_pointer(s: &Inputs<'_>, u: u32, root: StorageRoot) -> bool {
     {
         v = b.data[v as usize][0];
     }
-    (v as usize) < b.tags.len()
-        && b.tags[v as usize] == Tag::Read
-        && path_of(s, b.data[v as usize][0]).is_some_and(|(r, path)| r == root && path.is_empty())
+    v
+}
+
+/// Whether call `c` passes argument `u` to a parameter whose declared
+/// type is a type parameter whose bounds, supertraits included, declare
+/// no method: the callee can only move, store or drop the value, so a
+/// pointer passed there reaches nothing (`ref.excl.args.pointer.opaque`).
+/// A lifetime or a marker trait such as `Copy` is no such bound.
+fn opaque_param(s: &Inputs<'_>, c: usize, u: u32) -> bool {
+    use hd_resolve::ItemData;
+    let b = s.b;
+    let mut at = None;
+    slots(b, c, |_, v, word| {
+        if v == u
+            && let Word::Value(Role::Arg(k)) = word
+        {
+            at = Some(k as usize);
+        }
+    });
+    // A function value's call names no declaration.
+    if !matches!(b.tags[c], Tag::Call | Tag::Await) {
+        return false;
+    }
+    let def = match b.callee(c) {
+        Some(Callee::Item { def, .. }) => def,
+        Some(Callee::TraitMethod { method, .. }) => method,
+        None => return false,
+    };
+    let find = |d: DefId| s.cx.lookup.item(d);
+    let Some((k, sig)) = at.zip(find(def).and_then(|it| it.sig())) else {
+        return false;
+    };
+    let Some(&(_, declared)) = sig.params.get(k) else {
+        return false;
+    };
+    let TyData::Param(p) = s.pool.get(declared) else {
+        return false;
+    };
+    let Some(item) = find(p.owner) else {
+        return false;
+    };
+    let is_trait = matches!(item.data, ItemData::Trait(_));
+    // A trait's `Self` is bounded by the trait itself.
+    if is_trait && p.index == 0 {
+        return !hd_resolve::iface::trait_declares_methods(s.pool, &find, p.owner);
+    }
+    let generics = item.sig().map_or(&item.generics[..], |g| &g.generics[..]);
+    let Some(g) = generics.get(usize::from(p.index) - usize::from(is_trait)) else {
+        return false;
+    };
+    !g.row
+        && g.bounds.iter().all(|&bound| {
+            s.pool
+                .trait_value(bound)
+                .is_some_and(|(d, _)| !hd_resolve::iface::trait_declares_methods(s.pool, &find, d))
+        })
 }
 
 /// Whether two paths of one local overlap: no step of the one is a field
@@ -933,6 +996,14 @@ impl Gen<'_, '_> {
                 let Some(((root, path), kind)) = loan_path(self.s, v) else {
                     continue;
                 };
+                // A pointer passed where the callee cannot dereference it
+                // lends nothing (`ref.excl.args.pointer.opaque`).
+                if b.tags[pointer_read(b, v) as usize] == Tag::Read
+                    && passes_pointer(self.s, v, root)
+                    && opaque_param(self.s, c, v)
+                {
+                    continue;
+                }
                 let excl = kind == Kind::Excl;
                 let hit = |q: &Path| q.0 == root && overlap(&path, &q.1);
                 let mut hits = Vec::new();
@@ -968,17 +1039,31 @@ impl Gen<'_, '_> {
                 // A pointer argument accesses its whole pointee for the
                 // call (`ref.excl.args.pointer`): a `*T` beside a `&mut` of
                 // a place behind it reads that place.
-                if excl && b.tags[v as usize] == Tag::Ref && path.first() == Some(&Proj::Deref) {
+                // A pointer passed to a type parameter with no method to
+                // call is no access, so neither is its read of the
+                // pointer (`ref.excl.args.pointer.opaque`).
+                let pointers =
+                    excl && b.tags[v as usize] == Tag::Ref && path.first() == Some(&Proj::Deref);
+                let opaque: Vec<u32> = (args.iter())
+                    .filter(|&&u| pointers && u != v && passes_pointer(self.s, u, root))
+                    .filter(|&&u| opaque_param(self.s, c, u))
+                    .map(|&u| pointer_read(b, u))
+                    .collect();
+                if pointers {
                     hits.extend(
                         (args.iter())
-                            .filter(|&&u| u != v && passes_pointer(self.s, u, root))
+                            .filter(|&&u| {
+                                u != v
+                                    && passes_pointer(self.s, u, root)
+                                    && !opaque.contains(&pointer_read(b, u))
+                            })
                             .copied(),
                     );
                 }
                 if excl && site(self.s, v) {
                     hits.extend(
                         self.touched_paths(t, v, cw, root)
-                            .filter(|(_, q)| hit(q))
+                            .filter(|(i, q)| hit(q) && !opaque.contains(i))
                             .map(|x| x.0),
                     );
                 }

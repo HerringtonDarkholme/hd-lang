@@ -1,0 +1,24 @@
+# test: a pointer passed where the callee's parameter is a type parameter with no method to call is no access, so the object's own list may store it
+# expect-stdout: 2 1
+struct Node:
+    children: List[*mut Node]
+    marks: Shelf
+
+struct Shelf:
+    count: usize
+
+trait Marker
+
+impl Marker for *mut Node
+
+impl Shelf:
+    fn keep[T < Marker & Copy & 'static](&mut self, x: T) -> void:
+        self.count += 1
+
+pub fn main() -> void $ Console:
+    root := box(Node { children: [], marks: Shelf { count: 0 } })
+    root.children.push(root)
+    root.children.push(root)
+    root.marks.keep(root)
+    println("${root.children.len()} ${root.marks.count}")
+    root.children.clear()

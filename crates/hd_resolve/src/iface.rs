@@ -4195,6 +4195,35 @@ pub fn trait_implies_copy<'a>(
     false
 }
 
+/// Whether trait `def` or a supertrait of it declares a method: what a
+/// type parameter bounded by it can be called through. One visit per
+/// trait of the supertrait closure.
+pub fn trait_declares_methods<'a>(
+    pool: hd_types::Types<'_>,
+    find: &dyn Fn(DefId) -> Option<&'a Item>,
+    def: DefId,
+) -> bool {
+    let mut seen = hd_base::HashSet::default();
+    seen.insert(def);
+    let mut work = vec![def];
+    while let Some(d) = work.pop() {
+        let Some(ItemData::Trait(t)) = find(d).map(|item| &item.data) else {
+            continue;
+        };
+        if !t.methods.is_empty() {
+            return true;
+        }
+        for &s in &t.supers {
+            if let Some((sd, _)) = pool.trait_value(s)
+                && seen.insert(sd)
+            {
+                work.push(sd);
+            }
+        }
+    }
+    false
+}
+
 #[cfg(test)]
 mod tests {
     use super::{
