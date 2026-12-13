@@ -1,0 +1,7 @@
+# test: a mutable element loop keeps an exclusive access even after the binding's last use
+# Spec 06 Element Reference Loops: flow.for.ref.access, flow.for.ref.conflict.
+fn invalid() -> void:
+    let mut scores = [+1, 2, 3]
+    for score in &mut scores:
+        *score += 1
+        scores[2] = 9 # diagnostic: conflicting-access

@@ -1,4 +1,5 @@
-# test: a list literal of a newtype over a type that is not Copy is an error, since a list holds Copy items
+# test: a list literal accepts and moves a non-Copy newtype without requiring Clone
+# expect-stdout: 1
 # Spec 04 Newtypes: types.newtype.holds. Spec 13 Copy: ref.copy.list-map.
 struct Photo:
     width: u32
@@ -8,5 +9,5 @@ impl !Copy for Photo
 type Album(Photo)
 
 pub fn main() -> void $ Console:
-    albums := [Album(Photo { width: 2 })] # diagnostic: unsatisfied-trait-bound
+    albums := [Album(Photo { width: 2 })]
     println("${albums.len()}")

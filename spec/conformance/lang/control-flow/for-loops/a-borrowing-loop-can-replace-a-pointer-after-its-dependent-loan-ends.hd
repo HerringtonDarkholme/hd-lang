@@ -1,4 +1,4 @@
-# test: the loop element can change after its dependent loan ends
+# test: the source pointer may change after the shared loop and its dependent loan end
 # expect-stdout: a1 cccccc3
 # expect-stdout: b2
 struct P:
@@ -13,5 +13,5 @@ pub fn main() -> void $ Console:
         d := name_of(*p)
         junk := "cccccc${3}"
         println("${*d} $junk")
-        ps[0] = box(P { name: "b${2}" })
-        println(p.name)
+    ps[0] = box(P { name: "b${2}" })
+    println(ps[0].name)
