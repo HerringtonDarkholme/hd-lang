@@ -7,7 +7,7 @@ pub fn main() -> void:
     let i: usize = 0
     while i < 10000000:
         # subject
-        found := values.get(+1)
+        found := values.get(&+1).copied()
         total += found.unwrap_or(+0)
         i += 1
     if total != 70000000:
