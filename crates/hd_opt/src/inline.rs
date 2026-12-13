@@ -4081,7 +4081,8 @@ mod tests {
                     builder.local(reference, Symbol::NONE, local_flags::PARAM, NodeIdx::NONE);
                 let sub = builder.open_sub(&[param]);
                 let child = builder.open_block();
-                let value = builder.get(param, reference, NodeIdx::NONE);
+                let value =
+                    builder.get(param, hd_tir::ir::ReadMode::Copy, reference, NodeIdx::NONE);
                 builder.emit(Tag::Return, value.0, NONE, Ty::NEVER, NodeIdx::NONE);
                 let child = builder.close_block(child, None, Ty::NEVER, NodeIdx::NONE);
                 let fn_ty = pool.intern_ty(&TyData::Fn {
@@ -4097,7 +4098,7 @@ mod tests {
             let value = if returned {
                 let param =
                     builder.local(reference, Symbol::NONE, local_flags::PARAM, NodeIdx::NONE);
-                builder.get(param, reference, NodeIdx::NONE)
+                builder.get(param, hd_tir::ir::ReadMode::Copy, reference, NodeIdx::NONE)
             } else {
                 builder.const_value(Ty::I32, 7)
             };

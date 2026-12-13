@@ -10,6 +10,7 @@ use hd_diag::{Code, FixSafety};
 use hd_intern::PathKind;
 use hd_resolve::{Item, ItemData, Src, show_ty_rows_in};
 use hd_syntax::{NodeRef, SyntaxKind, TokenKind};
+use hd_tir::ir::ReadMode;
 use hd_tir::ir::{BlockMark, Coercion, IntrinsicOp, LoopMark, NONE, PrimOp, Ref, Tag, local_flags};
 use hd_types::solver::{Answer, TraitRef};
 use hd_types::{Prim, Ty, TyData, VarKind, holds};
@@ -413,7 +414,7 @@ impl Ck<'_, '_> {
                             (Ref(NONE), Ty::VOID)
                         } else {
                             let t = self.b.local_ty(l);
-                            (self.b.get(l, t, n.index()), t)
+                            (self.b.get(l, ReadMode::Use, t, n.index()), t)
                         }
                     }
                     None => (Ref(NONE), Ty::VOID),
@@ -2822,7 +2823,7 @@ impl Ck<'_, '_> {
         // In Some, <= excludes Greater and >= excludes Less. Ordinary
         // variant tests preserve the representation selected by the backend.
         let some = self.b.open_block();
-        let ord = self.b.payload(v, 1, 0, ord_ty, n.index());
+        let ord = self.b.payload(v, (1, 0), ReadMode::Use, ord_ty, n.index());
         let (variant, equal) = match prim {
             PrimOp::Lt => (0, true),
             PrimOp::Le => (2, false),
@@ -2865,13 +2866,8 @@ impl Ck<'_, '_> {
                 root: hd_tir::ir::PlaceRoot::Value(value),
                 proj: vec![hd_tir::ir::Proj::Deref],
             });
-            self.b.emit(
-                Tag::Read,
-                place,
-                hd_tir::ir::ReadMode::Use as u32,
-                ty,
-                n.index(),
-            )
+            self.b
+                .emit(Tag::Read, place, ReadMode::Use as u32, ty, n.index())
         } else {
             value
         };
@@ -4388,7 +4384,7 @@ impl Ck<'_, '_> {
         self.set_local(itl, it, e.index());
         let lp = self.b.open_loop();
         let lb = self.b.open_block();
-        let cur = self.b.get(itl, it_ref, e.index());
+        let cur = self.b.get(itl, ReadMode::Use, it_ref, e.index());
         // The language protocol calls Iterator.next, independently of
         // lexical method imports or unrelated inherent methods with that name
         // (flow.for.iterator.next.trait), as `into_iter` above calls Iterable.into_iter.
@@ -4634,16 +4630,16 @@ impl Ck<'_, '_> {
                 TyData::Prim(P::U8 | P::U16 | P::U32 | P::Usize)
             )
         {
-            let d = self.b.get(end_l, et, at);
+            let d = self.b.get(end_l, ReadMode::Use, et, at);
             return Some(if et_r == us {
                 d
             } else {
                 self.b.prim(conv, &[d], us, at)
             });
         }
-        let c = self.b.get(cur_l, et, at);
+        let c = self.b.get(cur_l, ReadMode::Use, et, at);
         let start = self.b.prim(conv, &[c], wide, at);
-        let d = self.b.get(end_l, et, at);
+        let d = self.b.get(end_l, ReadMode::Use, et, at);
         let end = self.b.prim(conv, &[d], wide, at);
         // An inclusive range's end is one past its bound.
         let end = if exclusive {
@@ -4655,7 +4651,7 @@ impl Ck<'_, '_> {
             let then = self.b.close_block(tb, Some(past), wide, at);
             let eb = self.b.open_block();
             let els = self.b.close_block(eb, Some(end), wide, at);
-            let incv = self.b.get(inc_l, Ty::BOOL, at);
+            let incv = self.b.get(inc_l, ReadMode::Use, Ty::BOOL, at);
             let rec = self.b.refs_record(&[then, els]);
             self.b.emit(Tag::If, incv.0, rec, wide, at)
         };
@@ -4708,11 +4704,11 @@ impl Ck<'_, '_> {
         let cur_l = self.b.local(et, cur_s, ASSIGNED, at);
         let end_l = self.b.local(et, end_s, ASSIGNED, at);
         let inc_l = self.b.local(Ty::BOOL, inc_s, ASSIGNED, at);
-        let start = self.b.field(sr, 0, et, at);
+        let start = self.b.field(sr, 0, ReadMode::Use, et, at);
         self.set_local(cur_l, start, at);
-        let end = self.b.field(sr, 1, et, at);
+        let end = self.b.field(sr, 1, ReadMode::Use, et, at);
         self.set_local(end_l, end, at);
-        let inc = self.b.field(sr, 2, Ty::BOOL, at);
+        let inc = self.b.field(sr, 2, ReadMode::Use, Ty::BOOL, at);
         self.set_local(inc_l, inc, at);
         if let Some(bd) = reserve
             && let Some(count) = self.range_count((sr, cur_l, end_l, inc_l), et, exclusive, at)
@@ -4723,15 +4719,21 @@ impl Ck<'_, '_> {
         let lp = self.b.open_loop();
         let lb = self.b.open_block();
         // The test.
-        let (c, d) = (self.b.get(cur_l, et, at), self.b.get(end_l, et, at));
+        let (c, d) = (
+            self.b.get(cur_l, ReadMode::Use, et, at),
+            self.b.get(end_l, ReadMode::Use, et, at),
+        );
         let below = self.b.prim(lt, &[c, d], Ty::BOOL, at);
         let go = if exclusive {
             below
         } else {
             // One branch per round: the terms are plain comparisons, so
             // neither needs a jump of its own.
-            let incv = self.b.get(inc_l, Ty::BOOL, at);
-            let (c, d) = (self.b.get(cur_l, et, at), self.b.get(end_l, et, at));
+            let incv = self.b.get(inc_l, ReadMode::Use, Ty::BOOL, at);
+            let (c, d) = (
+                self.b.get(cur_l, ReadMode::Use, et, at),
+                self.b.get(end_l, ReadMode::Use, et, at),
+            );
             let at_end = self.b.prim(PrimOp::Eq as u32, &[c, d], Ty::BOOL, at);
             let last = self
                 .b
@@ -4743,19 +4745,19 @@ impl Ck<'_, '_> {
         let tb = self.b.open_block();
         self.loops.push((lp, result));
         self.scopes.push(HashMap::default());
-        let item = self.b.get(cur_l, et, at);
+        let item = self.b.get(cur_l, ReadMode::Use, et, at);
         let mut binds = Vec::new();
         self.declare_pattern(pat, et, &mut binds)?;
         for (_, l) in &binds {
             self.set_local(*l, item, at);
         }
-        let c = self.b.get(cur_l, et, at);
+        let c = self.b.get(cur_l, ReadMode::Use, et, at);
         // At the inclusive end `below` adds nothing and clears `inclusive`,
         // so `0..=255u8` cannot overflow.
         let step = if exclusive {
             self.b.const_value(et, 1)
         } else {
-            let incv = self.b.get(inc_l, Ty::BOOL, at);
+            let incv = self.b.get(inc_l, ReadMode::Use, Ty::BOOL, at);
             let more = self
                 .b
                 .prim(PrimOp::BitAnd as u32, &[incv, below], Ty::BOOL, at);
@@ -5750,7 +5752,7 @@ impl Ck<'_, '_> {
             {
                 let inner = pool.list_items(args)[0];
                 let ok_b = self.b.open_block();
-                let v = self.b.payload(r, 1, 0, inner, n.index());
+                let v = self.b.payload(r, (1, 0), ReadMode::Use, inner, n.index());
                 let ok = self.b.close_block(ok_b, Some(v), inner, n.index());
                 let none_b = self.b.open_block();
                 let empty = self.b_empty_rec();
@@ -5771,10 +5773,10 @@ impl Ck<'_, '_> {
                 let a2 = pool.list_items(a2);
                 let (okt, et, ret_e) = (a1[0], a1[1], a2[1]);
                 let ok_b = self.b.open_block();
-                let v = self.b.payload(r, 0, 0, okt, n.index());
+                let v = self.b.payload(r, (0, 0), ReadMode::Use, okt, n.index());
                 let ok = self.b.close_block(ok_b, Some(v), okt, n.index());
                 let err_b = self.b.open_block();
-                let ev = self.b.payload(r, 1, 0, et, n.index());
+                let ev = self.b.payload(r, (1, 0), ReadMode::Use, et, n.index());
                 let ev = if self.can_unify(et, ret_e) {
                     self.expect_ty(et, ret_e, e, "error", ExpectPosition::General);
                     ev

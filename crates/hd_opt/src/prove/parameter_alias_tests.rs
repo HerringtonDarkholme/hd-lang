@@ -158,14 +158,14 @@ fn loop_body(writer: Option<Writer>, before_loop: bool) -> Body {
     }
     let lp = b.open_loop();
     let block = b.open_block();
-    let at = b.get(index, usize_ty(), AT);
-    let end = b.get(bound, usize_ty(), AT);
+    let at = b.get(index, hd_tir::ir::ReadMode::Copy, usize_ty(), AT);
+    let end = b.get(bound, hd_tir::ir::ReadMode::Copy, usize_ty(), AT);
     let condition = b.prim(PrimOp::Lt as u32, &[at, end], Ty::BOOL, AT);
     test_branch(&mut b, lp.0.raw(), condition);
     if !before_loop && let Some(writer) = writer {
         write(&mut b, writer);
     }
-    let at = b.get(index, usize_ty(), AT);
+    let at = b.get(index, hd_tir::ir::ReadMode::Copy, usize_ty(), AT);
     let len = load(&mut b, xs, 0);
     let outside = b.prim(PrimOp::Ge as u32, &[at, len], Ty::BOOL, AT);
     let panic = b.open_block();
@@ -174,7 +174,7 @@ fn loop_body(writer: Option<Writer>, before_loop: bool) -> Body {
     let arms = b.refs_record(&[panic, Ref(NONE)]);
     b.emit(Tag::If, outside.0, arms, Ty::VOID, AT);
     load(&mut b, xs, 1);
-    let at = b.get(index, usize_ty(), AT);
+    let at = b.get(index, hd_tir::ir::ReadMode::Copy, usize_ty(), AT);
     let step = b.prim(PrimOp::Add as u32, &[at, one], usize_ty(), AT);
     b.set(index, step, AT);
     let block = b.close_block(block, None, Ty::VOID, AT);

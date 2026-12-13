@@ -14,6 +14,7 @@ use hd_diag::{Code, DiagBuf};
 use hd_resolve::{ImplKind, ItemData, Src};
 use hd_syntax::{NodeRef, SyntaxKind, TokenKind};
 use hd_tir::Body;
+use hd_tir::ir::ReadMode;
 use hd_tir::ir::{BodyKind, ChoiceKind, NONE, Place, PlaceRoot, Ref, Tag};
 use hd_types::lookup::OWN_TABLE;
 use hd_types::solver::{Evidence, PlanStep};
@@ -1036,7 +1037,7 @@ impl Ck<'_, '_> {
                 self.err(Code::DuplicateBinding, pat, &msg);
             }
             let t = self.b.local_ty(l);
-            let v = self.b.get(l, t, at.index());
+            let v = self.b.get(l, ReadMode::Use, t, at.index());
             let def = self.cx.names.item(&module, &text);
             self.cx.init.borrow_mut().globals.insert(
                 name,
@@ -1109,7 +1110,7 @@ impl Ck<'_, '_> {
         let (r, t) = match chain {
             Some((inner_pat, inner_rhs)) => {
                 let (def, ty) = self.top_binding(s, inner_pat, None, inner_rhs, false)?;
-                (self.b.read_global(def, ty, rhs.index()), ty)
+                (self.b.read_global(def, ReadMode::Use, ty, rhs.index()), ty)
             }
             None => self.expr(rhs, annot)?,
         };
@@ -1311,7 +1312,7 @@ impl Ck<'_, '_> {
             let (r, t) = self.expr(sp, Some(want))?;
             let r = self.coerce(r, t, want, sp, "argument", ExpectPosition::General);
             for (k, &ty) in (0u32..).zip(&tys) {
-                slots[from + k as usize] = Some(self.b.field(r, k, ty, sp.index()));
+                slots[from + k as usize] = Some(self.b.field(r, k, ReadMode::Use, ty, sp.index()));
             }
         }
         for (pname, e) in &args.named {
@@ -1487,7 +1488,7 @@ impl Ck<'_, '_> {
                 });
                 ck.b.emit(Tag::Ref, word, 0, rt, n.index())
             } else {
-                ck.b.read_global(g, ft, n.index())
+                ck.b.read_global(g, ReadMode::Use, ft, n.index())
             }
         };
         if k + 1 >= globals.len() {
@@ -1510,7 +1511,9 @@ impl Ck<'_, '_> {
         match self.global_read(name, n) {
             GlobalRead::Other => None,
             GlobalRead::Error => Some(self.poison_value(n)),
-            GlobalRead::Binding(def, ty) => Some((self.b.read_global(def, ty, n.index()), ty)),
+            GlobalRead::Binding(def, ty) => {
+                Some((self.b.read_global(def, ReadMode::Use, ty, n.index()), ty))
+            }
         }
     }
 
@@ -1676,7 +1679,7 @@ impl Ck<'_, '_> {
             return (Ref(NONE), Ty::POISON);
         }
         self.fact_read(def);
-        (self.b.read_global(def, ty, n.index()), ty)
+        (self.b.read_global(def, ReadMode::Use, ty, n.index()), ty)
     }
 
     /// Reports a write to `name` when it is another module's public

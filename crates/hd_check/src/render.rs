@@ -7,6 +7,7 @@ use std::fmt::Write as _;
 
 use hd_resolve::{Names, show_ty_full};
 use hd_tir::Body;
+use hd_tir::ir::ReadMode;
 use hd_tir::ir::{Callee, Coercion, NONE, Op, Ref, Tag, slots};
 use hd_types::{Ty, TyList};
 
@@ -312,7 +313,7 @@ pub fn render(names: &Names<'_>, b: &Body, fields: &FieldNames<'_>) -> String {
                     (!mode.is_empty()).then(|| mode.join(" "))
                 }
                 Tag::Read => hd_tir::ir::ReadMode::from_u32(w)
-                    .filter(|m| *m != hd_tir::ir::ReadMode::Use)
+                    .filter(|m| *m != ReadMode::Use)
                     .map(|m| format!("{m:?}").to_lowercase()),
                 _ => None,
             };

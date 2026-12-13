@@ -93,7 +93,7 @@ mod tests {
         let mut args = Vec::new();
         for ty in [Ty::STRING, Ty(43), Ty::I32] {
             let local = b.local(ty, Symbol::from_raw(0), local_flags::PARAM, NodeIdx::NONE);
-            args.push(b.get(local, ty, NodeIdx::NONE));
+            args.push(b.get(local, crate::ir::ReadMode::Copy, ty, NodeIdx::NONE));
         }
         for def in [7, 8] {
             b.call(

@@ -398,7 +398,7 @@ mod tests {
             targs: pool.list(&[t]),
         };
         for _ in 0..n {
-            let get = b.get(x, t, at);
+            let get = b.get(x, hd_tir::ir::ReadMode::Copy, t, at);
             b.call(&callee, &[get], Providers::None, t, at);
         }
         let root = b.close_block(blk, None, Ty::VOID, at);

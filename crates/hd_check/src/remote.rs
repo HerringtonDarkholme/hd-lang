@@ -7,6 +7,7 @@ use hd_base::{DefId, StageResult};
 use hd_diag::Code;
 use hd_resolve::{FnSig, ItemData, KnownItems, Lookup};
 use hd_syntax::NodeRef;
+use hd_tir::ir::ReadMode;
 use hd_tir::ir::{Ref, Tag};
 use hd_types::solver::TraitRef;
 use hd_types::{Ty, TyData, TyList, Types};
@@ -213,7 +214,7 @@ impl Ck<'_, '_> {
         let at = n.index();
         let arm = |ck: &mut Self, case: u32, payload: Ty| {
             let block = ck.b.open_block();
-            let mut x = ck.b.payload(r, case, 0, payload, at);
+            let mut x = ck.b.payload(r, (case, 0), ReadMode::Use, payload, at);
             if case == 1 {
                 let rec = ck.b.refs_record(&[x]);
                 x = ck.b.emit(Tag::NewVariant, 0, rec, union, at);

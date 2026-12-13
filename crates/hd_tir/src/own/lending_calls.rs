@@ -155,7 +155,7 @@ mod tests {
                 b.set(local, changed, n);
             }
             if control == 7 {
-                b.get(local, Ty::STRING, n);
+                b.get(local, crate::ir::ReadMode::Copy, Ty::STRING, n);
             }
             if control == 6 {
                 call(&mut b, 8, &[], Ty::VOID);

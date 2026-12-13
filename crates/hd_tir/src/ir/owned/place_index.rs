@@ -225,7 +225,7 @@ mod reference_source_tests {
             for _ in 0..depth {
                 let alias = builder.local(Ty::I32, Symbol::NONE, 0, at);
                 builder.set(alias, value, at);
-                value = builder.get(alias, Ty::I32, at);
+                value = builder.get(alias, crate::ir::ReadMode::Copy, Ty::I32, at);
             }
             targets.push(value.0);
         }

@@ -1243,13 +1243,13 @@ mod tests {
             let sub = b.open_sub(&[]);
             let inner = b.open_block();
             b.capture(sub, x);
-            let value = b.get(x, Ty::I32, n);
+            let value = b.get(x, crate::ir::ReadMode::Copy, Ty::I32, n);
             let root = b.close_block(inner, Some(value), Ty::I32, n);
             let mut value = b.close_sub(sub, root, fn_ty, n);
             for _ in 0..aliases {
                 let local = b.local(fn_ty, Symbol::from_raw(0), 0, n);
                 b.set(local, value, n);
-                value = b.get(local, fn_ty, n);
+                value = b.get(local, crate::ir::ReadMode::Copy, fn_ty, n);
             }
             let args = b.call_args_record(&[], crate::ir::Providers::None);
             b.emit(Tag::CallValue, value.0, args, Ty::I32, n);
@@ -1372,7 +1372,7 @@ mod tests {
                 b.emit(Tag::CallValue, callee.0, args, Ty::I32, n);
             }
             if whole {
-                b.get(r, record, n);
+                b.get(r, crate::ir::ReadMode::Copy, record, n);
             }
         }
         let root = b.close_block(block, None, Ty::VOID, n);

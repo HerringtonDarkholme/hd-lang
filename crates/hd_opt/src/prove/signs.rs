@@ -887,18 +887,18 @@ mod tests {
         let seven = b.const_value(Ty::I32, 7);
         for _ in 0..n {
             let x = b.local(Ty::I32, Symbol::NONE, local_flags::ASSIGNED, AT);
-            let read = b.get(prev, Ty::I32, AT);
+            let read = b.get(prev, hd_tir::ir::ReadMode::Copy, Ty::I32, AT);
             let rem = b.prim(PrimOp::Rem as u32, &[read, seven], Ty::I32, AT);
             b.set(x, rem, AT);
-            let again = b.get(x, Ty::I32, AT);
+            let again = b.get(x, hd_tir::ir::ReadMode::Copy, Ty::I32, AT);
             let rem = b.prim(PrimOp::Rem as u32, &[again, seven], Ty::I32, AT);
             b.set(x, rem, AT);
             prev = x;
         }
         let three = b.const_value(Ty::I32, 3);
-        let last = b.get(prev, Ty::I32, AT);
+        let last = b.get(prev, hd_tir::ir::ReadMode::Copy, Ty::I32, AT);
         let proven = b.prim(PrimOp::Rem as u32, &[last, three], Ty::I32, AT);
-        let param = b.get(p, Ty::I32, AT);
+        let param = b.get(p, hd_tir::ir::ReadMode::Copy, Ty::I32, AT);
         let kept = b.prim(PrimOp::Rem as u32, &[param, three], Ty::I32, AT);
         let root = b.close_block(root, None, Ty::VOID, AT);
         let mut body = b

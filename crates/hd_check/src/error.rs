@@ -29,6 +29,7 @@ use hd_resolve::error_type::{ErrorShape, Generated, Message, interpolated, label
 use hd_resolve::{Field, FnSig, ItemData};
 use hd_syntax::NodeRef;
 use hd_tir::Body;
+use hd_tir::ir::ReadMode;
 use hd_tir::ir::{BodyKind, NONE, Ref, Tag, local_flags};
 use hd_types::solver::TraitRef;
 use hd_types::{ParamRef, RowId, Ty, TyData, TyList};
@@ -185,7 +186,7 @@ impl Target<'_, '_> {
                 })?
             }
             Generated::From { variant, .. } => {
-                let v = ck.b.get(p, pty, at.index());
+                let v = ck.b.get(p, ReadMode::Use, pty, at.index());
                 let rec = ck.b.refs_record(&[v]);
                 if self.shape.is_enum {
                     let index = u32::try_from(variant).unwrap_or(u32::MAX);
@@ -228,7 +229,7 @@ impl Target<'_, '_> {
         let other = ck.b.close_block(eb, Some(e), ret, at);
         // The value the receiver is, or refers to for `&self`, read whole
         // for its tag.
-        let r = ck.b.get(p.0, p.1, at);
+        let r = ck.b.get(p.0, ReadMode::Use, p.1, at);
         let v = ck.emit_deref(r, p.1, at).0;
         let index = u32::try_from(k).unwrap_or(u32::MAX);
         let rec = ck.b.refs_record(&[Ref(index), then, other]);
@@ -279,7 +280,7 @@ impl Target<'_, '_> {
     fn read(&self, ck: &mut Ck<'_, '_>, p: (LocalId, Ty), vi: usize, j: usize, t: Ty) -> Ref {
         let at = self.shape.variants[vi].members[j].node.index();
         let word = self.member_place(ck, p, vi, j);
-        ck.b.emit(Tag::Read, word, hd_tir::ir::ReadMode::Use as u32, t, at)
+        ck.b.emit(Tag::Read, word, ReadMode::Use as u32, t, at)
     }
 
     /// A shared reference to member `j` of variant `vi`, of type `t`.
@@ -345,7 +346,7 @@ impl Target<'_, '_> {
                             continue;
                         }
                         let g = crate::init::shared_global(names, vdef, &name);
-                        let r = ck.b.read_global(g, f.ty, msg.index());
+                        let r = ck.b.read_global(g, ReadMode::Use, f.ty, msg.index());
                         let l = ck.b.local(f.ty, f.name, local_flags::ASSIGNED, msg.index());
                         ck.set_local(l, r, msg.index());
                         scope.insert(f.name, l);

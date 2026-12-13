@@ -238,14 +238,14 @@ mod tests {
             let other = call(&mut b, LOUD);
             b.set(first, other, N);
         }
-        let copied = b.get(first, Ty::I32, N);
+        let copied = b.get(first, hd_tir::ir::ReadMode::Copy, Ty::I32, N);
         let copied = if how == Use::SharedCoercion {
             b.coerce(Coercion::Identity, NONE, copied, Ty::I32, N)
         } else {
             copied
         };
         b.set(second, copied, N);
-        let read = b.get(second, Ty::I32, N);
+        let read = b.get(second, hd_tir::ir::ReadMode::Copy, Ty::I32, N);
         let begin = b.emit(Tag::LoanBegin, read.0, 0, Ty::VOID, N);
         b.emit(Tag::LoanClose, begin.0, hd_tir::ir::NONE, Ty::VOID, N);
         let value = if how == Use::Returned {

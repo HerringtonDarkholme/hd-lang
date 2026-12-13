@@ -1253,14 +1253,14 @@ mod tests {
         for _ in 0..depth {
             let lp = b.open_loop();
             let block = b.open_block();
-            let test = b.get(condition, Ty::BOOL, n);
+            let test = b.get(condition, crate::ir::ReadMode::Copy, Ty::BOOL, n);
             let exit = b.open_block();
             b.emit(Tag::Break, lp.0.raw(), NONE, Ty::NEVER, n);
             let exit = b.close_block(exit, None, Ty::NEVER, n);
             let arms = b.refs_record(&[exit]);
             b.emit(Tag::If, test.0, arms, Ty::VOID, n);
             for &local in &locals {
-                reads.push(b.get(local, Ty::STRING, n).0);
+                reads.push(b.get(local, crate::ir::ReadMode::Copy, Ty::STRING, n).0);
             }
             loops.push((lp, block));
         }
@@ -1270,7 +1270,7 @@ mod tests {
         }
         let last: Vec<_> = locals
             .iter()
-            .map(|&local| b.get(local, Ty::STRING, n).0)
+            .map(|&local| b.get(local, crate::ir::ReadMode::Copy, Ty::STRING, n).0)
             .collect();
         let root = b.close_block(root, None, Ty::VOID, n);
         let mut b = b.finish(root, &[]).expect("valid loop body");

@@ -53,7 +53,7 @@ impl Ck<'_, '_> {
         let names = caps.iter().map(|&l| self.b.body().local_name[l.idx()]);
         self.lifted_captures.insert(p, names.collect());
         let reads: Vec<Ref> = (caps.iter().zip(&tys))
-            .map(|(&l, &t)| self.b.get(l, t, syn))
+            .map(|(&l, &t)| self.b.get(l, ReadMode::Use, t, syn))
             .collect();
         let rec = self.b.refs_record(&reads);
         let tuple = self.b.emit(Tag::NewTuple, NONE, rec, tuple_ty, syn);
@@ -91,7 +91,7 @@ impl Ck<'_, '_> {
         self.b.rename_captures(m, from, &to);
         for (l, own) in to {
             let t = self.b.local_ty(l);
-            let v = self.b.get(l, t, syn);
+            let v = self.b.get(l, ReadMode::Use, t, syn);
             // Not `own`: an address taken of it would make it a cell.
             let held = self.b.local(t, self.b.body().local_name[l.idx()], 0, syn);
             self.b.set(held, v, syn);
@@ -107,7 +107,7 @@ impl Ck<'_, '_> {
                 targs: pool.list(&[t]),
             };
             self.b.call(&callee, &[r], Providers::None, Ty::VOID, syn);
-            let v = self.b.get(held, t, syn);
+            let v = self.b.get(held, ReadMode::Use, t, syn);
             self.b.set(own, v, syn);
         }
     }
@@ -134,7 +134,7 @@ impl Ck<'_, '_> {
         // code's full instance key, after its enclosing arguments are known.
         let u64_ = Ty::prim(Prim::U64);
         let unresolved = self.b.const_value(u64_, 0);
-        let f = self.b.get(code, kfn_ty, syn);
+        let f = self.b.get(code, ReadMode::Use, kfn_ty, syn);
         let number = self.remote_call("crossing_number", &[kfn_ty], &[unresolved, f], u64_, syn);
         let num = self.wire_local(u64_, "$number", local_flags::CAPTURED, syn);
         self.b.set(num, number, syn);
@@ -156,19 +156,22 @@ impl Ck<'_, '_> {
             self.b.capture(m, l);
         }
         let tuple = self.b.local_ty(w.held);
-        let flag = self.b.get(args[0], Ty::BOOL, syn);
+        let flag = self.b.get(args[0], ReadMode::Use, Ty::BOOL, syn);
         let sent = self.b.open_block();
-        let frame = [self.b.get(num, u64_, syn), self.b.get(w.held, tuple, syn)];
+        let frame = [
+            self.b.get(num, ReadMode::Use, u64_, syn),
+            self.b.get(w.held, ReadMode::Use, tuple, syn),
+        ];
         let bytes = pool.applied(self.cx.names.known.list, Ty::prim(Prim::U8));
         let frame = self.remote_call("crossing_frame", &[tuple], &frame, bytes, syn);
         let rec = self.b.refs_record(&[frame]);
         let err = self.b.emit(Tag::NewVariant, 1, rec, r, syn);
         let sent = self.b.close_block(sent, Some(err), r, syn);
         let here = self.b.open_block();
-        let callee = self.b.get(code, kfn_ty, syn);
-        let mut inputs = vec![self.b.get(w.held, tuple, syn)];
+        let callee = self.b.get(code, ReadMode::Use, kfn_ty, syn);
+        let mut inputs = vec![self.b.get(w.held, ReadMode::Use, tuple, syn)];
         for &l in &args[1..] {
-            inputs.push(self.b.get(l, self.b.local_ty(l), syn));
+            inputs.push(self.b.get(l, ReadMode::Use, self.b.local_ty(l), syn));
         }
         let rec = self.b.call_args_record(&inputs, Providers::None);
         // A literal that suspends is called cold; the callee awaits it.
@@ -251,7 +254,7 @@ impl Ck<'_, '_> {
             .collect();
         let rec = self.b.call_args_record(&args, Providers::None);
         let ran = self.b.emit(Tag::CallValue, f.0, rec, result, syn);
-        self.b.payload(ran, 0, 0, ty, syn)
+        self.b.payload(ran, (0, 0), ReadMode::Use, ty, syn)
     }
 
     /// At the body's end: each `Wire` crossing parameter holds its

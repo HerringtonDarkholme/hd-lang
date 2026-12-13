@@ -1171,7 +1171,7 @@ mod tests {
         let blk = b.open_block();
         let x = b.local(point, syms.intern("p"), local_flags::PARAM, n);
         let one = b.const_value(Ty::I32, 1);
-        let get = b.get(x, point, n);
+        let get = b.get(x, crate::ir::ReadMode::Use, point, n);
         let call = b.call(
             &Callee::Item {
                 def: g,
@@ -1320,7 +1320,7 @@ mod tests {
         let n = NodeIdx::from_raw(0);
         let blk = b.open_block();
         let x = b.local(Ty::I32, syms.intern("x"), local_flags::PARAM, n);
-        let get = b.get(x, Ty::I32, n);
+        let get = b.get(x, crate::ir::ReadMode::Use, Ty::I32, n);
         b.emit(Tag::Return, get.0, crate::ir::NONE, Ty::NEVER, n);
         let root = b.close_block(blk, None, Ty::NEVER, n);
         let mut body = b.finish(root, &[]).expect("verifies");
@@ -1395,10 +1395,10 @@ mod tests {
             local_flags::PARAM,
             node,
         );
-        let argument = builder.get(parameter, reference, node);
+        let argument = builder.get(parameter, crate::ir::ReadMode::Use, reference, node);
         let first = builder.local(reference, syms.intern("first"), 0, node);
         builder.set(first, argument, node);
-        let nested_argument = builder.get(first, reference, node);
+        let nested_argument = builder.get(first, crate::ir::ReadMode::Use, reference, node);
         let nested = builder.local(reference, syms.intern("nested"), 0, node);
         builder.set(nested, nested_argument, node);
         let root = builder.close_block(block, None, Ty::VOID, node);
@@ -1470,7 +1470,12 @@ mod tests {
             local_flags::PARAM,
             n,
         );
-        let get = b.get(x, Ty::prim(hd_types::Prim::I64), n);
+        let get = b.get(
+            x,
+            crate::ir::ReadMode::Use,
+            Ty::prim(hd_types::Prim::I64),
+            n,
+        );
         let wide = b.const_value(Ty::prim(hd_types::Prim::I64), u64::MAX - 1);
         let sum = b.prim(
             crate::ir::PrimOp::Add as u32,
@@ -1543,7 +1548,7 @@ mod tests {
             let n = NodeIdx::from_raw(0);
             let blk = b.open_block();
             let x = b.local(Ty::I32, syms.intern("x"), local_flags::PARAM, n);
-            let get = b.get(x, Ty::I32, n);
+            let get = b.get(x, crate::ir::ReadMode::Use, Ty::I32, n);
             let call = b.call(
                 &Callee::Item {
                     def: g,

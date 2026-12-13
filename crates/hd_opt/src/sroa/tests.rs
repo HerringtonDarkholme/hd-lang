@@ -41,7 +41,7 @@ fn writers(pool: &InternPool, k: usize) -> Body {
         let one = b.const_value(Ty::I32, 1);
         let new = b.prim(hd_tir::ir::PrimOp::Add as u32, &[old, one], Ty::I32, N);
         b.emit(Tag::Store, through, new.0, Ty::VOID, N);
-        let value = b.get(x, Ty::I32, N);
+        let value = b.get(x, hd_tir::ir::ReadMode::Copy, Ty::I32, N);
         sum = Some(match sum {
             None => value,
             Some(s) => b.prim(hd_tir::ir::PrimOp::Add as u32, &[s, value], Ty::I32, N),

@@ -12,6 +12,7 @@ use hd_diag::DiagBuf;
 use hd_intern::PathKind;
 use hd_resolve::{ImplKind, Item, ItemData};
 use hd_syntax::NodeRef;
+use hd_tir::ir::ReadMode;
 use hd_tir::ir::{BlockMark, NONE, Ref, Tag};
 use hd_types::AdtId;
 use hd_types::{ParamRef, Ty, TyData};
@@ -259,8 +260,13 @@ impl Conversion {
                                 let block = ck.b.open_block();
                                 let element = ck.resolved(element);
                                 let other = other.map(|t| ck.resolved(t));
-                                let value =
-                                    ck.b.payload(input, u32::from(other.is_none()), 0, element, at);
+                                let value = ck.b.payload(
+                                    input,
+                                    (u32::from(other.is_none()), 0),
+                                    ReadMode::Use,
+                                    element,
+                                    at,
+                                );
                                 stack.push(ConvertWork::Variant(block, input, t, other));
                                 stack.push(ConvertWork::Enter(value, layers));
                                 value
@@ -276,7 +282,7 @@ impl Conversion {
                     let then = ck.b.close_block(block, Some(made), ty, at);
                     let block = ck.b.open_block();
                     let rec = if let Some(t) = other {
-                        let value = ck.b.payload(input, 1 - tag, 0, t, at);
+                        let value = ck.b.payload(input, (1 - tag, 0), ReadMode::Use, t, at);
                         ck.b.refs_record(&[value])
                     } else {
                         ck.b.refs_record(&[])
@@ -314,7 +320,7 @@ impl Conversion {
                         ExpectPosition::General,
                     )
                 } else {
-                    ck.b.field(r, 0, to, at)
+                    ck.b.field(r, 0, ReadMode::Use, to, at)
                 }
             }
             ConversionLeaf::Wrap(from, to) => {

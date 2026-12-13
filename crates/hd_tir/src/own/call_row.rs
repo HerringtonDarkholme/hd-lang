@@ -238,7 +238,7 @@ mod tests {
             b.const_value(ty, 0)
         } else {
             let l = b.local(ty, Symbol::from_raw(0), local_flags::PARAM, NodeIdx::NONE);
-            b.get(l, ty, NodeIdx::NONE)
+            b.get(l, crate::ir::ReadMode::Copy, ty, NodeIdx::NONE)
         };
         let args = b.call_args_record(&[], crate::ir::Providers::None);
         b.emit(Tag::CallValue, callee.0, args, Ty::I32, NodeIdx::NONE);

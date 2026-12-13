@@ -1260,7 +1260,7 @@ mod tests {
         let body = b.open_block();
         let yes = b.const_value(Ty::BOOL, 1);
         let then = b.open_block();
-        let v = b.get(x, T, N);
+        let v = b.get(x, crate::ir::ReadMode::Copy, T, N);
         let ret = b.emit(Tag::Return, v.0, crate::ir::NONE, Ty::NEVER, N);
         let then = b.close_block(then, Some(ret), Ty::NEVER, N);
         let other = b.open_block();
@@ -1369,7 +1369,7 @@ mod tests {
         let mut b = TirBuilder::new(DefId::from_raw(5), BodyKind::Fn);
         let blk = b.open_block();
         let x = b.local(Ty::STRING, Symbol::from_raw(0), local_flags::PARAM, N);
-        let v = b.get(x, Ty::STRING, N);
+        let v = b.get(x, crate::ir::ReadMode::Copy, Ty::STRING, N);
         let r = b.call(&item(3), &[v], Providers::None, Ty::STRING, N);
         let root = b.close_block(blk, Some(r), Ty::STRING, N);
         b.finish(root, &[]).expect("middle verifies")
@@ -1629,7 +1629,12 @@ mod tests {
             for k in 0..entries {
                 last = Some(default.local(Ty::STRING, Symbol::from_raw(k), local_flags::PARAM, N));
             }
-            let tail = default.get(last.expect("at least four parameters"), Ty::STRING, N);
+            let tail = default.get(
+                last.expect("at least four parameters"),
+                crate::ir::ReadMode::Copy,
+                Ty::STRING,
+                N,
+            );
             let root = default.close_block(block, Some(tail), Ty::STRING, N);
             let copy = default.finish(root, &[]).expect("default verifies");
             assert!(copyable(&copy));
@@ -1686,17 +1691,17 @@ mod tests {
             proj: vec![Proj::Deref],
         });
         for _ in 0..rows {
-            let value = b.get(v, Ty::I32, N);
+            let value = b.get(v, crate::ir::ReadMode::Copy, Ty::I32, N);
             b.emit(Tag::Store, through, value.0, Ty::VOID, N);
         }
         match whole {
             Whole::No => {}
             Whole::Passed => {
-                let it = b.get(r, reference, N);
+                let it = b.get(r, crate::ir::ReadMode::Copy, reference, N);
                 b.call(&item(9), &[it], Providers::None, Ty::VOID, N);
             }
             Whole::Unused => {
-                b.get(r, reference, N);
+                b.get(r, crate::ir::ReadMode::Copy, reference, N);
             }
         }
         let root = b.close_block(block, None, Ty::VOID, N);
@@ -1727,7 +1732,7 @@ mod tests {
                     local_flags::PARAM | flags,
                     N,
                 );
-                b.get(p, reference, N)
+                b.get(p, crate::ir::ReadMode::Copy, reference, N)
             }
             Arg::Local(flags, proj, site) => {
                 let x = b.local(Ty::I32, Symbol::from_raw(2), flags, N);
@@ -1747,7 +1752,7 @@ mod tests {
             Arg::Through(outer, flags, rest) => {
                 let p = b.local(outer, Symbol::from_raw(2), local_flags::PARAM | flags, N);
                 // `%0`, the reference the place goes through.
-                b.get(p, outer, N);
+                b.get(p, crate::ir::ReadMode::Copy, outer, N);
                 let mut proj = vec![Proj::Deref];
                 proj.extend(rest);
                 let place = b.place(&Place {

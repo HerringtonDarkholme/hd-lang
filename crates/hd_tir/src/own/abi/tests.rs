@@ -30,7 +30,7 @@ fn body() -> Body {
     let syn = NodeIdx::from_raw(1);
     let block = b.open_block();
     let param = b.local(Ty::STRING, Symbol::from_raw(0), local_flags::PARAM, syn);
-    let value = b.get(param, Ty::STRING, syn);
+    let value = b.get(param, crate::ir::ReadMode::Copy, Ty::STRING, syn);
     b.call(
         &Callee::Item {
             def: DefId::from_raw(7),

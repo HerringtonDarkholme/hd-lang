@@ -16,6 +16,7 @@ use hd_base::{DefId, NotImplemented, Stage, StageResult};
 use hd_diag::{Code, Severity};
 use hd_resolve::{FnSig, HeadKind, ItemData};
 use hd_syntax::{NodeRef, SyntaxKind};
+use hd_tir::ir::ReadMode;
 use hd_tir::ir::{Callee, ChoiceKind, NONE, Providers, Ref, Tag, local_flags};
 use hd_types::AdtId;
 use hd_types::solver::TraitRef;
@@ -979,7 +980,7 @@ impl Ck<'_, '_> {
         let refs: Vec<Ref> = locals
             .iter()
             .zip(&ptys)
-            .map(|(l, t)| self.b.get(*l, *t, syn))
+            .map(|(l, t)| self.b.get(*l, ReadMode::Use, *t, syn))
             .collect();
         // A new object `box` makes belongs to this closure's body.
         self.scopes.push(hd_base::HashMap::default());
@@ -1093,13 +1094,16 @@ impl Ck<'_, '_> {
             self.add_flags(local, local_flags::READ | local_flags::CAPTURED);
         }
         let blk = self.b.open_block();
-        let recv = self
-            .b
-            .get(captured.unwrap_or_else(|| locals[0]), receiver, syn);
+        let recv = self.b.get(
+            captured.unwrap_or_else(|| locals[0]),
+            ReadMode::Use,
+            receiver,
+            syn,
+        );
         let (payload, _) = self.emit_deref(recv, receiver, syn);
         let mut refs = vec![payload];
         for (local, ty) in locals.iter().zip(&ptys).skip(usize::from(bound.is_none())) {
-            refs.push(self.b.get(*local, *ty, syn));
+            refs.push(self.b.get(*local, ReadMode::Use, *ty, syn));
         }
         let (_, args, choice) = m.owner.trait_parts()?;
         let mut all = args.to_vec();
@@ -1209,9 +1213,9 @@ impl Ck<'_, '_> {
         self.b.capture(mark, rl);
         self.add_flags(rl, local_flags::READ | local_flags::CAPTURED);
         let blk = self.b.open_block();
-        let mut refs = vec![self.b.get(rl, rt, syn)];
+        let mut refs = vec![self.b.get(rl, ReadMode::Use, rt, syn)];
         for (l, t) in locals.iter().zip(&ptys) {
-            refs.push(self.b.get(*l, *t, syn));
+            refs.push(self.b.get(*l, ReadMode::Use, *t, syn));
         }
         let r = match self.lowered_call(&callee, &refs, result, false, n) {
             Some((r, _)) => r,

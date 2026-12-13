@@ -89,7 +89,7 @@ mod tests {
             local_flags::PARAM,
             NodeIdx::NONE,
         );
-        let left = b.get(local, Ty::STRING, NodeIdx::NONE);
+        let left = b.get(local, crate::ir::ReadMode::Copy, Ty::STRING, NodeIdx::NONE);
         let suffix = b.const_str("suffix");
         if extra {
             b.call(

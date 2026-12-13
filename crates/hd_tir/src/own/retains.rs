@@ -904,7 +904,7 @@ mod tests {
             let node = NodeIdx::from_raw(1);
             let block = builder.open_block();
             let param = builder.local(Ty::STRING, hd_base::Symbol::NONE, local_flags::PARAM, node);
-            let value = builder.get(param, Ty::STRING, node);
+            let value = builder.get(param, crate::ir::ReadMode::Copy, Ty::STRING, node);
             let call = builder.call(
                 &Callee::Item {
                     def: DefId::from_raw(8),
@@ -981,7 +981,7 @@ mod tests {
             let local = builder.local(Ty::STRING, hd_base::Symbol::NONE, 0, node);
             let fresh = builder.call(&sink, &[], Providers::None, Ty::STRING, node);
             builder.set(local, fresh, node);
-            let value = builder.get(local, Ty::STRING, node);
+            let value = builder.get(local, crate::ir::ReadMode::Copy, Ty::STRING, node);
             let call = builder.call(
                 &Callee::Item {
                     def: DefId::from_raw(8),

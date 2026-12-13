@@ -951,7 +951,7 @@ mod tests {
         let mut b = build();
         let root = b.open_block();
         let number = local(&mut b, usize_ty());
-        let x = b.get(number, usize_ty(), AT);
+        let x = b.get(number, hd_tir::ir::ReadMode::Copy, usize_ty(), AT);
         let zero = b.const_value(usize_ty(), 0);
         let one = b.const_value(usize_ty(), 1);
         let mut cases = Vec::new();
@@ -1015,12 +1015,12 @@ mod tests {
         let xs = if conditional {
             let xs = b.local(REF_LIST, Symbol::NONE, 0, AT);
             let flag = local(&mut b, Ty::BOOL);
-            let condition = b.get(flag, Ty::BOOL, AT);
+            let condition = b.get(flag, hd_tir::ir::ReadMode::Copy, Ty::BOOL, AT);
             let mut branches = Vec::new();
             for _ in 0..2 {
                 let source = local(&mut b, REF_LIST);
                 let branch = b.open_block();
-                let source = b.get(source, REF_LIST, AT);
+                let source = b.get(source, hd_tir::ir::ReadMode::Copy, REF_LIST, AT);
                 b.set(xs, source, AT);
                 branches.push(b.close_block(branch, None, Ty::VOID, AT));
             }
@@ -1031,7 +1031,7 @@ mod tests {
             local(&mut b, REF_LIST)
         };
         let converted = if identity {
-            let source = b.get(xs, REF_LIST, AT);
+            let source = b.get(xs, hd_tir::ir::ReadMode::Copy, REF_LIST, AT);
             Some(b.coerce(Coercion::Identity, NONE, source, REF_LIST, AT))
         } else {
             None
@@ -1053,11 +1053,11 @@ mod tests {
             b.set(bound, length, AT);
             let lp = b.open_loop();
             let block = b.open_block();
-            let current = b.get(index, usize_ty(), AT);
-            let end = b.get(bound, usize_ty(), AT);
+            let current = b.get(index, hd_tir::ir::ReadMode::Copy, usize_ty(), AT);
+            let end = b.get(bound, hd_tir::ir::ReadMode::Copy, usize_ty(), AT);
             let condition = b.prim(PrimOp::Lt as u32, &[current, end], Ty::BOOL, AT);
             test_branch(&mut b, lp.0.raw(), condition);
-            let at = b.get(index, usize_ty(), AT);
+            let at = b.get(index, hd_tir::ir::ReadMode::Copy, usize_ty(), AT);
             let len = load(&mut b, 0);
             let out = b.prim(PrimOp::Ge as u32, &[at, len], Ty::BOOL, AT);
             let panic = b.open_block();
@@ -1066,7 +1066,7 @@ mod tests {
             let arms = b.refs_record(&[panic, Ref(NONE)]);
             b.emit(Tag::If, out.0, arms, Ty::VOID, AT);
             load(&mut b, 1);
-            let before = b.get(index, usize_ty(), AT);
+            let before = b.get(index, hd_tir::ir::ReadMode::Copy, usize_ty(), AT);
             let step = b.prim(PrimOp::Add as u32, &[before, one], usize_ty(), AT);
             b.set(index, step, AT);
             let block = b.close_block(block, None, Ty::VOID, AT);
@@ -1128,13 +1128,13 @@ mod tests {
             b.set(index, zero, AT);
             let lp = b.open_loop();
             let block = b.open_block();
-            let current = b.get(index, usize_ty(), AT);
+            let current = b.get(index, hd_tir::ir::ReadMode::Copy, usize_ty(), AT);
             let condition = b.prim(PrimOp::Lt as u32, &[current, one], Ty::BOOL, AT);
             test_branch(&mut b, lp.0.raw(), condition);
             open.push((index, lp, block));
         }
         while let Some((index, lp, block)) = open.pop() {
-            let before = b.get(index, usize_ty(), AT);
+            let before = b.get(index, hd_tir::ir::ReadMode::Copy, usize_ty(), AT);
             let step = b.prim(PrimOp::Add as u32, &[before, one], usize_ty(), AT);
             b.set(index, step, AT);
             let block = b.close_block(block, None, Ty::VOID, AT);
@@ -1175,15 +1175,15 @@ mod tests {
             let bound = b.const_value(usize_ty(), if n < k / 2 { 8 } else { 9 });
             let lp = b.open_loop();
             let block = b.open_block();
-            let current = b.get(index, usize_ty(), AT);
+            let current = b.get(index, hd_tir::ir::ReadMode::Copy, usize_ty(), AT);
             let condition = b.prim(PrimOp::Lt as u32, &[current, bound], Ty::BOOL, AT);
             test_branch(&mut b, lp.0.raw(), condition);
-            let vector = b.get(v, VECTOR, AT);
-            let at = b.get(index, usize_ty(), AT);
+            let vector = b.get(v, hd_tir::ir::ReadMode::Copy, VECTOR, AT);
+            let at = b.get(index, hd_tir::ir::ReadMode::Copy, usize_ty(), AT);
             let args = b.refs_record(&[vector, at]);
             let lane = b.emit(Tag::Vector, VecOp::Lane as u32, args, Ty::I32, AT);
             lanes.push(lane.0);
-            let before = b.get(index, usize_ty(), AT);
+            let before = b.get(index, hd_tir::ir::ReadMode::Copy, usize_ty(), AT);
             let step = b.prim(PrimOp::Add as u32, &[before, one], usize_ty(), AT);
             b.set(index, step, AT);
             let block = b.close_block(block, None, Ty::VOID, AT);
@@ -1225,14 +1225,14 @@ mod tests {
             b.set(index, zero, AT);
             let lp = b.open_loop();
             let block = b.open_block();
-            let current = b.get(index, usize_ty(), AT);
+            let current = b.get(index, hd_tir::ir::ReadMode::Copy, usize_ty(), AT);
             let condition = b.prim(PrimOp::Lt as u32, &[current, bound], Ty::BOOL, AT);
             test_branch(&mut b, lp.0.raw(), condition);
-            let vector = b.get(v, VECTOR, AT);
-            let at = b.get(index, usize_ty(), AT);
+            let vector = b.get(v, hd_tir::ir::ReadMode::Copy, VECTOR, AT);
+            let at = b.get(index, hd_tir::ir::ReadMode::Copy, usize_ty(), AT);
             let args = b.refs_record(&[vector, at]);
             lanes.push(b.emit(Tag::Vector, VecOp::Lane as u32, args, Ty::I32, AT).0);
-            let before = b.get(index, usize_ty(), AT);
+            let before = b.get(index, hd_tir::ir::ReadMode::Copy, usize_ty(), AT);
             let step = b.prim(PrimOp::Add as u32, &[before, one], usize_ty(), AT);
             b.set(index, step, AT);
             let block = b.close_block(block, None, Ty::VOID, AT);
@@ -1270,7 +1270,7 @@ mod tests {
         let root = b.open_block();
         let text = local(&mut b, Ty::STRING);
         let size = b.local(usize_ty(), Symbol::NONE, 0, AT);
-        let whole = b.get(text, Ty::STRING, AT);
+        let whole = b.get(text, hd_tir::ir::ReadMode::Copy, Ty::STRING, AT);
         let length = call(&mut b, 4, &[whole], usize_ty());
         b.set(size, length, AT);
         let zero = b.const_value(usize_ty(), 0);
@@ -1282,27 +1282,35 @@ mod tests {
                 b.local(usize_ty(), Symbol::NONE, 0, AT),
             );
             let offset = b.local(usize_ty(), Symbol::NONE, 0, AT);
-            let value = b.get(k, usize_ty(), AT);
+            let value = b.get(k, hd_tir::ir::ReadMode::Copy, usize_ty(), AT);
             b.set(offset, value, AT);
             b.set(at, zero, AT);
             let bound = b.const_value(usize_ty(), if m < n / 2 { 32 } else { 60 });
-            let read = b.get(k, usize_ty(), AT);
+            let read = b.get(k, hd_tir::ir::ReadMode::Copy, usize_ty(), AT);
             let condition = b.prim(PrimOp::Lt as u32, &[read, bound], Ty::BOOL, AT);
             let arm = b.open_block();
             let lp = b.open_loop();
             let block = b.open_block();
-            let (whole, current) = (b.get(size, usize_ty(), AT), b.get(at, usize_ty(), AT));
+            let (whole, current) = (
+                b.get(size, hd_tir::ir::ReadMode::Copy, usize_ty(), AT),
+                b.get(at, hd_tir::ir::ReadMode::Copy, usize_ty(), AT),
+            );
             let left = b.prim(PrimOp::Sub as u32, &[whole, current], usize_ty(), AT);
             let fits = b.prim(PrimOp::Ge as u32, &[left, wide], Ty::BOOL, AT);
             test_branch(&mut b, lp.0.raw(), fits);
-            let string = b.get(text, Ty::STRING, AT);
-            let base = b.get(at, usize_ty(), AT);
-            let by = b.get(if m == 0 { offset } else { k }, usize_ty(), AT);
+            let string = b.get(text, hd_tir::ir::ReadMode::Copy, Ty::STRING, AT);
+            let base = b.get(at, hd_tir::ir::ReadMode::Copy, usize_ty(), AT);
+            let by = b.get(
+                if m == 0 { offset } else { k },
+                hd_tir::ir::ReadMode::Copy,
+                usize_ty(),
+                AT,
+            );
             let index = b.prim(PrimOp::Add as u32, &[base, by], usize_ty(), AT);
             let args = b.refs_record(&[string, index]);
             let load = b.emit(Tag::Vector, VecOp::LoadStr as u32, args, VECTOR, AT);
             loads.push(load.0);
-            let before = b.get(at, usize_ty(), AT);
+            let before = b.get(at, hd_tir::ir::ReadMode::Copy, usize_ty(), AT);
             let next = b.prim(PrimOp::Add as u32, &[before, step], usize_ty(), AT);
             b.set(at, next, AT);
             let block = b.close_block(block, None, Ty::VOID, AT);
@@ -1344,7 +1352,7 @@ mod tests {
         let mut from = xs;
         for _ in 0..n {
             let copy = b.local(REF_LIST, Symbol::NONE, 0, AT);
-            let value = b.get(from, REF_LIST, AT);
+            let value = b.get(from, hd_tir::ir::ReadMode::Copy, REF_LIST, AT);
             b.set(copy, value, AT);
             copies.push(copy);
             from = copy;
@@ -1365,14 +1373,14 @@ mod tests {
         b.set(bound, length, AT);
         let lp = b.open_loop();
         let block = b.open_block();
-        let current = b.get(index, usize_ty(), AT);
-        let end = b.get(bound, usize_ty(), AT);
+        let current = b.get(index, hd_tir::ir::ReadMode::Copy, usize_ty(), AT);
+        let end = b.get(bound, hd_tir::ir::ReadMode::Copy, usize_ty(), AT);
         let condition = b.prim(PrimOp::Lt as u32, &[current, end], Ty::BOOL, AT);
         test_branch(&mut b, lp.0.raw(), condition);
         for &copy in &copies {
             load(&mut b, copy, 1);
         }
-        let before = b.get(index, usize_ty(), AT);
+        let before = b.get(index, hd_tir::ir::ReadMode::Copy, usize_ty(), AT);
         let step = b.prim(PrimOp::Add as u32, &[before, one], usize_ty(), AT);
         b.set(index, step, AT);
         let block = b.close_block(block, None, Ty::VOID, AT);

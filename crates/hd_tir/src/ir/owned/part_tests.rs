@@ -82,7 +82,7 @@ fn body((then_takes, else_takes): (bool, bool)) -> Result<Body, String> {
     let e = b.local(PAIR, Symbol::from_raw(1), local_flags::ASSIGNED, N);
     let made = call(&mut b, 10, &[], PAIR);
     b.set(e, made, N);
-    let cond = b.get(c, Ty::BOOL, N);
+    let cond = b.get(c, crate::ir::ReadMode::Copy, Ty::BOOL, N);
     let mut arm = |b: &mut TirBuilder, takes: bool| {
         let blk = b.open_block();
         if takes {
@@ -161,7 +161,7 @@ fn nested(both: bool) -> Result<Body, String> {
     let e = b.local(NEST, Symbol::from_raw(1), local_flags::ASSIGNED, N);
     let made = call(&mut b, 10, &[], NEST);
     b.set(e, made, N);
-    let cond = b.get(c, Ty::BOOL, N);
+    let cond = b.get(c, crate::ir::ReadMode::Copy, Ty::BOOL, N);
     let blk = b.open_block();
     let _ = drop_at(&mut b, e, &[0]);
     let then = b.close_block(blk, None, Ty::VOID, N);
@@ -208,7 +208,12 @@ fn flagged(path: &[u32], flag: bool) -> Result<Body, String> {
         proj: path.iter().map(|&k| Proj::Field(k)).collect(),
     });
     b.emit(Tag::FlagSet, at, f.raw(), Ty::VOID, N);
-    let cond = b.get(if flag { f } else { c }, Ty::BOOL, N);
+    let cond = b.get(
+        if flag { f } else { c },
+        crate::ir::ReadMode::Copy,
+        Ty::BOOL,
+        N,
+    );
     let blk = b.open_block();
     let _ = drop_at(&mut b, e, path);
     let then = b.close_block(blk, None, Ty::VOID, N);
@@ -255,7 +260,12 @@ fn flagged_value(flag: bool) -> Result<Body, String> {
         proj: vec![],
     });
     b.emit(Tag::FlagSet, at, f.raw(), Ty::VOID, N);
-    let cond = b.get(if flag { f } else { c }, Ty::BOOL, N);
+    let cond = b.get(
+        if flag { f } else { c },
+        crate::ir::ReadMode::Copy,
+        Ty::BOOL,
+        N,
+    );
     let blk = b.open_block();
     b.emit(Tag::Drop, at, 0, Ty::VOID, N);
     let then = b.close_block(blk, None, Ty::VOID, N);

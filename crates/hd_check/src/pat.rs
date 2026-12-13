@@ -1614,7 +1614,7 @@ impl Ck<'_, '_> {
         let name = self.cx.names.syms.intern("$matched");
         let l = self.b.local(t, name, local_flags::ASSIGNED, at);
         self.set_local(l, v, at);
-        self.b.get(l, t, at)
+        self.b.get(l, ReadMode::Use, t, at)
     }
 
     /// Whether a row binds all of a matched value of type `t` by value,

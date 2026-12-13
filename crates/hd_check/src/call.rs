@@ -1725,7 +1725,7 @@ impl Ck<'_, '_> {
             return None;
         }
         self.expect_ty(inner, to, arg, "conversion", ExpectPosition::General);
-        Some((self.b.field(r, 0, to, n.index()), to))
+        Some((self.b.field(r, 0, ReadMode::Use, to, n.index()), to))
     }
 
     /// A call of the struct, enum or alias `name`, which expands to
@@ -2661,7 +2661,7 @@ impl Ck<'_, '_> {
                 let mut refs = Vec::new();
                 for (k, et) in pool.list_items(args).iter().copied().enumerate() {
                     let idx = u32::try_from(k).unwrap_or(0);
-                    refs.push(self.b.field(r, idx, et, spread.index()));
+                    refs.push(self.b.field(r, idx, ReadMode::Use, et, spread.index()));
                 }
                 Ok(Some(refs))
             }
@@ -3676,7 +3676,7 @@ impl Ck<'_, '_> {
                 }
                 for (k, (&et, &i)) in elems.iter().zip(&free).enumerate() {
                     let idx = u32::try_from(k).unwrap_or(0);
-                    let g = self.b.field(r, idx, et, e.index());
+                    let g = self.b.field(r, idx, ReadMode::Use, et, e.index());
                     if check_storage
                         && !matches!(destination, ArgumentDestination::Newtype(_))
                         && let Some(place) = destination.storage()
@@ -3693,7 +3693,7 @@ impl Ck<'_, '_> {
                 }
                 if let Some(rest) = rest {
                     let idx = u32::try_from(elems.len()).unwrap_or(0);
-                    let g = self.b.field(r, idx, rest, e.index());
+                    let g = self.b.field(r, idx, ReadMode::Use, rest, e.index());
                     let w = self.normalize_deep(tys[nfixed])?;
                     slots[nfixed] =
                         Some(self.coerce(g, rest, w, e, "argument", ExpectPosition::General));
@@ -4222,7 +4222,7 @@ impl Ck<'_, '_> {
         let values: Vec<_> = params
             .iter()
             .zip(inputs)
-            .map(|(&local, &ty)| self.b.get(local, ty, syn))
+            .map(|(&local, &ty)| self.b.get(local, ReadMode::Use, ty, syn))
             .collect();
         let record = self.b.refs_record(&values);
         let joined = self.b.emit(Tag::AwaitAll, NONE, record, result, syn);
@@ -4494,7 +4494,7 @@ impl Ck<'_, '_> {
                 let word = self.b.place(&hd_tir::ir::Place { root, proj: vec![] });
                 let (tag, w, ty) = match rest {
                     [v] if k == "ptr_write" => (Tag::Store, v.0, Ty::VOID),
-                    _ => (Tag::Read, hd_tir::ir::ReadMode::Use as u32, ret),
+                    _ => (Tag::Read, ReadMode::Use as u32, ret),
                 };
                 return (self.b.emit(tag, word, w, ty, n.index()), ty);
             }
@@ -4940,7 +4940,7 @@ impl Ck<'_, '_> {
         let param = self.b.local(payload, sym, local_flags::PARAM, syn);
         let mark = self.b.open_sub(&[param]);
         let blk = self.b.open_block();
-        let value = self.b.get(param, payload, syn);
+        let value = self.b.get(param, ReadMode::Use, payload, syn);
         let rec = self.b.refs_record(&[value]);
         let made = self.b.emit(Tag::NewVariant, index, rec, t, syn);
         let root = self.b.close_block(blk, Some(made), t, syn);
@@ -8105,7 +8105,9 @@ impl Ck<'_, '_> {
         ))
         .unwrap_or(Ty::POISON);
         let some = self.b.open_block();
-        let d = self.b.payload(timeout, 1, 0, duration, n.index());
+        let d = self
+            .b
+            .payload(timeout, (1, 0), ReadMode::Use, duration, n.index());
         let c = Callee::Item {
             def: self.cx.names.known.case_timeout,
             targs: TyList::EMPTY,

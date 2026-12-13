@@ -820,9 +820,9 @@ mod tests {
         let syn = NodeIdx::NONE;
         let p = b.local(Ty::I32, Symbol::from_raw(0), local_flags::PARAM, syn);
         let block = b.open_block();
-        let mut last = b.get(p, Ty::I32, syn);
+        let mut last = b.get(p, hd_tir::ir::ReadMode::Copy, Ty::I32, syn);
         for _ in 0..width {
-            let mut value = b.get(p, Ty::I32, syn);
+            let mut value = b.get(p, hd_tir::ir::ReadMode::Copy, Ty::I32, syn);
             for _ in 0..depth {
                 let values = b.refs_record(&[value, value]);
                 value = b.emit(Tag::NewTuple, NONE, values, Ty::I32, syn);
@@ -931,8 +931,8 @@ mod tests {
         let mut b = TirBuilder::new(DefId::from_raw(1), BodyKind::Fn);
         let p = b.local(node, Symbol::from_raw(0), local_flags::PARAM, NodeIdx::NONE);
         let block = b.open_block();
-        let mut value = b.get(p, node, NodeIdx::NONE);
-        let facts = b.field(value, 0, Ty::I32, NodeIdx::NONE);
+        let mut value = b.get(p, hd_tir::ir::ReadMode::Copy, node, NodeIdx::NONE);
+        let facts = b.field(value, 0, hd_tir::ir::ReadMode::Copy, Ty::I32, NodeIdx::NONE);
         for i in 0..1_000 {
             let held = b.local(node, Symbol::from_raw(i + 1), 0, NodeIdx::NONE);
             b.set(held, value, NodeIdx::NONE);
@@ -1110,14 +1110,14 @@ mod tests {
             let at = b.place(&Place::local(list));
             for p in params {
                 let receiver = b.emit(Tag::Ref, at, ref_word::MUT, reference, syn);
-                let item = b.get(p, Ty::I32, syn);
+                let item = b.get(p, hd_tir::ir::ReadMode::Copy, Ty::I32, syn);
                 builder_call(&mut b, PUSH, &[receiver, item], Ty::VOID);
             }
             if escapes {
                 let other = b.emit(Tag::Ref, at, ref_word::MUT, reference, syn);
                 builder_call(&mut b, DefId::from_raw(902), &[other], Ty::VOID);
             }
-            let value = b.get(list, Ty::I32, syn);
+            let value = b.get(list, hd_tir::ir::ReadMode::Copy, Ty::I32, syn);
             let root = b.close_block(block, Some(value), Ty::I32, syn);
             let body = b.finish(root, &[]).expect("built list TIR");
             let mut origins = Origins::default();
@@ -1178,9 +1178,9 @@ mod tests {
             b.set(list, copy, syn);
             let at = b.place(&Place::local(list));
             let receiver = b.emit(Tag::Ref, at, ref_word::MUT, reference, syn);
-            let item = b.get(param, Ty::I32, syn);
+            let item = b.get(param, hd_tir::ir::ReadMode::Copy, Ty::I32, syn);
             builder_call(&mut b, PUSH, &[receiver, item], Ty::VOID);
-            let value = b.get(list, Ty::I32, syn);
+            let value = b.get(list, hd_tir::ir::ReadMode::Copy, Ty::I32, syn);
             let root = b.close_block(block, Some(value), Ty::I32, syn);
             let body = b.finish(root, &[]).expect("inlined start TIR");
             let mut origins = Origins::default();

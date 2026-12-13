@@ -731,7 +731,7 @@ mod projection_work_tests {
             let p = b.local(Ty::STRING, Symbol::NONE, local_flags::PARAM, n);
             let mut projected = Vec::new();
             for _ in 0..width {
-                let value = b.get(p, Ty::STRING, n);
+                let value = b.get(p, crate::ir::ReadMode::Copy, Ty::STRING, n);
                 let mut proj = vec![Proj::Deref];
                 proj.extend(std::iter::repeat_n(Proj::Field(0), depth));
                 let place = b.place(&Place {
@@ -899,7 +899,7 @@ mod lending_tests {
             def: DefId::from_raw(2),
             targs: hd_types::TyList::EMPTY,
         };
-        let whole = b.get(p, Ty::I32, n);
+        let whole = b.get(p, crate::ir::ReadMode::Copy, Ty::I32, n);
         for _ in 0..width {
             let left = b.local(Ty::I32, Symbol::NONE, 0, n);
             let part = b.place(&Place {
@@ -946,7 +946,7 @@ mod lending_tests {
                 );
                 continue;
             }
-            let arg = b.get(left, Ty::I32, n);
+            let arg = b.get(left, crate::ir::ReadMode::Copy, Ty::I32, n);
             let result = if use_ == Use::Kept {
                 Ty::POISON
             } else {

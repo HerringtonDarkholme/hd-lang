@@ -42,7 +42,7 @@ mod tests {
         let syn = NodeIdx::from_raw(1);
         let block = b.open_block();
         let p = b.local(ty, Symbol::from_raw(0), local_flags::PARAM, syn);
-        let v = b.get(p, ty, syn);
+        let v = b.get(p, crate::ir::ReadMode::Copy, ty, syn);
         let root = b.close_block(block, Some(v), ty, syn);
         let mut b = b.finish(root, &[]).unwrap();
         b.exit_drops.clear();

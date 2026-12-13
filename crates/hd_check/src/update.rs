@@ -7,6 +7,7 @@
 use hd_diag::Code;
 use hd_resolve::ItemData;
 use hd_syntax::NodeRef;
+use hd_tir::ir::ReadMode;
 use hd_tir::ir::{NONE, Ref};
 use hd_types::Ty;
 
@@ -63,7 +64,7 @@ impl Ck<'_, '_> {
             if !all && self.copies(ft) {
                 continue;
             }
-            vals[i] = self.b.field(sr, idx, ft, at.index());
+            vals[i] = self.b.field(sr, idx, ReadMode::Use, ft, at.index());
         }
     }
 

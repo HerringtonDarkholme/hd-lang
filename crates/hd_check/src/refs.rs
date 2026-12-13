@@ -369,7 +369,7 @@ impl Ck<'_, '_> {
             body.ty[i] = ft;
             return base;
         }
-        self.b.field(base, idx, ft, at)
+        self.b.field(base, idx, ReadMode::Use, ft, at)
     }
 
     /// The value `r` of type `t` as an index base (`ref.read.index.declared`):
@@ -867,7 +867,7 @@ impl Ck<'_, '_> {
                 };
                 self.check_field_visible(t, name, e);
                 // A field of a struct that is no place: a value.
-                let v = self.b.field(r, idx, ft, e.index());
+                let v = self.b.field(r, idx, ReadMode::Use, ft, e.index());
                 Ok(Some(Operand::Value(v, ft)))
             }
         }
@@ -954,7 +954,7 @@ impl Ck<'_, '_> {
             Root::Local(l, d) => self.read_local(l, d, n),
             Root::Global(s, def, ty) => self
                 .global_get(s, n)
-                .unwrap_or_else(|| (self.b.read_global(def, ty, n.index()), ty)),
+                .unwrap_or_else(|| (self.b.read_global(def, ReadMode::Use, ty, n.index()), ty)),
             Root::Deref(r, rt) => self.emit_deref(r, rt, n.index()),
         }
     }

@@ -2905,7 +2905,7 @@ mod forwarded_read_tests {
         let syn = NodeIdx::from_raw(0);
         let root = b.open_block();
         let local = b.local(Ty::STRING, Symbol::from_raw(0), local_flags::PARAM, syn);
-        let read = b.get(local, Ty::STRING, syn);
+        let read = b.get(local, crate::ir::ReadMode::Copy, Ty::STRING, syn);
         let first = b.coerce(Coercion::Identity, NONE, read, Ty::STRING, syn);
         let second = b.coerce(Coercion::Identity, NONE, first, Ty::STRING, syn);
         b.emit(Tag::Return, second.0, NONE, Ty::NEVER, syn);

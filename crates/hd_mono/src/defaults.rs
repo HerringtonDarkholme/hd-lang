@@ -1660,7 +1660,7 @@ mod tests {
             let mut b = TirBuilder::new(DefId::from_raw(1), BodyKind::Fn);
             let root = b.open_block();
             let parameter = b.local(input_ty, Symbol::from_raw(0), local_flags::PARAM, n);
-            let input = b.get(parameter, input_ty, n);
+            let input = b.get(parameter, hd_tir::ir::ReadMode::Copy, input_ty, n);
             let args = if matches!(op, PrimOp::Eq | PrimOp::Add) {
                 let one = b.const_value(input_ty, 1);
                 b.refs_record(&[input, one])
@@ -1723,7 +1723,7 @@ mod tests {
             local_flags::PARAM,
             NodeIdx::NONE,
         );
-        let cond = b.get(param, Ty::BOOL, NodeIdx::NONE);
+        let cond = b.get(param, hd_tir::ir::ReadMode::Copy, Ty::BOOL, NodeIdx::NONE);
         let yes = b.open_block();
         let dead = b.call(
             &Callee::Item {
@@ -1993,7 +1993,7 @@ mod tests {
                     let place = b.place(&hd_tir::ir::Place::local(l));
                     b.emit(Tag::Ref, place, hd_tir::ir::ref_word::MUT, Ty::VOID, n);
                 }
-                b.get(l, Ty::BOOL, n)
+                b.get(l, hd_tir::ir::ReadMode::Copy, Ty::BOOL, n)
             });
             assert_eq!(specialize(&body, &[]).is_some(), !lend, "lent: {lend}");
         }
@@ -2015,7 +2015,7 @@ mod tests {
                 let lend = b.emit(Tag::Ref, place, 0, Ty::VOID, n);
                 let weak = b.coerce(Coercion::Weaken, NONE, lend, Ty::VOID, n);
                 b.call(&item(5), &[weak], Providers::None, result, n);
-                b.get(l, Ty::BOOL, n)
+                b.get(l, hd_tir::ir::ReadMode::Copy, Ty::BOOL, n)
             });
             assert_eq!(
                 specialize(&body, &[]).is_some(),
@@ -2035,7 +2035,7 @@ mod tests {
         let root = b.open_block();
         let param = b.local(Ty::BOOL, Symbol::from_raw(0), local_flags::PARAM, n);
         let bound = b.local(Ty::I32, Symbol::from_raw(1), 0, n);
-        let cond = b.get(param, Ty::BOOL, n);
+        let cond = b.get(param, hd_tir::ir::ReadMode::Copy, Ty::BOOL, n);
         let yes = b.open_block();
         let minus = b.const_value(Ty::I32, 1);
         b.emit(Tag::Return, minus.0, NONE, Ty::NEVER, n);
@@ -2046,7 +2046,7 @@ mod tests {
         let no = b.close_block(no, None, Ty::VOID, n);
         let blocks = b.refs_record(&[yes, no]);
         b.emit(Tag::If, cond.0, blocks, Ty::VOID, n);
-        let read = b.get(bound, Ty::I32, n);
+        let read = b.get(bound, hd_tir::ir::ReadMode::Copy, Ty::I32, n);
         let root = b.close_block(root, Some(read), Ty::I32, n);
         let body = b.finish(root, &[]).expect("valid function body");
         let store = body
@@ -2107,7 +2107,7 @@ mod tests {
                 }
                 let number = if unknown {
                     let arg = b.local(Ty::I32, Symbol::from_raw(0), local_flags::PARAM, n);
-                    b.get(arg, Ty::I32, n)
+                    b.get(arg, hd_tir::ir::ReadMode::Copy, Ty::I32, n)
                 } else {
                     b.const_value(Ty::I32, 7)
                 };
