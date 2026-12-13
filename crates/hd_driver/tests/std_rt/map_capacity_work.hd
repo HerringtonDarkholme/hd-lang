@@ -1,7 +1,7 @@
 # Work-count input; the Rust test substitutes SIZE and MODE.
 use std.testing.assert_equal
 
-SIZE := 1000
+SIZE := __SIZE__
 MODE := "__MODE__"
 
 pub fn main() -> void $ Console:
@@ -12,9 +12,9 @@ pub fn main() -> void $ Console:
         for key in 0..SIZE:
             items[key] = "old"
         for key in 0..SIZE:
-            _ := items.remove(key)
+            _ := items.remove(&key)
     if MODE == "shared":
-        saved := items
+        saved := items.clone()
         items.reserve(SIZE)
         assert_equal(saved.len(), 0)
     else if MODE != "empty" && MODE != "capacity":
