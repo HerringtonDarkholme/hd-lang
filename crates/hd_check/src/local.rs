@@ -224,10 +224,13 @@ impl Ck<'_, '_> {
             upto: None,
             form: None,
         };
+        // A parameter past the limit is left out (`fn.limit.parameters`);
+        // the closure reports the first.
         let param_nodes: Vec<NodeRef<'_>> = params
             .iter()
             .flat_map(|p| p.children())
             .filter(|c| c.kind() == SyntaxKind::Parameter)
+            .take(hd_base::limits::FN_PARAMS as usize)
             .collect();
         self.default_order(&param_nodes);
         let mut form = LocalForm {

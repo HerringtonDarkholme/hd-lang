@@ -161,6 +161,8 @@ fn rename(user: &mut User, name: string) -> void:
 8. r[fn.param.mut.reassign] A `mut` parameter may be reassigned as a whole, and a struct field of one is a [writable place](04-type-system.md#writable-places).
 9. r[fn.param.mut.binding] `mut a: T` marks the binding, not the type, so `mut a: S` with a struct `S` is valid and `a: mut S` is the syntax error of [`grammar.type.no-mut`](02-grammar.md#r-grammar.type.no-mut).
 10. r[fn.param.mut.closure] A closure parameter may be `mut` in the same way.
+11. r[fn.limit.parameters] A function, a method, a local function, or a closure declares at most 32 value parameters, and a function type such as `fn(i32) -> i32` has at most 32 inputs, so every function type has values. A method's receiver counts as a parameter, and so does a vararg parameter.
+12. r[fn.limit.parameters.error] A declaration or function type with more is an error, reported on its 33rd parameter or input. Error: `too-many-parameters`.
 
 ```text
 fn normalize(value: i32) -> i32:

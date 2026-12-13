@@ -5282,6 +5282,21 @@ impl Ck<'_, '_> {
                 let name = p
                     .name(toks)
                     .map_or_else(|| format!("${i}"), |t| self.cx.src.text(t).to_owned());
+                // `fn.limit.parameters.error`, on the first parameter past
+                // the limit, which the closure leaves out with every later
+                // one; a default's closure is its function's, which
+                // reports.
+                if i >= hd_base::limits::FN_PARAMS as usize {
+                    if parts.upto.is_none() {
+                        let msg = format!(
+                            "this is parameter {}, past the limit of {} value parameters",
+                            i + 1,
+                            hd_base::limits::FN_PARAMS,
+                        );
+                        self.err(Code::TooManyParameters, p, &msg);
+                    }
+                    break;
+                }
                 // A default sees the earlier parameters only. The others
                 // are named, so an enclosing local of the same name is not
                 // read by mistake (`fn.default.later-parameter`).
@@ -5334,7 +5349,9 @@ impl Ck<'_, '_> {
                 // `fn.default.earlier-borrows`: a default reads an earlier
                 // parameter that does not copy as a borrow, a view its
                 // call lends, as a default body's call lends it.
-                let view = parts.upto.is_some() && i < 32 && !self.copies(t);
+                // One word of bits holds them: the loop stops at
+                // `hd_base::limits::FN_PARAMS` (`fn.limit.parameters`).
+                let view = parts.upto.is_some() && !self.copies(t);
                 let flags = if view {
                     lends |= 1 << i;
                     local_flags::PARAM | local_flags::VIEW
