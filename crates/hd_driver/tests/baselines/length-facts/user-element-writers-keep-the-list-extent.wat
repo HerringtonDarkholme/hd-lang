@@ -3,7 +3,7 @@
 (module
   (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "impl[T, I < Unsigned] Index[I] for List[T].index[usize, usize]" (func $"impl[T, I < Unsigned] Index[I] for List[T].index[usize, usize]" (param i32 i32) (result i32)))
-  (import "fixture" "release_value[std.collections.list.List[usize]]" (func $"release_value[std.collections.list.List[usize]]" (param i32)))
+  (import "fixture" "release_value[List[usize]]" (func $"release_value[List[usize]]" (param i32)))
   (import "fixture" "heap" (memory $heap 129))
   (func $probe_proofs (param $n i32) (result i32 i32 i32 i32 i32) (local $user i32) (local $t4 i32) (local $t7 i32) (local $standard i32) (local $t9 i32) (local $t8 i32) (local $t10 i32) (local $t12 i32) (local $t11 i32) (local $e i32) (local $t0 i32) (local $t1 i32) (local $t2 i32) (local $t3 i32) (local $t5 i64) (local $t6 i64)
     ;; ...
@@ -217,35 +217,35 @@
       local.get $t12
       if
         local.get $t12
-        call $"release_value[std.collections.list.List[usize]]"
+        call $"release_value[List[usize]]"
       end
       i32.const 0
       local.set $t12
       local.get $t10
       if
         local.get $t10
-        call $"release_value[std.collections.list.List[usize]]"
+        call $"release_value[List[usize]]"
       end
       i32.const 0
       local.set $t10
       local.get $t8
       if
         local.get $t8
-        call $"release_value[std.collections.list.List[usize]]"
+        call $"release_value[List[usize]]"
       end
       i32.const 0
       local.set $t8
       local.get $standard
       if
         local.get $standard
-        call $"release_value[std.collections.list.List[usize]]"
+        call $"release_value[List[usize]]"
       end
       i32.const 0
       local.set $standard
       local.get $user
       if
         local.get $user
-        call $"release_value[std.collections.list.List[usize]]"
+        call $"release_value[List[usize]]"
       end
       i32.const 0
       local.set $user
@@ -257,7 +257,7 @@
 (module
   (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "impl[T, I < Unsigned] Index[I] for List[T].index[usize, usize]" (func $"impl[T, I < Unsigned] Index[I] for List[T].index[usize, usize]" (param i32 i32) (result i32)))
-  (import "fixture" "release_value[std.collections.list.List[usize]]" (func $"release_value[std.collections.list.List[usize]]" (param i32)))
+  (import "fixture" "release_value[List[usize]]" (func $"release_value[List[usize]]" (param i32)))
   (import "fixture" "heap" (memory $heap 129))
   (func $probe_proofs (param $n i32) (result i32 i32 i32 i32 i32) (local $user i32) (local $t4 i32) (local $t7 i32) (local $standard i32) (local $t9 i32) (local $t8 i32) (local $t10 i32) (local $t12 i32) (local $t11 i32) (local $e i32) (local $t0 i32) (local $t1 i32) (local $t2 i32) (local $t3 i32) (local $t5 i64) (local $t6 i64)
     ;; ...
@@ -471,35 +471,35 @@
       local.get $t12
       if
         local.get $t12
-        call $"release_value[std.collections.list.List[usize]]"
+        call $"release_value[List[usize]]"
       end
       i32.const 0
       local.set $t12
       local.get $t10
       if
         local.get $t10
-        call $"release_value[std.collections.list.List[usize]]"
+        call $"release_value[List[usize]]"
       end
       i32.const 0
       local.set $t10
       local.get $t8
       if
         local.get $t8
-        call $"release_value[std.collections.list.List[usize]]"
+        call $"release_value[List[usize]]"
       end
       i32.const 0
       local.set $t8
       local.get $standard
       if
         local.get $standard
-        call $"release_value[std.collections.list.List[usize]]"
+        call $"release_value[List[usize]]"
       end
       i32.const 0
       local.set $standard
       local.get $user
       if
         local.get $user
-        call $"release_value[std.collections.list.List[usize]]"
+        call $"release_value[List[usize]]"
       end
       i32.const 0
       local.set $user
@@ -509,7 +509,7 @@
 )
 == @build: release
 (module
-  (import "fixture" "release_value[std.collections.list.List[usize]]" (func $"release_value[std.collections.list.List[usize]]" (param i32)))
+  (import "fixture" "release_value[List[usize]]" (func $"release_value[List[usize]]" (param i32)))
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 3 funcref))
   (func $probe_proofs (param $n i32) (result i32 i32 i32 i32 i32) (local $user.buffer.ptr i32) (local $t4 i32) (local $t0 i32) (local $standard.buffer.ptr i32) (local $t1 i32) (local $wrapper.buffer.ptr i32) (local $t2 i32) (local $recursive.buffer.ptr i32) (local $t3 i32) (local $i i32) (local $t6 i32) (local $a i32) (local $b i32) (local $c i32) (local $d i32) (local $e i32) (local $t5 i32)
@@ -750,7 +750,7 @@
     local.get $t4
     i32.const 208
     i32.add
-    call $"release_value[std.collections.list.List[usize]]"
+    call $"release_value[List[usize]]"
     ;; ...
   )
 )

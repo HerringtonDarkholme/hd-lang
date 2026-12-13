@@ -64,7 +64,7 @@
     local.get $t2
     local.get $t1
   )
-  (func $"keep[*std.collections.list.List[string]]" (param $t1 i32) (result i32) (local $t0 i32)
+  (func $"keep[*List[string]]" (param $t1 i32) (result i32) (local $t0 i32)
     ;; 15 |     fn() -> T: value
     i32.const 8
     i32.const -2147450878
@@ -521,7 +521,7 @@
     local.get $env
     i32.load $heap offset=8
   )
-  (func $"keep#1[*std.collections.list.List[string]]" (param $env i32) (param $ctx i32) (result i32)
+  (func $"keep#1[*List[string]]" (param $env i32) (param $ctx i32) (result i32)
     ;; 15 |     fn() -> T: value
     local.get $env
     i32.load $heap offset=4

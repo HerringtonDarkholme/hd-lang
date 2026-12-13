@@ -4,7 +4,7 @@
   (import "fixture" "impl[K < Eq & Hash, V] Map[K, V] #2.remove[string, string]" (func $"impl[K < Eq & Hash, V] Map[K, V] #2.remove[string, string]" (param i32 i32) (result i32 i32)))
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "impl[K < Eq & Hash, V] Map[K, V] #2.remove[usize, i32]" (func $"impl[K < Eq & Hash, V] Map[K, V] #2.remove[usize, i32]" (param i32 i32) (result i32 i32)))
-  (import "fixture" "impl[K < Eq & Hash, V] Map[K, V] #2.remove[string, std.collections.list.List[string]]" (func $"impl[K < Eq & Hash, V] Map[K, V] #2.remove[string, std.collections.list.List[string]]" (param i32 i32) (result i32 i32 i32 i32)))
+  (import "fixture" "impl[K < Eq & Hash, V] Map[K, V] #2.remove[string, List[string]]" (func $"impl[K < Eq & Hash, V] Map[K, V] #2.remove[string, List[string]]" (param i32 i32) (result i32 i32 i32 i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
@@ -61,7 +61,7 @@
     local.get $values
     local.get $key.0
     local.get $key.1
-    return_call $"remove_value[std.collections.list.List[string]]"
+    return_call $"remove_value[List[string]]"
   )
   (func $scalar (param $values i32) (param $t1 i32) (result i32 i32) (local $t0 i32)
     ;; 15 |     values.remove(&key)
@@ -152,9 +152,9 @@
     ;; 18 |     values.remove(&"fixed")
     local.get $values
     i32.const 480
-    call $"impl[K < Eq & Hash, V] Map[K, V] #2.remove[string, std.collections.list.List[string]]"
+    call $"impl[K < Eq & Hash, V] Map[K, V] #2.remove[string, List[string]]"
   )
-  (func $"remove_value[std.collections.list.List[string]]" (param $values i32) (param $t1 i32) (param $t2 i32) (result i32 i32 i32 i32) (local $t0 i32) (local $t3 i32) (local $t4 i32)
+  (func $"remove_value[List[string]]" (param $values i32) (param $t1 i32) (param $t2 i32) (result i32 i32 i32 i32) (local $t0 i32) (local $t3 i32) (local $t4 i32)
     ;; 6 |     values.remove(&key)
     global.get $stack
     global.get $stack_limit
@@ -183,7 +183,7 @@
     local.get $t0
     i32.const 8
     i32.add
-    call $"impl[K < Eq & Hash, V] Map[K, V] #2.remove[string, std.collections.list.List[string]]"
+    call $"impl[K < Eq & Hash, V] Map[K, V] #2.remove[string, List[string]]"
     local.set $values
     local.set $t1
     local.set $t2

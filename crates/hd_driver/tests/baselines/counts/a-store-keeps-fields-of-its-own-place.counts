@@ -40,7 +40,7 @@ fn local_part() -> usize:
 fn replaced(p: &mut Item) -> void:
     *p = Item { ...*p, batches: box([1]) }
 > app/main/replaced
->   retain *std.collections.map.Map[string, i64] (stored)
+>   retain *Map[string, i64] (stored)
 >   release counted reference (overwritten)
 
 fn used_after(items: &mut List[Item], i: usize) -> usize:
@@ -60,8 +60,8 @@ fn grow(items: &mut List[Item], i: usize) -> usize:
 fn call_between(items: &mut List[Item], i: usize) -> void:
     items[i] = Item { ...items[i], r: grow(items, i) }
 > app/main/call_between
->   retain *std.collections.list.List[i64] (stored)
->   retain *std.collections.map.Map[string, i64] (stored)
+>   retain *List[i64] (stored)
+>   retain *Map[string, i64] (stored)
 >   release app.main.Item [batches, depots] (last use)
 
 pub fn main() -> void $ Console:

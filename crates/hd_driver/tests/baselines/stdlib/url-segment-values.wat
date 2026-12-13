@@ -31,7 +31,7 @@
   (import "fixture" "impl Display for Url.to_string" (func $"impl Display for Url.to_string" (param i32) (result i32 i32)))
   (import "fixture" "release_value[std.url.Url]" (func $"release_value[std.url.Url]" (param i32)))
   (import "fixture" "impl[T < Display] List[T].join[string]" (func $"impl[T < Display] List[T].join[string]" (param i32 i32 i32) (result i32 i32)))
-  (import "fixture" "release_value[std.collections.list.List[string]]" (func $"release_value[std.collections.list.List[string]]" (param i32)))
+  (import "fixture" "release_value[List[string]]" (func $"release_value[List[string]]" (param i32)))
   (import "fixture" "impl[T] FromListLiteral[T] for List[T].literal_with_capacity[u64]" (func $"impl[T] FromListLiteral[T] for List[T].literal_with_capacity[u64]" (param i32) (result i32 i32 i32)))
   (import "fixture" "impl string.starts_with" (func $"impl string.starts_with" (param i32 i32 i32) (result i32)))
   (import "fixture" "impl string.len" (func $"impl string.len" (param i32) (result i32)))
@@ -47,7 +47,7 @@
   (import "fixture" "url_hex" (func $url_hex (param i32) (result i32 i32)))
   (import "fixture" "impl[T] T?.ok_or[u8, usize]" (func $"impl[T] T?.ok_or[u8, usize]" (param i32 i32 i32) (result i32 i32 i32)))
   (import "fixture" "impl string.from_utf8" (func $"impl string.from_utf8" (param i32 i32 i32) (result i32 i32 i32)))
-  (import "fixture" "release_value[std.collections.list.List[u8]]" (func $"release_value[std.collections.list.List[u8]]" (param i32)))
+  (import "fixture" "release_value[List[u8]]" (func $"release_value[List[u8]]" (param i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
@@ -1694,7 +1694,7 @@
       local.get $value.1
       if
         local.get $value.1
-        call $"release_value[std.collections.list.List[string]]"
+        call $"release_value[List[string]]"
       end
       i32.const 0
       local.set $value.1
@@ -2911,7 +2911,7 @@
           local.get $t4
           if
             local.get $t4
-            call $"release_value[std.collections.list.List[u8]]"
+            call $"release_value[List[u8]]"
           end
           i32.const 0
           local.set $t4
@@ -2922,14 +2922,14 @@
           local.get $t5
           if
             local.get $t5
-            call $"release_value[std.collections.list.List[u8]]"
+            call $"release_value[List[u8]]"
           end
         end
       end
       local.get $t4
       if
         local.get $t4
-        call $"release_value[std.collections.list.List[u8]]"
+        call $"release_value[List[u8]]"
       end
     end
     local.get $t6
@@ -2964,7 +2964,7 @@
   (import "fixture" "impl Display for Url.to_string" (func $"impl Display for Url.to_string" (param i32) (result i32 i32)))
   (import "fixture" "release_value[std.url.Url]" (func $"release_value[std.url.Url]" (param i32)))
   (import "fixture" "impl[T < Display] List[T].join[string]" (func $"impl[T < Display] List[T].join[string]" (param i32 i32 i32) (result i32 i32)))
-  (import "fixture" "release_value[std.collections.list.List[string]]" (func $"release_value[std.collections.list.List[string]]" (param i32)))
+  (import "fixture" "release_value[List[string]]" (func $"release_value[List[string]]" (param i32)))
   (import "fixture" "rt:release_spilled" (func $rt:release_spilled (param i32 i32 i32)))
   (import "fixture" "std/url/impl UrlWire for Url.escaped_path'2" (func $"std/url/impl UrlWire for Url.escaped_path'2" (param i32) (result i32 i32)))
   (import "fixture" "impl[T] List[T].with_capacity[string]" (func $"impl[T] List[T].with_capacity[string]" (param i32) (result i32 i32 i32)))
@@ -4056,7 +4056,7 @@
     local.get $t0
     i32.const 256
     i32.add
-    call $"release_value[std.collections.list.List[string]]"
+    call $"release_value[List[string]]"
     local.get $text.1
     local.get $provider0
     local.get $provider0.vtable

@@ -887,6 +887,8 @@ struct ProgramTables {
     supplied_rets: Mutex<HashMap<DefId, Ty>>,
     supplied_families: Mutex<HashMap<(DefId, Ty), SuppliedFamilyCell>>,
     private_templates: OnceLock<Vec<(DefId, DefId, DefId)>>,
+    /// Public prelude export identities, resolved once for this checked program.
+    prelude_names: PreludeNames,
     /// The build ID (`Env::build_id`), made once per build.
     build_id: OnceLock<u64>,
     bodies: Bodies,
@@ -923,6 +925,37 @@ struct ProgramTables {
     /// Each stored owned form's content hash and names, by its body's
     /// address (`own::keep_wire`), for the dev link's unit keys.
     wires: Mutex<HashMap<usize, own::Wire>>,
+}
+
+/// Immutable late-program naming metadata. The fixed prelude is resolved
+/// once; repeated nominal renders perform only one declaration-ID lookup.
+#[derive(Default)]
+struct PreludeNames(OnceLock<HashMap<DefId, &'static str>>);
+
+impl PreludeNames {
+    fn get(
+        &self,
+        def: DefId,
+        mut exported: impl FnMut(&str, &str) -> Option<DefId>,
+    ) -> Option<&'static str> {
+        if def == DefId::NONE {
+            return None;
+        }
+        self.0
+            .get_or_init(|| {
+                let mut names = HashMap::default();
+                for &(module, bindings) in hd_resolve::PRELUDE {
+                    for &name in bindings {
+                        if let Some(def) = exported(module, name).filter(|d| *d != DefId::NONE) {
+                            names.entry(def).or_insert(name);
+                        }
+                    }
+                }
+                names
+            })
+            .get(&def)
+            .copied()
+    }
 }
 
 /// The items collected for one program, each decoded on first use: a program reads
@@ -10870,6 +10903,7 @@ impl Run<'_> {
             supplied_rets: Mutex::new(HashMap::default()),
             supplied_families: Mutex::new(HashMap::default()),
             private_templates: OnceLock::new(),
+            prelude_names: PreludeNames::default(),
             build_id: OnceLock::new(),
             bodies: Bodies {
                 all: bodies,
@@ -15090,6 +15124,20 @@ impl ProgramTables {
     }
 }
 
+impl Env<'_> {
+    fn prelude_name(&self, def: DefId) -> Option<&'static str> {
+        // Env exists only over the collected checked program. These published
+        // interfaces stay immutable; no header query or invalidation is needed.
+        self.p.prelude_names.get(def, |module, name| {
+            let unit = self.run.table.unit_of_module(module)?;
+            let iface = self.run.iface_of(unit)?;
+            iface
+                .export(module, self.run.syms.intern(name))
+                .map(|export| export.def)
+        })
+    }
+}
+
 impl LayoutEnv for Env<'_> {
     fn std_kind(&self, def: DefId) -> StdKind {
         if def.get().is_none() {
@@ -16007,14 +16055,11 @@ impl ProgramEnv for Env<'_> {
         self.run.names().paths.segment(p).to_owned()
     }
     fn type_name(&self, def: DefId) -> String {
-        let names = self.run.names();
-        let (module, name) = (self.run.item_module_text(def), names.display_name(def));
-        if hd_resolve::PRELUDE
-            .iter()
-            .any(|(m, ns)| *m == module.as_ref() && ns.contains(&name))
-        {
+        if let Some(name) = self.prelude_name(def) {
             return name.to_owned();
         }
+        let names = self.run.names();
+        let (module, name) = (self.run.item_module_text(def), names.display_name(def));
         // A package name's `-` is written `_` (trait.typeid.name.package).
         // The name is also the identity a `TypeId` compares, so a package
         // that shares its name with an earlier one keeps its own module
@@ -16025,14 +16070,11 @@ impl ProgramEnv for Env<'_> {
         self.run.names().display_name(def).to_owned()
     }
     fn printed_name(&self, def: DefId) -> String {
-        let names = self.run.names();
-        let (module, name) = (self.run.item_module_text(def), names.display_name(def));
-        if hd_resolve::PRELUDE
-            .iter()
-            .any(|(m, ns)| *m == module.as_ref() && ns.contains(&name))
-        {
+        if let Some(name) = self.prelude_name(def) {
             return name.to_owned();
         }
+        let names = self.run.names();
+        let (module, name) = (self.run.item_module_text(def), names.display_name(def));
         format!("{}.{name}", self.run.printed_module(&module))
     }
     fn describe(&self, def: DefId) -> String {

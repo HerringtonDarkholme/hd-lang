@@ -3,9 +3,9 @@
 (module
   (import "fixture" "rt:panic'1" (func $rt:panic'1))
   (import "fixture" "impl[T] List[T].len[i32]" (func $"impl[T] List[T].len[i32]" (param i32) (result i32)))
-  (import "fixture" "release_value[std.collections.list.List[i32]]" (func $"release_value[std.collections.list.List[i32]]" (param i32)))
+  (import "fixture" "release_value[List[i32]]" (func $"release_value[List[i32]]" (param i32)))
   (import "fixture" "rt:panic'2" (func $rt:panic'2))
-  (import "fixture" "release_value[(std.collections.list.List[i32], usize)]" (func $"release_value[(std.collections.list.List[i32], usize)]" (param i32)))
+  (import "fixture" "release_value[(List[i32], usize)]" (func $"release_value[(List[i32], usize)]" (param i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
@@ -120,7 +120,7 @@
       local.get $moved.0.buffer.ptr
       if
         local.get $moved.0.buffer.ptr
-        call $"release_value[std.collections.list.List[i32]]"
+        call $"release_value[List[i32]]"
       end
       i32.const 0
       local.set $moved.0.buffer.ptr
@@ -166,7 +166,7 @@
       local.get $read
       if
         local.get $read
-        call $"release_value[(std.collections.list.List[i32], usize)]"
+        call $"release_value[(List[i32], usize)]"
       end
       i32.const 0
       local.set $read
@@ -203,9 +203,9 @@
 (module
   (import "fixture" "rt:panic'1" (func $rt:panic'1))
   (import "fixture" "impl[T] List[T].len[i32]" (func $"impl[T] List[T].len[i32]" (param i32) (result i32)))
-  (import "fixture" "release_value[std.collections.list.List[i32]]" (func $"release_value[std.collections.list.List[i32]]" (param i32)))
+  (import "fixture" "release_value[List[i32]]" (func $"release_value[List[i32]]" (param i32)))
   (import "fixture" "rt:panic'2" (func $rt:panic'2))
-  (import "fixture" "release_value[(std.collections.list.List[i32], usize)]" (func $"release_value[(std.collections.list.List[i32], usize)]" (param i32)))
+  (import "fixture" "release_value[(List[i32], usize)]" (func $"release_value[(List[i32], usize)]" (param i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
@@ -320,7 +320,7 @@
       local.get $moved.0.buffer.ptr
       if
         local.get $moved.0.buffer.ptr
-        call $"release_value[std.collections.list.List[i32]]"
+        call $"release_value[List[i32]]"
       end
       i32.const 0
       local.set $moved.0.buffer.ptr
@@ -366,7 +366,7 @@
       local.get $read
       if
         local.get $read
-        call $"release_value[(std.collections.list.List[i32], usize)]"
+        call $"release_value[(List[i32], usize)]"
       end
       i32.const 0
       local.set $read

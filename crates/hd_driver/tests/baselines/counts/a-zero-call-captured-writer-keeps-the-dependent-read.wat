@@ -141,7 +141,7 @@
         call $rt:panic'3
         unreachable
       end
-      i32.const 960 ;; &"b"
+      i32.const 940 ;; &"b"
       i32.const 1
       local.set $value
       local.set $t0
@@ -305,7 +305,7 @@
     i32.load $heap offset=4
     local.set $env
     block
-      i32.const 961 ;; &"f"
+      i32.const 941 ;; &"f"
       i32.const 1
       local.set $ctx
       local.set $t0
@@ -398,7 +398,7 @@
       i32.store $heap offset=28
       i32.const 1
       local.set $t1
-      i32.const 962 ;; &"a"
+      i32.const 942 ;; &"a"
       i32.const 1
       local.set $t1
       local.set $t2
@@ -633,7 +633,7 @@
     local.tee $t0
     global.set $stack
     block
-      i32.const 963 ;; &"e"
+      i32.const 943 ;; &"e"
       i32.const 1
       local.set $change.0
       local.set $h

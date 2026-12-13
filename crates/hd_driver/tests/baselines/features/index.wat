@@ -5,10 +5,10 @@
   (import "fixture" "impl string.len" (func $"impl string.len" (param i32) (result i32)))
   (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "impl[K < Eq & Hash, V] Map[K, V] #3.get[string, string]" (func $"impl[K < Eq & Hash, V] Map[K, V] #3.get[string, string]" (param i32 i32) (result i32)))
-  (import "fixture" "release_value[std.collections.map.Map[string, string]]" (func $"release_value[std.collections.map.Map[string, string]]" (param i32)))
+  (import "fixture" "release_value[Map[string, string]]" (func $"release_value[Map[string, string]]" (param i32)))
   (import "fixture" "impl[T, I < Unsigned] Index[I] for List[T].index[string, usize]" (func $"impl[T, I < Unsigned] Index[I] for List[T].index[string, usize]" (param i32 i32) (result i32)))
   (import "fixture" "retain" (func $retain (param i32)))
-  (import "fixture" "release_value[std.collections.list.List[string]]" (func $"release_value[std.collections.list.List[string]]" (param i32)))
+  (import "fixture" "release_value[List[string]]" (func $"release_value[List[string]]" (param i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
@@ -189,7 +189,7 @@
     local.get $t0
     i32.const 8
     i32.add
-    call $"release_value[std.collections.map.Map[string, string]]"
+    call $"release_value[Map[string, string]]"
     local.get $t8
     local.get $t0
     i32.const 88
@@ -304,7 +304,7 @@
     local.get $t0
     i32.const 8
     i32.add
-    call $"release_value[std.collections.list.List[string]]"
+    call $"release_value[List[string]]"
     local.get $t2
     local.get $t1
     local.get $t0
@@ -364,7 +364,7 @@
     local.get $t0
     i32.const 8
     i32.add
-    call $"release_value[std.collections.list.List[string]]"
+    call $"release_value[List[string]]"
     local.get $t0
     i32.const 40
     i32.add

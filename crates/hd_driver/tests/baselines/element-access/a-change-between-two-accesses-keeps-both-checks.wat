@@ -2,9 +2,9 @@
 (module
   (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "impl[T, I < Unsigned] Index[I] for List[T].index[i64, usize]" (func $"impl[T, I < Unsigned] Index[I] for List[T].index[i64, usize]" (param i32 i32) (result i32)))
-  (import "fixture" "std/rt.alloc/release_value[std.collections.list.List[i64]]'1" (func $"std/rt.alloc/release_value[std.collections.list.List[i64]]'1" (param i32)))
+  (import "fixture" "std/rt.alloc/release_value[List[i64]]'1" (func $"std/rt.alloc/release_value[List[i64]]'1" (param i32)))
   (import "fixture" "release_value[std.rt.memory.Buffer[i64]]" (func $"release_value[std.rt.memory.Buffer[i64]]" (param i32)))
-  (import "fixture" "std/rt.alloc/release_value[std.collections.list.List[i64]]'2" (func $"std/rt.alloc/release_value[std.collections.list.List[i64]]'2" (param i32)))
+  (import "fixture" "std/rt.alloc/release_value[List[i64]]'2" (func $"std/rt.alloc/release_value[List[i64]]'2" (param i32)))
   (import "fixture" "impl[T] List[T].insert[i64]" (func $"impl[T] List[T].insert[i64]" (param i32 i32 i64)))
   (import "fixture" "impl[T] List[T].pop[i64]" (func $"impl[T] List[T].pop[i64]" (param i32) (result i32 i64)))
   (import "fixture" "impl[T] List[T].reserve_for[i64]" (func $"impl[T] List[T].reserve_for[i64]" (param i32 i32)))
@@ -70,7 +70,7 @@
       local.get $t0
       i32.const 8
       i32.add
-      call $"std/rt.alloc/release_value[std.collections.list.List[i64]]'1"
+      call $"std/rt.alloc/release_value[List[i64]]'1"
     else
       local.get $t0
       i32.load $heap offset=24
@@ -124,7 +124,7 @@
     local.get $t0
     i32.const 8
     i32.add
-    call $"std/rt.alloc/release_value[std.collections.list.List[i64]]'2"
+    call $"std/rt.alloc/release_value[List[i64]]'2"
     local.get $t0
     i32.const 40
     i32.add
@@ -221,7 +221,7 @@
     local.get $t0
     i32.const 8
     i32.add
-    call $"std/rt.alloc/release_value[std.collections.list.List[i64]]'2"
+    call $"std/rt.alloc/release_value[List[i64]]'2"
     local.get $t0
     i32.const 40
     i32.add
@@ -318,7 +318,7 @@
     local.get $t0
     i32.const 8
     i32.add
-    call $"std/rt.alloc/release_value[std.collections.list.List[i64]]'2"
+    call $"std/rt.alloc/release_value[List[i64]]'2"
     local.get $t0
     i32.const 40
     i32.add
@@ -452,7 +452,7 @@
     local.get $t0
     i32.const 8
     i32.add
-    call $"std/rt.alloc/release_value[std.collections.list.List[i64]]'2"
+    call $"std/rt.alloc/release_value[List[i64]]'2"
     local.get $t0
     i32.const 40
     i32.add
@@ -547,7 +547,7 @@
     local.get $t0
     i32.const 8
     i32.add
-    call $"std/rt.alloc/release_value[std.collections.list.List[i64]]'2"
+    call $"std/rt.alloc/release_value[List[i64]]'2"
     local.get $t0
     i32.const 40
     i32.add
@@ -634,7 +634,7 @@
     local.get $t0
     i32.const 8
     i32.add
-    call $"std/rt.alloc/release_value[std.collections.list.List[i64]]'2"
+    call $"std/rt.alloc/release_value[List[i64]]'2"
     local.get $t0
     i32.const 40
     i32.add
@@ -780,7 +780,7 @@
     local.get $t0
     i32.const 8
     i32.add
-    call $"std/rt.alloc/release_value[std.collections.list.List[i64]]'2"
+    call $"std/rt.alloc/release_value[List[i64]]'2"
     ;; 62 |     s
     local.get $s
     ;; 57 |     let mut ys = xs
@@ -873,7 +873,7 @@
     local.get $t0
     i32.const 8
     i32.add
-    call $"std/rt.alloc/release_value[std.collections.list.List[i64]]'2"
+    call $"std/rt.alloc/release_value[List[i64]]'2"
     local.get $t0
     i32.const 40
     i32.add

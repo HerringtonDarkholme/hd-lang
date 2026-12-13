@@ -4,7 +4,7 @@
   (import "fixture" "println[usize]" (func $"println[usize]" (param i32 i32 i32)))
   (import "fixture" "unsigned_width" (func $unsigned_width (param i64) (result i32)))
   (import "fixture" "impl[T, I < Unsigned] Index[I] for List[T].index[usize, usize]" (func $"impl[T, I < Unsigned] Index[I] for List[T].index[usize, usize]" (param i32 i32) (result i32)))
-  (import "fixture" "release_value[std.collections.list.List[usize]]" (func $"release_value[std.collections.list.List[usize]]" (param i32)))
+  (import "fixture" "release_value[List[usize]]" (func $"release_value[List[usize]]" (param i32)))
   (import "fixture" "rt:str" (func $rt:str (param i32) (result i32)))
   (import "fixture" "write_unsigned_sized" (func $write_unsigned_sized (param i64 i32 i32)))
   (import "fixture" "println[string]" (func $"println[string]" (param i32 i32 i32 i32)))
@@ -14,7 +14,7 @@
   (import "fixture" "impl[T < Clone] Clone for List[T].clone[usize]" (func $"impl[T < Clone] Clone for List[T].clone[usize]" (param i32) (result i32 i32 i32)))
   (import "fixture" "impl[T] List[T].reserve[usize]" (func $"impl[T] List[T].reserve[usize]" (param i32 i32)))
   (import "fixture" "impl[T] List[T].reserve_for[usize]" (func $"impl[T] List[T].reserve_for[usize]" (param i32 i32)))
-  (import "fixture" "impl[T] List[T].extend[usize, std.collections.list.List[usize]]" (func $"impl[T] List[T].extend[usize, std.collections.list.List[usize]]" (param i32 i32 i32 i32)))
+  (import "fixture" "impl[T] List[T].extend[usize, List[usize]]" (func $"impl[T] List[T].extend[usize, List[usize]]" (param i32 i32 i32 i32)))
   (import "fixture" "room" (func $room (param i32 i32) (result i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
@@ -106,7 +106,7 @@
     local.get $t0
     i32.const 8
     i32.add
-    call $"release_value[std.collections.list.List[usize]]"
+    call $"release_value[List[usize]]"
     call $unsigned_width
     local.set $t3
     local.tee $t7
@@ -339,7 +339,7 @@
     local.get $copy.buffer.ptr
     local.get $copy.buffer.capacity
     local.get $copy.len
-    call $"impl[T] List[T].extend[usize, std.collections.list.List[usize]]"
+    call $"impl[T] List[T].extend[usize, List[usize]]"
     ;; 27 |     xs.push(n)
     local.get $t0
     i32.load $heap offset=56
@@ -624,7 +624,7 @@
     local.get $value
     local.get $size
     local.get $t1
-    call $"impl[T] List[T].extend[usize, std.collections.list.List[usize]]"
+    call $"impl[T] List[T].extend[usize, List[usize]]"
     ;; 16 |     add(count + 3)
     local.get $count
     i32.const 3
@@ -689,7 +689,7 @@
     local.get $t0
     i32.const 48
     i32.add
-    call $"release_value[std.collections.list.List[usize]]"
+    call $"release_value[List[usize]]"
     local.get $t0
     i32.const 120
     i32.add

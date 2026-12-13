@@ -9,10 +9,6 @@ lang/functions/parameters/call-rest-inference.hd	#3116	node@optimized+checked	ru
 lang/functions/parameters/tuple-vararg-spread-tail.hd	#3116	node@optimized+checked	runtime-exit in optimized checked builds only
 lang/grammar/generic-parameters-and-bounds/generic-parameter-forms.hd	#3115		cannot-infer-type: a map literal argument of a generic Map parameter
 lang/references/reading-through-a-reference/reference-copy-out.hd	#3110		not-writable: a write through a *mut element needs &mut of the list
-lang/traits/runtime-type-identity/runtime-type-names-the-recorded-type.hd	#3111		stdout: runtime_type names List with its module
-lang/traits/runtime-type-identity/typeid-counted-reference-name.hd	#3111		runtime-exit: TypeId names List with its module
-lang/traits/runtime-type-identity/typeid-of-equality.hd	#3111		runtime-exit: TypeId names List with its module
-lang/traits/runtime-type-identity/typeid-qualified-trait-name.hd	#3111		runtime-exit: TypeId names List with its module
 lang/types/map-key-types/map-empty-literal-float-key.hd	#3092		cannot-infer-type
 std/contract/require/a-condition-reading-a-mut-parameter-lets-the-body-write-through-it.hd	#3116	node@checked	runtime-exit in checked builds only
 std/error/root-cause-and-find/error-root-cause.hd	#3116	node@optimized+checked	runtime-exit in optimized checked builds only

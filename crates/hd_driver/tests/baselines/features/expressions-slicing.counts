@@ -22,4 +22,4 @@ fn list_full(xs: List[string]) -> List[string]:
 fn list_slice_len(xs: List[string]) -> usize:
     xs.slice(0, 2).len()
 > app/main/list_slice_len
->   release std.collections.list.List[string] (last use)
+>   release List[string] (last use)

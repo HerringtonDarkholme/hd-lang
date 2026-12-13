@@ -2,7 +2,7 @@
 (module
   (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "room" (func $room (param i32 i32) (result i32)))
-  (import "fixture" "release_value[std.collections.list.List[bool]]" (func $"release_value[std.collections.list.List[bool]]" (param i32)))
+  (import "fixture" "release_value[List[bool]]" (func $"release_value[List[bool]]" (param i32)))
   (import "fixture" "release_value[std.rt.memory.Buffer[bool]]" (func $"release_value[std.rt.memory.Buffer[bool]]" (param i32)))
   (import "fixture" "impl[T] FromListLiteral[T] for List[T].literal_push[bool]" (func $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]" (param i32 i32)))
   (import "fixture" "rt:release_spilled" (func $rt:release_spilled (param i32 i32 i32)))
@@ -73,7 +73,7 @@
       local.get $t0
       i32.const 8
       i32.add
-      call $"release_value[std.collections.list.List[bool]]"
+      call $"release_value[List[bool]]"
     else
       local.get $t0
       i32.load $heap offset=24

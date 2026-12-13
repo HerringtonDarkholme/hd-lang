@@ -6,7 +6,7 @@
   (import "fixture" "impl[T] FromListLiteral[T] for List[T].literal_push[i32]" (func $"impl[T] FromListLiteral[T] for List[T].literal_push[i32]" (param i32 i32)))
   (import "fixture" "impl[T] FromListLiteral[T] for List[T].literal_push[Inst]" (func $"impl[T] FromListLiteral[T] for List[T].literal_push[Inst]" (param i32 i32 i32 i32 i32 i32)))
   (import "fixture" "impl[T] List[T].len[Inst]" (func $"impl[T] List[T].len[Inst]" (param i32) (result i32)))
-  (import "fixture" "release_value[std.collections.list.List[i32]]" (func $"release_value[std.collections.list.List[i32]]" (param i32)))
+  (import "fixture" "release_value[List[i32]]" (func $"release_value[List[i32]]" (param i32)))
   (import "fixture" "println[usize]" (func $"println[usize]" (param i32 i32 i32)))
   (import "fixture" "impl[T] List[T].new[i32]" (func $"impl[T] List[T].new[i32]" (result i32 i32 i32)))
   (import "fixture" "impl[T] Iterable[T] for List[T].into_iter[Inst]" (func $"impl[T] Iterable[T] for List[T].into_iter[Inst]" (param i32 i32 i32) (result i32 i32 i32 i32)))
@@ -275,7 +275,7 @@
       local.get $r
       if
         local.get $r
-        call $"release_value[std.collections.list.List[i32]]"
+        call $"release_value[List[i32]]"
       end
       i32.const 0
       local.set $r

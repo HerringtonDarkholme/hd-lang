@@ -26,9 +26,9 @@ impl Parser:
     fn snapshot(&mut self, n: usize) -> usize:
         let mut last: List[usize] = []
 > app/main/impl Parser.snapshot
->   release std.collections.list.List[usize] (last use)
+>   release List[usize] (last use)
         for i in 0..n:
->   release std.collections.list.List[usize] (overwritten)
+>   release List[usize] (overwritten)
             last = self.index.clone()
             self.index[i] = self.held
         last.len()
