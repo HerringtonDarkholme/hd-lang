@@ -15,6 +15,6 @@ fn check(value: Failure[2]) -> void:
     need_error(value)
 > app/main/check
 >   local $0 value: Failure[2] [param read]
->   %0 = Read [$0] : Failure[2]
+>   %0 = Read copy [$0] : Failure[2]
 >   %1 = Call app/main/need_error[Failure[2]] (%0) : ()
 >   %2 = Block - : ()

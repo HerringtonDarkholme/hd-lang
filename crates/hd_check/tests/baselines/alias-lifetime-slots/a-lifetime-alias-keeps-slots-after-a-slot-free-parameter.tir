@@ -10,11 +10,11 @@ fn second['a, 'b](value: Mixed[i32, &'a string, 'b]) -> &'a string:
     value._1
 > app/main/second
 >   local $0 value: (i32, &string, &string) [param read]
->   %0 = Read [$0 .1] : &string
+>   %0 = Read copy [$0 .1] : &string
 >   %1 = Block %0 : &string
 fn third['a, 'b](value: Mixed[i32, &'a string, 'b]) -> &'b string:
     value._2
 > app/main/third
 >   local $0 value: (i32, &string, &string) [param read]
->   %0 = Read [$0 .2] : &string
+>   %0 = Read copy [$0 .2] : &string
 >   %1 = Block %0 : &string

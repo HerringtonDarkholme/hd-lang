@@ -11,12 +11,12 @@ fn collect(item: string, into: &mut List[string] = &mut []) -> usize:
 > app/main/collect
 >   local $0 item: string [param read]
 >   local $1 into: &mut List[string] [param read]
->   %0 = Read [$1] : &mut List[string]
->   %1 = Read [$0] : string
+>   %0 = Read borrow [$1] : &mut List[string]
+>   %1 = Read copy [$0] : string
 >   %2 = Call std/collections.list/impl[T] List[T].push[string] (%0, %1) : ()
 >   %6 = Block %5 : usize
     into.len()
->   %3 = Read [$1] : &mut List[string]
+>   %3 = Read borrow [$1] : &mut List[string]
 >   %4 = Coerce %3 [Weaken -] : &List[string]
 >   %5 = Call std/collections.list/impl[T] List[T].len[string] (%4) : usize
 
@@ -24,7 +24,7 @@ fn with_default(s: string) -> usize:
     collect(s)
 > app/main/with_default
 >   local $0 s: string [param read]
->   %0 = Read [$0] : string
+>   %0 = Read copy [$0] : string
 >   %1 = DefaultCall [app/main/collect.into []] [%0] : &mut List[string]
 >   %2 = Call app/main/collect[] (%0, %1) : usize
 >   %3 = Block %2 : usize
@@ -34,8 +34,8 @@ fn with_given(s: string, out: &mut List[string]) -> usize:
 > app/main/with_given
 >   local $0 s: string [param read]
 >   local $1 out: &mut List[string] [param read]
->   %0 = Read [$0] : string
->   %1 = Read [$1] : &mut List[string]
+>   %0 = Read copy [$0] : string
+>   %1 = Read borrow [$1] : &mut List[string]
 >   %2 = Call app/main/collect[] (%0, %1) : usize
 >   %3 = Block %2 : usize
 
@@ -44,8 +44,8 @@ fn labeled(name: string, suffix: string = "!") -> string:
 > app/main/labeled
 >   local $0 name: string [param read]
 >   local $1 suffix: string [param read]
->   %0 = Read [$0] : string
->   %1 = Read [$1] : string
+>   %0 = Read copy [$0] : string
+>   %1 = Read copy [$1] : string
 >   %2 = Intrinsic StrConcat [%0 %1] : string
 >   %3 = Block %2 : string
 
@@ -53,7 +53,7 @@ fn use_label(s: string) -> string:
     labeled(s)
 > app/main/use_label
 >   local $0 s: string [param read]
->   %0 = Read [$0] : string
+>   %0 = Read copy [$0] : string
 >   %1 = DefaultCall [app/main/labeled.suffix []] [%0] : string
 >   %2 = Call app/main/labeled[] (%0, %1) : string
 >   %3 = Block %2 : string
@@ -68,10 +68,10 @@ fn reference_default['a](
 >   local $0 source: &mut List[string] [param read]
 >   local $1 fresh: bool [param read]
 >   local $2 into: &mut List[string] [param read]
->   %0 = Read [$1] : bool
->   %1 = Read [$2] : &mut List[string]
+>   %0 = Read copy [$1] : bool
+>   %1 = Read move [$2] : &mut List[string]
 >   %2 = Block %1 : &mut List[string]
->   %3 = Read [$0] : &mut List[string]
+>   %3 = Read move [$0] : &mut List[string]
 >   %4 = Block %3 : &mut List[string]
 >   %5 = If %0 [%2 %4] : &mut List[string]
 >   %6 = Block %5 : &mut List[string]
@@ -82,16 +82,16 @@ fn returned_default(source: &mut List[string], fresh: bool) -> usize:
 >   local $0 source: &mut List[string] [param read]
 >   local $1 fresh: bool [param read]
 >   local $2 into: &mut List[string] [:= read assigned]
->   %0 = Read [$0] : &mut List[string]
->   %1 = Read [$1] : bool
+>   %0 = Read borrow [$0] : &mut List[string]
+>   %1 = Read copy [$1] : bool
 >   %2 = DefaultCall [app/main/reference_default.into []] [%0 %1] : &mut List[string]
 >   %3 = Call app/main/reference_default[] (%0, %1, %2) : &mut List[string]
 >   %4 = Store [$2] %3 : ()
 >   %10 = Block %9 : usize
     into.push("held")
->   %5 = Read [$2] : &mut List[string]
+>   %5 = Read borrow [$2] : &mut List[string]
 >   %6 = Call std/collections.list/impl[T] List[T].push[string] (%5, "held") : ()
     into.len()
->   %7 = Read [$2] : &mut List[string]
+>   %7 = Read borrow [$2] : &mut List[string]
 >   %8 = Coerce %7 [Weaken -] : &List[string]
 >   %9 = Call std/collections.list/impl[T] List[T].len[string] (%8) : usize

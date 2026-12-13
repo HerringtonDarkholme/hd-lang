@@ -11,7 +11,7 @@ fn str_lt(a: string, b: string) -> bool:
 >   %0 = Ref local [$0] : &string
 >   %1 = Ref local [$1] : &string
 >   %2 = Call std/cmp/PartialOrd.partial_cmp for string [] via Impl (%0, %1) : Ordering?
->   %3 = Read [%2 as #1 .0] : Ordering
+>   %3 = Read copy [%2 as #1 .0] : Ordering
 >   %4 = Block 1:bool : bool
 >   %5 = Block 0:bool : bool
 >   %6 = SwitchTag %3 [#0 %4 %5] : bool
@@ -28,7 +28,7 @@ fn list_le(a: List[string], b: List[string]) -> bool:
 >   %0 = Ref local [$0] : &List[string]
 >   %1 = Ref local [$1] : &List[string]
 >   %2 = Call std/cmp/PartialOrd.partial_cmp for List[string] [] via Impl (%0, %1) : Ordering?
->   %3 = Read [%2 as #1 .0] : Ordering
+>   %3 = Read copy [%2 as #1 .0] : Ordering
 >   %4 = Block 0:bool : bool
 >   %5 = Block 1:bool : bool
 >   %6 = SwitchTag %3 [#2 %4 %5] : bool
@@ -45,7 +45,7 @@ fn tuple_gt(a: (string, i64), b: (string, i64)) -> bool:
 >   %0 = Ref local [$0] : &(string, i64)
 >   %1 = Ref local [$1] : &(string, i64)
 >   %2 = Call std/cmp/PartialOrd.partial_cmp for (string, i64) [] via Impl (%0, %1) : Ordering?
->   %3 = Read [%2 as #1 .0] : Ordering
+>   %3 = Read copy [%2 as #1 .0] : Ordering
 >   %4 = Block 1:bool : bool
 >   %5 = Block 0:bool : bool
 >   %6 = SwitchTag %3 [#2 %4 %5] : bool
@@ -62,7 +62,7 @@ fn opt_ge(a: string?, b: string?) -> bool:
 >   %0 = Ref local [$0] : &(string?)
 >   %1 = Ref local [$1] : &(string?)
 >   %2 = Call std/cmp/PartialOrd.partial_cmp for string? [] via Impl (%0, %1) : Ordering?
->   %3 = Read [%2 as #1 .0] : Ordering
+>   %3 = Read copy [%2 as #1 .0] : Ordering
 >   %4 = Block 0:bool : bool
 >   %5 = Block 1:bool : bool
 >   %6 = SwitchTag %3 [#0 %4 %5] : bool

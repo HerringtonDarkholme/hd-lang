@@ -50,6 +50,6 @@ fn describe(
     debug(value)
 > app/main/describe
 >   local $0 value: Wrapped[true, 'x', 1, 2, 3, 4, "ok", 6, 7, 8, 9, 10] [param read]
->   %0 = Read [$0] : Wrapped[true, 'x', 1, 2, 3, 4, "ok", 6, 7, 8, 9, 10]
+>   %0 = Read copy [$0] : Wrapped[true, 'x', 1, 2, 3, 4, "ok", 6, 7, 8, 9, 10]
 >   %1 = Call std/format/debug[Wrapped[true, 'x', 1, 2, 3, 4, "ok", 6, 7, 8, 9, 10]] (%0) : string
 >   %2 = Block %1 : string

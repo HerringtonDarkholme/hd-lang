@@ -20,7 +20,7 @@ impl Tag for Named:
         self.label
 > app/main/impl Tag for Named.name
 >   local $0 self: Named [param read]
->   %0 = Read [$0 .label] : string
+>   %0 = Read copy [$0 .label] : string
 >   %1 = Block %0 : string
 
 fn read_tag() -> usize $ Tag:
@@ -29,7 +29,7 @@ fn read_tag() -> usize $ Tag:
 >   local $0 $ref: string [read assigned captured captured-assigned]
 >   %0 = ProviderGet Tag : Tag
 >   %1 = Coerce %0 [ProviderAsRef -] : &dyn Tag
->   %2 = Read [*%1] : Tag
+>   %2 = Read copy [*%1] : Tag
 >   %3 = Call app/main/Tag.name for Tag [] via TraitValue (%2) : string
 >   %4 = Store [$0] %3 : ()
 >   %5 = Ref local [$0] : &string
@@ -40,7 +40,7 @@ fn by_value(s: string) -> usize:
     $.with(Tag=Named { label: s }):
 > app/main/by_value
 >   local $0 s: string [param read]
->   %0 = Read [$0] : string
+>   %0 = Read copy [$0] : string
 >   %1 = NewStruct [%0] : Named
 >   %2 = Call std/rt.entry/host_provider[Named] (%1) : *mut Named
 >   %3 = Coerce %2 [RefToTraitValue -] : Tag
@@ -59,7 +59,7 @@ fn nested(a: string, b: string) -> usize:
 >   local $0 a: string [param read]
 >   local $1 b: string [param read]
 >   local $2 outer: usize [:= read assigned]
->   %0 = Read [$0] : string
+>   %0 = Read copy [$0] : string
 >   %1 = NewStruct [%0] : Named
 >   %2 = Call std/rt.entry/host_provider[Named] (%1) : *mut Named
 >   %3 = Coerce %2 [RefToTraitValue -] : Tag
@@ -73,7 +73,7 @@ fn nested(a: string, b: string) -> usize:
 >   %8 = Store [$2] %7 : ()
 >   %21 = Block %20 : usize
         $.with(Tag=Named { label: b }):
->   %9 = Read [$1] : string
+>   %9 = Read copy [$1] : string
 >   %10 = NewStruct [%9] : Named
 >   %11 = Call std/rt.entry/host_provider[Named] (%10) : *mut Named
 >   %12 = Coerce %11 [RefToTraitValue -] : Tag
@@ -82,7 +82,7 @@ fn nested(a: string, b: string) -> usize:
 >   %15 = Coerce %14 [RefAsProvider -] : Tag
 >   %20 = With [Tag %15] %19 : usize
             outer + read_tag()
->   %16 = Read [$2] : usize
+>   %16 = Read copy [$2] : usize
 >   %17 = Call app/main/read_tag[] () : usize
 >   %18 = Prim Add [%16 %17] : usize
 >   %19 = Block %18 : usize
@@ -91,7 +91,7 @@ fn apply(f: impl Fn() -> usize) -> usize:
     f()
 > app/main/apply
 >   local $0 f: impl Trait [param read]
->   %0 = Read [$0] : impl Trait
+>   %0 = Read borrow [$0] : impl Trait
 >   %1 = CallValue %0 [] : usize
 >   %2 = Block %1 : usize
 
@@ -101,7 +101,7 @@ fn lexical(s: string) -> usize:
 >   local $0 s: string [param read]
 >   local $1 tag: &dyn Tag [:= read assigned captured]
 >   local $2 $ref: string [read assigned captured captured-assigned]
->   %0 = Read [$0] : string
+>   %0 = Read copy [$0] : string
 >   %1 = NewStruct [%0] : Named
 >   %2 = Call std/rt.entry/host_provider[Named] (%1) : *mut Named
 >   %3 = Coerce %2 [RefToTraitValue -] : Tag
@@ -116,7 +116,7 @@ fn lexical(s: string) -> usize:
 >   %9 = Store [$1] %8 : ()
 >   %18 = Block %17 : usize
         apply(fn() -> usize: tag.name().len())
->   %10 = Read [*$1] : Tag
+>   %10 = Read copy [*$1] : Tag
 >   %11 = Call app/main/Tag.name for Tag [] via TraitValue (%10) : string
 >   %12 = Store [$2] %11 : ()
 >   %13 = Ref local [$2] : &string
@@ -140,7 +140,7 @@ fn unrelated_provider(s: string) -> usize:
 >   %6 = Store [$1] %5 : ()
 >   %20 = Block %19 : usize
     $.with(Tag=Named { label: s }):
->   %7 = Read [$0] : string
+>   %7 = Read copy [$0] : string
 >   %8 = NewStruct [%7] : Named
 >   %9 = Call std/rt.entry/host_provider[Named] (%8) : *mut Named
 >   %10 = Coerce %9 [RefToTraitValue -] : Tag
@@ -150,7 +150,7 @@ fn unrelated_provider(s: string) -> usize:
 >   %19 = With [Tag %13] %18 : usize
         read_tag() + f()
 >   %14 = Call app/main/read_tag[] () : usize
->   %15 = Read [$1] : closure fn() -> usize
+>   %15 = Read copy [$1] : closure fn() -> usize
 >   %16 = CallValue %15 [] : usize
 >   %17 = Prim Add [%14 %16] : usize
 >   %18 = Block %17 : usize

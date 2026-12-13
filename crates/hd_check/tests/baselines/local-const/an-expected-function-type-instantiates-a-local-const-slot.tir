@@ -11,7 +11,7 @@ fn apply(make: fn() -> Fixed[4]) -> Fixed[4]:
     make()
 > app/main/apply
 >   local $0 make: fn() -> Fixed[4] [param read]
->   %0 = Read [$0] : fn() -> Fixed[4]
+>   %0 = Read copy [$0] : fn() -> Fixed[4]
 >   %1 = CallValue %0 [] : Fixed[4]
 >   %2 = Block %1 : Fixed[4]
 fn outer() -> i32:
@@ -31,18 +31,18 @@ fn outer() -> i32:
 >   %5 = ItemRef app/main/named [5] : fn() -> Fixed[5]
 >   %6 = Store [$2] %5 : ()
     selected().value + other().value + apply(inner).value + ((inner::[4]))().value
->   %7 = Read [$1] : fn() -> Fixed[4]
+>   %7 = Read copy [$1] : fn() -> Fixed[4]
 >   %8 = CallValue %7 [] : Fixed[4]
->   %9 = Read [%8 .value] : i32
->   %10 = Read [$2] : fn() -> Fixed[5]
+>   %9 = Read copy [%8 .value] : i32
+>   %10 = Read copy [$2] : fn() -> Fixed[5]
 >   %11 = CallValue %10 [] : Fixed[5]
->   %12 = Read [%11 .value] : i32
+>   %12 = Read copy [%11 .value] : i32
 >   %13 = Prim Add [%9 %12] : i32
 >   %14 = Closure #1 : fn() -> Fixed[4]
 >   %15 = Call app/main/apply[] (%14) : Fixed[4]
->   %16 = Read [%15 .value] : i32
+>   %16 = Read copy [%15 .value] : i32
 >   %17 = Prim Add [%13 %16] : i32
 >   %18 = Closure #1 : fn() -> Fixed[4]
 >   %19 = CallValue %18 [] : Fixed[4]
->   %20 = Read [%19 .value] : i32
+>   %20 = Read copy [%19 .value] : i32
 >   %21 = Prim Add [%17 %20] : i32

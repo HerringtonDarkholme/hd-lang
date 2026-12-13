@@ -13,8 +13,8 @@ impl Shape for Sq:
     fn area(&self) -> i32:
         self.side * self.side
 > app/main/impl Shape for Sq.area
->   %0 = Read [*$0 .side] : i32
->   %1 = Read [*$0 .side] : i32
+>   %0 = Read copy [*$0 .side] : i32
+>   %1 = Read copy [*$0 .side] : i32
 >   %2 = Prim Mul [%0 %1] : i32
 >   %3 = Block %2 : i32
 
@@ -28,16 +28,16 @@ fn shapes(xs: List[*Sq]) -> List[*dyn Shape]:
 >   local $4 $ref: *Sq [read assigned captured]
 >   %0 = Call std/iter/FromListLiteral.literal_with_capacity for List[*dyn Shape] [*dyn Shape] via Impl (0:usize) : List[*dyn Shape]
 >   %1 = Store [$1] %0 : ()
->   %2 = Read [$0] : List[*Sq]
+>   %2 = Read move [$0] : List[*Sq]
 >   %3 = Call std/iter/Iterable.into_iter for List[*Sq] [*Sq] via Impl (%2) : ListIntoIter[*Sq]
 >   %4 = Store [$2] %3 : ()
 >   %5 = Ref mut local [$2] : &mut ListIntoIter[*Sq]
 >   %6 = Store [$3] %5 : ()
->   %7 = Read [$3] : &mut ListIntoIter[*Sq]
+>   %7 = Read borrow [$3] : &mut ListIntoIter[*Sq]
 >   %8 = Call std/iter/Iterator.next for ListIntoIter[*Sq] [*Sq] via Impl (%7) : *Sq?
->   %9 = Read [%8 as #1 .0] : *Sq
+>   %9 = Read copy [%8 as #1 .0] : *Sq
 >   %10 = Store [$4] %9 : ()
->   %11 = Read [$4] : *Sq
+>   %11 = Read copy [$4] : *Sq
 >   %12 = Coerce %11 [RefToTraitValue -] : Shape
 >   %13 = Block %12 : Shape
 >   %14 = RefDyn %13 : *dyn Shape
@@ -49,7 +49,7 @@ fn shapes(xs: List[*Sq]) -> List[*dyn Shape]:
 >   %20 = SwitchTag %8 [#1 %17 %19] : ()
 >   %21 = Block - : ()
 >   %22 = Loop %21 - : ()
->   %23 = Read [$1] : List[*dyn Shape]
+>   %23 = Read move [$1] : List[*dyn Shape]
 >   %24 = Block %23 : List[*dyn Shape]
 
 fn padded(xs: List[i32]) -> List[i32?]:
@@ -62,16 +62,16 @@ fn padded(xs: List[i32]) -> List[i32?]:
 >   %0 = Call std/iter/FromListLiteral.literal_with_capacity for List[i32?] [i32?] via Impl (1:usize) : List[i32?]
 >   %1 = Store [$1] %0 : ()
 >   %2 = Coerce 0:i32 [WrapSome -] : i32?
->   %3 = Read [$0] : List[i32]
+>   %3 = Read move [$0] : List[i32]
 >   %4 = Ref mut local [$1] : &mut List[i32?]
 >   %5 = Call std/iter/FromListLiteral.literal_push for List[i32?] [i32?] via Impl (%4, %2) : ()
 >   %6 = Call std/iter/Iterable.into_iter for List[i32] [i32] via Impl (%3) : ListIntoIter[i32]
 >   %7 = Store [$2] %6 : ()
 >   %8 = Ref mut local [$2] : &mut ListIntoIter[i32]
 >   %9 = Store [$3] %8 : ()
->   %10 = Read [$3] : &mut ListIntoIter[i32]
+>   %10 = Read borrow [$3] : &mut ListIntoIter[i32]
 >   %11 = Call std/iter/Iterator.next for ListIntoIter[i32] [i32] via Impl (%10) : i32?
->   %12 = Read [%11 as #1 .0] : i32
+>   %12 = Read copy [%11 as #1 .0] : i32
 >   %13 = Coerce %12 [WrapSome -] : i32?
 >   %14 = Ref mut local [$1] : &mut List[i32?]
 >   %15 = Call std/iter/FromListLiteral.literal_push for List[i32?] [i32?] via Impl (%14, %13) : ()
@@ -81,5 +81,5 @@ fn padded(xs: List[i32]) -> List[i32?]:
 >   %19 = SwitchTag %11 [#1 %16 %18] : ()
 >   %20 = Block - : ()
 >   %21 = Loop %20 - : ()
->   %22 = Read [$1] : List[i32?]
+>   %22 = Read move [$1] : List[i32?]
 >   %23 = Block %22 : List[i32?]

@@ -1,0 +1,37 @@
+# @dump: tir
+# The checker marks each read (#3095, hd_tir invariant 26): `copy` when
+# its type copies, `move` when its value moves where it is used (a call's
+# argument, a body's result), and `borrow` when every use only lends it
+# (a `&mut` reborrow, a match scrutinee, a struct update's base).
+struct Request:
+    id: usize
+    tags: List[string]
+    body: List[u8]
+
+enum Shape:
+    Dots(List[usize])
+    Empty
+
+fn count(xs: List[usize]) -> usize:
+    xs.len()
+
+fn grow(xs: &mut List[usize]) -> void:
+    xs.push(1)
+
+fn twice(xs: &mut List[usize]) -> void:
+    grow(xs)
+    grow(xs)
+
+fn size(shape: &Shape) -> usize:
+    match shape:
+        .Dots(xs) => xs.len()
+        .Empty => 0
+
+fn replace_body(request: Request, body: List[u8]) -> Request:
+    Request { ...request, body: body }
+
+fn keep[T](value: T) -> T:
+    value
+
+fn total(n: usize, xs: List[usize]) -> usize:
+    n + count(xs)

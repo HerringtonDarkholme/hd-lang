@@ -14,8 +14,8 @@ fn reward(player: &mut Player, points: i32) -> void:
     player.score += points
 > app/main/reward
 >   local $1 points: i32 [param read]
->   %0 = Read [*$0 .score] : i32
->   %1 = Read [$1] : i32
+>   %0 = Read copy [*$0 .score] : i32
+>   %1 = Read copy [$1] : i32
 >   %2 = Prim Add [%0 %1] : i32
 >   %3 = Store [*$0 .score] %2 : ()
 >   %4 = Block - : ()
@@ -27,12 +27,12 @@ fn rewarded(players: List[Player], best: usize, s: string) -> List[Player]:
 >   local $1 best: usize [param read]
 >   local $2 s: string [param read]
 >   local $3 out: List[Player] [read assigned captured captured-assigned]
->   %0 = Read [$0] : List[Player]
+>   %0 = Read move [$0] : List[Player]
 >   %1 = Store [$3] %0 : ()
 >   %20 = Block %19 : List[Player]
     reward(&mut out[best], 10)
 >   %2 = Ref mut local [$3] : &mut List[Player]
->   %3 = Read [$1] : usize
+>   %3 = Read copy [$1] : usize
 >   %4 = Call std/ops/IndexMut.index_mut for List[Player] [usize] via Impl (%2, %3) : &mut Player
 >   %5 = Ref mut local [*%4] : &mut Player
 >   %6 = LoanBegin %5 #1 : ()
@@ -40,18 +40,18 @@ fn rewarded(players: List[Player], best: usize, s: string) -> List[Player]:
 >   %8 = LoanClose %6 : ()
     out[best].score += 1
 >   %9 = Ref mut local [$3] : &mut List[Player]
->   %10 = Read [$1] : usize
+>   %10 = Read copy [$1] : usize
 >   %11 = Call std/ops/IndexMut.index_mut for List[Player] [usize] via Impl (%9, %10) : &mut Player
->   %12 = Read [*%11 .score] : i32
+>   %12 = Read copy [*%11 .score] : i32
 >   %13 = Prim Add [%12 1:i32] : i32
 >   %14 = Store [*%11 .score] %13 : ()
     out.push(Player { name: s, score: 0 })
 >   %15 = Ref mut local [$3] : &mut List[Player]
->   %16 = Read [$2] : string
+>   %16 = Read copy [$2] : string
 >   %17 = NewStruct [%16 0:i32] : Player
 >   %18 = Call std/collections.list/impl[T] List[T].push[Player] (%15, %17) : ()
     out
->   %19 = Read [$3] : List[Player]
+>   %19 = Read move [$3] : List[Player]
 
 fn by_key(m: Map[string, Player], k: string) -> Map[string, Player]:
     let mut out = m
@@ -59,7 +59,7 @@ fn by_key(m: Map[string, Player], k: string) -> Map[string, Player]:
 >   local $0 m: Map[string, Player] [param read]
 >   local $1 k: string [param read captured]
 >   local $2 out: Map[string, Player] [read assigned captured captured-assigned]
->   %0 = Read [$0] : Map[string, Player]
+>   %0 = Read move [$0] : Map[string, Player]
 >   %1 = Store [$2] %0 : ()
 >   %10 = Block %9 : Map[string, Player]
     reward(&mut out[&k], 10)
@@ -71,4 +71,4 @@ fn by_key(m: Map[string, Player], k: string) -> Map[string, Player]:
 >   %7 = Call app/main/reward[] (%5, 10:i32) : ()
 >   %8 = LoanClose %6 : ()
     out
->   %9 = Read [$2] : Map[string, Player]
+>   %9 = Read move [$2] : Map[string, Player]

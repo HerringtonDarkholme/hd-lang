@@ -17,6 +17,7 @@ use hd_types::{Ty, TyList};
 mod copy;
 pub mod guard;
 mod lift;
+pub mod marks;
 mod nest;
 mod owned;
 mod root;
@@ -3136,16 +3137,15 @@ fn vector_error(b: &Body, op: u32, ops: u32) -> Option<String> {
 }
 
 /// Invariant 22: the checker's TIR has no ownership
-/// (`docs/compiler/tir-v2.md`, "Invariants" 3): every `Read` has mode
-/// `use`, no `Ref` takes a count, and there is no ownership statement,
-/// exit set row or lifetime region row.
+/// (`docs/compiler/tir-v2.md`, "Invariants" 3): every `Read` has a mode,
+/// the checker's mark or `use` ([`marks`]), no `Ref` takes a count, and
+/// there is no ownership statement, exit set row or lifetime region row.
 fn no_ownership(b: &Body, errs: &mut Vec<VerifyError>) {
     for (i, (&tag, &[_, w])) in b.tags.iter().zip(&b.data).enumerate() {
         let what = match tag {
-            Tag::Read if w != ReadMode::Use as u32 => match ReadMode::from_u32(w) {
-                Some(m) => format!("a `Read` of mode {m:?} before the ownership passes"),
-                None => format!("a `Read` of unknown mode {w}"),
-            },
+            Tag::Read if ReadMode::from_u32(w).is_none() => {
+                format!("a `Read` of unknown mode {w}")
+            }
             Tag::Drop
             | Tag::LoanEnd
             | Tag::Retain
@@ -4413,8 +4413,9 @@ mod tests {
         }
     );
 
-    /// Invariant 22: the checker's TIR has no ownership: no decided read
-    /// mode, no ownership statement, no exit set, cancel block or region row.
+    /// Invariant 22: the checker's TIR has no ownership: a read has the
+    /// checker's mark or `use`, and there is no ownership statement, exit
+    /// set, cancel block or region row.
     #[test]
     fn checker_output_has_no_ownership() {
         use super::{ReadMode, verify};
@@ -4423,7 +4424,7 @@ mod tests {
             statement(b, Tag::Drop, "[$0]", n);
             read(b, "[$1]", ReadMode::Use, n);
         });
-        assert_eq!(findings(&verify(&body)), [(22, 0), (22, 1)]);
+        assert_eq!(findings(&verify(&body)), [(22, 1)]);
         let mut rows = owned_body(|_, _| {});
         assert!(verify(&rows).is_empty());
         rows.exit_drops
@@ -4432,6 +4433,56 @@ mod tests {
         rows.exit_drops.clear();
         rows.cancel.push((0, 0));
         assert_eq!(findings(&verify(&rows)), [(22, NONE)]);
+    }
+
+    fn store(b: &mut TirBuilder, place: &str, value: super::Ref, n: NodeIdx) {
+        let word = b.place(&place.parse().expect("place"));
+        b.emit(Tag::Store, word, value.0, Ty::VOID, n);
+    }
+
+    /// Invariant 26 (`marks`): a `copy` read's type copies, no place is
+    /// used after its `move` until a `Store` refills it, and no `borrow`
+    /// read's value is used after its place changed.
+    #[test]
+    fn the_checker_read_marks_hold() {
+        use super::ReadMode::{Borrow, Copy, Move};
+        use super::marks::{MARKS_INVARIANT as M, verify_marks};
+        let check =
+            |body: &super::Body, copies: bool| findings(&verify_marks(body, &mut |_| copies));
+        // A `copy` of a type that does not copy.
+        let body = owned_body(|b, n| {
+            read(b, "[$0]", Copy, n);
+        });
+        assert_eq!(check(&body, false), [(M, 0)]);
+        assert_eq!(check(&body, true), []);
+        // A read after a move, then none after a store refills the place.
+        let body = owned_body(|b, n| {
+            read(b, "[$0]", Move, n);
+            read(b, "[$0]", Move, n);
+        });
+        assert_eq!(check(&body, false), [(M, 1)]);
+        let body = owned_body(|b, n| {
+            read(b, "[$0]", Move, n);
+            let v = read(b, "[$1]", Move, n);
+            store(b, "[$0]", v, n);
+            read(b, "[$0]", Move, n);
+        });
+        assert_eq!(check(&body, false), []);
+        // A borrow's value used after a store into its place, and before.
+        let body = owned_body(|b, n| {
+            let v = read(b, "[$0]", Borrow, n);
+            let w = read(b, "[$1]", Copy, n);
+            store(b, "[$0]", w, n);
+            store(b, "[$1]", v, n);
+        });
+        assert_eq!(check(&body, true), [(M, 3)]);
+        let body = owned_body(|b, n| {
+            let v = read(b, "[$0]", Borrow, n);
+            store(b, "[$1]", v, n);
+            let w = read(b, "[$1]", Copy, n);
+            store(b, "[$0]", w, n);
+        });
+        assert_eq!(check(&body, true), []);
     }
 
     /// The new statements and columns print and parse back.

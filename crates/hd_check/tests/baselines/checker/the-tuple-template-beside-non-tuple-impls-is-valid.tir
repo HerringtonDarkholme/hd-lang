@@ -13,7 +13,7 @@ impl Encode for i64:
 > app/main/impl Encode for i64.encode
 >   local $0 self: i64 [param read captured]
 >   %0 = Ref local [$0] : &i64
->   %1 = Read [*%0] : i64
+>   %1 = Read copy [*%0] : i64
 >   %2 = Prim Conv [%1] : i64
 >   %3 = Call std/text/impl StringBuilder.signed_width[] (%2) : usize
 >   %4 = Prim Add [0:usize %3] : usize
@@ -37,8 +37,8 @@ impl[S] Walker[S] for Encoder:
     fn member[F < Encode & Copy](&mut self, h: Field[S, F], value: &F) -> Result[void, never]:
         self.out = self.out + value.encode() + ";"
 > app/main/impl[S] Walker[S] for Encoder.member
->   %0 = Read [*$0 .out] : string
->   %1 = Read [*$2] : F
+>   %0 = Read copy [*$0 .out] : string
+>   %1 = Read copy [*$2] : F
 >   %2 = Call app/main/Encode.encode for F [] via Bound (%1) : string
 >   %3 = Intrinsic StrConcat [%0 %2] : string
 >   %4 = Intrinsic StrConcat [%3 ";"] : string
@@ -61,7 +61,7 @@ impl[T < Tuple] Encode for T by Structure:
 >   %3 = Ref mut local [$1] : &mut Encoder
 >   %4 = Call std/meta/Structure.walk for T [Encoder] via Bound (%2, %3) : Result[(), never]
         w.out
->   %5 = Read [$1 .out] : string
+>   %5 = Read copy [$1 .out] : string
 
 struct Pair:
     a: i64

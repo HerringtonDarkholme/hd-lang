@@ -5,7 +5,7 @@ fn contextual(value: i32) -> i32 | string:
     ._0(value)
 > app/main/contextual
 >   local $0 value: i32 [param read]
->   %0 = Read [$0] : i32
+>   %0 = Read copy [$0] : i32
 >   %1 = NewVariant #0 [%0] : i32 | string
 >   %2 = Block %1 : i32 | string
 
@@ -13,7 +13,7 @@ fn qualified(value: string) -> i32 | string:
     Union._1(value)
 > app/main/qualified
 >   local $0 value: string [param read]
->   %0 = Read [$0] : string
+>   %0 = Read copy [$0] : string
 >   %1 = NewVariant #1 [%0] : i32 | string
 >   %2 = Block %1 : i32 | string
 
@@ -22,8 +22,8 @@ fn construct_with(value: i32, make: fn(i32) -> i32 | string) -> i32 | string:
 > app/main/construct_with
 >   local $0 value: i32 [param read]
 >   local $1 make: fn(i32) -> i32 | string [param read]
->   %0 = Read [$1] : fn(i32) -> i32 | string
->   %1 = Read [$0] : i32
+>   %0 = Read copy [$1] : fn(i32) -> i32 | string
+>   %1 = Read copy [$0] : i32
 >   %2 = CallValue %0 [%1] : i32 | string
 >   %3 = Block %2 : i32 | string
 
@@ -32,8 +32,8 @@ fn constructor_value(value: i32) -> i32 | string:
 > app/main/constructor_value
 >   local $0 value: i32 [param read]
 >   local $1 $0: i32 [param]
->   %0 = Read [$0] : i32
->   %1 = Read [$1] : i32
+>   %0 = Read copy [$0] : i32
+>   %1 = Read copy [$1] : i32
 >   %2 = NewVariant #0 [%1] : i32 | string
 >   %3 = Block %2 : i32 | string
 >   %4 = Closure #1 : fn(i32) -> i32 | string
@@ -44,7 +44,7 @@ fn failed(error: string) -> Result[i32, string]:
     .Err(error)
 > app/main/failed
 >   local $0 error: string [param read]
->   %0 = Read [$0] : string
+>   %0 = Read copy [$0] : string
 >   %1 = NewVariant #1 [%0] : Result[i32, string]
 >   %2 = Block %1 : Result[i32, string]
 
@@ -55,9 +55,9 @@ fn mapped(error: string) -> Result[i32, Errors]:
 > app/main/mapped
 >   local $0 error: string [param read]
 >   local $1 $0: string [param]
->   %0 = Read [$0] : string
+>   %0 = Read copy [$0] : string
 >   %1 = Call app/main/failed[] (%0) : Result[i32, string]
->   %2 = Read [$1] : string
+>   %2 = Read copy [$1] : string
 >   %3 = NewVariant #0 [%2] : string | bool
 >   %4 = Block %3 : string | bool
 >   %5 = Closure #1 : fn(string) -> string | bool
@@ -68,7 +68,7 @@ fn visit(value: i32 | string) -> void:
     match value:
 > app/main/visit
 >   local $0 value: i32 | string [param read]
->   %0 = Read [$0] : i32 | string
+>   %0 = Read copy [$0] : i32 | string
 >   %8 = Block - : never
 >   %9 = Match %0 [%8 %1 %2] : ()
 >   %10 = Block - : ()

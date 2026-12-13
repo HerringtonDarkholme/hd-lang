@@ -17,24 +17,24 @@ fn until_long(xs: List[string]) -> usize:
 >   %0 = Store [$1] 0:usize : ()
 >   %43 = Block %42 : usize
     for x in xs:
->   %1 = Read [$0] : List[string]
+>   %1 = Read move [$0] : List[string]
 >   %2 = Call std/iter/Iterable.into_iter for List[string] [string] via Impl (%1) : ListIntoIter[string]
 >   %3 = Store [$2] %2 : ()
 >   %4 = Ref mut local [$2] : &mut ListIntoIter[string]
 >   %5 = Store [$3] %4 : ()
->   %6 = Read [$3] : &mut ListIntoIter[string]
+>   %6 = Read borrow [$3] : &mut ListIntoIter[string]
 >   %7 = Call std/iter/Iterator.next for ListIntoIter[string] [string] via Impl (%6) : string?
 >   %28 = Block - : ()
 >   %29 = Break L0 - : never
 >   %30 = Block - : ()
->   %31 = Read [%7 as #1 .0] : string
+>   %31 = Read copy [%7 as #1 .0] : string
 >   %32 = Store [$4] %31 : ()
 >   %38 = Block - : never
 >   %39 = Match %7 [%38 %28 %30] : ()
 >   %40 = Block - : ()
 >   %41 = Loop %40 - : ()
         t := x + "!"
->   %8 = Read [$4] : string
+>   %8 = Read copy [$4] : string
 >   %9 = Intrinsic StrConcat [%8 "!"] : string
 >   %10 = Store [$5] %9 : ()
         if t.len() < 3:
@@ -54,10 +54,10 @@ fn until_long(xs: List[string]) -> usize:
 >   %20 = Break L0 - : never
 >   %21 = Block - : never
         n += t.len()
->   %23 = Read [$1] : usize
+>   %23 = Read copy [$1] : usize
 >   %24 = Ref local [$5] : &string
 >   %25 = Call std/text/impl string.len[] (%24) : usize
 >   %26 = Prim Add [%23 %25] : usize
 >   %27 = Store [$1] %26 : ()
     n
->   %42 = Read [$1] : usize
+>   %42 = Read copy [$1] : usize

@@ -17,7 +17,7 @@ fn id[T](value: T) -> T:
     value
 > app/main/id
 >   local $0 value: T [param read]
->   %0 = Read [$0] : T
+>   %0 = Read move [$0] : T
 >   %1 = Block %0 : T
 
 fn left_or_right(pair: &Pair, left: bool) -> &User:
@@ -25,7 +25,7 @@ fn left_or_right(pair: &Pair, left: bool) -> &User:
 > app/main/left_or_right
 >   local $1 left: bool [param read]
 >   local $2 o: &User? [read assigned]
->   %0 = Read [$1] : bool
+>   %0 = Read copy [$1] : bool
 >   %1 = Ref local [*$0 .left] : &User
 >   %2 = NewVariant #1 [%1] : &User?
 >   %3 = Block %2 : &User?
@@ -35,7 +35,7 @@ fn left_or_right(pair: &Pair, left: bool) -> &User:
 >   %7 = Store [$2] %6 : ()
 >   %11 = Block %10 : &User
     o.unwrap_or(&pair.right)
->   %8 = Read [$2] : &User?
+>   %8 = Read copy [$2] : &User?
 >   %9 = Ref local [*$0 .right] : &User
 >   %10 = Call std/option/impl[T] T?.unwrap_or[&User] (%8, %9) : &User
 
@@ -48,7 +48,7 @@ fn demo(u: &User) -> usize:
 >   %2 = Store [$1] %1 : ()
 >   %5 = Block %4 : usize
     n.len()
->   %3 = Read [$1] : &string
+>   %3 = Read copy [$1] : &string
 >   %4 = Call std/text/impl string.len[] (%3) : usize
 
 fn keep[T < 'static](value: T) -> *mut T:
@@ -56,7 +56,7 @@ fn keep[T < 'static](value: T) -> *mut T:
 > app/main/keep
 >   local $0 value: T [param read]
 >   local $1 $ref: T [read assigned captured captured-assigned]
->   %0 = Read [$0] : T
+>   %0 = Read move [$0] : T
 >   %1 = Store [$1] %0 : ()
 >   %2 = Ref mut [$1] : *mut T
 >   %3 = Block %2 : *mut T
@@ -65,7 +65,7 @@ fn later[T < 'static & Copy](value: T) -> fn() -> T:
     fn() -> T: value
 > app/main/later
 >   local $0 value: T [param read captured]
->   %0 = Read [$0] : T
+>   %0 = Read copy [$0] : T
 >   %1 = Block %0 : T
 >   %2 = Closure #1 : fn() -> T
 >   %3 = Block %2 : fn() -> T
@@ -75,12 +75,12 @@ fn bounded(u: User) -> usize:
 > app/main/bounded
 >   local $0 u: User [param read]
 >   local $1 kept: *mut User [:= read assigned]
->   %0 = Read [$0] : User
+>   %0 = Read copy [$0] : User
 >   %1 = Call app/main/keep[User] (%0) : *mut User
 >   %2 = Store [$1] %1 : ()
 >   %10 = Block %8 : usize
     later(kept)().name.len()
->   %3 = Read [$1] : *mut User
+>   %3 = Read copy [$1] : *mut User
 >   %4 = Call app/main/later[*mut User] (%3) : fn() -> *mut User
 >   %5 = CallValue %4 [] : *mut User
 >   %6 = Ref local [*%5 .name] : &string

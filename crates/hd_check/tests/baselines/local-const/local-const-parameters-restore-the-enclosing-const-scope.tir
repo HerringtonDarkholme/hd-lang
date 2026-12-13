@@ -19,7 +19,7 @@ fn outer[N < const usize](value: Fixed[N]) -> Fixed[N]:
 >   %5 = Block %4 : Fixed[M]
 >   %6 = Closure #3 : fn(Fixed[M]) -> Fixed[M]
         value
->   %4 = Read [$3] : Fixed[M]
+>   %4 = Read copy [$3] : Fixed[M]
     first::[true]()
 >   %7 = Closure #1 : fn() -> ()
 >   %8 = CallValue %7 [] : ()
@@ -28,5 +28,5 @@ fn outer[N < const usize](value: Fixed[N]) -> Fixed[N]:
 >   %10 = CallValue %9 [] : ()
     keep::[N](value)
 >   %11 = Closure #3 : fn(Fixed[N]) -> Fixed[N]
->   %12 = Read [$0] : Fixed[N]
+>   %12 = Read copy [$0] : Fixed[N]
 >   %13 = CallValue %11 [%12] : Fixed[N]

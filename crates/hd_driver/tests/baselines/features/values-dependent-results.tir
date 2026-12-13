@@ -17,7 +17,7 @@ fn first_name(us: &List[User]) -> &string:
     &us[0].name
 > app/main/first_name
 >   local $0 us: &List[User] [param read]
->   %0 = Read [$0] : &List[User]
+>   %0 = Read copy [$0] : &List[User]
 >   %1 = Call std/ops/Index.index for List[User] [usize] via Impl (%0, 0:usize) : &User
 >   %2 = Ref local [*%1 .name] : &string
 >   %3 = LoanBegin %2 #0 : ()

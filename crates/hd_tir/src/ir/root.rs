@@ -156,8 +156,11 @@ pub fn root_places(b: &mut Body, pure: Option<&dyn Fn(&Callee) -> bool>, t: &mut
     }
     t.ops = ops;
     for v in 0..n {
+        // A `copy` or `borrow` mark (#3095) folds as `use` does: each use
+        // keeps its own mark. A `move` takes its place's value, which a
+        // fold would leave there.
         if b.tags[v] != Tag::Read
-            || b.data[v][1] != super::ReadMode::Use as u32
+            || b.data[v][1] == super::ReadMode::Move as u32
             || t.topo.blk[v] == NONE
         {
             continue;

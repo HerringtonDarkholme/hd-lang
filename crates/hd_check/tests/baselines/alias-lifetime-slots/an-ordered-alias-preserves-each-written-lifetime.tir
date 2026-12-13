@@ -6,8 +6,8 @@ fn pair['a, 'b](left: &'a string, right: &'b string) -> Ordered[&'a string, &'b 
 > app/main/pair
 >   local $0 left: &string [param read]
 >   local $1 right: &string [param read]
->   %0 = Read [$0] : &string
->   %1 = Read [$1] : &string
+>   %0 = Read copy [$0] : &string
+>   %1 = Read copy [$1] : &string
 >   %2 = NewTuple - [%0 %1] : (&string, &string)
 >   %3 = Block %2 : (&string, &string)
 fn again['a, 'b](left: &'a string, right: &'b string) -> Ordered[&'a string, &'b string]:
@@ -15,7 +15,7 @@ fn again['a, 'b](left: &'a string, right: &'b string) -> Ordered[&'a string, &'b
 > app/main/again
 >   local $0 left: &string [param read]
 >   local $1 right: &string [param read]
->   %0 = Read [$0] : &string
->   %1 = Read [$1] : &string
+>   %0 = Read copy [$0] : &string
+>   %1 = Read copy [$1] : &string
 >   %2 = Call app/main/pair[] (%0, %1) : (&string, &string)
 >   %3 = Block %2 : (&string, &string)

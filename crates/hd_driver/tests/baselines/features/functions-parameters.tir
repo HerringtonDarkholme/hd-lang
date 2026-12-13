@@ -17,11 +17,11 @@ fn bumped(mut t: Tagged, s: string) -> Tagged:
 >   local $0 t: Tagged [param read assigned captured captured-assigned]
 >   local $1 s: string [param read]
 >   %0 = Ref mut local [$0 .tags] : &mut List[string]
->   %1 = Read [$1] : string
+>   %1 = Read copy [$1] : string
 >   %2 = Call std/collections.list/impl[T] List[T].push[string] (%0, %1) : ()
 >   %4 = Block %3 : Tagged
     t
->   %3 = Read [$0] : Tagged
+>   %3 = Read move [$0] : Tagged
 
 fn bump_only(mut t: Tagged, s: string) -> usize:
     t.tags.push(s)
@@ -29,7 +29,7 @@ fn bump_only(mut t: Tagged, s: string) -> usize:
 >   local $0 t: Tagged [param read assigned captured captured-assigned]
 >   local $1 s: string [param read]
 >   %0 = Ref mut local [$0 .tags] : &mut List[string]
->   %1 = Read [$1] : string
+>   %1 = Read copy [$1] : string
 >   %2 = Call std/collections.list/impl[T] List[T].push[string] (%0, %1) : ()
 >   %5 = Block %4 : usize
     t.tags.len()
@@ -41,8 +41,8 @@ fn last_use(t: Tagged, s: string) -> Tagged:
 > app/main/last_use
 >   local $0 t: Tagged [param read]
 >   local $1 s: string [param read]
->   %0 = Read [$0] : Tagged
->   %1 = Read [$1] : string
+>   %0 = Read move [$0] : Tagged
+>   %1 = Read copy [$1] : string
 >   %2 = Call app/main/bumped[] (%0, %1) : Tagged
 >   %3 = Block %2 : Tagged
 
@@ -54,7 +54,7 @@ fn kept_after(t: Tagged, s: string) -> usize:
 >   local $2 u: Tagged [:= read assigned captured]
 >   %0 = Ref local [$0] : &Tagged
 >   %1 = Call std/core/Clone.clone for Tagged [] via Impl (%0) : Tagged
->   %2 = Read [$1] : string
+>   %2 = Read copy [$1] : string
 >   %3 = Call app/main/bumped[] (%1, %2) : Tagged
 >   %4 = Store [$2] %3 : ()
 >   %10 = Block %9 : usize

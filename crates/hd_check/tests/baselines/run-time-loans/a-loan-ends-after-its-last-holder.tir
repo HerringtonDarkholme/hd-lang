@@ -20,12 +20,12 @@ fn rename(t: *mut Team, alias: *mut Team) -> i32:
 >   %2 = Store [$2] %0 : ()
 >   %10 = Block %9 : i32
     let k = *n
->   %3 = Read [*$2] : i32
+>   %3 = Read copy [*$2] : i32
 >   %4 = LoanClose %1 : ()
 >   %5 = Store [$3] %3 : ()
     alias.lead.age += 1
->   %6 = Read [*$1 .lead * .age] : i32
+>   %6 = Read copy [*$1 .lead * .age] : i32
 >   %7 = Prim Add [%6 1:i32] : i32
 >   %8 = Store [*$1 .lead * .age] %7 : ()
     k
->   %9 = Read [$3] : i32
+>   %9 = Read copy [$3] : i32

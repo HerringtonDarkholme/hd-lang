@@ -17,7 +17,7 @@ use std.encoding.Serialize
 >   %9 = Store [$2] %8 : ()
 >   %10 = Ref mut local [$2] : &mut List[*dyn Inspectable]
 >   %11 = Call std/iter/FromListLiteral.literal_push for List[*dyn Inspectable] [*dyn Inspectable] via Impl (%10, %7) : ()
->   %12 = Read [$2] : List[*dyn Inspectable]
+>   %12 = Read move [$2] : List[*dyn Inspectable]
 >   %13 = Store [$3] %12 : ()
 >   %14 = Ref [$3] : *List[*dyn Inspectable]
 >   %15 = NewStruct [%14] : Facts
@@ -27,7 +27,7 @@ use std.encoding.Serialize
 >   %1 = Store [$0] %0 : ()
 >   %2 = Ref [$0] : *EnumTagging
 >   %3 = Store [$1] %2 : ()
->   %4 = Read [$1] : *EnumTagging
+>   %4 = Read copy [$1] : *EnumTagging
 >   %5 = Coerce %4 [RefToTraitValue -] : Inspectable
 >   %6 = Block %5 : Inspectable
 >   %7 = RefDyn %6 : *dyn Inspectable
@@ -48,7 +48,7 @@ enum Point:
 >   %21 = Call std/iter/FromListLiteral.literal_push for List[*dyn Inspectable] [*dyn Inspectable] via Impl (%20, %8) : ()
 >   %22 = Ref mut local [$4] : &mut List[*dyn Inspectable]
 >   %23 = Call std/iter/FromListLiteral.literal_push for List[*dyn Inspectable] [*dyn Inspectable] via Impl (%22, %17) : ()
->   %24 = Read [$4] : List[*dyn Inspectable]
+>   %24 = Read move [$4] : List[*dyn Inspectable]
 >   %25 = Store [$5] %24 : ()
 >   %26 = Ref [$5] : *List[*dyn Inspectable]
 >   %27 = NewStruct [%26] : Facts
@@ -62,7 +62,7 @@ enum Point:
 >   %9 = Store [$2] %8 : ()
 >   %10 = Ref mut local [$2] : &mut List[*dyn Inspectable]
 >   %11 = Call std/iter/FromListLiteral.literal_push for List[*dyn Inspectable] [*dyn Inspectable] via Impl (%10, %7) : ()
->   %12 = Read [$2] : List[*dyn Inspectable]
+>   %12 = Read move [$2] : List[*dyn Inspectable]
 >   %13 = Store [$3] %12 : ()
 >   %14 = Ref [$3] : *List[*dyn Inspectable]
 >   %15 = NewStruct [%14] : Facts
@@ -73,7 +73,7 @@ enum Point:
 >   %2 = Store [$0] %1 : ()
 >   %3 = Ref [$0] : *EnumTagging
 >   %4 = Store [$1] %3 : ()
->   %5 = Read [$1] : *EnumTagging
+>   %5 = Read copy [$1] : *EnumTagging
 >   %6 = Coerce %5 [RefToTraitValue -] : Inspectable
 >   %7 = Block %6 : Inspectable
 >   %8 = RefDyn %7 : *dyn Inspectable
@@ -83,7 +83,7 @@ enum Point:
 >   %11 = Store [$2] %10 : ()
 >   %12 = Ref [$2] : *RenameAll
 >   %13 = Store [$3] %12 : ()
->   %14 = Read [$3] : *RenameAll
+>   %14 = Read copy [$3] : *RenameAll
 >   %15 = Coerce %14 [RefToTraitValue -] : Inspectable
 >   %16 = Block %15 : Inspectable
 >   %17 = RefDyn %16 : *dyn Inspectable
@@ -93,7 +93,7 @@ enum Shape:
 >   %1 = Store [$0] %0 : ()
 >   %2 = Ref [$0] : *Rename
 >   %3 = Store [$1] %2 : ()
->   %4 = Read [$1] : *Rename
+>   %4 = Read copy [$1] : *Rename
 >   %5 = Coerce %4 [RefToTraitValue -] : Inspectable
 >   %6 = Block %5 : Inspectable
 >   %7 = RefDyn %6 : *dyn Inspectable
@@ -110,7 +110,7 @@ enum Shape:
 >   %9 = Store [$2] %8 : ()
 >   %10 = Ref mut local [$2] : &mut List[*dyn Inspectable]
 >   %11 = Call std/iter/FromListLiteral.literal_push for List[*dyn Inspectable] [*dyn Inspectable] via Impl (%10, %7) : ()
->   %12 = Read [$2] : List[*dyn Inspectable]
+>   %12 = Read move [$2] : List[*dyn Inspectable]
 >   %13 = Store [$3] %12 : ()
 >   %14 = Ref [$3] : *List[*dyn Inspectable]
 >   %15 = NewStruct [%14] : Facts
@@ -120,7 +120,7 @@ enum Shape:
 >   %1 = Store [$0] %0 : ()
 >   %2 = Ref [$0] : *EnumTagging
 >   %3 = Store [$1] %2 : ()
->   %4 = Read [$1] : *EnumTagging
+>   %4 = Read copy [$1] : *EnumTagging
 >   %5 = Coerce %4 [RefToTraitValue -] : Inspectable
 >   %6 = Block %5 : Inspectable
 >   %7 = RefDyn %6 : *dyn Inspectable

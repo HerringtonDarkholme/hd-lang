@@ -3,11 +3,11 @@ app/main/bumper
   local $0 counter: *mut Counter [param read]
   local $1 $receiver: *mut Counter [read assigned captured]
   local $2 $0: i32 [param]
-  %0 = Read [$0] : *mut Counter
+  %0 = Read copy [$0] : *mut Counter
   %1 = Store [$1] %0 : ()
-  %2 = Read [$1] : *mut Counter
+  %2 = Read copy [$1] : *mut Counter
   %3 = LoanBegin %2 #0 : ()
-  %4 = Read [$2] : i32
+  %4 = Read copy [$2] : i32
   %5 = LoanBegin %2 #2 : ()
   %6 = Call app/main/impl Counter.bump[] (%2, %4) : ()
   %7 = LoanClose %3 : ()

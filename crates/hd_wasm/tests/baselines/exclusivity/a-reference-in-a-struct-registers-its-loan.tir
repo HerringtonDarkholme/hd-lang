@@ -22,7 +22,7 @@ fn in_struct(t: &Team, alias: *mut User) -> string:
     alias.name = "b"
 >   %4 = Store [*$1 .name] "b" : ()
     *held.name
->   %5 = Read [$2 .name *] : string
+>   %5 = Read copy [$2 .name *] : string
 >   %6 = LoanClose %1 : ()
 
 fn in_tuple(t: &Team, alias: *mut User) -> string:
@@ -37,7 +37,7 @@ fn in_tuple(t: &Team, alias: *mut User) -> string:
     alias.name = "b"
 >   %4 = Store [*$1 .name] "b" : ()
     *held._0
->   %5 = Read [$2 .0 *] : string
+>   %5 = Read copy [$2 .0 *] : string
 >   %6 = LoanClose %1 : ()
 
 fn in_option(t: &Team, alias: *mut User) -> string:
@@ -53,16 +53,16 @@ fn in_option(t: &Team, alias: *mut User) -> string:
     alias.name = "b"
 >   %4 = Store [*$1 .name] "b" : ()
     match held:
->   %5 = Read [$2] : &string?
+>   %5 = Read copy [$2] : &string?
 >   %9 = LoanClose %1 : ()
 >   %20 = Block - : never
 >   %21 = Match %5 [%20 %8 %10] : string
 >   %22 = LoanClose %1 : ()
         .Some(name) => *name
->   %6 = Read [*$3] : string
+>   %6 = Read copy [*$3] : string
 >   %7 = LoanClose %1 : ()
 >   %8 = Block %6 : string
->   %11 = Read [%5 as #1 .0] : &string
+>   %11 = Read copy [%5 as #1 .0] : &string
 >   %12 = Store [$3] %11 : ()
 >   %14 = Block - : never
 >   %15 = LoanClose %1 : ()

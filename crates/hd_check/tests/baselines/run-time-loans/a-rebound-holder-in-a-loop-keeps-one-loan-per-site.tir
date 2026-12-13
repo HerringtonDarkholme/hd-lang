@@ -30,8 +30,8 @@ fn sum(head: *mut Node) -> usize:
 >   %34 = LoanClose %19 : ()
 >   %35 = LoanClose %22 : ()
         total += current.value
->   %4 = Read [$2] : usize
->   %5 = Read [*$1 .value] : usize
+>   %4 = Read copy [$2] : usize
+>   %5 = Read copy [*$1 .value] : usize
 >   %6 = Prim Add [%4 %5] : usize
 >   %7 = Store [$2] %6 : ()
 >   %24 = Block - : ()
@@ -55,4 +55,4 @@ fn sum(head: *mut Node) -> usize:
 >   %22 = LoanBegin %21 #0 : ()
 >   %23 = Store [$1] %21 : ()
     total
->   %36 = Read [$2] : usize
+>   %36 = Read copy [$2] : usize

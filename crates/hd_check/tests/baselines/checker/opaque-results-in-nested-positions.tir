@@ -13,7 +13,7 @@ fn many() -> List[impl Display]:
 >   %3 = Call std/iter/FromListLiteral.literal_push for List[usize] [usize] via Impl (%2, 1:usize) : ()
 >   %4 = Ref mut local [$0] : &mut List[usize]
 >   %5 = Call std/iter/FromListLiteral.literal_push for List[usize] [usize] via Impl (%4, 2:usize) : ()
->   %6 = Read [$0] : List[usize]
+>   %6 = Read move [$0] : List[usize]
 >   %7 = Block %6 : List[usize]
 
 fn pair() -> (impl Display, impl Display):
@@ -26,7 +26,7 @@ fn maybe(b: bool) -> (impl Display)?:
     if b: .Some(1) else: .None
 > app/main/maybe
 >   local $0 b: bool [param read]
->   %0 = Read [$0] : bool
+>   %0 = Read copy [$0] : bool
 >   %1 = NewVariant #1 [1:usize] : usize?
 >   %2 = Block %1 : usize?
 >   %3 = NewVariant #0 [] : usize?
@@ -44,7 +44,7 @@ fn rest() -> (i32, List[impl Display]...):
 >   %3 = Call std/iter/FromListLiteral.literal_push for List[usize] [usize] via Impl (%2, 2:usize) : ()
 >   %4 = Ref mut local [$0] : &mut List[usize]
 >   %5 = Call std/iter/FromListLiteral.literal_push for List[usize] [usize] via Impl (%4, 3:usize) : ()
->   %6 = Read [$0] : List[usize]
+>   %6 = Read move [$0] : List[usize]
 >   %7 = NewTuple %6 [1:i32] : (i32, List[usize]...)
 >   %8 = Block %7 : (i32, List[usize]...)
 
@@ -70,7 +70,7 @@ fn count(n: i32) -> List[impl Display]:
 > app/main/count
 >   local $0 n: i32 [param read]
 >   local $1 $ref: List[usize] [read assigned captured captured-assigned]
->   %0 = Read [$0] : i32
+>   %0 = Read copy [$0] : i32
 >   %1 = Prim Eq [%0 0:i32] : bool
 >   %9 = If %1 [%8 -] : ()
 >   %13 = Block %12 : List[usize]
@@ -79,11 +79,11 @@ fn count(n: i32) -> List[impl Display]:
 >   %3 = Store [$1] %2 : ()
 >   %4 = Ref mut local [$1] : &mut List[usize]
 >   %5 = Call std/iter/FromListLiteral.literal_push for List[usize] [usize] via Impl (%4, 1:usize) : ()
->   %6 = Read [$1] : List[usize]
+>   %6 = Read move [$1] : List[usize]
 >   %7 = Return %6 : never
 >   %8 = Block - : never
     count(n - 1)
->   %10 = Read [$0] : i32
+>   %10 = Read copy [$0] : i32
 >   %11 = Prim Sub [%10 1:i32] : i32
 >   %12 = Call app/main/count[] (%11) : List[impl Display]
 

@@ -10,13 +10,13 @@ fn direct(b: &mut StringBuilder, n: i32, c: char) -> void:
 >   local $0 b: &mut StringBuilder [param read]
 >   local $1 n: i32 [param read captured]
 >   local $2 c: char [param read captured]
->   %0 = Read [$0] : &mut StringBuilder
+>   %0 = Read borrow [$0] : &mut StringBuilder
 >   %1 = Ref local [$1] : &i32
 >   %2 = Call std/format/Display.to_string for i32 [] via Impl (%1) : string
 >   %3 = Call std/text/impl StringBuilder.push[] (%0, %2) : ()
 >   %8 = Block - : ()
     b.push(c.to_string())
->   %4 = Read [$0] : &mut StringBuilder
+>   %4 = Read borrow [$0] : &mut StringBuilder
 >   %5 = Ref local [$2] : &char
 >   %6 = Call std/format/Display.to_string for char [] via Impl (%5) : string
 >   %7 = Call std/text/impl StringBuilder.push[] (%4, %6) : ()
@@ -29,11 +29,11 @@ fn interpolated(b: &mut StringBuilder, n: u8, x: f64, s: string) -> void:
 >   local $2 x: f64 [param read]
 >   local $3 s: string [param read captured]
 >   local $4 $ref: f64 [read assigned captured captured-assigned]
->   %0 = Read [$0] : &mut StringBuilder
+>   %0 = Read borrow [$0] : &mut StringBuilder
 >   %1 = Ref local [$1] : &u8
 >   %2 = Call std/format/Display.to_string for u8 [] via Impl (%1) : string
 >   %3 = Call std/text/impl StringBuilder.text_width[] (%2) : usize
->   %4 = Read [$2] : f64
+>   %4 = Read copy [$2] : f64
 >   %5 = Prim Mul [%4 2.0:f64] : f64
 >   %6 = Store [$4] %5 : ()
 >   %7 = Ref local [$4] : &f64

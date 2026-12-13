@@ -17,15 +17,15 @@ impl Parser:
 >   local $1 mark: usize [param read]
 >   local $2 held: usize [:= read assigned]
 >   local $3 word: usize [read assigned mutated]
->   %0 = Read [*$0 .held] : usize
+>   %0 = Read copy [*$0 .held] : usize
 >   %1 = Store [$2] %0 : ()
 >   %24 = Block - : ()
         let word = mark
->   %2 = Read [$1] : usize
+>   %2 = Read copy [$1] : usize
 >   %3 = Store [$3] %2 : ()
         while word < held:
->   %4 = Read [$3] : usize
->   %5 = Read [$2] : usize
+>   %4 = Read copy [$3] : usize
+>   %5 = Read copy [$2] : usize
 >   %6 = Prim Lt [%4 %5] : bool
 >   %17 = Break L0 - : never
 >   %18 = Block - : ()
@@ -35,17 +35,17 @@ impl Parser:
             self.index.push(self.pending[word])
 >   %7 = Ref mut local [*$0 .index] : &mut List[usize]
 >   %8 = Ref local [*$0 .pending] : &List[usize]
->   %9 = Read [$3] : usize
+>   %9 = Read copy [$3] : usize
 >   %10 = Call std/ops/Index.index for List[usize] [usize] via Impl (%8, %9) : &usize
->   %11 = Read [*%10] : usize
+>   %11 = Read copy [*%10] : usize
 >   %12 = Call std/collections.list/impl[T] List[T].push[usize] (%7, %11) : ()
 >   %16 = Block - : ()
             word = word + 1
->   %13 = Read [$3] : usize
+>   %13 = Read copy [$3] : usize
 >   %14 = Prim Add [%13 1:usize] : usize
 >   %15 = Store [$3] %14 : ()
         self.held = mark
->   %22 = Read [$1] : usize
+>   %22 = Read copy [$1] : usize
 >   %23 = Store [*$0 .held] %22 : ()
 
     fn refill(&mut self, n: usize) -> void:
@@ -56,20 +56,20 @@ impl Parser:
 >   local $3 $end: usize [assigned]
 >   local $4 $incl: bool [assigned]
 >   local $5 i: usize [read assigned]
->   %0 = Read [$1] : usize
+>   %0 = Read copy [$1] : usize
 >   %1 = NewStruct [0:usize %0 0:bool] : Range[usize]
->   %2 = Read [%1 .start] : usize
+>   %2 = Read copy [%1 .start] : usize
 >   %3 = Store [$2] %2 : ()
->   %4 = Read [%1 .end] : usize
+>   %4 = Read copy [%1 .end] : usize
 >   %5 = Store [$3] %4 : ()
->   %6 = Read [%1 .inclusive] : bool
+>   %6 = Read copy [%1 .inclusive] : bool
 >   %7 = Store [$4] %6 : ()
->   %8 = Read [$2] : usize
->   %9 = Read [$3] : usize
+>   %8 = Read copy [$2] : usize
+>   %9 = Read copy [$3] : usize
 >   %10 = Prim Lt [%8 %9] : bool
->   %11 = Read [$2] : usize
+>   %11 = Read copy [$2] : usize
 >   %12 = Store [$5] %11 : ()
->   %13 = Read [$2] : usize
+>   %13 = Read copy [$2] : usize
 >   %14 = Prim Add [%13 1:usize] : usize
 >   %15 = Store [$2] %14 : ()
 >   %20 = Block - : ()
@@ -81,8 +81,8 @@ impl Parser:
 >   %26 = Block - : ()
             self.index[i] = self.held
 >   %16 = Ref mut local [*$0 .index] : &mut List[usize]
->   %17 = Read [$5] : usize
->   %18 = Read [*$0 .held] : usize
+>   %17 = Read copy [$5] : usize
+>   %18 = Read copy [*$0 .held] : usize
 >   %19 = Call std/ops/IndexSet.index_set for List[usize] [usize, usize] via Impl (%16, %17, %18) : ()
 
     fn snapshot(&mut self, n: usize) -> usize:
@@ -97,24 +97,24 @@ impl Parser:
 >   local $7 i: usize [read assigned]
 >   %0 = Call std/iter/FromListLiteral.literal_with_capacity for List[usize] [usize] via Impl (0:usize) : List[usize]
 >   %1 = Store [$2] %0 : ()
->   %2 = Read [$2] : List[usize]
+>   %2 = Read move [$2] : List[usize]
 >   %3 = Store [$3] %2 : ()
 >   %35 = Block %34 : usize
         for i in 0..n:
->   %4 = Read [$1] : usize
+>   %4 = Read copy [$1] : usize
 >   %5 = NewStruct [0:usize %4 0:bool] : Range[usize]
->   %6 = Read [%5 .start] : usize
+>   %6 = Read copy [%5 .start] : usize
 >   %7 = Store [$4] %6 : ()
->   %8 = Read [%5 .end] : usize
+>   %8 = Read copy [%5 .end] : usize
 >   %9 = Store [$5] %8 : ()
->   %10 = Read [%5 .inclusive] : bool
+>   %10 = Read copy [%5 .inclusive] : bool
 >   %11 = Store [$6] %10 : ()
->   %12 = Read [$4] : usize
->   %13 = Read [$5] : usize
+>   %12 = Read copy [$4] : usize
+>   %13 = Read copy [$5] : usize
 >   %14 = Prim Lt [%12 %13] : bool
->   %15 = Read [$4] : usize
+>   %15 = Read copy [$4] : usize
 >   %16 = Store [$7] %15 : ()
->   %17 = Read [$4] : usize
+>   %17 = Read copy [$4] : usize
 >   %18 = Prim Add [%17 1:usize] : usize
 >   %19 = Store [$4] %18 : ()
 >   %27 = Block - : ()
@@ -129,8 +129,8 @@ impl Parser:
 >   %22 = Store [$3] %21 : ()
             self.index[i] = self.held
 >   %23 = Ref mut local [*$0 .index] : &mut List[usize]
->   %24 = Read [$7] : usize
->   %25 = Read [*$0 .held] : usize
+>   %24 = Read copy [$7] : usize
+>   %25 = Read copy [*$0 .held] : usize
 >   %26 = Call std/ops/IndexSet.index_set for List[usize] [usize, usize] via Impl (%23, %24, %25) : ()
         last.len()
 >   %33 = Ref local [$3] : &List[usize]
@@ -148,27 +148,27 @@ pub fn main() -> void $ Console:
 >   local $6 i: usize [read assigned]
 >   %0 = Call std/iter/FromListLiteral.literal_with_capacity for List[usize] [usize] via Impl (0:usize) : List[usize]
 >   %1 = Store [$0] %0 : ()
->   %2 = Read [$0] : List[usize]
+>   %2 = Read move [$0] : List[usize]
 >   %3 = Call std/iter/FromListLiteral.literal_with_capacity for List[usize] [usize] via Impl (0:usize) : List[usize]
 >   %4 = Store [$1] %3 : ()
->   %5 = Read [$1] : List[usize]
+>   %5 = Read move [$1] : List[usize]
 >   %6 = NewStruct [%2 %5 0:usize] : Parser
 >   %7 = Store [$2] %6 : ()
 >   %54 = Block - : ()
     for i in 0..4:
 >   %8 = NewStruct [0:usize 4:usize 0:bool] : Range[usize]
->   %9 = Read [%8 .start] : usize
+>   %9 = Read copy [%8 .start] : usize
 >   %10 = Store [$3] %9 : ()
->   %11 = Read [%8 .end] : usize
+>   %11 = Read copy [%8 .end] : usize
 >   %12 = Store [$4] %11 : ()
->   %13 = Read [%8 .inclusive] : bool
+>   %13 = Read copy [%8 .inclusive] : bool
 >   %14 = Store [$5] %13 : ()
->   %15 = Read [$3] : usize
->   %16 = Read [$4] : usize
+>   %15 = Read copy [$3] : usize
+>   %16 = Read copy [$4] : usize
 >   %17 = Prim Lt [%15 %16] : bool
->   %18 = Read [$3] : usize
+>   %18 = Read copy [$3] : usize
 >   %19 = Store [$6] %18 : ()
->   %20 = Read [$3] : usize
+>   %20 = Read copy [$3] : usize
 >   %21 = Prim Add [%20 1:usize] : usize
 >   %22 = Store [$3] %21 : ()
 >   %26 = Block - : ()
@@ -179,7 +179,7 @@ pub fn main() -> void $ Console:
 >   %31 = Loop %30 - : ()
         p.pending.push(i)
 >   %23 = Ref mut local [$2 .pending] : &mut List[usize]
->   %24 = Read [$6] : usize
+>   %24 = Read copy [$6] : usize
 >   %25 = Call std/collections.list/impl[T] List[T].push[usize] (%23, %24) : ()
     p.held = 4
 >   %32 = Store [$2 .held] 4:usize : ()

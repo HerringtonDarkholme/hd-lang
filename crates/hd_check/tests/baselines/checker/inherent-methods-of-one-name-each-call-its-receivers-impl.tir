@@ -22,14 +22,14 @@ impl A:
     fn get(self) -> i32: self.a
 > app/main/impl A.get
 >   local $0 self: A [param read]
->   %0 = Read [$0 .a] : i32
+>   %0 = Read copy [$0 .a] : i32
 >   %1 = Block %0 : i32
 
 impl B:
     fn get(self) -> i32: self.b + 1
 > app/main/impl B.get
 >   local $0 self: B [param read]
->   %0 = Read [$0 .b] : i32
+>   %0 = Read copy [$0 .b] : i32
 >   %1 = Prim Add [%0 1:i32] : i32
 >   %2 = Block %1 : i32
 
@@ -37,7 +37,7 @@ impl[T] Box[T]:
     fn get(self) -> T: self.v
 > app/main/impl[T] Box[T].get
 >   local $0 self: Box[T] [param read]
->   %0 = Read [$0 .v] : T
+>   %0 = Read move [$0 .v] : T
 >   %1 = Block %0 : T
 
 impl E:
@@ -45,7 +45,7 @@ impl E:
         match self:
 > app/main/impl E.get
 >   local $0 self: E [param read]
->   %0 = Read [$0] : E
+>   %0 = Read copy [$0] : E
 >   %8 = Block - : never
 >   %9 = Match %0 [%8 %1 %2] : i32
 >   %10 = Block %9 : i32
@@ -65,7 +65,7 @@ fn make[T](v: T) -> Box[T]:
     Box { v: v }
 > app/main/make
 >   local $0 v: T [param read]
->   %0 = Read [$0] : T
+>   %0 = Read move [$0] : T
 >   %1 = NewStruct [%0] : Box[T]
 >   %2 = Block %1 : Box[T]
 
@@ -89,12 +89,12 @@ fn total() -> i32:
 >   %6 = NewStruct [5:i32] : N
 >   %7 = Store [$3] %6 : ()
     a.get() + b.get() + r.get() + make(+3).get() + E.Two.get() + n.get()
->   %8 = Read [$0] : A
+>   %8 = Read copy [$0] : A
 >   %9 = Call app/main/impl A.get[] (%8) : i32
->   %10 = Read [$1] : B
+>   %10 = Read copy [$1] : B
 >   %11 = Call app/main/impl B.get[] (%10) : i32
 >   %12 = Prim Add [%9 %11] : i32
->   %13 = Read [*$2] : B
+>   %13 = Read copy [*$2] : B
 >   %14 = Call app/main/impl B.get[] (%13) : i32
 >   %15 = Prim Add [%12 %14] : i32
 >   %16 = Call app/main/make[i32] (3:i32) : Box[i32]
@@ -103,6 +103,6 @@ fn total() -> i32:
 >   %19 = NewVariant #1 [] : E
 >   %20 = Call app/main/impl E.get[] (%19) : i32
 >   %21 = Prim Add [%18 %20] : i32
->   %22 = Read [$3] : N
+>   %22 = Read copy [$3] : N
 >   %23 = Call app/main/impl N.get[] (%22) : i32
 >   %24 = Prim Add [%21 %23] : i32

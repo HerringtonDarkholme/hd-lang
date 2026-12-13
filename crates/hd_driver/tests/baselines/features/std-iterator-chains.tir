@@ -11,7 +11,7 @@ fn lens(xs: List[string]) -> List[usize]:
 > app/main/lens
 >   local $0 xs: List[string] [param read]
 >   local $1 s: string [param read captured]
->   %0 = Read [$0] : List[string]
+>   %0 = Read move [$0] : List[string]
 >   %1 = Call std/iter/Iterable.into_iter for List[string] [string] via Impl (%0) : ListIntoIter[string]
 >   %2 = Ref local [$1] : &string
 >   %3 = Call std/text/impl string.len[] (%2) : usize
@@ -27,20 +27,20 @@ fn loud(xs: List[string]) -> List[string]:
 >   local $0 xs: List[string] [param read]
 >   local $1 s: &string [param read]
 >   local $2 s: string [param read]
->   %0 = Read [$0] : List[string]
+>   %0 = Read move [$0] : List[string]
 >   %1 = Call std/iter/Iterable.into_iter for List[string] [string] via Impl (%0) : ListIntoIter[string]
 >   %7 = Call std/iter/Iterator.filter for ListIntoIter[string] [string, closure fn(&string) -> bool] via Impl (%1, %6) : Filter[ListIntoIter[string], string, closure fn(&string) -> bool]
 >   %12 = Call std/iter/Iterator.map for Filter[ListIntoIter[string], string, closure fn(&string) -> bool] [string, string, closure fn(string) -> string] via Impl (%7, %11) : MapIter[Filter[ListIntoIter[string], string, closure fn(&string) -> bool], string, string, closure fn(string) -> string]
 >   %13 = Call std/iter/Iterator.collect for MapIter[Filter[ListIntoIter[string], string, closure fn(&string) -> bool], string, string, closure fn(string) -> string] [string, List[string]] via Impl (%12) : List[string]
 >   %14 = Block %13 : List[string]
         .filter(fn(s: &string) -> bool: s.len() > 2)
->   %2 = Read [$1] : &string
+>   %2 = Read copy [$1] : &string
 >   %3 = Call std/text/impl string.len[] (%2) : usize
 >   %4 = Prim Gt [%3 2:usize] : bool
 >   %5 = Block %4 : bool
 >   %6 = Closure #1 : closure fn(&string) -> bool
         .map(fn(s: string) -> string: s + "!")
->   %8 = Read [$2] : string
+>   %8 = Read copy [$2] : string
 >   %9 = Intrinsic StrConcat [%8 "!"] : string
 >   %10 = Block %9 : string
 >   %11 = Closure #2 : closure fn(string) -> string

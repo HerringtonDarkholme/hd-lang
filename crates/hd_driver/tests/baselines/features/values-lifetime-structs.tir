@@ -17,7 +17,7 @@ fn parser['a](src: &'a string) -> Parser[string, 'a]:
     Parser { src: src, pos: 0 }
 > app/main/parser
 >   local $0 src: &string [param read]
->   %0 = Read [$0] : &string
+>   %0 = Read copy [$0] : &string
 >   %1 = NewStruct [%0 0:usize] : Parser[string]
 >   %2 = Block %1 : Parser[string]
 
@@ -27,19 +27,19 @@ fn word['a](t: Token[string, 'a], fallback: &'a string) -> &'a string:
 >   local $0 t: Token[string] [param read]
 >   local $1 fallback: &string [param read]
 >   local $2 w: &string [read assigned]
->   %0 = Read [$0] : Token[string]
+>   %0 = Read copy [$0] : Token[string]
 >   %12 = Block - : never
 >   %13 = Match %0 [%12 %2 %4] : &string
 >   %14 = Block %13 : &string
         Token.Word(w) => w
->   %1 = Read [$2] : &string
+>   %1 = Read copy [$2] : &string
 >   %2 = Block %1 : &string
->   %5 = Read [%0 as #0 .0] : &string
+>   %5 = Read copy [%0 as #0 .0] : &string
 >   %6 = Store [$2] %5 : ()
 >   %8 = Block - : never
 >   %11 = SwitchTag %0 [#0 %8 %10] : never
         Token.End => fallback
->   %3 = Read [$1] : &string
+>   %3 = Read copy [$1] : &string
 >   %4 = Block %3 : &string
 
 fn length(text: string) -> usize:
@@ -52,9 +52,9 @@ fn length(text: string) -> usize:
 >   %2 = Store [$1] %1 : ()
 >   %7 = Block %6 : usize
     p.src.len() + p.pos
->   %3 = Read [$1 .src] : &string
+>   %3 = Read copy [$1 .src] : &string
 >   %4 = Call std/text/impl string.len[] (%3) : usize
->   %5 = Read [$1 .pos] : usize
+>   %5 = Read copy [$1 .pos] : usize
 >   %6 = Prim Add [%4 %5] : usize
 
 fn token(text: string, other: string) -> usize:

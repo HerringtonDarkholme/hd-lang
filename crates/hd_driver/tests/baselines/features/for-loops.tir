@@ -16,30 +16,30 @@ fn over_value(xs: List[string]) -> usize:
 >   %0 = Store [$1] 0:usize : ()
 >   %28 = Block %27 : usize
     for x in xs:
->   %1 = Read [$0] : List[string]
+>   %1 = Read move [$0] : List[string]
 >   %2 = Call std/iter/Iterable.into_iter for List[string] [string] via Impl (%1) : ListIntoIter[string]
 >   %3 = Store [$2] %2 : ()
 >   %4 = Ref mut local [$2] : &mut ListIntoIter[string]
 >   %5 = Store [$3] %4 : ()
->   %6 = Read [$3] : &mut ListIntoIter[string]
+>   %6 = Read borrow [$3] : &mut ListIntoIter[string]
 >   %7 = Call std/iter/Iterator.next for ListIntoIter[string] [string] via Impl (%6) : string?
 >   %13 = Block - : ()
 >   %14 = Break L0 - : never
 >   %15 = Block - : ()
->   %16 = Read [%7 as #1 .0] : string
+>   %16 = Read copy [%7 as #1 .0] : string
 >   %17 = Store [$4] %16 : ()
 >   %23 = Block - : never
 >   %24 = Match %7 [%23 %13 %15] : ()
 >   %25 = Block - : ()
 >   %26 = Loop %25 - : ()
         n += x.len()
->   %8 = Read [$1] : usize
+>   %8 = Read copy [$1] : usize
 >   %9 = Ref local [$4] : &string
 >   %10 = Call std/text/impl string.len[] (%9) : usize
 >   %11 = Prim Add [%8 %10] : usize
 >   %12 = Store [$1] %11 : ()
     n
->   %27 = Read [$1] : usize
+>   %27 = Read copy [$1] : usize
 
 fn over_ref(xs: &List[string]) -> usize:
     let n: usize = 0
@@ -52,30 +52,30 @@ fn over_ref(xs: &List[string]) -> usize:
 >   %0 = Store [$1] 0:usize : ()
 >   %28 = Block %27 : usize
     for x in xs:
->   %1 = Read [$0] : &List[string]
+>   %1 = Read copy [$0] : &List[string]
 >   %2 = Call std/iter/Iterable.into_iter for &List[string] [&string] via Impl (%1) : ListIter[string]
 >   %3 = Store [$2] %2 : ()
 >   %4 = Ref mut local [$2] : &mut ListIter[string]
 >   %5 = Store [$3] %4 : ()
->   %6 = Read [$3] : &mut ListIter[string]
+>   %6 = Read borrow [$3] : &mut ListIter[string]
 >   %7 = Call std/iter/Iterator.next for ListIter[string] [&string] via Impl (%6) : &string?
 >   %13 = Block - : ()
 >   %14 = Break L0 - : never
 >   %15 = Block - : ()
->   %16 = Read [%7 as #1 .0] : &string
+>   %16 = Read copy [%7 as #1 .0] : &string
 >   %17 = Store [$4] %16 : ()
 >   %23 = Block - : never
 >   %24 = Match %7 [%23 %13 %15] : ()
 >   %25 = Block - : ()
 >   %26 = Loop %25 - : ()
         n += x.len()
->   %8 = Read [$1] : usize
->   %9 = Read [$4] : &string
+>   %8 = Read copy [$1] : usize
+>   %9 = Read copy [$4] : &string
 >   %10 = Call std/text/impl string.len[] (%9) : usize
 >   %11 = Prim Add [%8 %10] : usize
 >   %12 = Store [$1] %11 : ()
     n
->   %27 = Read [$1] : usize
+>   %27 = Read copy [$1] : usize
 
 fn over_mut(xs: &mut List[string]) -> void:
     for x in &mut *xs:
@@ -88,12 +88,12 @@ fn over_mut(xs: &mut List[string]) -> void:
 >   %2 = Store [$1] %1 : ()
 >   %3 = Ref mut local [$1] : &mut ListIterMut[string]
 >   %4 = Store [$2] %3 : ()
->   %5 = Read [$2] : &mut ListIterMut[string]
+>   %5 = Read borrow [$2] : &mut ListIterMut[string]
 >   %6 = Call std/iter/Iterator.next for ListIterMut[string] [&mut string] via Impl (%5) : &mut string?
 >   %10 = Block - : ()
 >   %11 = Break L0 - : never
 >   %12 = Block - : ()
->   %13 = Read [%6 as #1 .0] : &mut string
+>   %13 = Read move [%6 as #1 .0] : &mut string
 >   %14 = Store [$3] %13 : ()
 >   %20 = Block - : never
 >   %21 = Match %6 [%20 %10 %12] : ()
@@ -101,7 +101,7 @@ fn over_mut(xs: &mut List[string]) -> void:
 >   %23 = Loop %22 - : ()
 >   %24 = Block - : ()
         *x += "!"
->   %7 = Read [*$3] : string
+>   %7 = Read copy [*$3] : string
 >   %8 = Intrinsic StrConcat [%7 "!"] : string
 >   %9 = Store [*$3] %8 : ()
 
@@ -116,21 +116,21 @@ fn keep_each(xs: List[string]) -> List[string]:
 >   local $5 x: string [read assigned]
 >   %0 = Call std/iter/FromListLiteral.literal_with_capacity for List[string] [string] via Impl (0:usize) : List[string]
 >   %1 = Store [$1] %0 : ()
->   %2 = Read [$1] : List[string]
+>   %2 = Read move [$1] : List[string]
 >   %3 = Store [$2] %2 : ()
 >   %29 = Block %28 : List[string]
     for x in xs:
->   %4 = Read [$0] : List[string]
+>   %4 = Read move [$0] : List[string]
 >   %5 = Call std/iter/Iterable.into_iter for List[string] [string] via Impl (%4) : ListIntoIter[string]
 >   %6 = Store [$3] %5 : ()
 >   %7 = Ref mut local [$3] : &mut ListIntoIter[string]
 >   %8 = Store [$4] %7 : ()
->   %9 = Read [$4] : &mut ListIntoIter[string]
+>   %9 = Read borrow [$4] : &mut ListIntoIter[string]
 >   %10 = Call std/iter/Iterator.next for ListIntoIter[string] [string] via Impl (%9) : string?
 >   %14 = Block - : ()
 >   %15 = Break L0 - : never
 >   %16 = Block - : ()
->   %17 = Read [%10 as #1 .0] : string
+>   %17 = Read copy [%10 as #1 .0] : string
 >   %18 = Store [$5] %17 : ()
 >   %24 = Block - : never
 >   %25 = Match %10 [%24 %14 %16] : ()
@@ -138,10 +138,10 @@ fn keep_each(xs: List[string]) -> List[string]:
 >   %27 = Loop %26 - : ()
         out.push(x)
 >   %11 = Ref mut local [$2] : &mut List[string]
->   %12 = Read [$5] : string
+>   %12 = Read copy [$5] : string
 >   %13 = Call std/collections.list/impl[T] List[T].push[string] (%11, %12) : ()
     out
->   %28 = Read [$2] : List[string]
+>   %28 = Read move [$2] : List[string]
 
 fn comprehension(xs: List[string]) -> List[usize]:
     [for x in xs => x.len()]
@@ -153,12 +153,12 @@ fn comprehension(xs: List[string]) -> List[usize]:
 >   local $4 x: string [read assigned captured]
 >   %0 = Call std/iter/FromListLiteral.literal_with_capacity for List[usize] [usize] via Impl (0:usize) : List[usize]
 >   %1 = Store [$1] %0 : ()
->   %2 = Read [$0] : List[string]
+>   %2 = Read move [$0] : List[string]
 >   %3 = Call std/iter/Iterable.into_iter for List[string] [string] via Impl (%2) : ListIntoIter[string]
 >   %4 = Store [$2] %3 : ()
 >   %5 = Ref mut local [$2] : &mut ListIntoIter[string]
 >   %6 = Store [$3] %5 : ()
->   %7 = Read [$3] : &mut ListIntoIter[string]
+>   %7 = Read borrow [$3] : &mut ListIntoIter[string]
 >   %8 = Call std/iter/Iterator.next for ListIntoIter[string] [string] via Impl (%7) : string?
 >   %9 = Ref local [$4] : &string
 >   %10 = Call std/text/impl string.len[] (%9) : usize
@@ -167,11 +167,11 @@ fn comprehension(xs: List[string]) -> List[usize]:
 >   %13 = Block - : ()
 >   %14 = Break L0 - : never
 >   %15 = Block - : ()
->   %16 = Read [%8 as #1 .0] : string
+>   %16 = Read copy [%8 as #1 .0] : string
 >   %17 = Store [$4] %16 : ()
 >   %23 = Block - : never
 >   %24 = Match %8 [%23 %13 %15] : ()
 >   %25 = Block - : ()
 >   %26 = Loop %25 - : ()
->   %27 = Read [$1] : List[usize]
+>   %27 = Read move [$1] : List[usize]
 >   %28 = Block %27 : List[usize]

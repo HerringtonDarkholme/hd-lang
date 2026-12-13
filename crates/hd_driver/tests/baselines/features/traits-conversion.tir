@@ -14,7 +14,7 @@ impl From[string] for Name:
         Name { text: value }
 > app/main/impl From[string] for Name.from
 >   local $0 value: string [param read]
->   %0 = Read [$0] : string
+>   %0 = Read copy [$0] : string
 >   %1 = NewStruct [%0] : Name
 >   %2 = Block %1 : Name
 
@@ -22,7 +22,7 @@ fn convert(s: string) -> Name:
     Name::from(s)
 > app/main/convert
 >   local $0 s: string [param read]
->   %0 = Read [$0] : string
+>   %0 = Read copy [$0] : string
 >   %1 = Call std/convert/From.from for Name [string] via Impl (%0) : Name
 >   %2 = Block %1 : Name
 
@@ -31,9 +31,9 @@ fn name_len(s: string) -> usize:
 > app/main/name_len
 >   local $0 s: string [param read]
 >   local $1 $ref: string [read assigned captured captured-assigned]
->   %0 = Read [$0] : string
+>   %0 = Read copy [$0] : string
 >   %1 = Call std/convert/From.from for Name [string] via Impl (%0) : Name
->   %2 = Read [%1 .text] : string
+>   %2 = Read copy [%1 .text] : string
 >   %3 = Store [$1] %2 : ()
 >   %4 = Ref local [$1] : &string
 >   %5 = Call std/text/impl string.len[] (%4) : usize

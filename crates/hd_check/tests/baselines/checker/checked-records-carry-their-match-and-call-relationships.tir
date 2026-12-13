@@ -17,7 +17,7 @@ fn required() -> usize $ Source:
 > app/main/required
 >   %0 = ProviderGet Source : Source
 >   %1 = Coerce %0 [ProviderAsRef -] : &dyn Source
->   %2 = Read [*%1] : Source
+>   %2 = Read copy [*%1] : Source
 >   %3 = LoanBegin %2 #0 : ()
 >   %4 = Call app/main/Source.value for Source [] via TraitValue (%2) : usize
 >   %5 = LoanClose %3 : ()
@@ -28,7 +28,7 @@ fn selected(choice: Choice) -> usize $ Source:
 > app/main/selected
 >   local $0 choice: Choice [param read]
 >   local $1 value: usize [read assigned]
->   %0 = Read [$0] : Choice
+>   %0 = Read copy [$0] : Choice
 >   %12 = Block - : never
 >   %13 = Match %0 [%12 %2 %4] : usize
 >   %14 = Block %13 : usize
@@ -38,9 +38,9 @@ fn selected(choice: Choice) -> usize $ Source:
 >   %6 = Block - : never
 >   %11 = SwitchTag %0 [#0 %6 %10] : never
         .Other(value) => value
->   %3 = Read [$1] : usize
+>   %3 = Read copy [$1] : usize
 >   %4 = Block %3 : usize
->   %7 = Read [%0 as #1 .0] : usize
+>   %7 = Read copy [%0 as #1 .0] : usize
 >   %8 = Store [$1] %7 : ()
 
 fn bounded[T < Source](source: T) -> usize:

@@ -10,7 +10,7 @@ fn outer[T, N < const i32, $ R](value: T) -> impl Eq:
 >   %5 = Block %4 : impl Eq
         +4
     inner()
->   %3 = Read [$1] : fn() -> impl Eq
+>   %3 = Read copy [$1] : fn() -> impl Eq
 >   %4 = CallValue %3 [] : impl Eq
 
 fn pair[T, $ R, N < const i32](value: T) -> (impl Eq, impl Eq):
@@ -33,7 +33,7 @@ fn uses() -> void:
 >   %8 = Block - : ()
     same(pair::[i32, $(), 1](+0)._0, pair::[i32, $(), 1](+1)._0)
 >   %3 = Call app/main/pair[i32, $(), 1] (0:i32) : (impl Eq, impl Eq)
->   %4 = Read [%3 .0] : impl Eq
+>   %4 = Read move [%3 .0] : impl Eq
 >   %5 = Call app/main/pair[i32, $(), 1] (1:i32) : (impl Eq, impl Eq)
->   %6 = Read [%5 .0] : impl Eq
+>   %6 = Read move [%5 .0] : impl Eq
 >   %7 = Call app/main/same[impl Eq] (%4, %6) : ()

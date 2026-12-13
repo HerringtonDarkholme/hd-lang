@@ -19,7 +19,7 @@ impl Recorder for Log:
 > app/main/impl Recorder for Log.note
 >   local $1 s: string [param read]
 >   %0 = Ref mut local [*$0 .lines] : &mut List[string]
->   %1 = Read [$1] : string
+>   %1 = Read copy [$1] : string
 >   %2 = Call std/collections.list/impl[T] List[T].push[string] (%0, %1) : ()
 >   %3 = Block - : ()
 
@@ -40,14 +40,14 @@ fn tick(s: string) -> usize $ Recorder:
 >   %2 = Store [$1] %1 : ()
 >   %13 = Block %11 : usize
     rec.note(s)
->   %3 = Read [*$1] : Recorder
+>   %3 = Read copy [*$1] : Recorder
 >   %4 = LoanBegin %3 #0 : ()
->   %5 = Read [$0] : string
+>   %5 = Read copy [$0] : string
 >   %6 = LoanBegin %3 #2 : ()
 >   %7 = Call app/main/Recorder.note for Recorder [] via TraitValue (%3, %5) : ()
 >   %8 = LoanClose %4 : ()
     rec.total()
->   %9 = Read [*$1] : Recorder
+>   %9 = Read copy [*$1] : Recorder
 >   %10 = LoanBegin %9 #0 : ()
 >   %11 = Call app/main/Recorder.total for Recorder [] via TraitValue (%9) : usize
 >   %12 = LoanClose %10 : ()
@@ -63,27 +63,27 @@ fn demo(a: string, b: string) -> usize:
 >   local $5 $ref: *mut Log [read assigned captured]
 >   %0 = Call std/iter/FromListLiteral.literal_with_capacity for List[string] [string] via Impl (0:usize) : List[string]
 >   %1 = Store [$2] %0 : ()
->   %2 = Read [$2] : List[string]
+>   %2 = Read move [$2] : List[string]
 >   %3 = NewStruct [%2] : Log
 >   %4 = Store [$3] %3 : ()
 >   %5 = Ref mut [$3] : *mut Log
 >   %6 = Store [$4] %5 : ()
 >   %24 = Block %22 : usize
     $.with(Recorder=tally):
->   %7 = Read [$4] : *mut Log
+>   %7 = Read copy [$4] : *mut Log
 >   %8 = Store [$5] %7 : ()
->   %9 = Read [$5] : *mut Log
+>   %9 = Read copy [$5] : *mut Log
 >   %10 = Coerce %9 [RefToTraitValue -] : Recorder
 >   %11 = Block %10 : Recorder
 >   %12 = RefDyn %11 : *mut dyn Recorder
 >   %13 = Coerce %12 [RefAsProvider -] : Recorder
 >   %19 = With [Recorder %13] %18 : ()
         _ := tick(a)
->   %14 = Read [$0] : string
+>   %14 = Read copy [$0] : string
 >   %15 = Call app/main/tick[] (%14) : usize
 >   %18 = Block - : ()
         _ := tick(b)
->   %16 = Read [$1] : string
+>   %16 = Read copy [$1] : string
 >   %17 = Call app/main/tick[] (%16) : usize
     tally.lines.len()
 >   %20 = Ref local [*$4 .lines] : &List[string]

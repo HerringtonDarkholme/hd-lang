@@ -16,26 +16,26 @@ fn integer(value: Key[1 + 2]) -> Key[3]:
     value
 > app/main/integer
 >   local $0 value: Key[3] [param read]
->   %0 = Read [$0] : Key[3]
+>   %0 = Read copy [$0] : Key[3]
 >   %1 = Block %0 : Key[3]
 
 fn boolean(value: Flag[true || (1i32 / 0i32 == 0i32)]) -> Flag[true]:
     value
 > app/main/boolean
 >   local $0 value: Flag[true] [param read]
->   %0 = Read [$0] : Flag[true]
+>   %0 = Read copy [$0] : Flag[true]
 >   %1 = Block %0 : Flag[true]
 
 fn character(value: Scalar['a']) -> Scalar['a']:
     value
 > app/main/character
 >   local $0 value: Scalar['a'] [param read]
->   %0 = Read [$0] : Scalar['a']
+>   %0 = Read copy [$0] : Scalar['a']
 >   %1 = Block %0 : Scalar['a']
 
 fn text(value: Text["ab" + "cd"]) -> Text["abcd"]:
     value
 > app/main/text
 >   local $0 value: Text["abcd"] [param read]
->   %0 = Read [$0] : Text["abcd"]
+>   %0 = Read copy [$0] : Text["abcd"]
 >   %1 = Block %0 : Text["abcd"]

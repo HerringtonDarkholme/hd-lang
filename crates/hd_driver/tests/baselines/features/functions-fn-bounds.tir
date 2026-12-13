@@ -21,9 +21,9 @@ fn invoke[F < Fn(string) -> usize](f: F, s: string) -> usize:
 > app/main/invoke
 >   local $0 f: F [param read]
 >   local $1 s: string [param read]
->   %0 = Read [$0] : F
->   %1 = Read [$1] : string
->   %2 = Read [$0] : F
+>   %0 = Read borrow [$0] : F
+>   %1 = Read copy [$1] : string
+>   %2 = Read borrow [$0] : F
 >   %3 = CallValue %2 [%1] : usize
 >   %4 = Block %3 : usize
 
@@ -33,14 +33,14 @@ fn static_bound(s: string) -> usize:
 >   local $0 s: string [param read]
 >   local $1 x: string [param read captured]
 >   %0 = ItemRef app/main/width [] : fn(string) -> usize
->   %1 = Read [$0] : string
+>   %1 = Read copy [$0] : string
 >   %2 = Call app/main/invoke[fn(string) -> usize] (%0, %1) : usize
 >   %3 = Ref local [$1] : &string
 >   %4 = Call std/text/impl string.len[] (%3) : usize
 >   %5 = Prim Add [%4 1:usize] : usize
 >   %6 = Block %5 : usize
 >   %7 = Closure #1 : closure fn(string) -> usize
->   %8 = Read [$0] : string
+>   %8 = Read copy [$0] : string
 >   %9 = Call app/main/invoke[closure fn(string) -> usize] (%7, %8) : usize
 >   %10 = Prim Add [%2 %9] : usize
 >   %11 = Block %10 : usize
@@ -53,17 +53,17 @@ fn each[F < FnMut(string) -> void](xs: List[string], mut f: F) -> void:
 >   local $2 $ref: ListIntoIter[string] [read assigned captured captured-assigned]
 >   local $3 $iter: &mut ListIntoIter[string] [assigned]
 >   local $4 x: string [read assigned]
->   %0 = Read [$0] : List[string]
+>   %0 = Read move [$0] : List[string]
 >   %1 = Call std/iter/Iterable.into_iter for List[string] [string] via Impl (%0) : ListIntoIter[string]
 >   %2 = Store [$2] %1 : ()
 >   %3 = Ref mut local [$2] : &mut ListIntoIter[string]
 >   %4 = Store [$3] %3 : ()
->   %5 = Read [$3] : &mut ListIntoIter[string]
+>   %5 = Read borrow [$3] : &mut ListIntoIter[string]
 >   %6 = Call std/iter/Iterator.next for ListIntoIter[string] [string] via Impl (%5) : string?
 >   %11 = Block - : ()
 >   %12 = Break L0 - : never
 >   %13 = Block - : ()
->   %14 = Read [%6 as #1 .0] : string
+>   %14 = Read copy [%6 as #1 .0] : string
 >   %15 = Store [$4] %14 : ()
 >   %21 = Block - : never
 >   %22 = Match %6 [%21 %11 %13] : ()
@@ -71,9 +71,9 @@ fn each[F < FnMut(string) -> void](xs: List[string], mut f: F) -> void:
 >   %24 = Loop %23 - : ()
 >   %25 = Block - : ()
         f(x)
->   %7 = Read [$1] : F
->   %8 = Read [$4] : string
->   %9 = Read [$1] : F
+>   %7 = Read borrow [$1] : F
+>   %8 = Read copy [$4] : string
+>   %9 = Read borrow [$1] : F
 >   %10 = CallValue %9 [%8] : ()
 
 fn fn_mut(xs: List[string]) -> usize:
@@ -85,8 +85,8 @@ fn fn_mut(xs: List[string]) -> usize:
 >   %0 = Store [$1] 0:usize : ()
 >   %11 = Block %10 : usize
     each(xs, fn(x: string) -> void: n += x.len())
->   %1 = Read [$0] : List[string]
->   %2 = Read [$1] : usize
+>   %1 = Read move [$0] : List[string]
+>   %2 = Read copy [$1] : usize
 >   %3 = Ref local [$2] : &string
 >   %4 = Call std/text/impl string.len[] (%3) : usize
 >   %5 = Prim Add [%2 %4] : usize
@@ -95,4 +95,4 @@ fn fn_mut(xs: List[string]) -> usize:
 >   %8 = Closure #1 : closure fn(string) -> ()
 >   %9 = Call app/main/each[closure fn(string) -> ()] (%1, %8) : ()
     n
->   %10 = Read [$1] : usize
+>   %10 = Read copy [$1] : usize

@@ -2,6 +2,6 @@
 app/main/run
   local $0 n: i32 [param read]
   %0 = NewStruct [] : Item
-  %1 = Read [$0] : i32
+  %1 = Read copy [$0] : i32
   %2 = Call app/main/Pick.pick for Item [i32] via Impl (%0, %1) : i32
   %3 = Block %2 : i32

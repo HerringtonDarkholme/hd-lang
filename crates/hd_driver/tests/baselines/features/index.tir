@@ -13,7 +13,7 @@ fn list_read(xs: List[string], i: usize) -> usize:
 >   local $0 xs: List[string] [param read captured]
 >   local $1 i: usize [param read]
 >   %0 = Ref local [$0] : &List[string]
->   %1 = Read [$1] : usize
+>   %1 = Read copy [$1] : usize
 >   %2 = Call std/ops/Index.index for List[string] [usize] via Impl (%0, %1) : &string
 >   %3 = Ref local [*%2] : &string
 >   %4 = LoanBegin %3 #0 : ()
@@ -27,9 +27,9 @@ fn list_take(xs: List[string], i: usize) -> string:
 >   local $0 xs: List[string] [param read captured]
 >   local $1 i: usize [param read]
 >   %0 = Ref local [$0] : &List[string]
->   %1 = Read [$1] : usize
+>   %1 = Read copy [$1] : usize
 >   %2 = Call std/ops/Index.index for List[string] [usize] via Impl (%0, %1) : &string
->   %3 = Read [*%2] : string
+>   %3 = Read copy [*%2] : string
 >   %4 = Block %3 : string
 
 fn list_write(xs: &mut List[string], i: usize, s: string) -> void:
@@ -38,9 +38,9 @@ fn list_write(xs: &mut List[string], i: usize, s: string) -> void:
 >   local $0 xs: &mut List[string] [param read]
 >   local $1 i: usize [param read]
 >   local $2 s: string [param read]
->   %0 = Read [$0] : &mut List[string]
->   %1 = Read [$1] : usize
->   %2 = Read [$2] : string
+>   %0 = Read borrow [$0] : &mut List[string]
+>   %1 = Read copy [$1] : usize
+>   %2 = Read copy [$2] : string
 >   %3 = Call std/ops/IndexSet.index_set for List[string] [usize, string] via Impl (%0, %1, %2) : ()
 >   %4 = Block - : ()
 
@@ -57,10 +57,10 @@ fn map_read(m: Map[string, string], k: string) -> usize:
 >   %15 = Match %2 [%14 %5 %6] : usize
 >   %16 = Block %15 : usize
         .Some(v) => v.len()
->   %3 = Read [$2] : &string
+>   %3 = Read copy [$2] : &string
 >   %4 = Call std/text/impl string.len[] (%3) : usize
 >   %5 = Block %4 : usize
->   %7 = Read [%2 as #1 .0] : &string
+>   %7 = Read copy [%2 as #1 .0] : &string
 >   %8 = Store [$2] %7 : ()
 >   %10 = Block - : never
 >   %13 = SwitchTag %2 [#1 %10 %12] : never
@@ -73,9 +73,9 @@ fn map_write(m: &mut Map[string, string], k: string, v: string) -> void:
 >   local $0 m: &mut Map[string, string] [param read]
 >   local $1 k: string [param read]
 >   local $2 v: string [param read]
->   %0 = Read [$0] : &mut Map[string, string]
->   %1 = Read [$1] : string
->   %2 = Read [$2] : string
+>   %0 = Read borrow [$0] : &mut Map[string, string]
+>   %1 = Read copy [$1] : string
+>   %2 = Read copy [$2] : string
 >   %3 = Call std/ops/IndexSet.index_set for Map[string, string] [string, string] via Impl (%0, %1, %2) : ()
 >   %4 = Block - : ()
 
@@ -85,17 +85,17 @@ fn uniq_read(xs: &List[string], i: usize) -> usize:
 >   local $0 xs: &List[string] [param read]
 >   local $1 i: usize [param read]
 >   local $2 s: &string [read assigned]
->   %0 = Read [$0] : &List[string]
->   %1 = Read [$1] : usize
+>   %0 = Read copy [$0] : &List[string]
+>   %1 = Read copy [$1] : usize
 >   %2 = Call std/collections.list/impl[T] List[T].get_ref[string] (%0, %1) : &string?
 >   %14 = Block - : never
 >   %15 = Match %2 [%14 %5 %6] : usize
 >   %16 = Block %15 : usize
         .Some(s) => s.len()
->   %3 = Read [$2] : &string
+>   %3 = Read copy [$2] : &string
 >   %4 = Call std/text/impl string.len[] (%3) : usize
 >   %5 = Block %4 : usize
->   %7 = Read [%2 as #1 .0] : &string
+>   %7 = Read copy [%2 as #1 .0] : &string
 >   %8 = Store [$2] %7 : ()
 >   %10 = Block - : never
 >   %13 = SwitchTag %2 [#1 %10 %12] : never
@@ -109,17 +109,17 @@ fn uniq_write(xs: &mut List[string], i: usize, s: string) -> void:
 >   local $1 i: usize [param read]
 >   local $2 s: string [param read]
 >   local $3 r: &mut string [read assigned]
->   %0 = Read [$0] : &mut List[string]
->   %1 = Read [$1] : usize
+>   %0 = Read borrow [$0] : &mut List[string]
+>   %1 = Read copy [$1] : usize
 >   %2 = Call std/collections.list/impl[T] List[T].get_mut[string] (%0, %1) : &mut string?
 >   %15 = Block - : never
 >   %16 = Match %2 [%15 %5 %7] : ()
 >   %17 = Block - : ()
         .Some(r) => *r = s
->   %3 = Read [$2] : string
+>   %3 = Read copy [$2] : string
 >   %4 = Store [*$3] %3 : ()
 >   %5 = Block - : ()
->   %8 = Read [%2 as #1 .0] : &mut string
+>   %8 = Read move [%2 as #1 .0] : &mut string
 >   %9 = Store [$3] %8 : ()
 >   %11 = Block - : never
 >   %14 = SwitchTag %2 [#1 %11 %13] : never

@@ -9,7 +9,7 @@ impl Get[4] for Item:
         self.value
 > app/main/impl Get[4] for Item.get
 >   local $0 self: Item [param read]
->   %0 = Read [$0 .value] : i32
+>   %0 = Read copy [$0 .value] : i32
 >   %1 = Block %0 : i32
 fn outer(value: Item) -> i32:
     fn inner[T < Get[N], N < const usize](value: T) -> i32:
@@ -20,9 +20,9 @@ fn outer(value: Item) -> i32:
 >   %3 = Closure #1 : fn(T) -> i32
 >   %7 = Block %6 : i32
         value.get()
->   %0 = Read [$1] : T
+>   %0 = Read move [$1] : T
 >   %1 = Call app/main/Get.get for T [N] via Bound (%0) : i32
     inner::[Item, 4](value)
 >   %4 = Closure #1 : fn(Item) -> i32
->   %5 = Read [$0] : Item
+>   %5 = Read copy [$0] : Item
 >   %6 = CallValue %4 [%5] : i32

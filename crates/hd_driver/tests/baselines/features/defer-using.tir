@@ -16,9 +16,9 @@ impl Disposable for Res:
     fn dispose(&mut self) -> void:
         self.log.push(self.name)
 > app/main/impl Disposable for Res.dispose
->   %0 = Read [*$0 .log] : *mut List[string]
+>   %0 = Read copy [*$0 .log] : *mut List[string]
 >   %1 = LoanBegin %0 #0 : ()
->   %2 = Read [*$0 .name] : string
+>   %2 = Read copy [*$0 .name] : string
 >   %3 = LoanBegin %0 #2 : ()
 >   %4 = Call std/collections.list/impl[T] List[T].push[string] (%0, %2) : ()
 >   %5 = LoanClose %1 : ()
@@ -30,9 +30,9 @@ fn with_defer(log: *mut List[string], s: string) -> usize:
 >   local $0 log: *mut List[string] [param read captured]
 >   local $1 s: string [param read captured]
 >   local $2 $ref: DeferGuard[closure fn() -> (), $()] [:= read assigned captured captured-assigned]
->   %0 = Read [$0] : *mut List[string]
+>   %0 = Read copy [$0] : *mut List[string]
 >   %1 = LoanBegin %0 #0 : ()
->   %2 = Read [$1] : string
+>   %2 = Read copy [$1] : string
 >   %3 = LoanBegin %0 #2 : ()
 >   %4 = Call std/collections.list/impl[T] List[T].push[string] (%0, %2) : ()
 >   %5 = LoanClose %1 : ()
@@ -60,13 +60,13 @@ fn with_using(log: *mut List[string], s: string) -> usize:
 >   local $1 s: string [param read]
 >   local $2 $ref: Res [read assigned captured captured-assigned]
 >   local $3 r: *mut Res [:= read assigned]
->   %0 = Read [$1] : string
->   %1 = Read [$0] : *mut List[string]
+>   %0 = Read copy [$1] : string
+>   %1 = Read copy [$0] : *mut List[string]
 >   %2 = NewStruct [%0 %1] : Res
 >   %3 = Store [$2] %2 : ()
 >   %4 = Ref mut [$2] : *mut Res
 >   %5 = Store [$3] %4 : ()
->   %6 = Read [$3] : *mut Res
+>   %6 = Read copy [$3] : *mut Res
 >   %7 = Call std/ops/Disposable.dispose for Res [$()] via Impl (%6) : ()
 >   %8 = Block - : ()
 >   %9 = Defer #8 : ()

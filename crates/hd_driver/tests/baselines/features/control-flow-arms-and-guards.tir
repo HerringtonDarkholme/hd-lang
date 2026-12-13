@@ -17,7 +17,7 @@ fn pick(t: Tag) -> string:
 >   local $2 l: string [read assigned captured]
 >   local $3 r: string [read assigned captured]
 >   local $4 r: string [read assigned]
->   %0 = Read [$0] : Tag
+>   %0 = Read copy [$0] : Tag
 >   %39 = Block - : never
 >   %40 = Match %0 [%39 %6 %14 %16 %17] : string
 >   %41 = Block %40 : string
@@ -26,9 +26,9 @@ fn pick(t: Tag) -> string:
 >   %2 = Call std/text/impl string.len[] (%1) : usize
 >   %3 = Prim Gt [%2 3:usize] : bool
 >   %4 = Block %3 : bool
->   %5 = Read [$1] : string
+>   %5 = Read copy [$1] : string
 >   %6 = Block %5 : string
->   %18 = Read [%0 as #0 .0] : string
+>   %18 = Read copy [%0 as #0 .0] : string
 >   %19 = Store [$1] %18 : ()
 >   %25 = Block - : never
 >   %38 = SwitchTag %0 [#0 %25 %37] : never
@@ -39,16 +39,16 @@ fn pick(t: Tag) -> string:
 >   %10 = Call std/text/impl string.len[] (%9) : usize
 >   %11 = Prim Gt [%8 %10] : bool
 >   %12 = Block %11 : bool
->   %13 = Read [$2] : string
+>   %13 = Read copy [$2] : string
 >   %14 = Block %13 : string
->   %26 = Read [%0 as #1 .0] : string
+>   %26 = Read copy [%0 as #1 .0] : string
 >   %27 = Store [$2] %26 : ()
->   %28 = Read [%0 as #1 .1] : string
+>   %28 = Read copy [%0 as #1 .1] : string
 >   %29 = Store [$3] %28 : ()
         .Pair(left=_, right=r) => r
->   %15 = Read [$4] : string
+>   %15 = Read copy [$4] : string
 >   %16 = Block %15 : string
->   %32 = Read [%0 as #1 .1] : string
+>   %32 = Read copy [%0 as #1 .1] : string
 >   %33 = Store [$4] %32 : ()
         _ => "short"
 >   %17 = Block "short" : string
@@ -59,7 +59,7 @@ fn whole(o: string?) -> usize:
 >   local $0 o: string? [param read]
 >   local $1 s: string [read assigned captured]
 >   local $2 other: string? [read assigned captured]
->   %0 = Read [$0] : string?
+>   %0 = Read copy [$0] : string?
 >   %27 = Block - : never
 >   %28 = Match %0 [%27 %7 %13] : usize
 >   %29 = Block %28 : usize
@@ -71,7 +71,7 @@ fn whole(o: string?) -> usize:
 >   %5 = Ref local [$1] : &string
 >   %6 = Call std/text/impl string.len[] (%5) : usize
 >   %7 = Block %6 : usize
->   %14 = Read [%0 as #1 .0] : string
+>   %14 = Read copy [%0 as #1 .0] : string
 >   %15 = Store [$1] %14 : ()
 >   %22 = Block - : never
 >   %26 = SwitchTag %0 [#1 %22 %25] : never

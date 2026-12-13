@@ -2974,6 +2974,7 @@ impl InlineEnv for Env<'_> {
         let (m, entry, at) = run.lazy_body(self.p, def)?.wire.as_ref()?;
         let mut fresh =
             hd_tir::wire::read_body(entry.get(at.clone())?, &run.pool, &run.paths, &run.syms)?;
+        hd_tir::ir::marks::unmark_reads(&mut fresh);
         run.checked_room_calls(&mut fresh, Hash128::default());
         run.simd_reference_calls(&mut fresh, Hash128::default(), Some(&self.p.items));
         // A fetched package's call-site records keep the cleared

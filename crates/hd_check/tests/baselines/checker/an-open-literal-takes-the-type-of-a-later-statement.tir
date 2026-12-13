@@ -6,7 +6,7 @@ fn use_i32(n: i32) -> i32:
     n
 > app/main/use_i32
 >   local $0 n: i32 [param read]
->   %0 = Read [$0] : i32
+>   %0 = Read copy [$0] : i32
 >   %1 = Block %0 : i32
 
 fn run() -> i64:
@@ -19,16 +19,16 @@ fn run() -> i64:
 >   %0 = Store [$0] 123:i32 : ()
 >   %11 = Block %10 : i64
     let b = use_i32(a)
->   %1 = Read [$0] : i32
+>   %1 = Read copy [$0] : i32
 >   %2 = Call app/main/use_i32[] (%1) : i32
 >   %3 = Store [$1] %2 : ()
     x := 5
 >   %4 = Store [$2] 5:i64 : ()
     let y: i64 = x
->   %5 = Read [$2] : i64
+>   %5 = Read copy [$2] : i64
 >   %6 = Store [$3] %5 : ()
     y + i64(b)
->   %7 = Read [$3] : i64
->   %8 = Read [$1] : i32
+>   %7 = Read copy [$3] : i64
+>   %8 = Read copy [$1] : i32
 >   %9 = Prim Conv [%8] : i64
 >   %10 = Prim Add [%7 %9] : i64

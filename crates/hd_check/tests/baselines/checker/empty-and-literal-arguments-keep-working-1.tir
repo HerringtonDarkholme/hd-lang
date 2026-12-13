@@ -15,17 +15,17 @@ fn run_all[$R](xs: List[fn() -> void $ R]) -> void $ R:
 >   local $1 $ref: ListIntoIter[fn() -> ()] [read assigned captured captured-assigned]
 >   local $2 $iter: &mut ListIntoIter[fn() -> ()] [assigned]
 >   local $3 x: fn() -> () [read assigned]
->   %0 = Read [$0] : List[fn() -> ()]
+>   %0 = Read move [$0] : List[fn() -> ()]
 >   %1 = Call std/iter/Iterable.into_iter for List[fn() -> ()] [fn() -> ()] via Impl (%0) : ListIntoIter[fn() -> ()]
 >   %2 = Store [$1] %1 : ()
 >   %3 = Ref mut local [$1] : &mut ListIntoIter[fn() -> ()]
 >   %4 = Store [$2] %3 : ()
->   %5 = Read [$2] : &mut ListIntoIter[fn() -> ()]
+>   %5 = Read borrow [$2] : &mut ListIntoIter[fn() -> ()]
 >   %6 = Call std/iter/Iterator.next for ListIntoIter[fn() -> ()] [fn() -> ()] via Impl (%5) : (fn() -> ())?
 >   %9 = Block - : ()
 >   %10 = Break L0 - : never
 >   %11 = Block - : ()
->   %12 = Read [%6 as #1 .0] : fn() -> ()
+>   %12 = Read copy [%6 as #1 .0] : fn() -> ()
 >   %13 = Store [$3] %12 : ()
 >   %19 = Block - : never
 >   %20 = Match %6 [%19 %9 %11] : ()
@@ -33,7 +33,7 @@ fn run_all[$R](xs: List[fn() -> void $ R]) -> void $ R:
 >   %22 = Loop %21 - : ()
 >   %23 = Block - : ()
         x()
->   %7 = Read [$3] : fn() -> ()
+>   %7 = Read copy [$3] : fn() -> ()
 >   %8 = CallValue %7 [] : ()
 
 fn quiet() -> void:
@@ -47,7 +47,7 @@ pub fn wire(handlers: List[fn() -> void]) -> void:
 >   local $0 handlers: List[fn() -> ()] [param read]
 >   local $1 $ref: List[fn() -> ()] [read assigned captured captured-assigned]
 >   local $2 $ref: List[fn() -> ()] [assigned]
->   %0 = Read [$0] : List[fn() -> ()]
+>   %0 = Read move [$0] : List[fn() -> ()]
 >   %1 = Call app/main/run_all[$()] (%0) : ()
 >   %13 = Block - : ()
     run_all([quiet])
@@ -56,10 +56,10 @@ pub fn wire(handlers: List[fn() -> void]) -> void:
 >   %4 = ItemRef app/main/quiet [] : fn() -> ()
 >   %5 = Ref mut local [$1] : &mut List[fn() -> ()]
 >   %6 = Call std/iter/FromListLiteral.literal_push for List[fn() -> ()] [fn() -> ()] via Impl (%5, %4) : ()
->   %7 = Read [$1] : List[fn() -> ()]
+>   %7 = Read move [$1] : List[fn() -> ()]
 >   %8 = Call app/main/run_all[$()] (%7) : ()
     run_all([])
 >   %9 = Call std/iter/FromListLiteral.literal_with_capacity for List[fn() -> ()] [fn() -> ()] via Impl (0:usize) : List[fn() -> ()]
 >   %10 = Store [$2] %9 : ()
->   %11 = Read [$2] : List[fn() -> ()]
+>   %11 = Read move [$2] : List[fn() -> ()]
 >   %12 = Call app/main/run_all[$()] (%11) : ()

@@ -14,7 +14,7 @@ impl Named for User:
     fn name(&self) -> string:
         self.name
 > app/main/impl Named for User.name
->   %0 = Read [*$0 .name] : string
+>   %0 = Read copy [*$0 .name] : string
 >   %1 = Block %0 : string
 
 fn same_dyn(user: &mut User) -> bool:
@@ -25,23 +25,23 @@ fn same_dyn(user: &mut User) -> bool:
 >   local $2 first: &mut dyn Named [read assigned]
 >   local $3 $ref: &mut User [read assigned captured]
 >   local $4 second: &mut dyn Named [read assigned]
->   %0 = Read [$0] : &mut User
+>   %0 = Read borrow [$0] : &mut User
 >   %1 = Store [$1] %0 : ()
->   %2 = Read [$1] : &mut User
+>   %2 = Read borrow [$1] : &mut User
 >   %3 = Coerce %2 [RefToTraitValue -] : Named
 >   %4 = Block %3 : Named
 >   %5 = RefDyn %4 : &mut dyn Named
 >   %6 = Store [$2] %5 : ()
 >   %17 = Block %16 : bool
     let second: &mut dyn Named = user
->   %7 = Read [$0] : &mut User
+>   %7 = Read borrow [$0] : &mut User
 >   %8 = Store [$3] %7 : ()
->   %9 = Read [$3] : &mut User
+>   %9 = Read borrow [$3] : &mut User
 >   %10 = Coerce %9 [RefToTraitValue -] : Named
 >   %11 = Block %10 : Named
 >   %12 = RefDyn %11 : &mut dyn Named
 >   %13 = Store [$4] %12 : ()
     first is second
->   %14 = Read [$2] : &mut dyn Named
->   %15 = Read [$4] : &mut dyn Named
+>   %14 = Read borrow [$2] : &mut dyn Named
+>   %15 = Read borrow [$4] : &mut dyn Named
 >   %16 = Is %14 %15 : bool

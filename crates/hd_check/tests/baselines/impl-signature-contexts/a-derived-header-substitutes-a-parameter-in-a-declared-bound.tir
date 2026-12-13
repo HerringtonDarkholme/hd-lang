@@ -23,6 +23,6 @@ fn describe(value: Holder[i32, Witness]) -> string:
     debug(value)
 > app/main/describe
 >   local $0 value: Holder[i32, Witness] [param read]
->   %0 = Read [$0] : Holder[i32, Witness]
+>   %0 = Read copy [$0] : Holder[i32, Witness]
 >   %1 = Call std/format/debug[Holder[i32, Witness]] (%0) : string
 >   %2 = Block %1 : string

@@ -14,7 +14,7 @@ fn make(n: string) -> *Node:
 > app/main/make
 >   local $0 n: string [param read]
 >   local $1 $ref: Node [read assigned captured captured-assigned]
->   %0 = Read [$0] : string
+>   %0 = Read copy [$0] : string
 >   %1 = NewVariant #0 [] : *Node?
 >   %2 = NewStruct [%0 %1] : Node
 >   %3 = Store [$1] %2 : ()
@@ -35,7 +35,7 @@ fn write_ptr(p: *mut Node, n: string) -> void:
     p.name = n
 > app/main/write_ptr
 >   local $1 n: string [param read]
->   %0 = Read [$1] : string
+>   %0 = Read copy [$1] : string
 >   %1 = Store [*$0 .name] %0 : ()
 >   %2 = Block - : ()
 
@@ -43,7 +43,7 @@ fn share(p: *Node) -> (*Node, *Node):
     (p, p)
 > app/main/share
 >   local $0 p: *Node [param read]
->   %0 = Read [$0] : *Node
->   %1 = Read [$0] : *Node
+>   %0 = Read copy [$0] : *Node
+>   %1 = Read copy [$0] : *Node
 >   %2 = NewTuple - [%0 %1] : (*Node, *Node)
 >   %3 = Block %2 : (*Node, *Node)

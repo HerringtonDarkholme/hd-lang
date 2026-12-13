@@ -14,7 +14,7 @@ fn unexpected(at: usize) -> string:
 > app/main/unexpected
 >   local $0 at: usize [param read captured]
 >   %0 = Ref local [$0] : &usize
->   %1 = Read [*%0] : usize
+>   %1 = Read copy [*%0] : usize
 >   %2 = Prim Conv [%1] : u64
 >   %3 = Call std/text/impl StringBuilder.unsigned_width[] (%2) : usize
 >   %4 = Prim Add [0:usize 19:usize] : usize
@@ -37,37 +37,37 @@ fn checksum(xs: &List[string]) -> usize:
 >   %0 = Store [$1] 0:usize : ()
 >   %28 = Block %27 : usize
     for x in xs:
->   %1 = Read [$0] : &List[string]
+>   %1 = Read copy [$0] : &List[string]
 >   %2 = Call std/iter/Iterable.into_iter for &List[string] [&string] via Impl (%1) : ListIter[string]
 >   %3 = Store [$2] %2 : ()
 >   %4 = Ref mut local [$2] : &mut ListIter[string]
 >   %5 = Store [$3] %4 : ()
->   %6 = Read [$3] : &mut ListIter[string]
+>   %6 = Read borrow [$3] : &mut ListIter[string]
 >   %7 = Call std/iter/Iterator.next for ListIter[string] [&string] via Impl (%6) : &string?
 >   %13 = Block - : ()
 >   %14 = Break L0 - : never
 >   %15 = Block - : ()
->   %16 = Read [%7 as #1 .0] : &string
+>   %16 = Read copy [%7 as #1 .0] : &string
 >   %17 = Store [$4] %16 : ()
 >   %23 = Block - : never
 >   %24 = Match %7 [%23 %13 %15] : ()
 >   %25 = Block - : ()
 >   %26 = Loop %25 - : ()
         n += x.len()
->   %8 = Read [$1] : usize
->   %9 = Read [$4] : &string
+>   %8 = Read copy [$1] : usize
+>   %9 = Read copy [$4] : &string
 >   %10 = Call std/text/impl string.len[] (%9) : usize
 >   %11 = Prim Add [%8 %10] : usize
 >   %12 = Store [$1] %11 : ()
     n
->   %27 = Read [$1] : usize
+>   %27 = Read copy [$1] : usize
 
 @inline
 fn first_len(xs: &List[string]) -> usize:
     if xs.len() == 0:
 > app/main/first_len
 >   local $0 xs: &List[string] [param read]
->   %0 = Read [$0] : &List[string]
+>   %0 = Read copy [$0] : &List[string]
 >   %1 = Call std/collections.list/impl[T] List[T].len[string] (%0) : usize
 >   %2 = Prim Eq [%1 0:usize] : bool
 >   %5 = If %2 [%4 -] : ()
@@ -76,7 +76,7 @@ fn first_len(xs: &List[string]) -> usize:
 >   %3 = Return 0:usize : never
 >   %4 = Block - : never
     xs[0].len()
->   %6 = Read [$0] : &List[string]
+>   %6 = Read copy [$0] : &List[string]
 >   %7 = Call std/ops/Index.index for List[string] [usize] via Impl (%6, 0:usize) : &string
 >   %8 = Ref local [*%7] : &string
 >   %9 = LoanBegin %8 #0 : ()
@@ -99,19 +99,19 @@ fn check(xs: List[string], at: usize) -> string:
 > app/main/check
 >   local $0 xs: List[string] [param read captured]
 >   local $1 at: usize [param read]
->   %0 = Read [$1] : usize
+>   %0 = Read copy [$1] : usize
 >   %1 = Ref local [$0] : &List[string]
 >   %2 = Call std/collections.list/impl[T] List[T].len[string] (%1) : usize
 >   %3 = Prim Ge [%0 %2] : bool
 >   %8 = If %3 [%7 -] : ()
 >   %13 = Block %12 : string
         return unexpected(at)
->   %4 = Read [$1] : usize
+>   %4 = Read copy [$1] : usize
 >   %5 = Call app/main/unexpected[] (%4) : string
 >   %6 = Return %5 : never
 >   %7 = Block - : never
     xs[at]
 >   %9 = Ref local [$0] : &List[string]
->   %10 = Read [$1] : usize
+>   %10 = Read copy [$1] : usize
 >   %11 = Call std/ops/Index.index for List[string] [usize] via Impl (%9, %10) : &string
->   %12 = Read [*%11] : string
+>   %12 = Read copy [*%11] : string

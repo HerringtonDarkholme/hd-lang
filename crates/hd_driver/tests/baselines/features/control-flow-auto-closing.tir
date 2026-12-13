@@ -14,9 +14,9 @@ impl Disposable for Guard:
     fn dispose(&mut self) -> void:
         self.log.push(self.label)
 > app/main/impl Disposable for Guard.dispose
->   %0 = Read [*$0 .log] : *mut List[string]
+>   %0 = Read copy [*$0 .log] : *mut List[string]
 >   %1 = LoanBegin %0 #0 : ()
->   %2 = Read [*$0 .label] : string
+>   %2 = Read copy [*$0 .label] : string
 >   %3 = LoanBegin %0 #2 : ()
 >   %4 = Call std/collections.list/impl[T] List[T].push[string] (%0, %2) : ()
 >   %5 = LoanClose %1 : ()
@@ -31,8 +31,8 @@ fn guard(log: *mut List[string], label: string) -> Guard:
 > app/main/guard
 >   local $0 log: *mut List[string] [param read]
 >   local $1 label: string [param read]
->   %0 = Read [$0] : *mut List[string]
->   %1 = Read [$1] : string
+>   %0 = Read copy [$0] : *mut List[string]
+>   %1 = Read copy [$1] : string
 >   %2 = NewStruct [%0 %1] : Guard
 >   %3 = Block %2 : Guard
 
@@ -42,8 +42,8 @@ fn work(log: *mut List[string], label: string) -> void:
 >   local $0 log: *mut List[string] [param read]
 >   local $1 label: string [param read]
 >   local $2 $ref: Guard [:= read assigned captured captured-assigned]
->   %0 = Read [$0] : *mut List[string]
->   %1 = Read [$1] : string
+>   %0 = Read copy [$0] : *mut List[string]
+>   %1 = Read copy [$1] : string
 >   %2 = Call app/main/guard[] (%0, %1) : Guard
 >   %3 = Store [$2] %2 : ()
 >   %4 = Ref mut local [$2] : &mut Guard
@@ -54,7 +54,7 @@ fn work(log: *mut List[string], label: string) -> void:
 >   %14 = Scope %13 [%6] : ()
 >   %15 = Block - : ()
     log.push("work")
->   %8 = Read [$0] : *mut List[string]
+>   %8 = Read copy [$0] : *mut List[string]
 >   %9 = LoanBegin %8 #0 : ()
 >   %10 = LoanBegin %8 #2 : ()
 >   %11 = Call std/collections.list/impl[T] List[T].push[string] (%8, "work") : ()

@@ -24,7 +24,7 @@ fn shared() -> *mut P:
 fn read(r: &i32) -> i32:
     *r
 > app/main/read
->   %0 = Read [*$0] : i32
+>   %0 = Read copy [*$0] : i32
 >   %1 = Block %0 : i32
 
 fn run() -> i32:
@@ -46,12 +46,12 @@ fn run() -> i32:
 >   %8 = Store [$0] %6 : ()
     b := read(&make().x)
 >   %9 = Call app/main/make[] () : P
->   %10 = Read [%9 .x] : i32
+>   %10 = Read copy [%9 .x] : i32
 >   %11 = Store [$1] %10 : ()
 >   %12 = Ref local [$1] : &i32
 >   %13 = Call app/main/read[] (%12) : i32
 >   %14 = Store [$2] %13 : ()
     a + b
->   %15 = Read [$0] : i32
->   %16 = Read [$2] : i32
+>   %15 = Read copy [$0] : i32
+>   %16 = Read copy [$2] : i32
 >   %17 = Prim Add [%15 %16] : i32

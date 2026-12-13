@@ -10,13 +10,13 @@ fn outer(value: i32) -> i32:
 >   %2 = Closure #1 : fn(T) -> T
 >   %10 = Block %9 : i32
         value
->   %0 = Read [$1] : T
+>   %0 = Read move [$1] : T
     selected := keep::[i32, 1 + 2, $(), true, 'x', "ok"]
 >   %3 = Closure #1 : fn(i32) -> i32
 >   %4 = Store [$3] %3 : ()
     selected(keep::[i32, 3, $(), true, 'x', "ok"](value))
->   %5 = Read [$3] : fn(i32) -> i32
+>   %5 = Read copy [$3] : fn(i32) -> i32
 >   %6 = Closure #1 : fn(i32) -> i32
->   %7 = Read [$0] : i32
+>   %7 = Read copy [$0] : i32
 >   %8 = CallValue %6 [%7] : i32
 >   %9 = CallValue %5 [%8] : i32
