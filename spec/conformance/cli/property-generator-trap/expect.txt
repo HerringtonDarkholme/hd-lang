@@ -8,6 +8,7 @@ run: hd test --seed 1
 exit: 1
 stdout: PANIC src/lib.hd:27: trap after a draw
 stdout:     panic: explicit-panic: Choices.choose: no items to choose from
+stdout:     <std>/testing.hd:LINE std.testing.Choices.choose_index
 stdout:     <std>/testing.hd:LINE std.testing.Choices.choose
 stdout:     src/lib.hd:8 gentrap.digit
 stdout:     <std>/testing.hd:LINE std.testing.prop_with_case
@@ -25,6 +26,7 @@ stdout:     shrink: attempts 0, improvements 0, cache hits 0, validation runs 0
 stdout:     repro: hd test src/lib.hd --filter "trap before a draw" --seed 1
 stdout: PANIC src/lib.hd:29: trap after the buffer grows
 stdout:     panic: explicit-panic: Choices.choose: no items to choose from
+stdout:     <std>/testing.hd:LINE std.testing.Choices.choose_index
 stdout:     <std>/testing.hd:LINE std.testing.Choices.choose
 stdout:     src/lib.hd:23 gentrap.grown
 stdout:     <std>/testing.hd:LINE std.testing.prop_with_case
