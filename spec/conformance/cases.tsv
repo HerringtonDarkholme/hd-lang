@@ -3027,7 +3027,7 @@ lang/lexical/literals/plain-dollar-text.hd	runtime	accept	lang/01-lexical-struct
 lang/expressions/comprehensions/comprehension-bang-calls.hd	runtime	accept	lang/05-expressions.md#r-expr.comp.suspension.sequential
 lang/types/map-key-types/user-map-key-bound.hd	type	reject:unsatisfied-trait-bound	lang/04-type-system.md#r-types.map-key.declared-bound
 lang/expressions/postfix-expressions/indexing/map-index-missing-key.hd	runtime	panic:index-out-of-bounds	lang/05-expressions.md#r-expr.index.map.read-value
-lang/expressions/postfix-expressions/indexing/map-index-reads-value.hd	runtime	accept	lang/05-expressions.md#r-expr.index.map.get
+lang/expressions/postfix-expressions/indexing/map-index-reads-value.hd	runtime	accept	std/collections.md#r-std-collections.map.get-borrowed
 std/testing/derived-arbitrary/derived-arbitrary-generic.hd	type	accept	std/testing.md#r-std-testing.arbitrary.derive.params-arbitrary
 std/testing/derived-arbitrary/derived-arbitrary-generic-bound.hd	type	reject:unsatisfied-trait-bound	std/testing.md#r-std-testing.arbitrary.derive.params-arbitrary
 lang/grammar/statements/let-data-pattern.hd	type	accept	lang/02-grammar.md#r-grammar.stmt.let-pattern
@@ -3445,7 +3445,7 @@ std/collections/list-access-and-building/list-access-building.hd	runtime	accept	
 std/collections/map-methods/collection-in-place-element-accessors.hd	runtime	accept	std/collections.md#r-std-collections.map.get-or-insert
 std/collections/map-methods/map-get-or-insert-counts.hd	runtime	accept	std/collections.md#r-std-collections.map.get-or-insert
 std/collections/map-methods/a-map-probe-keeps-its-shared-table-hit-and-miss-order.hd	runtime	accept	std/collections.md#r-std-collections.map.get-or-insert
-std/collections/map-methods/map-get-copies-and-element-place-lends-the-value.hd	runtime	accept	std/collections.md#r-std-collections.map.get.clone-elements
+std/collections/map-methods/map-get-copies-and-element-place-lends-the-value.hd	runtime	accept	std/collections.md#r-std-collections.map.get-borrowed
 std/collections/map-methods/map-probe-hashes-once.hd	runtime	accept	std/collections.md#r-std-collections.map.get-or-insert.probe-once
 lang/references/dependent-results/conflicts-through-aliases/list-element-place-push-panics.hd	runtime	panic:borrow-conflict	lang/13-values-and-references.md#r-ref.excl.alias.conflict
 lang/references/dependent-results/conflicts-through-aliases/a-shared-element-parameter-panics-an-element-store-through-another-pointer.hd	runtime	panic:borrow-conflict	lang/13-values-and-references.md#r-ref.excl.alias.conflict
@@ -3837,11 +3837,11 @@ std/random/rng/rng-from-random.hd	runtime	accept	std/random.md#rng
 std/random/rng/rng-handle-shared.hd	runtime	accept	std/random.md#r-std-random.rng.new-ref
 std/random/random-source/random-fill.hd	runtime	accept	std/random.md#random-source
 std/random/random-source/random-host-mut-ref.hd	runtime	accept	std/random.md#r-std-random.mut-ref.reference-values
-std/cli/parsing/cli-repeated-choices.hd	runtime	accept	std/cli.md#r-std-cli.parsed.all-values
+std/cli/parsing/cli-repeated-choices.hd	runtime	accept	std/cli.md#r-std-cli.parsed.all-values-borrowed
 std/cli/subcommands/cli-command-after-positional.hd	runtime	panic:explicit-panic	std/cli.md#r-std-cli.command.no-positionals
 std/cli/subcommands/cli-positional-after-command.hd	runtime	panic:explicit-panic	std/cli.md#r-std-cli.command.no-positionals
 std/cli/parsing/cli-automatic-help.hd	runtime	accept	std/cli.md#r-std-cli.error.help-stop
-std/cli/parsing/cli-subcommands.hd	runtime	accept	std/cli.md#r-std-cli.parsed.command
+std/cli/parsing/cli-subcommands.hd	runtime	accept	std/cli.md#r-std-cli.parsed.command-borrowed
 std/cli/parsing/cli-flag-forms.hd	runtime	accept	std/cli.md#argument-forms
 std/cli/parsing/cli-posix-shorts.hd	runtime	accept	std/cli.md#argument-forms
 std/cli/typed-records/cli-derived-posix-shorts.hd	runtime	accept	std/cli.md#argument-forms
@@ -5005,7 +5005,7 @@ std/time/dates/time-format-unicode.hd	runtime	panic:explicit-panic	std/time.md#r
 std/text/parsing-text/text-parse-trait.hd	runtime	accept	std/text.md#r-std-text.parse.trait
 std/text/string-methods/text-properties.hd	runtime	accept	std/text.md#r-std-text.string.split
 std/num/integer-parsing/num-parse-trait.hd	runtime	accept	std/num.md#r-std-num.parse.trait-impls
-std/cli/parsing/cli-value-as.hd	runtime	accept	std/cli.md#r-std-cli.parsed.value-as
+std/cli/parsing/cli-value-as.hd	runtime	accept	std/cli.md#r-std-cli.parsed.value-as-borrowed
 std/cli/parsing/cli-parsed-value-copy.hd	runtime	accept	std/cli.md#r-std-cli.parsed.private
 std/host/environment/env-decode-errors.hd	runtime	accept	std/host.md#r-std-host.env-decode.prefix-decl
 std/host/environment/env-decode-record.hd	runtime	accept	std/host.md#r-std-host.env-decode.prefix-decl
@@ -6551,9 +6551,7 @@ lang/references/moves/deref-copyable-copies.hd	type	accept	lang/13-values-and-re
 lang/references/moves/deref-borrow-passed-on.hd	type	accept	lang/13-values-and-references.md#r-ref.move.out-of-place
 lang/references/moves/copy-generic-argument-holds-mut.hd	type	reject:unsatisfied-trait-bound	lang/13-values-and-references.md#r-ref.copy.generic.argument
 lang/references/moves/copy-list-literal-of-mut-holder.hd	type	reject:unsatisfied-trait-bound	lang/13-values-and-references.md#r-ref.copy.list-map
-lang/references/moves/a-map-with-list-keys-builds.hd	runtime	accept	lang/13-values-and-references.md#r-ref.copy.keys
-lang/references/moves/storing-under-a-list-key-needs-a-copy-key.hd	type	reject:invalid-assignment-target	lang/13-values-and-references.md#r-ref.copy.keys.index-set
-lang/references/moves/inserting-under-a-list-key-needs-a-copy-key.hd	type	reject:unsatisfied-trait-bound	lang/13-values-and-references.md#r-ref.copy.keys
+lang/references/moves/a-map-with-list-keys-builds.hd	runtime	accept	lang/13-values-and-references.md#r-ref.keys.owned-insert-borrowed-query
 lang/references/moves/copy-opt-out-struct-reuse.hd	type	reject:use-of-moved-value	lang/13-values-and-references.md#r-ref.copy.opt-out
 lang/references/moves/a-newtype-over-a-not-copy-type-moves.hd	type	reject:use-of-moved-value	lang/04-type-system.md#r-types.newtype.holds
 lang/references/moves/a-newtype-over-a-copy-type-copies.hd	runtime	accept	lang/04-type-system.md#r-types.newtype.holds
@@ -6792,9 +6790,9 @@ std/collections/uniqlist/a-nested-index-receiver-borrows-its-row-in-every-expres
 std/collections/uniqlist/a-nested-index-mutable-receiver-changes-its-row-in-every-expression-context.hd	runtime	accept	std/collections.md#r-std-collections.list.index-places
 lang/expressions/postfix-expressions/indexing/index-mut-generic-cow.hd	runtime	accept	lang/05-expressions.md#r-expr.index.std.list.places
 std/collections/uniqlist/uniq-index-reference-live.hd	type	reject:conflicting-access	std/collections.md#r-std-collections.list.index-places
-std/collections/uniqmap/uniq-map-index-missing.hd	runtime	panic:index-out-of-bounds	std/collections.md#r-std-collections.map.index-places
-std/collections/uniqmap/uniq-map-index-mut-missing.hd	runtime	panic:index-out-of-bounds	std/collections.md#r-std-collections.map.index-places
-std/collections/uniqmap/uniq-map-index-reference-places.hd	runtime	accept	std/collections.md#r-std-collections.map.index-places
+std/collections/uniqmap/uniq-map-index-missing.hd	runtime	panic:index-out-of-bounds	std/collections.md#r-std-collections.map.borrowed-index-places
+std/collections/uniqmap/uniq-map-index-mut-missing.hd	runtime	panic:index-out-of-bounds	std/collections.md#r-std-collections.map.borrowed-index-places
+std/collections/uniqmap/uniq-map-index-reference-places.hd	runtime	accept	std/collections.md#r-std-collections.map.borrowed-index-places
 lang/expressions/postfix-expressions/indexing/index-reference-places.hd	runtime	accept	lang/05-expressions.md#r-expr.index.trait.mutable-place
 lang/references/writable-places-of-references/index-mutable-accessor-missing.hd	type	reject:not-writable	lang/13-values-and-references.md#r-ref.place.writable
 lang/references/moves/index-associated-output-needs-copy.hd	type	reject:move-out-of-place	lang/13-values-and-references.md#r-ref.move.out-of-place
@@ -8388,7 +8386,7 @@ lang/traits/trait-implementations/implementation-ownership/a-reference-to-a-std-
 lang/references/dependent-results/lifetime-implementation-targets/a-reference-target-gives-a-by-value-self-its-lifetime.hd	runtime	accept	lang/13-values-and-references.md#r-ref.lifetime.impl-target
 lang/references/dependent-results/lifetime-implementation-targets/a-reference-target-result-may-not-outlive-its-referent.hd	type	reject:local-reference-escapes	lang/13-values-and-references.md#r-ref.lifetime.return
 std/collections/uniqlist/loops-over-a-uniq-list-reference-borrow-it.hd	runtime	accept	std/collections.md#r-std-collections.list.iterable-ref
-std/collections/uniqmap/loops-over-a-uniq-map-reference-borrow-it.hd	runtime	accept	std/collections.md#r-std-collections.map.iterable-ref
+std/collections/uniqmap/loops-over-a-uniq-map-reference-borrow-it.hd	runtime	accept	std/collections.md#r-std-collections.map.iterable-key-refs
 lang/annotations/literal-defaults/a-type-only-bounds-know-takes-its-literal-default.hd	runtime	accept	lang/14-annotations.md#r-annot.literal-default.fallback
 lang/annotations/literal-defaults/a-member-selection-takes-the-literal-default.hd	runtime	accept	lang/14-annotations.md#r-annot.literal-default.fallback
 lang/annotations/literal-defaults/traits-with-different-literal-defaults-decide-nothing.hd	type	reject:cannot-infer-type	lang/14-annotations.md#r-annot.literal-default.fallback
@@ -8453,9 +8451,12 @@ std/collections/clone-elements/deque-back.hd	runtime	accept	std/collections.md#r
 std/collections/clone-elements/deque-get.hd	runtime	accept	std/collections.md#r-std-collections.deque.get-copy.clone-elements
 std/collections/clone-elements/deque-resize.hd	runtime	accept	std/collections.md#r-std-collections.deque.resize.clone-elements
 std/collections/clone-elements/span-fill.hd	runtime	accept	std/collections.md#r-std-collections.span-mut.fill.clone-elements
-std/collections/clone-elements/map-get.hd	runtime	accept	std/collections.md#r-std-collections.map.get.clone-elements
 std/collections/clone-elements/map-entries.hd	runtime	accept	std/collections.md#r-std-collections.map.entries.clone-elements
+std/collections/map-methods/noncopy-keys-and-values.hd	runtime	accept	std/collections.md#r-std-collections.map.type
 std/collections/clone-elements/unique.hd	runtime	accept	std/collections.md#r-std-collections.list.unique.clone-elements
+lang/control-flow/for-loops/map-loop-owned-entry-types.hd	runtime	accept	lang/06-control-flow.md#r-flow.for.map.entry-types
+lang/control-flow/for-loops/map-loop-shared-entry-types.hd	runtime	accept	lang/06-control-flow.md#r-flow.for.map.entry-types
+lang/control-flow/for-loops/map-loop-exclusive-entry-types.hd	runtime	accept	lang/06-control-flow.md#r-flow.for.map.entry-types
 lang/references/pointer-loans/expr/pointer-loan-expr-ref-local-write.hd	runtime	accept	lang/13-values-and-references.md#r-ref.excl.alias.untracked-path
 lang/references/pointer-loans/expr/pointer-loan-expr-ref-local-write-through-call.hd	runtime	accept	lang/13-values-and-references.md#r-ref.excl.alias.untracked-path
 lang/references/pointer-loans/expr/pointer-loan-expr-ref-local-write-through-generic.hd	runtime	accept	lang/13-values-and-references.md#r-ref.excl.alias.untracked-path

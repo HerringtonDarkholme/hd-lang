@@ -93,7 +93,7 @@ tests:
         while i < 40:
             _ := shelves.insert("k$i", parcels(i % 5))
             i += 1
-        _ := shelves.remove("k3")
+        _ := shelves.remove(&"k3")
         _ := shelves.insert("k4", parcels(2))
         assert_equal(shelves.len(), 39, reason="one removed")
         shelves.clear()

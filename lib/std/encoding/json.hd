@@ -151,9 +151,9 @@ impl JsonObject:
                 let mut next = metadata._1
                 self.entries[at] = ObjectEntry.Removed
                 if !self.index.is_empty():
-                    match next.remove(at):
+                    match next.remove(&(at)):
                         .Some(following) => self.index[key] = following
-                        .None => _ := self.index.remove(key)
+                        .None => _ := self.index.remove(&(key))
                 slots := self.entries.len()
                 self.entries.push(.Metadata(live, next))
                 if slots - live > live:
@@ -200,7 +200,7 @@ impl JsonObject:
     # before mutation, while read-only traversal retains its original cost.
     fn position(&self, key: string) -> usize?:
         if !self.index.is_empty():
-            return self.index.get(key)
+            return self.index.get(&(key)).copied()
         let at: usize = 0
         while at < self.entries.len():
             match self.entries[at]:
@@ -224,7 +224,7 @@ impl JsonObject:
             at -= 1
             match self.entries[at]:
                 .Member(key, _) =>
-                    match index.get(key):
+                    match index.get(&(key)).copied():
                         .Some(following) => next[at] = following
                         .None => pass
                     index[key] = at
@@ -2455,7 +2455,7 @@ impl InlineObject:
     fn add(&mut self, key: string, value: Json) -> void:
         at := self.items.len()
         self.items.push((key, value))
-        match self.index.get(key):
+        match self.index.get(&(key)).copied():
             .Some((first, count)) => self.index[key] = (first, count + 1)
             .None => self.index[key] = (at, 1)
 
@@ -2507,7 +2507,7 @@ impl InlineObject:
         self.root = changed
 
     fn take(&mut self, key: string) -> Result[Json?, void]:
-        match self.index.get(key):
+        match self.index.get(&(key)).copied():
             .Some((at, count)) =>
                 if self.claimed(at):
                     return .Ok(.None)
@@ -3437,7 +3437,7 @@ impl Deserializer for JsonReader:
                 for entry in &fields.entries:
                     match entry:
                         .Member(key, value) =>
-                            if !names.contains_key(key) && key != self.variants[last]:
+                            if !names.contains_key(&(key)) && key != self.variants[last]:
                                 buffer.add(key, value.clone())
                         _ => pass
             _ => pass
@@ -3984,7 +3984,7 @@ impl StreamReader:
         end := self.parser.at
         key := self.parser.key_at(quote)?
         self.parser.at = end
-        match self.tables[table].get(key):
+        match self.tables[table].get(&(key)).copied():
             .Some(k) => .Ok(k)
             .None => .Ok(count)
 
@@ -3995,7 +3995,7 @@ impl StreamReader:
         known := self.frame_tables[top]
         if known != no_offset():
             return known
-        match self.by_id.get(id):
+        match self.by_id.get(&(id)).copied():
             .Some(found) =>
                 if top < self.frame_limit:
                     self.trail.push(.FrameTables(top, self.frame_tables[top]))

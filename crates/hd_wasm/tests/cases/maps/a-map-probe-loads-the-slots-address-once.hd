@@ -1,6 +1,7 @@
+# expected: hashing a borrowed builtin integer key specializes and inlines its seeded fold instead of calling generic hash_key through the reference adapter (#3069)
 # @dump: wat
 # @build: v8 release
-# @helper: std/collections.map/impl[K, V] Map[K, V].find_index
+# @helper: std/collections.map/impl[K, V] Map[K, V] #2.find_index
 # expected: a shared receiver is not frozen across unscoped effects.
 # Keep the probe's key-match and table-probing control flow.
 # Do not lift a slots-address read across preceding unknown memory
@@ -9,4 +10,4 @@
 # No check is removed using the old whole-call frozen premise.
 
 fn run(m: &Map[u32, u32], k: u32) -> bool:
-    m.contains_key(k)
+    m.contains_key(&k)

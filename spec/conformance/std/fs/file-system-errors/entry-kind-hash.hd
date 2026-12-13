@@ -18,7 +18,7 @@ pub fn main() -> void:
     for kind in &kinds:
         counts[*kind] = 1
     for kind in &kinds:
-        counts[*kind] += 1
+        counts[kind] += 1
     assert_equal(counts.len(), 8)
     for kind in &kinds:
-        assert_equal(counts.get(*kind), .Some(2))
+        assert_equal(counts.get(kind).copied(), .Some(2))

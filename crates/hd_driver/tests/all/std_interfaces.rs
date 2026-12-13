@@ -73,38 +73,49 @@ fn std_interfaces_build_with_no_diagnostic() {
 
 #[test]
 fn the_prelude_module_reexports_the_prelude_table() {
-    let mut sources = MemorySources::default();
-    sources.insert(
-        "main.hd",
-        include_str!("programs/std_interfaces/prelude.hd"),
+    let sources = hd_testkit::std_sources();
+    let store = MemoryStore::default();
+    let host = hd_testkit::serial_host(&sources, &store);
+    let out = build_packages(
+        &host,
+        "std",
+        &Packages {
+            check_roots: Some(vec!["prelude.hd".to_owned()]),
+            ..Packages::default()
+        },
+        &Goal::Analyze,
     );
-    let out = run(&sources);
     assert!(out.diags.is_empty(), "{}", out.render());
-    // An unused facade no longer joins every program's implicit layer.
-    // This program uses it explicitly; find its actual SCC by its exports.
     fresh(|n| {
         let exports: Vec<_> = out
             .ifaces
             .iter()
             .flat_map(|(_, blob)| decode_items(n, blob).expect("decode").1)
             .collect();
-        // A row's name is declared in its origin module, or in `std.core`
-        // when the origin re-exports it (`module.core.re-exports`).
-        let mut got: Vec<(String, String)> = exports
+        // Resolve every declared prelude path through its public export,
+        // so facade moves and aliases preserve the canonical definition.
+        // Cost: O(E log E + P log E), for exports E and prelude names P.
+        let canonical: BTreeMap<_, _> = exports
+            .iter()
+            .map(|e| ((e.module.as_str(), n.text(e.name)), e.def))
+            .collect();
+        let mut got: Vec<_> = exports
             .iter()
             .filter(|e| e.module == "std.prelude")
-            .map(|e| (n.module_of(e.def), n.text(e.name).to_owned()))
+            .map(|e| (e.def, n.text(e.name).to_owned()))
             .collect();
-        got.sort_stable();
-        let mut want: Vec<(String, String)> = hd_resolve::PRELUDE
+        got.sort_stable_by(|left, right| left.1.cmp(&right.1));
+        let mut want: Vec<_> = hd_resolve::PRELUDE
             .iter()
-            .flat_map(|(m, names)| names.iter().map(|x| ((*m).to_owned(), (*x).to_owned())))
-            .map(|(m, x)| {
-                let core = got.iter().any(|g| g.0 == "std.core" && g.1 == x);
-                (if core { "std.core".to_owned() } else { m }, x)
+            .flat_map(|(module, names)| names.iter().map(|name| (*module, *name)))
+            .map(|(module, name)| {
+                let def = canonical
+                    .get(&(module, name))
+                    .unwrap_or_else(|| panic!("missing public prelude export {module}.{name}"));
+                (*def, name.to_owned())
             })
             .collect();
-        want.sort_stable();
+        want.sort_stable_by(|left, right| left.1.cmp(&right.1));
         assert_eq!(got, want);
     });
 }

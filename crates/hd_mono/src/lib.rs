@@ -712,7 +712,7 @@ pub struct SeqCodec {
 }
 
 /// A map `C` with keys `key` and values `value` at the host boundary. Its
-/// encoder walks the cursor of `&C` (`Iterable[(K, &V)]`), whose length
+/// encoder walks the cursor of `&C` (`Iterable[(&K, &V)]`), whose length
 /// (`ExactSizeIterator`) it writes first; its decoder makes
 /// `literal_with_capacity(n)` and calls `literal_insert` per entry
 /// (`std.iter.FromMapLiteral`).
@@ -720,7 +720,7 @@ pub struct SeqCodec {
 pub struct TableCodec {
     pub key: Ty,
     pub value: Ty,
-    /// Out of hd: the cursor type, the `next` result type `(K, &V)?`, and
+    /// Out of hd: the cursor type, the `next` result type `(&K, &V)?`, and
     /// `iter` of `&C`, `len` and `next` of the cursor.
     pub walk: Option<(Ty, Ty, [CallTarget; 3])>,
     /// Into hd: `literal_with_capacity` and `literal_insert`.
@@ -2678,7 +2678,7 @@ impl Cx<'_> {
                     counted: false,
                 })
             };
-            let item = pool.product(pool.list(&[key, borrowed(value)]), None);
+            let item = pool.product(pool.list(&[borrowed(key), borrowed(value)]), None);
             let map = borrowed(ty);
             let Some(&assoc) = env.trait_assocs(b.iterable).first() else {
                 return err("`Iterable` without its cursor type");

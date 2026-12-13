@@ -10,6 +10,6 @@ fn add(stock: &mut Stock, n: i32) -> void:
     stock.count += n
 
 fn restock(mut shelves: Map[string, Stock], name: string) -> Map[string, Stock]:
-    add(&mut shelves[name], 1)
-    shelves[name].count = 5
+    add(&mut shelves[&name], 1)
+    shelves[&name].count = 5
     shelves

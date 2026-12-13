@@ -134,22 +134,20 @@ pub struct LTable {
     pub build: Option<Box<LFill>>,
 }
 
-/// How a map's encoder walks the cursor of `&C` (`Iterable[(K, &V)]`).
+/// How a map's encoder walks the cursor of `&C` (`Iterable[(&K, &V)]`).
 #[derive(Clone, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct LWalk {
     /// The cursor, which `next` takes as `&mut`.
     pub cursor: LHeld,
     /// `iter`, `len` and `next`.
     pub calls: [Hash128; 3],
-    /// The layout of `next`'s result `(K, &V)?`, and the index of `.Some`.
+    /// The layout of `next`'s result `(&K, &V)?`, and the index of `.Some`.
     pub next: Box<layout::Flat>,
     pub some: u32,
-    /// How many Wasm values a key has.
-    pub key_vals: u32,
-    /// The value's layout behind the yielded reference.
+    /// The key's and the value's layouts behind the yielded references.
+    pub key_leaves: Vec<Leaf>,
     pub val_leaves: Vec<Leaf>,
-    /// How a yielded key and the spent cursor count: each is released.
-    pub key_counted: crate::rt::Counted,
+    /// How the spent cursor counts: it is released.
     pub cursor_counted: crate::rt::Counted,
 }
 
@@ -836,10 +834,8 @@ fn table_of(
                 calls: [iter.key, len.key, step.key],
                 next: Box::new((*flat).clone()),
                 some: u32::try_from(some).map_err(|_| bug())?,
-                key_vals: u32::try_from(layout::vals(pool, env, table.key)?.len())
-                    .map_err(|_| bug())?,
+                key_leaves: layout::mem(pool, env, table.key)?.leaves,
                 val_leaves: layout::mem(pool, env, table.value)?.leaves,
-                key_counted: crate::rt::counted_of(input, m, table.key)?,
                 cursor_counted: crate::rt::counted_of(input, m, *cursor)?,
             }))
         }
@@ -2423,18 +2419,18 @@ fn enc_table(f: &mut Func, t: &LTable, m: &Module) {
         layout::Test::Const(true) => {}
         layout::Test::Const(false) => f.op(I::Br(1)),
     }
+    // `next` lends both: the key and the value are read through their
+    // references, and neither is released.
     let payload: Vec<u32> = w.next.positions[w.some as usize][0]
         .iter()
         .map(|&k| item[k as usize])
         .collect();
-    let (keys, value) = payload.split_at(w.key_vals as usize);
-    enc_call(f, 0, &t.key, |f| {
-        for &k in keys {
-            f.get(k);
-        }
-    });
-    enc_call(f, 0, &t.val, |f| f.push_leaves(value[0], &w.val_leaves));
-    release(f, m, keys, &w.key_counted);
+    let [key, value] = payload[..] else {
+        debug_assert!(false, "a map entry that is not two references");
+        return f.op(I::Unreachable);
+    };
+    enc_call(f, 0, &t.key, |f| f.push_leaves(key, &w.key_leaves));
+    enc_call(f, 0, &t.val, |f| f.push_leaves(value, &w.val_leaves));
     f.op(I::Br(0));
     f.op(I::End);
     f.op(I::End);

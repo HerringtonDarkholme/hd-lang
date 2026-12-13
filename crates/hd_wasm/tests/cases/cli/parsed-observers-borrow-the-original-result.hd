@@ -1,0 +1,12 @@
+# @dump: wat
+# @build: release
+# @helper: std/cli/impl Parsed.flag
+# @helper: std/cli/impl Parsed.value
+# Both observers borrow the original result; neither clones the Parsed maps.
+use std.cli.Parsed
+
+fn flag(parsed: &Parsed, name: string) -> bool:
+    parsed.flag(name)
+
+fn value(parsed: &Parsed, name: string) -> string?:
+    parsed.value(name)

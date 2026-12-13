@@ -18,7 +18,7 @@ impl[T < Clone & Eq & Hash] Clone for Set[T]:
     fn clone(&self) -> Set[T]:
         Set { entries: self.entries.clone() }
 
-impl[T < Copy & Eq & Hash] Set[T]:
+impl[T < Eq & Hash] Set[T]:
     ## Returns an empty set.
     ## See [std-collections.set.distinct](../../../spec/std/collections.md#r-std-collections.set.distinct).
     pub fn new() -> Set[T]:
@@ -63,7 +63,7 @@ impl[T < Copy & Eq & Hash] Set[T]:
         SetDrain { entries: self.entries.drain(), remaining }
 
     ## A cursor that borrows the set and yields its elements in the set's order.
-    ## See [std-collections.set.iter.borrow](../../../spec/std/collections.md#r-std-collections.set.iter.borrow).
+    ## See [std-collections.set.iter.borrow-refs](../../../spec/std/collections.md#r-std-collections.set.iter.borrow-refs).
     pub fn iter['a](&'a self) -> SetIter[T, 'a]:
         SetIter { entries: self.entries.iter() }
 
@@ -129,7 +129,7 @@ impl[T < Copy & Eq & Hash] Set[T]:
     ## True exactly when the set has an element equal to `value`.
     ## See [std-collections.set.contains-borrowed](../../../spec/std/collections.md#r-std-collections.set.contains-borrowed).
     pub fn contains(&self, value: &T) -> bool:
-        self.entries.get(*value).is_some()
+        self.entries.get(value).is_some()
 
     # Adds `value`, and is true when it was not already there.
     ## Adds `value` and returns `true` when the set has no element equal to it. Otherwise it changes nothing and returns `false`.
@@ -144,17 +144,17 @@ impl[T < Copy & Eq & Hash] Set[T]:
     # Removes `value`, and is true when it was there.
     ## Removes the element equal to `value` and returns `true`. When there is none, it changes nothing and returns `false`.
     ## See [std-collections.set.remove](../../../spec/std/collections.md#r-std-collections.set.remove).
-    pub fn remove(&mut self, value: T) -> bool:
+    pub fn remove(&mut self, value: &T) -> bool:
         self.entries.remove(value).is_some()
 
 # The set moves into the cursor, which moves its elements out in order.
-impl[T < Copy & Eq & Hash] Iterable[T] for Set[T]:
+impl[T < Eq & Hash] Iterable[T] for Set[T]:
     type IntoIter = SetIntoIter[T]
     fn into_iter(self) -> SetIntoIter[T]:
         SetIntoIter { entries: Iterable::[(T, void)]::into_iter(self.entries) }
 
-# A borrowed set iterates without moving (r-std-collections.set.iter.borrow).
-impl[T < Copy & Eq & Hash, 'a] Iterable[T] for &'a Set[T]:
+# A borrowed set iterates without moving (r-std-collections.set.iter.borrow-refs).
+impl[T < Eq & Hash, 'a] Iterable[&'a T] for &'a Set[T]:
     type IntoIter = SetIter[T, 'a]
     fn into_iter(self) -> SetIter[T, 'a]:
         SetIter { entries: self.entries.iter() }
@@ -164,8 +164,8 @@ impl[T < Copy & Eq & Hash, 'a] Iterable[T] for &'a Set[T]:
 pub struct SetIter[T < Eq & Hash, 'a]:
     entries: MapIter[T, void, 'a]
 
-impl[T < Copy & Eq & Hash, 'a] Iterator[T] for SetIter[T, 'a]:
-    fn next(&mut self) -> T?:
+impl[T < Eq & Hash, 'a] Iterator[&'a T] for SetIter[T, 'a]:
+    fn next(&mut self) -> (&'a T)?:
         match self.entries.next():
             .Some((value, _)) => .Some(value)
             .None => .None
@@ -175,22 +175,22 @@ impl[T < Copy & Eq & Hash, 'a] Iterator[T] for SetIter[T, 'a]:
 pub struct SetIntoIter[T < Eq & Hash]:
     entries: MapIntoIter[T, void]
 
-impl[T < Copy & Eq & Hash] Iterator[T] for SetIntoIter[T]:
+impl[T < Eq & Hash] Iterator[T] for SetIntoIter[T]:
     fn next(&mut self) -> T?:
         match self.entries.next():
             .Some((value, _)) => .Some(value)
             .None => .None
 
 ## The lazy union of two borrowed sets.
-## See [std-collections.set.union.type](../../../spec/std/collections.md#r-std-collections.set.union.type).
+## See [std-collections.set.union.ref-type](../../../spec/std/collections.md#r-std-collections.set.union.ref-type).
 pub struct Union[T < Eq & Hash, 'a]:
     first: SetIter[T, 'a]
     rest: SetIter[T, 'a]
     seen: &'a Set[T]
     first_open: bool
 
-impl[T < Copy & Eq & Hash, 'a] Iterator[T] for Union[T, 'a]:
-    fn next(&mut self) -> T?:
+impl[T < Eq & Hash, 'a] Iterator[&'a T] for Union[T, 'a]:
+    fn next(&mut self) -> (&'a T)?:
         if self.first_open:
             match self.first.next():
                 .Some(value) => return .Some(value)
@@ -198,51 +198,51 @@ impl[T < Copy & Eq & Hash, 'a] Iterator[T] for Union[T, 'a]:
         while true:
             match self.rest.next():
                 .Some(value) =>
-                    if !self.seen.contains(&value):
+                    if !self.seen.contains(value):
                         return .Some(value)
                 .None => return .None
 
 ## The lazy intersection of two borrowed sets.
-## See [std-collections.set.intersection.type](../../../spec/std/collections.md#r-std-collections.set.intersection.type).
+## See [std-collections.set.intersection.ref-type](../../../spec/std/collections.md#r-std-collections.set.intersection.ref-type).
 pub struct Intersection[T < Eq & Hash, 'a]:
     source: SetIter[T, 'a]
     other: &'a Set[T]
 
-impl[T < Copy & Eq & Hash, 'a] Iterator[T] for Intersection[T, 'a]:
-    fn next(&mut self) -> T?:
+impl[T < Eq & Hash, 'a] Iterator[&'a T] for Intersection[T, 'a]:
+    fn next(&mut self) -> (&'a T)?:
         while true:
             match self.source.next():
                 .Some(value) =>
-                    if self.other.contains(&value):
+                    if self.other.contains(value):
                         return .Some(value)
                 .None => return .None
 
 ## The lazy difference of two borrowed sets.
-## See [std-collections.set.difference.type](../../../spec/std/collections.md#r-std-collections.set.difference.type).
+## See [std-collections.set.difference.ref-type](../../../spec/std/collections.md#r-std-collections.set.difference.ref-type).
 pub struct Difference[T < Eq & Hash, 'a]:
     source: SetIter[T, 'a]
     other: &'a Set[T]
 
-impl[T < Copy & Eq & Hash, 'a] Iterator[T] for Difference[T, 'a]:
-    fn next(&mut self) -> T?:
+impl[T < Eq & Hash, 'a] Iterator[&'a T] for Difference[T, 'a]:
+    fn next(&mut self) -> (&'a T)?:
         # cost: each source element advances once across the cursor's lifetime,
         # with one membership probe; no result buffer or repeated prefix scan.
         while true:
             match self.source.next():
                 .Some(value) =>
-                    if !self.other.contains(&value):
+                    if !self.other.contains(value):
                         return .Some(value)
                 .None => return .None
 
 ## The lazy symmetric difference of two borrowed sets.
-## See [std-collections.set.symmetric-difference.type](../../../spec/std/collections.md#r-std-collections.set.symmetric-difference.type).
+## See [std-collections.set.symmetric-difference.ref-type](../../../spec/std/collections.md#r-std-collections.set.symmetric-difference.ref-type).
 pub struct SymmetricDifference[T < Eq & Hash, 'a]:
     first: Difference[T, 'a]
     rest: Difference[T, 'a]
     first_open: bool
 
-impl[T < Copy & Eq & Hash, 'a] Iterator[T] for SymmetricDifference[T, 'a]:
-    fn next(&mut self) -> T?:
+impl[T < Eq & Hash, 'a] Iterator[&'a T] for SymmetricDifference[T, 'a]:
+    fn next(&mut self) -> (&'a T)?:
         if self.first_open:
             match self.first.next():
                 .Some(value) => return .Some(value)
@@ -257,7 +257,7 @@ pub struct SetDrain[T < Eq & Hash, 'a]:
 
 impl[T < Eq & Hash, 'a] !Copy for SetDrain[T, 'a]
 
-impl[T < Copy & Eq & Hash, 'a] Iterator[T] for SetDrain[T, 'a]:
+impl[T < Eq & Hash, 'a] Iterator[T] for SetDrain[T, 'a]:
     fn next(&mut self) -> T?:
         match self.entries.next():
             .Some((key, _)) =>
@@ -265,12 +265,12 @@ impl[T < Copy & Eq & Hash, 'a] Iterator[T] for SetDrain[T, 'a]:
                 .Some(key)
             .None => .None
 
-impl[T < Copy & Eq & Hash, 'a] ExactSizeIterator[T] for SetDrain[T, 'a]:
+impl[T < Eq & Hash, 'a] ExactSizeIterator[T] for SetDrain[T, 'a]:
     fn len(&self) -> usize:
         self.remaining
 
 # A set of the distinct items (r-std-collections.set.collect-distinct).
-impl[T < Copy & Eq & Hash] FromIterator[T] for Set[T]:
+impl[T < Eq & Hash] FromIterator[T] for Set[T]:
     fn from_iter[I < Iterator[T]](items: I) -> Set[T]:
         let mut cursor = items
         let mut collected: Set[T] = Set::new()
@@ -282,19 +282,19 @@ impl[T < Copy & Eq & Hash] FromIterator[T] for Set[T]:
 
 # The same elements, in any order (r-std-collections.set.eq).
 # Keep handwritten Eq: compare membership, independent of insertion order.
-impl[T < Copy & Eq & Hash] Eq for Set[T]:
+impl[T < Eq & Hash] Eq for Set[T]:
     fn eq(&self, other: &Set[T]) -> bool:
         if self.len() != other.len():
             return false
         for item in self:
-            if !other.contains(&item):
+            if !other.contains(item):
                 return false
         true
 
 # One `debug_list` entry per element, in iteration order
 # (r-std-format.debug.std-types.set).
 # Keep handwritten Debug: render logical entries as collection syntax rather than storage fields.
-impl[T < Copy & Eq & Hash & Debug] Debug for Set[T]:
+impl[T < Eq & Hash & Debug] Debug for Set[T]:
     fn debug(&self, out: *mut DebugWriter) -> void:
         let mut list = out.debug_list()
         for item in self:

@@ -6,9 +6,9 @@
 fn put(mut m: Map[string, List[i64]], k: string, n: i64) -> Map[string, List[i64]]:
     m[k] = []
     m[k] = [n]
-    _ := m.remove(k)
+    _ := m.remove(&k)
     m
 
 fn tally(mut counts: Map[string, i64], k: string) -> Map[string, i64]:
-    counts[k] += 1
+    counts[&k] += 1
     counts

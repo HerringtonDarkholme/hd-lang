@@ -38,7 +38,7 @@ pub fn main() -> void $ Vault:
     assert_equal(kept.rows.get_ref(1).unwrap().len(), 0, reason="an empty inner list crosses")
     assert_equal(kept.table.len(), 1, reason="every entry crosses")
     assert_equal(
-        kept.table.get_ref("x").unwrap().get(0).unwrap(),
+        kept.table.get_ref(&"x").unwrap().get(0).unwrap(),
         +4,
         reason="a decoded key finds its value",
     )

@@ -12,6 +12,6 @@ tests:
         stock := box(Stock { counts: Map::[string, i32].new() })
         _ := stock.counts.insert("apple", 3)
         alias := stock
-        match stock.counts.get_mut("apple"):
+        match stock.counts.get_mut(&"apple"):
             .Some(apples) => add(apples, alias)
             .None => pass

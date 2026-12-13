@@ -5,28 +5,50 @@
 fn replace(values: &mut Map[string, string], key: string, value: string) -> string?:
 > app/main/replace
 >   local $0 values: &mut Map[string, string] [param read]
->   local $1 key: string [param read]
+>   local $1 key: string [param read captured]
 >   local $2 value: string [param read]
 >   local $3 previous: string? [:= read assigned]
->   %0 = Retain %16 Entry local $1 #0 : ()
->   %1 = Retain %16 Entry local $2 #0 : ()
-    previous := values.get(key)
->   %2 = Read borrow [$0] : &mut Map[string, string]
->   %3 = Coerce %2 [Weaken -] : &Map[string, string]
->   %4 = Read copy [$1] : string
->   %5 = Retain %4 Value #0 : ()
->   %6 = Call std/collections.map/impl[K < Copy & Eq & Hash, V < Clone] Map[K, V].get[string, string] (%3, %4) : string?
->   %7 = Store [$3] %6 : ()
->   %16 = Block %14 : string?
+>   local $4 self: &string? [read]
+>   local $5 value: &string [read assigned]
+>   %0 = Retain %38 Entry local $1 #0 : ()
+>   %1 = Retain %38 Entry local $2 #0 : ()
+    previous := values.get(&key).copied()
+>   %2 = Box #1 #0 : ()
+>   %3 = Read borrow [$0] : &mut Map[string, string]
+>   %4 = Coerce %3 [Weaken -] : &Map[string, string]
+>   %5 = Ref local frame [$1] : &string
+>   %6 = Call std/collections.map/impl[K < Eq & Hash, V] Map[K, V] #3.get[string, string] (%4, %5) : &string?
+>   %7 = LoanEnd [%5] : ()
+>   %8 = Store [$4] %6 : ()
+>   %9 = Read borrow [$4] : &string?
+>   %10 = Read copy [*$5] : string
+>   %11 = Retain %10 Value #0 : ()
+>   %12 = NewVariant #1 [%10] : string?
+>   %13 = Block %12 : string?
+>   %14 = NewVariant #0 [] : string?
+>   %15 = Block %14 : string?
+>   %16 = Read borrow [%9 as #1 .0] : &string
+>   %17 = Store [$5] %16 : ()
+>   %19 = Block - : never
+>   %22 = SwitchTag %9 [#1 %19 %21] : never
+>   %23 = Block - : never
+>   %24 = Match %9 [%23 %13 %15] : string?
+>   %25 = Break L0 %24 : never
+>   %26 = Block - : string?
+>   %27 = Scope %26 [] : string?
+>   %28 = Drop [$4] : ()
+>   %29 = Store [$3] %27 : ()
+>   %38 = Block %36 : string?
     values[key] = value
->   %8 = Read borrow [$0] : &mut Map[string, string]
->   %9 = Read move [$1] : string
->   %10 = Intrinsic Empty [] : ()
->   %11 = Read move [$2] : string
->   %12 = Intrinsic Empty [] : ()
->   %13 = Call std/ops/IndexSet.index_set for Map[string, string] [string, string] via Impl (%8, %9, %11) : ()
+>   %30 = Read borrow [$0] : &mut Map[string, string]
+>   %31 = Read move [$1] : string
+>   %32 = Intrinsic Empty [] : ()
+>   %33 = Read move [$2] : string
+>   %34 = Intrinsic Empty [] : ()
+>   %35 = Call std/ops/IndexSet.index_set for Map[string, string] [string, string] via Impl (%30, %31, %33) : ()
     previous
->   %14 = Read move [$3] : string?
->   %15 = Intrinsic Empty [] : ()
+>   %36 = Read move [$3] : string?
+>   %37 = Intrinsic Empty [] : ()
 >   exit sub 0 drops [$1 $2]
+>   storage sub 0: $1 slot
 >   summary kept [$1 $2] writes

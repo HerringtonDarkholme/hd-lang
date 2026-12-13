@@ -46,7 +46,7 @@ fn element(xs: &mut List[Big], i: usize) -> void:
     xs[i] = c
 
 fn map_value(m: &mut Map[string, Big], k: string) -> void:
-    let mut c = m[k]
+    let mut c = m[&k]
     c.a += 1
     m[k] = c
 

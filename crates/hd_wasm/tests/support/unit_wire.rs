@@ -465,10 +465,9 @@ impl Sample for LWalk {
             calls: s(seed + 1),
             next: s(seed + 2),
             some: s(seed + 3),
-            key_vals: s(seed + 4),
+            key_leaves: s(seed + 4),
             val_leaves: s(seed + 5),
-            key_counted: s(seed + 6),
-            cursor_counted: s(seed + 7),
+            cursor_counted: s(seed + 6),
         }
     }
 }

@@ -1,4 +1,4 @@
 # test: mutable unique map element access does not insert a missing key
 pub fn main() -> void:
     let mut values = Map::[usize, usize].new()
-    values[0] += 1 # panic: index-out-of-bounds
+    values[&0] += 1 # panic: index-out-of-bounds

@@ -13,9 +13,9 @@ tests:
 
     it("counts with one insert-or-get operation"):
         let mut found = count(["a", "b", "a"])
-        assert_equal(found["a"], 2)
-        assert_equal(found["b"], 1)
+        assert_equal(found[&"a"], 2)
+        assert_equal(found[&"b"], 1)
         existing := found.get_or_insert("a", 99)
         assert_equal(*existing, 2)
         *existing += 3
-        assert_equal(found["a"], 5)
+        assert_equal(found[&"a"], 5)

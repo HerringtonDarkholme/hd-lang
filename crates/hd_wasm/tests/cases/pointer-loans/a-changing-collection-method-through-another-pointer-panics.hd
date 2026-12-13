@@ -108,7 +108,7 @@ fn map_get_or_insert_hit(stock: *mut Map[string, i32], apples: &mut i32) -> void
     *apples += 1
 
 fn map_remove(stock: *mut Map[string, i32], apples: &mut i32) -> void:
-    _ := stock.remove("kiwi")
+    _ := stock.remove(&"kiwi")
     *apples += 1
 
 fn map_retain(stock: *mut Map[string, i32], apples: &mut i32) -> void:
@@ -128,7 +128,7 @@ fn map_index_set(stock: *mut Map[string, i32], apples: &mut i32) -> void:
     *apples += 1
 
 fn map_index_mut(stock: *mut Map[string, i32], apples: &mut i32) -> void:
-    stock["kiwi"] += 1
+    stock[&"kiwi"] += 1
     *apples += 1
 
 fn map_int_key(stock: *mut Map[i64, i32], apples: &mut i32) -> void:
@@ -242,47 +242,47 @@ tests:
     it("Map.get_or_insert_miss"):
         stock := map_box()
         alias := stock
-        map_get_or_insert_miss(alias, &mut stock["apple"])
+        map_get_or_insert_miss(alias, &mut stock[&"apple"])
     it("Map.get_or_insert_hit"):
         stock := map_box()
         alias := stock
-        map_get_or_insert_hit(alias, &mut stock["apple"])
+        map_get_or_insert_hit(alias, &mut stock[&"apple"])
     it("Map.remove"):
         stock := map_box()
         alias := stock
-        map_remove(alias, &mut stock["apple"])
+        map_remove(alias, &mut stock[&"apple"])
     it("Map.retain"):
         stock := map_box()
         alias := stock
-        map_retain(alias, &mut stock["apple"])
+        map_retain(alias, &mut stock[&"apple"])
     it("Map.extend"):
         stock := map_box()
         alias := stock
-        map_extend(alias, &mut stock["apple"])
+        map_extend(alias, &mut stock[&"apple"])
     it("Map.drain"):
         stock := map_box()
         alias := stock
-        map_drain(alias, &mut stock["apple"])
+        map_drain(alias, &mut stock[&"apple"])
     it("Map.index_set"):
         stock := map_box()
         alias := stock
-        map_index_set(alias, &mut stock["apple"])
+        map_index_set(alias, &mut stock[&"apple"])
     it("Map.index_mut"):
         stock := map_box()
         alias := stock
-        map_index_mut(alias, &mut stock["apple"])
+        map_index_mut(alias, &mut stock[&"apple"])
     it("Map.get_or_insert at an integer key"):
         stock := box::[Map[i64, i32]]({ 1: 3 })
         alias := stock
-        map_int_key(alias, &mut stock[1])
+        map_int_key(alias, &mut stock[&1])
     it("Map.get_or_insert at a structural key"):
         stock := box::[Map[Key, i32]]({ Key { id: 1, tag: "a" }: 3 })
         alias := stock
-        map_struct_key(alias, &mut stock[Key { id: 1, tag: "a" }])
+        map_struct_key(alias, &mut stock[&Key { id: 1, tag: "a" }])
     it("Map.get_or_insert while a binding holds the loan"):
         stock := map_box()
         alias := stock
-        apples := &mut stock["apple"]
+        apples := &mut stock[&"apple"]
         map_get_or_insert_miss(alias, apples)
     it("Map.get_or_insert while an earlier get_or_insert's result holds the loan"):
         stock := map_box()

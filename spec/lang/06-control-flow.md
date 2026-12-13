@@ -318,11 +318,10 @@ the iterator adapters, `collect`, and `FromIterator`.
 ### Built-In Collection Iteration
 
 1. r[flow.for.list] The built-in `List[T]` iterable yields each element as `T`, whether the list is reached directly or through a reference.
-2. r[flow.for.map.borrowed-entries] A built-in loop over `Map[K, V]` yields `(&K, &V)` tuples in the map's [iteration order](04-type-system.md#r-types.map.order.deterministic).
-3. r[flow.for.map.borrowed-value] Destructuring a shared map entry binds its value as `&V`, whether the map is reached directly or through a reference.
-4. r[flow.for.list.no-root-grant] A by-value list loop gives no writable access to its item, even when its source is writable or behind `&mut`. Changing a field of that item is an error. Writing through an item of a `*mut U` type is valid. Error: `not-writable`.
-5. r[flow.for.library] Libraries may provide additional mutable-iteration APIs with separate aliasing rules.
-6. r[flow.for.collection.reference] Outside [Element Reference Loops](#element-reference-loops), a `for` over a reference to a `List` or `Map` iterates the referenced value.
+2. r[flow.for.map.entry-types] A loop over `Map[K, V]` consumes the map and moves each entry as `(K, V)`; a loop over `&Map[K, V]` borrows `(&K, &V)`, and a loop over `&mut Map[K, V]` borrows `(&K, &mut V)`, in the map's [iteration order](04-type-system.md#r-types.map.order.deterministic).
+3. r[flow.for.list.no-root-grant] A by-value list loop gives no writable access to its item, even when its source is writable or behind `&mut`. Changing a field of that item is an error. Writing through an item of a `*mut U` type is valid. Error: `not-writable`.
+4. r[flow.for.library] Libraries may provide additional mutable-iteration APIs with separate aliasing rules.
+5. r[flow.for.collection.reference] Outside [Element Reference Loops](#element-reference-loops), a `for` over a reference to a `List` or `Map` iterates the referenced value.
 
 ```hd
 fn total(items: List[i32]) -> i32:
@@ -331,11 +330,21 @@ fn total(items: List[i32]) -> i32:
         sum = sum + item
     sum
 
-fn map_total(items: &Map[string, i32]) -> i32:
+fn map_total(items: Map[string, i32]) -> i32:
     let sum = +0
     for (_, item) in items:
         sum = sum + item
     sum
+
+fn borrowed_map_total(items: &Map[string, i32]) -> i32:
+    let sum = +0
+    for (_, item) in items:
+        sum = sum + *item
+    sum
+
+fn raise_map_values(items: &mut Map[string, i32]) -> void:
+    for (_, item) in &mut *items:
+        *item += 1
 ```
 
 ### Consuming And Borrowing Loops
@@ -369,7 +378,7 @@ fn total(values: List[i32]) -> i32:
 ### Element Reference Loops
 
 `for p in &mut xs` and `for p in &xs` bind a reference to each element of
-a list in turn; map loops bind references to both the key and value.
+a list in turn; loops over map references borrow the key and value slots.
 
 ```hd
 fn raised(prices: List[i32]) -> List[i32]:

@@ -31,6 +31,9 @@ anything says so with a `Breaking: none (<reason>)` trailer.
 
 - `List.unique()` now accepts `Clone` elements instead of requiring `Copy`, borrows keys while deduplicating, and clones only the retained first occurrences. A Copy element with a written Clone implementation observes it in the result. (#3083)
 
+- Parsed CLI result observers now borrow `&self`; returned positional and option lists remain independent clones. (#3076, #3105)
+
+- Map and Set operations accept non-Copy keys. Map lookups take `&K` and `get` returns a value reference; borrowed map/set iteration lends keys. Use `.copied()` for a copied lookup result and `map[&key]` for indexed reads. (#3071)
 - Collection helpers that duplicate elements now use `Clone` rather than requiring `Copy`. A `Copy` element with a written `Clone` implementation observes that implementation in these helpers. (#3083)
 
 - `TcpListener.local_address` and `UdpSocket.local_address` now borrow

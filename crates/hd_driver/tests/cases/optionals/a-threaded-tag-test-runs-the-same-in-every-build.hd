@@ -9,13 +9,13 @@ struct Holder:
 fn sum_default(values: &Map[i32, i32], n: i32) -> i32:
     let total = +0
     for i in 0..n:
-        total += values.get(i).unwrap_or(+100)
+        total += values.get(&i).copied().unwrap_or(+100)
     total
 
 fn sum_match(values: &Map[i32, i32], n: i32) -> i32:
     let total = +0
     for i in 0..n:
-        total += match values.get(i):
+        total += match values.get(&i).copied():
             .Some(v) => v * 2
             .None => -1
     total
@@ -23,7 +23,7 @@ fn sum_match(values: &Map[i32, i32], n: i32) -> i32:
 fn sum_let_else(values: &Map[i32, i32], n: i32) -> i32:
     let total = +0
     for i in 0..n:
-        let .Some(v) = values.get(i) else:
+        let .Some(v) = values.get(&i).copied() else:
             continue
         total += v
     total
@@ -31,8 +31,8 @@ fn sum_let_else(values: &Map[i32, i32], n: i32) -> i32:
 fn names(words: &Map[string, string], keys: &List[string]) -> string:
     let out = ""
     for key in keys:
-        out += words.get(*key).unwrap_or("?")
-        out += match words.get(*key):
+        out += words.get(&*key).copied().unwrap_or("?")
+        out += match words.get(&*key).copied():
             .Some(w) => "<$w>"
             .None => "."
     out
@@ -44,7 +44,7 @@ fn picks(xs: &List[f64], n: usize) -> f64:
     total
 
 fn kept(words: &Map[string, string], key: string) -> Holder:
-    Holder { found: words.get(key) }
+    Holder { found: words.get(&key).copied() }
 
 pub fn main() -> void $ Console:
     let mut values: Map[i32, i32] = {}

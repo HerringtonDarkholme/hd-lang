@@ -5,14 +5,12 @@
 # retain or release (#1366). `rewrite` and `grow` change the map while
 # the value lives, so each keeps the value's retain and release.
 fn length(m: &Map[string, string], k: string) -> usize:
-    match m.get(k):
-> app/main/length
->   release string? (last use)
+    match m.get(&k):
         .Some(v) => v.len()
         .None => 0
 
 fn rewrite(m: &mut Map[string, string], k: string) -> usize:
-    match m.get(k):
+    match m.get(&k).copied():
 > app/main/rewrite
 >   retain string (stored)
 >   release string? (last use)
@@ -26,8 +24,10 @@ fn fill(m: &mut Map[string, string]) -> void:
     m["k"] = "x"
 
 fn grow(m: &mut Map[string, string], k: string) -> usize:
-    match m.get(k):
+    match m.get(&k).copied():
 > app/main/grow
+>   retain string (stored)
+>   release string (last use)
 >   release string? (last use)
         .Some(v) =>
             fill(m)

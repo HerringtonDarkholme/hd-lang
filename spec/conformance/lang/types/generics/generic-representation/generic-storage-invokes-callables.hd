@@ -25,7 +25,7 @@ fn run_paired[T](entry: (fn() -> T, string)) -> T:
     job()
 
 fn run_named[T](jobs: Map[string, fn() -> T], name: string, fallback: T) -> T:
-    match jobs.get(name):
+    match jobs.get(&name):
         .Some(job) => job()
         .None => fallback
 

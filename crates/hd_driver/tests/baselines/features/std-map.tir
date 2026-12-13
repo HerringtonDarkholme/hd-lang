@@ -8,22 +8,22 @@
 # value; `group` pushes `v` into the entry's list in place, once per
 # call, with no copy of the list.
 fn lookup(m: &Map[string, string], k: string) -> usize:
-    match m.get(k):
+    match m.get(&k):
 > app/main/lookup
 >   local $0 m: &Map[string, string] [param read]
->   local $1 k: string [param read]
->   local $2 v: string [read assigned captured]
+>   local $1 k: string [param read captured]
+>   local $2 v: &string [read assigned]
 >   %0 = Read [$0] : &Map[string, string]
->   %1 = Read [$1] : string
->   %2 = Call std/collections.map/impl[K < Copy & Eq & Hash, V < Clone] Map[K, V].get[string, string] (%0, %1) : string?
+>   %1 = Ref local [$1] : &string
+>   %2 = Call std/collections.map/impl[K < Eq & Hash, V] Map[K, V] #3.get[string, string] (%0, %1) : &string?
 >   %14 = Block - : never
 >   %15 = Match %2 [%14 %5 %6] : usize
 >   %16 = Block %15 : usize
         .Some(v) => v.len()
->   %3 = Ref local [$2] : &string
+>   %3 = Read [$2] : &string
 >   %4 = Call std/text/impl string.len[] (%3) : usize
 >   %5 = Block %4 : usize
->   %7 = Read [%2 as #1 .0] : string
+>   %7 = Read [%2 as #1 .0] : &string
 >   %8 = Store [$2] %7 : ()
 >   %10 = Block - : never
 >   %13 = SwitchTag %2 [#1 %10 %12] : never
@@ -54,17 +54,17 @@ fn group(m: &mut Map[string, List[string]], k: string, v: string) -> void:
 >   %2 = Call std/iter/FromListLiteral.literal_with_capacity for List[string] [string] via Impl (0:usize) : List[string]
 >   %3 = Store [$3] %2 : ()
 >   %4 = Read [$3] : List[string]
->   %5 = Call std/collections.map/impl[K < Copy & Eq & Hash, V] Map[K, V].get_or_insert[string, List[string]] (%0, %1, %4) : &mut List[string]
+>   %5 = Call std/collections.map/impl[K < Eq & Hash, V] Map[K, V] #2.get_or_insert[string, List[string]] (%0, %1, %4) : &mut List[string]
 >   %6 = Read [$2] : string
 >   %7 = Call std/collections.list/impl[T] List[T].push[string] (%5, %6) : ()
 >   %8 = Block - : ()
 
 fn has(m: &Map[string, string], k: string) -> bool:
-    m.contains_key(k)
+    m.contains_key(&k)
 > app/main/has
 >   local $0 m: &Map[string, string] [param read]
->   local $1 k: string [param read]
+>   local $1 k: string [param read captured]
 >   %0 = Read [$0] : &Map[string, string]
->   %1 = Read [$1] : string
->   %2 = Call std/collections.map/impl[K < Copy & Eq & Hash, V] Map[K, V].contains_key[string, string] (%0, %1) : bool
+>   %1 = Ref local [$1] : &string
+>   %2 = Call std/collections.map/impl[K < Eq & Hash, V] Map[K, V] #2.contains_key[string, string] (%0, %1) : bool
 >   %3 = Block %2 : bool

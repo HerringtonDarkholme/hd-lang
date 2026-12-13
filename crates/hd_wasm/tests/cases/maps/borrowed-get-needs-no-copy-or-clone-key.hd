@@ -1,0 +1,12 @@
+# @dump: wat
+# @build: release
+# @helper: std/collections.map/impl[K < Eq & Hash, V] Map[K, V] #3.get
+# @helper: std/collections.map/impl[K < Eq & Hash, V] Map[K, V] #2.get_ref
+# Borrow the non-Copy key and stored list; no key Clone implementation is required.
+
+@derive(Eq, Hash)
+struct Key:
+    parts: List[i32]
+
+fn lookup['a](values: &'a Map[Key, List[string]], key: &Key) -> (&'a List[string])?:
+    values.get(key)

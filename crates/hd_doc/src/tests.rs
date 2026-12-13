@@ -705,11 +705,14 @@ fn std_names_follow_pub_use_not_child_modules() {
             .contains("pub fn inline(")
     );
     // A child module's items are no items of its parent.
-    // `collections/list.hd` declares `list_room` and `std.collections`
+    // `path/posix.hd` declares `MAIN_SEPARATOR` and `std.path`
     // does not re-export it.
-    let list = name(false, "std.collections.list_room").unwrap_err();
-    assert!(!list.iter().any(|n| n.contains("list_room")), "{list:?}");
-    assert!(name(false, "std.collections.list.list_room").is_ok());
+    let path = name(false, "std.path.MAIN_SEPARATOR").unwrap_err();
+    assert!(
+        !path.iter().any(|n| n.contains("MAIN_SEPARATOR")),
+        "{path:?}"
+    );
+    assert!(name(false, "std.path.posix.MAIN_SEPARATOR").is_ok());
     assert!(name(false, "std.path.posix.join").is_ok());
     // Candidates are the module's own names and its re-exports, never the
     // declaring module's.

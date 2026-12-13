@@ -3,10 +3,10 @@ std/rt_tests.stage_case/sum
   local $0 items: &mut Map[usize, usize] [param read]
   local $1 total: usize [read assigned mutated]
   local $2 $ref: MapIterMut[usize, usize] [read assigned captured captured-assigned]
-  local $4 key: usize [read assigned]
+  local $4 key: &usize [read assigned]
   local $5 value: &mut usize [read assigned]
   local $7 index: usize [:= read assigned]
-  local $8 key: usize [read assigned]
+  local $8 key: &mut usize [read assigned]
   local $9 value: &mut usize [read assigned]
   local $11 index: usize [read]
   local $12 self: &mut Map[usize, usize] [read]
@@ -40,57 +40,63 @@ std/rt_tests.stage_case/sum
   %28 = LoanClose %19 : ()
   %29 = LoanEnd [%18] : ()
   %30 = Call std/rt.memory/impl[T] Ptr[T].as_mut[MapSlot[usize, usize]] (%27) : &mut MapSlot[usize, usize]
-  %31 = Read copy [$8] : usize
-  %32 = Read move [$9] : &mut usize
-  %33 = Intrinsic Empty [] : ()
-  %34 = NewTuple - [%31 %32] : (usize, &mut usize)
-  %35 = NewVariant #1 [%34] : (usize, &mut usize)?
-  %36 = LoanClose %43 : ()
-  %37 = LoanEnd [%30] : ()
-  %38 = Break L3 %35 : never
-  %39 = Block - : never
-  %40 = Block - : ()
-  %41 = Read borrow [*%30] : MapSlot[usize, usize]
-  %42 = Ref mut local [*%30 as #1 .2] : &mut usize
-  %43 = LoanBegin %42 #1 : ()
-  %44 = Read copy [*%30 as #1 .1] : usize
-  %45 = Store [$8] %44 : ()
-  %46 = Store [$9] %42 : ()
-  %48 = Block - : never
-  %51 = SwitchTag %41 [#1 %48 %50] : never
+  %31 = Ref local [*$8] : &usize
+  %32 = LoanBegin %31 #0 : ()
+  %33 = Read move [$9] : &mut usize
+  %34 = Intrinsic Empty [] : ()
+  %35 = NewTuple - [%31 %33] : (&usize, &mut usize)
+  %36 = NewVariant #1 [%35] : (&usize, &mut usize)?
+  %37 = LoanClose %32 : ()
+  %38 = LoanClose %46 : ()
+  %39 = LoanClose %48 : ()
+  %40 = LoanEnd [%30] : ()
+  %41 = Break L3 %36 : never
+  %42 = Block - : never
+  %43 = Block - : ()
+  %44 = Read borrow [*%30] : MapSlot[usize, usize]
+  %45 = Ref mut local [*%30 as #1 .1] : &mut usize
+  %46 = LoanBegin %45 #1 : ()
+  %47 = Ref mut local [*%30 as #1 .2] : &mut usize
+  %48 = LoanBegin %47 #1 : ()
+  %49 = Store [$8] %45 : ()
+  %50 = Store [$9] %47 : ()
   %52 = Block - : never
-  %53 = Match %30 [%52 %39 %40] : ()
-  %54 = LoanEnd [%30] : ()
-  %55 = Block - : ()
-  %56 = Break L1 - : never
-  %57 = Block - : ()
-  %58 = If %12 [%55 %57] : ()
+  %55 = SwitchTag %44 [#1 %52 %54] : never
+  %56 = Block - : never
+  %57 = Match %30 [%56 %42 %43] : ()
+  %58 = LoanEnd [%30] : ()
   %59 = Block - : ()
-  %60 = Loop %59 - : ()
-  %61 = NewVariant #0 [] : (usize, &mut usize)?
-  %62 = Break L3 %61 : never
-  %63 = Block - : (usize, &mut usize)?
-  %64 = Scope %63 [] : (usize, &mut usize)?
-  %65 = Read copy [*$5] : usize
-  %66 = Read copy [$4] : usize
-  %67 = Prim Add [%65 %66] : usize
-  %68 = Store [*$5] %67 : ()
-  %69 = Read copy [$1] : usize
-  %70 = Read copy [*$5] : usize
+  %60 = Break L1 - : never
+  %61 = Block - : ()
+  %62 = If %12 [%59 %61] : ()
+  %63 = Block - : ()
+  %64 = Loop %63 - : ()
+  %65 = NewVariant #0 [] : (&usize, &mut usize)?
+  %66 = Break L3 %65 : never
+  %67 = Block - : (&usize, &mut usize)?
+  %68 = Scope %67 [] : (&usize, &mut usize)?
+  %69 = Read copy [*$5] : usize
+  %70 = Read copy [*$4] : usize
   %71 = Prim Add [%69 %70] : usize
-  %72 = Store [$1] %71 : ()
-  %73 = Block - : ()
-  %74 = Break L0 - : never
-  %75 = Block - : ()
-  %76 = Read borrow [%64 as #1 .0] : (usize, &mut usize)
-  %77 = Read copy [%76 .0] : usize
-  %78 = Store [$4] %77 : ()
-  %79 = Read borrow [%76 .1] : &mut usize
-  %80 = Store [$5] %79 : ()
-  %86 = Block - : never
-  %87 = Match %64 [%86 %73 %75] : ()
-  %88 = Drop [%64] : ()
-  %89 = Block - : ()
-  %90 = Loop %89 - : ()
-  %91 = Drop [$2] : ()
+  %72 = Store [*$5] %71 : ()
+  %73 = Read copy [$1] : usize
+  %74 = Read copy [*$5] : usize
+  %75 = Prim Add [%73 %74] : usize
+  %76 = Store [$1] %75 : ()
+  %77 = Block - : ()
+  %78 = Drop [$8] : ()
+  %79 = Break L0 - : never
+  %80 = Block - : ()
+  %81 = Read borrow [%68 as #1 .0] : (&usize, &mut usize)
+  %82 = Read borrow [%81 .0] : &usize
+  %83 = Store [$4] %82 : ()
+  %84 = Read borrow [%81 .1] : &mut usize
+  %85 = Store [$5] %84 : ()
+  %91 = Block - : never
+  %92 = Match %68 [%91 %77 %80] : ()
+  %93 = Drop [%68] : ()
+  %94 = Drop [$8] : ()
+  %95 = Block - : ()
+  %96 = Loop %95 - : ()
+  %97 = Drop [$2] : ()
   summary kept [] writes

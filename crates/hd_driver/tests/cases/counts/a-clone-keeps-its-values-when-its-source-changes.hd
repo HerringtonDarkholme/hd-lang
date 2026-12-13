@@ -37,12 +37,12 @@ pub fn main() -> void $ Console:
     let mut entries: Map[string, string] = { "key": "original" }
     snapshot := entries.clone()
     replace_map(&mut entries)
-    assert(snapshot.get("key").unwrap() == "original")
-    assert(entries.get("key").unwrap() == "changed")
+    assert(snapshot.get(&"key").unwrap() == "original")
+    assert(entries.get(&"key").copied().unwrap() == "changed")
     replace_map(&mut entries)
-    assert(entries.get("key").unwrap() == "changed")
+    assert(entries.get(&"key").copied().unwrap() == "changed")
 
     let mut vacant: Map[string, string] = {}
     replace_map(&mut vacant)
-    assert(vacant.get("key").unwrap() == "changed")
+    assert(vacant.get(&"key").copied().unwrap() == "changed")
     println("cow ok")

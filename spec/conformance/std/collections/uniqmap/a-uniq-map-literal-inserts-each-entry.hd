@@ -4,4 +4,4 @@
 
 pub fn main() -> void $ Console:
     let map: Map[string, i32] = { "a": 1, "b": 2, "a": 3 }
-    println("${map.len()} ${map["a"]} ${map["b"]}")
+    println("${map.len()} ${map[&"a"]} ${map[&"b"]}")

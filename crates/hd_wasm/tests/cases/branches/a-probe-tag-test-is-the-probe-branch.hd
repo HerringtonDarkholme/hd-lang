@@ -1,3 +1,4 @@
+# expected: Map.get(...).copied() feeds the returned pointer condition directly into unwrap/match/let-else without a second tag test (#3069)
 # expected: Copy Clone wrapper remains a call rather than a copy (#3069)
 # @dump: wat
 # @build: wasmtime release
@@ -5,15 +6,15 @@
 # condition, and a consumer that only tests the tag branches on that
 # condition instead (#2926): one branch, no tag local, no second test.
 fn by_default(values: &Map[i32, i32], key: i32) -> i32:
-    values.get(key).unwrap_or(+1)
+    values.get(&key).copied().unwrap_or(+1)
 
 fn by_match(values: &Map[i32, i32], key: i32) -> i32:
-    match values.get(key):
+    match values.get(&key).copied():
         .Some(v) => v + 2
         .None => +3
 
 fn by_let_else(values: &Map[i32, i32], key: i32) -> i32:
-    let .Some(v) = values.get(key) else: return +4
+    let .Some(v) = values.get(&key).copied() else: return +4
     v
 
 fn by_index(xs: &List[f64], i: usize) -> f64:
