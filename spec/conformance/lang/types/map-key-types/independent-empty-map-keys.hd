@@ -1,0 +1,8 @@
+# test: a valid string key and an invalid floating key constrain separate empty maps
+# Spec 04 Map Keys: types.map-key.declared-bound.
+pub fn count() -> (usize, usize):
+    let mut first = {}
+    let mut second = {} # diagnostic: unsatisfied-trait-bound
+    first["ok"] = 1
+    second[1.5] = 1
+    (first.len(), second.len())

@@ -29,6 +29,11 @@ anything says so with a `Breaking: none (<reason>)` trailer.
 
 ## Unreleased
 
+- Borrowed numeric index literals retain their numeric type class. A
+  numeric key such as `values[&1]` on `Map[string, V]` is rejected instead
+  of being inferred as a string; supply a string key. The same check
+  applies to user-defined `Index` implementations. (#3121)
+
 - The pointer-argument exclusivity check now also covers a call's implicit
   `&mut self` borrow of the pointer's own pointee, such as
   `holder.keep_ptr(holder)` (#3129). Ordinary counted-value arguments and

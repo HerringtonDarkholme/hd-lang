@@ -118,6 +118,8 @@ impl Ck<'_, '_> {
                 at: p.index(),
                 kind: Waiting::Bound {
                     code: Code::UnsatisfiedTraitBound,
+                    method: hd_base::DefId::NONE,
+                    context_bound: hd_types::Ty::VOID,
                 },
             });
         }

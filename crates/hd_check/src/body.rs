@@ -935,11 +935,22 @@ pub(crate) type RegionUse = (
     hd_types::solver::RegionObligations,
 );
 
-/// The caller's failed type and whether this is its direct primary report.
+/// Why a caller supplies the failed type. This replaces the former bool
+/// without increasing the existing report's size.
+#[repr(u8)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum BoundReportKind {
+    Primary,
+    Constructor,
+    Dependent,
+    ImplPrerequisite,
+}
+
+/// The caller's failed type and its obligation cause.
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct BoundReport {
     pub root: Ty,
-    pub primary: bool,
+    pub kind: BoundReportKind,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -965,7 +976,11 @@ pub(crate) struct PendingGoal {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Waiting {
     /// A bound: whether it holds, retaining its diagnostic when deferred.
-    Bound { code: Code },
+    Bound {
+        code: Code,
+        method: DefId,
+        context_bound: Ty,
+    },
     /// The impl of a call of the trait method `method`: what it learns
     /// fixes the trait's arguments, and the call's choice is settled from
     /// it.
@@ -2481,6 +2496,10 @@ impl Ck<'_, '_> {
             bindings,
         } = self.pool().get(bound)
         {
+            // The public bound checks the hidden body result. It supplies
+            // no expected type for its still-open literal classes
+            // (types.literal.local.class.open).
+            let ret = self.settle_literals_in(ret);
             let args = self.cx.lookup.item(def).map_or(args, |it| {
                 hd_resolve::fill_trait_args(pool, def, &it.generics, args, Some(ret))
             });
@@ -3879,9 +3898,9 @@ impl Ck<'_, '_> {
         at: NodeRef<'_>,
         code: Code,
         root: Ty,
-        primary: bool,
+        kind: BoundReportKind,
     ) -> StageResult<Option<Evidence>> {
-        self.require_ref_source(tref, at, code, None, Some(BoundReport { root, primary }))
+        self.require_ref_source(tref, at, code, None, Some(BoundReport { root, kind }))
     }
 
     /// The root-aware equivalent of `require_ref_noting`; constructor-bound
@@ -3892,14 +3911,123 @@ impl Ck<'_, '_> {
         at: NodeRef<'_>,
         code: Code,
         root: Ty,
-        primary: bool,
+        kind: BoundReportKind,
     ) -> StageResult<Option<Evidence>> {
         let waiting = self.pending.len();
-        let ev = self.require_root_bound(tref, at, code, root, primary)?;
+        let ev = self.require_root_bound(tref, at, code, root, kind)?;
         if ev.is_some() || self.pending.len() > waiting {
             self.note_impl_use(tref.trait_, ev.as_ref());
         }
         Ok(ev)
+    }
+
+    /// Report an already failed, closed prerequisite after root obligations.
+    /// Its canonical leaf is a concrete caller-independent goal: no variable
+    /// mapping or retained-failure carrier is needed. The existing settlement
+    /// removes it on its first failed pass. Unknown leaves stay immediate.
+    pub(crate) fn defer_failed_bound(
+        &mut self,
+        failure: &FailInfo,
+        at: NodeRef<'_>,
+        report: BoundReport,
+        requirement: Option<(DefId, Ty, Ty)>,
+    ) -> bool {
+        let leaf = failure.leaf;
+        // Candidate trials must see the failure immediately so their existing
+        // diagnostic checkpoint still rejects the candidate.
+        if self.open_trials != 0
+            || leaf.n_vars != 0
+            || leaf.kind != hd_types::solver::GoalKind::Implements
+        {
+            return false;
+        }
+        let (method, context_bound, tref) = if let Some((method, subject, bound)) = requirement {
+            let pool = self.pool();
+            let closed = |ty| !pool.has_infer(ty) && !pool.has_assoc(ty) && !pool.has_poison(ty);
+            if !closed(subject) || !closed(bound) {
+                return false;
+            }
+            let TyData::TraitValue { def, args, .. } = pool.get(bound) else {
+                return false;
+            };
+            (
+                method,
+                bound,
+                TraitRef {
+                    trait_: def,
+                    self_ty: subject,
+                    args,
+                },
+            )
+        } else {
+            (
+                DefId::NONE,
+                Ty::VOID,
+                TraitRef {
+                    trait_: leaf.trait_,
+                    self_ty: leaf.self_ty,
+                    args: leaf.args,
+                },
+            )
+        };
+        self.pending.push(PendingGoal {
+            region_source: None,
+            report: Some(report),
+            tref,
+            at: at.index(),
+            kind: Waiting::Bound {
+                code: Code::UnsatisfiedTraitBound,
+                method,
+                context_bound,
+            },
+        });
+        true
+    }
+
+    /// Exercise the real delayed-failure lifecycle, including solver memo work.
+    #[cfg(feature = "testing")]
+    pub(crate) fn deferred_bound_work(&mut self, width: usize, depth: usize) -> (u64, usize) {
+        let pool = self.pool();
+        let mut root = pool.intern_ty(&TyData::Prim(hd_types::Prim::F64));
+        for _ in 0..depth {
+            root = pool.product(pool.list(&[root]), None);
+        }
+        let failure = FailInfo {
+            leaf: hd_types::solver::CanonGoal {
+                kind: hd_types::solver::GoalKind::Implements,
+                n_vars: 0,
+                trait_: self.cx.names.known.hash,
+                self_ty: root,
+                args: TyList::EMPTY,
+            },
+            chain: Vec::new(),
+            reason: hd_types::solver::FailReason::NoImpl,
+            learned: Vec::new(),
+        };
+        let at = self.cx.src.parse.tree.root();
+        let report = BoundReport {
+            root,
+            kind: BoundReportKind::ImplPrerequisite,
+        };
+        self.open_trials += 1;
+        assert!(!self.defer_failed_bound(&failure, at, report, None));
+        self.open_trials -= 1;
+        let mut unknown = failure.clone();
+        unknown.leaf.n_vars = 1;
+        assert!(!self.defer_failed_bound(&unknown, at, report, None));
+        assert!(self.pending.is_empty());
+        for _ in 0..width {
+            assert!(self.defer_failed_bound(&failure, at, report, None));
+        }
+        let before = self.cx.global.stats();
+        for goal in std::mem::take(&mut self.pending) {
+            assert!(self.settle_goal(goal, Defaults::None, false).unwrap());
+        }
+        let after = self.cx.global.stats();
+        (
+            after.hits + after.misses - before.hits - before.misses,
+            self.pending.len(),
+        )
     }
 
     pub(crate) fn failed_bound_key(&mut self, root: Ty, info: &FailInfo) -> Option<FailedBoundKey> {
@@ -3982,25 +4110,14 @@ impl Ck<'_, '_> {
             self.region_uses
                 .push((at.index(), source, tref, obligations.clone()));
         }
+        if !self.learn_goal_arguments(&answer) {
+            let msg = self.bound_message(tref, origin, at);
+            let code = self.bound_code(tref.trait_, code);
+            self.err(code, at, &msg);
+            return Ok(None);
+        }
         match ProofAnswer::try_from(answer)? {
-            ProofAnswer::Holds { evidence, learned } => {
-                // The solver matches a bare variable to the head's argument
-                // without its class, so a literal the impl would make a
-                // `string` (`scores[+1]` on `Map[string, i32]`) fails here,
-                // as the head's own match would (`expr.index.map.type`).
-                let mut misfit = false;
-                for (v, t) in learned {
-                    let var = pool.intern_ty(&TyData::Infer(v));
-                    misfit |= self.infer.unify(pool, var, t).is_err();
-                }
-                if misfit {
-                    let msg = self.bound_message(tref, origin, at);
-                    let code = self.bound_code(tref.trait_, code);
-                    self.err(code, at, &msg);
-                    return Ok(None);
-                }
-                Ok(Some(evidence))
-            }
+            ProofAnswer::Holds { evidence, .. } => Ok(Some(evidence)),
             ProofAnswer::Fails(info) => {
                 // A trait argument in error, as a projection whose proof is
                 // past its depth leaves, was reported where it failed.
@@ -4012,9 +4129,15 @@ impl Ck<'_, '_> {
                 {
                     return Ok(Some(Evidence::Poison));
                 }
-                let reported = report.and_then(|r| self.failed_bound_key(r.root, &info));
-                if report.is_some_and(|r| !r.primary)
-                    && !info.chain.is_empty()
+                let report_root = report.map(|r| {
+                    if r.root == origin.self_ty {
+                        tref.self_ty
+                    } else {
+                        r.root
+                    }
+                });
+                let reported = report_root.and_then(|root| self.failed_bound_key(root, &info));
+                if report.is_some_and(|r| r.kind != BoundReportKind::Primary)
                     && reported.is_some_and(|key| self.reported_bounds.contains(&key))
                 {
                     return Ok(Some(Evidence::Poison));
@@ -4030,10 +4153,31 @@ impl Ck<'_, '_> {
                 {
                     return Ok(None);
                 }
+                if let Some(report) = report
+                    && (report.kind == BoundReportKind::ImplPrerequisite
+                        || (report.kind == BoundReportKind::Dependent && !info.chain.is_empty()))
+                    && self.defer_failed_bound(&info, at, report, None)
+                {
+                    return Ok(None);
+                }
                 let msg = self.bound_message(tref, origin, at);
                 let code = self.bound_code(tref.trait_, code);
                 self.err(code, at, &msg);
-                if let Some(key) = reported {
+                // Formatting already resolves the failed subject. If its
+                // last class was learned above, reuse that cached closed
+                // type; key construction itself still performs no walk.
+                let reported = reported
+                    .or_else(|| report_root.and_then(|root| self.failed_bound_key(root, &info)));
+                // A use does not establish a construction's failed type.
+                // Until origin metadata identifies a particular value, only
+                // primary/constructor reports may suppress a later use.
+                if report.is_some_and(|r| {
+                    matches!(
+                        r.kind,
+                        BoundReportKind::Primary | BoundReportKind::Constructor
+                    )
+                }) && let Some(key) = reported
+                {
                     self.reported_bounds.insert(key);
                 }
                 if code == Code::UnsatisfiedTraitBound && tref.trait_ == self.cx.names.known.display
@@ -4048,7 +4192,11 @@ impl Ck<'_, '_> {
                     report,
                     tref,
                     at: at.index(),
-                    kind: Waiting::Bound { code },
+                    kind: Waiting::Bound {
+                        code,
+                        method: DefId::NONE,
+                        context_bound: Ty::VOID,
+                    },
                 });
                 Ok(None)
             }
@@ -4089,6 +4237,21 @@ impl Ck<'_, '_> {
             tref,
             bindings: vec![],
         })
+    }
+
+    /// Apply a selected head's remapped equations even if a nested proof
+    /// waits or fails. Literal classes and the occurs check still constrain them.
+    fn learn_goal_arguments(&mut self, answer: &Answer) -> bool {
+        let learned = match answer {
+            Answer::Holds { learned, .. } | Answer::Stalled { learned, .. } => learned,
+            Answer::Fails(info) => &info.learned,
+            _ => return true,
+        };
+        if learned.is_empty() {
+            return true;
+        }
+        let pool = self.pool();
+        self.infer.unify_batch(pool, learned).is_ok()
     }
 
     /// The unique sealed Fn/FnMut implementation learns its argument,
@@ -4794,6 +4957,18 @@ impl Ck<'_, '_> {
             return Ok(true);
         }
         let answer = self.solve(tref)?;
+        if !self.learn_goal_arguments(&answer) {
+            if report && !matches!(g.kind, Waiting::Project { .. }) {
+                let msg = self.bound_message(tref, g.tref, node);
+                let code = match g.kind {
+                    Waiting::Bound { code, .. } => code,
+                    _ => Code::UnsatisfiedTraitBound,
+                };
+                let code = self.bound_code(tref.trait_, code);
+                self.err(code, node, &msg);
+            }
+            return Ok(true);
+        }
         if let Answer::Holds { obligations, .. } = &answer
             && let Some(source) = g.region_source.filter(|_| !obligations.is_empty())
         {
@@ -4802,12 +4977,11 @@ impl Ck<'_, '_> {
         }
         match ProofAnswer::try_from(answer)? {
             ProofAnswer::Holds { learned, .. } => {
+                // The canonical values were applied once above, including
+                // bounds whose literals waited until this settlement.
+                drop(learned);
                 if matches!(g.kind, Waiting::Bound { .. }) {
                     return Ok(true);
-                }
-                for (v, t) in learned {
-                    let var = pool.intern_ty(&TyData::Infer(v));
-                    let _ = self.infer.unify(pool, var, t);
                 }
                 if let Waiting::Project { assoc, var, site } = g.kind {
                     let self_ty = self.infer.resolve(pool, tref.self_ty);
@@ -4850,21 +5024,66 @@ impl Ck<'_, '_> {
                     return Ok(true);
                 }
                 if report && !matches!(g.kind, Waiting::Project { .. }) {
-                    let key = g.report.and_then(|r| self.failed_bound_key(r.root, &info));
-                    if g.report.is_some_and(|r| !r.primary)
-                        && !info.chain.is_empty()
+                    let report_root = g.report.map(|r| {
+                        let root = if r.root == g.tref.self_ty {
+                            tref.self_ty
+                        } else {
+                            r.root
+                        };
+                        // A deferred leaf no longer contains its failed receiver.
+                        // Resolve that receiver once here, on this error path,
+                        // using the ordinary inference cache before key lookup.
+                        if matches!(
+                            r.kind,
+                            BoundReportKind::Dependent | BoundReportKind::ImplPrerequisite
+                        ) {
+                            self.infer.resolve(pool, root)
+                        } else {
+                            root
+                        }
+                    });
+                    let key = report_root.and_then(|root| self.failed_bound_key(root, &info));
+                    if g.report.is_some_and(|r| r.kind != BoundReportKind::Primary)
                         && key.is_some_and(|key| self.reported_bounds.contains(&key))
                     {
                         return Ok(true);
                     }
-                    let msg = self.bound_message(tref, g.tref, node);
+                    let msg = if let Waiting::Bound {
+                        method,
+                        context_bound,
+                        ..
+                    } = g.kind
+                        && method != DefId::NONE
+                    {
+                        let name = self.cx.lookup.item(method).map_or_else(
+                            || self.cx.names.display_name(method).to_owned(),
+                            |item| self.cx.names.text(item.name).to_owned(),
+                        );
+                        self.failed_method_message(
+                            &name,
+                            report_root.unwrap_or(tref.self_ty),
+                            tref.self_ty,
+                            context_bound,
+                        )
+                    } else {
+                        self.bound_message(tref, g.tref, node)
+                    };
                     let code = match g.kind {
-                        Waiting::Bound { code } => code,
+                        Waiting::Bound { code, .. } => code,
                         _ => Code::UnsatisfiedTraitBound,
                     };
                     let code = self.bound_code(tref.trait_, code);
                     self.err(code, node, &msg);
-                    if let Some(key) = key {
+                    let key = key.or_else(|| {
+                        report_root.and_then(|root| self.failed_bound_key(root, &info))
+                    });
+                    if g.report.is_some_and(|r| {
+                        matches!(
+                            r.kind,
+                            BoundReportKind::Primary | BoundReportKind::Constructor
+                        )
+                    }) && let Some(key) = key
+                    {
                         self.reported_bounds.insert(key);
                     }
                 }
@@ -5800,10 +6019,7 @@ impl Ck<'_, '_> {
         };
         let mut found = None;
         if let Answer::Holds { learned, .. } = self.solve(goal)? {
-            for (v, t) in learned {
-                let var = pool.intern_ty(&TyData::Infer(v));
-                let _ = self.infer.unify(pool, var, t);
-            }
+            let _ = self.infer.unify_batch(pool, &learned);
             let t = self.resolved(self.infer.resolve(pool, value));
             // A type with variables the solve made is undone below.
             found = (!pool.has_infer(t)).then_some(t);

@@ -1,0 +1,65 @@
+# @dump: diagnostics
+# A borrowed literal keeps its numeric class while an Index candidate is chosen
+# (#3121). Valid string/u8 controls stay valid; an oversized u8 stays rejected.
+use std.ops.Index
+
+fn string_map_number(values: Map[string, i32]) -> i32:
+    values[&1]
+
+fn string_map_float(values: Map[string, i32]) -> i32:
+    values[&1.5]
+
+fn string_map_fixed_number(values: Map[string, i32]) -> i32:
+    values[&1u8]
+
+fn string_map_bound_number(values: Map[string, i32]) -> i32:
+    key := 1
+    values[&key]
+
+fn string_map_string(values: Map[string, i32]) -> i32:
+    values[&"name"]
+
+fn u8_map_literal(values: Map[u8, string]) -> string:
+    values[&1]
+
+fn u8_map_bound_literal(values: Map[u8, string]) -> string:
+    key := 1
+    values[&key]
+
+fn u8_map_out_of_range(values: Map[u8, string]) -> string:
+    values[&256]
+
+fn take_string(value: &string) -> void:
+    pass
+
+fn direct_call_number() -> void:
+    take_string(&1)
+
+struct TextTable:
+    value: i32
+
+impl Index[&string] for TextTable:
+    type Out = i32
+    fn index(&self, key: &string) -> &i32:
+        &self.value
+
+fn custom_index_number(values: TextTable) -> i32:
+    values[&1]
+
+fn custom_index_string(values: TextTable) -> i32:
+    values[&"name"]
+
+struct GenericTable[K]:
+    key: K
+    value: i32
+
+impl[K] Index[&K] for GenericTable[K]:
+    type Out = i32
+    fn index(&self, key: &K) -> &i32:
+        &self.value
+
+fn generic_index_number(values: GenericTable[string]) -> i32:
+    values[&1]
+
+fn generic_index_u8(values: GenericTable[u8]) -> i32:
+    values[&1]

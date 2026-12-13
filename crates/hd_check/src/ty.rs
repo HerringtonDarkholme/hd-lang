@@ -432,7 +432,13 @@ impl Ck<'_, '_> {
             }
             let at = arg_nodes.get(i).copied().unwrap_or(whole);
             let before = self.diags.len();
-            self.require_root_bound_noting(tref, at, Code::UnsatisfiedTraitBound, t, true)?;
+            self.require_root_bound_noting(
+                tref,
+                at,
+                Code::UnsatisfiedTraitBound,
+                t,
+                crate::body::BoundReportKind::Primary,
+            )?;
             if self.diags.len() == before {
                 self.check_bindings(arg, bound, at)?;
             }
@@ -476,7 +482,13 @@ impl Ck<'_, '_> {
                 continue;
             }
             let before = self.diags.len();
-            self.require_root_bound(tref, at, Code::UnsatisfiedTraitBound, root, true)?;
+            self.require_root_bound(
+                tref,
+                at,
+                Code::UnsatisfiedTraitBound,
+                root,
+                crate::body::BoundReportKind::Primary,
+            )?;
             if self.diags.len() == before {
                 self.check_bindings(arg, bound, at)?;
             }
