@@ -41,7 +41,8 @@ fn ended!(job: Suspend[string]) -> string:
         .Abandoned => "abandoned"
 
 fn waiter!(job: Suspend[string], log: *mut List[string]) -> string:
-    log.push("waiter ${ended!(job)}")
+    outcome := ended!(job)
+    log.push("waiter $outcome")
     "waited"
 
 fn stop!(job: Suspend[string], log: *mut List[string]) -> string:
