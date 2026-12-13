@@ -285,6 +285,12 @@ pub trait ProgramEnv: LayoutEnv {
     /// `NodeIdx::NONE` asks for the item's declaration anchor, when one
     /// is available.
     fn source_span(&self, at: SourceAt) -> Option<hd_base::Span>;
+    /// Whether the instruction's source belongs to the toolchain's std
+    /// package (a derive instance uses its template method's source).
+    /// Partial environments without std keep their ordinary source sites.
+    fn source_is_std(&self, _at: SourceAt) -> bool {
+        false
+    }
     /// The text of a string const argument (`hd_types::ConstValue::Str`).
     fn const_text(&self, p: hd_base::PathId) -> String;
     /// Where selection reads impls: owner lookup over the whole program's
@@ -1891,11 +1897,23 @@ impl Cx<'_> {
         if growth.grown() > u32::from(MAX_DEPTH) || chain > MAX_CHAIN {
             return Err(self.stop_too_deep(item, args, parent, growth.grown(), chain));
         }
+        // Like rustc's spanned mono-item edges, retain provenance when an
+        // instance is first discovered. Cost: one fixed-width SourceAt per
+        // instance, no type walk or parent-chain traversal. Std/generated
+        // edges inherit the incoming origin; a user instruction starts one.
+        let origin = if parent == InstId::NONE {
+            SourceAt::decl(item)
+        } else {
+            self.at
+                .filter(|at| !self.env.source_is_std(*at))
+                .unwrap_or(self.out.table.origin[parent.idx()])
+        };
         let key = defaults::key(self.key(item, sub, args), known, defaults);
         let (id, _) = self
             .out
             .table
             .push_with_defaults(item, sub, args, known, defaults, growth, parent, key);
+        self.out.table.origin[id.idx()] = origin;
         self.target_ids.insert(key, id);
         self.work.push(id);
         Ok(key)
@@ -3723,6 +3741,9 @@ impl Cx<'_> {
     }
 
     fn scan(&mut self, id: InstId) -> StageResult<()> {
+        // Signature/generated requests have no instruction. Never inherit
+        // the last row of the previously scanned instance.
+        self.at = None;
         let (item, sub, args) = (
             self.out.table.item[id.idx()],
             self.out.table.sub[id.idx()],
@@ -3846,6 +3867,10 @@ impl Cx<'_> {
                 calls.insert(hd_tir::ir::u32_of(i), Target::Dead);
                 continue;
             }
+            // Implicit drop/slot requests belong to this row too, not the
+            // previous row. A generated body's nodes are in no source file.
+            self.at = Some(SourceAt::of(item, body, i))
+                .filter(|at| supplied.is_none() && at.node != NodeIdx::NONE);
             let ty = s(body.ty[i]);
             if seen.insert(ty) {
                 reps.hash(layout_hash(
@@ -3859,9 +3884,6 @@ impl Cx<'_> {
             }
             note_data(pool, env, ty, &mut self.out.data);
             self.note_drop(ty, id)?;
-            // A generated body's nodes are in no source file.
-            self.at = Some(SourceAt::of(item, body, i))
-                .filter(|at| supplied.is_none() && at.node != NodeIdx::NONE);
             let ix = hd_tir::ir::u32_of(i);
             let [a, b] = body.data[i];
             match body.tags[i] {
@@ -4807,6 +4829,7 @@ impl Cx<'_> {
             let id = self.work[*next];
             *next += 1;
             self.scan(id)?;
+            self.at = None;
         }
         Ok(())
     }

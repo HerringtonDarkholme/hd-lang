@@ -328,6 +328,12 @@ pub(crate) fn report_stop(diags: &mut DiagBuf, s: Stage, e: &NotImplemented) {
             hd_base::Limit::BitcastSize => Code::SimdBitcastSize,
         };
         diags.error(code, span, what);
+        if let Some(layout_span) = e.layout_span {
+            diags.add_label(
+                layout_span,
+                "the above error was encountered while instantiating this code",
+            );
+        }
     } else {
         diags.error(
             Code::Unsupported,

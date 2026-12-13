@@ -15520,6 +15520,15 @@ impl ProgramEnv for Env<'_> {
         Some(self.run.names().item(hd_wasm::FLOAT_MODULE, name))
     }
 
+    fn source_is_std(&self, at: hd_tir::ir::SourceAt) -> bool {
+        let item = if at.derived {
+            self.template_method(at.item).unwrap_or(at.item)
+        } else {
+            at.item
+        };
+        self.run.is_std_def(item)
+    }
+
     fn source_span(&self, at: hd_tir::ir::SourceAt) -> Option<Span> {
         let module = self.run.item_module(at.item)?;
         if at.node == hd_base::NodeIdx::NONE {

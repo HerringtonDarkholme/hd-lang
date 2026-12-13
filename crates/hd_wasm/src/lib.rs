@@ -1058,11 +1058,19 @@ fn link_prepared(
         let f = m
             .merge(emitted, rank, |m| emit::instance(input, m, id))
             .map_err(|error| {
-                locate_layout_error(error, || {
-                    input.env.source_span(hd_tir::ir::SourceAt::decl(
-                        input.collected.table.item[id.idx()],
-                    ))
-                })
+                locate_instance_layout_error(
+                    error,
+                    || {
+                        input
+                            .env
+                            .source_span(input.collected.table.origin[id.idx()])
+                    },
+                    || {
+                        input.env.source_span(hd_tir::ir::SourceAt::decl(
+                            input.collected.table.item[id.idx()],
+                        ))
+                    },
+                )
             })?;
         m.define(Sym::Inst(input.collected.table.key[id.idx()]), f);
     }
@@ -1137,6 +1145,27 @@ fn locate_layout_error(
         && error.span.is_none()
         && let Some(span) = source()
     {
+        return error.at(span);
+    }
+    error
+}
+
+/// Keep layout and instantiation attribution separate. Resolve positions
+/// only on failure, preserving any finer location the inner stage supplied.
+fn locate_instance_layout_error(
+    mut error: hd_base::NotImplemented,
+    origin: impl FnOnce() -> Option<hd_base::Span>,
+    layout: impl FnOnce() -> Option<hd_base::Span>,
+) -> hd_base::NotImplemented {
+    if error.limit.is_none() || error.span.is_some() {
+        return error;
+    }
+    let origin = origin();
+    let layout = layout();
+    if let Some(span) = origin.or(layout) {
+        if layout != Some(span) {
+            error.layout_span = layout;
+        }
         return error.at(span);
     }
     error

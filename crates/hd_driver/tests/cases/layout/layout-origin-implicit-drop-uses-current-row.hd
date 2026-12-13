@@ -1,0 +1,15 @@
+# @dump: stdout
+# @build: dev | release | release checked
+# Implicit drop collection for the second local belongs to its row,
+# not the preceding, valid list's row.
+use std.meta.inline
+use std.simd.Simd
+
+@inline(.Never)
+fn count[N < const usize]() -> usize:
+    let good: List[Simd[u8, 4]] = []
+    let bad: List[Simd[u8, N]] = []
+    good.len() + bad.len()
+
+pub fn main() -> void $ Console:
+    println(count::[3]())

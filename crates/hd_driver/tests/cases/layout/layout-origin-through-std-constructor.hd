@@ -1,0 +1,14 @@
+# @dump: stdout
+# @build: dev | release | release checked
+# The user constructor call retains its origin through List.new,
+# List.with_capacity and Buffer.new; layout notes its actual std site.
+use std.meta.inline
+use std.simd.Simd
+
+@inline(.Never)
+fn count[N < const usize]() -> usize:
+    let xs = List::[Simd[u8, N]].new()
+    xs.len()
+
+pub fn main() -> void $ Console:
+    println(count::[3]())
