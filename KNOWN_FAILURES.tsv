@@ -41,7 +41,6 @@ std/host/environment/host-shared-error.hd	#3116	node@checked	runtime-exit in che
 std/host/map-sys/map-sys.hd	#3116	node@checked	runtime-exit in checked builds only
 std/host/system-reads/instance-locations.hd	#3116	node@checked	runtime-exit in checked builds only
 std/host/user-directories/directory-root-dialects.hd	#3116	node@checked	runtime-exit in checked builds only
-std/http/scripted-http/http-scripted-replies.hd	#3081		#3059 migration: unsatisfied-trait-bound
 std/path/path-operations/absolute-paths.hd	#3116	node@checked	runtime-exit in checked builds only
 std/thread/a-scopes-closure-returns-a-reference-its-threads-borrow.hd	#3095		internal-error: Own copies a non-copyable value: a call result takes every operand's origins, not only its dependencies'
 std/validate/coverage/validate-collect-record-and-default-entry-point.hd	#3113	node@dev	runtime-exit: List.validated() returns Ok in dev
@@ -63,7 +62,6 @@ cli/repl-host	#3098		List value display: dbg_layout copies a non-copyable List
 cli/repl-value	#3098		List value display: dbg_layout copies a non-copyable List
 cli/unknown-name-suggestions	#3080		#3059 migration: CLI case fails after the switch
 std/host/map-providers/map-args-env.hd	#3081		#3059 migration: use-of-moved-value
-std/task/result-timeouts/task-with-timeout.hd	#3076		SelectiveRetry Layer still requires Copy success/error payloads; Response and HttpError are !Copy
 lang/requirements/cancellation/abandon-kills-waiting-dispose.hd	#3081		Cancellation runtime exit after using explicit shared log
 lang/modules/prelude/dbg-without-requirement.hd	#3098		internal-error: dbg_layout copies a List
 lang/expressions/expression-categories/a-compound-element-store-whose-right-side-reads-the-same-list.hd	#3109		conflicting-access: compound element store reads the same list

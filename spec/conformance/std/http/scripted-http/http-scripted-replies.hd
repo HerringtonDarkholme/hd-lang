@@ -17,7 +17,7 @@ tests:
         $.with(Http=http, Clock=clock):
             result := apply!(
                 retry(Backoff { attempts: 3, initial: 0ms })
-                    .when(fn(error: HttpError): error.is_transient())
+                    .when(fn(error: &HttpError): error.is_transient())
             ):
                 get!(url)
             assert_equal(
@@ -106,7 +106,7 @@ tests:
         $.with(Http=http, Clock=clock):
             result := apply!(
                 retry(Backoff { attempts: 3, initial: 0ms })
-                    .when(fn(error: HttpError): error.is_transient())
+                    .when(fn(error: &HttpError): error.is_transient())
             ):
                 get!(url)
             match result:
@@ -128,7 +128,7 @@ tests:
             delivered := Request::get(Url::parse(target).expect("fixture URL"))
                 .send!()
                 .expect("encoded key")
-            changed := delivered.set_bytes([1, 2, 3])
+            changed := delivered.clone().set_bytes([1, 2, 3])
             assert_equal(changed.bytes(), .Ok([1, 2, 3]), reason="replacement body")
             assert_equal(delivered.bytes(), .Ok([1, 2]), reason="original delivery remains unread")
             assert_equal(

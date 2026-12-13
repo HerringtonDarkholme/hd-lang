@@ -4985,7 +4985,7 @@ std/collections/map-methods/map-entries-most-common.hd	runtime	accept	std/collec
 std/collections/set/set-collect.hd	runtime	accept	std/collections.md#r-std-collections.set.collect-distinct
 std/collections/set/set-properties.hd	runtime	accept	std/collections.md#set
 std/text/more-string-methods/string-rfind-splitn.hd	runtime	accept	std/text.md#r-std-text.rfind.empty
-std/task/retry/task-retry-when.hd	runtime	accept	std/task.md#r-std-task.policy.selective-retry.layer.fn-mut
+std/task/retry/task-retry-when.hd	runtime	accept	std/task.md#r-std-task.policy.selective-retry.layer.fn-mut-ref
 std/task/timeout/task-timeout.hd	runtime	accept	std/task.md#r-std-task.policy.time-limit.race
 std/task/timeout/task-timeout-cleanup.hd	runtime	accept	std/task.md#r-std-task.policy.time-limit.cleanup-abandon
 std/task/timeout/timeout-cleanup-zero.hd	runtime	accept	std/task.md#r-std-task.timeout.cleanup-zero
