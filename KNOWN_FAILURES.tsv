@@ -71,8 +71,8 @@ lang/traits/trait-implementations/implementation-ownership/builtin-home-u64.hd	#
 lang/traits/trait-implementations/implementation-ownership/builtin-home-u8.hd	#3101		nonlocal-impl: builtin home diagnostic belongs to core
 lang/traits/trait-implementations/implementation-ownership/builtin-home-usize.hd	#3101		nonlocal-impl: builtin home diagnostic belongs to core
 lang/types/map-key-types/user-map-key-bound.hd	#3092		extra map key bound diagnostic after rejection
-std/host/plain-reads/host-args-env.hd	#3116	node@optimized+checked	runtime-exit in optimized checked conformance; default and optimized pass
-std/host/user-directories/user-directory-policy.hd	#3116	node@optimized+checked	runtime-exit in optimized checked conformance; default and optimized pass
+std/host/plain-reads/host-args-env.hd	#3127	node@checked	runtime-exit in both checked pipelines; borrowed provider observers owned by compiler lane
+std/host/user-directories/user-directory-policy.hd	#3127	node@checked	runtime-exit in both checked pipelines; borrowed provider observers owned by compiler lane
 lang/traits/trait-implementations/implementation-targets/tuple-template-bounds-a-function-member-is-no-map-key.hd	#3092		extra FromMapLiteral diagnostic after an invalid key bound
 lang/traits/trait-implementations/implementation-targets/tuple-template-bounds-a-nested-tuple-with-a-float-member-is-no-map-key.hd	#3092		extra FromMapLiteral diagnostic after an invalid key bound
 lang/traits/trait-implementations/implementation-targets/tuple-template-bounds-an-unhashable-data-member-is-no-map-key.hd	#3092		extra FromMapLiteral diagnostic after an invalid key bound
