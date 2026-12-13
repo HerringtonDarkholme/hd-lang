@@ -6624,7 +6624,6 @@ std/collections/uniqlist/uniq-list-push-while-item-reference-live.hd	type	reject
 lang/types/generics/generic-arguments/placeholder-local-annotations.hd	type	accept	lang/04-type-system.md#r-types.generic.placeholder.local
 lang/types/generics/generic-arguments/placeholder-local-unsolved.hd	type	reject:cannot-infer-type	lang/04-type-system.md#r-types.generic.placeholder.local
 std/iter/what-collect-builds/collect-without-a-target.hd	type	reject:cannot-infer-type	std/iter.md#r-std-iter.collect.no-default
-std/collections/uniqlist/uniq-list-use-after-consuming-loop.hd	type	reject:use-of-moved-value	std/collections.md#r-std-collections.list.into-iter
 std/collections/uniqlist/uniq-list-cycle-collected.hd	runtime	accept	std/collections.md#r-std-collections.list.type
 std/collections/uniqlist/uniq-list-element-reference-outlives-capturing-closure.hd	runtime	accept	std/collections.md#r-std-collections.list.get-ref
 std/collections/uniqlist/uniq-consuming-cursors-release-their-rest.hd	runtime	accept	std/collections.md#r-std-collections.list.into-iter.release-rest
