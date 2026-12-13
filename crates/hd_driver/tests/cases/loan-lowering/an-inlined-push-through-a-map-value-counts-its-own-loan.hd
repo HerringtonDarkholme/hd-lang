@@ -1,0 +1,13 @@
+# @dump: wat
+# @build: release
+# The `*mut List` the map's index returns is lent to the inlined `push`,
+# whose parameter stands for the lend's key: its loan begins with an
+# own-loan count, and the inlined `self.len()` checks the list against
+# that count, not against 0.
+fn push_one(children: &Map[u32, *mut List[u32]]) -> void:
+    children[&7].push(1)
+
+pub fn main() -> void:
+    let mut children: Map[u32, *mut List[u32]] = {}
+    children[7] = box::[List[u32]]([])
+    push_one(&children)
