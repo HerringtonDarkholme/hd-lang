@@ -3047,6 +3047,7 @@ impl Ck<'_, '_> {
             };
             self.note_impl_use(marker, None);
             self.pending.push(crate::body::PendingGoal {
+                report: None,
                 region_source: None,
                 tref,
                 at: e.index(),
@@ -3897,6 +3898,7 @@ impl Ck<'_, '_> {
                             if waiting {
                                 self.note_impl_use(tr, None);
                                 self.pending.push(crate::body::PendingGoal {
+                                    report: None,
                                     region_source: Some(crate::body::RegionSource::Bound(
                                         ParamRef { owner: def, index },
                                         bound,
@@ -3985,7 +3987,7 @@ impl Ck<'_, '_> {
                 if refs.len() != 1 {
                     return Ok((Ref(NONE), Ty::POISON));
                 }
-                self.check_construct_bounds(def, &targs, n)?;
+                self.check_construct_bounds(t, n)?;
                 // Unwrapping already produced the target type. Construction
                 // produces its distinct base (types.newtype.no-recursion).
                 if self.b.ty_of(refs[0]) == t {
@@ -4602,6 +4604,7 @@ impl Ck<'_, '_> {
                             }
                             let var = self.infer.fresh(pool, VarKind::General);
                             self.pending.push(crate::body::PendingGoal {
+                                report: None,
                                 region_source: None,
                                 tref: TraitRef {
                                     trait_,
@@ -4978,10 +4981,7 @@ impl Ck<'_, '_> {
         if refs.len() != fields.len() {
             return Ok((Ref(NONE), Ty::POISON));
         }
-        let pool = self.pool();
-        if let Some((def, args)) = pool.adt(self.infer.shallow(pool, t)) {
-            self.check_construct_bounds(def, pool.list_items(args), n)?;
-        }
+        self.check_construct_bounds(t, n)?;
         let rec = self.b.refs_record(&refs);
         Ok((self.b.emit(Tag::NewVariant, index, rec, t, n.index()), t))
     }
@@ -5570,8 +5570,14 @@ impl Ck<'_, '_> {
             let snap = self.infer.snapshot();
             let unmet = self.unmet_inherent_bound(t, name);
             self.infer.rollback(snap);
-            if let Some(unmet) = unmet {
-                self.err(Code::UnsatisfiedTraitBound, n, &unmet);
+            if let Some((unmet, info)) = unmet {
+                let key = self.failed_bound_key(t, &info);
+                if !key.is_some_and(|key| self.reported_bounds.contains(&key)) {
+                    self.err(Code::UnsatisfiedTraitBound, n, &unmet);
+                    if let Some(key) = key {
+                        self.reported_bounds.insert(key);
+                    }
+                }
                 false
             } else if hidden.is_empty() {
                 let (hint, best) = self.method_hint(t, name, want);
@@ -5963,7 +5969,11 @@ impl Ck<'_, '_> {
 
     /// The first bound of `impl_def`'s generics, at `vars`, that fails:
     /// the type it constrains and the bound.
-    fn unmet_impl_bound(&mut self, impl_def: DefId, vars: &[Ty]) -> Option<(Ty, Ty)> {
+    fn unmet_impl_bound(
+        &mut self,
+        impl_def: DefId,
+        vars: &[Ty],
+    ) -> Option<(Ty, Ty, Box<hd_types::solver::FailInfo>)> {
         let pool = self.pool();
         let item = self.cx.lookup.item(impl_def)?;
         for (i, g) in item.generics.iter().enumerate() {
@@ -5976,8 +5986,8 @@ impl Ck<'_, '_> {
                         self_ty: ty,
                         args,
                     };
-                    if matches!(self.solve(tref), Ok(hd_types::solver::Answer::Fails(_))) {
-                        return Some((ty, b));
+                    if let Ok(hd_types::solver::Answer::Fails(info)) = self.solve(tref) {
+                        return Some((ty, b, info));
                     }
                 }
             }
@@ -5988,7 +5998,11 @@ impl Ck<'_, '_> {
     /// The one inherent method `name` whose impl matches `t` but whose
     /// bound fails, described for `unsatisfied-trait-bound`; `None` when
     /// there is no such method or several.
-    fn unmet_inherent_bound(&mut self, t: Ty, name: &str) -> Option<String> {
+    fn unmet_inherent_bound(
+        &mut self,
+        t: Ty,
+        name: &str,
+    ) -> Option<(String, Box<hd_types::solver::FailInfo>)> {
         let pool = self.pool();
         let sym = self.cx.names.syms.intern(name);
         let head = pool.get(self.infer.shallow(pool, t));
@@ -6010,7 +6024,7 @@ impl Ck<'_, '_> {
             let head = pool.subst_owner(self_ty, impl_def, &vars);
             let snap = self.infer.snapshot();
             if self.infer.unify(pool, head, t).is_ok()
-                && let Some((ty, bound)) = self.unmet_impl_bound(impl_def, &vars)
+                && let Some((ty, bound, info)) = self.unmet_impl_bound(impl_def, &vars)
             {
                 if found.is_some() {
                     self.infer.rollback(snap);
@@ -6025,7 +6039,7 @@ impl Ck<'_, '_> {
                 if let Some(&hd_types::TyData::TraitValue { def, .. }) = Some(&pool.get(bound)) {
                     msg.push_str(&self.marker_part(def, ty));
                 }
-                found = Some(msg);
+                found = Some((msg, info));
             }
             self.infer.rollback(snap);
         }
@@ -7219,7 +7233,7 @@ impl Ck<'_, '_> {
         } else {
             Code::UnsatisfiedTraitBound
         };
-        let ev = self.require_ref_noting(tref, n, code)?;
+        let ev = self.require_root_bound_noting(tref, n, code, t, false)?;
         let choice = self.choice_of(ev.as_ref());
         targs = targs
             .into_iter()
@@ -7307,6 +7321,7 @@ impl Ck<'_, '_> {
             // (`types.generic.default.unsolved`).
             if matches!(pool.get(st), TyData::Infer(_)) {
                 self.pending.push(crate::body::PendingGoal {
+                    report: None,
                     region_source: None,
                     tref: TraitRef {
                         trait_: def,

@@ -113,6 +113,7 @@ impl Ck<'_, '_> {
             self.note_impl_use(wire, None);
             self.pending.push(PendingGoal {
                 region_source: None,
+                report: None,
                 tref,
                 at: p.index(),
                 kind: Waiting::Bound {

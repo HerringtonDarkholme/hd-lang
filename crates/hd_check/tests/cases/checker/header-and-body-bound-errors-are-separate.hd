@@ -1,0 +1,5 @@
+# @dump: diagnostics
+# Header and body checks report separate first failures, matching rustc's
+# E0277 parameter and E0599 bound-gated method sites (#3092).
+fn f(m: Map[(i32, List[f64]...), i32]) -> usize:
+    m.len()
