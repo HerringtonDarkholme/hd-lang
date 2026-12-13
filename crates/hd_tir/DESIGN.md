@@ -1053,7 +1053,18 @@ The verifier checks each of these:
     earlier parameters, in order, and it precedes the call in the block.
     The default body borrows them: after ownership, the call's argument
     may be a whole read of the operand instead of the operand itself.
-16. (Unused.)
+16. **Call-loan rows name calls** (`Body::loan_slots`): each row names
+    a `Call`, `CallValue` or awaited call, and one of its argument
+    positions or its result. A row names its argument by position, as
+    MIR's region constraints name an operand, so a pass that substitutes
+    an argument's value keeps it true; a pass that turns a call into
+    something else (the inliner's `Scope`, `clone_copy`'s read, a fold's
+    value, a fact's constant) removes the call's rows, and one that
+    changes a call's argument list keeps the positions (`pass_callee`
+    appends the callee last). The rows list each value's own reference
+    fragments: a result origin may come from behind an argument's
+    reference, as `Iterator.next(&mut self)`'s item does, and has no
+    argument row then.
 18. (Unused.)
 19. (Unused.)
 20. Every place operand is well formed: it decodes, a local root names a
@@ -1097,7 +1108,7 @@ The verifier checks each of these:
     driver gives the passes every read as `use` until they keep the
     marks.
 
-`verify` checks invariants 1 to 6, 8 to 15
+`verify` checks invariants 1 to 6, 8 to 16
 and 20 to 22 (`CHECKED_INVARIANTS`), several in part, and `verify_owned` the
 same with 23 in place of 22, for a body after the ownership passes.
 On an instance body `verify_owned` checks 24 too, wherever it runs:

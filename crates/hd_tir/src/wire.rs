@@ -676,7 +676,7 @@ fields! {
         w.len_of(x);
         for slot in x {
             w.u32(slot.call);
-            w.u32(slot.value);
+            w.u32(slot.arg);
             w.u32(slot.origin);
             w.u8(u8::from(slot.expand));
             w.len_of(&slot.path);
@@ -719,7 +719,7 @@ fields! {
 }
 
 fn read_loan_slot(r: &mut Reader<'_>) -> Option<LoanSlot> {
-    let (call, value, origin, expand) = (r.u32(), r.u32(), r.u32(), r.u8());
+    let (call, arg, origin, expand) = (r.u32(), r.u32(), r.u32(), r.u8());
     let path = (0..r.count())
         .map(|_| match (r.u8(), r.u32()) {
             (0, index) => Some(LoanField::Field(index)),
@@ -729,7 +729,7 @@ fn read_loan_slot(r: &mut Reader<'_>) -> Option<LoanSlot> {
         .collect::<Option<_>>()?;
     (expand <= 1).then_some(LoanSlot {
         call,
-        value,
+        arg,
         origin,
         path,
         expand: expand != 0,
@@ -1191,7 +1191,7 @@ mod tests {
         body.loan_slots = vec![
             crate::ir::LoanSlot {
                 call: call.0,
-                value: get.0,
+                arg: 0,
                 path: vec![
                     crate::ir::LoanField::Variant(1),
                     crate::ir::LoanField::Field(0),
@@ -1201,7 +1201,7 @@ mod tests {
             },
             crate::ir::LoanSlot {
                 call: call.0,
-                value: call.0,
+                arg: crate::ir::LoanSlot::RESULT,
                 path: vec![],
                 origin: 7,
                 expand: true,
@@ -1491,7 +1491,7 @@ mod tests {
         body.fallback = vec![[2, 1]];
         body.loan_slots = vec![crate::ir::LoanSlot {
             call: 1,
-            value: 0,
+            arg: 0,
             path: vec![crate::ir::LoanField::Field(2)],
             origin: 3,
             expand: true,

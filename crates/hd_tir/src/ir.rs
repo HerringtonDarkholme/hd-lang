@@ -123,6 +123,17 @@ impl Tag {
         matches!(self, Tag::Call | Tag::Await)
     }
 
+    /// Whether this is a call that may carry call-loan rows
+    /// ([`Body::loan_slots`], invariant 16): `Call`, `CallValue`, or an
+    /// awaited one.
+    #[must_use]
+    pub fn takes_call_loans(self) -> bool {
+        matches!(
+            self,
+            Tag::Call | Tag::CallValue | Tag::Await | Tag::AwaitValue
+        )
+    }
+
     /// Whether this is a suspension point: an `Await` of any form.
     #[must_use]
     pub fn is_await(self) -> bool {
@@ -1209,22 +1220,25 @@ impl Phase {
 /// stay relative to a value, so instance layout supplies physical slots.
 /// Equal origins name possible loan sources within this call. An open
 /// type parameter expands its fragment to the instance's reference slots.
+///
+/// A fragment names its argument by position (`Role::Arg`), as MIR's
+/// region constraints name an operand, never by the value passed there:
+/// a pass that substitutes an argument's value (a spill, a temporary, a
+/// forwarded copy) keeps every row true, and only a pass that changes
+/// the call itself keeps or removes its rows (invariant 16).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct LoanSlot {
     pub call: u32,
-    pub value: u32,
+    /// The argument's position, or [`LoanSlot::RESULT`].
+    pub arg: u32,
     pub path: Vec<LoanField>,
     pub origin: u32,
     pub expand: bool,
 }
 
 impl LoanSlot {
-    /// Both instruction ids follow the existing body's copy map.
-    pub(crate) fn remap_values(&mut self, mut map: impl FnMut(u32) -> Option<u32>) -> Option<()> {
-        self.call = map(self.call)?;
-        self.value = map(self.value)?;
-        Some(())
-    }
+    /// The `arg` of a fragment of the call's result.
+    pub const RESULT: u32 = NONE;
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -2898,7 +2912,7 @@ impl VerifyError {
 /// and 23 holds after ownership ([`verify_owned`]) where 22 holds before;
 /// 24 holds on an instance body, which [`verify_owned`] checks too.
 pub const CHECKED_INVARIANTS: &[u8] = &[
-    1, 2, 3, 4, 5, 6, 8, 9, 10, 11, 12, 13, 14, 15, 20, 21, 22, 23, 24,
+    1, 2, 3, 4, 5, 6, 8, 9, 10, 11, 12, 13, 14, 15, 16, 20, 21, 22, 23, 24,
 ];
 
 /// Verifies a checked body, including record rules that need no external facts.
@@ -3471,8 +3485,8 @@ pub(crate) fn verify_structure(b: &Body) -> Vec<VerifyError> {
             });
         }
     }
+    call_loan_rows(b, &mut errs);
     for row in &b.loan_slots {
-        let in_range = row.call < n && row.value < n;
         let mut need_field = false;
         let mut path_ok = true;
         for step in &row.path {
@@ -3484,17 +3498,47 @@ pub(crate) fn verify_structure(b: &Body) -> Vec<VerifyError> {
                 LoanField::Field(_) => need_field = false,
             }
         }
-        if !in_range || !path_ok || need_field {
+        if !path_ok || need_field {
             errs.push(VerifyError {
-                invariant: 1,
+                invariant: 16,
                 inst: row.call,
-                what: "a call-loan fragment names an invalid value or path".into(),
+                what: "a call-loan fragment names an invalid path".into(),
             });
         }
     }
     types_are_global(b, &mut errs);
     constant_rows(b, &mut errs);
     errs
+}
+
+/// Invariant 16: each call-loan row names a call (`Call`, `CallValue`,
+/// or an awaited one) and one of its argument positions or its result. A row names its
+/// argument by position, so a pass that substitutes an argument's value
+/// keeps it; one that changes the call or its argument list keeps or
+/// removes the rows. The rows list only each value's own fragments: a
+/// result origin may come from behind an argument's reference, as
+/// `Iterator.next(&mut self)`'s item does from the iterator, and has no
+/// argument row then. One pass over the rows.
+fn call_loan_rows(b: &Body, errs: &mut Vec<VerifyError>) {
+    for row in &b.loan_slots {
+        let i = row.call as usize;
+        let what = if !b.tags.get(i).is_some_and(|t| t.takes_call_loans()) {
+            "a call-loan row names no call".to_owned()
+        } else if row.arg != LoanSlot::RESULT && row.arg as usize >= b.call_args(i).len() {
+            format!(
+                "a call-loan row names argument {} of {}",
+                row.arg,
+                b.call_args(i).len()
+            )
+        } else {
+            continue;
+        };
+        errs.push(VerifyError {
+            invariant: 16,
+            inst: row.call,
+            what,
+        });
+    }
 }
 
 /// The `Hole` and `Poison` instructions of `b`, a reserved slot never

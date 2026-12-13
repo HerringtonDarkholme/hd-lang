@@ -1,0 +1,14 @@
+# @dump: stdout
+# @build: dev | checked | release | release checked
+# A call of a capturing closure whose result borrows from its argument:
+# the inliner passes the closure value as the copy's last argument and
+# copies it in, so the call's rows go with it (invariant 16), and a
+# substituted argument keeps the row at its position.
+fn choose(items: &List[string], at: fn(&List[string]) -> &string) -> &string:
+    at(items)
+
+pub fn main() -> void $ Console:
+    let skip = 1
+    let items = ["a${1}", "b${2}", "c${3}"]
+    let picked = choose(&items, fn(xs: &List[string]) -> &string: &xs[skip])
+    println(*picked + " " + *choose(&items, fn(xs: &List[string]) -> &string: &xs[0]))

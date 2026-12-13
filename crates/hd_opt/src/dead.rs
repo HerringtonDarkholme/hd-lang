@@ -358,7 +358,7 @@ pub fn run(b: &mut Body, quiet: &dyn Fn(&Body, usize) -> bool, drops: &dyn Fn(Ty
     let live = |r: u32| !gone.get(r as usize).copied().unwrap_or(false);
     b.fallback.retain(|f| live(f[0]));
     b.held_args.retain(|r| live(r.0) && live(r.1));
-    b.loan_slots.retain(|r| live(r.call) && live(r.value));
+    b.loan_slots.retain(|r| live(r.call));
     true
 }
 

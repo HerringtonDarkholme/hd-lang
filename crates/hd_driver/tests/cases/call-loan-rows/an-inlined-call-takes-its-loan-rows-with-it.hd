@@ -1,0 +1,20 @@
+# @dump: stdout
+# @build: dev | checked | release | release checked
+# A call whose result borrows from its argument carries call-loan rows
+# (`Body::loan_slots`, keyed by argument position). Where the inliner
+# copies the callee in, the call becomes the copy's `Scope`, and its rows
+# go with it (invariant 16); the copied result still borrows the shelf.
+struct Shelf:
+    items: List[string]
+
+fn first(shelf: &Shelf) -> &string:
+    &shelf.items[0]
+
+fn pick(shelf: &Shelf, at: usize) -> &string:
+    &shelf.items[at]
+
+pub fn main() -> void $ Console:
+    let shelf = Shelf { items: ["a${1}", "b${2}"] }
+    let head = first(&shelf)
+    let next = pick(&shelf, 1)
+    println(*head + *next)

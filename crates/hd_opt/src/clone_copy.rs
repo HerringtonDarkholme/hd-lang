@@ -31,7 +31,7 @@ pub fn run(b: &mut Body, clone: DefId) -> bool {
     if clone == DefId::NONE {
         return false;
     }
-    let mut changed = false;
+    let mut read = Vec::new();
     for i in 0..b.len() {
         if b.tags[i] != Tag::Call {
             continue;
@@ -59,7 +59,11 @@ pub fn run(b: &mut Body, clone: DefId) -> bool {
         };
         b.tags[i] = Tag::Read;
         b.data[i] = [at, ReadMode::Use as u32];
-        changed = true;
+        read.push(hd_tir::ir::u32_of(i));
     }
-    changed
+    // A clone that became a read is a call no more: its call-loan rows
+    // go with it (invariant 16). `read` is in instruction order.
+    b.loan_slots
+        .retain(|r| read.binary_search(&r.call).is_err());
+    !read.is_empty()
 }

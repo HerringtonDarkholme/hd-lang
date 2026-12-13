@@ -566,9 +566,11 @@ impl SideRows {
             }
         }
         for row in &self.loan_slots {
-            let mut row = row.clone();
-            if row.remap_values(&kept).is_some() {
-                out.loan_slots.push(row);
+            if let Some(call) = kept(row.call) {
+                out.loan_slots.push(LoanSlot {
+                    call,
+                    ..row.clone()
+                });
             }
         }
         Ok(())

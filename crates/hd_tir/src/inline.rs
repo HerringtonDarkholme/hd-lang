@@ -386,6 +386,13 @@ pub fn inline_bound_calls(
             ready.push(r);
         }
     }
+    // An inlined call is a call no more: its call-loan rows go with it
+    // (invariant 16). `ready` runs from the last call to the first.
+    b.loan_slots.retain(|r| {
+        ready
+            .binary_search_by(|x| (r.call as usize).cmp(&x.c))
+            .is_err()
+    });
     // Each caller instruction moves past every copy at or before it, so a
     // call's number becomes its `Scope`'s; each copy starts where its call
     // moves to, less its own rows.

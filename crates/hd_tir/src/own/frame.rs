@@ -101,8 +101,8 @@ mod tests;
 
 use super::{CallMemory, OwnCx, Role, fill, operands};
 use crate::ir::{
-    Body, BodyKind, Callee, DEREF, NONE, PlaceView, Proj, ReadMode, Ref, Root, Tag, Topology,
-    VARIANT, Word, local_flags, slots, u32_of,
+    Body, BodyKind, Callee, DEREF, LoanSlot, NONE, PlaceView, Proj, ReadMode, Ref, Root, Tag,
+    Topology, VARIANT, Word, local_flags, slots, u32_of,
 };
 
 enum Mark {
@@ -163,10 +163,8 @@ pub(crate) struct Tables {
     edge_start: Vec<u32>,
     edge_to: Vec<u32>,
     /// The checker's call-loan rows (`Body::loan_slots`), as (call,
-    /// value, origin), sorted ([`index_loans`]).
+    /// argument position, origin), sorted ([`index_loans`]).
     loans: Vec<(u32, u32, u32)>,
-    /// The calls whose rows are trusted, sorted ([`index_loans`]).
-    loan_calls: Vec<u32>,
     /// The candidates a use lets escape.
     out: Origins,
     /// The candidates the last run found frame locals.
@@ -1249,51 +1247,23 @@ fn root_uses(b: &Body, cx: &dyn OwnCx, uses: &mut impl FnMut(u32, u32, bool, Use
 /// counted reference lives until the local one's last use.
 /// Indexes the checker's call-loan rows (`Body::loan_slots`) for
 /// [`lends_result`]: one sort of the rows, which copies and splices leave
-/// in no order, then one pass per call over its rows and arguments.
-///
-/// A call's rows are trusted when the checker gave its result rows and
-/// each origin of the result's is an origin of a row of a current
-/// argument. A pass that replaced an argument, or dropped its row with a
-/// dead value, leaves a result origin no argument has, and the call then
-/// takes every operand's origins, as one made after checking does.
+/// in no order. A row names its argument by position, so a pass that
+/// substitutes an argument's value leaves it true (invariant 16).
 fn index_loans(b: &Body, t: &mut Tables) {
     t.loans.clear();
-    t.loan_calls.clear();
     t.loans
-        .extend(b.loan_slots.iter().map(|r| (r.call, r.value, r.origin)));
+        .extend(b.loan_slots.iter().map(|r| (r.call, r.arg, r.origin)));
     t.loans.sort_stable();
     t.loans.dedup();
-    let mut at = 0;
-    while at < t.loans.len() {
-        let call = t.loans[at].0;
-        let end = at + t.loans[at..].partition_point(|r| r.0 == call);
-        let rows = &t.loans[at..end];
-        at = end;
-        let i = call as usize;
-        if i >= b.len() || !matches!(b.tags[i], Tag::Call | Tag::CallValue) {
-            continue;
-        }
-        let args = b.call_args(i);
-        let arg_origins: Vec<u32> = rows
-            .iter()
-            .filter(|r| r.1 != call && r.2 != NONE && args.contains(&r.1))
-            .map(|r| r.2)
-            .collect();
-        let mut result = rows.iter().filter(|r| r.1 == call).peekable();
-        if result.peek().is_some() && result.all(|r| r.2 == NONE || arg_origins.contains(&r.2)) {
-            t.loan_calls.push(call);
-        }
-    }
 }
 
-/// Whether argument `v` of call `i` lends its own reference to the
-/// call's result: `Some` when the call's rows are trusted
-/// ([`index_loans`]), and then whether a row of `v` has the origin of one
-/// of the result's. A binary search for the call's rows, then a merge of
-/// two sorted runs.
-fn lends_result(t: &Tables, i: usize, v: u32) -> Option<bool> {
+/// Whether argument `k` of call `i` lends its own reference to the
+/// call's result: `Some` when the checker gave the result rows, and then
+/// whether a row of argument `k` has the origin of one of the result's.
+/// A call made after checking has none. A binary search for the call's
+/// rows, then a merge of two sorted runs.
+fn lends_result(t: &Tables, i: usize, k: u32) -> Option<bool> {
     let call = u32_of(i);
-    t.loan_calls.binary_search(&call).ok()?;
     let lo = t.loans.partition_point(|r| r.0 < call);
     let rows = &t.loans[lo..lo + t.loans[lo..].partition_point(|r| r.0 == call)];
     let run = |x: u32| {
@@ -1301,7 +1271,11 @@ fn lends_result(t: &Tables, i: usize, v: u32) -> Option<bool> {
         let hi = lo + rows[lo..].partition_point(|r| r.1 == x);
         rows[lo..hi].iter().map(|r| r.2).filter(|&o| o != NONE)
     };
-    let (mut a, mut c) = (run(v).peekable(), run(call).peekable());
+    let result = rows.partition_point(|r| r.1 < LoanSlot::RESULT);
+    if result == rows.len() {
+        return None;
+    }
+    let (mut a, mut c) = (run(k).peekable(), run(LoanSlot::RESULT).peekable());
     while let (Some(&x), Some(&y)) = (a.peek(), c.peek()) {
         match x.cmp(&y) {
             std::cmp::Ordering::Less => _ = a.next(),
@@ -1320,10 +1294,9 @@ fn lends_result(t: &Tables, i: usize, v: u32) -> Option<bool> {
 fn unlent_arg(b: &Body, t: &Tables, i: usize, op: &super::Operand) -> Option<Origins> {
     let v = op.value;
     (matches!(b.tags[i], Tag::Call | Tag::CallValue)
-        && matches!(op.role, Role::Arg(_))
         && Ref(v).as_inst().is_some()
         && b.tags[v as usize] == Tag::Ref
-        && lends_result(t, i, v) == Some(false))
+        && matches!(op.role, Role::Arg(k) if lends_result(t, i, k) == Some(false)))
     .then(|| t.place(b, b.data[v as usize][0]).unwrap_or_default().1)
 }
 

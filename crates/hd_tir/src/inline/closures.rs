@@ -1149,8 +1149,7 @@ fn erase_definitions(
     }
     body.fallback.retain(|row| !dead_inst[row[0] as usize]);
     body.held_args.retain(|row| !dead_inst[row.0 as usize]);
-    body.loan_slots
-        .retain(|row| !dead_inst[row.call as usize] && !dead_inst[row.value as usize]);
+    body.loan_slots.retain(|row| !dead_inst[row.call as usize]);
     let mut labels = vec![NONE; body.label_inst.len()];
     let mut kept = Vec::new();
     for (old, &inst) in body.label_inst.iter().enumerate() {

@@ -3683,7 +3683,7 @@ impl Ck<'_, '_> {
             // no argument's shares says so to the ownership passes.
             let open = hd_tir::ir::LoanSlot {
                 call: w(i),
-                value: w(i),
+                arg: hd_tir::ir::LoanSlot::RESULT,
                 path: Vec::new(),
                 origin: NONE,
                 expand: true,
@@ -3724,7 +3724,7 @@ impl Ck<'_, '_> {
     ) -> Vec<hd_tir::ir::LoanSlot> {
         let mut result = Vec::new();
         let mut seen = HashSet::default();
-        let mut emit = |value, ty, slots: &[Vec<Var>], whole: &[Var]| {
+        let mut emit = |arg, ty, slots: &[Vec<Var>], whole: &[Var]| {
             let shapes = ls.loan_shapes.borrow_mut().of(ls, self.cx, ty);
             for shape in shapes.iter() {
                 let selected: Vec<_> = match &shape.slots {
@@ -3742,10 +3742,10 @@ impl Ck<'_, '_> {
                     let Some(&origin) = origins.classes.get(&var) else {
                         continue;
                     };
-                    if seen.insert((value, shape.path.clone(), origin, shape.expand)) {
+                    if seen.insert((arg, shape.path.clone(), origin, shape.expand)) {
                         result.push(hd_tir::ir::LoanSlot {
                             call: w(call),
-                            value,
+                            arg,
                             path: shape.path.clone(),
                             origin,
                             expand: shape.expand,
@@ -3760,10 +3760,10 @@ impl Ck<'_, '_> {
                     continue;
                 }
                 let slots: Vec<_> = slots.iter().map(|&(v, _)| vec![v]).collect();
-                emit(argument, *ty, &slots, &[]);
+                emit(w(parameter), *ty, &slots, &[]);
             }
         }
-        emit(w(call), b.ty[call], outs, bare);
+        emit(hd_tir::ir::LoanSlot::RESULT, b.ty[call], outs, bare);
         result
     }
 
@@ -5426,7 +5426,7 @@ impl Ck<'_, '_> {
             .values()
             .flat_map(|sig| sig.loan_slots.iter().cloned())
             .collect();
-        loan_slots.sort_stable_by_key(|row| (row.call, row.value, row.origin));
+        loan_slots.sort_stable_by_key(|row| (row.call, row.arg, row.origin));
         self.b.body_mut().held_args = held_args;
         self.b.body_mut().loan_slots = loan_slots;
         let elided = own.as_ref().map(|o| o.elided);

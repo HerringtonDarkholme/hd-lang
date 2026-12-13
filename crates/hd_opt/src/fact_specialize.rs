@@ -30,6 +30,7 @@ pub fn specialize_calls(env: &dyn FactEnv, body: &mut Body, hash: Hash128) -> Ha
         &sources,
     );
     let mut dependencies = Vec::new();
+    let mut folded = Vec::new();
     for call in 0..body.len() {
         let Some(Callee::Item { def, .. }) = hd_tir::inline::plain_call(body, call) else {
             continue;
@@ -54,10 +55,15 @@ pub fn specialize_calls(env: &dyn FactEnv, body: &mut Body, hash: Hash128) -> Ha
         body.tags[call] = Tag::Prim;
         body.data[call] = [PrimOp::Not as u32, args];
         dependencies.push(origins.signature(&[origin]));
+        folded.push(hd_tir::ir::u32_of(call));
     }
     if dependencies.is_empty() {
         return hash;
     }
+    // A folded call is a call no more: its call-loan rows go with it
+    // (invariant 16). `folded` is in instruction order.
+    body.loan_slots
+        .retain(|r| folded.binary_search(&r.call).is_err());
     let mut key = StableHasher::new("declaration-fact-specialize-v2");
     key.hash(hash);
     for dependency in dependencies {

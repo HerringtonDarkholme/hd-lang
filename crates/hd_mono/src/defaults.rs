@@ -1082,8 +1082,10 @@ fn specialize_swept(
     out.fallback.retain(|f| live[f[0] as usize]);
     out.held_args
         .retain(|r| live[r.0 as usize] && live[r.1 as usize]);
+    // A call the fold replaced by its value is a call no more: its
+    // call-loan rows go with it, as a dead one's do (invariant 16).
     out.loan_slots
-        .retain(|r| live[r.call as usize] && live[r.value as usize]);
+        .retain(|r| live[r.call as usize] && out.tags[r.call as usize].takes_call_loans());
     Some(out)
 }
 
