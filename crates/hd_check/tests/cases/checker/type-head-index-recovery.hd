@@ -1,0 +1,34 @@
+# @dump: diagnostics
+# expected: type heads produce one primary error, not errors on their
+# type arguments (#3101). Independent value arguments and index keys
+# still report their own errors.
+use std.collections.Set
+
+struct Wrapper[T]:
+    value: T
+
+fn set_head() -> void:
+    _ := Set[string]()
+
+fn list_head() -> void:
+    _ := List[i32]()
+
+fn map_head() -> void:
+    _ := Map[string]()
+
+# Commas in value-index syntax are rejected by parsing, before checking.
+fn map_comma_head() -> void:
+    _ := Map[string, i32]()
+
+fn user_head() -> void:
+    _ := Wrapper[i32]()
+
+fn independent_argument() -> void:
+    _ := Set[string](missing_value)
+
+fn independent_key(xs: &List[i32]) -> void:
+    _ := xs[string]
+
+pub fn main() -> void:
+    let xs = [4]
+    _ := xs[0]
