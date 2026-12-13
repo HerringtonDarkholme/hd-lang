@@ -1,0 +1,20 @@
+# @dump: diagnostics
+# A step's body is a `Wire` crossing literal, lifted to a function of its
+# captures (`fn.crossing.lift`). It runs once and takes its captures, so
+# it may move `x` once; a second move is `use-of-moved-value`, as in any
+# function. A `Copy` value moves nothing. The lifted captures tuple is
+# checked as the bindings it holds (#3126).
+use std.durable.step
+use std.meta.Wire
+
+@step
+fn twice![T < Wire & 'static](x: T) -> (T, T):
+    (x, x)
+
+@step
+fn once![T < Wire & 'static](x: T) -> T:
+    x
+
+@step
+fn copied![T < Wire & Copy & 'static](x: T) -> (T, T):
+    (x, x)

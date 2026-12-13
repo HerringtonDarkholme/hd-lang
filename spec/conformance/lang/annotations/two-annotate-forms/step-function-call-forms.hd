@@ -27,7 +27,7 @@ impl Pricer for Flat:
         cents + self.fee
 
 @step
-fn twice![T < Wire & 'static](x: T) -> (T, T):
+fn twice![T < Wire & Copy & 'static](x: T) -> (T, T):
     (x, x)
 
 @step
