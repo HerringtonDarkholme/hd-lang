@@ -87,8 +87,8 @@ lang/types/map-key-types/tuple-map-key.hd	#3081		#3059 migration: unsatisfied-tr
 cli/dbg-structural-printer	#3098		#3059 migration: CLI case fails after the switch
 cli/host-c-value-table	#3080		#3059 migration: CLI case fails after the switch
 cli/panic-location-of-a-runtime-check	#3080		#3059 migration: CLI case fails after the switch
-cli/process-pending	#3080		conflicting-access: join! of a &mut and a & of one value is rejected; owner question
-cli/process-stdio	#3080		conflicting-access: join! of a &mut and a & of one value is rejected; owner question
+cli/process-pending	#3080		conflicting-access: join! of a &mut and a & of one value is rejected correctly; migrate the case
+cli/process-stdio	#3080		conflicting-access: join! of a &mut and a & of one value is rejected correctly; migrate the case
 cli/property-generator-trap	#3080		#3059 migration: CLI case fails after the switch
 cli/repl-host	#3098		List value display: dbg_layout copies a non-copyable List
 cli/repl-value	#3098		List value display: dbg_layout copies a non-copyable List
