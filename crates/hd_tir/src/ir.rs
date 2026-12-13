@@ -1544,6 +1544,38 @@ impl Body {
             .is_some_and(|at| self.extra[at..at + 3] == [0, 0, 1])
     }
 
+    /// The arguments `CallValue` `i` lends, bit `k` for argument `k`: a
+    /// local function's default call lends the earlier arguments its
+    /// closure's parameters view (`local_flags::VIEW`,
+    /// `fn.default.earlier-borrows`), which the call that follows
+    /// consumes. The footer of a call with no providers carries the bits
+    /// in its second word. One word holds every one: a function declares
+    /// at most `hd_base::limits::FN_PARAMS` (32) parameters
+    /// (`fn.limit.parameters`), so the last parameter's default lends at
+    /// most the 31 before it.
+    #[must_use]
+    pub fn call_lends(&self, i: usize) -> u32 {
+        if self.tags.get(i) != Some(&Tag::CallValue) {
+            return 0;
+        }
+        self.call_footer(i)
+            .and_then(|at| match self.extra.get(at..at + 3) {
+                Some(&[0, lends, 0]) => Some(lends),
+                _ => None,
+            })
+            .unwrap_or(0)
+    }
+
+    /// Whether `CallValue` `i` lends argument `k` ([`Body::call_lends`]).
+    /// A word past the last bit lends nothing: a callee value passed on
+    /// as a copy's last argument (`hd_tir::inline`) follows the 32.
+    #[must_use]
+    pub fn lends_arg(&self, i: usize, k: u32) -> bool {
+        self.call_lends(i)
+            .checked_shr(k)
+            .is_some_and(|m| m & 1 != 0)
+    }
+
     /// Marks call `i`, which takes no providers, as one whose argument
     /// check a proof cleared ([`Body::call_check_cleared`]). The record
     /// may be shared, so `i` gets a copy: the record's length in new words.
@@ -2453,6 +2485,16 @@ impl TirBuilder {
         self.record(&words)
     }
 
+    /// The argument record of a local function's default call
+    /// (`fn.default.earlier-borrows`): no providers, and bit `k` of
+    /// `lends` set when the call lends argument `k`, which the default's
+    /// closure views ([`Body::call_lends`]).
+    pub fn lending_call_args_record(&mut self, args: &[Ref], lends: u32) -> u32 {
+        let mut words = Self::refs(args);
+        words.extend([0, lends, 0]);
+        self.record(&words)
+    }
+
     /// A record of values or blocks in `extra` (the `Values`/`Blocks`
     /// operand of `If` and others).
     pub fn refs_record(&mut self, refs: &[Ref]) -> u32 {
@@ -3307,8 +3349,13 @@ pub(crate) fn verify_structure(b: &Body) -> Vec<VerifyError> {
                         let (kind, payload, len) = (b.extra[at], b.extra[at + 1], b.extra[at + 2]);
                         let valid = match kind {
                             // A cleared argument check sets the last
-                            // word ([`Body::call_check_cleared`]).
-                            0 => payload == 0 && len <= 1,
+                            // word ([`Body::call_check_cleared`]); a
+                            // default call's lent arguments the middle one
+                            // ([`Body::call_lends`]).
+                            0 => {
+                                payload == 0 && len <= 1
+                                    || tag == Tag::CallValue && len == 0 && payload != 0
+                            }
                             1 => {
                                 len % 2 == 0
                                     && payload

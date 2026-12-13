@@ -936,10 +936,12 @@ pub fn inline_local_closures(
         let Some(template) = template(body, &index, made, limit) else {
             continue;
         };
-        if flow.calls[made]
-            .iter()
-            .any(|&call| !fits(body, call, &mut template.body.clone()))
-        {
+        // A local function's default call lends earlier arguments the
+        // closure views (`Body::call_lends`), which a copy's binding
+        // `Store` would take: its closure stays.
+        if flow.calls[made].iter().any(|&call| {
+            body.call_lends(call) != 0 || !fits(body, call, &mut template.body.clone())
+        }) {
             continue;
         }
         selected.push((body.data[made], made, template));

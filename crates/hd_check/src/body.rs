@@ -792,6 +792,11 @@ pub(crate) struct Ck<'a, 'c> {
     /// The pattern bindings that take a reference to their payload rather
     /// than a copy, and whether it is `&mut` (`ref.match.borrow`).
     pub ref_bound: HashMap<LocalId, bool>,
+    /// Per local function's default closure, keyed by its parameter's
+    /// node and then by its hidden local: the earlier parameters its call
+    /// lends (`fn.default.earlier-borrows`), bit `k` for parameter `k`.
+    pub default_lends: HashMap<hd_base::NodeIdx, u32>,
+    pub default_lends_local: HashMap<LocalId, u32>,
     /// The twin each guarded arm's binding has while its guard runs
     /// (`flow.match.guard.borrow`).
     pub guard_bindings: Vec<GuardView>,
@@ -1156,6 +1161,8 @@ pub(crate) fn new_ck<'a, 'c>(
         unknown_variant_tys: None,
         pattern_below_ref: None,
         ref_bound: HashMap::default(),
+        default_lends: HashMap::default(),
+        default_lends_local: HashMap::default(),
         guard_bindings: Vec::new(),
         match_guards: Vec::new(),
         decision_start: 0,

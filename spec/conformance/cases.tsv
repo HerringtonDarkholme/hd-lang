@@ -5678,6 +5678,11 @@ lang/expressions/postfix-expressions/indexing/range-length-alias-pop.hd	type	rej
 lang/expressions/postfix-expressions/indexing/range-length-offset-index.hd	runtime	panic:index-out-of-bounds	lang/05-expressions.md#r-expr.index.list.panic
 lang/expressions/postfix-expressions/indexing/range-length-counter-alias.hd	runtime	panic:index-out-of-bounds	lang/05-expressions.md#r-expr.index.list.panic
 lang/functions/parameters/local-function-default-calls.hd	runtime	accept	lang/07-functions.md#r-fn.default.eval
+lang/functions/parameters/too-many-parameters.hd	type	reject:too-many-parameters	lang/07-functions.md#r-fn.limit.parameters.error
+lang/functions/parameters/local-function-too-many-parameters.hd	type	reject:too-many-parameters	lang/07-functions.md#r-fn.limit.parameters.error
+lang/functions/parameters/closure-too-many-parameters.hd	type	reject:too-many-parameters	lang/07-functions.md#r-fn.limit.parameters.error
+lang/functions/parameters/function-type-too-many-inputs.hd	type	reject:too-many-parameters	lang/07-functions.md#r-fn.limit.parameters.error
+lang/functions/parameters/parameters-at-the-limit.hd	runtime	accept	lang/07-functions.md#r-fn.limit.parameters
 lang/expressions/primary-expressions/module-qualified-declaration-values.hd	runtime	accept	lang/05-expressions.md#r-expr.name.qualified
 lang/functions/parameters/local-fn-default-only-defaulted-parameters-are-omitted.hd	type	reject:argument-count	lang/07-functions.md#r-fn.default.omit
 lang/functions/parameters/local-fn-default-a-default-naming-a-later-parameter-is-not-yet-visible-later-shadowing.hd	type	reject:binding-not-yet-visible	lang/07-functions.md#r-fn.default.later-parameter
