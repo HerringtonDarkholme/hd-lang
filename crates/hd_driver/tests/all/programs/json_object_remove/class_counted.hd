@@ -1,0 +1,3 @@
+pub fn alloc_class(size: usize, class: usize) -> usize:
+    if class != 0:
+        requested_bytes += u64(size)

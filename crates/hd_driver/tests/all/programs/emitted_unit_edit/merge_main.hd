@@ -1,0 +1,8 @@
+use pkg.fs.{__IMPORTS__}
+
+pub fn note() -> string:
+    "__NOTE__"
+
+pub fn main() -> void $ Console:
+    let s: usize = 0
+__CALLS__    println("$s ${note()}")
