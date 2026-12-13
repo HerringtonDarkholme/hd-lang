@@ -7,4 +7,4 @@ fn add_all(target: &mut i32, other: i32, count: usize) -> void:
 
 fn invalid() -> void:
     let mut scores = [+1, 2]
-    add_all(&mut scores[0], scores[1], scores.len()) # diagnostic: conflicting-access
+    add_all(&mut scores[0], 1, scores.len()) # diagnostic: conflicting-access

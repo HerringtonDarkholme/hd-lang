@@ -6,7 +6,7 @@ struct User:
 struct Wrapper[T]:
     value: T
 
-fn first(xs: List[&User]) -> &User:
+fn first['a](xs: &List[&'a User]) -> &'a User:
     xs[0]
 
 fn count(by: Map[string, &User]) -> usize:
@@ -26,4 +26,4 @@ fn total(a: User, b: User) -> usize:
     by[a.name] = &a
     let mut xs = one(&a)
     xs.push(&b)
-    first(xs).name.len() + count(by) + both(one(&b), Wrapper { value: &a }) + seen(&mut xs)
+    first(&xs).name.len() + count(by) + both(one(&b), Wrapper { value: &a }) + seen(&mut xs)

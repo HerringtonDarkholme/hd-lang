@@ -1,11 +1,11 @@
-# test: an immutable reference loop reads its snapshot across surrounding copy-on-write changes
+# test: an immutable reference loop reads its snapshot across surrounding changes to its cloned source
 # Spec control flow: flow.for.ref; values: types.coll.move.
 use std.meta.cold
 
 @cold
 fn count(values: &List[string]) -> usize:
     let total = 0
-    for item in &values:
+    for item in values:
         total += item.len()
     total
 

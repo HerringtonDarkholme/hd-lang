@@ -1,4 +1,4 @@
-# test: closures keep list loop values and explicit clones of borrowed map values when the collection changes after the loop
+# test: closures keep owned list and map loop values when the collection changes after the loop
 # Spec 04 Collection Values: types.coll.clone. Spec 06 For Loops: flow.for.binding.fresh.
 # expect: test
 fn row_counters(rows: List[List[i32]]) -> List[fn() -> usize]:
@@ -9,8 +9,7 @@ fn row_counters(rows: List[List[i32]]) -> List[fn() -> usize]:
 
 fn shelf_counters(shelves: Map[string, List[i32]]) -> List[fn() -> usize]:
     let mut out: List[fn() -> usize] = []
-    for (_, borrowed_shelf) in shelves:
-        shelf := (*borrowed_shelf).clone()
+    for (_, shelf) in shelves:
         out.push(fn() -> usize: shelf.len())
     out
 
@@ -27,5 +26,5 @@ tests:
     it("a closure over a copied map value keeps the value"):
         let mut shelves: Map[string, List[i32]] = { "a": [+1] }
         counts := shelf_counters(shelves.clone())
-        shelves["a"].push(3)
+        shelves[&"a"].push(3)
         assert_equal(counts[0](), 1, reason="the binding is the value as it was")
