@@ -1,11 +1,11 @@
-# test: a list cursor keeps its list alive and iterates it as iter found it, and its copies advance independently over the same snapshot
+# test: a returned consuming list cursor keeps its local source and counted values alive until yielded
 # Spec std/iter: std-iter.cursor.list.
-# Spec 06 Iteration Protocols: flow.for.iterator.copy-preserves-source; Iterator Snapshots: flow.for.cursor.owns, flow.for.cursor.not-copy.
+# Spec 06 Consuming Collection Cursors: flow.for.cursor.owns.
 # expect: test
 
-use std.iter.ListIter
+use std.collections.ListIntoIter
 
-fn returned() -> ListIter[string]:
+fn returned() -> ListIntoIter[string]:
     let items = ["first", "second"]
     items.into_iter()
 
@@ -17,26 +17,3 @@ tests:
         assert_equal(cursor.next(), .Some("first"), reason="the source survives its function")
         assert_equal(cursor.next(), .Some("second"), reason="the next string stays alive")
         assert_equal(cursor.next(), .None, reason="the returned cursor exhausts normally")
-
-    it("cursor copies advance independently over the same snapshot"):
-        let mut items = [["one"], ["two"]]
-        snapshot := items
-        let mut left = items.into_iter()
-        let mut right = left
-        assert_equal(left.next(), .Some(["one"]), reason="the first cursor advances")
-        items[1] = ["changed"]
-        assert_equal(
-            left.next(),
-            .Some(["two"]),
-            reason="the cursor yields the list as iter found it",
-        )
-        assert_equal(right.next(), .Some(["one"]), reason="the copy kept its own position")
-        assert_equal(right.next(), .Some(["two"]), reason="both cursors iterate the same snapshot")
-        assert_equal(items[1], ["changed"], reason="the list itself has the replacement")
-        assert_equal(
-            snapshot,
-            [["one"], ["two"]],
-            reason="the independent collection value stays unchanged",
-        )
-        assert_equal(left.next(), .None, reason="the first cursor is exhausted")
-        assert_equal(right.next(), .None, reason="the second cursor is exhausted")

@@ -31,9 +31,6 @@ lang/types/map-key-types/float-map-key.hd	#3092		#3059 migration: unsatisfied-tr
 lang/types/map-key-types/invalid-map-key.hd	#3092		#3059 migration: unsatisfied-trait-bound
 lang/types/map-key-types/map-empty-literal-float-key.hd	#3092		#3059 migration: cannot-infer-type
 lang/types/numeric-conversions/integer-add-overflow.hd	#3081		#3059 migration: const-evaluation-failed
-std/archive/tar/builder-round-trips.hd	#3076		#3059 migration: use-of-moved-value
-std/archive/tar/fifo-metadata-only.hd	#3076		#3059 migration: use-of-moved-value
-std/archive/zip/writer-round-trips.hd	#3076		#3059 migration: use-of-moved-value
 std/cli/parsing/cli-error-exit.hd	#3116	node@checked	runtime-exit in checked builds only
 std/cli/parsing/cli-parse-args.hd	#3116	node@checked	runtime-exit in checked builds only
 std/cli/typed-records/cli-derived-records.hd	#3116	node@checked	runtime-exit in checked builds only
@@ -45,9 +42,6 @@ std/host/map-sys/map-sys.hd	#3116	node@checked	runtime-exit in checked builds on
 std/host/system-reads/instance-locations.hd	#3116	node@checked	runtime-exit in checked builds only
 std/host/user-directories/directory-root-dialects.hd	#3116	node@checked	runtime-exit in checked builds only
 std/http/scripted-http/http-scripted-replies.hd	#3081		#3059 migration: unsatisfied-trait-bound
-std/iter/collection-cursors/list-cursor-retains-source-and-counted-values.hd	#3081		#3059 migration: unknown-import
-std/iter/iterator-adapters/iterator-flat-map-iterable.hd	#3081		#3059 migration: unknown-import
-std/json/typed-json/json-model-round-trips.hd	#3081		#3059 migration: type-mismatch
 std/path/path-operations/absolute-paths.hd	#3116	node@checked	runtime-exit in checked builds only
 std/thread/a-scopes-closure-returns-a-reference-its-threads-borrow.hd	#3095		internal-error: Own copies a non-copyable value: a call result takes every operand's origins, not only its dependencies'
 std/validate/coverage/validate-collect-record-and-default-entry-point.hd	#3113	node@dev	runtime-exit: List.validated() returns Ok in dev

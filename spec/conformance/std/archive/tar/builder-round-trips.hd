@@ -61,7 +61,7 @@ tests:
             (with_owner(Header::new("past", .File, 0), 1, -86400000), []),
             (with_owner(Header::new("future", .File, 0), 1, 9000000000000), []),
         ]
-        bytes := build!(entries).unwrap()
+        bytes := build!(entries.clone()).unwrap()
         assert_equal(bytes.len() % 512, 0, reason="whole blocks")
         let mut expected = entries
         # Times keep whole seconds.
@@ -93,7 +93,7 @@ tests:
             let mut builder = Builder::new(Cursor::new([]))
             builder.append_dir_all!("pkg", Path("src")).unwrap()
             bytes := builder.finish!().unwrap().into_inner()
-            let names: List[string] = [for (header, _) in read_back!(bytes) => header.name]
+            let names: List[string] = [for (header, _) in read_back!(bytes.clone()) => header.name]
             assert_equal(
                 names,
                 [

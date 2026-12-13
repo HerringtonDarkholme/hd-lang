@@ -2,7 +2,7 @@
 # Spec std/iter More Adapters: std-iter.adapter.flat-map.fn-mut-noncopy, std-iter.adapter.flat-map.open-once, std-iter.option.iterable-cursor, std-iter.option.cursor.none, std-iter.option.cursor.independent.
 # expect: test
 
-use std.iter.ListIter
+use std.collections.ListIntoIter
 
 struct Counter:
     opened: usize
@@ -12,8 +12,8 @@ struct Batch:
     counter: *mut Counter
 
 impl Iterable[i32] for Batch:
-    type IntoIter = ListIter[i32]
-    fn into_iter(self) -> ListIter[i32]:
+    type IntoIter = ListIntoIter[i32]
+    fn into_iter(self) -> ListIntoIter[i32]:
         self.counter.opened += 1
         self.items.into_iter()
 
@@ -50,15 +50,6 @@ tests:
             reason="erased adapter",
         )
         assert_equal(cursor.next(), .None, reason="borrowed source drained")
-
-    it("a copied adapter owns its inner cursor progress"):
-        let mut original = [+1, 2].into_iter().flat_map::[i32](fn(n: i32): [n, n * 10])
-        assert_equal(original.next(), .Some(1), reason="partially read inner cursor")
-        let mut copied = original
-        assert_equal(copied.next(), .Some(10), reason="copy's next inner item")
-        assert_equal(original.next(), .Some(10), reason="original's independent inner position")
-        assert_equal(copied.collect::[List[_]](), [+2, 20], reason="copy drains its source")
-        assert_equal(original.collect::[List[_]](), [+2, 20], reason="original drains its source")
 
     it("for and comprehensions see zero or one optional item"):
         let mut seen: List[i32] = []

@@ -65,13 +65,13 @@ fn optional_text(value: string?) -> string:
 fn field(name: string, value: string) -> string:
     quoted(name) + ":" + value
 
-fn list_i16(values: List[i16]) -> string:
-    "[" + [for value in values => integer(i64(value))].join(",") + "]"
+fn list_i16(values: &List[i16]) -> string:
+    "[" + [for value in values => integer(i64(*value))].join(",") + "]"
 
-fn list_bool(values: List[bool]) -> string:
-    "[" + [for value in values => boolean(value)].join(",") + "]"
+fn list_bool(values: &List[bool]) -> string:
+    "[" + [for value in values => boolean(*value)].join(",") + "]"
 
-@derive(Serialize, Deserialize, Arbitrary, Debug, Eq)
+@derive(Clone, Serialize, Deserialize, Arbitrary, Debug, Eq)
 struct Record:
     id: i32
     name: string
@@ -81,29 +81,29 @@ struct Record:
     labels: Map[string, i64]
     pair: (i32, bool)
 
-fn record_text(value: Record) -> string:
+fn record_text(value: &Record) -> string:
     let mut labels: List[string] = []
-    for (key, number) in value.labels:
+    for (key, number) in &value.labels:
         labels.push(field(*key, integer(*number)))
     fields := [
         field("id", integer(i64(value.id))),
         field("name", quoted(value.name)),
         field("active", boolean(value.active)),
         field("note", optional_text(value.note)),
-        field("values", list_i16(value.values)),
+        field("values", list_i16(&value.values)),
         field("labels", "{" + labels.join(",") + "}"),
         field("pair", "[" + integer(i64(value.pair._0)) + "," + boolean(value.pair._1) + "]"),
     ]
     "{" + fields.join(",") + "}"
 
-@derive(Serialize, Deserialize, Arbitrary, Debug, Eq)
+@derive(Clone, Serialize, Deserialize, Arbitrary, Debug, Eq)
 enum Event:
     Empty
     Count(value: i32)
     Pair(i32, string)
     Flags(flags: List[bool], label: string?)
 
-fn event_text(value: Event) -> string:
+fn event_text(value: &Event) -> string:
     match value:
         .Empty => quoted("Empty")
         .Count(count) => "{" + field("Count", "{" + field("value", integer(i64(count))) + "}") + "}"
@@ -123,23 +123,23 @@ fn event_text(value: Event) -> string:
                 + "}"
             )
 
-@derive(Arbitrary, Debug)
+@derive(Clone, Arbitrary, Debug)
 struct OptionalInput:
     value: Record?
 
-@derive(Arbitrary, Debug)
+@derive(Clone, Arbitrary, Debug)
 struct ListInput:
     value: List[Record]
 
-@derive(Arbitrary, Debug)
+@derive(Clone, Arbitrary, Debug)
 struct MapInput:
     value: Map[string, Record]
 
-@derive(Arbitrary, Debug)
+@derive(Clone, Arbitrary, Debug)
 struct TupleInput:
     value: (i32, string, List[bool])
 
-@derive(Arbitrary, Debug)
+@derive(Clone, Arbitrary, Debug)
 struct SetInput:
     values: List[i32]
 
@@ -168,16 +168,16 @@ fn renamed_text(value: Renamed) -> string:
         .None => pass
     "{" + fields.join(",") + "}"
 
-fn check[T < Serialize & Deserialize & Eq & Debug & Copy](value: T, expected: string) -> void:
+fn check[T < Serialize & Deserialize & Eq & Debug](value: &T, expected: string) -> void:
     text := encode(value).expect("JSON value is writable")
     assert_equal(text, expected, reason="encoding agrees with the independent text model")
     assert_equal(
-        decode::[T](text),
+        decode::[T](text).as_ref(),
         .Ok(value),
         reason="decoding the encoded value returns the same typed value",
     )
     assert_equal(
-        decode::[T](expected),
+        decode::[T](expected).as_ref(),
         .Ok(value),
         reason="decoding the independent text returns the same typed value",
     )
@@ -197,34 +197,34 @@ tests:
                 pair: (0, true),
             },
         ],
-        prop=fn!(value: Record): check(value, record_text(value))
+        prop=fn!(value: Record): check(&value, record_text(&value))
     )
 
     it_prop(
         "derived enum variants round trip against an external-tag model",
         cases=100,
-        prop=fn!(value: Event): check(value, event_text(value))
+        prop=fn!(value: Event): check(&value, event_text(&value))
     )
 
     it_prop("optional derived records round trip", cases=100, prop=fn!(input: OptionalInput):
-        expected := match input.value:
+        expected := match &input.value:
             .None => "null"
             .Some(record) => record_text(record)
-        check(input.value, expected)
+        check(&input.value, expected)
     )
 
     it_prop("lists of derived records round trip", cases=100, prop=fn!(input: ListInput):
-        expected := "[" + [for record in input.value => record_text(record)].join(",") + "]"
-        check(input.value, expected)
+        expected := "[" + [for record in &input.value => record_text(record)].join(",") + "]"
+        check(&input.value, expected)
     )
 
     it_prop("maps of derived records round trip in the map's own order", cases=100, prop=fn!(
         input: MapInput,
     ):
         let mut fields: List[string] = []
-        for (key, value) in input.value:
-            fields.push(field(*key, record_text(*value)))
-        check(input.value, "{" + fields.join(",") + "}")
+        for (key, value) in &input.value:
+            fields.push(field(*key, record_text(value)))
+        check(&input.value, "{" + fields.join(",") + "}")
     )
 
     it_prop("tuples round trip as ordered lists", cases=100, prop=fn!(input: TupleInput):
@@ -234,10 +234,10 @@ tests:
             + ","
             + quoted(input.value._1)
             + ","
-            + list_bool(input.value._2)
+            + list_bool(&input.value._2)
             + "]"
         )
-        check(input.value, expected)
+        check(&input.value, expected)
     )
 
     it_prop("Sets round trip as distinct list elements", cases=100, prop=fn!(input: SetInput):
@@ -247,10 +247,10 @@ tests:
             _ := value.insert(item)
             if !unique.contains(&item):
                 unique.push(item)
-        found := value.into_iter().collect::[List[i32]]()
+        found := value.iter().map(fn(item): *item).collect::[List[i32]]()
         assert_equal(found.sorted(), unique.sorted(), reason="each distinct element once")
         expected := "[" + [for item in found => integer(i64(item))].join(",") + "]"
-        check(value, expected)
+        check(&value, expected)
     )
 
     it_prop("renamed skipped and omitted optional members round trip", cases=100, prop=fn!(
@@ -261,7 +261,7 @@ tests:
             7,
             reason="the arbitrary fact generates the skipped member's declared default",
         )
-        check(value, renamed_text(value))
+        check(&value, renamed_text(value))
     )
 
     it_each("skipped nondefault values normalize to the declared default", [
