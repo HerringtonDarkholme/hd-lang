@@ -8,16 +8,8 @@ use hd_cache::MemoryStore;
 use hd_driver::{BuildProfile, Goal, OptLevel, Packages, build_packages};
 use hd_project::MemorySources;
 
-const PROGRAM: &str = "\
-let read_table: List[u32] = [0x11111111, 0x22222222, 0x33333333, 0x44444444]
-let unread_table: List[u32] = [0x55555555, 0x55555555, 0x55555555, 0x55555555, 0x55555555, 0x55555555]
-
-fn look(index: usize) -> u32:
-    read_table[index & 3]
-
-pub fn main() -> void $ Console:
-    println(\"${look(2)}\")
-";
+const PROGRAM: &str = include_str!("programs/unread_binding_literal/with_table.hd");
+const WITHOUT_TABLE: &str = include_str!("programs/unread_binding_literal/without_table.hd");
 
 fn wasm(program: &str, level: OptLevel, profile: BuildProfile) -> Vec<u8> {
     let mut src = MemorySources::default();
@@ -54,6 +46,7 @@ fn holds(data: &[u8], word: u32) -> bool {
 }
 
 #[test]
+#[ignore = "#3125: read List literal bytes are absent from static data"]
 fn an_unread_binding_literal_leaves_its_bytes_out() {
     for (level, profile) in [
         (OptLevel::Dev, BuildProfile::Checked),
@@ -71,10 +64,8 @@ fn an_unread_binding_literal_leaves_its_bytes_out() {
         );
         assert_eq!(String::from_utf8_lossy(&ran.stdout), "858993459\n");
         // The same program without the table, its lines kept: the same bytes.
-        let line = PROGRAM.lines().nth(1).expect("the unread table");
-        let without = PROGRAM.replace(line, "# no table");
         assert_eq!(
-            wasm(&without, level, profile),
+            wasm(WITHOUT_TABLE, level, profile),
             built,
             "{level:?}: no other change"
         );

@@ -657,9 +657,8 @@ pub struct CallAttrs {
     /// `INLINE_ALWAYS`, `INLINE_NEVER` and `COLD`, or 0
     /// (`annot.inline.recognized`).
     pub inline: u8,
-    /// The std-internal `@allocator` line: `ALLOC_FRESH`, `ALLOC_FREE`,
-    /// or 0 (#3119).
-    pub alloc: u8,
+    /// The std-internal `@allocator` line, or `AllocKind::None` (#3119).
+    pub alloc: AllocKind,
     /// One checked body for each build profile (`annot.cfg.pair`).
     pub configured: bool,
     /// A step function (`annot.step.function`): a valid one, a `!`
@@ -939,12 +938,42 @@ pub const INLINE_NEVER: u8 = 3;
 /// `CallAttrs::inline` of `@cold`.
 pub const COLD: u8 = 4;
 
-/// `CallAttrs::alloc` of `@allocator(.Fresh)`: the call returns memory no
-/// value reached before it, and writes nothing else its caller sees.
-pub const ALLOC_FRESH: u8 = 1;
-/// `CallAttrs::alloc` of `@allocator(.Free)`: the call writes only through
-/// the address its first argument gives.
-pub const ALLOC_FREE: u8 = 2;
+/// A callable's std-internal `@allocator` line (#3119).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
+pub enum AllocKind {
+    /// No `@allocator` line.
+    #[default]
+    None,
+    /// `@allocator(.Fresh)`: the call returns memory no value reached
+    /// before it, and writes nothing else its caller sees.
+    Fresh,
+    /// `@allocator(.Free)`: the call writes only through the address its
+    /// first argument gives.
+    Free,
+}
+
+impl AllocKind {
+    /// The byte an interface record stores.
+    #[must_use]
+    pub fn byte(self) -> u8 {
+        match self {
+            AllocKind::None => 0,
+            AllocKind::Fresh => 1,
+            AllocKind::Free => 2,
+        }
+    }
+
+    /// The kind `byte` stores; `None` for a byte no kind writes.
+    #[must_use]
+    pub fn from_byte(b: u8) -> Option<Self> {
+        match b {
+            0 => Some(AllocKind::None),
+            1 => Some(AllocKind::Fresh),
+            2 => Some(AllocKind::Free),
+            _ => None,
+        }
+    }
+}
 
 impl Item {
     #[must_use]
@@ -992,10 +1021,10 @@ impl Item {
     pub fn inline(&self) -> u8 {
         self.call().map_or(0, |c| c.inline)
     }
-    /// A callable's `@allocator` kind, or 0.
+    /// A callable's `@allocator` kind.
     #[must_use]
-    pub fn alloc(&self) -> u8 {
-        self.call().map_or(0, |c| c.alloc)
+    pub fn alloc(&self) -> AllocKind {
+        self.call().map_or(AllocKind::None, |c| c.alloc)
     }
     /// Whether this callable has one checked body for each build profile.
     #[must_use]
@@ -1743,9 +1772,13 @@ impl Declarations for LookupDecls<'_> {
                 let required = self.lookup.item(*method).is_some_and(|i| {
                     matches!(i.data, ItemData::Method { has_body: false, .. })
                 });
+                // A required by-value `self` member has no body to run at
+                // the reference, whose object cannot move out
+                // (`trait.dyn.ref.by-value-self`).
                 self.pool.has_opaque(sig.ret) || (required && sig.needs_static_call()) || sig.params.first().is_none_or(|&(name, ty)| {
                     self.syms.resolve(name) != "self"
                         || matches!(self.pool.get(ty), TyData::Ref { mutable: true, .. } if !mutable)
+                        || (required && !matches!(self.pool.get(ty), TyData::Ref { .. }))
                 })
             })
         })
@@ -2581,7 +2614,7 @@ fn put_call(w: &mut Writer, t: &mut TableWriter<'_>, c: CallAttrs, flags: u8) {
     w.u32(c.intrinsic.map_or(u32::MAX, |s| t.sym(s)));
     w.u8(c.builtin.map_or(u8::MAX, |op| op as u8));
     w.u8(c.inline);
-    w.u8(c.alloc);
+    w.u8(c.alloc.byte());
     w.u8(flags | u8::from(c.configured) | u8::from(c.step) << 1);
 }
 
@@ -2596,7 +2629,7 @@ fn get_call(r: &mut Reader<'_>, t: &Tables) -> Option<(CallAttrs, u8)> {
         Some(BuiltinOp::from_byte(b)?)
     };
     let inline = r.u8();
-    let alloc = r.u8();
+    let alloc = AllocKind::from_byte(r.u8())?;
     let flags = r.u8();
     let call = CallAttrs {
         intrinsic,
@@ -4166,10 +4199,39 @@ pub fn trait_implies_copy<'a>(
     false
 }
 
+/// Whether trait `def` or a supertrait of it declares a method: what a
+/// type parameter bounded by it can be called through. One visit per
+/// trait of the supertrait closure.
+pub fn trait_declares_methods<'a>(
+    pool: hd_types::Types<'_>,
+    find: &dyn Fn(DefId) -> Option<&'a Item>,
+    def: DefId,
+) -> bool {
+    let mut seen = hd_base::HashSet::default();
+    seen.insert(def);
+    let mut work = vec![def];
+    while let Some(d) = work.pop() {
+        let Some(ItemData::Trait(t)) = find(d).map(|item| &item.data) else {
+            continue;
+        };
+        if !t.methods.is_empty() {
+            return true;
+        }
+        for &s in &t.supers {
+            if let Some((sd, _)) = pool.trait_value(s)
+                && seen.insert(sd)
+            {
+                work.push(sd);
+            }
+        }
+    }
+    false
+}
+
 #[cfg(test)]
 mod tests {
     use super::{
-        ALLOC_FREE, CallAttrs, Export, FnAttrs, FnSig, Generic, HeadKind, INLINE_NEVER, Item,
+        AllocKind, CallAttrs, Export, FnAttrs, FnSig, Generic, HeadKind, INLINE_NEVER, Item,
         ItemData, LITERAL_SUFFIX, MustUse, Names, TypeAttrs, decode_items, decode_lazy,
         encode_items,
     };
@@ -4464,7 +4526,7 @@ mod tests {
                 intrinsic: Some(syms.intern("first")),
                 builtin: Some(super::BuiltinOp::Abs),
                 inline: INLINE_NEVER,
-                alloc: ALLOC_FREE,
+                alloc: AllocKind::Free,
                 configured: true,
                 step: true,
             },
@@ -4506,7 +4568,7 @@ mod tests {
             panic!("not a function");
         };
         assert_eq!(back_attrs.call.inline, INLINE_NEVER);
-        assert_eq!(back_attrs.call.alloc, ALLOC_FREE);
+        assert_eq!(back_attrs.call.alloc, AllocKind::Free);
         assert!(back_attrs.call.configured && back[0].configured());
         assert!(back_attrs.call.step);
         assert_eq!(back_attrs.literal_fn, LITERAL_SUFFIX);

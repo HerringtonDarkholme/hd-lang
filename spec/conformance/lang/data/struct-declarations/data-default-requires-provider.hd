@@ -2,7 +2,7 @@
 # Spec 08 Field Defaults: data.default.requirement-free.
 
 trait Clock:
-    fn now(self) -> i32
+    fn now(&self) -> i32
 
 struct Event:
     time: i32 = $.use(Clock).now() # diagnostic: requirement-in-default

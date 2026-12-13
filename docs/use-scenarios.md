@@ -58,7 +58,7 @@ form. A tool interface should describe:
 
 ```text
 trait Database:
-    fn get_user!(self, id: UserId) -> Result[User, ToolError]
+    fn get_user!(&self, id: UserId) -> Result[User, ToolError]
 
 @description("Loads one user by id")
 fn get_user!(id: UserId) -> Result[User, ToolError] $ Database:

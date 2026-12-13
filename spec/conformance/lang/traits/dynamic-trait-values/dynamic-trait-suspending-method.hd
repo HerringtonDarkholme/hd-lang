@@ -1,7 +1,7 @@
 # test: a suspending trait method is available through a dyn value
 
 trait Loader:
-    fn load!(self) -> i32
+    fn load!(&self) -> i32
 
 fn run!(loader: &dyn Loader) -> i32:
     loader.load!()

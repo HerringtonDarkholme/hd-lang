@@ -3,13 +3,13 @@
 # Spec 11 Row Aliases: req.row.alias.key-written.
 trait Store:
     type Item
-    fn first(self) -> Self::Item
+    fn first(&self) -> Self::Item
 
 struct Names: pass
 
 impl Store for Names:
     type Item = string
-    fn first(self) -> string:
+    fn first(&self) -> string:
         "ada"
 
 type NameRow = $ Store[Item = string]

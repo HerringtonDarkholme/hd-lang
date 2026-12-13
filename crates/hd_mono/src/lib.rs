@@ -382,6 +382,30 @@ pub fn is_trait_value(pool: &InternPool, t: Ty) -> bool {
     matches!(pool.get(t), TyData::TraitValue { .. })
 }
 
+/// Whether a call of `method`, a member of trait `trait_` that dispatches
+/// through a trait value's table at `Self = self_ty`
+/// ([`dispatches_through_table`]), runs its default body at `self_ty`
+/// instead: a member with no table slot (`trait.dyn.bound.reference`), or
+/// a by-value `self` member at a trait value reference, which cannot move
+/// the object out from behind the reference (`trait.dyn.ref.by-value-self`).
+/// `Iterator::count` at `&mut dyn Iterator[T]` counts through the
+/// reference, as the blanket `impl Iterator for &mut I` does.
+pub fn runs_at_reference(
+    pool: &InternPool,
+    env: &dyn ProgramEnv,
+    self_ty: Ty,
+    trait_: DefId,
+    method: DefId,
+) -> bool {
+    let by_value = || {
+        env.params(method)
+            .and_then(|ps| ps.first().copied())
+            .is_some_and(|t| !matches!(pool.get(t), TyData::Ref { .. }))
+    };
+    !slot_methods(env, trait_).contains(&method)
+        || (matches!(pool.get(self_ty), TyData::Ref { .. }) && by_value())
+}
+
 /// Whether a call of a member of trait `trait_` at `Self = self_ty` goes
 /// through a trait value's table (`trait.dyn.bound.reference-dispatch`):
 /// `self_ty` is a trait value, or a reference to one whose trait is
@@ -3564,7 +3588,7 @@ impl Cx<'_> {
                 // a member with no slot runs its default body at the
                 // reference type (trait.dyn.bound.reference), as a call does.
                 let dispatched = dispatches_through_table(pool, env, self_ty, trait_);
-                if dispatched && !slot_methods(env, trait_).contains(&item) {
+                if dispatched && runs_at_reference(pool, env, self_ty, trait_, item) {
                     Target::Call(self.target(item, args, id)?)
                 } else if dispatched {
                     reps.hash(env.path_hash(item));
@@ -3954,9 +3978,10 @@ impl Cx<'_> {
                             // included (trait.dyn.bound.reference-dispatch).
                             if dispatches_through_table(pool, env, self_ty, trait_) {
                                 // A method with no slot, under a bound at
-                                // a trait value: its default body at the
+                                // a trait value, or a by-value one at a
+                                // reference: its default body at the
                                 // reference type (trait.dyn.bound.reference).
-                                if !slot_methods(env, trait_).contains(&method) {
+                                if runs_at_reference(pool, env, self_ty, trait_, method) {
                                     let all = pool.list(&[&[self_ty], &targs[..]].concat());
                                     let t = self.target(method, all, id)?;
                                     self.hash_target(&t, &mut reps);

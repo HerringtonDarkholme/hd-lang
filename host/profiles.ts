@@ -108,7 +108,7 @@ export function providers(name: string, io: DynamicRecord): DynamicRecord {
           },
         },
       };
-    // `trait Gate: fn wait!(self) -> void`, never resolving: every poll
+    // `trait Gate: fn wait!(&self) -> void`, never resolving: every poll
     // stays pending, dropped when the suspension is cancelled.
     case "pending-gate":
       return {

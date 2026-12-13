@@ -167,25 +167,35 @@ impl WasmtimeEngine {
         self.instantiate_native(m, host_of(setup, io), Some(bindings), "hd.poll")
     }
 
-    /// [`WasmtimeEngine::instantiate_with`], for a run the host may cancel
-    /// through `interrupt` (`cancel.rs`), with the cleanup bound `bound`.
+    /// [`WasmtimeEngine::instantiate_with`], with the run's cancellation,
+    /// sampling, native libraries and initial durable-replay phase.
     pub(crate) fn instantiate_run(
         &self,
         m: &Module,
         setup: &HostSetup,
         io: HostIo,
-        cancel: Option<(&crate::HostInterrupt, std::time::Duration)>,
+        options: &crate::RunOptions<'_>,
         sampling: Option<crate::sampling::Collector>,
-        c: &[crate::native::c::Library],
     ) -> Result<WasmtimeInstance, StartError> {
         let mut host = host_of(setup, io);
+        if options.engine.is_some_and(|engine| {
+            engine
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .replaying()
+        }) {
+            // Instantiation can execute epoch-instrumented Wasm. Leave the
+            // wall deadline unarmed before that first instruction; only
+            // end_replay starts its clock (cli.resume.time-limit.live).
+            host.begin_replay();
+        }
         host.sampling = sampling;
-        host.c_libraries = Arc::from(c);
-        if let Some((interrupt, _)) = cancel {
+        host.c_libraries = Arc::from(options.c);
+        if let Some((interrupt, _)) = options.cancel {
             host.interrupt = Some(Arc::clone(&interrupt.flag));
         }
         let mut inst = self.instantiate_host(m, host)?;
-        if let Some((interrupt, bound)) = cancel {
+        if let Some((interrupt, bound)) = options.cancel {
             *interrupt
                 .waker
                 .lock()
@@ -390,8 +400,7 @@ pub(crate) fn new_store(
     host: Host,
     epochs: bool,
 ) -> Result<Store<Host>, StartError> {
-    if !epochs && (host.sampling.is_some() || host.deadline().is_some() || host.interrupt.is_some())
-    {
+    if !epochs && (host.sampling.is_some() || host.has_wall_limit() || host.interrupt.is_some()) {
         return Err(StartError::Refused(NO_EPOCHS.into()));
     }
     // A typed allocation failure of the store's metadata is a startup
@@ -406,7 +415,7 @@ pub(crate) fn new_store(
     }
     if let Some(samples) = store.data().sampling.clone() {
         crate::sampling::attach(engine, &mut store, samples).map_err(StartError::Engine)?;
-    } else if store.data().deadline().is_some() || store.data().interrupt.is_some() {
+    } else if store.data().has_wall_limit() || store.data().interrupt.is_some() {
         epochs::register(engine).map_err(StartError::Engine)?;
         store.epoch_deadline_callback(|cx| {
             cx.data().check_deadline()?;

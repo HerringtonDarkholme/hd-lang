@@ -27,7 +27,7 @@ pub enum Signal:
 ## The host capability to await the next notification of one kind.
 ## See [std-host.signals.decl](../../spec/std/host.md#r-std-host.signals.decl).
 pub trait Signals:
-    fn wait!(self, kind: Signal) -> void
+    fn wait!(&self, kind: Signal) -> void
 
 ## The deterministic Signals provider: each kind has its own scripted supply.
 ## See [std-host.signals.scripted](../../spec/std/host.md#r-std-host.signals.scripted).
@@ -52,7 +52,7 @@ impl ScriptedSignals:
         box(ScriptedSignals { remaining: box(remaining) })
 
 impl Signals for ScriptedSignals:
-    fn wait!(self, kind: Signal) -> void:
+    fn wait!(&self, kind: Signal) -> void:
         match kind:
             .Interrupt =>
                 if self.remaining.interrupt > 0:
@@ -310,15 +310,15 @@ impl Env for ScriptedEnv:
 ## The host capability to read system facts and instance locations.
 ## See [std-host.sys.absolute-decl](../../spec/std/host.md#r-std-host.sys.absolute-decl).
 pub trait Sys:
-    fn os(self) -> Result[string, HostError]
-    fn arch(self) -> Result[string, HostError]
-    fn hostname(self) -> Result[string, HostError]
-    fn cpu_count(self) -> Result[u32, HostError]
-    fn current_dir(self) -> Result[Path, HostError]:
+    fn os(&self) -> Result[string, HostError]
+    fn arch(&self) -> Result[string, HostError]
+    fn hostname(&self) -> Result[string, HostError]
+    fn cpu_count(&self) -> Result[u32, HostError]
+    fn current_dir(&self) -> Result[Path, HostError]:
         .Err(.Unsupported("current_dir"))
-    fn current_exe(self) -> Result[Path, HostError]:
+    fn current_exe(&self) -> Result[Path, HostError]:
         .Err(.Unsupported("current_exe"))
-    fn absolute(self, path: Path) -> Result[Path, HostError]:
+    fn absolute(&self, path: Path) -> Result[Path, HostError]:
         .Err(.Unsupported("absolute"))
 
 ## Returns the guest instance's logical working directory.
@@ -424,7 +424,7 @@ fn windows_absolute(path: Path) -> Path:
         normalized
 
 impl Sys for ScriptedSys:
-    fn absolute(self, path: Path) -> Result[Path, HostError]:
+    fn absolute(&self, path: Path) -> Result[Path, HostError]:
         text := string(path)
         if text.is_empty():
             return .Err(.Other("cannot make an empty path absolute"))
@@ -463,34 +463,34 @@ impl Sys for ScriptedSys:
             return .Err(.InvalidValue(key, "expected an absolute directory"))
         .Ok(windows_absolute(windows.join(base, part)))
 
-    fn current_dir(self) -> Result[Path, HostError]:
+    fn current_dir(&self) -> Result[Path, HostError]:
         self.values.get(&("current_dir"))
             .copied()
             .map(fn(text): Path(text))
             .ok_or(HostError.Unsupported("current_dir"))
 
-    fn current_exe(self) -> Result[Path, HostError]:
+    fn current_exe(&self) -> Result[Path, HostError]:
         self.values.get(&("current_exe"))
             .copied()
             .map(fn(text): Path(text))
             .ok_or(HostError.Unsupported("current_exe"))
 
-    fn os(self) -> Result[string, HostError]:
+    fn os(&self) -> Result[string, HostError]:
         match self.values.get(&("os")).copied():
             .Some(text) => .Ok(text)
             .None => .Err(HostError.Unsupported("os"))
 
-    fn arch(self) -> Result[string, HostError]:
+    fn arch(&self) -> Result[string, HostError]:
         match self.values.get(&("arch")).copied():
             .Some(text) => .Ok(text)
             .None => .Err(HostError.Unsupported("arch"))
 
-    fn hostname(self) -> Result[string, HostError]:
+    fn hostname(&self) -> Result[string, HostError]:
         match self.values.get(&("hostname")).copied():
             .Some(text) => .Ok(text)
             .None => .Err(HostError.Unsupported("hostname"))
 
-    fn cpu_count(self) -> Result[u32, HostError]:
+    fn cpu_count(&self) -> Result[u32, HostError]:
         match self.values.get(&("cpu_count")).copied():
             .Some(text) =>
                 match text.parse::[u32]():

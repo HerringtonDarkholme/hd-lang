@@ -108,6 +108,7 @@ fn a_method_frame_names_its_type_and_module() {
         "\
 PANIC src/cart.hd:15: takes past the end
     panic: index-out-of-bounds: list index out of bounds
+    <std>/collections/list.hd:LINE std.collections.list.List.index
     src/cart.hd:6 corner_shop.cart.Cart.take
     src/cart.hd:17 test \"takes past the end\"
     repro: hd test src/cart.hd --filter \"takes past the end\"
@@ -119,6 +120,7 @@ PANIC src/cart.hd:19: shows
     repro: hd test src/cart.hd --filter \"shows\"
 PANIC tests/flow.hd:6: flows
     panic: index-out-of-bounds: list index out of bounds
+    <std>/collections/list.hd:LINE std.collections.list.List.index
     src/cart.hd:6 corner_shop.cart.Cart.take
     tests/flow.hd:4 corner_shop.flow.first
     tests/flow.hd:7 test \"flows\"
@@ -414,6 +416,7 @@ fn a_built_module_prints_its_frames_without_the_cache() {
     assert_eq!(
         text(&ran.stderr),
         "panic: index-out-of-bounds: list index out of bounds\n    \
+         <std>/collections/list.hd:LINE std.collections.list.List.index\n    \
          src/main.hd:2 shop.main.pick\n    \
          src/main.hd:6 shop.main.main\n"
     );
@@ -464,6 +467,7 @@ fn a_stored_build_prints_the_frames_of_its_panics() {
     assert_eq!(
         runs[0].1,
         "panic: index-out-of-bounds: list index out of bounds\n    \
+         <std>/collections/list.hd:LINE std.collections.list.List.index\n    \
          src/main.hd:2 shop.main.pick\n    \
          src/main.hd:6 shop.main.main\n"
     );

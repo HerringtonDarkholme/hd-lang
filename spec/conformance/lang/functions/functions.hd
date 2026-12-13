@@ -17,7 +17,7 @@ struct DbError:
     message: string
 
 trait Database:
-    fn load_user!(self, id: &UserId) -> Result[*User, *DbError]
+    fn load_user!(&self, id: &UserId) -> Result[*User, *DbError]
 
 fn add(a: i32, b: i32) -> i32:
     a + b

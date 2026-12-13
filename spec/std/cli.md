@@ -546,8 +546,8 @@ options:
 
 ```text
 pub trait Args:
-    fn program(self) -> string
-    fn list(self) -> List[string]
+    fn program(&self) -> string
+    fn list(&self) -> List[string]
 ```
 
 1. r[std-cli.args.decl] `std.cli` declares the host capability trait `Args` with the methods above. Code imports it, as in `use std.cli.Args`.

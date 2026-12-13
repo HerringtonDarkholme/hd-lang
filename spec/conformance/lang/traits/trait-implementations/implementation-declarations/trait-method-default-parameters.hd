@@ -18,10 +18,10 @@ pub enum Mode:
     All
 
 trait Check:
-    fn validated(self, mode: Mode = .All, limit: usize = 64) -> usize:
+    fn validated(&self, mode: Mode = .All, limit: usize = 64) -> usize:
         limit
     fn base(&self) -> usize
-    fn scaled(self, k: usize = self.base() * 2) -> usize:
+    fn scaled(&self, k: usize = self.base() * 2) -> usize:
         k
 
 struct Item: pass
@@ -31,7 +31,7 @@ impl Check for Item:
 
 struct Strict: pass
 impl Check for Strict:
-    fn validated(self, mode: Mode, limit: usize) -> usize:
+    fn validated(&self, mode: Mode, limit: usize) -> usize:
         match mode:
             .First => limit + 1000
             .All => limit + 2000
@@ -55,4 +55,4 @@ pub fn main() -> void $ Console:
     println(through_value(&Item {}))
     println(through_value(&Strict {}))
     println(Strict {}.scaled())
-    println(Check::validated(Strict {}))
+    println(Check::validated(&Strict {}))

@@ -32,6 +32,7 @@ use hd_mono::layout::LayoutEnv as _;
 use hd_opt::fact_specialize::FactEnv;
 use hd_opt::inline::{InlineEnv, InlineHint};
 use hd_opt::structure_specialize::{GeneratedHandle, StructureEnv};
+use hd_resolve::AllocKind;
 use hd_tir::inline::Chosen;
 use hd_tir::ir::{Body, Callee, ChoiceKind, Tag};
 use hd_tir::own::{CallMemory, OwnCx, OwnScratch, Pass, Summary, Tri, Uncopied};
@@ -363,10 +364,15 @@ impl Env<'_> {
         let Callee::Item { def, .. } = callee else {
             return CallMemory::None;
         };
-        match self.p.items.get(*def).map_or(0, hd_resolve::Item::alloc) {
-            hd_resolve::iface::ALLOC_FRESH => return CallMemory::Allocate,
-            hd_resolve::iface::ALLOC_FREE => return CallMemory::Write(0),
-            _ => {}
+        match self
+            .p
+            .items
+            .get(*def)
+            .map_or(AllocKind::None, hd_resolve::Item::alloc)
+        {
+            AllocKind::Fresh => return CallMemory::Allocate,
+            AllocKind::Free => return CallMemory::Write(0),
+            AllocKind::None => {}
         }
         match self.intrinsic(*def).as_deref() {
             Some("mem_new_string") => CallMemory::Allocate,
@@ -1848,6 +1854,19 @@ impl Env<'_> {
             if !self.cold_moves(ty) && !self.cold_transfers_declared(def, ty) {
                 return Pass::Lent;
             }
+        }
+        // A host intrinsic's leaf frame keeps its arguments until its first
+        // poll reads them, as a cold call's frame does: it takes a Drop
+        // value, which has no count to retain, and retains the rest.
+        if let Some(key) = self.intrinsic(def)
+            && hd_resolve::intrinsics::crosses_host(&key)
+        {
+            let ty = self.param_ty(sig, k);
+            return if self.cold_moves(ty) {
+                self.value_parameter(ty)
+            } else {
+                Pass::Lent
+            };
         }
         if let Some(key) = self.intrinsic(def)
             && !OWNING_INTRINSICS.contains(&key.as_str())

@@ -1,0 +1,1 @@
+    s = s + step__INDEX__(__INDEX__).len()

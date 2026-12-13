@@ -7,7 +7,7 @@
 # one into a room that `literal_extend_run` then moves in with one more.
 
 pub trait Vault:
-    fn keep(self, xs: List[u8]) -> List[u8]
+    fn keep(&self, xs: List[u8]) -> List[u8]
 
 pub fn main() -> void $ Vault:
     let xs: List[u8] = [1, 2]

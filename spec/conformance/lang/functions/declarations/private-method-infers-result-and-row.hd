@@ -1,7 +1,7 @@
 # test: functions / declarations / non-public inherent method infers its result and row
 
 trait Logger:
-    fn write(self, message: string) -> void
+    fn write(&self, message: string) -> void
 
 struct Cart:
     count: i32

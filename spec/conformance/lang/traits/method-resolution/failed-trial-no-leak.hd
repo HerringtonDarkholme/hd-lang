@@ -15,13 +15,13 @@ impl Apply[i32] for Item:
         run(self.value)
 
 trait Clock:
-    fn now(self) -> i32
+    fn now(&self) -> i32
 
 struct Fixed:
     value: i32
 
 impl Clock for Fixed:
-    fn now(self) -> i32:
+    fn now(&self) -> i32:
         self.value
 
 fn main() -> i32:

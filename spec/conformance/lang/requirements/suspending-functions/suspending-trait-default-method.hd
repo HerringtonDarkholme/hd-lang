@@ -1,15 +1,15 @@
 # test: traits / suspending defaults
 
 trait Named:
-    fn value(self) -> i32
-    fn load!(self) -> i32:
+    fn value(&self) -> i32
+    fn load!(&self) -> i32:
         self.value()
 
 struct Number:
     value: i32
 
 impl Named for Number:
-    fn value(self) -> i32:
+    fn value(&self) -> i32:
         self.value
 
 fn main!() -> i32:

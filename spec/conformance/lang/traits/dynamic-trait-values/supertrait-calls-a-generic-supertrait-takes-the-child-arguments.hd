@@ -2,7 +2,7 @@
 # expect-stdout: 2
 # expect-stdout: apple
 trait Source[Output]:
-    fn source(self) -> Output
+    fn source(&self) -> Output
 
 trait Wrapped[Item] < Source[List[Item]]:
     fn count(self) -> i32
@@ -11,7 +11,7 @@ struct Crate[T]:
     item: T
 
 impl[T < Copy] Source[List[T]] for Crate[T]:
-    fn source(self) -> List[T]:
+    fn source(&self) -> List[T]:
         [self.item, self.item]
 
 impl[T < Copy] Wrapped[T] for Crate[T]:

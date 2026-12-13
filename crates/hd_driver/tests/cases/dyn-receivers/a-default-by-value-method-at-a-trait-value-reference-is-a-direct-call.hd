@@ -1,0 +1,36 @@
+# @dump: wat
+# @build: release
+# A by-value `self` method with a default body, called at `&mut dyn
+# Steps`, is a direct call of the default's instance at the reference
+# type (`trait.dyn.bound.reference`): no table load, and no drop of the
+# object behind the reference.
+use std.meta.inline
+
+trait Steps:
+    fn step(&mut self) -> bool
+
+    fn count(self) -> usize:
+        let mut cursor = self
+        let found: usize = 0
+        while cursor.step():
+            found = found + 1
+        found
+
+struct Down:
+    left: usize
+    items: List[string]
+
+impl Steps for Down:
+    fn step(&mut self) -> bool:
+        if self.left == 0:
+            return false
+        self.left -= 1
+        true
+
+@inline(.Never)
+fn counted(items: &mut dyn Steps) -> usize:
+    Steps::count(items)
+
+pub fn main() -> void $ Console:
+    let mut down = Down { left: 3, items: ["d${1}"] }
+    println(counted(&mut down) + down.items.len())

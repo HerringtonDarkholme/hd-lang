@@ -552,6 +552,7 @@ fn load(text: string) -> Result[Session, JsonError]:
 8. r[std-json.decode.keyed] `decode`'s reader is keyed ([`std-serde.read.keyed`](serde.md#r-std-serde.read.keyed)): a derived `Deserialize` reads a record's keys in the order the text has them.
 9. r[std-json.derive.duplicate-field] When `decode` reads a record whose key repeats an earlier key of the same object, the result is `DuplicateField` at that member's path. `parse` and `from_json` keep the last value, since `Json` has one entry per key.
 10. r[std-json.derive.variant-object-one-key] An externally tagged variant object that `decode` reads has one key; a second key is `WrongType` at the object, expecting `variant`.
+11. r[std-json.from-json.variant-enclosing-consumed] While a variant is open, reading its enclosing value again is a `WrongType` error.
 
 ```text
 use std.encoding.json.{encode, decode, JsonError, JsonWriteError}

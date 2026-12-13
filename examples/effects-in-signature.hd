@@ -39,7 +39,7 @@ pub fn main!() -> void $ Console:
     $.with(Mailer=outbox, Clock=clock):
         count := send_due!(&reminders())
         println("sent $count reminder")
-    for message in outbox.sent:
+    for message in &outbox.sent:
         println(message)
 
 tests:
@@ -50,4 +50,4 @@ tests:
         clock := ManualClock::new(Timestamp::from_unix_milliseconds(1000))
         $.with(Mailer=outbox, Clock=clock):
             assert_equal(send_due!(&reminders()), 1, reason="only the due reminder")
-        assert_equal(outbox.sent, ["ada@example.com|Invoice due"], reason="delivery")
+        assert_equal(&outbox.sent, &["ada@example.com|Invoice due"], reason="delivery")

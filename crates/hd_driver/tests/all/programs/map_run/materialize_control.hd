@@ -1,0 +1,10 @@
+pub fn main() -> void $ Console:
+    let mut input = List::[usize].with_capacity(__SIZE__)
+    for index in 0..__SIZE__: input.push(index)
+    let checksum: usize = 0
+    for _ in 0..100:
+        let mut mapped: List[usize] = []
+        for value in &input:
+            mapped.push(value + 1)
+        checksum += mapped[__LAST__]
+    println(checksum)

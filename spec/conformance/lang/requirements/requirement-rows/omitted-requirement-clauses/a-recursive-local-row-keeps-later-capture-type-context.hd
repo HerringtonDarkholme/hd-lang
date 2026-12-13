@@ -4,12 +4,12 @@
 # expect-stdout: captured
 
 trait Repo[T]:
-    fn name(self) -> string
+    fn name(&self) -> string
 
 struct Source: pass
 
 impl Repo[i32] for Source:
-    fn name(self) -> string:
+    fn name(&self) -> string:
         "captured"
 
 fn inspect[T](values: &List[T]) -> string $ Repo[T]:

@@ -31,10 +31,10 @@ struct ReadClock:
     reads: *mut List[usize]
 
 impl Clock for ReadClock:
-    fn now(self) -> Timestamp:
+    fn now(&self) -> Timestamp:
         self.reads.push(1)
         Timestamp::from_unix_milliseconds(1000)
-    fn monotonic(self) -> Instant:
+    fn monotonic(&self) -> Instant:
         Instant::from_milliseconds(0)
     fn sleep!(&mut self, _duration: Duration) -> void:
         pass

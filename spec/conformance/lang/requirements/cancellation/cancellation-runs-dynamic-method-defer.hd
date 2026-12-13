@@ -7,7 +7,7 @@ use std.ops.defer
 let cleaned: bool = false
 
 trait Job:
-    fn run!(self) -> void
+    fn run!(&self) -> void
 
 struct Worker:
     value: i32
@@ -16,7 +16,7 @@ fn wait!() -> void:
     pass
 
 impl Job for Worker:
-    fn run!(self) -> void:
+    fn run!(&self) -> void:
         defer(fn() -> void: cleaned = self.value == 42)
         wait!()
 

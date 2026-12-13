@@ -2,7 +2,7 @@
 # Spec 09 Traits: trait.super.satisfy, trait.dyn.value-methods, trait.dyn.supertrait-methods, trait.dyn.widen.
 
 trait Describe:
-    fn describe(self) -> string
+    fn describe(&self) -> string
 
 trait Formattable < Describe:
     fn format(self) -> string
@@ -11,7 +11,7 @@ struct User:
     name: string
 
 impl Describe for User:
-    fn describe(self) -> string:
+    fn describe(&self) -> string:
         self.name
 
 impl Formattable for User:

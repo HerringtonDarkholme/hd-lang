@@ -39,12 +39,12 @@ fn count_labels_preserve_bytes_offsets_and_real_source_origins() {
             );
             assert!(!mapped.diags.has_errors(), "{}", mapped.render());
             assert_eq!(plain.wasm, mapped.wasm, "{target:?} {level:?}");
-            let list = mapped
+            let text = mapped
                 .instruction_origins
                 .iter()
-                .find(|f| f.name == "app/main/duplicate_list#0")
-                .expect("list map");
-            let operations: Vec<_> = list
+                .find(|f| f.name == "app/main/duplicate_text#0")
+                .expect("string map");
+            let operations: Vec<_> = text
                 .counts
                 .iter()
                 .map(|c| (c.action, c.subject.clone(), c.origin))
@@ -67,7 +67,7 @@ fn count_labels_preserve_bytes_offsets_and_real_source_origins() {
             assert!(
                 f.counts
                     .iter()
-                    .any(|c| c.subject == "app.main.Value [text.0, items]")
+                    .any(|c| c.subject == "app.main.Value [text.0]")
             );
             let mut pool = hd_driver::PositionPool::default();
             let positions = mapped.positions(&mut pool);
@@ -103,7 +103,7 @@ fn count_labels_preserve_bytes_offsets_and_real_source_origins() {
                 .expect("layout")
                 .layout;
             // Fields in declaration order, at rustc's `univariant` offsets
-            // (#1422): the 4-aligned `text` and `items` first, `flag` last.
+            // (#1422): the 4-aligned `text` and integer `items` first, `flag` last.
             assert_eq!(layout.size, 16);
             assert_eq!(
                 layout
@@ -115,7 +115,7 @@ fn count_labels_preserve_bytes_offsets_and_real_source_origins() {
             );
             assert_eq!(
                 layout.counted.iter().map(|l| l.offset).collect::<Vec<_>>(),
-                [0, 8]
+                [0]
             );
         }
     }

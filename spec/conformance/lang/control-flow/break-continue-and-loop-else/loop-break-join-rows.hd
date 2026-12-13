@@ -2,21 +2,21 @@
 # Spec 06 Loop Values: flow.loop.else.type; spec 04 Least Common Type: types.lct.row-union-every-site, types.lct.optional.
 # expect: test
 trait Db:
-    fn name(self) -> string
+    fn name(&self) -> string
 
 trait Clock:
-    fn now(self) -> string
+    fn now(&self) -> string
 
 struct MemoryDb: pass
 
 impl Db for MemoryDb:
-    fn name(self) -> string:
+    fn name(&self) -> string:
         "db"
 
 struct FixedClock: pass
 
 impl Clock for FixedClock:
-    fn now(self) -> string:
+    fn now(&self) -> string:
         "noon"
 
 fn health() -> string $ Clock:

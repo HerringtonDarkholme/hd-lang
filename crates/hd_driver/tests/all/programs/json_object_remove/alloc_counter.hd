@@ -1,0 +1,2 @@
+let requested_bytes: u64 = 0
+let table: usize = 0

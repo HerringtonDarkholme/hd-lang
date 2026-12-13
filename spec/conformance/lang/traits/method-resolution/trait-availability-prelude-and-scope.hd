@@ -1,7 +1,7 @@
 # test: prelude traits, module traits, and traits declared in an enclosing scope are available to dot calls
 # Spec 09 Trait Availability: trait.avail.concrete, trait.avail.module, trait.avail.scope, trait.avail.prelude.
 trait Labeled:
-    fn label(self) -> string
+    fn label(&self) -> string
 
 struct Order:
     id: i32
@@ -11,7 +11,7 @@ impl Display for Order:
         "order ${self.id}"
 
 impl Labeled for Order:
-    fn label(self) -> string:
+    fn label(&self) -> string:
         "#${self.id}"
 
 fn shout(order: Order) -> string:

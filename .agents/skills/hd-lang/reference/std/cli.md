@@ -261,8 +261,8 @@ See [std-cli.positional.constructor](spec/std/cli.md#r-std-cli.positional.constr
 
 ```hd
 pub trait Args:
-    fn program(self) -> string
-    fn list(self) -> List[string]
+    fn program(&self) -> string
+    fn list(&self) -> List[string]
 ```
 
 The host capability to read the process's arguments.

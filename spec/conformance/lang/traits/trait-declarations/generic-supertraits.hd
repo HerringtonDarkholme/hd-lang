@@ -2,7 +2,7 @@
 # Spec 09 Traits: trait.super.satisfy, trait.dyn.supertrait-methods, trait.dyn.widen.
 
 trait Source[Output]:
-    fn source(self) -> Output
+    fn source(&self) -> Output
 
 trait Wrapped[Item] < Source[List[Item]]:
     fn marker(self) -> i32
@@ -13,11 +13,11 @@ trait Specialized[Item] < Source[List[Item]]:
 struct Box[T]:
     item: T
 
-impl[T] Source[List[T]] for Box[T]:
-    fn source(self) -> List[T]:
+impl[T < Copy] Source[List[T]] for Box[T]:
+    fn source(&self) -> List[T]:
         [self.item]
 
-impl[T] Wrapped[T] for Box[T]:
+impl[T < Copy] Wrapped[T] for Box[T]:
     fn marker(self) -> i32:
         0
 

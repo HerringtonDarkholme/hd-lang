@@ -18,7 +18,7 @@ impl Deserialize for Token:
         .Ok(Token { owner: input.text("Token")?, secret: 0 })
 
 pub trait Vault:
-    fn keep(self, token: Token) -> Token
+    fn keep(&self, token: Token) -> Token
 
 pub fn main() -> void $ Vault:
     kept := $.use(Vault).keep(Token { owner: "ada", secret: 42 })

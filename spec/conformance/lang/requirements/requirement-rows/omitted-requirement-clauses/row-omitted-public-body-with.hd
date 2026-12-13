@@ -2,13 +2,13 @@
 # expect: test
 # Spec 11 Omitted Requirement Clauses: req.row.omitted.empty.body.
 trait Tag:
-    fn name(self) -> string
+    fn name(&self) -> string
 
 struct FixedTag:
     value: string
 
 impl Tag for FixedTag:
-    fn name(self) -> string:
+    fn name(&self) -> string:
         self.value
 
 fn tag_name() -> string $ Tag:

@@ -6,7 +6,7 @@ use std.task.{channel, join, race}
 use std.testing.assert_equal
 
 pub trait Gate:
-    fn wait!(self) -> void
+    fn wait!(&self) -> void
 
 fn ready!(value: string) -> string:
     value

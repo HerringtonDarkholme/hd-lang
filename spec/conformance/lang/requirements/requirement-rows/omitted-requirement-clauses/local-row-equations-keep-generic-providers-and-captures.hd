@@ -3,13 +3,13 @@
 # expect-stdout: 7
 
 trait Repo[T]:
-    fn read(self) -> T
+    fn read(&self) -> T
 
 struct Source[T]:
     value: T
 
-impl[T] Repo[T] for Source[T]:
-    fn read(self) -> T:
+impl[T < Copy] Repo[T] for Source[T]:
+    fn read(&self) -> T:
         self.value
 
 fn read[T]() -> T $ Repo[T]:

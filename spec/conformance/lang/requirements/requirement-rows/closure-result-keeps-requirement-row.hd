@@ -1,12 +1,12 @@
 # test: a function result that is a function type keeps its requirement row
 # Spec 11 Requirements and Suspension: requirement rows travel with function values.
 trait Db:
-    fn name(self) -> string
+    fn name(&self) -> string
 
 struct MemoryDb: pass
 
 impl Db for MemoryDb:
-    fn name(self) -> string:
+    fn name(&self) -> string:
         "db"
 
 fn orders() -> string $ Db:

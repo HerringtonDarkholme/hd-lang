@@ -3,13 +3,13 @@
 use std.time.{Clock, ms, sleep}
 
 trait Tag:
-    fn name(self) -> string
+    fn name(&self) -> string
 
 struct Named:
     label: string
 
 impl Tag for Named:
-    fn name(self) -> string:
+    fn name(&self) -> string:
         self.label
 
 fn read!() -> string $ Tag + Clock:

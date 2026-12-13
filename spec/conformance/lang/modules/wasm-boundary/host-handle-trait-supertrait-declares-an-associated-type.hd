@@ -9,7 +9,7 @@ pub trait Handle < Source[Item = i32]: # diagnostic: boundary-not-safe
     fn close(&self) -> void
 
 pub trait Vault:
-    fn keep(self) -> *dyn Handle
+    fn keep(&self) -> *dyn Handle
 
 pub fn main() -> void $ Vault:
     _ := $.use(Vault).keep()

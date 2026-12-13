@@ -1,9 +1,8 @@
-@derive(Clone)
 struct Value:
     flag: bool
     text: string
-    items: List[i32]
+    items: i32
 fn duplicate(value: Value) -> (Value, Value):
-    (value.clone(), value)
-fn duplicate_list(items: List[i32]) -> (List[i32], List[i32]):
-    (items.clone(), items)
+    (value, value)
+fn duplicate_text(text: string) -> (string, string):
+    (text, text)

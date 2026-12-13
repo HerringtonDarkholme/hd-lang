@@ -2,7 +2,7 @@
 # Spec 09 Dyn Types: trait.dyn.except-fn, trait.dyn.member.other-with-opaque; Spec 04 Dyn Types: types.trait.dyn.except-fn.
 
 trait Shape:
-    fn area(self) -> f64
+    fn area(&self) -> f64
     fn same(self, other: Self) -> bool
     fn unit() -> Self
 
@@ -10,7 +10,7 @@ struct Square:
     side: f64
 
 impl Shape for Square:
-    fn area(self) -> f64:
+    fn area(&self) -> f64:
         self.side * self.side
     fn same(self, other: Square) -> bool:
         self.side == other.side

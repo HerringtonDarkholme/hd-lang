@@ -308,8 +308,8 @@ See [std-time.suffix.std.h](spec/std/time.md#r-std-time.suffix.std.h).
 
 ```hd
 pub trait Clock:
-    fn now(self) -> Timestamp
-    fn monotonic(self) -> Instant
+    fn now(&self) -> Timestamp
+    fn monotonic(&self) -> Instant
     fn sleep!(&mut self, duration: Duration) -> void
 ```
 

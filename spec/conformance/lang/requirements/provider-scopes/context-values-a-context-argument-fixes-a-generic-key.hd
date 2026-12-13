@@ -2,18 +2,18 @@
 # expect-stdout: 5
 # expect-stdout: five
 trait Repo[T]:
-    fn get(self) -> T
+    fn get(&self) -> T
 
 struct Ints: pass
 
 impl Repo[i32] for Ints:
-    fn get(self) -> i32:
+    fn get(&self) -> i32:
         5
 
 struct Words: pass
 
 impl Repo[string] for Words:
-    fn get(self) -> string:
+    fn get(&self) -> string:
         "five"
 
 fn fetch[T](ctx: $.Context[$ Repo[T]]) -> T:

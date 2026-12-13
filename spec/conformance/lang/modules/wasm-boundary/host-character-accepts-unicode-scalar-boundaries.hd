@@ -4,7 +4,7 @@
 use std.testing.assert_equal
 
 pub trait CharSource:
-    fn character(self, bits: u64) -> char
+    fn character(&self, bits: u64) -> char
 
 pub fn main() -> void $ CharSource:
     source := $.use(CharSource)

@@ -241,8 +241,8 @@ See also: [Literal Suffixes](../lang/05-expressions.md#literal-suffixes),
 
 ```text
 pub trait Clock:
-    fn now(self) -> Timestamp
-    fn monotonic(self) -> Instant
+    fn now(&self) -> Timestamp
+    fn monotonic(&self) -> Instant
     fn sleep!(&mut self, duration: Duration) -> void
 ```
 

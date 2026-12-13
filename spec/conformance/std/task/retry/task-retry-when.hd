@@ -18,10 +18,10 @@ struct RecordingClock:
     slept: List[i64]
 
 impl Clock for RecordingClock:
-    fn now(self) -> Timestamp:
+    fn now(&self) -> Timestamp:
         Timestamp::from_unix_milliseconds(0)
 
-    fn monotonic(self) -> Instant:
+    fn monotonic(&self) -> Instant:
         Instant::from_milliseconds(0)
 
     fn sleep!(&mut self, duration: Duration) -> void:

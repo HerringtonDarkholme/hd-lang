@@ -1,14 +1,14 @@
 # test: a generic row alias extends a row parameter or a concrete row
 
 trait Log:
-    fn write(self, message: string) -> void
+    fn write(&self, message: string) -> void
 
 trait Clock
 
 struct SilentLog: pass
 
 impl Log for SilentLog:
-    fn write(self, message: string) -> void:
+    fn write(&self, message: string) -> void:
         pass
 
 type WithLog[$ R] = $ R + Log

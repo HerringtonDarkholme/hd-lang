@@ -1,12 +1,12 @@
-# The count_audit example's test program (#2765): `grow` reads the first
-# list out of `lists`, then pushes onto `lists` while it lives, so that
-# read is a second owner. `grow` runs twice, so its site counts 2.
-fn grow(lists: &mut List[List[i32]]) -> usize:
-    first := lists[0].clone()
-    lists.push([1])
-    first.len()
+# The count_audit example's program: keep a counted string live while its
+# source list changes, then observe the string data. The source copy is
+# in grow, which runs twice, so its second-owner site must count 2.
+fn grow(texts: &mut List[string]) -> usize:
+    first := texts[0]
+    texts.push("next")
+    if first == "xxxxxxxx": 1 else: 0
 
 pub fn main() -> void $ Console:
-    let mut lists = [[0]]
+    let mut texts = ["x".repeat(8)]
     for round in 0..2:
-        println(grow(&mut lists))
+        println(grow(&mut texts))

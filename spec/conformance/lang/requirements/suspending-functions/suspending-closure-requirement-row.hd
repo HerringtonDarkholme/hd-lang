@@ -4,12 +4,12 @@
 # req.bind.construction, req.bind.captured, req.bind.caller.
 
 trait Increment:
-    fn next!(self, value: i32) -> i32
+    fn next!(&self, value: i32) -> i32
 
 struct FixedIncrement: pass
 
 impl Increment for FixedIncrement:
-    fn next!(self, value: i32) -> i32:
+    fn next!(&self, value: i32) -> i32:
         value + 1
 
 fn drive_required_closure!() -> i32:

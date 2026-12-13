@@ -15,7 +15,7 @@ pub struct Token:
     pub after: string
 
 pub trait Vault:
-    fn keep(self, token: Token) -> Token
+    fn keep(&self, token: Token) -> Token
 
 pub fn main() -> void $ Vault:
     sent := Token {

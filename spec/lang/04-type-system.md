@@ -1398,7 +1398,7 @@ trait Source[T]:
     fn take(self) -> T
 
 trait Sink[T]:
-    fn give(self, value: T) -> void
+    fn give(&self, value: T) -> void
 
 struct Tank:
     level: i32
@@ -1416,10 +1416,10 @@ impl Source[Hose] for Tank:
     fn take(self) -> Hose: Hose { length: self.level }
 
 impl Sink[Tank] for Pipe:
-    fn give(self, value: Tank) -> void: pass
+    fn give(&self, value: Tank) -> void: pass
 
 impl Sink[Tank] for Hose:
-    fn give(self, value: Tank) -> void: pass
+    fn give(&self, value: Tank) -> void: pass
 
 fn wire[S < Source[U], U < Sink[S]](s: S, u: U) -> void:
     u.give(s)
@@ -2150,7 +2150,7 @@ fn demo(user: User) -> *dyn Any:
 
 ```hd
 trait Greet:
-    fn greet(self) -> string
+    fn greet(&self) -> string
 
 fn demo(g: &dyn Greet) -> string:
     g.greet()
@@ -2158,7 +2158,7 @@ fn demo(g: &dyn Greet) -> string:
 
 ```text
 trait Greet:
-    fn greet(self) -> string
+    fn greet(&self) -> string
 
 fn demo(g: Greet) -> string:  # error: trait-used-as-type
     g.greet()
@@ -2179,7 +2179,7 @@ gives the rule.
 
 ```text
 trait Versioned:
-    fn version(self) -> i32
+    fn version(&self) -> i32
     fn newer_than(self, other: Self) -> bool
 
 fn audit(record: &dyn Versioned) -> bool:
@@ -2202,19 +2202,19 @@ fn audit(record: &dyn Versioned) -> bool:
 
 ```hd
 trait Animal:
-    fn name(self) -> string
+    fn name(&self) -> string
 
 trait Dog < Animal:
-    fn bark(self) -> string
+    fn bark(&self) -> string
 
 struct Pup:
     name: string
 
 impl Animal for Pup:
-    fn name(self) -> string: self.name
+    fn name(&self) -> string: self.name
 
 impl Dog for Pup:
-    fn bark(self) -> string: "woof"
+    fn bark(&self) -> string: "woof"
 
 fn name_of(animal: &dyn Animal) -> string:
     animal.name()
@@ -2412,10 +2412,10 @@ fn pick(flag: bool) -> void:
 
 ```text
 trait Shown:
-    fn show(self) -> string
+    fn show(&self) -> string
 
 trait Tagged:
-    fn tag(self) -> string
+    fn tag(&self) -> string
 
 fn mix(shown: *dyn Shown, tagged: *dyn Tagged) -> void:
     items := [shown, tagged]  # error: no-common-type
@@ -2459,7 +2459,7 @@ r[types.infer.named-fn] For a named function, inference covers only its result t
 
 ```text
 trait Repo[T]:
-    fn number(self) -> i32
+    fn number(&self) -> i32
 
 struct User: pass
 struct Post: pass

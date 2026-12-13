@@ -1,13 +1,13 @@
 # test: suspending blanket impls
 
 trait Read[T]:
-    fn read!(self) -> T
+    fn read!(&self) -> T
 
 struct Box[T]:
     value: T
 
-impl[T] Read[T] for Box[T]:
-    fn read!(self) -> T:
+impl[T < Copy] Read[T] for Box[T]:
+    fn read!(&self) -> T:
         self.value
 
 fn read_bound![T < Read[i32]](value: T) -> i32:

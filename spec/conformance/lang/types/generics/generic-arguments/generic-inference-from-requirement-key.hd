@@ -1,13 +1,13 @@
 # test: a data literal and a call infer T from the requirement key of a callable argument
 # Spec 04 Generic Arguments: types.generic.infer; Repo[T] matched against Repo[User] solves T = User.
 trait Repo[T]:
-    fn count(self) -> i32
+    fn count(&self) -> i32
 
 struct User: pass
 struct UserRepo: pass
 
 impl Repo[User] for UserRepo:
-    fn count(self) -> i32:
+    fn count(&self) -> i32:
         20
 
 struct Job[T]:

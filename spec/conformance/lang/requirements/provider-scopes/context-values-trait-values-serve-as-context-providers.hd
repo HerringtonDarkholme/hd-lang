@@ -1,19 +1,19 @@
 # test: context values trait values serve as context providers
 # expect-stdout: 71
 trait Clock:
-    fn now(self) -> i32
+    fn now(&self) -> i32
 
 trait Backup < Clock:
-    fn label(self) -> i32
+    fn label(&self) -> i32
 
 struct Fixed: pass
 
 impl Clock for Fixed:
-    fn now(self) -> i32:
+    fn now(&self) -> i32:
         7
 
 impl Backup for Fixed:
-    fn label(self) -> i32:
+    fn label(&self) -> i32:
         1
 
 fn make() -> $.Context[$ Clock + Backup] $ Backup:

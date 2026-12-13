@@ -4,13 +4,13 @@
 # suspending row-polymorphic function is one instance too (`both`,
 # `both_later`).
 trait Tag:
-    fn name(self) -> string
+    fn name(&self) -> string
 
 struct Named:
     label: string
 
 impl Tag for Named:
-    fn name(self) -> string: self.label
+    fn name(&self) -> string: self.label
 
 fn both[$R](callback: fn() -> string $ R) -> string $ R:
     first := callback()

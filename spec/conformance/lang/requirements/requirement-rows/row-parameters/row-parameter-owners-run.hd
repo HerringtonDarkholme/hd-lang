@@ -3,13 +3,13 @@
 # Spec 11 Row Parameters: req.row.param.marked.owners.
 use std.ops.Fn
 trait Tag:
-    fn name(self) -> string
+    fn name(&self) -> string
 
 struct FixedTag:
     value: string
 
 impl Tag for FixedTag:
-    fn name(self) -> string:
+    fn name(&self) -> string:
         self.value
 
 type WithTag[$ R] = $ R + Tag

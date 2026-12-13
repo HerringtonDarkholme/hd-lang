@@ -1,0 +1,7 @@
+# Template sections are assembled by the Rust cost test after numeric fills.
+# @section: function
+fn g_{{INDEX}}(x: i32) -> i32: g_{{NEXT}}(x)
+# @section: last
+fn g_{{INDEX}}(x: i32) -> i32: x
+# @section: main
+pub fn main() -> void $ Console: println(g_0(7))

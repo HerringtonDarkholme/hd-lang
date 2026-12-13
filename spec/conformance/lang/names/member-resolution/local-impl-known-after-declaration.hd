@@ -5,11 +5,11 @@ fn erased_label(number: string) -> string:
         number: string
 
     trait Labeled:
-        fn label(self) -> string
+        fn label(&self) -> string
 
     invoice := Invoice { number }
     impl Labeled for Invoice:
-        fn label(self) -> string:
+        fn label(&self) -> string:
             "INV-" + self.number
 
     let labeled: &dyn Labeled = &invoice

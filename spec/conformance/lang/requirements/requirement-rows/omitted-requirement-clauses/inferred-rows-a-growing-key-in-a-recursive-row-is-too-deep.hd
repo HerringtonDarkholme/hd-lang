@@ -2,7 +2,7 @@
 # Spec lang/11-requirements-and-suspension.md: req.row.omitted.inferred-private.
 
 trait Repo[T]:
-    fn count(self) -> i32
+    fn count(&self) -> i32
 
 fn grow[T](n: i32) -> i32:
     if n == 0:

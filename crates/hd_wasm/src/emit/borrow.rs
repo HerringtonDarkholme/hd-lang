@@ -87,6 +87,9 @@ pub struct CaptureOrigins {
     roots: Vec<Option<(PlaceRoot, Vec<Proj>)>>,
     /// The inlined parameters that take a lent argument's pointer.
     lent: Vec<bool>,
+    /// The keys of those parameters' arguments rooted at a value, the
+    /// only lends through a value root that key their loans.
+    value_keys: hd_base::HashSet<LentKey>,
     #[cfg(feature = "testing")]
     pub work: usize,
 }
@@ -97,8 +100,9 @@ type LentKey = (PlaceRoot, Vec<Proj>);
 
 /// The inlined parameters that receive a lent `*T` argument (the `Read` a
 /// `LoanBegin` names), each with the pointer key the argument's loan is
-/// taken through ([`Em::lend_of`]): a local, a top-level binding, or a
-/// step from one, such as the list element `cells[i]`. They reach the
+/// taken through ([`Em::lend_of`]): a local, a top-level binding, a step
+/// from one, such as the list element `cells[i]`, or a value, such as the
+/// `&*mut T` a map's index returns. They reach the
 /// object through that pointer, so their accesses are the loan's own. One
 /// whole store each. Cost: two passes over the body, once per body
 /// ([`BorrowFacts`]).
@@ -146,10 +150,12 @@ fn lent_params(pool: &InternPool, env: &dyn ProgramEnv, b: &Body) -> Vec<(u32, L
         if stores[l.idx()] != 1 {
             continue;
         }
-        let Some(p) = b
-            .decode_place(b.data[v][0])
-            .filter(|p| matches!(p.root, PlaceRoot::Local(_) | PlaceRoot::Global(..)))
-        else {
+        let Some(p) = b.decode_place(b.data[v][0]).filter(|p| {
+            matches!(
+                p.root,
+                PlaceRoot::Local(_) | PlaceRoot::Value(_) | PlaceRoot::Global(..)
+            )
+        }) else {
             continue;
         };
         let pointer = p.proj.len() - usize::from(dyn_receiver(pool, env, b, v).is_some());
@@ -165,10 +171,14 @@ impl CaptureOrigins {
         eligible: impl Fn(hd_base::LocalId) -> bool,
     ) -> Self {
         let mut lent: Vec<Option<LentKey>> = Vec::new();
+        let mut value_keys = hd_base::HashSet::default();
         for (l, key) in lent_params {
             if eligible(hd_base::LocalId::from_raw(*l)) {
                 lent.resize(b.local_ty.len(), None);
                 lent[*l as usize] = Some(key.clone());
+                if matches!(key.0, PlaceRoot::Value(_)) {
+                    value_keys.insert(key.clone());
+                }
             }
         }
         if b.inlined.captures.is_empty() && lent.is_empty() {
@@ -223,6 +233,7 @@ impl CaptureOrigins {
         Self {
             roots,
             lent: lent_params,
+            value_keys,
             #[cfg(feature = "testing")]
             work,
         }
@@ -1150,8 +1161,17 @@ impl Em<'_, '_, '_> {
             _ => return None,
         };
         let pointer = p.proj.len() - usize::from(dyn_recv.is_some());
-        let key = matches!(p.root, PlaceRoot::Local(_) | PlaceRoot::Global(..))
-            .then(|| self.borrow_key((p.root, p.proj[..pointer].to_vec(), ANY_FRAME)));
+        // A value root, as the `&*mut T` a map's index returns, keys its
+        // lend only for an inlined parameter that takes the pointer
+        // ([`lent_params`]): no other access has that key.
+        let steps = p.proj[..pointer].to_vec();
+        let key = (!matches!(p.root, PlaceRoot::Value(_))
+            || self
+                .borrows
+                .capture_origins
+                .value_keys
+                .contains(&(p.root, steps.clone())))
+        .then(|| self.borrow_key((p.root, steps, ANY_FRAME)));
         Some((p, dyn_recv, target, lent?, key))
     }
 

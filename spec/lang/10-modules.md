@@ -1620,13 +1620,13 @@ tests:
 
 ```text
 trait Clock:
-    fn now(self) -> i32
+    fn now(&self) -> i32
 
 struct FixedClock:
     time: i32
 
 impl Clock for FixedClock:
-    fn now(self) -> i32: self.time
+    fn now(&self) -> i32: self.time
 
 fn stamp() -> i32 $ Clock:
     $.use(Clock).now()
@@ -2768,8 +2768,8 @@ pub struct Badge:
     code: i64
 
 pub trait Vault:  # a host capability of the selected runtime profile
-    fn keep(self, token: Token) -> Token
-    fn badge(self) -> Badge  # error: boundary-private-field
+    fn keep(&self, token: Token) -> Token
+    fn badge(&self) -> Badge  # error: boundary-private-field
 ```
 
 1. r[module.boundary.out] A value of a struct type with a field that is not `pub` crosses a boundary out of hd only when the type implements `std.encoding.Serialize`.

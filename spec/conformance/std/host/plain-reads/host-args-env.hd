@@ -6,11 +6,11 @@ struct FixedArgs:
     values: List[string]
 
 impl Args for FixedArgs:
-    fn program(self) -> string:
+    fn program(&self) -> string:
         "tool"
 
-    fn list(self) -> List[string]:
-        self.values
+    fn list(&self) -> List[string]:
+        self.values.clone()
 
 struct FixedEnv:
     values: Map[string, string]

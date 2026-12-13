@@ -669,7 +669,7 @@ pub trait Printable:
     pub fn to_string(&self) -> string  # error: trait-method-visibility
 
 trait Named:
-    fn name(self) -> string
+    fn name(&self) -> string
 
 trait Greeter: Named  # error: syntax-error
 ```
@@ -797,13 +797,13 @@ fn label[T < Named & Tagged](value: T) -> string:
 ```text
 trait Supplier:
     type Item
-    fn get(self) -> Self::Item
+    fn get(&self) -> Self::Item
 
 struct Constant:
     value: string
 
 impl Supplier[Item = string] for Constant:  # error: syntax-error
-    fn get(self) -> string: self.value
+    fn get(&self) -> string: self.value
 ```
 
 See also: [Associated Type Bindings](09-traits.md#associated-type-bindings).
@@ -816,13 +816,13 @@ bound:
 ```text
 trait Supplier:
     type Item
-    fn get(self) -> Self::Item
+    fn get(&self) -> Self::Item
 
 struct Constant: pass
 
 impl Supplier for Constant:
     type Item = string
-    fn get(self) -> string: "constant"
+    fn get(&self) -> string: "constant"
 
 fn pick[T, I < Supplier[Item = T] = Constant](source: I) -> T:
     source.get()
@@ -838,7 +838,7 @@ struct Box[T]:
     value: T
 
 impl[T = i32] Box[T]:  # error: syntax-error
-    fn get(self) -> T: self.value
+    fn get(&self) -> T: self.value
 ```
 
 ### Generic Parameter Modifiers
@@ -1623,7 +1623,7 @@ fn demo() -> i32:
 
 ```text
 trait Tag:
-    fn name(self) -> string
+    fn name(&self) -> string
 
 fn widen(base: $.Context[$ Tag]) -> $.Context[$ Tag]:
     $.context(...base)  # error: syntax-error

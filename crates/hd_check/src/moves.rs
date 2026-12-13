@@ -834,14 +834,20 @@ impl Ck<'_, '_> {
                 crossing.iter().any(|l| l.idx() == i) || !self.copies_in(&mut cx.q, ty)
             })
             .collect();
-        if !(0..held.len()).any(|l| held[l] && !cx.hidden[l]) {
+        // A lifted literal's captures tuple stands for the bindings it
+        // captured (`fn.crossing.lift`), which its body may move once.
+        let lifted = |l: usize| self.lifted_captures.contains_key(&LocalId::from_raw(w(l)));
+        let seen: Vec<bool> = (0..held.len())
+            .map(|l| held[l] && (!cx.hidden[l] || lifted(l)))
+            .collect();
+        if !seen.contains(&true) {
             return Ok(facts);
         }
         let life = self.capture_life_in(cx);
         let b = self.b.body();
         let n = b.len();
         cx.follow(b, false);
-        let tracked = |l: LocalId| held[l.idx()] && !cx.hidden[l.idx()];
+        let tracked = |l: LocalId| seen[l.idx()];
         // The binding and field path each place reaches.
         let mut acc: Vec<Option<Access>> = Vec::with_capacity(n);
         for i in 0..n {
@@ -974,8 +980,18 @@ impl Ck<'_, '_> {
             if at == hd_base::NodeIdx::NONE {
                 continue;
             }
+            // A lifted capture's field is the binding it was.
+            let (name, path, ty) = match self.lifted_captures.get(&l) {
+                Some(names) if !path.is_empty() => {
+                    let field = path[0] as usize;
+                    let tys = self.pool().product_parts(b.local_ty[l.idx()]);
+                    let ty = tys.and_then(|(tys, _)| tys.get(field).copied());
+                    (names[field], &path[1..], ty.unwrap_or(Ty::VOID))
+                }
+                _ => (b.local_name[l.idx()], &path[..], b.local_ty[l.idx()]),
+            };
             let l = l.idx();
-            let name = self.cx.names.text(b.local_name[l]).to_string();
+            let name = self.cx.names.text(name).to_string();
             let msg = if path.iter().any(|&p| p & VARIANT != 0) {
                 format!(
                     "a payload of `{name}` was moved out by a pattern before this use; assign the matched value again to use `{name}` whole"
@@ -994,12 +1010,12 @@ impl Ck<'_, '_> {
                 format!(
                     "`{name}` was moved before this use of a closure that captures it; move `{name}` after the closure's last use"
                 )
-            } else if is_mut_ref(self.pool(), b.local_ty[l]) {
+            } else if is_mut_ref(self.pool(), ty) {
                 format!(
                     "`{name}` was moved before this use; pass `&mut *{name}` where it moves to keep using it"
                 )
             } else {
-                let why = self.why_not_copied(b.local_ty[l]);
+                let why = self.why_not_copied(ty);
                 format!("`{name}` was moved before this use; {why}")
             };
             let node = self.cx.src.parse.tree.node(at);
@@ -1022,11 +1038,11 @@ impl Ck<'_, '_> {
                     sites.retain(|&s| s != at);
                 }
                 if let [site] = sites[..] {
-                    cloned = self.clone_fix(&name, b.local_ty[l], site)?;
+                    cloned = self.clone_fix(&name, ty, site)?;
                 }
             }
             if path.is_empty() && !cloned {
-                self.copy_bound_fix(self.b.body().local_ty[l], at);
+                self.copy_bound_fix(ty, at);
             }
         }
         cx.life = Some(life);

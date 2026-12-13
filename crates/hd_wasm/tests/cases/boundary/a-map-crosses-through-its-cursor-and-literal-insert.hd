@@ -11,7 +11,7 @@
 # `literal_insert`.
 
 pub trait Vault:
-    fn keep(self, m: Map[string, i32]) -> Map[string, i32]
+    fn keep(&self, m: Map[string, i32]) -> Map[string, i32]
 
 pub fn main() -> void $ Vault:
     let m: Map[string, i32] = {"a": +1}

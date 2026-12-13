@@ -77,10 +77,20 @@
     end
     local.get $s.0
   )
-  (func $"impl Tag for Named.name" (param $self.label.0 i32) (param $self.label.1 i32) (result i32 i32)
+  (func $"impl Tag for Named.name" (param $self i32) (result i32 i32) (local $t0 i32)
     ;; 19 |         self.label
-    local.get $self.label.0
-    local.get $self.label.1
+    local.get $self
+    i32.load $heap
+    local.get $self
+    i32.load $heap offset=4
+    local.set $self
+    local.tee $t0
+    if
+      local.get $t0
+      call $retain
+    end
+    local.get $t0
+    local.get $self
   )
   (func $unrelated_provider (param $s.0 i32) (param $s.1 i32) (result i32) (local $t0 i32) (local $t1 i32)
     ;; 45 |     $.with(Tag=Named { label: s }):

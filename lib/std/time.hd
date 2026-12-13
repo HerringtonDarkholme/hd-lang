@@ -448,8 +448,8 @@ pub fn h(count: i64) -> Duration:
 ## The host capability to read the clock and to wait: `now`, `monotonic`, and `sleep!`.
 ## See [std-time.clock.decl-ref](../../spec/std/time.md#r-std-time.clock.decl-ref).
 pub trait Clock:
-    fn now(self) -> Timestamp
-    fn monotonic(self) -> Instant
+    fn now(&self) -> Timestamp
+    fn monotonic(&self) -> Instant
     fn sleep!(&mut self, duration: Duration) -> void
 
 # The current time of the covering `Clock` provider
@@ -2050,11 +2050,11 @@ impl Debug for ManualClock:
         out.debug_struct("ManualClock").field("current", self.now()).finish()
 
 impl Clock for ManualClock:
-    fn now(self) -> Timestamp:
+    fn now(&self) -> Timestamp:
         self.timeline.current
 
     # The monotonic origin is the Unix epoch (r-std-time.manual.monotonic-nanoseconds).
-    fn monotonic(self) -> Instant:
+    fn monotonic(&self) -> Instant:
         Instant { seconds: self.timeline.current.seconds, nanos: self.timeline.current.nanos }
 
     # A zero duration leaves the time as it is and returns at once

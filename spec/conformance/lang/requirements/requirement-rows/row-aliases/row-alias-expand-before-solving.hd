@@ -2,22 +2,22 @@
 # expect: test
 # Spec 11 Row Aliases: req.row.alias.expand.first.
 trait Tag:
-    fn name(self) -> string
+    fn name(&self) -> string
 
 struct FixedTag:
     value: string
 
 impl Tag for FixedTag:
-    fn name(self) -> string:
+    fn name(&self) -> string:
         self.value
 
 trait Log:
-    fn prefix(self) -> string
+    fn prefix(&self) -> string
 
 struct FixedLog: pass
 
 impl Log for FixedLog:
-    fn prefix(self) -> string:
+    fn prefix(&self) -> string:
         "log:"
 
 type AppRow = $ Tag + Log

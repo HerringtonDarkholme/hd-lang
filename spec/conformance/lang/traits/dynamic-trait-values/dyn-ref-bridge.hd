@@ -4,7 +4,7 @@
 # expect-stdout: 1
 trait Counter:
     fn bump(&mut self) -> void
-    fn total(self) -> i32
+    fn total(&self) -> i32
 
 struct Tally:
     n: i32
@@ -12,7 +12,7 @@ struct Tally:
 impl Counter for Tally:
     fn bump(&mut self) -> void:
         self.n += 1
-    fn total(self) -> i32:
+    fn total(&self) -> i32:
         self.n
 
 pub fn main() -> void $ Console:

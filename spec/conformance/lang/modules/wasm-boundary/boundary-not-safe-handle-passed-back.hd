@@ -5,8 +5,8 @@ pub trait Node:
     fn id(&self) -> i32
 
 pub trait Vault:
-    fn node(self) -> *dyn Node
-    fn keep(self, node: *dyn Node) -> i32 # diagnostic: boundary-not-safe
+    fn node(&self) -> *dyn Node
+    fn keep(&self, node: *dyn Node) -> i32 # diagnostic: boundary-not-safe
 
 pub fn main() -> void $ Vault:
     node := $.use(Vault).node()

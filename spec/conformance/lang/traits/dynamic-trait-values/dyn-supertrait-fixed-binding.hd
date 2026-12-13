@@ -4,7 +4,7 @@
 # trait.dyn.binding.identity.
 trait Super:
     type Item
-    fn get(self) -> Self::Item
+    fn get(&self) -> Self::Item
 
 trait Sub < Super[Item = i32]:
     fn name(self) -> string

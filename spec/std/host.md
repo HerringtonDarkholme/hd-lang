@@ -180,15 +180,15 @@ and Rust's `current_dir` and `current_exe`:
 
 ```text
 pub trait Sys:
-    fn os(self) -> Result[string, HostError]
-    fn arch(self) -> Result[string, HostError]
-    fn hostname(self) -> Result[string, HostError]
-    fn cpu_count(self) -> Result[u32, HostError]
-    fn current_dir(self) -> Result[Path, HostError]:
+    fn os(&self) -> Result[string, HostError]
+    fn arch(&self) -> Result[string, HostError]
+    fn hostname(&self) -> Result[string, HostError]
+    fn cpu_count(&self) -> Result[u32, HostError]
+    fn current_dir(&self) -> Result[Path, HostError]:
         .Err(.Unsupported("current_dir"))
-    fn current_exe(self) -> Result[Path, HostError]:
+    fn current_exe(&self) -> Result[Path, HostError]:
         .Err(.Unsupported("current_exe"))
-    fn absolute(self, path: Path) -> Result[Path, HostError]:
+    fn absolute(&self, path: Path) -> Result[Path, HostError]:
         .Err(.Unsupported("absolute"))
 ```
 
@@ -297,7 +297,7 @@ pub enum Signal:
     Hangup
 
 pub trait Signals:
-    fn wait!(self, kind: Signal) -> void
+    fn wait!(&self, kind: Signal) -> void
 ```
 
 1. r[std-host.signal.decl] `std.host` declares `Signal` as above, with `Eq` and `Debug`.

@@ -15,14 +15,14 @@ fn keep() -> i32 $ Counter:
     counter.count()
 
 trait Counter:
-    fn count(self) -> i32
+    fn count(&self) -> i32
     fn bump(&mut self) -> void
 
 struct MemoryCounter:
     value: i32
 
 impl Counter for MemoryCounter:
-    fn count(self) -> i32:
+    fn count(&self) -> i32:
         self.value
 
     fn bump(&mut self) -> void:

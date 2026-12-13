@@ -3,7 +3,7 @@ struct Box:
     value: i32
 
 trait Reader:
-    fn read(self) -> i32
+    fn read(&self) -> i32
 
 fn via_bound[T < Reader](value: T) -> i32:
     value.read()
@@ -14,7 +14,7 @@ let reader: *dyn Reader = box(Box { value: 3 })
 dynamic := reader.read()
 
 impl Reader for Box:
-    fn read(self) -> i32:
+    fn read(&self) -> i32:
         later + self.value
 
 tests:

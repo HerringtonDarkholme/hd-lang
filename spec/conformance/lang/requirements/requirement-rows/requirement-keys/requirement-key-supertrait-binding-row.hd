@@ -3,7 +3,7 @@
 # Spec 11 Bound Requirement Keys: req.key.binding.identity.super (owner decision D7).
 trait Feed:
     type Item
-    fn latest(self) -> Self::Item
+    fn latest(&self) -> Self::Item
 
 trait PriceFeed < Feed[Item = i32]:
     fn label(self) -> string

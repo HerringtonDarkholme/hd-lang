@@ -4,7 +4,7 @@
 
 trait Factory:
     fn create() -> Self
-    fn name(self) -> string
+    fn name(&self) -> string
 
 struct D:
     n: i32
@@ -12,7 +12,7 @@ struct D:
 impl Factory for D:
     fn create() -> D:
         D { n: 0 }
-    fn name(self) -> string:
+    fn name(&self) -> string:
         "d"
 
 fn build() -> string $ Factory:

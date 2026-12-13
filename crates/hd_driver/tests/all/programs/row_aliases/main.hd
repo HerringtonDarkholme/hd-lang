@@ -3,7 +3,7 @@ use pkg.geo.shapes.{Db, Cache, load}
 struct Store: pass
 
 impl Db for Store:
-    fn id(self) -> i32:
+    fn id(&self) -> i32:
         7
 
 impl Cache for Store

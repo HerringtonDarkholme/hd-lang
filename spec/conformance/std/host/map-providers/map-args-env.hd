@@ -10,6 +10,9 @@ fn greeting() -> string $ Args + Env:
 fn program() -> string $ Args:
     $.use(Args).program()
 
+fn listed() -> List[string] $ Args:
+    $.use(Args).list()
+
 tests:
     use std.testing.assert_equal
 
@@ -20,5 +23,5 @@ tests:
             assert_equal(greeting(), "hi, 2", reason="one variable, two arguments")
             assert_equal(program(), "tool", reason="the program name")
             assert_equal(env("MISSING"), .None, reason="a key the map lacks")
+            assert_equal(listed(), ["a", "b"], reason="the arguments, in order")
         assert_equal(vars.names().sorted(), ["GREETING", "HOME"], reason="both keys")
-        assert_equal(given.list(), ["a", "b"], reason="the arguments, in order")

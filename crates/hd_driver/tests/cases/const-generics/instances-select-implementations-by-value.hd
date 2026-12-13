@@ -19,14 +19,14 @@ fn needs_four[M < Mark[4]](m: M) -> i32:
     m.marked()
 
 trait Size[N < const usize]:
-    fn size(self) -> i32
+    fn size(&self) -> i32
 
 impl Size[4] for Fixed[i32, 4]:
-    fn size(self) -> i32:
+    fn size(&self) -> i32:
         4
 
 impl Size[5] for Fixed[i32, 5]:
-    fn size(self) -> i32:
+    fn size(&self) -> i32:
         5
 
 fn sized[M < Size[5]](m: M) -> i32:

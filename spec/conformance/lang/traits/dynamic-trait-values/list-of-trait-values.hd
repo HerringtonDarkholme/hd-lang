@@ -2,13 +2,13 @@
 # Spec 09 Traits: trait.dyn.reference-form, trait.dyn.convert.reference-values.
 
 trait Value:
-    fn get(self) -> i32
+    fn get(&self) -> i32
 
 struct Number:
     value: i32
 
 impl Value for Number:
-    fn get(self) -> i32:
+    fn get(&self) -> i32:
         self.value
 
 fn main() -> i32:

@@ -10,7 +10,7 @@ trait Cache < Storage:
     fn evict(mut self) -> void
 
 trait Clock:
-    fn now(self) -> i64
+    fn now(&self) -> i64
 
 struct MemoryStorage: pass
 

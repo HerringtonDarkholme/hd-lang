@@ -27,7 +27,7 @@ tests:
     use std.testing.assert_equal
 
     it("totals quantities and a supplied whole-percent tax rate"):
-        customer := customers()[0]
-        bill := invoice(&customer, 8)
+        all := customers()
+        bill := invoice(&all[0], 8)
         assert_equal((bill.subtotal, bill.tax, bill.total), (4200, 336, 4536))
         assert_equal(amount(105), "1.05", reason="two decimal places")

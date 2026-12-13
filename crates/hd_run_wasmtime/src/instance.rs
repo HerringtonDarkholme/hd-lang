@@ -310,8 +310,11 @@ impl WasmtimeInstance {
         // Before any resend, so a call in flight on a lost handle is
         // answered `Closed` too.
         host.lose(&repairs.lost)?;
+        // Repair planning can finish a replay before the guest resumes.
         if replaying {
             host.begin_replay();
+        } else {
+            host.end_replay();
         }
         for repair in repairs.repairs {
             match repair {

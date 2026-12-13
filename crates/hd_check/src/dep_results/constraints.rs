@@ -75,22 +75,6 @@ struct Gen<'s, 'a> {
     /// The value each `:=` local that is no parameter is bound to, indexed
     /// once on first use ([`Gen::local_target`]).
     shorts: std::cell::OnceCell<HashMap<u32, u32>>,
-    /// The values stored into each local that is no parameter, by
-    /// [`Gen::binding_values`], indexed once on first use: `None` for a
-    /// local a mutable `Ref` or a closure may also write.
-    stored: std::cell::OnceCell<HashMap<u32, Option<Vec<u32>>>>,
-    /// The region of what a counted reference read from each such
-    /// binding is lent from, made once per binding ([`Gen::lend`]).
-    lent: HashMap<u32, Region>,
-    /// The binding of each region of [`Gen::lent`].
-    lent_by: HashMap<Region, u32>,
-    /// The bindings that may hold a value no place holds (a box, a call's
-    /// result), stored into them or copied in from another binding: what
-    /// a read of one is lent from includes that binding's own storage.
-    fresh: HashSet<u32>,
-    /// Per binding, the bindings a whole read of it is stored into, so a
-    /// binding found [`Gen::fresh`] marks them in one pass.
-    receivers: HashMap<u32, Vec<u32>>,
     /// Each closure parameter slot a call gives one of its lifetimes, and
     /// the closure literal's node range (`fn.closure.lifetime.call`).
     bound: Vec<(u32, usize, (u32, u32))>,
@@ -558,31 +542,19 @@ impl Gen<'_, '_> {
     }
 
     /// Puts what a counted reference argument `a` is lent from into `r`
-    /// (`ref.dep.origin.lend`): the place it was read from. A read of a
-    /// binding is lent from what each value stored into the binding is
-    /// lent from (`ref.dep.origin.binding`), and a part of a value read
-    /// from a place, as a pattern binds it, from that place
-    /// (`ref.dep.origin.projection`): `m` of `match n.next: .Some(m)` is
-    /// lent from `n`. A work list, not recursion: a chain of bindings is
-    /// as long as the program. Each binding's stores are traced once, into
-    /// its own region ([`Gen::lent`]), which every later lend reuses.
+    /// (`ref.dep.origin.lend`, `ref.dep.call.pointer`): the place it was
+    /// read from. A binding holds its own count, so a read of one is lent
+    /// from the binding's own storage, never from where its value was
+    /// copied from: `p := ps[0]` leaves `ps` free to change while a
+    /// result lent from `p` is in use. A part of a value read from a
+    /// place, as a pattern binds it, is lent from that place
+    /// (`ref.dep.origin.projection`), and a construction from its parts
+    /// (`ref.dep.origin.parts`). A work list: a construction nests as
+    /// deep as the program.
     fn lend(&mut self, a: u32, r: Region) {
-        self.lend_all(vec![(a, r)]);
-    }
-
-    /// [`Gen::lend`] of each value of `todo` into its region.
-    ///
-    /// A counted reference copied from one binding into another carries
-    /// its own count, so a fresh value is lent from the binding the lend
-    /// reads, never from the binding it was first stored into: a box made
-    /// in a loop and copied into an outer binding outlives the loop's
-    /// block. Bindings are marked [`Gen::fresh`] while their stores are
-    /// traced, and each lend of a binding is seeded with that binding's
-    /// storage once its whole chain is traced, at the end.
-    fn lend_all(&mut self, mut todo: Vec<(u32, Region)>) {
         let b = self.s.b;
-        let mut lent_bindings: Vec<(Region, u32)> = Vec::new();
-        while let Some((a, r)) = todo.pop() {
+        let mut todo = vec![a];
+        while let Some(a) = todo.pop() {
             // A constant holds no counted reference.
             if self.s.ty(a).is_none() {
                 continue;
@@ -594,43 +566,29 @@ impl Gen<'_, '_> {
             {
                 v = b.data[v][0] as usize;
             }
-            // A construction is lent from its parts (`ref.dep.origin.parts`).
             if matches!(b.tags[v], Tag::NewVariant | Tag::NewStruct | Tag::NewTuple) {
                 slots(b, v, |_, x, word| {
                     if word == Word::Value(Role::Consume) {
-                        todo.push((x, r));
+                        todo.push(x);
                     }
                 });
                 continue;
             }
             // A value no place holds, a box or a call's result, lies in
-            // the binding it was stored into, which keeps it, or in the
-            // hidden local of the argument (`ref.dep.origin.temporary`).
+            // the hidden local of the argument (`ref.dep.origin.temporary`).
             if b.tags[v] != Tag::Read {
-                match self.lent_by.get(&r) {
-                    Some(&l) => self.mark_fresh(l),
-                    None => self.seed(r, Origin::Hidden(w(v))),
-                }
+                self.seed(r, Origin::Hidden(w(v)));
                 continue;
             }
             let word = b.data[v][0];
-            let place = b.decode_place(word);
-            let through = |p: &hd_tir::ir::Place| p.proj.contains(&Proj::Deref);
-            match place.as_ref().map(|p| (p.root, p.proj.first().copied())) {
-                Some((PlaceRoot::Local(l), _))
-                    if !place.as_ref().is_some_and(through)
-                        && let Some(lr) = self.binding_region(l.raw(), &mut todo) =>
-                {
-                    self.flow(lr, r);
-                    match self.lent_by.get(&r) {
-                        Some(&into) => self.receive(l.raw(), into),
-                        None => lent_bindings.push((r, l.raw())),
-                    }
-                }
+            match b
+                .decode_place(word)
+                .map(|p| (p.root, p.proj.first().copied()))
+            {
                 Some((PlaceRoot::Value(x), first))
                     if first != Some(Proj::Deref) && self.read_of(x.0).is_some() =>
                 {
-                    todo.push((x.0, r));
+                    todo.push(x.0);
                 }
                 _ => {
                     // A counted reference lent from a top-level binding is
@@ -644,117 +602,6 @@ impl Gen<'_, '_> {
                 }
             }
         }
-        for (r, l) in lent_bindings {
-            if self.fresh.contains(&l) {
-                self.seed(r, Origin::Local(l));
-            }
-        }
-    }
-
-    /// Records that a whole read of binding `from` is stored into binding
-    /// `into`: a fresh value of `from` is one of `into` too.
-    fn receive(&mut self, from: u32, into: u32) {
-        self.receivers.entry(from).or_default().push(into);
-        if self.fresh.contains(&from) {
-            self.mark_fresh(into);
-        }
-    }
-
-    /// Marks binding `l` and every binding its reads are stored into,
-    /// transitively, as [`Gen::fresh`]: each binding is marked once.
-    fn mark_fresh(&mut self, l: u32) {
-        let mut todo = vec![l];
-        while let Some(l) = todo.pop() {
-            if self.fresh.insert(l)
-                && let Some(into) = self.receivers.get(&l)
-            {
-                todo.extend(into.iter().copied());
-            }
-        }
-    }
-
-    /// The region of what binding `l` is lent from, made on first use,
-    /// which queues each value stored into it on `todo`. `None` for a
-    /// local [`Gen::binding_values`] does not know every value of.
-    fn binding_region(&mut self, l: u32, todo: &mut Vec<(u32, Region)>) -> Option<Region> {
-        if let Some(&lr) = self.lent.get(&l) {
-            return Some(lr);
-        }
-        let at = todo.len();
-        todo.extend(self.binding_values(l)?.iter().map(|&s| (s, 0)));
-        let lr = self.t.fresh(1).start;
-        self.lent.insert(l, lr);
-        self.lent_by.insert(lr, l);
-        todo[at..].iter_mut().for_each(|x| x.1 = lr);
-        Some(lr)
-    }
-
-    /// The region of what the counted reference binding behind place
-    /// `word` is lent from, for a place through a read of it (`*m`,
-    /// `m.x`), as [`Gen::lend`] lends the read (`ref.dep.origin.counted`),
-    /// with the binding. `None` for another place.
-    fn counted_binding(&mut self, word: u32) -> Option<(Region, u32)> {
-        let b = self.s.b;
-        let p = b.decode_place(word)?;
-        let (PlaceRoot::Value(v), Some(Proj::Deref)) = (p.root, p.proj.first()) else {
-            return None;
-        };
-        let read = self.read_of(v.0)?;
-        let q = b.decode_place(b.data[read as usize][0])?;
-        let (PlaceRoot::Local(l), true) = (q.root, q.proj.is_empty()) else {
-            return None;
-        };
-        if !(self.s.ty(read))
-            .and_then(|t| local_ref(self.s.pool, t))
-            .is_some_and(|x| x.0)
-        {
-            return None;
-        }
-        let mut todo = Vec::new();
-        let lr = self.binding_region(l.raw(), &mut todo)?;
-        self.lend_all(todo);
-        Some((lr, l.raw()))
-    }
-
-    /// The values stored into local `l`, whole or in part: all that it
-    /// holds when no mutable `Ref` of it writes it, and it is no parameter,
-    /// whose first value the caller passed. A closure's store into a
-    /// captured local is a store of the same body. One pass over the body
-    /// on first use indexes every local.
-    fn binding_values(&self, l: u32) -> Option<&[u32]> {
-        use hd_tir::ir::local_flags::PARAM;
-        let b = self.s.b;
-        let index = self.stored.get_or_init(|| {
-            let mut index: HashMap<u32, Option<Vec<u32>>> = HashMap::default();
-            for i in 0..b.tags.len() {
-                let (tag, [word, value]) = (b.tags[i], b.data[i]);
-                let written = match tag {
-                    Tag::Store => Some(value),
-                    Tag::Ref if value & hd_tir::ir::ref_word::MUT != 0 => None,
-                    _ => continue,
-                };
-                let Some(p) = b.decode_place(word) else {
-                    continue;
-                };
-                let PlaceRoot::Local(l) = p.root else {
-                    continue;
-                };
-                if p.proj.contains(&Proj::Deref) {
-                    continue;
-                }
-                let entry = index.entry(l.raw()).or_insert_with(|| Some(Vec::new()));
-                match (entry, written) {
-                    (Some(vs), Some(v)) => vs.push(v),
-                    (entry, _) => *entry = None,
-                }
-            }
-            index
-        });
-        let flags = *b.local_flags.get(l as usize)?;
-        if flags & PARAM != 0 {
-            return None;
-        }
-        index.get(&l)?.as_deref()
     }
 
     /// A call by its map `sig` (`ref.dep.call`): one fresh variable per
@@ -1490,12 +1337,7 @@ impl Gen<'_, '_> {
             Tag::Ref if !me.0.is_empty() => {
                 let inv = is_mut(pool, me.1);
                 let (at, place) = self.place(i, a, usize::MAX, (true, inv));
-                if let Some((lr, l)) = self.counted_binding(a) {
-                    self.flow(lr, me.0[0]);
-                    if self.fresh.contains(&l) {
-                        self.seed(me.0[0], Origin::Local(l));
-                    }
-                } else if !self.path_ref(i, at, me.0[0]) {
+                if !self.path_ref(i, at, me.0[0]) {
                     self.lies_in(at, me.0[0]);
                 }
                 if exclusive::site(self.s, i) {
@@ -1655,11 +1497,6 @@ pub(super) fn solve(s: &Inputs<'_>, r: &Returns<'_>) -> Verdicts {
         owns: Vec::new(),
         returned: HashMap::default(),
         shorts: std::cell::OnceCell::new(),
-        stored: std::cell::OnceCell::new(),
-        lent: HashMap::default(),
-        lent_by: HashMap::default(),
-        fresh: HashSet::default(),
-        receivers: HashMap::default(),
         bound: Vec::new(),
         captured: HashMap::default(),
         unkept: HashMap::default(),

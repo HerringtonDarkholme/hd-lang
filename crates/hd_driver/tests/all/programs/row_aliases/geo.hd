@@ -1,5 +1,5 @@
 pub trait Db:
-    fn id(self) -> i32
+    fn id(&self) -> i32
 
 pub trait Cache
 

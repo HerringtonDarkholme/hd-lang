@@ -2,10 +2,10 @@
 # expect-stdout: welcome from Ada
 # expect-stdout: Ada
 trait Named:
-    fn name(self) -> string
+    fn name(&self) -> string
 
 trait Greeter < Named:
-    fn greeting(self) -> string
+    fn greeting(&self) -> string
 
 trait Host < Greeter:
     fn room(self) -> string
@@ -14,11 +14,11 @@ struct Concierge:
     who: string
 
 impl Named for Concierge:
-    fn name(self) -> string:
+    fn name(&self) -> string:
         self.who
 
 impl Greeter for Concierge:
-    fn greeting(self) -> string:
+    fn greeting(&self) -> string:
         "welcome"
 
 impl Host for Concierge:

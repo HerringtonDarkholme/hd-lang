@@ -4,13 +4,13 @@
 use std.ops.{Fn, Tuple}
 
 pub trait Label:
-    fn prefix(self) -> string
+    fn prefix(&self) -> string
 
 struct Prefix:
     text: string
 
 impl Label for Prefix:
-    fn prefix(self) -> string:
+    fn prefix(&self) -> string:
         self.text
 
 fn call[Args < Tuple, O, $ R](f: Fn[Args, O, $ R], args: Args) -> O $ R:

@@ -406,16 +406,27 @@ fn known_length_list_map_materialization_never_grows_at_1k_and_10k()
 -> Result<(), Box<dyn std::error::Error>> {
     for n in [1_000, 10_000] {
         for reserved in [false, true] {
-            let mapping = if reserved {
-                "mapped := input.map(fn(value: &usize) -> usize: value + 1)"
+            let template = if reserved {
+                include_str!("programs/map_run/materialize_reserved.hd")
             } else {
-                "let mut mapped: List[usize] = []\n        for value in input:\n            mapped.push(value + 1)"
+                include_str!("programs/map_run/materialize_control.hd")
             };
-            let main = format!(
-                "pub fn main() -> void $ Console:\n    let mut input = List::[usize].with_capacity({n})\n    for index in 0..{n}: input.push(index)\n    let checksum: usize = 0\n    for _ in 0..100:\n        {mapping}\n        checksum += mapped[{last}]\n    println(checksum)\n",
-                last = n - 1
+            let main = template
+                .replace("__SIZE__", &n.to_string())
+                .replace("__LAST__", &(n - 1).to_string());
+            let wasm = count_sites(
+                &wasm_of(&main),
+                &|name| {
+                    name.starts_with("std/rt.memory/")
+                        && name.rsplit_once('#').is_some_and(|(item, _)| {
+                            item.contains(" Buffer[")
+                                && item
+                                    .rsplit_once('.')
+                                    .is_some_and(|(_, method)| method == "grow")
+                        })
+                },
+                true,
             );
-            let wasm = count_sites(&wasm_of(&main), &|name| name == "rt:list_grow", true);
             let (out, growths) = runtime_work(&format!("materialize-{n}-{reserved}"), wasm)?;
             assert_eq!(out, format!("{}\n", n * 100));
             if reserved {
@@ -436,11 +447,17 @@ fn map_capacity_and_reserve_prevent_rehash_at_1k_and_10k() -> Result<(), Box<dyn
     for n in [1_000, 10_000] {
         for setup in ["empty", "capacity", "reserve", "removed", "shared"] {
             let main = include_str!("../std_rt/map_capacity_work.hd")
-                .replace("SIZE := 1000", &format!("SIZE := {n}"))
+                .replace("__SIZE__", &n.to_string())
                 .replace("__MODE__", setup);
             let wasm = count_sites(
                 &wasm_of(&main),
-                &|name| name.split('#').next() == Some("rt:map_grow"),
+                &|name| {
+                    name.starts_with("std/collections.map/")
+                        && name.rsplit_once('#').is_some_and(|(item, _)| {
+                            item.rsplit_once('.')
+                                .is_some_and(|(_, method)| method == "grow")
+                        })
+                },
                 true,
             );
             let (out, grows) = runtime_work(&format!("reserve-{n}-{setup}"), wasm)?;

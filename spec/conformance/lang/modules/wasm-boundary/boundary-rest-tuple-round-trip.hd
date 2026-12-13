@@ -8,7 +8,7 @@ pub struct Row:
     pub tail: (string, bool, List[(i32, List[i32]...)]...)
 
 pub trait Vault:
-    fn keep(self, row: Row) -> Row
+    fn keep(&self, row: Row) -> Row
 
 pub fn main() -> void $ Vault:
     let head: (i32, List[string]...) = (+7, "a", "b", "c")

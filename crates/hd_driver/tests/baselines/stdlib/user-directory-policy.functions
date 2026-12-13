@@ -175,7 +175,6 @@ std/rt.alloc/release_value#0 [std.collections.map.MapSlot[string, string]]
 std/rt.alloc/release_value#0 [std.host.HostError]
 std/rt.alloc/release_value#0 [std.host.ScriptedSys]
 std/rt.alloc/release_value#0 [std.host.ScriptedSys]
-std/rt.alloc/retain_value#0 [std.host.ScriptedSys]
 std/rt.alloc/release_value#0 [std.collections.map.Map[string, string]]
 std/rt.alloc/release_value#0 [std.collections.list.List[u64]]
 std/rt.alloc/release_value#0 [std.collections.list.List[*std.meta.Inspectable]]
@@ -216,7 +215,7 @@ rt:release_spilled#2
 rt:map_seed
 rt:dyn_slot#0
 rt:dyn_slot#1
-rt:dyn_read
+rt:dyn_slot#2
 rt:hd:Console/write_sync
 rt:leb_get
 rt:dec#0
@@ -364,7 +363,7 @@ rt:release_spilled#1
 rt:map_seed
 rt:dyn_slot#0
 rt:dyn_slot#1
-rt:dyn_read
+rt:dyn_slot#2
 rt:hd:Console/write_sync
 rt:leb_get
 rt:dec#0

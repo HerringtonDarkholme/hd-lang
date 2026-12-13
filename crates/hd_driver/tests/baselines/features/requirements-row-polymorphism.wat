@@ -2,6 +2,7 @@
 (module
   (import "fixture" "rt:new/class-1" (func $rt:new/class-1 (param i32 i32) (result i32)))
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
+  (import "fixture" "retain" (func $retain (param i32)))
   (import "fixture" "heap" (memory $heap 1))
   (import "fixture" "table0" (table $table0 4 funcref))
   (func $closure (param $s.0 i32) (param $s.1 i32) (result i32) (local $t0 i32)
@@ -72,9 +73,19 @@
     end
     local.get $provider0
   )
-  (func $"impl Tag for Named.name" (param $self.label.0 i32) (param $self.label.1 i32) (result i32 i32)
+  (func $"impl Tag for Named.name" (param $self i32) (result i32 i32) (local $t0 i32)
     ;; 16 |         self.label
-    local.get $self.label.0
-    local.get $self.label.1
+    local.get $self
+    i32.load $heap
+    local.get $self
+    i32.load $heap offset=4
+    local.set $self
+    local.tee $t0
+    if
+      local.get $t0
+      call $retain
+    end
+    local.get $t0
+    local.get $self
   )
 )

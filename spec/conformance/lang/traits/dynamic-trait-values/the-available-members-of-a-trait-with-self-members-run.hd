@@ -3,7 +3,7 @@
 # expect-stdout: 9
 # expect-stdout: 4
 trait Shape:
-    fn area(self) -> i32
+    fn area(&self) -> i32
     fn same_as(self, other: Self) -> bool
     fn twin(self) -> Self
     fn pair(self) -> List[Self]
@@ -15,7 +15,7 @@ struct Sq:
     n: i32
 
 impl Shape for Sq:
-    fn area(self) -> i32:
+    fn area(&self) -> i32:
         self.n * self.n
     fn same_as(self, other: Sq) -> bool:
         self.n == other.n

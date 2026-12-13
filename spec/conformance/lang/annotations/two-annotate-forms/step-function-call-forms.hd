@@ -26,8 +26,11 @@ impl Pricer for Flat:
     fn price!(self, cents: i64) -> i64:
         cents + self.fee
 
+fn priced![P < Pricer](pricer: P, cents: i64) -> i64:
+    pricer.price!(cents)
+
 @step
-fn twice![T < Wire & 'static](x: T) -> (T, T):
+fn twice![T < Wire & Copy & 'static](x: T) -> (T, T):
     (x, x)
 
 @step
@@ -38,8 +41,7 @@ pub fn main!() -> void $ Console:
     receipt := charge!("order 42", 1999)
     println("${receipt.id} ${receipt.cents}")
     flat := Flat { fee: 5 }
-    let pricer: &dyn Pricer = &flat
-    println("${flat.price!(10)} ${pricer.price!(20)}")
+    println("${flat.price!(10)} ${priced!(flat, 20)}")
     let (a, b) = twice!("x")
     println("${a}${b}")
     run := seven

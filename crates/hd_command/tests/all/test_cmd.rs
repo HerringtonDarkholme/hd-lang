@@ -42,6 +42,7 @@ PANIC cart.hd:50: sums a discount wrong
     repro: hd test cart.hd --filter \"sums a discount wrong\"
 PANIC cart.hd:53: finds the cheapest of none
     panic: index-out-of-bounds: list index out of bounds
+    <std>/collections/list.hd:LINE std.collections.list.List.index
     cart.hd:18 checkout.cart.cheapest
     cart.hd:54 test \"finds the cheapest of none\"
     repro: hd test cart.hd --filter \"finds the cheapest of none\"
@@ -96,6 +97,7 @@ fn filter_selects_cases() {
         text(&out.stdout),
         "PANIC cart.hd:53: finds the cheapest of none\n    \
          panic: index-out-of-bounds: list index out of bounds\n    \
+         <std>/collections/list.hd:LINE std.collections.list.List.index\n    \
          cart.hd:18 checkout.cart.cheapest\n    \
          cart.hd:54 test \"finds the cheapest of none\"\n    \
          repro: hd test cart.hd --filter \"finds the cheapest of none\"\n\

@@ -7,7 +7,7 @@
 # nothing and is the `host-contract` panic naming the method, then
 # `unreachable`, for a host that answers anyway.
 pub trait Vault:
-    fn stop(self) -> never
+    fn stop(&self) -> never
 
 pub fn main() -> void $ Vault:
     $.use(Vault).stop()

@@ -1,12 +1,12 @@
 # test: constructing a cold suspension needs its requirements; a lexical provider twin accepts
 trait Tag:
-    fn name(self) -> string
+    fn name(&self) -> string
 
 struct FixedTag:
     value: string
 
 impl Tag for FixedTag:
-    fn name(self) -> string:
+    fn name(&self) -> string:
         self.value
 
 fn current() -> string $ Tag:

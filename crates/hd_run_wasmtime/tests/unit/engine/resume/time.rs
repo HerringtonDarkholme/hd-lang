@@ -84,3 +84,105 @@ fn a_resumes_time_limit_counts_from_the_end_of_its_replay() {
     assert_eq!(second.end, Ok(Outcome::Exit(3)), "{}", second.err);
     assert!(second.err.contains("panic: time-limit"), "{}", second.err);
 }
+
+/// A real Wasm start executes before the runtime wraps the instance in its
+/// durable engine. The scalar start import checks the host deadline without
+/// needing the exchange buffer, which is attached after instantiation.
+fn start_before_live_call() -> Vec<u8> {
+    use wasm_encoder::{
+        CodeSection, EntityType, ExportKind, ExportSection, Function, FunctionSection,
+        ImportSection, Instruction as I, Module, StartSection, TypeSection, ValType,
+    };
+    let mut types = TypeSection::new();
+    types.ty().function([], [ValType::I32]);
+    types
+        .ty()
+        .function([ValType::I64], [ValType::I32, ValType::I32]);
+    types.ty().function([], []);
+    types.ty().function([ValType::I32], [ValType::I32]);
+    types.ty().function([], [ValType::I64]);
+    let mut imports = ImportSection::new();
+    imports.import("hd:rt", "path_is_windows", EntityType::Function(0));
+    imports.import("hd:Clock", "sleep.start", EntityType::Function(1));
+    imports.import("hd:rt", "hash_seed", EntityType::Function(4));
+    let mut functions = FunctionSection::new();
+    functions.function(2).function(2).function(3);
+    let mut exports = ExportSection::new();
+    exports.export("hd.init", ExportKind::Func, 4);
+    exports.export("hd.poll", ExportKind::Func, 5);
+    let mut start = Function::new([]);
+    start
+        .instruction(&I::Call(0))
+        .instruction(&I::Drop)
+        .instruction(&I::End);
+    let mut init = Function::new([]);
+    init.instruction(&I::Call(2))
+        .instruction(&I::Drop)
+        .instruction(&I::I64Const(0))
+        .instruction(&I::Call(1))
+        .instruction(&I::Drop)
+        .instruction(&I::Drop)
+        .instruction(&I::End);
+    let mut poll = Function::new([]);
+    poll.instruction(&I::I32Const(0)).instruction(&I::End);
+    let mut code = CodeSection::new();
+    code.function(&start).function(&init).function(&poll);
+    let mut module = Module::new();
+    module
+        .section(&types)
+        .section(&imports)
+        .section(&functions)
+        .section(&exports)
+        .section(&StartSection { function_index: 3 })
+        .section(&code);
+    module.finish()
+}
+
+#[test]
+fn a_resumed_deadline_is_unarmed_during_wasm_instantiation() {
+    // A completed scalar fact keeps a real replay pending through Wasm
+    // instantiation. It has no unfinished call or repair that could consume
+    // the row: only hd.init's hash_seed import can finish this replay.
+    let mut writer = Writer::create(
+        Disk {
+            bytes: Vec::new(),
+            left: usize::MAX,
+            torn: false,
+        },
+        RUN,
+    )
+    .expect("a journal header");
+    let op = writer
+        .intent(2, ("hd:rt", "hash_seed"), durable::Scope::Main, b"", None)
+        .expect("the recorded scalar fact");
+    writer
+        .result(op, &[0])
+        .expect("the scalar zero in LEB format");
+    let bytes = writer.sink().bytes.clone();
+    let journal = durable::read(&bytes, RUN).expect("a recorded fact journal");
+    let resumed = Writer::resume(
+        Disk {
+            bytes,
+            left: usize::MAX,
+            torn: false,
+        },
+        RUN,
+        &journal,
+    )
+    .expect("a resumed writer");
+    let engine = Tier1::resume(&journal, resumed, SystemTime::now()).expect("a resumed engine");
+    assert!(
+        durable::Engine::replaying(&engine),
+        "a nonempty replay starts pending"
+    );
+    let (ran, _, replaying) = run_in(&start_before_live_call(), engine, None, Some(0));
+    // If an epoch fires after serving the final row, it is a legitimate
+    // live timeout. No newly recorded live import is required to precede it.
+    assert!(
+        !replaying,
+        "instantiation finished and the live call ended replay: {}",
+        ran.err
+    );
+    assert_eq!(ran.end, Ok(Outcome::Exit(3)), "{}", ran.err);
+    assert!(ran.err.contains("panic: time-limit"), "{}", ran.err);
+}

@@ -5,13 +5,13 @@
 # expected: `make` boxes the provider once and moves it into the context;
 # `run` installs the context's provider with no copy of the context.
 trait Tag:
-    fn name(self) -> string
+    fn name(&self) -> string
 
 struct Named:
     label: string
 
 impl Tag for Named:
-    fn name(self) -> string:
+    fn name(&self) -> string:
         self.label
 
 fn read_tag() -> usize $ Tag:

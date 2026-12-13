@@ -255,7 +255,7 @@ fn run() -> void:
 
 ```text
 trait Clock:
-    fn now(self) -> i32
+    fn now(&self) -> i32
 
 fn current_time() -> i32 $ Clock:
     $.use(Clock).now()
@@ -435,10 +435,10 @@ fn invoke_tuple[F < Fn[(i32,), i32, $()]](f: F, value: i32) -> i32:
 use std.ops.{Fn, Tuple}
 
 trait Describe:
-    fn describe(self) -> string
+    fn describe(&self) -> string
 
 impl[Args < Tuple, O, $R] Describe for Fn[Args, O, $ R]:
-    fn describe(self) -> string: "function"
+    fn describe(&self) -> string: "function"
 
 fn invalid(callback: Fn[i32, i32, $()]) -> void: pass             # error: generic-kind-mismatch
 fn unbounded[Args, O](callback: Fn[Args, O, $()]) -> void: pass  # error: generic-kind-mismatch
@@ -1039,7 +1039,7 @@ This section defines what a closure captures and how it may use its captures.
 
 ```text
 trait Clock:
-    fn now(self) -> i32
+    fn now(&self) -> i32
 
 fn make_reader() -> fn() -> i32 $ Clock:
     let clock: *dyn Clock = $.use(Clock)

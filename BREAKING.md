@@ -29,6 +29,29 @@ anything says so with a `Breaking: none (<reason>)` trailer.
 
 ## Unreleased
 
+- A `self` or `mut self` method can no longer be called through a trait
+  value: `&dyn T`, `*mut dyn T` or `$.use(T)` (`trait.dyn.ref.by-value-self`,
+  #3127). Such a call reports `move-out-of-place`. Before, it copied the
+  object, which was unsound for a type that holds a `List` or a `Map`.
+  Declare the method `&self`, or call it on the concrete value or through
+  a generic bound. The std host traits moved their read methods to
+  `&self`: `Args` (`program`, `list`), `Sys` (`os`, `arch`, `hostname`,
+  `cpu_count`, `current_dir`, `current_exe`, `absolute`), `Signals`
+  (`wait!`) and `Clock` (`now`, `monotonic`). A provider of your own
+  for one of them changes its methods the same way:
+
+  ```text
+  impl Clock for FixedClock:
+      fn now(self) -> Timestamp: self.at      # before
+      fn now(&self) -> Timestamp: self.at     # after
+  ```
+
+  A trait with no `&mut self` or `*mut self` method still takes a value
+  provider, as `$.with(Clock=FixedClock { ... })`, now moved into the
+  provider object. A trait whose only writing method was `mut self` is
+  no longer a mutable requirement trait (`req.mut.trait-changing`), so
+  `$.use` gives `&dyn T`.
+
 - Retry predicates now take `&E` (`FnMut(&E) -> bool`) instead of an owned error. Annotate predicate parameters with `&` and read Copy error values with `*error` when needed. Retry policies accept non-Copy success/error payloads without cloning them. (#3081)
 
 - A `for` over a reference value to a list, such as a `&List[T]` or

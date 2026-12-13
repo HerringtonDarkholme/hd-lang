@@ -1,13 +1,13 @@
 # test: a generic key Repo[T] in a stored callable's type becomes Repo[User] once T is User
 # Spec 11 Entailment: req.row.entail.generic; after substitution, the key Repo[User] is entailed by the provider of Repo[User].
 trait Repo[T]:
-    fn count(self) -> i32
+    fn count(&self) -> i32
 
 struct User: pass
 struct UserRepo: pass
 
 impl Repo[User] for UserRepo:
-    fn count(self) -> i32:
+    fn count(&self) -> i32:
         20
 
 struct Job[T]:

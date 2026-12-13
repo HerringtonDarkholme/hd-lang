@@ -10,7 +10,7 @@
 # once and moves the elements in with one `memory.copy`.
 
 pub trait Vault:
-    fn keep(self, xs: List[i64]) -> List[i64]
+    fn keep(&self, xs: List[i64]) -> List[i64]
 
 pub fn main() -> void $ Vault:
     let xs: List[i64] = [1, 2]

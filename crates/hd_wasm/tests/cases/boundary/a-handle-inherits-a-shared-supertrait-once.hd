@@ -15,7 +15,7 @@ pub trait Handle < Stream & Closer:
     fn read(&mut self) -> i32
 
 pub trait Vault:
-    fn open(self) -> *mut dyn Handle
+    fn open(&self) -> *mut dyn Handle
 
 pub fn main() -> void $ Vault:
     let h: &mut dyn Handle = $.use(Vault).open()

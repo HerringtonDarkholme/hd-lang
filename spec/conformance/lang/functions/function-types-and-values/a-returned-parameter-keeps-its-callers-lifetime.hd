@@ -22,24 +22,24 @@ fn call_it(f: fn(string) -> string, value: string) -> string:
     f(value)
 
 trait Echo:
-    fn echo(self, value: string) -> string
-    fn echo_reference(self, value: &i32) -> &i32
-    fn echo_pair(self, value: (&i32, string)) -> (&i32, string)
+    fn echo(&self, value: string) -> string
+    fn echo_reference['a](&self, value: &'a i32) -> &'a i32
+    fn echo_pair['a](&self, value: (&'a i32, string)) -> (&'a i32, string)
 
 struct Speaker:
     label: string
 
 impl Echo for Speaker:
     @inline(.Never)
-    fn echo(self, value: string) -> string:
+    fn echo(&self, value: string) -> string:
         value
 
     @inline(.Never)
-    fn echo_reference(self, value: &i32) -> &i32:
+    fn echo_reference['a](&self, value: &'a i32) -> &'a i32:
         value
 
     @inline(.Never)
-    fn echo_pair(self, value: (&i32, string)) -> (&i32, string):
+    fn echo_pair['a](&self, value: (&'a i32, string)) -> (&'a i32, string):
         value
 
 @inline(.Never)

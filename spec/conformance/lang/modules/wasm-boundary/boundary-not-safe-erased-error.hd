@@ -4,7 +4,7 @@
 use std.error.Error
 
 pub trait Vault:
-    fn keep(self) -> *dyn Error # diagnostic: boundary-not-safe
+    fn keep(&self) -> *dyn Error # diagnostic: boundary-not-safe
 
 pub fn main() -> void $ Vault:
     _ := $.use(Vault).keep()

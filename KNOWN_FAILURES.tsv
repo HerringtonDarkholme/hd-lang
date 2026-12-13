@@ -8,11 +8,7 @@ lang/functions/parameters/a-wide-argument-moved-on-in-a-closure-is-released-once
 lang/functions/parameters/call-rest-inference.hd	#3116	node@optimized+checked	runtime-exit in optimized checked builds only
 lang/functions/parameters/tuple-vararg-spread-tail.hd	#3116	node@optimized+checked	runtime-exit in optimized checked builds only
 lang/grammar/generic-parameters-and-bounds/generic-parameter-forms.hd	#3115		cannot-infer-type: a map literal argument of a generic Map parameter
-lang/references/dependent-results/a-pointer-loan-keeps-its-independent-owner-owned-copy.hd	#3108		conflicting-access: a copied counted pointer keeps the list borrowed
 lang/references/reading-through-a-reference/reference-copy-out.hd	#3110		not-writable: a write through a *mut element needs &mut of the list
-lang/traits/dynamic-trait-values/trait-value-binding-identity.hd	#3116	node@checked	runtime-exit in checked builds only
-lang/traits/dynamic-trait-values/trait-value-satisfies-instantiated-bound.hd	#3116	node@checked	runtime-exit in checked builds only
-lang/traits/dynamic-trait-values/trait-values-that-bind-differently-get-their-own-vtables.hd	#3116	node@checked	runtime-exit in checked builds only
 lang/traits/runtime-type-identity/runtime-type-names-the-recorded-type.hd	#3111		stdout: runtime_type names List with its module
 lang/traits/runtime-type-identity/typeid-counted-reference-name.hd	#3111		runtime-exit: TypeId names List with its module
 lang/traits/runtime-type-identity/typeid-of-equality.hd	#3111		runtime-exit: TypeId names List with its module
@@ -22,17 +18,8 @@ lang/traits/trait-implementations/implementation-targets/tuple-template-bounds-a
 lang/types/map-key-types/float-map-key.hd	#3092		#3059 migration: unsatisfied-trait-bound
 lang/types/map-key-types/invalid-map-key.hd	#3092		#3059 migration: unsatisfied-trait-bound
 lang/types/map-key-types/map-empty-literal-float-key.hd	#3092		#3059 migration: cannot-infer-type
-std/cli/parsing/cli-error-exit.hd	#3116	node@checked	runtime-exit in checked builds only
-std/cli/parsing/cli-parse-args.hd	#3116	node@checked	runtime-exit in checked builds only
-std/cli/typed-records/cli-derived-records.hd	#3116	node@checked	runtime-exit in checked builds only
-std/cli/typed-records/cli-derived-subcommands.hd	#3112		runtime-exit: memory access out of bounds in Cli.parse_args
 std/contract/require/a-condition-reading-a-mut-parameter-lets-the-body-write-through-it.hd	#3116	node@checked	runtime-exit in checked builds only
 std/error/root-cause-and-find/error-root-cause.hd	#3116	node@optimized+checked	runtime-exit in optimized checked builds only
-std/host/environment/host-shared-error.hd	#3116	node@checked	runtime-exit in checked builds only
-std/host/map-sys/map-sys.hd	#3116	node@checked	runtime-exit in checked builds only
-std/host/system-reads/instance-locations.hd	#3116	node@checked	runtime-exit in checked builds only
-std/host/user-directories/directory-root-dialects.hd	#3116	node@checked	runtime-exit in checked builds only
-std/path/path-operations/absolute-paths.hd	#3116	node@checked	runtime-exit in checked builds only
 std/validate/coverage/validate-collect-record-and-default-entry-point.hd	#3113	node@dev	runtime-exit: List.validated() returns Ok in dev
 std/validate/coverage/validate-collect-record-and-default-entry-point.hd	#3113	wasmtime@dev	runtime-exit: List.validated() returns Ok in dev
 std/http/requests-and-responses/http-reviewed-examples.hd	#3114		internal-error: Own invariant 23 in fetch_with_retry
@@ -41,22 +28,12 @@ std/remote/homes/a-lease-ends-ten-minutes-after-the-last-call.hd	#3116	node@chec
 std/remote/homes/each-returned-object-draws-a-full-width-token.hd	#3116	node@checked	runtime-exit in checked builds only
 std/remote/http/a-handler-has-the-request-home-response-signature.hd	#3116	node@checked	runtime-exit in checked builds only
 std/http/streamed-bodies/serve-streams.hd	#3116	node@checked	runtime-exit in checked builds only
-std/json/parsing/json-parse-and-from-json-agree-with-a-reference-parser-and-reader.hd	#3076		List.reversed still requires Copy elements; Json is !Copy (#3059 std element-bound follow-up)
 cli/dbg-structural-printer	#3098		#3059 migration: CLI case fails after the switch
-cli/host-c-value-table	#3080		#3059 migration: CLI case fails after the switch
-cli/panic-location-of-a-runtime-check	#3080		#3059 migration: CLI case fails after the switch
-cli/process-pending	#3080		conflicting-access: join! of a &mut and a & of one value is rejected correctly; migrate the case
-cli/process-stdio	#3080		conflicting-access: join! of a &mut and a & of one value is rejected correctly; migrate the case
-cli/property-generator-trap	#3080		#3059 migration: CLI case fails after the switch
 cli/repl-host	#3098		List value display: dbg_layout copies a non-copyable List
 cli/repl-value	#3098		List value display: dbg_layout copies a non-copyable List
-cli/unknown-name-suggestions	#3080		#3059 migration: CLI case fails after the switch
-std/host/map-providers/map-args-env.hd	#3081		#3059 migration: use-of-moved-value
 lang/modules/prelude/dbg-without-requirement.hd	#3098		internal-error: dbg_layout copies a List
 lang/expressions/expression-categories/a-compound-element-store-whose-right-side-reads-the-same-list.hd	#3109		conflicting-access: compound element store reads the same list
-lang/references/reading-through-a-reference/a-reference-layout-keeps-copy-and-store-counts-balanced.hd	#3116	node@checked	runtime-exit in checked builds only
 std/regex/searching/regex-matches-groups-replacements-and-splits-agree-with-a-reference-engine.hd	#3116	node@checked	runtime-exit in checked builds only
-lang/references/dependent-results/a-copied-box-keeps-a-dependent-reference-independent-of-its-list.hd	#3108		conflicting-access: a copied counted pointer keeps the list borrowed
 lang/expressions/postfix-expressions/indexing/map-index-a-literal-key-is-no-string.hd	#3121		no-diagnostic: borrowed numeric literal accepted for a string Map key
 lang/functions/declarations/impl-trait-nested-no-lift-list.hd	#3084		no-diagnostic: nested impl-trait List is lifted
 lang/traits/trait-implementations/implementation-ownership/builtin-home-bool.hd	#3101		nonlocal-impl: builtin home diagnostic belongs to core
@@ -78,12 +55,9 @@ lang/traits/trait-implementations/implementation-ownership/builtin-home-u64.hd	#
 lang/traits/trait-implementations/implementation-ownership/builtin-home-u8.hd	#3101		nonlocal-impl: builtin home diagnostic belongs to core
 lang/traits/trait-implementations/implementation-ownership/builtin-home-usize.hd	#3101		nonlocal-impl: builtin home diagnostic belongs to core
 lang/types/map-key-types/user-map-key-bound.hd	#3092		extra map key bound diagnostic after rejection
-std/host/plain-reads/host-args-env.hd	#3116	node@optimized+checked	runtime-exit in optimized checked conformance; default and optimized pass
-std/host/user-directories/user-directory-policy.hd	#3116	node@optimized+checked	runtime-exit in optimized checked conformance; default and optimized pass
 lang/traits/trait-implementations/implementation-targets/tuple-template-bounds-a-function-member-is-no-map-key.hd	#3092		extra FromMapLiteral diagnostic after an invalid key bound
 lang/traits/trait-implementations/implementation-targets/tuple-template-bounds-a-nested-tuple-with-a-float-member-is-no-map-key.hd	#3092		extra FromMapLiteral diagnostic after an invalid key bound
 lang/traits/trait-implementations/implementation-targets/tuple-template-bounds-an-unhashable-data-member-is-no-map-key.hd	#3092		extra FromMapLiteral diagnostic after an invalid key bound
 lang/types/map-key-types/nominal-map-key.hd	#3092		extra FromMapLiteral diagnostic after an invalid key bound
 lang/types/map-key-types/tuple-map-key.hd	#3092		extra FromMapLiteral diagnostic after an invalid key bound
 lang/types/map-key-types/map-key-types.hd	#3122		valid generic Map argument value literal defaults to usize instead of known i32
-lang/references/dependent-results/a-counted-copy-in-a-borrowing-loop-keeps-its-own-loan.hd	#3108		false conflicting-access: counted pointer copied out of the ended loop retains the list loan

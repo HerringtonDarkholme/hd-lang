@@ -5,8 +5,8 @@
 # expect-stdout: * api
 # expect-stdout: 1
 trait Describe:
-    fn describe(self) -> string
-    fn headline(self) -> string:
+    fn describe(&self) -> string
+    fn headline(&self) -> string:
         "* " + self.describe()
 
 trait Counter:
@@ -23,7 +23,7 @@ struct Logger:
     hits: i32
 
 impl Describe for Logger:
-    fn describe(self) -> string:
+    fn describe(&self) -> string:
         self.name
 
 impl Counter for Logger:
@@ -41,7 +41,7 @@ struct Service:
     port: i32
 
 impl Describe for Service by Logger:
-    fn describe(self) -> string:
+    fn describe(&self) -> string:
         "service"
 
 impl Counter for Service by Logger

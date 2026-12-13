@@ -9,8 +9,8 @@ The program on the right totals a cart with helpers from another file.
 ## Files are modules
 
 ```hd example
-pub fn total(lines: List[Line]) -> i32:
-    subtotal := lines.into_iter().map(fn(line: Line) -> i32: line.cents).sum()
+pub fn total(lines: &List[Line]) -> i32:
+    subtotal := lines.iter().map(fn(line: &Line) -> i32: line.cents).sum()
     subtotal + fee(subtotal)
 ```
 
@@ -44,7 +44,7 @@ prints `total: 4149 cents`.
 use pkg.pricing.{Line, total}
 
 cart := [Line { item: "lamp", cents: 3200 }, Line { item: "bulb", cents: 450 }]
-println("total: ${total(cart)} cents")
+println("total: ${total(&cart)} cents")
 ```
 
 ```hd src/pricing.hd
@@ -52,8 +52,8 @@ pub struct Line:
     pub item: string
     pub cents: i32
 
-pub fn total(lines: List[Line]) -> i32:
-    subtotal := lines.into_iter().map(fn(line: Line) -> i32: line.cents).sum()
+pub fn total(lines: &List[Line]) -> i32:
+    subtotal := lines.iter().map(fn(line: &Line) -> i32: line.cents).sum()
     subtotal + fee(subtotal)
 
 fn fee(subtotal: i32) -> i32:

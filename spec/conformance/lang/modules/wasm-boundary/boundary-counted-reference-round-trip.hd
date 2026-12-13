@@ -14,7 +14,7 @@ pub struct Pair:
     pub chain: List[*Expr]
 
 pub trait Vault:
-    fn keep(self, pair: Pair) -> Pair
+    fn keep(&self, pair: Pair) -> Pair
 
 fn eval(e: *Expr) -> i32:
     match *e:

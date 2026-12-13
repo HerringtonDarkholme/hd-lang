@@ -6,7 +6,7 @@
 # expect-stdout: hi
 trait Supplier < Copy:
     type Item
-    fn get(self) -> Self::Item
+    fn get(&self) -> Self::Item
     fn twice(self) -> List[Self::Item]:
         [self.get(), self.get()]
 
@@ -15,7 +15,7 @@ struct Box[T]:
 
 impl[T < Copy] Supplier for Box[T]:
     type Item = T
-    fn get(self) -> T:
+    fn get(&self) -> T:
         self.value
 
 struct Shelf[T]:

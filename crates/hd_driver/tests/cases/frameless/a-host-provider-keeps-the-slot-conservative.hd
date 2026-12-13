@@ -8,10 +8,10 @@ struct ReadyClock:
     pass
 
 impl Clock for ReadyClock:
-    fn now(self) -> Timestamp:
+    fn now(&self) -> Timestamp:
         Timestamp::from_unix_milliseconds(0)
 
-    fn monotonic(self) -> Instant:
+    fn monotonic(&self) -> Instant:
         Instant::from_milliseconds(0)
 
     fn sleep!(&mut self, duration: Duration) -> void:

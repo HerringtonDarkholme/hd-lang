@@ -1,0 +1,53 @@
+# @dump: stdout
+# @build: dev | checked | release | release checked | wasmtime release
+# A by-value `self` method with a default body, called at a trait value
+# reference, runs its default at the reference, not the object's own
+# instance through the table (`trait.dyn.bound.reference`): the object
+# behind the reference is never moved out and dropped, so its caller
+# drops it once. A user default and `Iterator.count`, by a qualified
+# call and under a bound.
+trait Steps:
+    fn step(&mut self) -> bool
+
+    fn count(self) -> usize:
+        let mut cursor = self
+        let found: usize = 0
+        while cursor.step():
+            found = found + 1
+        found
+
+struct Down:
+    left: usize
+    items: List[string]
+
+impl Steps for Down:
+    fn step(&mut self) -> bool:
+        if self.left == 0:
+            return false
+        self.left -= 1
+        true
+
+fn counted(items: &mut dyn Steps) -> usize:
+    Steps::count(items)
+
+fn kept() -> usize:
+    let mut down = Down { left: 3, items: ["d${1}"] }
+    counted(&mut down) + down.items.len()
+
+fn listed() -> usize:
+    let mut values = [1i32, 2, 3].into_iter()
+    let items: &mut dyn Iterator[i32] = &mut values
+    Iterator::[i32]::count(items)
+
+fn bounded() -> usize:
+    let mut values = ["a${1}", "b${2}"].into_iter()
+    let items: &mut dyn Iterator[string] = &mut values
+    tally_text(items)
+
+fn tally_text[I < Iterator[string]](items: I) -> usize:
+    items.count()
+
+pub fn main() -> void $ Console:
+    println(kept())
+    println(listed())
+    println(bounded())

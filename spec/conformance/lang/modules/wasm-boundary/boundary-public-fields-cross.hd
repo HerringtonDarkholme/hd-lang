@@ -12,7 +12,7 @@ pub struct Token:
     pub scope: Scope
 
 pub trait Vault:
-    fn keep(self, token: Token) -> Token
+    fn keep(&self, token: Token) -> Token
 
 pub fn main() -> void $ Vault:
     kept := $.use(Vault).keep(Token { owner: "ada", scope: Scope.Write(["/orders"]) })

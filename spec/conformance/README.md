@@ -423,11 +423,11 @@ behind a trait value reference
 
   ```text
   trait Files:
-      fn open!(self) -> mut FileHandle
+      fn open!(&self) -> *mut dyn FileHandle
 
   trait FileHandle:
-      fn read!(mut self) -> Result[string, E]
-      fn close(mut self) -> Result[void, E]
+      fn read!(&mut self) -> Result[string, E]
+      fn close(&mut self) -> Result[void, E]
   ```
 
   - `open!` completes on its first poll with a fresh open handle.
@@ -437,7 +437,7 @@ behind a trait value reference
   - After a successful close, every operation on that handle, including a
     second `close`, returns `.Err(E.Closed)` and must not trap.
 - `pending-gate` implements the fixture's
-  `trait Gate: fn wait!(self) -> void`. Every poll of `wait!` stays pending.
+  `trait Gate: fn wait!(&self) -> void`. Every poll of `wait!` stays pending.
 - `tick` implements the prelude `Console`, as `console` does, and the
   fixture's `pub trait Tick: fn tick!(&mut self, note: string) -> void`.
   Each `tick!` call completes on its first poll and ignores `note`.

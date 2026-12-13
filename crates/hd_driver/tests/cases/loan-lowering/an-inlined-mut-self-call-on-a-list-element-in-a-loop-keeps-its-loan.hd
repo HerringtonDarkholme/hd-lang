@@ -1,6 +1,5 @@
 # @dump: stdout
 # @build: dev | checked | release | wasmtime dev | wasmtime release
-# expected: runs without a borrow-conflict panic, as before the List switch (#3100).
 # An inlined `&mut self` method on a list element's `*mut T`, in a loop,
 # reaches the element's object through the element's own loan
 # (`ref.excl.alias.conflict`): flat and nested lists, a field of `self`,

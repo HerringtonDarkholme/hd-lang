@@ -11,13 +11,13 @@ selected.
 
 ```hd
 trait Greet:
-    fn greet(self) -> string
+    fn greet(&self) -> string
 
 struct User:
     name: string
 
 impl Greet for User:
-    fn greet(self) -> string:
+    fn greet(&self) -> string:
         "hi, ${self.name}"
 ```
 
@@ -27,16 +27,16 @@ A trait declares required methods:
 
 ```text
 trait Describe:
-    fn describe(self) -> string
+    fn describe(&self) -> string
 ```
 
 A method with a body is a default implementation:
 
 ```text
 trait Named:
-    fn name(self) -> string
+    fn name(&self) -> string
 
-    fn label(self) -> string:
+    fn label(&self) -> string:
         "name: " + self.name()
 ```
 
@@ -52,8 +52,8 @@ trait Named:
 
 ```text
 trait Named:
-    fn name(self) -> string
-    fn name(self) -> string  # error: duplicate-trait-member
+    fn name(&self) -> string
+    fn name(&self) -> string  # error: duplicate-trait-member
 ```
 
 ### Default Method Bodies
@@ -66,15 +66,15 @@ trait Named:
 
 ```text
 trait Greeter:
-    fn name(self) -> string
+    fn name(&self) -> string
 
-    fn greet(self) -> string:
+    fn greet(&self) -> string:
         "hi " + self.name()
 
-    fn shout(self) -> string:
+    fn shout(&self) -> string:
         self.loud_name()  # error: unknown-method
 
-    fn tag(self) -> string:
+    fn tag(&self) -> string:
         self.email  # error: unknown-method
 ```
 
@@ -97,7 +97,7 @@ trait Add[T]:
 
 ```text
 trait Source[+T]:  # error: invalid-variance
-    fn source(self) -> T
+    fn source(&self) -> T
 ```
 
 See also: [Variance](04-type-system.md#variance),
@@ -125,7 +125,7 @@ A trait may require another trait using a supertrait bound:
 
 ```text
 trait Formattable < Display:
-    fn format(self) -> string
+    fn format(&self) -> string
 ```
 
 1. r[trait.super.bound] A trait may require another trait using a supertrait bound.
@@ -140,12 +140,12 @@ trait Formattable < Display:
 trait Parent
 
 trait Child < Parent:
-    fn value(self) -> i32
+    fn value(&self) -> i32
 
 struct Item: pass
 
 impl Child for Item:  # error: missing-supertrait-implementation
-    fn value(self) -> i32: 42
+    fn value(&self) -> i32: 42
 
 struct Box[T]:
     value: T
@@ -153,7 +153,7 @@ struct Box[T]:
 impl[T < Eq] Parent for Box[T]
 
 impl[T] Child for Box[T]:  # error: missing-supertrait-implementation
-    fn value(self) -> i32: 0
+    fn value(&self) -> i32: 0
 
 trait Loop < Loop:  # error: supertrait-cycle
     fn step(self) -> void
@@ -173,10 +173,10 @@ trait Twice < Parent & Parent  # error: duplicate-supertrait
 
 ```text
 trait Greeter:
-    fn greet(self) -> string
+    fn greet(&self) -> string
 
 trait Loud < Greeter:
-    fn greet(self) -> string  # error: duplicate-trait-member
+    fn greet(&self) -> string  # error: duplicate-trait-member
 ```
 
 ### Associated Types
@@ -234,7 +234,7 @@ fn open[T < Loop](value: T, out: T::Out) -> void:  # error: trait-resolution-dep
 ```text
 trait Bag[T]:
     type Cursor < Iterator[T]
-    fn cursor(self) -> Self::Cursor
+    fn cursor(&self) -> Self::Cursor
 
 fn total[B < Bag[i32]](bag: B) -> i32:
     bag.cursor().sum::[i32]()
@@ -244,7 +244,7 @@ struct Words:
 
 impl Bag[i32] for Words:  # error: unsatisfied-trait-bound
     type Cursor = string
-    fn cursor(self) -> string:
+    fn cursor(&self) -> string:
         self.text
 ```
 
@@ -713,15 +713,15 @@ impl Display for User:
 
 ```text
 trait Named:
-    fn name(self) -> string
+    fn name(&self) -> string
 
 struct User: pass
 impl Named for User  # error: missing-trait-method
 
 struct Admin: pass
 impl Named for Admin:
-    fn name(self) -> string: "admin"
-    fn shout(self) -> string: "ADMIN"  # error: extra-trait-member
+    fn name(&self) -> string: "admin"
+    fn shout(&self) -> string: "ADMIN"  # error: extra-trait-member
 ```
 
 #### Opaque Method Results
@@ -753,15 +753,15 @@ A trait method may hide its result behind an `impl Trait` bound.
 
 ```text
 trait Show:
-    fn show(self) -> string
+    fn show(&self) -> string
 
 trait Describe:
-    fn describe[T](self, value: T) -> string
+    fn describe[T](&self, value: T) -> string
 
 struct Describer: pass
 
 impl Describe for Describer:
-    fn describe[T < Show](self, value: T) -> string: value.show()  # error: trait-method-signature
+    fn describe[T < Show](&self, value: T) -> string: value.show()  # error: trait-method-signature
 
 struct User:
     name: string
@@ -807,18 +807,18 @@ See also: [Lifetime Variables](13-values-and-references.md#lifetime-variables),
 
 ```text
 trait Check:
-    fn limit(self, max: usize = 64) -> usize: max
+    fn limit(&self, max: usize = 64) -> usize: max
 
 struct Item: pass
 impl Check for Item
 
 struct Strict: pass
 impl Check for Strict:
-    fn limit(self, max: usize) -> usize: max / 2    # Strict {}.limit() is 32
+    fn limit(&self, max: usize) -> usize: max / 2    # Strict {}.limit() is 32
 
 struct Loose: pass
 impl Check for Loose:
-    fn limit(self, max: usize = 128) -> usize: max  # error: trait-method-signature
+    fn limit(&self, max: usize = 128) -> usize: max  # error: trait-method-signature
 ```
 
 > **Why.** As in Rust, the signature belongs to the trait. A caller through
@@ -839,11 +839,11 @@ impl Check for Loose:
 ```hd
 fn demo() -> string:
     trait Shout:
-        fn shout(self) -> string
+        fn shout(&self) -> string
     struct Whisper:
         text: string
     impl Shout for Whisper:
-        fn shout(self) -> string: self.text
+        fn shout(&self) -> string: self.text
     Whisper { text: "hi" }.shout()
 ```
 
@@ -928,7 +928,7 @@ constructor.
 
 ```text
 trait Describe:
-    fn describe(self) -> string
+    fn describe(&self) -> string
 
 trait Marker
 
@@ -936,7 +936,7 @@ struct Counter:
     value: i32
 
 impl[T] Describe for T:  # error: bare-parameter-impl-target
-    fn describe(self) -> string:
+    fn describe(&self) -> string:
         "value"
 
 impl Marker for &dyn Display      # error: trait-value-impl-target
@@ -948,10 +948,10 @@ A function type is a target like any other:
 use std.ops.{Fn, Tuple}
 
 trait Describe:
-    fn describe(self) -> string
+    fn describe(&self) -> string
 
 impl[Args < Tuple, O, $R] Describe for Fn[Args, O, $ R]:
-    fn describe(self) -> string:
+    fn describe(&self) -> string:
         "function"
 ```
 
@@ -983,14 +983,14 @@ fn uses() -> string:
     apply("x") + apply(fn(c): c.whole)  # valid: `c` is a `&Caps`
 
 trait Size:
-    fn size(self) -> i64
+    fn size(&self) -> i64
 
 impl[N < Num] Size for N:
-    fn size(self) -> i64:
+    fn size(&self) -> i64:
         1
 
 impl[N < Integer] Size for N:  # error: overlapping-impl
-    fn size(self) -> i64:
+    fn size(&self) -> i64:
         2
 ```
 
@@ -1091,7 +1091,7 @@ impl i32:  # error: orphan-impl
         self * 2
 
 impl (i32, i32):  # error: invalid-impl-target
-    fn sum(self) -> i32:
+    fn sum(&self) -> i32:
         self._0 + self._1
 
 struct User:
@@ -1100,7 +1100,7 @@ struct User:
 type Person = User
 
 impl Person:  # error: invalid-impl-target
-    fn label(self) -> string:
+    fn label(&self) -> string:
         self.name
 ```
 
@@ -1129,13 +1129,13 @@ impl Person:  # error: invalid-impl-target
 
 ```hd
 trait Greet:
-    fn greet(self) -> string
+    fn greet(&self) -> string
 
 struct User:
     name: string
 
 impl Greet for User:   # same module as User: fine
-    fn greet(self) -> string: "hi"
+    fn greet(&self) -> string: "hi"
 ```
 
 > **Why.** A reader of the type's or the trait's module sees every
@@ -1148,7 +1148,7 @@ The module that declares a trait may give its `dyn` type inherent methods:
 
 ```text
 trait Shape:
-    fn area(self) -> f64
+    fn area(&self) -> f64
 
 impl dyn Shape:
     fn double(self) -> f64:
@@ -1158,7 +1158,7 @@ struct Square:
     side: f64
 
 impl Shape for Square:
-    fn area(self) -> f64: self.side * self.side
+    fn area(&self) -> f64: self.side * self.side
 
 fn report(shape: &dyn Shape, square: Square) -> f64:
     shape.double() + square.double()  # error: unknown-method
@@ -1234,48 +1234,48 @@ impl Marker for Box[Plain]  # error: overlapping-impl
 
 ```text
 trait Holder[T]:
-    fn get(self) -> T
+    fn get(&self) -> T
 
 trait Summary:
-    fn summary(self) -> string
+    fn summary(&self) -> string
 
 struct Feed[I]:
     items: I
 
 impl[T < Display, I < Holder[T]] Summary for Feed[I]:  # error: unconstrained-impl-parameter
-    fn summary(self) -> string:
+    fn summary(&self) -> string:
         "items"
 ```
 
 ```text
 trait Store:
     type Item
-    fn first(self) -> Self::Item
+    fn first(&self) -> Self::Item
 
 trait Summary:
-    fn summary(self) -> string
+    fn summary(&self) -> string
 
 struct Feed[I]:
     items: I
 
 impl[T < Display, I < Store[Item = T]] Summary for Feed[I]:  # valid: the binding fixes T
-    fn summary(self) -> string:
+    fn summary(&self) -> string:
         "first: ${self.items.first()}"
 ```
 
 ```text
 trait Store:
     type Item
-    fn first(self) -> Self::Item
+    fn first(&self) -> Self::Item
 
 trait Summary:
-    fn summary(self) -> string
+    fn summary(&self) -> string
 
 struct Feed[I]:
     items: I
 
 impl[I < Store] Summary for Feed[I::Item]:  # error: unconstrained-impl-parameter
-    fn summary(self) -> string:
+    fn summary(&self) -> string:
         "items"
 ```
 
@@ -1374,17 +1374,17 @@ impl Counter:
 struct User: pass
 
 impl User:
-    fn name(self) -> string: "first"
-    fn name(self) -> string: "second"  # error: duplicate-inherent-member
+    fn name(&self) -> string: "first"
+    fn name(&self) -> string: "second"  # error: duplicate-inherent-member
 
 struct Box[T]:
     value: T
 
 impl[T] Box[T]:
-    fn show(self) -> string: "box"
+    fn show(&self) -> string: "box"
 
 impl Box[i32]:
-    fn show(self) -> string: "int box"  # error: duplicate-inherent-member
+    fn show(&self) -> string: "int box"  # error: duplicate-inherent-member
 ```
 
 See also: [Member Resolution](03-names-and-scopes.md#member-resolution).
@@ -1427,15 +1427,15 @@ fn demo(c: Counter) -> i32:
 
 ```text
 trait Left:
-    fn choose(self) -> i32
+    fn choose(&self) -> i32
 trait Right:
-    fn choose(self) -> i32
+    fn choose(&self) -> i32
 struct Holder[T]:
     item: T
 impl Left for Holder[i32]:
-    fn choose(self) -> i32: +1
+    fn choose(&self) -> i32: +1
 impl Right for Holder[string]:
-    fn choose(self) -> i32: +2
+    fn choose(&self) -> i32: +2
 fn unknown[T]() -> Holder[T]: panic("unused")
 fn demo() -> void:
     value := unknown()
@@ -1448,10 +1448,10 @@ fn demo() -> void:
 
 ```text
 trait Code:
-    fn receiver_code(self) -> i32
+    fn receiver_code(&self) -> i32
 struct Value: pass
 impl Code for Value:
-    fn receiver_code(self) -> i32: +1
+    fn receiver_code(&self) -> i32: +1
 fn unknown[T]() -> T: panic("unused")
 fn demo() -> void:
     value := unknown()
@@ -1495,16 +1495,16 @@ fn same(a: Point, b: Point) -> bool:
 
 ```hd
 trait Show:
-    fn show(self) -> string
+    fn show(&self) -> string
 
 struct Wrapper:
     value: i32
 
 impl Wrapper:
-    fn show(self) -> string: "inherent"
+    fn show(&self) -> string: "inherent"
 
 impl Show for Wrapper:
-    fn show(self) -> string: "trait"
+    fn show(&self) -> string: "trait"
 
 fn demo(w: Wrapper) -> string:
     w.show()   # the inherent method wins
@@ -1522,15 +1522,15 @@ fn demo(w: Wrapper) -> string:
 
 ```text
 trait Left:
-    fn label(self) -> i32
+    fn label(&self) -> i32
 trait Right:
-    fn label(self) -> i32
+    fn label(&self) -> i32
 struct User:
     value: i32
 impl Left for User:
-    fn label(self) -> i32: self.value
+    fn label(&self) -> i32: self.value
 impl Right for User:
-    fn label(self) -> i32: self.value
+    fn label(&self) -> i32: self.value
 fn main() -> i32: User { value: 42 }.label()  # error: ambiguous-method
 ```
 
@@ -1562,17 +1562,17 @@ each supply the method, as with `impl Add[i32] for Money` and
 
 ```text
 trait Pick[T]:
-    fn pick(self) -> T
+    fn pick(&self) -> T
 
 struct Money:
     cents: i32
 
 impl Pick[i32] for Money:
-    fn pick(self) -> i32:
+    fn pick(&self) -> i32:
         self.cents
 
 impl Pick[string] for Money:
-    fn pick(self) -> string:
+    fn pick(&self) -> string:
         "money"
 
 fn invalid(price: Money) -> void:
@@ -1599,22 +1599,22 @@ sum := Add::[Money]::add(left, right)
 
 ```text
 trait Parent:
-    fn id(self) -> i32
+    fn id(&self) -> i32
 
 trait Child < Parent:
-    fn label(self) -> string
+    fn label(&self) -> string
 
 struct Item: pass
 
 impl Parent for Item:
-    fn id(self) -> i32: 1
+    fn id(&self) -> i32: 1
 
 impl Child for Item:
-    fn label(self) -> string: "item"
+    fn label(&self) -> string: "item"
 
 fn show(item: Item) -> i32:
-    first := Parent::id(item)  # valid: Parent declares id
-    Child::id(item)            # error: unknown-method
+    first := Parent::id(&item)  # valid: Parent declares id
+    Child::id(&item)           # error: unknown-method
 ```
 
 > **Note.** A dot call still reaches a supertrait's member, as in
@@ -1763,10 +1763,10 @@ each, as in `impl[K < Eq & Hash, V] Iterable[(K, V)] for Map[K, V]`.
 
 ```text
 trait Catalog:
-    fn catalog_name(self) -> string
+    fn catalog_name(&self) -> string
 
 impl[K, V] Catalog for Map[K, V]:  # error: unsatisfied-trait-bound
-    fn catalog_name(self) -> string:
+    fn catalog_name(&self) -> string:
         "inventory"
 
 fn stock_report[K, V](stock: Map[K, V], title: string) -> string:  # error: unsatisfied-trait-bound
@@ -1797,31 +1797,31 @@ the bound:
 
 ```hd
 trait Rank:
-    fn rank(self) -> i32
+    fn rank(&self) -> i32
 
 trait Pile[T]:
-    fn top(self) -> T
+    fn top(&self) -> T
 
-    fn top_rank(self) -> i32 where T < Rank:
+    fn top_rank(&self) -> i32 where T < Rank:
         self.top().rank()
 
 struct Card:
     value: i32
 
 impl Rank for Card:
-    fn rank(self) -> i32: self.value
+    fn rank(&self) -> i32: self.value
 
 struct Cards:
     first: Card
 
 impl Pile[Card] for Cards:
-    fn top(self) -> Card: self.first
+    fn top(&self) -> Card: self.first
 
 struct Words:
     first: string
 
 impl Pile[string] for Words:
-    fn top(self) -> string: self.first
+    fn top(&self) -> string: self.first
 
 fn ranks(cards: Cards, words: Words) -> i32:
     _ := words.top()
@@ -1844,19 +1844,19 @@ fn word_rank(words: Words) -> i32:
     words.top_rank()  # error: unsatisfied-trait-bound
 
 trait Show:
-    fn show(self) -> string
+    fn show(&self) -> string
 
 struct Deck[T]:
     first: T
 
 impl[T] Pile[T] for Deck[T]:
-    fn top(self) -> T: self.first
+    fn top(&self) -> T: self.first
 
-    fn top_rank(self) -> i32 where T < Rank & Show:  # error: trait-method-signature
+    fn top_rank(&self) -> i32 where T < Rank & Show:  # error: trait-method-signature
         self.first.rank()
 
 impl[T] Deck[T]:
-    fn pick[U](self, other: U) -> T where U < Rank:  # error: syntax-error
+    fn pick[U](&self, other: U) -> T where U < Rank:  # error: syntax-error
         self.first
 ```
 
@@ -1909,10 +1909,10 @@ A binding may name an associated type that a supertrait declares:
 ```text
 trait Supplier:
     type Item
-    fn get(self) -> Self::Item
+    fn get(&self) -> Self::Item
 
 trait NamedSupplier < Supplier:
-    fn name(self) -> string
+    fn name(&self) -> string
 
 fn first[T, I < NamedSupplier[Item = T]](source: I) -> T:
     source.get()
@@ -1929,7 +1929,7 @@ fn first[T, I < NamedSupplier[Item = T]](source: I) -> T:
 ```text
 trait Supplier:
     type Item
-    fn get(self) -> Self::Item
+    fn get(&self) -> Self::Item
 
 fn first[T, I < Supplier[Element = T]](source: I) -> T:  # error: unknown-associated-type
     source.get()
@@ -1963,7 +1963,7 @@ fn third[T, R < Record[Item = T]](record: R) -> T:  # error: ambiguous-associate
 ```hd
 trait Source:
     type Item
-    fn get(self) -> Self::Item
+    fn get(&self) -> Self::Item
 
 fn demo[S < Source[Item = i32]](s: S) -> i32:
     s.get()
@@ -1972,7 +1972,7 @@ trait Walk:
     type Out
     type Next < Walk[Out = i32]
     fn step(self) -> Self::Next
-    fn out(self) -> Self::Out
+    fn out(&self) -> Self::Out
 
 fn deep[I < Walk](walker: I) -> i32:
     walker.step().out()
@@ -2004,13 +2004,13 @@ fn double[T < Summable & Copy](value: T) -> T:
 ```text
 trait Source:
     type Item
-    fn get(self) -> Self::Item
+    fn get(&self) -> Self::Item
 
 trait Counts < Source[Item = i32]:
-    fn count(self) -> i32
+    fn count(&self) -> i32
 
 trait Sums < Source[Item = i32]:
-    fn sum(self) -> i32
+    fn sum(&self) -> i32
 
 trait Stats < Counts & Sums  # valid: both paths bind Item = i32
 
@@ -2064,7 +2064,7 @@ fn print_display(value: &dyn Display) -> void $ Console:
 
 ```text
 trait Greet:
-    fn greet(self) -> string
+    fn greet(&self) -> string
 
 fn demo(g: Greet) -> string:  # error: trait-used-as-type
     g.greet()
@@ -2087,7 +2087,7 @@ Each kind of member is available or unavailable on a `dyn` value:
 | r[trait.dyn.member.opaque-result] Opaque results | a method whose return annotation contains `impl Trait` | unavailable |
 | r[trait.dyn.assoc-type.reference-values] Associated types | a method whose signature names an associated type | available; the `dyn` type binds every associated type, as `&dyn Supplier[Item = i32]` does |
 | r[trait.dyn.member.type-param] Method type parameters | a method-level type parameter, whatever its bounds, as in `T < Display` or `T < Error` | unavailable |
-| r[trait.dyn.member.where] Method bounds on enclosing parameters | a method with a `where` clause on the trait's parameters, as in `fn top_rank(self) -> i32 where T < Rank` | unavailable |
+| r[trait.dyn.member.where] Method bounds on enclosing parameters | a method with a `where` clause on the trait's parameters, as in `fn top_rank(&self) -> i32 where T < Rank` | unavailable |
 | r[trait.dyn.member.row-parameter] Row parameters | a method-level row parameter | unavailable |
 | r[trait.dyn.suspending] Suspending methods | a suspending method, such as `fn fetch!(&self) -> string` | available |
 
@@ -2123,7 +2123,7 @@ works:
 
 ```text
 trait Versioned:
-    fn version(self) -> i32
+    fn version(&self) -> i32
     fn newer_than(self, other: Self) -> bool
 
 fn audit(record: &dyn Versioned) -> bool:
@@ -2154,14 +2154,14 @@ A trait value type binds the trait's associated types as a bound does:
 ```text
 trait Supplier:
     type Item
-    fn get(self) -> Self::Item
+    fn get(&self) -> Self::Item
 
 struct Constant:
     value: i32
 
 impl Supplier for Constant:
     type Item = i32
-    fn get(self) -> i32: self.value
+    fn get(&self) -> i32: self.value
 
 fn read(source: &dyn Supplier[Item = i32]) -> i32:
     source.get() + 1
@@ -2186,7 +2186,7 @@ fn run() -> i32:
 ```text
 trait Supplier:
     type Item
-    fn get(self) -> Self::Item
+    fn get(&self) -> Self::Item
 
 trait Factory:
     type Item
@@ -2216,19 +2216,19 @@ fn with_function(factory: &dyn Factory[Item = i32]) -> i32:
 
 ```hd
 trait Animal:
-    fn name(self) -> string
+    fn name(&self) -> string
 
 trait Dog < Animal:
-    fn bark(self) -> string
+    fn bark(&self) -> string
 
 struct Pup:
     name: string
 
 impl Animal for Pup:
-    fn name(self) -> string: self.name
+    fn name(&self) -> string: self.name
 
 impl Dog for Pup:
-    fn bark(self) -> string: "woof"
+    fn bark(&self) -> string: "woof"
 
 fn name_of(animal: &dyn Animal) -> string:
     animal.name()
@@ -2241,7 +2241,7 @@ fn demo(pup: Pup) -> string:
 
 ```text
 trait Named < Display:
-    fn name(self) -> string
+    fn name(&self) -> string
 
 fn show[T < Display](value: T) -> string:
     value.to_string()
@@ -2253,11 +2253,11 @@ fn describe(named: &dyn Named, shown: &dyn Display) -> string:
     tag(named) + show(named) + show(shown)
 ```
 
-1. r[trait.dyn.bound.reference] A trait value reference satisfies bounds on its trait and supertraits when every required member is available through that reference. A method with a type or row parameter of its own and a default body is not required: its default runs at the reference type. One with no default is, so such a trait is no bound a trait value reference meets. Error: `unsatisfied-trait-bound`.
-2. r[trait.dyn.bound.reference-shared] A shared reference provides `self` and `&self` members; a `&mut self` member requires a mutable trait value reference.
+1. r[trait.dyn.bound.reference] A trait value reference satisfies bounds on its trait and supertraits when every required member is available through that reference. A method with a type or row parameter of its own and a default body is not required: its default runs at the reference type. So is a `self` or `mut self` method with a default body, as `Iterator.count` is: the object cannot move out from behind the reference ([`trait.dyn.ref.by-value-self`](#r-trait.dyn.ref.by-value-self)). Either kind with no default is required, so such a trait is no bound a trait value reference meets. Error: `unsatisfied-trait-bound`.
+2. r[trait.dyn.bound.reference-shared] A shared reference provides `&self` members; a `&mut self` member requires a mutable trait value reference.
 3. r[trait.dyn.bound.reference-projection] Projections through such a bound use the associated types bound by the referenced trait value.
 4. r[trait.dyn.bound.reference-binding] A bound's associated-type bindings and trait arguments must match the referenced trait value's bindings and arguments. Error: `unsatisfied-trait-bound`.
-5. r[trait.dyn.bound.reference-dispatch] Calls through such a bound dispatch through the referenced trait value's table.
+5. r[trait.dyn.bound.reference-dispatch] Calls through such a bound dispatch through the referenced trait value's table, except a member whose default runs at the reference type.
 6. r[trait.dyn.bound.reference-no-impl] This adds no implementation and permits no trait value reference as an implementation target.
 
 
@@ -2275,13 +2275,13 @@ fn describe(named: &dyn Named, shown: &dyn Display) -> string:
 
 ```hd
 trait Greet:
-    fn greet(self) -> string
+    fn greet(&self) -> string
 
 struct User:
     name: string
 
 impl Greet for User:
-    fn greet(self) -> string: "hi"
+    fn greet(&self) -> string: "hi"
 
 fn demo(user: User) -> *dyn Greet:
     box(user)   # the box converts through the explicit implementation
@@ -2327,11 +2327,11 @@ fn demo() -> i32:
 6. r[trait.dyn.ref.weaken] `&mut dyn Tr` converts implicitly to `&dyn Tr`, and both refer to the same object.
 7. r[trait.dyn.ref.no-upgrade] `&dyn Tr` and `&S` never convert to `&mut dyn Tr`. Error: `mutable-upgrade`.
 8. r[trait.dyn.ref.widen] A child trait value reference converts implicitly to a supertrait value reference of the same mutability, which refers to the same object.
-9. r[trait.dyn.ref.member] Through `&dyn Tr`, the methods declared `self` and `&self` are available. Through `&mut dyn Tr`, the methods declared `mut self` and `&mut self` are available too.
-10. r[trait.dyn.ref.member.mut] Calling a `mut self` or `&mut self` method through `&dyn Tr` is an error. Its fix-it writes `&mut dyn` in the declared type of the receiver binding. Error: `not-writable`.
+9. r[trait.dyn.ref.member] Through `&dyn Tr`, the methods declared `&self` are available. Through `&mut dyn Tr`, the methods declared `&mut self` are available too.
+10. r[trait.dyn.ref.member.mut] Calling a `&mut self` method through `&dyn Tr` is an error. Its fix-it writes `&mut dyn` in the declared type of the receiver binding. Error: `not-writable`.
 11. r[trait.dyn.ref.member.other.reference-values] Other members follow [Dyn Types](#dyn-types).
 12. r[trait.dyn.ref.write-ref-receiver] A method declared `&mut self` or `*mut self`, called through a trait value reference, changes the object the reference refers to. Through a reference converted from `&mut s`, that object is `s` itself.
-13. r[trait.dyn.ref.mut-self-value] A method declared `mut self` takes the object by value, as [`fn.method.mut-self-value`](07-functions.md#r-fn.method.mut-self-value) states. Through a reference it gets a copy, so the object the reference refers to is unchanged. An object whose type is not `Copy` cannot move out from behind the reference, so such a call is an error. Error: `move-out-of-place`.
+13. r[trait.dyn.ref.by-value-self] A method declared `self` or `mut self` takes the object by value. Calling one through a trait value reference is an error, as the object cannot move out from behind the reference, and its type, unknown there, may not be `Copy`. The message suggests declaring the method `&self`, or calling it on the concrete value. Error: `move-out-of-place`.
 14. r[trait.dyn.ref.identity] `is` on two trait value references compares the places they refer to, by [`ref.identity.same-place`](13-values-and-references.md#r-ref.identity.same-place). Two conversions of one `&s` refer to one place, and two conversions of `&e` on a value refer to two new objects.
 15. r[trait.dyn.ref.no-store] `*r = v` and `*r op= v` with a trait value reference `r` are errors, since `r` does not know the type of what it refers to. Error: `type-mismatch`.
 16. r[trait.dyn.ref.counted] `*dyn Tr` and `*mut dyn Tr` are counted trait value references. Each rule of this section holds for them with `*` in place of `&` on both sides of a conversion, so `*mut S` converts to `*mut dyn Tr`.
@@ -2348,6 +2348,12 @@ fn poke(counter: &dyn Counter) -> void:
 
 fn upgrade(counter: *dyn Counter) -> *mut dyn Counter:
     counter  # error: mutable-upgrade
+
+trait Named:
+    fn name(self) -> string
+
+fn show(named: &dyn Named) -> string:
+    named.name()  # error: move-out-of-place
 
 struct Tally:
     n: i32
@@ -2370,7 +2376,9 @@ fn demo() -> i32:
 > caller holds. A conversion that made a new object for a value would
 > drop the callee's writes, so the program writes the `&` that says which
 > object it means, as Rust requires. Writing `&mut` says that methods
-> called through it may change the object. A method call's receiver
+> called through it may change the object. A `self` method would move
+> an object of unknown type out from behind the reference, which Rust
+> also refuses. A generic bound still calls it on the concrete value. A method call's receiver
 > still takes its address, by
 > [`fn.method.auto-address`](07-functions.md#r-fn.method.auto-address).
 
@@ -2478,13 +2486,13 @@ fn id_of(value: User) -> string:
 use std.meta.Inspectable
 
 trait Named < Inspectable:
-    fn type_name(self) -> string
+    fn type_name(&self) -> string
 
 struct User:
     name: string
 
 impl Named for User:
-    fn type_name(self) -> string: "User"
+    fn type_name(&self) -> string: "User"
 ```
 
 ### Numeric Traits
@@ -2912,13 +2920,13 @@ type has a matching method:
 
 ```text
 trait Describe:
-    fn describe(self) -> string
+    fn describe(&self) -> string
 
 struct Label:
     text: string
 
 impl Label:
-    pub fn describe(self) -> string: self.text
+    pub fn describe(&self) -> string: self.text
 
 struct Page:
     Label
@@ -2946,13 +2954,13 @@ satisfies no `Describe` bound unless `Page` itself implements `Describe`:
 
 ```text
 trait Describe:
-    fn describe(self) -> string
+    fn describe(&self) -> string
 
 struct Label:
     text: string
 
 impl Describe for Label:
-    fn describe(self) -> string:
+    fn describe(&self) -> string:
         self.text
 
 struct Page:
@@ -2976,15 +2984,15 @@ target by naming the field after `by`:
 
 ```text
 trait Describe:
-    fn describe(self) -> string
-    fn headline(self) -> string:
+    fn describe(&self) -> string
+    fn headline(&self) -> string:
         "* " + self.describe()
 
 struct Logger:
     name: string
 
 impl Describe for Logger:
-    fn describe(self) -> string:
+    fn describe(&self) -> string:
         self.name
 
 struct Service:
@@ -2997,7 +3005,7 @@ struct Worker:
     Logger
 
 impl Describe for Worker by Logger:
-    fn headline(self) -> string:
+    fn headline(&self) -> string:
         "worker " + self.Logger.headline()
 ```
 
@@ -3011,13 +3019,13 @@ impl Describe for Worker by Logger:
 
 ```text
 trait Describe:
-    fn describe(self) -> string
+    fn describe(&self) -> string
 
 struct Logger:
     name: string
 
 impl Describe for Logger:
-    fn describe(self) -> string:
+    fn describe(&self) -> string:
         self.name
 
 struct Service:
@@ -3038,10 +3046,10 @@ impl Service by Logger  # error: invalid-delegation
 
 ```text
 impl Describe for Service:
-    fn describe(self) -> string:
+    fn describe(&self) -> string:
         Describe::describe(self.Logger)
 
-    fn headline(self) -> string:
+    fn headline(&self) -> string:
         Describe::headline(self.Logger)
 ```
 
@@ -3067,14 +3075,14 @@ See also: [Data Embedding](08-data-and-enums.md#data-embedding),
 
 ```text
 trait Named:
-    fn name(self) -> string
+    fn name(&self) -> string
     fn kind() -> string
 
 struct Logger:
     label: string
 
 impl Named for Logger:
-    fn name(self) -> string:
+    fn name(&self) -> string:
         self.label
 
     fn kind() -> string:
@@ -3092,13 +3100,13 @@ impl Named for Service by Logger  # error: missing-trait-method
 
 ```hd
 trait Describe:
-    fn describe(self) -> string
+    fn describe(&self) -> string
 
 struct Logger:
     name: string
 
 impl Describe for Logger:
-    fn describe(self) -> string:
+    fn describe(&self) -> string:
         self.name
 
 struct Service:
@@ -3119,11 +3127,11 @@ dot call of that name ambiguous where both traits are available.
 
 ```text
 trait Named:
-    fn label(self) -> string:
+    fn label(&self) -> string:
         "named"
 
 trait Tagged:
-    fn label(self) -> string:
+    fn label(&self) -> string:
         "tagged"
 
 struct User:

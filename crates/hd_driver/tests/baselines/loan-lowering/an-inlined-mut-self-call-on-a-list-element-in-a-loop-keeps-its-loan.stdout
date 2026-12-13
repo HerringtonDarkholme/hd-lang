@@ -20,13 +20,15 @@ global true
 pointer 2
 map true field true tuple true
 == @build: release
-exit: 3
+exit: 0
 -- stdout
 grid true true
 flat true
 nested call 1
--- stderr
-panic: borrow-conflict: a `app.main.Cell` a live reference borrows was written through another `*T`
+neighbour true
+global true
+pointer 2
+map true field true tuple true
 == @build: wasmtime dev
 exit: 0
 -- stdout
@@ -38,10 +40,12 @@ global true
 pointer 2
 map true field true tuple true
 == @build: wasmtime release
-exit: 3
+exit: 0
 -- stdout
 grid true true
 flat true
 nested call 1
--- stderr
-panic: borrow-conflict: a `app.main.Cell` a live reference borrows was written through another `*T`
+neighbour true
+global true
+pointer 2
+map true field true tuple true

@@ -3,7 +3,7 @@
 # fixture-runtime-profile: serde-vault
 pub trait Vault: # diagnostic: boundary-not-safe
     type Item
-    fn keep(self) -> Self::Item
+    fn keep(&self) -> Self::Item
 
 pub fn main() -> void $ Vault[Item = i32]:
     _ := $.use(Vault[Item = i32]).keep()

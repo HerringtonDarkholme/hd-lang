@@ -13,7 +13,7 @@ fn metrics_fixtures_check_with_this_hd() {
         .arg("check-metrics-fixtures")
         .arg("--hd")
         .arg(format!("\"{}\"", env!("CARGO_BIN_EXE_hd")))
-        .env("HD", std::env::var_os("HD").unwrap_or_else(|| "hd".into()))
+        .env("HD", env!("CARGO_BIN_EXE_hd"))
         .current_dir(&repo)
         .env_remove("HD_ENGINE")
         .env_remove("HD_STD")

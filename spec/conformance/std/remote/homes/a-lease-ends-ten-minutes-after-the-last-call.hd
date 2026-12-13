@@ -30,9 +30,9 @@ struct Time:
     ticks: i64
     reads: *mut usize
 impl Clock for Time:
-    fn now(self) -> Timestamp:
+    fn now(&self) -> Timestamp:
         Timestamp::from_unix_milliseconds(self.ticks)
-    fn monotonic(self) -> Instant:
+    fn monotonic(&self) -> Instant:
         *self.reads += 1
         Instant::from_milliseconds(self.ticks)
     fn sleep!(&mut self, duration: Duration) -> void:
