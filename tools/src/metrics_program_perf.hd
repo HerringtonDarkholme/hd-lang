@@ -68,7 +68,7 @@ function measure(fn) {
             argv: [env("HD_METRICS_NODE").unwrap_or("node"), string(file)],
             display: "node $name.ts",
         },
-        [],
+        &[],
         dir,
         seconds=120,
     )?
@@ -82,7 +82,7 @@ pub fn node_median(result: Json, key: string) -> Result[f64, ToolError]:
     values := result.get(key).and_then(fn(value): from_json::[List[f64]](value).ok()).unwrap_or([])
     if values.is_empty():
         return .Err(.Host("the Node program printed no $key list"))
-    .Ok(percentile(values))
+    .Ok(percentile(&values))
 
 fn throughput_one!(
     name: string,
@@ -100,16 +100,16 @@ fn throughput_one!(
     small := if name == "serde-throughput": 2.0 else: 1.0
     let large = if name == "serde-throughput": 32.0 else if op == "regex": 6.0 else: 11.0
     params := if name == "serde-throughput": { "orders": 200.0 } else: { "words": 100000.0 }
-    let mut lo = params
+    let mut lo = params.clone()
     let mut hi = params
     lo["repeat"] = small
     hi["repeat"] = large
-    a := fixture!(builder, catalog, programs, hd, "$name/$op", lo, .Some("$name-$op-small"))?
-    let b = fixture!(builder, catalog, programs, hd, "$name/$op", hi, .Some("$name-$op-large"))?
+    let a = fixture!(builder, catalog, programs, hd, "$name/$op", &lo, .Some("$name-$op-small"))?
+    let b = fixture!(builder, catalog, programs, hd, "$name/$op", &hi, .Some("$name-$op-large"))?
     # cost: a fixed four pilot pairs, then at most one larger build. Go's
     # predictN estimates iteration counts from observed work; no retry loop.
-    pilot := time_programs!(&[b, a], 3, label, cache)?
-    calibrated := repeat_count(small, large, difference(pilot.samples[0], pilot.samples[1]))?
+    pilot := time_programs!(&[&b, &a], 3, label, cache)?
+    calibrated := repeat_count(small, large, difference(&pilot.samples[0], &pilot.samples[1]))?
     if calibrated > large:
         large = calibrated
         hi["repeat"] = large
@@ -119,7 +119,7 @@ fn throughput_one!(
             programs,
             hd,
             "$name/$op",
-            hi,
+            &hi,
             .Some("$name-$op-calibrated"),
         )?
     let mut ratios: List[f64] = []
@@ -133,14 +133,13 @@ fn throughput_one!(
         let reference: Json = .Null
         if round % 2 == 0:
             reference = node!(root, directories, name, body)?
-        first := if round % 2 == 0: b else: a
-        second := if round % 2 == 0: a else: b
-        let (out_first, time_first) = run_program!(&first, label, cache)?
-        let (out_second, time_second) = run_program!(&second, label, cache)?
+        first := if round % 2 == 0: &b else: &a
+        second := if round % 2 == 0: &a else: &b
+        let (out_first, time_first) = run_program!(first, label, cache)?
+        let (out_second, time_second) = run_program!(second, label, cache)?
         if round % 2 != 0:
             reference = node!(root, directories, name, body)?
-        big := if round % 2 == 0: out_first else: out_second
-        little := if round % 2 == 0: out_second else: out_first
+        let (big, little) = if round % 2 == 0: (out_first, out_second) else: (out_second, out_first)
         milliseconds := (
             (if round % 2 == 0: time_first - time_second else: time_second - time_first)
             / (large - small)
@@ -178,12 +177,12 @@ fn throughput_one!(
         judge(
             name,
             label,
-            percentile(ratios),
+            percentile(&ratios),
             0.5,
             "x",
             true,
             .Some(
-                "median of 7 interleaved paired ratios; hd ${format(percentile(hd_rates), "MB/s")} (${number_text(bytes)} B document), Node ${format(percentile(node_rates), "MB/s")}; HD work ${format(percentile(windows), "ms")} over ${number_text(large - small)} repetitions, Node batches ≥${format(MIN_SAMPLE_MS, "ms")}; ${how_note(&b)}",
+                "median of 7 interleaved paired ratios; hd ${format(percentile(&hd_rates), "MB/s")} (${number_text(bytes)} B document), Node ${format(percentile(&node_rates), "MB/s")}; HD work ${format(percentile(&windows), "ms")} over ${number_text(large - small)} repetitions, Node batches ≥${format(MIN_SAMPLE_MS, "ms")}; ${how_note(&b)}",
             ),
         ),
     )
@@ -264,8 +263,11 @@ fn calls!(
             ("all! of two ready tasks, throughput", "all", "empty", 200000.0, 1000000.0, true),
             ("race! of two ready tasks, throughput", "race", "empty", 200000.0, 1000000.0, true),
         ]
-    let shared_empty: Result[Program, ToolError]? = if name == "suspension-overhead":
-        .Some(fixture!(&builder, &mut catalog, &programs, hd, "$name/empty", { "count": 200000.0 }))
+    let shared_empty: Result[*mut Program, ToolError]? = if name == "suspension-overhead":
+        .Some(
+            fixture!(&builder, &mut catalog, &programs, hd, "$name/empty", &{ "count": 200000.0 })
+                .map(box),
+        )
     else:
         .None
     for (label, call, empty, count, limit, tasks) in loops:
@@ -274,21 +276,23 @@ fn calls!(
         if (error := shared_empty.and_then(fn(value): value.err())).is_some():
             rows.push(failed(name, label, target, "${error.expect("empty fixture error")}"))
             continue
-        a := fixture!(&builder, &mut catalog, &programs, hd, "$name/$call", { "count": count })
+        a := fixture!(&builder, &mut catalog, &programs, hd, "$name/$call", &{ "count": count })
+            .map(box)
         b := match shared_empty:
             .Some(value) => value
             .None =>
-                fixture!(&builder, &mut catalog, &programs, hd, "$name/$empty", { "count": count })
+                fixture!(&builder, &mut catalog, &programs, hd, "$name/$empty", &{ "count": count })
+                    .map(box)
         let result: Result[Target, ToolError] = .Err(.Host("fixture unavailable"))
         match (a, b):
             (.Err(error), _) => result = .Err(error)
             (_, .Err(error)) => result = .Err(error)
             (.Ok(first), .Ok(second)) =>
-                match time_programs!(&[first, second], 7, label, cache):
+                match time_programs!(&[&*first, &*second], 7, label, cache):
                     .Err(error) => result = .Err(error)
                     .Ok(timing) =>
                         cost := (
-                            difference(timing.samples[0], timing.samples[1], count)
+                            difference(&timing.samples[0], &timing.samples[1], count)
                             * (if name == "host-call-overhead": 1000.0 else: 1000000.0)
                         )
                         value := if tasks:
@@ -296,9 +300,9 @@ fn calls!(
                         else:
                             (if cost > 0.0: cost else: 0.0)
                         note := if name == "host-call-overhead":
-                            "${number_text(count)} calls; ${how_note(&first)}"
+                            "${number_text(count)} calls; ${how_note(&*first)}"
                         else:
-                            "${format(cost, "ns")} per iteration; ${how_note(&first)}"
+                            "${format(cost, "ns")} per iteration; ${how_note(&*first)}"
                         result = .Ok(judge(name, label, value, limit, unit, tasks, .Some(note)))
         rows.push(
             match result:

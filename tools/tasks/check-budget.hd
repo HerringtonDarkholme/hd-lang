@@ -19,7 +19,7 @@ fn run!(options: Options) -> Result[ExitCode, ToolError] $ Console + Process + F
     root := repository_root!()?
     text := read_text!(root.join("scripts/check-budgets.tsv"))
         .map_err(fn(error): ToolError.Host("$error"))?
-    budget := read_budgets(text).get(options.step).unwrap_or(0.0 / 0.0)
+    budget := read_budgets(text).get(&options.step).copied().unwrap_or(0.0 / 0.0)
     if !budget.is_finite():
         eprintln("::error::${options.step} has no budget in scripts/check-budgets.tsv")
         return .Ok(ExitCode(2))
@@ -75,7 +75,7 @@ tests:
         fs := MemoryFs::new()
         console := MemoryConsole::new()
         clock := ManualClock::new(Timestamp::from_unix_milliseconds(0))
-        environment := ScriptedEnv::new({ "HD_TOOLS_CWD": "repo/subdir" })
+        environment := box(ScriptedEnv::new({ "HD_TOOLS_CWD": "repo/subdir" }))
         arguments := ScriptedArgs::new("check-budget", ["step", "--", "child", "--flag"])
         $.with(
             Process=process,
@@ -90,9 +90,10 @@ tests:
             write_text!(Path("repo/scripts/check-budgets.tsv"), "step\tseconds\nstep\t1\n")
                 .expect("budgets")
             assert_equal(main!(), ExitCode(7))
-        command := process.received_status()[0]
+        commands := process.received_status()
+        command := &commands[0]
         assert_equal(command.current_dir, .Some(Path("repo/subdir")))
-        assert_equal(command.args, ["--flag"])
+        assert_equal(&command.args, &["--flag"])
         assert(console.output().is_empty())
         assert(console.error_output().is_empty())
 
@@ -114,7 +115,7 @@ tests:
                 Console=console,
                 Args=arguments,
                 Clock=clock,
-                Env=ScriptedEnv::new({}),
+                Env=box(ScriptedEnv::new({})),
             ):
                 assert_equal(main!(), ExitCode(2))
             assert_equal(

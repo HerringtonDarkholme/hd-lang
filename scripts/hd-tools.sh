@@ -10,7 +10,7 @@ tools_task="$1"
 shift
 
 # Exact local paths, then PATH; no compiler installation or build. CI sets
-# HD=hd to select setup-hd's pinned stage0 even when main's build is present.
+# HD=hd selects the compiler built from the commit being checked.
 if [[ -n "${HD:-}" ]]; then
   tools_compiler="$(command -v -- "$HD" || true)"
 elif [[ -x "$tools_root/target/release/hd" ]]; then

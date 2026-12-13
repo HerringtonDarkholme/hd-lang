@@ -8,7 +8,7 @@ use std.text.r
 pub fn pattern(text: string) -> Result[Regex, ToolError]:
     Regex::new(text).map_err(fn(error): ToolError.Host("$error"))
 
-pub fn group(captures: Captures, index: usize) -> string:
+pub fn group(captures: &Captures, index: usize) -> string:
     captures.get(index).map(fn(found): found.text).unwrap_or("")
 
 ## The block forms used by the specification's Markdown scanner.
@@ -100,9 +100,9 @@ pub fn prose_blocks(text: string, patterns: &ProsePatterns, detailed: bool = fal
         match patterns.fence.captures(line):
             .Some(marker) =>
                 open.flush(&mut blocks)
-                mark := group(marker, 2)
+                mark := group(&marker, 2)
                 start := index + 1
-                info := [for split_piece in group(marker, 3)
+                info := [for split_piece in group(&marker, 3)
                     .trim()
                     .split_whitespace() => split_piece].get(0)
                     .unwrap_or("")
@@ -112,11 +112,11 @@ pub fn prose_blocks(text: string, patterns: &ProsePatterns, detailed: bool = fal
                     raw := lines[index].strip_suffix("\r").unwrap_or(lines[index])
                     match patterns.fence.captures(raw):
                         .Some(closing) =>
-                            delimiter := group(closing, 2)
+                            delimiter := group(&closing, 2)
                             if (
                                 delimiter.starts_with(mark.slice(0, 1))
                                 && delimiter.len() >= mark.len()
-                                && group(closing, 3).trim().is_empty()
+                                && group(&closing, 3).trim().is_empty()
                             ):
                                 break
                         .None => pass
@@ -155,7 +155,7 @@ pub fn prose_blocks(text: string, patterns: &ProsePatterns, detailed: bool = fal
                 if !open.active || open.kind != .Quote:
                     open.flush(&mut blocks)
                     open.begin(.Quote, index + 1)
-                body := group(found, 1).trim()
+                body := group(&found, 1).trim()
                 if body.is_empty():
                     open.flush(&mut blocks)
                     open.begin(.Quote, index + 2)
@@ -210,7 +210,7 @@ fn consider(text: string, line: usize, patterns: &ProsePatterns, scan: &mut Mark
     let end: usize = 0
     match patterns.lead.captures(text):
         .Some(found) =>
-            id := group(found, 1)
+            id := group(&found, 1)
             whole := found.get(0).expect("a successful regex has group zero")
             end = whole.end
             if patterns.valid.is_match(id):
@@ -228,11 +228,11 @@ fn consider(text: string, line: usize, patterns: &ProsePatterns, scan: &mut Mark
         ):
             continue
         scan.problems.push(
-            "$line: rule ID marker r[${group(found, 1)}] must open a paragraph, list item, or table cell",
+            "$line: rule ID marker r[${group(&found, 1)}] must open a paragraph, list item, or table cell",
         )
 
 ## Validate markers while excluding headings, fenced code and inline code.
-pub fn rule_markers(blocks: List[Block], patterns: &ProsePatterns) -> MarkerScan:
+pub fn rule_markers(blocks: &List[Block], patterns: &ProsePatterns) -> MarkerScan:
     let mut scan = MarkerScan {}
     for block in blocks:
         if block.kind == .Code || block.kind == .Heading:
@@ -257,7 +257,7 @@ pub fn scan_rule_ids(text: string, patterns: &ProsePatterns) -> List[string]:
         for cell in cells:
             let .Some(found) = patterns.lead.captures(cell) else:
                 continue
-            id := group(found, 1)
+            id := group(&found, 1)
             if patterns.valid.is_match(id):
                 ids.push(id)
     ids
@@ -344,5 +344,5 @@ r[flow.continuation] Not a block opening.
         assert_equal(blocks[3].info, "hd")
         assert_equal(blocks[3].text, "raw code")
 
-pub fn ascii_boundary_before(bytes: List[u8], at: usize) -> bool:
+pub fn ascii_boundary_before(bytes: &List[u8], at: usize) -> bool:
     at == 0 || !ascii_word_byte(bytes[at - 1])

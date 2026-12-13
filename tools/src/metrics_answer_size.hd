@@ -58,11 +58,11 @@ pub fn run!(
         _ := mistake_dir.keep()
     let mut catalog = Catalog::new(root)?
     package := failing_package!(&mut catalog, "answer-size")?
-    write_tree!(package_dir.path, package.files)?
+    write_tree!(package_dir.path, &package.files)?
     filter := package.modules[1].test_name
     let environment: List[(string, string?)] = [("HD_CACHE", .Some(string(cache)))]
     let mut results: List[Target] = []
-    if !supports_command!(hd, "doc", package_dir.path, environment)?:
+    if !supports_command!(hd, "doc", package_dir.path, &environment)?:
         results.push(
             Target {
                 metric: "answer-size",
@@ -74,14 +74,14 @@ pub fn run!(
             },
         )
     else:
-        doc := capture!(hd, ["doc", "m001.Item1"], package_dir.path, environment)?
+        doc := capture!(hd, &["doc", "m001.Item1"], package_dir.path, &environment)?
         results.push(
             if doc.status == .Some(0) && !doc.timed_out:
                 judged("hd doc of a data type", 1000, (doc.stdout + doc.stderr).len())
             else:
                 failed("hd doc of a data type", 1000, "hd doc failed: ${first_lines(&doc)?}")
         )
-    text := capture!(hd, ["test", "--filter", filter], package_dir.path, environment)?
+    text := capture!(hd, &["test", "--filter", filter], package_dir.path, &environment)?
     results.push(
         if text.status != .Some(0) && !text.timed_out:
             judged("one failing hd test, text", 800, (text.stdout + text.stderr).len())
@@ -90,9 +90,9 @@ pub fn run!(
     )
     json := capture!(
         hd,
-        ["test", "--filter", filter, "--format", "json"],
+        &["test", "--filter", filter, "--format", "json"],
         package_dir.path,
-        environment,
+        &environment,
     )?
     failed_record := records(json.stdout)?
         .find(fn(item):
@@ -111,9 +111,9 @@ pub fn run!(
         .map_err(fn(error): ToolError.Host("$error"))?
     checked := capture!(
         hd,
-        ["check", "--format", "json", "length-as-i32.hd"],
+        &["check", "--format", "json", "length-as-i32.hd"],
         mistake_dir.path,
-        environment,
+        &environment,
     )?
     diagnostic := records(checked.stdout)?
         .find(fn(item):

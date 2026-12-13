@@ -92,8 +92,10 @@ fn scale_entry(index: usize) -> Map[string, Value]:
 
 fn scale_scope(k: usize) -> Map[string, Value]:
     {
-        "items": .Rows([for i in 0..k => scale_entry(i)]),
-        "reversed": .Rows([for i in 0..k => scale_entry(k - i - 1)]),
+        "items": .Rows(box::[List[Map[string, Value]]]([for i in 0..k => scale_entry(i)])),
+        "reversed": .Rows(
+            box::[List[Map[string, Value]]]([for i in 0..k => scale_entry(k - i - 1)]),
+        ),
         "last": .Text("${k:04}"),
         "lastPad": .Text("    ".repeat(k + 1)),
         "lastPad2": .Text("    ".repeat(2 * k + 2)),
@@ -118,7 +120,7 @@ pub fn scale_package!(
     k: usize,
 ) -> Result[Map[string, string], ToolError] $ FsRead:
     let mut files: Map[string, string] = {
-        "hd.toml": manifest("scale", ["Console"]),
+        "hd.toml": manifest("scale", &["Console"]),
         "src/main.hd": catalog.render!("scale/$name.hd.tmpl", scale_scope(k))?,
     }
     if name == "modules":
@@ -150,15 +152,25 @@ pub fn scale_package!(
 fn pathological_scope(name: string, scale: usize) -> Result[Map[string, Value], ToolError]:
     match name:
         "overlapping-from" =>
-            .Ok({ "locals": .Rows([for i in 0..400 * scale => { "i": .Number(f64(i)) }]) })
+            .Ok(
+                {
+                    "locals": .Rows(
+                        box::[List[Map[string, Value]]](
+                            [for i in 0..400 * scale => { "i": .Number(f64(i)) }],
+                        ),
+                    ),
+                },
+            )
         "deep-blocks" =>
             .Ok(
                 {
                     "levels": .Rows(
-                        [for level in 0..18 * scale => {
-                            "level": .Number(f64(level)),
-                            "indent": .Text("    ".repeat(level + 1)),
-                        }],
+                        box::[List[Map[string, Value]]](
+                            [for level in 0..18 * scale => {
+                                "level": .Number(f64(level)),
+                                "indent": .Text("    ".repeat(level + 1)),
+                            }],
+                        ),
                     ),
                 },
             )
@@ -179,14 +191,18 @@ fn pathological_scope(name: string, scale: usize) -> Result[Map[string, Value], 
                 },
             )
         "iterator-chain" =>
-            let pairs: List[Map[string, Value]] = [for pair in 0..16 => {
-                "add": .Number(f64(2 * pair)),
-                "modulus": .Number(f64((2 * pair + 1) % 7 + 2)),
-            }]
+            let pairs: *List[Map[string, Value]] = box::[List[Map[string, Value]]](
+                [for pair in 0..16 => {
+                    "add": .Number(f64(2 * pair)),
+                    "modulus": .Number(f64((2 * pair + 1) % 7 + 2)),
+                }],
+            )
             .Ok(
                 {
                     "chains": .Rows(
-                        [for i in 0..scale => { "i": .Number(f64(i)), "pairs": .Rows(pairs) }],
+                        box::[List[Map[string, Value]]](
+                            [for i in 0..scale => { "i": .Number(f64(i)), "pairs": .Rows(pairs) }],
+                        ),
                     ),
                 },
             )
@@ -196,15 +212,17 @@ fn pathological_scope(name: string, scale: usize) -> Result[Map[string, Value], 
             for row in 0..(values.len() + 19) / 20:
                 end := if row * 20 + 20 < values.len(): row * 20 + 20 else: values.len()
                 rows.push({ "values": .Text(values.slice(row * 20, end).join(", ")) })
-            .Ok({ "rows": .Rows(rows) })
+            .Ok({ "rows": .Rows(box::[List[Map[string, Value]]](rows)) })
         "large-enum-match" =>
             .Ok(
                 {
                     "variants": .Rows(
-                        [for i in 0..250 * scale => {
-                            "i": .Number(f64(i)),
-                            "payload": .Flag(i % 3 == 0),
-                        }],
+                        box::[List[Map[string, Value]]](
+                            [for i in 0..250 * scale => {
+                                "i": .Number(f64(i)),
+                                "payload": .Flag(i % 3 == 0),
+                            }],
+                        ),
                     ),
                 },
             )
@@ -216,16 +234,25 @@ fn pathological_scope(name: string, scale: usize) -> Result[Map[string, Value], 
                     "inners": .Text(".inner".repeat(16 * scale)),
                 },
             )
-        "question-chain" => .Ok({ "steps": .Rows([for _i in 0..250 * scale => {}]) })
+        "question-chain" =>
+            .Ok(
+                {
+                    "steps": .Rows(
+                        box::[List[Map[string, Value]]]([for _i in 0..250 * scale => {}]),
+                    ),
+                },
+            )
         "big-file" =>
             .Ok(
                 {
                     "functions": .Rows(
-                        [for i in 0..500 * scale => {
-                            "i": .Number(f64(i)),
-                            "modulus": .Number(f64(i % 5 + 2)),
-                            "step": .Number(f64(i % 9)),
-                        }],
+                        box::[List[Map[string, Value]]](
+                            [for i in 0..500 * scale => {
+                                "i": .Number(f64(i)),
+                                "modulus": .Number(f64(i % 5 + 2)),
+                                "step": .Number(f64(i % 9)),
+                            }],
+                        ),
                     ),
                 },
             )

@@ -46,12 +46,12 @@ pub fn audit(readme: string, flow: string, cases: string) -> Result[Audit, ToolE
         let .Some(found) = expected.captures(fields.get(expectation).unwrap_or("")) else:
             continue
         checked += 1
-        kind := group(found, 1)
-        code := group(found, 2)
+        kind := group(&found, 1)
+        code := group(&found, 2)
         let owner: string? = if kind == "panic":
-            if panics.contains_key(code): .Some("runtime") else: .None
+            if panics.contains_key(&code): .Some("runtime") else: .None
         else:
-            diagnostics.get(code)
+            diagnostics.get(&code).copied()
         row_phase := fields.get(phase).unwrap_or("")
         if owner != .Some(row_phase):
             mismatches.push(
@@ -75,12 +75,12 @@ pub fn check!(spec: Path) -> Result[Audit, ToolError] $ FsRead:
         load!(spec.join("conformance/cases.tsv"))?,
     )
 
-pub fn report(result: Audit) -> string:
+pub fn report(result: &Audit) -> string:
     if result.mismatches.is_empty():
         return "phase audit passed (${result.checked} diagnostic rows)\n"
     noun := if result.mismatches.len() == 1: "mismatch" else: "mismatches"
     let mut lines = ["phase audit: ${result.mismatches.len()} $noun"]
-    for mismatch in result.mismatches:
+    for mismatch in &result.mismatches:
         message := match mismatch.expectedPhase:
             .Some(owner) =>
                 "${mismatch.path}: ${mismatch.code} belongs to $owner, row says ${mismatch.rowPhase}"
@@ -100,8 +100,8 @@ tests:
         assert_equal(result.rows, 7)
         assert_equal(result.checked, 6)
         assert_equal(
-            result.mismatches,
-            [
+            &result.mismatches,
+            &[
                 Mismatch {
                     path: "b.hd",
                     code: "bad-thing",
@@ -122,13 +122,13 @@ tests:
                 },
             ],
         )
-        assert(report(result).contains("bad-thing belongs to parse, row says type"))
+        assert(report(&result).contains("bad-thing belongs to parse, row says type"))
         crlf := audit(readme, flow, cases.replace("\n", "\r\n")).expect("CRLF")
-        assert_equal(crlf.mismatches, result.mismatches)
+        assert_equal(&crlf.mismatches, &result.mismatches)
 
     it("phase audit reports malformed headers and empty successful inventories"):
         assert_equal(
-            report(audit("", "", "path\tphase\texpectation\n").expect("audit")),
+            report(&audit("", "", "path\tphase\texpectation\n").expect("audit")),
             "phase audit passed (0 diagnostic rows)\n",
         )
         assert(audit("", "", "path\texpectation\n").is_err())
@@ -146,6 +146,6 @@ tests:
                 },
             ],
         }
-        text := encode_pretty(result)
+        text := encode_pretty(result).expect("audit serializes integer and text fields")
         assert(text.contains("\"rowPhase\": \"type\""))
         assert(text.contains("\"expectedPhase\": null"))

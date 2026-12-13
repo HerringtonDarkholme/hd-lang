@@ -1,6 +1,7 @@
 use pkg.doc_files.ToolError
 use pkg.metrics_process.HdCommand
 use std.io.Read
+use std.mem.replace
 use std.path.Path
 use std.process.{Child, ChildOutput, Command, Process, ProcessOutput}
 use std.task.{TimedOut, apply, timeout, join, race}
@@ -27,10 +28,7 @@ enum CaptureError:
     @error("$error")
     Operation(error: ToolError)
     @error("$error")
-    Deadline(
-        @from
-        error: TimedOut,
-    )
+    Deadline(@from error: TimedOut)
 
 fn drain!(source: &mut dyn ChildOutput, into: &mut List[u8]) -> Result[void, ToolError]:
     while true:
@@ -55,12 +53,11 @@ fn wait!(child: Child) -> Result[ProcessOutput, ToolError]:
     child.wait!().map_err(fn(error): ToolError.Host("$error"))
 
 fn capture!(
-    command: Command,
+    request: *mut Command,
     buffers: *mut Buffers,
     start: Instant,
     interval: i64,
 ) -> Result[ProcessOutput, ToolError] $ Process + Clock:
-    request := box(command)
     let mut child = request.input(.Null)
         .stdout(.Piped)
         .stderr(.Piped)
@@ -110,22 +107,23 @@ pub fn ps_rss(text: string, pgid: u32) -> f64?:
         let .Some(bytes) = fields[3].parse::[f64]().ok() else:
             continue
         rss[pid] = bytes * 1024.0
-        if !children.contains_key(parent):
+        if !children.contains_key(&parent):
             children[parent] = box::[List[u32]]([])
-        children[parent].push(pid)
+        children[&parent].push(pid)
         if pid == pgid || group == pgid:
             pending.push(pid)
     let mut seen: Map[u32, bool] = {}
     let total: f64? = .None
     while (next := pending.pop()).is_some():
         pid := next.expect("pending process")
-        if seen.contains_key(pid):
+        if seen.contains_key(&pid):
             continue
         seen[pid] = true
-        if (value := rss.get(pid)).is_some():
+        if (value := rss.get(&pid).copied()).is_some():
             total = .Some(total.unwrap_or(0.0) + value.expect("RSS"))
-        if (descendants := children.get(pid)).is_some():
-            pending.extend(*descendants.expect("indexed children"))
+        if (descendants := children.get(&pid).copied()).is_some():
+            for descendant in &*descendants.expect("indexed children"):
+                pending.push(*descendant)
     total
 
 fn sample!(
@@ -141,7 +139,7 @@ fn sample!(
             sleep!(Duration::milliseconds(next - passed))
         output := run!(
             &HdCommand { argv: ["ps", "-A", "-o", "pid=,ppid=,pgid=,rss="], display: "ps" },
-            [],
+            &[],
             Path("."),
             seconds=10,
         )
@@ -158,20 +156,26 @@ fn sample!(
 # Unlike an opaque output future, cancellation leaves these already-read bytes available.
 pub fn run!(
     hd: &HdCommand,
-    args: List[string],
+    args: &List[string],
     cwd: Path,
-    environment: List[(string, string?)] = [],
+    environment: &List[(string, string?)] = &[],
     seconds: i64 = 60,
     sample_interval_ms: i64 = 0,
 ) -> Result[Captured, ToolError] $ Process + Clock:
     start := monotonic()
     buffers := box(Buffers {})
-    command := Command {
-        program: hd.argv[0],
-        args: [hd.argv.slice(1, hd.argv.len())..., args...],
-        current_dir: .Some(cwd),
-        env: [("NO_COLOR", .Some("1")), environment...],
-    }
+    program := hd.argv[0]
+    # cost: one allocation per final argv/environment, one copy per owned string.
+    let mut arguments: List[string] = List::with_capacity(hd.argv.len() - 1 + args.len())
+    for arg in hd.argv.iter().skip(1):
+        arguments.push(*arg)
+    for arg in args:
+        arguments.push(*arg)
+    let mut variables: List[(string, string?)] = List::with_capacity(environment.len() + 1)
+    variables.push(("NO_COLOR", .Some("1")))
+    for edit in environment:
+        variables.push(*edit)
+    command := box(Command { program, args: arguments, current_dir: .Some(cwd), env: variables })
     result := apply!(timeout(Duration::seconds(seconds), cleanup=1s), fn!() -> Result[
         ProcessOutput,
         CaptureError,
@@ -189,12 +193,12 @@ pub fn run!(
         .Err(.Operation(error)) => return .Err(error)
     .Ok(
         Captured {
-            stdout: string::from_utf8_lossy(*buffers.stdout),
-            stderr: string::from_utf8_lossy(*buffers.stderr),
+            stdout: string::from_utf8_lossy(replace(&mut *buffers.stdout, [])),
+            stderr: string::from_utf8_lossy(replace(&mut *buffers.stderr, [])),
             status,
             timed_out,
             first_output_ms: *buffers.first_output_ms,
-            rss_samples: *buffers.rss_samples,
+            rss_samples: replace(&mut *buffers.rss_samples, []),
         },
     )
 
@@ -231,9 +235,9 @@ bad row
         $.with(Process=process, Clock=clock):
             found := run!(
                 &HdCommand { argv: ["compiler", "prefix"], display: "compiler" },
-                ["check"],
+                &["check"],
                 Path("/work"),
-                [("HD_CACHE", .Some("private"))],
+                &[("HD_CACHE", .Some("private"))],
             )
                 .expect("capture")
             assert_equal(found.stdout, "雪😀")
@@ -241,6 +245,7 @@ bad row
             assert_equal(found.status, .Some(101))
             assert(!found.timed_out)
             assert_equal(found.first_output_ms, .Some(0.0))
-        record := process.spawned()[0]
-        assert_equal(record.command.args, ["prefix", "check"])
+        records := process.spawned()
+        record := &records[0]
+        assert_equal(&record.command.args, &["prefix", "check"])
         assert_equal(record.ended, ChildEnd.Waited)

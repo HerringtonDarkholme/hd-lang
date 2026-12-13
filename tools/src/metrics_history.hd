@@ -8,15 +8,17 @@ fn rows(text: string) -> List[List[string]]:
         "\t",
     ) => cell]]
 
-fn indexes(header: List[string]) -> Map[string, usize]:
+fn indexes(header: &List[string]) -> Map[string, usize]:
     let mut result: Map[string, usize] = {}
     for at in 0..header.len():
-        if !result.contains_key(header[at]):
+        if !result.contains_key(&header[at]):
             result[header[at]] = at
     result
 
-fn cell(row: List[string], index: usize?) -> string:
-    index.and_then(fn(at): row.get(at)).unwrap_or("")
+fn cell(row: &List[string], index: usize?) -> string:
+    match index:
+        .Some(at) => row.get(at).unwrap_or("")
+        .None => ""
 
 struct Rebuilt:
     text: string
@@ -25,7 +27,7 @@ struct Rebuilt:
 fn rebuild(history: string, run: &Run) -> Rebuilt:
     old := rows(history)
     old_header := old.get(0).unwrap_or([])
-    old_indexes := indexes(old_header)
+    old_indexes := indexes(&old_header)
     totals := counts(run)
     let mut values = [
         ("date", run.finished.slice(0, min(10, run.finished.len()))),
@@ -39,20 +41,20 @@ fn rebuild(history: string, run: &Run) -> Rebuilt:
         ("cpus", "${run.machine.cpus}"),
         ("cpu", run.machine.cpu.unwrap_or("")),
     ]
-    for target in run.results:
-        target_key := key(&target)
+    for target in &run.results:
+        target_key := key(target)
         values.push(("value $target_key", target.value))
         values.push(("status $target_key", target.status))
     let mut header: List[string] = []
     let mut seen: Map[string, bool] = {}
     let mut current: Map[string, string] = {}
-    for name in old_header:
-        if !seen.contains_key(name):
-            header.push(name)
-            seen[name] = true
-    for (name, value) in values:
+    for name in &old_header:
+        if !seen.contains_key(&*name):
+            header.push(*name)
+            seen[*name] = true
+    for (name, value) in &values:
         current[name] = value
-        if !seen.contains_key(name):
+        if !seen.contains_key(&name):
             header.push(name)
             seen[name] = true
     # Like IndexMap: ordered slots plus a hash index, using ordinary std containers.
@@ -60,20 +62,22 @@ fn rebuild(history: string, run: &Run) -> Rebuilt:
     # Index old columns once, then exactly one lookup/output per cell.
     # Cost O(history input bytes + emitted table bytes + target name bytes).
     # No indexOf scan inside a row/column loop as in the original TS helper.
-    positions := header.map(fn(name): old_indexes.get(*name))
-    finished := old_indexes.get("finished")
+    positions := header.map(fn(name): old_indexes.get(&*name).copied())
+    finished := old_indexes.get(&"finished").copied()
     let mut lines = [header.map(fn(name): tsv_cell(*name)).join("\t")]
     let cells = 0
     for at in 1..old.len():
-        row := old[at]
+        row := &old[at]
         if finished.is_some() && cell(row, finished) == run.finished:
             continue
         let mut output: List[string] = []
-        for position in positions:
-            output.push(tsv_cell(cell(row, position)))
+        for position in &positions:
+            output.push(tsv_cell(cell(row, *position)))
             cells += 1
         lines.push(output.join("\t"))
-    lines.push(header.map(fn(name): tsv_cell(current.get(*name).unwrap_or(""))).join("\t"))
+    lines.push(
+        header.map(fn(name): tsv_cell(current.get(&*name).copied().unwrap_or(""))).join("\t")
+    )
     Rebuilt { text: lines.join("\n") + "\n", cells: cells + header.len() }
 
 pub fn append_history(history: string, run: &Run) -> string:
@@ -82,12 +86,12 @@ pub fn append_history(history: string, run: &Run) -> string:
 pub fn previous(history: string, run: &Run) -> Result[List[Target]?, ToolError]:
     data := rows(history)
     header := data.get(0).unwrap_or([])
-    indexes := indexes(header)
-    finished := indexes.get("finished")
-    let last: List[string]? = .None
+    indexes := indexes(&header)
+    finished := indexes.get(&"finished").copied()
+    let last: (&List[string])? = .None
     for at in 1..data.len():
-        if finished.is_none() || cell(data[at], finished) != run.finished:
-            last = .Some(data[at])
+        if finished.is_none() || cell(&data[at], finished) != run.finished:
+            last = .Some(&data[at])
     let .Some(row) = last else:
         return .Ok(.None)
     let mut targets: List[Target] = []
@@ -100,7 +104,7 @@ pub fn previous(history: string, run: &Run) -> Result[List[Target]?, ToolError]:
         names := decode::[List[string]](encoded).map_err(fn(error): ToolError.Host("$error"))?
         if names.len() < 2:
             return .Err(.Host("invalid metric target key: $encoded"))
-        status := cell(row, indexes.get("status $encoded"))
+        status := cell(row, indexes.get(&"status $encoded").copied())
         if !["pass", "fail", "n/a"].contains(&status):
             continue
         targets.push(
@@ -130,10 +134,10 @@ tests:
         second := run("2026-10-25T07:00:00.000Z", [target("fmt", "120 ms"), target("new", "1 B")])
         history := append_history(append_history("", &first), &second)
         data := rows(history)
-        header := indexes(data[0])
-        assert_equal(cell(data[1], header.get("value [\"fmt\",\"latency\"]")), "100 ms")
-        assert_equal(cell(data[1], header.get("value [\"new\",\"latency\"]")), "")
-        assert_equal(cell(data[2], header.get("value [\"new\",\"latency\"]")), "1 B")
+        header := indexes(&data[0])
+        assert_equal(cell(&data[1], header.get(&"value [\"fmt\",\"latency\"]").copied()), "100 ms")
+        assert_equal(cell(&data[1], header.get(&"value [\"new\",\"latency\"]").copied()), "")
+        assert_equal(cell(&data[2], header.get(&"value [\"new\",\"latency\"]").copied()), "1 B")
         assert_equal(append_history(history, &second), history)
         prior := previous(history, &run("2026-10-26T06:00:00.000Z"))
             .expect("previous")

@@ -21,8 +21,8 @@ pub fn freed_bytes(text: string) -> Result[f64, ToolError]:
     let freed = 0.0
     for found in parser.captures_all(text):
         freed += (
-            f64::parse(group(found, 1)).unwrap_or(0.0)
-            - f64::parse(group(found, 2)).unwrap_or(0.0)
+            f64::parse(group(&found, 1)).unwrap_or(0.0)
+            - f64::parse(group(&found, 2)).unwrap_or(0.0)
         )
     .Ok(freed)
 
@@ -85,7 +85,7 @@ fn loop!(
         &programs,
         hd,
         "allocations/$name",
-        { "n": 1000.0 },
+        &{ "n": 1000.0 },
         .Some("alloc-$index-small"),
     )?
     large := fixture!(
@@ -94,7 +94,7 @@ fn loop!(
         &programs,
         hd,
         "allocations/$name",
-        { "n": 1000000.0 },
+        &{ "n": 1000000.0 },
         .Some("alloc-$index-large"),
     )?
     probe := root.join("host/metrics-heap.ts")
@@ -116,7 +116,7 @@ fn loop!(
                 },
             )
         costs.push((after.expect("large bytes") - before.expect("small bytes")) / 999000.0)
-    value := percentile(costs)
+    value := percentile(&costs)
     .Ok(
         Target {
             ...judge(

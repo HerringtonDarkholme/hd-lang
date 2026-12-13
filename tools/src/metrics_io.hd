@@ -34,9 +34,9 @@ pub fn parse_strace(text: string) -> Result[Access, ToolError]:
     for line in text.split("\n"):
         let .Some(found) = parser.captures(line) else:
             continue
-        call := group(found, 1)
-        path := group(found, 2)
-        rest := group(found, 3)
+        call := group(&found, 1)
+        path := group(&found, 2)
+        rest := group(&found, 3)
         if path.is_empty():
             continue
         if (
@@ -48,17 +48,24 @@ pub fn parse_strace(text: string) -> Result[Access, ToolError]:
             reads[path] = true
         else:
             stats[path] = true
-    .Ok(Access { reads: reads.keys().collect(), stats: stats.keys().collect() })
+    .Ok(
+        Access {
+            reads: [for key in reads.keys() => *key],
+            stats: [for key in stats.keys() => *key],
+        },
+    )
 
-pub fn under(paths: List[string], roots: List[Path], cwd: Path) -> List[string]:
+pub fn under(paths: &List[string], roots: &List[Path], cwd: Path) -> List[string]:
     let mut found: Map[string, bool] = {}
     for path in paths:
-        full := string((if Path(path).is_absolute(): Path(path) else: cwd.join(path)).normalize())
+        full := string(
+            (if Path(*path).is_absolute(): Path(*path) else: cwd.join(*path)).normalize()
+        )
         for root in roots:
-            if full.starts_with(string(root) + "/"):
+            if full.starts_with(string(*root) + "/"):
                 found[full] = true
                 break
-    let output: List[string] = found.keys().collect()
+    let output: List[string] = [for key in found.keys() => *key]
     output.sorted()
 
 fn unavailable(reason: string) -> List[Target]:
@@ -86,8 +93,11 @@ pub fn run!(
         return .Ok(unavailable("no file tracer on ${(if os == "windows": "win32" else: os)}"))
     tracer := ["strace", "-f", "-qq", "-e", "trace=%file", "-e", "signal=none", "-o"]
     probe := capture!(
-        &HdCommand { argv: [tracer..., "/dev/null", "--", "true"], display: "strace" },
-        [],
+        &HdCommand {
+            argv: [[for arg in &tracer => *arg]..., "/dev/null", "--", "true"],
+            display: "strace",
+        },
+        &[],
         root,
     )
     let result = match probe:
@@ -104,30 +114,35 @@ pub fn run!(
     dir := dirs.create!("io-per-check")?
     let mut catalog = Catalog::new(root)?
     package := generate_package!(&mut catalog, "io-per-check", 10000)?
-    write_tree!(dir, package.files)?
+    write_tree!(dir, &package.files)?
     cache_dir := dirs.create!("cache")?
     let environment: List[(string, string?)] = [("HD_CACHE", .Some(string(cache_dir)))]
-    settle!([dir])?
-    warm := capture!(hd, ["check"], dir, environment)?
+    settle!(&[dir])?
+    warm := capture!(hd, &["check"], dir, &environment)?
     if (reason := problem(&warm, 60, "the warm-up check")?).is_some():
         return .Ok([failed("io-per-check", LABEL, "≤ 1", reason.expect("warm problem"))])
-    module := package.modules[package.modules.len() / 2]
+    module := &package.modules[package.modules.len() / 2]
     file := dir.join(module.file)
     text := read_text!(file).map_err(fn(error): ToolError.Host("$error"))?
     write_text!(file, Editors::new()?.body(text)?).map_err(fn(error): ToolError.Host("$error"))?
     log := dirs.create!("trace")?.join("trace.log")
     command := HdCommand {
-        argv: [tracer..., string(log), "--", hd.argv...],
+        argv: [
+            [for arg in &tracer => *arg]...,
+            string(log),
+            "--",
+            [for arg in &hd.argv => *arg]...,
+        ],
         display: "traced check",
     }
-    traced := capture!(&command, ["check"], dir, environment)?
+    traced := capture!(&command, &["check"], dir, &environment)?
     if (trace_reason := problem(&traced, 60, "the traced check")?).is_some():
         return .Ok([failed("io-per-check", LABEL, "≤ 1", trace_reason.expect("trace problem"))])
     access := parse_strace(read_text!(log).map_err(fn(error): ToolError.Host("$error"))?)?
     real := canonicalize!(dir).map_err(fn(error): ToolError.Host("$error"))?
     roots := [dir.join("src"), real.join("src")]
-    reads := under(access.reads, roots, dir)
-    stats := under(access.stats, roots, dir)
+    reads := under(&access.reads, &roots, dir)
+    stats := under(&access.stats, &roots, dir)
     sources := package.files.keys().filter(fn(path): path.starts_with("src/")).count()
     .Ok(
         [
@@ -157,8 +172,8 @@ newfstatat(3, "", {}, AT_EMPTY_PATH) = 0
         assert_equal(access.stats.sorted(), ["src/b.hd", "src/c.hd", "src/missing.hd"])
         assert_equal(
             under(
-                ["src/a.hd", "/p/src/a.hd", "src/../other.hd", "src2/b.hd"],
-                [Path("/p/src")],
+                &["src/a.hd", "/p/src/a.hd", "src/../other.hd", "src2/b.hd"],
+                &[Path("/p/src")],
                 Path("/p"),
             ),
             ["/p/src/a.hd"],

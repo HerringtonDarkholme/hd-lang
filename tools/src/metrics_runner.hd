@@ -77,7 +77,7 @@ pub fn catalogue!(root: Path) -> Result[List[Definition], ToolError] $ FsRead:
     .Ok(result)
 
 pub fn select(
-    all: List[Definition],
+    all: &List[Definition],
     only: List[string],
     pillar: string?,
 ) -> Result[List[Definition], ToolError]:
@@ -93,7 +93,7 @@ pub fn select(
             if name.is_empty():
                 continue
             wanted[name] = true
-            if !known.contains_key(name):
+            if !known.contains_key(&name):
                 unknown.push(name)
     if !unknown.is_empty():
         return .Err(.Host("unknown metric: ${unknown.join(", ")}"))
@@ -101,7 +101,7 @@ pub fn select(
         all.filter(
             fn(definition):
                 (
-                    (wanted.is_empty() || wanted.contains_key(definition.name))
+                    (wanted.is_empty() || wanted.contains_key(&definition.name))
                     && (pillar.is_none() || pillar == .Some(definition.pillar))
                 )
         )
@@ -113,10 +113,10 @@ pub fn utf16_length(text: string) -> usize:
         length += if character.to_u32() >= 65536: 2 else: 1
     length
 
-pub fn table(rows: List[List[string]]) -> Result[string, ToolError]:
+pub fn table(rows: &List[List[string]]) -> Result[string, ToolError]:
     if rows.is_empty():
         return .Err(.Host("a metrics table needs its header"))
-    let mut widths: List[usize] = [for _ in rows[0] => 0]
+    let mut widths: List[usize] = [for _ in &rows[0] => 0]
     # Two passes over the cells; UTF-16 width matches JS string length.
     # Render each cell once without rescanning prior output.
     for row in rows:
@@ -160,21 +160,21 @@ tests:
     it("metrics controller selects in catalogue order and retains duplicate unknown names"):
         all := [definition("b", "1"), definition("a", "2"), definition("gate", "gate")]
         assert_equal(
-            select(all, [" a,b ", "a"], .None).expect("selection").map(fn(item): item.name),
+            select(&all, [" a,b ", "a"], .None).expect("selection").map(fn(item): item.name),
             ["b", "a"],
         )
-        assert_equal(select(all, [], .Some("gate")).expect("gate").len(), 1)
+        assert_equal(select(&all, [], .Some("gate")).expect("gate").len(), 1)
         assert_equal(
-            select(all, ["missing,missing"], .None).err().expect("unknown").to_string(),
+            select(&all, ["missing,missing"], .None).err().expect("unknown").to_string(),
             "unknown metric: missing, missing",
         )
 
     it("metrics controller tables preserve UTF16 widths and header only separators"):
         assert_equal(
-            table([["name", "x"], ["😀", "y"]]).expect("table"),
+            table(&[["name", "x"], ["😀", "y"]]).expect("table"),
             "name | x\n-----|--\n😀   | y",
         )
-        assert_equal(table([["a"]]).expect("header"), "a\n-")
+        assert_equal(table(&[["a"]]).expect("header"), "a\n-")
         assert_equal(utf16_length("x😀雪"), 4)
 
     it("metrics options accept pnpm separator and repeated filters"):
@@ -184,6 +184,6 @@ tests:
         assert(parsed.max)
         assert_equal(parsed.json, .Some("out.json"))
         assert_equal(
-            table([["a", "bb"], ["ccc", "d"]]).expect("table"),
+            table(&[["a", "bb"], ["ccc", "d"]]).expect("table"),
             "a   | bb\n----|---\nccc | d",
         )

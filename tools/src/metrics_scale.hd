@@ -39,9 +39,9 @@ struct Growth:
 
 pub fn judge_shape(
     label: string,
-    zero: Map[string, f64],
-    small: Map[string, f64],
-    large: Map[string, f64],
+    zero: &Map[string, f64],
+    small: &Map[string, f64],
+    large: &Map[string, f64],
     bytes: f64 = 4.0,
     known: string? = .None,
     bounded: string? = .None,
@@ -49,9 +49,9 @@ pub fn judge_shape(
     let mut all: List[Growth] = []
     for (key, value) in large:
         counter := *key
-        base := zero.get(counter).unwrap_or(0.0)
-        d1 := small.get(counter).unwrap_or(0.0) - base
-        d4 := value - base
+        base := zero.get(&counter).copied().unwrap_or(0.0)
+        d1 := small.get(&counter).copied().unwrap_or(0.0) - base
+        d4 := *value - base
         from := if d1 > 0.0: d1 else: 0.0
         to := if d4 > 0.0: d4 else: 0.0
         ratio := if from == 0.0: (if to == 0.0: 0.0 else: 1.0 / 0.0) else: to / from
@@ -118,13 +118,13 @@ pub fn syntax_kinds(green: string) -> Result[List[string], ToolError]:
     tail := green.slice(start, green.len())
     end := tail.find("\n}").unwrap_or(tail.len())
     parser := pattern(r"(?m)^\s+([A-Z]\w*),")?
-    .Ok([for found in parser.captures_all(tail.slice(0, end)) => group(found, 1)])
+    .Ok([for found in parser.captures_all(tail.slice(0, end)) => group(&found, 1)])
 
 pub fn tree_kinds(dump: string) -> Result[List[string], ToolError]:
     let mut seen: Map[string, bool] = {}
     for found in pattern(r"(?m)^\s*([A-Z]\w*) ")?.captures_all(dump):
-        seen[group(found, 1)] = true
-    .Ok(seen.keys().collect())
+        seen[group(&found, 1)] = true
+    .Ok([for key in seen.keys() => *key])
 
 fn first_lines(out: string, err: string) -> string:
     text := Engine::new().expect("engine").trim(out + err)
@@ -144,15 +144,15 @@ fn measure!(
     let mut catalog = Catalog::new(root)?
     files := scale_package!(&mut catalog, shape.name, k)?
     bytes := files.values().map(fn(text): text.len()).sum()
-    write_tree!(dir, files)?
+    write_tree!(dir, &files)?
     run_cache := dirs.copy!(cache, "run-cache")?
     work := dir.join("work.json")
     args := if command == "fmt": ["fmt", "--check"] else: [command]
     result := capture!(
         hd,
-        args,
+        &args,
         dir,
-        [
+        &[
             ("HD_JOBS", .Some("1")),
             ("HD_CACHE", .Some(string(run_cache))),
             ("HD_WORK", .Some(string(work))),
@@ -196,9 +196,9 @@ fn shape!(
                 .None =>
                     judge_shape(
                         "${shape.name} $command",
-                        runs[0]._0,
-                        runs[1]._0,
-                        runs[2]._0,
+                        &runs[0]._0,
+                        &runs[1]._0,
+                        &runs[2]._0,
                         (f64(runs[2]._1) - f64(runs[0]._1)) / (f64(runs[1]._1) - f64(runs[0]._1)),
                     )
         )
@@ -231,13 +231,13 @@ fn coverage!(
         )
     let mut kinds: List[List[string]] = []
     let mut catalog = Catalog::new(root)?
-    for item in shapes:
+    for item in &shapes:
         using! dirs = Directories::new(keep)
         dir := dirs.create!("scale-kinds")?
-        write_tree!(dir, scale_package!(&mut catalog, item.name, 1)?)?
+        write_tree!(dir, &scale_package!(&mut catalog, item.name, 1)?)?
         dump := capture!(
             &HdCommand { argv: [parser], display: parser },
-            ["--tree", string(dir)],
+            &["--tree", string(dir)],
             dir,
             seconds=120,
         )?
@@ -247,9 +247,9 @@ fn coverage!(
         let mut seen: Map[string, bool] = {}
         for i in 0..shapes.len():
             if form == "any" || shapes[i].form == form:
-                for kind in kinds[i]:
-                    seen[kind] = true
-        missing := all.filter(fn(kind): !seen.contains_key(*kind))
+                for kind in &kinds[i]:
+                    seen[*kind] = true
+        missing := all.filter(fn(kind): !seen.contains_key(&*kind))
         location := if form == "any": "shape" else: "$form shape"
         suffix := if form == "any": "" else if form == "repeat": " repeated" else: " nested"
         note := (
@@ -281,17 +281,17 @@ pub fn run!(
         let mut wanted: Map[string, bool] = {}
         for name in names.expect("selection").split(","):
             wanted[name] = true
-        shapes = shapes.filter(fn(shape): wanted.remove(shape.name).is_some())
+        shapes = shapes.filter(fn(shape): wanted.remove(&shape.name).is_some())
         if !wanted.is_empty():
-            let unknown: List[string] = wanted.keys().collect()
+            let unknown: List[string] = [for key in wanted.keys() => *key]
             return .Err(.Host("HD_SCALE_SHAPES names no shape ${unknown.join(", ")}"))
     using! dirs = Directories::new(keep)
     warm_cache := dirs.create!("scale-cache")?
     warm := dirs.create!("scale-warm")?
     write_tree!(
         warm,
-        {
-            "hd.toml": manifest("warm", ["Console"]),
+        &{
+            "hd.toml": manifest("warm", &["Console"]),
             "src/main.hd": """pub fn main() -> void \$ Console:
     println("warm")
 """,
@@ -300,9 +300,9 @@ pub fn run!(
     for args in [["check"], ["build"]]:
         result := capture!(
             hd,
-            args,
+            &args,
             warm,
-            [("HD_JOBS", .Some("1")), ("HD_CACHE", .Some(string(warm_cache)))],
+            &[("HD_JOBS", .Some("1")), ("HD_CACHE", .Some(string(warm_cache)))],
             seconds=120,
         )?
         if result.status != .Some(0):
@@ -318,12 +318,12 @@ pub fn run!(
             )
     cores := usize($.use(Sys).cpu_count().map_err(fn(error): ToolError.Host("$error"))?)
     width := if cores < 1: 1 else if cores > 4: 4 else: cores
-    owned := *hd
+    owned := box(hd.clone())
     groups := map_join!(
-        shapes,
+        [for item in &shapes => *item],
         width,
         fn!(item: Shape) -> Result[List[Target], ToolError] $ FsRead + FsWrite + Process + Clock:
-            shape!(root, &owned, warm_cache, item, keep)
+            shape!(root, &*owned, warm_cache, item, keep)
     )
     let mut rows: List[Target] = []
     for group in groups:
@@ -334,18 +334,18 @@ pub fn run!(
 tests:
     it("scale judgments subtract startup and honor byte growth floors"):
         zero := { "work": 100.0 }
-        linear := judge_shape("linear", zero, { "work": 200.0 }, { "work": 500.0 })
+        linear := judge_shape("linear", &zero, &{ "work": 200.0 }, &{ "work": 500.0 })
         assert_equal(linear.status, "pass")
-        bad := judge_shape("quadratic", zero, { "work": 200.0 }, { "work": 1700.0 })
+        bad := judge_shape("quadratic", &zero, &{ "work": 200.0 }, &{ "work": 1700.0 })
         assert_equal(bad.status, "fail")
         assert_equal(bad.value, "16.00x")
         assert_equal(
-            judge_shape("known", zero, { "work": 200.0 }, { "work": 1700.0 }, known=.Some("#1"))
+            judge_shape("known", &zero, &{ "work": 200.0 }, &{ "work": 1700.0 }, known=.Some("#1"))
                 .status,
             "pass",
         )
         assert_equal(
-            judge_shape("fixed", zero, { "work": 200.0 }, { "work": 500.0 }, known=.Some("#1"))
+            judge_shape("fixed", &zero, &{ "work": 200.0 }, &{ "work": 500.0 }, known=.Some("#1"))
                 .status,
             "fail",
         )

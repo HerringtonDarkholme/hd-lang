@@ -21,10 +21,10 @@ impl Editors:
         let .Some(found) = self.body.captures(text) else:
             return .Err(.Host("no body edit site in the module"))
         full := found.get(0).ok_or(ToolError.Host("body match is absent"))?
-        number := f64::parse(group(found, 2)).map_err(fn(error): ToolError.Host("$error"))?
+        number := f64::parse(group(&found, 2)).map_err(fn(error): ToolError.Host("$error"))?
         .Ok(
             text.slice(0, full.start)
-            + group(found, 1)
+            + group(&found, 1)
             + number_label(number + 1.0)
             + text.slice(full.end, text.len()),
         )

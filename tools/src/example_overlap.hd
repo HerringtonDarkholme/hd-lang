@@ -43,7 +43,7 @@ impl Patterns:
 fn identifiers(text: string, patterns: &Patterns) -> Map[string, bool]:
     let mut result: Map[string, bool] = {}
     for found in patterns.identifier.find_all(text):
-        if found.text.len() >= 3 && !patterns.stop.contains_key(found.text):
+        if found.text.len() >= 3 && !patterns.stop.contains_key(&found.text):
             result[found.text] = true
     result
 
@@ -55,16 +55,16 @@ fn salient(text: string, patterns: &Patterns) -> Map[string, bool]:
     for found in patterns.declared.captures_all(source):
         let .Some(whole) = found.get(0) else:
             continue
-        id := group(found, 1)
-        if boundary_before(bytes, whole.start) && all.contains_key(id):
+        id := group(&found, 1)
+        if boundary_before(&bytes, whole.start) && all.contains_key(&id):
             result[id] = true
-    for expression in [patterns.member, patterns.associated]:
+    for expression in [&patterns.member, &patterns.associated]:
         for found in expression.captures_all(source):
-            id := group(found, 1)
-            if all.contains_key(id):
+            id := group(&found, 1)
+            if all.contains_key(&id):
                 result[id] = true
     for found in patterns.capital.find_all(source):
-        if boundary_before(bytes, found.start) && all.contains_key(found.text):
+        if boundary_before(&bytes, found.start) && all.contains_key(&found.text):
             result[found.text] = true
     if result.is_empty(): all else: result
 
@@ -80,14 +80,14 @@ fn failure(
     specification: string,
     block: string,
     fixtures: string,
-    ids: Map[string, bool],
-    covered: Map[string, bool],
+    ids: &Map[string, bool],
+    covered: &Map[string, bool],
 ) -> string?:
     if ids.is_empty():
         return .None
     let mut missing: List[string] = []
     for (id, _) in ids:
-        if !covered.contains_key(*id):
+        if !covered.contains_key(id):
             missing.push(*id)
     overlap := ids.len() - missing.len()
     coverage := f64(overlap) / f64(ids.len())
@@ -108,7 +108,7 @@ pub fn check!(specification: Path, index: Path) -> Result[List[string], ToolErro
     # cost: each source file is read and scanned once. Each inventory row
     # compares its example's identifiers with the named fixtures' cached sets.
     for row in [for split_piece in text.split("\n") => split_piece].iter().skip(1):
-        line := row.strip_suffix("\r").unwrap_or(row)
+        line := row.strip_suffix("\r").unwrap_or(*row)
         if line.is_empty():
             continue
         fields := [for split_piece in line.split("\t") => split_piece]
@@ -118,14 +118,11 @@ pub fn check!(specification: Path, index: Path) -> Result[List[string], ToolErro
         fixture_text := fields.get(3).unwrap_or("")
         if !examined(classification, fixture_text):
             continue
-        examples := match blocks.get(name):
-            .Some(cached) => cached
-            .None =>
-                source := read_text!(specification.join(name))
-                    .map_err(fn(error): ToolError.Host("$error"))?
-                parsed := [for found in patterns.examples.captures_all(source) => group(found, 1)]
-                blocks[name] = parsed
-                parsed
+        if !blocks.contains_key(&name):
+            source := read_text!(specification.join(name))
+                .map_err(fn(error): ToolError.Host("$error"))?
+            blocks[name] = [for found in patterns.examples.captures_all(source) => group(&found, 1)]
+        examples := blocks.get_ref(&name).expect("indexed example source")
         number := block.parse::[usize]().map_err(fn(error): ToolError.Host("$error"))?
         example := examples.get(number - 1).ok_or(ToolError.Host("$name has no block $block"))?
         ids := salient(example, &patterns)
@@ -133,17 +130,14 @@ pub fn check!(specification: Path, index: Path) -> Result[List[string], ToolErro
             continue
         let mut covered: Map[string, bool] = {}
         for file in fixture_text.split("|"):
-            values := match fixtures.get(file):
-                .Some(cached) => cached
-                .None =>
-                    source := read_text!(specification.join("conformance").join(file))
-                        .map_err(fn(error): ToolError.Host("$error"))?
-                    parsed := identifiers(source, &patterns)
-                    fixtures[file] = parsed
-                    parsed
+            if !fixtures.contains_key(&file):
+                source := read_text!(specification.join("conformance").join(file))
+                    .map_err(fn(error): ToolError.Host("$error"))?
+                fixtures[file] = identifiers(source, &patterns)
+            values := fixtures.get_ref(&file).expect("indexed fixture source")
             for (id, _) in values:
                 covered[*id] = true
-        match failure(name, block, fixture_text, ids, covered):
+        match failure(name, block, fixture_text, &ids, &covered):
             .Some(message) => failures.push(message)
             .None => pass
     .Ok(failures)
@@ -152,13 +146,18 @@ tests:
     it("overlap retains declared names and methods, excluding literal and comment decoys"):
         patterns := Patterns::new().expect("patterns")
         source := "fn render(x: string) -> void: x.trimmed() # Ignored\n\"Quoted\""
-        ids := salient(source, &patterns).keys().collect::[List[string]]().sorted()
+        ids := salient(source, &patterns)
+            .keys()
+            .map(fn(key): *key)
+            .collect::[List[string]]()
+            .sorted()
         assert_equal(ids, ["render", "trimmed"])
 
     it("overlap uses ASCII identifier boundaries and removes language names"):
         patterns := Patterns::new().expect("patterns")
         ids := identifiers("café 123Widget _hidden List fn", &patterns)
             .keys()
+            .map(fn(key): *key)
             .collect::[List[string]]()
             .sorted()
         assert_equal(ids, ["Widget", "_hidden", "caf"])
@@ -174,13 +173,13 @@ tests:
                 "chapter",
                 "2",
                 "fixture",
-                ids,
-                { "alpha": true, "bravo": true, "charlie": true },
+                &ids,
+                &{ "alpha": true, "bravo": true, "charlie": true },
             )
                 .is_none(),
         )
         assert_equal(
-            failure("chapter", "2", "fixture", ids, { "alpha": true }),
+            failure("chapter", "2", "fixture", &ids, &{ "alpha": true }),
             .Some(
                 "chapter block 2 covers 1/5 salient identifiers (20%) with fixture; missing bravo, charlie, delta, echo",
             ),

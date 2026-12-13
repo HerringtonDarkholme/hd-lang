@@ -28,7 +28,7 @@ fn check!(
     dir := dirs.create!("pathological")?
     file := "${label.replace("-", "_")}.hd"
     write_text!(dir.join(file), source).map_err(fn(error): ToolError.Host("$error"))?
-    timer.run!(hd, ["check", file], dir, [("HD_CACHE", .Some(string(cache)))], 30)
+    timer.run!(hd, &["check", file], dir, &[("HD_CACHE", .Some(string(cache)))], 30)
 
 pub fn run!(
     root: Path,
@@ -61,7 +61,7 @@ pub fn run!(
                 ],
             )
         starts.push(result.wall_ms)
-    startup := percentile(starts)
+    startup := percentile(&starts)
     let mut rows: List[Target] = []
     for name in pathological_names():
         let mut runs: Map[usize, Measured] = {}
@@ -82,7 +82,7 @@ pub fn run!(
             if issue.is_some():
                 break
             runs[scale] = result
-        largest := runs.get(4)
+        largest := runs.get_ref(&4)
         match largest:
             .None =>
                 rows.push(
@@ -127,7 +127,7 @@ pub fn run!(
                 )
         small := if largest.is_some(): 2 else: 1
         large := small * 2
-        match (runs.get(small), runs.get(large)):
+        match (runs.get_ref(&small), runs.get_ref(&large)):
             (.Some(a), .Some(b)) =>
                 note := "${small}x→${large}x; ${(a.wall_ms + 0.5).floor()} → ${(b.wall_ms + 0.5).floor()} ms, start-up ${(startup + 0.5).floor()} ms"
                 if b.wall_ms - startup < 100.0:

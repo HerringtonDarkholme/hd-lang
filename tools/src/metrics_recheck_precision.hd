@@ -75,16 +75,16 @@ fn judged(index: usize, checked: Checked, allowed: usize, note: string?) -> Targ
         note,
     )
 
-fn allowed(modules: List[GeneratedModule], name: string) -> usize:
+fn allowed(modules: &List[GeneratedModule], name: string) -> usize:
     1 + modules.iter().filter(fn(module): module.imports.contains(&name)).count()
 
 fn check!(
     hd: &HdCommand,
     directory: Path,
-    environment: List[(string, string?)],
+    environment: &List[(string, string?)],
     what: string,
 ) -> Result[Checked, ToolError] $ Process + Clock:
-    output := capture!(hd, ["check", "--format", "json"], directory, environment, seconds=60)?
+    output := capture!(hd, &["check", "--format", "json"], directory, environment, seconds=60)?
     .Ok(Checked { problem: problem(&output, 60, what)?, count: count(output.stdout)? })
 
 fn measure!(
@@ -96,31 +96,31 @@ fn measure!(
     package := generate_package!(&mut catalog, NAME, 1000)?
     directory := directories.create!("pkg-small")?
     cache := directories.create!("cache")?
-    write_tree!(directory, package.files)?
+    write_tree!(directory, &package.files)?
     let environment: List[(string, string?)] = [("HD_CACHE", .Some(string(cache)))]
-    warm := check!(hd, directory, environment, "the warm-up check")?
+    warm := check!(hd, directory, &environment, "the warm-up check")?
     if (failure := warm.problem).is_some():
         return .Ok(unavailable("fail", failure.expect("failed warm-up")))
     if warm.count.is_none():
         return .Ok(unavailable("n/a", "no modules_checked in the JSON summary"))
-    module := package.modules[package.modules.len() / 2]
+    module := &package.modules[package.modules.len() / 2]
     editors := Editors::new()?
     file := directory.join(module.file)
     # cost: the original three sequential checks and two selected-file edits;
     # one linear scan of module imports for direct dependents, not reachability.
     text := read_text!(file).map_err(fn(error): ToolError.Host("$error"))?
     write_text!(file, editors.body(text)?).map_err(fn(error): ToolError.Host("$error"))?
-    body := check!(hd, directory, environment, "the check after a body edit")?
+    body := check!(hd, directory, &environment, "the check after a body edit")?
     changed := read_text!(file).map_err(fn(error): ToolError.Host("$error"))?
     write_text!(file, editors.signature(changed)?).map_err(fn(error): ToolError.Host("$error"))?
-    signature := check!(hd, directory, environment, "the check after a signature edit")?
+    signature := check!(hd, directory, &environment, "the check after a signature edit")?
     .Ok(
         [
             judged(0, body, 1, .None),
             judged(
                 1,
                 signature,
-                allowed(package.modules, module.name),
+                allowed(&package.modules, module.name),
                 .Some("${module.name} and its dependents"),
             ),
         ],
@@ -172,5 +172,5 @@ tests:
             GeneratedModule { name: "b", file: "b", imports: ["a"], test_name: "b" },
             GeneratedModule { name: "c", file: "c", imports: ["b"], test_name: "c" },
         ]
-        assert_equal(allowed(modules, "a"), 2)
-        assert_equal(allowed(modules, "c"), 1)
+        assert_equal(allowed(&modules, "a"), 2)
+        assert_equal(allowed(&modules, "c"), 1)

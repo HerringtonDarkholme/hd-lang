@@ -22,7 +22,7 @@ struct Options:
 # Sorted prefix lookup uses the library's binary search, as Rust's slice
 # binary_search does. It avoids materializing every dotted prefix of a
 # deeply nested ID: O(log R) comparisons per distinct citation, O(R) storage.
-fn existing_rule_or_group(ids: List[string], id: string) -> bool:
+fn existing_rule_or_group(ids: &List[string], id: string) -> bool:
     if ids.binary_search(&id).is_ok():
         return true
     prefix := "$id."
@@ -49,20 +49,20 @@ fn stale_citations(
         lines := [for split_piece in document.text.split("\n") => split_piece]
         for index in 0..lines.len():
             for found in backticked.captures_all(lines[index]):
-                token := group(found, 1)
+                token := group(&found, 1)
                 id := token.strip_suffix(".*").unwrap_or(token)
                 if (
                     !valid.is_match(id)
-                    || !prefixes.contains_key([for split_piece in id.split(".") => split_piece][0])
+                    || !prefixes.contains_key(&[for split_piece in id.split(".") => split_piece][0])
                     || syntax.contains(&id)
                     || wasm.contains(&id)
                     || file.is_match(id)
                 ):
                     continue
-                exists := match known.get(id):
+                exists := match known.get(&id).copied():
                     .Some(result) => result
                     .None =>
-                        result := existing_rule_or_group(ids, id)
+                        result := existing_rule_or_group(&ids, id)
                         known[id] = result
                         result
                 if !exists:
@@ -72,14 +72,14 @@ fn stale_citations(
 fn run!() -> Result[ExitCode, ToolError] $ Console + Process + FsRead:
     root := repository_root!()?
     inventory := corpus_ids!(root)?
-    ids := inventory.keys().collect::[List[string]]().sorted()
+    ids := inventory.keys().map(fn(key): *key).collect::[List[string]]().sorted()
     metadata := read_text!(chapter_prefixes_path(root.join("spec")))
         .map_err(fn(error): ToolError.Host("$error"))?
     chapters := decode::[Map[string, string]](metadata)
         .map_err(fn(error): ToolError.Host("$error"))?
     let mut prefixes: Map[string, bool] = {}
     for (_, prefix) in chapters:
-        prefixes[*prefix] = true
+        prefixes[prefix] = true
     let mut documents: List[DocFile] = []
     for file in tracked_files!(root, ["crates/*.rs", "crates/**/*.rs"])?:
         text := read_text!(root.join(file)).map_err(fn(error): ToolError.Host("$error"))?
@@ -108,10 +108,10 @@ pub fn main!() -> ExitCode $ Args + Console + Process + FsRead:
 tests:
     it("accepts exact IDs and dotted groups without accepting lexical neighbours"):
         ids := ["types.a-b", "types.a.child", "types.b"]
-        assert(existing_rule_or_group(ids, "types.a"))
-        assert(existing_rule_or_group(ids, "types.b"))
-        assert(!existing_rule_or_group(ids, "types.a-"))
-        assert(!existing_rule_or_group(ids, "types.missing"))
+        assert(existing_rule_or_group(&ids, "types.a"))
+        assert(existing_rule_or_group(&ids, "types.b"))
+        assert(!existing_rule_or_group(&ids, "types.a-"))
+        assert(!existing_rule_or_group(&ids, "types.missing"))
 
     it("reports stale references in source order and excludes syntax and file names"):
         documents := [

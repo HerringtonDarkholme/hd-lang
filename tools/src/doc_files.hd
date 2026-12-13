@@ -134,7 +134,7 @@ tests:
             assert(!pattern.is_match(line))
 
     it("preserves launcher invocation directories and direct-task fallback"):
-        $.with(Env=ScriptedEnv::new({ "HD_TOOLS_CWD": "/repo/subdir" })):
+        $.with(Env=box(ScriptedEnv::new({ "HD_TOOLS_CWD": "/repo/subdir" }))):
             assert_equal(invocation_directory(), Path("/repo/subdir"))
-        $.with(Env=ScriptedEnv::new({})):
+        $.with(Env=box(ScriptedEnv::new({}))):
             assert_equal(invocation_directory(), Path("."))

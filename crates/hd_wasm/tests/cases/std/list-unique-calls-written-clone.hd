@@ -1,0 +1,19 @@
+# @dump: wat counts
+# @build: release
+# @helper: std/collections.list/impl[T < Clone & Eq & Hash] List[T].unique
+# @helper: app/main/impl Clone for Token.clone
+# expected: unique borrows membership keys and calls the written Clone only after inserting a new original key.
+use std.meta.inline
+
+@derive(Eq, Hash)
+struct Token:
+    value: i32
+
+impl Clone for Token:
+    @inline(.Never)
+    fn clone(&self) -> Token:
+        Token { value: self.value + 1 }
+
+fn deduplicate(source: &List[Token]) -> List[Token]:
+    # subject
+    source.unique()

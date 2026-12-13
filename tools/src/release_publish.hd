@@ -67,7 +67,7 @@ pub fn gate!(
     println("Release $tag from $sha; $notice.")
     .Ok(())
 
-fn truthy(value: Json?) -> bool:
+fn truthy(value: &(Json?)) -> bool:
     match value:
         .None => false
         .Some(.Null) => false
@@ -108,12 +108,14 @@ fn release_by_tag!(
         .map_err(fn(error): ToolError.Host("$error"))?
     errors := response.get("errors")
     repository := response.get("data").and_then(fn(data): data.get("repository"))
-    if truthy(errors) || !truthy(repository):
-        detail := errors.map(encode).unwrap_or("undefined")
+    if truthy(&errors) || !truthy(&repository):
+        detail := errors.as_ref()
+            .map(fn(value): encode(value).expect("JSON encodes"))
+            .unwrap_or("undefined")
         return .Err(.Host("release lookup failed: $detail"))
     release := repository.and_then(fn(repository): repository.get("release"))
-    if truthy(release):
-        .Ok(.Some(truthy(release.and_then(fn(value): value.get("isDraft")))))
+    if truthy(&release):
+        .Ok(.Some(truthy(&release.and_then(fn(value): value.get("isDraft")))))
     else:
         .Ok(.None)
 
@@ -208,14 +210,16 @@ tests:
                 )
                 console := MemoryConsole::new()
                 clock := ManualClock::new(Timestamp::from_unix_milliseconds(0))
-                environment := ScriptedEnv::new(
-                    {
-                        "GITHUB_EVENT_NAME": if dry: "workflow_dispatch" else: "push",
-                        "GITHUB_REF_NAME": "v0.0.8",
-                        "GITHUB_REPOSITORY": "owner/repo",
-                        "GITHUB_RUN_ID": "123",
-                        "GITHUB_OUTPUT": "output",
-                    }
+                environment := box(
+                    ScriptedEnv::new(
+                        {
+                            "GITHUB_EVENT_NAME": if dry: "workflow_dispatch" else: "push",
+                            "GITHUB_REF_NAME": "v0.0.8",
+                            "GITHUB_REPOSITORY": "owner/repo",
+                            "GITHUB_RUN_ID": "123",
+                            "GITHUB_OUTPUT": "output",
+                        }
+                    )
                 )
                 $.with(
                     FsRead=fs,
@@ -243,8 +247,8 @@ tests:
                 calls := process.received()
                 assert_equal(calls.len(), if dry: 3 else: 4)
                 assert_equal(
-                    calls[calls.len() - 1].args,
-                    ["merge-base", "--is-ancestor", "abc", "origin/main"],
+                    &calls[calls.len() - 1].args,
+                    &["merge-base", "--is-ancestor", "abc", "origin/main"],
                 )
 
     it("publication preserves drafts, creates absent releases and rejects damage before any child"):
@@ -267,12 +271,14 @@ tests:
                 console := MemoryConsole::new()
                 clock := ManualClock::new(Timestamp::from_unix_milliseconds(0))
                 tag := if dry: "dry-run-v0.0.8-123" else: "v0.0.8"
-                environment := ScriptedEnv::new(
-                    {
-                        "GITHUB_EVENT_NAME": if dry: "workflow_dispatch" else: "push",
-                        "GITHUB_REPOSITORY": "owner/repo",
-                        "RELEASE_TAG": tag,
-                    }
+                environment := box(
+                    ScriptedEnv::new(
+                        {
+                            "GITHUB_EVENT_NAME": if dry: "workflow_dispatch" else: "push",
+                            "GITHUB_REPOSITORY": "owner/repo",
+                            "RELEASE_TAG": tag,
+                        }
+                    )
                 )
                 $.with(
                     FsRead=fs,
@@ -315,8 +321,8 @@ tests:
                         assert_equal(calls.len(), if prior == "null": 4 else: 3)
                         if prior == "null":
                             assert_equal(
-                                calls[1].args,
-                                [
+                                &calls[1].args,
+                                &[
                                     "release",
                                     "create",
                                     tag,
@@ -329,12 +335,12 @@ tests:
                                     string(directory.join("notes.md")),
                                 ],
                             )
-                        upload := calls[calls.len() - 2].args
+                        upload := &calls[calls.len() - 2].args
                         assert_equal(upload[0], "release")
                         assert_equal(upload[1], "upload")
                         assert_equal(upload.len(), 9)
                         assert_equal(upload[8], "--clobber")
-                        edit := calls[calls.len() - 1].args
+                        edit := &calls[calls.len() - 1].args
                         assert_equal(
                             edit[edit.len() - 1],
                             if dry: "--draft=true" else: "--draft=false"

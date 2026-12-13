@@ -19,20 +19,20 @@ struct Counter:
 
 impl Counter:
     fn add(&mut self, key: string, count: usize = 1) -> void:
-        if !self.values.contains_key(key):
+        if !self.values.contains_key(&key):
             self.order.push(key)
-        self.values[key] = self.values.get(key).unwrap_or(0) + count
+        self.values[key] = self.values.get(&key).copied().unwrap_or(0) + count
 
     fn json(&self) -> Json:
         let mut fields = JsonObject::new()
-        for key in self.order:
-            fields.set(key, to_json(self.values[key]))
+        for key in &self.order:
+            fields.set(*key, to_json(self.values[&*key]).expect("counts are unsigned integers"))
         .Object(fields)
 
-fn initialized(names: List[string]) -> Counter:
+fn initialized(names: &List[string]) -> Counter:
     let mut result = Counter {}
     for name in names:
-        result.add(name, 0)
+        result.add(*name, 0)
     result
 
 struct Chapter:
@@ -52,17 +52,17 @@ pub struct Counts:
 
 impl Counts:
     pub fn new() -> Counts:
-        Counts { tiers: initialized(TIERS), kinds: initialized(KINDS) }
+        Counts { tiers: initialized(&TIERS), kinds: initialized(&KINDS) }
 
     pub fn json(&self) -> Json:
         let mut fields = JsonObject::new()
         let mut chapters: List[Json] = []
-        for chapter in self.chapters:
+        for chapter in &self.chapters:
             let mut row = JsonObject::new()
             row.set("chapter", .Text(chapter.name))
             row.set("tier", .Text(chapter.tier))
             row.set("prefix", .Text(chapter.prefix))
-            row.set("rules", to_json(chapter.rules))
+            row.set("rules", to_json(chapter.rules).expect("rule counts are unsigned integers"))
             row.set("kinds", chapter.kinds.json())
             chapters.push(.Object(row))
         fields.set("chapters", .Array(chapters))
@@ -70,7 +70,7 @@ impl Counts:
         fields.set("topics", self.topics.json())
         fields.set("tiers", self.tiers.json())
         fields.set("kinds", self.kinds.json())
-        fields.set("total", to_json(self.total))
+        fields.set("total", to_json(self.total).expect("the total is an unsigned integer"))
         .Object(fields)
 
 pub struct Patterns:
@@ -154,17 +154,17 @@ pub fn add(
     else:
         "language"
     blocks := prose_blocks(text, &patterns.prose, true)
-    markers := rule_markers(blocks, &patterns.prose).markers
+    markers := rule_markers(&blocks, &patterns.prose).markers
     lines := [for split_piece in text.split("\n") => split_piece]
     let mut stack: List[Heading] = []
     let block_at: usize = 0
     let syntax = false
     let intrinsic = false
-    let mut own = initialized(KINDS)
+    let mut own = initialized(&KINDS)
     # cost: blocks and markers are source ordered. Each heading is pushed
     # and popped once; Markdown heading depth is at most six. There is no
     # section search per rule (the old sectionAt used findLast).
-    for marker in markers:
+    for marker in &markers:
         while block_at < blocks.len() && blocks[block_at].line <= marker.line:
             block := blocks[block_at]
             if block.kind == .Heading:
@@ -215,14 +215,14 @@ pub fn load!(spec: Path) -> Result[Counts, ToolError] $ FsRead:
     # syntax-error is recognized only if the normative diagnostic table names it.
     diagnostics := DiagnosticPatterns::new()?
     flow := read_text!(spec.join("lang/06-control-flow.md")).unwrap_or("")
-    known := codes(readme, flow, &diagnostics).contains_key("syntax-error")
+    known := codes(readme, flow, &diagnostics).contains_key(&"syntax-error")
     patterns := Patterns::new()?
     let mut result = Counts::new()
     for path in chapter_names!(spec)?:
         add(
             &mut result,
             path,
-            prefixes.get(path).unwrap_or("-"),
+            prefixes.get(&path).copied().unwrap_or("-"),
             read_text!(spec.join(path)).unwrap_or(""),
             &patterns,
             known,
@@ -242,14 +242,14 @@ pub fn report(result: Counts, view: string = "chapter") -> string:
         out.push("")
         header := ["Chapter", "Rules", KINDS.map(fn(kind): "$kind (heuristic)")...]
         rows := result.chapters.map(fn(row):
-            [row.name, "${row.rules}", KINDS.map(fn(kind): "${row.kinds.values[*kind]}")...]
+            [row.name, "${row.rules}", KINDS.map(fn(kind): "${row.kinds.values[&*kind]}")...]
         )
         out.extend(table(header, rows, 1))
         out.push("")
         out.extend(
             table(
                 ["Kind (heuristic)", "Rules"],
-                KINDS.map(fn(kind): [*kind, "${result.kinds.values[*kind]}"]),
+                KINDS.map(fn(kind): [*kind, "${result.kinds.values[&*kind]}"]),
                 1,
             )
         )
@@ -262,9 +262,9 @@ pub fn report(result: Counts, view: string = "chapter") -> string:
             )
         )
     out.push("")
-    out.push("Language tier: ${result.tiers.values["language"]}")
-    out.push("Stdlib tier: ${result.tiers.values["std"]}")
-    out.push("CLI tier: ${result.tiers.values["cli"]}")
+    out.push("Language tier: ${result.tiers.values[&"language"]}")
+    out.push("Stdlib tier: ${result.tiers.values[&"std"]}")
+    out.push("CLI tier: ${result.tiers.values[&"cli"]}")
     out.push("Total: ${result.total}")
     out.join("\n") + "\n"
 
@@ -296,8 +296,8 @@ tests:
             &patterns,
             false,
         )
-        assert_equal(result.kinds.values["syntax"], 1)
-        assert_equal(result.kinds.values["semantic"], 2)
+        assert_equal(result.kinds.values[&"syntax"], 1)
+        assert_equal(result.kinds.values[&"semantic"], 2)
 
     it("counts preserve tier precedence, heading scope, inline code and first-key order"):
         patterns := Patterns::new().expect("patterns")
@@ -318,13 +318,13 @@ tests:
         )
         add(&mut result, "cli/command-line.md", "cli", "r[cli.syntax] `syntax-error`.\n", &patterns)
         assert_equal(result.total, 8)
-        assert_equal(result.kinds.values["syntax"], 2)
-        assert_equal(result.kinds.values["intrinsic"], 2)
-        assert_equal(result.kinds.values["semantic"], 2)
-        assert_equal(result.kinds.values["core-library"], 1)
-        assert_equal(result.kinds.values["tooling"], 1)
+        assert_equal(result.kinds.values[&"syntax"], 2)
+        assert_equal(result.kinds.values[&"intrinsic"], 2)
+        assert_equal(result.kinds.values[&"semantic"], 2)
+        assert_equal(result.kinds.values[&"core-library"], 1)
+        assert_equal(result.kinds.values[&"tooling"], 1)
         assert_equal(result.prefixes.order, ["types", "std-text", "cli"])
-        assert_equal(result.tiers.values["language"], 6)
+        assert_equal(result.tiers.values[&"language"], 6)
 
     it("counts tables align UTF-16 widths and keep numeric columns right aligned"):
         assert_equal(

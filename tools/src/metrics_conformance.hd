@@ -25,12 +25,12 @@ pub fn counts(output: string) -> Result[Counts?, ToolError]:
         if (matched := summary.captures(line)).is_some():
             fields := matched.expect("summary")
             found = true
-            result.passed += group(fields, 1)
+            result.passed += group(&fields, 1)
                 .parse::[f64]()
                 .map_err(fn(error): ToolError.Host("$error"))?
             result.selected += (
-                group(fields, 3).parse::[f64]().map_err(fn(error): ToolError.Host("$error"))?
-                - group(fields, 2).parse::[f64]().map_err(fn(error): ToolError.Host("$error"))?
+                group(&fields, 3).parse::[f64]().map_err(fn(error): ToolError.Host("$error"))?
+                - group(&fields, 2).parse::[f64]().map_err(fn(error): ToolError.Host("$error"))?
             )
     .Ok(if found: .Some(result) else: .None)
 
@@ -81,9 +81,9 @@ pub fn run!(
         command := HdCommand { argv: ["cargo"], display: "cargo" }
         match invoke_timed!(
             &command,
-            ["test", "-q", "-p", crate, "--test", test, features...],
+            &["test", "-q", "-p", crate, "--test", test, features...],
             root,
-            [("HD_CACHE", .Some(string(cache.path)))],
+            &[("HD_CACHE", .Some(string(cache.path)))],
             seconds=1800,
         ):
             .Ok(output) => outputs.push(output.stdout)
@@ -155,10 +155,10 @@ tests:
             assert_equal(results[1].value, "0")
         calls := process.received()
         assert_equal(calls.len(), 2)
-        assert_equal(calls[0].args, ["test", "-q", "-p", "hd_driver", "--test", "conformance"])
+        assert_equal(&calls[0].args, &["test", "-q", "-p", "hd_driver", "--test", "conformance"])
         assert_equal(
-            calls[1].args,
-            [
+            &calls[1].args,
+            &[
                 "test",
                 "-q",
                 "-p",

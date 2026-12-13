@@ -73,26 +73,26 @@ impl RustRules:
             ):
                 continue
             while header_cursor < headers.len():
-                header := headers[header_cursor]
+                header := &headers[header_cursor]
                 # ruled out: every Captures contains group 0, the whole match.
                 whole := header.get(0).expect("whole match")
                 if whole.end > literal.start:
                     break
                 name := group(header, 2)
-                if !self.names.contains_key(name):
+                if !self.names.contains_key(&name):
                     self.names[name] = self.names.len()
                 current = .Some(
                     Header {
                         start: whole.start,
                         indent: group(header, 1),
                         name,
-                        key: self.names[name],
+                        key: self.names[&name],
                     },
                 )
                 closed = false
                 header_cursor += 1
             while close_cursor < closes.len():
-                close := closes[close_cursor]
+                close := &closes[close_cursor]
                 # ruled out: every Captures contains group 0, the whole match.
                 whole := close.get(0).expect("whole match")
                 if whole.end > literal.start:
@@ -189,7 +189,7 @@ fn strings(text: string) -> List[Literal]:
             end := next_plain[quote_cursor]
             if end < count:
                 result.push(
-                    Literal { start: at, value: decode(text, bytes, open + 1, quotes[end].at) },
+                    Literal { start: at, value: decode(text, &bytes, open + 1, quotes[end].at) },
                 )
                 at = quotes[end].at + 1
                 continue
@@ -214,7 +214,7 @@ fn strings(text: string) -> List[Literal]:
 
 # Preserve the reference's deliberately partial escape decoding, not Rust's
 # full escape semantics: backslash-n is a newline, other escapes are trimmed.
-fn decode(text: string, bytes: List[u8], start: usize, end: usize) -> string:
+fn decode(text: string, bytes: &List[u8], start: usize, end: usize) -> string:
     let mut result: List[u8] = []
     let at = start
     while at < end:

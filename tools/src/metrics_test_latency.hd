@@ -50,14 +50,14 @@ fn measure!(
     package := generate_package!(&mut catalog, NAME, 10000)?
     directory := directories.create!("pkg-10k")?
     cache := directories.create!("cache")?
-    write_tree!(directory, package.files)?
+    write_tree!(directory, &package.files)?
     let environment: List[(string, string?)] = [("HD_CACHE", .Some(string(cache)))]
     eprintln("  $NAME: ${package.lines} lines; warm-up test")
     warm := capture!(
         hd,
-        ["test", "--filter", package.modules[0].test_name],
+        &["test", "--filter", package.modules[0].test_name],
         directory,
-        environment,
+        &environment,
         seconds=60,
     )?
     if (reason := problem(&warm, 60, "the warm-up test")?).is_some():
@@ -67,16 +67,16 @@ fn measure!(
     # cost: the original five body edits/checks; one selected file read/write
     # per edit, one linear pass over each reply, and a fixed five-sample sort.
     for index in 0..5:
-        module := package.modules[((2 * index + 1) * package.modules.len()) / 10]
+        module := &package.modules[((2 * index + 1) * package.modules.len()) / 10]
         path := directory.join(module.file)
         original := read_text!(path).map_err(fn(error): ToolError.Host("$error"))?
         write_text!(path, editors.body(original)?).map_err(fn(error): ToolError.Host("$error"))?
         start := monotonic()
         output := capture!(
             hd,
-            ["test", "--filter", module.test_name, "--format", "json"],
+            &["test", "--filter", module.test_name, "--format", "json"],
             directory,
-            environment,
+            &environment,
             seconds=10,
         )?
         milliseconds := elapsed(start).as_milliseconds()

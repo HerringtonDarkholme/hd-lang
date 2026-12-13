@@ -34,11 +34,11 @@ pub fn read_link_map(text: string) -> Result[LinkMap, ToolError]:
     for line in text.split("\n"):
         let .Some(found) = row.captures(line) else:
             continue
-        address := group(found, 1)
-        offset := hexadecimal(group(found, 2))
-        size := hexadecimal(group(found, 3))
-        indent := group(found, 4).len()
-        name := group(found, 5)
+        address := group(&found, 1)
+        offset := hexadecimal(group(&found, 2))
+        size := hexadecimal(group(&found, 3))
+        indent := group(&found, 4).len()
+        name := group(&found, 5)
         if address == "-" && indent == 0:
             sections.push(Section { name, bytes: size })
             in_code = name == "CODE"
@@ -72,7 +72,7 @@ tests:
         assert_equal(map.sections.len(), 2)
         assert_equal(map.sections[1].bytes, 20.0)
         assert_equal(map.linked.len(), 2)
-        assert_equal(map.linked[0].names, ["hd_web::inner", "hd_web::alias"])
+        assert_equal(&map.linked[0].names, &["hd_web::inner", "hd_web::alias"])
         assert_equal(map.linked[1].linkerOffset, 74.0)
 
     it("web link map: unmatched symbols fail and non-code rows stay out"):

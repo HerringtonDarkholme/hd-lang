@@ -1,7 +1,7 @@
 use pkg.doc_files.ToolError
 use pkg.metrics_model.{Run, Target, Patterns, key}
 
-pub fn verify(before: Run, after: Run) -> Result[List[string], ToolError]:
+pub fn verify(before: &Run, after: &Run) -> Result[List[string], ToolError]:
     if before.commit != after.commit:
         return .Err(.Host("repeatability needs two runs of the same commit"))
     if before.hd != after.hd:
@@ -17,11 +17,11 @@ pub fn verify(before: Run, after: Run) -> Result[List[string], ToolError]:
     # cost: index each run once, then constant required groups and one
     # lookup per compared target; no scan per metric or history walk.
     let mut previous: Map[string, Target] = {}
-    for row in before.results:
-        previous[key(&row)] = row
+    for row in &before.results:
+        previous[key(row)] = *row
     for run in [before, after]:
         let mut counts: Map[string, usize] = {}
-        for row in run.results:
+        for row in &run.results:
             if ["allocations", "size-startup-heap", "dead-code", "long-run-memory"].contains(
                 &row.metric,
             ):
@@ -31,20 +31,21 @@ pub fn verify(before: Run, after: Run) -> Result[List[string], ToolError]:
                             "${row.metric}: ${row.name} has no measured value: ${row.note.unwrap_or("")}",
                         ),
                     )
-                counts[row.metric] = counts.get(row.metric).unwrap_or(0) + 1
+                counts[row.metric] = counts.get(&row.metric).copied().unwrap_or(0) + 1
         for (metric, required) in [
             ("allocations", 4),
             ("size-startup-heap", 4),
             ("dead-code", 2),
             ("long-run-memory", 1),
         ]:
-            if counts.get(metric).unwrap_or(0) != required:
+            if counts.get(&metric).copied().unwrap_or(0) != required:
                 return .Err(.Host("$metric must report $required values in each run"))
     let compared: usize = 0
-    for row in after.results:
+    for row in &after.results:
         if !["check-cost", "host-call-overhead", "serde-throughput"].contains(&row.metric):
             continue
-        old := previous.get(key(&row))
+        old := previous.get(&key(row))
+            .copied()
             .ok_or(ToolError.Host("missing previous ${row.metric}: ${row.name}"))?
         change := patterns.relative_change(old.value, row.value)
             .ok_or(ToolError.Host("incomparable ${row.metric}: ${old.value}, ${row.value}"))?
@@ -131,17 +132,21 @@ tests:
         before := sample()
         let mut after = sample()
         after.results[0].value = "1.15x"
-        assert(verify(before, after).is_ok())
+        assert(verify(&before, &after).is_ok())
         after.results[0].value = "1.16x"
-        assert(verify(before, after).is_err())
+        assert(verify(&before, &after).is_err())
         after = sample()
         after.results[6].value = "-"
-        assert(verify(before, after).is_err())
+        assert(verify(&before, &after).is_err())
         after = sample()
         after.machine.cpu = .Some("different CPU")
-        assert(verify(before, after).is_err())
+        assert(verify(&before, &after).is_err())
         after = sample()
         after.results[4].value = "1.16x"
         assert(
-            verify(before, after).err().expect("encode drift").to_string().contains("JSON encode"),
+            verify(&before, &after)
+                .err()
+                .expect("encode drift")
+                .to_string()
+                .contains("JSON encode"),
         )

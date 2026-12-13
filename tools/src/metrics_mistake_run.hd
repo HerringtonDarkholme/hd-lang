@@ -51,9 +51,9 @@ fn check_json!(
 ) -> Result[(List[Json], List[usize]), ToolError] $ Process + Clock:
     result := match invoke_timed!(
         hd,
-        [tool, "--tests", "--format", "json", file],
+        &[tool, "--tests", "--format", "json", file],
         directory,
-        [("HD_CACHE", .Some(string(cache)))],
+        &[("HD_CACHE", .Some(string(cache)))],
         seconds=30,
     ):
         .Ok(output) => output
@@ -64,7 +64,7 @@ fn check_json!(
 fn check_case!(
     hd: &HdCommand,
     directory: Path,
-    mistake: Mistake,
+    mistake: &Mistake,
     cache: Path,
     engine: &Engine,
 ) -> Result[Outcome, ToolError] $ Process + Clock + FsWrite:
@@ -79,19 +79,19 @@ fn check_case!(
     )?
     text_run := capture!(
         hd,
-        [mistake.tool, "--tests", file],
+        &[mistake.tool, "--tests", file],
         directory,
-        [("HD_CACHE", .Some(string(cache)))],
+        &[("HD_CACHE", .Some(string(cache)))],
         30,
     )?
     reported := diagnostics.find(fn(item):
         item.get("code").and_then(fn(code): code.as_text()) == .Some(mistake.code)
     )
         .or(diagnostics.get(0))
-    fix_field_seen := diagnostics.any(fn(item): has_fix_field(*item))
-    edits := reported.and_then(fix_of)
+    fix_field_seen := diagnostics.any(fn(item): has_fix_field(item))
+    edits := reported.as_ref().and_then(fix_of)
     let mut result = Outcome {
-        mistake,
+        mistake: mistake.clone(),
         diagnostics,
         diagnostic_json_bytes,
         text: text_run.stdout + text_run.stderr,
@@ -123,23 +123,25 @@ fn run_one!(
     write_text!(directory.path.join("${mistake.name}.hd"), mistake.text)
         .map_err(fn(error): ToolError.Host("$error"))?
     .Ok(
-        check_case!(hd, directory.path, mistake, cache, engine)
-            .unwrap_or_else(fn(error): Outcome { mistake, problem: .Some("$error") })
+        match check_case!(hd, directory.path, &mistake, cache, engine):
+            .Ok(outcome) => outcome
+            .Err(error) => Outcome { mistake, problem: .Some("$error") }
     )
 
 fn run_all!(
     root: Path,
-    hd: HdCommand,
+    hd: &HdCommand,
     cache: Path,
     keep: bool,
 ) -> Result[List[Outcome], ToolError] $ FsRead + FsWrite + Process + Clock + Console:
+    hd := box(hd.clone())
     directory := root.join("bench/metrics/fixtures/mistakes")
     let mut names = [for entry in list_dir!(directory).map_err(fn(error): ToolError.Host("$error"))?
     if entry.name.ends_with(".hd") => entry.name]
     names.sort()
     parser := Parser::new()?
     # Compile immutable whitespace patterns once for the corpus, not once per check.
-    engine := Engine::new()?
+    engine := box(Engine::new()?)
     let mut corpus: List[Mistake] = []
     for name in names:
         file := directory.join(name)
@@ -151,7 +153,7 @@ fn run_all!(
         corpus,
         4,
         fn!(mistake: Mistake) -> Result[Outcome, ToolError] $ FsWrite + Process + Clock:
-            run_one!(&hd, mistake, cache, keep, &engine)
+            run_one!(&*hd, mistake, cache, keep, &*engine)
     )
     let mut outcomes: List[Outcome] = []
     for item in found:
@@ -162,7 +164,7 @@ struct State:
     root: Path
     cache: Path
     keep: bool
-    commands: Map[string, *mut AsyncMutex[Result[List[Outcome], ToolError]?]] = {}
+    commands: Map[string, *mut AsyncMutex[Result[*List[Outcome], ToolError]?]] = {}
 
 pub struct Corpus:
     state: *mut State
@@ -174,25 +176,26 @@ impl Corpus:
     pub fn outcomes!(
         &self,
         hd: &HdCommand,
-    ) -> Result[List[Outcome], ToolError] $ FsRead + FsWrite + Process + Clock + Console:
-        cell := match self.state.commands.get(hd.display):
+    ) -> Result[*List[Outcome], ToolError] $ FsRead + FsWrite + Process + Clock + Console:
+        cell := match self.state.commands.get(&hd.display).copied():
             .Some(saved) => saved
             .None =>
-                created := box(AsyncMutex::[Result[List[Outcome], ToolError]?]::new(.None))
+                created := box(AsyncMutex::[Result[*List[Outcome], ToolError]?]::new(.None))
                 self.state.commands[hd.display] = created
                 created
         root := self.state.root
         cache := self.state.cache
         keep := self.state.keep
-        owned := *hd
-        cell.lock!(fn!(saved: &mut (Result[List[Outcome], ToolError]?)) -> Result[
-            List[Outcome],
+        owned := box(hd.clone())
+        cell.lock!(fn!(saved: &mut (Result[*List[Outcome], ToolError]?)) -> Result[
+            *List[Outcome],
             ToolError,
         ] $ FsRead + FsWrite + Process + Clock + Console:
-            if (previous := *saved).is_some():
-                return previous.expect("cached outcomes")
-            result := run_all!(root, owned, cache, keep)
-            *saved = .Some(result)
+            if (previous := saved.as_ref()).is_some():
+                return previous.expect("cached outcomes").clone()
+            result := run_all!(root, &*owned, cache, keep)
+                .map(fn(rows) -> *List[Outcome]: box(rows))
+            *saved = .Some(result.clone())
             result
         )
 

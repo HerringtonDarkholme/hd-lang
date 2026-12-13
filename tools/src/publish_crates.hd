@@ -23,12 +23,12 @@ use std.process.Process
 use std.time.{Clock, s, sleep}
 use std.console.{print, eprint}
 
-@derive(Deserialize)
+@derive(Clone, Deserialize)
 pub struct Dependency:
     pub name: string
     pub kind: string? = .None
 
-@derive(Deserialize)
+@derive(Clone, Deserialize)
 pub struct Crate:
     pub name: string
     pub version: string
@@ -40,39 +40,39 @@ struct Metadata:
     packages: List[Crate]
 
 fn publishable(crate: &Crate) -> bool:
-    crate.publish.map(fn(registries): !registries.is_empty()).unwrap_or(true)
+    crate.publish.as_ref().map(fn(registries): !registries.is_empty()).unwrap_or(true)
 
 # Iterative postorder DFS with adjacency computed once: O(crates + edges).
 pub fn order(packages: List[Crate]) -> Result[List[Crate], ToolError]:
-    let mut by_name: Map[string, Crate] = {}
-    for crate in packages:
+    let mut by_name: Map[string, &Crate] = {}
+    for crate in &packages:
         by_name[crate.name] = crate
     let mut edges: Map[string, List[string]] = {}
-    for crate in packages:
-        edges[crate.name] = [for dep in crate.dependencies if dep.kind != .Some(
+    for crate in &packages:
+        edges[crate.name] = [for dep in &crate.dependencies if dep.kind != .Some(
             "dev",
-        ) && by_name.contains_key(dep.name) => dep.name]
+        ) && by_name.contains_key(&dep.name) => dep.name]
     let mut state: Map[string, u8] = {}
     let mut output: List[Crate] = []
-    for start in packages:
-        if !publishable(&start) || state.contains_key(start.name):
+    for start in &packages:
+        if !publishable(start) || state.contains_key(&start.name):
             continue
         let mut stack: List[(string, usize)] = [(start.name, 0)]
         state[start.name] = 1
         while !stack.is_empty():
             at := stack.len() - 1
             let (name, next) = stack[at]
-            children := edges[name]
+            children := &edges[&name]
             if next == children.len():
                 state[name] = 2
-                output.push(by_name[name])
+                output.push((*by_name[&name]).clone())
                 _ := stack.pop()
                 continue
             stack[at] = (name, next + 1)
             dependency := children[next]
-            if !publishable(&by_name[dependency]):
+            if !publishable(by_name[&dependency]):
                 return .Err(.Host("$name depends on $dependency, which is not published"))
-            match state.get(dependency):
+            match state.get(&dependency):
                 .Some(1) => return .Err(.Host("$name and $dependency depend on each other"))
                 .Some(2) => pass
                 _ =>
@@ -86,7 +86,7 @@ fn execute!(
     environment: List[(string, string?)] = [],
     seconds: i64 = 120,
 ) -> Result[Captured, ToolError] $ Process + Clock:
-    capture!(&HdCommand { argv, display: argv.join(" ") }, [], cwd, environment, seconds)
+    capture!(&HdCommand { display: argv.join(" "), argv }, &[], cwd, &environment, seconds)
 
 fn command!(
     cwd: Path,
@@ -95,7 +95,7 @@ fn command!(
     seconds: i64 = 120,
     echo: bool = false,
 ) -> Result[string, ToolError] $ Process + Clock + Console:
-    output := execute!(cwd, argv, environment, seconds)?
+    output := execute!(cwd, argv.clone(), environment, seconds)?
     if echo:
         print(output.stdout)
         eprint(output.stderr)
@@ -130,7 +130,7 @@ fn copy_files!(
     for file in files:
         to := destination.join(file.strip_prefix(strip).unwrap_or(file))
         parent := to.parent().ok_or(ToolError.Host("no destination parent"))?
-        if !made.contains_key(parent):
+        if !made.contains_key(&parent):
             create_dir_all!(parent).map_err(fn(error): ToolError.Host("$error"))?
             made[parent] = true
         copy!(root.join(file), to).map_err(fn(error): ToolError.Host("$error"))?
@@ -229,7 +229,7 @@ pub fn main() -> void \$ Console:
         ("HD_HOME", .Some(string(tree_home))),
         ("HD_CACHE", .Some(string(work.join("cache")))),
     ]
-    first := execute!(elsewhere, [string(hd), "main.hd"], run_env)?
+    first := execute!(elsewhere, [string(hd), "main.hd"], run_env.clone())?
     if first.status != .Some(0) || first.stdout != "true\n":
         return .Err(
             .Host(
@@ -243,7 +243,7 @@ pub fn main() -> void \$ Console:
     ):
         return .Err(.Host("$hd embeds std's text: it holds $marker"))
     remove_dir_all!(tree).map_err(fn(error): ToolError.Host("$error"))?
-    missing := execute!(elsewhere, [string(hd), "main.hd"], run_env)?
+    missing := execute!(elsewhere, [string(hd), "main.hd"], run_env.clone())?
     if (
         missing.status == .Some(0)
         || !missing.stderr.contains(string(tree))
@@ -254,8 +254,8 @@ pub fn main() -> void \$ Console:
                 "without its std tree the installed hd must name $tree and the reinstall: ${missing.stderr}",
             ),
         )
-    install!(unpacked, install_args, isolated)?
-    restored := execute!(elsewhere, [string(hd), "main.hd"], run_env)?
+    install!(unpacked, install_args.clone(), isolated.clone())?
+    restored := execute!(elsewhere, [string(hd), "main.hd"], run_env.clone())?
     if restored.status != .Some(0) || restored.stdout != "true\n":
         return .Err(.Host("cargo install --force did not restore $tree: ${restored.stderr}"))
     println("the installed hd ran std.regex from $tree without Node")
@@ -318,7 +318,8 @@ pub fn run!(
     )
         .map_err(fn(error): ToolError.Host("$error"))?
     crates := order(metadata.packages)?
-    installed := crates.find(fn(crate): crate.name == "hd-lang")
+    installed := crates.iter()
+        .find(fn(crate): crate.name == "hd-lang")
         .ok_or(ToolError.Host("hd-lang is not a publishable crate of the workspace"))?
     println("${crates.len()} crates: ${crates.map(fn(crate): crate.name).join(" ")}")
     home := work.join("home")
@@ -337,7 +338,7 @@ pub fn run!(
         ("HD_HOME", .Some(string(hd_home))),
     ]
     let mut selected: List[string] = []
-    for crate in crates:
+    for crate in &crates:
         selected.extend(["-p", crate.name])
     install!(
         stage,
@@ -350,11 +351,11 @@ pub fn run!(
             string(target),
             selected...,
         ],
-        isolated,
+        isolated.clone(),
     )?
     unpacked := work.join("unpacked")
     create_dir_all!(unpacked).map_err(fn(error): ToolError.Host("$error"))?
-    for crate in crates:
+    for crate in &crates:
         _ := command!(
             root,
             [
@@ -372,12 +373,12 @@ pub fn run!(
     )
         .map_err(fn(error): ToolError.Host("$error"))?
     let mut patches: List[string] = []
-    for crate in crates:
+    for crate in &crates:
         if crate.name != installed.name:
             patches.extend(
                 [
                     "--config",
-                    "patch.crates-io.${crate.name}.path=${encode(string(unpacked.join("${crate.name}-${crate.version}")))}",
+                    "patch.crates-io.${crate.name}.path=${encode(string(unpacked.join("${crate.name}-${crate.version}"))).expect("JSON encodes")}",
                 ],
             )
     create_dir_all!(home).map_err(fn(error): ToolError.Host("$error"))?
@@ -395,13 +396,15 @@ pub fn run!(
         string(target),
         patches...,
     ]
-    install!(unpacked, install_args, isolated)?
+    install!(unpacked, install_args.clone(), isolated.clone())?
     built := list_dir!(target.join("release/build")).map_err(fn(error): ToolError.Host("$error"))?
     let mut compiled: Map[string, bool] = {}
     for entry in built:
         compiled[entry.path.file_name().unwrap_or("")] = true
-    missed := crates.filter(fn(crate): !compiled.contains_key(crate.name))
+    missed := crates.iter()
+        .filter(fn(crate): !compiled.contains_key(&crate.name))
         .map(fn(crate): crate.name)
+        .collect::[List[string]]()
     if !missed.is_empty():
         return .Err(.Host("hd-lang does not build ${missed.join(", ")}; verify it another way"))
     windows := $.use(Sys).os().map_err(fn(error): ToolError.Host("$error"))? == "windows"
@@ -418,9 +421,9 @@ pub fn run!(
     if publish:
         let waits = 0
         limited := pattern("(?i)429|too many|try again after")?
-        for crate in crates:
+        for crate in &crates:
             while true:
-                if published!(root, &crate)?:
+                if published!(root, crate)?:
                     println("${crate.name} ${crate.version} is on crates.io already")
                     break
                 result := execute!(

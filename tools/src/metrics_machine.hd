@@ -21,7 +21,7 @@ pub fn cpu_model!(os: string, root: Path) -> string? $ FsRead + Process + Clock:
         return .None
     if os == "macos":
         command := HdCommand { argv: ["/usr/sbin/sysctl"], display: "sysctl" }
-        output := invoke_timed!(&command, ["-n", "machdep.cpu.brand_string"], root, seconds=10)
+        output := invoke_timed!(&command, &["-n", "machdep.cpu.brand_string"], root, seconds=10)
             .ok()?
         value := output.stdout.trim()
         if output.status == 0 && !value.is_empty():

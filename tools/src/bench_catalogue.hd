@@ -45,7 +45,8 @@ pub fn load!(root: Path) -> Result[Catalogue, ToolError] $ Process + Clock:
         "import json,sys,tomllib; print(json.dumps(tomllib.load(open(sys.argv[1], 'rb'))))",
         string(root.join("bench/programs/cases.toml")),
     ]
-    output := capture!(&HdCommand { argv, display: argv.join(" ") }, [], root, [], seconds=20)?
+    display := argv.join(" ")
+    output := capture!(&HdCommand { argv, display }, &[], root, &[], seconds=20)?
     if output.timed_out || output.status != .Some(0):
         return .Err(.Host(output.stderr + output.stdout))
     decode::[Catalogue](output.stdout).map_err(fn(error): ToolError.Host("$error"))
@@ -58,10 +59,10 @@ pub fn audit_paths!(root: Path) -> Result[List[string], ToolError] $ Process + C
     .Ok(paths)
 
 ## Runtime arguments and exact file scopes shared by timing and counter drivers.
-pub fn runtime_input(root: Path, item: &Case, args: List[string]) -> RunInput:
+pub fn runtime_input(root: Path, item: &Case, args: &List[string]) -> RunInput:
     # cost: one pass over declared files, O(total resolved path bytes).
     RunInput {
-        args,
+        args: args.clone(),
         program: item.name,
-        read: [for file in item.readFiles => string(root.join(file))],
+        read: [for file in &item.readFiles => string(root.join(*file))],
     }

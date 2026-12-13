@@ -7,17 +7,19 @@ fn check_output!(
     spec: Path,
     path: string,
     contents: string,
-    loaded: Map[string, string?],
+    loaded: &Map[string, string?],
 ) -> Result[void, ToolError] $ FsRead:
     relative := path.strip_prefix("conformance/")
-    actual := match relative.and_then(fn(name): loaded.get(name)):
-        .Some(value) => value
-        .None => read_text!(spec.join(path)).ok()
+    actual := match (match relative:
+        .Some(name) => loaded.get(&name).copied()
+        .None => .None):
+            .Some(value) => value
+            .None => read_text!(spec.join(path)).ok()
     if actual != .Some(contents):
         return .Err(.Host("generated file is stale: $path"))
     .Ok(())
 
-fn written(generated: List[Fixture]) -> Map[string, bool]:
+fn written(generated: &List[Fixture]) -> Map[string, bool]:
     {for item in generated => item.path: true}
 
 fn stale!(spec: Path, paths: Map[string, bool]) -> List[(string, Path)] $ FsRead:
@@ -28,21 +30,21 @@ fn stale!(spec: Path, paths: Map[string, bool]) -> List[(string, Path)] $ FsRead
         for entry in list_dir!(spec.join(directory)).unwrap_or([]):
             name := entry.path.file_name().unwrap_or("")
             path := "$directory/$name"
-            if name.starts_with("pointer-loan-") && !paths.contains_key(path):
+            if name.starts_with("pointer-loan-") && !paths.contains_key(&path):
                 found.push((path, entry.path))
     found
 
-pub fn check!(spec: Path, loaded: Map[string, string?] = {}) -> Result[usize, ToolError] $ FsRead:
+pub fn check!(spec: Path, loaded: &Map[string, string?] = &{}) -> Result[usize, ToolError] $ FsRead:
     generated := fixtures()
     # cost: each expected fixture is checked once. check-spec supplies its
     # existing fixture contents, avoiding another read of the same files.
-    for item in generated:
+    for item in &generated:
         check_output!(spec, item.path, item.contents, loaded)?
-    for item in stale!(spec, written(generated)):
+    for item in stale!(spec, written(&generated)):
         return .Err(.Host("stale generated file: ${item._0}"))
     previous := read_text!(spec.join("conformance/cases.tsv"))
         .map_err(fn(error): ToolError.Host("$error"))?
-    check_output!(spec, "conformance/cases.tsv", index(previous, generated), {})?
+    check_output!(spec, "conformance/cases.tsv", index(previous, &generated), &{})?
     .Ok(generated.len())
 
 fn output!(spec: Path, path: string, contents: string) -> Result[void, ToolError] $ FsWrite:
@@ -55,13 +57,13 @@ pub fn generate!(spec: Path, checking: bool) -> Result[usize, ToolError] $ FsRea
     if checking:
         return check!(spec)
     generated := fixtures()
-    for item in generated:
+    for item in &generated:
         output!(spec, item.path, item.contents)?
-    for item in stale!(spec, written(generated)):
+    for item in stale!(spec, written(&generated)):
         remove!(item._1).map_err(fn(error): ToolError.Host("$error"))?
     previous := read_text!(spec.join("conformance/cases.tsv"))
         .map_err(fn(error): ToolError.Host("$error"))?
-    output!(spec, "conformance/cases.tsv", index(previous, generated))?
+    output!(spec, "conformance/cases.tsv", index(previous, &generated))?
     .Ok(generated.len())
 
 tests:
@@ -113,17 +115,17 @@ tests:
         fs := MemoryFs::new()
         generated := fixtures()
         let mut loaded: Map[string, string?] = {}
-        for item in generated:
+        for item in &generated:
             loaded[item.path.strip_prefix("conformance/").expect("fixture prefix")] = .Some(
                 item.contents,
             )
         $.with(FsRead=fs, FsWrite=fs):
             create_dir_all!(Path("spec/conformance")).expect("directory")
-            write_text!(Path("spec/conformance/cases.tsv"), index("header\n", generated))
+            write_text!(Path("spec/conformance/cases.tsv"), index("header\n", &generated))
                 .expect("index")
-            assert_equal(check!(Path("spec"), loaded).expect("cached check"), 1555)
+            assert_equal(check!(Path("spec"), &loaded).expect("cached check"), 1555)
             loaded[generated[0].path.strip_prefix("conformance/").expect("prefix")] = .None
-            match check!(Path("spec"), loaded):
+            match check!(Path("spec"), &loaded):
                 .Err(.Host(message)) =>
                     assert_equal(message, "generated file is stale: ${generated[0].path}")
                 .Ok(_) => assert(false, "a known missing cached fixture must fail")

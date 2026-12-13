@@ -29,15 +29,9 @@ pub struct Compiler:
 @error
 enum DocError:
     @error("$error")
-    Process(
-        @from
-        error: ProcessError,
-    )
+    Process(@from error: ProcessError)
     @error("$error")
-    Deadline(
-        @from
-        error: TimedOut,
-    )
+    Deadline(@from error: TimedOut)
 
 REFS := ".agents/skills/hd-lang/reference/std"
 
@@ -130,7 +124,7 @@ pub fn modules(tree: &Map[string, string]) -> List[string]:
     let mut result: List[string] = []
     # cost: one pass over the file names; no file text is read.
     for file in tree.keys():
-        stem := file.replace("\\", "/").strip_suffix(".hd").unwrap_or(file)
+        stem := file.replace("\\", "/").strip_suffix(".hd").unwrap_or(*file)
         name := stem.strip_suffix("/mod").unwrap_or(stem).replace("/", ".")
         if name != "mod" && name != "rt" && !name.starts_with("rt."):
             result.push("std.$name")
@@ -269,22 +263,22 @@ fn extra!(root: Path, output: &List[Artifact]) -> List[string] $ FsRead:
     let mut result: List[string] = []
     for entry in entries:
         file := "$REFS/${entry.path.file_name().unwrap_or("")}"
-        if !made.contains_key(file):
+        if !made.contains_key(&file):
             result.push(file)
     result.sort()
     result
 
 ## The files a write would change: each differing or missing output, then
 ## each extra file in the reference directory.
-pub fn stale!(root: Path, output: List[Artifact]) -> List[string] $ FsRead:
+pub fn stale!(root: Path, output: &List[Artifact]) -> List[string] $ FsRead:
     let mut result = [for artifact in output if read_text!(root.join(artifact.file)).ok() != .Some(
         artifact.text,
     ) => artifact.file]
-    result.extend(extra!(root, &output))
+    result.extend(extra!(root, output))
     result
 
-pub fn write!(root: Path, output: List[Artifact]) -> Result[void, ToolError] $ FsRead + FsWrite:
-    for file in extra!(root, &output):
+pub fn write!(root: Path, output: &List[Artifact]) -> Result[void, ToolError] $ FsRead + FsWrite:
+    for file in extra!(root, output):
         remove!(root.join(file)).map_err(fn(error): ToolError.Host("$error"))?
     for artifact in output:
         write_text!(root.join(artifact.file), artifact.text)
@@ -314,27 +308,27 @@ tests:
             assert(write_text!(root.join("$REFS/sample.txt"), "old rows").is_ok())
             compiler := Compiler { executable: Path("/compiler"), standard: Path("/sdk") }
             output := generate!(root, compiler).expect("generate")
-            assert_equal([for a in output => a.file], ["$REFS/sample.md", "$REFS/README.md"])
+            assert_equal([for a in &output => a.file], ["$REFS/sample.md", "$REFS/README.md"])
             assert_equal(output[0].text, PAGE)
             assert(
                 output[1].text.contains("| [`std.sample`](sample.md) | Samples: one answer. |\n"),
             )
             assert_equal(
-                stale!(root, output),
+                stale!(root, &output),
                 ["$REFS/sample.md", "$REFS/README.md", "$REFS/sample.txt"],
             )
             assert_equal(
                 read_text!(root.join("$REFS/sample.txt")).expect("not removed"),
                 "old rows",
             )
-            assert(write!(root, output).is_ok())
-            assert(stale!(root, output).is_empty())
+            assert(write!(root, &output).is_ok())
+            assert(stale!(root, &output).is_empty())
             assert(stat!(root.join("$REFS/sample.txt")).expect("stat").is_none())
             assert(write_text!(root.join("$REFS/sample.md"), "edited").is_ok())
-            assert_equal(stale!(root, output), ["$REFS/sample.md"])
-            command := process.received()[0]
-            assert_equal(command.args, ["doc", "std.sample"])
-            assert_equal(command.env, [("HD_STD", "/sdk"), ("NO_COLOR", "1")])
+            assert_equal(stale!(root, &output), ["$REFS/sample.md"])
+            command := &process.received()[0]
+            assert_equal(&command.args, &["doc", "std.sample"])
+            assert_equal(&command.env, &[("HD_STD", "/sdk"), ("NO_COLOR", "1")])
             assert(stat!(command.current_dir.expect("temporary package")).expect("stat").is_none())
             assert(write_text!(Path("/sdk/sample.hd"), "older SDK").is_ok())
             assert(generate!(root, compiler).is_err())
@@ -379,7 +373,7 @@ tests:
             compiler := Compiler { executable: Path("/compiler"), standard: Path("/sdk") }
             error := generate!(root, compiler).err().expect("doc failure")
             assert_equal(error.to_string(), "hd doc std.sample exited 7: doc failure")
-            command := process.received()[0]
+            command := &process.received()[0]
             assert(stat!(command.current_dir.expect("temporary package")).expect("stat").is_none())
             foreign := generate!(root, compiler).err().expect("foreign page")
             assert(foreign.to_string().contains("did not return the requested module page"))
@@ -388,7 +382,7 @@ tests:
     it("std api: compiler selection resolves overrides and reports a missing SDK manifest"):
         fs := MemoryFs::new()
         environment := ScriptedEnv::new({ "HD_DOC": "/bin/hd", "HD_DOC_STD": "sdk" })
-        $.with(FsRead=fs, FsWrite=fs, Env=environment):
+        $.with(FsRead=fs, FsWrite=fs, Env=box(environment)):
             for directory in ["/repo", "/bin", "/repo/sdk"]:
                 assert(create_dir_all!(Path(directory)).is_ok())
             assert(write_text!(Path("/bin/hd"), "compiler placeholder").is_ok())
@@ -409,7 +403,7 @@ tests:
         process := ScriptedProcess::new()
         clock := ManualClock::new(Timestamp::from_unix_milliseconds(0))
         environment := ScriptedEnv::new({})
-        $.with(FsRead=fs, FsWrite=fs, Process=process, Clock=clock, Env=environment):
+        $.with(FsRead=fs, FsWrite=fs, Process=process, Clock=clock, Env=box(environment)):
             root := Path("/repo")
             assert(create_dir_all!(root).is_ok())
             # No SDK must not even require a repository std tree.
@@ -435,13 +429,13 @@ tests:
             process.reply("/repo/target/debug/hd", .Ok(ProcessOutput { stdout: PAGE }))
             output := available!(root).expect("local check").expect("matching SDK")
             assert_equal(output.len(), 2)
-            assert_equal(stale!(root, output).len(), 2)
+            assert_equal(stale!(root, &output).len(), 2)
             assert_equal(read_text!(root.join("$REFS/sample.md")).expect("no write"), "stale")
             assert_equal(process.received().len(), 1)
             assert_equal(process.received()[0].program, "/repo/target/debug/hd")
             # An explicit SDK override is honored, including when it is stale.
             selected := ScriptedEnv::new({ "HD_DOC": "target/tools/hd" })
-            $.with(Env=selected):
+            $.with(Env=box(selected)):
                 assert(available!(root).expect("explicit old SDK").is_none())
             assert_equal(process.received().len(), 1)
 
@@ -450,7 +444,7 @@ tests:
         process := ScriptedProcess::new()
         clock := ManualClock::new(Timestamp::from_unix_milliseconds(0))
         environment := ScriptedEnv::new({ "HD_DOC": "/repo/target/tools/hd" })
-        $.with(FsRead=fs, FsWrite=fs, Process=process, Clock=clock, Env=environment):
+        $.with(FsRead=fs, FsWrite=fs, Process=process, Clock=clock, Env=box(environment)):
             root := Path("/repo")
             for directory in ["lib/std", REFS, "target/tools/lib/std"]:
                 assert(create_dir_all!(root.join(directory)).is_ok())

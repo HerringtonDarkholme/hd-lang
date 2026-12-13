@@ -47,12 +47,12 @@ fn edit(
     match kind:
         "body" => .Ok(.Some(editors.body(text)?))
         "signature" =>
-            if state.signed.contains_key(k):
+            if state.signed.contains_key(&k):
                 return .Ok(.None)
             state.signed[k] = true
             .Ok(.Some(editors.signature(text)?))
         "break" =>
-            if state.broken.contains_key(k):
+            if state.broken.contains_key(&k):
                 return .Ok(.None)
             state.broken[k] = true
             .Ok(
@@ -61,7 +61,7 @@ fn edit(
                 ),
             )
         "repair" =>
-            if state.broken.remove(k).is_none():
+            if state.broken.remove(&k).is_none():
                 return .Ok(.None)
             .Ok(
                 .Some(
@@ -69,12 +69,12 @@ fn edit(
                 ),
             )
         "break-test" =>
-            if state.broken_tests.contains_key(k):
+            if state.broken_tests.contains_key(&k):
                 return .Ok(.None)
             state.broken_tests[k] = true
             .Ok(.Some(break_test(text)?))
         "repair-test" =>
-            if state.broken_tests.remove(k).is_none():
+            if state.broken_tests.remove(&k).is_none():
                 return .Ok(.None)
             .Ok(
                 .Some(
@@ -105,7 +105,7 @@ fn field(value: Json?) -> string:
         .None => ""
         .Some(.Null) => ""
         .Some(.Text(text)) => text
-        .Some(other) => encode(other)
+        .Some(other) => encode(other).expect("parsed diagnostic JSON serializes")
 
 pub fn outcome(status: i32?, stdout: string, dir: Path) -> Result[List[string], ToolError]:
     let mut lines: List[string] = []
@@ -126,12 +126,12 @@ pub fn outcome(status: i32?, stdout: string, dir: Path) -> Result[List[string], 
 pub fn difference(left: List[string], right: List[string]) -> string?:
     let mut l: Map[string, bool] = {}
     let mut r: Map[string, bool] = {}
-    for value in left:
-        l[value] = true
-    for value in right:
-        r[value] = true
-    extra := left.find(fn(value): !r.contains_key(*value))
-    missing := right.find(fn(value): !l.contains_key(*value))
+    for value in &left:
+        l[*value] = true
+    for value in &right:
+        r[*value] = true
+    extra := left.find(fn(value): !r.contains_key(&*value))
+    missing := right.find(fn(value): !l.contains_key(&*value))
     let mut parts: List[string] = []
     if (value := extra).is_some():
         parts.push("incremental only: ${value.expect("extra")}")
@@ -141,7 +141,7 @@ pub fn difference(left: List[string], right: List[string]) -> string?:
 
 fn compare!(
     hd: &HdCommand,
-    args: List[string],
+    args: &List[string],
     working: Path,
     cache: Path,
     keep: bool,
@@ -149,8 +149,8 @@ fn compare!(
     using! dirs = Directories::new(keep)
     fresh := dirs.copy!(working, "clean")?
     clean_cache := dirs.create!("cache")?
-    a := capture!(hd, args, working, [("HD_CACHE", .Some(string(cache)))], seconds=120)?
-    b := capture!(hd, args, fresh, [("HD_CACHE", .Some(string(clean_cache)))], seconds=120)?
+    a := capture!(hd, args, working, &[("HD_CACHE", .Some(string(cache)))], seconds=120)?
+    b := capture!(hd, args, fresh, &[("HD_CACHE", .Some(string(clean_cache)))], seconds=120)?
     if a.timed_out || b.timed_out:
         return .Ok(.Some("hd ${args.join(" ")} timed out"))
     .Ok(difference(outcome(a.status, a.stdout, working)?, outcome(b.status, b.stdout, fresh)?))
@@ -167,21 +167,27 @@ fn script!(
     cache := dirs.create!("cache")?
     let mut catalog = Catalog::new(root)?
     package := generate_package!(&mut catalog, NAME, 1000)?
-    write_tree!(dir, package.files)?
+    write_tree!(dir, &package.files)?
     random := Random::new("incremental-soundness-script")
     editors := Editors::new()?
     let mut state = Edits {}
     let matched = 0
     let total = 0
     let mismatch: string? = .None
-    _ := capture!(hd, ["check", "--tests"], dir, [("HD_CACHE", .Some(string(cache)))], seconds=120)?
+    _ := capture!(
+        hd,
+        &["check", "--tests"],
+        dir,
+        &[("HD_CACHE", .Some(string(cache)))],
+        seconds=120,
+    )?
     kinds := ["body", "body", "signature", "break", "repair", "break-test", "repair-test", "add"]
     for step in 1..edits + 1:
         let applied: string? = .None
         while applied.is_none():
             kind := kinds[usize(random.next() * f64(kinds.len()))]
             k := usize(random.next() * f64(package.modules.len()))
-            module := package.modules[k]
+            module := &package.modules[k]
             file := dir.join(module.file)
             text := read_text!(file).map_err(fn(error): ToolError.Host("$error"))?
             next := edit(kind, k, text, &mut state, &editors)?
@@ -194,7 +200,7 @@ fn script!(
             runs.push(["test", "--format", "json"])
         for args in runs:
             total += 1
-            reason := compare!(hd, args, dir, cache, keep)?
+            reason := compare!(hd, &args, dir, cache, keep)?
             match reason:
                 .None => matched += 1
                 .Some(problem) =>

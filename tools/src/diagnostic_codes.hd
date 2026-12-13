@@ -11,7 +11,7 @@ fn pascal(code: string) -> string:
 
 ## Render the stable diagnostic enum in the original sorted order.
 pub fn generate(readme: string, patterns: &Patterns) -> Result[string, ToolError]:
-    names := [for name in codes(readme, "", patterns).keys() => name].sorted()
+    names := [for name in codes(readme, "", patterns).keys() => *name].sorted()
     # cost: one table scan and sort, then the same three linear rendering
     # passes as the TS generator. No scan of compiler implementation sources.
     variants := names.map(fn(code): "    ${pascal(*code)},")

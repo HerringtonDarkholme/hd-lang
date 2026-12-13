@@ -15,7 +15,7 @@ use std.time.Clock
 
 pub struct Program:
     pub dir: Path
-    pub argv: List[string]
+    pub command: HdCommand
     pub how: string
     pub artifact: Path?
     pub bytes: u64?
@@ -46,23 +46,23 @@ fn query_release!(
     directories: *mut List[TempDir],
     cache: Path,
     keep: bool,
-    hd: HdCommand,
+    hd: &HdCommand,
 ) -> Result[bool, ToolError] $ FsWrite + Process + Clock:
     cwd := directory!(directories, keep, "release-probe")?
     whitespace := space()
     flag := pattern("(^|[$whitespace])--release([$whitespace]|=|,|\$)")?
     match invoke_timed!(
-        &hd,
-        ["help", "build"],
+        hd,
+        &["help", "build"],
         cwd,
-        [("HD_CACHE", .Some(string(cache)))],
+        &[("HD_CACHE", .Some(string(cache)))],
         seconds=30,
     ):
         .Ok(output) => .Ok(output.status == 0 && flag.is_match(output.stdout))
         .Err(.Deadline(_)) => .Ok(false)
         .Err(.Start(error)) => .Err(.Host("$error"))
 
-pub fn ranked(paths: List[string], release: bool) -> List[string]:
+pub fn ranked(paths: &List[string], release: bool) -> List[string]:
     let mut scored: List[(usize, string)] = []
     for path in paths:
         parts := [for part in path.split("/") => part]
@@ -70,7 +70,7 @@ pub fn ranked(paths: List[string], release: bool) -> List[string]:
             (if release && parts.contains(&"release"): 0 else: 2)
             + (if parts.last() == .Some("bench.wasm"): 0 else: 1)
         )
-        scored.push((score, path))
+        scored.push((score, *path))
     scored.sort()
     scored.map(fn(item): item._1)
 
@@ -94,7 +94,7 @@ impl Builder:
         if self.state.closed:
             return .Err(.Host("artifact builder is closed"))
         # A per-command async once cell shares one probe and retains its result.
-        cell := match self.state.release_flags.get(hd.display):
+        cell := match self.state.release_flags.get(&hd.display).copied():
             .Some(found) => found
             .None =>
                 created := box(AsyncMutex::[Result[bool, ToolError]?]::new(.None))
@@ -103,14 +103,14 @@ impl Builder:
         directories := self.state.directories
         cache := self.state.cache
         keep := self.state.keep
-        owned := *hd
+        owned := box(hd.clone())
         cell.lock!(fn!(saved: &mut (Result[bool, ToolError]?)) -> Result[
             bool,
             ToolError,
         ] $ FsWrite + Process + Clock:
             if (previous := *saved).is_some():
                 return previous.expect("cached release result")
-            result := query_release!(directories, cache, keep, owned)
+            result := query_release!(directories, cache, keep, &*owned)
             *saved = .Some(result)
             result
         )
@@ -126,16 +126,22 @@ impl Builder:
         if self.state.closed:
             return .Err(.Host("artifact builder is closed"))
         dir := directory!(self.state.directories, self.state.keep, label)?
-        write_tree!(dir, source)?
+        write_tree!(dir, &source)?
         release := self.release!(hd)?
         engine_flags := self.state.engine.map(fn(engine): ["--engine", engine]).unwrap_or([])
         args := [
             "build",
             (if release: ["--release"] else: [])...,
             (if portable: ["--format", "wasm"] else: [])...,
-            engine_flags...,
+            [for flag in &engine_flags => *flag]...,
         ]
-        output := capture!(hd, args, dir, [("HD_CACHE", .Some(string(self.state.cache)))], seconds)?
+        output := capture!(
+            hd,
+            &args,
+            dir,
+            &[("HD_CACHE", .Some(string(self.state.cache)))],
+            seconds,
+        )?
         what := "hd ${args.join(" ")} ($label)"
         if output.timed_out:
             return .Err(.Host("$what timed out after $seconds s"))
@@ -146,7 +152,7 @@ impl Builder:
         # Preserve listTree: symlinks and other nondirectory entries are candidates too.
         listed := files!(build_dir, regular_only=false).unwrap_or([])
         paths := ranked(
-            [for path in listed => string(path.strip_prefix(build_dir).unwrap_or(path))],
+            &[for path in listed => string(path.strip_prefix(build_dir).unwrap_or(path))],
             release,
         )
         # Both are hd modules; .cwasm is not an OS executable. Prefer the
@@ -178,28 +184,38 @@ impl Builder:
                 .map_err(fn(error): ToolError.Host("$error"))?
                 .ok_or(ToolError.Host("build artifact disappeared: $artifact"))?
             argv := if how == "wasm" || how == "cwasm":
-                [hd.argv..., string(artifact), engine_flags...]
+                [
+                    [for arg in &hd.argv => *arg]...,
+                    string(artifact),
+                    [for flag in &engine_flags => *flag]...,
+                ]
             else:
                 [string(artifact)]
             return .Ok(
                 Program {
                     dir,
-                    argv,
+                    command: HdCommand { display: argv.join(" "), argv },
                     how,
                     artifact: .Some(artifact),
                     bytes: .Some(entry.size),
                     release,
                 },
             )
+        argv := [
+            [for arg in &hd.argv => *arg]...,
+            "run",
+            (if release: ["--release"] else: [])...,
+            [for flag in &engine_flags => *flag]...,
+        ]
         .Ok(
             Program {
                 dir,
-                argv: [hd.argv..., "run", (if release: ["--release"] else: [])..., engine_flags...],
+                command: HdCommand { display: argv.join(" "), argv },
                 how: "hd run",
                 artifact: .None,
                 bytes: .None,
                 release,
-            }
+            },
         )
 
 impl AsyncDisposable for Builder:
@@ -213,8 +229,8 @@ impl AsyncDisposable for Builder:
 tests:
     it("artifact ranking preserves release and package-name scores"):
         paths := ["release/other.wasm", "debug/bench.wasm", "release/bench.wasm", "release/native"]
-        assert_equal(ranked(paths, true)[0], "release/bench.wasm")
-        assert_equal(ranked(paths, false)[0], "debug/bench.wasm")
+        assert_equal(ranked(&paths, true)[0], "release/bench.wasm")
+        assert_equal(ranked(&paths, false)[0], "debug/bench.wasm")
 
     use std.fs.MemoryFs
     use std.process.{ScriptedProcess, ProcessOutput}
@@ -237,7 +253,8 @@ tests:
                 assert(builder.release!(&hd).expect("cached"))
             directories.extend(builder.state.directories.map(fn(directory): directory.path))
         assert_equal(process.received().len(), 1)
-        assert_equal(process.received()[0].args, ["prefix", "help", "build"])
+        received := process.received()
+        assert_equal(&received[0].args, &["prefix", "help", "build"])
         $.with(FsRead=fs):
             for path in directories:
                 assert(stat!(path).expect("stat").is_none())

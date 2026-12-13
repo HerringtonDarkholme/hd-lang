@@ -8,7 +8,7 @@ use std.path.Path
 use std.process.Process
 use std.time.Clock
 
-pub fn write_tree!(root: Path, files: Map[string, string]) -> Result[void, ToolError] $ FsWrite:
+pub fn write_tree!(root: Path, files: &Map[string, string]) -> Result[void, ToolError] $ FsWrite:
     for (path, text) in files:
         full := root.join(*path)
         create_dir_all!(full.parent().unwrap_or(root)).map_err(fn(error): ToolError.Host("$error"))?
@@ -20,7 +20,7 @@ pub fn dependency_files!(catalog: &mut Catalog) -> Result[Map[string, string], T
 
 pub fn has_git!(cwd: Path) -> bool $ Process + Clock:
     git := HdCommand { argv: ["git"], display: "git" }
-    invoke!(&git, ["--version"], cwd).map(fn(output): output.status == 0).unwrap_or(false)
+    invoke!(&git, &["--version"], cwd).map(fn(output): output.status == 0).unwrap_or(false)
 
 pub fn local_remote!(
     root: Path,
@@ -43,7 +43,7 @@ pub fn local_remote!(
         ("GIT_TERMINAL_PROMPT", "0"),
     ]
     source := dependency_files!(catalog)?
-    write_tree!(repository, source)?
+    write_tree!(repository, &source)?
     git := HdCommand { argv: ["git"], display: "git" }
     for args in [
         ["init", "--quiet"],
@@ -51,9 +51,10 @@ pub fn local_remote!(
         ["commit", "--quiet", "-m", "v1.0.0"],
         ["tag", "v1.0.0"],
     ]:
-        result := invoke!(&git, args, repository, env)?
+        operation := args[0]
+        result := invoke!(&git, &args, repository, &env)?
         if result.status != 0:
-            return .Err(.Host("git ${args[0]} failed: ${result.stderr.trim()}"))
+            return .Err(.Host("git $operation failed: ${result.stderr.trim()}"))
     .Ok(env)
 
 fn prepare_and_check!(
@@ -69,15 +70,17 @@ fn prepare_and_check!(
     dependent := root.join("dependent")
     write_tree!(
         dependent,
-        { "hd.toml": manifest("app"), "src/lib.hd": catalog.fixture!("deps/dependent.hd")? },
+        &{ "hd.toml": manifest("app"), "src/lib.hd": catalog.fixture!("deps/dependent.hd")? },
     )?
     cache := root.join("cache")
     create_dir_all!(cache).map_err(fn(error): ToolError.Host("$error"))?
+    let mut add_env = env.clone()
+    add_env.push(("HD_CACHE", string(cache)))
     result := invoke!(
         hd,
-        ["add", "hd-metrics.invalid/acme/dep.git@1.0.0"],
+        &["add", "hd-metrics.invalid/acme/dep.git@1.0.0"],
         dependent,
-        [env..., ("HD_CACHE", string(cache))],
+        &add_env,
         what="hd add of a local dependency",
     )?
     if result.status != 0:
@@ -94,13 +97,10 @@ fn prepare_and_check!(
         )
     check_cache := root.join("check-cache")
     create_dir_all!(check_cache).map_err(fn(error): ToolError.Host("$error"))?
-    checked := invoke!(
-        hd,
-        ["check", "--tests", "--format", "json"],
-        dependent,
-        [env..., ("HD_CACHE", string(check_cache))],
-    )?
-    .Ok(clean(diagnostics(checked.stdout + checked.stderr)?))
+    let mut check_env = env
+    check_env.push(("HD_CACHE", string(check_cache)))
+    checked := invoke!(hd, &["check", "--tests", "--format", "json"], dependent, &check_env)?
+    .Ok(clean(&diagnostics(checked.stdout + checked.stderr)?))
 
 pub fn dependent_check!(
     hd: &HdCommand,

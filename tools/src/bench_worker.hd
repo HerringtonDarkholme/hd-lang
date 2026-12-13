@@ -5,18 +5,19 @@ use std.encoding.Serialize
 use std.encoding.json.{Json, to_json}
 
 @derive(Serialize)
-struct Request:
+struct Request['a]:
     op: string
     path: string = ""
-    input: RunInput = RunInput {}
+    input: &'a RunInput
 
 pub fn ask!(
     worker: &mut Worker,
     op: string,
     path: string = "",
-    input: RunInput = RunInput {},
+    input: &RunInput = &RunInput {},
 ) -> Result[Json, ToolError]:
-    reply := worker.request!(to_json(Request { op, path, input }))?
+    value := to_json(&Request { op, path, input }).map_err(fn(error): ToolError.Host("$error"))?
+    reply := worker.request!(value)?
     if (error := reply.get("error").and_then(fn(value): value.as_text())).is_some():
         return .Err(.Host(error.expect("V8 error")))
     .Ok(reply)

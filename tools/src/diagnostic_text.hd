@@ -26,13 +26,13 @@ pub fn codes(readme: string, flow: string, patterns: &Patterns) -> Map[string, b
     for line in readme.split("\n"):
         match patterns.category.captures(line):
             .Some(row) =>
-                for name in patterns.names.captures_all(group(row, 2)):
-                    found[group(name, 1)] = true
+                for name in patterns.names.captures_all(group(&row, 2)):
+                    found[group(&name, 1)] = true
             .None => pass
     match patterns.panics.captures(flow):
         .Some(list) =>
-            for name in patterns.names.captures_all(group(list, 1)):
-                found[group(name, 1)] = true
+            for name in patterns.names.captures_all(group(&list, 1)):
+                found[group(&name, 1)] = true
         .None => pass
     found
 
@@ -60,14 +60,14 @@ pub fn phases(
     for line in readme.split("\n"):
         match boundary.captures(line):
             .Some(row) =>
-                for name in patterns.names.captures_all(group(row, 1)):
-                    runtime[group(name, 1)] = true
+                for name in patterns.names.captures_all(group(&row, 1)):
+                    runtime[group(&name, 1)] = true
             .None => pass
     let mut found: Map[string, string] = {}
     # cost: two table scans, one index pass, then constant-time phase lookups.
     # This retains the original TS pass structure for the matched-work comparison.
     for code in codes(readme, "", patterns).keys():
-        found[code] = if parse.contains_key(code):
+        found[*code] = if parse.contains_key(code):
             "parse"
         else if runtime.contains_key(code):
             "runtime"

@@ -32,19 +32,19 @@ fn line_count(text: string) -> usize:
             count += 1
     count
 
-fn argument(args: List[string], index: usize) -> f64:
+fn argument(args: &List[string], index: usize) -> f64:
     let .Some(text) = args.get(index) else:
         return 0.0 / 0.0
     if text.is_empty(): 0.0 else: f64::parse(text).unwrap_or(0.0 / 0.0)
 
 fn integer_function(random: *mut Random) -> Value:
-    .Function(fn(args): .Ok(number_label(random.integer(argument(args, 0), argument(args, 1)))))
+    .Function(fn(args): .Ok(number_label(random.integer(argument(&args, 0), argument(&args, 1)))))
 
 fn generate_module!(
     catalog: &mut Catalog,
     k: usize,
     random: *mut Random,
-    deps: List[usize],
+    deps: &List[usize],
 ) -> Result[string, ToolError] $ FsRead:
     word := WORDS[usize(random.integer(0.0, f64(WORDS.len() - 1)))]
     templates := catalog.helpers!()?
@@ -66,7 +66,9 @@ fn generate_module!(
             "word": .Text(word),
             "test": .Text("t${k:03}"),
             "deps": .Rows(
-                [for j in deps => { "j": .Number(f64(j)), "jname": .Text(module_name(j)) }],
+                box::[List[Map[string, Value]]](
+                    [for j in deps => { "j": .Number(f64(*j)), "jname": .Text(module_name(*j)) }],
+                ),
             ),
             "helpers": .Text(helpers.join("\n")),
             "int": int,
@@ -92,7 +94,7 @@ pub fn generate_package!(
             [k - 1, k - 3]
         else:
             [k - 1]
-        text := generate_module!(catalog, k, random, deps)?
+        text := generate_module!(catalog, k, random, &deps)?
         total += line_count(text)
         file := "src/${module_name(k)}.hd"
         files[file] = text
@@ -100,7 +102,7 @@ pub fn generate_package!(
             GeneratedModule {
                 name: module_name(k),
                 file,
-                imports: [for j in deps => module_name(j)],
+                imports: [for j in &deps => module_name(*j)],
                 test_name: "t${k:03}a",
             },
         )
@@ -109,7 +111,7 @@ pub fn generate_package!(
     smoke := catalog.fixture!("package/smoke.hd")?
     files["src/lib.hd"] = lib
     files["tests/smoke.hd"] = smoke
-    files["hd.toml"] = manifest(name, ["Console"])
+    files["hd.toml"] = manifest(name, &["Console"])
     total += line_count(lib) + line_count(smoke) + 2
     .Ok(GeneratedPackage { files, modules, lines: total })
 
@@ -124,9 +126,9 @@ pub fn failing_package!(
     seed: string,
 ) -> Result[GeneratedPackage, ToolError] $ FsRead:
     let mut package = generate_package!(catalog, seed, 1000)?
-    module := package.modules.get(1)
+    module := package.modules.get_ref(1)
         .ok_or(ToolError.Host("small metrics package has no second module"))?
-    package.files[module.file] = break_test(package.files[module.file])?
+    package.files[module.file] = break_test(package.files[&module.file])?
     .Ok(package)
 
 pub fn executable!(catalog: &mut Catalog) -> Result[string, ToolError] $ FsRead:
@@ -140,11 +142,13 @@ pub fn reach_every_module!(
         "package/reach-all.hd.tmpl",
         {
             "modules": .Rows(
-                [for k in 0..package.modules.len() => {
-                    "k": .Number(f64(k)),
-                    "name": .Text(package.modules[k].name),
-                    "price": .Number(f64(k + 1)),
-                }],
+                box::[List[Map[string, Value]]](
+                    [for k in 0..package.modules.len() => {
+                        "k": .Number(f64(k)),
+                        "name": .Text(package.modules[k].name),
+                        "price": .Number(f64(k + 1)),
+                    }],
+                ),
             ),
         },
     )
@@ -177,19 +181,28 @@ pub fn unit_package!(
             {
                 "k": .Number(f64(k)),
                 "factor": .Number(factor),
-                "cases": .Rows(unit_cases(0.0, half, factor)),
+                "cases": .Rows(box::[List[Map[string, Value]]](unit_cases(0.0, half, factor))),
             },
         )?
         files["src/m${k}_test.hd"] = catalog.render!(
             "unit-test-perf/module_test.hd.tmpl",
-            { "k": .Number(f64(k)), "cases": .Rows(unit_cases(half, per_module, factor)) },
+            {
+                "k": .Number(f64(k)),
+                "cases": .Rows(
+                    box::[List[Map[string, Value]]](unit_cases(half, per_module, factor)),
+                ),
+            },
         )?
     .Ok(files)
 
 fn integration_lib!(catalog: &mut Catalog, docs: usize) -> Result[string, ToolError] $ FsRead:
     catalog.render!(
         "integration-test-perf/lib.hd.tmpl",
-        { "docs": .Rows([for d in 0..docs => { "d": .Number(f64(d)) }]) },
+        {
+            "docs": .Rows(
+                box::[List[Map[string, Value]]]([for d in 0..docs => { "d": .Number(f64(d)) }]),
+            ),
+        },
     )
 
 pub fn integration_package!(
@@ -197,13 +210,18 @@ pub fn integration_package!(
     programs: usize,
 ) -> Result[Map[string, string], ToolError] $ FsRead:
     let mut files: Map[string, string] = {
-        "hd.toml": manifest("shop", dev_capabilities=["FsRead", "FsWrite"]),
+        "hd.toml": manifest("shop", dev_capabilities=&["FsRead", "FsWrite"]),
         "src/lib.hd": integration_lib!(catalog, 0)?,
     }
     for p in 0..programs:
         files["tests/export$p.hd"] = catalog.render!(
             "integration-test-perf/export.hd.tmpl",
-            { "p": .Number(f64(p)), "cases": .Rows([for c in 0..2 => { "c": .Number(f64(c)) }]) },
+            {
+                "p": .Number(f64(p)),
+                "cases": .Rows(
+                    box::[List[Map[string, Value]]]([for c in 0..2 => { "c": .Number(f64(c)) }]),
+                ),
+            },
         )?
     .Ok(files)
 
@@ -213,7 +231,7 @@ pub fn doc_test_package!(
 ) -> Result[Map[string, string], ToolError] $ FsRead:
     .Ok(
         {
-            "hd.toml": manifest("shop", dev_capabilities=["FsRead", "FsWrite"]),
+            "hd.toml": manifest("shop", dev_capabilities=&["FsRead", "FsWrite"]),
             "src/lib.hd": integration_lib!(catalog, count)?,
         },
     )

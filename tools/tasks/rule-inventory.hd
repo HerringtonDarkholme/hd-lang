@@ -81,12 +81,12 @@ fn run!(
     patterns := Patterns::new()?
     style := StylePatterns::new()?
     let (source, revision) = load!(root, cwd, config.paths[0])?
-    old := inventory(config.paths[0], source, known, &patterns)
+    old := inventory(config.paths[0], source, &known, &patterns)
     let ok = true
     let text = ""
     if config.diffing:
         let (source, _) = load!(root, cwd, config.paths[1])?
-        next := inventory(config.paths[1], source, known, &patterns)
+        next := inventory(config.paths[1], source, &known, &patterns)
         # cost: one shared history pass for all added IDs, independent of
         # their count; replaces the original one Git pickaxe per added ID.
         let earlier: Map[string, bool]? = match revision:
@@ -94,9 +94,15 @@ fn run!(
             .None => .None
         result := diff(old, next, config.all, earlier, &ComparePatterns::new()?)
         ok = result.ok
-        text = if config.json: encode_pretty(result) + "\n" else: diff_report(result, &style)
+        text = if config.json:
+            encode_pretty(result).map_err(fn(error): ToolError.Host("$error"))? + "\n"
+        else:
+            diff_report(result, &style)
     else:
-        text = if config.json: encode_pretty(old) + "\n" else: report(old, &style)
+        text = if config.json:
+            encode_pretty(old).map_err(fn(error): ToolError.Host("$error"))? + "\n"
+        else:
+            report(old, &style)
     match config.out:
         .Some(path) =>
             write_text!(cwd.join(path), text).map_err(fn(error): ToolError.Host("$error"))?

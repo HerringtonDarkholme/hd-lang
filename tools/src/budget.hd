@@ -33,10 +33,10 @@ tests:
         budgets := read_budgets(
             "step\tseconds\tbasis\na\t2\tfirst\na\t3\tlast\nblank\t \tzero\nbad\toops\tinvalid\nmissing\t\n",
         )
-        assert_equal(budgets["a"], 3.0)
-        assert_equal(budgets["blank"], 0.0)
-        assert(budgets["bad"].is_nan())
-        assert(!budgets.contains_key("missing"))
+        assert_equal(budgets[&"a"], 3.0)
+        assert_equal(budgets[&"blank"], 0.0)
+        assert(budgets[&"bad"].is_nan())
+        assert(!budgets.contains_key(&"missing"))
 
     it("warns only above the budget and fails only above three times it"):
         for (seconds, expected, word) in [

@@ -21,15 +21,15 @@ struct Context:
 impl Context:
     fn exists!(&mut self, path: Path) -> Result[bool, ToolError] $ FsRead:
         key := string(path)
-        match self.exists_cache.get(key):
-            .Some(found) => .Ok(found)
+        match self.exists_cache.get(&key):
+            .Some(found) => .Ok(*found)
             .None =>
                 found := stat!(path).map_err(fn(error): ToolError.Host("$error"))?.is_some()
                 self.exists_cache[key] = found
                 .Ok(found)
 
     fn fixture!(&mut self, path: string) -> Result[string?, ToolError] $ FsRead:
-        match self.fixtures.get(path):
+        match self.fixtures.get(&path).copied():
             .Some(text) => .Ok(text)
             .None =>
                 file := self.conformance.join(path)
@@ -87,13 +87,13 @@ fn case_failures!(
         phase := row[1]
         expectation := row[2]
         section := row[3]
-        entries[path] = entries.get(path).unwrap_or(0) + 1
+        entries[path] = entries.get(&path).copied().unwrap_or(0) + 1
         let .Some(text) = context.fixture!(path)? else:
             failures.push("missing fixture $path")
             continue
         indexed.push(Fixture { path, phase, expectation, text, specification: section })
         lines := [for split_piece in text.split("\n") => split_piece]
-        count := lines.iter().filter(fn(line): marker.is_match(*line)).count()
+        count := lines.iter().filter(fn(line): marker.is_match(*(*line))).count()
         if lines.any(fn(line): warning.is_match(*line)):
             failures.push(
                 "fixture $path declares a # warning: marker; test a lint in its cli/lint-* case",
@@ -128,10 +128,10 @@ fn case_failures!(
                 if kind == "reject" || kind == "panic":
                     directive := if kind == "reject": "diagnostic" else: "panic"
                     category := if kind == "reject": "error" else: "panic"
-                    names := if kind == "reject": error_names else: panic_names
+                    names := if kind == "reject": &error_names else: &panic_names
                     if !text.contains("# $directive: $code"):
                         failures.push("fixture $path does not declare $directive $code")
-                    if !names.contains_key(code):
+                    if !names.contains_key(&code):
                         failures.push("fixture $path uses unknown $category category $code")
                     if kind == "panic":
                         match marker_on_call(text, &panic_patterns):
@@ -151,7 +151,7 @@ fn cli_failures!(
     name_pattern := pattern(r"^[a-z0-9][a-z0-9-]*$")?
     let mut rules: Map[string, bool] = {}
     for found in rule.captures_all(load!(context.spec.join("cli/command-line.md"))?):
-        rules[group(found, 1)] = true
+        rules[group(&found, 1)] = true
     rows := rows!(context.conformance.join("cli-cases.tsv"))?
     if rows.get(0).unwrap_or([]).join("\t") != "case\trules":
         failures.push("malformed conformance/cli-cases.tsv")
@@ -162,19 +162,19 @@ fn cli_failures!(
         if row.len() != 2 || !name_pattern.is_match(name) || cited.is_empty():
             failures.push("malformed conformance/cli-cases.tsv row ${row.join("\t")}")
             continue
-        if named.contains_key(name):
+        if named.contains_key(&name):
             failures.push("cli case $name has two rows")
         named[name] = true
         if !context.exists!(context.conformance.join("cli").join(name).join("expect.txt"))?:
             failures.push("cli case $name has no expect.txt")
         for cited in cited.split(","):
-            if !rules.contains_key(cited):
+            if !rules.contains_key(&cited):
                 failures.push("cli case $name cites $cited, which cli/command-line.md lacks")
     entries := list_dir!(context.conformance.join("cli"))
         .map_err(fn(error): ToolError.Host("$error"))?
     for entry in entries.sorted_by_key(fn(entry): entry.path.file_name().unwrap_or("")):
         name := entry.path.file_name().unwrap_or("")
-        if entry.kind == .Directory && !named.contains_key(name):
+        if entry.kind == .Directory && !named.contains_key(&name):
             failures.push("cli case directory $name has no cli-cases.tsv row")
     .Ok(())
 
@@ -243,10 +243,10 @@ pub fn check!(spec: Path) -> Result[Checked, ToolError] $ FsRead:
     names := all.map(fn(file): relative(context.conformance, *file)).sorted()
     for path in names:
         if path.ends_with(".hd"):
-            count := entries.get(path).unwrap_or(0)
+            count := entries.get(&path).copied().unwrap_or(0)
             if count != 1:
                 failures.push("fixture $path has $count manifest entries")
-    failures.extend(duplicates(indexed, &DuplicatePatterns::new()?))
+    failures.extend(duplicates(&indexed, &DuplicatePatterns::new()?))
     failures.extend(guards(indexed)?)
     for tier in ["lang", "std"]:
         root := context.conformance.join(tier).join("trees")

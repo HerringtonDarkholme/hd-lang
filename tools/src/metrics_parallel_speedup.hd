@@ -48,7 +48,7 @@ pub fn thread_control(check: string, all: string) -> Result[ThreadControl?, Tool
         r"(?:^|[^A-Za-z0-9_])(HD_(?:THREADS|JOBS|PARALLELISM|NUM_THREADS))(?:[^A-Za-z0-9_]|$)",
     )?
         .captures(all)
-        .map(fn(found): group(found, 1))
+        .map(fn(found): group(&found, 1))
     whitespace := "[${space()}]"
     for names in ["--jobs|--threads", "-j"]:
         found := pattern("(?:^|$whitespace)($names)(?:$whitespace|[=,]|\$)")?.captures(check)
@@ -56,7 +56,7 @@ pub fn thread_control(check: string, all: string) -> Result[ThreadControl?, Tool
             return .Ok(
                 .Some(
                     ThreadControl {
-                        name: group(found.expect("matched flag"), 1),
+                        name: group(&found.expect("matched flag"), 1),
                         variable: false,
                         fallback: variable,
                     },
@@ -104,9 +104,9 @@ fn check!(
     start := monotonic()
     output := capture!(
         hd,
-        ["check", control.args(threads)...],
+        &["check", control.args(threads)...],
         directory,
-        environment,
+        &environment,
         seconds=150,
     )?
     .Ok(Timed { output, milliseconds: f64(elapsed(start).as_milliseconds()) })
@@ -130,7 +130,7 @@ fn measure!(
     for (size, lines) in [("50k", 50000), ("10k", 10000)]:
         source := directories.create!("pkg-$size")?
         package := generate_package!(&mut catalog, NAME, lines)?
-        write_tree!(source, package.files)?
+        write_tree!(source, &package.files)?
         eprintln("  $NAME: $size, 1 thread, then $cores, by ${control.name}")
         let one = check!(hd, directories, source, control, 1)?
         if one.output.status != .Some(0) && one.output.stderr.contains("has no option"):
@@ -239,8 +239,8 @@ tests:
             assert_equal(second.output.status, .Some(0))
             records := process.spawned()
             assert_equal(records.len(), 2)
-            assert_equal(records[0].command.args, ["prefix", "check", "--jobs=1"])
-            assert_equal(records[1].command.args, ["prefix", "check"])
+            assert_equal(&records[0].command.args, &["prefix", "check", "--jobs=1"])
+            assert_equal(&records[1].command.args, &["prefix", "check"])
             assert(records[0].command.current_dir != records[1].command.current_dir)
             assert(records[0].command.env != records[1].command.env)
             assert(records[0].ended != ChildEnd.Running)

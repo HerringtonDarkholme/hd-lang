@@ -43,7 +43,7 @@ impl Parser:
                 continue
             values := self.fields.map(fn(field):
                 field.captures(line)
-                    .map(fn(found): f64::parse(group(found, 1)).unwrap_or(0.0 / 0.0))
+                    .map(fn(found): f64::parse(group(&found, 1)).unwrap_or(0.0 / 0.0))
                     .unwrap_or(0.0 / 0.0)
             )
             if values.any(fn(value): !value.is_finite()) || !(values[1] * 1024.0).is_finite():
@@ -114,10 +114,10 @@ fn judged(page: f64, output: Captured, parser: &Parser) -> Target:
 
 fn query!(
     command: string,
-    args: List[string],
+    args: &List[string],
     root: Path,
     engine: &Engine,
-    environment: List[(string, string?)],
+    environment: &List[(string, string?)],
 ) -> string? $ Process + Clock:
     result := capture!(
         &HdCommand { argv: [command], display: command },
@@ -138,10 +138,10 @@ fn measure!(
 ) -> Result[Target, ToolError] $ Process + Clock + Console:
     engine := Engine::new()?
     let environment: List[(string, string?)] = [("HD_CACHE", .Some(string(suite)))]
-    page_text := query!("getconf", ["PAGESIZE"], root, &engine, environment)
+    page_text := query!("getconf", &["PAGESIZE"], root, &engine, &environment)
     value := page_text.and_then(fn(text): f64::parse(text).ok()).unwrap_or(0.0 / 0.0)
     page := if value.is_finite() && value > 0.0: value else: 16384.0
-    if query!("cargo", ["--version"], root, &engine, environment).is_none():
+    if query!("cargo", &["--version"], root, &engine, &environment).is_none():
         return .Ok(failed(page, "n/a", "no cargo to run the in-process session test"))
     eprintln(
         "  $NAME: 1000 inputs in steps of 50, in process (${number_text(page / 1024.0)} KiB pages)",
@@ -149,7 +149,7 @@ fn measure!(
     cache := directories.create!("long-session-cache")?
     output := capture!(
         &HdCommand { argv: ["cargo"], display: "cargo" },
-        [
+        &[
             "test",
             "-q",
             "-p",
@@ -162,7 +162,7 @@ fn measure!(
             "--nocapture",
         ],
         root,
-        [("HD_CACHE", .Some(string(cache)))],
+        &[("HD_CACHE", .Some(string(cache)))],
         seconds=1800,
     )?
     .Ok(judged(page, output, &Parser::new()?))

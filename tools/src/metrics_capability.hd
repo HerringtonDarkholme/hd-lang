@@ -53,10 +53,13 @@ fn save!(
 ) -> Result[Json, ToolError] $ FsWrite:
     folder := directory.join("metrics-capability")
     create_dir_all!(folder).map_err(fn(error): ToolError.Host("$error"))?
-    saved := match result:
-        .Ok(value) => Saved { hd: hd.display, value }
+    saved := match &result:
+        .Ok(value) => Saved { hd: hd.display, value: value.clone() }
         .Err(error) => Saved { hd: hd.display, value: .Null, error: .Some("$error") }
-    write_text!(folder.join("$key.json"), encode(saved))
+    write_text!(
+        folder.join("$key.json"),
+        encode(saved).map_err(fn(error): ToolError.Host("$error"))?
+    )
         .map_err(fn(error): ToolError.Host("$error"))?
     result
 
@@ -73,7 +76,7 @@ fn help_probe!(
     let check = ""
     for command in ["", "check", "test", "build", "clean", "cache gc", "add", "fetch", "repl"]:
         args := if command.is_empty(): ["help"] else: ["help", command]
-        output := invoke!(hd, args, directory.path, environment, seconds=30)?
+        output := invoke!(hd, &args, directory.path, &environment, seconds=30)?
         if output.status != .Some(0):
             continue
         texts.push(output.stdout)
@@ -94,7 +97,10 @@ pub fn help!(
         cache,
         "help",
         hd,
-        help_probe!(hd, keep, environment).map(fn(found): to_json(found))
+        help_probe!(hd, keep, environment)
+            .and_then(fn(found):
+                to_json(found).map_err(fn(error): ToolError.Host("$error"))
+            )
     )?
     from_json::[Help](value).map_err(fn(error): ToolError.Host("$error"))
 
@@ -112,12 +118,12 @@ fn cache_probe!(
     # cost: one generated fixture and one check, followed by at most two linear file walks.
     let mut catalog = Catalog::new(root)?
     package := generate_package!(&mut catalog, "compile-cache-probe", 1000)?
-    write_tree!(directory.path, package.files)?
+    write_tree!(directory.path, &package.files)?
     output := invoke!(
         hd,
-        ["check"],
+        &["check"],
         directory.path,
-        [("HD_CACHE", .Some(string(cache.path)))],
+        &[("HD_CACHE", .Some(string(cache.path)))],
         seconds=60,
     )?
     if (reason := problem(&output, 60, "the cache probe's hd check")?).is_some():
@@ -134,7 +140,7 @@ fn cache_probe!(
         )
     written := [for path in files!(directory.path, regular_only=false)? => string(
         path.strip_prefix(directory.path).unwrap_or(path),
-    )].filter(fn(path): !package.files.contains_key(*path))
+    )].filter(fn(path): !package.files.contains_key(&*path))
         .sorted()
     .Ok(
         if written.is_empty():
@@ -156,7 +162,10 @@ pub fn compile_cache!(
         cache,
         "compile",
         hd,
-        cache_probe!(root, hd, keep).map(fn(found): to_json(found))
+        cache_probe!(root, hd, keep)
+            .and_then(fn(found):
+                to_json(found).map_err(fn(error): ToolError.Host("$error"))
+            )
     )?
     from_json::[CompileCache](value).map_err(fn(error): ToolError.Host("$error"))
 
@@ -164,7 +173,7 @@ pub fn cache_cap(text: string) -> Result[string?, ToolError]:
     cap := pattern(
         r"(?:^|[^A-Za-z0-9_])(HD_CACHE_[A-Z_]*?(?:MAX|CAP|LIMIT)[A-Z_]*)(?:$|[^A-Za-z0-9_])",
     )?
-    .Ok(cap.captures(text).map(fn(found): group(found, 1)))
+    .Ok(cap.captures(text).map(fn(found): group(&found, 1)))
 
 tests:
     use std.fs.MemoryFs
@@ -188,7 +197,7 @@ tests:
                 Path("/cache"),
                 "help",
                 &hd,
-                .Ok(to_json(Help { all: "all", check: "check" })),
+                .Ok(to_json(Help { all: "all", check: "check" }).expect("help fields are strings")),
             )
                 .expect("save")
             for count in [1, 10]:

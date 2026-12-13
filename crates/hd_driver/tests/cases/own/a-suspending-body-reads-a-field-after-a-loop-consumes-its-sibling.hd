@@ -1,0 +1,26 @@
+# @dump: own stdout
+# @build: dev | release | checked
+# A `for` loop consumes `scan.problems`; `scan.markers` is read after it,
+# through the reference `Index` returns and through a loop over
+# `&scan.markers` (`ref.move.field`, `ref.move.use.partial`). A
+# suspending body keeps its locals in its frame object, so a reference
+# may reach `scan`. The read-after-move check follows every value that
+# may point into the moved part, finds none read after the move, and
+# accepts both reads (#3117).
+
+pub struct Scan:
+    pub markers: List[string] = []
+    pub problems: List[string] = []
+
+fn check!(scan: Scan) -> List[string]:
+    let mut failures: List[string] = []
+    for problem in scan.problems:
+        failures.push(problem)
+    failures.push(scan.markers[0])
+    for marker in &scan.markers:
+        failures.push("${marker.len()}")
+    failures
+
+pub fn main!() -> void $ Console:
+    found := check!(Scan { markers: ["r[a.b]"], problems: ["x", "y"] })
+    println(found.join(","))
