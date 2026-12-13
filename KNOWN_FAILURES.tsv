@@ -10,7 +10,6 @@ lang/functions/parameters/tuple-vararg-spread-tail.hd	#3116	node@optimized+check
 lang/grammar/generic-parameters-and-bounds/generic-parameter-forms.hd	#3115		cannot-infer-type: a map literal argument of a generic Map parameter
 lang/references/reading-through-a-reference/reference-copy-out.hd	#3110		not-writable: a write through a *mut element needs &mut of the list
 lang/types/map-key-types/map-empty-literal-float-key.hd	#3092		cannot-infer-type
-std/contract/require/a-condition-reading-a-mut-parameter-lets-the-body-write-through-it.hd	#3116	node@checked	runtime-exit in checked builds only
 std/error/root-cause-and-find/error-root-cause.hd	#3116	node@optimized+checked	runtime-exit in optimized checked builds only
 std/validate/coverage/validate-collect-record-and-default-entry-point.hd	#3113	node@dev	runtime-exit: List.validated() returns Ok in dev
 std/validate/coverage/validate-collect-record-and-default-entry-point.hd	#3113	wasmtime@dev	runtime-exit: List.validated() returns Ok in dev
@@ -19,7 +18,6 @@ std/remote/homes/a-home-keeps-the-random-and-clock-providers.hd	#3116	node@check
 std/remote/homes/a-lease-ends-ten-minutes-after-the-last-call.hd	#3116	node@checked	runtime-exit in checked builds only
 std/remote/homes/each-returned-object-draws-a-full-width-token.hd	#3116	node@checked	runtime-exit in checked builds only
 std/remote/http/a-handler-has-the-request-home-response-signature.hd	#3116	node@checked	runtime-exit in checked builds only
-std/http/streamed-bodies/serve-streams.hd	#3116	node@checked	runtime-exit in checked builds only
 lang/expressions/expression-categories/a-compound-element-store-whose-right-side-reads-the-same-list.hd	#3109		conflicting-access: compound element store reads the same list
 std/regex/searching/regex-matches-groups-replacements-and-splits-agree-with-a-reference-engine.hd	#3116	node@checked	runtime-exit in checked builds only
 lang/expressions/postfix-expressions/indexing/map-index-a-literal-key-is-no-string.hd	#3121		no-diagnostic: borrowed numeric literal accepted for a string Map key
