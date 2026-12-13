@@ -6,6 +6,9 @@
 //! returns its own trait (#1551). A method no code calls is imported by
 //! no one.
 
+use std::io::Write as _;
+use std::process::Stdio;
+
 use hd_base::SliceSort as _;
 use hd_cache::{CacheStore, MemoryStore};
 use hd_driver::{BuildProfile, Goal, OptLevel, Output, Packages, build_packages};
@@ -315,9 +318,20 @@ try {{
 "
         );
         // cost: one Node process for each of three fixed compiler modes.
-        let ran = hd_testkit::node::command()
-            .args(["--input-type=module", "-e", &script])
-            .output()?;
+        // Stream the generated Wasm/JavaScript rather than putting it in argv:
+        // Linux limits each individual argument independently of ARG_MAX.
+        let mut child = hd_testkit::node::command()
+            .args(["--input-type=module"])
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()?;
+        child
+            .stdin
+            .take()
+            .ok_or("Node stdin unavailable")?
+            .write_all(script.as_bytes())?;
+        let ran = child.wait_with_output()?;
         assert!(
             ran.status.success(),
             "{profile:?}/{level:?}: {}",
