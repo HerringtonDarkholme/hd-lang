@@ -1706,30 +1706,6 @@ fn solve(b: &Body, topo: &Topology, cx: &dyn OwnCx, t: &mut Tables) {
     }
 }
 
-/// Makes each read of a function value no instance copies, which the
-/// passes left a copy and whose one use is a call of it, a borrow for the
-/// call (`expr.call.callee-place`): a copy would share its captures, and
-/// it could not move, as the move pass found its place still read or not
-/// owned. Its place cannot change while the call runs: the checker reads
-/// one the arguments' code could write again at the call, a local's only
-/// reference is this read, and one behind a reference keeps that
-/// reference's loan, which an alias's write panics on (`borrow-conflict`).
-/// Runs after the move pass, so a last read still moves. One pass.
-pub(crate) fn borrow_called_values(b: &mut Body, cx: &dyn OwnCx, t: &Tables) {
-    for r in 0..b.len() {
-        let f = t.v[r];
-        if b.tags[r] == Tag::Read
-            && b.data[r][1] == ReadMode::Copy as u32
-            && f.uses == 1
-            && b.tags.get(f.user as usize) == Some(&Tag::CallValue)
-            && b.data[f.user as usize][0] == u32_of(r)
-            && cx.copies(b.ty[r]) != Tri::Yes
-        {
-            b.data[r][1] = ReadMode::Borrow as u32;
-        }
-    }
-}
-
 /// Per value: whether it is a match's scrutinee and every use of it but
 /// its `Drop`s is in that match's decision block ([`MatchReads`]).
 /// Cost: O(instructions and operands).

@@ -1404,7 +1404,6 @@ pub fn run(b: &mut Body, cx: &dyn OwnCx, scratch: &mut OwnScratch) -> Result<(),
     derive::run(b, topo, cx, &mut scratch.derive);
     derive::apply(b, topo, &scratch.derive, edits);
     moves::run(b, topo, cx, &mut scratch.moves, edits);
-    derive::borrow_called_values(b, cx, &scratch.derive);
     known::run(b, topo, cx, &mut scratch.known, edits);
     (scratch.known.empty_stores).extend_from_slice(&scratch.place_moves.empty_stores);
     known::place_arm_drops(b, &scratch.known, edits);
