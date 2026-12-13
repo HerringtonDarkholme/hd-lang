@@ -52,6 +52,7 @@ lang/types/collection-values/a-value-read-from-a-map-survives-a-change-of-the-ma
 lang/traits/generic-bounds-and-static-dispatch/associated-types-a-function-row-in-an-associated-output-reaches-the-inferred-call.hd	runtime	accept	lang/09-traits.md#r-trait.binding.inference
 std/cli/typed-records/cli-command-facts.hd	runtime	accept	std/cli.md#r-std-cli.typed-commands.no-field-facts
 std/cli/typed-records/cli-derived-records.hd	runtime	accept	std/cli.md#typed-records
+std/cli/typed-records/cli-derived-parse-args-reads-a-boxed-provider.hd	runtime	accept	std/cli.md#typed-records
 std/cli/typed-records/cli-derived-subcommands.hd	runtime	accept	std/cli.md#typed-subcommands
 std/cli/typed-records/cli-documentation-help.hd	runtime	accept	std/cli.md#r-std-cli.typed-help.type-doc
 std/cli/typed-records/cli-enum-values.hd	runtime	accept	std/cli.md#enum-value-sets

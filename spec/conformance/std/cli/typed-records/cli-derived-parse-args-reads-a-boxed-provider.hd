@@ -1,0 +1,31 @@
+# test: a derived Cli record's parse_args reads a boxed Args provider and fills each field
+# Spec std/cli Typed Records: std-cli.typed.parse-args, std-cli.typed.requirements (#3124).
+use std.cli.{Args, Cli, ScriptedArgs, positional, short}
+use std.path.Path
+
+@derive(Cli)
+struct Options:
+    @positional
+    file: Path
+    @short('n')
+    top: usize = 3
+    @short('i')
+    ignore_case: bool
+
+tests:
+    use std.testing.assert_equal
+
+    it("parse_args reads the boxed provider"):
+        arguments := box(ScriptedArgs::new("wordtop", ["notes.txt", "-n", "1", "-i"]))
+        $.with(Args=arguments):
+            options := Options::parse_args().expect("arguments")
+            assert_equal(options.top, 1, reason="the short option's value")
+            assert_equal(options.ignore_case, true, reason="the short flag")
+            assert_equal(options.file.to_string(), "notes.txt", reason="the positional")
+
+    it("a missing option keeps its default"):
+        arguments := box(ScriptedArgs::new("wordtop", ["notes.txt"]))
+        $.with(Args=arguments):
+            options := Options::parse_args().expect("arguments")
+            assert_equal(options.top, 3, reason="the default")
+            assert_equal(options.ignore_case, false, reason="an absent flag")
