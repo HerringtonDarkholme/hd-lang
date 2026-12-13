@@ -19,7 +19,7 @@ fn after_call(c: bool, a: string, b: string, tick: fn() -> void) -> usize:
     if value.starts_with("value="): value.len() else: 0
 
 @inline(.Never)
-fn selected_list(c: bool, a: List[string], b: List[string]) -> usize:
+fn selected_list(c: bool, a: &List[string], b: &List[string]) -> usize:
     value := if c: a else: b
     value[0].len()
 
@@ -56,8 +56,8 @@ tests:
     it("a selection of collection values keeps both sources"):
         a := ["left=${17}"]
         b := ["right=${31}"]
-        assert_equal(selected_list(true, a, b), 7)
-        assert_equal(selected_list(false, a, b), 8)
+        assert_equal(selected_list(true, &a, &b), 7)
+        assert_equal(selected_list(false, &a, &b), 8)
         assert_equal(a[0], "left=17")
         assert_equal(b[0], "right=31")
 

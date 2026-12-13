@@ -14,6 +14,8 @@ use std.testing.assert
 # Preserve the old limits minus their original one-page static prefix;
 # the actual static/shared-stack prefix is measured before each workload.
 BOUND := 31
+# The unique List layout costs one extra page for the plain ring workload.
+RING_BOUND := 32
 KNOT_BOUND := 47
 
 fn reuse_start() -> usize:
@@ -79,12 +81,12 @@ fn captured_frame_ring(n: i32) -> i32:
     ring.task = .Some(run())
     ring.value
 
+@derive(Clone)
 struct Body:
     x: f64
     tags: List[string]
 
-# Each takes its argument as its own copy, so a caller that keeps the
-# value gives a count that the callee's release leaves above zero.
+# Drop an owned copy on every call while the source remains live.
 fn floats(xs: List[f64]) -> i32:
     i32(xs.len())
 
@@ -94,29 +96,16 @@ fn bodies(xs: List[Body]) -> i32:
 fn apply(f: fn(i32) -> i32) -> i32:
     f(1)
 
+@derive(Clone)
 struct Dir:
     value: i32
     kids: List[Dir]
 
-fn directory_total(dir: Dir) -> i32:
+fn directory_total(dir: &Dir) -> i32:
     let total = dir.value
-    for child in dir.kids:
+    for child in &dir.kids:
         total += directory_total(child)
     total
-
-struct ListRing:
-    value: i32
-    next: List[*mut ListRing]
-
-fn list_count(xs: List[*mut ListRing]) -> usize:
-    xs.len()
-
-fn copied_list_ring(n: i32) -> i32:
-    first := box(ListRing { value: n, next: [] })
-    xs := [first]
-    first.next = xs
-    assert(list_count(xs) == 1, "a copied cyclic list keeps its element")
-    first.next[0].value
 
 let traced: usize = 0
 let probe: usize = 0
@@ -218,7 +207,7 @@ tests:
         let total = +0
         let round = +0
         while round < 1000:
-            total = total + floats(xs) + bodies(bs) + apply(add)
+            total = total + floats(xs.clone()) + bodies(bs.clone()) + apply(add)
             round = round + 1
         assert(
             pending() == before,
@@ -235,13 +224,17 @@ tests:
         start := reuse_start()
         let total = +0
         let round = +0
+        let halfway: usize = 0
         while round < 200000:
             total = total + ring(round)
             round = round + 1
+            if round == 100000:
+                halfway = pages()
         assert(total == 200000, "each ring reaches its second stop")
         # Checked frees quarantine blocks; only the normal allocator reuses them.
         if released() == 0:
-            assert(pages() - start <= BOUND, "the rings' blocks are reused")
+            assert(pages() == halfway, "the second hundred thousand rings need no more pages")
+            assert(pages() - start <= RING_BOUND, "the rings' blocks are reused")
 
     it("fifty thousand dropped unique-list rings free their boxes and buffers as they go"):
         # Each leaked round would keep two boxes, two buffers and two
@@ -310,24 +303,13 @@ tests:
         if released() == 0:
             assert(pages() - start <= 255, "cycle collection reuses suspension frames")
 
-    it("copied cyclic list headers keep their collection eligibility"):
-        start := reuse_start()
-        let total = +0
-        let round = +0
-        while round < 20000:
-            total += copied_list_ring(round % 10)
-            round += 1
-        assert(total == 90000, "each copied list reaches its ring")
-        if released() == 0:
-            assert(pages() - start <= 63, "cyclic headers and buffers are collected and reused")
-
     it("recursive values remain acyclic when copies are written"):
         before := pending()
         root := Dir { value: +1, kids: [Dir { value: +2, kids: [] }] }
-        let mut changed = root
+        let mut changed = root.clone()
         changed.kids[0].value = +9
         let total = +0
         for _ in 0..1000:
-            total += directory_total(root) + directory_total(changed)
+            total += directory_total(&root) + directory_total(&changed)
         assert(total == 13000, "the old and changed copies keep separate children")
         assert(pending() == before, "value-only recursion never buffers a candidate")

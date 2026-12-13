@@ -23,7 +23,6 @@ use std.rt.memory.{
     load_u16,
     load_u32,
     pages,
-    size_of,
     Ptr,
     store_u32,
     string_bytes,
@@ -304,66 +303,6 @@ tests:
         assert(pending() == amount)
         release_thread(block)
         _ := adopt(saved)
-
-    it("a unique cycle-capable map loses its source candidate without copying"):
-        node := box(DroppedRing { next: .None })
-        node.next = .Some(node)
-        let mut entries: Map[usize, *mut DroppedRing] = { 1: node }
-        block := usize(load_u32(address_of(&entries))) - 8
-        assert((load_u32(block + 4) & 0x80000000) != 0)
-        assert(load_u32(block) == 1)
-        suspect(block)
-        unique(&mut entries)
-        assert(usize(load_u32(address_of(&entries))) == block + 8)
-        assert((load_u32(block + 4) & 0x40000000) == 0)
-        assert(load_u32(block + block_bytes(block) - 4) == 0)
-        assert(entries.len() == 1, "keep the owner live through metadata checks")
-
-    it("a unique cycle-capable buffer crosses without its source candidate"):
-        let mut items = [box(DroppedRing { next: .None })]
-        block := usize(load_u32(address_of(&items))) - 8
-        assert((load_u32(block + 4) & 0x80000000) != 0, "cycle-capable buffer")
-        assert(load_u32(block) == 1, "one owner before crossing")
-        before := pending()
-        suspect(block)
-        assert(pending() == before + 1, "new candidate was added")
-        unique(&mut items)
-        assert(usize(load_u32(address_of(&items))) == block + 8, "unique buffer is not copied")
-        assert(pending() == before, "source collector no longer owns the entry")
-        assert_equal(
-            (
-                pending(),
-                load_u32(block + 4) & 0x40000000,
-                load_u32(block + block_bytes(block) - 4),
-                block_of(block + 8),
-            ),
-            (before, 0u32, 0u32, block),
-        )
-        assert(items.len() == 1, "keep the typed owner alive through metadata checks")
-
-    it("a cycle-capable list keeps its candidate slot outside its capacity"):
-        let mut items = [box(DroppedRing { next: .None })]
-        items.reserve(4)
-        block := usize(load_u32(address_of(&items))) - 8
-        assert((load_u32(block + 4) & 0x80000000) != 0, "list is cycle capable")
-        suspect(block)
-        marker := block + block_bytes(block) - 4
-        index := load_u32(marker)
-        assert(index > 0, "candidate has a slot")
-        capacity := usize(load_u32(block + 8))
-        assert(
-            # Counted header (8), aligned list header (16), candidate slot (4).
-            capacity == (block_bytes(block) - 28) / size_of::[*mut DroppedRing](),
-            "list capacity excludes the candidate trailer",
-        )
-        while items.len() < capacity:
-            items.push(box(DroppedRing { next: .None }))
-        assert(usize(load_u32(address_of(&items))) == block + 8, "fills capacity in place")
-        assert(load_u32(marker) == index, "candidate slot remains intact")
-        items.push(box(DroppedRing { next: .None }))
-        assert(usize(load_u32(address_of(&items))) != block + 8, "growth reserves the trailer")
-        assert(load_u32(marker) == index, "candidate slot remains intact")
-        assert(items.len() == capacity + 1, "growth preserves elements")
 
     it("deferred handoff visits 100 candidates per buffer at depth twenty"):
         deferred_candidate_work(100)

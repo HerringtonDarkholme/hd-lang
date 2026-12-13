@@ -387,7 +387,7 @@ fn copy_collection_referents() -> void:
     key := CollectionKey { number: 1, label: "same" }
     entries[key] = values[0]
     entries[key] = values[1]
-    _ := entries.remove(key)
+    _ := entries.remove(&key)
     values.truncate(0)
 
 struct Made:

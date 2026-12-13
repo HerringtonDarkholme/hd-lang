@@ -2406,7 +2406,7 @@ const STD_RT_CHECKED_TOO: &[&str] = &[
 /// Every case of each [`STD_RT_TESTS`] file passes on the linear backend,
 /// on the engines of the mode, as a `tests` case of the suite would.
 #[test]
-#[ignore = "#3133: std_rt test files predate the List/Map switch"]
+#[ignore = "#3116: the remote.hd lease test leaks 11 blocks in checked mode"]
 fn std_runtime_modules_pass_their_hd_tests_on_the_linear_backend() {
     let store = new_store();
     let only = std::env::var("HD_CONFORMANCE_ONLY").ok();

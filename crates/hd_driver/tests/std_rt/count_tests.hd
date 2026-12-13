@@ -55,10 +55,10 @@ fn chain(n: i32) -> List[Node]:
 
 fn length(node: List[Node]) -> i32:
     let count = +0
-    let at = node
+    let at = &node
     while at.len() > 0:
         count = count + 1
-        at = at[0].next
+        at = &at[0].next
     count
 
 struct Pair:
@@ -142,12 +142,12 @@ tests:
         let found: usize = 0
         let round: usize = 0
         while round < 1000:
-            for word in words:
-                match word:
+            for word in &words:
+                match *word:
                     "n1" => found += 1
                     _ => pass
             round += 1
         added := retained() - before
-        assert(found == 1000, "every snapshot is read without changing its source")
+        assert(found == 1000, "each round reads the same list")
         if released() != 0:
-            assert(added <= 2000, "at most two snapshot ownership counts per round: $added")
+            assert(added <= 2000, "at most two retains per borrowed traversal: $added")

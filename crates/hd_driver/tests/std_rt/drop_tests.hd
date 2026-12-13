@@ -132,7 +132,7 @@ fn release_map() -> void:
     for key in 0..20:
         _ := items.insert(key, Token { kind: 2 })
     _ := items.insert(3, Token { kind: 2 })
-    _ := items.remove(4)
+    _ := items.remove(&4)
 
 fn release_cursor[T](value: T) -> void:
     pass
@@ -150,7 +150,7 @@ fn release_map_cursor(taken: usize) -> void:
     let mut items = Map::[string, Token].new()
     for index in 0..4:
         _ := items.insert("key-$index", Token { kind: 2 })
-    _ := items.remove("key-1")
+    _ := items.remove(&"key-1")
     let mut cursor = Iterable::[(string, Token)]::into_iter(items)
     for _ in 0..taken:
         _ := cursor.next()

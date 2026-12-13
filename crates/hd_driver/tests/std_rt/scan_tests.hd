@@ -308,7 +308,7 @@ fn scalar(point: i32) -> bool:
 # The `from_utf8` loop before `utf8_valid_len` (lib/std/text.hd), with the
 # length of the list for a valid one. Its reference body is this loop with
 # each error replaced by its offset.
-fn reference_decode(bytes: List[u8]) -> Result[usize, Utf8Error]:
+fn reference_decode(bytes: &List[u8]) -> Result[usize, Utf8Error]:
     let index: usize = 0
     size := bytes.len()
     while index < size:
@@ -347,7 +347,7 @@ fn reference_decode(bytes: List[u8]) -> Result[usize, Utf8Error]:
     .Ok(size)
 
 # The reference body of `utf8_valid_len` in lib/std/text.hd.
-fn reference_valid_len(bytes: List[u8]) -> usize:
+fn reference_valid_len(bytes: &List[u8]) -> usize:
     match reference_decode(bytes):
         .Ok(size) => size
         .Err(.InvalidSequence(at)) => at
@@ -875,8 +875,9 @@ tests:
         u: Utf8Case,
     ):
         bytes := utf8_bytes(u.mix, u.at, u.kind, u.pick, u.len)
-        assert_equal(utf8_valid_len(bytes), reference_valid_len(bytes), reason=debug(u))
-        assert_equal(decode(bytes), reference_decode(bytes), reason=debug(u))
+        assert_equal(utf8_valid_len(&bytes), reference_valid_len(&bytes), reason=debug(u))
+        expected := reference_decode(&bytes)
+        assert_equal(decode(bytes), expected, reason=debug(u))
     )
 
     it("utf8_valid_len and from_utf8 agree for every malformed category at every offset"):
@@ -889,8 +890,8 @@ tests:
                     let at: usize = 0
                     while at < 70:
                         bytes := utf8_bytes(mix, at, kind, pick, at + 37)
-                        got := utf8_valid_len(bytes)
-                        want := reference_valid_len(bytes)
+                        got := utf8_valid_len(&bytes)
+                        want := reference_valid_len(&bytes)
                         if got != want || want != at:
                             assert_equal(
                                 got,
@@ -898,8 +899,8 @@ tests:
                                 reason="mix $mix, kind $kind, pick $pick, at $at",
                             )
                             assert_equal(want, at, reason="the sequence starts at $at")
+                        expected := reference_decode(&bytes)
                         decoded := decode(bytes)
-                        expected := reference_decode(bytes)
                         if decoded != expected:
                             assert_equal(
                                 decoded,
@@ -927,8 +928,8 @@ tests:
                         let at = edge - 3
                         while at <= edge + 3:
                             bytes := utf8_bytes(mix, at, kind, pick, at + 40)
-                            got := utf8_valid_len(bytes)
-                            want := reference_valid_len(bytes)
+                            got := utf8_valid_len(&bytes)
+                            want := reference_valid_len(&bytes)
                             if got != want || want != at:
                                 assert_equal(
                                     got,
@@ -953,7 +954,7 @@ tests:
                 while seed < 4:
                     bytes := utf8_bytes(mix, seed, 10, 0, len)
                     assert_equal(
-                        utf8_valid_len(bytes),
+                        utf8_valid_len(&bytes),
                         len,
                         reason="mix $mix, length $len, seed $seed",
                     )
@@ -973,7 +974,7 @@ tests:
                     bytes.push(byte)
                 while bytes.len() < 90:
                     bytes.push(97)
-                assert_equal(utf8_valid_len(bytes), 90, reason="character $k at $at")
+                assert_equal(utf8_valid_len(&bytes), 90, reason="character $k at $at")
                 # Cut inside the character: valid up to its start.
                 width := utf8_char(k).len()
                 let cut: usize = 1
@@ -984,13 +985,14 @@ tests:
                         short.push(bytes[j])
                         j = j + 1
                     assert_equal(
-                        utf8_valid_len(short),
+                        utf8_valid_len(&short),
                         at,
                         reason="character $k at $at cut after $cut",
                     )
+                    expected := reference_decode(&short)
                     assert_equal(
                         decode(short),
-                        reference_decode(short),
+                        expected,
                         reason="character $k at $at cut after $cut",
                     )
                     cut = cut + 1
@@ -998,9 +1000,9 @@ tests:
             k = k + 1
 
     it("utf8_valid_len and from_utf8 on small cases"):
-        assert_equal(utf8_valid_len([]), 0, reason="empty")
-        assert_equal(utf8_valid_len([104, 105]), 2, reason="hi")
-        assert_equal(utf8_valid_len([104, 255, 105]), 1, reason="255")
+        assert_equal(utf8_valid_len(&[]), 0, reason="empty")
+        assert_equal(utf8_valid_len(&[104, 105]), 2, reason="hi")
+        assert_equal(utf8_valid_len(&[104, 255, 105]), 1, reason="255")
         assert_equal(decode([104, 255, 105]), .Err(Utf8Error.InvalidSequence(1)), reason="255")
         assert_equal(decode([97, 226, 130]), .Err(Utf8Error.Truncated(1)), reason="truncated")
         assert_equal(decode([226, 130, 172]), .Ok(3), reason="euro")
@@ -1135,7 +1137,8 @@ tests:
             "baab",
         ]
         for text in texts:
-            for needle in needles:
+            for item in &needles:
+                needle := *item
                 assert_equal(
                     text.find(needle),
                     naive_find(text, needle, 0),

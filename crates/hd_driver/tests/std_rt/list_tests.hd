@@ -1,15 +1,12 @@
-# The hd tests of lists on the linear backend (crates/hd_wasm/DESIGN.md
-# §23.17): a list's buffer grows, copies only when shared, and frees its
-# elements at its last release, so building lists in a loop runs in
-# bounded memory; `string_from_bytes` takes over a buffer nothing else
-# holds and copies a shared one. Only std may read the heap's size, so the conformance
-# runner adds this file to std as `std.rt_tests.list_tests`.
+# A list owns its buffer and drops each live element. These probes use
+# std runtime access to check allocation reuse and transfer to strings.
 use std.rt.memory.{Buffer, Ptr, grow, load_u32, pages, string_bytes}
 use std.rt.checked.released
 use std.text.StringBuilder
 use std.rt.bytes.{string_from_bytes}
 use std.rt.alloc.block_of
 
+@derive(Clone)
 struct Row:
     name: string
     cells: List[i32]
@@ -38,14 +35,12 @@ fn fresh_page() -> usize:
         .Some(before) => before * 65536
         .None => panic("the heap cannot grow by one page")
 
-# The address of the buffer of `bytes`, read from a copy of the list
-# written at `at` and moved out again, so the buffer's count is as it was.
-fn buffer_address(at: usize, bytes: List[u8]) -> usize:
-    let p: Ptr[List[u8]] = Ptr { address: at }
-    p.write(bytes)
-    address := usize(load_u32(at))
-    _ := p.read()
-    address
+@intrinsic("mem_ref_address")
+fn address_of[T](target: &T) -> usize:
+    panic("intrinsic")
+
+fn buffer_address(bytes: &List[u8]) -> usize:
+    usize(load_u32(address_of(bytes)))
 
 # Read the boxed builder's payload address while keeping its value alive.
 fn builder_address(at: usize, builder: *StringBuilder) -> usize:
@@ -55,13 +50,6 @@ fn builder_address(at: usize, builder: *StringBuilder) -> usize:
     _ := p.read()
     address
 
-# Room in `items` for at least `extra` more elements and a capacity of
-# at most `most` unless the elements need more; 0 and a capacity within
-# `most` do nothing.
-@intrinsic("list_room")
-fn list_room[T](items: &mut List[T], extra: usize, most: usize) -> void:
-    panic("intrinsic")
-
 tests:
     use std.testing.{assert, it}
 
@@ -69,16 +57,16 @@ tests:
     fn holders(text: string) -> u32:
         load_u32(block_of(string_bytes(text).address))
 
-    # `count` copies of `text` moved through `into_list`: the holders of its
+    # `count` copies of `text` moved between bindings: the holders of its
     # buffer gain exactly `count` from `filled`, none from the move, and lose
     # them when the list goes.
-    fn move_through_into_list(text: string, count: usize) -> void:
+    fn move_list(text: string, count: usize) -> void:
         before := holders(text)
         items := List::[string]::filled(count, text)
         assert(holders(text) == before + u32(count), "filled takes one count per element")
-        list := items.into_list()
-        assert(holders(text) == before + u32(count), "into_list moves: no count taken or dropped")
-        assert(list.len() == count, "into_list keeps every element")
+        list := items
+        assert(holders(text) == before + u32(count), "a move preserves counts: no count taken or dropped")
+        assert(list.len() == count, "a move keeps every element")
         if count > 0:
             assert(list[0] == text && list[count - 1] == text, "the elements are the same strings")
 
@@ -121,18 +109,6 @@ tests:
         if released() == 0:
             assert(pages() == start, "the rows' lists and names are reused")
 
-    it("a copy shares its buffer until either side changes"):
-        let mut xs: List[string] = ["a", "b" + "c"]
-        let mut ys = xs
-        ys.push("d")
-        xs[0] = "z"
-        assert(xs.len() == 2 && ys.len() == 3, "the push changed ys only")
-        assert(ys[0] == "a" && xs[0] == "z", "the store changed xs only")
-        let mut grid: List[List[i32]] = [[+1], [2]]
-        let mut other = grid
-        other[0].push(5)
-        assert(grid[0].len() == 1 && other[0].len() == 2, "the inner lists are apart")
-
     it("copies made and changed in a loop run in bounded memory"):
         let base = names(100)
         let round = +0
@@ -140,7 +116,7 @@ tests:
         while round < 20000:
             if round == 30:
                 start = pages()
-            let mut copy = base
+            let mut copy = base.clone()
             copy.push("x")
             assert(copy.len() == 101, "the copy grew")
             round = round + 1
@@ -158,12 +134,14 @@ tests:
         while round < 3000:
             if round == 30:
                 start = pages()
-            let mut words = base
-            words.extend(base)
-            words.extend(words)
+            let mut words = base.clone()
+            words.extend(base.clone())
+            second := words.clone()
+            words.extend(second)
             let mut built: List[Row] = []
-            built.extend(more)
-            built.extend(built)
+            built.extend(more.clone())
+            again := built.clone()
+            built.extend(again)
             built[0].cells.push(1)
             total = total + words.len() + built.len() + built[0].cells.len()
             round = round + 1
@@ -176,59 +154,40 @@ tests:
     it("a for loop iterates the list as it was"):
         let mut xs: List[i32] = [+1, 2, 3]
         let seen = +0
-        for x in xs:
+        snapshot := xs.clone()
+        for x in snapshot:
             xs.push(x)
             seen = seen + 1
         assert(seen == 3 && xs.len() == 6, "the pushes were not visited")
 
     it("string_from_bytes views an unshared buffer's bytes in place"):
-        at := fresh_page()
         let mut bytes: List[u8] = [104, 105]
         bytes.push(33)
-        buffer := buffer_address(at, bytes)
+        buffer := buffer_address(&bytes)
         text := string_from_bytes(bytes)
-        assert(string_bytes(text).address == buffer + 16, "the string took over the list's buffer")
+        assert(string_bytes(text).address == buffer, "the string took over the list's buffer")
         assert(text == "hi!", "the bytes read as the string")
 
-    it("list_room grows the buffer once for every later push"):
-        at := fresh_page()
+    it("reserve grows the buffer once for every later push"):
         let mut bytes: List[u8] = [97]
-        list_room(&mut bytes, 50, ~usize(0))
-        buffer := buffer_address(at, bytes)
-        assert(load_u32(buffer) >= 51, "room for the element and 50 more")
+        bytes.reserve(50)
+        buffer := buffer_address(&bytes)
+        assert(bytes.capacity() >= 51, "room for the element and 50 more")
         let i = +0
         while i < 50:
             bytes.push(98)
             i = i + 1
-        assert(buffer_address(at, bytes) == buffer, "no push moved the buffer")
+        assert(buffer_address(&bytes) == buffer, "no push moved the buffer")
         assert(bytes.len() == 51 && bytes[0] == 97 && bytes[50] == 98, "every byte kept")
-        list_room(&mut bytes, 0, ~usize(0))
-        assert(buffer_address(at, bytes) == buffer, "reserving 0 changes nothing")
-        list_room(&mut bytes, 200, ~usize(0))
-        grown := load_u32(buffer_address(at, bytes))
+        bytes.reserve(0)
+        assert(buffer_address(&bytes) == buffer, "reserving 0 changes nothing")
+        bytes.reserve(200)
+        grown := bytes.capacity()
         assert(grown >= 251, "room for 200 more")
-        list_room(&mut bytes, 0, 51)
-        fitted := load_u32(buffer_address(at, bytes))
-        assert(fitted >= 51 && fitted < grown, "a most of the length fits it, to its block")
-        list_room(&mut bytes, 0, 0)
-        assert(load_u32(buffer_address(at, bytes)) >= 51, "never below the length")
+        bytes.shrink_to_fit()
+        fitted := bytes.capacity()
+        assert(fitted >= 51 && fitted < grown, "shrinking keeps room for all live elements")
         assert(bytes.len() == 51 && bytes[0] == 97 && bytes[50] == 98, "every byte kept")
-
-    it("list_room copies a shared buffer it gives room, which the other holder keeps"):
-        at := fresh_page()
-        let mut bytes: List[u8] = [120, 121]
-        bytes.push(122)
-        kept := bytes
-        buffer := buffer_address(at, bytes)
-        list_room(&mut bytes, 0, ~usize(0))
-        assert(buffer_address(at, bytes) == buffer, "reserving 0 copies nothing")
-        list_room(&mut bytes, 1, ~usize(0))
-        assert(buffer_address(at, bytes) != buffer, "the list has its own buffer")
-        bytes[0] = 65
-        assert(
-            kept[0] == 120 && bytes[0] == 65 && bytes.len() == 3,
-            "the other holder is unchanged",
-        )
 
     it("StringBuilder.reserve makes room once and build transfers it"):
         out := StringBuilder::new()
@@ -269,17 +228,6 @@ tests:
         for i in 0..64:
             assert(room.at(i).read() == u8(i), "generic growth keeps the entire old room")
 
-    it("string_from_bytes copies a shared buffer, which a later change misses"):
-        at := fresh_page()
-        let mut bytes: List[u8] = [120, 121]
-        buffer := buffer_address(at, bytes)
-        let mut kept = bytes
-        text := string_from_bytes(bytes)
-        assert(string_bytes(text).address != buffer + 16, "the string has bytes of its own")
-        kept[0] = 122
-        assert(text == "xy", "a change of the other holder misses the string")
-        assert(kept[0] == 122, "the other holder changed")
-
     it("strings made from lists in a loop run in bounded memory"):
         let total: usize = 0
         let round = +0
@@ -315,13 +263,13 @@ tests:
         if released() == 0:
             assert(pages() == start, "each builder's buffer is freed with its string")
 
-    it("into_list moves counted elements with one copy, at 0, 1 and 1 MiB elements"):
+    it("a binding moves counted elements, at 0, 1 and 1 MiB elements"):
         text := label(42) + "-held"
         before := holders(text)
         for count in [0, 1, 1 << 20]:
-            move_through_into_list(text, count)
+            move_list(text, count)
             assert(holders(text) == before, "the list's release drops each element once")
         let mut bytes = List::[u8]::filled(1 << 20, 7)
         bytes[1 << 19] = 9
-        list := bytes.into_list()
+        list := bytes
         assert(list.len() == 1 << 20 && list[0] == 7 && list[1 << 19] == 9, "bytes move in order")

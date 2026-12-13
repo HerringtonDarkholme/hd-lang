@@ -80,10 +80,10 @@ fn brackets(depth: i32) -> string:
         i = i - 1
     parts.join("")
 
-fn depth_of(node: Node) -> i32:
+fn depth_of(node: &Node) -> i32:
     if node.kids.len() == 0:
         return +0
-    1 + depth_of(node.kids[0])
+    1 + depth_of(&node.kids[0])
 
 tests:
     use std.testing.{assert, it}
@@ -176,7 +176,7 @@ tests:
         match decode::[Node](nested(40)):
             .Ok(node) =>
                 assert(node.label == "n39", "outer label")
-                assert(depth_of(node) == 40, "every level read")
+                assert(depth_of(&node) == 40, "every level read")
             .Err(_) => assert(false, "deep record failed")
         assert(decode::[Json](brackets(128)).is_ok(), "128 levels read")
         assert(

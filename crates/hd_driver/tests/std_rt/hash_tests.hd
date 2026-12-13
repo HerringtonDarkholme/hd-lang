@@ -69,7 +69,7 @@ impl Hash for StreamKey5:
         state.write_usize(4294967295usize)
         state.write_u8(255u8)
         state.write(
-            [
+            &[
                 48u8,
                 49u8,
                 50u8,
@@ -425,7 +425,7 @@ tests:
             previous = current
 
     it("crc32 tables follow the polynomial"):
-        tables := crc32_tables
+        tables := &crc32_tables
         assert_equal(tables.len(), 2048)
         for i in 0..256:
             let crc = u32(i)
