@@ -434,8 +434,8 @@ impl Ck<'_, '_> {
         // Bounds and defaults, once every parameter has its name. Every
         // bound is in the environment before any written type is checked
         // against one, as rustc builds a `ParamEnv` from all predicates
-        // before checking any: `T < Marker[A], A` checks `A`'s default
-        // `Copy` (`types.generic.bound`).
+        // before checking any: `T < Marker[A], A` sees every written
+        // bound on `A` (`types.generic.bound`).
         let held = self.header_waits.replace(Vec::new());
         let read = (|| -> StageResult<()> {
             let mut defaulted = false;
@@ -459,24 +459,8 @@ impl Ck<'_, '_> {
                 let mut bs = Vec::new();
                 if let Some(bl) = Src::child(g, SyntaxKind::BoundList) {
                     // `parser::ty_bound_trait` rejects `mut` in every bound.
-                    // The first token of each bound written after a `?`.
-                    let relaxed: Vec<u32> = (bl.direct_tokens())
-                        .filter(|&t| toks.kind(t) == TokenKind::Question)
-                        .map(|t| t.raw() + 1)
-                        .collect();
                     for b in bl.children().filter(|c| c.kind() == SyntaxKind::NamedType) {
                         let t = self.ty_node_as(b, NameRole::Trait)?;
-                        // `?Copy` adds no bound (`ref.copy.relaxed.deprecated`).
-                        if relaxed.contains(&b.first_token().raw()) {
-                            if t != Ty::POISON
-                                && pool.trait_value(t).map(|(d, _)| d)
-                                    != Some(self.cx.names.known.copy)
-                            {
-                                let msg = "no bound is implied, so `?` is written only in the deprecated `?Copy`";
-                                self.err(Code::InvalidRelaxedBound, b, msg);
-                            }
-                            continue;
-                        }
                         if matches!(pool.get(t), TyData::TraitValue { .. }) {
                             // `annot.structure.named-positions`.
                             if pool.trait_value(t).map(|(d, _)| d)

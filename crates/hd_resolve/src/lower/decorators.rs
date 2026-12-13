@@ -289,7 +289,10 @@ impl Lower<'_, '_, '_> {
     fn target_allowed_def(&self, def: DefId, kind: u16, items: &HashMap<DefId, &Item>) -> bool {
         // The compiler knows the targets of the built-in `inline` and `cold`
         // decorators without an `@annotate` fact (annot.inline.targets).
-        if def == self.names.known.inline || def == self.names.known.cold {
+        if def == self.names.known.inline
+            || def == self.names.known.cold
+            || def == self.names.known.allocator
+        {
             return kind & (self::kind::FN | self::kind::METHOD) != 0;
         }
         let Some(item) = items
@@ -684,6 +687,35 @@ impl Lower<'_, '_, '_> {
             .filter(|c| c.kind() == SyntaxKind::Decorator)
             .find_map(|d| self.inline_value(d))
             .map_or(0, |(v, _)| v)
+    }
+
+    /// The `@allocator` line of a function or method: the `CallAttrs::alloc`
+    /// kind of std's `allocator` decorator, or 0 (#3119). Only std imports
+    /// its module (module.rt.std-only), so the line is std's own.
+    pub(super) fn alloc_kind(&self, n: NodeRef<'_>) -> u8 {
+        use crate::iface::{ALLOC_FREE, ALLOC_FRESH};
+        n.children()
+            .filter(|c| c.kind() == SyntaxKind::Decorator)
+            .filter(|d| self.decorator_def(*d) == Some(self.names.known.allocator))
+            .find_map(|d| {
+                let call = d.children().next()?;
+                let args = Src::child(call, SyntaxKind::ArgumentList)?;
+                let [a] = args.children().collect::<Vec<_>>()[..] else {
+                    return None;
+                };
+                let value = a.children().next()?;
+                let last = self
+                    .src
+                    .tokens(value)
+                    .filter(|t| self.src.tkind(*t) == Some(TokenKind::Ident))
+                    .last()?;
+                match self.src.text(last) {
+                    "Fresh" => Some(ALLOC_FRESH),
+                    "Free" => Some(ALLOC_FREE),
+                    _ => None,
+                }
+            })
+            .unwrap_or(0)
     }
 
     /// The `@step` line of a function or method: a decorator whose callee

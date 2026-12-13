@@ -120,4 +120,4 @@ fn reuse(n: string) -> (Rec, Rec):
 >   %19 = NewTuple - [%9 %18] : (Rec, Rec)
 >   %20 = Block %19 : (Rec, Rec)
 >   exit sub 0 drops [$0]
->   summary kept [$0] writes
+>   summary kept [$0]

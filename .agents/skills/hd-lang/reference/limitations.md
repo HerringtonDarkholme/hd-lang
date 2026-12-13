@@ -10,8 +10,8 @@ code: the compiler is the authority, and a limit here may have been lifted.
 | You want | Today | Write instead | Tracked in |
 | --- | --- | --- | --- |
 | Hold invalid UTF-8 in a `string` | `string` is always valid UTF-8, by decision | keep the data as `List[u8]`; `string::from_utf8(bytes)` returns a `Result` and fails on bad bytes | not planned; `string::from_utf8_lossy(bytes)` replaces bad bytes with U+FFFD |
-| Take a slice that shares memory with its list | `xs.slice(a, b)` copies, so repeated slicing is quadratic | index into the list, or read `xs.view(a, b)` ([performance](../scenarios/performance.md#when-copies-happen)) | no issue: copy-on-write is the design |
-| Share a list or map between two holders by assigning it | assignment copies | `box(list)`, a `*mut List[T]`, or lend `&mut` ([porting](../scenarios/porting.md#values-copy-sharing-is-explicit)) | no issue: value semantics are the design |
+| Take a slice that shares memory with its list | `xs.slice(a, b)` copies, so repeated slicing is quadratic | index into the list, or read `xs.view(a, b)` ([performance](../scenarios/performance.md#when-copies-happen)) | no issue: slices are independent owned values |
+| Share a list or map between two holders by assigning it | assignment moves ownership | `box(list)`, a `*mut List[T]`, or lend `&mut` ([porting](../scenarios/porting.md#ownership-sharing-is-explicit)) | no issue: value semantics are the design |
 
 What does work, so you do not give up early: a named function or a closure
 written in place fits a plain `fn(...)` field, including one that captures

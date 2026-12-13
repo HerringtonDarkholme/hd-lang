@@ -131,7 +131,7 @@ struct Row:
 >   %17 = Intrinsic Empty [] : ()
 >   %18 = Block %16 : List[i32]
 >   storage sub 0: $0 slot
->   summary kept [] writes
+>   summary kept []
 
 fn add(rows: &mut List[Row], row: usize, at: usize, amount: i32) -> void:
     rows[row].cells[at] += amount

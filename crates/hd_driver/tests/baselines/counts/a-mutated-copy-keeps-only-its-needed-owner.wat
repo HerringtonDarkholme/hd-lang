@@ -284,6 +284,10 @@
     local.set $t1
     local.get $t0
     i32.load $heap offset=16
+    local.get $t0
+    i32.const 8
+    i32.add
+    call $"release_value[std.collections.list.List[usize]]"
     local.set $n
     ;; 37 |     t.push(3)
     local.get $t.buffer.capacity
@@ -378,10 +382,6 @@
       call $rt:release_spilled
     end
     ;; 38 |     n + t.len()
-    local.get $t0
-    i32.const 8
-    i32.add
-    call $"release_value[std.collections.list.List[usize]]"
     local.get $n
     local.get $t.len
     i32.add

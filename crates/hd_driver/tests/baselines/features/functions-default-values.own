@@ -36,7 +36,7 @@ fn collect(item: string, into: &mut List[string] = &mut []) -> usize:
 >   %13 = Release %14 Exit local $0 #2 : ()
 >   %14 = Block %8 : &mut List[string]
 >   storage sub 0: $3 cell
->   summary kept [] borrows [$0] writes
+>   summary kept [] borrows [$0]
     into.push(item)
 >   %1 = Read borrow [$1] : &mut List[string]
 >   %2 = Store [$3] %1 : ()
@@ -204,7 +204,7 @@ fn reference_default['a](
 >   %13 = Release %14 Exit local $0 #2 : ()
 >   %14 = Block %8 : &mut List[string]
 >   storage sub 0: $4 cell
->   summary kept [] borrows [$0] writes
+>   summary kept [] borrows [$0]
 ) -> &'a mut List[string]:
     if fresh: into else: source
 > app/main/reference_default

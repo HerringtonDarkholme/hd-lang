@@ -4,7 +4,6 @@
   (import "fixture" "impl[T < PartialOrd] PartialOrd for T?.partial_cmp[string]" (func $"impl[T < PartialOrd] PartialOrd for T?.partial_cmp[string]" (param i32 i32) (result i32)))
   (import "fixture" "string_order" (func $string_order (param i32 i32 i32 i32) (result i32)))
   (import "fixture" "impl[T < Tuple] PartialOrd for T by Structure.partial_cmp[(string, i64)]" (func $"impl[T < Tuple] PartialOrd for T by Structure.partial_cmp[(string, i64)]" (param i32 i32) (result i32)))
-  (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "impl[T < PartialOrd] PartialOrd for List[T].partial_cmp[string]" (func $"impl[T < PartialOrd] PartialOrd for List[T].partial_cmp[string]" (param i32 i32) (result i32)))
   (import "fixture" "release_value[std.collections.list.List[string]]" (func $"release_value[std.collections.list.List[string]]" (param i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
@@ -126,22 +125,6 @@
     i32.const 32
     i32.add
     call $"impl[T < Tuple] PartialOrd for T by Structure.partial_cmp[(string, i64)]"
-    local.set $t1
-    local.get $t0
-    i32.load $heap offset=8
-    local.tee $t2
-    if
-      local.get $t2
-      call $rt:release_ref
-    end
-    local.get $t0
-    i32.load $heap offset=32
-    local.tee $t2
-    if
-      local.get $t2
-      call $rt:release_ref
-    end
-    local.get $t1
     i32.const 2
     i32.eq
     local.get $t0

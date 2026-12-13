@@ -1,0 +1,19 @@
+hd> let mut log: List[string] = ["started"]
+hd> log
+["started"] : List[string]
+hd> log.push("done")
+hd> log
+["started", "done"] : List[string]
+hd> log.len()
+2 : usize
+hd> struct Pair:
+...     names: List[string]
+...     count: i32
+...
+hd> pair := Pair { names: ["a"], count: +1 }
+hd> pair.names
+["a"] : List[string]
+hd> pair.names.len()
+1 : usize
+hd> pair.count
+1 : i32

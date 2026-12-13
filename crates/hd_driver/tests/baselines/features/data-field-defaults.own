@@ -21,7 +21,7 @@ struct Config:
 >   %4 = Block - : List[string]
 >   %5 = Scope %4 [] : List[string]
 >   %6 = Block %5 : List[string]
->   summary kept [] writes
+>   summary kept []
     name: string
 
 fn make(name: string) -> Config:

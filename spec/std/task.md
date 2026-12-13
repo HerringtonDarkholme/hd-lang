@@ -35,10 +35,10 @@ pub fn retry(backoff: Backoff) -> Retry
 ```
 
 1. r[std-task.policy.retry.decl] `std.task` declares the public configuration type `Retry` with a private `backoff: Backoff` field.
-2. r[std-task.policy.selective-retry.decl.fn-mut] `SelectiveRetry[E, F < FnMut(&E) -> bool = fn(&E) -> bool]` is public and has private fields `backoff: Backoff` and `when: F`; its default keeps `SelectiveRetry[E]` as the dynamic-function spelling.
-3. r[std-task.policy.retry.when.fn-mut] `Retry.when[E, F < FnMut(&E) -> bool](self, predicate: F) -> SelectiveRetry[E, F]` stores that predicate with the retry configuration.
+2. r[std-task.policy.selective-retry.decl.fn-mut-ref] `SelectiveRetry[E, F < FnMut(&E) -> bool = fn(&E) -> bool]` is public and has private fields `backoff: Backoff` and `when: F`; its default keeps `SelectiveRetry[E]` as the dynamic-function spelling.
+3. r[std-task.policy.retry.when.fn-mut-ref] `Retry.when[E, F < FnMut(&E) -> bool](self, predicate: F) -> SelectiveRetry[E, F]` stores that predicate with the retry configuration.
 4. r[std-task.policy.retry.layer] `Retry` implements `Layer[fn!() -> Result[T, E] $ R]` with `Wrapped = fn!() -> Result[T, E] $ R + Clock`.
-5. r[std-task.policy.selective-retry.layer.fn-mut] `SelectiveRetry[E, F]` implements `Layer[fn!() -> Result[T, E] $ R]` with `Wrapped = fn!() -> Result[T, E] $ R + Clock` when `F < FnMut(&E) -> bool`.
+5. r[std-task.policy.selective-retry.layer.fn-mut-ref] `SelectiveRetry[E, F]` implements `Layer[fn!() -> Result[T, E] $ R]` with `Wrapped = fn!() -> Result[T, E] $ R + Clock` when `F < FnMut(&E) -> bool`.
 6. r[std-task.policy.selective-retry.layer.static-generic] That implementation bounds both `E` and `F` by `'static`, since the returned dynamic closure keeps the configuration ([Generic Locality](../lang/13-values-and-references.md#generic-locality)).
 7. r[std-task.policy.retry.builder] `retry(backoff: Backoff) -> Retry` constructs a retry configuration.
 8. r[std-task.policy.retry.loop] An applied retry policy calls work sequentially at most `backoff.attempts` times, returning the first `.Ok` without another call.
@@ -46,7 +46,7 @@ pub fn retry(backoff: Backoff) -> Retry
 10. r[std-task.policy.retry.zero-once] An `attempts` of zero counts as one, so an applied retry policy always calls work at least once.
 11. r[std-task.policy.retry.predicate] After `.Err(error)`, a `SelectiveRetry` application retries only when its predicate returns `true`.
 12. r[std-task.policy.retry.all-errors] A `Retry` application retries every error until its attempt limit.
-13. r[std-task.policy.retry.when-plain] A selective predicate is an ordinary function, borrows the error, and runs at most once for each `.Err`.
+13. r[std-task.policy.retry.when-borrowed] A selective predicate is an ordinary function, borrows the error, and runs at most once for each `.Err`.
 14. r[std-task.policy.retry.cancel] Cancelling an applied retry policy cancels its active attempt or sleep and starts no further attempt.
 15. r[std-task.policy.retry.clock] Executing either retry policy requires `Clock`, including when `backoff.initial` is `0ms`.
 

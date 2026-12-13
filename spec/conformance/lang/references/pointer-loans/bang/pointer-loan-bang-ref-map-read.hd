@@ -36,14 +36,14 @@ fn make() -> *mut Outer:
 
 fn act!(alias: *Outer) -> string $ Tick:
     $.use(Tick).tick!("")
-    seen_alias := alias.map["a"]
+    seen_alias := alias.map[&"a"]
     junk := churn()
     _ := seen_alias.len()
     _ := junk.len()
     "acted"
 
 fn probe!(p: *mut Outer, alias: *Outer) -> string $ Tick:
-    r := &p.map["a"]
+    r := &p.map[&"a"]
     _ := act!(alias)
     seen := *r
     seen

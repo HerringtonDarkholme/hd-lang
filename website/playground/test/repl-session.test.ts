@@ -227,7 +227,7 @@ impl[S] Walker[S] for Header:
     fn variant(&mut self, v: Variant[S]) -> Result[void, never]:
         .Ok(())
 
-    fn member[F < ?Copy](&mut self, h: Field[S, F], value: &F) -> Result[void, never]:
+    fn member[F](&mut self, h: Field[S, F], value: &F) -> Result[void, never]:
         name := match h.info.facts.find::[Column]():
             .Some(c) => c.name
             .None => h.info.name

@@ -164,8 +164,8 @@ tests:
             words.push(word)
         words.sort()
         assert_equal(
-            words.to_list(),
-            ["apple", "apple", "banana", "pear"],
+            &words,
+            &["apple", "apple", "banana", "pear"],
             reason="a List[string] sorts in order",
         )
 
@@ -240,23 +240,23 @@ tests:
 
     it("moves nested unique storage without dropping it during sorting"):
         let mut groups = List::[List[usize]].new()
-        groups.push(List::[usize].from_list([3, 4, 5]))
-        groups.push(List::[usize].from_list([1]))
-        groups.push(List::[usize].from_list([2, 3]))
+        groups.push([3, 4, 5])
+        groups.push([1])
+        groups.push([2, 3])
         groups.sort_by(
             fn(left: &List[usize], right: &List[usize]) -> Ordering: left.len().cmp(&right.len())
         )
-        assert_equal(groups.get_ref(0).expect("first group").to_list(), [1])
-        assert_equal(groups.get_ref(1).expect("second group").to_list(), [2, 3])
-        assert_equal(groups.get_ref(2).expect("third group").to_list(), [3, 4, 5])
+        assert_equal(groups.get_ref(0).expect("first group"), &[1])
+        assert_equal(groups.get_ref(1).expect("second group"), &[2, 3])
+        assert_equal(groups.get_ref(2).expect("third group"), &[3, 4, 5])
 
     it("consumes, filters, and collects non-copyable elements"):
         assert_equal(open_labels(), ["open", "ready"], reason="the cursor moves matching items")
 
-    it("converts and implements the value-looking traits"):
-        values := List::[i32]::from_list([+1, 2, 3])
-        same := List::[i32]::from_list([+1, 2, 3])
-        assert_equal(values.to_list(), [+1, 2, 3], reason="to_list copies in order")
+    it("clones and implements the value traits"):
+        let values: List[i32] = [+1, 2, 3]
+        let same: List[i32] = [+1, 2, 3]
+        assert_equal(values.clone(), [+1, 2, 3], reason="clone copies in order")
         assert(values == same, "Eq compares elements in order")
         assert_equal(debug(&values), "[1, 2, 3]", reason="Debug uses list syntax")
         assert_equal(hash_of(&values), hash_of(&same), reason="equal unique lists hash equally")

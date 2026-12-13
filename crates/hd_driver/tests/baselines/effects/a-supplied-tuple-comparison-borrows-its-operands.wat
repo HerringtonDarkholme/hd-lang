@@ -2,9 +2,7 @@
 (module
   (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "impl[T < Tuple] PartialOrd for T by Structure.partial_cmp[(string, i64)]" (func $"impl[T < Tuple] PartialOrd for T by Structure.partial_cmp[(string, i64)]" (param i32 i32) (result i32)))
-  (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "impl[T < Tuple] PartialOrd for T by Structure.partial_cmp[((string, i64), string)]" (func $"impl[T < Tuple] PartialOrd for T by Structure.partial_cmp[((string, i64), string)]" (param i32 i32) (result i32)))
-  (import "fixture" "release_value[((string, i64), string)]" (func $"release_value[((string, i64), string)]" (param i32 i32 i64 i32 i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
@@ -55,22 +53,6 @@
     i32.const 32
     i32.add
     call $"impl[T < Tuple] PartialOrd for T by Structure.partial_cmp[(string, i64)]"
-    local.set $t1
-    local.get $t0
-    i32.load $heap offset=8
-    local.tee $t2
-    if
-      local.get $t2
-      call $rt:release_ref
-    end
-    local.get $t0
-    i32.load $heap offset=32
-    local.tee $t2
-    if
-      local.get $t2
-      call $rt:release_ref
-    end
-    local.get $t1
     i32.const 2
     i32.eq
     local.get $t0
@@ -138,28 +120,6 @@
     i32.add
     call $"impl[T < Tuple] PartialOrd for T by Structure.partial_cmp[((string, i64), string)]"
     local.tee $t1
-    local.get $t0
-    i32.load $heap offset=8
-    local.get $t0
-    i32.load $heap offset=12
-    local.get $t0
-    i64.load $heap offset=16
-    local.get $t0
-    i32.load $heap offset=24
-    local.get $t0
-    i32.load $heap offset=28
-    call $"release_value[((string, i64), string)]"
-    local.get $t0
-    i32.load $heap offset=40
-    local.get $t0
-    i32.load $heap offset=44
-    local.get $t0
-    i64.load $heap offset=48
-    local.get $t0
-    i32.load $heap offset=56
-    local.get $t0
-    i32.load $heap offset=60
-    call $"release_value[((string, i64), string)]"
     i32.const 3
     i32.eq
     local.get $t1

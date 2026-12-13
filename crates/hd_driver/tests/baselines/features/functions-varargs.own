@@ -124,7 +124,7 @@ fn none() -> usize:
 >   %5 = Scope %4 [] : List[string]
 >   %6 = Call app/main/total[] (%5) tail : usize
 >   %7 = Block %6 : usize
->   summary kept [] writes
+>   summary kept []
 
 fn through_value(a: string, b: string) -> usize:
 > app/main/through_value

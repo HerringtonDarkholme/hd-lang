@@ -119,13 +119,15 @@
     i32.const 0
     i32.const 2
     call $"impl[T < Clone] List[T] #2.slice[string]"
+    local.tee $t1
+    local.set $t2
+    local.get $t1
+    call $rt:release_spilled
     local.get $t0
     i32.const 8
     i32.add
     call $"release_value[std.collections.list.List[string]]"
-    local.tee $t1
-    call $rt:release_spilled
-    local.get $t1
+    local.get $t2
     local.get $t0
     i32.const 40
     i32.add

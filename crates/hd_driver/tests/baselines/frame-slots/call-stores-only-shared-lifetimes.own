@@ -63,7 +63,7 @@ fn non_storing(xs: List[string]) -> usize:
 >   %23 = Prim Add [%14 %21] : usize
 >   exit sub 0 drops [$0]
 >   storage sub 0: $0 slot, $2 slot
->   summary kept [$0] writes
+>   summary kept [$0]
 
 @inline(.Never)
 fn remember['a](out: &mut List[&'a string], value: &'a string) -> void:

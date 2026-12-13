@@ -98,8 +98,8 @@ mod tests;
 
 use super::{CallMemory, OwnCx, Role, fill, operands};
 use crate::ir::{
-    Body, BodyKind, Callee, NONE, PlaceView, Proj, ReadMode, Ref, Root, Tag, Topology, Word,
-    local_flags, slots, u32_of,
+    Body, BodyKind, Callee, DEREF, NONE, PlaceView, Proj, ReadMode, Ref, Root, Tag, Topology,
+    VARIANT, Word, local_flags, slots, u32_of,
 };
 
 enum Mark {
@@ -1463,6 +1463,7 @@ fn addresses(b: &Body, cx: &dyn OwnCx, t: &mut Tables) {
         operands(b, i, &mut found);
         ops.extend(found.iter().map(|o| o.value));
     };
+    let mut parts = Vec::new();
     let mut again = true;
     let mut edges = std::mem::take(&mut t.edges);
     while std::mem::take(&mut again) {
@@ -1482,8 +1483,12 @@ fn addresses(b: &Body, cx: &dyn OwnCx, t: &mut Tables) {
                     ops.push(w);
                 }
                 Tag::Store
-                    if steps(a, &mut path)
-                        .is_some_and(|l| overlaps(&t.laddr[l as usize], &path)) =>
+                    if steps(a, &mut path).is_some_and(|l| {
+                        records(&t.laddr[l as usize]).any(|r| {
+                            let k = r.len().min(path.len());
+                            r[..k] == path[..k] && !owned_within(b, cx, l, r, k, &mut parts)
+                        })
+                    }) =>
                 {
                     ops.push(w);
                 }
@@ -1701,13 +1706,45 @@ fn records(held: &[u32]) -> impl Iterator<Item = &[u32]> {
     })
 }
 
-/// Whether a place with step codes `path` overlaps an addressed place of
-/// its local: one's steps are a prefix of the other's.
-fn overlaps(held: &[u32], path: &[u32]) -> bool {
-    records(held).any(|r| {
-        let k = r.len().min(path.len());
-        r[..k] == path[..k]
-    })
+/// Whether the value a store writes at the first `depth` steps of local
+/// `l`'s addressed place `r` owns the memory `r` addresses: a part of
+/// it on the way to `r`, it included, has a `Drop` of its own (the
+/// `List` of `[$xs .buffer .ptr]` or `[$r .rules .len]`). Such a value
+/// brought its memory with it, which no other value owns (a `Buffer`'s
+/// room has one owner, `module.rt.buffer.not-copyable`), so the address
+/// is not made from the values the stored one was made from: a call's
+/// result made from `&current` points into no `current`. A walk that
+/// cannot see a part's type gives no.
+fn owned_within(
+    b: &Body,
+    cx: &dyn OwnCx,
+    l: u32,
+    r: &[u32],
+    depth: usize,
+    parts: &mut Vec<hd_types::Ty>,
+) -> bool {
+    let mut ty = b.local_ty[l as usize];
+    let mut variant = None;
+    for (at, &code) in r.iter().enumerate() {
+        if variant.is_none() && at >= depth && cx.own_drop(ty) == super::Tri::Yes {
+            return true;
+        }
+        if code == DEREF {
+            return false;
+        }
+        if code & VARIANT != 0 {
+            variant = Some(code & !VARIANT);
+            continue;
+        }
+        if !cx.parts(ty, variant, parts) {
+            return false;
+        }
+        let Some(&next) = parts.get(code as usize) else {
+            return false;
+        };
+        (ty, variant) = (next, None);
+    }
+    false
 }
 
 /// One instruction's constraints: whether any set grew. A read through a

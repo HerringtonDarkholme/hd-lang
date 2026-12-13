@@ -325,7 +325,7 @@ fn keep_each(xs: List[string]) -> List[string]:
 >   %102 = Intrinsic Empty [] : ()
 >   exit sub 0 drops [$0]
 >   storage sub 0: $3 slot, $18 slot
->   summary kept [$0] writes
+>   summary kept [$0]
 
 fn comprehension(xs: List[string]) -> List[usize]:
     [for x in xs => x.len()]
@@ -384,4 +384,4 @@ fn comprehension(xs: List[string]) -> List[usize]:
 >   %50 = Block %48 : List[usize]
 >   exit sub 0 drops [$0]
 >   storage sub 0: $1 slot, $2 slot
->   summary kept [$0] writes
+>   summary kept [$0]

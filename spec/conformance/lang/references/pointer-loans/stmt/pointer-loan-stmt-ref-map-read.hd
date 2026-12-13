@@ -31,8 +31,8 @@ fn make() -> *mut Outer:
     box(Outer { map: { "a": orig(), "b": second() }, other: second() })
 
 fn probe(p: *mut Outer, alias: *Outer) -> string:
-    r := &p.map["a"]
-    seen_alias := alias.map["a"]
+    r := &p.map[&"a"]
+    seen_alias := alias.map[&"a"]
     junk := churn()
     _ := seen_alias.len()
     seen := *r

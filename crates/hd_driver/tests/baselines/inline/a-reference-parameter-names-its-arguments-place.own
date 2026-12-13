@@ -918,7 +918,7 @@ fn fill_local(n: usize) -> f64:
 >   %179 = Drop [%176] : ()
 >   %180 = Drop [$6] : ()
 >   storage sub 0: $1 slot, $6 slot
->   summary kept [] writes
+>   summary kept []
 
 impl Bag:
     fn fill_field(&mut self) -> void:

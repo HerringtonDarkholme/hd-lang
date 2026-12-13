@@ -1725,7 +1725,7 @@ lang/modules/entry-point/result-entry-point-ok.hd	runtime	accept	lang/10-modules
 lang/grammar/statements/binding-same-line-if-else.hd	parse	accept	lang/02-grammar.md#statements
 lang/types/assignability-and-coercion/top-level-let-annotation-type-mismatch.hd	type	reject:type-mismatch	lang/04-type-system.md#r-types.assign.mismatch
 lang/types/value-types/readonly-closure-capture-mutation.hd	type	reject:not-writable	lang/04-type-system.md#r-types.path.store.not-writable.v2
-lang/control-flow/for-loops/readonly-loop-element-mutation.hd	type	reject:not-writable	lang/06-control-flow.md#for-loops
+lang/control-flow/for-loops/readonly-loop-element-mutation.hd	type	reject:not-writable	lang/06-control-flow.md#r-flow.for.collection.reference
 lang/control-flow/for-loops/mutable-loop-element-mutation.hd	type	accept	lang/06-control-flow.md#for-loops
 lang/expressions/postfix-expressions/calls/callee-and-operand-evaluation-order.hd	runtime	accept	lang/05-expressions.md#calls
 lang/requirements/suspendt-protocol/block-on-completed-suspension.hd	runtime	panic:suspension-invalid-state	lang/11-requirements-and-suspension.md#suspendt-protocol
@@ -2276,6 +2276,10 @@ lang/functions/function-types-and-values/function-type-constructors/spelled-func
 lang/functions/function-types-and-values/function-type-constructors/function-type-non-tuple-inputs.hd	type	reject:generic-kind-mismatch	lang/07-functions.md#r-fn.type.ctor.inputs-tuple
 lang/functions/function-types-and-values/function-type-constructors/fn-trait-bounds.hd	type	accept	lang/07-functions.md#r-fn.trait.bound-sugar
 lang/functions/function-types-and-values/function-type-constructors/fn-trait-bound-calls.hd	runtime	accept	lang/07-functions.md#r-fn.trait.call
+lang/functions/function-types-and-values/function-type-constructors/fn-mut-bound-result-keeps-its-mut-argument-borrowed.hd	type	reject:conflicting-access	lang/07-functions.md#r-fn.trait.call
+lang/functions/function-types-and-values/function-type-constructors/impl-fn-mut-result-keeps-its-mut-argument-borrowed.hd	type	reject:conflicting-access	lang/07-functions.md#r-fn.trait.call
+lang/functions/function-types-and-values/function-type-constructors/fn-bound-result-keeps-its-shared-argument-borrowed.hd	type	reject:conflicting-access	lang/07-functions.md#r-fn.trait.call
+lang/functions/function-types-and-values/function-type-constructors/fn-bound-results-that-borrow-no-argument-free-it.hd	runtime	accept	lang/07-functions.md#r-fn.trait.call
 lang/functions/function-types-and-values/function-type-constructors/fn-trait-bound-inference.hd	runtime	accept	lang/07-functions.md#r-fn.trait.bound.infer-instantiation
 lang/references/reference-types/fn-trait-dyn.hd	type	reject:invalid-dyn-type	lang/13-values-and-references.md#r-ref.type.dyn.no-fn
 lang/traits/sealed-traits/fn-trait-user-impl.hd	type	reject:sealed-trait-implementation	lang/09-traits.md#r-trait.sealed.user-impl
@@ -3813,7 +3817,6 @@ lang/expressions/postfix-expressions/indexing/string-index-signed.hd	type	reject
 lang/modules/prelude/string-slice-negative-offset.hd	type	reject:type-mismatch	lang/10-modules.md#r-module.method.usize-sizes
 lang/types/primitive-types/usize-type.hd	type	accept	lang/04-type-system.md#the-usize-type
 lang/types/primitive-types/usize-len-underflow.hd	runtime	panic:integer-overflow	lang/04-type-system.md#r-types.usize.sizes
-std/collections/list-methods/list-view-negative-literal.hd	type	reject:type-mismatch	lang/05-expressions.md#r-expr.arith.unary-minus
 std/iter/iterator-adapters/iterator-take-negative-literal.hd	type	reject:type-mismatch	std/iter.md#r-std-iter.adapter.take.value
 std/text/string-methods/string-repeat-negative-literal.hd	type	reject:type-mismatch	std/text.md#r-std-text.string.repeat
 std/text/splitting-and-padding/string-pad-signed-width.hd	type	reject:type-mismatch	std/text.md#r-std-text.pad.start
@@ -4982,7 +4985,7 @@ std/collections/map-methods/map-entries-most-common.hd	runtime	accept	std/collec
 std/collections/set/set-collect.hd	runtime	accept	std/collections.md#r-std-collections.set.collect-distinct
 std/collections/set/set-properties.hd	runtime	accept	std/collections.md#set
 std/text/more-string-methods/string-rfind-splitn.hd	runtime	accept	std/text.md#r-std-text.rfind.empty
-std/task/retry/task-retry-when.hd	runtime	accept	std/task.md#r-std-task.policy.selective-retry.layer.fn-mut
+std/task/retry/task-retry-when.hd	runtime	accept	std/task.md#r-std-task.policy.selective-retry.layer.fn-mut-ref
 std/task/timeout/task-timeout.hd	runtime	accept	std/task.md#r-std-task.policy.time-limit.race
 std/task/timeout/task-timeout-cleanup.hd	runtime	accept	std/task.md#r-std-task.policy.time-limit.cleanup-abandon
 std/task/timeout/timeout-cleanup-zero.hd	runtime	accept	std/task.md#r-std-task.timeout.cleanup-zero
@@ -5449,6 +5452,9 @@ lang/requirements/providers-behind-references/provider-share-no-impl.hd	type	rej
 lang/requirements/providers-behind-references/provider-ref-value.hd	type	reject:type-mismatch	lang/11-requirements-and-suspension.md#r-req.ref.install-value
 lang/types/least-common-type/reference-permission-list-join.hd	runtime	accept	lang/04-type-system.md#r-types.lct.conversions
 lang/control-flow/for-loops/for-map-through-reference.hd	runtime	accept	lang/06-control-flow.md#r-flow.for.collection.reference
+lang/control-flow/for-loops/list-loops-through-references-bind-element-references.hd	runtime	accept	lang/06-control-flow.md#r-flow.for.collection.reference
+lang/control-flow/for-loops/map-loops-through-references-bind-entry-references.hd	runtime	accept	lang/06-control-flow.md#r-flow.for.collection.reference
+lang/control-flow/for-loops/a-shared-list-reference-loop-item-is-read-only.hd	type	reject:not-writable	lang/06-control-flow.md#r-flow.for.collection.reference
 std/collections/set-deque-and-heap-values/collection-structs-copy-and-share.hd	runtime	accept	std/collections.md#r-std-collections.struct.value
 std/collections/deque/a-deque-or-set-loop-owns-or-clones-its-collection.hd	runtime	accept	std/collections.md#r-std-collections.deque.iter.consume
 std/collections/deque/a-push-to-a-deque-while-its-borrowing-cursor-lives-conflicts.hd	type	reject:conflicting-access	std/collections.md#r-std-collections.deque.iter.consume
@@ -5809,6 +5815,7 @@ lang/annotations/typed-derivation/derivation-blocks/derivation-block-hash.hd	typ
 std/task/join-list/task-all-list-private.hd	type	reject:private-import	std/task.md#r-std-task.map-all.private-engine
 std/task/map-join/task-map-all-keeps-input-order-and-cancels-every-pending-call-at-scale.hd	runtime	accept	std/task.md#r-std-task.map-all.like-all
 std/task/map-join/map-join-work-borrows-from-the-caller.hd	runtime	accept	std/task.md#r-std-task.map-all.generic
+std/task/map-join/map-join-moves-each-non-copyable-item-into-its-call.hd	runtime	accept	std/task.md#r-std-task.map-all.start-order
 std/task/channels/channel-producer-consumer.hd	runtime	accept	std/task.md#r-std-task.channel.recv
 std/task/channels/channel-close-drain.hd	runtime	accept	std/task.md#r-std-task.channel.close
 std/task/channels/channel-full-blocks-sender.hd	runtime	accept	std/task.md#r-std-task.channel.send
@@ -6569,7 +6576,6 @@ lang/references/moves/copy-negative-impl-other-trait.hd	type	reject:invalid-nega
 lang/traits/unsupported-trait-extensions/negative-impl-display-rejected.hd	type	reject:invalid-negative-impl	lang/09-traits.md#r-trait.unsupported.features
 lang/references/moves/copy-negative-impl-primitive.hd	type	reject:invalid-negative-impl	lang/13-values-and-references.md#r-ref.copy.opt-out.invalid
 lang/references/moves/copy-impl-is-sealed.hd	type	reject:sealed-trait-implementation	lang/13-values-and-references.md#r-ref.copy.no-impl
-lang/references/moves/copy-relaxed-bound-other-trait.hd	type	reject:invalid-relaxed-bound	lang/13-values-and-references.md#r-ref.copy.generic.relaxed.only
 lang/references/moves/copy-plain-trait-implemented-by-opt-out.hd	type	accept	lang/13-values-and-references.md#r-ref.copy.trait.explicit
 lang/traits/runtime-type-identity/inspectable-relaxed-copy-runtime-type-non-copy.hd	type	accept	lang/09-traits.md#r-trait.inspect.relaxed
 lang/references/moves/copy-default-copyable-cases.hd	type	accept	lang/13-values-and-references.md#r-ref.copy.generic.explicit
@@ -6586,7 +6592,6 @@ lang/traits/generic-bounds-and-static-dispatch/generic-alias-type-argument-bound
 lang/traits/generic-bounds-and-static-dispatch/variant-type-argument-bound-unsatisfied.hd	type	reject:unsatisfied-trait-bound	lang/09-traits.md#r-trait.bound.unsatisfied
 lang/traits/generic-bounds-and-static-dispatch/construction-type-argument-bound-satisfied.hd	type	accept	lang/09-traits.md#r-trait.bound.unsatisfied
 lang/references/moves/copy-local-fn-parameter-used-twice-moves.hd	type	reject:use-of-moved-value	lang/13-values-and-references.md#r-ref.copy.generic.explicit
-lang/references/moves/copy-relaxed-local-fn-bound-other-trait.hd	type	reject:invalid-relaxed-bound	lang/13-values-and-references.md#r-ref.copy.generic.relaxed.only
 lang/references/moves/copy-local-fn-parameter-moves-once.hd	runtime	accept	lang/13-values-and-references.md#r-ref.copy.generic.explicit
 lang/traits/generic-bounds-and-static-dispatch/trait-resolution-depth-method-lookup.hd	type	reject:trait-resolution-depth	lang/09-traits.md#r-trait.bound.depth.limit
 lang/traits/generic-bounds-and-static-dispatch/trait-resolution-depth-in-instantiation-trial.hd	type	reject:trait-resolution-depth	lang/09-traits.md#r-trait.bound.depth.limit
@@ -6760,7 +6765,6 @@ lang/control-flow/for-loops/map-loop-key-is-shared.hd	type	reject:not-writable	l
 lang/control-flow/for-loops/map-loop-mutable-unused-insert.hd	type	reject:conflicting-access	lang/06-control-flow.md#element-reference-loops
 lang/control-flow/for-loops/map-loop-mutable-unused-replace.hd	type	reject:conflicting-access	lang/06-control-flow.md#element-reference-loops
 lang/control-flow/for-loops/map-loop-mutable-unused-read.hd	type	reject:conflicting-access	lang/06-control-flow.md#element-reference-loops
-lang/control-flow/for-loops/map-loop-shared-return.hd	type	reject:local-reference-escapes	lang/06-control-flow.md#element-reference-loops
 lang/expressions/unary-and-binary-operators/reference-operands/call-through-function-reference.hd	runtime	accept	lang/05-expressions.md#r-expr.call.ref-read
 lang/expressions/postfix-expressions/calls/call-through-nonfunction-reference.hd	type	reject:not-callable	lang/05-expressions.md#r-expr.call.apply.not-callable
 lang/references/moves/concrete-associated-field-is-not-copy.hd	type	reject:use-of-moved-value	lang/13-values-and-references.md#r-ref.copy.structure
@@ -7201,7 +7205,6 @@ lang/grammar/crossing-parameters/marker-bound-parameter.hd	parse	accept	lang/02-
 lang/grammar/crossing-parameters/marker-bound-in-field.hd	parse	reject:syntax-error	lang/02-grammar.md#r-grammar.fn.crossing-parameter.positions
 lang/grammar/crossing-parameters/marker-bound-in-result.hd	parse	reject:syntax-error	lang/02-grammar.md#r-grammar.fn.crossing-parameter.positions
 lang/grammar/crossing-parameters/marker-bound-in-nested-parameter-type.hd	parse	reject:syntax-error	lang/02-grammar.md#r-grammar.fn.crossing-parameter.positions
-lang/grammar/generic-parameters-and-bounds/associated-type-relaxed-bound.hd	parse	reject:syntax-error	lang/02-grammar.md#r-grammar.generic.bound.relaxed
 lang/references/reference-types/shared-counted-reference-to-function-type.hd	parse	reject:syntax-error	lang/13-values-and-references.md#r-ref.type.counted-no-function
 lang/grammar/types/fn-bound-rest-before-input.hd	parse	reject:syntax-error	lang/02-grammar.md#r-grammar.type.rest.elsewhere
 lang/grammar/types/type-argument-rest-element.hd	parse	reject:syntax-error	lang/02-grammar.md#r-grammar.type.rest.elsewhere
@@ -8367,7 +8370,7 @@ lang/references/clone/a-derived-clone-needs-clone-members.hd	type	reject:member-
 lang/references/clone/tuples-clone-each-element.hd	runtime	accept	lang/13-values-and-references.md#r-ref.clone.tuple
 lang/references/clone/unions-clone-the-active-member.hd	runtime	accept	lang/13-values-and-references.md#r-ref.clone.union
 lang/references/clone/optionals-and-results-clone-their-payload.hd	runtime	accept	lang/13-values-and-references.md#r-ref.clone.std
-lang/references/clone/a-relaxed-parameter-has-no-clone.hd	type	reject:unknown-method	lang/13-values-and-references.md#r-ref.clone.copy.parameter
+lang/references/clone/an-unbounded-parameter-has-no-clone.hd	type	reject:unknown-method	lang/13-values-and-references.md#r-ref.clone.copy.parameter
 lang/references/clone/a-mut-reference-is-not-clone.hd	type	reject:unsatisfied-trait-bound	lang/13-values-and-references.md#r-ref.clone.mut-reference
 std/collections/uniqlist/a-uniq-list-clones-each-element.hd	runtime	accept	std/collections.md#r-std-collections.list.clone
 std/collections/uniqmap/a-uniq-map-clone-keeps-order-and-clones-values.hd	runtime	accept	std/collections.md#r-std-collections.map.clone-members
@@ -8445,6 +8448,7 @@ std/collections/clone-elements/unique.hd	runtime	accept	std/collections.md#r-std
 lang/control-flow/for-loops/map-loop-owned-entry-types.hd	runtime	accept	lang/06-control-flow.md#r-flow.for.map.entry-types
 lang/control-flow/for-loops/map-loop-shared-entry-types.hd	runtime	accept	lang/06-control-flow.md#r-flow.for.map.entry-types
 lang/control-flow/for-loops/map-loop-exclusive-entry-types.hd	runtime	accept	lang/06-control-flow.md#r-flow.for.map.entry-types
+lang/control-flow/for-loops/a-map-loop-may-return-a-key-borrowed-from-its-caller.hd	runtime	accept	lang/06-control-flow.md#r-flow.for.ref.map.local
 lang/references/pointer-loans/expr/pointer-loan-expr-ref-local-write.hd	runtime	accept	lang/13-values-and-references.md#r-ref.excl.alias.untracked-path
 lang/references/pointer-loans/expr/pointer-loan-expr-ref-local-write-through-call.hd	runtime	accept	lang/13-values-and-references.md#r-ref.excl.alias.untracked-path
 lang/references/pointer-loans/expr/pointer-loan-expr-ref-local-write-through-generic.hd	runtime	accept	lang/13-values-and-references.md#r-ref.excl.alias.untracked-path

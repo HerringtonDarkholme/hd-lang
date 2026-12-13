@@ -387,4 +387,4 @@ fn sizes(users: List[User]) -> List[usize]:
 >   %64 = Block %62 : List[usize]
 >   exit sub 0 drops [$0]
 >   storage sub 0: $2 slot, $10 slot
->   summary kept [$0] writes
+>   summary kept [$0]

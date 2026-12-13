@@ -1647,7 +1647,7 @@ fn canonical_gap(tokens: &TokenBuf, boundary: usize) -> Gap {
 
 /// The `?` before `boundary` closes an optional type or a propagation, as
 /// in `-> T? where T < Ord` (`trait.where.clause`), so a word after it
-/// takes a space; a relaxed bound's `?` opens `?Copy` and takes none.
+/// takes a space.
 fn postfix_question(tokens: &TokenBuf, boundary: usize) -> bool {
     tokens.kind[boundary - 1] == T::Question
         && boundary >= 2

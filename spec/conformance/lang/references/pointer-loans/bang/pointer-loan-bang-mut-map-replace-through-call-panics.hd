@@ -47,7 +47,7 @@ fn act!(alias: *mut Outer) -> string $ Tick:
     "acted"
 
 fn probe!(p: *mut Outer, alias: *mut Outer) -> string $ Tick:
-    r := hold_mut(&mut p.map["a"])
+    r := hold_mut(&mut p.map[&"a"])
     _ := act!(alias)
     seen := *r
     seen

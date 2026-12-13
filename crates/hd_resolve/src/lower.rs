@@ -755,12 +755,11 @@ fn spaced(
     if next == T::Question && next_holder == S::OptionalType {
         return false;
     }
-    // A prefix: a reference's `&` or `*`, a `?Copy` bound, a variance
+    // A prefix: a reference's `&` or `*`, a variance
     // mark, a negative impl's `!`, or a unary operator in a const
     // argument. A row's `$` is spaced, as in `impl[$ R]`.
     let prefix = match prev {
         T::Amp | T::Star => prev_holder == S::RefType,
-        T::Question => prev_holder == S::BoundList,
         T::Plus | T::Minus => matches!(prev_holder, S::GenericParameter | S::UnaryExpr),
         T::Bang | T::Tilde => matches!(prev_holder, S::ImplDecl | S::UnaryExpr),
         _ => false,
@@ -4590,25 +4589,6 @@ impl Lower<'_, '_, '_> {
         }
     }
 
-    /// The first token of each bound in `bl` written after a `?`.
-    fn relaxed_tokens(&self, bl: NodeRef<'_>) -> Vec<u32> {
-        let toks = &self.src.parse.tokens;
-        bl.direct_tokens()
-            .filter(|&t| toks.kind(t) == TokenKind::Question)
-            .map(|t| t.raw() + 1)
-            .collect()
-    }
-
-    /// `T < ?B` and `trait T < ?B`: only the deprecated `?Copy`, which
-    /// adds no bound (`ref.copy.relaxed.deprecated`, `ref.copy.generic.relaxed.only`).
-    fn relaxed_bound(&mut self, b: NodeRef<'_>, bound: Ty) {
-        if self.r.frozen.is_none() && self.trait_of(bound) != Some(self.names.known.copy) {
-            let msg = "no bound is implied, so `?` is written only in the deprecated `?Copy`";
-            self.diags
-                .error(Code::InvalidRelaxedBound, self.src.span(b), msg);
-        }
-    }
-
     /// A generic parameter list: names first, so bounds may name later
     /// parameters, then bounds and defaults. A type parameter is `Copy`
     /// only when a bound implies it (`ref.copy.generic.explicit`).
@@ -4749,20 +4729,12 @@ impl Lower<'_, '_, '_> {
             let mut bound_lifetimes = Vec::new();
             if let Some(bl) = Src::child(node, SyntaxKind::BoundList) {
                 let me = slot.map(|i| gn.tys[i].ty);
-                let relaxed = self.relaxed_tokens(bl);
                 for b in bl.children().filter(|c| c.kind() == SyntaxKind::NamedType) {
                     // A bound that names no trait is already reported. It
                     // stays as poison, so that the parameter satisfies
                     // every trait and adds no second error.
                     let (bound, written) = self.with_slots(|low| low.trait_value(b, gn, me));
                     let bound = bound.unwrap_or(Ty::POISON);
-                    // `?Copy` adds no bound (`ref.copy.relaxed.deprecated`).
-                    if relaxed.contains(&b.first_token().raw()) {
-                        if bound != Ty::POISON {
-                            self.relaxed_bound(b, bound);
-                        }
-                        continue;
-                    }
                     // `Structure` is named only inside a template, never as
                     // a parameter bound (`annot.structure.named-positions`).
                     if self.r.frozen.is_none()
@@ -5867,6 +5839,7 @@ impl Lower<'_, '_, '_> {
                                 .then_some(crate::iface::BuiltinOp::RuntimeType)
                         }),
                         inline: self.inline_hint(f),
+                        alloc: self.alloc_kind(f),
                         configured: false,
                         step: self.step_function(f),
                     };
@@ -5998,6 +5971,7 @@ impl Lower<'_, '_, '_> {
             known.str_prefix,
             known.inline,
             known.cold,
+            known.allocator,
             known.annotate,
         ];
         self.decorator_def(d)
@@ -7028,19 +7002,11 @@ impl Lower<'_, '_, '_> {
 
     /// A trait declaration's supertrait list, as trait-value types over
     /// its `Self`.
-    /// `?Copy` adds none (`ref.copy.relaxed.deprecated`).
     fn supers(&mut self, n: NodeRef<'_>, gn: &Gen, self_ty: Ty) -> (Vec<Ty>, Vec<Vec<u16>>) {
         let mut supers = Vec::new();
         let mut written_lifetimes = Vec::new();
         if let Some(bl) = Src::child(n, SyntaxKind::BoundList) {
-            let relaxed = self.relaxed_tokens(bl);
             for b in bl.children().filter(|c| c.kind() == SyntaxKind::NamedType) {
-                if relaxed.contains(&b.first_token().raw()) {
-                    if let Some(t) = self.trait_value(b, gn, Some(self_ty)) {
-                        self.relaxed_bound(b, t);
-                    }
-                    continue;
-                }
                 let (t, written) = self.with_slots(|me| me.trait_value(b, gn, Some(self_ty)));
                 if let Some(t) = t {
                     // A supertrait bound lists a trait once
@@ -7265,6 +7231,7 @@ impl Lower<'_, '_, '_> {
                         intrinsic,
                         builtin,
                         inline: self.inline_hint(n),
+                        alloc: self.alloc_kind(n),
                         configured: false,
                         step: self.step_function(n),
                     },

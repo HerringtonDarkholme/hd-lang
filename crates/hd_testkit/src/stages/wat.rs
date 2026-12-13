@@ -1083,11 +1083,11 @@ mod tests {
             keys
         );
         assert_eq!(
-            unbounded("std/collections.map/impl[K < ?Copy & Eq & Hash, V < ?Copy] Map[K, V].keys"),
+            unbounded("std/collections.map/impl[K < Clone & Eq & Hash, V < Clone] Map[K, V].keys"),
             keys
         );
         assert_eq!(
-            unbounded("std/iter/impl[I < Iterable[T], T < ?Copy] Iterator[T] for Chain[I].next"),
+            unbounded("std/iter/impl[I < Iterable[T], T < Clone] Iterator[T] for Chain[I].next"),
             "std/iter/impl[I, T] Iterator[T] for Chain[I].next"
         );
         assert_eq!(unbounded("std/hash/hash_integer"), "std/hash/hash_integer");

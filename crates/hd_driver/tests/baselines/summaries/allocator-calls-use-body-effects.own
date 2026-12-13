@@ -21,7 +21,7 @@ fn allocate(n: usize) -> usize:
 >   %0 = Read copy [$0] : usize
 >   %1 = Call std/rt.alloc/alloc[] (%0) tail : usize
 >   %2 = Block %1 : usize
->   summary kept [] writes
+>   summary kept []
 @inline(.Never)
 fn reserve(n: usize) -> usize:
     room(n, 1)
@@ -30,7 +30,7 @@ fn reserve(n: usize) -> usize:
 >   %0 = Read copy [$0] : usize
 >   %1 = Call std/rt.memory/room[] (%0, 1:usize) tail : usize
 >   %2 = Block %1 : usize
->   summary kept [] writes
+>   summary kept []
 @inline(.Never)
 fn release(p: usize) -> void:
     free_block(p)
@@ -86,7 +86,7 @@ fn direct_alloc(h: &Header, n: usize) -> usize:
 >   %5 = Read copy [*$0 .size] : usize
 >   %6 = Prim Add [%4 %5] : usize
 >   %7 = Prim Add [%6 %3] : usize
->   summary kept [] writes
+>   summary kept []
 
 fn wrapped_alloc(h: &Header, n: usize) -> usize:
     before := h.size
@@ -94,18 +94,21 @@ fn wrapped_alloc(h: &Header, n: usize) -> usize:
 >   local $0 h: &Header [param read]
 >   local $1 n: usize [param read]
 >   local $2 before: usize [:= read assigned]
+>   local $4 $load: usize [read assigned]
 >   %0 = Read copy [*$0 .size] : usize
->   %1 = Store [$2] %0 : ()
->   %8 = Block %7 : usize
+>   %1 = Store [$4] %0 : ()
+>   %2 = Read copy [$4] : usize
+>   %3 = Store [$2] %2 : ()
+>   %10 = Block %9 : usize
     p := allocate(n)
->   %2 = Read copy [$1] : usize
->   %3 = Call std/rt_tests.stage_case/allocate[] (%2) : usize
+>   %4 = Read copy [$1] : usize
+>   %5 = Call std/rt_tests.stage_case/allocate[] (%4) : usize
     before + h.size + p
->   %4 = Read copy [$2] : usize
->   %5 = Read copy [*$0 .size] : usize
->   %6 = Prim Add [%4 %5] : usize
->   %7 = Prim Add [%6 %3] : usize
->   summary kept [] writes
+>   %6 = Read copy [$2] : usize
+>   %7 = Read copy [$4] : usize
+>   %8 = Prim Add [%6 %7] : usize
+>   %9 = Prim Add [%8 %5] : usize
+>   summary kept []
 
 fn direct_room(h: &Header, n: usize) -> usize:
     before := h.size
@@ -113,18 +116,21 @@ fn direct_room(h: &Header, n: usize) -> usize:
 >   local $0 h: &Header [param read]
 >   local $1 n: usize [param read]
 >   local $2 before: usize [:= read assigned]
+>   local $4 $load: usize [read assigned]
 >   %0 = Read copy [*$0 .size] : usize
->   %1 = Store [$2] %0 : ()
->   %8 = Block %7 : usize
+>   %1 = Store [$4] %0 : ()
+>   %2 = Read copy [$4] : usize
+>   %3 = Store [$2] %2 : ()
+>   %10 = Block %9 : usize
     p := room(n, 1)
->   %2 = Read copy [$1] : usize
->   %3 = Call std/rt.memory/room[] (%2, 1:usize) : usize
+>   %4 = Read copy [$1] : usize
+>   %5 = Call std/rt.memory/room[] (%4, 1:usize) : usize
     before + h.size + p
->   %4 = Read copy [$2] : usize
->   %5 = Read copy [*$0 .size] : usize
->   %6 = Prim Add [%4 %5] : usize
->   %7 = Prim Add [%6 %3] : usize
->   summary kept [] writes
+>   %6 = Read copy [$2] : usize
+>   %7 = Read copy [$4] : usize
+>   %8 = Prim Add [%6 %7] : usize
+>   %9 = Prim Add [%8 %5] : usize
+>   summary kept []
 
 fn wrapped_room(h: &Header, n: usize) -> usize:
     before := h.size
@@ -132,18 +138,21 @@ fn wrapped_room(h: &Header, n: usize) -> usize:
 >   local $0 h: &Header [param read]
 >   local $1 n: usize [param read]
 >   local $2 before: usize [:= read assigned]
+>   local $4 $load: usize [read assigned]
 >   %0 = Read copy [*$0 .size] : usize
->   %1 = Store [$2] %0 : ()
->   %8 = Block %7 : usize
+>   %1 = Store [$4] %0 : ()
+>   %2 = Read copy [$4] : usize
+>   %3 = Store [$2] %2 : ()
+>   %10 = Block %9 : usize
     p := reserve(n)
->   %2 = Read copy [$1] : usize
->   %3 = Call std/rt_tests.stage_case/reserve[] (%2) : usize
+>   %4 = Read copy [$1] : usize
+>   %5 = Call std/rt_tests.stage_case/reserve[] (%4) : usize
     before + h.size + p
->   %4 = Read copy [$2] : usize
->   %5 = Read copy [*$0 .size] : usize
->   %6 = Prim Add [%4 %5] : usize
->   %7 = Prim Add [%6 %3] : usize
->   summary kept [] writes
+>   %6 = Read copy [$2] : usize
+>   %7 = Read copy [$4] : usize
+>   %8 = Prim Add [%6 %7] : usize
+>   %9 = Prim Add [%8 %5] : usize
+>   summary kept []
 
 fn direct_free(h: &Header, p: usize) -> usize:
     before := h.size
@@ -315,7 +324,7 @@ fn allocate(n: usize) -> usize:
 >   %0 = Read copy [$0] : usize
 >   %1 = Call std/rt.alloc/alloc[] (%0) tail : usize
 >   %2 = Block %1 : usize
->   summary kept [] writes
+>   summary kept []
 @inline(.Never)
 fn reserve(n: usize) -> usize:
     room(n, 1)
@@ -324,7 +333,7 @@ fn reserve(n: usize) -> usize:
 >   %0 = Read copy [$0] : usize
 >   %1 = Call std/rt.memory/room[] (%0, 1:usize) tail : usize
 >   %2 = Block %1 : usize
->   summary kept [] writes
+>   summary kept []
 @inline(.Never)
 fn release(p: usize) -> void:
     free_block(p)
@@ -380,7 +389,7 @@ fn direct_alloc(h: &Header, n: usize) -> usize:
 >   %5 = Read copy [*$0 .size] : usize
 >   %6 = Prim Add [%4 %5] : usize
 >   %7 = Prim Add [%6 %3] : usize
->   summary kept [] writes
+>   summary kept []
 
 fn wrapped_alloc(h: &Header, n: usize) -> usize:
     before := h.size
@@ -388,18 +397,21 @@ fn wrapped_alloc(h: &Header, n: usize) -> usize:
 >   local $0 h: &Header [param read]
 >   local $1 n: usize [param read]
 >   local $2 before: usize [:= read assigned]
+>   local $4 $load: usize [read assigned]
 >   %0 = Read copy [*$0 .size] : usize
->   %1 = Store [$2] %0 : ()
->   %8 = Block %7 : usize
+>   %1 = Store [$4] %0 : ()
+>   %2 = Read copy [$4] : usize
+>   %3 = Store [$2] %2 : ()
+>   %10 = Block %9 : usize
     p := allocate(n)
->   %2 = Read copy [$1] : usize
->   %3 = Call std/rt_tests.stage_case/allocate[] (%2) : usize
+>   %4 = Read copy [$1] : usize
+>   %5 = Call std/rt_tests.stage_case/allocate[] (%4) : usize
     before + h.size + p
->   %4 = Read copy [$2] : usize
->   %5 = Read copy [*$0 .size] : usize
->   %6 = Prim Add [%4 %5] : usize
->   %7 = Prim Add [%6 %3] : usize
->   summary kept [] writes
+>   %6 = Read copy [$2] : usize
+>   %7 = Read copy [$4] : usize
+>   %8 = Prim Add [%6 %7] : usize
+>   %9 = Prim Add [%8 %5] : usize
+>   summary kept []
 
 fn direct_room(h: &Header, n: usize) -> usize:
     before := h.size
@@ -407,18 +419,21 @@ fn direct_room(h: &Header, n: usize) -> usize:
 >   local $0 h: &Header [param read]
 >   local $1 n: usize [param read]
 >   local $2 before: usize [:= read assigned]
+>   local $4 $load: usize [read assigned]
 >   %0 = Read copy [*$0 .size] : usize
->   %1 = Store [$2] %0 : ()
->   %8 = Block %7 : usize
+>   %1 = Store [$4] %0 : ()
+>   %2 = Read copy [$4] : usize
+>   %3 = Store [$2] %2 : ()
+>   %10 = Block %9 : usize
     p := room(n, 1)
->   %2 = Read copy [$1] : usize
->   %3 = Call std/rt.memory/room[] (%2, 1:usize) : usize
+>   %4 = Read copy [$1] : usize
+>   %5 = Call std/rt.memory/room[] (%4, 1:usize) : usize
     before + h.size + p
->   %4 = Read copy [$2] : usize
->   %5 = Read copy [*$0 .size] : usize
->   %6 = Prim Add [%4 %5] : usize
->   %7 = Prim Add [%6 %3] : usize
->   summary kept [] writes
+>   %6 = Read copy [$2] : usize
+>   %7 = Read copy [$4] : usize
+>   %8 = Prim Add [%6 %7] : usize
+>   %9 = Prim Add [%8 %5] : usize
+>   summary kept []
 
 fn wrapped_room(h: &Header, n: usize) -> usize:
     before := h.size
@@ -426,18 +441,21 @@ fn wrapped_room(h: &Header, n: usize) -> usize:
 >   local $0 h: &Header [param read]
 >   local $1 n: usize [param read]
 >   local $2 before: usize [:= read assigned]
+>   local $4 $load: usize [read assigned]
 >   %0 = Read copy [*$0 .size] : usize
->   %1 = Store [$2] %0 : ()
->   %8 = Block %7 : usize
+>   %1 = Store [$4] %0 : ()
+>   %2 = Read copy [$4] : usize
+>   %3 = Store [$2] %2 : ()
+>   %10 = Block %9 : usize
     p := reserve(n)
->   %2 = Read copy [$1] : usize
->   %3 = Call std/rt_tests.stage_case/reserve[] (%2) : usize
+>   %4 = Read copy [$1] : usize
+>   %5 = Call std/rt_tests.stage_case/reserve[] (%4) : usize
     before + h.size + p
->   %4 = Read copy [$2] : usize
->   %5 = Read copy [*$0 .size] : usize
->   %6 = Prim Add [%4 %5] : usize
->   %7 = Prim Add [%6 %3] : usize
->   summary kept [] writes
+>   %6 = Read copy [$2] : usize
+>   %7 = Read copy [$4] : usize
+>   %8 = Prim Add [%6 %7] : usize
+>   %9 = Prim Add [%8 %5] : usize
+>   summary kept []
 
 fn direct_free(h: &Header, p: usize) -> usize:
     before := h.size

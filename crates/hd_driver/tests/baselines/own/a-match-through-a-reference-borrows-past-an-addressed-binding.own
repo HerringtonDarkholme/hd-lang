@@ -18,7 +18,7 @@ app/main/holds
   %12 = Drop [%9] : ()
   %13 = Drop [$2] : ()
   %14 = Block %10 : bool
-  %15 = Read borrow [*%4] : Slot[K, V]
+  %15 = Read borrow [*$3] : Slot[K, V]
   %17 = Block - : never
   %18 = Ref local [*$3 as #1 .0] : &K
   %19 = LoanBegin %18 #0 : ()

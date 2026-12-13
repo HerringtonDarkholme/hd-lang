@@ -360,6 +360,9 @@ pub struct KnownItems {
     /// function are compiled (`annot.inline.recognized`).
     pub inline: DefId,
     pub cold: DefId,
+    /// `std.rt.hint.allocator`, the std-internal decorator of the
+    /// runtime's allocator entries (`CallAttrs::alloc`, #3119).
+    pub allocator: DefId,
     /// `std.durable.step`, the decorator that makes a function a step
     /// function, and `std.durable.step_do`, the call its body becomes
     /// (`annot.step.recognized`, `annot.step.body`).
@@ -683,6 +686,7 @@ impl KnownItems {
             annotate: item(META_MODULE, "annotate"),
             inline: item("std.rt.hint", "inline"),
             cold: item("std.rt.hint", "cold"),
+            allocator: item("std.rt.hint", "allocator"),
             step: item(DURABLE_MODULE, "step"),
             step_do: item(DURABLE_MODULE, "step_do"),
             hd_run: item(TESTING_MODULE, "hd_run"),

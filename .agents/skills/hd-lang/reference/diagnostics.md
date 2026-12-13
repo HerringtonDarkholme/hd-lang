@@ -18,7 +18,6 @@ covers many causes, so match on the middle column.
 | `cannot-infer-type` | `ys := xs.into_iter().map(f).collect()` | `let ys: List[i32] = ...collect()`, or `.collect::[List[i32]]()` |
 | `conflicting-access` | `f(&mut value, value.len())` | copy what the second argument needs into a local first |
 | `conflicting-access` | `r := &mut xs[0]`, then `xs.push(3)`, then `*r = 5` | finish with `r` before changing the list, or keep the index and write `xs[0] = 5` |
-| `deprecated-relaxed-copy`, from `hd lint` only | `fn keep[T < ?Copy]` | `fn keep[T]`; every type parameter is not `Copy` unless bounded |
 | `discarded-must-use-value` | `m.insert(key, value)` as a statement | `m[key] = value`; `insert` returns the old value as `V?` |
 | `discarded-must-use-value` ("a Suspend value is discarded") | `sleep(1ms)` without the `!` | `sleep!(1ms)` |
 | `discarded-must-use-value` | `xs.pop()` or `m.remove(k)` as a statement | `_ := xs.pop()` |
@@ -55,7 +54,7 @@ covers many causes, so match on the middle column.
 | `not-writable` | `let p = P { x: 1 }` then `p.x = 2` | `let mut p = ...` |
 | `not-writable` | `let xs: List[string] = []` then `xs.push(x)` | `let mut xs: List[string] = []` |
 | `not-writable` | `p.bump()` on a `:=` binding, where `bump` takes `&mut self` | `let mut p = ...` |
-| `not-writable` | `xs.push(x)` on a parameter `xs: List[i32]` | to change the caller's list: `xs: &mut List[i32]`, called as `f(&mut xs)`. To change a private copy: `let mut ys = xs` |
+| `not-writable` | `xs.push(x)` on a parameter `xs: List[i32]` | to change the caller's list: `xs: &mut List[i32]`, called as `f(&mut xs)`. To take ownership and change it locally: `let mut ys = xs` |
 | `not-writable` | a write through a `&P` parameter | take `&mut P` |
 | `pattern-arity` | `.Rect(_)` for a variant with two fields | one pattern per field: `.Rect(_, _)` |
 | `prelude-name-shadow` | a function named `string`, `f32`, `println`, `List` | another name |

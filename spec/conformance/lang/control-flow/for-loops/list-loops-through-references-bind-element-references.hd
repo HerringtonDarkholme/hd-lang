@@ -1,0 +1,32 @@
+# test: a loop over a reference to a list binds a reference to each element, in every form the rule names
+# Spec 06 Built-In Collection Iteration: flow.for.collection.reference,
+# flow.for.list. `&xs` and a `&List` parameter yield `&T`; `&mut xs` and a
+# `&mut List` parameter yield `&mut T`, which changes the caller's element.
+# expect-stdout: 6
+# expect-stdout: 6
+# expect-stdout: Ada!? Bob!?
+struct User:
+    name: string
+
+fn total(values: &List[i32]) -> i32:
+    let sum = +0
+    for value in values:
+        sum = sum + *value
+    sum
+
+fn shout(users: &mut List[User]) -> void:
+    for user in users:
+        user.name = "${user.name}?"
+
+pub fn main() -> void $ Console:
+    let values: List[i32] = [+1, +2, +3]
+    let sum = +0
+    for value in &values:
+        sum = sum + *value
+    println(sum)
+    println(total(&values))
+    let mut users = [User { name: "Ada" }, User { name: "Bob" }]
+    for user in &mut users:
+        user.name = "${user.name}!"
+    shout(&mut users)
+    println("${users[0].name} ${users[1].name}")

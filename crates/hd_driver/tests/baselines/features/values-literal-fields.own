@@ -68,7 +68,7 @@ fn histogram() -> Histogram:
 >   %24 = NewStruct [%22] : Histogram
 >   %25 = Block %24 : Histogram
 >   storage sub 0: $0 slot
->   summary kept [] writes
+>   summary kept []
 
 fn shelf() -> Shelf:
     Shelf { items: START.clone() }
@@ -81,7 +81,7 @@ fn shelf() -> Shelf:
 >   %5 = LoanEnd [%1] : ()
 >   %6 = NewStruct [%3] : Shelf
 >   %7 = Block %6 : Shelf
->   summary kept [] writes
+>   summary kept []
 
 impl Histogram:
     fn add(&mut self, at: usize) -> void:

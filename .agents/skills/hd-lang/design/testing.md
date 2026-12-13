@@ -391,7 +391,7 @@ it("renders one line"):
     assert_equal(render("q4", 4500), "report q4: 4500 cents")
 
 it("runs the built program"):
-    let out = hd_run!(*Command::new("reporter"))
+    let out = hd_run!(Command { program: "reporter" })
     assert_equal(out.stdout, "report q4: 4500 cents\n")
     assert_equal(out.status, 0)
 

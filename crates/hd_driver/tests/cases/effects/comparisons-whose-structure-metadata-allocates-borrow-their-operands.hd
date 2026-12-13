@@ -1,0 +1,49 @@
+# @dump: counts stdout
+# @build: dev | checked | release
+# A tuple's generated structure handles build their metadata lists, and a
+# list's room comes from std's `@allocator(.Fresh)` entries, so building
+# one writes nothing a caller sees (#3119). Each comparison here borrows
+# its operands, with no count in release: a tuple, a nested tuple, a
+# struct with a `List` field, an enum payload, and a generic instance at a
+# tuple.
+use std.meta.cold
+
+@derive(Eq, Clone)
+struct Row:
+    name: string
+    tags: List[string]
+
+@derive(Eq)
+enum Shape:
+    Named(string)
+    Pair(string, string)
+
+@cold
+fn tuple_lt(left: (string, string), right: (string, string)) -> bool:
+    left < right
+
+@cold
+fn nested_le(left: ((string, i64), string), right: ((string, i64), string)) -> bool:
+    left <= right
+
+@cold
+fn rows_eq(left: Row, right: Row) -> bool:
+    left == right
+
+@cold
+fn shapes_eq(left: Shape, right: Shape) -> bool:
+    left == right
+
+@cold
+fn generic_lt[T < Ord](left: T, right: T) -> bool:
+    left < right
+
+pub fn main() -> void $ Console:
+    a := ("ant", "bee")
+    b := ("ant", "cow")
+    println(tuple_lt(a, b))
+    println(nested_le((("x", 1), "y"), (("x", 1), "y")))
+    row := Row { name: "r", tags: ["t"] }
+    println(rows_eq(row.clone(), row))
+    println(shapes_eq(.Pair("p", "q"), .Named("p")))
+    println(generic_lt(("b", "a"), ("a", "b")))

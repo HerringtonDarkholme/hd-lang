@@ -81,7 +81,7 @@ tests:
     it("a map value argument precedes a sibling removal"):
         let mut xs: Map[string, i32] = { "a": 1, "b": 2 }
         assert_equal(
-            map_before(xs.clone(), xs.remove("a")),
+            map_before(xs.clone(), xs.remove(&"a")),
             2,
             reason="the first argument saw both entries",
         )

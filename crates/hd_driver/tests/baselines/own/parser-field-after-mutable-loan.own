@@ -249,7 +249,7 @@ fn length_after_loan(text: string) -> Result[*i32, string]:
 >   exit sub 0 nodes: %49 -> out, %51 -> out
 >   exit sub 0 entries: %26 -> %49, %41 -> %51
 >   storage sub 0: $1 slot
->   summary kept [$0] writes
+>   summary kept [$0]
 
 fn length_across_write(text: string) -> usize:
 > app/main/length_across_write
@@ -355,4 +355,4 @@ fn length_across_write(text: string) -> usize:
 >   %84 = Drop [$2] : ()
 >   exit sub 0 drops [$0]
 >   storage sub 0: $1 slot
->   summary kept [$0] writes
+>   summary kept [$0]

@@ -254,6 +254,7 @@ manifest-invalid-syntax	cli.manifest.invalid.syntax,cli.manifest.invalid,cli.jso
 name-std-manifest	cli.name.std,cli.name.std.manifest,cli.json.diagnostic.fields,cli.diagnostic.file,cli.file.run,cli.exit.hd-failure
 name-std-dependency	cli.name.std,cli.name.std.manifest,cli.dep.reached,cli.diagnostic.file,cli.exit.hd-failure
 repl-value	cli.repl.script,cli.repl.script.lines,cli.repl.script.echo,cli.repl.value,cli.repl.value.stream,cli.repl.input-types
+repl-value-place	cli.repl.script,cli.repl.value,cli.repl.declarations.bindings
 repl-function-values	cli.repl.script,cli.repl.script.echo,cli.repl.value,cli.repl.value.stream
 repl-value-stream	cli.repl.script.output,cli.repl.value.stream,cli.dbg.repl
 repl-checkpoint	cli.repl.checkpoint.continue,cli.repl.checkpoint.initialized,cli.repl.checkpoint.effects,cli.repl.checkpoint.history
@@ -323,7 +324,6 @@ lint-fix-private-main-bang	cli.json.diagnostic.nonempty-fixes,cli.json.fix.objec
 lint-fix-private-main-clash	cli.json.diagnostic.nonempty-fixes,cli.json.fix.object.v2,cli.json.fix.edit,cli.json.fix.offsets,cli.lint.fix.report-only
 lint-fix-private-main-unsafe	cli.json.diagnostic.nonempty-fixes,cli.json.fix.object.v2,cli.json.fix.edit,cli.json.fix.offsets,cli.lint.fix.report-only
 lint-fix-discarded-debug	cli.json.diagnostic.nonempty-fixes,cli.json.fix.object.v2,cli.json.fix.edit,cli.json.fix.offsets,cli.lint.fix.report-only
-lint-fix-relaxed-copy	cli.json.diagnostic.nonempty-fixes,cli.json.fix.edit,cli.lint.fix.behavior-preserving,cli.lint.fix.relaxed-copy,cli.lint.default
 lint-fix-redundant-mut	cli.json.diagnostic.nonempty-fixes,cli.json.fix.object.v2,cli.json.fix.edit,cli.json.fix.offsets,cli.lint.fix.behavior-preserving,cli.lint.fix.redundant-mut,cli.lint.fix.mechanics,cli.exit.success
 trait-reference-messages	cli.json.commands,cli.json.lines.build,cli.json.diagnostic,cli.json.diagnostic.fields,cli.json.diagnostic.nonempty-fixes
 process-output-ok	cli.test.process,cli.host.default-profile.granted

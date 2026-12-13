@@ -13,53 +13,63 @@ struct Key:
     n: i32
 
 fn same(a: Key, b: Key) -> bool:
+    a == b
 > app/main/same
 >   local $0 a: Key [param read captured]
 >   local $1 b: Key [param read captured]
->   %0 = Retain %11 Entry local $0 #0 : ()
->   %1 = Retain %11 Entry local $1 #0 : ()
-    a == b
->   %2 = Box #0 #0 : ()
->   %3 = Box #1 #0 : ()
->   %4 = Ref local frame [$0] : &Key
->   %5 = Ref local frame [$1] : &Key
->   %6 = Call std/core/Eq.eq for Key [] via Impl (%4, %5) : bool
->   %7 = LoanEnd [%5] : ()
->   %8 = LoanEnd [%4] : ()
->   %9 = Drop [$0] : ()
->   %10 = Drop [$1] : ()
->   %11 = Block %6 : bool
->   exit sub 0 drops [$0 $1]
+>   %0 = Box #0 #0 : ()
+>   %1 = Box #1 #0 : ()
+>   %2 = Ref local frame [$0] : &Key
+>   %3 = Ref local frame [$1] : &Key
+>   %4 = Call std/core/Eq.eq for Key [] via Impl (%2, %3) : bool
+>   %5 = LoanEnd [%3] : ()
+>   %6 = LoanEnd [%2] : ()
+>   %7 = Intrinsic ParamOwned [0:i32] : bool
+>   %8 = Drop [$0] : ()
+>   %9 = Block - : ()
+>   %10 = If %7 [%9 -] : ()
+>   %11 = Release %17 Exit local $0 #2 : ()
+>   %12 = Intrinsic ParamOwned [1:i32] : bool
+>   %13 = Drop [$1] : ()
+>   %14 = Block - : ()
+>   %15 = If %12 [%14 -] : ()
+>   %16 = Release %17 Exit local $1 #2 : ()
+>   %17 = Block %4 : bool
 >   storage sub 0: $0 slot, $1 slot
->   summary kept [$0 $1] writes
+>   summary kept [] borrows [$0 $1]
 
 fn before(a: Key, b: Key) -> bool:
+    a < b
 > app/main/before
 >   local $0 a: Key [param read captured]
 >   local $1 b: Key [param read captured]
->   %0 = Retain %18 Entry local $0 #0 : ()
->   %1 = Retain %18 Entry local $1 #0 : ()
-    a < b
->   %2 = Box #0 #0 : ()
->   %3 = Box #1 #0 : ()
->   %4 = Ref local frame [$0] : &Key
->   %5 = Ref local frame [$1] : &Key
->   %6 = Call std/cmp/PartialOrd.partial_cmp for Key [] via Impl (%4, %5) : Ordering?
->   %7 = LoanEnd [%5] : ()
->   %8 = LoanEnd [%4] : ()
->   %9 = Drop [$0] : ()
->   %10 = Drop [$1] : ()
->   %11 = Read copy [%6 as #1 .0] : Ordering
->   %12 = Block 1:bool : bool
->   %13 = Block 0:bool : bool
->   %14 = SwitchTag %11 [#0 %12 %13] : bool
->   %15 = Block %14 : bool
->   %16 = Block 0:bool : bool
->   %17 = SwitchTag %6 [#1 %15 %16] : bool
->   %18 = Block %17 : bool
->   exit sub 0 drops [$0 $1]
+>   %0 = Box #0 #0 : ()
+>   %1 = Box #1 #0 : ()
+>   %2 = Ref local frame [$0] : &Key
+>   %3 = Ref local frame [$1] : &Key
+>   %4 = Call std/cmp/PartialOrd.partial_cmp for Key [] via Impl (%2, %3) : Ordering?
+>   %5 = LoanEnd [%3] : ()
+>   %6 = LoanEnd [%2] : ()
+>   %7 = Read copy [%4 as #1 .0] : Ordering
+>   %8 = Block 1:bool : bool
+>   %9 = Block 0:bool : bool
+>   %10 = SwitchTag %7 [#0 %8 %9] : bool
+>   %11 = Block %10 : bool
+>   %12 = Block 0:bool : bool
+>   %13 = SwitchTag %4 [#1 %11 %12] : bool
+>   %14 = Intrinsic ParamOwned [0:i32] : bool
+>   %15 = Drop [$0] : ()
+>   %16 = Block - : ()
+>   %17 = If %14 [%16 -] : ()
+>   %18 = Release %24 Exit local $0 #2 : ()
+>   %19 = Intrinsic ParamOwned [1:i32] : bool
+>   %20 = Drop [$1] : ()
+>   %21 = Block - : ()
+>   %22 = If %19 [%21 -] : ()
+>   %23 = Release %24 Exit local $1 #2 : ()
+>   %24 = Block %13 : bool
 >   storage sub 0: $0 slot, $1 slot
->   summary kept [$0 $1] writes
+>   summary kept [] borrows [$0 $1]
 
 fn lookup(m: Map[Key, string], k: Key) -> usize:
 > app/main/lookup

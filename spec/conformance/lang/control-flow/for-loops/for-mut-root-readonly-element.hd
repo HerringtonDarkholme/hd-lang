@@ -1,8 +1,8 @@
-# test: a list behind a &mut reference does not make its loop binding writable
+# test: a by-value list loop over a writable binding does not make its loop binding writable
 # Spec 06 Built-In Collection Iteration: flow.for.list.no-root-grant.
 struct Child:
     name: string
 
-fn rename(children: &mut List[Child]) -> void:
+fn rename(mut children: List[Child]) -> void:
     for child in children:
         child.name = "renamed" # diagnostic: not-writable

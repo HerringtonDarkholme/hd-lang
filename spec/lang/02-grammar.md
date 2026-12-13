@@ -597,7 +597,7 @@ trait_decl = "trait", identifier, [ type_params ],
 
 supertrait_bounds = bound_trait_type, { "&", bound_trait_type } ;
 trait_supertrait_bounds = supertrait_bound, { "&", supertrait_bound } ;
-supertrait_bound = bound_trait_type | relaxed_bound ;
+supertrait_bound = bound_trait_type ;
 
 trait_member = associated_type_decl
              | { decorator_line }, "fn", callable_name, [ function_generic_params ],
@@ -730,8 +730,7 @@ type_default = "=", type_argument ;
 variance = "+" | "-" ;
 
 trait_bounds = trait_bound, { "&", trait_bound } ;
-trait_bound = bound_trait_type | relaxed_bound | lifetime ;
-relaxed_bound = "?", bound_trait_type ;
+trait_bound = bound_trait_type | lifetime ;
 bound_trait_type = qualified_name, [ bound_type_arguments | fn_bound_arguments ] ;
 fn_bound_arguments = "(", [ type_list ], ")", "->", type,
                      [ requirement_clause ] ;
@@ -771,7 +770,6 @@ fn keep[T, N < const usize](value: Fixed[T, N]) -> Fixed[T, N]:
 3. r[grammar.generic.bound.and.examples] For example, `trait Ord < Eq & PartialOrd` and `impl[T < Eq & Hash] Hash for Bag[T]` join bounds with `&`.
 4. r[grammar.generic.bound.and.types-only] Bounds appear only in type positions, so a bound's `&` never conflicts with the bitwise `&` of an expression.
 5. r[grammar.generic.bound.lifetime] A type parameter's bounds may include a lifetime, as in `T < Display & 'static`. A supertrait list or an associated type's bounds that write one is an error. Error: `syntax-error`.
-6. r[grammar.generic.bound.relaxed] A type parameter's bounds and a trait's supertrait list may include a relaxed bound, `?` and a trait, as in `T < Eq & ?Copy`. An associated type's bounds that write one are an error. Error: `syntax-error`.
 
 ```hd
 trait Named:
@@ -1611,7 +1609,7 @@ struct Point:
 fn demo() -> i32:
     p := Point { x: 1, y: 2 }   # a data expression: Point names a struct type
     m := {"x": +1}              # a map expression
-    p.x + m.get("x").unwrap_or(+0)
+    p.x + m.get(&"x").copied().unwrap_or(+0)
 ```
 
 #### Prefix And Suffix `...`

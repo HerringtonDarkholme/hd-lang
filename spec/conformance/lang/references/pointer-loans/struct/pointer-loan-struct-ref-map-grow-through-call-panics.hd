@@ -39,7 +39,7 @@ struct View['a]:
     r: &'a string
 
 fn probe(p: *mut Outer, alias: *mut Outer) -> string:
-    view := View { r: hold_ref(&p.map["a"]) }
+    view := View { r: hold_ref(&p.map[&"a"]) }
     for round in 0..16:
         alias.map["z$round"] = fresh() # panic: borrow-conflict
     junk := churn()

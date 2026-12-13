@@ -53,7 +53,7 @@
 # leak report.
 use std.rt.alloc.{alloc, block_bytes, block_of, free_block, orphan_candidates}
 use std.rt.alloc.{owner_of, release_block}
-use std.rt.hint.{cold, inline}
+use std.rt.hint.{allocator, cold, inline}
 use std.rt.memory.{
     atomic_compare_exchange_u32,
     atomic_load_u32,
@@ -233,6 +233,7 @@ pub fn marking() -> bool:
     mode != IDLE && mode != COLLECT
 
 ## Whether the collector keeps the room block at `block`, whose buffer is being dropped: while a trace marks or scans, the room stays; while it frees white objects, it is freed after their references to objects that do not take part are released; else the caller frees it.
+@allocator(.Free)
 pub fn hold_room(block: usize) -> bool:
     if mode == IDLE:
         return false

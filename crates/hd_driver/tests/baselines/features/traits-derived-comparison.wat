@@ -2,11 +2,11 @@
 (module
   (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "derive PartialOrd for Key.partial_cmp" (func $"derive PartialOrd for Key.partial_cmp" (param i32 i32) (result i32)))
-  (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "derive Eq for Key.eq" (func $"derive Eq for Key.eq" (param i32 i32) (result i32)))
   (import "fixture" "impl[K < Eq & Hash, V] Map[K, V] #3.get[Key, string]" (func $"impl[K < Eq & Hash, V] Map[K, V] #3.get[Key, string]" (param i32 i32) (result i32)))
   (import "fixture" "impl string.len" (func $"impl string.len" (param i32) (result i32)))
   (import "fixture" "release_value[std.collections.map.Map[Key, string]]" (func $"release_value[std.collections.map.Map[Key, string]]" (param i32)))
+  (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "impl[K < Eq & Hash, V] Map[K, V] #3.get[(string, i32), i32]" (func $"impl[K < Eq & Hash, V] Map[K, V] #3.get[(string, i32), i32]" (param i32 i32) (result i32)))
   (import "fixture" "release_value[std.collections.map.Map[(string, i32), i32]]" (func $"release_value[std.collections.map.Map[(string, i32), i32]]" (param i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
@@ -59,22 +59,6 @@
     i32.const 32
     i32.add
     call $"derive PartialOrd for Key.partial_cmp"
-    local.set $t1
-    local.get $t0
-    i32.load $heap offset=8
-    local.tee $t2
-    if
-      local.get $t2
-      call $rt:release_ref
-    end
-    local.get $t0
-    i32.load $heap offset=32
-    local.tee $t2
-    if
-      local.get $t2
-      call $rt:release_ref
-    end
-    local.get $t1
     i32.eqz
     local.get $t0
     i32.const 48
@@ -128,22 +112,6 @@
     i32.const 32
     i32.add
     call $"derive Eq for Key.eq"
-    local.set $t1
-    local.get $t0
-    i32.load $heap offset=8
-    local.tee $t2
-    if
-      local.get $t2
-      call $rt:release_ref
-    end
-    local.get $t0
-    i32.load $heap offset=32
-    local.tee $t2
-    if
-      local.get $t2
-      call $rt:release_ref
-    end
-    local.get $t1
     local.get $t0
     i32.const 48
     i32.add

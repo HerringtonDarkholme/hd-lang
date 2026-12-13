@@ -1096,7 +1096,7 @@ fn listed['a](part: Span[string, 'a]) -> List[string]:
 >   %188 = Intrinsic Empty [] : ()
 >   exit sub 0 drops [$0]
 >   storage sub 0: $30 slot
->   summary kept [$0] writes
+>   summary kept [$0]
 
 pub fn main() -> void $ Console:
     let mut items = ["aa", "ab", "bbb", "cc"]

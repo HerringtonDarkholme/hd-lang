@@ -444,7 +444,7 @@ impl Parser<'_> {
                 self.expect_name("a type parameter name");
             }
             if self.at(TokenKind::Lt) {
-                self.bound_list(false, false);
+                self.bound_list(false);
             } else {
                 self.expected("'<' and a bound after the parameter name");
             }
@@ -510,7 +510,7 @@ impl Parser<'_> {
                     // grammar.generic.row-marker.no-bound
                     self.error(Code::SyntaxError, "a row parameter takes no bound");
                 }
-                self.bound_list(true, true);
+                self.bound_list(true);
             } else if self.at(TokenKind::Colon) {
                 // grammar.decl.bound-vs-colon
                 self.error(
@@ -558,10 +558,8 @@ impl Parser<'_> {
     /// `< Bound & Bound ...` as a `BoundList`. A type parameter's list
     /// (`lifetimes`) may hold a lifetime bound, a direct `Lifetime` token
     /// (`grammar.generic.bound.lifetime`); a supertrait or an associated
-    /// type's list may not. A type parameter's and a supertrait list
-    /// (`relaxed`) may lift the default `Copy` bound, `?Copy`
-    /// (`grammar.generic.bound.relaxed`).
-    pub(crate) fn bound_list(&mut self, lifetimes: bool, relaxed: bool) {
+    /// type's list may not.
+    pub(crate) fn bound_list(&mut self, lifetimes: bool) {
         let marker = self.start();
         self.bump(); // <
         loop {
@@ -574,15 +572,6 @@ impl Parser<'_> {
                 }
                 self.bump();
             } else {
-                if self.at(TokenKind::Question) {
-                    if !relaxed {
-                        self.error(
-                            Code::SyntaxError,
-                            "a `?` bound is written only on a type parameter or a trait",
-                        );
-                    }
-                    self.bump();
-                }
                 self.ty_bound_trait(true);
             }
             if !self.eat(TokenKind::Amp) {
@@ -889,7 +878,7 @@ impl Parser<'_> {
         let enclosing = std::mem::take(&mut self.declared_generics);
         let around = std::mem::replace(&mut self.enclosing_generics, enclosing);
         if self.at(TokenKind::Lt) {
-            self.bound_list(false, true);
+            self.bound_list(false);
         }
         if self.eat(TokenKind::Colon) {
             if self.nth_line_first(0) || self.at_layout(Layout::Newline) || self.at_eof() {
@@ -962,7 +951,7 @@ impl Parser<'_> {
                     "an associated type in an implementation states no bound",
                 );
             }
-            self.bound_list(false, false);
+            self.bound_list(false);
         }
         if self.at(TokenKind::Eq) {
             if !with_value {

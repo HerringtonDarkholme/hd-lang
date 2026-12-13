@@ -78,40 +78,46 @@ fn text(values: Map[string, string], key: string) -> string?:
 >   summary kept [$0 $1]
 
 fn lists(values: Map[string, List[string]], key: string) -> List[string]?:
+    match values.get_ref(&key):
 > app/main/lists
 >   local $0 values: Map[string, List[string]] [param read captured]
 >   local $1 key: string [param read captured]
 >   local $2 found: &List[string] [read assigned]
->   %0 = Retain %26 Entry local $1 #0 : ()
-    match values.get_ref(&key):
->   %1 = Box #0 #0 : ()
->   %2 = Box #1 #0 : ()
->   %3 = Ref local frame [$0] : &Map[string, List[string]]
->   %4 = Ref local frame [$1] : &string
->   %5 = Call std/collections.map/impl[K < Eq & Hash, V] Map[K, V] #2.get_ref[string, List[string]] (%3, %4) : &List[string]?
->   %6 = LoanEnd [%4] : ()
->   %7 = LoanEnd [%3] : ()
->   %21 = Block - : never
->   %22 = Match %5 [%21 %11 %13] : List[string]?
->   %23 = Drop [%5] : ()
+>   %0 = Box #0 #0 : ()
+>   %1 = Box #1 #0 : ()
+>   %2 = Ref local frame [$0] : &Map[string, List[string]]
+>   %3 = Ref local frame [$1] : &string
+>   %4 = Call std/collections.map/impl[K < Eq & Hash, V] Map[K, V] #2.get_ref[string, List[string]] (%2, %3) : &List[string]?
+>   %5 = LoanEnd [%3] : ()
+>   %6 = LoanEnd [%2] : ()
+>   %20 = Block - : never
+>   %21 = Match %4 [%20 %10 %12] : List[string]?
+>   %22 = Drop [%4] : ()
+>   %23 = Intrinsic ParamOwned [0:i32] : bool
 >   %24 = Drop [$0] : ()
->   %25 = Drop [$1] : ()
->   %26 = Block %22 : List[string]?
+>   %25 = Block - : ()
+>   %26 = If %23 [%25 -] : ()
+>   %27 = Release %33 Exit local $0 #2 : ()
+>   %28 = Intrinsic ParamOwned [1:i32] : bool
+>   %29 = Drop [$1] : ()
+>   %30 = Block - : ()
+>   %31 = If %28 [%30 -] : ()
+>   %32 = Release %33 Exit local $1 #2 : ()
+>   %33 = Block %21 : List[string]?
         .Some(found) => .Some(found.clone())
->   %8 = Read borrow [$2] : &List[string]
->   %9 = Call std/core/Clone.clone for List[string] [] via Impl (%8) : List[string]
->   %10 = NewVariant #1 [%9] : List[string]?
->   %11 = Block %10 : List[string]?
->   %14 = Read borrow [%5 as #1 .0] : &List[string]
->   %15 = Store [$2] %14 : ()
->   %17 = Block - : never
->   %20 = SwitchTag %5 [#1 %17 %19] : never
+>   %7 = Read borrow [$2] : &List[string]
+>   %8 = Call std/core/Clone.clone for List[string] [] via Impl (%7) : List[string]
+>   %9 = NewVariant #1 [%8] : List[string]?
+>   %10 = Block %9 : List[string]?
+>   %13 = Read borrow [%4 as #1 .0] : &List[string]
+>   %14 = Store [$2] %13 : ()
+>   %16 = Block - : never
+>   %19 = SwitchTag %4 [#1 %16 %18] : never
         .None => .None
->   %12 = NewVariant #0 [] : List[string]?
->   %13 = Block %12 : List[string]?
->   exit sub 0 drops [$0 $1]
+>   %11 = NewVariant #0 [] : List[string]?
+>   %12 = Block %11 : List[string]?
 >   storage sub 0: $0 slot, $1 slot
->   summary kept [$0 $1] writes
+>   summary kept [$0] borrows [$1]
 
 fn scalar(values: Map[string, i32], key: string) -> i32?:
 > app/main/scalar

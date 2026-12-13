@@ -586,7 +586,7 @@ fn own_after_mutation(p: Record, root: usize) -> Owner:
 >   %141 = NewStruct [%140] : Facts
 >   exit sub 0 drops [$0]
 >   storage sub 0: $8 cell
->   summary kept [$0] writes
+>   summary kept [$0]
     }
 
 fn make_owner(text: string) -> Owner:
@@ -620,4 +620,4 @@ fn make_owner(text: string) -> Owner:
     own_after_mutation(p, 0)
 >   %21 = Call std/rt_tests.stage_case/own_after_mutation[] (%20, 0:usize) tail : Owner
 >   exit sub 0 drops [$0]
->   summary kept [$0] writes
+>   summary kept [$0]

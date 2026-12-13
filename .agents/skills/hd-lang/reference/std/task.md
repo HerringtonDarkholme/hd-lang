@@ -156,7 +156,7 @@ pub fn when[E, F < FnMut(&E) -> bool](self, predicate: F) -> SelectiveRetry[E, F
 ```
 
 Selects which errors allow another attempt.
-See [std-task.policy.retry.when.fn-mut](spec/std/task.md#r-std-task.policy.retry.when.fn-mut).
+See [std-task.policy.retry.when.fn-mut-ref](spec/std/task.md#r-std-task.policy.retry.when.fn-mut-ref).
 
 <a id="SelectiveRetry"></a>
 ## `SelectiveRetry`
@@ -167,7 +167,7 @@ pub struct SelectiveRetry[E, F < FnMut(&E) -> bool = fn(&E) -> bool]:
 ```
 
 A retry configuration with a predicate for one concrete error type.
-See [std-task.policy.selective-retry.decl.fn-mut](spec/std/task.md#r-std-task.policy.selective-retry.decl.fn-mut).
+See [std-task.policy.selective-retry.decl.fn-mut-ref](spec/std/task.md#r-std-task.policy.selective-retry.decl.fn-mut-ref).
 
 <a id="Fallback"></a>
 ## `Fallback`

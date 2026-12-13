@@ -1,0 +1,15 @@
+# test: a map loop may return a key borrowed from its caller's map
+# Spec 06 Element Reference Loops: flow.for.ref.map.local, flow.for.ref.map.borrowed.
+fn first_key(items: &Map[string, usize]) -> &string:
+    for (key, _) in items:
+        return key
+    panic("empty")
+
+tests:
+    use std.testing.assert_equal
+
+    it("the returned key borrows a caller-owned entry"):
+        items := { "first": 17usize, "second": 23 }
+        key := first_key(&items)
+        assert_equal(*key, "first")
+        assert_equal(items[key], 17)

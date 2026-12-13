@@ -1,0 +1,29 @@
+# test: a loop over a reference to a map binds references to each entry, in every form the rule names
+# Spec 06 Built-In Collection Iteration: flow.for.collection.reference,
+# flow.for.map.entry-types. `&m` and a `&Map` parameter yield `(&K, &V)`;
+# `&mut m` and a `&mut Map` parameter yield `(&K, &mut V)`, which changes
+# the caller's value.
+# expect-stdout: 3
+# expect-stdout: 3
+# expect-stdout: 52
+fn total(stock: &Map[string, i32]) -> i32:
+    let sum = +0
+    for (_, count) in stock:
+        sum = sum + *count
+    sum
+
+fn restock(stock: &mut Map[string, i32]) -> void:
+    for (_, count) in stock:
+        *count = *count * +10
+
+pub fn main() -> void $ Console:
+    let mut stock: Map[string, i32] = { "a": +1, "b": +2 }
+    let sum = +0
+    for (_, count) in &stock:
+        sum = sum + *count
+    println(sum)
+    println(total(&stock))
+    for (_, count) in &mut stock:
+        *count = *count + +1
+    restock(&mut stock)
+    println(total(&stock) + +2)

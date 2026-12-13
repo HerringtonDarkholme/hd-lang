@@ -36,7 +36,7 @@ fn make() -> *mut Outer:
     box(Outer { map: { "a": orig(), "b": second() }, other: second() })
 
 fn observe(r: &mut string, alias: *Outer) -> string:
-    seen_alias := alias.map["a"] # panic: borrow-conflict
+    seen_alias := alias.map[&"a"] # panic: borrow-conflict
     junk := churn()
     _ := seen_alias.len()
     seen := *r
@@ -44,7 +44,7 @@ fn observe(r: &mut string, alias: *Outer) -> string:
     seen
 
 fn probe(p: *mut Outer, alias: *Outer) -> string:
-    observe(hold_generic(&mut p.map["a"]), alias)
+    observe(hold_generic(&mut p.map[&"a"]), alias)
 
 pub fn main() -> void $ Console:
     p := make()

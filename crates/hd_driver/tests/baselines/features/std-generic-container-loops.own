@@ -250,7 +250,7 @@ pub fn numbers(a: i64, b: i64, c: i64) -> i64:
 >   %44 = Drop [$4] : ()
 >   %45 = Drop [$3] : ()
 >   storage sub 0: $3 slot, $4 slot
->   summary kept [] writes
+>   summary kept []
 
 pub fn names(a: string, b: string) -> usize:
 > app/main/names

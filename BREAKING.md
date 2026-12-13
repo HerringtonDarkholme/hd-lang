@@ -31,6 +31,24 @@ anything says so with a `Breaking: none (<reason>)` trailer.
 
 - Retry predicates now take `&E` (`FnMut(&E) -> bool`) instead of an owned error. Annotate predicate parameters with `&` and read Copy error values with `*error` when needed. Retry policies accept non-Copy success/error payloads without cloning them. (#3081)
 
+- A `for` over a reference value to a list, such as a `&List[T]` or
+  `&mut List[T]` parameter, binds a reference to each element, as `for x
+  in &xs` does (`flow.for.collection.reference`, #3093). Before, it bound
+  a copy of each element. Arithmetic reads through the reference as
+  before, but a site that needs the element's type, such as a `push` or
+  an argument, now reads it with `*`. A `&mut List[T]` loop may now
+  change its item, which changes the caller's element.
+
+  ```hd
+  # before
+  for value in values:
+      out.push(value)
+  # after
+  for value in values:
+      out.push(*value)
+  ```
+
+- The obsolete `?Copy` bound syntax is removed; relaxed bounds now fail normal syntax checking, and `deprecated-relaxed-copy` and `invalid-relaxed-bound` are retired. Leave a generic parameter or trait unbounded, or name `Copy` explicitly when its values must copy. (#3086)
 - CLI conformance `expect.txt` `run:` lines now use POSIX shell word splitting. Use quotes or backslash escapes to keep spaces in one argument and preserve literal quote/backslash characters. (#3080)
 - `List.unique()` now accepts `Clone` elements instead of requiring `Copy`, borrows keys while deduplicating, and clones only the retained first occurrences. A Copy element with a written Clone implementation observes it in the result. (#3083)
 

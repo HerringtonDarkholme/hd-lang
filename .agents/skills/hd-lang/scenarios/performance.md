@@ -7,24 +7,21 @@ builds, compiler hints, and finding a hot spot without a profiler.
 
 ## When copies happen
 
-`List`, `Map` and `string` are values with copy-on-write: assigning,
-passing or returning one gives a logical copy that shares its elements
-until one side changes. The first change then copies that side's elements,
-once ([values and references](../reference/references.md)).
+`List` and `Map` move when assigned, passed or returned. Borrow with `&`
+or `&mut` to keep using the owner; `.clone()` explicitly copies elements.
+`string` is `Copy` and shares its storage until changed
+([values and references](../reference/references.md)).
 
 | You write | Cost |
 | --- | --- |
-| `b := a`, passing `a` to a function, returning it | none until `a` or `b` is changed |
-| `for x in xs:` | none to begin; a change to `xs` inside the loop copies its elements once |
-| `xs.push(x)` on a list nothing else shares | amortized constant |
-| `before := xs`, then `xs.push(x)`, repeated in a loop | the whole list copies at each push |
+| `b := a`, passing or returning a List or Map | ownership transfer; no element copy |
+| `for x in xs:` | consumes the list and moves its elements |
+| `for x in &xs:` | borrows the elements; no element copy |
+| `xs.push(x)` | amortized constant |
+| `before := xs.clone()`, then `xs.push(x)`, repeated in a loop | explicit element copies at every clone |
 | `xs.slice(a, b)`, `xs.take(n)`, `s.slice(a, b)` | a new value, as long as the range |
 | `xs.view(a, b)` | none: a read-only window on the elements |
-| a struct, tuple or enum passed by value | its fields copy; lists and maps inside share |
-
-Passing a 20000-element list by value 2000 times took the same time as
-lending it with `&`. The cost is keeping an old copy alive while you change
-the new one.
+| a struct, tuple or enum passed by value | copies only if its fields are Copy; otherwise moves |
 
 The usual quadratic loop is repeated slicing, ported from `xs = xs[1:]` in
 Python or `s = s[1:]` in Go. Each turn builds a new list. Index into the
@@ -45,8 +42,8 @@ fn bad_row(at: usize) -> string:
 fn square(x: i64) -> i64:
     x * x
 
-fn sum_with_slices(items: List[i32]) -> i64:
-    let mut rest = items
+fn sum_with_slices(items: &List[i32]) -> i64:
+    let mut rest = items.clone()
     let mut total: i64 = 0
     while !rest.is_empty():
         total += i64(rest[0])
@@ -64,7 +61,7 @@ fn sum_by_index(items: &List[i32]) -> i64:
 pub fn main() -> void $ Clock + Console:
     data := [for i in 0..20000 => i32(i)]
     started := monotonic()
-    slow := sum_with_slices(data)
+    slow := sum_with_slices(&data)
     slow_time := elapsed(started)
     started2 := monotonic()
     fast := sum_by_index(&data)

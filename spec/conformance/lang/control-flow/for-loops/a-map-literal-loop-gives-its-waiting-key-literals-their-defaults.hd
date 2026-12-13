@@ -5,8 +5,8 @@
 pub fn main() -> void $ Console:
     let mut ranks = { +1: +2 }
     for (key, value) in &mut ranks:
-        *value = *value + key
-    println(ranks[+1])
+        *value = *value + *key
+    println(ranks[&+1])
     let mut total = 0
     for (key, value) in { 10: 20 }:
         total += key + value

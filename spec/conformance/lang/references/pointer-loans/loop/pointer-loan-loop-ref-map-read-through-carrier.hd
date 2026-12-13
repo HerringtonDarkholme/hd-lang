@@ -37,11 +37,11 @@ fn make() -> *mut Outer:
     box(Outer { map: { "a": orig(), "b": second() }, other: second() })
 
 fn probe(p: *mut Outer, alias: *Outer) -> string:
-    r := hold_carrier((42, &p.map["a"]))
+    r := hold_carrier((42, &p.map[&"a"]))
     let seen = ""
     for round in 0..2:
         if round == 1:
-            seen_alias := alias.map["a"]
+            seen_alias := alias.map[&"a"]
             junk := churn()
             _ := seen_alias.len()
             _ := junk.len()

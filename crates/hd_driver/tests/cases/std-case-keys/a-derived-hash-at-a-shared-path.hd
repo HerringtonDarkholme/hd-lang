@@ -1,0 +1,15 @@
+# @dump: stdout
+# @build: std checked
+# Every `std` case is std's module `rt_tests.stage_case`, so this case's
+# `Key` has the path of the `Key` in
+# a-written-hash-at-a-shared-path.hd. The build shares the store, and
+# std's leaf module stays out of the toolchain key: an instance keyed
+# without the leaf's declarations would take the other case's body,
+# whose chosen `Hash` impl this program does not have (#3118).
+@derive(Eq, Hash)
+struct Key:
+    value: i32
+
+pub fn main() -> void $ Console:
+    let keys: Map[Key, i32] = { Key { value: +7 }: 11 }
+    println(keys.get(&Key { value: +7 }).copied().unwrap_or(0))

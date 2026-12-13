@@ -8,7 +8,7 @@ pub fn main() -> void $ Console:
     x := 7
     entries := { "a": x, "b": none }
     let typed: Map[string, i32?] = entries
-    println("${typed.len()} ${typed["a"] == .Some(7)} ${typed["b"].is_none()}")
+    println("${typed.len()} ${typed[&"a"] == .Some(7)} ${typed[&"b"].is_none()}")
     xs := [1, 2]
     joined := [xs..., none]
     let listed: List[i32?] = joined

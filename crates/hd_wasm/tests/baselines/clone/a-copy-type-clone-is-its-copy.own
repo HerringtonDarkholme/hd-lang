@@ -70,7 +70,7 @@ pub fn cloned(template: *List[string]) -> usize:
 >   %15 = Scope %14 [] : usize
 >   %16 = LoanClose %11 : ()
 >   %17 = Prim Add [%8 %15] : usize
->   summary kept [] borrows [$0] writes
+>   summary kept [] borrows [$0]
 
 # Through a reference, the clone reads the referent and retains it, as
 # `*xs` does.

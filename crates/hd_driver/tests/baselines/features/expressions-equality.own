@@ -69,12 +69,19 @@ fn rec_eq(a: Rec, b: Rec) -> bool:
 >   %4 = Call std/core/Eq.eq for Rec [] via Impl (%2, %3) : bool
 >   %5 = LoanEnd [%3] : ()
 >   %6 = LoanEnd [%2] : ()
->   %7 = Drop [$0] : ()
->   %8 = Drop [$1] : ()
->   %9 = Block %4 : bool
->   exit sub 0 drops [$0 $1]
+>   %7 = Intrinsic ParamOwned [0:i32] : bool
+>   %8 = Drop [$0] : ()
+>   %9 = Block - : ()
+>   %10 = If %7 [%9 -] : ()
+>   %11 = Release %17 Exit local $0 #2 : ()
+>   %12 = Intrinsic ParamOwned [1:i32] : bool
+>   %13 = Drop [$1] : ()
+>   %14 = Block - : ()
+>   %15 = If %12 [%14 -] : ()
+>   %16 = Release %17 Exit local $1 #2 : ()
+>   %17 = Block %4 : bool
 >   storage sub 0: $0 slot, $1 slot
->   summary kept [$0 $1] writes
+>   summary kept [$0 $1]
 
 fn opt_none(o: string?) -> bool:
     o == .None

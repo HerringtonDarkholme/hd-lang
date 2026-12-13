@@ -1,0 +1,10 @@
+# @dump: diagnostics
+# @build: dev | checked | release
+# `@allocator` is std-internal, as rustc's `#[rustc_allocator]` is (#3119):
+# its module is a runtime module, and `std.meta` does not re-export it.
+use std.rt.hint.allocator
+use std.meta.{allocator as meta_allocator}
+
+@allocator(.Fresh)
+fn mine(n: usize) -> usize:
+    n

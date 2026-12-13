@@ -1,7 +1,8 @@
-# test: iterating a List[User] yields readonly User elements; a mutable list root grants no element mutation
+# test: a loop over a `&List` binds read-only element references, so changing an element through one is an error
+# Spec 06 Built-In Collection Iteration: flow.for.collection.reference.
 struct User:
     name: string
 
-fn rename_all(users: &mut List[User]) -> void:
+fn rename_all(users: &List[User]) -> void:
     for user in users:
         user.name = "Grace" # diagnostic: not-writable
