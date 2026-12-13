@@ -25,5 +25,5 @@ pub fn main() -> void $ Console:
     kept := key_of("z")
     l := lists([5])
     println(
-        "${m.len()} ${m[k]} ${m[key_of("b")]} | ${t.len()} ${t[one]} ${t[two]} | ${p.len()} ${p[(kept, 1)]} | $k | ${l.len()} ${l["y"][0]}",
+        "${m.len()} ${m[&k]} ${m[&key_of("b")]} | ${t.len()} ${t[&one]} ${t[&two]} | ${p.len()} ${p[&(kept, 1)]} | $k | ${l.len()} ${l[&"y"][0]}",
     )

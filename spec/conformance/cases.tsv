@@ -3813,7 +3813,6 @@ lang/expressions/postfix-expressions/indexing/string-index-signed.hd	type	reject
 lang/modules/prelude/string-slice-negative-offset.hd	type	reject:type-mismatch	lang/10-modules.md#r-module.method.usize-sizes
 lang/types/primitive-types/usize-type.hd	type	accept	lang/04-type-system.md#the-usize-type
 lang/types/primitive-types/usize-len-underflow.hd	runtime	panic:integer-overflow	lang/04-type-system.md#r-types.usize.sizes
-std/collections/list-methods/list-view-negative-literal.hd	type	reject:type-mismatch	lang/05-expressions.md#r-expr.arith.unary-minus
 std/iter/iterator-adapters/iterator-take-negative-literal.hd	type	reject:type-mismatch	std/iter.md#r-std-iter.adapter.take.value
 std/text/string-methods/string-repeat-negative-literal.hd	type	reject:type-mismatch	std/text.md#r-std-text.string.repeat
 std/text/splitting-and-padding/string-pad-signed-width.hd	type	reject:type-mismatch	std/text.md#r-std-text.pad.start
@@ -6759,7 +6758,6 @@ lang/control-flow/for-loops/map-loop-key-is-shared.hd	type	reject:not-writable	l
 lang/control-flow/for-loops/map-loop-mutable-unused-insert.hd	type	reject:conflicting-access	lang/06-control-flow.md#element-reference-loops
 lang/control-flow/for-loops/map-loop-mutable-unused-replace.hd	type	reject:conflicting-access	lang/06-control-flow.md#element-reference-loops
 lang/control-flow/for-loops/map-loop-mutable-unused-read.hd	type	reject:conflicting-access	lang/06-control-flow.md#element-reference-loops
-lang/control-flow/for-loops/map-loop-shared-return.hd	type	reject:local-reference-escapes	lang/06-control-flow.md#element-reference-loops
 lang/expressions/unary-and-binary-operators/reference-operands/call-through-function-reference.hd	runtime	accept	lang/05-expressions.md#r-expr.call.ref-read
 lang/expressions/postfix-expressions/calls/call-through-nonfunction-reference.hd	type	reject:not-callable	lang/05-expressions.md#r-expr.call.apply.not-callable
 lang/references/moves/concrete-associated-field-is-not-copy.hd	type	reject:use-of-moved-value	lang/13-values-and-references.md#r-ref.copy.structure
@@ -8443,6 +8441,7 @@ std/collections/clone-elements/unique.hd	runtime	accept	std/collections.md#r-std
 lang/control-flow/for-loops/map-loop-owned-entry-types.hd	runtime	accept	lang/06-control-flow.md#r-flow.for.map.entry-types
 lang/control-flow/for-loops/map-loop-shared-entry-types.hd	runtime	accept	lang/06-control-flow.md#r-flow.for.map.entry-types
 lang/control-flow/for-loops/map-loop-exclusive-entry-types.hd	runtime	accept	lang/06-control-flow.md#r-flow.for.map.entry-types
+lang/control-flow/for-loops/a-map-loop-may-return-a-key-borrowed-from-its-caller.hd	runtime	accept	lang/06-control-flow.md#r-flow.for.ref.map.local
 lang/references/pointer-loans/expr/pointer-loan-expr-ref-local-write.hd	runtime	accept	lang/13-values-and-references.md#r-ref.excl.alias.untracked-path
 lang/references/pointer-loans/expr/pointer-loan-expr-ref-local-write-through-call.hd	runtime	accept	lang/13-values-and-references.md#r-ref.excl.alias.untracked-path
 lang/references/pointer-loans/expr/pointer-loan-expr-ref-local-write-through-generic.hd	runtime	accept	lang/13-values-and-references.md#r-ref.excl.alias.untracked-path

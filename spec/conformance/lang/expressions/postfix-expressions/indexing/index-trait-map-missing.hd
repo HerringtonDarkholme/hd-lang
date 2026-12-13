@@ -6,4 +6,4 @@ fn lookup[K, V < Copy, C < Index[K, Out = V]](entries: &C, key: K) -> V:
     entries[key] # panic: index-out-of-bounds
 
 ages := { "ada": 36 }
-age := lookup(&ages, "grace")
+age := lookup(&ages, &"grace")
