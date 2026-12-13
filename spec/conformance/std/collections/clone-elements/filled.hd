@@ -39,3 +39,9 @@ tests:
         assert_equal(result[0].value, +6)
         assert_equal(result[1].value, +6)
         assert_equal(result[2].value, +5)
+
+    it("filled repeats primitive values and preserves the empty representation"):
+        three := List::[u8].filled(3, 7)
+        assert_equal("${debug(&three)} ${three.len()}", "[7, 7, 7] 3")
+        none := List::[u8].filled(0, 7)
+        assert_equal("${debug(&none)} ${none.len()}", "[] 0")

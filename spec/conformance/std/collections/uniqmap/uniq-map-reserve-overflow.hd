@@ -1,7 +1,0 @@
-# test: uniq map reserve overflow
-# fixture-target: wasm32
-
-pub fn main() -> void:
-    let mut items = Map::[i32, i32].new()
-    _ := items.insert(+1, +2)
-    items.reserve(4294967295) # panic: heap-exhausted

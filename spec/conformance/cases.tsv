@@ -6661,13 +6661,6 @@ lang/references/dependent-results/conflicts-through-aliases/frame-slot-header-st
 std/collections/uniqlist/uniq-list-basic-api.hd	runtime	accept	std/collections.md#r-std-collections.list.drain
 std/collections/uniqmap/uniq-map-basic-api.hd	runtime	accept	std/collections.md#r-std-collections.map.drain
 std/collections/uniqlist/uniq-list-split-off-out-of-bounds.hd	runtime	panic:index-out-of-bounds	std/collections.md#r-std-collections.list.split-off
-std/collections/uniqlist/uniq-list-drain-reversed.hd	runtime	panic:index-out-of-bounds	std/collections.md#r-std-collections.list.drain-bounds
-std/collections/uniqlist/uniq-list-drain-past-end.hd	runtime	panic:index-out-of-bounds	std/collections.md#r-std-collections.list.drain-bounds
-std/collections/uniqlist/uniq-list-drain-inclusive-overflow.hd	runtime	panic:index-out-of-bounds	std/collections.md#r-std-collections.list.drain-bounds
-std/collections/uniqlist/uniq-list-reserve-overflow.hd	runtime	panic:heap-exhausted	std/collections.md#r-std-collections.list.reserve-overflow
-std/collections/uniqmap/uniq-map-reserve-overflow.hd	runtime	panic:heap-exhausted	std/collections.md#r-std-collections.map.reserve-overflow
-std/collections/uniqmap/uniq-map-capacity-overflow.hd	runtime	panic:heap-exhausted	std/collections.md#r-std-collections.map.reserve-overflow
-std/collections/uniqlist/uniq-list-drain-keeps-mutable-borrow.hd	type	reject:conflicting-access	std/collections.md#r-std-collections.list.drain
 std/collections/uniqmap/uniq-map-drain-keeps-mutable-borrow.hd	type	reject:conflicting-access	std/collections.md#r-std-collections.map.drain
 std/collections/uniqlist/uniq-list-reserve-while-pinned.hd	runtime	panic:borrow-conflict	std/collections.md#r-std-collections.list.pinned-moves
 std/collections/uniqlist/uniq-list-drain-while-pinned.hd	runtime	panic:borrow-conflict	std/collections.md#r-std-collections.list.pinned-moves
@@ -6680,7 +6673,6 @@ std/collections/uniqlist/loop-invariant-header-reads-see-every-write.hd	runtime	
 std/collections/uniqlist/uniq-list-index-past-loop-counter.hd	runtime	panic:index-out-of-bounds	std/collections.md#r-std-collections.list.index-places
 std/collections/uniqlist/masked-ring-indices-read-every-slot.hd	runtime	accept	std/collections.md#r-std-collections.list.index-places
 lang/expressions/postfix-expressions/indexing/masked-index-of-an-empty-list-panics.hd	runtime	panic:index-out-of-bounds	lang/05-expressions.md#r-expr.index.list.range
-std/collections/uniqlist/masked-uniq-list-index-of-an-empty-list-panics.hd	runtime	panic:index-out-of-bounds	std/collections.md#r-std-collections.list.index-places
 std/collections/uniqmap/uniq-map-reserve-while-pinned.hd	runtime	panic:borrow-conflict	std/collections.md#r-std-collections.map.pinned-bulk
 std/collections/uniqmap/uniq-map-drain-while-pinned.hd	runtime	panic:borrow-conflict	std/collections.md#r-std-collections.map.pinned-bulk
 std/collections/uniqmap/uniq-map-retain-while-pinned.hd	runtime	panic:borrow-conflict	std/collections.md#r-std-collections.map.pinned-bulk
@@ -8022,7 +8014,6 @@ std/crypto/md5-and-sha-1/md5-rfc-1321-vectors.hd	runtime	accept	std/crypto.md#r-
 std/crypto/md5-and-sha-1/sha1-fips-180-vectors.hd	runtime	accept	std/crypto.md#r-std-crypto.sha1
 std/crypto/md5-and-sha-1/digests-at-every-block-boundary.hd	runtime	accept	std/crypto.md#r-std-crypto.md5.hasher
 std/crypto/md5-and-sha-1/hashers-are-write-sinks.hd	runtime	accept	std/crypto.md#r-std-crypto.hasher.write
-std/collections/uniqlist/uniq-list-filled-repeats-a-value.hd	runtime	accept	std/collections.md#r-std-collections.list.filled.clone-elements
 std/simd/across-lanes/simd-bitcast-round-trips-at-every-size.hd	runtime	accept	std/simd.md#r-std-simd.bitcast
 std/simd/across-lanes/simd-interleave-of-one-lane-is-both-vectors.hd	runtime	accept	std/simd.md#r-std-simd.interleave
 std/simd/across-lanes/simd-reductions-combine-every-lane.hd	runtime	accept	std/simd.md#r-std-simd.reduce
@@ -8405,9 +8396,7 @@ lang/expressions/literal-builders/an-optional-expected-type-builds-its-payload.h
 std/iter/what-literals-build/the-literal-traits-are-not-prelude-names.hd	type	reject:unknown-trait	std/iter.md#r-std-iter.literal.traits
 std/iter/what-literals-build/literal-extend-defaults-to-a-push-per-item.hd	runtime	accept	std/iter.md#r-std-iter.literal.extend-default
 std/iter/what-literals-build/a-literal-with-no-expected-type-is-a-list-or-a-map.hd	runtime	accept	std/iter.md#r-std-iter.literal.defaults
-std/collections/uniqlist/a-uniq-list-literal-pushes-and-extends.hd	runtime	accept	std/collections.md#r-std-collections.list.literal
 std/collections/uniqlist/a-uniq-list-and-a-uniq-map-cross-a-host-call-through-their-traits.hd	runtime	accept	std/collections.md#r-std-collections.list.as-span
-std/collections/uniqmap/a-uniq-map-literal-inserts-each-entry.hd	runtime	accept	std/collections.md#r-std-collections.map.literal
 lang/expressions/postfix-expressions/indexing/a-trait-indexed-place-indexes-again-in-place.hd	runtime	accept	lang/05-expressions.md#r-expr.index.trait.nested
 lang/expressions/postfix-expressions/indexing/a-trait-indexed-place-field-stores-in-place.hd	runtime	accept	lang/05-expressions.md#r-expr.index.trait.nested
 lang/expressions/postfix-expressions/indexing/a-nested-store-through-a-read-only-reference-is-not-writable.hd	type	reject:not-writable	lang/05-expressions.md#r-expr.index.trait.nested

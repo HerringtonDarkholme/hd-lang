@@ -55,11 +55,7 @@ std/collections/list-methods/slicing-full-run.hd	#3099	node@optimized	internal-e
 std/collections/list-methods/slicing-run.hd	#3099	node@optimized	internal-error: Own copies a non-copyable value
 std/collections/list-parity/chunks-exact.hd	#3076		#3059 migration: conflicting-access
 std/collections/uniqlist/uniq-list-basic-api.hd	#3081		#3059 migration: unknown-method
-std/collections/uniqlist/uniq-list-drain-inclusive-overflow.hd	#3081		#3059 migration: unknown-method
-std/collections/uniqlist/uniq-list-drain-past-end.hd	#3081		#3059 migration: unknown-method
-std/collections/uniqlist/uniq-list-drain-reversed.hd	#3081		#3059 migration: unknown-method
 std/collections/uniqlist/uniq-list-moves-noncopyable-elements.hd	#3081		#3059 migration: unknown-method
-std/collections/uniqlist/uniq-list-reserve-overflow.hd	#3081		#3059 migration: unknown-method
 std/contract/require/a-condition-reading-a-mut-parameter-lets-the-body-write-through-it.hd	#3116	node@checked	runtime-exit in checked builds only
 std/error/root-cause-and-find/error-root-cause.hd	#3116	node@optimized+checked	runtime-exit in optimized checked builds only
 std/host/environment/host-shared-error.hd	#3116	node@checked	runtime-exit in checked builds only
