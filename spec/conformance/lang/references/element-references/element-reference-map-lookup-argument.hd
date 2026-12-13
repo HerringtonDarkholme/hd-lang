@@ -6,4 +6,4 @@ fn set_after(target: &mut i64, copy: List[i64]?) -> List[i64]:
 
 fn invalid() -> List[i64]:
     let mut m: Map[string, List[i64]] = { "a": [1i64, 2] }
-    set_after(&mut m["a"][0], m.get("a")) # diagnostic: conflicting-access
+    set_after(&mut m[&"a"][0], m.get(&"a").map(fn(xs: &List[i64]) -> List[i64]: xs.clone())) # diagnostic: conflicting-access

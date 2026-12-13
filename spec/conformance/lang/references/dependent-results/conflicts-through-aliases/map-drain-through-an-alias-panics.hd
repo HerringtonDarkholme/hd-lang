@@ -12,4 +12,4 @@ tests:
     it("rejects a drain through an alias of a pinned collection"):
         bag := box(Bag { items: { "key": "original" } })
         alias := bag
-        change(&mut bag.items["key"], alias)
+        change(&mut bag.items[&"key"], alias)

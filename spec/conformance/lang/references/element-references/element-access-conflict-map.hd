@@ -8,4 +8,4 @@ fn move_stock(stock: &mut Stock, shelves: &mut Map[string, Stock]) -> void:
 
 fn demo() -> void:
     let mut shelves: Map[string, Stock] = { "apple": Stock { count: 1 } }
-    move_stock(&mut shelves["apple"], &mut shelves) # diagnostic: conflicting-access
+    move_stock(&mut shelves[&"apple"], &mut shelves) # diagnostic: conflicting-access

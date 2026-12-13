@@ -4,6 +4,6 @@ tests:
     it("an insert panics while an element reference is live"):
         counts := box({ "a": +1 })
         alias := counts
-        n := &counts["a"]
+        n := &counts[&"a"]
         alias["b"] = 2 # panic: borrow-conflict
         assert(n == 1)

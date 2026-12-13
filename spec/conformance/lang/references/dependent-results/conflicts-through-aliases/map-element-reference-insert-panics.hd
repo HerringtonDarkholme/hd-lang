@@ -8,4 +8,4 @@ tests:
     it("a new key changes the length of a pinned map"):
         stock := box::[Map[string, i32]]({ "apple": 3 })
         alias := stock
-        change(alias, &mut stock["apple"])
+        change(alias, &mut stock[&"apple"])
