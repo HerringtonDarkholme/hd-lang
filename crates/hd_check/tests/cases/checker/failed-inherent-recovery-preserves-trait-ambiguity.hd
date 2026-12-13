@@ -1,0 +1,24 @@
+# @dump: diagnostics
+# Two applicable trait methods remain ambiguous. A failed inherent
+# candidate must not replace that normal lookup failure (#3092).
+struct Wrapper[T]:
+    value: T
+
+trait First:
+    fn pick(&self) -> usize
+
+trait Second:
+    fn pick(&self) -> usize
+
+impl[T < Hash] Wrapper[T]:
+    fn pick(&self) -> usize: 0
+
+impl[T] First for Wrapper[T]:
+    fn pick(&self) -> usize: 1
+
+impl[T] Second for Wrapper[T]:
+    fn pick(&self) -> usize: 2
+
+fn choose(value: &Wrapper[f64]) -> void:
+    let result = value.pick()
+    result.missing()

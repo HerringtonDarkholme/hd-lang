@@ -19,7 +19,7 @@ use hd_types::solver::{Answer, Evidence, Goal, PlanStep, TraitRef};
 use hd_types::{Inputs, ParamRef, Prim, Ty, TyData, TyList, VarKind, holds, with_assoc_args};
 
 use crate::body::{Ck, ExpectPosition, ProjectSite};
-use crate::receiver::Receiver;
+use crate::receiver::{Receiver, ReceiverPick};
 use crate::ty::Named;
 use crate::writable::{Unwritable, Use};
 
@@ -341,6 +341,18 @@ pub(crate) struct BoundMethods {
     scanned: usize,
     by_name: HashMap<Symbol, u32>,
     more: HashMap<Symbol, Vec<u32>>,
+}
+
+/// The unique failed inherent candidate found by the existing diagnostic
+/// lookup. It is used only after applicable method lookup is exhausted.
+pub(crate) struct FailedInherent {
+    message: String,
+    failure: Box<hd_types::solver::FailInfo>,
+    receiver: Ty,
+    pub(crate) method: DefId,
+    impl_def: DefId,
+    head: Ty,
+    impl_args: Vec<Ty>,
 }
 
 /// A resolved method.
@@ -5129,13 +5141,28 @@ impl Ck<'_, '_> {
         let base = self.bound_name(base)?;
         // A `&self` or `&mut self` method on a place takes its address
         // (`fn.method.auto-address`).
-        let (mut recv, mut rt) = match self.auto_address(base, &name)? {
-            Receiver::Addressed(recv, rt) => {
+        let (mut recv, mut rt, pick) = match self.auto_address_call(base, &name)? {
+            Receiver::Addressed(recv, rt, pick) => {
                 self.method_targs = method_targs;
-                return self.method_on(recv, rt, &name, args, (n, bang), want);
+                return self.method_on_picked(recv, rt, &name, args, (n, bang), want, pick);
             }
-            Receiver::Value(recv, rt) => (recv, rt),
+            Receiver::Value(recv, rt, pick) => (recv, rt, pick),
         };
+        if matches!(pick, ReceiverPick::OwnValue(_)) {
+            self.method_targs = method_targs;
+            return self.method_on_picked(recv, rt, &name, args, (n, bang), want, pick);
+        }
+        if matches!(pick, ReceiverPick::Failed(_)) {
+            // A failed declaration with a by-value receiver was already
+            // picked on the referent. Preserve its ordinary value read;
+            // no reference-kind lookup may probe that same failure again.
+            let (recv, rt) = match self.ref_of(rt) {
+                Some(_) => self.emit_deref(recv, rt, base.index()),
+                None => (recv, rt),
+            };
+            self.method_targs = method_targs;
+            return self.method_on_picked(recv, rt, &name, args, (n, bang), want, pick);
+        }
         // `ref.read.auto`: through outer reference levels, as Rust's
         // auto-deref, down to the last reference or to one whose referent
         // has the method itself.
@@ -5163,7 +5190,7 @@ impl Ck<'_, '_> {
         // value (`ref.read.auto`), unless the method takes a reference.
         if let Some(passed) = self.pass_reference_receiver(recv, rt, &name, base)? {
             self.method_targs = method_targs;
-            return self.method_on(passed.0, passed.1, &name, args, (n, bang), want);
+            return self.method_on_picked(passed.0, passed.1, &name, args, (n, bang), want, pick);
         }
         let via_dyn = self.dyn_ref_of(rt).map(|(_, m)| (m, base.index()));
         let (recv, rt) = match self.ref_of(rt) {
@@ -5174,7 +5201,7 @@ impl Ck<'_, '_> {
         // Through a trait value reference, `&self` and `&mut self` methods
         // are available (`trait.dyn.ref.member`).
         self.dyn_recv = via_dyn;
-        self.method_on(recv, rt, &name, args, (n, bang), want)
+        self.method_on_picked(recv, rt, &name, args, (n, bang), want, pick)
     }
 
     /// `T.name(args)` on a type: an inherent associated function, or a
@@ -5536,9 +5563,30 @@ impl Ck<'_, '_> {
         &mut self,
         t: Ty,
         name: &str,
-        (n, want): (NodeRef<'_>, Option<Ty>),
+        position: (NodeRef<'_>, Option<Ty>),
         msg: &str,
     ) -> bool {
+        self.method_failure(t, name, position, msg).0
+    }
+
+    fn method_failure(
+        &mut self,
+        t: Ty,
+        name: &str,
+        (n, want): (NodeRef<'_>, Option<Ty>),
+        msg: &str,
+    ) -> (bool, Option<FailedInherent>) {
+        self.method_failure_with(t, name, (n, want), msg, false)
+    }
+
+    fn method_failure_with(
+        &mut self,
+        t: Ty,
+        name: &str,
+        (n, want): (NodeRef<'_>, Option<Ty>),
+        msg: &str,
+        checked_absent: bool,
+    ) -> (bool, Option<FailedInherent>) {
         // A parameter bound by a trait that does not exist has the methods
         // of that trait, whatever they are; the bound is the one error.
         let bare = self.resolved(t);
@@ -5547,13 +5595,13 @@ impl Ck<'_, '_> {
             .contains(bare, DefId::NONE, hd_types::TyList::EMPTY)
         {
             self.read_poison_name = true;
-            return false;
+            return (false, None);
         }
         // An implementation of `t` that failed to resolve or to parse may
         // have declared it; that error is the answer.
         if self.has_poisoned_impl(t) {
             self.read_poison_name = true;
-            return false;
+            return (false, None);
         }
         let snap = self.infer.snapshot();
         let private = self.find_inherent_any(t, name).is_some();
@@ -5564,28 +5612,27 @@ impl Ck<'_, '_> {
                 self.show(t)
             );
             self.err(Code::PrivateMember, n, &msg);
-            false
+            (false, None)
         } else {
             let hidden = self.unavailable_traits_of(t, name);
-            let snap = self.infer.snapshot();
-            let unmet = self.unmet_inherent_bound(t, name);
-            self.infer.rollback(snap);
-            if let Some((unmet, info)) = unmet {
-                let key = self.failed_bound_key(t, &info);
-                if !key.is_some_and(|key| self.reported_bounds.contains(&key)) {
-                    self.err(Code::UnsatisfiedTraitBound, n, &unmet);
-                    if let Some(key) = key {
-                        self.reported_bounds.insert(key);
-                    }
-                }
-                false
+            let unmet = if checked_absent {
+                None
+            } else {
+                let snap = self.infer.snapshot();
+                let unmet = self.unmet_inherent_bound(t, name);
+                self.infer.rollback(snap);
+                unmet
+            };
+            if let Some(unmet) = unmet {
+                self.report_failed_inherent(t, &unmet, n);
+                (false, Some(unmet))
             } else if hidden.is_empty() {
                 let (hint, best) = self.method_hint(t, name, want);
                 self.err(Code::UnknownMethod, n, &format!("{msg}{hint}"));
                 if let Some(span) = self.member_span(n, name) {
                     self.diags.add_typo_fix(span, best.as_deref());
                 }
-                true
+                (true, None)
             } else {
                 let names = self.cx.names.display_names(&hidden).join("`, `");
                 // One std trait supplies it: the `use` that brings it in
@@ -5602,7 +5649,7 @@ impl Ck<'_, '_> {
                 };
                 self.err(Code::UnknownMethod, n, &msg);
                 import.add_fix(&self.cx.src, self.diags);
-                false
+                (false, None)
             }
         }
     }
@@ -5995,14 +6042,20 @@ impl Ck<'_, '_> {
         None
     }
 
+    fn report_failed_inherent(&mut self, t: Ty, failed: &FailedInherent, n: NodeRef<'_>) {
+        let key = self.failed_bound_key(t, &failed.failure);
+        if !key.is_some_and(|key| self.reported_bounds.contains(&key)) {
+            self.err(Code::UnsatisfiedTraitBound, n, &failed.message);
+            if let Some(key) = key {
+                self.reported_bounds.insert(key);
+            }
+        }
+    }
+
     /// The one inherent method `name` whose impl matches `t` but whose
     /// bound fails, described for `unsatisfied-trait-bound`; `None` when
     /// there is no such method or several.
-    fn unmet_inherent_bound(
-        &mut self,
-        t: Ty,
-        name: &str,
-    ) -> Option<(String, Box<hd_types::solver::FailInfo>)> {
+    pub(crate) fn unmet_inherent_bound(&mut self, t: Ty, name: &str) -> Option<FailedInherent> {
         let pool = self.pool();
         let sym = self.cx.names.syms.intern(name);
         let head = pool.get(self.infer.shallow(pool, t));
@@ -6039,7 +6092,22 @@ impl Ck<'_, '_> {
                 if let Some(&hd_types::TyData::TraitValue { def, .. }) = Some(&pool.get(bound)) {
                     msg.push_str(&self.marker_part(def, ty));
                 }
-                found = Some((msg, info));
+                // Retain the head arguments without another type walk.
+                // Their variables stay live across this snapshot; replay
+                // reconstructs the bindings only for the unique failed hit.
+                let impl_args = vars
+                    .iter()
+                    .map(|&arg| self.infer.shallow_or_closed(pool, arg))
+                    .collect();
+                found = Some(FailedInherent {
+                    message: msg,
+                    failure: info,
+                    receiver: t,
+                    method,
+                    impl_def,
+                    head: self_ty,
+                    impl_args,
+                });
             }
             self.infer.rollback(snap);
         }
@@ -6578,6 +6646,27 @@ impl Ck<'_, '_> {
         (n, bang): (NodeRef<'_>, bool),
         want: Option<Ty>,
     ) -> StageResult<(Ref, Ty)> {
+        self.method_on_picked(
+            recv,
+            rt,
+            name,
+            args,
+            (n, bang),
+            want,
+            ReceiverPick::Unlooked,
+        )
+    }
+
+    fn method_on_picked(
+        &mut self,
+        recv: Ref,
+        rt: Ty,
+        name: &str,
+        args: &Args<'_>,
+        (n, bang): (NodeRef<'_>, bool),
+        want: Option<Ty>,
+        pick: ReceiverPick,
+    ) -> StageResult<(Ref, Ty)> {
         let pool = self.pool();
         let dyn_recv = self.dyn_recv.take();
         let rt = self.norm_ty(rt);
@@ -6585,6 +6674,9 @@ impl Ck<'_, '_> {
         // nothing: the call keeps its type.
         let failed = self.resolved(rt);
         if matches!(failed, Ty::NEVER | Ty::POISON) {
+            if let ReceiverPick::Failed(witness) = &pick {
+                self.report_failed_inherent(witness.receiver, witness, n);
+            }
             for e in &args.positional {
                 self.expr(*e, None)?;
             }
@@ -6592,7 +6684,19 @@ impl Ck<'_, '_> {
         }
         // A receiver whose address the call took (`fn.method.auto-address`).
         let addressed = self.addressed(recv, rt);
-        let hit = self.resolve_method(rt, name)?;
+        // Absence is valid only for the target actually probed. Reading
+        // through another reference level requires that new target's lookup.
+        let looked_up_missing = match &pick {
+            ReceiverPick::Absent(target) => self.norm_ty(*target) == rt,
+            _ => false,
+        };
+        let (hit, failed_pick) = match pick {
+            ReceiverPick::Unlooked => (self.resolve_method(rt, name)?, None),
+            ReceiverPick::Absent(_) if looked_up_missing => (None, None),
+            ReceiverPick::Absent(_) => (self.resolve_method(rt, name)?, None),
+            ReceiverPick::Failed(failed) => (None, Some(failed)),
+            ReceiverPick::OwnValue(hit) => (Some(hit), None),
+        };
         if matches!(
             hit,
             None | Some(
@@ -6614,6 +6718,52 @@ impl Ck<'_, '_> {
             let (recv, rt) = self.walk_path(recv, rt, &path, n);
             return self.method_on(recv, rt, name, args, (n, bang), want);
         }
+        let mut failed_impl_bound = false;
+        let hit = if hit.is_none() {
+            // A method call never reads a same-named field. Applicable
+            // methods and promoted paths have already had their chance.
+            let advice = if self.field_of(rt, name).is_some() {
+                format!("; to call the field, write `(x.{name})(..)`")
+            } else {
+                String::new()
+            };
+            let msg = format!("no method `{name}` on {}{advice}", self.show(rt));
+            let (unknown, failed) = match failed_pick {
+                Some(failed) => {
+                    self.report_failed_inherent(rt, &failed, n);
+                    (false, Some(*failed))
+                }
+                _ => self.method_failure_with(rt, name, (n, want), &msg, looked_up_missing),
+            };
+            let Some(failed) = failed else {
+                if unknown && !bang {
+                    self.call_form_fix(rt, name, (args, n), want);
+                }
+                return Ok((Ref(NONE), Ty::POISON));
+            };
+            // Replay only the unique head already matched by that probe;
+            // never search candidates or re-prove the failing bound.
+            let head = pool.subst_owner(failed.head, failed.impl_def, &failed.impl_args);
+            let mark = self.infer.trial_mark();
+            if self.infer.unify(pool, head, rt).is_err() {
+                self.infer.rollback_trial(mark);
+                // ruled out: the witness matched this same receiver type;
+                // its variables stay live across the snapshot, so receiver
+                // checking's later bindings are shared by both sides.
+                return Err(hd_base::NotImplemented::bug(
+                    hd_base::Stage::Body,
+                    "a unique failed inherent head no longer matches its receiver",
+                ));
+            }
+            failed_impl_bound = true;
+            Some(Hit::Inherent {
+                method: failed.method,
+                impl_def: failed.impl_def,
+                impl_args: failed.impl_args,
+            })
+        } else {
+            hit
+        };
         match hit {
             Some(Hit::UnknownReceiver(on)) => Ok(self.unknown_method_receiver(&on, name, n)),
             Some(Hit::TooDeep(traits)) => {
@@ -6785,7 +6935,9 @@ impl Ck<'_, '_> {
                 } else {
                     self.bounds_of(method, &sig, &vars, &inst, n)?;
                 }
-                self.impl_bounds_of(impl_def, &impl_args, n)?;
+                if !failed_impl_bound {
+                    self.impl_bounds_of(impl_def, &impl_args, n)?;
+                }
                 self.inherent_row(method, &sig, (impl_def, &impl_args), &vars, n);
                 let mut targs = impl_args.clone();
                 targs.extend(&vars);
@@ -6913,21 +7065,9 @@ impl Ck<'_, '_> {
                     (bang, want),
                 )
             }
-            None => {
-                // A method call never reads a field
-                // (`expr.member.no-field-call`); a field of that name only
-                // earns the hint (`expr.member.stored-fn.hint`).
-                let advice = if self.field_of(rt, name).is_some() {
-                    format!("; to call the field, write `(x.{name})(..)`")
-                } else {
-                    String::new()
-                };
-                let msg = format!("no method `{name}` on {}{advice}", self.show(rt));
-                if self.no_method(rt, name, (n, want), &msg) && !bang {
-                    self.call_form_fix(rt, name, (args, n), want);
-                }
-                Ok((Ref(NONE), Ty::POISON))
-            }
+            // ruled out: an absent method was diagnosed above, or its
+            // unique failed head became the inherent hit checked here.
+            None => Ok((Ref(NONE), Ty::POISON)),
         }
     }
 

@@ -1,0 +1,17 @@
+# @dump: diagnostics tir
+# A reference's own viable by-value method wins over its referent's
+# same-named failed inherent declaration (#3092, ref.read.auto.by-value).
+struct Wrapper[T]:
+    value: T
+
+impl[T < Hash] Wrapper[T]:
+    pub fn pick(&self) -> usize: 0
+
+trait Pick:
+    fn pick(self) -> usize
+
+impl[T] Pick for &Wrapper[T]:
+    fn pick(self) -> usize: 1
+
+fn choose(value: &Wrapper[f64]) -> usize:
+    value.pick()
