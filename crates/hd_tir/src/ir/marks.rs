@@ -119,8 +119,16 @@ pub fn verify_marks(b: &Body, copies: &mut dyn FnMut(Ty) -> bool) -> Vec<VerifyE
     let mut link = vec![false; n];
     let mut used = vec![false; n];
     let mut rooted = vec![true; n];
+    // A copy update takes from its base only the fields its record does
+    // not replace (`expr.update.copy-time`): the fields every use of a
+    // read replaces, when each use is such a base.
+    let mut replaced: Vec<Option<Vec<u32>>> = vec![None; n];
+    let mut base_only = vec![true; n];
     for i in 0..n {
         operands(b, i, &mut ops);
+        let update_base = (b.tags[i] == Tag::CopyStruct)
+            .then(|| super::Ref(b.data[i][0]).as_inst().map(|v| v.0))
+            .flatten();
         let root = (matches!(b.tags[i], Tag::Read | Tag::Ref | Tag::Store))
             .then(|| b.decode_place(b.data[i][0]))
             .flatten()
@@ -134,6 +142,22 @@ pub fn verify_marks(b: &Body, copies: &mut dyn FnMut(Ty) -> bool) -> Vec<VerifyE
             if root != Some(op.value) {
                 rooted[v] = false;
             }
+            // A place rooted at the read is a use of that part alone.
+            if update_base == Some(op.value) {
+                let fields = b
+                    .record(b.data[i][1])
+                    .as_chunks::<2>()
+                    .0
+                    .iter()
+                    .map(|p| p[0]);
+                let fields: Vec<u32> = match replaced[v].take() {
+                    None => fields.collect(),
+                    Some(had) => fields.filter(|f| had.contains(f)).collect(),
+                };
+                replaced[v] = Some(fields);
+            } else if root != Some(op.value) {
+                base_only[v] = false;
+            }
         }
     }
     for i in 0..n {
@@ -145,6 +169,7 @@ pub fn verify_marks(b: &Body, copies: &mut dyn FnMut(Ty) -> bool) -> Vec<VerifyE
     let mut move_bit = vec![NONE; n];
     let mut borrow_bit = vec![NONE; n];
     let mut borrows: Vec<(LocalId, Vec<u32>)> = Vec::new();
+    let mut kept_out: Vec<Vec<u32>> = Vec::new();
     let mut bit = |paths: &mut Vec<(LocalId, Vec<u32>)>, key: (LocalId, Vec<u32>)| {
         *path_of.entry(key).or_insert_with_key(|key| {
             paths.push(key.clone());
@@ -165,6 +190,8 @@ pub fn verify_marks(b: &Body, copies: &mut dyn FnMut(Ty) -> bool) -> Vec<VerifyE
                     Some(ReadMode::Borrow) => {
                         borrow_bit[i] = super::u32_of(borrows.len());
                         borrows.push((a.local, a.path.clone()));
+                        let left = replaced[i].take().filter(|_| base_only[i]);
+                        kept_out.push(left.unwrap_or_default());
                     }
                     _ => {}
                 }
@@ -211,6 +238,7 @@ pub fn verify_marks(b: &Body, copies: &mut dyn FnMut(Ty) -> bool) -> Vec<VerifyE
         base,
         paths: &paths,
         borrows: &borrows,
+        kept_out: &kept_out,
         of_local: &of_local,
         closure_moves: &closure_moves,
         ops: Vec::new(),
@@ -244,6 +272,9 @@ struct Walk<'x> {
     base: u32,
     paths: &'x [(LocalId, Vec<u32>)],
     borrows: &'x [(LocalId, Vec<u32>)],
+    /// Per borrow, the fields of its place its uses do not take: a copy
+    /// update's replaced fields.
+    kept_out: &'x [Vec<u32>],
     /// Each local's move path bits and borrow bits.
     of_local: &'x HashMap<LocalId, (Vec<u32>, Vec<u32>)>,
     closure_moves: &'x HashMap<u32, Vec<u32>>,
@@ -289,13 +320,19 @@ impl Walk<'_> {
     /// each borrow that overlaps it, but for borrow bit `through`'s: a part
     /// moved out through the borrowed value itself, as a struct update
     /// takes its fields from its base (`Request { ...r, body }`), leaves
-    /// that value's other parts for its later uses.
+    /// that value's other parts for its later uses; so does a change of a
+    /// field a copy update replaces, which it never takes from its base.
     fn change(&self, l: LocalId, path: &[u32], through: u32, s: &mut BitArena, st: usize) {
         let Some((_, borrows)) = self.of_local.get(&l) else {
             return;
         };
         for &k in borrows {
-            if k != through && overlaps(&self.borrows[(k - self.base) as usize].1, path) {
+            let at = (k - self.base) as usize;
+            let place = &self.borrows[at].1;
+            let untaken = path.len() > place.len()
+                && path.starts_with(place)
+                && self.kept_out[at].contains(&path[place.len()]);
+            if k != through && !untaken && overlaps(place, path) {
                 s.set(st, k, true);
             }
         }
