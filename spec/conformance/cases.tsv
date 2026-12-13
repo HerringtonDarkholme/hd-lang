@@ -3813,7 +3813,6 @@ lang/expressions/postfix-expressions/indexing/string-index-signed.hd	type	reject
 lang/modules/prelude/string-slice-negative-offset.hd	type	reject:type-mismatch	lang/10-modules.md#r-module.method.usize-sizes
 lang/types/primitive-types/usize-type.hd	type	accept	lang/04-type-system.md#the-usize-type
 lang/types/primitive-types/usize-len-underflow.hd	runtime	panic:integer-overflow	lang/04-type-system.md#r-types.usize.sizes
-std/collections/list-methods/list-view-negative-literal.hd	type	reject:type-mismatch	lang/05-expressions.md#r-expr.arith.unary-minus
 std/iter/iterator-adapters/iterator-take-negative-literal.hd	type	reject:type-mismatch	std/iter.md#r-std-iter.adapter.take.value
 std/text/string-methods/string-repeat-negative-literal.hd	type	reject:type-mismatch	std/text.md#r-std-text.string.repeat
 std/text/splitting-and-padding/string-pad-signed-width.hd	type	reject:type-mismatch	std/text.md#r-std-text.pad.start
