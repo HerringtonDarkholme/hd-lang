@@ -11,5 +11,5 @@ pub fn main() -> void:
         # subject
         bump(values.get_or_insert("needle", +0))
         i += 1
-    if values.get("needle").unwrap_or(+0) != 10000000:
+    if values.get(&"needle").copied().unwrap_or(+0) != 10000000:
         panic("bad map value")
