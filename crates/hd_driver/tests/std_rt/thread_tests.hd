@@ -141,7 +141,7 @@ fn apart(text: &string, other: &string) -> bool:
 # Where a map's first key's bytes are.
 fn first_key(entries: &Map[string, string]) -> usize:
     for key in entries.keys():
-        return bytes_of(&key)
+        return bytes_of(key)
     0
 
 # The table a map holds.
@@ -218,7 +218,7 @@ struct ResultRing:
 
 fn shared_result() -> List[string]:
     values := ["a".repeat(2)]
-    node := box(ResultRing { data: values, next: .None })
+    node := box(ResultRing { data: values.clone(), next: .None })
     node.next = .Some(node)
     values
 
@@ -499,15 +499,17 @@ tests:
     it("a crossing copies a shared list and its strings; each thread changes its own"):
         word := "ab".repeat(3)
         mine := [word, "cd".repeat(2)]
-        theirs := crossed(fn() -> List[string]: mine)
+        shared := mine.clone()
+        theirs := crossed(fn() -> List[string]: shared)
         assert(buffer(&theirs) != buffer(&mine))
         assert_equal(count_at(buffer(&theirs)), 1u32)
         assert(bytes_of(&theirs[0]) != bytes_of(&word))
         assert_equal(count_at(bytes_of(&theirs[0])), 1u32)
         store_u32(COUNTER, 0)
         let (back, own) = scope(fn(s: &mut Scope) -> (List[string], List[string]):
-            thread := s.spawn(fn() -> List[string]: changed(theirs, "t"))
-            own := changed(mine, "m")
+            sent := theirs.clone()
+            thread := s.spawn(fn() -> List[string]: changed(sent, "t"))
+            own := changed(mine.clone(), "m")
             (thread.join(), own)
         )
         assert_equal(back, ["ababab", "cdcd", "t"])
@@ -527,8 +529,9 @@ tests:
     it("a crossing makes a map's table, its keys and its values unique"):
         key := "k".repeat(2)
         values := ["v".repeat(2)]
-        entries := { key: values }
-        theirs := crossed(fn() -> Map[string, List[string]]: entries)
+        entries := { key: values.clone() }
+        shared := entries.clone()
+        theirs := crossed(fn() -> Map[string, List[string]]: shared)
         for (k, v) in &theirs:
             assert(bytes_of(k) != bytes_of(&key))
             assert(buffer(v) != buffer(&values))
@@ -537,7 +540,8 @@ tests:
         assert_equal(count_at(bytes_of(&key)), 2u32)
         assert_equal(entries, { key: values })
         counts := { 1: 2 }
-        own := crossed(fn() -> Map[i32, i32]: counts)
+        shared_counts := counts.clone()
+        own := crossed(fn() -> Map[i32, i32]: shared_counts)
         assert(table(&own) != table(&counts))
         assert_equal(count_at(table(&own)), 1u32)
         assert_equal(own, counts)
@@ -545,7 +549,8 @@ tests:
     it("a struct crosses with buffers of its own"):
         word := "ab".repeat(3)
         held := Held { items: [word], name: word, n: 1 }
-        got := crossed(fn() -> Held: held)
+        sent := Held { items: held.items.clone(), name: held.name, n: held.n }
+        got := crossed(fn() -> Held: sent)
         assert(apart(&got.items[0], &word) && apart(&got.name, &word))
         assert_equal(held.name, word)
 
@@ -597,7 +602,7 @@ tests:
         here := bytes_of(&word)
         assert(
             bytes_of(&owned[0]) != here
-            && bytes_of(&keyed[word]) != here
+            && bytes_of(&keyed[&word]) != here
             && first_key(&keyed) != here,
         )
 
