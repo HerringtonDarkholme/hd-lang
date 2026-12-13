@@ -151,7 +151,7 @@ fn joined(first: List[i32], second: List[i32]) -> List[i32]:
 4. r[std-collections.value.ref-receiver] Each changing method takes `&mut self`. On a map value or a list element, as in `groups[key].extend(more)`, it changes the collection where it is stored, as [`types.coll.nested`](../lang/04-type-system.md#r-types.coll.nested) states for every change through a path.
 5. r[std-collections.list.literal] A list literal builds one list in source order, consuming each spread in turn, with amortized linear work in the resulting length.
 6. r[std-collections.map.literal] A map literal inserts entries in source order, replacing earlier values for equal keys, with expected linear work in the entry count.
-7. r[std-collections.value.iter-borrow] A constant-time `iter()` borrows the collection and yields `&T` for lists or `(K, &V)` for maps.
+7. r[std-collections.value.iter-borrow] A constant-time `iter()` borrows the collection and yields `&T` for lists or `(&K, &V)` for maps.
 8. r[std-collections.value.iter-consume] A constant-time `into_iter()` on an owned collection moves it into a cursor yielding `T` or `(K, V)` respectively.
 
 ## Core List And Map Methods

@@ -159,7 +159,3 @@ std/regex/searching/regex-matches-groups-replacements-and-splits-agree-with-a-re
 std/regex/searching/regex-matches-groups-replacements-and-splits-agree-with-a-reference-engine.hd	#3081	node@optimized+checked	#3059 migration: runtime-exit
 std/sync/arc/a-crossing-reaches-a-top-level-arc-only-of-a-sync-value.hd	#3081	wasmtime@dev	#3059 migration: no-diagnostic
 std/collections/uniqlist/uniq-list-filled-repeats-a-value.hd	#3081	wasmtime@dev	#3059 migration: unknown-method
-lang/modules/wasm-boundary/boundary-map-round-trip.hd	#3107		Collect selects the old borrowed Map Iterable item type in host codecs
-std/collections/uniqlist/a-uniq-list-and-a-uniq-map-cross-a-host-call-through-their-traits.hd	#3107		Collect selects the old borrowed Map Iterable item type in host codecs
-cli/host-binding-map	#3107		Collect selects the old borrowed Map Iterable item type in host codecs
-cli/host-binding-uniq-collections	#3107		Collect selects the old borrowed Map Iterable item type in host codecs
