@@ -2282,6 +2282,10 @@ fn build_file(
 }
 
 #[cfg(all(test, unix))]
+#[path = "../tests/support/std_lines.rs"]
+mod std_frame_lines;
+
+#[cfg(all(test, unix))]
 mod stored_artifact_tests {
     use super::*;
     use hd_testkit::{CountingStore, Scratch};
@@ -2326,7 +2330,8 @@ mod stored_artifact_tests {
             let text = if i == 0 {
                 include_str!("tests/programs/lib/panicking_2.hd").to_owned()
             } else {
-                format!("pub fn v() -> i32: {i}\n")
+                include_str!("tests/programs/lib/panicking_module.template.hd")
+                    .replace("{{VALUE}}", &i.to_string())
             };
             std::fs::write(path, text).expect("module");
         }
@@ -2400,8 +2405,12 @@ mod stored_artifact_tests {
             let lines = warm.frame_lines(&trap, &store);
             assert_eq!(lines, cold.frame_lines(&trap, &store));
             assert_eq!(
-                lines,
+                lines
+                    .iter()
+                    .map(|line| crate::std_frame_lines::normalize_std_lines(line))
+                    .collect::<Vec<_>>(),
                 [
+                    "<std>/collections/list.hd:LINE std.collections.list.List.index",
                     "src/f0/mod.hd:2 shop.f0.pick",
                     "src/main.hd:4 shop.main.main"
                 ],
@@ -2424,8 +2433,12 @@ mod stored_artifact_tests {
             let (warm, gets) = compiled(&program, &store);
             assert_eq!(gets, 2, "{n}: warm after the edit");
             assert_eq!(
-                warm.frame_lines(&trap_of(&warm.wasm), &store),
+                warm.frame_lines(&trap_of(&warm.wasm), &store)
+                    .iter()
+                    .map(|line| crate::std_frame_lines::normalize_std_lines(line))
+                    .collect::<Vec<_>>(),
                 [
+                    "<std>/collections/list.hd:LINE std.collections.list.List.index",
                     "src/f0/mod.hd:3 shop.f0.pick",
                     "src/main.hd:4 shop.main.main"
                 ],
@@ -2447,10 +2460,8 @@ mod stored_artifact_tests {
         );
         let file = dir.join("pick.hd");
         let text = |comment: &str| {
-            format!(
-                "{comment}fn pick(items: List[i32], at: usize) -> i32:\n    items[at]\n\n\
-                 pub fn main() -> void:\n    let _ = pick([1, 2], 5)\n"
-            )
+            include_str!("tests/programs/lib/panicking_single.template.hd")
+                .replace("{{COMMENT}}", comment)
         };
         std::fs::write(&file, text("")).expect("file");
         settle();
@@ -2465,7 +2476,17 @@ mod stored_artifact_tests {
         let trap = trap_of(&warm.wasm);
         let lines = warm.frame_lines(&trap, &store);
         assert_eq!(lines, cold.frame_lines(&trap, &store));
-        assert_eq!(lines, ["pick.hd:2 pick.pick", "pick.hd:5 pick.main"]);
+        assert_eq!(
+            lines
+                .iter()
+                .map(|line| crate::std_frame_lines::normalize_std_lines(line))
+                .collect::<Vec<_>>(),
+            [
+                "<std>/collections/list.hd:LINE std.collections.list.List.index",
+                "pick.hd:2 pick.pick",
+                "pick.hd:5 pick.main"
+            ]
+        );
         std::fs::write(&file, text("# Picks.\n")).expect("edit");
         settle();
         let program = disk::load_file(&file).expect("file");
@@ -2474,8 +2495,15 @@ mod stored_artifact_tests {
         let (warm, gets) = compiled(&program, &store);
         assert_eq!(gets, 2, "warm after the edit");
         assert_eq!(
-            warm.frame_lines(&trap_of(&warm.wasm), &store),
-            ["pick.hd:3 pick.pick", "pick.hd:6 pick.main"]
+            warm.frame_lines(&trap_of(&warm.wasm), &store)
+                .iter()
+                .map(|line| crate::std_frame_lines::normalize_std_lines(line))
+                .collect::<Vec<_>>(),
+            [
+                "<std>/collections/list.hd:LINE std.collections.list.List.index",
+                "pick.hd:3 pick.pick",
+                "pick.hd:6 pick.main"
+            ]
         );
     }
 
