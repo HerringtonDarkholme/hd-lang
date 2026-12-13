@@ -502,6 +502,45 @@ fn run_marking(
     t.marks = marks;
 }
 
+/// In a suspending root, a match guard's view (`local_flags::VIEW`,
+/// `flow.match.guard.borrow`) whose every `Ref` is a local reference of
+/// the root and that no closure captures lives in a slot of the frame
+/// object: its address stays in the guard, and it holds no count, which a
+/// counted cell would release. Its `Ref`s get `ref_word::FRAME`, which
+/// `storage::awaited_slots` reads. One scan of the body.
+fn view_slots(b: &Body, topo: &Topology, marks: &mut impl FnMut(Mark)) {
+    use crate::ir::{local_flags, ref_word};
+    let mut slot: Vec<bool> = b
+        .local_flags
+        .iter()
+        .map(|&f| f & local_flags::VIEW != 0)
+        .collect();
+    if !slot.iter().any(|&v| v) {
+        return;
+    }
+    for c in &b.cap_local {
+        slot[c.idx()] = false;
+    }
+    let local_ref = |i: usize| {
+        (b.tags[i] == Tag::Ref)
+            .then(|| b.local_in_place(b.data[i][0]))
+            .flatten()
+            .map(hd_base::LocalId::idx)
+    };
+    for i in 0..b.len() {
+        if let Some(l) = local_ref(i)
+            && (b.data[i][1] & ref_word::LOCAL == 0 || topo.sub[i] != 0)
+        {
+            slot[l] = false;
+        }
+    }
+    for i in 0..b.len() {
+        if local_ref(i).is_some_and(|l| slot[l]) {
+            marks(Mark::Reference(i));
+        }
+    }
+}
+
 /// Observe frame/cell uses without changing reference or capture marks.
 pub(crate) fn uses(
     b: &Body,
@@ -533,6 +572,7 @@ fn analyze(
     // a frame slot, but a reference into one of its cells, or one its
     // synchronous closures lend, holds no count of the cell.
     if runs_framed(b, topo, cx) {
+        view_slots(b, topo, marks);
         extra_cell_uses(b, cx, t, |_| true, &mut uses);
         root_uses(b, cx, t.undecided, &mut uses);
         return;
