@@ -275,10 +275,12 @@ fn every_truncated_item_blob_is_a_cache_miss() -> Result<(), &'static str> {
 fn builtin_records_round_trip_and_unknown_item_tags_are_memoized_cache_misses() {
     let run = Run::new();
     let names = run.names();
-    let mut builtin = hd_resolve::seed::items(&names, "std.core")
-        .into_iter()
-        .find(|item| item.def == run.known.list)
-        .expect("the real builtin List declaration");
+    let mut builtin = Item::new(
+        names.item("codec.control", "BareBuiltin"),
+        names.syms.intern("BareBuiltin"),
+        true,
+        ItemData::Builtin(TypeAttrs::default()),
+    );
     assert!(builtin.call_mut().is_none());
     assert!(builtin.type_attrs().is_none());
     assert!(builtin.must_use().is_none());
