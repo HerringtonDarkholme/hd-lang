@@ -1,0 +1,15 @@
+# test: a Map value loop owns its non-Copy key and value
+# Spec 06 Built-In Collection Iteration: flow.for.map.entry-types.
+use std.testing.assert_equal
+
+@derive(Eq, Hash)
+struct Key:
+    parts: List[i32]
+
+pub fn main() -> void:
+    let source: Map[Key, List[string]] = { Key { parts: [+3] }: ["owned"] }
+    for (key, value) in source:
+        let owned_key: Key = key
+        let owned_value: List[string] = value
+        assert_equal(&owned_key.parts, &[+3])
+        assert_equal(&owned_value, &["owned"])

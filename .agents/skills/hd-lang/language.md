@@ -268,10 +268,10 @@ more := [names..., "Ada"]               # spread into a new list
 first := more.sorted().slice(0, 1)      # new lists; `sort()` sorts in place; no `xs[a..b]`
 let mut stock: Map[string, i32] = {"tea": 3, "jam": 12}
 stock["cake"] = 1                       # insert or replace
-stock["tea"] += 2                       # the key must exist, or it panics
-pair := (stock.get("tea").unwrap_or(0), "one")    # read with `pair._0`, or `let (a, b) = pair`
+stock[&"tea"] += 2                       # the key must exist, or it panics
+pair := (stock.get(&"tea").copied().unwrap_or(0), "one")    # read with `pair._0`, or `let (a, b) = pair`
 let total = +0
-for (name, count) in stock:             # a map loop lends `(&K, &V)`
+for (name, count) in &stock:            # borrows `(&K, &V)`; `in stock` owns `(K, V)`
     total += count                      # operators read through a reference
     if *count > 10:                     # `*count` copies the value out
         println("many $name")
@@ -282,7 +282,7 @@ evens := [for i in 0..6 if i % 2 == 0 => i * 10]    # `0..6` stops before 6; `0.
 lengths := {for name in more => name: name.len()}
 let fees: List[i32] = prices.into_iter().filter(fn(p): p >= 200).map(fn(p): p / 10).collect()
 # prints `many jam`, then: Option.None Ada 5 one 18 [101, 251] [0, 20, 40] 3 [25]
-println("${debug(maybe)} ${first[0]} ${pair._0} ${pair._1} $total ${debug(prices)} ${debug(evens)} ${lengths["Ada"]} ${debug(fees)}")
+println("${debug(maybe)} ${first[0]} ${pair._0} ${pair._1} $total ${debug(prices)} ${debug(evens)} ${lengths[&"Ada"]} ${debug(fees)}")
 ```
 
 - A list loop gives copies, and walks the list as it was when it began.

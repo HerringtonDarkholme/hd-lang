@@ -583,11 +583,11 @@ fn tally(words: List[string]) -> Map[string, usize]:
 | `Map[K, V]` | `with_capacity(capacity: usize) -> Map[K, V]`; `capacity(&self) -> usize`; `shrink_to_fit(&mut self) -> void`; `reserve(&mut self, additional: usize) -> void`; `get_or_insert(&mut self, key: K, default: V) -> &mut V`; `get_mut['a](&'a mut self, key: &K) -> (&'a mut V)?`; `contains_key(&self, key: &K) -> bool`; `keys(&self) -> MapKeys[K, V]`; `values(&self) -> MapValues[K, V]`; `is_empty(&self) -> bool`; `entries(&self) -> List[(K, V)]` |
 | `Map[K, usize]` | `most_common(&self, n: usize) -> List[(K, usize)]` |
 
-> **Note.** Built-in map loops borrow entry slots: shared loops bind
-> `(&K, &V)`, and mutable loops bind `(&K, &mut V)`
+> **Note.** A loop over a map value consumes its `(K, V)` entries. Loops
+> over `&Map` borrow `(&K, &V)`, and loops over `&mut Map` borrow `(&K, &mut V)`
 > ([Element Reference Loops](../lang/06-control-flow.md#element-reference-loops)).
-> `keys` and `values` return lazy cursors of copied values; `.collect()` materializes a list.
-> `entries` returns a list of copied pairs.
+> `keys` and `values` return lazy cursors of shared references; `.collect()` materializes a list.
+> `entries` returns a list of cloned pairs.
 
 ```text
 use std.collections.counts

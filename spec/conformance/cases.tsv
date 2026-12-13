@@ -8454,6 +8454,9 @@ std/collections/clone-elements/span-fill.hd	runtime	accept	std/collections.md#r-
 std/collections/clone-elements/map-entries.hd	runtime	accept	std/collections.md#r-std-collections.map.entries.clone-elements
 std/collections/map-methods/noncopy-keys-and-values.hd	runtime	accept	std/collections.md#r-std-collections.map.type
 std/collections/clone-elements/unique.hd	runtime	accept	std/collections.md#r-std-collections.list.unique.clone-elements
+lang/control-flow/for-loops/map-loop-owned-entry-types.hd	runtime	accept	lang/06-control-flow.md#r-flow.for.map.entry-types
+lang/control-flow/for-loops/map-loop-shared-entry-types.hd	runtime	accept	lang/06-control-flow.md#r-flow.for.map.entry-types
+lang/control-flow/for-loops/map-loop-exclusive-entry-types.hd	runtime	accept	lang/06-control-flow.md#r-flow.for.map.entry-types
 lang/references/pointer-loans/expr/pointer-loan-expr-ref-local-write.hd	runtime	accept	lang/13-values-and-references.md#r-ref.excl.alias.untracked-path
 lang/references/pointer-loans/expr/pointer-loan-expr-ref-local-write-through-call.hd	runtime	accept	lang/13-values-and-references.md#r-ref.excl.alias.untracked-path
 lang/references/pointer-loans/expr/pointer-loan-expr-ref-local-write-through-generic.hd	runtime	accept	lang/13-values-and-references.md#r-ref.excl.alias.untracked-path
