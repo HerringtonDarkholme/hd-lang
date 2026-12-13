@@ -1849,6 +1849,19 @@ impl Env<'_> {
                 return Pass::Lent;
             }
         }
+        // A host intrinsic's leaf frame keeps its arguments until its first
+        // poll reads them, as a cold call's frame does: it takes a Drop
+        // value, which has no count to retain, and retains the rest.
+        if let Some(key) = self.intrinsic(def)
+            && hd_resolve::intrinsics::crosses_host(&key)
+        {
+            let ty = self.param_ty(sig, k);
+            return if self.cold_moves(ty) {
+                self.value_parameter(ty)
+            } else {
+                Pass::Lent
+            };
+        }
         if let Some(key) = self.intrinsic(def)
             && !OWNING_INTRINSICS.contains(&key.as_str())
             && !hd_resolve::intrinsics::supplies_body(&key)

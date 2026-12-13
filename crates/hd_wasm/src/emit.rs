@@ -4216,10 +4216,16 @@ impl Em<'_, '_, '_> {
             // `step` runs the frame in a new step instance.
             "task_step_frame" => {
                 let answer = self.susp_inner(self.ty_of(i));
-                let leaf =
-                    crate::boundary::step_leaf(self.input, self.m, self.ty_of(args[0]), answer)?;
+                let bytes = self.ty_of(args[0]);
+                let leaf = crate::boundary::step_leaf(self.input, self.m, bytes, answer)?;
                 self.f.i32(0);
-                self.push(args[0])?;
+                // A Drop value moves into the leaf (`boundary::step_leaf`).
+                if crate::layout::holds_drop(self.pool(), self.env(), bytes) {
+                    let src = self.consumed(args[0])?;
+                    self.push_src(&src)?;
+                } else {
+                    self.push(args[0])?;
+                }
                 self.f.helper(leaf);
                 self.store(i)
             }
