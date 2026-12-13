@@ -38,9 +38,10 @@ takes its address. A field write through `&mut Body` is one instruction,
 The duty is **visible ownership**. Each `Read` says how it reads: `copy`
 (takes a count), `move` (takes the place's count and leaves it empty)
 or `borrow` (no count). Drops, retains, releases and drop flags are
-statements. The checker writes none of this: it emits
-plain reads (mode `use`). The ownership passes decide the rest, per
-instance, after the folds and the inliner.
+statements. The checker marks every read `copy`, `move` or `borrow`
+from types and use sites. The ownership passes keep those marks
+(one exception, below), add the counts and drops, and move a `copy` to
+`move` at its last use, per instance, after the folds and the inliner.
 
 - **Steps.** [The pipeline source](../../crates/hd_tir/src/own.rs)
   lists the complete order. Cleanup scopes and cancel exits are lowered
@@ -51,7 +52,7 @@ instance, after the folds and the inliner.
   narrowing and copied-parameter lending consume that result.
   Plain-reference ends precede overwritten-value releases,
   borrowed-result retains and operation and boundary counts, which share
-  the final splice. Anchors and the non-`Copy` check finish the
+  the final splice. Anchors and the copy verifier finish the
   pipeline. Empty batches do not rebuild.
 - **Only weakening holds up to the splice.** Insertion to arm drops only
   weaken, delete or move what insertion wrote. The steps after the
@@ -99,11 +100,11 @@ Compile time, memory, compiler size and cognitive load count as much as
 run time.
 
 **Decided by the owner: the checker does not do reference
-counting.** It emits places, plain reads, stores and references. All
-count work (copies, drops, borrows, moves and known-null) is done by passes over the same TIR in `hd_tir`. There is no
+counting.** It emits places, marked reads, stores and references. All
+count work (retains, releases, drops and known-null) is done by passes over the same TIR in `hd_tir`. There is no
 second IR, and the checker holds no count rule.
-[Should the checker mark move, copy and borrow?](#should-the-checker-mark-move-copy-and-borrow)
-settles the one open point: the checker marks no read mode at all.
+[The checker marks every read](#the-checker-marks-every-read)
+gives the marks and the one case where the passes change one.
 
 ## The IR
 
@@ -158,7 +159,7 @@ type, substituted.
 
 | Tag | Operands | Type | Meaning |
 | --- | --- | --- | --- |
-| `Read` | a: place, b: mode | the place's type | the value at the place. Mode `use` is the checker's; the passes replace it with `copy`, `move` or `borrow` |
+| `Read` | a: place, b: mode | the place's type | the value at the place. The checker marks it `copy`, `move` or `borrow`; mode `use` is its unmarked state before marking, which the passes refuse |
 | `Store` | a: place, b: value | `void` | replaces the value at the place: the new value moves in, and a `Release` after it drops the old one. A store known to find its place empty drops nothing (`own/overwrites.rs`) |
 | `Ref` | a: place, b: `0` shared or `1` mutable | `&T` or `&mut T` | the address of the place. A local root makes the local addressable: a frame slot or a cell, as the storage pass decides |
 
@@ -168,10 +169,10 @@ while its place is unchanged.
 
 | Mode | Count | The place afterwards | Who writes it |
 | --- | --- | --- | --- |
-| `use` | undecided | unchanged | the checker |
-| `copy` | one more of each counted leaf, stated as a `Retain` | unchanged | insertion |
-| `move` | the place's own | empty: zeroed, or known dead | move |
-| `borrow` | none | must not change while the value lives | borrow |
+| `use` | undecided | unchanged | the checker, before it marks the read |
+| `copy` | one more of each counted leaf, stated as a `Retain` | unchanged | the checker; insertion adds the `Retain` |
+| `move` | the place's own | empty: zeroed, or known dead | the checker; the move pass at a last use |
+| `borrow` | none | must not change while the value lives | the checker |
 
 For a type with no counted leaf every mode costs nothing, and the
 emitter emits the same loads for all four.
@@ -257,7 +258,7 @@ then the columns, with ID words of `extra` remapped by `id_words`: a
 place record's global root has its `DefId` and `Ty` as ID words, every
 other word is copied. Since instructions share place records, a body's
 ID words are collected once per `extra` position before they are
-remapped. The `check` entry stores the checker's TIR (modes `use`, no
+remapped. The `check` entry stores the checker's TIR (every read marked, no
 ownership statements). An owned body's pass columns (`exit_drops`,
 `cancel` and the rest) go in an owned section after the locations,
 which only the dev build's stored `owned` entries carry
@@ -278,8 +279,7 @@ The verifier's invariants are numbered in crates/hd_tir/DESIGN.md
    written in place.
 3. **Checker output has no ownership.** Before the passes every `Read`
    has the checker's mark, `copy`, `move` or `borrow` (crates/hd_tir/DESIGN.md
-   invariant 26), which the driver reads as `use` until the passes keep
-   it (#3095), and there is no `Drop`, flag statement,
+   invariant 26; the passes refuse `use`), and there is no `Drop`, flag statement,
    `exit_drops`, `cancel` or stable-list row. The checker does write the
    run-time pointer loans, `LoanBegin` and `LoanClose`
    (`hd_tir::own::loans`), from its lifetime regions; the passes copy
@@ -564,36 +564,36 @@ instruction and local numbers, no pointers between nodes.
   rebuilt at a batch's end with its statements spliced in
   (`own/splice.rs`). Instructions are never inserted one at a time.
 
-### Should the checker mark move, copy and borrow?
+### The checker marks every read
 
-**No.** The checker emits every read as `use`, and the passes choose
-the mode. It still emits the two source forms that are not reads: `&p`
-and `&mut p` (a `Ref`), and `*r = v` and other writes (a `Store`).
+The checker marks each `Read` from its type and its use sites
+(`mark_reads` in `crates/hd_check/src/moves.rs`), in this order:
 
-- **Every read in hd is a copy by its meaning.** All types copy (Go and
-  Swift semantics); a move or a borrow is only an optimization whose
-  legality depends on liveness and aliasing, which the checker does not
-  compute and, by the owner's decision, should not. A mark the checker
-  wrote would have no source to come from but the same analysis.
-- **Cost.** None to add. Insertion visits every read anyway to place
-  drops; giving each its mode there is one more word write, and no
-  checker code has to know where a collection must be copied.
-- **Soundness.** `copy` is always sound: it only adds a count. Each later
-  pass weakens a mode only under its own proof, so a missed case leaves
-  a count, never a dangling value. A wrong mark from the checker (a
-  `move` of a place read again later) would be a use after free that no
-  pass could see.
-- **Precedent.** Rust's MIR builder marks `Copy` or `Move` by type (the
-  `Copy` trait), not by liveness; in hd every type is copyable, so that
-  rule says "copy" everywhere and needs no mark. Swift's SILGen emits
-  copies conservatively and ownership optimization removes them; Lean 4
-  and Koka (Perceus) insert their `inc`/`dec` in a pass over an IR with
-  none.
+1. A read through a pointer is `move`.
+2. A read of a `Copy` type is `copy`.
+3. A read whose value moves where it is used, or a called crossing
+   value, is `move`.
+4. Every other read is `borrow`.
 
-A `!Copy` value is the one case decided by type: the checker reports a
-read after its move as a source error (`ref.move.holds`), so the passes
-never see a second read of a moved non-`Copy` place, and the last step
-checks that no non-`Copy` read is a `copy`.
+Generated bodies name each mark through `TirBuilder` (`get`, `field`,
+`payload` and `read_global` take a `ReadMode`). Mode `use` is only the
+state before `mark_reads` runs; the passes refuse it
+(invariant 3). The checker also emits the two source forms that are not
+reads: `&p` and `&mut p` (a `Ref`), and `*r = v` and other writes (a
+`Store`).
+
+The passes never change a `move` or a `borrow`, with one exception.
+Whether a by-value parameter is lent or owned is the passes' choice, as
+with Swift's guaranteed and owned conventions. A `move` of a non-`Copy`
+value whose only uses are lent arguments (`Pass::Lent`) becomes `copy`
+at insertion (`own/insert.rs`); a `move` of a `Copy` value is read as
+`copy` there too. Keeping the `move` would leave a callee that does not
+own its parameter moving out of it (invariant 23). `own/moves.rs` and
+`own/derive.rs` then settle the read.
+
+The checker reports a read after a move of a non-`Copy` place as a
+source error (`ref.move.holds`), so the passes never see a second read
+of a moved place.
 
 ### Late operand reads
 
@@ -618,8 +618,8 @@ the same values. The pass rebuilds a body only when it moves a read.
 Insertion is the naive, correct ownership of crates/hd_wasm/DESIGN.md
 §23.16 plus last-use release, made explicit.
 
-1. **Modes.** Every `use` read becomes `copy`. For a type with no
-   counted leaf, `copy` is free; the later passes weaken the rest.
+1. **Modes.** The checker's marks stay, except the one exception above.
+   For a type with no counted leaf, every mode is free.
 2. **Temporaries.** An owned value used by more than one consumer gets
    a `copy` for each extra consumer (`Read copy [%v]`), so each owned
    value has one consumer. An owned value with no consumer gets a
@@ -653,8 +653,8 @@ use"), visible.
 
 ### Borrow
 
-Borrow turns `copy` reads into `borrow` reads where the value can live
-on the place's count. A read borrows when all of these hold over its
+Borrow turns `copy` reads (a `Copy` type's, or the exception's) into `borrow` reads where the value can live
+on the place's count. The checker's own `borrow` marks stay. A read borrows when all of these hold over its
 **span**, the statements from the read to its value's last use:
 
 1. **Every use lends.** No consumer needs a count of its own (an owned
@@ -679,8 +679,8 @@ its value, and rule 1 ensures nothing keeps the value past the span.
 
 ### Move
 
-Move turns a `copy` read at its place's last use into a `move` and
-deletes the place's `Drop`:
+Move turns a `copy` read (a `Copy` type's, or the exception's) at its place's last use into a `move` and
+deletes the place's `Drop`. The checker's own `move` marks stay:
 
 1. **Locals.** A `copy` read of `[$l]` is `$l`'s last access, its
    `Drop` follows that statement, and its value is consumed. The read

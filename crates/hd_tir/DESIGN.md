@@ -758,7 +758,7 @@ remain:
 After stage 1 of TIR v2 every reference is a `Ref`, every read through
 a reference a `Read`, and every write a `Store`; stage 2 makes every
 plain read of a local or a top-level binding a `Read` too (`[$l]`,
-`[@g]`, mode `use`), and every read of a field: `[%v .k]` of a struct,
+`[@g]`, each naming its mark), and every read of a field: `[%v .k]` of a struct,
 newtype or tuple value (embedded fields included; the base's access
 carries to the field's type), `[*%o .k]` of a compiler-supplied data
 object, and `[%v as .V .k]` of a payload. `Body::read_step` names the
@@ -1074,7 +1074,7 @@ The verifier checks each of these:
     global or pointer root, or a dereference among its projections.
     A value root is never written in place.
 22. **The checker's TIR has no ownership**: every `Read` has a known
-    mode, the checker's mark or `use`, no `Ref` takes a count, and there
+    mode, the checker's mark, no `Ref` takes a count, and there
     is no `Drop`, `FlagSet` or `FlagClear`, no `exit_drops` or `cancel`
     row.
 23. **After the ownership passes, ownership balances**: every owned
@@ -1105,8 +1105,11 @@ The verifier checks each of these:
     any path without a `Store` in between; and no use of a `borrow`
     read's value follows a `move` of or a `Store` into its place. The
     checker checks it with invariant 22 where it verifies its TIR; the
-    driver gives the passes every read as `use` until they keep the
-    marks.
+    ownership passes refuse a read still marked `use`. They keep every
+    mark except one: insertion reads a `move` of a non-`Copy` value whose
+    only uses are lent arguments as `copy`, since the passes choose
+    whether a parameter is lent. The copy verifier (`own::uncopied`)
+    checks the copies that result.
 
 `verify` checks invariants 1 to 6, 8 to 16
 and 20 to 22 (`CHECKED_INVARIANTS`), several in part, and `verify_owned` the

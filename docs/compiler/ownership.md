@@ -136,11 +136,14 @@ when a reason holds:
 | any | by design | a `*dyn`'s data count, a suspension's counted reference |
 | any | conservative | a fact was not computed (a size cap); reported, and its budget may only fall |
 
-Read modes follow: a read is `move` at the place's last access, `borrow`
-when the value only lends and its source does not change while it lives,
-and `copy` only with a `Retain` beside it. This is Perceus's rule on
-owned and borrowed values, with Swift's +0 convention for
-parameters.
+Read modes come from the checker: `copy` for a `Copy` type, `move`
+where the value moves, and `borrow` otherwise
+([tir-v2.md](tir-v2.md#the-checker-marks-every-read)). The passes keep
+them, with one exception. A `move` of a non-`Copy` value whose only uses
+are lent arguments is read as `copy`. The passes then move a `copy` at
+the place's last access, and borrow one that only lends while its source
+does not change. This is Perceus's rule on owned and borrowed values,
+with Swift's +0 convention for parameters.
 
 A place behind a `&T` parameter the body never stores (through its
 fields and elements, with no other dereference) changes through no call
@@ -152,7 +155,8 @@ first (`ref.excl.alias.conflict`), and std's raw writes never reach it
 writes.
 
 **Parameters.** A value parameter is lent in every build, as Swift's
-normal parameters are; the callee retains what it consumes. In release,
+normal parameters are; the callee retains what it consumes. The checker's `move` of an argument
+to a lent parameter is read as `copy`. In release,
 the existing per-SCC summaries mark a parameter owned when the callee
 consumes it on every path, as Lean's borrow inference does in reverse.
 Interprocedural facts stay release-only. The cost: in dev, a callee
@@ -167,7 +171,7 @@ any call does: a default takes no count of an earlier argument.
 
 ### Moves Out Of A Place
 
-A `copy` read of a place behind a `&mut T` parameter (a field, a variant
+A counted `copy` read of a place behind a `&mut T` parameter (a field, a variant
 payload, nested) whose value a use keeps, and that every
 path overwrites whole before anything can see it again, is a `move`: no
 `Retain`, and the overwriting `Store` releases nothing
