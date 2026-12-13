@@ -776,7 +776,6 @@ fn a_steps_key_names_its_run_and_count_and_survives_a_resume() {
 /// recorded result, its body not run again; one stopped while it runs
 /// runs again from its start, with its parameter.
 #[test]
-#[ignore = "#3126: step frame iteration traps before confirmation starts"]
 fn a_step_function_is_replayed_or_run_again_on_a_resume() {
     let dir = work("step-function", STEP_FUNCTION);
     // `charge!`'s rows and `charged`'s, then `confirm!`'s start and its
