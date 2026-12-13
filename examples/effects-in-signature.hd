@@ -39,7 +39,7 @@ pub fn main!() -> void $ Console:
     $.with(Mailer=outbox, Clock=clock):
         count := send_due!(&reminders())
         println("sent $count reminder")
-    for message in outbox.sent:
+    for message in &outbox.sent:
         println(message)
 
 tests:
