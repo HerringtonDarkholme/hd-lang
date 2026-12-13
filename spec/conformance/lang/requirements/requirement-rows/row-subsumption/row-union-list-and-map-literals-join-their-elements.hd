@@ -49,7 +49,7 @@ fn from_map() -> string $ Db + Clock:
     routes := { "orders": orders, "health": health }
     let text = ""
     for name in ["orders", "health"]:
-        route := routes[name]
+        route := routes[&name]
         text = text + name + "=" + route() + ";"
     text
 
