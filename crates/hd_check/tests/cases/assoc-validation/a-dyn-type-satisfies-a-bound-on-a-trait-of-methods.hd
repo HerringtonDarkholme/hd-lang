@@ -1,7 +1,7 @@
 # @dump: diagnostics
 trait Sized:
     type Item
-    fn size(self) -> i32
+    fn size(&self) -> i32
 
 fn measure[S < Sized[Item = i32]](value: S) -> i32:
     value.size()

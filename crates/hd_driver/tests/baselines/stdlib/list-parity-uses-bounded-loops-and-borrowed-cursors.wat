@@ -2,7 +2,7 @@
 == @build: dev
 (module
   (import "fixture" "rt:panic'1" (func $rt:panic'1))
-  (import "fixture" "impl[T] FromListLiteral[T] for List[T].literal_with_capacity[*Any]" (func $"impl[T] FromListLiteral[T] for List[T].literal_with_capacity[*Any]" (param i32) (result i32 i32 i32)))
+  (import "fixture" "impl[T] FromListLiteral[T] for List[T].literal_with_capacity[string]" (func $"impl[T] FromListLiteral[T] for List[T].literal_with_capacity[string]" (param i32) (result i32 i32 i32)))
   (import "fixture" "retain" (func $retain (param i32)))
   (import "fixture" "impl[T] FromListLiteral[T] for List[T].literal_push[string]" (func $"impl[T] FromListLiteral[T] for List[T].literal_push[string]" (param i32 i32 i32)))
   (import "fixture" "impl[T < Clone] Clone for List[T].clone[string]" (func $"impl[T < Clone] Clone for List[T].clone[string]" (param i32) (result i32 i32 i32)))
@@ -52,7 +52,7 @@
     global.set $stack
     block
       i32.const 4
-      call $"impl[T] FromListLiteral[T] for List[T].literal_with_capacity[*Any]"
+      call $"impl[T] FromListLiteral[T] for List[T].literal_with_capacity[string]"
       local.set $t1
       local.set $t2
       local.set $saved
@@ -630,7 +630,7 @@
       local.set $t1
       local.set $t2
       i32.const 1
-      call $"impl[T] FromListLiteral[T] for List[T].literal_with_capacity[*Any]"
+      call $"impl[T] FromListLiteral[T] for List[T].literal_with_capacity[string]"
       local.set $t3
       local.set $t4
       local.set $t5
@@ -906,7 +906,7 @@
     global.set $stack
     block
       i32.const 0
-      call $"impl[T] FromListLiteral[T] for List[T].literal_with_capacity[*Any]"
+      call $"impl[T] FromListLiteral[T] for List[T].literal_with_capacity[string]"
       local.set $t1
       local.set $at
       local.set $size
@@ -1463,7 +1463,7 @@
 == @build: checked
 (module
   (import "fixture" "rt:panic'1" (func $rt:panic'1))
-  (import "fixture" "impl[T] FromListLiteral[T] for List[T].literal_with_capacity[*Any]" (func $"impl[T] FromListLiteral[T] for List[T].literal_with_capacity[*Any]" (param i32) (result i32 i32 i32)))
+  (import "fixture" "impl[T] FromListLiteral[T] for List[T].literal_with_capacity[string]" (func $"impl[T] FromListLiteral[T] for List[T].literal_with_capacity[string]" (param i32) (result i32 i32 i32)))
   (import "fixture" "retain" (func $retain (param i32)))
   (import "fixture" "impl[T] FromListLiteral[T] for List[T].literal_push[string]" (func $"impl[T] FromListLiteral[T] for List[T].literal_push[string]" (param i32 i32 i32)))
   (import "fixture" "impl[T < Clone] Clone for List[T].clone[string]" (func $"impl[T < Clone] Clone for List[T].clone[string]" (param i32) (result i32 i32 i32)))
@@ -1513,7 +1513,7 @@
     global.set $stack
     block
       i32.const 4
-      call $"impl[T] FromListLiteral[T] for List[T].literal_with_capacity[*Any]"
+      call $"impl[T] FromListLiteral[T] for List[T].literal_with_capacity[string]"
       local.set $t1
       local.set $t2
       local.set $saved
@@ -2091,7 +2091,7 @@
       local.set $t1
       local.set $t2
       i32.const 1
-      call $"impl[T] FromListLiteral[T] for List[T].literal_with_capacity[*Any]"
+      call $"impl[T] FromListLiteral[T] for List[T].literal_with_capacity[string]"
       local.set $t3
       local.set $t4
       local.set $t5
@@ -2367,7 +2367,7 @@
     global.set $stack
     block
       i32.const 0
-      call $"impl[T] FromListLiteral[T] for List[T].literal_with_capacity[*Any]"
+      call $"impl[T] FromListLiteral[T] for List[T].literal_with_capacity[string]"
       local.set $t1
       local.set $at
       local.set $size

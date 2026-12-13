@@ -1,0 +1,22 @@
+# @dump: stdout
+# expected: all four reference kinds lend non-Copy payloads; local and
+# counted views of the same cyclic referent detect the same back edge.
+struct Plain:
+    text: string
+    values: List[usize]
+
+struct Ring:
+    name: string
+    values: List[usize]
+    next: *mut Ring?
+
+pub fn main() -> void:
+    let shared: *Plain = box(Plain { text: "shared", values: [1] })
+    let writable: *mut Plain = box(Plain { text: "writable", values: [2] })
+    let mut local = Plain { text: "local", values: [3] }
+    dbg(shared, writable, &local)
+    dbg(&mut local)
+    let first = box(Ring { name: "first", values: [4], next: .None })
+    let second = box(Ring { name: "second", values: [5], next: .Some(first) })
+    first.next = .Some(second)
+    dbg(first, &*first)

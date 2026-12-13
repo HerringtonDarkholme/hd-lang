@@ -11,7 +11,7 @@ use std.ops.Tuple
 use std.num.Integer
 use std.meta.{Structure, UnionType, Walker, Variant, Field}
 use std.rt.{string_from_bytes, string_prefix, char_scalar, TextSink}
-use std.rt.{Ptr, new_string, string_bytes}
+use std.rt.{Ptr, new_string, string_bytes, address_of}
 use std.text.StringBuilder
 use std.float_text_internal.{f32_text, f64_text}
 
@@ -77,8 +77,9 @@ pub struct DebugWriter:
     pretty: bool
     # How many parts the value being written is inside.
     depth: usize
-    # The data values, lists and maps being written, to find a cycle.
-    active: List[*dyn Any]
+    # Original referents stay borrowed/alive during synchronous printing;
+    # only their identity addresses are needed to find a cycle.
+    active: List[usize]
 
 impl DebugWriter:
     # Writes custom text, for a value that no builder fits.
@@ -235,12 +236,13 @@ impl DebugWriter:
     # through a reference. A value that is already being written is part of
     # a cycle: this writes `<cycle>` and returns false
     # (spec/lang/10-modules.md#r-module.dbg.cycle.reference).
-    fn enter(&mut self, value: *dyn Any) -> bool:
+    fn enter[T](&mut self, value: &T) -> bool:
+        identity := address_of(value)
         for seen in &self.active:
-            if *seen is value:
+            if *seen == identity:
                 self.write("<cycle>")
                 return false
-        self.active.push(value)
+        self.active.push(identity)
         true
 
     # Ends writing the value that the last `enter` started.
@@ -271,13 +273,13 @@ impl DebugStruct:
     ## Adds one named field.
     ## See [std-format.debug.builder.struct](../../spec/std/format.md#r-std-format.debug.builder.struct).
     pub fn field[T < Debug](&mut self, name: string, value: T) -> &mut DebugStruct:
-        self.part(name, value, dbg_nested::[T])
+        self.part(name, &value, dbg_nested::[T])
 
     fn part[T](
         &mut self,
         name: string,
-        value: T,
-        show: fn(T, *mut DebugWriter) -> void,
+        value: &T,
+        show: fn(&T, *mut DebugWriter) -> void,
     ) -> &mut DebugStruct:
         if self.shown:
             self.out.struct_item(name, self.count)
@@ -305,9 +307,9 @@ impl DebugTuple:
     ## Adds one positional field.
     ## See [std-format.debug.builder.tuple](../../spec/std/format.md#r-std-format.debug.builder.tuple).
     pub fn field[T < Debug](&mut self, value: T) -> &mut DebugTuple:
-        self.part(value, dbg_nested::[T])
+        self.part(&value, dbg_nested::[T])
 
-    fn part[T](&mut self, value: T, show: fn(T, *mut DebugWriter) -> void) -> &mut DebugTuple:
+    fn part[T](&mut self, value: &T, show: fn(&T, *mut DebugWriter) -> void) -> &mut DebugTuple:
         if self.shown:
             self.out.tuple_item(self.count)
             show(value, self.out)
@@ -320,13 +322,13 @@ impl DebugTuple:
     ## Adds a named argument `name=value` after the positional fields.
     ## See [std-format.debug.builder.named-field](../../spec/std/format.md#r-std-format.debug.builder.named-field).
     pub fn named_field[T < Debug](&mut self, name: string, value: T) -> &mut DebugTuple:
-        self.named_part(name, value, dbg_nested::[T])
+        self.named_part(name, &value, dbg_nested::[T])
 
     fn named_part[T](
         &mut self,
         name: string,
-        value: T,
-        show: fn(T, *mut DebugWriter) -> void,
+        value: &T,
+        show: fn(&T, *mut DebugWriter) -> void,
     ) -> &mut DebugTuple:
         if self.shown:
             self.out.named_item(name, self.count)
@@ -799,7 +801,7 @@ fn dbg_column(columns: &List[usize], at: usize) -> usize:
 # The text of `value`, written by `show`, after `width` columns of its line:
 # compact when the line fits in 80 columns, else pretty
 # (spec/lang/10-modules.md#r-module.dbg.layout).
-fn dbg_layout[T < Copy](width: usize, value: T, show: fn(T, *mut DebugWriter) -> void) -> string:
+fn dbg_layout[T](width: usize, value: &T, show: fn(&T, *mut DebugWriter) -> void) -> string:
     # Boxed because Debug builder values store each writer in pointer fields.
     compact := box(dbg_writer(false))
     show(value, compact)
@@ -813,15 +815,15 @@ fn dbg_layout[T < Copy](width: usize, value: T, show: fn(T, *mut DebugWriter) ->
 
 # The texts of a runtime vararg rest, after `texts`, the elements before it:
 # one per item, each laid out at its column (`debug_texts`).
-fn dbg_rest_texts[T < Copy](
+fn dbg_rest_texts[T](
     texts: List[string],
-    columns: List[usize],
-    items: List[T],
-    show: fn(T, *mut DebugWriter) -> void,
+    columns: &List[usize],
+    items: &List[T],
+    show: fn(&T, *mut DebugWriter) -> void,
 ) -> List[string]:
     let mut out = texts
     for value in items:
-        out.push(dbg_layout(dbg_column(&columns, out.len()), value, show))
+        out.push(dbg_layout(dbg_column(columns, out.len()), value, show))
     out
 
 # Writes one line to the program's standard output through the runtime, not
@@ -846,43 +848,59 @@ fn repl_text[T](value: T, width: usize) -> string:
     debug_texts((value,), [width])[0]
 
 # A part whose type implements `Debug`, inside a generated printer.
-fn dbg_nested[T < Debug](value: T, out: *mut DebugWriter) -> void:
+fn dbg_nested[T < Debug](value: &T, out: *mut DebugWriter) -> void:
     value.debug(out)
 
 # Select an ordinary hd printer. Only this private body's type-directed
 # selection is compiler supplied; it never renders or traverses a value.
 @intrinsic("dbg_printer")
-fn dbg_printer[T]() -> fn(T, *mut DebugWriter) -> void:
+fn dbg_printer[T]() -> fn(&T, *mut DebugWriter) -> void:
     panic("intrinsic")
 
-fn dbg_option_printer[T](value: T?, out: *mut DebugWriter) -> void:
+fn dbg_option_printer[T](value: &Option[T], out: *mut DebugWriter) -> void:
     dbg_option(value, out, dbg_printer::[T]())
 
-fn dbg_result_printer[T, E](value: Result[T, E], out: *mut DebugWriter) -> void:
+fn dbg_result_printer[T, E](value: &Result[T, E], out: *mut DebugWriter) -> void:
     dbg_result(value, out, dbg_printer::[T](), dbg_printer::[E]())
 
-fn dbg_list_printer[T](value: List[T], out: *mut DebugWriter) -> void:
+fn dbg_list_printer[T](value: &List[T], out: *mut DebugWriter) -> void:
     dbg_list(value, out, dbg_printer::[T]())
 
-fn dbg_map_printer[K < Copy & Eq & Hash, V < Copy](value: Map[K, V], out: *mut DebugWriter) -> void:
+fn dbg_map_printer[K < Eq & Hash, V](value: &Map[K, V], out: *mut DebugWriter) -> void:
     dbg_map(value, out, dbg_printer::[K](), dbg_printer::[V]())
 
-fn dbg_ref_printer[T < Copy](value: *T, out: *mut DebugWriter) -> void:
+fn dbg_ref_printer[T](value: &*T, out: *mut DebugWriter) -> void:
+    dbg_ref(&*(*value), out)
+
+fn dbg_mut_ref_printer[T](value: &*mut T, out: *mut DebugWriter) -> void:
+    dbg_ref(&*(*value), out)
+
+fn dbg_local_ref_printer[T](value: &(&T), out: *mut DebugWriter) -> void:
+    dbg_ref(&*(*value), out)
+
+fn dbg_local_mut_ref_printer[T](value: &(&mut T), out: *mut DebugWriter) -> void:
+    dbg_ref(&*(*value), out)
+
+fn dbg_ref[T](value: &T, out: *mut DebugWriter) -> void:
     if out.enter(value):
-        dbg_printer::[T]()(*value, out)
+        dbg_printer::[T]()(value, out)
         out.leave()
 
-fn dbg_never[T](value: T, out: *mut DebugWriter) -> void:
+fn dbg_never[T](value: &T, out: *mut DebugWriter) -> void:
     out.write("never")
 
-fn dbg_handle[T](value: T, out: *mut DebugWriter) -> void:
+fn dbg_handle[T](value: &T, out: *mut DebugWriter) -> void:
     out.write("<handle>")
 
-fn dbg_opaque_printer[T](name: string) -> fn(T, *mut DebugWriter) -> void:
-    fn(value: T, out: *mut DebugWriter) -> void: out.write("<$name>")
+fn dbg_opaque_printer[T](name: string) -> fn(&T, *mut DebugWriter) -> void:
+    fn(value: &T, out: *mut DebugWriter) -> void: out.write("<$name>")
 
 # The built-in composites use selected printers for their parts.
-fn dbg_option[E](value: E?, out: *mut DebugWriter, show: fn(E, *mut DebugWriter) -> void) -> void:
+fn dbg_option[E](
+    value: &Option[E],
+    out: *mut DebugWriter,
+    show: fn(&E, *mut DebugWriter) -> void,
+) -> void:
     match value:
         .Some(inner) =>
             if out.open():
@@ -894,10 +912,10 @@ fn dbg_option[E](value: E?, out: *mut DebugWriter, show: fn(E, *mut DebugWriter)
         .None => out.write("Option.None")
 
 fn dbg_result[A, B](
-    value: Result[A, B],
+    value: &Result[A, B],
     out: *mut DebugWriter,
-    show_ok: fn(A, *mut DebugWriter) -> void,
-    show_err: fn(B, *mut DebugWriter) -> void,
+    show_ok: fn(&A, *mut DebugWriter) -> void,
+    show_err: fn(&B, *mut DebugWriter) -> void,
 ) -> void:
     match value:
         .Ok(inner) =>
@@ -918,9 +936,9 @@ fn dbg_result[A, B](
 # A list is a value, not tracked for cycles (r-module.dbg.cycle.untracked); a
 # cycle passes through a reference, which `dbg_ref_printer` tracks.
 fn dbg_list[E](
-    value: List[E],
+    value: &List[E],
     out: *mut DebugWriter,
-    show: fn(E, *mut DebugWriter) -> void,
+    show: fn(&E, *mut DebugWriter) -> void,
 ) -> void:
     if out.open():
         let count: usize = 0
@@ -931,11 +949,11 @@ fn dbg_list[E](
             count = count + 1
         out.entry_close(count, "[", "]")
 
-fn dbg_map[K < Copy & Eq & Hash, V < Copy](
-    value: Map[K, V],
+fn dbg_map[K < Eq & Hash, V](
+    value: &Map[K, V],
     out: *mut DebugWriter,
-    show_key: fn(K, *mut DebugWriter) -> void,
-    show_value: fn(V, *mut DebugWriter) -> void,
+    show_key: fn(&K, *mut DebugWriter) -> void,
+    show_value: fn(&V, *mut DebugWriter) -> void,
 ) -> void:
     if out.open():
         let count: usize = 0
@@ -950,7 +968,7 @@ fn dbg_map[K < Copy & Eq & Hash, V < Copy](
 
 # The printer `dbg_printer` selects for a type with no `Debug`: it lends the
 # value to the private template's `show`.
-fn dbg_structural[T < DbgStructural](value: T, out: *mut DebugWriter) -> void:
+fn dbg_structural[T < DbgStructural](value: &T, out: *mut DebugWriter) -> void:
     value.show(out)
 
 # This private template is instantiated only by dbg_printer. Unlike Debug's
@@ -985,7 +1003,7 @@ impl[S] Walker[S] for DbgNamed[S]:
         .Ok(())
 
     fn member[F](&mut self, h: Field[S, F], value: &F) -> Result[void, never]:
-        _ := self.fields.part(h.info.name, value, dbg_printer::[&F]())
+        _ := self.fields.part(h.info.name, value, dbg_printer::[F]())
         .Ok(())
 
 struct DbgFields[S]:
@@ -998,7 +1016,7 @@ impl[S] Walker[S] for DbgFields[S]:
         .Ok(())
 
     fn member[F](&mut self, h: Field[S, F], value: &F) -> Result[void, never]:
-        show := dbg_printer::[&F]()
+        show := dbg_printer::[F]()
         if h.info.positional:
             _ := self.tuple.part(value, show)
         else:
@@ -1006,7 +1024,7 @@ impl[S] Walker[S] for DbgFields[S]:
         .Ok(())
 
     fn rest[I](&mut self, h: Field[S, List[I]], items: &List[I]) -> Result[void, never]:
-        show := dbg_printer::[&I]()
+        show := dbg_printer::[I]()
         for item in items:
             _ := self.tuple.part(item, show)
         .Ok(())

@@ -1063,7 +1063,13 @@ jobs:
           HD_CONFORMANCE_CHECKED: ${{ matrix.checked }}
           HD_CONFORMANCE_PHASE: ${{ matrix.phase }}
           HD_CONFORMANCE_DETERMINISM: ${{ matrix.determinism }}
-        run: scripts/ci-tests.sh '^crates/hd_driver/conformance$' --exact specification_conformance_passes_except_known_failures
+        run: |
+          conformance_args=(--exact specification_conformance_passes_except_known_failures)
+          if [ "${{ matrix.mode }}" = "node and wasmtime" ]; then
+            export HD_TEST_TIMINGS=1
+            conformance_args+=(--nocapture)
+          fi
+          scripts/ci-tests.sh '^crates/hd_driver/conformance$' "${conformance_args[@]}"
 
       # The room audit's probes and std's runtime modules under the optimized
       # pipeline, with the checked runtime's asserts in the checked job (the

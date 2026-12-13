@@ -13,7 +13,7 @@
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (import "fixture" "table0" (table $table0 60 funcref))
+  (import "fixture" "table0" (table $table0 54 funcref))
   (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $t3 i32) (local $t2 i32) (local $t1 i32) (local $t0 i32)
     ;; 16 |     let stream: List[u8] = [
     global.get $stack
@@ -384,7 +384,7 @@
             i32.const 19
             i32.const 6137 ;; &"list index out of bounds"
             i32.const 24
-            i32.const 52
+            i32.const 49
             call_indirect $table0 (param i32 i32 i32 i32)
             unreachable
           end
@@ -431,7 +431,7 @@
             i32.const 19
             i32.const 6137 ;; &"list index out of bounds"
             i32.const 24
-            i32.const 52
+            i32.const 49
             call_indirect $table0 (param i32 i32 i32 i32)
             unreachable
           end
@@ -572,7 +572,7 @@
             i32.const 19
             i32.const 6137 ;; &"list index out of bounds"
             i32.const 24
-            i32.const 52
+            i32.const 49
             call_indirect $table0 (param i32 i32 i32 i32)
             unreachable
           end
@@ -619,7 +619,7 @@
             i32.const 19
             i32.const 6137 ;; &"list index out of bounds"
             i32.const 24
-            i32.const 52
+            i32.const 49
             call_indirect $table0 (param i32 i32 i32 i32)
             unreachable
           end

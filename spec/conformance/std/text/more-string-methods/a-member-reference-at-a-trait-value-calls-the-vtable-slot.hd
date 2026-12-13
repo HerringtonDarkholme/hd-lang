@@ -2,8 +2,8 @@
 # Rules: std-text.more.upper; Spec 09 Trait Values As Bounds: trait.dyn.bound.reference, trait.dyn.bound.reference-dispatch.
 # expect-stdout: page 7: ping
 trait Channel < Copy & Display:
-    fn send(self, message: string) -> string
-    fn urgent(self, message: string) -> string:
+    fn send(&self, message: string) -> string
+    fn urgent(&self, message: string) -> string:
         self.send(message.upper())
 
 struct Email:
@@ -14,7 +14,7 @@ impl Display for Email:
         "email:${self.address}"
 
 impl Channel for Email:
-    fn send(self, message: string) -> string:
+    fn send(&self, message: string) -> string:
         "to ${self.address}: ${message}"
 
 struct Pager:
@@ -25,7 +25,7 @@ impl Display for Pager:
         "pager:${self.number}"
 
 impl Channel for Pager:
-    fn send(self, message: string) -> string:
+    fn send(&self, message: string) -> string:
         "page ${self.number}: ${message}"
 
 fn notify[C < Channel](channel: C, message: string) -> string:
@@ -46,10 +46,10 @@ fn broadcast[C < Channel](channels: List[C], message: string) -> List[string]:
 fn targets[C < Channel](channels: List[C]) -> List[string]:
     channels.map(fn(channel: &C) -> string: channel.to_string())
 
-fn sender[C < Channel]() -> fn(C, string) -> string:
+fn sender[C < Channel]() -> fn(&C, string) -> string:
     C::send
 
 pub fn main() -> void $ Console:
     let pager: *dyn Channel = box(Pager { number: 7 })
     let send = sender::[*dyn Channel]()
-    println(send(pager, "ping"))
+    println(send(&pager, "ping"))

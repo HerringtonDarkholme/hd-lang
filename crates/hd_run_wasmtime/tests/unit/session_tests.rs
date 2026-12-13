@@ -377,7 +377,6 @@ fn a_function_sees_a_later_change_to_an_earlier_binding() {
 /// `dbg` prints it, then ` : ` and its type, on standard output
 /// (`cli.repl.value.stream`).
 #[test]
-#[ignore = "#3098: dbg_layout copies a non-Copy List"]
 fn an_expression_input_shows_its_value_and_type() {
     with_session(|session, io| {
         let mut repl = repl(session);
@@ -482,7 +481,6 @@ fn an_input_makes_bang_calls_at_top_level() {
 /// Inputs show values of many types, and the session still resets the
 /// runtime state after a panic inside deferred cleanup (`cli.repl.panic`).
 #[test]
-#[ignore = "#3098: dbg_layout copies a non-Copy List"]
 fn inputs_show_values_and_go_on_after_a_panic_inside_defer() {
     let panics =
         include_str!("programs/repl/inputs_show_values_and_go_on_after_a_panic_inside_defer.hd");

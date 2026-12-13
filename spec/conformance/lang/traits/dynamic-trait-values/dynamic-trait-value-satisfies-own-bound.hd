@@ -3,7 +3,7 @@
 # own trait and on each direct or transitive supertrait of that trait.
 # Spec 09 Traits: trait.dyn.bound.reference.
 trait Named < Display:
-    fn name(self) -> string
+    fn name(&self) -> string
 
 struct User:
     handle: string
@@ -13,7 +13,7 @@ impl Display for User:
         "@" + self.handle
 
 impl Named for User:
-    fn name(self) -> string:
+    fn name(&self) -> string:
         self.handle
 
 fn show[T < Display](value: T) -> string:

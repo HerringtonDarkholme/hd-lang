@@ -1,0 +1,21 @@
+# @dump: stdout counts
+# expected: the owned printer transfers its non-Copy List/Plain once;
+# no payload copy counts, and borrowed repeated arguments keep their owner.
+struct Plain:
+    text: string
+    values: List[usize]
+
+fn owned_text(number: usize) -> string:
+    "counted$number"
+
+# subject
+fn observe_owned(values: List[Plain]) -> void:
+    dbg(values)
+
+pub fn main() -> void $ Console:
+    let xs = [3, 6]
+    dbg(&xs, &xs)
+    println(xs.len())
+    observe_owned([Plain { text: owned_text(17), values: [4, 5] }])
+    let moved = [9, 12]
+    dbg(moved)

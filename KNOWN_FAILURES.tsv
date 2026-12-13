@@ -9,8 +9,6 @@ lang/functions/parameters/call-rest-inference.hd	#3116	node@optimized+checked	ru
 lang/functions/parameters/tuple-vararg-spread-tail.hd	#3116	node@optimized+checked	runtime-exit in optimized checked builds only
 lang/grammar/generic-parameters-and-bounds/generic-parameter-forms.hd	#3115		cannot-infer-type: a map literal argument of a generic Map parameter
 lang/references/reading-through-a-reference/reference-copy-out.hd	#3110		not-writable: a write through a *mut element needs &mut of the list
-lang/traits/dynamic-trait-values/a-by-value-self-method-runs-on-the-concrete-value.hd	#3128	node@checked	runtime-exit: count through &mut dyn Iterator double-frees in checked builds
-lang/traits/dynamic-trait-values/trait-value-satisfies-instantiated-bound.hd	#3116	node@checked	runtime-exit in checked builds only
 lang/traits/runtime-type-identity/runtime-type-names-the-recorded-type.hd	#3111		stdout: runtime_type names List with its module
 lang/traits/runtime-type-identity/typeid-counted-reference-name.hd	#3111		runtime-exit: TypeId names List with its module
 lang/traits/runtime-type-identity/typeid-of-equality.hd	#3111		runtime-exit: TypeId names List with its module
@@ -31,10 +29,6 @@ std/remote/homes/a-lease-ends-ten-minutes-after-the-last-call.hd	#3116	node@chec
 std/remote/homes/each-returned-object-draws-a-full-width-token.hd	#3116	node@checked	runtime-exit in checked builds only
 std/remote/http/a-handler-has-the-request-home-response-signature.hd	#3116	node@checked	runtime-exit in checked builds only
 std/http/streamed-bodies/serve-streams.hd	#3116	node@checked	runtime-exit in checked builds only
-cli/dbg-structural-printer	#3098		#3059 migration: CLI case fails after the switch
-cli/repl-host	#3098		List value display: dbg_layout copies a non-copyable List
-cli/repl-value	#3098		List value display: dbg_layout copies a non-copyable List
-lang/modules/prelude/dbg-without-requirement.hd	#3098		internal-error: dbg_layout copies a List
 lang/expressions/expression-categories/a-compound-element-store-whose-right-side-reads-the-same-list.hd	#3109		conflicting-access: compound element store reads the same list
 std/regex/searching/regex-matches-groups-replacements-and-splits-agree-with-a-reference-engine.hd	#3116	node@checked	runtime-exit in checked builds only
 lang/expressions/postfix-expressions/indexing/map-index-a-literal-key-is-no-string.hd	#3121		no-diagnostic: borrowed numeric literal accepted for a string Map key
