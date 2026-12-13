@@ -5,14 +5,14 @@ struct Z:
     v: i64
 
 impl Zeta for Z:
-    fn z(self) -> i64:
+    fn z(&self) -> i64:
         self.v
 
 struct A:
     v: i64
 
 impl Alpha for A:
-    fn a(self) -> i64:
+    fn a(&self) -> i64:
         self.v
 
 @inline(.Never)

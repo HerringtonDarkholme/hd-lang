@@ -183,7 +183,7 @@ fn a_warm_cache_keeps_fix_its_where_their_code_moved() {
     std::fs::write(dir.join("src/lib.hd"), &moved).expect("write");
     let r = hd(&dir, &dir, &["check", "--format", "json"]);
     assert!(r.out.contains("\"modules_checked\":0"), "{}", r.out);
-    assert!(r.out.contains("\"start\":107,\"end\":107"), "{}", r.out);
+    assert!(r.out.contains("\"start\":108,\"end\":108"), "{}", r.out);
     let r = hd(&dir, &dir, &["check", "--fix"]);
     assert_eq!(r.code, Some(0), "{}", r.err);
     assert_eq!(lib(&dir), moved.replace("g: Greet", "g: &dyn Greet"));

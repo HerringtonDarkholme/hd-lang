@@ -2918,7 +2918,7 @@ fn bounded_traits_of_one_method(n: usize) -> String {
     for i in 0..n {
         let _ = write!(
             out,
-            "trait T{i}:\n    fn get(self) -> i32\n    fn make() -> Self\ntrait S{i} < T{i}:\n    fn other(self) -> i32\nstruct P{i}:\n    a: i32\nimpl T{i} for P{i}:\n    fn get(self) -> i32: self.a\n    fn make() -> Self: P{i} {{ a: +1 }}\nimpl S{i} for P{i}:\n    fn other(self) -> i32: self.a\nfn h{i}[T < S{i}](x: T) -> i32: x.get()\nfn k{i}[T < T{i}]() -> T: T::make()\nfn d{i}(v: &dyn S{i}) -> i32: v.get()\n"
+            "trait T{i}:\n    fn get(&self) -> i32\n    fn make() -> Self\ntrait S{i} < T{i}:\n    fn other(self) -> i32\nstruct P{i}:\n    a: i32\nimpl T{i} for P{i}:\n    fn get(&self) -> i32: self.a\n    fn make() -> Self: P{i} {{ a: +1 }}\nimpl S{i} for P{i}:\n    fn other(self) -> i32: self.a\nfn h{i}[T < S{i}](x: T) -> i32: x.get()\nfn k{i}[T < T{i}]() -> T: T::make()\nfn d{i}(v: &dyn S{i}) -> i32: v.get()\n"
         );
     }
     out
