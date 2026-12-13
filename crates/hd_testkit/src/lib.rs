@@ -20,6 +20,7 @@ use hd_driver::Executor;
 use hd_sched::SerialOrder;
 
 pub mod cdylib;
+pub mod cli;
 pub mod known_failures;
 #[cfg(target_os = "macos")]
 pub mod pipe_race;

@@ -29,6 +29,8 @@ anything says so with a `Breaking: none (<reason>)` trailer.
 
 ## Unreleased
 
+- CLI conformance `expect.txt` `run:` lines now use POSIX shell word splitting. Use quotes or backslash escapes to keep spaces in one argument and preserve literal quote/backslash characters. (#3080)
+
 - Parsed CLI result observers now borrow `&self`; returned positional and option lists remain independent clones. (#3076, #3105)
 
 - Map and Set operations accept non-Copy keys. Map lookups take `&K` and `get` returns a value reference; borrowed map/set iteration lends keys. Use `.copied()` for a copied lookup result and `map[&key]` for indexed reads. (#3071)

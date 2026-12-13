@@ -1,0 +1,25 @@
+# An omitted assertion reason prints no empty reason text. Exact text, frames,
+# status and the JSON test-result line move here from the Rust integration test.
+run: hd test
+exit: 1
+stdout: PANIC src/lib.hd:4: equal without reason
+stdout:     panic: assertion-failed: actual 1, expected 2
+stdout:     <std>/testing.hd:LINE std.testing.check_equal
+stdout:     src/lib.hd:5 test "equal without reason"
+stdout:     repro: hd test src/lib.hd --filter "equal without reason"
+stdout: PANIC src/lib.hd:7: condition without reason
+stdout:     panic: assertion-failed
+stdout:     <std>/testing.hd:LINE std.testing.assert
+stdout:     src/lib.hd:8 test "condition without reason"
+stdout:     repro: hd test src/lib.hd --filter "condition without reason"
+stdout: PANIC src/lib.hd:10: equal with reason
+stdout:     panic: assertion-failed: three is not four: actual 3, expected 4
+stdout:     <std>/testing.hd:LINE std.testing.check_equal
+stdout:     src/lib.hd:11 test "equal with reason"
+stdout:     repro: hd test src/lib.hd --filter "equal with reason"
+stdout: test result: FAILED. 0 passed; 3 failed; 0 ignored
+
+run: hd test --filter 'equal with reason' --format json
+exit: 1
+stdout: {"kind":"test","name":"equal with reason","outcome":"failed","message":"panic: assertion-failed: three is not four: actual 3, expected 4"}
+stdout: {"kind":"summary","errors":0,"warnings":0,"passed":0,"failed":1,"ignored":0,"status":1}
