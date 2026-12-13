@@ -5,7 +5,7 @@
   (import "fixture" "impl[T] List[T].with_capacity[std.collections.span.Span[i32, &()]]" (func $"impl[T] List[T].with_capacity[std.collections.span.Span[i32, &()]]" (param i32) (result i32 i32 i32)))
   (import "fixture" "impl[T] List[T].reserve[std.collections.span.Span[i32, &()]]" (func $"impl[T] List[T].reserve[std.collections.span.Span[i32, &()]]" (param i32 i32)))
   (import "fixture" "impl[T] List[T].reserve_for[std.collections.span.Span[i32, &()]]" (func $"impl[T] List[T].reserve_for[std.collections.span.Span[i32, &()]]" (param i32 i32)))
-  (import "fixture" "room" (func $room (param i32 i32) (result i32)))
+  (import "fixture" "room" (func $room (param i32 i32 i32) (result i32)))
   (import "fixture" "main#5" (func $main#5 (param i32 i32 i32) (result i32)))
   (import "fixture" "impl[T] List[T].reserve_for[*std.meta.VariantRecord[(string, i32)]]" (func $"impl[T] List[T].reserve_for[*std.meta.VariantRecord[(string, i32)]]" (param i32 i32)))
   (import "fixture" "rt:panic'2" (func $rt:panic'2))
@@ -241,6 +241,7 @@
     local.tee $t2
     local.tee $t3
     i32.const 4
+    i32.const 4
     call $room
     local.set $t4
     local.get $t1
@@ -397,6 +398,7 @@
     i32.load $heap offset=8
     local.tee $t2
     local.tee $t3
+    i32.const 4
     i32.const 4
     call $room
     local.set $t4
@@ -858,6 +860,7 @@
     local.tee $t2
     local.tee $t3
     i32.const 4
+    i32.const 4
     call $room
     local.set $t4
     block
@@ -1013,6 +1016,7 @@
     local.tee $t2
     local.tee $t4
     i32.const 8
+    i32.const 4
     call $room
     local.set $t5
     block
@@ -1214,6 +1218,7 @@
     i32.sub
     local.tee $t4
     i32.const 4
+    i32.const 4
     call $room
     local.set $t5
     block
@@ -1361,6 +1366,7 @@
     local.tee $t2
     local.tee $t3
     i32.const 12
+    i32.const 4
     call $room
     local.set $t4
     local.get $t1
@@ -1553,7 +1559,7 @@
   (import "fixture" "impl[T] List[T].with_capacity[std.collections.span.Span[i32, &()]]" (func $"impl[T] List[T].with_capacity[std.collections.span.Span[i32, &()]]" (param i32) (result i32 i32 i32)))
   (import "fixture" "impl[T] List[T].reserve[std.collections.span.Span[i32, &()]]" (func $"impl[T] List[T].reserve[std.collections.span.Span[i32, &()]]" (param i32 i32)))
   (import "fixture" "impl[T] List[T].reserve_for[std.collections.span.Span[i32, &()]]" (func $"impl[T] List[T].reserve_for[std.collections.span.Span[i32, &()]]" (param i32 i32)))
-  (import "fixture" "room" (func $room (param i32 i32) (result i32)))
+  (import "fixture" "room" (func $room (param i32 i32 i32) (result i32)))
   (import "fixture" "main#5" (func $main#5 (param i32 i32 i32) (result i32)))
   (import "fixture" "impl[T] List[T].reserve_for[*std.meta.VariantRecord[(string, i32)]]" (func $"impl[T] List[T].reserve_for[*std.meta.VariantRecord[(string, i32)]]" (param i32 i32)))
   (import "fixture" "rt:panic'2" (func $rt:panic'2))
@@ -1789,6 +1795,7 @@
     i32.load $heap offset=8
     local.tee $t2
     i32.const 4
+    i32.const 4
     call $room
     local.set $t3
     local.get $t1
@@ -1947,6 +1954,7 @@
     local.get $t1
     i32.load $heap offset=8
     local.tee $t2
+    i32.const 4
     i32.const 4
     call $room
     local.set $t3
@@ -2410,6 +2418,7 @@
     i32.load $heap offset=8
     local.tee $t2
     i32.const 4
+    i32.const 4
     call $room
     local.set $t3
     local.get $t1
@@ -2568,6 +2577,7 @@
     local.tee $t2
     local.tee $t4
     i32.const 8
+    i32.const 4
     call $room
     local.set $t5
     block
@@ -2769,6 +2779,7 @@
     i32.sub
     local.tee $t4
     i32.const 4
+    i32.const 4
     call $room
     local.set $t5
     block
@@ -2915,6 +2926,7 @@
     i32.load $heap offset=20
     local.tee $t2
     i32.const 12
+    i32.const 4
     call $room
     local.set $t3
     local.get $t1

@@ -9,7 +9,7 @@
   (import "fixture" "impl Sha256.update" (func $"impl Sha256.update" (param i32 i32) (result i32)))
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "release_value[List[u8]]" (func $"release_value[List[u8]]" (param i32)))
-  (import "fixture" "room" (func $room (param i32 i32) (result i32)))
+  (import "fixture" "room" (func $room (param i32 i32 i32) (result i32)))
   (import "fixture" "impl[T] List[T].reserve_for[u8]" (func $"impl[T] List[T].reserve_for[u8]" (param i32 i32)))
   (import "fixture" "impl BlockState for Sha256State.compress" (func $"impl BlockState for Sha256State.compress" (param i32 i32 i32 i32 i32 i32 i32 i32 i32 i32) (result i32 i32 i32 i32 i32 i32 i32 i32)))
   (import "fixture" "rt:release_spilled" (func $rt:release_spilled (param i32 i32 i32)))
@@ -313,6 +313,7 @@
     local.set $t8
     local.set $t9
     i32.const 0
+    i32.const 1
     i32.const 1
     call $room
     local.set $t10

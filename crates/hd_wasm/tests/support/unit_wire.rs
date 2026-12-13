@@ -431,6 +431,7 @@ impl Sample for LSeq {
         Self {
             held: s(seed),
             size: s(seed + 1),
+            align: s(seed + 6),
             leaves: s(seed + 2),
             ty: Some(LTy::Str),
             span: s(seed + 4),

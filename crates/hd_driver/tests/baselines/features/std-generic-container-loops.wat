@@ -2,7 +2,7 @@
 (module
   (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "impl[T < Tuple] Ord for T by Structure.cmp[(i64, usize)]" (func $"impl[T < Tuple] Ord for T by Structure.cmp[(i64, usize)]" (param i32 i32) (result i32)))
-  (import "fixture" "impl[T] List[T].with_capacity[i64]" (func $"impl[T] List[T].with_capacity[i64]" (param i32) (result i32 i32 i32)))
+  (import "fixture" "impl[T] List[T].with_capacity[string]" (func $"impl[T] List[T].with_capacity[string]" (param i32) (result i32 i32 i32)))
   (import "fixture" "impl[T < Clone] Clone for List[T].clone[string]" (func $"impl[T < Clone] Clone for List[T].clone[string]" (param i32) (result i32 i32 i32)))
   (import "fixture" "impl[T, I < Unsigned] Index[I] for List[T].index[i64, usize]" (func $"impl[T, I < Unsigned] Index[I] for List[T].index[i64, usize]" (param i32 i32) (result i32)))
   (import "fixture" "release_value[Queue[string]]" (func $"release_value[Queue[string]]" (param i32)))
@@ -12,10 +12,12 @@
   (import "fixture" "string_order" (func $string_order (param i32 i32 i32 i32) (result i32)))
   (import "fixture" "retain" (func $retain (param i32)))
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
+  (import "fixture" "impl[T] List[T].with_capacity[i64]" (func $"impl[T] List[T].with_capacity[i64]" (param i32) (result i32 i32 i32)))
   (import "fixture" "impl[T < Clone] Clone for List[T].clone[i64]" (func $"impl[T < Clone] Clone for List[T].clone[i64]" (param i32) (result i32 i32 i32)))
   (import "fixture" "release_value[List[(i64, usize)]]" (func $"release_value[List[(i64, usize)]]" (param i32)))
   (import "fixture" "release_value[Queue[(i64, usize)]]" (func $"release_value[Queue[(i64, usize)]]" (param i32)))
-  (import "fixture" "impl[T] List[T].with_capacity[(string, *std.meta.Inspectable)]" (func $"impl[T] List[T].with_capacity[(string, *std.meta.Inspectable)]" (param i32) (result i32 i32 i32)))
+  (import "fixture" "impl[T] List[T].reserve_for[i64]" (func $"impl[T] List[T].reserve_for[i64]" (param i32 i32)))
+  (import "fixture" "impl[T] List[T].with_capacity[(i64, usize)]" (func $"impl[T] List[T].with_capacity[(i64, usize)]" (param i32) (result i32 i32 i32)))
   (import "fixture" "impl[T < Clone] Clone for List[T].clone[(i64, usize)]" (func $"impl[T < Clone] Clone for List[T].clone[(i64, usize)]" (param i32) (result i32 i32 i32)))
   (import "fixture" "impl[T, I < Unsigned] Index[I] for List[T].index[(i64, usize), usize]" (func $"impl[T, I < Unsigned] Index[I] for List[T].index[(i64, usize), usize]" (param i32 i32) (result i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
@@ -501,7 +503,7 @@
     local.tee $t0
     global.set $stack
     i32.const 0
-    call $"impl[T] List[T].with_capacity[i64]"
+    call $"impl[T] List[T].with_capacity[string]"
     local.set $t1
     local.set $t2
     local.set $t3
@@ -1158,7 +1160,7 @@
       local.get $t0
       i32.const 1
       i32.add
-      call $"impl[T] List[T].reserve_for[string]"
+      call $"impl[T] List[T].reserve_for[i64]"
     end
     local.get $self
     i32.load $heap
@@ -1191,7 +1193,7 @@
     local.tee $t0
     global.set $stack
     i32.const 0
-    call $"impl[T] List[T].with_capacity[(string, *std.meta.Inspectable)]"
+    call $"impl[T] List[T].with_capacity[(i64, usize)]"
     local.set $t1
     local.set $t2
     local.set $t3

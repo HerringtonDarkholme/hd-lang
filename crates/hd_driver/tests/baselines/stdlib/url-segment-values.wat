@@ -32,7 +32,7 @@
   (import "fixture" "release_value[std.url.Url]" (func $"release_value[std.url.Url]" (param i32)))
   (import "fixture" "impl[T < Display] List[T].join[string]" (func $"impl[T < Display] List[T].join[string]" (param i32 i32 i32) (result i32 i32)))
   (import "fixture" "release_value[List[string]]" (func $"release_value[List[string]]" (param i32)))
-  (import "fixture" "impl[T] FromListLiteral[T] for List[T].literal_with_capacity[u64]" (func $"impl[T] FromListLiteral[T] for List[T].literal_with_capacity[u64]" (param i32) (result i32 i32 i32)))
+  (import "fixture" "impl[T] FromListLiteral[T] for List[T].literal_with_capacity[string]" (func $"impl[T] FromListLiteral[T] for List[T].literal_with_capacity[string]" (param i32) (result i32 i32 i32)))
   (import "fixture" "impl string.starts_with" (func $"impl string.starts_with" (param i32 i32 i32) (result i32)))
   (import "fixture" "impl string.len" (func $"impl string.len" (param i32) (result i32)))
   (import "fixture" "rt:panic'3" (func $rt:panic'3))
@@ -40,7 +40,7 @@
   (import "fixture" "rt:panic'4" (func $rt:panic'4))
   (import "fixture" "impl string.split" (func $"impl string.split" (param i32 i32 i32 i32) (result i32 i32 i32 i32 i32 i64 i32 i32 i32 i32 i32)))
   (import "fixture" "impl Iterator[string] for Split.next" (func $"impl Iterator[string] for Split.next" (param i32) (result i32 i32)))
-  (import "fixture" "impl[T] List[T].reserve_for[u64]" (func $"impl[T] List[T].reserve_for[u64]" (param i32 i32)))
+  (import "fixture" "impl[T] List[T].reserve_for[string]" (func $"impl[T] List[T].reserve_for[string]" (param i32 i32)))
   (import "fixture" "impl[T] Buffer[T].at[string]" (func $"impl[T] Buffer[T].at[string]" (param i32 i32) (result i32)))
   (import "fixture" "release_value[std.text.Split]" (func $"release_value[std.text.Split]" (param i32 i32 i32 i32 i32 i64 i32 i32 i32 i32 i32)))
   (import "fixture" "impl[T, I < Unsigned] Index[I] for List[T].index[u8, usize]" (func $"impl[T, I < Unsigned] Index[I] for List[T].index[u8, usize]" (param i32 i32) (result i32)))
@@ -1754,7 +1754,7 @@
       local.get $t2
       if
         i32.const 0
-        call $"impl[T] FromListLiteral[T] for List[T].literal_with_capacity[u64]"
+        call $"impl[T] FromListLiteral[T] for List[T].literal_with_capacity[string]"
         local.set $t1
         local.set $t2
         local.set $t4
@@ -1950,7 +1950,7 @@
       i32.const 0
       local.set $t3
       i32.const 0
-      call $"impl[T] FromListLiteral[T] for List[T].literal_with_capacity[u64]"
+      call $"impl[T] FromListLiteral[T] for List[T].literal_with_capacity[string]"
       local.set $t1
       local.set $t5
       local.set $t6
@@ -2159,7 +2159,7 @@
                     local.set $t8
                     local.get $t5
                     local.get $t8
-                    call $"impl[T] List[T].reserve_for[u64]"
+                    call $"impl[T] List[T].reserve_for[string]"
                   end
                   local.get $t5
                   local.set $t8
@@ -2971,7 +2971,7 @@
   (import "fixture" "bytes_match" (func $bytes_match (param i32 i32 i32 i32 i32) (result i32)))
   (import "fixture" "split_searcher" (func $split_searcher (param i32 i32) (result i32 i32 i32 i64 i32 i32 i32)))
   (import "fixture" "impl Iterator[string] for Split.next" (func $"impl Iterator[string] for Split.next" (param i32) (result i32 i32)))
-  (import "fixture" "impl[T] List[T].reserve_for[u64]" (func $"impl[T] List[T].reserve_for[u64]" (param i32 i32)))
+  (import "fixture" "impl[T] List[T].reserve_for[string]" (func $"impl[T] List[T].reserve_for[string]" (param i32 i32)))
   (import "fixture" "release_value[std.text.Split]" (func $"release_value[std.text.Split]" (param i32 i32 i32 i32 i32 i64 i32 i32 i32 i32 i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
@@ -5005,7 +5005,7 @@
                 i32.const 64
                 i32.add
                 local.get $t6
-                call $"impl[T] List[T].reserve_for[u64]"
+                call $"impl[T] List[T].reserve_for[string]"
                 local.get $t0
                 i32.load $heap offset=64
                 local.get $t0

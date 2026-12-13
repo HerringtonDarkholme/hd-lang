@@ -2,7 +2,7 @@
 == @build: release
 (module
   (import "fixture" "rt:panic" (func $rt:panic))
-  (import "fixture" "room" (func $room (param i32 i32) (result i32)))
+  (import "fixture" "room" (func $room (param i32 i32 i32) (result i32)))
   (import "fixture" "impl[T] Iterator[T] for ListIntoIter[T].next[char]" (func $"impl[T] Iterator[T] for ListIntoIter[T].next[char]" (param i32) (result i32)))
   (import "fixture" "impl List[u8].grow_bytes" (func $"impl List[u8].grow_bytes" (param i32 i32)))
   (import "fixture" "write_char_sized" (func $write_char_sized (param i32 i32)))
@@ -72,6 +72,7 @@
       i32.const 1
       i32.store $heap offset=44
       i32.const 0
+      i32.const 1
       i32.const 1
       call $room
       local.set $t1
@@ -340,7 +341,7 @@
 == @build: release checked
 (module
   (import "fixture" "rt:panic" (func $rt:panic))
-  (import "fixture" "room" (func $room (param i32 i32) (result i32)))
+  (import "fixture" "room" (func $room (param i32 i32 i32) (result i32)))
   (import "fixture" "impl[T] Iterator[T] for ListIntoIter[T].next[char]" (func $"impl[T] Iterator[T] for ListIntoIter[T].next[char]" (param i32) (result i32)))
   (import "fixture" "impl List[u8].grow_bytes" (func $"impl List[u8].grow_bytes" (param i32 i32)))
   (import "fixture" "write_char_sized" (func $write_char_sized (param i32 i32)))
@@ -410,6 +411,7 @@
       i32.const 1
       i32.store $heap offset=44
       i32.const 0
+      i32.const 1
       i32.const 1
       call $room
       local.set $t1
