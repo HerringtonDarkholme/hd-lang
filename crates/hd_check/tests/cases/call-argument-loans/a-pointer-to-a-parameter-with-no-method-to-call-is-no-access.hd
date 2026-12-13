@@ -1,0 +1,54 @@
+# @dump: diagnostics
+# A pointer argument reads or writes its pointee beside a `&mut` of the
+# object's field (`ref.excl.args.pointer`), unless its parameter's type
+# is a type parameter whose bounds, supertraits included, declare no
+# method (`ref.excl.args.pointer.opaque`): no bound, a marker trait or a
+# lifetime. A bound with a method, its own or a supertrait's, and a
+# `*mut` parameter keep the error.
+struct Shelf:
+    count: usize
+
+struct Node:
+    children: List[*mut Node]
+    shelf: Shelf
+
+trait Marker
+
+trait Shown:
+    fn shown(&self) -> string
+
+trait Quiet < Shown
+
+impl Marker for *mut Node
+impl Shown for *mut Node:
+    fn shown(&self) -> string:
+        "${self.shelf.count}"
+impl Quiet for *mut Node
+
+impl Shelf:
+    fn marked[T < Marker & Copy & 'static](&mut self, x: T) -> void:
+        self.count += 1
+
+    fn shown[T < Shown](&mut self, x: T) -> void:
+        self.count += x.shown().len()
+
+    fn quiet[T < Quiet](&mut self, x: T) -> void:
+        self.count += x.shown().len()
+
+    fn pointer(&mut self, x: *mut Node) -> void:
+        self.count += x.children.len()
+
+fn unbounded(root: *mut Node) -> void:
+    root.children.push(root)
+
+fn marker(root: *mut Node) -> void:
+    root.shelf.marked(root)
+
+fn method_bound(root: *mut Node) -> void:
+    root.shelf.shown(root)
+
+fn supertrait_method(root: *mut Node) -> void:
+    root.shelf.quiet(root)
+
+fn pointer_parameter(root: *mut Node) -> void:
+    root.shelf.pointer(root)

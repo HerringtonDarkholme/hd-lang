@@ -10009,3 +10009,6 @@ lang/references/pointer-loans/same-root/pointer-loan-same-root-dependent-call.hd
 lang/references/pointer-loans/same-root/pointer-loan-same-root-dependent-method.hd	type	reject:conflicting-access	lang/13-values-and-references.md#r-ref.dep.call.pointer
 lang/references/pointer-loans/same-root/pointer-loan-same-root-observer-notify.hd	type	reject:conflicting-access	lang/13-values-and-references.md#r-ref.excl.place
 lang/references/pointer-loans/same-root/pointer-loan-same-root-dependent-outlives-root.hd	type	reject:local-reference-outlives-local	lang/13-values-and-references.md#r-ref.dep.call.pointer
+lang/references/pointer-loans/opaque-parameters/a-pointer-stored-into-its-own-objects-list-is-no-access.hd	runtime	accept	lang/13-values-and-references.md#r-ref.excl.args.pointer.opaque
+lang/references/pointer-loans/opaque-parameters/a-pointer-passed-to-a-method-bound-parameter-reads-its-pointee.hd	type	reject:conflicting-access	lang/13-values-and-references.md#r-ref.excl.args.pointer.opaque
+lang/references/pointer-loans/opaque-parameters/a-pointer-passed-to-a-parameter-whose-supertrait-has-a-method-reads-its-pointee.hd	type	reject:conflicting-access	lang/13-values-and-references.md#r-ref.excl.args.pointer.opaque

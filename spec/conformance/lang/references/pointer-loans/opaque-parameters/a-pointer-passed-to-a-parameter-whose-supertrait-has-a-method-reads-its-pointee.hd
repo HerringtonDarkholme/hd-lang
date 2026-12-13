@@ -1,0 +1,24 @@
+# test: a bound whose supertrait declares a method lets the callee read the pointer's pointee, so the pointer may not sit beside a `&mut` of the object's field
+struct Shelf:
+    count: usize
+
+struct Holder:
+    shelf: Shelf
+
+trait Shown:
+    fn shown(&self) -> string
+
+trait Quiet < Shown
+
+impl Shown for *mut Holder:
+    fn shown(&self) -> string:
+        "${self.shelf.count}"
+
+impl Quiet for *mut Holder
+
+impl Shelf:
+    fn keep[T < Quiet](&mut self, x: T) -> void:
+        self.count += x.shown().len()
+
+fn store(h: *mut Holder) -> void:
+    h.shelf.keep(h) # diagnostic: conflicting-access
