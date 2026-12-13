@@ -77,6 +77,11 @@ struct Tables {
     refs: Vec<u32>,
     /// Per base: its roots' paths and bits.
     parts: Vec<Vec<(Vec<u32>, u32)>>,
+    /// Per instruction: its place's access in `accesses`, or `NONE` when
+    /// its place's base has no roots.
+    access: Vec<u32>,
+    /// Each access: its base, path, and whether it reaches no memory.
+    accesses: Vec<(u32, Vec<u32>, bool)>,
     /// The base of the place root the instruction the walk is in uses,
     /// whose use is the place's path, not all of the value.
     skip: u32,
@@ -111,15 +116,29 @@ impl Tables {
         }
     }
 
-    /// The base and path of the place instruction `x` accesses, if its
-    /// base has roots.
-    fn place(&self, b: &Body, x: usize) -> Option<(u32, Vec<u32>)> {
-        if b.tags[x].operands().0 != Op::Place {
-            return None;
+    /// The base, path and directness of the place instruction `x`
+    /// accesses, if its base has roots.
+    fn place(&self, x: usize) -> Option<&(u32, Vec<u32>, bool)> {
+        self.accesses.get(self.access[x] as usize)
+    }
+
+    /// Each place instruction's access ([`Tables::place`]), once the roots
+    /// are known.
+    fn index_accesses(&mut self, b: &Body) {
+        for x in 0..b.len() {
+            if b.tags[x].operands().0 != Op::Place {
+                continue;
+            }
+            let Some((root, path)) = root_path(b, b.data[x][0]) else {
+                continue;
+            };
+            let base = self.base(root);
+            if base != NONE {
+                self.access[x] = u32_of(self.accesses.len());
+                let direct = b.view(b.data[x][0]).derefs(b) == 0;
+                self.accesses.push((base, path, direct));
+            }
         }
-        let (root, path) = root_path(b, b.data[x][0])?;
-        let base = self.base(root);
-        (base != NONE).then_some((base, path))
     }
 }
 
@@ -151,22 +170,21 @@ impl Backward for Tables {
         }
         // A store into all of a local's path makes the path anew.
         if b.tags[i] == Tag::Store
-            && let Some((base, path)) = self.place(b, i)
-            && (base as usize) < b.local_ty.len()
+            && let Some((base, path, direct)) = self.place(i)
+            && (*base as usize) < b.local_ty.len()
         {
-            let whole = b.view(b.data[i][0]).derefs(b) == 0;
-            self.touch(s, live, base, &path, whole);
+            self.touch(s, live, *base, path, *direct);
         }
     }
 
     fn ran(&mut self, b: &Body, x: u32, _: &mut BitArena, _: usize) {
-        self.skip = match self.place(b, x as usize) {
-            Some((base, _)) if base as usize >= b.local_ty.len() => base,
+        self.skip = match self.place(x as usize) {
+            Some(&(base, _, _)) if base as usize >= b.local_ty.len() => base,
             _ => NONE,
         };
     }
 
-    fn uses(&mut self, b: &Body, v: u32, s: &mut BitArena, live: usize) {
+    fn uses(&mut self, _: &Body, v: u32, s: &mut BitArena, live: usize) {
         let v = v as usize;
         // A use of a value read in place of a candidate's place.
         if self.lends[v] != NONE {
@@ -185,9 +203,9 @@ impl Backward for Tables {
         // A use of a reference into a local's path.
         let r = self.refs[v];
         if r != NONE
-            && let Some((base, path)) = self.place(b, r as usize)
+            && let Some((base, path, _)) = self.place(r as usize)
         {
-            self.touch(s, live, base, &path, false);
+            self.touch(s, live, *base, path, false);
         }
     }
 
@@ -195,10 +213,10 @@ impl Backward for Tables {
         self.skip = NONE;
         let i = x as usize;
         // A local's store is a write (`stmt`); any other access reads.
-        if let Some((base, path)) = self.place(b, i)
-            && !(b.tags[i] == Tag::Store && (base as usize) < b.local_ty.len())
+        if let Some((base, path, _)) = self.place(i)
+            && !(b.tags[i] == Tag::Store && (*base as usize) < b.local_ty.len())
         {
-            self.touch(s, live, base, &path, false);
+            self.touch(s, live, *base, path, false);
         }
     }
 }
@@ -234,6 +252,8 @@ pub(crate) fn run(b: &mut Body, cx: &dyn OwnCx, flow: &mut Flow) {
         lends: vec![NONE; n],
         refs,
         parts: vec![Vec::new(); locals],
+        access: vec![NONE; n],
+        accesses: Vec::new(),
         skip: NONE,
         moves: Vec::new(),
     };
@@ -311,6 +331,7 @@ pub(crate) fn run(b: &mut Body, cx: &dyn OwnCx, flow: &mut Flow) {
             }
         }
     }
+    t.index_accesses(b);
     flow.arena.words = t.root.len().div_ceil(64);
     backward(b, flow, &mut t);
     for x in t.moves {
@@ -324,8 +345,8 @@ pub(crate) fn run(b: &mut Body, cx: &dyn OwnCx, flow: &mut Flow) {
 /// it, a read of it, or a `borrow` through it; any other use of one must
 /// end its loan, inspect it (a scrutinee), read through it, or be an
 /// argument of a call whose plain result holds no reference. Every other
-/// addressed local is barred. O(instructions + operands) per pass; the
-/// passes repeat only while an alias's user stands before its definition.
+/// addressed local is barred. O(instructions + operands); the alias pass
+/// repeats only while an alias's user stands before its definition.
 fn contained_refs(b: &Body, cx: &dyn OwnCx, barred: &mut [bool]) -> Vec<u32> {
     let n = b.len();
     let mut refs = vec![NONE; n];
@@ -334,39 +355,43 @@ fn contained_refs(b: &Body, cx: &dyn OwnCx, barred: &mut [bool]) -> Vec<u32> {
             *r = u32_of(i);
         }
     }
+    if !refs.iter().any(|&r| r != NONE) {
+        return refs;
+    }
     // The aliases: a coercion of a reference, a read of all of it, or a
-    // borrow through it.
-    let alias_of = |b: &Body, u: usize, refs: &[u32]| -> u32 {
-        match b.tags[u] {
-            Tag::Coerce => Ref(b.data[u][0])
-                .as_inst()
-                .map_or(NONE, |v| refs[v.0 as usize]),
-            Tag::Read => match b.decode_place(b.data[u][0]) {
-                Some(p) => match p.root {
-                    PlaceRoot::Value(r)
-                        if p.proj.is_empty() || b.data[u][1] == ReadMode::Borrow as u32 =>
-                    {
-                        r.as_inst().map_or(NONE, |v| refs[v.0 as usize])
-                    }
-                    _ => NONE,
-                },
-                None => NONE,
-            },
-            _ => NONE,
-        }
-    };
-    let mut changed = true;
-    while changed {
-        changed = false;
+    // borrow through it. Values come before their users but for a block's
+    // tail, so a pass repeats only when an alias's user came first.
+    let mut again = true;
+    while again {
+        // A user before its operand, and a new alias, call for one more pass.
+        let (mut ahead, mut found) = (false, false);
         for u in 0..n {
-            if refs[u] == NONE {
-                let r = alias_of(b, u, &refs);
-                if r != NONE {
-                    refs[u] = r;
-                    changed = true;
+            let v = match b.tags[u] {
+                _ if refs[u] != NONE => continue,
+                Tag::Coerce => Ref(b.data[u][0]).as_inst().map(|v| v.0),
+                Tag::Read => match b.view(b.data[u][0]) {
+                    view if b.data[u][1] == ReadMode::Borrow as u32
+                        || view.steps(b).next().is_none() =>
+                    {
+                        match view.root {
+                            crate::ir::Root::Value(v) => Some(v),
+                            _ => None,
+                        }
+                    }
+                    _ => None,
+                },
+                _ => None,
+            };
+            if let Some(v) = v {
+                if refs[v as usize] == NONE {
+                    ahead |= v as usize > u;
+                } else {
+                    refs[u] = refs[v as usize];
+                    found = true;
                 }
             }
         }
+        again = ahead && found;
     }
     let plain = |ty| cx.copies(ty) == Tri::Yes && !cx.tracked(ty);
     let mut ops = Vec::new();

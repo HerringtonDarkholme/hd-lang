@@ -1204,6 +1204,16 @@ fn retained_ty(b: &Body, i: usize) -> Option<Ty> {
 /// `borrow` whose value nothing uses: no read of a value, but the mark
 /// that keeps a place alive to a cleanup suite (`crate::inline`).
 fn copy_borrows(b: &mut Body, cx: &dyn OwnCx) {
+    let copied: Vec<usize> = (0..b.len())
+        .filter(|&i| {
+            b.tags[i] == Tag::Read
+                && b.data[i][1] == ReadMode::Borrow as u32
+                && cx.copies(b.ty[i]) == Tri::Yes
+        })
+        .collect();
+    if copied.is_empty() {
+        return;
+    }
     let mut used = vec![false; b.len()];
     let mut ops = Vec::new();
     for i in 0..b.len() {
@@ -1212,12 +1222,8 @@ fn copy_borrows(b: &mut Body, cx: &dyn OwnCx) {
             used[op.value as usize] = true;
         }
     }
-    for i in 0..b.len() {
-        if b.tags[i] == Tag::Read
-            && b.data[i][1] == ReadMode::Borrow as u32
-            && used[i]
-            && cx.copies(b.ty[i]) == Tri::Yes
-        {
+    for i in copied {
+        if used[i] {
             b.data[i][1] = ReadMode::Use as u32;
         }
     }
@@ -1256,7 +1262,14 @@ fn lend_places(b: &mut Body) {
     let mut held: hd_base::HashMap<u32, Place> = hd_base::HashMap::default();
     for i in 0..b.len() {
         let tag = b.tags[i];
-        if tag.operands().0 != crate::ir::Op::Place {
+        let borrow = tag == Tag::Read && b.data[i][1] == ReadMode::Borrow as u32;
+        if tag.operands().0 != crate::ir::Op::Place
+            || (lent.is_empty() && !borrow)
+            || (b.data[i][0] & crate::ir::place::BARE_LOCAL != 0
+                && !borrow
+                && tag != Tag::Store
+                && !held.contains_key(&(b.data[i][0] & !crate::ir::place::BARE_LOCAL)))
+        {
             continue;
         }
         let Some(mut p) = b.decode_place(b.data[i][0]) else {
@@ -1288,7 +1301,7 @@ fn lend_places(b: &mut Body) {
             PlaceRoot::Value(r) => r.as_inst().is_some(),
             _ => false,
         };
-        if tag == Tag::Read && b.data[i][1] == ReadMode::Borrow as u32 && rooted {
+        if borrow && rooted {
             lent.insert(u32_of(i), p);
         } else if tag == Tag::Store
             && let (PlaceRoot::Local(l), true) = (p.root, p.proj.is_empty())
