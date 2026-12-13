@@ -10,33 +10,8 @@
     local.get $t0
     return_call $"impl Clone for Token.clone"
   )
-  (func $"impl[T, 'a] Iterator[&'a T] for ListIter[T, 'a].next[Token]" (param $t0 i32) (result i32) (local $t1 i32)
-    ;; (no span)
-    local.get $t0
-    i32.load $heap offset=4
-    local.tee $t1
-    local.get $t0
-    i32.load $heap offset=8
-    i32.ge_u
-    if
-      i32.const 0
-      return
-    end
-    local.get $t0
-    local.get $t1
-    i32.const 1
-    i32.add
-    i32.store $heap offset=4
-    local.get $t0
-    i32.load $heap
-    i32.load $heap
-    local.get $t1
-    i32.const 16
-    i32.mul
-    i32.add
-  )
-  (func $copied_first (param $source i32) (result i32 i32) (local $t1 i32) (local $t0 i32) (local $t3 i32) (local $t2 i32)
-    ;; 20 |     let mut cursor = source.iter().copied()
+  (func $cloned_last (param $source i32) (result i32 i32 i32 i32 i32) (local $t1 i32) (local $t0 i32) (local $t5 i32) (local $t4 i32) (local $t3 i32) (local $t2 i32)
+    ;; 33 |     let mut cursor = source.iter().cloned().rev()
     global.get $stack
     global.get $stack_limit
     i32.sub
@@ -66,7 +41,192 @@
     local.get $t0
     local.get $t1
     i32.store $heap offset=16
-    ;; 21 |     cursor.next()
+    ;; 34 |     cursor.next()
+    local.get $t0
+    i32.const 8
+    i32.add
+    call $"impl[T, 'a] DoubleEndedIterator[(&'a T)] for ListIter[T, 'a].next_back[Token]"
+    local.set $source
+    block
+      block
+        block
+          local.get $source
+          i32.eqz
+          br_if 1
+          br 0
+          unreachable
+        end
+        i32.const 1
+        local.get $source
+        call $"impl[U < Clone, 'a] CloneItem[U] for &'a U.cloned_item[Token]"
+        local.set $t2
+        local.set $t3
+        local.set $t4
+        local.set $t5
+        local.set $source
+        br 1
+      end
+      i32.const 0
+      local.set $source
+    end
+    local.get $source
+    local.get $t5
+    local.get $t4
+    local.get $t3
+    local.get $t2
+    ;; 33 |     let mut cursor = source.iter().cloned().rev()
+    local.get $t0
+    i32.const 24
+    i32.add
+    global.set $stack
+  )
+  (func $copied_last (param $source i32) (result i32 i32) (local $t1 i32) (local $t0 i32) (local $t3 i32) (local $t2 i32)
+    ;; 29 |     let mut cursor = source.iter().copied().rev()
+    global.get $stack
+    global.get $stack_limit
+    i32.sub
+    i32.const 24
+    i32.lt_u
+    if
+      call $rt:panic
+      unreachable
+    end
+    global.get $stack
+    i32.const 24
+    i32.sub
+    local.tee $t0
+    global.set $stack
+    local.get $source
+    i32.load $heap offset=8
+    local.set $t1
+    local.get $t0
+    i64.const 0
+    i64.store $heap
+    local.get $t0
+    local.get $source
+    i32.store $heap offset=8
+    local.get $t0
+    i32.const 0
+    i32.store $heap offset=12
+    local.get $t0
+    local.get $t1
+    i32.store $heap offset=16
+    ;; 30 |     cursor.next()
+    local.get $t0
+    i32.const 8
+    i32.add
+    call $"impl[T, 'a] DoubleEndedIterator[(&'a T)] for ListIter[T, 'a].next_back[i32]"
+    local.set $source
+    block
+      block
+        block
+          local.get $source
+          i32.eqz
+          br_if 1
+          br 0
+          unreachable
+        end
+        i32.const 1
+        local.get $source
+        i32.load $heap
+        local.set $t2
+        local.set $t3
+        br 1
+      end
+    end
+    local.get $t3
+    local.get $t2
+    ;; 29 |     let mut cursor = source.iter().copied().rev()
+    local.get $t0
+    i32.const 24
+    i32.add
+    global.set $stack
+  )
+  (func $"impl[T, 'a] Iterator[&'a T] for ListIter[T, 'a].next[Token]" (param $t0 i32) (result i32) (local $t1 i32)
+    ;; (no span)
+    local.get $t0
+    i32.load $heap offset=4
+    local.tee $t1
+    local.get $t0
+    i32.load $heap offset=8
+    i32.ge_u
+    if
+      i32.const 0
+      return
+    end
+    local.get $t0
+    local.get $t1
+    i32.const 1
+    i32.add
+    i32.store $heap offset=4
+    local.get $t0
+    i32.load $heap
+    i32.load $heap
+    local.get $t1
+    i32.const 16
+    i32.mul
+    i32.add
+  )
+  (func $"impl[T, 'a] DoubleEndedIterator[(&'a T)] for ListIter[T, 'a].next_back[i32]" (param $t0 i32) (result i32) (local $t1 i32)
+    ;; (no span)
+    local.get $t0
+    i32.load $heap offset=4
+    local.get $t0
+    i32.load $heap offset=8
+    local.tee $t1
+    i32.ge_u
+    if
+      i32.const 0
+      return
+    end
+    local.get $t0
+    local.get $t1
+    i32.const 1
+    i32.sub
+    i32.store $heap offset=8
+    local.get $t0
+    i32.load $heap
+    local.get $t0
+    i32.load $heap offset=8
+    local.set $t0
+    i32.load $heap
+    local.get $t0
+    i32.const 4
+    i32.mul
+    i32.add
+  )
+  (func $copied_first (param $source i32) (result i32 i32) (local $t1 i32) (local $t0 i32) (local $t3 i32) (local $t2 i32)
+    ;; 21 |     let mut cursor = source.iter().copied()
+    global.get $stack
+    global.get $stack_limit
+    i32.sub
+    i32.const 24
+    i32.lt_u
+    if
+      call $rt:panic
+      unreachable
+    end
+    global.get $stack
+    i32.const 24
+    i32.sub
+    local.tee $t0
+    global.set $stack
+    local.get $source
+    i32.load $heap offset=8
+    local.set $t1
+    local.get $t0
+    i64.const 0
+    i64.store $heap
+    local.get $t0
+    local.get $source
+    i32.store $heap offset=8
+    local.get $t0
+    i32.const 0
+    i32.store $heap offset=12
+    local.get $t0
+    local.get $t1
+    i32.store $heap offset=16
+    ;; 22 |     cursor.next()
     local.get $t0
     i32.const 8
     i32.add
@@ -91,7 +251,7 @@
     end
     local.get $t3
     local.get $t2
-    ;; 20 |     let mut cursor = source.iter().copied()
+    ;; 21 |     let mut cursor = source.iter().copied()
     local.get $t0
     i32.const 24
     i32.add
@@ -123,7 +283,7 @@
     i32.add
   )
   (func $cloned_first (param $source i32) (result i32 i32 i32 i32 i32) (local $t1 i32) (local $t0 i32) (local $t5 i32) (local $t4 i32) (local $t3 i32) (local $t2 i32)
-    ;; 24 |     let mut cursor = source.iter().cloned()
+    ;; 25 |     let mut cursor = source.iter().cloned()
     global.get $stack
     global.get $stack_limit
     i32.sub
@@ -153,7 +313,7 @@
     local.get $t0
     local.get $t1
     i32.store $heap offset=16
-    ;; 25 |     cursor.next()
+    ;; 26 |     cursor.next()
     local.get $t0
     i32.const 8
     i32.add
@@ -186,14 +346,14 @@
     local.get $t4
     local.get $t3
     local.get $t2
-    ;; 24 |     let mut cursor = source.iter().cloned()
+    ;; 25 |     let mut cursor = source.iter().cloned()
     local.get $t0
     i32.const 24
     i32.add
     global.set $stack
   )
   (func $"impl Clone for Token.clone" (param $self i32) (result i32 i32 i32 i32)
-    ;; 17 |         Token { value: self.value + 1, owner: self.owner.clone() }
+    ;; 18 |         Token { value: self.value + 1, owner: self.owner.clone() }
     local.get $self
     i32.load $heap
     i32.const 1
@@ -202,5 +362,33 @@
     i32.const 4
     i32.add
     call $"impl[T < Clone] Clone for List[T].clone[i32]"
+  )
+  (func $"impl[T, 'a] DoubleEndedIterator[(&'a T)] for ListIter[T, 'a].next_back[Token]" (param $t0 i32) (result i32) (local $t1 i32)
+    ;; (no span)
+    local.get $t0
+    i32.load $heap offset=4
+    local.get $t0
+    i32.load $heap offset=8
+    local.tee $t1
+    i32.ge_u
+    if
+      i32.const 0
+      return
+    end
+    local.get $t0
+    local.get $t1
+    i32.const 1
+    i32.sub
+    i32.store $heap offset=8
+    local.get $t0
+    i32.load $heap
+    local.get $t0
+    i32.load $heap offset=8
+    local.set $t0
+    i32.load $heap
+    local.get $t0
+    i32.const 16
+    i32.mul
+    i32.add
   )
 )
