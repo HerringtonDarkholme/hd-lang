@@ -42,7 +42,7 @@ See [std-host.signal.decl](spec/std/host.md#r-std-host.signal.decl).
 
 ```hd
 pub trait Signals:
-    fn wait!(self, kind: Signal) -> void
+    fn wait!(&self, kind: Signal) -> void
 ```
 
 The host capability to await the next notification of one kind.
@@ -173,13 +173,13 @@ See [std-host.map-env.new](spec/std/host.md#r-std-host.map-env.new).
 
 ```hd
 pub trait Sys:
-    fn os(self) -> Result[string, HostError]
-    fn arch(self) -> Result[string, HostError]
-    fn hostname(self) -> Result[string, HostError]
-    fn cpu_count(self) -> Result[u32, HostError]
-    fn current_dir(self) -> Result[Path, HostError]
-    fn current_exe(self) -> Result[Path, HostError]
-    fn absolute(self, path: Path) -> Result[Path, HostError]
+    fn os(&self) -> Result[string, HostError]
+    fn arch(&self) -> Result[string, HostError]
+    fn hostname(&self) -> Result[string, HostError]
+    fn cpu_count(&self) -> Result[u32, HostError]
+    fn current_dir(&self) -> Result[Path, HostError]
+    fn current_exe(&self) -> Result[Path, HostError]
+    fn absolute(&self, path: Path) -> Result[Path, HostError]
 ```
 
 The host capability to read system facts and instance locations.

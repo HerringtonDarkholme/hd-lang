@@ -134,7 +134,7 @@ outside the closure, so its row stays empty:
 
 ```text
 trait Logger:
-    fn level(self) -> i32
+    fn level(&self) -> i32
 
 fn above_level(values: List[i32]) -> List[i32] $ Logger:
     let logger: *dyn Logger = $.use(Logger)

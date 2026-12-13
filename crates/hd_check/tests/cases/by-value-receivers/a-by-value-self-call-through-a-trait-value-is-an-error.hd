@@ -1,0 +1,41 @@
+# @dump: diagnostics
+# A `self` or `mut self` method takes the object by value, which cannot
+# move out of a trait value: through `&dyn`, `*mut dyn` and `$.use` each
+# call is one `move-out-of-place` error (`trait.dyn.ref.by-value-self`).
+# A `&self` method through each of them, and a `self` method on the
+# concrete value or through a generic bound, check clean (#3127).
+trait Names:
+    fn list(self) -> List[string]
+    fn first(&self) -> string
+    fn bump(mut self) -> i32
+
+struct Fixed:
+    names: List[string]
+
+impl Names for Fixed:
+    fn list(self) -> List[string]:
+        self.names
+
+    fn first(&self) -> string:
+        self.names[0]
+
+    fn bump(mut self) -> i32:
+        1
+
+fn shared(names: &dyn Names) -> string:
+    _ := names.list()
+    names.first()
+
+fn counted(names: *mut dyn Names) -> i32:
+    _ := names.first()
+    names.bump()
+
+fn provided() -> string $ Names:
+    _ := $.use(Names).list()
+    $.use(Names).first()
+
+fn concrete(names: Fixed) -> usize:
+    names.list().len()
+
+fn bounded[N < Names](names: N) -> usize:
+    names.list().len()

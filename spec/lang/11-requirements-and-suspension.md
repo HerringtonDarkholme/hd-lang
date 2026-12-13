@@ -29,7 +29,7 @@ mechanisms:
 
 ```hd
 trait Store:
-    fn get(self) -> string
+    fn get(&self) -> string
 
 fn read() -> string $ Store:
     $.use(Store).get()
@@ -47,7 +47,7 @@ These are the only terms used below for the concrete and generic forms.
 
 ```hd
 trait Logger:
-    fn log(self, text: string) -> void
+    fn log(&self, text: string) -> void
 
 fn work() -> void $ Logger:
     $.use(Logger).log("done")
@@ -90,7 +90,7 @@ requirement clause:
 
 ```hd
 trait Store:
-    fn get(self) -> string
+    fn get(&self) -> string
 
 fn read() -> string $ Store:
     $.use(Store).get()
@@ -114,7 +114,7 @@ fn run(read: fn() -> string $ Store) -> string $ Store:
 
 ```text
 trait Logger:
-    fn write(self, message: string) -> void
+    fn write(&self, message: string) -> void
 
 fn log(message: string) -> void $ Logger:
     logger := $.use(Logger)
@@ -589,14 +589,14 @@ See also: [Transparent Aliases And Newtypes](04-type-system.md#transparent-alias
 use std.meta.Inspectable
 
 trait Storage < Inspectable:
-    fn get(self, key: string) -> string?
+    fn get(&self, key: string) -> string?
 
 fn load() -> void $ Storage:  # error: inspectable-requirement
     pass
 
 trait Factory:
     fn create() -> Self
-    fn name(self) -> string
+    fn name(&self) -> string
 
 fn build() -> string $ Factory:  # valid: create is only unavailable on the provider
     $.use(Factory).name()
@@ -614,7 +614,7 @@ A requirement key may bind the trait's associated types, as a bound does:
 ```text
 trait Store:
     type Item
-    fn load(self, id: string) -> Self::Item
+    fn load(&self, id: string) -> Self::Item
 
 struct User:
     name: string
@@ -647,7 +647,7 @@ fn wrong(id: string) -> User $ Store[Item = Post]:
 ```text
 trait Store:
     type Item
-    fn load(self, id: string) -> Self::Item
+    fn load(&self, id: string) -> Self::Item
 
 fn count(id: string) -> i32 $ Store:  # error: invalid-dyn-type
     0
@@ -696,7 +696,7 @@ trait Clock
 
 ```hd
 trait Store:
-    fn get(self) -> string
+    fn get(&self) -> string
 
 fn keep() -> *dyn Store $ Store:
     $.use(Store)   # counted: the result type expects *dyn Store
@@ -709,7 +709,7 @@ fn keep() -> *dyn Store $ Store:
 
 ```hd
 trait Store:
-    fn get(self) -> string
+    fn get(&self) -> string
 
 fn read() -> string $ Store:
     $.use(Store).get()   # $ is the context namespace, not a value
@@ -739,13 +739,13 @@ fn demo!() -> Result[User?, DbError] $ Cache:
 
 ```text
 trait Tag:
-    fn name(self) -> string
+    fn name(&self) -> string
 
 struct Named:
     label: string
 
 impl Tag for Named:
-    fn name(self) -> string: self.label
+    fn name(&self) -> string: self.label
 
 fn read_tag() -> string $ Tag:
     $.use(Tag).name()
@@ -779,13 +779,13 @@ the callee's `$.with` supplies it:
 
 ```text
 trait Clock:
-    fn now(self) -> i32
+    fn now(&self) -> i32
 
 struct Fixed:
     hour: i32
 
 impl Clock for Fixed:
-    fn now(self) -> i32: self.hour
+    fn now(&self) -> i32: self.hour
 
 fn at_noon[$R](callback: fn() -> i32 $ R + Clock) -> i32 $ R:
     $.with(Clock=Fixed { hour: 12 }):
@@ -896,7 +896,7 @@ $.with(Database=db, Logger=logger, prod_context()...):
 
 ```text
 trait Tag:
-    fn name(self) -> string
+    fn name(&self) -> string
 
 fn run(ctx: $.Context[$ Tag]) -> void:
     $.with(...ctx):  # error: syntax-error
@@ -919,13 +919,13 @@ gives the productions `context_use`, `context_create`, `context_type`,
 
 ```hd
 trait Logger:
-    fn log(self, text: string) -> void
+    fn log(&self, text: string) -> void
 
 struct Quiet:
     silent: bool
 
 impl Logger for Quiet:
-    fn log(self, text: string) -> void: pass
+    fn log(&self, text: string) -> void: pass
 
 fn demo() -> void:
     $.with(Logger=Quiet { silent: true }):
@@ -934,20 +934,20 @@ fn demo() -> void:
 
 ## Mutable Providers
 
-A requirement trait with a `mut self` or `&mut self` method is always
+A requirement trait with a `&mut self` method is always
 provided with mutable access, so a provider written in hd can change its own
 state:
 
 ```text
 trait Counter:
-    fn count(self) -> i32
+    fn count(&self) -> i32
     fn bump(&mut self) -> void
 
 struct MemoryCounter:
     value: i32
 
 impl Counter for MemoryCounter:
-    fn count(self) -> i32:
+    fn count(&self) -> i32:
         self.value
 
     fn bump(&mut self) -> void:
@@ -964,7 +964,7 @@ fn demo() -> i32:
         tick()   # 2
 ```
 
-1. r[req.mut.trait-changing] A **mutable requirement trait** is a trait that declares or inherits at least one `mut self` or `&mut self` method.
+1. r[req.mut.trait-changing] A **mutable requirement trait** is a trait that declares or inherits at least one `&mut self` or `*mut self` method.
 2. r[req.mut.trait-access] A provider's access follows from its trait alone: writable for a mutable requirement trait, not writable for any other trait.
 3. r[req.mut.no-spelling] Requirement syntax never writes `mut`: a row key `mut K`, `$.use(mut K)`, and a binding `mut K=expression` are errors. Error: `syntax-error`.
 
@@ -980,12 +980,11 @@ fn tick() -> void $ mut Counter:  # error: syntax-error
 > provider shared by its whole call tree, so its trait already says whether
 > the provider can change.
 
-> **Note.** Adding a `mut self` or `&mut self` method, even one with a
-> default, to a published requirement trait that had none is a breaking
-> change. `$.use` then yields a writable provider, and installing a `*T`
-> reference becomes `mutable-upgrade`. Adding a first `&self` or
-> `&mut self` method changes the type of `$.use` too
-> ([`req.ref.use.reference-values`](#r-req.ref.use.reference-values)).
+> **Note.** Adding a `&mut self` method, even one with a default, to a
+> published requirement trait that had none is a breaking change. `$.use`
+> then yields a writable provider, installing a `*T` reference becomes
+> `mutable-upgrade`, and a value provider needs a box
+> ([`req.ref.install-value`](#r-req.ref.install-value)).
 
 > **Note.** Two tasks in one provider scope, such as the children of
 > `std.task.join!`, share one mutable provider. Each sees the other's changes
@@ -1019,7 +1018,7 @@ fn demo(counter: *MemoryCounter) -> void:
 
 ```text
 trait Counter:
-    fn count(self) -> i32
+    fn count(&self) -> i32
     fn bump(&mut self) -> void
 
 fn tick() -> void $ Counter:
@@ -1065,7 +1064,7 @@ See also: [Wasm Boundary](10-modules.md#wasm-boundary).
 
 ```hd
 trait Store:
-    fn get(self) -> string
+    fn get(&self) -> string
 
 fn fetch!() -> string $ Store:
     $.use(Store).get()   # a stored suspension keeps the Store access
@@ -1103,11 +1102,11 @@ fn demo() -> i32:
     tally.n  # 2: the provider changed the object `tally` refers to
 ```
 
-### Keys Of Reference Receiver Traits
+### Keys Of Mutable Requirement Traits
 
 1. r[req.ref.key.reference-values] Every requirement provider is a [trait value reference](09-traits.md#trait-value-references).
 2. r[req.ref.use.reference-values] `$.use(K)` yields `&mut dyn K` for a mutable requirement trait, and `&dyn K` otherwise.
-3. r[req.ref.install-counted] The expression of a binding `K=expression` for such a key converts to that type as any value does, by [Trait Value References](09-traits.md#trait-value-references). So `*S` and `*mut S` share the object they refer to.
+3. r[req.ref.install-counted] The expression of a binding `K=expression` for the key of a mutable requirement trait converts to that type as any value does, by [Trait Value References](09-traits.md#trait-value-references). So `*S` and `*mut S` share the object they refer to.
 4. r[req.ref.install-value] A value of `S` in such a binding is an error. Error: `type-mismatch`.
 5. r[req.ref.install-value.fix] The fix-it writes `box(...)` around the value at its declaration: around the initializer of the local binding the expression names, or else around the expression itself.
 6. r[req.ref.same-place] Every `$.use(K)` that reaches one provider refers to the place that provider refers to. So `is` between two of them is true, and so is `is` with a reference converted from the one installed.
@@ -1129,25 +1128,26 @@ fn shared(tally: *Tally) -> void:
         pass
 ```
 
-> **Why.** Every provider is a counted reference. Reference-receiver traits
-> require a box, so their writes reach an object the caller still holds.
+> **Why.** Every provider is a counted reference. A trait whose members
+> write their receiver requires a box, so the writes reach an object the
+> caller still holds.
 
 ### References To Other Providers
 
-1. r[req.ref.share.counted-values] A provider for a trait without reference receivers accepts `*S` or `*mut S`, sharing its object, or a value of `S`, copied into a new object.
+1. r[req.ref.share.counted-values] A provider for any other trait accepts `*S` or `*mut S`, sharing its object, or a value of `S`, moved into a new object.
 2. r[req.ref.share.impl] A reference to a type that does not implement `K` explicitly is an error. Error: `type-mismatch`.
 3. r[req.ref.share.write-ref-receiver] A method declared `&mut self` or `*mut self`, called on that provider through `$.use(K)`, changes that place.
-4. r[req.ref.share.mut-self-copy] A method declared `mut self`, called on that provider through `$.use(K)`, changes its own copy, so that place is unchanged.
+4. r[req.ref.share.by-value-self] A method declared `self` or `mut self`, called through `$.use(K)`, is an error, by [`trait.dyn.ref.by-value-self`](09-traits.md#r-trait.dyn.ref.by-value-self). Error: `move-out-of-place`.
 
 ```hd
 trait Inventory:
-    fn stock(self, sku: string) -> i32
+    fn stock(&self, sku: string) -> i32
 
 struct Shelf:
     apples: i32
 
 impl Inventory for Shelf:
-    fn stock(self, sku: string) -> i32:
+    fn stock(&self, sku: string) -> i32:
         self.apples
 
 fn count() -> i32 $ Inventory:
@@ -1159,8 +1159,9 @@ fn demo() -> i32:
         count()  # 10
 ```
 
-> **Why.** A counted reference shares its object; a value provider is copied
-> into a new object. Both yield the same reference type from `$.use`.
+> **Why.** A counted reference shares its object; a value provider moves
+> into a new object. Both yield the same reference type from `$.use`. No
+> member writes that object, so the caller loses nothing it could read.
 
 See also: [Mutable Providers](#mutable-providers).
 
@@ -1553,7 +1554,7 @@ let pending: Suspend[Result[User?, DbError]] = $.with(Database=mock_db):
 
 ```text
 trait Tag:
-    fn name(self) -> string
+    fn name(&self) -> string
 
 fn tagged!() -> string $ Tag:
     $.use(Tag).name()
@@ -1976,14 +1977,14 @@ fn provide_logger[$R](callback: fn(string) -> void $ R + Logger) -> void $ R:
 
 ```text
 trait Logger:
-    fn write(self, message: string) -> void
+    fn write(&self, message: string) -> void
 
 trait Clock
 
 struct SilentLogger: pass
 
 impl Logger for SilentLogger:
-    fn write(self, message: string) -> void: pass
+    fn write(&self, message: string) -> void: pass
 
 fn provide_logger[$R](callback: fn() -> void $ R + Logger) -> void $ R:
     $.with(Logger=SilentLogger {}):

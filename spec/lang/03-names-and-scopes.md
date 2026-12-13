@@ -573,9 +573,9 @@ fn describe(name: string) -> string:
         Plain
         Loud
     trait Named:
-        fn name(self) -> string
+        fn name(&self) -> string
     impl Named for Entry:
-        fn name(self) -> string: self.label
+        fn name(&self) -> string: self.label
     impl Entry:
         fn shout(self) -> string: self.label + "!"
 
@@ -921,20 +921,20 @@ fn demo(c: Counter) -> i32:
 
 ```text
 trait Describe:
-    fn describe(self) -> string
+    fn describe(&self) -> string
 
 struct Base:
     name: string
 
 impl Base:
-    pub fn describe(self) -> string:
+    pub fn describe(&self) -> string:
         "base " + self.name
 
 struct Page:
     Base
 
 impl Describe for Page:
-    fn describe(self) -> string:
+    fn describe(&self) -> string:
         "page " + self.Base.name
 
 fn invalid(page: Page) -> string:

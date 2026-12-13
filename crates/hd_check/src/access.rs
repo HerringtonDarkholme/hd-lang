@@ -222,7 +222,10 @@ impl Ck<'_, '_> {
     }
 }
 
-/// Whether any receiver in the trait graph needs write permission.
+/// Whether any receiver in the trait graph needs write permission: a
+/// `&mut self` or `*mut self` member (`req.mut.trait-changing`). A
+/// `mut self` member takes its own copy, which no trait value reference
+/// can give (`trait.dyn.ref.by-value-self`), so it needs none.
 pub(crate) fn trait_is_mutable(cx: &crate::BodyCx<'_>, tr: hd_base::DefId) -> bool {
     cx.global.trait_mutability(tr, || {
         crate::body::walk_supertraits(
@@ -235,14 +238,13 @@ pub(crate) fn trait_is_mutable(cx: &crate::BodyCx<'_>, tr: hd_base::DefId) -> bo
                     .iter()
                     .any(|(_, m)| {
                         cx.lookup.item(*m).and_then(|i| i.sig()).is_some_and(|sig| {
-                            sig.mut_self
-                                || sig.params.first().is_some_and(|(s, st)| {
-                                    cx.names.text(*s) == "self"
-                                        && matches!(
-                                            cx.names.pool.get(*st),
-                                            TyData::Ref { mutable: true, .. }
-                                        )
-                                })
+                            sig.params.first().is_some_and(|(s, st)| {
+                                cx.names.text(*s) == "self"
+                                    && matches!(
+                                        cx.names.pool.get(*st),
+                                        TyData::Ref { mutable: true, .. }
+                                    )
+                            })
                         })
                     })
                     .then_some(())

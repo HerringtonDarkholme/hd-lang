@@ -931,8 +931,8 @@ impl Cli for Duration:
 ## The host capability to read the process's arguments.
 ## See [std-cli.args.decl](../../spec/std/cli.md#r-std-cli.args.decl).
 pub trait Args:
-    fn program(self) -> string
-    fn list(self) -> List[string]
+    fn program(&self) -> string
+    fn list(&self) -> List[string]
 
 ## The process's arguments after the program name.
 ## See [std-cli.args.helper](../../spec/std/cli.md#r-std-cli.args.helper).
@@ -955,8 +955,8 @@ impl ScriptedArgs:
         ScriptedArgs { program: program, values: values }
 
 impl Args for ScriptedArgs:
-    fn program(self) -> string:
+    fn program(&self) -> string:
         self.program
 
-    fn list(self) -> List[string]:
-        self.values
+    fn list(&self) -> List[string]:
+        self.values.clone()

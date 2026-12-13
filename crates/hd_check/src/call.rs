@@ -6827,15 +6827,6 @@ impl Ck<'_, '_> {
                 if let Some(&(s, _)) = sig.params.first()
                     && self.cx.names.text(s) == "self"
                 {
-                    if let Some((false, at)) = via_dyn
-                        && self.changes_receiver(sig)
-                    {
-                        for e in &args.positional {
-                            self.expr(*e, Some(Ty::POISON))?;
-                        }
-                        self.dyn_ref_mut_receiver(name, at, n);
-                        return Ok((Ref(NONE), Ty::POISON));
-                    }
                     if choice.0 == ChoiceKind::TraitValue
                         && self.names_self_beyond_receiver(method, trait_, sig)
                     {
@@ -6848,6 +6839,31 @@ impl Ck<'_, '_> {
                             "`{name}` names `Self` outside its receiver, which is unavailable on a trait value"
                         );
                         self.err(Code::DynMemberUnavailable, n, &msg);
+                        return Ok((Ref(NONE), Ty::POISON));
+                    }
+                    // A `self` or `mut self` method takes the object by
+                    // value, which cannot move out of a trait value: its
+                    // type is unknown here, so neither a move nor a copy
+                    // is sound (`trait.dyn.ref.by-value-self`).
+                    if choice.0 == ChoiceKind::TraitValue
+                        && self.ref_receiver_kind(method).is_none()
+                    {
+                        for e in &args.positional {
+                            self.expr(*e, Some(Ty::POISON))?;
+                        }
+                        let msg = format!(
+                            "`{name}` takes its receiver by value, which cannot move out of a trait value; declare it `&self`, or call it on the concrete value"
+                        );
+                        self.err(Code::MoveOutOfPlace, n, &msg);
+                        return Ok((Ref(NONE), Ty::POISON));
+                    }
+                    if let Some((false, at)) = via_dyn
+                        && self.changes_receiver(sig)
+                    {
+                        for e in &args.positional {
+                            self.expr(*e, Some(Ty::POISON))?;
+                        }
+                        self.dyn_ref_mut_receiver(name, at, n);
                         return Ok((Ref(NONE), Ty::POISON));
                     }
                 } else if choice.0 == ChoiceKind::TraitValue {

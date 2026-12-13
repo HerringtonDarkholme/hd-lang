@@ -302,8 +302,9 @@ impl Ck<'_, '_> {
     /// The provider of the key `key`, whose trait is `def`, from the value
     /// `r` of type `t` (`req.with.type-or-ref`, "Reference Providers" in spec 11).
     /// Every provider keeps a trait value reference (`RefAsProvider`). A
-    /// value provider for a trait without reference receivers is copied
-    /// into a new object; an existing reference shares its place.
+    /// value provider for a trait that is not mutable moves into a new
+    /// object, which no member writes (`req.ref.share.counted-values`);
+    /// an existing reference shares its place.
     pub(crate) fn install_provider(
         &mut self,
         r: Ref,
@@ -313,7 +314,7 @@ impl Ck<'_, '_> {
     ) -> Ref {
         let pool = self.pool();
         let mutable = self.trait_is_mutable(def);
-        if self.ref_of(t).is_none() && !self.has_ref_receiver_member(def) {
+        if self.ref_of(t).is_none() && !mutable {
             let inner = self.resolved(self.infer.resolve(pool, t));
             self.require_dyn_impl(inner, key, n, r);
             let r = self.coerce(r, t, inner, n, "provider", ExpectPosition::General);
@@ -441,35 +442,6 @@ impl Ck<'_, '_> {
         } else {
             self.b.coerce(Coercion::RefToTraitValue, NONE, s, tv, syn)
         }
-    }
-
-    /// Whether the trait or a supertrait requires an explicit reference
-    /// provider through a `&self` or `&mut self` method.
-    pub(crate) fn has_ref_receiver_member(&self, trait_: DefId) -> bool {
-        let pool = self.pool();
-        crate::body::walk_supertraits(
-            self.cx.lookup,
-            pool,
-            (trait_, hd_types::TyList::EMPTY),
-            crate::body::Fill::No,
-            |_, _, td| {
-                td.methods
-                    .iter()
-                    .any(|&(_, m)| {
-                        self.cx
-                            .lookup
-                            .item(m)
-                            .and_then(|i| i.sig())
-                            .and_then(|s| s.params.first())
-                            .is_some_and(|&(s, st)| {
-                                self.cx.names.text(s) == "self"
-                                    && matches!(pool.get(st), TyData::Ref { .. })
-                            })
-                    })
-                    .then_some(())
-            },
-        )
-        .is_some()
     }
 
     /// `trait.dyn.ref.member.mut`: a method that changes its receiver,

@@ -75,7 +75,7 @@ fn search(query: string) -> string:
 @"storage"
 trait Store:
     @"read"
-    fn load(self, @"key" key: string) -> string
+    fn load(&self, @"key" key: string) -> string
 
 @"inherent"
 impl Tool:
@@ -105,7 +105,7 @@ fn same(value: i32) -> i32:
 
 @derive(Eq)  # error: decorator-not-annotator
 trait Named:
-    fn name(self) -> string
+    fn name(&self) -> string
 
 @"first"
 @"second"  # error: duplicate-fact
@@ -321,7 +321,7 @@ fn demo() -> i32:
 ```text
 @must_use  # error: decorator-target-kind
 trait Shape:
-    fn area(self) -> i32
+    fn area(&self) -> i32
 
 @must_use(404)  # error: decorator-target-kind
 struct Response:
@@ -435,7 +435,7 @@ fn total!(order: string) -> i64:
 2. r[annot.step.function] A module-level function or a method with an `@step` line is a **step function**. The line attaches its `std.durable.Step` value as any decorator does.
 3. r[annot.step.suspends] A step function must be a `!` function. Error: `invalid-step-function`.
 4. r[annot.step.body-own] A step function must have a body of its own. An `@step` line before a trait requirement without a default body, or before an `@intrinsic` declaration, is an error. Error: `invalid-step-function`.
-5. r[annot.step.body] A step function's body is checked and runs as the call `std.durable.step_do!(NAME): BODY`, where `NAME` is its name and `BODY` its written body as a trailing block. So every call of the function runs the step, a call through a function value or `&dyn` included.
+5. r[annot.step.body] A step function's body is checked and runs as the call `std.durable.step_do!(NAME): BODY`, where `NAME` is its name and `BODY` its written body as a trailing block. So every call of the function runs the step, a call through a function value or a generic bound included.
 6. r[annot.step.return] `return` and `?` in the body leave that block, by [`fn.trailing.return`](07-functions.md#r-fn.trailing.return), and its value is the function's result.
 7. r[annot.step.name] A step function's name joins with `.` its module's path, for a method its type's or trait's name, and its own name. The module's path is spelled as its declarations print, by [`trait.typeid.name.package`](09-traits.md#r-trait.typeid.name.package) and [`trait.typeid.name.single-file`](09-traits.md#r-trait.typeid.name.single-file). A method `charge` of `Cart` in module `orders` of package `shop` is named `shop.orders.Cart.charge`.
 8. r[annot.step.wire] Each parameter of a step function, its receiver included, and its result type must implement `Wire`, whether the body uses the parameter or not. A parameter that does not is an error at the parameter, and a result type that does not is an error at the `@step` line. Error: `unsatisfied-trait-bound`.
@@ -1213,7 +1213,7 @@ impl[T] Encode for T by Structure:
 use std.meta.Structure
 
 trait Tagged:
-    fn tag(self) -> string:
+    fn tag(&self) -> string:
         "tagged"
 
 impl[T] Tagged for T by Structure  # error: marker-template
