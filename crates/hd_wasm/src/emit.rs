@@ -287,9 +287,9 @@ fn body_func<'i>(
     let rows = &facts.storage[usize::from(sub)];
     let kind = |k| rows.iter().filter(move |r| r.1 == k).map(|r| r.0.idx());
     let slots: Vec<usize> = kind(Storage::Slot).collect();
-    // A root with a suspension point keeps its slots in its frame object
-    // (#1707).
-    let framed_slots = suspending && sub == 0 && !plan.0.is_empty();
+    // A body with a suspension point, a root or a closure, keeps its slots
+    // in its frame object (#1707, #3136).
+    let framed_slots = suspending && !plan.0.is_empty();
     let cells = rows
         .iter()
         .map(|&(l, _)| {

@@ -502,40 +502,70 @@ fn run_marking(
     t.marks = marks;
 }
 
-/// In a suspending root, a match guard's view (`local_flags::VIEW`,
-/// `flow.match.guard.borrow`) whose every `Ref` is a local reference of
-/// the root and that no closure captures lives in a slot of the frame
-/// object: its address stays in the guard, and it holds no count, which a
-/// counted cell would release. Its `Ref`s get `ref_word::FRAME`, which
-/// `storage::awaited_slots` reads. One scan of the body.
-fn view_slots(b: &Body, topo: &Topology, marks: &mut impl FnMut(Mark)) {
+/// The sub-body whose frame holds each local's view slot, or `NONE`
+/// (#3136). A match guard's view (`local_flags::VIEW`,
+/// `flow.match.guard.borrow`) holds its payload with no count, so a
+/// counted cell, which releases what it holds, can never keep it. When
+/// every `Ref` of a view is a local reference in one sub-body, and no
+/// closure captures the view, its address stays in the guard. It then
+/// lives in a slot of that sub-body's frame: the frame object of a
+/// suspending root or closure, or else the local stack. One scan of the
+/// body.
+pub(crate) fn view_homes(b: &Body, topo: &Topology) -> Vec<u32> {
     use crate::ir::{local_flags, ref_word};
-    let mut slot: Vec<bool> = b
+    const BAD: u32 = NONE - 1;
+    let mut home: Vec<u32> = b
         .local_flags
         .iter()
-        .map(|&f| f & local_flags::VIEW != 0)
+        .map(|&f| {
+            if f & local_flags::VIEW != 0 {
+                NONE
+            } else {
+                BAD
+            }
+        })
         .collect();
-    if !slot.iter().any(|&v| v) {
-        return;
+    if home.iter().all(|&h| h == BAD) {
+        return vec![NONE; home.len()];
     }
     for c in &b.cap_local {
-        slot[c.idx()] = false;
+        home[c.idx()] = BAD;
     }
-    let local_ref = |i: usize| {
-        (b.tags[i] == Tag::Ref)
-            .then(|| b.local_in_place(b.data[i][0]))
-            .flatten()
-            .map(hd_base::LocalId::idx)
-    };
     for i in 0..b.len() {
-        if let Some(l) = local_ref(i)
-            && (b.data[i][1] & ref_word::LOCAL == 0 || topo.sub[i] != 0)
-        {
-            slot[l] = false;
+        if b.tags[i] != Tag::Ref {
+            continue;
+        }
+        let Some(l) = b.local_in_place(b.data[i][0]).map(hd_base::LocalId::idx) else {
+            continue;
+        };
+        let sub = topo.sub[i];
+        home[l] = match home[l] {
+            BAD => BAD,
+            _ if b.data[i][1] & ref_word::LOCAL == 0 => BAD,
+            NONE => sub,
+            h if h == sub => h,
+            _ => BAD,
+        };
+    }
+    for h in &mut home {
+        if *h == BAD {
+            *h = NONE;
         }
     }
-    for i in 0..b.len() {
-        if local_ref(i).is_some_and(|l| slot[l]) {
+    home
+}
+
+/// Marks `ref_word::FRAME` on each `Ref` of a view that has a slot
+/// ([`view_homes`]); `storage::run` places the slot from the same homes.
+fn view_slots(b: &Body, topo: &Topology, marks: &mut impl FnMut(Mark)) {
+    let home = view_homes(b, topo);
+    if home.iter().all(|&h| h == NONE) {
+        return;
+    }
+    for i in (0..b.len()).filter(|&i| b.tags[i] == Tag::Ref) {
+        if b.local_in_place(b.data[i][0])
+            .is_some_and(|l| home[l.idx()] != NONE)
+        {
             marks(Mark::Reference(i));
         }
     }
@@ -568,11 +598,11 @@ fn analyze(
     t.targets.clear();
     t.out = Origins::default();
     t.frame = Origins::default();
+    view_slots(b, topo, marks);
     // A suspending root keeps its locals in its frame object, so none is
-    // a frame slot, but a reference into one of its cells, or one its
-    // synchronous closures lend, holds no count of the cell.
+    // a frame slot but a view's, and a reference into one of its cells,
+    // or one its synchronous closures lend, holds no count of the cell.
     if runs_framed(b, topo, cx) {
-        view_slots(b, topo, marks);
         extra_cell_uses(b, cx, t, |_| true, &mut uses);
         root_uses(b, cx, t.undecided, &mut uses);
         return;

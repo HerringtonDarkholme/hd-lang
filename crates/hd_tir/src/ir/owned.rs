@@ -1071,11 +1071,15 @@ fn binding_locals(cx: &Cx<'_>, own: &dyn OwnCx, errs: &mut Vec<VerifyError>) {
     }
     let no_external_write = !crate::own::writes_in(b, 0..b.len(), &|c| own.may_write(c));
     let starts = param_flag_starts(b);
-    let mut frame_slots = vec![false; b.local_ty.len()];
+    // The sub-body whose frame holds each lent or binding local's slot:
+    // the root's, or a view's own sub-body's (#3136).
+    let mut frame_slots = vec![NONE; b.local_ty.len()];
     for &(sub, l, storage) in &b.storage {
-        if sub.idx() == 0 && storage == super::Storage::Slot && (lent[l.idx()] || binding[l.idx()])
+        if storage == super::Storage::Slot
+            && (lent[l.idx()] || binding[l.idx()])
+            && (sub.idx() == 0 || b.local_flags[l.idx()] & local_flags::VIEW != 0)
         {
-            frame_slots[l.idx()] = true;
+            frame_slots[l.idx()] = sub.raw();
         }
     }
     for i in 0..b.len() {
@@ -1110,8 +1114,7 @@ fn binding_locals(cx: &Cx<'_>, own: &dyn OwnCx, errs: &mut Vec<VerifyError>) {
         }
         let call = cx.reference_calls[i];
         if b.tags[i] == Tag::Ref
-            && frame_slots[l.idx()]
-            && cx.topo.sub[i] == 0
+            && frame_slots[l.idx()] == cx.topo.sub[i]
             && b.data[i][1] & (ref_word::LOCAL | ref_word::FRAME)
                 == ref_word::LOCAL | ref_word::FRAME
             && (binding[l.idx()]
