@@ -5809,6 +5809,7 @@ lang/annotations/typed-derivation/derivation-blocks/derivation-block-hash.hd	typ
 std/task/join-list/task-all-list-private.hd	type	reject:private-import	std/task.md#r-std-task.map-all.private-engine
 std/task/map-join/task-map-all-keeps-input-order-and-cancels-every-pending-call-at-scale.hd	runtime	accept	std/task.md#r-std-task.map-all.like-all
 std/task/map-join/map-join-work-borrows-from-the-caller.hd	runtime	accept	std/task.md#r-std-task.map-all.generic
+std/task/map-join/map-join-moves-each-non-copyable-item-into-its-call.hd	runtime	accept	std/task.md#r-std-task.map-all.start-order
 std/task/channels/channel-producer-consumer.hd	runtime	accept	std/task.md#r-std-task.channel.recv
 std/task/channels/channel-close-drain.hd	runtime	accept	std/task.md#r-std-task.channel.close
 std/task/channels/channel-full-blocks-sender.hd	runtime	accept	std/task.md#r-std-task.channel.send
