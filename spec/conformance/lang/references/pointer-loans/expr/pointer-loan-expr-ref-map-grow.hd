@@ -34,7 +34,7 @@ fn length(slot: &string) -> string:
     *slot
 
 fn probe(p: *mut Outer, alias: *mut Outer) -> string:
-    seen := length(&p.map["a"])
+    seen := length(&p.map[&"a"])
     for round in 0..16:
         alias.map["z$round"] = fresh()
     junk := churn()

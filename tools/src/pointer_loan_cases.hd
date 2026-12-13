@@ -72,21 +72,21 @@ struct Outer:
 
 impl SlotMap:
     fn get(&self, key: string) -> string?:
-        self.map.get(key)
+        self.map.get(&key).copied()
 
     fn get_ref['a](&'a self, key: string) -> (&'a string)?:
-        if self.map.contains_key(key): .Some(&self.map[key]) else: .None
+        if self.map.contains_key(&key): .Some(&self.map[&key]) else: .None
 
     fn get_mut['a](&'a mut self, key: string) -> (&'a mut string)?:
-        if self.map.contains_key(key): .Some(&mut self.map[key]) else: .None
+        if self.map.contains_key(&key): .Some(&mut self.map[&key]) else: .None
 
     fn insert(&mut self, key: string, value: string) -> string?:
-        old := self.map.get(key)
+        old := self.map.get(&key).copied()
         self.map[key] = value
         old
 
     fn remove(&mut self, key: string) -> string?:
-        self.map.remove(key)
+        self.map.remove(&key)
 
 struct Outer:
     map: SlotMap
@@ -124,7 +124,7 @@ struct Outer:
             "field:read": "seen_alias := alias.inner.value",
             "ptr2:read": "seen_alias := alias.next.value",
             "list:read": "seen_alias := alias.items[1]",
-            "map:read": "seen_alias := alias.map[\"a\"]",
+            "map:read": "seen_alias := alias.map[&\"a\"]",
             "slots:read": "seen_alias := alias.items.get(1).unwrap_or(\"\")",
             "slotmap:read": "seen_alias := alias.map.get(\"a\").unwrap_or(\"\")",
             "ptr:write": "alias.value = fresh()",
@@ -149,7 +149,7 @@ struct Outer:
             "field:mut": "set(&mut alias.inner.value, fresh())",
             "ptr2:mut": "set(&mut alias.next.value, fresh())",
             "list:mut": "set(&mut alias.items[1], fresh())",
-            "map:mut": "set(&mut alias.map[\"a\"], fresh())",
+            "map:mut": "set(&mut alias.map[&\"a\"], fresh())",
             "slots:mut": "set(alias.items.get_mut(1).expect(\"slot\"), fresh())",
             "slotmap:mut": "set(alias.map.get_mut(\"a\").expect(\"slot\"), fresh())",
             "field:replace": "alias.inner = Inner { value: fresh() }",
@@ -167,7 +167,7 @@ struct Outer:
             "slotmap:grow": """for round in 0..16:
     _ := alias.map.insert("z\$round", fresh())""",
             "list:shrink": "_ := alias.items.remove(1)",
-            "map:shrink": "_ := alias.map.remove(\"a\")",
+            "map:shrink": "_ := alias.map.remove(&\"a\")",
             "slots:shrink": "_ := alias.items.remove(1)",
             "slotmap:shrink": "_ := alias.map.remove(\"a\")",
             "ptr:drop": "holder.child = make()",

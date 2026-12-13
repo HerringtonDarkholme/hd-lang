@@ -43,7 +43,7 @@ fn observe(r: &string, alias: *mut Outer) -> string:
     seen
 
 fn probe(p: *mut Outer, alias: *mut Outer) -> string:
-    observe(hold_generic(&p.map["a"]), alias)
+    observe(hold_generic(&p.map[&"a"]), alias)
 
 pub fn main() -> void $ Console:
     p := make()

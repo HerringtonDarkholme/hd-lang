@@ -39,7 +39,7 @@ struct View['a]:
     r: &'a string
 
 fn probe(p: *mut Outer, alias: *mut Outer) -> string:
-    view := View { r: hold_generic(&p.map["a"]) }
+    view := View { r: hold_generic(&p.map[&"a"]) }
     alias.map = { "a": fresh() } # panic: borrow-conflict
     junk := churn()
     seen := *view.r

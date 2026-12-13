@@ -111,7 +111,7 @@ fn reference(cs: Selection, root: string) -> string:
         else if cs.path == "list":
             "$root.items[1]"
         else if cs.path == "map":
-            "$root.map[\"a\"]"
+            "$root.map[&\"a\"]"
         else:
             "$root.value"
         "${(if cs.kind == "mut": "&mut " else: "&")}$place"
