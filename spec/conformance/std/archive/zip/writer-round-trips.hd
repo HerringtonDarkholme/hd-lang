@@ -99,7 +99,7 @@ tests:
 
     it("an archive of no entries is one end record"):
         bytes := Writer::new(Cursor::new([])).finish!().unwrap().into_inner()
-        assert_equal(bytes, [80, 75, 5, 6, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0])
+        assert_equal(&bytes, &[80, 75, 5, 6, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0])
         assert_equal(Archive::new!(box(Cursor::new(bytes))).unwrap().entries().len(), 0)
 
     it("65,535 entries or more take Zip64 end records, which Archive reads"):
