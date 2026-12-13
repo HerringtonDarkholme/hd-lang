@@ -1,0 +1,32 @@
+# @dump: diagnostics
+# #3092: a selected map head retains its equations when its key bound fails.
+# Both originals keep .len(); the repeated Hash failure must not add an error.
+pub fn literal_float_key() -> usize:
+    let mut m = {}
+    m[1.5] = 1
+    m.len()
+
+pub fn typed_float_key() -> usize:
+    let mut m = {}
+    let key: f64 = 1.5
+    m[key] = 1
+    m.len()
+
+pub fn typed_integer_key() -> usize:
+    let mut m = {}
+    let key: i32 = 1
+    m[key] = 1
+    m.len()
+
+pub fn typed_string_key() -> usize:
+    let mut m = {}
+    let key: string = "name"
+    m[key] = 1
+    m.len()
+
+pub fn independent_empty_literals() -> (usize, usize):
+    let mut first = {}
+    let mut second = {}
+    first[1.5] = 1
+    second[1.5] = 1
+    (first.len(), second.len())

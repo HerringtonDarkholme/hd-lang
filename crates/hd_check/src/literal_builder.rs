@@ -182,7 +182,13 @@ impl Ck<'_, '_> {
             n,
             Code::UnsatisfiedTraitBound,
             report_root.unwrap_or(c),
-            false,
+            // An uncontextualized literal is its own primary source;
+            // separate declarations must each retain their error.
+            if report_root.is_none() {
+                crate::body::BoundReportKind::Primary
+            } else {
+                crate::body::BoundReportKind::Constructor
+            },
         )?;
         let choice = self.choice_of(ev.as_ref());
         let empty = Callee::TraitMethod {
@@ -475,10 +481,7 @@ impl Ck<'_, '_> {
             args: pool.list(&[item]),
         };
         if let Answer::Holds { learned, .. } = self.solve(goal)? {
-            for (v, t) in learned {
-                let var = pool.intern_ty(&TyData::Infer(v));
-                let _ = self.infer.unify(pool, var, t);
-            }
+            let _ = self.infer.unify_batch(pool, &learned);
             Ok(Some(self.infer.resolve(pool, item)))
         } else {
             self.infer.rollback(snap);

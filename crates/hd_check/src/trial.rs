@@ -916,10 +916,7 @@ impl Ck<'_, '_> {
         // still waiting on call arguments are checked below as before.
         for &goal in &residual {
             if let hd_types::solver::Answer::Holds { learned, .. } = self.solve(goal)? {
-                for (v, t) in learned {
-                    let var = pool.intern_ty(&TyData::Infer(v));
-                    let _ = self.infer.unify(pool, var, t);
-                }
+                let _ = self.infer.unify_batch(pool, &learned);
             }
         }
         if let Some(value) = recv.filter(|_| !c.obligations.is_empty()) {

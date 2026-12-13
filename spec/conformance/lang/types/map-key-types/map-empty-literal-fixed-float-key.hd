@@ -1,0 +1,7 @@
+# test: an empty map infers a fixed f64 key before its selected implementation fails
+# Spec 04 Map Keys: types.map-key.declared-bound; f64 does not implement Hash.
+pub fn count() -> usize:
+    let mut m = {} # diagnostic: unsatisfied-trait-bound
+    let key: f64 = 1.5
+    m[key] = 1
+    m.len()

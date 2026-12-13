@@ -349,6 +349,8 @@ pub(crate) struct FailedInherent {
     message: String,
     failure: Box<hd_types::solver::FailInfo>,
     receiver: Ty,
+    /// Immediate prerequisite, already resolved by the existing formatter.
+    requirement: (Ty, Ty),
     pub(crate) method: DefId,
     impl_def: DefId,
     head: Ty,
@@ -2328,10 +2330,7 @@ impl Ck<'_, '_> {
         let Answer::Holds { learned, .. } = answer else {
             return Ok(None);
         };
-        for (v, t) in learned {
-            let var = pool.intern_ty(&TyData::Infer(v));
-            let _ = self.infer.unify(pool, var, t);
-        }
+        let _ = self.infer.unify_batch(pool, &learned);
         for t in &mut args {
             *t = self.infer.resolve(pool, *t);
         }
@@ -3065,6 +3064,8 @@ impl Ck<'_, '_> {
                 at: e.index(),
                 kind: crate::body::Waiting::Bound {
                     code: Code::UnsatisfiedTraitBound,
+                    method: hd_base::DefId::NONE,
+                    context_bound: hd_types::Ty::VOID,
                 },
             });
         }
@@ -3919,6 +3920,8 @@ impl Ck<'_, '_> {
                                     at: n.index(),
                                     kind: crate::body::Waiting::Bound {
                                         code: Code::UnsatisfiedTraitBound,
+                                        method: hd_base::DefId::NONE,
+                                        context_bound: hd_types::Ty::VOID,
                                     },
                                 });
                             } else {
@@ -5249,7 +5252,7 @@ impl Ck<'_, '_> {
             self.row_argument_vars(impl_def, &impl_args, n);
             self.open_call_params(method, &vars, &refs, n);
             self.bounds_of(method, &sig, &vars, &inst, n)?;
-            self.impl_bounds_of(impl_def, &impl_args, n)?;
+            self.impl_bounds_of_root(impl_def, &impl_args, n, Some(t))?;
             self.inherent_row(method, &sig, (impl_def, &impl_args), &vars, n);
             let mut targs = impl_args.clone();
             targs.extend(&vars);
@@ -5512,6 +5515,18 @@ impl Ck<'_, '_> {
         impl_args: &[Ty],
         n: NodeRef<'_>,
     ) -> StageResult<()> {
+        self.impl_bounds_of_root(impl_def, impl_args, n, None)
+    }
+
+    /// Keep the already known receiver/type subject on prerequisites that
+    /// may wait until inference settles. No diagnostic-only type walk.
+    fn impl_bounds_of_root(
+        &mut self,
+        impl_def: DefId,
+        impl_args: &[Ty],
+        n: NodeRef<'_>,
+        root: Option<Ty>,
+    ) -> StageResult<()> {
         let pool = self.pool();
         let generics = self
             .cx
@@ -5533,7 +5548,17 @@ impl Ck<'_, '_> {
                     self_ty: arg,
                     args,
                 };
-                self.require_ref(tref, n)?;
+                if let Some(root) = root {
+                    self.require_root_bound(
+                        tref,
+                        n,
+                        Code::UnsatisfiedTraitBound,
+                        root,
+                        crate::body::BoundReportKind::ImplPrerequisite,
+                    )?;
+                } else {
+                    self.require_ref(tref, n)?;
+                }
             }
         }
         Ok(())
@@ -5624,7 +5649,7 @@ impl Ck<'_, '_> {
                 unmet
             };
             if let Some(unmet) = unmet {
-                self.report_failed_inherent(t, &unmet, n);
+                self.report_failed_inherent(&unmet, n);
                 (false, Some(unmet))
             } else if hidden.is_empty() {
                 let (hint, best) = self.method_hint(t, name, want);
@@ -6042,13 +6067,41 @@ impl Ck<'_, '_> {
         None
     }
 
-    fn report_failed_inherent(&mut self, t: Ty, failed: &FailedInherent, n: NodeRef<'_>) {
-        let key = self.failed_bound_key(t, &failed.failure);
+    /// Existing failed-inherent wording, shared by immediate and settled uses.
+    pub(crate) fn failed_method_message(
+        &mut self,
+        name: &str,
+        receiver: Ty,
+        subject: Ty,
+        bound: Ty,
+    ) -> String {
+        let mut message = format!(
+            "the method `{name}` of {} needs {} to satisfy {}",
+            self.show(receiver),
+            self.show(subject),
+            self.show(bound)
+        );
+        if let TyData::TraitValue { def, .. } = self.pool().get(bound) {
+            message.push_str(&self.marker_part(def, subject));
+        }
+        message
+    }
+
+    fn report_failed_inherent(&mut self, failed: &FailedInherent, n: NodeRef<'_>) {
+        let key = self.failed_bound_key(failed.receiver, &failed.failure);
         if !key.is_some_and(|key| self.reported_bounds.contains(&key)) {
-            self.err(Code::UnsatisfiedTraitBound, n, &failed.message);
-            if let Some(key) = key {
-                self.reported_bounds.insert(key);
+            if self.defer_failed_bound(
+                &failed.failure,
+                n,
+                crate::body::BoundReport {
+                    root: failed.receiver,
+                    kind: crate::body::BoundReportKind::ImplPrerequisite,
+                },
+                Some((failed.method, failed.requirement.0, failed.requirement.1)),
+            ) {
+                return;
             }
+            self.err(Code::UnsatisfiedTraitBound, n, &failed.message);
         }
     }
 
@@ -6083,15 +6136,7 @@ impl Ck<'_, '_> {
                     self.infer.rollback(snap);
                     return None;
                 }
-                let mut msg = format!(
-                    "the method `{name}` of {} needs {} to satisfy {}",
-                    self.show(t),
-                    self.show(ty),
-                    self.show(bound)
-                );
-                if let Some(&hd_types::TyData::TraitValue { def, .. }) = Some(&pool.get(bound)) {
-                    msg.push_str(&self.marker_part(def, ty));
-                }
+                let msg = self.failed_method_message(name, t, ty, bound);
                 // Retain the head arguments without another type walk.
                 // Their variables stay live across this snapshot; replay
                 // reconstructs the bindings only for the unique failed hit.
@@ -6099,10 +6144,18 @@ impl Ck<'_, '_> {
                     .iter()
                     .map(|&arg| self.infer.shallow_or_closed(pool, arg))
                     .collect();
+                // The message already resolved this receiver. Keep that
+                // closed subject across rollback for the literal's key,
+                // without another type walk or candidate/proof search.
+                let receiver = self.infer.shallow_or_closed(pool, t);
                 found = Some(FailedInherent {
                     message: msg,
                     failure: info,
-                    receiver: t,
+                    receiver,
+                    requirement: (
+                        self.infer.shallow_or_closed(pool, ty),
+                        self.infer.shallow_or_closed(pool, bound),
+                    ),
                     method,
                     impl_def,
                     head: self_ty,
@@ -6308,9 +6361,7 @@ impl Ck<'_, '_> {
                 evidence, learned, ..
             } = self.solve(tref)?
             {
-                for (v, x) in learned {
-                    let _ = self.infer.unify(pool, pool.intern_ty(&TyData::Infer(v)), x);
-                }
+                let _ = self.infer.unify_batch(pool, &learned);
                 let choice = self.choice_of(Some(&evidence));
                 hits.push(Hit::Trait {
                     trait_: tr,
@@ -6444,7 +6495,7 @@ impl Ck<'_, '_> {
                 Ok(found) if found.cands.is_empty() => {}
                 Ok(found) => groups.push((tr, found)),
                 Err(Answer::Fails(_)) => {}
-                Err(Answer::Stalled { on }) => {
+                Err(Answer::Stalled { on, .. }) => {
                     return self.waiting_trait(t, &builtin, traits, on);
                 }
                 Err(Answer::Overflow) => return Ok(Some(Hit::TooDeep(asked))),
@@ -6672,15 +6723,15 @@ impl Ck<'_, '_> {
         let rt = self.norm_ty(rt);
         // A receiver that diverges or that an earlier error poisoned adds
         // nothing: the call keeps its type.
-        let failed = self.resolved(rt);
-        if matches!(failed, Ty::NEVER | Ty::POISON) {
+        let resolved_receiver = self.resolved(rt);
+        if matches!(resolved_receiver, Ty::NEVER | Ty::POISON) {
             if let ReceiverPick::Failed(witness) = &pick {
-                self.report_failed_inherent(witness.receiver, witness, n);
+                self.report_failed_inherent(witness, n);
             }
             for e in &args.positional {
                 self.expr(*e, None)?;
             }
-            return Ok((Ref(NONE), failed));
+            return Ok((Ref(NONE), resolved_receiver));
         }
         // A receiver whose address the call took (`fn.method.auto-address`).
         let addressed = self.addressed(recv, rt);
@@ -6730,7 +6781,7 @@ impl Ck<'_, '_> {
             let msg = format!("no method `{name}` on {}{advice}", self.show(rt));
             let (unknown, failed) = match failed_pick {
                 Some(failed) => {
-                    self.report_failed_inherent(rt, &failed, n);
+                    self.report_failed_inherent(&failed, n);
                     (false, Some(*failed))
                 }
                 _ => self.method_failure_with(rt, name, (n, want), &msg, looked_up_missing),
@@ -6936,7 +6987,7 @@ impl Ck<'_, '_> {
                     self.bounds_of(method, &sig, &vars, &inst, n)?;
                 }
                 if !failed_impl_bound {
-                    self.impl_bounds_of(impl_def, &impl_args, n)?;
+                    self.impl_bounds_of_root(impl_def, &impl_args, n, Some(rt))?;
                 }
                 self.inherent_row(method, &sig, (impl_def, &impl_args), &vars, n);
                 let mut targs = impl_args.clone();
@@ -7373,7 +7424,13 @@ impl Ck<'_, '_> {
         } else {
             Code::UnsatisfiedTraitBound
         };
-        let ev = self.require_root_bound_noting(tref, n, code, t, false)?;
+        let ev = self.require_root_bound_noting(
+            tref,
+            n,
+            code,
+            t,
+            crate::body::BoundReportKind::Dependent,
+        )?;
         let choice = self.choice_of(ev.as_ref());
         targs = targs
             .into_iter()
@@ -7775,10 +7832,7 @@ impl Ck<'_, '_> {
             // The one impl that fits fixes the trait's arguments, which
             // the solver learned from its head; the self type's own
             // variables stay open (`List[?]::IntoIter` is `ListIter[?]`).
-            for (v, x) in learned {
-                let var = pool.intern_ty(&TyData::Infer(v));
-                let _ = self.infer.unify(pool, var, x);
-            }
+            let _ = self.infer.unify_batch(pool, &learned);
             let r = row.row as usize;
             let impl_def = table.def[r];
             if let Some((_, b)) = table.assoc[r].iter().find(|(d, _)| *d == assoc) {

@@ -756,7 +756,7 @@ pub fn bind_head(
     binds: &mut Vec<Option<Ty>>,
 ) {
     let node = MatchNode::List(pool.list(pats), pool.list(goals));
-    match_nodes(pool, owner, node, binds);
+    match_nodes(pool, owner, node, binds, None);
 }
 
 /// The arguments of impl `row` of `t` at a goal it answers, as
@@ -1245,9 +1245,10 @@ pub enum CanonAnswer {
         learned: Vec<(u32, Ty)>,
     },
     Candidates(Vec<Candidate>),
-    Fails(Box<FailInfo>),
+    Fails(Box<FailInfo<u32>>),
     Stalled {
         on: Vec<u32>,
+        learned: Vec<(u32, Ty)>,
     },
     Overflow,
 }
@@ -1826,10 +1827,12 @@ pub enum FailReason {
 
 /// Why a goal failed: the root cause and the committed path (§10.1).
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct FailInfo {
+pub struct FailInfo<V = InferVar> {
     pub leaf: CanonGoal,
     pub chain: Vec<ChainStep>,
     pub reason: FailReason,
+    /// Values fixed by a uniquely committed head, independent of its bounds.
+    pub learned: Vec<(V, Ty)>,
 }
 
 /// A solver answer.
@@ -1844,6 +1847,8 @@ pub enum Answer {
     Fails(Box<FailInfo>),
     Stalled {
         on: Vec<InferVar>,
+        /// Equations from a uniquely selected head whose bound still waits.
+        learned: Vec<(InferVar, Ty)>,
     },
     Overflow,
     OutOfFuel,
@@ -2120,12 +2125,14 @@ fn fold_row<E>(
 /// `None` when it names a variable the goal does not, which no answer
 /// does (the solver makes no variable).
 fn canon_answer(pool: Types<'_>, a: &Answer, vars: &CanonVars) -> Option<CanonAnswer> {
-    let index = |v: InferVar| {
-        vars.map
-            .iter()
-            .position(|w| *w == v)
-            .and_then(|i| u32::try_from(i).ok())
-    };
+    let indices: HashMap<_, _> = vars
+        .map
+        .iter()
+        .copied()
+        .enumerate()
+        .map(|(i, v)| (v, u32::try_from(i).ok()))
+        .collect();
+    let index = |v: InferVar| indices.get(&v).copied().flatten();
     let mut place = |v: InferVar| {
         index(v)
             .map(|i| pool.intern_ty(&TyData::Canon(i)))
@@ -2178,10 +2185,23 @@ fn canon_answer(pool: Types<'_>, a: &Answer, vars: &CanonVars) -> Option<CanonAn
             if !global {
                 return None;
             }
-            CanonAnswer::Fails(info.clone())
+            CanonAnswer::Fails(Box::new(FailInfo {
+                leaf: info.leaf,
+                chain: info.chain.clone(),
+                reason: info.reason.clone(),
+                learned: info
+                    .learned
+                    .iter()
+                    .map(|(v, t)| Some((index(*v)?, fold_vars(pool, *t, &mut place).ok()?)))
+                    .collect::<Option<_>>()?,
+            }))
         }
-        Answer::Stalled { on } => CanonAnswer::Stalled {
+        Answer::Stalled { on, learned } => CanonAnswer::Stalled {
             on: on.iter().map(|v| index(*v)).collect::<Option<_>>()?,
+            learned: learned
+                .iter()
+                .map(|(v, t)| Some((index(*v)?, fold_vars(pool, *t, &mut place).ok()?)))
+                .collect::<Option<_>>()?,
         },
         Answer::Overflow => CanonAnswer::Overflow,
         Answer::OutOfFuel => return None,
@@ -2246,9 +2266,28 @@ fn decanon_answer(pool: Types<'_>, a: &CanonAnswer, vars: &CanonVars) -> Answer 
                 })
                 .collect(),
         ),
-        CanonAnswer::Fails(info) => Answer::Fails(info.clone()),
-        CanonAnswer::Stalled { on } => Answer::Stalled {
+        CanonAnswer::Fails(info) => Answer::Fails(Box::new(FailInfo {
+            leaf: info.leaf,
+            chain: info.chain.clone(),
+            reason: info.reason.clone(),
+            learned: info
+                .learned
+                .iter()
+                .map(|(i, t)| {
+                    let Ok(t) = fold_vars(pool, *t, &mut back);
+                    (var(*i), t)
+                })
+                .collect(),
+        })),
+        CanonAnswer::Stalled { on, learned } => Answer::Stalled {
             on: on.iter().map(|i| var(*i)).collect(),
+            learned: learned
+                .iter()
+                .map(|(i, t)| {
+                    let Ok(t) = fold_vars(pool, *t, &mut back);
+                    (var(*i), t)
+                })
+                .collect(),
         },
         CanonAnswer::Overflow => Answer::Overflow,
     }
@@ -2308,10 +2347,18 @@ fn match_parts(
     M::Yes
 }
 
-// Completed pairs can be reused: a binding is filled once and never revised
-// during matching. The continuation preserves local short circuits, including
+// Completed pairs can be reused: a binding is filled once, with one possible
+// confirmation from a bare goal variable to a closed type. Its emitted equation
+// retains that variable's obligation; structured open bindings are not revised.
+// The continuation preserves local short circuits, including
 // the function's eager result/row checks after a failed inputs match.
-fn match_nodes(pool: Types<'_>, owner: DefId, first: MatchNode, binds: &mut Vec<Option<Ty>>) -> M {
+fn match_nodes(
+    pool: Types<'_>,
+    owner: DefId,
+    first: MatchNode,
+    binds: &mut Vec<Option<Ty>>,
+    mut learned: Option<&mut Vec<(InferVar, Ty)>>,
+) -> M {
     let mut memo = HashMap::default();
     let mut out = M::Yes;
     hd_base::stack::all(MatchWork::Enter(first), |work, stack| {
@@ -2324,7 +2371,9 @@ fn match_nodes(pool: Types<'_>, owner: DefId, first: MatchNode, binds: &mut Vec<
                 crate::work::type_node();
                 stack.push(MatchWork::Save(node));
                 out = match node {
-                    MatchNode::Ty(p, t) => match_head(pool, owner, p, t, binds, stack),
+                    MatchNode::Ty(p, t) => {
+                        match_head(pool, owner, p, t, binds, learned.as_deref_mut(), stack)
+                    }
                     MatchNode::List(a, b) => {
                         let (x, y) = (pool.list_items(a), pool.list_items(b));
                         if x.len() == y.len() {
@@ -2361,7 +2410,7 @@ fn match_nodes(pool: Types<'_>, owner: DefId, first: MatchNode, binds: &mut Vec<
 }
 
 fn match_ty(pool: Types<'_>, owner: DefId, pat: Ty, t: Ty, binds: &mut Vec<Option<Ty>>) -> M {
-    match_nodes(pool, owner, MatchNode::Ty(pat, t), binds)
+    match_nodes(pool, owner, MatchNode::Ty(pat, t), binds, None)
 }
 
 /// The arguments `[I, O, $R]` of the one `Fn` instantiation of the
@@ -2402,6 +2451,7 @@ fn match_head(
     pat: Ty,
     t: Ty,
     binds: &mut Vec<Option<Ty>>,
+    learned: Option<&mut Vec<(InferVar, Ty)>>,
     stack: &mut Vec<MatchWork>,
 ) -> M {
     if let TyData::Param(p) = pool.get(pat)
@@ -2418,9 +2468,31 @@ fn match_head(
             }
             Some(b) if b == t => M::Yes,
             // A bare goal variable learns the bound argument.
-            Some(_) if matches!(pool.get(t), TyData::Infer(_)) => M::Yes,
-            Some(b) if pool.has_infer(b) || pool.has_infer(t) => M::Maybe,
-            Some(_) => M::No,
+            Some(_) if matches!(pool.get(t), TyData::Infer(_)) => {
+                if let (Some(learned), TyData::Infer(v)) = (learned, pool.get(t)) {
+                    learned.push((v, pat));
+                }
+                M::Yes
+            }
+            Some(b) => {
+                // A typed goal argument confirms the goal variable which
+                // an earlier occurrence bound to this impl parameter. The
+                // collector retains that equation for ordinary caller-side
+                // literal-class and occurs checks. Pattern-only users do
+                // not confirm goal variables without such a collector.
+                if let Some(learned) = learned
+                    && let TyData::Infer(v) = pool.get(b)
+                    && !pool.has_infer(t)
+                {
+                    learned.push((v, t));
+                    binds[i] = Some(t);
+                    M::Yes
+                } else if pool.has_infer(b) || pool.has_infer(t) {
+                    M::Maybe
+                } else {
+                    M::No
+                }
+            }
         };
     }
     // A pattern that mentions parameters is matched structurally even
@@ -2577,7 +2649,7 @@ fn match_list(
     l2: TyList,
     binds: &mut Vec<Option<Ty>>,
 ) -> M {
-    match_nodes(pool, owner, MatchNode::List(l1, l2), binds)
+    match_nodes(pool, owner, MatchNode::List(l1, l2), binds, None)
 }
 
 /// Whether a sealed blanket head can match `self_ty` (§3.9). A target
@@ -3176,7 +3248,14 @@ impl<'s, 'a> Search<'s, 'a> {
             return self.supplied(key, cg, tref.trait_, row, depth, root);
         }
         if let TyData::Infer(v) = pool.get(self_ty) {
-            return Ok(self.leaf(key, root, Answer::Stalled { on: vec![v] }));
+            return Ok(self.leaf(
+                key,
+                root,
+                Answer::Stalled {
+                    on: vec![v],
+                    learned: vec![],
+                },
+            ));
         }
         // The frame's probes and its "read the directory" bit (§3.2).
         let mut reads = Reads::default();
@@ -3211,7 +3290,7 @@ impl<'s, 'a> Search<'s, 'a> {
                     ) | (ImplOrigin::UnionTemplate, TyData::Adt(ANON_SUM, _))
                 );
                 if fits {
-                    yes.push((at, vec![self_ty], t));
+                    yes.push((at, vec![self_ty], t, Vec::new()));
                 }
                 continue;
             }
@@ -3220,17 +3299,34 @@ impl<'s, 'a> Search<'s, 'a> {
             }
             let owner = t.def[r];
             let mut binds = Vec::new();
-            let a = match_ty(pool, owner, t.head_self[r], self_ty, &mut binds);
+            let mut learned = Vec::new();
+            let a = match_nodes(
+                pool,
+                owner,
+                MatchNode::Ty(t.head_self[r], self_ty),
+                &mut binds,
+                Some(&mut learned),
+            );
             // A bare variable among the goal's arguments learns the head's.
             let hs = pool.list_items(t.head_args[r]);
             // Resolution fills a bound's default arguments and rejects a
             // wrong count, so a goal and a head of one trait have its arity.
             debug_assert_eq!(hs.len(), goal_args.len(), "a trait's arity");
             let b = hs.iter().zip(goal_args).fold(M::Yes, |acc, (h, g)| {
-                if matches!(pool.get(*g), TyData::Infer(_)) {
+                if let TyData::Infer(v) = pool.get(*g) {
+                    learned.push((v, *h));
                     acc
                 } else {
-                    both(acc, match_ty(pool, owner, *h, *g, &mut binds))
+                    both(
+                        acc,
+                        match_nodes(
+                            pool,
+                            owner,
+                            MatchNode::Ty(*h, *g),
+                            &mut binds,
+                            Some(&mut learned),
+                        ),
+                    )
                 }
             });
             match both(a, b) {
@@ -3242,16 +3338,18 @@ impl<'s, 'a> Search<'s, 'a> {
                     // A bare variable learns the head's argument only once
                     // the match fixed every parameter it reads; until then
                     // the goal waits for the variable, as on a `Maybe`.
-                    if hs.iter().zip(goal_args).any(|(h, g)| {
-                        matches!(pool.get(*g), TyData::Infer(_))
-                            && reads_fresh(pool, owner, *h, &fixed)
-                    }) {
+                    if fixed.iter().any(Option::is_none)
+                        && hs.iter().zip(goal_args).any(|(h, g)| {
+                            matches!(pool.get(*g), TyData::Infer(_))
+                                && reads_fresh(pool, owner, *h, &fixed)
+                        })
+                    {
                         maybes += 1;
                         continue;
                     }
                     let args: Vec<Ty> =
                         fixed.into_iter().map(|a| a.unwrap_or(Ty::POISON)).collect();
-                    yes.push((at, args, t));
+                    yes.push((at, args, t, learned));
                 }
                 M::Maybe => maybes += 1,
                 M::No => {}
@@ -3343,6 +3441,7 @@ impl<'s, 'a> Search<'s, 'a> {
         let rigid = matches!(pool.get(self_ty), TyData::Adt(..) | TyData::Prim(_));
         if yes.is_empty() && maybes == 0 && (rigid || !pool.has_infer(self_ty)) {
             let fails = Answer::Fails(Box::new(FailInfo {
+                learned: vec![],
                 leaf: cg,
                 chain: vec![],
                 reason: FailReason::NoImpl,
@@ -3352,7 +3451,7 @@ impl<'s, 'a> Search<'s, 'a> {
         let several = yes.len() + maybes > 1;
         match yes.into_iter().next() {
             Some(head) if maybes == 0 && !(open_goal && several) => {
-                Ok((self.commit(tref, head, depth)?, heads))
+                Ok((self.commit(head, depth)?, heads))
             }
             _ => {
                 // The goal's variables, in first-occurrence order (§3.4).
@@ -3362,7 +3461,13 @@ impl<'s, 'a> Search<'s, 'a> {
                 for a in goal_args {
                     collect_vars(pool, *a, &mut on, &mut seen);
                 }
-                Ok((Outcome::leaf(Answer::Stalled { on }), heads))
+                Ok((
+                    Outcome::leaf(Answer::Stalled {
+                        on,
+                        learned: vec![],
+                    }),
+                    heads,
+                ))
             }
         }
     }
@@ -3386,6 +3491,7 @@ impl<'s, 'a> Search<'s, 'a> {
                 if writes && tref.trait_ == self.cx.decls.sealed().fn_trait =>
             {
                 let fails = Answer::Fails(Box::new(FailInfo {
+                    learned: vec![],
                     leaf: cg,
                     chain: vec![],
                     reason: FailReason::NoImpl,
@@ -3396,7 +3502,10 @@ impl<'s, 'a> Search<'s, 'a> {
             _ => self_ty,
         };
         let answer = match pool.get(self_ty) {
-            TyData::Infer(v) => Answer::Stalled { on: vec![v] },
+            TyData::Infer(v) => Answer::Stalled {
+                on: vec![v],
+                learned: vec![],
+            },
             TyData::Fn { .. } => {
                 let suspend = self.cx.decls.sealed().suspend;
                 let expected = callable_args(pool, self_ty, suspend).unwrap_or(TyList::EMPTY);
@@ -3421,9 +3530,13 @@ impl<'s, 'a> Search<'s, 'a> {
                         {
                             collect_vars(pool, t, &mut on, &mut seen);
                         }
-                        Answer::Stalled { on }
+                        Answer::Stalled {
+                            on,
+                            learned: vec![],
+                        }
                     }
                     M::No => Answer::Fails(Box::new(FailInfo {
+                        learned: vec![],
                         leaf: cg,
                         chain: vec![],
                         reason: FailReason::NoImpl,
@@ -3431,6 +3544,7 @@ impl<'s, 'a> Search<'s, 'a> {
                 }
             }
             _ => Answer::Fails(Box::new(FailInfo {
+                learned: vec![],
                 leaf: cg,
                 chain: vec![],
                 reason: FailReason::NoImpl,
@@ -3453,9 +3567,19 @@ impl<'s, 'a> Search<'s, 'a> {
         root: bool,
     ) -> StageResult<(Outcome, u16)> {
         let (b, subs) = match row {
-            Row::Stalled(v) => return Ok(self.leaf(key, root, Answer::Stalled { on: vec![v] })),
+            Row::Stalled(v) => {
+                return Ok(self.leaf(
+                    key,
+                    root,
+                    Answer::Stalled {
+                        on: vec![v],
+                        learned: vec![],
+                    },
+                ));
+            }
             Row::Fails(reason) => {
                 let fails = Answer::Fails(Box::new(FailInfo {
+                    learned: vec![],
                     leaf: cg,
                     chain: vec![],
                     reason,
@@ -3534,8 +3658,7 @@ impl<'s, 'a> Search<'s, 'a> {
     /// the goal, with this impl added to the front of its chain (§10.1).
     fn commit(
         &mut self,
-        tref: TraitRef,
-        (row, args, t): (ImplRef, Vec<Ty>, &ImplTable),
+        (row, args, t, head_learning): (ImplRef, Vec<Ty>, &ImplTable, Vec<(InferVar, Ty)>),
         depth: u32,
     ) -> StageResult<Outcome> {
         let pool = self.cx.pool;
@@ -3544,6 +3667,7 @@ impl<'s, 'a> Search<'s, 'a> {
         let mut step_args = args.clone();
         let mut goals = row_goals(pool, self.cx.impls, t, r, &step_args);
         let mut requirements = Vec::new();
+        let mut prior_learning = Vec::new();
         let mut k = 0;
         while let Some(&(step, sub)) = goals.get(k) {
             k += 1;
@@ -3582,8 +3706,14 @@ impl<'s, 'a> Search<'s, 'a> {
                     if fixed {
                         goals = row_goals(pool, self.cx.impls, t, r, &step_args);
                     }
+                    if !learned.is_empty() {
+                        prior_learning.push(learned);
+                    }
                 }
                 Answer::Fails(mut info) => {
+                    info.learned.extend(prior_learning.into_iter().flatten());
+                    info.learned
+                        .extend(head_var_values(pool, t.def[r], &step_args, head_learning));
                     info.chain.insert(
                         0,
                         ChainStep {
@@ -3598,6 +3728,19 @@ impl<'s, 'a> Search<'s, 'a> {
                         cut: false,
                     });
                 }
+                Answer::Stalled { on, mut learned } => {
+                    // TS-2 selected this head before any bound was asked.
+                    // Keep its equations even though the nested proof waits:
+                    // like rustc's Maybe response, uncertainty is not loss of
+                    // the selected head's canonical variable values.
+                    learned.extend(prior_learning.into_iter().flatten());
+                    learned.extend(head_var_values(pool, t.def[r], &step_args, head_learning));
+                    return Ok(Outcome {
+                        answer: Answer::Stalled { on, learned },
+                        height,
+                        cut: o.cut,
+                    });
+                }
                 other => {
                     return Ok(Outcome {
                         answer: other,
@@ -3607,14 +3750,8 @@ impl<'s, 'a> Search<'s, 'a> {
                 }
             }
         }
-        let owner = t.def[r];
-        let learned = learned_from(pool, t.head_args[r], tref.args)
-            .into_iter()
-            .map(|(v, x)| {
-                let x = pool.subst_owner(x, owner, &args);
-                (v, x)
-            })
-            .collect();
+        let mut learned: Vec<_> = prior_learning.into_iter().flatten().collect();
+        learned.extend(head_var_values(pool, t.def[r], &step_args, head_learning));
         Ok(Outcome {
             answer: Answer::Holds {
                 obligations: if requirements.is_empty()
@@ -3634,6 +3771,22 @@ impl<'s, 'a> Search<'s, 'a> {
             cut: false,
         })
     }
+}
+
+/// The same committed-head variable values for Holds, Stalled and Fails.
+/// A single substitution memo spans the whole right-hand-side forest.
+fn head_var_values(
+    pool: Types<'_>,
+    owner: DefId,
+    args: &[Ty],
+    mut values: Vec<(InferVar, Ty)>,
+) -> Vec<(InferVar, Ty)> {
+    pool.subst_many(values.iter_mut().map(|(_, t)| t), &|p| {
+        (p.owner == owner)
+            .then(|| args.get(usize::from(p.index)).copied())
+            .flatten()
+    });
+    values
 }
 
 /// The variables of `t` in first-occurrence order, each distinct node
@@ -3826,7 +3979,16 @@ impl Search<'_, '_> {
                 };
                 return Ok(self.leaf(key, root, holds));
             }
-            TyData::Infer(v) => return Ok(self.leaf(key, root, Answer::Stalled { on: vec![v] })),
+            TyData::Infer(v) => {
+                return Ok(self.leaf(
+                    key,
+                    root,
+                    Answer::Stalled {
+                        on: vec![v],
+                        learned: vec![],
+                    },
+                ));
+            }
             // Bounds, not impl rows, answer these: the checker reads a
             // parameter's or an opaque result's clauses and a trait value's
             // own arguments before it asks (`instantiation_args`).
@@ -4041,7 +4203,10 @@ impl Search<'_, '_> {
         if maybe {
             let mut on = Vec::new();
             collect_vars(pool, self_ty, &mut on, &mut HashSet::default());
-            return done(Answer::Stalled { on });
+            return done(Answer::Stalled {
+                on,
+                learned: vec![],
+            });
         }
         if out.is_empty() {
             let tref = TraitRef {
@@ -4053,6 +4218,7 @@ impl Search<'_, '_> {
                 return done(Answer::Overflow);
             };
             return done(Answer::Fails(Box::new(FailInfo {
+                learned: vec![],
                 leaf,
                 chain: vec![],
                 reason: FailReason::NoImpl,
@@ -5918,7 +6084,13 @@ mod tests {
             self_ty: money_ty,
             args: p.list(&[v]),
         };
-        assert_eq!(solve_in(p, &t, open), Answer::Stalled { on: vec![var] });
+        assert_eq!(
+            solve_in(p, &t, open),
+            Answer::Stalled {
+                on: vec![var],
+                learned: vec![]
+            }
+        );
         // impl Pick for Box[i32]; impl Pick for Box[string]: two `Maybe`s.
         let mut t2 = ImplTable::default();
         let (b_i32, b_str) = (adt(p, boxed, &[Ty::I32]), adt(p, boxed, &[Ty::STRING]));
@@ -5932,7 +6104,10 @@ mod tests {
         };
         assert_eq!(
             solve_in(p, &t2, open_self),
-            Answer::Stalled { on: vec![var] }
+            Answer::Stalled {
+                on: vec![var],
+                learned: vec![]
+            }
         );
         // With one head, the open argument commits to it.
         let mut one = ImplTable::default();
@@ -5996,12 +6171,16 @@ mod tests {
         assert_eq!(
             solve_in(p, &t, goal(adt(p, boxed, &[v1]), v0)),
             Answer::Stalled {
-                on: vec![var(v1), var(v0)]
+                on: vec![var(v1), var(v0)],
+                learned: vec![]
             }
         );
         assert_eq!(
             solve_in(p, &t, goal(b_str, v0)),
-            Answer::Stalled { on: vec![var(v0)] }
+            Answer::Stalled {
+                on: vec![var(v0)],
+                learned: vec![]
+            }
         );
         assert_eq!(row_of(&solve_in(p, &t, goal(b_str, Ty::I32))), Some(1));
         assert_eq!(row_of(&solve_in(p, &t, goal(b_str, Ty::STRING))), Some(0));
@@ -6658,6 +6837,555 @@ mod tests {
         assert_eq!(env.key(), Some(global.env_key(&env)));
         env.truncate(0);
         assert_eq!(env.key(), Some(EnvKey::EMPTY));
+    }
+
+    #[test]
+    fn stalled_learning_substitutes_one_shared_forest_once() {
+        use super::Answer;
+        let measure = |width: u32| {
+            let gp = InternPool::new();
+            let local = LocalPool::new();
+            let p = Types::with_local(&gp, &local);
+            let [pick, wait, boxed, wrap, forest, imp] =
+                [40, 41, 42, 43, 44, 45].map(DefId::from_raw);
+            let mut infer = InferTable::default();
+            let root = infer.fresh(p, VarKind::General);
+            let tp = param(p, imp, 0);
+            let mut shared = tp;
+            for _ in 0..20 {
+                shared = adt(p, wrap, &[shared]);
+            }
+            let branches: Vec<_> = (0..width)
+                .map(|i| adt(p, DefId::from_raw(1_000 + i), &[shared]))
+                .collect();
+            let pattern = adt(p, forest, &branches);
+            let args: Vec<_> = (0..width)
+                .map(|_| infer.fresh(p, VarKind::General))
+                .collect();
+            let mut table = ImplTable::default();
+            push_row(
+                &mut table,
+                p,
+                (pick, imp),
+                adt(p, boxed, &[tp]),
+                p.list(&vec![pattern; width as usize]),
+                (1, bound(0, wait)),
+            );
+            table.index();
+            let goal = TraitRef {
+                trait_: pick,
+                self_ty: adt(p, boxed, &[root]),
+                args: p.list(&args),
+            };
+            let (answer, work) = crate::work::count_type_nodes(|| solve_in(p, &table, goal));
+            let Answer::Stalled { learned, .. } = answer else {
+                panic!("selected head waits");
+            };
+            let expected = p.subst_owner(pattern, imp, &[root]);
+            assert_eq!(learned.len(), width as usize);
+            assert!(learned.iter().all(|&(_, t)| t == expected));
+            assert!(
+                work <= u64::from(width) * 50 + 1_000,
+                "shared forest work: {work}"
+            );
+            work
+        };
+        let small = measure(100);
+        let large = measure(1_000);
+        assert!(
+            large <= small * 11,
+            "tenfold width AND shared DAG: {small} -> {large}"
+        );
+    }
+
+    #[test]
+    fn selected_self_equations_are_symmetric_and_preserve_literal_classes() {
+        use super::Answer;
+        let gp = InternPool::new();
+        let local = LocalPool::new();
+        let p = Types::with_local(&gp, &local);
+        let [pick, wait, triple, imp] = [40, 41, 42, 43].map(DefId::from_raw);
+        let mut table = ImplTable::default();
+        let (tp, up) = (param(p, imp, 0), param(p, imp, 1));
+        push_row(
+            &mut table,
+            p,
+            (pick, imp),
+            adt(p, triple, &[tp, tp, up]),
+            TyList::EMPTY,
+            (2, bound(1, wait)),
+        );
+        table.index();
+        let mut infer = InferTable::default();
+        let x = infer.fresh(p, VarKind::General);
+        let y = infer.fresh(p, VarKind::General);
+        let goal = |args: &[Ty]| TraitRef {
+            trait_: pick,
+            self_ty: adt(p, triple, args),
+            args: TyList::EMPTY,
+        };
+        let Answer::Stalled { learned, .. } = solve_in(p, &table, goal(&[Ty::I32, x, y])) else {
+            panic!("nested bound waits");
+        };
+        let TyData::Infer(v) = p.get(x) else {
+            panic!("a variable");
+        };
+        assert_eq!(learned, [(v, Ty::I32)]);
+        let Answer::Stalled { learned, .. } = solve_in(p, &table, goal(&[x, Ty::I32, y])) else {
+            panic!("the same parameter equality is independent of field order");
+        };
+        assert_eq!(learned, [(v, Ty::I32)]);
+        // A memo's canonical values are caller-independent, not permission
+        // to bypass the new caller's numeric literal class.
+        let global = GlobalMemo::default();
+        let env = ParamEnv::default();
+        let mut body = BodyMemo::default();
+        let mut fuel = Fuel::new(100);
+        let first = implements(goal(&[Ty::I32, x, y]));
+        let _ = solve_body(p, &table, &env, (&global, &mut body, &mut fuel), &first);
+        let float = infer.fresh(p, VarKind::FloatLit);
+        let other = infer.fresh(p, VarKind::General);
+        let hits = global.stats().hits;
+        let answer = solve_body(
+            p,
+            &table,
+            &env,
+            (&global, &mut body, &mut fuel),
+            &implements(goal(&[Ty::I32, float, other])),
+        );
+        assert_eq!(global.stats().hits, hits + 1);
+        let Answer::Stalled { learned, .. } = answer else {
+            panic!("memo preserves the stall");
+        };
+        assert_eq!(learned.len(), 1);
+        let (v, rhs) = learned[0];
+        let lhs = p.intern_ty(&TyData::Infer(v));
+        assert!(matches!(
+            infer.unify(p, lhs, rhs),
+            Err(crate::UnifyError::Kind { .. })
+        ));
+    }
+
+    #[test]
+    fn typed_arguments_confirm_only_bare_variables_and_keep_selection_boundaries() {
+        use super::Answer;
+        let gp = InternPool::new();
+        let local = LocalPool::new();
+        let p = Types::with_local(&gp, &local);
+        let [pick, missing, boxed, imp] = [40, 41, 42, 43].map(DefId::from_raw);
+        let tp = param(p, imp, 0);
+        let mut table = ImplTable::default();
+        push_row(
+            &mut table,
+            p,
+            (pick, imp),
+            adt(p, boxed, &[tp]),
+            p.list(&[tp, tp]),
+            (1, bound(0, missing)),
+        );
+        table.index();
+        let mut infer = InferTable::default();
+        let value = infer.fresh(p, VarKind::General);
+        let TyData::Infer(var) = p.get(value) else {
+            panic!("variable");
+        };
+        let goal = |self_ty, args: &[Ty]| TraitRef {
+            trait_: pick,
+            self_ty,
+            args: p.list(args),
+        };
+        let Answer::Fails(info) = solve_in(
+            p,
+            &table,
+            goal(adt(p, boxed, &[value]), &[Ty::I32, Ty::I32]),
+        ) else {
+            panic!("the head confirms i32 before its missing bound fails");
+        };
+        assert_eq!(info.learned, [(var, Ty::I32)]);
+        let Answer::Fails(info) = solve_in(
+            p,
+            &table,
+            goal(adt(p, boxed, &[value]), &[Ty::I32, Ty::STRING]),
+        ) else {
+            panic!("conflicting repeated arguments reject the whole head");
+        };
+        assert!(info.learned.is_empty());
+        let float = infer.fresh(p, VarKind::FloatLit);
+        let Answer::Fails(info) = solve_in(
+            p,
+            &table,
+            goal(adt(p, boxed, &[float]), &[Ty::I32, Ty::I32]),
+        ) else {
+            panic!("the caller still has to validate the float class");
+        };
+        assert!(matches!(
+            infer.unify_batch(p, &info.learned),
+            Err(crate::UnifyError::Kind { .. })
+        ));
+        let structured = adt(p, boxed, &[value]);
+        let Answer::Stalled { learned, .. } = solve_in(
+            p,
+            &table,
+            goal(adt(p, boxed, &[structured]), &[Ty::I32, Ty::I32]),
+        ) else {
+            panic!("structured open previous bindings remain maybe");
+        };
+        assert!(learned.is_empty());
+        let Answer::Stalled { learned, .. } = solve_in(p, &table, goal(value, &[Ty::I32, Ty::I32]))
+        else {
+            panic!("a trait name does not choose a bare unknown receiver");
+        };
+        assert!(learned.is_empty());
+        // A specialized concrete head still cannot choose an unknown
+        // component, even when the bucket has only this one impl.
+        let mut specialized = ImplTable::default();
+        push_row(
+            &mut specialized,
+            p,
+            (pick, imp),
+            adt(p, boxed, &[Ty::I32]),
+            p.list(&[Ty::I32]),
+            (0, vec![]),
+        );
+        specialized.index();
+        let Answer::Stalled { learned, .. } =
+            solve_in(p, &specialized, goal(adt(p, boxed, &[value]), &[Ty::I32]))
+        else {
+            panic!("specialized receiver matching stays maybe");
+        };
+        assert!(learned.is_empty());
+    }
+
+    #[test]
+    fn typed_argument_confirmation_counts_width_one_thousand_depth_twenty() {
+        use super::Answer;
+        let measure = |width: usize| {
+            let gp = InternPool::new();
+            let local = LocalPool::new();
+            let p = Types::with_local(&gp, &local);
+            let [pick, missing, boxed, wrap, imp] = [40, 41, 42, 43, 44].map(DefId::from_raw);
+            let mut pattern = param(p, imp, 0);
+            let mut actual = Ty::I32;
+            for _ in 0..20 {
+                pattern = adt(p, wrap, &[pattern]);
+                actual = adt(p, wrap, &[actual]);
+            }
+            let mut table = ImplTable::default();
+            push_row(
+                &mut table,
+                p,
+                (pick, imp),
+                adt(p, boxed, &[param(p, imp, 0)]),
+                p.list(&vec![pattern; width]),
+                (1, bound(0, missing)),
+            );
+            table.index();
+            let mut infer = InferTable::default();
+            let value = infer.fresh(p, VarKind::General);
+            let goal = TraitRef {
+                trait_: pick,
+                self_ty: adt(p, boxed, &[value]),
+                args: p.list(&vec![actual; width]),
+            };
+            let (answer, work) = crate::work::count_type_nodes(|| solve_in(p, &table, goal));
+            let Answer::Fails(info) = answer else {
+                panic!("confirmed head reaches its failing bound");
+            };
+            assert_eq!(info.learned.len(), 1);
+            assert_eq!(info.learned[0].1, Ty::I32);
+            assert!(
+                work <= u64::try_from(width).unwrap() * 100 + 1_000,
+                "work {work}"
+            );
+            work
+        };
+        let small = measure(100);
+        let large = measure(1_000);
+        assert!(large <= small * 11, "tenfold width: {small} -> {large}");
+    }
+
+    #[test]
+    fn a_failed_selected_head_keeps_values_and_remaps_cached_variable_ids() {
+        use super::{Answer, CanonAnswer};
+        let gp = InternPool::new();
+        let local = LocalPool::new();
+        let p = Types::with_local(&gp, &local);
+        let [pick, missing, boxed, imp] = [40, 41, 42, 43].map(DefId::from_raw);
+        let tp = param(p, imp, 0);
+        let mut table = ImplTable::default();
+        push_row(
+            &mut table,
+            p,
+            (pick, imp),
+            adt(p, boxed, &[tp]),
+            p.list(&[tp]),
+            (1, bound(0, missing)),
+        );
+        table.index();
+        let mut infer = InferTable::default();
+        let global = GlobalMemo::default();
+        let env = ParamEnv::default();
+        let mut body = BodyMemo::default();
+        let mut fuel = Fuel::new(100);
+        for shift in [0, 3] {
+            for _ in 0..shift {
+                let _ = infer.fresh(p, VarKind::General);
+            }
+            let value = infer.fresh(p, VarKind::FloatLit);
+            let TyData::Infer(var) = p.get(value) else {
+                panic!("fresh variable");
+            };
+            let goal = implements(TraitRef {
+                trait_: pick,
+                self_ty: adt(p, boxed, &[Ty::STRING]),
+                args: p.list(&[value]),
+            });
+            let hits = global.stats().hits;
+            let Answer::Fails(info) =
+                solve_body(p, &table, &env, (&global, &mut body, &mut fuel), &goal)
+            else {
+                panic!("the chosen head has an unsatisfied nested bound");
+            };
+            if shift != 0 {
+                assert_eq!(global.stats().hits, hits + 1);
+            }
+            assert_eq!(info.learned, [(var, Ty::STRING)]);
+            assert_eq!(info.chain.len(), 1);
+            assert_eq!(info.leaf.self_ty, Ty::STRING);
+            assert!(infer.unify_batch(p, &info.learned).is_err());
+        }
+        for record in body.records() {
+            if let CanonAnswer::Fails(info) = &record.answer {
+                assert!(info.learned.iter().all(|(_, t)| !t.is_local()));
+            }
+        }
+        let Answer::Fails(info) = solve_in(
+            p,
+            &table,
+            TraitRef {
+                trait_: missing,
+                self_ty: Ty::STRING,
+                args: TyList::EMPTY,
+            },
+        ) else {
+            panic!("a missing head fails");
+        };
+        assert!(info.learned.is_empty());
+    }
+
+    #[test]
+    fn stalled_answer_retains_learning_from_earlier_successful_bounds() {
+        use super::{Answer, PlanStep};
+        let gp = InternPool::new();
+        let local = LocalPool::new();
+        let p = Types::with_local(&gp, &local);
+        let [pick, iter, wait, triple, reader, imp, reader_imp] =
+            [40, 41, 42, 43, 44, 45, 46].map(DefId::from_raw);
+        let (ap, bp, cp) = (param(p, imp, 0), param(p, imp, 1), param(p, imp, 2));
+        let mut table = ImplTable::default();
+        let mut plan = vec![PlanStep::Bound {
+            param: 0,
+            trait_: iter,
+            args: p.list(&[bp]),
+        }];
+        plan.extend(bound(2, wait));
+        push_row(
+            &mut table,
+            p,
+            (pick, imp),
+            adt(p, triple, &[ap, bp, cp]),
+            p.list(&[bp]),
+            (3, plan),
+        );
+        let reader = adt(p, reader, &[]);
+        push_row(
+            &mut table,
+            p,
+            (iter, reader_imp),
+            reader,
+            p.list(&[Ty::I32]),
+            (0, vec![]),
+        );
+        table.index();
+        let mut infer = InferTable::default();
+        let b = infer.fresh(p, VarKind::General);
+        let c = infer.fresh(p, VarKind::General);
+        let z = infer.fresh(p, VarKind::General);
+        let Answer::Stalled { learned, .. } = solve_in(
+            p,
+            &table,
+            TraitRef {
+                trait_: pick,
+                self_ty: adt(p, triple, &[reader, b, c]),
+                args: p.list(&[z]),
+            },
+        ) else {
+            panic!("last bound waits");
+        };
+        let var = |t| match p.get(t) {
+            TyData::Infer(v) => v,
+            _ => panic!("a variable"),
+        };
+        assert_eq!(learned, [(var(b), Ty::I32), (var(z), Ty::I32)]);
+        let b = infer.fresh(p, VarKind::General);
+        let z = infer.fresh(p, VarKind::General);
+        let Answer::Fails(info) = solve_in(
+            p,
+            &table,
+            TraitRef {
+                trait_: pick,
+                self_ty: adt(p, triple, &[reader, b, Ty::STRING]),
+                args: p.list(&[z]),
+            },
+        ) else {
+            panic!("the last closed bound fails");
+        };
+        assert_eq!(info.learned, [(var(b), Ty::I32), (var(z), Ty::I32)]);
+    }
+
+    #[test]
+    fn a_selected_head_keeps_stalled_equations_and_remaps_memo_hits() {
+        use super::{Answer, CanonAnswer};
+        let gp = InternPool::new();
+        let local = LocalPool::new();
+        let p = Types::with_local(&gp, &local);
+        let [pick, wait, boxed, imp] = [40, 41, 42, 43].map(DefId::from_raw);
+        let tp = param(p, imp, 0);
+        let mut table = ImplTable::default();
+        push_row(
+            &mut table,
+            p,
+            (pick, imp),
+            adt(p, boxed, &[tp]),
+            p.list(&[tp]),
+            (1, bound(0, wait)),
+        );
+        table.index();
+        let global = GlobalMemo::default();
+        let env = ParamEnv::default();
+        let mut body = BodyMemo::default();
+        let mut fuel = Fuel::new(100);
+        let mut infer = InferTable::default();
+        let variable = |t| match p.get(t) {
+            TyData::Infer(v) => v,
+            _ => panic!("a variable"),
+        };
+        let goal = |a, b| {
+            implements(TraitRef {
+                trait_: pick,
+                self_ty: adt(p, boxed, &[a]),
+                args: p.list(&[b]),
+            })
+        };
+        let mark = infer.trial_mark();
+        let a = infer.fresh(p, VarKind::General);
+        let b = infer.fresh(p, VarKind::General);
+        let first = solve_body(
+            p,
+            &table,
+            &env,
+            (&global, &mut body, &mut fuel),
+            &goal(a, b),
+        );
+        assert_eq!(
+            first,
+            Answer::Stalled {
+                on: vec![variable(a)],
+                learned: vec![(variable(b), a)]
+            }
+        );
+        infer.rollback_trial(mark);
+        let _reused = infer.fresh(p, VarKind::General);
+        let c = infer.fresh(p, VarKind::General);
+        let d = infer.fresh(p, VarKind::General);
+        let hits = global.stats().hits;
+        let second = solve_body(
+            p,
+            &table,
+            &env,
+            (&global, &mut body, &mut fuel),
+            &goal(c, d),
+        );
+        assert_eq!(
+            second,
+            Answer::Stalled {
+                on: vec![variable(c)],
+                learned: vec![(variable(d), c)]
+            }
+        );
+        assert_eq!(global.stats().hits, hits + 1);
+        assert_eq!(
+            body.len(),
+            2,
+            "outer goal plus its one nested bound, no replay"
+        );
+        for record in body.records() {
+            if let CanonAnswer::Stalled { learned, .. } = &record.answer {
+                assert!(learned.iter().all(|(_, t)| !t.is_local()));
+            }
+        }
+    }
+
+    #[test]
+    fn stalled_head_equations_scale_linearly_at_width_one_thousand_depth_twenty() {
+        use super::Answer;
+        let measure = |width: usize| {
+            let gp = InternPool::new();
+            let local = LocalPool::new();
+            let p = Types::with_local(&gp, &local);
+            let [pick, wait, boxed, wrap, imp] = [40, 41, 42, 43, 44].map(DefId::from_raw);
+            let mut infer = InferTable::default();
+            let root = infer.fresh(p, VarKind::General);
+            let mut pattern = param(p, imp, 0);
+            for _ in 0..20 {
+                pattern = adt(p, wrap, &[pattern]);
+            }
+            let mut args = Vec::new();
+            let mut variables = Vec::new();
+            for _ in 0..width {
+                let mut arg = infer.fresh(p, VarKind::General);
+                let TyData::Infer(v) = p.get(arg) else {
+                    panic!("a variable");
+                };
+                variables.push(v);
+                for _ in 0..20 {
+                    arg = adt(p, wrap, &[arg]);
+                }
+                args.push(arg);
+            }
+            let mut table = ImplTable::default();
+            push_row(
+                &mut table,
+                p,
+                (pick, imp),
+                adt(p, boxed, &[param(p, imp, 0)]),
+                p.list(&vec![pattern; width]),
+                (1, bound(0, wait)),
+            );
+            table.index();
+            let goal = TraitRef {
+                trait_: pick,
+                self_ty: adt(p, boxed, &[root]),
+                args: p.list(&args),
+            };
+            let (answer, work) = crate::work::count_type_nodes(|| solve_in(p, &table, goal));
+            let Answer::Stalled { learned, .. } = answer else {
+                panic!("selected head must wait");
+            };
+            assert_eq!(
+                learned,
+                variables.into_iter().map(|v| (v, root)).collect::<Vec<_>>()
+            );
+            assert!(
+                work < u64::try_from(width).unwrap() * 200,
+                "node budget: {work}"
+            );
+            work
+        };
+        let small = measure(100);
+        let large = measure(1_000);
+        assert!(small > 0);
+        assert!(large <= small * 11, "tenfold width: {small} -> {large}");
     }
 
     /// §2.2: body memo entries are canonical, so a trial that cached one
@@ -7941,7 +8669,7 @@ mod tests {
             },
         );
         assert_eq!(methods, direct);
-        assert!(matches!(methods, Answer::Stalled { ref on } if on.len() == 1));
+        assert!(matches!(methods, Answer::Stalled { ref on, .. } if on.len() == 1));
     }
 
     #[test]

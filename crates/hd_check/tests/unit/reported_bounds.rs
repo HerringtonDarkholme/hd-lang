@@ -92,3 +92,18 @@ fn error_keys_never_walk_wide_open_or_already_closed_roots() {
         }
     });
 }
+
+#[test]
+fn deferred_closed_failures_recheck_once_at_width_and_depth() {
+    for width in [100, 1_000] {
+        let (queries, remaining) = hd_check::testing::deferred_bound_work(width, 20);
+        assert_eq!(
+            queries, width as u64,
+            "one ordinary solve per deferred failure"
+        );
+        assert_eq!(
+            remaining, 0,
+            "a failed prerequisite never enters a retry pass"
+        );
+    }
+}

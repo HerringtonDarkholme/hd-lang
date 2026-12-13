@@ -849,6 +849,8 @@ impl Ck<'_, '_> {
                         at: n.index(),
                         kind: Waiting::Bound {
                             code: Code::UnsatisfiedTraitBound,
+                            method: hd_base::DefId::NONE,
+                            context_bound: hd_types::Ty::VOID,
                         },
                     });
                 }

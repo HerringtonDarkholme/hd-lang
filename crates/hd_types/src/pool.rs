@@ -2571,6 +2571,20 @@ impl<'a> Types<'a> {
         Subst::new(self, f).ty(t)
     }
 
+    /// Substitute a forest with one shared memo. Work is proportional
+    /// to the roots plus their distinct parameter-bearing nodes, even
+    /// when many roots share a large subtree.
+    pub fn subst_many<'t>(
+        self,
+        types: impl IntoIterator<Item = &'t mut Ty>,
+        f: &dyn Fn(ParamRef) -> Option<Ty>,
+    ) {
+        let mut subst = Subst::new(self, f);
+        for t in types {
+            *t = subst.ty(*t);
+        }
+    }
+
     /// [`Self::subst`] of `owner`'s parameters by `args`, by index; a
     /// parameter of another owner, or past `args`, stays.
     #[must_use]

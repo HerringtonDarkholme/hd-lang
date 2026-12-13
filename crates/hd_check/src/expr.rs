@@ -2627,7 +2627,39 @@ impl Ck<'_, '_> {
     /// operand of type `at` and a right operand of type `ct`
     /// (`expr.op.no-impl`).
     pub(crate) fn op_fits(&mut self, tr: DefId, at: Ty, ct: Option<Ty>) -> StageResult<bool> {
-        Ok(self.op_failure(tr, at, ct)?.is_none())
+        let Some(failure) = self.op_failure(tr, at, ct)? else {
+            return Ok(true);
+        };
+        let Some(first) = failure.chain.first() else {
+            return Ok(false);
+        };
+        // A receiver prerequisite belongs to the selected impl. Let the
+        // call apply its equations and report that bound. A constraint
+        // only on the supplied key instead decides operator eligibility
+        // (expr.index.list.unsigned, expr.index.range.no-store).
+        let known = &self.cx.names.known;
+        if ct.is_none() || ![known.index, known.index_mut, known.index_set].contains(&tr) {
+            return Ok(true);
+        }
+        let Some(table) = self.cx.impl_table(first.impl_row.module) else {
+            return Ok(true);
+        };
+        let row = first.impl_row.row as usize;
+        let Some(hd_types::solver::PlanStep::Bound { param, .. }) =
+            table.plan[row].get(usize::from(first.step))
+        else {
+            return Ok(true);
+        };
+        // Inspect only the outer failed step and the two declaration
+        // patterns, never instantiated types or other candidate rows.
+        let pool = self.pool();
+        let names = |ty| crate::trial::names_param(pool, ty, table.def[row], usize::from(*param));
+        Ok(names(table.head_self[row])
+            || !pool
+                .list_items(table.head_args[row])
+                .first()
+                .copied()
+                .is_some_and(names))
     }
 
     /// Why no implementation of operator trait `tr` fits, or `None` when
@@ -4548,10 +4580,7 @@ impl Ck<'_, '_> {
         };
         match self.solve(goal)? {
             Answer::Holds { learned, .. } => {
-                for (v, t) in learned {
-                    let var = pool.intern_ty(&TyData::Infer(v));
-                    let _ = self.infer.unify(pool, var, t);
-                }
+                let _ = self.infer.unify_batch(pool, &learned);
                 Ok(CursorItem::Item(self.infer.resolve(pool, item)))
             }
             Answer::Fails(_) => {

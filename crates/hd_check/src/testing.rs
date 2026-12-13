@@ -657,3 +657,11 @@ pub fn failed_inherent_storage_sizes() -> [usize; 4] {
         std::mem::size_of::<crate::call::Hit>(),
     ]
 }
+
+/// Count actual solver memo entries for failed prerequisites queued and settled.
+#[must_use]
+pub fn deferred_bound_work(width: usize, depth: usize) -> (u64, usize) {
+    let mut result = (0, 0);
+    with_checker(|checker| result = checker.ck.deferred_bound_work(width, depth));
+    result
+}

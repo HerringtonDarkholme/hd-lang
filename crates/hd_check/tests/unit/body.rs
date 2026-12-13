@@ -183,6 +183,7 @@ mod proof_answer_tests {
     #[test]
     fn failure_stall_and_overflow_keep_their_proof_outcomes() {
         let failure = Answer::Fails(Box::new(FailInfo {
+            learned: Vec::new(),
             leaf: CanonGoal {
                 kind: GoalKind::Implements,
                 n_vars: 0,
@@ -197,6 +198,7 @@ mod proof_answer_tests {
         assert!(matches!(
             proof_answer(Answer::Stalled {
                 on: vec![InferVar::from_raw(3), InferVar::from_raw(5)],
+                learned: Vec::new(),
             }),
             Ok(Proof::Stalled)
         ));

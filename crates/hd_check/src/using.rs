@@ -95,10 +95,7 @@ impl Ck<'_, '_> {
                 };
                 let answer = self.solve(goal)?;
                 if let Answer::Holds { learned, .. } = &answer {
-                    for (v, t) in learned {
-                        let var = pool.intern_ty(&TyData::Infer(*v));
-                        let _ = self.infer.unify(pool, var, *t);
-                    }
+                    let _ = self.infer.unify_batch(pool, learned);
                 }
                 (
                     !matches!(answer, Answer::Fails(_)),
