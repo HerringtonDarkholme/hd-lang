@@ -3186,6 +3186,9 @@ fn run_all(cases: &[Case], store: &Store) -> (Vec<Verdict>, Vec<Duration>) {
     pool(cases.len(), &order, |serial| {
         let started = Instant::now();
         let case = &cases[serial];
+        if timings {
+            eprintln!("conformance-case-start\t{}", case.path);
+        }
         // The thread's Node worker starts while the case builds, so the
         // first run on each thread does not wait for Node to load.
         if case.phase == Phase::Runtime && engine_mode() != EngineMode::WasmtimeOnly {
