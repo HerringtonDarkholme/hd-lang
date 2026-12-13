@@ -64,7 +64,7 @@ pub fn unique_body(cx: &Cx<'_, '_>, item: DefId, ty: Ty) -> StageResult<Body> {
     let name = names.syms.intern("value");
     let value = g.b.local(value_ty, name, local_flags::PARAM, SYN);
     let block = g.b.open_block();
-    let s = g.b.get_as(value, ReadMode::Copy, value_ty, SYN);
+    let s = g.b.get(value, ReadMode::Copy, value_ty, SYN);
     let mut memo = HashMap::default();
     let mut holds = |t: Ty| holds(cx, t, &mut memo);
     match pool.get(ty) {

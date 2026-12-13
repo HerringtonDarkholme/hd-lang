@@ -481,7 +481,7 @@ mod tests {
         let syn = NodeIdx::from_raw(1);
         let block = b.open_block();
         let local = b.local(Ty::STRING, Symbol::from_raw(0), local_flags::PARAM, syn);
-        let read = b.get(local, Ty::STRING, syn);
+        let read = b.get(local, crate::ir::ReadMode::Copy, Ty::STRING, syn);
         let argument = if binding {
             let bound = b.local(Ty::STRING, Symbol::from_raw(1), 0, syn);
             b.set(bound, read, syn);
@@ -502,7 +502,9 @@ mod tests {
             );
             b.set(local, fresh, syn);
         }
-        let argument = argument.map_or(read, |local| b.get(local, Ty::STRING, syn));
+        let argument = argument.map_or(read, |local| {
+            b.get(local, crate::ir::ReadMode::Copy, Ty::STRING, syn)
+        });
         b.call(
             &Callee::Item {
                 def: DefId::from_raw(if takes { 9 } else { 8 }),

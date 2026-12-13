@@ -281,7 +281,7 @@ mod tests {
         let block = b.open_block();
         let p = b.local(Ty::STRING, Symbol::from_raw(1), local_flags::PARAM, node);
         if extra_use {
-            let value = b.get(p, Ty::STRING, node);
+            let value = b.get(p, crate::ir::ReadMode::Copy, Ty::STRING, node);
             b.call(
                 &Callee::Item {
                     def: DefId::from_raw(8),
@@ -293,7 +293,7 @@ mod tests {
                 node,
             );
         }
-        let value = b.get(p, Ty::STRING, node);
+        let value = b.get(p, crate::ir::ReadMode::Copy, Ty::STRING, node);
         let root = if explicit {
             b.emit(Tag::Return, value.0, NONE, Ty::NEVER, node);
             b.close_block(block, None, Ty::NEVER, node)
@@ -508,7 +508,7 @@ mod forwarded_place_tests {
         };
         let mut expected = vec![];
         for _ in 0..width {
-            let source = b.get(param, POINTER, node);
+            let source = b.get(param, crate::ir::ReadMode::Copy, POINTER, node);
             let mut value = source;
             for _ in 0..depth {
                 value = b.call(&callee, &[value], Providers::None, POINTER, node);

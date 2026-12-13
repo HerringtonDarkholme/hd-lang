@@ -175,7 +175,7 @@ fn closures(width: usize, depth: usize, statement: bool, mode: CaptureMode) -> B
             b.capture(sub, x);
             open.push((sub, b.open_block()));
         }
-        let mut tail = b.get(x, Ty::I32, N);
+        let mut tail = b.get(x, hd_tir::ir::ReadMode::Copy, Ty::I32, N);
         let mut ty = Ty::I32;
         while let Some((sub, block)) = open.pop() {
             let root = b.close_block(block, Some(tail), ty, N);

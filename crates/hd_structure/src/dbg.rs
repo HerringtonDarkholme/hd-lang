@@ -342,7 +342,7 @@ pub fn texts_body(cx: &Cx<'_, '_>, item: DefId, args: Ty) -> StageResult<Body> {
         let layout = names.item(FORMAT, "dbg_layout");
         let mut text = call(&mut g, layout, &[e], &[column, v, show], Ty::STRING);
         if matches!(pool.get(pool.fn_view(e)), TyData::Fn { .. }) {
-            let record = g.b.get_as(site, ReadMode::Copy, Ty::STRING, SYN);
+            let record = g.b.get(site, ReadMode::Copy, Ty::STRING, SYN);
             let site_text = names.known.site_function_text;
             text = call(&mut g, site_text, &[], &[record, at, text], Ty::STRING);
         }

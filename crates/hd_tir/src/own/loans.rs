@@ -712,7 +712,7 @@ mod tests {
             b.set(l, r, syn);
             if let Some(arm) = arm {
                 let then = b.close_block(arm, None, Ty::VOID, syn);
-                let cond = b.get(c, Ty::BOOL, syn);
+                let cond = b.get(c, crate::ir::ReadMode::Copy, Ty::BOOL, syn);
                 let arms = b.refs_record(&[then, crate::ir::Ref(NONE)]);
                 b.emit(Tag::If, cond.0, arms, Ty::VOID, syn);
             }
@@ -808,7 +808,7 @@ mod tests {
             let arm = b.open_block();
             read(&mut b, k);
             let then = b.close_block(arm, None, Ty::VOID, syn);
-            let cond = b.get(c, Ty::BOOL, syn);
+            let cond = b.get(c, crate::ir::ReadMode::Copy, Ty::BOOL, syn);
             let arms = b.refs_record(&[then, crate::ir::Ref(NONE)]);
             b.emit(Tag::If, cond.0, arms, Ty::VOID, syn);
         }
@@ -820,7 +820,7 @@ mod tests {
                 let exit = b.open_block();
                 b.emit(Tag::Break, lp.0.raw(), NONE, Ty::NEVER, syn);
                 let exit = b.close_block(exit, None, Ty::NEVER, syn);
-                let cond = b.get(c, Ty::BOOL, syn);
+                let cond = b.get(c, crate::ir::ReadMode::Copy, Ty::BOOL, syn);
                 let arms = b.refs_record(&[exit, crate::ir::Ref(NONE)]);
                 b.emit(Tag::If, cond.0, arms, Ty::VOID, syn);
             }

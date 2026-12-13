@@ -345,7 +345,7 @@ mod tests {
                     Ty::VOID,
                     n,
                 );
-                address = b.get(alias, LOCAL_REF, n);
+                address = b.get(alias, crate::ir::ReadMode::Copy, LOCAL_REF, n);
             }
             let p = b.place(&Place {
                 root: PlaceRoot::Value(address),

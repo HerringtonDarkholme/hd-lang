@@ -268,16 +268,16 @@ mod tests {
                 proj: vec![Proj::Deref, Proj::Field(0), Proj::Deref],
             });
             if control == 1 {
-                let value = b.get(second, Ty::I32, n);
+                let value = b.get(second, crate::ir::ReadMode::Copy, Ty::I32, n);
                 b.set(parameter, value, n);
             } else if control == 2 {
                 let place = b.place(&Place::local(parameter));
                 b.emit(Tag::Ref, place, ref_word::LOCAL | ref_word::MUT, Ty::I32, n);
             }
-            let value = b.get(parameter, Ty::I32, n);
+            let value = b.get(parameter, crate::ir::ReadMode::Copy, Ty::I32, n);
             let alias = b.local(Ty::I32, Symbol::NONE, 0, n);
             b.set(alias, value, n);
-            let value = b.get(alias, Ty::I32, n);
+            let value = b.get(alias, crate::ir::ReadMode::Copy, Ty::I32, n);
             let indirect = b.place(&Place {
                 root: PlaceRoot::Value(value),
                 proj: vec![Proj::Deref],
@@ -315,7 +315,7 @@ mod tests {
                 for _ in 0..depth {
                     let alias = b.local(Ty::I32, Symbol::NONE, 0, n);
                     b.set(alias, value, n);
-                    value = b.get(alias, Ty::I32, n);
+                    value = b.get(alias, crate::ir::ReadMode::Copy, Ty::I32, n);
                 }
                 targets.push(b.place(&Place {
                     root: PlaceRoot::Value(value),
@@ -357,7 +357,7 @@ mod tests {
             Ty::I32,
             n,
         );
-        let read = b.get(alias, Ty::I32, n);
+        let read = b.get(alias, crate::ir::ReadMode::Copy, Ty::I32, n);
         let observed = b.place(&Place {
             root: PlaceRoot::Value(read),
             proj: vec![Proj::Deref],

@@ -277,7 +277,7 @@ mod tests {
         let mut local = b.local(Ty::I32, Symbol::from_raw(0), 0, NodeIdx::NONE);
         let mut roles = Vec::new();
         for _ in 0..depth {
-            let value = b.get(local, Ty::I32, NodeIdx::NONE);
+            let value = b.get(local, crate::ir::ReadMode::Copy, Ty::I32, NodeIdx::NONE);
             let arg = b.coerce(Coercion::Identity, 0, value, Ty::I32, NodeIdx::NONE);
             local = b.local(Ty::I32, Symbol::from_raw(0), 0, NodeIdx::NONE);
             b.set(local, arg, NodeIdx::NONE);
@@ -293,9 +293,9 @@ mod tests {
             b.emit(Tag::Ref, word, 0, Ty::I32, NodeIdx::NONE);
         }
         let copy = b.local(Ty::I32, Symbol::from_raw(0), 0, NodeIdx::NONE);
-        let value = b.get(local, Ty::I32, NodeIdx::NONE);
+        let value = b.get(local, crate::ir::ReadMode::Copy, Ty::I32, NodeIdx::NONE);
         b.set(copy, value, NodeIdx::NONE);
-        b.get(copy, Ty::I32, NodeIdx::NONE);
+        b.get(copy, crate::ir::ReadMode::Copy, Ty::I32, NodeIdx::NONE);
         // These raw internal owner tests do not model type layout; only
         // the place/value identity census is under test.
         let mut body = b.body_mut().clone();
@@ -353,7 +353,7 @@ mod tests {
             let external = b.local(Ty::I32, Symbol::from_raw(0), 0, NodeIdx::NONE);
             let mut roles = Vec::new();
             for _ in 0..width {
-                let arg = b.get(external, Ty::I32, NodeIdx::NONE);
+                let arg = b.get(external, crate::ir::ReadMode::Copy, Ty::I32, NodeIdx::NONE);
                 let parameter = b.local(Ty::I32, Symbol::from_raw(0), 0, NodeIdx::NONE);
                 b.set(parameter, arg, NodeIdx::NONE);
                 roles.push((parameter, arg.0));

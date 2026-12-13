@@ -21,6 +21,7 @@ use hd_diag::{Code, DiagBuf};
 use hd_resolve::{FnSig, Item, ItemData, Lookup, ModuleScope, MustUse, Names, Src};
 use hd_syntax::{NodeRef, SyntaxKind, TokenKind};
 use hd_tir::Body;
+use hd_tir::ir::ReadMode;
 use hd_tir::ir::{
     BodyKind, Callee, Coercion, LoopMark, NONE, Ref, SubMark, Tag, TirBuilder, VerifyError,
     local_flags,
@@ -2537,7 +2538,7 @@ impl Ck<'_, '_> {
         if self.pool().has_poison(t) {
             self.read_poison_name = true;
         }
-        (self.b.get(l, t, n.index()), t)
+        (self.b.get(l, ReadMode::Use, t, n.index()), t)
     }
 
     /// The checks and marks of a read of local `l`, declared at scope
@@ -2830,13 +2831,13 @@ impl Ck<'_, '_> {
                 let mut values = Vec::with_capacity(fields.len());
                 let mut index = 0_u32;
                 for (from, to) in fields.iter().copied() {
-                    let value = self.b.field(r, index, from, n.index());
+                    let value = self.b.field(r, index, ReadMode::Use, from, n.index());
                     values.push(self.coerce(value, from, to, n, what, position));
                     index += 1;
                 }
                 let tail = match (from_rest, to_rest) {
                     (Some(from), Some(to)) => {
-                        let value = self.b.field(r, index, from, n.index());
+                        let value = self.b.field(r, index, ReadMode::Use, from, n.index());
                         self.coerce(value, from, to, n, what, position).0
                     }
                     _ => NONE,
@@ -5388,7 +5389,7 @@ impl Ck<'_, '_> {
             if leaf.kind() == SyntaxKind::PlaceholderExpr {
                 continue;
             }
-            let er = self.b.field(r, k, et, rhs.index());
+            let er = self.b.field(r, k, ReadMode::Use, et, rhs.index());
             if leaf.kind() == SyntaxKind::TupleExpr {
                 self.assigned_parts(leaf, rhs, Some((er, et)), out)?;
             } else {

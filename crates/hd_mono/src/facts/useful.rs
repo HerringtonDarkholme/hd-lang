@@ -409,7 +409,7 @@ mod tests {
         let block = b.open_block();
         let args: Vec<_> = params
             .iter()
-            .map(|&p| b.get(p, Ty::I32, NodeIdx::NONE))
+            .map(|&p| b.get(p, hd_tir::ir::ReadMode::Copy, Ty::I32, NodeIdx::NONE))
             .collect();
         let result = call(&mut b, callee, &args);
         if finds {
@@ -497,12 +497,12 @@ mod tests {
         let held = b.local(pair, Symbol::NONE, 0, NodeIdx::NONE);
         let alias = b.local(reference, Symbol::NONE, 0, NodeIdx::NONE);
         let block = b.open_block();
-        let value = b.get(p, pair, NodeIdx::NONE);
+        let value = b.get(p, hd_tir::ir::ReadMode::Copy, pair, NodeIdx::NONE);
         b.set(held, value, NodeIdx::NONE);
         let place = b.place(&Place::local(held));
         let borrow = b.emit(Tag::Ref, place, ref_word::LOCAL, reference, NodeIdx::NONE);
         b.set(alias, borrow, NodeIdx::NONE);
-        let source = b.get(alias, reference, NodeIdx::NONE);
+        let source = b.get(alias, hd_tir::ir::ReadMode::Copy, reference, NodeIdx::NONE);
         let place = b.place(&Place {
             root: PlaceRoot::Value(source),
             proj: vec![Proj::Deref, Proj::Field(0)],
@@ -530,7 +530,7 @@ mod tests {
         let block = b.open_block();
         let lp = b.open_loop();
         let inner = b.open_block();
-        let value = b.get(p, Ty::I32, NodeIdx::NONE);
+        let value = b.get(p, hd_tir::ir::ReadMode::Copy, Ty::I32, NodeIdx::NONE);
         b.emit(Tag::Break, lp.0.raw(), value.0, Ty::NEVER, NodeIdx::NONE);
         let body = b.close_block(inner, None, Ty::VOID, NodeIdx::NONE);
         let result = b.close_loop(lp, body, Ty::I32, NodeIdx::NONE);
@@ -541,7 +541,7 @@ mod tests {
         let p = parameter(&mut b, Ty::I32);
         parameter(&mut b, Ty::I32);
         let block = b.open_block();
-        let value = b.get(p, Ty::I32, NodeIdx::NONE);
+        let value = b.get(p, hd_tir::ir::ReadMode::Copy, Ty::I32, NodeIdx::NONE);
         let result = call(&mut b, producer.item, &[value]);
         let result = call(&mut b, FIND, &[result]);
         let root = b.close_block(block, Some(result), Ty::I32, NodeIdx::NONE);
@@ -572,13 +572,18 @@ mod tests {
         let sub = b.open_sub(&[inner_param]);
         b.capture(sub, captured);
         let inner = b.open_block();
-        let capture = b.get(captured, Ty::I32, NodeIdx::NONE);
+        let capture = b.get(captured, hd_tir::ir::ReadMode::Copy, Ty::I32, NodeIdx::NONE);
         call(&mut b, FIND, &[capture]);
-        let arg = b.get(inner_param, Ty::I32, NodeIdx::NONE);
+        let arg = b.get(
+            inner_param,
+            hd_tir::ir::ReadMode::Copy,
+            Ty::I32,
+            NodeIdx::NONE,
+        );
         let result = call(&mut b, FIND, &[arg]);
         let inner = b.close_block(inner, Some(result), Ty::I32, NodeIdx::NONE);
         let closure = b.close_sub(sub, inner, Ty::I32, NodeIdx::NONE);
-        let arg = b.get(actual, Ty::I32, NodeIdx::NONE);
+        let arg = b.get(actual, hd_tir::ir::ReadMode::Copy, Ty::I32, NodeIdx::NONE);
         let args = b.call_args_record(&[arg], Providers::None);
         let result = b.emit(Tag::CallValue, closure.0, args, Ty::I32, NodeIdx::NONE);
         let root = b.close_block(block, Some(result), Ty::I32, NodeIdx::NONE);

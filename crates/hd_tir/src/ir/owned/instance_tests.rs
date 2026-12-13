@@ -38,7 +38,7 @@ fn body(pool: &InternPool, t: Ty) -> Body {
     let mut b = TirBuilder::new(F, BodyKind::Fn);
     let blk = b.open_block();
     let x = b.local(t, Symbol::from_raw(0), local_flags::PARAM, n);
-    let get = b.get(x, t, n);
+    let get = b.get(x, crate::ir::ReadMode::Copy, t, n);
     let callee = Callee::Item {
         def: DefId::from_raw(2),
         targs: pool.list(&[t]),
@@ -108,7 +108,7 @@ fn trait_call(pool: &InternPool, t: Ty, choice: (ChoiceKind, u32)) -> Body {
     let mut b = TirBuilder::new(F, BodyKind::Fn);
     let blk = b.open_block();
     let x = b.local(t, Symbol::from_raw(0), local_flags::PARAM, n);
-    let get = b.get(x, t, n);
+    let get = b.get(x, crate::ir::ReadMode::Copy, t, n);
     let callee = Callee::TraitMethod {
         trait_: DefId::from_raw(5),
         method: DefId::from_raw(6),

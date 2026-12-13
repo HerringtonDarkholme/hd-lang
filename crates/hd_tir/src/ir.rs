@@ -2472,32 +2472,26 @@ impl TirBuilder {
         self.record(&words)
     }
 
-    /// `Read [@def]`: top-level binding `def`, of type `ty`, read whole
-    /// with mode `use`.
-    pub fn read_global(&mut self, def: DefId, ty: Ty, syn: NodeIdx) -> Ref {
+    /// `Read mode [@def]`: top-level binding `def`, of type `ty`, read
+    /// whole.
+    pub fn read_global(&mut self, def: DefId, mode: ReadMode, ty: Ty, syn: NodeIdx) -> Ref {
         let word = self.place(&Place {
             root: PlaceRoot::Global(def, ty),
             proj: vec![],
         });
-        self.push(Tag::Read, word, ReadMode::Use as u32, ty, syn)
+        self.push(Tag::Read, word, mode as u32, ty, syn)
     }
 
-    /// `Read [%base .k]`: field `k` of a struct, newtype or tuple value,
-    /// mode `use`.
-    pub fn field(&mut self, base: Ref, k: u32, ty: Ty, syn: NodeIdx) -> Ref {
+    /// `Read mode [%base .k]`: field `k` of a struct, newtype or tuple
+    /// value.
+    pub fn field(&mut self, base: Ref, k: u32, mode: ReadMode, ty: Ty, syn: NodeIdx) -> Ref {
         let word = self.record(&[place::ROOT_VALUE, base.0, place::PROJ_FIELD | k]);
-        self.push(Tag::Read, word, ReadMode::Use as u32, ty, syn)
+        self.push(Tag::Read, word, mode as u32, ty, syn)
     }
 
-    /// `Read [%base as .variant .k]`: field `k` of the payload of enum
-    /// value `base`, known to hold `variant`, mode `use`.
-    pub fn payload(&mut self, base: Ref, variant: u32, k: u32, ty: Ty, syn: NodeIdx) -> Ref {
-        self.payload_as(base, (variant, k), ReadMode::Use, ty, syn)
-    }
-
-    /// [`Self::payload`] marked `mode`, for a body the checker does not
-    /// mark: a generated one marks each read it writes (invariant 26).
-    pub fn payload_as(
+    /// `Read mode [%base as .variant .k]`: field `k` of the payload of
+    /// enum value `base`, known to hold `variant`.
+    pub fn payload(
         &mut self,
         base: Ref,
         (variant, k): (u32, u32),
@@ -2727,12 +2721,10 @@ impl TirBuilder {
         self.body.local_flags.push(flags);
         l
     }
-    pub fn get(&mut self, l: LocalId, ty: Ty, syn: NodeIdx) -> Ref {
-        self.get_as(l, ReadMode::Use, ty, syn)
-    }
-    /// [`Self::get`] marked `mode`, for a body the checker does not mark:
-    /// a generated one marks each read it writes (invariant 26).
-    pub fn get_as(&mut self, l: LocalId, mode: ReadMode, ty: Ty, syn: NodeIdx) -> Ref {
+    /// `Read mode [$l]`. Every read names its mark (invariant 26): the
+    /// checker's own reads are `use` until it marks them, and any other
+    /// body's say what the read does.
+    pub fn get(&mut self, l: LocalId, mode: ReadMode, ty: Ty, syn: NodeIdx) -> Ref {
         let word = self.place(&Place::local(l));
         self.push(Tag::Read, word, mode as u32, ty, syn)
     }
@@ -3726,7 +3718,7 @@ mod tests {
         let blk = b.open_block();
         let x = b.local(Ty::I32, Symbol::from_raw(0), super::local_flags::PARAM, n);
         let one = b.const_value(Ty::I32, 3);
-        let g = b.get(x, Ty::I32, n);
+        let g = b.get(x, crate::ir::ReadMode::Copy, Ty::I32, n);
         let sum = b.prim(0, &[g, one], Ty::I32, n);
         let callee = Callee::Item {
             def: DefId::from_raw(9),
@@ -3737,7 +3729,7 @@ mod tests {
         let cl = b.open_sub(&[]);
         let inner = b.open_block();
         b.capture(cl, x);
-        let ig = b.get(x, Ty::I32, n);
+        let ig = b.get(x, crate::ir::ReadMode::Copy, Ty::I32, n);
         let ib = b.close_block(inner, Some(ig), Ty::I32, n);
         b.close_sub(cl, ib, Ty::I32, n);
         let lp = b.open_loop();
@@ -4004,7 +3996,7 @@ mod tests {
         let blk = b.open_block();
         let x = b.local(Ty::I32, Symbol::from_raw(0), super::local_flags::PARAM, n);
         let one = b.const_value(Ty::I32, 1);
-        let g = b.get(x, Ty::I32, n);
+        let g = b.get(x, crate::ir::ReadMode::Copy, Ty::I32, n);
         let rec = b.refs_record(&[g]);
         let v = b.emit(Tag::Vector, VecOp::Splat as u32, rec, Ty::I32, n);
         let rec = b.refs_record(&[v, one]);
@@ -4251,7 +4243,7 @@ mod tests {
         let r = b.local(Ty(42), Symbol::from_raw(3), 0, n);
         let x = b.place(&"[*$0 .0]".parse().expect("place"));
         let read = b.emit(Tag::Read, x, ReadMode::Use as u32, Ty::I32, n);
-        let d = b.get(dx, Ty::I32, n);
+        let d = b.get(dx, crate::ir::ReadMode::Copy, Ty::I32, n);
         let sum = b.prim(PrimOp::Add as u32, &[read, d], Ty::I32, n);
         b.emit(Tag::Store, x, sum.0, Ty::VOID, n);
         let one = b.const_value(Ty::I32, 1);
@@ -4260,7 +4252,7 @@ mod tests {
         let rf = b.emit(Tag::Ref, at_p, 1, Ty(42), n);
         let at_r = b.place(&Place::local(r));
         b.emit(Tag::Store, at_r, rf.0, Ty::VOID, n);
-        let rv = b.get(r, Ty(42), n);
+        let rv = b.get(r, crate::ir::ReadMode::Copy, Ty(42), n);
         let five = b.const_value(Ty::I32, 5);
         let through = b.place(&Place {
             root: PlaceRoot::Value(rv),
@@ -4278,7 +4270,7 @@ mod tests {
         let mut b = TirBuilder::new(DefId::from_raw(4), BodyKind::Fn);
         let n = NodeIdx::from_raw(1);
         let blk = b.open_block();
-        let g = b.read_global(DefId::from_raw(9), Ty::I32, n);
+        let g = b.read_global(DefId::from_raw(9), crate::ir::ReadMode::Copy, Ty::I32, n);
         let root = b.close_block(blk, Some(g), Ty::I32, n);
         let mut body = b.finish(root, &[]).expect("verifies");
         assert_eq!(body.global_read(0), Some(DefId::from_raw(9)));
@@ -4309,13 +4301,13 @@ mod tests {
         let n = NodeIdx::from_raw(1);
         let blk = b.open_block();
         let v = b.const_value(Ty::I32, 7);
-        let f = b.field(v, 2, Ty::I32, n);
+        let f = b.field(v, 2, crate::ir::ReadMode::Copy, Ty::I32, n);
         let place = b.place(&super::Place {
             root: super::PlaceRoot::Value(f),
             proj: vec![super::Proj::Deref, super::Proj::Field(1)],
         });
         let d = b.emit(Tag::Read, place, 0, Ty::I32, n);
-        let p = b.payload(d, 1, 0, Ty::I32, n);
+        let p = b.payload(d, (1, 0), crate::ir::ReadMode::Copy, Ty::I32, n);
         let whole = b.place(&"[*%2]".parse().expect("place"));
         let r = b.emit(Tag::Read, whole, 0, Ty::I32, n);
         let root = b.close_block(blk, Some(r), Ty::I32, n);
@@ -4360,12 +4352,12 @@ mod tests {
             shown,
             [
                 "Read [*$0 .0] [] 0".to_owned(),
-                "Read [$1] [] 0".to_owned(),
+                "Read [$1] [] 1".to_owned(),
                 "Store [*$0 .0] [2]".to_owned(),
                 format!("Store [$2] [{}]", c(0)),
                 "Ref [$2] [] 1".to_owned(),
                 "Store [$3] [5]".to_owned(),
-                "Read [$3] [] 0".to_owned(),
+                "Read [$3] [] 1".to_owned(),
                 format!("Store [*%7] [7, {}]", c(1)),
             ]
         );

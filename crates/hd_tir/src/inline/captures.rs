@@ -340,7 +340,7 @@ pub(crate) mod tests {
                 b.set(x, two, N);
                 None
             } else {
-                Some(b.get(x, Ty::I32, N))
+                Some(b.get(x, crate::ir::ReadMode::Copy, Ty::I32, N))
             };
             let ty = if mode.shares() { Ty::VOID } else { Ty::I32 };
             let root = b.close_block(inner, tail, ty, N);

@@ -62,7 +62,7 @@ fn matches_after(pool: &InternPool, k: usize, after: After) -> Body {
         let label = u32::try_from(b.body().label_inst.len()).unwrap();
         b.body_mut().label_inst.push(NONE);
         let blk = b.open_block();
-        let at = b.get(i, Ty::I32, N);
+        let at = b.get(i, hd_tir::ir::ReadMode::Copy, Ty::I32, N);
         let ten = b.const_value(Ty::I32, 10);
         let done = b.prim(hd_tir::ir::PrimOp::Ge as u32, &[at, ten], Ty::BOOL, N);
         let taken = b.open_block();
@@ -72,7 +72,7 @@ fn matches_after(pool: &InternPool, k: usize, after: After) -> Body {
         let taken = b.close_block(taken, None, Ty::NEVER, N);
         let arms = b.refs_record(&[taken, Ref(NONE)]);
         b.emit(Tag::If, done.0, arms, Ty::VOID, N);
-        let v = b.get(i, Ty::I32, N);
+        let v = b.get(i, hd_tir::ir::ReadMode::Copy, Ty::I32, N);
         let some = b.refs_record(&[v]);
         let nv1 = b.emit(Tag::NewVariant, 1, some, opt, N);
         b.emit(Tag::Break, label, nv1.0, Ty::NEVER, N);

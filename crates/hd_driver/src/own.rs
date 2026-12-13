@@ -3512,7 +3512,7 @@ impl Env<'_> {
                 ) else {
                     return Ok(None);
                 };
-                let reference = b.payload_as(found, (1, 0), ReadMode::Move, ref_ty, syn);
+                let reference = b.payload(found, (1, 0), ReadMode::Move, ref_ty, syn);
                 let place = b.place(&Place {
                     root: PlaceRoot::Value(reference),
                     proj: vec![Proj::Deref],

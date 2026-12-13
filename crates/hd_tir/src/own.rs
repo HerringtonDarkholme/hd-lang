@@ -2693,7 +2693,7 @@ pub(crate) mod tests {
             for _ in 0..width {
                 let mut alias = parameter;
                 for _ in 0..depth {
-                    let value = b.get(alias, LOCAL_REF, n);
+                    let value = b.get(alias, crate::ir::ReadMode::Copy, LOCAL_REF, n);
                     alias = b.local(LOCAL_REF, Symbol::NONE, 0, n);
                     b.set(alias, value, n);
                 }
@@ -2838,7 +2838,7 @@ pub(crate) mod tests {
                 for _ in 0..depth {
                     let alias = b.local(Ty::I32, Symbol::NONE, 0, n);
                     b.set(alias, address, n);
-                    address = b.get(alias, Ty::I32, n);
+                    address = b.get(alias, crate::ir::ReadMode::Copy, Ty::I32, n);
                 }
                 let word = b.place(&Place {
                     root: PlaceRoot::Value(address),
@@ -2902,10 +2902,25 @@ pub(crate) mod tests {
                 let x = local(b, 0);
                 let s = call(b, 7, &[], Ty::STRING);
                 b.set(x, s, NodeIdx::from_raw(1));
-                let r1 = b.get(x, Ty::STRING, NodeIdx::from_raw(1));
+                let r1 = b.get(
+                    x,
+                    crate::ir::ReadMode::Copy,
+                    Ty::STRING,
+                    NodeIdx::from_raw(1),
+                );
                 call(b, 9, &[r1], Ty::VOID);
-                let r2 = b.get(x, Ty::STRING, NodeIdx::from_raw(1));
-                let r3 = b.get(p, Ty::STRING, NodeIdx::from_raw(1));
+                let r2 = b.get(
+                    x,
+                    crate::ir::ReadMode::Copy,
+                    Ty::STRING,
+                    NodeIdx::from_raw(1),
+                );
+                let r3 = b.get(
+                    p,
+                    crate::ir::ReadMode::Copy,
+                    Ty::STRING,
+                    NodeIdx::from_raw(1),
+                );
                 call(b, 8, &[r2, r3], Ty::VOID);
                 None
             },
@@ -2933,9 +2948,9 @@ pub(crate) mod tests {
             let x = b.local(ty, Symbol::from_raw(0), 0, n);
             let made = call(&mut b, 7, &[], ty);
             b.set(x, made, n);
-            let first = b.get(x, ty, n);
+            let first = b.get(x, crate::ir::ReadMode::Copy, ty, n);
             call(&mut b, 9, &[first], Ty::VOID);
-            let second = b.get(x, ty, n);
+            let second = b.get(x, crate::ir::ReadMode::Copy, ty, n);
             call(&mut b, 9, &[second], Ty::VOID);
         }
         let root = b.close_block(blk, None, Ty::VOID, n);
@@ -3031,13 +3046,13 @@ pub(crate) mod tests {
                 b.set(kept, s, n);
                 let lp = b.open_loop();
                 let body = b.open_block();
-                let r = b.get(kept, Ty::STRING, n);
+                let r = b.get(kept, crate::ir::ReadMode::Copy, Ty::STRING, n);
                 call(b, 8, &[r], Ty::VOID);
                 let t = call(b, 7, &[], Ty::STRING);
                 b.set(fresh, t, n);
                 // A call between keeps the local (`values::forward`).
                 call(b, 8, &[], Ty::VOID);
-                let r = b.get(fresh, Ty::STRING, n);
+                let r = b.get(fresh, crate::ir::ReadMode::Copy, Ty::STRING, n);
                 call(b, 9, &[r], Ty::VOID);
                 let body = b.close_block(body, None, Ty::VOID, n);
                 b.close_loop(lp, body, Ty::VOID, n);
@@ -3085,17 +3100,17 @@ pub(crate) mod tests {
                 let kept = local(b, 0);
                 let s = call(b, 7, &[], Ty::STRING);
                 b.set(once, s, n);
-                let r = b.get(once, Ty::STRING, n);
+                let r = b.get(once, crate::ir::ReadMode::Copy, Ty::STRING, n);
                 call(b, 9, &[r], Ty::VOID);
                 // A store again starts a new value (step 7a).
                 let s = call(b, 7, &[], Ty::STRING);
                 b.set(once, s, n);
-                let r = b.get(once, Ty::STRING, n);
+                let r = b.get(once, crate::ir::ReadMode::Copy, Ty::STRING, n);
                 call(b, 9, &[r], Ty::VOID);
                 let t = call(b, 7, &[], Ty::STRING);
                 b.set(kept, t, n);
                 call(b, 8, &[], Ty::VOID);
-                let r = b.get(kept, Ty::STRING, n);
+                let r = b.get(kept, crate::ir::ReadMode::Copy, Ty::STRING, n);
                 call(b, 9, &[r], Ty::VOID);
                 None
             },
@@ -3119,7 +3134,7 @@ pub(crate) mod tests {
                 for _ in 0..2 {
                     let s = call(b, 7, &[], Ty::STRING);
                     b.set(repeated, s, n);
-                    let r = b.get(repeated, Ty::STRING, n);
+                    let r = b.get(repeated, crate::ir::ReadMode::Copy, Ty::STRING, n);
                     call(b, 9, &[r], Ty::VOID);
                 }
                 None
@@ -3150,13 +3165,13 @@ pub(crate) mod tests {
                 let x = local(b, 0);
                 let s = call(b, 7, &[], Ty::STRING);
                 b.set(x, s, n);
-                let r1 = b.get(x, Ty::STRING, n);
+                let r1 = b.get(x, crate::ir::ReadMode::Copy, Ty::STRING, n);
                 call(b, 8, &[r1], Ty::VOID);
-                let r2 = b.get(x, Ty::STRING, n);
+                let r2 = b.get(x, crate::ir::ReadMode::Copy, Ty::STRING, n);
                 let t = call(b, 7, &[], Ty::STRING);
                 b.set(x, t, n);
                 call(b, 8, &[r2], Ty::VOID);
-                let r3 = b.get(x, Ty::STRING, n);
+                let r3 = b.get(x, crate::ir::ReadMode::Copy, Ty::STRING, n);
                 call(b, 9, &[r3], Ty::VOID);
                 None
             },
@@ -3185,11 +3200,11 @@ pub(crate) mod tests {
                 let item = local(b, 0);
                 let l = call(b, 6, &[], us);
                 b.set(list, l, n);
-                let h = b.get(list, us, n);
+                let h = b.get(list, crate::ir::ReadMode::Copy, us, n);
                 let word = b.place(&format!("[%{} .0]", h.0).parse().expect("place"));
                 let e = b.emit(Tag::Read, word, ReadMode::Use as u32, Ty::STRING, n);
                 b.set(item, e, n);
-                let r = b.get(item, Ty::STRING, n);
+                let r = b.get(item, crate::ir::ReadMode::Copy, Ty::STRING, n);
                 call(b, 8, &[r], Ty::VOID);
                 let o = call(b, 6, &[], us);
                 let word = b.place(&format!("[*%{} .0]", o.0).parse().expect("place"));
@@ -3339,14 +3354,14 @@ pub(crate) mod tests {
             let word = b.place(&"[*$0 .0]".parse().expect("place"));
             let r = b.emit(Tag::Read, word, ReadMode::Use as u32, Ty::STRING, n);
             let args = if receive {
-                vec![b.get(p, Ty::STRING, n)]
+                vec![b.get(p, crate::ir::ReadMode::Copy, Ty::STRING, n)]
             } else {
                 vec![]
             };
             call(&mut b, 8, &args, Ty::VOID);
             call(&mut b, 8, &[r], Ty::VOID);
             // Keeps the owned parameter, and so its referent, past the span.
-            let whole = b.get(p, Ty::STRING, n);
+            let whole = b.get(p, crate::ir::ReadMode::Copy, Ty::STRING, n);
             call(&mut b, 8, &[whole], Ty::VOID);
             let root = b.close_block(blk, None, Ty::VOID, n);
             b.finish(root, &[]).expect("verifies")
@@ -3393,7 +3408,7 @@ pub(crate) mod tests {
             b.emit(Tag::Store, word, v.0, Ty::VOID, n);
             call(&mut b, 8, &[r], Ty::VOID);
             // Keeps the owned parameter, and so its referent, past the span.
-            let whole = b.get(p, Ty::STRING, n);
+            let whole = b.get(p, crate::ir::ReadMode::Copy, Ty::STRING, n);
             call(&mut b, 8, &[whole], Ty::VOID);
             let root = b.close_block(blk, None, Ty::VOID, n);
             b.finish(root, &[]).expect("verifies")
@@ -3438,7 +3453,7 @@ pub(crate) mod tests {
             let keep = local(&mut b, 0);
             let word = b.place(&"[*$0 .0]".parse().expect("place"));
             let r = b.emit(Tag::Read, word, ReadMode::Use as u32, Ty::STRING, n);
-            let whole = b.get(q, Ty::STRING, n);
+            let whole = b.get(q, crate::ir::ReadMode::Copy, Ty::STRING, n);
             let weak = b.coerce(crate::ir::Coercion::Weaken, 0, whole, Ty::STRING, n);
             if stored {
                 b.set(keep, weak, n);
@@ -3452,7 +3467,7 @@ pub(crate) mod tests {
             b.emit(Tag::Store, word, v.0, Ty::VOID, n);
             call(&mut b, 8, &[r], Ty::VOID);
             // Keeps the owned parameter, and so its referent, past the span.
-            let whole = b.get(p, Ty::STRING, n);
+            let whole = b.get(p, crate::ir::ReadMode::Copy, Ty::STRING, n);
             call(&mut b, 8, &[whole], Ty::VOID);
             let root = b.close_block(blk, None, Ty::VOID, n);
             b.finish(root, &[]).expect("verifies")
@@ -3605,13 +3620,13 @@ pub(crate) mod tests {
                 b.set(y, t, n);
                 let c = call(b, 6, &[], Ty::BOOL);
                 let then = b.open_block();
-                let r = b.get(x, Ty::STRING, n);
+                let r = b.get(x, crate::ir::ReadMode::Copy, Ty::STRING, n);
                 call(b, 9, &[r], Ty::VOID);
-                let r = b.get(y, Ty::STRING, n);
+                let r = b.get(y, crate::ir::ReadMode::Copy, Ty::STRING, n);
                 call(b, 9, &[r], Ty::VOID);
                 let then = b.close_block(then, None, Ty::VOID, n);
                 let els = b.open_block();
-                let r = b.get(x, Ty::STRING, n);
+                let r = b.get(x, crate::ir::ReadMode::Copy, Ty::STRING, n);
                 call(b, 9, &[r], Ty::VOID);
                 let els = b.close_block(els, None, Ty::VOID, n);
                 let arms = b.refs_record(&[then, els]);
@@ -3651,7 +3666,7 @@ pub(crate) mod tests {
         let then = b.open_block();
         let then = b.close_block(then, None, Ty::VOID, n);
         let els = b.open_block();
-        let r = b.get(x, HOOKED, n);
+        let r = b.get(x, crate::ir::ReadMode::Copy, HOOKED, n);
         call(&mut b, 9, &[r], Ty::VOID);
         let els = b.close_block(els, None, Ty::VOID, n);
         let arms = b.refs_record(&[then, els]);
@@ -3701,7 +3716,7 @@ pub(crate) mod tests {
                 b.set(x, s, n);
                 let lp = b.open_loop();
                 let body = b.open_block();
-                let r = b.get(x, Ty::STRING, n);
+                let r = b.get(x, crate::ir::ReadMode::Copy, Ty::STRING, n);
                 call(b, 9, &[r], Ty::VOID);
                 let c = call(b, 6, &[], Ty::BOOL);
                 let then = b.open_block();
@@ -3739,7 +3754,7 @@ pub(crate) mod tests {
             b.set(x, s, at);
             let c = call(&mut b, 6, &[], Ty::BOOL);
             let then = b.open_block();
-            let r = b.get(x, HOOKED, at);
+            let r = b.get(x, crate::ir::ReadMode::Copy, HOOKED, at);
             call(&mut b, 9, &[r], Ty::VOID);
             let then = b.close_block(then, None, Ty::VOID, at);
             let arms = b.refs_record(&[then]);
@@ -3792,7 +3807,7 @@ pub(crate) mod tests {
         b.set(x, s, at);
         let strings: Vec<_> = (0..n).map(|_| call(&mut b, 7, &[], Ty::STRING)).collect();
         call(&mut b, 8, &strings, Ty::VOID);
-        let r = b.get(x, HOOKED, at);
+        let r = b.get(x, crate::ir::ReadMode::Copy, HOOKED, at);
         call(&mut b, 9, &[r], Ty::VOID);
         let root = b.close_block(blk, None, Ty::VOID, at);
         b.finish(root, &[]).expect("verifies")
@@ -3838,7 +3853,7 @@ pub(crate) mod tests {
                 let y = local(b, 0);
                 let s = call(b, 7, &[], Ty::STRING);
                 b.set(x, s, n);
-                let r = b.get(x, Ty::STRING, n);
+                let r = b.get(x, crate::ir::ReadMode::Copy, Ty::STRING, n);
                 call(b, 9, &[r], Ty::VOID);
                 let s = call(b, 7, &[], Ty::STRING);
                 b.set(y, s, n);
@@ -3847,7 +3862,7 @@ pub(crate) mod tests {
                 let aw = call(b, 8, &[a], Ty::VOID);
                 b.body_mut().tags[aw.0 as usize] = Tag::Await;
                 call(b, 9, &[t], Ty::VOID);
-                let r = b.get(y, Ty::STRING, n);
+                let r = b.get(y, crate::ir::ReadMode::Copy, Ty::STRING, n);
                 call(b, 9, &[r], Ty::VOID);
                 None
             },
@@ -3961,7 +3976,7 @@ pub(crate) mod tests {
                 let word = b.place(&format!("[${}]", x.raw()).parse().expect("place"));
                 let r = b.emit(Tag::Ref, word, 0, Ty::STRING, n);
                 call(b, 8, &[r], Ty::VOID);
-                let moved = b.get(x, Ty::STRING, n);
+                let moved = b.get(x, crate::ir::ReadMode::Copy, Ty::STRING, n);
                 call(b, 9, &[moved], Ty::VOID);
                 None
             },
@@ -4175,7 +4190,7 @@ pub(crate) mod tests {
         let mut b = TirBuilder::new(DefId::from_raw(4), BodyKind::Fn);
         let blk = b.open_block();
         let p0 = local(&mut b, local_flags::PARAM);
-        let a = b.get(p0, Ty::STRING, n);
+        let a = b.get(p0, crate::ir::ReadMode::Copy, Ty::STRING, n);
         call(&mut b, 8, &[a], Ty::VOID);
         let root = b.close_block(blk, None, Ty::VOID, n);
         let mut body = b.finish(root, &[]).expect("verifies");
@@ -4193,9 +4208,9 @@ pub(crate) mod tests {
         let n = NodeIdx::from_raw(1);
         let (returns, s) = summarized(
             |b, p0, p1| {
-                let a = b.get(p0, Ty::STRING, n);
+                let a = b.get(p0, crate::ir::ReadMode::Copy, Ty::STRING, n);
                 call(b, 8, &[a], Ty::VOID);
-                let c = b.get(p1, Ty::STRING, n);
+                let c = b.get(p1, crate::ir::ReadMode::Copy, Ty::STRING, n);
                 call(b, 9, &[c], Ty::VOID);
                 None
             },
@@ -4203,13 +4218,16 @@ pub(crate) mod tests {
         );
         assert_eq!(returns, None);
         assert_eq!(s.map(|s| (s.kept, s.borrows)), Some((0b10, 0b01)));
-        let (returns, s) = summarized(|b, _, p1| Some(b.get(p1, Ty::STRING, n)), Ty::STRING);
+        let (returns, s) = summarized(
+            |b, _, p1| Some(b.get(p1, crate::ir::ReadMode::Copy, Ty::STRING, n)),
+            Ty::STRING,
+        );
         assert_eq!((returns, s.and_then(|s| s.returns)), (Some(1), Some(1)));
         let (returns, _) = summarized(
             |b, p0, _| {
                 let s = call(b, 7, &[], Ty::STRING);
                 b.set(p0, s, n);
-                Some(b.get(p0, Ty::STRING, n))
+                Some(b.get(p0, crate::ir::ReadMode::Copy, Ty::STRING, n))
             },
             Ty::STRING,
         );
@@ -4256,9 +4274,9 @@ pub(crate) mod tests {
             let blk = b.open_block();
             let parameter = b.local(ty, Symbol::from_raw(0), local_flags::PARAM, n);
             let binding = b.local(ty, Symbol::from_raw(1), 0, n);
-            let read = b.get(parameter, ty, n);
+            let read = b.get(parameter, crate::ir::ReadMode::Copy, ty, n);
             b.set(binding, read, n);
-            let value = b.get(binding, ty, n);
+            let value = b.get(binding, crate::ir::ReadMode::Copy, ty, n);
             call(&mut b, callee, &[value], Ty::VOID);
             let root = b.close_block(blk, None, Ty::VOID, n);
             let mut body = b.finish(root, &[]).expect("verifies");
@@ -4285,7 +4303,7 @@ pub(crate) mod tests {
             let mut b = TirBuilder::new(DefId::from_raw(4), BodyKind::Fn);
             let blk = b.open_block();
             let p = local(&mut b, local_flags::PARAM);
-            let v = b.get(p, Ty::STRING, n);
+            let v = b.get(p, crate::ir::ReadMode::Copy, Ty::STRING, n);
             let root = root.unwrap_or(PlaceRoot::Local(p));
             let word = b.place(&Place { root, proj });
             b.emit(Tag::Store, word, v.0, Ty::VOID, n);
@@ -4314,14 +4332,14 @@ pub(crate) mod tests {
             let value = local(&mut b, 0);
             let allocation = call(&mut b, 10, &[], Ty::STRING);
             b.set(value, allocation, n);
-            let held = b.get(value, Ty::STRING, n);
+            let held = b.get(value, crate::ir::ReadMode::Copy, Ty::STRING, n);
             let address = call(&mut b, 11, &[held], Ty::prim(hd_types::Prim::Usize));
             if take_other {
                 let other = call(&mut b, 10, &[], Ty::STRING);
                 call(&mut b, 13, &[other], Ty::VOID);
             }
             if take_same {
-                let taken = b.get(value, Ty::STRING, n);
+                let taken = b.get(value, crate::ir::ReadMode::Copy, Ty::STRING, n);
                 call(&mut b, 13, &[taken], Ty::VOID);
             }
             call(&mut b, 12, &[address], Ty::VOID);

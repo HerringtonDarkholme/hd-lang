@@ -118,7 +118,9 @@ fn checked_conversions_can_become_identity_after_inference() {
                 let root = ck.b().open_block();
                 let name = ck.cx().names.syms.intern("input");
                 let local = ck.b().local(from, name, local_flags::PARAM, node.index());
-                let input = ck.b().get(local, from, node.index());
+                let input = ck
+                    .b()
+                    .get(local, hd_tir::ir::ReadMode::Copy, from, node.index());
                 let output = ck.apply_newtype_plan(input, plan);
                 assert_eq!(output, input);
                 ck.b().close_block(root, Some(output), to, node.index());
@@ -151,7 +153,9 @@ fn applying_newtype_conversions_at_depth_1000_fits_a_small_stack() {
                             let root = ck.b().open_block();
                             let sym = ck.cx().names.syms.intern("input");
                             let local = ck.b().local(from, sym, local_flags::PARAM, node.index());
-                            let input = ck.b().get(local, from, node.index());
+                            let input =
+                                ck.b()
+                                    .get(local, hd_tir::ir::ReadMode::Copy, from, node.index());
                             let plan = conv.can(ck, from, to).unwrap();
                             let (out, work) = hd_types::work::count_type_nodes(|| {
                                 ck.apply_newtype_plan(input, plan)

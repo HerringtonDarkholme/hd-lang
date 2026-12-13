@@ -810,7 +810,7 @@ mod tests {
         let syn = NodeIdx::from_raw(1);
         let block = b.open_block();
         let local = b.local(Ty::I32, Symbol::from_raw(0), local_flags::PARAM, syn);
-        let pointer = b.get(local, Ty::I32, syn);
+        let pointer = b.get(local, crate::ir::ReadMode::Copy, Ty::I32, syn);
         let origin = call(&mut b, 7, &[pointer], REFERENCE);
         match intervenes {
             1 => {
@@ -865,7 +865,7 @@ mod tests {
         let syn = NodeIdx::from_raw(1);
         let block = b.open_block();
         let local = b.local(Ty::I32, Symbol::from_raw(0), local_flags::PARAM, syn);
-        let scalar = b.get(local, Ty::I32, syn);
+        let scalar = b.get(local, crate::ir::ReadMode::Copy, Ty::I32, syn);
         let word = local.raw() | crate::ir::place::BARE_LOCAL;
         let reference = b.emit(Tag::Ref, word, 0, REFERENCE, syn);
         let owned = b.emit(Tag::Ref, word, ref_word::TAKES, REFERENCE, syn);

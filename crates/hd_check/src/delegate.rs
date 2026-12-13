@@ -15,6 +15,7 @@ use hd_intern::PathKind;
 use hd_resolve::{FnSig, ImplKind, ItemData};
 use hd_syntax::{NodeRef, SyntaxKind};
 use hd_tir::Body;
+use hd_tir::ir::ReadMode;
 use hd_tir::ir::{BodyKind, Callee, local_flags};
 use hd_types::AdtId;
 use hd_types::solver::TraitRef;
@@ -195,7 +196,7 @@ impl Forwarder {
             // (`trait.by.generated-receiver`).
             let (sl, st) = params[0];
             // The receiver `self.E`, with `self`'s access.
-            let sv = ck.b.get(sl, st, at);
+            let sv = ck.b.get(sl, ReadMode::Use, st, at);
             if let Some((_, mutable)) = ck.ref_of(st) {
                 // A `&self` or `&mut self` receiver of a struct (never a
                 // counted one, which has no forwarder): a
@@ -209,10 +210,10 @@ impl Forwarder {
                 let rt = ck.ref_ty(ft, mutable, false);
                 refs.push(ck.make_ref(&place, mutable, rt, node));
             } else {
-                refs.push(ck.b.field(sv, idx, self.part, at));
+                refs.push(ck.b.field(sv, idx, ReadMode::Use, self.part, at));
             }
             for &(l, t) in &params[1..] {
-                refs.push(ck.b.get(l, t, at));
+                refs.push(ck.b.get(l, ReadMode::Use, t, at));
             }
         }
         // `Tr::m` at the part: the trait's arguments, then the method's
@@ -278,14 +279,14 @@ impl Forwarder {
                 if (receiver || ck.ref_of(t).is_some_and(|(_, m)| !m))
                     && conv.local_receiver(&ck, t, want)
                 {
-                    let v = ck.b.get(l, t, at);
+                    let v = ck.b.get(l, ReadMode::Use, t, at);
                     refs.push(ck.retype(v, want, at));
                     continue;
                 }
                 let Some(plan) = conv.can(&ck, t, want) else {
                     return Ok(Forwarded::Position(self.position_message(&ck, t)));
                 };
-                let v = ck.b.get(l, t, at);
+                let v = ck.b.get(l, ReadMode::Use, t, at);
                 refs.push(Conversion::apply(&mut ck, v, plan, node));
             }
             let Some(plan) = conv.can(&ck, ret, sig_ret) else {

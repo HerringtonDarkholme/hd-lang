@@ -518,7 +518,7 @@ pub fn shim(
     let v = if at {
         Src::At(Vec::new())
     } else {
-        Src::Val(b.get_as(x, ReadMode::Borrow, t, n))
+        Src::Val(b.get(x, ReadMode::Borrow, t, n))
     };
     let mut w = Writer {
         pool,
@@ -529,9 +529,6 @@ pub fn shim(
         at: at.then_some(x),
         param: x,
     };
-    if let Src::Val(v) = v {
-        w.borrow(v);
-    }
     w.whole(t, v, &[])?;
     let root = w.b.close_block(root, None, Ty::VOID, n);
     w.b.body_mut().phase = Phase::Lowered;
@@ -760,8 +757,8 @@ impl Writer<'_> {
             let arm = self.b.open_block();
             for (j, &f) in (0u32..).zip(fields) {
                 if self.counts.of(self.pool, self.env, f)? != Count::None {
-                    let p = self.b.payload(v, k, j, f, n);
-                    self.borrow(p);
+                    // The read takes no count: the shim's statements are its counts.
+                    let p = self.b.payload(v, (k, j), ReadMode::Borrow, f, n);
                     let at = step(path, &[Proj::Variant(k), Proj::Field(j)]);
                     self.part(f, Src::Val(p), &at)?;
                 }
@@ -782,18 +779,10 @@ impl Writer<'_> {
     fn field(&mut self, v: &Src, k: u32, t: Ty) -> Src {
         match v {
             Src::Val(v) => {
-                let f = self.b.field(*v, k, t, NodeIdx::NONE);
-                self.borrow(f);
+                let f = self.b.field(*v, k, ReadMode::Borrow, t, NodeIdx::NONE);
                 Src::Val(f)
             }
             Src::At(rp) => Src::At(step(rp, &[Proj::Field(k)])),
-        }
-    }
-
-    /// The read takes no count: the shim's statements are its counts.
-    fn borrow(&mut self, r: Ref) {
-        if let Some(i) = r.as_inst() {
-            self.b.body_mut().data[i.0 as usize][1] = ReadMode::Borrow as u32;
         }
     }
 }

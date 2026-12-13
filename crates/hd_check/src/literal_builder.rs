@@ -18,6 +18,7 @@ use hd_base::{LocalId, StageResult};
 use hd_diag::Code;
 use hd_intern::PathKind;
 use hd_syntax::{NodeRef, SyntaxKind};
+use hd_tir::ir::ReadMode;
 use hd_tir::ir::{Callee, ChoiceKind, NONE, Ref, Tag};
 use hd_types::solver::{Answer, TraitRef};
 use hd_types::{Prim, Ty, TyData, VarKind};
@@ -263,7 +264,7 @@ impl Ck<'_, '_> {
 
     /// The value `bd` built.
     pub(crate) fn builder_value(&mut self, bd: &Builder, n: NodeRef<'_>) -> Ref {
-        self.b.get(bd.local, bd.ty, n.index())
+        self.b.get(bd.local, ReadMode::Use, bd.ty, n.index())
     }
 
     /// A list of type `list_ty` (`List[T]`, which the default
@@ -530,11 +531,11 @@ impl Ck<'_, '_> {
         self.set_local(held, cursor, at);
         let lp = self.b.open_loop();
         let round = self.b.open_block();
-        let cur = self.b.get(held, cursor_ty, at);
+        let cur = self.b.get(held, ReadMode::Use, cursor_ty, at);
         let iterator = self.cx.names.known.iterator;
         let (next, _) = self.trait_call_args(iterator, "next", cur, it_ty, &[], operand)?;
         let some = self.b.open_block();
-        let value = self.b.payload(next, 1, 0, item, at);
+        let value = self.b.payload(next, (1, 0), ReadMode::Use, item, at);
         let value = self.coerce(
             value,
             item,

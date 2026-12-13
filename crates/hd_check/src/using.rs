@@ -12,6 +12,7 @@ use hd_base::{LocalId, StageResult};
 use hd_diag::Code;
 use hd_intern::PathKind;
 use hd_syntax::{NodeRef, SyntaxKind, TokenKind};
+use hd_tir::ir::ReadMode;
 use hd_tir::ir::{ChoiceKind, local_flags};
 use hd_types::solver::{Answer, Evidence, TraitRef};
 use hd_types::{Ty, TyData, VarKind};
@@ -132,7 +133,7 @@ impl Ck<'_, '_> {
         }
         let m = self.b.open_block();
         let recv = if let Some((inner, _)) = referred {
-            let v = self.b.get(l, t, s.index());
+            let v = self.b.get(l, ReadMode::Use, t, s.index());
             let vt = self.deref_ty(inner);
             if matches!(pool.get(self.resolved(vt)), TyData::TraitValue { .. }) {
                 // A trait value passes its payload to the selected trait's

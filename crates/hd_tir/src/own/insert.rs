@@ -841,7 +841,7 @@ mod tests {
             let syn = NodeIdx::NONE;
             let root = b.open_block();
             let local = b.local(Ty::STRING, Symbol::from_raw(1), local_flags::PARAM, syn);
-            let mut base = b.get(local, Ty::STRING, syn);
+            let mut base = b.get(local, crate::ir::ReadMode::Copy, Ty::STRING, syn);
             for _ in 0..aliases {
                 let p = b.place(&Place {
                     root: PlaceRoot::Value(base),

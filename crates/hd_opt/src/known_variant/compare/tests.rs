@@ -21,8 +21,8 @@ enum Between {
 }
 
 fn compare(b: &mut TirBuilder, op: PrimOp, a: LocalId, c: LocalId) -> Ref {
-    let x = b.get(a, I64, N);
-    let y = b.get(c, I64, N);
+    let x = b.get(a, hd_tir::ir::ReadMode::Copy, I64, N);
+    let y = b.get(c, hd_tir::ir::ReadMode::Copy, I64, N);
     b.prim(op as u32, &[x, y], Ty::BOOL, N)
 }
 

@@ -3219,14 +3219,14 @@ mod lending_tests {
         let block = b.open_block();
         let p = b.local(Ty::STRING, Symbol::NONE, local_flags::PARAM, n);
         for _ in 0..width {
-            let mut value = b.get(p, Ty::STRING, n);
+            let mut value = b.get(p, crate::ir::ReadMode::Copy, Ty::STRING, n);
             for _ in 0..depth {
                 value = b.coerce(Coercion::Identity, NONE, value, Ty::STRING, n);
             }
             call(&mut b, 88, &[value], Ty::VOID);
         }
         if read_again {
-            let value = b.get(p, Ty::STRING, n);
+            let value = b.get(p, crate::ir::ReadMode::Copy, Ty::STRING, n);
             call(&mut b, 7, &[value], Ty::VOID);
         }
         let root = b.close_block(block, None, Ty::VOID, n);
@@ -3280,11 +3280,11 @@ mod lending_tests {
         let block = build.open_block();
         let input = build.local(Ty::STRING, Symbol::NONE, local_flags::PARAM, n);
         let local = build.local(Ty::STRING, Symbol::NONE, 0, n);
-        let value = build.get(input, Ty::STRING, n);
+        let value = build.get(input, crate::ir::ReadMode::Copy, Ty::STRING, n);
         build.set(local, value, n);
-        let value = build.get(input, Ty::STRING, n);
+        let value = build.get(input, crate::ir::ReadMode::Copy, Ty::STRING, n);
         call(&mut build, 7, &[value], Ty::VOID);
-        let value = build.get(local, Ty::STRING, n);
+        let value = build.get(local, crate::ir::ReadMode::Copy, Ty::STRING, n);
         call(&mut build, 88, &[value], Ty::VOID);
         let root = build.close_block(block, None, Ty::VOID, n);
         let mut b = build.finish(root, &[]).map_err(|e| format!("{e:?}"))?;
@@ -3483,7 +3483,7 @@ mod lending_tests {
             let block = b.open_block();
             let source = b.local(Ty::STRING, Symbol::NONE, local_flags::PARAM, n);
             let temporary = b.local(Ty::STRING, Symbol::NONE, 0, n);
-            let value = b.get(source, Ty::STRING, n);
+            let value = b.get(source, crate::ir::ReadMode::Copy, Ty::STRING, n);
             b.set(temporary, value, n);
             let place = b.place(&"[$1]".parse().expect("temporary's place"));
             let address = b.emit(Tag::Ref, place, ref_word::LOCAL, LOCAL_REF, n);
@@ -3607,7 +3607,7 @@ mod lending_tests {
                     for _ in 0..depth {
                         let alias = b.local(LOCAL_REF, Symbol::NONE, 0, n);
                         b.set(alias, value, n);
-                        value = b.get(alias, LOCAL_REF, n);
+                        value = b.get(alias, crate::ir::ReadMode::Copy, LOCAL_REF, n);
                         expected.push(value.0 as usize);
                     }
                     call(&mut b, 8, &[value], Ty::VOID);
@@ -3732,7 +3732,7 @@ mod lending_tests {
             let reference = b.emit(Tag::Ref, place, ref_word::LOCAL, LOCAL_REF, n);
             b.set(alias, reference, n);
         }
-        let read = b.get(alias, LOCAL_REF, n);
+        let read = b.get(alias, crate::ir::ReadMode::Copy, LOCAL_REF, n);
         call(&mut b, 8, &[read], Ty::VOID);
         let root = b.close_block(block, None, Ty::VOID, n);
         let mut body = b.finish(root, &[]).map_err(|e| format!("{e:?}"))?;
@@ -3827,7 +3827,7 @@ mod aggregate_identity_tests {
         let zero = b.const_value(Ty::I32, 0);
         let mut roots = vec![];
         for _ in 0..width {
-            let source = b.get(param, Ty::STRING, syn);
+            let source = b.get(param, crate::ir::ReadMode::Copy, Ty::STRING, syn);
             let mut value = source;
             for d in 0..depth {
                 let field = if second_string { source } else { zero };

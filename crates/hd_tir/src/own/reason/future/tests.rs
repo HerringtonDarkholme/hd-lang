@@ -13,7 +13,12 @@ use hd_types::{Ty, TyList};
 
 fn branch(b: &mut TirBuilder, locals: &[LocalId], seed: u32, depth: usize) {
     let syn = NodeIdx::from_raw(1);
-    b.get(locals[seed as usize % locals.len()], Ty::STRING, syn);
+    b.get(
+        locals[seed as usize % locals.len()],
+        crate::ir::ReadMode::Copy,
+        Ty::STRING,
+        syn,
+    );
     if depth == 0 {
         if seed.is_multiple_of(3) {
             b.emit(Tag::Return, NONE, NONE, Ty::NEVER, syn);
@@ -45,13 +50,13 @@ fn branch(b: &mut TirBuilder, locals: &[LocalId], seed: u32, depth: usize) {
     let other = b.close_block(other, None, Ty::VOID, syn);
     let arms = b.refs_record(&[then, other]);
     b.emit(Tag::If, cond.0, arms, Ty::VOID, syn);
-    let read = b.get(locals[0], Ty::STRING, syn);
+    let read = b.get(locals[0], crate::ir::ReadMode::Copy, Ty::STRING, syn);
     if seed.is_multiple_of(4) {
         b.set(locals[0], read, syn);
     }
     let body = b.close_block(body, None, Ty::VOID, syn);
     b.close_loop(looping, body, Ty::VOID, syn);
-    b.get(locals[1], Ty::STRING, syn);
+    b.get(locals[1], crate::ir::ReadMode::Copy, Ty::STRING, syn);
 }
 
 #[test]
@@ -61,7 +66,7 @@ fn a_wide_body_answers_all_next_uses_together() {
     let block = builder.open_block();
     let local = builder.local(Ty::STRING, Symbol::from_raw(0), local_flags::PARAM, syn);
     for _ in 0..20_000 {
-        builder.get(local, Ty::STRING, syn);
+        builder.get(local, crate::ir::ReadMode::Copy, Ty::STRING, syn);
     }
     let root = builder.close_block(block, None, Ty::VOID, syn);
     let mut body = builder.finish(root, &[]).expect("TIR");
