@@ -303,3 +303,37 @@ implementations in their required home. The directive requires only the
 `diagnostics` view and std builds; other std cases keep the isolated
 `std.rt_tests.stage_case` module. Additional `# @file:` sections in a
 `@std-module` case prepend declarations to those existing std files too.
+
+### Measured conformance shards (#3130)
+
+CI keeps two shards and every selected case. Their checked-in assignments are
+`hd_driver/tests/data/conformance-shards.tsv`, generated from the complete
+Compare logs of green run49142553301. Runtime and nonruntime cases are assigned
+independently by descending measured microseconds, placing each next case on
+the lighter shard (path and shard number break ties). Thus runtime-only modes
+keep balanced estimates too. This changes neither manifest order within a shard
+nor the path-hash determinism quarter, case selection, machines, or time limit.
+
+Measured worker-time estimates from that run (not predicted CI elapsed time):
+
+| Selection | Shard0 | Shard1 |
+| --- | ---: | ---: |
+| All cases / Compare |2016.090s|2016.066s|
+| Runtime only / checked, optimized, checked optimized |1885.468s|1885.444s|
+
+When timings drift or many cases are added/changed, download both **completed**
+Compare job logs from a green run and regenerate:
+
+```sh
+python3 scripts/conformance-shards.py --run RUN_ID --logs JOB0.log JOB1.log
+PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s scripts/tests -p test_conformance_shards.py
+```
+
+Incomplete logs and duplicate completions are rejected. Missing/new cases use
+the stable path hash modulo2, independent of manifest positions and filtering;
+obsolete table rows are ignored. The table is parsed once only when sharding is
+requested. Regeneration costs O(N log N) time and O(N) storage; shard retention
+costs O(selected path bytes), with O(table bytes) one-time parsing/storage.
+Unsharded focused runs do not load the table. LLVM lit likewise retains prior
+test durations and orders long tests first (`llvm/utils/lit/lit/main.py`,
+`determine_order`); hd materializes the two-bin assignment for reproducible CI.

@@ -68,7 +68,7 @@ use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStdin, ChildStdout, Stdio};
 use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
 use hd_base::Hash128;
@@ -2924,9 +2924,48 @@ fn local_selection_guard(selected: Option<usize>, total: usize) {
     }
 }
 
-/// Like Google Test's `ShouldRunTestOnShard`: partition the already-selected
-/// manifest order, independently of the path hash used by determinism.
-/// No limit on the number of shards; k/n requires only 0 <= k < n.
+/// Measured assignments are independent of the existing determinism hash.
+/// Cost: parse O(table bytes) once, then O(path bytes) hashing per lookup.
+fn measured_shards() -> &'static hd_base::HashMap<&'static str, usize> {
+    static TABLE: OnceLock<hd_base::HashMap<&str, usize>> = OnceLock::new();
+    TABLE.get_or_init(|| {
+        let mut table = hd_base::HashMap::default();
+        for line in include_str!("data/conformance-shards.tsv")
+            .lines()
+            .filter(|line| !line.starts_with('#'))
+        {
+            let mut fields = line.split('\t');
+            let path = fields.next().expect("measured case path");
+            let _micros: u64 = fields
+                .next()
+                .expect("measured duration")
+                .parse()
+                .expect("integer microseconds");
+            let shard = fields
+                .next()
+                .expect("measured assignment")
+                .parse::<usize>()
+                .expect("integer shard");
+            assert!(
+                shard < 2 && fields.next().is_none(),
+                "invalid measured shard row"
+            );
+            assert!(
+                table.insert(path, shard).is_none(),
+                "duplicate measured path"
+            );
+        }
+        table
+    })
+}
+
+fn measured_assignment(case: &Case) -> Option<usize> {
+    measured_shards().get(case.path.as_str()).copied()
+}
+
+/// Partition already-selected cases without changing their manifest order.
+/// CI's two shards use measured longest-first assignments; other counts keep
+/// ordinal partitioning. The determinism quarter remains independent.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 struct CaseShard {
     index: usize,
@@ -2947,15 +2986,23 @@ impl CaseShard {
         }
     }
 
-    fn contains(self, index: usize) -> bool {
-        index % self.count == self.index
+    fn contains(self, case: &Case, index: usize) -> bool {
+        let assigned = if self.count == 2 {
+            measured_assignment(case).unwrap_or_else(|| {
+                usize::try_from(hd_base::hash128(case.path.as_bytes()).0 % 2).expect("one bit")
+            })
+        } else {
+            index % self.count
+        };
+        assigned == self.index
     }
 
     fn retain(self, cases: &mut Vec<Case>) {
-        // cost: O(selected cases), one in-place retain pass; O(1) extra space.
+        // cost: O(selected path bytes), one in-place retain pass; the
+        // immutable measured table is loaded once, independently of selection.
         let mut index = 0;
-        cases.retain(|_| {
-            let keep = self.contains(index);
+        cases.retain(|case| {
+            let keep = self.contains(case, index);
             index += 1;
             keep
         });
@@ -3001,26 +3048,26 @@ fn case_shards_cover_every_selected_case_once_with_determinism_intact() {
     ] {
         let expected: Vec<_> = selected.iter().map(|case| case.path.as_str()).collect();
         for count in [1, 2, 3, 7] {
-            let mut coverage = BTreeMap::<&str, usize>::new();
+            let mut coverage = BTreeMap::<String, usize>::new();
             let mut deterministic = BTreeMap::<String, usize>::new();
             for index in 0..count {
                 let shard = CaseShard { index, count };
                 let mut actual = selected.clone();
                 shard.retain(&mut actual);
                 let paths: Vec<_> = actual.iter().map(|case| case.path.as_str()).collect();
-                assert_eq!(
-                    paths,
-                    expected
-                        .iter()
-                        .copied()
-                        .skip(index)
-                        .step_by(count)
-                        .collect::<Vec<_>>()
-                );
-                for (ordinal, path) in expected.iter().enumerate() {
-                    if shard.contains(ordinal) {
-                        *coverage.entry(path).or_default() += 1;
-                    }
+                if count != 2 {
+                    assert_eq!(
+                        paths,
+                        expected
+                            .iter()
+                            .copied()
+                            .skip(index)
+                            .step_by(count)
+                            .collect::<Vec<_>>()
+                    );
+                }
+                for path in paths {
+                    *coverage.entry(path.to_owned()).or_default() += 1;
                 }
                 // Each existing mode checks hash%4 == mode. Across the case
                 // partitions, each runtime path must still be checked once.
@@ -3050,6 +3097,43 @@ fn case_shards_cover_every_selected_case_once_with_determinism_intact() {
             );
             assert!(deterministic.values().all(|count| *count == 1));
         }
+    }
+}
+
+/// Missing paths do not depend on manifest position or the selected subset.
+#[test]
+fn measured_shards_preserve_order_and_new_case_assignment() {
+    let mut new = unit_case("accept", 0);
+    new.path = "new-unmeasured-case.hd".to_owned();
+    assert!(!measured_shards().contains_key(new.path.as_str()));
+    let owner = usize::try_from(hd_base::hash128(new.path.as_bytes()).0 % 2).unwrap();
+    let shard = CaseShard {
+        index: owner,
+        count: 2,
+    };
+    assert!(shard.contains(&new, 0));
+    assert!(shard.contains(&new, 999));
+    assert!(
+        !CaseShard {
+            index: 1 - owner,
+            count: 2
+        }
+        .contains(&new, 0)
+    );
+    let all = cases();
+    let original: hd_base::HashMap<_, _> = all
+        .iter()
+        .enumerate()
+        .map(|(i, case)| (case.path.as_str(), i))
+        .collect();
+    for index in 0..2 {
+        let mut retained = all.clone();
+        CaseShard { index, count: 2 }.retain(&mut retained);
+        let positions: Vec<_> = retained
+            .iter()
+            .map(|case| original[case.path.as_str()])
+            .collect();
+        assert!(positions.windows(2).all(|pair| pair[0] < pair[1]));
     }
 }
 
