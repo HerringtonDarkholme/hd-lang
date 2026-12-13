@@ -1,0 +1,11 @@
+# test: a required by-value `self` method has no body to run behind a trait value reference, so the reference meets no bound on its trait
+# Spec 09 Trait Values As Bounds: trait.dyn.bound.reference.
+trait Ticket:
+    fn redeem(self) -> string
+    fn code(&self) -> string
+
+fn first_code[T < Ticket](ticket: T) -> string:
+    ticket.code()
+
+fn shown(ticket: &dyn Ticket) -> string:
+    first_code(ticket) # diagnostic: unsatisfied-trait-bound

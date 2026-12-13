@@ -1,0 +1,43 @@
+# test: a by-value `self` method with a default body, called under a bound at a trait value reference, runs its default at the reference, so the object behind it stays whole
+# Spec 09 Trait Values As Bounds: trait.dyn.bound.reference, trait.dyn.bound.reference-dispatch.
+trait Steps:
+    fn step(&mut self) -> bool
+
+    fn drain(self) -> usize:
+        let mut cursor = self
+        let found: usize = 0
+        while cursor.step():
+            found += 1
+        found
+
+struct Queue:
+    left: usize
+    names: List[string]
+
+impl Steps for Queue:
+    fn step(&mut self) -> bool:
+        if self.left == 0:
+            return false
+        self.left -= 1
+        true
+
+fn drained[S < Steps](steps: S) -> usize:
+    steps.drain()
+
+fn tally[I < Iterator[i32]](items: I) -> usize:
+    items.count()
+
+tests:
+    use std.testing.assert_equal
+
+    it("a user default drains through the reference"):
+        let mut queue = Queue { left: 2, names: ["a${1}", "b${2}"] }
+        let steps: &mut dyn Steps = &mut queue
+        assert_equal(drained(steps), 2, reason="two steps")
+        assert_equal(queue.names.len(), 2, reason="the queue keeps its names")
+
+    it("Iterator.count counts through the reference"):
+        let mut values = [1i32, 2, 3].into_iter()
+        let items: &mut dyn Iterator[i32] = &mut values
+        assert_equal(tally(items), 3, reason="three items")
+        assert_equal(values.next(), .None, reason="the iterator is drained, not dropped")

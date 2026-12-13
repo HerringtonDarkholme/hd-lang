@@ -1772,9 +1772,13 @@ impl Declarations for LookupDecls<'_> {
                 let required = self.lookup.item(*method).is_some_and(|i| {
                     matches!(i.data, ItemData::Method { has_body: false, .. })
                 });
+                // A required by-value `self` member has no body to run at
+                // the reference, whose object cannot move out
+                // (`trait.dyn.ref.by-value-self`).
                 self.pool.has_opaque(sig.ret) || (required && sig.needs_static_call()) || sig.params.first().is_none_or(|&(name, ty)| {
                     self.syms.resolve(name) != "self"
                         || matches!(self.pool.get(ty), TyData::Ref { mutable: true, .. } if !mutable)
+                        || (required && !matches!(self.pool.get(ty), TyData::Ref { .. }))
                 })
             })
         })

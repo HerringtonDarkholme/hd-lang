@@ -2253,11 +2253,11 @@ fn describe(named: &dyn Named, shown: &dyn Display) -> string:
     tag(named) + show(named) + show(shown)
 ```
 
-1. r[trait.dyn.bound.reference] A trait value reference satisfies bounds on its trait and supertraits when every required member is available through that reference. A method with a type or row parameter of its own and a default body is not required: its default runs at the reference type. One with no default is, so such a trait is no bound a trait value reference meets. Error: `unsatisfied-trait-bound`.
-2. r[trait.dyn.bound.reference-shared] A shared reference provides `self` and `&self` members; a `&mut self` member requires a mutable trait value reference.
+1. r[trait.dyn.bound.reference] A trait value reference satisfies bounds on its trait and supertraits when every required member is available through that reference. A method with a type or row parameter of its own and a default body is not required: its default runs at the reference type. So is a `self` or `mut self` method with a default body, as `Iterator.count` is: the object cannot move out from behind the reference ([`trait.dyn.ref.by-value-self`](#r-trait.dyn.ref.by-value-self)). Either kind with no default is required, so such a trait is no bound a trait value reference meets. Error: `unsatisfied-trait-bound`.
+2. r[trait.dyn.bound.reference-shared] A shared reference provides `&self` members; a `&mut self` member requires a mutable trait value reference.
 3. r[trait.dyn.bound.reference-projection] Projections through such a bound use the associated types bound by the referenced trait value.
 4. r[trait.dyn.bound.reference-binding] A bound's associated-type bindings and trait arguments must match the referenced trait value's bindings and arguments. Error: `unsatisfied-trait-bound`.
-5. r[trait.dyn.bound.reference-dispatch] Calls through such a bound dispatch through the referenced trait value's table.
+5. r[trait.dyn.bound.reference-dispatch] Calls through such a bound dispatch through the referenced trait value's table, except a member whose default runs at the reference type.
 6. r[trait.dyn.bound.reference-no-impl] This adds no implementation and permits no trait value reference as an implementation target.
 
 

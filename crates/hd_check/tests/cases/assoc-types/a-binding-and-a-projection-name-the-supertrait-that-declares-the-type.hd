@@ -31,13 +31,13 @@ impl Supplier for Vault:
         self.inside
 
 trait NamedSupplier < Supplier:
-    fn name(self) -> string
+    fn name(&self) -> string
 
 trait Count < Supplier[Item = i32]:
     fn label(self) -> string
 
 impl NamedSupplier for Counter:
-    fn name(self) -> string: "counter"
+    fn name(&self) -> string: "counter"
 
 impl Count for Counter:
     fn label(self) -> string: "count"

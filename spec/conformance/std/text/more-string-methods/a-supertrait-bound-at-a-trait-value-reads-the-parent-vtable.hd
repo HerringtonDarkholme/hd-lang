@@ -3,8 +3,8 @@
 # expect-stdout: [email:ops@example.com]
 # expect-stdout: [email:ops@example.com] to ops@example.com: hi
 trait Channel < Copy & Display:
-    fn send(self, message: string) -> string
-    fn urgent(self, message: string) -> string:
+    fn send(&self, message: string) -> string
+    fn urgent(&self, message: string) -> string:
         self.send(message.upper())
 
 struct Email:
@@ -15,7 +15,7 @@ impl Display for Email:
         "email:${self.address}"
 
 impl Channel for Email:
-    fn send(self, message: string) -> string:
+    fn send(&self, message: string) -> string:
         "to ${self.address}: ${message}"
 
 struct Pager:
@@ -26,7 +26,7 @@ impl Display for Pager:
         "pager:${self.number}"
 
 impl Channel for Pager:
-    fn send(self, message: string) -> string:
+    fn send(&self, message: string) -> string:
         "page ${self.number}: ${message}"
 
 fn notify[C < Channel](channel: C, message: string) -> string:
