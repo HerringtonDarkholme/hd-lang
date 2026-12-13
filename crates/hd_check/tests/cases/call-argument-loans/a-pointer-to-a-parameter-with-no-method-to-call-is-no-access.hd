@@ -52,3 +52,22 @@ fn supertrait_method(root: *mut Node) -> void:
 
 fn pointer_parameter(root: *mut Node) -> void:
     root.shelf.pointer(root)
+
+impl Node:
+    fn opaque[T < Copy](&mut self, x: T) -> void:
+        self.shelf.count += 1
+
+    fn pointer(&mut self, x: *mut Node) -> void:
+        self.shelf.count += x.shelf.count
+
+fn whole_pointee_opaque(root: *mut Node) -> void:
+    root.opaque(root)
+
+fn whole_pointee_pointer(root: *mut Node) -> void:
+    root.pointer(root)
+
+fn consume_slot[T < Copy](slot: &mut *mut Node, value: T) -> void:
+    pass
+
+fn an_opaque_pointer_still_reads_its_own_slot(mut root: *mut Node) -> void:
+    consume_slot(&mut root, root)

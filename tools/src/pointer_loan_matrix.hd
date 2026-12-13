@@ -303,13 +303,28 @@ fn fixture(cs: Selection, data: &Catalog) -> Fixture:
         row: "$file\truntime\t$expectation\t$CHAPTER#r-${rule(cs)}",
     }
 
-pub fn fixtures() -> List[Fixture]:
-    data := catalog()
-    let mut found: List[Fixture] = []
-    # cost: each legal matrix tuple is emitted once, in legacy loop order;
-    # catalog maps are constructed once, not for every generated program.
-    # Like itertools.product, the rightmost dimension advances first:
-    # https://docs.python.org/3/library/itertools.html#itertools.product
+# Owner #3130 comment7675183942 permits removing 3+-axis interactions.
+# Pairwise coverage follows NIST covering-array validation:
+# https://csrc.nist.gov/projects/automated-combinatorial-testing-for-software/faqs
+# Direct forms keep the complete interaction matrix. Forwarders keep every
+# (lifetime, borrow kind, root path, rule, outcome), plus every action pair.
+fn forwarding_cover(cs: Selection) -> string:
+    "${cs.call}/${cs.life}/${cs.kind}/${cs.path}/${rule(cs)}/${panics(cs)}"
+
+fn action_priority(action: string) -> usize:
+    match action:
+        "grow" => 0
+        "replace" => 1
+        "write" => 2
+        "mut" => 3
+        "other" => 4
+        "elem" => 5
+        "shrink" => 6
+        "read" => 7
+        _ => 8 # ruled out: actions()'s only remaining action is drop.
+
+fn selections() -> List[Selection]:
+    let mut found: List[Selection] = []
     for life_ref in &LIVES:
         life := *life_ref
         for kind_ref in &KINDS:
@@ -318,7 +333,49 @@ pub fn fixtures() -> List[Fixture]:
                 path := *path_ref
                 for action in actions(path, life):
                     for call in ["", "call", "generic", "carrier"]:
-                        found.push(fixture(Selection { kind, path, life, action, call }, &data))
+                        found.push(Selection { kind, path, life, action, call })
+    found
+
+fn retained(selected: &List[Selection]) -> Map[usize, bool]:
+    let mut groups: Map[string, List[usize]] = {}
+    let mut order: List[string] = []
+    let mut kept: Map[usize, bool] = {}
+    for (ordinal, cs) in selected.enumerate():
+        if cs.call.is_empty():
+            kept[ordinal] = true
+        else:
+            key := forwarding_cover(*cs)
+            if !groups.contains_key(&key):
+                order.push(key)
+            groups.get_or_insert(key, []).push(ordinal)
+    let mut seen_actions: Map[string, bool] = {}
+    for key in order:
+        candidates := groups.get(&key).expect("a recorded coverage group")
+        let best = candidates[0]
+        let best_score: usize = 18
+        for ordinal in candidates:
+            cs := selected[*ordinal]
+            action := "${cs.call}/${cs.action}"
+            score := action_priority(cs.action) + (if seen_actions.contains_key(&action): 9 else: 0)
+            if score < best_score:
+                best = *ordinal
+                best_score = score
+        kept[best] = true
+        chosen := selected[best]
+        seen_actions["${chosen.call}/${chosen.action}"] = true
+    kept
+
+pub fn fixtures() -> List[Fixture]:
+    data := catalog()
+    selected := selections()
+    keep := retained(&selected)
+    let mut found: List[Fixture] = []
+    # Cost: grouping, selection and emission each visit legal tuples once;
+    # fixed-size string keys use expected O(1) map operations. Retained rows
+    # preserve the legacy order, source bodies, assertions and rule IDs.
+    for (ordinal, cs) in selected.enumerate():
+        if keep.contains_key(&ordinal):
+            found.push(fixture(*cs, &data))
     helpers := """fn orig() -> string:
     "orig-" + "z".repeat(40)
 
@@ -388,7 +445,7 @@ tests:
             ["read", "write", "other", "mut", "elem", "replace", "grow", "shrink"],
         )
         found := fixtures()
-        assert_equal(found.len(), 1555)
+        assert_equal(found.len(), 1045)
         let mut paths: Map[string, bool] = {}
         for item in found:
             assert(!paths.contains_key(&item.path))
@@ -398,7 +455,7 @@ tests:
             assert(!item.contents.contains("@@TAIL@@"))
         assert(
             paths.contains_key(
-                &"conformance/$TOPIC/stmt/${STEM}stmt-ref-list-grow-through-generic-panics.hd",
+                &"conformance/$TOPIC/stmt/${STEM}stmt-ref-list-elem-through-generic-panics.hd",
             ),
         )
         assert(
@@ -406,6 +463,36 @@ tests:
                 &"conformance/$TOPIC/adversarial/${STEM}extra-through-generic-carrier-some.hd",
             ),
         )
+
+    it("the sparse matrix keeps every pair of axes and every direct interaction"):
+        all := selections()
+        keep := retained(&all)
+        assert_equal(all.len(), 1488)
+        assert_equal(keep.len(), 978)
+        let mut before: Map[string, bool] = {}
+        let mut after: Map[string, bool] = {}
+        for (ordinal, cs) in all.enumerate():
+            axes := [
+                cs.call,
+                cs.life,
+                cs.kind,
+                cs.path,
+                cs.action,
+                rule(*cs),
+                (if panics(*cs): "panic" else: "accept")
+            ]
+            if cs.call.is_empty():
+                assert(keep.contains_key(&ordinal), "every direct interaction remains")
+            for left in 0..axes.len():
+                for right in (left + 1)..axes.len():
+                    pair := "$left/$right/${axes[left]}/${axes[right]}"
+                    before[pair] = true
+                    if keep.contains_key(&ordinal):
+                        after[pair] = true
+        assert_equal(before.len(), 489)
+        assert_equal(after.len(), before.len())
+        for (pair, _) in &before:
+            assert(after.contains_key(pair), "missing pair $pair")
 
     it("index replacement keeps unrelated rows and writes each generated row once"):
         generated := [Fixture { path: "", contents: "", row: "new row" }]

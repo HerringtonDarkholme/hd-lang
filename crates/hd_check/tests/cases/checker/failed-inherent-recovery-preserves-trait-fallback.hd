@@ -1,0 +1,17 @@
+# @dump: diagnostics tir
+# An applicable trait method wins over an inherent candidate whose Hash
+# bound fails. Error recovery must not select the failed candidate (#3092).
+struct Wrapper[T]:
+    value: T
+
+trait Pick:
+    fn pick(&self) -> usize
+
+impl[T < Hash] Wrapper[T]:
+    fn pick(&self) -> usize: 0
+
+impl[T] Pick for Wrapper[T]:
+    fn pick(&self) -> usize: 1
+
+fn choose(value: &Wrapper[f64]) -> usize:
+    value.pick()

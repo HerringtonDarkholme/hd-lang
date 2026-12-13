@@ -32,6 +32,27 @@ impl VarKind {
     }
 }
 
+// Sharing a right-hand side does not erase each equation's literal
+// class. In particular, Poison and Never accept otherwise disjoint kinds.
+fn accepts_kind(kind: VarKind, ty: TyData) -> bool {
+    match (kind, ty) {
+        (VarKind::General, _) | (_, TyData::Poison | TyData::Never) => true,
+        (VarKind::IntLit | VarKind::SignedIntLit, TyData::Prim(p)) => p.is_integer(),
+        (VarKind::FloatLit, TyData::Prim(p)) => p.is_float(),
+        _ => false,
+    }
+}
+
+fn merge_kinds(left: VarKind, right: VarKind) -> Option<VarKind> {
+    Some(match (left, right) {
+        (VarKind::General, k) | (k, VarKind::General) => k,
+        (VarKind::FloatLit, VarKind::FloatLit) => VarKind::FloatLit,
+        (VarKind::FloatLit, _) | (_, VarKind::FloatLit) => return None,
+        (VarKind::SignedIntLit, _) | (_, VarKind::SignedIntLit) => VarKind::SignedIntLit,
+        _ => VarKind::IntLit,
+    })
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum UnifyError {
     Mismatch { expected: Ty, found: Ty },
@@ -559,14 +580,7 @@ impl InferTable {
         if pool.has_infer(r) && self.occurs(pool, v, r) {
             return Err(UnifyError::Occurs { var, ty: t });
         }
-        let ok = match (self.kind[v as usize], pool.get(t)) {
-            (VarKind::General, _) | (_, TyData::Poison | TyData::Never) => true,
-            // `types.literal.int-not-float`: an integer literal never
-            // takes a floating-point type.
-            (VarKind::IntLit | VarKind::SignedIntLit, TyData::Prim(p)) => p.is_integer(),
-            (VarKind::FloatLit, TyData::Prim(p)) => p.is_float(),
-            _ => false,
-        };
+        let ok = accepts_kind(self.kind[v as usize], pool.get(t));
         if !ok {
             return Err(UnifyError::Kind { var, ty: t });
         }
@@ -615,6 +629,173 @@ impl InferTable {
     /// Unifies two types; on error the caller rolls back to its snapshot.
     pub fn unify(&mut self, pool: Types<'_>, a: Ty, b: Ty) -> Result<(), UnifyError> {
         self.unify_in(pool, a, b, false)
+    }
+
+    /// Apply canonical variable values with one delayed occurs check.
+    /// All equations are checked; on failure the provisional state is
+    /// rolled back and the scalar sequence supplies its first error and
+    /// ordinary partial-inference state. Callers retain normal rollback.
+    ///
+    /// Compatible variable equations join first. Each free class then
+    /// receives its value without resolving it or walking for occurrence.
+    /// One iterative three-colour walk checks the new binding forest.
+    /// Already-bound structural equalities are checked only after that
+    /// forest is acyclic, so ordinary row/type resolvers never see a new
+    /// unchecked cycle. Their remaining work uses the scalar unifier.
+    ///
+    /// Fresh canonical assignments cost existing union-find work plus
+    /// O(equations + distinct nodes/edges of the RHS forest), with linear
+    /// temporary storage and no persistent table fields. Residual term
+    /// equalities retain the ordinary structural-unification cost. A
+    /// failed batch replays the scalar sequence once, only on that path.
+    pub fn unify_batch(
+        &mut self,
+        pool: Types<'_>,
+        equations: &[(InferVar, Ty)],
+    ) -> Result<(), UnifyError> {
+        if equations.is_empty() {
+            return Ok(());
+        }
+        // Poison is recovery, not an equality: it can erase a constraint.
+        // Keep its established input order instead of identifying classes
+        // before that erasure. `may_hold` is a constant-time safe filter.
+        if equations.iter().any(|&(v, t)| {
+            self.may_hold(pool, pool.intern_ty(&TyData::Infer(v)), holds::POISON)
+                || self.may_hold(pool, t, holds::POISON)
+        }) {
+            return self.unify_batch_scalar(pool, equations);
+        }
+        let mark = self.snapshot();
+        if self.unify_batch_values(pool, equations).is_ok() {
+            return Ok(());
+        }
+        self.rollback(mark);
+        self.unify_batch_scalar(pool, equations)
+    }
+
+    fn unify_batch_scalar(
+        &mut self,
+        pool: Types<'_>,
+        equations: &[(InferVar, Ty)],
+    ) -> Result<(), UnifyError> {
+        let mut first = None;
+        for &(v, t) in equations {
+            if let Err(error) = self.unify(pool, pool.intern_ty(&TyData::Infer(v)), t)
+                && first.is_none()
+            {
+                first = Some(error);
+            }
+        }
+        first.map_or(Ok(()), Err)
+    }
+
+    fn unify_batch_values(
+        &mut self,
+        pool: Types<'_>,
+        equations: &[(InferVar, Ty)],
+    ) -> Result<(), ()> {
+        let variable = |v| pool.intern_ty(&TyData::Infer(v));
+        for &(v, t) in equations {
+            let (a, b) = (self.shallow(pool, variable(v)), self.shallow(pool, t));
+            if let (TyData::Infer(x), TyData::Infer(y)) = (pool.get(a), pool.get(b))
+                && merge_kinds(self.kind[x.raw() as usize], self.kind[y.raw() as usize]).is_some()
+            {
+                self.unify(pool, a, b).map_err(|_| ())?;
+            }
+        }
+        let mut bound = Vec::new();
+        for &(v, t) in equations {
+            let (a, b) = (self.shallow(pool, variable(v)), self.shallow(pool, t));
+            if a == b {
+                continue;
+            }
+            let (root, ty) = match (pool.get(a), pool.get(b)) {
+                (TyData::Infer(_), TyData::Infer(_)) => {
+                    self.unify(pool, a, b).map_err(|_| ())?;
+                    continue;
+                }
+                (TyData::Infer(v), _) => (v.raw(), b),
+                (_, TyData::Infer(v)) => (v.raw(), a),
+                // Do not recurse into structural pairs until the delayed
+                // check proves that the provisional bindings are acyclic.
+                _ => continue,
+            };
+            if !accepts_kind(self.kind[root as usize], pool.get(ty)) {
+                return Err(());
+            }
+            // ruled out: shallow returned this root as unbound, and no
+            // inference runs between that read and this binding.
+            debug_assert!(self.binding[root as usize].is_none());
+            self.binding[root as usize] = Some(ty);
+            self.hold(root, holds_of(pool, ty));
+            self.trail.push(Undo::Bind(root));
+            self.kill(root);
+            bound.push(root);
+        }
+        if !self.batch_acyclic(pool, &bound) {
+            return Err(());
+        }
+        // This pass checks every equation's literal kind and any prebound
+        // structural relation. It cannot create unchecked cycles.
+        self.unify_batch_scalar(pool, equations).map_err(|_| ())
+    }
+
+    fn batch_acyclic(&self, pool: Types<'_>, roots: &[u32]) -> bool {
+        #[derive(Clone, Copy, PartialEq, Eq, Hash)]
+        enum Node {
+            Class(u32),
+            Type(Ty),
+        }
+        let node = |t| match pool.get(t) {
+            TyData::Infer(v) => Node::Class(self.root(v.raw())),
+            _ => Node::Type(t),
+        };
+        // Missing is white, false grey (on the DFS path), true black.
+        // Marks last for this whole immutable traversal, not per root.
+        let mut colour: HashMap<Node, bool> = HashMap::default();
+        let mut todo = Vec::new();
+        let mut children = Vec::new();
+        for &root in roots {
+            todo.push((Node::Class(self.root(root)), false));
+            while let Some((n, exit)) = todo.pop() {
+                if exit {
+                    colour.insert(n, true);
+                    continue;
+                }
+                match colour.get(&n) {
+                    Some(true) => continue,
+                    Some(false) => return false,
+                    None => {}
+                }
+                colour.insert(n, false);
+                crate::work::type_node();
+                todo.push((n, true));
+                children.clear();
+                match n {
+                    Node::Class(root) => {
+                        if let Some(ty) = self.binding[root as usize] {
+                            todo.push((node(ty), false));
+                        }
+                    }
+                    Node::Type(ty) => {
+                        if !pool.has_infer(ty) {
+                            continue;
+                        }
+                        match pool.get(ty) {
+                            // Exactly the existing scalar occurs-check
+                            // adjacency: these descriptors stay opaque.
+                            TyData::TraitValue { .. }
+                            | TyData::Assoc { .. }
+                            | TyData::Row(_)
+                            | TyData::Context(_) => {}
+                            _ => pool.children(ty, &mut children),
+                        }
+                        todo.extend(children.iter().rev().map(|&t| (node(t), false)));
+                    }
+                }
+            }
+        }
+        true
     }
 
     /// Shape unification for least-common-type sites: reference permissions
@@ -800,21 +981,11 @@ impl InferTable {
             (TyData::Infer(x), TyData::Infer(y)) => {
                 let (x, y) = (self.root(x.raw()), self.root(y.raw()));
                 let (kx, ky) = (self.kind[x as usize], self.kind[y as usize]);
-                let merged = match (kx, ky) {
-                    (VarKind::General, k) | (k, VarKind::General) => k,
-                    (VarKind::FloatLit, VarKind::FloatLit) => VarKind::FloatLit,
-                    // An integer class and a float class never join
-                    // (`types.literal.int-not-float`).
-                    (VarKind::FloatLit, _) | (_, VarKind::FloatLit) => {
-                        return Err(UnifyError::Mismatch {
-                            expected: a,
-                            found: b,
-                        });
-                    }
-                    (VarKind::SignedIntLit, _) | (_, VarKind::SignedIntLit) => {
-                        VarKind::SignedIntLit
-                    }
-                    _ => VarKind::IntLit,
+                let Some(merged) = merge_kinds(kx, ky) else {
+                    return Err(UnifyError::Mismatch {
+                        expected: a,
+                        found: b,
+                    });
                 };
                 // `shallow` returns one interned root per class, so equal
                 // roots were equal types and returned above.
@@ -1365,6 +1536,321 @@ mod tests {
             panic!("a fresh variable");
         };
         v
+    }
+
+    #[test]
+    fn batch_shared_rhs_is_linear_and_restores_every_union_on_rollback() {
+        let measure = |n: u32| {
+            let (global, local) = (InternPool::new(), LocalPool::new());
+            let pool = Types::with_local(&global, &local);
+            let mut table = InferTable::default();
+            let root = table.fresh(pool, VarKind::General);
+            let leaves: Vec<_> = (0..n)
+                .map(|i| {
+                    pool.intern_ty(&TyData::Adt(
+                        AdtId::Declared(hd_base::DefId::from_raw(100 + i)),
+                        pool.list(&[root]),
+                    ))
+                })
+                .collect();
+            let rhs = pool.intern_ty(&TyData::Adt(
+                AdtId::Declared(hd_base::DefId::from_raw(10)),
+                pool.list(&leaves),
+            ));
+            let variables: Vec<_> = (0..n)
+                .map(|_| table.fresh(pool, VarKind::General))
+                .collect();
+            let equations: Vec<_> = variables.iter().map(|&v| (var(pool, v), rhs)).collect();
+            let product = pool.product(pool.list(&variables), None);
+            let before = table.resolve(pool, product);
+            let old_parent = table.parent.clone();
+            let old_rank = table.rank.clone();
+            let old_kind = table.kind.clone();
+            let mark = table.snapshot();
+            let (answer, work) =
+                crate::work::count_type_nodes(|| table.unify_batch(pool, &equations));
+            answer.expect("shared finite RHS");
+            for &v in &variables {
+                assert_eq!(table.resolve(pool, v), rhs);
+            }
+            assert!(work < u64::from(n) * 20, "width {n}: {work} visits");
+            table.rollback(mark);
+            assert_eq!(table.parent, old_parent);
+            assert_eq!(table.rank, old_rank);
+            assert_eq!(table.kind, old_kind);
+            assert_eq!(table.held_count, [0; 3]);
+            assert_eq!(table.resolve(pool, product), before);
+            assert!(
+                variables
+                    .iter()
+                    .all(|&v| table.kind_of(pool, v) == Some(VarKind::General))
+            );
+            eprintln!("batch shared-RHS width={n} work={work}");
+            work
+        };
+        let small = measure(100);
+        let large = measure(1_000);
+        assert!(small > 0);
+        assert!(large <= small * 11, "tenfold input: {small} -> {large}");
+    }
+
+    #[test]
+    fn batch_checks_every_literal_kind_and_does_not_join_poison_or_never_classes() {
+        for rhs in [
+            Ty::POISON,
+            Ty::NEVER,
+            Ty::I32,
+            Ty::prim(crate::Prim::Usize),
+            Ty::prim(crate::Prim::F64),
+            Ty::STRING,
+        ] {
+            let (global, local) = (InternPool::new(), LocalPool::new());
+            let pool = Types::with_local(&global, &local);
+            let mut batch = InferTable::default();
+            let variables: Vec<_> = [
+                VarKind::General,
+                VarKind::IntLit,
+                VarKind::SignedIntLit,
+                VarKind::FloatLit,
+            ]
+            .into_iter()
+            .map(|kind| batch.fresh(pool, kind))
+            .collect();
+            let mut sequential = batch.clone();
+            let mut all = true;
+            for &v in &variables {
+                all &= sequential.unify(pool, v, rhs).is_ok();
+            }
+            let equations: Vec<_> = variables.iter().map(|&v| (var(pool, v), rhs)).collect();
+            assert_eq!(
+                batch.unify_batch(pool, &equations).is_ok(),
+                all,
+                "RHS {rhs:?}"
+            );
+            for &v in &variables {
+                assert_eq!(
+                    batch.resolve(pool, v),
+                    sequential.resolve(pool, v),
+                    "each equation is checked"
+                );
+            }
+            if matches!(rhs, Ty::POISON | Ty::NEVER) {
+                let classes: hd_base::HashSet<_> =
+                    variables.iter().map(|&v| batch.class_of(pool, v)).collect();
+                assert_eq!(
+                    classes.len(),
+                    variables.len(),
+                    "wildcard RHS never invents a union"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn batch_var_aliases_and_rejected_occurs_equations_preserve_rollback() {
+        let (global, local) = (InternPool::new(), LocalPool::new());
+        let pool = Types::with_local(&global, &local);
+        let mut table = InferTable::default();
+        let a = table.fresh(pool, VarKind::General);
+        let b = table.fresh(pool, VarKind::General);
+        let c = table.fresh(pool, VarKind::General);
+        let wrap = |t| {
+            pool.intern_ty(&TyData::Adt(
+                AdtId::Declared(hd_base::DefId::from_raw(40)),
+                pool.list(&[t]),
+            ))
+        };
+        let mark = table.snapshot();
+        table
+            .unify_batch(pool, &[(var(pool, a), b), (var(pool, b), wrap(c))])
+            .unwrap();
+        assert_eq!(table.resolve(pool, a), wrap(c));
+        table.rollback(mark);
+        let error = table.unify_batch(pool, &[(var(pool, a), wrap(b)), (var(pool, b), wrap(a))]);
+        assert!(matches!(error, Err(UnifyError::Occurs { .. })));
+        table.rollback(mark);
+        for v in [a, b, c] {
+            assert_eq!(table.shallow(pool, v), v);
+        }
+        let int = table.fresh(pool, VarKind::IntLit);
+        let float = table.fresh(pool, VarKind::FloatLit);
+        assert!(
+            table
+                .unify_batch(
+                    pool,
+                    &[(var(pool, int), Ty::POISON), (var(pool, int), float)]
+                )
+                .is_ok()
+        );
+        assert_eq!(table.resolve(pool, float), Ty::POISON);
+    }
+
+    #[test]
+    fn batch_repeated_cycle_replays_scalar_diagnostics_and_rolls_back() {
+        for n in [10_u32, 100] {
+            let (global, local) = (InternPool::new(), LocalPool::new());
+            let pool = Types::with_local(&global, &local);
+            let mut table = InferTable::default();
+            let variables: Vec<_> = (0..n)
+                .map(|_| table.fresh(pool, VarKind::General))
+                .collect();
+            let leaves: Vec<_> = (0..n)
+                .map(|i| {
+                    pool.intern_ty(&TyData::Adt(
+                        AdtId::Declared(hd_base::DefId::from_raw(100 + i)),
+                        pool.list(&[variables[0]]),
+                    ))
+                })
+                .collect();
+            let rhs = pool.product(pool.list(&leaves), None);
+            let equations: Vec<_> = variables.iter().map(|&v| (var(pool, v), rhs)).collect();
+            let mark = table.snapshot();
+            let answer = table.unify_batch(pool, &equations);
+            assert!(matches!(answer, Err(UnifyError::Occurs { .. })));
+            table.rollback(mark);
+            assert!(variables.iter().all(|&v| table.shallow(pool, v) == v));
+        }
+    }
+
+    #[test]
+    fn batch_distinct_rhs_sharing_a_wide_dag_is_linear() {
+        let measure = |n: u32| {
+            let (global, local) = (InternPool::new(), LocalPool::new());
+            let pool = Types::with_local(&global, &local);
+            let mut table = InferTable::default();
+            let root = table.fresh(pool, VarKind::General);
+            let leaves: Vec<_> = (0..n)
+                .map(|i| {
+                    pool.intern_ty(&TyData::Adt(
+                        AdtId::Declared(hd_base::DefId::from_raw(100 + i)),
+                        pool.list(&[root]),
+                    ))
+                })
+                .collect();
+            let shared = pool.product(pool.list(&leaves), None);
+            let variables: Vec<_> = (0..n)
+                .map(|_| table.fresh(pool, VarKind::General))
+                .collect();
+            let equations: Vec<_> = variables
+                .iter()
+                .enumerate()
+                .map(|(i, &v)| {
+                    let tag = pool.intern_ty(&TyData::Adt(
+                        AdtId::Declared(hd_base::DefId::from_raw(
+                            5_000 + u32::try_from(i).unwrap(),
+                        )),
+                        pool.list(&[]),
+                    ));
+                    (var(pool, v), pool.product(pool.list(&[shared, tag]), None))
+                })
+                .collect();
+            let (answer, work) =
+                crate::work::count_type_nodes(|| table.unify_batch(pool, &equations));
+            answer.unwrap();
+            assert!(
+                work < u64::from(n) * 20,
+                "distinct overlapping RHS width {n}: {work}"
+            );
+            for &(v, ty) in &equations {
+                assert_eq!(table.shallow(pool, pool.intern_ty(&TyData::Infer(v))), ty);
+            }
+            eprintln!("batch distinct-overlap width={n} work={work}");
+            work
+        };
+        let small = measure(100);
+        let large = measure(1_000);
+        assert!(small > 0);
+        assert!(
+            large <= small * 11,
+            "tenfold overlapping input: {small} -> {large}"
+        );
+    }
+
+    #[test]
+    fn batch_prebound_relations_and_cycle_replay_keep_scalar_results() {
+        let (global, local) = (InternPool::new(), LocalPool::new());
+        let pool = Types::with_local(&global, &local);
+        let mut table = InferTable::default();
+        let a = table.fresh(pool, VarKind::General);
+        let b = table.fresh(pool, VarKind::General);
+        let c = table.fresh(pool, VarKind::General);
+        let wrap = |t| {
+            pool.intern_ty(&TyData::Adt(
+                AdtId::Declared(hd_base::DefId::from_raw(40)),
+                pool.list(&[t]),
+            ))
+        };
+        table.unify(pool, a, wrap(c)).unwrap();
+        let mark = table.snapshot();
+        table
+            .unify_batch(pool, &[(var(pool, a), wrap(Ty::I32)), (var(pool, b), a)])
+            .unwrap();
+        assert_eq!(table.resolve(pool, a), wrap(Ty::I32));
+        assert_eq!(table.resolve(pool, b), wrap(Ty::I32));
+        table.rollback(mark);
+        assert_eq!(table.shallow(pool, a), wrap(c));
+        assert_eq!(table.shallow(pool, b), b);
+        assert_eq!(table.shallow(pool, c), c);
+        assert!(matches!(
+            table.unify_batch(pool, &[(var(pool, c), a)]),
+            Err(UnifyError::Occurs { .. })
+        ));
+        table.rollback(mark);
+        // No unchecked deep resolver may see this cycle before the DFS.
+        let x = table.fresh(pool, VarKind::General);
+        let y = table.fresh(pool, VarKind::General);
+        let first = table.unify_batch(pool, &[(var(pool, x), wrap(x)), (var(pool, y), x)]);
+        assert_eq!(
+            first,
+            Err(UnifyError::Occurs {
+                var: var(pool, x),
+                ty: wrap(x)
+            })
+        );
+        table.rollback(mark);
+        // Every equation is still checked on the diagnostic replay path.
+        let error = table.unify_batch(pool, &[(var(pool, b), wrap(b)), (var(pool, c), Ty::STRING)]);
+        assert!(matches!(error, Err(UnifyError::Occurs { .. })));
+        assert_eq!(table.shallow(pool, b), b);
+        assert_eq!(table.shallow(pool, c), Ty::STRING);
+        table.rollback(mark);
+    }
+
+    #[test]
+    fn batch_occurs_check_keeps_existing_descriptor_boundaries() {
+        for shape in 0..4 {
+            let (global, local) = (InternPool::new(), LocalPool::new());
+            let pool = Types::with_local(&global, &local);
+            let mut table = InferTable::default();
+            let a = table.fresh(pool, VarKind::General);
+            let row = pool.row(&RowData {
+                keys: vec![a],
+                params: vec![],
+            });
+            let descriptor = match shape {
+                0 => pool.intern_ty(&TyData::TraitValue {
+                    def: hd_base::DefId::from_raw(40),
+                    args: pool.list(&[a]),
+                    bindings: vec![],
+                }),
+                1 => pool.intern_ty(&TyData::Assoc {
+                    assoc: hd_base::DefId::from_raw(41),
+                    trait_: hd_base::DefId::from_raw(40),
+                    self_ty: a,
+                    args: pool.list(&[]),
+                }),
+                2 => pool.intern_ty(&TyData::Row(row)),
+                _ => pool.intern_ty(&TyData::Context(row)),
+            };
+            let mut scalar = table.clone();
+            assert_eq!(
+                table.unify_batch(pool, &[(var(pool, a), descriptor)]),
+                scalar.unify(pool, a, descriptor)
+            );
+            // These are intentionally opaque to occurs, not recursive
+            // constructors to resolve while comparing the two tables.
+            assert_eq!(table.shallow(pool, a), scalar.shallow(pool, a));
+        }
     }
 
     #[test]

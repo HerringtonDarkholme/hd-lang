@@ -80,8 +80,8 @@ tests:
                 "path\tphase\texpectation\tspecification\nother\ttype\taccept\tother\n",
             )
                 .expect("index")
-            assert_equal(generate!(Path("spec"), false).expect("generate"), 1555)
-            assert_equal(generate!(Path("spec"), true).expect("check"), 1555)
+            assert_equal(generate!(Path("spec"), false).expect("generate"), 1045)
+            assert_equal(generate!(Path("spec"), true).expect("check"), 1045)
             directory := Path("spec/conformance/lang/references/pointer-loans/stmt")
             obsolete := directory.join("pointer-loan-obsolete.hd")
             unrelated := directory.join("notes.txt")
@@ -94,7 +94,7 @@ tests:
                         "stale generated file: conformance/lang/references/pointer-loans/stmt/pointer-loan-obsolete.hd",
                     )
                 .Ok(_) => assert(false, "stale output must fail check")
-            assert_equal(generate!(Path("spec"), false).expect("regenerate"), 1555)
+            assert_equal(generate!(Path("spec"), false).expect("regenerate"), 1045)
             assert_equal(read_text!(unrelated).expect("unrelated file"), "keep")
             assert(read_text!(obsolete).is_err())
             first := Path("spec").join(fixtures()[0].path)
@@ -123,7 +123,7 @@ tests:
             create_dir_all!(Path("spec/conformance")).expect("directory")
             write_text!(Path("spec/conformance/cases.tsv"), index("header\n", &generated))
                 .expect("index")
-            assert_equal(check!(Path("spec"), &loaded).expect("cached check"), 1555)
+            assert_equal(check!(Path("spec"), &loaded).expect("cached check"), 1045)
             loaded[generated[0].path.strip_prefix("conformance/").expect("prefix")] = .None
             match check!(Path("spec"), &loaded):
                 .Err(.Host(message)) =>

@@ -646,3 +646,14 @@ pub fn reported_bound_storage_sizes() -> [usize; 7] {
         std::mem::size_of::<crate::literal_builder::Target>(),
     ]
 }
+
+/// Stack sizes of the receiver handoff, its pick and failed-only witness.
+#[must_use]
+pub fn failed_inherent_storage_sizes() -> [usize; 4] {
+    [
+        std::mem::size_of::<crate::receiver::Receiver>(),
+        std::mem::size_of::<crate::receiver::ReceiverPick>(),
+        std::mem::size_of::<crate::call::FailedInherent>(),
+        std::mem::size_of::<crate::call::Hit>(),
+    ]
+}

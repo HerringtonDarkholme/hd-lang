@@ -10,8 +10,8 @@ mod owned_cache_tests {
     use hd_types::InternPool;
 
     use crate::support::build_on;
-    use hd_driver::Packages;
     use hd_driver::testing::verify_stored_bodies;
+    use hd_driver::{CacheVerification, Packages};
 
     /// Programs over much of std: JSON and serde, maps, sorting, strings,
     /// closures, tasks and trait values.
@@ -53,6 +53,73 @@ mod owned_cache_tests {
             ..Packages::default()
         };
         build_on(store, text, &packages, jobs)
+    }
+
+    #[test]
+    fn cache_auditing_shares_keys_and_preserves_fresh_verification() {
+        let program = |label: &str| {
+            include_str!("programs/owned-cache/cache-audit-policy.hd").replace("__LABEL__", label)
+        };
+        for checked in [false, true] {
+            let store = MemoryStore::default();
+            let make = |cache_verification| Packages {
+                verify_own: true,
+                cache_verification,
+                checked,
+                ..Packages::default()
+            };
+            let first = build_on(
+                &store,
+                &program("first"),
+                &make(CacheVerification::Always),
+                None,
+            );
+            assert!(first.counters.elaborated_verified > 0);
+            // A changed root forces collection/linking again. Its std
+            // instances retain their keys when the audit policy changes.
+            let trusted = build_on(
+                &store,
+                &program("second"),
+                &make(CacheVerification::TrustValidated),
+                None,
+            );
+            assert!(trusted.counters.hit("owned") > 0);
+            assert!(trusted.counters.units_reused > 0);
+            assert_eq!(
+                trusted.counters.elaborated_verified,
+                trusted.counters.miss("owned") + trusted.counters.uncached_owned
+            );
+            if checked {
+                assert_eq!(
+                    trusted.counters.stored_verified,
+                    trusted.counters.hit("owned")
+                );
+            } else {
+                assert_eq!(trusted.counters.stored_verified, 0);
+            }
+            let reference = build_on(
+                &MemoryStore::default(),
+                &program("second"),
+                &make(CacheVerification::Always),
+                None,
+            );
+            assert_eq!(trusted.wasm, reference.wasm, "checked={checked}");
+            let audited = build_on(
+                &store,
+                &program("third"),
+                &make(CacheVerification::Always),
+                None,
+            );
+            assert!(audited.counters.hit("owned") > 0);
+            assert_eq!(
+                audited.counters.stored_verified,
+                audited.counters.hit("owned")
+            );
+            assert_eq!(
+                audited.counters.elaborated_verified,
+                audited.counters.miss("owned") + audited.counters.uncached_owned
+            );
+        }
     }
 
     /// Every std body these programs own is verified in its elaborated

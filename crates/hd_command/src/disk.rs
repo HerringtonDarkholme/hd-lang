@@ -7,7 +7,7 @@ use std::sync::Arc;
 
 use hd_base::{Hash128, HashMap};
 use hd_diag::{Code, Severity};
-use hd_driver::{BuildProfile, Dependency, Packages};
+use hd_driver::{BuildProfile, CacheVerification, Dependency, Packages};
 use hd_project::{
     Grant, Manifest, SourceEntry, SourceSet, content_stamp, module_below, parse_manifest,
 };
@@ -508,6 +508,7 @@ impl Program {
             checked: false,
             report: false,
             verify_own: false,
+            cache_verification: CacheVerification::Always,
             verify_tir: std::env::var_os("HD_VERIFY").is_some(),
             requires: self.requires.clone(),
             deps: self

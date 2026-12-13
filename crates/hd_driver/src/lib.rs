@@ -1852,6 +1852,8 @@ struct Run<'a> {
     /// Whether the ownership passes' output is verified without debug
     /// assertions or `checked` ([`Packages::verify_own`]).
     verify_own: bool,
+    /// Whether validated cache hits are audited again in this build.
+    cache_verification: CacheVerification,
     /// Checked-body verification policy captured for this run.
     verify_tir: bool,
     /// The run's key for the layout cache its bodies share on each
@@ -2444,6 +2446,18 @@ pub struct Dependency<'a> {
     pub fetched: bool,
 }
 
+/// Rechecking an artifact whose key and dependency validation succeeded.
+/// Fresh work keeps its ordinary verification policy in either mode.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum CacheVerification {
+    /// Recheck eligible hits whenever ownership verification is enabled.
+    #[default]
+    Always,
+    /// Trust validated hits outside allocation/count-audit builds.
+    /// Checked builds always recheck, regardless of this selection.
+    TrustValidated,
+}
+
 /// The packages around a build's root package.
 #[derive(Default)]
 pub struct Packages<'a> {
@@ -2566,6 +2580,9 @@ pub struct Packages<'a> {
     /// rejects a body a pass leaves broken. Requires the default-enabled
     /// `checked-builds` crate feature.
     pub verify_own: bool,
+    /// Reverification of reused std owned bodies and emitted units.
+    /// This policy changes no artifact key or fresh verification.
+    pub cache_verification: CacheVerification,
     /// Verify checker-produced TIR in a compiler without debug assertions.
     /// Debug compilers and allocation/count-audit builds always verify it.
     /// Native clients set this for `HD_VERIFY`; the driver reads no environment.
@@ -3411,6 +3428,7 @@ fn build_packages_inner(
         checked: packages.checked,
         checked_report: packages.report,
         verify_own: packages.verify_own,
+        cache_verification: packages.cache_verification,
         verify_tir: verifies_tir(
             cfg!(debug_assertions),
             packages.checked,
@@ -4368,6 +4386,13 @@ impl Run<'_> {
     fn verifies_own(&self) -> bool {
         cfg!(debug_assertions)
             || (cfg!(feature = "checked-builds") && (self.checked || self.verify_own))
+    }
+
+    /// Cache hits share the fresh artifact's key; the audit selection
+    /// itself is not an input to compilation or dependency validation.
+    fn verifies_cache_hits(&self) -> bool {
+        self.verifies_own()
+            && (self.checked() || self.cache_verification == CacheVerification::Always)
     }
 
     /// Whether the output renders the body with stable path `path`
@@ -13745,7 +13770,7 @@ impl hd_wasm::UnitStore for LinkUnits<'_, '_, '_> {
         self.run.unchanged_link(self.p, self.env, reads)
     }
     fn verify(&self) -> bool {
-        self.run.verifies_own()
+        self.run.verifies_cache_hits()
     }
     fn finished(&self, key: Hash128) -> Option<Vec<u8>> {
         let sections = self.run.lookup(EntryKind::Finish, key)?;

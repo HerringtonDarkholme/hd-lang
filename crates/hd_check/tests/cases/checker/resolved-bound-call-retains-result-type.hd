@@ -1,0 +1,7 @@
+# @dump: diagnostics
+# A bound-gated len method retains its declared usize result after its
+# receiver bound fails. The result's missing method is independent (#3092).
+pub fn main() -> void:
+    let values: Map[f64, string] = {}
+    let count = values.len()
+    count.missing()
