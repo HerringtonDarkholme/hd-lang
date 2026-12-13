@@ -28,7 +28,7 @@ struct Named[T]:
 enum Adjacent[T]:
     Value(T)
 
-fn error_for[T < Serialize & Copy](value: T, expected: JsonWriteError) -> void:
+fn error_for[T < Serialize](value: &T, expected: JsonWriteError) -> void:
     assert_equal(to_json(value).err(), .Some(expected), reason="tree error")
     assert_equal(encode(value).err(), .Some(expected), reason="compact error")
     assert_equal(encode_pretty(value).err(), .Some(expected), reason="pretty error")
@@ -69,31 +69,31 @@ impl Serialize for BadCalls:
 
 tests:
     it("scalar and list flatten errors carry the source member after the wire prefix"):
-        error_for(Outer { outer: Flat { bad: +7 } }, .InvalidFlatten("\$.outer: bad"))
-        error_for(Outer { outer: Flat { bad: [+1, 2] } }, .InvalidFlatten("\$.outer: bad"))
-        error_for(Flat { bad: "text" }, .InvalidFlatten("\$: bad"))
-        error_for([Flat { bad: true }], .InvalidFlatten("\$[0]: bad"))
-        error_for({ "item": Flat { bad: +1 } }, .InvalidFlatten("\$.item: bad"))
-        error_for(Adjacent.Value(Flat { bad: +1 }), .InvalidFlatten("\$.payload: bad"))
+        error_for(&Outer { outer: Flat { bad: +7 } }, .InvalidFlatten("\$.outer: bad"))
+        error_for(&Outer { outer: Flat { bad: [+1, 2] } }, .InvalidFlatten("\$.outer: bad"))
+        error_for(&Flat { bad: "text" }, .InvalidFlatten("\$: bad"))
+        error_for(&[Flat { bad: true }], .InvalidFlatten("\$[0]: bad"))
+        error_for(&{ "item": Flat { bad: +1 } }, .InvalidFlatten("\$.item: bad"))
+        error_for(&Adjacent.Value(Flat { bad: +1 }), .InvalidFlatten("\$.payload: bad"))
         error := JsonWriteError.InvalidFlatten("\$.outer: bad")
         assert_equal(error.to_string(), "\$.outer: bad: can only flatten structs and maps")
 
     it("nested suppressed boundaries retain model names and visible children reset the prefix"):
         error_for(
-            Outer { outer: Flat { bad: Flat { bad: +1 } } },
+            &Outer { outer: Flat { bad: Flat { bad: +1 } } },
             .InvalidFlatten("\$.outer: bad: bad"),
         )
         error_for(
-            Flat { bad: Named { visible: Flat { bad: +1 } } },
+            &Flat { bad: Named { visible: Flat { bad: +1 } } },
             .InvalidFlatten("\$.visible: bad"),
         )
 
     it("suppressed inline frames still validate every end and completion"):
-        error_for(Flat { bad: BadCalls.Empty }, .InvalidCall("\$", "one root value"))
-        error_for(Flat { bad: BadCalls.DoubleNull }, .InvalidCall("\$", "one root value"))
-        error_for(Flat { bad: BadCalls.WrongEnd }, .InvalidCall("\$", "end_map"))
-        error_for(Flat { bad: BadCalls.Unfinished }, .InvalidCall("\$", "end_map"))
-        error_for(Flat { bad: BadCalls.WrongDataEnd }, .InvalidCall("\$", "end_data"))
+        error_for(&Flat { bad: BadCalls.Empty }, .InvalidCall("\$", "one root value"))
+        error_for(&Flat { bad: BadCalls.DoubleNull }, .InvalidCall("\$", "one root value"))
+        error_for(&Flat { bad: BadCalls.WrongEnd }, .InvalidCall("\$", "end_map"))
+        error_for(&Flat { bad: BadCalls.Unfinished }, .InvalidCall("\$", "end_map"))
+        error_for(&Flat { bad: BadCalls.WrongDataEnd }, .InvalidCall("\$", "end_data"))
 
     it("write-error Display retains the typed case and its path"):
         assert_equal(
