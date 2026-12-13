@@ -1,1 +1,6 @@
-let result: i32 = 2147483647 + 1 # panic: integer-overflow
+# test: adding runtime i32 operands that exceed the range panics
+fn added(left: i32, right: i32) -> i32:
+    left + right # panic: integer-overflow
+
+pub fn main() -> void:
+    _ := added(2147483647, 1)

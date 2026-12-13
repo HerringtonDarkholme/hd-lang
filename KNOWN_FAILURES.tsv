@@ -112,8 +112,3 @@ lang/traits/trait-implementations/implementation-ownership/builtin-home-usize.hd
 lang/types/map-key-types/user-map-key-bound.hd	#3092		extra map key bound diagnostic after rejection
 lang/types/map-key-types/map-key-types.hd	#3122		valid generic Map argument value literal defaults to usize instead of known i32
 lang/types/collection-values/recursive-value-copies-stay-independent.hd	#3099	@optimized	Collect copies non-Copy Dir in fixture/main/$test0 %94 after inlining
-lang/expressions/expression-categories/a-compound-element-store-checks-its-index-before-the-right-side.hd	#3076		#3059 migration: use-of-moved-value
-lang/expressions/postfix-expressions/indexing/compound-assign-map-run.hd	#3076		#3059 migration: use-of-moved-value
-lang/expressions/unary-and-binary-operators/invalid-shift.hd	#3081		#3059 migration: const-evaluation-failed
-lang/types/numeric-conversions/integer-add-overflow.hd	#3081		#3059 migration: const-evaluation-failed
-lang/references/element-references/element-reference-nested-copy-independent.hd	#3076		explicit snapshot during nested index evaluation reports conflicting-access

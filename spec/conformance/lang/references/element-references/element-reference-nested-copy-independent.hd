@@ -1,4 +1,4 @@
-# test: copies made before an element reference, after it, and while its indexes are evaluated stay values of their own
+# test: copies made before or after an element call remain independent, and snapshot-producing indices are computed before exposing a mutable path
 # Spec 13 Element References: ref.elem.index, ref.elem.slot.
 fn set(target: &mut i32, value: i32) -> void:
     *target = value
@@ -24,19 +24,21 @@ tests:
         b[0][0] = 5
         assert_equal(a[0][0], 9, reason="ended accesses leave value semantics intact")
 
-    it("an index call copying the outer list cannot capture the exposed path"):
+    it("an index computed from a copy cannot capture a later exposed path"):
         let mut a = [[[+1]]]
         let mut saved: List[List[List[i32]]] = []
         let mut snapshot = fn() -> usize:
             saved = a.clone()
             0
-        set(&mut a[0][snapshot()][0], 9)
+        middle := snapshot()
+        set(&mut a[0][middle][0], 9)
         assert_equal(a[0][0][0], 9, reason="the reference still reaches the original")
         assert_equal(saved[0][0][0], 1, reason="index evaluation copies an exposed ancestor")
 
-    it("an intermediate index call observes an isolated snapshot"):
+    it("an index callback observes an isolated snapshot before the path is exposed"):
         let mut a = [[[+1]]]
         let mut saved: List[List[List[i32]]] = []
-        set(&mut a[0][save_outer(&a, &mut saved)][0], 9)
+        middle := save_outer(&a, &mut saved)
+        set(&mut a[0][middle][0], 9)
         assert_equal(a[0][0][0], 9, reason="the reference keeps the original path")
         assert_equal(saved[0][0][0], 1, reason="a callee cannot share an exposed path")

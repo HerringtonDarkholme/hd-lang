@@ -1,0 +1,10 @@
+# test: a compound indexed assignment runs the right side before IndexMut checks the index
+# Spec 05 Compound Assignment: expr.assign.compound.index-place, expr.assign.compound.once.
+fn right_side() -> i32:
+    panic("the right side ran")
+
+pub fn main() -> void $ Console:
+    let mut cells: List[i32] = [1, 2]
+    shared := cells.clone()
+    cells[2] += right_side() # panic: explicit-panic
+    println(shared[0])

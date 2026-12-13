@@ -1,1 +1,7 @@
-result := 1 << 32 # panic: invalid-shift
+# test: an out-of-range runtime shift count panics
+# Spec 05 Bitwise Operators: expr.shift.count.
+fn shifted(value: usize, count: usize) -> usize:
+    value << count # panic: invalid-shift
+
+pub fn main() -> void:
+    _ := shifted(1, 32)

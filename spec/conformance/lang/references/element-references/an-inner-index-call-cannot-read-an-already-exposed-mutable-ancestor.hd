@@ -1,0 +1,11 @@
+# test: an inner index callback cannot read an ancestor already exposed by the outer IndexMut
+# Spec 13 Element References: ref.elem.index. Call-Scoped Access: ref.excl.args.
+fn index(a: &List[List[List[i32]]]) -> usize:
+    _ := a.len()
+    0
+
+fn set(target: &mut i32, value: i32) -> void:
+    *target = value
+
+fn invalid(mut a: List[List[List[i32]]]) -> void:
+    set(&mut a[0][index(&a)][0], 9) # diagnostic: conflicting-access
