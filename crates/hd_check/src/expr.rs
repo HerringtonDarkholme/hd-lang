@@ -253,7 +253,15 @@ impl Ck<'_, '_> {
         let (r, t) = self.expr_node(n, want).map_err(|e| e.at(span))?;
         // A projection whose base inference has since fixed (a generic
         // call's `S::Item`) is used by its normal form.
-        Ok((r, self.norm_ty(t)))
+        let t = self.norm_ty(t);
+        // A malformed declaration may already have reported its error in
+        // another header. Its field/value keeps that error, including one
+        // nested inside a type argument, rather than starting fresh inference
+        // or method diagnostics. An unmet bound alone does not poison a type.
+        if self.pool().has_poison(t) {
+            return Ok(self.poison_value(n));
+        }
+        Ok((r, t))
     }
 
     fn expr_node(&mut self, n: NodeRef<'_>, want: Option<Ty>) -> StageResult<(Ref, Ty)> {
