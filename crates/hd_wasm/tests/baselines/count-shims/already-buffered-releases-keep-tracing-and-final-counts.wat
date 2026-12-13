@@ -5,7 +5,7 @@
   (import "fixture" "impl[T] List[T].with_capacity[*Ring]" (func $"impl[T] List[T].with_capacity[*Ring]" (param i32) (result i32 i32 i32)))
   (import "fixture" "impl[T, I < Unsigned] Index[I] for List[T].index[*mut Ring, usize]" (func $"impl[T, I < Unsigned] Index[I] for List[T].index[*mut Ring, usize]" (param i32 i32) (result i32)))
   (import "fixture" "impl[T] FromListLiteral[T] for List[T].literal_push[*Ring]" (func $"impl[T] FromListLiteral[T] for List[T].literal_push[*Ring]" (param i32 i32)))
-  (import "fixture" "release_value[std.collections.list.List[*mut Ring]]" (func $"release_value[std.collections.list.List[*mut Ring]]" (param i32)))
+  (import "fixture" "release_value[List[*mut Ring]]" (func $"release_value[List[*mut Ring]]" (param i32)))
   (import "fixture" "rt:release_spilled" (func $rt:release_spilled (param i32 i32 i32)))
   (import "fixture" "rt:new/class-1" (func $rt:new/class-1 (param i32 i32) (result i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
@@ -132,7 +132,7 @@
     local.get $t0
     i32.const 8
     i32.add
-    call $"release_value[std.collections.list.List[*mut Ring]]"
+    call $"release_value[List[*mut Ring]]"
     local.get $t0
     i32.load $heap offset=48
     local.get $t0

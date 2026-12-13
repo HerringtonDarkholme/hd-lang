@@ -4,7 +4,7 @@
   (import "fixture" "impl[T] List[T].with_capacity[i64]" (func $"impl[T] List[T].with_capacity[i64]" (param i32) (result i32 i32 i32)))
   (import "fixture" "impl[T] FromListLiteral[T] for List[T].literal_push[i64]" (func $"impl[T] FromListLiteral[T] for List[T].literal_push[i64]" (param i32 i64)))
   (import "fixture" "impl[T, I < Unsigned] Index[I] for List[T].index[i64, usize]" (func $"impl[T, I < Unsigned] Index[I] for List[T].index[i64, usize]" (param i32 i32) (result i32)))
-  (import "fixture" "release_value[std.collections.list.List[i64]]" (func $"release_value[std.collections.list.List[i64]]" (param i32)))
+  (import "fixture" "release_value[List[i64]]" (func $"release_value[List[i64]]" (param i32)))
   (import "fixture" "rt:new/class-2" (func $rt:new/class-2 (param i32 i32) (result i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
@@ -148,7 +148,7 @@
     local.get $t0
     i32.const 48
     i32.add
-    call $"release_value[std.collections.list.List[i64]]"
+    call $"release_value[List[i64]]"
     local.get $t0
     i32.const 80
     i32.add

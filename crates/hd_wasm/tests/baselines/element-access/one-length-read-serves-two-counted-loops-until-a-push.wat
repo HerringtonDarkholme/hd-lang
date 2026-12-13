@@ -3,7 +3,7 @@
   (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "impl[T] List[T].with_capacity[i64]" (func $"impl[T] List[T].with_capacity[i64]" (param i32) (result i32 i32 i32)))
   (import "fixture" "impl[T] FromListLiteral[T] for List[T].literal_push[i64]" (func $"impl[T] FromListLiteral[T] for List[T].literal_push[i64]" (param i32 i64)))
-  (import "fixture" "release_value[std.collections.list.List[i64]]" (func $"release_value[std.collections.list.List[i64]]" (param i32)))
+  (import "fixture" "release_value[List[i64]]" (func $"release_value[List[i64]]" (param i32)))
   (import "fixture" "println[i64]" (func $"println[i64]" (param i64 i32 i32)))
   (import "fixture" "impl[T] List[T].reserve_for[i64]" (func $"impl[T] List[T].reserve_for[i64]" (param i32 i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
@@ -131,7 +131,7 @@
     local.get $t0
     i32.const 48
     i32.add
-    call $"release_value[std.collections.list.List[i64]]"
+    call $"release_value[List[i64]]"
     local.get $provider0
     local.get $provider0.vtable
     local.get $t0

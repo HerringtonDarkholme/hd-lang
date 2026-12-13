@@ -4,7 +4,7 @@
   (import "fixture" "source" (func $source (result i32 i32 i32)))
   (import "fixture" "impl[T, I < Unsigned] Index[I] for List[T].index[(), usize]" (func $"impl[T, I < Unsigned] Index[I] for List[T].index[(), usize]" (param i32 i32) (result i32)))
   (import "fixture" "accept" (func $accept (param i32)))
-  (import "fixture" "release_value[std.collections.list.List[()]]" (func $"release_value[std.collections.list.List[()]]" (param i32)))
+  (import "fixture" "release_value[List[()]]" (func $"release_value[List[()]]" (param i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
@@ -79,7 +79,7 @@
       local.get $t4
       if
         local.get $t4
-        call $"release_value[std.collections.list.List[()]]"
+        call $"release_value[List[()]]"
       end
       i32.const 0
       local.set $t4

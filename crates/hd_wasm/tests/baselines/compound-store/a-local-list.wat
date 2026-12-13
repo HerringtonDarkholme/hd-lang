@@ -6,7 +6,7 @@
   (import "fixture" "impl[T] FromListLiteral[T] for List[T].literal_push[i32]" (func $"impl[T] FromListLiteral[T] for List[T].literal_push[i32]" (param i32 i32)))
   (import "fixture" "impl[T, I < Unsigned] Index[I] for List[T].index[i32, usize]" (func $"impl[T, I < Unsigned] Index[I] for List[T].index[i32, usize]" (param i32 i32) (result i32)))
   (import "fixture" "println[i32]" (func $"println[i32]" (param i32 i32 i32)))
-  (import "fixture" "release_value[std.collections.list.List[i32]]" (func $"release_value[std.collections.list.List[i32]]" (param i32)))
+  (import "fixture" "release_value[List[i32]]" (func $"release_value[List[i32]]" (param i32)))
   (import "fixture" "impl[T, I < Unsigned] IndexMut[I] for List[T].index_mut[i32, usize]" (func $"impl[T, I < Unsigned] IndexMut[I] for List[T].index_mut[i32, usize]" (param i32 i32) (result i32)))
   (import "fixture" "rt:panic'2" (func $rt:panic'2))
   (import "fixture" "stack" (global $stack (mut i32)))
@@ -161,7 +161,7 @@
       local.get $t1
       if
         local.get $t1
-        call $"release_value[std.collections.list.List[i32]]"
+        call $"release_value[List[i32]]"
       end
       i32.const 0
       local.set $t1
@@ -317,7 +317,7 @@
   (import "fixture" "impl[T, I < Unsigned] IndexMut[I] for List[T].index_mut[i32, usize]" (func $"impl[T, I < Unsigned] IndexMut[I] for List[T].index_mut[i32, usize]" (param i32 i32) (result i32)))
   (import "fixture" "impl[T, I < Unsigned] Index[I] for List[T].index[i32, usize]" (func $"impl[T, I < Unsigned] Index[I] for List[T].index[i32, usize]" (param i32 i32) (result i32)))
   (import "fixture" "println[i32]" (func $"println[i32]" (param i32 i32 i32)))
-  (import "fixture" "release_value[std.collections.list.List[i32]]" (func $"release_value[std.collections.list.List[i32]]" (param i32)))
+  (import "fixture" "release_value[List[i32]]" (func $"release_value[List[i32]]" (param i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
@@ -494,7 +494,7 @@
     local.get $t0
     i32.const 48
     i32.add
-    call $"release_value[std.collections.list.List[i32]]"
+    call $"release_value[List[i32]]"
     local.get $t0
     i32.const 120
     i32.add

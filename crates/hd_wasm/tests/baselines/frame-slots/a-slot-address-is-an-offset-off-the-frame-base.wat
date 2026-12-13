@@ -2,7 +2,7 @@
 (module
   (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "impl[T] List[T].with_capacity[usize]" (func $"impl[T] List[T].with_capacity[usize]" (param i32) (result i32 i32 i32)))
-  (import "fixture" "release_value[std.collections.list.List[usize]]" (func $"release_value[std.collections.list.List[usize]]" (param i32)))
+  (import "fixture" "release_value[List[usize]]" (func $"release_value[List[usize]]" (param i32)))
   (import "fixture" "impl[T] List[T].reserve_for[usize]" (func $"impl[T] List[T].reserve_for[usize]" (param i32 i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
@@ -175,11 +175,11 @@
     local.get $t0
     i32.const 48
     i32.add
-    call $"release_value[std.collections.list.List[usize]]"
+    call $"release_value[List[usize]]"
     local.get $t0
     i32.const 8
     i32.add
-    call $"release_value[std.collections.list.List[usize]]"
+    call $"release_value[List[usize]]"
     ;; 17 |     s
     local.get $s
     ;; 10 |     let mut xs: List[usize] = []

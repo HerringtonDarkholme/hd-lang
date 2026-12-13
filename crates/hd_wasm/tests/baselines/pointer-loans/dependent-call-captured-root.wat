@@ -80,7 +80,7 @@
       i32.store $heap offset=28
       i32.const 1
       local.set $t1
-      i32.const 664 ;; &"a"
+      i32.const 644 ;; &"a"
       i32.const 1
       local.set $t1
       local.set $t2
@@ -331,7 +331,7 @@
         call $rt:panic'2
         unreachable
       end
-      i32.const 665 ;; &"b"
+      i32.const 645 ;; &"b"
       i32.const 1
       local.set $value
       local.set $t0

@@ -5,7 +5,7 @@
   (import "fixture" "room" (func $room (param i32 i32) (result i32)))
   (import "fixture" "impl[T] FromListLiteral[T] for List[T].literal_push[*std.meta.VariantRecord[std.meta.Annotate]]" (func $"impl[T] FromListLiteral[T] for List[T].literal_push[*std.meta.VariantRecord[std.meta.Annotate]]" (param i32 i32)))
   (import "fixture" "impl['a, S] Source[S] for CloneSource[S, 'a].variant[(u32, u32, u32, u32, u32, u32, u32, u32)]" (func $"impl['a, S] Source[S] for CloneSource[S, 'a].variant[(u32, u32, u32, u32, u32, u32, u32, u32)]" (param i32 i32) (result i32)))
-  (import "fixture" "release_value[std.collections.list.List[*std.meta.VariantRecord[std.crypto.aes.Aes]]]" (func $"release_value[std.collections.list.List[*std.meta.VariantRecord[std.crypto.aes.Aes]]]" (param i32)))
+  (import "fixture" "release_value[List[*std.meta.VariantRecord[std.crypto.aes.Aes]]]" (func $"release_value[List[*std.meta.VariantRecord[std.crypto.aes.Aes]]]" (param i32)))
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "Annotate.structure members 0" (func $"Annotate.structure members 0" (result i32)))
   (import "fixture" "impl[HdS] MembersRecord[HdS].at[std.crypto.aes.Aes]" (func $"impl[HdS] MembersRecord[HdS].at[std.crypto.aes.Aes]" (param i32 i32) (result i32)))
@@ -147,7 +147,7 @@
             local.get $t0
             i32.const 64
             i32.add
-            call $"release_value[std.collections.list.List[*std.meta.VariantRecord[std.crypto.aes.Aes]]]"
+            call $"release_value[List[*std.meta.VariantRecord[std.crypto.aes.Aes]]]"
             local.tee $t1
             if
               local.get $t1
@@ -452,7 +452,7 @@
             local.get $t0
             i32.const 64
             i32.add
-            call $"release_value[std.collections.list.List[*std.meta.VariantRecord[std.crypto.aes.Aes]]]"
+            call $"release_value[List[*std.meta.VariantRecord[std.crypto.aes.Aes]]]"
             local.tee $t1
             if
               local.get $t1

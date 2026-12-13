@@ -22,7 +22,7 @@
   (import "fixture" "rt:new/class-4" (func $rt:new/class-4 (param i32 i32) (result i32)))
   (import "fixture" "impl[T] List[T].swap[string]" (func $"impl[T] List[T].swap[string]" (param i32 i32 i32)))
   (import "fixture" "impl[T] T?.expect[&string]" (func $"impl[T] T?.expect[&string]" (param i32 i32 i32) (result i32)))
-  (import "fixture" "release_value[std.collections.list.List[string]]" (func $"release_value[std.collections.list.List[string]]" (param i32)))
+  (import "fixture" "release_value[List[string]]" (func $"release_value[List[string]]" (param i32)))
   (import "fixture" "rt:release_ref'2" (func $rt:release_ref'2 (param i32)))
   (import "fixture" "impl[T] List[T].remove[string]" (func $"impl[T] List[T].remove[string]" (param i32 i32) (result i32 i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
@@ -894,7 +894,7 @@
       local.get $junk
       if
         local.get $junk
-        call $"release_value[std.collections.list.List[string]]"
+        call $"release_value[List[string]]"
       end
       i32.const 0
       local.set $junk

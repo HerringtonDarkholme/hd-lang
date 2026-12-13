@@ -3,7 +3,7 @@
   (import "fixture" "rt:release_spilled" (func $rt:release_spilled (param i32 i32 i32)))
   (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "impl[T, I < Unsigned] Index[I] for List[T].index[i64, usize]" (func $"impl[T, I < Unsigned] Index[I] for List[T].index[i64, usize]" (param i32 i32) (result i32)))
-  (import "fixture" "release_value[std.collections.list.List[i64]]" (func $"release_value[std.collections.list.List[i64]]" (param i32)))
+  (import "fixture" "release_value[List[i64]]" (func $"release_value[List[i64]]" (param i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
@@ -178,7 +178,7 @@
         local.get $t0
         i32.const 8
         i32.add
-        call $"release_value[std.collections.list.List[i64]]"
+        call $"release_value[List[i64]]"
     ;; 8 |         return xs[i]
         local.set $t4
         br 1
@@ -187,7 +187,7 @@
       local.get $t0
       i32.const 8
       i32.add
-      call $"release_value[std.collections.list.List[i64]]"
+      call $"release_value[List[i64]]"
     end
     local.get $t4
     local.get $t0
@@ -271,7 +271,7 @@
         local.get $t0
         i32.const 8
         i32.add
-        call $"release_value[std.collections.list.List[i64]]"
+        call $"release_value[List[i64]]"
     ;; 26 |         return xs[i]
         local.set $t4
         br 1
@@ -280,7 +280,7 @@
       local.get $t0
       i32.const 8
       i32.add
-      call $"release_value[std.collections.list.List[i64]]"
+      call $"release_value[List[i64]]"
     end
     local.get $t4
     local.get $t0

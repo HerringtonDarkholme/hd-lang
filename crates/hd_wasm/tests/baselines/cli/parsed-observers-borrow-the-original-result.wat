@@ -2,7 +2,7 @@
 (module
   (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "rt:str_eq" (func $rt:str_eq (param i32 i32 i32 i32) (result i32)))
-  (import "fixture" "impl[K < Eq & Hash, V] Map[K, V] #2.get_ref[string, std.collections.list.List[string]]" (func $"impl[K < Eq & Hash, V] Map[K, V] #2.get_ref[string, std.collections.list.List[string]]" (param i32 i32) (result i32)))
+  (import "fixture" "impl[K < Eq & Hash, V] Map[K, V] #2.get_ref[string, List[string]]" (func $"impl[K < Eq & Hash, V] Map[K, V] #2.get_ref[string, List[string]]" (param i32 i32) (result i32)))
   (import "fixture" "copy_clone[string]" (func $"copy_clone[string]" (param i32) (result i32 i32)))
   (import "fixture" "impl[K < Eq & Hash, V] Map[K, V] #3.get[string, string]" (func $"impl[K < Eq & Hash, V] Map[K, V] #3.get[string, string]" (param i32 i32) (result i32)))
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
@@ -76,7 +76,7 @@
             local.get $t0
             i32.const 8
             i32.add
-            call $"impl[K < Eq & Hash, V] Map[K, V] #2.get_ref[string, std.collections.list.List[string]]"
+            call $"impl[K < Eq & Hash, V] Map[K, V] #2.get_ref[string, List[string]]"
             local.set $t1
             block
               block

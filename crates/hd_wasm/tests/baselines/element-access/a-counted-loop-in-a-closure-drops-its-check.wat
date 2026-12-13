@@ -3,9 +3,9 @@
   (import "fixture" "rt:release_spilled" (func $rt:release_spilled (param i32 i32 i32)))
   (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "impl[T] List[T].with_capacity[i32]" (func $"impl[T] List[T].with_capacity[i32]" (param i32) (result i32 i32 i32)))
-  (import "fixture" "impl[T] Iterator[T] for ListIntoIter[T].next[std.collections.list.List[i32]]" (func $"impl[T] Iterator[T] for ListIntoIter[T].next[std.collections.list.List[i32]]" (param i32) (result i32 i32 i32 i32)))
+  (import "fixture" "impl[T] Iterator[T] for ListIntoIter[T].next[List[i32]]" (func $"impl[T] Iterator[T] for ListIntoIter[T].next[List[i32]]" (param i32) (result i32 i32 i32 i32)))
   (import "fixture" "impl[T] List[T].reserve_for[i32]" (func $"impl[T] List[T].reserve_for[i32]" (param i32 i32)))
-  (import "fixture" "release_value[std.collections.list.ListIntoIter[std.collections.list.List[i32]]]" (func $"release_value[std.collections.list.ListIntoIter[std.collections.list.List[i32]]]" (param i32)))
+  (import "fixture" "release_value[std.collections.list.ListIntoIter[List[i32]]]" (func $"release_value[std.collections.list.ListIntoIter[List[i32]]]" (param i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
@@ -111,7 +111,7 @@
         local.get $t0
         i32.const 8
         i32.add
-        call $"impl[T] Iterator[T] for ListIntoIter[T].next[std.collections.list.List[i32]]"
+        call $"impl[T] Iterator[T] for ListIntoIter[T].next[List[i32]]"
         local.set $rows.buffer.ptr
         local.set $rows.buffer.capacity
         local.set $rows.len
@@ -227,7 +227,7 @@
     local.get $t0
     i32.const 8
     i32.add
-    call $"release_value[std.collections.list.ListIntoIter[std.collections.list.List[i32]]]"
+    call $"release_value[std.collections.list.ListIntoIter[List[i32]]]"
     ;; 19 |     out
     local.get $out.buffer.ptr
     local.get $out.buffer.capacity

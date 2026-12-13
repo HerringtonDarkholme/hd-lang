@@ -7,7 +7,7 @@
   (import "fixture" "impl[K < Eq & Hash, V] Map[K, V] #3.get[u64, i64]" (func $"impl[K < Eq & Hash, V] Map[K, V] #3.get[u64, i64]" (param i32 i32) (result i32)))
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "impl[K < Eq & Hash, V] Map[K, V] #3.get[Key, i64]" (func $"impl[K < Eq & Hash, V] Map[K, V] #3.get[Key, i64]" (param i32 i32) (result i32)))
-  (import "fixture" "impl[K < Eq & Hash, V] Map[K, V] #3.get[string, *std.collections.list.List[string]]" (func $"impl[K < Eq & Hash, V] Map[K, V] #3.get[string, *std.collections.list.List[string]]" (param i32 i32) (result i32)))
+  (import "fixture" "impl[K < Eq & Hash, V] Map[K, V] #3.get[string, *List[string]]" (func $"impl[K < Eq & Hash, V] Map[K, V] #3.get[string, *List[string]]" (param i32 i32) (result i32)))
   (import "fixture" "retain_known" (func $retain_known (param i32)))
   (import "fixture" "impl[K < Eq & Hash, V] Map[K, V] #3.get[i32, i64]" (func $"impl[K < Eq & Hash, V] Map[K, V] #3.get[i32, i64]" (param i32 i32) (result i32)))
   (import "fixture" "retain" (func $retain (param i32)))
@@ -642,7 +642,7 @@
     local.get $t0
     i32.const 8
     i32.add
-    call $"impl[K < Eq & Hash, V] Map[K, V] #3.get[string, *std.collections.list.List[string]]"
+    call $"impl[K < Eq & Hash, V] Map[K, V] #3.get[string, *List[string]]"
     local.set $value
     block
       block
@@ -674,7 +674,7 @@
     local.get $t0
     i32.const 8
     i32.add
-    call $"impl[K < Eq & Hash, V] Map[K, V] #3.get[string, *std.collections.list.List[string]]"
+    call $"impl[K < Eq & Hash, V] Map[K, V] #3.get[string, *List[string]]"
     local.set $values
     block
       block
@@ -1011,7 +1011,7 @@
   (import "fixture" "impl[K < Eq & Hash, V] Map[K, V] #3.get[u64, i64]" (func $"impl[K < Eq & Hash, V] Map[K, V] #3.get[u64, i64]" (param i32 i32) (result i32)))
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "impl[K < Eq & Hash, V] Map[K, V] #3.get[Key, i64]" (func $"impl[K < Eq & Hash, V] Map[K, V] #3.get[Key, i64]" (param i32 i32) (result i32)))
-  (import "fixture" "impl[K < Eq & Hash, V] Map[K, V] #3.get[string, *std.collections.list.List[string]]" (func $"impl[K < Eq & Hash, V] Map[K, V] #3.get[string, *std.collections.list.List[string]]" (param i32 i32) (result i32)))
+  (import "fixture" "impl[K < Eq & Hash, V] Map[K, V] #3.get[string, *List[string]]" (func $"impl[K < Eq & Hash, V] Map[K, V] #3.get[string, *List[string]]" (param i32 i32) (result i32)))
   (import "fixture" "impl[K < Eq & Hash, V] Map[K, V] #3.get[i32, i64]" (func $"impl[K < Eq & Hash, V] Map[K, V] #3.get[i32, i64]" (param i32 i32) (result i32)))
   (import "fixture" "retain" (func $retain (param i32)))
   (import "fixture" "impl[K < Eq & Hash, V] Index[&K] for Map[K, V].index[string, i64]" (func $"impl[K < Eq & Hash, V] Index[&K] for Map[K, V].index[string, i64]" (param i32 i32) (result i32)))
@@ -1645,7 +1645,7 @@
     local.get $t0
     i32.const 8
     i32.add
-    call $"impl[K < Eq & Hash, V] Map[K, V] #3.get[string, *std.collections.list.List[string]]"
+    call $"impl[K < Eq & Hash, V] Map[K, V] #3.get[string, *List[string]]"
     local.set $value
     block
       block
@@ -1686,7 +1686,7 @@
     local.get $t0
     i32.const 8
     i32.add
-    call $"impl[K < Eq & Hash, V] Map[K, V] #3.get[string, *std.collections.list.List[string]]"
+    call $"impl[K < Eq & Hash, V] Map[K, V] #3.get[string, *List[string]]"
     local.set $value
     block
       block

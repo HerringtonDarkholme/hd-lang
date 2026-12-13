@@ -9,7 +9,7 @@
   (import "fixture" "impl[T, I < Unsigned] Index[I] for List[T].index[Row, usize]" (func $"impl[T, I < Unsigned] Index[I] for List[T].index[Row, usize]" (param i32 i32) (result i32)))
   (import "fixture" "impl[T, I < Unsigned] Index[I] for List[T].index[i32, usize]" (func $"impl[T, I < Unsigned] Index[I] for List[T].index[i32, usize]" (param i32 i32) (result i32)))
   (import "fixture" "println[i32]" (func $"println[i32]" (param i32 i32 i32)))
-  (import "fixture" "release_value[std.collections.list.List[Row]]" (func $"release_value[std.collections.list.List[Row]]" (param i32)))
+  (import "fixture" "release_value[List[Row]]" (func $"release_value[List[Row]]" (param i32)))
   (import "fixture" "impl[T, I < Unsigned] IndexMut[I] for List[T].index_mut[Row, usize]" (func $"impl[T, I < Unsigned] IndexMut[I] for List[T].index_mut[Row, usize]" (param i32 i32) (result i32)))
   (import "fixture" "impl[T, I < Unsigned] IndexMut[I] for List[T].index_mut[i32, usize]" (func $"impl[T, I < Unsigned] IndexMut[I] for List[T].index_mut[i32, usize]" (param i32 i32) (result i32)))
   (import "fixture" "rt:panic'2" (func $rt:panic'2))
@@ -305,7 +305,7 @@
       local.get $rows
       if
         local.get $rows
-        call $"release_value[std.collections.list.List[Row]]"
+        call $"release_value[List[Row]]"
       end
       i32.const 0
       local.set $rows
@@ -380,7 +380,7 @@
   (import "fixture" "impl[T, I < Unsigned] Index[I] for List[T].index[Row, usize]" (func $"impl[T, I < Unsigned] Index[I] for List[T].index[Row, usize]" (param i32 i32) (result i32)))
   (import "fixture" "impl[T, I < Unsigned] Index[I] for List[T].index[i32, usize]" (func $"impl[T, I < Unsigned] Index[I] for List[T].index[i32, usize]" (param i32 i32) (result i32)))
   (import "fixture" "println[i32]" (func $"println[i32]" (param i32 i32 i32)))
-  (import "fixture" "release_value[std.collections.list.List[Row]]" (func $"release_value[std.collections.list.List[Row]]" (param i32)))
+  (import "fixture" "release_value[List[Row]]" (func $"release_value[List[Row]]" (param i32)))
   (import "fixture" "impl[T, I < Unsigned] IndexMut[I] for List[T].index_mut[Row, usize]" (func $"impl[T, I < Unsigned] IndexMut[I] for List[T].index_mut[Row, usize]" (param i32 i32) (result i32)))
   (import "fixture" "impl[T, I < Unsigned] IndexMut[I] for List[T].index_mut[i32, usize]" (func $"impl[T, I < Unsigned] IndexMut[I] for List[T].index_mut[i32, usize]" (param i32 i32) (result i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
@@ -619,7 +619,7 @@
     local.get $t0
     i32.const 48
     i32.add
-    call $"release_value[std.collections.list.List[Row]]"
+    call $"release_value[List[Row]]"
     local.get $t0
     i32.const 80
     i32.add

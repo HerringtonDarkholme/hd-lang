@@ -5,7 +5,7 @@
   (import "fixture" "impl[K < Eq & Hash, V] Map[K, V].with_capacity_seeded[Key, i32]" (func $"impl[K < Eq & Hash, V] Map[K, V].with_capacity_seeded[Key, i32]" (param i32 i64) (result i32 i32 i32 i32 i32 i64)))
   (import "fixture" "impl[K < Eq & Hash, V] IndexSet[K, V] for Map[K, V].index_set[Key, i32]" (func $"impl[K < Eq & Hash, V] IndexSet[K, V] for Map[K, V].index_set[Key, i32]" (param i32 i32 i32)))
   (import "fixture" "impl[K < Eq & Hash, V] Map[K, V] #3.get[Key, i32]" (func $"impl[K < Eq & Hash, V] Map[K, V] #3.get[Key, i32]" (param i32 i32) (result i32)))
-  (import "fixture" "release_value[std.collections.map.Map[Key, i32]]" (func $"release_value[std.collections.map.Map[Key, i32]]" (param i32)))
+  (import "fixture" "release_value[Map[Key, i32]]" (func $"release_value[Map[Key, i32]]" (param i32)))
   (import "fixture" "rt:release_ref'1" (func $rt:release_ref'1 (param i32)))
   (import "fixture" "rt:new/class-1" (func $rt:new/class-1 (param i32 i32) (result i32)))
   (import "fixture" "rt:release_ref'2" (func $rt:release_ref'2 (param i32)))
@@ -158,7 +158,7 @@
     local.get $t0
     i32.const 8
     i32.add
-    call $"release_value[std.collections.map.Map[Key, i32]]"
+    call $"release_value[Map[Key, i32]]"
     block
       block
         block

@@ -3,13 +3,13 @@
 (module
   (import "fixture" "rt:panic'1" (func $rt:panic'1))
   (import "fixture" "impl[T < Clone] Clone for List[T].clone[string]" (func $"impl[T < Clone] Clone for List[T].clone[string]" (param i32) (result i32 i32 i32)))
-  (import "fixture" "unique[std.collections.list.List[string]]" (func $"unique[std.collections.list.List[string]]" (param i32)))
+  (import "fixture" "unique[List[string]]" (func $"unique[List[string]]" (param i32)))
   (import "fixture" "rt:new/class-2" (func $rt:new/class-2 (param i32 i32) (result i32)))
   (import "fixture" "rt:release_spilled'1" (func $rt:release_spilled'1 (param i32 i32 i32)))
   (import "fixture" "impl[T] List[T].len[u8]" (func $"impl[T] List[T].len[u8]" (param i32) (result i32)))
-  (import "fixture" "release_value[std.collections.list.List[string]]" (func $"release_value[std.collections.list.List[string]]" (param i32)))
+  (import "fixture" "release_value[List[string]]" (func $"release_value[List[string]]" (param i32)))
   (import "fixture" "rt:panic'2" (func $rt:panic'2))
-  (import "fixture" "crossing_frame[(i32, std.collections.list.List[string])]" (func $"crossing_frame[(i32, std.collections.list.List[string])]" (param i64 i32 i32 i32 i32) (result i32 i32 i32)))
+  (import "fixture" "crossing_frame[(i32, List[string])]" (func $"crossing_frame[(i32, List[string])]" (param i64 i32 i32 i32 i32) (result i32 i32 i32)))
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "impl[T] FromListLiteral[T] for List[T].literal_with_capacity[string]" (func $"impl[T] FromListLiteral[T] for List[T].literal_with_capacity[string]" (param i32) (result i32 i32 i32)))
   (import "fixture" "impl[T] FromListLiteral[T] for List[T].literal_push[string]" (func $"impl[T] FromListLiteral[T] for List[T].literal_push[string]" (param i32 i32 i32)))
@@ -25,7 +25,7 @@
   (import "fixture" "rt:new/class-4" (func $rt:new/class-4 (param i32 i32) (result i32)))
   (import "fixture" "rt:release_spilled'2" (func $rt:release_spilled'2 (param i32 i32 i32 i32)))
   (import "fixture" "retain_known" (func $retain_known (param i32)))
-  (import "fixture" "crossing_number[fn((i32, std.collections.list.List[string])) -> i32]" (func $"crossing_number[fn((i32, std.collections.list.List[string])) -> i32]" (param i64 i32) (result i64)))
+  (import "fixture" "crossing_number[fn((i32, List[string])) -> i32]" (func $"crossing_number[fn((i32, List[string])) -> i32]" (param i64 i32) (result i64)))
   (import "fixture" "rt:new/class-3" (func $rt:new/class-3 (param i32 i32) (result i32)))
   (import "fixture" "rt:release_spilled'3" (func $rt:release_spilled'3 (param i32 i32 i32 i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
@@ -140,7 +140,7 @@
       local.get $shared.len
       local.set $t1
       local.get $t1
-      call $"unique[std.collections.list.List[string]]"
+      call $"unique[List[string]]"
       i32.const 0
       local.set $t1
       i32.const 0
@@ -221,7 +221,7 @@
       local.get $words
       if
         local.get $words
-        call $"release_value[std.collections.list.List[string]]"
+        call $"release_value[List[string]]"
       end
       i32.const 0
       local.set $words
@@ -317,7 +317,7 @@
         local.get $t7
         local.get $t6
         local.get $t5
-        call $"crossing_frame[(i32, std.collections.list.List[string])]"
+        call $"crossing_frame[(i32, List[string])]"
         local.set $t5
         local.set $t6
         local.set $t7
@@ -835,7 +835,7 @@
       call $retain_known
       i64.const 0
       local.get $words.buffer.capacity
-      call $"crossing_number[fn((i32, std.collections.list.List[string])) -> i32]"
+      call $"crossing_number[fn((i32, List[string])) -> i32]"
       local.set $t3
       i32.const 32
       i32.const -2147483645
@@ -918,10 +918,10 @@
   ;; @helper app/main/run_wire: inlined or removed by this build
   (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "impl[T < Clone] Clone for List[T].clone[string]" (func $"impl[T < Clone] Clone for List[T].clone[string]" (param i32) (result i32 i32 i32)))
-  (import "fixture" "unique[std.collections.list.List[string]]" (func $"unique[std.collections.list.List[string]]" (param i32)))
+  (import "fixture" "unique[List[string]]" (func $"unique[List[string]]" (param i32)))
   (import "fixture" "rt:release_spilled'1" (func $rt:release_spilled'1 (param i32 i32 i32)))
-  (import "fixture" "release_value[std.collections.list.List[string]]" (func $"release_value[std.collections.list.List[string]]" (param i32)))
-  (import "fixture" "crossing_frame[(i32, std.collections.list.List[string])]" (func $"crossing_frame[(i32, std.collections.list.List[string])]" (param i64 i32 i32 i32 i32) (result i32 i32 i32)))
+  (import "fixture" "release_value[List[string]]" (func $"release_value[List[string]]" (param i32)))
+  (import "fixture" "crossing_frame[(i32, List[string])]" (func $"crossing_frame[(i32, List[string])]" (param i64 i32 i32 i32 i32) (result i32 i32 i32)))
   (import "fixture" "rt:release_ref'1" (func $rt:release_ref'1 (param i32)))
   (import "fixture" "impl[T] List[T].with_capacity[string]" (func $"impl[T] List[T].with_capacity[string]" (param i32) (result i32 i32 i32)))
   (import "fixture" "impl[T] FromListLiteral[T] for List[T].literal_push[string]" (func $"impl[T] FromListLiteral[T] for List[T].literal_push[string]" (param i32 i32 i32)))
@@ -933,7 +933,7 @@
   (import "fixture" "println[string]" (func $"println[string]" (param i32 i32 i32 i32)))
   (import "fixture" "rt:release_ref'2" (func $rt:release_ref'2 (param i32)))
   (import "fixture" "rt:new/class-4" (func $rt:new/class-4 (param i32 i32) (result i32)))
-  (import "fixture" "crossing_number[fn((i32, std.collections.list.List[string])) -> i32]" (func $"crossing_number[fn((i32, std.collections.list.List[string])) -> i32]" (param i64 i32) (result i64)))
+  (import "fixture" "crossing_number[fn((i32, List[string])) -> i32]" (func $"crossing_number[fn((i32, List[string])) -> i32]" (param i64 i32) (result i64)))
   (import "fixture" "rt:new/class-3" (func $rt:new/class-3 (param i32 i32) (result i32)))
   (import "fixture" "rt:release_spilled'2" (func $rt:release_spilled'2 (param i32 i32 i32 i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
@@ -1024,7 +1024,7 @@
     local.get $t0
     i32.const 48
     i32.add
-    call $"unique[std.collections.list.List[string]]"
+    call $"unique[List[string]]"
     local.get $t0
     i32.load $heap offset=48
     local.get $t0
@@ -1052,7 +1052,7 @@
     local.get $t0
     i32.const 8
     i32.add
-    call $"release_value[std.collections.list.List[string]]"
+    call $"release_value[List[string]]"
     local.get $t1
     local.get $shared.len
     i32.add
@@ -1099,7 +1099,7 @@
       local.get $t1
       local.get $t2
       local.get $t3
-      call $"crossing_frame[(i32, std.collections.list.List[string])]"
+      call $"crossing_frame[(i32, List[string])]"
       local.set $t6
       local.set $t7
       local.set $env
@@ -1397,7 +1397,7 @@
     ;; 23 |         base + i32(words.len())
     i64.const 0
     i32.const 1036 ;; &vtable[wire#1]
-    call $"crossing_number[fn((i32, std.collections.list.List[string])) -> i32]"
+    call $"crossing_number[fn((i32, List[string])) -> i32]"
     local.set $t0
     i32.const 32
     i32.const -2147483646

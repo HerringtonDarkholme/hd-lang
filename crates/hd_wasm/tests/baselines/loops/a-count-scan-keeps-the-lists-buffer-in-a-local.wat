@@ -2,11 +2,11 @@
 (module
   (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "impl[T] List[T].with_capacity[u8]" (func $"impl[T] List[T].with_capacity[u8]" (param i32) (result i32 i32 i32)))
-  (import "fixture" "std/rt.alloc/release_value[std.collections.list.List[u8]]'1" (func $"std/rt.alloc/release_value[std.collections.list.List[u8]]'1" (param i32)))
+  (import "fixture" "std/rt.alloc/release_value[List[u8]]'1" (func $"std/rt.alloc/release_value[List[u8]]'1" (param i32)))
   (import "fixture" "release_value[std.rt.memory.Buffer[u8]]" (func $"release_value[std.rt.memory.Buffer[u8]]" (param i32)))
   (import "fixture" "impl[T] FromListLiteral[T] for List[T].literal_push[u8]" (func $"impl[T] FromListLiteral[T] for List[T].literal_push[u8]" (param i32 i32)))
   (import "fixture" "impl[T < Clone] List[T] #2.fill[u8]" (func $"impl[T < Clone] List[T] #2.fill[u8]" (param i32 i32)))
-  (import "fixture" "std/rt.alloc/release_value[std.collections.list.List[u8]]'2" (func $"std/rt.alloc/release_value[std.collections.list.List[u8]]'2" (param i32)))
+  (import "fixture" "std/rt.alloc/release_value[List[u8]]'2" (func $"std/rt.alloc/release_value[List[u8]]'2" (param i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
@@ -70,7 +70,7 @@
       local.get $t0
       i32.const 8
       i32.add
-      call $"std/rt.alloc/release_value[std.collections.list.List[u8]]'1"
+      call $"std/rt.alloc/release_value[List[u8]]'1"
     else
       local.get $t0
       i32.load $heap offset=24
@@ -300,7 +300,7 @@
     local.get $t0
     i32.const 48
     i32.add
-    call $"std/rt.alloc/release_value[std.collections.list.List[u8]]'2"
+    call $"std/rt.alloc/release_value[List[u8]]'2"
     ;; 20 |     best
     local.get $best
     ;; 12 |     let mut counts: List[u8] = [for _ in 0..n => 0]

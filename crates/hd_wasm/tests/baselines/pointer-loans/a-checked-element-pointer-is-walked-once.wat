@@ -6,15 +6,15 @@
   (import "fixture" "retain" (func $retain (param i32)))
   (import "fixture" "println[string]" (func $"println[string]" (param i32 i32 i32 i32)))
   (import "fixture" "rt:release_ref'1" (func $rt:release_ref'1 (param i32)))
-  (import "fixture" "impl[T] List[T].with_capacity[std.collections.list.List[Cell]]" (func $"impl[T] List[T].with_capacity[std.collections.list.List[Cell]]" (param i32) (result i32 i32 i32)))
+  (import "fixture" "impl[T] List[T].with_capacity[List[Cell]]" (func $"impl[T] List[T].with_capacity[List[Cell]]" (param i32) (result i32 i32 i32)))
   (import "fixture" "impl[T] List[T].with_capacity[*Cell]" (func $"impl[T] List[T].with_capacity[*Cell]" (param i32) (result i32 i32 i32)))
   (import "fixture" "impl[T] FromListLiteral[T] for List[T].literal_push[*Cell]" (func $"impl[T] FromListLiteral[T] for List[T].literal_push[*Cell]" (param i32 i32)))
-  (import "fixture" "impl[T] FromListLiteral[T] for List[T].literal_push[std.collections.list.List[*Cell]]" (func $"impl[T] FromListLiteral[T] for List[T].literal_push[std.collections.list.List[*Cell]]" (param i32 i32 i32 i32)))
+  (import "fixture" "impl[T] FromListLiteral[T] for List[T].literal_push[List[*Cell]]" (func $"impl[T] FromListLiteral[T] for List[T].literal_push[List[*Cell]]" (param i32 i32 i32 i32)))
   (import "fixture" "println[bool]" (func $"println[bool]" (param i32 i32 i32)))
-  (import "fixture" "release_value[std.collections.list.List[std.collections.list.List[*mut Cell]]]" (func $"release_value[std.collections.list.List[std.collections.list.List[*mut Cell]]]" (param i32)))
+  (import "fixture" "release_value[List[List[*mut Cell]]]" (func $"release_value[List[List[*mut Cell]]]" (param i32)))
   (import "fixture" "impl[T] FromListLiteral[T] for List[T].literal_push[Cell]" (func $"impl[T] FromListLiteral[T] for List[T].literal_push[Cell]" (param i32 i32 i32 i32)))
-  (import "fixture" "release_value[std.collections.list.List[std.collections.list.List[Cell]]]" (func $"release_value[std.collections.list.List[std.collections.list.List[Cell]]]" (param i32)))
-  (import "fixture" "impl[T, I < Unsigned] Index[I] for List[T].index[std.collections.list.List[Cell], usize]" (func $"impl[T, I < Unsigned] Index[I] for List[T].index[std.collections.list.List[Cell], usize]" (param i32 i32) (result i32)))
+  (import "fixture" "release_value[List[List[Cell]]]" (func $"release_value[List[List[Cell]]]" (param i32)))
+  (import "fixture" "impl[T, I < Unsigned] Index[I] for List[T].index[List[Cell], usize]" (func $"impl[T, I < Unsigned] Index[I] for List[T].index[List[Cell], usize]" (param i32 i32) (result i32)))
   (import "fixture" "impl[T, I < Unsigned] Index[I] for List[T].index[*mut Cell, usize]" (func $"impl[T, I < Unsigned] Index[I] for List[T].index[*mut Cell, usize]" (param i32 i32) (result i32)))
   (import "fixture" "retain_known" (func $retain_known (param i32)))
   (import "fixture" "rt:release_ref'2" (func $rt:release_ref'2 (param i32)))
@@ -100,7 +100,7 @@
     end
     ;; 34 |     cells := [[a, b]]
     i32.const 1
-    call $"impl[T] List[T].with_capacity[std.collections.list.List[Cell]]"
+    call $"impl[T] List[T].with_capacity[List[Cell]]"
     local.set $t3
     local.set $t4
     local.set $t5
@@ -205,7 +205,7 @@
     local.get $t1
     local.get $t2
     local.get $t3
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[std.collections.list.List[*Cell]]"
+    call $"impl[T] FromListLiteral[T] for List[T].literal_push[List[*Cell]]"
     local.get $t0
     i32.load $heap offset=8
     local.set $t1
@@ -275,13 +275,13 @@
     local.get $t0
     i32.const 88
     i32.add
-    call $"release_value[std.collections.list.List[std.collections.list.List[*mut Cell]]]"
+    call $"release_value[List[List[*mut Cell]]]"
     local.get $provider0
     local.get $provider0.vtable
     call $"println[bool]"
     ;; 37 |     println(flag_at(&[[Cell { alive: true, name: "c" }]], 0, 0))
     i32.const 1
-    call $"impl[T] List[T].with_capacity[std.collections.list.List[Cell]]"
+    call $"impl[T] List[T].with_capacity[List[Cell]]"
     local.set $t1
     local.set $t2
     local.set $t3
@@ -317,7 +317,7 @@
     i32.const 1
     i32.store $heap offset=156
     i32.const 1
-    call $"impl[T] List[T].with_capacity[std.collections.list.List[Cell]]"
+    call $"impl[T] List[T].with_capacity[List[Cell]]"
     local.set $t1
     local.set $t2
     local.set $t3
@@ -383,7 +383,7 @@
     local.get $t1
     local.get $t2
     local.get $t3
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[std.collections.list.List[*Cell]]"
+    call $"impl[T] FromListLiteral[T] for List[T].literal_push[List[*Cell]]"
     local.get $t0
     i32.load $heap offset=128
     local.set $t1
@@ -442,7 +442,7 @@
     local.get $t0
     i32.const 208
     i32.add
-    call $"release_value[std.collections.list.List[std.collections.list.List[Cell]]]"
+    call $"release_value[List[List[Cell]]]"
     local.get $provider0
     local.get $provider0.vtable
     local.get $t0
@@ -455,16 +455,16 @@
     ;; 27 |     cells[y][x].alive
     local.get $cells
     local.get $y
-    call $"impl[T, I < Unsigned] Index[I] for List[T].index[std.collections.list.List[Cell], usize]"
+    call $"impl[T, I < Unsigned] Index[I] for List[T].index[List[Cell], usize]"
     local.get $x
-    call $"impl[T, I < Unsigned] Index[I] for List[T].index[std.collections.list.List[Cell], usize]"
+    call $"impl[T, I < Unsigned] Index[I] for List[T].index[List[Cell], usize]"
     i32.load8_u $heap offset=8
   )
   (func $alive_at (param $cells i32) (param $x i32) (param $y i32) (result i32)
     ;; 23 |     cells[y][x].alive
     local.get $cells
     local.get $y
-    call $"impl[T, I < Unsigned] Index[I] for List[T].index[std.collections.list.List[Cell], usize]"
+    call $"impl[T, I < Unsigned] Index[I] for List[T].index[List[Cell], usize]"
     local.get $x
     call $"impl[T, I < Unsigned] Index[I] for List[T].index[*mut Cell, usize]"
     i32.load $heap

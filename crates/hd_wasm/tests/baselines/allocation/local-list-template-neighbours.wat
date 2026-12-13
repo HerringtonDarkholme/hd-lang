@@ -5,7 +5,7 @@
   (import "fixture" "impl[T] FromListLiteral[T] for List[T].literal_push[f64]" (func $"impl[T] FromListLiteral[T] for List[T].literal_push[f64]" (param i32 f64)))
   (import "fixture" "impl[T] FromListLiteral[T] for List[T].literal_with_capacity[i32]" (func $"impl[T] FromListLiteral[T] for List[T].literal_with_capacity[i32]" (param i32) (result i32 i32 i32)))
   (import "fixture" "impl[T] FromListLiteral[T] for List[T].literal_push[i32]" (func $"impl[T] FromListLiteral[T] for List[T].literal_push[i32]" (param i32 i32)))
-  (import "fixture" "impl[T] FromListLiteral[T] for List[T].literal_extend[i32, std.collections.list.List[i32]]" (func $"impl[T] FromListLiteral[T] for List[T].literal_extend[i32, std.collections.list.List[i32]]" (param i32 i32 i32 i32)))
+  (import "fixture" "impl[T] FromListLiteral[T] for List[T].literal_extend[i32, List[i32]]" (func $"impl[T] FromListLiteral[T] for List[T].literal_extend[i32, List[i32]]" (param i32 i32 i32 i32)))
   (import "fixture" "impl[T] FromListLiteral[T] for List[T].literal_push[string]" (func $"impl[T] FromListLiteral[T] for List[T].literal_push[string]" (param i32 i32 i32)))
   (import "fixture" "impl[T] FromListLiteral[T] for List[T].literal_push[u64]" (func $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]" (param i32 i64)))
   (import "fixture" "impl[T] FromListLiteral[T] for List[T].literal_with_capacity[(i64, i64)]" (func $"impl[T] FromListLiteral[T] for List[T].literal_with_capacity[(i64, i64)]" (param i32) (result i32 i32 i32)))
@@ -338,7 +338,7 @@
       local.get $t3
       local.get $t2
       local.get $t1
-      call $"impl[T] FromListLiteral[T] for List[T].literal_extend[i32, std.collections.list.List[i32]]"
+      call $"impl[T] FromListLiteral[T] for List[T].literal_extend[i32, List[i32]]"
       i32.const 0
       local.set $values.buffer.ptr
       local.get $t4

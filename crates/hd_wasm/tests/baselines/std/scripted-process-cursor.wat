@@ -13,7 +13,7 @@
   (import "fixture" "retain" (func $retain (param i32)))
   (import "fixture" "rt:new/class-1" (func $rt:new/class-1 (param i32 i32) (result i32)))
   (import "fixture" "impl[T] List[T].reserve_for[std.process.Command]" (func $"impl[T] List[T].reserve_for[std.process.Command]" (param i32 i32)))
-  (import "fixture" "impl[K < Eq & Hash, V] Map[K, V] #2.get_ref[string, std.collections.list.List[Result[i32, std.process.ProcessError]]]" (func $"impl[K < Eq & Hash, V] Map[K, V] #2.get_ref[string, std.collections.list.List[Result[i32, std.process.ProcessError]]]" (param i32 i32) (result i32)))
+  (import "fixture" "impl[K < Eq & Hash, V] Map[K, V] #2.get_ref[string, List[Result[i32, std.process.ProcessError]]]" (func $"impl[K < Eq & Hash, V] Map[K, V] #2.get_ref[string, List[Result[i32, std.process.ProcessError]]]" (param i32 i32) (result i32)))
   (import "fixture" "impl[K < Eq & Hash, V] Map[K, V] #3.get[string, usize]" (func $"impl[K < Eq & Hash, V] Map[K, V] #3.get[string, usize]" (param i32 i32) (result i32)))
   (import "fixture" "impl[K < Eq & Hash, V] IndexSet[K, V] for Map[K, V].index_set[string, usize]" (func $"impl[K < Eq & Hash, V] IndexSet[K, V] for Map[K, V].index_set[string, usize]" (param i32 i32 i32 i32)))
   (import "fixture" "impl[T, I < Unsigned] Index[I] for List[T].index[Result[i32, std.process.ProcessError], usize]" (func $"impl[T, I < Unsigned] Index[I] for List[T].index[Result[i32, std.process.ProcessError], usize]" (param i32 i32) (result i32)))
@@ -792,7 +792,7 @@
     i32.const 64
     i32.add
     local.get $t1
-    call $"impl[K < Eq & Hash, V] Map[K, V] #2.get_ref[string, std.collections.list.List[Result[i32, std.process.ProcessError]]]"
+    call $"impl[K < Eq & Hash, V] Map[K, V] #2.get_ref[string, List[Result[i32, std.process.ProcessError]]]"
     local.set $t0
     block
       block
@@ -2292,7 +2292,7 @@
     i32.store $heap offset=8
     local.get $t33
     local.get $t3
-    call $"impl[K < Eq & Hash, V] Map[K, V] #2.get_ref[string, std.collections.list.List[Result[i32, std.process.ProcessError]]]"
+    call $"impl[K < Eq & Hash, V] Map[K, V] #2.get_ref[string, List[Result[i32, std.process.ProcessError]]]"
     local.set $t2
     block
       block
@@ -2580,7 +2580,7 @@
   (import "fixture" "retain" (func $retain (param i32)))
   (import "fixture" "rt:new/class-1" (func $rt:new/class-1 (param i32 i32) (result i32)))
   (import "fixture" "impl[T] List[T].reserve_for[std.process.Command]" (func $"impl[T] List[T].reserve_for[std.process.Command]" (param i32 i32)))
-  (import "fixture" "impl[K < Eq & Hash, V] Map[K, V] #2.get_ref[string, std.collections.list.List[Result[i32, std.process.ProcessError]]]" (func $"impl[K < Eq & Hash, V] Map[K, V] #2.get_ref[string, std.collections.list.List[Result[i32, std.process.ProcessError]]]" (param i32 i32) (result i32)))
+  (import "fixture" "impl[K < Eq & Hash, V] Map[K, V] #2.get_ref[string, List[Result[i32, std.process.ProcessError]]]" (func $"impl[K < Eq & Hash, V] Map[K, V] #2.get_ref[string, List[Result[i32, std.process.ProcessError]]]" (param i32 i32) (result i32)))
   (import "fixture" "impl[K < Eq & Hash, V] Map[K, V] #3.get[string, usize]" (func $"impl[K < Eq & Hash, V] Map[K, V] #3.get[string, usize]" (param i32 i32) (result i32)))
   (import "fixture" "impl[K < Eq & Hash, V] IndexSet[K, V] for Map[K, V].index_set[string, usize]" (func $"impl[K < Eq & Hash, V] IndexSet[K, V] for Map[K, V].index_set[string, usize]" (param i32 i32 i32 i32)))
   (import "fixture" "impl[T, I < Unsigned] Index[I] for List[T].index[Result[i32, std.process.ProcessError], usize]" (func $"impl[T, I < Unsigned] Index[I] for List[T].index[Result[i32, std.process.ProcessError], usize]" (param i32 i32) (result i32)))
@@ -3406,7 +3406,7 @@
     i32.const 64
     i32.add
     local.get $t1
-    call $"impl[K < Eq & Hash, V] Map[K, V] #2.get_ref[string, std.collections.list.List[Result[i32, std.process.ProcessError]]]"
+    call $"impl[K < Eq & Hash, V] Map[K, V] #2.get_ref[string, List[Result[i32, std.process.ProcessError]]]"
     local.set $t0
     block
       block
@@ -5000,7 +5000,7 @@
     i32.store $heap offset=8
     local.get $t33
     local.get $t3
-    call $"impl[K < Eq & Hash, V] Map[K, V] #2.get_ref[string, std.collections.list.List[Result[i32, std.process.ProcessError]]]"
+    call $"impl[K < Eq & Hash, V] Map[K, V] #2.get_ref[string, List[Result[i32, std.process.ProcessError]]]"
     local.set $t1
     block
       block

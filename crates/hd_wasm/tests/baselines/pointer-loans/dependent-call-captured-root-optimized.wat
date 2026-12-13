@@ -11,7 +11,7 @@
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "retain" (func $retain (param i32)))
   (import "fixture" "loan_unshare" (func $loan_unshare (param i32)))
-  (import "fixture" "release_value[std.collections.list.List[*mut P]]" (func $"release_value[std.collections.list.List[*mut P]]" (param i32)))
+  (import "fixture" "release_value[List[*mut P]]" (func $"release_value[List[*mut P]]" (param i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
@@ -71,7 +71,7 @@
     i32.const 1
     call $rt:new/class-1
     local.tee $t1
-    i32.const 628 ;; &"a"
+    i32.const 607 ;; &"a"
     i32.store $heap
     local.get $t1
     i32.const 1
@@ -166,7 +166,7 @@
     i32.const 1
     call $rt:new/class-1
     local.tee $t2
-    i32.const 629 ;; &"b"
+    i32.const 608 ;; &"b"
     i32.store $heap
     local.get $t2
     i32.const 1
@@ -244,7 +244,7 @@
     local.get $t0
     i32.const 48
     i32.add
-    call $"release_value[std.collections.list.List[*mut P]]"
+    call $"release_value[List[*mut P]]"
     local.get $t2
     local.get $t1
     local.get $t0

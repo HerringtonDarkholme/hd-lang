@@ -138,7 +138,7 @@
           local.get $t0
           i32.const 4
           i32.add
-          call $"release_value[std.collections.list.List[i32]]"
+          call $"release_value[List[i32]]"
         end
       else
         local.get $t0
@@ -207,7 +207,7 @@
             local.get $t0
             i32.const 20
             i32.add
-            call $"release_value[std.collections.list.List[i32]]"
+            call $"release_value[List[i32]]"
           end
         else
           local.get $t0
@@ -271,7 +271,7 @@
         local.get $t0
         i32.const 4
         i32.add
-        call $"release_value[std.collections.list.List[i32]]"
+        call $"release_value[List[i32]]"
         return
       end
       local.get $t0
@@ -284,7 +284,7 @@
       return
     end
   )
-  (func $"release_value[(string, string, string, std.collections.list.List[i32], i32)]" (param $t0 i32)
+  (func $"release_value[(string, string, string, List[i32], i32)]" (param $t0 i32)
     ;; (no span)
     local.get $t0
     i32.load $heap
@@ -298,7 +298,7 @@
     local.get $t0
     i32.const 24
     i32.add
-    call $"release_value[std.collections.list.List[i32]]"
+    call $"release_value[List[i32]]"
   )
   (func $"release_value[Trio[string]]" (param $t0 i32) (param $t4 i32) (param $t1 i32) (param $t5 i32) (param $t2 i32) (param $t6 i32) (param $t3 i32) (param $t7 i32)
     ;; (no span)
@@ -340,7 +340,7 @@
     local.get $t0
     i32.const 32
     i32.add
-    call $"release_value[std.collections.list.List[i32]]"
+    call $"release_value[List[i32]]"
     local.get $t0
     i32.load $heap offset=44
     local.tee $t0
@@ -349,7 +349,7 @@
       call $rt:release_ref
     end
   )
-  (func $"release_value[std.collections.list.List[i32]]" (param $t0 i32)
+  (func $"release_value[List[i32]]" (param $t0 i32)
     ;; (no span)
     local.get $t0
     call $"impl[T] Drop for List[T].drop[i32]"
@@ -367,6 +367,6 @@
     local.get $t0
     i32.const 16
     i32.add
-    call $"release_value[std.collections.list.List[i32]]"
+    call $"release_value[List[i32]]"
   )
 )
