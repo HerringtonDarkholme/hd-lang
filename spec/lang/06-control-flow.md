@@ -397,7 +397,7 @@ fn raised(prices: List[i32]) -> List[i32]:
 7. r[flow.for.ref.map.entries] `for (k, v) in &mut m`, where `m` is a map, binds `k: &K` and `v: &mut V` to its entry slots.
 8. r[flow.for.ref.map.borrowed] `for (k, v) in &m` binds `k: &K` and `v: &V` to the map's entry slots. The loop holds one shared access to `m` for its body, so a change to `m` in the body is an error. Error: `conflicting-access`.
 9. r[flow.for.ref.map.key] A map reference loop always borrows each key through a shared reference.
-10. r[flow.for.ref.map.local] Each map entry reference is local to its iteration and follows the local-reference and dependent-result rules.
+10. r[flow.for.ref.map.local] Each map entry binding is a local reference to a slot in the source map and follows the local-reference and dependent-result rules. A result may borrow an entry from a reference parameter when those rules allow it.
 11. r[flow.for.ref.map.exclusive] A mutable map loop holds one exclusive access for its whole body, including when its bindings are unused.
 12. r[flow.for.ref.map.source] The body of a mutable map loop accesses the source map only through its loop bindings. Error: `conflicting-access`.
 13. r[flow.for.ref.map.writable] A mutable map loop requires a writable map place. Error: `not-writable`.
