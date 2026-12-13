@@ -11,12 +11,12 @@ fn run() -> i32 $ Clock + Backup:
         outer * 10 + inner
 
 trait Clock:
-    fn now(self) -> i32
+    fn now(&self) -> i32
 
 struct FixedClock: pass
 
 impl Clock for FixedClock:
-    fn now(self) -> i32:
+    fn now(&self) -> i32:
         1
 
 trait Backup < Clock:
@@ -25,7 +25,7 @@ trait Backup < Clock:
 struct FixedBackup: pass
 
 impl Clock for FixedBackup:
-    fn now(self) -> i32:
+    fn now(&self) -> i32:
         2
 
 impl Backup for FixedBackup:

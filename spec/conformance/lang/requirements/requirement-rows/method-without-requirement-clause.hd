@@ -1,5 +1,5 @@
 trait Logger:
-    fn write(self, message: string) -> void
+    fn write(&self, message: string) -> void
 
 fn log(message: string) -> void $ Logger:
     logger := $.use(Logger)

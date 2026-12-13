@@ -8,7 +8,7 @@ pub enum Token:
     Node(kids: List[Token])
 
 pub trait Vault:
-    fn keep(self, token: Token) -> Token
+    fn keep(&self, token: Token) -> Token
 
 fn chain(depth: i32) -> Token:
     let t = Token.Leaf(depth)

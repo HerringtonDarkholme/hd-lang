@@ -3,7 +3,7 @@
 # so it may hold implementations, and test code reaches them through $.with.
 # Spec 02 Test Blocks: grammar.tests.item-forms.
 trait Mailer:
-    fn send(self, to: string) -> string
+    fn send(&self, to: string) -> string
 
 fn register(email: string) -> string $ Mailer:
     $.use(Mailer).send(email)
@@ -22,7 +22,7 @@ tests:
         label: string
 
     impl Mailer for OutboxMailer:
-        fn send(self, to: string) -> string:
+        fn send(&self, to: string) -> string:
             "outbox:${self.label}:$to"
 
     it("installs the test-only mailer as the provider"):

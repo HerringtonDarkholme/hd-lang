@@ -3,7 +3,7 @@
 
 trait Supplier:
     type Item
-    fn get(self) -> Self::Item
+    fn get(&self) -> Self::Item
 
 trait NamedSupplier < Supplier:
     fn name(self) -> string
@@ -13,7 +13,7 @@ struct Constant:
 
 impl Supplier for Constant:
     type Item = i32
-    fn get(self) -> i32:
+    fn get(&self) -> i32:
         self.value
 
 impl NamedSupplier for Constant:

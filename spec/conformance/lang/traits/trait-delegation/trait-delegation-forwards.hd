@@ -1,15 +1,15 @@
 # test: generated methods call the part's implementation, defaults included, and a body method replaces one
 # Spec 09 Traits: trait.by.form, trait.by.written.
 trait Describe:
-    fn describe(self) -> string
-    fn headline(self) -> string:
+    fn describe(&self) -> string
+    fn headline(&self) -> string:
         "* " + self.describe()
 
 struct Logger:
     name: string
 
 impl Describe for Logger:
-    fn describe(self) -> string:
+    fn describe(&self) -> string:
         self.name
 
 struct Service:
@@ -22,7 +22,7 @@ struct Worker:
     Logger
 
 impl Describe for Worker by Logger:
-    fn headline(self) -> string:
+    fn headline(&self) -> string:
         "worker " + self.Logger.headline()
 
 fn show(value: &dyn Describe) -> string:

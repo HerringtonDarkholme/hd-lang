@@ -3,20 +3,20 @@
 # Spec 09 Supertrait Widening: trait.dyn.widen, trait.dyn.recover; Erasure To Inspectable: trait.erase.child-impl, trait.erase.widen.reference-values, trait.erase.keeps.
 use std.meta.{Inspectable, TypeId}
 trait Plugin < Inspectable:
-    fn name(self) -> string
+    fn name(&self) -> string
 
 struct Exporter:
     format: string
 
 impl Plugin for Exporter:
-    fn name(self) -> string:
+    fn name(&self) -> string:
         "export " + self.format
 
 struct Importer:
     source: string
 
 impl Plugin for Importer:
-    fn name(self) -> string:
+    fn name(&self) -> string:
         "import " + self.source
 
 fn as_inspectable(plugin: *dyn Plugin) -> *dyn Inspectable:

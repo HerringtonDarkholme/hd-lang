@@ -1407,8 +1407,10 @@ lang/traits/generic-bounds-and-static-dispatch/multiple-bounds-dispatch.hd	runti
 lang/traits/trait-implementations/readonly-data-mutating-trait-method.hd	type	reject:not-writable	lang/09-traits.md#r-trait.decl.mut-receiver
 lang/traits/trait-implementations/trait-method-receiver-mismatch.hd	type	reject:trait-method-signature	lang/09-traits.md#trait-implementations
 lang/traits/dynamic-trait-values/mutable-receivers.hd	runtime	accept	lang/09-traits.md#dynamic-trait-values
-lang/traits/dynamic-trait-values/mut-self-copies-through-every-call-path.hd	runtime	accept	lang/09-traits.md#r-trait.dyn.ref.mut-self-value
-lang/requirements/providers-behind-references/provider-mut-self-copies-and-ref-self-writes.hd	runtime	accept	lang/11-requirements-and-suspension.md#r-req.ref.share.mut-self-copy
+lang/traits/dynamic-trait-values/a-by-value-self-method-runs-on-the-concrete-value.hd	runtime	accept	lang/09-traits.md#r-trait.dyn.ref.by-value-self
+lang/traits/dynamic-trait-values/a-by-value-self-method-through-a-trait-value-is-an-error.hd	type	reject:move-out-of-place	lang/09-traits.md#r-trait.dyn.ref.by-value-self
+lang/requirements/providers-behind-references/provider-ref-self-writes-the-object.hd	runtime	accept	lang/11-requirements-and-suspension.md#r-req.ref.share.write-ref-receiver
+lang/requirements/providers-behind-references/provider-by-value-self-through-use-is-an-error.hd	type	reject:move-out-of-place	lang/11-requirements-and-suspension.md#r-req.ref.share.by-value-self
 lang/requirements/provider-scopes/trait-value-as-provider.hd	runtime	accept	lang/11-requirements-and-suspension.md#provider-scopes
 lang/requirements/cancellation/cancellation-runs-dynamic-method-defer.hd	runtime	accept	lang/11-requirements-and-suspension.md#cancellation
 lang/requirements/suspending-functions/suspending-trait-default-method.hd	runtime	accept	lang/11-requirements-and-suspension.md#suspending-functions
@@ -5291,7 +5293,6 @@ lang/traits/dynamic-trait-values/dyn-ref-identity.hd	runtime	accept	lang/09-trai
 lang/traits/dynamic-trait-values/dyn-ref-widen.hd	runtime	accept	lang/09-traits.md#r-trait.dyn.ref.widen
 lang/references/boxes/dyn-ref-arguments-count-nothing.hd	runtime	accept	lang/13-values-and-references.md#r-ref.count.local
 lang/traits/dynamic-trait-values/dyn-ref-mut-method-through-shared.hd	type	reject:not-writable	lang/09-traits.md#r-trait.dyn.ref.member.mut
-lang/traits/dynamic-trait-values/dyn-ref-mut-self-through-shared.hd	type	reject:not-writable	lang/09-traits.md#r-trait.dyn.ref.member.mut
 lang/traits/dynamic-trait-values/dyn-ref-mutable-upgrade.hd	type	reject:mutable-upgrade	lang/09-traits.md#r-trait.dyn.ref.no-upgrade
 lang/traits/dynamic-trait-values/dyn-ref-shared-to-mutable.hd	type	reject:mutable-upgrade	lang/09-traits.md#r-trait.dyn.ref.no-upgrade
 lang/traits/dynamic-trait-values/dyn-ref-no-impl.hd	type	reject:type-mismatch	lang/09-traits.md#r-trait.dyn.ref.convert.impl

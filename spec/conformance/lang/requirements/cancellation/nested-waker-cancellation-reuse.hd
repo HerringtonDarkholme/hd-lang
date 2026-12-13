@@ -7,7 +7,7 @@ use std.task.{join, race}
 use std.testing.assert_equal
 
 pub trait Gate:
-    fn wait!(self) -> void
+    fn wait!(&self) -> void
 
 fn blocked!(calls: *mut i32) -> i32 $ Gate:
     defer(fn() -> void: *calls += 1)

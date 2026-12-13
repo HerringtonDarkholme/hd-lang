@@ -10,7 +10,7 @@ pub struct Token:
     secret: i64
 
 pub trait Vault:
-    fn keep(self, token: Token) -> Token
+    fn keep(&self, token: Token) -> Token
 
 pub fn main() -> void $ Vault:
     kept := $.use(Vault).keep(Token { owner: "ada", secret: 42 })

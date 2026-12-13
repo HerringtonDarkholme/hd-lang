@@ -1,22 +1,22 @@
 # test: a callback whose row lacks the discharged key runs with its own providers
 # expect: test
 trait Logger:
-    fn prefix(self) -> string
+    fn prefix(&self) -> string
 
 trait Tag:
-    fn name(self) -> string
+    fn name(&self) -> string
 
 struct FixedLogger: pass
 
 impl Logger for FixedLogger:
-    fn prefix(self) -> string:
+    fn prefix(&self) -> string:
         "log:"
 
 struct FixedTag:
     value: string
 
 impl Tag for FixedTag:
-    fn name(self) -> string:
+    fn name(&self) -> string:
         self.value
 
 fn provide_logger[$ R](callback: fn() -> string $ R + Logger) -> string $ R:

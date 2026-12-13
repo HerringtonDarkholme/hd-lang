@@ -7,7 +7,7 @@ trait Counter:
     fn count(&self) -> i32
 
 trait Base:
-    fn value(self) -> i32
+    fn value(&self) -> i32
 
 struct Cell:
     n: i32
@@ -21,7 +21,7 @@ impl Counter for Cell:
 struct Fixed: pass
 
 impl Base for Fixed:
-    fn value(self) -> i32:
+    fn value(&self) -> i32:
         40
 
 fn tick() -> i32 $ Base + Counter:

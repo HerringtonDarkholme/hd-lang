@@ -4,7 +4,7 @@
 use std.testing.assert
 
 pub trait Sensor:
-    fn reading(mut self) -> f64
+    fn reading(&mut self) -> f64
 
 pub fn main() -> void $ Sensor:
     nan := $.use(Sensor).reading()

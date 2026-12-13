@@ -1,13 +1,13 @@
 # test: closures fix a provider only by capturing its value; other closures keep the key in their row
 # expect: test
 trait Tag:
-    fn name(self) -> string
+    fn name(&self) -> string
 
 struct FixedTag:
     value: string
 
 impl Tag for FixedTag:
-    fn name(self) -> string:
+    fn name(&self) -> string:
         self.value
 
 fn current() -> string $ Tag:

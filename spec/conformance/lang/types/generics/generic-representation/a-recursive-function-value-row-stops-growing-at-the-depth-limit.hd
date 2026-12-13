@@ -2,7 +2,7 @@
 # Spec 04 Generic Instantiation: types.generic.instantiation-depth.error.
 
 trait Repo[T]:
-    fn count(self) -> i32
+    fn count(&self) -> i32
 
 fn grow[T](n: i32) -> i32:
     if n == 0:

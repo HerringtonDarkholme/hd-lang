@@ -12,7 +12,7 @@ impl Shape for Square:
         self.side * self.side
 
 pub trait Vault:
-    fn keep(self, shape: *dyn Shape) -> i32 # diagnostic: boundary-not-safe
+    fn keep(&self, shape: *dyn Shape) -> i32 # diagnostic: boundary-not-safe
 
 pub fn main() -> void $ Vault:
     _ := $.use(Vault).keep(box(Square { side: +2 }))

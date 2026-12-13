@@ -171,7 +171,7 @@ rt:drop_elems
 rt:ctx_find
 rt:ctx_new
 rt:copy_elems
-rt:dyn_read
+rt:dyn_slot
 rt:hd:Console/write_sync
 rt:leb_get
 rt:dec#0

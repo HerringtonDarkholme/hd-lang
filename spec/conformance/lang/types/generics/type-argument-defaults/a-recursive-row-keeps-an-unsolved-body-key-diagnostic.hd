@@ -2,7 +2,7 @@
 # Spec 04 Generic Defaults: types.generic.default.unsolved.
 
 trait Repo[T]:
-    fn read(self) -> i32
+    fn read(&self) -> i32
 
 fn read[T]() -> i32 $ Repo[T]:
     $.use(Repo[T]).read()

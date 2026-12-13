@@ -17,7 +17,7 @@ pub struct Token:
     pub pick: Pick
 
 pub trait Vault:
-    fn keep(self, token: Token) -> Token
+    fn keep(&self, token: Token) -> Token
 
 pub fn main() -> void $ Vault:
     _ := $.use(Vault).keep(Token { before: +1, alone: Empty {}, pick: Pick.One(Empty {}, +7) })

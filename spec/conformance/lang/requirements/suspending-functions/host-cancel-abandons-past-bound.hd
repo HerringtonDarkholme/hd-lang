@@ -11,7 +11,7 @@ let deferred: bool = false
 let closed: bool = false
 
 pub trait Gate:
-    fn wait!(self) -> void
+    fn wait!(&self) -> void
 
 fn gate_wait!() -> void $ Gate:
     $.use(Gate).wait!()

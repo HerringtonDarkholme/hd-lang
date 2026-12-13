@@ -1,13 +1,13 @@
 # test: traits / suspending dispatch
 
 trait Read:
-    fn read!(self, delta: i32) -> i32
+    fn read!(&self, delta: i32) -> i32
 
 struct Counter:
     value: i32
 
 impl Read for Counter:
-    fn read!(self, delta: i32) -> i32:
+    fn read!(&self, delta: i32) -> i32:
         self.value + delta
 
 fn bounded![T < Read](value: T) -> i32:

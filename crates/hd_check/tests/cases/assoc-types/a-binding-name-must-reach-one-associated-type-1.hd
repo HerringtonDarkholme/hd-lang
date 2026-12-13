@@ -1,14 +1,14 @@
 # @dump: diagnostics
 trait Supplier:
     type Item
-    fn get(self) -> Self::Item
+    fn get(&self) -> Self::Item
 
 struct Counter:
     start: i32
 
 impl Supplier for Counter:
     type Item = i32
-    fn get(self) -> i32:
+    fn get(&self) -> i32:
         self.start
 
 struct Name:
@@ -16,7 +16,7 @@ struct Name:
 
 impl Supplier for Name:
     type Item = string
-    fn get(self) -> string:
+    fn get(&self) -> string:
         self.text
 
 struct Opaque:
@@ -27,7 +27,7 @@ struct Vault:
 
 impl Supplier for Vault:
     type Item = Opaque
-    fn get(self) -> Opaque:
+    fn get(&self) -> Opaque:
         self.inside
 
 fn first[T, S < Supplier[Element = T]](s: S) -> T:

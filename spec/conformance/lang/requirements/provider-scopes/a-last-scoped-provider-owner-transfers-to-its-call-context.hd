@@ -10,20 +10,20 @@ use std.meta.cold
 use std.ops.defer
 
 trait Tag:
-    fn name(self) -> string
+    fn name(&self) -> string
 
 trait Other:
-    fn other(self) -> string
+    fn other(&self) -> string
 
 struct Named:
     label: string
 
 impl Tag for Named:
-    fn name(self) -> string:
+    fn name(&self) -> string:
         self.label
 
 impl Other for Named:
-    fn other(self) -> string:
+    fn other(&self) -> string:
         self.label
 
 fn read_both() -> string $ Tag + Other:

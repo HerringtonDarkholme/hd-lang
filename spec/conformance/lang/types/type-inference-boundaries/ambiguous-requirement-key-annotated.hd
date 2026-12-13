@@ -1,7 +1,7 @@
 # test: an annotation picks one of the two solutions of an ambiguous requirement-key match
 # Spec 04 Ambiguous Inference: types.infer.ambiguous (AMBIGUOUS-TYPE).
 trait Repo[T]:
-    fn number(self) -> i32
+    fn number(&self) -> i32
 
 struct User: pass
 struct Post: pass

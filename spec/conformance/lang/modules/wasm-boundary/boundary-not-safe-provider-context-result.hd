@@ -2,7 +2,7 @@
 # Spec Modules, Boundary-Safe Values: module.boundary.rows, module.boundary.not-safe.error (#1574).
 # fixture-runtime-profile: serde-vault
 pub trait Vault:
-    fn keep(self) -> $.Context[$ Console] # diagnostic: boundary-not-safe
+    fn keep(&self) -> $.Context[$ Console] # diagnostic: boundary-not-safe
 
 pub fn main() -> void $ Vault:
     _ := $.use(Vault).keep()

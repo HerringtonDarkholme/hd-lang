@@ -6,7 +6,7 @@ use std.ops.defer
 let cleaned: bool = false
 
 pub trait Gate:
-    fn wait!(self) -> void
+    fn wait!(&self) -> void
 
 pub fn main!() -> void $ Gate:
     operation := fn!() -> void $ Gate:

@@ -3,13 +3,13 @@
 # expect-stdout: Good day, Dr. Ada
 # expect-stdout: Good day, Dr. Alan
 trait Greeter:
-    fn greet(self, who: string) -> void $ Console
+    fn greet(&self, who: string) -> void $ Console
 
 struct Polite:
     title: string
 
 impl Greeter for Polite:
-    fn greet(self, who: string) -> void $ Console:
+    fn greet(&self, who: string) -> void $ Console:
         println("Good day, ${self.title} ${who}")
 
 fn greet_all(greeter: &dyn Greeter, names: List[string]) -> void $ Console:

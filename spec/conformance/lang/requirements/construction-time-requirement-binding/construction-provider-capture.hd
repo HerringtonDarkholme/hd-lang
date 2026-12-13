@@ -3,13 +3,13 @@
 use std.testing.assert_equal
 
 trait Counter:
-    fn value(self) -> i32
+    fn value(&self) -> i32
 
 struct FixedCounter:
     current: i32
 
 impl Counter for FixedCounter:
-    fn value(self) -> i32:
+    fn value(&self) -> i32:
         self.current
 
 fn read_counter!() -> i32 $ Counter:

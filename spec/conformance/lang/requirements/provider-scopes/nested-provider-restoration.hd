@@ -1,13 +1,13 @@
 # test: a nested provider scope overrides a key and the outer provider returns after it
 # expect: test
 trait Tag:
-    fn name(self) -> string
+    fn name(&self) -> string
 
 struct FixedTag:
     value: string
 
 impl Tag for FixedTag:
-    fn name(self) -> string:
+    fn name(&self) -> string:
         self.value
 
 fn current() -> string $ Tag:

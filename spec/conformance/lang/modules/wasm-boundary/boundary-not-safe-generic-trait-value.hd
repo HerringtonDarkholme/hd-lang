@@ -5,7 +5,7 @@ pub trait Holder[T]: # diagnostic: boundary-not-safe
     fn get(&self) -> T
 
 pub trait Vault:
-    fn keep(self) -> *dyn Holder[i32]
+    fn keep(&self) -> *dyn Holder[i32]
 
 pub fn main() -> void $ Vault:
     _ := $.use(Vault).keep().get()

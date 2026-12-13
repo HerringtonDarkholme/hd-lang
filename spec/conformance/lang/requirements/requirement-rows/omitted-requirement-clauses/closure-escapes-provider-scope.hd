@@ -4,12 +4,12 @@
 # does not fit the empty-row result type.
 
 trait Logger:
-    fn write(self, message: string) -> void
+    fn write(&self, message: string) -> void
 
 struct SilentLogger: pass
 
 impl Logger for SilentLogger:
-    fn write(self, message: string) -> void:
+    fn write(&self, message: string) -> void:
         pass
 
 fn make_log() -> fn(string) -> void:

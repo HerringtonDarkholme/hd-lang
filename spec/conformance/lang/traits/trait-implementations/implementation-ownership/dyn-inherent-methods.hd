@@ -2,7 +2,7 @@
 # Spec 09 Inherent Methods On dyn Types: trait.own.dyn-inherent.form, trait.own.dyn-inherent.receiver; Dynamic Trait Values: trait.dyn.value-methods.
 
 trait Shape:
-    fn area(self) -> f64
+    fn area(&self) -> f64
 
 impl dyn Shape:
     fn double(self) -> f64:
@@ -12,7 +12,7 @@ struct Square:
     side: f64
 
 impl Shape for Square:
-    fn area(self) -> f64:
+    fn area(&self) -> f64:
         self.side * self.side
 
 fn report(shape: &dyn Shape) -> f64:

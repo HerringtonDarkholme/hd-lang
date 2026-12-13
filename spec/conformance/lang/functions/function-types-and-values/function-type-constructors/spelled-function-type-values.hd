@@ -2,13 +2,13 @@
 # expect: test
 use std.ops.Fn
 trait Scale:
-    fn factor(self) -> i32
+    fn factor(&self) -> i32
 
 struct Triple:
     value: i32
 
 impl Scale for Triple:
-    fn factor(self) -> i32:
+    fn factor(&self) -> i32:
         3
 
 fn inc(value: i32) -> i32:

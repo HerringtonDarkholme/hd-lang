@@ -7,7 +7,7 @@
 # Store` (an explicit TIR Retain, reason stored); `holder` retains it once for
 # the field; `fetch` holds it in the frame (#1355 at most).
 trait Store:
-    fn get(self) -> string
+    fn get(&self) -> string
 
 struct Holder:
     store: *dyn Store

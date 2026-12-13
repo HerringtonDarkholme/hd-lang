@@ -5,7 +5,7 @@ pub enum VaultError:
     Other(message: string)
 
 pub trait Vault:
-    fn keep(self, value: Result[void, VaultError]) -> Result[void, VaultError]
+    fn keep(&self, value: Result[void, VaultError]) -> Result[void, VaultError]
 
 pub fn main() -> void $ Vault:
     _ := $.use(Vault).keep(.Err(.Other("discarded error")))

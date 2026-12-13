@@ -78,11 +78,11 @@ fn settle!(tagged_input: bool, present: bool, cancel: bool) -> void:
         assert_equal(pending!(), expected, reason="the escaped frame reads its active payload")
 
 trait Read:
-    fn read(self) -> i32
+    fn read(&self) -> i32
 
 impl Read for i32:
-    fn read(self) -> i32:
-        self
+    fn read(&self) -> i32:
+        *self
 
 @cold
 fn optional_dyn!(value: (&dyn Read)?) -> i32:

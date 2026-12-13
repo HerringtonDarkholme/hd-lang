@@ -3,7 +3,7 @@
 
 trait Store:
     type Item
-    fn load(self, id: string) -> Self::Item
+    fn load(&self, id: string) -> Self::Item
 
 struct User:
     name: string
@@ -15,7 +15,7 @@ struct PostStore: pass
 
 impl Store for PostStore:
     type Item = Post
-    fn load(self, id: string) -> Post:
+    fn load(&self, id: string) -> Post:
         Post { title: id }
 
 fn find(id: string) -> User $ Store[Item = User]:

@@ -3,7 +3,7 @@
 # fixture-runtime-profile: raw-character-host
 
 pub trait CharSource:
-    fn character(self, bits: u64) -> char
+    fn character(&self, bits: u64) -> char
 
 pub fn main() -> void $ CharSource:
     _ := $.use(CharSource).character(57343) # panic: host-contract

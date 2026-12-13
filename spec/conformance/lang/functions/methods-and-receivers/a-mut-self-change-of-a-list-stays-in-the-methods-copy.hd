@@ -1,4 +1,4 @@
-# test: cloned list and map receivers keep the caller unchanged, a Copy scalar supports dyn by-value dispatch, and &mut self changes the caller
+# test: cloned list and map receivers keep the caller unchanged, a Copy scalar takes its own copy through a generic bound, and &mut self changes the caller
 # Spec 07 Method Receivers: fn.method.mut-self-value, fn.method.receiver.mut-by-value, fn.method.receiver.ref-mut-self. Spec 04 Collection Values: types.coll.nested.
 trait Grow < Clone:
     fn grow(mut self, n: i64) -> usize
@@ -48,15 +48,15 @@ let mut shared: List[i64] = [1]
 fn through(r: &mut List[i64]) -> usize:
     (*r).clone().grow(7)
 
-trait DynamicGrow < Copy:
+trait CopyGrow < Copy:
     fn grow(mut self, n: i64) -> usize
 
-impl DynamicGrow for usize:
+impl CopyGrow for usize:
     fn grow(mut self, n: i64) -> usize:
         self += 1
         self
 
-fn dynamic(g: &mut dyn DynamicGrow) -> usize:
+fn bounded[G < CopyGrow](g: G) -> usize:
     g.grow(8)
 
 tests:
@@ -84,13 +84,13 @@ tests:
         assert_equal(rows, [[], [1, 3]], reason="the element has the push")
         assert_equal(bag.items, [4], reason="the field has the push")
 
-    it("a top-level binding, a reference and a Copy trait value keep their sources"):
+    it("a top-level binding, a reference and a Copy bound keep their sources"):
         assert_equal(shared.clone().grow(5), 2, reason="the binding's call")
         let mut ys: List[i64] = []
         assert_equal(through(&mut ys), 1, reason="the reference's call")
         let mut number: usize = 0
-        assert_equal(dynamic(&mut number), 1, reason="the Copy trait value's call")
-        assert_equal(number, 0, reason="the dynamic value receiver changed its copy")
+        assert_equal(bounded(number), 1, reason="the Copy bound's call")
+        assert_equal(number, 0, reason="the bound's value receiver changed its copy")
         assert_equal(&shared, &[1], reason="the binding is unchanged")
         assert_equal(ys, [], reason="the referent is unchanged")
         assert_equal(shared.add(6), 2, reason="a &mut self call on the binding")

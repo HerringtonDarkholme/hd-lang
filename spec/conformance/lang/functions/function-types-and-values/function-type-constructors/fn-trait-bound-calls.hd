@@ -3,12 +3,12 @@
 use std.ops.Fn
 
 trait Scale:
-    fn factor(self) -> i32
+    fn factor(&self) -> i32
 
 struct Triple: pass
 
 impl Scale for Triple:
-    fn factor(self) -> i32:
+    fn factor(&self) -> i32:
         3
 
 fn apply[F < Fn(i32) -> i32](f: F, value: i32) -> i32:

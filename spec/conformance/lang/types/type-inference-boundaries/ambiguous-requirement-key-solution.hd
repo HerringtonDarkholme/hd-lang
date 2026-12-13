@@ -1,7 +1,7 @@
 # test: a callback row that fits two generic keys in either order has two solutions, which is ambiguous-type
 # Spec 04 Ambiguous Inference: types.infer.ambiguous, types.infer.ambiguous.code (AMBIGUOUS-TYPE).
 trait Repo[T]:
-    fn number(self) -> i32
+    fn number(&self) -> i32
 
 struct User: pass
 struct Post: pass

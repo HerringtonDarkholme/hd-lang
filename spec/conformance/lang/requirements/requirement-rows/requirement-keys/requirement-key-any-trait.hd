@@ -3,7 +3,7 @@
 
 trait Factory:
     fn create() -> Self
-    fn name(self) -> string
+    fn name(&self) -> string
 
 fn build() -> string $ Factory:
     $.use(Factory).name()

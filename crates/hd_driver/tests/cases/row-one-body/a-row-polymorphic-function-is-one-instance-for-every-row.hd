@@ -6,13 +6,13 @@
 # forwards its row to `run`, yet each is one function, and the program
 # prints the same in both builds.
 trait Clock:
-    fn now(self) -> i32
+    fn now(&self) -> i32
 
 struct Fixed:
     hour: i32
 
 impl Clock for Fixed:
-    fn now(self) -> i32: self.hour
+    fn now(&self) -> i32: self.hour
 
 fn run[$R](job: fn() -> void $ R) -> void $ R:
     job()

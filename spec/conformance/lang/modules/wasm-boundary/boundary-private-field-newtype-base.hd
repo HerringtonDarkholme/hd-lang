@@ -7,7 +7,7 @@ pub struct Token:
 pub type Wrapped(Token)
 
 pub trait Vault:
-    fn keep(self) -> Wrapped # diagnostic: boundary-private-field
+    fn keep(&self) -> Wrapped # diagnostic: boundary-private-field
 
 pub fn main() -> void $ Vault:
     _ := $.use(Vault).keep()

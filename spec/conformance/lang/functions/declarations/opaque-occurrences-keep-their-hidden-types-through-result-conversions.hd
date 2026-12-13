@@ -13,13 +13,13 @@ impl Number for i32:
         self
 
 trait Source[Item]:
-    fn first(self) -> Item
+    fn first(&self) -> Item
 
 struct Pet:
     n: i32
 
 impl Source[i32] for Pet:
-    fn first(self) -> i32:
+    fn first(&self) -> i32:
         self.n
 
 type Maker[T] = fn() -> T
@@ -49,11 +49,11 @@ impl Counter for Pet:
 
 trait Supplier:
     type Item
-    fn supply(self) -> Self::Item
+    fn supply(&self) -> Self::Item
 
 impl Supplier for Pet:
     type Item = i32
-    fn supply(self) -> i32:
+    fn supply(&self) -> i32:
         self.n + +1
 
 fn supplier() -> *dyn Supplier[Item = impl Number]:

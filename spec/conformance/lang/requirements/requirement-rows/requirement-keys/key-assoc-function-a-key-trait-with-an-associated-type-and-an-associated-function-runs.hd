@@ -7,7 +7,7 @@ trait Maker:
 
 trait Named < Maker:
     type Label
-    fn label(self) -> Self::Label
+    fn label(&self) -> Self::Label
 
 struct D:
     n: i32
@@ -18,7 +18,7 @@ impl Maker for D:
 
 impl Named for D:
     type Label = string
-    fn label(self) -> string:
+    fn label(&self) -> string:
         "lbl"
 
 fn show() -> string $ Named[Label = string]:

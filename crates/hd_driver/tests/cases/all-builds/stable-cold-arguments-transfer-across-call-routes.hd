@@ -75,13 +75,13 @@ impl[T] Echo[T] for Echoer:
         value
 
 trait Taking:
-    fn take!(self, suffix: string) -> string $ Clock
+    fn take!(&self, suffix: string) -> string $ Clock
 
 struct Prefix:
     text: string
 
 impl Taking for Prefix:
-    fn take!(self, suffix: string) -> string $ Clock:
+    fn take!(&self, suffix: string) -> string $ Clock:
         sleep!(ms(1))
         self.text + suffix
 

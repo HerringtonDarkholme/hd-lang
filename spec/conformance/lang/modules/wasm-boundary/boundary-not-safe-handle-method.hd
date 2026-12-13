@@ -5,7 +5,7 @@ pub trait Node:
     fn apply(&self, f: fn(i32) -> i32) -> i32 # diagnostic: boundary-not-safe
 
 pub trait Vault:
-    fn node(self) -> *dyn Node
+    fn node(&self) -> *dyn Node
 
 pub fn main() -> void $ Vault:
     _ := $.use(Vault).node().apply(fn(x: i32) -> i32: x + 1)

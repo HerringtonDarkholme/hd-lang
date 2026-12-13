@@ -3,20 +3,20 @@
 # expect-stdout: listed
 # expect-stdout: held!
 pub trait Tag:
-    fn name(self) -> string
+    fn name(&self) -> string
 
 pub trait Log:
-    fn tag(self) -> string
+    fn tag(&self) -> string
 
 struct Named:
     label: string
 
 impl Tag for Named:
-    fn name(self) -> string:
+    fn name(&self) -> string:
         self.label
 
 impl Log for Named:
-    fn tag(self) -> string:
+    fn tag(&self) -> string:
         "log:" + self.label
 
 fn current() -> string $ Tag:

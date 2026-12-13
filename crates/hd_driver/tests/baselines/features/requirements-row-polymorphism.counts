@@ -7,14 +7,16 @@
 # callers. Provider lookups select the enclosing With's direct provider:
 # no rt:ctx_new or rt:ctx_find, and no per-row callable ABI or specialization.
 trait Tag:
-    fn name(self) -> string
+    fn name(&self) -> string
 
 struct Named:
     label: string
 
 impl Tag for Named:
-    fn name(self) -> string:
+    fn name(&self) -> string:
         self.label
+> app/main/impl Tag for Named.name
+>   retain string (stored)
 
 fn read_tag() -> usize $ Tag:
     $.use(Tag).name().len()

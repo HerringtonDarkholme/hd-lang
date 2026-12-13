@@ -1,12 +1,12 @@
 # Spec 09 Traits: trait.impl.explicit, trait.inherent.decl, trait.bound.static, trait.dyn.reference-form, trait.dyn.reference-keyword.
 trait Describe:
-    fn describe(self) -> string
+    fn describe(&self) -> string
 
 struct User:
     name: string
 
 impl Describe for User:
-    fn describe(self) -> string:
+    fn describe(&self) -> string:
         self.name
 
 impl Display for User:

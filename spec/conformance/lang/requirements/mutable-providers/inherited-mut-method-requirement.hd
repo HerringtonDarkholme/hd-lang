@@ -12,7 +12,7 @@ trait Store:
     fn put(&mut self, value: i32) -> void
 
 trait Cache < Store:
-    fn peek(self) -> i32
+    fn peek(&self) -> i32
 
 struct MemoryCache:
     value: i32
@@ -22,5 +22,5 @@ impl Store for MemoryCache:
         self.value = value
 
 impl Cache for MemoryCache:
-    fn peek(self) -> i32:
+    fn peek(&self) -> i32:
         self.value

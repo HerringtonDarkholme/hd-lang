@@ -1,13 +1,13 @@
 # test: when a forced row parameter lists a key the callee installs, the callback sees the callee's nearer provider
 # expect: test
 trait Tag:
-    fn name(self) -> string
+    fn name(&self) -> string
 
 struct Named:
     label: string
 
 impl Tag for Named:
-    fn name(self) -> string:
+    fn name(&self) -> string:
         self.label
 
 fn read_tag() -> string $ Tag:

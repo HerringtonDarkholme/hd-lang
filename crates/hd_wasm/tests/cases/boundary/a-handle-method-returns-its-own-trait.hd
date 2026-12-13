@@ -8,7 +8,7 @@ pub trait Node:
     fn next(&self) -> *dyn Node
 
 pub trait Vault:
-    fn root(self) -> *dyn Node
+    fn root(&self) -> *dyn Node
 
 pub fn main() -> void $ Vault:
     _ := $.use(Vault).root().next()

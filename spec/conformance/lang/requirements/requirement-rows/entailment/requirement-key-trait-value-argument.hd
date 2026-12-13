@@ -5,12 +5,12 @@ trait Event:
     fn name(self) -> string
 
 trait Bus[T]:
-    fn send(self, message: T) -> void
+    fn send(&self, message: T) -> void
 
 struct LocalBus: pass
 
 impl Bus[*dyn Event] for LocalBus:
-    fn send(self, message: *dyn Event) -> void:
+    fn send(&self, message: *dyn Event) -> void:
         pass
 
 fn publish(event: *dyn Event) -> void $ Bus[*dyn Event]:

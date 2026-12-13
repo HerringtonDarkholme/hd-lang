@@ -36,11 +36,11 @@ pub fn main() -> void:
         _ := label()
 
 trait Counter:
-    fn count(self) -> i32
+    fn count(&self) -> i32
     fn bump(&mut self) -> void
 
 trait Name:
-    fn text(self) -> string
+    fn text(&self) -> string
 
 struct MemoryCounter:
     value: i32
@@ -49,12 +49,12 @@ struct FixedName:
     value: string
 
 impl Counter for MemoryCounter:
-    fn count(self) -> i32:
+    fn count(&self) -> i32:
         self.value
 
     fn bump(&mut self) -> void:
         self.value = self.value + 1
 
 impl Name for FixedName:
-    fn text(self) -> string:
+    fn text(&self) -> string:
         self.value

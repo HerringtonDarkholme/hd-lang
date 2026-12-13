@@ -2,13 +2,13 @@
 # Spec 10 Test Outcomes: module.testing.unit-row.test-runner; a requirement that no $.with scope supplies in a tests-block
 # test case is missing-requirement.
 trait Clock:
-    fn now(self) -> i32
+    fn now(&self) -> i32
 
 struct FixedClock:
     time: i32
 
 impl Clock for FixedClock:
-    fn now(self) -> i32:
+    fn now(&self) -> i32:
         self.time
 
 fn stamp() -> i32 $ Clock:

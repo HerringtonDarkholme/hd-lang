@@ -7,13 +7,13 @@ pub trait Tick:
     fn tick!(&mut self, note: string) -> void
 
 trait Reader:
-    fn read!(self, value: i32) -> i32 $ Console + Tick
+    fn read!(&self, value: i32) -> i32 $ Console + Tick
 
 struct FixedReader:
     offset: i32
 
 impl Reader for FixedReader:
-    fn read!(self, value: i32) -> i32 $ Console + Tick:
+    fn read!(&self, value: i32) -> i32 $ Console + Tick:
         let mut console = $.use(Console)
         $.use(Tick).tick!("read ${value}\n")
         _ := console.write_sync("read ${value}\n")

@@ -1,7 +1,7 @@
 # test: a method with Self outside the receiver is unavailable on a dyn value; the error is at the call
 # Spec 09 Dyn Types: trait.dyn.except-fn, trait.dyn.member.self, trait.dyn.member.unavailable.error.
 trait Versioned:
-    fn version(self) -> i32
+    fn version(&self) -> i32
     fn newer_than(self, other: Self) -> bool
 
 fn audit(record: &dyn Versioned) -> bool:

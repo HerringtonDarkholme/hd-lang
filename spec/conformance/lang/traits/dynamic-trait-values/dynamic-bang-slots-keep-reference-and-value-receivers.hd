@@ -9,7 +9,7 @@ trait Borrowed:
     fn borrow!(&self, delta: u32) -> u32
 
 trait Owned:
-    fn own!(self, delta: u32) -> u32
+    fn own!(&self, delta: u32) -> u32
 
 struct Worker:
     id: u32
@@ -19,7 +19,7 @@ impl Borrowed for Worker:
         self.id + delta
 
 impl Owned for Worker:
-    fn own!(self, delta: u32) -> u32:
+    fn own!(&self, delta: u32) -> u32:
         self.id * 2 + delta
 
 @inline(.Never)

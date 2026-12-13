@@ -1,0 +1,6 @@
+# Spec 09 Trait Value References: trait.dyn.ref.by-value-self. A `mut self` method takes the object by value, which cannot move out from behind a trait value reference.
+trait Count:
+    fn copy_bump(mut self) -> i32
+
+fn copy_via_ref(c: &mut dyn Count) -> i32:
+    c.copy_bump() # diagnostic: move-out-of-place

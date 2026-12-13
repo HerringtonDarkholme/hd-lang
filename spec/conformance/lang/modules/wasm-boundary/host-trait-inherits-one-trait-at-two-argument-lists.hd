@@ -5,7 +5,7 @@ pub trait Base[T]:
     fn put(&self, x: T) -> i32
 
 pub trait Vault < Base[i32] & Base[string]: # diagnostic: boundary-not-safe
-    fn keep(self) -> i32
+    fn keep(&self) -> i32
 
 pub fn main() -> void $ Vault:
     _ := $.use(Vault).keep()

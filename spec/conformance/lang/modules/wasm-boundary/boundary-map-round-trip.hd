@@ -14,7 +14,7 @@ pub struct Shelf:
     pub tags: Map[Tag, List[string]]
 
 pub trait Vault:
-    fn keep(self, shelf: Shelf) -> Shelf
+    fn keep(&self, shelf: Shelf) -> Shelf
 
 pub fn main() -> void $ Vault:
     let mut counts: Map[string, i32] = {}

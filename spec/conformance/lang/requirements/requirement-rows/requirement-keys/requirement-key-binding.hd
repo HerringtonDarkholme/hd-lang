@@ -3,7 +3,7 @@
 
 trait Store:
     type Item
-    fn load(self, id: string) -> Self::Item
+    fn load(&self, id: string) -> Self::Item
 
 trait Log:
     fn write(self, line: string) -> void
@@ -15,7 +15,7 @@ struct UserStore: pass
 
 impl Store for UserStore:
     type Item = User
-    fn load(self, id: string) -> User:
+    fn load(&self, id: string) -> User:
         User { name: id }
 
 type Users = &dyn Store[Item = User]

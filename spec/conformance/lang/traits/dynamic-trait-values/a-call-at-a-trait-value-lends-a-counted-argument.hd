@@ -15,14 +15,14 @@ fn notify[C < Channel](channel: C, message: string) -> usize:
 
 trait Lookup:
     type Key
-    fn find(self, key: Self::Key) -> usize
+    fn find(&self, key: Self::Key) -> usize
 
 struct Book:
     size: usize
 
 impl Lookup for Book:
     type Key = string
-    fn find(self, key: string) -> usize:
+    fn find(&self, key: string) -> usize:
         self.size + key.len()
 
 fn find_in(book: &dyn Lookup[Key = string], name: string) -> usize:

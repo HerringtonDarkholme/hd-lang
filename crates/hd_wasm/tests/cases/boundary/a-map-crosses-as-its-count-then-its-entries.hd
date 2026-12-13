@@ -7,7 +7,7 @@
 # count and puts each entry through the string key's hash and probe, so
 # no put grows the table.
 pub trait Vault:
-    fn keep(self, m: Map[string, i32]) -> Map[string, i32]
+    fn keep(&self, m: Map[string, i32]) -> Map[string, i32]
 
 pub fn main() -> void $ Vault:
     _ := $.use(Vault).keep({"a": +1})

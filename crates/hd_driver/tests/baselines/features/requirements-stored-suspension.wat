@@ -118,7 +118,7 @@
             i32.store $heap offset=4
             local.get $s.0
     ;; 45 |         tagged()
-            i32.const 636 ;; &vtable[rt:dyn_read]
+            i32.const 636 ;; &vtable[rt:dyn_slot]
             call $tagged'1
     ;; 44 |     let mut pending: Suspend[usize] = $.with(Tag=Named { label: s }):
             local.set $s.1
@@ -2442,10 +2442,20 @@
     ;; 50 |     step := fn!() -> void: pass
     call $rt:frame'6
   )
-  (func $"impl Tag for Named.name" (param $self.label.0 i32) (param $self.label.1 i32) (result i32 i32)
+  (func $"impl Tag for Named.name" (param $self i32) (result i32 i32) (local $t0 i32)
     ;; 20 |         self.label
-    local.get $self.label.0
-    local.get $self.label.1
+    local.get $self
+    i32.load $heap
+    local.get $self
+    i32.load $heap offset=4
+    local.set $self
+    local.tee $t0
+    if
+      local.get $t0
+      call $retain
+    end
+    local.get $t0
+    local.get $self
   )
   (func $discard (param $key.0 i32) (param $key.1 i32) (result i32)
     ;; 40 |     _ := fetch(key)

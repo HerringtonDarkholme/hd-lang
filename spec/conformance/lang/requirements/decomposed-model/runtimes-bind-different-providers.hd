@@ -2,19 +2,19 @@
 # Spec 11 Programming Model: req.model.runtimes.
 
 trait Clock:
-    fn now(self) -> i64
+    fn now(&self) -> i64
 
 struct SystemClock: pass
 
 impl Clock for SystemClock:
-    fn now(self) -> i64:
+    fn now(&self) -> i64:
         1700000000
 
 struct FixedClock:
     at: i64
 
 impl Clock for FixedClock:
-    fn now(self) -> i64:
+    fn now(&self) -> i64:
         self.at
 
 fn stamp(label: string) -> string $ Clock:

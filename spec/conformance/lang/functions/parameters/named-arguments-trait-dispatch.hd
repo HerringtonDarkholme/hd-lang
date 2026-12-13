@@ -1,15 +1,15 @@
 # test: named arguments work through static and dynamic trait dispatch
 
 trait Mixer:
-    fn blend(self, left: i32, right: i32) -> i32
-    fn load!(self, left: i32, right: i32) -> i32
+    fn blend(&self, left: i32, right: i32) -> i32
+    fn load!(&self, left: i32, right: i32) -> i32
 
 struct Calculator: pass
 
 impl Mixer for Calculator:
-    fn blend(self, left: i32, right: i32) -> i32:
+    fn blend(&self, left: i32, right: i32) -> i32:
         left * 10 + right
-    fn load!(self, left: i32, right: i32) -> i32:
+    fn load!(&self, left: i32, right: i32) -> i32:
         left * 10 + right
 
 fn main!() -> i32:

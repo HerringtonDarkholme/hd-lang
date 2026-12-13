@@ -3,13 +3,13 @@
 use std.task.block_on
 
 trait Tag:
-    fn name(self) -> string
+    fn name(&self) -> string
 
 struct Named:
     label: string
 
 impl Tag for Named:
-    fn name(self) -> string:
+    fn name(&self) -> string:
         self.label
 
 fn read!() -> string $ Tag:

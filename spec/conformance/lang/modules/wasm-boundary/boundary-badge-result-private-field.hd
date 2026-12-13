@@ -7,7 +7,7 @@ pub struct Badge:
     code: i64
 
 pub trait Vault:
-    fn badge(self) -> Badge # diagnostic: boundary-private-field
+    fn badge(&self) -> Badge # diagnostic: boundary-private-field
 
 pub fn main() -> void $ Vault:
     _ := $.use(Vault).badge()

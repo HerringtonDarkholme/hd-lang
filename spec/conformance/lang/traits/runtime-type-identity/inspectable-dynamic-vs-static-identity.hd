@@ -2,13 +2,13 @@
 # Spec 09 Inspectable And TypeId: trait.inspect.dynamic; a dynamic value's recorded type is the concrete type, never the trait.
 use std.meta.{Inspectable, TypeId}
 trait Named < Inspectable:
-    fn name(self) -> string
+    fn name(&self) -> string
 
 struct User:
     name: string
 
 impl Named for User:
-    fn name(self) -> string:
+    fn name(&self) -> string:
         self.name
 
 fn recorded_is_static[T < Inspectable](value: &T) -> bool:

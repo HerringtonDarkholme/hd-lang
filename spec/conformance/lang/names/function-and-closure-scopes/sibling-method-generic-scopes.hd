@@ -6,13 +6,13 @@
 use std.ops.{Fn, Tuple}
 
 trait Label:
-    fn text(self) -> string
+    fn text(&self) -> string
 
 struct FixedLabel:
     value: string
 
 impl Label for FixedLabel:
-    fn text(self) -> string:
+    fn text(&self) -> string:
         self.value
 
 struct Scope[+T]:

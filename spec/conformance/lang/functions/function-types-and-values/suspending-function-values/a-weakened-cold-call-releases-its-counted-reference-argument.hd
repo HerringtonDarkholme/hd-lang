@@ -129,11 +129,11 @@ fn cancel!(generic: bool) -> void:
     _ := pending.cancel!()
 
 trait Read:
-    fn read(self) -> i32
+    fn read(&self) -> i32
 
 impl Read for i32:
-    fn read(self) -> i32:
-        self
+    fn read(&self) -> i32:
+        *self
 
 type Handle(*i32)
 

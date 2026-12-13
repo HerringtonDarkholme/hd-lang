@@ -4,7 +4,7 @@
 use std.meta.Inspectable
 
 trait Storage < Inspectable:
-    fn get(self, key: string) -> string?
+    fn get(&self, key: string) -> string?
 
 trait Cache < Storage:
     fn evict(mut self) -> void
@@ -15,7 +15,7 @@ trait Clock:
 struct MemoryStorage: pass
 
 impl Storage for MemoryStorage:
-    fn get(self, key: string) -> string?:
+    fn get(&self, key: string) -> string?:
         .None
 
 fn use_dyn(s: &dyn Storage) -> string?:

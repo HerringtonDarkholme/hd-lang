@@ -5,7 +5,7 @@ trait Factory:
     fn create() -> Self
 
 trait WidgetFactory < Factory:
-    fn label(self) -> string
+    fn label(&self) -> string
 
 fn build() -> string $ WidgetFactory:
     $.use(WidgetFactory).label()

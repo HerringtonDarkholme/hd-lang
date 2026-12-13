@@ -1,5 +1,5 @@
-# test: a mut self method changes its own copy whether it is called on the value, through &mut dyn or through *mut dyn, while a &mut self method changes the object
-# Spec 09 Trait Value References: trait.dyn.ref.mut-self-value, trait.dyn.ref.write-ref-receiver. Spec 07 Method Receivers: fn.method.mut-self-value.
+# test: a mut self method changes its own copy on the value and through a generic bound, while a &mut self method through &mut dyn and *mut dyn changes the object
+# Spec 09 Trait Value References: trait.dyn.ref.by-value-self, trait.dyn.ref.write-ref-receiver. Spec 07 Method Receivers: fn.method.mut-self-value.
 trait Count:
     fn copy_bump(mut self) -> i32
     fn bump(&mut self) -> i32
@@ -20,17 +20,17 @@ impl Count for Tally:
     fn total(&self) -> i32:
         self.n
 
-fn copy_via_ref(c: &mut dyn Count) -> i32:
+fn copy_via_bound[C < Count & Copy](c: C) -> i32:
     c.copy_bump()
 
 fn bump_via_ref(c: &mut dyn Count) -> i32:
     c.bump()
 
-fn copy_via_counted(c: *mut dyn Count) -> i32:
-    c.copy_bump()
-
 fn bump_via_counted(c: *mut dyn Count) -> i32:
     c.bump()
+
+fn count_all(items: &mut dyn Iterator[i32]) -> usize:
+    Iterator::[i32]::count(items)
 
 tests:
     use std.testing.assert_equal
@@ -39,19 +39,19 @@ tests:
         let mut t = Tally { n: 0 }
         assert_equal(t.copy_bump(), 1, reason="the copy was changed")
         assert_equal(t.total(), 0, reason="the value is unchanged")
-        assert_equal(t.bump(), 1, reason="the &mut self call")
-        assert_equal(t.total(), 1, reason="the value was changed")
+        assert_equal(copy_via_bound(t), 1, reason="a generic bound calls it on the concrete value")
+        assert_equal(t.total(), 0, reason="the value is still unchanged")
 
-    it("a mut self call through &mut dyn leaves the object unchanged"):
+    it("a &mut self call through &mut dyn changes the object"):
         let mut t = Tally { n: 0 }
-        assert_equal(copy_via_ref(&mut t), 1, reason="the copy was changed")
-        assert_equal(t.total(), 0, reason="the object is unchanged")
         assert_equal(bump_via_ref(&mut t), 1, reason="the &mut self call")
         assert_equal(t.total(), 1, reason="the object was changed")
 
-    it("a mut self call through *mut dyn leaves the object unchanged"):
+    it("a &mut self call through *mut dyn changes the object"):
         shared := box(Tally { n: 0 })
-        assert_equal(copy_via_counted(shared), 1, reason="the copy was changed")
-        assert_equal(shared.total(), 0, reason="the object is unchanged")
         assert_equal(bump_via_counted(shared), 1, reason="the &mut self call")
         assert_equal(shared.total(), 1, reason="the object was changed")
+
+    it("a by-value iterator method reaches a &mut dyn Iterator through the &mut I implementation"):
+        let mut values = [1i32, 2, 3].into_iter()
+        assert_equal(count_all(&mut values), 3, reason="count takes the &mut reference by value")

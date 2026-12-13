@@ -9,21 +9,21 @@ fn spelled() -> string $ Clock + Db:
 type AppRow = $ Db
 
 trait Db:
-    fn name(self) -> string
+    fn name(&self) -> string
 
 trait Clock:
-    fn now(self) -> i32
+    fn now(&self) -> i32
 
 struct MemoryDb: pass
 
 impl Db for MemoryDb:
-    fn name(self) -> string:
+    fn name(&self) -> string:
         "db"
 
 struct FixedClock: pass
 
 impl Clock for FixedClock:
-    fn now(self) -> i32:
+    fn now(&self) -> i32:
         3
 
 pub fn main() -> void $ Console:

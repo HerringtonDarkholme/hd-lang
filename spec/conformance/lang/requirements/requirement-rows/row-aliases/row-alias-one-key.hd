@@ -1,7 +1,7 @@
 # test: a type alias of a trait value is a type, and a row alias after $ names one key
 
 trait Db:
-    fn name(self) -> string
+    fn name(&self) -> string
 
 type Store = &dyn Db
 

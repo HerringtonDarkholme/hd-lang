@@ -2,7 +2,7 @@
 # Spec 11 Bound Requirement Keys: req.key.binding.value.reference-values; Provider Scopes: req.with.type.binding.reference-values (owner decision AT5).
 trait Store:
     type Item
-    fn load(self, id: string) -> Self::Item
+    fn load(&self, id: string) -> Self::Item
 
 struct User:
     name: string
@@ -12,7 +12,7 @@ struct UserStore:
 
 impl Store for UserStore:
     type Item = User
-    fn load(self, id: string) -> User:
+    fn load(&self, id: string) -> User:
         User { name: self.prefix + id }
 
 fn find(id: string) -> User $ Store[Item = User]:

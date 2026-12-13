@@ -3,7 +3,7 @@
 use std.meta.Inspectable
 
 trait Plugin < Inspectable:
-    fn run(self) -> string
+    fn run(&self) -> string
 
 struct Echo:
     text: string

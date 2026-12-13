@@ -4,7 +4,7 @@
 pub type Act(fn() -> i32)
 
 pub trait Vault:
-    fn keep(self) -> Act # diagnostic: boundary-not-safe
+    fn keep(&self) -> Act # diagnostic: boundary-not-safe
 
 pub fn main() -> void $ Vault:
     _ := $.use(Vault).keep()

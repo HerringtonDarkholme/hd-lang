@@ -6,7 +6,7 @@
 # stays.
 
 pub trait Step:
-    fn step(self, s: i64, x: i64) -> i64
+    fn step(&self, s: i64, x: i64) -> i64
 
 pub fn fold(xs: &mut List[i64], f: &dyn Step) -> i64:
     let mut s: i64 = 0

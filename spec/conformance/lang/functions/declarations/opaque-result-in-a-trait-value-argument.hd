@@ -5,7 +5,7 @@ trait Named:
     fn name(self) -> string
 
 trait Source[Item]:
-    fn first(self) -> Item
+    fn first(&self) -> Item
 
 struct Pet:
     n: i32
@@ -18,7 +18,7 @@ struct Kennel:
     pet: Pet
 
 impl Source[Pet] for Kennel:
-    fn first(self) -> Pet:
+    fn first(&self) -> Pet:
         self.pet
 
 fn kennel() -> *dyn Source[impl Named]:

@@ -5,7 +5,7 @@ pub trait Tag:
     fn name(self) -> string
 
 pub trait Log:
-    fn tag(self) -> string
+    fn tag(&self) -> string
 
 struct Named:
     label: string
@@ -15,7 +15,7 @@ impl Tag for Named:
         self.label
 
 impl Log for Named:
-    fn tag(self) -> string:
+    fn tag(&self) -> string:
         self.label
 
 fn walk(n: i32) -> string:

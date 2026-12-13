@@ -3,7 +3,7 @@
 # fixture-runtime-profile: misbehaving-host
 
 pub trait Gauge:
-    fn level(self) -> u8
+    fn level(&self) -> u8
 
 pub fn main() -> void $ Gauge:
     _ := $.use(Gauge).level() # panic: host-contract

@@ -2,15 +2,15 @@
 # Spec 09 Traits: trait.decl.default.
 
 trait Named:
-    fn name(self) -> i32
-    fn label(self) -> i32:
+    fn name(&self) -> i32
+    fn label(&self) -> i32:
         self.name() + 2
 
 struct Number:
     value: i32
 
 impl Named for Number:
-    fn name(self) -> i32:
+    fn name(&self) -> i32:
         self.value
 
 fn show(value: &dyn Named) -> i32:

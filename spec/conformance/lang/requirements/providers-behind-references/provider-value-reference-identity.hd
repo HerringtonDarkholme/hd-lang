@@ -1,13 +1,13 @@
 # test: copied value providers keep identity on repeated use and allocate distinct nested objects
 # expect-stdout: inner true false true
 trait Label:
-    fn name(self) -> string
+    fn name(&self) -> string
 
 struct Named:
     label: string
 
 impl Label for Named:
-    fn name(self) -> string:
+    fn name(&self) -> string:
         self.label
 
 pub fn main() -> void $ Console:

@@ -1,12 +1,12 @@
 # test: named local suspending functions capture, recurse, and forward requirements
 
 trait Increment:
-    fn next!(self, value: i32) -> i32
+    fn next!(&self, value: i32) -> i32
 
 struct FixedIncrement: pass
 
 impl Increment for FixedIncrement:
-    fn next!(self, value: i32) -> i32:
+    fn next!(&self, value: i32) -> i32:
         value + 1
 
 fn drive_local!() -> i32:

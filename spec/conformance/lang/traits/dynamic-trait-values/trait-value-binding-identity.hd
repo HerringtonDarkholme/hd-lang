@@ -3,7 +3,7 @@
 trait Lookup:
     type Key
     type Value
-    fn find(self, key: Self::Key) -> Self::Value?
+    fn find(&self, key: Self::Key) -> Self::Value?
 
 struct PhoneBook:
     names: List[string]
@@ -12,7 +12,7 @@ struct PhoneBook:
 impl Lookup for PhoneBook:
     type Key = string
     type Value = i32
-    fn find(self, key: string) -> i32?:
+    fn find(&self, key: string) -> i32?:
         for index in 0..self.names.len():
             if self.names[index] == key:
                 return .Some(self.numbers[index])

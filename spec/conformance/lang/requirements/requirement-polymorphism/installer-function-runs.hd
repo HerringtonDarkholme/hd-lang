@@ -5,30 +5,30 @@
 # req.poly.rows-only.
 # expect: test
 trait Db:
-    fn name(self) -> string
+    fn name(&self) -> string
 
 trait Log:
-    fn tag(self) -> string
+    fn tag(&self) -> string
 
 trait Clock:
-    fn now(self) -> i32
+    fn now(&self) -> i32
 
 struct MemoryDb: pass
 
 impl Db for MemoryDb:
-    fn name(self) -> string:
+    fn name(&self) -> string:
         "db"
 
 struct PlainLog: pass
 
 impl Log for PlainLog:
-    fn tag(self) -> string:
+    fn tag(&self) -> string:
         "log"
 
 struct FixedClock: pass
 
 impl Clock for FixedClock:
-    fn now(self) -> i32:
+    fn now(&self) -> i32:
         5
 
 type Stack = $ Db + Log

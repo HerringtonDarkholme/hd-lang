@@ -1,0 +1,6 @@
+# Spec 11 References To Other Providers: req.ref.share.by-value-self. `$.use` yields a trait value reference, so a `mut self` method cannot take the provider by value.
+trait Count:
+    fn copy_bump(mut self) -> i32
+
+fn copy_bump_provided() -> i32 $ Count:
+    $.use(Count).copy_bump() # diagnostic: move-out-of-place

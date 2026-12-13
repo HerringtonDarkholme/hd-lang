@@ -16,7 +16,7 @@ pub struct Pair:
     pub empty: *List[i32]
 
 pub trait Vault:
-    fn keep(self, pair: Pair) -> Pair
+    fn keep(&self, pair: Pair) -> Pair
 
 let shared: *Expr = box(Expr.Add(box(Expr.Num(+1)), box(Expr.Num(+2))))
 let nothing: *List[i32] = box([])

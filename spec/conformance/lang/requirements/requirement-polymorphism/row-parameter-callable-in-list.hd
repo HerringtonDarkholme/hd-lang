@@ -1,12 +1,12 @@
 # test: a callable stored in a list keeps its requirement row through a row-polymorphic function
 # Spec 11 Requirement Polymorphism: req.poly.row-parameter; R is the stored callback's row, and the caller's provider reaches it.
 trait Inventory:
-    fn stock(self) -> i32
+    fn stock(&self) -> i32
 
 struct Warehouse: pass
 
 impl Inventory for Warehouse:
-    fn stock(self) -> i32:
+    fn stock(&self) -> i32:
         42
 
 fn count_stock() -> i32 $ Inventory:

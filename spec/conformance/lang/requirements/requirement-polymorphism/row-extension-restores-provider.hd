@@ -1,13 +1,13 @@
 # test: a provider removed by row extension is visible to the callback only, then the outer one returns
 # expect: test
 trait Tag:
-    fn name(self) -> string
+    fn name(&self) -> string
 
 struct FixedTag:
     value: string
 
 impl Tag for FixedTag:
-    fn name(self) -> string:
+    fn name(&self) -> string:
         self.value
 
 fn current() -> string $ Tag:

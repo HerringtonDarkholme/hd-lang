@@ -11,10 +11,10 @@ struct Record:
     weight: f64
 
 trait Caption:
-    fn caption(self) -> string
+    fn caption(&self) -> string
 
 impl Caption for Record:
-    fn caption(self) -> string:
+    fn caption(&self) -> string:
         "${self.label}:${self.tags[0]}:${self.id}:${self.weight}"
 
 fn copy(source: &Record) -> Record:

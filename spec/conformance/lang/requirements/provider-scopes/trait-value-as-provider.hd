@@ -1,13 +1,13 @@
 # test: traits / providers
 
 trait Logger:
-    fn adjust(self, value: i32) -> i32
+    fn adjust(&self, value: i32) -> i32
 
 struct OffsetLogger:
     offset: i32
 
 impl Logger for OffsetLogger:
-    fn adjust(self, value: i32) -> i32:
+    fn adjust(&self, value: i32) -> i32:
         value + self.offset
 
 fn read() -> i32 $ Logger:

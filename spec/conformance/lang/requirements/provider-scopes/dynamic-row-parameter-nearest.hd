@@ -2,13 +2,13 @@
 # Spec 11 Provider Scopes: req.with.nearest.row-parameter, req.with.nearest.forced.
 
 trait Tag:
-    fn name(self) -> string
+    fn name(&self) -> string
 
 struct Named:
     label: string
 
 impl Tag for Named:
-    fn name(self) -> string:
+    fn name(&self) -> string:
         self.label
 
 trait Runner:

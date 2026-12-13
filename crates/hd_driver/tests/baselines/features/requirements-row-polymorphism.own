@@ -7,21 +7,19 @@
 # callers. Provider lookups select the enclosing With's direct provider:
 # no rt:ctx_new or rt:ctx_find, and no per-row callable ABI or specialization.
 trait Tag:
-    fn name(self) -> string
+    fn name(&self) -> string
 
 struct Named:
     label: string
 
 impl Tag for Named:
-    fn name(self) -> string:
-> app/main/impl Tag for Named.name
->   local $0 self: Named [param read]
->   %0 = Retain %3 Entry local $0 #0 : ()
+    fn name(&self) -> string:
         self.label
->   %1 = Read move [$0 .label] : string
->   %2 = Intrinsic Empty [] : ()
->   %3 = Block %1 : string
->   exit sub 0 drops [$0]
+> app/main/impl Tag for Named.name
+>   local $0 self: &Named [param read]
+>   %0 = Read copy [*$0 .label] : string
+>   %1 = Retain %0 Value #0 : ()
+>   %2 = Block %0 : string
 >   summary kept [$0]
 
 fn read_tag() -> usize $ Tag:
@@ -32,15 +30,17 @@ fn read_tag() -> usize $ Tag:
 >   %1 = Coerce %0 [ProviderAsRef -] : &dyn Tag
 >   %2 = Read borrow [*%1] : Tag
 >   %3 = Drop [%1] : ()
->   %4 = Call app/main/Tag.name for Tag [] via TraitValue (%2) : string
->   %5 = Store [$0] %4 : ()
->   %6 = Read borrow [$0] : string
->   %7 = Call std/core/bytes_len[] (%6) : usize
->   %8 = Break L0 %7 : never
->   %9 = Block - : usize
->   %10 = Scope %9 [] : usize
->   %11 = Drop [$0] : ()
->   %12 = Block %10 : usize
+>   %4 = LoanBegin %2 #0 : ()
+>   %5 = Call app/main/Tag.name for Tag [] via TraitValue (%2) : string
+>   %6 = LoanClose %4 : ()
+>   %7 = Store [$0] %5 : ()
+>   %8 = Read borrow [$0] : string
+>   %9 = Call std/core/bytes_len[] (%8) : usize
+>   %10 = Break L0 %9 : never
+>   %11 = Block - : usize
+>   %12 = Scope %11 [] : usize
+>   %13 = Drop [$0] : ()
+>   %14 = Block %12 : usize
 >   summary kept [] writes
 
 fn with_tag[$ R](s: string, callback: fn() -> usize $ R + Tag) -> usize $ R:
@@ -94,7 +94,7 @@ fn run(s: string) -> usize:
 >   local $3 $ref: string [read assigned mutated]
 >   local $5 provider: Named [read]
 >   local $6 $ref: Named [read assigned captured captured-assigned]
->   %0 = Retain %43 Entry local $0 #0 : ()
+>   %0 = Retain %45 Entry local $0 #0 : ()
     with_tag(s, read_tag)
 >   %1 = Block - : ()
 >   %2 = Block - : ()
@@ -121,24 +121,26 @@ fn run(s: string) -> usize:
 >   %23 = Coerce %22 [ProviderAsRef -] : &dyn Tag
 >   %24 = Read borrow [*%23] : Tag
 >   %25 = Drop [%23] : ()
->   %26 = Call app/main/Tag.name for Tag [] via TraitValue (%24) : string
->   %27 = Store [$3] %26 : ()
->   %28 = Read borrow [$3] : string
->   %29 = Call std/core/bytes_len[] (%28) : usize
->   %30 = Break L1 %29 : never
->   %31 = Block - : usize
->   %32 = Scope %31 [] : usize
->   %33 = Drop [$3] : ()
->   %34 = Break L2 %32 : never
->   %35 = Block - : usize
->   %36 = Scope %35 [] : usize
->   %37 = Block %36 : usize
->   %38 = With [Tag %19] %37 : usize
->   %39 = Drop [%19] : ()
->   %40 = Break L0 %38 : never
->   %41 = Block - : usize
->   %42 = Scope %41 [] : usize
->   %43 = Block %42 : usize
+>   %26 = LoanBegin %24 #0 : ()
+>   %27 = Call app/main/Tag.name for Tag [] via TraitValue (%24) : string
+>   %28 = LoanClose %26 : ()
+>   %29 = Store [$3] %27 : ()
+>   %30 = Read borrow [$3] : string
+>   %31 = Call std/core/bytes_len[] (%30) : usize
+>   %32 = Break L1 %31 : never
+>   %33 = Block - : usize
+>   %34 = Scope %33 [] : usize
+>   %35 = Drop [$3] : ()
+>   %36 = Break L2 %34 : never
+>   %37 = Block - : usize
+>   %38 = Scope %37 [] : usize
+>   %39 = Block %38 : usize
+>   %40 = With [Tag %19] %39 : usize
+>   %41 = Drop [%19] : ()
+>   %42 = Break L0 %40 : never
+>   %43 = Block - : usize
+>   %44 = Scope %43 [] : usize
+>   %45 = Block %44 : usize
 >   exit sub 0 drops [$0]
 >   storage sub 0: $6 cell
 >   summary kept [$0] writes
@@ -146,51 +148,55 @@ fn run(s: string) -> usize:
 fn closure(s: string) -> usize:
 > app/main/closure
 >   local $0 s: string [param read]
->   local $2 $ref: string [read assigned mutated]
->   local $4 provider: Named [read]
->   local $5 $ref: Named [read assigned captured captured-assigned]
->   %0 = Retain %40 Entry local $0 #0 : ()
+>   local $5 $ref: string [read assigned mutated]
+>   local $7 provider: Named [read]
+>   local $8 $ref: Named [read assigned captured captured-assigned]
+>   %0 = Retain %44 Entry local $0 #0 : ()
     with_tag(s, fn() -> usize $ Tag: $.use(Tag).name().len())
->   %1 = Read move [$0] : string
->   %2 = Intrinsic Empty [] : ()
->   %3 = NewStruct [%1] : Named
->   %4 = Store [$4] %3 : ()
->   %5 = Read move [$4] : Named
->   %6 = Intrinsic Empty [] : ()
->   %7 = Box #5 #1 : ()
->   %8 = Store [$5] %5 : ()
->   %9 = Ref take mut [$5] : *mut Named
->   %10 = Break L3 %9 : never
->   %11 = Block - : *mut Named
->   %12 = Scope %11 [] : *mut Named
->   %13 = Coerce %12 [RefToTraitValue -] : Tag
->   %14 = Block %13 : Tag
->   %15 = RefDyn %14 : *dyn Tag
->   %16 = LoanEnd [%12] : ()
->   %17 = Coerce %15 [RefAsProvider -] : Tag
->   %18 = LoanEnd [%15] : ()
->   %19 = ProviderGet Tag : Tag
->   %20 = Coerce %19 [ProviderAsRef -] : &dyn Tag
->   %21 = Read borrow [*%20] : Tag
->   %22 = Drop [%20] : ()
->   %23 = Call app/main/Tag.name for Tag [] via TraitValue (%21) : string
->   %24 = Store [$2] %23 : ()
->   %25 = Read borrow [$2] : string
->   %26 = Call std/core/bytes_len[] (%25) : usize
->   %27 = Break L0 %26 : never
->   %28 = Block - : usize
->   %29 = Scope %28 [] : usize
->   %30 = Drop [$2] : ()
->   %31 = Break L1 %29 : never
+>   %1 = Unreachable  : never
+>   %2 = Block %1 : never
+>   %3 = Read move [$0] : string
+>   %4 = Intrinsic Empty [] : ()
+>   %5 = NewStruct [%3] : Named
+>   %6 = Store [$7] %5 : ()
+>   %7 = Read move [$7] : Named
+>   %8 = Intrinsic Empty [] : ()
+>   %9 = Box #8 #1 : ()
+>   %10 = Store [$8] %7 : ()
+>   %11 = Ref take mut [$8] : *mut Named
+>   %12 = Break L3 %11 : never
+>   %13 = Block - : *mut Named
+>   %14 = Scope %13 [] : *mut Named
+>   %15 = Coerce %14 [RefToTraitValue -] : Tag
+>   %16 = Block %15 : Tag
+>   %17 = RefDyn %16 : *dyn Tag
+>   %18 = LoanEnd [%14] : ()
+>   %19 = Coerce %17 [RefAsProvider -] : Tag
+>   %20 = LoanEnd [%17] : ()
+>   %21 = ProviderGet Tag : Tag
+>   %22 = Coerce %21 [ProviderAsRef -] : &dyn Tag
+>   %23 = Read borrow [*%22] : Tag
+>   %24 = Drop [%22] : ()
+>   %25 = LoanBegin %23 #0 : ()
+>   %26 = Call app/main/Tag.name for Tag [] via TraitValue (%23) : string
+>   %27 = LoanClose %25 : ()
+>   %28 = Store [$5] %26 : ()
+>   %29 = Read borrow [$5] : string
+>   %30 = Call std/core/bytes_len[] (%29) : usize
+>   %31 = Break L1 %30 : never
 >   %32 = Block - : usize
 >   %33 = Scope %32 [] : usize
->   %34 = Block %33 : usize
->   %35 = With [Tag %17] %34 : usize
->   %36 = Drop [%17] : ()
->   %37 = Break L2 %35 : never
->   %38 = Block - : usize
->   %39 = Scope %38 [] : usize
->   %40 = Block %39 : usize
+>   %34 = Drop [$5] : ()
+>   %35 = Break L2 %33 : never
+>   %36 = Block - : usize
+>   %37 = Scope %36 [] : usize
+>   %38 = Block %37 : usize
+>   %39 = With [Tag %19] %38 : usize
+>   %40 = Drop [%19] : ()
+>   %41 = Break L0 %39 : never
+>   %42 = Block - : usize
+>   %43 = Scope %42 [] : usize
+>   %44 = Block %43 : usize
 >   exit sub 0 drops [$0]
->   storage sub 0: $5 cell
+>   storage sub 0: $8 cell
 >   summary kept [$0] writes

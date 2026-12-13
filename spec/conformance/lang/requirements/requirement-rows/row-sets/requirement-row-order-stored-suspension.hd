@@ -1,7 +1,7 @@
 # test: stored suspensions built with the keys in either order give a callable that reads each provider by its key
 # Spec 11 Row Sets: req.row.set.order; Repo[A] + Repo[B] with A = Post, B = User is the row Repo[User] + Repo[Post].
 trait Repo[T]:
-    fn count(self) -> i32
+    fn count(&self) -> i32
 
 struct User: pass
 struct Post: pass
@@ -9,11 +9,11 @@ struct UserRepo: pass
 struct PostRepo: pass
 
 impl Repo[User] for UserRepo:
-    fn count(self) -> i32:
+    fn count(&self) -> i32:
         20
 
 impl Repo[Post] for PostRepo:
-    fn count(self) -> i32:
+    fn count(&self) -> i32:
         1
 
 fn keep![A, B](callback: fn() -> i32 $ Repo[A] + Repo[B]) -> (fn() -> i32 $ Repo[A] + Repo[B]):

@@ -1,21 +1,21 @@
 # test: handlers with narrower rows run through a wider function type with their own providers
 # expect: test
 trait Db:
-    fn name(self) -> string
+    fn name(&self) -> string
 
 trait Clock:
-    fn now(self) -> i32
+    fn now(&self) -> i32
 
 struct MemoryDb: pass
 
 impl Db for MemoryDb:
-    fn name(self) -> string:
+    fn name(&self) -> string:
         "db"
 
 struct FixedClock: pass
 
 impl Clock for FixedClock:
-    fn now(self) -> i32:
+    fn now(&self) -> i32:
         7
 
 fn health() -> string $ Clock:

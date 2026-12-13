@@ -3,12 +3,12 @@
 # expect-stdout: 7
 
 trait Repo[T]:
-    fn read(self) -> i32
+    fn read(&self) -> i32
 
 struct Source: pass
 
 impl Repo[i32] for Source:
-    fn read(self) -> i32:
+    fn read(&self) -> i32:
         +7
 
 fn read[T]() -> i32 $ Repo[T]:

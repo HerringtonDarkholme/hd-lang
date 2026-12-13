@@ -1,5 +1,5 @@
 trait Logger:
-    fn write(self, message: string) -> void
+    fn write(&self, message: string) -> void
 
 fn drop_logger[$ R](callback: fn() -> void $ R + Logger) -> void $ R:
     callback() # diagnostic: missing-requirement

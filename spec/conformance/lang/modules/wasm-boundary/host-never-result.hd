@@ -2,7 +2,7 @@
 # Spec Modules, Boundary-Safe Values: module.boundary.never-result (#1556).
 # fixture-runtime-profile: serde-vault
 pub trait Vault:
-    fn stop(self) -> never
+    fn stop(&self) -> never
 
 pub fn main() -> void $ Vault:
     $.use(Vault).stop()

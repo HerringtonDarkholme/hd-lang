@@ -1,13 +1,13 @@
 # test: dynamic suspending method
 
 trait Reader:
-    fn read!(self, value: i32) -> i32
+    fn read!(&self, value: i32) -> i32
 
 struct FixedReader:
     offset: i32
 
 impl Reader for FixedReader:
-    fn read!(self, value: i32) -> i32:
+    fn read!(&self, value: i32) -> i32:
         self.offset + value
 
 fn combine!(reader: &dyn Reader) -> i32:

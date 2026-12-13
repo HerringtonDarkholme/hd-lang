@@ -10,7 +10,7 @@ pub enum Token:
     Node(kids: List[Token])
 
 pub trait Vault:
-    fn keep(self, token: Token) -> Token
+    fn keep(&self, token: Token) -> Token
 
 pub fn main() -> void $ Vault:
     _ := $.use(Vault).keep(Token.Node([Token.Leaf(+1)]))
