@@ -15,7 +15,7 @@ use std.time.Clock
 
 pub struct Program:
     pub dir: Path
-    pub argv: List[string]
+    pub command: HdCommand
     pub how: string
     pub artifact: Path?
     pub bytes: u64?
@@ -194,27 +194,28 @@ impl Builder:
             return .Ok(
                 Program {
                     dir,
-                    argv,
+                    command: HdCommand { display: argv.join(" "), argv },
                     how,
                     artifact: .Some(artifact),
                     bytes: .Some(entry.size),
                     release,
                 },
             )
+        argv := [
+            [for arg in &hd.argv => *arg]...,
+            "run",
+            (if release: ["--release"] else: [])...,
+            [for flag in &engine_flags => *flag]...,
+        ]
         .Ok(
             Program {
                 dir,
-                argv: [
-                    [for arg in &hd.argv => *arg]...,
-                    "run",
-                    (if release: ["--release"] else: [])...,
-                    [for flag in &engine_flags => *flag]...,
-                ],
+                command: HdCommand { display: argv.join(" "), argv },
                 how: "hd run",
                 artifact: .None,
                 bytes: .None,
                 release,
-            }
+            },
         )
 
 impl AsyncDisposable for Builder:

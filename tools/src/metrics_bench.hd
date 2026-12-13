@@ -101,7 +101,7 @@ pub fn run_program!(
 ) -> Result[(Captured, f64), ToolError] $ Process + Clock:
     start := monotonic()
     result := capture!(
-        &HdCommand { argv: program.argv.clone(), display: program.argv.join(" ") },
+        &program.command,
         &[],
         program.dir,
         &[("HD_CACHE", .Some(string(cache))), environment...],
