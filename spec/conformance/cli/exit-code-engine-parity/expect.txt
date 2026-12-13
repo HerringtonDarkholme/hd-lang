@@ -1,0 +1,10 @@
+# ExitCode is the process status on each engine. Both preserve the same
+# complete stdout/stderr, as the original Rust parity test required.
+run: hd main.hd --engine node
+exit: 7
+stdout: bye
+stderr-json: []
+run: hd main.hd --engine wasmtime
+exit: 7
+stdout: bye
+stderr-json: []
