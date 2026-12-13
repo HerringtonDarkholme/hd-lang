@@ -133,8 +133,6 @@ lang/types/map-key-types/nominal-map-key.hd	#3081	wasmtime@dev	#3059 migration: 
 lang/types/map-key-types/tuple-map-key.hd	#3081	wasmtime@dev	#3059 migration: unsatisfied-trait-bound
 cli/dbg-structural-printer	#3098		#3059 migration: CLI case fails after the switch
 cli/host-c-value-table	#3080		#3059 migration: CLI case fails after the switch
-cli/lint-flow-advice	#3080		#3059 migration: CLI case fails after the switch
-cli/lint-mixed-script	#3080		#3059 migration: CLI case fails after the switch
 cli/panic-location-of-a-runtime-check	#3080		#3059 migration: CLI case fails after the switch
 cli/process-pending	#3080		#3059 migration: CLI case fails after the switch
 cli/process-stdio	#3080		#3059 migration: CLI case fails after the switch
