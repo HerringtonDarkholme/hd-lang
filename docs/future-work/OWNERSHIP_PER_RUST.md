@@ -15,10 +15,10 @@ liveness and its own aliasing rules. When the two proofs differ, the
 build fails with an internal error. This proposal makes the checker's
 decision the only one, as rustc's MIR builder does:
 
-- The checker writes `move` on every read of a non-`Copy` place and `copy` on every other read.
+- The checker writes one of three marks on every read: `copy`, `move` or `borrow`.
 - own/ obeys those marks. It places drops, drop flags and counts, and it never proves a move or judges a borrow.
 - A call result points only into what its signature's lifetimes name, as the checker already solves.
-- The verifier checks the contract: no `copy` of a non-`Copy` type, and no read of a place after its `move` on any path.
+- The verifier checks the contract: no `copy` of a non-`Copy` type, no read of a place after its `move` on any path, and no move or change of a `borrow`'s place while its value lives.
 
 The first example is the one #3088 met. Its `R` names no lifetime of
 `&mut threads`, so `value` borrows nothing of `threads`:
@@ -61,10 +61,17 @@ one shape at a time.
 
 ## How it works
 
-**Marks.** `ReadMode` keeps its four values. The checker writes `copy` or
-`move` from the read's type, with the `copies` answer it already uses for
-`use-of-moved-value` ([`ref.copy.structure`](../../spec/lang/13-values-and-references.md#r-ref.copy.structure)).
-A pattern's binding and a capture take the same mark
+**Marks.** `ReadMode` keeps its four values. The checker writes one of
+three marks on each read, with the answers it already uses for
+`use-of-moved-value`:
+
+- `copy` when the read's type copies ([`ref.copy.structure`](../../spec/lang/13-values-and-references.md#r-ref.copy.structure)).
+- `move` when the value moves where it is used ([`ref.move.sites`](../../spec/lang/13-values-and-references.md#r-ref.move.sites)). A body's result moves to its caller.
+- `borrow` otherwise: every use only lends the value. Examples are a `&mut` read that reborrows, a match scrutinee, a switch tag and a callee value.
+
+`borrow` is MIR's place use beside its `Copy` and `Move` operands, as in
+`&mut *x` or `discriminant(place)`. A pattern's binding and a capture take
+the same marks
 ([`ref.move.pattern`](../../spec/lang/13-values-and-references.md#r-ref.move.pattern)).
 `Ref` stays as it is. `use` is gone.
 
@@ -86,7 +93,9 @@ a checked body.
 
 **Verifier.** One forward walk per body over the structured flow
 (`own::flow`): a `move` empties its path, and a read, `Ref` or `move` of an
-empty path is a finding. It is the same walk as `use-of-moved-value`.
+empty path is a finding. While a `borrow`'s value lives, its place stays
+unmoved and unchanged: a `move` of it or a `Store` into it is a finding. It
+is the same walk as `use-of-moved-value`.
 
 ## Cost
 
@@ -191,8 +200,8 @@ has no non-`Copy` values, so it has no checker to agree with.
 Compiler internals checklist:
 
 - **Pipeline position:** the marks are written at TIR lowering in hd_check; own/ runs after, unchanged in order.
-- **Invariants:** a `copy` read's type copies; no read after a `move` on any path; `use` never reaches own/.
-- **Data layout:** none new; `ReadMode` already holds `copy` and `move`.
+- **Invariants:** a `copy` read's type copies; no read after a `move` on any path; a `borrow`'s place is not moved or changed while its value lives; `use` never reaches own/.
+- **Data layout:** none new; `ReadMode` already holds `copy`, `move` and `borrow`.
 - **Worst case:** the verifier's walk is O(N × P) per body; drop elaboration is the existing walk. Generated tests at width 1000 and depth 20 count walk steps.
 - **Caching and determinism:** the marks are part of the checked body, so its hash covers them; no new key.
 - **Budgets:** none new.
@@ -204,7 +213,7 @@ Phases, about an hour each:
 | Phase | Work | Test |
 | --- | --- | --- |
 | 0 | fix #3094 and #3093 in the checker; count retains with counted-copy elision off | both issue cases rejected; a count table in the PR |
-| 1 | the checker writes `copy` and `move`; the verifier checks them | every stage case and focused conformance pass with marks present |
+| 1 | the checker writes `copy`, `move` and `borrow`; the verifier checks them | every stage case and focused conformance pass with marks present |
 | 2 | own/ insertion keeps the marks; drops follow loan live ranges | the thread-scope row and #3099's case pass in dev, optimized and checked |
 | 3 | delete the non-`Copy` move inference, pass by pass | stage baselines unchanged except removed counts |
 | 4 | rewrite tir-v2.md and ownership.md; measure compile time | docs build; a before and after table |
