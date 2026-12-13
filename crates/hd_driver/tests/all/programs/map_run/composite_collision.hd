@@ -1,0 +1,29 @@
+PAIRS := __PAIRS__
+
+@derive(Eq, Hash)
+struct Entry:
+    name: string
+    n: i32
+
+fn name_of(mask: usize) -> string:
+    let mut parts: List[string] = []
+    let b: usize = 0
+    while b < 15:
+        pair := PAIRS[b]
+        parts.push(if (mask >> b) & 1 == 1: pair._1 else: pair._0)
+        b = b + 1
+    parts.join("")
+
+pub fn main() -> void $ Console:
+    let mut pairs: Map[(string, i32), usize] = {}
+    let mut entries: Map[Entry, usize] = {}
+    let mask: usize = 0
+    while mask < __N__:
+        name := name_of(mask)
+        pairs[(name, 7)] = mask
+        entries[Entry { name: name, n: 7 }] = mask
+        mask = mask + 1
+    println(pairs.len())
+    println(entries.len())
+    println(pairs.get(&("__FIRSTS__", +7)).copied().unwrap_or(1))
+    println(entries.get(&Entry { name: "__LASTS__", n: 7 }).copied().unwrap_or(1))

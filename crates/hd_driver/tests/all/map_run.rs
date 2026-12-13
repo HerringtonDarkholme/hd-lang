@@ -343,27 +343,11 @@ fn keys_chosen_to_collide_under_a_fixed_hash_take_linear_map_work() {
     assert_linear("string keys", &|bits| {
         let (pairs, firsts, lasts) = pairs_of(&FNV32_PAIRS, bits);
         let n = 1usize << bits;
-        let main = format!(
-            "\
-PAIRS := {pairs}
-
-pub fn main() -> void $ Console:
-    let mut m: Map[string, usize] = {{}}
-    let mask: usize = 0
-    while mask < {n}:
-        let mut parts: List[string] = []
-        let b: usize = 0
-        while b < 16:
-            pair := PAIRS[b]
-            parts.push(if (mask >> b) & 1 == 1: pair._1 else: pair._0)
-            b = b + 1
-        m[parts.join(\"\")] = mask
-        mask = mask + 1
-    println(m.len())
-    println(m.get(\"{firsts}\").unwrap_or(1))
-    println(m.get(\"{lasts}\").unwrap_or(1))
-"
-        );
+        let main = include_str!("programs/map_run/string_collision.hd")
+            .replace("__PAIRS__", &pairs)
+            .replace("__N__", &n.to_string())
+            .replace("__FIRSTS__", &firsts)
+            .replace("__LASTS__", &lasts);
         let (out, work) = map_loop_work("collide", &main);
         assert_eq!(out, format!("{n}\n0\n{}\n", n - 1));
         work
@@ -382,29 +366,8 @@ pub fn main() -> void $ Console:
 fn integer_keys_chosen_to_collide_under_a_fixed_mix_take_linear_map_work() {
     assert_linear("integer keys", &|bits| {
         let n = 1u64 << bits;
-        let main = format!(
-            "\
-pub fn main() -> void $ Console:
-    let mut narrow: Map[u32, u64] = {{}}
-    let mut wide: Map[u64, u64] = {{}}
-    let a: u64 = 0
-    while a < {n}:
-        key := ((a << 16) | a) * 244002641 & 4294967295
-        narrow[u32(key)] = a
-        wide[key << 32] = a
-        a = a + 1
-    let found: u64 = 0
-    a = 0
-    while a < {n}:
-        key := ((a << 16) | a) * 244002641 & 4294967295
-        if narrow.get(u32(key)).unwrap_or(0) == a && wide.get(key << 32).unwrap_or(0) == a:
-            found = found + 1
-        a = a + 1
-    println(narrow.len())
-    println(wide.len())
-    println(found)
-"
-        );
+        let main =
+            include_str!("programs/map_run/integer_collision.hd").replace("__N__", &n.to_string());
         let (out, work) = map_loop_work("collide-int", &main);
         assert_eq!(out, format!("{n}\n{n}\n{n}\n"));
         work
@@ -424,39 +387,11 @@ fn composite_keys_chosen_to_collide_under_hash_of_take_linear_map_work() {
     assert_linear("composite keys", &|bits| {
         let (pairs, firsts, lasts) = pairs_of(&FNV64_PAIRS, bits);
         let n = 1usize << bits;
-        let main = format!(
-            "\
-PAIRS := {pairs}
-
-@derive(Eq, Hash)
-struct Entry:
-    name: string
-    n: i32
-
-fn name_of(mask: usize) -> string:
-    let mut parts: List[string] = []
-    let b: usize = 0
-    while b < 15:
-        pair := PAIRS[b]
-        parts.push(if (mask >> b) & 1 == 1: pair._1 else: pair._0)
-        b = b + 1
-    parts.join(\"\")
-
-pub fn main() -> void $ Console:
-    let mut pairs: Map[(string, i32), usize] = {{}}
-    let mut entries: Map[Entry, usize] = {{}}
-    let mask: usize = 0
-    while mask < {n}:
-        name := name_of(mask)
-        pairs[(name, 7)] = mask
-        entries[Entry {{ name: name, n: 7 }}] = mask
-        mask = mask + 1
-    println(pairs.len())
-    println(entries.len())
-    println(pairs.get((\"{firsts}\", 7)).unwrap_or(1))
-    println(entries.get(Entry {{ name: \"{lasts}\", n: 7 }}).unwrap_or(1))
-"
-        );
+        let main = include_str!("programs/map_run/composite_collision.hd")
+            .replace("__PAIRS__", &pairs)
+            .replace("__N__", &n.to_string())
+            .replace("__FIRSTS__", &firsts)
+            .replace("__LASTS__", &lasts);
         let (out, work) = map_loop_work("collide-composite", &main);
         assert_eq!(out, format!("{n}\n{n}\n0\n{}\n", n - 1));
         work

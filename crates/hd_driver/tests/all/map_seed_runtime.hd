@@ -36,7 +36,7 @@ fn seed_probe_map_insert(key: i32) -> void:
 
 @cold
 fn seed_probe_map_remove(key: i32) -> void:
-    _ := seed_map.remove(key)
+    _ := seed_map.remove(&key)
 
 @cold
 fn seed_probe_map_copy() -> void:
@@ -48,7 +48,7 @@ fn seed_probe_uniq_insert(key: i32) -> void:
 
 @cold
 fn seed_probe_uniq_remove(key: i32) -> void:
-    _ := seed_uniq.remove(key)
+    _ := seed_uniq.remove(&key)
 
 @cold
 fn seed_probe_uniq_reserve() -> void:
