@@ -120,7 +120,7 @@ tests:
     it("Path hashing and ordering use exact written text"):
         values := { Path("a//b"): 1, Path("a/b"): 2 }
         assert_equal(values.len(), 2)
-        assert_equal(values.get(Path("a//b")), .Some(1))
+        assert_equal(values.get(&Path("a//b")).copied(), .Some(1))
         assert(Path("a//b") < Path("a/b"))
 
     it("default methods use the host dialect and separators stay explicit"):

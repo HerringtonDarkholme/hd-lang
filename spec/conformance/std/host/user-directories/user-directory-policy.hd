@@ -15,7 +15,7 @@ impl Env for StrictEnv:
     fn get(&self, name: string) -> string?:
         if !self.allowed.contains(&name):
             panic("unexpected directory variable $name")
-        self.values.get(name)
+        self.values.get(&name).copied()
 
     fn names(&self) -> List[string]:
         panic("directory policy must not enumerate variables")

@@ -69,12 +69,12 @@ tests:
     it("recursive maps keep independent values after a nested write"):
         original := Catalog { value: +1, entries: { "child": Catalog { value: +2, entries: {} } } }
         let mut changed = original.clone()
-        let mut entry = changed.entries["child"].clone()
+        let mut entry = changed.entries[&"child"].clone()
         entry.value = +9
         changed.entries["child"] = entry
         assert_equal(
-            original.entries["child"].value,
+            original.entries[&"child"].value,
             +2,
             reason="the old map keeps its child's value",
         )
-        assert_equal(changed.entries["child"].value, +9, reason="the changed map owns its child")
+        assert_equal(changed.entries[&"child"].value, +9, reason="the changed map owns its child")

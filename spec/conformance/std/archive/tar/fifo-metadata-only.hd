@@ -30,7 +30,7 @@ tests:
             let mut builder = Builder::new(Cursor::new([]))
             builder.append_dir_all!("", Path("src")).unwrap()
             bytes := builder.finish!().unwrap().into_inner()
-            check_fifo!(bytes)
+            check_fifo!(bytes.clone())
             let mut archive = Archive::new(Cursor::new(bytes))
             archive.unpack!(Path("out")).unwrap()
             assert_equal(files.lstat!(Path("out/fifo")), .Ok(.None))

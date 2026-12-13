@@ -1,7 +1,7 @@
 # test: standard noncopy adapter rev methods need no DoubleEndedIterator import
 
 fn owned(values: List[i32]) -> List[i32]:
-    List::[i32].from_list(values)
+    values
 
 tests:
     use std.testing.assert_equal

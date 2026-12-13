@@ -15,9 +15,9 @@ pub fn main() -> void $ Console:
     put(&mut items, key, 20)
     original := items.clone()
     put(&mut items, Key { name: "key${1}" }, 30)
-    items[Key { name: "key${1}" }] += 1
+    items[&Key { name: "key${1}" }] += 1
     let mut numbers: Map[i32, i32] = {}
     put(&mut numbers, +1, +7)
     println(
-        "${items[Key { name: "key${1}" }]} ${original[Key { name: "key${1}" }]} ${items[key]} ${numbers[+1]}",
+        "${items[&Key { name: "key${1}" }]} ${original[&Key { name: "key${1}" }]} ${items[&key]} ${numbers[&+1]}",
     )
