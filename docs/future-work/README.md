@@ -16,6 +16,7 @@ action at a distance.
 Parked work is labelled `parked` on its own GitHub issue.
 
 - [Standard Library](STDLIB.md): the bar std meets and the shared module convention.
+- [Ownership per Rust](OWNERSHIP_PER_RUST.md): the checker marks each read `copy` or `move`, and own/ only elaborates drops (#3095).
 
 Better native performance is a goal; its route (wasm2c and clang, or
 emitting C directly) is not chosen yet. Lowered TIR
