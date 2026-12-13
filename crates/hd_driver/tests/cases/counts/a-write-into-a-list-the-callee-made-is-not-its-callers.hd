@@ -1,9 +1,9 @@
 # @dump: counts
 # @build: std release
-# expected: `by_index`, `by_vector`, `by_push` and `by_into_list` borrow
-# `text` when body-derived allocation freshness proves their writes private.
-# Without an allocator freshness declaration, their ordinary allocation
-# calls have conservative effects and the callers retain and release `text`.
+# No count in `by_index`, `by_vector`, `by_push` or `by_into_list`: each
+# callee writes only the room of a list it made itself, which std's
+# `@allocator(.Fresh)` entries make fresh (#3119), so the string `text`
+# refers to cannot change during the call and the caller lends it as it is.
 # `into_a_parameter` writes the room of a list its caller lends, so
 # `through_a_parameter` keeps its retain and release.
 use std.rt.{bytes_len, bytes_at}

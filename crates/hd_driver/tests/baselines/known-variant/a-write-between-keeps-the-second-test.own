@@ -361,4 +361,4 @@ pub fn copied(xs: List[Shape]) -> i64:
 >   %76 = Block 1:i64 : i64
 >   exit sub 0 drops [$0]
 >   storage sub 0: $0 slot, $1 slot
->   summary kept [$0] writes
+>   summary kept [$0]

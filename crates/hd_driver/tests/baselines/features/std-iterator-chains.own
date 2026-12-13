@@ -50,7 +50,7 @@ fn lens(xs: List[string]) -> List[usize]:
 >   %33 = Block %32 : List[usize]
 >   exit sub 0 drops [$0]
 >   exit sub 1 drops [$1]
->   summary kept [$0] writes
+>   summary kept [$0]
 
 fn loud(xs: List[string]) -> List[string]:
     xs.into_iter()
@@ -121,5 +121,5 @@ fn loud(xs: List[string]) -> List[string]:
 >   exit sub 0 drops [$0]
 >   exit sub 1 drops [$1]
 >   exit sub 2 drops [$2]
->   summary kept [$0] writes
+>   summary kept [$0]
         .collect()

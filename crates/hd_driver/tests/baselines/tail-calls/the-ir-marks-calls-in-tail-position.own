@@ -249,7 +249,7 @@ fn lend(n: i64) -> i64:
 >   %25 = LoanEnd [%23] : ()
 >   %26 = Drop [$2] : ()
 >   storage sub 0: $1 slot, $2 slot
->   summary kept [] writes
+>   summary kept []
 
 fn deferred(n: i64) -> i64:
     let mut k = 0

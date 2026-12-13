@@ -101,7 +101,7 @@ fn bumped(mut t: Tagged, s: string) -> Tagged:
 >   %74 = FlagClear [$0 .tags] #13 : ()
 >   exit sub 0 drops [$0 $1]
 >   storage sub 0: $11 slot
->   summary kept [$0 $1] writes
+>   summary kept [$0 $1]
 
 fn bump_only(mut t: Tagged, s: string) -> usize:
 > app/main/bump_only
@@ -212,7 +212,7 @@ fn bump_only(mut t: Tagged, s: string) -> usize:
 >   %92 = FlagClear [$0 .tags] #14 : ()
 >   exit sub 0 drops [$0 $1]
 >   storage sub 0: $12 slot
->   summary kept [$0 $1] writes
+>   summary kept [$0 $1]
 
 fn last_use(t: Tagged, s: string) -> Tagged:
 > app/main/last_use

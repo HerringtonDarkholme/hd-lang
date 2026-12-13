@@ -31,7 +31,7 @@
 # listed block back to its page, so a page whose blocks are all free
 # returns to the pool.
 use std.rt.cycle.{keep, suspect}
-use std.rt.hint.inline
+use std.rt.hint.{allocator, inline}
 use std.rt.memory.{copy, fill, grow, load_u16, load_u32, load_u64, store_u16, store_u32, store_u64}
 
 PAGE := 65536
@@ -69,6 +69,7 @@ let miss_end: usize = 0
 let heap: usize = 0
 
 ## Allocates a block of at least `size` bytes and gives its address, which is a multiple of 16; its bytes are not zeroed.
+@allocator(.Fresh)
 pub fn alloc(size: usize) -> usize:
     if table == 0 && !(threaded() && adopted()):
         start()
@@ -175,6 +176,7 @@ pub fn free(address: usize) -> void:
         free_block(address)
 
 ## Frees the block at `address`, which `alloc` gave and which is not yet freed, as `free` does, for a block the cycle collector never sees.
+@allocator(.Free)
 pub fn free_block(address: usize) -> void:
     let page_number = if threaded(): local_page(address) else: address / PAGE
     let entry = usize(load_u32(table + LISTS + 4 * page_number))

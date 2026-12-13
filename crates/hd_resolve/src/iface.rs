@@ -657,6 +657,9 @@ pub struct CallAttrs {
     /// `INLINE_ALWAYS`, `INLINE_NEVER` and `COLD`, or 0
     /// (`annot.inline.recognized`).
     pub inline: u8,
+    /// The std-internal `@allocator` line: `ALLOC_FRESH`, `ALLOC_FREE`,
+    /// or 0 (#3119).
+    pub alloc: u8,
     /// One checked body for each build profile (`annot.cfg.pair`).
     pub configured: bool,
     /// A step function (`annot.step.function`): a valid one, a `!`
@@ -936,6 +939,13 @@ pub const INLINE_NEVER: u8 = 3;
 /// `CallAttrs::inline` of `@cold`.
 pub const COLD: u8 = 4;
 
+/// `CallAttrs::alloc` of `@allocator(.Fresh)`: the call returns memory no
+/// value reached before it, and writes nothing else its caller sees.
+pub const ALLOC_FRESH: u8 = 1;
+/// `CallAttrs::alloc` of `@allocator(.Free)`: the call writes only through
+/// the address its first argument gives.
+pub const ALLOC_FREE: u8 = 2;
+
 impl Item {
     #[must_use]
     pub fn new(def: DefId, name: Symbol, public: bool, data: ItemData) -> Self {
@@ -981,6 +991,11 @@ impl Item {
     #[must_use]
     pub fn inline(&self) -> u8 {
         self.call().map_or(0, |c| c.inline)
+    }
+    /// A callable's `@allocator` kind, or 0.
+    #[must_use]
+    pub fn alloc(&self) -> u8 {
+        self.call().map_or(0, |c| c.alloc)
     }
     /// Whether this callable has one checked body for each build profile.
     #[must_use]
@@ -2559,13 +2574,14 @@ const FILLS_DEFAULTS: u8 = 0x80;
 /// In an impl record's kind byte: the impl carries `@literal_default`.
 const LITERAL_DEFAULT: u8 = 0x40;
 
-/// A callable's attributes: the intrinsic key, the inline choice, and one
-/// flags byte whose bit 0 is `configured` and bit 1 `step`; the caller's
+/// A callable's attributes: the intrinsic key, the inline choice, the
+/// allocator kind, and one flags byte whose bit 0 is `configured` and bit 1 `step`; the caller's
 /// own flags take bits 2 and up.
 fn put_call(w: &mut Writer, t: &mut TableWriter<'_>, c: CallAttrs, flags: u8) {
     w.u32(c.intrinsic.map_or(u32::MAX, |s| t.sym(s)));
     w.u8(c.builtin.map_or(u8::MAX, |op| op as u8));
     w.u8(c.inline);
+    w.u8(c.alloc);
     w.u8(flags | u8::from(c.configured) | u8::from(c.step) << 1);
 }
 
@@ -2580,11 +2596,13 @@ fn get_call(r: &mut Reader<'_>, t: &Tables) -> Option<(CallAttrs, u8)> {
         Some(BuiltinOp::from_byte(b)?)
     };
     let inline = r.u8();
+    let alloc = r.u8();
     let flags = r.u8();
     let call = CallAttrs {
         intrinsic,
         builtin,
         inline,
+        alloc,
         configured: flags & 1 != 0,
         step: flags & 2 != 0,
     };
@@ -4151,8 +4169,9 @@ pub fn trait_implies_copy<'a>(
 #[cfg(test)]
 mod tests {
     use super::{
-        CallAttrs, Export, FnAttrs, FnSig, Generic, HeadKind, INLINE_NEVER, Item, ItemData,
-        LITERAL_SUFFIX, MustUse, Names, TypeAttrs, decode_items, decode_lazy, encode_items,
+        ALLOC_FREE, CallAttrs, Export, FnAttrs, FnSig, Generic, HeadKind, INLINE_NEVER, Item,
+        ItemData, LITERAL_SUFFIX, MustUse, Names, TypeAttrs, decode_items, decode_lazy,
+        encode_items,
     };
     use hd_intern::{PathTable, ShardedInterner};
     use hd_types::{InternPool, ParamRef, Ty, TyData};
@@ -4445,6 +4464,7 @@ mod tests {
                 intrinsic: Some(syms.intern("first")),
                 builtin: Some(super::BuiltinOp::Abs),
                 inline: INLINE_NEVER,
+                alloc: ALLOC_FREE,
                 configured: true,
                 step: true,
             },
@@ -4486,6 +4506,7 @@ mod tests {
             panic!("not a function");
         };
         assert_eq!(back_attrs.call.inline, INLINE_NEVER);
+        assert_eq!(back_attrs.call.alloc, ALLOC_FREE);
         assert!(back_attrs.call.configured && back[0].configured());
         assert!(back_attrs.call.step);
         assert_eq!(back_attrs.literal_fn, LITERAL_SUFFIX);

@@ -8,6 +8,7 @@ use std.core.Copy
 use std.rt.Drop
 use std.rt.alloc.{alloc, free_block}
 use std.rt.cycle.hold_room
+use std.rt.hint.allocator
 
 # The address is used only while the original place remains alive. Std uses
 # it for static member IDs and borrowed, stack-resident scalar scratch.
@@ -388,6 +389,7 @@ impl[T] Drop for Run[T]:
 # Its values follow. A checked build allocates and frees rooms on its
 # ledger of objects, so its audit finds a leaked one.
 ## A new room for `capacity` values of `size` bytes, or 0 for none, whose owner frees it with `free_room`.
+@allocator(.Fresh)
 pub fn room(capacity: usize, size: usize) -> usize:
     bytes := u64(capacity) * u64(size)
     if bytes == 0:

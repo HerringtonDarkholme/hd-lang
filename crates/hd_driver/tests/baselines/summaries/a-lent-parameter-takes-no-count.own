@@ -375,7 +375,7 @@ fn pinned() -> i64:
 >   %92 = Drop [%84] : ()
 >   %93 = Drop [$1] : ()
 >   storage sub 0: $0 slot, $1 slot
->   summary kept [] writes
+>   summary kept []
 
 pub fn main() -> void $ Console:
     f := Field { name: "abc${1}", n: 2 }

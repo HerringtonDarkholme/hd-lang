@@ -2,8 +2,10 @@
 # @build: v8 release
 # A shared borrowed parameter is apart from other borrowed formals,
 # not from raw/global/captured writes or callbacks and finalizers.
-# `grow`, `share` and releases are unknown barriers here; later field
-# reads reload, and looped reads stay behind the calls.
+# `grow` writes only a list it makes itself, whose room std's
+# `@allocator(.Fresh)` entries make fresh (#3119), so its callers reuse
+# their `h.a` load across it, in the loop too. `share` and releases are
+# unknown barriers; later field reads reload.
 # A nested counted reference `&*mut Bag` is no promise about its Bag:
 # pushes may run allocation or release side effects.
 # Its pointer loads stay with the accesses after those effects.

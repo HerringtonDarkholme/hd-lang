@@ -109,7 +109,7 @@ struct Tape:
 >   %14 = Intrinsic Empty [] : ()
 >   %15 = Block %13 : List[i32]
 >   storage sub 0: $0 slot
->   summary kept [] writes
+>   summary kept []
 
 struct Machine:
     steps: i32 = 0

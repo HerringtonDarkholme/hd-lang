@@ -52,7 +52,7 @@ fn make(width: u32) -> Photo?:
 >   %7 = NewStruct [%0 %6] : Photo
 >   %8 = NewVariant #1 [%7] : Photo?
 >   %9 = Block %8 : Photo?
->   summary kept [] writes
+>   summary kept []
 
 fn other_bind(small: Photo?, n: i32) -> u32:
     match (small, n):
@@ -242,4 +242,4 @@ fn made(w: u32) -> u32:
 >   %50 = Read move [$1] : Photo?
 >   %51 = Intrinsic Empty [] : ()
 >   %52 = Store [$4] %50 : ()
->   summary kept [] writes
+>   summary kept []

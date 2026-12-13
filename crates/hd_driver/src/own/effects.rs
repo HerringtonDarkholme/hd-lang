@@ -342,17 +342,27 @@ impl Env<'_> {
                 return None;
             }
         }
-        let supplied = self.supplied_walk_family(node);
-        let (body, key) = if let Some(family) = &supplied {
+        let supplied = self.supplied_walk_family(node).map(|family| (family, 0));
+        let checked = supplied
+            .is_none()
+            .then(|| self.run.lazy_body(self.p, node.0))
+            .flatten();
+        // A generated factory of a supplied family has no checked body:
+        // its equation comes from the family's body for it, at the
+        // family's target type, like the walk's (#3119).
+        let supplied = supplied.or_else(|| {
+            checked
+                .is_none()
+                .then(|| self.generated_handle(node))
+                .flatten()
+        });
+        let (body, key) = if let Some((family, at)) = &supplied {
             (
-                &family.bodies[0],
+                &family.bodies[*at],
                 (node.0, *self.run.pool.list_items(node.1).first()?),
             )
         } else {
-            let (body, _) = self
-                .run
-                .lazy_body(self.p, node.0)
-                .and_then(|b| self.run.decode(b))?;
+            let (body, _) = checked.and_then(|b| self.run.decode(b))?;
             (body, (node.0, Ty::POISON))
         };
         let index = lock(&all.effect_indices)
@@ -373,7 +383,8 @@ impl Env<'_> {
                 .filter(|node| {
                     self.intrinsic(node.0).is_none()
                         && (self.run.lazy_body(self.p, node.0).is_some()
-                            || self.supplied_walk_family(*node).is_some())
+                            || self.supplied_walk_family(*node).is_some()
+                            || self.generated_handle(*node).is_some())
                         && !self
                             .run
                             .pool

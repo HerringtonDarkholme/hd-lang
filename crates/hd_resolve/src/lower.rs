@@ -5839,6 +5839,7 @@ impl Lower<'_, '_, '_> {
                                 .then_some(crate::iface::BuiltinOp::RuntimeType)
                         }),
                         inline: self.inline_hint(f),
+                        alloc: self.alloc_kind(f),
                         configured: false,
                         step: self.step_function(f),
                     };
@@ -5970,6 +5971,7 @@ impl Lower<'_, '_, '_> {
             known.str_prefix,
             known.inline,
             known.cold,
+            known.allocator,
             known.annotate,
         ];
         self.decorator_def(d)
@@ -7229,6 +7231,7 @@ impl Lower<'_, '_, '_> {
                         intrinsic,
                         builtin,
                         inline: self.inline_hint(n),
+                        alloc: self.alloc_kind(n),
                         configured: false,
                         step: self.step_function(n),
                     },

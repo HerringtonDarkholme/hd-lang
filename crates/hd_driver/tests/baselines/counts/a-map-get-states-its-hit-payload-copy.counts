@@ -12,8 +12,6 @@ fn text(values: Map[string, string], key: string) -> string?:
 
 fn lists(values: Map[string, List[string]], key: string) -> List[string]?:
     match values.get_ref(&key):
-> app/main/lists
->   release string (last use)
         .Some(found) => .Some(found.clone())
         .None => .None
 

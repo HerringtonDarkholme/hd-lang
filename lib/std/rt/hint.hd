@@ -27,3 +27,18 @@ pub struct Cold: pass
 ## See [annot.inline.cold](../../../spec/lang/14-annotations.md#r-annot.inline.cold).
 pub fn cold() -> Cold:
     Cold {}
+
+# The allocator decorator: std-internal, as rustc's `#[rustc_allocator]`
+# and LLVM's `allockind` are (#3119). Only the runtime's allocator entries
+# carry it, and only std imports this module (module.rt.std-only), so no
+# spec rule names it. The compiler reads it by its qualified name.
+## What an allocator entry does to memory: `.Fresh` returns memory no
+## value reached before the call, `.Free` writes only through the address
+## its first argument gives. Neither writes anything else a caller sees.
+pub enum AllocKind:
+    Fresh
+    Free
+
+## The `@allocator` decorator.
+pub fn allocator(kind: AllocKind) -> AllocKind:
+    kind

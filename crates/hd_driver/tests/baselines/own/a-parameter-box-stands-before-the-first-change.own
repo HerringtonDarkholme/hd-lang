@@ -93,4 +93,4 @@ app/main/escaping
   exit sub 1 drops [$0]
   storage sub 0: $0 cell
   storage sub 1: $0 cell
-  summary kept [$0] writes
+  summary kept [$0]

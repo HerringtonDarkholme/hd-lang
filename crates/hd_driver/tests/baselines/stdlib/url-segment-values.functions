@@ -548,14 +548,12 @@ rt:str
 rt:release_ref#0
 rt:release_drain
 rt:release_ref#1
-rt:retain_fields
 rt:release_spilled#0
 rt:release_spilled#1
 rt:release_spilled#2
 rt:release_spilled#3
 rt:release_spilled#4
-rt:drop#0
-rt:drop#1
+rt:drop
 rt:dyn_slot
 rt:str_append
 rt:hd:Console/write_sync

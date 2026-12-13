@@ -128,6 +128,7 @@ pub(crate) fn fact_lines<'t>(cx: &BodyCx<'t>, node: NodeRef<'t>) -> Vec<NodeRef<
         known.str_prefix,
         known.inline,
         known.cold,
+        known.allocator,
         known.annotate,
     ];
     resolved_fact_lines(&cx.src, node, |d| {

@@ -98,7 +98,7 @@ struct Tape:
 >   %14 = Intrinsic Empty [] : ()
 >   %15 = Block %13 : List[i32]
 >   storage sub 0: $0 slot
->   summary kept [] writes
+>   summary kept []
 
 fn add(tape: &mut Tape, amount: i32) -> void:
     tape.cells[tape.position] += amount

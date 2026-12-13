@@ -91,7 +91,7 @@ fn store_pair(first: string, second: string, into: &mut List[string] = &mut []) 
 >   %18 = Release %19 Exit local $1 #2 : ()
 >   %19 = Block %8 : &mut List[string]
 >   storage sub 0: $4 cell
->   summary kept [] borrows [$0 $1] writes
+>   summary kept [] borrows [$0 $1]
     into.push(first)
 >   %2 = Read borrow [$2] : &mut List[string]
 >   %3 = Store [$13] %2 : ()

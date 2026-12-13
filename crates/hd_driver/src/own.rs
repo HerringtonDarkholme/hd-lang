@@ -351,13 +351,23 @@ const PURE_INTRINSICS: &[&str] = &[
 const OWNING_INTRINSICS: &[&str] = &["string_from_bytes", "thread_spawn"];
 
 impl Env<'_> {
-    /// The compiler-known raw-memory relation of an intrinsic. This names
-    /// intrinsic semantics, never an ordinary hd function: a body such as
-    /// `concat_all` earns its summary from the write walk over its code.
+    /// The compiler-known raw-memory relation of an intrinsic, or of a
+    /// runtime allocator entry that std declares with `@allocator`, as
+    /// rustc's `#[rustc_allocator]` and LLVM's `allockind` declare one
+    /// (#3119). `.Fresh` returns a fresh block; `.Free` writes only
+    /// through the block its first argument gives. Besides, each writes
+    /// only the allocator's and collector's own state, which no value
+    /// reaches. Any other hd function earns its summary from the write
+    /// walk over its code, as `concat_all` does.
     fn declared_call_memory(&self, callee: &Callee) -> CallMemory {
         let Callee::Item { def, .. } = callee else {
             return CallMemory::None;
         };
+        match self.p.items.get(*def).map_or(0, hd_resolve::Item::alloc) {
+            hd_resolve::iface::ALLOC_FRESH => return CallMemory::Allocate,
+            hd_resolve::iface::ALLOC_FREE => return CallMemory::Write(0),
+            _ => {}
+        }
         match self.intrinsic(*def).as_deref() {
             Some("mem_new_string") => CallMemory::Allocate,
             Some("mem_string_bytes" | "ptr_offset") => CallMemory::Derive(0),
@@ -1206,6 +1216,14 @@ impl OwnCx for Env<'_> {
         {
             reuse::note(all, reuse::Kind::Memory, node, self.run.stable_id(node), 0);
             if let Some(&effects) = lock(&all.memory).get(&node) {
+                return effects;
+            }
+            // A generated handle factory is no body the walk owns: its
+            // answer is its family body's, solved with the program's
+            // summaries at the family's target type (#3119).
+            if self.generated_handle(node).is_some()
+                && let Some((effects, _)) = self.resolved_effects(node)
+            {
                 return effects;
             }
         }
@@ -3865,6 +3883,23 @@ impl Env<'_> {
         let family = self.raw_supplied_family(def, target).ok()??;
         let at = *family.index.get(&def)?;
         Some((family, at))
+    }
+
+    /// The supplied family and member index of instance `node` when it is
+    /// one of a family's generated handle factories, which has no checked
+    /// body ([`Self::supplied_member`]). Cost: one name lookup, then one
+    /// memoized family probe.
+    pub(super) fn generated_handle(
+        &self,
+        node: Node,
+    ) -> Option<(std::sync::Arc<super::SuppliedFamily>, usize)> {
+        if !matches!(
+            hd_structure::generated_body(&self.run.names(), node.0),
+            Some(hd_structure::GeneratedBody::Handle(_))
+        ) {
+            return None;
+        }
+        self.supplied_member(node)
     }
 
     /// The instance a call runs, where the call names one: a direct
