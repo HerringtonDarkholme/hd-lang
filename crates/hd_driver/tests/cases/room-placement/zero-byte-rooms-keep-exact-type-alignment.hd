@@ -1,0 +1,36 @@
+# @dump: stdout
+# @build: std checked | std release checked
+# Zero-byte rooms are aligned dangling places, not live allocator blocks.
+use std.rt.{Buffer, align_of, room, run_of_room, size_of}
+use std.rt.checked.{allocated, live}
+use std.testing.assert
+
+struct Empty:
+    pass
+
+pub fn main() -> void $ Console:
+    before := live()
+    given := allocated()
+    let mut empty = Buffer::[Empty].new(16)
+    empty.grow(64)
+    assert(empty.at(0).address == align_of::[Empty]())
+    moved := empty.take()
+    assert(moved.capacity() == 64)
+    assert(moved.at(0).address == align_of::[Empty]())
+    assert(empty.capacity() == 0)
+    assert(empty.at(0).address == align_of::[Empty]())
+
+    let mut wide = Buffer::[u64].new(0)
+    assert(wide.at(0).address == align_of::[u64]())
+    taken := wide.take()
+    assert(taken.at(0).address == align_of::[u64]())
+    assert(wide.at(0).address == align_of::[u64]())
+    assert(room(0, size_of::[u64](), align_of::[u64]()) == align_of::[u64]())
+    assert(room(7, 0, align_of::[u64]()) == align_of::[u64]())
+
+    adopted := run_of_room::[u64](0, 0)
+    assert(adopted.rest().address == align_of::[u64]())
+    assert(adopted.remaining() == 0)
+    assert(allocated() == given)
+    assert(live() == before)
+    println("aligned zero-byte rooms allocate nothing")

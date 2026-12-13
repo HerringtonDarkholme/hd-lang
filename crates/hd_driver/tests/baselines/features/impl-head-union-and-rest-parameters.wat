@@ -3,7 +3,7 @@
   (import "fixture" "impl[T] List[T].len[u32]" (func $"impl[T] List[T].len[u32]" (param i32) (result i32)))
   (import "fixture" "rt:panic'1" (func $rt:panic'1))
   (import "fixture" "rt:panic'2" (func $rt:panic'2))
-  (import "fixture" "impl[T] FromListLiteral[T] for List[T].literal_with_capacity[u64]" (func $"impl[T] FromListLiteral[T] for List[T].literal_with_capacity[u64]" (param i32) (result i32 i32 i32)))
+  (import "fixture" "impl[T] FromListLiteral[T] for List[T].literal_with_capacity[string]" (func $"impl[T] FromListLiteral[T] for List[T].literal_with_capacity[string]" (param i32) (result i32 i32 i32)))
   (import "fixture" "impl[T] FromListLiteral[T] for List[T].literal_push[string]" (func $"impl[T] FromListLiteral[T] for List[T].literal_push[string]" (param i32 i32 i32)))
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "impl StringBuilder.unsigned_width" (func $"impl StringBuilder.unsigned_width" (param i64) (result i32)))
@@ -66,7 +66,7 @@
       local.set $union.0
     ;; 23 |     let rest: (i32, List[string]...) = (+1, "a", "b")
       i32.const 2
-      call $"impl[T] FromListLiteral[T] for List[T].literal_with_capacity[u64]"
+      call $"impl[T] FromListLiteral[T] for List[T].literal_with_capacity[string]"
       local.set $t1
       local.set $t2
       local.set $t3

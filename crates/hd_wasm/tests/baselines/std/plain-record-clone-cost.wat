@@ -2,7 +2,7 @@
 (module
   (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "Annotate.structure handle 0" (func $"Annotate.structure handle 0" (result i32)))
-  (import "fixture" "room" (func $room (param i32 i32) (result i32)))
+  (import "fixture" "room" (func $room (param i32 i32 i32) (result i32)))
   (import "fixture" "impl[T] FromListLiteral[T] for List[T].literal_push[*std.meta.VariantRecord[std.meta.Annotate]]" (func $"impl[T] FromListLiteral[T] for List[T].literal_push[*std.meta.VariantRecord[std.meta.Annotate]]" (param i32 i32)))
   (import "fixture" "impl['a, S] Source[S] for CloneSource[S, 'a].variant[(u32, u32, u32, u32, u32, u32, u32, u32)]" (func $"impl['a, S] Source[S] for CloneSource[S, 'a].variant[(u32, u32, u32, u32, u32, u32, u32, u32)]" (param i32 i32) (result i32)))
   (import "fixture" "release_value[List[*std.meta.VariantRecord[std.crypto.aes.Aes]]]" (func $"release_value[List[*std.meta.VariantRecord[std.crypto.aes.Aes]]]" (param i32)))
@@ -57,6 +57,7 @@
             call $"Annotate.structure handle 0"
             local.set $t1
             i32.const 1
+            i32.const 4
             i32.const 4
             call $room
             local.set $t2
@@ -362,6 +363,7 @@
             call $"Aes.structure handle 0"
             local.set $t1
             i32.const 1
+            i32.const 4
             i32.const 4
             call $room
             local.set $t2

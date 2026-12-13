@@ -2,7 +2,7 @@
 == @build: wasmtime release
 (module
   (import "fixture" "rt:panic" (func $rt:panic))
-  (import "fixture" "room" (func $room (param i32 i32) (result i32)))
+  (import "fixture" "room" (func $room (param i32 i32 i32) (result i32)))
   (import "fixture" "impl[T] FromListLiteral[T] for List[T].literal_push[string]" (func $"impl[T] FromListLiteral[T] for List[T].literal_push[string]" (param i32 i32 i32)))
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "release_value[Tape]" (func $"release_value[Tape]" (param i32)))
@@ -29,6 +29,7 @@
     global.set $stack
     i32.const 2
     i32.const 8
+    i32.const 4
     call $room
     local.set $i
     local.get $t0
@@ -278,7 +279,7 @@
 == @build: v8 release
 (module
   (import "fixture" "rt:panic" (func $rt:panic))
-  (import "fixture" "room" (func $room (param i32 i32) (result i32)))
+  (import "fixture" "room" (func $room (param i32 i32 i32) (result i32)))
   (import "fixture" "impl[T] FromListLiteral[T] for List[T].literal_push[string]" (func $"impl[T] FromListLiteral[T] for List[T].literal_push[string]" (param i32 i32 i32)))
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "release_value[Tape]" (func $"release_value[Tape]" (param i32)))
@@ -305,6 +306,7 @@
     global.set $stack
     i32.const 2
     i32.const 8
+    i32.const 4
     call $room
     local.set $i
     local.get $t0

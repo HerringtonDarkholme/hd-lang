@@ -2,7 +2,7 @@
 (module
   (import "fixture" "impl[T] List[T].reserve_for[u8]" (func $"impl[T] List[T].reserve_for[u8]" (param i32 i32)))
   (import "fixture" "rt:panic" (func $rt:panic))
-  (import "fixture" "room" (func $room (param i32 i32) (result i32)))
+  (import "fixture" "room" (func $room (param i32 i32 i32) (result i32)))
   (import "fixture" "std/rt.alloc/release_value[std.collections.list.ListIntoIter[usize]]'1" (func $"std/rt.alloc/release_value[std.collections.list.ListIntoIter[usize]]'1" (param i32)))
   (import "fixture" "release_value[std.rt.memory.Buffer[usize]]" (func $"release_value[std.rt.memory.Buffer[usize]]" (param i32)))
   (import "fixture" "impl[T] FromListLiteral[T] for List[T].literal_push[u8]" (func $"impl[T] FromListLiteral[T] for List[T].literal_push[u8]" (param i32 i32)))
@@ -75,6 +75,7 @@
     global.set $stack
     i32.const 0
     i32.const 1
+    i32.const 1
     call $room
     local.set $capacity
     local.get $t0
@@ -106,6 +107,7 @@
     i32.store $heap offset=36
     local.get $n
     local.tee $capacity
+    i32.const 1
     i32.const 1
     call $room
     local.set $t1
@@ -215,6 +217,7 @@
     i32.const 1
     i32.store $heap offset=76
     ;; 23 |     let mut seen: List[u8] = [0]
+    i32.const 1
     i32.const 1
     i32.const 1
     call $room
@@ -471,6 +474,7 @@
     global.set $stack
     i32.const 0
     i32.const 1
+    i32.const 1
     call $room
     local.set $capacity
     local.get $t0
@@ -502,6 +506,7 @@
     i32.store $heap offset=36
     local.get $n
     local.tee $capacity
+    i32.const 1
     i32.const 1
     call $room
     local.set $t1

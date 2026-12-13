@@ -7,7 +7,7 @@
   (import "fixture" "impl[T, E < Debug] Result[T, E].unwrap[List[u8], std.compress.CompressError]" (func $"impl[T, E < Debug] Result[T, E].unwrap[List[u8], std.compress.CompressError]" (param i32 i32 i32 i64 i32) (result i32 i32 i32)))
   (import "fixture" "rt:release_spilled" (func $rt:release_spilled (param i32 i32 i32)))
   (import "fixture" "println[usize]" (func $"println[usize]" (param i32 i32 i32)))
-  (import "fixture" "room" (func $room (param i32 i32) (result i32)))
+  (import "fixture" "room" (func $room (param i32 i32 i32) (result i32)))
   (import "fixture" "rt:memory_copy/0/0" (func $rt:memory_copy/0/0 (param i32 i32 i32)))
   (import "fixture" "rt:memory_fill/0/0" (func $rt:memory_fill/0/0 (param i32 i32 i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
@@ -230,6 +230,7 @@
     local.set $t2
     i32.const 0
     i32.const 4
+    i32.const 4
     call $room
     local.set $t3
     local.get $t0
@@ -255,6 +256,7 @@
     local.set $t4
     local.set $t5
     i32.const 0
+    i32.const 4
     i32.const 4
     call $room
     local.set $t6

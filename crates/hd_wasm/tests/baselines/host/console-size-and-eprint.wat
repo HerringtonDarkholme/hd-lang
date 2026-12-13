@@ -2,7 +2,7 @@
 == @build: v8 release
 (module
   (import "fixture" "rt:panic" (func $rt:panic))
-  (import "fixture" "room" (func $room (param i32 i32) (result i32)))
+  (import "fixture" "room" (func $room (param i32 i32 i32) (result i32)))
   (import "fixture" "impl Display for string.write" (func $"impl Display for string.write" (param i32 i32 i32)))
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "impl StringBuilder.build" (func $"impl StringBuilder.build" (param i32) (result i32 i32)))
@@ -44,6 +44,7 @@
     local.tee $t0
     global.set $stack
     i32.const 0
+    i32.const 1
     i32.const 1
     call $room
     local.set $t1
@@ -129,7 +130,7 @@
 == @build: wasmtime release
 (module
   (import "fixture" "rt:panic" (func $rt:panic))
-  (import "fixture" "room" (func $room (param i32 i32) (result i32)))
+  (import "fixture" "room" (func $room (param i32 i32 i32) (result i32)))
   (import "fixture" "impl Display for string.write" (func $"impl Display for string.write" (param i32 i32 i32)))
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "impl StringBuilder.build" (func $"impl StringBuilder.build" (param i32) (result i32 i32)))
@@ -171,6 +172,7 @@
     local.tee $t0
     global.set $stack
     i32.const 0
+    i32.const 1
     i32.const 1
     call $room
     local.set $t1
