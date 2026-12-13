@@ -23,13 +23,13 @@ fn sized[T]() -> string:
 
 # Bytes `seed`, `seed + 1`, ... read as one vector.
 fn counting(seed: u8) -> Bytes16:
-    at := room(1, 16, align_of::[Bytes16]())
+    at := room(1, 16)
     for i in 0..16:
         store_u8(at + i, seed + u8(i))
     Ptr::[Bytes16] { address: at }.read()
 
 fn shown(v: Bytes16) -> string:
-    at := room(1, 16, align_of::[Bytes16]())
+    at := room(1, 16)
     Ptr::[Bytes16] { address: at }.write(v)
     let text = ""
     for i in 0..16:
@@ -49,9 +49,7 @@ fn held!(v: Bytes16) -> Bytes16:
     if n == 1: v else: counting(0)
 
 pub fn main!() -> void $ Console:
-    println(
-        "sizes ${sized::[Simd[u8, 1]]()} ${sized::[Simd[u8, 4]]()} ${sized::[Bytes16]()} ${sized::[Simd[u64, 64]]()} ${sized::[Mask[u8, 32]]()} ${sized::[Mixed]()}",
-    )
+    println("sizes ${sized::[Simd[u8, 1]]()} ${sized::[Simd[u8, 4]]()} ${sized::[Bytes16]()} ${sized::[Simd[u64, 64]]()} ${sized::[Mask[u8, 32]]()} ${sized::[Mixed]()}")
     v := counting(1)
     w := counting(100)
     items := [v, w, v]

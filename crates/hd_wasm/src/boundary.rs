@@ -99,8 +99,6 @@ pub struct LSeq {
     pub held: LHeld,
     /// The element's layout in the span: `size_of[T]()` bytes each.
     pub size: u32,
-    /// Its existing memory alignment, including when no bytes are allocated.
-    pub align: u32,
     pub leaves: Vec<Leaf>,
     /// The element's boundary type; `None` for `u8`, whose bytes copy at
     /// once.
@@ -800,7 +798,6 @@ fn seq_of(
     Ok(LTy::Seq(Box::new(LSeq {
         held: held_of(input, s)?,
         size: mem.size,
-        align: mem.align,
         leaves: mem.leaves,
         ty,
         span: seq.span.as_ref().map(|[base, len]| [base.key, len.key]),
@@ -2472,7 +2469,6 @@ fn dec_seq(f: &mut Func, q: &LSeq, m: &Module) {
     check_room(f, 0, n);
     f.get(n);
     f.u32(q.size);
-    f.u32(q.align);
     f.call(Sym::Inst(room));
     f.set(room_at);
     match &q.ty {

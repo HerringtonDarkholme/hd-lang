@@ -131,8 +131,7 @@ fn race_frame[T](tasks: &mut List[Suspend[T]], base: Ptr[Suspend[T]], len: usize
 # and visits the waker tree's ready set, without a nested join! per child.
 # The fixed-arity join expression has a separate tuple lowering. It reads
 # the `len` tasks at `base` as `race_frame` does, and completes with the
-# raw address holding their results in order, or 0 for zero bytes.
-# `run_of_room[T]` adopts a zero-byte result as aligned dangling typed room.
+# address of a `room(len, size_of[T]())` holding their results in order.
 @intrinsic("task_all_frame")
 fn all_frame[T](tasks: &mut List[Suspend[T]], base: Ptr[Suspend[T]], len: usize) -> Suspend[usize]:
     panic("intrinsic")

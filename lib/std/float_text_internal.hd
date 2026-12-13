@@ -557,7 +557,7 @@ pub fn fixed_text(value: f64, places: usize) -> string:
         return display(negative, fraction != 0, 0, 999)
     # The value is f * 2^e; the scaled value f * 2^e * 10^places has at
     # most 53 + 971 + 333 bits, 43 limbs, and its 9-digit groups follow.
-    space := room(96, 4, 4)
+    space := room(96, 4)
     groups := space + 4 * 48
     significand := if biased == 0: fraction else: fraction | 4503599627370496
     e := (if biased == 0: 1 else: i64(biased)) - 1075
@@ -625,7 +625,7 @@ pub fn precision_text(value: f64, digits: usize) -> string:
         return display(bits >> 63 != 0, fraction != 0, 0, 999)
     significand := if biased == 0: fraction else: fraction | 4503599627370496
     # Two numbers of 48 limbs, then at most 102 digits in groups of 9.
-    space := room(128, 4, 4)
+    space := room(128, 4)
     scratch := space + 4 * 48
     end := space + 4 * 128
     let first = end - digits
@@ -916,7 +916,7 @@ fn exact_decimal(text: &string, guess: u64, exponent: i64) -> f64:
     # Three rooms of 256 limbs: the digits times any positive power of 5,
     # the halfway point times any other power of 5, and a shifted copy.
     # The largest is 5^1125 and 2^2095 or so beyond a 54-bit odd number.
-    space := room(768, 4, 4)
+    space := room(768, 4)
     halfway := space + 1024
     shifted := space + 2048
     # All significant digits up to 800, then a 1 for any nonzero rest: a

@@ -2,7 +2,7 @@
 (module
   (import "fixture" "impl f64 #3.to_precision" (func $"impl f64 #3.to_precision" (param f64 i32) (result i32 i32)))
   (import "fixture" "display" (func $display (param i32 i32 i64 i32) (result i32 i32)))
-  (import "fixture" "room" (func $room (param i32 i32 i32) (result i32)))
+  (import "fixture" "room" (func $room (param i32 i32) (result i32)))
   (import "fixture" "rt:memory_fill/0/0" (func $rt:memory_fill/0/0 (param i32 i32 i32)))
   (import "fixture" "big_set" (func $big_set (param i32 i64) (result i32)))
   (import "fixture" "big_shl" (func $big_shl (param i32 i32 i64 i32) (result i32)))
@@ -175,7 +175,6 @@
     end
     local.tee $t3
     i32.const 128
-    i32.const 4
     i32.const 4
     call $room
     local.tee $t4

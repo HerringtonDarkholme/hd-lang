@@ -100,7 +100,6 @@ std/num/Integer.max_value#0 [usize]
 std/console/println#0 [i32]
 std/rt.cycle/drop_root#0
 std/rt.cycle/mark#0
-std/collections.list/impl[T] List[T].with_capacity#0 [*std.meta.Inspectable]
 std/num/impl Num for usize.zero#0
 std/option/impl[T] T?.unwrap_or#0 [usize]
 std/rt.alloc/allocation_pages#0
@@ -108,10 +107,8 @@ std/rt.memory/impl[T] Buffer[T].grow#0 [u64]
 std/collections.list/growth_capacity#0
 std/rt.cycle/visit#0
 std/rt.alloc/set#0
-std/rt.memory/impl[T] Buffer[T].new#0 [u64]
 std/rt.cycle/collect#0
 std/rt.cycle/due#0
-std/iter/impl[T] FromListLiteral[T] for List[T].literal_with_capacity#0 [*std.meta.Inspectable]
 std/rt.memory/impl[T] Buffer[T].at#0 [u32]
 std/rt.alloc/take#0
 std/rt.cycle/color#0
@@ -312,7 +309,6 @@ std/console/println#0 [i32]
 std/rt.cycle/drop_root#0
 std/rt.checked/hold#0
 std/rt.cycle/mark#0
-std/collections.list/impl[T] List[T].with_capacity#0 [*std.meta.Inspectable]
 std/num/impl Num for usize.zero#0
 std/option/impl[T] T?.unwrap_or#0 [usize]
 std/rt.alloc/allocation_pages#0
@@ -320,12 +316,9 @@ std/rt.memory/impl[T] Buffer[T].grow#0 [u64]
 std/collections.list/growth_capacity#0
 std/rt.cycle/visit#0
 std/rt.alloc/set#0
-std/rt.memory/impl[T] Buffer[T].new#0 [u64]
 std/rt.cycle/collect#0
 std/rt.cycle/due#0
 std/rt.bytes/write_unsigned_sized#0
-std/rt.memory/impl[T] Drop for Buffer[T].drop#0 [u32]
-std/iter/impl[T] FromListLiteral[T] for List[T].literal_with_capacity#0 [*std.meta.Inspectable]
 std/rt.memory/impl[T] Buffer[T].at#0 [u32]
 std/rt.alloc/take#0
 std/rt.cycle/color#0
@@ -333,7 +326,6 @@ std/rt.alloc/set_head#0
 std/rt.alloc/release_value#0 [std.rt.memory.Buffer[*std.meta.Inspectable]]
 std/rt.alloc/release_value#0 [List[u32]]
 std/rt.alloc/release_value#0 [std.rt.memory.Buffer[u32]]
-std/rt.alloc/release_value#0 [std.rt.memory.Buffer[u64]]
 std/rt.alloc/release_value#0 [List[u64]]
 std/rt.alloc/release_value#0 [List[*std.meta.Inspectable]]
 std/rt.alloc/release_value#0 [List[*std.meta.Inspectable]]
@@ -472,7 +464,6 @@ std/iter/impl[T] FromListLiteral[T] for List[T].literal_push#0 [u64]
 std/rt.cycle/collection_due#0
 std/console/println#0 [i32]
 std/rt.cycle/mark#0
-std/collections.list/impl[T] List[T].with_capacity#0 [*std.meta.Inspectable]
 std/rt.memory/impl[T] Buffer[T].grow#0 [u64]
 std/collections.list/growth_capacity#0
 std/rt.cycle/visit#0
@@ -636,7 +627,6 @@ std/rt.checked/skipped_tests#0
 std/console/println#0 [i32]
 std/rt.checked/hold#0
 std/rt.cycle/mark#0
-std/collections.list/impl[T] List[T].with_capacity#0 [*std.meta.Inspectable]
 std/rt.memory/impl[T] Buffer[T].grow#0 [u64]
 std/collections.list/growth_capacity#0
 std/rt.cycle/visit#0

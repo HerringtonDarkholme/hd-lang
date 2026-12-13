@@ -6,7 +6,7 @@
   (import "fixture" "impl[T] List[T].reserve_for[usize]" (func $"impl[T] List[T].reserve_for[usize]" (param i32 i32)))
   (import "fixture" "impl[T < Clone] Clone for List[T].clone[usize]" (func $"impl[T < Clone] Clone for List[T].clone[usize]" (param i32) (result i32 i32 i32)))
   (import "fixture" "rt:release_spilled" (func $rt:release_spilled (param i32 i32 i32)))
-  (import "fixture" "room" (func $room (param i32 i32 i32) (result i32)))
+  (import "fixture" "room" (func $room (param i32 i32) (result i32)))
   (import "fixture" "release_value[List[usize]]" (func $"release_value[List[usize]]" (param i32)))
   (import "fixture" "impl[T] List[T].insert[usize]" (func $"impl[T] List[T].insert[usize]" (param i32 i32 i32)))
   (import "fixture" "impl[T] List[T].with_capacity[i64]" (func $"impl[T] List[T].with_capacity[i64]" (param i32) (result i32 i32 i32)))
@@ -655,7 +655,6 @@
     local.tee $t0
     global.set $stack
     i32.const 0
-    i32.const 4
     i32.const 4
     call $room
     local.set $i

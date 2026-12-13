@@ -3,7 +3,7 @@
   (import "fixture" "println[string]" (func $"println[string]" (param i32 i32 i32 i32)))
   (import "fixture" "rt:release_ref'1" (func $rt:release_ref'1 (param i32)))
   (import "fixture" "retain" (func $retain (param i32)))
-  (import "fixture" "room" (func $room (param i32 i32 i32) (result i32)))
+  (import "fixture" "room" (func $room (param i32 i32) (result i32)))
   (import "fixture" "rt:new/class-3" (func $rt:new/class-3 (param i32 i32) (result i32)))
   (import "fixture" "impl Display for string.write" (func $"impl Display for string.write" (param i32 i32)))
   (import "fixture" "impl StringBuilder.build" (func $"impl StringBuilder.build" (param i32) (result i32 i32)))
@@ -69,7 +69,6 @@
     i32.add
     i32.const 0
     i32.const 1
-    i32.const 1
     call $room
     local.set $offset.0'1
     i32.const 36
@@ -130,7 +129,6 @@
     i32.add
     i32.const 0
     i32.const 1
-    i32.const 1
     call $room
     local.set $t
     i32.const 36
@@ -185,7 +183,6 @@
     i32.const 16
     i32.add
     i32.const 0
-    i32.const 1
     i32.const 1
     call $room
     local.set $env
@@ -496,7 +493,6 @@
     i32.add
     i32.const 0
     i32.const 1
-    i32.const 1
     call $room
     local.set $t0
     i32.const 36
@@ -551,7 +547,6 @@
     i32.const 8
     i32.add
     i32.const 0
-    i32.const 1
     i32.const 1
     call $room
     local.set $env

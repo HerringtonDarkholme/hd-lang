@@ -6,7 +6,7 @@
   (import "fixture" "std/rt.alloc/release_value[List[usize]]'1" (func $"std/rt.alloc/release_value[List[usize]]'1" (param i32)))
   (import "fixture" "impl[T] FromListLiteral[T] for List[T].literal_push[usize]" (func $"impl[T] FromListLiteral[T] for List[T].literal_push[usize]" (param i32 i32)))
   (import "fixture" "rt:release_spilled" (func $rt:release_spilled (param i32 i32 i32)))
-  (import "fixture" "room" (func $room (param i32 i32 i32) (result i32)))
+  (import "fixture" "room" (func $room (param i32 i32) (result i32)))
   (import "fixture" "std/rt.alloc/release_value[List[usize]]'2" (func $"std/rt.alloc/release_value[List[usize]]'2" (param i32)))
   (import "fixture" "release_value[std.rt.memory.Buffer[usize]]" (func $"release_value[std.rt.memory.Buffer[usize]]" (param i32)))
   (import "fixture" "impl[T] List[T].pop[usize]" (func $"impl[T] List[T].pop[usize]" (param i32) (result i32 i32)))
@@ -647,7 +647,6 @@
     global.set $stack
     i32.const 0
     i32.const 4
-    i32.const 4
     call $room
     local.set $capacity
     local.get $t0
@@ -679,7 +678,6 @@
     i32.store $heap offset=36
     local.get $n
     local.tee $capacity
-    i32.const 4
     i32.const 4
     call $room
     local.set $xs.buffer.ptr

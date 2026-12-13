@@ -51,7 +51,6 @@ std/iter/impl[T] FromListLiteral[T] for List[T].literal_push#0 [u64]
 std/rt.cycle/collection_due#0
 std/rt.cycle/mark#0
 std/rt.bytes/signed_magnitude#0
-std/collections.list/impl[T] List[T].with_capacity#0 [*std.meta.Inspectable]
 std/rt.memory/impl[T] Buffer[T].grow#0 [u64]
 std/collections.list/growth_capacity#0
 std/rt.cycle/visit#0

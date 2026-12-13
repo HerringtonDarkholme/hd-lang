@@ -12,7 +12,7 @@
   (import "fixture" "rt:frame'1" (func $rt:frame'1 (result i32)))
   (import "fixture" "retain" (func $retain (param i32)))
   (import "fixture" "rt:new/class-1" (func $rt:new/class-1 (param i32 i32) (result i32)))
-  (import "fixture" "room" (func $room (param i32 i32 i32) (result i32)))
+  (import "fixture" "room" (func $room (param i32 i32) (result i32)))
   (import "fixture" "rt:new/class-3" (func $rt:new/class-3 (param i32 i32) (result i32)))
   (import "fixture" "Display.write[std.path.Path]" (func $"Display.write[std.path.Path]" (param i32 i32)))
   (import "fixture" "impl StringBuilder.build" (func $"impl StringBuilder.build" (param i32) (result i32 i32)))
@@ -741,7 +741,6 @@
                         local.get $t1
                         i32.load $heap offset=20
                         i32.const 0
-                        i32.const 1
                         i32.const 1
                         call $room
                         local.set $provider0

@@ -11,7 +11,7 @@
   (import "fixture" "rt:leb_get" (func $rt:leb_get (param i32) (result i64 i32)))
   (import "fixture" "rt:panic'2" (func $rt:panic'2))
   (import "fixture" "rt:panic'3" (func $rt:panic'3))
-  (import "fixture" "room" (func $room (param i32 i32 i32) (result i32)))
+  (import "fixture" "room" (func $room (param i32 i32) (result i32)))
   (import "fixture" "run_of_room[Token]" (func $"run_of_room[Token]" (param i32 i32) (result i32 i32 i32 i32)))
   (import "fixture" "impl[T] FromListLiteral[T] for List[T].literal_extend_run[Token]" (func $"impl[T] FromListLiteral[T] for List[T].literal_extend_run[Token]" (param i32 i32 i32 i32 i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
@@ -401,7 +401,6 @@
     end
     local.get $t2
     i32.const 16
-    i32.const 4
     call $room
     local.set $t3
     local.get $t3

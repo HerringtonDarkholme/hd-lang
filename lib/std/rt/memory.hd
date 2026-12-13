@@ -270,7 +270,7 @@ impl[T] Buffer[T]:
     ## See [module.rt.buffer.new](../../../spec/lang/10-modules.md#r-module.rt.buffer.new).
     pub fn new(capacity: usize) -> Buffer[T]:
         Buffer::[T] {
-            ptr: Ptr::[T] { address: room(capacity, size_of::[T](), align_of::[T]()) },
+            ptr: Ptr::[T] { address: room(capacity, size_of::[T]()) },
             capacity: capacity,
         }
 
@@ -283,7 +283,7 @@ impl[T] Buffer[T]:
     pub fn take(&mut self) -> Buffer[T]:
         ptr := self.ptr
         capacity := self.capacity
-        self.ptr = Ptr::[T] { address: align_of::[T]() }
+        self.ptr = Ptr::[T] { address: 0 }
         self.capacity = 0
         Buffer::[T] { ptr: ptr, capacity: capacity }
 
@@ -298,10 +298,10 @@ impl[T] Buffer[T]:
         if capacity <= self.capacity:
             return
         size := size_of::[T]()
-        next := room(capacity, size, align_of::[T]())
-        if self.capacity > 0 && size > 0:
+        next := room(capacity, size)
+        if self.capacity > 0:
             copy(next, self.ptr.address, self.capacity * size)
-            free_room(self.ptr.address)
+        free_room(self.ptr.address)
         self.ptr = Ptr::[T] { address: next }
         self.capacity = capacity
 
@@ -309,8 +309,8 @@ impl[T] Drop for Buffer[T]:
     # module.rt.drop.caller-read: the hook frees only its own room, which
     # the holder's references into it borrow, so none is live here.
     fn drop(&mut self) -> void:
-        if self.capacity > 0 && size_of::[T]() > 0:
-            free_room(self.ptr.address)
+        room := self.ptr.address
+        free_room(room)
 
 ## A collection whose values of `T` sit one after another in the heap: a host boundary reads them at `span_base()`, `span_len()` of them.
 ## See [module.rt.as-span.decl](../../../spec/lang/10-modules.md#r-module.rt.as-span.decl).
@@ -329,14 +329,11 @@ pub struct Run[T]:
 
 impl[T] !Copy for Run[T]
 
-## The run of the first `len` values of the room at `address`, which `room(len, size_of[T](), align_of[T]())` made and whose values the caller wrote: the run owns them and the room.
+## The run of the first `len` values of the room at `address`, which `room(len, size_of[T]())` made and whose values the caller wrote: the run owns them and the room.
 ## See [module.rt.run.of-room](../../../spec/lang/10-modules.md#r-module.rt.run.of-room).
 pub fn run_of_room[T](address: usize, len: usize) -> Run[T]:
-    # A task frame's raw zero means no allocation, not a reference. Once
-    # adopted as typed room, zero bytes use the same aligned dangling place.
-    base := if len == 0 || size_of::[T]() == 0: align_of::[T]() else: address
     Run::[T] {
-        buffer: Buffer::[T] { ptr: Ptr::[T] { address: base }, capacity: len },
+        buffer: Buffer::[T] { ptr: Ptr::[T] { address: address }, capacity: len },
         at: 0,
         end: len,
     }
@@ -382,8 +379,7 @@ impl[T] Drop for Run[T]:
             _ := self.buffer.at(index).read()
             index += 1
 
-# A new room for `capacity` values of `size` bytes. A zero-byte room is
-# its type alignment: non-null and aligned, with no allocation to free. Its
+# A new room for `capacity` values of `size` bytes, or 0 for none. Its
 # block starts with an 8-byte header that no reference counts (#1336
 # phase 10): a count word of 1 and a descriptor word of 0. It is reserved
 # for a bytes-to-string transfer (`string_from_bytes`), whose string takes
@@ -392,12 +388,12 @@ impl[T] Drop for Run[T]:
 # (`module.rt.buffer.not-copyable`).
 # Its values follow. A checked build allocates and frees rooms on its
 # ledger of objects, so its audit finds a leaked one.
-## A new room for `capacity` values of `size` bytes. A zero-byte room returns the supplied type alignment without allocating; its owner skips `free_room`.
+## A new room for `capacity` values of `size` bytes, or 0 for none, whose owner frees it with `free_room`.
 @allocator(.Fresh)
-pub fn room(capacity: usize, size: usize, alignment: usize) -> usize:
+pub fn room(capacity: usize, size: usize) -> usize:
     bytes := u64(capacity) * u64(size)
     if bytes == 0:
-        return alignment
+        return 0
     # The most bytes a room holds: its block's pages fit the 4 GiB heap.
     if bytes > 0xfffe0000:
         panic_with("heap-exhausted", "a buffer does not fit the heap")
@@ -406,7 +402,7 @@ pub fn room(capacity: usize, size: usize, alignment: usize) -> usize:
     store_u32(block + 4, 0)
     block + 8
 
-## Frees an allocated room at `address`, unless it is 0. A zero-byte room has no allocation, so its owner skips this call. While the collector traces its holder, the collector keeps it, or frees it once the holder's references are released (`std.rt.cycle.hold_room`).
+## Frees the room at `address`, unless it is 0. While the collector traces its holder, the collector keeps it, or frees it once the holder's references are released (`std.rt.cycle.hold_room`).
 pub fn free_room(address: usize) -> void:
     if address == 0:
         return

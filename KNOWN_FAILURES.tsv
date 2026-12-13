@@ -9,6 +9,8 @@ lang/functions/parameters/call-rest-inference.hd	#3116	node@optimized+checked	ru
 lang/functions/parameters/tuple-vararg-spread-tail.hd	#3116	node@optimized+checked	runtime-exit in optimized checked builds only
 lang/references/reading-through-a-reference/reference-copy-out.hd	#3110		not-writable: a write through a *mut element needs &mut of the list
 std/error/root-cause-and-find/error-root-cause.hd	#3116	node@optimized+checked	runtime-exit in optimized checked builds only
+std/validate/coverage/validate-collect-record-and-default-entry-point.hd	#3113	node@dev	runtime-exit: List.validated() returns Ok in dev
+std/validate/coverage/validate-collect-record-and-default-entry-point.hd	#3113	wasmtime@dev	runtime-exit: List.validated() returns Ok in dev
 std/remote/homes/a-home-keeps-the-random-and-clock-providers.hd	#3116	node@checked	runtime-exit in checked builds only
 std/remote/homes/a-lease-ends-ten-minutes-after-the-last-call.hd	#3116	node@checked	runtime-exit in checked builds only
 std/remote/homes/each-returned-object-draws-a-full-width-token.hd	#3116	node@checked	runtime-exit in checked builds only

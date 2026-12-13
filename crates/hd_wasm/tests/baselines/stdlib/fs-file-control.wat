@@ -8,7 +8,7 @@
   (import "fixture" "rt:new/class-1" (func $rt:new/class-1 (param i32 i32) (result i32)))
   (import "fixture" "impl MemoryOpenState #4.edit" (func $"impl MemoryOpenState #4.edit" (param i32 i32) (result i32 i32 i32)))
   (import "fixture" "rt:panic" (func $rt:panic))
-  (import "fixture" "room" (func $room (param i32 i32 i32) (result i32)))
+  (import "fixture" "room" (func $room (param i32 i32) (result i32)))
   (import "fixture" "impl Seek for Cursor.seek" (func $"impl Seek for Cursor.seek" (param i32 i32 i64) (result i32 i32 i32 i64 i32)))
   (import "fixture" "release_value[std.io.Cursor]" (func $"release_value[std.io.Cursor]" (param i32)))
   (import "fixture" "tracing" (global $tracing (mut i32)))
@@ -207,7 +207,6 @@
     block
       block
         i32.const 0
-        i32.const 1
         i32.const 1
         call $room
         local.set $t1

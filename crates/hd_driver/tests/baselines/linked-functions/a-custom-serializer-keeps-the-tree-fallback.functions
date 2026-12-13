@@ -26,7 +26,6 @@ std/rt.alloc/block_bytes#0
 std/encoding.json/push_quoted#0
 std/rt.alloc/release_known#0
 std/encoding.json/impl[P < TextPolicy] TextWriter[P].add_key#0 [std.encoding.json.ObservedText]
-std/collections.list/impl[T] List[T].with_capacity#0 [u64]
 std/rt.alloc/alloc_class#0
 std/rt.cycle/takes_part#0
 std/encoding.json/impl JsonWriter.commit_value#0
@@ -53,7 +52,6 @@ std/num/impl[N < Integer] N.checked_mul#0 [usize]
 std/float_text_internal/pow5#0
 std/rt.bytes/impl TextRoom.take_text#0
 app/main/impl Serialize for Odd.serialize#0 [std.encoding.json.JsonWriter]
-std/collections.list/impl[T] List[T].reserve_for#0 [string]
 std/rt.bytes/impl TextSink for TextRoom.append_signed#0
 std/encoding.json/render#0
 std/encoding.json/encode#0 [app.main.Odd]
@@ -129,7 +127,6 @@ std/encoding.json/impl[P < TextPolicy] TextWriter[P].give_up#0 [std.encoding.jso
 std/result/expect_failed#0
 std/rt.cycle/collect#0
 std/rt.cycle/due#0
-std/rt.memory/impl[T] Buffer[T].grow#0 [string]
 std/encoding.json/impl JsonObject.len#0
 std/rt.alloc/take#0
 std/rt.bytes/impl TextSink for TextRoom.append_text#0

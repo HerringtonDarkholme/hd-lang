@@ -11,7 +11,7 @@
   (import "fixture" "rt:panic'3" (func $rt:panic'3))
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "rt:panic'4" (func $rt:panic'4))
-  (import "fixture" "room" (func $room (param i32 i32 i32) (result i32)))
+  (import "fixture" "room" (func $room (param i32 i32) (result i32)))
   (import "fixture" "rt:release_spilled" (func $rt:release_spilled (param i32 i32 i32)))
   (import "fixture" "tracing" (global $tracing (mut i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
@@ -305,7 +305,6 @@
     ;; 16 |     let mut xs: List[string] = []
     i32.const 0
     i32.const 8
-    i32.const 4
     call $room
     local.set $xs.buffer.ptr
     ;; 19 |     add()

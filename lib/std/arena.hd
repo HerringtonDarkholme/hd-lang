@@ -101,7 +101,7 @@ impl Arena:
             bytes = LARGEST
         if bytes < ROOM + HEADER + size + align:
             bytes = ROOM + HEADER + size + align
-        chunk := room(bytes - ROOM, 1, align_of::[usize]())
+        chunk := room(bytes - ROOM, 1)
         Ptr::[usize] { address: chunk }.write(last)
         self.state.chunk = chunk
         self.state.end = chunk + bytes - ROOM

@@ -7,7 +7,7 @@
   (import "fixture" "impl[T] FromListLiteral[T] for List[T].literal_push[usize]" (func $"impl[T] FromListLiteral[T] for List[T].literal_push[usize]" (param i32 i32)))
   (import "fixture" "impl[T] List[T].with_capacity[i64]" (func $"impl[T] List[T].with_capacity[i64]" (param i32) (result i32 i32 i32)))
   (import "fixture" "impl[T] List[T].reserve[i64]" (func $"impl[T] List[T].reserve[i64]" (param i32 i32)))
-  (import "fixture" "impl[T] List[T].reserve_for[i64]" (func $"impl[T] List[T].reserve_for[i64]" (param i32 i32)))
+  (import "fixture" "impl[T] List[T].reserve_for[string]" (func $"impl[T] List[T].reserve_for[string]" (param i32 i32)))
   (import "fixture" "impl[T] FromListLiteral[T] for List[T].literal_push[i64]" (func $"impl[T] FromListLiteral[T] for List[T].literal_push[i64]" (param i32 i64)))
   (import "fixture" "debug[List[usize]]" (func $"debug[List[usize]]" (param i32 i32 i32) (result i32 i32)))
   (import "fixture" "debug[List[i32]]" (func $"debug[List[i32]]" (param i32 i32 i32) (result i32 i32)))
@@ -20,7 +20,7 @@
   (import "fixture" "debug[List[i64]]" (func $"debug[List[i64]]" (param i32 i32 i32) (result i32 i32)))
   (import "fixture" "impl[T] Iterator[T] for ListIntoIter[T].next[i64]" (func $"impl[T] Iterator[T] for ListIntoIter[T].next[i64]" (param i32) (result i32 i64)))
   (import "fixture" "std/rt.alloc/release_value[std.collections.list.ListIntoIter[i64]]'2" (func $"std/rt.alloc/release_value[std.collections.list.ListIntoIter[i64]]'2" (param i32)))
-  (import "fixture" "room" (func $room (param i32 i32 i32) (result i32)))
+  (import "fixture" "room" (func $room (param i32 i32) (result i32)))
   (import "fixture" "impl[T] List[T].reserve_for[usize]" (func $"impl[T] List[T].reserve_for[usize]" (param i32 i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
@@ -287,7 +287,7 @@
               local.get $at
               i32.const 1
               i32.add
-              call $"impl[T] List[T].reserve_for[i64]"
+              call $"impl[T] List[T].reserve_for[string]"
             end
             local.get $t0
             i32.load $heap offset=8
@@ -1144,7 +1144,6 @@
     local.tee $t0
     global.set $stack
     local.get $n
-    i32.const 4
     i32.const 4
     call $room
     local.set $value

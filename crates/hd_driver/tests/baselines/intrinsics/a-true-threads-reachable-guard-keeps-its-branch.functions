@@ -100,7 +100,6 @@ std/float_text_internal/init.init#0
 std/rt.alloc/extend#0
 std/rt.cycle/release#0
 std/rt.alloc/joined#0
-std/rt.memory/impl[T] Drop for Buffer[T].drop#0 [usize]
 std/rt.cycle/adopt_deferred#0
 std/rt.alloc/span_pages#0
 std/rt.alloc/foreign_block#0
@@ -125,7 +124,6 @@ std/rt.cycle/drop_root#0
 std/thread/impl[T < Send] Drop for Handle[T].drop#0 [u32]
 std/rt.cycle/mark#0
 std/rt.thread/run#adapter
-std/collections.list/impl[T] List[T].with_capacity#0 [*std.meta.Inspectable]
 std/num/impl Num for usize.zero#0
 std/option/impl[T] T?.unwrap_or#0 [usize]
 std/rt.alloc/allocation_pages#0
@@ -137,20 +135,17 @@ std/rt.cycle/visit#0
 std/rt.alloc/set#0
 std/rt.thread/abandon#0 [u32]
 std/rt.cycle/adopt#0
-std/rt.memory/impl[T] Buffer[T].new#0 [u64]
 std/rt.thread/release#0
 std/rt.cycle/collect#0
 std/rt.cycle/due#0
 std/rt.bytes/write_unsigned_sized#0
 std/rt.thread/take#0 [u32]
-std/iter/impl[T] FromListLiteral[T] for List[T].literal_with_capacity#0 [*std.meta.Inspectable]
 std/rt.alloc/take#0
 std/rt.cycle/color#0
 std/rt.alloc/set_head#0
 std/rt.thread/free#0
 std/rt_tests.stage_case/main#2
 std/rt.alloc/release_value#0 [std.rt.memory.Buffer[*std.meta.Inspectable]]
-std/rt.alloc/release_value#0 [std.rt.memory.Buffer[usize]]
 std/rt.alloc/release_value#0 [std.collections.list.ListIntoIter[usize]]
 std/rt.alloc/release_value#0 [std.collections.list.ListIntoIter[usize]]
 std/rt.alloc/release_value#0 [std.thread.Handle[u32]]
@@ -273,7 +268,6 @@ std/rt.cycle/collection_due#0
 std/thread/impl[T < Send] Drop for Handle[T].drop#0 [u32]
 std/rt.cycle/mark#0
 std/rt.thread/run#adapter
-std/collections.list/impl[T] List[T].with_capacity#0 [*std.meta.Inspectable]
 std/rt.memory/impl[T] Buffer[T].grow#0 [u64]
 std/rt.thread/run_here#0 [u32]
 std/collections.list/growth_capacity#0

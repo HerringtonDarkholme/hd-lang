@@ -29,11 +29,6 @@ anything says so with a `Breaking: none (<reason>)` trailer.
 
 ## Unreleased
 
-- Zero-byte collection rooms now use non-null, type-aligned dangling
-  addresses (#3113). Borrowed iteration and optional references preserve
-  zero-sized elements in every pipeline. The internal `std.rt.room`
-  function now takes the element alignment as its third argument.
-
 - Borrowed numeric index literals retain their numeric type class. A
   numeric key such as `values[&1]` on `Map[string, V]` is rejected instead
   of being inferred as a string; supply a string key. The same check

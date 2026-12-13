@@ -3,7 +3,7 @@
   (import "fixture" "app/log/record" (func $app/log/record (param i32 i32)))
   (import "fixture" "rt:panic'1" (func $rt:panic'1))
   (import "fixture" "app/log/recorded" (func $app/log/recorded (result i32 i32 i32)))
-  (import "fixture" "impl[T] FromListLiteral[T] for List[T].literal_with_capacity[string]" (func $"impl[T] FromListLiteral[T] for List[T].literal_with_capacity[string]" (param i32) (result i32 i32 i32)))
+  (import "fixture" "impl[T] FromListLiteral[T] for List[T].literal_with_capacity[u64]" (func $"impl[T] FromListLiteral[T] for List[T].literal_with_capacity[u64]" (param i32) (result i32 i32 i32)))
   (import "fixture" "impl[T] FromListLiteral[T] for List[T].literal_push[string]" (func $"impl[T] FromListLiteral[T] for List[T].literal_push[string]" (param i32 i32 i32)))
   (import "fixture" "assert_equal[List[string]]" (func $"assert_equal[List[string]]" (param i32 i32 i32 i32 i32 i32 i32 i32)))
   (import "fixture" "app/b/b" (func $app/b/b (result i32 i32)))
@@ -47,7 +47,7 @@
       local.set $t2
       local.set $t3
       i32.const 4
-      call $"impl[T] FromListLiteral[T] for List[T].literal_with_capacity[string]"
+      call $"impl[T] FromListLiteral[T] for List[T].literal_with_capacity[u64]"
       local.set $t4
       local.set $t5
       local.set $t6

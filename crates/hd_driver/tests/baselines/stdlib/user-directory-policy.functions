@@ -143,7 +143,6 @@ std/path_windows_internal/is_absolute#0
 std/option/impl[T] T?.map#0 [std.path.Path, std.path.Path, std.host.user_directory#closure1]
 std/text/bytes_match#0
 std/rt.memory/copy_bytes#0
-std/collections.list/impl[T] List[T].with_capacity#0 [*std.meta.Inspectable]
 std/num/impl Num for usize.zero#0
 std/rt.memory/impl[T] Buffer[T].at#0 [std.collections.map.MapSlot[string, string]]
 std/option/impl[T] T?.unwrap_or#0 [usize]
@@ -157,17 +156,13 @@ std/rt.cycle/visit#0
 std/text/impl string.is_empty#0
 std/result/expect_failed#0
 std/rt.alloc/set#0
-std/rt.memory/impl[T] Drop for Buffer[T].drop#0 [std.collections.map.MapSlot[string, string]]
 std/host/user_directory_root#0
-std/rt.memory/impl[T] Buffer[T].new#0 [u64]
 std/rt.cycle/collect#0
 std/rt.cycle/due#0
 std/collections.map/impl[K < Eq & Hash, V] Map[K, V].allocate_seeded#0 [string, string]
 std/collections.map/impl[K < Eq & Hash, V] Map[K, V] #3.get#0 [string, string]
 std/rt.bytes/write_unsigned_sized#0
 std/host/impl Sys for ScriptedSys.os#0
-std/rt.memory/impl[T] Drop for Buffer[T].drop#0 [u32]
-std/iter/impl[T] FromListLiteral[T] for List[T].literal_with_capacity#0 [*std.meta.Inspectable]
 std/text/impl string.starts_with#0
 std/rt.memory/impl[T] Buffer[T].at#0 [u32]
 std/host/impl Env for ScriptedEnv.get#0
@@ -175,10 +170,8 @@ std/rt.alloc/take#0
 std/rt.cycle/color#0
 std/rt.alloc/set_head#0
 std/rt.alloc/release_value#0 [std.rt.memory.Buffer[std.collections.map.MapSlot[string, string]]]
-std/rt.alloc/release_value#0 [std.rt.memory.Buffer[*std.meta.Inspectable]]
 std/rt.alloc/release_value#0 [List[u32]]
 std/rt.alloc/release_value#0 [std.collections.map.MapSlot[string, string]]
-std/rt.alloc/release_value#0 [std.rt.memory.Buffer[u32]]
 std/rt.alloc/release_value#0 [std.host.HostError]
 std/rt.alloc/release_value#0 [std.host.ScriptedSys]
 std/rt.alloc/release_value#0 [std.host.ScriptedSys]
@@ -315,7 +308,6 @@ std/rt.checked/skipped_tests#0
 std/rt.checked/hold#0
 std/rt.cycle/mark#0
 std/text/bytes_match#0
-std/collections.list/impl[T] List[T].with_capacity#0 [*std.meta.Inspectable]
 std/rt.memory/impl[T] Buffer[T].grow#0 [u64]
 std/path_windows_internal/component_end#0
 std/collections.list/growth_capacity#0
