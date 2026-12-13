@@ -3,7 +3,7 @@
 fn count(words: List[List[string]]) -> Map[List[string], i32]:
     let mut counts: Map[List[string], i32] = {}
     for key in words:
-        match counts.get(key):
+        match counts.get(&key).copied():
             .Some(n) => counts[key] = n + 1
             .None => counts[key] = 1
     counts
@@ -14,4 +14,4 @@ tests:
     it("equal lists find the same entry"):
         counts := count([["a", "b"], ["a"], ["a", "b"]])
         assert_equal(counts.len(), 2, reason="two distinct keys")
-        assert_equal(counts[["a", "b"]], 2, reason="an equal list finds the entry")
+        assert_equal(counts[&["a", "b"]], 2, reason="an equal list finds the entry")
