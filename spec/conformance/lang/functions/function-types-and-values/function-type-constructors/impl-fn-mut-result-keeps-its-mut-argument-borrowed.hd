@@ -1,0 +1,10 @@
+# test: a result of an `impl FnMut` parameter's call that borrows its elided `&mut` input keeps that input borrowed
+# Spec 07: fn.trait.call, with fn.type.lifetime.elide. An `impl FnMut(...)`
+# parameter is called as its bound's function type, as `F < FnMut(...)` is.
+use std.ops.FnMut
+
+fn through(mut f: impl FnMut(&mut List[usize]) -> &usize) -> usize:
+    let mut xs: List[usize] = [1, 2]
+    r := f(&mut xs)
+    ys := xs # diagnostic: conflicting-access
+    *r + ys.len()

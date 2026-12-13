@@ -2329,9 +2329,34 @@ impl Ck<'_, '_> {
         let TyData::Row(row) = pool.get(*row) else {
             return Ok(None);
         };
+        // The bound's map: the one its declaration writes, as a closure
+        // written for the parameter takes it, else elision's
+        // (`fn.type.lifetime.elide`). A result that borrows the elided
+        // `&mut` input keeps that input borrowed, as for a named function
+        // (`fn.type.lifetime.result.param`, #3094).
+        let declared = match pool.get(self_ty) {
+            TyData::Param(p) => self
+                .cx
+                .lookup
+                .item(p.owner)
+                .and_then(|item| item.generics.get(usize::from(p.index)).cloned())
+                .and_then(|generic| fn_bound_want(self, &generic, &|t| t))
+                .and_then(|want| match pool.get(want.ty) {
+                    TyData::Fn {
+                        params,
+                        result,
+                        deps,
+                        ..
+                    } if pool.list_items(params) == [*input] && result == *output => Some(deps),
+                    _ => None,
+                }),
+            _ => None,
+        };
+        let deps = declared.unwrap_or_else(|| pool.fn_deps_written(&[*input], *output, &[]));
         let ft = pool
             .fn_ty(pool.list(&[*input]), *output, row)
             .inputs(Inputs::Tuple)
+            .deps(deps)
             .intern();
         Ok(Some((ft, only_mut)))
     }
@@ -2404,6 +2429,7 @@ impl Ck<'_, '_> {
             if only_mut {
                 self.fn_mut_callee(f, n);
             }
+            self.fn_bounds.insert(ft, bound);
             ft = bound;
         }
         // A literal callee takes its class's default type

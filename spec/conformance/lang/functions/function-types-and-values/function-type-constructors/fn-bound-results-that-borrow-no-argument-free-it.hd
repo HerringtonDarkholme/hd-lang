@@ -1,0 +1,44 @@
+# test: an Fn bound's call whose result borrows no input leaves the input free to move after the call
+# Spec 07: fn.trait.call. A result with no reference, and a result type
+# parameter the caller fills with what it already held
+# (fn.type.lifetime.result.param), borrow nothing of `xs`; a shared
+# borrow still lets `xs` be read.
+# expect-stdout: 6
+# expect-stdout: 4
+# expect-stdout: 7
+use std.ops.{Fn, FnMut}
+
+fn first(xs: &List[usize]) -> &usize:
+    &xs[0]
+
+fn count(xs: &mut List[usize]) -> usize:
+    xs.push(9)
+    xs.len()
+
+fn shared[F < Fn(&List[usize]) -> &usize](f: F) -> usize:
+    let xs: List[usize] = [4, 5]
+    r := f(&xs)
+    n := xs.len()
+    *r + n
+
+fn owned_result[F < FnMut(&mut List[usize]) -> usize](mut f: F) -> usize:
+    let mut xs: List[usize] = [1]
+    n := f(&mut xs)
+    ys := xs
+    n + ys.len()
+
+fn outer_result[R, F < FnMut(&mut List[usize]) -> R](mut f: F) -> R:
+    let mut xs: List[usize] = [1]
+    value := f(&mut xs)
+    ys := xs
+    _ := ys
+    value
+
+fn pick(at: &usize) -> usize:
+    *outer_result(fn(xs: &mut List[usize]) -> &usize: at)
+
+pub fn main() -> void $ Console:
+    println(shared(first))
+    println(owned_result(count))
+    at := 7
+    println(pick(&at))

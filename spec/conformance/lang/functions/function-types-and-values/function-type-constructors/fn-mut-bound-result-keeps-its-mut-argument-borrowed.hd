@@ -1,0 +1,11 @@
+# test: a result of an FnMut bound's call that borrows its elided `&mut` input keeps that input borrowed
+# Spec 07: fn.trait.call calls `F` as its bound's function type, whose
+# result takes the one input lifetime (fn.type.lifetime.elide), as a
+# named function's does. Moving `xs` while `r` lives is a conflict.
+use std.ops.FnMut
+
+fn through[F < FnMut(&mut List[usize]) -> &usize](mut f: F) -> usize:
+    let mut xs: List[usize] = [1, 2]
+    r := f(&mut xs)
+    ys := xs # diagnostic: conflicting-access
+    *r + ys.len()

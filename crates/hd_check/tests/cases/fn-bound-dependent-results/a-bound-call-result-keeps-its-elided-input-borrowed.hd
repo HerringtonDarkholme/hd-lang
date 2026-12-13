@@ -1,0 +1,42 @@
+# @dump: diagnostics
+# @build: dev | checked | release
+# A call of a value typed by its `Fn` or `FnMut` bound maps its result as
+# the bound's function type does (#3094): a result that borrows the
+# elided input keeps it borrowed, for a type parameter, an `impl FnMut`
+# parameter, an opaque result and a plain function type alike. Each move
+# of `xs` while `r` lives is a conflict.
+use std.ops.{Fn, FnMut}
+
+fn first(xs: &mut List[usize]) -> &usize:
+    &xs[0]
+
+fn through[F < FnMut(&mut List[usize]) -> &usize](mut f: F) -> usize:
+    let mut xs: List[usize] = [1, 2]
+    r := f(&mut xs)
+    ys := xs
+    *r + ys.len()
+
+fn through_impl(mut f: impl FnMut(&mut List[usize]) -> &usize) -> usize:
+    let mut xs: List[usize] = [1, 2]
+    r := f(&mut xs)
+    ys := xs
+    *r + ys.len()
+
+fn through_fn_type(f: fn(&mut List[usize]) -> &usize) -> usize:
+    let mut xs: List[usize] = [1, 2]
+    r := f(&mut xs)
+    ys := xs
+    *r + ys.len()
+
+fn shared_first(xs: &List[usize]) -> &usize:
+    &xs[0]
+
+fn picker() -> impl Fn(&List[usize]) -> &usize:
+    shared_first
+
+fn opaque_moved() -> usize:
+    f := picker()
+    let xs: List[usize] = [4, 5]
+    r := f(&xs)
+    ys := xs
+    *r + ys.len()

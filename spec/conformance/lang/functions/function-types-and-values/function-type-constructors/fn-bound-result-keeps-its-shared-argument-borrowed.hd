@@ -1,0 +1,11 @@
+# test: a result of an Fn bound's call that borrows its elided `&` input keeps that input borrowed
+# Spec 07: fn.trait.call, with fn.type.lifetime.elide: reading `xs` while
+# `r` lives is fine, moving it is a conflict.
+use std.ops.Fn
+
+fn through[F < Fn(&List[usize]) -> &usize](f: F) -> usize:
+    let xs: List[usize] = [4, 5]
+    r := f(&xs)
+    n := xs.len()
+    ys := xs # diagnostic: conflicting-access
+    *r + n + ys.len()

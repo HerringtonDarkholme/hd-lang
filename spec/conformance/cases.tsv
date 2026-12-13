@@ -2276,6 +2276,10 @@ lang/functions/function-types-and-values/function-type-constructors/spelled-func
 lang/functions/function-types-and-values/function-type-constructors/function-type-non-tuple-inputs.hd	type	reject:generic-kind-mismatch	lang/07-functions.md#r-fn.type.ctor.inputs-tuple
 lang/functions/function-types-and-values/function-type-constructors/fn-trait-bounds.hd	type	accept	lang/07-functions.md#r-fn.trait.bound-sugar
 lang/functions/function-types-and-values/function-type-constructors/fn-trait-bound-calls.hd	runtime	accept	lang/07-functions.md#r-fn.trait.call
+lang/functions/function-types-and-values/function-type-constructors/fn-mut-bound-result-keeps-its-mut-argument-borrowed.hd	type	reject:conflicting-access	lang/07-functions.md#r-fn.trait.call
+lang/functions/function-types-and-values/function-type-constructors/impl-fn-mut-result-keeps-its-mut-argument-borrowed.hd	type	reject:conflicting-access	lang/07-functions.md#r-fn.trait.call
+lang/functions/function-types-and-values/function-type-constructors/fn-bound-result-keeps-its-shared-argument-borrowed.hd	type	reject:conflicting-access	lang/07-functions.md#r-fn.trait.call
+lang/functions/function-types-and-values/function-type-constructors/fn-bound-results-that-borrow-no-argument-free-it.hd	runtime	accept	lang/07-functions.md#r-fn.trait.call
 lang/functions/function-types-and-values/function-type-constructors/fn-trait-bound-inference.hd	runtime	accept	lang/07-functions.md#r-fn.trait.bound.infer-instantiation
 lang/references/reference-types/fn-trait-dyn.hd	type	reject:invalid-dyn-type	lang/13-values-and-references.md#r-ref.type.dyn.no-fn
 lang/traits/sealed-traits/fn-trait-user-impl.hd	type	reject:sealed-trait-implementation	lang/09-traits.md#r-trait.sealed.user-impl
