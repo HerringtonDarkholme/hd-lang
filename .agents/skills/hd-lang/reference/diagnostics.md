@@ -96,7 +96,7 @@ covers many causes, so match on the middle column.
 | `type-mismatch` | `bump(p)` where `bump` takes `&mut P` | `bump(&mut p)` |
 | `type-mismatch` | `if ok: "yes" else: 0` | both branches of one type |
 | `type-mismatch` | `join!(first!(), second!())` | `join!(first(), second())`: no `!` on the arguments |
-| `type-mismatch` | `max(best, score)` with `score` from `for (_, score) in map` | `max(best, *score)`: a map loop lends references |
+| `type-mismatch` | `max(best, score)` with `score` from `for (_, score) in &map` | `max(best, *score)`: a loop over `&map` lends references |
 | `type-mismatch` | `s[0]` | `s.slice(0, 1)`, or walk `s.chars()` |
 | `type-mismatch` | `xs.append(x)` for one element | `xs.push(x)` |
 | `type-mismatch` | `xs[0..2]`, `s[0..2]` | `xs.slice(0, 2)`, `s.slice(0, 2)` |
