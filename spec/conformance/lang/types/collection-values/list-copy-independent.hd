@@ -32,7 +32,7 @@ tests:
         copy["pear"] = 1
         stock["apple"] = 0
         assert_equal(stock.len(), 1, reason="the insert changes the copy only")
-        assert_equal(copy["apple"], 3, reason="the copy keeps the old value")
+        assert_equal(copy[&"apple"], 3, reason="the copy keeps the old value")
 
     it("a list in a list is copied with it"):
         let mut grid = [[+1], [2]]
