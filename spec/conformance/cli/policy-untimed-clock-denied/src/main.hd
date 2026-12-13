@@ -40,7 +40,7 @@ pub fn configurations() -> (TimeLimit, Retry, SelectiveRetry[string], ((), TimeL
     (
         timeout(1s),
         retry(Backoff {}),
-        retry(Backoff {}).when(fn(error: string): error == "busy"),
+        retry(Backoff {}).when(fn(error: &string): *error == "busy"),
         with_timeout(2s, ()),
     )
 

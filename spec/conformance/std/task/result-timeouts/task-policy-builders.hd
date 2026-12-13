@@ -74,7 +74,7 @@ tests:
 
     it("with_timeout wraps an inner configuration and a selected predicate stays typed"):
         policy := retry(Backoff { attempts: 2, initial: 0ms }) |> with_timeout(0ms, _)
-        selected := retry(Backoff { attempts: 2, initial: 0ms }).when(fn(error: Failure): false)
+        selected := retry(Backoff { attempts: 2, initial: 0ms }).when(fn(error: &Failure): false)
         clock := ManualClock::new(Timestamp::from_unix_milliseconds(0))
         $.with(Clock=clock):
             result := apply!(policy):

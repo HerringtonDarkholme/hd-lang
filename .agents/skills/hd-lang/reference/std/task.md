@@ -152,7 +152,7 @@ See [std-task.policy.retry.decl](spec/std/task.md#r-std-task.policy.retry.decl).
 ### `Retry.when`
 
 ```hd
-pub fn when[E, F < FnMut(E) -> bool](self, predicate: F) -> SelectiveRetry[E, F]
+pub fn when[E, F < FnMut(&E) -> bool](self, predicate: F) -> SelectiveRetry[E, F]
 ```
 
 Selects which errors allow another attempt.
@@ -162,7 +162,7 @@ See [std-task.policy.retry.when.fn-mut](spec/std/task.md#r-std-task.policy.retry
 ## `SelectiveRetry`
 
 ```hd
-pub struct SelectiveRetry[E, F < FnMut(E) -> bool = fn(E) -> bool]:
+pub struct SelectiveRetry[E, F < FnMut(&E) -> bool = fn(&E) -> bool]:
     # private fields omitted
 ```
 

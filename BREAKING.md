@@ -29,6 +29,8 @@ anything says so with a `Breaking: none (<reason>)` trailer.
 
 ## Unreleased
 
+- Retry predicates now take `&E` (`FnMut(&E) -> bool`) instead of an owned error. Annotate predicate parameters with `&` and read Copy error values with `*error` when needed. Retry policies accept non-Copy success/error payloads without cloning them. (#3081)
+
 - CLI conformance `expect.txt` `run:` lines now use POSIX shell word splitting. Use quotes or backslash escapes to keep spaces in one argument and preserve literal quote/backslash characters. (#3080)
 - `List.unique()` now accepts `Clone` elements instead of requiring `Copy`, borrows keys while deduplicating, and clones only the retained first occurrences. A Copy element with a written Clone implementation observes it in the result. (#3083)
 
