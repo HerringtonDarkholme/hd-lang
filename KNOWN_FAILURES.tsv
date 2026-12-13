@@ -111,3 +111,23 @@ lang/references/dependent-results/lifetime-stores/list-and-map-of-local-referenc
 lang/references/moves/a-list-literal-of-a-newtype-over-a-not-copy-type.hd	#3081		#3059 migration: no-diagnostic
 std/path/components-and-ancestors/iterators-and-values.hd	#3081		#3059 migration: type-mismatch (a Path argument is now &Path)
 lang/expressions/postfix-expressions/indexing/map-index-a-literal-key-is-no-string.hd	#3121		no-diagnostic: borrowed numeric literal accepted for a string Map key
+lang/functions/declarations/impl-trait-nested-no-lift-list.hd	#3084		no-diagnostic: nested impl-trait List is lifted
+lang/traits/trait-implementations/implementation-ownership/builtin-home-bool.hd	#3101		nonlocal-impl: builtin home diagnostic belongs to core
+lang/traits/trait-implementations/implementation-ownership/builtin-home-char.hd	#3101		nonlocal-impl: builtin home diagnostic belongs to core
+lang/traits/trait-implementations/implementation-ownership/builtin-home-f32.hd	#3101		nonlocal-impl: builtin home diagnostic belongs to core
+lang/traits/trait-implementations/implementation-ownership/builtin-home-f64.hd	#3101		nonlocal-impl: builtin home diagnostic belongs to core
+lang/traits/trait-implementations/implementation-ownership/builtin-home-i16.hd	#3101		nonlocal-impl: builtin home diagnostic belongs to core
+lang/traits/trait-implementations/implementation-ownership/builtin-home-i32.hd	#3101		nonlocal-impl: builtin home diagnostic belongs to core
+lang/traits/trait-implementations/implementation-ownership/builtin-home-i64.hd	#3101		nonlocal-impl: builtin home diagnostic belongs to core
+lang/traits/trait-implementations/implementation-ownership/builtin-home-i8.hd	#3101		nonlocal-impl: builtin home diagnostic belongs to core
+lang/traits/trait-implementations/implementation-ownership/builtin-home-list.hd	#3101		nonlocal-impl: builtin home diagnostic belongs to core
+lang/traits/trait-implementations/implementation-ownership/builtin-home-map.hd	#3101		nonlocal-impl: builtin home diagnostic belongs to core
+lang/traits/trait-implementations/implementation-ownership/builtin-home-option.hd	#3101		nonlocal-impl: builtin home diagnostic belongs to core
+lang/traits/trait-implementations/implementation-ownership/builtin-home-result.hd	#3101		nonlocal-impl: builtin home diagnostic belongs to core
+lang/traits/trait-implementations/implementation-ownership/builtin-home-string.hd	#3101		nonlocal-impl: builtin home diagnostic belongs to core
+lang/traits/trait-implementations/implementation-ownership/builtin-home-u16.hd	#3101		nonlocal-impl: builtin home diagnostic belongs to core
+lang/traits/trait-implementations/implementation-ownership/builtin-home-u32.hd	#3101		nonlocal-impl: builtin home diagnostic belongs to core
+lang/traits/trait-implementations/implementation-ownership/builtin-home-u64.hd	#3101		nonlocal-impl: builtin home diagnostic belongs to core
+lang/traits/trait-implementations/implementation-ownership/builtin-home-u8.hd	#3101		nonlocal-impl: builtin home diagnostic belongs to core
+lang/traits/trait-implementations/implementation-ownership/builtin-home-usize.hd	#3101		nonlocal-impl: builtin home diagnostic belongs to core
+lang/types/map-key-types/user-map-key-bound.hd	#3092		extra map key bound diagnostic after rejection
