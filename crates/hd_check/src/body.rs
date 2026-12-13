@@ -386,6 +386,26 @@ pub(crate) struct MatchGuard {
     pub end: u32,
 }
 
+/// What a REPL expression input shows (`cli.repl.value`): `value`, of
+/// type `ty`, and the type `shown` names. A place whose value does not
+/// copy shows through a reference to it: `ty` is then `&shown`.
+#[derive(Clone, Copy)]
+pub(crate) struct ReplValue {
+    pub value: Ref,
+    pub ty: Ty,
+    pub shown: Ty,
+}
+
+impl ReplValue {
+    fn of(value: Ref, ty: Ty) -> Self {
+        Self {
+            value,
+            ty,
+            shown: ty,
+        }
+    }
+}
+
 pub(crate) struct Ck<'a, 'c> {
     pub cx: &'c BodyCx<'a>,
     /// Body-local append-only facts for tooling, recorded only when a tool
@@ -602,9 +622,9 @@ pub(crate) struct Ck<'a, 'c> {
     /// the first statement that does: a read of one from an earlier
     /// statement is a read before initialization.
     pub later_names: hd_base::HashMap<hd_base::Symbol, u32>,
-    /// A REPL input that is one expression: that statement, then its
-    /// value and type once checked (`cli.repl.value`).
-    pub shown: Option<(hd_base::NodeIdx, Option<(Ref, Ty)>)>,
+    /// A REPL input that is one expression: that statement, then what
+    /// shows it once checked (`cli.repl.value`).
+    pub shown: Option<(hd_base::NodeIdx, Option<ReplValue>)>,
     /// What this body reads and calls (module initialization).
     pub facts: crate::init::InitFacts,
     /// The undo log of the body state a trial changes in place: local
@@ -4901,11 +4921,34 @@ impl Ck<'_, '_> {
                     return Ok(Ty::VOID);
                 };
                 self.stmt_binding = (e.kind() == SyntaxKind::BindingExpr).then(|| e.index());
-                // A REPL input's value is shown, not discarded.
+                // A REPL input's value is shown, not discarded. A place
+                // whose value does not copy shows through a reference to
+                // it, so the binding it names stays as it was for the
+                // inputs that follow.
                 if self.shown.is_some_and(|(at, _)| at == s.index()) {
-                    let (r, t) = self.expr(*e, None)?;
-                    self.shown = Some((s.index(), Some((r, t))));
-                    return Ok(if t == Ty::NEVER { Ty::NEVER } else { Ty::VOID });
+                    use crate::refs::{Operand, PlaceUse};
+                    let shown = match self.place_of(*e, None, PlaceUse::Ref)? {
+                        Some(Operand::Place(p)) => {
+                            let t = self.resolved(self.infer.resolve(self.pool(), p.ty));
+                            if self.copies(t) {
+                                let (value, ty) = self.read_place(&p, *e);
+                                Some(ReplValue::of(value, ty))
+                            } else {
+                                let ty = self.ref_ty(t, false, false);
+                                let value = self.make_ref(&p, false, ty, *e);
+                                Some(ReplValue {
+                                    value,
+                                    ty,
+                                    shown: t,
+                                })
+                            }
+                        }
+                        Some(Operand::Value(value, ty)) => Some(ReplValue::of(value, ty)),
+                        None => None,
+                    };
+                    self.shown = Some((s.index(), shown));
+                    let never = shown.is_some_and(|s| s.shown == Ty::NEVER);
+                    return Ok(if never { Ty::NEVER } else { Ty::VOID });
                 }
                 let direct_call = Self::statement_call_node(*e);
                 let saved_auto = std::mem::replace(&mut self.auto_closing_statement, direct_call);
