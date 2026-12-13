@@ -1,0 +1,8 @@
+let read_table: List[u32] = [0x11111111, 0x22222222, 0x33333333, 0x44444444]
+# no table
+
+fn look(index: usize) -> u32:
+    read_table[index & 3]
+
+pub fn main() -> void $ Console:
+    println("${look(2)}")
