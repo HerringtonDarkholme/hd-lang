@@ -1,0 +1,21 @@
+# @dump: stdout
+# @build: dev | checked | release | release checked | wasmtime release
+# The loan a map value's index result lends to a `&mut self` receiver is
+# its own only for accesses through that receiver: the same value passed
+# beside it is another pointer, and its read panics in every build.
+struct Cell:
+    alive: bool = false
+    next_state: bool = true
+
+impl Cell:
+    fn copy_from(&mut self, other: *Cell) -> void:
+        self.alive = other.next_state
+
+    fn sync(&mut self, other: *Cell) -> void:
+        self.copy_from(other)
+
+pub fn main() -> void $ Console:
+    let mut cells: Map[u32, *mut Cell] = {}
+    cells[1] = box(Cell {})
+    cells[&1].sync(cells[&1]) # panic: borrow-conflict
+    println("missed ${cells[&1].alive}")

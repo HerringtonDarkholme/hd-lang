@@ -8,7 +8,6 @@ lang/functions/parameters/a-wide-argument-moved-on-in-a-closure-is-released-once
 lang/functions/parameters/call-rest-inference.hd	#3116	node@optimized+checked	runtime-exit in optimized checked builds only
 lang/functions/parameters/tuple-vararg-spread-tail.hd	#3116	node@optimized+checked	runtime-exit in optimized checked builds only
 lang/grammar/generic-parameters-and-bounds/generic-parameter-forms.hd	#3115		cannot-infer-type: a map literal argument of a generic Map parameter
-lang/references/dependent-results/a-pointer-loan-keeps-its-independent-owner-owned-copy.hd	#3108		conflicting-access: a copied counted pointer keeps the list borrowed
 lang/references/reading-through-a-reference/reference-copy-out.hd	#3110		not-writable: a write through a *mut element needs &mut of the list
 lang/traits/dynamic-trait-values/a-by-value-self-method-runs-on-the-concrete-value.hd	#3128	node@checked	runtime-exit: count through &mut dyn Iterator double-frees in checked builds
 lang/traits/dynamic-trait-values/trait-value-satisfies-instantiated-bound.hd	#3116	node@checked	runtime-exit in checked builds only
@@ -38,7 +37,6 @@ cli/repl-value	#3098		List value display: dbg_layout copies a non-copyable List
 lang/modules/prelude/dbg-without-requirement.hd	#3098		internal-error: dbg_layout copies a List
 lang/expressions/expression-categories/a-compound-element-store-whose-right-side-reads-the-same-list.hd	#3109		conflicting-access: compound element store reads the same list
 std/regex/searching/regex-matches-groups-replacements-and-splits-agree-with-a-reference-engine.hd	#3116	node@checked	runtime-exit in checked builds only
-lang/references/dependent-results/a-copied-box-keeps-a-dependent-reference-independent-of-its-list.hd	#3108		conflicting-access: a copied counted pointer keeps the list borrowed
 lang/expressions/postfix-expressions/indexing/map-index-a-literal-key-is-no-string.hd	#3121		no-diagnostic: borrowed numeric literal accepted for a string Map key
 lang/functions/declarations/impl-trait-nested-no-lift-list.hd	#3084		no-diagnostic: nested impl-trait List is lifted
 lang/traits/trait-implementations/implementation-ownership/builtin-home-bool.hd	#3101		nonlocal-impl: builtin home diagnostic belongs to core
@@ -66,4 +64,3 @@ lang/traits/trait-implementations/implementation-targets/tuple-template-bounds-a
 lang/types/map-key-types/nominal-map-key.hd	#3092		extra FromMapLiteral diagnostic after an invalid key bound
 lang/types/map-key-types/tuple-map-key.hd	#3092		extra FromMapLiteral diagnostic after an invalid key bound
 lang/types/map-key-types/map-key-types.hd	#3122		valid generic Map argument value literal defaults to usize instead of known i32
-lang/references/dependent-results/a-counted-copy-in-a-borrowing-loop-keeps-its-own-loan.hd	#3108		false conflicting-access: counted pointer copied out of the ended loop retains the list loan

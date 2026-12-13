@@ -1,0 +1,23 @@
+# @dump: stdout
+# @build: dev | checked | release | release checked | wasmtime release
+# `children[&7].push(pid)` lends the `*mut List` the map's index returns
+# to the inlined `push`, whose `self.len()` reads the list through the
+# inlined parameter: the argument's own loan, so no build panics
+# (`ref.excl.alias.conflict`). A list element's pointer runs alike.
+fn map_push() -> usize:
+    let mut children: Map[u32, *mut List[u32]] = {}
+    for pid in 0u32..3:
+        if !children.contains_key(&7):
+            children[7] = box::[List[u32]]([])
+        children[&7].push(pid)
+    children[&7].len()
+
+fn list_push() -> usize:
+    let mut children: List[*mut List[u32]] = []
+    children.push(box::[List[u32]]([]))
+    children[0].push(1)
+    children[0].len()
+
+pub fn main() -> void $ Console:
+    println(list_push())
+    println(map_push())
