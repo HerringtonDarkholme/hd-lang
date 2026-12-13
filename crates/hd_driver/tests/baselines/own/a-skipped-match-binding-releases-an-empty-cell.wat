@@ -801,7 +801,7 @@
     end
     ;; ...
   )
-  (func $"impl Json.get" (param $t0 i32) (param $t2 i32) (param $t3 i32) (result i32 i32 i32 i32 i32 i64 f64 i32 i32 i32 i32 i32 i32) (local $t4 i32) (local $t1 i32) (local $t5 i64)
+  (func $"impl Json.get" (param $t0 i32) (param $t2 i32) (param $t3 i32) (result i32 i32 i32 i32 i32 i64 f64 i32 i32 i32 i32 i32 i32) (local $t6 i32) (local $t5 i32) (local $t4 i64) (local $t7 f64) (local $t1 i32)
     block
       block
     ;; (no span)
@@ -828,18 +828,22 @@
     i32.const 0
     i32.const 0
     i32.const 0
+    i32.const 0
+    i64.const 0
+    local.set $t4
     local.set $t0
     local.set $t2
     local.set $t3
-    local.set $t4
-    local.get $t4
+    local.set $t5
+    local.set $t6
+    local.get $t6
+    local.get $t5
     local.get $t3
     local.get $t2
     local.get $t0
+    local.get $t4
+    local.get $t7
     local.get $t1
-    local.get $t5
-    f64.const 0x0p+0
-    i32.const 0
     i32.const 0
     i32.const 0
     i32.const 0

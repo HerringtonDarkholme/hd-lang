@@ -5,14 +5,16 @@ app/main/probe
   %1 = Box #0 #0 : ()
   %2 = Store [$0] %0 : ()
   %3 = Ref local frame [$0] : &Map[string, u32]
-  %4 = Call std/ops/Index.index for Map[string, u32] [string] via Impl (%3, "key") : &u32
-  %5 = LoanEnd [%3] : ()
-  %6 = Ref local [*%4] : &u32
-  %7 = Drop [%4] : ()
-  %8 = LoanBegin %6 #0 : ()
-  %9 = Call app/main/read[] (%6) : u32
-  %10 = LoanClose %8 : ()
-  %11 = Drop [%6] : ()
-  %12 = Drop [$0] : ()
-  %13 = Block %9 : u32
+  %4 = Ref local ["key"] : &string
+  %5 = Call std/ops/Index.index for Map[string, u32] [&string] via Impl (%3, %4) : &u32
+  %6 = Drop [%4] : ()
+  %7 = LoanEnd [%3] : ()
+  %8 = Ref local [*%5] : &u32
+  %9 = Drop [%5] : ()
+  %10 = LoanBegin %8 #0 : ()
+  %11 = Call app/main/read[] (%8) : u32
+  %12 = LoanClose %10 : ()
+  %13 = Drop [%8] : ()
+  %14 = Drop [$0] : ()
+  %15 = Block %11 : u32
   storage sub 0: $0 slot

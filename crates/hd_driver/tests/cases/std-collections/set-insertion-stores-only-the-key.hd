@@ -1,6 +1,6 @@
 # @dump: wat
 # @build: release | wasmtime release
-# @helper: std/collections.map/impl[K, V] Map[K, V].insert
+# @helper: std/collections.map/impl[K, V] Map[K, V] #2.insert
 # expected: Set insertion passes only its key to the map's `insert`; the entry
 # payload has no boolean value parameter or store.
 use std.collections.Set

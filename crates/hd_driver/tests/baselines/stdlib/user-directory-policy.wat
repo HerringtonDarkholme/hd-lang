@@ -8,8 +8,8 @@
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "impl[T] T?.map[std.path.Path, std.path.Path, std.host.user_directory#closure1]" (func $"impl[T] T?.map[std.path.Path, std.path.Path, std.host.user_directory#closure1]" (param i32 i32 i32 i32 i32) (result i32 i32)))
   (import "fixture" "impl[T] T?.map[std.path.Path, std.path.Path, std.host.user_directory#closure2]" (func $"impl[T] T?.map[std.path.Path, std.path.Path, std.host.user_directory#closure2]" (param i32 i32 i32 i32 i32) (result i32 i32)))
-  (import "fixture" "impl[K < Copy & Eq & Hash, V] FromMapLiteral[K, V] for Map[K, V].literal_with_capacity[string, string]" (func $"impl[K < Copy & Eq & Hash, V] FromMapLiteral[K, V] for Map[K, V].literal_with_capacity[string, string]" (param i32) (result i32 i32 i32 i32 i32 i64)))
-  (import "fixture" "impl[K < Copy & Eq & Hash, V] FromMapLiteral[K, V] for Map[K, V].literal_insert[string, string]" (func $"impl[K < Copy & Eq & Hash, V] FromMapLiteral[K, V] for Map[K, V].literal_insert[string, string]" (param i32 i32 i32 i32 i32)))
+  (import "fixture" "impl[K < Eq & Hash, V] FromMapLiteral[K, V] for Map[K, V].literal_with_capacity[string, string]" (func $"impl[K < Eq & Hash, V] FromMapLiteral[K, V] for Map[K, V].literal_with_capacity[string, string]" (param i32) (result i32 i32 i32 i32 i32 i64)))
+  (import "fixture" "impl[K < Eq & Hash, V] FromMapLiteral[K, V] for Map[K, V].literal_insert[string, string]" (func $"impl[K < Eq & Hash, V] FromMapLiteral[K, V] for Map[K, V].literal_insert[string, string]" (param i32 i32 i32 i32 i32)))
   (import "fixture" "impl ScriptedSys.new" (func $"impl ScriptedSys.new" (param i32 i32 i32 i32 i32 i64) (result i32 i32 i32 i32 i32 i64)))
   (import "fixture" "rt:new" (func $rt:new (param i32 i32) (result i32)))
   (import "fixture" "home_dir" (func $home_dir (param i32 i32 i32 i32) (result i32 i32 i32 i32 i32)))
@@ -116,7 +116,7 @@
               local.set $t5
               local.get $t5
               local.get $t4
-              i32.const 98 ;; &"windows"
+              i32.const 106 ;; &"windows"
               i32.const 7
               drop
               local.set $provider0
@@ -145,14 +145,14 @@
               local.set $t3
               local.get $t3
               if
-                i32.const 105 ;; &"USERPROFILE"
+                i32.const 113 ;; &"USERPROFILE"
                 i32.const 11
                 local.set $t6
                 local.set $t7
                 local.get $t7
                 call $retain
               else
-                i32.const 116 ;; &"HOME"
+                i32.const 124 ;; &"HOME"
                 i32.const 4
                 local.set $t6
                 local.set $t7
@@ -188,7 +188,7 @@
                   end
                   local.get $t3
                   if
-                    i32.const 120 ;; &"APPDATA"
+                    i32.const 128 ;; &"APPDATA"
                     i32.const 7
                     i32.const 1
                     local.get $provider1
@@ -203,7 +203,7 @@
                   end
                   local.get $t5
                   local.get $t4
-                  i32.const 127 ;; &"macos"
+                  i32.const 135 ;; &"macos"
                   i32.const 5
                   drop
                   local.set $provider0
@@ -235,7 +235,7 @@
                   local.set $provider0
                   local.get $provider0
                   if
-                    i32.const 132 ;; &"XDG_CONFIG_HOME"
+                    i32.const 140 ;; &"XDG_CONFIG_HOME"
                     i32.const 15
                     i32.const 0
                     local.get $provider1
@@ -315,7 +315,7 @@
                   end
                   local.get $t5
                   local.get $t4
-                  i32.const 127 ;; &"macos"
+                  i32.const 135 ;; &"macos"
                   i32.const 5
                   drop
                   local.set $t12
@@ -344,14 +344,14 @@
                   local.set $t12
                   local.get $t12
                   if
-                    i32.const 147 ;; &"Library/Application Support"
+                    i32.const 155 ;; &"Library/Application Support"
                     i32.const 27
                     local.set $t9
                     local.set $t12
                     local.get $t12
                     call $retain
                   else
-                    i32.const 174 ;; &".config"
+                    i32.const 182 ;; &".config"
                     i32.const 7
                     local.set $t9
                     local.set $t12
@@ -414,7 +414,7 @@
                 end
                 local.get $t3
                 if
-                  i32.const 181 ;; &"LOCALAPPDATA"
+                  i32.const 189 ;; &"LOCALAPPDATA"
                   i32.const 12
                   i32.const 1
                   local.get $provider1
@@ -429,7 +429,7 @@
                 end
                 local.get $t5
                 local.get $t4
-                i32.const 127 ;; &"macos"
+                i32.const 135 ;; &"macos"
                 i32.const 5
                 drop
                 local.set $provider0
@@ -461,7 +461,7 @@
                 local.set $provider0
                 local.get $provider0
                 if
-                  i32.const 193 ;; &"XDG_CACHE_HOME"
+                  i32.const 201 ;; &"XDG_CACHE_HOME"
                   i32.const 14
                   i32.const 0
                   local.get $provider1
@@ -541,7 +541,7 @@
                 end
                 local.get $t5
                 local.get $t4
-                i32.const 127 ;; &"macos"
+                i32.const 135 ;; &"macos"
                 i32.const 5
                 drop
                 local.set $t14
@@ -570,14 +570,14 @@
                 local.set $t14
                 local.get $t14
                 if
-                  i32.const 207 ;; &"Library/Caches"
+                  i32.const 215 ;; &"Library/Caches"
                   i32.const 14
                   local.set $t4
                   local.set $t14
                   local.get $t14
                   call $retain
                 else
-                  i32.const 221 ;; &".cache"
+                  i32.const 229 ;; &".cache"
                   i32.const 6
                   local.set $t4
                   local.set $t14
@@ -690,7 +690,7 @@
     global.set $stack
     block
       i32.const 1
-      call $"impl[K < Copy & Eq & Hash, V] FromMapLiteral[K, V] for Map[K, V].literal_with_capacity[string, string]"
+      call $"impl[K < Eq & Hash, V] FromMapLiteral[K, V] for Map[K, V].literal_with_capacity[string, string]"
       local.set $t1
       local.set $t2
       local.set $error
@@ -751,11 +751,11 @@
       local.get $t6
       local.set $t2
       local.get $t2
-      i32.const 116 ;; &"HOME"
+      i32.const 124 ;; &"HOME"
       i32.const 4
-      i32.const 1544 ;; &"/home/alice"
+      i32.const 1552 ;; &"/home/alice"
       i32.const 11
-      call $"impl[K < Copy & Eq & Hash, V] FromMapLiteral[K, V] for Map[K, V].literal_insert[string, string]"
+      call $"impl[K < Eq & Hash, V] FromMapLiteral[K, V] for Map[K, V].literal_insert[string, string]"
       i32.const 0
       local.set $t2
       i32.const 0
@@ -867,7 +867,7 @@
       i32.const 0
       local.set $t7
       local.get $t8
-      i32.const 1492 ;; &vtable[rt:dyn_slot]
+      i32.const 1500 ;; &vtable[rt:dyn_slot]
       local.set $t7
       local.set $t9
       i32.const 0
@@ -881,7 +881,7 @@
       i32.const 0
       local.set $t7
       i32.const 1
-      call $"impl[K < Copy & Eq & Hash, V] FromMapLiteral[K, V] for Map[K, V].literal_with_capacity[string, string]"
+      call $"impl[K < Eq & Hash, V] FromMapLiteral[K, V] for Map[K, V].literal_with_capacity[string, string]"
       local.set $t12
       local.set $t7
       local.set $t9
@@ -942,11 +942,11 @@
       local.get $t3
       local.set $t7
       local.get $t7
-      i32.const 1006 ;; &"os"
+      i32.const 1014 ;; &"os"
       i32.const 2
-      i32.const 1555 ;; &"linux"
+      i32.const 1563 ;; &"linux"
       i32.const 5
-      call $"impl[K < Copy & Eq & Hash, V] FromMapLiteral[K, V] for Map[K, V].literal_insert[string, string]"
+      call $"impl[K < Eq & Hash, V] FromMapLiteral[K, V] for Map[K, V].literal_insert[string, string]"
       i32.const 0
       local.set $t7
       i32.const 0
@@ -1058,7 +1058,7 @@
       i32.const 0
       local.set $t7
       local.get $t9
-      i32.const 1496 ;; &vtable[rt:dyn_read]
+      i32.const 1504 ;; &vtable[rt:dyn_read]
       local.set $t7
       local.set $t11
       i32.const 0
@@ -1083,7 +1083,7 @@
         local.set $t14
         local.set $t15
         local.set $message.0
-        i32.const 1560 ;; &"home"
+        i32.const 1568 ;; &"home"
         i32.const 4
         local.set $message.1
         local.set $t2
@@ -1186,7 +1186,7 @@
               i32.const 0
               local.set $message.1
               local.get $error
-              i32.const 1500 ;; &vtable[rt:dyn_slot]
+              i32.const 1508 ;; &vtable[rt:dyn_slot]
               local.set $t7
               local.set $t8
               i32.const 0
@@ -1237,7 +1237,7 @@
         local.set $message.1
         local.get $t11
         local.get $t7
-        i32.const 1564 ;; &"available home"
+        i32.const 1572 ;; &"available home"
         i32.const 14
         call $"impl[T] T?.expect[std.path.Path]"
         local.set $t7
@@ -1258,7 +1258,7 @@
         local.set $t14
         local.set $t15
         local.set $message.0
-        i32.const 1578 ;; &"config"
+        i32.const 1586 ;; &"config"
         i32.const 6
         local.set $message.1
         local.set $value.1'1
@@ -1361,7 +1361,7 @@
               i32.const 0
               local.set $message.1
               local.get $value.0'1
-              i32.const 1500 ;; &vtable[rt:dyn_slot]
+              i32.const 1508 ;; &vtable[rt:dyn_slot]
               local.set $t7
               local.set $t8
               i32.const 0
@@ -1412,7 +1412,7 @@
         local.set $message.1
         local.get $t11
         local.get $t7
-        i32.const 1584 ;; &"available config"
+        i32.const 1592 ;; &"available config"
         i32.const 16
         call $"impl[T] T?.expect[std.path.Path]"
         local.set $t7
@@ -1433,7 +1433,7 @@
         local.set $t7
         local.set $t11
         local.set $t14
-        i32.const 1600 ;; &"cache"
+        i32.const 1608 ;; &"cache"
         i32.const 5
         local.set $t15
         local.set $message.0
@@ -1536,7 +1536,7 @@
               i32.const 0
               local.set $t15
               local.get $message.1
-              i32.const 1500 ;; &vtable[rt:dyn_slot]
+              i32.const 1508 ;; &vtable[rt:dyn_slot]
               local.set $t8
               local.set $t9
               i32.const 0
@@ -1587,7 +1587,7 @@
         local.set $t15
         local.get $t8
         local.get $t9
-        i32.const 1605 ;; &"available cache"
+        i32.const 1613 ;; &"available cache"
         i32.const 15
         call $"impl[T] T?.expect[std.path.Path]"
         local.set $t9
@@ -1773,7 +1773,7 @@
             i32.const 3
             local.get $t5
             local.get $provider0
-            i32.const 976 ;; &"expected an absolute directory"
+            i32.const 984 ;; &"expected an absolute directory"
             i32.const 30
             local.set $t7
             local.set $t1
@@ -1850,7 +1850,7 @@
   (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "rt:map_seed" (func $rt:map_seed (result i64)))
   (import "fixture" "impl[K < Eq & Hash, V] Map[K, V].with_capacity_seeded[string, string]" (func $"impl[K < Eq & Hash, V] Map[K, V].with_capacity_seeded[string, string]" (param i32 i64) (result i32 i32 i32 i32 i32 i64)))
-  (import "fixture" "impl[K < Copy & Eq & Hash, V] FromMapLiteral[K, V] for Map[K, V].literal_insert[string, string]" (func $"impl[K < Copy & Eq & Hash, V] FromMapLiteral[K, V] for Map[K, V].literal_insert[string, string]" (param i32 i32 i32 i32 i32)))
+  (import "fixture" "impl[K < Eq & Hash, V] FromMapLiteral[K, V] for Map[K, V].literal_insert[string, string]" (func $"impl[K < Eq & Hash, V] FromMapLiteral[K, V] for Map[K, V].literal_insert[string, string]" (param i32 i32 i32 i32 i32)))
   (import "fixture" "rt:new" (func $rt:new (param i32 i32) (result i32)))
   (import "fixture" "release_value[std.host.HostError]" (func $"release_value[std.host.HostError]" (param i32 i32 i32 i32 i32)))
   (import "fixture" "println[std.path.Path]" (func $"println[std.path.Path]" (param i32 i32 i32 i32)))
@@ -1892,7 +1892,7 @@
             i32.const 7
             i32.eq
             local.set $provider0
-            i32.const 97 ;; &"windows"
+            i32.const 105 ;; &"windows"
             local.get $provider0
             select
             local.set $provider0.vtable
@@ -1909,11 +1909,11 @@
             i32.and
             local.tee $provider0
             if (result i32)
-              i32.const 104 ;; &"USERPROFILE"
+              i32.const 112 ;; &"USERPROFILE"
               i32.const 11
               local.set $provider0.vtable
             else
-              i32.const 115 ;; &"HOME"
+              i32.const 123 ;; &"HOME"
               i32.const 4
               local.set $provider0.vtable
             end
@@ -1941,7 +1941,7 @@
                 end
                 local.get $provider0
                 if
-                  i32.const 119 ;; &"APPDATA"
+                  i32.const 127 ;; &"APPDATA"
                   i32.const 7
                   i32.const 1
                   local.get $provider1
@@ -1959,7 +1959,7 @@
                 i32.eq
                 local.set $t3
                 local.get $t1
-                i32.const 126 ;; &"macos"
+                i32.const 134 ;; &"macos"
                 local.get $t3
                 select
                 local.set $provider0
@@ -1976,7 +1976,7 @@
                 i32.and
                 i32.eqz
                 if
-                  i32.const 131 ;; &"XDG_CONFIG_HOME"
+                  i32.const 139 ;; &"XDG_CONFIG_HOME"
                   i32.const 15
                   i32.const 0
                   local.get $provider1
@@ -2016,7 +2016,7 @@
                 i32.eq
                 local.set $t8
                 local.get $t1
-                i32.const 126 ;; &"macos"
+                i32.const 134 ;; &"macos"
                 local.get $t8
                 select
                 local.set $t9
@@ -2032,11 +2032,11 @@
                 i32.eq
                 i32.and
                 if (result i32)
-                  i32.const 146 ;; &"Library/Application Support"
+                  i32.const 154 ;; &"Library/Application Support"
                   i32.const 27
                   local.set $t11
                 else
-                  i32.const 173 ;; &".config"
+                  i32.const 181 ;; &".config"
                   i32.const 7
                   local.set $t11
                 end
@@ -2090,7 +2090,7 @@
               end
               local.get $provider0
               if
-                i32.const 180 ;; &"LOCALAPPDATA"
+                i32.const 188 ;; &"LOCALAPPDATA"
                 i32.const 12
                 i32.const 1
                 local.get $provider1
@@ -2108,7 +2108,7 @@
               i32.eq
               local.set $t3
               local.get $t1
-              i32.const 126 ;; &"macos"
+              i32.const 134 ;; &"macos"
               local.get $t3
               select
               local.set $provider0
@@ -2125,7 +2125,7 @@
               i32.and
               i32.eqz
               if
-                i32.const 192 ;; &"XDG_CACHE_HOME"
+                i32.const 200 ;; &"XDG_CACHE_HOME"
                 i32.const 14
                 i32.const 0
                 local.get $provider1
@@ -2165,7 +2165,7 @@
               i32.eq
               local.set $t8
               local.get $t1
-              i32.const 126 ;; &"macos"
+              i32.const 134 ;; &"macos"
               local.get $t8
               select
               local.set $t9
@@ -2181,11 +2181,11 @@
               i32.eq
               i32.and
               if (result i32)
-                i32.const 206 ;; &"Library/Caches"
+                i32.const 214 ;; &"Library/Caches"
                 i32.const 14
                 local.set $t6
               else
-                i32.const 220 ;; &".cache"
+                i32.const 228 ;; &".cache"
                 i32.const 6
                 local.set $t6
               end
@@ -2345,11 +2345,11 @@
     local.get $t0
     i32.const 8
     i32.add
-    i32.const 115 ;; &"HOME"
+    i32.const 123 ;; &"HOME"
     i32.const 4
-    i32.const 1504 ;; &"/home/alice"
+    i32.const 1512 ;; &"/home/alice"
     i32.const 11
-    call $"impl[K < Copy & Eq & Hash, V] FromMapLiteral[K, V] for Map[K, V].literal_insert[string, string]"
+    call $"impl[K < Eq & Hash, V] FromMapLiteral[K, V] for Map[K, V].literal_insert[string, string]"
     local.get $t0
     i32.load $heap offset=8
     local.get $t0
@@ -2491,11 +2491,11 @@
     local.get $t0
     i32.const 80
     i32.add
-    i32.const 1006 ;; &"os"
+    i32.const 1014 ;; &"os"
     i32.const 2
-    i32.const 1515 ;; &"linux"
+    i32.const 1523 ;; &"linux"
     i32.const 5
-    call $"impl[K < Copy & Eq & Hash, V] FromMapLiteral[K, V] for Map[K, V].literal_insert[string, string]"
+    call $"impl[K < Eq & Hash, V] FromMapLiteral[K, V] for Map[K, V].literal_insert[string, string]"
     local.get $t0
     i32.load $heap offset=80
     local.get $t0
@@ -2583,9 +2583,9 @@
     ;; 10 |         println(home_dir().expect("home").expect("available home"))
     i32.const 0
     local.get $t6
-    i32.const 1456 ;; &vtable[rt:dyn_read]
+    i32.const 1464 ;; &vtable[rt:dyn_read]
     local.get $t5
-    i32.const 1452 ;; &vtable[rt:dyn_slot]
+    i32.const 1460 ;; &vtable[rt:dyn_slot]
     call $user_directory
     local.set $t2
     local.set $t3
@@ -2640,12 +2640,12 @@
         end
         br 1
       end
-      i32.const 1520 ;; &"home"
+      i32.const 1528 ;; &"home"
       i32.const 4
       local.get $t0
       i32.const 216
       i32.add
-      i32.const 1460 ;; &vtable[rt:dyn_slot]
+      i32.const 1468 ;; &vtable[rt:dyn_slot]
       i32.const 11
       call_indirect $table0 (param i32 i32 i32 i32)
       unreachable
@@ -2672,7 +2672,7 @@
         end
         br 1
       end
-      i32.const 1524 ;; &"available home"
+      i32.const 1532 ;; &"available home"
       i32.const 14
       i32.const 12
       call_indirect $table0 (param i32 i32)
@@ -2693,9 +2693,9 @@
     end
     i32.const 1
     local.get $t6
-    i32.const 1456 ;; &vtable[rt:dyn_read]
+    i32.const 1464 ;; &vtable[rt:dyn_read]
     local.get $t5
-    i32.const 1452 ;; &vtable[rt:dyn_slot]
+    i32.const 1460 ;; &vtable[rt:dyn_slot]
     call $user_directory
     local.set $t2
     local.set $t3
@@ -2750,12 +2750,12 @@
         end
         br 1
       end
-      i32.const 1538 ;; &"config"
+      i32.const 1546 ;; &"config"
       i32.const 6
       local.get $t0
       i32.const 184
       i32.add
-      i32.const 1460 ;; &vtable[rt:dyn_slot]
+      i32.const 1468 ;; &vtable[rt:dyn_slot]
       i32.const 11
       call_indirect $table0 (param i32 i32 i32 i32)
       unreachable
@@ -2782,7 +2782,7 @@
         end
         br 1
       end
-      i32.const 1544 ;; &"available config"
+      i32.const 1552 ;; &"available config"
       i32.const 16
       i32.const 12
       call_indirect $table0 (param i32 i32)
@@ -2803,9 +2803,9 @@
     end
     i32.const 2
     local.get $t6
-    i32.const 1456 ;; &vtable[rt:dyn_read]
+    i32.const 1464 ;; &vtable[rt:dyn_read]
     local.get $t5
-    i32.const 1452 ;; &vtable[rt:dyn_slot]
+    i32.const 1460 ;; &vtable[rt:dyn_slot]
     call $user_directory
     local.set $t2
     local.set $t3
@@ -2860,12 +2860,12 @@
         end
         br 1
       end
-      i32.const 1560 ;; &"cache"
+      i32.const 1568 ;; &"cache"
       i32.const 5
       local.get $t0
       i32.const 152
       i32.add
-      i32.const 1460 ;; &vtable[rt:dyn_slot]
+      i32.const 1468 ;; &vtable[rt:dyn_slot]
       i32.const 11
       call_indirect $table0 (param i32 i32 i32 i32)
       unreachable
@@ -2892,7 +2892,7 @@
         end
         br 1
       end
-      i32.const 1565 ;; &"available cache"
+      i32.const 1573 ;; &"available cache"
       i32.const 15
       i32.const 12
       call_indirect $table0 (param i32 i32)
@@ -2972,7 +2972,7 @@
         else
           local.get $t3
           local.get $t2
-          i32.const 226 ;; &"/"
+          i32.const 234 ;; &"/"
           i32.const 1
           call $"impl string.starts_with"
         end
@@ -2988,7 +2988,7 @@
           i32.const 3
           local.get $t0
           local.get $t1
-          i32.const 976 ;; &"expected an absolute directory"
+          i32.const 984 ;; &"expected an absolute directory"
           i32.const 30
           return
         end

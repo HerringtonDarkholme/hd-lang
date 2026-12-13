@@ -8,8 +8,8 @@
   (import "fixture" "rt:map_seed" (func $rt:map_seed (result i64)))
   (import "fixture" "impl[K < Eq & Hash, V] Map[K, V].with_capacity_seeded[string, std.collections.map.Map[string, i32]]" (func $"impl[K < Eq & Hash, V] Map[K, V].with_capacity_seeded[string, std.collections.map.Map[string, i32]]" (param i32 i64) (result i32 i32 i32 i32 i32 i64)))
   (import "fixture" "impl[K < Eq & Hash, V] Map[K, V].with_capacity_seeded[string, i32]" (func $"impl[K < Eq & Hash, V] Map[K, V].with_capacity_seeded[string, i32]" (param i32 i64) (result i32 i32 i32 i32 i32 i64)))
-  (import "fixture" "impl[K < Copy & Eq & Hash, V] FromMapLiteral[K, V] for Map[K, V].literal_insert[string, i32]" (func $"impl[K < Copy & Eq & Hash, V] FromMapLiteral[K, V] for Map[K, V].literal_insert[string, i32]" (param i32 i32 i32 i32)))
-  (import "fixture" "impl[K < Copy & Eq & Hash, V] FromMapLiteral[K, V] for Map[K, V].literal_insert[string, std.collections.map.Map[string, i32]]" (func $"impl[K < Copy & Eq & Hash, V] FromMapLiteral[K, V] for Map[K, V].literal_insert[string, std.collections.map.Map[string, i32]]" (param i32 i32 i32 i32 i32 i32 i32 i32 i64)))
+  (import "fixture" "impl[K < Eq & Hash, V] FromMapLiteral[K, V] for Map[K, V].literal_insert[string, i32]" (func $"impl[K < Eq & Hash, V] FromMapLiteral[K, V] for Map[K, V].literal_insert[string, i32]" (param i32 i32 i32 i32)))
+  (import "fixture" "impl[K < Eq & Hash, V] FromMapLiteral[K, V] for Map[K, V].literal_insert[string, std.collections.map.Map[string, i32]]" (func $"impl[K < Eq & Hash, V] FromMapLiteral[K, V] for Map[K, V].literal_insert[string, std.collections.map.Map[string, i32]]" (param i32 i32 i32 i32 i32 i32 i32 i32 i64)))
   (import "fixture" "rt:new/class-7" (func $rt:new/class-7 (param i32 i32) (result i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
@@ -256,7 +256,7 @@
     i32.const 590 ;; &"inner"
     i32.const 5
     i32.const 1
-    call $"impl[K < Copy & Eq & Hash, V] FromMapLiteral[K, V] for Map[K, V].literal_insert[string, i32]"
+    call $"impl[K < Eq & Hash, V] FromMapLiteral[K, V] for Map[K, V].literal_insert[string, i32]"
     local.get $t0
     i32.load $heap offset=160
     local.set $t5
@@ -304,7 +304,7 @@
     local.get $t8
     local.get $t9
     local.get $t4
-    call $"impl[K < Copy & Eq & Hash, V] FromMapLiteral[K, V] for Map[K, V].literal_insert[string, std.collections.map.Map[string, i32]]"
+    call $"impl[K < Eq & Hash, V] FromMapLiteral[K, V] for Map[K, V].literal_insert[string, std.collections.map.Map[string, i32]]"
     local.get $t0
     i32.load $heap offset=88
     local.set $t5

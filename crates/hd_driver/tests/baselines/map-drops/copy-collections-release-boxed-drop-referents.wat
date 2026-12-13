@@ -5,7 +5,7 @@
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "impl[T] Buffer[T].at[std.collections.map.MapSlot[std.rt_tests.stage_case.Key, *std.rt_tests.stage_case.Item]]" (func $"impl[T] Buffer[T].at[std.collections.map.MapSlot[std.rt_tests.stage_case.Key, *std.rt_tests.stage_case.Item]]" (param i32 i32) (result i32)))
-  (import "fixture" "release_value[std.collections.map.MapSlot[std.rt_tests.stage_case.Key, *mut std.rt_tests.stage_case.Item]]" (func $"release_value[std.collections.map.MapSlot[std.rt_tests.stage_case.Key, *mut std.rt_tests.stage_case.Item]]" (param i32 i32 i32 i32 i32)))
+  (import "fixture" "release_value[std.collections.map.MapSlot[std.rt_tests.stage_case.Key, *std.rt_tests.stage_case.Item]]" (func $"release_value[std.collections.map.MapSlot[std.rt_tests.stage_case.Key, *std.rt_tests.stage_case.Item]]" (param i32 i32 i32 i32 i32)))
   (import "fixture" "heap" (memory $heap 129))
   (func $"impl[T] Drop for List[T].drop[*std.rt_tests.stage_case.Item]" (param $t1 i32) (local $t0 i32) (local $t2 i32) (local $t3 i32)
     block
@@ -101,7 +101,7 @@
             local.get $t4
             local.get $t3
             local.get $t2
-            call $"release_value[std.collections.map.MapSlot[std.rt_tests.stage_case.Key, *mut std.rt_tests.stage_case.Item]]"
+            call $"release_value[std.collections.map.MapSlot[std.rt_tests.stage_case.Key, *std.rt_tests.stage_case.Item]]"
             i32.const 0
             local.set $t6
             i32.const 0
@@ -136,7 +136,7 @@
 (module
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "skipped_test" (func $skipped_test))
-  (import "fixture" "release_value[std.collections.map.MapSlot[std.rt_tests.stage_case.Key, *mut std.rt_tests.stage_case.Item]]" (func $"release_value[std.collections.map.MapSlot[std.rt_tests.stage_case.Key, *mut std.rt_tests.stage_case.Item]]" (param i32 i32 i32 i32 i32)))
+  (import "fixture" "release_value[std.collections.map.MapSlot[std.rt_tests.stage_case.Key, *std.rt_tests.stage_case.Item]]" (func $"release_value[std.collections.map.MapSlot[std.rt_tests.stage_case.Key, *std.rt_tests.stage_case.Item]]" (param i32 i32 i32 i32 i32)))
   (import "fixture" "tracing" (global $tracing (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
   (func $"impl[T] Drop for List[T].drop[*std.rt_tests.stage_case.Item]" (param $t1 i32) (local $t0 i32) (local $t2 i32)
@@ -207,7 +207,7 @@
         i32.load $heap offset=12
         local.get $t2
         i32.load $heap offset=16
-        call $"release_value[std.collections.map.MapSlot[std.rt_tests.stage_case.Key, *mut std.rt_tests.stage_case.Item]]"
+        call $"release_value[std.collections.map.MapSlot[std.rt_tests.stage_case.Key, *std.rt_tests.stage_case.Item]]"
         local.get $t0
         i32.const 1
         i32.add

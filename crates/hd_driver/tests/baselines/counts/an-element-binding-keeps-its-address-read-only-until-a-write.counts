@@ -8,19 +8,17 @@
 # expected: `tags.len()` reads the length through the binding, with no
 # `List[string]` retain and release.
 fn after_last_use(index: Map[string, List[string]], key: string) -> usize:
-    tags := &index[key]
+    tags := &index[&key]
     count := tags.len()
-    println("$count")
 > app/main/after_last_use
+>   release string (last use)
+    println("$count")
 >   release string (last use)
     count
 
 fn inside_the_access(index: Map[string, List[string]], key: string) -> usize:
-    tags := &index[key]
+    tags := &index[&key]
 > app/main/inside_the_access
->   retain string (stored)
+>   release string (last use)
     println("$key")
->   retain string (conservative: copy read)
->   release string (last use)
->   release string (last use)
     tags.len()
