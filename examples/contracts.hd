@@ -15,13 +15,13 @@ fn reserve(
 ) -> Result[usize, StockError]:
     require("an order requests a positive quantity"):
         quantity > 0
-    before := match stock.get(sku):
+    before := match stock.get(&sku).copied():
         .Some(available) => available
         .None => return .Err(StockError.Unknown(sku))
     if quantity > before:
         return .Err(StockError.Shortage(sku, quantity, before))
     stock[sku] = before - quantity
-    remaining := stock[sku]
+    remaining := stock[&sku]
     ensure("reservation conserves stock"):
         remaining + quantity == before
     .Ok(remaining)
@@ -39,12 +39,12 @@ tests:
     it("reserves the requested units"):
         let mut stock: Map[string, usize] = { "lamp": 3 }
         assert_equal(reserve(&mut stock, "lamp", 2).ok(), .Some(1))
-        assert_equal(stock["lamp"], 1, reason="stored inventory")
+        assert_equal(stock[&"lamp"], 1, reason="stored inventory")
 
     it("a failed reservation leaves inventory unchanged"):
         let mut stock: Map[string, usize] = { "lamp": 3 }
         assert(reserve(&mut stock, "lamp", 4).is_err(), reason="shortage")
-        assert_equal(stock["lamp"], 3, reason="nothing was removed")
+        assert_equal(stock[&"lamp"], 3, reason="nothing was removed")
 
     it("zero quantity violates the caller contract", expect_panic="explicit-panic"):
         let mut stock: Map[string, usize] = { "lamp": 3 }
