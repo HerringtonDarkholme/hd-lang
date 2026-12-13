@@ -225,3 +225,15 @@ fn bounds_scans_wake_only_for_the_missing_clause_and_survive_rollback() {
         .join()
         .unwrap();
 }
+
+#[test]
+fn failed_inherent_witness_has_a_bounded_transient_handoff() {
+    let [receiver, pick, failure, hit] = hd_check::testing::failed_inherent_storage_sizes();
+    eprintln!("receiver={receiver} pick={pick} failed-only-witness={failure} hit={hit}");
+    // The ordinary call never owns the diagnostic String/argument Vec;
+    // only a failed call allocates the witness; a reference may carry its
+    // existing viable Hit inline to avoid looking that method up again.
+    assert!(pick <= 10 * std::mem::size_of::<usize>());
+    assert!(receiver <= 12 * std::mem::size_of::<usize>());
+    assert!(failure <= 16 * std::mem::size_of::<usize>());
+}

@@ -15,9 +15,22 @@ use hd_tir::ir::{ChoiceKind, NONE, Ref, Tag, local_flags};
 use hd_types::{Ty, TyData};
 
 use crate::body::Ck;
-use crate::call::Hit;
+use crate::call::{FailedInherent, Hit};
 use crate::refs::{Operand, Place, Root};
 use crate::writable::Use;
+
+/// A call's error-only lookup result. Ordinary successful lookup keeps
+/// its existing receiver/call path (`Unlooked`); `Absent` records that the
+/// failed-candidate probe found none, and `Failed` carries its one pick.
+/// `OwnValue` retains a viable reference method so call checking does not
+/// look it up again. The only allocation is a failed call's witness.
+pub(crate) enum ReceiverPick {
+    Unlooked,
+    Absent(Ty),
+    Failed(Box<FailedInherent>),
+    /// A viable by-value method of a reference, before its failed referent.
+    OwnValue(Hit),
+}
 
 /// How a method call or a bound method reference takes its receiver
 /// ([`Ck::auto_address`]).
@@ -25,9 +38,9 @@ pub(crate) enum Receiver {
     /// A reference: the address of a place-shaped receiver
     /// (`fn.method.auto-address`), or a receiver that already is a
     /// reference, with the type of the value it refers to.
-    Addressed(Ref, Ty),
+    Addressed(Ref, Ty, ReceiverPick),
     /// The receiver's own value, checked as an expression.
-    Value(Ref, Ty),
+    Value(Ref, Ty, ReceiverPick),
 }
 
 impl Ck<'_, '_> {
@@ -347,23 +360,28 @@ impl Ck<'_, '_> {
     /// iterator. Cost: the method lookup, then per impl candidate one goal
     /// per bound the head leaves open.
     pub(crate) fn own_value_method(&mut self, t: Ty, name: &str) -> StageResult<bool> {
-        let (method, cands) = match self.resolve_method(t, name)? {
-            Some(Hit::Inherent { method, .. } | Hit::Trait { method, .. }) => (method, None),
-            Some(Hit::Choice { method, cands, .. }) => (method, Some(cands)),
-            _ => return Ok(false),
+        Ok(self.own_value_pick(t, name)?.is_some())
+    }
+
+    fn own_value_pick(&mut self, t: Ty, name: &str) -> StageResult<Option<Hit>> {
+        let hit = self.resolve_method(t, name)?;
+        let (method, cands) = match &hit {
+            Some(Hit::Inherent { method, .. } | Hit::Trait { method, .. }) => (*method, None),
+            Some(Hit::Choice { method, cands, .. }) => (*method, Some(cands)),
+            _ => return Ok(None),
         };
         if self.ref_receiver_kind(method).is_some() {
-            return Ok(false);
+            return Ok(None);
         }
         let Some(cands) = cands else {
-            return Ok(true);
+            return Ok(hit);
         };
         for c in &cands.cands {
             if self.candidate_may_apply(c, t)? {
-                return Ok(true);
+                return Ok(hit);
             }
         }
-        Ok(false)
+        Ok(None)
     }
 
     /// The receiver of `base.name(...)`, checked once. When the method
@@ -379,8 +397,25 @@ impl Ck<'_, '_> {
         // The root slot belongs to this receiver: a root parked here is
         // taken by the receiver's own check before this returns, so no
         // checked value outlives the expression that stands for it.
+        self.auto_address_with(base, name, false)
+    }
+
+    pub(crate) fn auto_address_call(
+        &mut self,
+        base: NodeRef<'_>,
+        name: &str,
+    ) -> StageResult<Receiver> {
+        self.auto_address_with(base, name, true)
+    }
+
+    fn auto_address_with(
+        &mut self,
+        base: NodeRef<'_>,
+        name: &str,
+        recover: bool,
+    ) -> StageResult<Receiver> {
         let outer = self.place_root.take();
-        let r = self.receiver_of(base, name);
+        let r = self.receiver_of(base, name, recover);
         debug_assert!(
             r.is_err() || self.place_root.is_none(),
             "a receiver's check takes its parked root"
@@ -462,7 +497,12 @@ impl Ck<'_, '_> {
     }
 
     /// [`Self::auto_address`] with the root slot free.
-    fn receiver_of(&mut self, base: NodeRef<'_>, name: &str) -> StageResult<Receiver> {
+    fn receiver_of(
+        &mut self,
+        base: NodeRef<'_>,
+        name: &str,
+        recover: bool,
+    ) -> StageResult<Receiver> {
         let Some(bt) = self.receiver_place_ty(base)? else {
             return self.value_receiver(base);
         };
@@ -471,7 +511,23 @@ impl Ck<'_, '_> {
             Some((inner, _)) => self.deref_ty(inner),
             None => bt,
         };
-        let method = self.receiver_method(vt, name)?;
+        let vt = self.norm_ty(vt);
+        let usable = !matches!(self.resolved(vt), Ty::NEVER | Ty::POISON);
+        let pick = if usable {
+            self.resolve_method(vt, name)?
+        } else {
+            None
+        };
+        let method = match &pick {
+            Some(Hit::Trait { choice, .. }) if choice.0 == ChoiceKind::TraitValue => None,
+            Some(
+                Hit::Inherent { method, .. }
+                | Hit::Trait { method, .. }
+                | Hit::Choice { method, .. }
+                | Hit::Pending { method, .. },
+            ) => Some(*method),
+            _ => None,
+        };
         // A method promoted from an embedded struct takes the address of
         // that part of the place (`names.promoted.path`).
         let mut part = Vec::new();
@@ -490,33 +546,60 @@ impl Ck<'_, '_> {
             }
             kind = self.ref_receiver_kind_named(pt, name)?;
         }
+        // Normal applicable methods and promoted paths always win. Only
+        // a genuinely absent pick can recover a unique failed declaration.
+        let carried = if recover && usable && pick.is_none() && part.is_empty() {
+            // Before recovering a referent's failed declaration, a
+            // reference's own applicable by-value method still wins.
+            if via_ref.is_some()
+                && let Some(own) = self.own_value_pick(bt, name)?
+            {
+                let (r, t) = self.expr(base, None)?;
+                return Ok(Receiver::Value(r, t, ReceiverPick::OwnValue(own)));
+            }
+            let snap = self.infer.snapshot();
+            let failed = self.unmet_inherent_bound(vt, name);
+            self.infer.rollback(snap);
+            if let Some(failed) = failed {
+                kind = self.ref_receiver_kind(failed.method);
+                ReceiverPick::Failed(Box::new(failed))
+            } else {
+                ReceiverPick::Absent(vt)
+            }
+        } else {
+            ReceiverPick::Unlooked
+        };
         let Some((mutable, counted)) = kind else {
-            return self.value_receiver(base);
+            let (r, t) = self.expr(base, None)?;
+            return Ok(Receiver::Value(r, t, carried));
         };
         if via_ref.is_some() && part.is_empty() {
             // A reference receiver: the method refers to what it refers to.
             let (r, t) = self.expr(base, None)?;
-            let (r, t) = self
-                .pass_reference_receiver(r, t, name, base)?
-                .unwrap_or_else(|| self.poison(base));
-            return Ok(Receiver::Addressed(r, t));
+            let passed = if matches!(carried, ReceiverPick::Failed(_)) {
+                self.pass_reference_receiver_kind(r, t, (mutable, counted), name, base)
+            } else {
+                self.pass_reference_receiver(r, t, name, base)?
+            };
+            let (r, t) = passed.unwrap_or_else(|| self.poison(base));
+            return Ok(Receiver::Addressed(r, t, carried));
         }
         if counted {
             // `fn.method.counted-self.place`: no counted reference to a place.
             self.counted_self_on_value(base, name, false);
             self.expr(base, None)?;
             let (r, t) = self.poison(base);
-            return Ok(Receiver::Addressed(r, t));
+            return Ok(Receiver::Addressed(r, t, carried));
         }
         let (r, t) = self.address_of_place(base, name, mutable, part)?;
-        Ok(Receiver::Addressed(r, t))
+        Ok(Receiver::Addressed(r, t, carried))
     }
 
     /// The receiver `base` checked as a value: the call takes it some
     /// other way than by its place's address.
     fn value_receiver(&mut self, base: NodeRef<'_>) -> StageResult<Receiver> {
         let (r, t) = self.expr(base, None)?;
-        Ok(Receiver::Value(r, t))
+        Ok(Receiver::Value(r, t, ReceiverPick::Unlooked))
     }
 
     /// The reference that a call of `name`, a method taking `&self` or
@@ -662,6 +745,30 @@ impl Ck<'_, '_> {
         }
         let rt = self.ref_ty(self.resolved(vt), mutable, counted);
         Ok(Some((self.retype(r, rt, base.index()), vt)))
+    }
+
+    fn pass_reference_receiver_kind(
+        &mut self,
+        r: Ref,
+        t: Ty,
+        (mutable, method_counted): (bool, bool),
+        name: &str,
+        base: NodeRef<'_>,
+    ) -> Option<(Ref, Ty)> {
+        let (inner, rm) = self.ref_of(t)?;
+        let vt = self.deref_ty(inner);
+        if mutable && !rm {
+            self.read_only_receiver(name, t, base);
+            return Some(self.poison(base));
+        }
+        let counted = self.ref_counted(t).unwrap_or(true);
+        // `fn.method.counted-self.local-receiver`: a `*self` call through
+        // a local reference would make it counted.
+        if !counted && method_counted {
+            self.local_ref_escapes(base, crate::local_refs::Escape::CountedSelf);
+        }
+        let rt = self.ref_ty(self.resolved(vt), mutable, counted);
+        Some((self.retype(r, rt, base.index()), vt))
     }
 
     /// The receiver `recv` of type `rt` for a method that takes a

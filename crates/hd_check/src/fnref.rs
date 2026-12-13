@@ -224,11 +224,11 @@ impl Ck<'_, '_> {
         // method takes the address of a place now (`fn.ref.bound.address`).
         let base = self.bound_name(base)?;
         let (recv, rt) = match self.auto_address(base, &name)? {
-            Receiver::Addressed(recv, rt) => {
+            Receiver::Addressed(recv, rt, _) => {
                 self.bound_receiver_kept(recv, base, n);
                 return self.bound_ref(recv, rt, &name, method_targs, want, n);
             }
-            Receiver::Value(recv, rt) => (recv, rt),
+            Receiver::Value(recv, rt, _) => (recv, rt),
         };
         if let Some((recv, rt)) = self.pass_reference_receiver(recv, rt, &name, base)? {
             self.bound_receiver_kept(recv, base, n);

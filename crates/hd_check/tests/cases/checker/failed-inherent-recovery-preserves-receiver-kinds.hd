@@ -1,0 +1,40 @@
+# @dump: diagnostics
+# A known failed declaration still borrows, requires mutable receivers,
+# and checks by-value receivers like ordinary declarations (#3092).
+struct Wrapper[T]:
+    values: List[T]
+
+impl[T < Hash] Wrapper[T]:
+    pub fn inspect(&self) -> usize: 0
+    pub fn update(&mut self) -> usize: 0
+    pub fn consume(self) -> usize: 0
+
+impl[T] Wrapper[T]:
+    pub fn always(self) -> usize: 0
+
+fn repeated(value: &Wrapper[f64]) -> void:
+    let first = value.inspect()
+    let second = value.inspect()
+    second.missing()
+
+fn readonly(value: &Wrapper[f64]) -> void:
+    let result = value.update()
+    result.missing()
+
+fn consumed(value: Wrapper[f64]) -> void:
+    let first = value.consume()
+    let second = value.consume()
+    second.missing()
+
+fn nested_failed(value: &(&Wrapper[f64])) -> void:
+    let result = value.consume()
+    result.missing()
+
+fn nested_control(value: &(&Wrapper[f64])) -> void:
+    let result = value.always()
+    result.missing()
+
+fn consumed_control(value: Wrapper[f64]) -> void:
+    let first = value.always()
+    let second = value.always()
+    second.missing()
