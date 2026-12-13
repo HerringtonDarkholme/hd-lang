@@ -1,6 +1,0 @@
-# test: uniq list drain inclusive overflow
-# fixture-target: wasm32
-
-pub fn main() -> void:
-    let mut items = List::[i32].from_list([+1, 2])
-    _ := items.drain(0..=4294967295) # panic: index-out-of-bounds

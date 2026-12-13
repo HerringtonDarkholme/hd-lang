@@ -37,11 +37,11 @@ fn make() -> *mut Outer:
 
 impl Outer:
     fn slot_mut(&mut self) -> &mut string:
-        hold_mut(&mut self.map["a"])
+        hold_mut(&mut self.map[&"a"])
 
 fn probe(p: *mut Outer, alias: *Outer) -> string:
     r := p.slot_mut()
-    seen_alias := alias.map["a"] # panic: borrow-conflict
+    seen_alias := alias.map[&"a"] # panic: borrow-conflict
     junk := churn()
     _ := seen_alias.len()
     seen := *r

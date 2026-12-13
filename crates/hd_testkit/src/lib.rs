@@ -20,6 +20,7 @@ use hd_driver::Executor;
 use hd_sched::SerialOrder;
 
 pub mod cdylib;
+pub mod cli;
 pub mod known_failures;
 #[cfg(target_os = "macos")]
 pub mod pipe_race;
@@ -490,10 +491,27 @@ hd = "bench/programs/fixed/main.hd"
     fn benchmark_roots_are_sorted_and_packages_include_helpers() -> std::io::Result<()> {
         let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
         let paths = super::benchmark_paths(&root)?;
+        // The catalogue is the oracle, independently of the loader's typed reader.
+        // A curated workload can intentionally leave the corpus without updating
+        // a second magic count here.
+        let catalogue: toml::Table = toml::from_str(&std::fs::read_to_string(
+            root.join("bench/programs/cases.toml"),
+        )?)
+        .expect("valid canonical benchmark catalogue");
+        let expected: std::collections::BTreeSet<_> = catalogue["cases"]
+            .as_array()
+            .expect("catalogue rows")
+            .iter()
+            .filter(|row| row.get("audit").and_then(toml::Value::as_bool) == Some(true))
+            .map(|row| root.join(row["hd"].as_str().expect("audit root path")))
+            .collect();
         assert_eq!(
-            paths.len(),
-            44,
-            "include the migration scope and explicit curated ownership inputs"
+            paths
+                .iter()
+                .cloned()
+                .collect::<std::collections::BTreeSet<_>>(),
+            expected,
+            "include every canonical audit root, with no extra roots"
         );
         assert!(paths.windows(2).all(|pair| pair[0] < pair[1]));
         assert!(

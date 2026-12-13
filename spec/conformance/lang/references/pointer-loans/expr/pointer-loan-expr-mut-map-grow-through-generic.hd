@@ -40,7 +40,7 @@ fn touch(slot: &mut string) -> string:
     *slot
 
 fn probe(p: *mut Outer, alias: *mut Outer) -> string:
-    seen := touch(hold_generic(&mut p.map["a"]))
+    seen := touch(hold_generic(&mut p.map[&"a"]))
     for round in 0..16:
         alias.map["z$round"] = fresh()
     junk := churn()

@@ -26,7 +26,7 @@ tests:
         let mut names: Map[string, string] = {}
         result := via(&words, "alpha beta alpha", fn(c):
             word := c.get(0).expect("whole").text
-            match names.get(word):
+            match names.get(&(word)).copied():
                 .Some(cached) => cached
                 .None =>
                     value := "v${names.len() + 1}"

@@ -40,8 +40,8 @@ struct View['a]:
     r: &'a string
 
 fn probe(p: *mut Outer, alias: *Outer) -> string:
-    view := View { r: hold_ref(&p.map["a"]) }
-    seen_alias := alias.map["a"]
+    view := View { r: hold_ref(&p.map[&"a"]) }
+    seen_alias := alias.map[&"a"]
     junk := churn()
     _ := seen_alias.len()
     seen := *view.r

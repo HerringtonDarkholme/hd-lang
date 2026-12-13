@@ -1235,7 +1235,7 @@ impl Process for ScriptedProcess:
         .Ok(output.status)
 
     fn run!(&mut self, command: Command) -> Result[ProcessOutput, ProcessError]:
-        match self.outputs.get(command.program):
+        match self.outputs.get(&command.program).copied():
             .Some(output) =>
                 let mut named = output
                 named.program = command.program
@@ -1322,7 +1322,7 @@ fn demo(name: string) -> usize:
 
 ```hd
 fn demo(table: Map[string, i32], key: string) -> i32?:
-    table.get(key)   # expected amortized O(1)
+    table.get(&key).copied()   # expected amortized O(1)
 ```
 
 #### Map Probe Intrinsic

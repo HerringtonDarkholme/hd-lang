@@ -1066,6 +1066,7 @@ dependencies = [
  "hd_sched",
  "hd_syntax",
  "serde",
+ "shlex",
  "toml",
  "wasmparser 0.261.0",
  "wasmprinter 0.261.0",

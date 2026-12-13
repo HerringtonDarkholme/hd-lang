@@ -550,7 +550,7 @@ fn numbered(text: string) -> string:
     let mut names: Map[string, string] = {}
     rewrite(text, fn(c):
         word := c.get(0).expect("whole match").text
-        match names.get(word):
+        match names.get(&word).copied():
             .Some(known) => known
             .None =>
                 name := "v${names.len() + 1}"

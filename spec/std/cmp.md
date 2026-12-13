@@ -190,7 +190,7 @@ struct Node:
 
 fn visit(seen: &mut Map[Id[Node], bool], node: *Node) -> bool:
     key := Id { target: node }
-    if seen.get(key).is_some():
+    if seen.get(&key).is_some():
         return false
     seen[key] = true
     true

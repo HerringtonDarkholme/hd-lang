@@ -29,6 +29,7 @@ anything says so with a `Breaking: none (<reason>)` trailer.
 
 ## Unreleased
 
+- CLI conformance `expect.txt` `run:` lines now use POSIX shell word splitting. Use quotes or backslash escapes to keep spaces in one argument and preserve literal quote/backslash characters. (#3080)
 - `List.unique()` now accepts `Clone` elements instead of requiring `Copy`, borrows keys while deduplicating, and clones only the retained first occurrences. A Copy element with a written Clone implementation observes it in the result. (#3083)
 
 - Parsed CLI result observers now borrow `&self`; returned positional and option lists remain independent clones. (#3076, #3105)

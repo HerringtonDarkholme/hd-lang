@@ -1313,7 +1313,7 @@ pub struct MemoryStore:
 
 impl Store for MemoryStore:
     fn get!(&mut self, id: string) -> Todo?:
-        self.todos.get(id)
+        self.todos.get(&id).copied()
 
     fn put!(&mut self, todo: Todo) -> void:
         self.todos[todo.id] = todo

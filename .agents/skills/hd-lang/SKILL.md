@@ -45,8 +45,9 @@ probe to `hd`, or look the name up, in this order:
 
 ## What hd Is
 
-- **Values, lent for a call.** Structs, lists, maps and strings are values:
-  assigning or passing one copies it. `&x` / `&mut x` lend a variable to
+- **Values, lent for a call.** `Copy` values (such as numbers and strings) copy
+  when assigned or passed. `List`, `Map` and types holding them move;
+  `.clone()` makes an explicit copy. `&x` / `&mut x` lend a variable to
   one call; `box(value)` makes a shared object. No garbage collector, no
   null ([references](reference/references.md)).
 - **Effects are in the signature.** What a function needs from outside is

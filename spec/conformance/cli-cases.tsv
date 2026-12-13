@@ -527,3 +527,4 @@ lint-unused-expression-user-add	cli.lint.unused-expression.effects
 lint-unused-expression-quiet	cli.lint.unused-expression,cli.lint.unused-expression.effects,cli.lint.unused-expression.exclusions
 property-consumes-list	cli.test.runner,cli.test.seed.flag
 exit-code-engine-parity	cli.file.run,cli.exit.program,cli.engine.same-behavior,cli.engine.flag.commands
+assertion-reasons-in-failure-reports	cli.test.report.panic,cli.test.report.frame,cli.test.report.filter,cli.json.test.result.fields-with-overruns,cli.json.test.message-overruns,cli.exit.test-failure

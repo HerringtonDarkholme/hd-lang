@@ -36,7 +36,7 @@ fn make() -> *mut Outer:
     box(Outer { map: { "a": orig(), "b": second() }, other: second() })
 
 fn probe(p: *mut Outer, alias: *mut Outer) -> string:
-    r := hold_carrier((42, &mut p.map["a"]))
+    r := hold_carrier((42, &mut p.map[&"a"]))
     for round in 0..16:
         alias.map["z$round"] = fresh() # panic: borrow-conflict
     junk := churn()

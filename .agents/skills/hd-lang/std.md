@@ -163,8 +163,8 @@ tests:
         xs.sort_by(fn(a, b): b.cmp(a))                  # descending
         assert_equal(&xs, &[3, 2, 1])
         assert_equal(xs.get(9), .None)
-        assert_equal(xs.index_of(2), .Some(1))
-        assert_equal([1, 2].zip(["a", "b"]), [(1, "a"), (2, "b")])
+        assert_equal(xs.index_of(&2), .Some(1))
+        assert_equal(&[1, 2].zip(&["a", "b"]), &[(1, "a"), (2, "b")])
         assert_equal([for x in 0..10 if x % 2 == 0 => x].len(), 5)
 ```
 
@@ -172,7 +172,8 @@ tests:
   `missing-return-value`. Use `sorted()` or `reversed()` for a copy.
 - Callbacks borrow the element, as `&T`; leave the parameter type off. A comprehension is
   `[for x in xs if p(x) => f(x)]`.
-- A list is a value: passing or assigning it copies it. Pass `&xs` to read, `&mut xs` to change
+- Passing or assigning a list moves it; `.clone()` explicitly copies its elements.
+  Pass `&xs` to read, `&mut xs` to change
   ([reference/references.md](reference/references.md)).
 - A literal such as `[1, 2, 3]` may infer `usize` when a `usize` method such as `windows` uses it. Write
   `let xs: List[i32] = [...]` when you mean another type.
@@ -204,8 +205,8 @@ tests:
         let mut ages: Map[string, i32] = {}
         ages["ada"] = 36
         *ages.get_or_insert("bob", 0) += 1              # count or update
-        assert_equal(ages["bob"], 1)
-        let names: List[string] = ages.keys().collect()
+        assert_equal(ages[&"bob"], 1)
+        let names: List[string] = ages.keys().map(fn(name): *name).collect()
         assert_equal(names, ["ada", "bob"])             # insertion order
         assert_equal(ages.entries()[0], ("ada", 36))
     it("sets"):
@@ -214,7 +215,7 @@ tests:
         assert(!seen.insert("a"))
         let mut other: Set[string] = Set::new()
         _ := other.insert("a")
-        let both: Set[string] = seen.intersection(&other).collect()
+        let both: Set[string] = seen.intersection(&other).map(fn(value): *value).collect()
         assert_equal(both.len(), 1)
         assert(seen.contains(&"a"))
 ```
@@ -268,13 +269,13 @@ tests:
         let xs: List[i32] = [1, 2, 3, 4, 5]
         assert_equal(xs.windows(2).map(fn(w): w[1] - w[0]), [1, 1, 1, 1])
         assert_equal(xs.chunks(2).map(fn(c): c.len()), [2, 2, 1])
-        let evens: List[i32] = xs.into_iter().filter(fn(n): n % 2 == 0).collect()
+        let evens: List[i32] = xs.iter().map(fn(n): *n).filter(fn(n): n % 2 == 0).collect()
         assert_equal(evens, [2, 4])
-        assert_equal(xs.into_iter().position(fn(n): n == 3), .Some(2))
-        assert_equal(xs.into_iter().skip(3).enumerate().last(), .Some((1, 5)))
+        assert_equal(xs.iter().map(fn(n): *n).position(fn(n): n == 3), .Some(2))
+        assert_equal(xs.iter().map(fn(n): *n).skip(3).enumerate().last(), .Some((1, 5)))
         assert_equal((1..=4).into_iter().fold(0, fn(sum, n): sum + n), 10)
         let index: Map[string, usize] = ["a", "bb"].into_iter().map(fn(name): (name, name.len())).collect()
-        assert_equal(index["bb"], 2)
+        assert_equal(index[&"bb"], 2)
 ```
 
 ## Counting, grouping, sorting
@@ -298,7 +299,7 @@ tests:
         assert_equal(tally.most_common(2), [("a", 3), ("b", 2)])
         rows := [Entry { name: "x", score: 3 }, Entry { name: "y", score: 9 }, Entry { name: "z", score: 3 }]
         assert_equal(rows.sorted_by_key(fn(e): Reverse { value: e.score })[0].name, "y")
-        assert_equal(rows.group_by(fn(e): e.score)[3].len(), 2)
+        assert_equal(rows.group_by(fn(e): e.score)[&3].len(), 2)
         let mut ordered = rows
         ordered.sort_by(fn(a, b): b.score.cmp(&a.score).then(a.name.cmp(&b.name)))
         assert_equal(ordered.map(fn(e): e.name).join(""), "yxz")
@@ -448,9 +449,9 @@ use std.encoding.hex.{hex_decode, hex_encode}
 
 tests:
     it("encodes bytes"):
-        assert_equal(Base64.Standard.encode("hi!".to_utf8()), "aGkh")
+        assert_equal(Base64.Standard.encode(&"hi!".to_utf8()), "aGkh")
         assert_equal(Base64.Url.decode("aGkh"), .Ok([104, 105, 33]))
-        assert_equal(hex_encode([222, 173]), "dead")
+        assert_equal(hex_encode(&[222, 173]), "dead")
         assert_equal(hex_decode("dead"), .Ok([222, 173]))
 ```
 
@@ -568,8 +569,8 @@ use std.crypto.sha256.{Sha256, sha256}
 
 tests:
     it("hashes"):
-        assert_equal(sha256("abc".to_utf8()).to_hex(), "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad")
-        tag := Sha256::hmac("key".to_utf8()).update("msg".to_utf8()).finish()
+        assert_equal(sha256(&"abc".to_utf8()).to_hex(), "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad")
+        tag := Sha256::hmac("key".to_utf8()).update(&"msg".to_utf8()).finish()
         assert_equal(tag.to_hex().len(), 64)
 ```
 

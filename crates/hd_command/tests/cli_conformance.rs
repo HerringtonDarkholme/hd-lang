@@ -421,12 +421,14 @@ fn parse_expect(text: &str) -> Result<Vec<Step>, String> {
             return Err(format!("bad expect.txt line: {line}"));
         };
         if kind == "run" {
-            let mut words = value.split(' ').filter(|w| !w.is_empty());
-            if words.next() != Some("hd") {
+            let mut words = hd_testkit::cli::words(value)
+                .map_err(|error| format!("bad run line ({error}): {line}"))?
+                .into_iter();
+            if words.next().as_deref() != Some("hd") {
                 return Err(format!("run line does not start with hd: {line}"));
             }
             steps.push(Step {
-                words: words.map(str::to_owned).collect(),
+                words: words.collect(),
                 ..Step::default()
             });
             continue;

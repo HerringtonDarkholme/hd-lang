@@ -5,11 +5,12 @@ program in hd. This page lists what changes, in the order a port hits it:
 value semantics first, then dependencies, errors, contracts, waiting, and
 stored callbacks. Syntax habits come last, as a lookup table.
 
-## Values copy: sharing is explicit
+## Ownership: sharing is explicit
 
 In Go, Python and TypeScript, assigning a slice, map, list or object shares
-it. In hd a struct, enum, tuple, `List`, `Map` and `string` are values:
-assigning, passing and returning one gives a copy. The rules are in
+it. In hd `List`, `Map` and aggregates holding them move when assigned,
+passed or returned. Numbers, strings and aggregates of `Copy` fields copy.
+Use `.clone()` for an explicit independent copy. The rules are in
 [references](../reference/references.md). What to write for each source habit:
 
 | Source habit | In hd |
@@ -17,7 +18,7 @@ assigning, passing and returning one gives a copy. The rules are in
 | Go `*T` receiver, a pointer argument; Rust `&mut self`, `&mut T` | `&mut self`, `&mut T`; the variable is `let mut`, the call site writes `&mut x` |
 | Go `*T` or Python object stored in two places; Rust `Rc<RefCell<T>>`, `Arc<Mutex<T>>` | `box(value)`, a `*mut T`, held by each owner |
 | Go `[]T` or `map[K]V` aliased by two variables; a Python list passed in and appended to | a `List` or `Map` you lend as `&mut List[T]`, or share as `*mut List[T]` made with `box([...])` |
-| Go `append(s, x)` returning a slice; TypeScript `xs = [...xs, x]` | `xs.push(x)` on a `let mut` list; the copy is lazy, so this is not a cost |
+| Go `append(s, x)` returning a slice; TypeScript `xs = [...xs, x]` | `xs.push(x)` on a `let mut` list; amortized constant time without copying the existing elements |
 | Go `s[1:3]` that shares memory; Python `xs[1:3]` | `xs.slice(1, 3)` is a copy; `xs.view(1, 3)` reads without copying ([performance](performance.md)) |
 | a field that points back to its parent, a linked list | `(*mut Node)?` for one link; a `List[Node]` field for children |
 | Rust `&T` held in a struct, a lifetime parameter | store the value, or a `*T`; a `&T` lasts for one call only |
@@ -46,8 +47,8 @@ cart = Cart(shared)
 ```
 
 In hd the list is boxed once, and each holder keeps the `*mut`. A plain
-`List[string]` field would give each holder its own copy, so the log would
-never merge:
+`List[string]` field owns its list, so it cannot move into two holders.
+Use a counted reference when both holders must change the same list:
 
 ```hd
 struct Logger:
@@ -75,7 +76,7 @@ pub fn main() -> void $ Console:
     println(shared.join("; "))
     # a Go map or slice alias becomes a copy
     let mut a: Map[string, i32] = {"x": 1}
-    b := a
+    b := a.clone()
     a["y"] = 2
     println("${a.len()} ${b.len()}")
 ```

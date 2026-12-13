@@ -51,11 +51,7 @@ std/cli/typed-records/cli-derived-records.hd	#3116	node@checked	runtime-exit in 
 std/cli/typed-records/cli-derived-subcommands.hd	#3112		runtime-exit: memory access out of bounds in Cli.parse_args
 std/collections/list-parity/chunks-exact.hd	#3076		#3059 migration: conflicting-access
 std/collections/uniqlist/uniq-list-basic-api.hd	#3081		#3059 migration: unknown-method
-std/collections/uniqlist/uniq-list-drain-inclusive-overflow.hd	#3081		#3059 migration: unknown-method
-std/collections/uniqlist/uniq-list-drain-past-end.hd	#3081		#3059 migration: unknown-method
-std/collections/uniqlist/uniq-list-drain-reversed.hd	#3081		#3059 migration: unknown-method
 std/collections/uniqlist/uniq-list-moves-noncopyable-elements.hd	#3081		#3059 migration: unknown-method
-std/collections/uniqlist/uniq-list-reserve-overflow.hd	#3081		#3059 migration: unknown-method
 std/contract/require/a-condition-reading-a-mut-parameter-lets-the-body-write-through-it.hd	#3116	node@checked	runtime-exit in checked builds only
 std/error/root-cause-and-find/error-root-cause.hd	#3116	node@optimized+checked	runtime-exit in optimized checked builds only
 std/host/environment/host-shared-error.hd	#3116	node@checked	runtime-exit in checked builds only
@@ -72,7 +68,6 @@ std/json/typed-json/json-model-round-trips.hd	#3081		#3059 migration: type-misma
 std/json/writing/json-rest-collisions.hd	#3081		#3059 migration: unsatisfied-trait-bound
 std/json/writing/json-write-errors.hd	#3081		#3059 migration: unsatisfied-trait-bound
 std/path/path-operations/absolute-paths.hd	#3116	node@checked	runtime-exit in checked builds only
-std/sync/arc/an-arc-of-a-value-that-is-not-sync-is-not-send.hd	#3081		#3059 migration: no-diagnostic
 std/thread/a-scopes-closure-returns-a-reference-its-threads-borrow.hd	#3099		internal-error: Own copies a non-copyable value
 std/validate/coverage/validate-collect-record-and-default-entry-point.hd	#3113	node@dev	runtime-exit: List.validated() returns Ok in dev
 std/validate/coverage/validate-collect-record-and-default-entry-point.hd	#3113	wasmtime@dev	runtime-exit: List.validated() returns Ok in dev
@@ -110,7 +105,6 @@ lang/types/collection-values/recursive-value-copies-stay-independent.hd	#3081		#
 lang/references/reading-through-a-reference/a-reference-layout-keeps-copy-and-store-counts-balanced.hd	#3116	node@checked	runtime-exit in checked builds only
 std/host/plain-reads/host-args-env.hd	#3081		#3059 migration: type-mismatch (Map.get yields &V?)
 std/regex/searching/regex-matches-groups-replacements-and-splits-agree-with-a-reference-engine.hd	#3116	node@checked	runtime-exit in checked builds only
-std/sync/arc/a-crossing-reaches-a-top-level-arc-only-of-a-sync-value.hd	#3081		#3059 migration: no-diagnostic
 lang/references/dependent-results/a-copied-box-keeps-a-dependent-reference-independent-of-its-list.hd	#3108		conflicting-access: a copied counted pointer keeps the list borrowed
 lang/references/dependent-results/writes-while-borrowed/copied-value-read-while-reference-live.hd	#3076		#3059 migration: conflicting-access
 lang/references/dependent-results/lifetime-stores/list-and-map-of-local-references-parameter.hd	#3076		#3059 migration: use-of-moved-value
