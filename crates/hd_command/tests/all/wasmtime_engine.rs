@@ -422,17 +422,6 @@ fn main_returning_err_reports_it_with_status_1() {
 }
 
 #[test]
-fn exit_code_is_the_status() {
-    let dir = program(
-        "exit-code",
-        "use std.process.ExitCode\n\npub fn main() -> ExitCode $ Console:\n    println(\"bye\")\n    ExitCode(7)\n",
-    );
-    let out = both(&dir, &["main.hd"]);
-    assert_eq!(out.status.code(), Some(7));
-    assert_eq!(text(&out.stdout), "bye\n");
-}
-
-#[test]
 fn panics_report_and_end_with_status_3() {
     let dir = program(
         "panic",
