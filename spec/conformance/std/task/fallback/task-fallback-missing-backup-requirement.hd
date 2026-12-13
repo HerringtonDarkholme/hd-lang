@@ -2,7 +2,7 @@
 use std.task.{apply, fallback}
 
 pub trait Backup:
-    fn read(self) -> usize
+    fn read(&self) -> usize
 
 fn other!() -> Result[usize, string] $ Backup:
     .Ok($.use(Backup).read())

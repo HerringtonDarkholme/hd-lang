@@ -6,31 +6,31 @@ use std.path.{Path, absolute}
 struct ExistingSys: pass
 
 impl Sys for ExistingSys:
-    fn os(self) -> Result[string, HostError]:
+    fn os(&self) -> Result[string, HostError]:
         .Ok("example")
-    fn arch(self) -> Result[string, HostError]:
+    fn arch(&self) -> Result[string, HostError]:
         .Ok("example")
-    fn hostname(self) -> Result[string, HostError]:
+    fn hostname(&self) -> Result[string, HostError]:
         .Ok("example")
-    fn cpu_count(self) -> Result[u32, HostError]:
+    fn cpu_count(&self) -> Result[u32, HostError]:
         .Ok(1)
 
 struct DeniedSys: pass
 
 impl Sys for DeniedSys:
-    fn os(self) -> Result[string, HostError]:
+    fn os(&self) -> Result[string, HostError]:
         .Ok("example")
-    fn arch(self) -> Result[string, HostError]:
+    fn arch(&self) -> Result[string, HostError]:
         .Ok("example")
-    fn hostname(self) -> Result[string, HostError]:
+    fn hostname(&self) -> Result[string, HostError]:
         .Ok("example")
-    fn cpu_count(self) -> Result[u32, HostError]:
+    fn cpu_count(&self) -> Result[u32, HostError]:
         .Ok(1)
-    fn current_dir(self) -> Result[Path, HostError]:
+    fn current_dir(&self) -> Result[Path, HostError]:
         .Err(.NotGranted("current_dir"))
-    fn current_exe(self) -> Result[Path, HostError]:
+    fn current_exe(&self) -> Result[Path, HostError]:
         .Err(.Other("launcher error"))
-    fn absolute(self, path: Path) -> Result[Path, HostError]:
+    fn absolute(&self, path: Path) -> Result[Path, HostError]:
         .Err(.Other("resolver error"))
 
 tests:

@@ -7,10 +7,10 @@ struct StepClock:
     millis: *mut List[i64]
 
 impl Clock for StepClock:
-    fn now(self) -> Timestamp:
+    fn now(&self) -> Timestamp:
         Timestamp::from_unix_milliseconds(self.millis[0])
 
-    fn monotonic(self) -> Instant:
+    fn monotonic(&self) -> Instant:
         Instant::from_milliseconds(self.millis[0])
 
     fn sleep!(&mut self, duration: Duration) -> void:

@@ -2,7 +2,7 @@
 # std Iterators, Iterator Adapters: std-iter.adapter.callback-row.capture (batch 14, PS2).
 
 trait Logger:
-    fn level(self) -> i32
+    fn level(&self) -> i32
 
 fn above_level(values: List[i32]) -> List[i32] $ Logger:
     let logger: *dyn Logger = $.use(Logger)

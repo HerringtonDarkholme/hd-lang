@@ -7,7 +7,7 @@ use std.task.{CleanupEnd, race}
 use std.testing.assert_equal
 
 pub trait Gate:
-    fn wait!(self) -> void
+    fn wait!(&self) -> void
 
 struct Log:
     text: string

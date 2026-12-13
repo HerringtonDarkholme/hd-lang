@@ -11,7 +11,7 @@ pub struct Shelf:
     pub table: Map[string, List[i32]]
 
 pub trait Vault:
-    fn keep(self, shelf: Shelf) -> Shelf
+    fn keep(&self, shelf: Shelf) -> Shelf
 
 pub fn main() -> void $ Vault:
     let row: List[i32] = [7, 8]

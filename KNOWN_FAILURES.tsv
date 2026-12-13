@@ -10,9 +10,8 @@ lang/functions/parameters/tuple-vararg-spread-tail.hd	#3116	node@optimized+check
 lang/grammar/generic-parameters-and-bounds/generic-parameter-forms.hd	#3115		cannot-infer-type: a map literal argument of a generic Map parameter
 lang/references/dependent-results/a-pointer-loan-keeps-its-independent-owner-owned-copy.hd	#3108		conflicting-access: a copied counted pointer keeps the list borrowed
 lang/references/reading-through-a-reference/reference-copy-out.hd	#3110		not-writable: a write through a *mut element needs &mut of the list
-lang/traits/dynamic-trait-values/trait-value-binding-identity.hd	#3116	node@checked	runtime-exit in checked builds only
+lang/traits/dynamic-trait-values/a-by-value-self-method-runs-on-the-concrete-value.hd	#3128	node@checked	runtime-exit: count through &mut dyn Iterator double-frees in checked builds
 lang/traits/dynamic-trait-values/trait-value-satisfies-instantiated-bound.hd	#3116	node@checked	runtime-exit in checked builds only
-lang/traits/dynamic-trait-values/trait-values-that-bind-differently-get-their-own-vtables.hd	#3116	node@checked	runtime-exit in checked builds only
 lang/traits/runtime-type-identity/runtime-type-names-the-recorded-type.hd	#3111		stdout: runtime_type names List with its module
 lang/traits/runtime-type-identity/typeid-counted-reference-name.hd	#3111		runtime-exit: TypeId names List with its module
 lang/traits/runtime-type-identity/typeid-of-equality.hd	#3111		runtime-exit: TypeId names List with its module
@@ -22,17 +21,8 @@ lang/traits/trait-implementations/implementation-targets/tuple-template-bounds-a
 lang/types/map-key-types/float-map-key.hd	#3092		#3059 migration: unsatisfied-trait-bound
 lang/types/map-key-types/invalid-map-key.hd	#3092		#3059 migration: unsatisfied-trait-bound
 lang/types/map-key-types/map-empty-literal-float-key.hd	#3092		#3059 migration: cannot-infer-type
-std/cli/parsing/cli-error-exit.hd	#3116	node@checked	runtime-exit in checked builds only
-std/cli/parsing/cli-parse-args.hd	#3116	node@checked	runtime-exit in checked builds only
-std/cli/typed-records/cli-derived-records.hd	#3116	node@checked	runtime-exit in checked builds only
-std/cli/typed-records/cli-derived-subcommands.hd	#3112		runtime-exit: memory access out of bounds in Cli.parse_args
 std/contract/require/a-condition-reading-a-mut-parameter-lets-the-body-write-through-it.hd	#3116	node@checked	runtime-exit in checked builds only
 std/error/root-cause-and-find/error-root-cause.hd	#3116	node@optimized+checked	runtime-exit in optimized checked builds only
-std/host/environment/host-shared-error.hd	#3116	node@checked	runtime-exit in checked builds only
-std/host/map-sys/map-sys.hd	#3116	node@checked	runtime-exit in checked builds only
-std/host/system-reads/instance-locations.hd	#3116	node@checked	runtime-exit in checked builds only
-std/host/user-directories/directory-root-dialects.hd	#3116	node@checked	runtime-exit in checked builds only
-std/path/path-operations/absolute-paths.hd	#3116	node@checked	runtime-exit in checked builds only
 std/thread/a-scopes-closure-returns-a-reference-its-threads-borrow.hd	#3095		internal-error: Own copies a non-copyable value: a call result takes every operand's origins, not only its dependencies'
 std/validate/coverage/validate-collect-record-and-default-entry-point.hd	#3113	node@dev	runtime-exit: List.validated() returns Ok in dev
 std/validate/coverage/validate-collect-record-and-default-entry-point.hd	#3113	wasmtime@dev	runtime-exit: List.validated() returns Ok in dev
@@ -51,10 +41,8 @@ cli/property-generator-trap	#3080		#3059 migration: CLI case fails after the swi
 cli/repl-host	#3098		List value display: dbg_layout copies a non-copyable List
 cli/repl-value	#3098		List value display: dbg_layout copies a non-copyable List
 cli/unknown-name-suggestions	#3080		#3059 migration: CLI case fails after the switch
-std/host/map-providers/map-args-env.hd	#3081		#3059 migration: use-of-moved-value
 lang/modules/prelude/dbg-without-requirement.hd	#3098		internal-error: dbg_layout copies a List
 lang/expressions/expression-categories/a-compound-element-store-whose-right-side-reads-the-same-list.hd	#3109		conflicting-access: compound element store reads the same list
-lang/references/reading-through-a-reference/a-reference-layout-keeps-copy-and-store-counts-balanced.hd	#3116	node@checked	runtime-exit in checked builds only
 std/regex/searching/regex-matches-groups-replacements-and-splits-agree-with-a-reference-engine.hd	#3116	node@checked	runtime-exit in checked builds only
 lang/references/dependent-results/a-copied-box-keeps-a-dependent-reference-independent-of-its-list.hd	#3108		conflicting-access: a copied counted pointer keeps the list borrowed
 lang/expressions/postfix-expressions/indexing/map-index-a-literal-key-is-no-string.hd	#3121		no-diagnostic: borrowed numeric literal accepted for a string Map key
@@ -78,8 +66,6 @@ lang/traits/trait-implementations/implementation-ownership/builtin-home-u64.hd	#
 lang/traits/trait-implementations/implementation-ownership/builtin-home-u8.hd	#3101		nonlocal-impl: builtin home diagnostic belongs to core
 lang/traits/trait-implementations/implementation-ownership/builtin-home-usize.hd	#3101		nonlocal-impl: builtin home diagnostic belongs to core
 lang/types/map-key-types/user-map-key-bound.hd	#3092		extra map key bound diagnostic after rejection
-std/host/plain-reads/host-args-env.hd	#3116	node@optimized+checked	runtime-exit in optimized checked conformance; default and optimized pass
-std/host/user-directories/user-directory-policy.hd	#3116	node@optimized+checked	runtime-exit in optimized checked conformance; default and optimized pass
 lang/traits/trait-implementations/implementation-targets/tuple-template-bounds-a-function-member-is-no-map-key.hd	#3092		extra FromMapLiteral diagnostic after an invalid key bound
 lang/traits/trait-implementations/implementation-targets/tuple-template-bounds-a-nested-tuple-with-a-float-member-is-no-map-key.hd	#3092		extra FromMapLiteral diagnostic after an invalid key bound
 lang/traits/trait-implementations/implementation-targets/tuple-template-bounds-an-unhashable-data-member-is-no-map-key.hd	#3092		extra FromMapLiteral diagnostic after an invalid key bound
