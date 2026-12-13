@@ -1,40 +1,7 @@
 # test: a function type with 33 inputs reports the 33rd, as a declaration does
 # Spec 07 Parameters: fn.limit.parameters.error.
 fn takes(
-    call: fn(
-        i32,
-        i32,
-        i32,
-        i32,
-        i32,
-        i32,
-        i32,
-        i32,
-        i32,
-        i32,
-        i32,
-        i32,
-        i32,
-        i32,
-        i32,
-        i32,
-        i32,
-        i32,
-        i32,
-        i32,
-        i32,
-        i32,
-        i32,
-        i32,
-        i32,
-        i32,
-        i32,
-        i32,
-        i32,
-        i32,
-        i32,
-        i32,
-        i32, # diagnostic: too-many-parameters
+    call: fn(i32, i32, i32, i32, i32, i32, i32, i32, i32, i32, i32, i32, i32, i32, i32, i32, i32, i32, i32, i32, i32, i32, i32, i32, i32, i32, i32, i32, i32, i32, i32, i32, i32, # diagnostic: too-many-parameters
     ) -> i32,
 ) -> i32:
     0

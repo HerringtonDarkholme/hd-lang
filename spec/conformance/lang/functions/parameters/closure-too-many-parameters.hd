@@ -35,4 +35,5 @@ pub fn main() -> void:
         p30: i64,
         p31: i64,
         p32: i64, # diagnostic: too-many-parameters
-    ) -> i64: p0
+    ) -> i64:
+        p0
