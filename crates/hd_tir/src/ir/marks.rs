@@ -33,12 +33,12 @@ pub const MARKS_INVARIANT: u8 = 26;
 /// A variant step in a path, beside its index.
 const VARIANT: u32 = 1 << 31;
 
-/// Gives every `copy` and `borrow` read mode `use` and keeps each `move`:
-/// the ownership passes keep the checker's moves and still infer the rest
-/// (#3095 phase 2).
+/// Gives every `copy` read mode `use` and keeps each `move` and `borrow`:
+/// the ownership passes keep the checker's moves and borrows and still
+/// infer copies (#3095 phase 2).
 pub fn unmark_reads(b: &mut Body) {
     for i in 0..b.len() {
-        if b.tags[i] == Tag::Read && b.data[i][1] != ReadMode::Move as u32 {
+        if b.tags[i] == Tag::Read && b.data[i][1] == ReadMode::Copy as u32 {
             b.data[i][1] = ReadMode::Use as u32;
         }
     }

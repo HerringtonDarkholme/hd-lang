@@ -708,6 +708,17 @@ impl Flow {
             held: vec![false; n],
         };
         let subs = body.inst_subs();
+        // The members of each `Scope`'s cleanup suites.
+        let mut cleanup = vec![false; n];
+        for i in 0..n {
+            if body.tags[i] == Tag::Scope {
+                for &suite in body.record(body.data[i][1]) {
+                    for &m in body.record(body.data[suite as usize][0]) {
+                        cleanup[m as usize] = true;
+                    }
+                }
+            }
+        }
         for i in 0..n {
             work!(1);
             slots(body, i, |loc, value, kind| {
@@ -757,11 +768,14 @@ impl Flow {
                 && let Some(local) = body.local_in_place(body.data[i][0])
             {
                 let made = out.locals[local.idx()];
-                // A cleanup borrow is an ownership lifetime use, not another
-                // function-value alias we may erase with its constructor.
+                // A cleanup suite's borrow is an ownership lifetime use, not
+                // another function-value alias we may erase with its
+                // constructor.
                 if made != unresolved
                     && (!matches!(body.tags[i], Tag::Read | Tag::Store)
-                        || body.tags[i] == Tag::Read && body.data[i][1] == ReadMode::Borrow as u32)
+                        || body.tags[i] == Tag::Read
+                            && body.data[i][1] == ReadMode::Borrow as u32
+                            && cleanup[i])
                 {
                     out.escapes[made as usize] = true;
                 }

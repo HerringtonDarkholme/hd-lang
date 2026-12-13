@@ -1,0 +1,16 @@
+# @dump: wat
+# @build: wasmtime release
+# `seen[pc] = true` after `if seen[pc]` checks `pc` once. The store moves
+# the old element out through a pointer (`Read move [ptr ...]`, as
+# `ptr.read()` takes the value), which writes no byte: the list's length,
+# a fact the read's check established, holds at the store.
+pub fn visit(n: usize, order: List[usize]) -> usize:
+    let mut seen: List[bool] = []
+    seen.resize(n, false)
+    let mut count: usize = 0
+    for pc in order:
+        if seen[pc]:
+            continue
+        seen[pc] = true
+        count += 1
+    count

@@ -70,6 +70,7 @@ mod known;
 mod late;
 mod lending_calls;
 mod lent;
+mod lent_moves;
 pub mod loans;
 pub(crate) mod loop_entry;
 mod moves;
@@ -1034,6 +1035,7 @@ pub struct OwnScratch {
     pub(crate) known: known::Tables,
     pub(crate) late: late::Tables,
     pub(crate) moves: moves::Tables,
+    lent_moves: flow::Flow,
     place_moves: place_moves::Tables,
     pub(crate) splice: splice::Tables,
     pub(crate) values: values::Tables,
@@ -1194,6 +1196,123 @@ fn retained_ty(b: &Body, i: usize) -> Option<Ty> {
     }
 }
 
+/// The checker's `borrow` of a value an instance copies, as a generic
+/// `T` read at `i32` or `string`, is a `use` like its `copy` marks:
+/// whether a read of a `Copy` value takes a count is the passes' question
+/// (#3095, Q1). A `borrow` of a value no instance copies stays: it takes
+/// no count, and its place outlives its value (invariant 26). So does a
+/// `borrow` whose value nothing uses: no read of a value, but the mark
+/// that keeps a place alive to a cleanup suite (`crate::inline`).
+fn copy_borrows(b: &mut Body, cx: &dyn OwnCx) {
+    let copied: Vec<usize> = (0..b.len())
+        .filter(|&i| {
+            b.tags[i] == Tag::Read
+                && b.data[i][1] == ReadMode::Borrow as u32
+                && cx.copies(b.ty[i]) == Tri::Yes
+        })
+        .collect();
+    if copied.is_empty() {
+        return;
+    }
+    let mut used = vec![false; b.len()];
+    let mut ops = Vec::new();
+    for i in 0..b.len() {
+        operands(b, i, &mut ops);
+        for op in &ops {
+            used[op.value as usize] = true;
+        }
+    }
+    for i in copied {
+        if used[i] {
+            b.data[i][1] = ReadMode::Use as u32;
+        }
+    }
+}
+
+/// Each place rooted at a `borrow` read's value is the read's own place,
+/// extended: after `%v = Read borrow [$l .a]`, `[%v as .Some .0]` is
+/// `[$l .a as .Some .0]`, as MIR projects the matched place itself, not a
+/// temporary of it; a borrow of a part of a value, `[%t as .Ok .0]`, the
+/// same. So is each place rooted at a binding local whose one
+/// `Store` is of such a read and that no closure captures, as a match
+/// guard's view of its payload (`flow.match.guard.borrow`). A move out of
+/// a payload is then a partial move of `$l`, which drop elaboration
+/// follows, and the place reads what the borrow reads: nothing changes it
+/// while the borrow's value lives (invariant 26). The read and the store
+/// stay for their other uses, a scrutinee's test. One pass in instruction
+/// order, as a place's root comes first; O(instructions).
+fn lend_places(b: &mut Body) {
+    use crate::ir::{Place, PlaceRoot};
+    if !(0..b.len()).any(|i| b.is_borrow(u32_of(i))) {
+        return;
+    }
+    // Each local's whole stores, or `NONE` when anything else may change it.
+    let mut stores = vec![0u32; b.local_ty.len()];
+    for i in 0..b.len() {
+        if b.tags[i] == Tag::Store
+            && let Some(l) = b.view(b.data[i][0]).local()
+        {
+            stores[l as usize] = stores[l as usize].saturating_add(1);
+        }
+    }
+    for c in &b.cap_local {
+        stores[c.idx()] = NONE;
+    }
+    let mut lent: hd_base::HashMap<u32, Place> = hd_base::HashMap::default();
+    let mut held: hd_base::HashMap<u32, Place> = hd_base::HashMap::default();
+    for i in 0..b.len() {
+        let tag = b.tags[i];
+        let borrow = tag == Tag::Read && b.data[i][1] == ReadMode::Borrow as u32;
+        if tag.operands().0 != crate::ir::Op::Place
+            || (lent.is_empty() && !borrow)
+            || (b.data[i][0] & crate::ir::place::BARE_LOCAL != 0
+                && !borrow
+                && tag != Tag::Store
+                && !held.contains_key(&(b.data[i][0] & !crate::ir::place::BARE_LOCAL)))
+        {
+            continue;
+        }
+        let Some(mut p) = b.decode_place(b.data[i][0]) else {
+            continue;
+        };
+        let base = match p.root {
+            PlaceRoot::Value(r) => r.as_inst().and_then(|v| lent.get(&v.0)),
+            PlaceRoot::Local(l) if tag != Tag::Store || !p.proj.is_empty() => held.get(&l.raw()),
+            _ => None,
+        };
+        // A reference addresses memory: a part of a value has none.
+        let addressable = |q: &Place| {
+            tag != Tag::Ref
+                || !matches!(q.root, PlaceRoot::Value(_))
+                || q.proj.contains(&crate::ir::Proj::Deref)
+        };
+        if let Some(base) = base.filter(|q| addressable(q)) {
+            let mut whole = base.clone();
+            whole.proj.extend_from_slice(&p.proj);
+            b.data[i][0] = match (whole.root, whole.proj.is_empty(), whole.words()) {
+                (PlaceRoot::Local(l), true, _) => l.raw() | crate::ir::place::BARE_LOCAL,
+                (_, _, Some(words)) => b.push_record(&words),
+                (_, _, None) => continue,
+            };
+            p = whole;
+        }
+        let rooted = match p.root {
+            PlaceRoot::Local(_) => true,
+            PlaceRoot::Value(r) => r.as_inst().is_some(),
+            _ => false,
+        };
+        if borrow && rooted {
+            lent.insert(u32_of(i), p);
+        } else if tag == Tag::Store
+            && let (PlaceRoot::Local(l), true) = (p.root, p.proj.is_empty())
+            && stores[l.idx()] == 1
+            && let Some(at) = lent.get(&b.data[i][1])
+        {
+            held.insert(l.raw(), at.clone());
+        }
+    }
+}
+
 /// A capture the checker shares only because its type may not copy
 /// (`local_flags::COPY_CAPTURE`) is a copy in a body whose type for it
 /// copies, as an instance of `i32` does: no cell, no allocation. Nothing
@@ -1218,6 +1337,9 @@ pub fn copy_captures(b: &mut Body, cx: &dyn OwnCx) {
 /// The copy verifier ([`uncopied`]) leaves its findings in `scratch`.
 /// Malformed insertion or splice inputs return their structural error.
 pub fn run(b: &mut Body, cx: &dyn OwnCx, scratch: &mut OwnScratch) -> Result<(), String> {
+    copy_borrows(b, cx);
+    lent_moves::run(b, cx, &mut scratch.lent_moves);
+    lend_places(b);
     copy_captures(b, cx);
     scopes::lower(b)?;
     return_loan::forward_places(b, cx);
