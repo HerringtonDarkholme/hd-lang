@@ -132,7 +132,7 @@ fn eval(e: &Expr) -> Result[i64, LispError]:
         .Call(op, args) =>
             let mut values: List[i64] = []
             for arg in args:
-                values.push(eval(&arg)?)
+                values.push(eval(arg)?)
             if values.is_empty():
                 return .Err(.NoArguments(op))
             let acc = values[0]

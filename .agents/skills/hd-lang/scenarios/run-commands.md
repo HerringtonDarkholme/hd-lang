@@ -33,7 +33,7 @@ tests:
         process.reply("git", .Ok(ProcessOutput { stdout: "main\n" }))
         $.with(Process=process):
             assert_equal(current_branch!().ok(), .Some("main"))
-        assert_equal(process.received()[0].args, ["rev-parse", "--abbrev-ref", "HEAD"])
+        assert_equal(&process.received()[0].args, &["rev-parse", "--abbrev-ref", "HEAD"])
 
     it("lists changed files"):
         process := ScriptedProcess::new()

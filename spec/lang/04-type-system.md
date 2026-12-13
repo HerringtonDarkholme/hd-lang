@@ -1340,11 +1340,11 @@ struct Stock:
 
 fn restock(shelves: Map[string, Stock]) -> Map[string, Stock]:
     let mut stock = shelves
-    stock["apple"].count = 5  # changes the value in place
+    stock[&"apple"].count = 5  # changes the value in place
     stock
 
 fn count(shelves: Map[string, Stock]) -> i32:
-    found := &shelves["apple"]
+    found := &shelves[&"apple"]
     found.count
 ```
 

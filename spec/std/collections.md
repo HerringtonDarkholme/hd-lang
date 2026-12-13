@@ -593,12 +593,12 @@ fn tally(words: List[string]) -> Map[string, usize]:
 use std.collections.counts
 
 fn shelf_count(stock: &Map[string, List[string]], item: string) -> usize:
-    match stock.get_ref(item):  # &List[string]?: borrows the stored list
+    match stock.get_ref(&item):  # &List[string]?: borrows the stored list
         .Some(shelves) => shelves.len()
         .None => 0
 
 fn summary(stock: Map[string, i32]) -> string:
-    if stock.contains_key("tea"):
+    if stock.contains_key(&"tea"):
         return "${stock.keys().count()} items"
     "no tea"
 
@@ -1045,7 +1045,7 @@ Both methods return lazy cursors that borrow both sets, rather than building a r
 use std.collections.Set
 
 fn combined(left: &Set[i32], right: &Set[i32]) -> Set[i32]:
-    left.union(right).collect()
+    left.union(right).map(fn(value): *value).collect()
 ```
 
 1. r[std-collections.set.union.value] `Set[T].union['a](&'a self, other: &'a Set[T]) -> Union[T, 'a]` yields each element present in either input, without duplicates.

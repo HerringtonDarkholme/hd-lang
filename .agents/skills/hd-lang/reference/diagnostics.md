@@ -55,7 +55,7 @@ covers many causes, so match on the middle column.
 | `not-writable` | `let p = P { x: 1 }` then `p.x = 2` | `let mut p = ...` |
 | `not-writable` | `let xs: List[string] = []` then `xs.push(x)` | `let mut xs: List[string] = []` |
 | `not-writable` | `p.bump()` on a `:=` binding, where `bump` takes `&mut self` | `let mut p = ...` |
-| `not-writable` | `xs.push(x)` on a parameter `xs: List[i32]` | to change the caller's list: `xs: &mut List[i32]`, called as `f(&mut xs)`. To change a private copy: `let mut ys = xs` |
+| `not-writable` | `xs.push(x)` on a parameter `xs: List[i32]` | to change the caller's list: `xs: &mut List[i32]`, called as `f(&mut xs)`. To take ownership and change it locally: `let mut ys = xs` |
 | `not-writable` | a write through a `&P` parameter | take `&mut P` |
 | `pattern-arity` | `.Rect(_)` for a variant with two fields | one pattern per field: `.Rect(_, _)` |
 | `prelude-name-shadow` | a function named `string`, `f32`, `println`, `List` | another name |

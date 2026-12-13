@@ -82,9 +82,9 @@ use std.process.Command
 
 pub fn main() -> void $ Console:
     base := Command::new("git").args(["-C", "repo"])
-    status := box(*base)
+    status := box(base.clone())
     status.arg("status")
-    log := box(*base)
+    log := box(base.clone())
     log.arg("log")
     println(status.args.join(" "))
     println(log.args.join(" "))
@@ -462,17 +462,17 @@ fn status_of(line: string) -> i32?:
 fn errors_by_status(lines: &List[string]) -> Map[i32, usize]:
     let mut counts: Map[i32, usize] = {}
     for line in lines:
-        match status_of(line):
+        match status_of(*line):
             .Some(code) => if code >= 500:
-                counts[code] = counts.get(code).unwrap_or(0) + 1
+                counts[code] = counts.get(&code).copied().unwrap_or(0) + 1
             .None => pass
     counts
 
 tests:
     it("counts server errors by status"):
         lines := ["\"GET /ok\" 200", "\"POST /x\" 500", "\"GET /y\" 502", "\"GET /z\" 500"]
-        assert_equal(errors_by_status(&lines).get(500), .Some(2), reason="two 500s")
-        assert_equal(errors_by_status(&lines).get(502), .Some(1), reason="one 502")
+        assert_equal(errors_by_status(&lines).get(&500).copied(), .Some(2), reason="two 500s")
+        assert_equal(errors_by_status(&lines).get(&502).copied(), .Some(1), reason="one 502")
 ```
 
 Write the pattern as a raw string, `r"..."`, so `\d` needs no second
@@ -490,7 +490,7 @@ fn label_words(text: string) -> string:
     let mut names: Map[string, string] = {}
     words.replace_all(text, fn(c):
         word := c.get(0).expect("whole match").text
-        match names.get(word):
+        match names.get(&word).copied():
             .Some(known) => known
             .None =>
                 label := "word${names.len() + 1}"
@@ -787,6 +787,7 @@ rules are in [Collections](../../spec/std/collections.md) and
 
 ```hd
 use std.collections.Set
+@derive(Clone)
 struct Item:
     name: string
     price: i32
@@ -801,7 +802,7 @@ tests:
     it("groups by tag and sorts by price"):
         items := sample()
         by_tag := items.group_by(fn(item: &Item) -> string: item.tags[0])
-        assert_equal(by_tag.get("fruit").map(fn(list): list.len()), .Some(1), reason="one fruit")
+        assert_equal(by_tag.get(&"fruit").map(fn(list): list.len()), .Some(1), reason="one fruit")
         cheap := items.sorted_by_key(fn(item: &Item) -> i32: item.price)
         assert_equal(cheap[0].name, "apple", reason="cheapest first")
 

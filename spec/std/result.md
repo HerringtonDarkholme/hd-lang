@@ -33,7 +33,7 @@ enum ConfigError:
     Number(error: ParseNumberError)
 
 fn setting(settings: Map[string, string], key: string) -> Result[string, ConfigError]:
-    match settings.get(key):
+    match settings.get(&key).copied():
         .Some(text) => .Ok(text)
         .None => .Err(ConfigError.Missing)
 
@@ -64,7 +64,7 @@ enum ConfigError:
     Number(error: ParseNumberError)
 
 fn setting(settings: Map[string, string], key: string) -> Result[string, ConfigError]:
-    match settings.get(key):
+    match settings.get(&key).copied():
         .Some(text) => .Ok(text)
         .None => .Err(ConfigError.Missing)
 

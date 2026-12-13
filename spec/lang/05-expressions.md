@@ -922,12 +922,12 @@ fn invalid(items: List[i32], i: i32) -> void:
 
 ```text
 fn score(scores: Map[string, i32], name: string) -> i32:
-    match scores.get(name):
+    match scores.get(&name).copied():
         .Some(value) => value
         .None => 0
 
 fn strict(scores: Map[string, i32], name: string) -> i32:
-    scores[name]  # panics with index-out-of-bounds when `name` is absent
+    scores[&name]  # panics with index-out-of-bounds when `name` is absent
 ```
 
 > **Why.** A map read means one thing everywhere: `m[k]`,

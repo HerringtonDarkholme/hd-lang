@@ -31,7 +31,7 @@ fn summarize!() -> Result[Summary, ConsoleError] $ ConsoleInput:
 
 pub fn main!() -> Result[void, ConsoleError] $ Console + ConsoleInput:
     summary := summarize!()?
-    for message in summary.errors:
+    for message in &summary.errors:
         println(message)
     println("${summary.errors.len()} errors in ${summary.lines} lines")
     .Ok(())
