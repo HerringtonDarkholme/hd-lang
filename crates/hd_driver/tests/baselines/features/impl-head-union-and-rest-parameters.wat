@@ -7,7 +7,7 @@
   (import "fixture" "impl[T] FromListLiteral[T] for List[T].literal_push[string]" (func $"impl[T] FromListLiteral[T] for List[T].literal_push[string]" (param i32 i32 i32)))
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "impl StringBuilder.unsigned_width" (func $"impl StringBuilder.unsigned_width" (param i64) (result i32)))
-  (import "fixture" "release_value[(i32, List[string]...)]" (func $"release_value[(i32, List[string]...)]" (param i32)))
+  (import "fixture" "release_value[(i32, std.collections.list.List[string]...)]" (func $"release_value[(i32, std.collections.list.List[string]...)]" (param i32)))
   (import "fixture" "impl StringBuilder.value_new" (func $"impl StringBuilder.value_new" (param i32) (result i32 i32)))
   (import "fixture" "retain" (func $retain (param i32)))
   (import "fixture" "impl StringBuilder.value_at" (func $"impl StringBuilder.value_at" (param i32 i32) (result i32)))
@@ -246,7 +246,7 @@
       local.get $rest
       if
         local.get $rest
-        call $"release_value[(i32, List[string]...)]"
+        call $"release_value[(i32, std.collections.list.List[string]...)]"
       end
       i32.const 0
       local.set $rest

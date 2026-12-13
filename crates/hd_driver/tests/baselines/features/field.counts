@@ -16,7 +16,7 @@ fn read_field(r: Rec) -> usize:
 fn take_field(r: Rec) -> string:
     r.name
 > app/main/take_field
->   release List[string] (last use)
+>   release std.collections.list.List[string] (last use)
 
 fn write_field(r: Rec, n: string) -> Rec:
     let mut s = r

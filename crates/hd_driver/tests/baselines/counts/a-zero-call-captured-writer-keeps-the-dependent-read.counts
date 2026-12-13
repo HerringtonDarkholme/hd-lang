@@ -31,7 +31,7 @@ fn element() -> string:
     change := fn() -> void: ps[0] = box(P { name: "b" })
 > app/main/element
 >   release *mut app.main.P (last use)
->   retain *mut List[*mut app.main.P] (stored)
+>   retain *mut std.collections.list.List[*mut app.main.P] (stored)
     d := name_of(ps[0])
     repeat(0, change)
     *d

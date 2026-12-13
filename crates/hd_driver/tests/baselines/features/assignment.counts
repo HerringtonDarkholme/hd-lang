@@ -17,7 +17,7 @@ fn compound(a: string) -> string:
 fn assign_list(xs: List[string], ys: List[string]) -> usize:
     let zs = xs
 > app/main/assign_list
->   release List[string] (overwritten)
->   release List[string] (last use)
+>   release std.collections.list.List[string] (overwritten)
+>   release std.collections.list.List[string] (last use)
     zs = ys
     zs.len()

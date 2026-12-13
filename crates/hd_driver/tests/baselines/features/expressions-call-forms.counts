@@ -11,7 +11,7 @@ fn join2(first: string, second: string) -> usize:
 fn count(values...: List[string]) -> usize:
     values.len()
 > app/main/count
->   release List[string] (last use)
+>   release std.collections.list.List[string] (last use)
 
 fn named(a: string, b: string) -> usize:
     join2(second=a, first=b)
@@ -28,4 +28,4 @@ fn spread_list(xs: List[string]) -> usize:
 fn collect(a: string, b: string) -> usize:
     count(a, b)
 > app/main/collect
->   release List[string] (last use)
+>   release std.collections.list.List[string] (last use)

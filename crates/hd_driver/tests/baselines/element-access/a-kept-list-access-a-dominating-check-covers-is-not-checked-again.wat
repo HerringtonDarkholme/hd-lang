@@ -10,7 +10,7 @@
   (import "fixture" "impl[T] Iterator[T] for ListIntoIter[T].next[usize]" (func $"impl[T] Iterator[T] for ListIntoIter[T].next[usize]" (param i32) (result i32 i32)))
   (import "fixture" "std/rt.alloc/release_value[std.collections.list.ListIntoIter[usize]]'2" (func $"std/rt.alloc/release_value[std.collections.list.ListIntoIter[usize]]'2" (param i32)))
   (import "fixture" "impl[T, I < Unsigned] Index[I] for List[T].index[u8, usize]" (func $"impl[T, I < Unsigned] Index[I] for List[T].index[u8, usize]" (param i32 i32) (result i32)))
-  (import "fixture" "release_value[List[u8]]" (func $"release_value[List[u8]]" (param i32)))
+  (import "fixture" "release_value[std.collections.list.List[u8]]" (func $"release_value[std.collections.list.List[u8]]" (param i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
@@ -443,11 +443,11 @@
     local.get $t0
     i32.const 128
     i32.add
-    call $"release_value[List[u8]]"
+    call $"release_value[std.collections.list.List[u8]]"
     local.get $t0
     i32.const 48
     i32.add
-    call $"release_value[List[u8]]"
+    call $"release_value[std.collections.list.List[u8]]"
     local.get $t0
     i32.const 208 ;; &"list index out of bounds"
     i32.add
@@ -721,7 +721,7 @@
     local.get $t0
     i32.const 48
     i32.add
-    call $"release_value[List[u8]]"
+    call $"release_value[std.collections.list.List[u8]]"
     local.get $t0
     i32.const 128
     i32.add

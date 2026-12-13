@@ -5,7 +5,7 @@
   (import "fixture" "app/log/recorded" (func $app/log/recorded (result i32 i32 i32)))
   (import "fixture" "impl[T] FromListLiteral[T] for List[T].literal_with_capacity[u64]" (func $"impl[T] FromListLiteral[T] for List[T].literal_with_capacity[u64]" (param i32) (result i32 i32 i32)))
   (import "fixture" "impl[T] FromListLiteral[T] for List[T].literal_push[string]" (func $"impl[T] FromListLiteral[T] for List[T].literal_push[string]" (param i32 i32 i32)))
-  (import "fixture" "assert_equal[List[string]]" (func $"assert_equal[List[string]]" (param i32 i32 i32 i32 i32 i32 i32 i32)))
+  (import "fixture" "assert_equal[std.collections.list.List[string]]" (func $"assert_equal[std.collections.list.List[string]]" (param i32 i32 i32 i32 i32 i32 i32 i32)))
   (import "fixture" "app/b/b" (func $app/b/b (result i32 i32)))
   (import "fixture" "retain" (func $retain (param i32)))
   (import "fixture" "impl StringBuilder.text_width" (func $"impl StringBuilder.text_width" (param i32 i32) (result i32)))
@@ -144,7 +144,7 @@
       local.get $t6
       i32.const 1035 ;; &"identity order among ready cycles"
       i32.const 33
-      call $"assert_equal[List[string]]"
+      call $"assert_equal[std.collections.list.List[string]]"
     ;; 19 |         assert_equal("${b()}${c()}", "bca", reason="every module is in use")
       call $app/b/b
       local.set $t8

@@ -13,7 +13,7 @@ fn bind(s: string) -> usize:
 fn bind_twice(xs: List[string]) -> usize:
     ys := &xs
 > app/main/bind_twice
->   release List[string] (last use)
+>   release std.collections.list.List[string] (last use)
     ys.len() + xs.len()
 
 fn bind_kept(xs: List[string], all: &mut List[List[string]]) -> void:

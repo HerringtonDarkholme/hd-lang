@@ -21,7 +21,7 @@ fn shared_list(s: string) -> usize:
 > app/main/shared_list
 >   retain string (stored)
     xs.len()
->   (no span) release List[string] (last use)
+>   (no span) release std.collections.list.List[string] (last use)
 
 fn copy_shares(s: string) -> usize:
     let n: usize = 0
@@ -34,6 +34,6 @@ fn copy_shares(s: string) -> usize:
 fn through_ptr(items: *mut List[string], s: string) -> fn() -> void:
     fn() -> void: items.push(s)
 > app/main/through_ptr
->   retain *mut List[string] (stored)
+>   retain *mut std.collections.list.List[string] (stored)
 >   retain string (stored)
->   release *mut List[string] (last use)
+>   release *mut std.collections.list.List[string] (last use)

@@ -30,4 +30,4 @@ fn total(words: &List[string]) -> usize:
 fn finish(words: List[string]) -> usize:
     words.len()
 > std/rt_tests.stage_case/finish
->   release List[string] (last use)
+>   release std.collections.list.List[string] (last use)

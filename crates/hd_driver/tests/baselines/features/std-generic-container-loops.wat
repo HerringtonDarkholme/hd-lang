@@ -6,14 +6,14 @@
   (import "fixture" "impl[T < Clone] Clone for List[T].clone[string]" (func $"impl[T < Clone] Clone for List[T].clone[string]" (param i32) (result i32 i32 i32)))
   (import "fixture" "impl[T, I < Unsigned] Index[I] for List[T].index[i64, usize]" (func $"impl[T, I < Unsigned] Index[I] for List[T].index[i64, usize]" (param i32 i32) (result i32)))
   (import "fixture" "release_value[Queue[string]]" (func $"release_value[Queue[string]]" (param i32)))
-  (import "fixture" "release_value[List[string]]" (func $"release_value[List[string]]" (param i32)))
+  (import "fixture" "release_value[std.collections.list.List[string]]" (func $"release_value[std.collections.list.List[string]]" (param i32)))
   (import "fixture" "impl[T] List[T].reserve_for[(i64, usize)]" (func $"impl[T] List[T].reserve_for[(i64, usize)]" (param i32 i32)))
   (import "fixture" "impl[T] List[T].reserve_for[string]" (func $"impl[T] List[T].reserve_for[string]" (param i32 i32)))
   (import "fixture" "string_order" (func $string_order (param i32 i32 i32 i32) (result i32)))
   (import "fixture" "retain" (func $retain (param i32)))
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "impl[T < Clone] Clone for List[T].clone[i64]" (func $"impl[T < Clone] Clone for List[T].clone[i64]" (param i32) (result i32 i32 i32)))
-  (import "fixture" "release_value[List[(i64, usize)]]" (func $"release_value[List[(i64, usize)]]" (param i32)))
+  (import "fixture" "release_value[std.collections.list.List[(i64, usize)]]" (func $"release_value[std.collections.list.List[(i64, usize)]]" (param i32)))
   (import "fixture" "release_value[Queue[(i64, usize)]]" (func $"release_value[Queue[(i64, usize)]]" (param i32)))
   (import "fixture" "impl[T] List[T].with_capacity[(string, *std.meta.Inspectable)]" (func $"impl[T] List[T].with_capacity[(string, *std.meta.Inspectable)]" (param i32) (result i32 i32 i32)))
   (import "fixture" "impl[T < Clone] Clone for List[T].clone[(i64, usize)]" (func $"impl[T < Clone] Clone for List[T].clone[(i64, usize)]" (param i32) (result i32 i32 i32)))
@@ -616,7 +616,7 @@
     local.get $t0
     i32.const 56
     i32.add
-    call $"release_value[List[string]]"
+    call $"release_value[std.collections.list.List[string]]"
     i32.add
     ;; 45 |     let mut q = Queue::[string].new()
     local.get $t0
@@ -1120,7 +1120,7 @@
     local.get $t0
     i32.const 56
     i32.add
-    call $"release_value[List[(i64, usize)]]"
+    call $"release_value[std.collections.list.List[(i64, usize)]]"
     local.get $t0
     i32.const 8
     i32.add
@@ -1304,7 +1304,7 @@
     local.get $t0
     i32.const 56
     i32.add
-    call $"release_value[List[(i64, usize)]]"
+    call $"release_value[std.collections.list.List[(i64, usize)]]"
     local.get $t0
     i32.const 8
     i32.add

@@ -15,7 +15,7 @@
   (import "fixture" "impl[T] FromListLiteral[T] for List[T].literal_push[Item]" (func $"impl[T] FromListLiteral[T] for List[T].literal_push[Item]" (param i32 i32 i32 i32)))
   (import "fixture" "impl[T < Clone] Clone for List[T].clone[Item]" (func $"impl[T < Clone] Clone for List[T].clone[Item]" (param i32) (result i32 i32 i32)))
   (import "fixture" "impl[T, I < Unsigned] IndexMut[I] for List[T].index_mut[Item, usize]" (func $"impl[T, I < Unsigned] IndexMut[I] for List[T].index_mut[Item, usize]" (param i32 i32) (result i32)))
-  (import "fixture" "release_value[List[Item]]" (func $"release_value[List[Item]]" (param i32)))
+  (import "fixture" "release_value[std.collections.list.List[Item]]" (func $"release_value[std.collections.list.List[Item]]" (param i32)))
   (import "fixture" "release_value[Outer]" (func $"release_value[Outer]" (param i32 i32 i32 i32 i32)))
   (import "fixture" "println[usize]" (func $"println[usize]" (param i32 i32 i32)))
   (import "fixture" "retain_known" (func $retain_known (param i32)))
@@ -731,7 +731,7 @@
     local.get $t0
     i32.const 160
     i32.add
-    call $"release_value[List[Item]]"
+    call $"release_value[std.collections.list.List[Item]]"
     ;; 54 |     let mut o = Outer { item: Item { batches: box([0]), depots: box({ "a": 1 }), r: 0 }, tag: "t" }
     local.get $t7
     ;; 58 |     println(used_after(&mut items, 0) + o.item.r + shared[0].r + local_part())
@@ -752,7 +752,7 @@
     local.get $t0
     i32.const 200
     i32.add
-    call $"release_value[List[Item]]"
+    call $"release_value[std.collections.list.List[Item]]"
     call $local_part
     i32.add
     local.get $provider0

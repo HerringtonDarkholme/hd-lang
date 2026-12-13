@@ -18,13 +18,13 @@ pub fn dropped(xs: List[string], s: string) -> usize:
     t := other(s)
     ys.len() + t.len()
 > app/main/dropped
->   release List[string] (last use)
+>   release std.collections.list.List[string] (last use)
 
 pub fn copied(xs: List[string]) -> usize:
     ys := (xs.clone(), xs)
     ys._0.len() + ys._1.len()
 > app/main/copied
->   release (List[string], List[string]) (last use)
+>   release (std.collections.list.List[string], std.collections.list.List[string]) (last use)
 
 pub struct Ring:
     next: *mut Ring?

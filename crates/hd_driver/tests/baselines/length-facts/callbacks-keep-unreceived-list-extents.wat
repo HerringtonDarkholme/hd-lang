@@ -3,7 +3,7 @@
 (module
   (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "impl[T, I < Unsigned] Index[I] for List[T].index[usize, usize]" (func $"impl[T, I < Unsigned] Index[I] for List[T].index[usize, usize]" (param i32 i32) (result i32)))
-  (import "fixture" "release_value[List[usize]]" (func $"release_value[List[usize]]" (param i32)))
+  (import "fixture" "release_value[std.collections.list.List[usize]]" (func $"release_value[std.collections.list.List[usize]]" (param i32)))
   (import "fixture" "heap" (memory $heap 129))
   (func $probe_range_sort (param $n i32) (result i32) (local $t2 i32) (local $t1 i32) (local $t3 i64) (local $t4 i64) (local $xs i32) (local $sum i32) (local $t0 i32)
     ;; ...
@@ -81,7 +81,7 @@
       local.get $xs
       if
         local.get $xs
-        call $"release_value[List[usize]]"
+        call $"release_value[std.collections.list.List[usize]]"
       end
       i32.const 0
       local.set $xs
@@ -93,7 +93,7 @@
 (module
   (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "impl[T, I < Unsigned] Index[I] for List[T].index[usize, usize]" (func $"impl[T, I < Unsigned] Index[I] for List[T].index[usize, usize]" (param i32 i32) (result i32)))
-  (import "fixture" "release_value[List[usize]]" (func $"release_value[List[usize]]" (param i32)))
+  (import "fixture" "release_value[std.collections.list.List[usize]]" (func $"release_value[std.collections.list.List[usize]]" (param i32)))
   (import "fixture" "heap" (memory $heap 129))
   (func $probe_range_sort (param $n i32) (result i32) (local $t2 i32) (local $t1 i32) (local $t3 i64) (local $t4 i64) (local $xs i32) (local $sum i32) (local $t0 i32)
     ;; ...
@@ -171,7 +171,7 @@
       local.get $xs
       if
         local.get $xs
-        call $"release_value[List[usize]]"
+        call $"release_value[std.collections.list.List[usize]]"
       end
       i32.const 0
       local.set $xs
@@ -181,7 +181,7 @@
 )
 == @build: release
 (module
-  (import "fixture" "release_value[List[usize]]" (func $"release_value[List[usize]]" (param i32)))
+  (import "fixture" "release_value[std.collections.list.List[usize]]" (func $"release_value[std.collections.list.List[usize]]" (param i32)))
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 7 funcref))
   (func $probe_range_sort (param $n i32) (result i32) (local $t0 i32) (local $t2 i32) (local $sum i32) (local $t1 i32)
@@ -276,7 +276,7 @@
     local.get $t0
     i32.const 48
     i32.add
-    call $"release_value[List[usize]]"
+    call $"release_value[std.collections.list.List[usize]]"
     ;; ...
   )
 )

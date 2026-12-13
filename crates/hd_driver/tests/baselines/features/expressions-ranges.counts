@@ -15,7 +15,7 @@ fn width(r: Range[usize]) -> usize:
 fn lens(xs: List[string]) -> usize:
     let n: usize = 0
 > app/main/lens
->   release List[string] (last use)
+>   release std.collections.list.List[string] (last use)
     for i in 0..xs.len():
         n += xs[i].len()
     n

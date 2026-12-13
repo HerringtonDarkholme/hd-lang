@@ -5,7 +5,7 @@
   (import "fixture" "retain_known" (func $retain_known (param i32)))
   (import "fixture" "rt:release_ref'1" (func $rt:release_ref'1 (param i32)))
   (import "fixture" "rt:release_ref'2" (func $rt:release_ref'2 (param i32)))
-  (import "fixture" "release_value[List[*mut Node]]" (func $"release_value[List[*mut Node]]" (param i32)))
+  (import "fixture" "release_value[std.collections.list.List[*mut Node]]" (func $"release_value[std.collections.list.List[*mut Node]]" (param i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
@@ -97,7 +97,7 @@
     local.get $t0
     i32.const 8
     i32.add
-    call $"release_value[List[*mut Node]]"
+    call $"release_value[std.collections.list.List[*mut Node]]"
     local.get $t0
     i32.const 40
     i32.add
@@ -166,7 +166,7 @@
     local.get $t0
     i32.const 8
     i32.add
-    call $"release_value[List[*mut Node]]"
+    call $"release_value[std.collections.list.List[*mut Node]]"
     local.get $t1
     local.get $t0
     i32.const 40

@@ -17,7 +17,7 @@
   (import "fixture" "rt:release_spilled'3" (func $rt:release_spilled'3 (param i32 i32 i32)))
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "println[usize]" (func $"println[usize]" (param i32 i32 i32)))
-  (import "fixture" "release_value[List[Shade]]" (func $"release_value[List[Shade]]" (param i32)))
+  (import "fixture" "release_value[std.collections.list.List[Shade]]" (func $"release_value[std.collections.list.List[Shade]]" (param i32)))
   (import "fixture" "impl[T] Iterator[T] for ListIntoIter[T].next[i64]" (func $"impl[T] Iterator[T] for ListIntoIter[T].next[i64]" (param i32) (result i32 i64)))
   (import "fixture" "std/rt.alloc/release_value[std.collections.list.ListIntoIter[i64]]'2" (func $"std/rt.alloc/release_value[std.collections.list.ListIntoIter[i64]]'2" (param i32)))
   (import "fixture" "impl[T] List[T].with_capacity[Point]" (func $"impl[T] List[T].with_capacity[Point]" (param i32) (result i32 i32 i32)))
@@ -713,7 +713,7 @@
       local.get $t0
       i32.const 8
       i32.add
-      call $"release_value[List[Shade]]"
+      call $"release_value[std.collections.list.List[Shade]]"
     else
       local.get $t0
       i32.load $heap offset=24
@@ -985,7 +985,7 @@
       local.get $t0
       i32.const 8
       i32.add
-      call $"release_value[List[Shade]]"
+      call $"release_value[std.collections.list.List[Shade]]"
     else
       local.get $t0
       i32.load $heap offset=24
@@ -1257,7 +1257,7 @@
       local.get $t0
       i32.const 8
       i32.add
-      call $"release_value[List[Shade]]"
+      call $"release_value[std.collections.list.List[Shade]]"
     else
       local.get $t0
       i32.load $heap offset=24

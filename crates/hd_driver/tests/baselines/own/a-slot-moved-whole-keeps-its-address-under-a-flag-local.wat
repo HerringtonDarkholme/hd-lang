@@ -11,7 +11,7 @@
   (import "fixture" "std/rt.alloc/release_value[std.rt_tests.stage_case.Held]'1" (func $"std/rt.alloc/release_value[std.rt_tests.stage_case.Held]'1" (param i32)))
   (import "fixture" "impl[T] FromListLiteral[T] for List[T].literal_with_capacity[string]" (func $"impl[T] FromListLiteral[T] for List[T].literal_with_capacity[string]" (param i32) (result i32 i32 i32)))
   (import "fixture" "impl[T] FromListLiteral[T] for List[T].literal_push[string]" (func $"impl[T] FromListLiteral[T] for List[T].literal_push[string]" (param i32 i32 i32)))
-  (import "fixture" "release_value[List[string]]" (func $"release_value[List[string]]" (param i32)))
+  (import "fixture" "release_value[std.collections.list.List[string]]" (func $"release_value[std.collections.list.List[string]]" (param i32)))
   (import "fixture" "std/rt.alloc/release_value[std.rt_tests.stage_case.Held]'2" (func $"std/rt.alloc/release_value[std.rt_tests.stage_case.Held]'2" (param i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
@@ -387,7 +387,7 @@
               local.get $t6
               if
                 local.get $t6
-                call $"release_value[List[string]]"
+                call $"release_value[std.collections.list.List[string]]"
               end
               i32.const 0
               local.set $t6
@@ -846,7 +846,7 @@
       local.get $xs
       if
         local.get $xs
-        call $"release_value[List[string]]"
+        call $"release_value[std.collections.list.List[string]]"
       end
       i32.const 0
       local.set $xs

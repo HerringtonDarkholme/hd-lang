@@ -28,7 +28,7 @@ fn all!(keys: List[string]) -> usize:
 >   release counted reference (last use)
 >   release counted reference (last use)
 > app/main/all
->   release List[string] (cancelled)
+>   release std.collections.list.List[string] (cancelled)
 >   release counted reference (last use)
     results := join!(tasks...)
 >   release counted reference (last use)

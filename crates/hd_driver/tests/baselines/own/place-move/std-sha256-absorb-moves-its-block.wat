@@ -8,7 +8,7 @@
   (import "fixture" "impl[T] FromListLiteral[T] for List[T].literal_push[u8]" (func $"impl[T] FromListLiteral[T] for List[T].literal_push[u8]" (param i32 i32)))
   (import "fixture" "impl Sha256.update" (func $"impl Sha256.update" (param i32 i32) (result i32)))
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
-  (import "fixture" "release_value[List[u8]]" (func $"release_value[List[u8]]" (param i32)))
+  (import "fixture" "release_value[std.collections.list.List[u8]]" (func $"release_value[std.collections.list.List[u8]]" (param i32)))
   (import "fixture" "room" (func $room (param i32 i32) (result i32)))
   (import "fixture" "impl[T] List[T].reserve_for[u8]" (func $"impl[T] List[T].reserve_for[u8]" (param i32 i32)))
   (import "fixture" "impl BlockState for Sha256State.compress" (func $"impl BlockState for Sha256State.compress" (param i32 i32 i32 i32 i32 i32 i32 i32 i32 i32) (result i32 i32 i32 i32 i32 i32 i32 i32)))
@@ -266,7 +266,7 @@
     local.get $t0
     i32.const 48
     i32.add
-    call $"release_value[List[u8]]"
+    call $"release_value[std.collections.list.List[u8]]"
     local.get $t0
     i32.const 80
     i32.add

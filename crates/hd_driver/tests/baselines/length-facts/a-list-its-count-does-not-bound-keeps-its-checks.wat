@@ -3,11 +3,11 @@
   (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "impl[T] List[T].with_capacity[usize]" (func $"impl[T] List[T].with_capacity[usize]" (param i32) (result i32 i32 i32)))
   (import "fixture" "impl[T] List[T].reserve_for[usize]" (func $"impl[T] List[T].reserve_for[usize]" (param i32 i32)))
-  (import "fixture" "std/rt.alloc/release_value[List[usize]]'1" (func $"std/rt.alloc/release_value[List[usize]]'1" (param i32)))
+  (import "fixture" "std/rt.alloc/release_value[std.collections.list.List[usize]]'1" (func $"std/rt.alloc/release_value[std.collections.list.List[usize]]'1" (param i32)))
   (import "fixture" "impl[T] FromListLiteral[T] for List[T].literal_push[usize]" (func $"impl[T] FromListLiteral[T] for List[T].literal_push[usize]" (param i32 i32)))
   (import "fixture" "rt:release_spilled" (func $rt:release_spilled (param i32 i32 i32)))
   (import "fixture" "room" (func $room (param i32 i32) (result i32)))
-  (import "fixture" "std/rt.alloc/release_value[List[usize]]'2" (func $"std/rt.alloc/release_value[List[usize]]'2" (param i32)))
+  (import "fixture" "std/rt.alloc/release_value[std.collections.list.List[usize]]'2" (func $"std/rt.alloc/release_value[std.collections.list.List[usize]]'2" (param i32)))
   (import "fixture" "release_value[std.rt.memory.Buffer[usize]]" (func $"release_value[std.rt.memory.Buffer[usize]]" (param i32)))
   (import "fixture" "impl[T] List[T].pop[usize]" (func $"impl[T] List[T].pop[usize]" (param i32) (result i32 i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
@@ -231,7 +231,7 @@
     local.get $t0
     i32.const 8
     i32.add
-    call $"std/rt.alloc/release_value[List[usize]]'1"
+    call $"std/rt.alloc/release_value[std.collections.list.List[usize]]'1"
     ;; 51 |     s
     local.get $s
     ;; 42 |     let mut xs: List[usize] = []
@@ -620,7 +620,7 @@
     local.get $t0
     i32.const 8
     i32.add
-    call $"std/rt.alloc/release_value[List[usize]]'1"
+    call $"std/rt.alloc/release_value[std.collections.list.List[usize]]'1"
     ;; 39 |     s
     local.get $s
     ;; 31 |     let mut xs: List[usize] = []
@@ -687,7 +687,7 @@
       local.get $t0
       i32.const 8
       i32.add
-      call $"std/rt.alloc/release_value[List[usize]]'2"
+      call $"std/rt.alloc/release_value[std.collections.list.List[usize]]'2"
     else
       local.get $t0
       i32.load $heap offset=24
@@ -919,7 +919,7 @@
       local.get $t0
       i32.const 8
       i32.add
-      call $"std/rt.alloc/release_value[List[usize]]'2"
+      call $"std/rt.alloc/release_value[std.collections.list.List[usize]]'2"
     else
       local.get $t0
       i32.load $heap offset=24
@@ -1131,7 +1131,7 @@
     local.get $t0
     i32.const 48
     i32.add
-    call $"std/rt.alloc/release_value[List[usize]]'1"
+    call $"std/rt.alloc/release_value[std.collections.list.List[usize]]'1"
     ;; 28 |     s
     local.get $value
     ;; 24 |     let mut xs = [for k in 0..n => k]
@@ -1199,7 +1199,7 @@
       local.get $t0
       i32.const 8
       i32.add
-      call $"std/rt.alloc/release_value[List[usize]]'2"
+      call $"std/rt.alloc/release_value[std.collections.list.List[usize]]'2"
     else
       local.get $t0
       i32.load $heap offset=24

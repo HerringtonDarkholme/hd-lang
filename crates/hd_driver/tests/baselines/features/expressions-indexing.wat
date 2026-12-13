@@ -2,7 +2,7 @@
 (module
   (import "fixture" "rt:panic'1" (func $rt:panic'1))
   (import "fixture" "impl[K < Eq & Hash, V] Index[&K] for Map[K, V].index[string, string]" (func $"impl[K < Eq & Hash, V] Index[&K] for Map[K, V].index[string, string]" (param i32 i32) (result i32)))
-  (import "fixture" "release_value[Map[string, string]]" (func $"release_value[Map[string, string]]" (param i32)))
+  (import "fixture" "release_value[std.collections.map.Map[string, string]]" (func $"release_value[std.collections.map.Map[string, string]]" (param i32)))
   (import "fixture" "retain" (func $retain (param i32)))
   (import "fixture" "rt:panic'2" (func $rt:panic'2))
   (import "fixture" "impl[T, I < Unsigned] Index[I] for List[T].index[string, usize]" (func $"impl[T, I < Unsigned] Index[I] for List[T].index[string, usize]" (param i32 i32) (result i32)))
@@ -90,7 +90,7 @@
     local.get $t0
     i32.const 8
     i32.add
-    call $"release_value[Map[string, string]]"
+    call $"release_value[std.collections.map.Map[string, string]]"
     local.get $t0
     i32.const 88
     i32.add
@@ -186,7 +186,7 @@
     local.get $t0
     i32.const 8
     i32.add
-    call $"release_value[Map[string, string]]"
+    call $"release_value[std.collections.map.Map[string, string]]"
     local.get $t2
     local.get $t1
     local.get $t0

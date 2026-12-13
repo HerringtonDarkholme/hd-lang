@@ -15,6 +15,6 @@ fn keep(xs: List[i64], name: string) -> (Bag, List[List[i64]], fn() -> usize, Li
     rows := [xs.clone()]
     held := xs.clone()
     count := fn() -> usize: held.len()
->   retain *mut List[i64] (stored)
+>   retain *mut std.collections.list.List[i64] (stored)
 >   release counted reference (last use)
     (bag, rows, count, xs)

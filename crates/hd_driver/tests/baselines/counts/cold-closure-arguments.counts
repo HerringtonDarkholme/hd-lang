@@ -25,15 +25,15 @@ fn stored!(key: string, keys: List[string]) -> usize:
 >   release string (last use)
 > app/main/stored
 >   release string (cancelled)
->   release List[string] (cancelled)
+>   release std.collections.list.List[string] (cancelled)
 >   release counted reference (last use)
 > app/main/stored
 >   retain string (stored)
 >   release counted reference (last use)
 >   release counted reference (last use)
->   release List[string] (last use)
+>   release std.collections.list.List[string] (last use)
 >   release counted reference (last use)
->   release List[string] (last use)
+>   release std.collections.list.List[string] (last use)
 > app/main/stored
 >   retain string (stored)
 >   retain counted reference (stored)
@@ -52,12 +52,12 @@ fn cancel(key: string, keys: List[string]) -> void:
 >   retain string (stored)
 >   release counted reference (last use)
 >   release counted reference (last use)
->   release List[string] (last use)
+>   release std.collections.list.List[string] (last use)
 >   release counted reference (last use)
->   release List[string] (last use)
+>   release std.collections.list.List[string] (last use)
 > app/main/cancel
 >   release string (cancelled)
->   release List[string] (cancelled)
+>   release std.collections.list.List[string] (cancelled)
 >   release counted reference (last use)
 >   release counted reference (last use)
 > app/main/cancel
@@ -75,15 +75,15 @@ fn live!(key: string, keys: List[string]) -> usize:
 >   retain string (stored)
 >   release counted reference (last use)
 >   release counted reference (last use)
->   release List[string] (last use)
+>   release std.collections.list.List[string] (last use)
 >   release counted reference (last use)
->   release List[string] (last use)
+>   release std.collections.list.List[string] (last use)
 > app/main/live
 >   retain string (stored)
 >   retain counted reference (stored)
 > app/main/live
 >   release counted reference (cancelled)
->   release List[string] (cancelled)
+>   release std.collections.list.List[string] (cancelled)
 >   release counted reference (last use)
 > app/main/live
 >   retain counted reference (stored)

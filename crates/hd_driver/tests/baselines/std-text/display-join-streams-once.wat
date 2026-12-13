@@ -6,7 +6,7 @@
   (import "fixture" "impl Display for i32.write" (func $"impl Display for i32.write" (param i32 i32)))
   (import "fixture" "impl StringBuilder.build" (func $"impl StringBuilder.build" (param i32) (result i32 i32)))
   (import "fixture" "release_value[std.text.StringBuilder]" (func $"release_value[std.text.StringBuilder]" (param i32)))
-  (import "fixture" "release_value[List[i32]]" (func $"release_value[List[i32]]" (param i32)))
+  (import "fixture" "release_value[std.collections.list.List[i32]]" (func $"release_value[std.collections.list.List[i32]]" (param i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
@@ -185,7 +185,7 @@
     local.get $t0
     i32.const 8
     i32.add
-    call $"release_value[List[i32]]"
+    call $"release_value[std.collections.list.List[i32]]"
     local.get $t0
     i32.const 40
     i32.add

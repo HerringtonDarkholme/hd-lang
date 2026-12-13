@@ -6,19 +6,19 @@
   (import "fixture" "retain" (func $retain (param i32)))
   (import "fixture" "impl[T] FromListLiteral[T] for List[T].literal_push[string]" (func $"impl[T] FromListLiteral[T] for List[T].literal_push[string]" (param i32 i32 i32)))
   (import "fixture" "impl[T < Clone] Clone for List[T].clone[string]" (func $"impl[T < Clone] Clone for List[T].clone[string]" (param i32) (result i32 i32 i32)))
-  (import "fixture" "debug[&List[string]]" (func $"debug[&List[string]]" (param i32) (result i32 i32)))
+  (import "fixture" "debug[&std.collections.list.List[string]]" (func $"debug[&std.collections.list.List[string]]" (param i32) (result i32 i32)))
   (import "fixture" "println[string]" (func $"println[string]" (param i32 i32 i32 i32)))
   (import "fixture" "impl[T] FromListLiteral[T] for List[T].literal_with_capacity[usize]" (func $"impl[T] FromListLiteral[T] for List[T].literal_with_capacity[usize]" (param i32) (result i32 i32 i32)))
   (import "fixture" "impl[T] FromListLiteral[T] for List[T].literal_push[usize]" (func $"impl[T] FromListLiteral[T] for List[T].literal_push[usize]" (param i32 i32)))
-  (import "fixture" "release_value[List[usize]]" (func $"release_value[List[usize]]" (param i32)))
+  (import "fixture" "release_value[std.collections.list.List[usize]]" (func $"release_value[std.collections.list.List[usize]]" (param i32)))
   (import "fixture" "debug[Result[usize, usize]]" (func $"debug[Result[usize, usize]]" (param i32 i32) (result i32 i32)))
-  (import "fixture" "debug[List[string]]" (func $"debug[List[string]]" (param i32 i32 i32) (result i32 i32)))
+  (import "fixture" "debug[std.collections.list.List[string]]" (func $"debug[std.collections.list.List[string]]" (param i32 i32 i32) (result i32 i32)))
   (import "fixture" "impl[T] List[T] #2.chunks_exact[string]" (func $"impl[T] List[T] #2.chunks_exact[string]" (param i32 i32) (result i32 i32 i32 i32 i32 i32 i32)))
   (import "fixture" "impl[T, 'a] Iterator[Span[T, 'a]] for ChunksExact[T, 'a].next[string]" (func $"impl[T, 'a] Iterator[Span[T, 'a]] for ChunksExact[T, 'a].next[string]" (param i32) (result i32 i32 i32)))
-  (import "fixture" "release_value[List[string]]" (func $"release_value[List[string]]" (param i32)))
-  (import "fixture" "impl[T] List[T] #2.splice[string, List[string]]" (func $"impl[T] List[T] #2.splice[string, List[string]]" (param i32 i32 i32 i32 i32 i32 i32) (result i32 i32 i32 i32 i32 i32 i32 i32 i32)))
-  (import "fixture" "impl[T, I < Iterable[T], 'a] Iterator[T] for ListSplice[T, I, 'a].next[string, List[string]]" (func $"impl[T, I < Iterable[T], 'a] Iterator[T] for ListSplice[T, I, 'a].next[string, List[string]]" (param i32) (result i32 i32)))
-  (import "fixture" "release_value[std.collections.list.ListSplice[string, List[string], &()]]" (func $"release_value[std.collections.list.ListSplice[string, List[string], &()]]" (param i32)))
+  (import "fixture" "release_value[std.collections.list.List[string]]" (func $"release_value[std.collections.list.List[string]]" (param i32)))
+  (import "fixture" "impl[T] List[T] #2.splice[string, std.collections.list.List[string]]" (func $"impl[T] List[T] #2.splice[string, std.collections.list.List[string]]" (param i32 i32 i32 i32 i32 i32 i32) (result i32 i32 i32 i32 i32 i32 i32 i32 i32)))
+  (import "fixture" "impl[T, I < Iterable[T], 'a] Iterator[T] for ListSplice[T, I, 'a].next[string, std.collections.list.List[string]]" (func $"impl[T, I < Iterable[T], 'a] Iterator[T] for ListSplice[T, I, 'a].next[string, std.collections.list.List[string]]" (param i32) (result i32 i32)))
+  (import "fixture" "release_value[std.collections.list.ListSplice[string, std.collections.list.List[string], &()]]" (func $"release_value[std.collections.list.ListSplice[string, std.collections.list.List[string], &()]]" (param i32)))
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "impl[T, 'a] Span[T, 'a].len[string]" (func $"impl[T, 'a] Span[T, 'a].len[string]" (param i32) (result i32)))
   (import "fixture" "rt:panic'2" (func $rt:panic'2))
@@ -234,7 +234,7 @@
       local.get $items
       local.set $t4
       local.get $t4
-      call $"debug[&List[string]]"
+      call $"debug[&std.collections.list.List[string]]"
       local.set $t5
       local.set $t1
       i32.const 0
@@ -248,7 +248,7 @@
       local.get $saved
       local.set $t4
       local.get $t4
-      call $"debug[&List[string]]"
+      call $"debug[&std.collections.list.List[string]]"
       local.set $t5
       local.set $t1
       i32.const 0
@@ -385,7 +385,7 @@
       local.get $t6
       if
         local.get $t6
-        call $"release_value[List[usize]]"
+        call $"release_value[std.collections.list.List[usize]]"
       end
       i32.const 0
       local.set $t6
@@ -437,7 +437,7 @@
       local.get $t4
       local.get $t5
       local.get $t6
-      call $"debug[List[string]]"
+      call $"debug[std.collections.list.List[string]]"
       local.set $items
       local.set $t4
       local.get $t4
@@ -547,7 +547,7 @@
               local.get $t7
               local.get $t6
               local.get $t5
-              call $"debug[List[string]]"
+              call $"debug[std.collections.list.List[string]]"
               local.set $t5
               local.set $t6
               local.get $t6
@@ -596,7 +596,7 @@
       local.get $saved
       if
         local.get $saved
-        call $"release_value[List[string]]"
+        call $"release_value[std.collections.list.List[string]]"
       end
       i32.const 0
       local.set $saved
@@ -708,7 +708,7 @@
       local.get $t3
       local.get $t4
       local.get $t5
-      call $"impl[T] List[T] #2.splice[string, List[string]]"
+      call $"impl[T] List[T] #2.splice[string, std.collections.list.List[string]]"
       local.set $items
       local.set $t7
       local.set $t8
@@ -805,7 +805,7 @@
       block
         loop
           local.get $items
-          call $"impl[T, I < Iterable[T], 'a] Iterator[T] for ListSplice[T, I, 'a].next[string, List[string]]"
+          call $"impl[T, I < Iterable[T], 'a] Iterator[T] for ListSplice[T, I, 'a].next[string, std.collections.list.List[string]]"
           local.set $t7
           local.set $t8
           block
@@ -842,7 +842,7 @@
               local.get $t5
               if
                 local.get $t5
-                call $"release_value[std.collections.list.ListSplice[string, List[string], &()]]"
+                call $"release_value[std.collections.list.ListSplice[string, std.collections.list.List[string], &()]]"
               end
     ;; 15 |         return removed
               br 4
@@ -872,7 +872,7 @@
       local.get $t5
       if
         local.get $t5
-        call $"release_value[std.collections.list.ListSplice[string, List[string], &()]]"
+        call $"release_value[std.collections.list.ListSplice[string, std.collections.list.List[string], &()]]"
       end
       i32.const 0
       local.set $t5
@@ -1467,19 +1467,19 @@
   (import "fixture" "retain" (func $retain (param i32)))
   (import "fixture" "impl[T] FromListLiteral[T] for List[T].literal_push[string]" (func $"impl[T] FromListLiteral[T] for List[T].literal_push[string]" (param i32 i32 i32)))
   (import "fixture" "impl[T < Clone] Clone for List[T].clone[string]" (func $"impl[T < Clone] Clone for List[T].clone[string]" (param i32) (result i32 i32 i32)))
-  (import "fixture" "debug[&List[string]]" (func $"debug[&List[string]]" (param i32) (result i32 i32)))
+  (import "fixture" "debug[&std.collections.list.List[string]]" (func $"debug[&std.collections.list.List[string]]" (param i32) (result i32 i32)))
   (import "fixture" "println[string]" (func $"println[string]" (param i32 i32 i32 i32)))
   (import "fixture" "impl[T] FromListLiteral[T] for List[T].literal_with_capacity[usize]" (func $"impl[T] FromListLiteral[T] for List[T].literal_with_capacity[usize]" (param i32) (result i32 i32 i32)))
   (import "fixture" "impl[T] FromListLiteral[T] for List[T].literal_push[usize]" (func $"impl[T] FromListLiteral[T] for List[T].literal_push[usize]" (param i32 i32)))
-  (import "fixture" "release_value[List[usize]]" (func $"release_value[List[usize]]" (param i32)))
+  (import "fixture" "release_value[std.collections.list.List[usize]]" (func $"release_value[std.collections.list.List[usize]]" (param i32)))
   (import "fixture" "debug[Result[usize, usize]]" (func $"debug[Result[usize, usize]]" (param i32 i32) (result i32 i32)))
-  (import "fixture" "debug[List[string]]" (func $"debug[List[string]]" (param i32 i32 i32) (result i32 i32)))
+  (import "fixture" "debug[std.collections.list.List[string]]" (func $"debug[std.collections.list.List[string]]" (param i32 i32 i32) (result i32 i32)))
   (import "fixture" "impl[T] List[T] #2.chunks_exact[string]" (func $"impl[T] List[T] #2.chunks_exact[string]" (param i32 i32) (result i32 i32 i32 i32 i32 i32 i32)))
   (import "fixture" "impl[T, 'a] Iterator[Span[T, 'a]] for ChunksExact[T, 'a].next[string]" (func $"impl[T, 'a] Iterator[Span[T, 'a]] for ChunksExact[T, 'a].next[string]" (param i32) (result i32 i32 i32)))
-  (import "fixture" "release_value[List[string]]" (func $"release_value[List[string]]" (param i32)))
-  (import "fixture" "impl[T] List[T] #2.splice[string, List[string]]" (func $"impl[T] List[T] #2.splice[string, List[string]]" (param i32 i32 i32 i32 i32 i32 i32) (result i32 i32 i32 i32 i32 i32 i32 i32 i32)))
-  (import "fixture" "impl[T, I < Iterable[T], 'a] Iterator[T] for ListSplice[T, I, 'a].next[string, List[string]]" (func $"impl[T, I < Iterable[T], 'a] Iterator[T] for ListSplice[T, I, 'a].next[string, List[string]]" (param i32) (result i32 i32)))
-  (import "fixture" "release_value[std.collections.list.ListSplice[string, List[string], &()]]" (func $"release_value[std.collections.list.ListSplice[string, List[string], &()]]" (param i32)))
+  (import "fixture" "release_value[std.collections.list.List[string]]" (func $"release_value[std.collections.list.List[string]]" (param i32)))
+  (import "fixture" "impl[T] List[T] #2.splice[string, std.collections.list.List[string]]" (func $"impl[T] List[T] #2.splice[string, std.collections.list.List[string]]" (param i32 i32 i32 i32 i32 i32 i32) (result i32 i32 i32 i32 i32 i32 i32 i32 i32)))
+  (import "fixture" "impl[T, I < Iterable[T], 'a] Iterator[T] for ListSplice[T, I, 'a].next[string, std.collections.list.List[string]]" (func $"impl[T, I < Iterable[T], 'a] Iterator[T] for ListSplice[T, I, 'a].next[string, std.collections.list.List[string]]" (param i32) (result i32 i32)))
+  (import "fixture" "release_value[std.collections.list.ListSplice[string, std.collections.list.List[string], &()]]" (func $"release_value[std.collections.list.ListSplice[string, std.collections.list.List[string], &()]]" (param i32)))
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "impl[T, 'a] Span[T, 'a].len[string]" (func $"impl[T, 'a] Span[T, 'a].len[string]" (param i32) (result i32)))
   (import "fixture" "rt:panic'2" (func $rt:panic'2))
@@ -1695,7 +1695,7 @@
       local.get $items
       local.set $t4
       local.get $t4
-      call $"debug[&List[string]]"
+      call $"debug[&std.collections.list.List[string]]"
       local.set $t5
       local.set $t1
       i32.const 0
@@ -1709,7 +1709,7 @@
       local.get $saved
       local.set $t4
       local.get $t4
-      call $"debug[&List[string]]"
+      call $"debug[&std.collections.list.List[string]]"
       local.set $t5
       local.set $t1
       i32.const 0
@@ -1846,7 +1846,7 @@
       local.get $t6
       if
         local.get $t6
-        call $"release_value[List[usize]]"
+        call $"release_value[std.collections.list.List[usize]]"
       end
       i32.const 0
       local.set $t6
@@ -1898,7 +1898,7 @@
       local.get $t4
       local.get $t5
       local.get $t6
-      call $"debug[List[string]]"
+      call $"debug[std.collections.list.List[string]]"
       local.set $items
       local.set $t4
       local.get $t4
@@ -2008,7 +2008,7 @@
               local.get $t7
               local.get $t6
               local.get $t5
-              call $"debug[List[string]]"
+              call $"debug[std.collections.list.List[string]]"
               local.set $t5
               local.set $t6
               local.get $t6
@@ -2057,7 +2057,7 @@
       local.get $saved
       if
         local.get $saved
-        call $"release_value[List[string]]"
+        call $"release_value[std.collections.list.List[string]]"
       end
       i32.const 0
       local.set $saved
@@ -2169,7 +2169,7 @@
       local.get $t3
       local.get $t4
       local.get $t5
-      call $"impl[T] List[T] #2.splice[string, List[string]]"
+      call $"impl[T] List[T] #2.splice[string, std.collections.list.List[string]]"
       local.set $items
       local.set $t7
       local.set $t8
@@ -2266,7 +2266,7 @@
       block
         loop
           local.get $items
-          call $"impl[T, I < Iterable[T], 'a] Iterator[T] for ListSplice[T, I, 'a].next[string, List[string]]"
+          call $"impl[T, I < Iterable[T], 'a] Iterator[T] for ListSplice[T, I, 'a].next[string, std.collections.list.List[string]]"
           local.set $t7
           local.set $t8
           block
@@ -2303,7 +2303,7 @@
               local.get $t5
               if
                 local.get $t5
-                call $"release_value[std.collections.list.ListSplice[string, List[string], &()]]"
+                call $"release_value[std.collections.list.ListSplice[string, std.collections.list.List[string], &()]]"
               end
     ;; 15 |         return removed
               br 4
@@ -2333,7 +2333,7 @@
       local.get $t5
       if
         local.get $t5
-        call $"release_value[std.collections.list.ListSplice[string, List[string], &()]]"
+        call $"release_value[std.collections.list.ListSplice[string, std.collections.list.List[string], &()]]"
       end
       i32.const 0
       local.set $t5
@@ -2927,21 +2927,21 @@
   (import "fixture" "impl[T] List[T].with_capacity[string]" (func $"impl[T] List[T].with_capacity[string]" (param i32) (result i32 i32 i32)))
   (import "fixture" "impl[T] FromListLiteral[T] for List[T].literal_push[string]" (func $"impl[T] FromListLiteral[T] for List[T].literal_push[string]" (param i32 i32 i32)))
   (import "fixture" "impl[T < Clone] Clone for List[T].clone[string]" (func $"impl[T < Clone] Clone for List[T].clone[string]" (param i32) (result i32 i32 i32)))
-  (import "fixture" "debug[&List[string]]" (func $"debug[&List[string]]" (param i32) (result i32 i32)))
+  (import "fixture" "debug[&std.collections.list.List[string]]" (func $"debug[&std.collections.list.List[string]]" (param i32) (result i32 i32)))
   (import "fixture" "println[string]" (func $"println[string]" (param i32 i32 i32 i32)))
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "impl[T] List[T].with_capacity[usize]" (func $"impl[T] List[T].with_capacity[usize]" (param i32) (result i32 i32 i32)))
   (import "fixture" "impl[T] FromListLiteral[T] for List[T].literal_push[usize]" (func $"impl[T] FromListLiteral[T] for List[T].literal_push[usize]" (param i32 i32)))
-  (import "fixture" "release_value[List[usize]]" (func $"release_value[List[usize]]" (param i32)))
+  (import "fixture" "release_value[std.collections.list.List[usize]]" (func $"release_value[std.collections.list.List[usize]]" (param i32)))
   (import "fixture" "debug[Result[usize, usize]]" (func $"debug[Result[usize, usize]]" (param i32 i32) (result i32 i32)))
-  (import "fixture" "debug[List[string]]" (func $"debug[List[string]]" (param i32 i32 i32) (result i32 i32)))
+  (import "fixture" "debug[std.collections.list.List[string]]" (func $"debug[std.collections.list.List[string]]" (param i32 i32 i32) (result i32 i32)))
   (import "fixture" "impl[T] List[T] #2.chunks_exact[string]" (func $"impl[T] List[T] #2.chunks_exact[string]" (param i32 i32) (result i32 i32 i32 i32 i32 i32 i32)))
   (import "fixture" "impl[T, 'a] Iterator[Span[T, 'a]] for ChunksExact[T, 'a].next[string]" (func $"impl[T, 'a] Iterator[Span[T, 'a]] for ChunksExact[T, 'a].next[string]" (param i32) (result i32 i32 i32)))
-  (import "fixture" "release_value[List[string]]" (func $"release_value[List[string]]" (param i32)))
+  (import "fixture" "release_value[std.collections.list.List[string]]" (func $"release_value[std.collections.list.List[string]]" (param i32)))
   (import "fixture" "impl[T] Iterable[T] for List[T].into_iter[string]" (func $"impl[T] Iterable[T] for List[T].into_iter[string]" (param i32 i32 i32) (result i32 i32 i32 i32)))
   (import "fixture" "impl[T] List[T].drain[string]" (func $"impl[T] List[T].drain[string]" (param i32 i32 i32 i32) (result i32 i32 i32 i32 i32)))
-  (import "fixture" "impl[T, I < Iterable[T], 'a] Iterator[T] for ListSplice[T, I, 'a].next[string, List[string]]" (func $"impl[T, I < Iterable[T], 'a] Iterator[T] for ListSplice[T, I, 'a].next[string, List[string]]" (param i32) (result i32 i32)))
-  (import "fixture" "release_value[std.collections.list.ListSplice[string, List[string], &()]]" (func $"release_value[std.collections.list.ListSplice[string, List[string], &()]]" (param i32)))
+  (import "fixture" "impl[T, I < Iterable[T], 'a] Iterator[T] for ListSplice[T, I, 'a].next[string, std.collections.list.List[string]]" (func $"impl[T, I < Iterable[T], 'a] Iterator[T] for ListSplice[T, I, 'a].next[string, std.collections.list.List[string]]" (param i32) (result i32 i32)))
+  (import "fixture" "release_value[std.collections.list.ListSplice[string, std.collections.list.List[string], &()]]" (func $"release_value[std.collections.list.ListSplice[string, std.collections.list.List[string], &()]]" (param i32)))
   (import "fixture" "retain" (func $retain (param i32)))
   (import "fixture" "impl[T] List[T].reserve_for[string]" (func $"impl[T] List[T].reserve_for[string]" (param i32 i32)))
   (import "fixture" "impl[T] List[T] #2.dedup_by_key[string, usize, compact#closure1]" (func $"impl[T] List[T] #2.dedup_by_key[string, usize, compact#closure1]" (param i32 i32)))
@@ -3115,7 +3115,7 @@
     local.get $t0
     i32.const 48
     i32.add
-    call $"debug[&List[string]]"
+    call $"debug[&std.collections.list.List[string]]"
     local.set $chunk.end
     local.tee $chunk.start
     local.get $chunk.end
@@ -3131,7 +3131,7 @@
     local.get $t0
     i32.const 88
     i32.add
-    call $"debug[&List[string]]"
+    call $"debug[&std.collections.list.List[string]]"
     local.set $chunk.end
     local.tee $chunk.start
     local.get $chunk.end
@@ -3252,7 +3252,7 @@
     local.get $t0
     i32.const 168
     i32.add
-    call $"release_value[List[usize]]"
+    call $"release_value[std.collections.list.List[usize]]"
     call $"debug[Result[usize, usize]]"
     local.set $chunk.end
     local.tee $chunk.start
@@ -3297,7 +3297,7 @@
     local.get $t0
     i32.const 0
     i32.store $heap offset=56
-    call $"debug[List[string]]"
+    call $"debug[std.collections.list.List[string]]"
     local.set $chunk.end
     local.tee $chunk.start
     local.get $chunk.end
@@ -3373,7 +3373,7 @@
             local.get $chunk.start
             local.get $chunk.end
             call $listed
-            call $"debug[List[string]]"
+            call $"debug[std.collections.list.List[string]]"
             local.set $chunk.end
             local.tee $chunk.start
             local.get $chunk.end
@@ -3397,7 +3397,7 @@
     local.get $t0
     i32.const 88
     i32.add
-    call $"release_value[List[string]]"
+    call $"release_value[std.collections.list.List[string]]"
     local.get $t0
     i32.const 240
     i32.add
@@ -3571,7 +3571,7 @@
           local.get $t0
           i32.const 48
           i32.add
-          call $"impl[T, I < Iterable[T], 'a] Iterator[T] for ListSplice[T, I, 'a].next[string, List[string]]"
+          call $"impl[T, I < Iterable[T], 'a] Iterator[T] for ListSplice[T, I, 'a].next[string, std.collections.list.List[string]]"
           local.set $items
           local.set $replacement.end
           block
@@ -3586,7 +3586,7 @@
               local.get $t0
               i32.const 48
               i32.add
-              call $"release_value[std.collections.list.ListSplice[string, List[string], &()]]"
+              call $"release_value[std.collections.list.ListSplice[string, std.collections.list.List[string], &()]]"
     ;; 15 |         return removed
               br 4
     ;; 14 |     for removed in items.splice(1..3, ["new"]):
@@ -3610,7 +3610,7 @@
       local.get $t0
       i32.const 48
       i32.add
-      call $"release_value[std.collections.list.ListSplice[string, List[string], &()]]"
+      call $"release_value[std.collections.list.ListSplice[string, std.collections.list.List[string], &()]]"
       i32.const 984 ;; &"empty"
       i32.const 5
       local.set $items

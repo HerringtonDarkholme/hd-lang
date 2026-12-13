@@ -4,7 +4,7 @@
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 4 funcref))
-  (func $"spread[fn(List[i32], usize) -> usize]" (param $callback i32) (param $arguments.0.buffer.ptr i32) (param $arguments.0.buffer.capacity i32) (param $arguments.0.len i32) (param $arguments.1 i32) (result i32) (local $t2 i32) (local $t1 i32) (local $t0 i32)
+  (func $"spread[fn(std.collections.list.List[i32], usize) -> usize]" (param $callback i32) (param $arguments.0.buffer.ptr i32) (param $arguments.0.buffer.capacity i32) (param $arguments.0.len i32) (param $arguments.1 i32) (result i32) (local $t2 i32) (local $t1 i32) (local $t0 i32)
     ;; 13 |     callback(arguments...)
     block
       local.get $arguments.0.buffer.ptr
@@ -40,7 +40,7 @@
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 4 funcref))
-  (func $"spread[fn(List[i32], usize) -> usize]" (param $callback i32) (param $arguments.0.buffer.ptr i32) (param $arguments.0.buffer.capacity i32) (param $arguments.0.len i32) (param $arguments.1 i32) (result i32) (local $t2 i32) (local $t1 i32) (local $t0 i32)
+  (func $"spread[fn(std.collections.list.List[i32], usize) -> usize]" (param $callback i32) (param $arguments.0.buffer.ptr i32) (param $arguments.0.buffer.capacity i32) (param $arguments.0.len i32) (param $arguments.1 i32) (result i32) (local $t2 i32) (local $t1 i32) (local $t0 i32)
     ;; 13 |     callback(arguments...)
     block
       local.get $arguments.0.buffer.ptr
@@ -74,7 +74,7 @@
 == @build: release
 (module
   (import "fixture" "length#adapter" (func $length#adapter (param i32 i32 i32 i32 i32 i32) (result i32)))
-  (func $"spread[fn(List[i32], usize) -> usize]" (param $callback i32) (param $arguments.0.buffer.ptr i32) (param $arguments.0.buffer.capacity i32) (param $arguments.0.len i32) (param $arguments.1 i32) (result i32)
+  (func $"spread[fn(std.collections.list.List[i32], usize) -> usize]" (param $callback i32) (param $arguments.0.buffer.ptr i32) (param $arguments.0.buffer.capacity i32) (param $arguments.0.len i32) (param $arguments.1 i32) (result i32)
     ;; 13 |     callback(arguments...)
     local.get $callback
     local.get $arguments.0.buffer.ptr

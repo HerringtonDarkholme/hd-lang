@@ -20,10 +20,10 @@
   (import "fixture" "impl[T] List[T].len[string]" (func $"impl[T] List[T].len[string]" (param i32) (result i32)))
   (import "fixture" "impl[T, I < Unsigned] Index[I] for List[T].index[string, usize]" (func $"impl[T, I < Unsigned] Index[I] for List[T].index[string, usize]" (param i32 i32) (result i32)))
   (import "fixture" "impl string.len" (func $"impl string.len" (param i32) (result i32)))
-  (import "fixture" "release_value[List[string]]" (func $"release_value[List[string]]" (param i32)))
+  (import "fixture" "release_value[std.collections.list.List[string]]" (func $"release_value[std.collections.list.List[string]]" (param i32)))
   (import "fixture" "Iterator.enumerate[Walk[i32, &()], &i32]" (func $"Iterator.enumerate[Walk[i32, &()], &i32]" (param i32 i32 i32 i32 i32) (result i32 i32 i32 i32 i32 i32)))
   (import "fixture" "impl[T, I < Unsigned] Index[I] for List[T].index[i32, usize]" (func $"impl[T, I < Unsigned] Index[I] for List[T].index[i32, usize]" (param i32 i32) (result i32)))
-  (import "fixture" "release_value[List[i32]]" (func $"release_value[List[i32]]" (param i32)))
+  (import "fixture" "release_value[std.collections.list.List[i32]]" (func $"release_value[std.collections.list.List[i32]]" (param i32)))
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
@@ -838,7 +838,7 @@
       local.get $xs
       if
         local.get $xs
-        call $"release_value[List[string]]"
+        call $"release_value[std.collections.list.List[string]]"
       end
       i32.const 0
       local.set $xs
@@ -1339,7 +1339,7 @@
       local.get $values
       if
         local.get $values
-        call $"release_value[List[i32]]"
+        call $"release_value[std.collections.list.List[i32]]"
       end
       i32.const 0
       local.set $values
@@ -1750,7 +1750,7 @@
       local.get $values
       if
         local.get $values
-        call $"release_value[List[i32]]"
+        call $"release_value[std.collections.list.List[i32]]"
       end
       i32.const 0
       local.set $values
@@ -1779,9 +1779,9 @@
   (import "fixture" "println[string]" (func $"println[string]" (param i32 i32 i32 i32)))
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "impl string.len" (func $"impl string.len" (param i32) (result i32)))
-  (import "fixture" "release_value[List[string]]" (func $"release_value[List[string]]" (param i32)))
+  (import "fixture" "release_value[std.collections.list.List[string]]" (func $"release_value[std.collections.list.List[string]]" (param i32)))
   (import "fixture" "impl[T, I < Unsigned] Index[I] for List[T].index[i32, usize]" (func $"impl[T, I < Unsigned] Index[I] for List[T].index[i32, usize]" (param i32 i32) (result i32)))
-  (import "fixture" "release_value[List[i32]]" (func $"release_value[List[i32]]" (param i32)))
+  (import "fixture" "release_value[std.collections.list.List[i32]]" (func $"release_value[std.collections.list.List[i32]]" (param i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
@@ -2206,7 +2206,7 @@
     local.get $t0
     i32.const 8
     i32.add
-    call $"release_value[List[string]]"
+    call $"release_value[std.collections.list.List[string]]"
     ;; 62 |     n
     local.get $n
     ;; 59 |     let n: usize = 0
@@ -2326,7 +2326,7 @@
     local.get $t0
     i32.const 8
     i32.add
-    call $"release_value[List[i32]]"
+    call $"release_value[std.collections.list.List[i32]]"
     local.get $t1
     i32.const 0
     local.get $t0
@@ -2438,7 +2438,7 @@
     local.get $t0
     i32.const 8
     i32.add
-    call $"release_value[List[i32]]"
+    call $"release_value[std.collections.list.List[i32]]"
     ;; 70 |     match cursor.next():
     local.get $x
     ;; 68 |     f()
@@ -2464,9 +2464,9 @@
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "skipped_test" (func $skipped_test))
   (import "fixture" "impl string.len" (func $"impl string.len" (param i32) (result i32)))
-  (import "fixture" "release_value[List[string]]" (func $"release_value[List[string]]" (param i32)))
+  (import "fixture" "release_value[std.collections.list.List[string]]" (func $"release_value[std.collections.list.List[string]]" (param i32)))
   (import "fixture" "impl[T, I < Unsigned] Index[I] for List[T].index[i32, usize]" (func $"impl[T, I < Unsigned] Index[I] for List[T].index[i32, usize]" (param i32 i32) (result i32)))
-  (import "fixture" "release_value[List[i32]]" (func $"release_value[List[i32]]" (param i32)))
+  (import "fixture" "release_value[std.collections.list.List[i32]]" (func $"release_value[std.collections.list.List[i32]]" (param i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
@@ -2893,7 +2893,7 @@
     local.get $t0
     i32.const 8
     i32.add
-    call $"release_value[List[string]]"
+    call $"release_value[std.collections.list.List[string]]"
     ;; 62 |     n
     local.get $n
     ;; 59 |     let n: usize = 0
@@ -3013,7 +3013,7 @@
     local.get $t0
     i32.const 8
     i32.add
-    call $"release_value[List[i32]]"
+    call $"release_value[std.collections.list.List[i32]]"
     local.get $t1
     i32.const 0
     local.get $t0
@@ -3125,7 +3125,7 @@
     local.get $t0
     i32.const 8
     i32.add
-    call $"release_value[List[i32]]"
+    call $"release_value[std.collections.list.List[i32]]"
     ;; 70 |     match cursor.next():
     local.get $x
     ;; 68 |     f()

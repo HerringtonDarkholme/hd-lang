@@ -3,7 +3,7 @@
 (module
   (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "impl[T, I < Unsigned] Index[I] for List[T].index[usize, usize]" (func $"impl[T, I < Unsigned] Index[I] for List[T].index[usize, usize]" (param i32 i32) (result i32)))
-  (import "fixture" "release_value[List[usize]]" (func $"release_value[List[usize]]" (param i32)))
+  (import "fixture" "release_value[std.collections.list.List[usize]]" (func $"release_value[std.collections.list.List[usize]]" (param i32)))
   (import "fixture" "heap" (memory $heap 129))
   (func $former (param $n i32) (result i32 i32 i32 i32 i32 i32) (local $t13 i32) (local $t5 i64) (local $t6 i64) (local $filled i32) (local $t12 i32) (local $t0 i32) (local $reversed i32) (local $t8 i32) (local $t10 i32) (local $t11 i32) (local $t1 i32) (local $t2 i32) (local $t3 i32) (local $t4 i32) (local $t7 i32) (local $t9 i32) (local $s3 i32) (local $s4 i32)
     ;; ...
@@ -251,42 +251,42 @@
       local.get $t12
       if
         local.get $t12
-        call $"release_value[List[usize]]"
+        call $"release_value[std.collections.list.List[usize]]"
       end
       i32.const 0
       local.set $t12
       local.get $t11
       if
         local.get $t11
-        call $"release_value[List[usize]]"
+        call $"release_value[std.collections.list.List[usize]]"
       end
       i32.const 0
       local.set $t11
       local.get $t10
       if
         local.get $t10
-        call $"release_value[List[usize]]"
+        call $"release_value[std.collections.list.List[usize]]"
       end
       i32.const 0
       local.set $t10
       local.get $t8
       if
         local.get $t8
-        call $"release_value[List[usize]]"
+        call $"release_value[std.collections.list.List[usize]]"
       end
       i32.const 0
       local.set $t8
       local.get $reversed
       if
         local.get $reversed
-        call $"release_value[List[usize]]"
+        call $"release_value[std.collections.list.List[usize]]"
       end
       i32.const 0
       local.set $reversed
       local.get $filled
       if
         local.get $filled
-        call $"release_value[List[usize]]"
+        call $"release_value[std.collections.list.List[usize]]"
       end
       i32.const 0
       local.set $filled
@@ -298,7 +298,7 @@
 (module
   (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "impl[T, I < Unsigned] Index[I] for List[T].index[usize, usize]" (func $"impl[T, I < Unsigned] Index[I] for List[T].index[usize, usize]" (param i32 i32) (result i32)))
-  (import "fixture" "release_value[List[usize]]" (func $"release_value[List[usize]]" (param i32)))
+  (import "fixture" "release_value[std.collections.list.List[usize]]" (func $"release_value[std.collections.list.List[usize]]" (param i32)))
   (import "fixture" "heap" (memory $heap 129))
   (func $former (param $n i32) (result i32 i32 i32 i32 i32 i32) (local $t13 i32) (local $t5 i64) (local $t6 i64) (local $filled i32) (local $t12 i32) (local $t0 i32) (local $reversed i32) (local $t8 i32) (local $t10 i32) (local $t11 i32) (local $t1 i32) (local $t2 i32) (local $t3 i32) (local $t4 i32) (local $t7 i32) (local $t9 i32) (local $s3 i32) (local $s4 i32)
     ;; ...
@@ -546,42 +546,42 @@
       local.get $t12
       if
         local.get $t12
-        call $"release_value[List[usize]]"
+        call $"release_value[std.collections.list.List[usize]]"
       end
       i32.const 0
       local.set $t12
       local.get $t11
       if
         local.get $t11
-        call $"release_value[List[usize]]"
+        call $"release_value[std.collections.list.List[usize]]"
       end
       i32.const 0
       local.set $t11
       local.get $t10
       if
         local.get $t10
-        call $"release_value[List[usize]]"
+        call $"release_value[std.collections.list.List[usize]]"
       end
       i32.const 0
       local.set $t10
       local.get $t8
       if
         local.get $t8
-        call $"release_value[List[usize]]"
+        call $"release_value[std.collections.list.List[usize]]"
       end
       i32.const 0
       local.set $t8
       local.get $reversed
       if
         local.get $reversed
-        call $"release_value[List[usize]]"
+        call $"release_value[std.collections.list.List[usize]]"
       end
       i32.const 0
       local.set $reversed
       local.get $filled
       if
         local.get $filled
-        call $"release_value[List[usize]]"
+        call $"release_value[std.collections.list.List[usize]]"
       end
       i32.const 0
       local.set $filled
@@ -591,7 +591,7 @@
 )
 == @build: release
 (module
-  (import "fixture" "release_value[List[usize]]" (func $"release_value[List[usize]]" (param i32)))
+  (import "fixture" "release_value[std.collections.list.List[usize]]" (func $"release_value[std.collections.list.List[usize]]" (param i32)))
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 5 funcref))
   (func $former (param $n i32) (result i32 i32 i32 i32 i32 i32) (local $s0 i32) (local $s1 i32) (local $s2 i32) (local $s3 i32) (local $s4 i32) (local $i i32) (local $t0 i32) (local $t2 i32) (local $t3 i32) (local $t1 i32)
@@ -945,27 +945,27 @@
       local.get $t0
       i32.const 448
       i32.add
-      call $"release_value[List[usize]]"
+      call $"release_value[std.collections.list.List[usize]]"
       local.get $t0
       i32.const 368
       i32.add
-      call $"release_value[List[usize]]"
+      call $"release_value[std.collections.list.List[usize]]"
       local.get $t0
       i32.const 288
       i32.add
-      call $"release_value[List[usize]]"
+      call $"release_value[std.collections.list.List[usize]]"
       local.get $t0
       i32.const 208
       i32.add
-      call $"release_value[List[usize]]"
+      call $"release_value[std.collections.list.List[usize]]"
       local.get $t0
       i32.const 128
       i32.add
-      call $"release_value[List[usize]]"
+      call $"release_value[std.collections.list.List[usize]]"
       local.get $t0
       i32.const 48
       i32.add
-      call $"release_value[List[usize]]"
+      call $"release_value[std.collections.list.List[usize]]"
     end
     ;; ...
   )

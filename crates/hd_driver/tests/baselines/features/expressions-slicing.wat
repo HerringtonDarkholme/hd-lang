@@ -2,7 +2,7 @@
 (module
   (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "impl[T < Clone] List[T] #2.slice[string]" (func $"impl[T < Clone] List[T] #2.slice[string]" (param i32 i32 i32) (result i32 i32 i32)))
-  (import "fixture" "release_value[List[string]]" (func $"release_value[List[string]]" (param i32)))
+  (import "fixture" "release_value[std.collections.list.List[string]]" (func $"release_value[std.collections.list.List[string]]" (param i32)))
   (import "fixture" "rt:release_spilled" (func $rt:release_spilled (param i32 i32 i32)))
   (import "fixture" "retain" (func $retain (param i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
@@ -64,7 +64,7 @@
     local.get $t0
     i32.const 8
     i32.add
-    call $"release_value[List[string]]"
+    call $"release_value[std.collections.list.List[string]]"
     local.get $t0
     i32.const 40
     i32.add
@@ -126,7 +126,7 @@
     local.get $t0
     i32.const 8
     i32.add
-    call $"release_value[List[string]]"
+    call $"release_value[std.collections.list.List[string]]"
     local.get $t2
     local.get $t0
     i32.const 40
@@ -286,7 +286,7 @@
     local.get $t0
     i32.const 8
     i32.add
-    call $"release_value[List[string]]"
+    call $"release_value[std.collections.list.List[string]]"
     local.get $t0
     i32.const 40
     i32.add

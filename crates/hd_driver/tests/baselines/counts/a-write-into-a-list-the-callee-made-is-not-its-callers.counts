@@ -14,7 +14,7 @@ use std.meta.inline
 fn index_write(text: string) -> usize:
     size := bytes_len(text)
 > std/rt_tests.stage_case/index_write
->   release List[u8] (last use)
+>   release std.collections.list.List[u8] (last use)
     let mut out = List::[u8]::filled(size, 0)
     let index: usize = 0
     while index < size:
@@ -30,7 +30,7 @@ fn vector_write(text: string) -> usize:
 fn push_write(text: string) -> usize:
     let mut out = List::[u8]::with_capacity(4)
 > std/rt_tests.stage_case/push_write
->   release List[u8] (last use)
+>   release std.collections.list.List[u8] (last use)
     out.push(bytes_at(text, 0))
     out.len()
 
@@ -38,7 +38,7 @@ fn push_write(text: string) -> usize:
 fn handed_on(out: List[u8]) -> usize:
     out.len()
 > std/rt_tests.stage_case/handed_on
->   release List[u8] (last use)
+>   release std.collections.list.List[u8] (last use)
 
 @inline(.Never)
 fn moved_into_a_list(text: string) -> usize:

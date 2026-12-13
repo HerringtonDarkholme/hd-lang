@@ -15,7 +15,7 @@
   (import "fixture" "impl StringBuilder.room_text" (func $"impl StringBuilder.room_text" (param i32 i32 i32 i32)))
   (import "fixture" "impl StringBuilder.room_signed" (func $"impl StringBuilder.room_signed" (param i32 i32 i64 i32)))
   (import "fixture" "impl string.len" (func $"impl string.len" (param i32) (result i32)))
-  (import "fixture" "release_value[List[&P]]" (func $"release_value[List[&P]]" (param i32)))
+  (import "fixture" "release_value[std.collections.list.List[&P]]" (func $"release_value[std.collections.list.List[&P]]" (param i32)))
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
@@ -396,7 +396,7 @@
       local.get $ps
       if
         local.get $ps
-        call $"release_value[List[&P]]"
+        call $"release_value[std.collections.list.List[&P]]"
       end
       i32.const 0
       local.set $ps

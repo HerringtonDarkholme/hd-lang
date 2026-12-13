@@ -85,8 +85,8 @@ std/rt.alloc/take#0
 std/rt.cycle/color#0
 std/rt.alloc/set_head#0
 std/rt.alloc/release_value#0 [std.rt.memory.Buffer[*std.meta.Inspectable]]
-std/rt.alloc/release_value#0 [List[*std.meta.Inspectable]]
-std/rt.alloc/release_value#0 [List[*std.meta.Inspectable]]
+std/rt.alloc/release_value#0 [std.collections.list.List[*std.meta.Inspectable]]
+std/rt.alloc/release_value#0 [std.collections.list.List[*std.meta.Inspectable]]
 rt:memory_copy/0/0
 rt:memory_copy/0/1
 rt:memory_fill/0/0
@@ -161,9 +161,9 @@ std/collections.list/growth_capacity#0
 std/rt.cycle/collect#0
 std/rt.cycle/due#0
 std/rt.alloc/take#0
-std/rt.alloc/release_value#0 [List[*std.meta.Inspectable]]
+std/rt.alloc/release_value#0 [std.collections.list.List[*std.meta.Inspectable]]
 std/rt.alloc/release_value#0 [std.rt.memory.Buffer[*std.meta.Inspectable]]
-std/rt.alloc/release_value#0 [List[*std.meta.Inspectable]]
+std/rt.alloc/release_value#0 [std.collections.list.List[*std.meta.Inspectable]]
 rt:memory_copy/0/0
 rt:memory_copy/0/1
 rt:memory_fill/0/0

@@ -2,7 +2,7 @@
 (module
   (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "impl[T] List[T].with_capacity[i64]" (func $"impl[T] List[T].with_capacity[i64]" (param i32) (result i32 i32 i32)))
-  (import "fixture" "release_value[List[i64]]" (func $"release_value[List[i64]]" (param i32)))
+  (import "fixture" "release_value[std.collections.list.List[i64]]" (func $"release_value[std.collections.list.List[i64]]" (param i32)))
   (import "fixture" "signed_magnitude" (func $signed_magnitude (param i64) (result i64)))
   (import "fixture" "unsigned_width" (func $unsigned_width (param i64) (result i32)))
   (import "fixture" "rt:str" (func $rt:str (param i32) (result i32)))
@@ -70,7 +70,7 @@
     local.get $t0
     i32.const 8
     i32.add
-    call $"release_value[List[i64]]"
+    call $"release_value[std.collections.list.List[i64]]"
     local.tee $t3
     local.tee $value
     call $signed_magnitude
@@ -239,7 +239,7 @@
     local.get $t0
     i32.const 48
     i32.add
-    call $"release_value[List[i64]]"
+    call $"release_value[std.collections.list.List[i64]]"
     local.tee $t3
     local.tee $value
     call $signed_magnitude

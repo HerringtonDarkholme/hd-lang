@@ -6,7 +6,7 @@
   (import "fixture" "impl[T] List[T].len[u8]" (func $"impl[T] List[T].len[u8]" (param i32) (result i32)))
   (import "fixture" "impl StringBuilder.unsigned_width" (func $"impl StringBuilder.unsigned_width" (param i64) (result i32)))
   (import "fixture" "impl[T, I < Unsigned] Index[I] for List[T].index[u8, usize]" (func $"impl[T, I < Unsigned] Index[I] for List[T].index[u8, usize]" (param i32 i32) (result i32)))
-  (import "fixture" "release_value[List[u8]]" (func $"release_value[List[u8]]" (param i32)))
+  (import "fixture" "release_value[std.collections.list.List[u8]]" (func $"release_value[std.collections.list.List[u8]]" (param i32)))
   (import "fixture" "rt:panic'2" (func $rt:panic'2))
   (import "fixture" "impl StringBuilder.value_new" (func $"impl StringBuilder.value_new" (param i32) (result i32 i32)))
   (import "fixture" "retain" (func $retain (param i32)))
@@ -175,7 +175,7 @@
       local.get $escaped
       if
         local.get $escaped
-        call $"release_value[List[u8]]"
+        call $"release_value[std.collections.list.List[u8]]"
       end
       i32.const 0
       local.set $escaped
@@ -322,7 +322,7 @@
       local.get $escaped
       if
         local.get $escaped
-        call $"release_value[List[u8]]"
+        call $"release_value[std.collections.list.List[u8]]"
       end
       i32.const 0
       local.set $escaped
@@ -534,7 +534,7 @@
       local.get $bytes
       if
         local.get $bytes
-        call $"release_value[List[u8]]"
+        call $"release_value[std.collections.list.List[u8]]"
       end
       i32.const 0
       local.set $bytes
@@ -950,7 +950,7 @@
       local.get $bytes
       if
         local.get $bytes
-        call $"release_value[List[u8]]"
+        call $"release_value[std.collections.list.List[u8]]"
       end
       i32.const 0
       local.set $bytes
@@ -993,7 +993,7 @@
   (import "fixture" "impl[T] List[T].len[u8]" (func $"impl[T] List[T].len[u8]" (param i32) (result i32)))
   (import "fixture" "impl StringBuilder.unsigned_width" (func $"impl StringBuilder.unsigned_width" (param i64) (result i32)))
   (import "fixture" "impl[T, I < Unsigned] Index[I] for List[T].index[u8, usize]" (func $"impl[T, I < Unsigned] Index[I] for List[T].index[u8, usize]" (param i32 i32) (result i32)))
-  (import "fixture" "release_value[List[u8]]" (func $"release_value[List[u8]]" (param i32)))
+  (import "fixture" "release_value[std.collections.list.List[u8]]" (func $"release_value[std.collections.list.List[u8]]" (param i32)))
   (import "fixture" "rt:panic'2" (func $rt:panic'2))
   (import "fixture" "impl StringBuilder.value_new" (func $"impl StringBuilder.value_new" (param i32) (result i32 i32)))
   (import "fixture" "retain" (func $retain (param i32)))
@@ -1162,7 +1162,7 @@
       local.get $escaped
       if
         local.get $escaped
-        call $"release_value[List[u8]]"
+        call $"release_value[std.collections.list.List[u8]]"
       end
       i32.const 0
       local.set $escaped
@@ -1309,7 +1309,7 @@
       local.get $escaped
       if
         local.get $escaped
-        call $"release_value[List[u8]]"
+        call $"release_value[std.collections.list.List[u8]]"
       end
       i32.const 0
       local.set $escaped
@@ -1521,7 +1521,7 @@
       local.get $bytes
       if
         local.get $bytes
-        call $"release_value[List[u8]]"
+        call $"release_value[std.collections.list.List[u8]]"
       end
       i32.const 0
       local.set $bytes
@@ -1937,7 +1937,7 @@
       local.get $bytes
       if
         local.get $bytes
-        call $"release_value[List[u8]]"
+        call $"release_value[std.collections.list.List[u8]]"
       end
       i32.const 0
       local.set $bytes
@@ -1979,7 +1979,7 @@
   (import "fixture" "impl[T] List[T].with_capacity[u8]" (func $"impl[T] List[T].with_capacity[u8]" (param i32) (result i32 i32 i32)))
   (import "fixture" "impl TextSink for List[u8].append_text" (func $"impl TextSink for List[u8].append_text" (param i32 i32 i32)))
   (import "fixture" "impl[T, I < Unsigned] Index[I] for List[T].index[u8, usize]" (func $"impl[T, I < Unsigned] Index[I] for List[T].index[u8, usize]" (param i32 i32) (result i32)))
-  (import "fixture" "release_value[List[u8]]" (func $"release_value[List[u8]]" (param i32)))
+  (import "fixture" "release_value[std.collections.list.List[u8]]" (func $"release_value[std.collections.list.List[u8]]" (param i32)))
   (import "fixture" "impl[T] List[T].reserve_for[u8]" (func $"impl[T] List[T].reserve_for[u8]" (param i32 i32)))
   (import "fixture" "rt:release_spilled" (func $rt:release_spilled (param i32 i32 i32)))
   (import "fixture" "unsigned_width" (func $unsigned_width (param i64) (result i32)))
@@ -2120,7 +2120,7 @@
     local.get $t0
     i32.const 8
     i32.add
-    call $"release_value[List[u8]]"
+    call $"release_value[std.collections.list.List[u8]]"
     local.get $t0
     i32.const 80
     i32.add
@@ -2540,7 +2540,7 @@
     local.get $t0
     i32.const 8
     i32.add
-    call $"release_value[List[u8]]"
+    call $"release_value[std.collections.list.List[u8]]"
     call $unsigned_width
     local.set $t2
     local.tee $t3
@@ -2632,7 +2632,7 @@
     local.get $t0
     i32.const 48
     i32.add
-    call $"release_value[List[u8]]"
+    call $"release_value[std.collections.list.List[u8]]"
     call $unsigned_width
     local.tee $t1
     local.tee $t2
@@ -2835,7 +2835,7 @@
     local.get $t0
     i32.const 8
     i32.add
-    call $"release_value[List[u8]]"
+    call $"release_value[std.collections.list.List[u8]]"
     local.get $t0
     i32.const 80
     i32.add
@@ -3204,7 +3204,7 @@
   (import "fixture" "impl[T] List[T].with_capacity[u8]" (func $"impl[T] List[T].with_capacity[u8]" (param i32) (result i32 i32 i32)))
   (import "fixture" "impl TextSink for List[u8].append_text" (func $"impl TextSink for List[u8].append_text" (param i32 i32 i32)))
   (import "fixture" "impl[T, I < Unsigned] Index[I] for List[T].index[u8, usize]" (func $"impl[T, I < Unsigned] Index[I] for List[T].index[u8, usize]" (param i32 i32) (result i32)))
-  (import "fixture" "release_value[List[u8]]" (func $"release_value[List[u8]]" (param i32)))
+  (import "fixture" "release_value[std.collections.list.List[u8]]" (func $"release_value[std.collections.list.List[u8]]" (param i32)))
   (import "fixture" "impl[T] List[T].reserve_for[u8]" (func $"impl[T] List[T].reserve_for[u8]" (param i32 i32)))
   (import "fixture" "rt:release_spilled" (func $rt:release_spilled (param i32 i32 i32)))
   (import "fixture" "unsigned_width" (func $unsigned_width (param i64) (result i32)))
@@ -3346,7 +3346,7 @@
     local.get $t0
     i32.const 8
     i32.add
-    call $"release_value[List[u8]]"
+    call $"release_value[std.collections.list.List[u8]]"
     local.get $t0
     i32.const 80
     i32.add
@@ -3766,7 +3766,7 @@
     local.get $t0
     i32.const 8
     i32.add
-    call $"release_value[List[u8]]"
+    call $"release_value[std.collections.list.List[u8]]"
     call $unsigned_width
     local.set $t2
     local.tee $t3
@@ -3860,7 +3860,7 @@
     local.get $t0
     i32.const 48
     i32.add
-    call $"release_value[List[u8]]"
+    call $"release_value[std.collections.list.List[u8]]"
     call $unsigned_width
     local.tee $t1
     local.tee $t2
@@ -4071,7 +4071,7 @@
     local.get $t0
     i32.const 8
     i32.add
-    call $"release_value[List[u8]]"
+    call $"release_value[std.collections.list.List[u8]]"
     local.get $t0
     i32.const 80
     i32.add

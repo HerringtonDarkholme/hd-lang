@@ -8,7 +8,7 @@
   (import "fixture" "write_char_sized" (func $write_char_sized (param i32 i32)))
   (import "fixture" "impl ByteBuffer for List[u8].take_text" (func $"impl ByteBuffer for List[u8].take_text" (param i32) (result i32 i32)))
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
-  (import "fixture" "release_value[List[u8]]" (func $"release_value[List[u8]]" (param i32)))
+  (import "fixture" "release_value[std.collections.list.List[u8]]" (func $"release_value[std.collections.list.List[u8]]" (param i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
@@ -162,7 +162,7 @@
           local.get $t0
           i32.const 32
           i32.add
-          call $"release_value[List[u8]]"
+          call $"release_value[std.collections.list.List[u8]]"
           br 2
         end
         br 0
@@ -170,7 +170,7 @@
       local.get $t0
       i32.const 32
       i32.add
-      call $"release_value[List[u8]]"
+      call $"release_value[std.collections.list.List[u8]]"
       local.get $t0
       i32.load $heap offset=8
       local.tee $t2
@@ -206,7 +206,7 @@
   (import "fixture" "impl ByteBuffer for List[u8].take_text" (func $"impl ByteBuffer for List[u8].take_text" (param i32) (result i32 i32)))
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "skipped_test" (func $skipped_test))
-  (import "fixture" "release_value[List[u8]]" (func $"release_value[List[u8]]" (param i32)))
+  (import "fixture" "release_value[std.collections.list.List[u8]]" (func $"release_value[std.collections.list.List[u8]]" (param i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
@@ -362,7 +362,7 @@
           local.get $t0
           i32.const 32
           i32.add
-          call $"release_value[List[u8]]"
+          call $"release_value[std.collections.list.List[u8]]"
           br 2
         end
         br 0
@@ -370,7 +370,7 @@
       local.get $t0
       i32.const 32
       i32.add
-      call $"release_value[List[u8]]"
+      call $"release_value[std.collections.list.List[u8]]"
       local.get $t0
       i32.load $heap offset=8
       local.tee $t2

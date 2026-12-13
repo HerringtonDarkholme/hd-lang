@@ -4,7 +4,7 @@
   (import "fixture" "impl[T] List[T].with_capacity[u8]" (func $"impl[T] List[T].with_capacity[u8]" (param i32) (result i32 i32 i32)))
   (import "fixture" "impl[T] FromListLiteral[T] for List[T].literal_push[u8]" (func $"impl[T] FromListLiteral[T] for List[T].literal_push[u8]" (param i32 i32)))
   (import "fixture" "decompress" (func $decompress (param i32 i32 i32 i32 i32) (result i32 i32 i32 i64 i32)))
-  (import "fixture" "impl[T, E < Debug] Result[T, E].unwrap[List[u8], std.compress.CompressError]" (func $"impl[T, E < Debug] Result[T, E].unwrap[List[u8], std.compress.CompressError]" (param i32 i32 i32 i64 i32) (result i32 i32 i32)))
+  (import "fixture" "impl[T, E < Debug] Result[T, E].unwrap[std.collections.list.List[u8], std.compress.CompressError]" (func $"impl[T, E < Debug] Result[T, E].unwrap[std.collections.list.List[u8], std.compress.CompressError]" (param i32 i32 i32 i64 i32) (result i32 i32 i32)))
   (import "fixture" "rt:release_spilled" (func $rt:release_spilled (param i32 i32 i32)))
   (import "fixture" "println[usize]" (func $"println[usize]" (param i32 i32 i32)))
   (import "fixture" "room" (func $room (param i32 i32) (result i32)))
@@ -208,7 +208,7 @@
     i32.const 0
     i32.const 100
     call $decompress
-    call $"impl[T, E < Debug] Result[T, E].unwrap[List[u8], std.compress.CompressError]"
+    call $"impl[T, E < Debug] Result[T, E].unwrap[std.collections.list.List[u8], std.compress.CompressError]"
     local.tee $t1
     call $rt:release_spilled
     local.get $t1

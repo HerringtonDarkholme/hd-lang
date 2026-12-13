@@ -158,14 +158,14 @@ std/rt.alloc/take#0
 std/rt.cycle/color#0
 std/rt.alloc/set_head#0
 std/rt.alloc/release_value#0 [std.rt.memory.Buffer[*std.meta.Inspectable]]
-std/rt.alloc/release_value#0 [List[i32?]]
-std/rt.alloc/release_value#0 [List[Suspend[i32]]]
-std/rt.alloc/release_value#0 [List[Suspend[i32]]]
+std/rt.alloc/release_value#0 [std.collections.list.List[i32?]]
+std/rt.alloc/release_value#0 [std.collections.list.List[Suspend[i32]]]
+std/rt.alloc/release_value#0 [std.collections.list.List[Suspend[i32]]]
 std/rt.alloc/release_value#0 [std.task.ChannelState[i32]]
 std/rt.alloc/release_value#0 [std.task.ChannelState[i32]]
 std/rt.alloc/release_value#0 [std.collections.deque.Deque[i32]]
-std/rt.alloc/release_value#0 [List[*std.meta.Inspectable]]
-std/rt.alloc/release_value#0 [List[*std.meta.Inspectable]]
+std/rt.alloc/release_value#0 [std.collections.list.List[*std.meta.Inspectable]]
+std/rt.alloc/release_value#0 [std.collections.list.List[*std.meta.Inspectable]]
 rt:memory_copy/0/0
 rt:memory_copy/0/1
 rt:memory_fill/0/0
@@ -452,16 +452,16 @@ std/rt.cycle/color#0
 std/rt.alloc/set_head#0
 std/rt.loan/loan_share#0
 std/rt.alloc/release_value#0 [std.rt.memory.Buffer[*std.meta.Inspectable]]
-std/rt.alloc/release_value#0 [List[i32?]]
-std/rt.alloc/release_value#0 [List[Suspend[i32]]]
-std/rt.alloc/release_value#0 [List[Suspend[i32]]]
+std/rt.alloc/release_value#0 [std.collections.list.List[i32?]]
+std/rt.alloc/release_value#0 [std.collections.list.List[Suspend[i32]]]
+std/rt.alloc/release_value#0 [std.collections.list.List[Suspend[i32]]]
 std/rt.alloc/release_value#0 [std.task.ChannelState[i32]]
 std/rt.alloc/release_value#0 [std.task.ChannelState[i32]]
 std/rt.alloc/release_value#0 [std.collections.deque.Deque[i32]]
-std/rt.alloc/release_value#0 [List[u32]]
-std/rt.alloc/release_value#0 [List[u64]]
-std/rt.alloc/release_value#0 [List[*std.meta.Inspectable]]
-std/rt.alloc/release_value#0 [List[*std.meta.Inspectable]]
+std/rt.alloc/release_value#0 [std.collections.list.List[u32]]
+std/rt.alloc/release_value#0 [std.collections.list.List[u64]]
+std/rt.alloc/release_value#0 [std.collections.list.List[*std.meta.Inspectable]]
+std/rt.alloc/release_value#0 [std.collections.list.List[*std.meta.Inspectable]]
 rt:memory_copy/0/0
 rt:memory_copy/0/1
 rt:memory_fill/0/0
@@ -671,15 +671,15 @@ std/task/impl[T < Copy & 'static] Sender[T].send#0.poll
 std/task/impl[T < Copy & 'static] Sender[T].send#0.cancel
 std/task/impl[T < Copy & 'static] Sender[T].send#0.drop
 std/rt.alloc/take#0
-std/rt.alloc/release_value#0 [List[Suspend[i32]]]
+std/rt.alloc/release_value#0 [std.collections.list.List[Suspend[i32]]]
 std/rt.alloc/release_value#0 [std.rt.memory.Buffer[Suspend[i32]]]
-std/rt.alloc/release_value#0 [List[Suspend[i32]]]
+std/rt.alloc/release_value#0 [std.collections.list.List[Suspend[i32]]]
 std/rt.alloc/release_value#0 [std.task.ChannelState[i32]]
 std/rt.alloc/release_value#0 [std.collections.deque.Deque[i32]]
 std/rt.alloc/release_value#0 [std.task.ChannelState[i32]]
-std/rt.alloc/release_value#0 [List[i32?]]
-std/rt.alloc/release_value#0 [List[*std.meta.Inspectable]]
-std/rt.alloc/release_value#0 [List[*std.meta.Inspectable]]
+std/rt.alloc/release_value#0 [std.collections.list.List[i32?]]
+std/rt.alloc/release_value#0 [std.collections.list.List[*std.meta.Inspectable]]
+std/rt.alloc/release_value#0 [std.collections.list.List[*std.meta.Inspectable]]
 rt:memory_copy/0/0
 rt:memory_copy/0/1
 rt:memory_fill/0/0
@@ -909,15 +909,15 @@ std/task/impl[T < Copy & 'static] Sender[T].send#0.cancel
 std/task/impl[T < Copy & 'static] Sender[T].send#0.drop
 std/rt.alloc/take#0
 std/rt.loan/loan_share#0
-std/rt.alloc/release_value#0 [List[Suspend[i32]]]
+std/rt.alloc/release_value#0 [std.collections.list.List[Suspend[i32]]]
 std/rt.alloc/release_value#0 [std.rt.memory.Buffer[Suspend[i32]]]
-std/rt.alloc/release_value#0 [List[Suspend[i32]]]
-std/rt.alloc/release_value#0 [List[u64]]
+std/rt.alloc/release_value#0 [std.collections.list.List[Suspend[i32]]]
+std/rt.alloc/release_value#0 [std.collections.list.List[u64]]
 std/rt.alloc/release_value#0 [std.task.ChannelState[i32]]
 std/rt.alloc/release_value#0 [std.collections.deque.Deque[i32]]
 std/rt.alloc/release_value#0 [std.task.ChannelState[i32]]
-std/rt.alloc/release_value#0 [List[*std.meta.Inspectable]]
-std/rt.alloc/release_value#0 [List[*std.meta.Inspectable]]
+std/rt.alloc/release_value#0 [std.collections.list.List[*std.meta.Inspectable]]
+std/rt.alloc/release_value#0 [std.collections.list.List[*std.meta.Inspectable]]
 rt:memory_copy/0/0
 rt:memory_copy/0/1
 rt:memory_fill/0/0

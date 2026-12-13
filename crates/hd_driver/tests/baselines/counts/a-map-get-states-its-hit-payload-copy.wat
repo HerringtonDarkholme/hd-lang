@@ -2,14 +2,14 @@
 (module
   (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "impl[K < Eq & Hash, V] Map[K, V] #3.get[string, string]" (func $"impl[K < Eq & Hash, V] Map[K, V] #3.get[string, string]" (param i32 i32) (result i32)))
-  (import "fixture" "release_value[Map[string, string]]" (func $"release_value[Map[string, string]]" (param i32)))
-  (import "fixture" "impl[K < Eq & Hash, V] Map[K, V] #2.get_ref[string, List[string]]" (func $"impl[K < Eq & Hash, V] Map[K, V] #2.get_ref[string, List[string]]" (param i32 i32) (result i32)))
+  (import "fixture" "release_value[std.collections.map.Map[string, string]]" (func $"release_value[std.collections.map.Map[string, string]]" (param i32)))
+  (import "fixture" "impl[K < Eq & Hash, V] Map[K, V] #2.get_ref[string, std.collections.list.List[string]]" (func $"impl[K < Eq & Hash, V] Map[K, V] #2.get_ref[string, std.collections.list.List[string]]" (param i32 i32) (result i32)))
   (import "fixture" "impl[T < Clone] Clone for List[T].clone[string]" (func $"impl[T < Clone] Clone for List[T].clone[string]" (param i32) (result i32 i32 i32)))
-  (import "fixture" "release_value[Map[string, List[string]]]" (func $"release_value[Map[string, List[string]]]" (param i32)))
+  (import "fixture" "release_value[std.collections.map.Map[string, std.collections.list.List[string]]]" (func $"release_value[std.collections.map.Map[string, std.collections.list.List[string]]]" (param i32)))
   (import "fixture" "impl[K < Eq & Hash, V] Map[K, V] #3.get[string, i32]" (func $"impl[K < Eq & Hash, V] Map[K, V] #3.get[string, i32]" (param i32 i32) (result i32)))
   (import "fixture" "impl['a, T < Copy] (&'a T)?.copied[i32]" (func $"impl['a, T < Copy] (&'a T)?.copied[i32]" (param i32) (result i32 i32)))
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
-  (import "fixture" "release_value[Map[string, i32]]" (func $"release_value[Map[string, i32]]" (param i32)))
+  (import "fixture" "release_value[std.collections.map.Map[string, i32]]" (func $"release_value[std.collections.map.Map[string, i32]]" (param i32)))
   (import "fixture" "impl['a, T < Copy] (&'a T)?.copied[string]" (func $"impl['a, T < Copy] (&'a T)?.copied[string]" (param i32) (result i32 i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
@@ -95,7 +95,7 @@
     local.get $t0
     i32.const 8
     i32.add
-    call $"release_value[Map[string, string]]"
+    call $"release_value[std.collections.map.Map[string, string]]"
     local.get $t0
     i32.const 88
     i32.add
@@ -177,7 +177,7 @@
     local.get $t0
     i32.const 80
     i32.add
-    call $"impl[K < Eq & Hash, V] Map[K, V] #2.get_ref[string, List[string]]"
+    call $"impl[K < Eq & Hash, V] Map[K, V] #2.get_ref[string, std.collections.list.List[string]]"
     local.set $found
     block
       block
@@ -205,7 +205,7 @@
     local.get $t0
     i32.const 8
     i32.add
-    call $"release_value[Map[string, List[string]]]"
+    call $"release_value[std.collections.map.Map[string, std.collections.list.List[string]]]"
     local.get $t11
     local.get $t10
     local.get $t9
@@ -305,7 +305,7 @@
     local.get $t0
     i32.const 8
     i32.add
-    call $"release_value[Map[string, i32]]"
+    call $"release_value[std.collections.map.Map[string, i32]]"
     local.get $values.slots.capacity
     local.get $values.slots.ptr
     local.get $t0
@@ -403,7 +403,7 @@
     local.get $t0
     i32.const 8
     i32.add
-    call $"release_value[Map[string, string]]"
+    call $"release_value[std.collections.map.Map[string, string]]"
     local.get $values.slots.capacity
     local.get $values.slots.ptr
     local.get $t0

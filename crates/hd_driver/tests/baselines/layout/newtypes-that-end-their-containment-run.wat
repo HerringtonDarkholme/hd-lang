@@ -12,14 +12,14 @@
   (import "fixture" "impl StringBuilder.text_width" (func $"impl StringBuilder.text_width" (param i32 i32) (result i32)))
   (import "fixture" "impl StringBuilder.unsigned_width" (func $"impl StringBuilder.unsigned_width" (param i64) (result i32)))
   (import "fixture" "impl[T] List[T].len[Wrap[Wrap[i32]]]" (func $"impl[T] List[T].len[Wrap[Wrap[i32]]]" (param i32) (result i32)))
-  (import "fixture" "release_value[List[Wrap[Wrap[i32]]]]" (func $"release_value[List[Wrap[Wrap[i32]]]]" (param i32)))
+  (import "fixture" "release_value[std.collections.list.List[Wrap[Wrap[i32]]]]" (func $"release_value[std.collections.list.List[Wrap[Wrap[i32]]]]" (param i32)))
   (import "fixture" "rt:panic'2" (func $rt:panic'2))
   (import "fixture" "impl StringBuilder.value_new" (func $"impl StringBuilder.value_new" (param i32) (result i32 i32)))
   (import "fixture" "impl StringBuilder.value_at" (func $"impl StringBuilder.value_at" (param i32 i32) (result i32)))
   (import "fixture" "impl StringBuilder.room_text" (func $"impl StringBuilder.room_text" (param i32 i32 i32 i32)))
   (import "fixture" "impl StringBuilder.room_unsigned" (func $"impl StringBuilder.room_unsigned" (param i32 i32 i64 i32)))
   (import "fixture" "println[string]" (func $"println[string]" (param i32 i32 i32 i32)))
-  (import "fixture" "release_value[List[Forest]]" (func $"release_value[List[Forest]]" (param i32)))
+  (import "fixture" "release_value[std.collections.list.List[Forest]]" (func $"release_value[std.collections.list.List[Forest]]" (param i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
@@ -405,7 +405,7 @@
       local.get $wrapped
       if
         local.get $wrapped
-        call $"release_value[List[Wrap[Wrap[i32]]]]"
+        call $"release_value[std.collections.list.List[Wrap[Wrap[i32]]]]"
       end
       i32.const 0
       local.set $wrapped
@@ -598,7 +598,7 @@
       local.get $forest.buffer.ptr
       if
         local.get $forest.buffer.ptr
-        call $"release_value[List[Forest]]"
+        call $"release_value[std.collections.list.List[Forest]]"
       end
       i32.const 0
       local.set $forest.buffer.ptr

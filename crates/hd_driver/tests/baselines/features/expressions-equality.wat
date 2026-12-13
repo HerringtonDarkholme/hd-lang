@@ -3,9 +3,9 @@
   (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "impl[T < Eq] Eq for T?.eq[string]" (func $"impl[T < Eq] Eq for T?.eq[string]" (param i32 i32) (result i32)))
   (import "fixture" "impl[K < Eq & Hash, V < Eq] Eq for Map[K, V].eq[string, string]" (func $"impl[K < Eq & Hash, V < Eq] Eq for Map[K, V].eq[string, string]" (param i32 i32) (result i32)))
-  (import "fixture" "release_value[Map[string, string]]" (func $"release_value[Map[string, string]]" (param i32)))
+  (import "fixture" "release_value[std.collections.map.Map[string, string]]" (func $"release_value[std.collections.map.Map[string, string]]" (param i32)))
   (import "fixture" "impl[T < Eq] Eq for List[T].eq[string]" (func $"impl[T < Eq] Eq for List[T].eq[string]" (param i32 i32) (result i32)))
-  (import "fixture" "release_value[List[string]]" (func $"release_value[List[string]]" (param i32)))
+  (import "fixture" "release_value[std.collections.list.List[string]]" (func $"release_value[std.collections.list.List[string]]" (param i32)))
   (import "fixture" "rt:str_eq" (func $rt:str_eq (param i32 i32 i32 i32) (result i32)))
   (import "fixture" "derive Eq for Rec.eq" (func $"derive Eq for Rec.eq" (param i32 i32) (result i32)))
   (import "fixture" "release_value[Rec]" (func $"release_value[Rec]" (param i32)))
@@ -174,11 +174,11 @@
     local.get $t0
     i32.const 8
     i32.add
-    call $"release_value[Map[string, string]]"
+    call $"release_value[std.collections.map.Map[string, string]]"
     local.get $t0
     i32.const 80
     i32.add
-    call $"release_value[Map[string, string]]"
+    call $"release_value[std.collections.map.Map[string, string]]"
     local.get $t0
     i32.const 144
     i32.add
@@ -265,11 +265,11 @@
     local.get $t0
     i32.const 8
     i32.add
-    call $"release_value[List[string]]"
+    call $"release_value[std.collections.list.List[string]]"
     local.get $t0
     i32.const 48
     i32.add
-    call $"release_value[List[string]]"
+    call $"release_value[std.collections.list.List[string]]"
     local.get $t0
     i32.const 80
     i32.add

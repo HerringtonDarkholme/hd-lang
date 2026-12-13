@@ -20,7 +20,7 @@ fn bump_only(mut t: Tagged, s: string) -> usize:
 > app/main/bump_only
 >   release app.main.Tagged [name.0] (last use)
 >   release string (last use)
->   release List[string] (last use)
+>   release std.collections.list.List[string] (last use)
     t.tags.len()
 
 fn last_use(t: Tagged, s: string) -> Tagged:

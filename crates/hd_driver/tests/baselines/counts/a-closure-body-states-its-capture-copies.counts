@@ -15,7 +15,7 @@ fn word(i: i32) -> string:
 fn keep[T < 'static & Copy](value: T) -> fn() -> T:
     fn() -> T: value
 > app/main/keep
->   retain *List[string] (stored)
+>   retain *std.collections.list.List[string] (stored)
 > app/main/keep
 >   retain string (stored)
 
@@ -47,12 +47,12 @@ pub fn main() -> void $ Console:
     items := box([original])
 >   retain string (stored)
     println(keep(items)().len())
->   retain *mut List[string] (stored)
->   release fn() -> *mut List[string] (last use)
->   release *List[string] (last use)
+>   retain *mut std.collections.list.List[string] (stored)
+>   release fn() -> *mut std.collections.list.List[string] (last use)
+>   release *std.collections.list.List[string] (last use)
     println(items[0])
 >   retain string (second owner)
->   release *List[string] (last use)
+>   release *std.collections.list.List[string] (last use)
 >   release string (last use)
     println(shared.text)
 >   retain string (second owner)

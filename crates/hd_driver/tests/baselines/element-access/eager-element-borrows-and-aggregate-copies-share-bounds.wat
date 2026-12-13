@@ -6,7 +6,7 @@
   (import "fixture" "inspect" (func $inspect (param i32) (result i64)))
   (import "fixture" "impl[T] List[T].len[Pair]" (func $"impl[T] List[T].len[Pair]" (param i32) (result i32)))
   (import "fixture" "impl[T] Buffer[T].at[Pair]" (func $"impl[T] Buffer[T].at[Pair]" (param i32 i32) (result i32)))
-  (import "fixture" "release_value[List[Pair]]" (func $"release_value[List[Pair]]" (param i32)))
+  (import "fixture" "release_value[std.collections.list.List[Pair]]" (func $"release_value[std.collections.list.List[Pair]]" (param i32)))
   (import "fixture" "rt:panic'2" (func $rt:panic'2))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
@@ -175,7 +175,7 @@
       local.get $values.buffer.ptr
       if
         local.get $values.buffer.ptr
-        call $"release_value[List[Pair]]"
+        call $"release_value[std.collections.list.List[Pair]]"
       end
       i32.const 0
       local.set $values.buffer.ptr
@@ -212,7 +212,7 @@
   (import "fixture" "inspect" (func $inspect (param i32) (result i64)))
   (import "fixture" "impl[T] List[T].len[Pair]" (func $"impl[T] List[T].len[Pair]" (param i32) (result i32)))
   (import "fixture" "impl[T] Buffer[T].at[Pair]" (func $"impl[T] Buffer[T].at[Pair]" (param i32 i32) (result i32)))
-  (import "fixture" "release_value[List[Pair]]" (func $"release_value[List[Pair]]" (param i32)))
+  (import "fixture" "release_value[std.collections.list.List[Pair]]" (func $"release_value[std.collections.list.List[Pair]]" (param i32)))
   (import "fixture" "rt:panic'2" (func $rt:panic'2))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
@@ -381,7 +381,7 @@
       local.get $values.buffer.ptr
       if
         local.get $values.buffer.ptr
-        call $"release_value[List[Pair]]"
+        call $"release_value[std.collections.list.List[Pair]]"
       end
       i32.const 0
       local.set $values.buffer.ptr
@@ -416,7 +416,7 @@
   (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "impl[T, I < Unsigned] Index[I] for List[T].index[Pair, usize]" (func $"impl[T, I < Unsigned] Index[I] for List[T].index[Pair, usize]" (param i32 i32) (result i32)))
   (import "fixture" "inspect" (func $inspect (param i32) (result i64)))
-  (import "fixture" "release_value[List[Pair]]" (func $"release_value[List[Pair]]" (param i32)))
+  (import "fixture" "release_value[std.collections.list.List[Pair]]" (func $"release_value[std.collections.list.List[Pair]]" (param i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
@@ -509,7 +509,7 @@
     local.get $t0
     i32.const 8
     i32.add
-    call $"release_value[List[Pair]]"
+    call $"release_value[std.collections.list.List[Pair]]"
     local.get $before
     local.get $t1
     i64.add
@@ -525,7 +525,7 @@
   (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "impl[T, I < Unsigned] Index[I] for List[T].index[Pair, usize]" (func $"impl[T, I < Unsigned] Index[I] for List[T].index[Pair, usize]" (param i32 i32) (result i32)))
   (import "fixture" "inspect" (func $inspect (param i32) (result i64)))
-  (import "fixture" "release_value[List[Pair]]" (func $"release_value[List[Pair]]" (param i32)))
+  (import "fixture" "release_value[std.collections.list.List[Pair]]" (func $"release_value[std.collections.list.List[Pair]]" (param i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
@@ -618,7 +618,7 @@
     local.get $t0
     i32.const 8
     i32.add
-    call $"release_value[List[Pair]]"
+    call $"release_value[std.collections.list.List[Pair]]"
     local.get $before
     local.get $t1
     i64.add

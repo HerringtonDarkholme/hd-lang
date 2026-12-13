@@ -2,12 +2,12 @@
 (module
   (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "rt:map_seed" (func $rt:map_seed (result i64)))
-  (import "fixture" "impl[K < Eq & Hash, V] Map[K, V].with_capacity_seeded[u32, *List[u32]]" (func $"impl[K < Eq & Hash, V] Map[K, V].with_capacity_seeded[u32, *List[u32]]" (param i32 i64) (result i32 i32 i32 i32 i32 i64)))
+  (import "fixture" "impl[K < Eq & Hash, V] Map[K, V].with_capacity_seeded[u32, *std.collections.list.List[u32]]" (func $"impl[K < Eq & Hash, V] Map[K, V].with_capacity_seeded[u32, *std.collections.list.List[u32]]" (param i32 i64) (result i32 i32 i32 i32 i32 i64)))
   (import "fixture" "impl[T] List[T].with_capacity[u32]" (func $"impl[T] List[T].with_capacity[u32]" (param i32) (result i32 i32 i32)))
   (import "fixture" "rt:new/class-3" (func $rt:new/class-3 (param i32 i32) (result i32)))
-  (import "fixture" "impl[K < Eq & Hash, V] IndexSet[K, V] for Map[K, V].index_set[u32, *mut List[u32]]" (func $"impl[K < Eq & Hash, V] IndexSet[K, V] for Map[K, V].index_set[u32, *mut List[u32]]" (param i32 i32 i32)))
-  (import "fixture" "release_value[Map[u32, *mut List[u32]]]" (func $"release_value[Map[u32, *mut List[u32]]]" (param i32)))
-  (import "fixture" "impl[K < Eq & Hash, V] Index[&K] for Map[K, V].index[u32, *mut List[u32]]" (func $"impl[K < Eq & Hash, V] Index[&K] for Map[K, V].index[u32, *mut List[u32]]" (param i32 i32) (result i32)))
+  (import "fixture" "impl[K < Eq & Hash, V] IndexSet[K, V] for Map[K, V].index_set[u32, *mut std.collections.list.List[u32]]" (func $"impl[K < Eq & Hash, V] IndexSet[K, V] for Map[K, V].index_set[u32, *mut std.collections.list.List[u32]]" (param i32 i32 i32)))
+  (import "fixture" "release_value[std.collections.map.Map[u32, *mut std.collections.list.List[u32]]]" (func $"release_value[std.collections.map.Map[u32, *mut std.collections.list.List[u32]]]" (param i32)))
+  (import "fixture" "impl[K < Eq & Hash, V] Index[&K] for Map[K, V].index[u32, *mut std.collections.list.List[u32]]" (func $"impl[K < Eq & Hash, V] Index[&K] for Map[K, V].index[u32, *mut std.collections.list.List[u32]]" (param i32 i32) (result i32)))
   (import "fixture" "retain_known" (func $retain_known (param i32)))
   (import "fixture" "impl[T] List[T].reserve_for[u32]" (func $"impl[T] List[T].reserve_for[u32]" (param i32 i32)))
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
@@ -33,7 +33,7 @@
     global.set $stack
     i32.const 0
     call $rt:map_seed
-    call $"impl[K < Eq & Hash, V] Map[K, V].with_capacity_seeded[u32, *List[u32]]"
+    call $"impl[K < Eq & Hash, V] Map[K, V].with_capacity_seeded[u32, *std.collections.list.List[u32]]"
     local.set $t1
     local.set $t2
     local.set $t3
@@ -125,7 +125,7 @@
     i32.add
     i32.const 7
     local.get $t5
-    call $"impl[K < Eq & Hash, V] IndexSet[K, V] for Map[K, V].index_set[u32, *mut List[u32]]"
+    call $"impl[K < Eq & Hash, V] IndexSet[K, V] for Map[K, V].index_set[u32, *mut std.collections.list.List[u32]]"
     ;; 13 |     push_one(&children)
     local.get $t0
     i32.const 8
@@ -135,7 +135,7 @@
     local.get $t0
     i32.const 8
     i32.add
-    call $"release_value[Map[u32, *mut List[u32]]]"
+    call $"release_value[std.collections.map.Map[u32, *mut std.collections.list.List[u32]]]"
     local.get $t0
     i32.const 72
     i32.add
@@ -145,7 +145,7 @@
     ;; 8 |     children[&7].push(1)
     local.get $children
     i32.const 604 ;; &bytes[4]
-    call $"impl[K < Eq & Hash, V] Index[&K] for Map[K, V].index[u32, *mut List[u32]]"
+    call $"impl[K < Eq & Hash, V] Index[&K] for Map[K, V].index[u32, *mut std.collections.list.List[u32]]"
     i32.load $heap
     local.tee $children
     if

@@ -25,7 +25,7 @@ app/main/prep
   release app.main.P [name.0] (last use)
   release app.main.P [name.0] (last use)
 app/main/prep
-  release List[app.main.P]? (cancelled)
+  release std.collections.list.List[app.main.P]? (cancelled)
 app/main/prep
   release counted reference (last use)
   release counted reference (last use)
