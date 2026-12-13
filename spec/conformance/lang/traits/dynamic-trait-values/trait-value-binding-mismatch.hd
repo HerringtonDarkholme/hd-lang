@@ -3,7 +3,7 @@
 
 trait Supplier:
     type Item
-    fn get(self) -> Self::Item
+    fn get(&self) -> Self::Item
 
 fn text[T < Supplier[Item = string]](source: T) -> string:
     source.get()

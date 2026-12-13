@@ -4,13 +4,13 @@ struct User:
     name: string
 
 trait Repository[T]:
-    fn count(self) -> i32
+    fn count(&self) -> i32
 
 struct MemoryUsers:
     users: List[User]
 
 impl Repository[User] for MemoryUsers:
-    fn count(self) -> i32:
+    fn count(&self) -> i32:
         i32(self.users.len())
 
 fn size[R < Repository[User]](repository: R) -> i32:

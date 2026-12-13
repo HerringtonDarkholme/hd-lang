@@ -4,8 +4,8 @@
 # expect-stdout: page 7: disk full
 # expect-stdout: page 7: DOWN
 trait Channel < Copy & Display:
-    fn send(self, message: string) -> string
-    fn urgent(self, message: string) -> string:
+    fn send(&self, message: string) -> string
+    fn urgent(&self, message: string) -> string:
         self.send(message.upper())
 
 struct Email:
@@ -16,7 +16,7 @@ impl Display for Email:
         "email:${self.address}"
 
 impl Channel for Email:
-    fn send(self, message: string) -> string:
+    fn send(&self, message: string) -> string:
         "to ${self.address}: ${message}"
 
 struct Pager:
@@ -27,7 +27,7 @@ impl Display for Pager:
         "pager:${self.number}"
 
 impl Channel for Pager:
-    fn send(self, message: string) -> string:
+    fn send(&self, message: string) -> string:
         "page ${self.number}: ${message}"
 
 fn notify[C < Channel](channel: C, message: string) -> string:
