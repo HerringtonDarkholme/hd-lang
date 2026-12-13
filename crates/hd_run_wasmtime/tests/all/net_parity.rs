@@ -1437,9 +1437,9 @@ fn net_backpressured_write_keeps_a_sibling_running_on_both_engines() {
             }
             assert_eq!(count, 16_800_000, "every byte arrives in order");
         });
-        let source = format!(
-            "{template}\npub fn main!() -> Result[void, NetError] $ Net + Clock + Console:\n    exercise!({port})\n"
-        );
+        let source = include_str!("programs/net_backpressured_write.template.hd")
+            .replace("{{EXERCISE}}", &template)
+            .replace("{{PORT}}", &port.to_string());
         let mut sources = MemorySources::default();
         sources.insert("main.hd", &source);
         let store = hd_cache::MemoryStore::default();

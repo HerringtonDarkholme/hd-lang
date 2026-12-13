@@ -1,0 +1,1 @@
+println("${m.len()} ${m.get(&"tea").copied().unwrap_or(+0)} ${m.get(&"cake").copied().unwrap_or(+0)}")
