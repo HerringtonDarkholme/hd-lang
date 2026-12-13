@@ -72,7 +72,6 @@ std/json/typed-json/json-model-round-trips.hd	#3081		#3059 migration: type-misma
 std/json/writing/json-rest-collisions.hd	#3081		#3059 migration: unsatisfied-trait-bound
 std/json/writing/json-write-errors.hd	#3081		#3059 migration: unsatisfied-trait-bound
 std/path/path-operations/absolute-paths.hd	#3116	node@checked	runtime-exit in checked builds only
-std/sync/arc/an-arc-of-a-value-that-is-not-sync-is-not-send.hd	#3081		#3059 migration: no-diagnostic
 std/thread/a-scopes-closure-returns-a-reference-its-threads-borrow.hd	#3099		internal-error: Own copies a non-copyable value
 std/validate/coverage/validate-collect-record-and-default-entry-point.hd	#3113	node@dev	runtime-exit: List.validated() returns Ok in dev
 std/validate/coverage/validate-collect-record-and-default-entry-point.hd	#3113	wasmtime@dev	runtime-exit: List.validated() returns Ok in dev
@@ -111,7 +110,6 @@ lang/types/collection-values/recursive-value-copies-stay-independent.hd	#3081		#
 lang/references/reading-through-a-reference/a-reference-layout-keeps-copy-and-store-counts-balanced.hd	#3116	node@checked	runtime-exit in checked builds only
 std/host/plain-reads/host-args-env.hd	#3081		#3059 migration: type-mismatch (Map.get yields &V?)
 std/regex/searching/regex-matches-groups-replacements-and-splits-agree-with-a-reference-engine.hd	#3116	node@checked	runtime-exit in checked builds only
-std/sync/arc/a-crossing-reaches-a-top-level-arc-only-of-a-sync-value.hd	#3081		#3059 migration: no-diagnostic
 lang/references/dependent-results/a-copied-box-keeps-a-dependent-reference-independent-of-its-list.hd	#3108		conflicting-access: a copied counted pointer keeps the list borrowed
 lang/references/dependent-results/writes-while-borrowed/copied-value-read-while-reference-live.hd	#3076		#3059 migration: conflicting-access
 lang/references/dependent-results/lifetime-stores/list-and-map-of-local-references-parameter.hd	#3076		#3059 migration: use-of-moved-value
