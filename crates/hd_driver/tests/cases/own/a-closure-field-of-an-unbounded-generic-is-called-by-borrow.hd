@@ -1,0 +1,11 @@
+# @dump: tir own
+# A call of a closure stored in a field, in a generic body whose `F` may
+# not copy (`fn.call.value`): the checker reads the callee as a borrow
+# and the ownership passes keep it, with no copy of the field (#3068).
+use std.ops.{Fn}
+
+struct Holder[F]:
+    keep: F
+
+fn poke[F < Fn(string) -> bool](holder: &mut Holder[F]) -> bool:
+    (holder.keep)("x1")

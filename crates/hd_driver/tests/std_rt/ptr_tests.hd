@@ -44,7 +44,7 @@ fn peek(p: Ptr[string]) -> string:
 
 fn listed(p: Ptr[List[string]]) -> List[string]:
     xs := p.read()
-    p.write(xs)
+    p.write(xs.clone())
     xs
 
 fn count(p: Ptr[List[string]]) -> usize:
@@ -143,7 +143,7 @@ tests:
         at := fresh_page()
         let p: Ptr[List[i32]] = Ptr { address: at }
         let mut xs = [+1, +2]
-        p.write(xs)
+        p.write(xs.clone())
         xs.push(+3)
         back := p.read()
         assert(back.len() == 2, "the copy keeps its length")
