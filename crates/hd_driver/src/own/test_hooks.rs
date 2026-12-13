@@ -425,7 +425,7 @@ pub mod metadata {
                     assert!(
                         errors
                             .iter()
-                            .any(|e| e.what == "a boundary count without its count fact"),
+                            .any(|e| e.what == "a required boundary count is absent or repeated"),
                         "stale owned ABI packets: {errors:?}"
                     );
                     assert!(

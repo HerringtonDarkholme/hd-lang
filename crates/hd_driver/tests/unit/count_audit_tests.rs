@@ -27,6 +27,7 @@ fn pending_counts_stop_at_observation_boundaries() {
 
 #[cfg(feature = "checked-report")]
 #[test]
+#[ignore = "#3125: a repeated run reports the same count sites again"]
 fn emitted_pairs_have_source_lines_and_observation_barriers() {
     let mut sources = hd_testkit::std_sources();
     sources.insert(

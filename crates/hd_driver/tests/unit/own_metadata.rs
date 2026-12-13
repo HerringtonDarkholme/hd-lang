@@ -13,25 +13,7 @@ use crate::support::build_on;
 /// passes on every thread of its builds, and each runs once.
 /// An irrefutable `match` inside a loop: its decision ends in an
 /// unconditional arm, which the trapping-decision variant replaces.
-const LOOP_MATCH: &str = "use std.meta.inline
-
-@inline(.Never)
-fn pair(i: i32) -> (i32, i32):
-    (i, i * 2)
-
-@inline(.Never)
-fn score(n: i32) -> i32:
-    let total = 0
-    let i = 0
-    while i < n:
-        match pair(i):
-            (a, b) => total += a + b
-        i += 1
-    total
-
-pub fn main() -> void $ Console:
-    println(score(10))
-";
+const LOOP_MATCH: &str = include_str!("own_metadata_loop_match.hd");
 
 #[test]
 fn corrupt_ownership_metadata_from_a_real_program_is_rejected() {
