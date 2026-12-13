@@ -31,7 +31,7 @@ fn make() -> *mut Outer:
 
 impl Outer:
     fn slot_ref(&self) -> &string:
-        &self.map["a"]
+        &self.map[&"a"]
 
 fn probe(p: *mut Outer, alias: *mut Outer) -> string:
     r := p.slot_ref()

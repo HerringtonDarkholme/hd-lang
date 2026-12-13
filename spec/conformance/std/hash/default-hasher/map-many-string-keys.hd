@@ -12,7 +12,7 @@ fn key(n: usize) -> string:
 fn keys_of(values: &Map[string, usize]) -> List[string]:
     let mut result: List[string] = []
     for (k, _) in values:
-        result.push(k)
+        result.push(*k)
     result
 
 tests:
@@ -28,12 +28,12 @@ tests:
         n = 0
         let found: usize = 0
         while n < 3000:
-            if values.get(key(n)) == .Some(n):
+            if values.get(&(key(n))).copied() == .Some(n):
                 found = found + 1
             n = n + 1
         assert_equal(found, 3000, reason="each key maps to its value")
-        assert_equal(values.get(""), .None, reason="an absent key")
-        assert_equal(values.get("k3000"), .None, reason="a key never inserted")
+        assert_equal(values.get(&("")).copied(), .None, reason="an absent key")
+        assert_equal(values.get(&("k3000")).copied(), .None, reason="a key never inserted")
 
     it("removing keys leaves the others found"):
         let mut values: Map[string, usize] = {}
@@ -44,14 +44,14 @@ tests:
         n = 0
         while n < 2000:
             if n % 2 == 0:
-                _ := values.remove(key(n))
+                _ := values.remove(&(key(n)))
             n = n + 1
         assert_equal(values.len(), 1000, reason="half removed")
         n = 0
         let found: usize = 0
         while n < 2000:
             let want: usize? = if n % 2 == 0: .None else: .Some(n)
-            if values.get(key(n)) == want:
+            if values.get(&(key(n))).copied() == want:
                 found = found + 1
             n = n + 1
         assert_equal(found, 2000, reason="removed keys gone, the rest found")

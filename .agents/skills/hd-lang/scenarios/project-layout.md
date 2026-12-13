@@ -97,7 +97,7 @@ tests:
 
     it("completes by number"):
         tasks := [Task { title: "a" }, Task { title: "b" }]
-        assert_equal(completed(tasks, 2), .Ok([Task { title: "a" }, Task { title: "b", done: true }]))
+        assert_equal(completed(tasks.clone(), 2), .Ok([Task { title: "a" }, Task { title: "b", done: true }]))
         assert_equal(completed(tasks, 3), .Err(.NoSuchTask(3)))
 
     it("lists with numbers and marks"):
@@ -245,18 +245,18 @@ use std.testing.{hd_run, temp_dir}
 
 it("keeps tasks between runs"):
     dir := temp_dir()                       # a fresh folder for this case
-    let added = hd_run!(*Command::new("todo").args(["add", "buy milk"]).current_dir(dir))
+    let added = hd_run!(Command { program: "todo", args: ["add", "buy milk"], current_dir: .Some(dir) })
     assert_equal(added.stdout, "added: buy milk\n")
-    let listed = hd_run!(*Command::new("todo").current_dir(dir))
+    let listed = hd_run!(Command { program: "todo", current_dir: .Some(dir) })
     assert_equal(listed.stdout, "1. [ ] buy milk\n")
 
 it("fails with a message and status 1"):
-    let out = hd_run!(*Command::new("todo").args(["done", "7"]).current_dir(temp_dir()))
+    let out = hd_run!(Command { program: "todo", args: ["done", "7"], current_dir: .Some(temp_dir()) })
     assert_equal(out.status, 1)
     assert_equal(out.stderr, "todo: there is no task 7\n")
 
 it("refuses an unknown command with status 2"):
-    let out = hd_run!(*Command::new("todo").arg("dance").current_dir(temp_dir()))
+    let out = hd_run!(Command { program: "todo", args: ["dance"], current_dir: .Some(temp_dir()) })
     assert_equal(out.status, 2)
 ```
 

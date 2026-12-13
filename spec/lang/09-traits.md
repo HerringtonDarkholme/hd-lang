@@ -1018,7 +1018,7 @@ fn compare(a: (i32, string), b: (i32, string)) -> bool:
     a == b || a < b
 
 fn index(counts: Map[(i32, string), i32]) -> i32:
-    counts[(1, "a")]
+    counts[&(1, "a")]
 ```
 
 1. r[trait.target.tuple.templates] Every tuple type, with or without a rest element, derives each trait that has a tuple template. It does so when its elements meet that template's obligation. Error: `unsatisfied-trait-bound`.
@@ -1741,16 +1741,16 @@ written. `Map` is declared as `Map[K < Eq & Hash, V]`, so each declaration
 that writes `Map[K, V]` bounds its own `K`:
 
 ```text
-fn stock_of[K < Eq & Hash, V](stock: Map[K, V], item: K) -> V?:
-    stock.get(item)
+fn stock_of[K < Eq & Hash, V < Copy](stock: Map[K, V], item: K) -> V?:
+    stock.get(&item).copied()
 
 struct Index[K < Eq & Hash, V]:
     name: string
     entries: Map[K, V]
 
-impl[K < Eq & Hash, V] Index[K, V]:
+impl[K < Eq & Hash, V < Copy] Index[K, V]:
     fn lookup(self, key: K) -> V?:
-        self.entries.get(key)
+        self.entries.get(&key).copied()
 ```
 
 1. r[trait.bound.no-implied] A generic type's declared bounds are never implied where the type is written.

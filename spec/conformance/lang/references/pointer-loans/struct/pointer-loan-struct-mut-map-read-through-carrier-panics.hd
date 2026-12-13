@@ -39,8 +39,8 @@ struct ViewMut['a]:
     r: &'a mut string
 
 fn probe(p: *mut Outer, alias: *Outer) -> string:
-    view := ViewMut { r: hold_carrier((42, &mut p.map["a"])) }
-    seen_alias := alias.map["a"] # panic: borrow-conflict
+    view := ViewMut { r: hold_carrier((42, &mut p.map[&"a"])) }
+    seen_alias := alias.map[&"a"] # panic: borrow-conflict
     junk := churn()
     _ := seen_alias.len()
     seen := *view.r

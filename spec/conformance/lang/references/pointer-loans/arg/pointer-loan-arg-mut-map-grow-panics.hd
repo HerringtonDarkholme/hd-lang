@@ -38,7 +38,7 @@ fn observe(r: &mut string, alias: *mut Outer) -> string:
     seen
 
 fn probe(p: *mut Outer, alias: *mut Outer) -> string:
-    observe(&mut p.map["a"], alias)
+    observe(&mut p.map[&"a"], alias)
 
 pub fn main() -> void $ Console:
     p := make()

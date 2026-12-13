@@ -82,7 +82,8 @@ tests:
         http.reply("https://api.example.com/repos/hd/issues", .Ok(Response::status(.Created)))
         $.with(Http=http):
             assert_equal(open_issue!("hd", "bug", "t0ken").ok(), .Some(201))
-        sent := http.received()[0]
+        received := http.received()
+        sent := &received[0]
         assert_equal(sent.header(.Authorization), .Some("Bearer t0ken"))
         assert_equal(sent.text().ok(), .Some("{\"title\":\"bug\"}"))
 

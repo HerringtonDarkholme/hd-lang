@@ -22,4 +22,4 @@ pub fn main() -> void $ Console:
     let made: void = fresh()
     println(made == ())
     let counts: Map[void, i32] = { (): 7 }
-    println(counts[log_start()])
+    println(counts[&log_start()])

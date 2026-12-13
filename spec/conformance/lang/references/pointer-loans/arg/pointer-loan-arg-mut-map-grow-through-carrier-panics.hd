@@ -44,7 +44,7 @@ fn observe(r: &mut string, alias: *mut Outer) -> string:
     seen
 
 fn probe(p: *mut Outer, alias: *mut Outer) -> string:
-    observe(hold_carrier((42, &mut p.map["a"])), alias)
+    observe(hold_carrier((42, &mut p.map[&"a"])), alias)
 
 pub fn main() -> void $ Console:
     p := make()

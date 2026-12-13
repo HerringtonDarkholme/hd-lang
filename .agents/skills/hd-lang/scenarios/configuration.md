@@ -20,13 +20,13 @@ use std.path.Path
 use std.testing.Arbitrary
 use std.validate.{Validate, ValidationError, length, range}
 
-@derive(Serialize, Deserialize, Validate, Arbitrary, Eq, Debug)
+@derive(Clone, Serialize, Deserialize, Validate, Arbitrary, Eq, Debug)
 struct Limits:
     @range(1, 10)
     retries: u32 = 3
     timeout_ms: u32 = 250
 
-@derive(Serialize, Deserialize, Validate, Arbitrary, Eq, Debug)
+@derive(Clone, Serialize, Deserialize, Validate, Arbitrary, Eq, Debug)
 struct Config:
     @length(1, 40)
     name: string = "service"

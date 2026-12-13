@@ -33,7 +33,7 @@ struct ViewMut['a]:
     r: &'a mut string
 
 fn probe(p: *mut Outer, alias: *mut Outer) -> string:
-    view := ViewMut { r: &mut p.map["a"] }
+    view := ViewMut { r: &mut p.map[&"a"] }
     for round in 0..16:
         alias.map["z$round"] = fresh() # panic: borrow-conflict
     junk := churn()

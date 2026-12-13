@@ -405,7 +405,7 @@ fn raised(prices: List[i32]) -> List[i32]:
 
 ```text
 fn invalid(prices: Map[string, i32]) -> void:
-    fixed := [+1, 2]
+    let fixed = [+1, 2]
     for x in &mut fixed:  # error: not-writable
         *x = 0
     let mut scores = [+1, 2]

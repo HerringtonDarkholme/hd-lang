@@ -44,7 +44,7 @@ fn apply(alias: *mut Outer, read: impl Fn() -> string) -> string:
     seen
 
 fn probe(p: *mut Outer, alias: *mut Outer) -> string:
-    r := hold_carrier((42, &p.map["a"]))
+    r := hold_carrier((42, &p.map[&"a"]))
     apply(alias, fn() -> string: *r)
 
 pub fn main() -> void $ Console:

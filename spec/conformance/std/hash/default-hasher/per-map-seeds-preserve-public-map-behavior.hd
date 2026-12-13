@@ -20,13 +20,13 @@ fn fill_unique(values: &mut Map[string, usize]) -> void:
 fn map_keys(values: &Map[string, usize]) -> List[string]:
     let mut keys: List[string] = []
     for (name, _) in values:
-        keys.push(name)
+        keys.push(*name)
     keys
 
 fn unique_keys(values: &Map[string, usize]) -> List[string]:
     let mut keys: List[string] = []
     for name in values.keys():
-        keys.push(name)
+        keys.push(*name)
     keys
 
 fn empty_map() -> Map[usize, usize]:
@@ -49,8 +49,16 @@ tests:
         copy["extra"] = 80
         first["extra"] = 80
         assert_equal(map_keys(&first), map_keys(&copy), reason="copy-on-write keeps public order")
-        assert_equal(second.get("extra"), .None, reason="the earlier snapshot is unchanged")
-        assert_equal(first.get("extra"), .Some(80), reason="the changed map finds its new key")
+        assert_equal(
+            second.get(&("extra")).copied(),
+            .None,
+            reason="the earlier snapshot is unchanged",
+        )
+        assert_equal(
+            first.get(&("extra")).copied(),
+            .Some(80),
+            reason="the changed map finds its new key",
+        )
 
     it("maps remain usable after removing their last entry"):
         let mut first: Map[string, usize] = {}
@@ -60,12 +68,12 @@ tests:
         let index = 0
         while index < 80:
             assert_equal(
-                first.remove(key(index)),
+                first.remove(&(key(index))),
                 .Some(index),
                 reason="remove finds the first map key",
             )
             assert_equal(
-                second.remove(key(index)),
+                second.remove(&(key(index))),
                 .Some(index),
                 reason="remove finds the second map key",
             )
@@ -78,7 +86,11 @@ tests:
             map_keys(&second),
             reason="fresh seeds preserve reused map order",
         )
-        assert_equal(first.get(key(79)), .Some(79), reason="the final reinserted key is found")
+        assert_equal(
+            first.get(&(key(79))).copied(),
+            .Some(79),
+            reason="the final reinserted key is found",
+        )
 
     it("retained and drained maps can be reused"):
         let mut first: Map[string, usize] = {}
@@ -101,7 +113,11 @@ tests:
         fill_map(&mut first)
         fill_map(&mut second)
         assert_equal(map_keys(&first), map_keys(&second), reason="drain preserves map order")
-        assert_equal(first.get(key(0)), .Some(0), reason="drained map storage accepts keys again")
+        assert_equal(
+            first.get(&(key(0))).copied(),
+            .Some(0),
+            reason="drained map storage accepts keys again",
+        )
 
     it("independent unique maps keep the same public order"):
         let mut first = Map::[string, usize].new()
@@ -116,12 +132,12 @@ tests:
         let index = 0
         while index < 80:
             assert_equal(
-                first.remove(key(index)),
+                first.remove(&(key(index))),
                 .Some(index),
                 reason="remove finds the first unique key",
             )
             assert_equal(
-                second.remove(key(index)),
+                second.remove(&(key(index))),
                 .Some(index),
                 reason="remove finds the second unique key",
             )
@@ -134,7 +150,11 @@ tests:
             unique_keys(&second),
             reason="reuse preserves unique map order",
         )
-        assert_equal(first.get(key(79)), .Some(79), reason="a reinserted unique key is found")
+        assert_equal(
+            first.get(&(key(79))).copied(),
+            .Some(79),
+            reason="a reinserted unique key is found",
+        )
 
     it("cleared and drained unique maps can be reused"):
         let mut first = Map::[string, usize].new()
@@ -172,7 +192,7 @@ tests:
             reason="drain preserves seed-independent order",
         )
         assert_equal(
-            first.get(key(0)),
+            first.get(&(key(0))).copied(),
             .Some(0),
             reason="drained storage accepts the first key again",
         )
@@ -185,4 +205,4 @@ tests:
         let mut changed = copy
         changed[7] = 11
         assert_equal(original.len(), 0)
-        assert_equal(changed.get(7), .Some(11))
+        assert_equal(changed.get(&(7)).copied(), .Some(11))

@@ -13,7 +13,7 @@ struct Line:
     quantity: u32
 
 # Each state carries only the data that exists in that state.
-@derive(Eq, Debug)
+@derive(Clone, Eq, Debug)
 enum Order:
     Draft(lines: List[Line])
     Paid(lines: List[Line], total: i64)
@@ -37,7 +37,7 @@ fn state_name(order: &Order) -> string:
         .Shipped(_, _) => "shipped"
         .Cancelled(_) => "cancelled"
 
-fn total_of(lines: List[Line]) -> Result[i64, OrderError]:
+fn total_of(lines: &List[Line]) -> Result[i64, OrderError]:
     if lines.is_empty():
         return .Err(.Empty)
     let total: i64 = 0
@@ -50,7 +50,9 @@ fn total_of(lines: List[Line]) -> Result[i64, OrderError]:
 # A transition takes the old state and returns the new one, or says why not.
 fn pay(order: Order) -> Result[Order, OrderError]:
     match order:
-        .Draft(lines) => .Ok(.Paid(lines, total_of(lines)?))
+        .Draft(lines) =>
+            total := total_of(&lines)?
+            .Ok(.Paid(lines, total))
         other => .Err(.WrongState("pay", state_name(&other)))
 
 fn ship(order: Order, carrier: string) -> Result[Order, OrderError]:
@@ -65,7 +67,7 @@ fn cancel(order: Order, reason: string) -> Result[Order, OrderError]:
 
 pub fn main() -> void $ Console:
     draft := Order.Draft([Line { item: "lamp", cents: 3200, quantity: 2 }])
-    match pay(draft).and_then(fn(paid): ship(paid, "DHL")):
+    match pay(draft.clone()).and_then(fn(paid): ship(paid, "DHL")):
         .Ok(order) => println(debug(order))
         .Err(error) => println("refused: $error")
     match ship(draft, "DHL"):
@@ -75,7 +77,7 @@ pub fn main() -> void $ Console:
 tests:
     it("pays a draft and totals its lines"):
         draft := Order.Draft([Line { item: "lamp", cents: 3200, quantity: 2 }, Line { item: "bulb", cents: 450, quantity: 1 }])
-        assert_equal(pay(draft).map(fn(order): state_name(&order)), .Ok("paid"))
+        assert_equal(pay(draft.clone()).map(fn(order): state_name(&order)), .Ok("paid"))
         match pay(draft):
             .Ok(.Paid(_, total)) => assert_equal(total, 6850)
             _ => panic("expected a paid order")
@@ -114,13 +116,13 @@ struct Line:
     @at_least(1)
     quantity: u32
 
-@derive(Validate, Eq, Debug)
+@derive(Clone, Validate, Eq, Debug)
 struct Cart:
     @length(1, 50)
     lines: List[Line]
 
 cart := Cart { lines: [Line { item: "lamp", cents: 3200, quantity: 1 }, Line { item: "", cents: 0, quantity: 0 }] }
-match cart.validated():
+match cart.clone().validated():
     .Ok(_) => println("valid")
     .Err(error) => println("$error")
 ```

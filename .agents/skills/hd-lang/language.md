@@ -256,7 +256,7 @@ pub fn main() -> void $ Console:
 
 ## Collections
 
-`List[T]` and `Map[K, V]` need no import. Both are values: `b := a` copies.
+`List[T]` and `Map[K, V]` need no import. Both move: `b := a` transfers ownership; `b := a.clone()` copies.
 A key type needs `Eq` and `Hash`: strings, numbers and `@derive(Eq, Hash)`
 types. `{}` is the empty map. Methods are in [std.md](std.md).
 
@@ -264,7 +264,8 @@ types. `{}` is the empty map. Methods are in [std.md](std.md).
 let mut names: List[string] = []        # an empty literal needs a type
 names.push("Grace")
 maybe := names.get(9)                   # `.None` when out of range; `names[9]` panics
-more := [names..., "Ada"]               # spread into a new list
+let mut more = names.clone()           # an explicit new list
+more.push("Ada")
 first := more.sorted().slice(0, 1)      # new lists; `sort()` sorts in place; no `xs[a..b]`
 let mut stock: Map[string, i32] = {"tea": 3, "jam": 12}
 stock["cake"] = 1                       # insert or replace
@@ -279,13 +280,14 @@ let mut prices = [+100, 250]
 for price in &mut prices:               # change each element in place
     *price += 1
 evens := [for i in 0..6 if i % 2 == 0 => i * 10]    # `0..6` stops before 6; `0..=6` includes it
-lengths := {for name in more => name: name.len()}
-let fees: List[i32] = prices.into_iter().filter(fn(p): p >= 200).map(fn(p): p / 10).collect()
+lengths := {for name in &more => *name: name.len()}
+let fees: List[i32] = prices.iter().map(fn(price): *price).filter(fn(p): p >= 200).map(fn(p): p / 10).collect()
 # prints `many jam`, then: Option.None Ada 5 one 18 [101, 251] [0, 20, 40] 3 [25]
-println("${debug(maybe)} ${first[0]} ${pair._0} ${pair._1} $total ${debug(prices)} ${debug(evens)} ${lengths[&"Ada"]} ${debug(fees)}")
+println("${debug(maybe)} ${first[0]} ${pair._0} ${pair._1} $total ${debug(&prices)} ${debug(&evens)} ${lengths[&"Ada"]} ${debug(&fees)}")
 ```
 
-- A list loop gives copies, and walks the list as it was when it began.
+- A loop over a list value consumes it and moves its elements. Use `&xs`
+  to borrow elements, or `&mut xs` to change them.
   Pass `*count` where a function wants a map value itself. A comprehension
   puts clauses first, then `=>` and the value; `[for a in xs for b in ys => a * b]`.
 - `into_iter()` starts a lazy chain: `map` and `filter` describe work, and
@@ -327,7 +329,7 @@ fn describe(status: Status) -> string:
             note := "refunded $cents"
             "$note: $reason"
 
-fn first_tag(item: Item) -> string:
+fn first_tag(item: &Item) -> string:
     let .Some(tag) = item.tags.get(0) else: return "untagged"
     tag
 
@@ -335,7 +337,7 @@ gift := Item { ...Item::free("tea"), tags: ["gift"] }    # copy, with changes
 let mut cake = Item::free("cake")
 cake.raise(400)                         # `&mut self` needs a `let mut` variable
 status := Status.Refunded(250, "late")  # the full name, where the type is not known
-println("${first_tag(gift)} ${first_tag(cake)} ${cake.cents} ${string(UserId("u-1"))}")   # gift untagged 400 u-1
+println("${first_tag(&gift)} ${first_tag(&cake)} ${cake.cents} ${string(UserId("u-1"))}")   # gift untagged 400 u-1
 # prints refunded 250: late pending false Status.Refunded(cents=250, reason="late")
 println("${describe(status)} ${describe(.Pending)} ${status == .Pending} ${debug(status)}")
 ```
@@ -442,8 +444,9 @@ println("${total([Square { side: 2.0 }])} ${total::[Square]([])} ${Square { side
 
 ## Values and references
 
-A struct, enum, tuple, list, map and string are values: assigning, passing
-or returning one copies it. `&x` lends a variable to one call to read, and
+`Copy` is structural: numbers, strings and aggregates whose fields are
+`Copy` copy when assigned, passed or returned. `List` and `Map`, and any
+aggregate holding one, move instead. Use `.clone()` for an explicit copy. `&x` lends a variable to one call to read, and
 `&mut x` to change; the variable is `let mut`. `box(value)` makes a shared
 object (`*mut T`) for fields, collections and return values
 ([reference/references.md](reference/references.md)).
@@ -453,7 +456,7 @@ fn restock(units: &mut List[i32], added: i32) -> void:
     units.push(added)
 
 let mut local = [+2]
-saved := local                          # a copy
+saved := local.clone()                  # an explicit independent copy
 restock(&mut local, 3)                  # the call site writes `&mut` too
 shared := box([1])
 alias := shared                         # the same object

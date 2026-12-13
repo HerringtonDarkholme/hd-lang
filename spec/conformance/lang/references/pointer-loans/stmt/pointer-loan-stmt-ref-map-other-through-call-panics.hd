@@ -36,7 +36,7 @@ fn make() -> *mut Outer:
     box(Outer { map: { "a": orig(), "b": second() }, other: second() })
 
 fn probe(p: *mut Outer, alias: *mut Outer) -> string:
-    r := hold_ref(&p.map["a"])
+    r := hold_ref(&p.map[&"a"])
     alias.other = fresh() # panic: borrow-conflict
     junk := churn()
     seen := *r
