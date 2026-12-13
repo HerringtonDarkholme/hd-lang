@@ -5732,7 +5732,8 @@ impl Run<'_> {
         // A verifying build holds a stored body to the verifier its cold
         // build passed, so a store or wire fault fails it as a cold one
         // would (#2861); `Collect` fails with the first finding.
-        if armed || self.verifies_own() {
+        let verify = self.verifies_cache_hits() || (self.verifies_own() && !self.is_std_def(n.0));
+        if armed || verify {
             let errs = self.with_env(p, |env| hd_tir::ir::verify_owned(&body, env));
             let path = self.names().path(body.item);
             if let Some(text) = finding(&path, "the stored form", &errs) {

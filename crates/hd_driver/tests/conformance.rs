@@ -51,7 +51,9 @@
 //! whose decisions the backend emits, and their output is verified
 //! (`Packages::verify_own`) even when CI builds the suite in release, so
 //! a release-only pass that leaves a body broken, on either pipeline,
-//! fails its case as `unsupported:Collect` (#851).
+//! fails its case as `unsupported:Collect` (#851). Validated std owned-body
+//! and emitted-unit cache hits are audited again in the determinism quarter
+//! and every checked build; other cases trust their keys and dependencies.
 
 //! `HD_TEST_TIMINGS=1` logs each case's wall time for profiling, with its
 //! split: each build's wall time and stage times by task kind, and the
@@ -74,8 +76,8 @@ use hd_base::Stage;
 use hd_cache::{CacheStore, EntryKind, FlightRun, MemoryStore, SingleFlight};
 use hd_diag::Severity;
 use hd_driver::{
-    Dependency, EngineTarget, Executor, Goal, Host, NoClock, OptLevel, Output, Packages,
-    PipelineReport, Reuse, ScenarioHold, build_packages,
+    CacheVerification, Dependency, EngineTarget, Executor, Goal, Host, NoClock, OptLevel, Output,
+    Packages, PipelineReport, Reuse, ScenarioHold, build_packages,
 };
 use hd_project::MemorySources;
 use hd_sched::SerialOrder;
@@ -830,6 +832,11 @@ fn build_on(
         checked: fixture.checked,
         report: true,
         verify_own: true,
+        cache_verification: if executors().is_some() {
+            CacheVerification::Always
+        } else {
+            CacheVerification::TrustValidated
+        },
         verify_tir: selection_env("HD_VERIFY").is_some(),
         // A std fixture's file is a leaf of std, so its builds share the rest.
         std_leaf: (fixture.package == "std").then_some(fixture.primary.as_str()),
