@@ -807,6 +807,12 @@ impl dyn InlineEnv + '_ {
             let mut counts = stack.work.get();
             counts.rows += 1;
             stack.work.set(counts);
+            // A local function's default call lends earlier arguments its
+            // closure views (`Body::call_lends`); a copy would bind them
+            // by a `Store`, which takes them. It stays a call.
+            if body.call_lends(c) != 0 {
+                continue;
+            }
             let lifted = (sets.as_ref()).and_then(|sets| self.lifted_call(body, sets, c, args));
             let in_loop =
                 topo.get_or_init(|| hd_tir::ir::Topology::new(body)).loop_of[c] != hd_tir::ir::NONE;
