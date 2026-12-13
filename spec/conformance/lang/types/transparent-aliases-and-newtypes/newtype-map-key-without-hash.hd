@@ -1,7 +1,7 @@
-# test: a newtype over string is not a map key until it implements Eq and Hash
+# test: a newtype with Eq still needs Hash to be a map key
 # Spec 04 Newtypes: types.newtype.map-key.
+@derive(Eq)
 type Tag(string)
 
-fn index() -> void:
-    let _tags: Map[Tag, i32] = {} # diagnostic: unsatisfied-trait-bound
+fn index(_tags: Map[Tag, i32]) -> void: # diagnostic: unsatisfied-trait-bound
     pass
