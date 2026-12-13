@@ -55,15 +55,10 @@ std/host/environment/host-shared-error.hd	#3116	node@checked	runtime-exit in che
 std/host/map-sys/map-sys.hd	#3116	node@checked	runtime-exit in checked builds only
 std/host/system-reads/instance-locations.hd	#3116	node@checked	runtime-exit in checked builds only
 std/host/user-directories/directory-root-dialects.hd	#3116	node@checked	runtime-exit in checked builds only
-std/host/user-directories/user-directory-policy.hd	#3081		#3059 migration: type-mismatch (Map.get yields &V?)
 std/http/scripted-http/http-scripted-replies.hd	#3081		#3059 migration: unsatisfied-trait-bound
 std/iter/collection-cursors/list-cursor-retains-source-and-counted-values.hd	#3081		#3059 migration: unknown-import
-std/iter/double-ended-cursors/noncopy-rev-without-trait-import.hd	#3081		#3059 migration: unknown-method
 std/iter/iterator-adapters/iterator-flat-map-iterable.hd	#3081		#3059 migration: unknown-import
-std/iter/value-consuming-methods/iterator-callback-rows.hd	#3081		#3059 migration: unknown-import
 std/json/typed-json/json-model-round-trips.hd	#3081		#3059 migration: type-mismatch
-std/json/writing/json-rest-collisions.hd	#3081		#3059 migration: unsatisfied-trait-bound
-std/json/writing/json-write-errors.hd	#3081		#3059 migration: unsatisfied-trait-bound
 std/path/path-operations/absolute-paths.hd	#3116	node@checked	runtime-exit in checked builds only
 std/thread/a-scopes-closure-returns-a-reference-its-threads-borrow.hd	#3095		internal-error: Own copies a non-copyable value: a call result takes every operand's origins, not only its dependencies'
 std/validate/coverage/validate-collect-record-and-default-entry-point.hd	#3113	node@dev	runtime-exit: List.validated() returns Ok in dev
@@ -90,7 +85,6 @@ cli/property-generator-trap	#3080		#3059 migration: CLI case fails after the swi
 cli/repl-host	#3098		List value display: dbg_layout copies a non-copyable List
 cli/repl-value	#3098		List value display: dbg_layout copies a non-copyable List
 cli/unknown-name-suggestions	#3080		#3059 migration: CLI case fails after the switch
-std/hash/tuple-hashing/tuple-rest-map-key.hd	#3081		Map insertion/index still requires Copy for a rest-tuple key containing !Copy List (#3059 std key-bound follow-up)
 std/host/map-providers/map-args-env.hd	#3081		#3059 migration: use-of-moved-value
 std/task/result-timeouts/task-with-timeout.hd	#3076		SelectiveRetry Layer still requires Copy success/error payloads; Response and HttpError are !Copy
 lang/requirements/cancellation/abandon-kills-waiting-dispose.hd	#3081		Cancellation runtime exit after using explicit shared log
@@ -100,13 +94,11 @@ std/collections/list-methods/list-shrink-to-fit.hd	#3081		Runtime failure after 
 lang/references/element-references/element-reference-nested-copy-independent.hd	#3076		explicit snapshot during nested index evaluation reports conflicting-access
 lang/types/collection-values/recursive-value-copies-stay-independent.hd	#3081		#3059 migration: type-mismatch (Map Index takes a borrowed key)
 lang/references/reading-through-a-reference/a-reference-layout-keeps-copy-and-store-counts-balanced.hd	#3116	node@checked	runtime-exit in checked builds only
-std/host/plain-reads/host-args-env.hd	#3081		#3059 migration: type-mismatch (Map.get yields &V?)
 std/regex/searching/regex-matches-groups-replacements-and-splits-agree-with-a-reference-engine.hd	#3116	node@checked	runtime-exit in checked builds only
 lang/references/dependent-results/a-copied-box-keeps-a-dependent-reference-independent-of-its-list.hd	#3108		conflicting-access: a copied counted pointer keeps the list borrowed
 lang/references/dependent-results/writes-while-borrowed/copied-value-read-while-reference-live.hd	#3076		#3059 migration: conflicting-access
 lang/references/dependent-results/lifetime-stores/list-and-map-of-local-references-parameter.hd	#3076		#3059 migration: use-of-moved-value
 lang/references/moves/a-list-literal-of-a-newtype-over-a-not-copy-type.hd	#3081		#3059 migration: no-diagnostic
-std/path/components-and-ancestors/iterators-and-values.hd	#3081		#3059 migration: type-mismatch (a Path argument is now &Path)
 lang/expressions/postfix-expressions/indexing/map-index-a-literal-key-is-no-string.hd	#3121		no-diagnostic: borrowed numeric literal accepted for a string Map key
 lang/functions/declarations/impl-trait-nested-no-lift-list.hd	#3084		no-diagnostic: nested impl-trait List is lifted
 lang/traits/trait-implementations/implementation-ownership/builtin-home-bool.hd	#3101		nonlocal-impl: builtin home diagnostic belongs to core
@@ -128,3 +120,5 @@ lang/traits/trait-implementations/implementation-ownership/builtin-home-u64.hd	#
 lang/traits/trait-implementations/implementation-ownership/builtin-home-u8.hd	#3101		nonlocal-impl: builtin home diagnostic belongs to core
 lang/traits/trait-implementations/implementation-ownership/builtin-home-usize.hd	#3101		nonlocal-impl: builtin home diagnostic belongs to core
 lang/types/map-key-types/user-map-key-bound.hd	#3092		extra map key bound diagnostic after rejection
+std/host/plain-reads/host-args-env.hd	#3116	node@optimized+checked	runtime-exit in optimized checked conformance; default and optimized pass
+std/host/user-directories/user-directory-policy.hd	#3116	node@optimized+checked	runtime-exit in optimized checked conformance; default and optimized pass
