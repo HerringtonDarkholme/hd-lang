@@ -18,7 +18,7 @@ fn page!(id: i32, limit: Duration = 250ms) -> Result[string, PageError] $ Clock:
     apply!(timeout(limit)):
         let (profile, orders) = join!(fetch_profile(id), fetch_orders(id))
         let total = 0i64
-        for order in orders:
+        for order in &orders:
             total += order.cents
         let result: Result[string, PageError] = .Ok(
             "${profile.name} has ${orders.len()} orders; total $total cents",

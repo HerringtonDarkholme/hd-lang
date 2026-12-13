@@ -1,0 +1,40 @@
+# @dump: diagnostics
+# expected: malformed header types retain their first user error, including
+# nested fields; dependent method/inference errors are absent.
+use std.iter
+
+struct UnknownField:
+    value: Missing
+
+struct Cell[T]:
+    value: T
+
+struct ArityField:
+    value: Cell[i32, string]
+
+struct NestedField:
+    value: List[Missing]
+
+struct TupleField:
+    value: (i32, Missing)
+
+struct PathField:
+    value: iter.Missing
+
+fn unknown_field(value: UnknownField):
+    value.value.missing()
+
+fn arity_field(value: ArityField):
+    value.value.missing()
+
+fn nested_field(value: NestedField):
+    value.value.missing()
+
+fn tuple_field(value: TupleField):
+    value.value.missing()
+
+fn path_field(value: PathField):
+    value.value.missing()
+
+fn independent_argument(value: UnknownField):
+    value.value.missing(unknown_argument)

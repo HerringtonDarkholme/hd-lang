@@ -1,0 +1,11 @@
+# @dump: diagnostics
+# expected: the well-formed Hashed[f64] retains its type after Hash fails;
+# the genuinely missing method is an independent error and remains (#3101).
+struct Hashed[T < Hash]:
+    value: T
+
+struct InvalidField:
+    value: Hashed[f64]
+
+fn independent_method(value: InvalidField):
+    value.value.missing()

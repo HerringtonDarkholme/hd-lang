@@ -296,6 +296,12 @@ impl Host {
         self.deadline
     }
 
+    /// A suspended replay deadline still needs epoch checks when live work
+    /// begins. Keep the callback installed while its wall clock is unarmed.
+    pub(crate) fn has_wall_limit(&self) -> bool {
+        self.time_limit.is_some() || self.deadline.is_some()
+    }
+
     pub(crate) fn set_deadline(&mut self, deadline: Option<Instant>) {
         self.deadline = deadline;
         self.base_deadline = deadline;
