@@ -3322,7 +3322,10 @@ impl Em<'_, '_, '_> {
         t: Ty,
         lends: Option<u64>,
     ) -> StageResult<Option<value::Src>> {
-        if !matches!(self.argument_pass(lends, k as usize, t), Pass::Owned) {
+        // A local function's default call lends the earlier arguments its
+        // closure views (`fn.default.earlier-borrows`).
+        let lent = k < 32 && self.b.call_lends(i as usize) & (1 << k) != 0;
+        if lent || !matches!(self.argument_pass(lends, k as usize, t), Pass::Owned) {
             return Ok(None);
         }
         let s = if let Some(reason) = self.operation_count(i, Tag::Retain, CountPart::Operand(k)) {

@@ -951,11 +951,21 @@ fn consumes_operand(b: &Body, cx: &dyn OwnCx, i: usize, op: &Operand, owner: u32
                     .is_some_and(|&key| cx.trait_value(Ty(key))),
                 Tag::CallValue => {
                     let fn_ty = b.value_ty(a).unwrap_or(Ty::POISON);
-                    cx.pass_value(fn_ty, k as usize, n) == Pass::Owned
+                    cx.pass_value(fn_ty, k as usize, n) == Pass::Owned && !lent_arg(b, i, op)
                 }
                 _ => false,
             }
         }
+    }
+}
+
+/// Whether `op` of instruction `i` is an argument a local function's
+/// default call lends ([`Body::call_lends`]): the default's closure views
+/// it (`local_flags::VIEW`), and the call that follows consumes it.
+pub(crate) fn lent_arg(b: &Body, i: usize, op: &Operand) -> bool {
+    match op.role {
+        Role::Arg(k) if k < 32 => b.call_lends(i) & (1 << k) != 0,
+        _ => false,
     }
 }
 
@@ -980,9 +990,10 @@ pub fn consumers(b: &Body, topo: &Topology, cx: &dyn OwnCx, out: &mut Vec<u32>) 
     for i in 0..n {
         operands(b, i, &mut ops);
         for op in &ops {
-            // A `DefaultCall` borrows the earlier arguments before their
-            // call consumes them (invariant 15): it is no use that takes one.
-            if op.role == Role::Dropped || b.tags[i] == Tag::DefaultCall {
+            // A `DefaultCall`, or a local function's default call, borrows
+            // the earlier arguments before their call consumes them
+            // (invariant 15): it is no use that takes one.
+            if op.role == Role::Dropped || b.tags[i] == Tag::DefaultCall || lent_arg(b, i, op) {
                 continue;
             }
             let v = op.value as usize;

@@ -5270,6 +5270,7 @@ impl Ck<'_, '_> {
         // parameters' scope.
         let declaring = self.scopes.depth();
         self.scopes.push(HashMap::default());
+        let mut lends = 0u32;
         if let Some(pl) = parts.params {
             let upto = parts.upto.unwrap_or(usize::MAX);
             for (i, p) in pl
@@ -5330,9 +5331,17 @@ impl Ck<'_, '_> {
                     self.err(Code::DuplicateBinding, p, &msg);
                 }
                 self.check_prelude_shadow(sym, p);
-                let l = self
-                    .b
-                    .local(t, sym, hd_tir::ir::local_flags::PARAM, p.index());
+                // `fn.default.earlier-borrows`: a default reads an earlier
+                // parameter that does not copy as a borrow, a view its
+                // call lends, as a default body's call lends it.
+                let view = parts.upto.is_some() && i < 32 && !self.copies(t);
+                let flags = if view {
+                    lends |= 1 << i;
+                    local_flags::PARAM | local_flags::VIEW
+                } else {
+                    local_flags::PARAM
+                };
+                let l = self.b.local(t, sym, flags, p.index());
                 self.scopes.top_mut().insert(sym, l);
                 // `fn.param.mut`: a `mut` closure parameter is its own
                 // changeable copy.
@@ -5352,6 +5361,9 @@ impl Ck<'_, '_> {
         }
         if let Some(w) = written {
             self.closure_lifetimes.insert(n.index(), w);
+        }
+        if lends != 0 {
+            self.default_lends.insert(n.index(), lends);
         }
         let written_ret = if let Some(annotation) = parts.ret
             && parts.name.is_some()

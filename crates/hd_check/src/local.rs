@@ -717,6 +717,9 @@ impl Ck<'_, '_> {
         self.forbidden = saved;
         self.default_depth = saved_depth;
         let l = checked?;
+        if let Some(lends) = self.default_lends.remove(&p.index()) {
+            self.default_lends_local.insert(l, lends);
+        }
         let ft = self.b.local_ty(l);
         if let TyData::Fn { row, .. } = pool.get(self.infer.resolve(pool, ft))
             && row != hd_types::RowId::EMPTY

@@ -45,7 +45,9 @@ fn argument_then_default_order() -> void $ Console:
     println("$r $log")
 
 fn generic_defaults() -> void $ Console:
-    fn pick[T](x: T, n: i32 = +3, y: T = x) -> T:
+    # A default reads an earlier parameter as a borrow, so `y = x` copies
+    # it: `T` is `Copy` (fn.default.earlier-borrows).
+    fn pick[T < Copy](x: T, n: i32 = +3, y: T = x) -> T:
         y
     println(pick(+7))
     println(pick("s", n=+1))
