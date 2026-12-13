@@ -54,15 +54,15 @@ jobs:
       - name: Install browser target
         run: rustup target add wasm32-unknown-unknown
 
-      - name: Build the playground's compiler
-        run: pnpm run -s build:web-compiler
-
-      # The tour and learn-page checks run snippets through the Rust `hd`
-      # (website/src/learn-check.ts), which test:ui and website:build use.
+      # The repo tools (build-web-compiler included) and the tour and learn-page
+      # checks (website/src/learn-check.ts) run on this commit's `hd` (#3105).
       - name: Build hd
         run: |
           cargo build -j 2 --locked -p hd_command --features wasmtime
           echo "$PWD/target/debug" >> "$GITHUB_PATH"
+
+      - name: Build the playground's compiler
+        run: pnpm run -s build:web-compiler
 
       # The website and playground tests gate the deploy; they are not
       # part of `pnpm run check`.

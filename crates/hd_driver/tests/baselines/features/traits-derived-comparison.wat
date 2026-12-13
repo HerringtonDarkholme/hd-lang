@@ -4,9 +4,10 @@
   (import "fixture" "derive PartialOrd for Key.partial_cmp" (func $"derive PartialOrd for Key.partial_cmp" (param i32 i32) (result i32)))
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "derive Eq for Key.eq" (func $"derive Eq for Key.eq" (param i32 i32) (result i32)))
-  (import "fixture" "impl[K < Copy & Eq & Hash, V < Clone] Map[K, V].get[Key, string]" (func $"impl[K < Copy & Eq & Hash, V < Clone] Map[K, V].get[Key, string]" (param i32 i32 i32 i32) (result i32 i32)))
+  (import "fixture" "impl[K < Eq & Hash, V] Map[K, V] #3.get[Key, string]" (func $"impl[K < Eq & Hash, V] Map[K, V] #3.get[Key, string]" (param i32 i32) (result i32)))
+  (import "fixture" "impl string.len" (func $"impl string.len" (param i32) (result i32)))
   (import "fixture" "release_value[std.collections.map.Map[Key, string]]" (func $"release_value[std.collections.map.Map[Key, string]]" (param i32)))
-  (import "fixture" "impl[K < Copy & Eq & Hash, V < Clone] Map[K, V].get[(string, i32), i32]" (func $"impl[K < Copy & Eq & Hash, V < Clone] Map[K, V].get[(string, i32), i32]" (param i32 i32 i32 i32) (result i32 i32)))
+  (import "fixture" "impl[K < Eq & Hash, V] Map[K, V] #3.get[(string, i32), i32]" (func $"impl[K < Eq & Hash, V] Map[K, V] #3.get[(string, i32), i32]" (param i32 i32) (result i32)))
   (import "fixture" "release_value[std.collections.map.Map[(string, i32), i32]]" (func $"release_value[std.collections.map.Map[(string, i32), i32]]" (param i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
@@ -148,19 +149,19 @@
     i32.add
     global.set $stack
   )
-  (func $lookup (param $t1 i32) (param $t2 i32) (param $t3 i32) (param $t4 i32) (param $t5 i32) (param $t6 i64) (param $k.name.0 i32) (param $k.name.1 i32) (param $k.n i32) (result i32) (local $t0 i32) (local $v.1 i32)
-    ;; 21 |     match m.get(k):
+  (func $lookup (param $v i32) (param $t1 i32) (param $t2 i32) (param $t3 i32) (param $t4 i32) (param $t5 i64) (param $t6 i32) (param $t7 i32) (param $t8 i32) (result i32) (local $t0 i32) (local $t9 i32)
+    ;; 21 |     match m.get(&k):
     global.get $stack
     global.get $stack_limit
     i32.sub
-    i32.const 72
+    i32.const 96
     i32.lt_u
     if
       call $rt:panic
       unreachable
     end
     global.get $stack
-    i32.const 72
+    i32.const 96
     i32.sub
     local.tee $t0
     global.set $stack
@@ -168,22 +169,22 @@
     i64.const 0
     i64.store $heap
     local.get $t0
-    local.get $t1
+    local.get $v
     i32.store $heap offset=8
     local.get $t0
-    local.get $t2
+    local.get $t1
     i32.store $heap offset=12
     local.get $t0
-    local.get $t3
+    local.get $t2
     i32.store $heap offset=24
     local.get $t0
-    local.get $t4
+    local.get $t3
     i32.store $heap offset=28
     local.get $t0
-    local.get $t5
+    local.get $t4
     i32.store $heap offset=32
     local.get $t0
-    local.get $t6
+    local.get $t5
     i64.store $heap offset=16
     local.get $t0
     i32.const 1
@@ -210,58 +211,74 @@
     i32.const 1
     i32.store $heap offset=68
     local.get $t0
-    i32.const 8
-    i32.add
-    local.get $k.name.0
-    local.get $k.name.1
-    local.get $k.n
-    call $"impl[K < Copy & Eq & Hash, V < Clone] Map[K, V].get[Key, string]"
-    local.set $t1
-    local.set $t2
+    i64.const 0
+    i64.store $heap offset=72
+    local.get $t0
+    local.get $t6
+    i32.store $heap offset=80
+    local.get $t0
+    local.get $t7
+    i32.store $heap offset=84
+    local.get $t0
+    local.get $t8
+    i32.store $heap offset=88
     local.get $t0
     i32.const 8
     i32.add
-    call $"release_value[std.collections.map.Map[Key, string]]"
+    local.get $t0
+    i32.const 80
+    i32.add
+    call $"impl[K < Eq & Hash, V] Map[K, V] #3.get[Key, string]"
+    local.set $v
     block
       block
         block
     ;; 22 |         .Some(v) => v.len()
-          local.get $t2
+          local.get $v
           i32.eqz
           br_if 1
-          local.get $t1
-          local.set $v.1
           br 0
-    ;; 21 |     match m.get(k):
+    ;; 21 |     match m.get(&k):
           unreachable
         end
+    ;; 22 |         .Some(v) => v.len()
+        local.get $v
+        call $"impl string.len"
+    ;; 21 |     match m.get(&k):
+        local.set $t9
         br 1
       end
     end
-    local.get $t2
+    local.get $t0
+    i32.const 8
+    i32.add
+    call $"release_value[std.collections.map.Map[Key, string]]"
+    local.get $t0
+    i32.load $heap offset=80
+    local.tee $v
     if
-      local.get $t2
+      local.get $v
       call $rt:release_ref
     end
-    local.get $v.1
+    local.get $t9
     local.get $t0
-    i32.const 72
+    i32.const 96
     i32.add
     global.set $stack
   )
-  (func $tuple_key (param $t1 i32) (param $t2 i32) (param $t3 i32) (param $t4 i32) (param $t5 i32) (param $t6 i64) (param $s.0 i32) (param $s.1 i32) (result i32) (local $t0 i32) (local $value i32)
-    ;; 26 |     m.get((s, 1)).unwrap_or(0)
+  (func $tuple_key (param $value'1 i32) (param $t1 i32) (param $t2 i32) (param $t3 i32) (param $t4 i32) (param $t5 i64) (param $s.0 i32) (param $s.1 i32) (result i32) (local $t0 i32) (local $t7 i32) (local $t6 i32) (local $value'2 i32)
+    ;; 26 |     m.get(&(s, 1)).copied().unwrap_or(0)
     global.get $stack
     global.get $stack_limit
     i32.sub
-    i32.const 72
+    i32.const 96
     i32.lt_u
     if
       call $rt:panic
       unreachable
     end
     global.get $stack
-    i32.const 72
+    i32.const 96
     i32.sub
     local.tee $t0
     global.set $stack
@@ -269,22 +286,22 @@
     i64.const 0
     i64.store $heap
     local.get $t0
-    local.get $t1
+    local.get $value'1
     i32.store $heap offset=8
     local.get $t0
-    local.get $t2
+    local.get $t1
     i32.store $heap offset=12
     local.get $t0
-    local.get $t3
+    local.get $t2
     i32.store $heap offset=24
     local.get $t0
-    local.get $t4
+    local.get $t3
     i32.store $heap offset=28
     local.get $t0
-    local.get $t5
+    local.get $t4
     i32.store $heap offset=32
     local.get $t0
-    local.get $t6
+    local.get $t5
     i64.store $heap offset=16
     local.get $t0
     i32.const 1
@@ -311,14 +328,49 @@
     i32.const 1
     i32.store $heap offset=68
     local.get $t0
+    i64.const 0
+    i64.store $heap offset=72
+    local.get $t0
+    local.get $s.0
+    i32.store $heap offset=80
+    local.get $t0
+    local.get $s.1
+    i32.store $heap offset=84
+    local.get $t0
+    i32.const 1
+    i32.store $heap offset=88
+    local.get $t0
     i32.const 8
     i32.add
-    local.get $s.0
-    local.get $s.1
-    i32.const 1
-    call $"impl[K < Copy & Eq & Hash, V < Clone] Map[K, V].get[(string, i32), i32]"
-    local.set $t1
-    local.set $t2
+    local.get $t0
+    i32.const 80
+    i32.add
+    call $"impl[K < Eq & Hash, V] Map[K, V] #3.get[(string, i32), i32]"
+    local.set $value'1
+    block
+      block
+        block
+          local.get $value'1
+          i32.eqz
+          br_if 1
+          br 0
+          unreachable
+        end
+        i32.const 1
+        local.get $value'1
+        i32.load $heap
+        local.set $t6
+        local.set $t7
+        br 1
+      end
+    end
+    local.get $t0
+    i32.load $heap offset=80
+    local.tee $value'1
+    if
+      local.get $value'1
+      call $rt:release_ref
+    end
     local.get $t0
     i32.const 8
     i32.add
@@ -326,20 +378,20 @@
     block
       block
         block
-          local.get $t2
+          local.get $t7
           i32.eqz
           br_if 1
-          local.get $t1
-          local.set $value
+          local.get $t6
+          local.set $value'2
           br 0
           unreachable
         end
         br 1
       end
     end
-    local.get $value
+    local.get $value'2
     local.get $t0
-    i32.const 72
+    i32.const 96
     i32.add
     global.set $stack
   )

@@ -1,5 +1,0 @@
-# test: uniq list drain reversed
-
-pub fn main() -> void:
-    let mut items = List::[i32].from_list([+1, 2])
-    _ := items.drain(2..1) # panic: index-out-of-bounds

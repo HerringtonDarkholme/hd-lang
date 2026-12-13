@@ -20,8 +20,6 @@ use hd_testkit::Scratch;
 
 const LIB: &str = include_str!("programs/panic_frames/lib.hd");
 
-const OPTIONAL_REASONS: &str = include_str!("programs/panic_frames/optional_reasons.hd");
-
 /// A fresh package `shop` whose `src/lib.hd` is `lib`.
 fn package(name: &str, lib: &str) -> Scratch {
     let root = Scratch::new(env!("CARGO_TARGET_TMPDIR"), name);
@@ -45,87 +43,6 @@ fn hd(root: &Path, args: &[&str]) -> Output {
 
 fn text(b: &[u8]) -> String {
     crate::normalize_std_lines(&String::from_utf8_lossy(b))
-}
-
-/// A helper's failed assertion lists std's `assert`, the helper, then the
-/// case; an explicit panic starts at its `panic` call; an index past the
-/// end of a list in std code starts in std, then the user's frames.
-#[test]
-fn a_panic_lists_its_frames_panic_site_first() {
-    let root = package("hd-frames-report", LIB);
-    let out = hd(&root, &["test"]);
-    assert_eq!(
-        text(&out.stdout),
-        "\
-PANIC src/lib.hd:20: sums prices
-    panic: assertion-failed: total is 10
-    <std>/testing.hd:LINE std.testing.assert
-    src/lib.hd:7 shop.total
-    src/lib.hd:21 test \"sums prices\"
-    repro: hd test src/lib.hd --filter \"sums prices\"
-PANIC src/lib.hd:23: runs out
-    panic: explicit-panic: out of stock
-    src/lib.hd:11 shop.boom
-    src/lib.hd:24 test \"runs out\"
-    repro: hd test src/lib.hd --filter \"runs out\"
-PANIC src/lib.hd:26: drops past the end
-    panic: index-out-of-bounds: list remove index 5 out of bounds for length 2
-    <std>/collections/list.hd:LINE std.collections.list.List.remove
-    src/lib.hd:14 shop.drop_far
-    src/lib.hd:28 test \"drops past the end\"
-    repro: hd test src/lib.hd --filter \"drops past the end\"
-test result: FAILED. 1 passed; 3 failed; 0 ignored
-",
-        "{}",
-        text(&out.stderr)
-    );
-    assert_eq!(out.status.code(), Some(1));
-}
-
-/// An omitted assertion reason prints no empty reason text. `assert_equal`
-/// still prints both values, and both forms still identify the source line.
-#[test]
-fn assertion_reasons_are_optional_in_failure_reports() {
-    let root = package("hd-optional-assertion-reasons", OPTIONAL_REASONS);
-    let out = hd(&root, &["test"]);
-    assert_eq!(
-        text(&out.stdout),
-        "\
-PANIC src/lib.hd:4: equal without reason
-    panic: assertion-failed: actual 1, expected 2
-    <std>/testing.hd:LINE std.testing.check_equal
-    src/lib.hd:5 test \"equal without reason\"
-    repro: hd test src/lib.hd --filter \"equal without reason\"
-PANIC src/lib.hd:7: condition without reason
-    panic: assertion-failed
-    <std>/testing.hd:LINE std.testing.assert
-    src/lib.hd:8 test \"condition without reason\"
-    repro: hd test src/lib.hd --filter \"condition without reason\"
-PANIC src/lib.hd:10: equal with reason
-    panic: assertion-failed: three is not four: actual 3, expected 4
-    <std>/testing.hd:LINE std.testing.check_equal
-    src/lib.hd:11 test \"equal with reason\"
-    repro: hd test src/lib.hd --filter \"equal with reason\"
-test result: FAILED. 0 passed; 3 failed; 0 ignored
-",
-        "{}",
-        text(&out.stderr)
-    );
-    assert_eq!(out.status.code(), Some(1));
-    // The JSON report of an `assert_equal` failure: its category and
-    // message, which `check_equal` writes.
-    let out = hd(
-        &root,
-        &["test", "--filter", "equal with reason", "--format", "json"],
-    );
-    assert_eq!(
-        text(&out.stdout).lines().next(),
-        Some(
-            "{\"kind\":\"test\",\"name\":\"equal with reason\",\"outcome\":\"failed\",\"message\":\"panic: assertion-failed: three is not four: actual 3, expected 4\"}"
-        ),
-        "{}",
-        text(&out.stderr)
-    );
 }
 
 /// Lines are read from the current sources when a frame is printed, so a

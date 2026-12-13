@@ -2964,7 +2964,7 @@ impl ItemCheck<'_, '_> {
     /// on its traits: a sequence implements `std.rt.AsSpan[T]` and, to
     /// enter hd, `FromListLiteral[T]` (`module.boundary.sequence`); a map
     /// implements `FromMapLiteral[K, V]` and, to leave hd, `&C` is
-    /// `Iterable[(K, &V)]` whose cursor is an `ExactSizeIterator`
+    /// `Iterable[(&K, &V)]` whose cursor is an `ExactSizeIterator`
     /// (`module.boundary.map-traits`). `None` when it implements neither
     /// `AsSpan` nor `FromMapLiteral`; `Err` when it lacks its direction's.
     ///
@@ -3011,11 +3011,11 @@ impl ItemCheck<'_, '_> {
                     counted: false,
                 })
             };
-            let item = pool.product(pool.list(&[key, borrowed(value)]), None);
+            let item = pool.product(pool.list(&[borrowed(key), borrowed(value)]), None);
             let map = borrowed(t);
             if self.fails_ref(tref(b.iterable, map, &[item]), 0)? {
                 return Ok(Some(Err(
-                    "it implements `FromMapLiteral[K, V]`, but a reference to it does not implement `Iterable[(K, &V)]`, so hd cannot read its entries",
+                    "it implements `FromMapLiteral[K, V]`, but a reference to it does not implement `Iterable[(&K, &V)]`, so hd cannot read its entries",
                 )));
             }
             let cursor = match self.cx.lookup.item(b.iterable).map(|i| &i.data) {

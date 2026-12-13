@@ -436,7 +436,7 @@ cap-required-fixed-together	cli.cap.table.required-builtins,cli.check.fix.whole-
 cap-required-package-trait	cli.cap.table.keys.with-package-host,cli.check.fix.whole-package
 test-unreached-host-trait	cli.test.process,cli.host.entry-binding
 source-root-moves-modules	cli.check.default,cli.package.file,cli.run.default.one,cli.fmt.check
-panic-frames-test-json	cli.test.report.frame,cli.test.report.pass-without-overruns,cli.test.report.filter,cli.json.test.result.fields-with-overruns
+panic-frames-test-json	cli.test.report.frame,cli.test.report.pass-without-overruns,cli.test.report.filter,cli.json.test.result.fields-with-overruns,cli.test.report.panic,cli.exit.test-failure
 panic-frames-track-caller	cli.exit.program,cli.engine.same-behavior,cli.wasm.run
 host-random	cli.file.run,cli.cap.total.refuse,cli.cap.total.message
 host-files-inside-grant	cli.file.run,cli.cap.flag.value
@@ -524,3 +524,5 @@ lint-unused-expression-nested-call	cli.lint.unused-expression.effects
 lint-unused-expression-user-add	cli.lint.unused-expression.effects
 lint-unused-expression-quiet	cli.lint.unused-expression,cli.lint.unused-expression.effects,cli.lint.unused-expression.exclusions
 property-consumes-list	cli.test.runner,cli.test.seed.flag
+exit-code-engine-parity	cli.file.run,cli.exit.program,cli.engine.same-behavior,cli.engine.flag.commands
+assertion-reasons-in-failure-reports	cli.test.report.panic,cli.test.report.frame,cli.test.report.filter,cli.json.test.result.fields-with-overruns,cli.json.test.message-overruns,cli.exit.test-failure

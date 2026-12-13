@@ -618,7 +618,8 @@ struct Empties<'a> {
     /// refills the place.
     by_value: Vec<(u32, u32)>,
     /// (instruction, path) for each use through a reference into a part
-    /// of a frame local that a `move` read empties, sorted.
+    /// of a frame local, or of a local a reference reaches, that a `move`
+    /// read empties, sorted.
     part_uses: Vec<(u32, u32)>,
     /// Each sub-body's paths by place and by resolved local place: a
     /// query visits only its own domain's paths.
@@ -697,7 +698,9 @@ impl<'a> Empties<'a> {
             .filter(|&i| b.tags[i] == Tag::Ref && b.data[i][1] & super::ref_word::FRAME != 0)
             .filter_map(|i| b.view(b.data[i][0]).local())
             .collect();
-        // (path, local, place word) of each part of a framed local moved.
+        // (path, local, place word) of each part moved of a framed local,
+        // or of one a reference reaches (a suspending body's locals live
+        // in its frame object, so none is a frame slot).
         let moved: Vec<(u32, u32, u32)> = read_of
             .iter()
             .enumerate()
@@ -705,19 +708,33 @@ impl<'a> Empties<'a> {
             .filter_map(|(k, &e)| {
                 let word = b.data[e as usize][0];
                 let p = b.view(word);
-                let l = p.local().filter(|l| !p.whole() && framed.contains(l))?;
+                let l = p.local().filter(|&l| {
+                    !p.whole()
+                        && (framed.contains(&l)
+                            || cx.addressed.get(l as usize).copied().unwrap_or(false))
+                })?;
                 Some((u32_of(k), l, word))
             })
             .collect();
         let mut part_uses = Vec::new();
+        // The moved parts whose every use through what may point into
+        // them `part_uses` finds: none of those values escapes (`frame`,
+        // rule 3). A read through an unknown reference cannot reach such
+        // a part, so the alias rows below leave it out.
+        let mut tracked: hd_base::HashSet<u32> = hd_base::HashSet::default();
         let mut t = crate::own::frame::Tables::default();
         for chunk in moved.chunks(64) {
             let targets: Vec<(u32, u32)> = chunk.iter().map(|&(_, l, word)| (l, word)).collect();
-            crate::own::frame::part_uses(b, own, &mut t, &targets, |i, n, kind| {
+            let escaped = crate::own::frame::part_uses(b, own, &mut t, &targets, |i, n, kind| {
                 if kind == crate::own::frame::UseKind::Access {
                     part_uses.push((i, chunk[n].0));
                 }
             });
+            for (n, &(k, ..)) in chunk.iter().enumerate() {
+                if escaped & (1 << n) == 0 {
+                    tracked.insert(k);
+                }
+            }
         }
         part_uses.sort_stable();
         let index = || -> Vec<_> {
@@ -765,7 +782,8 @@ impl<'a> Empties<'a> {
                     && place.proj.first() == Some(&Proj::Deref);
                 let whole_local =
                     matches!(place.root, PlaceRoot::Local(_)) && place.proj.is_empty();
-                if !(whole_local || referent) && cx.reachable(place) {
+                if !(whole_local || referent || tracked.contains(&u32_of(k))) && cx.reachable(place)
+                {
                     add_alias(&mut reachable, k);
                     if Cx::behind(place) {
                         add_alias(&mut behind, k);

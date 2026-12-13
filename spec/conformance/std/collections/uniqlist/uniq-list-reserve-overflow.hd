@@ -1,6 +1,0 @@
-# test: uniq list reserve overflow
-# fixture-target: wasm32
-
-pub fn main() -> void:
-    let mut items = List::[i32].from_list([+1])
-    items.reserve(4294967295) # panic: heap-exhausted

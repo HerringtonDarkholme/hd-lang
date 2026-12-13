@@ -2,14 +2,14 @@
 (module
   (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "source" (func $source (param i32) (result i32 i32 i32 i32 i32 i64)))
-  (import "fixture" "impl[K < Copy & Eq & Hash, V] Index[K] for Map[K, V].index[string, u32]" (func $"impl[K < Copy & Eq & Hash, V] Index[K] for Map[K, V].index[string, u32]" (param i32 i32 i32) (result i32)))
+  (import "fixture" "impl[K < Eq & Hash, V] Index[&K] for Map[K, V].index[string, u32]" (func $"impl[K < Eq & Hash, V] Index[&K] for Map[K, V].index[string, u32]" (param i32 i32) (result i32)))
   (import "fixture" "read" (func $read (param i32) (result i32)))
   (import "fixture" "release_value[std.collections.map.Map[string, u32]]" (func $"release_value[std.collections.map.Map[string, u32]]" (param i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
   (func $probe (result i32) (local $t6 i32) (local $t5 i32) (local $t4 i32) (local $t3 i32) (local $t2 i32) (local $t1 i64) (local $t7 i32) (local $t0 i32)
-    ;; 18 |     read(&source(7)["key"])
+    ;; 18 |     read(&source(7)[&"key"])
     global.get $stack
     global.get $stack_limit
     i32.sub
@@ -84,17 +84,20 @@
       i32.store $heap offset=60
       local.get $t7
       local.set $t2
+      i32.const 692
+      local.set $t3
       local.get $t2
-      i32.const 690 ;; &"key"
-      i32.const 3
-      call $"impl[K < Copy & Eq & Hash, V] Index[K] for Map[K, V].index[string, u32]"
-      local.set $t3
-      i32.const 0
-      local.set $t2
       local.get $t3
-      local.set $t2
+      call $"impl[K < Eq & Hash, V] Index[&K] for Map[K, V].index[string, u32]"
+      local.set $t4
       i32.const 0
       local.set $t3
+      i32.const 0
+      local.set $t2
+      local.get $t4
+      local.set $t2
+      i32.const 0
+      local.set $t4
       local.get $t2
       call $read
       local.set $t3

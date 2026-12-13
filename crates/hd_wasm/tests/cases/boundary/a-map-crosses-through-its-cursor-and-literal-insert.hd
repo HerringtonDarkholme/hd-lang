@@ -4,7 +4,9 @@
 # @helpers: hd:Vault/keep enc dec
 # expected: a `Map` crosses through traits, not its fields
 # (module.boundary.map-traits): its encoder puts the `len()` of the
-# `iter()` cursor, then each entry `next()` yields. Its decoder sizes
+# `iter()` cursor, then each entry `next()` yields. `next()` lends the
+# key and the value (`Iterable[(&K, &V)]`, #3107): the encoder reads
+# both through their references and releases neither. Its decoder sizes
 # the map with `literal_with_capacity` and puts each decoded entry with
 # `literal_insert`.
 

@@ -2,12 +2,13 @@
 # Spec 06 Element Reference Loops and Built-In Collection Iteration.
 use std.testing.assert_equal
 
+@derive(Clone)
 struct Stock:
     qty: usize
     note: string
 
 fn restock(items: &mut Map[string, Stock]) -> void:
-    for (key, value) in items:
+    for (key, value) in &mut *items:
         let borrowed_key: &string = key
         let borrowed_value: &mut Stock = value
         borrowed_value.qty += borrowed_key.len()

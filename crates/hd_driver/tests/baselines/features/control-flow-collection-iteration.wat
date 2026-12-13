@@ -2,13 +2,12 @@
 (module
   (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "impl[T] List[T].with_capacity[string]" (func $"impl[T] List[T].with_capacity[string]" (param i32) (result i32 i32 i32)))
-  (import "fixture" "impl[K < Copy & Eq & Hash, V] Iterator[(K, V)] for MapIntoIter[K, V].next[string, string]" (func $"impl[K < Copy & Eq & Hash, V] Iterator[(K, V)] for MapIntoIter[K, V].next[string, string]" (param i32) (result i32 i32 i32 i32)))
+  (import "fixture" "impl[K < Eq & Hash, V] Iterator[(K, V)] for MapIntoIter[K, V].next[string, string]" (func $"impl[K < Eq & Hash, V] Iterator[(K, V)] for MapIntoIter[K, V].next[string, string]" (param i32) (result i32 i32 i32 i32)))
   (import "fixture" "impl[T] List[T].reserve_for[string]" (func $"impl[T] List[T].reserve_for[string]" (param i32 i32)))
   (import "fixture" "retain" (func $retain (param i32)))
   (import "fixture" "release_value[(string, string)?]" (func $"release_value[(string, string)?]" (param i32 i32 i32 i32)))
   (import "fixture" "release_value[std.collections.map.MapIntoIter[string, string]]" (func $"release_value[std.collections.map.MapIntoIter[string, string]]" (param i32)))
   (import "fixture" "impl string.len" (func $"impl string.len" (param i32) (result i32)))
-  (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
@@ -96,7 +95,7 @@
         local.get $t0
         i32.const 8
         i32.add
-        call $"impl[K < Copy & Eq & Hash, V] Iterator[(K, V)] for MapIntoIter[K, V].next[string, string]"
+        call $"impl[K < Eq & Hash, V] Iterator[(K, V)] for MapIntoIter[K, V].next[string, string]"
         local.set $m.slots.ptr
         local.set $m.slots.capacity
         local.set $m.entry_capacity
@@ -229,7 +228,7 @@
     i32.add
     global.set $stack
   )
-  (func $by_ref (param $m i32) (result i32) (local $n i32) (local $t0 i32) (local $t1 i32) (local $value i32) (local $index i32) (local $key.0 i32)
+  (func $by_ref (param $m i32) (result i32) (local $n i32) (local $t0 i32) (local $t1 i32) (local $value i32) (local $index i32)
     ;; 14 |     for (_, v) in m:
     local.get $m
     i32.load $heap offset=20
@@ -272,9 +271,6 @@
                     local.get $index
                     i32.const 8
                     i32.add
-                    local.get $index
-                    i32.load $heap
-                    local.set $key.0
                     local.set $value
                     br 0
                     unreachable
@@ -283,11 +279,6 @@
                   i32.const 1
                   i32.sub
                   local.set $t0
-                  local.get $key.0
-                  if
-                    local.get $key.0
-                    call $retain
-                  end
                   br 4
                   br 1
                 end
@@ -298,10 +289,8 @@
           i32.const 0
           i32.const 0
           local.set $value
-          local.set $key.0
+          local.set $index
         end
-        local.get $key.0
-        local.set $index
         block
           block
             block
@@ -321,11 +310,6 @@
             br 1
           end
           br 2
-        end
-        local.get $index
-        if
-          local.get $index
-          call $rt:release_ref
         end
         br 0
       end
@@ -411,7 +395,7 @@
         local.get $t0
         i32.const 8
         i32.add
-        call $"impl[K < Copy & Eq & Hash, V] Iterator[(K, V)] for MapIntoIter[K, V].next[string, string]"
+        call $"impl[K < Eq & Hash, V] Iterator[(K, V)] for MapIntoIter[K, V].next[string, string]"
         local.set $m.slots.ptr
         local.set $m.slots.capacity
         local.set $m.entry_capacity

@@ -151,7 +151,7 @@ fn joined(first: List[i32], second: List[i32]) -> List[i32]:
 4. r[std-collections.value.ref-receiver] Each changing method takes `&mut self`. On a map value or a list element, as in `groups[key].extend(more)`, it changes the collection where it is stored, as [`types.coll.nested`](../lang/04-type-system.md#r-types.coll.nested) states for every change through a path.
 5. r[std-collections.list.literal] A list literal builds one list in source order, consuming each spread in turn, with amortized linear work in the resulting length.
 6. r[std-collections.map.literal] A map literal inserts entries in source order, replacing earlier values for equal keys, with expected linear work in the entry count.
-7. r[std-collections.value.iter-borrow] A constant-time `iter()` borrows the collection and yields `&T` for lists or `(K, &V)` for maps.
+7. r[std-collections.value.iter-borrow] A constant-time `iter()` borrows the collection and yields `&T` for lists or `(&K, &V)` for maps.
 8. r[std-collections.value.iter-consume] A constant-time `into_iter()` on an owned collection moves it into a cursor yielding `T` or `(K, V)` respectively.
 
 ## Core List And Map Methods
@@ -440,7 +440,7 @@ For example, `[3, 1, 3].unique()` gives `[3, 1]`.
 11. r[std-collections.list.partition.clone-elements] For `T < Clone`, `partition(keep)` stably clones elements into matching and remaining lists in one linear pass.
 12. r[std-collections.list.group-by.clone-elements] For `T < Clone`, `group_by(key)` builds ordered lists of copies by key in expected linear time.
 13. r[std-collections.list.counts] `counts(items)` consumes the list and tallies each distinct element in expected linear time.
-14. r[std-collections.list.unique.clone-elements] For `T < Clone & Eq & Hash`, `unique()` copies first occurrences in input order in expected linear time.
+14. r[std-collections.list.unique.clone-elements] For `T < Clone & Eq & Hash`, `unique()` clones first occurrences in input order in expected linear time.
 15. r[std-collections.list.join] `join(separator)` inserts the separator between consecutive strings in time linear in the element count plus output bytes.
 16. r[std-collections.list.sum] `sum()` starts at zero and performs one addition per element in order.
 17. r[std-collections.list.min.clone-elements] For `T < Clone & Ord`, `min()` selects the first minimum in one linear scan.
@@ -488,7 +488,7 @@ fn owners(tasks: List[Task]) -> List[string]:
 | `List[T]` | `sorted_by_key[K < Ord, F < FnMut(&T) -> K](&self, key: F) -> List[T]`; `group_by[K < Eq & Hash, F < FnMut(&T) -> K](&self, key: F) -> Map[K, List[T]]`; `partition[F < FnMut(&T) -> bool](&self, keep: F) -> (List[T], List[T])`; `any[F < FnMut(&T) -> bool](&self, test: F) -> bool`; `all[F < FnMut(&T) -> bool](&self, test: F) -> bool`; `find[F < FnMut(&T) -> bool](&self, test: F) -> T?`; `flat_map[U, I < Iterable[U], F < FnMut(&T) -> I](&self, transform: F) -> List[U]`; `windows['a](&'a self, size: usize) -> List[Span[T, 'a]]` |
 | `List[T]` | `min_by_key[K < Ord, F < FnMut(&T) -> K](&self, key: F) -> T?`; `max_by_key[K < Ord, F < FnMut(&T) -> K](&self, key: F) -> T?` |
 | `List[T]`, when `T < Eq` | `contains(&self, value: &T) -> bool`; `index_of(&self, value: T) -> usize?`; `dedup(&mut self) -> void` |
-| `List[T]`, when `T < Eq & Hash` | `unique(&self) -> List[T]` |
+| `List[T]`, when `T < Clone & Eq & Hash` | `unique(&self) -> List[T]` |
 | `List[T]`, when `T < Clone & Ord` | `sorted(&self) -> List[T]`; `sort(&mut self) -> void`; `min(&self) -> T?`; `max(&self) -> T?` |
 | `List[T]`, when `T < Num` | `sum(&self) -> T` |
 
@@ -583,11 +583,11 @@ fn tally(words: List[string]) -> Map[string, usize]:
 | `Map[K, V]` | `with_capacity(capacity: usize) -> Map[K, V]`; `capacity(&self) -> usize`; `shrink_to_fit(&mut self) -> void`; `reserve(&mut self, additional: usize) -> void`; `get_or_insert(&mut self, key: K, default: V) -> &mut V`; `get_mut['a](&'a mut self, key: &K) -> (&'a mut V)?`; `contains_key(&self, key: &K) -> bool`; `keys(&self) -> MapKeys[K, V]`; `values(&self) -> MapValues[K, V]`; `is_empty(&self) -> bool`; `entries(&self) -> List[(K, V)]` |
 | `Map[K, usize]` | `most_common(&self, n: usize) -> List[(K, usize)]` |
 
-> **Note.** Built-in map loops borrow entry slots: shared loops bind
-> `(&K, &V)`, and mutable loops bind `(&K, &mut V)`
+> **Note.** A loop over a map value consumes its `(K, V)` entries. Loops
+> over `&Map` borrow `(&K, &V)`, and loops over `&mut Map` borrow `(&K, &mut V)`
 > ([Element Reference Loops](../lang/06-control-flow.md#element-reference-loops)).
-> `keys` and `values` return lazy cursors of copied values; `.collect()` materializes a list.
-> `entries` returns a list of copied pairs.
+> `keys` and `values` return lazy cursors of shared references; `.collect()` materializes a list.
+> `entries` returns a list of cloned pairs.
 
 ```text
 use std.collections.counts

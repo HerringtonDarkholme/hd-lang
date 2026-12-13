@@ -883,7 +883,7 @@ the next `run:`, are that step's assertions. A line before the first
 
 | Line | Meaning |
 | --- | --- |
-| `run: hd WORDS` | Starts a step. `WORDS` may be empty. |
+| `run: hd WORDS` | Starts a step. `WORDS` uses POSIX shell word splitting (single/double quotes and backslash escapes), and may be empty. |
 | `exit: CODE` | The step's exit status, from 0 to 255. A step with no `exit:` line must exit 0. At most one per step. |
 | `stdout: TEXT` | One line of the step's exact standard output. `TEXT` follows the escapes of [Standard Output](#standard-output). The expected output is each `TEXT` followed by U+000A, in order. May repeat. Excludes `stdout-json:`. |
 | `stdout-json: JSON` | The step's standard output is JSON lines that match `JSON`, as below. At most one. Excludes `stdout:`. |
@@ -893,6 +893,12 @@ the next `run:`, are that step's assertions. A line before the first
 | `file: PATH` | After the step, `PATH` exists, as a file or a directory. `PATH` is relative to the case directory and has no `..`. |
 | `no-file: PATH` | After the step, `PATH` does not exist. |
 | `same-text: PATH WANT` | After the step, the file `PATH` holds the same text as the file `WANT`, with each CRLF read as LF. Both paths are relative to the case directory and have no `..`. May repeat. |
+
+For example, `run: hd test --filter 'equal with reason'` passes the filter
+as one argument. Empty quoted words are empty arguments. Unclosed quotes
+and a trailing unescaped backslash are invalid. An unquoted `#` at the
+start of a word begins a comment. Word splitting performs no shell
+execution, variable expansion, globbing, or redirection.
 
 A step with none of `stdout:`, `stdout-json:`, and `transcript:` does not
 judge standard output, and one with neither `stderr:` nor `stderr-json:` does not judge

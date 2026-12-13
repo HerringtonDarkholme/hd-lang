@@ -1,4 +1,4 @@
-# test: a Send crossing closure may reach an immutable top-level Arc of a Send and Sync value, but not one of a list
+# test: a Send crossing closure may reach an immutable top-level Arc of a Send and Sync value, but not one of a list of counted references
 # Spec std/sync: std-sync.arc.send. Spec lang/07 Crossing Closures: fn.crossing.global.send. Spec lang/10 Markers: module.marker.explicit.only.
 use std.meta.Send
 use std.sync.Arc
@@ -8,7 +8,7 @@ fn spawn[T < Send](code: fn() -> T + Send) -> T:
 
 counter := Arc::new(5i64)
 
-bytes := Arc::new([1u8])
+bytes := Arc::new([box(1u8)])
 
 fn fine() -> usize:
     spawn(fn() -> usize: Arc::strong_count(&counter))

@@ -3,7 +3,7 @@ error: main.hd:13:21: conflicting-access: this uses `xs` while a `&mut` referenc
 error: main.hd:16:21: conflicting-access: this uses `xs` while a `&mut` reference to it is used later; use `xs` after that use
 error: main.hd:20:24: conflicting-access: this uses `xs` while a `&mut` reference to it is used later; use `xs` after that use
 error: main.hd:35:28: conflicting-access: this uses `s` while a `&mut` reference to it is used later; use `s` after that use
-error: main.hd:44:24: conflicting-access: this uses `m` while a `&mut` reference to it is used later; use `m` after that use
-error: main.hd:52:27: conflicting-access: this uses `xs` while a `&mut` reference to it is used later; use `xs` after that use
+error: main.hd:44:25: conflicting-access: this uses `m` while a `&mut` reference to it is used later; use `m` after that use
+error: main.hd:52:28: conflicting-access: this uses `xs` while a `&mut` reference to it is used later; use `xs` after that use
 error: main.hd:59:23: conflicting-access: this uses `xs` while a `&mut` reference to it is used later; use `xs` after that use
 error: main.hd:64:20: conflicting-access: this uses `xs` while a `&mut` reference to it is used later; use `xs` after that use

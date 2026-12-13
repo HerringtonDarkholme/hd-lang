@@ -59,16 +59,16 @@ fn by_ref(m: &Map[string, string]) -> usize:
 >   %29 = Block %28 : usize
     for (_, v) in m:
 >   %1 = Read [$0] : &Map[string, string]
->   %2 = Call std/iter/Iterable.into_iter for &Map[string, string] [(string, &string)] via Impl (%1) : MapIter[string, string]
+>   %2 = Call std/iter/Iterable.into_iter for &Map[string, string] [(&string, &string)] via Impl (%1) : MapIter[string, string]
 >   %3 = Store [$2] %2 : ()
 >   %4 = Ref mut local [$2] : &mut MapIter[string, string]
 >   %5 = Store [$3] %4 : ()
 >   %6 = Read [$3] : &mut MapIter[string, string]
->   %7 = Call std/iter/Iterator.next for MapIter[string, string] [(string, &string)] via Impl (%6) : (string, &string)?
+>   %7 = Call std/iter/Iterator.next for MapIter[string, string] [(&string, &string)] via Impl (%6) : (&string, &string)?
 >   %13 = Block - : ()
 >   %14 = Break L0 - : never
 >   %15 = Block - : ()
->   %16 = Read [%7 as #1 .0] : (string, &string)
+>   %16 = Read [%7 as #1 .0] : (&string, &string)
 >   %17 = Read [%16 .1] : &string
 >   %18 = Store [$4] %17 : ()
 >   %24 = Block - : never

@@ -5,20 +5,20 @@
 # expected: `map_index`, `string_byte` and `ref_list_index` take no
 # count; `map_index_take` retains the returned value once.
 fn map_index(m: Map[string, string], k: string) -> usize:
+    m[&k].len()
 > app/main/map_index
 >   local $0 m: Map[string, string] [param read captured]
->   local $1 k: string [param read]
+>   local $1 k: string [param read captured]
 >   local $2 self: &string [read]
->   %0 = Retain %23 Entry local $1 #0 : ()
-    m[k].len()
->   %1 = Box #0 #0 : ()
+>   %0 = Box #0 #0 : ()
+>   %1 = Box #1 #0 : ()
 >   %2 = Ref local frame [$0] : &Map[string, string]
->   %3 = Read move [$1] : string
->   %4 = Intrinsic Empty [] : ()
->   %5 = Call std/ops/Index.index for Map[string, string] [string] via Impl (%2, %3) : &string
+>   %3 = Ref local frame [$1] : &string
+>   %4 = Call std/ops/Index.index for Map[string, string] [&string] via Impl (%2, %3) : &string
+>   %5 = LoanEnd [%3] : ()
 >   %6 = LoanEnd [%2] : ()
->   %7 = Ref local [*%5] : &string
->   %8 = Drop [%5] : ()
+>   %7 = Ref local [*%4] : &string
+>   %8 = Drop [%4] : ()
 >   %9 = LoanBegin %7 #0 : ()
 >   %10 = Store [$2] %7 : ()
 >   %11 = Read borrow [*$2] : string
@@ -32,36 +32,44 @@ fn map_index(m: Map[string, string], k: string) -> usize:
 >   %19 = Drop [$0] : ()
 >   %20 = Block - : ()
 >   %21 = If %18 [%20 -] : ()
->   %22 = Release %23 Exit local $0 #2 : ()
->   %23 = Block %15 : usize
->   exit sub 0 drops [$1]
->   storage sub 0: $0 slot
->   summary kept [$0 $1]
+>   %22 = Release %28 Exit local $0 #2 : ()
+>   %23 = Intrinsic ParamOwned [1:i32] : bool
+>   %24 = Drop [$1] : ()
+>   %25 = Block - : ()
+>   %26 = If %23 [%25 -] : ()
+>   %27 = Release %28 Exit local $1 #2 : ()
+>   %28 = Block %15 : usize
+>   storage sub 0: $0 slot, $1 slot
+>   summary kept [$0] borrows [$1]
 
 fn map_index_take(m: Map[string, string], k: string) -> string:
+    m[&k]
 > app/main/map_index_take
 >   local $0 m: Map[string, string] [param read captured]
->   local $1 k: string [param read]
->   %0 = Retain %15 Entry local $1 #0 : ()
-    m[k]
->   %1 = Box #0 #0 : ()
+>   local $1 k: string [param read captured]
+>   %0 = Box #0 #0 : ()
+>   %1 = Box #1 #0 : ()
 >   %2 = Ref local frame [$0] : &Map[string, string]
->   %3 = Read move [$1] : string
->   %4 = Intrinsic Empty [] : ()
->   %5 = Call std/ops/Index.index for Map[string, string] [string] via Impl (%2, %3) : &string
+>   %3 = Ref local frame [$1] : &string
+>   %4 = Call std/ops/Index.index for Map[string, string] [&string] via Impl (%2, %3) : &string
+>   %5 = LoanEnd [%3] : ()
 >   %6 = LoanEnd [%2] : ()
->   %7 = Read copy [*%5] : string
+>   %7 = Read copy [*%4] : string
 >   %8 = Retain %7 Value #0 : ()
->   %9 = Drop [%5] : ()
+>   %9 = Drop [%4] : ()
 >   %10 = Intrinsic ParamOwned [0:i32] : bool
 >   %11 = Drop [$0] : ()
 >   %12 = Block - : ()
 >   %13 = If %10 [%12 -] : ()
->   %14 = Release %15 Exit local $0 #2 : ()
->   %15 = Block %7 : string
->   exit sub 0 drops [$1]
->   storage sub 0: $0 slot
->   summary kept [$0 $1]
+>   %14 = Release %20 Exit local $0 #2 : ()
+>   %15 = Intrinsic ParamOwned [1:i32] : bool
+>   %16 = Drop [$1] : ()
+>   %17 = Block - : ()
+>   %18 = If %15 [%17 -] : ()
+>   %19 = Release %20 Exit local $1 #2 : ()
+>   %20 = Block %7 : string
+>   storage sub 0: $0 slot, $1 slot
+>   summary kept [$0] borrows [$1]
 
 fn string_byte(s: string, i: usize) -> u8:
     s[i]

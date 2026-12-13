@@ -1,0 +1,15 @@
+# test: an exclusive Map loop lends a shared key and writable non-Copy value
+# Spec 06 Built-In Collection Iteration: flow.for.map.entry-types.
+use std.testing.assert_equal
+
+@derive(Eq, Hash)
+struct Key:
+    parts: List[i32]
+
+pub fn main() -> void:
+    let mut source: Map[Key, List[i32]] = { Key { parts: [+3] }: [+1] }
+    for (key, value) in &mut source:
+        let borrowed_key: &Key = key
+        let borrowed_value: &mut List[i32] = value
+        borrowed_value.push(borrowed_key.parts[0])
+    assert_equal(source.get_ref(&Key { parts: [+3] }).unwrap(), &[+1, 3])

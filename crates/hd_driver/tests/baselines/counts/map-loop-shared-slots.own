@@ -3,10 +3,10 @@ std/rt_tests.stage_case/sum
   local $0 items: &Map[usize, usize] [param read]
   local $1 total: usize [read assigned mutated]
   local $2 $ref: MapIter[usize, usize] [read assigned captured captured-assigned]
-  local $4 key: usize [read assigned]
+  local $4 key: &usize [read assigned]
   local $5 value: &usize [read assigned]
   local $7 index: usize [:= read assigned]
-  local $8 key: usize [read assigned]
+  local $8 key: &usize [read assigned]
   local $9 value: &usize [read assigned]
   local $11 index: usize [read]
   local $12 self: &Map[usize, usize] [read]
@@ -44,55 +44,58 @@ std/rt_tests.stage_case/sum
   %32 = Read copy [$2 .left] : usize
   %33 = Prim Sub [%32 1:usize] : usize
   %34 = Store [$2 .left] %33 : ()
-  %35 = Read copy [$8] : usize
-  %36 = Read move [$9] : &usize
-  %37 = Intrinsic Empty [] : ()
-  %38 = NewTuple - [%35 %36] : (usize, &usize)
-  %39 = NewVariant #1 [%38] : (usize, &usize)?
-  %40 = LoanClose %47 : ()
-  %41 = LoanEnd [%31] : ()
-  %42 = Break L3 %39 : never
-  %43 = Block - : never
-  %44 = Block - : ()
-  %45 = Read borrow [*%31] : MapSlot[usize, usize]
-  %46 = Ref local [*%31 as #1 .2] : &usize
-  %47 = LoanBegin %46 #0 : ()
-  %48 = Read copy [*%31 as #1 .1] : usize
-  %49 = Store [$8] %48 : ()
-  %50 = Store [$9] %46 : ()
-  %52 = Block - : never
-  %55 = SwitchTag %45 [#1 %52 %54] : never
-  %56 = Block - : never
-  %57 = Match %31 [%56 %43 %44] : ()
-  %58 = LoanEnd [%31] : ()
-  %59 = Block - : ()
-  %60 = Break L1 - : never
-  %61 = Block - : ()
-  %62 = If %13 [%59 %61] : ()
-  %63 = Block - : ()
-  %64 = Loop %63 - : ()
-  %65 = NewVariant #0 [] : (usize, &usize)?
-  %66 = Break L3 %65 : never
-  %67 = Block - : (usize, &usize)?
-  %68 = Scope %67 [] : (usize, &usize)?
-  %69 = Read copy [$1] : usize
-  %70 = Read copy [$4] : usize
-  %71 = Read copy [*$5] : usize
-  %72 = Prim Add [%70 %71] : usize
-  %73 = Prim Add [%69 %72] : usize
-  %74 = Store [$1] %73 : ()
-  %75 = Block - : ()
-  %76 = Break L0 - : never
-  %77 = Block - : ()
-  %78 = Read borrow [%68 as #1 .0] : (usize, &usize)
-  %79 = Read copy [%78 .0] : usize
-  %80 = Store [$4] %79 : ()
-  %81 = Read borrow [%78 .1] : &usize
-  %82 = Store [$5] %81 : ()
-  %88 = Block - : never
-  %89 = Match %68 [%88 %75 %77] : ()
-  %90 = Drop [%68] : ()
-  %91 = Block - : ()
-  %92 = Loop %91 - : ()
-  %93 = Drop [$2] : ()
+  %35 = Read move [$8] : &usize
+  %36 = Intrinsic Empty [] : ()
+  %37 = Read move [$9] : &usize
+  %38 = Intrinsic Empty [] : ()
+  %39 = NewTuple - [%35 %37] : (&usize, &usize)
+  %40 = NewVariant #1 [%39] : (&usize, &usize)?
+  %41 = LoanClose %49 : ()
+  %42 = LoanClose %51 : ()
+  %43 = LoanEnd [%31] : ()
+  %44 = Break L3 %40 : never
+  %45 = Block - : never
+  %46 = Block - : ()
+  %47 = Read borrow [*%31] : MapSlot[usize, usize]
+  %48 = Ref local [*%31 as #1 .1] : &usize
+  %49 = LoanBegin %48 #0 : ()
+  %50 = Ref local [*%31 as #1 .2] : &usize
+  %51 = LoanBegin %50 #0 : ()
+  %52 = Store [$8] %48 : ()
+  %53 = Store [$9] %50 : ()
+  %55 = Block - : never
+  %58 = SwitchTag %47 [#1 %55 %57] : never
+  %59 = Block - : never
+  %60 = Match %31 [%59 %45 %46] : ()
+  %61 = LoanEnd [%31] : ()
+  %62 = Block - : ()
+  %63 = Break L1 - : never
+  %64 = Block - : ()
+  %65 = If %13 [%62 %64] : ()
+  %66 = Block - : ()
+  %67 = Loop %66 - : ()
+  %68 = NewVariant #0 [] : (&usize, &usize)?
+  %69 = Break L3 %68 : never
+  %70 = Block - : (&usize, &usize)?
+  %71 = Scope %70 [] : (&usize, &usize)?
+  %72 = Read copy [$1] : usize
+  %73 = Read copy [*$4] : usize
+  %74 = Read copy [*$5] : usize
+  %75 = Prim Add [%73 %74] : usize
+  %76 = Prim Add [%72 %75] : usize
+  %77 = Store [$1] %76 : ()
+  %78 = Block - : ()
+  %79 = Break L0 - : never
+  %80 = Block - : ()
+  %81 = Read borrow [%71 as #1 .0] : (&usize, &usize)
+  %82 = Read borrow [%81 .0] : &usize
+  %83 = Store [$4] %82 : ()
+  %84 = Read borrow [%81 .1] : &usize
+  %85 = Store [$5] %84 : ()
+  %91 = Block - : never
+  %92 = Match %71 [%91 %78 %80] : ()
+  %93 = Drop [%71] : ()
+  %94 = Block - : ()
+  %95 = Loop %94 - : ()
+  %96 = Drop [$2] : ()
   summary kept []

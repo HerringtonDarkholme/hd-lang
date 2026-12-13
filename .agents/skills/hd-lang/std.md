@@ -184,14 +184,16 @@ tests:
 
 | Call | Does |
 | --- | --- |
-| `m.len()`, `m.contains_key(k)`, `m.get(k)` | size; membership; `V?`. `m[k]` panics when missing |
+| `m.len()`, `m.contains_key(&k)`, `m.get(&k)` | size; membership; `(&V)?`. `m[&k]` panics when missing |
 | `m[k] = v` | insert or replace (needs `let mut`) |
-| `m.insert(k, v)`, `m.remove(k)` | the old value `V?`; it must be used, so write `_ := m.insert(k, v)` |
+| `m.insert(k, v)`, `m.remove(&k)` | the old value `V?`; it must be used, so write `_ := m.insert(k, v)` |
 | `m.get_or_insert(k, default)` | `&mut V`, inserting the default when missing |
 | `m.keys()`, `m.values()` | iterators; `collect()` into a typed `let` |
-| `m.entries()` | a `List[(K, V)]` of copies; there is no `items()` |
-| `for (k, v) in m` | each entry, as `(&K, &V)` |
-| `s.insert(v)`, `s.remove(v)`, `s.contains(&v)` | `bool`; membership takes a reference |
+| `m.entries()` | a `List[(K, V)]` of clones; there is no `items()` |
+| `for (k, v) in m` | consumes the map and yields owned `(K, V)` entries |
+| `for (k, v) in &m` | borrows shared `(&K, &V)` entries |
+| `for (k, v) in &mut m` | borrows `(&K, &mut V)` entries |
+| `s.insert(v)`, `s.remove(&v)`, `s.contains(&v)` | `bool`; membership takes a reference |
 | `a.union(&b)`, `a.intersection(&b)` | lazy iterators; `collect()` into a `Set` |
 
 ```hd
