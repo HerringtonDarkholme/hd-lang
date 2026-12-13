@@ -1,5 +1,5 @@
 # test: parse on the input's bytes and from_json with lazy paths give the same values and the same errors as the parser and reader they replaced
-# Spec std/json Parse, Strings, Numbers, Parse Errors, Objects, Decode Errors, Derived Deserialize: std-json.parse, std-json.parse.string.escapes, std-json.parse.string.surrogates, std-json.parse.string.lone-surrogate, std-json.parse.number.integer, std-json.parse.number.nonfinite-parse-result, std-json.parse.depth, std-json.parse.object.duplicate-last, std-json.parse.error-order, std-json.object.set-ref, std-json.error.path, std-json.derive.from-json.missing, std-json.derive.from-json.unknown-variant, std-json.std.item-path, std-json.from-json (issue 360).
+# Spec std/json Parse, Strings, Numbers, Parse Errors, Objects, Decode Errors, Derived Deserialize: std-json.parse, std-json.parse.string.escapes, std-json.parse.string.surrogates, std-json.parse.string.lone-surrogate, std-json.parse.number.integer, std-json.parse.number.nonfinite-parse-result, std-json.parse.depth, std-json.parse.object.duplicate-last, std-json.parse.error-order, std-json.object.set-ref, std-json.error.path, std-json.derive.from-json.missing, std-json.derive.from-json.unknown-variant, std-json.std.item-path, std-json.from-json, std-json.from-json.variant-enclosing-consumed (issue 360).
 use std.encoding.json.{parse, from_json, decode, Json, JsonObject, JsonError, Number}
 use std.encoding.{Deserialize, Deserializer, ValueKind}
 use std.meta.{Member, VariantInfo, Facts, SelfRef, Inspectable}
@@ -533,6 +533,7 @@ impl Deserializer for OldReader:
                                 },
                             ),
                         )
+                        self.value = Json.Null
                         return .Ok(0)
                     _ => pass
             return .Err(self.fail("object"))
@@ -572,6 +573,8 @@ impl Deserializer for OldReader:
                         },
                     ),
                 )
+                # The enclosing value is consumed by opening the variant.
+                self.value = Json.Null
                 return .Ok(index)
             index = index + 1
         .Err(JsonError.UnknownVariant(self.path, name))
@@ -1557,6 +1560,10 @@ fn object_disagreement(sets: &Sets) -> string:
     ""
 
 tests:
+    it("an open variant rejects a second read of its enclosing map"):
+        value := wrap("Guest", Json.Object(JsonObject::new()))
+        assert_equal(probe_disagreement(value), "", reason="the model rejects the enclosing map")
+
     it("the texts of the spec parse as before"):
         for text in [
             "",
