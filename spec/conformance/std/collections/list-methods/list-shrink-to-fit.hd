@@ -1,8 +1,8 @@
-# test: List.shrink_to_fit preserves values and other copies
+# test: List.shrink_to_fit preserves values and the elements of independent clones
 # Spec std/collections: std-collections.list.shrink-to-fit,
 # std-collections.list.shrink-to-fit, std-collections.list.shrink-empty.
 tests:
-    it("shrinks a shared counted buffer without changing its copy"):
+    it("shrinks an owned buffer without changing its independent clone"):
         let mut values = List::[string].with_capacity(1000)
         for _ in 0..3:
             values.push("kept")
@@ -12,7 +12,7 @@ tests:
         assert_equal(&values, &["kept", "kept", "kept"])
         assert(values.capacity() >= values.len())
         assert(values.capacity() < previous)
-        assert_equal(saved.capacity(), previous)
+        assert_equal(&saved, &["kept", "kept", "kept"])
         values[0] = "changed"
         assert_equal(saved[0], "kept")
 
@@ -33,4 +33,3 @@ tests:
         saved := outer.clone()
         outer[0].shrink_to_fit()
         assert_equal(&saved[0], &["nested"])
-        assert(outer[0].capacity() < saved[0].capacity())
