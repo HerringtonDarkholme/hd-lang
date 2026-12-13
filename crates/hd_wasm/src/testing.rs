@@ -261,3 +261,12 @@ pub fn locate_layout_error(
 pub use crate::module::wire::tests::round_trip_records as unit_wire_records;
 
 pub use crate::units::place_root;
+
+/// Locate a positionless instance layout failure with its request and note sites.
+pub fn locate_instance_layout_error(
+    error: hd_base::NotImplemented,
+    origin: impl FnOnce() -> Option<hd_base::Span>,
+    declaration: impl FnOnce() -> Option<hd_base::Span>,
+) -> hd_base::NotImplemented {
+    crate::locate_instance_layout_error(error, origin, declaration)
+}

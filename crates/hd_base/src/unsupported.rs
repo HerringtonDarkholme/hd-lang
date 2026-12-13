@@ -88,6 +88,9 @@ pub struct NotImplemented {
     pub what: String,
     /// Where the construct is, when the stage knows it.
     pub span: Option<Span>,
+    /// Where a positionless layout failed while instantiating code whose
+    /// requesting user instruction supplies the primary span.
+    pub layout_span: Option<Span>,
     /// An internal check failed: the input is not unsupported, the
     /// compiler has a bug.
     pub bug: bool,
@@ -122,6 +125,7 @@ impl NotImplemented {
             stage,
             what: what.into(),
             span: None,
+            layout_span: None,
             bug: false,
             out_of_fuel: false,
             limit: None,

@@ -1,5 +1,6 @@
 # @dump: stdout
-# expected: the diagnostic names the user's line, once; since the List switch it points into std or repeats (#3101).
+# @build: dev | release | release checked
+# Layout errors point to the user instantiation and note the failing code.
 # A map entry lays its key and its value out together: 2^31 bytes.
 type D0 = i32
 type D1 = (D0, D0)

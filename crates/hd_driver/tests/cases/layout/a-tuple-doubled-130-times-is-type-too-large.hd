@@ -1,5 +1,6 @@
 # @dump: stdout
-# expected: the diagnostic names the user's line, once; since the List switch it points into std or repeats (#3101).
+# @build: dev | release | release checked
+# Layout errors point to the user instantiation and note the failing code.
 # A tuple doubled through 130 aliases over `i32` takes 2^132 bytes: `type-too-large`
 # (types.limit.value-size.error) at its 29th level, the first past
 # 2^31 - 1 bytes, with no leaf of a smaller level copied (#2111).

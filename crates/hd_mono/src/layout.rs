@@ -662,6 +662,10 @@ pub struct InstanceTable {
     /// The instance that first requested it, `NONE` for a root. Collection
     /// is breadth-first, so the parents spell a shortest chain from a root.
     pub parent: Vec<InstId>,
+    /// The first requesting user instruction on the instantiation path.
+    /// Std and generated edges inherit it. A declaration is the fallback
+    /// for a root without an instruction; never part of an instance key.
+    pub origin: Vec<hd_tir::ir::SourceAt>,
     /// Consecutive generic requests ending at it, cached on insertion
     /// (§13.4). An instance with no type arguments starts a new chain;
     /// a call that shrinks its arguments, or drop glue reaching a part
@@ -672,6 +676,9 @@ pub struct InstanceTable {
     pub key: Vec<Hash128>,
     index: hd_base::HashMap<(DefId, Sub, TyList, Hash128), InstId>,
 }
+
+// Provenance is one 12-byte value per instance, not part of its key.
+const _: () = assert!(core::mem::size_of::<hd_tir::ir::SourceAt>() == 12);
 
 /// The instantiation limits (§13.4): how far an instance's type arguments
 /// grew along its chain, and the number of generic requests in a chain.
@@ -756,6 +763,7 @@ impl InstanceTable {
         self.arg_depth.push(growth.arg_depth);
         self.closed_depth.push(0);
         self.parent.push(parent);
+        self.origin.push(hd_tir::ir::SourceAt::decl(item));
         self.chain.push(chain);
         self.key.push(key);
         self.index.insert(
@@ -1777,6 +1785,11 @@ mod tests {
                 );
                 assert!(fresh);
                 assert_eq!(table.chain_len(id), 0);
+                assert_eq!(table.origin.len(), table.len());
+                assert_eq!(
+                    table.origin[id.idx()],
+                    hd_tir::ir::SourceAt::decl(DefId::from_raw(raw))
+                );
                 parent = id;
             }
             assert_eq!(table.len(), count as usize);

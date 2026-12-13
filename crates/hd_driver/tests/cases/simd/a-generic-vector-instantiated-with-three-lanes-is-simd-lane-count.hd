@@ -1,10 +1,10 @@
 # @dump: stdout
-# expected: the diagnostic names the user's line, once; since the List switch it points into std or repeats (#3101).
+# @build: dev | release | release checked
+# Layout errors point to the user instantiation and note the failing code.
 # A const parameter as the lane count is checked once generic code is
 # instantiated (types.simd.lane-count.instance): `count::[3]` makes
 # `Simd[u8, 3]`, which `hd check` cannot see and the build reports.
-# expected: the error on `count::[3]`; today a list's element shim lays the
-# type out first, with no source position, as for `type-too-large`.
+# The lane-count error points to the user instantiation of `count::[3]`.
 use std.simd.Simd
 
 fn count[N < const usize](items: List[Simd[u8, N]]) -> usize:

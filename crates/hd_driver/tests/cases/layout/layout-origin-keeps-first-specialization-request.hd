@@ -1,0 +1,15 @@
+# @dump: stdout
+# @build: dev | release | release checked
+# Both user instructions request the same List.new specialization. Its
+# first discovery retains the first request's origin, not the later one.
+use std.meta.inline
+use std.simd.Simd
+
+@inline(.Never)
+fn count[N < const usize]() -> usize:
+    let first = List::[Simd[u8, N]].new()
+    let second = List::[Simd[u8, N]].new()
+    first.len() + second.len()
+
+pub fn main() -> void $ Console:
+    println(count::[3]())
