@@ -29,6 +29,11 @@ anything says so with a `Breaking: none (<reason>)` trailer.
 
 ## Unreleased
 
+- The pointer-argument exclusivity check now also covers a call's implicit
+  `&mut self` borrow of the pointer's own pointee, such as
+  `holder.keep_ptr(holder)` (#3129). Ordinary counted-value arguments and
+  opaque pointer parameters retain their existing behavior.
+
 - A `self` or `mut self` method can no longer be called through a trait
   value: `&dyn T`, `*mut dyn T` or `$.use(T)` (`trait.dyn.ref.by-value-self`,
   #3127). Such a call reports `move-out-of-place`. Before, it copied the

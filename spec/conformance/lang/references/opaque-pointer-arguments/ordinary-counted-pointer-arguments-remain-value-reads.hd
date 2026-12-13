@@ -1,0 +1,11 @@
+# test: ordinary counted pointer arguments remain value reads even when two arguments name the same pointer
+# expect-stdout: 2
+struct Holder:
+    count: usize
+
+fn read_twice(first: *mut Holder, second: *mut Holder) -> usize:
+    first.count + second.count
+
+pub fn main() -> void $ Console:
+    pointer := box(Holder { count: 1 })
+    println("${read_twice(pointer, pointer)}")
