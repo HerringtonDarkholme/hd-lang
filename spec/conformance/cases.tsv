@@ -4357,7 +4357,7 @@ std/json/typed-json/json-encode-pretty.hd	runtime	accept	std/json.md#r-std-json.
 std/serde/derived-implementations/serde-derive-read-default.hd	runtime	accept	std/serde.md#r-std-serde.derive.deserialize.unskipped-default
 std/json/typed-json/json-encode-text-writer-matches-tree.hd	runtime	accept	std/json.md#r-std-json.encode.fallible
 std/json/typed-json/json-decode-streaming.hd	runtime	accept	std/json.md#r-std-json.decode.no-tree
-std/json/parsing/json-parse-and-from-json-agree-with-a-reference-parser-and-reader.hd	runtime	accept	std/json.md#r-std-json.parse
+std/json/parsing/json-parse-and-from-json-agree-with-a-reference-parser-and-reader.hd	runtime	accept	std/json.md#r-std-json.from-json.variant-enclosing-consumed
 lang/annotations/serialization/serde-derive-member-not-deserialize.hd	type	reject:member-not-derivable	lang/14-annotations.md#r-annot.serde.members.error
 lang/modules/wasm-boundary/boundary-result-needs-deserialize.hd	type	reject:boundary-private-field	lang/10-modules.md#r-module.boundary.in
 lang/modules/wasm-boundary/boundary-nested-private-field.hd	type	reject:boundary-private-field	lang/10-modules.md#r-module.boundary.error

@@ -42,7 +42,6 @@ std/remote/homes/a-lease-ends-ten-minutes-after-the-last-call.hd	#3116	node@chec
 std/remote/homes/each-returned-object-draws-a-full-width-token.hd	#3116	node@checked	runtime-exit in checked builds only
 std/remote/http/a-handler-has-the-request-home-response-signature.hd	#3116	node@checked	runtime-exit in checked builds only
 std/http/streamed-bodies/serve-streams.hd	#3116	node@checked	runtime-exit in checked builds only
-std/json/parsing/json-parse-and-from-json-agree-with-a-reference-parser-and-reader.hd	#3076		List.reversed still requires Copy elements; Json is !Copy (#3059 std element-bound follow-up)
 cli/dbg-structural-printer	#3098		#3059 migration: CLI case fails after the switch
 cli/host-c-value-table	#3080		#3059 migration: CLI case fails after the switch
 cli/panic-location-of-a-runtime-check	#3080		#3059 migration: CLI case fails after the switch
