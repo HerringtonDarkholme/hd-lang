@@ -9,6 +9,13 @@ tests:
     use std.testing.assert_equal
 
     it("list spreads expand in order"):
+        tail := [3, 4]
+        let literal: List[i32] = [1, 2, tail...]
+        assert_equal(
+            "${literal.len()} ${literal[0]}${literal[1]}${literal[2]}${literal[3]}",
+            "4 1234",
+            reason="literal elements precede a consumed spread",
+        )
         xs := [1, 2]
         ys := [0, xs.clone()...]
         assert_equal(ys.len(), 3, reason="one element and two spread elements")

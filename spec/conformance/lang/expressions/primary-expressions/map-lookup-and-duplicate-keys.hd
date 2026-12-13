@@ -18,6 +18,11 @@ tests:
         scores := { "answer": +20, "other": 2, "answer": 40 }
         assert_equal(unwrap(lookup(&scores, "answer").copied()), 40, reason="the later value wins")
         assert_equal(scores.len(), 2, reason="the duplicate key adds no entry")
+        assert_equal(
+            unwrap(lookup(&scores, "other").copied()),
+            2,
+            reason="replacing a key preserves the other entry",
+        )
 
     it("scalar keys replace the same way"):
         values := { +1: +20, 2: 2, 1: 40 }

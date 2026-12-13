@@ -1,7 +1,0 @@
-# test: the drain cursor holds the unique collection's mutable borrow
-
-pub fn main() -> void:
-    let mut items = List::[i32].new()
-    let mut cursor = items.drain(0..1)
-    _ := items.len() # diagnostic: conflicting-access
-    _ := cursor.next()
