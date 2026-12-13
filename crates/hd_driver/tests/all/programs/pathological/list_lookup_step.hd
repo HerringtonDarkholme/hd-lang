@@ -1,0 +1,1 @@
+    total += pointer.as_ref().len()

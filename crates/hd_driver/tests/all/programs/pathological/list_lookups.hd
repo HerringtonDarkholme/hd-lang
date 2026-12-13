@@ -1,0 +1,12 @@
+use std.rt.memory.{Buffer, Ptr}
+
+fn f() -> usize:
+    buffer := Buffer::[string].new(1)
+    buffer.at(0).write("payload")
+    let pointer: Ptr[string] = buffer.at(0)
+    let total: usize = 0
+__LOOKUPS__    buffer.at(0).read()
+    total
+
+pub fn main() -> void $ Console:
+    println(f())
