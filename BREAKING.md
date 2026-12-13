@@ -29,6 +29,8 @@ anything says so with a `Breaking: none (<reason>)` trailer.
 
 ## Unreleased
 
+- The obsolete `?Copy` bound syntax is removed; relaxed bounds now fail normal syntax checking, and `deprecated-relaxed-copy` and `invalid-relaxed-bound` are retired. Leave a generic parameter or trait unbounded, or name `Copy` explicitly when its values must copy. (#3086)
+
 - Parsed CLI result observers now borrow `&self`; returned positional and option lists remain independent clones. (#3076, #3105)
 
 - Map and Set operations accept non-Copy keys. Map lookups take `&K` and `get` returns a value reference; borrowed map/set iteration lends keys. Use `.copied()` for a copied lookup result and `map[&key]` for indexed reads. (#3071)

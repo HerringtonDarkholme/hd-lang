@@ -125,7 +125,7 @@ When a counter or a registry would have to be passed through every
 function, make it a requirement instead.
 
 ```hd
-pub trait Metrics < ?Copy:
+pub trait Metrics:
     fn count(&mut self, name: string) -> void
 
 struct Counters:
