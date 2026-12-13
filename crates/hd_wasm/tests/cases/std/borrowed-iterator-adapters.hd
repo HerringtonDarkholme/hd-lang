@@ -1,0 +1,25 @@
+# @dump: wat
+# @build: release
+# @helper: std/collections.list/impl[T, 'a] Iterator[&'a T] for ListIter[T, 'a].next
+# @helper: std/iter/impl[U < Clone, 'a] CloneItem[U] for &'a U.cloned_item
+# @helper: app/main/impl Clone for Token.clone
+# expected: borrowed-item adapters advance directly and clone through the item implementation without a callback field.
+use std.iter.Iterator
+use std.meta.inline
+
+struct Token:
+    value: i32
+    owner: List[i32]
+
+impl Clone for Token:
+    @inline(.Never)
+    fn clone(&self) -> Token:
+        Token { value: self.value + 1, owner: self.owner.clone() }
+
+fn copied_first(source: &List[i32]) -> i32?:
+    let mut cursor = source.iter().copied()
+    cursor.next()
+
+fn cloned_first(source: &List[Token]) -> Token?:
+    let mut cursor = source.iter().cloned()
+    cursor.next()

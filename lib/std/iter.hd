@@ -41,6 +41,16 @@ pub trait Iterator[T]:
     fn map[U, F < FnMut(T) -> U](self, transform: F) -> MapIter[Self, T, U, F]:
         MapIter { source: self, transform: transform }
 
+    ## Lazily copies each borrowed item into an owned value.
+    ## See [std-iter.copied.value](../../spec/std/iter.md#r-std-iter.copied.value).
+    fn copied[U < Copy](self) -> Copied[Self, T, U] where T < CopyItem[U]:
+        Copied { source: self }
+
+    ## Lazily clones each borrowed item into an owned value.
+    ## See [std-iter.cloned.value](../../spec/std/iter.md#r-std-iter.cloned.value).
+    fn cloned[U < Clone](self) -> Cloned[Self, T, U] where T < CloneItem[U]:
+        Cloned { source: self }
+
     fn filter[F < FnMut(&T) -> bool](self, keep: F) -> Filter[Self, T, F]:
         Filter { source: self, keep: keep }
 
@@ -408,6 +418,24 @@ pub trait Iterator[T]:
                 .None => break
         true
 
+# Like PairItem, these private item witnesses constrain a public adapter
+# method without adding a language-level type-equality constraint.
+trait CopyItem[U < Copy]:
+    fn copied_item(self) -> U
+
+impl[U < Copy, 'a] CopyItem[U] for &'a U:
+    @inline
+    fn copied_item(self) -> U:
+        *self
+
+trait CloneItem[U < Clone]:
+    fn cloned_item(self) -> U
+
+impl[U < Clone, 'a] CloneItem[U] for &'a U:
+    @inline
+    fn cloned_item(self) -> U:
+        (*self).clone()
+
 # The item type of `unzip`: a pair, split into its halves.
 trait PairItem[A, B]:
     fn split(self) -> (A, B)
@@ -759,6 +787,73 @@ impl[T, F < FnMut() -> T?] Iterator[T] for FromFn[T, F]:
     @inline
     fn next(&mut self) -> T?:
         (self.step)()
+
+# Rust core::iter::{Copied, Cloned} also store only their source cursor.
+# Cost: O(1) construction/storage; one source advance and one scalar copy
+# or payload clone per yielded item. No callback or function-pointer field.
+## A lazy cursor returning owned copied values from borrowed items.
+pub struct Copied[I < Iterator[R], R, U < Copy]:
+    source: I
+
+impl[I < Iterator[R], R < CopyItem[U], U < Copy] Iterator[U] for Copied[I, R, U]:
+    @inline
+    fn next(&mut self) -> U?:
+        match self.source.next():
+            .Some(item) => .Some(item.copied_item())
+            .None => .None
+
+impl[I < DoubleEndedIterator[R], R < CopyItem[U], U < Copy] DoubleEndedIterator[U] for Copied[
+    I,
+    R,
+    U,
+]:
+    @inline
+    fn next_back(&mut self) -> U?:
+        match self.source.next_back():
+            .Some(item) => .Some(item.copied_item())
+            .None => .None
+
+impl[I < ExactSizeIterator[R], R < CopyItem[U], U < Copy] ExactSizeIterator[U] for Copied[I, R, U]:
+    fn len(&self) -> usize:
+        self.source.len()
+
+impl[I < Iterator[R] & Clone, R, U < Copy] Clone for Copied[I, R, U]:
+    fn clone(&self) -> Copied[I, R, U]:
+        Copied { source: self.source.clone() }
+
+## A lazy cursor returning owned cloned values from borrowed items.
+pub struct Cloned[I < Iterator[R], R, U < Clone]:
+    source: I
+
+impl[I < Iterator[R], R < CloneItem[U], U < Clone] Iterator[U] for Cloned[I, R, U]:
+    @inline
+    fn next(&mut self) -> U?:
+        match self.source.next():
+            .Some(item) => .Some(item.cloned_item())
+            .None => .None
+
+impl[I < DoubleEndedIterator[R], R < CloneItem[U], U < Clone] DoubleEndedIterator[U] for Cloned[
+    I,
+    R,
+    U,
+]:
+    @inline
+    fn next_back(&mut self) -> U?:
+        match self.source.next_back():
+            .Some(item) => .Some(item.cloned_item())
+            .None => .None
+
+impl[I < ExactSizeIterator[R], R < CloneItem[U], U < Clone] ExactSizeIterator[U] for Cloned[
+    I,
+    R,
+    U,
+]:
+    fn len(&self) -> usize:
+        self.source.len()
+
+impl[I < Iterator[R] & Clone, R, U < Clone] Clone for Cloned[I, R, U]:
+    fn clone(&self) -> Cloned[I, R, U]:
+        Cloned { source: self.source.clone() }
 
 pub struct MapIter[I < Iterator[T], T, U, F < FnMut(T) -> U = fn(T) -> U]:
     source: I

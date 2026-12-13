@@ -8452,6 +8452,7 @@ lang/control-flow/for-loops/a-mutable-element-loop-rejects-a-store-through-its-s
 lang/references/moves/a-mutable-reference-holder-moves-into-a-list-literal.hd	type	reject:use-of-moved-value	lang/13-values-and-references.md#r-ref.move.use
 lang/references/moves/a-noncopy-newtype-moves-into-a-list-literal.hd	type	reject:use-of-moved-value	lang/04-type-system.md#r-types.newtype.holds
 lang/references/element-references/an-inner-index-call-cannot-read-an-already-exposed-mutable-ancestor.hd	type	reject:conflicting-access	lang/13-values-and-references.md#r-ref.elem.index
+std/iter/iterator-adapters/borrowed-items-copied-and-cloned.hd	runtime	accept	std/iter.md#r-std-iter.copied.value
 lang/references/pointer-loans/expr/pointer-loan-expr-ref-local-write.hd	runtime	accept	lang/13-values-and-references.md#r-ref.excl.alias.untracked-path
 lang/references/pointer-loans/expr/pointer-loan-expr-ref-local-write-through-call.hd	runtime	accept	lang/13-values-and-references.md#r-ref.excl.alias.untracked-path
 lang/references/pointer-loans/expr/pointer-loan-expr-ref-local-write-through-generic.hd	runtime	accept	lang/13-values-and-references.md#r-ref.excl.alias.untracked-path

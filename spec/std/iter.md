@@ -644,3 +644,13 @@ fn first_error(values: List[i32]) -> Result[i32, string]:
 > state ([`trait.where.subject.error`](../lang/09-traits.md#r-trait.where.subject.error)).
 > `flatten` needs the inner item type, which a call cannot infer from a
 > `where` bound; `flat_map` with the identity function does the same work.
+
+## Copying And Cloning Borrowed Items
+
+1. r[std-iter.copied.value] For a cursor of shared references to `Copy` values, `copied()` consumes the cursor and returns a lazy `Copied` cursor yielding owned copies.
+2. r[std-iter.cloned.value] For a cursor of shared references to `Clone` values, `cloned()` consumes the cursor and returns a lazy `Cloned` cursor yielding owned clones, including non-Copy values.
+3. r[std-iter.ref-adapter.lazy] Constructing either adapter neither advances its source nor copies or clones an item.
+4. r[std-iter.ref-adapter.next] Each `next` advances the source once: `.Some(reference)` yields its converted owned value, and `.None` remains `.None`.
+5. r[std-iter.ref-adapter.double-ended] Each adapter implements `DoubleEndedIterator` when its source does; `next_back` converts the next back item.
+6. r[std-iter.ref-adapter.exact-size] `ExactSizeIterator` is forwarded when the source implements it; `len` returns the remaining count without advancing or converting any item.
+7. r[std-iter.ref-adapter.clone-cursor] When the source implements `Clone`, cloning the adapter clones only the source at its current position.

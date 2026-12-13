@@ -16,6 +16,8 @@ Iterators: `Iterator`, user-defined cursors, and lazy, named adapters.
 - [`Inspect`](#Inspect): A cursor that shows each item to a callback before yielding it.
 - [`FromFn`](#FromFn)
 - [`from_fn`](#from_fn)
+- [`Copied`](#Copied): A lazy cursor returning owned copied values from borrowed items.
+- [`Cloned`](#Cloned): A lazy cursor returning owned cloned values from borrowed items.
 - [`MapIter`](#MapIter)
 - [`FilterMap`](#FilterMap): A lazy cursor yielding the present results of a value-consuming callback.
 - [`Filter`](#Filter)
@@ -47,6 +49,8 @@ pub trait Iterator[T]:
     fn by_ref(*mut self) -> ByRef[Self]
     fn peekable(self) -> Peekable[Self, T]
     fn map[U, F < FnMut(T) -> U](self, transform: F) -> MapIter[Self, T, U, F]
+    fn copied[U < Copy](self) -> Copied[Self, T, U] where T < CopyItem[U]
+    fn cloned[U < Clone](self) -> Cloned[Self, T, U] where T < CloneItem[U]
     fn filter[F < FnMut(&T) -> bool](self, keep: F) -> Filter[Self, T, F]
     fn filter_map[U, F < FnMut(T) -> U?](self, transform: F) -> FilterMap[Self, T, U, F]
     fn take(self, count: usize) -> Take[Self, T]
@@ -109,6 +113,26 @@ fn peekable(self) -> Peekable[Self, T]
 
 Buffers the next result for borrowed lookahead, including an exhausted result.
 See [std-iter.peekable.method](spec/std/iter.md#r-std-iter.peekable.method).
+
+<a id="Iterator.copied"></a>
+### `Iterator.copied`
+
+```hd
+fn copied[U < Copy](self) -> Copied[Self, T, U] where T < CopyItem[U]
+```
+
+Lazily copies each borrowed item into an owned value.
+See [std-iter.copied.value](spec/std/iter.md#r-std-iter.copied.value).
+
+<a id="Iterator.cloned"></a>
+### `Iterator.cloned`
+
+```hd
+fn cloned[U < Clone](self) -> Cloned[Self, T, U] where T < CloneItem[U]
+```
+
+Lazily clones each borrowed item into an owned value.
+See [std-iter.cloned.value](spec/std/iter.md#r-std-iter.cloned.value).
 
 <a id="Iterator.filter_map"></a>
 ### `Iterator.filter_map`
@@ -569,6 +593,26 @@ pub struct FromFn[T, F < FnMut() -> T? = fn() -> T?]:
 ```hd
 pub fn from_fn[T, F < FnMut() -> T?](step: F) -> FromFn[T, F]
 ```
+
+<a id="Copied"></a>
+## `Copied`
+
+```hd
+pub struct Copied[I < Iterator[R], R, U < Copy]:
+    # private fields omitted
+```
+
+A lazy cursor returning owned copied values from borrowed items.
+
+<a id="Cloned"></a>
+## `Cloned`
+
+```hd
+pub struct Cloned[I < Iterator[R], R, U < Clone]:
+    # private fields omitted
+```
+
+A lazy cursor returning owned cloned values from borrowed items.
 
 <a id="MapIter"></a>
 ## `MapIter`

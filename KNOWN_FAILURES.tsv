@@ -51,7 +51,7 @@ cli/property-generator-trap	#3080		#3059 migration: CLI case fails after the swi
 cli/repl-host	#3098		List value display: dbg_layout copies a non-copyable List
 cli/repl-value	#3098		List value display: dbg_layout copies a non-copyable List
 cli/unknown-name-suggestions	#3080		#3059 migration: CLI case fails after the switch
-std/host/map-providers/map-args-env.hd	#3081		#3059 migration: use-of-moved-value
+std/host/map-providers/map-args-env.hd	#3127		Args provider observers still consume self; compiler lane owns borrowed-provider migration
 lang/modules/prelude/dbg-without-requirement.hd	#3098		internal-error: dbg_layout copies a List
 lang/expressions/expression-categories/a-compound-element-store-whose-right-side-reads-the-same-list.hd	#3109		conflicting-access: compound element store reads the same list
 lang/references/reading-through-a-reference/a-reference-layout-keeps-copy-and-store-counts-balanced.hd	#3116	node@checked	runtime-exit in checked builds only
