@@ -690,10 +690,10 @@ impl Lower<'_, '_, '_> {
     }
 
     /// The `@allocator` line of a function or method: the `CallAttrs::alloc`
-    /// kind of std's `allocator` decorator, or 0 (#3119). Only std imports
+    /// kind of std's `allocator` decorator, or `AllocKind::None` (#3119). Only std imports
     /// its module (module.rt.std-only), so the line is std's own.
-    pub(super) fn alloc_kind(&self, n: NodeRef<'_>) -> u8 {
-        use crate::iface::{ALLOC_FREE, ALLOC_FRESH};
+    pub(super) fn alloc_kind(&self, n: NodeRef<'_>) -> crate::iface::AllocKind {
+        use crate::iface::AllocKind;
         n.children()
             .filter(|c| c.kind() == SyntaxKind::Decorator)
             .filter(|d| self.decorator_def(*d) == Some(self.names.known.allocator))
@@ -710,12 +710,12 @@ impl Lower<'_, '_, '_> {
                     .filter(|t| self.src.tkind(*t) == Some(TokenKind::Ident))
                     .last()?;
                 match self.src.text(last) {
-                    "Fresh" => Some(ALLOC_FRESH),
-                    "Free" => Some(ALLOC_FREE),
+                    "Fresh" => Some(AllocKind::Fresh),
+                    "Free" => Some(AllocKind::Free),
                     _ => None,
                 }
             })
-            .unwrap_or(0)
+            .unwrap_or_default()
     }
 
     /// The `@step` line of a function or method: a decorator whose callee

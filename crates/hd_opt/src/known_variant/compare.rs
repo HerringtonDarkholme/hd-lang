@@ -261,96 +261,92 @@ impl Walk<'_> {
             }
             let row = u32_of(i);
             let [a, w] = b.data[i];
-            match b.tags[i] {
-                Tag::Prim => {
-                    let (Some(mask), &[x, y]) = (PrimOp::from_u32(a).and_then(holds), b.record(w))
-                    else {
-                        continue;
-                    };
-                    let Some(ty) = b.value_ty(x).filter(|&t| b.value_ty(y) == Some(t)) else {
-                        continue;
-                    };
-                    let Some(signed) = integer(ty) else {
-                        continue;
-                    };
-                    if let (Some(kx), Some(ky)) = (
-                        self.operand_key(x, exposed, single),
-                        self.operand_key(y, exposed, single),
-                    ) && let Some(p) = self.pair(kx, ky, mask, signed)
-                    {
-                        cmp.compares.insert(row, p);
-                    }
+            // Only comparisons, chains and checks have rows here.
+            let tag = b.tags[i];
+            if tag == Tag::Prim {
+                let (Some(mask), &[x, y]) = (PrimOp::from_u32(a).and_then(holds), b.record(w))
+                else {
+                    continue;
+                };
+                let Some(ty) = b.value_ty(x).filter(|&t| b.value_ty(y) == Some(t)) else {
+                    continue;
+                };
+                let Some(signed) = integer(ty) else {
+                    continue;
+                };
+                if let (Some(kx), Some(ky)) = (
+                    self.operand_key(x, exposed, single),
+                    self.operand_key(y, exposed, single),
+                ) && let Some(p) = self.pair(kx, ky, mask, signed)
+                {
+                    cmp.compares.insert(row, p);
                 }
-                Tag::And | Tag::Or => {
-                    // The chain's previous operator: the left operand, of
-                    // the same kind, just before this one in preorder.
-                    if let Some(l) = Ref(a).as_inst()
-                        && b.tags[l.0 as usize] == b.tags[i]
-                        && self.tree.entry[l.0 as usize] != NONE
-                        && self.tree.exit[l.0 as usize] + 1 == self.tree.entry[i]
-                    {
-                        cmp.chained.insert(row, l.0);
-                    }
+            } else if matches!(tag, Tag::And | Tag::Or) {
+                // The chain's previous operator: the left operand, of
+                // the same kind, just before this one in preorder.
+                if let Some(l) = Ref(a).as_inst()
+                    && b.tags[l.0 as usize] == b.tags[i]
+                    && self.tree.entry[l.0 as usize] != NONE
+                    && self.tree.exit[l.0 as usize] + 1 == self.tree.entry[i]
+                {
+                    cmp.chained.insert(row, l.0);
                 }
-                Tag::Intrinsic if a == IntrinsicOp::StrIndex as u32 => {
-                    if let &[text, index] = b.record(w) {
-                        let lo = cmp.needs.len();
-                        self.need_at(&mut cmp, text, index, exposed, single);
-                        let hi = cmp.needs.len();
-                        if hi == lo + 1 {
-                            cmp.checks.insert(row, (lo, hi));
-                        } else {
-                            cmp.needs.truncate(lo);
-                        }
-                    }
-                }
-                Tag::Call => {
-                    let Some(check) = b.callee(i).and_then(|c| access(&c)) else {
-                        continue;
-                    };
-                    if b.call_check_cleared(i)
-                        || !matches!(b.call_providers(i), hd_tir::ir::Providers::None)
-                    {
-                        continue;
-                    }
+            } else if tag == Tag::Intrinsic && a == IntrinsicOp::StrIndex as u32 {
+                if let &[text, index] = b.record(w) {
                     let lo = cmp.needs.len();
-                    let want = match (check, b.call_args(i)) {
-                        (Check::At, &[text, index]) => {
-                            self.need_at(&mut cmp, text, index, exposed, single);
-                            Some(1)
-                        }
-                        (Check::Slice, &[text, start, end]) => {
-                            let ks = self.operand_key(start, exposed, single);
-                            let ke = self.operand_key(end, exposed, single);
-                            if let (Some(ks), Some(ke)) = (ks, ke) {
-                                // Two constants in order need nothing.
-                                let both = ks.1 == NONE && ke.1 == NONE;
-                                let ordered = both && self.const_le(start, end);
-                                if !ordered && let Some(p) = self.pair(ks, ke, LT | EQ, false) {
-                                    cmp.needs.push(p);
-                                }
-                                if let Some(len) = Ref(text)
-                                    .as_inst()
-                                    .and_then(|_| self.len_key(text, exposed, single))
-                                    && let Some(p) = self.pair(ke, len, LT | EQ, false)
-                                {
-                                    cmp.needs.push(p);
-                                }
-                                Some(if ordered { 1 } else { 2 })
-                            } else {
-                                None
-                            }
-                        }
-                        _ => None,
-                    };
+                    self.need_at(&mut cmp, text, index, exposed, single);
                     let hi = cmp.needs.len();
-                    if want.is_some_and(|w| hi == lo + w) {
+                    if hi == lo + 1 {
                         cmp.checks.insert(row, (lo, hi));
                     } else {
                         cmp.needs.truncate(lo);
                     }
                 }
-                _ => {}
+            } else if tag == Tag::Call {
+                let Some(check) = b.callee(i).and_then(|c| access(&c)) else {
+                    continue;
+                };
+                if b.call_check_cleared(i)
+                    || !matches!(b.call_providers(i), hd_tir::ir::Providers::None)
+                {
+                    continue;
+                }
+                let lo = cmp.needs.len();
+                let want = match (check, b.call_args(i)) {
+                    (Check::At, &[text, index]) => {
+                        self.need_at(&mut cmp, text, index, exposed, single);
+                        Some(1)
+                    }
+                    (Check::Slice, &[text, start, end]) => {
+                        let ks = self.operand_key(start, exposed, single);
+                        let ke = self.operand_key(end, exposed, single);
+                        if let (Some(ks), Some(ke)) = (ks, ke) {
+                            // Two constants in order need nothing.
+                            let both = ks.1 == NONE && ke.1 == NONE;
+                            let ordered = both && self.const_le(start, end);
+                            if !ordered && let Some(p) = self.pair(ks, ke, LT | EQ, false) {
+                                cmp.needs.push(p);
+                            }
+                            if let Some(len) = Ref(text)
+                                .as_inst()
+                                .and_then(|_| self.len_key(text, exposed, single))
+                                && let Some(p) = self.pair(ke, len, LT | EQ, false)
+                            {
+                                cmp.needs.push(p);
+                            }
+                            Some(if ordered { 1 } else { 2 })
+                        } else {
+                            None
+                        }
+                    }
+                    _ => None,
+                };
+                let hi = cmp.needs.len();
+                if want.is_some_and(|w| hi == lo + w) {
+                    cmp.checks.insert(row, (lo, hi));
+                } else {
+                    cmp.needs.truncate(lo);
+                }
             }
         }
         // Each chain's end, from its last operator back.
