@@ -3,6 +3,7 @@
 # @helper: std/collections.list/impl[T, 'a] Iterator[&'a T] for ListIter[T, 'a].next
 # @helper: std/iter/impl[U < Clone, 'a] CloneItem[U] for &'a U.cloned_item
 # @helper: app/main/impl Clone for Token.clone
+# @helper: std/collections.list/impl[T, 'a] DoubleEndedIterator[(&'a T)] for ListIter[T, 'a].next_back
 # expected: borrowed-item adapters advance directly and clone through the item implementation without a callback field.
 use std.iter.Iterator
 use std.meta.inline
@@ -22,4 +23,12 @@ fn copied_first(source: &List[i32]) -> i32?:
 
 fn cloned_first(source: &List[Token]) -> Token?:
     let mut cursor = source.iter().cloned()
+    cursor.next()
+
+fn copied_last(source: &List[i32]) -> i32?:
+    let mut cursor = source.iter().copied().rev()
+    cursor.next()
+
+fn cloned_last(source: &List[Token]) -> Token?:
+    let mut cursor = source.iter().cloned().rev()
     cursor.next()

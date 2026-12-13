@@ -1428,6 +1428,18 @@ impl[T] DynDoubleEndedIterator[T]:
     pub fn rev(self) -> Rev[Self, T]:
         Rev { source: self }
 
+impl[I < DoubleEndedIterator[R], R < CopyItem[U], U < Copy] Copied[I, R, U]:
+    ## Reverses the remaining sequence without advancing or buffering it.
+    ## See [std-iter.double-ended.concrete-rev](../../spec/std/iter.md#r-std-iter.double-ended.concrete-rev).
+    pub fn rev(self) -> Rev[Self, U]:
+        Rev { source: self }
+
+impl[I < DoubleEndedIterator[R], R < CloneItem[U], U < Clone] Cloned[I, R, U]:
+    ## Reverses the remaining sequence without advancing or buffering it.
+    ## See [std-iter.double-ended.concrete-rev](../../spec/std/iter.md#r-std-iter.double-ended.concrete-rev).
+    pub fn rev(self) -> Rev[Self, U]:
+        Rev { source: self }
+
 impl[I < DoubleEndedIterator[T], T, U, F < FnMut(T) -> U] MapIter[I, T, U, F]:
     ## Reverses the remaining sequence without advancing or buffering it.
     ## See [std-iter.double-ended.rev](../../spec/std/iter.md#r-std-iter.double-ended.rev).

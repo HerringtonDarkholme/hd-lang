@@ -1,4 +1,5 @@
 # test: standard noncopy adapter rev methods need no DoubleEndedIterator import
+# Spec std/iter Double Ended Cursors: std-iter.double-ended.concrete-rev.
 
 fn owned(values: List[i32]) -> List[i32]:
     values
@@ -21,3 +22,12 @@ tests:
         shared := box(Iterable::[i32]::into_iter(owned([+1, 2, 3])))
         assert_equal(shared.by_ref().rev().take(1).collect::[List[i32]](), [+3])
         assert_equal(shared.next(), .Some(+1))
+
+    it("copied and cloned cursors reverse without a trait import"):
+        let values: List[i32] = [1, 2, 3]
+        let actual: List[i32] = values.iter().copied().rev().collect()
+        assert_equal(&actual, &[3, 2, 1])
+        let nested: List[List[i32]] = [[1], [2, 3]]
+        let cloned: List[List[i32]] = nested.iter().cloned().rev().collect()
+        assert_equal(&cloned, &[[2, 3], [1]])
+        assert_equal(&nested, &[[1], [2, 3]])
