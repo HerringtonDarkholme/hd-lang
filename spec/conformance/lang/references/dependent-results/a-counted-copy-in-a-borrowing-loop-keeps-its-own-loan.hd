@@ -8,9 +8,13 @@ fn name_of(p: &P) -> &string:
 
 pub fn main() -> void $ Console:
     let mut ps = [box(P { name: "a${1}" })]
+    let mut saved: (*mut P)? = .None
     for p in &ps:
-        owner := *p
-        d := name_of(owner)
-        ps[0] = box(P { name: "b${2}" })
-        junk := "cccccc${3}"
-        println("${*d} $junk")
+        saved = .Some(*p)
+    match saved:
+        .Some(owner) =>
+            d := name_of(owner)
+            ps[0] = box(P { name: "b${2}" })
+            junk := "cccccc${3}"
+            println("${*d} $junk")
+        .None => panic("the fixture has one pointer")

@@ -1,6 +1,4 @@
 path	issue	engine	reason
-lang/control-flow/for-loops/a-borrowing-loop-can-replace-a-pointer-after-its-dependent-loan-ends.hd	#3076		#3059 migration: conflicting-access
-lang/control-flow/for-loops/for-element-references-body-reads-list.hd	#3076		#3059 migration: conflicting-access
 lang/expressions/expression-categories/a-compound-element-store-checks-its-index-before-the-right-side.hd	#3076		#3059 migration: use-of-moved-value
 lang/expressions/postfix-expressions/calls/spread-after-tuple-vararg-arguments.hd	#3116	node@optimized+checked	runtime-exit in optimized checked builds only
 lang/expressions/postfix-expressions/indexing/compound-assign-map-run.hd	#3076		#3059 migration: use-of-moved-value
@@ -9,14 +7,11 @@ lang/expressions/unary-and-binary-operators/invalid-shift.hd	#3081		#3059 migrat
 lang/functions/declarations/impl-trait-nested-no-lift-map.hd	#3084		no-diagnostic: impl-trait nested no-lift
 lang/functions/function-types-and-values/a-function-value-spread-keeps-its-arguments-and-row.hd	#3116	node@optimized+checked	runtime-exit in optimized checked builds only
 lang/functions/function-types-and-values/args-binds-tuples-of-every-arity.hd	#3116	node@optimized+checked	runtime-exit in optimized checked builds only
-lang/functions/methods-and-receivers/a-mut-self-change-of-a-list-stays-in-the-methods-copy.hd	#3081		#3059 migration: missing-supertrait-implementation
 lang/functions/parameters/a-wide-argument-moved-on-in-a-closure-is-released-once.hd	#3116	node@checked	runtime-exit in checked builds only
 lang/functions/parameters/call-rest-inference.hd	#3116	node@optimized+checked	runtime-exit in optimized checked builds only
 lang/functions/parameters/tuple-vararg-spread-tail.hd	#3116	node@optimized+checked	runtime-exit in optimized checked builds only
 lang/grammar/generic-parameters-and-bounds/generic-parameter-forms.hd	#3115		cannot-infer-type: a map literal argument of a generic Map parameter
-lang/references/dependent-results/a-counted-copy-in-a-borrowing-loop-keeps-its-own-loan.hd	#3076		#3059 migration: conflicting-access
 lang/references/dependent-results/a-pointer-loan-keeps-its-independent-owner-owned-copy.hd	#3108		conflicting-access: a copied counted pointer keeps the list borrowed
-lang/references/moves/copy-list-literal-of-mut-holder.hd	#3076		#3059 migration: move-out-of-place
 lang/references/reading-through-a-reference/reference-copy-out.hd	#3110		not-writable: a write through a *mut element needs &mut of the list
 lang/traits/dynamic-trait-values/trait-value-binding-identity.hd	#3116	node@checked	runtime-exit in checked builds only
 lang/traits/dynamic-trait-values/trait-value-satisfies-instantiated-bound.hd	#3116	node@checked	runtime-exit in checked builds only
@@ -69,7 +64,6 @@ lang/references/element-references/element-reference-nested-copy-independent.hd	
 lang/references/reading-through-a-reference/a-reference-layout-keeps-copy-and-store-counts-balanced.hd	#3116	node@checked	runtime-exit in checked builds only
 std/regex/searching/regex-matches-groups-replacements-and-splits-agree-with-a-reference-engine.hd	#3116	node@checked	runtime-exit in checked builds only
 lang/references/dependent-results/a-copied-box-keeps-a-dependent-reference-independent-of-its-list.hd	#3108		conflicting-access: a copied counted pointer keeps the list borrowed
-lang/references/moves/a-list-literal-of-a-newtype-over-a-not-copy-type.hd	#3081		#3059 migration: no-diagnostic
 lang/expressions/postfix-expressions/indexing/map-index-a-literal-key-is-no-string.hd	#3121		no-diagnostic: borrowed numeric literal accepted for a string Map key
 lang/functions/declarations/impl-trait-nested-no-lift-list.hd	#3084		no-diagnostic: nested impl-trait List is lifted
 lang/traits/trait-implementations/implementation-ownership/builtin-home-bool.hd	#3101		nonlocal-impl: builtin home diagnostic belongs to core
@@ -100,3 +94,4 @@ lang/types/map-key-types/nominal-map-key.hd	#3092		extra FromMapLiteral diagnost
 lang/types/map-key-types/tuple-map-key.hd	#3092		extra FromMapLiteral diagnostic after an invalid key bound
 lang/types/map-key-types/map-key-types.hd	#3122		valid generic Map argument value literal defaults to usize instead of known i32
 lang/types/collection-values/recursive-value-copies-stay-independent.hd	#3099	@optimized	Collect copies non-Copy Dir in fixture/main/$test0 %94 after inlining
+lang/references/dependent-results/a-counted-copy-in-a-borrowing-loop-keeps-its-own-loan.hd	#3108		false conflicting-access: counted pointer copied out of the ended loop retains the list loan
