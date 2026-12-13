@@ -947,7 +947,7 @@ fn indexed(values: List[i32]) -> usize?:
 >   %126 = Block - : ()
 >   %127 = If %124 [%126 -] : ()
 >   %128 = Release %129 Exit local $0 #2 : ()
->   %129 = Block %121 : usize?
+>   %129 = Block %122 : usize?
     match cursor.next():
 >   %36 = Block - : ()
 >   %37 = Read copy [$1 .source .at] : usize
@@ -1021,21 +1021,21 @@ fn indexed(values: List[i32]) -> usize?:
 >   %105 = Block - : (usize, &i32)?
 >   %106 = Scope %105 [] : (usize, &i32)?
 >   %107 = Drop [$1] : ()
->   %120 = Block - : never
->   %121 = Match %106 [%120 %110 %112] : usize?
->   %122 = Drop [%106] : ()
->   %123 = LoanEnd [$13] : ()
+>   %108 = LoanEnd [$13] : ()
+>   %121 = Block - : never
+>   %122 = Match %106 [%121 %111 %113] : usize?
+>   %123 = Drop [%106] : ()
         .Some(pair) => .Some(pair._0)
->   %108 = Read copy [$2 .0] : usize
->   %109 = NewVariant #1 [%108] : usize?
->   %110 = Block %109 : usize?
->   %113 = Read borrow [%106 as #1 .0] : (usize, &i32)
->   %114 = Store [$2] %113 : ()
->   %116 = Block - : never
->   %119 = SwitchTag %106 [#1 %116 %118] : never
+>   %109 = Read copy [$2 .0] : usize
+>   %110 = NewVariant #1 [%109] : usize?
+>   %111 = Block %110 : usize?
+>   %114 = Read borrow [%106 as #1 .0] : (usize, &i32)
+>   %115 = Store [$2] %114 : ()
+>   %117 = Block - : never
+>   %120 = SwitchTag %106 [#1 %117 %119] : never
         .None => .None
->   %111 = NewVariant #0 [] : usize?
->   %112 = Block %111 : usize?
+>   %112 = NewVariant #0 [] : usize?
+>   %113 = Block %112 : usize?
 >   storage sub 0: $0 slot
 >   summary kept [$0]
 
@@ -1808,7 +1808,7 @@ fn indexed(values: List[i32]) -> usize?:
 >   %126 = Block - : ()
 >   %127 = If %124 [%126 -] : ()
 >   %128 = Release %129 Exit local $0 #2 : ()
->   %129 = Block %121 : usize?
+>   %129 = Block %122 : usize?
     match cursor.next():
 >   %36 = Block - : ()
 >   %37 = Read copy [$1 .source .at] : usize
@@ -1882,21 +1882,21 @@ fn indexed(values: List[i32]) -> usize?:
 >   %105 = Block - : (usize, &i32)?
 >   %106 = Scope %105 [] : (usize, &i32)?
 >   %107 = Drop [$1] : ()
->   %120 = Block - : never
->   %121 = Match %106 [%120 %110 %112] : usize?
->   %122 = Drop [%106] : ()
->   %123 = LoanEnd [$13] : ()
+>   %108 = LoanEnd [$13] : ()
+>   %121 = Block - : never
+>   %122 = Match %106 [%121 %111 %113] : usize?
+>   %123 = Drop [%106] : ()
         .Some(pair) => .Some(pair._0)
->   %108 = Read copy [$2 .0] : usize
->   %109 = NewVariant #1 [%108] : usize?
->   %110 = Block %109 : usize?
->   %113 = Read borrow [%106 as #1 .0] : (usize, &i32)
->   %114 = Store [$2] %113 : ()
->   %116 = Block - : never
->   %119 = SwitchTag %106 [#1 %116 %118] : never
+>   %109 = Read copy [$2 .0] : usize
+>   %110 = NewVariant #1 [%109] : usize?
+>   %111 = Block %110 : usize?
+>   %114 = Read borrow [%106 as #1 .0] : (usize, &i32)
+>   %115 = Store [$2] %114 : ()
+>   %117 = Block - : never
+>   %120 = SwitchTag %106 [#1 %117 %119] : never
         .None => .None
->   %111 = NewVariant #0 [] : usize?
->   %112 = Block %111 : usize?
+>   %112 = NewVariant #0 [] : usize?
+>   %113 = Block %112 : usize?
 >   storage sub 0: $0 slot
 >   summary kept [$0]
 

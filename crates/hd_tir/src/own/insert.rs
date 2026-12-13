@@ -277,11 +277,30 @@ pub(crate) fn run(b: &mut Body, cx: &dyn OwnCx, scratch: &mut OwnScratch) -> Res
     jumps(b, topo, t, edits);
     super::storage::boxes(b, topo, edits);
     for i in 0..n {
-        if b.tags[i] == Tag::Read && b.data[i][1] == ReadMode::Use as u32 {
+        if b.tags[i] != Tag::Read {
+            continue;
+        }
+        if b.data[i][1] == ReadMode::Use as u32 {
             // A read through a pointer moves the value out
             // (`module.rt.ptr.read`).
             let ptr = b.ptr_target(i).is_some();
             b.data[i][1] = if ptr { ReadMode::Move } else { ReadMode::Copy } as u32;
+        } else if b.data[i][1] == ReadMode::Move as u32
+            && b.ptr_target(i).is_none()
+            && (cx.copies(b.ty[i]) == super::Tri::Yes
+                || t.tracked[i]
+                    && !(t.start[i]..t.start[i + 1]).any(|k| {
+                        let (u, op) = t.uses[k as usize];
+                        consumes(b, cx, u as usize, &op, tail_owner(topo, u, &op))
+                    }))
+        {
+            // The checker's `move` (#3095) of a value the passes copy as
+            // bits, a `&mut T` or an instance's scalar, owns nothing to
+            // move. One whose value no use takes, as an argument a callee
+            // borrows (`Pass::Lent`), is lent by the convention, as Swift
+            // passes an owned value to a guaranteed parameter: its place
+            // keeps it, and the read copies until the passes lend it.
+            b.data[i][1] = ReadMode::Copy as u32;
         }
     }
     t.exits.sort_stable_by_key(|(s, l)| (s.raw(), l.raw()));

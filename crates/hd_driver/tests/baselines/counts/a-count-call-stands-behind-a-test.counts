@@ -15,10 +15,10 @@ pub fn other(s: string) -> string:
 
 pub fn dropped(xs: List[string], s: string) -> usize:
     ys := known(xs)
-> app/main/dropped
->   release std.collections.list.List[string] (last use)
     t := other(s)
     ys.len() + t.len()
+> app/main/dropped
+>   release std.collections.list.List[string] (last use)
 
 pub fn copied(xs: List[string]) -> usize:
     ys := (xs.clone(), xs)

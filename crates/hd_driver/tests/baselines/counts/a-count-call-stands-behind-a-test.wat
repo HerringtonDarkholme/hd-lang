@@ -150,16 +150,16 @@
   )
   (func $dropped (param $xs.buffer.ptr i32) (param $xs.buffer.capacity i32) (param $xs.len i32) (param $s.0 i32) (param $s.1 i32) (result i32)
     ;; 16 |     ys := known(xs)
+    local.get $xs.buffer.ptr
+    local.get $xs.buffer.capacity
+    ;; 18 |     ys.len() + t.len()
+    local.get $xs.len
+    call $rt:release_spilled'2
     local.get $xs.len
     ;; 17 |     t := other(s)
     local.get $s.1
     ;; 18 |     ys.len() + t.len()
     i32.add
-    ;; 16 |     ys := known(xs)
-    local.get $xs.buffer.ptr
-    local.get $xs.buffer.capacity
-    local.get $xs.len
-    call $rt:release_spilled'2
   )
   (func $other (param $s.0 i32) (param $s.1 i32) (result i32 i32)
     ;; 13 |     s
