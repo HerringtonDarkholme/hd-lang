@@ -49,8 +49,16 @@ tests:
         copy["extra"] = 80
         first["extra"] = 80
         assert_equal(map_keys(&first), map_keys(&copy), reason="copy-on-write keeps public order")
-        assert_equal(second.get(&("extra")).copied(), .None, reason="the earlier snapshot is unchanged")
-        assert_equal(first.get(&("extra")).copied(), .Some(80), reason="the changed map finds its new key")
+        assert_equal(
+            second.get(&("extra")).copied(),
+            .None,
+            reason="the earlier snapshot is unchanged",
+        )
+        assert_equal(
+            first.get(&("extra")).copied(),
+            .Some(80),
+            reason="the changed map finds its new key",
+        )
 
     it("maps remain usable after removing their last entry"):
         let mut first: Map[string, usize] = {}
@@ -78,7 +86,11 @@ tests:
             map_keys(&second),
             reason="fresh seeds preserve reused map order",
         )
-        assert_equal(first.get(&(key(79))).copied(), .Some(79), reason="the final reinserted key is found")
+        assert_equal(
+            first.get(&(key(79))).copied(),
+            .Some(79),
+            reason="the final reinserted key is found",
+        )
 
     it("retained and drained maps can be reused"):
         let mut first: Map[string, usize] = {}
@@ -101,7 +113,11 @@ tests:
         fill_map(&mut first)
         fill_map(&mut second)
         assert_equal(map_keys(&first), map_keys(&second), reason="drain preserves map order")
-        assert_equal(first.get(&(key(0))).copied(), .Some(0), reason="drained map storage accepts keys again")
+        assert_equal(
+            first.get(&(key(0))).copied(),
+            .Some(0),
+            reason="drained map storage accepts keys again",
+        )
 
     it("independent unique maps keep the same public order"):
         let mut first = Map::[string, usize].new()
@@ -134,7 +150,11 @@ tests:
             unique_keys(&second),
             reason="reuse preserves unique map order",
         )
-        assert_equal(first.get(&(key(79))).copied(), .Some(79), reason="a reinserted unique key is found")
+        assert_equal(
+            first.get(&(key(79))).copied(),
+            .Some(79),
+            reason="a reinserted unique key is found",
+        )
 
     it("cleared and drained unique maps can be reused"):
         let mut first = Map::[string, usize].new()
