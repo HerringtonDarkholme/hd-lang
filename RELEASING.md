@@ -2,7 +2,7 @@
 
 Releases are tagged versions only. There is no nightly channel.
 During 0.x, any minor release may break compatibility. Pin an exact
-`vX.Y.Z` for a stage0 compiler; `latest` is for consumers that accept updates.
+`vX.Y.Z` for a fixed compiler; `latest` is for consumers that accept updates.
 
 ## Cut a version
 
@@ -44,8 +44,8 @@ the tag names the manifest's version and a commit on main. Main's Test state
 at that commit is reported as a notice, not a gate (owner): main
 is often red for reasons the shipped binary doesn't show. The release's own
 four native builds and archive smoke tests are what gate it.
-Packaging uses pinned stage0 hd to prepare the std tree before the new
-binary is exercised, avoiding a bootstrap dependency on that new SDK.
+Packaging runs the repository tools on the release commit's own hd, with
+`HD_STD` pointing at the bootstrap std tree until the new SDK has its own.
 
 ## What the workflow does
 
@@ -125,14 +125,5 @@ After the first version release is published, the separate
 composite action installs a verified prebuilt archive. Consumers choose
 `latest` or an exact release tag, and can request Node from the archive's
 `.node-version`. hd-skill's check-examples workflow is the first consumer.
-Tool-only hd-lang jobs should use the action; compiler-under-test jobs
-continue building the sources they test.
-
-## Moving the stage0 pin
-
-The repository's tools build with the pinned stage0 (`version: vX.Y.Z` for
-`setup-hd` in `.github/workflows/test.yml`, `pages.yml`, `metrics.yml` and `release.yml`), so they use only
-std APIs that release has. When the pin moves to a newer release, move the
-tools to the std APIs that release added, and delete their local stand-ins.
-Check every task against the new SDK, including return types that changed
-from lists to iterators. Prefer lazy iteration; collect only for list results.
+hd-lang's own CI does not use it: its repository tools run on the
+compiler built from the same commit.

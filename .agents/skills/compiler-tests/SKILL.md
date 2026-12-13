@@ -105,9 +105,9 @@ fn place(bodies: &mut List[Body], i: usize, x: f64) -> void:
 | `tokens` | each token's kind and text |
 | `tree` | the largest syntax nodes inside the subject |
 | `tir` | the subject's TIR instructions, locals by name, type and flags (`[param read]`), fields by name |
-| `own` | the subject's TIR after the ownership passes: read modes (`Read copy [$1]`), `Drop` and `IsUnique` statements, and the body's exit set |
+| `own` | the subject's TIR after the ownership passes: read modes (`Read copy [$1]`), `Drop` statements, and the body's exit set |
 | `wat` | the Wasm instructions that came from the subject: calls by name (`rt:retain_known`, `identity[i32]`, `println`), locals by source name or field path (`bodies`, `b.vx`), temporaries `t0`, `t1`... |
-| `counts` | only the retains, releases, frees and uniqueness checks inside the subject, with what they count and why (`last use`, `conservative: copy read`) |
+| `counts` | only the retains, releases and frees inside the subject, with what they count and why (`last use`, `conservative: copy read`) |
 | `layout` | a type's fields, offsets, sizes, counted parts and cycle-capable bit |
 | `diagnostics` | every diagnostic of the case's check, `severity: file:line:column: code: message`, each followed by its fix-its: `fix (exact)` or `fix (suggestion)` and the title, then each edit as `edit file:line:column lo..hi: "text"` |
 | `spans` | each diagnostic's code, primary span (`file:line:column lo..hi`) and the source text that span covers |
