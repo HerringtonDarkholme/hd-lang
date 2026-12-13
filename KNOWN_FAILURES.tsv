@@ -13,10 +13,6 @@ lang/traits/runtime-type-identity/runtime-type-names-the-recorded-type.hd	#3111	
 lang/traits/runtime-type-identity/typeid-counted-reference-name.hd	#3111		runtime-exit: TypeId names List with its module
 lang/traits/runtime-type-identity/typeid-of-equality.hd	#3111		runtime-exit: TypeId names List with its module
 lang/traits/runtime-type-identity/typeid-qualified-trait-name.hd	#3111		runtime-exit: TypeId names List with its module
-lang/traits/trait-implementations/implementation-targets/tuple-template-bounds-a-rest-list-of-floats-is-no-map-key.hd	#3092		#3059 migration: unsatisfied-trait-bound
-lang/traits/trait-implementations/implementation-targets/tuple-template-bounds-an-unbounded-generic-member-is-no-map-key.hd	#3092		#3059 migration: unsatisfied-trait-bound
-lang/types/map-key-types/float-map-key.hd	#3092		#3059 migration: unsatisfied-trait-bound
-lang/types/map-key-types/invalid-map-key.hd	#3092		#3059 migration: unsatisfied-trait-bound
 lang/types/map-key-types/map-empty-literal-float-key.hd	#3092		#3059 migration: cannot-infer-type
 std/contract/require/a-condition-reading-a-mut-parameter-lets-the-body-write-through-it.hd	#3116	node@checked	runtime-exit in checked builds only
 std/error/root-cause-and-find/error-root-cause.hd	#3116	node@optimized+checked	runtime-exit in optimized checked builds only
@@ -51,10 +47,4 @@ lang/traits/trait-implementations/implementation-ownership/builtin-home-u32.hd	#
 lang/traits/trait-implementations/implementation-ownership/builtin-home-u64.hd	#3101		nonlocal-impl: builtin home diagnostic belongs to core
 lang/traits/trait-implementations/implementation-ownership/builtin-home-u8.hd	#3101		nonlocal-impl: builtin home diagnostic belongs to core
 lang/traits/trait-implementations/implementation-ownership/builtin-home-usize.hd	#3101		nonlocal-impl: builtin home diagnostic belongs to core
-lang/types/map-key-types/user-map-key-bound.hd	#3092		extra map key bound diagnostic after rejection
-lang/traits/trait-implementations/implementation-targets/tuple-template-bounds-a-function-member-is-no-map-key.hd	#3092		extra FromMapLiteral diagnostic after an invalid key bound
-lang/traits/trait-implementations/implementation-targets/tuple-template-bounds-a-nested-tuple-with-a-float-member-is-no-map-key.hd	#3092		extra FromMapLiteral diagnostic after an invalid key bound
-lang/traits/trait-implementations/implementation-targets/tuple-template-bounds-an-unhashable-data-member-is-no-map-key.hd	#3092		extra FromMapLiteral diagnostic after an invalid key bound
-lang/types/map-key-types/nominal-map-key.hd	#3092		extra FromMapLiteral diagnostic after an invalid key bound
-lang/types/map-key-types/tuple-map-key.hd	#3092		extra FromMapLiteral diagnostic after an invalid key bound
 lang/types/map-key-types/map-key-types.hd	#3122		valid generic Map argument value literal defaults to usize instead of known i32

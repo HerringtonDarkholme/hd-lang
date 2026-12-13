@@ -1,0 +1,6 @@
+# @dump: diagnostics
+# The tuple key's failed Hash prerequisite reports once. The literal
+# builder and the bound-gated len call retain that primary error (#3101).
+pub fn main() -> void $ Console:
+    let points: Map[(i32, f64), string] = {}
+    println(points.len())

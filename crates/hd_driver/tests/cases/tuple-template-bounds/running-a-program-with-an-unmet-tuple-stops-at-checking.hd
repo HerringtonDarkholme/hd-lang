@@ -1,5 +1,7 @@
 # @dump: stdout
-# expected: the diagnostic names the user's line, once; since the List switch it points into std or repeats (#3101).
+# @build: dev | release | release checked
+# An unmet tuple key stops at its first user-bound error, without
+# literal-builder or bound-gated method cascades (#3101).
 pub fn main() -> void $ Console:
     let points: Map[(i32, f64), string] = {}
     println(points.len())
