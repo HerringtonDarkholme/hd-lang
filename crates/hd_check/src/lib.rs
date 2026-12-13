@@ -63,6 +63,7 @@ mod regions;
 pub mod remote;
 mod render;
 mod repair;
+mod reported_bounds;
 mod result_cycles;
 pub mod results;
 mod rows;

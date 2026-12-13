@@ -3880,7 +3880,7 @@ impl Ck<'_, '_> {
             }
         }
         let ty = pool.intern_ty(&TyData::Adt(AdtId::Declared(def), pool.list(&targs)));
-        self.check_construct_bounds(def, &targs, n)?;
+        self.check_construct_bounds(ty, n)?;
         if let Some((sr, _)) = source {
             let rec = self.copy_record(&vals);
             let at = spread.unwrap_or(n);

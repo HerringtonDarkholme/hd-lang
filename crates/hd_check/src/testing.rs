@@ -532,7 +532,7 @@ pub fn proof_answer(answer: Answer) -> StageResult<Proof> {
     use crate::body::ProofAnswer;
     Ok(match ProofAnswer::try_from(answer)? {
         ProofAnswer::Holds { evidence, learned } => Proof::Holds { evidence, learned },
-        ProofAnswer::Fails | ProofAnswer::TooLarge => Proof::Fails,
+        ProofAnswer::Fails(_) | ProofAnswer::TooLarge => Proof::Fails,
         ProofAnswer::Stalled => Proof::Stalled,
         ProofAnswer::Overflow => Proof::Overflow,
     })
@@ -616,4 +616,33 @@ pub fn exclusive_terminal_bases(b: &hd_tir::ir::Body) -> Vec<bool> {
 #[must_use]
 pub fn runtime_sites(b: &hd_tir::ir::Body, pool: hd_types::Types<'_>) -> Vec<bool> {
     crate::dep_results::runtime_sites(b, pool)
+}
+
+// Diagnostic prerequisite membership/cost tests use the normal testing facade.
+pub use crate::reported_bounds::{Reported, closed_report_root};
+
+/// Storage widths for the prerequisite-error cost audit (bytes).
+#[must_use]
+pub fn reported_bound_storage_sizes() -> [usize; 7] {
+    #[allow(dead_code)]
+    struct Before {
+        region_source: Option<crate::body::RegionSource>,
+        tref: hd_types::solver::TraitRef,
+        at: hd_base::NodeIdx,
+        kind: crate::body::Waiting,
+    }
+    #[allow(dead_code)]
+    struct BeforeTarget {
+        ty: Ty,
+        targs: Option<Vec<Ty>>,
+    }
+    [
+        std::mem::size_of::<Before>(),
+        std::mem::size_of::<crate::body::PendingGoal>(),
+        std::mem::size_of::<crate::body::FailedBoundKey>(),
+        std::mem::size_of::<usize>(),
+        std::mem::size_of::<Reported<crate::body::FailedBoundKey>>(),
+        std::mem::size_of::<BeforeTarget>(),
+        std::mem::size_of::<crate::literal_builder::Target>(),
+    ]
 }

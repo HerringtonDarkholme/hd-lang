@@ -30,6 +30,8 @@ use crate::refs::{Place, Root};
 pub(crate) struct Target {
     pub(crate) ty: Ty,
     pub(crate) targs: Option<Vec<Ty>>,
+    /// The requested target remains the diagnostic subject if selection falls back.
+    pub(crate) report_root: Option<Ty>,
 }
 
 /// A literal's checked item, in element order: a written item's
@@ -87,11 +89,16 @@ impl Ck<'_, '_> {
             && !matches!(pool.get(w), TyData::Infer(_))
             && self.builds(trait_, w)?
         {
-            return Ok(Some(Target { ty: w, targs: None }));
+            return Ok(Some(Target {
+                ty: w,
+                targs: None,
+                report_root: Some(w),
+            }));
         }
         Ok(self.literal_default(trait_).map(|(_, ty, targs)| Target {
             ty,
             targs: Some(targs),
+            report_root: want,
         }))
     }
 
@@ -148,7 +155,11 @@ impl Ck<'_, '_> {
     pub(crate) fn start_builder(
         &mut self,
         trait_: hd_base::DefId,
-        Target { ty: c, targs }: Target,
+        Target {
+            ty: c,
+            targs,
+            report_root,
+        }: Target,
         capacity: Ref,
         n: NodeRef<'_>,
     ) -> StageResult<Builder> {
@@ -161,7 +172,7 @@ impl Ck<'_, '_> {
                 .collect()
         });
         let tl = pool.list(&targs);
-        let ev = self.require_ref_noting(
+        let ev = self.require_root_bound_noting(
             TraitRef {
                 trait_,
                 self_ty: c,
@@ -169,6 +180,8 @@ impl Ck<'_, '_> {
             },
             n,
             Code::UnsatisfiedTraitBound,
+            report_root.unwrap_or(c),
+            false,
         )?;
         let choice = self.choice_of(ev.as_ref());
         let empty = Callee::TraitMethod {
@@ -280,6 +293,7 @@ impl Ck<'_, '_> {
         let target = Target {
             ty: list_ty,
             targs: None,
+            report_root: None,
         };
         let bd = self.start_builder(trait_, target, capacity, n)?;
         for &(x, spread) in parts {

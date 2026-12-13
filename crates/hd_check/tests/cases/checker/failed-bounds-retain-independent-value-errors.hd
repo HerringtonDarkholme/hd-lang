@@ -1,0 +1,27 @@
+# @dump: diagnostics
+# expected: a failed type's bound does not erase genuine missing methods,
+# different bounds, initializer errors or a missing literal impl (#3092).
+struct Absent:
+    value: i32
+
+fn ordered[T < Ord](value: T) -> void:
+    pass
+
+pub fn independent_method() -> void:
+    let data: Map[f64, i32] = {}
+    _ := data.missing()
+
+pub fn independent_bound() -> void:
+    let data: Map[f64, i32] = {}
+    ordered(1.5)
+
+pub fn independent_initializer() -> void:
+    let data: Map[f64, i32] = { 1.5: missing_value }
+
+pub fn absent_literal_impl() -> void:
+    let value: Absent = { "key": 1 }
+
+pub fn valid_delayed_inference() -> void:
+    let mut data = {}
+    data["key"] = 1
+    _ := data.get(&"key")

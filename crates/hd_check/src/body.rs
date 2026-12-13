@@ -26,8 +26,8 @@ use hd_tir::ir::{
     local_flags,
 };
 use hd_types::solver::{
-    Answer, BodyMemo, BuiltinImpl, Evidence, FailReason, GlobalMemo, Goal, ImplTable, ImplView,
-    Impls, ParamEnv, SolveCx, Solver, TraitRef,
+    Answer, BodyMemo, BuiltinImpl, CanonGoal, EnvKey, Evidence, FailInfo, FailReason, GlobalMemo,
+    Goal, ImplTable, ImplUniverseId, ImplView, Impls, ParamEnv, SolveCx, Solver, TraitRef,
 };
 use hd_types::{InferTable, ParamRef, Prim, RowId, Ty, TyData, TyList, VarKind, holds};
 
@@ -162,7 +162,7 @@ pub(crate) enum ProofAnswer {
         evidence: Evidence,
         learned: Vec<(InferVar, Ty)>,
     },
-    Fails,
+    Fails(Box<FailInfo>),
     /// A marker's part grows past `TYPE_DEPTH` (`FailReason::TypeTooLarge`).
     TooLarge,
     Stalled,
@@ -178,7 +178,7 @@ impl TryFrom<Answer> for ProofAnswer {
                 evidence, learned, ..
             } => Ok(Self::Holds { evidence, learned }),
             Answer::Fails(info) if info.reason == FailReason::TypeTooLarge => Ok(Self::TooLarge),
-            Answer::Fails(_) => Ok(Self::Fails),
+            Answer::Fails(info) => Ok(Self::Fails(info)),
             Answer::Stalled { .. } => Ok(Self::Stalled),
             Answer::Overflow => Ok(Self::Overflow),
             Answer::OutOfFuel => out_of_fuel(),
@@ -438,6 +438,7 @@ pub(crate) struct Ck<'a, 'c> {
     pub diags: &'c mut DiagBuf,
     pub fuel: Fuel,
     pub memo: BodyMemo,
+    pub(crate) reported_bounds: crate::reported_bounds::Reported<FailedBoundKey>,
     /// Advice shares canonical query results across diagnostics, while its
     /// proof charges and inference trials stay separate from the body.
     pub advice_memo: BodyMemo,
@@ -933,10 +934,27 @@ pub(crate) type RegionUse = (
     hd_types::solver::RegionObligations,
 );
 
+/// The caller's failed type and whether this is its direct primary report.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct BoundReport {
+    pub root: Ty,
+    pub primary: bool,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub(crate) struct FailedBoundKey {
+    leaf: CanonGoal,
+    root: Ty,
+    env: EnvKey,
+    universe: ImplUniverseId,
+    stretch: usize,
+}
+
 /// A goal that waited for inference, with the node it arose at.
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct PendingGoal {
     pub region_source: Option<RegionSource>,
+    pub report: Option<BoundReport>,
     pub tref: TraitRef,
     pub at: NodeRefIdx,
     pub kind: Waiting,
@@ -1000,6 +1018,7 @@ pub(crate) fn new_ck<'a, 'c>(
         diags,
         fuel: Fuel::new(cx.fuel),
         memo: BodyMemo::default(),
+        reported_bounds: crate::reported_bounds::Reported::default(),
         advice_memo: BodyMemo::default(),
         inline: crate::value::InlineDecls::default(),
         rets: crate::frames::Frames::new(ret),
@@ -3815,7 +3834,7 @@ impl Ck<'_, '_> {
         at: NodeRef<'_>,
         code: Code,
     ) -> StageResult<Option<Evidence>> {
-        self.require_ref_source(tref, at, code, None)
+        self.require_ref_source(tref, at, code, None, None)
     }
 
     pub(crate) fn require_param_bound(
@@ -3831,6 +3850,7 @@ impl Ck<'_, '_> {
             at,
             Code::UnsatisfiedTraitBound,
             Some(RegionSource::Bound(param, bound)),
+            None,
         )?;
         if ev.is_some() || self.pending.len() > pending {
             self.note_impl_use(tref.trait_, ev.as_ref());
@@ -3846,7 +3866,55 @@ impl Ck<'_, '_> {
         value: Ref,
     ) -> StageResult<Option<Evidence>> {
         let source = RegionSource::Value(value, self.b.ty_of(value));
-        self.require_ref_source(tref, at, code, Some(source))
+        self.require_ref_source(tref, at, code, Some(source), None)
+    }
+
+    /// A caller-known failed type, retaining its formed type while tracking
+    /// the prerequisite error. Direct written/constructor reports are never
+    /// suppressed merely because another site reported the same predicate.
+    pub(crate) fn require_root_bound(
+        &mut self,
+        tref: TraitRef,
+        at: NodeRef<'_>,
+        code: Code,
+        root: Ty,
+        primary: bool,
+    ) -> StageResult<Option<Evidence>> {
+        self.require_ref_source(tref, at, code, None, Some(BoundReport { root, primary }))
+    }
+
+    /// The root-aware equivalent of `require_ref_noting`; constructor-bound
+    /// checks use the non-noting form, preserving their initialization facts.
+    pub(crate) fn require_root_bound_noting(
+        &mut self,
+        tref: TraitRef,
+        at: NodeRef<'_>,
+        code: Code,
+        root: Ty,
+        primary: bool,
+    ) -> StageResult<Option<Evidence>> {
+        let waiting = self.pending.len();
+        let ev = self.require_root_bound(tref, at, code, root, primary)?;
+        if ev.is_some() || self.pending.len() > waiting {
+            self.note_impl_use(tref.trait_, ev.as_ref());
+        }
+        Ok(ev)
+    }
+
+    pub(crate) fn failed_bound_key(&mut self, root: Ty, info: &FailInfo) -> Option<FailedBoundKey> {
+        // Canonical placeholders may refer to different inference subjects.
+        // Never merge those or unresolved receiver types.
+        if info.leaf.n_vars != 0 {
+            return None;
+        }
+        let root = crate::reported_bounds::closed_report_root(&self.infer, self.pool(), root)?;
+        Some(FailedBoundKey {
+            leaf: info.leaf,
+            root,
+            env: self.env.renew_key(self.cx.global),
+            universe: self.cx.impls.universe,
+            stretch: self.impl_stretch,
+        })
     }
 
     fn require_ref_source(
@@ -3855,6 +3923,7 @@ impl Ck<'_, '_> {
         at: NodeRef<'_>,
         code: Code,
         source: Option<RegionSource>,
+        report: Option<BoundReport>,
     ) -> StageResult<Option<Evidence>> {
         let origin = tref;
         let pool = self.pool();
@@ -3931,7 +4000,7 @@ impl Ck<'_, '_> {
                 }
                 Ok(Some(evidence))
             }
-            ProofAnswer::Fails => {
+            ProofAnswer::Fails(info) => {
                 // A trait argument in error, as a projection whose proof is
                 // past its depth leaves, was reported where it failed.
                 if self.has_poisoned_impl(tref.self_ty)
@@ -3939,6 +4008,13 @@ impl Ck<'_, '_> {
                         .list_items(tref.args)
                         .iter()
                         .any(|&a| pool.has_poison(a))
+                {
+                    return Ok(Some(Evidence::Poison));
+                }
+                let reported = report.and_then(|r| self.failed_bound_key(r.root, &info));
+                if report.is_some_and(|r| !r.primary)
+                    && !info.chain.is_empty()
+                    && reported.is_some_and(|key| self.reported_bounds.contains(&key))
                 {
                     return Ok(Some(Evidence::Poison));
                 }
@@ -3956,6 +4032,9 @@ impl Ck<'_, '_> {
                 let msg = self.bound_message(tref, origin, at);
                 let code = self.bound_code(tref.trait_, code);
                 self.err(code, at, &msg);
+                if let Some(key) = reported {
+                    self.reported_bounds.insert(key);
+                }
                 if code == Code::UnsatisfiedTraitBound && tref.trait_ == self.cx.names.known.display
                 {
                     self.collection_interpolation_fix(tref.self_ty, at);
@@ -3965,6 +4044,7 @@ impl Ck<'_, '_> {
             ProofAnswer::Stalled => {
                 self.pending.push(PendingGoal {
                     region_source: source,
+                    report,
                     tref,
                     at: at.index(),
                     kind: Waiting::Bound { code },
@@ -4764,11 +4844,18 @@ impl Ck<'_, '_> {
                 }
                 Ok(true)
             }
-            ProofAnswer::Fails => {
+            ProofAnswer::Fails(info) => {
                 if self.has_poisoned_impl(tref.self_ty) {
                     return Ok(true);
                 }
                 if report && !matches!(g.kind, Waiting::Project { .. }) {
+                    let key = g.report.and_then(|r| self.failed_bound_key(r.root, &info));
+                    if g.report.is_some_and(|r| !r.primary)
+                        && !info.chain.is_empty()
+                        && key.is_some_and(|key| self.reported_bounds.contains(&key))
+                    {
+                        return Ok(true);
+                    }
                     let msg = self.bound_message(tref, g.tref, node);
                     let code = match g.kind {
                         Waiting::Bound { code } => code,
@@ -4776,6 +4863,9 @@ impl Ck<'_, '_> {
                     };
                     let code = self.bound_code(tref.trait_, code);
                     self.err(code, node, &msg);
+                    if let Some(key) = key {
+                        self.reported_bounds.insert(key);
+                    }
                 }
                 Ok(true)
             }

@@ -68,6 +68,7 @@ pub(crate) struct Checkpoint {
     infer: TrialMark,
     diags: DiagMark,
     pending: usize,
+    reported_bounds: usize,
     region_uses: usize,
     marker_uses: usize,
     tool_facts: crate::comparison::FactsMark,
@@ -288,6 +289,7 @@ impl Ck<'_, '_> {
             infer: self.infer.trial_mark(),
             diags: self.diags.mark(),
             pending: self.pending.len(),
+            reported_bounds: self.reported_bounds.mark(),
             region_uses: self.region_uses.len(),
             marker_uses: self.marker_uses.len(),
             tool_facts: self.tool_facts.mark(),
@@ -381,6 +383,7 @@ impl Ck<'_, '_> {
         self.infer.rollback_trial(c.infer);
         self.diags.truncate(c.diags);
         self.pending.truncate(c.pending);
+        self.reported_bounds.rollback(c.reported_bounds);
         self.region_uses.truncate(c.region_uses);
         self.marker_uses.truncate(c.marker_uses);
         self.lit_nodes.truncate(c.lit_nodes);

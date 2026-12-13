@@ -432,7 +432,7 @@ impl Ck<'_, '_> {
             }
             let at = arg_nodes.get(i).copied().unwrap_or(whole);
             let before = self.diags.len();
-            self.require_ref(tref, at)?;
+            self.require_root_bound_noting(tref, at, Code::UnsatisfiedTraitBound, t, true)?;
             if self.diags.len() == before {
                 self.check_bindings(arg, bound, at)?;
             }
@@ -459,13 +459,12 @@ impl Ck<'_, '_> {
     /// `trait.bound.no-implied.positions`), a `Copy` bound among them
     /// (`ref.copy.generic.explicit`): one error per argument, at the
     /// construction. An argument still open waits for inference.
-    pub(crate) fn check_construct_bounds(
-        &mut self,
-        def: DefId,
-        args: &[Ty],
-        at: NodeRef<'_>,
-    ) -> StageResult<()> {
+    pub(crate) fn check_construct_bounds(&mut self, root: Ty, at: NodeRef<'_>) -> StageResult<()> {
         let pool = self.pool();
+        let Some((def, args)) = pool.adt(self.infer.shallow(pool, root)) else {
+            return Ok(());
+        };
+        let args = pool.list_items(args);
         let Some(item) = self.cx.lookup.item(def) else {
             return Ok(());
         };
@@ -477,7 +476,7 @@ impl Ck<'_, '_> {
                 continue;
             }
             let before = self.diags.len();
-            self.require_ref_as(tref, at, Code::UnsatisfiedTraitBound)?;
+            self.require_root_bound(tref, at, Code::UnsatisfiedTraitBound, root, true)?;
             if self.diags.len() == before {
                 self.check_bindings(arg, bound, at)?;
             }
