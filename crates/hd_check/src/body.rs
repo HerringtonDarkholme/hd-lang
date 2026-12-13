@@ -4021,7 +4021,10 @@ impl Ck<'_, '_> {
         }
         let before = self.cx.global.stats();
         for goal in std::mem::take(&mut self.pending) {
-            assert!(self.settle_goal(goal, Defaults::None, false).unwrap());
+            assert!(matches!(
+                self.settle_goal(goal, Defaults::None, false),
+                Ok(true)
+            ));
         }
         let after = self.cx.global.stats();
         (
