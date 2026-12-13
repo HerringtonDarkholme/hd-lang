@@ -5167,12 +5167,20 @@ impl Run<'_> {
     /// with the item signatures as the query). A module this run did not
     /// check has no items in `Collect`'s tables, so no pass reads it: its
     /// path alone stands for it.
+    ///
+    /// std's modules are the toolchain's, which its key holds, except in a
+    /// build whose root package is std: its std leaf (`Packages::std_leaf`,
+    /// a stage case's module) stays out of the toolchain key, so there
+    /// std's modules count as the program's. Two such builds that declare
+    /// a type and its impls at one path then key their instances apart
+    /// (#3118).
     fn program_api_hash(&self) -> Hash128 {
         *self.program_api.get_or_init(|| {
             let std = self.table.packages.len() - 1;
-            let mut k = StableHasher::new("owned-program-api-v2");
+            let skip = |package: u16| usize::from(package) == std && self.package != "std";
+            let mut k = StableHasher::new("owned-program-api-v3");
             for (m, module) in self.table.modules.iter().enumerate() {
-                if usize::from(module.package) == std {
+                if skip(module.package) {
                     continue;
                 }
                 k.str(&module.path);
@@ -5181,7 +5189,7 @@ impl Run<'_> {
                 }
             }
             for (f, unit) in self.table.units.iter().enumerate() {
-                if usize::from(unit.package) == std {
+                if skip(unit.package) {
                     continue;
                 }
                 k.str(&unit.path);
