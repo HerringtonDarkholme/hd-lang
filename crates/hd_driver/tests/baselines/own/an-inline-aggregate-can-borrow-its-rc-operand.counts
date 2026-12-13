@@ -151,7 +151,7 @@ fn newtype_len(text: string) -> usize:
 fn rest_head(items: List[i32]) -> i32:
     value := (+2, items...)
 > app/main/rest_head
->   release (i32, std.collections.list.List[i32]...) (last use)
+>   release (i32, List[i32]...) (last use)
     value._0
 
 fn wide_len(text: string) -> usize:
@@ -365,7 +365,7 @@ fn newtype_len(text: string) -> usize:
 fn rest_head(items: List[i32]) -> i32:
     value := (+2, items...)
 > app/main/rest_head
->   release (i32, std.collections.list.List[i32]...) (last use)
+>   release (i32, List[i32]...) (last use)
     value._0
 
 fn wide_len(text: string) -> usize:
@@ -562,7 +562,7 @@ fn newtype_len(text: string) -> usize:
 fn rest_head(items: List[i32]) -> i32:
     value := (+2, items...)
 > app/main/rest_head
->   release (i32, std.collections.list.List[i32]...) (last use)
+>   release (i32, List[i32]...) (last use)
     value._0
 
 fn wide_len(text: string) -> usize:
@@ -617,4 +617,4 @@ pub fn main() -> void $ Console:
 >   release app.main.Names [first.0, second.0] (last use)
 >   release string (last use)
     println(rest_head([+1, +2]))
->   release (i32, std.collections.list.List[i32]...) (last use)
+>   release (i32, List[i32]...) (last use)

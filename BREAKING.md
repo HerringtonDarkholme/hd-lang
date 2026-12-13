@@ -29,6 +29,12 @@ anything says so with a `Breaking: none (<reason>)` trailer.
 
 ## Unreleased
 
+- `TypeId` and `runtime_type` print prelude types through their resolved
+  public bindings, including re-exports. `List[string]` and
+  `Map[string, i32]` now print without internal collection-module prefixes
+  (#3111). Compiler textual views use these same shorter names. Update
+  expected log/output strings that used those prefixes.
+
 - A `self` or `mut self` method can no longer be called through a trait
   value: `&dyn T`, `*mut dyn T` or `$.use(T)` (`trait.dyn.ref.by-value-self`,
   #3127). Such a call reports `move-out-of-place`. Before, it copied the

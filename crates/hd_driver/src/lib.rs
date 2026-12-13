@@ -15094,6 +15094,40 @@ impl ProgramTables {
     }
 }
 
+/// The fixed prelude's public binding for this declaration, including
+/// re-exports. Resolved declaration identity, not its lexical home, decides.
+/// Cost: at most the fixed PRELUDE entry count in indexed export probes;
+/// no scan of declarations, export-chain walk or persistent name cache.
+fn prelude_export_name(
+    def: DefId,
+    mut exported: impl FnMut(&str, &str) -> Option<DefId>,
+) -> Option<&'static str> {
+    if def == DefId::NONE {
+        return None;
+    }
+    for &(module, names) in hd_resolve::PRELUDE {
+        for &name in names {
+            if exported(module, name) == Some(def) {
+                return Some(name);
+            }
+        }
+    }
+    None
+}
+
+impl Env<'_> {
+    fn prelude_name(&self, def: DefId) -> Option<&'static str> {
+        let names = self.run.names();
+        prelude_export_name(def, |module, name| {
+            let unit = self.run.table.unit_of_module(module)?;
+            let iface = self.run.iface_of(unit)?;
+            iface
+                .export(module, names.syms.intern(name))
+                .map(|export| export.def)
+        })
+    }
+}
+
 impl LayoutEnv for Env<'_> {
     fn std_kind(&self, def: DefId) -> StdKind {
         if def.get().is_none() {
@@ -16011,14 +16045,11 @@ impl ProgramEnv for Env<'_> {
         self.run.names().paths.segment(p).to_owned()
     }
     fn type_name(&self, def: DefId) -> String {
-        let names = self.run.names();
-        let (module, name) = (self.run.item_module_text(def), names.display_name(def));
-        if hd_resolve::PRELUDE
-            .iter()
-            .any(|(m, ns)| *m == module.as_ref() && ns.contains(&name))
-        {
+        if let Some(name) = self.prelude_name(def) {
             return name.to_owned();
         }
+        let names = self.run.names();
+        let (module, name) = (self.run.item_module_text(def), names.display_name(def));
         // A package name's `-` is written `_` (trait.typeid.name.package).
         // The name is also the identity a `TypeId` compares, so a package
         // that shares its name with an earlier one keeps its own module
@@ -16029,14 +16060,11 @@ impl ProgramEnv for Env<'_> {
         self.run.names().display_name(def).to_owned()
     }
     fn printed_name(&self, def: DefId) -> String {
-        let names = self.run.names();
-        let (module, name) = (self.run.item_module_text(def), names.display_name(def));
-        if hd_resolve::PRELUDE
-            .iter()
-            .any(|(m, ns)| *m == module.as_ref() && ns.contains(&name))
-        {
+        if let Some(name) = self.prelude_name(def) {
             return name.to_owned();
         }
+        let names = self.run.names();
+        let (module, name) = (self.run.item_module_text(def), names.display_name(def));
         format!("{}.{name}", self.run.printed_module(&module))
     }
     fn describe(&self, def: DefId) -> String {

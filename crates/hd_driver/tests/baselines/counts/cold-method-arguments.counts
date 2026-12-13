@@ -17,11 +17,11 @@ impl Measure for Reader:
 > app/main/impl Measure for Reader.measure
 >   release counted reference (last use)
 >   release counted reference (last use)
->   release std.collections.list.List[string] (last use)
->   release std.collections.list.List[string] (last use)
+>   release List[string] (last use)
+>   release List[string] (last use)
 >   release counted reference (by design)
 > app/main/impl Measure for Reader.measure
->   release std.collections.list.List[string] (cancelled)
+>   release List[string] (cancelled)
 >   release counted reference (last use)
 >   release counted reference (last use)
 >   release counted reference (last use)
@@ -59,7 +59,7 @@ pub fn dynamic!(reader: *dyn Measure, values: List[string]) -> usize $ Clock:
 >   release *app.main.Measure (by design)
 > app/main/dynamic
 >   release *app.main.Measure (by design)
->   release std.collections.list.List[string] (cancelled)
+>   release List[string] (cancelled)
 >   release counted reference (last use)
 >   release counted reference (last use)
 > app/main/dynamic

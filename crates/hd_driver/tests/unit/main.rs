@@ -13,6 +13,7 @@ mod own_metadata;
 mod own_place_types;
 mod package_result;
 mod positions;
+mod prelude_names;
 #[cfg(not(target_arch = "wasm32"))]
 mod program_ir_tests;
 mod skims;

@@ -2,7 +2,7 @@
 (module
   (import "fixture" "impl[K < Eq & Hash, V] IndexSet[K, V] for Map[K, V].index_set[string, string]" (func $"impl[K < Eq & Hash, V] IndexSet[K, V] for Map[K, V].index_set[string, string]" (param i32 i32 i32 i32 i32)))
   (import "fixture" "impl[T] List[T].with_capacity[string]" (func $"impl[T] List[T].with_capacity[string]" (param i32) (result i32 i32 i32)))
-  (import "fixture" "impl[K < Eq & Hash, V] Map[K, V] #2.get_or_insert[string, std.collections.list.List[string]]" (func $"impl[K < Eq & Hash, V] Map[K, V] #2.get_or_insert[string, std.collections.list.List[string]]" (param i32 i32 i32 i32 i32 i32) (result i32)))
+  (import "fixture" "impl[K < Eq & Hash, V] Map[K, V] #2.get_or_insert[string, List[string]]" (func $"impl[K < Eq & Hash, V] Map[K, V] #2.get_or_insert[string, List[string]]" (param i32 i32 i32 i32 i32 i32) (result i32)))
   (import "fixture" "impl[T] List[T].reserve_for[string]" (func $"impl[T] List[T].reserve_for[string]" (param i32 i32)))
   (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "impl[K < Eq & Hash, V] Map[K, V] #3.get[string, string]" (func $"impl[K < Eq & Hash, V] Map[K, V] #3.get[string, string]" (param i32 i32) (result i32)))
@@ -34,7 +34,7 @@
     local.get $t2
     local.get $t1
     local.get $t0
-    call $"impl[K < Eq & Hash, V] Map[K, V] #2.get_or_insert[string, std.collections.list.List[string]]"
+    call $"impl[K < Eq & Hash, V] Map[K, V] #2.get_or_insert[string, List[string]]"
     local.tee $m
     i32.load $heap offset=8
     local.set $k.0

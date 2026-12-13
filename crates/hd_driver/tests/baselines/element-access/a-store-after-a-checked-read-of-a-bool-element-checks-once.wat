@@ -5,7 +5,7 @@
   (import "fixture" "impl[T < Clone] List[T] #2.resize[bool]" (func $"impl[T < Clone] List[T] #2.resize[bool]" (param i32 i32 i32)))
   (import "fixture" "impl[T] Iterator[T] for ListIntoIter[T].next[usize]" (func $"impl[T] Iterator[T] for ListIntoIter[T].next[usize]" (param i32) (result i32 i32)))
   (import "fixture" "release_value[std.collections.list.ListIntoIter[usize]]" (func $"release_value[std.collections.list.ListIntoIter[usize]]" (param i32)))
-  (import "fixture" "release_value[std.collections.list.List[bool]]" (func $"release_value[std.collections.list.List[bool]]" (param i32)))
+  (import "fixture" "release_value[List[bool]]" (func $"release_value[List[bool]]" (param i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
@@ -165,7 +165,7 @@
     local.get $t0
     i32.const 8
     i32.add
-    call $"release_value[std.collections.list.List[bool]]"
+    call $"release_value[List[bool]]"
     ;; 16 |     count
     local.get $count
     ;; 8 |     let mut seen: List[bool] = []

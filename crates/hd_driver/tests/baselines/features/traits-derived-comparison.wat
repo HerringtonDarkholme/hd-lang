@@ -6,9 +6,9 @@
   (import "fixture" "impl[K < Eq & Hash, V] Map[K, V] #3.get[Key, string]" (func $"impl[K < Eq & Hash, V] Map[K, V] #3.get[Key, string]" (param i32 i32) (result i32)))
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "impl string.len" (func $"impl string.len" (param i32) (result i32)))
-  (import "fixture" "release_value[std.collections.map.Map[Key, string]]" (func $"release_value[std.collections.map.Map[Key, string]]" (param i32)))
+  (import "fixture" "release_value[Map[Key, string]]" (func $"release_value[Map[Key, string]]" (param i32)))
   (import "fixture" "impl[K < Eq & Hash, V] Map[K, V] #3.get[(string, i32), i32]" (func $"impl[K < Eq & Hash, V] Map[K, V] #3.get[(string, i32), i32]" (param i32 i32) (result i32)))
-  (import "fixture" "release_value[std.collections.map.Map[(string, i32), i32]]" (func $"release_value[std.collections.map.Map[(string, i32), i32]]" (param i32)))
+  (import "fixture" "release_value[Map[(string, i32), i32]]" (func $"release_value[Map[(string, i32), i32]]" (param i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
@@ -227,7 +227,7 @@
     local.get $t0
     i32.const 8
     i32.add
-    call $"release_value[std.collections.map.Map[Key, string]]"
+    call $"release_value[Map[Key, string]]"
     local.get $t9
     local.get $t0
     i32.const 96
@@ -342,7 +342,7 @@
     local.get $t0
     i32.const 8
     i32.add
-    call $"release_value[std.collections.map.Map[(string, i32), i32]]"
+    call $"release_value[Map[(string, i32), i32]]"
     block
       block
         block

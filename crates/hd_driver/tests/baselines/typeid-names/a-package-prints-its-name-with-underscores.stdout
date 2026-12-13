@@ -3,6 +3,6 @@ exit: 0
 -- stdout
 acme_shop.main.User
 acme_shop.main.User?
-std.collections.list.List[acme_shop.main.User]
+List[acme_shop.main.User]
 (acme_shop.main.User, i32)
-std.collections.map.Map[string, acme_shop.main.User?]
+Map[string, acme_shop.main.User?]
