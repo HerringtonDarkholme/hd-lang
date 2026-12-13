@@ -6819,24 +6819,44 @@ fn copy_forwarding_reads_each_local_s_own_uses() {
 // Ownership: #2686, the short-loan root search finds the one store of a
 // local from the use census, not by scanning the body per local.
 fn list_lookups(n: usize) -> String {
-    let mut out = String::from(
-        "fn build() -> Map[string, string]:\n  {\"a\": \"b\"}\n\nfn f() -> usize:\n  let mut t = 0\n  let m = build()\n",
-    );
-    for _ in 0..n {
-        out.push_str("  match m.get(\"a\"):\n    .Some(w) => t += w.len()\n    .None => pass\n");
-    }
-    out.push_str("  t\n\npub fn main() -> void $ Console:\n  println(f())\n");
-    out
+    let root =
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/all/programs/pathological");
+    let template =
+        std::fs::read_to_string(root.join("list_lookups.hd")).expect("short-root template");
+    let step = std::fs::read_to_string(root.join("list_lookup_step.hd")).expect("short-root step");
+    template.replace("__LOOKUPS__", &step.repeat(n))
+}
+
+// This is deliberately a std module: ptr_ref is std-only and the guard
+// measures its real HD lowering, not a constructed Rust IR instruction.
+fn compile_short_root(source: &str) -> Output {
+    let mut sources = hd_testkit::std_sources();
+    sources.insert("rt_tests/stage_case.hd", source);
+    let store = crate::warm_store();
+    let host = hd_testkit::serial_host(&sources, &store);
+    build_packages(
+        &host,
+        "std",
+        &Packages {
+            level: hd_driver::OptLevel::Optimized,
+            build_profile: hd_driver::BuildProfile::Release,
+            std_leaf: Some("rt_tests/stage_case.hd"),
+            ..Packages::default()
+        },
+        &Goal::Program {
+            entry: "rt_tests.stage_case".into(),
+        },
+    )
 }
 
 #[test]
 fn short_loan_root_search_reads_a_local_s_sole_store_in_one_step() {
     on_test_stack(|| {
-        compile_release(&list_lookups(2));
+        compile_short_root(&list_lookups(2));
         let mut base = 0;
         for n in [250, 1_000] {
             let (out, work) =
-                hd_tir::work::count_short_root_work(|| compile_release(&list_lookups(n)));
+                hd_tir::work::count_short_root_work(|| compile_short_root(&list_lookups(n)));
             assert!(!out.diags.has_errors(), "{n}: {}", out.render());
             eprintln!("short roots: {n} lookups, {work} instructions read");
             if base == 0 {

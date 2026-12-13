@@ -604,6 +604,16 @@ pub struct Copied[I < Iterator[R], R, U < Copy]:
 
 A lazy cursor returning owned copied values from borrowed items.
 
+<a id="Copied.rev"></a>
+### `Copied.rev`
+
+```hd
+pub fn rev(self) -> Rev[Self, U]
+```
+
+Reverses the remaining sequence without advancing or buffering it.
+See [std-iter.double-ended.concrete-rev](spec/std/iter.md#r-std-iter.double-ended.concrete-rev).
+
 <a id="Cloned"></a>
 ## `Cloned`
 
@@ -613,6 +623,16 @@ pub struct Cloned[I < Iterator[R], R, U < Clone]:
 ```
 
 A lazy cursor returning owned cloned values from borrowed items.
+
+<a id="Cloned.rev"></a>
+### `Cloned.rev`
+
+```hd
+pub fn rev(self) -> Rev[Self, U]
+```
+
+Reverses the remaining sequence without advancing or buffering it.
+See [std-iter.double-ended.concrete-rev](spec/std/iter.md#r-std-iter.double-ended.concrete-rev).
 
 <a id="MapIter"></a>
 ## `MapIter`
