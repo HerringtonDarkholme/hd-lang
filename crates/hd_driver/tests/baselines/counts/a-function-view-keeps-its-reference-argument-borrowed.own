@@ -35,7 +35,7 @@ fn keep(value: *i32) -> *i32:
 fn lend_view() -> fn(*i32) -> i32:
     read
 > app/main/lend_view
->   %0 = ItemRef #0 [..] : fn(&i32) -> i32
+>   %0 = ItemRef app/main/read [] : fn(&i32) -> i32
 >   %1 = Coerce %0 [Weaken -] : fn(*i32) -> i32
 >   %2 = Block %1 : fn(*i32) -> i32
 >   summary kept []
@@ -43,7 +43,7 @@ fn lend_view() -> fn(*i32) -> i32:
 fn own_view() -> fn(*i32) -> *i32:
     keep
 > app/main/own_view
->   %0 = ItemRef #0 [..] : fn(*i32) -> *i32
+>   %0 = ItemRef app/main/keep [] : fn(*i32) -> *i32
 >   %1 = Block %0 : fn(*i32) -> *i32
 >   summary kept []
 
@@ -110,7 +110,7 @@ fn nominal_read(value: View[&i32]) -> i32:
 fn nominal_view() -> fn(View[*i32]) -> i32:
     nominal_read
 > app/main/nominal_view
->   %0 = ItemRef #0 [..] : fn(View[&i32]) -> i32
+>   %0 = ItemRef app/main/nominal_read [] : fn(View[&i32]) -> i32
 >   %1 = Coerce %0 [RowSubsume -] : fn(View[*i32]) -> i32
 >   %2 = Block %1 : fn(View[*i32]) -> i32
 >   summary kept []

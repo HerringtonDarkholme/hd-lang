@@ -16,7 +16,7 @@ fn read(value: &i32) -> i32:
 fn view() -> fn(*i32) -> i32:
     read
 > app/main/view
->   %0 = ItemRef #0 [..] : fn(&i32) -> i32
+>   %0 = ItemRef app/main/read [] : fn(&i32) -> i32
 >   %1 = Coerce %0 [Weaken -] : fn(*i32) -> i32
 >   %2 = Block %1 : fn(*i32) -> i32
 >   summary kept []
@@ -29,12 +29,12 @@ fn early_view(first: bool) -> fn(*i32) -> i32:
 >   %5 = If %0 [%4 -] : ()
 >   %8 = Block %7 : fn(*i32) -> i32
         return read
->   %1 = ItemRef #0 [..] : fn(&i32) -> i32
+>   %1 = ItemRef app/main/read [] : fn(&i32) -> i32
 >   %2 = Coerce %1 [Weaken -] : fn(*i32) -> i32
 >   %3 = Return %2 : never
 >   %4 = Block - : never
     read
->   %6 = ItemRef #14 [..] : fn(&i32) -> i32
+>   %6 = ItemRef app/main/read [] : fn(&i32) -> i32
 >   %7 = Coerce %6 [Weaken -] : fn(*i32) -> i32
 >   summary kept []
 
@@ -42,7 +42,7 @@ fn early_view(first: bool) -> fn(*i32) -> i32:
 fn control() -> fn(*i32) -> i32:
     read
 > app/main/control
->   %0 = ItemRef #0 [..] : fn(&i32) -> i32
+>   %0 = ItemRef app/main/read [] : fn(&i32) -> i32
 >   %1 = Coerce %0 [Weaken -] : fn(*i32) -> i32
 >   %2 = Block %1 : fn(*i32) -> i32
 >   summary kept []
@@ -51,7 +51,7 @@ fn use_view(value: *i32) -> i32:
     view()(value) + control()(value)
 > app/main/use_view
 >   local $0 value: *i32 [param read]
->   %0 = ItemRef #37 [..] : fn(&i32) -> i32
+>   %0 = ItemRef app/main/read [] : fn(&i32) -> i32
 >   %1 = Coerce %0 [Weaken -] : fn(*i32) -> i32
 >   %2 = Break L0 %1 : never
 >   %3 = Block - : fn(*i32) -> i32
@@ -81,12 +81,12 @@ fn use_early_view(first: bool, value: *i32) -> i32:
 >   %0 = Read copy [$0] : bool
 >   %1 = Store [$2] %0 : ()
 >   %2 = Read copy [$2] : bool
->   %3 = ItemRef #19 [..] : fn(&i32) -> i32
+>   %3 = ItemRef app/main/read [] : fn(&i32) -> i32
 >   %4 = Coerce %3 [Weaken -] : fn(*i32) -> i32
 >   %5 = Break L0 %4 : never
 >   %6 = Block - : never
 >   %7 = If %2 [%6 -] : ()
->   %8 = ItemRef #33 [..] : fn(&i32) -> i32
+>   %8 = ItemRef app/main/read [] : fn(&i32) -> i32
 >   %9 = Coerce %8 [Weaken -] : fn(*i32) -> i32
 >   %10 = Break L0 %9 : never
 >   %11 = Block - : fn(*i32) -> i32

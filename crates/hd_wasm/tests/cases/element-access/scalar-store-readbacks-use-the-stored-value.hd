@@ -1,7 +1,9 @@
 # @dump: wat
 # @build: release | wasmtime release
-# expected: keep the store's bounds and CoW checks; an already-proved scalar
-# readback uses the saved typed value, including signed/unsigned narrow values.
+# Each store into a narrow or float element keeps its bounds check.
+# expected: the readback after the store uses the stored value, including
+# signed and unsigned narrow ones; today it calls `Index.index` and
+# loads the element again (#3069).
 fn signed(values: &mut List[i8], i: usize, value: i8) -> i32:
     values[i] = value
     i32(values[i])

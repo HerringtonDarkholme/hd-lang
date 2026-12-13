@@ -5,7 +5,7 @@
   (import "fixture" "heap" (memory $heap 1))
   (import "fixture" "table0" (table $table0 2 funcref))
   (func $run (param $tape i32) (param $n i32) (local $t0 i32) (local $i i32)
-    ;; 20 |     for i in 0..n:
+    ;; 21 |     for i in 0..n:
     block
       loop
         local.get $t0
@@ -19,21 +19,21 @@
         i32.const 1
         i32.add
         local.set $t0
-    ;; 21 |         tape.at = i
+    ;; 22 |         tape.at = i
         local.get $tape
         local.get $i
         i32.store $heap
-    ;; 22 |         tape.add(1)
+    ;; 23 |         tape.add(1)
         local.get $tape
         i32.const 1
         call $"impl Tape.add"
-    ;; 20 |     for i in 0..n:
+    ;; 21 |     for i in 0..n:
         br 0
       end
     end
   )
   (func $"impl Tape.grow" (param $self i32) (local $size i32)
-    ;; 17 |         self.cells.push(0)
+    ;; 18 |         self.cells.push(0)
     local.get $self
     i32.const 4
     i32.add
@@ -80,7 +80,7 @@
     i32.store $heap offset=8
   )
   (func $"impl Tape.add" (param $self i32) (param $n i32)
-    ;; 14 |         self.cells[self.at] += n
+    ;; 15 |         self.cells[self.at] += n
     local.get $self
     i32.const 4
     i32.add
@@ -97,7 +97,7 @@
     i32.store $heap
   )
   (func $extend (param $tape i32) (param $n i32) (local $t0 i32)
-    ;; 25 |     for _ in 0..n:
+    ;; 26 |     for _ in 0..n:
     block
       loop
         local.get $t0
@@ -109,10 +109,10 @@
         i32.const 1
         i32.add
         local.set $t0
-    ;; 26 |         tape.grow()
+    ;; 27 |         tape.grow()
         local.get $tape
         call $"impl Tape.grow"
-    ;; 25 |     for _ in 0..n:
+    ;; 26 |     for _ in 0..n:
         br 0
       end
     end

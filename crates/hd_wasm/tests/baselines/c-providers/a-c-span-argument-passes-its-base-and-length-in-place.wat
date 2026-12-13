@@ -29,7 +29,7 @@
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 13 funcref))
   (func $main (param $provider0 i32) (param $provider0.vtable i32) (param $provider1 i32) (param $provider1.vtable i32) (local $t3 i32) (local $t2 i32) (local $t1 i32) (local $t4 i32) (local $t0 i32) (local $data i32) (local $t5 i32) (local $t6 i32) (local $into i32) (local $t7 i32) (local $t8 i32) (local $t9 i64) (local $t10 i64) (local $t11 i64) (local $t12 i64)
-    ;; 17 |     disk := $.use(Disk)
+    ;; 16 |     disk := $.use(Disk)
     global.get $stack
     global.get $stack_limit
     i32.sub
@@ -45,13 +45,13 @@
     local.tee $t0
     global.set $stack
     block
-    ;; 18 |     let data: List[u8] = [1, 2]
+    ;; 17 |     let data: List[u8] = [1, 2]
       i32.const 2
       call $"impl[T] FromListLiteral[T] for List[T].literal_with_capacity[u8]"
       local.set $t1
       local.set $t2
       local.set $t3
-    ;; 17 |     disk := $.use(Disk)
+    ;; 16 |     disk := $.use(Disk)
       local.get $t0
       i64.const 0
       i64.store $heap
@@ -59,7 +59,7 @@
       i32.const 8
       i32.add
       local.set $t4
-    ;; 18 |     let data: List[u8] = [1, 2]
+    ;; 17 |     let data: List[u8] = [1, 2]
       local.get $t4
       local.get $t3
       i32.store $heap
@@ -120,7 +120,7 @@
       local.get $t4
       local.get $t6
       i32.store $heap offset=8
-    ;; 17 |     disk := $.use(Disk)
+    ;; 16 |     disk := $.use(Disk)
       local.get $t0
       i64.const 0
       i64.store $heap offset=40
@@ -128,7 +128,7 @@
       i32.const 48
       i32.add
       local.set $data
-    ;; 18 |     let data: List[u8] = [1, 2]
+    ;; 17 |     let data: List[u8] = [1, 2]
       local.get $data
       local.get $t1
       i32.store $heap
@@ -153,13 +153,13 @@
       local.get $data
       i32.const 1
       i32.store $heap offset=28
-    ;; 19 |     let mut into: List[i32] = [3]
+    ;; 18 |     let mut into: List[i32] = [3]
       i32.const 1
       call $"impl[T] FromListLiteral[T] for List[T].literal_with_capacity[i32]"
       local.set $t5
       local.set $t6
       local.set $t1
-    ;; 17 |     disk := $.use(Disk)
+    ;; 16 |     disk := $.use(Disk)
       local.get $t0
       i64.const 0
       i64.store $heap offset=80
@@ -167,7 +167,7 @@
       i32.const 88
       i32.add
       local.set $t2
-    ;; 19 |     let mut into: List[i32] = [3]
+    ;; 18 |     let mut into: List[i32] = [3]
       local.get $t2
       local.get $t1
       i32.store $heap
@@ -221,7 +221,7 @@
       local.get $t2
       local.get $t8
       i32.store $heap offset=8
-    ;; 17 |     disk := $.use(Disk)
+    ;; 16 |     disk := $.use(Disk)
       local.get $t0
       i64.const 0
       i64.store $heap offset=120
@@ -229,7 +229,7 @@
       i32.const 128
       i32.add
       local.set $into
-    ;; 19 |     let mut into: List[i32] = [3]
+    ;; 18 |     let mut into: List[i32] = [3]
       local.get $into
       local.get $t5
       i32.store $heap
@@ -254,7 +254,7 @@
       local.get $into
       i32.const 1
       i32.store $heap offset=28
-    ;; 20 |     n := disk.write(&data)
+    ;; 19 |     n := disk.write(&data)
       local.get $data
       local.set $t5
       local.get $provider1
@@ -272,7 +272,7 @@
       end
       i32.const 0
       local.set $data
-    ;; 17 |     disk := $.use(Disk)
+    ;; 16 |     disk := $.use(Disk)
       local.get $t0
       i64.const 0
       i64.store $heap offset=160
@@ -280,11 +280,11 @@
       i32.const 168
       i32.add
       local.set $data
-    ;; 20 |     n := disk.write(&data)
+    ;; 19 |     n := disk.write(&data)
       local.get $data
       local.get $t6
       i32.store $heap
-    ;; 21 |     ok := disk.fill(&mut into)
+    ;; 20 |     ok := disk.fill(&mut into)
       local.get $into
       local.set $t5
       local.get $provider1
@@ -299,7 +299,7 @@
       local.set $provider1
       i32.const 0
       local.set $provider1.vtable
-    ;; 17 |     disk := $.use(Disk)
+    ;; 16 |     disk := $.use(Disk)
       local.get $t0
       i64.const 0
       i64.store $heap offset=176
@@ -307,11 +307,11 @@
       i32.const 184
       i32.add
       local.set $provider1
-    ;; 21 |     ok := disk.fill(&mut into)
+    ;; 20 |     ok := disk.fill(&mut into)
       local.get $provider1
       local.get $t6
       i32.store8 $heap
-    ;; 22 |     println("${n} ${ok} ${into.len()}")
+    ;; 21 |     println("${n} ${ok} ${into.len()}")
       local.get $data
       i32.load $heap
       local.set $provider1.vtable
@@ -465,7 +465,7 @@
       local.get $provider0
       local.get $provider0.vtable
       call $"println[string]"
-    ;; 17 |     disk := $.use(Disk)
+    ;; 16 |     disk := $.use(Disk)
     end
     local.get $t0
     i32.const 192

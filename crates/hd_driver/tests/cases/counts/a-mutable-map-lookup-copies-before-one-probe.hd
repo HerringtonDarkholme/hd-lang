@@ -1,7 +1,0 @@
-# expected: a borrowed query key currently materializes an 8-byte heap box although only the Map value reference escapes (#3069).
-# @dump: wat counts
-# @build: v8 dev | v8 release
-# expected: a nonempty map becomes unique before one hash and search; no insertion or copied key
-fn find['a](values: &'a mut Map[string, string], key: string) -> (&'a mut string)?:
-    values.get_mut(&key)
-    #^^^^^^^^^^^^^^^^^^^

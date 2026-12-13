@@ -15,7 +15,7 @@ enum Choice:
 fn required() -> usize $ Source:
     $.use(Source).value()
 > app/main/required
->   %0 = ProviderGet #0 : Source
+>   %0 = ProviderGet Source : Source
 >   %1 = Coerce %0 [ProviderAsRef -] : &dyn Source
 >   %2 = Read [*%1] : Source
 >   %3 = LoanBegin %2 #0 : ()

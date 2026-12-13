@@ -1856,13 +1856,10 @@ impl Em<'_, '_, '_> {
         if self.b.tags[r as usize] == Tag::Intrinsic
             && IntrinsicOp::from_u32(self.b.data[r as usize][0]) == Some(IntrinsicOp::CellFlag)
         {
-            let k = self.b.record(self.b.data[r as usize][1])[0] & !Ref::CONST_BIT;
             return self.cell_flag(
                 self.b
-                    .consts
-                    .get(k as usize)
-                    .and_then(|c| u32::try_from(c.1).ok())
-                    .unwrap_or(NONE),
+                    .cell_flag_place(r as usize)
+                    .map_or(NONE, |(_, word)| word),
             );
         }
         for l in self.computed(r) {

@@ -5,7 +5,7 @@
 use hd_base::{DefId, NotImplemented, StageResult};
 use hd_resolve::ItemData;
 use hd_tir::Body;
-use hd_tir::ir::{BlockMark, BodyKind, Callee, Providers, Ref, Tag, TirBuilder};
+use hd_tir::ir::{BlockMark, BodyKind, Callee, Place, Providers, Ref, Tag, TirBuilder, ref_word};
 use hd_types::{AdtId, Prim, Ty, TyData};
 
 use super::{Cx, Gen, Handles, Mem, SYN, Shape, Target, Var};
@@ -282,6 +282,7 @@ pub fn texts_body(cx: &Cx<'_, '_>, item: DefId, args: Ty) -> StageResult<Body> {
     g.b = TirBuilder::new(item, BodyKind::Fn);
     let usize = Ty::prim(hd_types::Prim::Usize);
     let columns_ty = g.adt(names.known.list, &[usize]);
+    let columns_ref = pool.reference(columns_ty, false, false);
     let texts_ty = g.adt(names.known.list, &[Ty::STRING]);
     let param = hd_tir::ir::local_flags::PARAM;
     let values = g.b.local(args, names.syms.intern("values"), param, SYN);
@@ -307,7 +308,10 @@ pub fn texts_body(cx: &Cx<'_, '_>, item: DefId, args: Ty) -> StageResult<Body> {
         let v = g.b.field(tuple, position, e, SYN);
         let at = g.b.const_value(usize, u64::from(position));
         position += 1;
-        let cols = g.b.get(columns, columns_ty, SYN);
+        // `dbg_column` takes `&List[usize]`: a local reference to the
+        // parameter, not its value (#3098).
+        let place = g.b.place(&Place::local(columns));
+        let cols = g.b.emit(Tag::Ref, place, ref_word::LOCAL, columns_ref, SYN);
         let column = call(
             &mut g,
             names.item(FORMAT, "dbg_column"),

@@ -235,9 +235,9 @@ fn moved_then_stored(n: usize) -> usize:
 >   %36 = Read copy [$6] : usize
 >   %37 = NewStruct [%36] : Held
 >   %38 = Read copy [$7] : bool
->   %39 = Intrinsic CellFlag [2147483649:i32] : bool
+>   %39 = Intrinsic CellFlag [$1] : bool
 >   %40 = Drop [$1] : ()
->   %41 = Intrinsic CellFlag [238:i32] : bool
+>   %41 = Intrinsic CellFlag [$1 .id] : bool
 >   %42 = Drop [$1 .id] : ()
 >   %43 = Block - : ()
 >   %44 = If %41 [%43 -] : ()

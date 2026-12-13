@@ -46,7 +46,6 @@ fn put_writes(w: &mut Writer, v: Writes) {
     w.u8(u8::from(v.external));
     w.u64(v.parameters);
     w.u64(v.handles);
-    w.u64(v.shapes);
 }
 
 fn get_writes(r: &mut Reader<'_>) -> Writes {
@@ -54,7 +53,6 @@ fn get_writes(r: &mut Reader<'_>) -> Writes {
         external: r.u8() != 0,
         parameters: r.u64(),
         handles: r.u64(),
-        shapes: r.u64(),
     }
 }
 
@@ -280,21 +278,13 @@ mod shape_wire_tests {
     use super::*;
 
     #[test]
-    fn cached_equations_preserve_independent_shape_bits() {
+    fn cached_equations_round_trip() {
         for writes in [
             Writes::default(),
             Writes::parameter(0),
-            Writes::parameter(0).elements(),
-            Writes {
-                shapes: 1 << 63,
-                ..Writes::default()
-            },
+            Writes::parameter(63),
             Writes::handle(3),
             Writes::EXTERNAL,
-            Writes {
-                shapes: 0,
-                ..Writes::EXTERNAL
-            },
         ] {
             let mut encoded = Writer::default();
             put_writes(&mut encoded, writes);
@@ -305,10 +295,10 @@ mod shape_wire_tests {
     }
 
     #[test]
-    fn conditional_loans_keep_their_shape_effect_on_the_wire() -> Result<(), String> {
+    fn conditional_loans_keep_their_effect_on_the_wire() -> Result<(), String> {
         let writes = Writes {
-            shapes: 4,
-            ..Writes::parameter(1).elements()
+            handles: 4,
+            ..Writes::parameter(1)
         };
         let mut encoded = Writer::default();
         put_transfer(&mut encoded, &Transfer::Any(writes));

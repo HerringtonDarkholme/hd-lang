@@ -5,8 +5,7 @@
 # A reference to a sequence that implements `std.rt.AsSpan`
 # (module.host.package.c-span) passes `span_base()` and `span_len()`
 # as the import's address and length. The sequence has one owner, so a
-# `&mut` one is lent in place: no uniqueness test and no copy precede
-# the call, unlike a `&mut List` argument.
+# `&mut` one is lent in place: no copy precedes the call.
 
 @host
 pub trait Disk:

@@ -108,14 +108,14 @@ fn reader(value: string) -> usize:
 fn reader_value() -> (fn(string) -> usize):
     reader
 > app/main/reader_value
->   %0 = ItemRef #0 [..] : fn(string) -> usize
+>   %0 = ItemRef app/main/reader [] : fn(string) -> usize
 >   %1 = Block %0 : fn(string) -> usize
 >   summary kept []
 
 fn retaining_value() -> (fn(string) -> (fn() -> string)):
     retaining
 > app/main/retaining_value
->   %0 = ItemRef #0 [..] : fn(string) -> fn() -> string
+>   %0 = ItemRef app/main/retaining [] : fn(string) -> fn() -> string
 >   %1 = Block %0 : fn(string) -> fn() -> string
 >   summary kept []
 

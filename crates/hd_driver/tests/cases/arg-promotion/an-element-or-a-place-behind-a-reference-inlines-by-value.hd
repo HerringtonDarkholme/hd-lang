@@ -4,8 +4,8 @@
 # referent holds a string, so the inliner copies it by value even where
 # the receiver is an element of a local's list (`local`), a place behind
 # a reference (`behind`), or a temporary read through one (`total`). The
-# copy's `self` binds the place's value, and the passes borrow it: no pin
-# of the list, no count of the element.
+# copy's `self` binds the place's value, and the passes borrow it: no
+# count of the list or the element.
 struct Text:
     s: string
 

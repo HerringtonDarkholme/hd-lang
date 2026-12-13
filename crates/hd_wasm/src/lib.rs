@@ -951,7 +951,7 @@ fn link_prepared(
     };
     let span = hd_base::trace::span("phase", || "link: emit prepare".to_owned());
     address_globals(input, &mut m, session.is_some(), previous)?;
-    const_globals(input, &mut m, session.is_some())?;
+    const_globals(input, &mut m, session.is_some(), previous)?;
     drive::collect(input, &mut m);
     emit::collect_loans(input, &mut m, layouts);
     emit::prepare_body_facts(input, &mut m);
@@ -1306,17 +1306,39 @@ fn address_globals(
 /// first non-runtime init takes them all: an init before a binding's
 /// cycle cannot name it, as only a module that imports the binding's runs
 /// after it. A runtime module's go with its own init, which every thread's
-/// instance runs again, and a session's with their module's.
+/// instance runs again.
+///
+/// A session's build runs, once and in order, each input's inits that no
+/// earlier build ran, then the input's own. Its first init takes the
+/// constants of every init it runs, the runtime's too (#3102): there each
+/// is a slot in the session's memory, and a cycle-mate whose init runs
+/// before the runtime module's may allocate. std's encoding module boxes
+/// a value at its init, before the allocator's own, which reads `PAGE`.
+/// An earlier build's binding keeps the value its inputs gave it: a later
+/// input's init, whose unit joins the earlier ones', carries its row but
+/// stores nothing.
 /// Cost: one look at each init's rows.
-fn const_globals(input: &Input<'_>, m: &mut module::Module, session: bool) -> StageResult<()> {
+fn const_globals(
+    input: &Input<'_>,
+    m: &mut module::Module,
+    session: bool,
+    previous: Option<&Session>,
+) -> StageResult<()> {
     let inits: hd_base::HashSet<Hash128> = input.collected.inits.iter().copied().collect();
-    let first = (!session)
-        .then(|| {
-            (input.collected.inits.iter())
-                .find(|k| !m.rt_insts.contains(*k))
-                .copied()
-        })
-        .flatten();
+    let mut runs: hd_base::HashSet<Hash128> = hd_base::HashSet::default();
+    let first = match (&input.entry, session) {
+        (Entry::Inputs(inputs), true) => {
+            for i in inputs {
+                runs.extend(i.before.iter().chain(&i.after).map(|(k, _)| *k));
+                runs.insert(i.key);
+            }
+            (inputs.first()).map(|i| i.before.first().map_or(i.key, |(k, _)| *k))
+        }
+        (_, true) => None,
+        (_, false) => (input.collected.inits.iter())
+            .find(|k| !m.rt_insts.contains(*k))
+            .copied(),
+    };
     let mut unit_of: hd_base::HashMap<Hash128, Hash128> = hd_base::HashMap::default();
     if let Entry::Tests { units, .. } = &input.entry {
         for unit in units {
@@ -1336,10 +1358,14 @@ fn const_globals(input: &Input<'_>, m: &mut module::Module, session: bool) -> St
         };
         for &(def, ty, [lo, hi]) in &b.const_inits {
             let h = input.env.path_hash(def);
+            if previous.is_some_and(|p| p.has_binding(h)) {
+                continue;
+            }
             let bits = u64::from(lo) | u64::from(hi) << 32;
             let reset = !runtime_item(&(input.path)(def));
             if m.addressed.contains_key(&h) {
                 let at = match (reset, unit_of.get(&key), first) {
+                    (_, _, Some(first)) if runs.contains(&key) => first,
                     (false, ..) => key,
                     (true, Some(&unit), _) => unit,
                     (true, None, Some(first)) if unit_of.is_empty() => first,

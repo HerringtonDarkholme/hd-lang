@@ -1,10 +1,11 @@
 # @dump: wat
 # @build: wasmtime release
 # Release: `add` writes `self.cells[self.at]` through `&mut self` and
-# returns nothing, so at its call in `run`'s loop it copies as a scalar
-# writer: an element is plain memory, its check never returns and its
-# write's uniqueness test calls nothing else. `grow` pushes, a change of
-# the list itself, so it stays a call.
+# returns nothing. `grow` pushes, a change of the list itself, so it
+# stays a call.
+# expected: at its call in `run`'s loop `add` copies as a scalar writer:
+# an element is plain memory and its check never returns. Today it stays
+# a call, which calls `index_mut` (#3069).
 struct Tape:
     at: usize = 0
     cells: List[i32] = []

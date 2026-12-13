@@ -10,7 +10,7 @@
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 3 funcref))
   (func $"impl Sink for Total.emit" (param $self i32) (param $value i64)
-    ;; 26 |         self.sum += value
+    ;; 25 |         self.sum += value
     local.get $self
     local.get $self
     i64.load $heap
@@ -19,7 +19,7 @@
     i64.store $heap
   )
   (func $save (param $node i32) (param $k i32) (local $t0 i32) (local $t1 i32) (local $at i32)
-    ;; 35 |     for e in &node.children:
+    ;; 34 |     for e in &node.children:
     local.get $node
     i32.const 8
     i32.add
@@ -54,7 +54,7 @@
               br 1
             end
           end
-    ;; 36 |         keep(*e, k)
+    ;; 35 |         keep(*e, k)
           local.get $at
           i32.load $heap
           local.tee $at
@@ -71,7 +71,7 @@
           local.get $at
           local.get $k
           call $keep
-    ;; 35 |     for e in &node.children:
+    ;; 34 |     for e in &node.children:
           br 1
         end
         block
@@ -82,7 +82,7 @@
     end
   )
   (func $run (param $root i32) (result i64) (local $t0 i32) (local $t3 i32) (local $t2 i32) (local $t1 i32)
-    ;; 39 |     let mut total = Total { sum: 0 }
+    ;; 38 |     let mut total = Total { sum: 0 }
     global.get $stack
     global.get $stack_limit
     i32.sub
@@ -103,29 +103,29 @@
     local.get $t0
     i64.const 0
     i64.store $heap offset=8
-    ;; 40 |     walk(root, &mut total)
+    ;; 39 |     walk(root, &mut total)
     local.get $root
     local.get $t0
     i32.const 8
     i32.add
     i32.const 392 ;; &vtable[rt:dyn_slot]
     call $walk
-    ;; 41 |     let mut keeper = Keeper { saved: [] }
+    ;; 40 |     let mut keeper = Keeper { saved: [] }
     i32.const 0
     call $"impl[T] List[T].with_capacity[*Node]"
     local.set $t1
     local.set $t2
     local.set $t3
-    ;; 39 |     let mut total = Total { sum: 0 }
+    ;; 38 |     let mut total = Total { sum: 0 }
     local.get $t0
     i64.const 0
     i64.store $heap offset=16
     local.get $t0
-    ;; 41 |     let mut keeper = Keeper { saved: [] }
+    ;; 40 |     let mut keeper = Keeper { saved: [] }
     local.get $t3
-    ;; 39 |     let mut total = Total { sum: 0 }
+    ;; 38 |     let mut total = Total { sum: 0 }
     i32.store $heap offset=24
-    ;; 41 |     let mut keeper = Keeper { saved: [] }
+    ;; 40 |     let mut keeper = Keeper { saved: [] }
     local.get $t0
     local.get $t2
     i32.store $heap offset=28
@@ -150,13 +150,13 @@
     local.get $t0
     i32.const 1
     i32.store $heap offset=56
-    ;; 42 |     save(root, &mut keeper)
+    ;; 41 |     save(root, &mut keeper)
     local.get $root
     local.get $t0
     i32.const 24
     i32.add
     call $save
-    ;; 43 |     total.sum + i64(keeper.saved.len())
+    ;; 42 |     total.sum + i64(keeper.saved.len())
     local.get $t0
     i64.load $heap offset=8
     local.get $t0
@@ -167,21 +167,21 @@
     call $"release_value[Keeper]"
     i64.extend_i32_u
     i64.add
-    ;; 39 |     let mut total = Total { sum: 0 }
+    ;; 38 |     let mut total = Total { sum: 0 }
     local.get $t0
     i32.const 64
     i32.add
     global.set $stack
   )
   (func $walk (param $node i32) (param $sink.0 i32) (param $sink.1 i32) (local $t0 i32) (local $t1 i32) (local $at i32)
-    ;; 17 |     sink.emit(node.value)
+    ;; 16 |     sink.emit(node.value)
     local.get $sink.0
     local.get $node
     i64.load $heap
     local.get $sink.1
     i32.load $heap
     call_indirect $table0 (param i32 i64)
-    ;; 18 |     for child in &node.children:
+    ;; 17 |     for child in &node.children:
     local.get $node
     i32.const 8
     i32.add
@@ -216,13 +216,13 @@
               br 1
             end
           end
-    ;; 19 |         walk(*child, sink)
+    ;; 18 |         walk(*child, sink)
           local.get $at
           i32.load $heap
           local.get $sink.0
           local.get $sink.1
           call $walk
-    ;; 18 |     for child in &node.children:
+    ;; 17 |     for child in &node.children:
           br 1
         end
         block
@@ -233,7 +233,7 @@
     end
   )
   (func $keep (param $n i32) (param $k i32) (local $size i32)
-    ;; 32 |     k.saved.push(n)
+    ;; 31 |     k.saved.push(n)
     local.get $k
     i32.load $heap offset=8
     local.set $size

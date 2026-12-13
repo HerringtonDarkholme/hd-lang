@@ -21,8 +21,6 @@ lang/functions/parameters/a-wide-argument-moved-on-in-a-closure-is-released-once
 lang/functions/parameters/call-rest-inference.hd	#3081	node@optimized+checked	#3059 migration: runtime-exit
 lang/functions/parameters/tuple-vararg-spread-tail.hd	#3081	node@optimized+checked	#3059 migration: runtime-exit
 lang/grammar/generic-parameters-and-bounds/generic-parameter-forms.hd	#3081		#3059 migration: cannot-infer-type
-lang/modules/prelude/dbg-prints-void.hd	#3081	node@dev	#3059 migration: runtime-exit
-lang/modules/prelude/dbg-prints-void.hd	#3081	node@optimized	#3059 migration: runtime-exit
 lang/modules/prelude/dbg-tuple-rest-arguments.hd	#3076		#3059 migration: use-of-moved-value
 lang/references/dependent-results/a-counted-copy-in-a-borrowing-loop-keeps-its-own-loan.hd	#3076	node@dev	#3059 migration: conflicting-access
 lang/references/dependent-results/a-counted-copy-in-a-borrowing-loop-keeps-its-own-loan.hd	#3076	node@optimized	#3059 migration: conflicting-access
@@ -134,15 +132,7 @@ lang/traits/trait-implementations/implementation-targets/tuple-template-bounds-a
 lang/types/map-key-types/a-map-literal-keyed-by-a-bounded-type-parameter.hd	#3081	wasmtime@dev	#3059 migration: unsatisfied-trait-bound
 lang/types/map-key-types/nominal-map-key.hd	#3081	wasmtime@dev	#3059 migration: unsatisfied-trait-bound
 lang/types/map-key-types/tuple-map-key.hd	#3081	wasmtime@dev	#3059 migration: unsatisfied-trait-bound
-cli/dbg-closure-names-its-types	#3098		#3059 migration: CLI case fails after the switch
-cli/dbg-evaluates-first	#3098		#3059 migration: CLI case fails after the switch
-cli/dbg-fetched-dependency	#3098		#3059 migration: CLI case fails after the switch
-cli/dbg-references	#3098		#3059 migration: CLI case fails after the switch
-cli/dbg-release	#3098		#3059 migration: CLI case fails after the switch
 cli/dbg-structural-printer	#3098		#3059 migration: CLI case fails after the switch
-cli/dbg-uses	#3098		#3059 migration: CLI case fails after the switch
-cli/dbg-value-forms	#3098		#3059 migration: CLI case fails after the switch
-cli/dbg-values	#3098		#3059 migration: CLI case fails after the switch
 cli/host-c-value-table	#3080		#3059 migration: CLI case fails after the switch
 cli/lint-flow-advice	#3080		#3059 migration: CLI case fails after the switch
 cli/lint-mixed-script	#3080		#3059 migration: CLI case fails after the switch
@@ -150,26 +140,9 @@ cli/panic-location-of-a-runtime-check	#3080		#3059 migration: CLI case fails aft
 cli/process-pending	#3080		#3059 migration: CLI case fails after the switch
 cli/process-stdio	#3080		#3059 migration: CLI case fails after the switch
 cli/property-generator-trap	#3080		#3059 migration: CLI case fails after the switch
-cli/repl-absolute	#3080		#3059 migration: CLI case fails after the switch
-cli/repl-bang	#3080		#3059 migration: CLI case fails after the switch
-cli/repl-checkpoint	#3080		#3059 migration: CLI case fails after the switch
-cli/repl-declarations	#3080		#3059 migration: CLI case fails after the switch
-cli/repl-function-values	#3080		#3059 migration: CLI case fails after the switch
-cli/repl-hash-replay	#3080		#3059 migration: CLI case fails after the switch
-cli/repl-host-result-owned	#3080		#3059 migration: CLI case fails after the switch
-cli/repl-host	#3080		#3059 migration: CLI case fails after the switch
-cli/repl-member	#3080		#3059 migration: CLI case fails after the switch
-cli/repl-outside	#3080		#3059 migration: CLI case fails after the switch
-cli/repl-package-deps	#3080		#3059 migration: CLI case fails after the switch
-cli/repl-package-lib-binding	#3080		#3059 migration: CLI case fails after the switch
-cli/repl-package-lib	#3080		#3059 migration: CLI case fails after the switch
-cli/repl-package-no-lib	#3080		#3059 migration: CLI case fails after the switch
-cli/repl-panic	#3080		#3059 migration: CLI case fails after the switch
-cli/repl-quit	#3080		#3059 migration: CLI case fails after the switch
-cli/repl-typeid-descriptors	#3080		#3059 migration: CLI case fails after the switch
-cli/repl-value-stream	#3080		#3059 migration: CLI case fails after the switch
-cli/repl-value	#3080		#3059 migration: CLI case fails after the switch
-cli/repl-workspace	#3080		#3059 migration: CLI case fails after the switch
+cli/repl-host	#3098		List value display: dbg_layout copies a non-copyable List
+cli/repl-panic	#3098		List value display: dbg_layout copies a non-copyable List
+cli/repl-value	#3098		List value display: dbg_layout copies a non-copyable List
 cli/unknown-name-suggestions	#3080		#3059 migration: CLI case fails after the switch
 std/hash/tuple-hashing/tuple-rest-map-key.hd	#3081		Map insertion/index still requires Copy for a rest-tuple key containing !Copy List (#3059 std key-bound follow-up)
 std/host/map-providers/map-args-env.hd	#3076	node@dev	Collect internally copies non-Copy ScriptedArgs from the context provider (Read copy of ScriptedArgs)

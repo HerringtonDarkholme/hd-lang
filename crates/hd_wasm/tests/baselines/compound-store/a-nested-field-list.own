@@ -3,10 +3,9 @@
 # @dump: own wat
 # @build: dev | release
 # @helpers: app/main/add
-# expected: the uniqueness check stands before the element's read, and the
-# store keeps no bounds check of its own. Still emitted: the slot's address
-# twice and the buffer stored back after every check, which measured no win
-# on .cwasm (#2979).
+# `+=` on an element takes its address once from `index_mut`, which checks
+# the index, then reads and stores through that address: the store keeps
+# no bounds check of its own.
 struct Tape:
     position: usize = 0
 > app/main/Tape.position
@@ -81,10 +80,9 @@ pub fn main() -> void $ Console:
 # @dump: own wat
 # @build: dev | release
 # @helpers: app/main/add
-# expected: the uniqueness check stands before the element's read, and the
-# store keeps no bounds check of its own. Still emitted: the slot's address
-# twice and the buffer stored back after every check, which measured no win
-# on .cwasm (#2979).
+# `+=` on an element takes its address once from `index_mut`, which checks
+# the index, then reads and stores through that address: the store keeps
+# no bounds check of its own.
 struct Tape:
     position: usize = 0
 > app/main/Tape.position

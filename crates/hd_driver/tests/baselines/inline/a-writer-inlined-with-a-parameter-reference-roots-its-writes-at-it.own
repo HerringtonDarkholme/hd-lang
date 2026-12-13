@@ -2,10 +2,9 @@
 # @dump: own
 # @build: v8 release
 # A `&mut` writer that changes an element, inlined with its caller's own
-# unchanged `&mut` parameter, writes through that parameter: `IsUnique
-# [*$0]` and the stores name `$0`, where the uniqueness test can leave a
-# replaced buffer, as `generic` itself names its parameter. `via_local`
-# passes a reference read from a local it assigns, which the call keeps;
+# unchanged `&mut` parameter, writes through that parameter: the stores
+# name `$0`, as `generic` itself names its parameter. `via_local` passes
+# a reference read from a local it assigns, which the call keeps;
 # `via_value` lends its own list, which the copy names directly (`[$2]`).
 trait Bump:
     fn bump(&mut self) -> void

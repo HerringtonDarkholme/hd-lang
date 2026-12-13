@@ -14,7 +14,7 @@
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
   (func $Machine.tape (result i32 i32 i32 i32) (local $t0 i32) (local $t3 i32) (local $t2 i32) (local $t1 i32)
-    ;; 14 |     tape: Tape = Tape {}
+    ;; 13 |     tape: Tape = Tape {}
     block
       i32.const 0
       local.set $t0
@@ -37,7 +37,7 @@
     local.get $t1
   )
   (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $t1 i32) (local $t5 i32) (local $t4 i32) (local $t3 i32) (local $t2 i32) (local $machine i32) (local $t0 i32)
-    ;; 20 |     let mut machine = Machine {}
+    ;; 19 |     let mut machine = Machine {}
     global.get $stack
     global.get $stack_limit
     i32.sub
@@ -117,7 +117,7 @@
       local.get $machine
       i32.const 1
       i32.store $heap offset=52
-    ;; 21 |     add(&mut machine, 3)
+    ;; 20 |     add(&mut machine, 3)
       local.get $machine
       local.set $t1
       local.get $t1
@@ -125,7 +125,7 @@
       call $add
       i32.const 0
       local.set $t1
-    ;; 22 |     println(machine.tape.cells[0])
+    ;; 21 |     println(machine.tape.cells[0])
       local.get $machine
       i32.const 4
       i32.add
@@ -145,7 +145,7 @@
       local.get $provider0
       local.get $provider0.vtable
       call $"println[i32]"
-    ;; 20 |     let mut machine = Machine {}
+    ;; 19 |     let mut machine = Machine {}
       local.get $machine
       if
         local.get $machine
@@ -160,7 +160,7 @@
     global.set $stack
   )
   (func $Tape.cells (result i32 i32 i32) (local $t3 i32) (local $t2 i32) (local $t1 i32) (local $t4 i32) (local $t0 i32) (local $t5 i32) (local $t6 i32) (local $t7 i32)
-    ;; 10 |     cells: List[i32] = [0]
+    ;; 9 |     cells: List[i32] = [0]
     global.get $stack
     global.get $stack_limit
     i32.sub
@@ -251,7 +251,7 @@
     global.set $stack
   )
   (func $add (param $machine i32) (param $amount i32) (local $t0 i32) (local $t1 i64) (local $t2 i64)
-    ;; 17 |     machine.tape.cells[machine.tape.position] += amount
+    ;; 16 |     machine.tape.cells[machine.tape.position] += amount
     block
       local.get $machine
       i32.const 4
@@ -318,7 +318,7 @@
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
   (func $Machine.tape (result i32 i32 i32 i32)
-    ;; 14 |     tape: Tape = Tape {}
+    ;; 13 |     tape: Tape = Tape {}
     global.get $forbid
     i32.const 1
     i32.add
@@ -331,7 +331,7 @@
     global.set $forbid
   )
   (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $t4 i32) (local $t3 i32) (local $t2 i32) (local $t1 i32) (local $t0 i32)
-    ;; 20 |     let mut machine = Machine {}
+    ;; 19 |     let mut machine = Machine {}
     global.get $stack
     global.get $stack_limit
     i32.sub
@@ -404,13 +404,13 @@
     local.get $t0
     i32.const 1
     i32.store $heap offset=60
-    ;; 21 |     add(&mut machine, 3)
+    ;; 20 |     add(&mut machine, 3)
     local.get $t0
     i32.const 8
     i32.add
     i32.const 3
     call $add
-    ;; 22 |     println(machine.tape.cells[0])
+    ;; 21 |     println(machine.tape.cells[0])
     local.get $t0
     i32.const 12
     i32.add
@@ -420,7 +420,7 @@
     local.get $provider0
     local.get $provider0.vtable
     call $"println[i32]"
-    ;; 20 |     let mut machine = Machine {}
+    ;; 19 |     let mut machine = Machine {}
     local.get $t0
     i32.const 8
     i32.add
@@ -431,7 +431,7 @@
     global.set $stack
   )
   (func $Tape.cells (result i32 i32 i32) (local $t3 i32) (local $t2 i32) (local $t1 i32) (local $t0 i32)
-    ;; 10 |     cells: List[i32] = [0]
+    ;; 9 |     cells: List[i32] = [0]
     global.get $stack
     global.get $stack_limit
     i32.sub
@@ -504,7 +504,7 @@
     global.set $stack
   )
   (func $add (param $machine i32) (param $amount i32)
-    ;; 17 |     machine.tape.cells[machine.tape.position] += amount
+    ;; 16 |     machine.tape.cells[machine.tape.position] += amount
     local.get $machine
     i32.const 4
     i32.add
