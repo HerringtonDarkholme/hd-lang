@@ -1,0 +1,9 @@
+# test: a loop over `&xs` binds read-only element references, so changing an element through one is an error
+# Spec 06 Built-In Collection Iteration: flow.for.collection.reference.
+struct User:
+    name: string
+
+fn rename_all() -> void:
+    let mut users = [User { name: "Ada" }]
+    for user in &users:
+        user.name = "Grace" # diagnostic: not-writable

@@ -2,8 +2,6 @@ path	issue	engine	reason
 lang/control-flow/for-loops/a-borrowing-loop-can-replace-a-pointer-after-its-dependent-loan-ends.hd	#3076		#3059 migration: conflicting-access
 lang/control-flow/for-loops/for-element-references-body-reads-list.hd	#3076		#3059 migration: conflicting-access
 lang/control-flow/for-loops/for-element-references-mut-short-binding.hd	#3081		#3059 migration: non-reassignable-binding
-lang/control-flow/for-loops/for-mut-root-readonly-element.hd	#3093		no-diagnostic: a write to a read-only loop element is accepted
-lang/control-flow/for-loops/readonly-loop-element-mutation.hd	#3093		#3059 migration: no-diagnostic
 lang/expressions/expression-categories/a-compound-element-store-checks-its-index-before-the-right-side.hd	#3076		#3059 migration: use-of-moved-value
 lang/expressions/postfix-expressions/calls/spread-after-tuple-vararg-arguments.hd	#3116	node@optimized+checked	runtime-exit in optimized checked builds only
 lang/expressions/postfix-expressions/indexing/compound-assign-map-run.hd	#3076		#3059 migration: use-of-moved-value

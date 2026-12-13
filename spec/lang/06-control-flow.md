@@ -317,11 +317,11 @@ the iterator adapters, `collect`, and `FromIterator`.
 
 ### Built-In Collection Iteration
 
-1. r[flow.for.list] The built-in `List[T]` iterable yields each element as `T`, whether the list is reached directly or through a reference.
+1. r[flow.for.list] A loop over a `List[T]` value consumes it and yields each element as `T`. A loop over a `&List[T]` yields `&T`, and one over a `&mut List[T]` yields `&mut T` ([`flow.for.collection.reference`](#r-flow.for.collection.reference)).
 2. r[flow.for.map.entry-types] A loop over `Map[K, V]` consumes the map and moves each entry as `(K, V)`; a loop over `&Map[K, V]` borrows `(&K, &V)`, and a loop over `&mut Map[K, V]` borrows `(&K, &mut V)`, in the map's [iteration order](04-type-system.md#r-types.map.order.deterministic).
-3. r[flow.for.list.no-root-grant] A by-value list loop gives no writable access to its item, even when its source is writable or behind `&mut`. Changing a field of that item is an error. Writing through an item of a `*mut U` type is valid. Error: `not-writable`.
+3. r[flow.for.list.no-root-grant] A by-value list loop gives no writable access to its item, even when its source is a writable binding. Changing a field of that item is an error. Writing through an item of a `*mut U` type is valid. Error: `not-writable`.
 4. r[flow.for.library] Libraries may provide additional mutable-iteration APIs with separate aliasing rules.
-5. r[flow.for.collection.reference] Outside [Element Reference Loops](#element-reference-loops), a `for` over a reference to a `List` or `Map` iterates the referenced value.
+5. r[flow.for.collection.reference] A `for` over a reference to a `List` or `Map` binds a reference into the collection, whether the source is written `&xs` or `&mut xs` ([Element Reference Loops](#element-reference-loops)) or is a reference value, such as a `&mut List[T]` parameter. A list then yields `&T` or `&mut T`, and a map yields the entries of [`flow.for.map.entry-types`](#r-flow.for.map.entry-types). Changing an item through a `&T` is an error. Error: `not-writable`.
 
 ```hd
 fn total(items: List[i32]) -> i32:
@@ -346,6 +346,10 @@ fn raise_map_values(items: &mut Map[string, i32]) -> void:
     for (_, item) in &mut *items:
         *item += 1
 ```
+
+> **Why.** A loop over a reference never copies the collection's items: a
+> `&mut List[T]` parameter's loop changes the caller's elements in place,
+> as Rust's `IntoIterator` for `&mut Vec<T>` does.
 
 ### Consuming And Borrowing Loops
 

@@ -1725,7 +1725,7 @@ lang/modules/entry-point/result-entry-point-ok.hd	runtime	accept	lang/10-modules
 lang/grammar/statements/binding-same-line-if-else.hd	parse	accept	lang/02-grammar.md#statements
 lang/types/assignability-and-coercion/top-level-let-annotation-type-mismatch.hd	type	reject:type-mismatch	lang/04-type-system.md#r-types.assign.mismatch
 lang/types/value-types/readonly-closure-capture-mutation.hd	type	reject:not-writable	lang/04-type-system.md#r-types.path.store.not-writable.v2
-lang/control-flow/for-loops/readonly-loop-element-mutation.hd	type	reject:not-writable	lang/06-control-flow.md#for-loops
+lang/control-flow/for-loops/readonly-loop-element-mutation.hd	type	reject:not-writable	lang/06-control-flow.md#r-flow.for.collection.reference
 lang/control-flow/for-loops/mutable-loop-element-mutation.hd	type	accept	lang/06-control-flow.md#for-loops
 lang/expressions/postfix-expressions/calls/callee-and-operand-evaluation-order.hd	runtime	accept	lang/05-expressions.md#calls
 lang/requirements/suspendt-protocol/block-on-completed-suspension.hd	runtime	panic:suspension-invalid-state	lang/11-requirements-and-suspension.md#suspendt-protocol
@@ -5452,6 +5452,9 @@ lang/requirements/providers-behind-references/provider-share-no-impl.hd	type	rej
 lang/requirements/providers-behind-references/provider-ref-value.hd	type	reject:type-mismatch	lang/11-requirements-and-suspension.md#r-req.ref.install-value
 lang/types/least-common-type/reference-permission-list-join.hd	runtime	accept	lang/04-type-system.md#r-types.lct.conversions
 lang/control-flow/for-loops/for-map-through-reference.hd	runtime	accept	lang/06-control-flow.md#r-flow.for.collection.reference
+lang/control-flow/for-loops/list-loops-through-references-bind-element-references.hd	runtime	accept	lang/06-control-flow.md#r-flow.for.collection.reference
+lang/control-flow/for-loops/map-loops-through-references-bind-entry-references.hd	runtime	accept	lang/06-control-flow.md#r-flow.for.collection.reference
+lang/control-flow/for-loops/a-shared-list-reference-loop-item-is-read-only.hd	type	reject:not-writable	lang/06-control-flow.md#r-flow.for.collection.reference
 std/collections/set-deque-and-heap-values/collection-structs-copy-and-share.hd	runtime	accept	std/collections.md#r-std-collections.struct.value
 std/collections/deque/a-deque-or-set-loop-owns-or-clones-its-collection.hd	runtime	accept	std/collections.md#r-std-collections.deque.iter.consume
 std/collections/deque/a-push-to-a-deque-while-its-borrowing-cursor-lives-conflicts.hd	type	reject:conflicting-access	std/collections.md#r-std-collections.deque.iter.consume
