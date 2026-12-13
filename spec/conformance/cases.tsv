@@ -8455,6 +8455,7 @@ std/collections/clone-elements/deque-resize.hd	runtime	accept	std/collections.md
 std/collections/clone-elements/span-fill.hd	runtime	accept	std/collections.md#r-std-collections.span-mut.fill.clone-elements
 std/collections/clone-elements/map-get.hd	runtime	accept	std/collections.md#r-std-collections.map.get.clone-elements
 std/collections/clone-elements/map-entries.hd	runtime	accept	std/collections.md#r-std-collections.map.entries.clone-elements
+std/collections/clone-elements/unique.hd	runtime	accept	std/collections.md#r-std-collections.list.unique.clone-elements
 lang/references/pointer-loans/expr/pointer-loan-expr-ref-local-write.hd	runtime	accept	lang/13-values-and-references.md#r-ref.excl.alias.untracked-path
 lang/references/pointer-loans/expr/pointer-loan-expr-ref-local-write-through-call.hd	runtime	accept	lang/13-values-and-references.md#r-ref.excl.alias.untracked-path
 lang/references/pointer-loans/expr/pointer-loan-expr-ref-local-write-through-generic.hd	runtime	accept	lang/13-values-and-references.md#r-ref.excl.alias.untracked-path

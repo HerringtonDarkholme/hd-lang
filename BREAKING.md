@@ -29,6 +29,8 @@ anything says so with a `Breaking: none (<reason>)` trailer.
 
 ## Unreleased
 
+- `List.unique()` now accepts `Clone` elements instead of requiring `Copy`, borrows keys while deduplicating, and clones only the retained first occurrences. A Copy element with a written Clone implementation observes it in the result. (#3083)
+
 - Collection helpers that duplicate elements now use `Clone` rather than requiring `Copy`. A `Copy` element with a written `Clone` implementation observes that implementation in these helpers. (#3083)
 
 - `TcpListener.local_address` and `UdpSocket.local_address` now borrow
