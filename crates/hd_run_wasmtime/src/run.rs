@@ -240,11 +240,10 @@ fn run_image(
                     &module,
                     setup,
                     io,
-                    options.cancel,
+                    options,
                     sampling
                         .as_ref()
                         .map(|sampling| std::sync::Arc::clone(&sampling.profiler)),
-                    options.c,
                 );
                 let mut inst = started.map_err(|e| match e {
                     StartError::Refused(m) | StartError::Engine(m) => m,
