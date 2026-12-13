@@ -11,7 +11,7 @@ enum Expr:
 pub fn main() -> void $ Console:
     let mut names: Map[Expr, string] = {}
     names[Expr.Add(box(Expr.Num(1)), box(Expr.Num(2)))] = "three"
-    println(names[Expr.Add(box(Expr.Num(1)), box(Expr.Num(2)))])
-    println(names.get(Expr.Add(box(Expr.Num(2)), box(Expr.Num(1)))).is_some())
+    println(names[&Expr.Add(box(Expr.Num(1)), box(Expr.Num(2)))])
+    println(names.get(&(Expr.Add(box(Expr.Num(2)), box(Expr.Num(1))))).is_some())
     names[Expr.Add(box(Expr.Num(1)), box(Expr.Num(2)))] = "sum"
     println(names.len())
