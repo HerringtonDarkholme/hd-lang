@@ -1,6 +1,5 @@
 # @dump: stdout
 # @build: dev | release
-# expected: the second inner loop panics with index-out-of-bounds; since the List switch its check is lost and it reads past the end (#3097).
 # A counter below a length read before an outer loop: the outer loop
 # pops the list after the inner loop, so the second inner loop reads past
 # the end and panics (`expr.index.list.range`). The rising-counter proof
