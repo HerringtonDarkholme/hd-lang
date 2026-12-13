@@ -1,5 +1,26 @@
 # A passing case prints no frames. A failing case's text lists its frames,
 # panic site first; its JSON line holds the message only.
+run: hd test
+exit: 1
+stdout: PANIC src/lib.hd:20: sums prices
+stdout:     panic: assertion-failed: total is 10
+stdout:     <std>/testing.hd:LINE std.testing.assert
+stdout:     src/lib.hd:7 shop.total
+stdout:     src/lib.hd:21 test "sums prices"
+stdout:     repro: hd test src/lib.hd --filter "sums prices"
+stdout: PANIC src/lib.hd:23: runs out
+stdout:     panic: explicit-panic: out of stock
+stdout:     src/lib.hd:11 shop.boom
+stdout:     src/lib.hd:24 test "runs out"
+stdout:     repro: hd test src/lib.hd --filter "runs out"
+stdout: PANIC src/lib.hd:26: drops past the end
+stdout:     panic: index-out-of-bounds: list remove index 5 out of bounds for length 2
+stdout:     <std>/collections/list.hd:LINE std.collections.list.List.remove
+stdout:     src/lib.hd:14 shop.drop_far
+stdout:     src/lib.hd:28 test "drops past the end"
+stdout:     repro: hd test src/lib.hd --filter "drops past the end"
+stdout: test result: FAILED. 1 passed; 3 failed; 0 ignored
+
 run: hd test --filter passes
 stdout: test result: ok. 1 passed; 0 failed; 0 ignored
 run: hd test --filter out

@@ -47,41 +47,6 @@ fn text(b: &[u8]) -> String {
     crate::normalize_std_lines(&String::from_utf8_lossy(b))
 }
 
-/// A helper's failed assertion lists std's `assert`, the helper, then the
-/// case; an explicit panic starts at its `panic` call; an index past the
-/// end of a list in std code starts in std, then the user's frames.
-#[test]
-fn a_panic_lists_its_frames_panic_site_first() {
-    let root = package("hd-frames-report", LIB);
-    let out = hd(&root, &["test"]);
-    assert_eq!(
-        text(&out.stdout),
-        "\
-PANIC src/lib.hd:20: sums prices
-    panic: assertion-failed: total is 10
-    <std>/testing.hd:LINE std.testing.assert
-    src/lib.hd:7 shop.total
-    src/lib.hd:21 test \"sums prices\"
-    repro: hd test src/lib.hd --filter \"sums prices\"
-PANIC src/lib.hd:23: runs out
-    panic: explicit-panic: out of stock
-    src/lib.hd:11 shop.boom
-    src/lib.hd:24 test \"runs out\"
-    repro: hd test src/lib.hd --filter \"runs out\"
-PANIC src/lib.hd:26: drops past the end
-    panic: index-out-of-bounds: list remove index 5 out of bounds for length 2
-    <std>/collections/list.hd:LINE std.collections.list.List.remove
-    src/lib.hd:14 shop.drop_far
-    src/lib.hd:28 test \"drops past the end\"
-    repro: hd test src/lib.hd --filter \"drops past the end\"
-test result: FAILED. 1 passed; 3 failed; 0 ignored
-",
-        "{}",
-        text(&out.stderr)
-    );
-    assert_eq!(out.status.code(), Some(1));
-}
-
 /// An omitted assertion reason prints no empty reason text. `assert_equal`
 /// still prints both values, and both forms still identify the source line.
 #[test]
