@@ -13,7 +13,7 @@ pub struct Interner['a]:
 
 impl['a] Interner['a]:
     pub fn intern(&mut self, text: string) -> &'a Symbol:
-        match self.ids.get(text):
+        match self.ids.get(&(text)).copied():
             .Some(found) => return found
             .None => pass
         sym := self.arena.alloc(Symbol { text: text, id: u32(self.ids.len()) })

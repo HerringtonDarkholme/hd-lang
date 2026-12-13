@@ -16,7 +16,7 @@ fn bytes_of[T < Hash](value: T) -> List[u8]:
     recorder.bytes
 
 fn failures(counts: Map[Result[i32, string], i32], key: Result[i32, string]) -> i32:
-    match counts.get(key):
+    match counts.get(&(key)).copied():
         .Some(n) => n
         .None => 0
 
@@ -35,6 +35,6 @@ tests:
         let failure: Result[i32, string] = .Err("late")
         counts[success] = 2
         counts[failure] = 3
-        assert_equal(counts[success], 2, reason="the .Ok key")
-        assert_equal(counts[failure], 3, reason="the .Err key")
+        assert_equal(counts[&success], 2, reason="the .Ok key")
+        assert_equal(counts[&failure], 3, reason="the .Err key")
         assert_equal(failures(counts, .Err("early")), 0, reason="an absent key")

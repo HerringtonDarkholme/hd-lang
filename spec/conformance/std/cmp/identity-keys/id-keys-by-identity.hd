@@ -10,7 +10,7 @@ struct Node:
 
 fn visit(seen: &mut Map[Id[Node], bool], node: *Node) -> bool:
     key := Id { target: node }
-    if seen.get(key).is_some():
+    if seen.get(&(key)).is_some():
         return false
     seen[key] = true
     true
@@ -25,4 +25,4 @@ pub fn main() -> void $ Console:
     println("$first $other $again")
     println(seen.len())
     made := box(Node { label: "a" })
-    println("${Id { target: a } == Id { target: a }} ${seen.get(Id { target: made }).is_some()}")
+    println("${Id { target: a } == Id { target: a }} ${seen.get(&(Id { target: made })).is_some()}")
