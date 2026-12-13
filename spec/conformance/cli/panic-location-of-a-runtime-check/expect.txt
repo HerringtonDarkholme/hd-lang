@@ -9,13 +9,13 @@
 # check in the loop body still panics first.
 run: hd push.hd
 exit: 3
-stderr: panic: borrow-conflict: a `push.Outer` a live reference borrows was written through another `*T`
+stderr: panic: borrow-conflict: a receiver a live reference borrows was lent as `&mut self`
 stderr:     push.hd:7 push.probe
 stderr:     push.hd:12 push.main
 
 run: hd loop.hd
 exit: 3
-stderr: panic: borrow-conflict: a `loop.Outer` a live reference borrows was written through another `*T`
+stderr: panic: borrow-conflict: a receiver a live reference borrows was lent as `&mut self`
 stderr:     loop.hd:7 loop.probe
 stderr:     loop.hd:12 loop.main
 
@@ -49,11 +49,13 @@ run: hd --release row.hd
 exit: 3
 stdout: 12 0
 stderr: panic: index-out-of-bounds: list index out of bounds
+stderr:     <std>/collections/list.hd:LINE std.collections.list.List.index
 stderr:     row.hd:5 row.total
 stderr:     row.hd:11 row.main
 
 run: hd --release order.hd
 exit: 3
 stderr: panic: index-out-of-bounds: list index out of bounds
+stderr:     <std>/collections/list.hd:LINE std.collections.list.List.index
 stderr:     order.hd:4 order.total
 stderr:     order.hd:10 order.main

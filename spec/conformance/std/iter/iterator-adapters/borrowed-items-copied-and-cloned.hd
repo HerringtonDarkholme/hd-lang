@@ -1,0 +1,92 @@
+# test: borrowed-item adapters copy or clone lazily and forward cursor state
+# Spec std/iter Copying and Cloning Borrowed Items: std-iter.copied.value, std-iter.cloned.value, std-iter.ref-adapter.lazy, std-iter.ref-adapter.next, std-iter.ref-adapter.double-ended, std-iter.ref-adapter.exact-size, std-iter.ref-adapter.clone-cursor.
+
+use std.iter.{DoubleEndedIterator, ExactSizeIterator, Iterator}
+
+struct Tracked:
+    values: List[i32]
+    copies: *mut usize
+
+impl Clone for Tracked:
+    fn clone(&self) -> Tracked:
+        *self.copies += 1
+        Tracked { values: self.values.clone(), copies: self.copies }
+
+# The source owns additional state, so Clone forwarding must work without Copy.
+struct OwnedCursor[T, 'a]:
+    source: &'a List[T]
+    at: usize
+    state: List[i32]
+
+impl[T, 'a] Clone for OwnedCursor[T, 'a]:
+    fn clone(&self) -> OwnedCursor[T, 'a]:
+        OwnedCursor { source: self.source, at: self.at, state: self.state.clone() }
+
+impl[T, 'a] Iterator[&'a T] for OwnedCursor[T, 'a]:
+    fn next(&mut self) -> (&'a T)?:
+        if self.at >= self.source.len():
+            return .None
+        at := self.at
+        self.at += 1
+        .Some(&self.source[at])
+
+impl[T, 'a] ExactSizeIterator[&'a T] for OwnedCursor[T, 'a]:
+    fn len(&self) -> usize:
+        self.source.len() - self.at
+
+tests:
+    use std.testing.assert_equal
+
+    it("copies borrowed scalars in order and preserves the source"):
+        let values: List[i32] = [1, 2, 3]
+        let owned: List[i32] = values.iter().copied().collect()
+        assert_equal(&owned, &values)
+        let mut cursor = values.iter().copied()
+        assert_equal(cursor.len(), 3)
+        assert_equal(cursor.next(), .Some(1))
+        assert_equal(cursor.next_back(), .Some(3))
+        assert_equal(cursor.len(), 1)
+        assert_equal(cursor.next(), .Some(2))
+        assert_equal(cursor.next(), .None)
+        assert_equal(cursor.next_back(), .None)
+
+    it("clones non-Copy nested lists into independent owners"):
+        let values: List[List[i32]] = [[1, 2], [3]]
+        let mut owned: List[List[i32]] = values.iter().cloned().collect()
+        owned[0].push(9)
+        assert_equal(&values[0], &[1, 2])
+        assert_equal(&owned[0], &[1, 2, 9])
+        assert_equal(&values[1], &owned[1])
+
+    it("clones only yielded items including back advancement"):
+        let copies: *mut usize = box(0)
+        let values: List[Tracked] = [
+            Tracked { values: [1], copies: copies },
+            Tracked { values: [2], copies: copies },
+        ]
+        let mut cursor = values.iter().cloned()
+        assert_equal(*copies, 0)
+        assert_equal(cursor.len(), 2)
+        _ := cursor.next()
+        assert_equal(*copies, 1)
+        _ := cursor.next_back()
+        assert_equal(*copies, 2)
+        assert_equal(cursor.len(), 0)
+        assert_equal(cursor.next().is_none(), true)
+        assert_equal(*copies, 2)
+
+    it("clones the source position without cloning a pending item"):
+        let copies: *mut usize = box(0)
+        let values: List[Tracked] = [
+            Tracked { values: [1], copies: copies },
+            Tracked { values: [2], copies: copies },
+        ]
+        let mut left = OwnedCursor { source: &values, at: 0, state: [0] }.cloned()
+        _ := left.next()
+        let mut right = left.clone()
+        assert_equal(*copies, 1)
+        assert_equal(left.len(), 1)
+        assert_equal(right.len(), 1)
+        _ := left.next()
+        _ := right.next()
+        assert_equal(*copies, 3)
