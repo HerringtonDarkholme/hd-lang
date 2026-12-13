@@ -73,8 +73,8 @@ pub fn main() -> void $ Console:
         println(describe(t))
     let mut ages: Map[string, i32] = { "ann": 31, "bob": 27 }
     ages["cy"] = 40
-    ann := ages["ann"]
-    cy := ages["cy"]
+    ann := ages[&"ann"]
+    cy := ages[&"cy"]
     println("ann $ann, cy $cy")
     pair := (ann, "years")
     let (n, unit) = pair
