@@ -50,4 +50,4 @@ tests:
         clock := ManualClock::new(Timestamp::from_unix_milliseconds(1000))
         $.with(Mailer=outbox, Clock=clock):
             assert_equal(send_due!(&reminders()), 1, reason="only the due reminder")
-        assert_equal(outbox.sent, ["ada@example.com|Invoice due"], reason="delivery")
+        assert_equal(&outbox.sent, &["ada@example.com|Invoice due"], reason="delivery")
