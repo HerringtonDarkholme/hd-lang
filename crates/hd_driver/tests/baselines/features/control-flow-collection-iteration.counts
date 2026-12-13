@@ -15,9 +15,6 @@ fn by_value(m: Map[string, string]) -> usize:
 fn by_ref(m: &Map[string, string]) -> usize:
     let n: usize = 0
     for (_, v) in m:
-> app/main/by_ref
->   retain string (stored)
->   release (string, &string)? (last use)
         n += v.len()
     n
 

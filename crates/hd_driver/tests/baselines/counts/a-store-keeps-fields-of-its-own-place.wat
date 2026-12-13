@@ -10,7 +10,7 @@
   (import "fixture" "rt:new/class-3" (func $rt:new/class-3 (param i32 i32) (result i32)))
   (import "fixture" "rt:map_seed" (func $rt:map_seed (result i64)))
   (import "fixture" "impl[K < Eq & Hash, V] Map[K, V].with_capacity_seeded[string, i64]" (func $"impl[K < Eq & Hash, V] Map[K, V].with_capacity_seeded[string, i64]" (param i32 i64) (result i32 i32 i32 i32 i32 i64)))
-  (import "fixture" "impl[K < Copy & Eq & Hash, V] FromMapLiteral[K, V] for Map[K, V].literal_insert[string, i64]" (func $"impl[K < Copy & Eq & Hash, V] FromMapLiteral[K, V] for Map[K, V].literal_insert[string, i64]" (param i32 i32 i32 i64)))
+  (import "fixture" "impl[K < Eq & Hash, V] FromMapLiteral[K, V] for Map[K, V].literal_insert[string, i64]" (func $"impl[K < Eq & Hash, V] FromMapLiteral[K, V] for Map[K, V].literal_insert[string, i64]" (param i32 i32 i32 i64)))
   (import "fixture" "rt:new/class-5" (func $rt:new/class-5 (param i32 i32) (result i32)))
   (import "fixture" "impl[T] FromListLiteral[T] for List[T].literal_push[Item]" (func $"impl[T] FromListLiteral[T] for List[T].literal_push[Item]" (param i32 i32 i32 i32)))
   (import "fixture" "impl[T < Clone] Clone for List[T].clone[Item]" (func $"impl[T < Clone] Clone for List[T].clone[Item]" (param i32) (result i32 i32 i32)))
@@ -47,9 +47,9 @@
     i32.load $heap offset=8
     i32.ge_u
     if
-      i32.const 65 ;; &"index-out-of-bounds"
+      i32.const 92 ;; &"index-out-of-bounds"
       i32.const 19
-      i32.const 84 ;; &"list index out of bounds"
+      i32.const 111 ;; &"list index out of bounds"
       i32.const 24
       i32.const 2
       call_indirect $table0 (param i32 i32 i32 i32)
@@ -276,7 +276,7 @@
     i32.const 695 ;; &"a"
     i32.const 1
     i64.const 1
-    call $"impl[K < Copy & Eq & Hash, V] FromMapLiteral[K, V] for Map[K, V].literal_insert[string, i64]"
+    call $"impl[K < Eq & Hash, V] FromMapLiteral[K, V] for Map[K, V].literal_insert[string, i64]"
     local.get $t0
     i32.load $heap offset=88
     local.set $p
@@ -620,7 +620,7 @@
     i32.const 695 ;; &"a"
     i32.const 1
     i64.const 1
-    call $"impl[K < Copy & Eq & Hash, V] FromMapLiteral[K, V] for Map[K, V].literal_insert[string, i64]"
+    call $"impl[K < Eq & Hash, V] FromMapLiteral[K, V] for Map[K, V].literal_insert[string, i64]"
     local.get $t0
     i32.load $heap offset=280
     local.set $p
@@ -812,9 +812,9 @@
     i32.load $heap offset=8
     i32.ge_u
     if
-      i32.const 65 ;; &"index-out-of-bounds"
+      i32.const 92 ;; &"index-out-of-bounds"
       i32.const 19
-      i32.const 84 ;; &"list index out of bounds"
+      i32.const 111 ;; &"list index out of bounds"
       i32.const 24
       i32.const 2
       call_indirect $table0 (param i32 i32 i32 i32)
@@ -1142,7 +1142,7 @@
     i32.const 695 ;; &"a"
     i32.const 1
     i64.const 1
-    call $"impl[K < Copy & Eq & Hash, V] FromMapLiteral[K, V] for Map[K, V].literal_insert[string, i64]"
+    call $"impl[K < Eq & Hash, V] FromMapLiteral[K, V] for Map[K, V].literal_insert[string, i64]"
     local.get $t0
     i32.load $heap offset=48
     local.set $t1
@@ -1401,9 +1401,9 @@
     i32.load $heap offset=8
     i32.ge_u
     if
-      i32.const 65 ;; &"index-out-of-bounds"
+      i32.const 92 ;; &"index-out-of-bounds"
       i32.const 19
-      i32.const 84 ;; &"list index out of bounds"
+      i32.const 111 ;; &"list index out of bounds"
       i32.const 24
       i32.const 2
       call_indirect $table0 (param i32 i32 i32 i32)

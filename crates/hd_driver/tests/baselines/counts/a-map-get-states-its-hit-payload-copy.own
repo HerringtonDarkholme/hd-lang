@@ -5,20 +5,42 @@
 fn lookup[T < Copy](values: Map[string, T], key: string) -> T?:
 > app/main/lookup
 >   local $0 values: Map[string, T] [param read captured]
->   local $1 key: string [param read]
->   %0 = Retain %9 Entry local $0 #0 : ()
->   %1 = Retain %9 Entry local $1 #0 : ()
-    values.get(key)
+>   local $1 key: string [param read captured]
+>   local $2 self: &T? [read]
+>   local $3 value: &T [read assigned]
+>   %0 = Retain %32 Entry local $0 #0 : ()
+>   %1 = Retain %32 Entry local $1 #0 : ()
+    values.get(&key).copied()
 >   %2 = Box #0 #0 : ()
->   %3 = Ref local frame [$0] : &Map[string, T]
->   %4 = Read move [$1] : string
->   %5 = Intrinsic Empty [] : ()
->   %6 = Call std/collections.map/impl[K < Copy & Eq & Hash, V < Clone] Map[K, V].get[string, T] (%3, %4) : T?
->   %7 = Drop [%3] : ()
->   %8 = Drop [$0] : ()
->   %9 = Block %6 : T?
+>   %3 = Box #1 #0 : ()
+>   %4 = Ref local frame [$0] : &Map[string, T]
+>   %5 = Ref local frame [$1] : &string
+>   %6 = Call std/collections.map/impl[K < Eq & Hash, V] Map[K, V] #3.get[string, T] (%4, %5) : &T?
+>   %7 = LoanEnd [%5] : ()
+>   %8 = Drop [%4] : ()
+>   %9 = Store [$2] %6 : ()
+>   %10 = Read borrow [$2] : &T?
+>   %11 = Read copy [*$3] : T
+>   %12 = Retain %11 Value #0 : ()
+>   %13 = NewVariant #1 [%11] : T?
+>   %14 = Block %13 : T?
+>   %15 = NewVariant #0 [] : T?
+>   %16 = Block %15 : T?
+>   %17 = Read borrow [%10 as #1 .0] : &T
+>   %18 = Store [$3] %17 : ()
+>   %20 = Block - : never
+>   %23 = SwitchTag %10 [#1 %20 %22] : never
+>   %24 = Block - : never
+>   %25 = Match %10 [%24 %14 %16] : T?
+>   %26 = Break L0 %25 : never
+>   %27 = Block - : T?
+>   %28 = Scope %27 [] : T?
+>   %29 = Drop [$2] : ()
+>   %30 = Drop [$0] : ()
+>   %31 = Drop [$1] : ()
+>   %32 = Block %28 : T?
 >   exit sub 0 drops [$0 $1]
->   storage sub 0: $0 slot
+>   storage sub 0: $0 slot, $1 slot
 >   summary kept [$0 $1] writes
 
 fn text(values: Map[string, string], key: string) -> string?:
@@ -26,61 +48,69 @@ fn text(values: Map[string, string], key: string) -> string?:
 >   local $0 values: Map[string, string] [param read]
 >   local $1 key: string [param read]
 >   local $2 values: Map[string, string] [read captured]
->   %0 = Retain %17 Entry local $1 #0 : ()
+>   local $3 key: string [read captured]
+>   %0 = Retain %22 Entry local $1 #0 : ()
     lookup(values, key)
->   %1 = Read borrow [$0] : Map[string, string]
->   %2 = Box #2 #0 : ()
->   %3 = Store [$2] %1 : ()
->   %4 = Ref local frame [$2] : &Map[string, string]
->   %5 = Read move [$1] : string
->   %6 = Intrinsic Empty [] : ()
->   %7 = Call std/collections.map/impl[K < Copy & Eq & Hash, V < Clone] Map[K, V].get[string, string] (%4, %5) : string?
->   %8 = LoanEnd [%4] : ()
->   %9 = Break L0 %7 : never
->   %10 = Block - : string?
->   %11 = Scope %10 [] : string?
->   %12 = Intrinsic ParamOwned [0:i32] : bool
->   %13 = Drop [$0] : ()
->   %14 = Block - : ()
->   %15 = If %12 [%14 -] : ()
->   %16 = Release %17 Exit local $0 #2 : ()
->   %17 = Block %11 : string?
->   exit sub 0 drops [$1]
->   storage sub 0: $2 slot
+>   %1 = Read move [$0] : Map[string, string]
+>   %2 = Intrinsic Empty [] : ()
+>   %3 = Read move [$1] : string
+>   %4 = Intrinsic Empty [] : ()
+>   %5 = Box #2 #0 : ()
+>   %6 = Store [$2] %1 : ()
+>   %7 = Box #3 #0 : ()
+>   %8 = Store [$3] %3 : ()
+>   %9 = Ref local frame [$2] : &Map[string, string]
+>   %10 = Ref local frame [$3] : &string
+>   %11 = Call std/collections.map/impl[K < Eq & Hash, V] Map[K, V] #3.get[string, string] (%9, %10) : &string?
+>   %12 = LoanEnd [%10] : ()
+>   %13 = LoanEnd [%9] : ()
+>   %14 = Call std/option/impl['a, T < Copy] (&'a T)?.copied[string] (%11) : string?
+>   %15 = Retain %14 Operation operand 0 #0 : ()
+>   %16 = Drop [%11] : ()
+>   %17 = Break L0 %14 : never
+>   %18 = Block - : string?
+>   %19 = Scope %18 [] : string?
+>   %20 = Drop [$3] : ()
+>   %21 = Drop [$2] : ()
+>   %22 = Block %19 : string?
+>   exit sub 0 drops [$0 $1]
+>   storage sub 0: $2 slot, $3 slot
 >   summary kept [$0 $1]
 
 fn lists(values: Map[string, List[string]], key: string) -> List[string]?:
 > app/main/lists
 >   local $0 values: Map[string, List[string]] [param read captured]
->   local $1 key: string [param read]
+>   local $1 key: string [param read captured]
 >   local $2 found: &List[string] [read assigned]
->   %0 = Retain %24 Entry local $1 #0 : ()
-    match values.get_ref(key):
+>   %0 = Retain %26 Entry local $1 #0 : ()
+    match values.get_ref(&key):
 >   %1 = Box #0 #0 : ()
->   %2 = Ref local frame [$0] : &Map[string, List[string]]
->   %3 = Read move [$1] : string
->   %4 = Intrinsic Empty [] : ()
->   %5 = Call std/collections.map/impl[K < Copy & Eq & Hash, V] Map[K, V].get_ref[string, List[string]] (%2, %3) : &List[string]?
->   %6 = LoanEnd [%2] : ()
->   %20 = Block - : never
->   %21 = Match %5 [%20 %10 %12] : List[string]?
->   %22 = Drop [%5] : ()
->   %23 = Drop [$0] : ()
->   %24 = Block %21 : List[string]?
+>   %2 = Box #1 #0 : ()
+>   %3 = Ref local frame [$0] : &Map[string, List[string]]
+>   %4 = Ref local frame [$1] : &string
+>   %5 = Call std/collections.map/impl[K < Eq & Hash, V] Map[K, V] #2.get_ref[string, List[string]] (%3, %4) : &List[string]?
+>   %6 = LoanEnd [%4] : ()
+>   %7 = LoanEnd [%3] : ()
+>   %21 = Block - : never
+>   %22 = Match %5 [%21 %11 %13] : List[string]?
+>   %23 = Drop [%5] : ()
+>   %24 = Drop [$0] : ()
+>   %25 = Drop [$1] : ()
+>   %26 = Block %22 : List[string]?
         .Some(found) => .Some(found.clone())
->   %7 = Read borrow [$2] : &List[string]
->   %8 = Call std/core/Clone.clone for List[string] [] via Impl (%7) : List[string]
->   %9 = NewVariant #1 [%8] : List[string]?
->   %10 = Block %9 : List[string]?
->   %13 = Read borrow [%5 as #1 .0] : &List[string]
->   %14 = Store [$2] %13 : ()
->   %16 = Block - : never
->   %19 = SwitchTag %5 [#1 %16 %18] : never
+>   %8 = Read borrow [$2] : &List[string]
+>   %9 = Call std/core/Clone.clone for List[string] [] via Impl (%8) : List[string]
+>   %10 = NewVariant #1 [%9] : List[string]?
+>   %11 = Block %10 : List[string]?
+>   %14 = Read borrow [%5 as #1 .0] : &List[string]
+>   %15 = Store [$2] %14 : ()
+>   %17 = Block - : never
+>   %20 = SwitchTag %5 [#1 %17 %19] : never
         .None => .None
->   %11 = NewVariant #0 [] : List[string]?
->   %12 = Block %11 : List[string]?
+>   %12 = NewVariant #0 [] : List[string]?
+>   %13 = Block %12 : List[string]?
 >   exit sub 0 drops [$0 $1]
->   storage sub 0: $0 slot
+>   storage sub 0: $0 slot, $1 slot
 >   summary kept [$0 $1] writes
 
 fn scalar(values: Map[string, i32], key: string) -> i32?:
@@ -88,48 +118,58 @@ fn scalar(values: Map[string, i32], key: string) -> i32?:
 >   local $0 values: Map[string, i32] [param read]
 >   local $1 key: string [param read]
 >   local $2 values: Map[string, i32] [read captured]
->   %0 = Retain %17 Entry local $1 #0 : ()
+>   local $3 key: string [read captured]
+>   %0 = Retain %22 Entry local $1 #0 : ()
     lookup(values, key)
->   %1 = Read borrow [$0] : Map[string, i32]
->   %2 = Box #2 #0 : ()
->   %3 = Store [$2] %1 : ()
->   %4 = Ref local frame [$2] : &Map[string, i32]
->   %5 = Read move [$1] : string
->   %6 = Intrinsic Empty [] : ()
->   %7 = Call std/collections.map/impl[K < Copy & Eq & Hash, V < Clone] Map[K, V].get[string, i32] (%4, %5) : i32?
->   %8 = LoanEnd [%4] : ()
->   %9 = Break L0 %7 : never
->   %10 = Block - : i32?
->   %11 = Scope %10 [] : i32?
->   %12 = Intrinsic ParamOwned [0:i32] : bool
->   %13 = Drop [$0] : ()
->   %14 = Block - : ()
->   %15 = If %12 [%14 -] : ()
->   %16 = Release %17 Exit local $0 #2 : ()
->   %17 = Block %11 : i32?
->   exit sub 0 drops [$1]
->   storage sub 0: $2 slot
+>   %1 = Read move [$0] : Map[string, i32]
+>   %2 = Intrinsic Empty [] : ()
+>   %3 = Read move [$1] : string
+>   %4 = Intrinsic Empty [] : ()
+>   %5 = Box #2 #0 : ()
+>   %6 = Store [$2] %1 : ()
+>   %7 = Box #3 #0 : ()
+>   %8 = Store [$3] %3 : ()
+>   %9 = Ref local frame [$2] : &Map[string, i32]
+>   %10 = Ref local frame [$3] : &string
+>   %11 = Call std/collections.map/impl[K < Eq & Hash, V] Map[K, V] #3.get[string, i32] (%9, %10) : &i32?
+>   %12 = LoanEnd [%10] : ()
+>   %13 = LoanEnd [%9] : ()
+>   %14 = Call std/option/impl['a, T < Copy] (&'a T)?.copied[i32] (%11) : i32?
+>   %15 = Retain %14 Operation operand 0 #0 : ()
+>   %16 = Drop [%11] : ()
+>   %17 = Break L0 %14 : never
+>   %18 = Block - : i32?
+>   %19 = Scope %18 [] : i32?
+>   %20 = Drop [$3] : ()
+>   %21 = Drop [$2] : ()
+>   %22 = Block %19 : i32?
+>   exit sub 0 drops [$0 $1]
+>   storage sub 0: $2 slot, $3 slot
 >   summary kept [$0 $1]
 
 fn unused(values: Map[string, string], key: string) -> void:
+    _ := values.get(&key)
 > app/main/unused
 >   local $0 values: Map[string, string] [param read captured]
->   local $1 key: string [param read]
->   %0 = Retain %13 Entry local $1 #0 : ()
-    _ := values.get(key)
->   %1 = Box #0 #0 : ()
+>   local $1 key: string [param read captured]
+>   %0 = Box #0 #0 : ()
+>   %1 = Box #1 #0 : ()
 >   %2 = Ref local frame [$0] : &Map[string, string]
->   %3 = Read move [$1] : string
->   %4 = Intrinsic Empty [] : ()
->   %5 = Call std/collections.map/impl[K < Copy & Eq & Hash, V < Clone] Map[K, V].get[string, string] (%2, %3) : string?
->   %6 = Drop [%5] : ()
+>   %3 = Ref local frame [$1] : &string
+>   %4 = Call std/collections.map/impl[K < Eq & Hash, V] Map[K, V] #3.get[string, string] (%2, %3) : &string?
+>   %5 = Drop [%4] : ()
+>   %6 = LoanEnd [%3] : ()
 >   %7 = LoanEnd [%2] : ()
 >   %8 = Intrinsic ParamOwned [0:i32] : bool
 >   %9 = Drop [$0] : ()
 >   %10 = Block - : ()
 >   %11 = If %8 [%10 -] : ()
->   %12 = Release %13 Exit local $0 #2 : ()
->   %13 = Block - : ()
->   exit sub 0 drops [$1]
->   storage sub 0: $0 slot
->   summary kept [$0 $1]
+>   %12 = Release %18 Exit local $0 #2 : ()
+>   %13 = Intrinsic ParamOwned [1:i32] : bool
+>   %14 = Drop [$1] : ()
+>   %15 = Block - : ()
+>   %16 = If %13 [%15 -] : ()
+>   %17 = Release %18 Exit local $1 #2 : ()
+>   %18 = Block - : ()
+>   storage sub 0: $0 slot, $1 slot
+>   summary kept [$0] borrows [$1]

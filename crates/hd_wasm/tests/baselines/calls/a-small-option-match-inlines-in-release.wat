@@ -2,28 +2,28 @@
 (module
   (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "copy_clone[f64]" (func $"copy_clone[f64]" (param i32) (result f64)))
-  (import "fixture" "impl[K < Copy & Eq & Hash, V < Clone] Map[K, V].get[i32, f64]" (func $"impl[K < Copy & Eq & Hash, V < Clone] Map[K, V].get[i32, f64]" (param i32 i32) (result i32 f64)))
+  (import "fixture" "impl[K < Eq & Hash, V] Map[K, V] #3.get[i32, f64]" (func $"impl[K < Eq & Hash, V] Map[K, V] #3.get[i32, f64]" (param i32 i32) (result i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 3 funcref))
   (func $scalar_value (param $slot i32) (result i32) (local $v i32)
-    ;; 57 |     match slot:
+    ;; 58 |     match slot:
     block
       block
         block
-    ;; 58 |         .Deleted => +0
+    ;; 59 |         .Deleted => +0
           local.get $slot
           i32.load $heap
           i32.eqz
           br_if 0
-    ;; 59 |         .Occupied(_, v) => v
+    ;; 60 |         .Occupied(_, v) => v
           local.get $slot
           i32.load $heap offset=8
           local.set $v
-    ;; 58 |         .Deleted => +0
+    ;; 59 |         .Deleted => +0
           br 1
-    ;; 57 |     match slot:
+    ;; 58 |     match slot:
           unreachable
         end
         br 1
@@ -32,7 +32,7 @@
     local.get $v
   )
   (func $repeated_scalar_read (result i32) (local $t0 i32) (local $v'1 i32) (local $v'2 i32)
-    ;; 62 |     slot := Slot.Occupied(1, +3)
+    ;; 63 |     slot := Slot.Occupied(1, +3)
     global.get $stack
     global.get $stack_limit
     i32.sub
@@ -59,7 +59,7 @@
     local.get $t0
     i32.const 3
     i32.store $heap offset=16
-    ;; 63 |     scalar_value(&slot) + scalar_value(&slot)
+    ;; 64 |     scalar_value(&slot) + scalar_value(&slot)
     block
       block
         block
@@ -91,14 +91,14 @@
     local.get $v'1
     local.get $v'2
     i32.add
-    ;; 62 |     slot := Slot.Occupied(1, +3)
+    ;; 63 |     slot := Slot.Occupied(1, +3)
     local.get $t0
     i32.const 24
     i32.add
     global.set $stack
   )
   (func $copied_sum (param $xs i32) (result f64) (local $total f64) (local $t1 i32) (local $t0 i32) (local $index i32) (local $value f64) (local $fallback f64)
-    ;; 30 |     for i in 0..xs.len():
+    ;; 31 |     for i in 0..xs.len():
     local.get $xs
     i32.load $heap offset=8
     local.set $t0
@@ -109,17 +109,17 @@
         i32.lt_u
         i32.eqz
         br_if 1
-    ;; 31 |         total += xs.get(i).unwrap_or(0.0)
+    ;; 32 |         total += xs.get(i).unwrap_or(0.0)
         block
           block
             block
-    ;; 30 |     for i in 0..xs.len():
+    ;; 31 |     for i in 0..xs.len():
               local.get $t1
               local.get $t1
               i32.const 1
               i32.add
               local.set $t1
-    ;; 31 |         total += xs.get(i).unwrap_or(0.0)
+    ;; 32 |         total += xs.get(i).unwrap_or(0.0)
               local.tee $index
               local.get $xs
               i32.load $heap offset=8
@@ -145,15 +145,15 @@
         local.get $value
         f64.add
         local.set $total
-    ;; 30 |     for i in 0..xs.len():
+    ;; 31 |     for i in 0..xs.len():
         br 0
       end
     end
-    ;; 32 |     total
+    ;; 33 |     total
     local.get $total
   )
   (func $loan_explicit_user (param $value i32) (result i32)
-    ;; 47 |     explicit_loan(value)
+    ;; 48 |     explicit_loan(value)
     block
       block
         block
@@ -179,7 +179,7 @@
     i32.const 0
   )
   (func $std_sum (param $xs i32) (result f64) (local $total f64) (local $t1 i32) (local $t0 i32) (local $index i32) (local $value f64) (local $fallback f64)
-    ;; 22 |     for i in 0..xs.len():
+    ;; 23 |     for i in 0..xs.len():
     local.get $xs
     i32.load $heap offset=8
     local.set $t0
@@ -190,17 +190,17 @@
         i32.lt_u
         i32.eqz
         br_if 1
-    ;; 23 |         total += xs.get(i).unwrap_or(0.0)
+    ;; 24 |         total += xs.get(i).unwrap_or(0.0)
         block
           block
             block
-    ;; 22 |     for i in 0..xs.len():
+    ;; 23 |     for i in 0..xs.len():
               local.get $t1
               local.get $t1
               i32.const 1
               i32.add
               local.set $t1
-    ;; 23 |         total += xs.get(i).unwrap_or(0.0)
+    ;; 24 |         total += xs.get(i).unwrap_or(0.0)
               local.tee $index
               local.get $xs
               i32.load $heap offset=8
@@ -226,72 +226,72 @@
         local.get $value
         f64.add
         local.set $total
-    ;; 22 |     for i in 0..xs.len():
+    ;; 23 |     for i in 0..xs.len():
         br 0
       end
     end
-    ;; 24 |     total
+    ;; 25 |     total
     local.get $total
   )
   (func $explicit_loan (param $value i32) (result i32)
-    ;; 42 |     match value:
+    ;; 43 |     match value:
     block
       block
         block
           block
-    ;; 43 |         .Some(v) => return v
+    ;; 44 |         .Some(v) => return v
             local.get $value
             i32.eqz
             br_if 1
             br 0
-    ;; 42 |     match value:
+    ;; 43 |     match value:
             unreachable
           end
-    ;; 43 |         .Some(v) => return v
+    ;; 44 |         .Some(v) => return v
           local.get $value
           return
-    ;; 42 |     match value:
+    ;; 43 |     match value:
           br 1
         end
-    ;; 44 |         .None => panic("value")
+    ;; 45 |         .None => panic("value")
         i32.const 432 ;; &"value"
         i32.const 5
         i32.const 0
         call_indirect $table0 (param i32 i32)
         unreachable
-    ;; 42 |     match value:
+    ;; 43 |     match value:
       end
       unreachable
     end
     i32.const 0
   )
   (func $pick (param $value.0 i32) (param $value.1 f64) (param $fallback f64) (result f64)
-    ;; 10 |     match value:
+    ;; 11 |     match value:
     block
       block
         block
-    ;; 11 |         .Some(v) => v
+    ;; 12 |         .Some(v) => v
           local.get $value.0
           i32.eqz
           br_if 1
           br 0
-    ;; 10 |     match value:
+    ;; 11 |     match value:
           unreachable
         end
-    ;; 11 |         .Some(v) => v
+    ;; 12 |         .Some(v) => v
         local.get $value.1
-    ;; 10 |     match value:
+    ;; 11 |     match value:
         return
       end
-    ;; 12 |         .None => fallback
+    ;; 13 |         .None => fallback
       local.get $fallback
-    ;; 10 |     match value:
+    ;; 11 |     match value:
       return
     end
     f64.const 0x0p+0
   )
   (func $user_sum (param $xs i32) (result f64) (local $total f64) (local $t1 i32) (local $t0 i32) (local $index i32) (local $v f64) (local $fallback f64)
-    ;; 16 |     for i in 0..xs.len():
+    ;; 17 |     for i in 0..xs.len():
     local.get $xs
     i32.load $heap offset=8
     local.set $t0
@@ -302,17 +302,17 @@
         i32.lt_u
         i32.eqz
         br_if 1
-    ;; 17 |         total += pick(xs.get(i), 0.0)
+    ;; 18 |         total += pick(xs.get(i), 0.0)
         block
           block
             block
-    ;; 16 |     for i in 0..xs.len():
+    ;; 17 |     for i in 0..xs.len():
               local.get $t1
               local.get $t1
               i32.const 1
               i32.add
               local.set $t1
-    ;; 17 |         total += pick(xs.get(i), 0.0)
+    ;; 18 |         total += pick(xs.get(i), 0.0)
               local.tee $index
               local.get $xs
               i32.load $heap offset=8
@@ -338,35 +338,80 @@
         local.get $v
         f64.add
         local.set $total
-    ;; 16 |     for i in 0..xs.len():
+    ;; 17 |     for i in 0..xs.len():
         br 0
       end
     end
-    ;; 18 |     total
+    ;; 19 |     total
     local.get $total
   )
-  (func $map_value (param $values i32) (param $key i32) (result f64) (local $value f64)
-    ;; 35 |     values.get(key).unwrap_or(0.0)
+  (func $map_value (param $values i32) (param $t1 i32) (result f64) (local $t0 i32) (local $t3 i32) (local $t2 f64) (local $value f64)
+    ;; 36 |     values.get(&key).copied().unwrap_or(0.0)
+    global.get $stack
+    global.get $stack_limit
+    i32.sub
+    i32.const 16
+    i32.lt_u
+    if
+      call $rt:panic
+      unreachable
+    end
+    global.get $stack
+    i32.const 16
+    i32.sub
+    local.tee $t0
+    global.set $stack
+    local.get $t0
+    i64.const 0
+    i64.store $heap
+    local.get $t0
+    local.get $t1
+    i32.store $heap offset=8
     local.get $values
-    local.get $key
-    call $"impl[K < Copy & Eq & Hash, V < Clone] Map[K, V].get[i32, f64]"
-    local.set $value
+    local.get $t0
+    i32.const 8
+    i32.add
+    call $"impl[K < Eq & Hash, V] Map[K, V] #3.get[i32, f64]"
     local.set $values
     block
       block
+        block
+          local.get $values
+          i32.eqz
+          br_if 1
+          br 0
+          unreachable
+        end
+        i32.const 1
         local.get $values
-        i32.eqz
-        br_if 1
-        br 0
-        unreachable
+        f64.load $heap
+        local.set $t2
+        local.set $t3
+        br 1
       end
-      local.get $value
-      return
     end
-    f64.const 0x0p+0
+    block
+      block
+        block
+          local.get $t3
+          i32.eqz
+          br_if 1
+          local.get $t2
+          local.set $value
+          br 0
+          unreachable
+        end
+        br 1
+      end
+    end
+    local.get $value
+    local.get $t0
+    i32.const 16
+    i32.add
+    global.set $stack
   )
   (func $loan_value (param $value i32) (result i32)
-    ;; 39 |     value.expect("value")
+    ;; 40 |     value.expect("value")
     block
       block
         block

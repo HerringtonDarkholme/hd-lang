@@ -98,7 +98,7 @@
     i32.eqz
     if
       i32.const 3
-      i32.const 11252 ;; &"file was not opened for writing"
+      i32.const 11208 ;; &"file was not opened for writing"
       i32.const 31
       return
     end

@@ -7,7 +7,7 @@
   (import "fixture" "rt:map_seed" (func $rt:map_seed (result i64)))
   (import "fixture" "impl[K < Eq & Hash, V] Map[K, V].with_capacity_seeded[string, string]" (func $"impl[K < Eq & Hash, V] Map[K, V].with_capacity_seeded[string, string]" (param i32 i64) (result i32 i32 i32 i32 i32 i64)))
   (import "fixture" "retain" (func $retain (param i32)))
-  (import "fixture" "impl[K < Copy & Eq & Hash, V] FromMapLiteral[K, V] for Map[K, V].literal_insert[string, string]" (func $"impl[K < Copy & Eq & Hash, V] FromMapLiteral[K, V] for Map[K, V].literal_insert[string, string]" (param i32 i32 i32 i32 i32)))
+  (import "fixture" "impl[K < Eq & Hash, V] FromMapLiteral[K, V] for Map[K, V].literal_insert[string, string]" (func $"impl[K < Eq & Hash, V] FromMapLiteral[K, V] for Map[K, V].literal_insert[string, string]" (param i32 i32 i32 i32 i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
@@ -256,7 +256,7 @@
     local.get $k.1
     local.get $v.0
     local.get $v.1
-    call $"impl[K < Copy & Eq & Hash, V] FromMapLiteral[K, V] for Map[K, V].literal_insert[string, string]"
+    call $"impl[K < Eq & Hash, V] FromMapLiteral[K, V] for Map[K, V].literal_insert[string, string]"
     local.get $t0
     i32.const 8
     i32.add
@@ -264,7 +264,7 @@
     i32.const 5
     local.get $v.0
     local.get $v.1
-    call $"impl[K < Copy & Eq & Hash, V] FromMapLiteral[K, V] for Map[K, V].literal_insert[string, string]"
+    call $"impl[K < Eq & Hash, V] FromMapLiteral[K, V] for Map[K, V].literal_insert[string, string]"
     local.get $t0
     i32.load $heap offset=8
     local.get $t0

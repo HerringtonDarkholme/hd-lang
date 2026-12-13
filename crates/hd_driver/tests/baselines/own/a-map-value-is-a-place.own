@@ -21,35 +21,37 @@ fn add(stock: &mut Stock, n: i32) -> void:
 fn restock(mut shelves: Map[string, Stock], name: string) -> Map[string, Stock]:
 > app/main/restock
 >   local $0 shelves: Map[string, Stock] [param read assigned captured captured-assigned]
->   local $1 name: string [param read]
->   %1 = Retain %25 Entry local $1 #0 : ()
-    add(&mut shelves[name], 1)
+>   local $1 name: string [param read captured]
+>   %1 = Retain %27 Entry local $1 #0 : ()
+    add(&mut shelves[&name], 1)
 >   %0 = FlagSet [$0] #2 : ()
 >   %2 = Box #0 #0 : ()
->   %3 = Ref mut local frame [$0] : &mut Map[string, Stock]
->   %4 = Read copy [$1] : string
->   %5 = Retain %4 Value #0 : ()
->   %6 = Call std/ops/IndexMut.index_mut for Map[string, Stock] [string] via Impl (%3, %4) : &mut Stock
->   %7 = LoanEnd [%3] : ()
->   %8 = Ref mut local [*%6] : &mut Stock
->   %9 = Drop [%6] : ()
->   %10 = LoanBegin %8 #1 : ()
->   %11 = Call app/main/add[] (%8, 1:i32) : ()
->   %12 = LoanClose %10 : ()
->   %13 = Drop [%8] : ()
->   %25 = Block %23 : Map[string, Stock]
-    shelves[name].count = 5
->   %14 = Ref mut local frame [$0] : &mut Map[string, Stock]
->   %15 = Read move [$1] : string
->   %16 = Intrinsic Empty [] : ()
->   %17 = Call std/ops/IndexMut.index_mut for Map[string, Stock] [string] via Impl (%14, %15) : &mut Stock
->   %18 = LoanEnd [%14] : ()
->   %19 = Coerce 5:i32 [Weaken -] : i32
->   %20 = Store [*%17 .count] %19 : ()
->   %21 = Drop [%17] : ()
+>   %3 = Box #1 #0 : ()
+>   %4 = Ref mut local frame [$0] : &mut Map[string, Stock]
+>   %5 = Ref local frame [$1] : &string
+>   %6 = Call std/ops/IndexMut.index_mut for Map[string, Stock] [&string] via Impl (%4, %5) : &mut Stock
+>   %7 = LoanEnd [%5] : ()
+>   %8 = LoanEnd [%4] : ()
+>   %9 = Ref mut local [*%6] : &mut Stock
+>   %10 = Drop [%6] : ()
+>   %11 = LoanBegin %9 #1 : ()
+>   %12 = Call app/main/add[] (%9, 1:i32) : ()
+>   %13 = LoanClose %11 : ()
+>   %14 = Drop [%9] : ()
+>   %27 = Block %25 : Map[string, Stock]
+    shelves[&name].count = 5
+>   %15 = Ref mut local frame [$0] : &mut Map[string, Stock]
+>   %16 = Ref local frame [$1] : &string
+>   %17 = Call std/ops/IndexMut.index_mut for Map[string, Stock] [&string] via Impl (%15, %16) : &mut Stock
+>   %18 = LoanEnd [%16] : ()
+>   %19 = LoanEnd [%15] : ()
+>   %20 = Coerce 5:i32 [Weaken -] : i32
+>   %21 = Store [*%17 .count] %20 : ()
+>   %22 = Drop [%17] : ()
+>   %23 = Drop [$1] : ()
     shelves
->   %22 = FlagClear [$0] #2 : ()
->   %23 = Read move [$0] : Map[string, Stock]
->   %24 = Intrinsic Empty [] : ()
+>   %24 = FlagClear [$0] #2 : ()
+>   %25 = Read move [$0] : Map[string, Stock]
+>   %26 = Intrinsic Empty [] : ()
 >   exit sub 0 drops [$0 $1]
->   storage sub 0: $0 slot
+>   storage sub 0: $0 slot, $1 slot

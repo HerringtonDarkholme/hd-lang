@@ -9,13 +9,13 @@ struct Tally:
     log: string
 
 fn map_add(m: &mut Map[string, i64], k: string) -> void:
-    m[k] += 1
+    m[&k] += 1
 > app/main/map_add
 >   local $0 m: &mut Map[string, i64] [param read]
->   local $1 k: string [param read]
+>   local $1 k: string [param read captured]
 >   %0 = Read [$0] : &mut Map[string, i64]
->   %1 = Read [$1] : string
->   %2 = Call std/ops/IndexMut.index_mut for Map[string, i64] [string] via Impl (%0, %1) : &mut i64
+>   %1 = Ref local [$1] : &string
+>   %2 = Call std/ops/IndexMut.index_mut for Map[string, i64] [&string] via Impl (%0, %1) : &mut i64
 >   %3 = Read [*%2] : i64
 >   %4 = Prim Add [%3 1:i64] : i64
 >   %5 = Store [*%2] %4 : ()
