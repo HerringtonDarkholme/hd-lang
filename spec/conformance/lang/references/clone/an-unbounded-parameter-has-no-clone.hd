@@ -1,0 +1,4 @@
+# test: an unbounded type parameter has no clone method without a Clone bound
+# Spec lang/13 ref.clone.copy.parameter.
+fn duplicate[T](value: &T) -> T:
+    value.clone() # diagnostic: unknown-method

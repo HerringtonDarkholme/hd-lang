@@ -17,7 +17,7 @@ use hd_base::StageResult;
 use hd_base::{HashMap, HashSet, LocalId, SliceSort as _};
 use hd_diag::Code;
 use hd_resolve::{Item, ItemData};
-use hd_syntax::{SyntaxKind, TokenKind};
+use hd_syntax::SyntaxKind;
 use hd_tir::Callee;
 use hd_tir::ir::{Body, NONE, PlaceRoot, Proj, Ref, Role, Tag, Topology};
 use hd_tir::own::flow::{BitArena, Flow, Forward, Suites, forward};
@@ -993,9 +993,9 @@ impl Ck<'_, '_> {
 
     /// `ref.copy.generic.fix`: a value whose type is a type parameter, or
     /// a trait's `Self`, copies once that declaration implies `Copy`: `T`
-    /// becomes `T < Copy`, `T < Ord` becomes `T < Ord & Copy`, a deprecated
-    /// `?Copy` loses its `?`, and `trait Shape` becomes `trait Shape <
-    /// Copy`. The innermost declaration of that name around the use `at`
+    /// becomes `T < Copy`, `T < Ord` becomes `T < Ord & Copy`, and
+    /// `trait Shape` becomes `trait Shape < Copy`. The innermost declaration
+    /// of that name around the use `at`
     /// is the one in scope, as names resolve. Cost: one walk up the use's
     /// ancestors, on an error only.
     pub(crate) fn copy_bound_fix(&mut self, ty: Ty, at: hd_base::NodeIdx) {
@@ -1009,23 +1009,10 @@ impl Ck<'_, '_> {
         let name = hd_resolve::show_ty(&self.cx.names, ty);
         let (src, file) = (self.cx.src, self.cx.src.file);
         let (tree, toks) = (&src.parse.tree, &src.parse.tokens);
-        // The edit on a bound list: drop the `?` of `?Copy`, else add `& Copy`.
+        // Existing bounds keep their meaning; append the required marker.
         let in_list = |bl: hd_syntax::NodeRef<'_>| {
-            let relaxed = bl.direct_tokens().find(|&t| {
-                toks.kind(t) == TokenKind::Question
-                    && bl.children().any(|b| {
-                        b.first_token().raw() == t.raw() + 1
-                            && b.last_token() == b.first_token()
-                            && src.text(b.first_token()) == "Copy"
-                    })
-            });
-            relaxed.map_or_else(
-                || {
-                    let hi = src.span(bl).hi;
-                    (hd_base::Span { file, lo: hi, hi }, " & Copy")
-                },
-                |q| (src.token_span(q), ""),
-            )
+            let hi = src.span(bl).hi;
+            (hd_base::Span { file, lo: hi, hi }, " & Copy")
         };
         let after = |hi: u32| (hd_base::Span { file, lo: hi, hi }, " < Copy");
         let mut cur = (at != hd_base::NodeIdx::NONE).then_some(at);

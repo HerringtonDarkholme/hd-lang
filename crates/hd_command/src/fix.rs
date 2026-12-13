@@ -35,15 +35,11 @@ enum Mode {
 
 impl Mode {
     /// Lint autofixes have the stronger, semantic bar from #805. The proven
-    /// behavior-preserving lint edits remove a redundant `mut` and a
-    /// `?Copy`, which adds no bound (`ref.copy.relaxed.deprecated`).
+    /// behavior-preserving lint edit removes a redundant `mut`.
     fn accepts(self, code: Option<hd_diag::Code>) -> bool {
         match self {
             Self::Check => true,
-            Self::Lint => matches!(
-                code,
-                Some(hd_diag::Code::RedundantLetMut | hd_diag::Code::DeprecatedRelaxedCopy)
-            ),
+            Self::Lint => matches!(code, Some(hd_diag::Code::RedundantLetMut)),
         }
     }
 }

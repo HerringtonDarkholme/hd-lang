@@ -328,7 +328,7 @@ pub(crate) fn row(
     }
     if trait_ == s.copy {
         // An environment clause answers a parameter before this row; a
-        // parameter it does not answer was declared `?Copy`. So it does
+        // parameter it does not answer has no `Copy` bound. So it does
         // an opaque result, by its written bound alone: its hidden type's
         // copies do not leak (`ref.copy.opaque`).
         if matches!(t, TyData::Param(_) | TyData::Opaque { .. }) {
@@ -1082,7 +1082,7 @@ fn sync_parts(
 /// (`module.rt.drop.not-copy.declaration`): the `Copy` row's own walk
 /// ([`copy_parts`]) over the declaration's identity type `D[P..]`. The
 /// walk leaves each parameter for an environment and judges none, so no
-/// parameter counts, `?Copy` or not: only a part held by value that is a
+/// parameter counts, with or without a `Copy` bound: only a part held by value that is a
 /// `&mut`, a declaration declared `!Copy`, or one holding either, fails.
 /// Cost: the identity type's distinct nodes, once per asked declaration.
 #[must_use]

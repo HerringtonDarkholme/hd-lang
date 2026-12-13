@@ -5809,6 +5809,7 @@ lang/annotations/typed-derivation/derivation-blocks/derivation-block-hash.hd	typ
 std/task/join-list/task-all-list-private.hd	type	reject:private-import	std/task.md#r-std-task.map-all.private-engine
 std/task/map-join/task-map-all-keeps-input-order-and-cancels-every-pending-call-at-scale.hd	runtime	accept	std/task.md#r-std-task.map-all.like-all
 std/task/map-join/map-join-work-borrows-from-the-caller.hd	runtime	accept	std/task.md#r-std-task.map-all.generic
+std/task/map-join/map-join-moves-each-non-copyable-item-into-its-call.hd	runtime	accept	std/task.md#r-std-task.map-all.start-order
 std/task/channels/channel-producer-consumer.hd	runtime	accept	std/task.md#r-std-task.channel.recv
 std/task/channels/channel-close-drain.hd	runtime	accept	std/task.md#r-std-task.channel.close
 std/task/channels/channel-full-blocks-sender.hd	runtime	accept	std/task.md#r-std-task.channel.send
@@ -6569,7 +6570,6 @@ lang/references/moves/copy-negative-impl-other-trait.hd	type	reject:invalid-nega
 lang/traits/unsupported-trait-extensions/negative-impl-display-rejected.hd	type	reject:invalid-negative-impl	lang/09-traits.md#r-trait.unsupported.features
 lang/references/moves/copy-negative-impl-primitive.hd	type	reject:invalid-negative-impl	lang/13-values-and-references.md#r-ref.copy.opt-out.invalid
 lang/references/moves/copy-impl-is-sealed.hd	type	reject:sealed-trait-implementation	lang/13-values-and-references.md#r-ref.copy.no-impl
-lang/references/moves/copy-relaxed-bound-other-trait.hd	type	reject:invalid-relaxed-bound	lang/13-values-and-references.md#r-ref.copy.generic.relaxed.only
 lang/references/moves/copy-plain-trait-implemented-by-opt-out.hd	type	accept	lang/13-values-and-references.md#r-ref.copy.trait.explicit
 lang/traits/runtime-type-identity/inspectable-relaxed-copy-runtime-type-non-copy.hd	type	accept	lang/09-traits.md#r-trait.inspect.relaxed
 lang/references/moves/copy-default-copyable-cases.hd	type	accept	lang/13-values-and-references.md#r-ref.copy.generic.explicit
@@ -6586,7 +6586,6 @@ lang/traits/generic-bounds-and-static-dispatch/generic-alias-type-argument-bound
 lang/traits/generic-bounds-and-static-dispatch/variant-type-argument-bound-unsatisfied.hd	type	reject:unsatisfied-trait-bound	lang/09-traits.md#r-trait.bound.unsatisfied
 lang/traits/generic-bounds-and-static-dispatch/construction-type-argument-bound-satisfied.hd	type	accept	lang/09-traits.md#r-trait.bound.unsatisfied
 lang/references/moves/copy-local-fn-parameter-used-twice-moves.hd	type	reject:use-of-moved-value	lang/13-values-and-references.md#r-ref.copy.generic.explicit
-lang/references/moves/copy-relaxed-local-fn-bound-other-trait.hd	type	reject:invalid-relaxed-bound	lang/13-values-and-references.md#r-ref.copy.generic.relaxed.only
 lang/references/moves/copy-local-fn-parameter-moves-once.hd	runtime	accept	lang/13-values-and-references.md#r-ref.copy.generic.explicit
 lang/traits/generic-bounds-and-static-dispatch/trait-resolution-depth-method-lookup.hd	type	reject:trait-resolution-depth	lang/09-traits.md#r-trait.bound.depth.limit
 lang/traits/generic-bounds-and-static-dispatch/trait-resolution-depth-in-instantiation-trial.hd	type	reject:trait-resolution-depth	lang/09-traits.md#r-trait.bound.depth.limit
@@ -7201,7 +7200,6 @@ lang/grammar/crossing-parameters/marker-bound-parameter.hd	parse	accept	lang/02-
 lang/grammar/crossing-parameters/marker-bound-in-field.hd	parse	reject:syntax-error	lang/02-grammar.md#r-grammar.fn.crossing-parameter.positions
 lang/grammar/crossing-parameters/marker-bound-in-result.hd	parse	reject:syntax-error	lang/02-grammar.md#r-grammar.fn.crossing-parameter.positions
 lang/grammar/crossing-parameters/marker-bound-in-nested-parameter-type.hd	parse	reject:syntax-error	lang/02-grammar.md#r-grammar.fn.crossing-parameter.positions
-lang/grammar/generic-parameters-and-bounds/associated-type-relaxed-bound.hd	parse	reject:syntax-error	lang/02-grammar.md#r-grammar.generic.bound.relaxed
 lang/references/reference-types/shared-counted-reference-to-function-type.hd	parse	reject:syntax-error	lang/13-values-and-references.md#r-ref.type.counted-no-function
 lang/grammar/types/fn-bound-rest-before-input.hd	parse	reject:syntax-error	lang/02-grammar.md#r-grammar.type.rest.elsewhere
 lang/grammar/types/type-argument-rest-element.hd	parse	reject:syntax-error	lang/02-grammar.md#r-grammar.type.rest.elsewhere
@@ -8367,7 +8365,7 @@ lang/references/clone/a-derived-clone-needs-clone-members.hd	type	reject:member-
 lang/references/clone/tuples-clone-each-element.hd	runtime	accept	lang/13-values-and-references.md#r-ref.clone.tuple
 lang/references/clone/unions-clone-the-active-member.hd	runtime	accept	lang/13-values-and-references.md#r-ref.clone.union
 lang/references/clone/optionals-and-results-clone-their-payload.hd	runtime	accept	lang/13-values-and-references.md#r-ref.clone.std
-lang/references/clone/a-relaxed-parameter-has-no-clone.hd	type	reject:unknown-method	lang/13-values-and-references.md#r-ref.clone.copy.parameter
+lang/references/clone/an-unbounded-parameter-has-no-clone.hd	type	reject:unknown-method	lang/13-values-and-references.md#r-ref.clone.copy.parameter
 lang/references/clone/a-mut-reference-is-not-clone.hd	type	reject:unsatisfied-trait-bound	lang/13-values-and-references.md#r-ref.clone.mut-reference
 std/collections/uniqlist/a-uniq-list-clones-each-element.hd	runtime	accept	std/collections.md#r-std-collections.list.clone
 std/collections/uniqmap/a-uniq-map-clone-keeps-order-and-clones-values.hd	runtime	accept	std/collections.md#r-std-collections.map.clone-members

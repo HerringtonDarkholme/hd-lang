@@ -2109,7 +2109,7 @@ impl Env<'_> {
             }
             match pool.get(t) {
                 // Copy-bound arguments may be lent to the constructor.
-                // Only a ?Copy parameter needs a possible ownership transfer.
+                // Only a parameter without a Copy bound needs a possible ownership transfer.
                 TyData::Param(_) if self.copies(t) != Tri::Yes => return true,
                 TyData::Assoc { .. } | TyData::Opaque { .. } => return true,
                 _ => work.extend(hd_layout::facts::value_part_types(pool, self, t)),
@@ -2367,7 +2367,7 @@ impl Env<'_> {
                 )
             };
             let open = if s.copies == Tri::Maybe {
-                " (a `?Copy` parameter)"
+                " (a type parameter without a Copy bound)"
             } else {
                 ""
             };

@@ -111,7 +111,7 @@ pub use reason::{EXIT_DROP, OVERWRITTEN, Reason, copy_reasons, reason};
 pub enum Tri {
     No,
     Yes,
-    /// It holds a type parameter declared `?Copy`, which an instance
+    /// It holds a type parameter without a `Copy` bound, which an instance
     /// decides: only a generic item's own body holds one.
     Maybe,
 }
@@ -586,7 +586,7 @@ pub trait OwnCx {
     }
     /// Whether a value of `ty` may be copied (`ref.copy.structure`): `No`
     /// when it holds a type declared `!Copy` by value, `Maybe` when it
-    /// holds a type parameter declared `?Copy`, which an instance decides.
+    /// holds a type parameter without a `Copy` bound, which an instance decides.
     /// A `&mut` counts as copied here: a copy of one is a reborrow, which
     /// takes no count. The copy verifier ([`uncopied`]) reads it. The
     /// default answers yes.
@@ -1081,7 +1081,7 @@ pub struct Uncopied {
     pub retain: bool,
     /// The copied value's type.
     pub ty: Ty,
-    /// `Maybe`: the type holds a `?Copy` type parameter, so only some
+    /// `Maybe`: the type holds a type parameter without a `Copy` bound, so only some
     /// instances copy a non-copyable value; `No`: every instance does.
     pub copies: Tri,
 }
@@ -2311,7 +2311,7 @@ pub(crate) mod tests {
     const LIST: Ty = Ty(1_000_000);
     /// A counted type declared `!Copy`.
     const UNIQ: Ty = Ty(1_000_001);
-    /// A counted type that holds a `?Copy` type parameter.
+    /// A counted type that holds a type parameter without a `Copy` bound.
     const OPEN: Ty = Ty(1_000_002);
     /// A non-copyable value with no counted fields or drop hook.
     const UNCOUNTED: Ty = Ty(1_000_003);

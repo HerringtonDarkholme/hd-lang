@@ -29,6 +29,7 @@ anything says so with a `Breaking: none (<reason>)` trailer.
 
 ## Unreleased
 
+- The obsolete `?Copy` bound syntax is removed; relaxed bounds now fail normal syntax checking, and `deprecated-relaxed-copy` and `invalid-relaxed-bound` are retired. Leave a generic parameter or trait unbounded, or name `Copy` explicitly when its values must copy. (#3086)
 - CLI conformance `expect.txt` `run:` lines now use POSIX shell word splitting. Use quotes or backslash escapes to keep spaces in one argument and preserve literal quote/backslash characters. (#3080)
 - `List.unique()` now accepts `Clone` elements instead of requiring `Copy`, borrows keys while deduplicating, and clones only the retained first occurrences. A Copy element with a written Clone implementation observes it in the result. (#3083)
 

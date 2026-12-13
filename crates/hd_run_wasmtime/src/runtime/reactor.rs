@@ -28,8 +28,6 @@ pub fn now_ns() -> i128 {
     i128::try_from(START.get_or_init(Instant::now).elapsed().as_nanos()).unwrap_or(i128::MAX)
 }
 
-pub const NS_PER_MS: i128 = 1_000_000;
-
 /// One read of standard input: a line without its ending, all the rest,
 /// or the next bytes as read; `Ok(None)` at the end of input (and every
 /// time after), `Err(code)` when it cannot be read.
