@@ -45,7 +45,6 @@ std/http/streamed-bodies/serve-streams.hd	#3116	node@checked	runtime-exit in che
 cli/dbg-structural-printer	#3098		#3059 migration: CLI case fails after the switch
 cli/repl-host	#3098		List value display: dbg_layout copies a non-copyable List
 cli/repl-value	#3098		List value display: dbg_layout copies a non-copyable List
-std/host/map-providers/map-args-env.hd	#3081		#3059 migration: use-of-moved-value
 lang/modules/prelude/dbg-without-requirement.hd	#3098		internal-error: dbg_layout copies a List
 lang/expressions/expression-categories/a-compound-element-store-whose-right-side-reads-the-same-list.hd	#3109		conflicting-access: compound element store reads the same list
 lang/references/reading-through-a-reference/a-reference-layout-keeps-copy-and-store-counts-balanced.hd	#3116	node@checked	runtime-exit in checked builds only
@@ -81,3 +80,4 @@ lang/types/map-key-types/nominal-map-key.hd	#3092		extra FromMapLiteral diagnost
 lang/types/map-key-types/tuple-map-key.hd	#3092		extra FromMapLiteral diagnostic after an invalid key bound
 lang/types/map-key-types/map-key-types.hd	#3122		valid generic Map argument value literal defaults to usize instead of known i32
 lang/references/dependent-results/a-counted-copy-in-a-borrowing-loop-keeps-its-own-loan.hd	#3108		false conflicting-access: counted pointer copied out of the ended loop retains the list loan
+std/host/map-providers/map-args-env.hd	#3127		Args provider observers still consume self; compiler lane owns borrowed-provider migration
