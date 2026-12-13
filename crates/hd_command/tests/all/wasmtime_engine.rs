@@ -454,18 +454,18 @@ fn panics_report_and_end_with_status_3() {
 fn test_reports_list_the_same_panic_frames() {
     let dir = program(
         "frames",
-        "fn pick(xs: List[i32], i: usize) -> i32:\n    xs[i]\n\n\
-         fn boom() -> void:\n    panic(\"out of stock\")\n\n\
-         tests:\n    it(\"picks past the end\"):\n        pick([1, 2], 5)\n\n    \
-         it(\"runs out\"):\n        boom()\n",
+        include_str!("programs/wasmtime_engine/test_reports_list_the_same_panic_frames.hd"),
     );
     let out = both(&dir, &["test", "main.hd"]);
     // A single file's functions are named after its stem.
     assert_eq!(
-        text(&out.stdout).lines().collect::<Vec<_>>(),
+        crate::normalize_std_lines(&text(&out.stdout))
+            .lines()
+            .collect::<Vec<_>>(),
         [
             "PANIC main.hd:8: picks past the end",
             "    panic: index-out-of-bounds: list index out of bounds",
+            "    <std>/collections/list.hd:LINE std.collections.list.List.index",
             "    main.hd:2 main.pick",
             "    main.hd:9 test \"picks past the end\"",
             "    repro: hd test main.hd --filter \"picks past the end\"",
