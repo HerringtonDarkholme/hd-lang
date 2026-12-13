@@ -1,8 +1,8 @@
 pub trait Zeta:
-    fn z(self) -> i64
+    fn z(&self) -> i64
 
 pub trait Alpha:
-    fn a(self) -> i64
+    fn a(&self) -> i64
 
 pub type Prep = $ Console + Alpha + Zeta
 
