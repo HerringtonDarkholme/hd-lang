@@ -1,0 +1,49 @@
+# @dump: own
+# @build: dev
+# The checker reads a matched local in place (`Read borrow`). Where no
+# path uses the local, or a part of it, after that read, the read takes
+# the value instead (`Read move`), as Swift consumes a value at its last
+# use: the arms move payloads out of the read's value and the local's drop
+# has nothing left to release. `again` reads `local` after the match, so
+# its match keeps the borrow and the value stays in place. `part` reads
+# one field after matching another: the two parts do not overlap, so the
+# match still moves its field.
+struct Photo:
+    width: u32
+    pixels: List[u8]
+
+impl !Copy for Photo
+
+struct Pair:
+    left: Photo?
+    right: Photo?
+
+impl !Copy for Pair
+
+fn keep(photo: Photo) -> u32:
+    photo.width + u32(photo.pixels.len())
+
+fn last(photo: Photo?) -> u32:
+    let local = photo
+    match local:
+        .Some(p) => keep(p)
+        .None => 0
+
+fn again(photo: Photo?) -> u32:
+    let local = photo
+    let n = match local:
+        .Some(_) => u32(1)
+        .None => 0
+    n + width(local)
+
+fn width(photo: Photo?) -> u32:
+    match photo:
+        .Some(p) => p.width
+        .None => 0
+
+fn part(pair: Pair) -> u32:
+    let local = pair
+    let n = match local.left:
+        .Some(p) => keep(p)
+        .None => 0
+    n + width(local.right)

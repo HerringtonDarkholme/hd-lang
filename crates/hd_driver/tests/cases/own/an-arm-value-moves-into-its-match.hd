@@ -1,0 +1,33 @@
+# @dump: own stdout
+# @build: dev | release
+# An arm's value moves into the value its match or `If` selects, a new
+# one, as MIR assigns each arm's operand to the match's destination. A
+# payload read in place in an arm (`_ := r?` reads the payload of `r`)
+# therefore moves into the match's value, which `_ :=` drops once; the
+# matched parameter keeps nothing it gave away.
+struct Photo:
+    width: u32
+    pixels: List[u8]
+
+impl !Copy for Photo
+
+fn photo(width: u32) -> Photo?:
+    .Some(Photo { width: width, pixels: [1, 2] })
+
+fn picked(flag: bool) -> u32:
+    let a = photo(3)
+    let b = photo(4)
+    let chosen = if flag: a else: b
+    match chosen:
+        .Some(p) => p.width + u32(p.pixels.len())
+        .None => 0
+
+fn checked(r: Result[Photo, string]) -> Result[u32, string]:
+    _ := r?
+    .Ok(1)
+
+pub fn main() -> void $ Console:
+    println("${picked(true)} ${picked(false)}")
+    match checked(.Ok(Photo { width: 1, pixels: [] })):
+        .Ok(n) => println("$n")
+        .Err(e) => println(e)

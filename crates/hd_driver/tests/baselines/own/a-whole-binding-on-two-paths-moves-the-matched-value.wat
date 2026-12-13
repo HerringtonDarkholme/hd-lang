@@ -2,24 +2,24 @@
 (module
   (import "fixture" "rt:release_spilled" (func $rt:release_spilled (param i32 i32 i32 i32)))
   (import "fixture" "impl[T] List[T].with_capacity[u8]" (func $"impl[T] List[T].with_capacity[u8]" (param i32) (result i32 i32 i32)))
-  (func $other_bind (param $small.0 i32) (param $small.1 i32) (param $small.2 i32) (param $small.3 i32) (param $small.4 i32) (param $n i32) (result i32) (local $t0 i32) (local $t1 i32)
-    ;; 24 |     match (small, n):
-    local.get $small.0
-    ;; 26 |         other => width(other._0)
-    local.set $t0
+  (func $other_bind (param $small.0 i32) (param $small.1 i32) (param $small.2 i32) (param $small.3 i32) (param $small.4 i32) (param $n i32) (result i32) (local $t0 i32)
     ;; 24 |     match (small, n):
     block
       block
     ;; 25 |         (.Some(p), 1) => p.width
-        local.get $t0
-        i32.eqz
-        br_if 1
-        local.get $n
-        i32.const 1
-        i32.eq
-        i32.eqz
-        br_if 1
-        br 0
+        local.get $small.0
+        if
+          local.get $n
+          i32.const 1
+          i32.eq
+          if
+            br 2
+          else
+            br 3
+          end
+        else
+          br 2
+        end
     ;; 24 |     match (small, n):
         unreachable
       end
@@ -49,12 +49,12 @@
         local.get $small.3
         local.get $small.4
         call $rt:release_spilled
-        local.set $t1
+        local.set $t0
         br 1
       end
     end
     ;; 24 |     match (small, n):
-    local.get $t1
+    local.get $t0
   )
   (func $make (param $width i32) (result i32 i32 i32 i32 i32) (local $t2 i32) (local $t1 i32) (local $t0 i32)
     ;; 21 |     .Some(Photo { width: width, pixels: [] })

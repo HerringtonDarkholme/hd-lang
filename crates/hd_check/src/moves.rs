@@ -784,7 +784,8 @@ impl Ck<'_, '_> {
     /// crossing parameter to its one call (`fn.crossing.once`) included,
     /// and `borrow` when every use only lends it: MIR's `Copy` and `Move`
     /// operands and its place uses. One question per read, over the use
-    /// graph [`Ck::check_moves`] walked.
+    /// graph [`Ck::check_moves`] walked. A read through a pointer moves
+    /// the value out whatever its uses (`module.rt.ptr.read`).
     pub(crate) fn mark_reads(&mut self, cx: &mut Uses) {
         let n = self.b.body().len();
         if cx.copied.len() != n {
@@ -805,7 +806,7 @@ impl Ck<'_, '_> {
                 };
                 let mark = if cx.copied[i] {
                     ReadMode::Copy
-                } else if called() || self.moves(cx, w(i)) {
+                } else if called() || b.ptr_target(i).is_some() || self.moves(cx, w(i)) {
                     ReadMode::Move
                 } else {
                     ReadMode::Borrow
@@ -1261,10 +1262,18 @@ impl Ck<'_, '_> {
                     Role::Arg(k) => !self.param_is_mut(b, i, k as usize),
                     // A block's value is its owner's. A sub-body's root block
                     // gives its result to the caller ([`Uses::root_result_moves`]).
+                    // An arm's value moves into the value its `If` or match
+                    // selects, a new one, as MIR assigns each arm's operand
+                    // to the match's destination.
                     Role::Tail => {
                         let owner = cx.topo.owner[i];
                         if owner == NONE {
                             cx.root_result_moves
+                        } else if matches!(
+                            b.tags[owner as usize],
+                            Tag::If | Tag::SwitchTag | Tag::Match
+                        ) {
+                            true
                         } else {
                             pass(owner, &mut stack);
                             false
@@ -1293,8 +1302,13 @@ impl Ck<'_, '_> {
                 let Some(p) = b.decode_place(b.data[i][0]) else {
                     return Consumed::Moves;
                 };
+                // Only a `&mut` reborrows (`ref.move.reborrow`): any other
+                // value stored into a part of a place, or through a
+                // reference or a pointer, moves there.
                 let (PlaceRoot::Local(h), true) = (p.root, p.proj.is_empty()) else {
-                    return moves(!self.place_is_mut(b, &p));
+                    return moves(
+                        !(is_mut_ref(pool, b.ty[v as usize]) && self.place_is_mut(b, &p)),
+                    );
                 };
                 // A hidden local passes the value on to its reads.
                 if cx.hidden[h.idx()] {

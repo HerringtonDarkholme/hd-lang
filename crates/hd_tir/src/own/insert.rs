@@ -268,8 +268,10 @@ pub(crate) fn run(b: &mut Body, cx: &dyn OwnCx, scratch: &mut OwnScratch) -> Res
     collect_uses(b, t);
     decides(b, cx, &mut t.decides);
     read_roots(b, topo, &mut t.roots);
+    let mut ops = Vec::new();
     for i in 0..n {
         rooted_access(b, topo, t, i);
+        lent_access(b, topo, t, i, &mut ops);
     }
     values(b, topo, cx, t, edits)?;
     locals(b, topo, cx, t, edits);
@@ -558,8 +560,24 @@ fn locals(b: &Body, topo: &Topology, cx: &dyn OwnCx, t: &mut Tables, edits: &mut
     t.acc.sort_stable();
     t.entries.sort_stable();
     t.entries.dedup();
-    let owned =
-        |b: &Body, t: &Tables, l: u32| t.celled[l as usize] || cx.counted(b.local_ty[l as usize]);
+    // A binding local, all of which a `Store` of a `borrow` value fills,
+    // holds what it lends and owns nothing, as the owned verifier reads
+    // it (`binding_locals`).
+    let mut bound = vec![false; b.local_ty.len()];
+    for i in 0..n {
+        if b.tags[i] == Tag::Store
+            && b.loan_value(b.data[i][1]).is_some()
+            && let Some(l) = b
+                .view(b.data[i][0])
+                .local()
+                .filter(|_| b.view(b.data[i][0]).whole())
+        {
+            bound[l as usize] = true;
+        }
+    }
+    let owned = |b: &Body, t: &Tables, l: u32| {
+        !bound[l as usize] && (t.celled[l as usize] || cx.counted(b.local_ty[l as usize]))
+    };
     let (mut k, mut e) = (0, 0);
     for s in 0..u32_of(b.sub_root.len()) {
         let e0 = e;
@@ -749,6 +767,26 @@ fn rooted_access(b: &Body, topo: &Topology, t: &mut Tables, i: usize) {
             .filter(|&l| l != NONE)
     {
         t.acc.push((topo.sub[i], l, u32_of(i)));
+    }
+}
+
+/// A use `i` of a `borrow` read's value, which lends its place and owns
+/// nothing (#3095): an access of the local the read's chain starts at,
+/// so that local's `Drop` follows the value's last use, as rustc drops a
+/// local after its last borrow ends.
+fn lent_access(b: &Body, topo: &Topology, t: &mut Tables, i: usize, ops: &mut Vec<Operand>) {
+    if topo.blk[i] == NONE {
+        return;
+    }
+    super::operands(b, i, ops);
+    for op in ops.iter() {
+        let v = op.value as usize;
+        if b.tags[v] == Tag::Read
+            && b.data[v][1] == ReadMode::Borrow as u32
+            && let Some(l) = read_root(&t.roots, op.value).filter(|&l| l != NONE)
+        {
+            t.acc.push((topo.sub[i], l, u32_of(i)));
+        }
     }
 }
 

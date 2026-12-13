@@ -1,0 +1,26 @@
+# @dump: own stdout
+# @build: dev
+# A guard's view of its payload reads the matched place in place
+# (`flow.match.guard.borrow`): the passes read `[%v as #1 .0]` where the
+# arm reads the view, but a reference to the view addresses the view's
+# own local, since a part of a value has no memory to address.
+struct Photo:
+    width: u32
+    pixels: List[u8]
+
+impl !Copy for Photo
+
+fn photo(width: u32) -> Photo:
+    Photo { width: width, pixels: [1] }
+
+fn keep(photo: Photo) -> u32:
+    photo.width + u32(photo.pixels.len())
+
+fn captured(small: Photo?) -> u32:
+    match small:
+        .Some(photo) if (r := &photo).width > 3 && [u32(1)].any(fn(x): *x < r.width) => keep(photo)
+        .Some(photo) => keep(photo) + 100
+        _ => 0
+
+pub fn main() -> void $ Console:
+    println("${captured(.Some(photo(7)))} ${captured(.Some(photo(2)))}")

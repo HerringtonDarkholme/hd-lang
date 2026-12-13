@@ -1990,7 +1990,12 @@ fn kill(b: &Body, i: usize, watched: &[bool], writes: &dyn Fn(&Callee) -> bool) 
     };
     match b.tags[i] {
         Tag::Store => local_write(a),
-        Tag::Read if w == ReadMode::Move as u32 => local_write(a),
+        // A move out of memory or of a value writes no byte: only a
+        // local it empties changes, as one a key reads.
+        Tag::Read if w == ReadMode::Move as u32 => match b.decode_place(a) {
+            Some(p) if !matches!(p.root, PlaceRoot::Local(_)) || p.proj.contains(&Proj::Deref) => 0,
+            _ => local_write(a),
+        },
         Tag::Read
         | Tag::Ref
         | Tag::Prim
