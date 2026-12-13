@@ -1,0 +1,12 @@
+# @dump: own
+# @build: std
+# A read through a pointer moves its value out of the heap, a value whose
+# type copies too (`module.rt.ptr.read`, #3095): the checker marks it
+# `move`, and the ownership passes keep the mark.
+use std.rt.memory.Ptr
+
+fn take(p: Ptr[string]) -> string:
+    p.read()
+
+fn take_number(p: Ptr[usize]) -> usize:
+    p.read()

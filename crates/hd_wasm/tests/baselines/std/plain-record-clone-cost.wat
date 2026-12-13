@@ -10,8 +10,8 @@
   (import "fixture" "Annotate.structure members 0" (func $"Annotate.structure members 0" (result i32)))
   (import "fixture" "impl[HdS] MembersRecord[HdS].at[std.crypto.aes.Aes]" (func $"impl[HdS] MembersRecord[HdS].at[std.crypto.aes.Aes]" (param i32 i32) (result i32)))
   (import "fixture" "Annotate.structure handle 0 0" (func $"Annotate.structure handle 0 0" (result i32)))
-  (import "fixture" "impl[T < Clone] Clone for List[T].clone[std.meta.Target]" (func $"impl[T < Clone] Clone for List[T].clone[std.meta.Target]" (param i32) (result i32 i32 i32)))
   (import "fixture" "rt:release_spilled" (func $rt:release_spilled (param i32 i32 i32 i32)))
+  (import "fixture" "impl[T < Clone] Clone for List[T].clone[std.meta.Target]" (func $"impl[T < Clone] Clone for List[T].clone[std.meta.Target]" (param i32) (result i32 i32 i32)))
   (import "fixture" "Aes.structure handle 0" (func $"Aes.structure handle 0" (result i32)))
   (import "fixture" "Aes.structure members 0" (func $"Aes.structure members 0" (result i32)))
   (import "fixture" "Aes.structure handle 0 0" (func $"Aes.structure handle 0 0" (result i32)))
@@ -25,7 +25,7 @@
     local.get $value
     return_call $"derive Clone for Annotate.clone"
   )
-  (func $"derive Clone for Annotate.clone" (param $t1 i32) (result i32 i32 i32) (local $t0 i32) (local $t2 i32) (local $t3 i32) (local $t8 i32) (local $t9 i32) (local $t10 i32) (local $t11 i32) (local $t4 i32) (local $t6 i32) (local $t5 i32) (local $t7 i32)
+  (func $"derive Clone for Annotate.clone" (param $t1 i32) (result i32 i32 i32) (local $t0 i32) (local $t2 i32) (local $t3 i32) (local $t5 i32) (local $t6 i32) (local $t7 i32) (local $t8 i32) (local $t4 i32)
     ;; (no span)
     global.get $stack
     global.get $stack_limit
@@ -161,8 +161,6 @@
             end
             call $"Annotate.structure members 0"
             local.set $t1
-            i32.const 1
-            local.set $t2
             block
               loop
                 block
@@ -210,67 +208,54 @@
                 local.get $t4
                 i32.const 0
                 local.set $t4
-                local.tee $t3
+                local.tee $t2
                 i32.eqz
                 br_if 1
-                local.get $t3
+                local.get $t2
                 i32.load $heap offset=20
-                local.get $t3
+                local.get $t2
                 if
-                  local.get $t3
+                  local.get $t2
                   i32.const 8
                   i32.sub
                   i32.load $heap
                   if
-                    local.get $t3
+                    local.get $t2
                     call $rt:release_ref
                   end
                 end
                 i32.eqz
                 if
                   call $"Annotate.structure handle 0 0"
-                  local.tee $t3
+                  local.tee $t2
                   if
-                    local.get $t3
+                    local.get $t2
                     i32.const 8
                     i32.sub
                     i32.load $heap
                     if
-                      local.get $t3
+                      local.get $t2
                       call $rt:release_ref
                     end
                   end
+                  local.get $t5
+                  local.get $t6
+                  local.get $t7
+                  local.get $t8
+                  call $rt:release_spilled
                   block
                     block
                       local.get $t0
                       i32.load $heap offset=8
                       call $"impl[T < Clone] Clone for List[T].clone[std.meta.Target]"
-                      local.set $t3
-                      local.set $t5
+                      local.set $t8
+                      local.set $t7
                       local.set $t6
                       br 1
                     end
                   end
                   i32.const 1
-                  local.set $t7
-                  local.get $t2
-                  if
-                    local.get $t8
-                    local.get $t9
-                    local.get $t10
-                    local.get $t11
-                    call $rt:release_spilled
-                  end
-                  local.get $t7
-                  local.get $t6
-                  local.get $t5
-                  local.get $t3
-                  local.set $t11
-                  local.set $t10
-                  local.set $t9
-                  local.set $t8
-                  i32.const 1
-                  local.set $t2
+                  local.set $t5
                 else
                   i32.const 3128 ;; &"structure-variant-mismatch"
                   i32.const 26
@@ -295,9 +280,9 @@
                 call $rt:release_ref
               end
             end
-            local.get $t8
+            local.get $t5
             if (result i32)
-              local.get $t9
+              local.get $t6
             else
               call $"Annotate.structure handle 0 0"
               local.tee $t0
@@ -321,7 +306,7 @@
               end
               i32.const 0
               i32.const 0
-              local.set $t10
+              local.set $t7
             end
             local.set $t1
             br 1
@@ -338,14 +323,14 @@
       end
     end
     local.get $t1
-    local.get $t10
-    local.get $t11
+    local.get $t7
+    local.get $t8
     local.get $t0
     i32.const 96
     i32.add
     global.set $stack
   )
-  (func $"derive Clone for Aes.clone" (param $t1 i32) (result i32 i32 i32) (local $t0 i32) (local $t2 i32) (local $t3 i32) (local $t8 i32) (local $t9 i32) (local $t10 i32) (local $t11 i32) (local $t4 i32) (local $t6 i32) (local $t5 i32) (local $t7 i32)
+  (func $"derive Clone for Aes.clone" (param $t1 i32) (result i32 i32 i32) (local $t0 i32) (local $t2 i32) (local $t3 i32) (local $t5 i32) (local $t6 i32) (local $t7 i32) (local $t8 i32) (local $t4 i32)
     ;; (no span)
     global.get $stack
     global.get $stack_limit
@@ -481,8 +466,6 @@
             end
             call $"Aes.structure members 0"
             local.set $t1
-            i32.const 1
-            local.set $t2
             block
               loop
                 block
@@ -530,67 +513,54 @@
                 local.get $t4
                 i32.const 0
                 local.set $t4
-                local.tee $t3
+                local.tee $t2
                 i32.eqz
                 br_if 1
-                local.get $t3
+                local.get $t2
                 i32.load $heap offset=20
-                local.get $t3
+                local.get $t2
                 if
-                  local.get $t3
+                  local.get $t2
                   i32.const 8
                   i32.sub
                   i32.load $heap
                   if
-                    local.get $t3
+                    local.get $t2
                     call $rt:release_ref
                   end
                 end
                 i32.eqz
                 if
                   call $"Aes.structure handle 0 0"
-                  local.tee $t3
+                  local.tee $t2
                   if
-                    local.get $t3
+                    local.get $t2
                     i32.const 8
                     i32.sub
                     i32.load $heap
                     if
-                      local.get $t3
+                      local.get $t2
                       call $rt:release_ref
                     end
                   end
+                  local.get $t5
+                  local.get $t6
+                  local.get $t7
+                  local.get $t8
+                  call $rt:release_spilled
                   block
                     block
                       local.get $t0
                       i32.load $heap offset=8
                       call $"impl[T < Clone] Clone for List[T].clone[(u32, u32, u32, u32, u32, u32, u32, u32)]"
-                      local.set $t3
-                      local.set $t5
+                      local.set $t8
+                      local.set $t7
                       local.set $t6
                       br 1
                     end
                   end
                   i32.const 1
-                  local.set $t7
-                  local.get $t2
-                  if
-                    local.get $t8
-                    local.get $t9
-                    local.get $t10
-                    local.get $t11
-                    call $rt:release_spilled
-                  end
-                  local.get $t7
-                  local.get $t6
-                  local.get $t5
-                  local.get $t3
-                  local.set $t11
-                  local.set $t10
-                  local.set $t9
-                  local.set $t8
-                  i32.const 1
-                  local.set $t2
+                  local.set $t5
                 else
                   i32.const 3128 ;; &"structure-variant-mismatch"
                   i32.const 26
@@ -615,9 +585,9 @@
                 call $rt:release_ref
               end
             end
-            local.get $t8
+            local.get $t5
             if (result i32)
-              local.get $t9
+              local.get $t6
             else
               call $"Aes.structure handle 0 0"
               local.tee $t0
@@ -641,7 +611,7 @@
               end
               i32.const 0
               i32.const 0
-              local.set $t10
+              local.set $t7
             end
             local.set $t1
             br 1
@@ -658,8 +628,8 @@
       end
     end
     local.get $t1
-    local.get $t10
-    local.get $t11
+    local.get $t7
+    local.get $t8
     local.get $t0
     i32.const 96
     i32.add

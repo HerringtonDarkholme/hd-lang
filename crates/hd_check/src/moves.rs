@@ -804,9 +804,13 @@ impl Ck<'_, '_> {
                             b.tags[u as usize] == Tag::CallValue && b.data[u as usize][0] == w(i)
                         })
                 };
-                let mark = if cx.copied[i] {
+                // A read through a pointer moves its value out, a copyable
+                // one too (`module.rt.ptr.read`).
+                let mark = if b.ptr_target(i).is_some() {
+                    ReadMode::Move
+                } else if cx.copied[i] {
                     ReadMode::Copy
-                } else if called() || b.ptr_target(i).is_some() || self.moves(cx, w(i)) {
+                } else if called() || self.moves(cx, w(i)) {
                     ReadMode::Move
                 } else {
                     ReadMode::Borrow

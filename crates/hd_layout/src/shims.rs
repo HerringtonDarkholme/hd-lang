@@ -518,7 +518,7 @@ pub fn shim(
     let v = if at {
         Src::At(Vec::new())
     } else {
-        Src::Val(b.get(x, t, n))
+        Src::Val(b.get_as(x, ReadMode::Borrow, t, n))
     };
     let mut w = Writer {
         pool,

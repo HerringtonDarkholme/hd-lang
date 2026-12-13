@@ -359,7 +359,7 @@ mod tests {
     fn a_borrowed_result_lends_its_parameters_guarded_exit_drop() -> Result<(), String> {
         let mut b = body_mode(false, false)?;
         prepare(&mut b);
-        super::super::run(
+        crate::own::test_cx::run(
             &mut b,
             &OwnedFacts,
             &mut super::super::OwnScratch::default(),
@@ -400,7 +400,7 @@ mod tests {
         for explicit in [false, true] {
             let mut b = body_mode(false, explicit)?;
             prepare(&mut b);
-            super::super::run(&mut b, &Facts, &mut super::super::OwnScratch::default())
+            crate::own::test_cx::run(&mut b, &Facts, &mut super::super::OwnScratch::default())
                 .map_err(|e| format!("explicit={explicit}: {e}"))?;
             assert!(
                 b.tags

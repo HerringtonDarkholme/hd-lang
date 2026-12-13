@@ -337,10 +337,7 @@ fn local_read(b: &Body, m: u32) -> Option<u32> {
     let [word, mode] = b.data[m];
     (b.tags[m] == Tag::Read
         && word & place::BARE_LOCAL != 0
-        && matches!(
-            ReadMode::from_u32(mode),
-            Some(ReadMode::Use | ReadMode::Copy)
-        )
+        && matches!(ReadMode::from_u32(mode), Some(ReadMode::Copy))
         && scalar(b.ty[m]))
     .then_some(word & !place::BARE_LOCAL)
 }

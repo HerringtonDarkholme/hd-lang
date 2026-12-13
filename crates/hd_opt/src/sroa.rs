@@ -303,7 +303,7 @@ pub fn run(
         let src = place_word(b, s.at.local, s.at.proj);
         let held = place::BARE_LOCAL | copy.raw();
         let first = u32_of(n + inserts.len());
-        let mode = ReadMode::Use as u32;
+        let mode = ReadMode::Copy as u32;
         for (tag, data, ty, at) in [
             (Tag::Read, [src, mode], s.inner, pos),
             (Tag::Store, [held, first], Ty::VOID, pos),

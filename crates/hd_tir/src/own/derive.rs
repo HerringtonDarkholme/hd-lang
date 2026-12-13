@@ -3242,7 +3242,7 @@ mod lending_tests {
         for read_again in [false, true] {
             let (mut b, p) = copied_body(1, 0, read_again)?;
             let mut scratch = super::super::OwnScratch::default();
-            super::super::run(&mut b, &facts, &mut scratch)?;
+            crate::own::test_cx::run(&mut b, &facts, &mut scratch)?;
             let errors = crate::ir::verify_owned(&b, &facts);
             assert!(errors.is_empty(), "{errors:?}");
             let source = b
@@ -3289,7 +3289,7 @@ mod lending_tests {
         let root = build.close_block(block, None, Ty::VOID, n);
         let mut b = build.finish(root, &[]).map_err(|e| format!("{e:?}"))?;
         let mut scratch = super::super::OwnScratch::default();
-        super::super::run(&mut b, &facts, &mut scratch)?;
+        crate::own::test_cx::run(&mut b, &facts, &mut scratch)?;
         assert_eq!(
             super::super::summary(&b, &facts, &scratch, None)
                 .ok_or("summary")?
@@ -3458,7 +3458,7 @@ mod lending_tests {
                 n,
             );
             let mut body = b.finish(root, &[]).map_err(|e| format!("{e:?}"))?;
-            super::super::run(
+            crate::own::test_cx::run(
                 &mut body,
                 &ReadOnly,
                 &mut super::super::OwnScratch::default(),
@@ -3495,7 +3495,7 @@ mod lending_tests {
             call(&mut b, 8, &[address], Ty::VOID);
             let root = b.close_block(block, None, Ty::VOID, n);
             let mut body = b.finish(root, &[]).map_err(|e| format!("{e:?}"))?;
-            super::super::run(
+            crate::own::test_cx::run(
                 &mut body,
                 &ReadOnly,
                 &mut super::super::OwnScratch::default(),

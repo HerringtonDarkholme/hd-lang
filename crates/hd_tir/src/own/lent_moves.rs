@@ -5,7 +5,7 @@
 //! payloads out of it, and the place's own drop has nothing left to
 //! release. A `borrow` that is not the last use stays, and the passes
 //! read its place in place (`lend_places`). Only a non-`Copy` value
-//! reaches here: a `borrow` of a `Copy` one is a `use` by then.
+//! reaches here: a `borrow` of a `Copy` one is a `copy` by then.
 //!
 //! A **root** is the place a candidate reads, with no dereference on the
 //! way: a field and variant path of a local (`[$l]`, `[$l .item]`,

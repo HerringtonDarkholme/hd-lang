@@ -5,7 +5,7 @@
 //! Alias depth adds instructions, never recursive walks or repeated rescans.
 
 use super::memory_effects::Origin;
-use crate::ir::{Body, NONE, Proj, ReadMode, Ref, Root, Tag, local_flags, ref_word, u32_of};
+use crate::ir::{Body, NONE, Phase, Proj, ReadMode, Ref, Root, Tag, local_flags, ref_word, u32_of};
 
 pub(super) struct Places {
     /// Whether a value's storage is the body's own.
@@ -64,15 +64,21 @@ impl Places {
             super::flow::charge(1);
             out.ambiguous[l] |= flags & (local_flags::PARAM | local_flags::CAPTURED_ASSIGNED) != 0;
         }
+        // A read whose value may stay in its place: a `borrow`, and until
+        // the passes have run (`Phase::Elaborated`), a `copy`, which the
+        // counted-copy elision may still lend (#3095, Q1).
+        let undecided = b.phase != Phase::Elaborated;
+        let in_place = |w: u32| match ReadMode::from_u32(w) {
+            Some(ReadMode::Borrow) => true,
+            Some(ReadMode::Copy) => undecided,
+            _ => false,
+        };
         for i in 0..b.len() {
             super::flow::charge(1);
             let [a, w] = b.data[i];
             out.reference_sources[i] = match b.tags[i] {
                 Tag::Read => {
-                    if matches!(
-                        ReadMode::from_u32(w),
-                        Some(ReadMode::Use | ReadMode::Borrow)
-                    ) {
+                    if in_place(w) {
                         out.storage_sources[i] = out.source_at(b, a, i);
                     }
                     match (b.local_read(i), b.value_read(i)) {
@@ -94,10 +100,7 @@ impl Places {
             };
             out.references[i] = match b.tags[i] {
                 Tag::Read => {
-                    if matches!(
-                        ReadMode::from_u32(w),
-                        Some(ReadMode::Use | ReadMode::Borrow)
-                    ) {
+                    if in_place(w) {
                         out.storage[i] = out.get(b, a);
                     }
                     if let Some(l) = b.local_read(i)

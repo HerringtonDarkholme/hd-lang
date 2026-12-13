@@ -115,7 +115,7 @@ pub(super) fn expand(
                 topo.blk[i],
                 position,
                 Tag::Read,
-                [word, ReadMode::Use as u32],
+                [word, ReadMode::Copy as u32],
                 ty,
                 b.syn[i],
             );
@@ -259,7 +259,7 @@ mod tests {
                         place.steps(&b).collect::<Vec<_>>(),
                         [crate::ir::Proj::Field(u32_of(field))]
                     );
-                    assert_eq!(b.data[read][1], ReadMode::Use as u32);
+                    assert_eq!(b.data[read][1], ReadMode::Copy as u32);
                 }
             }
             let once = b.clone();

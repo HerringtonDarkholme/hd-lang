@@ -450,7 +450,7 @@ fn project(
     b.local_flags.push(0);
     push(Tag::Store, [place::BARE_LOCAL | local, reference], Ty::VOID);
     let place = b.push_record(&[place::ROOT_LOCAL, local, place::PROJ_DEREF]);
-    let value = push(Tag::Read, [place, ReadMode::Use as u32], supplier);
+    let value = push(Tag::Read, [place, ReadMode::Borrow as u32], supplier);
     let widening = b.push_record(&[Coercion::Supertrait as u32, NONE]);
     let value = push(Tag::Coerce, [value, widening], key);
     let empty = b.push_record(&[]);

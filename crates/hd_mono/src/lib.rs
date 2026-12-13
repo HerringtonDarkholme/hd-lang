@@ -1808,7 +1808,10 @@ pub fn adapter_call_body(
         })
         .collect();
     let blk = tb.open_block();
-    let operands: Vec<_> = params.iter().map(|&(l, t)| tb.get(l, t, none)).collect();
+    // Each parameter moves into the call, its one use.
+    let operands: Vec<_> = (params.iter())
+        .map(|&(l, t)| tb.get_as(l, hd_tir::ir::ReadMode::Move, t, none))
+        .collect();
     let call = tb.call(&callee, &operands, Providers::None, call_ty, none);
     let root = tb.close_block(blk, Some(call), call_ty, none);
     let mut body = tb

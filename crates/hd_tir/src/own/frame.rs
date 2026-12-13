@@ -202,6 +202,9 @@ pub(crate) struct Tables {
     /// in the frame and the local whose value it reads (rule 8), then
     /// those whose object does.
     coerces: Vec<(u32, u32)>,
+    /// Insertion's run ([`plan`]): no `copy` is decided yet, since the
+    /// counted-copy elision may still lend one ([`super::derive`]).
+    undecided: bool,
     /// Frame cells only, per instruction: the local a rule 8 coercion
     /// reads, or `NONE`.
     coerce_src: Vec<u32>,
@@ -478,6 +481,7 @@ fn run_marking(
 ) {
     let mut marks = std::mem::take(&mut t.marks);
     marks.clear();
+    t.undecided = envs;
     analyze(b, topo, cx, t, uses, &mut |mark| marks.push(mark));
     for mark in marks.drain(..) {
         match mark {
@@ -506,6 +510,7 @@ pub(crate) fn uses(
     t: &mut Tables,
     uses: impl FnMut(u32, u32, bool, UseKind),
 ) {
+    t.undecided = false;
     analyze(b, topo, cx, t, uses, &mut |_| {});
 }
 
@@ -529,10 +534,10 @@ fn analyze(
     // synchronous closures lend, holds no count of the cell.
     if runs_framed(b, topo, cx) {
         extra_cell_uses(b, cx, t, |_| true, &mut uses);
-        root_uses(b, cx, &mut uses);
+        root_uses(b, cx, t.undecided, &mut uses);
         return;
     }
-    cell_uses(b, topo, cx, &mut uses, marks);
+    cell_uses(b, topo, cx, t.undecided, &mut uses, marks);
     for c in &b.cap_local {
         t.bad[c.idx()] = true;
     }
@@ -569,7 +574,7 @@ fn analyze(
         }
     }
     if t.cands.is_empty() {
-        root_uses(b, cx, &mut uses);
+        root_uses(b, cx, t.undecided, &mut uses);
         return;
     }
     fill(&mut t.val, n, Origins::default());
@@ -613,7 +618,7 @@ fn analyze(
     }
     t.ops = ops;
     extra_cell_uses(b, cx, t, |_| true, &mut uses);
-    root_uses(b, cx, &mut uses);
+    root_uses(b, cx, t.undecided, &mut uses);
 }
 
 /// Whether the root of `b` runs over a frame object: it has a suspension
@@ -977,13 +982,17 @@ fn cell_uses(
     b: &Body,
     topo: &Topology,
     cx: &dyn OwnCx,
+    undecided: bool,
     uses: &mut impl FnMut(u32, u32, bool, UseKind),
     marks: &mut impl FnMut(Mark),
 ) {
     if b.cap_local.is_empty() {
         return;
     }
-    let mut t = Tables::default();
+    let mut t = Tables {
+        undecided,
+        ..Tables::default()
+    };
     let frame = plan_cells(b, topo, cx, &mut t);
     if frame == 0 {
         return;
@@ -1172,7 +1181,7 @@ pub(crate) fn roots(b: &Body, cx: &dyn OwnCx, mut uses: impl FnMut(u32, u32, Use
         },
         &mut each,
     );
-    root_uses(b, cx, &mut each);
+    root_uses(b, cx, false, &mut each);
 }
 
 /// Rule 5, roots (`ref.box.root`): a counted local, captured or not,
@@ -1183,7 +1192,12 @@ pub(crate) fn roots(b: &Body, cx: &dyn OwnCx, mut uses: impl FnMut(u32, u32, Use
 /// holds no count of that object. Each use of such a value is a use of
 /// the root, so its drop, or a move of it, follows the reference's last
 /// use, in a suspending body's frame too.
-fn root_uses(b: &Body, cx: &dyn OwnCx, uses: &mut impl FnMut(u32, u32, bool, UseKind)) {
+fn root_uses(
+    b: &Body,
+    cx: &dyn OwnCx,
+    undecided: bool,
+    uses: &mut impl FnMut(u32, u32, bool, UseKind),
+) {
     let read_roots = b.read_roots();
     let mut locals = Vec::new();
     let mut lent_reads: Vec<u32> = Vec::new();
@@ -1230,6 +1244,7 @@ fn root_uses(b: &Body, cx: &dyn OwnCx, uses: &mut impl FnMut(u32, u32, bool, Use
         roots: true,
         whole: true,
         read_roots,
+        undecided,
         ..Tables::default()
     };
     let targets: Vec<_> = locals
@@ -1345,6 +1360,7 @@ fn extra_cell_uses(
         cx,
         &mut Tables {
             whole: true,
+            undecided: t.undecided,
             ..Tables::default()
         },
         &targets,
@@ -1364,6 +1380,7 @@ pub(crate) fn part_uses(
     mut uses: impl FnMut(u32, usize, UseKind),
 ) -> u64 {
     debug_assert!(targets.len() <= 64);
+    t.undecided = false;
     origin_uses(b, cx, t, targets, &mut uses);
     t.out.first_word()
 }
@@ -1832,17 +1849,17 @@ fn step(b: &Body, cx: &dyn OwnCx, t: &mut Tables, ops: &mut Vec<super::Operand>,
     };
     let p = b.view(a);
     let d = match b.tags[i] {
-        // A read the ownership passes decided copies or moves its value:
-        // the value carries its own counts and lives on nothing it was
-        // read from, as a string or a `*T` read out of a list's element (a
-        // counted reference is never made from a local one,
-        // [`owns_referents`]). A local reference it holds points where the
-        // place's did, which its value's origins say (`Column::Value`),
-        // not into the place: `best = seen[0]` of a `List[&User]` borrows
-        // no `seen`, as in Rust. Before that decision (`Use`) the read may
-        // still borrow ([`super::derive`]), so it lives on its root.
+        // A read that copies or moves its value: the value carries its
+        // own counts and lives on nothing it was read from, as a string or
+        // a `*T` read out of a list's element (a counted reference is never
+        // made from a local one, [`owns_referents`]). A local reference it
+        // holds points where the place's did, which its value's origins
+        // say (`Column::Value`), not into the place: `best = seen[0]` of a
+        // `List[&User]` borrows no `seen`, as in Rust. Until the elision
+        // decides it (`undecided`), a `copy` may still borrow
+        // ([`super::derive`]), so it lives on its root.
         Tag::Read
-            if (w == ReadMode::Copy as u32 || w == ReadMode::Move as u32)
+            if (w == ReadMode::Move as u32 || w == ReadMode::Copy as u32 && !t.undecided)
                 && !t.cells
                 && !t.addr[i] =>
         {

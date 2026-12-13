@@ -156,11 +156,11 @@ pub(crate) fn run(
     Ok(())
 }
 
-/// The local whose place `Read use` or `Ref` `v` names, when the place is
+/// The local whose place `Read copy` or `Ref` `v` names, when the place is
 /// the local or a field path of it.
 fn field_path_local(b: &Body, v: usize) -> Option<u32> {
     match b.tags[v] {
-        Tag::Read if b.data[v][1] == ReadMode::Use as u32 => {}
+        Tag::Read if b.data[v][1] == ReadMode::Copy as u32 => {}
         Tag::Ref => {}
         _ => return None,
     }
