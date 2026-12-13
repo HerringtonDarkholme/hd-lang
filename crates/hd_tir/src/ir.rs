@@ -4483,6 +4483,18 @@ mod tests {
             store(b, "[$0]", w, n);
         });
         assert_eq!(check(&body, true), []);
+        // A copy update's base lends only the fields its record does not
+        // replace (`expr.update.copy-time`): a replaced field may move
+        // out of the base's place first, a kept one may not.
+        for (replaced, expected) in [(1, vec![]), (0, vec![(M, 2)])] {
+            let body = owned_body(|b, n| {
+                let base = read(b, "[$0]", Borrow, n);
+                let field = read(b, "[$0 .1]", Move, n);
+                let rec = b.record(&[replaced, field.0]);
+                b.emit(Tag::CopyStruct, base.0, rec, Ty::I32, n);
+            });
+            assert_eq!(check(&body, true), expected, "replaced field {replaced}");
+        }
     }
 
     /// The new statements and columns print and parse back.

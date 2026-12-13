@@ -1,0 +1,20 @@
+# @dump: wat
+# @build: program
+# @helpers: hd:rt/step
+# `step_send`'s leaf keeps the frame bytes until its first poll hands
+# them to the host. A `List[u8]` has a Drop hook and no count to retain,
+# so the caller moves the bytes in and the leaf's drop glue frees them
+# once: the leaf retains nothing (#3126). A copy the leaf only borrowed
+# was freed twice, and a second step's frame read freed memory.
+use std.durable.{step}
+
+@step
+fn add!(n: i32) -> i32 $ Console:
+    n + 1
+
+fn base() -> i32:
+    # subject
+    1
+
+pub fn main!() -> void $ Console:
+    println(add!(base()) + add!(2))

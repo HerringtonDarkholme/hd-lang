@@ -1302,9 +1302,10 @@ fn args_area(
 /// host leaf of `hd:rt` `step`, whose host runs `frame`, the `List[u8]`
 /// `bytes`, in a new step instance and completes with its answer, the
 /// `answer` bytes. Each crosses through the codec `hd_mono` recorded for
-/// the intrinsic (`Cx::note_host_intrinsic`). An intrinsic's argument is
-/// lent, so the leaf keeps a count of its own until it ends. Cost: one
-/// frame and one host operation.
+/// the intrinsic (`Cx::note_host_intrinsic`). The leaf keeps its argument
+/// until it ends, as a cold call's frame does: a Drop value moves in (the
+/// caller passes it owned, `OwnCx::pass`), and any other keeps a count of
+/// the leaf's own. Cost: one frame and one host operation.
 pub fn step_leaf(input: &Input<'_>, mm: &mut Module, bytes: Ty, answer: Ty) -> StageResult<Helper> {
     let (pool, env) = (input.pool, input.env);
     let codec = of(input, mm, bytes, None)?;
@@ -1315,6 +1316,7 @@ pub fn step_leaf(input: &Input<'_>, mm: &mut Module, bytes: Ty, answer: Ty) -> S
         .iter()
         .map(|p| (p.first_leaf(), counted.clone()))
         .collect();
+    let moves = layout::holds_drop(pool, env, bytes);
     let area = Elem {
         size: mem.size,
         leaves: mem.leaves,
@@ -1328,9 +1330,16 @@ pub fn step_leaf(input: &Input<'_>, mm: &mut Module, bytes: Ty, answer: Ty) -> S
         method: "step".to_owned(),
         args: vec![HostArg::Buf(codec)],
         area,
-        counts: Box::new(crate::rt::HostCounts {
-            borrowed: parts,
-            owned: Vec::new(),
+        counts: Box::new(if moves {
+            crate::rt::HostCounts {
+                borrowed: Vec::new(),
+                owned: parts,
+            }
+        } else {
+            crate::rt::HostCounts {
+                borrowed: parts,
+                owned: Vec::new(),
+            }
         }),
         res: HostRes::Buf(res),
     })

@@ -50,6 +50,8 @@ impl Ck<'_, '_> {
         let tuple_ty = pool.product(pool.list(&tys), None);
         let p = self.wire_local(tuple_ty, "$captures", local_flags::PARAM, syn);
         self.b.lift_captures(m, from, &caps, p);
+        let names = caps.iter().map(|&l| self.b.body().local_name[l.idx()]);
+        self.lifted_captures.insert(p, names.collect());
         let reads: Vec<Ref> = (caps.iter().zip(&tys))
             .map(|(&l, &t)| self.b.get(l, t, syn))
             .collect();

@@ -753,6 +753,10 @@ pub(crate) struct Ck<'a, 'c> {
     /// `Wire` one left for the call (`fn.crossing.lift`).
     pub crossing_literals: Vec<(hd_base::NodeIdx, DefId)>,
     pub wire_lifted: Option<crate::wire_crossing::WireLift>,
+    /// Each lifted literal's captures tuple, with the name of the binding
+    /// each of its fields was: the move rules check the literal's reads of
+    /// a field as reads of that binding (`fn.crossing.once`).
+    pub lifted_captures: HashMap<LocalId, Vec<hd_base::Symbol>>,
     /// The body block of the step function being checked, whose captures
     /// are its parameters: those are checked `Wire` at the parameters
     /// themselves, every one (`annot.step.wire`), not as captures.
@@ -1107,6 +1111,7 @@ pub(crate) fn new_ck<'a, 'c>(
         crossing_closures: Vec::new(),
         crossing_literals: Vec::new(),
         wire_lifted: None,
+        lifted_captures: HashMap::default(),
         step_block: None,
         step_depth: 0,
         fn_body_tail: None,

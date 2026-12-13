@@ -798,6 +798,23 @@ fn a_step_function_is_replayed_or_run_again_on_a_resume() {
     assert_eq!(resumed.status.code(), Some(0));
 }
 
+/// `std-remote.steps.run.named`: a run of two steps ends. Each step's
+/// frame bytes move into its host leaf, which frees them once; a leaf
+/// that freed bytes its caller freed too broke the second step (#3126).
+#[test]
+fn a_run_of_two_step_functions_ends() {
+    let dir = work("step-function-ends", STEP_FUNCTION);
+    let out = run(&dir, &["--engine", "wasmtime", "--durable", "main.hd"]);
+    assert_eq!(out.status.code(), Some(0), "{}", text(&out.stderr));
+    let stdout = text(&out.stdout);
+    let lines: Vec<&str> = stdout.lines().collect();
+    assert_eq!(lines[..2], ["charge ran", "charged"], "{stdout}");
+    assert!(
+        lines.len() == 3 && lines[2].ends_with("/main.charge/0 1999 confirmed"),
+        "{stdout}"
+    );
+}
+
 /// `std-remote.steps.run.captures`: a step whose captures hold a remote
 /// reference ends the run before it starts.
 #[test]
