@@ -129,32 +129,28 @@ pub(crate) fn capture_exposure_with_work(b: &Body, visit: &mut impl FnMut()) -> 
     let mut dynamic_records = HashSet::default();
     for i in 0..b.len() {
         visit();
-        match b.tags[i] {
-            Tag::Ref => {
-                if let Some(l) = b.view(b.data[i][0]).local() {
+        if b.tags[i] == Tag::Ref {
+            if let Some(l) = b.view(b.data[i][0]).local() {
+                routes[l as usize] = true;
+            }
+        } else if b.tags[i] == Tag::RefDyn {
+            let blk = b.data[i][0] as usize;
+            if b.tags.get(blk) != Some(&Tag::Block) {
+                continue;
+            }
+            let record = b.data[blk][0];
+            if !dynamic_records.insert(record) {
+                continue;
+            }
+            for &x in b.record(record) {
+                visit();
+                let x = x as usize;
+                if b.tags.get(x) == Some(&Tag::Read)
+                    && let Some(l) = b.view(b.data[x][0]).local()
+                {
                     routes[l as usize] = true;
                 }
             }
-            Tag::RefDyn => {
-                let blk = b.data[i][0] as usize;
-                if b.tags.get(blk) != Some(&Tag::Block) {
-                    continue;
-                }
-                let record = b.data[blk][0];
-                if !dynamic_records.insert(record) {
-                    continue;
-                }
-                for &x in b.record(record) {
-                    visit();
-                    let x = x as usize;
-                    if b.tags.get(x) == Some(&Tag::Read)
-                        && let Some(l) = b.view(b.data[x][0]).local()
-                    {
-                        routes[l as usize] = true;
-                    }
-                }
-            }
-            _ => {}
         }
     }
     routes
