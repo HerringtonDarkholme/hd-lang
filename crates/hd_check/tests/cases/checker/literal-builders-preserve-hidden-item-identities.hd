@@ -1,0 +1,71 @@
+# @dump: diagnostics
+# @build: dev | release | release checked
+# Raw expected literal arguments retain hidden-type occurrence identity;
+# ordinary optional components still allow injection for user builders.
+use std.iter.{FromListLiteral, FromMapLiteral}
+
+trait Number:
+    fn number(self) -> i32
+impl Number for i32:
+    fn number(self) -> i32:
+        self
+impl Number for i32?:
+    fn number(self) -> i32:
+        match self:
+            .Some(value) => value
+            .None => +0
+struct Bucket[T]:
+    value: T?
+
+impl[T] FromListLiteral[T] for Bucket[T]:
+    fn literal_with_capacity(capacity: usize) -> Bucket[T]:
+        Bucket { value: .None }
+    fn literal_push(&mut self, item: T) -> void:
+        self.value = .Some(item)
+
+struct PairBucket[K, V]:
+    key: K?
+    value: V?
+
+impl[K, V] FromMapLiteral[K, V] for PairBucket[K, V]:
+    fn literal_with_capacity(capacity: usize) -> PairBucket[K, V]:
+        PairBucket { key: .None, value: .None }
+    fn literal_insert(&mut self, key: K, value: V) -> void:
+        self.key = .Some(key)
+        self.value = .Some(value)
+
+fn hidden_list(flag: bool) -> Bucket[impl Number]:
+    if flag:
+        return [.Some(+1)]
+    [+2]
+
+fn hidden_map(flag: bool) -> PairBucket[i32?, impl Number]:
+    if flag:
+        return { +1: .Some(+1) }
+    { +1: +2 }
+
+fn ordinary_list() -> Bucket[i32?]:
+    [+2]
+
+fn ordinary_map() -> PairBucket[i32?, i32?]:
+    { +1: +2 }
+
+fn fixed_optional_key(flag: bool) -> Map[i32?, impl Number]:
+    if flag:
+        return { +1: .Some(+1) }
+    { +1: +2 }
+
+fn hidden_map_key(flag: bool) -> PairBucket[impl Number, i32?]:
+    if flag:
+        return { .Some(+1): +1 }
+    { +2: +2 }
+
+fn same_hidden_list(flag: bool) -> Bucket[impl Number]:
+    if flag:
+        return [+1]
+    [+2]
+
+fn same_hidden_map(flag: bool) -> PairBucket[i32?, impl Number]:
+    if flag:
+        return { +1: +2 }
+    { +2: +3 }

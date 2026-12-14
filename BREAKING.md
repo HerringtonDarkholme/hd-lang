@@ -29,6 +29,8 @@ anything says so with a `Breaking: none (<reason>)` trailer.
 
 ## Unreleased
 
+- Literal builders preserve nested `impl Trait` hidden occurrences across returns, so later plain items no longer lift into an earlier optional hidden value (#3084).
+
 - Borrowed numeric index literals retain their numeric type class. A
   numeric key such as `values[&1]` on `Map[string, V]` is rejected instead
   of being inferred as a string; supply a string key. The same check

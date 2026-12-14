@@ -4107,6 +4107,46 @@ impl Ck<'_, '_> {
             };
             answer = self.solve(tref)?;
         }
+        self.consume_bound_answer(origin, (tref, answer), at, code, source, report)
+    }
+
+    /// Consume the expected literal target's already obtained proof once.
+    pub(crate) fn require_root_answer_noting(
+        &mut self,
+        tref: TraitRef,
+        answer: Answer,
+        at: NodeRef<'_>,
+        code: Code,
+        root: Ty,
+    ) -> StageResult<Option<Evidence>> {
+        let waiting = self.pending.len();
+        let ev = self.consume_bound_answer(
+            tref,
+            (tref, answer),
+            at,
+            code,
+            None,
+            Some(BoundReport {
+                root,
+                kind: BoundReportKind::Constructor,
+            }),
+        )?;
+        if ev.is_some() || self.pending.len() > waiting {
+            self.note_impl_use(tref.trait_, ev.as_ref());
+        }
+        Ok(ev)
+    }
+
+    fn consume_bound_answer(
+        &mut self,
+        origin: TraitRef,
+        (tref, answer): (TraitRef, Answer),
+        at: NodeRef<'_>,
+        code: Code,
+        source: Option<RegionSource>,
+        report: Option<BoundReport>,
+    ) -> StageResult<Option<Evidence>> {
+        let pool = self.pool();
         if let Answer::Holds { obligations, .. } = &answer
             && let Some(source) = source.filter(|_| !obligations.is_empty())
         {
@@ -4172,8 +4212,7 @@ impl Ck<'_, '_> {
                 let reported = reported
                     .or_else(|| report_root.and_then(|root| self.failed_bound_key(root, &info)));
                 // A use does not establish a construction's failed type.
-                // Until origin metadata identifies a particular value, only
-                // primary/constructor reports may suppress a later use.
+                // Only written primary/constructor reports seed suppression.
                 if report.is_some_and(|r| {
                     matches!(
                         r.kind,

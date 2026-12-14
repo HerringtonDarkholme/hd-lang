@@ -1,0 +1,25 @@
+trait Number:
+    fn number(self) -> i32
+impl Number for i32:
+    fn number(self) -> i32:
+        self
+impl Number for i32?:
+    fn number(self) -> i32:
+        match self:
+            .Some(value) => value
+            .None => +0
+use std.iter.FromListLiteral
+
+struct Bucket[T]:
+    value: T?
+
+impl[T] FromListLiteral[T] for Bucket[T]:
+    fn literal_with_capacity(capacity: usize) -> Bucket[T]:
+        Bucket { value: .None }
+    fn literal_push(&mut self, item: T) -> void:
+        self.value = .Some(item)
+
+fn mixed(flag: bool) -> Bucket[impl Number]:
+    if flag:
+        return [.Some(+1)]
+    [+2] # diagnostic: type-mismatch

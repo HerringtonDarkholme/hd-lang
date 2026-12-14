@@ -1,0 +1,31 @@
+# test: user literal builders lift ordinary fixed optional item components
+# Covers expr.list.builder and expr.map.builder.
+use std.iter.{FromListLiteral, FromMapLiteral}
+use std.testing.assert_equal
+
+struct Bucket[T]:
+    value: T?
+
+impl[T] FromListLiteral[T] for Bucket[T]:
+    fn literal_with_capacity(capacity: usize) -> Bucket[T]:
+        Bucket { value: .None }
+    fn literal_push(&mut self, item: T) -> void:
+        self.value = .Some(item)
+
+struct PairBucket[K, V]:
+    key: K?
+    value: V?
+
+impl[K, V] FromMapLiteral[K, V] for PairBucket[K, V]:
+    fn literal_with_capacity(capacity: usize) -> PairBucket[K, V]:
+        PairBucket { key: .None, value: .None }
+    fn literal_insert(&mut self, key: K, value: V) -> void:
+        self.key = .Some(key)
+        self.value = .Some(value)
+
+pub fn main() -> void:
+    let bucket: Bucket[i32?] = [+2]
+    assert_equal(bucket.value, .Some(.Some(+2)))
+    let pair: PairBucket[i32?, i32?] = { +1: +2 }
+    assert_equal(pair.key, .Some(.Some(+1)))
+    assert_equal(pair.value, .Some(.Some(+2)))
