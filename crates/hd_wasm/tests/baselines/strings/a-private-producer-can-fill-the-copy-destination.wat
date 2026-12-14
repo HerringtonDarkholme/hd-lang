@@ -16,6 +16,8 @@
   (import "fixture" "retain" (func $retain (param i32)))
   (import "fixture" "impl StringBuilder.push" (func $"impl StringBuilder.push" (param i32 i32 i32)))
   (import "fixture" "rt:panic'4" (func $rt:panic'4))
+  (import "fixture" "impl[T] Iterator[T] for ListIntoIter[T].next[i32]" (func $"impl[T] Iterator[T] for ListIntoIter[T].next[i32]" (param i32) (result i32 i32)))
+  (import "fixture" "release_value[std.collections.list.ListIntoIter[i32]]" (func $"release_value[std.collections.list.ListIntoIter[i32]]" (param i32)))
   (import "fixture" "impl[T] Iterator[T] for ListIntoIter[T].next[string]" (func $"impl[T] Iterator[T] for ListIntoIter[T].next[string]" (param i32) (result i32 i32)))
   (import "fixture" "release_value[std.collections.list.ListIntoIter[string]]" (func $"release_value[std.collections.list.ListIntoIter[string]]" (param i32)))
   (import "fixture" "rt:release_spilled" (func $rt:release_spilled (param i32 i32 i32)))
@@ -1078,6 +1080,243 @@
       end
     end
   )
+  (func $signed (param $out i32) (param $values.buffer.ptr i32) (param $values.buffer.capacity i32) (param $values.len i32) (local $t0 i32) (local $value'1 i64) (local $value'2 i64) (local $value'3 i64) (local $t1 i32)
+    ;; 66 |     for value in values:
+    global.get $stack
+    global.get $stack_limit
+    i32.sub
+    i32.const 48
+    i32.lt_u
+    if
+      call $rt:panic'4
+      unreachable
+    end
+    global.get $stack
+    i32.const 48
+    i32.sub
+    local.tee $t0
+    global.set $stack
+    local.get $t0
+    i64.const 0
+    i64.store $heap
+    local.get $t0
+    local.get $values.buffer.ptr
+    i32.store $heap offset=8
+    local.get $t0
+    local.get $values.buffer.capacity
+    i32.store $heap offset=12
+    local.get $t0
+    i32.const 0
+    i32.store $heap offset=16
+    local.get $t0
+    local.get $values.len
+    i32.store $heap offset=20
+    local.get $t0
+    i32.const 1
+    i32.store $heap offset=24
+    local.get $t0
+    i32.const 1
+    i32.store $heap offset=28
+    local.get $t0
+    i32.const 1
+    i32.store $heap offset=32
+    local.get $t0
+    i32.const 1
+    i32.store $heap offset=36
+    local.get $t0
+    i32.const 1
+    i32.store $heap offset=40
+    local.get $t0
+    i32.const 1
+    i32.store $heap offset=44
+    block
+      loop
+        local.get $t0
+        i32.const 8
+        i32.add
+        call $"impl[T] Iterator[T] for ListIntoIter[T].next[i32]"
+        local.set $values.buffer.ptr
+        local.set $values.buffer.capacity
+        block
+          block
+            block
+              local.get $values.buffer.capacity
+              i32.eqz
+              br_if 1
+              br 0
+              unreachable
+            end
+    ;; 67 |         out.push("delta=$value")
+            local.get $out
+            i32.const 4
+            i32.sub
+            local.tee $values.buffer.capacity
+            i32.load $heap
+            i32.const 2097152
+            i32.and
+            if
+              call $rt:panic'1
+              unreachable
+            end
+            local.get $values.buffer.ptr
+            i64.extend_i32_s
+            local.tee $value'1
+            local.tee $value'2
+            local.tee $value'3
+            i64.const 0
+            i64.lt_s
+            if (result i64)
+              i64.const 0
+              local.get $value'3
+              i64.const 1
+              i64.add
+              i64.sub
+              i64.const 1
+              i64.add
+            else
+              local.get $value'3
+            end
+            call $unsigned_width
+            local.get $value'2
+            i64.const 0
+            i64.lt_s
+            i32.add
+            local.set $values.buffer.ptr
+            i32.const 6
+            local.get $values.buffer.ptr
+            i32.add
+            local.set $values.len
+            local.get $values.buffer.capacity
+            if
+              local.get $values.buffer.capacity
+              i32.load $heap
+              i32.const 4128768
+              i32.and
+              if
+                call $rt:panic'2
+                unreachable
+              end
+            end
+            local.get $out
+            i32.const 4
+            i32.sub
+            i32.load $heap
+            i32.const 4128768
+            i32.and
+            if
+              call $rt:panic'3
+              unreachable
+            end
+            block
+              local.get $values.len
+              i32.eqz
+              br_if 0
+              local.get $values.len
+              local.get $out
+              i32.load $heap offset=4
+              local.get $out
+              i32.load $heap offset=8
+              i32.sub
+              i32.gt_u
+              if
+                local.get $out
+                local.get $values.len
+                call $"impl TextBuffer #2.grow_bytes"
+              end
+              local.get $out
+              i32.load $heap offset=8
+              local.set $values.buffer.capacity
+              local.get $out
+              i32.load $heap
+              local.get $values.buffer.capacity
+              i32.add
+              local.tee $values.buffer.capacity
+              local.tee $t1
+              i32.const 15713
+              i32.store16 $heap offset=4 align=1
+              local.get $t1
+              i32.const 1953260900
+              i32.store $heap align=1
+              local.get $values.buffer.capacity
+              i32.const 6
+              i32.add
+              local.set $values.buffer.capacity
+              local.get $value'1
+              i64.const 0
+              i64.lt_s
+              if (result i64)
+                i64.const 0
+                local.get $value'1
+                i64.const 1
+                i64.add
+                i64.sub
+                i64.const 1
+                i64.add
+              else
+                local.get $value'1
+              end
+              local.set $value'2
+              local.get $values.buffer.capacity
+              local.get $values.buffer.ptr
+              i32.add
+              local.set $values.buffer.ptr
+              block
+                loop
+                  local.get $values.buffer.ptr
+                  i32.const 1
+                  i32.sub
+                  local.tee $values.buffer.ptr
+                  local.get $value'2
+                  i64.const 10
+                  i64.rem_u
+                  i32.wrap_i64
+                  i32.const 255
+                  i32.and
+                  i32.const 48
+                  i32.add
+                  i32.store8 $heap
+                  local.get $value'2
+                  i64.const 10
+                  i64.div_u
+                  local.tee $value'2
+                  i64.const 0
+                  i64.eq
+                  br_if 1
+                  br 0
+                end
+              end
+              local.get $value'1
+              i64.const 0
+              i64.lt_s
+              if
+                local.get $values.buffer.capacity
+                i32.const 45
+                i32.store8 $heap
+              end
+              local.get $out
+              local.get $out
+              i32.load $heap offset=8
+              local.get $values.len
+              i32.add
+              i32.store $heap offset=8
+            end
+    ;; 66 |     for value in values:
+            br 1
+          end
+          br 2
+        end
+        br 0
+      end
+    end
+    local.get $t0
+    i32.const 8
+    i32.add
+    call $"release_value[std.collections.list.ListIntoIter[i32]]"
+    local.get $t0
+    i32.const 48
+    i32.add
+    global.set $stack
+  )
   (func $bindings (param $out i32) (param $labels.buffer.ptr i32) (param $labels.buffer.capacity i32) (param $labels.len i32) (local $t0 i32) (local $text i32) (local $t1 i32)
     ;; 61 |     for label in labels:
     global.get $stack
@@ -1279,7 +1518,7 @@
             i32.const 4
             local.set $t1
           else
-            i32.const 1005 ;; &"green"
+            i32.const 1011 ;; &"green"
             i32.const 5
             local.set $t1
           end
@@ -1606,7 +1845,7 @@
         if
           i32.const 50 ;; &"index-out-of-bounds"
           i32.const 19
-          i32.const 1015 ;; &"list index out of bounds"
+          i32.const 1021 ;; &"list index out of bounds"
           i32.const 24
           i32.const 2
           call_indirect $table0 (param i32 i32 i32 i32)

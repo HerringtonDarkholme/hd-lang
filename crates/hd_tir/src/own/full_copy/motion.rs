@@ -197,9 +197,15 @@ impl Scratch {
         };
         let result = match b.tags[i] {
             Tag::Block if w == NONE => Unknown,
+            // A plain tail is the only exit supplying this value. Meet both
+            // arms below, never infer a scalar from one path or a label.
+            Tag::Block if s.topology.label_of[i] == NONE && val(w) == Scalar => Scalar,
             Tag::Scope if b.record(w).is_empty() => val(s.scopes[i]),
             Tag::Break if rows.contains(&(*b.label_inst.get(a as usize)? as usize)) => Unknown,
-            Tag::If if val(a) == Scalar => Unknown,
+            Tag::If if val(a) == Scalar => match b.record(w) {
+                [yes, no] if *no != NONE && val(*yes) == Scalar && val(*no) == Scalar => Scalar,
+                _ => Unknown,
+            },
             Tag::Loop if terminating(b, s, i) => Unknown,
             Tag::Store => {
                 let p = b.view(a);
@@ -259,6 +265,7 @@ impl Scratch {
                         PrimOp::Add
                         | PrimOp::Sub
                         | PrimOp::Mul
+                        | PrimOp::Neg
                         | PrimOp::Conv
                         | PrimOp::Eq
                         | PrimOp::Ne

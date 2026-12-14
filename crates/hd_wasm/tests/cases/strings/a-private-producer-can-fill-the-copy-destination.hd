@@ -60,3 +60,8 @@ fn indexed(out: *mut StringBuilder, labels: List[string]) -> void:
 fn bindings(out: *mut StringBuilder, labels: List[string]) -> void:
     for label in labels:
         out.push("name=$label")
+
+# Signed magnitude calculation selects a scalar before writing the digits.
+fn signed(out: *mut StringBuilder, values: List[i32]) -> void:
+    for value in values:
+        out.push("delta=$value")

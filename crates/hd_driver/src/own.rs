@@ -3806,7 +3806,13 @@ impl Env<'_> {
                     )
             };
             hd_opt::dead::run(body, &quiet, &drops);
-            if inlined && instance && self.run.const_fold {
+            // Sinking arithmetic past a reservation must never delay an
+            // overflow panic. Optimization and overflow mode are independent.
+            if inlined
+                && instance
+                && self.run.const_fold
+                && self.run.build_profile == hd_base::BuildProfile::Release
+            {
                 use hd_tir::own::full_copy::{self, Memory};
                 let memory = |callee: &Callee| {
                     let Callee::Item { def, .. } = *callee else {
