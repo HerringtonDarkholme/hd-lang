@@ -456,18 +456,17 @@ impl Lowered<'_> {
         if s.in_memory { MEMORY_COPY } else { s.scalars }
     }
 
-    /// A call: one `call`, or the intrinsic's lowering.
+    /// A call: one `call`, or the intrinsic's lowering. An intrinsic with
+    /// no entry is priced as the call it would otherwise be;
+    /// `hd_driver`'s `every_intrinsic_has_a_lowering_cost` holds every key
+    /// a declaration may name to an entry.
     fn call(&self, b: &Body, i: usize) -> usize {
         let Some(hd_tir::ir::Callee::Item { def, .. }) = b.callee(i) else {
             return 1;
         };
-        (self.intrinsic)(def).map_or(1, |key| {
-            // ruled out: `hd_driver`'s `every_intrinsic_has_a_lowering_cost`
-            // holds every key a declaration may name to an entry.
-            intrinsic(&key)
-                .unwrap_or_else(|| panic!("intrinsic `{key}` has no lowering cost"))
-                .cost()
-        })
+        (self.intrinsic)(def)
+            .and_then(|key| intrinsic(&key))
+            .map_or(1, Lowering::cost)
     }
 
     /// The pointer a place through a dereference starts at: `local.get`

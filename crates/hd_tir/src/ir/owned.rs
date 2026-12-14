@@ -1780,6 +1780,15 @@ impl Backward for Live<'_> {
             let copies = std::mem::take(&mut self.copies);
             let disjoint = std::mem::take(&mut self.disjoint);
             let capture_drop = self.capture_drops.at(i);
+            // A shared cell no closure, reference or store replaces holds
+            // its payload whatever a write through another root does, as
+            // the derivation reads it (`own::derive`, `immutable_cell`).
+            let drops = std::mem::take(&mut self.capture_drops);
+            let fixed = |p: &Place| {
+                q.root != p.root
+                    && !p.proj.contains(&Proj::Deref)
+                    && matches!(p.root, PlaceRoot::Local(l) if drops.immutable_cell(l.idx()))
+            };
             let (cx, n) = (self.cx, self.cx.b.len());
             // Behind a frozen reference, a write through a copy of it, but
             // not one on through the borrowed place's value, which it keeps.
@@ -1792,6 +1801,7 @@ impl Backward for Live<'_> {
                 behind_param(cx, q).filter(|&m| apart(m) && !q.proj[1..].contains(&Proj::Deref));
             self.check(x, s, live, |r, p| {
                 q.root != PlaceRoot::Value(Ref(r))
+                    && !fixed(p)
                     // Behind a frozen reference through borrows, as below.
                     && !borrowed_param_chain(cx, p)
                         .is_some_and(|l| copies[n + l as usize] == l && through != l)
@@ -1820,6 +1830,7 @@ impl Backward for Live<'_> {
             self.words = words;
             self.copies = copies;
             self.disjoint = disjoint;
+            self.capture_drops = drops;
         }
         let k = self.frame_uses.partition_point(|u| u.0 < x);
         for u in k..self.frame_uses.len() {

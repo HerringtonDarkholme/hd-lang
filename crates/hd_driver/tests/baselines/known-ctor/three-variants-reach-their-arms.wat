@@ -258,11 +258,6 @@
     i32.add
     call $"release_value[std.collections.list.ListIntoIter[i64]]"
     ;; 36 |     println("${area(0)} ${area(5)} ${area(20)} $s")
-    block
-      block
-        br 1
-      end
-    end
     i64.const 0
     call $unsigned_width
     local.set $self.len

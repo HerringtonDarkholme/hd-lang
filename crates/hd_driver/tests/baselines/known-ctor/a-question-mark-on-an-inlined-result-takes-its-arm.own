@@ -919,7 +919,7 @@ pub fn main() -> void $ Console:
 >   %204 = Store [$66] %203 : ()
 >   %205 = Break L28 - : never
 >   %206 = Block - : never
->   %207 = If 1:bool [%206 -] : never
+>   %207 = Scope %206 [] : never
 >   %208 = Block - : ()
 >   %209 = Block - : ()
 >   %210 = Block - : never
@@ -943,7 +943,7 @@ pub fn main() -> void $ Console:
 >   %228 = NewVariant #1 [%227] : i64?
 >   %229 = Break L16 %228 : never
 >   %230 = Block - : never
->   %231 = If 1:bool [%230 -] : never
+>   %231 = Scope %230 [] : never
 >   %232 = Block - : ()
 >   %233 = Block - : ()
 >   %234 = Block - : i64?
@@ -964,7 +964,7 @@ pub fn main() -> void $ Console:
 >   %249 = Store [$67] %248 : ()
 >   %250 = Break L30 - : never
 >   %251 = Block - : never
->   %252 = If 1:bool [%251 -] : never
+>   %252 = Scope %251 [] : never
 >   %253 = Block - : ()
 >   %254 = Block - : ()
 >   %255 = Block - : never

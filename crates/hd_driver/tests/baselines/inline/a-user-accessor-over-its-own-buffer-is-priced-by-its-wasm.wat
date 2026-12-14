@@ -26,12 +26,13 @@
   )
   (func $run (param $tape i32) (param $steps i32) (result i64) (local $sum i64) (local $t0 i32) (local $i i32)
     ;; 30 |     for _ in 0..steps:
+    i32.const 0
+    local.set $t0
     block
       loop
         local.get $t0
         local.get $steps
-        i32.lt_u
-        i32.eqz
+        i32.ge_u
         br_if 1
         local.get $t0
         i32.const 1

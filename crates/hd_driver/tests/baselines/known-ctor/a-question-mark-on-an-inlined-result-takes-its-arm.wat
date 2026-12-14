@@ -439,6 +439,10 @@
     end
     i32.const 1
     i64.const 3
+    local.set $x
+    local.set $t0
+    local.get $t0
+    local.get $x
     call $optional
     local.set $t0
     local.set $text.0'1
