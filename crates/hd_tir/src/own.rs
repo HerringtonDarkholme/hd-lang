@@ -60,6 +60,7 @@ pub mod drop_flags;
 mod elaborate;
 pub mod flow;
 pub(crate) mod frame;
+pub mod full_copy;
 pub(crate) mod join_results;
 mod local_refs;
 #[cfg(test)]
