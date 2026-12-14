@@ -20,7 +20,7 @@ use wasmtime::{Caller, Val};
 
 use crate::abi::{HostMethod, Id};
 use crate::host::offload::{finished, not_completed, pending};
-use crate::host::{Host, Ret, Stop, bytes, int_arg};
+use crate::host::{Host, Ret, Stop, bytes, usize_arg};
 use crate::runtime::reactor::Done;
 
 pub(crate) mod api;
@@ -78,7 +78,7 @@ pub(crate) fn call(
         };
     }
     let key = method.module.strip_prefix("hd:").unwrap_or(method.module);
-    let b = bytes(caller, int_arg(params, 0)?)?;
+    let b = bytes(caller, usize_arg(params, 0)?)?;
     let host = caller.data_mut();
     let deadline = host.deadline();
     let cwd = crate::host::working_directory(host.environment.as_ref(), &mut host.process_cwd)

@@ -17,7 +17,7 @@ use wasmtime::{Caller, Val};
 use crate::abi::{CrossError, HostMethod, Id};
 use crate::codec::{Enc, encode};
 use crate::host::offload::{finished, not_completed, pending};
-use crate::host::{Host, HostIo, Ret, bytes, int_arg};
+use crate::host::{Host, HostIo, Ret, bytes, usize_arg};
 use crate::native::Suspension;
 use crate::runtime::reactor::Done;
 
@@ -66,7 +66,7 @@ pub(crate) struct State {
 
 /// The `List[u8]` argument, as its codec wrote it.
 fn frame(caller: &mut Caller<'_, Host>, params: &[Val]) -> wasmtime::Result<Vec<u8>> {
-    let encoded = bytes(caller, int_arg(params, 0)?)?;
+    let encoded = bytes(caller, usize_arg(params, 0)?)?;
     Ok(crate::codec::Dec::new(&encoded).bytes()?.to_vec())
 }
 
@@ -198,7 +198,7 @@ fn start(spawn: &Spawn) -> Option<mpsc::Sender<Job>> {
 /// `hd.thread(block, 0)`, or `hd.thread(block, 2)` once that stopped, so
 /// the threads that wait for it wake. Whether its instance started; the
 /// caller waits for that. Cost: one thread and one instance per thread.
-pub(crate) fn start_thread(spawn: &Spawn, heap: wasmtime::SharedMemory, block: i64) -> bool {
+pub(crate) fn start_thread(spawn: &Spawn, heap: wasmtime::SharedMemory, block: usize) -> bool {
     let (tx, rx) = mpsc::channel();
     let (engine, module, test) = (
         Arc::clone(&spawn.engine),
@@ -250,8 +250,8 @@ pub(crate) fn start_thread(spawn: &Spawn, heap: wasmtime::SharedMemory, block: i
                 return;
             };
             let _ = tx.send(true);
-            // ruled out: a block is a heap address, below 2^32.
-            let block = i32::try_from(block).unwrap_or_default();
+            // A wasm32 address crosses back as the `i32` of its bits.
+            let block = u32::try_from(block).unwrap_or_default().cast_signed();
             if let Err(error) = start.call(&mut store, (block, 0)) {
                 // `module.rt.thread.stop.held`: a thread that stops while it
                 // holds a lock stops every instance, with its report and

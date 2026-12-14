@@ -545,10 +545,8 @@ const ops: Record<string, (request: NetRequest) => unknown | Promise<unknown>> =
       });
     }),
   // std-net.read: at least one byte, at most `max`; empty at the end.
-  read: async ({ h, max: signed, signal, retain }) => {
+  read: async ({ h, max, signal, retain }) => {
     const handle = h as StreamHandle;
-    // `usize` crosses the ABI as an i32 bit pattern, so read it unsigned.
-    const max = signed >>> 0;
     if (max === 0) {
       return { ok: new Uint8Array(0) };
     }
@@ -674,9 +672,8 @@ const ops: Record<string, (request: NetRequest) => unknown | Promise<unknown>> =
     }
   },
   // std-net.receive: one datagram, at most `max` of its bytes.
-  receive: async ({ h, max: signed, signal, retain }) => {
+  receive: async ({ h, max, signal, retain }) => {
     const handle = h as UdpHandle;
-    const max = signed >>> 0;
     const item = await handle.inbox.next(handle.timeout, signal);
     if (item === CANCELLED) {
       return { cancelled: true };

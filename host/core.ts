@@ -653,7 +653,7 @@ function rtImports({
     // supervisor that reports a time limit for the instance hears of it
     // through `sink.fact`.
     fact: (len: number) => {
-      if (len < 0) {
+      if (len === -1) {
         st.facts.pop();
       } else {
         st.facts.push(decodeUtf8(view(len)));
@@ -792,14 +792,24 @@ export function clearOperations(st: DynamicRecord): void {
 // are encoded in the exchange buffer, whose length is the last parameter;
 // a lone `string` crosses as its bytes alone. They are decoded from a copy
 // of the buffer, which the result may overwrite.
+// A wasm32 `usize` (an address, a length or a count) crosses as an `i32`,
+// which JavaScript reads signed, negative past 2 GiB: its unsigned value.
+// Every `i32` a std host method or the exchange buffer takes is one (a
+// handle number, a count, a port, an address). `argsDecoder` and `view`
+// read each through this; a provider bound with no adapter (all scalars,
+// `traitImports`) reads its own.
+export const usize = (raw: number): number => raw >>> 0;
+
 function argsDecoder(
   message: Dynamic,
   view: (length: number) => Uint8Array,
   text: (length: number) => string,
   scalars: number,
 ): (raw: Dynamic[]) => Dynamic[] {
+  // The unsigned scalar: every `i32` parameter ([`usize`]).
+  const scalar = (item: string, raw: Dynamic): Dynamic => (item === "i32" ? usize(raw) : raw);
   if (scalars === message.params.length) {
-    return (raw) => raw;
+    return (raw) => message.params.map((item: string, at: number) => scalar(item, raw[at]));
   }
   if (message.params.length === 1 && message.params[0] === str) {
     return (raw) => [text(raw[0])];
@@ -808,7 +818,7 @@ function argsDecoder(
     const data = new Dec(Uint8Array.from(view(raw[scalars])));
     let at = 0;
     return message.params.map((item: Dynamic) =>
-      typeof item === "string" ? raw[at++] : item.dec(data),
+      typeof item === "string" ? scalar(item, raw[at++]) : item.dec(data),
     );
   };
 }
@@ -842,7 +852,8 @@ function traitImports(
     }
     const scalars = message.params.filter((item: Dynamic) => typeof item === "string").length;
     // Classify once at binding. Wasm already supplies these arguments
-    // and accepts the scalar result (or ignores it for void).
+    // and accepts the scalar result (or ignores it for void). With no
+    // adapter, a provider here reads an unsigned `i32` with [`usize`].
     if (
       message.wait === "never" &&
       scalars === message.params.length &&
@@ -1002,7 +1013,7 @@ function randomBytes(count: number): Uint8Array {
 function randomProvider(random: (count: number) => Uint8Array): Record<string, ProviderFunction> {
   return {
     next_u64: () => new DataView(random(8).buffer).getBigInt64(0, true),
-    fill: (count: number) => random(count >>> 0),
+    fill: (count: number) => random(count),
   };
 }
 
@@ -1040,9 +1051,7 @@ function testExecutionProvider({
       }
       return env.runner.start(cases, shrink, examples);
     },
-    // A wasm32 address is unsigned; its `i32` arrives signed, negative
-    // past 2 GiB, as a checked run's heap, which reuses no block, grows.
-    buffer: (address: Dynamic) => env.runner?.buffer(Number(address) >>> 0),
+    buffer: (address: Dynamic) => env.runner?.buffer(usize(Number(address))),
     show: (text: string) => env.runner?.show(text, heapBuffer(st)),
   };
 }
@@ -1080,7 +1089,7 @@ function testRunnerProvider({ env, st, files }: DynamicRecord): Record<string, P
   return {
     // The test runner (`env.runner`, cases.ts) picks the row an `it_each`
     // case runs; without one, row 0. Timeouts run under no limit here.
-    row: (count: Dynamic) => (env.runner ? env.runner.row(count) : 0),
+    row: (count: Dynamic) => (env.runner ? env.runner.row(usize(count)) : 0),
     // The runner fails a body that runs longer than its timeout: here at
     // the end of the run or of a wait, and in test.ts by stopping an
     // instance that never returns. A program deadline that ends first
@@ -1387,7 +1396,7 @@ function buildCoreImports(options: Dynamic): Dynamic {
     get: () => (heap ??= new WebAssembly.Memory({ initial: 1, maximum: 65536, shared: true })),
   });
   imports["hd:rt"].thread_spawn = (block: number): number =>
-    Number(layer?.startThread?.(env.module, heap, block) === true);
+    Number(layer?.startThread?.(env.module, heap, usize(block)) === true);
   // A task's wait for a thread to end (module.rt.thread.running): done at
   // once when the word at `address` no longer holds `seen`, else pending
   // until a notify there. `Atomics.waitAsync` registers the wait now, so
@@ -1395,8 +1404,7 @@ function buildCoreImports(options: Dynamic): Dynamic {
   // A Promise, so a synchronous `block` resumes the event loop for it.
   const watch = "hd:rt thread_watch";
   imports["hd:rt"]["thread_watch.start"] = (address: number, seen: number): number[] => {
-    // An unsigned word index: `address` is a wasm32 address read as `i32`.
-    const wait = Atomics.waitAsync(new Int32Array(heap!.buffer), address >>> 2, seen);
+    const wait = Atomics.waitAsync(new Int32Array(heap!.buffer), usize(address) / 4, seen);
     if (!wait.async) {
       return [0, 0];
     }
@@ -1536,7 +1544,7 @@ export function createCoreHost(sink: Sink, env: CoreEnv = {}, layer: Dynamic = n
       }
     }
   };
-  const view = (len: number): Uint8Array => new Uint8Array(st.memory.buffer, 0, len);
+  const view = (len: number): Uint8Array => new Uint8Array(st.memory.buffer, 0, usize(len));
   const text = (len: number): string => decodeUtf8(view(len));
   // Writes an encoded result (or its bytes) at offset 0, growing the
   // buffer to fit, and returns its length (§17.3). A session's recorder

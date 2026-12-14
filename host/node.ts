@@ -444,7 +444,7 @@ function consoleInputProvider({ env, flush, inputClient }: DynamicRecord): Dynam
       read_line: () => read("line"),
       read_all: () => read("all"),
       stdin: () => 1,
-      "StdinHandle.read": (_handle: number, max: number) => read("bytes", max >>> 0),
+      "StdinHandle.read": (_handle: number, max: number) => read("bytes", max),
     };
   }
   // The REPL's framed control reader and a test's explicitly closed stdin.
@@ -469,7 +469,7 @@ function consoleInputProvider({ env, flush, inputClient }: DynamicRecord): Dynam
     stdin: () => 1,
     "StdinHandle.read": (_handle: number, max: number) => {
       flush();
-      const bytes = readLine.bytes(max >>> 0);
+      const bytes = readLine.bytes(max);
       return bytes === false ? Err({ tag: "Closed" }) : Ok(new Uint8Array(bytes));
     },
     read_line: () => {

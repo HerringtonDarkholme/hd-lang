@@ -110,7 +110,7 @@ export function serverProvider({
       });
     },
     accept: () => invoke({ method: "accept" }),
-    read: (id: RequestId, max: number) => invoke({ method: "read", id, max: max >>> 0 }),
+    read: (id: RequestId, max: number) => invoke({ method: "read", id, max }),
     respond: (id: RequestId, head: WireHead, more: boolean) =>
       invoke({ method: "respond", id, head, more }),
     write: (id: RequestId, chunk: Uint8Array) => invoke({ method: "write", id, chunk }),

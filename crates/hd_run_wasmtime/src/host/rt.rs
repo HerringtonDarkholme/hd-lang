@@ -7,7 +7,7 @@ use wasmtime::{Caller, Val};
 
 use super::kind::{Prim, Rt};
 use super::link::deadlock;
-use super::reply::{Ret, complete, handle, int_arg, text};
+use super::reply::{Ret, complete, handle, int_arg, text, usize_arg};
 use super::{Control, Host, Stop};
 
 /// The method of a task's wait for a thread among the reactor's native
@@ -22,7 +22,7 @@ pub(super) fn rt(
 ) -> wasmtime::Result<Ret> {
     Ok(match import {
         Rt::Stderr => {
-            let t = text(caller, int_arg(params, 0)?)?;
+            let t = text(caller, usize_arg(params, 0)?)?;
             caller.data_mut().guest_err(&t);
             Ret::void()
         }
@@ -32,11 +32,11 @@ pub(super) fn rt(
         }
         // A facts body starts, with its label in the buffer, or ends (-1).
         Rt::Fact => {
-            let len = int_arg(params, 0)?;
-            if len < 0 {
+            // The sentinel is a signed -1; a label's length is unsigned.
+            if int_arg(params, 0)? == -1 {
                 caller.data_mut().facts.pop();
             } else {
-                let label = text(caller, len)?;
+                let label = text(caller, usize_arg(params, 0)?)?;
                 caller.data_mut().facts.push(label);
             }
             Ret::void()
@@ -44,7 +44,7 @@ pub(super) fn rt(
         // Held with `Console`'s output, so a later `stderr` write puts it
         // first.
         Rt::Stdout => {
-            let t = text(caller, int_arg(params, 0)?)?;
+            let t = text(caller, usize_arg(params, 0)?)?;
             let host = caller.data_mut();
             host.out.extend_from_slice(t.as_bytes());
             host.flush_over_bound();
@@ -76,7 +76,7 @@ pub(super) fn rt(
             Ret::int(i64::from_le_bytes(seed))
         }
         Rt::ThreadSpawn => {
-            let block = int_arg(params, 0)?;
+            let block = usize_arg(params, 0)?;
             let host = caller.data();
             let started = (host.workers.spawn.as_ref())
                 .zip(host.workers.heap.clone())
@@ -86,11 +86,11 @@ pub(super) fn rt(
         // A task's wait for a thread's end (`module.rt.thread.running`):
         // always pending, on its waiter thread (`workers::watch`).
         Rt::ThreadWatch { finish: false } => {
-            // ruled out: both are i32 parameters, whose values fit an i32.
-            let word = |k| {
-                int_arg(params, k).map(|v| i32::try_from(v).unwrap_or_default().cast_unsigned())
-            };
-            let (address, seen) = (u64::from(word(0)?), word(1)?);
+            // `seen` is a word's bits, which an i32 carries as they are.
+            let seen = i32::try_from(int_arg(params, 1)?)
+                .unwrap_or_default()
+                .cast_unsigned();
+            let address = u64::try_from(usize_arg(params, 0)?).unwrap_or(u64::MAX);
             let host = caller.data_mut();
             let heap = (host.workers.heap.clone())
                 .ok_or_else(|| Stop::Internal("a thread's wait with no shared heap".into()))?;
@@ -136,7 +136,7 @@ pub(super) fn prim(
 ) -> wasmtime::Result<Ret> {
     Ok(match import {
         Prim::Lower | Prim::Upper => {
-            let t = text(caller, int_arg(params, 0)?)?;
+            let t = text(caller, usize_arg(params, 0)?)?;
             // Unicode Default Case Conversion with full mappings
             // (std-text.string.lower): `ß` gives `SS`, and the final sigma
             // goes by its context.
@@ -150,7 +150,7 @@ pub(super) fn prim(
         // `std.testing.snapshot`'s hook: the failing call's text, which
         // holds its site, goes to the case's state in an update run.
         Prim::SnapshotUpdate => {
-            let t = text(caller, int_arg(params, 0)?)?;
+            let t = text(caller, usize_arg(params, 0)?)?;
             let recorded = caller
                 .data()
                 .testing

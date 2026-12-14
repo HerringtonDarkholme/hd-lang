@@ -22,7 +22,7 @@ use wasmtime::{Caller, Val};
 use crate::abi::CrossError;
 use crate::codec::{Dec, Wire};
 use crate::host::offload::{finished, not_completed};
-use crate::host::{Host, Ret, Stop, bytes, int_arg};
+use crate::host::{Host, Ret, Stop, bytes, usize_arg};
 use crate::runtime::reactor::Done;
 
 /// How a step instance ended: the encoded value of its `Reply.Ran`, or
@@ -56,7 +56,7 @@ pub(crate) fn call(
             _ => Err(not_completed()),
         };
     }
-    let encoded = bytes(caller, int_arg(params, 0)?)?;
+    let encoded = bytes(caller, usize_arg(params, 0)?)?;
     let sent = Dec::new(&encoded).bytes()?.to_vec();
     // The step's name, then its frame (`std.remote.step_run`).
     let mut dec = Dec::new(&sent);

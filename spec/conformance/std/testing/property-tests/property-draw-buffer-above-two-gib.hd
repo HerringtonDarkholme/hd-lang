@@ -1,0 +1,26 @@
+# test: a case whose draw buffer moves above 2 GiB of heap still names it to the runner
+# Spec std Testing, Runner Capabilities: std-testing.runner.buffer, std-testing.runner.buffer-method.
+use std.testing.{assert_equal, Choices, it_prop_with}
+
+# The generator holds 2.1 GiB, then draws enough to grow its buffer, which
+# moves past them: `buffer` names an address above 2 GiB, which the host
+# reads unsigned.
+fn past_two_gib(c: &mut Choices) -> u64:
+    let mut held: List[List[u8]] = []
+    for _ in 0..3:
+        let mut block: List[u8] = List.with_capacity(700 * 1024 * 1024)
+        block.push(1)
+        held.push(block)
+    let mut odd: u64 = 0
+    for _ in 0..250:
+        let x: u64 = c.draw()
+        odd += x % 2
+    odd + u64(held.len())
+
+tests:
+    it_prop_with(
+        "a buffer above 2 GiB is read",
+        gen=past_two_gib,
+        cases=1,
+        prop=fn!(total: u64): assert_equal(total >= 3, true)
+    )

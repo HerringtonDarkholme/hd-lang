@@ -1507,6 +1507,89 @@ mod tests {
     /// with the text of the std file that declares it.
     /// cost: one read of std's top-level files per supertrait of a handle
     /// trait, a handful in all.
+    /// Every host reads an `i32` scalar argument unsigned, as a wasm32
+    /// `usize` (an address, a length, a count, a port or a handle number):
+    /// so no std host method takes a signed 32-bit or narrower integer.
+    #[test]
+    fn no_std_host_method_takes_a_signed_scalar() {
+        let std = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../lib/std");
+        for t in TABLE.iter().chain(RUNNERS).chain(HANDLES) {
+            let (module, name) = t.std_path.rsplit_once('.').expect("path");
+            let file = std.join(format!(
+                "{}.hd",
+                module.trim_start_matches("std.").replace('.', "/")
+            ));
+            let text = std::fs::read_to_string(&file).expect("std file");
+            let mut traits = vec![(name.to_owned(), text.clone())];
+            traits.extend(supertraits(&std, &text, name));
+            for m in t.methods {
+                let method = m.name.rsplit('.').next().unwrap_or(m.name);
+                let params = (traits.iter())
+                    .find_map(|(tr, tx)| parameters(tx, tr, method))
+                    .unwrap_or_else(|| panic!("{}.{} is not declared", t.key, m.name));
+                for ty in params {
+                    assert!(
+                        !matches!(ty.as_str(), "i8" | "i16" | "i32"),
+                        "{}.{} takes a signed `{ty}`, which a host reads unsigned",
+                        t.key,
+                        m.name
+                    );
+                }
+            }
+        }
+    }
+
+    /// The parameter types, `self` left out, of method `method` that trait
+    /// `name` declares in std source `text`.
+    fn parameters(text: &str, name: &str, method: &str) -> Option<Vec<String>> {
+        let body = [":", "[", " <"]
+            .iter()
+            .find_map(|end| text.split_once(&format!("pub trait {name}{end}")))?
+            .1;
+        let lines = (body.lines().skip(1))
+            .take_while(|l| l.is_empty() || l.starts_with(' ') || l.starts_with('#'));
+        let mut signature = String::new();
+        for l in lines {
+            if signature.is_empty() {
+                let Some(rest) = l.strip_prefix("    fn ") else {
+                    continue;
+                };
+                if !rest
+                    .strip_prefix(method)
+                    .is_some_and(|r| r.starts_with(['(', '!', '[']))
+                {
+                    continue;
+                }
+            }
+            signature.push_str(l.trim());
+            if signature.contains(')') {
+                break;
+            }
+        }
+        let (_, list) = signature.split_once('(')?;
+        let (list, _) = list.split_once(')')?;
+        let mut depth = 0i32;
+        let mut parts = vec![String::new()];
+        for c in list.chars() {
+            match c {
+                '[' | '(' => depth += 1,
+                ']' | ')' => depth -= 1,
+                ',' if depth == 0 => {
+                    parts.push(String::new());
+                    continue;
+                }
+                _ => {}
+            }
+            parts.last_mut()?.push(c);
+        }
+        Some(
+            parts
+                .iter()
+                .filter_map(|p| Some(p.split_once(':')?.1.trim().to_owned()))
+                .collect(),
+        )
+    }
+
     fn supertraits(std: &std::path::Path, text: &str, name: &str) -> Vec<(String, String)> {
         let Some((_, supers)) = text.split_once(&format!("pub trait {name} <")) else {
             return Vec::new();

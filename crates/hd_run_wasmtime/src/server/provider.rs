@@ -6,7 +6,7 @@ use super::{
 use crate::abi::{self, HostMethod, Id};
 use crate::codec::{Dec, Enc, Wire, encode};
 use crate::host::offload::{finished, not_completed};
-use crate::host::{Host, Ret, Stop, bytes, count_arg, int_arg};
+use crate::host::{Host, Ret, Stop, bytes, int_arg, usize_arg};
 use crate::runtime::reactor::Done;
 use std::time::Duration;
 use wasmtime::{Caller, Val};
@@ -220,7 +220,7 @@ pub(crate) fn call(
     let buffer = if method.id == Id::HttpServerAccept {
         Vec::new()
     } else {
-        bytes(caller, int_arg(params, offset)?)?
+        bytes(caller, usize_arg(params, offset)?)?
     };
     let mut dec = Dec::new(&buffer);
     if matches!(
@@ -308,7 +308,7 @@ pub(crate) fn call(
     let call = match method.id {
         Id::HttpServerAccept => Call::Accept,
         Id::HttpServerRead => {
-            Call::Read(id(&abi::RequestId::dec(&mut dec)?), count_arg(params, 0)?)
+            Call::Read(id(&abi::RequestId::dec(&mut dec)?), usize_arg(params, 0)?)
         }
         Id::HttpServerRespond => {
             let id = id(&abi::RequestId::dec(&mut dec)?);

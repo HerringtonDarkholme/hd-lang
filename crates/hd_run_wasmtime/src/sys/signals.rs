@@ -1,7 +1,7 @@
 //! Signals share the process broker with CLI cancellation.
 use crate::abi::Signal;
 use crate::codec::{Dec, Wire};
-use crate::host::{Host, Ret, Stop, bytes, handle, int_arg};
+use crate::host::{Host, Ret, Stop, bytes, handle, int_arg, usize_arg};
 use hd_run::signals::Kind;
 use wasmtime::{Caller, Val};
 
@@ -18,7 +18,7 @@ pub(super) fn wait(
     if !caller.data().grants.allows("Signals") {
         return Err(Stop::Contract("capability not granted: Signals".into()).into());
     }
-    let bytes = bytes(caller, int_arg(params, 0)?)?;
+    let bytes = bytes(caller, usize_arg(params, 0)?)?;
     let kind = match Signal::dec(&mut Dec::new(&bytes))? {
         Signal::Interrupt => Kind::Interrupt,
         Signal::Terminate => Kind::Terminate,

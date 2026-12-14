@@ -21,7 +21,7 @@ use hd_run::journal::{put_float_arg, put_int_arg};
 use wasmtime::{Caller, FuncType, Linker, Val, ValType};
 
 use super::Stop;
-use super::reply::{bytes, int_arg, put_bytes};
+use super::reply::{bytes, put_bytes, usize_arg};
 use super::state::Host;
 
 /// A durable engine as a host holds it, shared with its embedder.
@@ -163,10 +163,10 @@ fn deliver(caller: &mut Caller<'_, Host>, delivery: Delivery) -> wasmtime::Resul
     Ok(())
 }
 
-/// A parameter as a heap offset or a count; a negative one reads as
-/// past the heap.
+/// A parameter as a heap offset or a count: a wasm32 `usize`, past 2 GiB
+/// too ([`usize_arg`]).
 fn unsigned(params: &[Val], i: usize) -> wasmtime::Result<u32> {
-    Ok(u32::try_from(int_arg(params, i)?).unwrap_or(u32::MAX))
+    Ok(u32::try_from(usize_arg(params, i)?).unwrap_or(u32::MAX))
 }
 
 fn past_heap() -> wasmtime::Error {
@@ -407,7 +407,7 @@ impl Site {
                 let (before, after) = params.split_at(*i);
                 put_scalars(&mut request, before);
                 put_scalars(&mut request, after.get(1..).unwrap_or_default());
-                request.extend(bytes(caller, int_arg(params, *i)?)?);
+                request.extend(bytes(caller, usize_arg(params, *i)?)?);
             }
             Data::Heap(regions) => {
                 put_scalars(&mut request, params);

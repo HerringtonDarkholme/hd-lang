@@ -34,7 +34,7 @@ use wasmtime::{Caller, Val};
 use crate::abi::{Command as Call, Id, IoError, ProcessError, Stdio as OutputDestination};
 use crate::codec::{Dec, Enc, Handle, Wire, encode};
 use crate::host::offload::{finished, not_completed, pending};
-use crate::host::{Host, Ret, Stop, bytes, count_arg, int_arg};
+use crate::host::{Host, Ret, Stop, bytes, int_arg, usize_arg};
 use crate::runtime::native_io::io_error;
 use crate::runtime::reactor::{Done, Owner};
 
@@ -103,7 +103,7 @@ pub(crate) fn start(
             _ => Err(not_completed()),
         };
     }
-    let b = bytes(caller, int_arg(params, 0)?)?;
+    let b = bytes(caller, usize_arg(params, 0)?)?;
     let host = caller.data_mut();
     let cwd = host.environment.as_ref().map(|e| e.cwd.clone());
     let call = Call::dec(&mut Dec::new(&b))?;
@@ -317,7 +317,7 @@ pub(crate) fn call(
             Ok(Ret::encoded(encode(&Some(u64::from(number)))))
         }
         Id::ProcessChildStdinWrite => {
-            let encoded = bytes(caller, int_arg(params, 1)?)?;
+            let encoded = bytes(caller, usize_arg(params, 1)?)?;
             let chunk = Vec::<u8>::dec(&mut Dec::new(&encoded))?;
             write(caller.data_mut(), number, chunk)
         }
@@ -332,7 +332,7 @@ pub(crate) fn call(
             Ok(Ret::void())
         }
         Id::ProcessChildOutputRead => {
-            let max = count_arg(params, 1)?;
+            let max = usize_arg(params, 1)?;
             read(caller.data_mut(), number, max)
         }
         _ => child(id, caller.data_mut(), number),

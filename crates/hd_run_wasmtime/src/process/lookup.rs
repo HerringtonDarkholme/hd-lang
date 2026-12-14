@@ -4,7 +4,7 @@
 use crate::abi::{Path, ProcessError};
 use crate::codec::encode;
 use crate::host::offload::{finished, not_completed, pending};
-use crate::host::{Host, Ret, int_arg, text as argument_text};
+use crate::host::{Host, Ret, text as argument_text, usize_arg};
 use crate::runtime::reactor::Done;
 use std::io;
 use std::path::PathBuf;
@@ -69,7 +69,7 @@ pub(crate) fn call(
             _ => Err(not_completed()),
         };
     }
-    let name = argument_text(caller, int_arg(params, 0)?)?;
+    let name = argument_text(caller, usize_arg(params, 0)?)?;
     let host = caller.data_mut();
     let ready = |result: Result<Option<Path>, ProcessError>| Ret::ready(encode(&result));
     if !host.grants.covers_name("Process", &name) {

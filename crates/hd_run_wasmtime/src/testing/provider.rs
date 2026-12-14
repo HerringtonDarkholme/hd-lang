@@ -7,7 +7,7 @@ use wasmtime::{Caller, Val};
 use super::State;
 use crate::abi::{EngineStep, HostMethod, Id};
 use crate::codec::{Dec, Wire as _};
-use crate::host::{Host, Ret, Stop, count_arg, int_arg, text};
+use crate::host::{Host, Ret, Stop, int_arg, text, usize_arg};
 
 /// A `TestRunner`, `TestExecution` or `TestEngine` call; none of them waits.
 pub(crate) fn call(
@@ -20,7 +20,7 @@ pub(crate) fn call(
             let state = runner(caller)?;
             Ret::int(i64::from(
                 state.row(
-                    u32::try_from(int_arg(params, 0)?)
+                    u32::try_from(usize_arg(params, 0)?)
                         .map_err(|_| Stop::Contract("invalid row count".into()))?,
                 ),
             ))
@@ -36,7 +36,7 @@ pub(crate) fn call(
         }
         Id::TestRunnerSnapshotCheck => {
             let state = runner(caller)?;
-            let value = text(caller, int_arg(params, 0)?)?;
+            let value = text(caller, usize_arg(params, 0)?)?;
             let message = state.snapshot_check(&value);
             caller.data().check_deadline()?;
             Ret::value(&message.map_err(Stop::Internal)?)
@@ -47,14 +47,14 @@ pub(crate) fn call(
         }
         Id::TestRunnerSkip => {
             let state = runner(caller)?;
-            state.skip(text(caller, int_arg(params, 0)?)?);
+            state.skip(text(caller, usize_arg(params, 0)?)?);
             return Err(Stop::EndCase.into());
         }
         Id::TestExecutionRequest => {
             let state = runner(caller)?;
             let mut counts = [0; 3];
             for (index, count) in counts.iter_mut().enumerate() {
-                *count = u32::try_from(int_arg(params, index)?)
+                *count = u32::try_from(usize_arg(params, index)?)
                     .map_err(|_| Stop::Contract("invalid property count".into()))?;
             }
             let case = state.start(counts[0], counts[1], counts[2]);
@@ -63,10 +63,8 @@ pub(crate) fn call(
         }
         Id::TestExecutionBuffer => {
             let state = runner(caller)?;
-            // A `usize` address crosses as an `i32`, whose bits are the
-            // address, past 2 GiB too.
             state.set_buffer(
-                u32::try_from(count_arg(params, 0)?)
+                u32::try_from(usize_arg(params, 0)?)
                     .map_err(|_| Stop::Contract("invalid draw buffer address".into()))?,
             );
             Ret::void()
@@ -79,7 +77,7 @@ pub(crate) fn call(
                     crate::host::heap_bytes(&*caller, heap.as_ref(), address, length)
                 })
                 .map_err(Stop::Internal)?;
-            state.show(&text(caller, int_arg(params, 0)?)?);
+            state.show(&text(caller, usize_arg(params, 0)?)?);
             Ret::void()
         }
         Id::TestEngineInput => {
@@ -93,7 +91,7 @@ pub(crate) fn call(
         }
         Id::TestEngineAnswer => {
             let io = engine(caller)?;
-            let data = crate::host::bytes(caller, int_arg(params, 0)?)?;
+            let data = crate::host::bytes(caller, usize_arg(params, 0)?)?;
             let step = EngineStep::dec(&mut Dec::new(&data))?;
             io.lock()
                 .unwrap_or_else(std::sync::PoisonError::into_inner)

@@ -9,7 +9,7 @@ use wasmtime::{Caller, Val};
 use crate::abi::{HostMethod, Id, ProcessError, ProcessOutput};
 use crate::codec::{Dec, Wire};
 use crate::host::offload::{finished, not_completed, pending};
-use crate::host::{Host, Ret, Stop, bytes, int_arg};
+use crate::host::{Host, Ret, Stop, bytes, usize_arg};
 use crate::runtime::reactor::Done;
 
 pub(crate) mod environment;
@@ -64,7 +64,7 @@ pub(crate) fn call(
             _ => return Err(not_completed()),
         });
     }
-    let b = bytes(caller, int_arg(params, 0)?)?;
+    let b = bytes(caller, usize_arg(params, 0)?)?;
     let host = caller.data_mut();
     let call = crate::abi::Command::dec(&mut Dec::new(&b))?;
     let found = match &host.environment {

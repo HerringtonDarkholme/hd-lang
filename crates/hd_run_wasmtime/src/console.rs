@@ -14,7 +14,7 @@ use wasmtime::{Caller, Val};
 
 use crate::abi::{ConsoleError, ConsoleStream, HostMethod, Id, IoError, StdinHandle, TerminalSize};
 use crate::codec::{Dec, Wire, encode};
-use crate::host::{Host, OutputError, Ret, Stop, bytes, count_arg, handle, int_arg};
+use crate::host::{Host, OutputError, Ret, Stop, bytes, handle, int_arg, usize_arg};
 use crate::runtime::native_io::io_error;
 use crate::runtime::reactor::{Stream, Work};
 
@@ -47,7 +47,7 @@ pub(crate) fn call(
                 })));
             }
             let data = if method.id == Id::ConsoleWriteWrite {
-                let encoded = bytes(caller, int_arg(params, 1)?)?;
+                let encoded = bytes(caller, usize_arg(params, 1)?)?;
                 Vec::<u8>::dec(&mut Dec::new(&encoded))?
             } else {
                 Vec::new()
@@ -67,7 +67,7 @@ pub(crate) fn call(
             Ret::ready(encode(&result))?
         }
         Id::ConsoleTerminalSize => {
-            let data = bytes(caller, int_arg(params, 0)?)?;
+            let data = bytes(caller, usize_arg(params, 0)?)?;
             let stream = ConsoleStream::dec(&mut Dec::new(&data))?;
             let result = if caller.data().grants.allows("Console") {
                 if is_terminal(&stream) {
@@ -87,7 +87,7 @@ pub(crate) fn call(
             Ret::value(&result)
         }
         Id::ConsoleIsTerminal => {
-            let data = bytes(caller, int_arg(params, 0)?)?;
+            let data = bytes(caller, usize_arg(params, 0)?)?;
             let stream = ConsoleStream::dec(&mut Dec::new(&data))?;
             let terminal = caller.data().grants.allows("Console")
                 && match stream {
@@ -98,7 +98,7 @@ pub(crate) fn call(
             Ret::value(&terminal)
         }
         Id::ConsoleWriteSync | Id::ConsoleWriteErrorSync => {
-            let line = bytes(caller, int_arg(params, 0)?)?;
+            let line = bytes(caller, usize_arg(params, 0)?)?;
             let out = method.id == Id::ConsoleWriteSync;
             if !caller.data().grants.allows("Console") {
                 let stream = if out {
@@ -184,7 +184,7 @@ pub(crate) fn call(
                     Stop::Contract("a read of an unknown standard input handle".into()).into(),
                 );
             }
-            let max = count_arg(params, 1)?;
+            let max = usize_arg(params, 1)?;
             let host = caller.data_mut();
             host.flush();
             Ret::pair(1, host.reactor.read_bytes(max))

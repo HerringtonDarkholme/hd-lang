@@ -20,7 +20,7 @@ use wasmtime::{Caller, Val};
 
 use crate::abi::HostMethod;
 use crate::host::offload::{finished, not_completed, pending};
-use crate::host::{Host, Ret, bytes, int_arg};
+use crate::host::{Host, Ret, bytes, usize_arg};
 use crate::runtime::reactor::Done;
 
 pub(crate) mod client;
@@ -52,7 +52,7 @@ pub(crate) fn call(
         };
         return Ok(Ret::encoded(client::finish(sent)?));
     }
-    let b = bytes(caller, int_arg(params, 0)?)?;
+    let b = bytes(caller, usize_arg(params, 0)?)?;
     let host = caller.data_mut();
     match client::start(&b, &host.grants)? {
         client::Start::Ready(e) => Ret::ready(e),
