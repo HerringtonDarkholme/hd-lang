@@ -341,9 +341,9 @@ fn grow(items: &mut List[Item], i: usize) -> usize:
 >   local $2 $ref: List[i64] [read assigned captured captured-assigned]
 >   local $3 $ref: List[i64] [read assigned captured captured-assigned]
 >   local $4 capacity: usize [read]
->   %0 = Read borrow [$0] : &mut List[Item]
->   %1 = Read copy [$1] : usize
->   %2 = Call std/ops/IndexMut.index_mut for List[Item] [usize] via Impl (%0, %1) : &mut Item
+>   %0 = Read copy [$1] : usize
+>   %1 = Read borrow [$0] : &mut List[Item]
+>   %2 = Call std/ops/IndexMut.index_mut for List[Item] [usize] via Impl (%1, %0) : &mut Item
 >   %3 = Store [$4] 1:usize : ()
 >   %4 = Read copy [$4] : usize
 >   %5 = Call std/collections.list/impl[T] List[T].with_capacity[i64] (%4) : List[i64]

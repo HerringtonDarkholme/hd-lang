@@ -74,9 +74,9 @@ fn advance(bodies: &mut List[Body], dt: f64) -> void:
 >   %101 = Block - : ()
 >   %102 = Loop %101 - : ()
         bodies[i].v = bodies[i].v + dt
->   %23 = Block - : ()
->   %24 = Read copy [$6] : usize
->   %25 = Store [$40] %24 : ()
+>   %23 = Read copy [$6] : usize
+>   %24 = Block - : ()
+>   %25 = Store [$40] %23 : ()
 >   %26 = Read copy [$40] : usize
 >   %27 = Store [$45] %26 : ()
 >   %28 = Read copy [$45] : usize
@@ -172,9 +172,9 @@ fn advance(bodies: &mut List[Body], dt: f64) -> void:
 >   %234 = Block - : ()
 >   %235 = Loop %234 - : ()
         bodies[i].x = bodies[i].x + dt * bodies[i].v
->   %119 = Block - : ()
->   %120 = Read copy [$10] : usize
->   %121 = Store [$26] %120 : ()
+>   %119 = Read copy [$10] : usize
+>   %120 = Block - : ()
+>   %121 = Store [$26] %119 : ()
 >   %122 = Read copy [$26] : usize
 >   %123 = Store [$31] %122 : ()
 >   %124 = Read copy [$31] : usize

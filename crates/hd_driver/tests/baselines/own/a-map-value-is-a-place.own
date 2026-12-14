@@ -40,9 +40,9 @@ fn restock(mut shelves: Map[string, Stock], name: string) -> Map[string, Stock]:
 >   %14 = Drop [%6] : ()
 >   %27 = Block %25 : Map[string, Stock]
     shelves[&name].count = 5
->   %15 = Ref mut local frame [$0] : &mut Map[string, Stock]
->   %16 = Ref local frame [$1] : &string
->   %17 = Call std/ops/IndexMut.index_mut for Map[string, Stock] [&string] via Impl (%15, %16) : &mut Stock
+>   %15 = Ref local frame [$1] : &string
+>   %16 = Ref mut local frame [$0] : &mut Map[string, Stock]
+>   %17 = Call std/ops/IndexMut.index_mut for Map[string, Stock] [&string] via Impl (%16, %15) : &mut Stock
 >   %18 = LoanEnd [%16] : ()
 >   %19 = LoanEnd [%15] : ()
 >   %20 = Drop [$1] : ()
