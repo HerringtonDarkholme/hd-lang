@@ -11,6 +11,8 @@ use hd_types::Ty;
 
 use crate::lanes::{self, Arg, Out, Shape};
 
+pub mod immutable_fields;
+
 /// The lanes of a vector type, `None` for any other type: the backend's
 /// vector shape, which the driver supplies.
 pub type Shapes<'a> = &'a dyn Fn(Ty) -> Option<Shape>;
@@ -219,9 +221,13 @@ impl Values {
         // through that address writes the local where no row names it.
         // This is LLVM's `CaptureTracking` with `hd_opt::sroa`'s
         // nocapture test: a `void` or `bool` result cannot be the address.
+        let mut has_constructor = false;
+        let mut has_field_read = false;
         for i in 0..n {
             let [a, b] = body.data[i];
             let tag = body.tags[i];
+            has_constructor |= matches!(tag, Tag::NewStruct | Tag::NewTuple);
+            has_field_read |= tag == Tag::Read && a & hd_tir::ir::place::BARE_LOCAL == 0;
             let mutable = tag == Tag::Ref && b & ref_word::MUT != 0;
             if (tag == Tag::Store || mutable)
                 && let Some(l) = body.local_in_place(a)
@@ -293,10 +299,63 @@ impl Values {
             local_flags::PARAM
         };
         let fields = arithmetic.then(|| hd_tir::ir::FieldStores::new(body));
+        let immutable = (arithmetic && has_constructor && has_field_read)
+            .then(|| immutable_fields::Fields::with_work(body, visit));
+        // Constructor identity is separate from scalar value: knowing one
+        // field never makes the whole aggregate a constant or erases effects.
+        let mut constructors = if immutable.is_some() {
+            vec![NONE; n]
+        } else {
+            Vec::new()
+        };
         let mut arms = Arms::new(body);
         for i in 0..n {
             visit();
             let [a, b] = body.data[i];
+            let constructor = |word: u32| {
+                Ref(word)
+                    .as_inst()
+                    .and_then(|r| constructors.get(r.0 as usize))
+                    .copied()
+                    .unwrap_or(NONE)
+            };
+            if immutable.is_some() {
+                constructors[i] = match body.tags[i] {
+                    Tag::NewStruct | Tag::NewTuple => index(i),
+                    Tag::Scope => constructor(a),
+                    Tag::Coerce if transparent(body, i) => constructor(a),
+                    Tag::Read => body
+                        .local_read(i)
+                        .and_then(|l| {
+                            let fields = immutable.as_ref()?;
+                            fields.whole_unchanged(l.idx()).then_some(())?;
+                            let (_, value) = fields.initializer(l.idx())?;
+                            Some(constructor(value))
+                        })
+                        .unwrap_or(NONE),
+                    Tag::Block => {
+                        let mut value = NONE;
+                        let mut any = false;
+                        let mut agree = true;
+                        let tail = (b != NONE).then_some(b);
+                        let live = breaks[from[i] as usize..from[i + 1] as usize]
+                            .iter()
+                            .filter(|&&k| arms.live(k, index(i)))
+                            .map(|&k| body.data[k as usize][1]);
+                        for word in tail.into_iter().chain(live) {
+                            visit();
+                            let next = constructor(word);
+                            if next == NONE || any && value != next {
+                                agree = false;
+                            }
+                            value = next;
+                            any = true;
+                        }
+                        if any && agree { value } else { NONE }
+                    }
+                    _ => NONE,
+                };
+            }
             let v = match body.tags[i] {
                 Tag::Block => {
                     out.decision[i] = out.block_arm(body, i, visit);
@@ -313,6 +372,17 @@ impl Values {
                 Tag::Call => calls(i),
                 Tag::Read if let Some(word) = fields.as_ref().and_then(|rows| rows.reaching(i)) => {
                     out.word(body, word)
+                }
+                Tag::Read
+                    if let Some(fields) = &immutable
+                        && let Some((local, field)) = fields.field(i)
+                        && crate::scalar::primitive(body.ty[i]).is_some()
+                        && body.ty[i] != Ty::STRING =>
+                {
+                    fields
+                        .initial_field(body, &constructors, local, field)
+                        .filter(|&word| body.value_ty(word) == Some(body.ty[i]))
+                        .and_then(|word| out.word(body, word))
                 }
                 Tag::Read if body.local_read(i).is_none() => {
                     // A whole copy of an instruction's value (a match's
@@ -2591,5 +2661,101 @@ mod tests {
             );
         }
         Ok(())
+    }
+    fn immutable_constructor_fixture(
+        width: usize,
+        depth: usize,
+        invalidate: u8,
+    ) -> (Body, Vec<u32>) {
+        use hd_tir::ir::Place;
+        let pool = hd_types::InternPool::default();
+        let pair = pool.product(pool.list(&[Ty::BOOL, Ty::BOOL]), None);
+        let n = NodeIdx::NONE;
+        let mut b = TirBuilder::new(DefId::from_raw(1), BodyKind::Fn);
+        let outer = b.open_block();
+        let mut reads = Vec::new();
+        for _ in 0..width {
+            let root = b.local(
+                pair,
+                Symbol::NONE,
+                if invalidate == 3 {
+                    local_flags::PARAM
+                } else {
+                    0
+                },
+                n,
+            );
+            let truth = b.const_value(Ty::BOOL, 1);
+            let falsity = b.const_value(Ty::BOOL, 0);
+            let mut scopes = Vec::new();
+            for _ in 0..depth {
+                scopes.push((b.open_scope(), b.open_block()));
+            }
+            let fields = b.refs_record(&[falsity, falsity]);
+            let mut value = b.emit(Tag::NewTuple, NONE, fields, pair, n);
+            while let Some((scope, block)) = scopes.pop() {
+                let block = b.close_block(block, Some(value), pair, n);
+                value = b.close_scope(scope, block, pair, n);
+            }
+            b.set(root, value, n);
+            let sibling = b.place(&Place {
+                root: PlaceRoot::Local(root),
+                proj: vec![Proj::Field(u32::from(invalidate == 1))],
+            });
+            b.emit(Tag::Store, sibling, truth.0, Ty::VOID, n);
+            if invalidate == 2 {
+                let whole = b.place(&Place::local(root));
+                b.emit(
+                    Tag::Ref,
+                    whole,
+                    ref_word::MUT,
+                    pool.reference(pair, true, false),
+                    n,
+                );
+            }
+            let field = b.place(&Place {
+                root: PlaceRoot::Local(root),
+                proj: vec![Proj::Field(1)],
+            });
+            let value = b.emit(Tag::Read, field, ReadMode::Copy as u32, Ty::BOOL, n);
+            reads.push(b.prim(PrimOp::Not as u32, &[value], Ty::BOOL, n).0);
+        }
+        let outer = b.close_block(outer, None, Ty::VOID, n);
+        (b.finish(outer, &[]).expect("aggregate fixture"), reads)
+    }
+
+    #[test]
+    fn constant_constructor_fields_survive_only_disjoint_sibling_mutation() {
+        for invalidate in 0..4 {
+            let (body, reads) = immutable_constructor_fixture(1, 20, invalidate);
+            let values = Values::compute_with(&body, &[], &|_| None, true, None, &mut || {});
+            assert_eq!(
+                values.word(&body, reads[0]),
+                match invalidate {
+                    0 => Some(Value::Scalar(1)),
+                    // Existing FieldStores correctly forwards the explicit overwrite.
+                    1 => Some(Value::Scalar(0)),
+                    _ => None,
+                }
+            );
+        }
+    }
+
+    #[test]
+    fn constructor_field_constants_cost_linear_width_and_scope_depth() {
+        for (width, depth) in [(100, 0), (1000, 0), (1000, 20), (1, 1000)] {
+            let (body, reads) = immutable_constructor_fixture(width, depth, 0);
+            let mut work = 0;
+            let values = Values::compute_with(&body, &[], &|_| None, true, None, &mut || {
+                work += 1;
+            });
+            for read in reads {
+                assert_eq!(values.word(&body, read), Some(Value::Scalar(1)));
+            }
+            assert!(
+                work <= 8 * (body.len() + body.extra.len() + body.local_ty.len()),
+                "{width}/{depth}: {work}"
+            );
+        }
     }
 }
