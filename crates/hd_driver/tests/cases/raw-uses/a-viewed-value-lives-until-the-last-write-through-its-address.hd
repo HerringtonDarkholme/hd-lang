@@ -1,0 +1,53 @@
+# @dump: stdout
+# @build: std checked release
+# A value whose memory a call views as an address (`string_bytes`) lives
+# until the last raw write through that address (rule 7, "Raw uses", of
+# `own::frame`; Go's `runtime.KeepAlive`, applied by the passes).
+# - `named!`: an interpolation's writes go through the address of its
+#   result, which dead code removal leaves unread once the unread enum
+#   around it goes. The string was released before the writes (#3138).
+# - `main`: a call's result and a field of a temporary, which no local
+#   holds, written through after their last use of their own.
+# Each write would land in a freed block, which the checked quarantine
+# reports when the frees after it evict that block.
+use std.rt.memory.{new_string, string_bytes, store_u8}
+
+enum Inner:
+    Closed
+    Named(string)
+
+enum Outer:
+    First(Inner)
+    Second(Inner)
+
+struct Named:
+    text: string
+    n: usize
+
+fn describe(value: &Outer) -> string:
+    "d"
+
+fn named!(name: string) -> string:
+    let value: Outer = .First(.Named("${name}-n"))
+    describe(&value)
+
+fn temporary(n: usize) -> Named:
+    Named { text: new_string(n), n: n }
+
+# Frees enough that the quarantine checks every block freed before.
+fn churn() -> void:
+    let i: usize = 0
+    while i < 40:
+        _ := [for j in 0..20000 => j]
+        i = i + 1
+
+pub fn main!() -> void $ Console:
+    println(named!("b"))
+    churn()
+    at := string_bytes(new_string(24)).address
+    store_u8(at + 3, 65)
+    churn()
+    field := string_bytes(temporary(24).text).address
+    store_u8(field + 5, 66)
+    churn()
+    println("every write ran before its value's release")

@@ -355,6 +355,12 @@ fn values(
     t: &mut Tables,
     edits: &mut splice::Tables,
 ) -> Result<(), String> {
+    // Rule 7 for values: a raw use of an address a call made from a
+    // value's own memory uses that value (`frame::viewed_values`).
+    let mut viewed = Vec::new();
+    super::frame::viewed_values(b, cx, |v, i| viewed.push((v, i)));
+    viewed.sort_stable();
+    viewed.dedup();
     for v in 0..b.len() {
         if !t.tracked[v] || topo.blk[v] == NONE {
             continue;
@@ -415,6 +421,16 @@ fn values(
             let m = t.decides[t.uses[k].0 as usize];
             if m != NONE
                 && let Some(met) = t.meet(topo, topo.blk[m as usize], topo.pos[m as usize])
+            {
+                home = home.max(met.0);
+                t.levels.push(met);
+            }
+        }
+        let from = viewed.partition_point(|&(x, _)| (x as usize) < v);
+        for &(_, i) in viewed[from..].iter().take_while(|&&(x, _)| x as usize == v) {
+            let i = i as usize;
+            if topo.blk[i] != NONE
+                && let Some(met) = t.meet(topo, topo.blk[i], topo.pos[i])
             {
                 home = home.max(met.0);
                 t.levels.push(met);

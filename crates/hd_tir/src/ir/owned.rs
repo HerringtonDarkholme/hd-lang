@@ -16,6 +16,8 @@
 //!   part, after which only more parts or a `Drop` of the rest may follow;
 //! - no `Read` of a place follows its `move` or its `Drop` on any path
 //!   without a `Store` in between that refills it;
+//! - no raw access through an address made from a counted object's memory
+//!   follows that object's `Drop` on any path ([`raw_owners`]);
 //! - no `borrow` value is live across a write to an overlapping place (a
 //!   `Store`, a `Drop`, a `move` read or a mutable `Ref`)
 //!   or a suspension point, where a borrow is live while anything that
@@ -67,6 +69,7 @@ use crate::own::{OwnCx, Role, operands, takes_counts, tracked};
 use hd_base::SliceSort as _;
 
 mod place_index;
+mod raw_owners;
 use hd_types::{Ty, TyData, TyList};
 
 /// Verifies a body after the ownership passes, or after elaboration
@@ -123,6 +126,7 @@ pub fn verify_owned(b: &Body, cx: &dyn OwnCx) -> Vec<VerifyError> {
     crate::own::return_loan::verify(b, own, |at, message| err(&mut errs, at, message));
     crate::own::counts::verify(b, own, &topo, |at, message| err(&mut errs, at, message));
     Empties::new(&cx, own).walk(&mut errs);
+    raw_owners::verify(b, &topo, own, &mut errs);
     borrow_spans(&cx, own, &mut errs);
     binding_locals(&cx, own, &mut errs);
     borrowed_wrappers(b, &forwarding, &mut errs);
