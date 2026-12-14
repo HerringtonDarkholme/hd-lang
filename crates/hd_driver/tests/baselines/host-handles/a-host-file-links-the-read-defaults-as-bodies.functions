@@ -534,6 +534,7 @@ std/io/Read.read_to_end#0.cancel
 std/io/Read.read_to_end#0
 std/rt.scan/utf8_vector_start#4
 std/encoding.json/impl Serializer for JsonWriter.invalid_flatten#0
+std/rt.checked/quarantine_budget#0
 std/rt.memory/impl[T] Drop for Buffer[T].drop#0 [*std.meta.VariantRecord[std.encoding.json.ObjectEntry]]
 std/rt.checked/audit#0
 std/collections.list/impl[T] List[T].reserve_for#0 [string]
@@ -573,7 +574,9 @@ std/format/impl Display for string.write#0
 std/rt.alloc/class_bytes#0
 std/rt.memory/room_of_run#0 [u8]
 std/rt.cycle/paint#0
+std/rt.checked/hold_bytes#0
 std/rt.checked/unique_checks#0
+std/rt.checked/live_bytes#0
 std/rt.alloc/reclaim#0
 std/encoding.json/impl JsonWriter.container_path#0
 std/rt.alloc/claim#0

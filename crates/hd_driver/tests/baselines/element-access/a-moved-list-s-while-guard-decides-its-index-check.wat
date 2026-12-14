@@ -1033,7 +1033,7 @@
       i32.add
       local.set $escaped
       local.get $escaped
-      i32.const 940 ;; &"ab%01"
+      i32.const 978 ;; &"ab%01"
       i32.store $heap
       local.get $escaped
       i32.const 5
@@ -1047,7 +1047,7 @@
       local.set $short
     ;; 34 |     short := "x%"
       local.get $short
-      i32.const 945 ;; &"x%"
+      i32.const 983 ;; &"x%"
       i32.store $heap
       local.get $short
       i32.const 2
@@ -1062,7 +1062,7 @@
       local.set $plain
     ;; 35 |     plain := "abc"
       local.get $plain
-      i32.const 947 ;; &"abc"
+      i32.const 985 ;; &"abc"
       i32.store $heap
       local.get $plain
       i32.const 3
@@ -1217,7 +1217,7 @@
       call $"impl StringBuilder.room_unsigned"
       local.get $t10
       local.get $t2
-      i32.const 950 ;; &" "
+      i32.const 988 ;; &" "
       i32.const 1
       call $"impl StringBuilder.room_text"
       local.get $t10
@@ -3462,9 +3462,9 @@
               local.get $text.0
               i32.ge_u
               if
-                i32.const 507 ;; &"index-out-of-bounds"
+                i32.const 545 ;; &"index-out-of-bounds"
                 i32.const 19
-                i32.const 526 ;; &"list index out of bounds"
+                i32.const 564 ;; &"list index out of bounds"
                 i32.const 24
                 i32.const 1
                 call_indirect $table0 (param i32 i32 i32 i32)
@@ -3482,9 +3482,9 @@
               local.get $text.0
               i32.ge_u
               if
-                i32.const 507 ;; &"index-out-of-bounds"
+                i32.const 545 ;; &"index-out-of-bounds"
                 i32.const 19
-                i32.const 526 ;; &"list index out of bounds"
+                i32.const 564 ;; &"list index out of bounds"
                 i32.const 24
                 i32.const 1
                 call_indirect $table0 (param i32 i32 i32 i32)
@@ -3706,7 +3706,7 @@
     i32.sub
     local.tee $t0
     global.set $stack
-    i32.const 940 ;; &"ab%01"
+    i32.const 978 ;; &"ab%01"
     ;; 36 |     decoded := decode(&escaped)
     i32.const 5
     call $decode'1
@@ -3808,7 +3808,7 @@
       call $skipped_test
     end
     ;; 38 |     println("${decode(&short)[1]}")
-    i32.const 945 ;; &"x%"
+    i32.const 983 ;; &"x%"
     i32.const 2
     call $decode'1
     local.set $t1
@@ -3884,7 +3884,7 @@
       call $skipped_test
     end
     ;; 39 |     println("${past(&plain)}")
-    i32.const 947 ;; &"abc"
+    i32.const 985 ;; &"abc"
     i32.const 3
     call $past'1
     i64.extend_i32_u
@@ -4205,9 +4205,9 @@
               local.get $text
               i32.ge_u
               if
-                i32.const 507 ;; &"index-out-of-bounds"
+                i32.const 545 ;; &"index-out-of-bounds"
                 i32.const 19
-                i32.const 526 ;; &"list index out of bounds"
+                i32.const 564 ;; &"list index out of bounds"
                 i32.const 24
                 i32.const 1
                 call_indirect $table0 (param i32 i32 i32 i32)
@@ -4225,9 +4225,9 @@
               local.get $text
               i32.ge_u
               if
-                i32.const 507 ;; &"index-out-of-bounds"
+                i32.const 545 ;; &"index-out-of-bounds"
                 i32.const 19
-                i32.const 526 ;; &"list index out of bounds"
+                i32.const 564 ;; &"list index out of bounds"
                 i32.const 24
                 i32.const 1
                 call_indirect $table0 (param i32 i32 i32 i32)

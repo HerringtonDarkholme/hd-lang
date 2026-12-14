@@ -566,7 +566,7 @@ fn panic_with(category: string, message: string) -> never:
 # page, and holds one record per heap: its state (0 unused, 1 in use, 2
 # retired), its table, the blocks other threads freed, then the rest of
 # its storage while it is retired; record 0 holds how many heaps exist,
-# then `shared_held`. A block that another thread frees goes
+# then `shared_held`, the orphan candidates and `shared_live_bytes`. A block that another thread frees goes
 # on its owner's list, and the owner gives it back before it takes pages.
 # A thread that ends retires its heap, and the next thread to start adopts
 # it, so no heap is lost to a thread's end.
@@ -600,6 +600,10 @@ fn registry() -> usize:
 ## The registry's word that `std.rt.checked` counts the program's held blocks in, since a block one thread allocates another may free.
 pub fn shared_held() -> usize:
     registry() + 4
+
+## The registry's word that `std.rt.checked` counts the bytes of the program's held blocks in, beside `shared_held`.
+pub fn shared_live_bytes() -> usize:
+    registry() + 12
 
 # The record of heap `id`.
 fn record(id: usize) -> usize:
@@ -770,7 +774,7 @@ fn atomic_notify(address: usize, count: u32) -> u32:
     panic("intrinsic")
 
 # Deferred candidate buffers from ended threads with no remaining joiner.
-# Registry record zero has no heap and its word 8 is otherwise unused.
+# Registry record zero has no heap; its word 8 holds this inbox.
 # Only the original instance consumes this inbox; another ending worker
 # must not claim buffers only to abandon them again. No-thread builds
 # fold the guard away without allocating a registry.

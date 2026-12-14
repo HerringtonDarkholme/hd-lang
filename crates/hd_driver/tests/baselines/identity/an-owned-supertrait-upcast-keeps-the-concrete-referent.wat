@@ -92,7 +92,7 @@
       i32.const 0
       local.set $t0
       local.get $t1
-      i32.const 960 ;; &vtable[]
+      i32.const 1000 ;; &vtable[]
       local.set $t0
       local.set $original.0
       i32.const 0

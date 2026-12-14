@@ -1550,7 +1550,7 @@
       i32.store $heap offset=28
       i32.const 1
       local.set $t1
-      i32.const 1540 ;; &"aa"
+      i32.const 1576 ;; &"aa"
       i32.const 2
       local.set $t1
       local.set $t2
@@ -1567,7 +1567,7 @@
       local.get $t3
       local.set $t1
       local.get $t1
-      i32.const 1542 ;; &"ab"
+      i32.const 1578 ;; &"ab"
       i32.const 2
       call $"impl[T] FromListLiteral[T] for List[T].literal_push[string]"
       i32.const 0
@@ -1575,7 +1575,7 @@
       local.get $t3
       local.set $t1
       local.get $t1
-      i32.const 1544 ;; &"bbb"
+      i32.const 1580 ;; &"bbb"
       i32.const 3
       call $"impl[T] FromListLiteral[T] for List[T].literal_push[string]"
       i32.const 0
@@ -1583,7 +1583,7 @@
       local.get $t3
       local.set $t1
       local.get $t1
-      i32.const 1547 ;; &"cc"
+      i32.const 1583 ;; &"cc"
       i32.const 2
       call $"impl[T] FromListLiteral[T] for List[T].literal_push[string]"
       i32.const 0
@@ -2128,7 +2128,7 @@
       i32.store $heap offset=28
       i32.const 1
       local.set $t3
-      i32.const 1549 ;; &"new"
+      i32.const 1585 ;; &"new"
       i32.const 3
       local.set $t3
       local.set $t4
@@ -2337,7 +2337,7 @@
       end
       i32.const 0
       local.set $t5
-      i32.const 1552 ;; &"empty"
+      i32.const 1588 ;; &"empty"
       i32.const 5
       local.set $t1
       local.set $t2

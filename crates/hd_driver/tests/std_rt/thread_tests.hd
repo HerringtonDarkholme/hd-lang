@@ -6,6 +6,13 @@
 use std.core.{Eq, Hash}
 use std.meta.Send
 use std.rt.alloc.{alloc, block_of, free_block, metadata, block_bytes}
+use std.rt.checked.{
+    allocate as checked_allocate,
+    free as checked_free,
+    live,
+    live_bytes,
+    quarantine_budget,
+}
 use std.rt.cycle.{adopt, adopt_deferred, defer_candidates, detach, pending, suspect, unregister}
 use std.rt.thread.{
     abandon,
@@ -422,6 +429,27 @@ tests:
             reused = reused || load_u32(MINE + 4 * i) == first
             i = i + 1
         assert(reused)
+
+    it("a block one thread allocates and another frees leaves the live bytes exact"):
+        blocks := live()
+        bytes := live_bytes()
+        budget := quarantine_budget()
+        store_u32(COUNTER, u32(checked_allocate(40)))
+        grown := live_bytes()
+        assert(grown > bytes, "the block counts in every thread's live bytes")
+        scope(fn(s: &mut Scope) -> void:
+            s.spawn(fn() -> void: checked_free(usize(load_u32(COUNTER)))).join()
+        )
+        assert_equal(live_bytes(), bytes, reason="a free on another thread takes it back")
+        assert_equal(live(), blocks)
+        scope(fn(s: &mut Scope) -> void:
+            s.spawn(fn() -> void: store_u32(COUNTER, u32(checked_allocate(40)))).join()
+        )
+        assert_equal(live_bytes(), grown, reason="a thread's block counts after it ends")
+        checked_free(usize(load_u32(COUNTER)))
+        assert_equal(live_bytes(), bytes)
+        assert_equal(live(), blocks)
+        assert_equal(quarantine_budget(), budget, reason="the budget reads the same count")
 
     it("a thread that starts after one ended adopts its heap and reuses its freed blocks"):
         scope(fn(s: &mut Scope) -> void:

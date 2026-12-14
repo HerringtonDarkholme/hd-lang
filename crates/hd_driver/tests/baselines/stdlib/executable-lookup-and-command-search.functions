@@ -211,6 +211,7 @@ std/process/ProcessError.structure handle 0 0#0
 std/meta/Structure.structure tuple.structure handle 0 2#0 [std.process.Command, List[(string, string?)]]
 std/process/ProcessOutput.structure handle 0 2#2
 std/encoding.json/impl Serializer for JsonWriter.invalid_flatten#0
+std/rt.checked/quarantine_budget#0
 std/format/impl DebugTuple.named_field#0 [&std.process.ProcessOutput]
 std/process/ProcessOutput.structure handle 0 2#0
 std/text/split_searcher#0
@@ -306,9 +307,11 @@ std/meta/Walker.data_variant#0 [std.core.EqualWalker[std.process.ProcessOutput, 
 std/process/Command.stderr#0
 std/meta/Source.data_member#0 [std.core.CloneSource[std.process.Command, &()], std.process.Command, bool]
 std/rt.entry/host_provider#0 [std.cli.Args]
+std/rt.checked/hold_bytes#0
 std/rt.memory/impl[T] Run[T].rest#0 [string]
 std/rt.checked/unique_checks#0
 std/host/error Display for HostError.to_string#0
+std/rt.checked/live_bytes#0
 std/rt.alloc/reclaim#0
 std/encoding.json/impl JsonWriter.container_path#0
 std/collections.list/impl[T] List[T].capacity#0 [string]
@@ -989,8 +992,10 @@ std/process/Command.stderr#0
 std/meta/Source.data_member#0 [std.core.CloneSource[std.process.Command, &()], std.process.Command, bool]
 std/format/impl[S] Walker[S] for DebugNamed[S].variant#0 [std.process.ProcessOutput]
 std/rt.entry/host_provider#0 [std.cli.Args]
+std/rt.checked/hold_bytes#0
 std/rt.checked/unique_checks#0
 std/host/error Display for HostError.to_string#0
+std/rt.checked/live_bytes#0
 std/format/impl DebugStruct.part#0 [&i32?]
 std/rt.alloc/reclaim#0
 std/format/impl[T < Debug] Debug for T?.debug#0 [i32]
@@ -1056,7 +1061,6 @@ std/format/impl[T < Debug] Debug for &T.debug#0 [std.path.Path]
 std/process/ProcessError.structure handle 3#0
 std/rt.cycle/hold_room#0
 std/rt.checked/retain_known#0
-std/rt.checked/poison#0
 std/process/derive Debug for ProcessOutput.debug#0
 std/rt.checked/counted#0
 std/rt.checked/intact#0

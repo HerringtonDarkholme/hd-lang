@@ -753,7 +753,7 @@
       local.get $t2
       i32.const 124 ;; &"HOME"
       i32.const 4
-      i32.const 1608 ;; &"/home/alice"
+      i32.const 1644 ;; &"/home/alice"
       i32.const 11
       call $"impl[K < Eq & Hash, V] FromMapLiteral[K, V] for Map[K, V].literal_insert[string, string]"
       i32.const 0
@@ -867,7 +867,7 @@
       i32.const 0
       local.set $t7
       local.get $t8
-      i32.const 1556 ;; &vtable[rt:dyn_slot]
+      i32.const 1592 ;; &vtable[rt:dyn_slot]
       local.set $t7
       local.set $t9
       i32.const 0
@@ -942,9 +942,9 @@
       local.get $t3
       local.set $t7
       local.get $t7
-      i32.const 1069 ;; &"os"
+      i32.const 1107 ;; &"os"
       i32.const 2
-      i32.const 1619 ;; &"linux"
+      i32.const 1655 ;; &"linux"
       i32.const 5
       call $"impl[K < Eq & Hash, V] FromMapLiteral[K, V] for Map[K, V].literal_insert[string, string]"
       i32.const 0
@@ -1058,7 +1058,7 @@
       i32.const 0
       local.set $t7
       local.get $t9
-      i32.const 1560 ;; &vtable[rt:dyn_slot]
+      i32.const 1596 ;; &vtable[rt:dyn_slot]
       local.set $t7
       local.set $t11
       i32.const 0
@@ -1083,7 +1083,7 @@
         local.set $t14
         local.set $t15
         local.set $message.0
-        i32.const 1624 ;; &"home"
+        i32.const 1660 ;; &"home"
         i32.const 4
         local.set $message.1
         local.set $t2
@@ -1186,7 +1186,7 @@
               i32.const 0
               local.set $message.1
               local.get $error
-              i32.const 1564 ;; &vtable[rt:dyn_slot]
+              i32.const 1600 ;; &vtable[rt:dyn_slot]
               local.set $t7
               local.set $t8
               i32.const 0
@@ -1237,7 +1237,7 @@
         local.set $message.1
         local.get $t11
         local.get $t7
-        i32.const 1628 ;; &"available home"
+        i32.const 1664 ;; &"available home"
         i32.const 14
         call $"impl[T] T?.expect[std.path.Path]"
         local.set $t7
@@ -1258,7 +1258,7 @@
         local.set $t14
         local.set $t15
         local.set $message.0
-        i32.const 1642 ;; &"config"
+        i32.const 1678 ;; &"config"
         i32.const 6
         local.set $message.1
         local.set $value.1'1
@@ -1361,7 +1361,7 @@
               i32.const 0
               local.set $message.1
               local.get $value.0'1
-              i32.const 1564 ;; &vtable[rt:dyn_slot]
+              i32.const 1600 ;; &vtable[rt:dyn_slot]
               local.set $t7
               local.set $t8
               i32.const 0
@@ -1412,7 +1412,7 @@
         local.set $message.1
         local.get $t11
         local.get $t7
-        i32.const 1648 ;; &"available config"
+        i32.const 1684 ;; &"available config"
         i32.const 16
         call $"impl[T] T?.expect[std.path.Path]"
         local.set $t7
@@ -1433,7 +1433,7 @@
         local.set $t7
         local.set $t11
         local.set $t14
-        i32.const 1664 ;; &"cache"
+        i32.const 1700 ;; &"cache"
         i32.const 5
         local.set $t15
         local.set $message.0
@@ -1536,7 +1536,7 @@
               i32.const 0
               local.set $t15
               local.get $message.1
-              i32.const 1564 ;; &vtable[rt:dyn_slot]
+              i32.const 1600 ;; &vtable[rt:dyn_slot]
               local.set $t8
               local.set $t9
               i32.const 0
@@ -1587,7 +1587,7 @@
         local.set $t15
         local.get $t8
         local.get $t9
-        i32.const 1669 ;; &"available cache"
+        i32.const 1705 ;; &"available cache"
         i32.const 15
         call $"impl[T] T?.expect[std.path.Path]"
         local.set $t9
@@ -1773,7 +1773,7 @@
             i32.const 3
             local.get $t5
             local.get $provider0
-            i32.const 1039 ;; &"expected an absolute directory"
+            i32.const 1077 ;; &"expected an absolute directory"
             i32.const 30
             local.set $t7
             local.set $t1
@@ -2347,7 +2347,7 @@
     i32.add
     i32.const 123 ;; &"HOME"
     i32.const 4
-    i32.const 1568 ;; &"/home/alice"
+    i32.const 1608 ;; &"/home/alice"
     i32.const 11
     call $"impl[K < Eq & Hash, V] FromMapLiteral[K, V] for Map[K, V].literal_insert[string, string]"
     local.get $t0
@@ -2491,9 +2491,9 @@
     local.get $t0
     i32.const 80
     i32.add
-    i32.const 1069 ;; &"os"
+    i32.const 1107 ;; &"os"
     i32.const 2
-    i32.const 1579 ;; &"linux"
+    i32.const 1619 ;; &"linux"
     i32.const 5
     call $"impl[K < Eq & Hash, V] FromMapLiteral[K, V] for Map[K, V].literal_insert[string, string]"
     local.get $t0
@@ -2583,9 +2583,9 @@
     ;; 9 |         println(home_dir().expect("home").expect("available home"))
     i32.const 0
     local.get $t6
-    i32.const 1520 ;; &vtable[rt:dyn_slot]
+    i32.const 1560 ;; &vtable[rt:dyn_slot]
     local.get $t5
-    i32.const 1516 ;; &vtable[rt:dyn_slot]
+    i32.const 1556 ;; &vtable[rt:dyn_slot]
     call $user_directory
     local.set $t2
     local.set $t3
@@ -2640,12 +2640,12 @@
         end
         br 1
       end
-      i32.const 1584 ;; &"home"
+      i32.const 1624 ;; &"home"
       i32.const 4
       local.get $t0
       i32.const 216
       i32.add
-      i32.const 1524 ;; &vtable[rt:dyn_slot]
+      i32.const 1564 ;; &vtable[rt:dyn_slot]
       i32.const 11
       call_indirect $table0 (param i32 i32 i32 i32)
       unreachable
@@ -2672,7 +2672,7 @@
         end
         br 1
       end
-      i32.const 1588 ;; &"available home"
+      i32.const 1628 ;; &"available home"
       i32.const 14
       i32.const 12
       call_indirect $table0 (param i32 i32)
@@ -2693,9 +2693,9 @@
     end
     i32.const 1
     local.get $t6
-    i32.const 1520 ;; &vtable[rt:dyn_slot]
+    i32.const 1560 ;; &vtable[rt:dyn_slot]
     local.get $t5
-    i32.const 1516 ;; &vtable[rt:dyn_slot]
+    i32.const 1556 ;; &vtable[rt:dyn_slot]
     call $user_directory
     local.set $t2
     local.set $t3
@@ -2750,12 +2750,12 @@
         end
         br 1
       end
-      i32.const 1602 ;; &"config"
+      i32.const 1642 ;; &"config"
       i32.const 6
       local.get $t0
       i32.const 184
       i32.add
-      i32.const 1524 ;; &vtable[rt:dyn_slot]
+      i32.const 1564 ;; &vtable[rt:dyn_slot]
       i32.const 11
       call_indirect $table0 (param i32 i32 i32 i32)
       unreachable
@@ -2782,7 +2782,7 @@
         end
         br 1
       end
-      i32.const 1608 ;; &"available config"
+      i32.const 1648 ;; &"available config"
       i32.const 16
       i32.const 12
       call_indirect $table0 (param i32 i32)
@@ -2803,9 +2803,9 @@
     end
     i32.const 2
     local.get $t6
-    i32.const 1520 ;; &vtable[rt:dyn_slot]
+    i32.const 1560 ;; &vtable[rt:dyn_slot]
     local.get $t5
-    i32.const 1516 ;; &vtable[rt:dyn_slot]
+    i32.const 1556 ;; &vtable[rt:dyn_slot]
     call $user_directory
     local.set $t2
     local.set $t3
@@ -2860,12 +2860,12 @@
         end
         br 1
       end
-      i32.const 1624 ;; &"cache"
+      i32.const 1664 ;; &"cache"
       i32.const 5
       local.get $t0
       i32.const 152
       i32.add
-      i32.const 1524 ;; &vtable[rt:dyn_slot]
+      i32.const 1564 ;; &vtable[rt:dyn_slot]
       i32.const 11
       call_indirect $table0 (param i32 i32 i32 i32)
       unreachable
@@ -2892,7 +2892,7 @@
         end
         br 1
       end
-      i32.const 1629 ;; &"available cache"
+      i32.const 1669 ;; &"available cache"
       i32.const 15
       i32.const 12
       call_indirect $table0 (param i32 i32)
@@ -2988,7 +2988,7 @@
           i32.const 3
           local.get $t0
           local.get $t1
-          i32.const 1039 ;; &"expected an absolute directory"
+          i32.const 1077 ;; &"expected an absolute directory"
           i32.const 30
           return
         end

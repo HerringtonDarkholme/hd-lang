@@ -379,6 +379,7 @@ std/rt.alloc/move_table#0
 std/num/impl[N < Integer] N.checked_mul#0 [usize]
 std/text/impl StringBuilder.room_unsigned#0
 std/text/impl string.len#0
+std/rt.checked/quarantine_budget#0
 std/collections.map/impl[K < Eq & Hash, V] Map[K, V].index_base#0 [string, List[string]]
 std/collections.map/impl[K < Eq & Hash, V] IndexMut[&K] for Map[K, V].index_mut#0 [string, std.collections.deque.Deque[std.net.ScriptedConnection]]
 std/collections.list/impl[T] Drop for List[T].drop#0 [std.net.ScriptedConnection?]
@@ -418,7 +419,9 @@ std/rt.alloc/class_bytes#0
 std/rt.cycle/paint#0
 std/net/impl ScriptedStream.new#0
 std/rt.hash/impl HashBytes for string.word8#0
+std/rt.checked/hold_bytes#0
 std/rt.checked/unique_checks#0
+std/rt.checked/live_bytes#0
 std/rt.alloc/reclaim#0
 std/net/impl ScriptedNet.add_connection#0
 std/rt.alloc/claim#0
@@ -912,7 +915,9 @@ std/rt.cycle/sweep#0
 std/rt.loan/grow#0
 std/collections.deque/impl[T] Deque[T].push_back#0 [std.net.ScriptedConnection]
 std/collections.map/impl[K < Eq & Hash, V] Map[K, V] #2.insert_entry#0 [string, std.collections.deque.Deque[std.net.ScriptedConnection]]
+std/rt.checked/hold_bytes#0
 std/rt.checked/unique_checks#0
+std/rt.checked/live_bytes#0
 std/rt.alloc/reclaim#0
 std/net/impl ScriptedNet.add_connection#0
 std/rt.alloc/claim#0
@@ -936,7 +941,6 @@ std/collections.map/impl[K < Eq & Hash, V] Map[K, V] #2.index_entry#0 [string, s
 std/collections.map/impl[K < Eq & Hash, V] Map[K, V].with_capacity_seeded#0 [string, std.collections.deque.Deque[*std.net.ScriptedListener]]
 std/rt.cycle/hold_room#0
 std/rt.checked/retain_known#0
-std/rt.checked/poison#0
 std/rt.checked/counted#0
 std/collections.list/impl[T] List[T].reserve_for#0 [u32]
 std/rt.checked/intact#0

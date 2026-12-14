@@ -1,0 +1,15 @@
+# @dump: stdout
+# @build: std checked
+# A checked build counts the bytes of its live blocks exactly
+# (crates/hd_wasm/DESIGN.md §23.24): the quarantine's budget reads that
+# count. A checked free of a block that no checked allocation counted
+# would take the count below 0, which panics `count-audit` rather than
+# stopping at 0.
+use std.rt.alloc.alloc
+use std.rt.checked.{free, live_bytes}
+
+pub fn main() -> void $ Console:
+    block := alloc(70000)
+    println("more than the live bytes: ${70000 > live_bytes()}")
+    free(block)
+    println("not reached")

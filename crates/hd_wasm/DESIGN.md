@@ -1641,7 +1641,11 @@ is unchanged.
   never a newer object. A free of an address that is not a block's
   start, or of a poisoned block, fails.
 - **The quarantine's budget.** Once the quarantine holds more bytes than
-  the live blocks do, at least 1 MiB, its oldest block leaves it. Its
+  the live blocks do, at least 1 MiB, its oldest block leaves it. The
+  live bytes are one exact count for the whole program, as the held
+  blocks are: in a program with threads, an atomic word of the
+  allocator's registry, since one thread may free what another
+  allocated. A free that would take the count below 0 fails. Its
   poison is checked first, so a write through a stale reference fails
   there, naming the block and the offset. Then the block goes back to
   `std.rt.alloc`. A checked heap so stays within about twice its live

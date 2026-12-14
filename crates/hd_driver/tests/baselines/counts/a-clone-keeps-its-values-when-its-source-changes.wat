@@ -136,9 +136,9 @@
     i32.load $heap offset=8
     i32.ge_u
     if
-      i32.const 794 ;; &"index-out-of-bounds"
+      i32.const 832 ;; &"index-out-of-bounds"
       i32.const 19
-      i32.const 813 ;; &"list index out of bounds"
+      i32.const 851 ;; &"list index out of bounds"
       i32.const 24
       i32.const 1
       call_indirect $table0 (param i32 i32 i32 i32)
@@ -157,7 +157,7 @@
     local.get $values
     i32.load $heap
     local.tee $values
-    i32.const 1169 ;; &"changed"
+    i32.const 1209 ;; &"changed"
     i32.store $heap
     local.get $values
     i32.const 7

@@ -20,7 +20,7 @@
 # Its failure messages interpolate numbers through `std.format`, and only a
 # checked build links it, so it is a unit of its own (rt/checked).
 use std.format.{Display}
-use std.rt.alloc.{alloc, block_bytes, block_of, free_block, shared_held}
+use std.rt.alloc.{alloc, block_bytes, block_of, free_block, shared_held, shared_live_bytes}
 use std.rt.cycle.{keep, suspect}
 use std.rt.memory.{
     atomic_add_u32,
@@ -47,11 +47,9 @@ let held: usize = 0
 # How many blocks `allocate` has given over the program's run.
 let given: usize = 0
 
-# The bytes of the blocks this instance's `allocate` gave and its `free`
-# has not taken back. In a program with threads, one thread may free what
-# another allocated, so each instance's total is its own estimate, never
-# below 0.
-let live_bytes: usize = 0
+# The bytes of the blocks `allocate` has given and `free` has not taken
+# back: in a program with threads, the registry's word, as for `held`.
+let held_bytes: usize = 0
 
 # The quarantine: a FIFO of freed blocks, oldest first, linked through
 # each block's last word, so it never allocates: a free may run where no
@@ -128,7 +126,7 @@ pub fn allocate(size: usize) -> usize:
     block := alloc(size)
     bytes := block_bytes(block)
     fill(block, 0xa5, bytes)
-    live_bytes = live_bytes + bytes
+    hold_bytes(bytes, true)
     block
 
 ## Frees the block at `block`: fills it with POISON bytes and keeps it from reuse; a second free of it panics.
@@ -155,7 +153,7 @@ fn poison(block: usize) -> void:
     bytes := block_bytes(block)
     fill(block, 0xde, bytes)
     hold(false)
-    live_bytes = if live_bytes > bytes: live_bytes - bytes else: 0
+    hold_bytes(bytes, false)
     quarantine(block, bytes)
 
 # Queues the freed `block` of `bytes` bytes, then gives the oldest blocks
@@ -170,7 +168,7 @@ fn quarantine(block: usize, bytes: usize) -> void:
         store_u32(link(newest, block_bytes(newest)), u32(block))
     newest = block
     quarantined = quarantined + bytes
-    budget := if live_bytes > FLOOR: live_bytes else: FLOOR
+    budget := quarantine_budget()
     while quarantined > budget:
         evict()
 
@@ -294,6 +292,30 @@ pub fn release_known_acyclic(address: usize) -> usize:
         return 0
     known_payload(address)
     release_acyclic(address)
+
+## How many bytes the blocks that are allocated and not yet freed hold.
+pub fn live_bytes() -> usize:
+    if threaded(): usize(atomic_load_u32(shared_live_bytes())) else: held_bytes
+
+## How many bytes of freed blocks the quarantine may hold before its oldest leave: the live bytes, at least 1 MiB.
+pub fn quarantine_budget() -> usize:
+    live := live_bytes()
+    if live > FLOOR: live else: FLOOR
+
+# Counts a block's `bytes` into the live bytes, or out of them; a count
+# that would go below 0 is a free the count never saw allocated.
+fn hold_bytes(bytes: usize, into: bool) -> void:
+    if into:
+        if threaded():
+            _ := atomic_add_u32(shared_live_bytes(), u32(bytes))
+        else:
+            held_bytes = held_bytes + bytes
+        return
+    before := if threaded(): usize(atomic_sub_u32(shared_live_bytes(), u32(bytes))) else: held_bytes
+    if before < bytes:
+        fail("free of a ${bytes}-byte block with ${before} live bytes")
+    if !threaded():
+        held_bytes = before - bytes
 
 ## How many blocks are allocated and not yet freed.
 pub fn live() -> usize:

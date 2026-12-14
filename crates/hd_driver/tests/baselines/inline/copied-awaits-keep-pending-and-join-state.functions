@@ -336,6 +336,7 @@ std/rt.alloc/move_table#0
 std/num/impl[N < Integer] N.checked_mul#0 [usize]
 std/text/impl StringBuilder.room_unsigned#0
 std/text/impl string.len#0
+std/rt.checked/quarantine_budget#0
 app/main/producer#0
 app/main/producer#0.poll
 app/main/producer#0.cancel
@@ -373,7 +374,9 @@ std/num/Integer.min_value#0 [usize]
 std/collections.deque/impl[T] Deque[T].len#0 [i32]
 std/rt.alloc/class_bytes#0
 std/rt.cycle/paint#0
+std/rt.checked/hold_bytes#0
 std/rt.checked/unique_checks#0
+std/rt.checked/live_bytes#0
 std/rt.alloc/reclaim#0
 std/rt.alloc/claim#0
 std/rt.bytes/collection_capacity_sum#0
@@ -871,7 +874,9 @@ std/rt.cycle/opaque#0
 std/iter/impl[T] FromListLiteral[T] for List[T].literal_push#0 [u32]
 std/rt.cycle/sweep#0
 std/rt.loan/grow#0
+std/rt.checked/hold_bytes#0
 std/rt.checked/unique_checks#0
+std/rt.checked/live_bytes#0
 std/rt.alloc/reclaim#0
 std/rt.alloc/claim#0
 std/hash_crc32_internal/init.init#0
@@ -897,7 +902,6 @@ std/rt.alloc/free_block#0
 std/rt.bytes/unsigned_width#0
 std/rt.cycle/hold_room#0
 std/rt.checked/retain_known#0
-std/rt.checked/poison#0
 std/rt.checked/counted#0
 std/rt.checked/intact#0
 std/collections.deque/impl[T] Deque[T].push_back#0 [i32]

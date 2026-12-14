@@ -225,6 +225,7 @@ std/collections.list/impl[T] List[T].with_capacity#0 [u32]
 std/rt.alloc/move_table#0
 std/num/impl[N < Integer] N.checked_mul#0 [usize]
 std/text/impl StringBuilder.room_unsigned#0
+std/rt.checked/quarantine_budget#0
 std/rt.checked/audit#0
 std/rt.checked/skipped_test#0
 std/rt.checked/release_known#0
@@ -239,7 +240,9 @@ std/text/impl StringBuilder.unsigned_width#0
 std/num/Integer.min_value#0 [usize]
 std/rt.alloc/class_bytes#0
 std/rt.cycle/paint#0
+std/rt.checked/hold_bytes#0
 std/rt.checked/unique_checks#0
+std/rt.checked/live_bytes#0
 std/rt.alloc/reclaim#0
 std/rt.alloc/claim#0
 std/rt.bytes/collection_capacity_sum#0
@@ -552,7 +555,9 @@ std/rt.alloc/unlink#0
 std/rt.cycle/opaque#0
 std/iter/impl[T] FromListLiteral[T] for List[T].literal_push#0 [u32]
 std/rt.cycle/sweep#0
+std/rt.checked/hold_bytes#0
 std/rt.checked/unique_checks#0
+std/rt.checked/live_bytes#0
 std/rt.alloc/reclaim#0
 std/rt.alloc/claim#0
 std/hash_crc32_internal/init.init#0
@@ -574,7 +579,6 @@ app/main/main#1.cancel
 app/main/main#1.drop
 app/main/main#1
 std/rt.cycle/hold_room#0
-std/rt.checked/poison#0
 std/rt.checked/counted#0
 std/collections.list/impl[T] List[T].reserve_for#0 [u32]
 std/rt.checked/intact#0
