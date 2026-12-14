@@ -37,7 +37,7 @@ impl PartialOrd for Observed:
 >   %6 = LoanEnd [%3] : ()
 >   %7 = Read copy [*%4] : i32
 >   %8 = LoanEnd [%4] : ()
->   %9 = Prim PartialCmp [%5 %7] : Ordering?
+>   %9 = Call std/cmp/PartialOrd.partial_cmp for i32 [] via Impl (%5, %7) tail : Ordering?
 >   summary kept [] writes
 
 type Values = (

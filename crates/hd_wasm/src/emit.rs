@@ -298,7 +298,7 @@ fn body_func<'i>(
         })
         .collect();
     let mut em = Em::new(input, m, b, item, targets, cells, (sub, boundary, facts));
-    em.ordering_queries = em.ordering_queries(&facts.comparisons[sub as usize]);
+    em.ordering_queries = em.ordering_queries(&facts.calls[sub as usize]);
     em.inst = inst.unwrap_or(InstId::from_raw(u32::MAX));
     em.static_cells = kind(Storage::Static).collect();
     // Each promoted argument reads as its referent (`own::boundary`).
@@ -3513,7 +3513,7 @@ impl Em<'_, '_, '_> {
                 TargetKind::Builtin {
                     self_ty,
                     op: Some(op),
-                } => self.builtin(i, *op, *self_ty, &args),
+                } => self.builtin(i, ct.item, *op, *self_ty, &args),
                 // ruled out: checked primitive declarations carry an operation in
                 // CallAttrs, which mono threads into their builtin call target.
                 TargetKind::Builtin { op: None, .. } => Err(hd_base::NotImplemented::bug(
@@ -4823,20 +4823,34 @@ impl Em<'_, '_, '_> {
 
     /// A body-less method of a primitive's std impl at `self_ty`
     /// (`expr.op.std.intrinsic-method`, `expr.ord.std.intrinsic`).
-    /// `Eq.eq`, `PartialOrd.partial_cmp` and `Ord.cmp` take their operands
-    /// by reference (`expr.eq.trait.ref`, `expr.ord.trait.ref`) and read the
-    /// values they refer to: each such argument stands for its loaded value
-    /// while the operation is lowered.
-    fn builtin(&mut self, i: u32, op: BuiltinOp, self_ty: Ty, args: &[u32]) -> StageResult<()> {
-        let mut saved: Vec<(u32, usize, Option<Vec<u32>>, Ty)> = Vec::new();
-        let reads: &[u32] = if matches!(op, BuiltinOp::Eq | BuiltinOp::Cmp | BuiltinOp::PartialCmp)
-        {
-            args
-        } else {
-            &[]
-        };
-        for &a in reads {
-            let Some(at) = Ref(a).as_inst().map(|x| x.0 as usize) else {
+    /// Load each distinct shared input once, after argument evaluation.
+    /// Promotion may already have passed the value in place of an address.
+    fn builtin(
+        &mut self,
+        i: u32,
+        def: hd_base::DefId,
+        op: BuiltinOp,
+        self_ty: Ty,
+        args: &[u32],
+    ) -> StageResult<()> {
+        // Runtime type dispatch uses the receiver's metadata directly.
+        if op == BuiltinOp::RuntimeType {
+            return self.runtime_type(i, self_ty, args[0]);
+        }
+        let mut saved: Vec<(u32, Option<Vec<u32>>, Ty)> = Vec::new();
+        // ruled out: mono selects a bodyless declaration with a checked
+        // signature. Never silently interpret an address as its referent.
+        let reads = self.env().builtin_reads(def).ok_or_else(|| {
+            hd_base::NotImplemented::bug(
+                hd_base::Stage::Emit,
+                "a builtin call without its operand signature",
+            )
+        })?;
+        for (k, &a) in args.iter().take(64).enumerate() {
+            if reads & (1 << k) == 0 {
+                continue;
+            }
+            let Some(_) = Ref(a).as_inst() else {
                 continue;
             };
             let Some((target, false)) = self.cx().reference(self.ty_of(a)) else {
@@ -4853,10 +4867,10 @@ impl Em<'_, '_, '_> {
             let old = self.vals.insert(a, loaded);
             let ty = self.ty(a);
             self.retyped.insert(a, target);
-            saved.push((a, at, old, ty));
+            saved.push((a, old, ty));
         }
         let done = self.builtin_values(i, op, self_ty, args);
-        for (a, _, old, t) in saved {
+        for (a, old, t) in saved {
             self.retyped.insert(a, t);
             match old {
                 Some(ls) => self.vals.insert(a, ls),
@@ -4896,9 +4910,6 @@ impl Em<'_, '_, '_> {
         if prim && let Some(op) = op {
             self.prim_value(op, args, self.ty(i))?;
             return self.store(i);
-        }
-        if builtin == BuiltinOp::RuntimeType {
-            return self.runtime_type(i, self_ty, args[0]);
         }
         let (_, _, float) = self.num(t);
         if prim
@@ -4998,10 +5009,6 @@ impl Em<'_, '_, '_> {
         let nonneg = PrimOp::nonneg(op);
         let op = PrimOp::from_u32(op).expect("an operator");
         let ops = self.rec(rec);
-        if matches!(op, PrimOp::Cmp | PrimOp::PartialCmp) {
-            let float = ops.first().is_some_and(|&v| self.num(self.ty_of(v)).2);
-            return self.ordering(i, &ops, op == PrimOp::PartialCmp, float);
-        }
         if let Some(&x) = ops.first()
             && hd_layout::vector_shape(self.pool(), self.env(), self.ty_of(x)).is_some()
         {
@@ -5166,15 +5173,9 @@ impl Em<'_, '_, '_> {
                 }
             }
             PrimOp::Conv => self.convert(ops[0], v, (signed, float), ty)?,
-            // ruled out: the checker writes lane-wise operations on vectors
-            // alone; `Em::prim` lowers Select and enum-valued comparisons.
-            PrimOp::Min
-            | PrimOp::Max
-            | PrimOp::SatAdd
-            | PrimOp::SatSub
-            | PrimOp::Select
-            | PrimOp::Cmp
-            | PrimOp::PartialCmp => {
+            // ruled out: the checker writes these on `std.simd` vectors
+            // alone, and `Em::prim` lowers a scalar `Select` itself.
+            PrimOp::Min | PrimOp::Max | PrimOp::SatAdd | PrimOp::SatSub | PrimOp::Select => {
                 return Err(hd_base::NotImplemented::bug(
                     hd_base::Stage::Emit,
                     "a lane-wise operator on a scalar",
@@ -5387,14 +5388,6 @@ impl Em<'_, '_, '_> {
             self.comp(*r, 0)?;
         }
         self.f.op(match (op, single) {
-            // ruled out: enum-valued comparisons go through Em::ordering,
-            // not the emitter for one floating-point result.
-            (PrimOp::Cmp | PrimOp::PartialCmp, _) => {
-                return Err(hd_base::NotImplemented::bug(
-                    hd_base::Stage::Emit,
-                    "an enum comparison in the float scalar emitter",
-                ));
-            }
             (PrimOp::Neg, false) => I::F64Neg,
             (PrimOp::Add, false) => I::F64Add,
             (PrimOp::Sub, false) => I::F64Sub,

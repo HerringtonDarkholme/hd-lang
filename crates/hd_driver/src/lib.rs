@@ -15980,6 +15980,10 @@ impl ProgramEnv for Env<'_> {
     fn builtin(&self, def: DefId) -> Option<hd_base::BuiltinOp> {
         self.p.items.get(def)?.builtin()
     }
+    fn builtin_reads(&self, def: DefId) -> Option<u64> {
+        let reads = self.p.items.get(def)?.builtin_reads(&self.run.pool)?;
+        (!self.has_body(def)).then_some(reads)
+    }
     fn intrinsic(&self, def: DefId) -> Option<String> {
         let k = self.p.items.get(def)?.intrinsic()?;
         Some(self.run.syms.resolve(k).to_owned())

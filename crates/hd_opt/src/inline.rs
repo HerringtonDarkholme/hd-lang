@@ -143,6 +143,28 @@ pub trait InlineEnv: ProgramEnv {
     /// proves that the referent may be copied: its small layout alone
     /// does not prove that. `None` keeps a reader's reference instead.
     fn lent_referent(&self, t: Ty) -> Option<Ty>;
+
+    /// Whether `t` names a type parameter, an associated type or an opaque
+    /// type, which an instance decides.
+    fn is_open(&self, t: Ty) -> bool {
+        let types = self.pool().types();
+        types.has_param(t) || types.has_assoc(t) || types.has_opaque(t)
+    }
+
+    /// Give each settled copy the same argument representation before
+    /// pricing and binding. Keep the operation a call in both pipelines.
+    fn promote_inputs(&self, body: &mut Body) -> Result<bool, String> {
+        hd_tir::own::promote::promote_inputs(body, &|c| self.call_reads(c), &|t| {
+            // Method selection can reveal a receiver before its operand
+            // types are substituted. Layout is valid only for closed inputs.
+            if t == Ty::POISON || self.is_open(t) {
+                return None;
+            }
+            self.lent_referent(t)
+                .filter(|&target| !self.counted_value(target))
+        })
+    }
+
     /// The referent of a reference of type `t` that holds a value with a
     /// `std.rt.Drop` (`hd_layout::facts::rooted_referent`): an inlined copy
     /// never takes it by value; it keeps the reference in release, and in
@@ -600,13 +622,6 @@ impl Stack {
 }
 
 impl dyn InlineEnv + '_ {
-    /// Whether `t` names a type parameter, an associated type or an opaque
-    /// type, which an instance decides.
-    fn is_open(&self, t: Ty) -> bool {
-        let types = self.pool().types();
-        types.has_param(t) || types.has_assoc(t) || types.has_opaque(t)
-    }
-
     /// [`inline_calls`] inside the copies on `stack`, the caller first: a
     /// call of one of them stays a call, so recursion never inlines.
     async fn inline_into(&self, body: &mut Body, hash: Hash128, stack: &Stack) -> Hash128 {
@@ -1558,9 +1573,7 @@ impl dyn InlineEnv + '_ {
         if !hd_mono::settled(pool, &copy, true) {
             return None;
         }
-        // A malformed copy keeps its call; owning that callee reports the
-        // normalization error through the driver's fallible body pipeline.
-        let hash = crate::primitive::normalize(pool, self, &mut copy, hash).ok()?;
+        self.promote_inputs(&mut copy).ok()?;
         if key.local()
             && !(copy_metadata_fits(&copy) && self.priced(&copy, false, hd_tir::inline::inlinable))
         {
@@ -2027,16 +2040,8 @@ impl dyn InlineEnv + '_ {
                 let budget = AUTO_INLINE_LIMIT.saturating_mul(16);
                 let mut code = hd_tir::inline::function_body(from, sub as usize, budget)?;
                 code.kind = hd_tir::ir::BodyKind::Fn;
-                // Cost: once per distinct source literal in this round's
-                // existing memo, before reference-reader admission.
+                // Select bound calls before checking the copy's reference uses.
                 hd_tir::inline::rechoose(&mut code, &|t, s, a| self.select_choice(t, s, a));
-                crate::primitive::normalize(
-                    self.pool(),
-                    self,
-                    &mut code,
-                    statics.sources[source].hash,
-                )
-                .ok()?;
                 let generic = (0..code.len())
                     .any(|i| code.tags[i] == Tag::Closure && code.is_instantiation(i));
                 (!generic && hd_tir::inline::inlinable(&code, INLINE_LIMIT)).then_some(code)
@@ -2172,7 +2177,8 @@ impl dyn InlineEnv + '_ {
             }
             mask |= 1 << k;
         }
-        (mask != 0 && hd_tir::own::promote::read_only_params(copy, mask) == mask)
+        (mask != 0
+            && hd_tir::own::promote::read_only_params(copy, mask, &|c| self.call_reads(c)) == mask)
             .then_some((mask, counted, rooted))
     }
 
@@ -2222,6 +2228,17 @@ impl dyn InlineEnv + '_ {
         };
         let mut read = 0;
         for i in 0..copy.len() {
+            if copy.tags[i] == Tag::Call
+                && let Some(inputs) = copy.callee(i).as_ref().and_then(|c| self.call_reads(c))
+            {
+                for (k, &arg) in copy.call_args(i).iter().take(64).enumerate() {
+                    if inputs & (1 << k) != 0
+                        && let Some(param) = value_parameter(arg)
+                    {
+                        read |= 1 << param;
+                    }
+                }
+            }
             let param = if copy.tags[i] == Tag::Read {
                 let place = copy.view(copy.data[i][0]);
                 if place.steps(copy).next() == Some(hd_tir::ir::Proj::Deref) {
@@ -2245,11 +2262,13 @@ impl dyn InlineEnv + '_ {
         // An unused receiver still has its argument's loan/view cleanup
         // contract. This fallback requires an actual read through each
         // reference, rather than treating a constant body as a reader.
-        let through = hd_tir::own::promote::read_through_params(copy, mask);
+        let through =
+            hd_tir::own::promote::read_through_params(copy, mask, &|c| self.call_reads(c));
         mask != 0
             && read & mask == mask
             && if self.counted_result(copy) {
-                hd_tir::own::promote::read_only_params(copy, mask) | (through & lends)
+                hd_tir::own::promote::read_only_params(copy, mask, &|c| self.call_reads(c))
+                    | (through & lends)
             } else {
                 through
             } == mask
@@ -2540,7 +2559,7 @@ impl dyn InlineEnv + '_ {
         mask: u64,
         origins: &[Option<WriterOrigin>],
     ) -> u64 {
-        let readonly = hd_tir::own::promote::read_only_params(copy, mask);
+        let readonly = hd_tir::own::promote::read_only_params(copy, mask, &|c| self.call_reads(c));
         let mut candidates = 0;
         let mut writable = mask & !readonly;
         for (k, ty) in copy

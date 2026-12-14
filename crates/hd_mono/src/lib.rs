@@ -234,6 +234,32 @@ pub trait ProgramEnv: LayoutEnv {
     fn builtin(&self, _def: DefId) -> Option<hd_base::BuiltinOp> {
         None
     }
+    /// Shared-reference arguments read at a bodyless builtin call. A zero
+    /// mask is a value-only operation. Other calls have no such guarantee.
+    fn builtin_reads(&self, _def: DefId) -> Option<u64> {
+        None
+    }
+
+    /// Resolve only the declaration already selected by the checker or
+    /// instantiation. An open bound or a default body remains an ordinary call.
+    fn call_reads(&self, callee: &Callee) -> Option<u64> {
+        let def = match *callee {
+            Callee::Item { def, .. } => def,
+            Callee::TraitMethod {
+                method,
+                choice: (ChoiceKind::Builtin, _),
+                ..
+            } => method,
+            Callee::TraitMethod {
+                method,
+                choice: (ChoiceKind::Impl, owner),
+                ..
+            } => self.impl_method(DefId::from_raw(owner), method)?,
+            Callee::TraitMethod { .. } => return None,
+        };
+        self.builtin_reads(def)
+    }
+
     /// The std items a host boundary calls: the host codecs of a
     /// private-field type and the handle reference wrapper.
     fn host_items(&self) -> HostItems;

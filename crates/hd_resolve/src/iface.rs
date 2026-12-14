@@ -1025,6 +1025,25 @@ impl Item {
     pub fn builtin(&self) -> Option<BuiltinOp> {
         self.call().and_then(|c| c.builtin)
     }
+    /// Shared inputs read without capture by a builtin declaration. As with
+    /// LLVM Intrinsics.td, argument properties belong to the declaration.
+    /// Callers must first select the implementation and rule out an hd body.
+    /// A value-only signature has an empty mask. Unknown and mutable inputs
+    /// receive no guarantee. One pass over the fixed builtin arity.
+    #[must_use]
+    pub fn builtin_reads(&self, pool: &InternPool) -> Option<u64> {
+        self.builtin()?;
+        let mut mask = 0;
+        for (index, &(_, ty)) in self.sig()?.params.iter().enumerate() {
+            if let TyData::Ref { mutable, .. } = pool.get(ty) {
+                if mutable || index >= 64 {
+                    return None;
+                }
+                mask |= 1 << index;
+            }
+        }
+        Some(mask)
+    }
     /// A callable's `@inline` or `@cold` choice, or 0.
     #[must_use]
     pub fn inline(&self) -> u8 {

@@ -482,16 +482,10 @@ pub enum PrimOp {
     SatAdd,
     SatSub,
     Select,
-    /// Three-way scalar comparison, returning the language's ordering enum.
-    /// Like rustc MIR's `BinOp::Cmp`, both operands are values, not addresses.
-    Cmp,
-    /// Partial three-way comparison, returning an optional ordering; a NaN
-    /// operand gives the empty variant. Operands are loaded before this row.
-    PartialCmp,
 }
 
 impl PrimOp {
-    pub const ALL: [PrimOp; 29] = [
+    pub const ALL: [PrimOp; 27] = [
         PrimOp::Add,
         PrimOp::Sub,
         PrimOp::Mul,
@@ -519,8 +513,6 @@ impl PrimOp {
         PrimOp::SatAdd,
         PrimOp::SatSub,
         PrimOp::Select,
-        PrimOp::Cmp,
-        PrimOp::PartialCmp,
     ];
     /// The bit of a `Prim` operator word that says a proof showed both
     /// operands of a signed `/` or `%` nonnegative (`hd_opt::prove`'s
