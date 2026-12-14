@@ -261,7 +261,6 @@ std/collections.map/impl[K < Eq & Hash, V] Map[K, V] #2.rehash#0 [usize, bool]
 std/encoding.json/impl Parser.word#0
 std/iter/impl[T] FromListLiteral[T] for List[T].literal_with_capacity#0 [List[usize]]
 std/rt.memory/impl[T] Drop for Buffer[T].drop#0 [std.encoding.json.Json]
-std/text/impl StringBuilder.room#0
 std/collections.map/impl[K < Eq & Hash, V] Map[K, V] #2.insert_entry#0 [(usize, usize?), usize]
 std/collections.map/impl[K < Eq & Hash, V] Map[K, V] #2.insert#0 [usize, bool]
 std/core/impl['a, S] Source[S] for CloneSource[S, 'a].variant#0 [std.encoding.json.ObjectEntry]
@@ -339,7 +338,6 @@ std/encoding.json/impl JsonWriter.open#0
 std/float_text_internal/pow10#0
 std/text/impl StringBuilder.push#0
 std/collections.list/impl[T, 'a] Iterator[&'a T] for ListIter[T, 'a].next#0 [*std.meta.Inspectable]
-std/text/impl StringBuilder.room_end#0
 std/collections.list/impl[T] Drop for ListIntoIter[T].drop#0 [std.encoding.json.ObjectEntry]
 std/collections.map/impl[K < Eq & Hash, V] Map[K, V] #3.get#0 [usize, bool]
 std/meta/Structure.structure tuple.structure handle 0 1#2 [std.encoding.json.ObjectEntry, std.encoding.json.Json]

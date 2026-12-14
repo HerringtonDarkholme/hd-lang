@@ -156,7 +156,6 @@ std/encoding.serde/impl[E, 'a] Serializer for InlineWriter[E, 'a].int#0 [std.enc
 std/iter/impl[T] FromListLiteral[T] for List[T].literal_with_capacity#0 [std.encoding.json.ObjectEntry]
 std/collections.map/impl[K < Eq & Hash, V] Map[K, V] #2.insert_entry#0 [usize, bool]
 std/collections.map/impl[K < Eq & Hash, V] Map[K, V] #2.rehash#0 [usize, bool]
-std/text/impl StringBuilder.room#0
 std/collections.map/impl[K < Eq & Hash, V] Map[K, V] #2.insert_entry#0 [(usize, usize?), usize]
 std/collections.map/impl[K < Eq & Hash, V] Map[K, V] #2.insert#0 [usize, bool]
 std/core/impl['a, S] Source[S] for CloneSource[S, 'a].variant#0 [std.encoding.json.ObjectEntry]
@@ -245,7 +244,6 @@ std/collections.list/impl[T] Iterator[T] for ListIntoIter[T].next#0 [*Map[string
 std/meta/Structure.structure tuple.structure members 5#0 [std.encoding.json.Json]
 std/meta/Structure.structure tuple.structure handle 0 0#0 [std.encoding.json.JsonObject, List[std.encoding.json.ObjectEntry]]
 std/meta/Structure.structure tuple.structure choices#0 [std.encoding.json.ObjectEntry]
-std/format/impl Display for string.write#0
 std/core/impl['a, S] Source[S] for CloneSource[S, 'a].missing#0 [std.encoding.json.ObjectEntry, std.encoding.json.Json]
 std/encoding.serde/impl[E, 'a] Serializer for InlineWriter[E, 'a].int#0 [std.encoding.json.JsonWriteError]
 std/meta/Structure.structure tuple.structure members 3#0 [std.encoding.json.Json]

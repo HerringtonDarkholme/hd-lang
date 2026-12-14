@@ -423,7 +423,6 @@ std/collections.list/impl[T] Drop for List[T].drop#0 [(string, string)]
 std/collections.list/impl[T < Display] List[T].join#0 [string]
 std/rt.checked/skipped_test#0
 std/rt.checked/release_known#0
-std/text/impl StringBuilder.push#0
 std/core/impl Eq for string.eq#0
 std/rt.alloc/unlink#0
 std/url/impl Url.parse#4

@@ -2,7 +2,8 @@
 (module
   (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "impl TextBuffer.new" (func $"impl TextBuffer.new" (result i32 i32 i32)))
-  (import "fixture" "impl StringBuilder.push" (func $"impl StringBuilder.push" (param i32 i32 i32)))
+  (import "fixture" "impl TextBuffer #2.grow_bytes" (func $"impl TextBuffer #2.grow_bytes" (param i32 i32)))
+  (import "fixture" "rt:memory_copy/0/0" (func $rt:memory_copy/0/0 (param i32 i32 i32)))
   (import "fixture" "impl Display for i32.write" (func $"impl Display for i32.write" (param i32 i32)))
   (import "fixture" "impl ByteBuffer for TextBuffer.take_text" (func $"impl ByteBuffer for TextBuffer.take_text" (param i32) (result i32 i32)))
   (import "fixture" "release_value[std.text.StringBuilder]" (func $"release_value[std.text.StringBuilder]" (param i32)))
@@ -10,7 +11,7 @@
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (func $"impl[T < Display] List[T].join[i32]" (param $t4 i32) (param $t6 i32) (param $t7 i32) (result i32 i32) (local $t3 i32) (local $t2 i32) (local $t1 i32) (local $t0 i32) (local $t5 i32)
+  (func $"impl[T < Display] List[T].join[i32]" (param $t4 i32) (param $t7 i32) (param $t6 i32) (result i32 i32) (local $t3 i32) (local $t2 i32) (local $t1 i32) (local $t0 i32) (local $t5 i32)
     ;; (no span)
     global.get $stack
     global.get $stack_limit
@@ -90,12 +91,41 @@
         local.get $t1
         i32.eqz
         if
-          local.get $t0
-          i32.const 8
-          i32.add
-          local.get $t6
-          local.get $t7
-          call $"impl StringBuilder.push"
+          block
+            local.get $t6
+            i32.eqz
+            br_if 0
+            local.get $t6
+            local.get $t0
+            i32.load $heap offset=12
+            local.get $t0
+            i32.load $heap offset=16
+            i32.sub
+            i32.gt_u
+            if
+              local.get $t0
+              i32.const 8
+              i32.add
+              local.get $t6
+              call $"impl TextBuffer #2.grow_bytes"
+            end
+            local.get $t0
+            i32.load $heap offset=16
+            local.set $t1
+            local.get $t0
+            i32.load $heap offset=8
+            local.get $t1
+            i32.add
+            local.get $t7
+            local.get $t6
+            call $rt:memory_copy/0/0
+            local.get $t0
+            local.get $t0
+            i32.load $heap offset=16
+            local.get $t6
+            i32.add
+            i32.store $heap offset=16
+          end
         end
         i32.const 0
         local.set $t1

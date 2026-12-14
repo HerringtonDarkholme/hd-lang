@@ -11,18 +11,19 @@
   (import "fixture" "impl TextBuffer.new" (func $"impl TextBuffer.new" (result i32 i32 i32)))
   (import "fixture" "rt:new/class-3" (func $rt:new/class-3 (param i32 i32) (result i32)))
   (import "fixture" "impl Vm.start" (func $"impl Vm.start" (param i32) (result i32)))
-  (import "fixture" "impl StringBuilder.push" (func $"impl StringBuilder.push" (param i32 i32 i32)))
+  (import "fixture" "impl TextBuffer #2.grow_bytes" (func $"impl TextBuffer #2.grow_bytes" (param i32 i32)))
+  (import "fixture" "rt:memory_copy/0/0" (func $rt:memory_copy/0/0 (param i32 i32 i32)))
   (import "fixture" "impl Regex.groups_of" (func $"impl Regex.groups_of" (param i32 i32) (result i32 i32 i32 i32 i32 i32 i32 i32)))
   (import "fixture" "release_value[std.regex.Captures]" (func $"release_value[std.regex.Captures]" (param i32)))
   (import "fixture" "impl[F < FnMut(&Captures) -> string] Replacer for F.replace_append[std.rt_tests.stage_case.callback#closure1]" (func $"impl[F < FnMut(&Captures) -> string] Replacer for F.replace_append[std.rt_tests.stage_case.callback#closure1]" (param i32 i32 i32)))
   (import "fixture" "impl Vm.end" (func $"impl Vm.end" (param i32) (result i32)))
   (import "fixture" "rt:release_ref'2" (func $rt:release_ref'2 (param i32)))
+  (import "fixture" "impl StringBuilder.push" (func $"impl StringBuilder.push" (param i32 i32 i32)))
   (import "fixture" "impl StringBuilder.build" (func $"impl StringBuilder.build" (param i32) (result i32 i32)))
   (import "fixture" "impl Replacer for string.no_expansion" (func $"impl Replacer for string.no_expansion" (param i32) (result i32 i32)))
   (import "fixture" "expand_append" (func $expand_append (param i32 i32 i32)))
   (import "fixture" "impl Captures.get" (func $"impl Captures.get" (param i32 i32) (result i32 i32 i32 i32)))
   (import "fixture" "rt:str" (func $rt:str (param i32) (result i32)))
-  (import "fixture" "rt:memory_copy/0/0" (func $rt:memory_copy/0/0 (param i32 i32 i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "tracing" (global $tracing (mut i32)))
@@ -236,10 +237,39 @@
               local.get $t9
               call $retain
             end
-            local.get $t14
-            local.get $t9
-            local.get $t10
-            call $"impl StringBuilder.push"
+            block
+              local.get $t10
+              i32.eqz
+              br_if 0
+              local.get $t10
+              local.get $t14
+              i32.load $heap offset=4
+              local.get $t14
+              i32.load $heap offset=8
+              i32.sub
+              i32.gt_u
+              if
+                local.get $t14
+                local.get $t10
+                call $"impl TextBuffer #2.grow_bytes"
+              end
+              local.get $t14
+              i32.load $heap offset=8
+              local.set $t11
+              local.get $t14
+              i32.load $heap
+              local.get $t11
+              i32.add
+              local.get $t9
+              local.get $t10
+              call $rt:memory_copy/0/0
+              local.get $t14
+              local.get $t14
+              i32.load $heap offset=8
+              local.get $t10
+              i32.add
+              i32.store $heap offset=8
+            end
             local.get $t9
             if
               local.get $t9
@@ -254,10 +284,39 @@
                   br 0
                   unreachable
                 end
-                local.get $t14
-                local.get $t6
-                local.get $t1
-                call $"impl StringBuilder.push"
+                block
+                  local.get $t1
+                  i32.eqz
+                  br_if 0
+                  local.get $t1
+                  local.get $t14
+                  i32.load $heap offset=4
+                  local.get $t14
+                  i32.load $heap offset=8
+                  i32.sub
+                  i32.gt_u
+                  if
+                    local.get $t14
+                    local.get $t1
+                    call $"impl TextBuffer #2.grow_bytes"
+                  end
+                  local.get $t14
+                  i32.load $heap offset=8
+                  local.set $t10
+                  local.get $t14
+                  i32.load $heap
+                  local.get $t10
+                  i32.add
+                  local.get $t6
+                  local.get $t1
+                  call $rt:memory_copy/0/0
+                  local.get $t14
+                  local.get $t14
+                  i32.load $heap offset=8
+                  local.get $t1
+                  i32.add
+                  i32.store $heap offset=8
+                end
                 br 1
               end
               local.get $t2
@@ -816,10 +875,39 @@
                 local.get $t9
                 call $retain
               end
-              local.get $t14
-              local.get $t9
-              local.get $t10
-              call $"impl StringBuilder.push"
+              block
+                local.get $t10
+                i32.eqz
+                br_if 0
+                local.get $t10
+                local.get $t14
+                i32.load $heap offset=4
+                local.get $t14
+                i32.load $heap offset=8
+                i32.sub
+                i32.gt_u
+                if
+                  local.get $t14
+                  local.get $t10
+                  call $"impl TextBuffer #2.grow_bytes"
+                end
+                local.get $t14
+                i32.load $heap offset=8
+                local.set $t11
+                local.get $t14
+                i32.load $heap
+                local.get $t11
+                i32.add
+                local.get $t9
+                local.get $t10
+                call $rt:memory_copy/0/0
+                local.get $t14
+                local.get $t14
+                i32.load $heap offset=8
+                local.get $t10
+                i32.add
+                i32.store $heap offset=8
+              end
               local.get $t9
               if
                 local.get $t9
@@ -834,10 +922,39 @@
                     br 0
                     unreachable
                   end
-                  local.get $t14
-                  local.get $t2
-                  local.get $t1
-                  call $"impl StringBuilder.push"
+                  block
+                    local.get $t1
+                    i32.eqz
+                    br_if 0
+                    local.get $t1
+                    local.get $t14
+                    i32.load $heap offset=4
+                    local.get $t14
+                    i32.load $heap offset=8
+                    i32.sub
+                    i32.gt_u
+                    if
+                      local.get $t14
+                      local.get $t1
+                      call $"impl TextBuffer #2.grow_bytes"
+                    end
+                    local.get $t14
+                    i32.load $heap offset=8
+                    local.set $t10
+                    local.get $t14
+                    i32.load $heap
+                    local.get $t10
+                    i32.add
+                    local.get $t2
+                    local.get $t1
+                    call $rt:memory_copy/0/0
+                    local.get $t14
+                    local.get $t14
+                    i32.load $heap offset=8
+                    local.get $t1
+                    i32.add
+                    i32.store $heap offset=8
+                  end
                   br 1
                 end
                 local.get $t3
