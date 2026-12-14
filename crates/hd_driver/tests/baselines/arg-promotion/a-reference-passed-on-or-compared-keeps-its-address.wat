@@ -55,7 +55,7 @@
       local.get $t0
       i32.const 8
       i32.add
-      call $relay
+      call $norm
       i32.const 3
       i32.add
     ;; 23 |     if same_place(&p, &p):

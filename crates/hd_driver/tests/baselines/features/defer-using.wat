@@ -9,7 +9,6 @@
   (import "fixture" "rt:release_ref'1" (func $rt:release_ref'1 (param i32)))
   (import "fixture" "rt:new/class-2" (func $rt:new/class-2 (param i32 i32) (result i32)))
   (import "fixture" "rt:panic'4" (func $rt:panic'4))
-  (import "fixture" "impl[$ R, 'a, F < FnMut() -> void $ R & 'a] Disposable[$ R] for DeferGuard[F, $ R, 'a].dispose[{open row}, with_defer#closure1]" (func $"impl[$ R, 'a, F < FnMut() -> void $ R & 'a] Disposable[$ R] for DeferGuard[F, $ R, 'a].dispose[{open row}, with_defer#closure1]" (param i32 i32)))
   (import "fixture" "release_value[std.ops.DeferGuard[with_defer#closure1, $(), &()]]" (func $"release_value[std.ops.DeferGuard[with_defer#closure1, $(), &()]]" (param i32 i32 i32 i32)))
   (import "fixture" "rt:release_ref'2" (func $rt:release_ref'2 (param i32)))
   (import "fixture" "loan_share" (func $loan_share (param i32)))
@@ -245,42 +244,32 @@
       local.get $s.0
       call $retain
     end
-    local.get $t0
-    i64.const 0
-    i64.store $heap
-    local.get $t0
     i32.const 5
-    i32.store $heap offset=20
-    local.get $t0
-    local.get $log
-    i32.store $heap offset=8
-    local.get $t0
-    local.get $s.0
-    i32.store $heap offset=12
-    local.get $t0
-    local.get $s.1
-    i32.store $heap offset=16
     global.get $forbid
     i32.const 1
     i32.add
     global.set $forbid
     local.get $t0
+    local.get $log
+    i32.store $heap offset=12
+    local.get $t0
+    local.get $s.0
+    i32.store $heap offset=16
+    local.get $t0
+    local.get $s.1
+    i32.store $heap offset=20
+    local.get $t0
     i32.const 8
     i32.add
     i32.const 0
-    call $"impl[$ R, 'a, F < FnMut() -> void $ R & 'a] Disposable[$ R] for DeferGuard[F, $ R, 'a].dispose[{open row}, with_defer#closure1]"
+    call $with_defer#1
     global.get $forbid
     i32.const -1
     i32.add
     global.set $forbid
-    local.get $t0
-    i32.load $heap offset=20
-    local.get $t0
-    i32.load $heap offset=8
-    local.get $t0
-    i32.load $heap offset=12
-    local.get $t0
-    i32.load $heap offset=16
+    local.get $log
+    local.get $s.0
+    local.get $s.1
     call $"release_value[std.ops.DeferGuard[with_defer#closure1, $(), &()]]"
     local.get $log
     if

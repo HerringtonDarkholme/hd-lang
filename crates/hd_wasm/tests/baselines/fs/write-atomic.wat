@@ -15,7 +15,7 @@
   (import "fixture" "room" (func $room (param i32 i32 i32) (result i32)))
   (import "fixture" "rt:new/class-3" (func $rt:new/class-3 (param i32 i32) (result i32)))
   (import "fixture" "Display.write[std.path.Path]" (func $"Display.write[std.path.Path]" (param i32 i32)))
-  (import "fixture" "impl StringBuilder.build" (func $"impl StringBuilder.build" (param i32) (result i32 i32)))
+  (import "fixture" "impl ByteBuffer for TextBuffer.take_text" (func $"impl ByteBuffer for TextBuffer.take_text" (param i32) (result i32 i32)))
   (import "fixture" "rt:release_ref'2" (func $rt:release_ref'2 (param i32)))
   (import "fixture" "rt:str" (func $rt:str (param i32) (result i32)))
   (import "fixture" "rt:memory_copy/0/0" (func $rt:memory_copy/0/0 (param i32 i32 i32)))
@@ -778,7 +778,7 @@
                         local.get $t4
                         call $"Display.write[std.path.Path]"
                         local.get $t4
-                        call $"impl StringBuilder.build"
+                        call $"impl ByteBuffer for TextBuffer.take_text"
                         local.set $t7
                         local.set $t8
                         local.get $t4

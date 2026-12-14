@@ -3,11 +3,11 @@
   (import "fixture" "ten" (func $ten (param i32) (result i32)))
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 2 funcref))
-  (func $write (param $n i32) (result i32 i32 i32) (local $xs.len i32) (local $xs.buffer.ptr i32) (local $t0 i32) (local $i i32) (local $value i32)
+  (func $write (param $n i32) (result i32 i32 i32) (local $size i32) (local $xs.buffer.ptr i32) (local $t0 i32) (local $i i32) (local $value i32)
     ;; ...
     ;; 14 |     for i in 0..n:
     local.get $n
-    local.get $xs.len
+    local.get $size
     i32.le_u
     if
       block
@@ -59,7 +59,7 @@
           i32.add
           local.set $value
           local.get $i
-          local.get $xs.len
+          local.get $size
           i32.ge_u
           if
             i32.const 391 ;; &"index-out-of-bounds"

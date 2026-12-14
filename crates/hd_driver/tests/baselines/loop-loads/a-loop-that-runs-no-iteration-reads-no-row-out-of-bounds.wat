@@ -3,8 +3,8 @@
   (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "impl[T] List[T].with_capacity[List[i64]]" (func $"impl[T] List[T].with_capacity[List[i64]]" (param i32) (result i32 i32 i32)))
   (import "fixture" "impl[T] List[T].with_capacity[i64]" (func $"impl[T] List[T].with_capacity[i64]" (param i32) (result i32 i32 i32)))
-  (import "fixture" "impl[T] FromListLiteral[T] for List[T].literal_push[i64]" (func $"impl[T] FromListLiteral[T] for List[T].literal_push[i64]" (param i32 i64)))
-  (import "fixture" "impl[T] FromListLiteral[T] for List[T].literal_push[List[i64]]" (func $"impl[T] FromListLiteral[T] for List[T].literal_push[List[i64]]" (param i32 i32 i32 i32)))
+  (import "fixture" "impl[T] List[T].push[i64]" (func $"impl[T] List[T].push[i64]" (param i32 i64)))
+  (import "fixture" "impl[T] List[T].push[List[i64]]" (func $"impl[T] List[T].push[List[i64]]" (param i32 i32 i32 i32)))
   (import "fixture" "signed_magnitude" (func $signed_magnitude (param i64) (result i64)))
   (import "fixture" "unsigned_width" (func $unsigned_width (param i64) (result i32)))
   (import "fixture" "rt:str" (func $rt:str (param i32) (result i32)))
@@ -100,12 +100,12 @@
     i32.const 48
     i32.add
     i64.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[i64]"
+    call $"impl[T] List[T].push[i64]"
     local.get $t0
     i32.const 48
     i32.add
     i64.const 2
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[i64]"
+    call $"impl[T] List[T].push[i64]"
     local.get $t0
     i32.load $heap offset=48
     local.get $t0
@@ -160,15 +160,15 @@
     i32.const 88
     i32.add
     i64.const 3
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[i64]"
+    call $"impl[T] List[T].push[i64]"
     local.get $t0
     i32.load $heap offset=88
-    local.set $t4
     local.get $t0
     i32.load $heap offset=92
-    local.set $t5
     local.get $t0
     i32.load $heap offset=96
+    local.set $t4
+    local.set $t5
     local.set $t6
     local.get $t0
     i32.const 0
@@ -185,14 +185,14 @@
     local.get $t3
     local.get $t2
     local.get $t1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[List[i64]]"
+    call $"impl[T] List[T].push[List[i64]]"
     local.get $t0
     i32.const 8
     i32.add
-    local.get $t4
-    local.get $t5
     local.get $t6
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[List[i64]]"
+    local.get $t5
+    local.get $t4
+    call $"impl[T] List[T].push[List[i64]]"
     local.get $t0
     i32.load $heap offset=8
     local.set $t1

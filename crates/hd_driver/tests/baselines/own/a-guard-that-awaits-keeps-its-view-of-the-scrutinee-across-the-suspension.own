@@ -215,43 +215,67 @@ fn fetch!(n: i64) -> Result[i64, E]:
 > std/rt_tests.stage_case/fetch
 >   local $0 n: i64 [param read]
 >   local $1 $ref: List[i64] [read assigned captured captured-assigned]
->   local $2 capacity: usize [read]
+>   local $3 item: i64 [read]
+>   local $5 item: i64 [read]
+>   local $7 item: i64 [read]
+>   local $8 capacity: usize [read]
 >   %0 = Read copy [$0] : i64
 >   %1 = Prim Gt [%0 0:i64] : bool
->   %31 = If %1 [%4 %30] : Result[i64, E]
->   %32 = Block %31 : Result[i64, E]
+>   %52 = If %1 [%4 %51] : Result[i64, E]
+>   %53 = Block %52 : Result[i64, E]
         .Ok(n)
 >   %2 = Read copy [$0] : i64
 >   %3 = NewVariant #0 [%2] : Result[i64, E]
 >   %4 = Block %3 : Result[i64, E]
     else:
 >   %11 = Box #1 #1 : ()
->   %30 = Block %29 : Result[i64, E]
+>   %51 = Block %50 : Result[i64, E]
         .Err(.Bad([2, 3, n]))
->   %5 = Store [$2] 3:usize : ()
->   %6 = Read copy [$2] : usize
+>   %5 = Store [$8] 3:usize : ()
+>   %6 = Read copy [$8] : usize
 >   %7 = Call std/collections.list/impl[T] List[T].with_capacity[i64] (%6) : List[i64]
->   %8 = Break L0 %7 : never
+>   %8 = Break L3 %7 : never
 >   %9 = Block - : List[i64]
 >   %10 = Scope %9 [] : List[i64]
 >   %12 = Store [$1] %10 : ()
->   %13 = FlagSet [$1] #3 : ()
+>   %13 = FlagSet [$1] #9 : ()
 >   %14 = Read copy [$0] : i64
 >   %15 = Ref mut local [$1] : &mut List[i64]
->   %16 = Call std/iter/FromListLiteral.literal_push for List[i64] [i64] via Impl (%15, 2:i64) : ()
->   %17 = LoanEnd [%15] : ()
->   %18 = Ref mut local [$1] : &mut List[i64]
->   %19 = Call std/iter/FromListLiteral.literal_push for List[i64] [i64] via Impl (%18, 3:i64) : ()
->   %20 = LoanEnd [%18] : ()
->   %21 = Ref mut local [$1] : &mut List[i64]
->   %22 = Call std/iter/FromListLiteral.literal_push for List[i64] [i64] via Impl (%21, %14) : ()
->   %23 = LoanEnd [%21] : ()
->   %24 = FlagClear [$1] #3 : ()
->   %25 = Read move [$1] : List[i64]
->   %26 = Intrinsic Empty [] : ()
->   %27 = Drop [$1] : ()
->   %28 = NewVariant #0 [%25] : E
->   %29 = NewVariant #1 [%28] : Result[i64, E]
+>   %16 = Store [$7] 2:i64 : ()
+>   %17 = Read borrow [%15] : &mut List[i64]
+>   %18 = Coerce %17 [Identity -] : &mut List[i64]
+>   %19 = Read copy [$7] : i64
+>   %20 = Call std/collections.list/impl[T] List[T].push[i64] (%18, %19) : ()
+>   %21 = Break L2 - : never
+>   %22 = Block - : ()
+>   %23 = Scope %22 [] : ()
+>   %24 = LoanEnd [%15] : ()
+>   %25 = Ref mut local [$1] : &mut List[i64]
+>   %26 = Store [$5] 3:i64 : ()
+>   %27 = Read borrow [%25] : &mut List[i64]
+>   %28 = Coerce %27 [Identity -] : &mut List[i64]
+>   %29 = Read copy [$5] : i64
+>   %30 = Call std/collections.list/impl[T] List[T].push[i64] (%28, %29) : ()
+>   %31 = Break L1 - : never
+>   %32 = Block - : ()
+>   %33 = Scope %32 [] : ()
+>   %34 = LoanEnd [%25] : ()
+>   %35 = Ref mut local [$1] : &mut List[i64]
+>   %36 = Store [$3] %14 : ()
+>   %37 = Read borrow [%35] : &mut List[i64]
+>   %38 = Coerce %37 [Identity -] : &mut List[i64]
+>   %39 = Read copy [$3] : i64
+>   %40 = Call std/collections.list/impl[T] List[T].push[i64] (%38, %39) : ()
+>   %41 = Break L0 - : never
+>   %42 = Block - : ()
+>   %43 = Scope %42 [] : ()
+>   %44 = LoanEnd [%35] : ()
+>   %45 = FlagClear [$1] #9 : ()
+>   %46 = Read move [$1] : List[i64]
+>   %47 = Intrinsic Empty [] : ()
+>   %48 = Drop [$1] : ()
+>   %49 = NewVariant #0 [%46] : E
+>   %50 = NewVariant #1 [%49] : Result[i64, E]
 >   storage sub 0: $1 cell
 >   summary none
 

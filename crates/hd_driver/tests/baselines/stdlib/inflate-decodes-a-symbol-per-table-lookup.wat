@@ -2,7 +2,7 @@
 (module
   (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "impl[T] List[T].with_capacity[u8]" (func $"impl[T] List[T].with_capacity[u8]" (param i32) (result i32 i32 i32)))
-  (import "fixture" "impl[T] FromListLiteral[T] for List[T].literal_push[u8]" (func $"impl[T] FromListLiteral[T] for List[T].literal_push[u8]" (param i32 i32)))
+  (import "fixture" "impl[T] List[T].push[u8]" (func $"impl[T] List[T].push[u8]" (param i32 i32)))
   (import "fixture" "decompress" (func $decompress (param i32 i32 i32 i32 i32) (result i32 i32 i32 i64 i32)))
   (import "fixture" "impl[T, E < Debug] Result[T, E].unwrap[List[u8], std.compress.CompressError]" (func $"impl[T, E < Debug] Result[T, E].unwrap[List[u8], std.compress.CompressError]" (param i32 i32 i32 i64 i32) (result i32 i32 i32)))
   (import "fixture" "rt:release_spilled" (func $rt:release_spilled (param i32 i32 i32)))
@@ -67,127 +67,127 @@
     i32.const 8
     i32.add
     i32.const 12
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u8]"
+    call $"impl[T] List[T].push[u8]"
     ;; 18 |         0xc2,
     local.get $t0
     i32.const 8
     i32.add
     i32.const 194
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u8]"
+    call $"impl[T] List[T].push[u8]"
     ;; 19 |         0x01,
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u8]"
+    call $"impl[T] List[T].push[u8]"
     ;; 20 |         0x0d,
     local.get $t0
     i32.const 8
     i32.add
     i32.const 13
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u8]"
+    call $"impl[T] List[T].push[u8]"
     ;; 21 |         0x00,
     local.get $t0
     i32.const 8
     i32.add
     i32.const 0
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u8]"
+    call $"impl[T] List[T].push[u8]"
     ;; 22 |         0x00,
     local.get $t0
     i32.const 8
     i32.add
     i32.const 0
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u8]"
+    call $"impl[T] List[T].push[u8]"
     ;; 23 |         0x00,
     local.get $t0
     i32.const 8
     i32.add
     i32.const 0
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u8]"
+    call $"impl[T] List[T].push[u8]"
     ;; 24 |         0x82,
     local.get $t0
     i32.const 8
     i32.add
     i32.const 130
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u8]"
+    call $"impl[T] List[T].push[u8]"
     ;; 25 |         0xb0,
     local.get $t0
     i32.const 8
     i32.add
     i32.const 176
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u8]"
+    call $"impl[T] List[T].push[u8]"
     ;; 26 |         0xac,
     local.get $t0
     i32.const 8
     i32.add
     i32.const 172
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u8]"
+    call $"impl[T] List[T].push[u8]"
     ;; 27 |         0x4a,
     local.get $t0
     i32.const 8
     i32.add
     i32.const 74
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u8]"
+    call $"impl[T] List[T].push[u8]"
     ;; 28 |         0xff,
     local.get $t0
     i32.const 8
     i32.add
     i32.const 255
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u8]"
+    call $"impl[T] List[T].push[u8]"
     ;; 29 |         0x0e,
     local.get $t0
     i32.const 8
     i32.add
     i32.const 14
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u8]"
+    call $"impl[T] List[T].push[u8]"
     ;; 30 |         0xb0,
     local.get $t0
     i32.const 8
     i32.add
     i32.const 176
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u8]"
+    call $"impl[T] List[T].push[u8]"
     ;; 31 |         0x7d,
     local.get $t0
     i32.const 8
     i32.add
     i32.const 125
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u8]"
+    call $"impl[T] List[T].push[u8]"
     ;; 32 |         0x27,
     local.get $t0
     i32.const 8
     i32.add
     i32.const 39
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u8]"
+    call $"impl[T] List[T].push[u8]"
     ;; 33 |         0x06,
     local.get $t0
     i32.const 8
     i32.add
     i32.const 6
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u8]"
+    call $"impl[T] List[T].push[u8]"
     ;; 34 |         0x00,
     local.get $t0
     i32.const 8
     i32.add
     i32.const 0
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u8]"
+    call $"impl[T] List[T].push[u8]"
     ;; 35 |         0x00,
     local.get $t0
     i32.const 8
     i32.add
     i32.const 0
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u8]"
+    call $"impl[T] List[T].push[u8]"
     ;; 36 |         0xff,
     local.get $t0
     i32.const 8
     i32.add
     i32.const 255
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u8]"
+    call $"impl[T] List[T].push[u8]"
     ;; 37 |         0xff,
     local.get $t0
     i32.const 8
     i32.add
     i32.const 255
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u8]"
+    call $"impl[T] List[T].push[u8]"
     ;; 16 |     let stream: List[u8] = [
     local.get $t0
     i32.load $heap offset=8

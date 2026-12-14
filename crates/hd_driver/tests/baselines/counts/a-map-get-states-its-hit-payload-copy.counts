@@ -8,6 +8,7 @@ fn lookup[T < Copy](values: Map[string, T], key: string) -> T?:
 fn text(values: Map[string, string], key: string) -> string?:
     lookup(values, key)
 > app/main/text
+>   retain string (stored)
 >   release string (last use)
 
 fn lists(values: Map[string, List[string]], key: string) -> List[string]?:

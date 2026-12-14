@@ -1012,12 +1012,10 @@ std/rt.alloc/grown#0
 app/main/Row.structure handle 0#0
 std/encoding.json/impl Parser.hex4#0
 std/encoding.json/push_quoted#0
-std/core/impl[T < Hash] Hash for &T.hash#0 [string, std.rt.hash.FoldHasher]
 std/text/read_float64#0
 std/rt.alloc/release_known#0
 std/encoding.json/exact_float#0
 std/rt.memory/impl[T] Buffer[T].grow#0 [std.meta.Facts]
-std/iter/impl[T] FromListLiteral[T] for List[T].literal_push#0 [app.main.Row]
 std/collections.map/impl[K < Eq & Hash, V] IndexSet[K, V] for Map[K, V].index_set#0 [usize, usize]
 std/collections.list/impl[T] List[T].with_capacity#0 [u64]
 std/rt.alloc/alloc_class#0
@@ -1058,6 +1056,7 @@ std/encoding.json/impl Parser.word#0
 std/collections.list/impl[T] List[T].with_capacity#0 [u32]
 std/rt.alloc/move_table#0
 std/num/impl[N < Integer] N.checked_mul#0 [usize]
+std/collections.list/impl[T] List[T].push#0 [u8]
 std/collections.list/impl[T] Iterator[T] for ListIntoIter[T].next#0 [string]
 std/encoding.json/parse#0
 std/float_text_internal/pow5#0
@@ -1068,6 +1067,7 @@ std/encoding.json/impl[P < TextPolicy, L < TextLayout] Serializer for TextWriter
 std/rt.bytes/impl TextSink for TextRoom.append_signed#0
 std/collections.map/impl[K < Eq & Hash, V] Map[K, V] #2.get_ref#0 [string, usize]
 std/float_text_internal/big_cmp#0
+std/collections.list/impl[T] List[T].push#0 [app.main.Row]
 std/float_text_internal/f64_text#0
 std/collections.list/impl[T] Drop for List[T].drop#0 [app.main.Row]
 std/float_text_internal/exact_decimal#0
@@ -1090,11 +1090,9 @@ std/collections.list/impl[T] List[T].with_capacity#0 [app.main.Row]
 std/encoding.json/impl JsonObject.take_metadata#0
 std/encoding.json/error Display for JsonWriteError.to_string#0
 std/collections.map/impl[K < Eq & Hash, V] Map[K, V] #2.index_entry#0 [string, usize]
-std/encoding.serde/impl Serialize for i64.serialize#0 [std.encoding.json.TextWriter[std.encoding.json.TrustedText, std.encoding.json.CompactLayout]]
 std/collections.list/impl[T, I < Unsigned] Index[I] for List[T].index#0 [std.encoding.json.FrameKind, usize]
 std/rt.alloc/free#0
 std/rt.alloc/reclaim#0
-std/core/impl[T < Hash] Hash for &T.hash#0 [usize, std.rt.hash.FoldHasher]
 std/rt.alloc/claim#0
 std/encoding.json/scalar_text#0
 std/text/searcher#0
@@ -1152,7 +1150,6 @@ std/text/slice_inside_character#0
 std/encoding.json/impl Number.from_f64#0
 std/iter/impl[T] FromListLiteral[T] for List[T].literal_push#0 [u64]
 std/encoding.serde/joined_name#0
-std/collections.list/impl TextSink for List[u8].append_text#0
 std/collections.list/impl[T] List[T].reserve_for#0 [std.encoding.json.ObjectEntry]
 std/rt.cycle/collection_due#0
 std/encoding.json/impl[P < TextPolicy, L < TextLayout] TextWriter[P, L].close#0 [std.encoding.json.TrustedText, std.encoding.json.CompactLayout]
@@ -1164,7 +1161,6 @@ std/text/search_from#0
 std/encoding.json/impl[P < TextPolicy, L < TextLayout] TextWriter[P, L].name_next#0 [std.encoding.json.TrustedText, std.encoding.json.CompactLayout]
 std/encoding.json/impl[P < TextPolicy, L < TextLayout] Serializer for TextWriter[P, L].end_data#0 [std.encoding.json.TrustedText, std.encoding.json.CompactLayout]
 std/collections.map/impl[K < Eq & Hash, V] Map[K, V] #2.insert_entry#0 [string, usize]
-std/iter/impl[T] FromListLiteral[T] for List[T].literal_push#0 [u8]
 std/collections.list/impl[T] Drop for List[T].drop#0 [std.encoding.json.Json]
 std/float_text_internal/put_digits#0
 std/rt.cycle/mark#0
@@ -1189,14 +1185,12 @@ std/rt.bytes/write_unsigned_sized#0
 std/collections.map/impl[K < Eq & Hash, V] Map[K, V] #2.find_index#0 [string, usize]
 std/text/pair_windows#0
 std/collections.map/impl[K < Eq & Hash, V] Map[K, V] #2.rehash#0 [string, usize]
-std/collections.map/impl[K < Eq & Hash, V] Map[K, V] #3.get#0 [string, usize]
 std/encoding.json/impl JsonObject.len#0
 std/encoding.json/impl JsonObject.has_metadata#0
 std/rt.alloc/take#0
 std/encoding.serde/impl[T < Serialize] Serialize for List[T].serialize#0 [app.main.Row, std.encoding.json.TextWriter[std.encoding.json.TrustedText, std.encoding.json.CompactLayout]]
 std/rt.bytes/impl TextSink for TextRoom.append_text#0
 std/rt.memory/impl[T] Buffer[T].grow#0 [std.encoding.json.Json]
-std/encoding.serde/impl Serialize for string.serialize#0 [std.encoding.json.TextWriter[std.encoding.json.TrustedText, std.encoding.json.CompactLayout]]
 std/text/plain_windows#0
 std/collections.list/impl[T] List[T].reserve_for#0 [app.main.Row]
 std/rt.alloc/release_value#0 [std.collections.list.ListIntoIter[u8]]

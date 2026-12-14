@@ -182,27 +182,45 @@ pub fn main() -> void $ Console:
     println(mixed(["a", "bb"])) # prints: 12
 > app/main/main
 >   local $0 $ref: List[string] [read assigned captured captured-assigned]
->   local $1 capacity: usize [read]
->   %0 = Store [$1] 2:usize : ()
->   %1 = Read copy [$1] : usize
+>   local $2 item: string [read]
+>   local $4 item: string [read]
+>   local $5 capacity: usize [read]
+>   %0 = Store [$5] 2:usize : ()
+>   %1 = Read copy [$5] : usize
 >   %2 = Call std/collections.list/impl[T] List[T].with_capacity[string] (%1) : List[string]
->   %3 = Break L0 %2 : never
+>   %3 = Break L2 %2 : never
 >   %4 = Block - : List[string]
 >   %5 = Scope %4 [] : List[string]
 >   %6 = Box #0 #0 : ()
 >   %7 = Store [$0] %5 : ()
->   %8 = FlagSet [$0] #2 : ()
+>   %8 = FlagSet [$0] #6 : ()
 >   %9 = Ref mut local frame [$0] : &mut List[string]
->   %10 = Call std/iter/FromListLiteral.literal_push for List[string] [string] via Impl (%9, "a") : ()
->   %11 = LoanEnd [%9] : ()
->   %12 = Ref mut local frame [$0] : &mut List[string]
->   %13 = Call std/iter/FromListLiteral.literal_push for List[string] [string] via Impl (%12, "bb") : ()
->   %14 = LoanEnd [%12] : ()
->   %15 = FlagClear [$0] #2 : ()
->   %16 = Read move [$0] : List[string]
->   %17 = Intrinsic Empty [] : ()
->   %18 = Call app/main/mixed[] (%16) : usize
->   %19 = Call std/console/println[usize] (%18) tail : ()
->   %20 = Block - : ()
+>   %10 = Store [$4] "a" : ()
+>   %11 = Read borrow [%9] : &mut List[string]
+>   %12 = Coerce %11 [Identity -] : &mut List[string]
+>   %13 = Read move [$4] : string
+>   %14 = Intrinsic Empty [] : ()
+>   %15 = Call std/collections.list/impl[T] List[T].push[string] (%12, %13) : ()
+>   %16 = Break L1 - : never
+>   %17 = Block - : ()
+>   %18 = Scope %17 [] : ()
+>   %19 = LoanEnd [%9] : ()
+>   %20 = Ref mut local frame [$0] : &mut List[string]
+>   %21 = Store [$2] "bb" : ()
+>   %22 = Read borrow [%20] : &mut List[string]
+>   %23 = Coerce %22 [Identity -] : &mut List[string]
+>   %24 = Read move [$2] : string
+>   %25 = Intrinsic Empty [] : ()
+>   %26 = Call std/collections.list/impl[T] List[T].push[string] (%23, %24) : ()
+>   %27 = Break L0 - : never
+>   %28 = Block - : ()
+>   %29 = Scope %28 [] : ()
+>   %30 = LoanEnd [%20] : ()
+>   %31 = FlagClear [$0] #6 : ()
+>   %32 = Read move [$0] : List[string]
+>   %33 = Intrinsic Empty [] : ()
+>   %34 = Call app/main/mixed[] (%32) : usize
+>   %35 = Call std/console/println[usize] (%34) tail : ()
+>   %36 = Block - : ()
 >   storage sub 0: $0 slot
 >   summary kept [] writes

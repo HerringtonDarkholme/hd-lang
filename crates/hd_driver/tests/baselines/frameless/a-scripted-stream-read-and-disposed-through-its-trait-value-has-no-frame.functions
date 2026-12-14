@@ -660,7 +660,6 @@ std/rt.cycle/suspect#0
 std/collections.list/impl[T] List[T].with_capacity#0 [List[u8]]
 std/rt.alloc/grown#0
 std/collections.map/impl[K < Eq & Hash, V] Map[K, V].allocate_seeded#0 [string, std.collections.deque.Deque[*std.net.ScriptedUdp]]
-std/core/impl[T < Hash] Hash for &T.hash#0 [string, std.rt.hash.FoldHasher]
 std/rt.loan/find#0
 std/rt.alloc/release_known#0
 std/collections.list/impl[T, I < Unsigned] IndexMut[I] for List[T].index_mut#0 [std.net.ScriptedConnection?, usize]
@@ -671,7 +670,6 @@ std/rt.hash/hash_key#0 [&string]
 std/rt.memory/impl[T] Buffer[T].grow#0 [u32]
 std/core/impl Hash for string.hash#0 [std.rt.hash.FoldHasher]
 std/rt.alloc/release#0
-std/iter/impl[T] FromListLiteral[T] for List[T].literal_push#0 [List[u8]]
 std/collections.list/impl[T] List[T].reserve_for#0 [u64]
 std/rt.memory/impl[T] Buffer[T].grow#0 [std.net.ScriptedConnection?]
 std/rt.alloc/block_of#0
@@ -693,7 +691,6 @@ std/collections.list/impl[T < Clone] Clone for List[T].clone#0 [u8]
 std/rt.loan/remove#0
 std/core/impl Eq for string.eq#0
 std/rt.alloc/unlink#0
-std/net/impl ScriptedStream.written#0
 std/rt.alloc/retain#0
 std/rt.memory/impl[T] Buffer[T].grow#0 [u8]
 std/collections.list/impl[T] Drop for List[T].drop#0 [*std.net.ScriptedUdp?]
@@ -731,13 +728,13 @@ std/collections.map/impl[K < Eq & Hash, V] Map[K, V] #2.grow#0 [string, std.coll
 std/rt.cycle/trace_resolved#0
 std/iter/impl[T] FromListLiteral[T] for List[T].literal_push#0 [u64]
 std/collections.map/impl[K < Eq & Hash, V] Drop for Map[K, V].drop#0 [string, std.collections.deque.Deque[*std.net.ScriptedListener]]
-std/collections.list/impl TextSink for List[u8].append_text#0
 std/rt.cycle/collection_due#0
 std/collections.list/impl List[u8].grow_bytes#0
 std/collections.map/impl[K < Eq & Hash, V] Map[K, V] #2.get_or_insert#0 [string, std.collections.deque.Deque[std.net.ScriptedConnection]]
 std/net/impl TcpStream for ScriptedStream.read#0
 std/rt.loan/loan_shared#0
 std/rt.cycle/mark#0
+std/collections.list/impl[T] List[T].push#0 [List[u8]]
 std/collections.list/impl[T] Drop for List[T].drop#0 [List[u8]]
 std/collections.deque/impl[T] Deque[T].reserve_one#0 [std.net.ScriptedConnection]
 std/collections.list/impl[T, I < Unsigned] Index[I] for List[T].index#0 [List[u8], usize]
@@ -870,7 +867,6 @@ std/rt.alloc/grown#0
 std/rt.alloc/block_bytes#0
 std/collections.map/impl[K < Eq & Hash, V] Map[K, V].allocate_seeded#0 [string, std.collections.deque.Deque[*std.net.ScriptedUdp]]
 std/rt.checked/retained#0
-std/core/impl[T < Hash] Hash for &T.hash#0 [string, std.rt.hash.FoldHasher]
 std/rt.loan/find#0
 std/collections.list/impl[T, I < Unsigned] IndexMut[I] for List[T].index_mut#0 [std.net.ScriptedConnection?, usize]
 std/collections.list/impl[T] List[T].with_capacity#0 [u64]
@@ -881,7 +877,6 @@ std/rt.memory/impl[T] Buffer[T].grow#0 [u32]
 std/core/impl Hash for string.hash#0 [std.rt.hash.FoldHasher]
 std/rt.checked/allocate#0
 std/rt.checked/quarantine#0
-std/iter/impl[T] FromListLiteral[T] for List[T].literal_push#0 [List[u8]]
 std/collections.list/impl[T] List[T].reserve_for#0 [u64]
 std/rt.memory/impl[T] Buffer[T].grow#0 [std.net.ScriptedConnection?]
 std/rt.alloc/block_of#0
@@ -907,7 +902,6 @@ std/rt.loan/remove#0
 std/rt.checked/release_known#0
 std/core/impl Eq for string.eq#0
 std/rt.alloc/unlink#0
-std/net/impl ScriptedStream.written#0
 std/rt.memory/impl[T] Buffer[T].grow#0 [u8]
 std/collections.list/impl[T] Drop for List[T].drop#0 [*std.net.ScriptedUdp?]
 std/iter/impl[T] FromListLiteral[T] for List[T].literal_push#0 [u32]
@@ -949,7 +943,6 @@ std/collections.list/impl[T] List[T].reserve_for#0 [u8]
 std/collections.map/impl[K < Eq & Hash, V] Map[K, V] #2.grow#0 [string, std.collections.deque.Deque[std.net.ScriptedConnection]]
 std/iter/impl[T] FromListLiteral[T] for List[T].literal_push#0 [u64]
 std/collections.map/impl[K < Eq & Hash, V] Drop for Map[K, V].drop#0 [string, std.collections.deque.Deque[*std.net.ScriptedListener]]
-std/collections.list/impl TextSink for List[u8].append_text#0
 std/rt.cycle/collection_due#0
 std/rt.checked/freeable#0
 std/collections.list/impl List[u8].grow_bytes#0
@@ -960,6 +953,7 @@ std/rt.checked/hold#0
 std/net/impl TcpStream for ScriptedStream.read#0
 std/rt.loan/loan_shared#0
 std/rt.cycle/mark#0
+std/collections.list/impl[T] List[T].push#0 [List[u8]]
 std/collections.list/impl[T] Drop for List[T].drop#0 [List[u8]]
 std/collections.deque/impl[T] Deque[T].reserve_one#0 [std.net.ScriptedConnection]
 std/collections.list/impl[T, I < Unsigned] Index[I] for List[T].index#0 [List[u8], usize]

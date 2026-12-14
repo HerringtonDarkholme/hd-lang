@@ -1,0 +1,20 @@
+# @dump: wat
+# @build: dev | release
+# A release forwarder whose one call is through a function value read
+# through its reference parameter is copied: `use_ops` calls through the
+# value, and no `run`. Dev keeps the call.
+use std.meta.inline
+
+struct Ops:
+    weigh: fn(&i64) -> i64
+
+@inline(.Never)
+fn heavy(x: &i64) -> i64:
+    *x * 3
+
+fn run(ops: &Ops, x: &i64) -> i64:
+    (ops.weigh)(x)
+
+fn use_ops(ops: Ops, x: i64) -> i64:
+    run(&ops, &x)
+    #^^^^^^^^^^^^

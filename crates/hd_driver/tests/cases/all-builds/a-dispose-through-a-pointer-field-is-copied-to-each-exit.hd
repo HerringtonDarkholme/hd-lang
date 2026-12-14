@@ -1,0 +1,39 @@
+# @dump: stdout
+# @build: dev | checked | release | release checked
+# `dispose` forwards to `push` through the guard's `*mut` field, which
+# opens a run-time pointer loan around the call. In release the
+# forwarder is copied into the closure's cleanup suite, and the suite
+# into each way out, the end and the cancellation by `race`. Each copy
+# binds its own `self`, so each pointer loan is opened and closed by its
+# own copy, and the run ends with no borrow conflict.
+use std.ops.Disposable
+use std.task.{BlockOn, block_on, race}
+use std.testing.assert_equal
+use std.time.{Clock, ms, sleep}
+
+struct Marker:
+    events: *mut List[usize]
+
+impl Disposable for Marker:
+    fn dispose(&mut self) -> void:
+        self.events.push(2)
+
+fn quick!() -> usize $ Clock:
+    sleep!(ms(10))
+    7
+
+fn anonymous!() -> void $ Clock:
+    let mut values = ["first"]
+    events := box::[List[usize]]([])
+    cancelled := fn!(words: List[string]) -> usize $ Clock:
+        using mark = Marker { events: events }
+        events.push(1)
+        sleep!(ms(50))
+        words.len()
+    assert_equal(race!(cancelled(values.clone()), quick()), 7)
+    assert_equal((*events).clone(), [1, 2])
+
+pub fn main() -> void $ Clock:
+    match block_on(anonymous()):
+        .Completed(()) => ()
+        _ => panic("anonymous routes did not complete")

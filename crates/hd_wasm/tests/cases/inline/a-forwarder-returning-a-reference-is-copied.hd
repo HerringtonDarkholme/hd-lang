@@ -1,0 +1,18 @@
+# @dump: wat
+# @build: dev | release
+# A release wrapper that returns its one call's reference (`get` over
+# `find`) is copied: `use_get` calls `find`, and no `get`. Dev keeps
+# the call.
+fn find(values: &List[i64], wanted: i64) -> (&i64)?:
+    for value in values:
+        if *value == wanted:
+            return value
+    .None
+
+fn get(values: &List[i64], wanted: i64) -> (&i64)?:
+    find(values, wanted)
+
+fn use_get(values: &List[i64]) -> i64:
+    found := get(values, 3)
+    #^^^^^^^^^^^^^^^^^^^^^^
+    found.copied().unwrap_or(0)

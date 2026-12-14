@@ -1,0 +1,22 @@
+# @dump: stdout
+# @build: dev | checked | release | release checked
+# A match guard's binding views the scrutinee's payload in place. In
+# release, `Response.text` is copied into `fetch_with_retry`, and scalar
+# replacement then looks at the guard's `is_transient` call, which takes
+# the binding's address under a condition. The binding is never spilled
+# around it: a view's copy would duplicate an `HttpError`, which may not
+# copy.
+use std.http.{Http, HttpError, Response, ScriptedHttp, get}
+
+fn fetch_with_retry!(api: string) -> Result[string, HttpError] $ Http:
+    match get!(api):
+        .Ok(response) => .Ok(response.text()?)
+        .Err(error) if error.is_transient() => .Ok(get!(api)?.text()?)
+        .Err(error) => .Err(error)
+
+pub fn main!() -> void $ Console:
+    http := ScriptedHttp::new()
+    http.reply("https://a.test/x", .Ok(Response::status(.ServiceUnavailable).set_text("later")))
+    http.reply("https://a.test/x", .Ok(Response::status(.Ok).set_text("ready")))
+    $.with(Http=http):
+        println(fetch_with_retry!("https://a.test/x").unwrap_or("failed"))

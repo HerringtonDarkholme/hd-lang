@@ -257,7 +257,6 @@ std/rt.alloc/grown#0
 std/rt.alloc/block_bytes#0
 std/host/user_directory#0
 std/rt.checked/retained#0
-std/core/impl[T < Hash] Hash for &T.hash#0 [string, std.rt.hash.FoldHasher]
 std/path_posix_internal/join#0
 std/collections.list/impl[T] List[T].with_capacity#0 [u64]
 std/rt.cycle/takes_part#0
@@ -340,7 +339,6 @@ std/rt.checked/evict#0
 std/rt.cycle/collect#0
 std/rt.cycle/due#0
 std/collections.map/impl[K < Eq & Hash, V] Map[K, V].allocate_seeded#0 [string, string]
-std/collections.map/impl[K < Eq & Hash, V] Map[K, V] #3.get#0 [string, string]
 std/rt.bytes/write_unsigned_sized#0
 std/host/impl Sys for ScriptedSys.os#0
 std/host/impl Env for ScriptedEnv.get#0

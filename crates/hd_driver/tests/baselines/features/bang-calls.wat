@@ -10,7 +10,7 @@
   (import "fixture" "rt:frame'1" (func $rt:frame'1 (result i32)))
   (import "fixture" "impl[T] List[T].with_capacity[Suspend[string]]" (func $"impl[T] List[T].with_capacity[Suspend[string]]" (param i32) (result i32 i32 i32)))
   (import "fixture" "rt:new/class-3" (func $rt:new/class-3 (param i32 i32) (result i32)))
-  (import "fixture" "impl[T] FromListLiteral[T] for List[T].literal_push[Suspend[string]]" (func $"impl[T] FromListLiteral[T] for List[T].literal_push[Suspend[string]]" (param i32 i32)))
+  (import "fixture" "impl[T] List[T].push[Suspend[string]]" (func $"impl[T] List[T].push[Suspend[string]]" (param i32 i32)))
   (import "fixture" "rt:release_ref'2" (func $rt:release_ref'2 (param i32)))
   (import "fixture" "race[string]" (func $"race[string]" (param i32 i32 i32 i32) (result i32 i32 i32)))
   (import "fixture" "rt:frame'2" (func $rt:frame'2 (result i32)))
@@ -470,7 +470,7 @@
     i32.store $heap offset=28
     local.get $t0
   )
-  (func $either'1 (param $frame i32) (param $a.0 i32) (param $a.1 i32) (param $b.0 i32) (param $b.1 i32) (result i32 i32) (local $t3 i32) (local $t6 i32) (local $t4 i32) (local $t5 i32) (local $t0 i32) (local $t2 i32) (local $t1 i32)
+  (func $either'1 (param $frame i32) (param $a.0 i32) (param $a.1 i32) (param $b.0 i32) (param $b.1 i32) (result i32 i32) (local $t3 i32) (local $t5 i32) (local $t4 i32) (local $t0 i32) (local $t2 i32) (local $t1 i32)
     ;; 20 |     race!(label(a), label(b)).len()
     global.get $stack
     global.get $stack_limit
@@ -548,7 +548,6 @@
             i32.const 0
             i32.store $heap offset=4
             call $label'2
-            local.set $b.1
             local.get $t1
             i32.load $heap offset=8
             local.get $t1
@@ -569,56 +568,57 @@
             i32.const 32
             i32.const -2147483647
             call $rt:new/class-3
-            local.tee $t5
+            local.tee $b.1
             local.get $t4
             i32.store $heap
-            local.get $t5
+            local.get $b.1
             local.get $a.1
             i32.store $heap offset=4
-            local.get $t5
+            local.get $b.1
             local.get $a.0
             i32.store $heap offset=8
-            local.get $t5
-            i32.const 1
-            i32.store $heap offset=12
-            local.get $t5
-            i32.const 1
-            i32.store $heap offset=16
-            local.get $t5
-            i32.const 1
-            i32.store $heap offset=20
-            local.get $t5
-            i32.const 1
-            i32.store $heap offset=24
-            local.get $t5
-            i32.const 1
-            i32.store $heap offset=28
-            local.get $t5
             local.get $b.1
-            call $"impl[T] FromListLiteral[T] for List[T].literal_push[Suspend[string]]"
-            local.get $t5
+            i32.const 1
+            i32.store $heap offset=12
+            local.get $b.1
+            i32.const 1
+            i32.store $heap offset=16
+            local.get $b.1
+            i32.const 1
+            i32.store $heap offset=20
+            local.get $b.1
+            i32.const 1
+            i32.store $heap offset=24
+            local.get $b.1
+            i32.const 1
+            i32.store $heap offset=28
+            local.set $a.1
+            local.get $b.1
+            local.get $a.1
+            call $"impl[T] List[T].push[Suspend[string]]"
+            local.get $b.1
             local.get $b.0
-            call $"impl[T] FromListLiteral[T] for List[T].literal_push[Suspend[string]]"
-            local.get $t5
+            call $"impl[T] List[T].push[Suspend[string]]"
+            local.get $b.1
             i32.const 0
             i32.store $heap offset=12
-            local.get $t5
+            local.get $b.1
             i32.const 0
             i32.store $heap offset=16
-            local.get $t5
+            local.get $b.1
             i32.const 0
             i32.store $heap offset=20
-            local.get $t5
+            local.get $b.1
             i32.const 0
             i32.store $heap offset=24
-            local.get $t5
+            local.get $b.1
             i32.const 0
             i32.store $heap offset=28
-            local.get $t5
+            local.get $b.1
             i32.load $heap
-            local.get $t5
+            local.get $b.1
             i32.load $heap offset=4
-            local.get $t5
+            local.get $b.1
             i32.load $heap offset=8
             local.set $b.0
             local.get $t1
@@ -632,28 +632,28 @@
             local.get $t1
             local.get $b.0
             i32.store $heap offset=16
-            local.get $t5
+            local.get $b.1
             local.get $t1
             i32.load $heap offset=28
             i32.store $heap
-            local.get $t5
+            local.get $b.1
             local.get $t1
             i32.load $heap offset=32
             i32.store $heap offset=4
-            local.get $t5
+            local.get $b.1
             local.get $t1
             i32.load $heap offset=36
             i32.store $heap offset=8
-            local.get $t5
+            local.get $b.1
             if
-              local.get $t5
+              local.get $b.1
               i32.const 8
               i32.sub
               i32.load $heap
               global.get $tracing
               i32.or
               if
-                local.get $t5
+                local.get $b.1
                 call $rt:release_ref'2
               end
             end
@@ -769,7 +769,7 @@
             i32.const 0
             local.set $a.1
             i32.const 1
-            local.set $t6
+            local.set $t5
             br 1
           end
           local.get $t4
@@ -791,7 +791,7 @@
           i32.or
           i32.store $heap offset=12
         end
-        local.get $t6
+        local.get $t5
         if (result i32)
           local.get $frame
           local.get $frame

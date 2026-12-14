@@ -2,9 +2,9 @@
 (module
   (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "impl[T] List[T].with_capacity[u64]" (func $"impl[T] List[T].with_capacity[u64]" (param i32) (result i32 i32 i32)))
-  (import "fixture" "impl[T] FromListLiteral[T] for List[T].literal_push[u64]" (func $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]" (param i32 i64)))
+  (import "fixture" "impl[T] List[T].push[Outer]" (func $"impl[T] List[T].push[Outer]" (param i32 i64)))
   (import "fixture" "impl[T] List[T].with_capacity[bool]" (func $"impl[T] List[T].with_capacity[bool]" (param i32) (result i32 i32 i32)))
-  (import "fixture" "impl[T] FromListLiteral[T] for List[T].literal_push[bool]" (func $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]" (param i32 i32)))
+  (import "fixture" "impl[T] List[T].push[bool]" (func $"impl[T] List[T].push[bool]" (param i32 i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
@@ -61,1294 +61,1294 @@
     i32.const 8
     i32.add
     i64.const 0
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     local.get $t0
     i32.const 8
     i32.add
     i64.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     local.get $t0
     i32.const 8
     i32.add
     i64.const 2
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     local.get $t0
     i32.const 8
     i32.add
     i64.const 3
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     local.get $t0
     i32.const 8
     i32.add
     i64.const 4
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     local.get $t0
     i32.const 8
     i32.add
     i64.const 5
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     local.get $t0
     i32.const 8
     i32.add
     i64.const 6
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     local.get $t0
     i32.const 8
     i32.add
     i64.const 7
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     local.get $t0
     i32.const 8
     i32.add
     i64.const 8
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     local.get $t0
     i32.const 8
     i32.add
     i64.const 9
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     local.get $t0
     i32.const 8
     i32.add
     i64.const 10
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     local.get $t0
     i32.const 8
     i32.add
     i64.const 11
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     local.get $t0
     i32.const 8
     i32.add
     i64.const 12
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     local.get $t0
     i32.const 8
     i32.add
     i64.const 13
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     local.get $t0
     i32.const 8
     i32.add
     i64.const 14
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     local.get $t0
     i32.const 8
     i32.add
     i64.const 15
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     local.get $t0
     i32.const 8
     i32.add
     i64.const 16
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     local.get $t0
     i32.const 8
     i32.add
     i64.const 17
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     local.get $t0
     i32.const 8
     i32.add
     i64.const 18
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     local.get $t0
     i32.const 8
     i32.add
     i64.const 19
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     local.get $t0
     i32.const 8
     i32.add
     i64.const 20
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     local.get $t0
     i32.const 8
     i32.add
     i64.const 21
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     local.get $t0
     i32.const 8
     i32.add
     i64.const 22
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     local.get $t0
     i32.const 8
     i32.add
     i64.const 23
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     local.get $t0
     i32.const 8
     i32.add
     i64.const 24
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     ;; 12 |         25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47,
     local.get $t0
     i32.const 8
     i32.add
     i64.const 25
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     local.get $t0
     i32.const 8
     i32.add
     i64.const 26
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     local.get $t0
     i32.const 8
     i32.add
     i64.const 27
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     local.get $t0
     i32.const 8
     i32.add
     i64.const 28
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     local.get $t0
     i32.const 8
     i32.add
     i64.const 29
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     local.get $t0
     i32.const 8
     i32.add
     i64.const 30
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     local.get $t0
     i32.const 8
     i32.add
     i64.const 31
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     local.get $t0
     i32.const 8
     i32.add
     i64.const 32
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     local.get $t0
     i32.const 8
     i32.add
     i64.const 33
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     local.get $t0
     i32.const 8
     i32.add
     i64.const 34
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     local.get $t0
     i32.const 8
     i32.add
     i64.const 35
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     local.get $t0
     i32.const 8
     i32.add
     i64.const 36
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     local.get $t0
     i32.const 8
     i32.add
     i64.const 37
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     local.get $t0
     i32.const 8
     i32.add
     i64.const 38
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     local.get $t0
     i32.const 8
     i32.add
     i64.const 39
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     local.get $t0
     i32.const 8
     i32.add
     i64.const 40
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     local.get $t0
     i32.const 8
     i32.add
     i64.const 41
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     local.get $t0
     i32.const 8
     i32.add
     i64.const 42
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     local.get $t0
     i32.const 8
     i32.add
     i64.const 43
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     local.get $t0
     i32.const 8
     i32.add
     i64.const 44
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     local.get $t0
     i32.const 8
     i32.add
     i64.const 45
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     local.get $t0
     i32.const 8
     i32.add
     i64.const 46
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     local.get $t0
     i32.const 8
     i32.add
     i64.const 47
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     ;; 13 |         48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70,
     local.get $t0
     i32.const 8
     i32.add
     i64.const 48
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     local.get $t0
     i32.const 8
     i32.add
     i64.const 49
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     local.get $t0
     i32.const 8
     i32.add
     i64.const 50
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     local.get $t0
     i32.const 8
     i32.add
     i64.const 51
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     local.get $t0
     i32.const 8
     i32.add
     i64.const 52
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     local.get $t0
     i32.const 8
     i32.add
     i64.const 53
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     local.get $t0
     i32.const 8
     i32.add
     i64.const 54
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     local.get $t0
     i32.const 8
     i32.add
     i64.const 55
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     local.get $t0
     i32.const 8
     i32.add
     i64.const 56
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     local.get $t0
     i32.const 8
     i32.add
     i64.const 57
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     local.get $t0
     i32.const 8
     i32.add
     i64.const 58
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     local.get $t0
     i32.const 8
     i32.add
     i64.const 59
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     local.get $t0
     i32.const 8
     i32.add
     i64.const 60
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     local.get $t0
     i32.const 8
     i32.add
     i64.const 61
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     local.get $t0
     i32.const 8
     i32.add
     i64.const 62
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     local.get $t0
     i32.const 8
     i32.add
     i64.const 63
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     local.get $t0
     i32.const 8
     i32.add
     i64.const 64
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     local.get $t0
     i32.const 8
     i32.add
     i64.const 65
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     local.get $t0
     i32.const 8
     i32.add
     i64.const 66
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     local.get $t0
     i32.const 8
     i32.add
     i64.const 67
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     local.get $t0
     i32.const 8
     i32.add
     i64.const 68
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     local.get $t0
     i32.const 8
     i32.add
     i64.const 69
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     local.get $t0
     i32.const 8
     i32.add
     i64.const 70
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     ;; 14 |         71, 72, 73, 74, 75, 76, 77, 78, 79, 80, 81, 82, 83, 84, 85, 86, 87, 88, 89, 90, 91, 92, 93,
     local.get $t0
     i32.const 8
     i32.add
     i64.const 71
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     local.get $t0
     i32.const 8
     i32.add
     i64.const 72
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     local.get $t0
     i32.const 8
     i32.add
     i64.const 73
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     local.get $t0
     i32.const 8
     i32.add
     i64.const 74
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     local.get $t0
     i32.const 8
     i32.add
     i64.const 75
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     local.get $t0
     i32.const 8
     i32.add
     i64.const 76
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     local.get $t0
     i32.const 8
     i32.add
     i64.const 77
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     local.get $t0
     i32.const 8
     i32.add
     i64.const 78
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     local.get $t0
     i32.const 8
     i32.add
     i64.const 79
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     local.get $t0
     i32.const 8
     i32.add
     i64.const 80
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     local.get $t0
     i32.const 8
     i32.add
     i64.const 81
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     local.get $t0
     i32.const 8
     i32.add
     i64.const 82
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     local.get $t0
     i32.const 8
     i32.add
     i64.const 83
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     local.get $t0
     i32.const 8
     i32.add
     i64.const 84
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     local.get $t0
     i32.const 8
     i32.add
     i64.const 85
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     local.get $t0
     i32.const 8
     i32.add
     i64.const 86
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     local.get $t0
     i32.const 8
     i32.add
     i64.const 87
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     local.get $t0
     i32.const 8
     i32.add
     i64.const 88
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     local.get $t0
     i32.const 8
     i32.add
     i64.const 89
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     local.get $t0
     i32.const 8
     i32.add
     i64.const 90
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     local.get $t0
     i32.const 8
     i32.add
     i64.const 91
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     local.get $t0
     i32.const 8
     i32.add
     i64.const 92
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     local.get $t0
     i32.const 8
     i32.add
     i64.const 93
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     ;; 15 |         94, 95, 96, 97, 98, 99, 100, 101, 102, 103, 104, 105, 106, 107, 108, 109, 110, 111, 112,
     local.get $t0
     i32.const 8
     i32.add
     i64.const 94
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     local.get $t0
     i32.const 8
     i32.add
     i64.const 95
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     local.get $t0
     i32.const 8
     i32.add
     i64.const 96
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     local.get $t0
     i32.const 8
     i32.add
     i64.const 97
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     local.get $t0
     i32.const 8
     i32.add
     i64.const 98
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     local.get $t0
     i32.const 8
     i32.add
     i64.const 99
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     local.get $t0
     i32.const 8
     i32.add
     i64.const 100
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     local.get $t0
     i32.const 8
     i32.add
     i64.const 101
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     local.get $t0
     i32.const 8
     i32.add
     i64.const 102
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     local.get $t0
     i32.const 8
     i32.add
     i64.const 103
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     local.get $t0
     i32.const 8
     i32.add
     i64.const 104
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     local.get $t0
     i32.const 8
     i32.add
     i64.const 105
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     local.get $t0
     i32.const 8
     i32.add
     i64.const 106
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     local.get $t0
     i32.const 8
     i32.add
     i64.const 107
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     local.get $t0
     i32.const 8
     i32.add
     i64.const 108
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     local.get $t0
     i32.const 8
     i32.add
     i64.const 109
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     local.get $t0
     i32.const 8
     i32.add
     i64.const 110
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     local.get $t0
     i32.const 8
     i32.add
     i64.const 111
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     local.get $t0
     i32.const 8
     i32.add
     i64.const 112
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     ;; 16 |         113, 114, 115, 116, 117, 118, 119, 120, 121, 122, 123, 124, 125, 126, 127, 128, 129, 130,
     local.get $t0
     i32.const 8
     i32.add
     i64.const 113
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     local.get $t0
     i32.const 8
     i32.add
     i64.const 114
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     local.get $t0
     i32.const 8
     i32.add
     i64.const 115
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     local.get $t0
     i32.const 8
     i32.add
     i64.const 116
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     local.get $t0
     i32.const 8
     i32.add
     i64.const 117
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     local.get $t0
     i32.const 8
     i32.add
     i64.const 118
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     local.get $t0
     i32.const 8
     i32.add
     i64.const 119
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     local.get $t0
     i32.const 8
     i32.add
     i64.const 120
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     local.get $t0
     i32.const 8
     i32.add
     i64.const 121
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     local.get $t0
     i32.const 8
     i32.add
     i64.const 122
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     local.get $t0
     i32.const 8
     i32.add
     i64.const 123
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     local.get $t0
     i32.const 8
     i32.add
     i64.const 124
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     local.get $t0
     i32.const 8
     i32.add
     i64.const 125
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     local.get $t0
     i32.const 8
     i32.add
     i64.const 126
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     local.get $t0
     i32.const 8
     i32.add
     i64.const 127
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     local.get $t0
     i32.const 8
     i32.add
     i64.const 128
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     local.get $t0
     i32.const 8
     i32.add
     i64.const 129
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     local.get $t0
     i32.const 8
     i32.add
     i64.const 130
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     ;; 17 |         131, 132, 133, 134, 135, 136, 137, 138, 139, 140, 141, 142, 143, 144, 145, 146, 147, 148,
     local.get $t0
     i32.const 8
     i32.add
     i64.const 131
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     local.get $t0
     i32.const 8
     i32.add
     i64.const 132
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     local.get $t0
     i32.const 8
     i32.add
     i64.const 133
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     local.get $t0
     i32.const 8
     i32.add
     i64.const 134
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     local.get $t0
     i32.const 8
     i32.add
     i64.const 135
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     local.get $t0
     i32.const 8
     i32.add
     i64.const 136
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     local.get $t0
     i32.const 8
     i32.add
     i64.const 137
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     local.get $t0
     i32.const 8
     i32.add
     i64.const 138
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     local.get $t0
     i32.const 8
     i32.add
     i64.const 139
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     local.get $t0
     i32.const 8
     i32.add
     i64.const 140
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     local.get $t0
     i32.const 8
     i32.add
     i64.const 141
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     local.get $t0
     i32.const 8
     i32.add
     i64.const 142
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     local.get $t0
     i32.const 8
     i32.add
     i64.const 143
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     local.get $t0
     i32.const 8
     i32.add
     i64.const 144
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     local.get $t0
     i32.const 8
     i32.add
     i64.const 145
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     local.get $t0
     i32.const 8
     i32.add
     i64.const 146
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     local.get $t0
     i32.const 8
     i32.add
     i64.const 147
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     local.get $t0
     i32.const 8
     i32.add
     i64.const 148
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     ;; 18 |         149, 150, 151, 152, 153, 154, 155, 156, 157, 158, 159, 160, 161, 162, 163, 164, 165, 166,
     local.get $t0
     i32.const 8
     i32.add
     i64.const 149
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     local.get $t0
     i32.const 8
     i32.add
     i64.const 150
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     local.get $t0
     i32.const 8
     i32.add
     i64.const 151
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     local.get $t0
     i32.const 8
     i32.add
     i64.const 152
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     local.get $t0
     i32.const 8
     i32.add
     i64.const 153
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     local.get $t0
     i32.const 8
     i32.add
     i64.const 154
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     local.get $t0
     i32.const 8
     i32.add
     i64.const 155
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     local.get $t0
     i32.const 8
     i32.add
     i64.const 156
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     local.get $t0
     i32.const 8
     i32.add
     i64.const 157
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     local.get $t0
     i32.const 8
     i32.add
     i64.const 158
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     local.get $t0
     i32.const 8
     i32.add
     i64.const 159
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     local.get $t0
     i32.const 8
     i32.add
     i64.const 160
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     local.get $t0
     i32.const 8
     i32.add
     i64.const 161
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     local.get $t0
     i32.const 8
     i32.add
     i64.const 162
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     local.get $t0
     i32.const 8
     i32.add
     i64.const 163
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     local.get $t0
     i32.const 8
     i32.add
     i64.const 164
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     local.get $t0
     i32.const 8
     i32.add
     i64.const 165
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     local.get $t0
     i32.const 8
     i32.add
     i64.const 166
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     ;; 19 |         167, 168, 169, 170, 171, 172, 173, 174, 175, 176, 177, 178, 179, 180, 181, 182, 183, 184,
     local.get $t0
     i32.const 8
     i32.add
     i64.const 167
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     local.get $t0
     i32.const 8
     i32.add
     i64.const 168
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     local.get $t0
     i32.const 8
     i32.add
     i64.const 169
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     local.get $t0
     i32.const 8
     i32.add
     i64.const 170
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     local.get $t0
     i32.const 8
     i32.add
     i64.const 171
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     local.get $t0
     i32.const 8
     i32.add
     i64.const 172
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     local.get $t0
     i32.const 8
     i32.add
     i64.const 173
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     local.get $t0
     i32.const 8
     i32.add
     i64.const 174
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     local.get $t0
     i32.const 8
     i32.add
     i64.const 175
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     local.get $t0
     i32.const 8
     i32.add
     i64.const 176
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     local.get $t0
     i32.const 8
     i32.add
     i64.const 177
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     local.get $t0
     i32.const 8
     i32.add
     i64.const 178
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     local.get $t0
     i32.const 8
     i32.add
     i64.const 179
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     local.get $t0
     i32.const 8
     i32.add
     i64.const 180
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     local.get $t0
     i32.const 8
     i32.add
     i64.const 181
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     local.get $t0
     i32.const 8
     i32.add
     i64.const 182
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     local.get $t0
     i32.const 8
     i32.add
     i64.const 183
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     local.get $t0
     i32.const 8
     i32.add
     i64.const 184
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     ;; 20 |         185, 186, 187, 188, 189, 190, 191, 192, 193, 194, 195, 196, 197, 198, 199, 200, 201, 202,
     local.get $t0
     i32.const 8
     i32.add
     i64.const 185
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     local.get $t0
     i32.const 8
     i32.add
     i64.const 186
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     local.get $t0
     i32.const 8
     i32.add
     i64.const 187
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     local.get $t0
     i32.const 8
     i32.add
     i64.const 188
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     local.get $t0
     i32.const 8
     i32.add
     i64.const 189
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     local.get $t0
     i32.const 8
     i32.add
     i64.const 190
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     local.get $t0
     i32.const 8
     i32.add
     i64.const 191
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     local.get $t0
     i32.const 8
     i32.add
     i64.const 192
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     local.get $t0
     i32.const 8
     i32.add
     i64.const 193
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     local.get $t0
     i32.const 8
     i32.add
     i64.const 194
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     local.get $t0
     i32.const 8
     i32.add
     i64.const 195
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     local.get $t0
     i32.const 8
     i32.add
     i64.const 196
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     local.get $t0
     i32.const 8
     i32.add
     i64.const 197
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     local.get $t0
     i32.const 8
     i32.add
     i64.const 198
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     local.get $t0
     i32.const 8
     i32.add
     i64.const 199
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     local.get $t0
     i32.const 8
     i32.add
     i64.const 200
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     local.get $t0
     i32.const 8
     i32.add
     i64.const 201
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     local.get $t0
     i32.const 8
     i32.add
     i64.const 202
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     ;; 21 |         203, 204, 205, 206, 207, 208, 209, 210, 211, 212, 213, 214, 215, 216, 217, 218, 219, 220,
     local.get $t0
     i32.const 8
     i32.add
     i64.const 203
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     local.get $t0
     i32.const 8
     i32.add
     i64.const 204
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     local.get $t0
     i32.const 8
     i32.add
     i64.const 205
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     local.get $t0
     i32.const 8
     i32.add
     i64.const 206
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     local.get $t0
     i32.const 8
     i32.add
     i64.const 207
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     local.get $t0
     i32.const 8
     i32.add
     i64.const 208
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     local.get $t0
     i32.const 8
     i32.add
     i64.const 209
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     local.get $t0
     i32.const 8
     i32.add
     i64.const 210
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     local.get $t0
     i32.const 8
     i32.add
     i64.const 211
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     local.get $t0
     i32.const 8
     i32.add
     i64.const 212
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     local.get $t0
     i32.const 8
     i32.add
     i64.const 213
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     local.get $t0
     i32.const 8
     i32.add
     i64.const 214
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     local.get $t0
     i32.const 8
     i32.add
     i64.const 215
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     local.get $t0
     i32.const 8
     i32.add
     i64.const 216
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     local.get $t0
     i32.const 8
     i32.add
     i64.const 217
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     local.get $t0
     i32.const 8
     i32.add
     i64.const 218
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     local.get $t0
     i32.const 8
     i32.add
     i64.const 219
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     local.get $t0
     i32.const 8
     i32.add
     i64.const 220
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     ;; 22 |         221, 222, 223, 224, 225, 226, 227, 228, 229, 230, 231, 232, 233, 234, 235, 236, 237, 238,
     local.get $t0
     i32.const 8
     i32.add
     i64.const 221
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     local.get $t0
     i32.const 8
     i32.add
     i64.const 222
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     local.get $t0
     i32.const 8
     i32.add
     i64.const 223
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     local.get $t0
     i32.const 8
     i32.add
     i64.const 224
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     local.get $t0
     i32.const 8
     i32.add
     i64.const 225
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     local.get $t0
     i32.const 8
     i32.add
     i64.const 226
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     local.get $t0
     i32.const 8
     i32.add
     i64.const 227
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     local.get $t0
     i32.const 8
     i32.add
     i64.const 228
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     local.get $t0
     i32.const 8
     i32.add
     i64.const 229
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     local.get $t0
     i32.const 8
     i32.add
     i64.const 230
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     local.get $t0
     i32.const 8
     i32.add
     i64.const 231
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     local.get $t0
     i32.const 8
     i32.add
     i64.const 232
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     local.get $t0
     i32.const 8
     i32.add
     i64.const 233
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     local.get $t0
     i32.const 8
     i32.add
     i64.const 234
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     local.get $t0
     i32.const 8
     i32.add
     i64.const 235
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     local.get $t0
     i32.const 8
     i32.add
     i64.const 236
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     local.get $t0
     i32.const 8
     i32.add
     i64.const 237
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     local.get $t0
     i32.const 8
     i32.add
     i64.const 238
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     ;; 23 |         239, 240, 241, 242, 243, 244, 245, 246, 247, 248, 249, 250, 251, 252, 253, 254, 255,
     local.get $t0
     i32.const 8
     i32.add
     i64.const 239
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     local.get $t0
     i32.const 8
     i32.add
     i64.const 240
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     local.get $t0
     i32.const 8
     i32.add
     i64.const 241
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     local.get $t0
     i32.const 8
     i32.add
     i64.const 242
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     local.get $t0
     i32.const 8
     i32.add
     i64.const 243
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     local.get $t0
     i32.const 8
     i32.add
     i64.const 244
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     local.get $t0
     i32.const 8
     i32.add
     i64.const 245
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     local.get $t0
     i32.const 8
     i32.add
     i64.const 246
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     local.get $t0
     i32.const 8
     i32.add
     i64.const 247
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     local.get $t0
     i32.const 8
     i32.add
     i64.const 248
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     local.get $t0
     i32.const 8
     i32.add
     i64.const 249
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     local.get $t0
     i32.const 8
     i32.add
     i64.const 250
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     local.get $t0
     i32.const 8
     i32.add
     i64.const 251
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     local.get $t0
     i32.const 8
     i32.add
     i64.const 252
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     local.get $t0
     i32.const 8
     i32.add
     i64.const 253
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     local.get $t0
     i32.const 8
     i32.add
     i64.const 254
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     local.get $t0
     i32.const 8
     i32.add
     i64.const 255
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     ;; 10 |     [
     local.get $t0
     i32.load $heap offset=8
@@ -1423,10378 +1423,10378 @@
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     ;; 29 |         true, true, true, true, true, true, true, true, true, true, true, true, true, true, true,
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     ;; 30 |         true, true, true, true, true, true, true, true, true, true, true, true, true, true, true,
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     ;; 31 |         true, true, true, true, true, true, true, true, true, true, true, true, true, true, true,
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     ;; 32 |         true, true, true, true, true, true, true, true, true, true, true, true, true, true, true,
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     ;; 33 |         true, true, true, true, true, true, true, true, true, true, true, true, true, true, true,
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     ;; 34 |         true, true, true, true, true, true, true, true, true, true, true, true, true, true, true,
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     ;; 35 |         true, true, true, true, true, true, true, true, true, true, true, true, true, true, true,
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     ;; 36 |         true, true, true, true, true, true, true, true, true, true, true, true, true, true, true,
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     ;; 37 |         true, true, true, true, true, true, true, true, true, true, true, true, true, true, true,
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     ;; 38 |         true, true, true, true, true, true, true, true, true, true, true, true, true, true, true,
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     ;; 39 |         true, true, true, true, true, true, true, true, true, true, true, true, true, true, true,
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     ;; 40 |         true, true, true, true, true, true, true, true, true, true, true, true, true, true, true,
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     ;; 41 |         true, true, true, true, true, true, true, true, true, true, true, true, true, true, true,
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     ;; 42 |         true, true, true, true, true, true, true, true, true, true, true, true, true, true, true,
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     ;; 43 |         true, true, true, true, true, true, true, true, true, true, true, true, true, true, true,
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     ;; 44 |         true, true, true, true, true, true, true, true, true, true, true, true, true, true, true,
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     ;; 45 |         true, true, true, true, true, true, true, true, true, true, true, true, true, true, true,
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     ;; 46 |         true, true, true, true, true, true, true, true, true, true, true, true, true, true, true,
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     ;; 47 |         true, true, true, true, true, true, true, true, true, true, true, true, true, true, true,
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     ;; 48 |         true, true, true, true, true, true, true, true, true, true, true, true, true, true, true,
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     ;; 49 |         true, true, true, true, true, true, true, true, true, true, true, true, true, true, true,
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     ;; 50 |         true, true, true, true, true, true, true, true, true, true, true, true, true, true, true,
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     ;; 51 |         true, true, true, true, true, true, true, true, true, true, true, true, true, true, true,
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     ;; 52 |         true, true, true, true, true, true, true, true, true, true, true, true, true, true, true,
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     ;; 53 |         true, true, true, true, true, true, true, true, true, true, true, true, true, true, true,
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     ;; 54 |         true, true, true, true, true, true, true, true, true, true, true, true, true, true, true,
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     ;; 55 |         true, true, true, true, true, true, true, true, true, true, true, true, true, true, true,
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     ;; 56 |         true, true, true, true, true, true, true, true, true, true, true, true, true, true, true,
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     ;; 57 |         true, true, true, true, true, true, true, true, true, true, true, true, true, true, true,
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     ;; 58 |         true, true, true, true, true, true, true, true, true, true, true, true, true, true, true,
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     ;; 59 |         true, true, true, true, true, true, true, true, true, true, true, true, true, true, true,
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     ;; 60 |         true, true, true, true, true, true, true, true, true, true, true, true, true, true, true,
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     ;; 61 |         true, true, true, true, true, true, true, true, true, true, true, true, true, true, true,
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     ;; 62 |         true, true, true, true, true, true, true, true, true, true, true, true, true, true, true,
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     ;; 63 |         true, true, true, true, true, true, true, true, true, true, true, true, true, true, true,
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     ;; 64 |         true, true, true, true, true, true, true, true, true, true, true, true, true, true, true,
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     ;; 65 |         true, true, true, true, true, true, true, true, true, true, true, true, true, true, true,
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     ;; 66 |         true, true, true, true, true, true, true, true, true, true, true, true, true, true, true,
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     ;; 67 |         true, true, true, true, true, true, true, true, true, true, true, true, true, true, true,
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     ;; 68 |         true, true, true, true, true, true, true, true, true, true, true, true, true, true, true,
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     ;; 69 |         true, true, true, true, true, true, true, true, true, true, true, true, true, true, true,
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     ;; 70 |         true, true, true, true, true, true, true, true, true, true, true, true, true, true, true,
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     ;; 71 |         true, true, true, true, true, true, true, true, true, true, true, true, true, true, true,
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     ;; 72 |         true, true, true, true, true, true, true, true, true, true, true, true, true, true, true,
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     ;; 73 |         true, true, true, true, true, true, true, true, true, true, true, true, true, true, true,
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     ;; 74 |         true, true, true, true, true, true, true, true, true, true, true, true, true, true, true,
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     ;; 75 |         true, true, true, true, true, true, true, true, true, true, true, true, true, true, true,
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     ;; 76 |         true, true, true, true, true, true, true, true, true, true, true, true, true, true, true,
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     ;; 77 |         true, true, true, true, true, true, true, true, true, true, true, true, true, true, true,
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     ;; 78 |         true, true, true, true, true, true, true, true, true, true, true, true, true, true, true,
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     ;; 79 |         true, true, true, true, true, true, true, true, true, true, true, true, true, true, true,
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     ;; 80 |         true, true, true, true, true, true, true, true, true, true, true, true, true, true, true,
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     ;; 81 |         true, true, true, true, true, true, true, true, true, true, true, true, true, true, true,
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     ;; 82 |         true, true, true, true, true, true, true, true, true, true, true, true, true, true, true,
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     ;; 83 |         true, true, true, true, true, true, true, true, true, true, true, true, true, true, true,
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     ;; 84 |         true, true, true, true, true, true, true, true, true, true, true, true, true, true, true,
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     ;; 85 |         true, true, true, true, true, true, true, true, true, true, true, true, true, true, true,
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     ;; 86 |         true, true, true, true, true, true, true, true, true, true, true, true, true, true, true,
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     ;; 87 |         true, true, true, true, true, true, true, true, true, true, true, true, true, true, true,
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     ;; 88 |         true, true, true, true, true, true, true, true, true, true, true, true, true, true, true,
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     ;; 89 |         true, true, true, true, true, true, true, true, true, true, true, true, true, true, true,
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     ;; 90 |         true, true, true, true, true, true, true, true, true, true, true, true, true, true, true,
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     ;; 91 |         true, true, true, true, true, true, true, true, true, true, true, true, true, true, true,
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     ;; 92 |         true, true, true, true, true, true, true, true, true, true, true, true, true, true, true,
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     ;; 93 |         true, true, true, true, true, true, true, true, true, true, true, true, true, true, true,
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     ;; 94 |         true, true, true, true, true, true, true, true, true, true, true, true, true, true, true,
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     ;; 95 |         true, true, true, true, true, true, true, true, true, true, true, true, true, true, true,
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     ;; 96 |         true, true, true, true, true, true, true, true, true, true, true, true, true, true, true,
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     ;; 97 |         true, true, true, true, true, true, true, true, true, true, true, true, true, true, true,
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     ;; 98 |         true, true, true, true, true, true, true, true, true, true, true, true, true, true, true,
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     ;; 99 |         true, true, true, true, true, true, true, true, true, true, true, true, true, true, true,
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     ;; 100 |         true, true, true, true, true, true, true, true, true, true, true, true, true, true, true,
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     ;; 101 |         true, true, true, true, true, true, true, true, true, true, true, true, true, true, true,
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     ;; 102 |         true, true, true, true, true, true, true, true, true, true, true, true, true, true, true,
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     ;; 103 |         true, true, true, true, true, true, true, true, true, true, true, true, true, true, true,
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     ;; 104 |         true, true, true, true, true, true, true, true, true, true, true, true, true, true, true,
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     ;; 105 |         true, true, true, true, true, true, true, true, true, true, true, true, true, true, true,
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     ;; 106 |         true, true, true, true, true, true, true, true, true, true, true, true, true, true, true,
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     ;; 107 |         true, true, true, true, true, true, true, true, true, true, true, true, true, true, true,
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     ;; 108 |         true, true, true, true, true, true, true, true, true, true, true, true, true, true, true,
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     ;; 109 |         true, true, true, true, true, true, true, true, true, true, true, true, true, true, true,
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     ;; 110 |         true, true, true, true, true, true, true, true, true, true, true, true, true, true, true,
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     ;; 111 |         true, true, true, true, true, true, true, true, true, true, true, true, true, true, true,
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     ;; 112 |         true, true, true, true, true, true, true, true, true, true, true, true, true, true, true,
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     ;; 113 |         true, true, true, true, true, true, true, true, true, true, true, true, true, true, true,
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     ;; 114 |         true, true, true, true, true, true, true, true, true, true, true, true, true, true, true,
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     ;; 115 |         true, true, true, true, true, true, true, true, true, true, true, true, true, true, true,
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     ;; 116 |         true, true, true, true, true, true, true, true, true, true, true, true, true, true, true,
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     ;; 117 |         true, true, true, true, true, true, true, true, true, true, true, true, true, true, true,
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     ;; 118 |         true, true, true, true, true, true, true, true, true, true, true, true, true, true, true,
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     ;; 119 |         true, true, true, true, true, true, true, true, true, true, true, true, true, true, true,
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     ;; 120 |         true, true, true, true, true, true, true, true, true, true, true, true, true, true, true,
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     ;; 121 |         true, true, true, true, true, true, true, true, true, true, true, true, true, true, true,
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     ;; 122 |         true, true, true, true, true, true, true, true, true, true, true, true, true, true, true,
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     ;; 123 |         true, true, true, true, true, true, true, true, true, true, true, true, true, true, true,
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     ;; 124 |         true, true, true, true, true, true, true, true, true, true, true, true, true, true, true,
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     ;; 125 |         true, true, true, true, true, true, true, true, true, true, true, true, true, true, true,
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     ;; 126 |         true, true, true, true, true, true, true, true, true, true, true, true, true, true, true,
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     ;; 127 |         true, true, true, true, true, true, true, true, true, true, true, true, true, true, true,
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     ;; 128 |         true, true, true, true, true, true, true, true, true, true, true, true, true, true, true,
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     ;; 129 |         true, true, true, true, true, true, true, true, true, true, true, true, true, true, true,
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     ;; 130 |         true, true, true, true, true, true, true, true, true, true, true, true, true, true, true,
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     ;; 131 |         true, true, true, true, true, true, true, true, true, true, true, true, true, true, true,
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     ;; 132 |         true, true, true, true, true, true, true, true, true, true, true, true, true, true, true,
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     ;; 133 |         true, true, true, true, true, true, true, true, true, true, true, true, true, true, true,
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     ;; 134 |         true, true, true, true, true, true, true, true, true, true, true, true, true, true, true,
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     ;; 135 |         true, true, true, true, true, true, true, true, true, true, true, true, true, true, true,
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     ;; 136 |         true, true, true, true, true, true, true, true, true, true, true, true, true, true, true,
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     ;; 137 |         true, true, true, true, true, true, true, true, true, true, true, true, true, true, true,
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     ;; 138 |         true, true, true, true, true, true, true, true, true, true, true, true, true, true, true,
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     ;; 139 |         true, true, true, true, true, true, true, true, true, true, true, true, true, true, true,
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     ;; 140 |         true, true, true, true, true, true, true, true, true, true, true, true, true, true, true,
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     ;; 141 |         true, true, true, true, true, true, true, true, true, true, true, true, true, true, true,
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     ;; 142 |         true, true, true, true, true, true, true, true, true, true, true, true, true, true, true,
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     ;; 143 |         true, true, true, true, true, true, true, true, true, true, true, true, true, true, true,
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     ;; 144 |         true, true, true, true, true, true, true, true, true, true, true, true, true, true, true,
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     ;; 145 |         true, true, true, true, true, true, true, true, true, true, true, true, true, true, true,
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     ;; 146 |         true, true, true, true, true, true, true, true, true, true, true, true, true, true, true,
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     ;; 147 |         true, true, true, true, true, true, true, true, true, true, true, true, true, true, true,
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     ;; 148 |         true, true, true, true, true, true, true, true, true, true, true, true, true, true, true,
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     ;; 149 |         true, true, true, true, true, true, true, true, true, true, true, true, true, true, true,
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     ;; 150 |         true, true, true, true, true, true, true, true, true, true, true, true, true, true, true,
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     ;; 151 |         true, true, true, true, true, true, true, true, true, true, true, true, true, true, true,
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     ;; 152 |         true, true, true, true, true, true, true, true, true, true, true, true, true, true, true,
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     ;; 153 |         true, true, true, true, true, true, true, true, true, true, true, true, true, true, true,
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     ;; 154 |         true, true, true, true, true, true, true, true, true, true, true, true, true, true, true,
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     ;; 155 |         true, true, true, true, true, true, true, true, true, true, true, true, true, true, true,
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     ;; 156 |         true, true, true, true, true, true, true, true, true, true, true, true, true, true, true,
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     ;; 157 |         true, true, true, true, true, true, true, true, true, true, true, true, true, true, true,
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     ;; 158 |         true, true, true, true, true, true, true, true, true, true, true, true, true, true, true,
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     ;; 159 |         true, true, true, true, true, true, true, true, true, true, true, true, true, true, true,
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     ;; 160 |         true, true, true, true, true, true, true, true, true, true, true, true, true, true, true,
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     ;; 161 |         true, true, true, true, true, true, true, true, true, true, true, true, true, true, true,
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     ;; 162 |         true, true, true, true, true, true, true, true, true, true, true, true, true, true, true,
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     ;; 163 |         true, true, true, true, true, true, true, true, true, true, true, true, true, true, true,
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     ;; 164 |         true, true, true, true, true, true, true, true,
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+    call $"impl[T] List[T].push[bool]"
     ;; 27 |     [
     local.get $t0
     i32.load $heap offset=8
@@ -11869,1537 +11869,1537 @@
     i32.const 8
     i32.add
     i64.const 0
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     ;; 170 |         Outer(Word(1)),
     local.get $t0
     i32.const 8
     i32.add
     i64.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     ;; 171 |         Outer(Word(2)),
     local.get $t0
     i32.const 8
     i32.add
     i64.const 2
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     ;; 172 |         Outer(Word(3)),
     local.get $t0
     i32.const 8
     i32.add
     i64.const 3
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     ;; 173 |         Outer(Word(4)),
     local.get $t0
     i32.const 8
     i32.add
     i64.const 4
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     ;; 174 |         Outer(Word(5)),
     local.get $t0
     i32.const 8
     i32.add
     i64.const 5
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     ;; 175 |         Outer(Word(6)),
     local.get $t0
     i32.const 8
     i32.add
     i64.const 6
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     ;; 176 |         Outer(Word(7)),
     local.get $t0
     i32.const 8
     i32.add
     i64.const 7
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     ;; 177 |         Outer(Word(0)),
     local.get $t0
     i32.const 8
     i32.add
     i64.const 0
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     ;; 178 |         Outer(Word(1)),
     local.get $t0
     i32.const 8
     i32.add
     i64.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     ;; 179 |         Outer(Word(2)),
     local.get $t0
     i32.const 8
     i32.add
     i64.const 2
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     ;; 180 |         Outer(Word(3)),
     local.get $t0
     i32.const 8
     i32.add
     i64.const 3
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     ;; 181 |         Outer(Word(4)),
     local.get $t0
     i32.const 8
     i32.add
     i64.const 4
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     ;; 182 |         Outer(Word(5)),
     local.get $t0
     i32.const 8
     i32.add
     i64.const 5
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     ;; 183 |         Outer(Word(6)),
     local.get $t0
     i32.const 8
     i32.add
     i64.const 6
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     ;; 184 |         Outer(Word(7)),
     local.get $t0
     i32.const 8
     i32.add
     i64.const 7
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     ;; 185 |         Outer(Word(0)),
     local.get $t0
     i32.const 8
     i32.add
     i64.const 0
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     ;; 186 |         Outer(Word(1)),
     local.get $t0
     i32.const 8
     i32.add
     i64.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     ;; 187 |         Outer(Word(2)),
     local.get $t0
     i32.const 8
     i32.add
     i64.const 2
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     ;; 188 |         Outer(Word(3)),
     local.get $t0
     i32.const 8
     i32.add
     i64.const 3
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     ;; 189 |         Outer(Word(4)),
     local.get $t0
     i32.const 8
     i32.add
     i64.const 4
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     ;; 190 |         Outer(Word(5)),
     local.get $t0
     i32.const 8
     i32.add
     i64.const 5
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     ;; 191 |         Outer(Word(6)),
     local.get $t0
     i32.const 8
     i32.add
     i64.const 6
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     ;; 192 |         Outer(Word(7)),
     local.get $t0
     i32.const 8
     i32.add
     i64.const 7
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     ;; 193 |         Outer(Word(0)),
     local.get $t0
     i32.const 8
     i32.add
     i64.const 0
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     ;; 194 |         Outer(Word(1)),
     local.get $t0
     i32.const 8
     i32.add
     i64.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     ;; 195 |         Outer(Word(2)),
     local.get $t0
     i32.const 8
     i32.add
     i64.const 2
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     ;; 196 |         Outer(Word(3)),
     local.get $t0
     i32.const 8
     i32.add
     i64.const 3
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     ;; 197 |         Outer(Word(4)),
     local.get $t0
     i32.const 8
     i32.add
     i64.const 4
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     ;; 198 |         Outer(Word(5)),
     local.get $t0
     i32.const 8
     i32.add
     i64.const 5
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     ;; 199 |         Outer(Word(6)),
     local.get $t0
     i32.const 8
     i32.add
     i64.const 6
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     ;; 200 |         Outer(Word(7)),
     local.get $t0
     i32.const 8
     i32.add
     i64.const 7
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     ;; 201 |         Outer(Word(0)),
     local.get $t0
     i32.const 8
     i32.add
     i64.const 0
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     ;; 202 |         Outer(Word(1)),
     local.get $t0
     i32.const 8
     i32.add
     i64.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     ;; 203 |         Outer(Word(2)),
     local.get $t0
     i32.const 8
     i32.add
     i64.const 2
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     ;; 204 |         Outer(Word(3)),
     local.get $t0
     i32.const 8
     i32.add
     i64.const 3
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     ;; 205 |         Outer(Word(4)),
     local.get $t0
     i32.const 8
     i32.add
     i64.const 4
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     ;; 206 |         Outer(Word(5)),
     local.get $t0
     i32.const 8
     i32.add
     i64.const 5
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     ;; 207 |         Outer(Word(6)),
     local.get $t0
     i32.const 8
     i32.add
     i64.const 6
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     ;; 208 |         Outer(Word(7)),
     local.get $t0
     i32.const 8
     i32.add
     i64.const 7
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     ;; 209 |         Outer(Word(0)),
     local.get $t0
     i32.const 8
     i32.add
     i64.const 0
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     ;; 210 |         Outer(Word(1)),
     local.get $t0
     i32.const 8
     i32.add
     i64.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     ;; 211 |         Outer(Word(2)),
     local.get $t0
     i32.const 8
     i32.add
     i64.const 2
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     ;; 212 |         Outer(Word(3)),
     local.get $t0
     i32.const 8
     i32.add
     i64.const 3
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     ;; 213 |         Outer(Word(4)),
     local.get $t0
     i32.const 8
     i32.add
     i64.const 4
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     ;; 214 |         Outer(Word(5)),
     local.get $t0
     i32.const 8
     i32.add
     i64.const 5
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     ;; 215 |         Outer(Word(6)),
     local.get $t0
     i32.const 8
     i32.add
     i64.const 6
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     ;; 216 |         Outer(Word(7)),
     local.get $t0
     i32.const 8
     i32.add
     i64.const 7
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     ;; 217 |         Outer(Word(0)),
     local.get $t0
     i32.const 8
     i32.add
     i64.const 0
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     ;; 218 |         Outer(Word(1)),
     local.get $t0
     i32.const 8
     i32.add
     i64.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     ;; 219 |         Outer(Word(2)),
     local.get $t0
     i32.const 8
     i32.add
     i64.const 2
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     ;; 220 |         Outer(Word(3)),
     local.get $t0
     i32.const 8
     i32.add
     i64.const 3
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     ;; 221 |         Outer(Word(4)),
     local.get $t0
     i32.const 8
     i32.add
     i64.const 4
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     ;; 222 |         Outer(Word(5)),
     local.get $t0
     i32.const 8
     i32.add
     i64.const 5
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     ;; 223 |         Outer(Word(6)),
     local.get $t0
     i32.const 8
     i32.add
     i64.const 6
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     ;; 224 |         Outer(Word(7)),
     local.get $t0
     i32.const 8
     i32.add
     i64.const 7
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     ;; 225 |         Outer(Word(0)),
     local.get $t0
     i32.const 8
     i32.add
     i64.const 0
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     ;; 226 |         Outer(Word(1)),
     local.get $t0
     i32.const 8
     i32.add
     i64.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     ;; 227 |         Outer(Word(2)),
     local.get $t0
     i32.const 8
     i32.add
     i64.const 2
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     ;; 228 |         Outer(Word(3)),
     local.get $t0
     i32.const 8
     i32.add
     i64.const 3
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     ;; 229 |         Outer(Word(4)),
     local.get $t0
     i32.const 8
     i32.add
     i64.const 4
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     ;; 230 |         Outer(Word(5)),
     local.get $t0
     i32.const 8
     i32.add
     i64.const 5
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     ;; 231 |         Outer(Word(6)),
     local.get $t0
     i32.const 8
     i32.add
     i64.const 6
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     ;; 232 |         Outer(Word(7)),
     local.get $t0
     i32.const 8
     i32.add
     i64.const 7
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     ;; 233 |         Outer(Word(0)),
     local.get $t0
     i32.const 8
     i32.add
     i64.const 0
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     ;; 234 |         Outer(Word(1)),
     local.get $t0
     i32.const 8
     i32.add
     i64.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     ;; 235 |         Outer(Word(2)),
     local.get $t0
     i32.const 8
     i32.add
     i64.const 2
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     ;; 236 |         Outer(Word(3)),
     local.get $t0
     i32.const 8
     i32.add
     i64.const 3
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     ;; 237 |         Outer(Word(4)),
     local.get $t0
     i32.const 8
     i32.add
     i64.const 4
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     ;; 238 |         Outer(Word(5)),
     local.get $t0
     i32.const 8
     i32.add
     i64.const 5
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     ;; 239 |         Outer(Word(6)),
     local.get $t0
     i32.const 8
     i32.add
     i64.const 6
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     ;; 240 |         Outer(Word(7)),
     local.get $t0
     i32.const 8
     i32.add
     i64.const 7
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     ;; 241 |         Outer(Word(0)),
     local.get $t0
     i32.const 8
     i32.add
     i64.const 0
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     ;; 242 |         Outer(Word(1)),
     local.get $t0
     i32.const 8
     i32.add
     i64.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     ;; 243 |         Outer(Word(2)),
     local.get $t0
     i32.const 8
     i32.add
     i64.const 2
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     ;; 244 |         Outer(Word(3)),
     local.get $t0
     i32.const 8
     i32.add
     i64.const 3
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     ;; 245 |         Outer(Word(4)),
     local.get $t0
     i32.const 8
     i32.add
     i64.const 4
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     ;; 246 |         Outer(Word(5)),
     local.get $t0
     i32.const 8
     i32.add
     i64.const 5
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     ;; 247 |         Outer(Word(6)),
     local.get $t0
     i32.const 8
     i32.add
     i64.const 6
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     ;; 248 |         Outer(Word(7)),
     local.get $t0
     i32.const 8
     i32.add
     i64.const 7
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     ;; 249 |         Outer(Word(0)),
     local.get $t0
     i32.const 8
     i32.add
     i64.const 0
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     ;; 250 |         Outer(Word(1)),
     local.get $t0
     i32.const 8
     i32.add
     i64.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     ;; 251 |         Outer(Word(2)),
     local.get $t0
     i32.const 8
     i32.add
     i64.const 2
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     ;; 252 |         Outer(Word(3)),
     local.get $t0
     i32.const 8
     i32.add
     i64.const 3
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     ;; 253 |         Outer(Word(4)),
     local.get $t0
     i32.const 8
     i32.add
     i64.const 4
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     ;; 254 |         Outer(Word(5)),
     local.get $t0
     i32.const 8
     i32.add
     i64.const 5
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     ;; 255 |         Outer(Word(6)),
     local.get $t0
     i32.const 8
     i32.add
     i64.const 6
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     ;; 256 |         Outer(Word(7)),
     local.get $t0
     i32.const 8
     i32.add
     i64.const 7
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     ;; 257 |         Outer(Word(0)),
     local.get $t0
     i32.const 8
     i32.add
     i64.const 0
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     ;; 258 |         Outer(Word(1)),
     local.get $t0
     i32.const 8
     i32.add
     i64.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     ;; 259 |         Outer(Word(2)),
     local.get $t0
     i32.const 8
     i32.add
     i64.const 2
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     ;; 260 |         Outer(Word(3)),
     local.get $t0
     i32.const 8
     i32.add
     i64.const 3
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     ;; 261 |         Outer(Word(4)),
     local.get $t0
     i32.const 8
     i32.add
     i64.const 4
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     ;; 262 |         Outer(Word(5)),
     local.get $t0
     i32.const 8
     i32.add
     i64.const 5
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     ;; 263 |         Outer(Word(6)),
     local.get $t0
     i32.const 8
     i32.add
     i64.const 6
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     ;; 264 |         Outer(Word(7)),
     local.get $t0
     i32.const 8
     i32.add
     i64.const 7
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     ;; 265 |         Outer(Word(0)),
     local.get $t0
     i32.const 8
     i32.add
     i64.const 0
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     ;; 266 |         Outer(Word(1)),
     local.get $t0
     i32.const 8
     i32.add
     i64.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     ;; 267 |         Outer(Word(2)),
     local.get $t0
     i32.const 8
     i32.add
     i64.const 2
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     ;; 268 |         Outer(Word(3)),
     local.get $t0
     i32.const 8
     i32.add
     i64.const 3
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     ;; 269 |         Outer(Word(4)),
     local.get $t0
     i32.const 8
     i32.add
     i64.const 4
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     ;; 270 |         Outer(Word(5)),
     local.get $t0
     i32.const 8
     i32.add
     i64.const 5
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     ;; 271 |         Outer(Word(6)),
     local.get $t0
     i32.const 8
     i32.add
     i64.const 6
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     ;; 272 |         Outer(Word(7)),
     local.get $t0
     i32.const 8
     i32.add
     i64.const 7
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     ;; 273 |         Outer(Word(0)),
     local.get $t0
     i32.const 8
     i32.add
     i64.const 0
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     ;; 274 |         Outer(Word(1)),
     local.get $t0
     i32.const 8
     i32.add
     i64.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     ;; 275 |         Outer(Word(2)),
     local.get $t0
     i32.const 8
     i32.add
     i64.const 2
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     ;; 276 |         Outer(Word(3)),
     local.get $t0
     i32.const 8
     i32.add
     i64.const 3
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     ;; 277 |         Outer(Word(4)),
     local.get $t0
     i32.const 8
     i32.add
     i64.const 4
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     ;; 278 |         Outer(Word(5)),
     local.get $t0
     i32.const 8
     i32.add
     i64.const 5
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     ;; 279 |         Outer(Word(6)),
     local.get $t0
     i32.const 8
     i32.add
     i64.const 6
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     ;; 280 |         Outer(Word(7)),
     local.get $t0
     i32.const 8
     i32.add
     i64.const 7
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     ;; 281 |         Outer(Word(0)),
     local.get $t0
     i32.const 8
     i32.add
     i64.const 0
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     ;; 282 |         Outer(Word(1)),
     local.get $t0
     i32.const 8
     i32.add
     i64.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     ;; 283 |         Outer(Word(2)),
     local.get $t0
     i32.const 8
     i32.add
     i64.const 2
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     ;; 284 |         Outer(Word(3)),
     local.get $t0
     i32.const 8
     i32.add
     i64.const 3
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     ;; 285 |         Outer(Word(4)),
     local.get $t0
     i32.const 8
     i32.add
     i64.const 4
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     ;; 286 |         Outer(Word(5)),
     local.get $t0
     i32.const 8
     i32.add
     i64.const 5
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     ;; 287 |         Outer(Word(6)),
     local.get $t0
     i32.const 8
     i32.add
     i64.const 6
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     ;; 288 |         Outer(Word(7)),
     local.get $t0
     i32.const 8
     i32.add
     i64.const 7
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     ;; 289 |         Outer(Word(0)),
     local.get $t0
     i32.const 8
     i32.add
     i64.const 0
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     ;; 290 |         Outer(Word(1)),
     local.get $t0
     i32.const 8
     i32.add
     i64.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     ;; 291 |         Outer(Word(2)),
     local.get $t0
     i32.const 8
     i32.add
     i64.const 2
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     ;; 292 |         Outer(Word(3)),
     local.get $t0
     i32.const 8
     i32.add
     i64.const 3
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     ;; 293 |         Outer(Word(4)),
     local.get $t0
     i32.const 8
     i32.add
     i64.const 4
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     ;; 294 |         Outer(Word(5)),
     local.get $t0
     i32.const 8
     i32.add
     i64.const 5
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     ;; 295 |         Outer(Word(6)),
     local.get $t0
     i32.const 8
     i32.add
     i64.const 6
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     ;; 296 |         Outer(Word(7)),
     local.get $t0
     i32.const 8
     i32.add
     i64.const 7
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     ;; 297 |         Outer(Word(0)),
     local.get $t0
     i32.const 8
     i32.add
     i64.const 0
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     ;; 298 |         Outer(Word(1)),
     local.get $t0
     i32.const 8
     i32.add
     i64.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     ;; 299 |         Outer(Word(2)),
     local.get $t0
     i32.const 8
     i32.add
     i64.const 2
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     ;; 300 |         Outer(Word(3)),
     local.get $t0
     i32.const 8
     i32.add
     i64.const 3
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     ;; 301 |         Outer(Word(4)),
     local.get $t0
     i32.const 8
     i32.add
     i64.const 4
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     ;; 302 |         Outer(Word(5)),
     local.get $t0
     i32.const 8
     i32.add
     i64.const 5
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     ;; 303 |         Outer(Word(6)),
     local.get $t0
     i32.const 8
     i32.add
     i64.const 6
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     ;; 304 |         Outer(Word(7)),
     local.get $t0
     i32.const 8
     i32.add
     i64.const 7
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     ;; 305 |         Outer(Word(0)),
     local.get $t0
     i32.const 8
     i32.add
     i64.const 0
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     ;; 306 |         Outer(Word(1)),
     local.get $t0
     i32.const 8
     i32.add
     i64.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     ;; 307 |         Outer(Word(2)),
     local.get $t0
     i32.const 8
     i32.add
     i64.const 2
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     ;; 308 |         Outer(Word(3)),
     local.get $t0
     i32.const 8
     i32.add
     i64.const 3
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     ;; 309 |         Outer(Word(4)),
     local.get $t0
     i32.const 8
     i32.add
     i64.const 4
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     ;; 310 |         Outer(Word(5)),
     local.get $t0
     i32.const 8
     i32.add
     i64.const 5
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     ;; 311 |         Outer(Word(6)),
     local.get $t0
     i32.const 8
     i32.add
     i64.const 6
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     ;; 312 |         Outer(Word(7)),
     local.get $t0
     i32.const 8
     i32.add
     i64.const 7
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     ;; 313 |         Outer(Word(0)),
     local.get $t0
     i32.const 8
     i32.add
     i64.const 0
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     ;; 314 |         Outer(Word(1)),
     local.get $t0
     i32.const 8
     i32.add
     i64.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     ;; 315 |         Outer(Word(2)),
     local.get $t0
     i32.const 8
     i32.add
     i64.const 2
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     ;; 316 |         Outer(Word(3)),
     local.get $t0
     i32.const 8
     i32.add
     i64.const 3
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     ;; 317 |         Outer(Word(4)),
     local.get $t0
     i32.const 8
     i32.add
     i64.const 4
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     ;; 318 |         Outer(Word(5)),
     local.get $t0
     i32.const 8
     i32.add
     i64.const 5
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     ;; 319 |         Outer(Word(6)),
     local.get $t0
     i32.const 8
     i32.add
     i64.const 6
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     ;; 320 |         Outer(Word(7)),
     local.get $t0
     i32.const 8
     i32.add
     i64.const 7
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     ;; 321 |         Outer(Word(0)),
     local.get $t0
     i32.const 8
     i32.add
     i64.const 0
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     ;; 322 |         Outer(Word(1)),
     local.get $t0
     i32.const 8
     i32.add
     i64.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     ;; 323 |         Outer(Word(2)),
     local.get $t0
     i32.const 8
     i32.add
     i64.const 2
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     ;; 324 |         Outer(Word(3)),
     local.get $t0
     i32.const 8
     i32.add
     i64.const 3
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     ;; 325 |         Outer(Word(4)),
     local.get $t0
     i32.const 8
     i32.add
     i64.const 4
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     ;; 326 |         Outer(Word(5)),
     local.get $t0
     i32.const 8
     i32.add
     i64.const 5
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     ;; 327 |         Outer(Word(6)),
     local.get $t0
     i32.const 8
     i32.add
     i64.const 6
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     ;; 328 |         Outer(Word(7)),
     local.get $t0
     i32.const 8
     i32.add
     i64.const 7
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     ;; 329 |         Outer(Word(0)),
     local.get $t0
     i32.const 8
     i32.add
     i64.const 0
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     ;; 330 |         Outer(Word(1)),
     local.get $t0
     i32.const 8
     i32.add
     i64.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     ;; 331 |         Outer(Word(2)),
     local.get $t0
     i32.const 8
     i32.add
     i64.const 2
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     ;; 332 |         Outer(Word(3)),
     local.get $t0
     i32.const 8
     i32.add
     i64.const 3
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     ;; 333 |         Outer(Word(4)),
     local.get $t0
     i32.const 8
     i32.add
     i64.const 4
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     ;; 334 |         Outer(Word(5)),
     local.get $t0
     i32.const 8
     i32.add
     i64.const 5
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     ;; 335 |         Outer(Word(6)),
     local.get $t0
     i32.const 8
     i32.add
     i64.const 6
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     ;; 336 |         Outer(Word(7)),
     local.get $t0
     i32.const 8
     i32.add
     i64.const 7
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     ;; 337 |         Outer(Word(0)),
     local.get $t0
     i32.const 8
     i32.add
     i64.const 0
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     ;; 338 |         Outer(Word(1)),
     local.get $t0
     i32.const 8
     i32.add
     i64.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     ;; 339 |         Outer(Word(2)),
     local.get $t0
     i32.const 8
     i32.add
     i64.const 2
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     ;; 340 |         Outer(Word(3)),
     local.get $t0
     i32.const 8
     i32.add
     i64.const 3
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     ;; 341 |         Outer(Word(4)),
     local.get $t0
     i32.const 8
     i32.add
     i64.const 4
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     ;; 342 |         Outer(Word(5)),
     local.get $t0
     i32.const 8
     i32.add
     i64.const 5
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     ;; 343 |         Outer(Word(6)),
     local.get $t0
     i32.const 8
     i32.add
     i64.const 6
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     ;; 344 |         Outer(Word(7)),
     local.get $t0
     i32.const 8
     i32.add
     i64.const 7
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     ;; 345 |         Outer(Word(0)),
     local.get $t0
     i32.const 8
     i32.add
     i64.const 0
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     ;; 346 |         Outer(Word(1)),
     local.get $t0
     i32.const 8
     i32.add
     i64.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     ;; 347 |         Outer(Word(2)),
     local.get $t0
     i32.const 8
     i32.add
     i64.const 2
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     ;; 348 |         Outer(Word(3)),
     local.get $t0
     i32.const 8
     i32.add
     i64.const 3
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     ;; 349 |         Outer(Word(4)),
     local.get $t0
     i32.const 8
     i32.add
     i64.const 4
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     ;; 350 |         Outer(Word(5)),
     local.get $t0
     i32.const 8
     i32.add
     i64.const 5
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     ;; 351 |         Outer(Word(6)),
     local.get $t0
     i32.const 8
     i32.add
     i64.const 6
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     ;; 352 |         Outer(Word(7)),
     local.get $t0
     i32.const 8
     i32.add
     i64.const 7
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     ;; 353 |         Outer(Word(0)),
     local.get $t0
     i32.const 8
     i32.add
     i64.const 0
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     ;; 354 |         Outer(Word(1)),
     local.get $t0
     i32.const 8
     i32.add
     i64.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     ;; 355 |         Outer(Word(2)),
     local.get $t0
     i32.const 8
     i32.add
     i64.const 2
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     ;; 356 |         Outer(Word(3)),
     local.get $t0
     i32.const 8
     i32.add
     i64.const 3
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     ;; 357 |         Outer(Word(4)),
     local.get $t0
     i32.const 8
     i32.add
     i64.const 4
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     ;; 358 |         Outer(Word(5)),
     local.get $t0
     i32.const 8
     i32.add
     i64.const 5
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     ;; 359 |         Outer(Word(6)),
     local.get $t0
     i32.const 8
     i32.add
     i64.const 6
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     ;; 360 |         Outer(Word(7)),
     local.get $t0
     i32.const 8
     i32.add
     i64.const 7
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     ;; 361 |         Outer(Word(0)),
     local.get $t0
     i32.const 8
     i32.add
     i64.const 0
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     ;; 362 |         Outer(Word(1)),
     local.get $t0
     i32.const 8
     i32.add
     i64.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     ;; 363 |         Outer(Word(2)),
     local.get $t0
     i32.const 8
     i32.add
     i64.const 2
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     ;; 364 |         Outer(Word(3)),
     local.get $t0
     i32.const 8
     i32.add
     i64.const 3
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     ;; 365 |         Outer(Word(4)),
     local.get $t0
     i32.const 8
     i32.add
     i64.const 4
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     ;; 366 |         Outer(Word(5)),
     local.get $t0
     i32.const 8
     i32.add
     i64.const 5
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     ;; 367 |         Outer(Word(6)),
     local.get $t0
     i32.const 8
     i32.add
     i64.const 6
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     ;; 368 |         Outer(Word(7)),
     local.get $t0
     i32.const 8
     i32.add
     i64.const 7
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     ;; 369 |         Outer(Word(0)),
     local.get $t0
     i32.const 8
     i32.add
     i64.const 0
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     ;; 370 |         Outer(Word(1)),
     local.get $t0
     i32.const 8
     i32.add
     i64.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     ;; 371 |         Outer(Word(2)),
     local.get $t0
     i32.const 8
     i32.add
     i64.const 2
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     ;; 372 |         Outer(Word(3)),
     local.get $t0
     i32.const 8
     i32.add
     i64.const 3
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     ;; 373 |         Outer(Word(4)),
     local.get $t0
     i32.const 8
     i32.add
     i64.const 4
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     ;; 374 |         Outer(Word(5)),
     local.get $t0
     i32.const 8
     i32.add
     i64.const 5
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     ;; 375 |         Outer(Word(6)),
     local.get $t0
     i32.const 8
     i32.add
     i64.const 6
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     ;; 376 |         Outer(Word(7)),
     local.get $t0
     i32.const 8
     i32.add
     i64.const 7
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     ;; 377 |         Outer(Word(0)),
     local.get $t0
     i32.const 8
     i32.add
     i64.const 0
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     ;; 378 |         Outer(Word(1)),
     local.get $t0
     i32.const 8
     i32.add
     i64.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     ;; 379 |         Outer(Word(2)),
     local.get $t0
     i32.const 8
     i32.add
     i64.const 2
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     ;; 380 |         Outer(Word(3)),
     local.get $t0
     i32.const 8
     i32.add
     i64.const 3
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     ;; 381 |         Outer(Word(4)),
     local.get $t0
     i32.const 8
     i32.add
     i64.const 4
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     ;; 382 |         Outer(Word(5)),
     local.get $t0
     i32.const 8
     i32.add
     i64.const 5
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     ;; 383 |         Outer(Word(6)),
     local.get $t0
     i32.const 8
     i32.add
     i64.const 6
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     ;; 384 |         Outer(Word(7)),
     local.get $t0
     i32.const 8
     i32.add
     i64.const 7
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     ;; 385 |         Outer(Word(0)),
     local.get $t0
     i32.const 8
     i32.add
     i64.const 0
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     ;; 386 |         Outer(Word(1)),
     local.get $t0
     i32.const 8
     i32.add
     i64.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     ;; 387 |         Outer(Word(2)),
     local.get $t0
     i32.const 8
     i32.add
     i64.const 2
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     ;; 388 |         Outer(Word(3)),
     local.get $t0
     i32.const 8
     i32.add
     i64.const 3
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     ;; 389 |         Outer(Word(4)),
     local.get $t0
     i32.const 8
     i32.add
     i64.const 4
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     ;; 390 |         Outer(Word(5)),
     local.get $t0
     i32.const 8
     i32.add
     i64.const 5
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     ;; 391 |         Outer(Word(6)),
     local.get $t0
     i32.const 8
     i32.add
     i64.const 6
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     ;; 392 |         Outer(Word(7)),
     local.get $t0
     i32.const 8
     i32.add
     i64.const 7
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     ;; 393 |         Outer(Word(0)),
     local.get $t0
     i32.const 8
     i32.add
     i64.const 0
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     ;; 394 |         Outer(Word(1)),
     local.get $t0
     i32.const 8
     i32.add
     i64.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     ;; 395 |         Outer(Word(2)),
     local.get $t0
     i32.const 8
     i32.add
     i64.const 2
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     ;; 396 |         Outer(Word(3)),
     local.get $t0
     i32.const 8
     i32.add
     i64.const 3
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     ;; 397 |         Outer(Word(4)),
     local.get $t0
     i32.const 8
     i32.add
     i64.const 4
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     ;; 398 |         Outer(Word(5)),
     local.get $t0
     i32.const 8
     i32.add
     i64.const 5
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     ;; 399 |         Outer(Word(6)),
     local.get $t0
     i32.const 8
     i32.add
     i64.const 6
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     ;; 400 |         Outer(Word(7)),
     local.get $t0
     i32.const 8
     i32.add
     i64.const 7
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     ;; 401 |         Outer(Word(0)),
     local.get $t0
     i32.const 8
     i32.add
     i64.const 0
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     ;; 402 |         Outer(Word(1)),
     local.get $t0
     i32.const 8
     i32.add
     i64.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     ;; 403 |         Outer(Word(2)),
     local.get $t0
     i32.const 8
     i32.add
     i64.const 2
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     ;; 404 |         Outer(Word(3)),
     local.get $t0
     i32.const 8
     i32.add
     i64.const 3
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     ;; 405 |         Outer(Word(4)),
     local.get $t0
     i32.const 8
     i32.add
     i64.const 4
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     ;; 406 |         Outer(Word(5)),
     local.get $t0
     i32.const 8
     i32.add
     i64.const 5
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     ;; 407 |         Outer(Word(6)),
     local.get $t0
     i32.const 8
     i32.add
     i64.const 6
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     ;; 408 |         Outer(Word(7)),
     local.get $t0
     i32.const 8
     i32.add
     i64.const 7
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     ;; 409 |         Outer(Word(0)),
     local.get $t0
     i32.const 8
     i32.add
     i64.const 0
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     ;; 410 |         Outer(Word(1)),
     local.get $t0
     i32.const 8
     i32.add
     i64.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     ;; 411 |         Outer(Word(2)),
     local.get $t0
     i32.const 8
     i32.add
     i64.const 2
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     ;; 412 |         Outer(Word(3)),
     local.get $t0
     i32.const 8
     i32.add
     i64.const 3
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     ;; 413 |         Outer(Word(4)),
     local.get $t0
     i32.const 8
     i32.add
     i64.const 4
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     ;; 414 |         Outer(Word(5)),
     local.get $t0
     i32.const 8
     i32.add
     i64.const 5
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     ;; 415 |         Outer(Word(6)),
     local.get $t0
     i32.const 8
     i32.add
     i64.const 6
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     ;; 416 |         Outer(Word(7)),
     local.get $t0
     i32.const 8
     i32.add
     i64.const 7
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     ;; 417 |         Outer(Word(0)),
     local.get $t0
     i32.const 8
     i32.add
     i64.const 0
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     ;; 418 |         Outer(Word(1)),
     local.get $t0
     i32.const 8
     i32.add
     i64.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     ;; 419 |         Outer(Word(2)),
     local.get $t0
     i32.const 8
     i32.add
     i64.const 2
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     ;; 420 |         Outer(Word(3)),
     local.get $t0
     i32.const 8
     i32.add
     i64.const 3
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     ;; 421 |         Outer(Word(4)),
     local.get $t0
     i32.const 8
     i32.add
     i64.const 4
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     ;; 422 |         Outer(Word(5)),
     local.get $t0
     i32.const 8
     i32.add
     i64.const 5
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     ;; 423 |         Outer(Word(6)),
     local.get $t0
     i32.const 8
     i32.add
     i64.const 6
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     ;; 424 |         Outer(Word(7)),
     local.get $t0
     i32.const 8
     i32.add
     i64.const 7
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u64]"
+    call $"impl[T] List[T].push[Outer]"
     ;; 168 |     [
     local.get $t0
     i32.load $heap offset=8

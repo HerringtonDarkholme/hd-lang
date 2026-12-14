@@ -2,7 +2,7 @@
 (module
   (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "copy_clone[f64]" (func $"copy_clone[f64]" (param i32) (result f64)))
-  (import "fixture" "impl[K < Eq & Hash, V] Map[K, V] #3.get[i32, f64]" (func $"impl[K < Eq & Hash, V] Map[K, V] #3.get[i32, f64]" (param i32 i32) (result i32)))
+  (import "fixture" "impl[K < Eq & Hash, V] Map[K, V] #2.get_ref[i32, f64]" (func $"impl[K < Eq & Hash, V] Map[K, V] #2.get_ref[i32, f64]" (param i32 i32) (result i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
@@ -371,7 +371,7 @@
     local.get $t0
     i32.const 8
     i32.add
-    call $"impl[K < Eq & Hash, V] Map[K, V] #3.get[i32, f64]"
+    call $"impl[K < Eq & Hash, V] Map[K, V] #2.get_ref[i32, f64]"
     local.set $values
     block
       block

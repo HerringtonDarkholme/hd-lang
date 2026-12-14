@@ -2320,11 +2320,11 @@
   (import "fixture" "retain" (func $retain (param i32)))
   (import "fixture" "impl[T] List[T].with_capacity[string]" (func $"impl[T] List[T].with_capacity[string]" (param i32) (result i32 i32 i32)))
   (import "fixture" "rt:new/class-3" (func $rt:new/class-3 (param i32 i32) (result i32)))
-  (import "fixture" "impl[T] FromListLiteral[T] for List[T].literal_push[string]" (func $"impl[T] FromListLiteral[T] for List[T].literal_push[string]" (param i32 i32 i32)))
+  (import "fixture" "impl[T] List[T].push[string]" (func $"impl[T] List[T].push[string]" (param i32 i32 i32)))
   (import "fixture" "rt:release_ref'2" (func $rt:release_ref'2 (param i32)))
   (import "fixture" "retain_known" (func $retain_known (param i32)))
   (import "fixture" "impl[T] List[T].with_capacity[Suspend[string]]" (func $"impl[T] List[T].with_capacity[Suspend[string]]" (param i32) (result i32 i32 i32)))
-  (import "fixture" "impl[T] FromListLiteral[T] for List[T].literal_push[Suspend[string]]" (func $"impl[T] FromListLiteral[T] for List[T].literal_push[Suspend[string]]" (param i32 i32)))
+  (import "fixture" "impl[T] List[T].push[Suspend[string]]" (func $"impl[T] List[T].push[Suspend[string]]" (param i32 i32)))
   (import "fixture" "race[string]" (func $"race[string]" (param i32 i32 i32 i32) (result i32 i32 i32)))
   (import "fixture" "println[string]" (func $"println[string]" (param i32 i32 i32 i32)))
   (import "fixture" "println[usize]" (func $"println[usize]" (param i32 i32 i32)))
@@ -2945,7 +2945,7 @@
             local.get $provider1.vtable
             i32.const 1010 ;; &"held"
             i32.const 4
-            call $"impl[T] FromListLiteral[T] for List[T].literal_push[string]"
+            call $"impl[T] List[T].push[string]"
             local.get $provider1.vtable
             i32.const 0
             i32.store $heap offset=12
@@ -3062,7 +3062,6 @@
             local.get $t1
             i32.load $heap offset=12
             call $held'1
-            local.set $provider1
             local.get $t1
             i32.load $heap offset=8
             local.get $t1
@@ -3103,12 +3102,13 @@
             local.get $t5
             i32.const 1
             i32.store $heap offset=28
+            local.set $provider1.vtable
             local.get $t5
-            local.get $provider1
-            call $"impl[T] FromListLiteral[T] for List[T].literal_push[Suspend[string]]"
+            local.get $provider1.vtable
+            call $"impl[T] List[T].push[Suspend[string]]"
             local.get $t5
             local.get $provider0.vtable
-            call $"impl[T] FromListLiteral[T] for List[T].literal_push[Suspend[string]]"
+            call $"impl[T] List[T].push[Suspend[string]]"
             local.get $t5
             i32.const 0
             i32.store $heap offset=12

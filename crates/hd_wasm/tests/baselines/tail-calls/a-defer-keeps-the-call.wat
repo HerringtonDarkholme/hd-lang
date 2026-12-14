@@ -3,13 +3,13 @@
   (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "rt:new/class-1" (func $rt:new/class-1 (param i32 i32) (result i32)))
   (import "fixture" "rt:retain_fields" (func $rt:retain_fields (param i32)))
-  (import "fixture" "impl[$ R, 'a, F < FnMut() -> void $ R & 'a] Disposable[$ R] for DeferGuard[F, $ R, 'a].dispose[{open row}, fn() -> ()]" (func $"impl[$ R, 'a, F < FnMut() -> void $ R & 'a] Disposable[$ R] for DeferGuard[F, $ R, 'a].dispose[{open row}, fn() -> ()]" (param i32 i32)))
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "forbid" (global $forbid (mut i32)))
   (import "fixture" "tracing" (global $tracing (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
+  (import "fixture" "table0" (table $table0 9 funcref))
   (func $deferred#1 (param $env i32) (param $ctx i32)
     ;; 15 |         k = 1
     local.get $env
@@ -22,25 +22,19 @@
     global.get $stack
     global.get $stack_limit
     i32.sub
-    i32.const 32
+    i32.const 16
     i32.lt_u
     if
       call $rt:panic
       unreachable
     end
     global.get $stack
-    i32.const 32
+    i32.const 16
     i32.sub
     local.tee $t0
     global.set $stack
     block
       block
-        local.get $t0
-        i64.const 0
-        i64.store $heap offset=16
-        local.get $t0
-        i32.const 0
-        i32.store $heap offset=24
         block
           local.get $t0
           i64.const 0
@@ -62,12 +56,6 @@
           i32.store $heap offset=4
           local.get $t1
           call $rt:retain_fields
-    ;; 14 |     defer:
-          local.get $t0
-    ;; 15 |         k = 1
-          local.get $t1
-    ;; 14 |     defer:
-          i32.store $heap offset=24
     ;; 16 |     if n > 0:
           local.get $n
           i64.const 0
@@ -89,20 +77,18 @@
           i32.add
           global.set $forbid
     ;; 14 |     defer:
-          local.get $t0
-          i32.const 24
-          i32.add
+          local.get $t1
           i32.const 0
-          call $"impl[$ R, 'a, F < FnMut() -> void $ R & 'a] Disposable[$ R] for DeferGuard[F, $ R, 'a].dispose[{open row}, fn() -> ()]"
+          local.get $t1
+          i32.load $heap
+          call_indirect $table0 (param i32 i32)
     ;; 13 |     let mut k = 0
           global.get $forbid
           i32.const -1
           i32.add
           global.set $forbid
           local.set $n
-          local.get $t0
-          i32.load $heap offset=24
-          local.tee $t1
+          local.get $t1
           if
             local.get $t1
             i32.const 8
@@ -122,20 +108,18 @@
         i32.add
         global.set $forbid
     ;; 14 |     defer:
-        local.get $t0
-        i32.const 24
-        i32.add
+        local.get $t1
         i32.const 0
-        call $"impl[$ R, 'a, F < FnMut() -> void $ R & 'a] Disposable[$ R] for DeferGuard[F, $ R, 'a].dispose[{open row}, fn() -> ()]"
+        local.get $t1
+        i32.load $heap
+        call_indirect $table0 (param i32 i32)
     ;; 13 |     let mut k = 0
         global.get $forbid
         i32.const -1
         i32.add
         global.set $forbid
     ;; 14 |     defer:
-        local.get $t0
-        i32.load $heap offset=24
-        local.tee $t1
+        local.get $t1
         if
           local.get $t1
           i32.const 8
@@ -154,7 +138,7 @@
     end
     local.get $n
     local.get $t0
-    i32.const 32
+    i32.const 16
     i32.add
     global.set $stack
   )

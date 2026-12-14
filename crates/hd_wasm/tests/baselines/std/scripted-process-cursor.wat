@@ -14,7 +14,7 @@
   (import "fixture" "rt:new/class-1" (func $rt:new/class-1 (param i32 i32) (result i32)))
   (import "fixture" "impl[T] List[T].reserve_for[std.process.Command]" (func $"impl[T] List[T].reserve_for[std.process.Command]" (param i32 i32)))
   (import "fixture" "impl[K < Eq & Hash, V] Map[K, V] #2.get_ref[string, List[Result[i32, std.process.ProcessError]]]" (func $"impl[K < Eq & Hash, V] Map[K, V] #2.get_ref[string, List[Result[i32, std.process.ProcessError]]]" (param i32 i32) (result i32)))
-  (import "fixture" "impl[K < Eq & Hash, V] Map[K, V] #3.get[string, usize]" (func $"impl[K < Eq & Hash, V] Map[K, V] #3.get[string, usize]" (param i32 i32) (result i32)))
+  (import "fixture" "impl[K < Eq & Hash, V] Map[K, V] #2.get_ref[string, usize]" (func $"impl[K < Eq & Hash, V] Map[K, V] #2.get_ref[string, usize]" (param i32 i32) (result i32)))
   (import "fixture" "impl[K < Eq & Hash, V] IndexSet[K, V] for Map[K, V].index_set[string, usize]" (func $"impl[K < Eq & Hash, V] IndexSet[K, V] for Map[K, V].index_set[string, usize]" (param i32 i32 i32 i32)))
   (import "fixture" "impl[T, I < Unsigned] Index[I] for List[T].index[Result[i32, std.process.ProcessError], usize]" (func $"impl[T, I < Unsigned] Index[I] for List[T].index[Result[i32, std.process.ProcessError], usize]" (param i32 i32) (result i32)))
   (import "fixture" "retain_value[Result[i32, std.process.ProcessError]]" (func $"retain_value[Result[i32, std.process.ProcessError]]" (param i32 i32 i32 i32 i32 i32 i32 i32 i32)))
@@ -807,7 +807,7 @@
         i32.const 96
         i32.add
         local.get $t1
-        call $"impl[K < Eq & Hash, V] Map[K, V] #3.get[string, usize]"
+        call $"impl[K < Eq & Hash, V] Map[K, V] #2.get_ref[string, usize]"
         local.set $t37
         block
           block
@@ -2313,7 +2313,7 @@
         i32.const 32
         i32.add
         local.get $t3
-        call $"impl[K < Eq & Hash, V] Map[K, V] #3.get[string, usize]"
+        call $"impl[K < Eq & Hash, V] Map[K, V] #2.get_ref[string, usize]"
         local.set $t38
         block
           block
@@ -2587,7 +2587,7 @@
   (import "fixture" "rt:new/class-1" (func $rt:new/class-1 (param i32 i32) (result i32)))
   (import "fixture" "impl[T] List[T].reserve_for[std.process.Command]" (func $"impl[T] List[T].reserve_for[std.process.Command]" (param i32 i32)))
   (import "fixture" "impl[K < Eq & Hash, V] Map[K, V] #2.get_ref[string, List[Result[i32, std.process.ProcessError]]]" (func $"impl[K < Eq & Hash, V] Map[K, V] #2.get_ref[string, List[Result[i32, std.process.ProcessError]]]" (param i32 i32) (result i32)))
-  (import "fixture" "impl[K < Eq & Hash, V] Map[K, V] #3.get[string, usize]" (func $"impl[K < Eq & Hash, V] Map[K, V] #3.get[string, usize]" (param i32 i32) (result i32)))
+  (import "fixture" "impl[K < Eq & Hash, V] Map[K, V] #2.get_ref[string, usize]" (func $"impl[K < Eq & Hash, V] Map[K, V] #2.get_ref[string, usize]" (param i32 i32) (result i32)))
   (import "fixture" "impl[K < Eq & Hash, V] IndexSet[K, V] for Map[K, V].index_set[string, usize]" (func $"impl[K < Eq & Hash, V] IndexSet[K, V] for Map[K, V].index_set[string, usize]" (param i32 i32 i32 i32)))
   (import "fixture" "impl[T, I < Unsigned] Index[I] for List[T].index[Result[i32, std.process.ProcessError], usize]" (func $"impl[T, I < Unsigned] Index[I] for List[T].index[Result[i32, std.process.ProcessError], usize]" (param i32 i32) (result i32)))
   (import "fixture" "retain_value[Result[i32, std.process.ProcessError]]" (func $"retain_value[Result[i32, std.process.ProcessError]]" (param i32 i32 i32 i32 i32 i32 i32 i32 i32)))
@@ -3427,7 +3427,7 @@
         i32.const 96
         i32.add
         local.get $t1
-        call $"impl[K < Eq & Hash, V] Map[K, V] #3.get[string, usize]"
+        call $"impl[K < Eq & Hash, V] Map[K, V] #2.get_ref[string, usize]"
         local.set $t37
         block
           block
@@ -5027,7 +5027,7 @@
         i32.const 32
         i32.add
         local.get $t3
-        call $"impl[K < Eq & Hash, V] Map[K, V] #3.get[string, usize]"
+        call $"impl[K < Eq & Hash, V] Map[K, V] #2.get_ref[string, usize]"
         local.set $t39
         block
           block

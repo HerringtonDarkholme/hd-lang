@@ -18,12 +18,43 @@
   (import "fixture" "tracing" (global $tracing (mut i32)))
   (import "fixture" "heap" (memory $heap 1 65536 shared))
   (import "fixture" "table0" (table $table0 17 funcref))
-  (func $main#2 (param $env i32) (param $ctx i32) (result i64)
-    ;; 37 |     total := scope(fn(s: &mut Scope) -> u64: s.spawn(fn() -> u64: bump() + u64(seen()) + add(2)).join())
-    i32.const 16 ;; &HITS
-    i64.const 1
-    i32.const 0
-    call $"impl[T < AtomicInt] Atomic[T].fetch_add[u64]"
+  (func $main#2 (param $env i32) (param $ctx i32) (result i64) (local $value i64)
+    ;; 35 |     total := scope(fn(s: &mut Scope) -> u64: s.spawn(fn() -> u64: bump() + u64(seen()) + add(2)).join())
+    block
+      i64.const 1
+      local.set $value
+      block
+        block
+          block
+            br 0
+          end
+          block
+            i32.const 1
+            local.set $env
+            br 0
+          end
+          local.get $env
+          if (result i64)
+            i32.const 16 ;; &HITS
+            local.get $value
+            i64.atomic.rmw.add
+          else
+            i32.const 16 ;; &HITS
+            i32.const 1
+            i32.atomic.rmw.add
+            i64.extend_i32_u
+          end
+          local.set $value
+          block
+            br 0
+          end
+          br 0
+        end
+        br 0
+      end
+      br 0
+    end
+    local.get $value
     call $seen
     i64.extend_i32_u
     i64.add
@@ -31,40 +62,8 @@
     call $add
     i64.add
   )
-  (func $"impl[T < AtomicInt] Atomic[T].fetch_add[u64]" (param $t1 i32) (param $t2 i64) (param $t0 i32) (result i64)
-    block
-      block
-    ;; (no span)
-        br 0
-      end
-      block
-        i32.const 1
-        local.set $t0
-        br 0
-      end
-      local.get $t0
-      if (result i64)
-        local.get $t1
-        local.get $t2
-        i64.atomic.rmw.add
-      else
-        local.get $t1
-        local.get $t2
-        i32.wrap_i64
-        i32.atomic.rmw.add
-        i64.extend_i32_u
-      end
-      local.set $t2
-      block
-        br 0
-      end
-      local.get $t2
-      return
-    end
-    i64.const 0
-  )
   (func $seen (result i32) (local $bits i64) (local $t0 i32)
-    ;; 28 |     FLAG.load(.Acquire)
+    ;; 26 |     FLAG.load(.Acquire)
     block
       block
         i32.const 24 ;; &FLAG
@@ -85,10 +84,10 @@
     i32.const 0
   )
   (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $t0 i64) (local $t1 i32) (local $t3 i32) (local $t2 i32)
-    ;; 37 |     total := scope(fn(s: &mut Scope) -> u64: s.spawn(fn() -> u64: bump() + u64(seen()) + add(2)).join())
+    ;; 35 |     total := scope(fn(s: &mut Scope) -> u64: s.spawn(fn() -> u64: bump() + u64(seen()) + add(2)).join())
     i32.const 10
     call $"scope[u64, main#closure1]"
-    ;; 38 |     println("$total")
+    ;; 36 |     println("$total")
     local.tee $t0
     call $unsigned_width
     local.tee $t1
@@ -109,7 +108,7 @@
     local.get $provider0
     local.get $provider0.vtable
     call $"println[string]"
-    ;; 37 |     total := scope(fn(s: &mut Scope) -> u64: s.spawn(fn() -> u64: bump() + u64(seen()) + add(2)).join())
+    ;; 35 |     total := scope(fn(s: &mut Scope) -> u64: s.spawn(fn() -> u64: bump() + u64(seen()) + add(2)).join())
     local.get $t3
     if
       local.get $t3
@@ -117,15 +116,15 @@
     end
   )
   (func $init.init
-    ;; 20 | HITS := Atomic::[u64]::new(0)
+    ;; 18 | HITS := Atomic::[u64]::new(0)
     i32.const 16 ;; &HITS
     i64.const 0
     i64.store $heap
-    ;; 21 | FLAG := Atomic::[u32]::new(0)
+    ;; 19 | FLAG := Atomic::[u32]::new(0)
     i32.const 24 ;; &FLAG
     i64.const 0
     i64.store $heap
-    ;; 22 | TOTAL := Mutex::[u64]::new(0)
+    ;; 20 | TOTAL := Mutex::[u64]::new(0)
     i32.const 32 ;; &TOTAL
     i32.const 0
     i32.store $heap offset=8
@@ -134,7 +133,7 @@
     i64.store $heap
   )
   (func $add (param $n i64) (result i64) (local $t0 i32)
-    ;; 31 |     TOTAL.lock(fn(t: &mut u64) -> u64:
+    ;; 29 |     TOTAL.lock(fn(t: &mut u64) -> u64:
     global.get $stack
     global.get $stack_limit
     i32.sub
@@ -216,23 +215,23 @@
     global.set $stack
   )
   (func $add#1 (param $env i32) (param $t i32) (param $ctx i32) (result i64) (local $n i64)
-    ;; 31 |     TOTAL.lock(fn(t: &mut u64) -> u64:
+    ;; 29 |     TOTAL.lock(fn(t: &mut u64) -> u64:
     local.get $env
     i64.load $heap offset=8
     local.set $n
-    ;; 32 |         *t += n
+    ;; 30 |         *t += n
     local.get $t
     local.get $t
     i64.load $heap
     local.get $n
     i64.add
     i64.store $heap
-    ;; 33 |         *t
+    ;; 31 |         *t
     local.get $t
     i64.load $heap
   )
   (func $main#1 (param $env i32) (param $s i32) (param $ctx i32) (result i64)
-    ;; 37 |     total := scope(fn(s: &mut Scope) -> u64: s.spawn(fn() -> u64: bump() + u64(seen()) + add(2)).join())
+    ;; 35 |     total := scope(fn(s: &mut Scope) -> u64: s.spawn(fn() -> u64: bump() + u64(seen()) + add(2)).join())
     local.get $s
     i32.const 720 ;; &vtable[main#2]
     call $"impl['s] Scope['s].spawn[u64]"

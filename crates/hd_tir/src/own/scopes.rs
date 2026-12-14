@@ -22,8 +22,8 @@ use hd_base::{HashMap, SliceSort as _};
 use hd_types::Ty;
 
 use crate::ir::{
-    Body, NONE, Remap, SideRows, Tag, Topology, copy_rows, for_blocks, grow, halts, inside,
-    return_word, u32_of,
+    Body, NONE, Op, Remap, Root, SideRows, Tag, Topology, copy_rows, for_blocks, grow, halts,
+    inside, local_flags, return_word, u32_of,
 };
 
 /// One open cleanup scope: its suites, and how many its body registered.
@@ -51,15 +51,19 @@ struct Chain {
     registered: usize,
 }
 
-/// A suite's source rows, ascending, and its side rows.
+/// A suite's source rows, ascending, its side rows, and the locals only
+/// its rows name, which each copy after the first names afresh.
 struct Suite {
     rows: Vec<u32>,
     side: SideRows,
+    own: Vec<u32>,
     copied: bool,
 }
 
 struct Copies<'a> {
     src: &'a Body,
+    /// Per local, how many source rows name it ([`named_locals`]).
+    named: Vec<u32>,
     suites: HashMap<u32, Suite>,
     /// New rows as (anchor, first, end): each span goes before its
     /// anchor's row; `NONE` keeps it at the end.
@@ -80,6 +84,10 @@ struct Map<'a> {
     /// The suite's first copy keeps its labels, which then name it: the
     /// suite itself is deleted.
     first: bool,
+    /// A later copy's own locals for the suite's: each copy binds its
+    /// own, as LLVM's `CloneBasicBlock` remaps the values a cloned
+    /// cleanup block defines, so no two copies share a binding.
+    locals: HashMap<u32, u32>,
 }
 
 impl Map<'_> {
@@ -94,6 +102,10 @@ impl Map<'_> {
 impl Remap for Map<'_> {
     fn inst(&self, w: u32) -> Option<u32> {
         Some(self.row(w).unwrap_or(w))
+    }
+
+    fn local(&self, l: u32) -> Option<u32> {
+        Some(self.locals.get(&l).copied().unwrap_or(l))
     }
 
     fn label(&mut self, out: &mut Body, l: u32) -> Option<u32> {
@@ -118,6 +130,37 @@ impl Remap for Only<'_> {
     fn inst(&self, w: u32) -> Option<u32> {
         self.0.row(w)
     }
+
+    fn local(&self, l: u32) -> Option<u32> {
+        self.0.local(l)
+    }
+}
+
+/// Each local row `i` of `b` names: a place's root, or a closure's
+/// capture. Cost: one look at the row's operand words and captures.
+fn named_locals(b: &Body, i: usize, mut f: impl FnMut(u32)) {
+    let tag = b.tags[i];
+    let (oa, ob) = tag.operands();
+    for (slot, op) in [oa, ob].into_iter().enumerate() {
+        let w = b.data[i][slot];
+        if w == NONE {
+            continue;
+        }
+        match op {
+            Op::Place => {
+                if let Root::Local(l) = b.view(w).root {
+                    f(l);
+                }
+            }
+            Op::Record if tag == Tag::Closure => {
+                let rec = b.record(w);
+                for j in rec[0]..rec[0] + rec[1] {
+                    f(b.cap_local[j as usize].raw());
+                }
+            }
+            _ => {}
+        }
+    }
 }
 
 impl Copies<'_> {
@@ -136,9 +179,27 @@ impl Copies<'_> {
             rows.dedup();
             let side = SideRows::group(src, 2, |i| usize::from(rows.binary_search(&i).is_ok()))
                 .swap_remove(1);
+            // The locals no row outside the suite names, but a parameter,
+            // which the entry binds.
+            let mut inside_counts: HashMap<u32, u32> = HashMap::default();
+            for &r in &rows {
+                named_locals(src, r as usize, |l| {
+                    *inside_counts.entry(l).or_default() += 1;
+                });
+            }
+            let mut own: Vec<u32> = inside_counts
+                .into_iter()
+                .filter(|&(l, n)| {
+                    self.named.get(l as usize) == Some(&n)
+                        && src.local_flags[l as usize] & local_flags::PARAM == 0
+                })
+                .map(|(l, _)| l)
+                .collect();
+            own.sort_stable();
             Suite {
                 rows,
                 side,
+                own,
                 copied: false,
             }
         });
@@ -148,12 +209,25 @@ impl Copies<'_> {
         let pairs: Vec<(u32, u32)> = (0..len)
             .map(|k| (suite.rows[k as usize], base + k))
             .collect();
+        let first = !std::mem::replace(&mut suite.copied, true);
+        let mut locals = HashMap::default();
+        if !first {
+            for &l in &suite.own {
+                let l = l as usize;
+                locals.insert(u32_of(l), u32_of(b.local_ty.len()));
+                b.local_ty.push(b.local_ty[l]);
+                b.local_name.push(b.local_name[l]);
+                b.local_syn.push(b.local_syn[l]);
+                b.local_flags.push(b.local_flags[l]);
+            }
+        }
         let mut map = Map {
             rows: &suite.rows,
             base,
             labels: &src.label_inst,
             fresh: HashMap::default(),
-            first: !std::mem::replace(&mut suite.copied, true),
+            first,
+            locals,
         };
         copy_rows(src, &pairs, b, &mut map)?;
         suite.side.copy(b, &mut Only(map))?;
@@ -332,8 +406,17 @@ pub(crate) fn lower(b: &mut Body) -> Result<(), String> {
         b.anchors = (0..u32_of(b.len())).collect();
     }
     let n = src.len();
+    let mut named = vec![0u32; src.local_ty.len()];
+    for i in 0..src.len() {
+        named_locals(&src, i, |l| {
+            if let Some(n) = named.get_mut(l as usize) {
+                *n += 1;
+            }
+        });
+    }
     let mut cx = Copies {
         src: &src,
+        named,
         suites: HashMap::default(),
         spans: Vec::new(),
         cancel: Vec::new(),
@@ -551,6 +634,8 @@ pub(crate) fn lower(b: &mut Body) -> Result<(), String> {
     // after the body.
     b.cancel = std::mem::take(&mut cx.cancel);
     place(b, n, cx.spans, &gone)?;
+    // A suite no way out runs has no copy: its labels go with it.
+    super::compact_labels(b);
     b.cancel.sort_stable();
     Ok(())
 }

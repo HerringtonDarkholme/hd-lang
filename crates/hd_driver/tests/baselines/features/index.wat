@@ -3,7 +3,7 @@
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "impl[K < Eq & Hash, V] IndexSet[K, V] for Map[K, V].index_set[string, string]" (func $"impl[K < Eq & Hash, V] IndexSet[K, V] for Map[K, V].index_set[string, string]" (param i32 i32 i32 i32 i32)))
   (import "fixture" "rt:panic" (func $rt:panic))
-  (import "fixture" "impl[K < Eq & Hash, V] Map[K, V] #3.get[string, string]" (func $"impl[K < Eq & Hash, V] Map[K, V] #3.get[string, string]" (param i32 i32) (result i32)))
+  (import "fixture" "impl[K < Eq & Hash, V] Map[K, V] #2.get_ref[string, string]" (func $"impl[K < Eq & Hash, V] Map[K, V] #2.get_ref[string, string]" (param i32 i32) (result i32)))
   (import "fixture" "release_value[Map[string, string]]" (func $"release_value[Map[string, string]]" (param i32)))
   (import "fixture" "impl[T, I < Unsigned] Index[I] for List[T].index[string, usize]" (func $"impl[T, I < Unsigned] Index[I] for List[T].index[string, usize]" (param i32 i32) (result i32)))
   (import "fixture" "retain" (func $retain (param i32)))
@@ -165,7 +165,7 @@
     local.get $t0
     i32.const 80
     i32.add
-    call $"impl[K < Eq & Hash, V] Map[K, V] #3.get[string, string]"
+    call $"impl[K < Eq & Hash, V] Map[K, V] #2.get_ref[string, string]"
     local.set $v
     block
       block

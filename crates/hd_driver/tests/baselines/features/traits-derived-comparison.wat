@@ -3,10 +3,10 @@
   (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "derive PartialOrd for Key.partial_cmp" (func $"derive PartialOrd for Key.partial_cmp" (param i32 i32) (result i32)))
   (import "fixture" "derive Eq for Key.eq" (func $"derive Eq for Key.eq" (param i32 i32) (result i32)))
-  (import "fixture" "impl[K < Eq & Hash, V] Map[K, V] #3.get[Key, string]" (func $"impl[K < Eq & Hash, V] Map[K, V] #3.get[Key, string]" (param i32 i32) (result i32)))
-  (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
+  (import "fixture" "impl[K < Eq & Hash, V] Map[K, V] #2.get_ref[Key, string]" (func $"impl[K < Eq & Hash, V] Map[K, V] #2.get_ref[Key, string]" (param i32 i32) (result i32)))
   (import "fixture" "release_value[Map[Key, string]]" (func $"release_value[Map[Key, string]]" (param i32)))
-  (import "fixture" "impl[K < Eq & Hash, V] Map[K, V] #3.get[(string, i32), i32]" (func $"impl[K < Eq & Hash, V] Map[K, V] #3.get[(string, i32), i32]" (param i32 i32) (result i32)))
+  (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
+  (import "fixture" "impl[K < Eq & Hash, V] Map[K, V] #2.get_ref[(string, i32), i32]" (func $"impl[K < Eq & Hash, V] Map[K, V] #2.get_ref[(string, i32), i32]" (param i32 i32) (result i32)))
   (import "fixture" "release_value[Map[(string, i32), i32]]" (func $"release_value[Map[(string, i32), i32]]" (param i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
@@ -195,15 +195,8 @@
     local.get $t0
     i32.const 80
     i32.add
-    call $"impl[K < Eq & Hash, V] Map[K, V] #3.get[Key, string]"
+    call $"impl[K < Eq & Hash, V] Map[K, V] #2.get_ref[Key, string]"
     local.set $v
-    local.get $t0
-    i32.load $heap offset=80
-    local.tee $t1
-    if
-      local.get $t1
-      call $rt:release_ref
-    end
     block
       block
         block
@@ -227,6 +220,13 @@
     i32.const 8
     i32.add
     call $"release_value[Map[Key, string]]"
+    local.get $t0
+    i32.load $heap offset=80
+    local.tee $v
+    if
+      local.get $v
+      call $rt:release_ref
+    end
     local.get $t9
     local.get $t0
     i32.const 96
@@ -312,15 +312,8 @@
     local.get $t0
     i32.const 80
     i32.add
-    call $"impl[K < Eq & Hash, V] Map[K, V] #3.get[(string, i32), i32]"
+    call $"impl[K < Eq & Hash, V] Map[K, V] #2.get_ref[(string, i32), i32]"
     local.set $value'1
-    local.get $t0
-    i32.load $heap offset=80
-    local.tee $t1
-    if
-      local.get $t1
-      call $rt:release_ref
-    end
     block
       block
         block
@@ -337,6 +330,13 @@
         local.set $t7
         br 1
       end
+    end
+    local.get $t0
+    i32.load $heap offset=80
+    local.tee $value'1
+    if
+      local.get $value'1
+      call $rt:release_ref
     end
     local.get $t0
     i32.const 8

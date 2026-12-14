@@ -36,7 +36,10 @@
 //!    `address_of` returns it as a `usize`, and a store through it after
 //!    the call would land in the copy. A
 //!    local is spilled at every remaining address or at none: if one
-//!    address must stay, copies would only add work. The pipeline's
+//!    address must stay, copies would only add work. A view (a match
+//!    guard's binding, `flow.match.guard.borrow`) is never spilled: it
+//!    holds a part of the scrutinee in place, which nothing may take out
+//!    of, so its copy would duplicate a value that may not copy. The pipeline's
 //!    `cold_spill` knob turns spills off where the loop's back edge
 //!    already holds a call (wasmtime's epoch check): there the spilled
 //!    fields and the copy's frame are all live across that call, past
@@ -411,9 +414,12 @@ fn spills(
     arg_use: &[ArgUse],
 ) -> Vec<Spill> {
     let n = b.len();
-    let locals = b.local_ty.len();
     // Per referent local: whether some address of it must stay.
-    let mut kept = vec![false; locals];
+    let mut kept: Vec<bool> = b
+        .local_flags
+        .iter()
+        .map(|&f| f & local_flags::VIEW != 0)
+        .collect();
     for c in &b.cap_local {
         kept[c.idx()] = true;
     }

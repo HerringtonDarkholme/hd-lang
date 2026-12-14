@@ -20,21 +20,27 @@ fn wrap_all(errors: List[FsError]) -> List[SyncError]:
 >   local $2 $ref: ListIntoIter[FsError] [read assigned captured captured-assigned]
 >   local $3 $iter: &mut ListIntoIter[FsError] [assigned]
 >   local $4 e: FsError [read assigned]
->   local $7 capacity: usize [read]
->   %0 = Store [$7] 0:usize : ()
->   %1 = Read copy [$7] : usize
+>   local $6 item: SyncError [read]
+>   local $9 capacity: usize [read]
+>   local $10 self: &mut List[SyncError] [read]
+>   local $12 size: usize [:= read assigned]
+>   local $14 index: usize [read]
+>   local $15 left: usize [read]
+>   local $16 right: usize [read]
+>   %0 = Store [$9] 0:usize : ()
+>   %1 = Read copy [$9] : usize
 >   %2 = Call std/collections.list/impl[T] List[T].with_capacity[SyncError] (%1) : List[SyncError]
->   %3 = Break L2 %2 : never
+>   %3 = Break L3 %2 : never
 >   %4 = Block - : List[SyncError]
 >   %5 = Scope %4 [] : List[SyncError]
 >   %6 = Box #1 #0 : ()
 >   %7 = Store [$1] %5 : ()
->   %8 = FlagSet [$1] #8 : ()
+>   %8 = FlagSet [$1] #19 : ()
 >   %9 = Read copy [$0 .len] : usize
 >   %10 = Read move [$0 .buffer] : Buffer[FsError]
 >   %11 = Intrinsic Empty [] : ()
 >   %12 = NewStruct [%10 0:usize %9] : ListIntoIter[FsError]
->   %13 = Break L1 %12 : never
+>   %13 = Break L2 %12 : never
 >   %14 = Block - : ListIntoIter[FsError]
 >   %15 = Scope %14 [] : ListIntoIter[FsError]
 >   %16 = Box #2 #0 : ()
@@ -43,31 +49,90 @@ fn wrap_all(errors: List[FsError]) -> List[SyncError]:
 >   %19 = Store [$3] %18 : ()
 >   %20 = Read borrow [$3] : &mut ListIntoIter[FsError]
 >   %21 = Call std/iter/Iterator.next for ListIntoIter[FsError] [FsError] via Impl (%20) : FsError?
->   %22 = Read move [$4] : FsError
->   %23 = Intrinsic Empty [] : ()
->   %24 = NewVariant #0 [%22] : SyncError
->   %25 = Ref mut local frame [$1] : &mut List[SyncError]
->   %26 = Call std/iter/FromListLiteral.literal_push for List[SyncError] [SyncError] via Impl (%25, %24) : ()
->   %27 = LoanEnd [%25] : ()
->   %28 = Block - : ()
->   %29 = Break L0 - : never
+>   %22 = Read borrow [$4] : FsError
+>   %23 = NewVariant #0 [%22] : SyncError
+>   %24 = Ref mut local frame [$1] : &mut List[SyncError]
+>   %25 = Store [$6] %23 : ()
+>   %26 = Read borrow [%24] : &mut List[SyncError]
+>   %27 = Coerce %26 [Identity -] : &mut List[SyncError]
+>   %28 = Store [$10] %27 : ()
+>   %29 = Block - : ()
 >   %30 = Block - : ()
->   %31 = Read move [%21 as #1 .0] : FsError
->   %32 = Intrinsic Empty [] : ()
->   %33 = Store [$4] %31 : ()
->   %39 = Block - : never
->   %40 = Match %21 [%39 %28 %30] : ()
->   %41 = Block - : ()
->   %42 = Loop %41 - : ()
->   %43 = LoanEnd [$3] : ()
->   %44 = Drop [$2] : ()
->   %45 = FlagClear [$1] #8 : ()
->   %46 = Read move [$1] : List[SyncError]
->   %47 = Intrinsic Empty [] : ()
->   %48 = Block %46 : List[SyncError]
+>   %31 = Read copy [$1 .len] : usize
+>   %32 = Break L7 %31 : never
+>   %33 = Block - : usize
+>   %34 = Scope %33 [] : usize
+>   %35 = Store [$12] %34 : ()
+>   %36 = Block - : ()
+>   %37 = Read copy [$1 .buffer .capacity] : usize
+>   %38 = Break L6 %37 : never
+>   %39 = Block - : usize
+>   %40 = Scope %39 [] : usize
+>   %41 = Read copy [$12] : usize
+>   %42 = Prim Le [%40 %41] : bool
+>   %43 = Read borrow [$10] : &mut List[SyncError]
+>   %44 = Read copy [$12] : usize
+>   %45 = Store [$15] %44 : ()
+>   %46 = Store [$16] 1:usize : ()
+>   %47 = Read copy [$16] : usize
+>   %48 = Prim Not [0:usize] : usize
+>   %49 = Read copy [$15] : usize
+>   %50 = Prim Sub [%48 %49] : usize
+>   %51 = Prim Gt [%47 %50] : bool
+>   %52 = Call std/rt.bytes/panic_with[] ("heap-exhausted", "collection capacity does not fit the address space") : never
+>   %53 = Block - : never
+>   %54 = If %51 [%53 -] : ()
+>   %55 = Read copy [$15] : usize
+>   %56 = Read copy [$16] : usize
+>   %57 = Prim Add [%55 %56] : usize
+>   %58 = Break L5 %57 : never
+>   %59 = Block - : usize
+>   %60 = Scope %59 [] : usize
+>   %61 = Call std/collections.list/impl[T] List[T].reserve_for[SyncError] (%43, %60) : ()
+>   %62 = Block - : ()
+>   %63 = If %42 [%62 -] : ()
+>   %64 = Block - : ()
+>   %65 = Read copy [$12] : usize
+>   %66 = Store [$14] %65 : ()
+>   %67 = Read copy [$1 .buffer .ptr] : Ptr[SyncError]
+>   %68 = Read copy [$14] : usize
+>   %69 = Call std/rt.memory/impl[T] Ptr[T].offset[SyncError] (%67, %68) : Ptr[SyncError]
+>   %70 = Break L4 %69 : never
+>   %71 = Block - : Ptr[SyncError]
+>   %72 = Scope %71 [] : Ptr[SyncError]
+>   %73 = Read copy [$6] : SyncError
+>   %74 = Retain %73 Value #0 : ()
+>   %75 = Store [ptr %72] %73 : ()
+>   %76 = Release %75 Operation #3 : ()
+>   %77 = Read copy [$12] : usize
+>   %78 = Prim Add [%77 1:usize] : usize
+>   %79 = Store [$1 .len] %78 : ()
+>   %80 = Break L8 - : never
+>   %81 = Block - : ()
+>   %82 = Scope %81 [] : ()
+>   %83 = Break L1 - : never
+>   %84 = Block - : ()
+>   %85 = Scope %84 [] : ()
+>   %86 = LoanEnd [%24] : ()
+>   %87 = Block - : ()
+>   %88 = Break L0 - : never
+>   %89 = Block - : ()
+>   %90 = Read borrow [%21 as #1 .0] : FsError
+>   %91 = Store [$4] %90 : ()
+>   %97 = Block - : never
+>   %98 = Match %21 [%97 %87 %89] : ()
+>   %99 = Drop [%21] : ()
+>   %100 = Block - : ()
+>   %101 = Loop %100 - : ()
+>   %102 = LoanEnd [$3] : ()
+>   %103 = Drop [$2] : ()
+>   %104 = FlagClear [$1] #19 : ()
+>   %105 = Read move [$1] : List[SyncError]
+>   %106 = Intrinsic Empty [] : ()
+>   %107 = Block %105 : List[SyncError]
 >   exit sub 0 drops [$0]
 >   storage sub 0: $1 slot, $2 slot
->   summary kept [$0] writes
+>   summary kept [$0]
 
 fn wrap_with(errors: List[FsError], wrap: fn(FsError) -> SyncError) -> List[SyncError]:
     [for e in errors => wrap(e)]
@@ -78,21 +143,27 @@ fn wrap_with(errors: List[FsError], wrap: fn(FsError) -> SyncError) -> List[Sync
 >   local $3 $ref: ListIntoIter[FsError] [read assigned captured captured-assigned]
 >   local $4 $iter: &mut ListIntoIter[FsError] [assigned]
 >   local $5 e: FsError [read assigned]
->   local $8 capacity: usize [read]
->   %0 = Store [$8] 0:usize : ()
->   %1 = Read copy [$8] : usize
+>   local $7 item: SyncError [read]
+>   local $10 capacity: usize [read]
+>   local $11 self: &mut List[SyncError] [read]
+>   local $13 size: usize [:= read assigned]
+>   local $15 index: usize [read]
+>   local $16 left: usize [read]
+>   local $17 right: usize [read]
+>   %0 = Store [$10] 0:usize : ()
+>   %1 = Read copy [$10] : usize
 >   %2 = Call std/collections.list/impl[T] List[T].with_capacity[SyncError] (%1) : List[SyncError]
->   %3 = Break L2 %2 : never
+>   %3 = Break L3 %2 : never
 >   %4 = Block - : List[SyncError]
 >   %5 = Scope %4 [] : List[SyncError]
 >   %6 = Box #2 #0 : ()
 >   %7 = Store [$2] %5 : ()
->   %8 = FlagSet [$2] #9 : ()
+>   %8 = FlagSet [$2] #20 : ()
 >   %9 = Read copy [$0 .len] : usize
 >   %10 = Read move [$0 .buffer] : Buffer[FsError]
 >   %11 = Intrinsic Empty [] : ()
 >   %12 = NewStruct [%10 0:usize %9] : ListIntoIter[FsError]
->   %13 = Break L1 %12 : never
+>   %13 = Break L2 %12 : never
 >   %14 = Block - : ListIntoIter[FsError]
 >   %15 = Scope %14 [] : ListIntoIter[FsError]
 >   %16 = Box #3 #0 : ()
@@ -105,29 +176,89 @@ fn wrap_with(errors: List[FsError], wrap: fn(FsError) -> SyncError) -> List[Sync
 >   %23 = Read borrow [$5] : FsError
 >   %24 = CallValue %22 [%23] : SyncError
 >   %25 = Ref mut local frame [$2] : &mut List[SyncError]
->   %26 = Call std/iter/FromListLiteral.literal_push for List[SyncError] [SyncError] via Impl (%25, %24) : ()
->   %27 = LoanEnd [%25] : ()
->   %28 = Block - : ()
->   %29 = Break L0 - : never
+>   %26 = Store [$7] %24 : ()
+>   %27 = Read borrow [%25] : &mut List[SyncError]
+>   %28 = Coerce %27 [Identity -] : &mut List[SyncError]
+>   %29 = Store [$11] %28 : ()
 >   %30 = Block - : ()
->   %31 = Read borrow [%21 as #1 .0] : FsError
->   %32 = Store [$5] %31 : ()
->   %38 = Block - : never
->   %39 = Match %21 [%38 %28 %30] : ()
->   %40 = Drop [%21] : ()
->   %41 = Block - : ()
->   %42 = Loop %41 - : ()
->   %43 = LoanEnd [$4] : ()
->   %44 = Drop [$3] : ()
->   %45 = FlagClear [$2] #9 : ()
->   %46 = Read move [$2] : List[SyncError]
->   %47 = Intrinsic Empty [] : ()
->   %48 = Intrinsic ParamOwned [1:i32] : bool
->   %49 = Drop [$1] : ()
->   %50 = Block - : ()
->   %51 = If %48 [%50 -] : ()
->   %52 = Release %53 Exit local $1 #2 : ()
->   %53 = Block %46 : List[SyncError]
+>   %31 = Block - : ()
+>   %32 = Read copy [$2 .len] : usize
+>   %33 = Break L7 %32 : never
+>   %34 = Block - : usize
+>   %35 = Scope %34 [] : usize
+>   %36 = Store [$13] %35 : ()
+>   %37 = Block - : ()
+>   %38 = Read copy [$2 .buffer .capacity] : usize
+>   %39 = Break L6 %38 : never
+>   %40 = Block - : usize
+>   %41 = Scope %40 [] : usize
+>   %42 = Read copy [$13] : usize
+>   %43 = Prim Le [%41 %42] : bool
+>   %44 = Read borrow [$11] : &mut List[SyncError]
+>   %45 = Read copy [$13] : usize
+>   %46 = Store [$16] %45 : ()
+>   %47 = Store [$17] 1:usize : ()
+>   %48 = Read copy [$17] : usize
+>   %49 = Prim Not [0:usize] : usize
+>   %50 = Read copy [$16] : usize
+>   %51 = Prim Sub [%49 %50] : usize
+>   %52 = Prim Gt [%48 %51] : bool
+>   %53 = Call std/rt.bytes/panic_with[] ("heap-exhausted", "collection capacity does not fit the address space") : never
+>   %54 = Block - : never
+>   %55 = If %52 [%54 -] : ()
+>   %56 = Read copy [$16] : usize
+>   %57 = Read copy [$17] : usize
+>   %58 = Prim Add [%56 %57] : usize
+>   %59 = Break L5 %58 : never
+>   %60 = Block - : usize
+>   %61 = Scope %60 [] : usize
+>   %62 = Call std/collections.list/impl[T] List[T].reserve_for[SyncError] (%44, %61) : ()
+>   %63 = Block - : ()
+>   %64 = If %43 [%63 -] : ()
+>   %65 = Block - : ()
+>   %66 = Read copy [$13] : usize
+>   %67 = Store [$15] %66 : ()
+>   %68 = Read copy [$2 .buffer .ptr] : Ptr[SyncError]
+>   %69 = Read copy [$15] : usize
+>   %70 = Call std/rt.memory/impl[T] Ptr[T].offset[SyncError] (%68, %69) : Ptr[SyncError]
+>   %71 = Break L4 %70 : never
+>   %72 = Block - : Ptr[SyncError]
+>   %73 = Scope %72 [] : Ptr[SyncError]
+>   %74 = Read move [$7] : SyncError
+>   %75 = Intrinsic Empty [] : ()
+>   %76 = Store [ptr %73] %74 : ()
+>   %77 = Release %76 Operation #3 : ()
+>   %78 = Read copy [$13] : usize
+>   %79 = Prim Add [%78 1:usize] : usize
+>   %80 = Store [$2 .len] %79 : ()
+>   %81 = Break L8 - : never
+>   %82 = Block - : ()
+>   %83 = Scope %82 [] : ()
+>   %84 = Break L1 - : never
+>   %85 = Block - : ()
+>   %86 = Scope %85 [] : ()
+>   %87 = LoanEnd [%25] : ()
+>   %88 = Block - : ()
+>   %89 = Break L0 - : never
+>   %90 = Block - : ()
+>   %91 = Read borrow [%21 as #1 .0] : FsError
+>   %92 = Store [$5] %91 : ()
+>   %98 = Block - : never
+>   %99 = Match %21 [%98 %88 %90] : ()
+>   %100 = Drop [%21] : ()
+>   %101 = Block - : ()
+>   %102 = Loop %101 - : ()
+>   %103 = LoanEnd [$4] : ()
+>   %104 = Drop [$3] : ()
+>   %105 = FlagClear [$2] #20 : ()
+>   %106 = Read move [$2] : List[SyncError]
+>   %107 = Intrinsic Empty [] : ()
+>   %108 = Intrinsic ParamOwned [1:i32] : bool
+>   %109 = Drop [$1] : ()
+>   %110 = Block - : ()
+>   %111 = If %108 [%110 -] : ()
+>   %112 = Release %113 Exit local $1 #2 : ()
+>   %113 = Block %106 : List[SyncError]
 >   exit sub 0 drops [$0]
 >   storage sub 0: $2 slot, $3 slot
 >   summary kept [$0] borrows [$1] writes

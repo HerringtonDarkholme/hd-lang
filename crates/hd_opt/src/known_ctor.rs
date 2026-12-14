@@ -167,31 +167,8 @@ pub fn run(b: &mut Body, copies: &dyn Fn(Ty) -> bool, temp: Symbol) -> Result<bo
     // only the root block is in none), so the relisting keeps them all.
     let order = evaluation_order(b).ok_or("known_ctor: a block left the tree")?;
     hd_tir::own::reorder(b, &order, &mut Vec::new())?;
-    compact_labels(b);
+    hd_tir::own::compact_labels(b);
     Ok(true)
-}
-
-/// Drops the labels of deleted blocks (a dead arm's, the decision's) and
-/// renumbers the rest, so every label row names a block (invariant 5).
-fn compact_labels(b: &mut Body) {
-    let mut new_of = vec![NONE; b.label_inst.len()];
-    let mut kept = Vec::with_capacity(b.label_inst.len());
-    for (l, &blk) in b.label_inst.iter().enumerate() {
-        if blk != NONE {
-            new_of[l] = u32_of(kept.len());
-            kept.push(blk);
-        }
-    }
-    if kept.len() == b.label_inst.len() {
-        return;
-    }
-    for i in 0..b.len() {
-        charge(1);
-        if matches!(b.tags[i], Tag::Break | Tag::Continue) {
-            b.data[i][0] = new_of[b.data[i][0] as usize];
-        }
-    }
-    b.label_inst = kept;
 }
 
 /// The instructions in evaluation order from the body's root: each

@@ -7,14 +7,12 @@
   (import "fixture" "rt:str" (func $rt:str (param i32) (result i32)))
   (import "fixture" "rt:memory_copy/0/0" (func $rt:memory_copy/0/0 (param i32 i32 i32)))
   (import "fixture" "rt:release_ref'2" (func $rt:release_ref'2 (param i32)))
-  (import "fixture" "rt:panic" (func $rt:panic))
+  (import "fixture" "impl[T] List[T].push[string]" (func $"impl[T] List[T].push[string]" (param i32 i32 i32)))
   (import "fixture" "release_value[Res]" (func $"release_value[Res]" (param i32 i32 i32)))
-  (import "fixture" "stack" (global $stack (mut i32)))
-  (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "forbid" (global $forbid (mut i32)))
-  (import "fixture" "heap" (memory $heap 129))
+  (import "fixture" "heap" (memory $heap 1))
   (import "fixture" "table0" (table $table0 3 funcref))
-  (func $"impl Disposable for Res.dispose'1" (param $self'1 i32) (local $self'2 i32) (local $value.0 i32) (local $size i32) (local $t0 i32)
+  (func $"impl Disposable for Res.dispose" (param $self'1 i32) (local $self'2 i32) (local $value.0 i32) (local $size i32) (local $t0 i32)
     ;; 15 |         self.log.push(self.name)
     local.get $self'1
     i32.load $heap offset=8
@@ -158,172 +156,54 @@
     end
     local.get $t.1
   )
-  (func $guarded (param $log i32) (param $s.0 i32) (param $s.1 i32) (param $n i32) (result i32) (local $t1 i32) (local $t2 i32) (local $t3 i32) (local $t0 i32)
+  (func $guarded (param $log i32) (param $s.0 i32) (param $s.1 i32) (param $n i32) (result i32) (local $r.name.1 i32) (local $r.name.0 i32) (local $t0 i32)
     ;; 24 |     using r = Res { name: s + "?", log: log }
-    global.get $stack
-    global.get $stack_limit
-    i32.sub
-    i32.const 24
-    i32.lt_u
-    if
-      call $rt:panic
-      unreachable
-    end
-    global.get $stack
-    i32.const 24
-    i32.sub
-    local.tee $t0
-    global.set $stack
     local.get $s.1
     i32.const 1
     i32.add
-    local.tee $t1
+    local.tee $r.name.1
     call $rt:str
-    local.tee $t2
-    local.tee $t3
+    local.tee $r.name.0
+    local.tee $t0
     local.get $s.0
     local.get $s.1
     call $rt:memory_copy/0/0
-    local.get $t3
+    local.get $t0
     local.get $s.1
     i32.add
     i32.const 63
     i32.store8 $heap
-    local.get $t0
-    i64.const 0
-    i64.store $heap
-    local.get $t0
-    local.get $t2
-    i32.store $heap offset=8
-    local.get $t0
-    local.get $t1
-    i32.store $heap offset=12
-    local.get $t0
-    local.get $log
-    i32.store $heap offset=16
     ;; 25 |     if n < 0:
     local.get $n
     i32.const 0
     i32.lt_s
     if
     ;; 26 |         panic("negative")
-      i32.const 466 ;; &"negative"
+      i32.const 390 ;; &"negative"
       i32.const 8
       i32.const 1
       call_indirect $table0 (param i32 i32)
       unreachable
     ;; 25 |     if n < 0:
     end
-    ;; 27 |     r.name.len()
-    local.get $t0
-    i32.load $heap offset=12
     ;; 24 |     using r = Res { name: s + "?", log: log }
     global.get $forbid
     i32.const 1
     i32.add
     global.set $forbid
-    local.get $t0
-    i32.const 8
-    i32.add
-    call $"impl Disposable for Res.dispose'2"
+    local.get $log
+    local.get $r.name.0
+    local.get $r.name.1
+    call $"impl[T] List[T].push[string]"
     global.get $forbid
     i32.const -1
     i32.add
     global.set $forbid
-    local.get $t0
-    i32.load $heap offset=8
-    local.get $t0
-    i32.load $heap offset=12
-    local.get $t0
-    i32.load $heap offset=16
+    i32.const 0
+    i32.const 0
+    local.get $log
     call $"release_value[Res]"
-    local.get $t0
-    i32.const 24
-    i32.add
-    global.set $stack
-  )
-  (func $"impl Disposable for Res.dispose'2" (param $self'1 i32) (local $self'2 i32) (local $value.0 i32) (local $size i32) (local $t0 i32)
-    ;; 15 |         self.log.push(self.name)
-    local.get $self'1
-    i32.load $heap offset=8
-    local.tee $self'2
-    if
-      local.get $self'2
-      i32.const 8
-      i32.sub
-      i32.load $heap
-      if
-        local.get $self'2
-        call $retain_known
-      end
-    end
-    local.get $self'1
-    i32.load $heap
-    local.get $self'1
-    i32.load $heap offset=4
-    local.set $self'1
-    local.set $value.0
-    local.get $self'2
-    i32.load $heap offset=8
-    local.set $size
-    local.get $self'2
-    i32.load $heap offset=4
-    local.get $size
-    i32.le_u
-    if
-      i32.const 1
-      i32.const -1
-      local.get $size
-      i32.sub
-      i32.gt_u
-      if
-        i32.const 16 ;; &"heap-exhausted"
-        i32.const 14
-        i32.const 65 ;; &"collection capacity does not fit the address space"
-        i32.const 50
-        i32.const 0
-        call_indirect $table0 (param i32 i32 i32 i32)
-        unreachable
-      end
-      local.get $self'2
-      local.get $size
-      i32.const 1
-      i32.add
-      call $"impl[T] List[T].reserve_for[string]"
-    end
-    local.get $self'2
-    i32.load $heap
-    local.get $size
-    i32.const 8
-    i32.mul
-    i32.add
-    local.set $t0
-    local.get $value.0
-    if
-      local.get $value.0
-      call $retain
-    end
-    local.get $t0
-    local.get $value.0
-    i32.store $heap
-    local.get $t0
-    local.get $self'1
-    i32.store $heap offset=4
-    local.get $self'2
-    local.get $size
-    i32.const 1
-    i32.add
-    i32.store $heap offset=8
-    local.get $self'2
-    if
-      local.get $self'2
-      i32.const 8
-      i32.sub
-      i32.load $heap
-      if
-        local.get $self'2
-        call $rt:release_ref'1
-      end
-    end
+    ;; 27 |     r.name.len()
+    local.get $r.name.1
   )
 )

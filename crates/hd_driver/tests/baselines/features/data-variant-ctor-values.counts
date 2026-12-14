@@ -14,11 +14,12 @@ enum SyncError:
 
 fn wrap_all(errors: List[FsError]) -> List[SyncError]:
     [for e in errors => SyncError.Fs(e)]
+> app/main/wrap_all
+>   retain app.main.SyncError (stored)
+>   release app.main.FsError? (last use)
 
 fn wrap_with(errors: List[FsError], wrap: fn(FsError) -> SyncError) -> List[SyncError]:
     [for e in errors => wrap(e)]
-> app/main/wrap_with
->   release app.main.FsError? (last use)
 > app/main/wrap_with
 >   release app.main.FsError? (last use)
 

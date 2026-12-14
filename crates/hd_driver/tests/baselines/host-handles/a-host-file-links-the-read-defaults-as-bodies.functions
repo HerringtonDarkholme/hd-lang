@@ -991,7 +991,6 @@ std/rt.cycle/trace_resolved#0
 std/format/Display.write#0 [std.path.Path]
 std/iter/impl[T] FromListLiteral[T] for List[T].literal_push#0 [u64]
 std/rt.cycle/collection_due#0
-std/text/impl StringBuilder.build#0
 std/collections.list/impl[T] List[T].reserve#0 [u8]
 std/rt.cycle/mark#0
 std/collections.list/impl[T] List[T].with_capacity#0 [*std.meta.Inspectable]

@@ -2,7 +2,6 @@
 (module
   (import "fixture" "Iterator.count[std.collections.set.Difference[i32, &()], &i32]" (func $"Iterator.count[std.collections.set.Difference[i32, &()], &i32]" (param i32 i32 i32 i32) (result i32)))
   (import "fixture" "impl[T < Eq & Hash] Set[T].is_subset[i32]" (func $"impl[T < Eq & Hash] Set[T].is_subset[i32]" (param i32 i32) (result i32)))
-  (import "fixture" "impl[T < Eq & Hash] Set[T].is_superset[i32]" (func $"impl[T < Eq & Hash] Set[T].is_superset[i32]" (param i32 i32) (result i32)))
   (import "fixture" "impl[T < Eq & Hash, 'a] Iterator[&'a T] for SetIter[T, 'a].next[i32]" (func $"impl[T < Eq & Hash, 'a] Iterator[&'a T] for SetIter[T, 'a].next[i32]" (param i32) (result i32)))
   (import "fixture" "impl[T < Eq & Hash] Set[T].contains[i32]" (func $"impl[T < Eq & Hash] Set[T].contains[i32]" (param i32 i32) (result i32)))
   (import "fixture" "impl[T < Eq & Hash] Set[T].is_disjoint[i32]" (func $"impl[T < Eq & Hash] Set[T].is_disjoint[i32]" (param i32 i32) (result i32)))
@@ -58,9 +57,9 @@
   )
   (func $superset (param $left i32) (param $right i32) (result i32)
     ;; 28 |     left.is_superset(right)
-    local.get $left
     local.get $right
-    return_call $"impl[T < Eq & Hash] Set[T].is_superset[i32]"
+    local.get $left
+    return_call $"impl[T < Eq & Hash] Set[T].is_subset[i32]"
   )
   (func $"impl[T < Eq & Hash, 'a] Iterator[&'a T] for Difference[T, 'a].next[i32]" (param $t0 i32) (result i32) (local $t1 i32)
     block

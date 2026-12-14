@@ -17,10 +17,6 @@ impl Disposable for Guard:
 >   retain *mut List[string] (second owner)
 >   retain string (stored)
 >   release *mut List[string] (last use)
-> app/main/impl Disposable for Guard.dispose
->   retain *mut List[string] (second owner)
->   retain string (stored)
->   release *mut List[string] (last use)
 
 impl AutoClosing for Guard:
     pass
