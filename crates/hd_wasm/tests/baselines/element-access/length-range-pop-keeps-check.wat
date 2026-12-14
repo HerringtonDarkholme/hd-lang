@@ -3,21 +3,23 @@
   (import "fixture" "impl[T] List[T].pop[i32]" (func $"impl[T] List[T].pop[i32]" (param i32) (result i32 i32)))
   (import "fixture" "heap" (memory $heap 1))
   (import "fixture" "table0" (table $table0 2 funcref))
-  (func $total (param $xs i32) (result i32) (local $sum i32) (local $t1 i32) (local $t0 i32) (local $key i32)
+  (func $total (param $xs i32) (result i32) (local $sum i32) (local $t1 i32) (local $t0 i32) (local $value i32)
+    ;; 7 |     for i in 0..n:
+    i32.const 0
     ;; 5 |     n := xs.len()
     local.get $xs
     i32.load $heap offset=8
     ;; 7 |     for i in 0..n:
     local.set $t0
+    local.set $t1
     block
       loop
         local.get $t1
         local.get $t0
-        i32.lt_u
-        i32.eqz
+        i32.ge_u
         br_if 1
         local.get $t1
-        local.get $t1
+        local.tee $value
         i32.const 1
         i32.add
         local.set $t1
@@ -27,7 +29,7 @@
         drop
         drop
     ;; 9 |         sum += xs[i]
-        local.tee $key
+        local.get $value
         local.get $xs
         i32.load $heap offset=8
         i32.ge_u
@@ -43,7 +45,7 @@
         local.get $sum
         local.get $xs
         i32.load $heap
-        local.get $key
+        local.get $value
         i32.const 4
         i32.mul
         i32.add

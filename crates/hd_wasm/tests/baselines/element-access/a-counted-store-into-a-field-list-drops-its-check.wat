@@ -2,26 +2,26 @@
 (module
   (import "fixture" "heap" (memory $heap 1))
   (import "fixture" "table0" (table $table0 2 funcref))
-  (func $bump (param $b i32) (result i64) (local $s i64) (local $t1 i32) (local $t0 i32) (local $i i32) (local $value i64)
+  (func $bump (param $b i32) (result i64) (local $s i64) (local $t1 i32) (local $t0 i32) (local $value'1 i32) (local $value'2 i64)
     ;; 11 |     for i in 0..b.xs.len():
+    i32.const 0
     local.get $b
     i32.load $heap offset=8
     local.set $t0
+    local.set $t1
     block
       loop
         local.get $t1
         local.get $t0
-        i32.lt_u
-        i32.eqz
+        i32.ge_u
         br_if 1
         local.get $t1
-        local.set $i
-        local.get $t1
+        local.tee $value'1
         i32.const 1
         i32.add
         local.set $t1
     ;; 12 |         b.xs[i] = b.xs[i] + 1
-        local.get $i
+        local.get $value'1
         local.get $b
         i32.load $heap offset=8
         i32.ge_u
@@ -36,37 +36,24 @@
         end
         local.get $b
         i32.load $heap
-        local.get $i
+        local.get $value'1
         i32.const 8
         i32.mul
         i32.add
         i64.load $heap
         i64.const 1
         i64.add
-        local.set $value
-        local.get $i
-        local.get $b
-        i32.load $heap offset=8
-        i32.ge_u
-        if
-          i32.const 239 ;; &"index-out-of-bounds"
-          i32.const 19
-          i32.const 258 ;; &"list index out of bounds"
-          i32.const 24
-          i32.const 0
-          call_indirect $table0 (param i32 i32 i32 i32)
-          unreachable
-        end
+        local.set $value'2
         local.get $b
         i32.load $heap
-        local.get $i
+        local.get $value'1
         i32.const 8
         i32.mul
         i32.add
-        local.get $value
+        local.get $value'2
         i64.store $heap
     ;; 13 |         s = s + b.xs[i]
-        local.get $i
+        local.get $value'1
         local.get $b
         i32.load $heap offset=8
         i32.ge_u
@@ -82,7 +69,7 @@
         local.get $s
         local.get $b
         i32.load $heap
-        local.get $i
+        local.get $value'1
         i32.const 8
         i32.mul
         i32.add

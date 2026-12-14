@@ -57,19 +57,18 @@
       loop
         local.get $t0
         i32.const 3
-        i32.lt_u
-        i32.eqz
+        i32.ge_u
         br_if 1
         local.get $t0
-        local.get $t0
+        local.tee $env
         i32.const 1
         i32.add
         local.set $t0
-    ;; 30 |             value = i
-        local.set $value
     ;; 31 |             total += read()
         local.get $total
-        local.get $value
+    ;; 30 |             value = i
+        local.get $env
+    ;; 31 |             total += read()
         i32.add
         local.set $total
     ;; 29 |         for i in 0..3:

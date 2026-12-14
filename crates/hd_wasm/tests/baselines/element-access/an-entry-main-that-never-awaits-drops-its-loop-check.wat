@@ -8,7 +8,7 @@
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (func $main (param $provider0 i32) (param $provider0.vtable i32) (param $provider1 i32) (param $provider1.vtable i32) (local $xs.buffer.ptr i32) (local $xs.buffer.capacity i32) (local $sum i32) (local $t0 i32) (local $key i32)
+  (func $main (param $provider0 i32) (param $provider0.vtable i32) (param $provider1 i32) (param $provider1.vtable i32) (local $xs.buffer.ptr i32) (local $xs.buffer.capacity i32) (local $sum i32) (local $t0 i32) (local $value i32)
     ;; 9 |     xs := [1, 2, 3]
     global.get $stack
     global.get $stack_limit
@@ -94,19 +94,17 @@
       loop
         local.get $t0
         local.get $provider1.vtable
-        i32.lt_u
-        i32.eqz
+        i32.ge_u
         br_if 1
         local.get $t0
-        local.get $t0
+        local.tee $value
         i32.const 1
         i32.add
         local.set $t0
     ;; 13 |         sum += xs[i]
-        local.set $key
         local.get $sum
         local.get $xs.buffer.ptr
-        local.get $key
+        local.get $value
         i32.const 4
         i32.mul
         i32.add

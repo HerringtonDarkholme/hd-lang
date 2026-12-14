@@ -2,8 +2,8 @@
 # @dump: tir own counts wat
 # @build: v8 release
 # Feature: Range Expressions (spec/lang/05-expressions.md, #1364).
-# expected: a range is two plain numbers: no allocation and no count;
-# `lens` reads each element with no count.
+# expected: range bounds and the inclusive flag are plain values with
+# no allocation or count. `lens` reads each element without retaining it.
 use std.ops.Range
 
 fn make(n: usize) -> Range[usize]:
@@ -28,46 +28,40 @@ fn lens(xs: List[string]) -> usize:
 > app/main/lens
 >   local $0 xs: List[string] [param read captured]
 >   local $1 n: usize [read assigned mutated]
->   local $2 $cur: usize [assigned]
->   local $3 $end: usize [assigned]
->   local $4 $incl: bool [assigned]
->   local $5 i: usize [read assigned]
+>   local $2 $ref: RangeIter[usize] [read assigned captured captured-assigned]
+>   local $3 $iter: &mut RangeIter[usize] [assigned]
+>   local $4 i: usize [read assigned]
 >   %0 = Store [$1] 0:usize : ()
 >   %35 = Block %34 : usize
     for i in 0..xs.len():
 >   %1 = Ref local [$0] : &List[string]
 >   %2 = Call std/collections.list/impl[T] List[T].len[string] (%1) : usize
 >   %3 = NewStruct [0:usize %2 0:bool] : Range[usize]
->   %4 = Read copy [%3 .start] : usize
+>   %4 = Call std/iter/Iterable.into_iter for Range[usize] [usize] via Impl (%3) : RangeIter[usize]
 >   %5 = Store [$2] %4 : ()
->   %6 = Read copy [%3 .end] : usize
+>   %6 = Ref mut local [$2] : &mut RangeIter[usize]
 >   %7 = Store [$3] %6 : ()
->   %8 = Read copy [%3 .inclusive] : bool
->   %9 = Store [$4] %8 : ()
->   %10 = Read copy [$2] : usize
->   %11 = Read copy [$3] : usize
->   %12 = Prim Lt [%10 %11] : bool
->   %13 = Read copy [$2] : usize
->   %14 = Store [$5] %13 : ()
->   %15 = Read copy [$2] : usize
->   %16 = Prim Add [%15 1:usize] : usize
->   %17 = Store [$2] %16 : ()
->   %28 = Block - : ()
->   %29 = Break L0 - : never
->   %30 = Block - : ()
->   %31 = If %12 [%28 %30] : ()
+>   %8 = Read borrow [$3] : &mut RangeIter[usize]
+>   %9 = Call std/iter/Iterator.next for RangeIter[usize] [usize] via Impl (%8) : usize?
+>   %20 = Block - : ()
+>   %21 = Break L0 - : never
+>   %22 = Block - : ()
+>   %23 = Read copy [%9 as #1 .0] : usize
+>   %24 = Store [$4] %23 : ()
+>   %30 = Block - : never
+>   %31 = Match %9 [%30 %20 %22] : ()
 >   %32 = Block - : ()
 >   %33 = Loop %32 - : ()
         n += xs[i].len()
->   %18 = Read copy [$1] : usize
->   %19 = Ref local [$0] : &List[string]
->   %20 = Read copy [$5] : usize
->   %21 = Call std/ops/Index.index for List[string] [usize] via Impl (%19, %20) : &string
->   %22 = Ref local [*%21] : &string
->   %23 = LoanBegin %22 #0 : ()
->   %24 = Call std/text/impl string.len[] (%22) : usize
->   %25 = LoanClose %23 : ()
->   %26 = Prim Add [%18 %24] : usize
->   %27 = Store [$1] %26 : ()
+>   %10 = Read copy [$1] : usize
+>   %11 = Ref local [$0] : &List[string]
+>   %12 = Read copy [$4] : usize
+>   %13 = Call std/ops/Index.index for List[string] [usize] via Impl (%11, %12) : &string
+>   %14 = Ref local [*%13] : &string
+>   %15 = LoanBegin %14 #0 : ()
+>   %16 = Call std/text/impl string.len[] (%14) : usize
+>   %17 = LoanClose %15 : ()
+>   %18 = Prim Add [%10 %16] : usize
+>   %19 = Store [$1] %18 : ()
     n
 >   %34 = Read copy [$1] : usize

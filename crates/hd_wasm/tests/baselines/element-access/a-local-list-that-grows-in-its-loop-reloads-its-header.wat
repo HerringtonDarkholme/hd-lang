@@ -3,23 +3,22 @@
   (import "fixture" "impl[T] List[T].reserve_for[i64]" (func $"impl[T] List[T].reserve_for[i64]" (param i32 i32)))
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 2 funcref))
-  (func $grow (param $n i32) (result i64) (local $xs.buffer.ptr i32) (local $xs.buffer.capacity i32) (local $xs.len i32) (local $t1 i32) (local $t2 i32) (local $sum i64) (local $t0 i32) (local $key i32) (local $value i64)
+  (func $grow (param $n i32) (result i64) (local $xs.buffer.ptr i32) (local $xs.buffer.capacity i32) (local $xs.len i32) (local $t1 i32) (local $t2 i32) (local $sum i64) (local $t0 i32) (local $value'1 i32) (local $value'2 i64)
     ;; ...
     ;; 12 |     for i in 0..n:
     block
       loop
         local.get $t0
         local.get $n
-        i32.lt_u
-        i32.eqz
+        i32.ge_u
         br_if 1
         local.get $t0
-        local.get $t0
+        local.tee $value'1
         i32.const 1
         i32.add
         local.set $t0
     ;; 13 |         sum += xs[i]
-        local.tee $key
+        local.get $value'1
         local.get $xs.len
         i32.ge_u
         if
@@ -33,7 +32,7 @@
         end
         local.get $sum
         local.get $xs.buffer.ptr
-        local.get $key
+        local.get $value'1
         i32.const 8
         i32.mul
         i32.add
@@ -41,7 +40,7 @@
         i64.add
         local.tee $sum
     ;; 14 |         xs.push(sum)
-        local.set $value
+        local.set $value'2
         local.get $xs.buffer.capacity
         local.get $xs.len
         i32.le_u
@@ -119,7 +118,7 @@
         i32.const 8
         i32.mul
         i32.add
-        local.get $value
+        local.get $value'2
         i64.store $heap
         local.get $xs.len
         i32.const 1

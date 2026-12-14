@@ -401,6 +401,10 @@ pub struct MapIter[K < Eq & Hash, V, 'a]:
     left: usize
 
 impl[K < Eq & Hash, V, 'a] Iterator[(&'a K, &'a V)] for MapIter[K, V, 'a]:
+    fn size_hint(&self) -> (usize, usize?):
+        count := self.len()
+        (count, .Some(count))
+
     fn next(&mut self) -> (&'a K, &'a V)?:
         while self.at < self.items.used:
             index := self.at

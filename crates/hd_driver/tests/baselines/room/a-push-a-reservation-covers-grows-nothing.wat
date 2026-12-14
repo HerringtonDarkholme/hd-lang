@@ -2,8 +2,6 @@
 (module
   (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "impl[T] List[T].with_capacity[i32]" (func $"impl[T] List[T].with_capacity[i32]" (param i32) (result i32 i32 i32)))
-  (import "fixture" "std/rt.alloc/release_value[std.collections.list.ListIntoIter[i64]]'1" (func $"std/rt.alloc/release_value[std.collections.list.ListIntoIter[i64]]'1" (param i32)))
-  (import "fixture" "release_value[std.rt.memory.Buffer[i32]]" (func $"release_value[std.rt.memory.Buffer[i32]]" (param i32)))
   (import "fixture" "impl[T] List[T].reserve_for[usize]" (func $"impl[T] List[T].reserve_for[usize]" (param i32 i32)))
   (import "fixture" "impl[T] List[T].with_capacity[i64]" (func $"impl[T] List[T].with_capacity[i64]" (param i32) (result i32 i32 i32)))
   (import "fixture" "impl[T] List[T].reserve[i64]" (func $"impl[T] List[T].reserve[i64]" (param i32 i32)))
@@ -19,13 +17,13 @@
   (import "fixture" "release_value[List[i32]]" (func $"release_value[List[i32]]" (param i32)))
   (import "fixture" "debug[List[i64]]" (func $"debug[List[i64]]" (param i32 i32 i32) (result i32 i32)))
   (import "fixture" "impl[T] Iterator[T] for ListIntoIter[T].next[i64]" (func $"impl[T] Iterator[T] for ListIntoIter[T].next[i64]" (param i32) (result i32 i64)))
-  (import "fixture" "std/rt.alloc/release_value[std.collections.list.ListIntoIter[i64]]'2" (func $"std/rt.alloc/release_value[std.collections.list.ListIntoIter[i64]]'2" (param i32)))
+  (import "fixture" "release_value[std.collections.list.ListIntoIter[i64]]" (func $"release_value[std.collections.list.ListIntoIter[i64]]" (param i32)))
   (import "fixture" "room" (func $room (param i32 i32 i32) (result i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 4 funcref))
-  (func $ranged (param $n i32) (result i32 i32 i32) (local $t1 i32) (local $size i32) (local $value i32) (local $t0 i32) (local $t2 i32)
+  (func $ranged (param $n i32) (result i32 i32 i32) (local $t1 i32) (local $value i32) (local $jumps i64) (local $t2 i32) (local $size i32) (local $t0 i32)
     ;; 10 |     [for i in 0..n => i * 3]
     global.get $stack
     global.get $stack_limit
@@ -42,61 +40,49 @@
     local.tee $t0
     global.set $stack
     i32.const 0
+    local.set $t1
+    block
+      block
+        local.get $t1
+        local.get $n
+        i32.ge_u
+        i32.eqz
+        br_if 0
+        br 1
+      end
+      local.get $n
+      i64.extend_i32_u
+      local.get $t1
+      i64.extend_i32_u
+      i64.sub
+      i64.const 1
+      i64.sub
+      i64.const 1
+      i64.div_u
+      local.tee $jumps
+      i64.const 4294967295
+      i64.ge_u
+      if
+        i32.const -1
+        local.set $value
+        br 1
+      end
+      local.get $jumps
+      i32.wrap_i64
+      i32.const 1
+      i32.add
+      local.set $value
+    end
+    local.get $value
     call $"impl[T] List[T].with_capacity[i32]"
     local.set $value
     local.set $size
-    local.set $t1
+    local.set $t2
     local.get $t0
     i64.const 0
     i64.store $heap
     local.get $t0
-    local.get $t1
-    i32.store $heap offset=8
-    local.get $t0
-    local.get $size
-    i32.store $heap offset=12
-    local.get $t0
-    local.get $value
-    i32.store $heap offset=16
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=20
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=24
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=28
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=32
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=36
-    local.get $n
-    call $"impl[T] List[T].with_capacity[i32]"
-    local.set $value
-    local.set $size
-    local.set $t1
-    local.get $t0
-    i32.load $heap offset=20
-    if
-      local.get $t0
-      i32.const 8
-      i32.add
-      call $"std/rt.alloc/release_value[std.collections.list.ListIntoIter[i64]]'1"
-    else
-      local.get $t0
-      i32.load $heap offset=24
-      if
-        local.get $t0
-        i32.const 8
-        i32.add
-        call $"release_value[std.rt.memory.Buffer[i32]]"
-      end
-    end
-    local.get $t0
-    local.get $t1
+    local.get $t2
     i32.store $heap offset=8
     local.get $t0
     local.get $size
@@ -121,16 +107,16 @@
     i32.store $heap offset=36
     block
       loop
-        local.get $t2
+        local.get $t1
         local.get $n
-        i32.lt_u
-        i32.eqz
+        i32.ge_u
         br_if 1
-        local.get $t2
-        local.get $t2
+        local.get $t1
+        local.tee $value
         i32.const 1
         i32.add
-        local.set $t2
+        local.set $t1
+        local.get $value
         i32.const 3
         i32.mul
         local.set $value
@@ -712,7 +698,7 @@
     i32.add
     global.set $stack
   )
-  (func $listed (param $xs.buffer.ptr i32) (param $xs.buffer.capacity i32) (param $xs.len i32) (result i32 i32 i32) (local $t3 i32) (local $t2 i32) (local $t1 i32) (local $t0 i32) (local $x i64)
+  (func $listed (param $xs.buffer.ptr i32) (param $xs.buffer.capacity i32) (param $xs.len i32) (result i32 i32 i32) (local $t0 i32) (local $x i64)
     ;; 19 |     [for x in xs => x + 1]
     global.get $stack
     global.get $stack_limit
@@ -728,38 +714,6 @@
     i32.sub
     local.tee $t0
     global.set $stack
-    i32.const 0
-    call $"impl[T] List[T].with_capacity[i64]"
-    local.set $t1
-    local.set $t2
-    local.set $t3
-    local.get $t0
-    i64.const 0
-    i64.store $heap
-    local.get $t0
-    local.get $t3
-    i32.store $heap offset=8
-    local.get $t0
-    local.get $t2
-    i32.store $heap offset=12
-    local.get $t0
-    local.get $t1
-    i32.store $heap offset=16
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=20
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=24
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=28
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=32
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=36
     local.get $t0
     i64.const 0
     i64.store $heap offset=40
@@ -793,6 +747,42 @@
     local.get $t0
     i32.const 1
     i32.store $heap offset=84
+    local.get $t0
+    i32.load $heap offset=60
+    local.get $t0
+    i32.load $heap offset=56
+    i32.sub
+    call $"impl[T] List[T].with_capacity[i64]"
+    local.set $xs.buffer.ptr
+    local.set $xs.buffer.capacity
+    local.set $xs.len
+    local.get $t0
+    i64.const 0
+    i64.store $heap
+    local.get $t0
+    local.get $xs.len
+    i32.store $heap offset=8
+    local.get $t0
+    local.get $xs.buffer.capacity
+    i32.store $heap offset=12
+    local.get $t0
+    local.get $xs.buffer.ptr
+    i32.store $heap offset=16
+    local.get $t0
+    i32.const 1
+    i32.store $heap offset=20
+    local.get $t0
+    i32.const 1
+    i32.store $heap offset=24
+    local.get $t0
+    i32.const 1
+    i32.store $heap offset=28
+    local.get $t0
+    i32.const 1
+    i32.store $heap offset=32
+    local.get $t0
+    i32.const 1
+    i32.store $heap offset=36
     block
       loop
         local.get $t0
@@ -867,7 +857,7 @@
     local.get $t0
     i32.const 48
     i32.add
-    call $"std/rt.alloc/release_value[std.collections.list.ListIntoIter[i64]]'2"
+    call $"release_value[std.collections.list.ListIntoIter[i64]]"
     local.get $t0
     i32.load $heap offset=8
     local.get $t0
@@ -888,7 +878,7 @@
     i32.add
     global.set $stack
   )
-  (func $signed (param $n i32) (result i32 i32 i32) (local $t1 i32) (local $size i32) (local $value i32) (local $t0 i32) (local $t3 i32) (local $t2 i64)
+  (func $signed (param $n i32) (result i32 i32 i32) (local $t1 i32) (local $value i32) (local $jumps i64) (local $t2 i32) (local $size i32) (local $t0 i32)
     ;; 13 |     [for i in 0..n => (i * 31 + 7) % 100003]
     global.get $stack
     global.get $stack_limit
@@ -905,74 +895,49 @@
     local.tee $t0
     global.set $stack
     i32.const 0
+    local.set $t1
+    block
+      block
+        local.get $t1
+        local.get $n
+        i32.ge_s
+        i32.eqz
+        br_if 0
+        br 1
+      end
+      local.get $n
+      i64.extend_i32_s
+      local.get $t1
+      i64.extend_i32_s
+      i64.sub
+      i64.const 1
+      i64.sub
+      i64.const 1
+      i64.div_u
+      local.tee $jumps
+      i64.const 4294967295
+      i64.ge_u
+      if
+        i32.const -1
+        local.set $value
+        br 1
+      end
+      local.get $jumps
+      i32.wrap_i64
+      i32.const 1
+      i32.add
+      local.set $value
+    end
+    local.get $value
     call $"impl[T] List[T].with_capacity[i32]"
     local.set $value
     local.set $size
-    local.set $t1
+    local.set $t2
     local.get $t0
     i64.const 0
     i64.store $heap
     local.get $t0
-    local.get $t1
-    i32.store $heap offset=8
-    local.get $t0
-    local.get $size
-    i32.store $heap offset=12
-    local.get $t0
-    local.get $value
-    i32.store $heap offset=16
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=20
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=24
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=28
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=32
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=36
-    local.get $n
-    i64.extend_i32_s
-    local.set $t2
-    i64.const 0
     local.get $t2
-    i64.lt_s
-    if (result i32)
-      local.get $t2
-      i64.const 0
-      i64.sub
-      i32.wrap_i64
-    else
-      i32.const 0
-    end
-    call $"impl[T] List[T].with_capacity[i32]"
-    local.set $value
-    local.set $size
-    local.set $t1
-    local.get $t0
-    i32.load $heap offset=20
-    if
-      local.get $t0
-      i32.const 8
-      i32.add
-      call $"std/rt.alloc/release_value[std.collections.list.ListIntoIter[i64]]'1"
-    else
-      local.get $t0
-      i32.load $heap offset=24
-      if
-        local.get $t0
-        i32.const 8
-        i32.add
-        call $"release_value[std.rt.memory.Buffer[i32]]"
-      end
-    end
-    local.get $t0
-    local.get $t1
     i32.store $heap offset=8
     local.get $t0
     local.get $size
@@ -997,16 +962,16 @@
     i32.store $heap offset=36
     block
       loop
-        local.get $t3
+        local.get $t1
         local.get $n
-        i32.lt_s
-        i32.eqz
+        i32.ge_s
         br_if 1
-        local.get $t3
-        local.get $t3
+        local.get $t1
+        local.tee $value
         i32.const 1
         i32.add
-        local.set $t3
+        local.set $t1
+        local.get $value
         i32.const 31
         i32.mul
         i32.const 7
@@ -1080,7 +1045,7 @@
     i32.add
     global.set $stack
   )
-  (func $offset (param $a i32) (param $n i32) (result i32 i32 i32) (local $t1 i32) (local $size i32) (local $value i32) (local $t0 i32) (local $t2 i64) (local $t3 i64)
+  (func $offset (param $a i32) (param $n i32) (result i32 i32 i32) (local $value i32) (local $jumps i64) (local $t1 i32) (local $size i32) (local $t0 i32)
     ;; 16 |     [for i in a..n => i]
     global.get $stack
     global.get $stack_limit
@@ -1096,7 +1061,39 @@
     i32.sub
     local.tee $t0
     global.set $stack
-    i32.const 0
+    block
+      block
+        local.get $a
+        local.get $n
+        i32.ge_s
+        i32.eqz
+        br_if 0
+        br 1
+      end
+      local.get $n
+      i64.extend_i32_s
+      local.get $a
+      i64.extend_i32_s
+      i64.sub
+      i64.const 1
+      i64.sub
+      i64.const 1
+      i64.div_u
+      local.tee $jumps
+      i64.const 4294967295
+      i64.ge_u
+      if
+        i32.const -1
+        local.set $value
+        br 1
+      end
+      local.get $jumps
+      i32.wrap_i64
+      i32.const 1
+      i32.add
+      local.set $value
+    end
+    local.get $value
     call $"impl[T] List[T].with_capacity[i32]"
     local.set $value
     local.set $size
@@ -1128,79 +1125,17 @@
     local.get $t0
     i32.const 1
     i32.store $heap offset=36
-    local.get $a
-    i64.extend_i32_s
-    local.tee $t2
-    local.get $n
-    i64.extend_i32_s
-    local.tee $t3
-    i64.lt_s
-    if (result i32)
-      local.get $t3
-      local.get $t2
-      i64.sub
-      i32.wrap_i64
-    else
-      i32.const 0
-    end
-    call $"impl[T] List[T].with_capacity[i32]"
-    local.set $value
-    local.set $size
-    local.set $t1
-    local.get $t0
-    i32.load $heap offset=20
-    if
-      local.get $t0
-      i32.const 8
-      i32.add
-      call $"std/rt.alloc/release_value[std.collections.list.ListIntoIter[i64]]'1"
-    else
-      local.get $t0
-      i32.load $heap offset=24
-      if
-        local.get $t0
-        i32.const 8
-        i32.add
-        call $"release_value[std.rt.memory.Buffer[i32]]"
-      end
-    end
-    local.get $t0
-    local.get $t1
-    i32.store $heap offset=8
-    local.get $t0
-    local.get $size
-    i32.store $heap offset=12
-    local.get $t0
-    local.get $value
-    i32.store $heap offset=16
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=20
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=24
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=28
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=32
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=36
     block
       loop
         local.get $a
         local.get $n
-        i32.lt_s
-        i32.eqz
+        i32.ge_s
         br_if 1
         local.get $a
-        local.get $a
+        local.tee $value
         i32.const 1
         i32.add
         local.set $a
-        local.set $value
         local.get $t0
         i32.load $heap offset=16
         local.set $size
@@ -1267,7 +1202,7 @@
     i32.add
     global.set $stack
   )
-  (func $sized (param $n i32) (result i32 i32 i32) (local $value i32) (local $t0 i32) (local $t1 i32) (local $size i32)
+  (func $sized (param $n i32) (result i32 i32 i32) (local $t1 i32) (local $t0 i32) (local $value i32) (local $size i32)
     ;; 29 |     let mut out = List::[usize].with_capacity(n)
     global.get $stack
     global.get $stack_limit
@@ -1287,12 +1222,12 @@
     i32.const 4
     i32.const 4
     call $room
-    local.set $value
+    local.set $t1
     local.get $t0
     i64.const 0
     i64.store $heap
     local.get $t0
-    local.get $value
+    local.get $t1
     i32.store $heap offset=8
     local.get $t0
     local.get $n
@@ -1316,19 +1251,21 @@
     i32.const 1
     i32.store $heap offset=36
     ;; 30 |     for i in 0..n:
+    i32.const 0
+    local.set $t1
     block
       loop
         local.get $t1
         local.get $n
-        i32.lt_u
-        i32.eqz
+        i32.ge_u
         br_if 1
         local.get $t1
-        local.get $t1
+        local.tee $value
         i32.const 1
         i32.add
         local.set $t1
     ;; 31 |         out.push(i + 1)
+        local.get $value
         i32.const 1
         i32.add
         local.set $value

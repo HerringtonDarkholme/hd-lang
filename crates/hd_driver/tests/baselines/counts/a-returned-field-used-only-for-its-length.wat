@@ -5,33 +5,37 @@
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "heap" (memory $heap 1))
   (import "fixture" "table0" (table $table0 2 funcref))
-  (func $query (param $rows i32) (param $rounds i32) (result i32) (local $total i32) (local $t0 i32) (local $t1 i32) (local $key i32)
+  (func $query (param $rows i32) (param $rounds i32) (result i32) (local $total i32) (local $t0 i32) (local $t1 i32) (local $value i32)
     ;; 13 |     for i in 0..rounds:
+    i32.const 0
+    local.set $t0
     block
       loop
+    ;; 14 |         total += field(rows[i % rows.len()]).len()
+        local.get $rows
+        i32.load $heap offset=8
+        local.set $t1
+    ;; 13 |     for i in 0..rounds:
         local.get $t0
         local.get $rounds
-        i32.lt_u
-        i32.eqz
+        i32.ge_u
         br_if 1
         local.get $t0
-        local.get $t0
+        local.tee $value
         i32.const 1
         i32.add
         local.set $t0
     ;; 14 |         total += field(rows[i % rows.len()]).len()
-        local.get $rows
-        i32.load $heap offset=8
-        local.tee $t1
-        local.tee $key
+        local.get $value
+        local.get $t1
         i32.eqz
         if
           call $rt:panic
           unreachable
         end
-        local.get $key
+        local.get $t1
         i32.rem_u
-        local.tee $key
+        local.tee $value
         local.get $t1
         i32.ge_u
         if
@@ -45,7 +49,7 @@
         end
         local.get $rows
         i32.load $heap
-        local.get $key
+        local.get $value
         i32.const 8
         i32.mul
         i32.add
@@ -54,14 +58,14 @@
         local.get $t1
         i32.load $heap offset=4
         local.set $t1
-        local.tee $key
+        local.tee $value
         if
-          local.get $key
+          local.get $value
           call $retain
         end
-        local.get $key
+        local.get $value
         if
-          local.get $key
+          local.get $value
           call $rt:release_ref
         end
         local.get $total

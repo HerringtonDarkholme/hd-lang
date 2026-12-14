@@ -217,8 +217,8 @@
     ;; 12 |     for i in 0..n:
           i32.const 0
           local.get $xs.len
-          local.set $xs.buffer.ptr
-          local.set $xs.len
+          local.set $provider0
+          local.set $provider0.vtable
           block
             local.get $t1
             i32.const 16
@@ -228,35 +228,33 @@
             memory.size $heap
             i32.lt_u
             if
-              local.get $xs.buffer.ptr
+              local.get $provider0
               local.get $t1
               i32.load $heap offset=8
               i32.le_u
               if
                 block
                   loop
-                    local.get $xs.len
-                    local.get $xs.buffer.ptr
-                    i32.lt_u
-                    i32.eqz
+                    local.get $provider0.vtable
+                    local.get $provider0
+                    i32.ge_u
                     br_if 1
-                    local.get $xs.len
-                    local.get $xs.len
+                    local.get $provider0.vtable
+                    local.tee $xs.buffer.ptr
                     i32.const 1
                     i32.add
-                    local.set $xs.len
-    ;; 13 |         sum += xs[i]
                     local.set $provider0.vtable
+    ;; 13 |         sum += xs[i]
                     local.get $t1
                     i32.load $heap
-                    local.get $provider0.vtable
+                    local.get $xs.buffer.ptr
                     i32.const 4
                     i32.mul
                     i32.add
                     i32.load $heap
-                    local.set $provider0
+                    local.set $xs.buffer.ptr
                     local.get $xs.buffer.capacity
-                    local.get $provider0
+                    local.get $xs.buffer.ptr
                     i32.add
                     local.set $xs.buffer.capacity
     ;; 12 |     for i in 0..n:
@@ -268,18 +266,18 @@
             end
             block
               loop
-                local.get $xs.len
-                local.get $xs.buffer.ptr
-                i32.lt_u
-                i32.eqz
+                local.get $provider0.vtable
+                local.get $provider0
+                i32.ge_u
                 br_if 1
-                local.get $xs.len
-                local.get $xs.len
+                local.get $provider0.vtable
+                local.tee $xs.buffer.ptr
                 i32.const 1
                 i32.add
-                local.set $xs.len
+                local.set $provider0.vtable
     ;; 13 |         sum += xs[i]
-                local.tee $provider0.vtable
+                local.get $xs.buffer.ptr
+                local.tee $xs.len
                 local.get $t1
                 i32.load $heap offset=8
                 i32.ge_u
@@ -294,14 +292,14 @@
                 end
                 local.get $t1
                 i32.load $heap
-                local.get $provider0.vtable
+                local.get $xs.len
                 i32.const 4
                 i32.mul
                 i32.add
                 i32.load $heap
-                local.set $provider0
+                local.set $xs.buffer.ptr
                 local.get $xs.buffer.capacity
-                local.get $provider0
+                local.get $xs.buffer.ptr
                 i32.add
                 local.set $xs.buffer.capacity
     ;; 12 |     for i in 0..n:

@@ -2,36 +2,34 @@
 (module
   (import "fixture" "impl[K < Eq & Hash, V] Index[&K] for Map[K, V].index[usize, i64]" (func $"impl[K < Eq & Hash, V] Index[&K] for Map[K, V].index[usize, i64]" (param i32 i32) (result i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (func $total (param $t i32) (param $y i32) (result i64) (local $s i64) (local $t0 i32) (local $k i32) (local $t1 i32)
+  (func $total (param $t i32) (param $y i32) (result i64) (local $s i64) (local $t0 i32) (local $value i32) (local $t1 i32)
     ;; ...
     ;; 13 |     for k in 0..3usize:
     block
       loop
         local.get $t0
         i32.const 3
-        i32.lt_u
-        i32.eqz
+        i32.ge_u
         br_if 1
         local.get $t0
-        local.set $k
-        local.get $t0
+        local.tee $value
         i32.const 1
         i32.add
         local.set $t0
     ;; 14 |         s = s + t.m[&((y + k) & 3)]
         local.get $y
-        local.get $k
+        local.get $value
         i32.add
         i32.const 3
         i32.and
-        local.set $k
+        local.set $value
     ;; 13 |     for k in 0..3usize:
         local.get $t1
         i64.const 0
         i64.store $heap
         local.get $t1
     ;; 14 |         s = s + t.m[&((y + k) & 3)]
-        local.get $k
+        local.get $value
     ;; 13 |     for k in 0..3usize:
         i32.store $heap offset=8
     ;; 14 |         s = s + t.m[&((y + k) & 3)]

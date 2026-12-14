@@ -110,7 +110,7 @@
     i32.const 16 ;; &START
     call $"impl[T < Clone] Clone for List[T].clone[i64]"
   )
-  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $t2 i32) (local $t1 i32) (local $i i32) (local $t0 i32) (local $t3 i32) (local $value'1 i64) (local $value'2 i64) (local $value'3 i64) (local $value'4 i64) (local $value'5 i64) (local $t4 i32) (local $t5 i32) (local $t7 i32) (local $t6 i32) (local $t8 i32) (local $destination i32)
+  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $t2 i32) (local $t1 i32) (local $value'1 i32) (local $t0 i32) (local $t3 i32) (local $value'2 i64) (local $value'3 i64) (local $value'4 i64) (local $value'5 i64) (local $value'6 i64) (local $t4 i32) (local $t5 i32) (local $t7 i32) (local $t6 i32) (local $t8 i32) (local $destination i32)
     ;; 31 |     let mut h = histogram()
     global.get $stack
     global.get $stack_limit
@@ -128,7 +128,7 @@
     global.set $stack
     i32.const 4
     call $"impl[T] List[T].with_capacity[i64]"
-    local.set $i
+    local.set $value'1
     local.set $t1
     local.set $t2
     local.get $t0
@@ -141,7 +141,7 @@
     local.get $t1
     i32.store $heap offset=108
     local.get $t0
-    local.get $i
+    local.get $value'1
     i32.store $heap offset=112
     local.get $t0
     i32.const 1
@@ -193,7 +193,7 @@
     local.get $t0
     i32.const 0
     i32.store $heap offset=112
-    local.set $i
+    local.set $value'1
     local.set $t1
     local.set $t2
     local.get $t0
@@ -206,7 +206,7 @@
     local.get $t1
     i32.store $heap offset=12
     local.get $t0
-    local.get $i
+    local.get $value'1
     i32.store $heap offset=16
     local.get $t0
     i32.const 1
@@ -231,12 +231,10 @@
       loop
         local.get $t3
         i32.const 8
-        i32.lt_u
-        i32.eqz
+        i32.ge_u
         br_if 1
         local.get $t3
-        local.set $i
-        local.get $t3
+        local.tee $value'1
         i32.const 1
         i32.add
         local.set $t3
@@ -244,7 +242,7 @@
         local.get $t0
         i32.const 8
         i32.add
-        local.get $i
+        local.get $value'1
         i32.const 3
         i32.and
         call $"impl Histogram.add"
@@ -256,7 +254,7 @@
     i32.const 16 ;; &START
     call $"impl[T < Clone] Clone for List[T].clone[i64]"
     local.set $t3
-    local.set $i
+    local.set $value'1
     local.set $t1
     ;; 31 |     let mut h = histogram()
     local.get $t0
@@ -269,7 +267,7 @@
     i32.store $heap offset=56
     ;; 34 |     let mut s = shelf()
     local.get $t0
-    local.get $i
+    local.get $value'1
     i32.store $heap offset=60
     local.get $t0
     local.get $t3
@@ -317,41 +315,9 @@
     i32.const 1
     call $"impl[T, I < Unsigned] Index[I] for List[T].index[i64, usize]"
     i64.load $heap
-    local.tee $value'1
+    local.tee $value'2
     local.get $t0
     i32.const 8
-    i32.add
-    call $"release_value[Shelf]"
-    local.tee $value'2
-    local.tee $value'3
-    i64.const 0
-    i64.lt_s
-    if (result i64)
-      i64.const 0
-      local.get $value'3
-      i64.const 1
-      i64.add
-      i64.sub
-      i64.const 1
-      i64.add
-    else
-      local.get $value'3
-    end
-    call $unsigned_width
-    local.get $value'2
-    i64.const 0
-    i64.lt_s
-    i32.add
-    local.set $t3
-    local.get $t0
-    i32.const 56
-    i32.add
-    i32.const 0
-    call $"impl[T, I < Unsigned] Index[I] for List[T].index[i64, usize]"
-    i64.load $heap
-    local.tee $value'2
-    local.get $t0
-    i32.const 56
     i32.add
     call $"release_value[Shelf]"
     local.tee $value'3
@@ -374,12 +340,18 @@
     i64.const 0
     i64.lt_s
     i32.add
-    local.set $i
-    i32.const 16 ;; &START
+    local.set $t3
+    local.get $t0
+    i32.const 56
+    i32.add
     i32.const 0
     call $"impl[T, I < Unsigned] Index[I] for List[T].index[i64, usize]"
     i64.load $heap
     local.tee $value'3
+    local.get $t0
+    i32.const 56
+    i32.add
+    call $"release_value[Shelf]"
     local.tee $value'4
     local.tee $value'5
     i64.const 0
@@ -400,12 +372,38 @@
     i64.const 0
     i64.lt_s
     i32.add
+    local.set $value'1
+    i32.const 16 ;; &START
+    i32.const 0
+    call $"impl[T, I < Unsigned] Index[I] for List[T].index[i64, usize]"
+    i64.load $heap
+    local.tee $value'4
+    local.tee $value'5
+    local.tee $value'6
+    i64.const 0
+    i64.lt_s
+    if (result i64)
+      i64.const 0
+      local.get $value'6
+      i64.const 1
+      i64.add
+      i64.sub
+      i64.const 1
+      i64.add
+    else
+      local.get $value'6
+    end
+    call $unsigned_width
+    local.get $value'5
+    i64.const 0
+    i64.lt_s
+    i32.add
     local.set $t1
     local.get $t3
     i32.const 1
     i32.add
     local.tee $t2
-    local.get $i
+    local.get $value'1
     i32.add
     local.tee $t4
     i32.const 1
@@ -424,12 +422,12 @@
     local.get $t7
     local.tee $t8
     local.set $destination
-    local.get $value'1
+    local.get $value'2
     call $signed_magnitude
     local.get $destination
     local.get $t3
     call $write_unsigned_sized
-    local.get $value'1
+    local.get $value'2
     i64.const 0
     i64.lt_s
     if
@@ -446,12 +444,12 @@
     local.get $t2
     i32.add
     local.set $t3
-    local.get $value'2
+    local.get $value'3
     call $signed_magnitude
     local.get $t3
-    local.get $i
+    local.get $value'1
     call $write_unsigned_sized
-    local.get $value'2
+    local.get $value'3
     i64.const 0
     i64.lt_s
     if
@@ -468,12 +466,12 @@
     local.get $t5
     i32.add
     local.set $t3
-    local.get $value'3
+    local.get $value'4
     call $signed_magnitude
     local.get $t3
     local.get $t1
     call $write_unsigned_sized
-    local.get $value'3
+    local.get $value'4
     i64.const 0
     i64.lt_s
     if

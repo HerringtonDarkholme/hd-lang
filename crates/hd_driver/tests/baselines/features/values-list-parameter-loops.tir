@@ -16,14 +16,12 @@ fn advance(bodies: &mut List[Body], dt: f64) -> void:
 >   local $0 bodies: &mut List[Body] [param read]
 >   local $1 dt: f64 [param read]
 >   local $2 n: usize [:= read assigned]
->   local $3 $cur: usize [assigned]
->   local $4 $end: usize [assigned]
->   local $5 $incl: bool [assigned]
->   local $6 i: usize [read assigned]
->   local $7 $cur: usize [assigned]
->   local $8 $end: usize [assigned]
->   local $9 $incl: bool [assigned]
->   local $10 i: usize [read assigned]
+>   local $3 $ref: RangeIter[usize] [read assigned captured captured-assigned]
+>   local $4 $iter: &mut RangeIter[usize] [assigned]
+>   local $5 i: usize [read assigned]
+>   local $6 $ref: RangeIter[usize] [read assigned captured captured-assigned]
+>   local $7 $iter: &mut RangeIter[usize] [assigned]
+>   local $8 i: usize [read assigned]
 >   %0 = Read borrow [$0] : &mut List[Body]
 >   %1 = Coerce %0 [Weaken -] : &List[Body]
 >   %2 = Call std/collections.list/impl[T] List[T].len[Body] (%1) : usize
@@ -32,79 +30,69 @@ fn advance(bodies: &mut List[Body], dt: f64) -> void:
     for i in 0..n:
 >   %4 = Read copy [$2] : usize
 >   %5 = NewStruct [0:usize %4 0:bool] : Range[usize]
->   %6 = Read copy [%5 .start] : usize
+>   %6 = Call std/iter/Iterable.into_iter for Range[usize] [usize] via Impl (%5) : RangeIter[usize]
 >   %7 = Store [$3] %6 : ()
->   %8 = Read copy [%5 .end] : usize
+>   %8 = Ref mut local [$3] : &mut RangeIter[usize]
 >   %9 = Store [$4] %8 : ()
->   %10 = Read copy [%5 .inclusive] : bool
->   %11 = Store [$5] %10 : ()
->   %12 = Read copy [$3] : usize
->   %13 = Read copy [$4] : usize
->   %14 = Prim Lt [%12 %13] : bool
->   %15 = Read copy [$3] : usize
->   %16 = Store [$6] %15 : ()
->   %17 = Read copy [$3] : usize
->   %18 = Prim Add [%17 1:usize] : usize
->   %19 = Store [$3] %18 : ()
->   %31 = Block - : ()
->   %32 = Break L0 - : never
->   %33 = Block - : ()
->   %34 = If %14 [%31 %33] : ()
+>   %10 = Read borrow [$4] : &mut RangeIter[usize]
+>   %11 = Call std/iter/Iterator.next for RangeIter[usize] [usize] via Impl (%10) : usize?
+>   %23 = Block - : ()
+>   %24 = Break L0 - : never
+>   %25 = Block - : ()
+>   %26 = Read copy [%11 as #1 .0] : usize
+>   %27 = Store [$5] %26 : ()
+>   %33 = Block - : never
+>   %34 = Match %11 [%33 %23 %25] : ()
 >   %35 = Block - : ()
 >   %36 = Loop %35 - : ()
         bodies[i].v = bodies[i].v + dt
->   %20 = Read copy [$6] : usize
->   %21 = Read borrow [$0] : &mut List[Body]
->   %22 = Read copy [$6] : usize
->   %23 = Coerce %21 [Weaken -] : &List[Body]
->   %24 = Call std/ops/Index.index for List[Body] [usize] via Impl (%23, %22) : &Body
->   %25 = Read copy [*%24 .v] : f64
->   %26 = Read copy [$1] : f64
->   %27 = Prim Add [%25 %26] : f64
->   %28 = Read borrow [$0] : &mut List[Body]
->   %29 = Call std/ops/IndexMut.index_mut for List[Body] [usize] via Impl (%28, %20) : &mut Body
->   %30 = Store [*%29 .v] %27 : ()
+>   %12 = Read copy [$5] : usize
+>   %13 = Read borrow [$0] : &mut List[Body]
+>   %14 = Read copy [$5] : usize
+>   %15 = Coerce %13 [Weaken -] : &List[Body]
+>   %16 = Call std/ops/Index.index for List[Body] [usize] via Impl (%15, %14) : &Body
+>   %17 = Read copy [*%16 .v] : f64
+>   %18 = Read copy [$1] : f64
+>   %19 = Prim Add [%17 %18] : f64
+>   %20 = Read borrow [$0] : &mut List[Body]
+>   %21 = Call std/ops/IndexMut.index_mut for List[Body] [usize] via Impl (%20, %12) : &mut Body
+>   %22 = Store [*%21 .v] %19 : ()
     for i in 0..n:
 >   %37 = Read copy [$2] : usize
 >   %38 = NewStruct [0:usize %37 0:bool] : Range[usize]
->   %39 = Read copy [%38 .start] : usize
->   %40 = Store [$7] %39 : ()
->   %41 = Read copy [%38 .end] : usize
->   %42 = Store [$8] %41 : ()
->   %43 = Read copy [%38 .inclusive] : bool
->   %44 = Store [$9] %43 : ()
->   %45 = Read copy [$7] : usize
->   %46 = Read copy [$8] : usize
->   %47 = Prim Lt [%45 %46] : bool
->   %48 = Read copy [$7] : usize
->   %49 = Store [$10] %48 : ()
->   %50 = Read copy [$7] : usize
->   %51 = Prim Add [%50 1:usize] : usize
->   %52 = Store [$7] %51 : ()
->   %70 = Block - : ()
->   %71 = Break L1 - : never
->   %72 = Block - : ()
->   %73 = If %47 [%70 %72] : ()
+>   %39 = Call std/iter/Iterable.into_iter for Range[usize] [usize] via Impl (%38) : RangeIter[usize]
+>   %40 = Store [$6] %39 : ()
+>   %41 = Ref mut local [$6] : &mut RangeIter[usize]
+>   %42 = Store [$7] %41 : ()
+>   %43 = Read borrow [$7] : &mut RangeIter[usize]
+>   %44 = Call std/iter/Iterator.next for RangeIter[usize] [usize] via Impl (%43) : usize?
+>   %62 = Block - : ()
+>   %63 = Break L1 - : never
+>   %64 = Block - : ()
+>   %65 = Read copy [%44 as #1 .0] : usize
+>   %66 = Store [$8] %65 : ()
+>   %72 = Block - : never
+>   %73 = Match %44 [%72 %62 %64] : ()
 >   %74 = Block - : ()
 >   %75 = Loop %74 - : ()
         bodies[i].x = bodies[i].x + dt * bodies[i].v
->   %53 = Read copy [$10] : usize
->   %54 = Read borrow [$0] : &mut List[Body]
->   %55 = Read copy [$10] : usize
->   %56 = Coerce %54 [Weaken -] : &List[Body]
->   %57 = Call std/ops/Index.index for List[Body] [usize] via Impl (%56, %55) : &Body
->   %58 = Read copy [*%57 .x] : f64
->   %59 = Read copy [$1] : f64
->   %60 = Read borrow [$0] : &mut List[Body]
->   %61 = Read copy [$10] : usize
->   %62 = Coerce %60 [Weaken -] : &List[Body]
->   %63 = Call std/ops/Index.index for List[Body] [usize] via Impl (%62, %61) : &Body
->   %64 = Read copy [*%63 .v] : f64
->   %65 = Prim Mul [%59 %64] : f64
->   %66 = Prim Add [%58 %65] : f64
->   %67 = Read borrow [$0] : &mut List[Body]
->   %68 = Call std/ops/IndexMut.index_mut for List[Body] [usize] via Impl (%67, %53) : &mut Body
->   %69 = Store [*%68 .x] %66 : ()
+>   %45 = Read copy [$8] : usize
+>   %46 = Read borrow [$0] : &mut List[Body]
+>   %47 = Read copy [$8] : usize
+>   %48 = Coerce %46 [Weaken -] : &List[Body]
+>   %49 = Call std/ops/Index.index for List[Body] [usize] via Impl (%48, %47) : &Body
+>   %50 = Read copy [*%49 .x] : f64
+>   %51 = Read copy [$1] : f64
+>   %52 = Read borrow [$0] : &mut List[Body]
+>   %53 = Read copy [$8] : usize
+>   %54 = Coerce %52 [Weaken -] : &List[Body]
+>   %55 = Call std/ops/Index.index for List[Body] [usize] via Impl (%54, %53) : &Body
+>   %56 = Read copy [*%55 .v] : f64
+>   %57 = Prim Mul [%51 %56] : f64
+>   %58 = Prim Add [%50 %57] : f64
+>   %59 = Read borrow [$0] : &mut List[Body]
+>   %60 = Call std/ops/IndexMut.index_mut for List[Body] [usize] via Impl (%59, %45) : &mut Body
+>   %61 = Store [*%60 .x] %58 : ()
 
 pub fn run(steps: i64) -> f64:
     let mut bodies = [Body { x: 0.0, v: 1.0 }, Body { x: 1.0, v: 0.5 }]
@@ -112,9 +100,8 @@ pub fn run(steps: i64) -> f64:
 >   local $0 steps: i64 [param read]
 >   local $1 $ref: List[Body] [read assigned captured captured-assigned]
 >   local $2 bodies: List[Body] [read assigned captured captured-assigned]
->   local $3 $cur: i64 [assigned]
->   local $4 $end: i64 [assigned]
->   local $5 $incl: bool [assigned]
+>   local $3 $ref: RangeIter[i64] [read assigned captured captured-assigned]
+>   local $4 $iter: &mut RangeIter[i64] [assigned]
 >   %0 = Call std/iter/FromListLiteral.literal_with_capacity for List[Body] [Body] via Impl (2:usize) : List[Body]
 >   %1 = Store [$1] %0 : ()
 >   %2 = NewStruct [0.0:f64 1.0:f64] : Body
@@ -126,33 +113,27 @@ pub fn run(steps: i64) -> f64:
 >   %8 = Call std/iter/FromListLiteral.literal_push for List[Body] [Body] via Impl (%7, %4) : ()
 >   %9 = Read move [$1] : List[Body]
 >   %10 = Store [$2] %9 : ()
->   %37 = Block %36 : f64
+>   %36 = Block %35 : f64
     for _ in 0..steps:
 >   %11 = Read copy [$0] : i64
 >   %12 = NewStruct [0:i64 %11 0:bool] : Range[i64]
->   %13 = Read copy [%12 .start] : i64
+>   %13 = Call std/iter/Iterable.into_iter for Range[i64] [i64] via Impl (%12) : RangeIter[i64]
 >   %14 = Store [$3] %13 : ()
->   %15 = Read copy [%12 .end] : i64
+>   %15 = Ref mut local [$3] : &mut RangeIter[i64]
 >   %16 = Store [$4] %15 : ()
->   %17 = Read copy [%12 .inclusive] : bool
->   %18 = Store [$5] %17 : ()
->   %19 = Read copy [$3] : i64
->   %20 = Read copy [$4] : i64
->   %21 = Prim Lt [%19 %20] : bool
->   %22 = Read copy [$3] : i64
->   %23 = Read copy [$3] : i64
->   %24 = Prim Add [%23 1:i64] : i64
->   %25 = Store [$3] %24 : ()
->   %28 = Block - : ()
->   %29 = Break L0 - : never
->   %30 = Block - : ()
->   %31 = If %21 [%28 %30] : ()
->   %32 = Block - : ()
->   %33 = Loop %32 - : ()
+>   %17 = Read borrow [$4] : &mut RangeIter[i64]
+>   %18 = Call std/iter/Iterator.next for RangeIter[i64] [i64] via Impl (%17) : i64?
+>   %21 = Block - : ()
+>   %22 = Break L0 - : never
+>   %23 = Block - : ()
+>   %29 = Block - : never
+>   %30 = Match %18 [%29 %21 %23] : ()
+>   %31 = Block - : ()
+>   %32 = Loop %31 - : ()
         advance(&mut bodies, 0.01)
->   %26 = Ref mut local [$2] : &mut List[Body]
->   %27 = Call app/main/advance[] (%26, 0.01:f64) : ()
+>   %19 = Ref mut local [$2] : &mut List[Body]
+>   %20 = Call app/main/advance[] (%19, 0.01:f64) : ()
     bodies[0].x
->   %34 = Ref local [$2] : &List[Body]
->   %35 = Call std/ops/Index.index for List[Body] [usize] via Impl (%34, 0:usize) : &Body
->   %36 = Read copy [*%35 .x] : f64
+>   %33 = Ref local [$2] : &List[Body]
+>   %34 = Call std/ops/Index.index for List[Body] [usize] via Impl (%33, 0:usize) : &Body
+>   %35 = Read copy [*%34 .x] : f64

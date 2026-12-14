@@ -29,6 +29,14 @@ anything says so with a `Breaking: none (<reason>)` trailer.
 
 ## Unreleased
 
+- A single unfiltered list comprehension now calls `Iterator.size_hint`
+  before creating its builder (#3003). A custom `FromListLiteral`
+  builder can receive a nonzero initial capacity where it previously
+  received zero. Treat capacity as a reservation and count actual pushes
+  separately. For a custom `ExactSizeIterator` with remaining length
+  `n`, implement `size_hint` to return `(n, .Some(n))` and keep any
+  explicit `len` in agreement.
+
 - Std may duplicate a value of a `Copy` type by copying it where it
   would call `clone` (`ref.clone.copy.std`, #3069), as Rust's `Clone`
   contract allows. `List.filled` and `List.fill` now copy a `Copy`

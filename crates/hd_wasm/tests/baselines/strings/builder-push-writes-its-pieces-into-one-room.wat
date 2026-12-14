@@ -328,193 +328,197 @@
     ;; 16 |     for row in 0..4:
     block
       loop
-        local.get $t4
-        i32.const 4
-        i32.lt_u
-        i32.eqz
-        br_if 1
-        local.get $t4
-        local.tee $size
-        local.get $t4
-        i32.const 1
-        i32.add
-        local.set $t4
-    ;; 17 |         b.push("${row % 86400} ${names[row % names.len()]} $level\n")
-        i32.const 86400
-        i32.rem_u
-        i64.extend_i32_u
-        local.tee $remaining
-        call $unsigned_width
-        local.set $t2
-        local.get $size
-        local.get $names.len
-        i32.eqz
-        if
-          call $rt:panic'2
-          unreachable
-        end
-        local.get $names.len
-        i32.rem_u
-        local.tee $size
-        local.get $names.len
-        i32.ge_u
-        if
-          i32.const 449 ;; &"index-out-of-bounds"
-          i32.const 19
-          i32.const 468 ;; &"list index out of bounds"
-          i32.const 24
-          i32.const 1
-          call_indirect $table0 (param i32 i32 i32 i32)
-          unreachable
-        end
-        local.get $names.buffer.ptr
-        local.get $size
-        i32.const 8
-        i32.mul
-        i32.add
-        local.tee $size
-        i32.load $heap
-        local.get $size
-        i32.load $heap offset=4
-        local.set $size
-        local.tee $value.0
-        if
-          local.get $value.0
-          call $retain
-        end
-        local.get $value.0
-        if
-          local.get $value.0
-          call $retain
-        end
-        local.get $value.0
-        if
-          local.get $value.0
-          call $rt:release_ref'1
-        end
-        local.get $t2
-        i32.const 1
-        i32.add
-        local.tee $t5
-        local.get $size
-        i32.add
-        local.tee $t6
-        i32.const 1
-        i32.add
-        local.tee $t7
-        local.get $level.1
-        i32.add
-        local.tee $t8
-        i32.const 1
-        i32.add
-        local.tee $text.1
-        i32.const 16 ;; &"heap-exhausted"
-        local.set $text.0
-        if
-          local.get $text.1
-          call $rt:str
-          local.set $text.0
-        end
-        local.get $text.0
-        local.tee $t9
-        local.get $t2
-        i32.add
-        local.set $at
         block
-          loop
-            local.get $at
+          block
+            local.get $t4
+            i32.const 4
+            i32.ge_u
+            br_if 3
+            local.get $t4
+            local.tee $size
             i32.const 1
-            i32.sub
-            local.tee $at
-            local.get $remaining
-            i64.const 10
-            i64.rem_u
-            i32.wrap_i64
-            i32.const 255
-            i32.and
-            i32.const 48
             i32.add
-            i32.store8 $heap
-            local.get $remaining
-            i64.const 10
-            i64.div_u
+            local.set $t4
+    ;; 17 |         b.push("${row % 86400} ${names[row % names.len()]} $level\n")
+            local.get $size
+            i32.const 86400
+            i32.rem_u
+            i64.extend_i32_u
             local.tee $remaining
-            i64.const 0
-            i64.eq
-            br_if 1
-            br 0
-          end
-        end
-        local.get $t9
-        local.get $t2
-        i32.add
-        i32.const 32
-        i32.store8 $heap
-        local.get $t9
-        local.get $t5
-        i32.add
-        local.get $value.0
-        local.get $size
-        call $rt:memory_copy/0/0
-        local.get $value.0
-        if
-          local.get $value.0
-          call $rt:release_ref'1
-        end
-        local.get $t9
-        local.get $t6
-        i32.add
-        i32.const 32
-        i32.store8 $heap
-        local.get $t9
-        local.get $t7
-        i32.add
-        local.get $level.0
-        local.get $level.1
-        call $rt:memory_copy/0/0
-        local.get $t9
-        local.get $t8
-        i32.add
-        i32.const 10
-        i32.store8 $heap
-        block
-          local.get $text.1
-          i32.eqz
-          br_if 0
-          local.get $text.1
-          local.get $t3
-          i32.load $heap offset=4
-          local.get $t3
-          i32.load $heap offset=8
-          i32.sub
-          i32.gt_u
-          if
-            local.get $t3
-            local.get $text.1
-            call $"impl TextBuffer #2.grow_bytes"
-          end
-          local.get $t3
-          i32.load $heap offset=8
-          local.set $size
-          local.get $t3
-          i32.load $heap
-          local.get $size
-          i32.add
-          local.get $text.0
-          local.get $text.1
-          call $rt:memory_copy/0/0
-          local.get $t3
-          local.get $t3
-          i32.load $heap offset=8
-          local.get $text.1
-          i32.add
-          i32.store $heap offset=8
-        end
+            call $unsigned_width
+            local.set $t2
+            local.get $size
+            local.get $names.len
+            i32.eqz
+            if
+              call $rt:panic'2
+              unreachable
+            end
+            local.get $names.len
+            i32.rem_u
+            local.tee $size
+            local.get $names.len
+            i32.ge_u
+            if
+              i32.const 449 ;; &"index-out-of-bounds"
+              i32.const 19
+              i32.const 468 ;; &"list index out of bounds"
+              i32.const 24
+              i32.const 1
+              call_indirect $table0 (param i32 i32 i32 i32)
+              unreachable
+            end
+            local.get $names.buffer.ptr
+            local.get $size
+            i32.const 8
+            i32.mul
+            i32.add
+            local.tee $size
+            i32.load $heap
+            local.get $size
+            i32.load $heap offset=4
+            local.set $size
+            local.tee $value.0
+            if
+              local.get $value.0
+              call $retain
+            end
+            local.get $value.0
+            if
+              local.get $value.0
+              call $retain
+            end
+            local.get $value.0
+            if
+              local.get $value.0
+              call $rt:release_ref'1
+            end
+            local.get $t2
+            i32.const 1
+            i32.add
+            local.tee $t5
+            local.get $size
+            i32.add
+            local.tee $t6
+            i32.const 1
+            i32.add
+            local.tee $t7
+            local.get $level.1
+            i32.add
+            local.tee $t8
+            i32.const 1
+            i32.add
+            local.tee $text.1
+            i32.const 16 ;; &"heap-exhausted"
+            local.set $text.0
+            if
+              local.get $text.1
+              call $rt:str
+              local.set $text.0
+            end
+            local.get $text.0
+            local.tee $t9
+            local.get $t2
+            i32.add
+            local.set $at
+            block
+              loop
+                local.get $at
+                i32.const 1
+                i32.sub
+                local.tee $at
+                local.get $remaining
+                i64.const 10
+                i64.rem_u
+                i32.wrap_i64
+                i32.const 255
+                i32.and
+                i32.const 48
+                i32.add
+                i32.store8 $heap
+                local.get $remaining
+                i64.const 10
+                i64.div_u
+                local.tee $remaining
+                i64.const 0
+                i64.eq
+                br_if 1
+                br 0
+              end
+            end
+            local.get $t9
+            local.get $t2
+            i32.add
+            i32.const 32
+            i32.store8 $heap
+            local.get $t9
+            local.get $t5
+            i32.add
+            local.get $value.0
+            local.get $size
+            call $rt:memory_copy/0/0
+            local.get $value.0
+            if
+              local.get $value.0
+              call $rt:release_ref'1
+            end
+            local.get $t9
+            local.get $t6
+            i32.add
+            i32.const 32
+            i32.store8 $heap
+            local.get $t9
+            local.get $t7
+            i32.add
+            local.get $level.0
+            local.get $level.1
+            call $rt:memory_copy/0/0
+            local.get $t9
+            local.get $t8
+            i32.add
+            i32.const 10
+            i32.store8 $heap
+            block
+              local.get $text.1
+              i32.eqz
+              br_if 0
+              local.get $text.1
+              local.get $t3
+              i32.load $heap offset=4
+              local.get $t3
+              i32.load $heap offset=8
+              i32.sub
+              i32.gt_u
+              if
+                local.get $t3
+                local.get $text.1
+                call $"impl TextBuffer #2.grow_bytes"
+              end
+              local.get $t3
+              i32.load $heap offset=8
+              local.set $size
+              local.get $t3
+              i32.load $heap
+              local.get $size
+              i32.add
+              local.get $text.0
+              local.get $text.1
+              call $rt:memory_copy/0/0
+              local.get $t3
+              local.get $t3
+              i32.load $heap offset=8
+              local.get $text.1
+              i32.add
+              i32.store $heap offset=8
+            end
     ;; 16 |     for row in 0..4:
-        local.get $text.0
-        if
-          local.get $text.0
-          call $rt:release_ref'1
+            local.get $text.0
+            if
+              local.get $text.0
+              call $rt:release_ref'1
+            end
+            br 1
+          end
         end
         br 0
       end

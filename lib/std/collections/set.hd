@@ -258,6 +258,10 @@ pub struct SetDrain[T < Eq & Hash, 'a]:
 impl[T < Eq & Hash, 'a] !Copy for SetDrain[T, 'a]
 
 impl[T < Eq & Hash, 'a] Iterator[T] for SetDrain[T, 'a]:
+    fn size_hint(&self) -> (usize, usize?):
+        count := self.len()
+        (count, .Some(count))
+
     fn next(&mut self) -> T?:
         match self.entries.next():
             .Some((key, _)) =>

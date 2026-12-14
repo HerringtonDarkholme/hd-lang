@@ -8,76 +8,71 @@
   (import "fixture" "P.structure handle 0 2" (func $"P.structure handle 0 2" (result i32)))
   (import "fixture" "impl Eq for string.eq" (func $"impl Eq for string.eq" (param i32 i32) (result i32)))
   (import "fixture" "heap" (memory $heap 1))
-  (func $same (param $a i32) (param $b i32) (result i32) (local $value i32) (local $t0 i32) (local $t1 i32) (local $t2 i32)
+  (func $same (param $a i32) (param $b i32) (result i32) (local $value'1 i32) (local $value'2 i32) (local $t0 i32) (local $t1 i32)
     ;; 15 |     a == b
     block
       block
         block
+          local.get $a
           call $"P.structure handle 0"
-          local.set $t0
+          local.set $value'1
           block
-            local.get $t0
+            local.get $value'1
             i32.eqz
             br_if 0
-            local.get $t0
+            local.get $value'1
             i32.const 8
             i32.sub
-            local.tee $t1
+            local.tee $t0
             i32.load $heap
-            local.tee $t2
+            local.tee $t1
             i32.const 1
             i32.gt_u
             if
+              local.get $t0
               local.get $t1
-              local.get $t2
               i32.const 1
               i32.sub
               i32.store $heap
             else
-              local.get $t2
+              local.get $t1
               if
-                local.get $t0
+                local.get $value'1
                 call $rt:release_ref
               end
-            end
-          end
-          block
-            block
-              br 1
             end
           end
           call $"P.structure handle 0 0"
-          local.get $a
+          local.set $value'1
           i32.const 8
           i32.add
-          local.set $value
-          local.set $t0
           block
-            local.get $t0
+            local.get $value'1
             i32.eqz
             br_if 0
-            local.get $t0
+            local.get $value'1
             i32.const 8
             i32.sub
-            local.tee $t1
+            local.tee $t0
             i32.load $heap
-            local.tee $t2
+            local.tee $t1
             i32.const 1
             i32.gt_u
             if
+              local.get $t0
               local.get $t1
-              local.get $t2
               i32.const 1
               i32.sub
               i32.store $heap
             else
-              local.get $t2
+              local.get $t1
               if
-                local.get $t0
+                local.get $value'1
                 call $rt:release_ref
               end
             end
           end
+          local.set $value'1
           block
             block
               block
@@ -86,7 +81,7 @@
                   i32.const 8
                   i32.add
                   local.set $t0
-                  local.get $value
+                  local.get $value'1
                   f64.load $heap
                   local.get $t0
                   f64.load $heap
@@ -105,30 +100,30 @@
           local.get $a
           i32.const 16
           i32.add
-          local.set $value
-          local.set $t0
+          local.set $value'2
+          local.set $value'1
           block
-            local.get $t0
+            local.get $value'1
             i32.eqz
             br_if 0
-            local.get $t0
+            local.get $value'1
             i32.const 8
             i32.sub
-            local.tee $t1
+            local.tee $t0
             i32.load $heap
-            local.tee $t2
+            local.tee $t1
             i32.const 1
             i32.gt_u
             if
+              local.get $t0
               local.get $t1
-              local.get $t2
               i32.const 1
               i32.sub
               i32.store $heap
             else
-              local.get $t2
+              local.get $t1
               if
-                local.get $t0
+                local.get $value'1
                 call $rt:release_ref
               end
             end
@@ -140,10 +135,10 @@
                   local.get $b
                   i32.const 16
                   i32.add
-                  local.set $t0
-                  local.get $value
+                  local.set $value'1
+                  local.get $value'2
                   i64.load $heap
-                  local.get $t0
+                  local.get $value'1
                   i64.load $heap
                   i64.eq
                   br_if 1
@@ -157,29 +152,29 @@
             end
           end
           call $"P.structure handle 0 2"
-          local.set $t0
+          local.set $value'1
           block
-            local.get $t0
+            local.get $value'1
             i32.eqz
             br_if 0
-            local.get $t0
+            local.get $value'1
             i32.const 8
             i32.sub
-            local.tee $t1
+            local.tee $t0
             i32.load $heap
-            local.tee $t2
+            local.tee $t1
             i32.const 1
             i32.gt_u
             if
+              local.get $t0
               local.get $t1
-              local.get $t2
               i32.const 1
               i32.sub
               i32.store $heap
             else
-              local.get $t2
+              local.get $t1
               if
-                local.get $t0
+                local.get $value'1
                 call $rt:release_ref
               end
             end

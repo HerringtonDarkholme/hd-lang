@@ -1090,6 +1090,10 @@ pub struct ListSplice[T, I < Iterable[T], 'a]:
 impl[T, I < Iterable[T], 'a] !Copy for ListSplice[T, I, 'a]
 
 impl[T, I < Iterable[T], 'a] Iterator[T] for ListSplice[T, I, 'a]:
+    fn size_hint(&self) -> (usize, usize?):
+        count := self.len()
+        (count, .Some(count))
+
     fn next(&mut self) -> T?:
         self.drain.next()
 
@@ -1158,6 +1162,10 @@ pub struct ChunksExact[T, 'a]:
     size: usize
 
 impl[T, 'a] Iterator[Span[T, 'a]] for ChunksExact[T, 'a]:
+    fn size_hint(&self) -> (usize, usize?):
+        count := self.len()
+        (count, .Some(count))
+
     fn next(&mut self) -> Span[T, 'a]?:
         if self.at >= self.end:
             return .None
@@ -1195,6 +1203,10 @@ pub struct ListIter[T, 'a]:
     end: usize
 
 impl[T, 'a] Iterator[&'a T] for ListIter[T, 'a]:
+    fn size_hint(&self) -> (usize, usize?):
+        count := self.len()
+        (count, .Some(count))
+
     fn next(&mut self) -> (&'a T)?:
         at := self.at
         if at >= self.end:
@@ -1233,6 +1245,10 @@ pub struct ListDrain[T, 'a]:
 impl[T, 'a] !Copy for ListDrain[T, 'a]
 
 impl[T, 'a] Iterator[T] for ListDrain[T, 'a]:
+    fn size_hint(&self) -> (usize, usize?):
+        count := self.len()
+        (count, .Some(count))
+
     fn next(&mut self) -> T?:
         if self.at >= self.end:
             return .None
@@ -1279,6 +1295,10 @@ impl[T] Drop for ListIntoIter[T]:
             index += 1
 
 impl[T] Iterator[T] for ListIntoIter[T]:
+    fn size_hint(&self) -> (usize, usize?):
+        count := self.len()
+        (count, .Some(count))
+
     fn next(&mut self) -> T?:
         if self.at >= self.end:
             return .None

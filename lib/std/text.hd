@@ -2211,6 +2211,10 @@ pub struct Bytes:
     end: usize
 
 impl Iterator[u8] for Bytes:
+    fn size_hint(&self) -> (usize, usize?):
+        count := self.len()
+        (count, .Some(count))
+
     fn next(&mut self) -> u8?:
         if self.at >= self.end:
             return .None

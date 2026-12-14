@@ -1,0 +1,53 @@
+# test: filtered and nested cursors request a zero lower-bound capacity
+# Covers expr.comp.capacity.filtered-zero.
+use std.iter.FromListLiteral
+use std.testing.assert_equal
+
+let builds: usize = 0
+let hints: usize = 0
+let advances: usize = 0
+
+struct Cursor:
+    at: u16
+
+impl Iterator[u16] for Cursor:
+    fn size_hint(&self) -> (usize, usize?):
+        hints += 1
+        remaining := usize(2 - self.at)
+        (remaining, .Some(remaining))
+    fn next(&mut self) -> u16?:
+        advances += 1
+        if self.at == 2:
+            return .None
+        value := self.at
+        self.at += 1
+        .Some(value)
+
+struct Tally:
+    capacity: usize
+    count: usize
+    sum: u32
+
+impl FromListLiteral[u16] for Tally:
+    fn literal_with_capacity(capacity: usize) -> Tally:
+        builds += 1
+        Tally { capacity: capacity, count: 0, sum: 0 }
+    fn literal_push(&mut self, item: u16) -> void:
+        self.count += 1
+        self.sum += u32(item)
+
+pub fn main() -> void:
+    let result: Tally = [for value in Cursor { at: 0 } if value == 0 => value]
+    assert_equal(builds, 1)
+    assert_equal(advances, 3)
+    assert_equal(result.capacity, 0)
+    assert_equal(result.count, 1)
+    assert_equal(result.sum, 0)
+    builds = 0
+    advances = 0
+    let nested: Tally = [for left in Cursor { at: 0 } for right in Cursor { at: 0 } => left]
+    assert_equal(builds, 1)
+    assert_equal(advances, 9)
+    assert_equal(nested.capacity, 0)
+    assert_equal(nested.count, 4)
+    assert_equal(nested.sum, 2)

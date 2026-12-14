@@ -2,17 +2,16 @@
 (module
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 5 funcref))
-  (func $read_after_change (param $read i32) (param $change i32) (result i32) (local $total i32) (local $t0 i32) (local $key i32)
+  (func $read_after_change (param $read i32) (param $change i32) (result i32) (local $total i32) (local $t0 i32) (local $value i32)
     ;; 10 |     for i in 0..3:
     block
       loop
         local.get $t0
         i32.const 3
-        i32.lt_u
-        i32.eqz
+        i32.ge_u
         br_if 1
         local.get $t0
-        local.get $t0
+        local.tee $value
         i32.const 1
         i32.add
         local.set $t0
@@ -23,7 +22,7 @@
         i32.load $heap
         call_indirect $table0 (param i32 i32)
     ;; 12 |         total += read[i]
-        local.tee $key
+        local.get $value
         local.get $read
         i32.load $heap offset=8
         i32.ge_u
@@ -39,7 +38,7 @@
         local.get $total
         local.get $read
         i32.load $heap
-        local.get $key
+        local.get $value
         i32.const 4
         i32.mul
         i32.add

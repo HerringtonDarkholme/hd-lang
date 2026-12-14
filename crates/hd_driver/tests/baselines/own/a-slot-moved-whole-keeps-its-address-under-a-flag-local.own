@@ -109,68 +109,127 @@ fn moved_each_round(n: usize) -> usize:
 > std/rt_tests.stage_case/moved_each_round
 >   local $0 n: usize [param read]
 >   local $1 total: usize [read assigned mutated]
->   local $2 $cur: usize [assigned]
->   local $3 $end: usize [assigned]
->   local $4 $incl: bool [assigned]
->   local $5 i: usize [read assigned]
->   local $6 held: Held [read assigned captured captured-assigned]
->   local $7 $temporary_owner: bool [read assigned]
+>   local $2 $ref: RangeIter[usize] [read assigned captured captured-assigned]
+>   local $3 $iter: &mut RangeIter[usize] [assigned]
+>   local $4 i: usize [read assigned]
+>   local $5 held: Held [read assigned captured captured-assigned]
+>   local $6 self: &mut RangeIter[usize] [read]
+>   local $7 value: usize [:= read assigned]
+>   local $8 value: usize [:= read assigned]
+>   local $9 self: Range[usize] [read]
+>   local $11 $temporary_owner: bool [read assigned]
 >   %0 = Store [$1] 0:usize : ()
->   %48 = Block %47 : usize
+>   %17 = Box #2 #0 : ()
+>   %109 = Block %108 : usize
     for i in 0..n:
 >   %1 = Read copy [$0] : usize
 >   %2 = NewStruct [0:usize %1 0:bool] : Range[usize]
->   %3 = Read copy [%2 .start] : usize
->   %4 = Store [$2] %3 : ()
->   %5 = Read copy [%2 .end] : usize
->   %6 = Store [$3] %5 : ()
->   %7 = Read copy [%2 .inclusive] : bool
->   %8 = Store [$4] %7 : ()
->   %9 = Read copy [$2] : usize
->   %10 = Read copy [$3] : usize
->   %11 = Prim Lt [%9 %10] : bool
->   %12 = Read copy [$2] : usize
->   %13 = Store [$5] %12 : ()
->   %14 = Read copy [$2] : usize
->   %15 = Prim Add [%14 1:usize] : usize
->   %16 = Store [$2] %15 : ()
->   %19 = Box #6 #0 : ()
->   %41 = Block - : ()
->   %42 = Break L0 - : never
->   %43 = Block - : ()
->   %44 = If %11 [%41 %43] : ()
->   %45 = Block - : ()
->   %46 = Loop %45 - : ()
+>   %3 = Store [$9] %2 : ()
+>   %4 = Read copy [$9 .inclusive] : bool
+>   %5 = Read copy [$9 .start] : usize
+>   %6 = Read copy [$9 .end] : usize
+>   %7 = Prim Gt [%5 %6] : bool
+>   %8 = Block %7 : bool
+>   %9 = And %4 %8 : bool
+>   %10 = Read copy [$9 .start] : usize
+>   %11 = Read copy [$9 .end] : usize
+>   %12 = Read copy [$9 .inclusive] : bool
+>   %13 = NewStruct [%10 %11 %12 %9] : RangeIter[usize]
+>   %14 = Break L2 %13 : never
+>   %15 = Block - : RangeIter[usize]
+>   %16 = Scope %15 [] : RangeIter[usize]
+>   %18 = Store [$2] %16 : ()
+>   %19 = Ref mut local frame [$2] : &mut RangeIter[usize]
+>   %20 = Store [$3] %19 : ()
+>   %21 = Read borrow [$3] : &mut RangeIter[usize]
+>   %22 = Store [$6] %21 : ()
+>   %23 = Read copy [*$6 .inclusive] : bool
+>   %24 = Prim Not [%23] : bool
+>   %25 = Read copy [*$6 .at] : usize
+>   %26 = Read copy [*$6 .end] : usize
+>   %27 = Prim Ge [%25 %26] : bool
+>   %28 = NewVariant #0 [] : usize?
+>   %29 = Break L1 %28 : never
+>   %30 = Block - : never
+>   %31 = If %27 [%30 -] : ()
+>   %32 = Read copy [*$6 .at] : usize
+>   %33 = Store [$7] %32 : ()
+>   %34 = Read copy [$7] : usize
+>   %35 = Prim Conv [1:usize] : usize
+>   %36 = Prim Add [%34 %35] : usize
+>   %37 = Store [*$6 .at] %36 : ()
+>   %38 = Read copy [$7] : usize
+>   %39 = NewVariant #1 [%38] : usize?
+>   %40 = Break L1 %39 : never
+>   %41 = Block - : never
+>   %42 = If %24 [%41 -] : ()
+>   %43 = Read copy [*$6 .done] : bool
+>   %44 = NewVariant #0 [] : usize?
+>   %45 = Break L1 %44 : never
+>   %46 = Block - : never
+>   %47 = If %43 [%46 -] : ()
+>   %48 = Read copy [*$6 .at] : usize
+>   %49 = Store [$8] %48 : ()
+>   %50 = Read copy [$8] : usize
+>   %51 = Read copy [*$6 .end] : usize
+>   %52 = Prim Eq [%50 %51] : bool
+>   %53 = Store [*$6 .done] %52 : ()
+>   %54 = Read copy [$8] : usize
+>   %55 = Read copy [*$6 .done] : bool
+>   %56 = Prim Conv [0:usize] : usize
+>   %57 = Block %56 : usize
+>   %58 = Prim Conv [1:usize] : usize
+>   %59 = Block %58 : usize
+>   %60 = If %55 [%57 %59] : usize
+>   %61 = Prim Add [%54 %60] : usize
+>   %62 = Store [*$6 .at] %61 : ()
+>   %63 = Read copy [$8] : usize
+>   %64 = NewVariant #1 [%63] : usize?
+>   %65 = Break L1 %64 : never
+>   %66 = Block - : usize?
+>   %67 = Scope %66 [] : usize?
+>   %70 = Box #5 #0 : ()
+>   %92 = Block - : ()
+>   %93 = Break L0 - : never
+>   %94 = Block - : ()
+>   %95 = Read copy [%67 as #1 .0] : usize
+>   %96 = Store [$4] %95 : ()
+>   %102 = Block - : never
+>   %103 = Match %67 [%102 %92 %94] : ()
+>   %104 = Block - : ()
+>   %105 = Loop %104 - : ()
+>   %106 = LoanEnd [$3] : ()
+>   %107 = Drop [$2] : ()
         let mut held = Held { id: i }
->   %17 = Read copy [$5] : usize
->   %18 = NewStruct [%17] : Held
->   %20 = Store [$6] %18 : ()
->   %21 = FlagSet [$6] #7 : ()
+>   %68 = Read copy [$4] : usize
+>   %69 = NewStruct [%68] : Held
+>   %71 = Store [$5] %69 : ()
+>   %72 = FlagSet [$5] #11 : ()
         bump(&mut held)
->   %22 = Ref mut local frame [$6] : &mut Held
->   %23 = Call std/rt_tests.stage_case/bump[] (%22) : ()
->   %24 = LoanEnd [%22] : ()
+>   %73 = Ref mut local frame [$5] : &mut Held
+>   %74 = Call std/rt_tests.stage_case/bump[] (%73) : ()
+>   %75 = LoanEnd [%73] : ()
         if i % 2 == 0:
->   %25 = Read copy [$5] : usize
->   %26 = Prim Rem [%25 2:usize] : usize
->   %27 = Prim Eq [%26 0:usize] : bool
->   %36 = If %27 [%35 -] : ()
->   %37 = Read copy [$7] : bool
->   %38 = Drop [$6] : ()
->   %39 = Block - : ()
->   %40 = If %37 [%39 -] : ()
+>   %76 = Read copy [$4] : usize
+>   %77 = Prim Rem [%76 2:usize] : usize
+>   %78 = Prim Eq [%77 0:usize] : bool
+>   %87 = If %78 [%86 -] : ()
+>   %88 = Read copy [$11] : bool
+>   %89 = Drop [$5] : ()
+>   %90 = Block - : ()
+>   %91 = If %88 [%90 -] : ()
             total = total + consume(held)
->   %28 = Read copy [$1] : usize
->   %29 = FlagClear [$6] #7 : ()
->   %30 = Read move [$6] : Held
->   %31 = Intrinsic Empty [] : ()
->   %32 = Call std/rt_tests.stage_case/consume[] (%30) : usize
->   %33 = Prim Add [%28 %32] : usize
->   %34 = Store [$1] %33 : ()
->   %35 = Block - : ()
+>   %79 = Read copy [$1] : usize
+>   %80 = FlagClear [$5] #11 : ()
+>   %81 = Read move [$5] : Held
+>   %82 = Intrinsic Empty [] : ()
+>   %83 = Call std/rt_tests.stage_case/consume[] (%81) : usize
+>   %84 = Prim Add [%79 %83] : usize
+>   %85 = Store [$1] %84 : ()
+>   %86 = Block - : ()
     total
->   %47 = Read copy [$1] : usize
->   storage sub 0: $6 slot
+>   %108 = Read copy [$1] : usize
+>   storage sub 0: $2 slot, $5 slot
 
 fn moved_then_stored(n: usize) -> usize:
     let mut held = Held { id: 0 }
@@ -178,162 +237,280 @@ fn moved_then_stored(n: usize) -> usize:
 >   local $0 n: usize [param read]
 >   local $1 held: Held [read assigned mutated captured captured-assigned]
 >   local $2 total: usize [read assigned mutated]
->   local $3 $cur: usize [assigned]
->   local $4 $end: usize [assigned]
->   local $5 $incl: bool [assigned]
->   local $6 i: usize [read assigned]
->   local $7 $temporary_owner: bool [read assigned]
+>   local $3 $ref: RangeIter[usize] [read assigned captured captured-assigned]
+>   local $4 $iter: &mut RangeIter[usize] [assigned]
+>   local $5 i: usize [read assigned]
+>   local $6 self: &mut RangeIter[usize] [read]
+>   local $7 value: usize [:= read assigned]
+>   local $8 value: usize [:= read assigned]
+>   local $9 self: Range[usize] [read]
+>   local $11 $temporary_owner: bool [read assigned]
 >   %0 = NewStruct [0:usize] : Held
 >   %1 = Box #1 #0 : ()
 >   %2 = Store [$1] %0 : ()
->   %3 = FlagSet [$1] #7 : ()
->   %65 = Block %64 : usize
+>   %3 = FlagSet [$1] #11 : ()
+>   %21 = Box #3 #0 : ()
+>   %126 = Block %125 : usize
     let mut total = 0
 >   %4 = Store [$2] 0:usize : ()
     for i in 0..n:
 >   %5 = Read copy [$0] : usize
 >   %6 = NewStruct [0:usize %5 0:bool] : Range[usize]
->   %7 = Read copy [%6 .start] : usize
->   %8 = Store [$3] %7 : ()
->   %9 = Read copy [%6 .end] : usize
->   %10 = Store [$4] %9 : ()
->   %11 = Read copy [%6 .inclusive] : bool
->   %12 = Store [$5] %11 : ()
->   %13 = Read copy [$3] : usize
->   %14 = Read copy [$4] : usize
->   %15 = Prim Lt [%13 %14] : bool
->   %16 = Read copy [$3] : usize
->   %17 = Store [$6] %16 : ()
->   %18 = Read copy [$3] : usize
->   %19 = Prim Add [%18 1:usize] : usize
->   %20 = Store [$3] %19 : ()
->   %52 = Block - : ()
->   %53 = Break L0 - : never
->   %54 = Block - : ()
->   %55 = If %15 [%52 %54] : ()
->   %56 = Block - : ()
->   %57 = Loop %56 - : ()
+>   %7 = Store [$9] %6 : ()
+>   %8 = Read copy [$9 .inclusive] : bool
+>   %9 = Read copy [$9 .start] : usize
+>   %10 = Read copy [$9 .end] : usize
+>   %11 = Prim Gt [%9 %10] : bool
+>   %12 = Block %11 : bool
+>   %13 = And %8 %12 : bool
+>   %14 = Read copy [$9 .start] : usize
+>   %15 = Read copy [$9 .end] : usize
+>   %16 = Read copy [$9 .inclusive] : bool
+>   %17 = NewStruct [%14 %15 %16 %13] : RangeIter[usize]
+>   %18 = Break L2 %17 : never
+>   %19 = Block - : RangeIter[usize]
+>   %20 = Scope %19 [] : RangeIter[usize]
+>   %22 = Store [$3] %20 : ()
+>   %23 = Ref mut local frame [$3] : &mut RangeIter[usize]
+>   %24 = Store [$4] %23 : ()
+>   %25 = Read borrow [$4] : &mut RangeIter[usize]
+>   %26 = Store [$6] %25 : ()
+>   %27 = Read copy [*$6 .inclusive] : bool
+>   %28 = Prim Not [%27] : bool
+>   %29 = Read copy [*$6 .at] : usize
+>   %30 = Read copy [*$6 .end] : usize
+>   %31 = Prim Ge [%29 %30] : bool
+>   %32 = NewVariant #0 [] : usize?
+>   %33 = Break L1 %32 : never
+>   %34 = Block - : never
+>   %35 = If %31 [%34 -] : ()
+>   %36 = Read copy [*$6 .at] : usize
+>   %37 = Store [$7] %36 : ()
+>   %38 = Read copy [$7] : usize
+>   %39 = Prim Conv [1:usize] : usize
+>   %40 = Prim Add [%38 %39] : usize
+>   %41 = Store [*$6 .at] %40 : ()
+>   %42 = Read copy [$7] : usize
+>   %43 = NewVariant #1 [%42] : usize?
+>   %44 = Break L1 %43 : never
+>   %45 = Block - : never
+>   %46 = If %28 [%45 -] : ()
+>   %47 = Read copy [*$6 .done] : bool
+>   %48 = NewVariant #0 [] : usize?
+>   %49 = Break L1 %48 : never
+>   %50 = Block - : never
+>   %51 = If %47 [%50 -] : ()
+>   %52 = Read copy [*$6 .at] : usize
+>   %53 = Store [$8] %52 : ()
+>   %54 = Read copy [$8] : usize
+>   %55 = Read copy [*$6 .end] : usize
+>   %56 = Prim Eq [%54 %55] : bool
+>   %57 = Store [*$6 .done] %56 : ()
+>   %58 = Read copy [$8] : usize
+>   %59 = Read copy [*$6 .done] : bool
+>   %60 = Prim Conv [0:usize] : usize
+>   %61 = Block %60 : usize
+>   %62 = Prim Conv [1:usize] : usize
+>   %63 = Block %62 : usize
+>   %64 = If %59 [%61 %63] : usize
+>   %65 = Prim Add [%58 %64] : usize
+>   %66 = Store [*$6 .at] %65 : ()
+>   %67 = Read copy [$8] : usize
+>   %68 = NewVariant #1 [%67] : usize?
+>   %69 = Break L1 %68 : never
+>   %70 = Block - : usize?
+>   %71 = Scope %70 [] : usize?
+>   %103 = Block - : ()
+>   %104 = Break L0 - : never
+>   %105 = Block - : ()
+>   %106 = Read copy [%71 as #1 .0] : usize
+>   %107 = Store [$5] %106 : ()
+>   %113 = Block - : never
+>   %114 = Match %71 [%113 %103 %105] : ()
+>   %115 = Block - : ()
+>   %116 = Loop %115 - : ()
+>   %117 = LoanEnd [$4] : ()
+>   %118 = Drop [$3] : ()
         bump(&mut held)
->   %21 = Ref mut local frame [$1] : &mut Held
->   %22 = Call std/rt_tests.stage_case/bump[] (%21) : ()
->   %23 = LoanEnd [%21] : ()
+>   %72 = Ref mut local frame [$1] : &mut Held
+>   %73 = Call std/rt_tests.stage_case/bump[] (%72) : ()
+>   %74 = LoanEnd [%72] : ()
         if i % 2 == 0:
->   %24 = Read copy [$6] : usize
->   %25 = Prim Rem [%24 2:usize] : usize
->   %26 = Prim Eq [%25 0:usize] : bool
->   %35 = If %26 [%34 -] : ()
+>   %75 = Read copy [$5] : usize
+>   %76 = Prim Rem [%75 2:usize] : usize
+>   %77 = Prim Eq [%76 0:usize] : bool
+>   %86 = If %77 [%85 -] : ()
             total = total + consume(held)
->   %27 = Read copy [$2] : usize
->   %28 = FlagClear [$1] #7 : ()
->   %29 = Read move [$1] : Held
->   %30 = Intrinsic Empty [] : ()
->   %31 = Call std/rt_tests.stage_case/consume[] (%29) : usize
->   %32 = Prim Add [%27 %31] : usize
->   %33 = Store [$2] %32 : ()
->   %34 = Block - : ()
+>   %78 = Read copy [$2] : usize
+>   %79 = FlagClear [$1] #11 : ()
+>   %80 = Read move [$1] : Held
+>   %81 = Intrinsic Empty [] : ()
+>   %82 = Call std/rt_tests.stage_case/consume[] (%80) : usize
+>   %83 = Prim Add [%78 %82] : usize
+>   %84 = Store [$2] %83 : ()
+>   %85 = Block - : ()
         held = Held { id: i }
->   %36 = Read copy [$6] : usize
->   %37 = NewStruct [%36] : Held
->   %38 = Read copy [$7] : bool
->   %39 = Intrinsic CellFlag [$1] : bool
->   %40 = Drop [$1] : ()
->   %41 = Intrinsic CellFlag [$1 .id] : bool
->   %42 = Drop [$1 .id] : ()
->   %43 = Block - : ()
->   %44 = If %41 [%43 -] : ()
->   %45 = Block - : ()
->   %46 = Block - : ()
->   %47 = If %39 [%45 %46] : ()
->   %48 = Block - : ()
->   %49 = If %38 [%48 -] : ()
->   %50 = Store [$1] %37 : ()
->   %51 = FlagSet [$1] #7 : ()
+>   %87 = Read copy [$5] : usize
+>   %88 = NewStruct [%87] : Held
+>   %89 = Read copy [$11] : bool
+>   %90 = Intrinsic CellFlag [$1] : bool
+>   %91 = Drop [$1] : ()
+>   %92 = Intrinsic CellFlag [$1 .id] : bool
+>   %93 = Drop [$1 .id] : ()
+>   %94 = Block - : ()
+>   %95 = If %92 [%94 -] : ()
+>   %96 = Block - : ()
+>   %97 = Block - : ()
+>   %98 = If %90 [%96 %97] : ()
+>   %99 = Block - : ()
+>   %100 = If %89 [%99 -] : ()
+>   %101 = Store [$1] %88 : ()
+>   %102 = FlagSet [$1] #11 : ()
     total + held.id
->   %58 = Read copy [$2] : usize
->   %59 = Read copy [$1 .id] : usize
->   %60 = Read copy [$7] : bool
->   %61 = Drop [$1] : ()
->   %62 = Block - : ()
->   %63 = If %60 [%62 -] : ()
->   %64 = Prim Add [%58 %59] : usize
->   storage sub 0: $1 slot
+>   %119 = Read copy [$2] : usize
+>   %120 = Read copy [$1 .id] : usize
+>   %121 = Read copy [$11] : bool
+>   %122 = Drop [$1] : ()
+>   %123 = Block - : ()
+>   %124 = If %121 [%123 -] : ()
+>   %125 = Prim Add [%119 %120] : usize
+>   storage sub 0: $1 slot, $3 slot
 
 fn counted(n: usize) -> usize:
     let mut total = 0
 > std/rt_tests.stage_case/counted
 >   local $0 n: usize [param read]
 >   local $1 total: usize [read assigned mutated]
->   local $2 $cur: usize [assigned]
->   local $3 $end: usize [assigned]
->   local $4 $incl: bool [assigned]
->   local $5 i: usize [read assigned]
->   local $6 $ref: List[string] [read assigned captured captured-assigned]
->   local $7 xs: List[string] [read assigned captured captured-assigned]
->   local $9 $temporary_owner: bool [read assigned]
+>   local $2 $ref: RangeIter[usize] [read assigned captured captured-assigned]
+>   local $3 $iter: &mut RangeIter[usize] [assigned]
+>   local $4 i: usize [read assigned]
+>   local $5 $ref: List[string] [read assigned captured captured-assigned]
+>   local $6 xs: List[string] [read assigned captured captured-assigned]
+>   local $7 self: &mut RangeIter[usize] [read]
+>   local $8 value: usize [:= read assigned]
+>   local $9 value: usize [:= read assigned]
+>   local $10 self: Range[usize] [read]
+>   local $13 $temporary_owner: bool [read assigned]
 >   %0 = Store [$1] 0:usize : ()
->   %56 = Block %55 : usize
+>   %17 = Box #2 #0 : ()
+>   %117 = Block %116 : usize
     for i in 0..n:
 >   %1 = Read copy [$0] : usize
 >   %2 = NewStruct [0:usize %1 0:bool] : Range[usize]
->   %3 = Read copy [%2 .start] : usize
->   %4 = Store [$2] %3 : ()
->   %5 = Read copy [%2 .end] : usize
->   %6 = Store [$3] %5 : ()
->   %7 = Read copy [%2 .inclusive] : bool
->   %8 = Store [$4] %7 : ()
->   %9 = Read copy [$2] : usize
->   %10 = Read copy [$3] : usize
->   %11 = Prim Lt [%9 %10] : bool
->   %12 = Read copy [$2] : usize
->   %13 = Store [$5] %12 : ()
->   %14 = Read copy [$2] : usize
->   %15 = Prim Add [%14 1:usize] : usize
->   %16 = Store [$2] %15 : ()
->   %18 = Box #6 #0 : ()
->   %27 = Box #7 #0 : ()
->   %49 = Block - : ()
->   %50 = Break L0 - : never
->   %51 = Block - : ()
->   %52 = If %11 [%49 %51] : ()
->   %53 = Block - : ()
->   %54 = Loop %53 - : ()
+>   %3 = Store [$10] %2 : ()
+>   %4 = Read copy [$10 .inclusive] : bool
+>   %5 = Read copy [$10 .start] : usize
+>   %6 = Read copy [$10 .end] : usize
+>   %7 = Prim Gt [%5 %6] : bool
+>   %8 = Block %7 : bool
+>   %9 = And %4 %8 : bool
+>   %10 = Read copy [$10 .start] : usize
+>   %11 = Read copy [$10 .end] : usize
+>   %12 = Read copy [$10 .inclusive] : bool
+>   %13 = NewStruct [%10 %11 %12 %9] : RangeIter[usize]
+>   %14 = Break L2 %13 : never
+>   %15 = Block - : RangeIter[usize]
+>   %16 = Scope %15 [] : RangeIter[usize]
+>   %18 = Store [$2] %16 : ()
+>   %19 = Ref mut local frame [$2] : &mut RangeIter[usize]
+>   %20 = Store [$3] %19 : ()
+>   %21 = Read borrow [$3] : &mut RangeIter[usize]
+>   %22 = Store [$7] %21 : ()
+>   %23 = Read copy [*$7 .inclusive] : bool
+>   %24 = Prim Not [%23] : bool
+>   %25 = Read copy [*$7 .at] : usize
+>   %26 = Read copy [*$7 .end] : usize
+>   %27 = Prim Ge [%25 %26] : bool
+>   %28 = NewVariant #0 [] : usize?
+>   %29 = Break L1 %28 : never
+>   %30 = Block - : never
+>   %31 = If %27 [%30 -] : ()
+>   %32 = Read copy [*$7 .at] : usize
+>   %33 = Store [$8] %32 : ()
+>   %34 = Read copy [$8] : usize
+>   %35 = Prim Conv [1:usize] : usize
+>   %36 = Prim Add [%34 %35] : usize
+>   %37 = Store [*$7 .at] %36 : ()
+>   %38 = Read copy [$8] : usize
+>   %39 = NewVariant #1 [%38] : usize?
+>   %40 = Break L1 %39 : never
+>   %41 = Block - : never
+>   %42 = If %24 [%41 -] : ()
+>   %43 = Read copy [*$7 .done] : bool
+>   %44 = NewVariant #0 [] : usize?
+>   %45 = Break L1 %44 : never
+>   %46 = Block - : never
+>   %47 = If %43 [%46 -] : ()
+>   %48 = Read copy [*$7 .at] : usize
+>   %49 = Store [$9] %48 : ()
+>   %50 = Read copy [$9] : usize
+>   %51 = Read copy [*$7 .end] : usize
+>   %52 = Prim Eq [%50 %51] : bool
+>   %53 = Store [*$7 .done] %52 : ()
+>   %54 = Read copy [$9] : usize
+>   %55 = Read copy [*$7 .done] : bool
+>   %56 = Prim Conv [0:usize] : usize
+>   %57 = Block %56 : usize
+>   %58 = Prim Conv [1:usize] : usize
+>   %59 = Block %58 : usize
+>   %60 = If %55 [%57 %59] : usize
+>   %61 = Prim Add [%54 %60] : usize
+>   %62 = Store [*$7 .at] %61 : ()
+>   %63 = Read copy [$9] : usize
+>   %64 = NewVariant #1 [%63] : usize?
+>   %65 = Break L1 %64 : never
+>   %66 = Block - : usize?
+>   %67 = Scope %66 [] : usize?
+>   %69 = Box #5 #0 : ()
+>   %78 = Box #6 #0 : ()
+>   %100 = Block - : ()
+>   %101 = Break L0 - : never
+>   %102 = Block - : ()
+>   %103 = Read copy [%67 as #1 .0] : usize
+>   %104 = Store [$4] %103 : ()
+>   %110 = Block - : never
+>   %111 = Match %67 [%110 %100 %102] : ()
+>   %112 = Block - : ()
+>   %113 = Loop %112 - : ()
+>   %114 = LoanEnd [$3] : ()
+>   %115 = Drop [$2] : ()
         let mut xs: List[string] = ["a"]
->   %17 = Call std/iter/FromListLiteral.literal_with_capacity for List[string] [string] via Impl (1:usize) : List[string]
->   %19 = Store [$6] %17 : ()
->   %20 = FlagSet [$6] #8 : ()
->   %21 = Ref mut local frame [$6] : &mut List[string]
->   %22 = Call std/iter/FromListLiteral.literal_push for List[string] [string] via Impl (%21, "a") : ()
->   %23 = LoanEnd [%21] : ()
->   %24 = FlagClear [$6] #8 : ()
->   %25 = Read move [$6] : List[string]
->   %26 = Intrinsic Empty [] : ()
->   %28 = Store [$7] %25 : ()
->   %29 = FlagSet [$7] #9 : ()
+>   %68 = Call std/iter/FromListLiteral.literal_with_capacity for List[string] [string] via Impl (1:usize) : List[string]
+>   %70 = Store [$5] %68 : ()
+>   %71 = FlagSet [$5] #12 : ()
+>   %72 = Ref mut local frame [$5] : &mut List[string]
+>   %73 = Call std/iter/FromListLiteral.literal_push for List[string] [string] via Impl (%72, "a") : ()
+>   %74 = LoanEnd [%72] : ()
+>   %75 = FlagClear [$5] #12 : ()
+>   %76 = Read move [$5] : List[string]
+>   %77 = Intrinsic Empty [] : ()
+>   %79 = Store [$6] %76 : ()
+>   %80 = FlagSet [$6] #13 : ()
         grow(&mut xs)
->   %30 = Ref mut local frame [$7] : &mut List[string]
->   %31 = Call std/rt_tests.stage_case/grow[] (%30) : ()
->   %32 = LoanEnd [%30] : ()
+>   %81 = Ref mut local frame [$6] : &mut List[string]
+>   %82 = Call std/rt_tests.stage_case/grow[] (%81) : ()
+>   %83 = LoanEnd [%81] : ()
         if i % 2 == 0:
->   %33 = Read copy [$5] : usize
->   %34 = Prim Rem [%33 2:usize] : usize
->   %35 = Prim Eq [%34 0:usize] : bool
->   %44 = If %35 [%43 -] : ()
->   %45 = Read copy [$9] : bool
->   %46 = Drop [$7] : ()
->   %47 = Block - : ()
->   %48 = If %45 [%47 -] : ()
+>   %84 = Read copy [$4] : usize
+>   %85 = Prim Rem [%84 2:usize] : usize
+>   %86 = Prim Eq [%85 0:usize] : bool
+>   %95 = If %86 [%94 -] : ()
+>   %96 = Read copy [$13] : bool
+>   %97 = Drop [$6] : ()
+>   %98 = Block - : ()
+>   %99 = If %96 [%98 -] : ()
             total = total + eat(xs)
->   %36 = Read copy [$1] : usize
->   %37 = FlagClear [$7] #9 : ()
->   %38 = Read move [$7] : List[string]
->   %39 = Intrinsic Empty [] : ()
->   %40 = Call std/rt_tests.stage_case/eat[] (%38) : usize
->   %41 = Prim Add [%36 %40] : usize
->   %42 = Store [$1] %41 : ()
->   %43 = Block - : ()
+>   %87 = Read copy [$1] : usize
+>   %88 = FlagClear [$6] #13 : ()
+>   %89 = Read move [$6] : List[string]
+>   %90 = Intrinsic Empty [] : ()
+>   %91 = Call std/rt_tests.stage_case/eat[] (%89) : usize
+>   %92 = Prim Add [%87 %91] : usize
+>   %93 = Store [$1] %92 : ()
+>   %94 = Block - : ()
     total
->   %55 = Read copy [$1] : usize
->   storage sub 0: $6 slot, $7 slot
+>   %116 = Read copy [$1] : usize
+>   storage sub 0: $2 slot, $5 slot, $6 slot
 
 fn parameter(mut held: Held, early: bool) -> usize:
     bump(&mut held)

@@ -11,11 +11,13 @@
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (func $wrap (param $xs i32) (result i32) (local $s i32) (local $t1 i32) (local $t0 i32)
+  (func $wrap (param $xs i32) (result i32) (local $s i32) (local $t1 i32) (local $t0 i32) (local $value i32)
     ;; 15 |     for i in 0..xs.len():
+    i32.const 0
     local.get $xs
     i32.load $heap offset=8
     local.set $t0
+    local.set $t1
     local.get $xs
     i32.load $heap
     local.set $xs
@@ -23,19 +25,17 @@
       loop
         local.get $t1
         local.get $t0
-        i32.lt_u
-        i32.eqz
+        i32.ge_u
         br_if 1
-    ;; 16 |         s = s.wrapping_add(xs[i])
-        local.get $s
-        local.get $xs
-    ;; 15 |     for i in 0..xs.len():
         local.get $t1
-        local.get $t1
+        local.tee $value
         i32.const 1
         i32.add
         local.set $t1
     ;; 16 |         s = s.wrapping_add(xs[i])
+        local.get $s
+        local.get $xs
+        local.get $value
         i32.const 4
         i32.mul
         i32.add
@@ -277,11 +277,13 @@
     global.set $stack
     return_call $"println[usize]"
   )
-  (func $total (param $xs i32) (result f64) (local $s f64) (local $t1 i32) (local $t0 i32) (local $i i32)
+  (func $total (param $xs i32) (result f64) (local $s f64) (local $t1 i32) (local $t0 i32) (local $value i32)
     ;; 9 |     for i in 0..xs.len():
+    i32.const 0
     local.get $xs
     i32.load $heap offset=8
     local.set $t0
+    local.set $t1
     local.get $xs
     i32.load $heap
     local.set $xs
@@ -289,19 +291,17 @@
       loop
         local.get $t1
         local.get $t0
-        i32.lt_u
-        i32.eqz
+        i32.ge_u
         br_if 1
         local.get $t1
-        local.set $i
-        local.get $t1
+        local.tee $value
         i32.const 1
         i32.add
         local.set $t1
     ;; 10 |         s = s + xs[i].abs() + xs[i].floor() + xs[i].copysign(1.0)
         local.get $s
         local.get $xs
-        local.get $i
+        local.get $value
         i32.const 8
         i32.mul
         i32.add
@@ -309,7 +309,7 @@
         f64.abs
         f64.add
         local.get $xs
-        local.get $i
+        local.get $value
         i32.const 8
         i32.mul
         i32.add
@@ -317,7 +317,7 @@
         f64.floor
         f64.add
         local.get $xs
-        local.get $i
+        local.get $value
         i32.const 8
         i32.mul
         i32.add

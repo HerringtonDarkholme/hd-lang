@@ -24,6 +24,12 @@ use std.cmp.{Ord, Ordering, PartialOrd}
 pub trait Iterator[T]:
     fn next(&mut self) -> T?
 
+    ## Bounds on the remaining item count if nothing else advances the source.
+    ## The upper bound is absent when unknown. Aliases and callbacks can invalidate
+    ## either bound. Only use hints to reserve capacity.
+    fn size_hint(&self) -> (usize, usize?):
+        (0, .None)
+
     fn sum[S < Sum[T]](self) -> S:
         S::sum(self)
 
@@ -450,8 +456,24 @@ pub struct ByRef[I]:
 
 impl[I < Iterator[T], T] Iterator[T] for ByRef[I]:
     @inline
+    fn size_hint(&self) -> (usize, usize?):
+        self.inner.size_hint()
+
+    @inline
     fn next(&mut self) -> T?:
         self.inner.next()
+
+# Rust's adapters saturate lower bounds and discard overflowing upper bounds.
+fn add_size_hints(left: (usize, usize?), right: (usize, usize?)) -> (usize, usize?):
+    let (left_lower, left_upper) = left
+    let (right_lower, right_upper) = right
+    upper := match (left_upper, right_upper):
+        (.Some(a), .Some(b)) => a.checked_add(b)
+        _ => .None
+    (left_lower.saturating_add(right_lower), upper)
+
+fn stepped_hint(count: usize, step: usize, first: bool) -> usize:
+    count / step + (if first && count % step != 0: 1 else: 0)
 
 ## A cursor with one cached next result, including a cached exhausted result.
 pub struct Peekable[I < Iterator[T], T]:
@@ -483,6 +505,15 @@ impl[I < Iterator[T], T] Peekable[I, T]:
         .None
 
 impl[I < Iterator[T], T] Iterator[T] for Peekable[I, T]:
+    @inline
+    fn size_hint(&self) -> (usize, usize?):
+        match self.peeked.as_ref():
+            .Some(cached) =>
+                if cached.is_none():
+                    return (0, .Some(0))
+                add_size_hints(self.source.size_hint(), (1, .Some(1)))
+            .None => self.source.size_hint()
+
     @inline
     fn next(&mut self) -> T?:
         # Transfer and immediately replace the optional through the existing raw
@@ -526,10 +557,18 @@ impl[T < Num] Product[T] for T:
 
 impl[T, I < Iterator[T]] Iterator[T] for &mut I:
     @inline
+    fn size_hint(&self) -> (usize, usize?):
+        Iterator::[T]::size_hint(*self)
+
+    @inline
     fn next(&mut self) -> T?:
         Iterator::[T]::next(*self)
 
 impl[T, I < Iterator[T]] Iterator[T] for *mut I:
+    @inline
+    fn size_hint(&self) -> (usize, usize?):
+        (*self).size_hint()
+
     @inline
     fn next(&mut self) -> T?:
         (*self).next()
@@ -539,6 +578,10 @@ pub struct DynIterator[T]:
     source: *mut dyn Iterator[T]
 
 impl[T] Iterator[T] for DynIterator[T]:
+    @inline
+    fn size_hint(&self) -> (usize, usize?):
+        self.source.size_hint()
+
     fn next(&mut self) -> T?:
         self.source.next()
 
@@ -693,6 +736,15 @@ pub struct StepBy[I < Iterator[T], T]:
 
 impl[I < Iterator[T], T] Iterator[T] for StepBy[I, T]:
     @inline
+    fn size_hint(&self) -> (usize, usize?):
+        let (lower, upper) = self.source.size_hint()
+        low := stepped_hint(lower, self.skip + 1, self.first)
+        let high: usize? = match upper:
+            .Some(value) => .Some(stepped_hint(value, self.skip + 1, self.first))
+            .None => .None
+        (low, high)
+
+    @inline
     fn next(&mut self) -> T?:
         if self.first:
             self.first = false
@@ -706,6 +758,12 @@ pub struct Fuse[I < Iterator[T], T]:
     done: bool
 
 impl[I < Iterator[T], T] Iterator[T] for Fuse[I, T]:
+    @inline
+    fn size_hint(&self) -> (usize, usize?):
+        if self.done:
+            return (0, .Some(0))
+        self.source.size_hint()
+
     @inline
     fn next(&mut self) -> T?:
         if self.done:
@@ -725,6 +783,11 @@ pub struct Scan[I < Iterator[T], T, S, U, F < FnMut(&mut S, T) -> U?]:
 
 impl[I < Iterator[T], T, S, U, F < FnMut(&mut S, T) -> U?] Iterator[U] for Scan[I, T, S, U, F]:
     @inline
+    fn size_hint(&self) -> (usize, usize?):
+        let (_, upper) = self.source.size_hint()
+        (0, upper)
+
+    @inline
     fn next(&mut self) -> U?:
         match self.source.next():
             .Some(item) => (self.step)(&mut self.state, item)
@@ -738,6 +801,11 @@ pub struct SkipWhile[I < Iterator[T], T, F < FnMut(&T) -> bool = fn(&T) -> bool]
     skipping: bool
 
 impl[I < Iterator[T], T, F < FnMut(&T) -> bool] Iterator[T] for SkipWhile[I, T, F]:
+    @inline
+    fn size_hint(&self) -> (usize, usize?):
+        let (lower, upper) = self.source.size_hint()
+        (if self.skipping: 0 else: lower, upper)
+
     @inline
     fn next(&mut self) -> T?:
         while self.skipping:
@@ -757,6 +825,11 @@ pub struct MapWhile[I < Iterator[T], T, U, F < FnMut(T) -> U? = fn(T) -> U?]:
 
 impl[I < Iterator[T], T, U, F < FnMut(T) -> U?] Iterator[U] for MapWhile[I, T, U, F]:
     @inline
+    fn size_hint(&self) -> (usize, usize?):
+        let (_, upper) = self.source.size_hint()
+        (0, upper)
+
+    @inline
     fn next(&mut self) -> U?:
         match self.source.next():
             .Some(item) => (self.transform)(item)
@@ -769,6 +842,10 @@ pub struct Inspect[I < Iterator[T], T, F < FnMut(&T) -> void = fn(&T) -> void]:
     observe: F
 
 impl[I < Iterator[T], T, F < FnMut(&T) -> void] Iterator[T] for Inspect[I, T, F]:
+    @inline
+    fn size_hint(&self) -> (usize, usize?):
+        self.source.size_hint()
+
     @inline
     fn next(&mut self) -> T?:
         match self.source.next():
@@ -796,6 +873,10 @@ pub struct Copied[I < Iterator[R], R, U < Copy]:
     source: I
 
 impl[I < Iterator[R], R < CopyItem[U], U < Copy] Iterator[U] for Copied[I, R, U]:
+    @inline
+    fn size_hint(&self) -> (usize, usize?):
+        self.source.size_hint()
+
     @inline
     fn next(&mut self) -> U?:
         match self.source.next():
@@ -826,6 +907,10 @@ pub struct Cloned[I < Iterator[R], R, U < Clone]:
     source: I
 
 impl[I < Iterator[R], R < CloneItem[U], U < Clone] Iterator[U] for Cloned[I, R, U]:
+    @inline
+    fn size_hint(&self) -> (usize, usize?):
+        self.source.size_hint()
+
     @inline
     fn next(&mut self) -> U?:
         match self.source.next():
@@ -861,6 +946,10 @@ pub struct MapIter[I < Iterator[T], T, U, F < FnMut(T) -> U = fn(T) -> U]:
 
 impl[I < Iterator[T], T, U, F < FnMut(T) -> U] Iterator[U] for MapIter[I, T, U, F]:
     @inline
+    fn size_hint(&self) -> (usize, usize?):
+        self.source.size_hint()
+
+    @inline
     fn next(&mut self) -> U?:
         match self.source.next():
             .Some(item) => .Some((self.transform)(item))
@@ -872,6 +961,11 @@ pub struct FilterMap[I < Iterator[T], T, U, F < FnMut(T) -> U? = fn(T) -> U?]:
     transform: F
 
 impl[I < Iterator[T], T, U, F < FnMut(T) -> U?] Iterator[U] for FilterMap[I, T, U, F]:
+    @inline
+    fn size_hint(&self) -> (usize, usize?):
+        let (_, upper) = self.source.size_hint()
+        (0, upper)
+
     @inline
     fn next(&mut self) -> U?:
         while true:
@@ -888,6 +982,11 @@ pub struct Filter[I < Iterator[T], T, F < FnMut(&T) -> bool = fn(&T) -> bool]:
 
 impl[I < Iterator[T], T, F < FnMut(&T) -> bool] Iterator[T] for Filter[I, T, F]:
     @inline
+    fn size_hint(&self) -> (usize, usize?):
+        let (_, upper) = self.source.size_hint()
+        (0, upper)
+
+    @inline
     fn next(&mut self) -> T?:
         while true:
             item := match self.source.next():
@@ -902,6 +1001,16 @@ pub struct Take[I < Iterator[T], T]:
 
 impl[I < Iterator[T], T] Iterator[T] for Take[I, T]:
     @inline
+    fn size_hint(&self) -> (usize, usize?):
+        let (lower, upper) = self.source.size_hint()
+        capped := if lower < self.left: lower else: self.left
+        high := match upper:
+            .Some(value) =>
+                if value < self.left: value else: self.left
+            .None => self.left
+        (capped, .Some(high))
+
+    @inline
     fn next(&mut self) -> T?:
         if self.left == 0:
             return .None
@@ -913,6 +1022,10 @@ pub struct Enumerate[I < Iterator[T], T]:
     index: usize
 
 impl[I < Iterator[T], T] Iterator[(usize, T)] for Enumerate[I, T]:
+    @inline
+    fn size_hint(&self) -> (usize, usize?):
+        self.source.size_hint()
+
     @inline
     fn next(&mut self) -> (usize, T)?:
         match self.source.next():
@@ -928,6 +1041,15 @@ pub struct Skip[I < Iterator[T], T]:
 
 impl[I < Iterator[T], T] Iterator[T] for Skip[I, T]:
     @inline
+    fn size_hint(&self) -> (usize, usize?):
+        let (lower, upper) = self.source.size_hint()
+        low := lower.saturating_sub(self.left)
+        let high: usize? = match upper:
+            .Some(value) => .Some(value.saturating_sub(self.left))
+            .None => .None
+        (low, high)
+
+    @inline
     fn next(&mut self) -> T?:
         while self.left > 0:
             self.left -= 1
@@ -942,6 +1064,13 @@ pub struct TakeWhile[I < Iterator[T], T, F < FnMut(&T) -> bool = fn(&T) -> bool]
     open: bool
 
 impl[I < Iterator[T], T, F < FnMut(&T) -> bool] Iterator[T] for TakeWhile[I, T, F]:
+    @inline
+    fn size_hint(&self) -> (usize, usize?):
+        if !self.open:
+            return (0, .Some(0))
+        let (_, upper) = self.source.size_hint()
+        (0, upper)
+
     @inline
     fn next(&mut self) -> T?:
         if !self.open:
@@ -960,6 +1089,19 @@ pub struct Zip[I < Iterator[T], T, U, J < Iterable[U]]:
 
 impl[I < Iterator[T], T, U, J < Iterable[U]] Iterator[(T, U)] for Zip[I, T, U, J]:
     @inline
+    fn size_hint(&self) -> (usize, usize?):
+        let (left, left_upper) = self.source.size_hint()
+        let (right, right_upper) = self.rest.size_hint()
+        lower := if left < right: left else: right
+        let upper: usize? = match (left_upper, right_upper):
+            (.Some(a), .Some(b)) =>
+                .Some(if a < b: a else: b)
+            (.Some(a), .None) => .Some(a)
+            (.None, .Some(b)) => .Some(b)
+            (.None, .None) => .None
+        (lower, upper)
+
+    @inline
     fn next(&mut self) -> (T, U)?:
         match self.source.next():
             .Some(left) =>
@@ -975,6 +1117,12 @@ pub struct Chain[I < Iterator[T], T, J < Iterable[T]]:
     last: bool
 
 impl[I < Iterator[T], T, J < Iterable[T]] Iterator[T] for Chain[I, T, J]:
+    @inline
+    fn size_hint(&self) -> (usize, usize?):
+        let left: (usize, usize?) = if self.first: self.source.size_hint() else: (0, .Some(0))
+        let right: (usize, usize?) = if self.last: self.rest.size_hint() else: (0, .Some(0))
+        add_size_hints(left, right)
+
     @inline
     fn next(&mut self) -> T?:
         if self.first:
@@ -997,6 +1145,20 @@ impl[I < Iterator[T], T, U, J < Iterable[U], F < FnMut(T) -> J] Iterator[U] for 
     J,
     F,
 ]:
+    @inline
+    fn size_hint(&self) -> (usize, usize?):
+        let front: (usize, usize?) = match self.part.as_ref():
+            .Some(cursor) => cursor.size_hint()
+            .None => (0, .Some(0))
+        let back: (usize, usize?) = match self.back.as_ref():
+            .Some(cursor) => cursor.size_hint()
+            .None => (0, .Some(0))
+        let (lower, upper) = add_size_hints(front, back)
+        if self.done:
+            return (lower, upper)
+        let (_, outer_upper) = self.source.size_hint()
+        (lower, if outer_upper == .Some(0): upper else: .None)
+
     @inline
     fn next(&mut self) -> U?:
         while true:
@@ -1105,6 +1267,11 @@ struct ResultItems[I < Iterator[Result[T, E]], T, E]:
 
 impl[I < Iterator[Result[T, E]], T, E] Iterator[T] for ResultItems[I, T, E]:
     @inline
+    fn size_hint(&self) -> (usize, usize?):
+        let (_, upper) = self.source.size_hint()
+        (0, upper)
+
+    @inline
     fn next(&mut self) -> T?:
         match self.source.next():
             .Some(item) =>
@@ -1130,6 +1297,11 @@ struct OptionItems[I < Iterator[T?], T]:
     missing: *mut bool
 
 impl[I < Iterator[T?], T] Iterator[T] for OptionItems[I, T]:
+    @inline
+    fn size_hint(&self) -> (usize, usize?):
+        let (_, upper) = self.source.size_hint()
+        (0, upper)
+
     @inline
     fn next(&mut self) -> T?:
         match self.source.next():
@@ -1173,13 +1345,29 @@ pub trait DoubleEndedIterator[T] < Iterator[T]:
 
 ## A cursor with a constant-time exact remaining item count.
 pub trait ExactSizeIterator[T] < Iterator[T]:
-    fn len(&self) -> usize
+    fn len(&self) -> usize:
+        let (lower, upper) = self.size_hint()
+        check_exact_size_hint(lower, upper)
+        lower
+
+@cfg(.Debug)
+fn check_exact_size_hint(lower: usize, upper: usize?) -> void:
+    if upper != .Some(lower):
+        panic("ExactSizeIterator requires matching size bounds")
+
+@cfg(.Release)
+fn check_exact_size_hint(lower: usize, upper: usize?) -> void:
+    pass
 
 ## A lazy reversal of a double-ended cursor.
 pub struct Rev[I, T]:
     source: I
 
 impl[I < DoubleEndedIterator[T], T] Iterator[T] for Rev[I, T]:
+    @inline
+    fn size_hint(&self) -> (usize, usize?):
+        self.source.size_hint()
+
     @inline
     fn next(&mut self) -> T?:
         self.source.next_back()
@@ -1224,6 +1412,10 @@ pub struct DynDoubleEndedIterator[T]:
     source: *mut dyn DoubleEndedIterator[T]
 
 impl[T] Iterator[T] for DynDoubleEndedIterator[T]:
+    @inline
+    fn size_hint(&self) -> (usize, usize?):
+        self.source.size_hint()
+
     fn next(&mut self) -> T?:
         self.source.next()
 
@@ -1518,6 +1710,11 @@ pub struct OptionIter[T]:
     value: T?
 
 impl[T] Iterator[T] for OptionIter[T]:
+    @inline
+    fn size_hint(&self) -> (usize, usize?):
+        count := if self.value.is_some(): 1usize else: 0usize
+        (count, .Some(count))
+
     @inline
     fn next(&mut self) -> T?:
         self.value.take()
