@@ -9,7 +9,7 @@
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (func $over_range (param $n i64) (result i64) (local $t0 i32) (local $t1 i64) (local $i i64)
+  (func $over_range (param $n i64) (result i64) (local $t0 i32) (local $t1 i64) (local $value i64)
     ;; 37 |     let mut c = Counter { hits: 0, misses: 0 }
     global.get $stack
     global.get $stack_limit
@@ -35,16 +35,16 @@
     i64.const 0
     i64.store $heap offset=16
     ;; 38 |     for i in 0..n:
+    i64.const 0
+    local.set $t1
     block
       loop
         local.get $t1
         local.get $n
-        i64.lt_s
-        i32.eqz
+        i64.ge_s
         br_if 1
         local.get $t1
-        local.set $i
-        local.get $t1
+        local.tee $value
         i64.const 1
         i64.add
         local.set $t1
@@ -52,7 +52,7 @@
         local.get $t0
         i32.const 8
         i32.add
-        local.get $i
+        local.get $value
         call $bump
     ;; 40 |         c.misses += 1
         local.get $t0

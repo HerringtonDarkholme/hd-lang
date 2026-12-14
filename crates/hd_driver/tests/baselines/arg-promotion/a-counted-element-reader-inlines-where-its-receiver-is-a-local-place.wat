@@ -178,19 +178,21 @@
     i32.const 0
     local.set $tape.at
     ;; 28 |     for i in 0..n:
+    i32.const 0
+    local.set $t1
     block
       loop
         local.get $t1
         local.get $n
-        i32.lt_u
-        i32.eqz
+        i32.ge_u
         br_if 1
         local.get $t1
-        local.get $t1
+        local.tee $tape.at
         i32.const 1
         i32.add
         local.set $t1
     ;; 29 |         tape.at = i % 2
+        local.get $tape.at
         i32.const 1
         i32.and
         local.tee $tape.at
@@ -248,29 +250,29 @@
     i32.add
     global.set $stack
   )
-  (func $far (param $tape i32) (param $n i32) (result i32) (local $total i32) (local $t0 i32) (local $i i32) (local $t1 i32)
+  (func $far (param $tape i32) (param $n i32) (result i32) (local $total i32) (local $t0 i32) (local $value i32) (local $t1 i32)
     ;; 35 |     for i in 0..n:
+    i32.const 0
+    local.set $t0
     block
       loop
         local.get $t0
         local.get $n
-        i32.lt_u
-        i32.eqz
+        i32.ge_u
         br_if 1
         local.get $t0
-        local.set $i
-        local.get $t0
+        local.tee $value
         i32.const 1
         i32.add
         local.set $t0
     ;; 36 |         tape.at = i
         local.get $tape
-        local.get $i
+        local.get $value
         i32.store $heap
     ;; 37 |         total += tape.name().len()
         local.get $tape
         i32.load $heap
-        local.tee $i
+        local.tee $value
         local.get $tape
         i32.load $heap offset=12
         i32.ge_u
@@ -285,15 +287,15 @@
         end
         local.get $tape
         i32.load $heap offset=4
-        local.get $i
+        local.get $value
         i32.const 8
         i32.mul
         i32.add
-        local.tee $i
+        local.tee $value
         i32.load $heap
-        local.get $i
+        local.get $value
         i32.load $heap offset=4
-        local.set $i
+        local.set $value
         local.tee $t1
         if
           local.get $t1
@@ -305,7 +307,7 @@
           call $rt:release_ref
         end
         local.get $total
-        local.get $i
+        local.get $value
         i32.add
         local.set $total
     ;; 35 |     for i in 0..n:
@@ -351,29 +353,29 @@
     local.get $key
     local.get $self
   )
-  (func $near (param $tape i32) (param $n i32) (result i32) (local $total i32) (local $t0 i32) (local $i i32) (local $t1 i32)
+  (func $near (param $tape i32) (param $n i32) (result i32) (local $total i32) (local $t0 i32) (local $value i32) (local $t1 i32)
     ;; 20 |     for i in 0..n:
+    i32.const 0
+    local.set $t0
     block
       loop
         local.get $t0
         local.get $n
-        i32.lt_u
-        i32.eqz
+        i32.ge_u
         br_if 1
         local.get $t0
-        local.set $i
-        local.get $t0
+        local.tee $value
         i32.const 1
         i32.add
         local.set $t0
     ;; 21 |         tape.at = i
         local.get $tape
-        local.get $i
+        local.get $value
         i32.store $heap
     ;; 22 |         total += tape.name().len()
         local.get $tape
         i32.load $heap
-        local.tee $i
+        local.tee $value
         local.get $tape
         i32.load $heap offset=12
         i32.ge_u
@@ -388,15 +390,15 @@
         end
         local.get $tape
         i32.load $heap offset=4
-        local.get $i
+        local.get $value
         i32.const 8
         i32.mul
         i32.add
-        local.tee $i
+        local.tee $value
         i32.load $heap
-        local.get $i
+        local.get $value
         i32.load $heap offset=4
-        local.set $i
+        local.set $value
         local.tee $t1
         if
           local.get $t1
@@ -408,7 +410,7 @@
           call $rt:release_ref
         end
         local.get $total
-        local.get $i
+        local.get $value
         i32.add
         local.set $total
     ;; 20 |     for i in 0..n:
@@ -598,19 +600,21 @@
     i32.const 0
     local.set $tape.at
     ;; 28 |     for i in 0..n:
+    i32.const 0
+    local.set $t1
     block
       loop
         local.get $t1
         local.get $n
-        i32.lt_u
-        i32.eqz
+        i32.ge_u
         br_if 1
         local.get $t1
-        local.get $t1
+        local.tee $tape.at
         i32.const 1
         i32.add
         local.set $t1
     ;; 29 |         tape.at = i % 2
+        local.get $tape.at
         i32.const 1
         i32.and
         local.tee $tape.at
@@ -668,29 +672,29 @@
     i32.add
     global.set $stack
   )
-  (func $far (param $tape i32) (param $n i32) (result i32) (local $total i32) (local $t0 i32) (local $i i32) (local $t1 i32)
+  (func $far (param $tape i32) (param $n i32) (result i32) (local $total i32) (local $t0 i32) (local $value i32) (local $t1 i32)
     ;; 35 |     for i in 0..n:
+    i32.const 0
+    local.set $t0
     block
       loop
         local.get $t0
         local.get $n
-        i32.lt_u
-        i32.eqz
+        i32.ge_u
         br_if 1
         local.get $t0
-        local.set $i
-        local.get $t0
+        local.tee $value
         i32.const 1
         i32.add
         local.set $t0
     ;; 36 |         tape.at = i
         local.get $tape
-        local.get $i
+        local.get $value
         i32.store $heap
     ;; 37 |         total += tape.name().len()
         local.get $tape
         i32.load $heap
-        local.tee $i
+        local.tee $value
         local.get $tape
         i32.load $heap offset=12
         i32.ge_u
@@ -705,15 +709,15 @@
         end
         local.get $tape
         i32.load $heap offset=4
-        local.get $i
+        local.get $value
         i32.const 8
         i32.mul
         i32.add
-        local.tee $i
+        local.tee $value
         i32.load $heap
-        local.get $i
+        local.get $value
         i32.load $heap offset=4
-        local.set $i
+        local.set $value
         local.tee $t1
         if
           local.get $t1
@@ -725,7 +729,7 @@
           call $rt:release_ref
         end
         local.get $total
-        local.get $i
+        local.get $value
         i32.add
         local.set $total
     ;; 35 |     for i in 0..n:
@@ -771,29 +775,29 @@
     local.get $key
     local.get $self
   )
-  (func $near (param $tape i32) (param $n i32) (result i32) (local $total i32) (local $t0 i32) (local $i i32) (local $t1 i32)
+  (func $near (param $tape i32) (param $n i32) (result i32) (local $total i32) (local $t0 i32) (local $value i32) (local $t1 i32)
     ;; 20 |     for i in 0..n:
+    i32.const 0
+    local.set $t0
     block
       loop
         local.get $t0
         local.get $n
-        i32.lt_u
-        i32.eqz
+        i32.ge_u
         br_if 1
         local.get $t0
-        local.set $i
-        local.get $t0
+        local.tee $value
         i32.const 1
         i32.add
         local.set $t0
     ;; 21 |         tape.at = i
         local.get $tape
-        local.get $i
+        local.get $value
         i32.store $heap
     ;; 22 |         total += tape.name().len()
         local.get $tape
         i32.load $heap
-        local.tee $i
+        local.tee $value
         local.get $tape
         i32.load $heap offset=12
         i32.ge_u
@@ -808,15 +812,15 @@
         end
         local.get $tape
         i32.load $heap offset=4
-        local.get $i
+        local.get $value
         i32.const 8
         i32.mul
         i32.add
-        local.tee $i
+        local.tee $value
         i32.load $heap
-        local.get $i
+        local.get $value
         i32.load $heap offset=4
-        local.set $i
+        local.set $value
         local.tee $t1
         if
           local.get $t1
@@ -828,7 +832,7 @@
           call $rt:release_ref
         end
         local.get $total
-        local.get $i
+        local.get $value
         i32.add
         local.set $total
     ;; 20 |     for i in 0..n:

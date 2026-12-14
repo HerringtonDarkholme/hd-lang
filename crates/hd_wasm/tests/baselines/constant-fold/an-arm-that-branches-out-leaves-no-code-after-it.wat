@@ -9,7 +9,7 @@
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 2 funcref))
-  (func $f (param $n i32) (result i32) (local $value i32) (local $t0 i32) (local $t1 i32) (local $size'1 i32) (local $value.buffer.ptr i32) (local $size'2 i32) (local $t2 i32)
+  (func $f (param $n i32) (result i32) (local $t1 i32) (local $t0 i32) (local $value i32) (local $size'1 i32) (local $value.buffer.ptr i32) (local $size'2 i32) (local $t2 i32)
     ;; 11 |     let mut buffers = List::[List[u8]].new()
     global.get $stack
     global.get $stack_limit
@@ -29,12 +29,12 @@
     i32.const 12
     i32.const 4
     call $room
-    local.set $value
+    local.set $t1
     local.get $t0
     i64.const 0
     i64.store $heap
     local.get $t0
-    local.get $value
+    local.get $t1
     i32.store $heap offset=8
     local.get $t0
     i32.const 0
@@ -58,15 +58,16 @@
     i32.const 1
     i32.store $heap offset=36
     ;; 12 |     for part in 0..n:
+    i32.const 0
+    local.set $t1
     block
       loop
         local.get $t1
         local.get $n
-        i32.lt_u
-        i32.eqz
+        i32.ge_u
         br_if 1
         local.get $t1
-        local.get $t1
+        local.tee $value
         i32.const 1
         i32.add
         local.set $t1
@@ -75,14 +76,14 @@
         i32.const 1
         i32.const 1
         call $room
-        local.set $value
+        local.set $size'1
     ;; 12 |     for part in 0..n:
         local.get $t0
         i64.const 0
         i64.store $heap offset=40
         local.get $t0
     ;; 13 |         let mut buffer = List::[u8].with_capacity(256)
-        local.get $value
+        local.get $size'1
     ;; 12 |     for part in 0..n:
         i32.store $heap offset=48
     ;; 13 |         let mut buffer = List::[u8].with_capacity(256)
@@ -108,6 +109,7 @@
         i32.const 1
         i32.store $heap offset=76
     ;; 14 |         buffer.push(u8(part % 251))
+        local.get $value
         i32.const 251
         i32.rem_u
         local.set $value

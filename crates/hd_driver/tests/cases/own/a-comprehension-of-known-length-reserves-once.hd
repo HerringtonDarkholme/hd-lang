@@ -1,7 +1,7 @@
 # @dump: own
-# A list comprehension of one `for` and no `if` over a range or a list
-# reserves its result's room once, `ListReserve`, before the loop, so no
-# push in the loop grows the buffer (#165).
+# A single unfiltered comprehension constructs its builder once using
+# the source cursor's lower size hint before iteration. Each yielded
+# item is pushed in order. The hint is allocation advice (#3003).
 fn fill(n: usize) -> List[bool]:
     [for _ in 0..n => true]
 

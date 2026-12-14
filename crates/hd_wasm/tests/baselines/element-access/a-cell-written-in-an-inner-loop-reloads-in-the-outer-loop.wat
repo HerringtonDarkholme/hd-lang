@@ -4,49 +4,54 @@
   (func $count (param $rows i32) (result i32) (local $t1 i32) (local $total i32) (local $t0 i32) (local $t2 i32)
     ;; ...
     ;; 19 |     for _ in 0..rows:
+    i32.const 0
+    local.set $t0
     block
       loop
-        local.get $t0
-        local.get $rows
-        i32.lt_u
-        i32.eqz
-        br_if 1
-        local.get $t0
-        i32.const 1
-        i32.add
-        local.set $t0
-    ;; 20 |         total += c.n
-        local.get $total
-        local.get $t1
-        i32.load $heap offset=8
-        i32.add
-        local.set $total
-    ;; 21 |         for _ in 0..2:
-        i32.const 0
-        local.set $t2
         block
-          loop
-            local.get $t2
-            i32.const 2
-            i32.lt_u
-            i32.eqz
-            br_if 1
-            local.get $t2
+          block
+            local.get $t0
+            local.get $rows
+            i32.ge_u
+            br_if 3
+            local.get $t0
             i32.const 1
             i32.add
-            local.set $t2
-    ;; 22 |             c.n = c.n + 1
-            local.get $t1
+            local.set $t0
+    ;; 20 |         total += c.n
+            local.get $total
             local.get $t1
             i32.load $heap offset=8
-            i32.const 1
             i32.add
-            i32.store $heap offset=8
+            local.set $total
     ;; 21 |         for _ in 0..2:
-            br 0
+            i32.const 0
+            local.set $t2
+            block
+              loop
+                local.get $t2
+                i32.const 2
+                i32.ge_u
+                br_if 1
+                local.get $t2
+                i32.const 1
+                i32.add
+                local.set $t2
+    ;; 22 |             c.n = c.n + 1
+                local.get $t1
+                local.get $t1
+                i32.load $heap offset=8
+                i32.const 1
+                i32.add
+                i32.store $heap offset=8
+    ;; 21 |         for _ in 0..2:
+                br 0
+              end
+            end
+    ;; 19 |     for _ in 0..rows:
+            br 1
           end
         end
-    ;; 19 |     for _ in 0..rows:
         br 0
       end
     end

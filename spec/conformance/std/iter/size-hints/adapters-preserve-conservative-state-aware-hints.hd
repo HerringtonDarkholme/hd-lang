@@ -1,0 +1,91 @@
+# test: adapter hints describe remaining state without advancing or callbacks
+# Covers std-iter.size-hint.adapters and std-iter.size-hint.adapter-observation.
+use std.iter.{DoubleEndedIterator, ExactSizeIterator}
+use std.testing.assert_equal
+use std.num.Integer
+
+let callbacks: usize = 0
+
+struct Cursor:
+    front: usize
+    back: usize
+
+impl Iterator[usize] for Cursor:
+    fn size_hint(&self) -> (usize, usize?):
+        count := self.back - self.front
+        (count, .Some(count))
+    fn next(&mut self) -> usize?:
+        if self.front >= self.back:
+            return .None
+        value := self.front
+        self.front += 1
+        .Some(value)
+
+impl DoubleEndedIterator[usize] for Cursor:
+    fn next_back(&mut self) -> usize?:
+        if self.front >= self.back:
+            return .None
+        self.back -= 1
+        .Some(self.back)
+
+impl ExactSizeIterator[usize] for Cursor:
+    fn len(&self) -> usize:
+        self.back - self.front
+
+impl Iterable[usize] for Cursor:
+    type IntoIter = Cursor
+    fn into_iter(self) -> Cursor:
+        self
+
+pub fn main() -> void:
+    let mut mapped = Cursor { front: 0, back: 4 }.map(fn(value: usize) -> usize:
+        callbacks += 1
+        value + 1
+    )
+    assert_equal(mapped.size_hint(), (4, .Some(4)))
+    assert_equal(callbacks, 0)
+    assert_equal(mapped.next(), .Some(1))
+    assert_equal(mapped.size_hint(), (3, .Some(3)))
+    assert_equal(callbacks, 1)
+    callbacks = 0
+    let mut filtered = Cursor { front: 0, back: 4 }.filter(fn(value: &usize) -> bool:
+        callbacks += 1
+        *value % 2 == 0
+    )
+    assert_equal(filtered.size_hint(), (0, .Some(4)))
+    assert_equal(callbacks, 0)
+    assert_equal(filtered.next(), .Some(0))
+    assert_equal(filtered.size_hint(), (0, .Some(3)))
+    assert_equal(callbacks, 1)
+    let mut chain = Cursor { front: 0, back: 3 }.chain(Cursor { front: 0, back: 2 })
+    assert_equal(chain.size_hint(), (5, .Some(5)))
+    assert_equal(chain.next_back(), .Some(1))
+    assert_equal(chain.size_hint(), (4, .Some(4)))
+    assert_equal(chain.next(), .Some(0))
+    assert_equal(chain.size_hint(), (3, .Some(3)))
+    let overflowing = Cursor { front: 0, back: usize::max_value() }.chain(
+        Cursor { front: 0, back: 1 },
+    )
+    assert_equal(overflowing.size_hint(), (usize::max_value(), .None))
+    let mut take = Cursor { front: 0, back: 5 }.take(3)
+    assert_equal(take.size_hint(), (3, .Some(3)))
+    assert_equal(take.next_back(), .Some(2))
+    assert_equal(take.size_hint(), (2, .Some(2)))
+    let mut skip = Cursor { front: 0, back: 5 }.skip(2)
+    assert_equal(skip.size_hint(), (3, .Some(3)))
+    assert_equal(skip.next_back(), .Some(4))
+    assert_equal(skip.size_hint(), (2, .Some(2)))
+    let mut zip = Cursor { front: 0, back: 4 }.zip(Cursor { front: 0, back: 3 })
+    assert_equal(zip.size_hint(), (3, .Some(3)))
+    assert_equal(zip.next_back(), .Some((2, 2)))
+    assert_equal(zip.size_hint(), (2, .Some(2)))
+    let mut stepped = Cursor { front: 0, back: 5 }.step_by(2)
+    assert_equal(stepped.size_hint(), (3, .Some(3)))
+    assert_equal(stepped.next(), .Some(0))
+    assert_equal(stepped.size_hint(), (2, .Some(2)))
+    let mut peeked = Cursor { front: 0, back: 2 }.peekable()
+    assert_equal(peeked.size_hint(), (2, .Some(2)))
+    assert_equal(peeked.peek().copied(), .Some(0))
+    assert_equal(peeked.size_hint(), (2, .Some(2)))
+    assert_equal(peeked.next(), .Some(0))
+    assert_equal(peeked.size_hint(), (1, .Some(1)))

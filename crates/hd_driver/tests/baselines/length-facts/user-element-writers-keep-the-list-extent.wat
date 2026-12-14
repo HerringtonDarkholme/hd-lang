@@ -5,7 +5,7 @@
   (import "fixture" "impl[T, I < Unsigned] Index[I] for List[T].index[usize, usize]" (func $"impl[T, I < Unsigned] Index[I] for List[T].index[usize, usize]" (param i32 i32) (result i32)))
   (import "fixture" "release_value[List[usize]]" (func $"release_value[List[usize]]" (param i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (func $probe_proofs (param $n i32) (result i32 i32 i32 i32 i32) (local $user i32) (local $t4 i32) (local $t7 i32) (local $standard i32) (local $t9 i32) (local $t8 i32) (local $t10 i32) (local $t12 i32) (local $t11 i32) (local $e i32) (local $t0 i32) (local $t1 i32) (local $t2 i32) (local $t3 i32) (local $t5 i64) (local $t6 i64)
+  (func $probe_proofs (param $n i32) (result i32 i32 i32 i32 i32) (local $distance i64) (local $t2 i64) (local $user i32) (local $self.inclusive i32) (local $self.end'2 i32) (local $standard i32) (local $self.start'2 i32) (local $count'1 i32) (local $count'2 i32) (local $t4 i32) (local $t3 i32) (local $e i32) (local $self.end'1 i32) (local $self.start'1 i32) (local $t0 i32) (local $t1 i32)
     ;; ...
     block
       ;; ...
@@ -14,227 +14,389 @@
       local.get $n
       i32.const 0
       local.set $n
-      local.set $t0
-      local.set $t1
+      local.set $self.end'1
+      local.set $self.start'1
       block
-        loop
-          local.get $t1
-          local.get $t0
-          i32.lt_u
-          local.set $n
+        block
           local.get $n
           if
-            local.get $t1
-            local.set $n
-            local.get $t1
-            i32.const -2
+            local.get $self.start'1
+            local.get $self.end'1
             i32.gt_u
-            if
-              call $rt:panic
-              unreachable
-            end
-            local.get $t1
-            i32.const 1
-            i32.add
-            local.set $t1
-    ;; 57 |         a += user[i]
-            local.get $user
-            local.set $t2
-            local.get $t2
-            local.get $n
-            call $"impl[T, I < Unsigned] Index[I] for List[T].index[usize, usize]"
-            local.set $t3
-            i32.const 0
-            local.set $t2
-            local.get $t3
-            i32.load $heap
-            local.set $t2
-            i32.const 0
-            local.set $t3
-            local.get $t4
-            i64.extend_i32_u
-            local.set $t5
-            local.get $t2
-            i64.extend_i32_u
-            local.set $t6
-            local.get $t5
-            local.get $t6
-            i64.add
-            local.set $t5
-            local.get $t5
-            i64.const 4294967295
-            i64.gt_u
-            if
-              call $rt:panic
-              unreachable
-            end
-            local.get $t5
-            i32.wrap_i64
-            local.set $t4
-    ;; 58 |         b += standard[i]
-            local.get $standard
-            local.set $t2
-            local.get $t2
-            local.get $n
-            call $"impl[T, I < Unsigned] Index[I] for List[T].index[usize, usize]"
-            local.set $t3
-            i32.const 0
-            local.set $t2
-            local.get $t3
-            i32.load $heap
-            local.set $t2
-            i32.const 0
-            local.set $t3
-            local.get $t7
-            i64.extend_i32_u
-            local.set $t5
-            local.get $t2
-            i64.extend_i32_u
-            local.set $t6
-            local.get $t5
-            local.get $t6
-            i64.add
-            local.set $t5
-            local.get $t5
-            i64.const 4294967295
-            i64.gt_u
-            if
-              call $rt:panic
-              unreachable
-            end
-            local.get $t5
-            i32.wrap_i64
-            local.set $t7
-    ;; 59 |         c += wrapper[i]
-            local.get $t8
-            local.set $t2
-            local.get $t2
-            local.get $n
-            call $"impl[T, I < Unsigned] Index[I] for List[T].index[usize, usize]"
-            local.set $t3
-            i32.const 0
-            local.set $t2
-            local.get $t3
-            i32.load $heap
-            local.set $t2
-            i32.const 0
-            local.set $t3
-            local.get $t9
-            i64.extend_i32_u
-            local.set $t5
-            local.get $t2
-            i64.extend_i32_u
-            local.set $t6
-            local.get $t5
-            local.get $t6
-            i64.add
-            local.set $t5
-            local.get $t5
-            i64.const 4294967295
-            i64.gt_u
-            if
-              call $rt:panic
-              unreachable
-            end
-            local.get $t5
-            i32.wrap_i64
-            local.set $t9
-    ;; 60 |         d += recursive[i]
-            local.get $t10
-            local.set $t2
-            local.get $t2
-            local.get $n
-            call $"impl[T, I < Unsigned] Index[I] for List[T].index[usize, usize]"
-            local.set $t3
-            i32.const 0
-            local.set $t2
-            local.get $t3
-            i32.load $heap
-            local.set $t2
-            i32.const 0
-            local.set $t3
-            local.get $t11
-            i64.extend_i32_u
-            local.set $t5
-            local.get $t2
-            i64.extend_i32_u
-            local.set $t6
-            local.get $t5
-            local.get $t6
-            i64.add
-            local.set $t5
-            local.get $t5
-            i64.const 4294967295
-            i64.gt_u
-            if
-              call $rt:panic
-              unreachable
-            end
-            local.get $t5
-            i32.wrap_i64
-            local.set $t11
-    ;; 61 |         e += growing[i]
-            local.get $t12
-            local.set $t2
-            local.get $t2
-            local.get $n
-            call $"impl[T, I < Unsigned] Index[I] for List[T].index[usize, usize]"
-            local.set $n
-            i32.const 0
-            local.set $t2
-            local.get $n
-            i32.load $heap
-            local.set $t2
-            i32.const 0
-            local.set $n
-            local.get $e
-            i64.extend_i32_u
-            local.set $t5
-            local.get $t2
-            i64.extend_i32_u
-            local.set $t6
-            local.get $t5
-            local.get $t6
-            i64.add
-            local.set $t5
-            local.get $t5
-            i64.const 4294967295
-            i64.gt_u
-            if
-              call $rt:panic
-              unreachable
-            end
-            local.get $t5
-            i32.wrap_i64
-            local.set $e
-    ;; 56 |     for i in 0..n:
+            local.set $t0
           else
-            br 2
+            i32.const 0
+            local.set $t0
           end
           br 0
         end
       end
-      local.get $t12
+      ;; ...
+      local.get $t1
+      local.get $self.start'1
+      i32.store $heap
+      local.get $t1
+      local.get $self.end'1
+      i32.store $heap offset=4
+      local.get $t1
+      local.get $n
+      i32.store8 $heap offset=8
+      local.get $t1
+      local.get $t0
+      i32.store8 $heap offset=9
+      block
+        loop
+          block
+            block
+              local.get $t1
+              i32.load8_u $heap offset=8
+              local.set $n
+              local.get $n
+              i32.eqz
+              local.set $n
+              local.get $n
+              if
+                local.get $t1
+                i32.load $heap
+                local.set $n
+                local.get $t1
+                i32.load $heap offset=4
+                local.set $self.end'1
+                local.get $n
+                local.get $self.end'1
+                i32.ge_u
+                local.set $n
+                local.get $n
+                if
+                  i32.const 0
+                  i32.const 0
+                  local.set $n
+                  local.set $self.end'1
+                  br 2
+                end
+                local.get $t1
+                i32.load $heap
+                local.set $n
+                i32.const 1
+                local.set $self.end'1
+                local.get $n
+                i64.extend_i32_u
+                local.set $distance
+                local.get $self.end'1
+                i64.extend_i32_u
+                local.set $t2
+                local.get $distance
+                local.get $t2
+                i64.add
+                local.set $distance
+                local.get $distance
+                i64.const 4294967295
+                i64.gt_u
+                if
+                  call $rt:panic
+                  unreachable
+                end
+                local.get $distance
+                i32.wrap_i64
+                local.set $self.end'1
+                local.get $t1
+                i32.load $heap
+                local.set $self.start'1
+                local.get $t1
+                local.get $self.end'1
+                i32.store $heap
+                i32.const 1
+                local.set $self.end'1
+                br 1
+              end
+              local.get $t1
+              i32.load8_u $heap offset=9
+              local.set $n
+              local.get $n
+              if
+                i32.const 0
+                i32.const 0
+                local.set $n
+                local.set $self.end'1
+                br 1
+              end
+              local.get $t1
+              i32.load $heap
+              local.set $n
+              local.get $t1
+              i32.load $heap offset=4
+              local.set $self.end'1
+              local.get $n
+              local.get $self.end'1
+              i32.eq
+              local.set $self.end'1
+              local.get $t1
+              i32.const 9
+              i32.add
+              local.set $self.start'1
+              local.get $self.start'1
+              i32.load8_u $heap
+              local.set $t0
+              local.get $self.start'1
+              local.get $self.end'1
+              i32.store8 $heap
+              local.get $t1
+              i32.load8_u $heap offset=9
+              local.set $self.end'1
+              local.get $self.end'1
+              if
+                i32.const 0
+                local.set $self.end'1
+              else
+                i32.const 1
+                local.set $self.end'1
+              end
+              local.get $n
+              i64.extend_i32_u
+              local.set $distance
+              local.get $self.end'1
+              i64.extend_i32_u
+              local.set $t2
+              local.get $distance
+              local.get $t2
+              i64.add
+              local.set $distance
+              local.get $distance
+              i64.const 4294967295
+              i64.gt_u
+              if
+                call $rt:panic
+                unreachable
+              end
+              local.get $distance
+              i32.wrap_i64
+              local.set $self.end'1
+              local.get $t1
+              i32.load $heap
+              local.set $self.start'1
+              local.get $t1
+              local.get $self.end'1
+              i32.store $heap
+              i32.const 1
+              local.set $self.end'1
+              br 0
+            end
+          end
+          block
+            block
+              block
+                local.get $self.end'1
+                if
+                  br 1
+                else
+                  br 2
+                end
+                unreachable
+              end
+    ;; 57 |         a += user[i]
+              local.get $user
+              local.set $self.end'1
+              local.get $self.end'1
+              local.get $n
+              call $"impl[T, I < Unsigned] Index[I] for List[T].index[usize, usize]"
+              local.set $self.start'1
+              i32.const 0
+              local.set $self.end'1
+              local.get $self.start'1
+              i32.load $heap
+              local.set $self.end'1
+              i32.const 0
+              local.set $self.start'1
+              local.get $self.inclusive
+              i64.extend_i32_u
+              local.set $distance
+              local.get $self.end'1
+              i64.extend_i32_u
+              local.set $t2
+              local.get $distance
+              local.get $t2
+              i64.add
+              local.set $distance
+              local.get $distance
+              i64.const 4294967295
+              i64.gt_u
+              if
+                call $rt:panic
+                unreachable
+              end
+              local.get $distance
+              i32.wrap_i64
+              local.set $self.inclusive
+    ;; 58 |         b += standard[i]
+              local.get $standard
+              local.set $self.end'1
+              local.get $self.end'1
+              local.get $n
+              call $"impl[T, I < Unsigned] Index[I] for List[T].index[usize, usize]"
+              local.set $self.start'1
+              i32.const 0
+              local.set $self.end'1
+              local.get $self.start'1
+              i32.load $heap
+              local.set $self.end'1
+              i32.const 0
+              local.set $self.start'1
+              local.get $self.end'2
+              i64.extend_i32_u
+              local.set $distance
+              local.get $self.end'1
+              i64.extend_i32_u
+              local.set $t2
+              local.get $distance
+              local.get $t2
+              i64.add
+              local.set $distance
+              local.get $distance
+              i64.const 4294967295
+              i64.gt_u
+              if
+                call $rt:panic
+                unreachable
+              end
+              local.get $distance
+              i32.wrap_i64
+              local.set $self.end'2
+    ;; 59 |         c += wrapper[i]
+              local.get $count'1
+              local.set $self.end'1
+              local.get $self.end'1
+              local.get $n
+              call $"impl[T, I < Unsigned] Index[I] for List[T].index[usize, usize]"
+              local.set $self.start'1
+              i32.const 0
+              local.set $self.end'1
+              local.get $self.start'1
+              i32.load $heap
+              local.set $self.end'1
+              i32.const 0
+              local.set $self.start'1
+              local.get $self.start'2
+              i64.extend_i32_u
+              local.set $distance
+              local.get $self.end'1
+              i64.extend_i32_u
+              local.set $t2
+              local.get $distance
+              local.get $t2
+              i64.add
+              local.set $distance
+              local.get $distance
+              i64.const 4294967295
+              i64.gt_u
+              if
+                call $rt:panic
+                unreachable
+              end
+              local.get $distance
+              i32.wrap_i64
+              local.set $self.start'2
+    ;; 60 |         d += recursive[i]
+              local.get $count'2
+              local.set $self.end'1
+              local.get $self.end'1
+              local.get $n
+              call $"impl[T, I < Unsigned] Index[I] for List[T].index[usize, usize]"
+              local.set $self.start'1
+              i32.const 0
+              local.set $self.end'1
+              local.get $self.start'1
+              i32.load $heap
+              local.set $self.end'1
+              i32.const 0
+              local.set $self.start'1
+              local.get $t3
+              i64.extend_i32_u
+              local.set $distance
+              local.get $self.end'1
+              i64.extend_i32_u
+              local.set $t2
+              local.get $distance
+              local.get $t2
+              i64.add
+              local.set $distance
+              local.get $distance
+              i64.const 4294967295
+              i64.gt_u
+              if
+                call $rt:panic
+                unreachable
+              end
+              local.get $distance
+              i32.wrap_i64
+              local.set $t3
+    ;; 61 |         e += growing[i]
+              local.get $t4
+              local.set $self.end'1
+              local.get $self.end'1
+              local.get $n
+              call $"impl[T, I < Unsigned] Index[I] for List[T].index[usize, usize]"
+              local.set $n
+              i32.const 0
+              local.set $self.end'1
+              local.get $n
+              i32.load $heap
+              local.set $self.end'1
+              i32.const 0
+              local.set $n
+              local.get $e
+              i64.extend_i32_u
+              local.set $distance
+              local.get $self.end'1
+              i64.extend_i32_u
+              local.set $t2
+              local.get $distance
+              local.get $t2
+              i64.add
+              local.set $distance
+              local.get $distance
+              i64.const 4294967295
+              i64.gt_u
+              if
+                call $rt:panic
+                unreachable
+              end
+              local.get $distance
+              i32.wrap_i64
+              local.set $e
+    ;; 56 |     for i in 0..n:
+              br 1
+            end
+            br 2
+            br 0
+          end
+          br 0
+        end
+      end
+      i32.const 0
+      local.set $t1
+      i32.const 0
+      local.set $t1
+      local.get $t4
       if
-        local.get $t12
+        local.get $t4
         call $"release_value[List[usize]]"
       end
       i32.const 0
-      local.set $t12
-      local.get $t10
+      local.set $t4
+      local.get $count'2
       if
-        local.get $t10
+        local.get $count'2
         call $"release_value[List[usize]]"
       end
       i32.const 0
-      local.set $t10
-      local.get $t8
+      local.set $count'2
+      local.get $count'1
       if
-        local.get $t8
+        local.get $count'1
         call $"release_value[List[usize]]"
       end
       i32.const 0
-      local.set $t8
+      local.set $count'1
       local.get $standard
       if
         local.get $standard
@@ -259,7 +421,7 @@
   (import "fixture" "impl[T, I < Unsigned] Index[I] for List[T].index[usize, usize]" (func $"impl[T, I < Unsigned] Index[I] for List[T].index[usize, usize]" (param i32 i32) (result i32)))
   (import "fixture" "release_value[List[usize]]" (func $"release_value[List[usize]]" (param i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (func $probe_proofs (param $n i32) (result i32 i32 i32 i32 i32) (local $user i32) (local $t4 i32) (local $t7 i32) (local $standard i32) (local $t9 i32) (local $t8 i32) (local $t10 i32) (local $t12 i32) (local $t11 i32) (local $e i32) (local $t0 i32) (local $t1 i32) (local $t2 i32) (local $t3 i32) (local $t5 i64) (local $t6 i64)
+  (func $probe_proofs (param $n i32) (result i32 i32 i32 i32 i32) (local $distance i64) (local $t2 i64) (local $user i32) (local $self.inclusive i32) (local $self.end'2 i32) (local $standard i32) (local $self.start'2 i32) (local $count'1 i32) (local $count'2 i32) (local $t4 i32) (local $t3 i32) (local $e i32) (local $self.end'1 i32) (local $self.start'1 i32) (local $t0 i32) (local $t1 i32)
     ;; ...
     block
       ;; ...
@@ -268,227 +430,389 @@
       local.get $n
       i32.const 0
       local.set $n
-      local.set $t0
-      local.set $t1
+      local.set $self.end'1
+      local.set $self.start'1
       block
-        loop
-          local.get $t1
-          local.get $t0
-          i32.lt_u
-          local.set $n
+        block
           local.get $n
           if
-            local.get $t1
-            local.set $n
-            local.get $t1
-            i32.const -2
+            local.get $self.start'1
+            local.get $self.end'1
             i32.gt_u
-            if
-              call $rt:panic
-              unreachable
-            end
-            local.get $t1
-            i32.const 1
-            i32.add
-            local.set $t1
-    ;; 57 |         a += user[i]
-            local.get $user
-            local.set $t2
-            local.get $t2
-            local.get $n
-            call $"impl[T, I < Unsigned] Index[I] for List[T].index[usize, usize]"
-            local.set $t3
-            i32.const 0
-            local.set $t2
-            local.get $t3
-            i32.load $heap
-            local.set $t2
-            i32.const 0
-            local.set $t3
-            local.get $t4
-            i64.extend_i32_u
-            local.set $t5
-            local.get $t2
-            i64.extend_i32_u
-            local.set $t6
-            local.get $t5
-            local.get $t6
-            i64.add
-            local.set $t5
-            local.get $t5
-            i64.const 4294967295
-            i64.gt_u
-            if
-              call $rt:panic
-              unreachable
-            end
-            local.get $t5
-            i32.wrap_i64
-            local.set $t4
-    ;; 58 |         b += standard[i]
-            local.get $standard
-            local.set $t2
-            local.get $t2
-            local.get $n
-            call $"impl[T, I < Unsigned] Index[I] for List[T].index[usize, usize]"
-            local.set $t3
-            i32.const 0
-            local.set $t2
-            local.get $t3
-            i32.load $heap
-            local.set $t2
-            i32.const 0
-            local.set $t3
-            local.get $t7
-            i64.extend_i32_u
-            local.set $t5
-            local.get $t2
-            i64.extend_i32_u
-            local.set $t6
-            local.get $t5
-            local.get $t6
-            i64.add
-            local.set $t5
-            local.get $t5
-            i64.const 4294967295
-            i64.gt_u
-            if
-              call $rt:panic
-              unreachable
-            end
-            local.get $t5
-            i32.wrap_i64
-            local.set $t7
-    ;; 59 |         c += wrapper[i]
-            local.get $t8
-            local.set $t2
-            local.get $t2
-            local.get $n
-            call $"impl[T, I < Unsigned] Index[I] for List[T].index[usize, usize]"
-            local.set $t3
-            i32.const 0
-            local.set $t2
-            local.get $t3
-            i32.load $heap
-            local.set $t2
-            i32.const 0
-            local.set $t3
-            local.get $t9
-            i64.extend_i32_u
-            local.set $t5
-            local.get $t2
-            i64.extend_i32_u
-            local.set $t6
-            local.get $t5
-            local.get $t6
-            i64.add
-            local.set $t5
-            local.get $t5
-            i64.const 4294967295
-            i64.gt_u
-            if
-              call $rt:panic
-              unreachable
-            end
-            local.get $t5
-            i32.wrap_i64
-            local.set $t9
-    ;; 60 |         d += recursive[i]
-            local.get $t10
-            local.set $t2
-            local.get $t2
-            local.get $n
-            call $"impl[T, I < Unsigned] Index[I] for List[T].index[usize, usize]"
-            local.set $t3
-            i32.const 0
-            local.set $t2
-            local.get $t3
-            i32.load $heap
-            local.set $t2
-            i32.const 0
-            local.set $t3
-            local.get $t11
-            i64.extend_i32_u
-            local.set $t5
-            local.get $t2
-            i64.extend_i32_u
-            local.set $t6
-            local.get $t5
-            local.get $t6
-            i64.add
-            local.set $t5
-            local.get $t5
-            i64.const 4294967295
-            i64.gt_u
-            if
-              call $rt:panic
-              unreachable
-            end
-            local.get $t5
-            i32.wrap_i64
-            local.set $t11
-    ;; 61 |         e += growing[i]
-            local.get $t12
-            local.set $t2
-            local.get $t2
-            local.get $n
-            call $"impl[T, I < Unsigned] Index[I] for List[T].index[usize, usize]"
-            local.set $n
-            i32.const 0
-            local.set $t2
-            local.get $n
-            i32.load $heap
-            local.set $t2
-            i32.const 0
-            local.set $n
-            local.get $e
-            i64.extend_i32_u
-            local.set $t5
-            local.get $t2
-            i64.extend_i32_u
-            local.set $t6
-            local.get $t5
-            local.get $t6
-            i64.add
-            local.set $t5
-            local.get $t5
-            i64.const 4294967295
-            i64.gt_u
-            if
-              call $rt:panic
-              unreachable
-            end
-            local.get $t5
-            i32.wrap_i64
-            local.set $e
-    ;; 56 |     for i in 0..n:
+            local.set $t0
           else
-            br 2
+            i32.const 0
+            local.set $t0
           end
           br 0
         end
       end
-      local.get $t12
+      ;; ...
+      local.get $t1
+      local.get $self.start'1
+      i32.store $heap
+      local.get $t1
+      local.get $self.end'1
+      i32.store $heap offset=4
+      local.get $t1
+      local.get $n
+      i32.store8 $heap offset=8
+      local.get $t1
+      local.get $t0
+      i32.store8 $heap offset=9
+      block
+        loop
+          block
+            block
+              local.get $t1
+              i32.load8_u $heap offset=8
+              local.set $n
+              local.get $n
+              i32.eqz
+              local.set $n
+              local.get $n
+              if
+                local.get $t1
+                i32.load $heap
+                local.set $n
+                local.get $t1
+                i32.load $heap offset=4
+                local.set $self.end'1
+                local.get $n
+                local.get $self.end'1
+                i32.ge_u
+                local.set $n
+                local.get $n
+                if
+                  i32.const 0
+                  i32.const 0
+                  local.set $n
+                  local.set $self.end'1
+                  br 2
+                end
+                local.get $t1
+                i32.load $heap
+                local.set $n
+                i32.const 1
+                local.set $self.end'1
+                local.get $n
+                i64.extend_i32_u
+                local.set $distance
+                local.get $self.end'1
+                i64.extend_i32_u
+                local.set $t2
+                local.get $distance
+                local.get $t2
+                i64.add
+                local.set $distance
+                local.get $distance
+                i64.const 4294967295
+                i64.gt_u
+                if
+                  call $rt:panic
+                  unreachable
+                end
+                local.get $distance
+                i32.wrap_i64
+                local.set $self.end'1
+                local.get $t1
+                i32.load $heap
+                local.set $self.start'1
+                local.get $t1
+                local.get $self.end'1
+                i32.store $heap
+                i32.const 1
+                local.set $self.end'1
+                br 1
+              end
+              local.get $t1
+              i32.load8_u $heap offset=9
+              local.set $n
+              local.get $n
+              if
+                i32.const 0
+                i32.const 0
+                local.set $n
+                local.set $self.end'1
+                br 1
+              end
+              local.get $t1
+              i32.load $heap
+              local.set $n
+              local.get $t1
+              i32.load $heap offset=4
+              local.set $self.end'1
+              local.get $n
+              local.get $self.end'1
+              i32.eq
+              local.set $self.end'1
+              local.get $t1
+              i32.const 9
+              i32.add
+              local.set $self.start'1
+              local.get $self.start'1
+              i32.load8_u $heap
+              local.set $t0
+              local.get $self.start'1
+              local.get $self.end'1
+              i32.store8 $heap
+              local.get $t1
+              i32.load8_u $heap offset=9
+              local.set $self.end'1
+              local.get $self.end'1
+              if
+                i32.const 0
+                local.set $self.end'1
+              else
+                i32.const 1
+                local.set $self.end'1
+              end
+              local.get $n
+              i64.extend_i32_u
+              local.set $distance
+              local.get $self.end'1
+              i64.extend_i32_u
+              local.set $t2
+              local.get $distance
+              local.get $t2
+              i64.add
+              local.set $distance
+              local.get $distance
+              i64.const 4294967295
+              i64.gt_u
+              if
+                call $rt:panic
+                unreachable
+              end
+              local.get $distance
+              i32.wrap_i64
+              local.set $self.end'1
+              local.get $t1
+              i32.load $heap
+              local.set $self.start'1
+              local.get $t1
+              local.get $self.end'1
+              i32.store $heap
+              i32.const 1
+              local.set $self.end'1
+              br 0
+            end
+          end
+          block
+            block
+              block
+                local.get $self.end'1
+                if
+                  br 1
+                else
+                  br 2
+                end
+                unreachable
+              end
+    ;; 57 |         a += user[i]
+              local.get $user
+              local.set $self.end'1
+              local.get $self.end'1
+              local.get $n
+              call $"impl[T, I < Unsigned] Index[I] for List[T].index[usize, usize]"
+              local.set $self.start'1
+              i32.const 0
+              local.set $self.end'1
+              local.get $self.start'1
+              i32.load $heap
+              local.set $self.end'1
+              i32.const 0
+              local.set $self.start'1
+              local.get $self.inclusive
+              i64.extend_i32_u
+              local.set $distance
+              local.get $self.end'1
+              i64.extend_i32_u
+              local.set $t2
+              local.get $distance
+              local.get $t2
+              i64.add
+              local.set $distance
+              local.get $distance
+              i64.const 4294967295
+              i64.gt_u
+              if
+                call $rt:panic
+                unreachable
+              end
+              local.get $distance
+              i32.wrap_i64
+              local.set $self.inclusive
+    ;; 58 |         b += standard[i]
+              local.get $standard
+              local.set $self.end'1
+              local.get $self.end'1
+              local.get $n
+              call $"impl[T, I < Unsigned] Index[I] for List[T].index[usize, usize]"
+              local.set $self.start'1
+              i32.const 0
+              local.set $self.end'1
+              local.get $self.start'1
+              i32.load $heap
+              local.set $self.end'1
+              i32.const 0
+              local.set $self.start'1
+              local.get $self.end'2
+              i64.extend_i32_u
+              local.set $distance
+              local.get $self.end'1
+              i64.extend_i32_u
+              local.set $t2
+              local.get $distance
+              local.get $t2
+              i64.add
+              local.set $distance
+              local.get $distance
+              i64.const 4294967295
+              i64.gt_u
+              if
+                call $rt:panic
+                unreachable
+              end
+              local.get $distance
+              i32.wrap_i64
+              local.set $self.end'2
+    ;; 59 |         c += wrapper[i]
+              local.get $count'1
+              local.set $self.end'1
+              local.get $self.end'1
+              local.get $n
+              call $"impl[T, I < Unsigned] Index[I] for List[T].index[usize, usize]"
+              local.set $self.start'1
+              i32.const 0
+              local.set $self.end'1
+              local.get $self.start'1
+              i32.load $heap
+              local.set $self.end'1
+              i32.const 0
+              local.set $self.start'1
+              local.get $self.start'2
+              i64.extend_i32_u
+              local.set $distance
+              local.get $self.end'1
+              i64.extend_i32_u
+              local.set $t2
+              local.get $distance
+              local.get $t2
+              i64.add
+              local.set $distance
+              local.get $distance
+              i64.const 4294967295
+              i64.gt_u
+              if
+                call $rt:panic
+                unreachable
+              end
+              local.get $distance
+              i32.wrap_i64
+              local.set $self.start'2
+    ;; 60 |         d += recursive[i]
+              local.get $count'2
+              local.set $self.end'1
+              local.get $self.end'1
+              local.get $n
+              call $"impl[T, I < Unsigned] Index[I] for List[T].index[usize, usize]"
+              local.set $self.start'1
+              i32.const 0
+              local.set $self.end'1
+              local.get $self.start'1
+              i32.load $heap
+              local.set $self.end'1
+              i32.const 0
+              local.set $self.start'1
+              local.get $t3
+              i64.extend_i32_u
+              local.set $distance
+              local.get $self.end'1
+              i64.extend_i32_u
+              local.set $t2
+              local.get $distance
+              local.get $t2
+              i64.add
+              local.set $distance
+              local.get $distance
+              i64.const 4294967295
+              i64.gt_u
+              if
+                call $rt:panic
+                unreachable
+              end
+              local.get $distance
+              i32.wrap_i64
+              local.set $t3
+    ;; 61 |         e += growing[i]
+              local.get $t4
+              local.set $self.end'1
+              local.get $self.end'1
+              local.get $n
+              call $"impl[T, I < Unsigned] Index[I] for List[T].index[usize, usize]"
+              local.set $n
+              i32.const 0
+              local.set $self.end'1
+              local.get $n
+              i32.load $heap
+              local.set $self.end'1
+              i32.const 0
+              local.set $n
+              local.get $e
+              i64.extend_i32_u
+              local.set $distance
+              local.get $self.end'1
+              i64.extend_i32_u
+              local.set $t2
+              local.get $distance
+              local.get $t2
+              i64.add
+              local.set $distance
+              local.get $distance
+              i64.const 4294967295
+              i64.gt_u
+              if
+                call $rt:panic
+                unreachable
+              end
+              local.get $distance
+              i32.wrap_i64
+              local.set $e
+    ;; 56 |     for i in 0..n:
+              br 1
+            end
+            br 2
+            br 0
+          end
+          br 0
+        end
+      end
+      i32.const 0
+      local.set $t1
+      i32.const 0
+      local.set $t1
+      local.get $t4
       if
-        local.get $t12
+        local.get $t4
         call $"release_value[List[usize]]"
       end
       i32.const 0
-      local.set $t12
-      local.get $t10
+      local.set $t4
+      local.get $count'2
       if
-        local.get $t10
+        local.get $count'2
         call $"release_value[List[usize]]"
       end
       i32.const 0
-      local.set $t10
-      local.get $t8
+      local.set $count'2
+      local.get $count'1
       if
-        local.get $t8
+        local.get $count'1
         call $"release_value[List[usize]]"
       end
       i32.const 0
-      local.set $t8
+      local.set $count'1
       local.get $standard
       if
         local.get $standard
@@ -512,25 +836,26 @@
   (import "fixture" "release_value[List[usize]]" (func $"release_value[List[usize]]" (param i32)))
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 3 funcref))
-  (func $probe_proofs (param $n i32) (result i32 i32 i32 i32 i32) (local $t4 i32) (local $t0 i32) (local $size'1 i32) (local $t1 i32) (local $size'2 i32) (local $t2 i32) (local $size'3 i32) (local $t3 i32) (local $size'4 i32) (local $capacity i32) (local $t6 i32) (local $a i32) (local $b i32) (local $c i32) (local $d i32) (local $e i32) (local $t5 i32)
+  (func $probe_proofs (param $n i32) (result i32 i32 i32 i32 i32) (local $value'2 i32) (local $size'1 i32) (local $t0 i32) (local $value'3 i32) (local $size'2 i32) (local $value'4 i32) (local $size'3 i32) (local $value'5 i32) (local $size'4 i32) (local $t1 i32) (local $value'1 i32) (local $a i32) (local $b i32) (local $c i32) (local $d i32) (local $e i32)
     ;; ...
     ;; 56 |     for i in 0..n:
+    local.set $value'1
     local.get $n
+    local.get $value'2
+    i32.le_u
+    local.get $n
+    local.get $value'3
+    i32.le_u
+    i32.and
+    local.get $n
+    local.get $value'4
+    i32.le_u
+    i32.and
+    local.get $n
+    local.get $value'5
+    i32.le_u
+    i32.and
     local.get $t0
-    i32.le_u
-    local.get $n
-    local.get $t1
-    i32.le_u
-    i32.and
-    local.get $n
-    local.get $t2
-    i32.le_u
-    i32.and
-    local.get $n
-    local.get $t3
-    i32.le_u
-    i32.and
-    local.get $t4
     i32.const 16
     i32.shr_u
     i32.const 1
@@ -539,7 +864,7 @@
     i32.lt_u
     if (result i32)
       local.get $n
-      local.get $t4
+      local.get $t0
       i32.load $heap offset=216
       i32.le_u
     else
@@ -549,22 +874,19 @@
     if
       block
         loop
-          local.get $t5
+          local.get $value'1
           local.get $n
-          i32.lt_u
-          i32.eqz
+          i32.ge_u
           br_if 1
-          local.get $t5
-          local.tee $t6
-          local.get $t5
+          local.get $value'1
+          local.tee $t1
           i32.const 1
           i32.add
-          local.set $t5
+          local.set $value'1
     ;; 57 |         a += user[i]
-          local.set $capacity
           local.get $a
           local.get $size'1
-          local.get $capacity
+          local.get $t1
           i32.const 4
           i32.mul
           i32.add
@@ -574,7 +896,7 @@
     ;; 58 |         b += standard[i]
           local.get $b
           local.get $size'2
-          local.get $t6
+          local.get $t1
           i32.const 4
           i32.mul
           i32.add
@@ -584,7 +906,7 @@
     ;; 59 |         c += wrapper[i]
           local.get $c
           local.get $size'3
-          local.get $t6
+          local.get $t1
           i32.const 4
           i32.mul
           i32.add
@@ -594,7 +916,7 @@
     ;; 60 |         d += recursive[i]
           local.get $d
           local.get $size'4
-          local.get $t6
+          local.get $t1
           i32.const 4
           i32.mul
           i32.add
@@ -603,9 +925,9 @@
           local.set $d
     ;; 61 |         e += growing[i]
           local.get $e
-          local.get $t4
+          local.get $t0
           i32.load $heap offset=208
-          local.get $t6
+          local.get $t1
           i32.const 4
           i32.mul
           i32.add
@@ -619,20 +941,18 @@
     else
       block
         loop
-          local.get $t5
+          local.get $value'1
           local.get $n
-          i32.lt_u
-          i32.eqz
+          i32.ge_u
           br_if 1
-          local.get $t5
-          local.tee $t6
-          local.get $t5
+          local.get $value'1
+          local.tee $t1
           i32.const 1
           i32.add
-          local.set $t5
+          local.set $value'1
     ;; 57 |         a += user[i]
-          local.tee $capacity
-          local.get $t0
+          local.get $t1
+          local.get $value'2
           i32.ge_u
           if
             i32.const 286 ;; &"index-out-of-bounds"
@@ -645,7 +965,7 @@
           end
           local.get $a
           local.get $size'1
-          local.get $capacity
+          local.get $t1
           i32.const 4
           i32.mul
           i32.add
@@ -653,8 +973,8 @@
           i32.add
           local.set $a
     ;; 58 |         b += standard[i]
-          local.get $t6
           local.get $t1
+          local.get $value'3
           i32.ge_u
           if
             i32.const 286 ;; &"index-out-of-bounds"
@@ -667,7 +987,7 @@
           end
           local.get $b
           local.get $size'2
-          local.get $t6
+          local.get $t1
           i32.const 4
           i32.mul
           i32.add
@@ -675,8 +995,8 @@
           i32.add
           local.set $b
     ;; 59 |         c += wrapper[i]
-          local.get $t6
-          local.get $t2
+          local.get $t1
+          local.get $value'4
           i32.ge_u
           if
             i32.const 286 ;; &"index-out-of-bounds"
@@ -689,7 +1009,7 @@
           end
           local.get $c
           local.get $size'3
-          local.get $t6
+          local.get $t1
           i32.const 4
           i32.mul
           i32.add
@@ -697,8 +1017,8 @@
           i32.add
           local.set $c
     ;; 60 |         d += recursive[i]
-          local.get $t6
-          local.get $t3
+          local.get $t1
+          local.get $value'5
           i32.ge_u
           if
             i32.const 286 ;; &"index-out-of-bounds"
@@ -711,7 +1031,7 @@
           end
           local.get $d
           local.get $size'4
-          local.get $t6
+          local.get $t1
           i32.const 4
           i32.mul
           i32.add
@@ -719,8 +1039,8 @@
           i32.add
           local.set $d
     ;; 61 |         e += growing[i]
-          local.get $t6
-          local.get $t4
+          local.get $t1
+          local.get $t0
           i32.load $heap offset=216
           i32.ge_u
           if
@@ -733,9 +1053,9 @@
             unreachable
           end
           local.get $e
-          local.get $t4
+          local.get $t0
           i32.load $heap offset=208
-          local.get $t6
+          local.get $t1
           i32.const 4
           i32.mul
           i32.add
@@ -747,7 +1067,7 @@
         end
       end
     end
-    local.get $t4
+    local.get $t0
     i32.const 208
     i32.add
     call $"release_value[List[usize]]"

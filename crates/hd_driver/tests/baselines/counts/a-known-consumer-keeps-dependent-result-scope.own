@@ -12,94 +12,100 @@ fn through[F < Fn() -> void](text: &string, f: F) -> &string:
 >   local $0 text: &string [param read]
 >   local $1 f: F [param read]
 >   local $2 picked: &string [read assigned]
->   local $3 $cur: usize [assigned]
->   local $4 $end: usize [assigned]
->   local $5 $incl: bool [assigned]
+>   local $3 $ref: RangeIter[usize] [read assigned mutated]
+>   local $8 self: Range[usize] [read]
 >   %0 = Read borrow [$1] : F
 >   %1 = CallValue %0 [] : ()
->   %28 = Intrinsic ParamOwned [1:i32] : bool
->   %29 = Drop [$1] : ()
->   %30 = Block - : ()
->   %31 = If %28 [%30 -] : ()
->   %32 = Release %33 Exit local $1 #2 : ()
->   %33 = Block %26 : &string
+>   %77 = Intrinsic ParamOwned [1:i32] : bool
+>   %78 = Drop [$1] : ()
+>   %79 = Block - : ()
+>   %80 = If %77 [%79 -] : ()
+>   %81 = Release %82 Exit local $1 #2 : ()
+>   %82 = Block %75 : &string
     let picked = text
 >   %2 = Read borrow [$0] : &string
 >   %3 = Store [$2] %2 : ()
     for _ in 0..2:
 >   %4 = NewStruct [0:usize 2:usize 0:bool] : Range[usize]
->   %5 = Read copy [%4 .start] : usize
->   %6 = Store [$3] %5 : ()
->   %7 = Read copy [%4 .end] : usize
->   %8 = Store [$4] %7 : ()
->   %9 = Read copy [%4 .inclusive] : bool
->   %10 = Store [$5] %9 : ()
->   %11 = Read copy [$3] : usize
->   %12 = Read copy [$4] : usize
->   %13 = Prim Lt [%11 %12] : bool
->   %14 = Read copy [$3] : usize
->   %15 = Read copy [$3] : usize
->   %16 = Prim Add [%15 1:usize] : usize
->   %17 = Store [$3] %16 : ()
+>   %5 = Store [$8] %4 : ()
+>   %6 = Read copy [$8 .inclusive] : bool
+>   %10 = Block - : ()
+>   %11 = Coerce %6 [Identity -] : bool
+>   %12 = Read copy [$8 .start] : usize
+>   %13 = Read copy [$8 .end] : usize
+>   %14 = Read copy [$8 .inclusive] : bool
+>   %15 = NewStruct [%12 %13 %14 %11] : RangeIter[usize]
+>   %16 = Break L2 %15 : never
+>   %17 = Block - : RangeIter[usize]
+>   %18 = Scope %17 [] : RangeIter[usize]
+>   %19 = Store [$3] %18 : ()
 >   %20 = Block - : ()
->   %21 = Break L0 - : never
->   %22 = Block - : ()
->   %23 = If %13 [%20 %22] : ()
->   %24 = Block - : ()
->   %25 = Loop %24 - : ()
+>   %21 = Block - : ()
+>   %22 = Read copy [$3 .at] : usize
+>   %23 = Read copy [$3 .end] : usize
+>   %24 = Prim Ge [%22 %23] : bool
+>   %25 = Break L4 - : never
+>   %26 = Block - : never
+>   %27 = If %24 [%26 -] : ()
+>   %28 = Read copy [$3 .at] : usize
+>   %29 = Coerce 1:usize [Identity -] : usize
+>   %30 = Prim Add [%28 %29] : usize
+>   %31 = Store [$3 .at] %30 : ()
+>   %32 = Block - : ()
+>   %33 = Break L3 - : never
+>   %34 = Block - : never
+>   %35 = Scope %34 [] : never
+>   %36 = Block - : ()
+>   %38 = Block - : ()
+>   %39 = Block - : ()
+>   %40 = Block - : ()
+>   %41 = Block - : ()
+>   %42 = Block - : ()
+>   %43 = Block - : ()
+>   %44 = Block - : ()
+>   %45 = Block - : ()
+>   %46 = Block - : ()
+>   %47 = Block - : ()
+>   %49 = Block - : ()
+>   %51 = Block - : ()
+>   %52 = Block - : ()
+>   %53 = Block - : ()
+>   %54 = Block - : ()
+>   %55 = Block - : ()
+>   %56 = Block - : ()
+>   %57 = Block - : never
+>   %58 = Scope %57 [] : never
+>   %59 = Block - : ()
+>   %60 = Scope %59 [] : ()
+>   %63 = Block - : ()
+>   %64 = Scope %63 [] : ()
+>   %65 = Break L5 - : never
+>   %66 = Block - : ()
+>   %67 = Scope %66 [] : ()
+>   %68 = Break L0 - : never
+>   %69 = Block - : ()
+>   %70 = Scope %69 [] : ()
+>   %71 = Block - : ()
+>   %72 = Scope %71 [] : ()
+>   %73 = Block - : ()
+>   %74 = Loop %73 - : ()
         f()
->   %18 = Read borrow [$1] : F
->   %19 = CallValue %18 [] : ()
+>   %61 = Read borrow [$1] : F
+>   %62 = CallValue %61 [] : ()
     picked
->   %26 = Read copy [$2] : &string
->   %27 = Retain %26 Value #0 : ()
+>   %75 = Read copy [$2] : &string
+>   %76 = Retain %75 Value #0 : ()
 >   summary kept [] borrows [$1] writes
 
 fn kept(text: &string) -> &string:
     through(text, fn() -> void: ())
 > app/main/kept
 >   local $0 text: &string [param read]
->   local $1 text: &string [read]
->   local $3 picked: &string [read assigned]
->   local $4 $cur: usize [assigned]
->   local $5 $end: usize [assigned]
 >   %0 = Read borrow [$0] : &string
 >   %1 = Block - : ()
->   %2 = Block - : ()
->   %3 = Store [$1] %0 : ()
->   %4 = Block - : ()
->   %5 = Block - : ()
->   %7 = Block - : ()
->   %8 = Block - : ()
->   %9 = Read borrow [$1] : &string
->   %10 = Store [$3] %9 : ()
->   %11 = NewStruct [0:usize 2:usize 0:bool] : Range[usize]
->   %12 = Read copy [%11 .start] : usize
->   %13 = Store [$4] %12 : ()
->   %14 = Read copy [%11 .end] : usize
->   %15 = Store [$5] %14 : ()
->   %16 = Block - : ()
->   %17 = Block - : ()
->   %18 = Read copy [$4] : usize
->   %19 = Read copy [$5] : usize
->   %20 = Prim Lt [%18 %19] : bool
->   %21 = Block - : ()
->   %22 = Read copy [$4] : usize
->   %23 = Prim Add [%22 1:usize] : usize
->   %24 = Store [$4] %23 : ()
->   %25 = Block - : ()
->   %27 = Block - : ()
->   %28 = Block - : ()
->   %29 = Block - : ()
->   %30 = Break L0 - : never
->   %31 = Block - : ()
->   %32 = If %20 [%29 %31] : ()
->   %33 = Block - : ()
->   %34 = Loop %33 - : ()
->   %35 = Read copy [$3] : &string
->   %36 = Retain %35 Value #0 : ()
->   %37 = Break L3 %35 : never
->   %38 = Block - : &string
->   %39 = Scope %38 [] : &string
->   %40 = Block %39 : &string
+>   %2 = Closure #1 : closure fn() -> ()
+>   %3 = Call app/main/through[closure fn() -> ()] (%0, %2) : &string
+>   %4 = Retain %3 Operation operand 1 #0 : ()
+>   %5 = Drop [%2] : ()
+>   %6 = Block %3 : &string
 >   summary kept []

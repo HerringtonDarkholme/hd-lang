@@ -2,7 +2,7 @@
 (module
   (import "fixture" "heap" (memory $heap 1))
   (import "fixture" "table0" (table $table0 2 funcref))
-  (func $total (param $xs i32) (result i64) (local $n i32) (local $s i64) (local $t0 i32) (local $t1 i32) (local $t2 i32) (local $key i32)
+  (func $total (param $xs i32) (result i64) (local $n i32) (local $s i64) (local $t0 i32) (local $t1 i32) (local $t2 i32) (local $value i32)
     ;; ...
     block
       loop
@@ -24,19 +24,17 @@
             loop
               local.get $t0
               local.get $n
-              i32.lt_u
-              i32.eqz
+              i32.ge_u
               br_if 1
               local.get $t0
-              local.get $t0
+              local.tee $value
               i32.const 1
               i32.add
               local.set $t0
     ;; 11 |             s = s + xs[i]
-              local.set $key
               local.get $s
               local.get $t2
-              local.get $key
+              local.get $value
               i32.const 8
               i32.mul
               i32.add
@@ -52,16 +50,15 @@
             loop
               local.get $t0
               local.get $n
-              i32.lt_u
-              i32.eqz
+              i32.ge_u
               br_if 1
               local.get $t0
-              local.get $t0
+              local.tee $value
               i32.const 1
               i32.add
               local.set $t0
     ;; 11 |             s = s + xs[i]
-              local.tee $key
+              local.get $value
               local.get $t1
               i32.ge_u
               if
@@ -75,7 +72,7 @@
               end
               local.get $s
               local.get $t2
-              local.get $key
+              local.get $value
               i32.const 8
               i32.mul
               i32.add

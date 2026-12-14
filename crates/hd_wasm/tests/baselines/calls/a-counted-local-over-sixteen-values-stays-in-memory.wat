@@ -503,7 +503,7 @@
     i32.add
     global.set $stack
   )
-  (func $looped (param $n i32) (result i32) (local $t0 i32) (local $acc i32) (local $t2 i32) (local $t1 i32) (local $t3 i32) (local $t4 i64) (local $t5 i64)
+  (func $looped (param $n i32) (result i32) (local $t0 i32) (local $acc i32) (local $self.start i32) (local $self.end i32) (local $t2 i32) (local $t3 i32) (local $t1 i32) (local $t4 i64) (local $t5 i64)
     ;; 54 |     let acc = 0
     global.get $stack
     global.get $stack_limit
@@ -519,6 +519,20 @@
     i32.sub
     local.tee $t0
     global.set $stack
+    global.get $stack
+    global.get $stack_limit
+    i32.sub
+    i32.const 24
+    i32.lt_u
+    if
+      call $rt:panic'1
+      unreachable
+    end
+    global.get $stack
+    i32.const 24
+    i32.sub
+    local.tee $t1
+    global.set $stack
     block
       i32.const 0
       local.set $acc
@@ -527,82 +541,264 @@
       local.get $n
       i32.const 0
       local.set $n
-      local.set $t1
-      local.set $t2
+      local.set $self.end
+      local.set $self.start
       block
-        loop
-          local.get $t2
-          local.get $t1
-          i32.lt_s
-          local.set $n
+        block
           local.get $n
           if
-            local.get $t2
-            local.set $n
-            local.get $t2
-            i32.const 2147483646
+            local.get $self.start
+            local.get $self.end
             i32.gt_s
-            if
-              call $rt:panic'2
-              unreachable
-            end
-            local.get $t2
-            i32.const 1
-            i32.add
             local.set $t2
-    ;; 56 |         let t = mk(k)
-            local.get $n
-            local.get $t0
-            call $mk
-            i32.const 1
-            local.set $n
-    ;; 57 |         acc += t.f2
-            local.get $t0
-            i32.load $heap offset=16
-            local.set $t3
-    ;; 55 |     for k in 0..n:
-            local.get $n
-            if
-              local.get $t0
-              call $rt:drop'1
-            end
-    ;; 57 |         acc += t.f2
-            i32.const 0
-            local.set $n
-            local.get $acc
-            i64.extend_i32_s
-            local.set $t4
-            local.get $t3
-            i64.extend_i32_s
-            local.set $t5
-            local.get $t4
-            local.get $t5
-            i64.add
-            local.set $t4
-            local.get $t4
-            i64.const 2147483647
-            i64.gt_s
-            local.get $t4
-            i64.const -2147483648
-            i64.lt_s
-            i32.or
-            if
-              call $rt:panic'2
-              unreachable
-            end
-            local.get $t4
-            i32.wrap_i64
-            local.set $acc
-    ;; 55 |     for k in 0..n:
           else
-            br 2
+            i32.const 0
+            local.set $t2
           end
           br 0
         end
       end
     ;; 54 |     let acc = 0
+      local.get $t1
+      i64.const 0
+      i64.store $heap
+      local.get $t1
+      i32.const 8
+      i32.add
+      local.set $t3
+    ;; 55 |     for k in 0..n:
+      local.get $t3
+      local.get $self.start
+      i32.store $heap
+      local.get $t3
+      local.get $self.end
+      i32.store $heap offset=4
+      local.get $t3
+      local.get $n
+      i32.store8 $heap offset=8
+      local.get $t3
+      local.get $t2
+      i32.store8 $heap offset=9
+      block
+        loop
+          block
+            block
+              local.get $t3
+              i32.load8_u $heap offset=8
+              local.set $n
+              local.get $n
+              i32.eqz
+              local.set $n
+              local.get $n
+              if
+                local.get $t3
+                i32.load $heap
+                local.set $n
+                local.get $t3
+                i32.load $heap offset=4
+                local.set $self.end
+                local.get $n
+                local.get $self.end
+                i32.ge_s
+                local.set $n
+                local.get $n
+                if
+                  i32.const 0
+                  i32.const 0
+                  local.set $n
+                  local.set $self.end
+                  br 2
+                end
+                local.get $t3
+                i32.load $heap
+                local.set $n
+                i32.const 1
+                local.set $self.end
+                local.get $n
+                i64.extend_i32_s
+                local.set $t4
+                local.get $self.end
+                i64.extend_i32_s
+                local.set $t5
+                local.get $t4
+                local.get $t5
+                i64.add
+                local.set $t4
+                local.get $t4
+                i64.const 2147483647
+                i64.gt_s
+                local.get $t4
+                i64.const -2147483648
+                i64.lt_s
+                i32.or
+                if
+                  call $rt:panic'2
+                  unreachable
+                end
+                local.get $t4
+                i32.wrap_i64
+                local.set $self.end
+                local.get $t3
+                i32.load $heap
+                local.set $self.start
+                local.get $t3
+                local.get $self.end
+                i32.store $heap
+                i32.const 1
+                local.set $self.end
+                br 1
+              end
+              local.get $t3
+              i32.load8_u $heap offset=9
+              local.set $n
+              local.get $n
+              if
+                i32.const 0
+                i32.const 0
+                local.set $n
+                local.set $self.end
+                br 1
+              end
+              local.get $t3
+              i32.load $heap
+              local.set $n
+              local.get $t3
+              i32.load $heap offset=4
+              local.set $self.end
+              local.get $n
+              local.get $self.end
+              i32.eq
+              local.set $self.end
+              local.get $t3
+              i32.const 9
+              i32.add
+              local.set $self.start
+              local.get $self.start
+              i32.load8_u $heap
+              local.set $t2
+              local.get $self.start
+              local.get $self.end
+              i32.store8 $heap
+              local.get $t3
+              i32.load8_u $heap offset=9
+              local.set $self.end
+              local.get $self.end
+              if
+                i32.const 0
+                local.set $self.end
+              else
+                i32.const 1
+                local.set $self.end
+              end
+              local.get $n
+              i64.extend_i32_s
+              local.set $t4
+              local.get $self.end
+              i64.extend_i32_s
+              local.set $t5
+              local.get $t4
+              local.get $t5
+              i64.add
+              local.set $t4
+              local.get $t4
+              i64.const 2147483647
+              i64.gt_s
+              local.get $t4
+              i64.const -2147483648
+              i64.lt_s
+              i32.or
+              if
+                call $rt:panic'2
+                unreachable
+              end
+              local.get $t4
+              i32.wrap_i64
+              local.set $self.end
+              local.get $t3
+              i32.load $heap
+              local.set $self.start
+              local.get $t3
+              local.get $self.end
+              i32.store $heap
+              i32.const 1
+              local.set $self.end
+              br 0
+            end
+          end
+          block
+            block
+              block
+                local.get $self.end
+                if
+                  br 1
+                else
+                  br 2
+                end
+                unreachable
+              end
+    ;; 56 |         let t = mk(k)
+              local.get $n
+              local.get $t0
+              call $mk
+              i32.const 1
+              local.set $n
+    ;; 57 |         acc += t.f2
+              local.get $t0
+              i32.load $heap offset=16
+              local.set $self.end
+    ;; 55 |     for k in 0..n:
+              local.get $n
+              if
+                local.get $t0
+                call $rt:drop'1
+              end
+    ;; 57 |         acc += t.f2
+              i32.const 0
+              local.set $n
+              local.get $acc
+              i64.extend_i32_s
+              local.set $t4
+              local.get $self.end
+              i64.extend_i32_s
+              local.set $t5
+              local.get $t4
+              local.get $t5
+              i64.add
+              local.set $t4
+              local.get $t4
+              i64.const 2147483647
+              i64.gt_s
+              local.get $t4
+              i64.const -2147483648
+              i64.lt_s
+              i32.or
+              if
+                call $rt:panic'2
+                unreachable
+              end
+              local.get $t4
+              i32.wrap_i64
+              local.set $acc
+    ;; 55 |     for k in 0..n:
+              br 1
+            end
+            br 2
+            br 0
+          end
+          br 0
+        end
+      end
+      i32.const 0
+      local.set $t3
+      i32.const 0
+      local.set $t3
+    ;; 54 |     let acc = 0
     end
     local.get $acc
+    local.get $t1
+    i32.const 24
+    i32.add
+    global.set $stack
     local.get $t0
     i32.const 80
     i32.add

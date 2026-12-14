@@ -2,8 +2,6 @@
 (module
   (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "room" (func $room (param i32 i32 i32) (result i32)))
-  (import "fixture" "release_value[List[bool]]" (func $"release_value[List[bool]]" (param i32)))
-  (import "fixture" "release_value[std.rt.memory.Buffer[bool]]" (func $"release_value[std.rt.memory.Buffer[bool]]" (param i32)))
   (import "fixture" "impl[T] List[T].reserve_for[bool]" (func $"impl[T] List[T].reserve_for[bool]" (param i32 i32)))
   (import "fixture" "rt:release_spilled" (func $rt:release_spilled (param i32 i32 i32)))
   (import "fixture" "unsigned_width" (func $unsigned_width (param i64) (result i32)))
@@ -14,7 +12,7 @@
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 3 funcref))
-  (func $marks (param $n i32) (param $step i32) (result i32) (local $capacity i32) (local $t0 i32) (local $t1 i32) (local $flags.buffer.ptr i32) (local $j i32) (local $count i32) (local $k i32)
+  (func $marks (param $n i32) (param $step i32) (result i32) (local $t1 i32) (local $size i32) (local $jumps i64) (local $flags.buffer.ptr i32) (local $t0 i32) (local $j i32) (local $count i32) (local $k i32)
     ;; 9 |     let mut flags = [for _ in 0..n => false]
     global.get $stack
     global.get $stack_limit
@@ -30,66 +28,51 @@
     i32.sub
     local.tee $t0
     global.set $stack
-    i32.const 0
-    i32.const 1
-    i32.const 1
-    call $room
-    local.set $capacity
-    local.get $t0
-    i64.const 0
-    i64.store $heap
-    local.get $t0
-    local.get $capacity
-    i32.store $heap offset=8
-    local.get $t0
-    i32.const 0
-    i32.store $heap offset=12
-    local.get $t0
-    i32.const 0
-    i32.store $heap offset=16
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=20
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=24
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=28
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=32
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=36
-    local.get $n
-    local.tee $capacity
+    block
+      block
+        local.get $t1
+        local.get $n
+        i32.ge_u
+        i32.eqz
+        br_if 0
+        br 1
+      end
+      local.get $n
+      i64.extend_i32_u
+      local.get $t1
+      i64.extend_i32_u
+      i64.sub
+      i64.const 1
+      i64.sub
+      i64.const 1
+      i64.div_u
+      local.tee $jumps
+      i64.const 4294967295
+      i64.ge_u
+      if
+        i32.const -1
+        local.set $size
+        br 1
+      end
+      local.get $jumps
+      i32.wrap_i64
+      i32.const 1
+      i32.add
+      local.set $size
+    end
+    local.get $size
     i32.const 1
     i32.const 1
     call $room
     local.set $flags.buffer.ptr
     local.get $t0
-    i32.load $heap offset=20
-    if
-      local.get $t0
-      i32.const 8
-      i32.add
-      call $"release_value[List[bool]]"
-    else
-      local.get $t0
-      i32.load $heap offset=24
-      if
-        local.get $t0
-        i32.const 8
-        i32.add
-        call $"release_value[std.rt.memory.Buffer[bool]]"
-      end
-    end
+    i64.const 0
+    i64.store $heap
     local.get $t0
     local.get $flags.buffer.ptr
     i32.store $heap offset=8
     local.get $t0
-    local.get $capacity
+    local.get $size
     i32.store $heap offset=12
     local.get $t0
     i32.const 0
@@ -113,8 +96,7 @@
       loop
         local.get $t1
         local.get $n
-        i32.lt_u
-        i32.eqz
+        i32.ge_u
         br_if 1
         local.get $t1
         i32.const 1
@@ -122,15 +104,15 @@
         local.set $t1
         local.get $t0
         i32.load $heap offset=16
-        local.set $capacity
+        local.set $size
         local.get $t0
         i32.load $heap offset=12
-        local.get $capacity
+        local.get $size
         i32.le_u
         if
           i32.const 1
           i32.const -1
-          local.get $capacity
+          local.get $size
           i32.sub
           i32.gt_u
           if
@@ -145,19 +127,19 @@
           local.get $t0
           i32.const 8
           i32.add
-          local.get $capacity
+          local.get $size
           i32.const 1
           i32.add
           call $"impl[T] List[T].reserve_for[bool]"
         end
         local.get $t0
         i32.load $heap offset=8
-        local.get $capacity
+        local.get $size
         i32.add
         i32.const 0
         i32.store8 $heap
         local.get $t0
-        local.get $capacity
+        local.get $size
         i32.const 1
         i32.add
         i32.store $heap offset=16
@@ -179,12 +161,12 @@
     local.get $t0
     i32.const 0
     i32.store $heap offset=16
+    local.set $size
     local.set $t1
-    local.set $capacity
     local.set $flags.buffer.ptr
     ;; 11 |     while j < n:
     local.get $n
-    local.get $t1
+    local.get $size
     i32.le_u
     if
       block
@@ -219,7 +201,7 @@
           br_if 1
     ;; 12 |         flags[j] = true
           local.get $j
-          local.get $t1
+          local.get $size
           i32.ge_u
           if
             i32.const 501 ;; &"index-out-of-bounds"
@@ -247,7 +229,7 @@
     end
     ;; 16 |     while k < n:
     local.get $n
-    local.get $t1
+    local.get $size
     i32.le_u
     if
       block
@@ -286,7 +268,7 @@
           br_if 1
     ;; 17 |         if flags[k]:
           local.get $k
-          local.get $t1
+          local.get $size
           i32.ge_u
           if
             i32.const 501 ;; &"index-out-of-bounds"
@@ -318,8 +300,8 @@
       end
     end
     local.get $flags.buffer.ptr
-    local.get $capacity
     local.get $t1
+    local.get $size
     call $rt:release_spilled
     ;; 20 |     count
     local.get $count

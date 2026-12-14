@@ -10,82 +10,128 @@ fn kept(n: i32) -> i32:
 > app/main/kept
 >   local $0 n: i32 [param read]
 >   local $1 f: fn() -> i32 [read assigned mutated]
->   local $2 $cur: i32 [assigned]
->   local $3 $end: i32 [assigned]
->   local $4 $incl: bool [assigned]
->   local $5 i: i32 [read assigned]
->   local $6 total: i32 [read assigned captured captured-assigned]
->   local $7 step: closure fn() -> i32 [:= read assigned]
+>   local $2 $ref: RangeIter[i32] [read assigned mutated]
+>   local $4 i: i32 [read assigned]
+>   local $5 total: i32 [read assigned captured captured-assigned]
+>   local $6 step: closure fn() -> i32 [:= read assigned]
+>   local $8 value: i32 [:= read assigned]
+>   local $10 self: Range[i32] [read]
 >   %0 = Block 0:i32 : i32
 >   %1 = Closure #1 : fn() -> i32
 >   %2 = Store [$1] %1 : ()
->   %56 = Drop [$6] : ()
->   %57 = Block %54 : i32
+>   %108 = Drop [$5] : ()
+>   %109 = Block %106 : i32
     for i in +0..n:
 >   %3 = Read copy [$0] : i32
 >   %4 = NewStruct [0:i32 %3 0:bool] : Range[i32]
->   %5 = Read copy [%4 .start] : i32
->   %6 = Store [$2] %5 : ()
->   %7 = Read copy [%4 .end] : i32
->   %8 = Store [$3] %7 : ()
->   %9 = Read copy [%4 .inclusive] : bool
->   %10 = Store [$4] %9 : ()
->   %11 = Read copy [$2] : i32
->   %12 = Read copy [$3] : i32
->   %13 = Prim Lt [%11 %12] : bool
->   %14 = Read copy [$2] : i32
->   %15 = Store [$5] %14 : ()
->   %16 = Read copy [$2] : i32
->   %17 = Prim Add [%16 1:i32] : i32
->   %18 = Store [$2] %17 : ()
->   %20 = Box #6 #1 : ()
->   %46 = Block - : ()
->   %47 = Break L0 - : never
->   %48 = Block - : ()
->   %49 = If %13 [%46 %48] : ()
->   %50 = Block - : ()
->   %51 = Loop %50 - : ()
-        let total = i
->   %19 = Read copy [$5] : i32
->   %21 = Store [$6] %19 : ()
->   %22 = Release %21 Operation #3 : ()
-        step := fn() -> i32:
->   %23 = Retain %31 Entry captures #0 : ()
->   %30 = Drop [$6] : ()
->   %31 = Block %28 : i32
->   %32 = Closure #2 : closure fn() -> i32
->   %33 = Retain %32 Operation captures #0 : ()
->   %34 = Drop [$6] : ()
->   %35 = Store [$7] %32 : ()
-            total = total + 1
->   %24 = Read copy [$6] : i32
->   %25 = Prim Add [%24 1:i32] : i32
->   %26 = Store [$6] %25 : ()
->   %27 = Release %26 Operation #3 : ()
-            total
->   %28 = Read copy [$6] : i32
->   %29 = Drop [$6] : ()
-        if i == 0:
->   %36 = Read copy [$5] : i32
->   %37 = Prim Eq [%36 0:i32] : bool
->   %44 = If %37 [%43 -] : ()
->   %45 = Drop [$7] : ()
-            f = step
->   %38 = Read move [$7] : closure fn() -> i32
->   %39 = Intrinsic Empty [] : ()
->   %40 = Coerce %38 [ClosureToFn -] : fn() -> i32
->   %41 = Store [$1] %40 : ()
->   %42 = Release %41 Operation #3 : ()
+>   %5 = Store [$10] %4 : ()
+>   %6 = Read copy [$10 .inclusive] : bool
+>   %10 = Block - : ()
+>   %11 = Coerce %6 [Identity -] : bool
+>   %12 = Read copy [$10 .start] : i32
+>   %13 = Read copy [$10 .end] : i32
+>   %14 = Read copy [$10 .inclusive] : bool
+>   %15 = NewStruct [%12 %13 %14 %11] : RangeIter[i32]
+>   %16 = Break L2 %15 : never
+>   %17 = Block - : RangeIter[i32]
+>   %18 = Scope %17 [] : RangeIter[i32]
+>   %19 = Store [$2] %18 : ()
+>   %20 = Block - : ()
+>   %21 = Block - : ()
+>   %22 = Read copy [$2 .at] : i32
+>   %23 = Read copy [$2 .end] : i32
+>   %24 = Prim Ge [%22 %23] : bool
+>   %25 = Break L4 - : never
+>   %26 = Block - : never
+>   %27 = If %24 [%26 -] : ()
+>   %28 = Read copy [$2 .at] : i32
+>   %29 = Store [$8] %28 : ()
+>   %30 = Read copy [$8] : i32
+>   %31 = Coerce 1:i32 [Identity -] : i32
+>   %32 = Prim Add [%30 %31] : i32
+>   %33 = Store [$2 .at] %32 : ()
+>   %34 = Read copy [$8] : i32
+>   %35 = Store [$4] %34 : ()
+>   %36 = Break L3 - : never
+>   %37 = Block - : never
+>   %38 = Scope %37 [] : never
+>   %39 = Block - : ()
+>   %41 = Block - : ()
+>   %42 = Block - : ()
 >   %43 = Block - : ()
+>   %44 = Block - : ()
+>   %45 = Block - : ()
+>   %46 = Block - : ()
+>   %47 = Block - : ()
+>   %48 = Block - : ()
+>   %49 = Block - : ()
+>   %50 = Block - : ()
+>   %52 = Block - : ()
+>   %54 = Block - : ()
+>   %55 = Block - : ()
+>   %56 = Block - : ()
+>   %57 = Block - : ()
+>   %58 = Block - : ()
+>   %59 = Block - : ()
+>   %60 = Block - : ()
+>   %61 = Block - : never
+>   %62 = Scope %61 [] : never
+>   %63 = Block - : ()
+>   %64 = Scope %63 [] : ()
+>   %66 = Box #5 #1 : ()
+>   %92 = Block - : ()
+>   %93 = Scope %92 [] : ()
+>   %94 = Break L5 - : never
+>   %95 = Block - : ()
+>   %96 = Scope %95 [] : ()
+>   %97 = Break L0 - : never
+>   %98 = Block - : ()
+>   %99 = Scope %98 [] : ()
+>   %100 = Block - : ()
+>   %101 = Scope %100 [] : ()
+>   %102 = Block - : ()
+>   %103 = Loop %102 - : ()
+        let total = i
+>   %65 = Read copy [$4] : i32
+>   %67 = Store [$5] %65 : ()
+>   %68 = Release %67 Operation #3 : ()
+        step := fn() -> i32:
+>   %69 = Retain %77 Entry captures #0 : ()
+>   %76 = Drop [$5] : ()
+>   %77 = Block %74 : i32
+>   %78 = Closure #2 : closure fn() -> i32
+>   %79 = Retain %78 Operation captures #0 : ()
+>   %80 = Drop [$5] : ()
+>   %81 = Store [$6] %78 : ()
+            total = total + 1
+>   %70 = Read copy [$5] : i32
+>   %71 = Prim Add [%70 1:i32] : i32
+>   %72 = Store [$5] %71 : ()
+>   %73 = Release %72 Operation #3 : ()
+            total
+>   %74 = Read copy [$5] : i32
+>   %75 = Drop [$5] : ()
+        if i == 0:
+>   %82 = Read copy [$4] : i32
+>   %83 = Prim Eq [%82 0:i32] : bool
+>   %90 = If %83 [%89 -] : ()
+>   %91 = Drop [$6] : ()
+            f = step
+>   %84 = Read move [$6] : closure fn() -> i32
+>   %85 = Intrinsic Empty [] : ()
+>   %86 = Coerce %84 [ClosureToFn -] : fn() -> i32
+>   %87 = Store [$1] %86 : ()
+>   %88 = Release %87 Operation #3 : ()
+>   %89 = Block - : ()
     f()
->   %52 = Read move [$1] : fn() -> i32
->   %53 = Intrinsic Empty [] : ()
->   %54 = CallValue %52 [] : i32
->   %55 = Drop [%52] : ()
->   exit sub 0 drops [$6]
->   exit sub 2 drops [$6]
->   storage sub 0: $6 cell
->   storage sub 2: $6 cell
+>   %104 = Read move [$1] : fn() -> i32
+>   %105 = Intrinsic Empty [] : ()
+>   %106 = CallValue %104 [] : i32
+>   %107 = Drop [%104] : ()
+>   exit sub 0 drops [$5]
+>   exit sub 2 drops [$5]
+>   storage sub 0: $5 cell
+>   storage sub 2: $5 cell
 >   summary kept [] writes
 
 fn fresh(n: i32) -> i32:
@@ -93,56 +139,102 @@ fn fresh(n: i32) -> i32:
 > app/main/fresh
 >   local $0 n: i32 [param read]
 >   local $1 out: i32 [read assigned mutated]
->   local $2 $cur: i32 [assigned]
->   local $3 $end: i32 [assigned]
->   local $4 $incl: bool [assigned]
->   local $5 i: i32 [read assigned]
->   local $6 total: i32 [read assigned mutated]
+>   local $2 $ref: RangeIter[i32] [read assigned mutated]
+>   local $4 i: i32 [read assigned]
+>   local $5 total: i32 [read assigned mutated]
+>   local $7 value: i32 [:= read assigned]
+>   local $9 self: Range[i32] [read]
 >   %0 = Store [$1] 0:i32 : ()
->   %39 = Block %38 : i32
+>   %91 = Block %90 : i32
     for i in +0..n:
 >   %1 = Read copy [$0] : i32
 >   %2 = NewStruct [0:i32 %1 0:bool] : Range[i32]
->   %3 = Read copy [%2 .start] : i32
->   %4 = Store [$2] %3 : ()
->   %5 = Read copy [%2 .end] : i32
->   %6 = Store [$3] %5 : ()
->   %7 = Read copy [%2 .inclusive] : bool
->   %8 = Store [$4] %7 : ()
->   %9 = Read copy [$2] : i32
->   %10 = Read copy [$3] : i32
->   %11 = Prim Lt [%9 %10] : bool
->   %12 = Read copy [$2] : i32
->   %13 = Store [$5] %12 : ()
->   %14 = Read copy [$2] : i32
->   %15 = Prim Add [%14 1:i32] : i32
->   %16 = Store [$2] %15 : ()
->   %32 = Block - : ()
->   %33 = Break L1 - : never
->   %34 = Block - : ()
->   %35 = If %11 [%32 %34] : ()
->   %36 = Block - : ()
->   %37 = Loop %36 - : ()
+>   %3 = Store [$9] %2 : ()
+>   %4 = Read copy [$9 .inclusive] : bool
+>   %8 = Block - : ()
+>   %9 = Coerce %4 [Identity -] : bool
+>   %10 = Read copy [$9 .start] : i32
+>   %11 = Read copy [$9 .end] : i32
+>   %12 = Read copy [$9 .inclusive] : bool
+>   %13 = NewStruct [%10 %11 %12 %9] : RangeIter[i32]
+>   %14 = Break L3 %13 : never
+>   %15 = Block - : RangeIter[i32]
+>   %16 = Scope %15 [] : RangeIter[i32]
+>   %17 = Store [$2] %16 : ()
+>   %18 = Block - : ()
+>   %19 = Block - : ()
+>   %20 = Read copy [$2 .at] : i32
+>   %21 = Read copy [$2 .end] : i32
+>   %22 = Prim Ge [%20 %21] : bool
+>   %23 = Break L5 - : never
+>   %24 = Block - : never
+>   %25 = If %22 [%24 -] : ()
+>   %26 = Read copy [$2 .at] : i32
+>   %27 = Store [$7] %26 : ()
+>   %28 = Read copy [$7] : i32
+>   %29 = Coerce 1:i32 [Identity -] : i32
+>   %30 = Prim Add [%28 %29] : i32
+>   %31 = Store [$2 .at] %30 : ()
+>   %32 = Read copy [$7] : i32
+>   %33 = Store [$4] %32 : ()
+>   %34 = Break L4 - : never
+>   %35 = Block - : never
+>   %36 = Scope %35 [] : never
+>   %37 = Block - : ()
+>   %39 = Block - : ()
+>   %40 = Block - : ()
+>   %41 = Block - : ()
+>   %42 = Block - : ()
+>   %43 = Block - : ()
+>   %44 = Block - : ()
+>   %45 = Block - : ()
+>   %46 = Block - : ()
+>   %47 = Block - : ()
+>   %48 = Block - : ()
+>   %50 = Block - : ()
+>   %52 = Block - : ()
+>   %53 = Block - : ()
+>   %54 = Block - : ()
+>   %55 = Block - : ()
+>   %56 = Block - : ()
+>   %57 = Block - : ()
+>   %58 = Block - : ()
+>   %59 = Block - : never
+>   %60 = Scope %59 [] : never
+>   %61 = Block - : ()
+>   %62 = Scope %61 [] : ()
+>   %78 = Block - : ()
+>   %79 = Scope %78 [] : ()
+>   %80 = Break L6 - : never
+>   %81 = Block - : ()
+>   %82 = Scope %81 [] : ()
+>   %83 = Break L1 - : never
+>   %84 = Block - : ()
+>   %85 = Scope %84 [] : ()
+>   %86 = Block - : ()
+>   %87 = Scope %86 [] : ()
+>   %88 = Block - : ()
+>   %89 = Loop %88 - : ()
         let total = i
->   %17 = Read copy [$5] : i32
->   %18 = Store [$6] %17 : ()
+>   %63 = Read copy [$4] : i32
+>   %64 = Store [$5] %63 : ()
         let mut step = fn() -> i32:
             total = total + 1
             total
         out += step()
->   %19 = Read copy [$1] : i32
->   %20 = Read copy [$6] : i32
->   %21 = Prim Add [%20 1:i32] : i32
->   %22 = Store [$6] %21 : ()
->   %23 = Read copy [$6] : i32
->   %24 = Read borrow [$6] : i32
->   %25 = Block - : ()
->   %26 = Scope %25 [] : ()
->   %27 = Break L0 %23 : never
->   %28 = Block - : i32
->   %29 = Scope %28 [] : i32
->   %30 = Prim Add [%19 %29] : i32
->   %31 = Store [$1] %30 : ()
+>   %65 = Read copy [$1] : i32
+>   %66 = Read copy [$5] : i32
+>   %67 = Prim Add [%66 1:i32] : i32
+>   %68 = Store [$5] %67 : ()
+>   %69 = Read copy [$5] : i32
+>   %70 = Block - : ()
+>   %71 = Block - : ()
+>   %72 = Scope %71 [] : ()
+>   %73 = Break L0 %69 : never
+>   %74 = Block - : i32
+>   %75 = Scope %74 [] : i32
+>   %76 = Prim Add [%65 %75] : i32
+>   %77 = Store [$1] %76 : ()
     out
->   %38 = Read copy [$1] : i32
+>   %90 = Read copy [$1] : i32
 >   summary kept []

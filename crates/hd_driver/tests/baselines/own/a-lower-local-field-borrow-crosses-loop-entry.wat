@@ -12,19 +12,19 @@
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (func $fill (param $t1 i32) (param $t2 i32) (param $t3 i32) (param $value i32) (param $size i32) (param $other.label.0 i32) (param $other.label.1 i32) (param $other.items.buffer.ptr i32) (param $other.items.buffer.capacity i32) (param $other.items.len i32) (param $n i32) (result i32) (local $bag i32) (local $t0 i32) (local $t4 i32)
+  (func $fill (param $self.inclusive i32) (param $self.end i32) (param $self.start i32) (param $t1 i32) (param $t2 i32) (param $other.label.0 i32) (param $other.label.1 i32) (param $other.items.buffer.ptr i32) (param $other.items.buffer.capacity i32) (param $other.items.len i32) (param $n i32) (result i32) (local $bag i32) (local $t0 i32) (local $t3 i64) (local $t4 i64)
     ;; 9 |     match other.label:
     global.get $stack
     global.get $stack_limit
     i32.sub
-    i32.const 56
+    i32.const 80
     i32.lt_u
     if
       call $rt:panic'1
       unreachable
     end
     global.get $stack
-    i32.const 56
+    i32.const 80
     i32.sub
     local.tee $t0
     global.set $stack
@@ -36,19 +36,19 @@
     i32.add
     local.set $bag
     local.get $bag
-    local.get $t1
+    local.get $self.inclusive
     i32.store $heap
     local.get $bag
-    local.get $t2
+    local.get $self.end
     i32.store $heap offset=4
     local.get $bag
-    local.get $t3
+    local.get $self.start
     i32.store $heap offset=8
     local.get $bag
-    local.get $value
+    local.get $t1
     i32.store $heap offset=12
     local.get $bag
-    local.get $size
+    local.get $t2
     i32.store $heap offset=16
     local.get $bag
     i32.const 1
@@ -81,31 +81,31 @@
             i32.const 391 ;; &"first"
             i32.const 5
             drop
-            local.set $t1
-            local.set $t2
-            local.set $t3
-            local.get $t2
+            local.set $self.inclusive
+            local.set $self.end
+            local.set $self.start
+            local.get $self.end
             i32.const 5
             i32.eq
-            local.set $t2
-            local.get $t3
-            local.get $t1
-            local.get $t2
+            local.set $self.end
+            local.get $self.start
+            local.get $self.inclusive
+            local.get $self.end
             select
-            local.set $t3
-            local.get $t2
-            local.get $t3
+            local.set $self.start
+            local.get $self.end
+            local.get $self.start
             i32.load $heap align=1
             i32.const 1936877926
             i32.eq
             i32.and
-            local.get $t3
+            local.get $self.start
             i32.load $heap offset=1 align=1
             i32.const 1953722985
             i32.eq
             i32.and
-            local.set $t1
-            local.get $t1
+            local.set $self.inclusive
+            local.get $self.inclusive
             if
               br 1
             else
@@ -121,48 +121,48 @@
     ;; 12 |     match bag.label:
       local.get $bag
       i32.load $heap
-      local.set $t1
+      local.set $self.inclusive
       local.get $bag
       i32.load $heap offset=4
-      local.set $t2
+      local.set $self.end
       local.get $bag
       i32.load $heap offset=8
-      local.set $t3
+      local.set $self.start
       local.get $bag
       i32.load $heap offset=12
-      local.set $t3
+      local.set $self.start
       local.get $bag
       i32.load $heap offset=16
-      local.set $t3
+      local.set $self.start
       block
         block
           block
     ;; 13 |         "keep" =>
-            local.get $t1
-            local.get $t2
+            local.get $self.inclusive
+            local.get $self.end
             i32.const 396 ;; &"keep"
             i32.const 4
             drop
-            local.set $t1
-            local.set $t2
-            local.set $t3
-            local.get $t2
+            local.set $self.inclusive
+            local.set $self.end
+            local.set $self.start
+            local.get $self.end
             i32.const 4
             i32.eq
-            local.set $t2
-            local.get $t3
-            local.get $t1
-            local.get $t2
+            local.set $self.end
+            local.get $self.start
+            local.get $self.inclusive
+            local.get $self.end
             select
-            local.set $t3
-            local.get $t2
-            local.get $t3
+            local.set $self.start
+            local.get $self.end
+            local.get $self.start
             i32.load $heap align=1
             i32.const 1885693291
             i32.eq
             i32.and
-            local.set $t1
-            local.get $t1
+            local.set $self.inclusive
+            local.get $self.inclusive
             if
               br 1
             else
@@ -175,106 +175,273 @@
           i32.const 0
           local.get $n
           i32.const 0
-          local.set $t1
+          local.set $self.inclusive
+          local.set $self.end
+          local.set $self.start
+          block
+            block
+              local.get $self.inclusive
+              if
+                local.get $self.start
+                local.get $self.end
+                i32.gt_u
+                local.set $t1
+              else
+                i32.const 0
+                local.set $t1
+              end
+              br 0
+            end
+          end
+          local.get $t0
+          i64.const 0
+          i64.store $heap offset=56
+          local.get $t0
+          i32.const 64
+          i32.add
           local.set $t2
-          local.set $t3
+          local.get $t2
+          local.get $self.start
+          i32.store $heap
+          local.get $t2
+          local.get $self.end
+          i32.store $heap offset=4
+          local.get $t2
+          local.get $self.inclusive
+          i32.store8 $heap offset=8
+          local.get $t2
+          local.get $t1
+          i32.store8 $heap offset=9
           block
             loop
-              local.get $t3
-              local.get $t2
-              i32.lt_u
-              local.set $t1
-              local.get $t1
-              if
-                local.get $t3
-                i32.const -2
-                i32.gt_u
-                if
-                  call $rt:panic'2
-                  unreachable
-                end
-                local.get $t3
-                i32.const 1
-                i32.add
-                local.set $t3
-    ;; 15 |                 bag.items.push(1)
-                local.get $bag
-                i32.const 8
-                i32.add
-                local.set $t1
-                i32.const 1
-                local.set $value
+              block
                 block
-                  block
-                    local.get $t1
-                    call $"impl[T] List[T].len[i32]"
-                    local.set $size
-                    local.get $t1
-                    local.set $n
-                    local.get $n
-                    call $"impl[T] Buffer[T].capacity[i32]"
-                    local.set $t4
-                    i32.const 0
-                    local.set $n
-                    local.get $t4
-                    local.get $size
-                    i32.le_u
-                    local.set $n
-                    local.get $n
+                  local.get $t2
+                  i32.load8_u $heap offset=8
+                  local.set $self.inclusive
+                  local.get $self.inclusive
+                  i32.eqz
+                  local.set $self.inclusive
+                  local.get $self.inclusive
+                  if
+                    local.get $t2
+                    i32.load $heap
+                    local.set $self.inclusive
+                    local.get $t2
+                    i32.load $heap offset=4
+                    local.set $self.end
+                    local.get $self.inclusive
+                    local.get $self.end
+                    i32.ge_u
+                    local.set $self.inclusive
+                    local.get $self.inclusive
                     if
-                      local.get $size
-                      i32.const 1
-                      call $collection_capacity_sum
-                      local.set $n
-                      local.get $t1
-                      local.get $n
-                      call $"impl[T] List[T].reserve_for[i32]"
+                      i32.const 0
+                      i32.const 0
+                      local.set $self.inclusive
+                      local.set $self.end
+                      br 2
                     end
-                    local.get $t1
-                    local.set $n
-                    local.get $n
-                    local.get $size
-                    call $"impl[T] Buffer[T].at[i32]"
-                    local.set $t4
-                    i32.const 0
-                    local.set $n
-                    local.get $t4
+                    local.get $t2
+                    i32.load $heap
+                    local.set $self.inclusive
                     i32.const 1
-                    i32.store $heap
-                    local.get $size
-                    i32.const -2
-                    i32.gt_u
+                    local.set $self.end
+                    local.get $self.inclusive
+                    i64.extend_i32_u
+                    local.set $t3
+                    local.get $self.end
+                    i64.extend_i32_u
+                    local.set $t4
+                    local.get $t3
+                    local.get $t4
+                    i64.add
+                    local.set $t3
+                    local.get $t3
+                    i64.const 4294967295
+                    i64.gt_u
                     if
                       call $rt:panic'2
                       unreachable
                     end
-                    local.get $size
-                    i32.const 1
-                    i32.add
-                    local.set $value
-                    local.get $t1
-                    i32.const 8
-                    i32.add
-                    local.set $t1
-                    local.get $t1
+                    local.get $t3
+                    i32.wrap_i64
+                    local.set $self.end
+                    local.get $t2
                     i32.load $heap
-                    local.set $size
-                    local.get $t1
-                    local.get $value
+                    local.set $self.start
+                    local.get $t2
+                    local.get $self.end
                     i32.store $heap
-                    br 0
+                    i32.const 1
+                    local.set $self.end
+                    br 1
                   end
+                  local.get $t2
+                  i32.load8_u $heap offset=9
+                  local.set $self.inclusive
+                  local.get $self.inclusive
+                  if
+                    i32.const 0
+                    i32.const 0
+                    local.set $self.inclusive
+                    local.set $self.end
+                    br 1
+                  end
+                  local.get $t2
+                  i32.load $heap
+                  local.set $self.inclusive
+                  local.get $t2
+                  i32.load $heap offset=4
+                  local.set $self.end
+                  local.get $self.inclusive
+                  local.get $self.end
+                  i32.eq
+                  local.set $self.end
+                  local.get $t2
+                  i32.const 9
+                  i32.add
+                  local.set $self.start
+                  local.get $self.start
+                  i32.load8_u $heap
+                  local.set $t1
+                  local.get $self.start
+                  local.get $self.end
+                  i32.store8 $heap
+                  local.get $t2
+                  i32.load8_u $heap offset=9
+                  local.set $self.end
+                  local.get $self.end
+                  if
+                    i32.const 0
+                    local.set $self.end
+                  else
+                    i32.const 1
+                    local.set $self.end
+                  end
+                  local.get $self.inclusive
+                  i64.extend_i32_u
+                  local.set $t3
+                  local.get $self.end
+                  i64.extend_i32_u
+                  local.set $t4
+                  local.get $t3
+                  local.get $t4
+                  i64.add
+                  local.set $t3
+                  local.get $t3
+                  i64.const 4294967295
+                  i64.gt_u
+                  if
+                    call $rt:panic'2
+                    unreachable
+                  end
+                  local.get $t3
+                  i32.wrap_i64
+                  local.set $self.end
+                  local.get $t2
+                  i32.load $heap
+                  local.set $self.start
+                  local.get $t2
+                  local.get $self.end
+                  i32.store $heap
+                  i32.const 1
+                  local.set $self.end
+                  br 0
                 end
+              end
+              block
+                block
+                  block
+                    local.get $self.end
+                    br_if 0
+                    br 1
+                    unreachable
+                  end
+    ;; 15 |                 bag.items.push(1)
+                  local.get $bag
+                  i32.const 8
+                  i32.add
+                  local.set $self.inclusive
+                  i32.const 1
+                  local.set $self.end
+                  block
+                    block
+                      local.get $self.inclusive
+                      call $"impl[T] List[T].len[i32]"
+                      local.set $self.start
+                      local.get $self.inclusive
+                      local.set $t1
+                      local.get $t1
+                      call $"impl[T] Buffer[T].capacity[i32]"
+                      local.set $n
+                      i32.const 0
+                      local.set $t1
+                      local.get $n
+                      local.get $self.start
+                      i32.le_u
+                      local.set $t1
+                      local.get $t1
+                      if
+                        local.get $self.start
+                        i32.const 1
+                        call $collection_capacity_sum
+                        local.set $t1
+                        local.get $self.inclusive
+                        local.get $t1
+                        call $"impl[T] List[T].reserve_for[i32]"
+                      end
+                      local.get $self.inclusive
+                      local.set $t1
+                      local.get $t1
+                      local.get $self.start
+                      call $"impl[T] Buffer[T].at[i32]"
+                      local.set $n
+                      i32.const 0
+                      local.set $t1
+                      local.get $n
+                      i32.const 1
+                      i32.store $heap
+                      local.get $self.start
+                      i32.const -2
+                      i32.gt_u
+                      if
+                        call $rt:panic'2
+                        unreachable
+                      end
+                      local.get $self.start
+                      i32.const 1
+                      i32.add
+                      local.set $self.end
+                      local.get $self.inclusive
+                      i32.const 8
+                      i32.add
+                      local.set $self.inclusive
+                      local.get $self.inclusive
+                      i32.load $heap
+                      local.set $self.start
+                      local.get $self.inclusive
+                      local.get $self.end
+                      i32.store $heap
+                      br 0
+                    end
+                  end
     ;; 14 |             for _ in 0..n:
-                i32.const 0
-                local.set $t1
-              else
+                  i32.const 0
+                  local.set $self.inclusive
+                  br 1
+                end
                 br 2
+                br 0
               end
               br 0
             end
           end
     ;; 12 |     match bag.label:
+          i32.const 0
+          local.set $t2
+          i32.const 0
+          local.set $t2
           br 1
         end
         br 0
@@ -283,13 +450,13 @@
       local.get $bag
       i32.const 8
       i32.add
-      local.set $t1
-      local.get $t1
+      local.set $self.inclusive
+      local.get $self.inclusive
       call $"impl[T] List[T].len[i32]"
-      local.set $t2
+      local.set $self.end
     ;; 9 |     match other.label:
       i32.const 0
-      local.set $t1
+      local.set $self.inclusive
       local.get $bag
       if
         local.get $bag
@@ -304,9 +471,9 @@
       local.get $other.items.len
       call $rt:release_spilled
     end
-    local.get $t2
+    local.get $self.end
     local.get $t0
-    i32.const 56
+    i32.const 80
     i32.add
     global.set $stack
   )

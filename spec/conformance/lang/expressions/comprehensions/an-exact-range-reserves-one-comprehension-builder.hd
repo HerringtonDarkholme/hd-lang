@@ -1,0 +1,28 @@
+# test: a u16 range hint gives a custom comprehension builder one capacity
+# Covers expr.comp.capacity.source-hint and expr.comp.capacity.hint-builder.
+use std.iter.FromListLiteral
+use std.testing.assert_equal
+
+let builds: usize = 0
+
+struct Tally:
+    capacity: usize
+    count: usize
+    sum: u32
+
+impl FromListLiteral[u16] for Tally:
+    fn literal_with_capacity(capacity: usize) -> Tally:
+        builds += 1
+        Tally { capacity: capacity, count: 0, sum: 0 }
+    fn literal_push(&mut self, item: u16) -> void:
+        self.count += 1
+        self.sum += u32(item)
+
+pub fn main() -> void:
+    let start: u16 = 0
+    let end: u16 = 3
+    let result: Tally = [for value in start..end => value]
+    assert_equal(builds, 1)
+    assert_equal(result.capacity, 3)
+    assert_equal(result.count, 3)
+    assert_equal(result.sum, 3)

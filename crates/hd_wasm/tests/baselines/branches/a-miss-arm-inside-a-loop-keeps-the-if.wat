@@ -91,7 +91,7 @@
     i32.add
     global.set $stack
   )
-  (func $sum_hits (param $values i32) (param $n i32) (result i32) (local $total i32) (local $t1 i32) (local $t0 i32) (local $t2 i32) (local $value i32) (local $fallback i32)
+  (func $sum_hits (param $values i32) (param $n i32) (result i32) (local $total i32) (local $t1 i32) (local $t0 i32) (local $value i32) (local $t2 i32)
     ;; 11 |     let total = +0
     global.get $stack
     global.get $stack_limit
@@ -108,23 +108,25 @@
     local.tee $t0
     global.set $stack
     ;; 12 |     for i in 0..n:
+    i32.const 0
+    local.set $t1
     block
       loop
-        local.get $t1
-        local.get $n
-        i32.lt_s
-        i32.eqz
-        br_if 1
         local.get $t0
         i64.const 0
         i64.store $heap
-        local.get $t0
         local.get $t1
-        i32.store $heap offset=8
+        local.get $n
+        i32.ge_s
+        br_if 1
         local.get $t1
+        local.tee $value
         i32.const 1
         i32.add
         local.set $t1
+        local.get $t0
+        local.get $value
+        i32.store $heap offset=8
     ;; 13 |         total += values.get(&i).copied().unwrap_or(+0)
         local.get $values
         local.get $t0
@@ -156,7 +158,7 @@
             br_if 0
             br 1
           end
-          local.get $fallback
+          i32.const 0
           local.set $value
         end
         local.get $total

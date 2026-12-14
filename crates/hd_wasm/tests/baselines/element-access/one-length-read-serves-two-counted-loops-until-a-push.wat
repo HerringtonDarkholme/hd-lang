@@ -140,37 +140,34 @@
     global.set $stack
     return_call $"println[i64]"
   )
-  (func $total (param $xs i32) (result i64) (local $n i32) (local $s i64) (local $t4 i32) (local $t0 i32) (local $t1 i32) (local $t2 i32) (local $t3 i32) (local $t5 i32) (local $t6 i32)
+  (func $total (param $xs i32) (result i64) (local $n i32) (local $s i64) (local $t3 i32) (local $t0 i32) (local $t1 i32) (local $t2 i32) (local $value i32)
     ;; 8 |     n := xs.len()
     local.get $xs
     i32.load $heap offset=8
-    local.tee $n
+    local.set $n
     ;; 10 |     for i in 0..n:
-    local.set $t0
     local.get $xs
     i32.load $heap offset=8
-    local.set $t1
+    local.set $t0
     local.get $xs
     i32.load $heap
-    local.tee $t2
-    local.set $t3
+    local.tee $t1
+    local.set $t2
     block
       loop
-        local.get $t4
-        local.get $t0
-        i32.lt_u
-        i32.eqz
-        br_if 1
-    ;; 11 |         s = s + xs[i]
-        local.get $s
         local.get $t3
-    ;; 10 |     for i in 0..n:
-        local.get $t4
-        local.get $t4
+        local.get $n
+        i32.ge_u
+        br_if 1
+        local.get $t3
+        local.tee $value
         i32.const 1
         i32.add
-        local.set $t4
+        local.set $t3
     ;; 11 |         s = s + xs[i]
+        local.get $s
+        local.get $t2
+        local.get $value
         i32.const 8
         i32.mul
         i32.add
@@ -182,23 +179,23 @@
       end
     end
     ;; 12 |     for i in 0..n:
+    i32.const 0
+    local.set $t3
     block
       loop
-        local.get $t5
+        local.get $t3
         local.get $n
-        i32.lt_u
-        i32.eqz
+        i32.ge_u
         br_if 1
-    ;; 13 |         s = s + xs[i]
-        local.get $s
-        local.get $t2
-    ;; 12 |     for i in 0..n:
-        local.get $t5
-        local.get $t5
+        local.get $t3
+        local.tee $t2
         i32.const 1
         i32.add
-        local.set $t5
+        local.set $t3
     ;; 13 |         s = s + xs[i]
+        local.get $s
+        local.get $t1
+        local.get $t2
         i32.const 8
         i32.mul
         i32.add
@@ -212,12 +209,12 @@
     ;; 14 |     xs.push(5)
     local.get $xs
     i32.load $heap offset=4
-    local.get $t1
+    local.get $t0
     i32.le_u
     if
       i32.const 1
       i32.const -1
-      local.get $t1
+      local.get $t0
       i32.sub
       i32.gt_u
       if
@@ -230,52 +227,52 @@
         unreachable
       end
       local.get $xs
-      local.get $t1
+      local.get $t0
       i32.const 1
       i32.add
       call $"impl[T] List[T].reserve_for[i64]"
     end
     local.get $xs
     i32.load $heap
-    local.get $t1
+    local.get $t0
     i32.const 8
     i32.mul
     i32.add
     i64.const 5
     i64.store $heap
     local.get $xs
-    local.get $t1
+    local.get $t0
     i32.const 1
     i32.add
     i32.store $heap offset=8
     ;; 15 |     for i in 0..n:
+    i32.const 0
+    local.set $t3
     local.get $xs
     i32.load $heap offset=8
-    local.set $t4
+    local.set $t0
     local.get $xs
     i32.load $heap
     local.set $xs
     local.get $n
-    local.get $t4
+    local.get $t0
     i32.le_u
     if
       block
         loop
-          local.get $t6
+          local.get $t3
           local.get $n
-          i32.lt_u
-          i32.eqz
+          i32.ge_u
           br_if 1
-          local.get $t6
-          local.get $t6
+          local.get $t3
+          local.tee $t1
           i32.const 1
           i32.add
-          local.set $t6
+          local.set $t3
     ;; 16 |         s = s + xs[i]
-          local.set $t5
           local.get $s
           local.get $xs
-          local.get $t5
+          local.get $t1
           i32.const 8
           i32.mul
           i32.add
@@ -289,19 +286,18 @@
     else
       block
         loop
-          local.get $t6
+          local.get $t3
           local.get $n
-          i32.lt_u
-          i32.eqz
+          i32.ge_u
           br_if 1
-          local.get $t6
-          local.get $t6
+          local.get $t3
+          local.tee $t1
           i32.const 1
           i32.add
-          local.set $t6
+          local.set $t3
     ;; 16 |         s = s + xs[i]
-          local.tee $t5
-          local.get $t4
+          local.get $t1
+          local.get $t0
           i32.ge_u
           if
             i32.const 501 ;; &"index-out-of-bounds"
@@ -314,7 +310,7 @@
           end
           local.get $s
           local.get $xs
-          local.get $t5
+          local.get $t1
           i32.const 8
           i32.mul
           i32.add

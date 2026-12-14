@@ -157,56 +157,60 @@
     ;; 13 |     for _ in 0..3:
     block
       loop
-        local.get $t4
-        i32.const 3
-        i32.lt_u
-        i32.eqz
-        br_if 1
-        local.get $t4
-        i32.const 1
-        i32.add
-        local.set $t4
-    ;; 14 |         each(&xs, fn(x: string) -> void: total += x.len())
-        local.get $t0
-        i32.const 8
-        i32.add
-        i32.const 0
-        local.get $t0
-        i32.load $heap offset=16
-        local.set $t1
-        local.set $t2
-        local.set $t3
         block
-          loop
-            local.get $t2
-            local.tee $at
-            local.get $t1
+          block
+            local.get $t4
+            i32.const 3
             i32.ge_u
-            br_if 1
-            local.get $at
+            br_if 3
+            local.get $t4
             i32.const 1
             i32.add
-            local.set $t2
-            local.get $t3
-            i32.load $heap
-            local.get $at
+            local.set $t4
+    ;; 14 |         each(&xs, fn(x: string) -> void: total += x.len())
+            local.get $t0
             i32.const 8
-            i32.mul
             i32.add
-            local.set $at
-            local.get $at
-            i32.load $heap offset=4
-            local.set $at
+            i32.const 0
             local.get $t0
-            local.get $t0
-            i32.load $heap offset=48
-            local.get $at
-            i32.add
-            i32.store $heap offset=48
-            br 0
+            i32.load $heap offset=16
+            local.set $t1
+            local.set $t2
+            local.set $t3
+            block
+              loop
+                local.get $t2
+                local.tee $at
+                local.get $t1
+                i32.ge_u
+                br_if 1
+                local.get $at
+                i32.const 1
+                i32.add
+                local.set $t2
+                local.get $t3
+                i32.load $heap
+                local.get $at
+                i32.const 8
+                i32.mul
+                i32.add
+                local.set $at
+                local.get $at
+                i32.load $heap offset=4
+                local.set $at
+                local.get $t0
+                local.get $t0
+                i32.load $heap offset=48
+                local.get $at
+                i32.add
+                i32.store $heap offset=48
+                br 0
+              end
+            end
+    ;; 13 |     for _ in 0..3:
+            br 1
           end
         end
-    ;; 13 |     for _ in 0..3:
         br 0
       end
     end

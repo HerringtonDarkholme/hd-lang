@@ -10,7 +10,7 @@
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 2 funcref))
-  (func $sums (param $rows.buffer.ptr i32) (param $rows.buffer.capacity i32) (param $rows.len i32) (result i32 i32 i32) (local $out.buffer.ptr i32) (local $out.buffer.capacity i32) (local $out.len i32) (local $t0 i32) (local $sum i32) (local $t1 i32) (local $key i32)
+  (func $sums (param $rows.buffer.ptr i32) (param $rows.buffer.capacity i32) (param $rows.len i32) (result i32 i32 i32) (local $out.buffer.ptr i32) (local $out.buffer.capacity i32) (local $out.len i32) (local $t0 i32) (local $sum i32) (local $t1 i32) (local $value i32)
     ;; 10 |     total := fn(xs: List[i32]) -> i32:
     global.get $stack
     global.get $stack_limit
@@ -90,18 +90,16 @@
           loop
             local.get $t1
             local.get $rows.buffer.ptr
-            i32.lt_u
-            i32.eqz
+            i32.ge_u
             br_if 1
             local.get $t1
-            local.get $t1
+            local.tee $value
             i32.const 1
             i32.add
             local.set $t1
-            local.set $key
             local.get $sum
             local.get $rows.len
-            local.get $key
+            local.get $value
             i32.const 4
             i32.mul
             i32.add

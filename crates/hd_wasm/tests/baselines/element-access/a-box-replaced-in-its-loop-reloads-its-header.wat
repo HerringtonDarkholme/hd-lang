@@ -5,99 +5,105 @@
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "heap" (memory $heap 1))
   (import "fixture" "table0" (table $table0 3 funcref))
-  (func $replaced (param $h i32) (param $n i32) (result i64) (local $s i64) (local $t0 i32) (local $self i32) (local $key i32)
+  (func $replaced (param $h i32) (param $n i32) (result i64) (local $s i64) (local $t0 i32) (local $value i32) (local $self i32)
     ;; 12 |     for i in 0..n:
+    i32.const 0
+    local.set $t0
     block
       loop
-        local.get $t0
-        local.get $n
-        i32.lt_u
-        i32.eqz
-        br_if 1
-        local.get $t0
-        local.get $t0
-        i32.const 1
-        i32.add
-        local.set $t0
+        block
+          block
+            local.get $t0
+            local.get $n
+            i32.ge_u
+            br_if 3
+            local.get $t0
+            local.tee $value
+            i32.const 1
+            i32.add
+            local.set $t0
     ;; 13 |         s = s + h.store[i]
-        local.get $h
-        i32.load $heap
-        local.set $self
-        local.tee $key
-        local.get $self
-        i32.load $heap offset=8
-        i32.ge_u
-        if
-          i32.const 315 ;; &"index-out-of-bounds"
-          i32.const 19
-          i32.const 334 ;; &"list index out of bounds"
-          i32.const 24
-          i32.const 1
-          call_indirect $table0 (param i32 i32 i32 i32)
-          unreachable
-        end
-        local.get $s
-        local.get $self
-        i32.load $heap
-        local.get $key
-        i32.const 8
-        i32.mul
-        i32.add
-        i64.load $heap
-        i64.add
-        local.set $s
-    ;; 14 |         h.store = box(List::[i64].new())
-        i32.const 0
-        i32.const 8
-        i32.const 8
-        call $room
-        local.set $self
-    ;; 12 |     for i in 0..n:
-        i32.const 32
-        i32.const 1
-        call $rt:new/class-3
-        local.tee $key
-    ;; 14 |         h.store = box(List::[i64].new())
-        local.get $self
-        i32.store $heap
-        local.get $key
-        i32.const 0
-        i32.store $heap offset=4
-        local.get $key
-        i32.const 0
-        i32.store $heap offset=8
-        local.get $key
-        i32.const 1
-        i32.store $heap offset=12
-        local.get $key
-        i32.const 1
-        i32.store $heap offset=16
-        local.get $key
-        i32.const 1
-        i32.store $heap offset=20
-        local.get $key
-        i32.const 1
-        i32.store $heap offset=24
-        local.get $key
-        i32.const 1
-        i32.store $heap offset=28
-        local.get $h
-        i32.load $heap
-        local.get $h
-        local.get $key
-        i32.store $heap
-        local.tee $self
-        if
-          local.get $self
-          i32.const 8
-          i32.sub
-          i32.load $heap
-          if
+            local.get $h
+            i32.load $heap
+            local.set $self
+            local.get $value
             local.get $self
-            call $rt:release_ref
+            i32.load $heap offset=8
+            i32.ge_u
+            if
+              i32.const 315 ;; &"index-out-of-bounds"
+              i32.const 19
+              i32.const 334 ;; &"list index out of bounds"
+              i32.const 24
+              i32.const 1
+              call_indirect $table0 (param i32 i32 i32 i32)
+              unreachable
+            end
+            local.get $s
+            local.get $self
+            i32.load $heap
+            local.get $value
+            i32.const 8
+            i32.mul
+            i32.add
+            i64.load $heap
+            i64.add
+            local.set $s
+    ;; 14 |         h.store = box(List::[i64].new())
+            i32.const 0
+            i32.const 8
+            i32.const 8
+            call $room
+            local.set $value
+    ;; 12 |     for i in 0..n:
+            i32.const 32
+            i32.const 1
+            call $rt:new/class-3
+            local.tee $self
+    ;; 14 |         h.store = box(List::[i64].new())
+            local.get $value
+            i32.store $heap
+            local.get $self
+            i32.const 0
+            i32.store $heap offset=4
+            local.get $self
+            i32.const 0
+            i32.store $heap offset=8
+            local.get $self
+            i32.const 1
+            i32.store $heap offset=12
+            local.get $self
+            i32.const 1
+            i32.store $heap offset=16
+            local.get $self
+            i32.const 1
+            i32.store $heap offset=20
+            local.get $self
+            i32.const 1
+            i32.store $heap offset=24
+            local.get $self
+            i32.const 1
+            i32.store $heap offset=28
+            local.get $h
+            i32.load $heap
+            local.get $h
+            local.get $self
+            i32.store $heap
+            local.tee $value
+            if
+              local.get $value
+              i32.const 8
+              i32.sub
+              i32.load $heap
+              if
+                local.get $value
+                call $rt:release_ref
+              end
+            end
+    ;; 12 |     for i in 0..n:
+            br 1
           end
         end
-    ;; 12 |     for i in 0..n:
         br 0
       end
     end

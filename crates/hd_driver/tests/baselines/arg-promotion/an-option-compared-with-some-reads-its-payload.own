@@ -515,86 +515,132 @@ fn clear_all(xs: &mut List[Maybe[string]]) -> void:
     for i in 0..xs.len():
 > app/main/clear_all
 >   local $0 xs: &mut List[Maybe[string]] [param read]
->   local $1 $cur: usize [assigned]
->   local $2 $end: usize [assigned]
->   local $4 i: usize [read assigned]
->   local $6 at: usize [read]
->   local $7 key: usize [:= read assigned]
->   local $9 index: usize [read]
->   local $11 self: usize [read]
+>   local $1 $ref: RangeIter[usize] [read assigned mutated]
+>   local $3 i: usize [read assigned]
+>   local $5 at: usize [read]
+>   local $6 key: usize [:= read assigned]
+>   local $8 index: usize [read]
+>   local $10 self: usize [read]
+>   local $12 value: usize [:= read assigned]
+>   local $14 self: Range[usize] [read]
 >   %0 = Block - : ()
->   %1 = Block - : ()
->   %2 = Read copy [*$0 .len] : usize
->   %3 = Break L5 %2 : never
->   %4 = Block - : usize
->   %5 = Scope %4 [] : usize
->   %6 = NewStruct [0:usize %5 0:bool] : Range[usize]
->   %7 = Read copy [%6 .start] : usize
->   %8 = Store [$1] %7 : ()
->   %9 = Read copy [%6 .end] : usize
->   %10 = Store [$2] %9 : ()
+>   %1 = Read copy [*$0 .len] : usize
+>   %2 = Break L7 %1 : never
+>   %3 = Block - : usize
+>   %4 = Scope %3 [] : usize
+>   %5 = NewStruct [0:usize %4 0:bool] : Range[usize]
+>   %6 = Store [$14] %5 : ()
+>   %7 = Read copy [$14 .inclusive] : bool
 >   %11 = Block - : ()
->   %12 = Block - : ()
->   %13 = Read copy [$1] : usize
->   %14 = Read copy [$2] : usize
->   %15 = Prim Lt [%13 %14] : bool
->   %16 = Read copy [$1] : usize
->   %17 = Store [$4] %16 : ()
->   %18 = Read copy [$1] : usize
->   %19 = Prim Add [%18 1:usize] : usize
+>   %12 = Coerce %7 [Identity -] : bool
+>   %13 = Read copy [$14 .start] : usize
+>   %14 = Read copy [$14 .end] : usize
+>   %15 = Read copy [$14 .inclusive] : bool
+>   %16 = NewStruct [%13 %14 %15 %12] : RangeIter[usize]
+>   %17 = Break L6 %16 : never
+>   %18 = Block - : RangeIter[usize]
+>   %19 = Scope %18 [] : RangeIter[usize]
 >   %20 = Store [$1] %19 : ()
->   %65 = Block - : ()
->   %66 = Break L0 - : never
->   %67 = Block - : ()
->   %68 = If %15 [%65 %67] : ()
->   %69 = Block - : ()
->   %70 = Loop %69 - : ()
->   %71 = Block - : ()
-        xs[i].update(clear)
 >   %21 = Block - : ()
->   %22 = Read copy [$4] : usize
->   %23 = Store [$6] %22 : ()
->   %24 = Read copy [$6] : usize
->   %25 = Store [$11] %24 : ()
->   %26 = Read copy [$11] : usize
->   %27 = Break L3 %26 : never
->   %28 = Block - : usize
->   %29 = Scope %28 [] : usize
->   %30 = Store [$7] %29 : ()
->   %31 = Read copy [$7] : usize
->   %32 = Block - : ()
->   %33 = Block - : ()
->   %34 = Read copy [*$0 .len] : usize
->   %35 = Break L2 %34 : never
->   %36 = Block - : usize
->   %37 = Scope %36 [] : usize
->   %38 = Prim Ge [%31 %37] : bool
->   %39 = Call std/rt.bytes/panic_with[] ("index-out-of-bounds", "list index out of bounds") : never
->   %40 = Block - : never
->   %41 = If %38 [%40 -] : ()
+>   %22 = Block - : ()
+>   %23 = Read copy [$1 .at] : usize
+>   %24 = Read copy [$1 .end] : usize
+>   %25 = Prim Ge [%23 %24] : bool
+>   %26 = Break L9 - : never
+>   %27 = Block - : never
+>   %28 = If %25 [%27 -] : ()
+>   %29 = Read copy [$1 .at] : usize
+>   %30 = Store [$12] %29 : ()
+>   %31 = Read copy [$12] : usize
+>   %32 = Coerce 1:usize [Identity -] : usize
+>   %33 = Prim Add [%31 %32] : usize
+>   %34 = Store [$1 .at] %33 : ()
+>   %35 = Read copy [$12] : usize
+>   %36 = Store [$3] %35 : ()
+>   %37 = Break L8 - : never
+>   %38 = Block - : never
+>   %39 = Scope %38 [] : never
+>   %40 = Block - : ()
 >   %42 = Block - : ()
->   %43 = Read copy [$7] : usize
->   %44 = Store [$9] %43 : ()
->   %45 = Read copy [*$0 .buffer .ptr] : Ptr[Maybe[string]]
->   %46 = Read copy [$9] : usize
->   %47 = Call std/rt.memory/impl[T] Ptr[T].offset[Maybe[string]] (%45, %46) : Ptr[Maybe[string]]
->   %48 = Break L1 %47 : never
->   %49 = Block - : Ptr[Maybe[string]]
->   %50 = Scope %49 [] : Ptr[Maybe[string]]
->   %51 = Call std/rt.memory/impl[T] Ptr[T].as_mut[Maybe[string]] (%50) : &mut Maybe[string]
->   %52 = Break L4 %51 : never
->   %53 = Block - : &mut Maybe[string]
->   %54 = Scope %53 [] : &mut Maybe[string]
->   %55 = Ref mut local [*%54] : &mut Maybe[string]
->   %56 = LoanBegin %55 #0 : ()
->   %57 = ItemRef app/main/clear [] : fn(&mut string) -> ()
->   %58 = LoanBegin %55 #2 : ()
->   %59 = Call app/main/impl[T] Maybe[T].update[string] (%55, %57) : ()
->   %60 = Retain %59 Operation operand 1 #0 : ()
->   %61 = LoanClose %56 : ()
->   %62 = Drop [%57] : ()
->   %63 = Drop [%55] : ()
->   %64 = LoanEnd [%54] : ()
+>   %43 = Block - : ()
+>   %44 = Block - : ()
+>   %45 = Block - : ()
+>   %46 = Block - : ()
+>   %47 = Block - : ()
+>   %48 = Block - : ()
+>   %49 = Block - : ()
+>   %50 = Block - : ()
+>   %51 = Block - : ()
+>   %53 = Block - : ()
+>   %55 = Block - : ()
+>   %56 = Block - : ()
+>   %57 = Block - : ()
+>   %58 = Block - : ()
+>   %59 = Block - : ()
+>   %60 = Block - : ()
+>   %61 = Block - : ()
+>   %62 = Block - : never
+>   %63 = Scope %62 [] : never
+>   %64 = Block - : ()
+>   %65 = Scope %64 [] : ()
+>   %110 = Block - : ()
+>   %111 = Scope %110 [] : ()
+>   %112 = Break L10 - : never
+>   %113 = Block - : ()
+>   %114 = Scope %113 [] : ()
+>   %115 = Break L0 - : never
+>   %116 = Block - : ()
+>   %117 = Scope %116 [] : ()
+>   %118 = Block - : ()
+>   %119 = Scope %118 [] : ()
+>   %120 = Block - : ()
+>   %121 = Loop %120 - : ()
+>   %122 = Block - : ()
+        xs[i].update(clear)
+>   %66 = Block - : ()
+>   %67 = Read copy [$3] : usize
+>   %68 = Store [$5] %67 : ()
+>   %69 = Read copy [$5] : usize
+>   %70 = Store [$10] %69 : ()
+>   %71 = Read copy [$10] : usize
+>   %72 = Break L3 %71 : never
+>   %73 = Block - : usize
+>   %74 = Scope %73 [] : usize
+>   %75 = Store [$6] %74 : ()
+>   %76 = Read copy [$6] : usize
+>   %77 = Block - : ()
+>   %78 = Block - : ()
+>   %79 = Read copy [*$0 .len] : usize
+>   %80 = Break L2 %79 : never
+>   %81 = Block - : usize
+>   %82 = Scope %81 [] : usize
+>   %83 = Prim Ge [%76 %82] : bool
+>   %84 = Call std/rt.bytes/panic_with[] ("index-out-of-bounds", "list index out of bounds") : never
+>   %85 = Block - : never
+>   %86 = If %83 [%85 -] : ()
+>   %87 = Block - : ()
+>   %88 = Read copy [$6] : usize
+>   %89 = Store [$8] %88 : ()
+>   %90 = Read copy [*$0 .buffer .ptr] : Ptr[Maybe[string]]
+>   %91 = Read copy [$8] : usize
+>   %92 = Call std/rt.memory/impl[T] Ptr[T].offset[Maybe[string]] (%90, %91) : Ptr[Maybe[string]]
+>   %93 = Break L1 %92 : never
+>   %94 = Block - : Ptr[Maybe[string]]
+>   %95 = Scope %94 [] : Ptr[Maybe[string]]
+>   %96 = Call std/rt.memory/impl[T] Ptr[T].as_mut[Maybe[string]] (%95) : &mut Maybe[string]
+>   %97 = Break L4 %96 : never
+>   %98 = Block - : &mut Maybe[string]
+>   %99 = Scope %98 [] : &mut Maybe[string]
+>   %100 = Ref mut local [*%99] : &mut Maybe[string]
+>   %101 = LoanBegin %100 #0 : ()
+>   %102 = ItemRef app/main/clear [] : fn(&mut string) -> ()
+>   %103 = LoanBegin %100 #2 : ()
+>   %104 = Call app/main/impl[T] Maybe[T].update[string] (%100, %102) : ()
+>   %105 = Retain %104 Operation operand 1 #0 : ()
+>   %106 = LoanClose %101 : ()
+>   %107 = Drop [%102] : ()
+>   %108 = Drop [%100] : ()
+>   %109 = LoanEnd [%99] : ()
 >   summary kept [] writes
 
 @inline(.Never)

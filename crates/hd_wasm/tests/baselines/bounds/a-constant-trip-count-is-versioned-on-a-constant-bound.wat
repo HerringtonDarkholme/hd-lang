@@ -2,7 +2,7 @@
 (module
   (import "fixture" "heap" (memory $heap 1))
   (import "fixture" "table0" (table $table0 2 funcref))
-  (func $row (param $xs i32) (result i64) (local $s i64) (local $t1 i32) (local $t0 i32) (local $c i32)
+  (func $row (param $xs i32) (result i64) (local $s i64) (local $t1 i32) (local $t0 i32) (local $value i32)
     ;; 8 |     for c in 0..4:
     local.get $xs
     i32.load $heap offset=8
@@ -18,25 +18,23 @@
         loop
           local.get $t1
           i32.const 4
-          i32.lt_u
-          i32.eqz
+          i32.ge_u
           br_if 1
           local.get $t1
-          local.set $c
-          local.get $t1
+          local.tee $value
           i32.const 1
           i32.add
           local.set $t1
     ;; 9 |         s += xs[2 * c + 1]
           i32.const 2
-          local.get $c
+          local.get $value
           i32.mul
           i32.const 1
           i32.add
-          local.set $c
+          local.set $value
           local.get $s
           local.get $xs
-          local.get $c
+          local.get $value
           i32.const 8
           i32.mul
           i32.add
@@ -52,22 +50,20 @@
         loop
           local.get $t1
           i32.const 4
-          i32.lt_u
-          i32.eqz
+          i32.ge_u
           br_if 1
           local.get $t1
-          local.set $c
-          local.get $t1
+          local.tee $value
           i32.const 1
           i32.add
           local.set $t1
     ;; 9 |         s += xs[2 * c + 1]
           i32.const 2
-          local.get $c
+          local.get $value
           i32.mul
           i32.const 1
           i32.add
-          local.tee $c
+          local.tee $value
           local.get $t0
           i32.ge_u
           if
@@ -81,7 +77,7 @@
           end
           local.get $s
           local.get $xs
-          local.get $c
+          local.get $value
           i32.const 8
           i32.mul
           i32.add

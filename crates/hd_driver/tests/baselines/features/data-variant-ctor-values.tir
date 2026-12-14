@@ -20,30 +20,34 @@ fn wrap_all(errors: List[FsError]) -> List[SyncError]:
 >   local $2 $ref: ListIntoIter[FsError] [read assigned captured captured-assigned]
 >   local $3 $iter: &mut ListIntoIter[FsError] [assigned]
 >   local $4 e: FsError [read assigned]
->   %0 = Call std/iter/FromListLiteral.literal_with_capacity for List[SyncError] [SyncError] via Impl (0:usize) : List[SyncError]
->   %1 = Store [$1] %0 : ()
->   %2 = Read move [$0] : List[FsError]
->   %3 = Call std/iter/Iterable.into_iter for List[FsError] [FsError] via Impl (%2) : ListIntoIter[FsError]
->   %4 = Store [$2] %3 : ()
->   %5 = Ref mut local [$2] : &mut ListIntoIter[FsError]
->   %6 = Store [$3] %5 : ()
->   %7 = Read borrow [$3] : &mut ListIntoIter[FsError]
->   %8 = Call std/iter/Iterator.next for ListIntoIter[FsError] [FsError] via Impl (%7) : FsError?
->   %9 = Read copy [$4] : FsError
->   %10 = NewVariant #0 [%9] : SyncError
->   %11 = Ref mut local [$1] : &mut List[SyncError]
->   %12 = Call std/iter/FromListLiteral.literal_push for List[SyncError] [SyncError] via Impl (%11, %10) : ()
->   %13 = Block - : ()
->   %14 = Break L0 - : never
->   %15 = Block - : ()
->   %16 = Read copy [%8 as #1 .0] : FsError
->   %17 = Store [$4] %16 : ()
->   %23 = Block - : never
->   %24 = Match %8 [%23 %13 %15] : ()
->   %25 = Block - : ()
->   %26 = Loop %25 - : ()
->   %27 = Read move [$1] : List[SyncError]
->   %28 = Block %27 : List[SyncError]
+>   %0 = Read move [$0] : List[FsError]
+>   %1 = Call std/iter/Iterable.into_iter for List[FsError] [FsError] via Impl (%0) : ListIntoIter[FsError]
+>   %2 = Store [$2] %1 : ()
+>   %3 = Ref mut local [$2] : &mut ListIntoIter[FsError]
+>   %4 = Store [$3] %3 : ()
+>   %5 = Read borrow [$3] : &mut ListIntoIter[FsError]
+>   %6 = Coerce %5 [Weaken -] : &ListIntoIter[FsError]
+>   %7 = Call std/iter/Iterator.size_hint for ListIntoIter[FsError] [FsError] via Impl (%6) : (usize, usize?)
+>   %8 = Read copy [%7 .0] : usize
+>   %9 = Call std/iter/FromListLiteral.literal_with_capacity for List[SyncError] [SyncError] via Impl (%8) : List[SyncError]
+>   %10 = Store [$1] %9 : ()
+>   %11 = Read borrow [$3] : &mut ListIntoIter[FsError]
+>   %12 = Call std/iter/Iterator.next for ListIntoIter[FsError] [FsError] via Impl (%11) : FsError?
+>   %13 = Read copy [$4] : FsError
+>   %14 = NewVariant #0 [%13] : SyncError
+>   %15 = Ref mut local [$1] : &mut List[SyncError]
+>   %16 = Call std/iter/FromListLiteral.literal_push for List[SyncError] [SyncError] via Impl (%15, %14) : ()
+>   %17 = Block - : ()
+>   %18 = Break L0 - : never
+>   %19 = Block - : ()
+>   %20 = Read copy [%12 as #1 .0] : FsError
+>   %21 = Store [$4] %20 : ()
+>   %27 = Block - : never
+>   %28 = Match %12 [%27 %17 %19] : ()
+>   %29 = Block - : ()
+>   %30 = Loop %29 - : ()
+>   %31 = Read move [$1] : List[SyncError]
+>   %32 = Block %31 : List[SyncError]
 
 fn wrap_with(errors: List[FsError], wrap: fn(FsError) -> SyncError) -> List[SyncError]:
     [for e in errors => wrap(e)]
@@ -54,31 +58,35 @@ fn wrap_with(errors: List[FsError], wrap: fn(FsError) -> SyncError) -> List[Sync
 >   local $3 $ref: ListIntoIter[FsError] [read assigned captured captured-assigned]
 >   local $4 $iter: &mut ListIntoIter[FsError] [assigned]
 >   local $5 e: FsError [read assigned]
->   %0 = Call std/iter/FromListLiteral.literal_with_capacity for List[SyncError] [SyncError] via Impl (0:usize) : List[SyncError]
->   %1 = Store [$2] %0 : ()
->   %2 = Read move [$0] : List[FsError]
->   %3 = Call std/iter/Iterable.into_iter for List[FsError] [FsError] via Impl (%2) : ListIntoIter[FsError]
->   %4 = Store [$3] %3 : ()
->   %5 = Ref mut local [$3] : &mut ListIntoIter[FsError]
->   %6 = Store [$4] %5 : ()
->   %7 = Read borrow [$4] : &mut ListIntoIter[FsError]
->   %8 = Call std/iter/Iterator.next for ListIntoIter[FsError] [FsError] via Impl (%7) : FsError?
->   %9 = Read copy [$1] : fn(FsError) -> SyncError
->   %10 = Read copy [$5] : FsError
->   %11 = CallValue %9 [%10] : SyncError
->   %12 = Ref mut local [$2] : &mut List[SyncError]
->   %13 = Call std/iter/FromListLiteral.literal_push for List[SyncError] [SyncError] via Impl (%12, %11) : ()
->   %14 = Block - : ()
->   %15 = Break L0 - : never
->   %16 = Block - : ()
->   %17 = Read copy [%8 as #1 .0] : FsError
->   %18 = Store [$5] %17 : ()
->   %24 = Block - : never
->   %25 = Match %8 [%24 %14 %16] : ()
->   %26 = Block - : ()
->   %27 = Loop %26 - : ()
->   %28 = Read move [$2] : List[SyncError]
->   %29 = Block %28 : List[SyncError]
+>   %0 = Read move [$0] : List[FsError]
+>   %1 = Call std/iter/Iterable.into_iter for List[FsError] [FsError] via Impl (%0) : ListIntoIter[FsError]
+>   %2 = Store [$3] %1 : ()
+>   %3 = Ref mut local [$3] : &mut ListIntoIter[FsError]
+>   %4 = Store [$4] %3 : ()
+>   %5 = Read borrow [$4] : &mut ListIntoIter[FsError]
+>   %6 = Coerce %5 [Weaken -] : &ListIntoIter[FsError]
+>   %7 = Call std/iter/Iterator.size_hint for ListIntoIter[FsError] [FsError] via Impl (%6) : (usize, usize?)
+>   %8 = Read copy [%7 .0] : usize
+>   %9 = Call std/iter/FromListLiteral.literal_with_capacity for List[SyncError] [SyncError] via Impl (%8) : List[SyncError]
+>   %10 = Store [$2] %9 : ()
+>   %11 = Read borrow [$4] : &mut ListIntoIter[FsError]
+>   %12 = Call std/iter/Iterator.next for ListIntoIter[FsError] [FsError] via Impl (%11) : FsError?
+>   %13 = Read copy [$1] : fn(FsError) -> SyncError
+>   %14 = Read copy [$5] : FsError
+>   %15 = CallValue %13 [%14] : SyncError
+>   %16 = Ref mut local [$2] : &mut List[SyncError]
+>   %17 = Call std/iter/FromListLiteral.literal_push for List[SyncError] [SyncError] via Impl (%16, %15) : ()
+>   %18 = Block - : ()
+>   %19 = Break L0 - : never
+>   %20 = Block - : ()
+>   %21 = Read copy [%12 as #1 .0] : FsError
+>   %22 = Store [$5] %21 : ()
+>   %28 = Block - : never
+>   %29 = Match %12 [%28 %18 %20] : ()
+>   %30 = Block - : ()
+>   %31 = Loop %30 - : ()
+>   %32 = Read move [$2] : List[SyncError]
+>   %33 = Block %32 : List[SyncError]
 
 fn as_value(errors: List[FsError]) -> List[SyncError]:
     wrap_with(errors, SyncError.Fs)

@@ -2377,6 +2377,15 @@ pairs := [for x in xs for y in ys if x.id == y.owner_id => (x, y)]
 1. r[expr.comp.list] A list comprehension evaluates clauses from left to right and appends one result for every path that reaches `=>`.
 2. r[expr.comp.shape] A comprehension is equivalent in iteration shape to nested loops, with an `if` clause filtering at the exact point where it appears.
 3. r[expr.comp.visibility] Names introduced by earlier clauses are visible to later clauses and the result.
+4. r[expr.comp.capacity.source-hint] A list comprehension with exactly one `for` clause and no `if` clause obtains its initial capacity from the lower bound returned by the source cursor's `Iterator.size_hint(&cursor)`.
+5. r[expr.comp.capacity.hint-order] For that comprehension, the source is evaluated once, `into_iter` is called once when the source is iterable, and `size_hint` is called once on the resulting cursor before its first `next` call.
+6. r[expr.comp.capacity.hint-builder] The comprehension constructs its result once with `literal_with_capacity` of that lower bound, after the `size_hint` call and before the first `next` call, including when a custom expected result type implements `FromListLiteral[T]`.
+7. r[expr.comp.capacity.filtered-zero] A list comprehension with an `if` clause or more than one `for` clause constructs its result with initial capacity zero.
+
+> **Why.** A size hint guides allocation. Each yielded item still goes through the builder.
+> The same rule applies to user cursors and standard cursors, including
+> cursors whose remaining count cannot fit in `usize`. A filter or
+> another `for` clause may reduce the number of results to zero.
 
 ### Map Comprehensions
 

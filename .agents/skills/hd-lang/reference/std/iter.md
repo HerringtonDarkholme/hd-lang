@@ -44,6 +44,7 @@ Iterators: `Iterator`, user-defined cursors, and lazy, named adapters.
 ```hd
 pub trait Iterator[T]:
     fn next(&mut self) -> T?
+    fn size_hint(&self) -> (usize, usize?)
     fn sum[S < Sum[T]](self) -> S
     fn product[P < Product[T]](self) -> P
     fn by_ref(*mut self) -> ByRef[Self]
@@ -103,6 +104,17 @@ pub trait Iterator[T]:
 ```
 
 A cursor that yields its next item, or None when exhausted.
+
+<a id="Iterator.size_hint"></a>
+### `Iterator.size_hint`
+
+```hd
+fn size_hint(&self) -> (usize, usize?)
+```
+
+Bounds on the remaining item count if nothing else advances the source.
+The upper bound is absent when unknown. Aliases and callbacks can invalidate
+either bound. Only use hints to reserve capacity.
 
 <a id="Iterator.peekable"></a>
 ### `Iterator.peekable`

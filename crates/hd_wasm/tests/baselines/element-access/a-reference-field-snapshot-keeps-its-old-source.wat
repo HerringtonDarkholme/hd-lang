@@ -2,7 +2,7 @@
 (module
   (import "fixture" "heap" (memory $heap 1))
   (import "fixture" "table0" (table $table0 2 funcref))
-  (func $replaced (param $header i32) (param $next i32) (param $n i32) (result i32) (local $old i32) (local $total i32) (local $t0 i32)
+  (func $replaced (param $header i32) (param $next i32) (param $n i32) (result i32) (local $old i32) (local $total i32)
     ;; 8 |     old := header.items
     local.get $header
     i32.load $heap
@@ -12,6 +12,8 @@
     local.get $next
     i32.store $heap
     ;; 11 |     for i in 0..n:
+    i32.const 0
+    local.set $header
     block
       local.get $old
       i32.const 16
@@ -28,22 +30,20 @@
         if
           block
             loop
-              local.get $t0
+              local.get $header
               local.get $n
-              i32.lt_u
-              i32.eqz
+              i32.ge_u
               br_if 1
-              local.get $t0
-              local.get $t0
+              local.get $header
+              local.tee $next
               i32.const 1
               i32.add
-              local.set $t0
-    ;; 12 |         total += old[i]
               local.set $header
+    ;; 12 |         total += old[i]
               local.get $total
               local.get $old
               i32.load $heap
-              local.get $header
+              local.get $next
               i32.const 4
               i32.mul
               i32.add
@@ -59,18 +59,17 @@
       end
       block
         loop
-          local.get $t0
+          local.get $header
           local.get $n
-          i32.lt_u
-          i32.eqz
+          i32.ge_u
           br_if 1
-          local.get $t0
-          local.get $t0
+          local.get $header
+          local.tee $next
           i32.const 1
           i32.add
-          local.set $t0
+          local.set $header
     ;; 12 |         total += old[i]
-          local.tee $header
+          local.get $next
           local.get $old
           i32.load $heap offset=8
           i32.ge_u
@@ -86,7 +85,7 @@
           local.get $total
           local.get $old
           i32.load $heap
-          local.get $header
+          local.get $next
           i32.const 4
           i32.mul
           i32.add

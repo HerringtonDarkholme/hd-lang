@@ -12,7 +12,7 @@
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 3 funcref))
-  (func $wrap_all (param $errors.buffer.ptr i32) (param $errors.buffer.capacity i32) (param $errors.len i32) (result i32 i32 i32) (local $size i32) (local $t0 i32) (local $t1 i32)
+  (func $wrap_all (param $errors.buffer.ptr i32) (param $errors.buffer.capacity i32) (param $errors.len i32) (result i32 i32 i32) (local $t0 i32) (local $size i32) (local $t1 i32)
     ;; 15 |     [for e in errors => SyncError.Fs(e)]
     global.get $stack
     global.get $stack_limit
@@ -28,38 +28,6 @@
     i32.sub
     local.tee $t0
     global.set $stack
-    i32.const 0
-    i32.const 12
-    i32.const 4
-    call $room
-    local.set $size
-    local.get $t0
-    i64.const 0
-    i64.store $heap
-    local.get $t0
-    local.get $size
-    i32.store $heap offset=8
-    local.get $t0
-    i32.const 0
-    i32.store $heap offset=12
-    local.get $t0
-    i32.const 0
-    i32.store $heap offset=16
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=20
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=24
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=28
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=32
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=36
     local.get $t0
     i64.const 0
     i64.store $heap offset=40
@@ -93,6 +61,43 @@
     local.get $t0
     i32.const 1
     i32.store $heap offset=84
+    local.get $t0
+    i32.load $heap offset=60
+    local.get $t0
+    i32.load $heap offset=56
+    i32.sub
+    local.tee $errors.buffer.ptr
+    i32.const 12
+    i32.const 4
+    call $room
+    local.set $errors.buffer.capacity
+    local.get $t0
+    i64.const 0
+    i64.store $heap
+    local.get $t0
+    local.get $errors.buffer.capacity
+    i32.store $heap offset=8
+    local.get $t0
+    local.get $errors.buffer.ptr
+    i32.store $heap offset=12
+    local.get $t0
+    i32.const 0
+    i32.store $heap offset=16
+    local.get $t0
+    i32.const 1
+    i32.store $heap offset=20
+    local.get $t0
+    i32.const 1
+    i32.store $heap offset=24
+    local.get $t0
+    i32.const 1
+    i32.store $heap offset=28
+    local.get $t0
+    i32.const 1
+    i32.store $heap offset=32
+    local.get $t0
+    i32.const 1
+    i32.store $heap offset=36
     block
       loop
         local.get $t0
@@ -194,7 +199,7 @@
     i32.add
     global.set $stack
   )
-  (func $wrap_with (param $errors.buffer.ptr i32) (param $errors.buffer.capacity i32) (param $errors.len i32) (param $wrap i32) (result i32 i32 i32) (local $item.0 i32) (local $t0 i32) (local $size i32) (local $t1 i32)
+  (func $wrap_with (param $errors.buffer.ptr i32) (param $errors.buffer.capacity i32) (param $errors.len i32) (param $wrap i32) (result i32 i32 i32) (local $t0 i32) (local $item.0 i32) (local $size i32) (local $t1 i32)
     ;; 18 |     [for e in errors => wrap(e)]
     global.get $stack
     global.get $stack_limit
@@ -210,38 +215,6 @@
     i32.sub
     local.tee $t0
     global.set $stack
-    i32.const 0
-    i32.const 12
-    i32.const 4
-    call $room
-    local.set $item.0
-    local.get $t0
-    i64.const 0
-    i64.store $heap
-    local.get $t0
-    local.get $item.0
-    i32.store $heap offset=8
-    local.get $t0
-    i32.const 0
-    i32.store $heap offset=12
-    local.get $t0
-    i32.const 0
-    i32.store $heap offset=16
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=20
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=24
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=28
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=32
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=36
     local.get $t0
     i64.const 0
     i64.store $heap offset=40
@@ -275,6 +248,43 @@
     local.get $t0
     i32.const 1
     i32.store $heap offset=84
+    local.get $t0
+    i32.load $heap offset=60
+    local.get $t0
+    i32.load $heap offset=56
+    i32.sub
+    local.tee $errors.buffer.ptr
+    i32.const 12
+    i32.const 4
+    call $room
+    local.set $errors.buffer.capacity
+    local.get $t0
+    i64.const 0
+    i64.store $heap
+    local.get $t0
+    local.get $errors.buffer.capacity
+    i32.store $heap offset=8
+    local.get $t0
+    local.get $errors.buffer.ptr
+    i32.store $heap offset=12
+    local.get $t0
+    i32.const 0
+    i32.store $heap offset=16
+    local.get $t0
+    i32.const 1
+    i32.store $heap offset=20
+    local.get $t0
+    i32.const 1
+    i32.store $heap offset=24
+    local.get $t0
+    i32.const 1
+    i32.store $heap offset=28
+    local.get $t0
+    i32.const 1
+    i32.store $heap offset=32
+    local.get $t0
+    i32.const 1
+    i32.store $heap offset=36
     block
       loop
         local.get $t0

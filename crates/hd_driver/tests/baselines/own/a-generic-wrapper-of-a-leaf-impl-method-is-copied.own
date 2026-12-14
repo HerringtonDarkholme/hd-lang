@@ -3,51 +3,94 @@ app/main/drive
   local $0 n: i32 [param read]
   local $1 double: Double [:= read assigned]
   local $2 x: i32 [read assigned mutated]
-  local $3 $cur: i32 [assigned]
-  local $4 $end: i32 [assigned]
-  local $6 s: Double [read]
-  local $7 x: i32 [read]
-  local $8 self: Double [read]
-  local $9 x: i32 [read]
+  local $3 $ref: RangeIter[i32] [read assigned mutated]
+  local $5 s: Double [read]
+  local $6 x: i32 [read]
+  local $7 self: Double [read]
+  local $8 x: i32 [read]
+  local $12 self: Range[i32] [read]
   %3 = Read copy [$0] : i32
   %4 = NewStruct [0:i32 %3 0:bool] : Range[i32]
-  %5 = Read copy [%4 .start] : i32
-  %6 = Store [$3] %5 : ()
-  %7 = Read copy [%4 .end] : i32
-  %8 = Store [$4] %7 : ()
-  %9 = Block - : ()
+  %5 = Store [$12] %4 : ()
+  %6 = Read copy [$12 .inclusive] : bool
   %10 = Block - : ()
-  %11 = Read copy [$3] : i32
-  %12 = Read copy [$4] : i32
-  %13 = Prim Lt [%11 %12] : bool
-  %14 = Block - : ()
-  %15 = Read copy [$3] : i32
-  %16 = Prim Add [%15 1:i32] : i32
-  %17 = Store [$3] %16 : ()
-  %18 = Read copy [$1] : Double
-  %19 = Read copy [$2] : i32
-  %20 = Store [$6] %18 : ()
-  %21 = Store [$7] %19 : ()
-  %22 = Read copy [$6] : Double
-  %23 = Read copy [$7] : i32
-  %24 = Store [$8] %22 : ()
-  %25 = Store [$9] %23 : ()
-  %26 = Read copy [$9] : i32
-  %27 = Prim Mul [%26 2:i32] : i32
-  %28 = Read copy [$8 .k] : i32
-  %29 = Prim Add [%27 %28] : i32
-  %30 = Break L1 %29 : never
-  %31 = Block - : i32
-  %32 = Scope %31 [] : i32
-  %33 = Break L2 %32 : never
-  %34 = Block - : i32
-  %35 = Scope %34 [] : i32
-  %36 = Prim Rem [%35 1000003:i32] : i32
-  %37 = Store [$2] %36 : ()
+  %11 = Coerce %6 [Identity -] : bool
+  %12 = Read copy [$12 .start] : i32
+  %13 = Read copy [$12 .end] : i32
+  %14 = Read copy [$12 .inclusive] : bool
+  %15 = NewStruct [%12 %13 %14 %11] : RangeIter[i32]
+  %16 = Break L4 %15 : never
+  %17 = Block - : RangeIter[i32]
+  %18 = Scope %17 [] : RangeIter[i32]
+  %19 = Store [$3] %18 : ()
+  %20 = Block - : ()
+  %21 = Block - : ()
+  %22 = Read copy [$3 .at] : i32
+  %23 = Read copy [$3 .end] : i32
+  %24 = Prim Ge [%22 %23] : bool
+  %25 = Break L6 - : never
+  %26 = Block - : never
+  %27 = If %24 [%26 -] : ()
+  %28 = Read copy [$3 .at] : i32
+  %29 = Coerce 1:i32 [Identity -] : i32
+  %30 = Prim Add [%28 %29] : i32
+  %31 = Store [$3 .at] %30 : ()
+  %32 = Block - : ()
+  %33 = Break L5 - : never
+  %34 = Block - : never
+  %35 = Scope %34 [] : never
+  %36 = Block - : ()
   %38 = Block - : ()
-  %39 = Break L0 - : never
+  %39 = Block - : ()
   %40 = Block - : ()
-  %41 = If %13 [%38 %40] : ()
+  %41 = Block - : ()
   %42 = Block - : ()
-  %43 = Loop %42 - : ()
+  %43 = Block - : ()
+  %44 = Block - : ()
+  %45 = Block - : ()
+  %46 = Block - : ()
+  %47 = Block - : ()
+  %49 = Block - : ()
+  %51 = Block - : ()
+  %52 = Block - : ()
+  %53 = Block - : ()
+  %54 = Block - : ()
+  %55 = Block - : ()
+  %56 = Block - : ()
+  %57 = Block - : never
+  %58 = Scope %57 [] : never
+  %59 = Block - : ()
+  %60 = Scope %59 [] : ()
+  %61 = Read copy [$1] : Double
+  %62 = Read copy [$2] : i32
+  %63 = Store [$5] %61 : ()
+  %64 = Store [$6] %62 : ()
+  %65 = Read copy [$5] : Double
+  %66 = Read copy [$6] : i32
+  %67 = Store [$7] %65 : ()
+  %68 = Store [$8] %66 : ()
+  %69 = Read copy [$8] : i32
+  %70 = Prim Mul [%69 2:i32] : i32
+  %71 = Read copy [$7 .k] : i32
+  %72 = Prim Add [%70 %71] : i32
+  %73 = Break L1 %72 : never
+  %74 = Block - : i32
+  %75 = Scope %74 [] : i32
+  %76 = Break L2 %75 : never
+  %77 = Block - : i32
+  %78 = Scope %77 [] : i32
+  %79 = Prim Rem [%78 1000003:i32] : i32
+  %80 = Store [$2] %79 : ()
+  %81 = Block - : ()
+  %82 = Scope %81 [] : ()
+  %83 = Break L7 - : never
+  %84 = Block - : ()
+  %85 = Scope %84 [] : ()
+  %86 = Break L0 - : never
+  %87 = Block - : ()
+  %88 = Scope %87 [] : ()
+  %89 = Block - : ()
+  %90 = Scope %89 [] : ()
+  %91 = Block - : ()
+  %92 = Loop %91 - : ()
   summary kept []

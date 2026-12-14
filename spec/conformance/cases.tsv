@@ -7572,6 +7572,10 @@ lang/references/dependent-results/implicit-local-cold-payload-cannot-escape-owne
 lang/references/dependent-results/writes-while-borrowed/implicit-lend-closure-write.hd	type	reject:conflicting-access	lang/13-values-and-references.md#r-ref.excl.place
 lang/references/dependent-results/writes-while-borrowed/implicit-lend-cancellation-actors.hd	type	reject:conflicting-access	lang/13-values-and-references.md#r-ref.excl.place
 lang/expressions/comprehensions/constant-tee-comprehension.hd	runtime	accept	lang/05-expressions.md#comprehensions
+lang/expressions/comprehensions/an-exact-range-reserves-one-comprehension-builder.hd	runtime	accept	lang/05-expressions.md#r-expr.comp.capacity.source-hint
+lang/expressions/comprehensions/a-user-cursor-reports-a-hint-once-before-building-and-advancing.hd	runtime	accept	lang/05-expressions.md#r-expr.comp.capacity.hint-order
+lang/expressions/comprehensions/a-filtered-exact-cursor-does-not-reserve.hd	runtime	accept	lang/05-expressions.md#r-expr.comp.capacity.filtered-zero
+lang/expressions/comprehensions/a-cursor-using-the-default-hint-requests-zero-capacity.hd	runtime	accept	lang/05-expressions.md#r-expr.comp.capacity.source-hint
 std/num/wrapping-arithmetic/inlined-constant-arithmetic.hd	runtime	accept	std/num.md#r-std-num.wrapping.result
 lang/references/dependent-results/writes-while-borrowed/readonly-optional-tag-lends-parameter.hd	runtime	accept	lang/13-values-and-references.md#r-ref.excl.place
 lang/references/dependent-results/writes-while-borrowed/a-shared-receivers-mut-result-keeps-the-receiver-shared.hd	type	accept	lang/13-values-and-references.md#r-ref.excl.call
@@ -8477,6 +8481,9 @@ lang/references/moves/a-mutable-reference-holder-moves-into-a-list-literal.hd	ty
 lang/references/moves/a-noncopy-newtype-moves-into-a-list-literal.hd	type	reject:use-of-moved-value	lang/04-type-system.md#r-types.newtype.holds
 lang/references/element-references/an-inner-index-call-cannot-read-an-already-exposed-mutable-ancestor.hd	type	reject:conflicting-access	lang/13-values-and-references.md#r-ref.elem.index
 std/iter/iterator-adapters/borrowed-items-copied-and-cloned.hd	runtime	accept	std/iter.md#r-std-iter.copied.value
+std/iter/size-hints/wide-ranges-report-saturated-remaining-bounds.hd	runtime	accept	std/iter.md#r-std-iter.size-hint.range
+std/iter/size-hints/adapters-preserve-conservative-state-aware-hints.hd	runtime	accept	std/iter.md#r-std-iter.size-hint.adapters
+std/iter/size-hints/shared-cursors-yield-only-actual-items-despite-excess-capacity.hd	runtime	accept	std/iter.md#r-std-iter.size-hint.shared
 lang/references/opaque-pointer-arguments/ordinary-counted-pointer-arguments-remain-value-reads.hd	runtime	accept	lang/13-values-and-references.md#r-ref.excl.args.pointer
 lang/references/opaque-pointer-arguments/a-pointer-passed-to-its-pointees-mutating-method-conflicts.hd	type	reject:conflicting-access	lang/13-values-and-references.md#r-ref.excl.args.pointer
 lang/references/opaque-pointer-arguments/an-opaque-pointer-argument-does-not-access-its-receiver-pointee.hd	runtime	accept	lang/13-values-and-references.md#r-ref.excl.args.pointer.opaque

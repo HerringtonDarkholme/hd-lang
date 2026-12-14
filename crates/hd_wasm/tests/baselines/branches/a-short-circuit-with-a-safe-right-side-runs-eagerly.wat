@@ -3,11 +3,13 @@
   (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "heap" (memory $heap 1))
   (import "fixture" "table0" (table $table0 2 funcref))
-  (func $any_above (param $xs i32) (param $k i32) (result i32) (local $found i32) (local $t1 i32) (local $t0 i32) (local $i i32)
+  (func $any_above (param $xs i32) (param $k i32) (result i32) (local $found i32) (local $t1 i32) (local $t0 i32) (local $value i32)
     ;; 13 |     for i in 0..xs.len():
+    i32.const 0
     local.get $xs
     i32.load $heap offset=8
     local.set $t0
+    local.set $t1
     local.get $xs
     i32.load $heap
     local.set $xs
@@ -15,12 +17,10 @@
       loop
         local.get $t1
         local.get $t0
-        i32.lt_u
-        i32.eqz
+        i32.ge_u
         br_if 1
         local.get $t1
-        local.set $i
-        local.get $t1
+        local.tee $value
         i32.const 1
         i32.add
         local.set $t1
@@ -29,7 +29,7 @@
         i32.eqz
         if (result i32)
           local.get $xs
-          local.get $i
+          local.get $value
           i32.add
           i32.load8_u $heap
           local.get $k
@@ -45,12 +45,14 @@
     ;; 15 |     found
     local.get $found
   )
-  (func $checked (param $xs i32) (param $at i32) (result i32) (local $found i32) (local $t0 i32) (local $t2 i32) (local $t1 i32) (local $i i32)
+  (func $checked (param $xs i32) (param $at i32) (result i32) (local $found i32) (local $t0 i32) (local $t2 i32) (local $t1 i32) (local $value i32)
     ;; 25 |     for i in 0..xs.len():
+    i32.const 0
     local.get $xs
     i32.load $heap offset=8
     local.tee $t0
     local.set $t1
+    local.set $t2
     local.get $xs
     i32.load $heap
     local.set $xs
@@ -58,12 +60,10 @@
       loop
         local.get $t2
         local.get $t1
-        i32.lt_u
-        i32.eqz
+        i32.ge_u
         br_if 1
         local.get $t2
-        local.set $i
-        local.get $t2
+        local.tee $value
         i32.const 1
         i32.add
         local.set $t2
@@ -88,7 +88,7 @@
           i32.add
           i32.load8_u $heap
           local.get $xs
-          local.get $i
+          local.get $value
           i32.add
           i32.load8_u $heap
           i32.gt_u
@@ -103,11 +103,13 @@
     ;; 27 |     found
     local.get $found
   )
-  (func $called (param $xs i32) (result i32) (local $found i32) (local $t1 i32) (local $t0 i32) (local $i i32)
+  (func $called (param $xs i32) (result i32) (local $found i32) (local $t1 i32) (local $t0 i32) (local $value i32)
     ;; 40 |     for i in 0..xs.len():
+    i32.const 0
     local.get $xs
     i32.load $heap offset=8
     local.set $t0
+    local.set $t1
     local.get $xs
     i32.load $heap
     local.set $xs
@@ -115,12 +117,10 @@
       loop
         local.get $t1
         local.get $t0
-        i32.lt_u
-        i32.eqz
+        i32.ge_u
         br_if 1
         local.get $t1
-        local.set $i
-        local.get $t1
+        local.tee $value
         i32.const 1
         i32.add
         local.set $t1
@@ -129,7 +129,7 @@
         i32.eqz
         if (result i32)
           local.get $xs
-          local.get $i
+          local.get $value
           i32.add
           i32.load8_u $heap
           i32.const 3
@@ -145,11 +145,13 @@
     ;; 42 |     found
     local.get $found
   )
-  (func $divided (param $xs i32) (param $d i32) (result i32) (local $found i32) (local $t1 i32) (local $t0 i32) (local $i i32)
+  (func $divided (param $xs i32) (param $d i32) (result i32) (local $found i32) (local $t1 i32) (local $t0 i32) (local $value i32)
     ;; 31 |     for i in 0..xs.len():
+    i32.const 0
     local.get $xs
     i32.load $heap offset=8
     local.set $t0
+    local.set $t1
     local.get $xs
     i32.load $heap
     local.set $xs
@@ -157,12 +159,10 @@
       loop
         local.get $t1
         local.get $t0
-        i32.lt_u
-        i32.eqz
+        i32.ge_u
         br_if 1
         local.get $t1
-        local.set $i
-        local.get $t1
+        local.tee $value
         i32.const 1
         i32.add
         local.set $t1
@@ -171,7 +171,7 @@
         i32.eqz
         if (result i32)
           local.get $xs
-          local.get $i
+          local.get $value
           i32.const 4
           i32.mul
           i32.add
@@ -203,11 +203,13 @@
     i32.const 3
     i32.gt_u
   )
-  (func $count_above (param $xs i32) (param $k i32) (param $m i32) (result i32) (local $count i32) (local $t1 i32) (local $t0 i32) (local $i i32)
+  (func $count_above (param $xs i32) (param $k i32) (param $m i32) (result i32) (local $count i32) (local $t1 i32) (local $t0 i32) (local $value i32)
     ;; 46 |     for i in 0..xs.len():
+    i32.const 0
     local.get $xs
     i32.load $heap offset=8
     local.set $t0
+    local.set $t1
     local.get $xs
     i32.load $heap
     local.set $xs
@@ -215,18 +217,16 @@
       loop
         local.get $t1
         local.get $t0
-        i32.lt_u
-        i32.eqz
+        i32.ge_u
         br_if 1
         local.get $t1
-        local.set $i
-        local.get $t1
+        local.tee $value
         i32.const 1
         i32.add
         local.set $t1
     ;; 47 |         if xs[i] > k || xs[i] < m:
         local.get $xs
-        local.get $i
+        local.get $value
         i32.add
         i32.load8_u $heap
         local.get $k
@@ -234,19 +234,19 @@
         i32.eqz
         if
           local.get $xs
-          local.get $i
+          local.get $value
           i32.add
           i32.load8_u $heap
           local.get $m
           i32.lt_u
-          local.set $i
+          local.set $value
         else
           i32.const 1
-          local.set $i
+          local.set $value
         end
     ;; 48 |             count += 1
         local.get $count
-        local.get $i
+        local.get $value
         i32.add
         local.set $count
     ;; 46 |     for i in 0..xs.len():
@@ -256,14 +256,16 @@
     ;; 49 |     count
     local.get $count
   )
-  (func $all_below (param $xs i32) (param $k i32) (result i32) (local $ok i32) (local $t1 i32) (local $t0 i32) (local $i i32)
+  (func $all_below (param $xs i32) (param $k i32) (result i32) (local $ok i32) (local $t1 i32) (local $t0 i32) (local $value i32)
     ;; 18 |     let ok = true
     i32.const 1
     local.set $ok
     ;; 19 |     for i in 0..xs.len():
+    i32.const 0
     local.get $xs
     i32.load $heap offset=8
     local.set $t0
+    local.set $t1
     local.get $xs
     i32.load $heap
     local.set $xs
@@ -271,12 +273,10 @@
       loop
         local.get $t1
         local.get $t0
-        i32.lt_u
-        i32.eqz
+        i32.ge_u
         br_if 1
         local.get $t1
-        local.set $i
-        local.get $t1
+        local.tee $value
         i32.const 1
         i32.add
         local.set $t1
@@ -284,7 +284,7 @@
         local.get $ok
         if (result i32)
           local.get $xs
-          local.get $i
+          local.get $value
           i32.add
           i32.load8_u $heap
           local.get $k

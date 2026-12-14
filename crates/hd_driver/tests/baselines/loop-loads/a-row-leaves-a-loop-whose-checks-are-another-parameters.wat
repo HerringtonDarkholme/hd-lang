@@ -2,202 +2,204 @@
 (module
   (import "fixture" "heap" (memory $heap 1))
   (import "fixture" "table0" (table $table0 2 funcref))
-  (func $"impl Table.tally" (param $self'1 i32) (param $marks i32) (param $counts i32) (param $column i32) (local $t0 i32) (local $r i32) (local $self'2 i32) (local $k i32) (local $self'3 i32)
+  (func $"impl Table.tally" (param $self'1 i32) (param $marks i32) (param $counts i32) (param $column i32) (local $t0 i32) (local $value'1 i32) (local $self'2 i32) (local $value'2 i32) (local $self'3 i32)
     ;; 13 |         for r in 0..9:
-    block
-      loop
-        local.get $t0
-        i32.const 9
-        i32.lt_u
-        i32.eqz
-        br_if 1
-        local.get $t0
-        local.set $r
-        local.get $t0
-        i32.const 1
-        i32.add
-        local.set $t0
-    ;; 14 |             hit := self.rows[column][r]
-        local.get $column
-        local.get $self'1
-        i32.load $heap offset=8
-        i32.ge_u
-        if
-          i32.const 239 ;; &"index-out-of-bounds"
-          i32.const 19
-          i32.const 258 ;; &"list index out of bounds"
-          i32.const 24
-          i32.const 0
-          call_indirect $table0 (param i32 i32 i32 i32)
-          unreachable
-        end
-        local.get $self'1
-        i32.load $heap
-        local.get $column
-        i32.const 12
-        i32.mul
-        i32.add
-        local.set $self'2
-        local.get $r
-        local.get $self'2
-        i32.load $heap offset=8
-        i32.ge_u
-        if
-          i32.const 239 ;; &"index-out-of-bounds"
-          i32.const 19
-          i32.const 258 ;; &"list index out of bounds"
-          i32.const 24
-          i32.const 0
-          call_indirect $table0 (param i32 i32 i32 i32)
-          unreachable
-        end
-        local.get $self'2
-        i32.load $heap
-        local.get $r
-        i32.const 4
-        i32.mul
-        i32.add
-        i32.load $heap
-        local.tee $r
-    ;; 15 |             marks[hit] += 1
-        local.tee $self'2
-        local.get $marks
-        i32.load $heap offset=8
-        i32.ge_u
-        if
-          i32.const 239 ;; &"index-out-of-bounds"
-          i32.const 19
-          i32.const 258 ;; &"list index out of bounds"
-          i32.const 24
-          i32.const 0
-          call_indirect $table0 (param i32 i32 i32 i32)
-          unreachable
-        end
-        local.get $marks
-        i32.load $heap
-        local.get $self'2
-        i32.const 4
-        i32.mul
-        i32.add
-        local.tee $self'2
-        local.get $self'2
-        i32.load $heap
-        i32.const 1
-        i32.add
-        i32.store $heap
-    ;; 16 |             if marks[hit] != 1:
-        local.get $r
-        local.get $marks
-        i32.load $heap offset=8
-        i32.ge_u
-        if
-          i32.const 239 ;; &"index-out-of-bounds"
-          i32.const 19
-          i32.const 258 ;; &"list index out of bounds"
-          i32.const 24
-          i32.const 0
-          call_indirect $table0 (param i32 i32 i32 i32)
-          unreachable
-        end
-        local.get $marks
-        i32.load $heap
-        local.get $r
-        i32.const 4
-        i32.mul
-        i32.add
-        i32.load $heap
-        i32.const 1
-        i32.ne
-        br_if 0
-    ;; 18 |             for k in 0..4:
-        i32.const 0
-        local.set $self'2
+    loop
+      block
         block
-          loop
-            local.get $self'2
-            i32.const 4
-            i32.lt_u
-            i32.eqz
-            br_if 1
-            local.get $self'2
-            local.set $k
-            local.get $self'2
-            i32.const 1
-            i32.add
-            local.set $self'2
-    ;; 19 |                 counts[self.rows[hit][k]] -= 1
-            local.get $r
-            local.get $self'1
-            i32.load $heap offset=8
-            i32.ge_u
-            if
-              i32.const 239 ;; &"index-out-of-bounds"
-              i32.const 19
-              i32.const 258 ;; &"list index out of bounds"
-              i32.const 24
-              i32.const 0
-              call_indirect $table0 (param i32 i32 i32 i32)
-              unreachable
-            end
-            local.get $self'1
-            i32.load $heap
-            local.get $r
-            i32.const 12
-            i32.mul
-            i32.add
-            local.set $self'3
-            local.get $k
-            local.get $self'3
-            i32.load $heap offset=8
-            i32.ge_u
-            if
-              i32.const 239 ;; &"index-out-of-bounds"
-              i32.const 19
-              i32.const 258 ;; &"list index out of bounds"
-              i32.const 24
-              i32.const 0
-              call_indirect $table0 (param i32 i32 i32 i32)
-              unreachable
-            end
-            local.get $self'3
-            i32.load $heap
-            local.get $k
-            i32.const 4
-            i32.mul
-            i32.add
-            i32.load $heap
-            local.tee $k
-            local.get $counts
-            i32.load $heap offset=8
-            i32.ge_u
-            if
-              i32.const 239 ;; &"index-out-of-bounds"
-              i32.const 19
-              i32.const 258 ;; &"list index out of bounds"
-              i32.const 24
-              i32.const 0
-              call_indirect $table0 (param i32 i32 i32 i32)
-              unreachable
-            end
-            local.get $counts
-            i32.load $heap
-            local.get $k
-            i32.const 4
-            i32.mul
-            i32.add
-            local.tee $k
-            local.get $k
-            i32.load $heap
-            i32.const 1
-            i32.sub
-            i32.store $heap
-    ;; 18 |             for k in 0..4:
-            br 0
+          local.get $t0
+          i32.const 9
+          i32.ge_u
+          br_if 0
+          local.get $t0
+          local.tee $value'1
+          i32.const 1
+          i32.add
+          local.set $t0
+    ;; 14 |             hit := self.rows[column][r]
+          local.get $column
+          local.get $self'1
+          i32.load $heap offset=8
+          i32.ge_u
+          if
+            i32.const 239 ;; &"index-out-of-bounds"
+            i32.const 19
+            i32.const 258 ;; &"list index out of bounds"
+            i32.const 24
+            i32.const 0
+            call_indirect $table0 (param i32 i32 i32 i32)
+            unreachable
           end
-        end
+          local.get $self'1
+          i32.load $heap
+          local.get $column
+          i32.const 12
+          i32.mul
+          i32.add
+          local.set $self'2
+          local.get $value'1
+          local.get $self'2
+          i32.load $heap offset=8
+          i32.ge_u
+          if
+            i32.const 239 ;; &"index-out-of-bounds"
+            i32.const 19
+            i32.const 258 ;; &"list index out of bounds"
+            i32.const 24
+            i32.const 0
+            call_indirect $table0 (param i32 i32 i32 i32)
+            unreachable
+          end
+          local.get $self'2
+          i32.load $heap
+          local.get $value'1
+          i32.const 4
+          i32.mul
+          i32.add
+          i32.load $heap
+          local.tee $value'1
+    ;; 15 |             marks[hit] += 1
+          local.tee $self'2
+          local.get $marks
+          i32.load $heap offset=8
+          i32.ge_u
+          if
+            i32.const 239 ;; &"index-out-of-bounds"
+            i32.const 19
+            i32.const 258 ;; &"list index out of bounds"
+            i32.const 24
+            i32.const 0
+            call_indirect $table0 (param i32 i32 i32 i32)
+            unreachable
+          end
+          local.get $marks
+          i32.load $heap
+          local.get $self'2
+          i32.const 4
+          i32.mul
+          i32.add
+          local.tee $self'2
+          local.get $self'2
+          i32.load $heap
+          i32.const 1
+          i32.add
+          i32.store $heap
+    ;; 16 |             if marks[hit] != 1:
+          local.get $value'1
+          local.get $marks
+          i32.load $heap offset=8
+          i32.ge_u
+          if
+            i32.const 239 ;; &"index-out-of-bounds"
+            i32.const 19
+            i32.const 258 ;; &"list index out of bounds"
+            i32.const 24
+            i32.const 0
+            call_indirect $table0 (param i32 i32 i32 i32)
+            unreachable
+          end
+          local.get $marks
+          i32.load $heap
+          local.get $value'1
+          i32.const 4
+          i32.mul
+          i32.add
+          i32.load $heap
+          i32.const 1
+          i32.ne
+          br_if 2
+    ;; 18 |             for k in 0..4:
+          i32.const 0
+          local.set $self'2
+          block
+            loop
+              local.get $self'2
+              i32.const 4
+              i32.ge_u
+              br_if 1
+              local.get $self'2
+              local.tee $value'2
+              i32.const 1
+              i32.add
+              local.set $self'2
+    ;; 19 |                 counts[self.rows[hit][k]] -= 1
+              local.get $value'1
+              local.get $self'1
+              i32.load $heap offset=8
+              i32.ge_u
+              if
+                i32.const 239 ;; &"index-out-of-bounds"
+                i32.const 19
+                i32.const 258 ;; &"list index out of bounds"
+                i32.const 24
+                i32.const 0
+                call_indirect $table0 (param i32 i32 i32 i32)
+                unreachable
+              end
+              local.get $self'1
+              i32.load $heap
+              local.get $value'1
+              i32.const 12
+              i32.mul
+              i32.add
+              local.set $self'3
+              local.get $value'2
+              local.get $self'3
+              i32.load $heap offset=8
+              i32.ge_u
+              if
+                i32.const 239 ;; &"index-out-of-bounds"
+                i32.const 19
+                i32.const 258 ;; &"list index out of bounds"
+                i32.const 24
+                i32.const 0
+                call_indirect $table0 (param i32 i32 i32 i32)
+                unreachable
+              end
+              local.get $self'3
+              i32.load $heap
+              local.get $value'2
+              i32.const 4
+              i32.mul
+              i32.add
+              i32.load $heap
+              local.tee $value'2
+              local.get $counts
+              i32.load $heap offset=8
+              i32.ge_u
+              if
+                i32.const 239 ;; &"index-out-of-bounds"
+                i32.const 19
+                i32.const 258 ;; &"list index out of bounds"
+                i32.const 24
+                i32.const 0
+                call_indirect $table0 (param i32 i32 i32 i32)
+                unreachable
+              end
+              local.get $counts
+              i32.load $heap
+              local.get $value'2
+              i32.const 4
+              i32.mul
+              i32.add
+              local.tee $value'2
+              local.get $value'2
+              i32.load $heap
+              i32.const 1
+              i32.sub
+              i32.store $heap
+    ;; 18 |             for k in 0..4:
+              br 0
+            end
+          end
     ;; 13 |         for r in 0..9:
-        br 0
+          br 1
+        end
+        block
+          return
+        end
       end
+      br 0
     end
   )
 )

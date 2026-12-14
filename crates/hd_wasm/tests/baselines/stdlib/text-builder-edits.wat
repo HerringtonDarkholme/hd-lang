@@ -95,23 +95,19 @@
         loop
           local.get $t4
           local.get $t1
-          i32.lt_u
-          i32.eqz
+          i32.ge_u
           br_if 1
-          local.get $t3
           local.get $t4
-          local.get $t4
+          local.tee $t6
           i32.const 1
           i32.add
           local.set $t4
           local.get $t5
           i32.const 6
           i32.shl
-          local.set $t5
-          i32.add
-          local.set $t6
-          local.get $t5
+          local.get $t3
           local.get $t6
+          i32.add
           i32.load8_u $heap
           i32.const 63
           i32.and

@@ -1,0 +1,5 @@
+# @dump: tir
+# expected: construct the range once, then call Iterable.into_iter and Iterator.next.
+fn visit(end: i32) -> void:
+    for _item in +0..end:
+        pass

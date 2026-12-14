@@ -11,19 +11,11 @@ use hd_intern::PathKind;
 use hd_resolve::{Item, ItemData, Src, show_ty_rows_in};
 use hd_syntax::{NodeRef, SyntaxKind, TokenKind};
 use hd_tir::ir::ReadMode;
-use hd_tir::ir::{BlockMark, Coercion, IntrinsicOp, LoopMark, NONE, PrimOp, Ref, Tag, local_flags};
+use hd_tir::ir::{Coercion, IntrinsicOp, NONE, PrimOp, Ref, Tag, local_flags};
 use hd_types::solver::{Answer, TraitRef};
 use hd_types::{Prim, Ty, TyData, VarKind, holds};
 
 use crate::body::{Ck, ExpectPosition, OpenSub};
-
-/// A counted loop's `else` suite with the loop's result type, and the
-/// comprehension result it reserves room in before the loop, if any,
-/// with whether its element may fill it (`Comprehension::fills`).
-type LoopEnds = (
-    Option<(hd_base::NodeIdx, Ty)>,
-    Option<crate::literal_builder::Builder>,
-);
 
 /// What the base of a `**` is (`expr.power.*`).
 #[derive(Clone, Copy)]
@@ -4287,29 +4279,6 @@ impl Ck<'_, '_> {
         Ok(())
     }
 
-    /// A counted loop's end: the round, block `tb`, closes and runs when
-    /// `go` holds, else the loop's normal exit; then loop `lp`, of body
-    /// block `lb`, closes. Gives the loop and its type.
-    pub(crate) fn loop_tail(
-        &mut self,
-        (lp, lb, tb): (LoopMark, BlockMark, BlockMark),
-        go: Ref,
-        loop_else: Option<(hd_base::NodeIdx, Ty)>,
-        at: hd_base::NodeIdx,
-    ) -> StageResult<(Ref, Ty)> {
-        self.scopes.pop();
-        self.loops.pop();
-        let then = self.b.close_block(tb, None, Ty::VOID, at);
-        let eb = self.b.open_block();
-        self.loop_exit(lp, loop_else, at, true)?;
-        let els = self.b.close_block(eb, None, Ty::VOID, at);
-        let rec = self.b.refs_record(&[then, els]);
-        self.b.emit(Tag::If, go.0, rec, Ty::VOID, at);
-        let lbody = self.b.close_block(lb, None, Ty::VOID, at);
-        let ty = loop_else.map_or(Ty::VOID, |(_, t)| t);
-        Ok((self.b.close_loop(lp, lbody, ty, at), ty))
-    }
-
     pub(crate) fn has_break(n: NodeRef<'_>) -> bool {
         n.children().any(|c| match c.kind() {
             SyntaxKind::BreakStmt => true,
@@ -4325,7 +4294,7 @@ impl Ck<'_, '_> {
         let [pat, src, body] = e.parts();
         self.loop_site(e, want, |this, els| {
             this.loop_else = els;
-            this.iterate(pat, src, e, &mut |me: &mut Self| {
+            this.iterate(pat, src, e, None, &mut |me: &mut Self| {
                 me.block_value(body, Some(Ty::VOID)).map(|_| ())
             })
         })
@@ -4338,11 +4307,11 @@ impl Ck<'_, '_> {
         pat: NodeRef<'_>,
         src: NodeRef<'_>,
         e: NodeRef<'_>,
+        builder: Option<&crate::literal_builder::Builder>,
         body: &mut dyn FnMut(&mut Self) -> StageResult<()>,
     ) -> StageResult<(Ref, Ty)> {
         let pool = self.pool();
         let els = self.loop_else.take();
-        let reserve = self.reserve_into.take();
         // The source is evaluated once. A cursor value becomes the loop's
         // own writable copy; an explicit reference keeps sharing its target
         // (`flow.for.iterator.owned-binding`).
@@ -4376,20 +4345,6 @@ impl Ck<'_, '_> {
             }
             _ => st_i,
         };
-        if let TyData::Adt(AdtId::Declared(def), args) = pool.get(st_i)
-            && def == self.cx.names.known.range
-            && matches!(
-                pat.kind(),
-                SyntaxKind::BindingPattern | SyntaxKind::WildcardPattern
-            )
-        {
-            let et = pool.list_items(args).first().copied().unwrap_or(Ty::POISON);
-            // A float range is not iterable (`flow.for.range.float`), so it
-            // goes through the general `Iterable` call below and fails there.
-            if self.numeric(et) && self.integer_like(et) {
-                return self.range_loop(pat, (sr, et), (els, reserve), e, body);
-            }
-        }
         let (referent, writable) = self.ref_of(st_i).unwrap_or((st_i, false));
         let direct = match self.cursor_item(referent)? {
             CursorItem::Item(t) => Some(t),
@@ -4420,9 +4375,7 @@ impl Ck<'_, '_> {
             TyData::Adt(AdtId::Declared(def), args)
                 if def == self.cx.names.known.range || def == self.cx.names.known.range_from =>
             {
-                // Open literal bounds take their defaults, as a literal does
-                // once a member is asked of it: the cursor's `next` is.
-                self.default_open_literals(st_i);
+                // Keep open literal bounds available for the loop body.
                 let et = pool.list_items(args).first().copied().unwrap_or(Ty::POISON);
                 let iterable = self.cx.names.known.iterable;
                 let tref = hd_types::solver::TraitRef {
@@ -4501,6 +4454,25 @@ impl Ck<'_, '_> {
             .b
             .local(it_ref, it_sym, hd_tir::ir::local_flags::ASSIGNED, e.index());
         self.set_local(itl, it, e.index());
+        if let Some(bd) = builder {
+            // As in Rust Vec::from_iter, the lower bound is an allocation
+            // hint only. Every item still follows the ordinary push path.
+            let at = e.index();
+            let receiver = self.b.get(itl, ReadMode::Use, it_ref, at);
+            let shared = self.retype(receiver, self.ref_ty(it_ty, false, false), at);
+            let (hint, _) = self.trait_call_args(
+                self.cx.names.known.iterator,
+                "size_hint",
+                shared,
+                it_ty,
+                &[],
+                e,
+            )?;
+            let capacity = self
+                .b
+                .field(hint, 0, ReadMode::Copy, Ty::prim(Prim::Usize), at);
+            self.init_builder(bd, capacity, e);
+        }
         let lp = self.b.open_loop();
         let lb = self.b.open_block();
         let cur = self.b.get(itl, ReadMode::Use, it_ref, e.index());
@@ -4509,8 +4481,8 @@ impl Ck<'_, '_> {
         // (flow.for.iterator.next.trait), as `into_iter` above calls Iterable.into_iter.
         let (next, nt) =
             self.trait_call_args(self.cx.names.known.iterator, "next", cur, it_ty, &[], e)?;
-        let _ = nt;
         let opt = self.optional(item_ty);
+        self.expect_ty(nt, opt, e, "iterator result", ExpectPosition::General);
         let result = els.map(|(_, t)| t);
         self.loops.push((lp, result));
         self.scopes.push(HashMap::default());
@@ -4681,211 +4653,6 @@ impl Ck<'_, '_> {
         }
     }
 
-    /// The number of rounds of a range loop over `cur..end` (`..=` when
-    /// `incl` holds), as a `usize`, for an element type of at most 32
-    /// bits: computed in `i64`, where no step overflows. A range of
-    /// unsigned literals whose type is still open counts here, from its
-    /// constants. A 64-bit element type, or another open one, gives none.
-    fn range_count(
-        &mut self,
-        (sr, cur_l, end_l, inc_l): (Ref, hd_base::LocalId, hd_base::LocalId, hd_base::LocalId),
-        et: Ty,
-        exclusive: bool,
-        at: hd_base::NodeIdx,
-    ) -> Option<Ref> {
-        use Prim as P;
-        let pool = self.pool();
-        let et_r = self.infer.resolve(pool, et);
-        let narrow = matches!(
-            pool.get(et_r),
-            TyData::Prim(P::I8 | P::I16 | P::I32 | P::U8 | P::U16 | P::U32 | P::Usize)
-        );
-        if !narrow {
-            if !matches!(pool.get(et_r), TyData::Infer(_))
-                || self.infer.kind_of(pool, et_r) != Some(VarKind::IntLit)
-            {
-                return None;
-            }
-            let b = self.b.body_mut();
-            let i = sr.as_inst()?.0 as usize;
-            if b.tags[i] != Tag::NewStruct {
-                return None;
-            }
-            let fields = b.record(b.data[i][1]).to_vec();
-            let value = |f: usize| {
-                let r = Ref(*fields.get(f)?);
-                (r.0 != NONE && r.as_inst().is_none())
-                    .then(|| b.consts[(r.0 & !Ref::CONST_BIT) as usize].1)
-            };
-            let (start, end, inclusive) = (value(0)?, value(1)?, value(2)?);
-            let count = end
-                .checked_add(u64::from(inclusive != 0))?
-                .saturating_sub(start);
-            let count = u32::try_from(count).ok()?;
-            return Some(self.b.const_value(Ty::prim(P::Usize), u64::from(count)));
-        }
-        let (wide, us) = (Ty::prim(P::I64), Ty::prim(P::Usize));
-        let conv = PrimOp::Conv as u32;
-        // `0..e` of an unsigned type runs `e` rounds: the count is the end
-        // itself, which a later test `j < e` names, so the length bound a
-        // fill or the pushes give compares with it (`hd_opt`'s
-        // `prove::lengths`).
-        let from_zero = sr.as_inst().is_some_and(|i| {
-            let b = self.b.body_mut();
-            b.tags[i.0 as usize] == Tag::NewStruct
-                && b.record(b.data[i.0 as usize][1])
-                    .first()
-                    .copied()
-                    .filter(|r| *r != NONE && Ref(*r).as_inst().is_none())
-                    .is_some_and(|r| b.consts[(r & !Ref::CONST_BIT) as usize].1 == 0)
-        });
-        if exclusive
-            && from_zero
-            && matches!(
-                pool.get(et_r),
-                TyData::Prim(P::U8 | P::U16 | P::U32 | P::Usize)
-            )
-        {
-            let d = self.b.get(end_l, ReadMode::Use, et, at);
-            return Some(if et_r == us {
-                d
-            } else {
-                self.b.prim(conv, &[d], us, at)
-            });
-        }
-        let c = self.b.get(cur_l, ReadMode::Use, et, at);
-        let start = self.b.prim(conv, &[c], wide, at);
-        let d = self.b.get(end_l, ReadMode::Use, et, at);
-        let end = self.b.prim(conv, &[d], wide, at);
-        // An inclusive range's end is one past its bound.
-        let end = if exclusive {
-            end
-        } else {
-            let tb = self.b.open_block();
-            let one = self.b.const_value(wide, 1);
-            let past = self.b.prim(PrimOp::Add as u32, &[end, one], wide, at);
-            let then = self.b.close_block(tb, Some(past), wide, at);
-            let eb = self.b.open_block();
-            let els = self.b.close_block(eb, Some(end), wide, at);
-            let incv = self.b.get(inc_l, ReadMode::Use, Ty::BOOL, at);
-            let rec = self.b.refs_record(&[then, els]);
-            self.b.emit(Tag::If, incv.0, rec, wide, at)
-        };
-        let some = self.b.prim(PrimOp::Lt as u32, &[start, end], Ty::BOOL, at);
-        let tb = self.b.open_block();
-        let span = self.b.prim(PrimOp::Sub as u32, &[end, start], wide, at);
-        let span = self.b.prim(conv, &[span], us, at);
-        let then = self.b.close_block(tb, Some(span), us, at);
-        let eb = self.b.open_block();
-        let zero = self.b.const_value(us, 0);
-        let els = self.b.close_block(eb, Some(zero), us, at);
-        let rec = self.b.refs_record(&[then, els]);
-        Some(self.b.emit(Tag::If, some.0, rec, us, at))
-    }
-
-    /// A `for` over a numeric `Range` as a counting loop (lowering-catalog
-    /// "for over a range"): no iterator value. Each round tests
-    /// `cur < end | (inclusive & cur == end)`, binds the item, then
-    /// advances before the body runs, so `continue` needs no step of its
-    /// own. A literal exclusive range uses only the less-than test and
-    /// increments directly. Other ranges reuse that test when advancing.
-    /// At the inclusive end it adds nothing and clears `inclusive`, with
-    /// one branch per round.
-    fn range_loop(
-        &mut self,
-        pat: NodeRef<'_>,
-        (sr, et): (Ref, Ty),
-        (loop_else, reserve): LoopEnds,
-        e: NodeRef<'_>,
-        body: &mut dyn FnMut(&mut Self) -> StageResult<()>,
-    ) -> StageResult<(Ref, Ty)> {
-        use hd_tir::ir::local_flags::ASSIGNED;
-        // A literal exclusive range cannot reach its end in the body.
-        // Its one top-of-loop comparison proves that incrementing fits.
-        let exclusive = sr.as_inst().is_some_and(|i| {
-            let b = self.b.body_mut();
-            if b.tags[i.0 as usize] != Tag::NewStruct {
-                return false;
-            }
-            b.record(b.data[i.0 as usize][1])
-                .get(2)
-                .copied()
-                .filter(|r| *r != NONE && Ref(*r).as_inst().is_none())
-                .is_some_and(|r| b.consts[(r & !Ref::CONST_BIT) as usize].1 == 0)
-        });
-        let result = loop_else.map(|(_, t)| t);
-        let at = e.index();
-        let sym = |me: &Self, s: &str| me.cx.names.syms.intern(s);
-        let (cur_s, end_s, inc_s) = (sym(self, "$cur"), sym(self, "$end"), sym(self, "$incl"));
-        let cur_l = self.b.local(et, cur_s, ASSIGNED, at);
-        let end_l = self.b.local(et, end_s, ASSIGNED, at);
-        let inc_l = self.b.local(Ty::BOOL, inc_s, ASSIGNED, at);
-        let start = self.b.field(sr, 0, ReadMode::Use, et, at);
-        self.set_local(cur_l, start, at);
-        let end = self.b.field(sr, 1, ReadMode::Use, et, at);
-        self.set_local(end_l, end, at);
-        let inc = self.b.field(sr, 2, ReadMode::Use, Ty::BOOL, at);
-        self.set_local(inc_l, inc, at);
-        if let Some(bd) = reserve
-            && let Some(count) = self.range_count((sr, cur_l, end_l, inc_l), et, exclusive, at)
-        {
-            self.builder_reserve(&bd, count, e);
-        }
-        let lt = PrimOp::Lt as u32;
-        let lp = self.b.open_loop();
-        let lb = self.b.open_block();
-        // The test.
-        let (c, d) = (
-            self.b.get(cur_l, ReadMode::Use, et, at),
-            self.b.get(end_l, ReadMode::Use, et, at),
-        );
-        let below = self.b.prim(lt, &[c, d], Ty::BOOL, at);
-        let go = if exclusive {
-            below
-        } else {
-            // One branch per round: the terms are plain comparisons, so
-            // neither needs a jump of its own.
-            let incv = self.b.get(inc_l, ReadMode::Use, Ty::BOOL, at);
-            let (c, d) = (
-                self.b.get(cur_l, ReadMode::Use, et, at),
-                self.b.get(end_l, ReadMode::Use, et, at),
-            );
-            let at_end = self.b.prim(PrimOp::Eq as u32, &[c, d], Ty::BOOL, at);
-            let last = self
-                .b
-                .prim(PrimOp::BitAnd as u32, &[incv, at_end], Ty::BOOL, at);
-            self.b
-                .prim(PrimOp::BitOr as u32, &[below, last], Ty::BOOL, at)
-        };
-        // The round: bind, advance, then the body.
-        let tb = self.b.open_block();
-        self.loops.push((lp, result));
-        self.scopes.push(HashMap::default());
-        let item = self.b.get(cur_l, ReadMode::Use, et, at);
-        let mut binds = Vec::new();
-        self.declare_pattern(pat, et, &mut binds)?;
-        for (_, l) in &binds {
-            self.set_local(*l, item, at);
-        }
-        let c = self.b.get(cur_l, ReadMode::Use, et, at);
-        // At the inclusive end `below` adds nothing and clears `inclusive`,
-        // so `0..=255u8` cannot overflow.
-        let step = if exclusive {
-            self.b.const_value(et, 1)
-        } else {
-            let incv = self.b.get(inc_l, ReadMode::Use, Ty::BOOL, at);
-            let more = self
-                .b
-                .prim(PrimOp::BitAnd as u32, &[incv, below], Ty::BOOL, at);
-            self.set_local(inc_l, more, at);
-            self.b.prim(PrimOp::Conv as u32, &[below], et, at)
-        };
-        let next = self.b.prim(PrimOp::Add as u32, &[c, step], et, at);
-        self.set_local(cur_l, next, at);
-        body(self)?;
-        self.loop_tail((lp, lb, tb), go, loop_else, at)
-    }
-
     /// `_` in a pipe step: the piped value.
     fn placeholder_value(&mut self, n: NodeRef<'_>) -> (Ref, Ty) {
         if let Some(v) = self.placeholder.take() {
@@ -5010,8 +4777,8 @@ impl Ck<'_, '_> {
     /// `FromListLiteral` or `FromMapLiteral` as a literal of the same
     /// expected type would be (`expr.list.builder`, `expr.map.builder`):
     /// one `literal_push` or `literal_insert` per round. A list
-    /// comprehension of one `for` over a range whose round count is known
-    /// before the loop starts its value again with room for every round.
+    /// comprehension with a single unfiltered clause uses the source
+    /// cursor's lower bound, which need not be exact.
     fn comprehension(
         &mut self,
         n: NodeRef<'_>,
@@ -5035,18 +4802,23 @@ impl Ck<'_, '_> {
             return Ok(self.poison_value(n));
         };
         let c = target.ty;
-        let zero = self.b.const_value(Ty::prim(Prim::Usize), 0);
-        let bd = self.start_builder(trait_, target, zero, n)?;
-        if !is_map
-            && let [c] = clauses
-            && c.kind() == SyntaxKind::ComprehensionFor
-        {
-            self.reserve_into = Some(bd.clone());
-        }
+        let bd = self.prepare_builder(trait_, target, n)?;
         self.scopes.push(HashMap::default());
-        let r = self.clauses(clauses, element, &bd);
+        let r = if !is_map
+            && let [clause] = clauses
+            && clause.kind() == SyntaxKind::ComprehensionFor
+        {
+            let [pat, src] = clause.parts();
+            self.iterate(pat, src, *clause, Some(&bd), &mut |me| {
+                me.clauses(&[], element, &bd)
+            })
+            .map(|_| ())
+        } else {
+            let zero = self.b.const_value(Ty::prim(Prim::Usize), 0);
+            self.init_builder(&bd, zero, n);
+            self.clauses(clauses, element, &bd)
+        };
         self.scopes.pop();
-        self.reserve_into = None;
         r?;
         Ok((self.builder_value(&bd, n), c))
     }
@@ -5076,7 +4848,7 @@ impl Ck<'_, '_> {
         };
         if c.kind() == SyntaxKind::ComprehensionFor {
             let [pat, src] = c.parts();
-            self.iterate(pat, src, *c, &mut |me: &mut Self| {
+            self.iterate(pat, src, *c, None, &mut |me: &mut Self| {
                 me.clauses(rest, last, bd)
             })?;
         } else {

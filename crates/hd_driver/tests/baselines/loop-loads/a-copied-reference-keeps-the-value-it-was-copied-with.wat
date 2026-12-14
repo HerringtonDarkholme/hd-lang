@@ -2,34 +2,31 @@
 (module
   (import "fixture" "heap" (memory $heap 1))
   (import "fixture" "table0" (table $table0 2 funcref))
-  (func $stale (param $xs i32) (param $ys i32) (result i64) (local $s i64) (local $t1 i32) (local $t0 i32)
-    ;; 10 |     let mut r = xs
-    local.get $xs
+  (func $stale (param $xs i32) (param $ys i32) (result i64) (local $s i64) (local $t1 i32) (local $t0 i32) (local $value i32)
     ;; 13 |     for i in 0..k.len():
+    i32.const 0
+    local.get $xs
     i32.load $heap offset=8
     local.set $t0
-    ;; 10 |     let mut r = xs
+    local.set $t1
     local.get $xs
-    ;; 13 |     for i in 0..k.len():
     i32.load $heap
     local.set $xs
     block
       loop
         local.get $t1
         local.get $t0
-        i32.lt_u
-        i32.eqz
+        i32.ge_u
         br_if 1
-    ;; 14 |         s += k[i]
-        local.get $s
-        local.get $xs
-    ;; 13 |     for i in 0..k.len():
         local.get $t1
-        local.get $t1
+        local.tee $value
         i32.const 1
         i32.add
         local.set $t1
     ;; 14 |         s += k[i]
+        local.get $s
+        local.get $xs
+        local.get $value
         i32.const 8
         i32.mul
         i32.add

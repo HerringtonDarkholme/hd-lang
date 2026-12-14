@@ -191,71 +191,113 @@ pub fn looped(start: Shape, n: i64) -> i64:
 >   local $1 n: i64 [param read]
 >   local $2 s: Shape [read assigned mutated]
 >   local $3 total: i64 [read assigned mutated]
->   local $4 $cur: i64 [assigned]
->   local $5 $end: i64 [assigned]
->   local $6 $incl: bool [assigned]
->   local $7 r: i64 [read assigned]
+>   local $4 $ref: RangeIter[i64] [read assigned mutated]
+>   local $6 r: i64 [read assigned]
+>   local $10 self: Range[i64] [read]
 >   %0 = Read copy [$0] : Shape
 >   %1 = Store [$2] %0 : ()
->   %56 = Block %55 : i64
+>   %105 = Block %104 : i64
     let mut total = 0
 >   %2 = Store [$3] 0:i64 : ()
     match s:
 >   %3 = Read copy [$2] : Shape
->   %53 = Block - : never
->   %54 = Match %3 [%53 %46 %47] : ()
+>   %102 = Block - : never
+>   %103 = Match %3 [%102 %95 %96] : ()
         .Circle(_) =>
->   %49 = Block - : never
->   %52 = SwitchTag %3 [#1 %49 %51] : never
+>   %98 = Block - : never
+>   %101 = SwitchTag %3 [#1 %98 %100] : never
             for _ in 0..n:
 >   %4 = Read copy [$1] : i64
 >   %5 = NewStruct [0:i64 %4 0:bool] : Range[i64]
->   %6 = Read copy [%5 .start] : i64
->   %7 = Store [$4] %6 : ()
->   %8 = Read copy [%5 .end] : i64
->   %9 = Store [$5] %8 : ()
->   %10 = Read copy [%5 .inclusive] : bool
->   %11 = Store [$6] %10 : ()
->   %12 = Read copy [$4] : i64
->   %13 = Read copy [$5] : i64
->   %14 = Prim Lt [%12 %13] : bool
->   %15 = Read copy [$4] : i64
->   %16 = Read copy [$4] : i64
->   %17 = Prim Add [%16 1:i64] : i64
->   %18 = Store [$4] %17 : ()
+>   %6 = Store [$10] %5 : ()
+>   %7 = Read copy [$10 .inclusive] : bool
+>   %11 = Block - : ()
+>   %12 = Coerce %7 [Identity -] : bool
+>   %13 = Read copy [$10 .start] : i64
+>   %14 = Read copy [$10 .end] : i64
+>   %15 = Read copy [$10 .inclusive] : bool
+>   %16 = NewStruct [%13 %14 %15 %12] : RangeIter[i64]
+>   %17 = Break L2 %16 : never
+>   %18 = Block - : RangeIter[i64]
+>   %19 = Scope %18 [] : RangeIter[i64]
+>   %20 = Store [$4] %19 : ()
+>   %21 = Block - : ()
+>   %22 = Block - : ()
+>   %23 = Read copy [$4 .at] : i64
+>   %24 = Read copy [$4 .end] : i64
+>   %25 = Prim Ge [%23 %24] : bool
+>   %26 = Break L4 - : never
+>   %27 = Block - : never
+>   %28 = If %25 [%27 -] : ()
+>   %29 = Read copy [$4 .at] : i64
+>   %30 = Coerce 1:i64 [Identity -] : i64
+>   %31 = Prim Add [%29 %30] : i64
+>   %32 = Store [$4 .at] %31 : ()
+>   %33 = Block - : ()
+>   %34 = Break L3 - : never
+>   %35 = Block - : never
+>   %36 = Scope %35 [] : never
+>   %37 = Block - : ()
+>   %39 = Block - : ()
 >   %40 = Block - : ()
->   %41 = Break L0 - : never
+>   %41 = Block - : ()
 >   %42 = Block - : ()
->   %43 = If %14 [%40 %42] : ()
+>   %43 = Block - : ()
 >   %44 = Block - : ()
->   %45 = Loop %44 - : ()
+>   %45 = Block - : ()
 >   %46 = Block - : ()
-                match s:
->   %19 = Read copy [$2] : Shape
->   %36 = Block - : never
->   %37 = Match %19 [%36 %24 %28] : ()
-                    .Circle(r) => total += r
->   %20 = Read copy [$3] : i64
->   %21 = Read copy [$7] : i64
->   %22 = Prim Add [%20 %21] : i64
->   %23 = Store [$3] %22 : ()
->   %24 = Block - : ()
->   %29 = Read copy [%19 as #1 .0] : i64
->   %30 = Store [$7] %29 : ()
->   %32 = Block - : never
->   %35 = SwitchTag %19 [#1 %32 %34] : never
-                    .Dot => total += 1
->   %25 = Read copy [$3] : i64
->   %26 = Prim Add [%25 1:i64] : i64
->   %27 = Store [$3] %26 : ()
->   %28 = Block - : ()
-                s = .Dot
->   %38 = NewVariant #0 [] : Shape
->   %39 = Store [$2] %38 : ()
-        .Dot => pass
 >   %47 = Block - : ()
+>   %48 = Block - : ()
+>   %50 = Block - : ()
+>   %52 = Block - : ()
+>   %53 = Block - : ()
+>   %54 = Block - : ()
+>   %55 = Block - : ()
+>   %56 = Block - : ()
+>   %57 = Block - : ()
+>   %58 = Block - : never
+>   %59 = Scope %58 [] : never
+>   %60 = Block - : ()
+>   %61 = Scope %60 [] : ()
+>   %83 = Block - : ()
+>   %84 = Scope %83 [] : ()
+>   %85 = Break L5 - : never
+>   %86 = Block - : ()
+>   %87 = Scope %86 [] : ()
+>   %88 = Break L0 - : never
+>   %89 = Block - : ()
+>   %90 = Scope %89 [] : ()
+>   %91 = Block - : ()
+>   %92 = Scope %91 [] : ()
+>   %93 = Block - : ()
+>   %94 = Loop %93 - : ()
+>   %95 = Block - : ()
+                match s:
+>   %62 = Read copy [$2] : Shape
+>   %79 = Block - : never
+>   %80 = Match %62 [%79 %67 %71] : ()
+                    .Circle(r) => total += r
+>   %63 = Read copy [$3] : i64
+>   %64 = Read copy [$6] : i64
+>   %65 = Prim Add [%63 %64] : i64
+>   %66 = Store [$3] %65 : ()
+>   %67 = Block - : ()
+>   %72 = Read copy [%62 as #1 .0] : i64
+>   %73 = Store [$6] %72 : ()
+>   %75 = Block - : never
+>   %78 = SwitchTag %62 [#1 %75 %77] : never
+                    .Dot => total += 1
+>   %68 = Read copy [$3] : i64
+>   %69 = Prim Add [%68 1:i64] : i64
+>   %70 = Store [$3] %69 : ()
+>   %71 = Block - : ()
+                s = .Dot
+>   %81 = NewVariant #0 [] : Shape
+>   %82 = Store [$2] %81 : ()
+        .Dot => pass
+>   %96 = Block - : ()
     total
->   %55 = Read copy [$3] : i64
+>   %104 = Read copy [$3] : i64
 >   summary kept []
 
 pub fn copied(xs: List[Shape]) -> i64:

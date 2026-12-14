@@ -2,18 +2,18 @@
 (module
   (import "fixture" "heap" (memory $heap 1))
   (import "fixture" "table0" (table $table0 2 funcref))
-  (func $dot (param $a i32) (param $b i32) (param $i i32) (param $j i32) (param $n i32) (result f64) (local $s f64) (local $t0 i32) (local $k i32) (local $self i32) (local $t1 f64) (local $t2 f64)
+  (func $dot (param $a i32) (param $b i32) (param $i i32) (param $j i32) (param $n i32) (result f64) (local $s f64) (local $t0 i32) (local $value i32) (local $self i32) (local $t1 f64) (local $t2 f64)
     ;; 9 |     for k in 0..n:
+    i32.const 0
+    local.set $t0
     block
       loop
         local.get $t0
         local.get $n
-        i32.lt_u
-        i32.eqz
+        i32.ge_u
         br_if 1
         local.get $t0
-        local.set $k
-        local.get $t0
+        local.tee $value
         i32.const 1
         i32.add
         local.set $t0
@@ -38,7 +38,7 @@
         i32.mul
         i32.add
         local.set $self
-        local.get $k
+        local.get $value
         local.get $self
         i32.load $heap offset=8
         i32.ge_u
@@ -53,7 +53,7 @@
         end
         local.get $self
         i32.load $heap
-        local.get $k
+        local.get $value
         i32.const 8
         i32.mul
         i32.add
@@ -79,7 +79,7 @@
         i32.mul
         i32.add
         local.set $self
-        local.get $k
+        local.get $value
         local.get $self
         i32.load $heap offset=8
         i32.ge_u
@@ -94,7 +94,7 @@
         end
         local.get $self
         i32.load $heap
-        local.get $k
+        local.get $value
         i32.const 8
         i32.mul
         i32.add

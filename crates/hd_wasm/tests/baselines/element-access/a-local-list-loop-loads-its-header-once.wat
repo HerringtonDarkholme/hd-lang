@@ -2,100 +2,108 @@
 (module
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 2 funcref))
-  (func $multiply (param $n i32) (result f64) (local $b.buffer.ptr i32) (local $b.len i32) (local $c.buffer.ptr i32) (local $c.len i32) (local $t0 i32) (local $k i32) (local $key'1 i32) (local $aik f64) (local $j i32) (local $idx i32) (local $key'2 i32) (local $prev f64) (local $t1 f64)
+  (func $multiply (param $n i32) (result f64) (local $b.buffer.ptr i32) (local $b.len i32) (local $c.buffer.ptr i32) (local $c.len i32) (local $t0 i32) (local $value'2 i32) (local $key'1 i32) (local $aik f64) (local $value'1 i32) (local $idx i32) (local $key'2 i32) (local $prev f64) (local $t1 f64)
     ;; ...
     block
       loop
-        ;; ...
         block
-          loop
+          block
             ;; ...
-    ;; 25 |             for j in 0..n:
-            i32.const 0
-            local.set $key'1
             block
               loop
-                local.get $key'1
-                local.get $n
-                i32.lt_u
-                i32.eqz
-                br_if 1
-                local.get $key'1
-                local.set $j
-                local.get $key'1
-                i32.const 1
-                i32.add
-                local.set $key'1
-    ;; 26 |                 idx := i * n + j
-                local.get $t0
-                local.get $n
-                i32.mul
-                local.get $j
-                i32.add
-                local.tee $idx
-    ;; 27 |                 prev := c[idx]
-                local.tee $key'2
-                local.get $c.len
-                i32.ge_u
-                if
-                  i32.const 391 ;; &"index-out-of-bounds"
-                  i32.const 19
-                  i32.const 410 ;; &"list index out of bounds"
-                  i32.const 24
-                  i32.const 0
-                  call_indirect $table0 (param i32 i32 i32 i32)
-                  unreachable
-                end
-                local.get $c.buffer.ptr
-                local.get $key'2
-                i32.const 8
-                i32.mul
-                i32.add
-                f64.load $heap
-                local.set $prev
-    ;; 28 |                 add := aik * b[k * n + j]
-                local.get $k
-                local.get $n
-                i32.mul
-                local.get $j
-                i32.add
-                local.tee $j
-                local.get $b.len
-                i32.ge_u
-                if
-                  i32.const 391 ;; &"index-out-of-bounds"
-                  i32.const 19
-                  i32.const 410 ;; &"list index out of bounds"
-                  i32.const 24
-                  i32.const 0
-                  call_indirect $table0 (param i32 i32 i32 i32)
-                  unreachable
-                end
-                local.get $b.buffer.ptr
-                local.get $j
-                i32.const 8
-                i32.mul
-                i32.add
-                f64.load $heap
-                local.set $t1
-    ;; 29 |                 c[idx] = prev + add
-                local.get $prev
-    ;; 28 |                 add := aik * b[k * n + j]
-                local.get $aik
-                local.get $t1
-                f64.mul
-    ;; 29 |                 c[idx] = prev + add
-                f64.add
-                local.set $prev
-                local.get $c.buffer.ptr
-                local.get $idx
-                i32.const 8
-                i32.mul
-                i32.add
-                local.get $prev
-                f64.store $heap
+                block
+                  block
+                    ;; ...
     ;; 25 |             for j in 0..n:
-                br 0
+                    i32.const 0
+                    local.set $key'1
+                    block
+                      loop
+                        local.get $key'1
+                        local.get $n
+                        i32.ge_u
+                        br_if 1
+                        local.get $key'1
+                        local.tee $value'1
+                        i32.const 1
+                        i32.add
+                        local.set $key'1
+    ;; 26 |                 idx := i * n + j
+                        local.get $t0
+                        local.get $n
+                        i32.mul
+                        local.get $value'1
+                        i32.add
+                        local.tee $idx
+    ;; 27 |                 prev := c[idx]
+                        local.tee $key'2
+                        local.get $c.len
+                        i32.ge_u
+                        if
+                          i32.const 391 ;; &"index-out-of-bounds"
+                          i32.const 19
+                          i32.const 410 ;; &"list index out of bounds"
+                          i32.const 24
+                          i32.const 0
+                          call_indirect $table0 (param i32 i32 i32 i32)
+                          unreachable
+                        end
+                        local.get $c.buffer.ptr
+                        local.get $key'2
+                        i32.const 8
+                        i32.mul
+                        i32.add
+                        f64.load $heap
+                        local.set $prev
+    ;; 28 |                 add := aik * b[k * n + j]
+                        local.get $value'2
+                        local.get $n
+                        i32.mul
+                        local.get $value'1
+                        i32.add
+                        local.tee $value'1
+                        local.get $b.len
+                        i32.ge_u
+                        if
+                          i32.const 391 ;; &"index-out-of-bounds"
+                          i32.const 19
+                          i32.const 410 ;; &"list index out of bounds"
+                          i32.const 24
+                          i32.const 0
+                          call_indirect $table0 (param i32 i32 i32 i32)
+                          unreachable
+                        end
+                        local.get $b.buffer.ptr
+                        local.get $value'1
+                        i32.const 8
+                        i32.mul
+                        i32.add
+                        f64.load $heap
+                        local.set $t1
+    ;; 29 |                 c[idx] = prev + add
+                        local.get $prev
+    ;; 28 |                 add := aik * b[k * n + j]
+                        local.get $aik
+                        local.get $t1
+                        f64.mul
+    ;; 29 |                 c[idx] = prev + add
+                        f64.add
+                        local.set $prev
+                        local.get $c.buffer.ptr
+                        local.get $idx
+                        i32.const 8
+                        i32.mul
+                        i32.add
+                        local.get $prev
+                        f64.store $heap
+    ;; 25 |             for j in 0..n:
+                        br 0
+                      end
+                    end
+                    ;; ...
+                  end
+                end
+                ;; ...
               end
             end
             ;; ...

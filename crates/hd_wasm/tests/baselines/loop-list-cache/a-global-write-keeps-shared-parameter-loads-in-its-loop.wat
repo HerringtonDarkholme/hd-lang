@@ -3,18 +3,16 @@
   (import "fixture" "impl[T] List[T].reserve_for[usize]" (func $"impl[T] List[T].reserve_for[usize]" (param i32 i32)))
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 2 funcref))
-  (func $read_after_global_resize (param $read i32) (result i32) (local $total i32) (local $t0 i32) (local $i i32) (local $size i32)
+  (func $read_after_global_resize (param $read i32) (result i32) (local $total i32) (local $t0 i32) (local $value i32) (local $size i32)
     ;; 9 |     for i in 0..3:
     block
       loop
         local.get $t0
         i32.const 3
-        i32.lt_u
-        i32.eqz
+        i32.ge_u
         br_if 1
         local.get $t0
-        local.set $i
-        local.get $t0
+        local.tee $value
         i32.const 1
         i32.add
         local.set $t0
@@ -53,7 +51,7 @@
         i32.const 4
         i32.mul
         i32.add
-        local.get $i
+        local.get $value
         i32.store $heap
         i32.const 32
         local.get $size
@@ -62,9 +60,9 @@
         i32.store $heap
     ;; 11 |         total += read[3 + i]
         i32.const 3
-        local.get $i
+        local.get $value
         i32.add
-        local.tee $i
+        local.tee $value
         local.get $read
         i32.load $heap offset=8
         i32.ge_u
@@ -80,7 +78,7 @@
         local.get $total
         local.get $read
         i32.load $heap
-        local.get $i
+        local.get $value
         i32.const 4
         i32.mul
         i32.add

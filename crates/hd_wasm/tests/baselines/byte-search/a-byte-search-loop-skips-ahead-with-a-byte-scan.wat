@@ -148,7 +148,7 @@
     i32.const 0
     i32.const 0
   )
-  (func $for_search (param $xs i32) (param $a i32) (param $b i32) (result i32 i32) (local $t0 i32) (local $i i32) (local $key i32)
+  (func $for_search (param $xs i32) (param $a i32) (param $b i32) (result i32 i32) (local $t0 i32) (local $value i32)
     ;; 19 |     for i in a..b:
     local.get $xs
     i32.load $heap offset=8
@@ -156,97 +156,90 @@
     local.get $xs
     i32.load $heap
     local.set $xs
-    block
-      loop
-        local.get $a
-        local.get $b
-        i32.lt_u
-        i32.eqz
-        br_if 1
-        local.get $a
-        local.tee $i
-        local.get $a
-        i32.const 1
-        i32.add
-        local.set $a
-    ;; 20 |         if xs[i] == 10:
-        local.tee $key
-        local.get $t0
-        i32.ge_u
-        if
-          i32.const 239 ;; &"index-out-of-bounds"
-          i32.const 19
-          i32.const 258 ;; &"list index out of bounds"
-          i32.const 24
-          i32.const 0
-          call_indirect $table0 (param i32 i32 i32 i32)
-          unreachable
-        end
-        local.get $xs
-        local.get $key
-        i32.add
-        i32.load8_u $heap
-        i32.const 10
-        i32.eq
-        if
-    ;; 21 |             return .Some(i)
-          i32.const 1
-          local.get $i
-          return
-    ;; 20 |         if xs[i] == 10:
-        end
-    ;; 19 |     for i in a..b:
-        block
-          local.get $b
-          local.set $i
-          local.get $a
-          local.get $i
-          i32.ge_u
-          br_if 0
-          local.get $a
-          local.get $t0
-          i32.ge_u
-          br_if 0
-          local.get $t0
-          local.get $i
-          local.get $t0
-          local.get $i
-          i32.lt_u
-          select
-          local.set $i
+    local.get $b
+    local.get $t0
+    i32.le_u
+    if
+      block
+        loop
           block
-            loop
-              local.get $i
+            block
               local.get $a
-              i32.sub
-              i32.const 16
-              i32.lt_u
-              br_if 1
-              local.get $xs
+              local.get $b
+              i32.ge_u
+              br_if 3
               local.get $a
-              i32.add
-              v128.load $heap align=1
-              v128.const i32x4 0x0a0a0a0a 0x0a0a0a0a 0x0a0a0a0a 0x0a0a0a0a
-              i8x16.eq
-              i8x16.bitmask
-              local.tee $key
-              if
-                local.get $a
-                local.get $key
-                i32.ctz
-                i32.add
-                local.set $a
-                br 2
-              end
-              local.get $a
-              i32.const 16
+              local.tee $value
+              i32.const 1
               i32.add
               local.set $a
-              br 0
+    ;; 20 |         if xs[i] == 10:
+              local.get $xs
+              local.get $value
+              i32.add
+              i32.load8_u $heap
+              i32.const 10
+              i32.eq
+              if
+    ;; 21 |             return .Some(i)
+                i32.const 1
+                local.get $value
+                return
+    ;; 20 |         if xs[i] == 10:
+              end
+    ;; 19 |     for i in a..b:
+              br 1
             end
           end
+          br 0
         end
-        br 0
+      end
+    else
+      block
+        loop
+          block
+            block
+              local.get $a
+              local.get $b
+              i32.ge_u
+              br_if 3
+              local.get $a
+              local.tee $value
+              i32.const 1
+              i32.add
+              local.set $a
+    ;; 20 |         if xs[i] == 10:
+              local.get $value
+              local.get $t0
+              i32.ge_u
+              if
+                i32.const 239 ;; &"index-out-of-bounds"
+                i32.const 19
+                i32.const 258 ;; &"list index out of bounds"
+                i32.const 24
+                i32.const 0
+                call_indirect $table0 (param i32 i32 i32 i32)
+                unreachable
+              end
+              local.get $xs
+              local.get $value
+              i32.add
+              i32.load8_u $heap
+              i32.const 10
+              i32.eq
+              if
+    ;; 21 |             return .Some(i)
+                i32.const 1
+                local.get $value
+                return
+    ;; 20 |         if xs[i] == 10:
+              end
+    ;; 19 |     for i in a..b:
+              br 1
+            end
+          end
+          br 0
+        end
       end
     end
     i32.const 0

@@ -64,6 +64,7 @@ pub(crate) struct Builder {
     choice: (ChoiceKind, u32),
     pub(crate) local: LocalId,
     depth: usize,
+    cause: crate::report_origins::Cause,
 }
 
 impl Ck<'_, '_> {
@@ -191,13 +192,13 @@ impl Ck<'_, '_> {
         }
     }
 
-    /// Starts building a value of `c` through `trait_`: its
-    /// `literal_with_capacity(capacity)`, held in a local the builder's
-    /// calls extend in place. The trait's arguments are `targs` where the
+    /// Prepare the builder local. Its one constructor call can wait until
+    /// the comprehension cursor supplies a capacity hint. The trait's
+    /// arguments are `targs` where the
     /// literal default's implementation gives them, so the items' types
     /// reach the target's parameters with no wait on its bounds, else
     /// fresh variables the implementation the solver picks fixes.
-    pub(crate) fn start_builder(
+    pub(crate) fn prepare_builder(
         &mut self,
         trait_: hd_base::DefId,
         Target {
@@ -206,7 +207,6 @@ impl Ck<'_, '_> {
             report_root,
             proof,
         }: Target,
-        capacity: Ref,
         n: NodeRef<'_>,
     ) -> StageResult<Builder> {
         let pool = self.pool();
@@ -218,7 +218,6 @@ impl Ck<'_, '_> {
                 .map(|_| self.infer.fresh(pool, VarKind::General))
                 .collect()
         });
-        let mut default_args = None;
         let root = report_root.unwrap_or(c);
         let cause = self.construction_cause(n.index(), c);
         let outer_site = self.report_site.replace(cause);
@@ -227,7 +226,6 @@ impl Ck<'_, '_> {
                 self.require_root_answer_noting(tref, answer, n, Code::UnsatisfiedTraitBound, root)?
             } else {
                 let tl = pool.list(&targs);
-                default_args = Some(tl);
                 self.require_root_bound_noting(
                     TraitRef {
                         trait_,
@@ -247,32 +245,25 @@ impl Ck<'_, '_> {
         if expected {
             self.resolve_literal_arguments(&mut targs);
         }
-        let tl = default_args.unwrap_or_else(|| pool.list(&targs));
-        let choice = self.choice_of(ev.as_ref());
-        let empty = Callee::TraitMethod {
-            trait_,
-            method: names.member(trait_, PathKind::Member, "literal_with_capacity"),
-            self_ty: c,
-            targs: tl,
-            choice,
-        };
-        let (v, _) = self.emit_call(&empty, &[capacity], c, false, false, n);
-        self.report_origins
-            .set_value(v, Some(cause), self.open_trials != 0);
-        let (local, depth) = self.hold(v, c, n);
+        let local = self.b.local(
+            c,
+            names.syms.intern("$ref"),
+            hd_tir::ir::local_flags::ASSIGNED,
+            n.index(),
+        );
         Ok(Builder {
             trait_,
             ty: c,
             targs,
-            choice,
+            choice: self.choice_of(ev.as_ref()),
             local,
-            depth,
+            depth: self.scopes.depth(),
+            cause,
         })
     }
 
-    /// Starts `bd`'s value, still empty, again with room for `capacity`
-    /// items, as a comprehension does once its round count is known.
-    pub(crate) fn builder_reserve(&mut self, bd: &Builder, capacity: Ref, n: NodeRef<'_>) {
+    /// Initialize once, immediately before the clauses that populate it.
+    pub(crate) fn init_builder(&mut self, bd: &Builder, capacity: Ref, n: NodeRef<'_>) {
         let pool = self.pool();
         let empty = Callee::TraitMethod {
             trait_: bd.trait_,
@@ -282,7 +273,9 @@ impl Ck<'_, '_> {
             choice: bd.choice,
         };
         let (v, _) = self.emit_call(&empty, &[capacity], bd.ty, false, false, n);
-        self.b.set(bd.local, v, n.index());
+        self.report_origins
+            .set_value(v, Some(bd.cause), self.open_trials != 0);
+        self.set_local(bd.local, v, n.index());
     }
 
     /// A `&mut` of the value `bd` builds, for one of its calls.
@@ -367,7 +360,8 @@ impl Ck<'_, '_> {
             report_root: None,
             proof: None,
         };
-        let bd = self.start_builder(trait_, target, capacity, n)?;
+        let bd = self.prepare_builder(trait_, target, n)?;
+        self.init_builder(&bd, capacity, n);
         for &(x, spread) in parts {
             if spread {
                 let t = self.b.ty_of(x);
@@ -409,7 +403,8 @@ impl Ck<'_, '_> {
         let capacity = self
             .b
             .const_value(Ty::prim(Prim::Usize), u64::try_from(written).unwrap_or(0));
-        let bd = self.start_builder(trait_, target, capacity, n)?;
+        let bd = self.prepare_builder(trait_, target, n)?;
+        self.init_builder(&bd, capacity, n);
         let parts = self.joined_items(&bd.targs.clone(), &mut Vec::new(), &mut |this, sites| {
             this.literal_items(kids, map, sites, c)
         })?;

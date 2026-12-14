@@ -75,7 +75,7 @@
     i32.add
     i32.store $heap offset=8
   )
-  (func $lines (param $level.0 i32) (param $level.1 i32) (result i32 i32) (local $names.buffer.ptr i32) (local $names.buffer.capacity i32) (local $t1 i32) (local $t0 i32) (local $row i32) (local $t2 i32) (local $t3 i32) (local $remaining i64) (local $t4 i32) (local $text.0 i32) (local $t5 i32) (local $t6 i32) (local $t7 i32) (local $t8 i32) (local $t9 i32) (local $t10 i32) (local $at i32)
+  (func $lines (param $level.0 i32) (param $level.1 i32) (result i32 i32) (local $names.buffer.ptr i32) (local $names.buffer.capacity i32) (local $t1 i32) (local $t0 i32) (local $value i32) (local $t2 i32) (local $t3 i32) (local $remaining i64) (local $t4 i32) (local $text.0 i32) (local $t5 i32) (local $t6 i32) (local $t7 i32) (local $t8 i32) (local $t9 i32) (local $t10 i32) (local $at i32)
     ;; 14 |     let mut names: List[string] = []
     global.get $stack
     global.get $stack_limit
@@ -146,10 +146,10 @@
     local.tee $names.buffer.ptr
     i32.const 1
     local.set $t1
-    local.tee $row
+    local.tee $value
     i32.const 392 ;; &"north"
     i32.store $heap
-    local.get $row
+    local.get $value
     i32.const 5
     i32.store $heap offset=4
     ;; 16 |     names.push("south")
@@ -210,10 +210,10 @@
     local.get $names.buffer.ptr
     i32.const 8
     i32.add
-    local.tee $row
+    local.tee $value
     i32.const 397 ;; &"south"
     i32.store $heap
-    local.get $row
+    local.get $value
     i32.const 5
     i32.store $heap offset=4
     ;; 17 |     b := StringBuilder::new()
@@ -221,12 +221,12 @@
     i32.const 1
     i32.const 1
     call $room
-    local.set $row
+    local.set $value
     i32.const 36
     i32.const 1
     call $rt:new/class-3
     local.tee $t2
-    local.get $row
+    local.get $value
     i32.store $heap
     local.get $t2
     i32.const 0
@@ -257,26 +257,25 @@
       loop
         local.get $t3
         i32.const 4
-        i32.lt_u
-        i32.eqz
+        i32.ge_u
         br_if 1
         local.get $t3
-        local.tee $row
-        local.get $t3
+        local.tee $value
         i32.const 1
         i32.add
         local.set $t3
     ;; 19 |         b.push("${row % 86400} ${names[row % names.len()]} $level\n")
+        local.get $value
         i32.const 86400
         i32.rem_u
         i64.extend_i32_u
         local.tee $remaining
         call $unsigned_width
         local.set $t4
-        local.get $row
+        local.get $value
         i32.const 1
         i32.and
-        local.tee $row
+        local.tee $value
         i32.const 2
         i32.ge_u
         if
@@ -289,15 +288,15 @@
           unreachable
         end
         local.get $names.buffer.ptr
-        local.get $row
+        local.get $value
         i32.const 8
         i32.mul
         i32.add
-        local.tee $row
+        local.tee $value
         i32.load $heap
-        local.get $row
+        local.get $value
         i32.load $heap offset=4
-        local.set $row
+        local.set $value
         local.tee $text.0
         if
           local.get $text.0
@@ -307,7 +306,7 @@
         i32.const 1
         i32.add
         local.tee $t5
-        local.get $row
+        local.get $value
         i32.add
         local.tee $t6
         i32.const 1
@@ -360,7 +359,7 @@
         local.get $t5
         i32.add
         local.get $text.0
-        local.get $row
+        local.get $value
         call $rt:memory_copy/0/0
         local.get $text.0
         if

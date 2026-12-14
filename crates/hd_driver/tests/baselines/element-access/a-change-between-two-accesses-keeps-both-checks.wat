@@ -605,7 +605,7 @@
     local.get $xs.len
     call $rt:release_spilled
   )
-  (func $before_loop (param $xs.buffer.ptr i32) (param $xs.buffer.capacity i32) (param $xs.len i32) (param $j i32) (param $n i32) (result i64) (local $t0 i32) (local $s i64) (local $t1 i32) (local $value i64)
+  (func $before_loop (param $xs.buffer.ptr i32) (param $xs.buffer.capacity i32) (param $xs.len i32) (param $j i32) (param $n i32) (result i64) (local $t0 i32) (local $s i64) (local $value i64)
     ;; 57 |     let mut ys = xs
     global.get $stack
     global.get $stack_limit
@@ -671,17 +671,18 @@
     i64.load $heap
     local.set $s
     ;; 59 |     for _ in 0..n:
+    i32.const 0
+    local.set $xs.buffer.ptr
     block
       loop
-        local.get $t1
+        local.get $xs.buffer.ptr
         local.get $n
-        i32.lt_u
-        i32.eqz
+        i32.ge_u
         br_if 1
-        local.get $t1
+        local.get $xs.buffer.ptr
         i32.const 1
         i32.add
-        local.set $t1
+        local.set $xs.buffer.ptr
     ;; 60 |         s += ys[j]
         local.get $j
         local.get $t0
@@ -710,15 +711,15 @@
         local.set $value
         local.get $t0
         i32.load $heap offset=16
-        local.set $xs.buffer.ptr
+        local.set $xs.buffer.capacity
         local.get $t0
         i32.load $heap offset=12
-        local.get $xs.buffer.ptr
+        local.get $xs.buffer.capacity
         i32.le_u
         if
           i32.const 1
           i32.const -1
-          local.get $xs.buffer.ptr
+          local.get $xs.buffer.capacity
           i32.sub
           i32.gt_u
           if
@@ -733,21 +734,21 @@
           local.get $t0
           i32.const 8
           i32.add
-          local.get $xs.buffer.ptr
+          local.get $xs.buffer.capacity
           i32.const 1
           i32.add
           call $"impl[T] List[T].reserve_for[i64]"
         end
         local.get $t0
         i32.load $heap offset=8
-        local.get $xs.buffer.ptr
+        local.get $xs.buffer.capacity
         i32.const 8
         i32.mul
         i32.add
         local.get $value
         i64.store $heap
         local.get $t0
-        local.get $xs.buffer.ptr
+        local.get $xs.buffer.capacity
         i32.const 1
         i32.add
         i32.store $heap offset=16

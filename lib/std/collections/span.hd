@@ -224,6 +224,10 @@ pub struct SpanIter[T, 'a]:
     end: usize
 
 impl[T, 'a] Iterator[&'a T] for SpanIter[T, 'a]:
+    fn size_hint(&self) -> (usize, usize?):
+        count := self.len()
+        (count, .Some(count))
+
     @inline
     fn next(&mut self) -> (&'a T)?:
         if self.at >= self.end:

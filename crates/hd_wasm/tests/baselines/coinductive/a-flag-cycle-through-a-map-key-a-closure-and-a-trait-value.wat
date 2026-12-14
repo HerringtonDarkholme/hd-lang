@@ -220,66 +220,71 @@
     i32.add
     global.set $stack
   )
-  (func $"impl Fast for Tree.regular#1" (param $env i32) (param $n i32) (param $ctx i32) (result i32) (local $t0 i32) (local $t1 i32)
+  (func $"impl Fast for Tree.regular#1" (param $env i32) (param $n i32) (param $ctx i32) (result i32) (local $value i32)
     ;; 43 |         bump := fn(n: i32) -> i32:
     local.get $env
     i32.load $heap offset=4
     local.set $env
     ;; 45 |             for i in 0..step:
+    i32.const 0
+    local.set $ctx
     block
       loop
-        local.get $t0
-        local.get $env
-        i32.lt_s
-        i32.eqz
-        br_if 1
-        local.get $t0
-        local.set $ctx
-        local.get $t0
-        i32.const 1
-        i32.add
-        local.set $t0
+        block
+          block
+            local.get $ctx
+            local.get $env
+            i32.ge_s
+            br_if 3
+            local.get $ctx
+            local.tee $value
+            i32.const 1
+            i32.add
+            local.set $ctx
     ;; 46 |                 t = t * 31 + i
-        local.get $n
-        i32.const 31
-        i32.mul
-        local.get $ctx
-        i32.add
-        local.tee $n
+            local.get $n
+            i32.const 31
+            i32.mul
+            local.get $value
+            i32.add
+            local.tee $n
     ;; 47 |                 if t > 1000:
-        i32.const 1000
-        i32.gt_s
-        if
+            i32.const 1000
+            i32.gt_s
+            if
     ;; 48 |                     t = t % 997
-          local.get $n
-          i32.const 997
-          i32.rem_s
-          local.set $n
+              local.get $n
+              i32.const 997
+              i32.rem_s
+              local.set $n
     ;; 47 |                 if t > 1000:
-        end
+            end
     ;; 45 |             for i in 0..step:
+            br 1
+          end
+        end
         br 0
       end
     end
     ;; 49 |             for i in 0..step:
+    i32.const 0
+    local.set $ctx
     block
       loop
-        local.get $t1
+        local.get $ctx
         local.get $env
-        i32.lt_s
-        i32.eqz
+        i32.ge_s
         br_if 1
-        local.get $t1
-        local.set $ctx
-        local.get $t1
+        local.get $ctx
+        local.tee $value
         i32.const 1
         i32.add
-        local.set $t1
+        local.set $ctx
     ;; 50 |                 t = t * 17 + i
         local.get $n
         i32.const 17
         i32.mul
-        local.get $ctx
+        local.get $value
         i32.add
         local.set $n
     ;; 49 |             for i in 0..step:

@@ -87,48 +87,47 @@
     i32.add
     global.set $stack
   )
-  (func $copied_sum (param $xs i32) (result f64) (local $total f64) (local $t1 i32) (local $t0 i32) (local $index i32) (local $value f64) (local $fallback f64)
+  (func $copied_sum (param $xs i32) (result f64) (local $total f64) (local $t1 i32) (local $t0 i32) (local $value'1 i32) (local $value'2 f64)
     ;; 31 |     for i in 0..xs.len():
+    i32.const 0
     local.get $xs
     i32.load $heap offset=8
     local.set $t0
+    local.set $t1
     block
       loop
         local.get $t1
         local.get $t0
-        i32.lt_u
-        i32.eqz
+        i32.ge_u
         br_if 1
+        local.get $t1
+        local.tee $value'1
+        i32.const 1
+        i32.add
+        local.set $t1
     ;; 32 |         total += xs.get(i).unwrap_or(0.0)
         block
           block
-    ;; 31 |     for i in 0..xs.len():
-            local.get $t1
-            local.get $t1
-            i32.const 1
-            i32.add
-            local.set $t1
-    ;; 32 |         total += xs.get(i).unwrap_or(0.0)
-            local.tee $index
+            local.get $value'1
             local.get $xs
             i32.load $heap offset=8
             i32.ge_u
             br_if 0
             local.get $xs
             i32.load $heap
-            local.get $index
+            local.get $value'1
             i32.const 8
             i32.mul
             i32.add
             call $"copy_clone[f64]"
-            local.set $value
+            local.set $value'2
             br 1
           end
-          local.get $fallback
-          local.set $value
+          f64.const 0x0p+0
+          local.set $value'2
         end
         local.get $total
-        local.get $value
+        local.get $value'2
         f64.add
         local.set $total
     ;; 31 |     for i in 0..xs.len():
@@ -159,48 +158,47 @@
     end
     i32.const 0
   )
-  (func $std_sum (param $xs i32) (result f64) (local $total f64) (local $t1 i32) (local $t0 i32) (local $index i32) (local $value f64) (local $fallback f64)
+  (func $std_sum (param $xs i32) (result f64) (local $total f64) (local $t1 i32) (local $t0 i32) (local $value'1 i32) (local $value'2 f64)
     ;; 23 |     for i in 0..xs.len():
+    i32.const 0
     local.get $xs
     i32.load $heap offset=8
     local.set $t0
+    local.set $t1
     block
       loop
         local.get $t1
         local.get $t0
-        i32.lt_u
-        i32.eqz
+        i32.ge_u
         br_if 1
+        local.get $t1
+        local.tee $value'1
+        i32.const 1
+        i32.add
+        local.set $t1
     ;; 24 |         total += xs.get(i).unwrap_or(0.0)
         block
           block
-    ;; 23 |     for i in 0..xs.len():
-            local.get $t1
-            local.get $t1
-            i32.const 1
-            i32.add
-            local.set $t1
-    ;; 24 |         total += xs.get(i).unwrap_or(0.0)
-            local.tee $index
+            local.get $value'1
             local.get $xs
             i32.load $heap offset=8
             i32.ge_u
             br_if 0
             local.get $xs
             i32.load $heap
-            local.get $index
+            local.get $value'1
             i32.const 8
             i32.mul
             i32.add
             call $"copy_clone[f64]"
-            local.set $value
+            local.set $value'2
             br 1
           end
-          local.get $fallback
-          local.set $value
+          f64.const 0x0p+0
+          local.set $value'2
         end
         local.get $total
-        local.get $value
+        local.get $value'2
         f64.add
         local.set $total
     ;; 23 |     for i in 0..xs.len():
@@ -254,36 +252,35 @@
     end
     f64.const 0x0p+0
   )
-  (func $user_sum (param $xs i32) (result f64) (local $total f64) (local $t1 i32) (local $t0 i32) (local $index i32) (local $v f64)
+  (func $user_sum (param $xs i32) (result f64) (local $total f64) (local $t1 i32) (local $t0 i32) (local $value i32) (local $v f64)
     ;; 17 |     for i in 0..xs.len():
+    i32.const 0
     local.get $xs
     i32.load $heap offset=8
     local.set $t0
+    local.set $t1
     block
       loop
         local.get $t1
         local.get $t0
-        i32.lt_u
-        i32.eqz
+        i32.ge_u
         br_if 1
+        local.get $t1
+        local.tee $value
+        i32.const 1
+        i32.add
+        local.set $t1
     ;; 18 |         total += pick(xs.get(i), 0.0)
         block
           block
-    ;; 17 |     for i in 0..xs.len():
-            local.get $t1
-            local.get $t1
-            i32.const 1
-            i32.add
-            local.set $t1
-    ;; 18 |         total += pick(xs.get(i), 0.0)
-            local.tee $index
+            local.get $value
             local.get $xs
             i32.load $heap offset=8
             i32.ge_u
             br_if 0
             local.get $xs
             i32.load $heap
-            local.get $index
+            local.get $value
             i32.const 8
             i32.mul
             i32.add

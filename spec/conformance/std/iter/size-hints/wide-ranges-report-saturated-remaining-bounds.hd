@@ -1,0 +1,38 @@
+# test: bounded integer range hints saturate only counts that exceed usize
+# Covers std-iter.size-hint.range and std-iter.size-hint.range-exhausted.
+use std.iter.DoubleEndedIterator
+use std.testing.assert_equal
+use std.num.Integer
+
+pub fn main() -> void:
+    maximum := usize::max_value()
+    let mut signed = (i32::min_value()..i32::max_value()).into_iter()
+    assert_equal(signed.size_hint(), (maximum, .Some(maximum)))
+    assert_equal(signed.next(), .Some(i32::min_value()))
+    assert_equal(signed.size_hint(), (maximum - 1, .Some(maximum - 1)))
+    let signed_full = (i32::min_value()..=i32::max_value()).into_iter()
+    assert_equal(signed_full.size_hint(), (maximum, .None))
+    let unsigned = (u32(0)..u32::max_value()).into_iter()
+    assert_equal(unsigned.size_hint(), (maximum, .Some(maximum)))
+    let unsigned_full = (u32(0)..=u32::max_value()).into_iter()
+    assert_equal(unsigned_full.size_hint(), (maximum, .None))
+    let indexes = (usize(0)..usize::max_value()).into_iter()
+    assert_equal(indexes.size_hint(), (maximum, .Some(maximum)))
+    let all_indexes = (usize(0)..=usize::max_value()).into_iter()
+    assert_equal(all_indexes.size_hint(), (maximum, .None))
+    let wide = (i64(0)..i64(4294967296)).into_iter()
+    assert_equal(wide.size_hint(), (maximum, .None))
+    let wide_inclusive = (i64(0)..=i64(4294967295)).into_iter()
+    assert_equal(wide_inclusive.size_hint(), (maximum, .None))
+    let full_wide = (i64::min_value()..=i64::max_value()).into_iter()
+    assert_equal(full_wide.size_hint(), (maximum, .None))
+    let mut small_wide = (i64(10)..=i64(13)).into_iter()
+    assert_equal(small_wide.size_hint(), (4, .Some(4)))
+    assert_equal(small_wide.next_back(), .Some(i64(13)))
+    assert_equal(small_wide.size_hint(), (3, .Some(3)))
+    let mut one = (i32(7)..=i32(7)).into_iter()
+    assert_equal(one.size_hint(), (1, .Some(1)))
+    assert_equal(one.next(), .Some(i32(7)))
+    assert_equal(one.size_hint(), (0, .Some(0)))
+    let empty = (u32(9)..u32(4)).into_iter()
+    assert_equal(empty.size_hint(), (0, .Some(0)))

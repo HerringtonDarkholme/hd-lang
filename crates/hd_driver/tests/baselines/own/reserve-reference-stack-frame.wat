@@ -7,7 +7,7 @@
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 2 funcref))
-  (func $reserved (param $count i32) (param $transform i32) (result i32 i32 i32) (local $output.buffer.ptr i32) (local $output.len i32) (local $t2 i32) (local $t1 i32) (local $index i32) (local $t3 i32) (local $t0 i32)
+  (func $reserved (param $count i32) (param $transform i32) (result i32 i32 i32) (local $output.buffer.ptr i32) (local $output.len i32) (local $t2 i32) (local $t1 i32) (local $value i32) (local $t3 i32) (local $t0 i32)
     ;; 19 |     let mut output = List::[usize].with_capacity(count)
     global.get $stack
     global.get $stack_limit
@@ -29,29 +29,29 @@
     call $room
     local.set $output.buffer.ptr
     ;; 20 |     for index in 0..count:
+    i32.const 0
     local.get $count
     local.set $t1
+    local.set $t2
     block
       loop
         local.get $t2
         local.get $t1
-        i32.lt_u
-        i32.eqz
+        i32.ge_u
         br_if 1
         local.get $t2
-        local.set $index
-        local.get $t2
+        local.tee $value
         i32.const 1
         i32.add
         local.set $t2
     ;; 21 |         output.push(transform(index))
         local.get $transform
-        local.get $index
+        local.get $value
         i32.const 0
         local.get $transform
         i32.load $heap
         call_indirect $table0 (param i32 i32 i32) (result i32)
-        local.set $index
+        local.set $value
         local.get $count
         local.get $output.len
         i32.le_u
@@ -127,7 +127,7 @@
         i32.const 4
         i32.mul
         i32.add
-        local.get $index
+        local.get $value
         i32.store $heap
         local.get $output.len
         i32.const 1
@@ -147,7 +147,7 @@
     i32.add
     global.set $stack
   )
-  (func $unreserved (param $count i32) (param $transform i32) (result i32 i32 i32) (local $output.buffer.capacity i32) (local $output.buffer.ptr i32) (local $output.len i32) (local $t1 i32) (local $index i32) (local $t2 i32) (local $t0 i32)
+  (func $unreserved (param $count i32) (param $transform i32) (result i32 i32 i32) (local $output.buffer.ptr i32) (local $output.buffer.capacity i32) (local $output.len i32) (local $t1 i32) (local $value i32) (local $t2 i32) (local $t0 i32)
     ;; 12 |     let mut output: List[usize] = []
     global.get $stack
     global.get $stack_limit
@@ -173,23 +173,21 @@
       loop
         local.get $t1
         local.get $count
-        i32.lt_u
-        i32.eqz
+        i32.ge_u
         br_if 1
         local.get $t1
-        local.set $index
-        local.get $t1
+        local.tee $value
         i32.const 1
         i32.add
         local.set $t1
     ;; 14 |         output.push(transform(index))
         local.get $transform
-        local.get $index
+        local.get $value
         i32.const 0
         local.get $transform
         i32.load $heap
         call_indirect $table0 (param i32 i32 i32) (result i32)
-        local.set $index
+        local.set $value
         local.get $output.buffer.capacity
         local.get $output.len
         i32.le_u
@@ -265,7 +263,7 @@
         i32.const 4
         i32.mul
         i32.add
-        local.get $index
+        local.get $value
         i32.store $heap
         local.get $output.len
         i32.const 1

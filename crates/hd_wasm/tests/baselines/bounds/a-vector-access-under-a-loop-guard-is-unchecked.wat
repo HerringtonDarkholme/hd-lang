@@ -3,64 +3,80 @@
   (import "fixture" "rt:panic'1" (func $rt:panic'1))
   (import "fixture" "rt:panic'2" (func $rt:panic'2))
   (import "fixture" "heap" (memory $heap 1))
-  (func $lanes (param $v.0 v128) (param $v.1 v128) (result i32) (local $total i32) (local $t0 i32) (local $t1 i32) (local $t2 i32)
+  (func $lanes (param $v.0 v128) (param $v.1 v128) (result i32) (local $total i32) (local $self.start i32) (local $self.end i32) (local $value i32) (local $t0 i32)
+    ;; 38 |     let total: u32 = 0
+    i32.const 0
     ;; 39 |     for k in 0..8:
+    i32.const 8
+    local.set $self.end
+    local.set $self.start
+    block
+      br 0
+    end
     block
       loop
-        local.get $t0
-        i32.const 8
-        i32.lt_u
-        i32.eqz
-        br_if 1
-        local.get $t0
-        local.get $t0
-        i32.const 1
-        i32.add
-        local.set $t0
+        block
+          block
+            block
+              block
+                local.get $self.start
+                local.get $self.end
+                i32.ge_u
+                br_if 5
+                local.get $self.start
+                local.tee $value
+                i32.const 1
+                i32.add
+                local.set $self.start
+                br 1
+              end
+            end
     ;; 40 |         total += v.lane(k)
-        local.set $t1
-        local.get $v.0
-        local.get $t1
-        i32.const 2
-        i32.shl
-        i32.const 0
-        i32.sub
-        local.set $t2
-        i32.const 128
-        local.get $t2
-        local.get $t2
-        i32.const 16
-        i32.ge_u
-        select
-        i8x16.splat
-        v128.const i32x4 0x03020100 0x03020100 0x03020100 0x03020100
-        i8x16.add
-        i8x16.swizzle
-        local.get $v.1
-        local.get $t1
-        i32.const 2
-        i32.shl
-        i32.const 16
-        i32.sub
-        local.set $t1
-        i32.const 128
-        local.get $t1
-        local.get $t1
-        i32.const 16
-        i32.ge_u
-        select
-        i8x16.splat
-        v128.const i32x4 0x03020100 0x03020100 0x03020100 0x03020100
-        i8x16.add
-        i8x16.swizzle
-        v128.or
-        i32x4.extract_lane 0
-        local.set $t1
-        local.get $total
-        local.get $t1
-        i32.add
-        local.set $total
+            local.get $v.0
+            local.get $value
+            i32.const 2
+            i32.shl
+            i32.const 0
+            i32.sub
+            local.set $t0
+            i32.const 128
+            local.get $t0
+            local.get $t0
+            i32.const 16
+            i32.ge_u
+            select
+            i8x16.splat
+            v128.const i32x4 0x03020100 0x03020100 0x03020100 0x03020100
+            i8x16.add
+            i8x16.swizzle
+            local.get $v.1
+            local.get $value
+            i32.const 2
+            i32.shl
+            i32.const 16
+            i32.sub
+            local.set $value
+            i32.const 128
+            local.get $value
+            local.get $value
+            i32.const 16
+            i32.ge_u
+            select
+            i8x16.splat
+            v128.const i32x4 0x03020100 0x03020100 0x03020100 0x03020100
+            i8x16.add
+            i8x16.swizzle
+            v128.or
+            i32x4.extract_lane 0
+            local.set $value
+            local.get $total
+            local.get $value
+            i32.add
+            local.set $total
     ;; 39 |     for k in 0..8:
+            br 1
+          end
+        end
         br 0
       end
     end
@@ -114,70 +130,84 @@
     ;; 17 |     lines
     local.get $lines
   )
-  (func $unchecked_lanes (param $v.0 v128) (param $v.1 v128) (param $n i32) (result i32) (local $total i32) (local $t0 i32) (local $t1 i32) (local $t2 i32)
+  (func $unchecked_lanes (param $v.0 v128) (param $v.1 v128) (param $n i32) (result i32) (local $total i32) (local $self.start i32) (local $value i32) (local $t0 i32)
     ;; 45 |     for k in 0..n:
+    i32.const 0
+    local.set $self.start
+    block
+      br 0
+    end
     block
       loop
-        local.get $t0
-        local.get $n
-        i32.lt_u
-        i32.eqz
-        br_if 1
-        local.get $t0
-        local.get $t0
-        i32.const 1
-        i32.add
-        local.set $t0
+        block
+          block
+            block
+              block
+                local.get $self.start
+                local.get $n
+                i32.ge_u
+                br_if 5
+                local.get $self.start
+                local.tee $value
+                i32.const 1
+                i32.add
+                local.set $self.start
+                br 1
+              end
+            end
     ;; 46 |         total += v.lane(k)
-        local.tee $t1
-        i32.const 8
-        i32.ge_u
-        if
-          call $rt:panic'1
-          unreachable
-        end
-        local.get $v.0
-        local.get $t1
-        i32.const 2
-        i32.shl
-        i32.const 0
-        i32.sub
-        local.set $t2
-        i32.const 128
-        local.get $t2
-        local.get $t2
-        i32.const 16
-        i32.ge_u
-        select
-        i8x16.splat
-        v128.const i32x4 0x03020100 0x03020100 0x03020100 0x03020100
-        i8x16.add
-        i8x16.swizzle
-        local.get $v.1
-        local.get $t1
-        i32.const 2
-        i32.shl
-        i32.const 16
-        i32.sub
-        local.set $t1
-        i32.const 128
-        local.get $t1
-        local.get $t1
-        i32.const 16
-        i32.ge_u
-        select
-        i8x16.splat
-        v128.const i32x4 0x03020100 0x03020100 0x03020100 0x03020100
-        i8x16.add
-        i8x16.swizzle
-        v128.or
-        i32x4.extract_lane 0
-        local.set $t1
-        local.get $total
-        local.get $t1
-        i32.add
-        local.set $total
+            local.get $value
+            i32.const 8
+            i32.ge_u
+            if
+              call $rt:panic'1
+              unreachable
+            end
+            local.get $v.0
+            local.get $value
+            i32.const 2
+            i32.shl
+            i32.const 0
+            i32.sub
+            local.set $t0
+            i32.const 128
+            local.get $t0
+            local.get $t0
+            i32.const 16
+            i32.ge_u
+            select
+            i8x16.splat
+            v128.const i32x4 0x03020100 0x03020100 0x03020100 0x03020100
+            i8x16.add
+            i8x16.swizzle
+            local.get $v.1
+            local.get $value
+            i32.const 2
+            i32.shl
+            i32.const 16
+            i32.sub
+            local.set $value
+            i32.const 128
+            local.get $value
+            local.get $value
+            i32.const 16
+            i32.ge_u
+            select
+            i8x16.splat
+            v128.const i32x4 0x03020100 0x03020100 0x03020100 0x03020100
+            i8x16.add
+            i8x16.swizzle
+            v128.or
+            i32x4.extract_lane 0
+            local.set $value
+            local.get $total
+            local.get $value
+            i32.add
+            local.set $total
     ;; 45 |     for k in 0..n:
+            br 1
+          end
+        end
         br 0
       end
     end

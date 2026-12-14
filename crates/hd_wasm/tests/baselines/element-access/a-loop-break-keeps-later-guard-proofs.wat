@@ -2,25 +2,26 @@
 (module
   (import "fixture" "heap" (memory $heap 1))
   (import "fixture" "table0" (table $table0 2 funcref))
-  (func $reuse (param $items i32) (param $key i32) (param $turns i32) (param $rounds i32) (result i32) (local $total i32) (local $t1 i32) (local $t0 i32) (local $cursor i32) (local $t2 i32)
+  (func $reuse (param $items i32) (param $key i32) (param $turns i32) (param $rounds i32) (result i32) (local $total i32) (local $t0 i32) (local $t1 i32) (local $cursor i32) (local $t2 i32)
     ;; 20 |     for _ in 0..rounds:
+    i32.const 0
+    local.set $t0
     local.get $items
     i32.load $heap offset=8
-    local.set $t0
+    local.set $t1
     local.get $items
     i32.load $heap
     local.set $items
     block
       loop
-        local.get $t1
+        local.get $t0
         local.get $rounds
-        i32.lt_u
-        i32.eqz
+        i32.ge_u
         br_if 1
-        local.get $t1
+        local.get $t0
         i32.const 1
         i32.add
-        local.set $t1
+        local.set $t0
     ;; 21 |         first := checked_after_loop(items, index, turns)
         i32.const 0
         local.set $cursor
@@ -39,7 +40,7 @@
           end
         end
         local.get $key
-        local.get $t0
+        local.get $t1
         i32.ge_u
         if
           i32.const 239 ;; &"index-out-of-bounds"
