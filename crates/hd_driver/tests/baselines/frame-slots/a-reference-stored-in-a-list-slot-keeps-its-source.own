@@ -45,11 +45,11 @@ app/main/replaced
   %29 = LoanBegin %28 #0 : ()
   %30 = Store [$5] %28 : ()
   %31 = Drop [%26] : ()
-  %32 = Ref mut local frame [$4] : &mut List[&P]
-  %33 = Ref local frame [$2] : &P
-  %34 = Store [$7] %32 : ()
+  %32 = Ref local frame [$2] : &P
+  %33 = Ref mut local frame [$4] : &mut List[&P]
+  %34 = Store [$7] %33 : ()
   %35 = Store [$8] 0:usize : ()
-  %36 = Store [$9] %33 : ()
+  %36 = Store [$9] %32 : ()
   %37 = Read copy [$8] : usize
   %38 = Store [$12] %37 : ()
   %39 = Read copy [$12] : usize

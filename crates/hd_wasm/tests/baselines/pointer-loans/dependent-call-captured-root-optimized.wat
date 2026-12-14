@@ -155,14 +155,6 @@
     i32.load $heap
     local.set $t1
     ;; 15 |     change()
-    local.get $t0
-    i32.load $heap offset=44
-    i32.const 2097152
-    i32.and
-    if
-      call $rt:panic'2
-      unreachable
-    end
     i32.const 8
     i32.const 1
     call $rt:new/class-1
@@ -172,6 +164,14 @@
     local.get $t2
     i32.const 1
     i32.store $heap offset=4
+    local.get $t0
+    i32.load $heap offset=44
+    i32.const 2097152
+    i32.and
+    if
+      call $rt:panic'2
+      unreachable
+    end
     local.get $t0
     i32.load $heap offset=44
     i32.const 4128768

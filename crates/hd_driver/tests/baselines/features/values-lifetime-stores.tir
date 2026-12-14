@@ -23,10 +23,10 @@ fn index['a](by: &mut Map[string, &'a User], u: &'a User) -> void:
 > app/main/index
 >   local $0 by: &mut Map[string, &User] [param read]
 >   local $1 u: &User [param read]
->   %0 = Read borrow [$0] : &mut Map[string, &User]
->   %1 = Read copy [*$1 .name] : string
->   %2 = Read copy [$1] : &User
->   %3 = Call std/ops/IndexSet.index_set for Map[string, &User] [string, &User] via Impl (%0, %1, %2) : ()
+>   %0 = Read copy [*$1 .name] : string
+>   %1 = Read copy [$1] : &User
+>   %2 = Read borrow [$0] : &mut Map[string, &User]
+>   %3 = Call std/ops/IndexSet.index_set for Map[string, &User] [string, &User] via Impl (%2, %0, %1) : ()
 >   %4 = Block - : ()
 
 fn total(a: User, b: User) -> usize:

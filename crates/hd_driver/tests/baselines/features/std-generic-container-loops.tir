@@ -116,21 +116,21 @@ impl[T < Copy & Ord] Queue[T]:
 >   %56 = Break L0 - : never
 >   %57 = Block - : never
             self.items[parent] = self.items[larger]
->   %65 = Ref mut local [*$0 .items] : &mut List[T]
->   %66 = Read copy [$4] : usize
->   %67 = Ref local [*$0 .items] : &List[T]
->   %68 = Read copy [$6] : usize
->   %69 = Call std/ops/Index.index for List[T] [usize] via Impl (%67, %68) : &T
->   %70 = Read copy [*%69] : T
->   %71 = Call std/ops/IndexSet.index_set for List[T] [usize, T] via Impl (%65, %66, %70) : ()
+>   %65 = Read copy [$4] : usize
+>   %66 = Ref local [*$0 .items] : &List[T]
+>   %67 = Read copy [$6] : usize
+>   %68 = Call std/ops/Index.index for List[T] [usize] via Impl (%66, %67) : &T
+>   %69 = Read copy [*%68] : T
+>   %70 = Ref mut local [*$0 .items] : &mut List[T]
+>   %71 = Call std/ops/IndexSet.index_set for List[T] [usize, T] via Impl (%70, %65, %69) : ()
             parent = larger
 >   %72 = Read copy [$6] : usize
 >   %73 = Store [$4] %72 : ()
         self.items[parent] = value
->   %80 = Ref mut local [*$0 .items] : &mut List[T]
->   %81 = Read copy [$4] : usize
->   %82 = Read copy [$2] : T
->   %83 = Call std/ops/IndexSet.index_set for List[T] [usize, T] via Impl (%80, %81, %82) : ()
+>   %80 = Read copy [$4] : usize
+>   %81 = Read copy [$2] : T
+>   %82 = Ref mut local [*$0 .items] : &mut List[T]
+>   %83 = Call std/ops/IndexSet.index_set for List[T] [usize, T] via Impl (%82, %80, %81) : ()
 
 pub fn numbers(a: i64, b: i64, c: i64) -> i64:
     let mut q = Queue::[i64].new()

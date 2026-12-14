@@ -35,13 +35,13 @@ fn copy(k: usize, j: usize) -> i32:
     xs[k].f = xs[j].f
 >   %14 = Read copy [$0] : usize
 >   %15 = Ref local [$5] : &List[*mut S]
->   %16 = Call std/ops/Index.index for List[*mut S] [usize] via Impl (%15, %14) : &*mut S
->   %17 = Ref local [$5] : &List[*mut S]
->   %18 = Read copy [$1] : usize
->   %19 = Call std/ops/Index.index for List[*mut S] [usize] via Impl (%17, %18) : &*mut S
->   %20 = Read copy [*%19] : *mut S
->   %21 = Read copy [*%20 .f] : i32
->   %22 = Store [**%16 .f] %21 : ()
+>   %16 = Read copy [$1] : usize
+>   %17 = Call std/ops/Index.index for List[*mut S] [usize] via Impl (%15, %16) : &*mut S
+>   %18 = Read copy [*%17] : *mut S
+>   %19 = Read copy [*%18 .f] : i32
+>   %20 = Ref local [$5] : &List[*mut S]
+>   %21 = Call std/ops/Index.index for List[*mut S] [usize] via Impl (%20, %14) : &*mut S
+>   %22 = Store [**%21 .f] %19 : ()
     xs.push(box(S { f: 3 }))
 >   %23 = Ref mut local [$5] : &mut List[*mut S]
 >   %24 = NewStruct [3:i32] : S

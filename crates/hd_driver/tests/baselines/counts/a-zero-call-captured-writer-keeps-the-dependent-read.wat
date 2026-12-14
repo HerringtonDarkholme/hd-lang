@@ -4,8 +4,8 @@
   (import "fixture" "rt:panic'2" (func $rt:panic'2))
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "println[string]" (func $"println[string]" (param i32 i32 i32 i32)))
-  (import "fixture" "rt:panic'3" (func $rt:panic'3))
   (import "fixture" "rt:new/class-1" (func $rt:new/class-1 (param i32 i32) (result i32)))
+  (import "fixture" "rt:panic'3" (func $rt:panic'3))
   (import "fixture" "rt:panic'4" (func $rt:panic'4))
   (import "fixture" "impl[T] List[T].len[*P]" (func $"impl[T] List[T].len[*P]" (param i32) (result i32)))
   (import "fixture" "impl[T] Buffer[T].at[u32]" (func $"impl[T] Buffer[T].at[u32]" (param i32 i32) (result i32)))
@@ -119,21 +119,39 @@
     end
     local.get $p
   )
-  (func $element#1 (param $env i32) (param $ctx i32) (local $previous i32) (local $t0 i32) (local $value i32) (local $t1 i32)
+  (func $element#1 (param $env i32) (param $ctx i32) (local $previous i32) (local $t0 i32) (local $at i32)
     ;; 25 |     change := fn() -> void: ps[0] = box(P { name: "b" })
     local.get $env
     i32.load $heap offset=4
     local.set $env
     block
+      i32.const 940 ;; &"b"
+      i32.const 1
+      local.set $ctx
+      local.set $previous
+      i32.const 8
+      i32.const 2
+      call $rt:new/class-1
+      local.set $t0
+      local.get $t0
+      local.get $previous
+      i32.store $heap
+      local.get $t0
+      local.get $ctx
+      i32.store $heap offset=4
+      local.get $t0
+      local.set $ctx
+      i32.const 0
+      local.set $t0
       local.get $env
       i32.const 4
       i32.sub
-      local.set $ctx
-      local.get $ctx
+      local.set $previous
+      local.get $previous
       i32.load $heap
       i32.const 2097152
       i32.and
-      local.get $previous
+      local.get $at
       i32.const 2097152
       i32.and
       i32.ne
@@ -141,31 +159,13 @@
         call $rt:panic'3
         unreachable
       end
-      i32.const 940 ;; &"b"
-      i32.const 1
-      local.set $value
-      local.set $t0
-      i32.const 8
-      i32.const 2
-      call $rt:new/class-1
-      local.set $t1
-      local.get $t1
-      local.get $t0
-      i32.store $heap
-      local.get $t1
-      local.get $value
-      i32.store $heap offset=4
-      local.get $t1
-      local.set $value
-      i32.const 0
-      local.set $t1
-      local.get $ctx
+      local.get $previous
       if
-        local.get $ctx
+        local.get $previous
         i32.load $heap
         i32.const 4128768
         i32.and
-        local.get $previous
+        local.get $at
         i32.ne
         if
           call $rt:panic'4
@@ -173,7 +173,7 @@
         end
       end
       i32.const 0
-      local.set $ctx
+      local.set $at
       block
         block
           block
@@ -184,7 +184,7 @@
           local.get $env
           call $"impl[T] List[T].len[*P]"
           local.set $previous
-          local.get $ctx
+          local.get $at
           local.get $previous
           i32.ge_u
           local.set $previous
@@ -201,7 +201,7 @@
           local.get $env
           local.set $previous
           local.get $previous
-          local.get $ctx
+          local.get $at
           call $"impl[T] Buffer[T].at[u32]"
           local.set $t0
           i32.const 0
@@ -210,16 +210,16 @@
           i32.load $heap
           local.set $previous
           local.get $env
-          local.get $ctx
+          local.get $at
           call $"impl[T] Buffer[T].at[u32]"
-          local.set $ctx
+          local.set $at
           i32.const 0
           local.set $env
-          local.get $value
-          local.set $env
-          i32.const 0
-          local.set $value
           local.get $ctx
+          local.set $env
+          i32.const 0
+          local.set $ctx
+          local.get $at
           local.get $env
           i32.store $heap
           local.get $previous

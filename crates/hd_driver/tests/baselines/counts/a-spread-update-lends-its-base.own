@@ -10,17 +10,17 @@ app/main/touch
   local $10 index: usize [read]
   local $12 index: usize [read]
   local $14 self: usize [read]
-  %7 = Block - : ()
-  %8 = Read copy [$2] : usize
-  %9 = Read borrow [$3] : Item
-  %10 = Read copy [$3 .sku] : i32
-  %11 = Read move [$3 .batches] : *List[i64]
-  %12 = Intrinsic Empty [] : ()
-  %13 = Read copy [$3 .revision] : usize
-  %14 = Prim Add [%13 1:usize] : usize
-  %15 = NewStruct [%10 %11 %14] : Item
-  %16 = Store [$5] %8 : ()
-  %17 = Store [$6] %15 : ()
+  %7 = Read copy [$2] : usize
+  %8 = Read borrow [$3] : Item
+  %9 = Read copy [$3 .sku] : i32
+  %10 = Read move [$3 .batches] : *List[i64]
+  %11 = Intrinsic Empty [] : ()
+  %12 = Read copy [$3 .revision] : usize
+  %13 = Prim Add [%12 1:usize] : usize
+  %14 = NewStruct [%9 %10 %13] : Item
+  %15 = Block - : ()
+  %16 = Store [$5] %7 : ()
+  %17 = Store [$6] %14 : ()
   %18 = Read copy [$5] : usize
   %19 = Store [$14] %18 : ()
   %20 = Read copy [$14] : usize

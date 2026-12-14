@@ -80,10 +80,10 @@ impl Parser:
 >   %25 = Loop %24 - : ()
 >   %26 = Block - : ()
             self.index[i] = self.held
->   %16 = Ref mut local [*$0 .index] : &mut List[usize]
->   %17 = Read copy [$5] : usize
->   %18 = Read copy [*$0 .held] : usize
->   %19 = Call std/ops/IndexSet.index_set for List[usize] [usize, usize] via Impl (%16, %17, %18) : ()
+>   %16 = Read copy [$5] : usize
+>   %17 = Read copy [*$0 .held] : usize
+>   %18 = Ref mut local [*$0 .index] : &mut List[usize]
+>   %19 = Call std/ops/IndexSet.index_set for List[usize] [usize, usize] via Impl (%18, %16, %17) : ()
 
     fn snapshot(&mut self, n: usize) -> usize:
         let mut last: List[usize] = []
@@ -128,10 +128,10 @@ impl Parser:
 >   %21 = Call std/core/Clone.clone for List[usize] [] via Impl (%20) : List[usize]
 >   %22 = Store [$3] %21 : ()
             self.index[i] = self.held
->   %23 = Ref mut local [*$0 .index] : &mut List[usize]
->   %24 = Read copy [$7] : usize
->   %25 = Read copy [*$0 .held] : usize
->   %26 = Call std/ops/IndexSet.index_set for List[usize] [usize, usize] via Impl (%23, %24, %25) : ()
+>   %23 = Read copy [$7] : usize
+>   %24 = Read copy [*$0 .held] : usize
+>   %25 = Ref mut local [*$0 .index] : &mut List[usize]
+>   %26 = Call std/ops/IndexSet.index_set for List[usize] [usize, usize] via Impl (%25, %23, %24) : ()
         last.len()
 >   %33 = Ref local [$3] : &List[usize]
 >   %34 = Call std/collections.list/impl[T] List[T].len[usize] (%33) : usize

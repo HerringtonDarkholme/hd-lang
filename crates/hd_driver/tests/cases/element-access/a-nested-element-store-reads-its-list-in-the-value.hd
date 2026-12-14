@@ -1,0 +1,17 @@
+# @dump: stdout
+# @build: dev checked std | release checked std
+# expr.assign.compound.index-place: a plain element store, like a compound
+# one, checks its keys, then its value, then borrows the list for its
+# place, so the value may read that list (#3109).
+struct Row:
+    n: i32
+    cells: List[i32]
+
+pub fn main() -> void $ Console:
+    let mut rows: List[Row] = [Row { n: 7, cells: [0, 0] }, Row { n: 8, cells: [1] }]
+    at := 1
+    rows[at].cells[0] = rows[0].n
+    rows[at].cells[0] += rows[0].n
+    let mut g: List[List[i32]] = [[1, 2], [3, 4]]
+    g[1][0] = g[0][1] + g[1][1]
+    println("${rows[1].cells[0]} ${g[1][0]}")

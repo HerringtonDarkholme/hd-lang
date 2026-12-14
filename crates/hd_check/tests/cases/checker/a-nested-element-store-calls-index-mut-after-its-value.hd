@@ -1,0 +1,16 @@
+# @dump: tir
+# expr.assign.compound.index-place: a plain element store checks its
+# place's keys left to right, then the value stored, then calls every
+# `index_mut` on the place's path, so the value may read the list the
+# place is in (#3109).
+struct Row:
+    n: i32
+    cells: List[i32] = [3, 4]
+
+fn nested(rows: &mut List[Row], at: usize) -> void:
+    rows[at].cells[0] = rows[0].n
+
+fn grid(g: List[List[i32]], i: usize) -> List[List[i32]]:
+    let mut g = g
+    g[i][0] = g[0][1]
+    g

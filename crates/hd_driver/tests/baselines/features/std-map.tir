@@ -36,10 +36,10 @@ fn put(m: &mut Map[string, string], k: string, v: string) -> void:
 >   local $0 m: &mut Map[string, string] [param read]
 >   local $1 k: string [param read]
 >   local $2 v: string [param read]
->   %0 = Read borrow [$0] : &mut Map[string, string]
->   %1 = Read copy [$1] : string
->   %2 = Read copy [$2] : string
->   %3 = Call std/ops/IndexSet.index_set for Map[string, string] [string, string] via Impl (%0, %1, %2) : ()
+>   %0 = Read copy [$1] : string
+>   %1 = Read copy [$2] : string
+>   %2 = Read borrow [$0] : &mut Map[string, string]
+>   %3 = Call std/ops/IndexSet.index_set for Map[string, string] [string, string] via Impl (%2, %0, %1) : ()
 >   %4 = Block - : ()
 
 fn group(m: &mut Map[string, List[string]], k: string, v: string) -> void:

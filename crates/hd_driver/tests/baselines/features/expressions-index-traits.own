@@ -41,9 +41,9 @@ impl IndexSet[usize, string] for Names:
 >   local $13 self: usize [read]
 >   %0 = Retain %51 Entry local $2 #0 : ()
         self.items[key] = value
->   %1 = Block - : ()
->   %2 = Read copy [$1] : usize
->   %3 = Store [$4] %2 : ()
+>   %1 = Read copy [$1] : usize
+>   %2 = Block - : ()
+>   %3 = Store [$4] %1 : ()
 >   %4 = Read copy [$4] : usize
 >   %5 = Store [$13] %4 : ()
 >   %6 = Read copy [$13] : usize
@@ -150,12 +150,12 @@ fn write(n: &mut Names, i: usize, s: string) -> void:
 >   local $16 self: usize [read]
 >   %0 = Retain %57 Entry local $2 #0 : ()
     n[i] = s
->   %1 = Block - : ()
->   %2 = Read copy [$1] : usize
->   %3 = Store [$4] %2 : ()
->   %4 = Block - : ()
->   %5 = Read copy [$4] : usize
->   %6 = Store [$7] %5 : ()
+>   %1 = Read copy [$1] : usize
+>   %2 = Block - : ()
+>   %3 = Store [$4] %1 : ()
+>   %4 = Read copy [$4] : usize
+>   %5 = Block - : ()
+>   %6 = Store [$7] %4 : ()
 >   %7 = Read copy [$7] : usize
 >   %8 = Store [$16] %7 : ()
 >   %9 = Read copy [$16] : usize

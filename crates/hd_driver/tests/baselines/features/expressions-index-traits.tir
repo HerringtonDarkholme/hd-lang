@@ -29,10 +29,10 @@ impl IndexSet[usize, string] for Names:
 > app/main/impl IndexSet[usize, string] for Names.index_set
 >   local $1 key: usize [param read]
 >   local $2 value: string [param read]
->   %0 = Ref mut local [*$0 .items] : &mut List[string]
->   %1 = Read copy [$1] : usize
->   %2 = Read copy [$2] : string
->   %3 = Call std/ops/IndexSet.index_set for List[string] [usize, string] via Impl (%0, %1, %2) : ()
+>   %0 = Read copy [$1] : usize
+>   %1 = Read copy [$2] : string
+>   %2 = Ref mut local [*$0 .items] : &mut List[string]
+>   %3 = Call std/ops/IndexSet.index_set for List[string] [usize, string] via Impl (%2, %0, %1) : ()
 >   %4 = Block - : ()
 
 fn read_len(n: Names, i: usize) -> usize:
@@ -55,10 +55,10 @@ fn write(n: &mut Names, i: usize, s: string) -> void:
 >   local $0 n: &mut Names [param read]
 >   local $1 i: usize [param read]
 >   local $2 s: string [param read]
->   %0 = Read borrow [$0] : &mut Names
->   %1 = Read copy [$1] : usize
->   %2 = Read copy [$2] : string
->   %3 = Call std/ops/IndexSet.index_set for Names [usize, string] via Impl (%0, %1, %2) : ()
+>   %0 = Read copy [$1] : usize
+>   %1 = Read copy [$2] : string
+>   %2 = Read borrow [$0] : &mut Names
+>   %3 = Call std/ops/IndexSet.index_set for Names [usize, string] via Impl (%2, %0, %1) : ()
 >   %4 = Block - : ()
 
 fn first[T < Copy, C < Index[usize, Out = T]](items: C) -> T:

@@ -50,12 +50,12 @@ fn generic[T < Bump & Copy](xs: &mut List[T], i: usize) -> void:
 >   %15 = Release %13 Operation dynamic receiver #2 : ()
 >   %16 = Drop [%12] : ()
     xs[i] = c
->   %17 = Read borrow [$0] : &mut List[T]
->   %18 = Read copy [$1] : usize
->   %19 = FlagClear [$2] #4 : ()
->   %20 = Read move [$2] : T
->   %21 = Intrinsic Empty [] : ()
->   %22 = Call std/ops/IndexSet.index_set for List[T] [usize, T] via Impl (%17, %18, %20) : ()
+>   %17 = Read copy [$1] : usize
+>   %18 = FlagClear [$2] #4 : ()
+>   %19 = Read move [$2] : T
+>   %20 = Intrinsic Empty [] : ()
+>   %21 = Read borrow [$0] : &mut List[T]
+>   %22 = Call std/ops/IndexSet.index_set for List[T] [usize, T] via Impl (%21, %17, %19) : ()
 >   %23 = Retain %22 Operation dynamic receiver #1 : ()
 >   %24 = Release %22 Operation dynamic receiver #2 : ()
 >   storage sub 0: $2 slot
