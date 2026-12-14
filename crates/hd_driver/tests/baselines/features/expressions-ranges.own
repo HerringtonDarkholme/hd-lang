@@ -82,7 +82,7 @@ fn lens(xs: List[string]) -> usize:
 >   %36 = Store [$4] %35 : ()
 >   %37 = Break L9 - : never
 >   %38 = Block - : never
->   %39 = If 1:bool [%38 -] : never
+>   %39 = Scope %38 [] : never
 >   %40 = Block - : ()
 >   %42 = Block - : ()
 >   %43 = Block - : ()

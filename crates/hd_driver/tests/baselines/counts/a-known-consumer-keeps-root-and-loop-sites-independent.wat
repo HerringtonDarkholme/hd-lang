@@ -161,8 +161,7 @@
       loop
         local.get $t4
         i32.const 3
-        i32.lt_u
-        i32.eqz
+        i32.ge_u
         br_if 1
         local.get $t4
         i32.const 1

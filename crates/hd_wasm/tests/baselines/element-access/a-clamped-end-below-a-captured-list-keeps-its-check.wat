@@ -3,9 +3,11 @@
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 3 funcref))
-  (func $captured (param $n i32) (result i32) (local $counts i32) (local $t0 i32) (local $found i32) (local $t1 i32)
+  (func $captured (param $n i32) (result i32) (local $t0 i32) (local $size i32) (local $counts i32) (local $found i32)
     ;; ...
     ;; 17 |     for x in 0..e:
+    i32.const 0
+    local.set $n
     block
       local.get $counts
       i32.const 16 ;; &"heap-exhausted"
@@ -15,29 +17,27 @@
       memory.size $heap
       i32.lt_u
       if
-        local.get $t0
+        local.get $size
         local.get $counts
         i32.load $heap offset=8
         i32.le_u
         if
           block
             loop
-              local.get $t1
-              local.get $t0
-              i32.lt_u
-              i32.eqz
+              local.get $n
+              local.get $size
+              i32.ge_u
               br_if 1
-              local.get $t1
-              local.get $t1
+              local.get $n
+              local.tee $t0
               i32.const 1
               i32.add
-              local.set $t1
-    ;; 18 |         found += usize(counts[x])
               local.set $n
+    ;; 18 |         found += usize(counts[x])
               local.get $found
               local.get $counts
               i32.load $heap
-              local.get $n
+              local.get $t0
               i32.add
               i32.load8_u $heap
               i32.add
@@ -51,18 +51,17 @@
       end
       block
         loop
-          local.get $t1
-          local.get $t0
-          i32.lt_u
-          i32.eqz
+          local.get $n
+          local.get $size
+          i32.ge_u
           br_if 1
-          local.get $t1
-          local.get $t1
+          local.get $n
+          local.tee $t0
           i32.const 1
           i32.add
-          local.set $t1
+          local.set $n
     ;; 18 |         found += usize(counts[x])
-          local.tee $n
+          local.get $t0
           local.get $counts
           i32.load $heap offset=8
           i32.ge_u
@@ -78,7 +77,7 @@
           local.get $found
           local.get $counts
           i32.load $heap
-          local.get $n
+          local.get $t0
           i32.add
           i32.load8_u $heap
           i32.add

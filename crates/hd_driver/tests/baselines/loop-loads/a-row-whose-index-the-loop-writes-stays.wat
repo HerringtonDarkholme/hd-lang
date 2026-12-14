@@ -2,18 +2,18 @@
 (module
   (import "fixture" "heap" (memory $heap 1))
   (import "fixture" "table0" (table $table0 2 funcref))
-  (func $diagonal (param $a i32) (param $n i32) (result f64) (local $total f64) (local $r i32) (local $t0 i32) (local $k i32)
+  (func $diagonal (param $a i32) (param $n i32) (result f64) (local $total f64) (local $r i32) (local $t0 i32) (local $value i32)
     ;; 8 |     for k in 0..n:
+    i32.const 0
+    local.set $t0
     block
       loop
         local.get $t0
         local.get $n
-        i32.lt_u
-        i32.eqz
+        i32.ge_u
         br_if 1
         local.get $t0
-        local.set $k
-        local.get $t0
+        local.tee $value
         i32.const 1
         i32.add
         local.set $t0
@@ -38,7 +38,7 @@
         i32.mul
         i32.add
         local.set $r
-        local.get $k
+        local.get $value
         local.get $r
         i32.load $heap offset=8
         i32.ge_u
@@ -54,7 +54,7 @@
         local.get $total
         local.get $r
         i32.load $heap
-        local.get $k
+        local.get $value
         i32.const 8
         i32.mul
         i32.add
@@ -62,7 +62,7 @@
         f64.add
         local.set $total
     ;; 10 |         r = k
-        local.get $k
+        local.get $value
         local.set $r
     ;; 8 |     for k in 0..n:
         br 0

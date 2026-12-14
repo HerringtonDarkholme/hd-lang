@@ -293,16 +293,15 @@
       loop
         local.get $t4
         i32.const 4
-        i32.lt_u
-        i32.eqz
+        i32.ge_u
         br_if 1
         local.get $t4
         local.tee $size
-        local.get $t4
         i32.const 1
         i32.add
         local.set $t4
     ;; 19 |         b.push("${row % 86400} ${names[row % names.len()]} $level\n")
+        local.get $size
         i32.const 86400
         i32.rem_u
         i64.extend_i32_u

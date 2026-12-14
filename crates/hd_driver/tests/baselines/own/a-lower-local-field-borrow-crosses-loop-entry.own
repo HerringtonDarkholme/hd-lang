@@ -12,22 +12,25 @@ fn fill(mut bag: Bag, other: Bag, n: usize) -> usize:
 >   local $0 bag: Bag [param read assigned captured captured-assigned]
 >   local $1 other: Bag [param read]
 >   local $2 n: usize [param read]
->   local $3 $cur: usize [assigned]
->   local $4 $end: usize [assigned]
->   local $5 $incl: bool [assigned]
->   local $6 self: &mut List[i32] [read]
->   local $7 value: i32 [read]
->   local $8 size: usize [:= read assigned]
+>   local $3 $ref: RangeIter[usize] [read assigned captured captured-assigned]
+>   local $4 $iter: &mut RangeIter[usize] [assigned]
+>   local $5 self: &mut List[i32] [read]
+>   local $6 value: i32 [read]
+>   local $7 size: usize [:= read assigned]
+>   local $8 self: &mut RangeIter[usize] [read]
+>   local $9 value: usize [:= read assigned]
+>   local $10 value: usize [:= read assigned]
+>   local $11 self: Range[usize] [read]
 >   %0 = Box #0 #0 : ()
 >   %1 = Read borrow [$1 .label] : string
 >   %10 = Block - : never
 >   %11 = Match %1 [%10 %2 %3] : ()
->   %79 = Intrinsic ParamOwned [1:i32] : bool
->   %80 = Drop [$1] : ()
->   %81 = Block - : ()
->   %82 = If %79 [%81 -] : ()
->   %83 = Release %84 Exit local $1 #2 : ()
->   %84 = Block %76 : usize
+>   %139 = Intrinsic ParamOwned [1:i32] : bool
+>   %140 = Drop [$1] : ()
+>   %141 = Block - : ()
+>   %142 = If %139 [%141 -] : ()
+>   %143 = Release %144 Exit local $1 #2 : ()
+>   %144 = Block %136 : usize
         "first" => pass
 >   %2 = Block - : ()
 >   %4 = Intrinsic StrEq [%1 "first"] : bool
@@ -38,74 +41,129 @@ fn fill(mut bag: Bag, other: Bag, n: usize) -> usize:
 >   %3 = Block - : ()
     match bag.label:
 >   %12 = Read borrow [$0 .label] : string
->   %73 = Block - : never
->   %74 = Match %12 [%73 %65 %66] : ()
+>   %133 = Block - : never
+>   %134 = Match %12 [%133 %125 %126] : ()
         "keep" =>
->   %67 = Intrinsic StrEq [%12 "keep"] : bool
->   %69 = Block - : never
->   %71 = Block - : never
->   %72 = If %67 [%69 %71] : never
+>   %127 = Intrinsic StrEq [%12 "keep"] : bool
+>   %129 = Block - : never
+>   %131 = Block - : never
+>   %132 = If %127 [%129 %131] : never
             for _ in 0..n:
 >   %13 = Read copy [$2] : usize
 >   %14 = NewStruct [0:usize %13 0:bool] : Range[usize]
->   %15 = Read copy [%14 .start] : usize
->   %16 = Store [$3] %15 : ()
->   %17 = Read copy [%14 .end] : usize
->   %18 = Store [$4] %17 : ()
->   %19 = Read copy [%14 .inclusive] : bool
->   %20 = Store [$5] %19 : ()
->   %21 = Read copy [$3] : usize
->   %22 = Read copy [$4] : usize
->   %23 = Prim Lt [%21 %22] : bool
->   %24 = Read copy [$3] : usize
->   %25 = Read copy [$3] : usize
->   %26 = Prim Add [%25 1:usize] : usize
->   %27 = Store [$3] %26 : ()
->   %59 = Block - : ()
->   %60 = Break L0 - : never
->   %61 = Block - : ()
->   %62 = If %23 [%59 %61] : ()
->   %63 = Block - : ()
->   %64 = Loop %63 - : ()
->   %65 = Block - : ()
-                bag.items.push(1)
->   %28 = Ref mut local frame [$0 .items] : &mut List[i32]
->   %29 = Store [$6] %28 : ()
->   %30 = Store [$7] 1:i32 : ()
->   %31 = Read borrow [$6] : &mut List[i32]
->   %32 = Coerce %31 [Weaken -] : &List[i32]
->   %33 = Call std/collections.list/impl[T] List[T].len[i32] (%32) : usize
+>   %15 = Store [$11] %14 : ()
+>   %16 = Read copy [$11 .inclusive] : bool
+>   %17 = Read copy [$11 .start] : usize
+>   %18 = Read copy [$11 .end] : usize
+>   %19 = Prim Gt [%17 %18] : bool
+>   %20 = Block %19 : bool
+>   %21 = And %16 %20 : bool
+>   %22 = Read copy [$11 .start] : usize
+>   %23 = Read copy [$11 .end] : usize
+>   %24 = Read copy [$11 .inclusive] : bool
+>   %25 = NewStruct [%22 %23 %24 %21] : RangeIter[usize]
+>   %26 = Break L3 %25 : never
+>   %27 = Block - : RangeIter[usize]
+>   %28 = Scope %27 [] : RangeIter[usize]
+>   %29 = Box #3 #0 : ()
+>   %30 = Store [$3] %28 : ()
+>   %31 = Ref mut local frame [$3] : &mut RangeIter[usize]
+>   %32 = Store [$4] %31 : ()
+>   %33 = Read borrow [$4] : &mut RangeIter[usize]
 >   %34 = Store [$8] %33 : ()
->   %35 = Ref local [*$6 .buffer] : &Buffer[i32]
->   %36 = Call std/rt.memory/impl[T] Buffer[T].capacity[i32] (%35) : usize
->   %37 = LoanEnd [%35] : ()
->   %38 = Read copy [$8] : usize
->   %39 = Prim Le [%36 %38] : bool
->   %40 = Read borrow [$6] : &mut List[i32]
->   %41 = Read copy [$8] : usize
->   %42 = Call std/rt.bytes/collection_capacity_sum[] (%41, 1:usize) : usize
->   %43 = Call std/collections.list/impl[T] List[T].reserve_for[i32] (%40, %42) : ()
->   %44 = Block - : ()
->   %45 = If %39 [%44 -] : ()
->   %46 = Ref local [*$6 .buffer] : &Buffer[i32]
->   %47 = Read copy [$8] : usize
->   %48 = Call std/rt.memory/impl[T] Buffer[T].at[i32] (%46, %47) : Ptr[i32]
->   %49 = LoanEnd [%46] : ()
->   %50 = Read copy [$7] : i32
->   %51 = Store [ptr %48] %50 : ()
->   %52 = Read copy [$8] : usize
->   %53 = Prim Add [%52 1:usize] : usize
->   %54 = Store [*$6 .len] %53 : ()
->   %55 = Break L1 - : never
->   %56 = Block - : ()
->   %57 = Scope %56 [] : ()
->   %58 = LoanEnd [$6] : ()
+>   %35 = Read copy [*$8 .inclusive] : bool
+>   %36 = Prim Not [%35] : bool
+>   %37 = Read copy [*$8 .at] : usize
+>   %38 = Read copy [*$8 .end] : usize
+>   %39 = Prim Ge [%37 %38] : bool
+>   %40 = NewVariant #0 [] : usize?
+>   %41 = Break L2 %40 : never
+>   %42 = Block - : never
+>   %43 = If %39 [%42 -] : ()
+>   %44 = Read copy [*$8 .at] : usize
+>   %45 = Store [$9] %44 : ()
+>   %46 = Read copy [$9] : usize
+>   %47 = Prim Conv [1:usize] : usize
+>   %48 = Prim Add [%46 %47] : usize
+>   %49 = Store [*$8 .at] %48 : ()
+>   %50 = Read copy [$9] : usize
+>   %51 = NewVariant #1 [%50] : usize?
+>   %52 = Break L2 %51 : never
+>   %53 = Block - : never
+>   %54 = If %36 [%53 -] : ()
+>   %55 = Read copy [*$8 .done] : bool
+>   %56 = NewVariant #0 [] : usize?
+>   %57 = Break L2 %56 : never
+>   %58 = Block - : never
+>   %59 = If %55 [%58 -] : ()
+>   %60 = Read copy [*$8 .at] : usize
+>   %61 = Store [$10] %60 : ()
+>   %62 = Read copy [$10] : usize
+>   %63 = Read copy [*$8 .end] : usize
+>   %64 = Prim Eq [%62 %63] : bool
+>   %65 = Store [*$8 .done] %64 : ()
+>   %66 = Read copy [$10] : usize
+>   %67 = Read copy [*$8 .done] : bool
+>   %68 = Prim Conv [0:usize] : usize
+>   %69 = Block %68 : usize
+>   %70 = Prim Conv [1:usize] : usize
+>   %71 = Block %70 : usize
+>   %72 = If %67 [%69 %71] : usize
+>   %73 = Prim Add [%66 %72] : usize
+>   %74 = Store [*$8 .at] %73 : ()
+>   %75 = Read copy [$10] : usize
+>   %76 = NewVariant #1 [%75] : usize?
+>   %77 = Break L2 %76 : never
+>   %78 = Block - : usize?
+>   %79 = Scope %78 [] : usize?
+>   %111 = Block - : ()
+>   %112 = Break L0 - : never
+>   %113 = Block - : ()
+>   %119 = Block - : never
+>   %120 = Match %79 [%119 %111 %113] : ()
+>   %121 = Block - : ()
+>   %122 = Loop %121 - : ()
+>   %123 = LoanEnd [$4] : ()
+>   %124 = Drop [$3] : ()
+>   %125 = Block - : ()
+                bag.items.push(1)
+>   %80 = Ref mut local frame [$0 .items] : &mut List[i32]
+>   %81 = Store [$5] %80 : ()
+>   %82 = Store [$6] 1:i32 : ()
+>   %83 = Read borrow [$5] : &mut List[i32]
+>   %84 = Coerce %83 [Weaken -] : &List[i32]
+>   %85 = Call std/collections.list/impl[T] List[T].len[i32] (%84) : usize
+>   %86 = Store [$7] %85 : ()
+>   %87 = Ref local [*$5 .buffer] : &Buffer[i32]
+>   %88 = Call std/rt.memory/impl[T] Buffer[T].capacity[i32] (%87) : usize
+>   %89 = LoanEnd [%87] : ()
+>   %90 = Read copy [$7] : usize
+>   %91 = Prim Le [%88 %90] : bool
+>   %92 = Read borrow [$5] : &mut List[i32]
+>   %93 = Read copy [$7] : usize
+>   %94 = Call std/rt.bytes/collection_capacity_sum[] (%93, 1:usize) : usize
+>   %95 = Call std/collections.list/impl[T] List[T].reserve_for[i32] (%92, %94) : ()
+>   %96 = Block - : ()
+>   %97 = If %91 [%96 -] : ()
+>   %98 = Ref local [*$5 .buffer] : &Buffer[i32]
+>   %99 = Read copy [$7] : usize
+>   %100 = Call std/rt.memory/impl[T] Buffer[T].at[i32] (%98, %99) : Ptr[i32]
+>   %101 = LoanEnd [%98] : ()
+>   %102 = Read copy [$6] : i32
+>   %103 = Store [ptr %100] %102 : ()
+>   %104 = Read copy [$7] : usize
+>   %105 = Prim Add [%104 1:usize] : usize
+>   %106 = Store [*$5 .len] %105 : ()
+>   %107 = Break L1 - : never
+>   %108 = Block - : ()
+>   %109 = Scope %108 [] : ()
+>   %110 = LoanEnd [$5] : ()
         _ => pass
->   %66 = Block - : ()
+>   %126 = Block - : ()
     bag.items.len()
->   %75 = Ref local frame [$0 .items] : &List[i32]
->   %76 = Call std/collections.list/impl[T] List[T].len[i32] (%75) : usize
->   %77 = LoanEnd [%75] : ()
->   %78 = Drop [$0] : ()
+>   %135 = Ref local frame [$0 .items] : &List[i32]
+>   %136 = Call std/collections.list/impl[T] List[T].len[i32] (%135) : usize
+>   %137 = LoanEnd [%135] : ()
+>   %138 = Drop [$0] : ()
 >   exit sub 0 drops [$0]
->   storage sub 0: $0 slot
+>   storage sub 0: $0 slot, $3 slot

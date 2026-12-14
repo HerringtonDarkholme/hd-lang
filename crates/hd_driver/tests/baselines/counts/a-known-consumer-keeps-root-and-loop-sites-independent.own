@@ -90,89 +90,132 @@ fn mixed(xs: List[string]) -> usize:
 >   local $0 xs: List[string] [param read captured]
 >   local $1 total: usize [read assigned captured captured-assigned]
 >     frame cell [$1]
->   local $2 $cur: usize [assigned]
->   local $3 $end: usize [assigned]
+>   local $2 $ref: RangeIter[usize] [read assigned mutated]
+>   local $4 x: string [param read]
 >   local $5 x: string [param read]
->   local $6 x: string [param read]
+>   local $11 self: Range[usize] [read]
 >   %0 = Box #0 #0 : ()
 >   %1 = Box #1 #0 : ()
 >   %2 = Store [$1] 0:usize : ()
->   %70 = Drop [$1] : ()
->   %71 = Block %68 : usize
+>   %119 = Drop [$1] : ()
+>   %120 = Block %117 : usize
     for _ in 0..3:
 >   %3 = NewStruct [0:usize 3:usize 0:bool] : Range[usize]
->   %4 = Read copy [%3 .start] : usize
->   %5 = Store [$2] %4 : ()
->   %6 = Read copy [%3 .end] : usize
->   %7 = Store [$3] %6 : ()
->   %8 = Block - : ()
+>   %4 = Store [$11] %3 : ()
+>   %5 = Read copy [$11 .inclusive] : bool
 >   %9 = Block - : ()
->   %10 = Read copy [$2] : usize
->   %11 = Read copy [$3] : usize
->   %12 = Prim Lt [%10 %11] : bool
->   %13 = Block - : ()
->   %14 = Read copy [$2] : usize
->   %15 = Prim Add [%14 1:usize] : usize
->   %16 = Store [$2] %15 : ()
+>   %10 = Coerce %5 [Identity -] : bool
+>   %11 = Read copy [$11 .start] : usize
+>   %12 = Read copy [$11 .end] : usize
+>   %13 = Read copy [$11 .inclusive] : bool
+>   %14 = NewStruct [%11 %12 %13 %10] : RangeIter[usize]
+>   %15 = Break L4 %14 : never
+>   %16 = Block - : RangeIter[usize]
+>   %17 = Scope %16 [] : RangeIter[usize]
+>   %18 = Store [$2] %17 : ()
+>   %19 = Block - : ()
+>   %20 = Block - : ()
+>   %21 = Read copy [$2 .at] : usize
+>   %22 = Read copy [$2 .end] : usize
+>   %23 = Prim Ge [%21 %22] : bool
+>   %24 = Break L6 - : never
+>   %25 = Block - : never
+>   %26 = If %23 [%25 -] : ()
+>   %27 = Read copy [$2 .at] : usize
+>   %28 = Coerce 1:usize [Identity -] : usize
+>   %29 = Prim Add [%27 %28] : usize
+>   %30 = Store [$2 .at] %29 : ()
+>   %31 = Block - : ()
+>   %32 = Break L5 - : never
+>   %33 = Block - : never
+>   %34 = Scope %33 [] : never
+>   %35 = Block - : ()
+>   %37 = Block - : ()
+>   %38 = Block - : ()
 >   %39 = Block - : ()
->   %40 = Break L0 - : never
+>   %40 = Block - : ()
 >   %41 = Block - : ()
->   %42 = If %12 [%39 %41] : ()
+>   %42 = Block - : ()
 >   %43 = Block - : ()
->   %44 = Loop %43 - : ()
+>   %44 = Block - : ()
+>   %45 = Block - : ()
+>   %46 = Block - : ()
+>   %48 = Block - : ()
+>   %50 = Block - : ()
+>   %51 = Block - : ()
+>   %52 = Block - : ()
+>   %53 = Block - : ()
+>   %54 = Block - : ()
+>   %55 = Block - : ()
+>   %56 = Block - : never
+>   %57 = Scope %56 [] : never
+>   %58 = Block - : ()
+>   %59 = Scope %58 [] : ()
+>   %82 = Block - : ()
+>   %83 = Scope %82 [] : ()
+>   %84 = Break L7 - : never
+>   %85 = Block - : ()
+>   %86 = Scope %85 [] : ()
+>   %87 = Break L0 - : never
+>   %88 = Block - : ()
+>   %89 = Scope %88 [] : ()
+>   %90 = Block - : ()
+>   %91 = Scope %90 [] : ()
+>   %92 = Block - : ()
+>   %93 = Loop %92 - : ()
         each(&xs, fn(x: string) -> void: total += x.len())
->   %17 = Ref local frame [$0] : &List[string]
->   %18 = Retain %32 Entry captures #0 : ()
->   %19 = Retain %32 Entry local $5 #0 : ()
->   %20 = Read copy [$1] : usize
->   %21 = Read borrow [$5] : string
->   %22 = Call std/core/bytes_len[] (%21) : usize
->   %23 = Break L2 %22 : never
->   %24 = Block - : usize
->   %25 = Scope %24 [] : usize
->   %26 = Drop [$5] : ()
->   %27 = Prim Add [%20 %25] : usize
->   %28 = Store [$1] %27 : ()
->   %29 = Release %28 Operation #3 : ()
->   %30 = Drop [$1] : ()
->   %31 = Drop [$1] : ()
->   %32 = Block - : ()
->   %33 = Closure #1 : closure fn(string) -> ()
->   %34 = Retain %33 Operation captures #0 : ()
->   %35 = Call app/main/each[closure fn(string) -> ()] (%17, %33) : ()
->   %36 = Retain %35 Operation operand 1 #0 : ()
->   %37 = Drop [%33] : ()
->   %38 = LoanEnd [%17] : ()
+>   %60 = Ref local frame [$0] : &List[string]
+>   %61 = Retain %75 Entry captures #0 : ()
+>   %62 = Retain %75 Entry local $4 #0 : ()
+>   %63 = Read copy [$1] : usize
+>   %64 = Read borrow [$4] : string
+>   %65 = Call std/core/bytes_len[] (%64) : usize
+>   %66 = Break L2 %65 : never
+>   %67 = Block - : usize
+>   %68 = Scope %67 [] : usize
+>   %69 = Drop [$4] : ()
+>   %70 = Prim Add [%63 %68] : usize
+>   %71 = Store [$1] %70 : ()
+>   %72 = Release %71 Operation #3 : ()
+>   %73 = Drop [$1] : ()
+>   %74 = Drop [$1] : ()
+>   %75 = Block - : ()
+>   %76 = Closure #1 : closure fn(string) -> ()
+>   %77 = Retain %76 Operation captures #0 : ()
+>   %78 = Call app/main/each[closure fn(string) -> ()] (%60, %76) : ()
+>   %79 = Retain %78 Operation operand 1 #0 : ()
+>   %80 = Drop [%76] : ()
+>   %81 = LoanEnd [%60] : ()
     each(&xs, fn(x: string) -> void: total += x.len())
->   %45 = Ref local frame [$0] : &List[string]
->   %46 = Retain %60 Entry captures #0 : ()
->   %47 = Retain %60 Entry local $6 #0 : ()
->   %48 = Read copy [$1] : usize
->   %49 = Read borrow [$6] : string
->   %50 = Call std/core/bytes_len[] (%49) : usize
->   %51 = Break L1 %50 : never
->   %52 = Block - : usize
->   %53 = Scope %52 [] : usize
->   %54 = Drop [$6] : ()
->   %55 = Prim Add [%48 %53] : usize
->   %56 = Store [$1] %55 : ()
->   %57 = Release %56 Operation #3 : ()
->   %58 = Drop [$1] : ()
->   %59 = Drop [$1] : ()
->   %60 = Block - : ()
->   %61 = Closure #2 : closure fn(string) -> ()
->   %62 = Retain %61 Operation captures #0 : ()
->   %63 = Call app/main/each[closure fn(string) -> ()] (%45, %61) : ()
->   %64 = Retain %63 Operation operand 1 #0 : ()
->   %65 = Drop [%61] : ()
->   %66 = LoanEnd [%45] : ()
->   %67 = Drop [$0] : ()
+>   %94 = Ref local frame [$0] : &List[string]
+>   %95 = Retain %109 Entry captures #0 : ()
+>   %96 = Retain %109 Entry local $5 #0 : ()
+>   %97 = Read copy [$1] : usize
+>   %98 = Read borrow [$5] : string
+>   %99 = Call std/core/bytes_len[] (%98) : usize
+>   %100 = Break L1 %99 : never
+>   %101 = Block - : usize
+>   %102 = Scope %101 [] : usize
+>   %103 = Drop [$5] : ()
+>   %104 = Prim Add [%97 %102] : usize
+>   %105 = Store [$1] %104 : ()
+>   %106 = Release %105 Operation #3 : ()
+>   %107 = Drop [$1] : ()
+>   %108 = Drop [$1] : ()
+>   %109 = Block - : ()
+>   %110 = Closure #2 : closure fn(string) -> ()
+>   %111 = Retain %110 Operation captures #0 : ()
+>   %112 = Call app/main/each[closure fn(string) -> ()] (%94, %110) : ()
+>   %113 = Retain %112 Operation operand 1 #0 : ()
+>   %114 = Drop [%110] : ()
+>   %115 = LoanEnd [%94] : ()
+>   %116 = Drop [$0] : ()
     total
->   %68 = Read copy [$1] : usize
->   %69 = Drop [$1] : ()
+>   %117 = Read copy [$1] : usize
+>   %118 = Drop [$1] : ()
 >   exit sub 0 drops [$0 $1]
->   exit sub 1 drops [$1 $5]
->   exit sub 2 drops [$1 $6]
+>   exit sub 1 drops [$1 $4]
+>   exit sub 2 drops [$1 $5]
 >   storage sub 0: $0 slot, $1 slot
 >   storage sub 1: $1 cell
 >   storage sub 2: $1 cell

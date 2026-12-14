@@ -7,91 +7,45 @@
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (import "fixture" "table0" (table $table0 2 funcref))
-  (func $looped (param $xs.buffer.ptr i32) (param $xs.buffer.capacity i32) (param $xs.len i32) (param $n i32) (result i64) (local $total i64) (local $t0 i32) (local $i i32)
+  (func $looped (param $xs.buffer.ptr i32) (param $xs.buffer.capacity i32) (param $xs.len i32) (param $n i32) (result i64) (local $total i64) (local $t0 i32) (local $value i32)
     ;; 13 |     for i in 0..n:
-    local.get $n
-    local.get $xs.len
-    i32.le_u
-    if
-      block
-        loop
-          local.get $t0
-          local.get $n
-          i32.lt_u
-          i32.eqz
-          br_if 1
-          local.get $t0
-          local.tee $i
-          local.get $t0
-          i32.const 1
-          i32.add
-          local.set $t0
-    ;; 14 |         if i < xs.len():
-          local.get $xs.len
-          i32.lt_u
-          if
-    ;; 15 |             total += xs[i]
-            local.get $total
-            local.get $xs.buffer.ptr
-            local.get $i
-            i32.const 8
-            i32.mul
-            i32.add
-            i64.load $heap
-            i64.add
-            local.set $total
-    ;; 14 |         if i < xs.len():
-          end
-    ;; 13 |     for i in 0..n:
-          br 0
-        end
-      end
-    else
-      block
-        loop
-          local.get $t0
-          local.get $n
-          i32.lt_u
-          i32.eqz
-          br_if 1
-          local.get $t0
-          local.tee $i
-          local.get $t0
-          i32.const 1
-          i32.add
-          local.set $t0
-    ;; 14 |         if i < xs.len():
-          local.get $xs.len
-          i32.lt_u
-          if
-    ;; 15 |             total += xs[i]
-            local.get $i
-            local.get $xs.len
+    i32.const 0
+    local.set $t0
+    block
+      loop
+        block
+          block
+            local.get $t0
+            local.get $n
             i32.ge_u
-            if
-              i32.const 189 ;; &"index-out-of-bounds"
-              i32.const 19
-              i32.const 208 ;; &"list index out of bounds"
-              i32.const 24
-              i32.const 0
-              call_indirect $table0 (param i32 i32 i32 i32)
-              unreachable
-            end
-            local.get $total
-            local.get $xs.buffer.ptr
-            local.get $i
-            i32.const 8
-            i32.mul
+            br_if 3
+            local.get $t0
+            local.tee $value
+            i32.const 1
             i32.add
-            i64.load $heap
-            i64.add
-            local.set $total
+            local.set $t0
     ;; 14 |         if i < xs.len():
-          end
+            local.get $value
+            local.get $xs.len
+            i32.lt_u
+            if
+    ;; 15 |             total += xs[i]
+              local.get $total
+              local.get $xs.buffer.ptr
+              local.get $value
+              i32.const 8
+              i32.mul
+              i32.add
+              i64.load $heap
+              i64.add
+              local.set $total
+    ;; 14 |         if i < xs.len():
+            end
     ;; 13 |     for i in 0..n:
-          br 0
+            br 1
+          end
         end
+        br 0
       end
     end
     ;; 12 |     let total = 0

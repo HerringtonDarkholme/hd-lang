@@ -55,12 +55,13 @@
   )
   (func $"total[i32]" (param $x i32) (param $n i32) (result i32) (local $s i32) (local $t0 i32)
     ;; 26 |     for _ in 0..n:
+    i32.const 0
+    local.set $t0
     block
       loop
         local.get $t0
         local.get $n
-        i32.lt_s
-        i32.eqz
+        i32.ge_s
         br_if 1
         local.get $t0
         i32.const 1

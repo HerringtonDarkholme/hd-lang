@@ -4,32 +4,38 @@
   (import "fixture" "impl[T, I < Unsigned] IndexMut[I] for List[T].index_mut[i32, usize]" (func $"impl[T, I < Unsigned] IndexMut[I] for List[T].index_mut[i32, usize]" (param i32 i32) (result i32)))
   (import "fixture" "heap" (memory $heap 1))
   (import "fixture" "table0" (table $table0 2 funcref))
-  (func $run (param $tape i32) (param $n i32) (local $t0 i32) (local $i i32)
+  (func $run (param $tape i32) (param $n i32) (local $t0 i32) (local $value i32)
     ;; 21 |     for i in 0..n:
-    block
-      loop
-        local.get $t0
-        local.get $n
-        i32.lt_u
-        i32.eqz
-        br_if 1
-        local.get $t0
-        local.set $i
-        local.get $t0
-        i32.const 1
-        i32.add
-        local.set $t0
+    i32.const 0
+    local.set $t0
+    loop
+      block
+        block
+          local.get $t0
+          local.get $n
+          i32.ge_u
+          br_if 0
+          local.get $t0
+          local.tee $value
+          i32.const 1
+          i32.add
+          local.set $t0
     ;; 22 |         tape.at = i
-        local.get $tape
-        local.get $i
-        i32.store $heap
+          local.get $tape
+          local.get $value
+          i32.store $heap
     ;; 23 |         tape.add(1)
-        local.get $tape
-        i32.const 1
-        call $"impl Tape.add"
+          local.get $tape
+          i32.const 1
+          call $"impl Tape.add"
     ;; 21 |     for i in 0..n:
-        br 0
+          br 1
+        end
+        block
+          return
+        end
       end
+      br 0
     end
   )
   (func $"impl Tape.grow" (param $self i32) (local $size i32)
@@ -100,65 +106,72 @@
   )
   (func $extend (param $tape i32) (param $n i32) (local $t0 i32) (local $self i32) (local $size i32)
     ;; 26 |     for _ in 0..n:
-    block
-      loop
-        local.get $t0
-        local.get $n
-        i32.lt_u
-        i32.eqz
-        br_if 1
-        local.get $t0
-        i32.const 1
-        i32.add
-        local.set $t0
-    ;; 27 |         tape.grow()
-        local.get $tape
-        i32.const 4
-        i32.add
-        local.tee $self
-        i32.load $heap offset=8
-        local.set $size
-        local.get $self
-        i32.load $heap offset=4
-        local.get $size
-        i32.le_u
-        if
+    i32.const 0
+    local.set $t0
+    loop
+      block
+        block
+          local.get $t0
+          local.get $n
+          i32.ge_u
+          br_if 0
+          local.get $t0
           i32.const 1
-          i32.const -1
+          i32.add
+          local.set $t0
+    ;; 27 |         tape.grow()
+          local.get $tape
+          i32.const 4
+          i32.add
+          local.tee $self
+          i32.load $heap offset=8
+          local.set $size
+          local.get $self
+          i32.load $heap offset=4
           local.get $size
-          i32.sub
-          i32.gt_u
+          i32.le_u
           if
-            i32.const 59 ;; &"heap-exhausted"
-            i32.const 14
-            i32.const 108 ;; &"collection capacity does not fit the address space"
-            i32.const 50
-            i32.const 0
-            call_indirect $table0 (param i32 i32 i32 i32)
-            unreachable
+            i32.const 1
+            i32.const -1
+            local.get $size
+            i32.sub
+            i32.gt_u
+            if
+              i32.const 59 ;; &"heap-exhausted"
+              i32.const 14
+              i32.const 108 ;; &"collection capacity does not fit the address space"
+              i32.const 50
+              i32.const 0
+              call_indirect $table0 (param i32 i32 i32 i32)
+              unreachable
+            end
+            local.get $self
+            local.get $size
+            i32.const 1
+            i32.add
+            call $"impl[T] List[T].reserve_for[i32]"
           end
+          local.get $self
+          i32.load $heap
+          local.get $size
+          i32.const 4
+          i32.mul
+          i32.add
+          i32.const 0
+          i32.store $heap
           local.get $self
           local.get $size
           i32.const 1
           i32.add
-          call $"impl[T] List[T].reserve_for[i32]"
-        end
-        local.get $self
-        i32.load $heap
-        local.get $size
-        i32.const 4
-        i32.mul
-        i32.add
-        i32.const 0
-        i32.store $heap
-        local.get $self
-        local.get $size
-        i32.const 1
-        i32.add
-        i32.store $heap offset=8
+          i32.store $heap offset=8
     ;; 26 |     for _ in 0..n:
-        br 0
+          br 1
+        end
+        block
+          return
+        end
       end
+      br 0
     end
   )
 )

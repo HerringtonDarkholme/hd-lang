@@ -2,7 +2,7 @@
 (module
   (import "fixture" "heap" (memory $heap 1))
   (import "fixture" "table0" (table $table0 2 funcref))
-  (func $total (param $b i32) (param $y i32) (result i64) (local $s i64) (local $t1 i32) (local $t0 i32) (local $k i32)
+  (func $total (param $b i32) (param $y i32) (result i64) (local $s i64) (local $t1 i32) (local $t0 i32) (local $value i32)
     ;; ...
     if
     ;; 13 |         for k in 0..3usize:
@@ -13,24 +13,22 @@
         loop
           local.get $t0
           i32.const 3
-          i32.lt_u
-          i32.eqz
+          i32.ge_u
           br_if 1
           local.get $t0
-          local.set $k
-          local.get $t0
+          local.tee $value
           i32.const 1
           i32.add
           local.set $t0
     ;; 14 |             s = s + b.xs[(y + k) & (b.xs.len() - 1)]
           local.get $y
-          local.get $k
+          local.get $value
           i32.add
           local.get $t1
           i32.const 1
           i32.sub
           i32.and
-          local.tee $k
+          local.tee $value
           local.get $t1
           i32.ge_u
           if
@@ -44,7 +42,7 @@
           end
           local.get $s
           local.get $b
-          local.get $k
+          local.get $value
           i32.const 8
           i32.mul
           i32.add

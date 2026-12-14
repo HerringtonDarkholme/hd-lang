@@ -46,6 +46,7 @@ std/collections.map/impl[K < Eq & Hash, V] Map[K, V] #3.get#0 [u64, *mut std.fs.
 std/rt.memory/impl[T] Buffer[T].capacity#0 [*std.meta.VariantRecord[std.fs.StoredFile]]
 std/option/impl[T] T?.is_some#0 [*std.fs.StoredFile]
 std/fs/StoredFile.accessed#0
+std/collections.list/impl[T] Iterator[T] for ListIntoIter[T].size_hint#0 [(usize, usize)]
 std/meta/Source.data_variant#0 [std.core.CloneSource[std.fs.StoredFile, &()], std.fs.StoredFile]
 std/collections.list/impl[T < Clone] List[T].last#0 [string]
 std/rt.cycle/drain#0
@@ -106,6 +107,7 @@ std/rt.alloc/release#0
 std/meta/Structure.structure tuple.structure handle 0 4#1 [std.fs.StoredFile, std.time.Timestamp?]
 std/collections.list/impl[T] List[T].reserve_for#0 [u64]
 std/collections.map/impl[K < Eq & Hash, V] Map[K, V] #2.get_ref#0 [u64, *std.fs.StoredFile]
+std/collections.list/impl[T] ExactSizeIterator[T] for ListIntoIter[T].len#0 [(usize, usize)]
 std/rt.alloc/block_of#0
 std/path_windows_internal/normalize#0
 std/rt.memory/impl[T] Buffer[T].new#0 [(string, *std.meta.Inspectable)]

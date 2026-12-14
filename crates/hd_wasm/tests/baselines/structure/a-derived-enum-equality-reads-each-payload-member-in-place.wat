@@ -356,11 +356,6 @@
                                 end
                               end
                             end
-                            block
-                              block
-                                br 1
-                              end
-                            end
                             call $"P.structure handle 0 0"
                             local.set $t0
                             block
@@ -572,11 +567,6 @@
                                   local.get $t0
                                   call $rt:release_ref
                                 end
-                              end
-                            end
-                            block
-                              block
-                                br 1
                               end
                             end
                             call $"P.structure handle 0 0"

@@ -3,11 +3,13 @@
   (import "fixture" "impl[T] List[T].reserve_for[u32]" (func $"impl[T] List[T].reserve_for[u32]" (param i32 i32)))
   (import "fixture" "heap" (memory $heap 1))
   (import "fixture" "table0" (table $table0 2 funcref))
-  (func $sum (param $xs i32) (result i32) (local $total i32) (local $t1 i32) (local $t0 i32)
+  (func $sum (param $xs i32) (result i32) (local $total i32) (local $t1 i32) (local $t0 i32) (local $value i32)
     ;; 10 |     for i in 0..xs.len():
+    i32.const 0
     local.get $xs
     i32.load $heap offset=8
     local.set $t0
+    local.set $t1
     local.get $xs
     i32.load $heap
     local.set $xs
@@ -15,19 +17,17 @@
       loop
         local.get $t1
         local.get $t0
-        i32.lt_u
-        i32.eqz
+        i32.ge_u
         br_if 1
-    ;; 11 |         total = total + xs[i]
-        local.get $total
-        local.get $xs
-    ;; 10 |     for i in 0..xs.len():
         local.get $t1
-        local.get $t1
+        local.tee $value
         i32.const 1
         i32.add
         local.set $t1
     ;; 11 |         total = total + xs[i]
+        local.get $total
+        local.get $xs
+        local.get $value
         i32.const 4
         i32.mul
         i32.add
@@ -80,58 +80,34 @@
       end
     end
   )
-  (func $pairs (param $xs i32) (result i32) (local $total i32) (local $t0 i32) (local $t2 i32) (local $t1 i32) (local $t3 i32)
+  (func $pairs (param $xs i32) (result i32) (local $total i32) (local $t0 i32) (local $t2 i32) (local $t1 i32) (local $value'1 i32) (local $value'2 i32)
     ;; 22 |     for r in 0..xs.len():
+    i32.const 0
     local.get $xs
     i32.load $heap offset=8
     local.tee $t0
     local.set $t1
+    local.set $t2
     local.get $xs
     i32.load $heap
     local.set $xs
     block
       loop
-        local.get $t2
-        local.get $t1
-        i32.lt_u
-        i32.eqz
-        br_if 1
-    ;; 23 |         total = total + xs[r]
-        local.get $total
-        local.get $xs
-    ;; 22 |     for r in 0..xs.len():
-        local.get $t2
-        local.get $t2
-        i32.const 1
-        i32.add
-        local.set $t2
-    ;; 23 |         total = total + xs[r]
-        i32.const 4
-        i32.mul
-        i32.add
-        i32.load $heap
-        i32.add
-        local.set $total
-    ;; 24 |         for k in 0..xs.len():
-        i32.const 0
-        local.set $t3
         block
-          loop
-            local.get $t3
-            local.get $t0
-            i32.lt_u
-            i32.eqz
-            br_if 1
-    ;; 25 |             total = total + xs[k]
-            local.get $total
-            local.get $xs
-    ;; 24 |         for k in 0..xs.len():
-            local.get $t3
-            local.get $t3
+          block
+            local.get $t2
+            local.get $t1
+            i32.ge_u
+            br_if 3
+            local.get $t2
+            local.tee $value'1
             i32.const 1
             i32.add
-            local.set $t3
-    ;; 25 |             total = total + xs[k]
+            local.set $t2
+    ;; 23 |         total = total + xs[r]
+            local.get $total
+            local.get $xs
+            local.get $value'1
             i32.const 4
             i32.mul
             i32.add
@@ -139,10 +115,37 @@
             i32.add
             local.set $total
     ;; 24 |         for k in 0..xs.len():
-            br 0
+            i32.const 0
+            local.set $value'1
+            block
+              loop
+                local.get $value'1
+                local.get $t0
+                i32.ge_u
+                br_if 1
+                local.get $value'1
+                local.tee $value'2
+                i32.const 1
+                i32.add
+                local.set $value'1
+    ;; 25 |             total = total + xs[k]
+                local.get $total
+                local.get $xs
+                local.get $value'2
+                i32.const 4
+                i32.mul
+                i32.add
+                i32.load $heap
+                i32.add
+                local.set $total
+    ;; 24 |         for k in 0..xs.len():
+                br 0
+              end
+            end
+    ;; 22 |     for r in 0..xs.len():
+            br 1
           end
         end
-    ;; 22 |     for r in 0..xs.len():
         br 0
       end
     end
@@ -151,64 +154,70 @@
   )
   (func $grow (param $xs i32) (param $n i32) (local $t0 i32) (local $value i32) (local $size i32)
     ;; 29 |     for i in 0..n:
-    block
-      loop
-        local.get $t0
-        local.get $n
-        i32.lt_u
-        i32.eqz
-        br_if 1
-        local.get $t0
-        local.get $t0
-        i32.const 1
-        i32.add
-        local.set $t0
-    ;; 30 |         xs.push(i)
-        local.set $value
-        local.get $xs
-        i32.load $heap offset=8
-        local.set $size
-        local.get $xs
-        i32.load $heap offset=4
-        local.get $size
-        i32.le_u
-        if
+    i32.const 0
+    local.set $t0
+    loop
+      block
+        block
+          local.get $t0
+          local.get $n
+          i32.ge_u
+          br_if 0
+          local.get $t0
+          local.tee $value
           i32.const 1
-          i32.const -1
+          i32.add
+          local.set $t0
+    ;; 30 |         xs.push(i)
+          local.get $xs
+          i32.load $heap offset=8
+          local.set $size
+          local.get $xs
+          i32.load $heap offset=4
           local.get $size
-          i32.sub
-          i32.gt_u
+          i32.le_u
           if
-            i32.const 16 ;; &"heap-exhausted"
-            i32.const 14
-            i32.const 65 ;; &"collection capacity does not fit the address space"
-            i32.const 50
-            i32.const 0
-            call_indirect $table0 (param i32 i32 i32 i32)
-            unreachable
+            i32.const 1
+            i32.const -1
+            local.get $size
+            i32.sub
+            i32.gt_u
+            if
+              i32.const 16 ;; &"heap-exhausted"
+              i32.const 14
+              i32.const 65 ;; &"collection capacity does not fit the address space"
+              i32.const 50
+              i32.const 0
+              call_indirect $table0 (param i32 i32 i32 i32)
+              unreachable
+            end
+            local.get $xs
+            local.get $size
+            i32.const 1
+            i32.add
+            call $"impl[T] List[T].reserve_for[u32]"
           end
+          local.get $xs
+          i32.load $heap
+          local.get $size
+          i32.const 4
+          i32.mul
+          i32.add
+          local.get $value
+          i32.store $heap
           local.get $xs
           local.get $size
           i32.const 1
           i32.add
-          call $"impl[T] List[T].reserve_for[u32]"
-        end
-        local.get $xs
-        i32.load $heap
-        local.get $size
-        i32.const 4
-        i32.mul
-        i32.add
-        local.get $value
-        i32.store $heap
-        local.get $xs
-        local.get $size
-        i32.const 1
-        i32.add
-        i32.store $heap offset=8
+          i32.store $heap offset=8
     ;; 29 |     for i in 0..n:
-        br 0
+          br 1
+        end
+        block
+          return
+        end
       end
+      br 0
     end
   )
 )

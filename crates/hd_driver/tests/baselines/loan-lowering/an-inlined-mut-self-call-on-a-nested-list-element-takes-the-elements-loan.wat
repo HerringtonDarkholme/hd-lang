@@ -3,75 +3,84 @@
   (import "fixture" "retain_known" (func $retain_known (param i32)))
   (import "fixture" "heap" (memory $heap 1))
   (import "fixture" "table0" (table $table0 2 funcref))
-  (func $"impl Grid.update" (param $self'1 i32) (local $y i32) (local $x i32) (local $self'2 i32)
+  (func $"impl Grid.update" (param $self'1 i32) (local $value'1 i32) (local $value'2 i32) (local $self'2 i32)
     ;; ...
-    block
-      loop
-        ;; ...
+    loop
+      block
         block
-          loop
-            ;; ...
+          ;; ...
+          block
+            loop
+              block
+                block
+                  ;; ...
     ;; 23 |                 self.cells[y][x].update()
-            local.get $y
-            local.get $self'1
-            i32.load $heap offset=8
-            i32.ge_u
-            if
-              i32.const 315 ;; &"index-out-of-bounds"
-              i32.const 19
-              i32.const 334 ;; &"list index out of bounds"
-              i32.const 24
-              i32.const 0
-              call_indirect $table0 (param i32 i32 i32 i32)
-              unreachable
-            end
-            local.get $self'1
-            i32.load $heap
-            local.get $y
-            i32.const 12
-            i32.mul
-            i32.add
-            local.set $self'2
-            local.get $x
-            local.get $self'2
-            i32.load $heap offset=8
-            i32.ge_u
-            if
-              i32.const 315 ;; &"index-out-of-bounds"
-              i32.const 19
-              i32.const 334 ;; &"list index out of bounds"
-              i32.const 24
-              i32.const 0
-              call_indirect $table0 (param i32 i32 i32 i32)
-              unreachable
-            end
-            local.get $self'2
-            i32.load $heap
-            local.get $x
-            i32.const 4
-            i32.mul
-            i32.add
-            i32.load $heap
-            local.tee $x
-            if
-              local.get $x
-              i32.const 8
-              i32.sub
-              i32.load $heap
-              if
-                local.get $x
-                call $retain_known
+                  local.get $value'1
+                  local.get $self'1
+                  i32.load $heap offset=8
+                  i32.ge_u
+                  if
+                    i32.const 315 ;; &"index-out-of-bounds"
+                    i32.const 19
+                    i32.const 334 ;; &"list index out of bounds"
+                    i32.const 24
+                    i32.const 0
+                    call_indirect $table0 (param i32 i32 i32 i32)
+                    unreachable
+                  end
+                  local.get $self'1
+                  i32.load $heap
+                  local.get $value'1
+                  i32.const 12
+                  i32.mul
+                  i32.add
+                  local.set $self'2
+                  local.get $value'2
+                  local.get $self'2
+                  i32.load $heap offset=8
+                  i32.ge_u
+                  if
+                    i32.const 315 ;; &"index-out-of-bounds"
+                    i32.const 19
+                    i32.const 334 ;; &"list index out of bounds"
+                    i32.const 24
+                    i32.const 0
+                    call_indirect $table0 (param i32 i32 i32 i32)
+                    unreachable
+                  end
+                  local.get $self'2
+                  i32.load $heap
+                  local.get $value'2
+                  i32.const 4
+                  i32.mul
+                  i32.add
+                  i32.load $heap
+                  local.tee $value'2
+                  if
+                    local.get $value'2
+                    i32.const 8
+                    i32.sub
+                    i32.load $heap
+                    if
+                      local.get $value'2
+                      call $retain_known
+                    end
+                  end
+                  local.get $value'2
+                  local.get $value'2
+                  i32.load8_u $heap offset=1
+                  i32.store8 $heap
+                  ;; ...
+                end
               end
+              ;; ...
             end
-            local.get $x
-            local.get $x
-            i32.load8_u $heap offset=1
-            i32.store8 $heap
-            ;; ...
           end
+          ;; ...
         end
         ;; ...
       end
+      ;; ...
     end
   )
 )

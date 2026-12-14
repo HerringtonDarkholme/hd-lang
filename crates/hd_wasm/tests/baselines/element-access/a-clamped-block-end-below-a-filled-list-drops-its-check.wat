@@ -2,49 +2,89 @@
 (module
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 2 funcref))
-  (func $scan (param $n i32) (result i32) (local $capacity i32) (local $t2 i32) (local $t0 i32) (local $t1 i32) (local $found i32) (local $key i32)
+  (func $scan (param $n i32) (result i32) (local $t0 i32) (local $e i32) (local $t2 i32) (local $found i32) (local $t1 i32) (local $value i32)
     ;; ...
     block
       loop
-        ;; ...
         block
-          loop
+          block
             ;; ...
-    ;; 22 |             for x in j..e:
-            local.get $t0
-            local.set $t1
             block
-              local.get $t2
-              i32.const 16 ;; &"heap-exhausted"
-              i32.shr_u
-              i32.const 1
-              i32.add
-              memory.size $heap
-              i32.lt_u
-              if
-                local.get $capacity
-                local.get $t2
-                i32.load $heap offset=56
-                i32.le_u
-                if
+              loop
+                ;; ...
+    ;; 22 |             for x in j..e:
+                local.get $t0
+                local.set $t1
+                block
+                  local.get $t2
+                  i32.const 16 ;; &"heap-exhausted"
+                  i32.shr_u
+                  i32.const 1
+                  i32.add
+                  memory.size $heap
+                  i32.lt_u
+                  if
+                    local.get $e
+                    local.get $t2
+                    i32.load $heap offset=56
+                    i32.le_u
+                    if
+                      block
+                        loop
+                          local.get $t1
+                          local.get $e
+                          i32.ge_u
+                          br_if 1
+                          local.get $t1
+                          local.tee $value
+                          i32.const 1
+                          i32.add
+                          local.set $t1
+    ;; 23 |                 found += usize(counts[x])
+                          local.get $found
+                          local.get $t2
+                          i32.load $heap offset=48
+                          local.get $value
+                          i32.add
+                          i32.load8_u $heap
+                          i32.add
+                          local.set $found
+    ;; 22 |             for x in j..e:
+                          br 0
+                        end
+                      end
+                      br 2
+                    end
+                  end
                   block
                     loop
                       local.get $t1
-                      local.get $capacity
-                      i32.lt_u
-                      i32.eqz
+                      local.get $e
+                      i32.ge_u
                       br_if 1
                       local.get $t1
-                      local.get $t1
+                      local.tee $value
                       i32.const 1
                       i32.add
                       local.set $t1
     ;; 23 |                 found += usize(counts[x])
-                      local.set $key
+                      local.get $value
+                      local.get $t2
+                      i32.load $heap offset=56
+                      i32.ge_u
+                      if
+                        i32.const 391 ;; &"index-out-of-bounds"
+                        i32.const 19
+                        i32.const 410 ;; &"list index out of bounds"
+                        i32.const 24
+                        i32.const 0
+                        call_indirect $table0 (param i32 i32 i32 i32)
+                        unreachable
+                      end
                       local.get $found
                       local.get $t2
                       i32.load $heap offset=48
-                      local.get $key
+                      local.get $value
                       i32.add
                       i32.load8_u $heap
                       i32.add
@@ -53,46 +93,8 @@
                       br 0
                     end
                   end
-                  br 2
                 end
-              end
-              block
-                loop
-                  local.get $t1
-                  local.get $capacity
-                  i32.lt_u
-                  i32.eqz
-                  br_if 1
-                  local.get $t1
-                  local.get $t1
-                  i32.const 1
-                  i32.add
-                  local.set $t1
-    ;; 23 |                 found += usize(counts[x])
-                  local.tee $key
-                  local.get $t2
-                  i32.load $heap offset=56
-                  i32.ge_u
-                  if
-                    i32.const 391 ;; &"index-out-of-bounds"
-                    i32.const 19
-                    i32.const 410 ;; &"list index out of bounds"
-                    i32.const 24
-                    i32.const 0
-                    call_indirect $table0 (param i32 i32 i32 i32)
-                    unreachable
-                  end
-                  local.get $found
-                  local.get $t2
-                  i32.load $heap offset=48
-                  local.get $key
-                  i32.add
-                  i32.load8_u $heap
-                  i32.add
-                  local.set $found
-    ;; 22 |             for x in j..e:
-                  br 0
-                end
+                ;; ...
               end
             end
             ;; ...

@@ -34,12 +34,13 @@
     i64.const 36
     i64.store $heap offset=16
     ;; 23 |     for _ in 0..k:
+    i64.const 0
+    local.set $t1
     block
       loop
         local.get $t1
         local.get $k
-        i64.lt_s
-        i32.eqz
+        i64.ge_s
         br_if 1
         local.get $t1
         i64.const 1

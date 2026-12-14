@@ -10,8 +10,7 @@
       loop
         local.get $t0
         local.get $n
-        i32.lt_u
-        i32.eqz
+        i32.ge_u
         br_if 1
         local.get $t0
         i32.const 1

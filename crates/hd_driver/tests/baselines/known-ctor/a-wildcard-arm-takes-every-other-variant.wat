@@ -31,100 +31,104 @@
     end
     i32.const 0
   )
-  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $t0 i32) (local $n i32) (local $text.1 i32) (local $t1 i32) (local $remaining i64) (local $t2 i32)
+  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $t0 i32) (local $value i32) (local $text.1 i32) (local $t1 i32) (local $remaining i64) (local $t2 i32)
     ;; 22 |     for n in 0..3:
-    block
-      loop
-        local.get $t0
-        i32.const 3
-        i32.lt_u
-        i32.eqz
-        br_if 1
-        local.get $t0
-        local.get $t0
-        i32.const 1
-        i32.add
-        local.set $t0
-    ;; 23 |         println("${wildcard(n)}")
-        local.set $n
+    loop
+      block
         block
+          local.get $t0
+          i32.const 3
+          i32.ge_u
+          br_if 0
+          local.get $t0
+          local.tee $value
+          i32.const 1
+          i32.add
+          local.set $t0
+    ;; 23 |         println("${wildcard(n)}")
           block
             block
-              local.get $n
-              i32.eqz
-              if
-                i32.const 5
-                local.set $text.1
-                br 1
-              else
-                local.get $n
-                i32.const 1
-                i32.eq
+              block
+                local.get $value
                 i32.eqz
-                br_if 2
-                br 2
+                if
+                  i32.const 5
+                  local.set $text.1
+                  br 1
+                else
+                  local.get $value
+                  i32.const 1
+                  i32.eq
+                  i32.eqz
+                  br_if 2
+                  br 2
+                end
               end
+              br 1
             end
-            br 1
+            local.get $t1
+            local.set $text.1
           end
-          local.get $t1
-          local.set $text.1
-        end
-        local.get $text.1
-        i64.extend_i32_u
-        local.tee $remaining
-        call $unsigned_width
-        local.tee $n
-        local.tee $text.1
-        i32.const 16
-        local.set $t2
-        if
           local.get $text.1
-          call $rt:str
+          i64.extend_i32_u
+          local.tee $remaining
+          call $unsigned_width
+          local.tee $value
+          local.tee $text.1
+          i32.const 16
           local.set $t2
-        end
-        local.get $t2
-        local.get $n
-        i32.add
-        local.set $n
-        block
-          loop
-            local.get $n
-            i32.const 1
-            i32.sub
-            local.tee $n
-            local.get $remaining
-            i64.const 10
-            i64.rem_u
-            i32.wrap_i64
-            i32.const 255
-            i32.and
-            i32.const 48
-            i32.add
-            i32.store8 $heap
-            local.get $remaining
-            i64.const 10
-            i64.div_u
-            local.tee $remaining
-            i64.const 0
-            i64.eq
-            br_if 1
-            br 0
+          if
+            local.get $text.1
+            call $rt:str
+            local.set $t2
           end
-        end
-        local.get $t2
-        local.get $text.1
-        local.get $provider0
-        local.get $provider0.vtable
-        call $"println[string]"
-    ;; 22 |     for n in 0..3:
-        local.get $t2
-        if
           local.get $t2
-          call $rt:release_ref
+          local.get $value
+          i32.add
+          local.set $value
+          block
+            loop
+              local.get $value
+              i32.const 1
+              i32.sub
+              local.tee $value
+              local.get $remaining
+              i64.const 10
+              i64.rem_u
+              i32.wrap_i64
+              i32.const 255
+              i32.and
+              i32.const 48
+              i32.add
+              i32.store8 $heap
+              local.get $remaining
+              i64.const 10
+              i64.div_u
+              local.tee $remaining
+              i64.const 0
+              i64.eq
+              br_if 1
+              br 0
+            end
+          end
+          local.get $t2
+          local.get $text.1
+          local.get $provider0
+          local.get $provider0.vtable
+          call $"println[string]"
+    ;; 22 |     for n in 0..3:
+          local.get $t2
+          if
+            local.get $t2
+            call $rt:release_ref
+          end
+          br 1
         end
-        br 0
+        block
+          return
+        end
       end
+      br 0
     end
   )
   (func $make (param $n i32) (result i32 i32 i32 i32 i32) (local $t0 i32) (local $t2 i32) (local $t1 i32) (local $t3 i32)

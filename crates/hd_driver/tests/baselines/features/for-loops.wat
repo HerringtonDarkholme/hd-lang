@@ -401,7 +401,7 @@
     i32.add
     global.set $stack
   )
-  (func $comprehension (param $xs.buffer.ptr i32) (param $xs.buffer.capacity i32) (param $xs.len i32) (result i32 i32 i32) (local $t3 i32) (local $t2 i32) (local $t1 i32) (local $t0 i32)
+  (func $comprehension (param $xs.buffer.ptr i32) (param $xs.buffer.capacity i32) (param $xs.len i32) (result i32 i32 i32) (local $t0 i32) (local $t1 i32)
     ;; 30 |     [for x in xs => x.len()]
     global.get $stack
     global.get $stack_limit
@@ -417,38 +417,6 @@
     i32.sub
     local.tee $t0
     global.set $stack
-    i32.const 0
-    call $"impl[T] List[T].with_capacity[usize]"
-    local.set $t1
-    local.set $t2
-    local.set $t3
-    local.get $t0
-    i64.const 0
-    i64.store $heap
-    local.get $t0
-    local.get $t3
-    i32.store $heap offset=8
-    local.get $t0
-    local.get $t2
-    i32.store $heap offset=12
-    local.get $t0
-    local.get $t1
-    i32.store $heap offset=16
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=20
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=24
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=28
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=32
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=36
     local.get $t0
     i64.const 0
     i64.store $heap offset=40
@@ -482,6 +450,42 @@
     local.get $t0
     i32.const 1
     i32.store $heap offset=84
+    local.get $t0
+    i32.load $heap offset=60
+    local.get $t0
+    i32.load $heap offset=56
+    i32.sub
+    call $"impl[T] List[T].with_capacity[usize]"
+    local.set $xs.buffer.ptr
+    local.set $xs.buffer.capacity
+    local.set $xs.len
+    local.get $t0
+    i64.const 0
+    i64.store $heap
+    local.get $t0
+    local.get $xs.len
+    i32.store $heap offset=8
+    local.get $t0
+    local.get $xs.buffer.capacity
+    i32.store $heap offset=12
+    local.get $t0
+    local.get $xs.buffer.ptr
+    i32.store $heap offset=16
+    local.get $t0
+    i32.const 1
+    i32.store $heap offset=20
+    local.get $t0
+    i32.const 1
+    i32.store $heap offset=24
+    local.get $t0
+    i32.const 1
+    i32.store $heap offset=28
+    local.get $t0
+    i32.const 1
+    i32.store $heap offset=32
+    local.get $t0
+    i32.const 1
+    i32.store $heap offset=36
     block
       loop
         local.get $t0

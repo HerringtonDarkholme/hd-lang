@@ -464,7 +464,7 @@
     i32.add
     global.set $stack
   )
-  (func $each (param $xs.buffer.ptr i32) (param $xs.buffer.capacity i32) (param $xs.len i32) (param $n i32) (result i64) (local $s i64) (local $t0 i32) (local $j i32) (local $key i32) (local $c i64)
+  (func $each (param $xs.buffer.ptr i32) (param $xs.buffer.capacity i32) (param $xs.len i32) (param $n i32) (result i64) (local $s i64) (local $t0 i32) (local $value i32) (local $c i64)
     ;; 37 |     for j in 0..n:
     local.get $n
     local.get $xs.len
@@ -474,19 +474,16 @@
         loop
           local.get $t0
           local.get $n
-          i32.lt_u
-          i32.eqz
+          i32.ge_u
           br_if 1
           local.get $t0
-          local.tee $j
-          local.get $t0
+          local.tee $value
           i32.const 1
           i32.add
           local.set $t0
     ;; 38 |         c := ys[j]
-          local.set $key
           local.get $xs.buffer.ptr
-          local.get $key
+          local.get $value
           i32.const 8
           i32.mul
           i32.add
@@ -494,7 +491,7 @@
           local.set $c
     ;; 39 |         ys[j] = 0
           local.get $xs.buffer.ptr
-          local.get $j
+          local.get $value
           i32.const 8
           i32.mul
           i32.add
@@ -514,17 +511,15 @@
         loop
           local.get $t0
           local.get $n
-          i32.lt_u
-          i32.eqz
+          i32.ge_u
           br_if 1
           local.get $t0
-          local.tee $j
-          local.get $t0
+          local.tee $value
           i32.const 1
           i32.add
           local.set $t0
     ;; 38 |         c := ys[j]
-          local.tee $key
+          local.get $value
           local.get $xs.len
           i32.ge_u
           if
@@ -537,27 +532,15 @@
             unreachable
           end
           local.get $xs.buffer.ptr
-          local.get $key
+          local.get $value
           i32.const 8
           i32.mul
           i32.add
           i64.load $heap
           local.set $c
     ;; 39 |         ys[j] = 0
-          local.get $j
-          local.get $xs.len
-          i32.ge_u
-          if
-            i32.const 189 ;; &"index-out-of-bounds"
-            i32.const 19
-            i32.const 208 ;; &"list index out of bounds"
-            i32.const 24
-            i32.const 0
-            call_indirect $table0 (param i32 i32 i32 i32)
-            unreachable
-          end
           local.get $xs.buffer.ptr
-          local.get $j
+          local.get $value
           i32.const 8
           i32.mul
           i32.add

@@ -10,25 +10,25 @@
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 2 funcref))
-  (func $sums#1 (param $env i32) (param $xs.buffer.ptr i32) (param $xs.buffer.capacity i32) (param $xs.len i32) (param $ctx i32) (result i32) (local $sum i32) (local $t0 i32)
+  (func $sums#1 (param $env i32) (param $xs.buffer.ptr i32) (param $xs.buffer.capacity i32) (param $xs.len i32) (param $ctx i32) (result i32) (local $sum i32)
     ;; 13 |         for i in 0..n:
+    i32.const 0
+    local.set $env
     block
       loop
-        local.get $t0
+        local.get $env
         local.get $xs.len
-        i32.lt_u
-        i32.eqz
+        i32.ge_u
         br_if 1
-        local.get $t0
-        local.get $t0
+        local.get $env
+        local.tee $ctx
         i32.const 1
         i32.add
-        local.set $t0
-    ;; 14 |             sum += xs[i]
         local.set $env
+    ;; 14 |             sum += xs[i]
         local.get $sum
         local.get $xs.buffer.ptr
-        local.get $env
+        local.get $ctx
         i32.const 4
         i32.mul
         i32.add

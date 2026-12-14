@@ -56,28 +56,28 @@
     ;; 26 |     total
     local.get $total
   )
-  (func $count_below (param $xs i32) (param $pivot i32) (result i32) (local $n i32) (local $t1 i32) (local $t0 i32) (local $key i32) (local $t2 i64) (local $t3 i64)
+  (func $count_below (param $xs i32) (param $pivot i32) (result i32) (local $n i32) (local $t1 i32) (local $t0 i32) (local $value i32) (local $t2 i64) (local $t3 i64)
     ;; 15 |     for i in 0..xs.len():
+    i32.const 0
     local.get $xs
     i32.load $heap offset=8
     local.set $t0
+    local.set $t1
     block
       loop
         local.get $t1
         local.get $t0
-        i32.lt_u
-        i32.eqz
+        i32.ge_u
         br_if 1
         local.get $t1
-        local.get $t1
+        local.tee $value
         i32.const 1
         i32.add
         local.set $t1
     ;; 16 |         n += if less(&xs[i], pivot): 1 else: 0
-        local.set $key
         local.get $xs
         i32.load $heap
-        local.get $key
+        local.get $value
         i32.const 8
         i32.mul
         i32.add

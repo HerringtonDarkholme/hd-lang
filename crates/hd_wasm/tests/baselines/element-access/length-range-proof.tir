@@ -9,10 +9,9 @@ fn total(xs: &List[i32]) -> i32:
 >   local $0 xs: &List[i32] [param read]
 >   local $1 n: usize [:= read assigned]
 >   local $2 sum: i32 [read assigned mutated]
->   local $3 $cur: usize [assigned]
->   local $4 $end: usize [assigned]
->   local $5 $incl: bool [assigned]
->   local $6 i: usize [read assigned]
+>   local $3 $ref: RangeIter[usize] [read assigned captured captured-assigned]
+>   local $4 $iter: &mut RangeIter[usize] [assigned]
+>   local $5 i: usize [read assigned]
 >   %0 = Read copy [$0] : &List[i32]
 >   %1 = Call std/collections.list/impl[T] List[T].len[i32] (%0) : usize
 >   %2 = Store [$1] %1 : ()
@@ -22,33 +21,28 @@ fn total(xs: &List[i32]) -> i32:
     for i in 0..n:
 >   %4 = Read copy [$1] : usize
 >   %5 = NewStruct [0:usize %4 0:bool] : Range[usize]
->   %6 = Read copy [%5 .start] : usize
+>   %6 = Call std/iter/Iterable.into_iter for Range[usize] [usize] via Impl (%5) : RangeIter[usize]
 >   %7 = Store [$3] %6 : ()
->   %8 = Read copy [%5 .end] : usize
+>   %8 = Ref mut local [$3] : &mut RangeIter[usize]
 >   %9 = Store [$4] %8 : ()
->   %10 = Read copy [%5 .inclusive] : bool
->   %11 = Store [$5] %10 : ()
->   %12 = Read copy [$3] : usize
->   %13 = Read copy [$4] : usize
->   %14 = Prim Lt [%12 %13] : bool
->   %15 = Read copy [$3] : usize
->   %16 = Store [$6] %15 : ()
->   %17 = Read copy [$3] : usize
->   %18 = Prim Add [%17 1:usize] : usize
->   %19 = Store [$3] %18 : ()
->   %27 = Block - : ()
->   %28 = Break L0 - : never
->   %29 = Block - : ()
->   %30 = If %14 [%27 %29] : ()
+>   %10 = Read borrow [$4] : &mut RangeIter[usize]
+>   %11 = Call std/iter/Iterator.next for RangeIter[usize] [usize] via Impl (%10) : usize?
+>   %19 = Block - : ()
+>   %20 = Break L0 - : never
+>   %21 = Block - : ()
+>   %22 = Read copy [%11 as #1 .0] : usize
+>   %23 = Store [$5] %22 : ()
+>   %29 = Block - : never
+>   %30 = Match %11 [%29 %19 %21] : ()
 >   %31 = Block - : ()
 >   %32 = Loop %31 - : ()
         sum += xs[i]
->   %20 = Read copy [$2] : i32
->   %21 = Read copy [$0] : &List[i32]
->   %22 = Read copy [$6] : usize
->   %23 = Call std/ops/Index.index for List[i32] [usize] via Impl (%21, %22) : &i32
->   %24 = Read copy [*%23] : i32
->   %25 = Prim Add [%20 %24] : i32
->   %26 = Store [$2] %25 : ()
+>   %12 = Read copy [$2] : i32
+>   %13 = Read copy [$0] : &List[i32]
+>   %14 = Read copy [$5] : usize
+>   %15 = Call std/ops/Index.index for List[i32] [usize] via Impl (%13, %14) : &i32
+>   %16 = Read copy [*%15] : i32
+>   %17 = Prim Add [%12 %16] : i32
+>   %18 = Store [$2] %17 : ()
     sum
 >   %33 = Read copy [$2] : i32
