@@ -2,7 +2,7 @@
 (module
   (import "fixture" "rt:release_spilled" (func $rt:release_spilled (param i32 i32 i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (func $lens (param $xs.buffer.ptr i32) (param $xs.buffer.capacity i32) (param $xs.len i32) (result i32) (local $n i32) (local $t1 i32) (local $key i32) (local $t0 i32)
+  (func $lens (param $xs.buffer.ptr i32) (param $xs.buffer.capacity i32) (param $xs.len i32) (result i32) (local $n i32) (local $t1 i32) (local $value i32) (local $t0 i32)
     ;; 16 |     for i in 0..xs.len():
     block
       local.get $xs.buffer.ptr
@@ -12,19 +12,17 @@
       loop
         local.get $t1
         local.get $xs.len
-        i32.lt_u
-        i32.eqz
+        i32.ge_u
         br_if 1
         local.get $t1
-        local.get $t1
+        local.tee $value
         i32.const 1
         i32.add
         local.set $t1
     ;; 17 |         n += xs[i].len()
-        local.set $key
         local.get $n
         local.get $t0
-        local.get $key
+        local.get $value
         i32.const 8
         i32.mul
         i32.add

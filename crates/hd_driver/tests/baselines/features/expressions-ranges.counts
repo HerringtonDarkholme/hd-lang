@@ -2,8 +2,8 @@
 # @dump: tir own counts wat
 # @build: v8 release
 # Feature: Range Expressions (spec/lang/05-expressions.md, #1364).
-# expected: a range is two plain numbers: no allocation and no count;
-# `lens` reads each element with no count.
+# expected: range bounds and the inclusive flag are plain values with
+# no allocation or count. `lens` reads each element without retaining it.
 use std.ops.Range
 
 fn make(n: usize) -> Range[usize]:

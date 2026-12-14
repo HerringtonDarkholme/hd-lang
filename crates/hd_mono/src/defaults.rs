@@ -1009,26 +1009,32 @@ fn specialize_swept(
                     out.ty[i] = Ty::NEVER;
                 }
             }
-            // The `if` stays, on its condition's constant, so the backend
-            // folds it as it folds `if true:` (no block is left around the
-            // arm); the arm that cannot run keeps only an `Unreachable`.
             Fold::Arm(k) => {
                 let [cond, arms] = body.data[i];
-                let at = index(out.consts.len());
-                out.consts.push((Ty::BOOL, u64::from(k == 0)));
-                out.data[i][0] = Ref::konst(at).0;
                 let c = cond as usize;
                 if uses.get(c) == Some(&1) && values.pure[c] & PURE != 0 {
                     out.tags[c] = Tag::Block;
                     out.data[c] = [empty, NONE];
                     out.ty[c] = Ty::VOID;
                 }
-                if let Some(&dead) = body.record(arms).get(1 - k) {
+                let arms = body.record(arms);
+                let taken = arms.get(k).copied().unwrap_or(NONE);
+                let dead = arms.get(1 - k).copied().unwrap_or(NONE);
+                if dead == NONE && taken != NONE {
+                    // An implicit else has no block to terminate. Remove
+                    // its edge so ownership flow cannot bypass the taken
+                    // arm's stores and jumps.
+                    out.tags[i] = Tag::Scope;
+                    out.data[i] = [taken, empty];
+                } else {
+                    // Let the backend fold the literal without leaving
+                    // a block around the selected arm.
+                    let at = index(out.consts.len());
+                    out.consts.push((Ty::BOOL, u64::from(k == 0)));
+                    out.data[i][0] = Ref::konst(at).0;
                     unreachable_arm(&mut out, dead);
                 }
-                if let Some(&taken) = body.record(arms).get(k)
-                    && body.ty.get(taken as usize) == Some(&Ty::NEVER)
-                {
+                if body.ty.get(taken as usize) == Some(&Ty::NEVER) {
                     out.ty[i] = Ty::NEVER;
                 }
             }
@@ -1715,6 +1721,33 @@ mod tests {
         let root = b.close_block(block, Some(result), Ty::BOOL, NodeIdx::NONE);
         let body = b.finish(root, &[]).expect("valid default body");
         assert_eq!(constant(&body), None);
+    }
+
+    #[test]
+    fn folding_a_taken_arm_removes_the_implicit_fallthrough() -> Result<(), String> {
+        let n = NodeIdx::NONE;
+        let mut b = TirBuilder::new(DefId::from_raw(1), BodyKind::Fn);
+        let root = b.open_block();
+        let param = b.local(Ty::BOOL, Symbol::from_raw(0), local_flags::PARAM, n);
+        let cond = b.get(param, hd_tir::ir::ReadMode::Copy, Ty::BOOL, n);
+        let yes = b.open_block();
+        let unit = b.const_value(Ty::VOID, 0);
+        let exit = b.emit(Tag::Return, unit.0, NONE, Ty::NEVER, n);
+        let yes = b.close_block(yes, None, Ty::NEVER, n);
+        let arms = b.refs_record(&[yes, Ref(NONE)]);
+        let branch = b.emit(Tag::If, cond.0, arms, Ty::VOID, n).0 as usize;
+        let root = b.close_block(root, None, Ty::VOID, n);
+        let body = b.finish(root, &[]).map_err(|e| format!("{e:?}"))?;
+        let out = specialize(&body, &[(0, Value::Scalar(1))]).ok_or("no fold")?;
+        assert_eq!(out.tags[branch], Tag::Scope);
+        assert_eq!(out.data[branch][0], yes.0);
+        assert_eq!(out.ty[branch], Ty::NEVER);
+        assert_eq!(out.tags[exit.0 as usize], Tag::Return);
+        assert!(hd_tir::ir::verify(&out).is_empty());
+        let skipped = specialize(&body, &[(0, Value::Scalar(0))]).ok_or("no fold")?;
+        assert_ne!(skipped.tags[exit.0 as usize], Tag::Return);
+        assert!(hd_tir::ir::verify(&skipped).is_empty());
+        Ok(())
     }
 
     #[test]
