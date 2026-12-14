@@ -147,7 +147,7 @@ pub fn main() -> void $ Console:
 >   %23 = Box #1 #1 : ()
 >   %44 = Box #3 #0 : ()
 >   %56 = Box #4 #1 : ()
->   %96 = Block - : ()
+>   %95 = Block - : ()
     println(keep(original)())
 >   %2 = Read copy [$0] : string
 >   %3 = Retain %2 Value #0 : ()
@@ -223,31 +223,30 @@ pub fn main() -> void $ Console:
 >   %70 = Drop [%65] : ()
 >   %71 = Call std/console/println[usize] (%69) : ()
     println(items[0])
->   %72 = Read move [$5] : *mut List[string]
->   %73 = Intrinsic Empty [] : ()
->   %74 = LoanBegin %72 #0 : ()
->   %75 = Coerce %72 [Weaken -] : *List[string]
->   %76 = Call std/ops/Index.index for List[string] [usize] via Impl (%75, 0:usize) : &string
->   %77 = Read copy [*%76] : string
->   %78 = Retain %77 Value #0 : ()
->   %79 = LoanClose %74 : ()
->   %80 = Drop [%76] : ()
->   %81 = Drop [%75] : ()
->   %82 = Call std/console/println[string] (%77) : ()
->   %83 = Retain %82 Operation operand 0 #0 : ()
->   %84 = Drop [%77] : ()
+>   %72 = Read borrow [$5] : *mut List[string]
+>   %73 = LoanBegin %72 #0 : ()
+>   %74 = Coerce %72 [Weaken -] : *List[string]
+>   %75 = Call std/ops/Index.index for List[string] [usize] via Impl (%74, 0:usize) : &string
+>   %76 = Read copy [*%75] : string
+>   %77 = Retain %76 Value #0 : ()
+>   %78 = LoanClose %73 : ()
+>   %79 = Drop [%75] : ()
+>   %80 = Call std/console/println[string] (%76) : ()
+>   %81 = Retain %80 Operation operand 0 #0 : ()
+>   %82 = Drop [%76] : ()
+>   %83 = Drop [$5] : ()
     println(shared.text)
->   %85 = Read copy [*$2 .text] : string
->   %86 = Retain %85 Value #0 : ()
->   %87 = Call std/console/println[string] (%85) : ()
->   %88 = Retain %87 Operation operand 0 #0 : ()
->   %89 = Drop [%85] : ()
->   %90 = Drop [$2] : ()
+>   %84 = Read copy [*$2 .text] : string
+>   %85 = Retain %84 Value #0 : ()
+>   %86 = Call std/console/println[string] (%84) : ()
+>   %87 = Retain %86 Operation operand 0 #0 : ()
+>   %88 = Drop [%84] : ()
+>   %89 = Drop [$2] : ()
     println(original)
->   %91 = Read move [$0] : string
->   %92 = Intrinsic Empty [] : ()
->   %93 = Call std/console/println[string] (%91) : ()
->   %94 = Retain %93 Operation operand 0 #0 : ()
->   %95 = Drop [%91] : ()
+>   %90 = Read move [$0] : string
+>   %91 = Intrinsic Empty [] : ()
+>   %92 = Call std/console/println[string] (%90) : ()
+>   %93 = Retain %92 Operation operand 0 #0 : ()
+>   %94 = Drop [%90] : ()
 >   storage sub 0: $1 cell, $3 slot, $4 cell
 >   summary kept [] writes

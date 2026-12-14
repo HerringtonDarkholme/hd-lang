@@ -442,6 +442,16 @@
       local.get $t3
       call $retain
     end
+    local.get $t3
+    local.get $t2
+    local.get $provider0
+    local.get $provider0.vtable
+    call $"println[string]"
+    local.get $t3
+    if
+      local.get $t3
+      call $rt:release_ref'2
+    end
     local.get $t5
     if
       local.get $t5
@@ -454,16 +464,6 @@
         local.get $t5
         call $rt:release_ref'1
       end
-    end
-    local.get $t3
-    local.get $t2
-    local.get $provider0
-    local.get $provider0.vtable
-    call $"println[string]"
-    local.get $t3
-    if
-      local.get $t3
-      call $rt:release_ref'2
     end
     ;; 31 |     println(shared.text)
     local.get $t1

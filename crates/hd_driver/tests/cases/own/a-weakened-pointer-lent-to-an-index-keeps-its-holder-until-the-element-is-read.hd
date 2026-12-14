@@ -1,0 +1,40 @@
+# @dump: stdout
+# @build: dev checked std | release checked std
+# ref.dep.call: a struct's `*mut List` field, weakened to `*List` and lent
+# to `index`, keeps the struct that holds it until the element reference
+# is read. The weakening reads the same value, so the call lends the
+# field's read under it, and the struct roots what the result points into
+# (#3116). A method receiver weakened the same way, whose copy may read
+# it through a lending coercion over the weakening, keeps it too.
+use std.ops.Index
+
+struct Ring:
+    items: *mut List[i32]
+
+impl Index[usize] for Ring:
+    type Out = i32
+    fn index(&self, key: usize) -> &i32:
+        &self.items[key % self.items.len()]
+
+trait At:
+    fn at(&self, k: usize) -> &i32
+
+impl At for List[i32]:
+    fn at(&self, k: usize) -> &i32:
+        &self[k % self.len()]
+
+fn second() -> i32:
+    ring := Ring { items: box([1, 2, 3]) }
+    ring[4]
+
+fn twice() -> i32:
+    ring := Ring { items: box([4, 5]) }
+    first := ring[0]
+    first + ring[3]
+
+fn through() -> i32:
+    ring := Ring { items: box([6, 7, 8]) }
+    *ring.items.at(4)
+
+pub fn main() -> void $ Console:
+    println("${second()} ${twice()} ${through()}")
