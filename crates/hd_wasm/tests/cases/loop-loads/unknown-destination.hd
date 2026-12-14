@@ -1,0 +1,15 @@
+# @dump: wat
+# @build: v8 release std
+# An arbitrary pointer could name the very field we read. The loop
+# must load it again after each write.
+use std.rt.memory.Ptr
+
+struct Header:
+    length: usize
+
+fn observe(header: &mut Header, target: Ptr[usize], count: usize) -> usize:
+    let mut total: usize = 0
+    for index in 0..count:
+        *target.offset(index).as_mut() = index
+        total += header.length
+    total

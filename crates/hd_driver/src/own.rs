@@ -492,6 +492,9 @@ impl hd_opt::prove::Cx for Env<'_> {
     fn tracked(&self, t: Ty) -> bool {
         hd_layout::tracked(&self.run.pool, self, t)
     }
+    fn release_effect(&self, t: Ty) -> bool {
+        hd_layout::counted(&self.run.pool, self, t)
+    }
     fn load_name(&self) -> hd_base::Symbol {
         self.run.syms.intern("$load")
     }

@@ -22,7 +22,7 @@ use crate::own::splice::permute_columns;
 mod captures;
 mod closures;
 pub(crate) use captures::capture_exposure_with_work;
-pub use captures::settle_captures;
+pub use captures::{settle_captures, storage_exposure};
 pub(crate) use closures::extract_subs;
 pub use closures::{
     bind_captures, function_body, inline_local_closures, remove_unused_instantiations,

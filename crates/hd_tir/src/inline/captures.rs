@@ -118,6 +118,28 @@ fn capture_exposure(b: &Body) -> Vec<bool> {
 /// The callback counts that work. Shared `RefDyn` blocks scan their record once.
 #[must_use]
 pub(crate) fn capture_exposure_with_work(b: &Body, visit: &mut impl FnMut()) -> Vec<bool> {
+    exposure(b, visit, |word| b.view(word).local())
+}
+
+/// A borrow through a reference stored in a local addresses its referent.
+/// Unlike capture settling, a write to the enclosing slot cannot be
+/// observed that way. Closures and dynamic borrows remain conservative.
+#[must_use]
+pub fn storage_exposure(b: &Body, visit: &mut impl FnMut()) -> Vec<bool> {
+    let mut seen = HashSet::default();
+    exposure(b, visit, |word| {
+        if !seen.insert(word) {
+            return None;
+        }
+        b.local_in_place(word).map(hd_base::LocalId::raw)
+    })
+}
+
+fn exposure(
+    b: &Body,
+    visit: &mut impl FnMut(),
+    mut root: impl FnMut(u32) -> Option<u32>,
+) -> Vec<bool> {
     let mut routes = vec![false; b.local_ty.len()];
     for _ in &b.local_ty {
         visit();
@@ -130,7 +152,7 @@ pub(crate) fn capture_exposure_with_work(b: &Body, visit: &mut impl FnMut()) -> 
     for i in 0..b.len() {
         visit();
         if b.tags[i] == Tag::Ref {
-            if let Some(l) = b.view(b.data[i][0]).local() {
+            if let Some(l) = root(b.data[i][0]) {
                 routes[l as usize] = true;
             }
         } else if b.tags[i] == Tag::RefDyn {
@@ -519,6 +541,9 @@ pub(crate) mod tests {
                 work += 1;
             });
             assert!(exposure[local.idx()]);
+            let mut storage_work = 0;
+            assert!(super::storage_exposure(&b, &mut || storage_work += 1)[local.idx()]);
+            assert_eq!(work, storage_work);
             assert_eq!(work, b.len() + b.local_ty.len() + b.cap_local.len() + words);
         }
     }

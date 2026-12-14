@@ -1,4 +1,4 @@
-//! Loads hoisted out of read-only loops, and bounds guards a dominating
+//! Invariant loads hoisted out of loops, and bounds guards a dominating
 //! loop test decides (#2368). Both run in release, after the vector proofs.
 //!
 //! A load through a reference, `[*$xs .buffer .ptr]`, gives the same value
@@ -55,11 +55,13 @@
 //! Each definition a key follows is computed once ([`super::places`]).
 //! The scoped-writer census adds O(n) storage and at most two destination queries
 //! per store; prefix counts answer intervening writes without rescanning.
-//! A marked read costs one walk of its place's words.
+//! A marked read costs one walk of its place's words. Private record
+//! exposure and direct field writes cost O(rows + locals + distinct
+//! place words). Hash grouping preserves first-use order in the output.
 
 use super::places::{Def, Defs, Key};
 use super::{Induction, Lists, Topology};
-use hd_base::{LocalId, SliceSort as _};
+use hd_base::{HashMap, HashSet, LocalId, SliceSort as _};
 use hd_tir::ir::{
     Body, IntrinsicOp, NONE, PlaceRoot, Proj, ReadMode, Ref, Tag, local_flags, place, u32_of,
 };
@@ -100,10 +102,99 @@ pub(super) const PURE: &[&str] = &[
 /// read goes to, its place's root local and steps, its type and its loads.
 type Hoist = (u32, (u32, u32), (u32, Vec<Proj>), Ty, Vec<u32>);
 
+/// Like LLVM SROA, distinguish an address taken *through* a stored
+/// reference from an address of its containing record. Only the latter
+/// exposes a slot. A single whole initializer and direct field updates
+/// suffice to identify the fields that never change. No aggregate copies
+/// or field expansion: one row per local and one entry per written field.
+struct FieldWrites {
+    exposed: Vec<bool>,
+    init: Vec<u32>,
+    changed: HashSet<(u32, u32)>,
+}
+
+impl FieldWrites {
+    fn new(b: &Body, sets: &super::Sets) -> Self {
+        let mut init = vec![NONE; b.local_ty.len()];
+        let mut changed = HashSet::default();
+        let exposed = hd_tir::inline::storage_exposure(b, &mut || super::scans(1));
+        for (l, row) in init.iter_mut().enumerate() {
+            let flags = b.local_flags[l];
+            if exposed[l] || sets.loan_roots[l] || flags & local_flags::PARAM != 0 {
+                continue;
+            }
+            let [(first, value), rest @ ..] = &sets.stores[l] else {
+                continue;
+            };
+            if *value == NONE {
+                continue;
+            }
+            let simple = rest.iter().all(|&(store, v)| {
+                super::scans(1);
+                let mut steps = b.view(b.data[store as usize][0]).steps(b);
+                let (Some(Proj::Field(field)), None) = (steps.next(), steps.next()) else {
+                    return false;
+                };
+                changed.insert((u32_of(l), field));
+                v == NONE
+            });
+            if simple && !rest.is_empty() {
+                *row = *first;
+            }
+        }
+        Self {
+            exposed,
+            init,
+            changed,
+        }
+    }
+    // Local slot changes are already checked by holds(). A Drop can
+    // also free memory or run user code, except on uncounted values.
+    // Empty clears the slot of a preceding move. Require adjacency
+    // in the same statement list so the query is constant time.
+    fn private_write(
+        &self,
+        b: &Body,
+        topo: &Topology,
+        cx: &dyn super::Cx,
+        i: usize,
+        cell: &dyn Fn(usize) -> bool,
+    ) -> bool {
+        let word = match b.tags[i] {
+            Tag::Store => {
+                return b
+                    .stored_local(i)
+                    .is_some_and(|(l, _)| self.init[l.idx()] != NONE && !cell(l.idx()));
+            }
+            Tag::Drop => b.data[i][0],
+            Tag::Intrinsic
+                if IntrinsicOp::from_u32(b.data[i][0]) == Some(IntrinsicOp::Empty)
+                    && i > 0
+                    && b.tags[i - 1] == Tag::Read
+                    && b.data[i - 1][1] == ReadMode::Move as u32
+                    && topo.blk[i] == topo.blk[i - 1]
+                    && topo.pos[i].checked_sub(1) == Some(topo.pos[i - 1]) =>
+            {
+                b.data[i - 1][0]
+            }
+            _ => return false,
+        };
+        let place = b.view(word);
+        place.whole()
+            && place.local().is_some_and(|l| {
+                let k = l as usize;
+                !cell(k)
+                    && !self.exposed[k]
+                    && (b.tags[i] != Tag::Drop || !cx.release_effect(b.local_ty[k]))
+            })
+    }
+}
+
 /// One loop's facts.
 struct LoopFacts<'a, 'b> {
     lists: &'a Lists<'b>,
     defs: &'a Defs<'b>,
+    fields: &'a FieldWrites,
     /// Instructions that may write memory, before each index.
     kills: &'a [u32],
     /// Writers not scoped to a distinct mutable borrowed parameter.
@@ -133,6 +224,7 @@ pub(super) fn run(b: &mut Body, cx: &dyn super::Cx) -> Result<(), String> {
     let f = super::BodyFacts::new(b);
     let stored = |sub, local| super::stored(b, sub, local);
     let defs = Defs::new(b, &f.topo, &f.nest, &f.sets, &stored, Some(cx));
+    let fields = FieldWrites::new(b, &f.sets);
     // `kills[i]`: how many instructions before `i` may write memory.
     let mut kills = vec![0u32; b.len() + 1];
     let mut unscoped_kills = vec![0u32; b.len() + 1];
@@ -142,6 +234,9 @@ pub(super) fn run(b: &mut Body, cx: &dyn super::Cx) -> Result<(), String> {
         let plain = |i: usize| -> bool {
             let sub = f.topo.sub[i];
             let cell = |local: usize| stored(sub, local);
+            if fields.private_write(b, &f.topo, cx, i, &cell) {
+                return true;
+            }
             !f.lists(b, cx, &cell).writes_memory(i)
         };
         // Each pairs an instruction with its preorder number, sorted.
@@ -194,6 +289,7 @@ pub(super) fn run(b: &mut Body, cx: &dyn super::Cx) -> Result<(), String> {
             let facts = LoopFacts {
                 lists: &lists,
                 defs: &defs,
+                fields: &fields,
                 kills: &kills,
                 unscoped_kills: &unscoped_kills,
                 l: u32_of(l),
@@ -402,7 +498,36 @@ impl LoopFacts<'_, '_> {
             && !(lists.sets).emptied(lists.b, r, lo(d.root_at), self.l, || self.defs.proj(d.key));
         let read = d.mem_at == NONE
             || self.kills[self.l as usize + 1] == self.kills[lo(d.mem_at) as usize + 1];
-        (steady && read).then_some(d.key)
+        if !read {
+            return None;
+        }
+        if steady {
+            return Some(d.key);
+        }
+        // Only reads rooted inside this loop can take this path.
+        // The reference is live on entry even if the loop never runs.
+        // A move, an overlapping update or any real escape loses the proof.
+        let init = self.fields.init[r];
+        if init == NONE
+            || d.root_at < self.first
+            || d.root_at < init
+            || (lists.cell)(r)
+            || self.defs.derefs(d.key) != 1
+            || !lists.dominates(init, self.l)
+            || lists.sets.empties[r].first().is_some_and(|&x| x <= self.l)
+        {
+            return None;
+        }
+        let path = self.defs.proj(d.key);
+        let [Proj::Field(field), Proj::Deref, ..] = path.as_slice() else {
+            return None;
+        };
+        (!self.fields.changed.contains(&(u32_of(r), *field))
+            && lists
+                .cx
+                .field(lists.b.local_ty[r], *field)
+                .is_some_and(|ty| lists.cx.shared_ref(ty)))
+        .then_some(d.key)
     }
 
     /// The key of the place `word` names at instruction `at`, where its
@@ -437,6 +562,7 @@ impl LoopFacts<'_, '_> {
         let lists = self.lists;
         let b = lists.b;
         let mut out: Vec<(Key, Ty, Vec<u32>)> = Vec::new();
+        let mut groups = HashMap::default();
         for &x in body {
             if claimed[x as usize] {
                 continue;
@@ -449,12 +575,13 @@ impl LoopFacts<'_, '_> {
             }
             claimed[x as usize] = true;
             let ty = b.ty[x as usize];
-            match out.iter_mut().find(|(k, t, l)| {
-                *k == key && *t == ty && b.data[l[0] as usize][1] == b.data[x as usize][1]
-            }) {
-                Some((_, _, loads)) => loads.push(x),
-                None => out.push((key, ty, vec![x])),
-            }
+            let group = groups
+                .entry((key, ty, b.data[x as usize][1]))
+                .or_insert_with(|| {
+                    out.push((key, ty, Vec::new()));
+                    out.len() - 1
+                });
+            out[*group].2.push(x);
         }
         out
     }
@@ -476,6 +603,8 @@ impl LoopFacts<'_, '_> {
     fn ready(&self, k: u32) -> bool {
         let lists = self.lists;
         lists.b.local_flags[k as usize] & local_flags::PARAM != 0
+            || self.fields.init[k as usize] != NONE
+                && lists.dominates(self.fields.init[k as usize], self.l)
             || lists.sets.stores[k as usize]
                 .iter()
                 .any(|&(s, _)| lists.dominates(s, self.l))

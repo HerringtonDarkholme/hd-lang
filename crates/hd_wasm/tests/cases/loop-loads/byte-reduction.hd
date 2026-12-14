@@ -1,0 +1,10 @@
+# @dump: wat
+# @build: wasmtime release | v8 release
+# Updating a cursor advances its index, leaving the borrowed row unchanged.
+# Each row's base belongs before the inner loop, including for empty rows.
+fn sum(rows: &List[List[u8]]) -> u64:
+    let mut total: u64 = 0
+    for row in rows:
+        for value in row:
+            total += u64(*value)
+    total

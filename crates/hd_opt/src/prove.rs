@@ -40,6 +40,11 @@ mod vectors;
 pub trait Cx {
     /// Whether the ownership passes track a value of `t`.
     fn tracked(&self, t: Ty) -> bool;
+    /// Whether releasing a value can run a finalizer or release storage.
+    /// A record holding only local references can be tracked but uncounted.
+    fn release_effect(&self, t: Ty) -> bool {
+        self.tracked(t)
+    }
     /// The name of a hidden local holding a load hoisted out of a loop.
     fn load_name(&self) -> hd_base::Symbol;
     /// Whether `t` is a tuple.

@@ -7,6 +7,7 @@ use hd_tir::ir::{BodyKind, Place, PlaceRoot, TirBuilder};
 const LIST: Ty = Ty(29_000);
 const SHARED: Ty = Ty(29_001);
 const MUTABLE: Ty = Ty(29_002);
+const RECORD: Ty = Ty(29_004);
 const RAW: Ty = Ty(29_003);
 const AT: NodeIdx = NodeIdx::NONE;
 
@@ -29,7 +30,11 @@ impl Cx for AliasCx {
         }
     }
     fn field(&self, ty: Ty, field: u32) -> Option<Ty> {
-        (ty == LIST && field < 2).then_some(usize_ty())
+        match (ty, field) {
+            (RECORD, 0) => Some(SHARED),
+            (LIST, 0 | 1) | (RECORD, 1) => Some(usize_ty()),
+            _ => None,
+        }
     }
     fn intrinsic(&self, callee: &Callee) -> Option<String> {
         matches!(callee, Callee::Item { def, .. } if def.raw() == 2).then(|| "panic".to_owned())
@@ -285,4 +290,91 @@ fn scoped_writer_census_scales_at_width_1000_and_depth_20() {
         "width100/1000 work: {small}/{wide}"
     );
     assert!(wide <= shallow + 200, "depth2/20 work: {shallow}/{wide}");
+}
+
+#[test]
+fn a_record_update_preserves_only_an_unexposed_sibling_reference() {
+    let trial = |width: usize, overwritten: bool, expose: bool, opaque: bool| {
+        let mut b = build();
+        let root = b.open_block();
+        let reference = local(&mut b, SHARED);
+        let first = b.get(reference, ReadMode::Copy, SHARED, AT);
+        let zero = b.const_value(usize_ty(), 0);
+        let mut slots = Vec::new();
+        for _ in 0..width {
+            let slot = b.local(
+                RECORD,
+                Symbol::NONE,
+                local_flags::CAPTURED | local_flags::CAPTURED_ASSIGNED,
+                AT,
+            );
+            let args = b.refs_record(&[first, zero]);
+            let initial = b.emit(Tag::NewStruct, NONE, args, RECORD, AT);
+            b.set(slot, initial, AT);
+            if expose {
+                let address = b.place(&Place::local(slot));
+                b.emit(Tag::Ref, address, 0, MUTABLE, AT);
+            }
+            slots.push(slot);
+        }
+        let lp = b.open_loop();
+        let block = b.open_block();
+        for slot in slots {
+            let root = PlaceRoot::Local(slot);
+            let field = u32::from(!overwritten);
+            let word = b.place(&Place {
+                root,
+                proj: vec![Proj::Field(field)],
+            });
+            b.emit(
+                Tag::Store,
+                word,
+                if overwritten { first.0 } else { zero.0 },
+                Ty::VOID,
+                AT,
+            );
+            let source = b.place(&Place {
+                root,
+                proj: vec![Proj::Field(0), Proj::Deref, Proj::Field(1)],
+            });
+            let borrowed = b.place(&Place {
+                root,
+                proj: vec![Proj::Field(0), Proj::Deref],
+            });
+            b.emit(Tag::Ref, borrowed, 0, SHARED, AT);
+            b.emit(Tag::Read, source, ReadMode::Copy as u32, usize_ty(), AT);
+        }
+        if opaque {
+            write(&mut b, Writer::Opaque);
+        }
+        let block = b.close_block(block, None, Ty::VOID, AT);
+        b.close_loop(lp, block, Ty::VOID, AT);
+        let root = b.close_block(root, None, Ty::VOID, AT);
+        let mut body = finish(b, root);
+        let (result, work) = count_scans(|| loop_loads::run(&mut body, &AliasCx));
+        assert_eq!(result, Ok(()));
+        let topo = Topology::new(&body);
+        let inside = (0..body.len())
+            .filter(|&i| {
+                body.tags[i] == Tag::Read
+                    && topo.loop_of[i] != NONE
+                    && !body.view(body.data[i][0]).whole()
+            })
+            .count();
+        assert_eq!(
+            inside,
+            if overwritten || expose || opaque {
+                width
+            } else {
+                0
+            }
+        );
+        work
+    };
+    let small = trial(100, false, false, false);
+    let large = trial(1000, false, false, false);
+    assert!(small > 0 && large <= small * 11);
+    trial(1, true, false, false);
+    trial(1, false, true, false);
+    trial(1, false, false, true);
 }
