@@ -5,6 +5,9 @@
 # `g`, whose own parameters are three. Release keeps the call a value
 # call, whose adapter spreads the tuple, so the list in it has one owner:
 # a direct `Call` of `g` with the one tuple argument freed it twice.
+# The spread is the argument's type, the inputs tuple, not the arity: a
+# one-element tuple spread into a one-parameter item keeps its value call
+# too.
 use std.ops.{Fn, Tuple}
 
 fn g(a: usize, b: usize, xs...: List[i32]) -> usize:
@@ -13,8 +16,19 @@ fn g(a: usize, b: usize, xs...: List[i32]) -> usize:
 fn add2(a: i32, b: i32) -> i32:
     a + b
 
+fn total(xs: List[i64]) -> i64:
+    let mut s: i64 = 0
+    for x in xs:
+        s += x
+    s
+
 fn call[Args < Tuple, O, $ R](f: Fn[Args, O, $ R], args...: Args) -> O $ R:
+    f(args...)
+
+fn whole[Args < Tuple, O, $ R](f: Fn[Args, O, $ R], args: Args) -> O $ R:
     f(args...)
 
 pub fn main() -> void $ Console:
     println("${call(g, 1, 2, 3, 4)} ${call(g, 1, 2)} ${call(add2, 1, 2)}")
+    one := ([1, 2, 3 + 0],)
+    println("${whole(total, one)} ${call(total, [4, 5])}")

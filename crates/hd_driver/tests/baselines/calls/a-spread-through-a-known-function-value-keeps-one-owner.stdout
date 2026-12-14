@@ -3,7 +3,9 @@
 exit: 0
 -- stdout
 5 3 3
+6 9
 == @build: release checked std
 exit: 0
 -- stdout
 5 3 3
+6 9

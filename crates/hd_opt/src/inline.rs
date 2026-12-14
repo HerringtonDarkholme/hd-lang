@@ -725,6 +725,23 @@ impl dyn InlineEnv + '_ {
     /// the item's, one whose inputs tuple the adapter spreads. Preserve the call's checked
     /// provider packet: later copying cannot rediscover lexical suppliers.
     /// Whether any changed.
+    /// Whether `CallValue` `i` spreads its callee's inputs
+    /// (`expr.call.spread.inputs`): its one argument has the type of the
+    /// inputs tuple of the callee's function type, which is not the type
+    /// of a one parameter that takes it whole.
+    fn spreads_inputs(&self, body: &Body, i: usize) -> bool {
+        let pool = self.pool();
+        let args = body.call_args(i);
+        let (Some(callee), [arg]) = (body.value_ty(body.data[i][0]), args) else {
+            return false;
+        };
+        let TyData::Fn { params, inputs, .. } = pool.get(pool.fn_view(callee)) else {
+            return false;
+        };
+        let tuple = pool.types().inputs_tuple(params, inputs);
+        body.value_ty(*arg) == Some(tuple) && pool.list_items(params) != [tuple]
+    }
+
     fn direct_item_calls(&self, body: &mut Body) -> bool {
         if !body.tags.contains(&Tag::ItemRef) {
             return false;
@@ -745,18 +762,17 @@ impl dyn InlineEnv + '_ {
             let method_of_trait = self
                 .parent(def)
                 .is_some_and(|(owner, _)| self.impl_head(owner).is_none());
-            // A call whose one argument is the inputs tuple of a callee
-            // of another arity (`expr.call.spread.inputs`) stays a value
-            // call: the adapter spreads the tuple into the parameters,
-            // and a `Call` passes one value per parameter, which the
-            // ownership passes read by position (#3116).
-            let same_arity =
-                |(params, _, _): &(Vec<Ty>, bool, bool)| params.len() == body.call_args(i).len();
+            // A spread of the callee's inputs (`expr.call.spread.inputs`)
+            // stays a value call: its one argument is the whole inputs
+            // tuple, which the adapter spreads into the parameters, where
+            // a `Call` passes one value per parameter, which the ownership
+            // passes read by position (#3116). The instance keeps the
+            // spread as that argument's type: the inputs tuple of the
+            // callee's function type, and not that of its one parameter.
             if method_of_trait
                 || self.suspends(def)
-                || !self
-                    .signature(def)
-                    .is_some_and(|sig| !sig.1 && same_arity(&sig))
+                || self.spreads_inputs(body, i)
+                || self.signature(def).is_none_or(|sig| sig.1)
             {
                 continue;
             }
