@@ -25,10 +25,10 @@ fn bump(items: &mut Map[string, i32], key: string) -> void:
 >   %0 = Retain %11 Entry local $1 #0 : ()
     items[&key] += 1
 >   %1 = Box #1 #0 : ()
->   %2 = Read borrow [$0] : &mut Map[string, i32]
->   %3 = Ref local frame [$1] : &string
->   %4 = Call std/ops/IndexMut.index_mut for Map[string, i32] [&string] via Impl (%2, %3) : &mut i32
->   %5 = LoanEnd [%3] : ()
+>   %2 = Ref local frame [$1] : &string
+>   %3 = Read borrow [$0] : &mut Map[string, i32]
+>   %4 = Call std/ops/IndexMut.index_mut for Map[string, i32] [&string] via Impl (%3, %2) : &mut i32
+>   %5 = LoanEnd [%2] : ()
 >   %6 = Drop [$1] : ()
 >   %7 = Read copy [*%4] : i32
 >   %8 = Prim Add [%7 1:i32] : i32

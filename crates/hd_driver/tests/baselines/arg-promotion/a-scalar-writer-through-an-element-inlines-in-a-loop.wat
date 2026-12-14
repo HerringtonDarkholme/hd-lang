@@ -79,13 +79,15 @@
     i32.add
     i32.store $heap offset=8
   )
-  (func $"impl Tape.add" (param $self i32) (param $n i32)
+  (func $"impl Tape.add" (param $self i32) (param $n i32) (local $t0 i32)
     ;; 15 |         self.cells[self.at] += n
+    local.get $self
+    i32.load $heap
+    local.set $t0
     local.get $self
     i32.const 4
     i32.add
-    local.get $self
-    i32.load $heap
+    local.get $t0
     call $"impl[T, I < Unsigned] IndexMut[I] for List[T].index_mut[i32, usize]"
     local.tee $self
     i32.load $heap

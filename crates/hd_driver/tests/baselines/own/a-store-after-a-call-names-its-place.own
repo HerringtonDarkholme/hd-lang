@@ -139,11 +139,11 @@ fn bump(counts: &mut List[i32]) -> void:
     counts[1] += twice(5)
 > app/main/bump
 >   local $0 counts: &mut List[i32] [param read]
->   %0 = Read borrow [$0] : &mut List[i32]
->   %1 = Call app/main/twice[] (5:i32) : i32
->   %2 = Call std/ops/IndexMut.index_mut for List[i32] [usize] via Impl (%0, 1:usize) : &mut i32
+>   %0 = Call app/main/twice[] (5:i32) : i32
+>   %1 = Read borrow [$0] : &mut List[i32]
+>   %2 = Call std/ops/IndexMut.index_mut for List[i32] [usize] via Impl (%1, 1:usize) : &mut i32
 >   %3 = Read copy [*%2] : i32
->   %4 = Prim Add [%3 %1] : i32
+>   %4 = Prim Add [%3 %0] : i32
 >   %5 = Store [*%2] %4 : ()
 >   %6 = Drop [%2] : ()
 >   %7 = Block - : ()

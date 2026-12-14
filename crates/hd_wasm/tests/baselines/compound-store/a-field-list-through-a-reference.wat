@@ -221,22 +221,22 @@
     ;; 12 |     tape.cells[tape.position] += amount
     block
       local.get $tape
+      i32.load $heap
+      local.set $t0
+      local.get $tape
       i32.const 4
       i32.add
-      local.set $t0
-      local.get $tape
-      i32.load $heap
       local.set $tape
-      local.get $t0
       local.get $tape
+      local.get $t0
       call $"impl[T, I < Unsigned] IndexMut[I] for List[T].index_mut[i32, usize]"
-      local.set $tape
+      local.set $t0
       i32.const 0
-      local.set $t0
-      local.get $tape
-      i32.load $heap
-      local.set $t0
+      local.set $tape
       local.get $t0
+      i32.load $heap
+      local.set $tape
+      local.get $tape
       i64.extend_i32_s
       local.set $t1
       local.get $amount
@@ -259,15 +259,15 @@
       end
       local.get $t1
       i32.wrap_i64
-      local.set $amount
-      local.get $tape
+      local.set $tape
+      local.get $t0
       i32.load $heap
-      local.set $t0
+      local.set $amount
+      local.get $t0
       local.get $tape
-      local.get $amount
       i32.store $heap
       i32.const 0
-      local.set $tape
+      local.set $t0
     end
   )
 )
@@ -447,13 +447,15 @@
     i32.add
     global.set $stack
   )
-  (func $add (param $tape i32) (param $amount i32)
+  (func $add (param $tape i32) (param $amount i32) (local $t0 i32)
     ;; 12 |     tape.cells[tape.position] += amount
+    local.get $tape
+    i32.load $heap
+    local.set $t0
     local.get $tape
     i32.const 4
     i32.add
-    local.get $tape
-    i32.load $heap
+    local.get $t0
     call $"impl[T, I < Unsigned] IndexMut[I] for List[T].index_mut[i32, usize]"
     local.tee $tape
     i32.load $heap
