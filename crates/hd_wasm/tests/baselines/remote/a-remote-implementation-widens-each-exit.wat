@@ -14,18 +14,13 @@
           local.set $n
           block
             block
-              block
-                block
-                  local.get $n
-                  i64.const 0
-                  i64.lt_s
-                  if
-                    i32.const 0
-                    local.set $self
-                    br 3
-                  end
-                  br 1
-                end
+              local.get $n
+              i64.const 0
+              i64.lt_s
+              if
+                i32.const 0
+                local.set $self
+                br 1
               end
               br 1
             end

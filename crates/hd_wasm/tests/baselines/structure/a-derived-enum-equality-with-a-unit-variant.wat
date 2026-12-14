@@ -16,186 +16,12 @@
         block
           block
             block
-              block
-                block
-                  local.get $a
-                  i32.load $heap
-                  br_table 0 1 2 2
-                  unreachable
-                end
-                call $"Shape.structure handle 0"
-                local.set $t0
-                block
-                  local.get $t0
-                  i32.eqz
-                  br_if 0
-                  local.get $t0
-                  i32.const 8
-                  i32.sub
-                  local.tee $t1
-                  i32.load $heap
-                  local.tee $t2
-                  i32.const 1
-                  i32.gt_u
-                  if
-                    local.get $t1
-                    local.get $t2
-                    i32.const 1
-                    i32.sub
-                    i32.store $heap
-                  else
-                    local.get $t2
-                    if
-                      local.get $t0
-                      call $rt:release_ref
-                    end
-                  end
-                end
-                block
-                  block
-                    block
-                      block
-                        local.get $b
-                        i32.load $heap
-                        i32.eqz
-                        br_if 1
-                        br 2
-                      end
-                    end
-                    br 1
-                  end
-                  block
-                    br 7
-                  end
-                end
-                br 2
-              end
-              call $"Shape.structure handle 1"
-              local.set $t0
-              block
-                local.get $t0
-                i32.eqz
-                br_if 0
-                local.get $t0
-                i32.const 8
-                i32.sub
-                local.tee $t1
-                i32.load $heap
-                local.tee $t2
-                i32.const 1
-                i32.gt_u
-                if
-                  local.get $t1
-                  local.get $t2
-                  i32.const 1
-                  i32.sub
-                  i32.store $heap
-                else
-                  local.get $t2
-                  if
-                    local.get $t0
-                    call $rt:release_ref
-                  end
-                end
-              end
-              block
-                block
-                  block
-                    block
-                      local.get $b
-                      i32.load $heap
-                      i32.const 1
-                      i32.eq
-                      br_if 1
-                      br 2
-                    end
-                  end
-                  br 1
-                end
-                block
-                  br 6
-                end
-              end
-              call $"Shape.structure handle 1 0"
               local.get $a
-              i32.const 8
-              i32.add
-              local.set $a
-              local.set $t0
-              block
-                local.get $t0
-                i32.eqz
-                br_if 0
-                local.get $t0
-                i32.const 8
-                i32.sub
-                local.tee $t1
-                i32.load $heap
-                local.tee $t2
-                i32.const 1
-                i32.gt_u
-                if
-                  local.get $t1
-                  local.get $t2
-                  i32.const 1
-                  i32.sub
-                  i32.store $heap
-                else
-                  local.get $t2
-                  if
-                    local.get $t0
-                    call $rt:release_ref
-                  end
-                end
-              end
-              block
-                block
-                  block
-                    block
-                      block
-                        block
-                          block
-                            local.get $b
-                            i32.load $heap
-                            i32.const 1
-                            i32.eq
-                            br_if 0
-                            br 1
-                            unreachable
-                          end
-                          local.get $b
-                          i32.const 8
-                          i32.add
-                          local.set $b
-                          br 1
-                        end
-                        i32.const 1337 ;; &"structure-variant-mismatch"
-                        i32.const 26
-                        i32.const 1363 ;; &"the value does not hold the variant `Circle`"
-                        i32.const 44
-                        i32.const 9
-                        call_indirect $table0 (param i32 i32 i32 i32)
-                        unreachable
-                        unreachable
-                      end
-                      local.get $a
-                      i64.load $heap
-                      local.get $b
-                      i64.load $heap
-                      i64.eq
-                      br_if 1
-                      br 2
-                    end
-                  end
-                  br 1
-                end
-                block
-                  br 6
-                end
-              end
-              br 1
+              i32.load $heap
+              br_table 0 1 2 2
+              unreachable
             end
-            call $"Shape.structure handle 2"
+            call $"Shape.structure handle 0"
             local.set $t0
             block
               local.get $t0
@@ -229,8 +55,7 @@
                   block
                     local.get $b
                     i32.load $heap
-                    i32.const 2
-                    i32.eq
+                    i32.eqz
                     br_if 1
                     br 2
                   end
@@ -241,162 +66,332 @@
                 br 5
               end
             end
-            call $"Shape.structure handle 2 0"
-            local.get $a
+            br 2
+          end
+          call $"Shape.structure handle 1"
+          local.set $t0
+          block
+            local.get $t0
+            i32.eqz
+            br_if 0
+            local.get $t0
             i32.const 8
-            i32.add
-            local.set $value
-            local.set $t0
-            block
-              local.get $t0
-              i32.eqz
-              br_if 0
-              local.get $t0
-              i32.const 8
-              i32.sub
-              local.tee $t1
-              i32.load $heap
-              local.tee $t2
+            i32.sub
+            local.tee $t1
+            i32.load $heap
+            local.tee $t2
+            i32.const 1
+            i32.gt_u
+            if
+              local.get $t1
+              local.get $t2
               i32.const 1
-              i32.gt_u
-              if
-                local.get $t1
-                local.get $t2
-                i32.const 1
-                i32.sub
-                i32.store $heap
-              else
-                local.get $t2
-                if
-                  local.get $t0
-                  call $rt:release_ref
-                end
-              end
-            end
-            block
-              block
-                block
-                  block
-                    block
-                      block
-                        block
-                          local.get $b
-                          i32.load $heap
-                          i32.const 2
-                          i32.eq
-                          br_if 0
-                          br 1
-                          unreachable
-                        end
-                        local.get $b
-                        i32.const 8
-                        i32.add
-                        local.set $t0
-                        br 1
-                      end
-                      i32.const 1337 ;; &"structure-variant-mismatch"
-                      i32.const 26
-                      i32.const 1407 ;; &"the value does not hold the variant `Rect`"
-                      i32.const 42
-                      i32.const 9
-                      call_indirect $table0 (param i32 i32 i32 i32)
-                      unreachable
-                      unreachable
-                    end
-                    local.get $value
-                    i64.load $heap
-                    local.get $t0
-                    i64.load $heap
-                    i64.eq
-                    br_if 1
-                    br 2
-                  end
-                end
-                br 1
-              end
-              block
-                br 5
-              end
-            end
-            call $"Shape.structure handle 2 1"
-            local.get $a
-            i32.const 16
-            i32.add
-            local.set $a
-            local.set $t0
-            block
-              local.get $t0
-              i32.eqz
-              br_if 0
-              local.get $t0
-              i32.const 8
               i32.sub
-              local.tee $t1
-              i32.load $heap
-              local.tee $t2
-              i32.const 1
-              i32.gt_u
+              i32.store $heap
+            else
+              local.get $t2
               if
-                local.get $t1
-                local.get $t2
-                i32.const 1
-                i32.sub
-                i32.store $heap
-              else
-                local.get $t2
-                if
-                  local.get $t0
-                  call $rt:release_ref
-                end
-              end
-            end
-            block
-              block
-                block
-                  block
-                    block
-                      block
-                        block
-                          local.get $b
-                          i32.load $heap
-                          i32.const 2
-                          i32.eq
-                          br_if 0
-                          br 1
-                          unreachable
-                        end
-                        local.get $b
-                        i32.const 16
-                        i32.add
-                        local.set $b
-                        br 1
-                      end
-                      i32.const 1337 ;; &"structure-variant-mismatch"
-                      i32.const 26
-                      i32.const 1407 ;; &"the value does not hold the variant `Rect`"
-                      i32.const 42
-                      i32.const 9
-                      call_indirect $table0 (param i32 i32 i32 i32)
-                      unreachable
-                      unreachable
-                    end
-                    local.get $a
-                    i64.load $heap
-                    local.get $b
-                    i64.load $heap
-                    i64.eq
-                    br_if 1
-                    br 2
-                  end
-                end
-                br 1
-              end
-              block
-                br 5
+                local.get $t0
+                call $rt:release_ref
               end
             end
           end
+          block
+            block
+              block
+                block
+                  local.get $b
+                  i32.load $heap
+                  i32.const 1
+                  i32.eq
+                  br_if 1
+                  br 2
+                end
+              end
+              br 1
+            end
+            block
+              br 4
+            end
+          end
+          call $"Shape.structure handle 1 0"
+          local.get $a
+          i32.const 8
+          i32.add
+          local.set $a
+          local.set $t0
+          block
+            local.get $t0
+            i32.eqz
+            br_if 0
+            local.get $t0
+            i32.const 8
+            i32.sub
+            local.tee $t1
+            i32.load $heap
+            local.tee $t2
+            i32.const 1
+            i32.gt_u
+            if
+              local.get $t1
+              local.get $t2
+              i32.const 1
+              i32.sub
+              i32.store $heap
+            else
+              local.get $t2
+              if
+                local.get $t0
+                call $rt:release_ref
+              end
+            end
+          end
+          block
+            block
+              block
+                block
+                  block
+                    block
+                      block
+                        local.get $b
+                        i32.load $heap
+                        i32.const 1
+                        i32.eq
+                        br_if 0
+                        br 1
+                        unreachable
+                      end
+                      local.get $b
+                      i32.const 8
+                      i32.add
+                      local.set $b
+                      br 1
+                    end
+                    i32.const 1337 ;; &"structure-variant-mismatch"
+                    i32.const 26
+                    i32.const 1363 ;; &"the value does not hold the variant `Circle`"
+                    i32.const 44
+                    i32.const 9
+                    call_indirect $table0 (param i32 i32 i32 i32)
+                    unreachable
+                    unreachable
+                  end
+                  local.get $a
+                  i64.load $heap
+                  local.get $b
+                  i64.load $heap
+                  i64.eq
+                  br_if 1
+                  br 2
+                end
+              end
+              br 1
+            end
+            block
+              br 4
+            end
+          end
           br 1
+        end
+        call $"Shape.structure handle 2"
+        local.set $t0
+        block
+          local.get $t0
+          i32.eqz
+          br_if 0
+          local.get $t0
+          i32.const 8
+          i32.sub
+          local.tee $t1
+          i32.load $heap
+          local.tee $t2
+          i32.const 1
+          i32.gt_u
+          if
+            local.get $t1
+            local.get $t2
+            i32.const 1
+            i32.sub
+            i32.store $heap
+          else
+            local.get $t2
+            if
+              local.get $t0
+              call $rt:release_ref
+            end
+          end
+        end
+        block
+          block
+            block
+              block
+                local.get $b
+                i32.load $heap
+                i32.const 2
+                i32.eq
+                br_if 1
+                br 2
+              end
+            end
+            br 1
+          end
+          block
+            br 3
+          end
+        end
+        call $"Shape.structure handle 2 0"
+        local.get $a
+        i32.const 8
+        i32.add
+        local.set $value
+        local.set $t0
+        block
+          local.get $t0
+          i32.eqz
+          br_if 0
+          local.get $t0
+          i32.const 8
+          i32.sub
+          local.tee $t1
+          i32.load $heap
+          local.tee $t2
+          i32.const 1
+          i32.gt_u
+          if
+            local.get $t1
+            local.get $t2
+            i32.const 1
+            i32.sub
+            i32.store $heap
+          else
+            local.get $t2
+            if
+              local.get $t0
+              call $rt:release_ref
+            end
+          end
+        end
+        block
+          block
+            block
+              block
+                block
+                  block
+                    block
+                      local.get $b
+                      i32.load $heap
+                      i32.const 2
+                      i32.eq
+                      br_if 0
+                      br 1
+                      unreachable
+                    end
+                    local.get $b
+                    i32.const 8
+                    i32.add
+                    local.set $t0
+                    br 1
+                  end
+                  i32.const 1337 ;; &"structure-variant-mismatch"
+                  i32.const 26
+                  i32.const 1407 ;; &"the value does not hold the variant `Rect`"
+                  i32.const 42
+                  i32.const 9
+                  call_indirect $table0 (param i32 i32 i32 i32)
+                  unreachable
+                  unreachable
+                end
+                local.get $value
+                i64.load $heap
+                local.get $t0
+                i64.load $heap
+                i64.eq
+                br_if 1
+                br 2
+              end
+            end
+            br 1
+          end
+          block
+            br 3
+          end
+        end
+        call $"Shape.structure handle 2 1"
+        local.get $a
+        i32.const 16
+        i32.add
+        local.set $a
+        local.set $t0
+        block
+          local.get $t0
+          i32.eqz
+          br_if 0
+          local.get $t0
+          i32.const 8
+          i32.sub
+          local.tee $t1
+          i32.load $heap
+          local.tee $t2
+          i32.const 1
+          i32.gt_u
+          if
+            local.get $t1
+            local.get $t2
+            i32.const 1
+            i32.sub
+            i32.store $heap
+          else
+            local.get $t2
+            if
+              local.get $t0
+              call $rt:release_ref
+            end
+          end
+        end
+        block
+          block
+            block
+              block
+                block
+                  block
+                    block
+                      local.get $b
+                      i32.load $heap
+                      i32.const 2
+                      i32.eq
+                      br_if 0
+                      br 1
+                      unreachable
+                    end
+                    local.get $b
+                    i32.const 16
+                    i32.add
+                    local.set $b
+                    br 1
+                  end
+                  i32.const 1337 ;; &"structure-variant-mismatch"
+                  i32.const 26
+                  i32.const 1407 ;; &"the value does not hold the variant `Rect`"
+                  i32.const 42
+                  i32.const 9
+                  call_indirect $table0 (param i32 i32 i32 i32)
+                  unreachable
+                  unreachable
+                end
+                local.get $a
+                i64.load $heap
+                local.get $b
+                i64.load $heap
+                i64.eq
+                br_if 1
+                br 2
+              end
+            end
+            br 1
+          end
+          block
+            br 3
+          end
         end
       end
       i32.const 1

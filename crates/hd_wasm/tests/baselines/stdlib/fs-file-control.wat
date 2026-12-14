@@ -204,126 +204,121 @@
     i32.sub
     local.tee $t0
     global.set $stack
+    i32.const 0
+    i32.const 1
+    i32.const 1
+    call $room
+    local.set $t1
+    local.get $t0
+    i64.const 0
+    i64.store $heap
+    local.get $t0
+    local.get $t1
+    i32.store $heap offset=16
+    local.get $t0
+    i32.const 0
+    i32.store $heap offset=20
+    local.get $t0
+    i32.const 0
+    i32.store $heap offset=24
+    local.get $t0
+    i64.const 0
+    i64.store $heap offset=8
+    local.get $t0
+    i32.const 1
+    i32.store $heap offset=32
+    local.get $t0
+    i32.const 1
+    i32.store $heap offset=36
+    local.get $t0
+    i32.const 1
+    i32.store $heap offset=40
+    local.get $t0
+    i32.const 1
+    i32.store $heap offset=44
+    local.get $t0
+    i32.const 1
+    i32.store $heap offset=48
+    local.get $t0
+    i32.const 1
+    i32.store $heap offset=52
+    local.get $t0
+    i32.const 1
+    i32.store $heap offset=56
     block
       block
-        i32.const 0
-        i32.const 1
-        i32.const 1
-        call $room
-        local.set $t1
-        local.get $t0
-        i64.const 0
-        i64.store $heap
-        local.get $t0
-        local.get $t1
-        i32.store $heap offset=16
-        local.get $t0
-        i32.const 0
-        i32.store $heap offset=20
-        local.get $t0
-        i32.const 0
-        i32.store $heap offset=24
-        local.get $t0
-        i64.const 0
-        i64.store $heap offset=8
-        local.get $t0
-        i32.const 1
-        i32.store $heap offset=32
-        local.get $t0
-        i32.const 1
-        i32.store $heap offset=36
-        local.get $t0
-        i32.const 1
-        i32.store $heap offset=40
-        local.get $t0
-        i32.const 1
-        i32.store $heap offset=44
-        local.get $t0
-        i32.const 1
-        i32.store $heap offset=48
-        local.get $t0
-        i32.const 1
-        i32.store $heap offset=52
-        local.get $t0
-        i32.const 1
-        i32.store $heap offset=56
         block
           block
             block
               block
                 block
                   block
-                    block
-                      block
-                        local.get $t2
-                        br_table 0 1 2
-                      end
-                      br 3
-                    end
-                    br 3
+                    local.get $t2
+                    br_table 0 1 2
                   end
                   br 3
                 end
-                unreachable
+                br 3
               end
-              i32.const 0
-              i32.const 0
-              local.get $t3
-              i64.const 4294967295
-              i64.and
-              i32.wrap_i64
-              local.get $t3
-              local.get $t3
-              i64.const 32
-              i64.shr_u
-              i64.const 4294967295
-              i64.and
-              i32.wrap_i64
-              local.set $t2
-              local.set $t4
-              local.set $t1
-              local.set $t5
-              local.set $t6
-              br 2
+              br 3
             end
-            local.get $t0
-            local.get $t7
-            i64.store $heap offset=8
-            local.get $t0
-            i32.const 8
-            i32.add
-            i32.const 2
-            local.get $t3
-            call $"impl Seek for Cursor.seek"
-            local.set $t2
-            local.set $t4
-            local.set $t1
-            local.set $t5
-            local.set $t6
-            br 1
+            unreachable
           end
-          local.get $t0
-          local.get $t4
-          i64.store $heap offset=8
-          local.get $t0
-          i32.const 8
-          i32.add
-          i32.const 2
+          i32.const 0
+          i32.const 0
           local.get $t3
-          call $"impl Seek for Cursor.seek"
+          i64.const 4294967295
+          i64.and
+          i32.wrap_i64
+          local.get $t3
+          local.get $t3
+          i64.const 32
+          i64.shr_u
+          i64.const 4294967295
+          i64.and
+          i32.wrap_i64
           local.set $t2
           local.set $t4
           local.set $t1
           local.set $t5
           local.set $t6
+          br 2
         end
+        local.get $t0
+        local.get $t7
+        i64.store $heap offset=8
         local.get $t0
         i32.const 8
         i32.add
-        call $"release_value[std.io.Cursor]"
+        i32.const 2
+        local.get $t3
+        call $"impl Seek for Cursor.seek"
+        local.set $t2
+        local.set $t4
+        local.set $t1
+        local.set $t5
+        local.set $t6
         br 1
       end
+      local.get $t0
+      local.get $t4
+      i64.store $heap offset=8
+      local.get $t0
+      i32.const 8
+      i32.add
+      i32.const 2
+      local.get $t3
+      call $"impl Seek for Cursor.seek"
+      local.set $t2
+      local.set $t4
+      local.set $t1
+      local.set $t5
+      local.set $t6
     end
+    local.get $t0
+    i32.const 8
+    i32.add
+    call $"release_value[std.io.Cursor]"
     local.get $t6
     local.get $t5
     local.get $t1

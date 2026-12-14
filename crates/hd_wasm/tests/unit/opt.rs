@@ -802,6 +802,438 @@ mod origin_tests {
         }
     }
 
+    #[derive(Clone, Copy, Debug)]
+    enum ExitContinuation {
+        OutsideLoop,
+        Effect,
+        Value,
+        Backedge,
+        NonLoop,
+        Fallthrough,
+    }
+
+    /// A guard leaves its inner block; the continuation then leaves the
+    /// enclosing loop. The cold path performs work and reaches the latch.
+    fn transparent_exit_body(kind: ExitContinuation, depth: usize) -> Vec<Ins> {
+        let op = Ins::Op;
+        let looping = !matches!(kind, ExitContinuation::NonLoop);
+        let valued = matches!(kind, ExitContinuation::Value);
+        let mut body = vec![op(I::Block(BlockType::Empty))];
+        if looping {
+            body.push(op(I::Loop(BlockType::Empty)));
+        }
+        body.push(op(I::Block(BlockType::Empty)));
+        body.push(op(I::Block(if valued {
+            BlockType::Result(wasm_encoder::ValType::I32)
+        } else {
+            BlockType::Empty
+        })));
+        if valued {
+            body.push(op(I::I32Const(23)));
+        }
+        body.extend([op(I::LocalGet(0)), op(I::BrIf(0))]);
+        if valued {
+            body.push(op(I::Drop));
+        }
+        body.extend([op(I::I32Const(9)), op(I::LocalSet(1))]);
+        if !matches!(kind, ExitContinuation::Fallthrough) {
+            body.push(op(I::Br(1)));
+        }
+        body.push(op(I::End));
+        if valued {
+            body.push(op(I::Drop));
+        }
+        if matches!(kind, ExitContinuation::Effect) {
+            body.extend([op(I::I32Const(7)), op(I::LocalSet(1))]);
+        }
+        body.extend(std::iter::repeat_n(op(I::Block(BlockType::Empty)), depth));
+        let target = u32::try_from(depth).expect("fixture depth fits a Wasm label")
+            + if matches!(kind, ExitContinuation::Backedge) {
+                1
+            } else if looping {
+                2
+            } else {
+                1
+            };
+        body.push(op(I::Br(target)));
+        body.extend(std::iter::repeat_n(op(I::End), depth));
+        body.push(op(I::End)); // body block
+        if looping {
+            body.extend([op(I::Br(0)), op(I::End)]);
+        }
+        body.push(op(I::End)); // loop exit
+        body
+    }
+
+    /// Whether the unique guard's destination is outside its nearest loop.
+    /// This observes semantic label position, not an incidental emitted depth.
+    fn guard_crosses_loop(body: &[Ins]) -> bool {
+        let mut frames = Vec::new();
+        for (i, ins) in body.iter().enumerate() {
+            match ins {
+                Ins::Op(I::Block(_) | I::If(_)) => frames.push((i, false)),
+                Ins::Op(I::Loop(_)) => frames.push((i, true)),
+                Ins::Op(I::End) => {
+                    frames.pop();
+                }
+                Ins::Op(I::BrIf(depth)) => {
+                    let target = frames.len() - 1 - *depth as usize;
+                    return frames
+                        .iter()
+                        .rposition(|(_, looping)| *looping)
+                        .is_some_and(|nearest| target < nearest);
+                }
+                _ => {}
+            }
+        }
+        false
+    }
+
+    #[test]
+    fn transparent_exit_forwards_the_guard_beyond_the_cold_loop_branch() {
+        let symbols = Symbols::default();
+        let mut f = tracked(
+            &symbols,
+            1,
+            1,
+            transparent_exit_body(ExitContinuation::OutsideLoop, 3),
+        );
+        validate_void_block_fixture(&f);
+        assert!(!guard_crosses_loop(&f.body));
+        assert!(final_blocks_with(&mut f, &vec![], || {}));
+        validate_void_block_fixture(&f);
+        assert!(guard_crosses_loop(&f.body), "{:?}", f.body);
+        assert_eq!(
+            f.body
+                .iter()
+                .filter(|i| matches!(i, Ins::Op(I::I32Const(9))))
+                .count(),
+            1
+        );
+        assert_eq!(
+            f.body
+                .iter()
+                .filter(|i| matches!(i, Ins::Op(I::LocalSet(1))))
+                .count(),
+            1
+        );
+        assert!(f.body.iter().any(|i| matches!(i, Ins::Op(I::Loop(_)))));
+        assert!(
+            f.body.iter().any(|i| matches!(i, Ins::Op(I::Br(0)))),
+            "the live latch remains"
+        );
+        assert_eq!(f.origins.as_ref().map(Vec::len), Some(f.body.len()));
+    }
+
+    #[test]
+    fn transparent_exit_keeps_values_and_effectful_continuations() {
+        let symbols = Symbols::default();
+        for kind in [ExitContinuation::Value, ExitContinuation::Effect] {
+            let mut f = tracked(&symbols, 1, 1, transparent_exit_body(kind, 0));
+            validate_void_block_fixture(&f);
+            final_blocks_with(&mut f, &vec![], || {});
+            validate_void_block_fixture(&f);
+            assert!(!guard_crosses_loop(&f.body), "{kind:?}: {:?}", f.body);
+            assert_eq!(
+                f.body
+                    .iter()
+                    .filter(|i| matches!(i, Ins::Op(I::I32Const(9))))
+                    .count(),
+                1
+            );
+            if matches!(kind, ExitContinuation::Effect) {
+                assert_eq!(
+                    f.body
+                        .iter()
+                        .filter(|i| matches!(i, Ins::Op(I::I32Const(7))))
+                        .count(),
+                    1
+                );
+            }
+            if matches!(kind, ExitContinuation::Value) {
+                assert!(
+                    f.body
+                        .iter()
+                        .any(|i| matches!(i, Ins::Op(I::Block(BlockType::Result(_)))))
+                );
+            }
+        }
+    }
+
+    /// Target opener of the first conditional branch, after control cleanup.
+    fn first_guard_target(body: &[Ins]) -> Option<usize> {
+        let mut stack = Vec::new();
+        for (i, ins) in body.iter().enumerate() {
+            match ins {
+                Ins::Op(I::Block(_) | I::Loop(_) | I::If(_)) => stack.push(i),
+                Ins::Op(I::End) => {
+                    stack.pop();
+                }
+                Ins::Op(I::BrIf(depth)) => {
+                    return stack.get(stack.len() - 1 - *depth as usize).copied();
+                }
+                _ => {}
+            }
+        }
+        None
+    }
+
+    #[test]
+    fn a_nonloop_conditional_branch_threads_to_the_final_exit() {
+        let symbols = Symbols::default();
+        let mut f = tracked(
+            &symbols,
+            1,
+            1,
+            transparent_exit_body(ExitContinuation::NonLoop, 0),
+        );
+        validate_void_block_fixture(&f);
+        let original = first_guard_target(&f.body).expect("guard target");
+        assert_ne!(original, 0);
+        assert!(final_blocks_with(&mut f, &vec![], || {}));
+        validate_void_block_fixture(&f);
+        assert_eq!(first_guard_target(&f.body), Some(0));
+        assert_eq!(
+            f.body
+                .iter()
+                .filter(|i| matches!(i, Ins::Op(I::LocalSet(1))))
+                .count(),
+            1
+        );
+    }
+
+    #[test]
+    fn a_transparent_continuation_can_target_a_loop_header() {
+        let symbols = Symbols::default();
+        let mut f = tracked(
+            &symbols,
+            1,
+            1,
+            transparent_exit_body(ExitContinuation::Backedge, 0),
+        );
+        validate_void_block_fixture(&f);
+        assert!(final_blocks_with(&mut f, &vec![], || {}));
+        validate_void_block_fixture(&f);
+        let target = first_guard_target(&f.body).expect("guard target");
+        assert!(matches!(f.body[target], Ins::Op(I::Loop(_))));
+        assert_eq!(
+            f.body
+                .iter()
+                .filter(|i| matches!(i, Ins::Op(I::LocalSet(1))))
+                .count(),
+            1
+        );
+    }
+
+    #[test]
+    fn fallthrough_keeps_the_tail_jump_and_the_join() {
+        let symbols = Symbols::default();
+        let body = transparent_exit_body(ExitContinuation::Fallthrough, 2);
+        // The first unconditional branch is the continuation: the inner
+        // block can fall through, so deleting that jump would execute the latch.
+        let jump = body
+            .iter()
+            .position(|i| matches!(i, Ins::Op(I::Br(_))))
+            .expect("tail jump");
+        let origin = 10 + u32::try_from(jump).expect("fixture origin fits");
+        let mut f = tracked(&symbols, 1, 1, body);
+        validate_void_block_fixture(&f);
+        final_blocks_with(&mut f, &vec![], || {});
+        validate_void_block_fixture(&f);
+        assert!(!guard_crosses_loop(&f.body));
+        let retained = f
+            .origins
+            .as_ref()
+            .expect("origins")
+            .iter()
+            .position(|o| *o == Some(origin))
+            .expect("fallthrough tail jump retained");
+        assert!(matches!(f.body[retained], Ins::Op(I::Br(_))));
+        assert_eq!(f.origins.as_ref().map(Vec::len), Some(f.body.len()));
+    }
+
+    #[test]
+    fn a_guard_with_two_explicit_transfers_keeps_both_destinations() {
+        let symbols = Symbols::default();
+        let mut body = transparent_exit_body(ExitContinuation::OutsideLoop, 0);
+        // No work falls through after the conditional jump.
+        body.drain(6..8);
+        let mut f = tracked(&symbols, 1, 1, body);
+        validate_void_block_fixture(&f);
+        final_blocks_with(&mut f, &vec![], || {});
+        validate_void_block_fixture(&f);
+        assert!(!guard_crosses_loop(&f.body));
+        assert!(
+            f.body
+                .windows(2)
+                .any(|w| matches!(w, [Ins::Op(I::BrIf(0)), Ins::Op(I::Br(1))]))
+        );
+    }
+
+    #[test]
+    fn adjacent_ends_fall_through_only_without_a_join() {
+        let symbols = Symbols::default();
+        let op = Ins::Op;
+        for joined in [false, true] {
+            let mut body = vec![
+                op(I::Block(BlockType::Empty)),
+                op(I::Block(BlockType::Empty)),
+            ];
+            if joined {
+                body.extend([op(I::LocalGet(0)), op(I::BrIf(1))]);
+            }
+            body.extend([
+                op(I::I32Const(7)),
+                op(I::LocalSet(1)),
+                op(I::Br(1)),
+                op(I::End),
+                op(I::End),
+            ]);
+            let mut f = tracked(&symbols, 1, 1, body);
+            validate_void_block_fixture(&f);
+            final_blocks_with(&mut f, &vec![], || {});
+            validate_void_block_fixture(&f);
+            assert_eq!(
+                f.body.iter().any(|i| matches!(i, Ins::Op(I::Br(_)))),
+                joined
+            );
+            assert!(f.body.iter().any(|i| matches!(i, Ins::Op(I::LocalSet(1)))));
+        }
+    }
+
+    #[test]
+    fn transparent_loop_exit_work_is_linear_in_width_and_depth() {
+        let symbols = Symbols::default();
+        for (width, depth) in [(100, 0), (1000, 0), (1000, 20), (1, 1000)] {
+            let mut body = Vec::new();
+            for _ in 0..width {
+                body.extend(transparent_exit_body(ExitContinuation::OutsideLoop, depth));
+            }
+            let n = body.len();
+            let mut f = tracked(&symbols, 1, 1, body);
+            validate_void_block_fixture(&f);
+            let mut visits = 0;
+            assert!(final_blocks_with(&mut f, &vec![], || visits += 1));
+            validate_void_block_fixture(&f);
+            assert!(visits <= 24 * n, "{width}/{depth}: {visits} / {n}");
+            assert_eq!(
+                f.body
+                    .iter()
+                    .filter(|i| matches!(i, Ins::Op(I::BrIf(_))))
+                    .count(),
+                width
+            );
+            assert_eq!(
+                f.body
+                    .iter()
+                    .filter(|i| matches!(i, Ins::Op(I::I32Const(9))))
+                    .count(),
+                width
+            );
+            assert_eq!(f.origins.as_ref().map(Vec::len), Some(f.body.len()));
+        }
+    }
+
+    #[test]
+    fn branch_table_targets_thread_individually_and_keep_their_origins() {
+        let symbols = Symbols::default();
+        let op = Ins::Op;
+        let body = vec![
+            op(I::Block(BlockType::Empty)),
+            op(I::Loop(BlockType::Empty)),
+            op(I::Block(BlockType::Empty)),
+            op(I::Block(BlockType::Empty)),
+            op(I::LocalGet(0)),
+            op(I::BrTable(LabelListId(0), 0)),
+            op(I::Br(1)),
+            op(I::End),
+            op(I::Br(2)),
+            op(I::End),
+            op(I::I32Const(9)),
+            op(I::LocalSet(1)),
+            op(I::Br(0)),
+            op(I::End),
+            op(I::End),
+        ];
+        let mut f = tracked(&symbols, 1, 1, body);
+        f.labels.push(vec![0, 1]);
+        validate_void_block_fixture(&f);
+        let f = run(f, |f| {
+            assert!(final_blocks_with(f, &vec![], || {}));
+        });
+        validate_void_block_fixture(&f);
+        let mut stack = Vec::new();
+        for (i, ins) in f.body.iter().enumerate() {
+            match ins {
+                Ins::Op(I::Block(_) | I::Loop(_) | I::If(_)) => stack.push(i),
+                Ins::Op(I::End) => {
+                    stack.pop();
+                }
+                Ins::Op(I::BrTable(table, default)) => {
+                    let targets = f.label_list(*table);
+                    let resolve = |d: u32| stack[stack.len() - 1 - d as usize];
+                    assert_eq!(resolve(targets[0]), 0, "inner exit threads to outer block");
+                    assert_eq!(resolve(*default), 0);
+                    let middle = resolve(targets[1]);
+                    assert!(
+                        middle
+                            > stack
+                                .iter()
+                                .copied()
+                                .find(|&at| matches!(f.body[at], Ins::Op(I::Loop(_))))
+                                .unwrap()
+                    );
+                    assert_eq!(f.origins.as_ref().unwrap()[i], Some(15));
+                }
+                _ => {}
+            }
+        }
+        assert_eq!(
+            f.body
+                .iter()
+                .filter(|i| matches!(i, Ins::Op(I::I32Const(9))))
+                .count(),
+            1
+        );
+    }
+
+    #[test]
+    fn a_value_taking_destination_is_not_a_void_threading_target() {
+        let symbols = Symbols::default();
+        let op = Ins::Op;
+        let mut f = tracked(
+            &symbols,
+            1,
+            0,
+            vec![
+                op(I::Block(BlockType::Result(wasm_encoder::ValType::I32))),
+                op(I::I32Const(23)),
+                op(I::Block(BlockType::Empty)),
+                op(I::LocalGet(0)),
+                op(I::BrIf(0)),
+                op(I::End),
+                op(I::Br(0)),
+                op(I::End),
+                op(I::Drop),
+            ],
+        );
+        validate_void_block_fixture(&f);
+        final_blocks_with(&mut f, &vec![], || {});
+        validate_void_block_fixture(&f);
+        let target = first_guard_target(&f.body).expect("guard remains");
+        assert!(matches!(
+            f.body[target],
+            Ins::Op(I::Block(BlockType::Empty))
+        ));
+        assert!(f.body.iter().any(|i| matches!(i, Ins::Op(I::I32Const(23)))));
+        assert!(
+            f.body
+                .iter()
+                .any(|i| matches!(i, Ins::Op(I::Block(BlockType::Result(_)))))
+        );
+        assert_eq!(f.origins.as_ref().map(Vec::len), Some(f.body.len()));
+    }
+
     /// Rule 18: a `br 0` that only falls through goes, and a void block it
     /// alone targeted goes with it, as does a void `if`'s empty `else`; a
     /// loop's back edge, a branch that leaves values under its label's,

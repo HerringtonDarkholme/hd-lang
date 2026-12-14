@@ -41,42 +41,29 @@
     ;; 23 |     for x in Cursor { list: xs, at: 0 }:
     block
       loop
-        block
-          block
-            block
-              block
-                local.get $t0
-                local.get $xs
-                i32.load $heap offset=8
-                i32.ge_u
-                br_if 2
-                local.get $xs
-                i32.load $heap
-                local.get $t0
-                i32.const 8
-                i32.mul
-                i32.add
-                i64.load $heap
-                local.get $t0
-                i32.const 1
-                i32.add
-                local.set $t0
-                local.set $x
-                br 1
-              end
-            end
+        local.get $t0
+        local.get $xs
+        i32.load $heap offset=8
+        i32.ge_u
+        br_if 1
+        local.get $xs
+        i32.load $heap
+        local.get $t0
+        i32.const 8
+        i32.mul
+        i32.add
+        i64.load $heap
+        local.get $t0
+        i32.const 1
+        i32.add
+        local.set $t0
+        local.set $x
     ;; 24 |         s += x
-            local.get $s
-            local.get $x
-            i64.add
-            local.set $s
+        local.get $s
+        local.get $x
+        i64.add
+        local.set $s
     ;; 23 |     for x in Cursor { list: xs, at: 0 }:
-            br 1
-          end
-          block
-            br 3
-          end
-        end
         br 0
       end
     end

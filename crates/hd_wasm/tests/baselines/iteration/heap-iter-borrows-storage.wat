@@ -571,27 +571,22 @@
     local.set $cursor.span.items
     ;; 8 |     match cursor.next():
     block
-      block
-        local.get $cursor.at
-        local.get $heap
-        i32.ge_u
-        br_if 1
-        block
-          local.get $cursor.at
-          local.get $cursor.span.end
-          local.get $cursor.span.start
-          i32.sub
-          i32.ge_u
-          br_if 2
-          local.get $cursor.span.items
-          local.get $cursor.span.start
-          local.get $cursor.at
-          i32.add
-          call $"impl[T, I < Unsigned] Index[I] for List[T].index[i32, usize]"
-          local.set $heap
-          br 1
-        end
-      end
+      local.get $cursor.at
+      local.get $heap
+      i32.ge_u
+      br_if 0
+      local.get $cursor.at
+      local.get $cursor.span.end
+      local.get $cursor.span.start
+      i32.sub
+      i32.ge_u
+      br_if 0
+      local.get $cursor.span.items
+      local.get $cursor.span.start
+      local.get $cursor.at
+      i32.add
+      call $"impl[T, I < Unsigned] Index[I] for List[T].index[i32, usize]"
+      local.set $heap
     ;; 9 |         .Some(value) => .Some(*value)
       i32.const 1
       local.get $heap

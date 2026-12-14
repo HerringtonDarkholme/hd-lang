@@ -400,31 +400,26 @@
       block
         block
           block
-            block
-              block
-                local.get $t17
-                i64.const -784353015833
-                i64.lt_s
-                i32.eqz
-                if
-                  local.get $t17
-                  i64.const 784351576776
-                  i64.gt_s
-                  i32.eqz
-                  br_if 1
-                end
-                i32.const 1
-                local.set $t12
-                br 3
-              end
+            local.get $t17
+            i64.const -784353015833
+            i64.lt_s
+            i32.eqz
+            if
               local.get $t17
-              call $civil_from_days
-              local.set $t0
-              local.set $t1
-              local.set $t2
-              br 1
+              i64.const 784351576776
+              i64.gt_s
+              i32.eqz
+              br_if 1
             end
+            i32.const 1
+            local.set $t12
+            br 1
           end
+          local.get $t17
+          call $civil_from_days
+          local.set $t0
+          local.set $t1
+          local.set $t2
           br 1
         end
         block
@@ -873,31 +868,26 @@
       block
         block
           block
-            block
-              block
-                local.get $t17
-                i64.const -784353015833
-                i64.lt_s
-                i32.eqz
-                if
-                  local.get $t17
-                  i64.const 784351576776
-                  i64.gt_s
-                  i32.eqz
-                  br_if 1
-                end
-                i32.const 1
-                local.set $t12
-                br 3
-              end
+            local.get $t17
+            i64.const -784353015833
+            i64.lt_s
+            i32.eqz
+            if
               local.get $t17
-              call $civil_from_days
-              local.set $t0
-              local.set $t1
-              local.set $t2
-              br 1
+              i64.const 784351576776
+              i64.gt_s
+              i32.eqz
+              br_if 1
             end
+            i32.const 1
+            local.set $t12
+            br 1
           end
+          local.get $t17
+          call $civil_from_days
+          local.set $t0
+          local.set $t1
+          local.set $t2
           br 1
         end
         block

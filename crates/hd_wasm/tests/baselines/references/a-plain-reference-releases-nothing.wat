@@ -10,23 +10,18 @@
   (func $set (param $xs i32) (param $i i32) (param $v i32)
     ;; 7 |     match xs.get_mut(i):
     block
-      block
-        block
-          local.get $i
-          local.get $xs
-          i32.load $heap offset=8
-          i32.ge_u
-          br_if 2
-          local.get $xs
-          i32.load $heap
-          local.get $i
-          i32.const 4
-          i32.mul
-          i32.add
-          local.set $xs
-          br 1
-        end
-      end
+      local.get $i
+      local.get $xs
+      i32.load $heap offset=8
+      i32.ge_u
+      br_if 0
+      local.get $xs
+      i32.load $heap
+      local.get $i
+      i32.const 4
+      i32.mul
+      i32.add
+      local.set $xs
     ;; 8 |         .Some(r) => *r = v
       local.get $xs
       local.get $v

@@ -1,0 +1,44 @@
+# @dump: wat
+# @build: wasmtime release
+# A guard at loop entry jumps past the loop. The neighbouring cursor
+# invokes an observer on exhaustion, so that call must stay on its path.
+use std.meta.inline
+
+struct Window:
+    start: usize
+    limit: usize
+
+struct Position:
+    limit: usize
+    current: usize
+
+impl Iterable[usize] for Window:
+    type IntoIter = Position
+    @inline
+    fn into_iter(self) -> Position:
+        Position { limit: self.limit, current: self.start }
+
+impl Iterator[usize] for Position:
+    @inline
+    fn next(&mut self) -> usize?:
+        if self.current >= self.limit:
+            return .None
+        old := self.current
+        self.current = old + 1
+        .Some(old)
+
+fn sum(limit: usize) -> usize:
+    let result: usize = 0
+    for item in Window { start: 1, limit: limit }:
+        result += item
+    result
+
+fn observed(limit: usize, exhausted: fn() -> usize) -> usize:
+    let result: usize = 0
+    let mut pos = Position { limit: limit, current: 1 }
+    while true:
+        let .Some(item) = pos.next() else:
+            result += exhausted()
+            break
+        result += item
+    result

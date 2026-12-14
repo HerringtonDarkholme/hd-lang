@@ -14,55 +14,42 @@
     local.set $t1
     block
       loop
-        block
-          block
-            block
-              block
-                local.get $xs
-                local.tee $at
-                local.get $t0
-                i32.ge_u
-                br_if 2
-                local.get $at
-                i32.const 1
-                i32.add
-                local.set $xs
-                local.get $t1
-                i32.load $heap
-                local.get $at
-                i32.const 8
-                i32.mul
-                i32.add
-                local.set $at
-                br 1
-              end
-            end
+        local.get $xs
+        local.tee $at
+        local.get $t0
+        i32.ge_u
+        br_if 1
+        local.get $at
+        i32.const 1
+        i32.add
+        local.set $xs
+        local.get $t1
+        i32.load $heap
+        local.get $at
+        i32.const 8
+        i32.mul
+        i32.add
+        local.set $at
     ;; 23 |         goes := x < pivot
-            local.get $at
-            i64.load $heap
-            local.get $pivot
-            i64.lt_s
-            local.set $at
+        local.get $at
+        i64.load $heap
+        local.get $pivot
+        i64.lt_s
+        local.set $at
     ;; 24 |         back -= 1
-            local.get $back
-            i32.const 1
-            i32.sub
-            local.set $back
+        local.get $back
+        i32.const 1
+        i32.sub
+        local.set $back
     ;; 25 |         total += if goes: start else: back
-            local.get $total
-            local.get $start
-            local.get $back
-            local.get $at
-            select
-            i32.add
-            local.set $total
+        local.get $total
+        local.get $start
+        local.get $back
+        local.get $at
+        select
+        i32.add
+        local.set $total
     ;; 22 |     for x in xs:
-            br 1
-          end
-          block
-            br 3
-          end
-        end
         br 0
       end
     end

@@ -4432,6 +4432,7 @@ struct HeightFrame {
     base: usize,
     results: usize,
     opener: LabelKind,
+    incoming: bool,
     unreachable: bool,
 }
 
@@ -4451,9 +4452,18 @@ enum LabelKind {
 /// discards values under them, and a loop's back edge, stay. An `else`
 /// straight before the `end` of a void `if` goes too.
 ///
+/// A jump past consecutive void Ends also falls through if no other
+/// edge enters those blocks' continuations. Keep joins in place so the
+/// fallthrough arm of a diamond stays first. The End runs are disjoint.
+///
 /// One forward walk, O(N); a body with an instruction whose stack effect
 /// this table does not know keeps every instruction.
-fn no_op_controls(f: &Func, arity: &Arity, visit: &mut impl FnMut()) -> Vec<usize> {
+fn no_op_controls(
+    f: &Func,
+    arity: &Arity,
+    final_pass: bool,
+    visit: &mut impl FnMut(),
+) -> Vec<usize> {
     let block_results = |t: &wasm_encoder::BlockType| match t {
         wasm_encoder::BlockType::Empty => Some(0),
         wasm_encoder::BlockType::Result(_) => Some(1),
@@ -4471,12 +4481,18 @@ fn no_op_controls(f: &Func, arity: &Arity, visit: &mut impl FnMut()) -> Vec<usiz
             crate::emit::required(remaining, "known stack effects fit their control frame")
         };
     };
+    let incoming = |frames: &mut [HeightFrame], depth: u32| {
+        if let Some(target) = frames.len().checked_sub(depth as usize + 1) {
+            frames[target].incoming = true;
+        }
+    };
     let mut walk = || -> Option<Vec<usize>> {
         // The function's own label: a `br 0` to it returns.
         let mut frames = vec![HeightFrame {
             base: 0,
             results: f.results.len(),
             opener: LabelKind::Loop,
+            incoming: false,
             unreachable: false,
         }];
         let mut height = 0usize;
@@ -4499,6 +4515,7 @@ fn no_op_controls(f: &Func, arity: &Arity, visit: &mut impl FnMut()) -> Vec<usiz
                         base: height,
                         results: block_results(t)?,
                         opener,
+                        incoming: false,
                         unreachable: false,
                     });
                 }
@@ -4523,17 +4540,42 @@ fn no_op_controls(f: &Func, arity: &Arity, visit: &mut impl FnMut()) -> Vec<usiz
                         && top.opener != LabelKind::Loop
                         && matches!(f.body.get(at + 1), Some(Ins::Op(I::End | I::Else)))
                         && height <= top.base + top.results;
-                    if falls {
+                    let through = final_pass
+                        && *depth != 0
+                        && (0..=*depth as usize).all(|offset| {
+                            visit();
+                            matches!(f.body.get(at + 1 + offset), Some(Ins::Op(I::End)))
+                                && frames.len().checked_sub(1 + offset).is_some_and(|idx| {
+                                    let frame = &frames[idx];
+                                    frame.opener == LabelKind::Block
+                                        && frame.results == 0
+                                        && frame.base == height
+                                        && !frame.unreachable
+                                        && !frame.incoming
+                                })
+                        });
+                    if falls || through {
                         found.push(at);
                     } else {
+                        let top = frames.last_mut()?;
                         height = top.base;
                         top.unreachable = true;
+                        incoming(&mut frames, *depth);
                     }
                 }
-                Ins::Op(I::BrIf(_)) => pop(&mut height, top, 1),
+                Ins::Op(I::BrIf(depth)) => {
+                    pop(&mut height, top, 1);
+                    incoming(&mut frames, *depth);
+                }
                 Ins::Op(I::BrTable(..) | I::Return | I::Unreachable) => {
                     height = top.base;
                     top.unreachable = true;
+                    if final_pass && let Ins::Op(I::BrTable(table, default)) = ins {
+                        for &depth in f.label_list(*table).iter().chain(std::iter::once(default)) {
+                            visit();
+                            incoming(&mut frames, depth);
+                        }
+                    }
                 }
                 Ins::Static(_) => {
                     height += 1;
@@ -4628,8 +4670,156 @@ fn block_frames(f: &Func, visit: &mut impl FnMut()) -> Option<(Vec<BlockFrame>, 
     (stack.len() == 1).then_some((frames, ids))
 }
 
-pub fn blocks_with(f: &mut Func, arity: &Arity, mut visit: impl FnMut()) -> bool {
-    let falls = no_op_controls(f, arity, &mut visit);
+/// As in Binaryen `RemoveUnusedBrs`, redirect edges through a void
+/// continuation whose only action is a branch. Normal fallthrough keeps
+/// the tail. A tail reachable only through the old label can be erased
+/// when doing so exposes no operands at its parent's End.
+///
+/// Consecutive opener runs after distinct Ends are disjoint. Each route
+/// goes to an ancestor, so one pass in opener order resolves the chains.
+/// Cost is linear in instructions and table entries.
+fn thread_jumps(f: &mut Func, visit: &mut impl FnMut()) -> bool {
+    use wasm_encoder::BlockType::Empty;
+    if !f
+        .body
+        .windows(2)
+        .any(|w| matches!(w, [Ins::Op(I::End), Ins::Op(I::Block(Empty) | I::Br(_))]))
+    {
+        return false;
+    }
+    let mut names = chains::names(f);
+    let mut route = vec![chains::NONE; f.body.len()];
+    let mut stack = Vec::new();
+    let mut remove = Vec::new();
+    for (i, ins) in f.body.iter().enumerate() {
+        visit();
+        // An explicit transfer on both arms has no fallthrough to
+        // shorten. Keep both targets ordered: Cranelift can otherwise
+        // initialize a join's payload on the common path.
+        if ((matches!(ins, Ins::Op(I::BrIf(_)))
+            && matches!(
+                f.body.get(i + 1),
+                Some(Ins::Op(
+                    I::Br(_) | I::BrTable(..) | I::Return | I::Unreachable
+                ))
+            ))
+            || (matches!(ins, Ins::Op(I::Br(_)))
+                && i > 0
+                && matches!(f.body[i - 1], Ins::Op(I::BrIf(_)))))
+            && let Some(slot) = route.get_mut(names.of[i] as usize)
+        {
+            *slot = chains::FUNC;
+        }
+        if matches!(ins, Ins::Op(I::Block(_) | I::Loop(_) | I::If(_))) {
+            stack.push(i);
+            continue;
+        }
+        if !matches!(ins, Ins::Op(I::End)) {
+            continue;
+        }
+        let Some(open) = stack.pop() else {
+            return false;
+        };
+        if route[open] == chains::FUNC {
+            route[open] = chains::NONE;
+            continue;
+        }
+        if !matches!(f.body[open], Ins::Op(I::Block(Empty) | I::If(Empty))) {
+            continue;
+        }
+        let mut j = i + 1;
+        while matches!(f.body.get(j), Some(Ins::Op(I::Block(Empty)))) {
+            visit();
+            j += 1;
+        }
+        let Some(Ins::Op(I::Br(_))) = f.body.get(j) else {
+            continue;
+        };
+        let target = names.of[j];
+        if (target != chains::FUNC && target >= names.of[open])
+            || chains::takes_values(f, &names, target)
+        {
+            continue;
+        }
+        let Some(&parent) = stack.last() else {
+            continue;
+        };
+        if !matches!(f.body[open], Ins::Op(I::Block(Empty)))
+            || !matches!(f.body[parent], Ins::Op(I::Block(Empty)))
+            || !matches!(f.body[i - 1], Ins::Op(I::Br(1)))
+            || (j == i + 1 && open != parent + 1)
+        {
+            continue;
+        }
+        // Skip one End per wrapper, preserving the parent’s End.
+        let last = j + (j - i);
+        if !f
+            .body
+            .get(j + 1..=last)
+            .is_some_and(|tail| tail.iter().all(|x| matches!(x, Ins::Op(I::End))))
+        {
+            continue;
+        }
+        route[open] = target;
+        remove.push((i + 1, last));
+    }
+
+    if remove.is_empty() {
+        return false;
+    }
+    for i in 0..route.len() {
+        visit();
+        let next = route[i] as usize;
+        if next < i && route[next] != chains::NONE {
+            route[i] = route[next];
+        }
+    }
+    let map = |x: &mut u32| {
+        if let Some(&target) = route.get(*x as usize)
+            && target != chains::NONE
+        {
+            *x = target;
+        }
+    };
+    for (i, ins) in f.body.iter().enumerate() {
+        visit();
+        if matches!(ins, Ins::Op(I::Br(_) | I::BrIf(_))) {
+            map(&mut names.of[i]);
+        }
+    }
+    for (targets, default) in &mut names.tables {
+        map(default);
+        for x in targets {
+            visit();
+            map(x);
+        }
+    }
+
+    let body = std::mem::take(&mut f.body);
+    let mut out = chains::Out::new(&body, &names, f, 0);
+    let mut pos = 0;
+    for (first, last) in remove {
+        out.copy(pos, first);
+        pos = last;
+    }
+    out.copy(pos, body.len());
+    out.settle(f);
+    true
+}
+
+/// Thread after branch shaping: two explicit transfers become visible
+/// only after the condition and its arms have been lowered.
+pub fn final_blocks_with(f: &mut Func, arity: &Arity, mut visit: impl FnMut()) -> bool {
+    let forwarded = thread_jumps(f, &mut visit);
+    clean_blocks(f, arity, true, visit) || forwarded
+}
+
+pub fn blocks_with(f: &mut Func, arity: &Arity, visit: impl FnMut()) -> bool {
+    clean_blocks(f, arity, false, visit)
+}
+
+fn clean_blocks(f: &mut Func, arity: &Arity, final_pass: bool, mut visit: impl FnMut()) -> bool {
+    let falls = no_op_controls(f, arity, final_pass, &mut visit);
     if !falls.is_empty() {
         let mut next = falls.iter().copied().peekable();
         f.rewrite(Vec::new(), |_, at, ins, out| {

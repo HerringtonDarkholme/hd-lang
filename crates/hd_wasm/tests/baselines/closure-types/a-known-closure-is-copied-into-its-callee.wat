@@ -39,46 +39,33 @@
     local.set $t0
     block
       loop
-        block
-          block
-            block
-              block
-                local.get $xs
-                local.tee $self
-                local.get $f.0
-                i32.ge_u
-                br_if 2
-                local.get $self
-                i32.const 1
-                i32.add
-                local.set $xs
-                local.get $t0
-                i32.load $heap
-                local.get $self
-                i32.const 8
-                i32.mul
-                i32.add
-                local.set $self
-                br 1
-              end
-            end
+        local.get $xs
+        local.tee $self
+        local.get $f.0
+        i32.ge_u
+        br_if 1
+        local.get $self
+        i32.const 1
+        i32.add
+        local.set $xs
+        local.get $t0
+        i32.load $heap
+        local.get $self
+        i32.const 8
+        i32.mul
+        i32.add
+        local.set $self
     ;; 20 |         total += f(*x)
-            local.get $total
-            local.get $self
-            i64.load $heap
-            local.get $f.1
-            i64.mul
-            i64.const 1
-            i64.add
-            i64.add
-            local.set $total
+        local.get $total
+        local.get $self
+        i64.load $heap
+        local.get $f.1
+        i64.mul
+        i64.const 1
+        i64.add
+        i64.add
+        local.set $total
     ;; 19 |     for x in xs:
-            br 1
-          end
-          block
-            br 3
-          end
-        end
         br 0
       end
     end
@@ -111,55 +98,42 @@
     local.set $t1
     block
       loop
-        block
-          block
-            block
-              block
-                local.get $xs
-                local.tee $at
-                local.get $t0
-                i32.ge_u
-                br_if 2
-                local.get $at
-                i32.const 1
-                i32.add
-                local.set $xs
-                local.get $t1
-                i32.load $heap
-                local.get $at
-                i32.const 8
-                i32.mul
-                i32.add
-                local.set $at
-                br 1
-              end
-            end
+        local.get $xs
+        local.tee $at
+        local.get $t0
+        i32.ge_u
+        br_if 1
+        local.get $at
+        i32.const 1
+        i32.add
+        local.set $xs
+        local.get $t1
+        i32.load $heap
+        local.get $at
+        i32.const 8
+        i32.mul
+        i32.add
+        local.set $at
     ;; 35 |         total += f(*x)
-            local.get $at
-            i64.load $heap
-            local.set $t2
-            local.get $f.0
-            local.get $f.1.0
-            i32.store $heap offset=12
-            local.get $f.0
-            local.get $f.1.1
-            i32.store $heap offset=16
-            local.get $total
-            local.get $f.0
-            i32.const 8
-            i32.add
-            local.get $t2
-            i32.const 0
-            call $label#1
-            i32.add
-            local.set $total
+        local.get $at
+        i64.load $heap
+        local.set $t2
+        local.get $f.0
+        local.get $f.1.0
+        i32.store $heap offset=12
+        local.get $f.0
+        local.get $f.1.1
+        i32.store $heap offset=16
+        local.get $total
+        local.get $f.0
+        i32.const 8
+        i32.add
+        local.get $t2
+        i32.const 0
+        call $label#1
+        i32.add
+        local.set $total
     ;; 34 |     for x in xs:
-            br 1
-          end
-          block
-            br 3
-          end
-        end
         br 0
       end
     end
@@ -243,52 +217,39 @@
     local.set $t1
     block
       loop
-        block
-          block
-            block
-              block
-                local.get $xs
-                local.tee $at
-                local.get $t0
-                i32.ge_u
-                br_if 2
-                local.get $at
-                i32.const 1
-                i32.add
-                local.set $xs
-                local.get $t1
-                i32.load $heap
-                local.get $at
-                i32.const 8
-                i32.mul
-                i32.add
-                local.set $at
-                br 1
-              end
-            end
+        local.get $xs
+        local.tee $at
+        local.get $t0
+        i32.ge_u
+        br_if 1
+        local.get $at
+        i32.const 1
+        i32.add
+        local.set $xs
+        local.get $t1
+        i32.load $heap
+        local.get $at
+        i32.const 8
+        i32.mul
+        i32.add
+        local.set $at
     ;; 20 |         total += f(*x)
-            local.get $at
-            i64.load $heap
-            local.set $t2
-            local.get $f.0
-            local.get $f.1
-            i32.store $heap offset=12
-            local.get $total
-            local.get $f.0
-            i32.const 8
-            i32.add
-            local.get $t2
-            i32.const 0
-            call $tally#1
-            i64.add
-            local.set $total
+        local.get $at
+        i64.load $heap
+        local.set $t2
+        local.get $f.0
+        local.get $f.1
+        i32.store $heap offset=12
+        local.get $total
+        local.get $f.0
+        i32.const 8
+        i32.add
+        local.get $t2
+        i32.const 0
+        call $tally#1
+        i64.add
+        local.set $total
     ;; 19 |     for x in xs:
-            br 1
-          end
-          block
-            br 3
-          end
-        end
         br 0
       end
     end
@@ -340,49 +301,36 @@
     local.set $t0
     block
       loop
-        block
-          block
-            block
-              block
-                local.get $xs
-                local.tee $self
-                local.get $f
-                i32.ge_u
-                br_if 2
-                local.get $self
-                i32.const 1
-                i32.add
-                local.set $xs
-                local.get $t0
-                i32.load $heap
-                local.get $self
-                i32.const 8
-                i32.mul
-                i32.add
-                local.set $self
-                br 1
-              end
-            end
+        local.get $xs
+        local.tee $self
+        local.get $f
+        i32.ge_u
+        br_if 1
+        local.get $self
+        i32.const 1
+        i32.add
+        local.set $xs
+        local.get $t0
+        i32.load $heap
+        local.get $self
+        i32.const 8
+        i32.mul
+        i32.add
+        local.set $self
     ;; 28 |             count += 1
-            local.get $count
+        local.get $count
     ;; 27 |         if f(*x):
-            local.get $self
-            i64.load $heap
-            i64.const 2
-            i64.rem_s
-            i64.const 0
-            i64.ne
+        local.get $self
+        i64.load $heap
+        i64.const 2
+        i64.rem_s
+        i64.const 0
+        i64.ne
     ;; 28 |             count += 1
-            i64.extend_i32_u
-            i64.add
-            local.set $count
+        i64.extend_i32_u
+        i64.add
+        local.set $count
     ;; 26 |     for x in xs:
-            br 1
-          end
-          block
-            br 3
-          end
-        end
         br 0
       end
     end

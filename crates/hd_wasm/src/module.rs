@@ -3868,7 +3868,7 @@ impl Module {
             hd_sched::par_each_mut(&mut self.funcs, |_, f| {
                 if let Some(f) = f {
                     crate::opt::loop_bases(f, &arity);
-                    crate::opt::blocks(f, &arity);
+                    crate::opt::final_blocks_with(f, &arity, || {});
                 }
             });
         }
