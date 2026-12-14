@@ -2,8 +2,10 @@
 //! value's words crosses an `Await`, as a guard's view of a scrutinee
 //! does (`flow.match.guard.borrow`). No other code reaches the value while
 //! the body waits, and the frame keeps it to its consumer. A borrow of a
-//! value that is itself a borrow, and a borrow of a local the body
-//! stores, still end at the suspension.
+//! value that is itself a borrow, a borrow through a dereference of an
+//! owned value, into a shared object other code may change while the body
+//! waits, and a borrow of a local the body stores still end at the
+//! suspension. A variant's payload lies in the value's own words.
 
 use super::verify_owned;
 use crate::ir::{
@@ -36,6 +38,12 @@ crate::own::test_cx::own_cx!(
 enum Viewed {
     /// A field of a call's result, an owned value: `Read borrow [%v .0]`.
     OwnedValue,
+    /// A field of an owned value's variant payload, in place:
+    /// `Read borrow [%v as .0 .0]`.
+    OwnedPayload,
+    /// A field behind an owned value's pointer, `Read borrow [%v * .0]`:
+    /// a shared object, not the value's own words.
+    OwnedReferent,
     /// A field of a value that is a borrow of a local the body stores.
     BorrowedValue,
     /// A field of a local the body stores.
@@ -60,9 +68,17 @@ fn body(pool: &InternPool, viewed: Viewed) -> Body {
     let set = b.place(&Place::local(local));
     b.emit(Tag::Store, set, made.0, Ty::VOID, n);
     let fresh = b.call(&callee(pool, 9), &[], Providers::None, Ty::I32, n);
-    let field = vec![Proj::Field(0)];
+    let mut field = vec![Proj::Field(0)];
     let (owner, root) = match viewed {
         Viewed::OwnedValue => (fresh, PlaceRoot::Value(fresh)),
+        Viewed::OwnedPayload => {
+            field.insert(0, Proj::Variant(0));
+            (fresh, PlaceRoot::Value(fresh))
+        }
+        Viewed::OwnedReferent => {
+            field.insert(0, Proj::Deref);
+            (fresh, PlaceRoot::Value(fresh))
+        }
         Viewed::BorrowedValue => {
             let at = b.place(&Place::local(local));
             let v = b.emit(Tag::Read, at, ReadMode::Borrow as u32, Ty::I32, n);
@@ -93,17 +109,24 @@ fn crosses_await(viewed: Viewed) -> bool {
         .any(|e| e.invariant == 23 && e.what.contains("lives across `Await`"))
 }
 
-/// A guard's view of an owned scrutinee waits with the guard.
+/// A guard's view of an owned scrutinee, or of its variant's payload,
+/// waits with the guard.
 #[test]
 fn a_borrow_of_an_owned_value_crosses_an_await() {
-    assert!(crosses_await(Viewed::OwnedValue));
+    for viewed in [Viewed::OwnedValue, Viewed::OwnedPayload] {
+        assert!(crosses_await(viewed), "{viewed:?}");
+    }
 }
 
-/// A borrow of a borrowed value and a borrow of a local the body stores
-/// end at the suspension.
+/// A borrow of a borrowed value, a borrow through an owned value's
+/// pointer and a borrow of a local the body stores end at the suspension.
 #[test]
 fn other_borrows_end_at_an_await() {
-    for viewed in [Viewed::BorrowedValue, Viewed::StoredLocal] {
+    for viewed in [
+        Viewed::OwnedReferent,
+        Viewed::BorrowedValue,
+        Viewed::StoredLocal,
+    ] {
         assert!(!crosses_await(viewed), "{viewed:?}");
     }
 }

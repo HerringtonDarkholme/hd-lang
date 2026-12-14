@@ -1897,11 +1897,16 @@ impl Backward for Live<'_> {
                     // An owned value is the body's alone: no other code
                     // reaches it while the body waits, and the frame keeps
                     // it to its consumer, which no borrow of it outlives.
-                    // A borrow of its words crosses the suspension, as a
-                    // guard's view of a scrutinee does
-                    // (`flow.match.guard.borrow`).
+                    // A borrow of its own words, through fields and a
+                    // variant's payload, which lie in place, crosses the
+                    // suspension, as a guard's view of a scrutinee does
+                    // (`flow.match.guard.borrow`). A dereference reaches a
+                    // shared object other code may change while the body
+                    // waits: that borrow ends at the suspension.
                     PlaceRoot::Value(v) => {
-                        return b.is_borrow(v.0) || b.is_borrowed_coercion(v.0);
+                        return p.proj.contains(&Proj::Deref)
+                            || b.is_borrow(v.0)
+                            || b.is_borrowed_coercion(v.0);
                     }
                     _ => return true,
                 };
