@@ -242,6 +242,8 @@ enum Counter {
 
 /// A unit recurrence guarded by a strict same-width integer comparison.
 struct Induction {
+    /// The block left by a failing prefix test, if it rejoins the loop.
+    exit_block: Option<u32>,
     initial: u32,
     test: u32,
     outcome: bool,
@@ -705,6 +707,20 @@ impl Lists<'_> {
         false
     }
 
+    /// A strict entry comparison can leave an enclosing scope. Its
+    /// successful edge still dominates later siblings inside that scope:
+    /// `induction_guard` follows only a single-entry prefix and the failing
+    /// arm contains only its exit. Never extend the fact past the join.
+    fn guarded_by(&self, ind: &Induction, at: u32) -> bool {
+        let Some(exit) = ind.exit_block else {
+            return self.after_test(ind.test, ind.outcome, at);
+        };
+        let pos = self.nest.entry(at);
+        self.nest.entry(exit) < pos
+            && pos <= self.nest.exit(exit)
+            && (self.nest.exit(ind.test) < pos || self.after_test(ind.test, ind.outcome, at))
+    }
+
     /// Whether `index` is induction `ind`'s value where `x` reads it:
     /// read after the test and before the step.
     fn induction_index(&self, ind: &Induction, index: u32) -> bool {
@@ -848,7 +864,7 @@ mod tests {
     /// A `Simd` of 8 lanes ([`Facts::vector_lanes`]).
     const VECTOR: Ty = Ty(9004);
     const AT: NodeIdx = NodeIdx::NONE;
-    struct Facts;
+    pub(super) struct Facts;
     impl Cx for Facts {
         fn tracked(&self, ty: Ty) -> bool {
             ty == LIST || ty == REF_LIST

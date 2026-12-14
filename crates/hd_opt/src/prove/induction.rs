@@ -108,6 +108,7 @@ impl BodyFacts {
             return None;
         }
         Some(Induction {
+            exit_block: (target != l).then_some(target),
             current,
             initial,
             step,
@@ -594,6 +595,29 @@ mod tests {
                 PrimOp::nonneg(body.data[input.remainder[0] as usize][0]),
                 "{kind:?}: signed remainder uses the proven nonnegative snapshot"
             );
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn a_prefix_exit_protects_the_saved_index_only_up_to_the_join() -> Result<(), String> {
+        for kind in KINDS {
+            let input = fixture(kind, 1, 4, Change::ExitScope);
+            let body = &input.body;
+            let facts = BodyFacts::new(body);
+            let lists = facts.lists(body, &super::super::tests::Facts, &|_| false);
+            let (loop_id, before, _) = input.loops[0];
+            let ind = facts
+                .induction_of(body, loop_id)
+                .ok_or("missing induction")?;
+            let exit = ind.exit_block.ok_or("missing scope exit")?;
+            let join = exit + 1;
+            assert_eq!(body.tags[join as usize], Tag::Scope);
+            assert!(!lists.guarded_by(&ind, before));
+            assert!(lists.guarded_by(&ind, input.remainder[0]));
+            assert!(lists.induction_index(&ind, input.item[0]));
+            assert!(!lists.guarded_by(&ind, join));
+            assert!(!lists.guarded_by(&ind, loop_id));
         }
         Ok(())
     }

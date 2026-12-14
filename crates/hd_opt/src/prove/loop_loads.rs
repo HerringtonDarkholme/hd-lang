@@ -522,9 +522,7 @@ impl LoopFacts<'_, '_> {
             return Vec::new();
         }
         (lists.loop_members(self.l, marked).into_iter())
-            .filter(|&x| {
-                lists.after_test(ind.test, ind.outcome, x) && self.decides(&ind, bound.as_ref(), x)
-            })
+            .filter(|&x| lists.guarded_by(&ind, x) && self.decides(&ind, bound.as_ref(), x))
             .collect()
     }
 
