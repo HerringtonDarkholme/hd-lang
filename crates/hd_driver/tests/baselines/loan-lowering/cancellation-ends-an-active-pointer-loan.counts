@@ -28,7 +28,7 @@ use std.time.{Clock, Duration, sleep}
 fn held!(p: *mut Slots, alias: *mut Slots) -> string $ Clock:
     value := p.first()
 > app/main/held
->   release *app.main.Slots (last use)
+>   release *mut app.main.Slots (last use)
 > app/main/held
 >   release string (cancelled)
 > app/main/held
@@ -44,6 +44,7 @@ fn held!(p: *mut Slots, alias: *mut Slots) -> string $ Clock:
     sleep!(Duration::milliseconds(500))
 >   release counted reference (last use)
 >   release counted reference (last use)
+>   release *mut app.main.Slots (last use)
     *value
 >   retain string (stored)
 
@@ -116,7 +117,7 @@ use std.time.{Clock, Duration, sleep}
 fn held!(p: *mut Slots, alias: *mut Slots) -> string $ Clock:
     value := p.first()
 > app/main/held
->   release *app.main.Slots (last use)
+>   release *mut app.main.Slots (last use)
 > app/main/held
 >   release string (cancelled)
 > app/main/held
@@ -133,6 +134,7 @@ fn held!(p: *mut Slots, alias: *mut Slots) -> string $ Clock:
     sleep!(Duration::milliseconds(500))
 >   release counted reference (last use)
 >   release counted reference (last use)
+>   release *mut app.main.Slots (last use)
     *value
 >   retain string (stored)
 

@@ -842,12 +842,13 @@ pub(crate) fn lending_read(b: &Body, cx: &dyn OwnCx, i: usize) -> bool {
 /// value may point through, into `out`: a lending coercion's operand
 /// ([`lending_coercion`]), and each counted reference a call lends whose
 /// result holds a local reference (`ref.dep.call`): the result may point
-/// into what that reference refers to. What each one refers to must live
-/// until the last use of `i`'s value.
+/// into what that reference refers to. Each comes with the values under it
+/// that same-value coercions read ([`lend_through_coercions`]). What each
+/// one refers to must live until the last use of `i`'s value.
 pub(crate) fn lent_values(b: &Body, cx: &dyn OwnCx, i: usize, out: &mut Vec<u32>) {
     out.clear();
     if lending_coercion(b, cx, i) {
-        out.push(b.data[i][0]);
+        lend_through_coercions(b, b.data[i][0], out);
         return;
     }
     if !matches!(b.tags[i], Tag::Call | Tag::CallValue)
@@ -865,8 +866,23 @@ pub(crate) fn lent_values(b: &Body, cx: &dyn OwnCx, i: usize, out: &mut Vec<u32>
             && cx.counted_refs_only(b.ty[v as usize])
             && !consumes(b, cx, i, op, NONE)
         {
-            out.push(v);
+            lend_through_coercions(b, v, out);
         }
+    }
+}
+
+/// Pushes lent value `v`, then each value under it that a chain of
+/// same-value coercions (`*mut T` weakened to `*T`) reads: a coercion is
+/// the value it reads, so what `v` refers to is that value's referent
+/// too, and a read under it is lent (#3116).
+fn lend_through_coercions(b: &Body, v: u32, out: &mut Vec<u32>) {
+    out.push(v);
+    let mut c = v as usize;
+    while b.same_value_coercion(c)
+        && let Some(operand) = Ref(b.data[c][0]).as_inst().map(|o| o.0 as usize)
+    {
+        out.push(u32_of(operand));
+        c = operand;
     }
 }
 
@@ -4416,5 +4432,54 @@ pub(crate) mod tests {
                 assert_eq!(used, owners, "count={count} suspends={suspends}");
             }
         }
+    }
+}
+
+/// [`lent_values`] lists, with each value it lends, the values that
+/// same-value coercions under it read, in both of its branches (#3116).
+#[cfg(test)]
+mod lent_value_tests {
+    use super::lent_values;
+    use crate::ir::{BodyKind, Coercion, Place, ReadMode, Tag, TirBuilder, local_flags};
+    use hd_base::{DefId, NodeIdx, Symbol};
+    use hd_types::Ty;
+
+    /// Facts under which every same-value coercion lends.
+    struct Lending;
+
+    crate::own::test_cx::own_cx!(
+        Lending,
+        [temporary_owner_name, may_write, parts],
+        lent = [pass, pass_value, received, holds_coll],
+        {
+            fn lends(&self, _: Ty, _: Ty) -> bool {
+                true
+            }
+            fn counted(&self, _: Ty) -> bool {
+                true
+            }
+        }
+    );
+
+    /// A `*mut T` local read, weakened to `*T`, then read as `&T` by a
+    /// lending coercion: the coercion lends the weakening and the read
+    /// under it, so the local roots what the reference points into.
+    #[test]
+    fn a_lending_coercion_lends_the_reads_under_its_operand() {
+        let n = NodeIdx::from_raw(1);
+        let mut b = TirBuilder::new(DefId::from_raw(4), BodyKind::Fn);
+        let blk = b.open_block();
+        let local = b.local(Ty::I32, Symbol::from_raw(0), local_flags::PARAM, n);
+        let at = b.place(&Place::local(local));
+        let read = b.emit(Tag::Read, at, ReadMode::Borrow as u32, Ty::I32, n);
+        let weak = b.coerce(Coercion::Weaken, crate::ir::NONE, read, Ty::BOOL, n);
+        let lent = b.coerce(Coercion::Identity, crate::ir::NONE, weak, Ty::STRING, n);
+        let root = b.close_block(blk, None, Ty::VOID, n);
+        let body = b
+            .finish_tolerating(root, &[], &[22])
+            .expect("structurally valid");
+        let mut out = Vec::new();
+        lent_values(&body, &Lending, lent.0 as usize, &mut out);
+        assert_eq!(out, vec![weak.0, read.0]);
     }
 }
