@@ -92,6 +92,8 @@ pub fn main!() -> void $ Console + Clock:
     for n in 0..4:
 > app/main/main
 >   release counted reference (last use)
+> app/main/main
+>   release counted reference (last use)
 >   release counted reference (last use)
 >   release counted reference (last use)
 > app/main/main
@@ -102,7 +104,7 @@ pub fn main!() -> void $ Console + Clock:
 >   retain counted reference (stored)
         println(
             "${take(n)} ${nested(n)} ${guarded(n)} ${wildcard(n)} ${paused!(n)} ${returned(n).len()}",
-> app/main/main
+>   release counted reference (last use)
 >   release counted reference (last use)
 >   release counted reference (last use)
 >   release counted reference (last use)
@@ -201,6 +203,8 @@ pub fn main!() -> void $ Console + Clock:
     for n in 0..4:
 > app/main/main
 >   release counted reference (last use)
+> app/main/main
+>   release counted reference (last use)
 >   release counted reference (last use)
 >   release counted reference (last use)
 > app/main/main
@@ -211,7 +215,7 @@ pub fn main!() -> void $ Console + Clock:
 >   retain counted reference (stored)
         println(
             "${take(n)} ${nested(n)} ${guarded(n)} ${wildcard(n)} ${paused!(n)} ${returned(n).len()}",
-> app/main/main
+>   release counted reference (last use)
 >   release counted reference (last use)
 >   release counted reference (last use)
 >   release counted reference (last use)
