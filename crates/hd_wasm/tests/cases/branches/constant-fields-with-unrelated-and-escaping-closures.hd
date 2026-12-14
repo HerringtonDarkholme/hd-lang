@@ -1,0 +1,32 @@
+# @dump: wat
+# @build: v8 release
+# The unrelated closure remains an argument to a non-inlined call, but
+# captures no part of the record: its immutable boolean member decides
+# the branch after a sibling write. The neighbour passes a writer that
+# captures the record to an opaque consumer, so its branch must remain.
+use std.meta.inline
+
+struct Record:
+    enabled: bool
+    value: i32
+
+@inline(.Never)
+fn call_unrelated(action: fn() -> i32) -> i32:
+    action()
+
+fn unrelated_closure(delta: i32) -> i32:
+    let mut record = Record { enabled: true, value: delta }
+    action := fn() -> i32: delta + 1
+    while record.value < 20:
+        if record.enabled:
+            record.value += call_unrelated(action)
+        else:
+            return -999
+    record.value
+
+fn escaping_captured_record(delta: i32, consume: fn(fn() -> void) -> void) -> i32:
+    let mut record = Record { enabled: true, value: delta }
+    let mut change = fn() -> void:
+        record.enabled = false
+    consume(change)
+    if record.enabled: record.value else: -999
