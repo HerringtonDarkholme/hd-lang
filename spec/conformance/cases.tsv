@@ -8471,6 +8471,9 @@ lang/references/opaque-pointer-arguments/a-pointer-stored-into-its-own-objects-l
 lang/references/opaque-pointer-arguments/a-pointer-passed-to-a-method-bound-parameter-reads-its-pointee.hd	type	reject:conflicting-access	lang/13-values-and-references.md#r-ref.excl.args.pointer.opaque
 lang/references/opaque-pointer-arguments/a-pointer-passed-to-a-parameter-whose-supertrait-has-a-method-reads-its-pointee.hd	type	reject:conflicting-access	lang/13-values-and-references.md#r-ref.excl.args.pointer.opaque
 std/collections/list/zero-sized-elements-keep-their-borrowed-presence.hd	runtime	accept	std/collections.md#r-std-collections.list.iter
+lang/functions/declarations/impl-trait-custom-list-no-lift.hd	type	reject:type-mismatch	lang/07-functions.md#r-fn.opaque.occurrence-no-join
+lang/functions/declarations/impl-trait-custom-map-no-lift.hd	type	reject:type-mismatch	lang/07-functions.md#r-fn.opaque.occurrence-no-join
+lang/functions/declarations/custom-literal-builders-lift-fixed-optional-components.hd	runtime	accept	lang/05-expressions.md#r-expr.list.builder
 lang/references/pointer-loans/expr/pointer-loan-expr-ref-local-write.hd	runtime	accept	lang/13-values-and-references.md#r-ref.excl.alias.untracked-path
 lang/references/pointer-loans/expr/pointer-loan-expr-ref-local-write-through-call.hd	runtime	accept	lang/13-values-and-references.md#r-ref.excl.alias.untracked-path
 lang/references/pointer-loans/expr/pointer-loan-expr-ref-local-write-through-generic.hd	runtime	accept	lang/13-values-and-references.md#r-ref.excl.alias.untracked-path

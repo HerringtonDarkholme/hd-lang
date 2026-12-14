@@ -33,6 +33,9 @@ pub(crate) struct Target {
     pub(crate) targs: Option<Vec<Ty>>,
     /// The requested target remains the diagnostic subject if selection falls back.
     pub(crate) report_root: Option<Ty>,
+    /// An expected target's already obtained proof; default targets still
+    /// use the ordinary required-bound path.
+    proof: Option<(TraitRef, Answer)>,
 }
 
 /// A literal's checked item, in element order: a written item's
@@ -88,18 +91,15 @@ impl Ck<'_, '_> {
             && w != Ty::NEVER
             && !pool.has_poison(w)
             && !matches!(pool.get(w), TyData::Infer(_))
-            && self.builds(trait_, w)?
+            && let Some(target) = self.builds(trait_, w)?
         {
-            return Ok(Some(Target {
-                ty: w,
-                targs: None,
-                report_root: Some(w),
-            }));
+            return Ok(Some(target));
         }
         Ok(self.literal_default(trait_).map(|(_, ty, targs)| Target {
             ty,
             targs: Some(targs),
             report_root: want,
+            proof: None,
         }))
     }
 
@@ -131,20 +131,42 @@ impl Ck<'_, '_> {
 
     /// Whether `c` implements `trait_` for some item type, or may once
     /// inference knows more.
-    fn builds(&mut self, trait_: hd_base::DefId, c: Ty) -> StageResult<bool> {
+    fn builds(&mut self, trait_: hd_base::DefId, c: Ty) -> StageResult<Option<Target>> {
         let pool = self.pool();
         let n = self.cx.lookup.item(trait_).map_or(0, |i| i.generics.len());
-        let args: Vec<Ty> = (0..n)
+        let mut args: Vec<Ty> = (0..n)
             .map(|_| self.infer.fresh(pool, VarKind::General))
             .collect();
         let snap = self.infer.snapshot();
-        let answer = self.solve(TraitRef {
+        let tref = TraitRef {
             trait_,
             self_ty: c,
             args: pool.list(&args),
-        })?;
+        };
+        let answer = self.solve(tref)?;
         self.infer.rollback(snap);
-        Ok(!matches!(answer, Answer::Fails(_)))
+        if matches!(answer, Answer::Fails(_)) {
+            return Ok(None);
+        }
+        if let Answer::Holds { learned, .. } | Answer::Stalled { learned, .. } = &answer {
+            // Retain the raw RHS occurrence, not its resolved type: an
+            // opaque slot already bound by an earlier return stays strict.
+            // cost: List/Map builder arity is at most two, so these are
+            // at most two linear scans of the existing answer equations.
+            for arg in &mut args {
+                if let TyData::Infer(var) = pool.get(*arg)
+                    && let Some((_, rhs)) = learned.iter().find(|(v, _)| *v == var)
+                {
+                    *arg = *rhs;
+                }
+            }
+        }
+        Ok(Some(Target {
+            ty: c,
+            targs: Some(args),
+            report_root: Some(c),
+            proof: Some((tref, answer)),
+        }))
     }
 
     /// Starts building a value of `c` through `trait_`: its
@@ -160,6 +182,7 @@ impl Ck<'_, '_> {
             ty: c,
             targs,
             report_root,
+            proof,
         }: Target,
         capacity: Ref,
         n: NodeRef<'_>,
@@ -173,23 +196,26 @@ impl Ck<'_, '_> {
                 .collect()
         });
         let tl = pool.list(&targs);
-        let ev = self.require_root_bound_noting(
-            TraitRef {
-                trait_,
-                self_ty: c,
-                args: tl,
-            },
-            n,
-            Code::UnsatisfiedTraitBound,
-            report_root.unwrap_or(c),
-            // An uncontextualized literal is its own primary source;
-            // separate declarations must each retain their error.
-            if report_root.is_none() {
-                crate::body::BoundReportKind::Primary
-            } else {
-                crate::body::BoundReportKind::Constructor
-            },
-        )?;
+        let root = report_root.unwrap_or(c);
+        let ev = if let Some((tref, answer)) = proof {
+            self.require_root_answer_noting(tref, answer, n, Code::UnsatisfiedTraitBound, root)?
+        } else {
+            self.require_root_bound_noting(
+                TraitRef {
+                    trait_,
+                    self_ty: c,
+                    args: tl,
+                },
+                n,
+                Code::UnsatisfiedTraitBound,
+                root,
+                if report_root.is_none() {
+                    crate::body::BoundReportKind::Primary
+                } else {
+                    crate::body::BoundReportKind::Constructor
+                },
+            )?
+        };
         let choice = self.choice_of(ev.as_ref());
         let empty = Callee::TraitMethod {
             trait_,
@@ -301,6 +327,7 @@ impl Ck<'_, '_> {
             ty: list_ty,
             targs: None,
             report_root: None,
+            proof: None,
         };
         let bd = self.start_builder(trait_, target, capacity, n)?;
         for &(x, spread) in parts {

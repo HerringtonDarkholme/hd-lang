@@ -38,6 +38,7 @@ anything says so with a `Breaking: none (<reason>)` trailer.
   type has at most 32 inputs (`fn.limit.parameters`, #3074). The 33rd
   reports `too-many-parameters`. Group related parameters in a struct or
   a tuple, or pass a `List`.
+- Literal builders preserve nested `impl Trait` hidden occurrences across returns, so later plain items no longer lift into an earlier optional hidden value (#3084).
 
 - Borrowed numeric index literals retain their numeric type class. A
   numeric key such as `values[&1]` on `Map[string, V]` is rejected instead
