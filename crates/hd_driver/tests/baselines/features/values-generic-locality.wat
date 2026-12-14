@@ -4,7 +4,6 @@
   (import "fixture" "retain_known" (func $retain_known (param i32)))
   (import "fixture" "rt:new/class-1" (func $rt:new/class-1 (param i32 i32) (result i32)))
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
-  (import "fixture" "impl string.len" (func $"impl string.len" (param i32) (result i32)))
   (import "fixture" "tracing" (global $tracing (mut i32)))
   (import "fixture" "heap" (memory $heap 1))
   (import "fixture" "table0" (table $table0 10 funcref))
@@ -99,7 +98,7 @@
     local.get $u
     call $"id[&string]"
     ;; 24 |     n.len()
-    call $"impl string.len"
+    i32.load $heap offset=4
   )
   (func $"later[*User]" (param $value i32) (result i32) (local $t0 i32)
     ;; 30 |     fn() -> T: value

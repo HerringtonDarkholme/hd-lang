@@ -5,7 +5,6 @@
   (import "fixture" "impl[T] Iterator[T] for ListIntoIter[T].next[string]" (func $"impl[T] Iterator[T] for ListIntoIter[T].next[string]" (param i32) (result i32 i32)))
   (import "fixture" "impl[T] List[T].reserve_for[string]" (func $"impl[T] List[T].reserve_for[string]" (param i32 i32)))
   (import "fixture" "release_value[std.collections.list.ListIntoIter[string]]" (func $"release_value[std.collections.list.ListIntoIter[string]]" (param i32)))
-  (import "fixture" "impl string.len" (func $"impl string.len" (param i32) (result i32)))
   (import "fixture" "release_value[List[string]]" (func $"release_value[List[string]]" (param i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
@@ -362,7 +361,7 @@
                 i32.store $heap offset=16
     ;; 18 |         return first.len() + items.len()
                 local.get $values.buffer.ptr
-                call $"impl string.len"
+                i32.load $heap offset=4
                 local.get $t0
                 i32.load $heap offset=16
                 i32.add

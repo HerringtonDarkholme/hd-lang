@@ -76,7 +76,7 @@ fn lookup(m: Map[Key, string], k: Key) -> usize:
 >   local $0 m: Map[Key, string] [param read captured]
 >   local $1 k: Key [param read captured]
 >   local $2 v: &string [read assigned]
->   %0 = Retain %24 Entry local $1 #0 : ()
+>   %0 = Retain %28 Entry local $1 #0 : ()
     match m.get(&k):
 >   %1 = Box #0 #0 : ()
 >   %2 = Box #1 #0 : ()
@@ -86,21 +86,25 @@ fn lookup(m: Map[Key, string], k: Key) -> usize:
 >   %6 = LoanEnd [%4] : ()
 >   %7 = LoanEnd [%3] : ()
 >   %8 = Drop [$1] : ()
->   %20 = Block - : never
->   %21 = Match %5 [%20 %11 %12] : usize
->   %22 = Drop [%5] : ()
->   %23 = Drop [$0] : ()
->   %24 = Block %21 : usize
+>   %24 = Block - : never
+>   %25 = Match %5 [%24 %15 %16] : usize
+>   %26 = Drop [%5] : ()
+>   %27 = Drop [$0] : ()
+>   %28 = Block %25 : usize
         .Some(v) => v.len()
 >   %9 = Read borrow [$2] : &string
->   %10 = Call std/text/impl string.len[] (%9) : usize
->   %11 = Block %10 : usize
->   %13 = Read borrow [%5 as #1 .0] : &string
->   %14 = Store [$2] %13 : ()
->   %16 = Block - : never
->   %19 = SwitchTag %5 [#1 %16 %18] : never
+>   %10 = Read borrow [*%9] : string
+>   %11 = Call std/core/bytes_len[] (%10) : usize
+>   %12 = Break L0 %11 : never
+>   %13 = Block - : usize
+>   %14 = Scope %13 [] : usize
+>   %15 = Block %14 : usize
+>   %17 = Read borrow [%5 as #1 .0] : &string
+>   %18 = Store [$2] %17 : ()
+>   %20 = Block - : never
+>   %23 = SwitchTag %5 [#1 %20 %22] : never
         .None => 0
->   %12 = Block 0:usize : usize
+>   %16 = Block 0:usize : usize
 >   exit sub 0 drops [$0 $1]
 >   storage sub 0: $0 slot, $1 slot
 >   summary kept [$0 $1] writes

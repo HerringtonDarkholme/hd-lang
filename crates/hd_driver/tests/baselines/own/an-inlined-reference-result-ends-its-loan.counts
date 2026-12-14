@@ -8,4 +8,5 @@ app/main/expression
   release *mut app.main.Slots (last use)
   release *mut app.main.Slots (last use)
 == @build: release
-no count operations
+app/main/expression
+  retain string (stored)

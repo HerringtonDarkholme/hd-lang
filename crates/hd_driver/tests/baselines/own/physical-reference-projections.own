@@ -2,57 +2,53 @@
 app/main/impl Probes.captured_copy
   local $0 value: string [param read captured]
   local $1 borrowed: &string [:= read assigned]
-  %0 = Retain %11 Entry captures #0 : ()
-  %1 = Retain %16 Entry local $0 #0 : ()
+  %0 = Retain %14 Entry captures #0 : ()
+  %1 = Retain %19 Entry local $0 #0 : ()
   %2 = Ref local [$0] : &string
   %3 = LoanBegin %2 #0 : ()
   %4 = Store [$1] %2 : ()
-  %5 = Read move [$1] : &string
-  %6 = Intrinsic Empty [] : ()
-  %7 = Call std/text/impl string.len[] (%5) : usize
-  %8 = LoanClose %3 : ()
-  %9 = Drop [%5] : ()
-  %10 = Drop [$0] : ()
-  %11 = Block %7 : usize
-  %12 = Closure #1 : fn() -> usize
-  %13 = Retain %12 Operation captures #0 : ()
-  %14 = Drop [$0] : ()
-  %15 = Drop [$0] : ()
-  %16 = Block %12 : fn() -> usize
+  %5 = Read borrow [$1] : &string
+  %6 = Read borrow [*%5] : string
+  %7 = Call std/core/bytes_len[] (%6) : usize
+  %8 = Break L0 %7 : never
+  %9 = Block - : usize
+  %10 = Scope %9 [] : usize
+  %11 = LoanClose %3 : ()
+  %12 = Drop [$1] : ()
+  %13 = Drop [$0] : ()
+  %14 = Block %10 : usize
+  %15 = Closure #1 : fn() -> usize
+  %16 = Retain %15 Operation captures #0 : ()
+  %17 = Drop [$0] : ()
+  %18 = Drop [$0] : ()
+  %19 = Block %15 : fn() -> usize
   exit sub 0 drops [$0]
   exit sub 1 drops [$0]
   summary kept [$0]
 app/main/impl Probes.new_object
   local $0 value: string [param read]
-  local $1 $ref: string [read assigned captured captured-assigned]
-  local $2 borrowed: &string [:= read assigned]
-  local $3 copy: &string [:= read assigned]
+  local $1 $ref: string [read assigned mutated]
   %0 = Read borrow [$0] : string
   %1 = Intrinsic StrConcat [%0 "!"] : string
-  %2 = Box #1 #0 : ()
-  %3 = Store [$1] %1 : ()
-  %4 = Ref local frame [$1] : &string
-  %5 = Store [$2] %4 : ()
-  %6 = Read copy [$2] : &string
-  %7 = Retain %6 Value #0 : ()
-  %8 = Store [$3] %6 : ()
-  %9 = Read move [$2] : &string
-  %10 = Intrinsic Empty [] : ()
-  %11 = Call std/text/impl string.len[] (%9) : usize
-  %12 = LoanEnd [%9] : ()
-  %13 = Read move [$3] : &string
-  %14 = Intrinsic Empty [] : ()
-  %15 = Call std/text/impl string.len[] (%13) : usize
-  %16 = LoanEnd [%13] : ()
-  %17 = Drop [$1] : ()
-  %18 = Prim Add [%11 %15] : usize
-  %19 = Intrinsic ParamOwned [0:i32] : bool
-  %20 = Drop [$0] : ()
-  %21 = Block - : ()
-  %22 = If %19 [%21 -] : ()
-  %23 = Release %24 Exit local $0 #2 : ()
-  %24 = Block %18 : usize
-  storage sub 0: $1 slot
+  %2 = Store [$1] %1 : ()
+  %3 = Read borrow [$1] : string
+  %4 = Call std/core/bytes_len[] (%3) : usize
+  %5 = Break L1 %4 : never
+  %6 = Block - : usize
+  %7 = Scope %6 [] : usize
+  %8 = Read borrow [$1] : string
+  %9 = Call std/core/bytes_len[] (%8) : usize
+  %10 = Break L0 %9 : never
+  %11 = Block - : usize
+  %12 = Scope %11 [] : usize
+  %13 = Drop [$1] : ()
+  %14 = Prim Add [%7 %12] : usize
+  %15 = Intrinsic ParamOwned [0:i32] : bool
+  %16 = Drop [$0] : ()
+  %17 = Block - : ()
+  %18 = If %15 [%17 -] : ()
+  %19 = Release %20 Exit local $0 #2 : ()
+  %20 = Block %14 : usize
   summary kept [] borrows [$0]
 app/main/impl Probes.pointer
   local $0 value: *mut Holder [param read]
@@ -62,15 +58,19 @@ app/main/impl Probes.pointer
   %2 = Store [$1] %0 : ()
   %3 = Read move [$1] : &string
   %4 = Intrinsic Empty [] : ()
-  %5 = Call std/text/impl string.len[] (%3) tail : usize
-  %6 = LoanClose %1 : ()
-  %7 = LoanEnd [%3] : ()
-  %8 = Intrinsic ParamOwned [0:i32] : bool
-  %9 = Drop [$0] : ()
-  %10 = Block - : ()
-  %11 = If %8 [%10 -] : ()
-  %12 = Release %13 Exit local $0 #2 : ()
-  %13 = Block %5 : usize
+  %5 = Read borrow [*%3] : string
+  %6 = Call std/core/bytes_len[] (%5) tail : usize
+  %7 = Break L0 %6 : never
+  %8 = Block - : usize
+  %9 = Scope %8 [] : usize
+  %10 = LoanClose %1 : ()
+  %11 = LoanEnd [%3] : ()
+  %12 = Intrinsic ParamOwned [0:i32] : bool
+  %13 = Drop [$0] : ()
+  %14 = Block - : ()
+  %15 = If %12 [%14 -] : ()
+  %16 = Release %17 Exit local $0 #2 : ()
+  %17 = Block %9 : usize
   summary kept [] borrows [$0]
 app/main/impl Probes.reborrow
   local $0 value: &string [param read]
@@ -103,17 +103,21 @@ app/main/impl Probes.variant
   %4 = Store [$2] %2 : ()
   %5 = Read move [$2] : &string
   %6 = Intrinsic Empty [] : ()
-  %7 = Call std/text/impl string.len[] (%5) : usize
-  %8 = LoanClose %3 : ()
-  %9 = LoanEnd [%5] : ()
-  %10 = Drop [$1] : ()
-  %11 = Block %7 : usize
-  %12 = Read borrow [*$0] : Message
-  %14 = Block - : never
-  %15 = Ref local [*%0 as #1 .0] : &Payload
-  %16 = Store [$1] %15 : ()
-  %19 = SwitchTag %12 [#0 %14 %18] : never
-  %20 = Block - : never
-  %21 = Match %0 [%20 %1 %11] : usize
-  %22 = Block %21 : usize
+  %7 = Read borrow [*%5] : string
+  %8 = Call std/core/bytes_len[] (%7) : usize
+  %9 = Break L0 %8 : never
+  %10 = Block - : usize
+  %11 = Scope %10 [] : usize
+  %12 = LoanClose %3 : ()
+  %13 = LoanEnd [%5] : ()
+  %14 = Drop [$1] : ()
+  %15 = Block %11 : usize
+  %16 = Read borrow [*$0] : Message
+  %18 = Block - : never
+  %19 = Ref local [*%0 as #1 .0] : &Payload
+  %20 = Store [$1] %19 : ()
+  %23 = SwitchTag %16 [#0 %18 %22] : never
+  %24 = Block - : never
+  %25 = Match %0 [%24 %1 %15] : usize
+  %26 = Block %25 : usize
   summary kept []

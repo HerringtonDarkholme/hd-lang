@@ -14,7 +14,6 @@
   (import "fixture" "rt:str" (func $rt:str (param i32) (result i32)))
   (import "fixture" "rt:memory_copy/0/0" (func $rt:memory_copy/0/0 (param i32 i32 i32)))
   (import "fixture" "rt:frame'2" (func $rt:frame'2 (result i32)))
-  (import "fixture" "impl string.len" (func $"impl string.len" (param i32) (result i32)))
   (import "fixture" "rt:frame'3" (func $rt:frame'3 (result i32)))
   (import "fixture" "rt:frame'4" (func $rt:frame'4 (result i32)))
   (import "fixture" "rt:frame'5" (func $rt:frame'5 (result i32)))
@@ -954,7 +953,7 @@
     i32.store $heap offset=28
     local.get $t0
   )
-  (func $later'1 (param $frame i32) (param $key.0 i32) (param $key.1 i32) (result i32 i32) (local $t4 i32) (local $t6 i32) (local $t5 i32) (local $t0 i32) (local $t2 i32) (local $t1 i32) (local $t3 i32)
+  (func $later'1 (param $frame i32) (param $key.0 i32) (param $key.1 i32) (result i32 i32) (local $t4 i32) (local $t6 i32) (local $t5 i32) (local $pending i32) (local $t0 i32) (local $t2 i32) (local $t1 i32) (local $t3 i32)
     ;; 31 |     let mut pending = fetch(key)
     global.get $stack
     global.get $stack_limit
@@ -1029,10 +1028,10 @@
             i32.const 0
             i32.store $heap offset=4
             call $fetch'2
-            local.set $key.1
+            local.set $pending
     ;; 32 |     pending!().len()
             local.get $t1
-            local.get $key.1
+            local.get $pending
             i32.store $heap offset=8
     ;; 31 |     let mut pending = fetch(key)
           end
@@ -1109,7 +1108,7 @@
                   br 2
                 end
                 i32.const 1
-                local.set $key.1
+                local.set $pending
                 br 5
               end
               local.get $t4
@@ -1135,7 +1134,7 @@
             local.set $key.0
             if
               i32.const 1
-              local.set $key.1
+              local.set $pending
               br 4
             end
             local.get $key.0
@@ -1175,49 +1174,30 @@
           end
           local.get $t1
           i32.load $heap offset=8
-          local.tee $key.0
+          local.tee $pending
           if
-            local.get $key.0
+            local.get $pending
             i32.const 8
             i32.sub
             i32.load $heap
             global.get $tracing
             i32.or
             if
-              local.get $key.0
+              local.get $pending
               call $rt:release_ref'2
             end
           end
           local.get $t1
           i32.const 0
           i32.store $heap offset=8
-    ;; 31 |     let mut pending = fetch(key)
-          i32.const 8
-          i32.const 1
-          call $rt:new/class-1
-          local.tee $t1
-    ;; 32 |     pending!().len()
           local.get $t5
-          i32.store $heap
-          local.get $t1
+          local.tee $pending
           local.get $key.1
-          i32.store $heap offset=4
-          local.get $t1
-          call $"impl string.len"
           local.set $key.0
     ;; 31 |     let mut pending = fetch(key)
-          local.get $t1
           if
-            local.get $t1
-            i32.const 8
-            i32.sub
-            i32.load $heap
-            global.get $tracing
-            i32.or
-            if
-              local.get $t1
-              call $rt:release_ref'2
-            end
+            local.get $pending
+            call $rt:release_ref'1
           end
         end
         local.get $key.0
@@ -1300,7 +1280,7 @@
     local.get $key.0
     i32.store $heap offset=16
     local.get $frame
-    local.get $key.1
+    local.get $pending
     i32.store $heap offset=8
     i32.const 0
     local.get $frame
@@ -1591,35 +1571,14 @@
           i32.load $heap offset=4
           i32.load $heap
           call_indirect $table0 (param i32) (result i32 i32)
-          local.set $provider0.vtable
-          local.set $t3
-    ;; 27 |     pause!()
-          i32.const 8
-          i32.const 1
-          call $rt:new/class-1
-          local.tee $t1
-    ;; 28 |     $.use(Tag).name().len()
-          local.get $t3
-          i32.store $heap
+          local.set $t1
+          local.tee $provider0
           local.get $t1
-          local.get $provider0.vtable
-          i32.store $heap offset=4
-          local.get $t1
-          call $"impl string.len"
           local.set $provider0.vtable
     ;; 27 |     pause!()
-          local.get $t1
           if
-            local.get $t1
-            i32.const 8
-            i32.sub
-            i32.load $heap
-            global.get $tracing
-            i32.or
-            if
-              local.get $t1
-              call $rt:release_ref'2
-            end
+            local.get $provider0
+            call $rt:release_ref'1
           end
         end
         local.get $provider0.vtable

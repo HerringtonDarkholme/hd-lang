@@ -144,12 +144,12 @@ fn storing(xs: List[string]) -> usize:
 >   local $0 xs: List[string] [param read captured]
 >   local $1 $ref: List[&string] [assigned]
 >   local $2 out: List[&string] [read assigned captured captured-assigned]
->   local $3 capacity: usize [read]
+>   local $4 capacity: usize [read]
 >   %0 = Box #0 #0 : ()
->   %1 = Store [$3] 0:usize : ()
->   %2 = Read copy [$3] : usize
+>   %1 = Store [$4] 0:usize : ()
+>   %2 = Read copy [$4] : usize
 >   %3 = Call std/collections.list/impl[T] List[T].with_capacity[&string] (%2) : List[&string]
->   %4 = Break L0 %3 : never
+>   %4 = Break L1 %3 : never
 >   %5 = Block - : List[&string]
 >   %6 = Scope %5 [] : List[&string]
 >   %7 = Store [$1] %6 : ()
@@ -157,7 +157,7 @@ fn storing(xs: List[string]) -> usize:
 >   %9 = Intrinsic Empty [] : ()
 >   %10 = Box #2 #0 : ()
 >   %11 = Store [$2] %8 : ()
->   %35 = Block %29 : usize
+>   %39 = Block %33 : usize
     remember(&mut out, &xs[0])
 >   %12 = Ref mut local frame [$2] : &mut List[&string]
 >   %13 = Ref local frame [$0] : &List[string]
@@ -177,12 +177,16 @@ fn storing(xs: List[string]) -> usize:
 >   %26 = Retain %25 Value #0 : ()
 >   %27 = Drop [%23] : ()
 >   %28 = LoanBegin %25 #0 : ()
->   %29 = Call std/text/impl string.len[] (%25) : usize
->   %30 = LoanClose %17 : ()
->   %31 = LoanClose %28 : ()
->   %32 = Drop [%25] : ()
->   %33 = Drop [$2] : ()
->   %34 = Drop [$0] : ()
+>   %29 = Read borrow [*%25] : string
+>   %30 = Call std/core/bytes_len[] (%29) : usize
+>   %31 = Break L0 %30 : never
+>   %32 = Block - : usize
+>   %33 = Scope %32 [] : usize
+>   %34 = LoanClose %17 : ()
+>   %35 = LoanClose %28 : ()
+>   %36 = Drop [%25] : ()
+>   %37 = Drop [$2] : ()
+>   %38 = Drop [$0] : ()
 >   exit sub 0 drops [$0]
 >   storage sub 0: $0 slot, $2 slot
 >   summary kept [$0] writes

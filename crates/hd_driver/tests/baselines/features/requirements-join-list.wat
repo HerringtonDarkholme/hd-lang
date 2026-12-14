@@ -19,7 +19,6 @@
   (import "fixture" "impl[T] Iterator[T] for ListIntoIter[T].next[string]" (func $"impl[T] Iterator[T] for ListIntoIter[T].next[string]" (param i32) (result i32 i32)))
   (import "fixture" "impl[T] FromListLiteral[T] for List[T].literal_push[Suspend[string]]" (func $"impl[T] FromListLiteral[T] for List[T].literal_push[Suspend[string]]" (param i32 i32)))
   (import "fixture" "all_list[string]" (func $"all_list[string]" (param i32 i32 i32 i32) (result i32 i32 i32 i32)))
-  (import "fixture" "impl string.len" (func $"impl string.len" (param i32) (result i32)))
   (import "fixture" "rt:release_spilled" (func $rt:release_spilled (param i32 i32 i32)))
   (import "fixture" "rt:frame'4" (func $rt:frame'4 (result i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
@@ -1509,10 +1508,10 @@
                   end
     ;; 19 |         n += r.len()
                   local.get $r
-                  call $"impl string.len"
-                  local.set $r
+                  i32.load $heap offset=4
+                  local.set $keys.buffer.capacity
                   local.get $keys.buffer.ptr
-                  local.get $r
+                  local.get $keys.buffer.capacity
                   i32.add
                   local.set $keys.buffer.ptr
     ;; 18 |     for r in &results:

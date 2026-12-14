@@ -6,37 +6,37 @@ use std.time.{Clock, ms, sleep}
 
 fn after!(text: string) -> usize $ Clock:
 > app/main/after
->   local $0 text: string [param read captured]
->   local $1 count: i64 [read]
->   %0 = Retain %19 Cold local $0 #0 : ()
->   %1 = Retain %19 Entry local $0 #0 : ()
+>   local $0 text: string [param read]
+>   local $2 count: i64 [read]
+>   %0 = Retain %20 Cold local $0 #0 : ()
+>   %1 = Retain %20 Entry local $0 #0 : ()
     sleep!(ms(1))
->   %2 = Retain %19 Cold row #0 : ()
->   %3 = Retain %19 Materialize row #0 : ()
->   %4 = Release %19 FrameDrop row #2 : ()
->   %5 = Release %19 FrameDrop child #2 : ()
->   %6 = Box #0 #1 : ()
->   %7 = Store [$1] 1:i64 : ()
->   %8 = Read copy [$1] : i64
->   %9 = Call std/time/impl Duration.milliseconds[] (%8) : Duration
->   %10 = Break L0 %9 : never
->   %11 = Block - : Duration
->   %12 = Scope %11 [] : Duration
->   %13 = Await std/time/sleep[] (%12) : ()
->   %14 = Release %13 Operation child #2 : ()
->   %19 = Block %16 : usize
->   %23 = Intrinsic ParamOwned [0:i32] : bool
->   %24 = Drop [$0] : ()
->   %25 = Block - : ()
->   %26 = If %23 [%25 -] : ()
->   %27 = Block - : ()
+>   %2 = Retain %20 Cold row #0 : ()
+>   %3 = Retain %20 Materialize row #0 : ()
+>   %4 = Release %20 FrameDrop row #2 : ()
+>   %5 = Release %20 FrameDrop child #2 : ()
+>   %6 = Store [$2] 1:i64 : ()
+>   %7 = Read copy [$2] : i64
+>   %8 = Call std/time/impl Duration.milliseconds[] (%7) : Duration
+>   %9 = Break L1 %8 : never
+>   %10 = Block - : Duration
+>   %11 = Scope %10 [] : Duration
+>   %12 = Await std/time/sleep[] (%11) : ()
+>   %13 = Release %12 Operation child #2 : ()
+>   %20 = Block %18 : usize
+>   %24 = Intrinsic ParamOwned [0:i32] : bool
+>   %25 = Drop [$0] : ()
+>   %26 = Block - : ()
+>   %27 = If %24 [%26 -] : ()
+>   %28 = Block - : ()
     text.len()
->   %15 = Ref local [$0] : &string
->   %16 = Call std/text/impl string.len[] (%15) : usize
->   %17 = LoanEnd [%15] : ()
->   %18 = Drop [$0] : ()
+>   %14 = Read borrow [$0] : string
+>   %15 = Call std/core/bytes_len[] (%14) : usize
+>   %16 = Break L0 %15 : never
+>   %17 = Block - : usize
+>   %18 = Scope %17 [] : usize
+>   %19 = Drop [$0] : ()
 >   exit sub 0 drops [$0]
->   storage sub 0: $0 cell
 >   summary none
->   cancel %13 releases [%2147483648 %4294967295]
->   cancel %19 releases [%4 %23]
+>   cancel %12 releases [%2147483648 %4294967295]
+>   cancel %20 releases [%4 %24]

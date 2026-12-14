@@ -16,8 +16,6 @@
   (import "fixture" "rt:new/class-2" (func $rt:new/class-2 (param i32 i32) (result i32)))
   (import "fixture" "rt:frame'3" (func $rt:frame'3 (result i32)))
   (import "fixture" "rt:frame'4" (func $rt:frame'4 (result i32)))
-  (import "fixture" "rt:new/class-1" (func $rt:new/class-1 (param i32 i32) (result i32)))
-  (import "fixture" "impl string.len" (func $"impl string.len" (param i32) (result i32)))
   (import "fixture" "rt:frame'5" (func $rt:frame'5 (result i32)))
   (import "fixture" "rt:frame'6" (func $rt:frame'6 (result i32)))
   (import "fixture" "rt:frame'7" (func $rt:frame'7 (result i32)))
@@ -26,7 +24,7 @@
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (import "fixture" "table0" (table $table0 29 funcref))
+  (import "fixture" "table0" (table $table0 28 funcref))
   (func $construct (param $key.0 i32) (param $key.1 i32) (result i32)
     ;; 12 |     _ := fetch(key)
     local.get $key.0
@@ -1085,7 +1083,7 @@
             i32.const 1
             call $rt:new/class-2
             local.tee $key.0
-            i32.const 14
+            i32.const 13
             i32.store $heap
             local.get $key.0
             local.get $t1
@@ -1838,33 +1836,14 @@
             local.get $t1
             i32.const 0
             i32.store $heap offset=4
-            i32.const 8
-            i32.const 2
-            call $rt:new/class-1
-            local.tee $t7
             local.get $t6
-            i32.store $heap
-            local.get $t7
-            local.get $t5
-            i32.store $heap offset=4
-            local.get $t7
-            call $"impl string.len"
-            local.set $body
+            local.tee $t7
             local.get $t1
-            local.get $body
+            local.get $t5
             i32.store $heap offset=8
-            local.get $t7
             if
               local.get $t7
-              i32.const 8
-              i32.sub
-              i32.load $heap
-              global.get $tracing
-              i32.or
-              if
-                local.get $t7
-                call $rt:release_ref'1
-              end
+              call $rt:release_ref'2
             end
             local.get $t1
             i32.load $heap
@@ -2043,16 +2022,16 @@
           end
           local.get $t1
           i32.load $heap offset=16
-          local.tee $t7
+          local.tee $body
           if
-            local.get $t7
+            local.get $body
             i32.const 8
             i32.sub
             i32.load $heap
             global.get $tracing
             i32.or
             if
-              local.get $t7
+              local.get $body
               call $rt:release_ref'1
             end
           end
@@ -2061,46 +2040,29 @@
           i32.store $heap offset=16
           local.get $t1
           i32.load $heap offset=12
-          local.tee $t7
+          local.tee $body
           if
-            local.get $t7
+            local.get $body
             i32.const 8
             i32.sub
             i32.load $heap
             global.get $tracing
             i32.or
             if
-              local.get $t7
+              local.get $body
               call $rt:release_ref'1
             end
           end
           local.get $t1
           i32.const 0
           i32.store $heap offset=12
-          i32.const 8
-          i32.const 2
-          call $rt:new/class-1
-          local.tee $t7
           local.get $t6
-          i32.store $heap
-          local.get $t7
+          local.tee $body
           local.get $t5
-          i32.store $heap offset=4
-          local.get $t7
-          call $"impl string.len"
           local.set $t4
-          local.get $t7
           if
-            local.get $t7
-            i32.const 8
-            i32.sub
-            i32.load $heap
-            global.get $tracing
-            i32.or
-            if
-              local.get $t7
-              call $rt:release_ref'1
-            end
+            local.get $body
+            call $rt:release_ref'2
           end
           local.get $t1
           i32.load $heap offset=8
@@ -2451,7 +2413,7 @@
             i32.const 8
             i32.add
             local.tee $t5
-            i32.const 15
+            i32.const 14
             i32.store $heap
             local.get $t5
             local.get $t1
@@ -2618,16 +2580,16 @@
           end
           local.get $t1
           i32.load $heap offset=12
-          local.tee $key.1
+          local.tee $key.0
           if
-            local.get $key.1
+            local.get $key.0
             i32.const 8
             i32.sub
             i32.load $heap
             global.get $tracing
             i32.or
             if
-              local.get $key.1
+              local.get $key.0
               call $rt:release_ref'1
             end
           end
@@ -2636,41 +2598,22 @@
           i32.store $heap offset=12
           local.get $t1
           i32.load $heap offset=8
-          local.tee $key.1
+          local.tee $key.0
           if
-            local.get $key.1
+            local.get $key.0
             call $rt:release_ref'2
           end
           local.get $t1
           i32.const 0
           i32.store $heap offset=8
-    ;; 23 |     loader := fn!(k: string) -> string: fetch!(k)
-          i32.const 8
-          i32.const 2
-          call $rt:new/class-1
-          local.tee $key.1
-    ;; 24 |     loader!(key).len()
           local.get $t6
-          i32.store $heap
-          local.get $key.1
+          local.tee $t1
           local.get $t5
-          i32.store $heap offset=4
-          local.get $key.1
-          call $"impl string.len"
           local.set $key.0
     ;; 23 |     loader := fn!(k: string) -> string: fetch!(k)
-          local.get $key.1
           if
-            local.get $key.1
-            i32.const 8
-            i32.sub
-            i32.load $heap
-            global.get $tracing
-            i32.or
-            if
-              local.get $key.1
-              call $rt:release_ref'1
-            end
+            local.get $t1
+            call $rt:release_ref'2
           end
         end
         local.get $key.0
@@ -2960,7 +2903,7 @@
             i32.const 8
             i32.add
             local.tee $t5
-            i32.const 16
+            i32.const 15
             i32.store $heap
             local.get $t1
             local.get $t5

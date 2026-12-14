@@ -9,10 +9,10 @@ fn after!(text: string) -> usize $ Clock:
 > app/main/after
 >   release counted reference (last use)
 >   release counted reference (last use)
->   release counted reference (last use)
->   release counted reference (last use)
+>   release string (last use)
+>   release string (last use)
 > app/main/after
->   release counted reference (cancelled)
+>   release string (cancelled)
 >   release counted reference (last use)
 >   release counted reference (last use)
 > app/main/after

@@ -6,7 +6,6 @@
   (import "fixture" "impl[T] List[T].reserve[std.collections.span.Span[i32, &()]]" (func $"impl[T] List[T].reserve[std.collections.span.Span[i32, &()]]" (param i32 i32)))
   (import "fixture" "impl[T] List[T].reserve_for[std.collections.span.Span[i32, &()]]" (func $"impl[T] List[T].reserve_for[std.collections.span.Span[i32, &()]]" (param i32 i32)))
   (import "fixture" "room" (func $room (param i32 i32 i32) (result i32)))
-  (import "fixture" "main#5" (func $main#5 (param i32 i32 i32) (result i32)))
   (import "fixture" "impl[T] List[T].reserve_for[*std.meta.VariantRecord[(string, i32)]]" (func $"impl[T] List[T].reserve_for[*std.meta.VariantRecord[(string, i32)]]" (param i32 i32)))
   (import "fixture" "rt:panic'2" (func $rt:panic'2))
   (import "fixture" "impl[T < Clone] Clone for List[T].clone[i32]" (func $"impl[T < Clone] Clone for List[T].clone[i32]" (param i32) (result i32 i32 i32)))
@@ -225,14 +224,14 @@
     global.get $stack
     global.get $stack_limit
     i32.sub
-    i32.const 56
+    i32.const 40
     i32.lt_u
     if
       call $rt:panic'1
       unreachable
     end
     global.get $stack
-    i32.const 56
+    i32.const 40
     i32.sub
     local.tee $t0
     global.set $stack
@@ -273,12 +272,8 @@
                 br 1
               end
             end
-            local.get $t0
-            i32.const 48
-            i32.add
             local.get $t6
-            i32.const 0
-            call $main#5
+            i32.load $heap
             local.set $t6
             local.get $t3
             local.get $t7
@@ -374,7 +369,7 @@
     local.get $t3
     local.get $t7
     local.get $t0
-    i32.const 56
+    i32.const 40
     i32.add
     global.set $stack
   )
@@ -1560,7 +1555,6 @@
   (import "fixture" "impl[T] List[T].reserve[std.collections.span.Span[i32, &()]]" (func $"impl[T] List[T].reserve[std.collections.span.Span[i32, &()]]" (param i32 i32)))
   (import "fixture" "impl[T] List[T].reserve_for[std.collections.span.Span[i32, &()]]" (func $"impl[T] List[T].reserve_for[std.collections.span.Span[i32, &()]]" (param i32 i32)))
   (import "fixture" "room" (func $room (param i32 i32 i32) (result i32)))
-  (import "fixture" "main#5" (func $main#5 (param i32 i32 i32) (result i32)))
   (import "fixture" "impl[T] List[T].reserve_for[*std.meta.VariantRecord[(string, i32)]]" (func $"impl[T] List[T].reserve_for[*std.meta.VariantRecord[(string, i32)]]" (param i32 i32)))
   (import "fixture" "rt:panic'2" (func $rt:panic'2))
   (import "fixture" "impl[T < Clone] Clone for List[T].clone[i32]" (func $"impl[T < Clone] Clone for List[T].clone[i32]" (param i32) (result i32 i32 i32)))
@@ -1780,14 +1774,14 @@
     global.get $stack
     global.get $stack_limit
     i32.sub
-    i32.const 56
+    i32.const 40
     i32.lt_u
     if
       call $rt:panic'1
       unreachable
     end
     global.get $stack
-    i32.const 56
+    i32.const 40
     i32.sub
     local.tee $t0
     global.set $stack
@@ -1830,12 +1824,8 @@
                 br 1
               end
             end
-            local.get $t0
-            i32.const 48
-            i32.add
             local.get $t6
-            i32.const 0
-            call $main#5
+            i32.load $heap
             local.set $t6
             local.get $t2
             local.get $t7
@@ -1931,7 +1921,7 @@
     local.get $t2
     local.get $t7
     local.get $t0
-    i32.const 56
+    i32.const 40
     i32.add
     global.set $stack
   )

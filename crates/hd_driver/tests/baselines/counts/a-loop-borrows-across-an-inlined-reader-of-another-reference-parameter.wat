@@ -4,7 +4,6 @@
   (import "fixture" "release_value[List[string]]" (func $"release_value[List[string]]" (param i32)))
   (import "fixture" "impl[T, I < Unsigned] Index[I] for List[T].index[List[string], usize]" (func $"impl[T, I < Unsigned] Index[I] for List[T].index[List[string], usize]" (param i32 i32) (result i32)))
   (import "fixture" "release_value[List[List[string]]]" (func $"release_value[List[List[string]]]" (param i32)))
-  (import "fixture" "impl string.len" (func $"impl string.len" (param i32) (result i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
@@ -132,7 +131,7 @@
     i32.add
     global.set $stack
   )
-  (func $total (param $items i32) (param $tape i32) (result i32) (local $sum i32) (local $t0 i32) (local $t1 i32) (local $at i32)
+  (func $total (param $items i32) (param $tape i32) (result i32) (local $sum i32) (local $t0 i32) (local $t1 i32) (local $at i32) (local $t2 i32)
     ;; 20 |     for item in items:
     local.get $items
     i32.load $heap offset=8
@@ -179,10 +178,14 @@
             local.set $sum
     ;; 23 |         tape.position += i32(item.len())
             local.get $tape
-            local.get $tape
             i32.load $heap
+            local.set $t2
             local.get $at
-            call $"impl string.len"
+            i32.load $heap offset=4
+            local.set $at
+            local.get $tape
+            local.get $t2
+            local.get $at
             i32.add
             i32.store $heap
     ;; 20 |     for item in items:

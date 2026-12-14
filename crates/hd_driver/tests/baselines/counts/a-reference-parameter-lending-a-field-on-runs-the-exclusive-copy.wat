@@ -4,7 +4,6 @@
   (import "fixture" "release_value[Bag]" (func $"release_value[Bag]" (param i32)))
   (import "fixture" "impl[T, I < Unsigned] Index[I] for List[T].index[Bag, usize]" (func $"impl[T, I < Unsigned] Index[I] for List[T].index[Bag, usize]" (param i32 i32) (result i32)))
   (import "fixture" "release_value[List[Bag]]" (func $"release_value[List[Bag]]" (param i32)))
-  (import "fixture" "impl string.len" (func $"impl string.len" (param i32) (result i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
@@ -179,7 +178,7 @@
     ;; 23 |         sum += item.len()
             local.get $sum
             local.get $at
-            call $"impl string.len"
+            i32.load $heap offset=4
             i32.add
             local.set $sum
     ;; 24 |         bump(count)

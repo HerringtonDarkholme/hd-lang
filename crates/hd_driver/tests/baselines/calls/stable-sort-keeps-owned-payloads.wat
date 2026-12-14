@@ -5,6 +5,7 @@
   (func $reorder (param $values i32)
     ;; 12 |     values.sort_by(fn(left: &Entry, right: &Entry) -> Ordering: left.key.cmp(&right.key))
     local.get $values
+    ;; (no span)
     i32.const 1
     return_call $"impl[T] List[T].sort_by[Entry, reorder#closure1]"
   )

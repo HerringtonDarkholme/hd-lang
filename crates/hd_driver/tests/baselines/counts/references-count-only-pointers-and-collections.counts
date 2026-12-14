@@ -47,7 +47,6 @@ fn cell_field(name: string) -> usize:
 >   release std.rt_tests.stage_case.Pair [name.0, tag.0] (last use)
     let mut retag = fn() -> void: pair.tag = "u"
     retag()
->   release string (overwritten)
     r := &pair.name
     show(r)
 

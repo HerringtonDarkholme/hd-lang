@@ -107,6 +107,7 @@
     local.set $env
     i64.load $heap offset=8
     local.set $t0
+    ;; 17 |         fn(left: &(i64, string, List[i32]), right: &(i64, string, List[i32])) -> Ordering:
     local.get $env
     i64.load $heap
     local.set $t1
@@ -123,6 +124,7 @@
   (func $counted (param $items i32)
     ;; 16 |     items.sort_by(
     local.get $items
+    ;; (no span)
     i32.const 1
     return_call $"impl[T] List[T].sort_by[(i64, string, List[i32]), counted#closure1]"
   )

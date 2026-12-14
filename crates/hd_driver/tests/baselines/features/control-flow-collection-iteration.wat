@@ -7,7 +7,6 @@
   (import "fixture" "retain" (func $retain (param i32)))
   (import "fixture" "release_value[(string, string)?]" (func $"release_value[(string, string)?]" (param i32 i32 i32 i32)))
   (import "fixture" "release_value[std.collections.map.MapIntoIter[string, string]]" (func $"release_value[std.collections.map.MapIntoIter[string, string]]" (param i32)))
-  (import "fixture" "impl string.len" (func $"impl string.len" (param i32) (result i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
@@ -303,7 +302,7 @@
     ;; 15 |         n += v.len()
             local.get $n
             local.get $value
-            call $"impl string.len"
+            i32.load $heap offset=4
             i32.add
             local.set $n
     ;; 14 |     for (_, v) in m:

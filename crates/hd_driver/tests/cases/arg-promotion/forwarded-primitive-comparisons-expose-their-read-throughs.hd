@@ -1,0 +1,46 @@
+# @dump: wat
+# @build: wasmtime release | v8 release
+# Each generic reader and concrete callback forwards references into a
+# primitive operation. Ownership sees the loads before pricing the copy:
+# the scalar entries need no heap cell or comparator call. Partial comparison
+# keeps its optional result and the NaN check.
+use std.cmp.Ordering
+use std.meta.inline
+use std.ops.Fn
+
+fn compare[T < Ord](left: &T, right: &T) -> Ordering:
+    left.cmp(right)
+
+fn equal[T < Eq](left: &T, right: &T) -> bool:
+    left.eq(right)
+
+fn partial[T < PartialOrd](left: &T, right: &T) -> Ordering?:
+    left.partial_cmp(right)
+
+fn evaluate[F < Fn(&i64, &i64) -> Ordering](compare: F, left: &i64, right: &i64) -> bool:
+    match compare(left, right):
+        .Less => true
+        _ => false
+
+fn integer_less(left: i64, right: i64) -> bool:
+    match compare(&left, &right):
+        .Less => true
+        _ => false
+
+fn integer_equal(left: u64, right: u64) -> bool:
+    equal(&left, &right)
+
+fn float_partial(left: f64, right: f64) -> Ordering?:
+    partial(&left, &right)
+
+fn callback_less(left: i64, right: i64) -> bool:
+    evaluate(fn(a: &i64, b: &i64) -> Ordering: a.cmp(b), &left, &right)
+
+@inline(.Never)
+fn forwarded(value: &i64) -> &i64:
+    value
+
+fn callback_from_results(left: i64, right: i64) -> bool:
+    a := forwarded(&left)
+    b := forwarded(&right)
+    evaluate(fn(x: &i64, y: &i64) -> Ordering: x.cmp(y), a, b)

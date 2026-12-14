@@ -35,7 +35,7 @@ fn run_twice!(body: fn!() -> string) -> usize:
 >   release Suspend[string] (cancelled)
 >   release fn!() -> string (last use)
 >   release Suspend[string] (last use)
->   release counted reference (last use)
+>   release string (last use)
 >   retain counted reference (stored)
 >   release counted reference (last use)
 >   release counted reference (last use)
@@ -43,7 +43,7 @@ fn run_twice!(body: fn!() -> string) -> usize:
 >   release Suspend[string] (cancelled)
 >   release Suspend[string] (last use)
 >   release fn!() -> string (last use)
->   release counted reference (last use)
+>   release string (last use)
 > app/main/run_twice
 >   release fn!() -> string (cancelled)
 >   release counted reference (last use)
@@ -75,7 +75,7 @@ fn closure_bang!(key: string) -> usize:
 fn stored!(key: string) -> usize:
     loader := fn!(k: string) -> string: fetch!(k)
 > app/main/stored
->   release counted reference (last use)
+>   release string (last use)
 > app/main/stored
 >   retain string (stored)
 >   release counted reference (last use)

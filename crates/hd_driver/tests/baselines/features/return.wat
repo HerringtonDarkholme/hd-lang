@@ -5,7 +5,6 @@
   (import "fixture" "rt:str" (func $rt:str (param i32) (result i32)))
   (import "fixture" "write_signed_sized" (func $write_signed_sized (param i64 i32 i32)))
   (import "fixture" "rt:panic" (func $rt:panic))
-  (import "fixture" "impl string.len" (func $"impl string.len" (param i32) (result i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
@@ -83,9 +82,7 @@
     i32.load $heap offset=12
     i32.add
     local.get $t0
-    i32.const 8
-    i32.add
-    call $"impl string.len"
+    i32.load $heap offset=12
     i32.add
     local.get $t0
     i32.const 16

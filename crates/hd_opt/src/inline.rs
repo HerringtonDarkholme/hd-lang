@@ -1041,7 +1041,18 @@ impl dyn InlineEnv + '_ {
                 } else if args & mask != mask || kept != 0 {
                     // A Drop owner keeps its address; other promotable
                     // referents retain the existing call-site checks.
-                    if mask & !(args | references | bindings) != 0 || !reads {
+                    let missing = mask & !(args | references | bindings);
+                    // A shared reader can keep a field's or call result's
+                    // evaluated reference when the existing extent proof
+                    // shows no write between its last read and return.
+                    // Cost: one existing linear query of this bounded copy;
+                    // no new retry, traversal depth or inline budget.
+                    let retained = missing != 0
+                        && reads
+                        && self
+                            .reference_extents(&copy, false)
+                            .is_some_and(|(refs, needs)| missing & !refs == 0 && needs == 0);
+                    if (missing != 0 && !retained) || !reads {
                         continue;
                     }
                     by_ref = kept | (mask & !args & !bindings);
@@ -1526,17 +1537,15 @@ impl dyn InlineEnv + '_ {
     /// its types do not settle.
     fn instance(&self, key: Key) -> Option<(Body, Hash128, bool)> {
         let (pool, def) = (self.pool(), key.def);
-        let (copy, hash) = if !key.local() && self.const_fold() && self.intrinsic(def).is_some() {
+        let (mut copy, hash) = if !key.local() && self.const_fold() && self.intrinsic(def).is_some()
+        {
             self.constant_numeric_intrinsic(key)?
         } else if key.local() {
-            let made = if key.lifted {
+            if key.lifted {
                 self.lifted_body(def, key.args)?
             } else {
                 self.closure_code(key.args)?
-            };
-            let copyable = hd_tir::inline::inlinable;
-            (copy_metadata_fits(&made.0) && self.priced(&made.0, false, copyable))
-                .then_some(made)?
+            }
         } else {
             let (copy, hash) = self.inline_callee(def)?;
             let choose = |t, s, a| self.select_choice(t, s, a);
@@ -1547,6 +1556,14 @@ impl dyn InlineEnv + '_ {
         // fix, which the call's type already shows; such a copy waits, as
         // does one an opaque result left poison: the call stays.
         if !hd_mono::settled(pool, &copy, true) {
+            return None;
+        }
+        // A malformed copy keeps its call; owning that callee reports the
+        // normalization error through the driver's fallible body pipeline.
+        let hash = crate::primitive::normalize(pool, self, &mut copy, hash).ok()?;
+        if key.local()
+            && !(copy_metadata_fits(&copy) && self.priced(&copy, false, hd_tir::inline::inlinable))
+        {
             return None;
         }
         let fits = self.fits(key, &copy);
@@ -2010,6 +2027,16 @@ impl dyn InlineEnv + '_ {
                 let budget = AUTO_INLINE_LIMIT.saturating_mul(16);
                 let mut code = hd_tir::inline::function_body(from, sub as usize, budget)?;
                 code.kind = hd_tir::ir::BodyKind::Fn;
+                // Cost: once per distinct source literal in this round's
+                // existing memo, before reference-reader admission.
+                hd_tir::inline::rechoose(&mut code, &|t, s, a| self.select_choice(t, s, a));
+                crate::primitive::normalize(
+                    self.pool(),
+                    self,
+                    &mut code,
+                    statics.sources[source].hash,
+                )
+                .ok()?;
                 let generic = (0..code.len())
                     .any(|i| code.tags[i] == Tag::Closure && code.is_instantiation(i));
                 (!generic && hd_tir::inline::inlinable(&code, INLINE_LIMIT)).then_some(code)

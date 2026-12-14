@@ -49,53 +49,51 @@ fn tagged!(value: Input[(&i32, i32)]) -> i32:
 > app/main/tagged
 >   local $0 value: Input[(&i32, i32)] [param read]
 >   local $1 pair: (&i32, i32) [read assigned]
->   local $2 text: string [read assigned captured]
->   %0 = Retain %34 Cold local $0 #0 : ()
->   %1 = Retain %34 Entry local $0 #0 : ()
->   %2 = Retain %34 Cold referent $0 #8 : ()
->   %3 = Release %34 FrameDrop referent $0 #2 : ()
->   %4 = Release %34 Exit referent $0 #8 : ()
+>   local $2 text: string [read assigned]
+>   %0 = Retain %33 Cold local $0 #0 : ()
+>   %1 = Retain %33 Entry local $0 #0 : ()
+>   %2 = Retain %33 Cold referent $0 #8 : ()
+>   %3 = Release %33 FrameDrop referent $0 #2 : ()
+>   %4 = Release %33 Exit referent $0 #8 : ()
     pause!()
->   %5 = Release %34 FrameDrop child #2 : ()
+>   %5 = Release %33 FrameDrop child #2 : ()
 >   %6 = Await app/main/pause[] () : ()
 >   %7 = Release %6 Operation child #2 : ()
->   %9 = Box #2 #257 : ()
->   %34 = Block %31 : i32
->   %38 = Intrinsic ParamOwned [0:i32] : bool
->   %39 = Drop [$0] : ()
->   %40 = Block - : ()
->   %41 = If %38 [%40 -] : ()
->   %42 = Block - : ()
+>   %33 = Block %31 : i32
+>   %37 = Intrinsic ParamOwned [0:i32] : bool
+>   %38 = Drop [$0] : ()
+>   %39 = Block - : ()
+>   %40 = If %37 [%39 -] : ()
+>   %41 = Block - : ()
     match value:
 >   %8 = Read move [$0] : Input[(&i32, i32)]
->   %10 = Intrinsic Empty [] : ()
+>   %9 = Intrinsic Empty [] : ()
 >   %30 = Block - : never
->   %31 = Match %8 [%30 %14 %19] : i32
->   %32 = Drop [$2] : ()
->   %33 = Drop [%8] : ()
+>   %31 = Match %8 [%30 %13 %20] : i32
+>   %32 = Drop [%8] : ()
         .Present(pair) => *pair._0 + pair._1
->   %11 = Read copy [$1 .0 *] : i32
->   %12 = Read copy [$1 .1] : i32
->   %13 = Prim Add [%11 %12] : i32
->   %14 = Block %13 : i32
->   %20 = Read borrow [%8 as #1 .0] : (&i32, i32)
->   %21 = Store [$1] %20 : ()
->   %23 = Block - : never
->   %29 = SwitchTag %8 [#1 %23 %28] : never
+>   %10 = Read copy [$1 .0 *] : i32
+>   %11 = Read copy [$1 .1] : i32
+>   %12 = Prim Add [%10 %11] : i32
+>   %13 = Block %12 : i32
+>   %21 = Read borrow [%8 as #1 .0] : (&i32, i32)
+>   %22 = Store [$1] %21 : ()
+>   %24 = Block - : never
+>   %29 = SwitchTag %8 [#1 %24 %28] : never
         .Missing(text) => i32(text.len())
->   %15 = Ref local [$2] : &string
->   %16 = Call std/text/impl string.len[] (%15) : usize
->   %17 = LoanEnd [%15] : ()
->   %18 = Prim Conv [%16] : i32
->   %19 = Block %18 : i32
->   %24 = Read move [%8 as #0 .0] : string
->   %25 = Intrinsic Empty [] : ()
->   %26 = Store [$2] %24 : ()
+>   %14 = Read borrow [$2] : string
+>   %15 = Call std/core/bytes_len[] (%14) : usize
+>   %16 = Break L0 %15 : never
+>   %17 = Block - : usize
+>   %18 = Scope %17 [] : usize
+>   %19 = Prim Conv [%18] : i32
+>   %20 = Block %19 : i32
+>   %25 = Read borrow [%8 as #0 .0] : string
+>   %26 = Store [$2] %25 : ()
 >   exit sub 0 drops [$0]
->   storage sub 0: $2 cell
 >   summary none
 >   cancel %6 releases [%2147483648 %4294967295]
->   cancel %34 releases [%4 %38]
+>   cancel %33 releases [%4 %37]
 
 # Keep the frame path live: the stored closure can wait.
 fn pause!() -> void:

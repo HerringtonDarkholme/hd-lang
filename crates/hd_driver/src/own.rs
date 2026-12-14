@@ -3671,6 +3671,7 @@ impl Env<'_> {
             let s = hd_mono::reveal(pool, self, s)?;
             InlineEnv::select_choice(self, t, s, a)
         });
+        let hash = hd_opt::primitive::normalize(pool, self, body, hash)?;
         // A `Copy` type's builtin `clone` is its copy, a read the
         // ownership passes count as they count `let x = y`, never a call
         // (`ref.clone.copy`). Before the inliner, so a copied callee has

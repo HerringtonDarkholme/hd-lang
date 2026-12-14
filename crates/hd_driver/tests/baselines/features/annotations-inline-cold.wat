@@ -7,7 +7,6 @@
   (import "fixture" "rt:str" (func $rt:str (param i32) (result i32)))
   (import "fixture" "write_unsigned_sized" (func $write_unsigned_sized (param i64 i32 i32)))
   (import "fixture" "retain" (func $retain (param i32)))
-  (import "fixture" "impl string.len" (func $"impl string.len" (param i32) (result i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
@@ -270,7 +269,7 @@
     ;; 18 |         n += x.len()
             local.get $n
             local.get $at
-            call $"impl string.len"
+            i32.load $heap offset=4
             i32.add
             local.set $n
     ;; 17 |     for x in xs:

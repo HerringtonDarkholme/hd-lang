@@ -1,0 +1,48 @@
+# @dump: stdout
+# @build: std checked | std release checked
+# Primitive readers preserve partial ordering, and a derived nominal reader
+# never copies or drops the non-Copy owner merely to compare its scalar base.
+use std.cmp.Ordering
+use std.rt.Drop
+use std.rt.cycle.marking
+use std.testing.{assert, assert_equal}
+
+let drops: usize = 0
+
+@derive(Eq, PartialOrd, Ord)
+type Rank(i64)
+
+impl !Copy for Rank
+
+impl Drop for Rank:
+    fn drop(&mut self) -> void:
+        if !marking():
+            drops += 1
+
+fn compare[T < Ord](left: &T, right: &T) -> Ordering:
+    left.cmp(right)
+
+fn equal[T < Eq](left: &T, right: &T) -> bool:
+    left.eq(right)
+
+fn partial[T < PartialOrd](left: &T, right: &T) -> Ordering?:
+    left.partial_cmp(right)
+
+fn nominal() -> void:
+    left := Rank(1i64)
+    right := Rank(2i64)
+    assert_equal(compare(&left, &right), .Less)
+    assert(!equal(&left, &right))
+    assert_equal(partial(&left, &right), .Some(.Less))
+
+pub fn main() -> void $ Console:
+    assert_equal(compare(&-4i64, &3i64), .Less)
+    assert(equal(&0u64, &0u64))
+    assert_equal(partial(&-0.0, &0.0), .Some(.Equal))
+    nan := f64::from_bits(0x7ff8000000000001)
+    assert_equal(partial(&nan, &0.0), .None)
+    assert_equal(partial(&0.0, &nan), .None)
+    assert(!equal(&nan, &nan))
+    nominal()
+    assert_equal(drops, 2)
+    println(drops)

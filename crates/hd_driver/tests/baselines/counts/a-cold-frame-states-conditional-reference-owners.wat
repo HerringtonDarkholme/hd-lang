@@ -4,9 +4,6 @@
   (import "fixture" "rt:release_ref'1" (func $rt:release_ref'1 (param i32)))
   (import "fixture" "rt:cancel_child" (func $rt:cancel_child (param i32) (result i32)))
   (import "fixture" "release_value[Input[(&i32, i32)]]" (func $"release_value[Input[(&i32, i32)]]" (param i32 i32 i32)))
-  (import "fixture" "rt:new/class-1" (func $rt:new/class-1 (param i32 i32) (result i32)))
-  (import "fixture" "impl string.len" (func $"impl string.len" (param i32) (result i32)))
-  (import "fixture" "rt:release_ref'2" (func $rt:release_ref'2 (param i32)))
   (import "fixture" "rt:poll_check" (func $rt:poll_check (param i32) (result i32)))
   (import "fixture" "rt:cancel_enter" (func $rt:cancel_enter (result i32)))
   (import "fixture" "rt:cancel_check" (func $rt:cancel_check (param i32) (result i32)))
@@ -14,26 +11,27 @@
   (import "fixture" "rt:frame'1" (func $rt:frame'1 (result i32)))
   (import "fixture" "retain" (func $retain (param i32)))
   (import "fixture" "rt:frame'2" (func $rt:frame'2 (result i32)))
+  (import "fixture" "rt:release_ref'2" (func $rt:release_ref'2 (param i32)))
   (import "fixture" "rt:frame'3" (func $rt:frame'3 (result i32)))
   (import "fixture" "rt:frame'4" (func $rt:frame'4 (result i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "tracing" (global $tracing (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (import "fixture" "table0" (table $table0 18 funcref))
-  (func $tagged'1 (param $frame i32) (param $value.0 i32) (param $value.1 i32) (param $value.2 i32) (result i32 i32) (local $t4 i32) (local $t5 i32) (local $text i32) (local $t6 i32) (local $t0 i32) (local $t2 i32) (local $t1 i32) (local $t3 i32)
+  (import "fixture" "table0" (table $table0 17 funcref))
+  (func $tagged'1 (param $frame i32) (param $value.0 i32) (param $value.1 i32) (param $value.2 i32) (result i32 i32) (local $t4 i32) (local $t5 i32) (local $t0 i32) (local $t2 i32) (local $t1 i32) (local $t3 i32)
     ;; 15 |     pause!()
     global.get $stack
     global.get $stack_limit
     i32.sub
-    i32.const 24
+    i32.const 16
     i32.lt_u
     if
       call $rt:panic
       unreachable
     end
     global.get $stack
-    i32.const 24
+    i32.const 16
     i32.sub
     local.tee $t0
     global.set $stack
@@ -61,12 +59,6 @@
       local.get $t0
       local.tee $t1
       local.tee $t3
-      i64.const 0
-      i64.store $heap offset=16 align=1
-      local.get $t3
-      i64.const 0
-      i64.store $heap offset=8 align=1
-      local.get $t3
       i64.const 0
       i64.store $heap offset=8 align=1
       local.get $t3
@@ -219,41 +211,14 @@
           local.get $t1
           i32.const 0
           i32.store $heap offset=8
-    ;; 15 |     pause!()
-          i32.const 8
-          i32.const 1
-          call $rt:new/class-1
-          local.tee $text
-          local.get $t1
-          i32.load $heap offset=16
-          i32.store $heap
-          local.get $text
-          local.get $t1
-          i32.load $heap offset=20
-          i32.store $heap offset=4
-    ;; 16 |     match value:
           block
             block
               block
     ;; 17 |         .Present(pair) => *pair._0 + pair._1
                 local.get $t4
-                br_if 0
-    ;; 18 |         .Missing(text) => i32(text.len())
-                local.get $value.0
-                local.get $value.2
-                local.set $value.1
-                local.set $t6
-                i32.const 0
-                local.tee $value.0
-                local.set $value.2
-                local.get $text
-                local.get $t6
-                i32.store $heap
-                local.get $text
-                local.get $value.1
-                i32.store $heap offset=4
-    ;; 17 |         .Present(pair) => *pair._0 + pair._1
-                br 1
+                i32.eqz
+                br_if 1
+                br 0
     ;; 16 |     match value:
                 unreachable
               end
@@ -267,25 +232,11 @@
               br 1
             end
     ;; 18 |         .Missing(text) => i32(text.len())
-            local.get $text
-            call $"impl string.len"
+            local.get $value.2
             local.set $value.1
     ;; 16 |     match value:
           end
     ;; 15 |     pause!()
-          local.get $text
-          if
-            local.get $text
-            i32.const 8
-            i32.sub
-            i32.load $heap
-            global.get $tracing
-            i32.or
-            if
-              local.get $text
-              call $rt:release_ref'2
-            end
-          end
           local.get $t4
           i32.const 1
           i32.lt_u
@@ -341,7 +292,7 @@
           i32.store $heap offset=12
         end
         local.get $t0
-        i32.const 24
+        i32.const 16
         i32.add
         global.set $stack
         return
@@ -372,7 +323,7 @@
         i32.store $heap offset=12
       end
       local.get $t0
-      i32.const 24
+      i32.const 16
       i32.add
       global.set $stack
       return
@@ -403,7 +354,7 @@
       i32.store $heap offset=12
     end
     local.get $t0
-    i32.const 24
+    i32.const 16
     i32.add
     global.set $stack
     return
@@ -419,7 +370,7 @@
       i32.store $heap offset=12
     end
     local.get $t0
-    i32.const 24
+    i32.const 16
     i32.add
     global.set $stack
   )
@@ -816,7 +767,7 @@
             i32.const 8
             i32.add
             local.tee $t5
-            i32.const 9
+            i32.const 8
             i32.store $heap
             local.get $t1
             local.get $t5
@@ -1634,7 +1585,7 @@
     end
     local.get $t0
   )
-  (func $rt:frame_ensure'1 (param $t0 i32) (param $t1 i32) (param $t7 i32) (param $t8 i32) (result i32 i32) (local $t2 i32) (local $t3 i32) (local $t4 i64) (local $t5 i64) (local $t6 i64)
+  (func $rt:frame_ensure'1 (param $t0 i32) (param $t1 i32) (param $t5 i32) (param $t6 i32) (result i32 i32) (local $t2 i32) (local $t3 i32) (local $t4 i64)
     ;; 15 |     pause!()
     local.get $t0
     i32.eqz
@@ -1657,34 +1608,22 @@
       local.set $t4
       local.get $t2
       i64.load $heap offset=8 align=1
-      local.set $t5
-      local.get $t2
-      i64.load $heap offset=8 align=1
-      local.set $t6
-      local.get $t2
-      i64.load $heap offset=16 align=1
-      i64.store $heap offset=16 align=1
-      local.get $t3
-      local.get $t6
-      i64.store $heap offset=8 align=1
-      local.get $t3
-      local.get $t5
       i64.store $heap offset=8 align=1
       local.get $t3
       local.get $t4
       i64.store $heap align=1
       i32.const 1
-      local.set $t7
+      local.set $t5
     end
-    local.get $t8
-    local.get $t7
+    local.get $t6
+    local.get $t5
     i32.and
     if
       i32.const 0
-      local.set $t7
+      local.set $t5
     end
     local.get $t0
-    local.get $t7
+    local.get $t5
   )
   (func $rt:frame_ensure'2 (param $t0 i32) (param $t1 i32) (param $t2 i32) (param $t3 i32) (result i32 i32)
     ;; 22 |     step := fn!() -> void: pass
