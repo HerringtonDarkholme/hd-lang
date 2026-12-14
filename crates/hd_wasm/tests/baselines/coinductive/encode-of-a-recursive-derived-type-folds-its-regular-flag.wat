@@ -81,7 +81,7 @@
         end
         br 1
       end
-      i32.const 1312 ;; &"JSON value is writable"
+      i32.const 1316 ;; &"JSON value is writable"
       i32.const 22
       local.get $t0
       i32.const 8

@@ -1,0 +1,65 @@
+# @dump: wat stdout
+# @build: release
+# @helper: app/main/derive Eq for Pair.eq
+# @helper: app/main/derive Hash for Pair.hash
+# @helper: app/main/derive Debug for Pair.debug
+# Compare derived and direct field operations. Both Debug implementations
+# should use literal names and only the struct writer (#3103).
+use std.format.{DebugWriter, debug}
+use std.hash.Hasher
+use std.meta.inline
+use std.testing.assert_equal
+
+@derive(Eq, Hash, Debug)
+struct Pair:
+    first: u64
+    second: u64
+
+struct Sink:
+    total: u64
+
+impl Hasher for Sink:
+    fn write(&mut self, bytes: &List[u8]) -> void:
+        for byte in bytes:
+            self.total = self.total.wrapping_mul(31).wrapping_add(u64(*byte))
+
+    fn write_u64(&mut self, value: u64) -> void:
+        self.total = self.total.wrapping_mul(31).wrapping_add(value)
+
+@inline(.Never)
+fn derived_hash(value: &Pair) -> u64:
+    let mut state = Sink { total: 0 }
+    value.hash(&mut state)
+    state.total
+
+@inline(.Never)
+fn direct_hash(value: &Pair) -> u64:
+    let mut state = Sink { total: 0 }
+    value.first.hash(&mut state)
+    value.second.hash(&mut state)
+    state.total
+
+@inline(.Never)
+fn direct_equal(left: &Pair, right: &Pair) -> bool:
+    left.first == right.first && left.second == right.second
+
+struct Direct:
+    pair: Pair
+
+impl Debug for Direct:
+    fn debug(&self, out: *mut DebugWriter) -> void:
+        let mut fields = out.debug_struct("Pair")
+        _ := fields.field("first", &self.pair.first)
+        _ := fields.field("second", &self.pair.second)
+        fields.finish()
+
+pub fn main() -> void $ Console:
+    value := Pair { first: 3, second: 5 }
+    same := Pair { first: 3, second: 5 }
+    different := Pair { first: 3, second: 6 }
+    assert_equal(value.eq(&same), direct_equal(&value, &same))
+    assert_equal(value.eq(&different), direct_equal(&value, &different))
+    assert_equal(derived_hash(&value), direct_hash(&value))
+    assert_equal(derived_hash(&value), 98)
+    assert_equal(debug(&value), debug(Direct { pair: value }))
+    println("fieldwise Eq Hash Debug")

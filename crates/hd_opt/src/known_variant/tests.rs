@@ -655,3 +655,51 @@ fn argument_chains_cost_linear_work_at_10000_links() {
         );
     }
 }
+
+#[test]
+fn a_variant_stored_in_a_field_of_an_unborrowed_local_decides_the_match() {
+    for overwrite in [false, true] {
+        let pool = InternPool::default();
+        let pair = pool.product(pool.list(&[ENUM, ENUM]), None);
+        let mut b = TirBuilder::new(DefId::from_raw(3), BodyKind::Fn);
+        let root = b.open_block();
+        let input = b.local(ENUM, Symbol::from_raw(0), local_flags::PARAM, N);
+        let record = b.local(pair, Symbol::from_raw(1), local_flags::ASSIGNED, N);
+        let tested = b.local(ENUM, Symbol::from_raw(2), local_flags::READ, N);
+        let unknown = b.get(input, ReadMode::Copy, ENUM, N);
+        let fields = b.refs_record(&[unknown, unknown]);
+        let init = b.emit(Tag::NewTuple, NONE, fields, pair, N);
+        b.set(record, init, N);
+        let empty = b.refs_record(&[]);
+        let made = b.emit(Tag::NewVariant, 1, empty, ENUM, N);
+        let at = b.place(&Place {
+            root: PlaceRoot::Local(record),
+            proj: vec![Proj::Field(1)],
+        });
+        b.emit(Tag::Store, at, made.0, Ty::VOID, N);
+        if overwrite {
+            b.emit(Tag::Store, at, unknown.0, Ty::VOID, N);
+        }
+        let read = b.emit(Tag::Read, at, ReadMode::Copy as u32, ENUM, N);
+        b.set(tested, read, N);
+        let left = b.open_block();
+        let left = b.close_block(left, None, Ty::VOID, N);
+        let right = b.open_block();
+        let right = b.close_block(right, None, Ty::VOID, N);
+        test(&mut b, tested, left, right, Ty::VOID);
+        let root = b.close_block(root, None, Ty::VOID, N);
+        // ruled out: the parameter initializes the pair and the field read initializes tested.
+        let mut body = b.finish(root, &[]).expect("initialized locals");
+        super::run_given(&mut body, &|_| true, &[]);
+        let switch = body
+            .tags
+            .iter()
+            .position(|&t| t == Tag::SwitchTag)
+            // ruled out: test emits one SwitchTag and run_given only narrows its targets.
+            .expect("switch");
+        assert_eq!(
+            body.record(body.data[switch][1]).len(),
+            if overwrite { 3 } else { 1 }
+        );
+    }
+}

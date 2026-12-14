@@ -292,6 +292,7 @@ impl Values {
         } else {
             local_flags::PARAM
         };
+        let fields = arithmetic.then(|| hd_tir::ir::FieldStores::new(body));
         let mut arms = Arms::new(body);
         for i in 0..n {
             visit();
@@ -310,6 +311,9 @@ impl Values {
                 }
                 Tag::Scope => out.word(body, a),
                 Tag::Call => calls(i),
+                Tag::Read if let Some(word) = fields.as_ref().and_then(|rows| rows.reaching(i)) => {
+                    out.word(body, word)
+                }
                 Tag::Read if body.local_read(i).is_none() => {
                     // A whole copy of an instruction's value (a match's
                     // scrutinee) is that value.
@@ -1977,6 +1981,60 @@ mod tests {
         let out = specialize(&body, &[]).expect("every way out agrees");
         assert!(gone(&out, two));
         assert_eq!(out.tags[three.0 as usize], Tag::Call);
+    }
+
+    #[test]
+    fn only_dominating_stores_to_a_field_of_an_unborrowed_local_decide_a_branch() {
+        use hd_tir::ir::Place;
+        let pool = hd_types::InternPool::default();
+        let n = NodeIdx::NONE;
+        let ty = pool.product(pool.list(&[Ty::BOOL, Ty::BOOL]), None);
+        for (conditional, borrow, replace) in [
+            (false, false, false),
+            (true, false, false),
+            (false, true, false),
+            (false, false, true),
+        ] {
+            let (body, yes, no) = decide(|b| {
+                let input = b.local(Ty::BOOL, Symbol::from_raw(0), local_flags::PARAM, n);
+                let local = b.local(ty, Symbol::from_raw(1), 0, n);
+                let truth = b.const_value(Ty::BOOL, 1);
+                let unknown = b.get(input, ReadMode::Copy, Ty::BOOL, n);
+                let fields = b.refs_record(&[unknown, unknown]);
+                let value = b.emit(Tag::NewTuple, NONE, fields, ty, n);
+                b.set(local, value, n);
+                let place = b.place(&Place {
+                    root: PlaceRoot::Local(local),
+                    proj: vec![Proj::Field(0)],
+                });
+                let inner = b.open_block();
+                b.emit(Tag::Store, place, truth.0, Ty::VOID, n);
+                let block = b.close_block(inner, None, Ty::VOID, n);
+                if conditional {
+                    let arms = b.refs_record(&[block, Ref(NONE)]);
+                    b.emit(Tag::If, unknown.0, arms, Ty::VOID, n);
+                } else {
+                    let scope = b.open_scope();
+                    b.close_scope(scope, block, Ty::VOID, n);
+                }
+                if borrow {
+                    b.emit(
+                        Tag::Ref,
+                        place,
+                        ref_word::MUT,
+                        pool.reference(Ty::BOOL, true, false),
+                        n,
+                    );
+                }
+                if replace {
+                    b.set(local, value, n);
+                }
+                b.emit(Tag::Read, place, ReadMode::Copy as u32, Ty::BOOL, n)
+            });
+            let folded = fold(&body, &|_| None, false).unwrap_or(body);
+            assert!(!gone(&folded, yes));
+            assert_eq!(gone(&folded, no), !conditional && !borrow && !replace);
+        }
     }
 
     /// A local stored once but lent mutably may change anywhere, so a

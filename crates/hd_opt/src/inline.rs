@@ -1998,6 +1998,7 @@ impl dyn InlineEnv + '_ {
             }
         }
         let mut used: Vec<(usize, u32)> = Vec::new();
+        let mut strings = HashMap::default();
         let mut codes = Vec::new();
         for i in 0..n {
             if body.tags[i] != Tag::Read
@@ -2017,6 +2018,23 @@ impl dyn InlineEnv + '_ {
                 Leaf::Const { source, ty, bits } if ty == body.ty[i] => {
                     let Ok(k) = u32::try_from(body.consts.len()) else {
                         continue;
+                    };
+                    // String bits index the producing body's table. Copy
+                    // the bytes at most once per distinct source literal.
+                    let bits = if ty == Ty::STRING {
+                        let Some(text) = usize::try_from(bits)
+                            .ok()
+                            .and_then(|at| statics.sources[source].body.strings.get(at))
+                        else {
+                            continue;
+                        };
+                        *strings.entry((source, bits)).or_insert_with(|| {
+                            let index = body.strings.len() as u64;
+                            body.strings.push(text.clone());
+                            index
+                        })
+                    } else {
+                        bits
                     };
                     body.consts.push((ty, bits));
                     let identity = body

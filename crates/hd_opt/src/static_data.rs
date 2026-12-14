@@ -41,7 +41,7 @@ use std::sync::Arc;
 
 use hd_base::{DefId, Hash128, HashMap};
 use hd_tir::ir::{Body, Callee, LocalStores, Place, PlaceRoot, Proj, Ref, Tag, local_flags};
-use hd_types::{InternPool, Prim, Ty, TyData, TyList};
+use hd_types::{InternPool, Ty, TyData, TyList};
 
 use crate::inline::value_sets;
 
@@ -460,8 +460,8 @@ fn read_only(pool: &InternPool, ty: Ty) -> bool {
     matches!(pool.get(ty), TyData::Ref { mutable: false, .. })
 }
 
-/// Whether a constant of `ty` is the whole of its value: a number, a
-/// `bool` or a `char`, which a caller may hold as its own constant.
+/// Primitive literals can be copied into the caller's pool. String
+/// literals also require remapping their body-local string indices.
 fn scalar(pool: &InternPool, ty: Ty) -> bool {
-    matches!(pool.get(ty), TyData::Prim(p) if p != Prim::String)
+    matches!(pool.get(ty), TyData::Prim(_))
 }
