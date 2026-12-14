@@ -96,17 +96,17 @@ impl Histogram:
 >   local $8 index: usize [read]
 >   local $10 index: usize [read]
 >   local $12 self: usize [read]
->   %0 = Block - : ()
->   %1 = Read copy [$1] : usize
->   %2 = Ref local [*$0 .buckets] : &List[i64]
->   %3 = Read copy [$1] : usize
->   %4 = Call std/ops/Index.index for List[i64] [usize] via Impl (%2, %3) : &i64
->   %5 = LoanEnd [%2] : ()
->   %6 = Read copy [*%4] : i64
->   %7 = Drop [%4] : ()
->   %8 = Prim Add [%6 1:i64] : i64
->   %9 = Store [$3] %1 : ()
->   %10 = Store [$4] %8 : ()
+>   %0 = Read copy [$1] : usize
+>   %1 = Ref local [*$0 .buckets] : &List[i64]
+>   %2 = Read copy [$1] : usize
+>   %3 = Call std/ops/Index.index for List[i64] [usize] via Impl (%1, %2) : &i64
+>   %4 = LoanEnd [%1] : ()
+>   %5 = Read copy [*%3] : i64
+>   %6 = Drop [%3] : ()
+>   %7 = Prim Add [%5 1:i64] : i64
+>   %8 = Block - : ()
+>   %9 = Store [$3] %0 : ()
+>   %10 = Store [$4] %7 : ()
 >   %11 = Read copy [$3] : usize
 >   %12 = Store [$12] %11 : ()
 >   %13 = Read copy [$12] : usize
@@ -167,10 +167,10 @@ impl Shelf:
 >   local $8 index: usize [read]
 >   local $10 index: usize [read]
 >   local $12 self: usize [read]
->   %0 = Block - : ()
->   %1 = Read copy [$1] : i64
+>   %0 = Read copy [$1] : i64
+>   %1 = Block - : ()
 >   %2 = Store [$3] 0:usize : ()
->   %3 = Store [$4] %1 : ()
+>   %3 = Store [$4] %0 : ()
 >   %4 = Read copy [$3] : usize
 >   %5 = Store [$12] %4 : ()
 >   %6 = Read copy [$12] : usize
@@ -348,10 +348,10 @@ pub fn main() -> void $ Console:
 >   %67 = Store [$5] %65 : ()
     s.put(9)
 >   %68 = Store [$33] 9:i64 : ()
->   %69 = Block - : ()
->   %70 = Read copy [$33] : i64
+>   %69 = Read copy [$33] : i64
+>   %70 = Block - : ()
 >   %71 = Store [$35] 0:usize : ()
->   %72 = Store [$36] %70 : ()
+>   %72 = Store [$36] %69 : ()
 >   %73 = Read copy [$35] : usize
 >   %74 = Store [$44] %73 : ()
 >   %75 = Read copy [$44] : usize

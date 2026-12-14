@@ -9,11 +9,11 @@ fn put(items: &mut Map[string, i32], key: string, value: i32) -> void:
 >   local $2 value: i32 [param read]
 >   %0 = Retain %6 Entry local $1 #0 : ()
     items[key] = value
->   %1 = Read borrow [$0] : &mut Map[string, i32]
->   %2 = Read move [$1] : string
->   %3 = Intrinsic Empty [] : ()
->   %4 = Read copy [$2] : i32
->   %5 = Call std/ops/IndexSet.index_set for Map[string, i32] [string, i32] via Impl (%1, %2, %4) tail : ()
+>   %1 = Read move [$1] : string
+>   %2 = Intrinsic Empty [] : ()
+>   %3 = Read copy [$2] : i32
+>   %4 = Read borrow [$0] : &mut Map[string, i32]
+>   %5 = Call std/ops/IndexSet.index_set for Map[string, i32] [string, i32] via Impl (%4, %1, %3) tail : ()
 >   %6 = Block - : ()
 >   exit sub 0 drops [$1]
 >   summary kept [$1] writes

@@ -40,12 +40,12 @@ fn replace(values: &mut Map[string, string], key: string, value: string) -> stri
 >   %29 = Store [$3] %27 : ()
 >   %38 = Block %36 : string?
     values[key] = value
->   %30 = Read borrow [$0] : &mut Map[string, string]
->   %31 = Read move [$1] : string
->   %32 = Intrinsic Empty [] : ()
->   %33 = Read move [$2] : string
->   %34 = Intrinsic Empty [] : ()
->   %35 = Call std/ops/IndexSet.index_set for Map[string, string] [string, string] via Impl (%30, %31, %33) : ()
+>   %30 = Read move [$1] : string
+>   %31 = Intrinsic Empty [] : ()
+>   %32 = Read move [$2] : string
+>   %33 = Intrinsic Empty [] : ()
+>   %34 = Read borrow [$0] : &mut Map[string, string]
+>   %35 = Call std/ops/IndexSet.index_set for Map[string, string] [string, string] via Impl (%34, %30, %32) : ()
     previous
 >   %36 = Read move [$3] : string?
 >   %37 = Intrinsic Empty [] : ()

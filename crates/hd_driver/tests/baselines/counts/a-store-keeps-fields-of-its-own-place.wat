@@ -1247,7 +1247,7 @@
     i32.add
     global.set $stack
   )
-  (func $grow (param $items i32) (param $i i32) (result i32) (local $t2 i32) (local $t1 i32) (local $t0 i32) (local $t3 i32)
+  (func $grow (param $items i32) (param $i i32) (result i32) (local $t3 i32) (local $t2 i32) (local $t1 i32) (local $t0 i32) (local $t4 i32)
     ;; 43 |     items[i].batches = box([9])
     global.get $stack
     global.get $stack_limit
@@ -1263,26 +1263,22 @@
     i32.sub
     local.tee $t0
     global.set $stack
-    local.get $items
-    local.get $i
-    call $"impl[T, I < Unsigned] IndexMut[I] for List[T].index_mut[Item, usize]"
-    local.tee $items
     i32.const 1
     call $"impl[T] List[T].with_capacity[i64]"
-    local.set $i
     local.set $t1
     local.set $t2
+    local.set $t3
     local.get $t0
     i64.const 0
     i64.store $heap
     local.get $t0
-    local.get $t2
+    local.get $t3
     i32.store $heap offset=8
     local.get $t0
-    local.get $t1
+    local.get $t2
     i32.store $heap offset=12
     local.get $t0
-    local.get $i
+    local.get $t1
     i32.store $heap offset=16
     local.get $t0
     i32.const 1
@@ -1306,13 +1302,13 @@
     call $"impl[T] FromListLiteral[T] for List[T].literal_push[i64]"
     local.get $t0
     i32.load $heap offset=8
-    local.set $i
-    local.get $t0
-    i32.load $heap offset=12
     local.set $t1
     local.get $t0
-    i32.load $heap offset=16
+    i32.load $heap offset=12
     local.set $t2
+    local.get $t0
+    i32.load $heap offset=16
+    local.set $t3
     local.get $t0
     i32.const 0
     i32.store $heap offset=8
@@ -1325,33 +1321,37 @@
     i32.const 32
     i32.const 1
     call $rt:new/class-3
-    local.tee $t3
-    local.get $i
-    i32.store $heap
-    local.get $t3
+    local.tee $t4
     local.get $t1
-    i32.store $heap offset=4
-    local.get $t3
+    i32.store $heap
+    local.get $t4
     local.get $t2
-    i32.store $heap offset=8
+    i32.store $heap offset=4
+    local.get $t4
     local.get $t3
+    i32.store $heap offset=8
+    local.get $t4
     i32.const 1
     i32.store $heap offset=12
-    local.get $t3
+    local.get $t4
     i32.const 1
     i32.store $heap offset=16
-    local.get $t3
+    local.get $t4
     i32.const 1
     i32.store $heap offset=20
-    local.get $t3
+    local.get $t4
     i32.const 1
     i32.store $heap offset=24
-    local.get $t3
+    local.get $t4
     i32.const 1
     i32.store $heap offset=28
+    local.get $items
+    local.get $i
+    call $"impl[T, I < Unsigned] IndexMut[I] for List[T].index_mut[Item, usize]"
+    local.tee $items
     i32.load $heap
     local.get $items
-    local.get $t3
+    local.get $t4
     i32.store $heap
     local.tee $items
     if

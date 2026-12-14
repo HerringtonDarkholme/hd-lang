@@ -95,16 +95,16 @@ fn element() -> string:
 >   %89 = Block %82 : string
     change := fn() -> void: ps[0] = box(P { name: "b" })
 >   %16 = Retain %65 Entry captures #0 : ()
->   %17 = Ref mut local [$2] : &mut List[*mut P]
->   %18 = LoanBegin %17 #0 : ()
->   %19 = NewStruct ["b"] : P
->   %20 = Box #4 #1 : ()
->   %21 = Store [$4] %19 : ()
->   %22 = Ref take mut [$4] : *mut P
->   %23 = LoanBegin %17 #2 : ()
->   %24 = Store [$6] %17 : ()
+>   %17 = NewStruct ["b"] : P
+>   %18 = Box #4 #1 : ()
+>   %19 = Store [$4] %17 : ()
+>   %20 = Ref take mut [$4] : *mut P
+>   %21 = Ref mut local [$2] : &mut List[*mut P]
+>   %22 = LoanBegin %21 #0 : ()
+>   %23 = LoanBegin %21 #2 : ()
+>   %24 = Store [$6] %21 : ()
 >   %25 = Store [$7] 0:usize : ()
->   %26 = Store [$8] %22 : ()
+>   %26 = Store [$8] %20 : ()
 >   %27 = Read copy [$7] : usize
 >   %28 = Store [$11] %27 : ()
 >   %29 = Read copy [$11] : usize
@@ -139,7 +139,7 @@ fn element() -> string:
 >   %58 = Break L1 - : never
 >   %59 = Block - : ()
 >   %60 = Scope %59 [] : ()
->   %61 = LoanClose %18 : ()
+>   %61 = LoanClose %22 : ()
 >   %62 = Drop [$6] : ()
 >   %63 = Drop [$2] : ()
 >   %64 = Drop [$2] : ()

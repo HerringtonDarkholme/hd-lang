@@ -31,11 +31,11 @@ fn put(buf: &mut List[f64], i: usize, v: f64) -> void:
 >   local $9 index: usize [read]
 >   local $11 index: usize [read]
 >   local $13 self: usize [read]
->   %0 = Block - : ()
->   %1 = Read copy [$1] : usize
->   %2 = Read copy [$2] : f64
->   %3 = Store [$4] %1 : ()
->   %4 = Store [$5] %2 : ()
+>   %0 = Read copy [$1] : usize
+>   %1 = Read copy [$2] : f64
+>   %2 = Block - : ()
+>   %3 = Store [$4] %0 : ()
+>   %4 = Store [$5] %1 : ()
 >   %5 = Read copy [$4] : usize
 >   %6 = Store [$13] %5 : ()
 >   %7 = Read copy [$13] : usize
@@ -181,11 +181,11 @@ fn put_and_keep(buf: &mut List[f64], i: usize, v: f64) -> void:
 >   local $9 index: usize [read]
 >   local $11 index: usize [read]
 >   local $13 self: usize [read]
->   %0 = Block - : ()
->   %1 = Read copy [$1] : usize
->   %2 = Read copy [$2] : f64
->   %3 = Store [$4] %1 : ()
->   %4 = Store [$5] %2 : ()
+>   %0 = Read copy [$1] : usize
+>   %1 = Read copy [$2] : f64
+>   %2 = Block - : ()
+>   %3 = Store [$4] %0 : ()
+>   %4 = Store [$5] %1 : ()
 >   %5 = Read copy [$4] : usize
 >   %6 = Store [$13] %5 : ()
 >   %7 = Read copy [$13] : usize
@@ -281,11 +281,11 @@ fn reassigned(xs: &mut List[f64], ys: &mut List[f64], f: bool) -> void:
 >   %12 = Store [$4] %10 : ()
 >   %13 = Store [$5] 0:usize : ()
 >   %14 = Store [$6] 1.0:f64 : ()
->   %15 = Block - : ()
->   %16 = Read copy [$5] : usize
->   %17 = Read copy [$6] : f64
->   %18 = Store [$8] %16 : ()
->   %19 = Store [$9] %17 : ()
+>   %15 = Read copy [$5] : usize
+>   %16 = Read copy [$6] : f64
+>   %17 = Block - : ()
+>   %18 = Store [$8] %15 : ()
+>   %19 = Store [$9] %16 : ()
 >   %20 = Read copy [$8] : usize
 >   %21 = Store [$17] %20 : ()
 >   %22 = Read copy [$17] : usize
@@ -398,11 +398,11 @@ fn shared_local() -> f64:
 >   %38 = Store [$3] %36 : ()
 >   %39 = Store [$4] 0:usize : ()
 >   %40 = Store [$5] 3.0:f64 : ()
->   %41 = Block - : ()
->   %42 = Read copy [$4] : usize
->   %43 = Read copy [$5] : f64
->   %44 = Store [$7] %42 : ()
->   %45 = Store [$8] %43 : ()
+>   %41 = Read copy [$4] : usize
+>   %42 = Read copy [$5] : f64
+>   %43 = Block - : ()
+>   %44 = Store [$7] %41 : ()
+>   %45 = Store [$8] %42 : ()
 >   %46 = Read copy [$7] : usize
 >   %47 = Store [$16] %46 : ()
 >   %48 = Read copy [$16] : usize
@@ -490,11 +490,11 @@ fn element(rows: &mut List[List[f64]]) -> void:
 >   %5 = Drop [%1] : ()
 >   %6 = Store [$2] 0:usize : ()
 >   %7 = Store [$3] 1.0:f64 : ()
->   %8 = Block - : ()
->   %9 = Read copy [$2] : usize
->   %10 = Read copy [$3] : f64
->   %11 = Store [$5] %9 : ()
->   %12 = Store [$6] %10 : ()
+>   %8 = Read copy [$2] : usize
+>   %9 = Read copy [$3] : f64
+>   %10 = Block - : ()
+>   %11 = Store [$5] %8 : ()
+>   %12 = Store [$6] %9 : ()
 >   %13 = Read copy [$5] : usize
 >   %14 = Store [$14] %13 : ()
 >   %15 = Read copy [$14] : usize
@@ -565,11 +565,11 @@ fn passed_on(buf: &mut List[f64]) -> void:
 >   %1 = Store [$1] %0 : ()
 >   %2 = Store [$2] 0:usize : ()
 >   %3 = Store [$3] 1.0:f64 : ()
->   %4 = Block - : ()
->   %5 = Read copy [$2] : usize
->   %6 = Read copy [$3] : f64
->   %7 = Store [$5] %5 : ()
->   %8 = Store [$6] %6 : ()
+>   %4 = Read copy [$2] : usize
+>   %5 = Read copy [$3] : f64
+>   %6 = Block - : ()
+>   %7 = Store [$5] %4 : ()
+>   %8 = Store [$6] %5 : ()
 >   %9 = Read copy [$5] : usize
 >   %10 = Store [$14] %9 : ()
 >   %11 = Read copy [$14] : usize
@@ -727,11 +727,11 @@ fn reassigned_field(xs: &mut Bag, ys: &mut Bag, f: bool) -> void:
 >   %12 = Store [$4] %10 : ()
 >   %13 = Store [$5] 0:usize : ()
 >   %14 = Store [$6] 1.0:f64 : ()
->   %15 = Block - : ()
->   %16 = Read copy [$5] : usize
->   %17 = Read copy [$6] : f64
->   %18 = Store [$8] %16 : ()
->   %19 = Store [$9] %17 : ()
+>   %15 = Read copy [$5] : usize
+>   %16 = Read copy [$6] : f64
+>   %17 = Block - : ()
+>   %18 = Store [$8] %15 : ()
+>   %19 = Store [$9] %16 : ()
 >   %20 = Read copy [$8] : usize
 >   %21 = Store [$17] %20 : ()
 >   %22 = Read copy [$17] : usize
@@ -845,11 +845,11 @@ fn shared_struct() -> f64:
 >   %37 = Store [$3] %35 : ()
 >   %38 = Store [$4] 0:usize : ()
 >   %39 = Store [$5] 3.0:f64 : ()
->   %40 = Block - : ()
->   %41 = Read copy [$4] : usize
->   %42 = Read copy [$5] : f64
->   %43 = Store [$7] %41 : ()
->   %44 = Store [$8] %42 : ()
+>   %40 = Read copy [$4] : usize
+>   %41 = Read copy [$5] : f64
+>   %42 = Block - : ()
+>   %43 = Store [$7] %40 : ()
+>   %44 = Store [$8] %41 : ()
 >   %45 = Read copy [$7] : usize
 >   %46 = Store [$16] %45 : ()
 >   %47 = Read copy [$16] : usize
@@ -934,11 +934,11 @@ fn through_pointer(p: *mut Bag) -> void:
 >   %2 = Store [$1] %0 : ()
 >   %3 = Store [$2] 0:usize : ()
 >   %4 = Store [$3] 1.0:f64 : ()
->   %5 = Block - : ()
->   %6 = Read copy [$2] : usize
->   %7 = Read copy [$3] : f64
->   %8 = Store [$5] %6 : ()
->   %9 = Store [$6] %7 : ()
+>   %5 = Read copy [$2] : usize
+>   %6 = Read copy [$3] : f64
+>   %7 = Block - : ()
+>   %8 = Store [$5] %5 : ()
+>   %9 = Store [$6] %6 : ()
 >   %10 = Read copy [$5] : usize
 >   %11 = Store [$14] %10 : ()
 >   %12 = Read copy [$14] : usize

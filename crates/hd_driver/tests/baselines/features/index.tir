@@ -38,10 +38,10 @@ fn list_write(xs: &mut List[string], i: usize, s: string) -> void:
 >   local $0 xs: &mut List[string] [param read]
 >   local $1 i: usize [param read]
 >   local $2 s: string [param read]
->   %0 = Read borrow [$0] : &mut List[string]
->   %1 = Read copy [$1] : usize
->   %2 = Read copy [$2] : string
->   %3 = Call std/ops/IndexSet.index_set for List[string] [usize, string] via Impl (%0, %1, %2) : ()
+>   %0 = Read copy [$1] : usize
+>   %1 = Read copy [$2] : string
+>   %2 = Read borrow [$0] : &mut List[string]
+>   %3 = Call std/ops/IndexSet.index_set for List[string] [usize, string] via Impl (%2, %0, %1) : ()
 >   %4 = Block - : ()
 
 fn map_read(m: Map[string, string], k: string) -> usize:
@@ -73,10 +73,10 @@ fn map_write(m: &mut Map[string, string], k: string, v: string) -> void:
 >   local $0 m: &mut Map[string, string] [param read]
 >   local $1 k: string [param read]
 >   local $2 v: string [param read]
->   %0 = Read borrow [$0] : &mut Map[string, string]
->   %1 = Read copy [$1] : string
->   %2 = Read copy [$2] : string
->   %3 = Call std/ops/IndexSet.index_set for Map[string, string] [string, string] via Impl (%0, %1, %2) : ()
+>   %0 = Read copy [$1] : string
+>   %1 = Read copy [$2] : string
+>   %2 = Read borrow [$0] : &mut Map[string, string]
+>   %3 = Call std/ops/IndexSet.index_set for Map[string, string] [string, string] via Impl (%2, %0, %1) : ()
 >   %4 = Block - : ()
 
 fn uniq_read(xs: &List[string], i: usize) -> usize:

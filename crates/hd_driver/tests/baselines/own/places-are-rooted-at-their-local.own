@@ -22,26 +22,26 @@ fn step(w: &mut World, i: usize, j: usize, dt: f64) -> i32:
 >   local $2 j: usize [param read]
 >   local $3 dt: f64 [param read]
 >   %0 = Read copy [$1] : usize
->   %1 = Ref mut local [*$0 .bodies] : &mut List[Body]
->   %2 = Call std/ops/IndexMut.index_mut for List[Body] [usize] via Impl (%1, %0) : &mut Body
->   %3 = LoanEnd [%1] : ()
->   %4 = Ref local [*$0 .bodies] : &List[Body]
->   %5 = Read copy [$1] : usize
->   %6 = Call std/ops/Index.index for List[Body] [usize] via Impl (%4, %5) : &Body
->   %7 = LoanEnd [%4] : ()
->   %8 = Read copy [*%6 .x] : f64
->   %9 = Drop [%6] : ()
->   %10 = Read copy [$3] : f64
->   %11 = Ref local [*$0 .bodies] : &List[Body]
->   %12 = Read copy [$1] : usize
->   %13 = Call std/ops/Index.index for List[Body] [usize] via Impl (%11, %12) : &Body
->   %14 = LoanEnd [%11] : ()
->   %15 = Read copy [*%13 .vx] : f64
->   %16 = Drop [%13] : ()
->   %17 = Prim Mul [%10 %15] : f64
->   %18 = Prim Add [%8 %17] : f64
->   %19 = Store [*%2 .x] %18 : ()
->   %20 = Drop [%2] : ()
+>   %1 = Ref local [*$0 .bodies] : &List[Body]
+>   %2 = Read copy [$1] : usize
+>   %3 = Call std/ops/Index.index for List[Body] [usize] via Impl (%1, %2) : &Body
+>   %4 = LoanEnd [%1] : ()
+>   %5 = Read copy [*%3 .x] : f64
+>   %6 = Drop [%3] : ()
+>   %7 = Read copy [$3] : f64
+>   %8 = Ref local [*$0 .bodies] : &List[Body]
+>   %9 = Read copy [$1] : usize
+>   %10 = Call std/ops/Index.index for List[Body] [usize] via Impl (%8, %9) : &Body
+>   %11 = LoanEnd [%8] : ()
+>   %12 = Read copy [*%10 .vx] : f64
+>   %13 = Drop [%10] : ()
+>   %14 = Prim Mul [%7 %12] : f64
+>   %15 = Prim Add [%5 %14] : f64
+>   %16 = Ref mut local [*$0 .bodies] : &mut List[Body]
+>   %17 = Call std/ops/IndexMut.index_mut for List[Body] [usize] via Impl (%16, %0) : &mut Body
+>   %18 = LoanEnd [%16] : ()
+>   %19 = Store [*%17 .x] %15 : ()
+>   %20 = Drop [%17] : ()
 >   %48 = Block %47 : i32
     w.grid[i][j] + w.grid[j][i]
 >   %21 = Ref local [*$0 .grid] : &List[List[i32]]

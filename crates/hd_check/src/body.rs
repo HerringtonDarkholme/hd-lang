@@ -6275,105 +6275,33 @@ impl Ck<'_, '_> {
                 self.set_local(l, v, s.index());
             }
             SyntaxKind::FieldExpr => {
-                let [base] = lhs.parts();
-                let fname = self.cx.src.text(self.cx.src.last(lhs)).to_owned();
-                // The place the base names, which nothing reads yet
-                // (`docs/compiler/tir-v2.md`, "Field writes").
-                let Some(op) = self.place_of(base, None, crate::refs::PlaceUse::Write)? else {
-                    return Ok(());
-                };
-                let (br, bt) = match op {
-                    // A struct field changes in a writable place only
-                    // (`types.value.writable-places`).
-                    crate::refs::Operand::Place(p) if self.is_value_record_ty(p.ty) => {
-                        let p = self.promote_place(p, &fname);
-                        return self.struct_field_assign(p, (base, lhs, rhs, s), &fname, compound);
+                // `expr.assign.compound.index-place`: a field store whose
+                // place indexes checks the place's operands, then its right
+                // side, then lowers the place's projections.
+                let mark = self.place_operands.len();
+                let stored = if Self::indexes(lhs) {
+                    match compound {
+                        Some(k) => self.compound_operands(lhs, rhs, k),
+                        None => self.store_operands(lhs, rhs),
                     }
-                    crate::refs::Operand::Place(p) => self.read_place(&p, base),
-                    crate::refs::Operand::Value(r, t) => (r, t),
-                };
-                // `ref.read.auto`: outer reference levels read through to
-                // the last one, which decides the write, as `(*x).f = v`.
-                let (mut br, mut bt) = (br, bt);
-                while let Some((inner, _)) = self.ref_of(bt)
-                    && self.ref_of(self.deref_ty(inner)).is_some()
-                {
-                    (br, bt) = self.emit_deref(br, bt, base.index());
+                } else {
+                    Ok(())
                 }
-                // A field of a referenced value: through `&mut` only
-                // (`ref.write.field`).
-                let (br, bt) = match self.ref_of(bt) {
-                    Some((_, false)) => {
-                        let msg = format!(
-                            "this writes through a read-only reference {}; take the reference with `&mut` to write through it",
-                            self.show(bt)
-                        );
-                        self.err(Code::NotWritable, lhs, &msg);
-                        return Ok(());
-                    }
-                    Some((inner, true)) if self.is_value_record_ty(self.deref_ty(inner)) => {
-                        let place = crate::refs::Place {
-                            root: crate::refs::Root::Deref(br, bt),
-                            path: vec![],
-                            ty: self.deref_ty(inner),
-                        };
-                        let p = self.promote_place(place, &fname);
-                        return self.struct_field_assign(p, (base, lhs, rhs, s), &fname, compound);
-                    }
-                    Some((_, true)) => self.emit_deref(br, bt, base.index()),
-                    None => (br, bt),
-                };
-                // A struct value that is no place: its fields cannot change
-                // (`types.value.write.other-holder`).
-                if self.is_struct_ty(bt) {
-                    let (_, bt) = self.promote_base(br, bt, &fname, lhs);
-                    if self.field_of(bt, &fname).is_none() {
-                        self.unknown_field(bt, &fname, lhs);
-                        return Ok(());
-                    }
-                    self.check_field_visible(bt, &fname, lhs);
-                    let msg = "this struct value is not a variable or a field of one, so its fields cannot change; copy it into a `let mut` first";
-                    self.err(Code::NotWritable, lhs, msg);
-                    return Ok(());
-                }
-                // A tuple value that is no place, as a struct's.
-                if self.is_value_record_ty(bt) {
-                    if self.tuple_elem_of(bt, &fname).is_none() {
-                        let msg = format!("no field `{fname}` on {}", self.show(bt));
-                        self.err(Code::UnknownField, lhs, &msg);
-                        return Ok(());
-                    }
-                    let msg = "this tuple value is not a variable or a field of one, so its elements cannot change; copy it into a `let mut` first";
-                    self.err(Code::NotWritable, lhs, msg);
-                    return Ok(());
-                }
-                // A base whose type an earlier error left unknown adds
-                // nothing; the value stored still reports its own errors.
-                if matches!(self.resolved(bt), Ty::NEVER | Ty::POISON) {
-                    self.expr(rhs, Some(Ty::POISON))?;
-                    return Ok(());
-                }
-                // No other value has fields to store to, so no promoted
-                // ones either. Shared enum data is selected but never
-                // stored through (`expr.place.enum-shared-field`).
-                if self.is_read_only_member(bt, &fname) {
-                    let msg = format!("`{fname}` of {} cannot be assigned", self.show(bt));
-                    self.err(Code::InvalidAssignmentTarget, lhs, &msg);
-                    return Ok(());
-                }
-                self.unknown_field(bt, &fname, lhs);
+                .and_then(|()| self.field_store(lhs, rhs, compound, s));
+                self.place_operands.truncate(mark);
+                self.compound_operand = None;
+                stored?;
             }
             SyntaxKind::IndexExpr => {
-                // `expr.assign.compound.index-place`: a compound store
+                // `expr.assign.compound.index-place`: an element store
                 // checks its place's operands, then its right side, then
-                // lowers the place's `index_mut` projections.
+                // lowers the place's projections.
                 let mark = self.place_operands.len();
                 let stored = match compound {
-                    Some(k) => self
-                        .compound_operands(lhs, rhs, k)
-                        .and_then(|()| self.index_store(lhs, rhs, compound, s)),
-                    None => self.index_store(lhs, rhs, compound, s),
-                };
+                    Some(k) => self.compound_operands(lhs, rhs, k),
+                    None => self.store_operands(lhs, rhs),
+                }
+                .and_then(|()| self.index_store(lhs, rhs, compound, s));
                 self.place_operands.truncate(mark);
                 self.compound_operand = None;
                 stored?;
@@ -6475,6 +6403,164 @@ impl Ck<'_, '_> {
             let operand = self.compound_rhs(k, t, rhs)?;
             self.compound_operand = Some((rhs.index(), operand));
         }
+        Ok(())
+    }
+
+    /// Whether the place `e` reaches its value through an index, whose
+    /// projection is a call: then its operands and the value stored are
+    /// checked before that call ([`Self::store_operands`]).
+    fn indexes(mut e: NodeRef<'_>) -> bool {
+        loop {
+            match e.kind() {
+                SyntaxKind::IndexExpr => return true,
+                SyntaxKind::FieldExpr | SyntaxKind::ParenExpr | SyntaxKind::DerefExpr => {
+                    let Some(base) = e.children().next() else {
+                        return false;
+                    };
+                    e = base;
+                }
+                _ => return false,
+            }
+        }
+    }
+
+    /// The field store `lhs = rhs` or `lhs op= rhs`, `lhs` being
+    /// `base.name`: through the place `base` names, or a reference to a
+    /// struct (`types.value.field-write`, `ref.write.field`).
+    fn field_store(
+        &mut self,
+        lhs: NodeRef<'_>,
+        rhs: NodeRef<'_>,
+        compound: Option<TokenKind>,
+        s: NodeRef<'_>,
+    ) -> StageResult<()> {
+        let [base] = lhs.parts();
+        let fname = self.cx.src.text(self.cx.src.last(lhs)).to_owned();
+        // The place the base names, which nothing reads yet
+        // (`docs/compiler/tir-v2.md`, "Field writes").
+        let Some(op) = self.place_of(base, None, crate::refs::PlaceUse::Write)? else {
+            return Ok(());
+        };
+        let (br, bt) = match op {
+            // A struct field changes in a writable place only
+            // (`types.value.writable-places`).
+            crate::refs::Operand::Place(p) if self.is_value_record_ty(p.ty) => {
+                let p = self.promote_place(p, &fname);
+                return self.struct_field_assign(p, (base, lhs, rhs, s), &fname, compound);
+            }
+            crate::refs::Operand::Place(p) => self.read_place(&p, base),
+            crate::refs::Operand::Value(r, t) => (r, t),
+        };
+        // `ref.read.auto`: outer reference levels read through to
+        // the last one, which decides the write, as `(*x).f = v`.
+        let (mut br, mut bt) = (br, bt);
+        while let Some((inner, _)) = self.ref_of(bt)
+            && self.ref_of(self.deref_ty(inner)).is_some()
+        {
+            (br, bt) = self.emit_deref(br, bt, base.index());
+        }
+        // A field of a referenced value: through `&mut` only
+        // (`ref.write.field`).
+        let (br, bt) = match self.ref_of(bt) {
+            Some((_, false)) => {
+                let msg = format!(
+                    "this writes through a read-only reference {}; take the reference with `&mut` to write through it",
+                    self.show(bt)
+                );
+                self.err(Code::NotWritable, lhs, &msg);
+                return Ok(());
+            }
+            Some((inner, true)) if self.is_value_record_ty(self.deref_ty(inner)) => {
+                let place = crate::refs::Place {
+                    root: crate::refs::Root::Deref(br, bt),
+                    path: vec![],
+                    ty: self.deref_ty(inner),
+                };
+                let p = self.promote_place(place, &fname);
+                return self.struct_field_assign(p, (base, lhs, rhs, s), &fname, compound);
+            }
+            Some((_, true)) => self.emit_deref(br, bt, base.index()),
+            None => (br, bt),
+        };
+        // A struct value that is no place: its fields cannot change
+        // (`types.value.write.other-holder`).
+        if self.is_struct_ty(bt) {
+            let (_, bt) = self.promote_base(br, bt, &fname, lhs);
+            if self.field_of(bt, &fname).is_none() {
+                self.unknown_field(bt, &fname, lhs);
+                return Ok(());
+            }
+            self.check_field_visible(bt, &fname, lhs);
+            let msg = "this struct value is not a variable or a field of one, so its fields cannot change; copy it into a `let mut` first";
+            self.err(Code::NotWritable, lhs, msg);
+            return Ok(());
+        }
+        // A tuple value that is no place, as a struct's.
+        if self.is_value_record_ty(bt) {
+            if self.tuple_elem_of(bt, &fname).is_none() {
+                let msg = format!("no field `{fname}` on {}", self.show(bt));
+                self.err(Code::UnknownField, lhs, &msg);
+                return Ok(());
+            }
+            let msg = "this tuple value is not a variable or a field of one, so its elements cannot change; copy it into a `let mut` first";
+            self.err(Code::NotWritable, lhs, msg);
+            return Ok(());
+        }
+        // A base whose type an earlier error left unknown adds
+        // nothing; the value stored still reports its own errors.
+        if matches!(self.resolved(bt), Ty::NEVER | Ty::POISON) {
+            self.expr(rhs, Some(Ty::POISON))?;
+            return Ok(());
+        }
+        // No other value has fields to store to, so no promoted
+        // ones either. Shared enum data is selected but never
+        // stored through (`expr.place.enum-shared-field`).
+        if self.is_read_only_member(bt, &fname) {
+            let msg = format!("`{fname}` of {} cannot be assigned", self.show(bt));
+            self.err(Code::InvalidAssignmentTarget, lhs, &msg);
+            return Ok(());
+        }
+        self.unknown_field(bt, &fname, lhs);
+        Ok(())
+    }
+
+    /// The operands of the store `lhs = rhs` to an element, or to a field
+    /// of one, checked once each in source order before any projection
+    /// of the place (`expr.assign.compound.index-place`): the place's
+    /// computed root and keys ([`Self::place_operands`]), then the value
+    /// stored, against the field's type or the type `IndexSet` stores at
+    /// the key. When a step's type, or the
+    /// type the impl the key selects stores, is not known yet, the value
+    /// is left to [`Self::index_set`], after the place.
+    fn store_operands(&mut self, lhs: NodeRef<'_>, rhs: NodeRef<'_>) -> StageResult<()> {
+        if lhs.kind() != SyntaxKind::IndexExpr {
+            // A field: the value takes the field's type.
+            if let Some(t) = self.place_operands(lhs)? {
+                let value = self.expr(rhs, Some(t))?;
+                self.place_operands.push((rhs.index(), value));
+            }
+            return Ok(());
+        }
+        let [base, key] = lhs.parts();
+        let Some(bt) = self.place_operands(base)? else {
+            return Ok(());
+        };
+        let bt = self
+            .ref_of(bt)
+            .map_or(bt, |(inner, _)| self.deref_ty(inner));
+        let builtin = self.index_kind(bt);
+        let (kr, kt) = self.index_key_value(key, builtin)?;
+        self.place_operands.push((key.index(), (kr, kt)));
+        // The key's literals settle as [`Self::index_set`] settles them,
+        // so the value's type is the one that store gives it.
+        let set = self.cx.names.known.index_set;
+        self.open_key_choice(set, bt, (kt, key))?;
+        self.literal_key_default(set, bt, kt)?;
+        let Some(want) = self.index_set_value(bt, kt)? else {
+            return Ok(());
+        };
+        let value = self.expr(rhs, Some(want))?;
+        self.place_operands.push((rhs.index(), value));
         Ok(())
     }
 
@@ -6679,7 +6765,15 @@ impl Ck<'_, '_> {
         rhs: NodeRef<'_>,
         at: NodeRef<'_>,
     ) -> StageResult<Ref> {
-        let operand = self.compound_rhs(k, t, rhs)?;
+        // The right side [`Self::compound_operands`] checked before the
+        // place's projections, or else here.
+        let operand = match self.compound_operand.take() {
+            Some((checked, operand)) if checked == rhs.index() => operand,
+            other => {
+                self.compound_operand = other;
+                self.compound_rhs(k, t, rhs)?
+            }
+        };
         self.compound_apply(operand, (cur, t), rhs, at)
     }
 
