@@ -486,10 +486,10 @@ impl LoopFacts<'_, '_> {
     /// guard's `If`, of the body's `marked` ones ([`guard_shape`]).
     fn guards(&self, marked: &[(u32, u32)]) -> Vec<u32> {
         let lists = self.lists;
-        let Some((test, false)) = lists.loop_guard(self.l) else {
+        if marked.is_empty() || !lists.nest.loop_holds(self.l, marked) {
             return Vec::new();
-        };
-        let Some(ind) = lists.induction(self.l, test) else {
+        }
+        let Some(ind) = lists.induction(self.l) else {
             return Vec::new();
         };
         // The bound's place, unchanged from its load through the loop:
@@ -514,11 +514,17 @@ impl LoopFacts<'_, '_> {
         // A loop that writes memory decides only by a frozen bound, and
         // only for an induction no reference reaches, which no write
         // through one can change.
-        if !self.read_only && (bound.is_none() || lists.sets.referenced[ind.current]) {
+        if !self.read_only
+            && (bound.is_none()
+                || matches!(ind.current,
+            super::Counter::Local(local) if lists.sets.referenced[local]))
+        {
             return Vec::new();
         }
         (lists.loop_members(self.l, marked).into_iter())
-            .filter(|&x| lists.after_test(test, x) && self.decides(&ind, bound.as_ref(), x))
+            .filter(|&x| {
+                lists.after_test(ind.test, ind.outcome, x) && self.decides(&ind, bound.as_ref(), x)
+            })
             .collect()
     }
 
@@ -529,7 +535,7 @@ impl LoopFacts<'_, '_> {
         let Some([i, n]) = guard_shape(lists, x) else {
             return false;
         };
-        if !lists.induction_index(ind, i, x) {
+        if !lists.induction_index(ind, i) {
             return false;
         }
         let n = lists.source(n);

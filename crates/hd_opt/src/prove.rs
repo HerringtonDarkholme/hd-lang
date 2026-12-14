@@ -27,6 +27,7 @@ use hd_tir::ir::{
 use hd_types::{Prim, Ty};
 
 mod clamp;
+mod induction;
 mod load_reuse;
 mod loop_loads;
 mod places;
@@ -233,11 +234,19 @@ impl Sets {
     }
 }
 
-/// An exact `usize` induction variable from 0 by 1 below a bound
-/// ([`Lists::induction`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+enum Counter {
+    Local(usize),
+    Field(induction::Field),
+}
+
+/// A unit recurrence guarded by a strict same-width integer comparison.
 struct Induction {
-    /// The variable, a local.
-    current: usize,
+    initial: u32,
+    test: u32,
+    outcome: bool,
+    /// The whole local or its independently updated field.
+    current: Counter,
     /// The loop test's condition.
     cond: u32,
     /// The store of `i + 1`.
@@ -249,6 +258,7 @@ struct Induction {
 /// One body's shapes for the loop proofs: its blocks, dominance and loop
 /// forest, stores, which locals live in storage, and the type facts.
 struct Lists<'a> {
+    facts: &'a BodyFacts,
     b: &'a Body,
     topo: &'a Topology,
     nest: &'a Nest,
@@ -266,6 +276,147 @@ struct BodyFacts {
     nest: Nest,
     sets: Sets,
     awaits: Vec<bool>,
+    counters: std::cell::OnceCell<induction::Counters>,
+    conditions: Conditions,
+}
+
+type Edge = (u32, bool);
+
+/// The leading comparison implied by each boolean outcome. Like LLVM's
+/// `IndVarSimplify`, reason from the edge the loop follows. True `a && b`
+/// implies `a`, false `a || b` implies `!a`. Memoize each traversed edge
+/// once per body. A shared condition of arbitrary depth costs O(depth +
+/// queries) expected work, without recursion or a depth limit.
+#[derive(Default)]
+struct Conditions(std::cell::RefCell<hd_base::HashMap<Edge, Edge>>);
+
+impl Conditions {
+    fn strict(&self, b: &Body, edge: Edge) -> Option<[u32; 2]> {
+        let (_, pair, 1) = ordered_bound(b, self.implied(b, edge))? else {
+            return None;
+        };
+        Some(pair)
+    }
+
+    fn implied(&self, b: &Body, mut edge: Edge) -> Edge {
+        let mut path = Vec::new();
+        while let Some(row) = Ref(edge.0).as_inst() {
+            let i = row.0 as usize;
+            scans(1);
+            let [a, w] = b.data[i];
+            let next = match b.tags[i] {
+                Tag::And if edge.1 => (a, true),
+                Tag::Or if !edge.1 => (a, false),
+                Tag::Prim if PrimOp::from_u32(a) == Some(PrimOp::Not) => {
+                    let &[inner] = b.record(w) else { break };
+                    (inner, !edge.1)
+                }
+                _ => break,
+            };
+            if let Some(&known) = self.0.borrow().get(&edge) {
+                edge = known;
+                break;
+            }
+            path.push(edge);
+            edge = next;
+        }
+        for item in path {
+            self.0.borrow_mut().insert(item, edge);
+        }
+        edge
+    }
+}
+
+/// Return the comparison, ordered operands and guaranteed gap (0 or 1).
+/// Callers require integer operands before using this fact.
+fn ordered_bound(b: &Body, (condition, outcome): Edge) -> Option<(u32, [u32; 2], u64)> {
+    let at = Ref(condition).as_inst()?.0 as usize;
+    if b.tags[at] != Tag::Prim {
+        return None;
+    }
+    let op = PrimOp::from_u32(b.data[at][0])?;
+    let &[a, z] = b.record(b.data[at][1]) else {
+        return None;
+    };
+    match (op, outcome) {
+        (PrimOp::Lt, true) | (PrimOp::Ge, false) => Some((condition, [a, z], 1)),
+        (PrimOp::Gt, true) | (PrimOp::Le, false) => Some((condition, [z, a], 1)),
+        (PrimOp::Le, true) | (PrimOp::Gt, false) => Some((condition, [a, z], 0)),
+        (PrimOp::Ge, true) | (PrimOp::Lt, false) => Some((condition, [z, a], 0)),
+        _ => None,
+    }
+}
+
+// Folding keeps a constant if for the backend. Its selected block is
+// unconditional just like a scope, even if it ends with a transfer.
+fn selected_arm(b: &Body, i: usize) -> Option<u32> {
+    let [cond, arms] = b.data[i];
+    if b.tags[i] != Tag::If || cond & Ref::CONST_BIT == 0 {
+        return None;
+    }
+    let &(Ty::BOOL, bit @ 0..=1) = b.consts.get((cond & !Ref::CONST_BIT) as usize)? else {
+        return None;
+    };
+    b.record(arms)
+        .get(usize::from(bit == 0))
+        .copied()
+        .filter(|&arm| arm != NONE)
+}
+
+/// A comparison reached on entry, including through scopes left by
+/// inlining. Every statement before the test must fall through or trap.
+/// In particular a break to a surrounding scope could bypass the test.
+/// Only descend through the leading scopes: each statement belongs to at
+/// most one loop prefix, and there is no stack proportional to nesting.
+fn induction_guard(
+    b: &Body,
+    l: u32,
+    conditions: &Conditions,
+) -> Option<(u32, [u32; 2], bool, u32)> {
+    if let Some((test, _, [first, second])) = hd_tir::own::loop_test(b, l)
+        && first != second
+    {
+        let pair = conditions.strict(b, (b.data[test as usize][0], !first))?;
+        return Some((test, pair, first, l));
+    }
+    let mut block = b.data[l as usize][0];
+    'prefix: loop {
+        for &x in b.record(b.data[block as usize][0]) {
+            scans(1);
+            let [a, w] = b.data[x as usize];
+            match b.tags[x as usize] {
+                Tag::Block | Tag::Read | Tag::Coerce | Tag::Prim => {}
+                Tag::Scope if b.record(w).is_empty() => {
+                    block = a;
+                    continue 'prefix;
+                }
+                Tag::If => {
+                    if let Some(arm) = selected_arm(b, x as usize) {
+                        block = arm;
+                        continue 'prefix;
+                    }
+                    let arms = b.record(w);
+                    let exits = |arm: usize| {
+                        let &blk = arms.get(arm).filter(|&&v| v != NONE)?;
+                        let &[exit] = b.record(b.data[blk as usize][0]) else {
+                            return None;
+                        };
+                        (b.tags[exit as usize] == Tag::Break)
+                            .then(|| b.label_inst[b.data[exit as usize][0] as usize])
+                    };
+                    let (first, target) = match (exits(0), exits(1)) {
+                        (Some(target), None) => (true, target),
+                        (None, Some(target)) => (false, target),
+                        _ => return None,
+                    };
+                    let pair = conditions.strict(b, (a, !first))?;
+                    return Some((x, pair, first, target));
+                }
+                _ => return None,
+            }
+        }
+        return None;
+    }
 }
 
 impl BodyFacts {
@@ -282,6 +433,8 @@ impl BodyFacts {
             nest,
             sets,
             awaits,
+            counters: std::cell::OnceCell::new(),
+            conditions: Conditions::default(),
         }
     }
 
@@ -293,6 +446,7 @@ impl BodyFacts {
     ) -> Lists<'a> {
         let (topo, nest, sets) = (&self.topo, &self.nest, &self.sets);
         Lists {
+            facts: self,
             b,
             topo,
             nest,
@@ -510,90 +664,20 @@ impl Lists<'_> {
         r
     }
 
-    /// The exact `usize` induction of loop `l` whose `test` goes on while
-    /// `i < n`: `i` set to 0 before the loop and to `i + 1` in it, and the
-    /// bound `n`'s source, set before the loop or read before the test on
-    /// each iteration.
-    fn induction(&self, l: u32, test: u32) -> Option<Induction> {
-        self.induction_of(l, test, false)
-    }
-
-    /// [`Lists::induction`], and with `params` a bound that is a local
-    /// nothing stores, every read of which is one value: `len` is then
-    /// the test's read of it.
-    fn induction_of(&self, l: u32, test: u32, params: bool) -> Option<Induction> {
-        let b = self.b;
-        let cond = b.data[test as usize][0];
-        // Where an `&&` test holds, so does its first operand.
-        let mut lt = cond;
-        while Ref(lt).as_inst().is_some() && b.tags[lt as usize] == Tag::And {
-            lt = b.data[lt as usize][0];
-        }
-        if !self.is_op(lt, Tag::Prim, PrimOp::Lt as u32) {
-            return None;
-        }
-        let [cur, end] = *b.record(b.data[lt as usize][1]) else {
-            return None;
-        };
-        let current = read_local(b, cur)?;
-        let bound = read_local(b, end);
-        if self.ty_of(cur) != usize_ty()
-            || self.ty_of(end) != usize_ty()
-            || [Some(current), bound]
-                .into_iter()
-                .flatten()
-                .any(|x| (self.cell)(x) || b.local_flags[x] & local_flags::CAPTURED_ASSIGNED != 0)
+    /// A guard comparing indexes needs a stable length or a load
+    /// available on this iteration. Sign proofs do not require that.
+    fn induction(&self, l: u32) -> Option<Induction> {
+        let ind = self.facts.induction_of(self.b, l)?;
+        if self.ty_of(ind.len) != usize_ty()
+            || matches!(ind.current, Counter::Local(k) if (self.cell)(k))
         {
             return None;
         }
-        let [init, step] = init_and_step(&self.sets.stores[current], |x| self.in_loop(x, l))?;
-        if self.in_loop(init.0, l)
-            || !self.in_loop(step.0, l)
-            || !self.dominates(init.0, l)
-            || self.const_usize(self.source(init.1)) != Some(0)
-            || !self.is_op(step.1, Tag::Prim, PrimOp::Add as u32)
-        {
-            return None;
-        }
-        let [before, one] = *b.record(b.data[step.1 as usize][1]) else {
-            return None;
-        };
-        if read_local(b, before) != Some(current) || self.const_usize(one) != Some(1) {
-            return None;
-        }
-        // The bound: a local set once before the loop (`for i in 0..n`),
-        // or a value the test reads on each iteration (`while i <
-        // xs.len()`, #2186).
-        let len = match bound {
-            Some(bound) if params && self.sets.stores[bound].is_empty() => {
-                return self.plain_index_local(bound).then_some(Induction {
-                    current,
-                    cond,
-                    step: step.0,
-                    len: end,
-                });
-            }
-            Some(bound) => {
-                let [(bound_set, value)] = &self.sets.stores[bound] else {
-                    return None;
-                };
-                if !self.dominates(*bound_set, l) {
-                    return None;
-                }
-                self.source(*value)
-            }
-            None => self.source(end),
-        };
-        // A constant bound holds everywhere.
-        let held = Ref(len).as_inst().is_none()
+        let len = ind.len;
+        (Ref(len).as_inst().is_none()
             || self.computed_before(len, l)
-            || bound.is_none() && self.computed_before(len, lt);
-        held.then_some(Induction {
-            current,
-            cond,
-            step: step.0,
-            len,
-        })
+            || self.computed_before(len, ind.test))
+        .then_some(ind)
     }
 
     /// Whether value `v` is computed on every path to `j` before it: it
@@ -622,13 +706,15 @@ impl Lists<'_> {
     }
 
     /// Whether `index` is induction `ind`'s value where `x` reads it:
-    /// read after the test and before the step, and before `x`.
-    fn induction_index(&self, ind: &Induction, index: u32, x: u32) -> bool {
-        let index = self.source(index);
-        read_local(self.b, index) == Some(ind.current)
-            && self.dominates(ind.cond, index)
-            && self.dominates(index, ind.step)
-            && self.dominates(index, x)
+    /// read after the test and before the step.
+    fn induction_index(&self, ind: &Induction, index: u32) -> bool {
+        // Follow the saved value to the read before the update.
+        // A fresh read after that store can no longer use the guard.
+        let counters = self.facts.counters(self.b);
+        let read = counters.source(index);
+        counters.place(self.b, read) == Some(ind.current)
+            && self.dominates(ind.cond, read)
+            && self.dominates(read, ind.step)
     }
 
     /// Whether `usize` local `l` changes only by its own stores.
@@ -638,16 +724,15 @@ impl Lists<'_> {
             && !self.sets.referenced[l]
     }
 
-    /// Whether instruction `x` runs only once loop test `test`, an `If`
-    /// whose second arm leaves the loop, went on: in its first arm or
-    /// after it.
-    fn after_test(&self, test: u32, x: u32) -> bool {
+    /// Whether instruction `x` runs only on the continuing edge of the loop test.
+    fn after_test(&self, test: u32, outcome: bool, x: u32) -> bool {
         let go_on = self
             .b
             .record(self.b.data[test as usize][1])
-            .first()
+            .get(usize::from(!outcome))
             .copied();
-        self.dominates(test, x) || go_on.is_some_and(|arm| self.nest.child_above(arm, x).is_some())
+        self.dominates(test, x)
+            || go_on.is_some_and(|arm| arm != NONE && self.nest.child_above(arm, x).is_some())
     }
 
     /// The operand that `Prim` condition `c` shows above zero when it
@@ -656,15 +741,14 @@ impl Lists<'_> {
     /// comparison is its negation, as is `!c`.
     fn positive_operand(&self, c: u32, outcome: bool) -> Option<u32> {
         let b = self.b;
-        if Ref(c).as_inst().is_none() || b.tags[c as usize] != Tag::Prim {
+        let (c, outcome) = self.facts.conditions.implied(b, (c, outcome));
+        let at = Ref(c).as_inst()?.0 as usize;
+        if b.tags[at] != Tag::Prim {
             return None;
         }
-        let op = PrimOp::from_u32(b.data[c as usize][0])?;
-        let [x, y] = *b.record(b.data[c as usize][1]) else {
-            // `!c` comes out the other way: of the one-operand operations
-            // only `!` gives a `bool`.
-            let &[inner] = b.record(b.data[c as usize][1]).first_chunk::<1>()?;
-            return (op == PrimOp::Not).then(|| self.positive_operand(inner, !outcome))?;
+        let op = PrimOp::from_u32(b.data[at][0])?;
+        let &[x, y] = b.record(b.data[at][1]) else {
+            return None;
         };
         if self.ty_of(x) != usize_ty() {
             return None;
@@ -805,6 +889,150 @@ mod tests {
         run: impl FnOnce(&Lists<'_>) -> R,
     ) -> R {
         run(&BodyFacts::new(body).lists(body, &Facts, cell))
+    }
+
+    #[test]
+    fn strict_entry_test_follows_only_unconditional_scope_prefixes() {
+        for (depth, selected) in [(0, None), (12, Some(true)), (120, Some(false))] {
+            for (op, first, pass) in [
+                (PrimOp::Lt, false, true),
+                (PrimOp::Ge, true, true),
+                (PrimOp::Le, false, false),
+                (PrimOp::Ge, false, false),
+            ] {
+                let mut b = build();
+                let root = b.open_block();
+                let lp = b.open_loop();
+                let block = b.open_block();
+                let scopes: Vec<_> = (0..depth)
+                    .map(|_| (b.open_scope(), b.open_block()))
+                    .collect();
+                let inner_arm = selected.map(|_| b.open_block());
+                let counter = local(&mut b, usize_ty());
+                let current = b.get(counter, ReadMode::Copy, usize_ty(), AT);
+                let end = b.const_value(usize_ty(), 8);
+                let compare = b.prim(op as u32, &[current, end], Ty::BOOL, AT);
+                let test = branch(&mut b, lp.0.raw(), compare, first);
+                if let (Some(inner), Some(taken)) = (inner_arm, selected) {
+                    let arm = b.close_block(inner, None, Ty::VOID, AT);
+                    let empty = b.open_block();
+                    let empty = b.close_block(empty, None, Ty::VOID, AT);
+                    let arms = b.refs_record(&if taken { [arm, empty] } else { [empty, arm] });
+                    let known = b.const_value(Ty::BOOL, u64::from(taken));
+                    b.emit(Tag::If, known.0, arms, Ty::VOID, AT);
+                }
+                for (scope, inner) in scopes.into_iter().rev() {
+                    let suite = b.close_block(inner, None, Ty::VOID, AT);
+                    b.close_scope(scope, suite, Ty::VOID, AT);
+                }
+                let block = b.close_block(block, None, Ty::VOID, AT);
+                let l = b.close_loop(lp, block, Ty::VOID, AT);
+                let root = b.close_block(root, None, Ty::VOID, AT);
+                let body = finish(b, root);
+                let (guard, cost) =
+                    count_scans(|| induction_guard(&body, l.0, &Conditions::default()));
+                assert_eq!(
+                    guard,
+                    pass.then_some((test.0, [current.0, end.0], first, l.0))
+                );
+                assert!(cost <= body.len() as u64 + 1);
+            }
+        }
+    }
+
+    #[test]
+    fn induction_comparisons_follow_the_continuing_edge() {
+        let mut b = build();
+        let root = b.open_block();
+        let a = b.const_value(usize_ty(), 0);
+        let z = b.const_value(usize_ty(), 7);
+        let mut cases = Vec::new();
+        for (op, args, outcome, ordered) in [
+            (PrimOp::Lt, [a, z], true, true),
+            (PrimOp::Ge, [a, z], false, true),
+            (PrimOp::Gt, [z, a], true, true),
+            (PrimOp::Le, [z, a], false, true),
+            (PrimOp::Le, [a, z], true, false),
+            (PrimOp::Ge, [a, z], true, false),
+            (PrimOp::Eq, [a, z], true, false),
+            (PrimOp::Ne, [a, z], false, false),
+        ] {
+            let comparison = b.prim(op as u32, &args, Ty::BOOL, AT);
+            cases.push((comparison, outcome, ordered));
+            let negated = b.prim(PrimOp::Not as u32, &[comparison], Ty::BOOL, AT);
+            cases.push((negated, !outcome, ordered));
+        }
+        let root = b.close_block(root, None, Ty::VOID, AT);
+        let body = finish(b, root);
+        inspect(&body, &|_| false, |facts| {
+            for (condition, outcome, ordered) in cases {
+                assert_eq!(
+                    facts
+                        .facts
+                        .conditions
+                        .strict(facts.b, (condition.0, outcome)),
+                    ordered.then_some([a.0, z.0]),
+                );
+            }
+        });
+    }
+
+    #[test]
+    fn shared_boolean_operands_expand_once_per_edge() {
+        for (tag, outcome) in [(Tag::And, true), (Tag::Or, false)] {
+            for depth in [1, 16, 1024] {
+                let mut b = build();
+                let root = b.open_block();
+                let leaf = b.const_value(Ty::BOOL, u64::from(outcome));
+                let mut value = leaf;
+                for _ in 0..depth {
+                    let rhs = b.open_block();
+                    let rhs = b.close_block(rhs, Some(value), Ty::BOOL, AT);
+                    value = b.emit(tag, value.0, rhs.0, Ty::BOOL, AT);
+                }
+                let root = b.close_block(root, None, Ty::VOID, AT);
+                let body = finish(b, root);
+                let (terms, cost) =
+                    count_scans(|| table::terms(&body, value.0, outcome).collect::<Vec<_>>());
+                assert_eq!(terms, [leaf.0]);
+                assert_eq!(cost, 2 * depth + 1);
+            }
+        }
+    }
+
+    #[test]
+    fn induction_polarity_work_is_linear_at_width_and_depth() {
+        for width in [100, 1000] {
+            for depth in [0, 20, 40] {
+                let mut b = build();
+                let root = b.open_block();
+                let a = b.const_value(usize_ty(), 0);
+                let z = b.const_value(usize_ty(), 7);
+                let mut conditions = Vec::new();
+                for _ in 0..width {
+                    let mut condition = b.prim(PrimOp::Lt as u32, &[a, z], Ty::BOOL, AT);
+                    for _ in 0..depth {
+                        condition = b.prim(PrimOp::Not as u32, &[condition], Ty::BOOL, AT);
+                    }
+                    conditions.push(condition);
+                }
+                let root = b.close_block(root, None, Ty::VOID, AT);
+                let body = finish(b, root);
+                inspect(&body, &|_| false, |facts| {
+                    let ((), work) = count_scans(|| {
+                        for condition in conditions {
+                            for _ in 0..2 {
+                                assert_eq!(
+                                    facts.facts.conditions.strict(facts.b, (condition.0, true)),
+                                    Some([a.0, z.0]),
+                                );
+                            }
+                        }
+                    });
+                    assert_eq!(work, width * (depth + 2));
+                });
+            }
+        }
     }
     pub(super) fn build() -> TirBuilder {
         TirBuilder::new(DefId::from_raw(1), BodyKind::Fn)
@@ -993,12 +1221,16 @@ mod tests {
     }
 
     pub(super) fn test_branch(b: &mut TirBuilder, label: u32, condition: Ref) -> Ref {
+        branch(b, label, condition, false)
+    }
+
+    fn branch(b: &mut TirBuilder, label: u32, condition: Ref, exits_on_true: bool) -> Ref {
         let yes = b.open_block();
         let yes = b.close_block(yes, None, Ty::VOID, AT);
         let no = b.open_block();
         b.emit(Tag::Break, label, NONE, Ty::NEVER, AT);
         let no = b.close_block(no, None, Ty::NEVER, AT);
-        let arms = b.refs_record(&[yes, no]);
+        let arms = b.refs_record(&if exits_on_true { [no, yes] } else { [yes, no] });
         b.emit(Tag::If, condition.0, arms, Ty::VOID, AT)
     }
 
@@ -1010,6 +1242,15 @@ mod tests {
     }
 
     fn read_only_loops_with_base(k: usize, identity: bool, conditional: bool) -> Body {
+        read_only_loops_with_polarity(k, identity, conditional, false)
+    }
+
+    fn read_only_loops_with_polarity(
+        k: usize,
+        identity: bool,
+        conditional: bool,
+        exits_on_true: bool,
+    ) -> Body {
         let mut b = build();
         let root = b.open_block();
         let xs = if conditional {
@@ -1055,8 +1296,13 @@ mod tests {
             let block = b.open_block();
             let current = b.get(index, hd_tir::ir::ReadMode::Copy, usize_ty(), AT);
             let end = b.get(bound, hd_tir::ir::ReadMode::Copy, usize_ty(), AT);
-            let condition = b.prim(PrimOp::Lt as u32, &[current, end], Ty::BOOL, AT);
-            test_branch(&mut b, lp.0.raw(), condition);
+            let op = if exits_on_true {
+                PrimOp::Ge
+            } else {
+                PrimOp::Lt
+            };
+            let condition = b.prim(op as u32, &[current, end], Ty::BOOL, AT);
+            branch(&mut b, lp.0.raw(), condition, exits_on_true);
             let at = b.get(index, hd_tir::ir::ReadMode::Copy, usize_ty(), AT);
             let len = load(&mut b, 0);
             let out = b.prim(PrimOp::Ge as u32, &[at, len], Ty::BOOL, AT);
@@ -1074,6 +1320,21 @@ mod tests {
         }
         let root = b.close_block(root, None, Ty::VOID, AT);
         finish(b, root)
+    }
+
+    #[test]
+    fn reversed_loop_exit_keeps_the_same_decided_bounds_guards() {
+        for exits_on_true in [false, true] {
+            let mut body = read_only_loops_with_polarity(3, false, false, exits_on_true);
+            assert!(run(&mut body, &Facts, true).is_ok());
+            let decided = body
+                .tags
+                .iter()
+                .enumerate()
+                .filter(|&(i, &tag)| tag == Tag::If && body.data[i][0] & Ref::CONST_BIT != 0)
+                .count();
+            assert_eq!(decided, 3, "exits_on_true={exits_on_true}");
+        }
     }
 
     #[test]
@@ -1176,8 +1437,10 @@ mod tests {
             let lp = b.open_loop();
             let block = b.open_block();
             let current = b.get(index, hd_tir::ir::ReadMode::Copy, usize_ty(), AT);
-            let condition = b.prim(PrimOp::Lt as u32, &[current, bound], Ty::BOOL, AT);
-            test_branch(&mut b, lp.0.raw(), condition);
+            let reversed = n % 2 != 0;
+            let op = if reversed { PrimOp::Ge } else { PrimOp::Lt };
+            let condition = b.prim(op as u32, &[current, bound], Ty::BOOL, AT);
+            branch(&mut b, lp.0.raw(), condition, reversed);
             let vector = b.get(v, hd_tir::ir::ReadMode::Copy, VECTOR, AT);
             let at = b.get(index, hd_tir::ir::ReadMode::Copy, usize_ty(), AT);
             let args = b.refs_record(&[vector, at]);

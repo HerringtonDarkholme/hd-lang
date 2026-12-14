@@ -235,6 +235,7 @@ fn independent_roots_keep_field_facts_while_captured_storage_loses_them() -> Res
             );
         }
         for value in shared {
+            assert_eq!(fields.field(value.0 as usize), None);
             assert_eq!(fields.reaching(value.0 as usize), None);
         }
         assert!(work <= 24 * (body.len() + body.local_ty.len() + body.cap_local.len()));
