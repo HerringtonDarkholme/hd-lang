@@ -87,14 +87,14 @@ mod tests {
         let mut ops = Vec::new();
         crate::own::operands(&b, context, &mut ops);
         assert_eq!(ops.len(), 2);
-        assert!(crate::own::consumes(
+        assert!(crate::own::moves_value(
             &b,
             &Providers,
             context,
             &ops[0],
             crate::ir::NONE
         ));
-        assert!(!crate::own::consumes(
+        assert!(!crate::own::moves_value(
             &b,
             &Providers,
             context,

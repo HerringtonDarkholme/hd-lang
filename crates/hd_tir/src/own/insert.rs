@@ -43,9 +43,7 @@ use hd_base::{LocalId, NodeIdx, SubId};
 use hd_types::Ty;
 
 use super::reason::LAST_USE;
-use super::{
-    Loc, Operand, OwnCx, OwnScratch, Role, consumes_counts as consumes, fill, splice, tracked,
-};
+use super::{Loc, Operand, OwnCx, OwnScratch, Role, fill, splice, takes_counts, tracked};
 use crate::ir::{Body, NONE, ReadMode, Ref, Root, Tag, Topology, local_flags, place, u32_of};
 
 /// A place a jump may need to drop: a value or a local (bit 31 set),
@@ -294,7 +292,7 @@ pub(crate) fn run(b: &mut Body, cx: &dyn OwnCx, scratch: &mut OwnScratch) -> Res
                 || t.tracked[i]
                     && !(t.start[i]..t.start[i + 1]).any(|k| {
                         let (u, op) = t.uses[k as usize];
-                        consumes(b, cx, u as usize, &op, tail_owner(topo, u, &op))
+                        takes_counts(b, cx, u as usize, &op, tail_owner(topo, u, &op))
                     }))
         {
             // The checker's `move` (#3095) of a value the passes copy as
@@ -443,7 +441,7 @@ fn values(
             } else {
                 topo.blk[u as usize] == own
             };
-            if direct && consumes(b, cx, u as usize, &op, tail_owner(topo, u, &op)) {
+            if direct && takes_counts(b, cx, u as usize, &op, tail_owner(topo, u, &op)) {
                 let last = match op.role {
                     Role::Tail => block_len(b, own).saturating_sub(1),
                     _ => topo.pos[u as usize].saturating_sub(1),
@@ -459,7 +457,7 @@ fn values(
         }
         for k in lo..hi {
             let (u, op) = t.uses[k];
-            let consumed = consumes(b, cx, u as usize, &op, tail_owner(topo, u, &op));
+            let consumed = takes_counts(b, cx, u as usize, &op, tail_owner(topo, u, &op));
             let (blk, pos) = match op.role {
                 Role::Tail => (u, block_len(b, u)),
                 _ => (topo.blk[u as usize], topo.pos[u as usize]),

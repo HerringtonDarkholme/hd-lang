@@ -4,7 +4,7 @@
 //! named copy-read reasons. Where today's passes compute no fact behind
 //! a count, it is `Conservative`, naming the site that placed it.
 
-use super::{Operand, OwnCx, Role, consumes_counts as consumes, operands};
+use super::{Operand, OwnCx, Role, operands, takes_counts};
 use crate::ir::{Body, NONE, Proj, ReadMode, Root, Tag, Topology, ref_word, u32_of};
 
 mod future;
@@ -99,7 +99,7 @@ fn takes_count(b: &Body, topo: &Topology, cx: &dyn OwnCx, i: usize, op: &Operand
     } else {
         NONE
     };
-    consumes(b, cx, i, op, owner)
+    takes_counts(b, cx, i, op, owner)
         || (b.tags[i] == Tag::Coerce && super::retains::took_source(b, topo, i))
 }
 

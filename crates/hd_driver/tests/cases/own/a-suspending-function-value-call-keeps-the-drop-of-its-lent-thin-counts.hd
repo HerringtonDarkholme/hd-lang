@@ -1,0 +1,20 @@
+# @dump: own stdout
+# @build: dev checked std | release checked std
+# A function value's input that holds a `*mut` and a unique part moves the
+# unique part into the call and lends the pointer's count, which the
+# caller still releases after it. A suspending call clears no drop flag
+# for it, so that release runs: the box is freed once (#3116).
+struct BS:
+    xs: List[u8]
+
+struct R:
+    q: List[i32] = []
+    body: *mut BS
+
+fn mine!(x: R) -> i32:
+    i32(x.body.xs.len())
+
+pub fn main!() -> void $ Console:
+    let handler: fn!(R) -> i32 = mine
+    x := R { body: box(BS { xs: [1, 2] }) }
+    println("${handler!(x)}")

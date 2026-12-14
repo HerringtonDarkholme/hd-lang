@@ -65,8 +65,8 @@ use super::flow::{BitArena, Flow, Forward, Suites, forward};
 use super::parts::{Slots, takes};
 use super::splice;
 use super::{
-    Loc, Operand, OwnCx, Role, consumes_counts as consumes, fill, lending_coercion, lending_read,
-    operands, owned_value, tracked,
+    Loc, Operand, OwnCx, Role, fill, lending_coercion, lending_read, operands, owned_value,
+    takes_counts, tracked,
 };
 use hd_base::SliceSort as _;
 use std::ops::Range;
@@ -763,7 +763,7 @@ impl Tables {
             let gone = match op.role {
                 Role::Dropped | Role::Tail => false,
                 _ if op.value == moved && op.at == Loc::Extra(a + 2) => true,
-                _ => consumes(b, cx, i, op, NONE),
+                _ => takes_counts(b, cx, i, op, NONE),
             };
             if gone {
                 self.clear(s, st, bit);
@@ -878,7 +878,7 @@ impl Forward for Walk<'_> {
         operands(b, x as usize, &mut ops);
         for op in &ops {
             let bit = t.vbit[op.value as usize];
-            if bit != NONE && consumes(b, self.cx, x as usize, op, NONE) {
+            if bit != NONE && takes_counts(b, self.cx, x as usize, op, NONE) {
                 t.clear(s, st, bit);
             }
         }
@@ -930,7 +930,7 @@ impl Forward for Walk<'_> {
             role: Role::Tail,
             at: Loc::Data(1),
         };
-        if bit != NONE && consumes(b, self.cx, blk as usize, &op, owner) {
+        if bit != NONE && takes_counts(b, self.cx, blk as usize, &op, owner) {
             self.t.clear(s, st, bit);
         }
     }

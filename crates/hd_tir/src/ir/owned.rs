@@ -63,7 +63,7 @@ use crate::own::flow::{
     Backward, BitArena, Flow, Forward, Suites, backward_blocks, charge, forward, get_bit, set_bit,
 };
 use crate::own::parts::Slots;
-use crate::own::{OwnCx, Role, consumes_counts as consumes, operands, tracked};
+use crate::own::{OwnCx, Role, operands, takes_counts, tracked};
 use hd_base::SliceSort as _;
 
 mod place_index;
@@ -2369,7 +2369,7 @@ impl<'a> Balance<'a> {
                 }
                 Role::Tail => {}
                 _ => {
-                    let consumed = consumes(b, self.cx, x as usize, op, NONE);
+                    let consumed = takes_counts(b, self.cx, x as usize, op, NONE);
                     self.used(x, op.value, consumed, st);
                 }
             }
@@ -2731,7 +2731,7 @@ impl Forward for Balance<'_> {
         let mut ops = std::mem::take(&mut self.ops);
         operands(b, x as usize, &mut ops);
         for op in &ops {
-            let consumed = consumes(b, self.cx, x as usize, op, NONE);
+            let consumed = takes_counts(b, self.cx, x as usize, op, NONE);
             self.used(x, op.value, consumed, s.row_mut(st));
         }
         self.ops = ops;
@@ -2785,7 +2785,7 @@ impl Forward for Balance<'_> {
             role: Role::Tail,
             at: crate::own::Loc::Data(1),
         };
-        let consumed = consumes(b, self.cx, blk as usize, &op, owner);
+        let consumed = takes_counts(b, self.cx, blk as usize, &op, owner);
         self.used(blk, w, consumed, s.row_mut(st));
     }
 
