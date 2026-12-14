@@ -193,139 +193,69 @@ fn save(node: &Node, k: &mut Keeper) -> void:
 >   local $1 k: &mut Keeper [param read]
 >   local $2 $ref: ListIter[*Node] [read assigned captured captured-assigned]
 >   local $4 e: &*Node [read assigned]
->   local $8 at: usize [:= read assigned]
->   local $10 index: usize [read]
->   local $11 self: &List[*Node] [read]
->   local $12 self: &mut List[*Node] [read]
->   local $13 value: *Node [read]
->   local $14 size: usize [:= read assigned]
->   local $16 index: usize [read]
->   local $17 left: usize [read]
->   local $18 right: usize [read]
+>   local $6 at: usize [:= read assigned]
+>   local $8 index: usize [read]
+>   local $9 self: &List[*Node] [read]
 >   %0 = Ref local [*$0 .children] : &List[*Node]
->   %1 = Store [$11] %0 : ()
->   %2 = Read copy [*$11 .len] : usize
->   %3 = Read move [$11] : &List[*Node]
+>   %1 = Store [$9] %0 : ()
+>   %2 = Read copy [*$9 .len] : usize
+>   %3 = Read move [$9] : &List[*Node]
 >   %4 = Intrinsic Empty [] : ()
 >   %5 = NewStruct [%3 0:usize %2] : ListIter[*Node]
->   %6 = Break L4 %5 : never
+>   %6 = Break L3 %5 : never
 >   %7 = Block - : ListIter[*Node]
 >   %8 = Scope %7 [] : ListIter[*Node]
 >   %9 = Store [$2] %8 : ()
 >   %10 = Read copy [$2 .at] : usize
->   %11 = Store [$8] %10 : ()
->   %12 = Read copy [$8] : usize
+>   %11 = Store [$6] %10 : ()
+>   %12 = Read copy [$6] : usize
 >   %13 = Read copy [$2 .end] : usize
 >   %14 = Prim Ge [%12 %13] : bool
->   %15 = Break L11 - : never
+>   %15 = Break L5 - : never
 >   %16 = Block - : never
 >   %17 = If %14 [%16 -] : ()
->   %18 = Read copy [$8] : usize
+>   %18 = Read copy [$6] : usize
 >   %19 = Prim Add [%18 1:usize] : usize
 >   %20 = Store [$2 .at] %19 : ()
 >   %21 = Ref local [$2 .items * .buffer] : &Buffer[*Node]
 >   %22 = LoanBegin %21 #0 : ()
->   %23 = Read copy [$8] : usize
->   %24 = Store [$10] %23 : ()
+>   %23 = Read copy [$6] : usize
+>   %24 = Store [$8] %23 : ()
 >   %25 = Read copy [*%21 .ptr] : Ptr[*Node]
->   %26 = Read copy [$10] : usize
+>   %26 = Read copy [$8] : usize
 >   %27 = Call std/rt.memory/impl[T] Ptr[T].offset[*Node] (%25, %26) : Ptr[*Node]
->   %28 = Break L2 %27 : never
+>   %28 = Break L1 %27 : never
 >   %29 = Block - : Ptr[*Node]
 >   %30 = Scope %29 [] : Ptr[*Node]
 >   %31 = LoanClose %22 : ()
 >   %32 = LoanEnd [%21] : ()
 >   %33 = Call std/rt.memory/impl[T] Ptr[T].as_ref[*Node] (%30) : &*Node
 >   %34 = Store [$4] %33 : ()
->   %35 = Break L10 - : never
+>   %35 = Break L4 - : never
 >   %36 = Block - : never
 >   %37 = Scope %36 [] : never
 >   %38 = Block - : ()
 >   %39 = Scope %38 [] : ()
->   %108 = Block - : ()
->   %109 = Scope %108 [] : ()
->   %110 = LoanEnd [$4] : ()
->   %111 = Break L12 - : never
->   %112 = Block - : ()
->   %113 = Scope %112 [] : ()
->   %114 = Break L0 - : never
->   %115 = Block - : ()
->   %116 = Scope %115 [] : ()
->   %117 = Block - : ()
->   %118 = Scope %117 [] : ()
->   %119 = Block - : ()
->   %120 = Loop %119 - : ()
->   %121 = Drop [$2] : ()
->   %122 = Block - : ()
+>   %44 = Block - : ()
+>   %45 = Scope %44 [] : ()
+>   %46 = LoanEnd [$4] : ()
+>   %47 = Break L6 - : never
+>   %48 = Block - : ()
+>   %49 = Scope %48 [] : ()
+>   %50 = Break L0 - : never
+>   %51 = Block - : ()
+>   %52 = Scope %51 [] : ()
+>   %53 = Block - : ()
+>   %54 = Scope %53 [] : ()
+>   %55 = Block - : ()
+>   %56 = Loop %55 - : ()
+>   %57 = Drop [$2] : ()
+>   %58 = Block - : ()
         keep(*e, k)
 >   %40 = Read copy [*$4] : *Node
 >   %41 = Retain %40 Value #0 : ()
->   %42 = Block - : ()
->   %43 = Ref mut local [*$1 .saved] : &mut List[*Node]
->   %44 = Read copy [%40] : *Node
->   %45 = Retain %44 Value #0 : ()
->   %46 = Coerce %44 [Identity -] : *Node
->   %47 = Store [$12] %43 : ()
->   %48 = Store [$13] %46 : ()
->   %49 = Block - : ()
->   %50 = Block - : ()
->   %51 = Read copy [*$12 .len] : usize
->   %52 = Break L8 %51 : never
->   %53 = Block - : usize
->   %54 = Scope %53 [] : usize
->   %55 = Store [$14] %54 : ()
->   %56 = Block - : ()
->   %57 = Read copy [*$12 .buffer .capacity] : usize
->   %58 = Break L7 %57 : never
->   %59 = Block - : usize
->   %60 = Scope %59 [] : usize
->   %61 = Read copy [$14] : usize
->   %62 = Prim Le [%60 %61] : bool
->   %63 = Read borrow [$12] : &mut List[*Node]
->   %64 = Read copy [$14] : usize
->   %65 = Store [$17] %64 : ()
->   %66 = Store [$18] 1:usize : ()
->   %67 = Read copy [$18] : usize
->   %68 = Prim Not [0:usize] : usize
->   %69 = Read copy [$17] : usize
->   %70 = Prim Sub [%68 %69] : usize
->   %71 = Prim Gt [%67 %70] : bool
->   %72 = Call std/rt.bytes/panic_with[] ("heap-exhausted", "collection capacity does not fit the address space") : never
->   %73 = Block - : never
->   %74 = If %71 [%73 -] : ()
->   %75 = Read copy [$17] : usize
->   %76 = Read copy [$18] : usize
->   %77 = Prim Add [%75 %76] : usize
->   %78 = Break L6 %77 : never
->   %79 = Block - : usize
->   %80 = Scope %79 [] : usize
->   %81 = Call std/collections.list/impl[T] List[T].reserve_for[*Node] (%63, %80) : ()
->   %82 = Block - : ()
->   %83 = If %62 [%82 -] : ()
->   %84 = Block - : ()
->   %85 = Read copy [$14] : usize
->   %86 = Store [$16] %85 : ()
->   %87 = Read copy [*$12 .buffer .ptr] : Ptr[*Node]
->   %88 = Read copy [$16] : usize
->   %89 = Call std/rt.memory/impl[T] Ptr[T].offset[*Node] (%87, %88) : Ptr[*Node]
->   %90 = Break L5 %89 : never
->   %91 = Block - : Ptr[*Node]
->   %92 = Scope %91 [] : Ptr[*Node]
->   %93 = Read move [$13] : *Node
->   %94 = Intrinsic Empty [] : ()
->   %95 = Store [ptr %92] %93 : ()
->   %96 = Release %95 Operation #3 : ()
->   %97 = Read copy [$14] : usize
->   %98 = Prim Add [%97 1:usize] : usize
->   %99 = Store [*$12 .len] %98 : ()
->   %100 = Break L9 - : never
->   %101 = Block - : ()
->   %102 = Scope %101 [] : ()
->   %103 = LoanEnd [$12] : ()
->   %104 = Break L1 - : never
->   %105 = Block - : ()
->   %106 = Scope %105 [] : ()
->   %107 = Drop [%40] : ()
+>   %42 = Read borrow [$1] : &mut Keeper
+>   %43 = Call app/main/keep[] (%40, %42) : ()
 >   summary kept [] writes
 
 pub fn run(root: *Node) -> i64:

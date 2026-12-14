@@ -1,0 +1,31 @@
+# @dump: counts
+# @build: dev | release
+# A forwarder that passes a counted pointer parameter on whole stays a
+# call. The caller lends the pointer to `append`, whose entry takes the
+# count `at_put` keeps; a copy would read the caller's pointer as a
+# copy and drop it after the call: one more retain and release.
+struct Edge:
+    from: usize
+    to: usize
+
+struct Vector[T]:
+    storage: List[T?] = []
+    last_index: usize = 0
+
+impl[T < Copy] Vector[T]:
+    fn at_put(&mut self, index: usize, value: T) -> void:
+        while index >= self.storage.len():
+            self.storage.push(.None)
+        self.storage[index] = .Some(value)
+        self.last_index = index + 1
+
+    fn append(&mut self, value: T) -> void:
+        self.at_put(self.last_index, value)
+
+struct Graph:
+    edges: Vector[*Edge]
+
+impl Graph:
+    fn add_edge(&mut self, from: usize, to: usize) -> void:
+        self.edges.append(box(Edge { from, to }))
+        #^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^

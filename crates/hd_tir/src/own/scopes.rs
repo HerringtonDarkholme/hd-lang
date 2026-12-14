@@ -146,19 +146,15 @@ fn named_locals(b: &Body, i: usize, mut f: impl FnMut(u32)) {
         if w == NONE {
             continue;
         }
-        match op {
-            Op::Place => {
-                if let Root::Local(l) = b.view(w).root {
-                    f(l);
-                }
+        if op == Op::Place
+            && let Root::Local(l) = b.view(w).root
+        {
+            f(l);
+        } else if op == Op::Record && tag == Tag::Closure {
+            let rec = b.record(w);
+            for j in rec[0]..rec[0] + rec[1] {
+                f(b.cap_local[j as usize].raw());
             }
-            Op::Record if tag == Tag::Closure => {
-                let rec = b.record(w);
-                for j in rec[0]..rec[0] + rec[1] {
-                    f(b.cap_local[j as usize].raw());
-                }
-            }
-            _ => {}
         }
     }
 }

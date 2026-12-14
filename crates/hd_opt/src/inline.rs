@@ -2456,6 +2456,32 @@ impl dyn InlineEnv + '_ {
         // on a forwarding shim. Any other work keeps it a call here.
         if forwarder {
             let call = (0..n).find(|&i| matches!(copy.tags[i], Tag::Call | Tag::CallValue))?;
+            // No counted pointer parameter (`*T`) reaches the inner call
+            // whole. The caller lends it to the outer call, which takes
+            // its own count on entry to give one to the inner; the copy
+            // would read the caller's pointer as a copy, a count the
+            // outer call's entry takes in its stead, and keep it to drop
+            // after the call. Reading through it (a record's `*self`)
+            // takes none.
+            let counted_pointer = |l: u32| {
+                matches!(
+                    self.pool().get(copy.local_ty[l as usize]),
+                    TyData::Ref { counted: true, .. }
+                )
+            };
+            let whole = |a: &u32| {
+                Ref(*a).as_inst().is_some_and(|v| {
+                    let i = v.0 as usize;
+                    copy.tags[i] == Tag::Read && {
+                        let view = copy.view(copy.data[i][0]);
+                        matches!(view.root, hd_tir::ir::Root::Local(l) if counted_pointer(l))
+                            && view.steps(copy).next().is_none()
+                    }
+                })
+            };
+            if hd_tir::inline::arguments(copy, call).iter().any(whole) {
+                return None;
+            }
             if copy.tags[call] == Tag::CallValue {
                 let callee = Ref(copy.data[call][0]).as_inst()?.0 as usize;
                 if copy.tags[callee] != Tag::Read {

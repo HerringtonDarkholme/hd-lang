@@ -33,10 +33,8 @@ fn keep(n: *Node, k: &mut Keeper) -> void:
 
 fn save(node: &Node, k: &mut Keeper) -> void:
     for e in &node.children:
-> app/main/save
->   release *app.main.Node (last use)
         keep(*e, k)
->   retain *app.main.Node (conservative: copy read)
+> app/main/save
 >   retain *app.main.Node (stored)
 
 pub fn run(root: *Node) -> i64:
