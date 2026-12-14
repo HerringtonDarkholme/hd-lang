@@ -2,7 +2,7 @@
 (module
   (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "impl[T] List[T].with_capacity[i32]" (func $"impl[T] List[T].with_capacity[i32]" (param i32) (result i32 i32 i32)))
-  (import "fixture" "impl[T] FromListLiteral[T] for List[T].literal_push[i32]" (func $"impl[T] FromListLiteral[T] for List[T].literal_push[i32]" (param i32 i32)))
+  (import "fixture" "impl[T] List[T].push[i32]" (func $"impl[T] List[T].push[i32]" (param i32 i32)))
   (import "fixture" "signed_magnitude" (func $signed_magnitude (param i64) (result i64)))
   (import "fixture" "unsigned_width" (func $unsigned_width (param i64) (result i32)))
   (import "fixture" "release_value[List[i32]]" (func $"release_value[List[i32]]" (param i32)))
@@ -66,17 +66,17 @@
     i32.const 8
     i32.add
     i32.const 10
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[i32]"
+    call $"impl[T] List[T].push[i32]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 20
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[i32]"
+    call $"impl[T] List[T].push[i32]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 30
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[i32]"
+    call $"impl[T] List[T].push[i32]"
     local.get $t0
     i32.load $heap offset=8
     local.set $t1

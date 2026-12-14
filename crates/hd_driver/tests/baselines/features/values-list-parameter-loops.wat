@@ -2,7 +2,7 @@
 (module
   (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "impl[T] List[T].with_capacity[Body]" (func $"impl[T] List[T].with_capacity[Body]" (param i32) (result i32 i32 i32)))
-  (import "fixture" "impl[T] FromListLiteral[T] for List[T].literal_push[Body]" (func $"impl[T] FromListLiteral[T] for List[T].literal_push[Body]" (param i32 f64 f64)))
+  (import "fixture" "impl[T] List[T].push[Body]" (func $"impl[T] List[T].push[Body]" (param i32 f64 f64)))
   (import "fixture" "impl[T, I < Unsigned] Index[I] for List[T].index[Body, usize]" (func $"impl[T, I < Unsigned] Index[I] for List[T].index[Body, usize]" (param i32 i32) (result i32)))
   (import "fixture" "release_value[List[Body]]" (func $"release_value[List[Body]]" (param i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
@@ -62,13 +62,13 @@
     i32.add
     f64.const 0x0p+0
     f64.const 0x1p+0
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[Body]"
+    call $"impl[T] List[T].push[Body]"
     local.get $t0
     i32.const 8
     i32.add
     f64.const 0x1p+0
     f64.const 0x1p-1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[Body]"
+    call $"impl[T] List[T].push[Body]"
     local.get $t0
     i32.load $heap offset=8
     local.set $t1

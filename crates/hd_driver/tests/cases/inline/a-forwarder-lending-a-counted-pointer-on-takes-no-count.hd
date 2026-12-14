@@ -1,0 +1,17 @@
+# @dump: counts
+# @build: dev | release
+# A forwarder that passes a counted pointer whole to an inner call that
+# only lends it is copied: the copy names the caller's pointer, and
+# neither call takes a count. No retain or release here.
+struct Table:
+    sizes: List[usize]
+
+fn size_at(table: *Table, at: usize) -> usize:
+    table.sizes[at]
+
+fn size(table: *Table, at: usize) -> usize:
+    size_at(table, at)
+
+fn lookup(table: *Table, at: usize) -> usize:
+    size(table, at) + 1
+    #^^^^^^^^^^^^^^^^^^

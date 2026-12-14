@@ -1,6 +1,5 @@
 # @dump: wat
 # @build: program release
-# @helper: std/sync/impl[T < AtomicInt] Atomic[T].fetch_add
 # The per-operation cost of std.sync in a program that starts threads
 # (module.rt.thread.reachable). An uncontended `lock` is inlined: one
 # `i32.atomic.rmw.cmpxchg`, one add to the instance's held-locks global
@@ -11,9 +10,8 @@
 # and `fetch_add` of a u64 one `i64.atomic.rmw.add`. The ordering argument
 # emits nothing.
 # expected: the width test `size_of[T]() == 8` stays a branch on a local
-# that holds the constant, and `fetch_add` stays a call although it is
-# `@inline(.Always)`. A body that captures `n` is a closure object, one
-# allocation per `lock` call, though the call to it is direct.
+# that holds the constant. A body that captures `n` is a closure object,
+# one allocation per `lock` call, though the call to it is direct.
 use std.sync.{Atomic, Mutex}
 use std.thread.{Scope, scope}
 

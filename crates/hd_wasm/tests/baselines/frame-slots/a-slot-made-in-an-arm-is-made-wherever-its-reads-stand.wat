@@ -2,6 +2,7 @@
 (module
   (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "impl[T] List[T].with_capacity[usize]" (func $"impl[T] List[T].with_capacity[usize]" (param i32) (result i32 i32 i32)))
+  (import "fixture" "impl[T] List[T].push[usize]" (func $"impl[T] List[T].push[usize]" (param i32 i32)))
   (import "fixture" "impl[T, I < Unsigned] Index[I] for List[T].index[usize, usize]" (func $"impl[T, I < Unsigned] Index[I] for List[T].index[usize, usize]" (param i32 i32) (result i32)))
   (import "fixture" "release_value[List[usize]]" (func $"release_value[List[usize]]" (param i32)))
   (import "fixture" "impl[T] List[T].reserve_for[usize]" (func $"impl[T] List[T].reserve_for[usize]" (param i32 i32)))
@@ -69,7 +70,7 @@
     ;; 13 |         grow(&mut xs, n)
       local.get $xs
       local.get $n
-      call $grow
+      call $"impl[T] List[T].push[usize]"
     ;; 14 |         s = xs[0]
       local.get $xs
       i32.const 0

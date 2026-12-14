@@ -3,7 +3,7 @@
   (import "fixture" "rt:release_spilled" (func $rt:release_spilled (param i32 i32 i32)))
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 2 funcref))
-  (func $widened (param $n i32) (result i32) (local $e i32) (local $counts.buffer.ptr i32) (local $counts.buffer.capacity i32) (local $t0 i32) (local $found i32) (local $t1 i32)
+  (func $widened (param $n i32) (result i32) (local $e i32) (local $counts.buffer.ptr i32) (local $size i32) (local $t0 i32) (local $found i32) (local $t1 i32)
     ;; ...
     ;; 12 |     for x in 0..e:
     local.get $e
@@ -74,7 +74,7 @@
       end
     end
     local.get $counts.buffer.ptr
-    local.get $counts.buffer.capacity
+    local.get $size
     local.get $t0
     call $rt:release_spilled
     ;; ...

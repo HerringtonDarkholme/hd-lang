@@ -4,7 +4,7 @@
   (import "fixture" "room" (func $room (param i32 i32 i32) (result i32)))
   (import "fixture" "release_value[List[bool]]" (func $"release_value[List[bool]]" (param i32)))
   (import "fixture" "release_value[std.rt.memory.Buffer[bool]]" (func $"release_value[std.rt.memory.Buffer[bool]]" (param i32)))
-  (import "fixture" "impl[T] FromListLiteral[T] for List[T].literal_push[bool]" (func $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]" (param i32 i32)))
+  (import "fixture" "impl[T] List[T].reserve_for[bool]" (func $"impl[T] List[T].reserve_for[bool]" (param i32 i32)))
   (import "fixture" "rt:release_spilled" (func $rt:release_spilled (param i32 i32 i32)))
   (import "fixture" "unsigned_width" (func $unsigned_width (param i64) (result i32)))
   (import "fixture" "rt:str" (func $rt:str (param i32) (result i32)))
@@ -122,10 +122,46 @@
         i32.add
         local.set $t1
         local.get $t0
-        i32.const 8
+        i32.load $heap offset=16
+        local.set $capacity
+        local.get $t0
+        i32.load $heap offset=12
+        local.get $capacity
+        i32.le_u
+        if
+          i32.const 1
+          i32.const -1
+          local.get $capacity
+          i32.sub
+          i32.gt_u
+          if
+            i32.const 64 ;; &"heap-exhausted"
+            i32.const 14
+            i32.const 113 ;; &"collection capacity does not fit the address space"
+            i32.const 50
+            i32.const 1
+            call_indirect $table0 (param i32 i32 i32 i32)
+            unreachable
+          end
+          local.get $t0
+          i32.const 8
+          i32.add
+          local.get $capacity
+          i32.const 1
+          i32.add
+          call $"impl[T] List[T].reserve_for[bool]"
+        end
+        local.get $t0
+        i32.load $heap offset=8
+        local.get $capacity
         i32.add
         i32.const 0
-        call $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]"
+        i32.store8 $heap
+        local.get $t0
+        local.get $capacity
+        i32.const 1
+        i32.add
+        i32.store $heap offset=16
         br 0
       end
     end

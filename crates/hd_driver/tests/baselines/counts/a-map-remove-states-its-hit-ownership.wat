@@ -3,8 +3,8 @@
   (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "impl[K < Eq & Hash, V] Map[K, V] #2.remove[string, string]" (func $"impl[K < Eq & Hash, V] Map[K, V] #2.remove[string, string]" (param i32 i32) (result i32 i32)))
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
-  (import "fixture" "impl[K < Eq & Hash, V] Map[K, V] #2.remove[usize, i32]" (func $"impl[K < Eq & Hash, V] Map[K, V] #2.remove[usize, i32]" (param i32 i32) (result i32 i32)))
   (import "fixture" "impl[K < Eq & Hash, V] Map[K, V] #2.remove[string, List[string]]" (func $"impl[K < Eq & Hash, V] Map[K, V] #2.remove[string, List[string]]" (param i32 i32) (result i32 i32 i32 i32)))
+  (import "fixture" "impl[K < Eq & Hash, V] Map[K, V] #2.remove[usize, i32]" (func $"impl[K < Eq & Hash, V] Map[K, V] #2.remove[usize, i32]" (param i32 i32) (result i32 i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
@@ -56,12 +56,40 @@
     i32.add
     global.set $stack
   )
-  (func $lists (param $values i32) (param $key.0 i32) (param $key.1 i32) (result i32 i32 i32 i32)
+  (func $lists (param $values i32) (param $key.0 i32) (param $key.1 i32) (result i32 i32 i32 i32) (local $t0 i32)
     ;; 12 |     remove_value(values, key)
-    local.get $values
+    global.get $stack
+    global.get $stack_limit
+    i32.sub
+    i32.const 16
+    i32.lt_u
+    if
+      call $rt:panic
+      unreachable
+    end
+    global.get $stack
+    i32.const 16
+    i32.sub
+    local.tee $t0
+    global.set $stack
+    local.get $t0
+    i64.const 0
+    i64.store $heap
+    local.get $t0
     local.get $key.0
+    i32.store $heap offset=8
+    local.get $t0
     local.get $key.1
-    return_call $"remove_value[List[string]]"
+    i32.store $heap offset=12
+    local.get $values
+    local.get $t0
+    i32.const 8
+    i32.add
+    call $"impl[K < Eq & Hash, V] Map[K, V] #2.remove[string, List[string]]"
+    local.get $t0
+    i32.const 16
+    i32.add
+    global.set $stack
   )
   (func $scalar (param $values i32) (param $t1 i32) (result i32 i32) (local $t0 i32)
     ;; 15 |     values.remove(&key)
@@ -95,15 +123,8 @@
     i32.add
     global.set $stack
   )
-  (func $text (param $values i32) (param $key.0 i32) (param $key.1 i32) (result i32 i32)
+  (func $text (param $values i32) (param $key.0 i32) (param $key.1 i32) (result i32 i32) (local $t0 i32)
     ;; 9 |     remove_value(values, key)
-    local.get $values
-    local.get $key.0
-    local.get $key.1
-    return_call $"remove_value[string]"
-  )
-  (func $"remove_value[string]" (param $values i32) (param $t1 i32) (param $t2 i32) (result i32 i32) (local $t0 i32)
-    ;; 6 |     values.remove(&key)
     global.get $stack
     global.get $stack_limit
     i32.sub
@@ -122,27 +143,16 @@
     i64.const 0
     i64.store $heap
     local.get $t0
-    local.get $t1
+    local.get $key.0
     i32.store $heap offset=8
     local.get $t0
-    local.get $t2
+    local.get $key.1
     i32.store $heap offset=12
     local.get $values
     local.get $t0
     i32.const 8
     i32.add
     call $"impl[K < Eq & Hash, V] Map[K, V] #2.remove[string, string]"
-    local.set $values
-    local.set $t1
-    local.get $t0
-    i32.load $heap offset=8
-    local.tee $t2
-    if
-      local.get $t2
-      call $rt:release_ref
-    end
-    local.get $t1
-    local.get $values
     local.get $t0
     i32.const 16
     i32.add
@@ -153,55 +163,5 @@
     local.get $values
     i32.const 480
     call $"impl[K < Eq & Hash, V] Map[K, V] #2.remove[string, List[string]]"
-  )
-  (func $"remove_value[List[string]]" (param $values i32) (param $t1 i32) (param $t2 i32) (result i32 i32 i32 i32) (local $t0 i32) (local $t3 i32) (local $t4 i32)
-    ;; 6 |     values.remove(&key)
-    global.get $stack
-    global.get $stack_limit
-    i32.sub
-    i32.const 16
-    i32.lt_u
-    if
-      call $rt:panic
-      unreachable
-    end
-    global.get $stack
-    i32.const 16
-    i32.sub
-    local.tee $t0
-    global.set $stack
-    local.get $t0
-    i64.const 0
-    i64.store $heap
-    local.get $t0
-    local.get $t1
-    i32.store $heap offset=8
-    local.get $t0
-    local.get $t2
-    i32.store $heap offset=12
-    local.get $values
-    local.get $t0
-    i32.const 8
-    i32.add
-    call $"impl[K < Eq & Hash, V] Map[K, V] #2.remove[string, List[string]]"
-    local.set $values
-    local.set $t1
-    local.set $t2
-    local.set $t3
-    local.get $t0
-    i32.load $heap offset=8
-    local.tee $t4
-    if
-      local.get $t4
-      call $rt:release_ref
-    end
-    local.get $t3
-    local.get $t2
-    local.get $t1
-    local.get $values
-    local.get $t0
-    i32.const 16
-    i32.add
-    global.set $stack
   )
 )

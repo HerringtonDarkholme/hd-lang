@@ -158,48 +158,51 @@ fn use_methods(s: Shelf, b: string) -> usize:
 >   local $2 t: Shelf [read assigned captured captured-assigned]
 >   local $3 $ref: List[string] [read assigned mutated]
 >   local $5 self: Shelf [read]
->   %1 = Retain %38 Entry local $1 #0 : ()
+>   %1 = Retain %41 Entry local $1 #0 : ()
     let mut t = s.clone()
->   %0 = FlagSet [$0] #7 : ()
+>   %0 = FlagSet [$0] #9 : ()
 >   %2 = Box #0 #0 : ()
 >   %3 = Ref local frame [$0] : &Shelf
 >   %4 = Call std/core/Clone.clone for Shelf [] via Builtin (%3) : Shelf
 >   %5 = LoanEnd [%3] : ()
 >   %6 = Box #2 #0 : ()
 >   %7 = Store [$2] %4 : ()
->   %8 = FlagSet [$2] #6 : ()
->   %38 = Block %37 : usize
+>   %8 = FlagSet [$2] #8 : ()
+>   %41 = Block %40 : usize
     t.by_mut(b)
->   %9 = Ref mut local frame [$2] : &mut Shelf
+>   %9 = Ref mut local frame [$2 .books] : &mut List[string]
 >   %10 = Read move [$1] : string
 >   %11 = Intrinsic Empty [] : ()
->   %12 = Call app/main/impl Shelf.by_mut[] (%9, %10) : ()
+>   %12 = Call std/collections.list/impl[T] List[T].push[string] (%9, %10) : ()
 >   %13 = LoanEnd [%9] : ()
+>   %14 = Break L2 - : never
+>   %15 = Block - : ()
+>   %16 = Scope %15 [] : ()
     s.by_ref() + s.by_self() + t.consume().len()
->   %14 = Ref local frame [$0] : &Shelf
->   %15 = Call app/main/impl Shelf.by_ref[] (%14) : usize
->   %16 = LoanEnd [%14] : ()
->   %17 = FlagClear [$0] #7 : ()
->   %18 = Read move [$0] : Shelf
->   %19 = Intrinsic Empty [] : ()
->   %20 = Call app/main/impl Shelf.by_self[] (%18) : usize
->   %21 = Prim Add [%15 %20] : usize
->   %22 = FlagClear [$2] #6 : ()
->   %23 = Read move [$2] : Shelf
->   %24 = Intrinsic Empty [] : ()
->   %25 = Store [$5] %23 : ()
->   %26 = Read move [$5 .books] : List[string]
+>   %17 = Ref local frame [$0] : &Shelf
+>   %18 = Call app/main/impl Shelf.by_ref[] (%17) : usize
+>   %19 = LoanEnd [%17] : ()
+>   %20 = FlagClear [$0] #9 : ()
+>   %21 = Read move [$0] : Shelf
+>   %22 = Intrinsic Empty [] : ()
+>   %23 = Call app/main/impl Shelf.by_self[] (%21) : usize
+>   %24 = Prim Add [%18 %23] : usize
+>   %25 = FlagClear [$2] #8 : ()
+>   %26 = Read move [$2] : Shelf
 >   %27 = Intrinsic Empty [] : ()
->   %28 = Break L1 %26 : never
->   %29 = Block - : List[string]
->   %30 = Scope %29 [] : List[string]
->   %31 = Store [$3] %30 : ()
->   %32 = Read copy [$3 .len] : usize
->   %33 = Break L0 %32 : never
->   %34 = Block - : usize
->   %35 = Scope %34 [] : usize
->   %36 = Drop [$3] : ()
->   %37 = Prim Add [%21 %35] : usize
+>   %28 = Store [$5] %26 : ()
+>   %29 = Read move [$5 .books] : List[string]
+>   %30 = Intrinsic Empty [] : ()
+>   %31 = Break L1 %29 : never
+>   %32 = Block - : List[string]
+>   %33 = Scope %32 [] : List[string]
+>   %34 = Store [$3] %33 : ()
+>   %35 = Read copy [$3 .len] : usize
+>   %36 = Break L0 %35 : never
+>   %37 = Block - : usize
+>   %38 = Scope %37 [] : usize
+>   %39 = Drop [$3] : ()
+>   %40 = Prim Add [%24 %38] : usize
 >   exit sub 0 drops [$0 $1]
 >   storage sub 0: $0 slot, $2 slot
 >   summary kept [$0 $1] writes

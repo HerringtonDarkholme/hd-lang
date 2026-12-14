@@ -1,0 +1,22 @@
+# @dump: counts
+# @build: dev | release
+# A forwarder that reads through its pointer receiver (`*self`) is
+# copied: a read through takes no count. Release has no retain or
+# release here; dev releases `lookup`'s own parameter at its last use.
+struct Counter:
+    hits: List[usize]
+
+impl Counter:
+    fn hits_at(&self, at: usize) -> usize:
+        self.hits[at]
+
+struct Front:
+    counter: Counter
+
+impl Front:
+    fn hits(&self, at: usize) -> usize:
+        self.counter.hits_at(at)
+
+fn lookup(front: *Front, at: usize) -> usize:
+    front.hits(at) + 1
+    #^^^^^^^^^^^^^^^^^

@@ -4,7 +4,7 @@
   (import "fixture" "impl TextBuffer.new" (func $"impl TextBuffer.new" (result i32 i32 i32)))
   (import "fixture" "impl StringBuilder.push" (func $"impl StringBuilder.push" (param i32 i32 i32)))
   (import "fixture" "impl Display for i32.write" (func $"impl Display for i32.write" (param i32 i32)))
-  (import "fixture" "impl StringBuilder.build" (func $"impl StringBuilder.build" (param i32) (result i32 i32)))
+  (import "fixture" "impl ByteBuffer for TextBuffer.take_text" (func $"impl ByteBuffer for TextBuffer.take_text" (param i32) (result i32 i32)))
   (import "fixture" "release_value[std.text.StringBuilder]" (func $"release_value[std.text.StringBuilder]" (param i32)))
   (import "fixture" "release_value[List[i32]]" (func $"release_value[List[i32]]" (param i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
@@ -123,7 +123,7 @@
     local.get $t0
     i32.const 8
     i32.add
-    call $"impl StringBuilder.build"
+    call $"impl ByteBuffer for TextBuffer.take_text"
     local.get $t0
     i32.const 8
     i32.add

@@ -6,7 +6,7 @@
   (import "fixture" "room" (func $room (param i32 i32 i32) (result i32)))
   (import "fixture" "rt:new/class-3" (func $rt:new/class-3 (param i32 i32) (result i32)))
   (import "fixture" "impl Display for string.write" (func $"impl Display for string.write" (param i32 i32)))
-  (import "fixture" "impl StringBuilder.build" (func $"impl StringBuilder.build" (param i32) (result i32 i32)))
+  (import "fixture" "impl ByteBuffer for TextBuffer.take_text" (func $"impl ByteBuffer for TextBuffer.take_text" (param i32) (result i32 i32)))
   (import "fixture" "rt:release_ref'2" (func $rt:release_ref'2 (param i32)))
   (import "fixture" "impl Display for i32.write" (func $"impl Display for i32.write" (param i32 i32)))
   (import "fixture" "rt:str" (func $rt:str (param i32) (result i32)))
@@ -110,9 +110,9 @@
       call $rt:release_ref'1
     end
     local.get $t
-    call $"impl StringBuilder.build"
+    call $"impl ByteBuffer for TextBuffer.take_text"
     local.set $ctx
-    local.tee $offset.0'1
+    local.set $offset.0'1
     local.get $t
     if
       local.get $t
@@ -124,7 +124,6 @@
         call $rt:release_ref'2
       end
     end
-    drop
     local.get $env
     i32.const 12
     i32.add
@@ -166,9 +165,9 @@
     local.get $u
     call $"impl Display for i32.write"
     local.get $u
-    call $"impl StringBuilder.build"
+    call $"impl ByteBuffer for TextBuffer.take_text"
     local.set $t
-    local.tee $offset.0'2
+    local.set $offset.0'2
     local.get $u
     if
       local.get $u
@@ -180,7 +179,6 @@
         call $rt:release_ref'2
       end
     end
-    drop
     local.get $env
     i32.const 16
     i32.add
@@ -227,9 +225,9 @@
       call $rt:release_ref'1
     end
     local.get $u
-    call $"impl StringBuilder.build"
+    call $"impl ByteBuffer for TextBuffer.take_text"
     local.set $env
-    local.tee $v.0
+    local.set $v.0
     local.get $u
     if
       local.get $u
@@ -241,7 +239,6 @@
         call $rt:release_ref'2
       end
     end
-    drop
     i32.const 1
     local.get $ctx
     i32.add
@@ -532,9 +529,9 @@
     local.get $v
     call $"impl Display for i32.write"
     local.get $v
-    call $"impl StringBuilder.build"
+    call $"impl ByteBuffer for TextBuffer.take_text"
     local.set $t0
-    local.tee $text.0
+    local.set $text.0
     local.get $v
     if
       local.get $v
@@ -546,7 +543,6 @@
         call $rt:release_ref'2
       end
     end
-    drop
     local.get $env
     i32.const 8
     i32.add
@@ -593,9 +589,9 @@
       call $rt:release_ref'1
     end
     local.get $v
-    call $"impl StringBuilder.build"
+    call $"impl ByteBuffer for TextBuffer.take_text"
     local.set $env
-    local.tee $ctx
+    local.set $ctx
     local.get $v
     if
       local.get $v
@@ -607,7 +603,6 @@
         call $rt:release_ref'2
       end
     end
-    drop
     i32.const 1
     local.get $t0
     i32.add

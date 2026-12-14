@@ -7,7 +7,7 @@
   (import "fixture" "unsigned_width" (func $unsigned_width (param i64) (result i32)))
   (import "fixture" "rt:str" (func $rt:str (param i32) (result i32)))
   (import "fixture" "write_unsigned_sized" (func $write_unsigned_sized (param i64 i32 i32)))
-  (import "fixture" "impl[T] FromListLiteral[T] for List[T].literal_push[string]" (func $"impl[T] FromListLiteral[T] for List[T].literal_push[string]" (param i32 i32 i32)))
+  (import "fixture" "impl[T] List[T].push[string]" (func $"impl[T] List[T].push[string]" (param i32 i32 i32)))
   (import "fixture" "release_value[Down]" (func $"release_value[Down]" (param i32)))
   (import "fixture" "println[usize]" (func $"println[usize]" (param i32 i32 i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
@@ -178,7 +178,7 @@
     i32.add
     local.get $t3
     local.get $t2
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[string]"
+    call $"impl[T] List[T].push[string]"
     local.get $t0
     i32.load $heap offset=8
     local.set $t1

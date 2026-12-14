@@ -512,7 +512,7 @@
   (import "fixture" "release_value[List[usize]]" (func $"release_value[List[usize]]" (param i32)))
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 3 funcref))
-  (func $probe_proofs (param $n i32) (result i32 i32 i32 i32 i32) (local $user.buffer.ptr i32) (local $t4 i32) (local $t0 i32) (local $standard.buffer.ptr i32) (local $t1 i32) (local $wrapper.buffer.ptr i32) (local $t2 i32) (local $recursive.buffer.ptr i32) (local $t3 i32) (local $i i32) (local $t6 i32) (local $a i32) (local $b i32) (local $c i32) (local $d i32) (local $e i32) (local $t5 i32)
+  (func $probe_proofs (param $n i32) (result i32 i32 i32 i32 i32) (local $size'1 i32) (local $t4 i32) (local $t0 i32) (local $size'2 i32) (local $t1 i32) (local $size'3 i32) (local $t2 i32) (local $size'4 i32) (local $t3 i32) (local $value i32) (local $t6 i32) (local $a i32) (local $b i32) (local $c i32) (local $d i32) (local $e i32) (local $t5 i32)
     ;; ...
     ;; 56 |     for i in 0..n:
     local.get $n
@@ -561,10 +561,10 @@
           i32.add
           local.set $t5
     ;; 57 |         a += user[i]
-          local.set $i
+          local.set $value
           local.get $a
-          local.get $user.buffer.ptr
-          local.get $i
+          local.get $size'1
+          local.get $value
           i32.const 4
           i32.mul
           i32.add
@@ -573,7 +573,7 @@
           local.set $a
     ;; 58 |         b += standard[i]
           local.get $b
-          local.get $standard.buffer.ptr
+          local.get $size'2
           local.get $t6
           i32.const 4
           i32.mul
@@ -583,7 +583,7 @@
           local.set $b
     ;; 59 |         c += wrapper[i]
           local.get $c
-          local.get $wrapper.buffer.ptr
+          local.get $size'3
           local.get $t6
           i32.const 4
           i32.mul
@@ -593,7 +593,7 @@
           local.set $c
     ;; 60 |         d += recursive[i]
           local.get $d
-          local.get $recursive.buffer.ptr
+          local.get $size'4
           local.get $t6
           i32.const 4
           i32.mul
@@ -631,7 +631,7 @@
           i32.add
           local.set $t5
     ;; 57 |         a += user[i]
-          local.tee $i
+          local.tee $value
           local.get $t0
           i32.ge_u
           if
@@ -644,8 +644,8 @@
             unreachable
           end
           local.get $a
-          local.get $user.buffer.ptr
-          local.get $i
+          local.get $size'1
+          local.get $value
           i32.const 4
           i32.mul
           i32.add
@@ -666,7 +666,7 @@
             unreachable
           end
           local.get $b
-          local.get $standard.buffer.ptr
+          local.get $size'2
           local.get $t6
           i32.const 4
           i32.mul
@@ -688,7 +688,7 @@
             unreachable
           end
           local.get $c
-          local.get $wrapper.buffer.ptr
+          local.get $size'3
           local.get $t6
           i32.const 4
           i32.mul
@@ -710,7 +710,7 @@
             unreachable
           end
           local.get $d
-          local.get $recursive.buffer.ptr
+          local.get $size'4
           local.get $t6
           i32.const 4
           i32.mul

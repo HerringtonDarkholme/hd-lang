@@ -2,7 +2,7 @@
 (module
   (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "impl[T] List[T].with_capacity[i64]" (func $"impl[T] List[T].with_capacity[i64]" (param i32) (result i32 i32 i32)))
-  (import "fixture" "impl[T] FromListLiteral[T] for List[T].literal_push[i64]" (func $"impl[T] FromListLiteral[T] for List[T].literal_push[i64]" (param i32 i64)))
+  (import "fixture" "impl[T] List[T].push[i64]" (func $"impl[T] List[T].push[i64]" (param i32 i64)))
   (import "fixture" "rt:release_spilled" (func $rt:release_spilled (param i32 i32 i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
@@ -63,12 +63,12 @@
     i32.const 8
     i32.add
     local.get $x
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[i64]"
+    call $"impl[T] List[T].push[i64]"
     local.get $t0
     i32.const 8
     i32.add
     local.get $t4
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[i64]"
+    call $"impl[T] List[T].push[i64]"
     local.get $t0
     i32.load $heap offset=8
     local.get $t0

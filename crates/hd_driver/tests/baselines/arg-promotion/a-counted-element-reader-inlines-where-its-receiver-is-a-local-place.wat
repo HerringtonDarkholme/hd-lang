@@ -3,7 +3,7 @@
 (module
   (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "room" (func $room (param i32 i32 i32) (result i32)))
-  (import "fixture" "impl[T] FromListLiteral[T] for List[T].literal_push[string]" (func $"impl[T] FromListLiteral[T] for List[T].literal_push[string]" (param i32 i32 i32)))
+  (import "fixture" "impl[T] List[T].reserve_for[string]" (func $"impl[T] List[T].reserve_for[string]" (param i32 i32)))
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "release_value[Tape]" (func $"release_value[Tape]" (param i32)))
   (import "fixture" "impl[T, I < Unsigned] Index[I] for List[T].index[string, usize]" (func $"impl[T, I < Unsigned] Index[I] for List[T].index[string, usize]" (param i32 i32) (result i32)))
@@ -11,7 +11,8 @@
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (func $local (param $n i32) (result i32) (local $i i32) (local $t0 i32) (local $t1 i32) (local $t2 i32) (local $total i32) (local $t3 i32)
+  (import "fixture" "table0" (table $table0 2 funcref))
+  (func $local (param $n i32) (result i32) (local $size i32) (local $t0 i32) (local $t1 i32) (local $t2 i32) (local $total i32) (local $t3 i32)
     ;; 26 |     let mut tape = Tape { names: ["a", "bc"] }
     global.get $stack
     global.get $stack_limit
@@ -31,12 +32,12 @@
     i32.const 8
     i32.const 4
     call $room
-    local.set $i
+    local.set $size
     local.get $t0
     i64.const 0
     i64.store $heap
     local.get $t0
-    local.get $i
+    local.get $size
     i32.store $heap offset=8
     local.get $t0
     i32.const 2
@@ -60,20 +61,106 @@
     i32.const 1
     i32.store $heap offset=36
     local.get $t0
-    i32.const 8
-    i32.add
-    i32.const 434 ;; &"a"
-    i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[string]"
+    i32.load $heap offset=16
+    local.set $size
     local.get $t0
-    i32.const 8
-    i32.add
-    i32.const 435 ;; &"bc"
-    i32.const 2
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[string]"
+    i32.load $heap offset=12
+    local.get $size
+    i32.le_u
+    if
+      i32.const 1
+      i32.const -1
+      local.get $size
+      i32.sub
+      i32.gt_u
+      if
+        i32.const 16 ;; &"heap-exhausted"
+        i32.const 14
+        i32.const 65 ;; &"collection capacity does not fit the address space"
+        i32.const 50
+        i32.const 0
+        call_indirect $table0 (param i32 i32 i32 i32)
+        unreachable
+      end
+      local.get $size
+      i32.const 1
+      i32.add
+      local.set $t1
+      local.get $t0
+      i32.const 8
+      i32.add
+      local.get $t1
+      call $"impl[T] List[T].reserve_for[string]"
+    end
     local.get $t0
     i32.load $heap offset=8
-    local.set $i
+    local.get $size
+    i32.const 8
+    i32.mul
+    i32.add
+    local.tee $t1
+    i32.const 434 ;; &"a"
+    i32.store $heap
+    local.get $t1
+    i32.const 1
+    i32.store $heap offset=4
+    local.get $t0
+    local.get $size
+    i32.const 1
+    i32.add
+    i32.store $heap offset=16
+    local.get $t0
+    i32.load $heap offset=16
+    local.set $size
+    local.get $t0
+    i32.load $heap offset=12
+    local.get $size
+    i32.le_u
+    if
+      i32.const 1
+      i32.const -1
+      local.get $size
+      i32.sub
+      i32.gt_u
+      if
+        i32.const 16 ;; &"heap-exhausted"
+        i32.const 14
+        i32.const 65 ;; &"collection capacity does not fit the address space"
+        i32.const 50
+        i32.const 0
+        call_indirect $table0 (param i32 i32 i32 i32)
+        unreachable
+      end
+      local.get $size
+      i32.const 1
+      i32.add
+      local.set $t1
+      local.get $t0
+      i32.const 8
+      i32.add
+      local.get $t1
+      call $"impl[T] List[T].reserve_for[string]"
+    end
+    local.get $t0
+    i32.load $heap offset=8
+    local.get $size
+    i32.const 8
+    i32.mul
+    i32.add
+    local.tee $t1
+    i32.const 435 ;; &"bc"
+    i32.store $heap
+    local.get $t1
+    i32.const 2
+    i32.store $heap offset=4
+    local.get $t0
+    local.get $size
+    i32.const 1
+    i32.add
+    i32.store $heap offset=16
+    local.get $t0
+    i32.load $heap offset=8
+    local.set $size
     local.get $t0
     i32.load $heap offset=12
     local.set $t1
@@ -96,7 +183,7 @@
     i32.const 0
     i32.store $heap offset=48
     local.get $t0
-    local.get $i
+    local.get $size
     i32.store $heap offset=52
     local.get $t0
     local.get $t1
@@ -134,14 +221,14 @@
         i32.eqz
         br_if 1
         local.get $t3
-        local.set $i
+        local.set $size
         local.get $t3
         i32.const 1
         i32.add
         local.set $t3
     ;; 29 |         tape.at = i % 2
         local.get $t0
-        local.get $i
+        local.get $size
         i32.const 1
         i32.and
         i32.store $heap offset=48
@@ -150,14 +237,14 @@
         i32.const 48
         i32.add
         call $"impl Tape.name"
-        local.set $i
+        local.set $size
         local.tee $t1
         if
           local.get $t1
           call $rt:release_ref
         end
         local.get $total
-        local.get $i
+        local.get $size
         i32.add
         local.set $total
     ;; 28 |     for i in 0..n:
@@ -280,7 +367,7 @@
 (module
   (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "room" (func $room (param i32 i32 i32) (result i32)))
-  (import "fixture" "impl[T] FromListLiteral[T] for List[T].literal_push[string]" (func $"impl[T] FromListLiteral[T] for List[T].literal_push[string]" (param i32 i32 i32)))
+  (import "fixture" "impl[T] List[T].reserve_for[string]" (func $"impl[T] List[T].reserve_for[string]" (param i32 i32)))
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "release_value[Tape]" (func $"release_value[Tape]" (param i32)))
   (import "fixture" "impl[T, I < Unsigned] Index[I] for List[T].index[string, usize]" (func $"impl[T, I < Unsigned] Index[I] for List[T].index[string, usize]" (param i32 i32) (result i32)))
@@ -288,7 +375,8 @@
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (func $local (param $n i32) (result i32) (local $i i32) (local $t0 i32) (local $t1 i32) (local $t2 i32) (local $total i32) (local $t3 i32)
+  (import "fixture" "table0" (table $table0 2 funcref))
+  (func $local (param $n i32) (result i32) (local $size i32) (local $t0 i32) (local $t1 i32) (local $t2 i32) (local $total i32) (local $t3 i32)
     ;; 26 |     let mut tape = Tape { names: ["a", "bc"] }
     global.get $stack
     global.get $stack_limit
@@ -308,12 +396,12 @@
     i32.const 8
     i32.const 4
     call $room
-    local.set $i
+    local.set $size
     local.get $t0
     i64.const 0
     i64.store $heap
     local.get $t0
-    local.get $i
+    local.get $size
     i32.store $heap offset=8
     local.get $t0
     i32.const 2
@@ -337,20 +425,106 @@
     i32.const 1
     i32.store $heap offset=36
     local.get $t0
-    i32.const 8
-    i32.add
-    i32.const 434 ;; &"a"
-    i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[string]"
+    i32.load $heap offset=16
+    local.set $size
     local.get $t0
-    i32.const 8
-    i32.add
-    i32.const 435 ;; &"bc"
-    i32.const 2
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[string]"
+    i32.load $heap offset=12
+    local.get $size
+    i32.le_u
+    if
+      i32.const 1
+      i32.const -1
+      local.get $size
+      i32.sub
+      i32.gt_u
+      if
+        i32.const 16 ;; &"heap-exhausted"
+        i32.const 14
+        i32.const 65 ;; &"collection capacity does not fit the address space"
+        i32.const 50
+        i32.const 0
+        call_indirect $table0 (param i32 i32 i32 i32)
+        unreachable
+      end
+      local.get $size
+      i32.const 1
+      i32.add
+      local.set $t1
+      local.get $t0
+      i32.const 8
+      i32.add
+      local.get $t1
+      call $"impl[T] List[T].reserve_for[string]"
+    end
     local.get $t0
     i32.load $heap offset=8
-    local.set $i
+    local.get $size
+    i32.const 8
+    i32.mul
+    i32.add
+    local.tee $t1
+    i32.const 434 ;; &"a"
+    i32.store $heap
+    local.get $t1
+    i32.const 1
+    i32.store $heap offset=4
+    local.get $t0
+    local.get $size
+    i32.const 1
+    i32.add
+    i32.store $heap offset=16
+    local.get $t0
+    i32.load $heap offset=16
+    local.set $size
+    local.get $t0
+    i32.load $heap offset=12
+    local.get $size
+    i32.le_u
+    if
+      i32.const 1
+      i32.const -1
+      local.get $size
+      i32.sub
+      i32.gt_u
+      if
+        i32.const 16 ;; &"heap-exhausted"
+        i32.const 14
+        i32.const 65 ;; &"collection capacity does not fit the address space"
+        i32.const 50
+        i32.const 0
+        call_indirect $table0 (param i32 i32 i32 i32)
+        unreachable
+      end
+      local.get $size
+      i32.const 1
+      i32.add
+      local.set $t1
+      local.get $t0
+      i32.const 8
+      i32.add
+      local.get $t1
+      call $"impl[T] List[T].reserve_for[string]"
+    end
+    local.get $t0
+    i32.load $heap offset=8
+    local.get $size
+    i32.const 8
+    i32.mul
+    i32.add
+    local.tee $t1
+    i32.const 435 ;; &"bc"
+    i32.store $heap
+    local.get $t1
+    i32.const 2
+    i32.store $heap offset=4
+    local.get $t0
+    local.get $size
+    i32.const 1
+    i32.add
+    i32.store $heap offset=16
+    local.get $t0
+    i32.load $heap offset=8
+    local.set $size
     local.get $t0
     i32.load $heap offset=12
     local.set $t1
@@ -373,7 +547,7 @@
     i32.const 0
     i32.store $heap offset=48
     local.get $t0
-    local.get $i
+    local.get $size
     i32.store $heap offset=52
     local.get $t0
     local.get $t1
@@ -411,14 +585,14 @@
         i32.eqz
         br_if 1
         local.get $t3
-        local.set $i
+        local.set $size
         local.get $t3
         i32.const 1
         i32.add
         local.set $t3
     ;; 29 |         tape.at = i % 2
         local.get $t0
-        local.get $i
+        local.get $size
         i32.const 1
         i32.and
         i32.store $heap offset=48
@@ -427,14 +601,14 @@
         i32.const 48
         i32.add
         call $"impl Tape.name"
-        local.set $i
+        local.set $size
         local.tee $t1
         if
           local.get $t1
           call $rt:release_ref
         end
         local.get $total
-        local.get $i
+        local.get $size
         i32.add
         local.set $total
     ;; 28 |     for i in 0..n:

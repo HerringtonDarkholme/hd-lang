@@ -556,7 +556,6 @@ std/collections.list/impl[T] Drop for List[T].drop#0 [*std.meta.Inspectable]
 std/collections.map/impl[K < Eq & Hash, V] Map[K, V].allocate_seeded#0 [string, u64]
 std/meta/impl[HdS] MembersRecord[HdS].at#0 [std.fs.StoredFile]
 std/collections.list/impl[T] Drop for List[T].drop#0 [u8]
-std/collections.map/impl[K < Eq & Hash, V] Map[K, V] #3.get#0 [u64, *mut std.fs.OpenRecord]
 std/fs/StoredFile.accessed#0
 std/meta/Source.data_variant#0 [std.core.CloneSource[std.fs.StoredFile, &()], std.fs.StoredFile]
 std/collections.list/impl[T < Clone] List[T].last#0 [string]
@@ -565,14 +564,12 @@ std/path_parts_internal/impl Cursor.next_span#0
 std/collections.list/impl[T] List[T].with_capacity#0 [(string, *std.meta.Inspectable)]
 std/rt.alloc/metadata#0
 std/meta/Structure.structure tuple.structure handle 0 2#2 [std.fs.StoredFile, std.fs.FileId]
-std/core/impl[T < Hash] Hash for &T.hash#0 [u64, std.rt.hash.FoldHasher]
 std/rt.cycle/suspect#0
 std/fs/open#0
 std/rt.alloc/grown#0
 std/fs/impl FsRead for MemoryFs.read_bytes#0
 std/collections.list/impl[T] List[T].reserve_for#0 [(usize, usize)]
 std/rt.memory/impl[T] Buffer[T].grow#0 [std.meta.Member]
-std/core/impl[T < Hash] Hash for &T.hash#0 [string, std.rt.hash.FoldHasher]
 std/collections.list/impl[T] List[T].reserve_for#0 [*std.meta.KeyRecord[std.fs.StoredFile]]
 std/path_windows_internal/parts#0
 std/rt.alloc/release_known#0
@@ -717,7 +714,6 @@ std/rt.alloc/free_block#0
 std/rt.bytes/unsigned_width#0
 std/path_posix_internal/components#0
 std/collections.list/impl[T] FromIterator[T] for List[T].from_iter#0 [string, std.text.Split]
-std/iter/impl[T] FromListLiteral[T] for List[T].literal_push#0 [std.meta.Member]
 std/meta/Source.data_member#0 [std.core.CloneSource[std.fs.StoredFile, &()], std.fs.StoredFile, List[u8]]
 std/iter/impl[T] FromListLiteral[T] for List[T].literal_push#0 [*std.meta.VariantRecord[std.fs.StoredFile]]
 std/meta/Structure.structure tuple.structure handle 0 1#1 [std.fs.StoredFile, std.fs.EntryKind]
@@ -737,12 +733,10 @@ std/rt.bytes/concat_all#0
 std/text/slice_inside_character#0
 std/iter/impl[T] FromListLiteral[T] for List[T].literal_push#0 [u64]
 std/collections.map/impl[K < Eq & Hash, V] Map[K, V] #2.remove#0 [u64, *std.fs.StoredFile]
-std/collections.list/impl TextSink for List[u8].append_text#0
 std/text/ascii_case#0
 std/path_windows_internal/prefix_key#0
 std/rt.cycle/collection_due#0
 std/fs/write_text#0
-std/collections.map/impl[K < Eq & Hash, V] Map[K, V] #3.get#0 [string, u64]
 std/collections.list/impl List[u8].grow_bytes#0
 std/path_windows_internal/append_clean#0
 std/collections.map/impl[K < Eq & Hash, V] Map[K, V] #2.index_entry#0 [u64, *std.fs.StoredFile]
@@ -750,7 +744,6 @@ std/text/search_from#0
 std/collections.map/impl[K < Eq & Hash, V] Map[K, V].with_capacity_seeded#0 [string, string]
 std/path_parts_internal/impl Cursor.ignored_dot#0
 std/collections.map/impl[K < Eq & Hash, V] IndexSet[K, V] for Map[K, V].index_set#0 [u64, *std.fs.StoredFile]
-std/text/impl StringBuilder.build#0
 std/core/impl['a, S] Source[S] for CloneSource[S, 'a].member#0 [std.fs.StoredFile, std.fs.EntryKind]
 std/collections.map/impl[K < Eq & Hash, V] Map[K, V] #2.insert_entry#0 [string, u64]
 std/core/impl['a, S] Source[S] for CloneSource[S, 'a].member#0 [std.fs.StoredFile, std.time.Timestamp?]
@@ -779,15 +772,14 @@ std/meta/Structure.structure tuple.structure handle 0#1 [std.fs.StoredFile]
 std/path_windows_internal/file_name#0
 std/collections.list/growth_capacity#0
 std/rt.cycle/visit#0
+std/collections.list/impl[T] List[T].push#0 [std.meta.Member]
 std/collections.map/impl[K < Eq & Hash, V] IndexSet[K, V] for Map[K, V].index_set#0 [string, u64]
 std/fs/same_record#0
 std/path/Dialect.structure handle 1#1
 std/collections.list/impl[T < Clone] List[T] #2.slice#0 [u8]
 std/rt.cycle/collect#0
-std/iter/impl[T] FromListLiteral[T] for List[T].literal_push#0 [string]
 std/rt.cycle/due#0
 std/collections.map/impl[K < Eq & Hash, V] Map[K, V].allocate_seeded#0 [string, string]
-std/collections.map/impl[K < Eq & Hash, V] Map[K, V] #3.get#0 [string, string]
 std/rt.bytes/write_unsigned_sized#0
 std/collections.map/impl[K < Eq & Hash, V] Map[K, V].with_capacity_seeded#0 [string, u64]
 std/text/pair_windows#0

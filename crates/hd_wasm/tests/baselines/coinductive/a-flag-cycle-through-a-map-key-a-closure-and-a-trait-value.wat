@@ -4,7 +4,7 @@
   (import "fixture" "rt:map_seed" (func $rt:map_seed (result i64)))
   (import "fixture" "impl[K < Eq & Hash, V] Map[K, V].with_capacity_seeded[Key, i32]" (func $"impl[K < Eq & Hash, V] Map[K, V].with_capacity_seeded[Key, i32]" (param i32 i64) (result i32 i32 i32 i32 i32 i64)))
   (import "fixture" "impl[K < Eq & Hash, V] IndexSet[K, V] for Map[K, V].index_set[Key, i32]" (func $"impl[K < Eq & Hash, V] IndexSet[K, V] for Map[K, V].index_set[Key, i32]" (param i32 i32 i32)))
-  (import "fixture" "impl[K < Eq & Hash, V] Map[K, V] #3.get[Key, i32]" (func $"impl[K < Eq & Hash, V] Map[K, V] #3.get[Key, i32]" (param i32 i32) (result i32)))
+  (import "fixture" "impl[K < Eq & Hash, V] Map[K, V] #2.get_ref[Key, i32]" (func $"impl[K < Eq & Hash, V] Map[K, V] #2.get_ref[Key, i32]" (param i32 i32) (result i32)))
   (import "fixture" "release_value[Map[Key, i32]]" (func $"release_value[Map[Key, i32]]" (param i32)))
   (import "fixture" "rt:release_ref'1" (func $rt:release_ref'1 (param i32)))
   (import "fixture" "rt:new/class-1" (func $rt:new/class-1 (param i32 i32) (result i32)))
@@ -136,7 +136,7 @@
     local.get $t0
     i32.const 80
     i32.add
-    call $"impl[K < Eq & Hash, V] Map[K, V] #3.get[Key, i32]"
+    call $"impl[K < Eq & Hash, V] Map[K, V] #2.get_ref[Key, i32]"
     local.set $value'1
     block
       block

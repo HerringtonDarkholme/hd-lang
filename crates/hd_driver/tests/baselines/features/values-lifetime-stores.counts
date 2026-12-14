@@ -20,9 +20,10 @@ fn total(a: User, b: User) -> usize:
     let mut seen: List[&User] = []
     remember(&mut seen, &a)
     remember(&mut seen, &b)
-    let mut by: Map[string, &User] = {}
-    index(&mut by, &a)
-    seen[0].name.len() + seen[1].name.len() + by.len()
 > app/main/total
 >   release app.main.User [name.0] (last use)
+    let mut by: Map[string, &User] = {}
+    index(&mut by, &a)
+>   retain string (conservative: copy read)
 >   release app.main.User [name.0] (last use)
+    seen[0].name.len() + seen[1].name.len() + by.len()

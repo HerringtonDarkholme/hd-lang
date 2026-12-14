@@ -2925,13 +2925,13 @@
 (module
   (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "impl[T] List[T].with_capacity[string]" (func $"impl[T] List[T].with_capacity[string]" (param i32) (result i32 i32 i32)))
-  (import "fixture" "impl[T] FromListLiteral[T] for List[T].literal_push[string]" (func $"impl[T] FromListLiteral[T] for List[T].literal_push[string]" (param i32 i32 i32)))
+  (import "fixture" "impl[T] List[T].push[string]" (func $"impl[T] List[T].push[string]" (param i32 i32 i32)))
   (import "fixture" "impl[T < Clone] Clone for List[T].clone[string]" (func $"impl[T < Clone] Clone for List[T].clone[string]" (param i32) (result i32 i32 i32)))
   (import "fixture" "debug[&List[string]]" (func $"debug[&List[string]]" (param i32) (result i32 i32)))
   (import "fixture" "println[string]" (func $"println[string]" (param i32 i32 i32 i32)))
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "impl[T] List[T].with_capacity[usize]" (func $"impl[T] List[T].with_capacity[usize]" (param i32) (result i32 i32 i32)))
-  (import "fixture" "impl[T] FromListLiteral[T] for List[T].literal_push[usize]" (func $"impl[T] FromListLiteral[T] for List[T].literal_push[usize]" (param i32 i32)))
+  (import "fixture" "impl[T] List[T].push[usize]" (func $"impl[T] List[T].push[usize]" (param i32 i32)))
   (import "fixture" "release_value[List[usize]]" (func $"release_value[List[usize]]" (param i32)))
   (import "fixture" "debug[Result[usize, usize]]" (func $"debug[Result[usize, usize]]" (param i32 i32) (result i32 i32)))
   (import "fixture" "debug[List[string]]" (func $"debug[List[string]]" (param i32 i32 i32) (result i32 i32)))
@@ -2940,7 +2940,7 @@
   (import "fixture" "release_value[List[string]]" (func $"release_value[List[string]]" (param i32)))
   (import "fixture" "impl[T] Iterable[T] for List[T].into_iter[string]" (func $"impl[T] Iterable[T] for List[T].into_iter[string]" (param i32 i32 i32) (result i32 i32 i32 i32)))
   (import "fixture" "impl[T] List[T].drain[string]" (func $"impl[T] List[T].drain[string]" (param i32 i32 i32 i32) (result i32 i32 i32 i32 i32)))
-  (import "fixture" "impl[T, I < Iterable[T], 'a] Iterator[T] for ListSplice[T, I, 'a].next[string, List[string]]" (func $"impl[T, I < Iterable[T], 'a] Iterator[T] for ListSplice[T, I, 'a].next[string, List[string]]" (param i32) (result i32 i32)))
+  (import "fixture" "impl[T, 'a] Iterator[T] for ListDrain[T, 'a].next[string]" (func $"impl[T, 'a] Iterator[T] for ListDrain[T, 'a].next[string]" (param i32) (result i32 i32)))
   (import "fixture" "release_value[std.collections.list.ListSplice[string, List[string], &()]]" (func $"release_value[std.collections.list.ListSplice[string, List[string], &()]]" (param i32)))
   (import "fixture" "retain" (func $retain (param i32)))
   (import "fixture" "impl[T] List[T].reserve_for[string]" (func $"impl[T] List[T].reserve_for[string]" (param i32 i32)))
@@ -3003,25 +3003,25 @@
     i32.add
     i32.const 972 ;; &"aa"
     i32.const 2
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[string]"
+    call $"impl[T] List[T].push[string]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 974 ;; &"ab"
     i32.const 2
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[string]"
+    call $"impl[T] List[T].push[string]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 976 ;; &"bbb"
     i32.const 3
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[string]"
+    call $"impl[T] List[T].push[string]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 979 ;; &"cc"
     i32.const 2
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[string]"
+    call $"impl[T] List[T].push[string]"
     local.get $t0
     i32.load $heap offset=8
     local.set $chunk.end
@@ -3184,17 +3184,17 @@
     i32.const 128
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[usize]"
+    call $"impl[T] List[T].push[usize]"
     local.get $t0
     i32.const 128
     i32.add
     i32.const 3
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[usize]"
+    call $"impl[T] List[T].push[usize]"
     local.get $t0
     i32.const 128
     i32.add
     i32.const 5
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[usize]"
+    call $"impl[T] List[T].push[usize]"
     local.get $t0
     i32.load $heap offset=128
     local.set $chunk.end
@@ -3457,7 +3457,7 @@
       i32.add
       i32.const 981 ;; &"new"
       i32.const 3
-      call $"impl[T] FromListLiteral[T] for List[T].literal_push[string]"
+      call $"impl[T] List[T].push[string]"
       local.get $t0
       i32.load $heap offset=8
       local.get $t0
@@ -3569,9 +3569,9 @@
       block
         loop
           local.get $t0
-          i32.const 48
+          i32.const 64
           i32.add
-          call $"impl[T, I < Iterable[T], 'a] Iterator[T] for ListSplice[T, I, 'a].next[string, List[string]]"
+          call $"impl[T, 'a] Iterator[T] for ListDrain[T, 'a].next[string]"
           local.set $items
           local.set $replacement.end
           block
@@ -3689,7 +3689,7 @@
                 if
                   i32.const 130 ;; &"index-out-of-bounds"
                   i32.const 19
-                  i32.const 304 ;; &"list index out of bounds"
+                  i32.const 254 ;; &"list index out of bounds"
                   i32.const 24
                   i32.const 6
                   call_indirect $table0 (param i32 i32 i32 i32)
@@ -3728,7 +3728,7 @@
               if
                 i32.const 176 ;; &"heap-exhausted"
                 i32.const 14
-                i32.const 252 ;; &"collection capacity does not fit the address space"
+                i32.const 348 ;; &"collection capacity does not fit the address space"
                 i32.const 50
                 i32.const 6
                 call_indirect $table0 (param i32 i32 i32 i32)

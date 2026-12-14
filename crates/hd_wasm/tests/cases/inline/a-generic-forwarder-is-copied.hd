@@ -1,0 +1,30 @@
+# @dump: wat
+# @build: dev | release
+# A generic function that forwards to its parameter's trait method is a
+# release copy, and so is the `&T` method it reaches, which reborrows:
+# `use_generic` calls `Count for Tally.weigh`. Dev keeps the call.
+trait Count:
+    fn weigh(&self, state: &mut i64) -> i64
+
+struct Tally:
+    n: i64
+
+impl Count for Tally:
+    fn weigh(&self, state: &mut i64) -> i64:
+        let i: i64 = 0
+        while i < self.n:
+            *state += i
+            i += 1
+        *state
+
+impl[T < Count] Count for &T:
+    fn weigh(&self, state: &mut i64) -> i64:
+        (*(*self)).weigh(state)
+
+fn forward[T < Count](value: &T, state: &mut i64) -> i64:
+    value.weigh(state)
+
+fn use_generic(tally: &Tally) -> i64:
+    let mut state: i64 = 0
+    forward(&tally, &mut state)
+    #^^^^^^^^^^^^^^^^^^^^^^^^^^

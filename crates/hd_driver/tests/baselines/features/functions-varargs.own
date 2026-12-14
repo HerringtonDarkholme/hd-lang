@@ -63,40 +63,55 @@ fn three(a: string, b: string, c: string) -> usize:
 >   local $1 b: string [param read]
 >   local $2 c: string [param read]
 >   local $3 $ref: List[string] [read assigned captured captured-assigned]
->   local $4 capacity: usize [read]
->   %0 = Retain %31 Entry local $0 #0 : ()
->   %1 = Retain %31 Entry local $1 #0 : ()
->   %2 = Retain %31 Entry local $2 #0 : ()
+>   local $10 capacity: usize [read]
+>   %0 = Retain %46 Entry local $0 #0 : ()
+>   %1 = Retain %46 Entry local $1 #0 : ()
+>   %2 = Retain %46 Entry local $2 #0 : ()
     total(a, b, c)
->   %3 = Read move [$0] : string
->   %4 = Intrinsic Empty [] : ()
->   %5 = Read move [$1] : string
->   %6 = Intrinsic Empty [] : ()
->   %7 = Read move [$2] : string
->   %8 = Intrinsic Empty [] : ()
->   %9 = Store [$4] 3:usize : ()
->   %10 = Read copy [$4] : usize
->   %11 = Call std/collections.list/impl[T] List[T].with_capacity[string] (%10) : List[string]
->   %12 = Break L0 %11 : never
->   %13 = Block - : List[string]
->   %14 = Scope %13 [] : List[string]
->   %15 = Box #3 #0 : ()
->   %16 = Store [$3] %14 : ()
->   %17 = FlagSet [$3] #5 : ()
->   %18 = Ref mut local frame [$3] : &mut List[string]
->   %19 = Call std/iter/FromListLiteral.literal_push for List[string] [string] via Impl (%18, %3) : ()
->   %20 = LoanEnd [%18] : ()
->   %21 = Ref mut local frame [$3] : &mut List[string]
->   %22 = Call std/iter/FromListLiteral.literal_push for List[string] [string] via Impl (%21, %5) : ()
->   %23 = LoanEnd [%21] : ()
->   %24 = Ref mut local frame [$3] : &mut List[string]
->   %25 = Call std/iter/FromListLiteral.literal_push for List[string] [string] via Impl (%24, %7) : ()
->   %26 = LoanEnd [%24] : ()
->   %27 = FlagClear [$3] #5 : ()
->   %28 = Read move [$3] : List[string]
->   %29 = Intrinsic Empty [] : ()
->   %30 = Call app/main/total[] (%28) tail : usize
->   %31 = Block %30 : usize
+>   %3 = Store [$10] 3:usize : ()
+>   %4 = Read copy [$10] : usize
+>   %5 = Call std/collections.list/impl[T] List[T].with_capacity[string] (%4) : List[string]
+>   %6 = Break L3 %5 : never
+>   %7 = Block - : List[string]
+>   %8 = Scope %7 [] : List[string]
+>   %9 = Box #3 #0 : ()
+>   %10 = Store [$3] %8 : ()
+>   %11 = FlagSet [$3] #11 : ()
+>   %12 = Ref mut local frame [$3] : &mut List[string]
+>   %13 = Read borrow [%12] : &mut List[string]
+>   %14 = Coerce %13 [Identity -] : &mut List[string]
+>   %15 = Read move [$0] : string
+>   %16 = Intrinsic Empty [] : ()
+>   %17 = Call std/collections.list/impl[T] List[T].push[string] (%14, %15) : ()
+>   %18 = Break L2 - : never
+>   %19 = Block - : ()
+>   %20 = Scope %19 [] : ()
+>   %21 = LoanEnd [%12] : ()
+>   %22 = Ref mut local frame [$3] : &mut List[string]
+>   %23 = Read borrow [%22] : &mut List[string]
+>   %24 = Coerce %23 [Identity -] : &mut List[string]
+>   %25 = Read move [$1] : string
+>   %26 = Intrinsic Empty [] : ()
+>   %27 = Call std/collections.list/impl[T] List[T].push[string] (%24, %25) : ()
+>   %28 = Break L1 - : never
+>   %29 = Block - : ()
+>   %30 = Scope %29 [] : ()
+>   %31 = LoanEnd [%22] : ()
+>   %32 = Ref mut local frame [$3] : &mut List[string]
+>   %33 = Read borrow [%32] : &mut List[string]
+>   %34 = Coerce %33 [Identity -] : &mut List[string]
+>   %35 = Read move [$2] : string
+>   %36 = Intrinsic Empty [] : ()
+>   %37 = Call std/collections.list/impl[T] List[T].push[string] (%34, %35) : ()
+>   %38 = Break L0 - : never
+>   %39 = Block - : ()
+>   %40 = Scope %39 [] : ()
+>   %41 = LoanEnd [%32] : ()
+>   %42 = FlagClear [$3] #11 : ()
+>   %43 = Read move [$3] : List[string]
+>   %44 = Intrinsic Empty [] : ()
+>   %45 = Call app/main/total[] (%43) tail : usize
+>   %46 = Block %45 : usize
 >   exit sub 0 drops [$0 $1 $2]
 >   storage sub 0: $3 slot
 >   summary kept [$0 $1 $2] writes
@@ -131,38 +146,48 @@ fn through_value(a: string, b: string) -> usize:
 >   local $0 a: string [param read]
 >   local $1 b: string [param read]
 >   local $3 $ref: List[string] [read assigned captured captured-assigned]
->   local $4 capacity: usize [read]
->   %0 = Retain %28 Entry local $0 #0 : ()
->   %1 = Retain %28 Entry local $1 #0 : ()
+>   local $8 capacity: usize [read]
+>   %0 = Retain %38 Entry local $0 #0 : ()
+>   %1 = Retain %38 Entry local $1 #0 : ()
     f := total
 >   %2 = Block - : ()
 >   %3 = Block - : ()
->   %15 = Box #3 #0 : ()
->   %28 = Block %27 : usize
+>   %11 = Box #3 #0 : ()
+>   %38 = Block %37 : usize
     f(a, b)
 >   %4 = Block - : ()
->   %5 = Read move [$0] : string
->   %6 = Intrinsic Empty [] : ()
->   %7 = Read move [$1] : string
->   %8 = Intrinsic Empty [] : ()
->   %9 = Store [$4] 2:usize : ()
->   %10 = Read copy [$4] : usize
->   %11 = Call std/collections.list/impl[T] List[T].with_capacity[string] (%10) : List[string]
->   %12 = Break L0 %11 : never
->   %13 = Block - : List[string]
->   %14 = Scope %13 [] : List[string]
->   %16 = Store [$3] %14 : ()
->   %17 = FlagSet [$3] #5 : ()
->   %18 = Ref mut local frame [$3] : &mut List[string]
->   %19 = Call std/iter/FromListLiteral.literal_push for List[string] [string] via Impl (%18, %5) : ()
->   %20 = LoanEnd [%18] : ()
->   %21 = Ref mut local frame [$3] : &mut List[string]
->   %22 = Call std/iter/FromListLiteral.literal_push for List[string] [string] via Impl (%21, %7) : ()
->   %23 = LoanEnd [%21] : ()
->   %24 = FlagClear [$3] #5 : ()
->   %25 = Read move [$3] : List[string]
->   %26 = Intrinsic Empty [] : ()
->   %27 = Call app/main/total[] (%25) tail : usize
+>   %5 = Store [$8] 2:usize : ()
+>   %6 = Read copy [$8] : usize
+>   %7 = Call std/collections.list/impl[T] List[T].with_capacity[string] (%6) : List[string]
+>   %8 = Break L2 %7 : never
+>   %9 = Block - : List[string]
+>   %10 = Scope %9 [] : List[string]
+>   %12 = Store [$3] %10 : ()
+>   %13 = FlagSet [$3] #9 : ()
+>   %14 = Ref mut local frame [$3] : &mut List[string]
+>   %15 = Read borrow [%14] : &mut List[string]
+>   %16 = Coerce %15 [Identity -] : &mut List[string]
+>   %17 = Read move [$0] : string
+>   %18 = Intrinsic Empty [] : ()
+>   %19 = Call std/collections.list/impl[T] List[T].push[string] (%16, %17) : ()
+>   %20 = Break L1 - : never
+>   %21 = Block - : ()
+>   %22 = Scope %21 [] : ()
+>   %23 = LoanEnd [%14] : ()
+>   %24 = Ref mut local frame [$3] : &mut List[string]
+>   %25 = Read borrow [%24] : &mut List[string]
+>   %26 = Coerce %25 [Identity -] : &mut List[string]
+>   %27 = Read move [$1] : string
+>   %28 = Intrinsic Empty [] : ()
+>   %29 = Call std/collections.list/impl[T] List[T].push[string] (%26, %27) : ()
+>   %30 = Break L0 - : never
+>   %31 = Block - : ()
+>   %32 = Scope %31 [] : ()
+>   %33 = LoanEnd [%24] : ()
+>   %34 = FlagClear [$3] #9 : ()
+>   %35 = Read move [$3] : List[string]
+>   %36 = Intrinsic Empty [] : ()
+>   %37 = Call app/main/total[] (%35) tail : usize
 >   exit sub 0 drops [$0 $1]
 >   storage sub 0: $3 slot
 >   summary kept [$0 $1] writes

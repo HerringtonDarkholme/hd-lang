@@ -924,7 +924,7 @@
   (import "fixture" "crossing_frame[(i32, List[string])]" (func $"crossing_frame[(i32, List[string])]" (param i64 i32 i32 i32 i32) (result i32 i32 i32)))
   (import "fixture" "rt:release_ref'1" (func $rt:release_ref'1 (param i32)))
   (import "fixture" "impl[T] List[T].with_capacity[string]" (func $"impl[T] List[T].with_capacity[string]" (param i32) (result i32 i32 i32)))
-  (import "fixture" "impl[T] FromListLiteral[T] for List[T].literal_push[string]" (func $"impl[T] FromListLiteral[T] for List[T].literal_push[string]" (param i32 i32 i32)))
+  (import "fixture" "impl[T] List[T].push[string]" (func $"impl[T] List[T].push[string]" (param i32 i32 i32)))
   (import "fixture" "signed_magnitude" (func $signed_magnitude (param i64) (result i64)))
   (import "fixture" "unsigned_width" (func $unsigned_width (param i64) (result i32)))
   (import "fixture" "rt:str" (func $rt:str (param i32) (result i32)))
@@ -1189,13 +1189,13 @@
     i32.add
     i32.const 1088 ;; &"a"
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[string]"
+    call $"impl[T] List[T].push[string]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1089 ;; &"b"
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[string]"
+    call $"impl[T] List[T].push[string]"
     local.get $t0
     i32.load $heap offset=8
     local.set $t1
@@ -1266,7 +1266,7 @@
     i32.add
     i32.const 1090 ;; &"c"
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[string]"
+    call $"impl[T] List[T].push[string]"
     local.get $t0
     i32.load $heap offset=48
     local.get $t0

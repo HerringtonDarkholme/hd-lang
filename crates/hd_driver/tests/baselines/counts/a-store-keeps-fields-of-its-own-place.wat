@@ -6,13 +6,13 @@
   (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "impl[T] List[T].with_capacity[Item]" (func $"impl[T] List[T].with_capacity[Item]" (param i32) (result i32 i32 i32)))
   (import "fixture" "impl[T] List[T].with_capacity[i64]" (func $"impl[T] List[T].with_capacity[i64]" (param i32) (result i32 i32 i32)))
-  (import "fixture" "impl[T] FromListLiteral[T] for List[T].literal_push[i64]" (func $"impl[T] FromListLiteral[T] for List[T].literal_push[i64]" (param i32 i64)))
+  (import "fixture" "impl[T] List[T].push[i64]" (func $"impl[T] List[T].push[i64]" (param i32 i64)))
   (import "fixture" "rt:new/class-3" (func $rt:new/class-3 (param i32 i32) (result i32)))
   (import "fixture" "rt:map_seed" (func $rt:map_seed (result i64)))
   (import "fixture" "impl[K < Eq & Hash, V] Map[K, V].with_capacity_seeded[string, i64]" (func $"impl[K < Eq & Hash, V] Map[K, V].with_capacity_seeded[string, i64]" (param i32 i64) (result i32 i32 i32 i32 i32 i64)))
   (import "fixture" "impl[K < Eq & Hash, V] FromMapLiteral[K, V] for Map[K, V].literal_insert[string, i64]" (func $"impl[K < Eq & Hash, V] FromMapLiteral[K, V] for Map[K, V].literal_insert[string, i64]" (param i32 i32 i32 i64)))
   (import "fixture" "rt:new/class-5" (func $rt:new/class-5 (param i32 i32) (result i32)))
-  (import "fixture" "impl[T] FromListLiteral[T] for List[T].literal_push[Item]" (func $"impl[T] FromListLiteral[T] for List[T].literal_push[Item]" (param i32 i32 i32 i32)))
+  (import "fixture" "impl[T] List[T].push[Item]" (func $"impl[T] List[T].push[Item]" (param i32 i32 i32 i32)))
   (import "fixture" "impl[T < Clone] Clone for List[T].clone[Item]" (func $"impl[T < Clone] Clone for List[T].clone[Item]" (param i32) (result i32 i32 i32)))
   (import "fixture" "impl[T, I < Unsigned] IndexMut[I] for List[T].index_mut[Item, usize]" (func $"impl[T, I < Unsigned] IndexMut[I] for List[T].index_mut[Item, usize]" (param i32 i32) (result i32)))
   (import "fixture" "release_value[List[Item]]" (func $"release_value[List[Item]]" (param i32)))
@@ -170,7 +170,7 @@
     i32.const 48
     i32.add
     i64.const 0
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[i64]"
+    call $"impl[T] List[T].push[i64]"
     local.get $t0
     i32.load $heap offset=48
     local.set $p
@@ -364,7 +364,7 @@
     local.get $t3
     local.get $t7
     i32.const 0
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[Item]"
+    call $"impl[T] List[T].push[Item]"
     local.get $t0
     i32.load $heap offset=8
     local.set $p
@@ -508,7 +508,7 @@
     i32.const 240
     i32.add
     i64.const 0
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[i64]"
+    call $"impl[T] List[T].push[i64]"
     local.get $t0
     i32.load $heap offset=240
     local.set $p
@@ -917,7 +917,7 @@
     i32.const 8
     i32.add
     i64.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[i64]"
+    call $"impl[T] List[T].push[i64]"
     local.get $t0
     i32.load $heap offset=8
     local.set $t3
@@ -1036,7 +1036,7 @@
     i32.const 8
     i32.add
     i64.const 0
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[i64]"
+    call $"impl[T] List[T].push[i64]"
     local.get $t0
     i32.load $heap offset=8
     local.set $t1
@@ -1299,7 +1299,7 @@
     i32.const 8
     i32.add
     i64.const 9
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[i64]"
+    call $"impl[T] List[T].push[i64]"
     local.get $t0
     i32.load $heap offset=8
     local.set $t1

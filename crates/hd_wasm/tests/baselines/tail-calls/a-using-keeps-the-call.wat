@@ -3,11 +3,9 @@
   (import "fixture" "retain_known" (func $retain_known (param i32)))
   (import "fixture" "impl[T] List[T].reserve_for[i64]" (func $"impl[T] List[T].reserve_for[i64]" (param i32 i32)))
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
-  (import "fixture" "rt:panic" (func $rt:panic))
-  (import "fixture" "stack" (global $stack (mut i32)))
-  (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
+  (import "fixture" "impl[T] List[T].push[i64]" (func $"impl[T] List[T].push[i64]" (param i32 i64)))
   (import "fixture" "forbid" (global $forbid (mut i32)))
-  (import "fixture" "heap" (memory $heap 129))
+  (import "fixture" "heap" (memory $heap 1))
   (import "fixture" "table0" (table $table0 2 funcref))
   (func $"impl Disposable for Res.dispose" (param $self i32) (local $size i32)
     ;; 12 |         self.log.push(1)
@@ -83,62 +81,21 @@
     i64.const 2
     i64.mul
   )
-  (func $guarded (param $log i32) (param $n i64) (result i64) (local $t0 i32)
-    ;; 19 |     using r = Res { log: log }
-    global.get $stack
-    global.get $stack_limit
-    i32.sub
-    i32.const 16
-    i32.lt_u
-    if
-      call $rt:panic
-      unreachable
-    end
-    global.get $stack
-    i32.const 16
-    i32.sub
-    local.tee $t0
-    global.set $stack
-    local.get $t0
-    i64.const 0
-    i64.store $heap
-    local.get $t0
-    local.get $log
-    i32.store $heap offset=8
+  (func $guarded (param $log i32) (param $n i64) (result i64)
     ;; 20 |     twice(n)
     local.get $n
     call $twice
-    local.set $n
     ;; 19 |     using r = Res { log: log }
     global.get $forbid
     i32.const 1
     i32.add
     global.set $forbid
-    local.get $t0
-    i32.const 8
-    i32.add
-    call $"impl Disposable for Res.dispose"
+    local.get $log
+    i64.const 1
+    call $"impl[T] List[T].push[i64]"
     global.get $forbid
     i32.const -1
     i32.add
     global.set $forbid
-    local.get $t0
-    i32.load $heap offset=8
-    local.tee $log
-    if
-      local.get $log
-      i32.const 8
-      i32.sub
-      i32.load $heap
-      if
-        local.get $log
-        call $rt:release_ref
-      end
-    end
-    local.get $n
-    local.get $t0
-    i32.const 16
-    i32.add
-    global.set $stack
   )
 )

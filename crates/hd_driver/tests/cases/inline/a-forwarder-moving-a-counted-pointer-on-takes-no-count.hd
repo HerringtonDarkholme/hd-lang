@@ -1,0 +1,31 @@
+# @dump: counts
+# @build: dev | release
+# A forwarder that takes a counted pointer owned and passes it whole to
+# an inner call that keeps it is copied. The copy binds the pointer as a
+# value and moves the caller's argument on, as the outer call did. No
+# retain or release here.
+struct Edge:
+    from: usize
+    to: usize
+
+struct Vector[T]:
+    storage: List[T?] = []
+    last_index: usize = 0
+
+impl[T < Copy] Vector[T]:
+    fn at_put(&mut self, index: usize, value: T) -> void:
+        while index >= self.storage.len():
+            self.storage.push(.None)
+        self.storage[index] = .Some(value)
+        self.last_index = index + 1
+
+    fn append(&mut self, value: T) -> void:
+        self.at_put(self.last_index, value)
+
+struct Graph:
+    edges: Vector[*Edge]
+
+impl Graph:
+    fn add_edge(&mut self, from: usize, to: usize) -> void:
+        self.edges.append(box(Edge { from, to }))
+        #^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^

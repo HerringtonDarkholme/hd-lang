@@ -18,10 +18,6 @@ impl Disposable for Res:
 >   retain *mut List[string] (second owner)
 >   retain string (stored)
 >   release *mut List[string] (last use)
-> app/main/impl Disposable for Res.dispose
->   retain *mut List[string] (second owner)
->   retain string (stored)
->   release *mut List[string] (last use)
 
 fn must(s: string, n: i32) -> usize:
     t := s + "!"

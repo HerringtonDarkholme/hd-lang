@@ -128,22 +128,23 @@ fn listed() -> usize:
 >   local $0 n: usize [read assigned captured captured-assigned]
 >   local $1 $ref: List[fn() -> ()] [read assigned captured captured-assigned]
 >   local $2 fs: List[fn() -> ()] [read assigned captured]
->   local $3 capacity: usize [read]
+>   local $4 item: fn() -> () [read]
+>   local $5 capacity: usize [read]
 >   %0 = Box #0 #1 : ()
 >   %1 = Store [$0] 0:usize : ()
 >   %8 = Box #1 #0 : ()
->   %27 = Box #2 #0 : ()
->   %40 = Drop [$0] : ()
->   %41 = Block %38 : usize
+>   %35 = Box #2 #0 : ()
+>   %48 = Drop [$0] : ()
+>   %49 = Block %46 : usize
     let fs: List[fn() -> void] = [fn() -> void: n += 1]
->   %2 = Store [$3] 1:usize : ()
->   %3 = Read copy [$3] : usize
+>   %2 = Store [$5] 1:usize : ()
+>   %3 = Read copy [$5] : usize
 >   %4 = Call std/collections.list/impl[T] List[T].with_capacity[fn() -> ()] (%3) : List[fn() -> ()]
->   %5 = Break L0 %4 : never
+>   %5 = Break L1 %4 : never
 >   %6 = Block - : List[fn() -> ()]
 >   %7 = Scope %6 [] : List[fn() -> ()]
 >   %9 = Store [$1] %7 : ()
->   %10 = FlagSet [$1] #4 : ()
+>   %10 = FlagSet [$1] #6 : ()
 >   %11 = Retain %18 Entry captures #0 : ()
 >   %12 = Read copy [$0] : usize
 >   %13 = Prim Add [%12 1:usize] : usize
@@ -155,26 +156,34 @@ fn listed() -> usize:
 >   %19 = Closure #1 : fn() -> ()
 >   %20 = Retain %19 Operation captures #0 : ()
 >   %21 = Ref mut local frame [$1] : &mut List[fn() -> ()]
->   %22 = Call std/iter/FromListLiteral.literal_push for List[fn() -> ()] [fn() -> ()] via Impl (%21, %19) : ()
->   %22 keeps %19
->   %23 = LoanEnd [%21] : ()
->   %24 = FlagClear [$1] #4 : ()
->   %25 = Read move [$1] : List[fn() -> ()]
+>   %22 = Store [$4] %19 : ()
+>   %23 = Read borrow [%21] : &mut List[fn() -> ()]
+>   %24 = Coerce %23 [Identity -] : &mut List[fn() -> ()]
+>   %25 = Read move [$4] : fn() -> ()
 >   %26 = Intrinsic Empty [] : ()
->   %28 = Store [$2] %25 : ()
+>   %27 = Call std/collections.list/impl[T] List[T].push[fn() -> ()] (%24, %25) : ()
+>   %27 keeps %25
+>   %28 = Break L0 - : never
+>   %29 = Block - : ()
+>   %30 = Scope %29 [] : ()
+>   %31 = LoanEnd [%21] : ()
+>   %32 = FlagClear [$1] #6 : ()
+>   %33 = Read move [$1] : List[fn() -> ()]
+>   %34 = Intrinsic Empty [] : ()
+>   %36 = Store [$2] %33 : ()
     fs[0]()
->   %29 = Ref local frame [$2] : &List[fn() -> ()]
->   %30 = Call std/ops/Index.index for List[fn() -> ()] [usize] via Impl (%29, 0:usize) : &(fn() -> ())
->   %31 = LoanEnd [%29] : ()
->   %32 = Read copy [*%30] : fn() -> ()
->   %33 = Retain %32 Value #0 : ()
->   %34 = Drop [%30] : ()
->   %35 = CallValue %32 [] : ()
->   %36 = Drop [%32] : ()
->   %37 = Drop [$2] : ()
+>   %37 = Ref local frame [$2] : &List[fn() -> ()]
+>   %38 = Call std/ops/Index.index for List[fn() -> ()] [usize] via Impl (%37, 0:usize) : &(fn() -> ())
+>   %39 = LoanEnd [%37] : ()
+>   %40 = Read copy [*%38] : fn() -> ()
+>   %41 = Retain %40 Value #0 : ()
+>   %42 = Drop [%38] : ()
+>   %43 = CallValue %40 [] : ()
+>   %44 = Drop [%40] : ()
+>   %45 = Drop [$2] : ()
     n
->   %38 = Read copy [$0] : usize
->   %39 = Drop [$0] : ()
+>   %46 = Read copy [$0] : usize
+>   %47 = Drop [$0] : ()
 >   exit sub 0 drops [$0]
 >   exit sub 1 drops [$0]
 >   storage sub 0: $0 cell, $1 slot, $2 slot

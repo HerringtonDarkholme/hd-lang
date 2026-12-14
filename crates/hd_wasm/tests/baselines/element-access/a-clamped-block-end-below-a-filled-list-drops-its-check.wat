@@ -15,7 +15,7 @@
             local.set $t1
             block
               local.get $t2
-              i32.const 16
+              i32.const 16 ;; &"heap-exhausted"
               i32.shr_u
               i32.const 1
               i32.add

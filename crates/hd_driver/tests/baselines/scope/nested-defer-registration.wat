@@ -4,13 +4,11 @@
   (import "fixture" "impl[T] List[T].reserve_for[i32]" (func $"impl[T] List[T].reserve_for[i32]" (param i32 i32)))
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "rt:panic" (func $rt:panic))
-  (import "fixture" "impl[$ R, 'a, F < FnMut() -> void $ R & 'a] Disposable[$ R] for DeferGuard[F, $ R, 'a].dispose[{open row}, nested#closure2]" (func $"impl[$ R, 'a, F < FnMut() -> void $ R & 'a] Disposable[$ R] for DeferGuard[F, $ R, 'a].dispose[{open row}, nested#closure2]" (param i32 i32)))
-  (import "fixture" "impl[$ R, 'a, F < FnMut() -> void $ R & 'a] Disposable[$ R] for DeferGuard[F, $ R, 'a].dispose[{open row}, nested#closure1]" (func $"impl[$ R, 'a, F < FnMut() -> void $ R & 'a] Disposable[$ R] for DeferGuard[F, $ R, 'a].dispose[{open row}, nested#closure1]" (param i32 i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "forbid" (global $forbid (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (import "fixture" "table0" (table $table0 4 funcref))
+  (import "fixture" "table0" (table $table0 2 funcref))
   (func $nested#1 (param $env i32) (param $ctx i32)
     ;; 8 |     defer(fn() -> void: log.push(+1))
     local.get $env
@@ -147,19 +145,19 @@
       end
     end
   )
-  (func $nested (param $log i32) (param $early i32) (result i32) (local $t0 i32) (local $t1 i32)
+  (func $nested (param $log i32) (param $early i32) (result i32) (local $t0 i32)
     ;; 8 |     defer(fn() -> void: log.push(+1))
     global.get $stack
     global.get $stack_limit
     i32.sub
-    i32.const 32
+    i32.const 16
     i32.lt_u
     if
       call $rt:panic
       unreachable
     end
     global.get $stack
-    i32.const 32
+    i32.const 16
     i32.sub
     local.tee $t0
     global.set $stack
@@ -175,29 +173,11 @@
           call $retain_known
         end
       end
-      local.get $t0
-      i64.const 0
-      i64.store $heap
-      local.get $t0
-      i32.const 1
-      i32.store $heap offset=12
-      local.get $t0
-      local.get $log
-      i32.store $heap offset=8
     ;; 9 |     if early:
       local.get $early
       if
     ;; 10 |         defer(fn() -> void: log.push(+2))
         block
-          local.get $t0
-          i64.const 0
-          i64.store $heap offset=16
-          local.get $t0
-          i32.const 0
-          i32.store $heap offset=28
-          local.get $t0
-          i32.const 0
-          i32.store $heap offset=24
           block
             block
               local.get $log
@@ -211,12 +191,6 @@
                   call $retain_known
                 end
               end
-              local.get $t0
-              i32.const 2
-              i32.store $heap offset=28
-              local.get $t0
-              local.get $log
-              i32.store $heap offset=24
               i32.const 3
               local.set $early
               br 1
@@ -228,24 +202,25 @@
           i32.add
           global.set $forbid
           local.get $t0
-          i32.const 24
+          local.get $log
+          i32.store $heap offset=12
+          local.get $t0
+          i32.const 8
           i32.add
           i32.const 0
-          call $"impl[$ R, 'a, F < FnMut() -> void $ R & 'a] Disposable[$ R] for DeferGuard[F, $ R, 'a].dispose[{open row}, nested#closure2]"
+          call $nested#2
           global.get $forbid
           i32.const -1
           i32.add
           global.set $forbid
-          local.get $t0
-          i32.load $heap offset=24
-          local.tee $t1
+          local.get $log
           if
-            local.get $t1
+            local.get $log
             i32.const 8
             i32.sub
             i32.load $heap
             if
-              local.get $t1
+              local.get $log
               call $rt:release_ref
             end
           end
@@ -255,10 +230,13 @@
           global.set $forbid
     ;; 8 |     defer(fn() -> void: log.push(+1))
           local.get $t0
+          local.get $log
+          i32.store $heap offset=12
+          local.get $t0
           i32.const 8
           i32.add
           i32.const 0
-          call $"impl[$ R, 'a, F < FnMut() -> void $ R & 'a] Disposable[$ R] for DeferGuard[F, $ R, 'a].dispose[{open row}, nested#closure1]"
+          call $nested#1
     ;; 10 |         defer(fn() -> void: log.push(+2))
           global.get $forbid
           i32.const -1
@@ -275,9 +253,7 @@
               call $rt:release_ref
             end
           end
-          local.get $t0
-          i32.load $heap offset=8
-          local.tee $log
+          local.get $log
           if
             local.get $log
             i32.const 8
@@ -298,24 +274,25 @@
       i32.add
       global.set $forbid
       local.get $t0
+      local.get $log
+      i32.store $heap offset=12
+      local.get $t0
       i32.const 8
       i32.add
       i32.const 0
-      call $"impl[$ R, 'a, F < FnMut() -> void $ R & 'a] Disposable[$ R] for DeferGuard[F, $ R, 'a].dispose[{open row}, nested#closure1]"
+      call $nested#1
       global.get $forbid
       i32.const -1
       i32.add
       global.set $forbid
-      local.get $t0
-      i32.load $heap offset=8
-      local.tee $early
+      local.get $log
       if
-        local.get $early
+        local.get $log
         i32.const 8
         i32.sub
         i32.load $heap
         if
-          local.get $early
+          local.get $log
           call $rt:release_ref
         end
       end
@@ -335,7 +312,7 @@
     end
     local.get $early
     local.get $t0
-    i32.const 32
+    i32.const 16
     i32.add
     global.set $stack
   )

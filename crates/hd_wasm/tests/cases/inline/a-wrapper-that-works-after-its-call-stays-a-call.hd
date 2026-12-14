@@ -1,0 +1,22 @@
+# @dump: wat
+# @build: release
+# A wrapper that works after its one call stays a call: copying it
+# would add its work, not replace one call with another.
+struct Pair:
+    a: i64
+    b: i64
+
+fn sum(pair: &Pair, out: &mut i64) -> i64:
+    let i: i64 = 0
+    while i < pair.a:
+        *out += pair.b
+        i += 1
+    *out
+
+fn after(pair: &Pair, out: &mut i64) -> i64:
+    sum(pair, out) + 1
+
+fn use_after(pair: Pair) -> i64:
+    let mut out: i64 = 0
+    after(&pair, &mut out) + out
+    #^^^^^^^^^^^^^^^^^^^^^^^^^^^^

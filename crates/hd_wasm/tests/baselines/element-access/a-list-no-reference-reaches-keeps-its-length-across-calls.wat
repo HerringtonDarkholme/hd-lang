@@ -2,7 +2,7 @@
 (module
   (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "impl[T] List[T].with_capacity[i64]" (func $"impl[T] List[T].with_capacity[i64]" (param i32) (result i32 i32 i32)))
-  (import "fixture" "impl[T] FromListLiteral[T] for List[T].literal_push[i64]" (func $"impl[T] FromListLiteral[T] for List[T].literal_push[i64]" (param i32 i64)))
+  (import "fixture" "impl[T] List[T].push[i64]" (func $"impl[T] List[T].push[i64]" (param i32 i64)))
   (import "fixture" "signed_magnitude" (func $signed_magnitude (param i64) (result i64)))
   (import "fixture" "unsigned_width" (func $unsigned_width (param i64) (result i32)))
   (import "fixture" "release_value[Bag]" (func $"release_value[Bag]" (param i32)))
@@ -74,22 +74,22 @@
     i32.const 8
     i32.add
     i64.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[i64]"
+    call $"impl[T] List[T].push[i64]"
     local.get $t0
     i32.const 8
     i32.add
     i64.const 2
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[i64]"
+    call $"impl[T] List[T].push[i64]"
     local.get $t0
     i32.const 8
     i32.add
     i64.const 3
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[i64]"
+    call $"impl[T] List[T].push[i64]"
     local.get $t0
     i32.const 8
     i32.add
     i64.const 4
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[i64]"
+    call $"impl[T] List[T].push[i64]"
     local.get $t0
     i32.load $heap offset=8
     local.set $t1
@@ -245,17 +245,17 @@
     i32.const 96
     i32.add
     i64.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[i64]"
+    call $"impl[T] List[T].push[i64]"
     local.get $t0
     i32.const 96
     i32.add
     i64.const 2
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[i64]"
+    call $"impl[T] List[T].push[i64]"
     local.get $t0
     i32.const 96
     i32.add
     i64.const 3
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[i64]"
+    call $"impl[T] List[T].push[i64]"
     local.get $t0
     i32.load $heap offset=96
     local.get $t0
@@ -316,17 +316,17 @@
     i32.const 136
     i32.add
     i64.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[i64]"
+    call $"impl[T] List[T].push[i64]"
     local.get $t0
     i32.const 136
     i32.add
     i64.const 2
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[i64]"
+    call $"impl[T] List[T].push[i64]"
     local.get $t0
     i32.const 136
     i32.add
     i64.const 3
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[i64]"
+    call $"impl[T] List[T].push[i64]"
     local.get $t0
     i32.load $heap offset=136
     local.get $t0
@@ -387,17 +387,17 @@
     i32.const 176
     i32.add
     i64.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[i64]"
+    call $"impl[T] List[T].push[i64]"
     local.get $t0
     i32.const 176
     i32.add
     i64.const 2
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[i64]"
+    call $"impl[T] List[T].push[i64]"
     local.get $t0
     i32.const 176
     i32.add
     i64.const 3
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[i64]"
+    call $"impl[T] List[T].push[i64]"
     local.get $t0
     i32.load $heap offset=176
     local.get $t0
@@ -458,12 +458,12 @@
     i32.const 216
     i32.add
     i64.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[i64]"
+    call $"impl[T] List[T].push[i64]"
     local.get $t0
     i32.const 216
     i32.add
     i64.const 2
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[i64]"
+    call $"impl[T] List[T].push[i64]"
     local.get $t0
     i32.load $heap offset=216
     local.get $t0
@@ -698,7 +698,7 @@
     ;; 40 |     s
     local.get $s
   )
-  (func $pick (param $b i32) (param $whole i32) (result i64) (local $ys.buffer.capacity i32) (local $ys.buffer.ptr i32) (local $t0 i32) (local $s i64) (local $t1 i32) (local $key i32)
+  (func $pick (param $b i32) (param $whole i32) (result i64) (local $t1 i32) (local $t2 i32) (local $t0 i32) (local $s i64) (local $t3 i32) (local $key i32)
     ;; 18 |     ys := if whole: b.items.clone() else: [9i64]
     global.get $stack
     global.get $stack_limit
@@ -719,21 +719,21 @@
       local.get $b
       call $"impl[T < Clone] Clone for List[T].clone[i64]"
       local.set $whole
-      local.set $ys.buffer.capacity
+      local.set $t1
     else
       i32.const 1
       call $"impl[T] List[T].with_capacity[i64]"
       local.set $whole
-      local.set $ys.buffer.capacity
-      local.set $ys.buffer.ptr
+      local.set $t1
+      local.set $t2
       local.get $t0
       i64.const 0
       i64.store $heap
       local.get $t0
-      local.get $ys.buffer.ptr
+      local.get $t2
       i32.store $heap offset=8
       local.get $t0
-      local.get $ys.buffer.capacity
+      local.get $t1
       i32.store $heap offset=12
       local.get $t0
       local.get $whole
@@ -757,7 +757,7 @@
       i32.const 8
       i32.add
       i64.const 9
-      call $"impl[T] FromListLiteral[T] for List[T].literal_push[i64]"
+      call $"impl[T] List[T].push[i64]"
       local.get $t0
       i32.load $heap offset=8
       local.get $t0
@@ -774,22 +774,22 @@
       i32.const 0
       i32.store $heap offset=16
       local.set $whole
-      local.set $ys.buffer.capacity
+      local.set $t1
     end
-    local.set $ys.buffer.ptr
+    local.set $t2
     ;; 21 |     for i in 0..n:
     block
       loop
-        local.get $t1
+        local.get $t3
         local.get $whole
         i32.lt_u
         i32.eqz
         br_if 1
-        local.get $t1
-        local.get $t1
+        local.get $t3
+        local.get $t3
         i32.const 1
         i32.add
-        local.set $t1
+        local.set $t3
     ;; 22 |         drain(b)
         local.get $b
         call $drain
@@ -807,7 +807,7 @@
           unreachable
         end
         local.get $s
-        local.get $ys.buffer.ptr
+        local.get $t2
         local.get $key
         i32.const 8
         i32.mul
@@ -819,8 +819,8 @@
         br 0
       end
     end
-    local.get $ys.buffer.ptr
-    local.get $ys.buffer.capacity
+    local.get $t2
+    local.get $t1
     local.get $whole
     call $rt:release_spilled
     ;; 24 |     s

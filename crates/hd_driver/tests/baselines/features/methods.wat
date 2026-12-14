@@ -4,6 +4,7 @@
   (import "fixture" "impl[T] List[T].reserve_for[string]" (func $"impl[T] List[T].reserve_for[string]" (param i32 i32)))
   (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "impl[T] Clone for T by Structure.clone[Shelf]" (func $"impl[T] Clone for T by Structure.clone[Shelf]" (param i32) (result i32 i32 i32)))
+  (import "fixture" "impl[T] List[T].push[string]" (func $"impl[T] List[T].push[string]" (param i32 i32 i32)))
   (import "fixture" "rt:release_spilled'2" (func $rt:release_spilled'2 (param i32 i32 i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
@@ -184,6 +185,7 @@
     local.get $t0
     local.get $t1
     i32.store $heap offset=64
+    ;; 24 |     t.by_mut(b)
     local.get $t0
     i32.const 1
     i32.store $heap offset=68
@@ -202,13 +204,12 @@
     local.get $t0
     i32.const 1
     i32.store $heap offset=88
-    ;; 24 |     t.by_mut(b)
     local.get $t0
     i32.const 56
     i32.add
     local.get $b.0
     local.get $b.1
-    call $"impl Shelf.by_mut"
+    call $"impl[T] List[T].push[string]"
     ;; 25 |     s.by_ref() + s.by_self() + t.consume().len()
     local.get $t0
     i32.const 8

@@ -2,63 +2,63 @@
 app/main/scoped
   local $0 first: i64 [param read]
   local $1 second: i64 [param read]
-  local $2 $ref: DeferGuard[closure fn() -> (), $ Console] [:= read assigned captured captured-assigned]
+  local $2 $ref: DeferGuard[closure fn() -> (), $ Console] [:= read assigned mutated]
   local $3 a: usize [:= read assigned]
-  local $4 action: closure fn() -> () [read]
-  %0 = Retain %47 Cold row #0 : ()
-  %1 = Retain %47 Materialize row #0 : ()
-  %2 = Release %47 FrameDrop row #2 : ()
-  %3 = Release %47 FrameDrop child #2 : ()
+  local $5 action: closure fn() -> () [read]
+  %0 = Retain %48 Cold row #0 : ()
+  %1 = Retain %48 Materialize row #0 : ()
+  %2 = Release %48 FrameDrop row #2 : ()
+  %3 = Release %48 FrameDrop child #2 : ()
   %4 = Call std/console/println[string] ("cleanup") tail : ()
   %5 = Block - : ()
   %6 = Closure #1 : closure fn() -> ()
-  %7 = Store [$4] %6 : ()
-  %8 = Read move [$4] : closure fn() -> ()
+  %7 = Store [$5] %6 : ()
+  %8 = Read move [$5] : closure fn() -> ()
   %9 = Intrinsic Empty [] : ()
   %10 = NewStruct [%8] : DeferGuard[closure fn() -> (), $ Console]
-  %11 = Break L0 %10 : never
+  %11 = Break L1 %10 : never
   %12 = Block - : DeferGuard[closure fn() -> (), $ Console]
   %13 = Scope %12 [] : DeferGuard[closure fn() -> (), $ Console]
-  %14 = Box #2 #1 : ()
-  %15 = Store [$2] %13 : ()
-  %16 = Call app/main/text[] (1:i32) : string
-  %17 = Read copy [$0] : i64
-  %18 = Await app/main/nap[] (%17) : string
-  %19 = Release %18 Operation child #2 : ()
-  %20 = Call app/main/total[] (%16, %18) : usize
-  %21 = Retain %20 Operation operand 0 #0 : ()
-  %22 = Retain %20 Operation operand 1 #0 : ()
-  %23 = Drop [%18] : ()
-  %24 = Drop [%16] : ()
-  %25 = Store [$3] %20 : ()
-  %26 = Read copy [$3] : usize
-  %27 = Call app/main/text[] (2:i32) : string
-  %28 = Read copy [$1] : i64
-  %29 = Await app/main/nap[] (%28) : string
-  %30 = Release %29 Operation child #2 : ()
-  %31 = Call app/main/total[] (%27, %29) : usize
-  %32 = Retain %31 Operation operand 0 #0 : ()
-  %33 = Retain %31 Operation operand 1 #0 : ()
-  %34 = Drop [%29] : ()
-  %35 = Drop [%27] : ()
-  %36 = Prim Add [%26 %31] : usize
-  %37 = Ref mut local [$2] : &mut DeferGuard[closure fn() -> (), $ Console]
-  %38 = Call std/ops/Disposable.dispose for DeferGuard[closure fn() -> (), $ Console] [$ Console] via Impl (%37) : ()
-  %39 = Retain %38 Operation row #0 : ()
-  %40 = Release %38 Operation row #2 : ()
-  %41 = LoanEnd [%37] : ()
-  %42 = Block - : ()
-  %43 = Scope %42 - : ()
-  %44 = Drop [$2] : ()
-  %45 = Block %36 : usize
-  %46 = Scope %45 [] : usize
-  %47 = Block %46 : usize
-  %68 = Drop [$2] : ()
-  %69 = Block - : ()
+  %14 = Store [$2] %13 : ()
+  %15 = Call app/main/text[] (1:i32) : string
+  %16 = Read copy [$0] : i64
+  %17 = Await app/main/nap[] (%16) : string
+  %18 = Release %17 Operation child #2 : ()
+  %19 = Call app/main/total[] (%15, %17) : usize
+  %20 = Retain %19 Operation operand 0 #0 : ()
+  %21 = Retain %19 Operation operand 1 #0 : ()
+  %22 = Drop [%17] : ()
+  %23 = Drop [%15] : ()
+  %24 = Store [$3] %19 : ()
+  %25 = Read copy [$3] : usize
+  %26 = Call app/main/text[] (2:i32) : string
+  %27 = Read copy [$1] : i64
+  %28 = Await app/main/nap[] (%27) : string
+  %29 = Release %28 Operation child #2 : ()
+  %30 = Call app/main/total[] (%26, %28) : usize
+  %31 = Retain %30 Operation operand 0 #0 : ()
+  %32 = Retain %30 Operation operand 1 #0 : ()
+  %33 = Drop [%28] : ()
+  %34 = Drop [%26] : ()
+  %35 = Prim Add [%25 %30] : usize
+  %36 = Read borrow [$2 .action] : closure fn() -> ()
+  %37 = CallValue %36 [] : ()
+  %38 = Retain %37 Operation row #0 : ()
+  %39 = Release %37 Operation row #2 : ()
+  %40 = Break L3 - : never
+  %41 = Block - : ()
+  %42 = Scope %41 [] : ()
+  %43 = Block - : ()
+  %44 = Scope %43 - : ()
+  %45 = Drop [$2] : ()
+  %46 = Block %35 : usize
+  %47 = Scope %46 [] : usize
+  %48 = Block %47 : usize
+  %73 = Drop [$2] : ()
+  %74 = Block - : ()
   exit sub 0 drops [$2]
-  exit sub 0 nodes: %69 -> out
-  exit sub 0 entries: %56 -> %69, %66 -> %69
-  storage sub 0: $2 cell
+  exit sub 0 nodes: %74 -> out
+  exit sub 0 entries: %59 -> %74, %71 -> %74
   summary none
-  cancel %18 releases [%16 %460 %54 %4294967295]
-  cancel %29 releases [%27 %466 %64 %4294967295]
+  cancel %17 releases [%15 %200 %57 %4294967295]
+  cancel %28 releases [%26 %220 %69 %4294967295]

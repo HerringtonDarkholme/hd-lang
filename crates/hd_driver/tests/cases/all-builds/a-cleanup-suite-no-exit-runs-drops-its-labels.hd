@@ -1,0 +1,12 @@
+# @dump: stdout
+# @build: dev | checked | release | release checked
+# A `defer` guard's `dispose` forwards to its action through a function
+# value. In release its copy, with its own labelled block, stands in the
+# cleanup suite. No way out of `main` runs that suite, as `main` panics:
+# the suite is deleted, and its labels with it.
+use std.ops.defer
+
+pub fn main() -> void $ Console:
+    defer(fn() -> void: panic("cleanup must not run"))
+    println("before")
+    panic("boom")

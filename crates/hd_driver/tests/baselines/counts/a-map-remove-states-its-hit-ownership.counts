@@ -5,10 +5,6 @@
 # A remove hit moves the value out of the entry it removes to its result, with no copy and release, and ends the table's key count; scalar parts need none, and constant keys still clean up the stored key.
 fn remove_value[V](values: &mut Map[string, V], key: string) -> V?:
     values.remove(&key)
-> app/main/remove_value
->   release string (last use)
-> app/main/remove_value
->   release string (last use)
 
 fn text(values: &mut Map[string, string], key: string) -> string?:
     remove_value(values, key)

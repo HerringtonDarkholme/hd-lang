@@ -19,10 +19,6 @@ impl Disposable for Res:
 >   retain *mut List[string] (second owner)
 >   retain string (stored)
 >   release *mut List[string] (last use)
-> app/main/impl Disposable for Res.dispose
->   retain *mut List[string] (second owner)
->   retain string (stored)
->   release *mut List[string] (last use)
 
 fn two(log: *mut List[string], a: string, b: string) -> usize:
     using first = Res { name: a, log: log }
@@ -44,4 +40,8 @@ fn per_round(log: *mut List[string], xs: List[string]) -> void:
 
 fn by_ref(r: &mut Res) -> usize:
     using held = r
+> app/main/by_ref
+>   retain *mut List[string] (second owner)
+>   retain string (stored)
+>   release *mut List[string] (last use)
     held.name.len()

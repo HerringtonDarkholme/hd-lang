@@ -1,0 +1,40 @@
+# @dump: stdout
+# @build: dev | checked | release | release checked
+# A `using` suite runs as a copy on each way out of its scope: the end,
+# a `break`, a `return` and a `?`. In release the `dispose` forwarder and
+# the `push` it leaves are copied into each, and each copy binds its own
+# locals, so the borrowed parameter `push` binds is bound once per copy.
+use std.ops.Disposable
+
+struct Marker['a]:
+    sink: &'a mut List[usize]
+    code: usize
+
+impl['a] Disposable for Marker['a]:
+    fn dispose(&mut self) -> void:
+        self.sink.push(self.code)
+
+fn half(n: usize) -> usize?:
+    if n % 2 == 0: .Some(n / 2) else: .None
+
+fn walk(sink: &mut List[usize], stop: usize, fail: usize) -> usize?:
+    let mut total: usize = 0
+    for n in 0..10:
+        using mark = Marker { sink: sink, code: n }
+        if n == stop:
+            break
+        if n == 7:
+            return .Some(total + 100)
+        total += half(if n == fail: 1 else: n * 2)?
+    .Some(total)
+
+pub fn main() -> void $ Console:
+    let mut ends: List[usize] = []
+    println(debug(walk(&mut ends, 4, 99)))
+    println(debug(ends))
+    let mut returns: List[usize] = []
+    println(debug(walk(&mut returns, 99, 99)))
+    println(debug(returns))
+    let mut fails: List[usize] = []
+    println(debug(walk(&mut fails, 99, 2)))
+    println(debug(fails))

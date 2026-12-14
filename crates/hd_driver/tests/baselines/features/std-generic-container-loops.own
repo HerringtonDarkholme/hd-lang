@@ -195,60 +195,78 @@ pub fn numbers(a: i64, b: i64, c: i64) -> i64:
 >   local $2 c: i64 [param read]
 >   local $3 q: Queue[i64] [read assigned captured captured-assigned]
 >   local $4 saved: List[i64] [:= read assigned captured]
->   local $6 capacity: usize [read]
->   %0 = Store [$6] 0:usize : ()
->   %1 = Read copy [$6] : usize
+>   local $6 value: i64 [read]
+>   local $8 value: i64 [read]
+>   local $10 value: i64 [read]
+>   local $12 capacity: usize [read]
+>   %0 = Store [$12] 0:usize : ()
+>   %1 = Read copy [$12] : usize
 >   %2 = Call std/collections.list/impl[T] List[T].with_capacity[i64] (%1) : List[i64]
->   %3 = Break L0 %2 : never
+>   %3 = Break L3 %2 : never
 >   %4 = Block - : List[i64]
 >   %5 = Scope %4 [] : List[i64]
 >   %6 = NewStruct [%5] : Queue[i64]
->   %7 = Break L1 %6 : never
+>   %7 = Break L4 %6 : never
 >   %8 = Block - : Queue[i64]
 >   %9 = Scope %8 [] : Queue[i64]
 >   %10 = Box #3 #0 : ()
 >   %11 = Store [$3] %9 : ()
->   %27 = Box #4 #0 : ()
->   %46 = Block %43 : i64
+>   %42 = Box #4 #0 : ()
+>   %61 = Block %58 : i64
     q.add(a)
->   %12 = Ref mut local frame [$3] : &mut Queue[i64]
->   %13 = Read copy [$0] : i64
->   %14 = Call app/main/impl[T < Copy & Ord] Queue[T].add[i64] (%12, %13) : ()
->   %15 = LoanEnd [%12] : ()
+>   %12 = Read copy [$0] : i64
+>   %13 = Store [$10] %12 : ()
+>   %14 = Ref mut local frame [$3 .items] : &mut List[i64]
+>   %15 = Read copy [$10] : i64
+>   %16 = Call std/collections.list/impl[T] List[T].push[i64] (%14, %15) : ()
+>   %17 = LoanEnd [%14] : ()
+>   %18 = Break L2 - : never
+>   %19 = Block - : ()
+>   %20 = Scope %19 [] : ()
     q.add(b)
->   %16 = Ref mut local frame [$3] : &mut Queue[i64]
->   %17 = Read copy [$1] : i64
->   %18 = Call app/main/impl[T < Copy & Ord] Queue[T].add[i64] (%16, %17) : ()
->   %19 = LoanEnd [%16] : ()
+>   %21 = Read copy [$1] : i64
+>   %22 = Store [$8] %21 : ()
+>   %23 = Ref mut local frame [$3 .items] : &mut List[i64]
+>   %24 = Read copy [$8] : i64
+>   %25 = Call std/collections.list/impl[T] List[T].push[i64] (%23, %24) : ()
+>   %26 = LoanEnd [%23] : ()
+>   %27 = Break L1 - : never
+>   %28 = Block - : ()
+>   %29 = Scope %28 [] : ()
     q.add(c)
->   %20 = Ref mut local frame [$3] : &mut Queue[i64]
->   %21 = Read copy [$2] : i64
->   %22 = Call app/main/impl[T < Copy & Ord] Queue[T].add[i64] (%20, %21) : ()
->   %23 = LoanEnd [%20] : ()
-    saved := q.items.clone()
->   %24 = Ref local frame [$3 .items] : &List[i64]
->   %25 = Call std/core/Clone.clone for List[i64] [] via Impl (%24) : List[i64]
->   %26 = LoanEnd [%24] : ()
->   %28 = Store [$4] %25 : ()
-    q.settle(0, c)
->   %29 = Ref mut local frame [$3] : &mut Queue[i64]
 >   %30 = Read copy [$2] : i64
->   %31 = Call app/main/impl[T < Copy & Ord] Queue[T].settle[i64] (%29, 0:usize, %30) : ()
->   %32 = LoanEnd [%29] : ()
+>   %31 = Store [$6] %30 : ()
+>   %32 = Ref mut local frame [$3 .items] : &mut List[i64]
+>   %33 = Read copy [$6] : i64
+>   %34 = Call std/collections.list/impl[T] List[T].push[i64] (%32, %33) : ()
+>   %35 = LoanEnd [%32] : ()
+>   %36 = Break L0 - : never
+>   %37 = Block - : ()
+>   %38 = Scope %37 [] : ()
+    saved := q.items.clone()
+>   %39 = Ref local frame [$3 .items] : &List[i64]
+>   %40 = Call std/core/Clone.clone for List[i64] [] via Impl (%39) : List[i64]
+>   %41 = LoanEnd [%39] : ()
+>   %43 = Store [$4] %40 : ()
+    q.settle(0, c)
+>   %44 = Ref mut local frame [$3] : &mut Queue[i64]
+>   %45 = Read copy [$2] : i64
+>   %46 = Call app/main/impl[T < Copy & Ord] Queue[T].settle[i64] (%44, 0:usize, %45) : ()
+>   %47 = LoanEnd [%44] : ()
     q.items[0] + saved[0]
->   %33 = Ref local frame [$3 .items] : &List[i64]
->   %34 = Call std/ops/Index.index for List[i64] [usize] via Impl (%33, 0:usize) : &i64
->   %35 = LoanEnd [%33] : ()
->   %36 = Read copy [*%34] : i64
->   %37 = Drop [%34] : ()
->   %38 = Ref local frame [$4] : &List[i64]
->   %39 = Call std/ops/Index.index for List[i64] [usize] via Impl (%38, 0:usize) : &i64
->   %40 = LoanEnd [%38] : ()
->   %41 = Read copy [*%39] : i64
->   %42 = Drop [%39] : ()
->   %43 = Prim Add [%36 %41] : i64
->   %44 = Drop [$4] : ()
->   %45 = Drop [$3] : ()
+>   %48 = Ref local frame [$3 .items] : &List[i64]
+>   %49 = Call std/ops/Index.index for List[i64] [usize] via Impl (%48, 0:usize) : &i64
+>   %50 = LoanEnd [%48] : ()
+>   %51 = Read copy [*%49] : i64
+>   %52 = Drop [%49] : ()
+>   %53 = Ref local frame [$4] : &List[i64]
+>   %54 = Call std/ops/Index.index for List[i64] [usize] via Impl (%53, 0:usize) : &i64
+>   %55 = LoanEnd [%53] : ()
+>   %56 = Read copy [*%54] : i64
+>   %57 = Drop [%54] : ()
+>   %58 = Prim Add [%51 %56] : i64
+>   %59 = Drop [$4] : ()
+>   %60 = Drop [$3] : ()
 >   storage sub 0: $3 slot, $4 slot
 >   summary kept []
 
@@ -260,77 +278,83 @@ pub fn names(a: string, b: string) -> usize:
 >   local $3 saved: List[string] [:= read assigned captured]
 >   local $4 self: &string [read]
 >   local $5 self: &string [read]
->   local $7 capacity: usize [read]
->   %0 = Retain %63 Entry local $0 #0 : ()
->   %1 = Retain %63 Entry local $1 #0 : ()
+>   local $11 capacity: usize [read]
+>   %0 = Retain %69 Entry local $0 #0 : ()
+>   %1 = Retain %69 Entry local $1 #0 : ()
     let mut q = Queue::[string].new()
->   %2 = Store [$7] 0:usize : ()
->   %3 = Read copy [$7] : usize
+>   %2 = Store [$11] 0:usize : ()
+>   %3 = Read copy [$11] : usize
 >   %4 = Call std/collections.list/impl[T] List[T].with_capacity[string] (%3) : List[string]
->   %5 = Break L2 %4 : never
+>   %5 = Break L4 %4 : never
 >   %6 = Block - : List[string]
 >   %7 = Scope %6 [] : List[string]
 >   %8 = NewStruct [%7] : Queue[string]
->   %9 = Break L3 %8 : never
+>   %9 = Break L5 %8 : never
 >   %10 = Block - : Queue[string]
 >   %11 = Scope %10 [] : Queue[string]
 >   %12 = Box #2 #0 : ()
 >   %13 = Store [$2] %11 : ()
->   %27 = Box #3 #0 : ()
->   %63 = Block %62 : usize
+>   %33 = Box #3 #0 : ()
+>   %69 = Block %68 : usize
     q.add(a)
->   %14 = Ref mut local frame [$2] : &mut Queue[string]
+>   %14 = Ref mut local frame [$2 .items] : &mut List[string]
 >   %15 = Read move [$0] : string
 >   %16 = Intrinsic Empty [] : ()
->   %17 = Call app/main/impl[T < Copy & Ord] Queue[T].add[string] (%14, %15) : ()
+>   %17 = Call std/collections.list/impl[T] List[T].push[string] (%14, %15) : ()
 >   %18 = LoanEnd [%14] : ()
+>   %19 = Break L3 - : never
+>   %20 = Block - : ()
+>   %21 = Scope %20 [] : ()
     q.add(b)
->   %19 = Ref mut local frame [$2] : &mut Queue[string]
->   %20 = Read move [$1] : string
->   %21 = Intrinsic Empty [] : ()
->   %22 = Call app/main/impl[T < Copy & Ord] Queue[T].add[string] (%19, %20) : ()
->   %23 = LoanEnd [%19] : ()
+>   %22 = Ref mut local frame [$2 .items] : &mut List[string]
+>   %23 = Read move [$1] : string
+>   %24 = Intrinsic Empty [] : ()
+>   %25 = Call std/collections.list/impl[T] List[T].push[string] (%22, %23) : ()
+>   %26 = LoanEnd [%22] : ()
+>   %27 = Break L2 - : never
+>   %28 = Block - : ()
+>   %29 = Scope %28 [] : ()
     saved := q.items.clone()
->   %24 = Ref local frame [$2 .items] : &List[string]
->   %25 = Call std/core/Clone.clone for List[string] [] via Impl (%24) : List[string]
->   %26 = LoanEnd [%24] : ()
->   %28 = Store [$3] %25 : ()
+>   %30 = Ref local frame [$2 .items] : &List[string]
+>   %31 = Call std/core/Clone.clone for List[string] [] via Impl (%30) : List[string]
+>   %32 = LoanEnd [%30] : ()
+>   %34 = Store [$3] %31 : ()
     q.settle(0, "z")
->   %29 = Ref mut local frame [$2] : &mut Queue[string]
->   %30 = Call app/main/impl[T < Copy & Ord] Queue[T].settle[string] (%29, 0:usize, "z") : ()
->   %31 = LoanEnd [%29] : ()
+>   %35 = Ref mut local frame [$2] : &mut Queue[string]
+>   %36 = Call app/main/impl[T < Copy & Ord] Queue[T].settle[string] (%35, 0:usize, "z") : ()
+>   %37 = LoanEnd [%35] : ()
     q.items[0].len() + saved[0].len()
->   %32 = Ref local frame [$2 .items] : &List[string]
->   %33 = Call std/ops/Index.index for List[string] [usize] via Impl (%32, 0:usize) : &string
->   %34 = LoanEnd [%32] : ()
->   %35 = Ref local [*%33] : &string
->   %36 = LoanBegin %35 #0 : ()
->   %37 = Store [$5] %35 : ()
->   %38 = Drop [%33] : ()
->   %39 = Read borrow [*$5] : string
->   %40 = Call std/core/bytes_len[] (%39) : usize
->   %41 = Break L1 %40 : never
->   %42 = Block - : usize
->   %43 = Scope %42 [] : usize
->   %44 = LoanClose %36 : ()
->   %45 = Drop [$5] : ()
->   %46 = Drop [$2] : ()
->   %47 = Ref local frame [$3] : &List[string]
->   %48 = Call std/ops/Index.index for List[string] [usize] via Impl (%47, 0:usize) : &string
->   %49 = LoanEnd [%47] : ()
->   %50 = Ref local [*%48] : &string
->   %51 = LoanBegin %50 #0 : ()
->   %52 = Store [$4] %50 : ()
->   %53 = Drop [%48] : ()
->   %54 = Read borrow [*$4] : string
->   %55 = Call std/core/bytes_len[] (%54) : usize
->   %56 = Break L0 %55 : never
->   %57 = Block - : usize
->   %58 = Scope %57 [] : usize
->   %59 = LoanClose %51 : ()
->   %60 = Drop [$4] : ()
->   %61 = Drop [$3] : ()
->   %62 = Prim Add [%43 %58] : usize
+>   %38 = Ref local frame [$2 .items] : &List[string]
+>   %39 = Call std/ops/Index.index for List[string] [usize] via Impl (%38, 0:usize) : &string
+>   %40 = LoanEnd [%38] : ()
+>   %41 = Ref local [*%39] : &string
+>   %42 = LoanBegin %41 #0 : ()
+>   %43 = Store [$5] %41 : ()
+>   %44 = Drop [%39] : ()
+>   %45 = Read borrow [*$5] : string
+>   %46 = Call std/core/bytes_len[] (%45) : usize
+>   %47 = Break L1 %46 : never
+>   %48 = Block - : usize
+>   %49 = Scope %48 [] : usize
+>   %50 = LoanClose %42 : ()
+>   %51 = Drop [$5] : ()
+>   %52 = Drop [$2] : ()
+>   %53 = Ref local frame [$3] : &List[string]
+>   %54 = Call std/ops/Index.index for List[string] [usize] via Impl (%53, 0:usize) : &string
+>   %55 = LoanEnd [%53] : ()
+>   %56 = Ref local [*%54] : &string
+>   %57 = LoanBegin %56 #0 : ()
+>   %58 = Store [$4] %56 : ()
+>   %59 = Drop [%54] : ()
+>   %60 = Read borrow [*$4] : string
+>   %61 = Call std/core/bytes_len[] (%60) : usize
+>   %62 = Break L0 %61 : never
+>   %63 = Block - : usize
+>   %64 = Scope %63 [] : usize
+>   %65 = LoanClose %57 : ()
+>   %66 = Drop [$4] : ()
+>   %67 = Drop [$3] : ()
+>   %68 = Prim Add [%49 %64] : usize
 >   exit sub 0 drops [$0 $1]
 >   storage sub 0: $2 slot, $3 slot
 >   summary kept [$0 $1] writes
@@ -342,58 +366,70 @@ pub fn pairs(a: i64, b: i64) -> i64:
 >   local $1 b: i64 [param read]
 >   local $2 q: Queue[(i64, usize)] [read assigned captured captured-assigned]
 >   local $3 saved: List[(i64, usize)] [:= read assigned captured]
->   local $5 capacity: usize [read]
->   %0 = Store [$5] 0:usize : ()
->   %1 = Read copy [$5] : usize
+>   local $5 value: (i64, usize) [read]
+>   local $7 value: (i64, usize) [read]
+>   local $9 capacity: usize [read]
+>   %0 = Store [$9] 0:usize : ()
+>   %1 = Read copy [$9] : usize
 >   %2 = Call std/collections.list/impl[T] List[T].with_capacity[(i64, usize)] (%1) : List[(i64, usize)]
->   %3 = Break L0 %2 : never
+>   %3 = Break L2 %2 : never
 >   %4 = Block - : List[(i64, usize)]
 >   %5 = Scope %4 [] : List[(i64, usize)]
 >   %6 = NewStruct [%5] : Queue[(i64, usize)]
->   %7 = Break L1 %6 : never
+>   %7 = Break L3 %6 : never
 >   %8 = Block - : Queue[(i64, usize)]
 >   %9 = Scope %8 [] : Queue[(i64, usize)]
 >   %10 = Box #2 #0 : ()
 >   %11 = Store [$2] %9 : ()
->   %25 = Box #3 #0 : ()
->   %45 = Block %42 : i64
+>   %35 = Box #3 #0 : ()
+>   %55 = Block %52 : i64
     q.add((a, 0))
->   %12 = Ref mut local frame [$2] : &mut Queue[(i64, usize)]
->   %13 = Read copy [$0] : i64
->   %14 = NewTuple - [%13 0:usize] : (i64, usize)
->   %15 = Call app/main/impl[T < Copy & Ord] Queue[T].add[(i64, usize)] (%12, %14) : ()
->   %16 = LoanEnd [%12] : ()
+>   %12 = Read copy [$0] : i64
+>   %13 = NewTuple - [%12 0:usize] : (i64, usize)
+>   %14 = Store [$7] %13 : ()
+>   %15 = Ref mut local frame [$2 .items] : &mut List[(i64, usize)]
+>   %16 = Read copy [$7] : (i64, usize)
+>   %17 = Call std/collections.list/impl[T] List[T].push[(i64, usize)] (%15, %16) : ()
+>   %18 = LoanEnd [%15] : ()
+>   %19 = Break L1 - : never
+>   %20 = Block - : ()
+>   %21 = Scope %20 [] : ()
     q.add((b, 1))
->   %17 = Ref mut local frame [$2] : &mut Queue[(i64, usize)]
->   %18 = Read copy [$1] : i64
->   %19 = NewTuple - [%18 1:usize] : (i64, usize)
->   %20 = Call app/main/impl[T < Copy & Ord] Queue[T].add[(i64, usize)] (%17, %19) : ()
->   %21 = LoanEnd [%17] : ()
+>   %22 = Read copy [$1] : i64
+>   %23 = NewTuple - [%22 1:usize] : (i64, usize)
+>   %24 = Store [$5] %23 : ()
+>   %25 = Ref mut local frame [$2 .items] : &mut List[(i64, usize)]
+>   %26 = Read copy [$5] : (i64, usize)
+>   %27 = Call std/collections.list/impl[T] List[T].push[(i64, usize)] (%25, %26) : ()
+>   %28 = LoanEnd [%25] : ()
+>   %29 = Break L0 - : never
+>   %30 = Block - : ()
+>   %31 = Scope %30 [] : ()
     saved := q.items.clone()
->   %22 = Ref local frame [$2 .items] : &List[(i64, usize)]
->   %23 = Call std/core/Clone.clone for List[(i64, usize)] [] via Impl (%22) : List[(i64, usize)]
->   %24 = LoanEnd [%22] : ()
->   %26 = Store [$3] %23 : ()
-    q.settle(0, (a, 2))
->   %27 = Ref mut local frame [$2] : &mut Queue[(i64, usize)]
->   %28 = Read copy [$0] : i64
->   %29 = NewTuple - [%28 2:usize] : (i64, usize)
->   %30 = Call app/main/impl[T < Copy & Ord] Queue[T].settle[(i64, usize)] (%27, 0:usize, %29) : ()
->   %31 = LoanEnd [%27] : ()
-    q.items[0]._0 + saved[0]._0
 >   %32 = Ref local frame [$2 .items] : &List[(i64, usize)]
->   %33 = Call std/ops/Index.index for List[(i64, usize)] [usize] via Impl (%32, 0:usize) : &(i64, usize)
+>   %33 = Call std/core/Clone.clone for List[(i64, usize)] [] via Impl (%32) : List[(i64, usize)]
 >   %34 = LoanEnd [%32] : ()
->   %35 = Read copy [*%33 .0] : i64
->   %36 = Drop [%33] : ()
->   %37 = Ref local frame [$3] : &List[(i64, usize)]
->   %38 = Call std/ops/Index.index for List[(i64, usize)] [usize] via Impl (%37, 0:usize) : &(i64, usize)
->   %39 = LoanEnd [%37] : ()
->   %40 = Read copy [*%38 .0] : i64
->   %41 = Drop [%38] : ()
->   %42 = Prim Add [%35 %40] : i64
->   %43 = Drop [$3] : ()
->   %44 = Drop [$2] : ()
+>   %36 = Store [$3] %33 : ()
+    q.settle(0, (a, 2))
+>   %37 = Ref mut local frame [$2] : &mut Queue[(i64, usize)]
+>   %38 = Read copy [$0] : i64
+>   %39 = NewTuple - [%38 2:usize] : (i64, usize)
+>   %40 = Call app/main/impl[T < Copy & Ord] Queue[T].settle[(i64, usize)] (%37, 0:usize, %39) : ()
+>   %41 = LoanEnd [%37] : ()
+    q.items[0]._0 + saved[0]._0
+>   %42 = Ref local frame [$2 .items] : &List[(i64, usize)]
+>   %43 = Call std/ops/Index.index for List[(i64, usize)] [usize] via Impl (%42, 0:usize) : &(i64, usize)
+>   %44 = LoanEnd [%42] : ()
+>   %45 = Read copy [*%43 .0] : i64
+>   %46 = Drop [%43] : ()
+>   %47 = Ref local frame [$3] : &List[(i64, usize)]
+>   %48 = Call std/ops/Index.index for List[(i64, usize)] [usize] via Impl (%47, 0:usize) : &(i64, usize)
+>   %49 = LoanEnd [%47] : ()
+>   %50 = Read copy [*%48 .0] : i64
+>   %51 = Drop [%48] : ()
+>   %52 = Prim Add [%45 %50] : i64
+>   %53 = Drop [$3] : ()
+>   %54 = Drop [$2] : ()
 >   storage sub 0: $2 slot, $3 slot
 >   summary kept [] writes
 

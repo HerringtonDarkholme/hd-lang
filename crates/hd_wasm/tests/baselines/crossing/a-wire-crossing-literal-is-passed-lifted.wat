@@ -3,7 +3,7 @@
   ;; @helper app/main/run: inlined or removed by this build
   (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "impl[T] List[T].with_capacity[u8]" (func $"impl[T] List[T].with_capacity[u8]" (param i32) (result i32 i32 i32)))
-  (import "fixture" "impl[T] FromListLiteral[T] for List[T].literal_push[u8]" (func $"impl[T] FromListLiteral[T] for List[T].literal_push[u8]" (param i32 i32)))
+  (import "fixture" "impl[T] List[T].push[u8]" (func $"impl[T] List[T].push[u8]" (param i32 i32)))
   (import "fixture" "println[u32]" (func $"println[u32]" (param i32 i32 i32)))
   (import "fixture" "crossing_number[fn((u32, Image)) -> Image]" (func $"crossing_number[fn((u32, Image)) -> Image]" (param i64 i32) (result i64)))
   (import "fixture" "rt:new/class-3" (func $rt:new/class-3 (param i32 i32) (result i32)))
@@ -67,17 +67,17 @@
     i32.const 8
     i32.add
     i32.const 1
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u8]"
+    call $"impl[T] List[T].push[u8]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 2
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u8]"
+    call $"impl[T] List[T].push[u8]"
     local.get $t0
     i32.const 8
     i32.add
     i32.const 3
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[u8]"
+    call $"impl[T] List[T].push[u8]"
     local.get $t0
     i32.load $heap offset=8
     local.set $t1

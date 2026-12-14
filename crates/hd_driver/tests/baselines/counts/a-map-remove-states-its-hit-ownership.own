@@ -21,32 +21,58 @@ fn remove_value[V](values: &mut Map[string, V], key: string) -> V?:
 >   summary kept [$1] writes
 
 fn text(values: &mut Map[string, string], key: string) -> string?:
+    remove_value(values, key)
 > app/main/text
 >   local $0 values: &mut Map[string, string] [param read]
 >   local $1 key: string [param read]
->   %0 = Retain %5 Entry local $1 #0 : ()
-    remove_value(values, key)
->   %1 = Read borrow [$0] : &mut Map[string, string]
->   %2 = Read move [$1] : string
->   %3 = Intrinsic Empty [] : ()
->   %4 = Call app/main/remove_value[string] (%1, %2) tail : string?
->   %5 = Block %4 : string?
->   exit sub 0 drops [$1]
->   summary kept [$1] writes
+>   local $3 key: string [read captured]
+>   %0 = Read borrow [$0] : &mut Map[string, string]
+>   %1 = Read borrow [$1] : string
+>   %2 = Box #3 #0 : ()
+>   %3 = Store [$3] %1 : ()
+>   %4 = Read borrow [%0] : &mut Map[string, string]
+>   %5 = Coerce %4 [Identity -] : &mut Map[string, string]
+>   %6 = Ref local frame [$3] : &string
+>   %7 = Call std/collections.map/impl[K < Eq & Hash, V] Map[K, V] #2.remove[string, string] (%5, %6) : string?
+>   %8 = LoanEnd [%6] : ()
+>   %9 = Break L0 %7 : never
+>   %10 = Block - : string?
+>   %11 = Scope %10 [] : string?
+>   %12 = Intrinsic ParamOwned [1:i32] : bool
+>   %13 = Drop [$1] : ()
+>   %14 = Block - : ()
+>   %15 = If %12 [%14 -] : ()
+>   %16 = Release %17 Exit local $1 #2 : ()
+>   %17 = Block %11 : string?
+>   storage sub 0: $3 slot
+>   summary kept [] borrows [$1] writes
 
 fn lists(values: &mut Map[string, List[string]], key: string) -> List[string]?:
+    remove_value(values, key)
 > app/main/lists
 >   local $0 values: &mut Map[string, List[string]] [param read]
 >   local $1 key: string [param read]
->   %0 = Retain %5 Entry local $1 #0 : ()
-    remove_value(values, key)
->   %1 = Read borrow [$0] : &mut Map[string, List[string]]
->   %2 = Read move [$1] : string
->   %3 = Intrinsic Empty [] : ()
->   %4 = Call app/main/remove_value[List[string]] (%1, %2) tail : List[string]?
->   %5 = Block %4 : List[string]?
->   exit sub 0 drops [$1]
->   summary kept [$1] writes
+>   local $3 key: string [read captured]
+>   %0 = Read borrow [$0] : &mut Map[string, List[string]]
+>   %1 = Read borrow [$1] : string
+>   %2 = Box #3 #0 : ()
+>   %3 = Store [$3] %1 : ()
+>   %4 = Read borrow [%0] : &mut Map[string, List[string]]
+>   %5 = Coerce %4 [Identity -] : &mut Map[string, List[string]]
+>   %6 = Ref local frame [$3] : &string
+>   %7 = Call std/collections.map/impl[K < Eq & Hash, V] Map[K, V] #2.remove[string, List[string]] (%5, %6) : List[string]?
+>   %8 = LoanEnd [%6] : ()
+>   %9 = Break L0 %7 : never
+>   %10 = Block - : List[string]?
+>   %11 = Scope %10 [] : List[string]?
+>   %12 = Intrinsic ParamOwned [1:i32] : bool
+>   %13 = Drop [$1] : ()
+>   %14 = Block - : ()
+>   %15 = If %12 [%14 -] : ()
+>   %16 = Release %17 Exit local $1 #2 : ()
+>   %17 = Block %11 : List[string]?
+>   storage sub 0: $3 slot
+>   summary kept [] borrows [$1] writes
 
 fn scalar(values: &mut Map[usize, i32], key: usize) -> i32?:
     values.remove(&key)

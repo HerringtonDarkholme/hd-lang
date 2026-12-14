@@ -241,8 +241,9 @@
   (import "fixture" "observe" (func $observe (param i32 i32) (result i32 i32)))
   (import "fixture" "rt:release_ref'1" (func $rt:release_ref'1 (param i32)))
   (import "fixture" "rt:release_ref'2" (func $rt:release_ref'2 (param i32)))
-  (import "fixture" "rt:panic" (func $rt:panic))
-  (import "fixture" "impl Slots.push" (func $"impl Slots.push" (param i32 i32 i32)))
+  (import "fixture" "rt:panic'1" (func $rt:panic'1))
+  (import "fixture" "rt:panic'2" (func $rt:panic'2))
+  (import "fixture" "impl[T] List[T].push[string]" (func $"impl[T] List[T].push[string]" (param i32 i32 i32)))
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 4 funcref))
   (func $probe (param $p i32) (param $alias i32) (local $t2 i32) (local $t0 i32) (local $t1 i32) (local $t3 i32) (local $t4 i32) (local $t5 i32)
@@ -422,16 +423,28 @@
     local.get $alias
     i32.const 4
     i32.sub
+    local.tee $p
     i32.load $heap
-    i32.const 4128768
+    i32.const 2097152
     i32.and
     if
-      call $rt:panic
+      call $rt:panic'1
       unreachable
     end
+    local.get $p
+    if
+      local.get $p
+      i32.load $heap
+      i32.const 4128768
+      i32.and
+      if
+        call $rt:panic'2
+        unreachable
+      end
+    end
     local.get $alias
-    i32.const 667 ;; &"after the loop"
+    i32.const 740 ;; &"after the loop"
     i32.const 14
-    return_call $"impl Slots.push"
+    call $"impl[T] List[T].push[string]"
   )
 )

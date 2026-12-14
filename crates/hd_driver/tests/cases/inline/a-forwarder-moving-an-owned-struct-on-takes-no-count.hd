@@ -1,0 +1,21 @@
+# @dump: counts
+# @build: dev | release
+# A forwarder that moves an owned counted struct on is copied with no
+# count of its own: the struct goes to the inner call as it went to the
+# outer one. No retain or release here.
+struct Row:
+    cells: List[i32]
+
+struct Table:
+    rows: List[Row]
+
+impl Table:
+    fn put(&mut self, row: Row) -> void:
+        self.rows.push(row)
+
+    fn add(&mut self, row: Row) -> void:
+        self.put(row)
+
+fn fill(table: &mut Table, n: i32) -> void:
+    table.add(Row { cells: [n] })
+    #^^^^^^^^^^^^^^^^^^^^^^^^^^^^

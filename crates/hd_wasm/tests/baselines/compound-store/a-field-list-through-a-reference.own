@@ -80,23 +80,31 @@ struct Tape:
     cells: List[i32] = [0]
 > app/main/Tape.cells
 >   local $0 $ref: List[i32] [read assigned captured captured-assigned]
->   local $1 capacity: usize [read]
->   %0 = Store [$1] 1:usize : ()
->   %1 = Read copy [$1] : usize
+>   local $2 item: i32 [read]
+>   local $3 capacity: usize [read]
+>   %0 = Store [$3] 1:usize : ()
+>   %1 = Read copy [$3] : usize
 >   %2 = Call std/collections.list/impl[T] List[T].with_capacity[i32] (%1) : List[i32]
->   %3 = Break L0 %2 : never
+>   %3 = Break L1 %2 : never
 >   %4 = Block - : List[i32]
 >   %5 = Scope %4 [] : List[i32]
 >   %6 = Box #0 #0 : ()
 >   %7 = Store [$0] %5 : ()
->   %8 = FlagSet [$0] #2 : ()
+>   %8 = FlagSet [$0] #4 : ()
 >   %9 = Ref mut local frame [$0] : &mut List[i32]
->   %10 = Call std/iter/FromListLiteral.literal_push for List[i32] [i32] via Impl (%9, 0:i32) : ()
->   %11 = LoanEnd [%9] : ()
->   %12 = FlagClear [$0] #2 : ()
->   %13 = Read move [$0] : List[i32]
->   %14 = Intrinsic Empty [] : ()
->   %15 = Block %13 : List[i32]
+>   %10 = Store [$2] 0:i32 : ()
+>   %11 = Read borrow [%9] : &mut List[i32]
+>   %12 = Coerce %11 [Identity -] : &mut List[i32]
+>   %13 = Read copy [$2] : i32
+>   %14 = Call std/collections.list/impl[T] List[T].push[i32] (%12, %13) : ()
+>   %15 = Break L0 - : never
+>   %16 = Block - : ()
+>   %17 = Scope %16 [] : ()
+>   %18 = LoanEnd [%9] : ()
+>   %19 = FlagClear [$0] #4 : ()
+>   %20 = Read move [$0] : List[i32]
+>   %21 = Intrinsic Empty [] : ()
+>   %22 = Block %20 : List[i32]
 >   storage sub 0: $0 slot
 >   summary kept []
 

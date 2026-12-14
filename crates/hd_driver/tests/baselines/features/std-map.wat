@@ -5,7 +5,7 @@
   (import "fixture" "impl[K < Eq & Hash, V] Map[K, V] #2.get_or_insert[string, List[string]]" (func $"impl[K < Eq & Hash, V] Map[K, V] #2.get_or_insert[string, List[string]]" (param i32 i32 i32 i32 i32 i32) (result i32)))
   (import "fixture" "impl[T] List[T].reserve_for[string]" (func $"impl[T] List[T].reserve_for[string]" (param i32 i32)))
   (import "fixture" "rt:panic" (func $rt:panic))
-  (import "fixture" "impl[K < Eq & Hash, V] Map[K, V] #3.get[string, string]" (func $"impl[K < Eq & Hash, V] Map[K, V] #3.get[string, string]" (param i32 i32) (result i32)))
+  (import "fixture" "impl[K < Eq & Hash, V] Map[K, V] #2.get_ref[string, string]" (func $"impl[K < Eq & Hash, V] Map[K, V] #2.get_ref[string, string]" (param i32 i32) (result i32)))
   (import "fixture" "impl[K < Eq & Hash, V] Map[K, V] #2.contains_key[string, string]" (func $"impl[K < Eq & Hash, V] Map[K, V] #2.contains_key[string, string]" (param i32 i32) (result i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
@@ -109,7 +109,7 @@
     local.get $t0
     i32.const 8
     i32.add
-    call $"impl[K < Eq & Hash, V] Map[K, V] #3.get[string, string]"
+    call $"impl[K < Eq & Hash, V] Map[K, V] #2.get_ref[string, string]"
     local.set $m
     block
       block

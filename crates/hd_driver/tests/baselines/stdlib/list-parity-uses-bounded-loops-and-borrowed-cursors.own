@@ -802,76 +802,84 @@ fn replace(items: &mut List[string]) -> string:
 >   local $0 items: &mut List[string] [param read]
 >   local $1 $ref: List[string] [read assigned captured captured-assigned]
 >   local $2 $ref: ListSplice[string, List[string]] [read assigned captured captured-assigned]
->   local $3 $iter: &mut ListSplice[string, List[string]] [assigned]
 >   local $4 removed: string [read assigned]
->   local $5 self: &mut List[string] [read]
->   local $6 range: Range[usize] [read]
->   local $7 items: List[string] [read]
->   local $8 replacement: ListIntoIter[string] [:= read assigned]
->   local $9 capacity: usize [read]
+>   local $6 self: &mut List[string] [read]
+>   local $7 range: Range[usize] [read]
+>   local $8 items: List[string] [read]
+>   local $9 replacement: ListIntoIter[string] [:= read assigned]
+>   local $11 item: string [read]
+>   local $12 capacity: usize [read]
 >   %0 = Read borrow [$0] : &mut List[string]
 >   %1 = NewStruct [1:usize 3:usize 0:bool] : Range[usize]
->   %2 = Store [$9] 1:usize : ()
->   %3 = Read copy [$9] : usize
+>   %2 = Store [$12] 1:usize : ()
+>   %3 = Read copy [$12] : usize
 >   %4 = Call std/collections.list/impl[T] List[T].with_capacity[string] (%3) : List[string]
->   %5 = Break L2 %4 : never
+>   %5 = Break L4 %4 : never
 >   %6 = Block - : List[string]
 >   %7 = Scope %6 [] : List[string]
 >   %8 = Box #1 #0 : ()
 >   %9 = Store [$1] %7 : ()
->   %10 = FlagSet [$1] #10 : ()
+>   %10 = FlagSet [$1] #13 : ()
 >   %11 = Coerce "new" [Identity -] : string
 >   %12 = Retain %11 Value #0 : ()
 >   %13 = Ref mut local frame [$1] : &mut List[string]
->   %14 = Call std/iter/FromListLiteral.literal_push for List[string] [string] via Impl (%13, %11) : ()
->   %15 = LoanEnd [%13] : ()
->   %16 = FlagClear [$1] #10 : ()
->   %17 = Read move [$1] : List[string]
+>   %14 = Store [$11] %11 : ()
+>   %15 = Read borrow [%13] : &mut List[string]
+>   %16 = Coerce %15 [Identity -] : &mut List[string]
+>   %17 = Read move [$11] : string
 >   %18 = Intrinsic Empty [] : ()
->   %19 = Store [$5] %0 : ()
->   %20 = Store [$6] %1 : ()
->   %21 = Store [$7] %17 : ()
->   %22 = Read move [$7] : List[string]
->   %23 = Intrinsic Empty [] : ()
->   %24 = Call std/iter/Iterable.into_iter for List[string] [string] via Impl (%22) : ListIntoIter[string]
->   %25 = Store [$8] %24 : ()
->   %26 = Read borrow [$5] : &mut List[string]
->   %27 = Read copy [$6] : Range[usize]
->   %28 = Call std/collections.list/impl[T] List[T].drain[string] (%26, %27) : ListDrain[string]
->   %29 = Read move [$8] : ListIntoIter[string]
->   %30 = Intrinsic Empty [] : ()
->   %31 = NewStruct [%28 %29] : ListSplice[string, List[string]]
->   %32 = Break L1 %31 : never
->   %33 = Block - : ListSplice[string, List[string]]
->   %34 = Scope %33 [] : ListSplice[string, List[string]]
->   %35 = Box #2 #0 : ()
->   %36 = Store [$2] %34 : ()
->   %37 = Ref mut local frame [$2] : &mut ListSplice[string, List[string]]
->   %38 = Store [$3] %37 : ()
->   %39 = Read borrow [$3] : &mut ListSplice[string, List[string]]
->   %40 = Call std/iter/Iterator.next for ListSplice[string, List[string]] [string] via Impl (%39) : string?
->   %46 = Block - : ()
->   %47 = Break L0 - : never
->   %48 = Block - : ()
->   %49 = Read move [%40 as #1 .0] : string
->   %50 = Intrinsic Empty [] : ()
->   %51 = Store [$4] %49 : ()
->   %57 = Block - : never
->   %58 = Match %40 [%57 %46 %48] : ()
->   %59 = Drop [$4] : ()
->   %60 = Drop [%40] : ()
->   %61 = Block - : ()
->   %62 = Loop %61 - : ()
->   %63 = LoanEnd [$3] : ()
->   %64 = Drop [$2] : ()
->   %65 = Block "empty" : string
+>   %19 = Call std/collections.list/impl[T] List[T].push[string] (%16, %17) : ()
+>   %20 = Break L3 - : never
+>   %21 = Block - : ()
+>   %22 = Scope %21 [] : ()
+>   %23 = LoanEnd [%13] : ()
+>   %24 = FlagClear [$1] #13 : ()
+>   %25 = Read move [$1] : List[string]
+>   %26 = Intrinsic Empty [] : ()
+>   %27 = Store [$6] %0 : ()
+>   %28 = Store [$7] %1 : ()
+>   %29 = Store [$8] %25 : ()
+>   %30 = Read move [$8] : List[string]
+>   %31 = Intrinsic Empty [] : ()
+>   %32 = Call std/iter/Iterable.into_iter for List[string] [string] via Impl (%30) : ListIntoIter[string]
+>   %33 = Store [$9] %32 : ()
+>   %34 = Read borrow [$6] : &mut List[string]
+>   %35 = Read copy [$7] : Range[usize]
+>   %36 = Call std/collections.list/impl[T] List[T].drain[string] (%34, %35) : ListDrain[string]
+>   %37 = Read move [$9] : ListIntoIter[string]
+>   %38 = Intrinsic Empty [] : ()
+>   %39 = NewStruct [%36 %37] : ListSplice[string, List[string]]
+>   %40 = Break L2 %39 : never
+>   %41 = Block - : ListSplice[string, List[string]]
+>   %42 = Scope %41 [] : ListSplice[string, List[string]]
+>   %43 = Box #2 #0 : ()
+>   %44 = Store [$2] %42 : ()
+>   %45 = Ref mut local frame [$2 .drain] : &mut ListDrain[string]
+>   %46 = Call std/iter/Iterator.next for ListDrain[string] [string] via Impl (%45) : string?
+>   %47 = LoanEnd [%45] : ()
+>   %48 = Break L1 %46 : never
+>   %49 = Block - : string?
+>   %50 = Scope %49 [] : string?
+>   %55 = Block - : ()
+>   %56 = Break L0 - : never
+>   %57 = Block - : ()
+>   %58 = Read move [%50 as #1 .0] : string
+>   %59 = Intrinsic Empty [] : ()
+>   %60 = Store [$4] %58 : ()
+>   %66 = Block - : never
+>   %67 = Match %50 [%66 %55 %57] : ()
+>   %68 = Drop [$4] : ()
+>   %69 = Drop [%50] : ()
+>   %70 = Block - : ()
+>   %71 = Loop %70 - : ()
+>   %72 = Drop [$2] : ()
+>   %73 = Block "empty" : string
         return removed
->   %41 = Read move [$4] : string
->   %42 = Intrinsic Empty [] : ()
->   %43 = Drop [$2] : ()
->   %44 = Drop [$3] : ()
->   %45 = Return %41 : never
->   exit sub 0 drops [$2 $3]
+>   %51 = Read move [$4] : string
+>   %52 = Intrinsic Empty [] : ()
+>   %53 = Drop [$2] : ()
+>   %54 = Return %51 : never
+>   exit sub 0 drops [$2]
 >   storage sub 0: $1 slot, $2 slot
 >   summary kept [] writes
     "empty"
@@ -1109,139 +1117,199 @@ pub fn main() -> void $ Console:
 >   local $5 $ref: ChunksExact[string] [read assigned captured captured-assigned]
 >   local $6 $iter: &mut ChunksExact[string] [assigned]
 >   local $7 chunk: Span[string] [read assigned]
->   local $8 capacity: usize [read]
->   local $9 capacity: usize [read]
->   %0 = Store [$9] 4:usize : ()
->   %1 = Read copy [$9] : usize
+>   local $9 item: usize [read]
+>   local $11 item: usize [read]
+>   local $13 item: usize [read]
+>   local $14 capacity: usize [read]
+>   local $16 item: string [read]
+>   local $18 item: string [read]
+>   local $20 item: string [read]
+>   local $22 item: string [read]
+>   local $23 capacity: usize [read]
+>   %0 = Store [$23] 4:usize : ()
+>   %1 = Read copy [$23] : usize
 >   %2 = Call std/collections.list/impl[T] List[T].with_capacity[string] (%1) : List[string]
->   %3 = Break L2 %2 : never
+>   %3 = Break L9 %2 : never
 >   %4 = Block - : List[string]
 >   %5 = Scope %4 [] : List[string]
 >   %6 = Box #0 #0 : ()
 >   %7 = Store [$0] %5 : ()
->   %8 = FlagSet [$0] #10 : ()
+>   %8 = FlagSet [$0] #24 : ()
 >   %9 = Coerce "aa" [Identity -] : string
 >   %10 = Retain %9 Value #0 : ()
 >   %11 = Ref mut local frame [$0] : &mut List[string]
->   %12 = Call std/iter/FromListLiteral.literal_push for List[string] [string] via Impl (%11, %9) : ()
->   %13 = LoanEnd [%11] : ()
->   %14 = Ref mut local frame [$0] : &mut List[string]
->   %15 = Call std/iter/FromListLiteral.literal_push for List[string] [string] via Impl (%14, "ab") : ()
->   %16 = LoanEnd [%14] : ()
->   %17 = Ref mut local frame [$0] : &mut List[string]
->   %18 = Call std/iter/FromListLiteral.literal_push for List[string] [string] via Impl (%17, "bbb") : ()
->   %19 = LoanEnd [%17] : ()
->   %20 = Ref mut local frame [$0] : &mut List[string]
->   %21 = Call std/iter/FromListLiteral.literal_push for List[string] [string] via Impl (%20, "cc") : ()
->   %22 = LoanEnd [%20] : ()
->   %23 = FlagClear [$0] #10 : ()
->   %24 = Read move [$0] : List[string]
->   %25 = Intrinsic Empty [] : ()
->   %26 = Box #1 #0 : ()
->   %27 = Store [$1] %24 : ()
->   %28 = FlagSet [$1] #11 : ()
->   %32 = Box #2 #0 : ()
->   %55 = Box #3 #0 : ()
->   %70 = Box #4 #0 : ()
->   %96 = Box #5 #0 : ()
->   %127 = Block - : ()
+>   %12 = Store [$22] %9 : ()
+>   %13 = Read borrow [%11] : &mut List[string]
+>   %14 = Coerce %13 [Identity -] : &mut List[string]
+>   %15 = Read move [$22] : string
+>   %16 = Intrinsic Empty [] : ()
+>   %17 = Call std/collections.list/impl[T] List[T].push[string] (%14, %15) : ()
+>   %18 = Break L8 - : never
+>   %19 = Block - : ()
+>   %20 = Scope %19 [] : ()
+>   %21 = LoanEnd [%11] : ()
+>   %22 = Ref mut local frame [$0] : &mut List[string]
+>   %23 = Store [$20] "ab" : ()
+>   %24 = Read borrow [%22] : &mut List[string]
+>   %25 = Coerce %24 [Identity -] : &mut List[string]
+>   %26 = Read move [$20] : string
+>   %27 = Intrinsic Empty [] : ()
+>   %28 = Call std/collections.list/impl[T] List[T].push[string] (%25, %26) : ()
+>   %29 = Break L7 - : never
+>   %30 = Block - : ()
+>   %31 = Scope %30 [] : ()
+>   %32 = LoanEnd [%22] : ()
+>   %33 = Ref mut local frame [$0] : &mut List[string]
+>   %34 = Store [$18] "bbb" : ()
+>   %35 = Read borrow [%33] : &mut List[string]
+>   %36 = Coerce %35 [Identity -] : &mut List[string]
+>   %37 = Read move [$18] : string
+>   %38 = Intrinsic Empty [] : ()
+>   %39 = Call std/collections.list/impl[T] List[T].push[string] (%36, %37) : ()
+>   %40 = Break L6 - : never
+>   %41 = Block - : ()
+>   %42 = Scope %41 [] : ()
+>   %43 = LoanEnd [%33] : ()
+>   %44 = Ref mut local frame [$0] : &mut List[string]
+>   %45 = Store [$16] "cc" : ()
+>   %46 = Read borrow [%44] : &mut List[string]
+>   %47 = Coerce %46 [Identity -] : &mut List[string]
+>   %48 = Read move [$16] : string
+>   %49 = Intrinsic Empty [] : ()
+>   %50 = Call std/collections.list/impl[T] List[T].push[string] (%47, %48) : ()
+>   %51 = Break L5 - : never
+>   %52 = Block - : ()
+>   %53 = Scope %52 [] : ()
+>   %54 = LoanEnd [%44] : ()
+>   %55 = FlagClear [$0] #24 : ()
+>   %56 = Read move [$0] : List[string]
+>   %57 = Intrinsic Empty [] : ()
+>   %58 = Box #1 #0 : ()
+>   %59 = Store [$1] %56 : ()
+>   %60 = FlagSet [$1] #25 : ()
+>   %64 = Box #2 #0 : ()
+>   %87 = Box #3 #0 : ()
+>   %123 = Box #4 #0 : ()
+>   %149 = Box #5 #0 : ()
+>   %180 = Block - : ()
     saved := items.clone()
->   %29 = Ref local frame [$1] : &List[string]
->   %30 = Call std/core/Clone.clone for List[string] [] via Impl (%29) : List[string]
->   %31 = LoanEnd [%29] : ()
->   %33 = Store [$2] %30 : ()
-    compact(&mut items)
->   %34 = Ref mut local frame [$1] : &mut List[string]
->   %35 = Call app/main/compact[] (%34) : ()
->   %36 = LoanEnd [%34] : ()
-    println(debug(&items))
->   %37 = Ref local frame [$1] : &List[string]
->   %38 = Call std/format/debug[&List[string]] (%37) : string
->   %39 = LoanEnd [%37] : ()
->   %40 = Call std/console/println[string] (%38) : ()
->   %41 = Retain %40 Operation operand 0 #0 : ()
->   %42 = Drop [%38] : ()
-    println(debug(&saved))
->   %43 = Ref local frame [$2] : &List[string]
->   %44 = Call std/format/debug[&List[string]] (%43) : string
->   %45 = LoanEnd [%43] : ()
->   %46 = Call std/console/println[string] (%44) : ()
->   %47 = Retain %46 Operation operand 0 #0 : ()
->   %48 = Drop [%44] : ()
-    println(debug(search(&[1, 3, 5], 4)))
->   %49 = Store [$8] 3:usize : ()
->   %50 = Read copy [$8] : usize
->   %51 = Call std/collections.list/impl[T] List[T].with_capacity[usize] (%50) : List[usize]
->   %52 = Break L1 %51 : never
->   %53 = Block - : List[usize]
->   %54 = Scope %53 [] : List[usize]
->   %56 = Store [$3] %54 : ()
->   %57 = FlagSet [$3] #12 : ()
->   %58 = Ref mut local frame [$3] : &mut List[usize]
->   %59 = Call std/iter/FromListLiteral.literal_push for List[usize] [usize] via Impl (%58, 1:usize) : ()
->   %60 = LoanEnd [%58] : ()
->   %61 = Ref mut local frame [$3] : &mut List[usize]
->   %62 = Call std/iter/FromListLiteral.literal_push for List[usize] [usize] via Impl (%61, 3:usize) : ()
+>   %61 = Ref local frame [$1] : &List[string]
+>   %62 = Call std/core/Clone.clone for List[string] [] via Impl (%61) : List[string]
 >   %63 = LoanEnd [%61] : ()
->   %64 = Ref mut local frame [$3] : &mut List[usize]
->   %65 = Call std/iter/FromListLiteral.literal_push for List[usize] [usize] via Impl (%64, 5:usize) : ()
->   %66 = LoanEnd [%64] : ()
->   %67 = FlagClear [$3] #12 : ()
->   %68 = Read move [$3] : List[usize]
->   %69 = Intrinsic Empty [] : ()
->   %71 = Store [$4] %68 : ()
->   %72 = Ref local frame [$4] : &List[usize]
->   %73 = Call app/main/search[] (%72, 4:usize) : Result[usize, usize]
->   %74 = LoanEnd [%72] : ()
->   %75 = Drop [$4] : ()
->   %76 = Call std/format/debug[Result[usize, usize]] (%73) : string
->   %77 = Call std/console/println[string] (%76) : ()
->   %78 = Retain %77 Operation operand 0 #0 : ()
->   %79 = Drop [%76] : ()
+>   %65 = Store [$2] %62 : ()
+    compact(&mut items)
+>   %66 = Ref mut local frame [$1] : &mut List[string]
+>   %67 = Call app/main/compact[] (%66) : ()
+>   %68 = LoanEnd [%66] : ()
+    println(debug(&items))
+>   %69 = Ref local frame [$1] : &List[string]
+>   %70 = Call std/format/debug[&List[string]] (%69) : string
+>   %71 = LoanEnd [%69] : ()
+>   %72 = Call std/console/println[string] (%70) : ()
+>   %73 = Retain %72 Operation operand 0 #0 : ()
+>   %74 = Drop [%70] : ()
+    println(debug(&saved))
+>   %75 = Ref local frame [$2] : &List[string]
+>   %76 = Call std/format/debug[&List[string]] (%75) : string
+>   %77 = LoanEnd [%75] : ()
+>   %78 = Call std/console/println[string] (%76) : ()
+>   %79 = Retain %78 Operation operand 0 #0 : ()
+>   %80 = Drop [%76] : ()
+    println(debug(search(&[1, 3, 5], 4)))
+>   %81 = Store [$14] 3:usize : ()
+>   %82 = Read copy [$14] : usize
+>   %83 = Call std/collections.list/impl[T] List[T].with_capacity[usize] (%82) : List[usize]
+>   %84 = Break L4 %83 : never
+>   %85 = Block - : List[usize]
+>   %86 = Scope %85 [] : List[usize]
+>   %88 = Store [$3] %86 : ()
+>   %89 = FlagSet [$3] #26 : ()
+>   %90 = Ref mut local frame [$3] : &mut List[usize]
+>   %91 = Store [$13] 1:usize : ()
+>   %92 = Read borrow [%90] : &mut List[usize]
+>   %93 = Coerce %92 [Identity -] : &mut List[usize]
+>   %94 = Read copy [$13] : usize
+>   %95 = Call std/collections.list/impl[T] List[T].push[usize] (%93, %94) : ()
+>   %96 = Break L3 - : never
+>   %97 = Block - : ()
+>   %98 = Scope %97 [] : ()
+>   %99 = LoanEnd [%90] : ()
+>   %100 = Ref mut local frame [$3] : &mut List[usize]
+>   %101 = Store [$11] 3:usize : ()
+>   %102 = Read borrow [%100] : &mut List[usize]
+>   %103 = Coerce %102 [Identity -] : &mut List[usize]
+>   %104 = Read copy [$11] : usize
+>   %105 = Call std/collections.list/impl[T] List[T].push[usize] (%103, %104) : ()
+>   %106 = Break L2 - : never
+>   %107 = Block - : ()
+>   %108 = Scope %107 [] : ()
+>   %109 = LoanEnd [%100] : ()
+>   %110 = Ref mut local frame [$3] : &mut List[usize]
+>   %111 = Store [$9] 5:usize : ()
+>   %112 = Read borrow [%110] : &mut List[usize]
+>   %113 = Coerce %112 [Identity -] : &mut List[usize]
+>   %114 = Read copy [$9] : usize
+>   %115 = Call std/collections.list/impl[T] List[T].push[usize] (%113, %114) : ()
+>   %116 = Break L1 - : never
+>   %117 = Block - : ()
+>   %118 = Scope %117 [] : ()
+>   %119 = LoanEnd [%110] : ()
+>   %120 = FlagClear [$3] #26 : ()
+>   %121 = Read move [$3] : List[usize]
+>   %122 = Intrinsic Empty [] : ()
+>   %124 = Store [$4] %121 : ()
+>   %125 = Ref local frame [$4] : &List[usize]
+>   %126 = Call app/main/search[] (%125, 4:usize) : Result[usize, usize]
+>   %127 = LoanEnd [%125] : ()
+>   %128 = Drop [$4] : ()
+>   %129 = Call std/format/debug[Result[usize, usize]] (%126) : string
+>   %130 = Call std/console/println[string] (%129) : ()
+>   %131 = Retain %130 Operation operand 0 #0 : ()
+>   %132 = Drop [%129] : ()
     println(replace(&mut items))
->   %80 = Ref mut local frame [$1] : &mut List[string]
->   %81 = Call app/main/replace[] (%80) : string
->   %82 = LoanEnd [%80] : ()
->   %83 = Call std/console/println[string] (%81) : ()
->   %84 = Retain %83 Operation operand 0 #0 : ()
->   %85 = Drop [%81] : ()
+>   %133 = Ref mut local frame [$1] : &mut List[string]
+>   %134 = Call app/main/replace[] (%133) : string
+>   %135 = LoanEnd [%133] : ()
+>   %136 = Call std/console/println[string] (%134) : ()
+>   %137 = Retain %136 Operation operand 0 #0 : ()
+>   %138 = Drop [%134] : ()
     println(debug(items))
->   %86 = FlagClear [$1] #11 : ()
->   %87 = Read move [$1] : List[string]
->   %88 = Intrinsic Empty [] : ()
->   %89 = Call std/format/debug[List[string]] (%87) : string
->   %90 = Call std/console/println[string] (%89) : ()
->   %91 = Retain %90 Operation operand 0 #0 : ()
->   %92 = Drop [%89] : ()
+>   %139 = FlagClear [$1] #25 : ()
+>   %140 = Read move [$1] : List[string]
+>   %141 = Intrinsic Empty [] : ()
+>   %142 = Call std/format/debug[List[string]] (%140) : string
+>   %143 = Call std/console/println[string] (%142) : ()
+>   %144 = Retain %143 Operation operand 0 #0 : ()
+>   %145 = Drop [%142] : ()
     for chunk in saved.chunks_exact(2):
->   %93 = Ref local frame [$2] : &List[string]
->   %94 = Call std/collections.list/impl[T] List[T] #2.chunks_exact[string] (%93, 2:usize) : ChunksExact[string]
->   %95 = LoanEnd [%93] : ()
->   %97 = Store [$5] %94 : ()
->   %98 = Ref mut local frame [$5] : &mut ChunksExact[string]
->   %99 = Store [$6] %98 : ()
->   %100 = Read borrow [$6] : &mut ChunksExact[string]
->   %101 = Call std/iter/Iterator.next for ChunksExact[string] [Span[string]] via Impl (%100) : Span[string]?
->   %109 = Block - : ()
->   %110 = Break L0 - : never
->   %111 = Block - : ()
->   %112 = Read move [%101 as #1 .0] : Span[string]
->   %113 = Intrinsic Empty [] : ()
->   %114 = Store [$7] %112 : ()
->   %120 = Block - : never
->   %121 = Match %101 [%120 %109 %111] : ()
->   %122 = Block - : ()
->   %123 = Loop %122 - : ()
->   %124 = LoanEnd [$6] : ()
->   %125 = Drop [$5] : ()
->   %126 = Drop [$2] : ()
+>   %146 = Ref local frame [$2] : &List[string]
+>   %147 = Call std/collections.list/impl[T] List[T] #2.chunks_exact[string] (%146, 2:usize) : ChunksExact[string]
+>   %148 = LoanEnd [%146] : ()
+>   %150 = Store [$5] %147 : ()
+>   %151 = Ref mut local frame [$5] : &mut ChunksExact[string]
+>   %152 = Store [$6] %151 : ()
+>   %153 = Read borrow [$6] : &mut ChunksExact[string]
+>   %154 = Call std/iter/Iterator.next for ChunksExact[string] [Span[string]] via Impl (%153) : Span[string]?
+>   %162 = Block - : ()
+>   %163 = Break L0 - : never
+>   %164 = Block - : ()
+>   %165 = Read move [%154 as #1 .0] : Span[string]
+>   %166 = Intrinsic Empty [] : ()
+>   %167 = Store [$7] %165 : ()
+>   %173 = Block - : never
+>   %174 = Match %154 [%173 %162 %164] : ()
+>   %175 = Block - : ()
+>   %176 = Loop %175 - : ()
+>   %177 = LoanEnd [$6] : ()
+>   %178 = Drop [$5] : ()
+>   %179 = Drop [$2] : ()
         println(debug(listed(chunk)))
->   %102 = Read move [$7] : Span[string]
->   %103 = Intrinsic Empty [] : ()
->   %104 = Call app/main/listed[] (%102) : List[string]
->   %105 = Call std/format/debug[List[string]] (%104) : string
->   %106 = Call std/console/println[string] (%105) : ()
->   %107 = Retain %106 Operation operand 0 #0 : ()
->   %108 = Drop [%105] : ()
+>   %155 = Read move [$7] : Span[string]
+>   %156 = Intrinsic Empty [] : ()
+>   %157 = Call app/main/listed[] (%155) : List[string]
+>   %158 = Call std/format/debug[List[string]] (%157) : string
+>   %159 = Call std/console/println[string] (%158) : ()
+>   %160 = Retain %159 Operation operand 0 #0 : ()
+>   %161 = Drop [%158] : ()
 >   storage sub 0: $0 slot, $1 slot, $2 slot, $3 slot, $4 slot, $5 slot
 >   summary kept [] writes

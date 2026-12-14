@@ -19,7 +19,8 @@ fn pairs(xs: List[string], ys: List[string]) -> List[(string, string)]:
 fn names(users: List[User]) -> List[string]:
     [for u in users if u.active => u.name]
 > app/main/names
->   release app.main.User [name.0] (last use)
+>   retain string (stored)
+>   release app.main.User? (last use)
 
 fn by_name(users: List[User]) -> Map[string, i64]:
     {for u in users if u.active => u.name: u.id}

@@ -94,7 +94,7 @@ pub use elaborate::{cell_drop, elaborate};
 mod self_store;
 pub mod short;
 pub(crate) mod splice;
-pub use splice::{BatchInsert, edit_batch, insert_batch, reorder};
+pub use splice::{BatchInsert, compact_labels, edit_batch, insert_batch, reorder};
 mod storage;
 pub mod tail;
 mod temporaries;

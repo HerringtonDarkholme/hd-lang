@@ -293,63 +293,79 @@ pub fn run(steps: i64) -> f64:
 >   local $2 bodies: List[Body] [read assigned captured captured-assigned]
 >   local $3 $cur: i64 [assigned]
 >   local $4 $end: i64 [assigned]
->   local $6 capacity: usize [read]
->   %0 = Store [$6] 2:usize : ()
->   %1 = Read copy [$6] : usize
+>   local $7 item: Body [read]
+>   local $9 item: Body [read]
+>   local $10 capacity: usize [read]
+>   %0 = Store [$10] 2:usize : ()
+>   %1 = Read copy [$10] : usize
 >   %2 = Call std/collections.list/impl[T] List[T].with_capacity[Body] (%1) : List[Body]
->   %3 = Break L1 %2 : never
+>   %3 = Break L3 %2 : never
 >   %4 = Block - : List[Body]
 >   %5 = Scope %4 [] : List[Body]
 >   %6 = Box #1 #0 : ()
 >   %7 = Store [$1] %5 : ()
->   %8 = FlagSet [$1] #7 : ()
+>   %8 = FlagSet [$1] #11 : ()
 >   %9 = NewStruct [0.0:f64 1.0:f64] : Body
 >   %10 = Coerce %9 [Identity -] : Body
 >   %11 = NewStruct [1.0:f64 0.5:f64] : Body
 >   %12 = Ref mut local frame [$1] : &mut List[Body]
->   %13 = Call std/iter/FromListLiteral.literal_push for List[Body] [Body] via Impl (%12, %10) : ()
->   %14 = LoanEnd [%12] : ()
->   %15 = Ref mut local frame [$1] : &mut List[Body]
->   %16 = Call std/iter/FromListLiteral.literal_push for List[Body] [Body] via Impl (%15, %11) : ()
->   %17 = LoanEnd [%15] : ()
->   %18 = FlagClear [$1] #7 : ()
->   %19 = Read move [$1] : List[Body]
->   %20 = Intrinsic Empty [] : ()
->   %21 = Box #2 #0 : ()
->   %22 = Store [$2] %19 : ()
->   %53 = Block %50 : f64
-    for _ in 0..steps:
->   %23 = Read copy [$0] : i64
->   %24 = NewStruct [0:i64 %23 0:bool] : Range[i64]
->   %25 = Read copy [%24 .start] : i64
->   %26 = Store [$3] %25 : ()
->   %27 = Read copy [%24 .end] : i64
->   %28 = Store [$4] %27 : ()
+>   %13 = Store [$9] %10 : ()
+>   %14 = Read borrow [%12] : &mut List[Body]
+>   %15 = Coerce %14 [Identity -] : &mut List[Body]
+>   %16 = Read copy [$9] : Body
+>   %17 = Call std/collections.list/impl[T] List[T].push[Body] (%15, %16) : ()
+>   %18 = Break L2 - : never
+>   %19 = Block - : ()
+>   %20 = Scope %19 [] : ()
+>   %21 = LoanEnd [%12] : ()
+>   %22 = Ref mut local frame [$1] : &mut List[Body]
+>   %23 = Store [$7] %11 : ()
+>   %24 = Read borrow [%22] : &mut List[Body]
+>   %25 = Coerce %24 [Identity -] : &mut List[Body]
+>   %26 = Read copy [$7] : Body
+>   %27 = Call std/collections.list/impl[T] List[T].push[Body] (%25, %26) : ()
+>   %28 = Break L1 - : never
 >   %29 = Block - : ()
->   %30 = Block - : ()
->   %31 = Read copy [$3] : i64
->   %32 = Read copy [$4] : i64
->   %33 = Prim Lt [%31 %32] : bool
->   %34 = Block - : ()
->   %35 = Read copy [$3] : i64
->   %36 = Prim Add [%35 1:i64] : i64
->   %37 = Store [$3] %36 : ()
->   %41 = Block - : ()
->   %42 = Break L0 - : never
+>   %30 = Scope %29 [] : ()
+>   %31 = LoanEnd [%22] : ()
+>   %32 = FlagClear [$1] #11 : ()
+>   %33 = Read move [$1] : List[Body]
+>   %34 = Intrinsic Empty [] : ()
+>   %35 = Box #2 #0 : ()
+>   %36 = Store [$2] %33 : ()
+>   %67 = Block %64 : f64
+    for _ in 0..steps:
+>   %37 = Read copy [$0] : i64
+>   %38 = NewStruct [0:i64 %37 0:bool] : Range[i64]
+>   %39 = Read copy [%38 .start] : i64
+>   %40 = Store [$3] %39 : ()
+>   %41 = Read copy [%38 .end] : i64
+>   %42 = Store [$4] %41 : ()
 >   %43 = Block - : ()
->   %44 = If %33 [%41 %43] : ()
->   %45 = Block - : ()
->   %46 = Loop %45 - : ()
+>   %44 = Block - : ()
+>   %45 = Read copy [$3] : i64
+>   %46 = Read copy [$4] : i64
+>   %47 = Prim Lt [%45 %46] : bool
+>   %48 = Block - : ()
+>   %49 = Read copy [$3] : i64
+>   %50 = Prim Add [%49 1:i64] : i64
+>   %51 = Store [$3] %50 : ()
+>   %55 = Block - : ()
+>   %56 = Break L0 - : never
+>   %57 = Block - : ()
+>   %58 = If %47 [%55 %57] : ()
+>   %59 = Block - : ()
+>   %60 = Loop %59 - : ()
         advance(&mut bodies, 0.01)
->   %38 = Ref mut local frame [$2] : &mut List[Body]
->   %39 = Call app/main/advance[] (%38, 0.01:f64) : ()
->   %40 = LoanEnd [%38] : ()
+>   %52 = Ref mut local frame [$2] : &mut List[Body]
+>   %53 = Call app/main/advance[] (%52, 0.01:f64) : ()
+>   %54 = LoanEnd [%52] : ()
     bodies[0].x
->   %47 = Ref local frame [$2] : &List[Body]
->   %48 = Call std/ops/Index.index for List[Body] [usize] via Impl (%47, 0:usize) : &Body
->   %49 = LoanEnd [%47] : ()
->   %50 = Read copy [*%48 .x] : f64
->   %51 = Drop [%48] : ()
->   %52 = Drop [$2] : ()
+>   %61 = Ref local frame [$2] : &List[Body]
+>   %62 = Call std/ops/Index.index for List[Body] [usize] via Impl (%61, 0:usize) : &Body
+>   %63 = LoanEnd [%61] : ()
+>   %64 = Read copy [*%62 .x] : f64
+>   %65 = Drop [%62] : ()
+>   %66 = Drop [$2] : ()
 >   storage sub 0: $1 slot, $2 slot
 >   summary kept [] writes

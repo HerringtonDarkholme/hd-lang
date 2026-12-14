@@ -199,29 +199,45 @@ fn photo(width: u32) -> Photo?:
 > app/main/photo
 >   local $0 width: u32 [param read]
 >   local $1 $ref: List[u8] [read assigned captured captured-assigned]
->   local $2 capacity: usize [read]
+>   local $3 item: u8 [read]
+>   local $5 item: u8 [read]
+>   local $6 capacity: usize [read]
 >   %0 = Read copy [$0] : u32
->   %1 = Store [$2] 2:usize : ()
->   %2 = Read copy [$2] : usize
+>   %1 = Store [$6] 2:usize : ()
+>   %2 = Read copy [$6] : usize
 >   %3 = Call std/collections.list/impl[T] List[T].with_capacity[u8] (%2) : List[u8]
->   %4 = Break L0 %3 : never
+>   %4 = Break L2 %3 : never
 >   %5 = Block - : List[u8]
 >   %6 = Scope %5 [] : List[u8]
 >   %7 = Box #1 #0 : ()
 >   %8 = Store [$1] %6 : ()
->   %9 = FlagSet [$1] #3 : ()
+>   %9 = FlagSet [$1] #7 : ()
 >   %10 = Ref mut local frame [$1] : &mut List[u8]
->   %11 = Call std/iter/FromListLiteral.literal_push for List[u8] [u8] via Impl (%10, 1:u8) : ()
->   %12 = LoanEnd [%10] : ()
->   %13 = Ref mut local frame [$1] : &mut List[u8]
->   %14 = Call std/iter/FromListLiteral.literal_push for List[u8] [u8] via Impl (%13, 2:u8) : ()
->   %15 = LoanEnd [%13] : ()
->   %16 = FlagClear [$1] #3 : ()
->   %17 = Read move [$1] : List[u8]
->   %18 = Intrinsic Empty [] : ()
->   %19 = NewStruct [%0 %17] : Photo
->   %20 = NewVariant #1 [%19] : Photo?
->   %21 = Block %20 : Photo?
+>   %11 = Store [$5] 1:u8 : ()
+>   %12 = Read borrow [%10] : &mut List[u8]
+>   %13 = Coerce %12 [Identity -] : &mut List[u8]
+>   %14 = Read copy [$5] : u8
+>   %15 = Call std/collections.list/impl[T] List[T].push[u8] (%13, %14) : ()
+>   %16 = Break L1 - : never
+>   %17 = Block - : ()
+>   %18 = Scope %17 [] : ()
+>   %19 = LoanEnd [%10] : ()
+>   %20 = Ref mut local frame [$1] : &mut List[u8]
+>   %21 = Store [$3] 2:u8 : ()
+>   %22 = Read borrow [%20] : &mut List[u8]
+>   %23 = Coerce %22 [Identity -] : &mut List[u8]
+>   %24 = Read copy [$3] : u8
+>   %25 = Call std/collections.list/impl[T] List[T].push[u8] (%23, %24) : ()
+>   %26 = Break L0 - : never
+>   %27 = Block - : ()
+>   %28 = Scope %27 [] : ()
+>   %29 = LoanEnd [%20] : ()
+>   %30 = FlagClear [$1] #7 : ()
+>   %31 = Read move [$1] : List[u8]
+>   %32 = Intrinsic Empty [] : ()
+>   %33 = NewStruct [%0 %31] : Photo
+>   %34 = NewVariant #1 [%33] : Photo?
+>   %35 = Block %34 : Photo?
 >   storage sub 0: $1 slot
 >   summary kept []
 
@@ -234,111 +250,99 @@ fn picked(flag: bool) -> u32:
 >   local $4 p: Photo [read assigned]
 >   local $6 width: u32 [read]
 >   local $7 $ref: List[u8] [read assigned captured captured-assigned]
->   local $8 capacity: usize [read]
->   local $9 width: u32 [read]
->   local $10 $ref: List[u8] [read assigned captured captured-assigned]
->   local $11 capacity: usize [read]
+>   local $8 width: u32 [read]
+>   local $9 $ref: List[u8] [read assigned captured captured-assigned]
+>   local $11 $temporary_owner: bool [read assigned]
 >   local $13 $temporary_owner: bool [read assigned]
->   local $15 $temporary_owner: bool [read assigned]
->   %0 = Store [$9] 3:u32 : ()
->   %1 = Read copy [$9] : u32
->   %2 = Store [$11] 2:usize : ()
->   %3 = Read copy [$11] : usize
->   %4 = Call std/collections.list/impl[T] List[T].with_capacity[u8] (%3) : List[u8]
->   %5 = Break L3 %4 : never
->   %6 = Block - : List[u8]
->   %7 = Scope %6 [] : List[u8]
->   %8 = Box #10 #0 : ()
->   %9 = Store [$10] %7 : ()
->   %10 = FlagSet [$10] #12 : ()
->   %11 = Ref mut local frame [$10] : &mut List[u8]
->   %12 = Call std/iter/FromListLiteral.literal_push for List[u8] [u8] via Impl (%11, 1:u8) : ()
->   %13 = LoanEnd [%11] : ()
->   %14 = Ref mut local frame [$10] : &mut List[u8]
->   %15 = Call std/iter/FromListLiteral.literal_push for List[u8] [u8] via Impl (%14, 2:u8) : ()
->   %16 = LoanEnd [%14] : ()
->   %17 = FlagClear [$10] #12 : ()
->   %18 = Read move [$10] : List[u8]
->   %19 = Intrinsic Empty [] : ()
->   %20 = NewStruct [%1 %18] : Photo
->   %21 = NewVariant #1 [%20] : Photo?
->   %22 = Break L4 %21 : never
->   %23 = Block - : Photo?
->   %24 = Scope %23 [] : Photo?
->   %25 = Store [$1] %24 : ()
->   %26 = FlagSet [$1] #13 : ()
->   %95 = Block %94 : u32
+>   %0 = Store [$8] 3:u32 : ()
+>   %1 = Read copy [$8] : u32
+>   %2 = Call std/iter/FromListLiteral.literal_with_capacity for List[u8] [u8] via Impl (2:usize) : List[u8]
+>   %3 = Box #9 #0 : ()
+>   %4 = Store [$9] %2 : ()
+>   %5 = FlagSet [$9] #10 : ()
+>   %6 = Ref mut local frame [$9] : &mut List[u8]
+>   %7 = Call std/iter/FromListLiteral.literal_push for List[u8] [u8] via Impl (%6, 1:u8) : ()
+>   %8 = LoanEnd [%6] : ()
+>   %9 = Ref mut local frame [$9] : &mut List[u8]
+>   %10 = Call std/iter/FromListLiteral.literal_push for List[u8] [u8] via Impl (%9, 2:u8) : ()
+>   %11 = LoanEnd [%9] : ()
+>   %12 = FlagClear [$9] #10 : ()
+>   %13 = Read move [$9] : List[u8]
+>   %14 = Intrinsic Empty [] : ()
+>   %15 = NewStruct [%1 %13] : Photo
+>   %16 = NewVariant #1 [%15] : Photo?
+>   %17 = Break L2 %16 : never
+>   %18 = Block - : Photo?
+>   %19 = Scope %18 [] : Photo?
+>   %20 = Store [$1] %19 : ()
+>   %21 = FlagSet [$1] #11 : ()
+>   %85 = Block %84 : u32
     let b = photo(4)
->   %27 = Store [$6] 4:u32 : ()
->   %28 = Read copy [$6] : u32
->   %29 = Store [$8] 2:usize : ()
->   %30 = Read copy [$8] : usize
->   %31 = Call std/collections.list/impl[T] List[T].with_capacity[u8] (%30) : List[u8]
->   %32 = Break L1 %31 : never
->   %33 = Block - : List[u8]
->   %34 = Scope %33 [] : List[u8]
->   %35 = Box #7 #0 : ()
->   %36 = Store [$7] %34 : ()
->   %37 = FlagSet [$7] #14 : ()
->   %38 = Ref mut local frame [$7] : &mut List[u8]
->   %39 = Call std/iter/FromListLiteral.literal_push for List[u8] [u8] via Impl (%38, 1:u8) : ()
->   %40 = LoanEnd [%38] : ()
->   %41 = Ref mut local frame [$7] : &mut List[u8]
->   %42 = Call std/iter/FromListLiteral.literal_push for List[u8] [u8] via Impl (%41, 2:u8) : ()
->   %43 = LoanEnd [%41] : ()
->   %44 = FlagClear [$7] #14 : ()
->   %45 = Read move [$7] : List[u8]
->   %46 = Intrinsic Empty [] : ()
->   %47 = NewStruct [%28 %45] : Photo
->   %48 = NewVariant #1 [%47] : Photo?
->   %49 = Break L2 %48 : never
->   %50 = Block - : Photo?
->   %51 = Scope %50 [] : Photo?
->   %52 = Store [$2] %51 : ()
->   %53 = FlagSet [$2] #15 : ()
+>   %22 = Store [$6] 4:u32 : ()
+>   %23 = Read copy [$6] : u32
+>   %24 = Call std/iter/FromListLiteral.literal_with_capacity for List[u8] [u8] via Impl (2:usize) : List[u8]
+>   %25 = Box #7 #0 : ()
+>   %26 = Store [$7] %24 : ()
+>   %27 = FlagSet [$7] #12 : ()
+>   %28 = Ref mut local frame [$7] : &mut List[u8]
+>   %29 = Call std/iter/FromListLiteral.literal_push for List[u8] [u8] via Impl (%28, 1:u8) : ()
+>   %30 = LoanEnd [%28] : ()
+>   %31 = Ref mut local frame [$7] : &mut List[u8]
+>   %32 = Call std/iter/FromListLiteral.literal_push for List[u8] [u8] via Impl (%31, 2:u8) : ()
+>   %33 = LoanEnd [%31] : ()
+>   %34 = FlagClear [$7] #12 : ()
+>   %35 = Read move [$7] : List[u8]
+>   %36 = Intrinsic Empty [] : ()
+>   %37 = NewStruct [%23 %35] : Photo
+>   %38 = NewVariant #1 [%37] : Photo?
+>   %39 = Break L1 %38 : never
+>   %40 = Block - : Photo?
+>   %41 = Scope %40 [] : Photo?
+>   %42 = Store [$2] %41 : ()
+>   %43 = FlagSet [$2] #13 : ()
     let chosen = if flag: a else: b
->   %54 = Read copy [$0] : bool
->   %55 = Read move [$1] : Photo?
+>   %44 = Read copy [$0] : bool
+>   %45 = Read move [$1] : Photo?
+>   %46 = Intrinsic Empty [] : ()
+>   %47 = FlagClear [$1] #11 : ()
+>   %48 = Coerce %45 [Identity -] : Photo?
+>   %49 = Read copy [$13] : bool
+>   %50 = Drop [$2] : ()
+>   %51 = Block - : ()
+>   %52 = If %49 [%51 -] : ()
+>   %53 = FlagClear [$2] #13 : ()
+>   %54 = Block %48 : Photo?
+>   %55 = Read move [$2] : Photo?
 >   %56 = Intrinsic Empty [] : ()
->   %57 = FlagClear [$1] #13 : ()
->   %58 = Coerce %55 [Identity -] : Photo?
->   %59 = Read copy [$15] : bool
->   %60 = Drop [$2] : ()
->   %61 = Block - : ()
->   %62 = If %59 [%61 -] : ()
->   %63 = FlagClear [$2] #15 : ()
->   %64 = Block %58 : Photo?
->   %65 = Read move [$2] : Photo?
->   %66 = Intrinsic Empty [] : ()
->   %67 = FlagClear [$2] #15 : ()
->   %68 = Read copy [$13] : bool
->   %69 = Drop [$1] : ()
->   %70 = Block - : ()
->   %71 = If %68 [%70 -] : ()
->   %72 = FlagClear [$1] #13 : ()
->   %73 = Block %65 : Photo?
->   %74 = If %54 [%64 %73] : Photo?
+>   %57 = FlagClear [$2] #13 : ()
+>   %58 = Read copy [$11] : bool
+>   %59 = Drop [$1] : ()
+>   %60 = Block - : ()
+>   %61 = If %58 [%60 -] : ()
+>   %62 = FlagClear [$1] #11 : ()
+>   %63 = Block %55 : Photo?
+>   %64 = If %44 [%54 %63] : Photo?
     match chosen:
->   %82 = Drop [$4] : ()
->   %93 = Block - : never
->   %94 = Match %74 [%93 %83 %84] : u32
+>   %72 = Drop [$4] : ()
+>   %83 = Block - : never
+>   %84 = Match %64 [%83 %73 %74] : u32
         .Some(p) => p.width + u32(p.pixels.len())
->   %75 = Read copy [$4 .width] : u32
->   %76 = Read copy [$4 .pixels .len] : usize
->   %77 = Break L0 %76 : never
->   %78 = Block - : usize
->   %79 = Scope %78 [] : usize
->   %80 = Prim Conv [%79] : u32
->   %81 = Prim Add [%75 %80] : u32
->   %83 = Block %81 : u32
->   %85 = Read move [%74 as #1 .0] : Photo
->   %86 = Intrinsic Empty [] : ()
->   %87 = Store [$4] %85 : ()
->   %89 = Block - : never
->   %92 = SwitchTag %74 [#1 %89 %91] : never
+>   %65 = Read copy [$4 .width] : u32
+>   %66 = Read copy [$4 .pixels .len] : usize
+>   %67 = Break L0 %66 : never
+>   %68 = Block - : usize
+>   %69 = Scope %68 [] : usize
+>   %70 = Prim Conv [%69] : u32
+>   %71 = Prim Add [%65 %70] : u32
+>   %73 = Block %71 : u32
+>   %75 = Read move [%64 as #1 .0] : Photo
+>   %76 = Intrinsic Empty [] : ()
+>   %77 = Store [$4] %75 : ()
+>   %79 = Block - : never
+>   %82 = SwitchTag %64 [#1 %79 %81] : never
         .None => 0
->   %84 = Block 0:u32 : u32
->   storage sub 0: $7 slot, $10 slot
+>   %74 = Block 0:u32 : u32
+>   storage sub 0: $7 slot, $9 slot
 >   summary kept []
 
 fn checked(r: Result[Photo, string]) -> Result[u32, string]:
