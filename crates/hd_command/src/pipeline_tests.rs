@@ -24,7 +24,11 @@ fn args(words: &[&str]) -> Vec<OsString> {
 }
 
 fn pipeline(target: EngineTarget, level: OptLevel) -> Pipeline {
-    Pipeline { target, level }
+    Pipeline {
+        target,
+        level,
+        features: None,
+    }
 }
 
 /// A package `shop` with `files`, below the scratch directory `name`.
@@ -50,9 +54,15 @@ fn engines() -> Vec<(&'static str, EngineTarget)> {
     engines
 }
 
-/// Runs `command` once per engine and level, and checks that it built
-/// `builds` programs, each with that engine's target and that level.
-fn check(builds: usize, command: &dyn Fn(&[&str])) {
+enum Output {
+    Named,
+    Artifact,
+    Child,
+}
+
+/// Verify each requested engine and level, including test children
+/// whose host providers are resolved independently of the test engine.
+fn check(outputs: &[Output], command: &dyn Fn(&[&str])) {
     for (engine, target) in engines() {
         for (release, level) in [(false, OptLevel::Dev), (true, OptLevel::Optimized)] {
             let mut flags = vec!["--engine", engine];
@@ -61,11 +71,31 @@ fn check(builds: usize, command: &dyn Fn(&[&str])) {
             }
             take_built();
             command(&flags);
-            assert_eq!(
-                take_built(),
-                vec![pipeline(target, level); builds],
-                "{flags:?}"
-            );
+            let expected: Vec<_> = outputs
+                .iter()
+                .map(|output| {
+                    let mut expected = pipeline(target, level);
+                    match output {
+                        Output::Artifact if !release || target != EngineTarget::Wasmtime => {
+                            expected.features = Some(hd_driver::HostTargets::fixed(
+                                hd_driver::WasmFeatures::default(),
+                            ));
+                        }
+                        Output::Child => {
+                            expected.features = Some(hd_driver::HostTargets {
+                                default: hd_driver::WasmFeatures::for_target(target),
+                                native: hd_driver::WasmFeatures {
+                                    wide_arithmetic: cfg!(feature = "wasmtime"),
+                                },
+                                external: hd_driver::WasmFeatures::default(),
+                            });
+                        }
+                        Output::Named | Output::Artifact => {}
+                    }
+                    expected
+                })
+                .collect();
+            assert_eq!(take_built(), expected, "{flags:?}");
         }
     }
 }
@@ -80,7 +110,7 @@ fn a_file_builds_for_its_engine() {
     let dir = Scratch::new(SCRATCH, "pipeline-file");
     let file = path(&dir, "broken.hd");
     std::fs::write(&file, BROKEN).expect("file");
-    check(1, &|flags| {
+    check(&[Output::Named], &|flags| {
         let mut words = args(flags);
         words.push(file.clone().into());
         let _ = crate::run_file_command(&words);
@@ -91,7 +121,7 @@ fn a_file_builds_for_its_engine() {
 #[test]
 fn a_run_builds_for_its_engine() {
     let dir = package("pipeline-run", &[("src/main.hd", BROKEN)]);
-    check(1, &|flags| {
+    check(&[Output::Named], &|flags| {
         let _ = crate::run_in(&dir, &args(flags));
     });
 }
@@ -101,7 +131,7 @@ fn a_run_builds_for_its_engine() {
 fn a_build_is_for_the_engine_hd_run_would_choose() {
     let dir = package("pipeline-build", &[("src/main.hd", BROKEN)]);
     let file = path(&dir, "src/main.hd");
-    check(1, &|flags| {
+    check(&[Output::Artifact], &|flags| {
         let mut words = args(flags);
         words.push(file.clone().into());
         let _ = crate::build_command(&words);
@@ -162,7 +192,7 @@ fn a_test_run_and_its_executables_build_for_its_engine() {
         ],
     );
     let file = path(&dir, "tests/seed.hd");
-    check(2, &|flags| {
+    check(&[Output::Named, Output::Child], &|flags| {
         let mut words = args(flags);
         words.push(file.clone().into());
         let _ = crate::test_cmd::command(&words);

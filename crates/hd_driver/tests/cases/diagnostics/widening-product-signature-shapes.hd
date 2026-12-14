@@ -1,0 +1,19 @@
+# @dump: diagnostics
+# @build: std
+# trait.impl.intrinsic.shape: the two words are both u64, not just any pair.
+
+@intrinsic("int_widening_mul")
+fn valid(a: u64, b: u64) -> (u64, u64):
+    (a, b)
+
+@intrinsic("int_widening_mul")
+fn wrong_words(a: u64, b: u64) -> (u32, u32):
+    (u32(a), u32(b))
+
+@intrinsic("int_widening_mul")
+fn wrong_count(a: u64, b: u64) -> (u64, u64, u64):
+    (a, b, a)
+
+@intrinsic("int_widening_mul")
+fn wrong_operand(a: u32, b: u64) -> (u64, u64):
+    (u64(a), b)

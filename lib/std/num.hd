@@ -988,30 +988,68 @@ impl i64:
         if self < 0: -self else: self
 
 impl u8:
+    ## The exact product, as (low, high) words of this width.
+    ## See [std-num.widening.product](../../spec/std/num.md#r-std-num.widening.product).
+    @inline(.Always)
+    pub fn widening_mul(self, other: u8) -> (u8, u8):
+        # Both inputs fit 8 bits, so the product fits u16 exactly.
+        product := u16(self).wrapping_mul(u16(other))
+        (u8(product), u8(product >> 8))
+
     ## The absolute difference of the two values.
     ## See [std-num.abs-diff.u8](../../spec/std/num.md#r-std-num.abs-diff.u8).
     pub fn abs_diff(self, other: u8) -> u8:
         if self > other: self - other else: other - self
 
 impl u16:
+    ## The exact product, as (low, high) words of this width.
+    ## See [std-num.widening.product](../../spec/std/num.md#r-std-num.widening.product).
+    @inline(.Always)
+    pub fn widening_mul(self, other: u16) -> (u16, u16):
+        # Both inputs fit 16 bits, so the product fits u32 exactly.
+        product := u32(self).wrapping_mul(u32(other))
+        (u16(product), u16(product >> 16))
+
     ## The absolute difference of the two values.
     ## See [std-num.abs-diff.u16](../../spec/std/num.md#r-std-num.abs-diff.u16).
     pub fn abs_diff(self, other: u16) -> u16:
         if self > other: self - other else: other - self
 
 impl u32:
+    ## The exact product, as (low, high) words of this width.
+    ## See [std-num.widening.product](../../spec/std/num.md#r-std-num.widening.product).
+    @inline(.Always)
+    pub fn widening_mul(self, other: u32) -> (u32, u32):
+        # Both inputs fit 32 bits, so the product fits u64 exactly.
+        product := u64(self).wrapping_mul(u64(other))
+        (u32(product), u32(product >> 32))
+
     ## The absolute difference of the two values.
     ## See [std-num.abs-diff.u32](../../spec/std/num.md#r-std-num.abs-diff.u32).
     pub fn abs_diff(self, other: u32) -> u32:
         if self > other: self - other else: other - self
 
 impl usize:
+    ## The exact product, as (low, high) words of this width.
+    ## See [std-num.widening.product](../../spec/std/num.md#r-std-num.widening.product).
+    @inline(.Always)
+    pub fn widening_mul(self, other: usize) -> (usize, usize):
+        # Both inputs fit 32 bits, so the product fits u64 exactly.
+        product := u64(self).wrapping_mul(u64(other))
+        (usize(product), usize(product >> 32))
+
     ## The absolute difference of the two values.
     ## See [std-num.abs-diff.usize](../../spec/std/num.md#r-std-num.abs-diff.usize).
     pub fn abs_diff(self, other: usize) -> usize:
         if self > other: self - other else: other - self
 
 impl u64:
+    ## The exact product, as (low, high) words of this width.
+    ## See [std-num.widening.product](../../spec/std/num.md#r-std-num.widening.product).
+    @intrinsic("int_widening_mul")
+    pub fn widening_mul(self, other: u64) -> (u64, u64):
+        panic("intrinsic")
+
     ## The absolute difference of the two values.
     ## See [std-num.abs-diff.u64](../../spec/std/num.md#r-std-num.abs-diff.u64).
     pub fn abs_diff(self, other: u64) -> u64:

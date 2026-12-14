@@ -97,6 +97,7 @@ pub(crate) fn key(
     k.u8(goal_tag);
     if let Goal::Program { entry } = goal {
         k.str(entry);
+        packages.wasm_features().hash_into(&mut k);
     }
     // The consumer is compiled into the toolchain; what it asks for
     // decides which findings a run collects.

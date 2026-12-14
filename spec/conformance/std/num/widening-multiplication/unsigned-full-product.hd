@@ -1,0 +1,83 @@
+# test: the exact unsigned product returns low then high at every width
+# fixture-target: wasm32
+# Spec std/num: std-num.widening.widths, std-num.widening.signature,
+# std-num.widening.product, std-num.widening.no-panic (issue #3023).
+
+tests:
+    use std.testing.assert_equal
+
+    it("all u8 operand pairs"):
+        for a in 0..256:
+            for b in 0..256:
+                product := u16(a) * u16(b)
+                assert_equal(u8(a).widening_mul(u8(b)), (u8(product), u8(product >> 8)))
+
+    it("u16 boundaries"):
+        assert_equal(u16(65535).widening_mul(u16(65535)), (u16(1), u16(65534)))
+        assert_equal(u16(32768).widening_mul(u16(2)), (u16(0), u16(1)))
+        assert_equal(u16(1).widening_mul(u16(65535)), (u16(65535), u16(0)))
+        assert_equal(u16(0).widening_mul(u16(65535)), (u16(0), u16(0)))
+
+    it("u32 and usize boundaries"):
+        assert_equal(u32(4294967295).widening_mul(u32(4294967295)), (u32(1), u32(4294967294)))
+        assert_equal(u32(2147483648).widening_mul(u32(2)), (u32(0), u32(1)))
+        assert_equal(
+            usize(4294967295).widening_mul(usize(4294967295)),
+            (usize(1), usize(4294967294)),
+        )
+        assert_equal(usize(0).widening_mul(usize(4294967295)), (usize(0), usize(0)))
+
+    it("u64 limb boundaries and carries"):
+        assert_equal(u64(0).widening_mul(u64(18446744073709551615)), (u64(0), u64(0)))
+        assert_equal(
+            u64(1).widening_mul(u64(18446744073709551615)),
+            (u64(18446744073709551615), u64(0)),
+        )
+        assert_equal(
+            u64(2).widening_mul(u64(18446744073709551615)),
+            (u64(18446744073709551614), u64(1)),
+        )
+        assert_equal(
+            u64(18446744073709551615).widening_mul(u64(18446744073709551615)),
+            (u64(1), u64(18446744073709551614)),
+        )
+        assert_equal(u64(9223372036854775808).widening_mul(u64(2)), (u64(0), u64(1)))
+        assert_equal(u64(4294967296).widening_mul(u64(4294967296)), (u64(0), u64(1)))
+        assert_equal(
+            u64(4294967295).widening_mul(u64(4294967295)),
+            (u64(18446744065119617025), u64(0)),
+        )
+        assert_equal(u64(4294967297).widening_mul(u64(4294967297)), (u64(8589934593), u64(1)))
+        assert_equal(
+            u64(18446744069414584320).widening_mul(u64(4294967295)),
+            (u64(4294967296), u64(4294967294)),
+        )
+        assert_equal(
+            u64(1311768467463790320).widening_mul(u64(18364758544493064720)),
+            (u64(2552847189736476416), u64(1305938385386173474)),
+        )
+        assert_equal(
+            u64(12297829382473034410).widening_mul(u64(6148914691236517205)),
+            (u64(2049638230412172402), u64(4099276460824344803)),
+        )
+        assert_equal(
+            u64(9223372036854775807).widening_mul(u64(9223372036854775807)),
+            (u64(1), u64(4611686018427387903)),
+        )
+        assert_equal(
+            u64(18446744073709551614).widening_mul(u64(18446744073709551613)),
+            (u64(6), u64(18446744073709551611)),
+        )
+        assert_equal(
+            u64(4865540595714422341).widening_mul(u64(2549297995355413924)),
+            (u64(9436946903463023924), u64(672406622947246010)),
+        )
+
+    it("method values return both words"):
+        let product: fn(u64, u64) -> (u64, u64) = u64::widening_mul
+        assert_equal(
+            product(u64(18446744073709551615), u64(2)),
+            (u64(18446744073709551614), u64(1)),
+        )
+        let byte_product: fn(u8, u8) -> (u8, u8) = u8::widening_mul
+        assert_equal(byte_product(u8(255), u8(255)), (u8(1), u8(254)))

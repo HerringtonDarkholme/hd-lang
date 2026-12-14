@@ -37,6 +37,8 @@ pub enum Kind {
     Opt,
     /// A tuple of this many elements.
     Tuple(u8),
+    /// A fixed tuple whose element representations must match exactly.
+    ExactTuple(&'static [Ty]),
     /// A function type.
     Fn,
 }
@@ -71,7 +73,7 @@ pub struct Shape {
     pub body: bool,
 }
 
-use Kind::{Any, Fn, Is, Named, Opt, Tuple};
+use Kind::{Any, ExactTuple, Fn, Is, Named, Opt, Tuple};
 
 const STR: Kind = Is(Ty::STRING);
 const BOOL: Kind = Is(Ty::BOOL);
@@ -82,6 +84,7 @@ const U8: Kind = Is(Ty::prim(Prim::U8));
 const U16: Kind = Is(Ty::prim(Prim::U16));
 const U32: Kind = Is(Ty::prim(Prim::U32));
 const U64: Kind = Is(Ty::prim(Prim::U64));
+const U64_PAIR: Kind = ExactTuple(&[Ty::prim(Prim::U64), Ty::prim(Prim::U64)]);
 const I32: Kind = Is(Ty::prim(Prim::I32));
 const I64: Kind = Is(Ty::prim(Prim::I64));
 const USIZE: Kind = Is(Ty::prim(Prim::Usize));
@@ -212,6 +215,7 @@ pub static INTRINSICS: &[(&str, &[Shape])] = &[
     ("int_rotate_left", &[s(0, &[Any, U32], Any)]),
     ("int_rotate_right", &[s(0, &[Any, U32], Any)]),
     ("int_trailing_zeros", &[s(0, &[Any], U32)]),
+    ("int_widening_mul", &[s(0, &[U64, U64], U64_PAIR)]),
     ("int_wrapping_add", &[s(0, &[Any, Any], Any)]),
     ("int_wrapping_mul", &[s(0, &[Any, Any], Any)]),
     ("int_wrapping_sub", &[s(0, &[Any, Any], Any)]),
@@ -428,6 +432,10 @@ fn has_kind(names: &Names<'_>, t: Ty, k: Kind) -> bool {
         (Tuple(n), TyData::Adt(AdtId::Product { rest: false }, elems)) => {
             names.pool.list_items(elems).len() == usize::from(n)
         }
+        (ExactTuple(want), TyData::Adt(AdtId::Product { rest: false }, elems)) => {
+            // cost: one slice comparison, bounded by the fixed table width.
+            names.pool.list_items(elems) == want
+        }
         (Fn, TyData::Fn { .. }) => true,
         _ => false,
     }
@@ -478,6 +486,14 @@ fn show(names: &Names<'_>, shape: &Shape) -> String {
         }
         Opt => "_?".to_owned(),
         Tuple(n) => format!("({})", vec!["_"; usize::from(n)].join(", ")),
+        ExactTuple(elems) => format!(
+            "({})",
+            elems
+                .iter()
+                .map(|t| crate::iface::show_ty(names, *t))
+                .collect::<Vec<_>>()
+                .join(", ")
+        ),
         Fn => "fn(..)".to_owned(),
     };
     let params: Vec<String> = shape.params.iter().map(kind).collect();

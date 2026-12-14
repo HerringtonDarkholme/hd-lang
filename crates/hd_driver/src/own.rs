@@ -305,6 +305,7 @@ const PURE_INTRINSICS: &[&str] = &[
     "int_wrapping_add",
     "int_wrapping_sub",
     "int_wrapping_mul",
+    "int_widening_mul",
     "int_trailing_zeros",
     "int_leading_zeros",
     "int_count_ones",

@@ -4023,6 +4023,47 @@ mod origin_tests {
         assert!(f.body.is_empty(), "{:?}", f.body);
     }
 
+    #[test]
+    fn drops_narrow_a_wide_product_and_remove_both_discarded_results() {
+        let symbols = Symbols::default();
+        let op = Ins::Op;
+        let mut f = tracked(
+            &symbols,
+            2,
+            0,
+            vec![
+                op(I::LocalGet(0)),
+                op(I::LocalGet(1)),
+                op(I::I64MulWideU),
+                op(I::Drop),
+            ],
+        );
+        assert!(drops(&mut f));
+        assert_eq!(
+            format!("{:?}", f.body),
+            format!(
+                "{:?}",
+                [op(I::LocalGet(0)), op(I::LocalGet(1)), op(I::I64Mul)]
+            )
+        );
+        assert!(!drops(&mut f));
+
+        let mut f = tracked(
+            &symbols,
+            2,
+            0,
+            vec![
+                op(I::LocalGet(0)),
+                op(I::LocalGet(1)),
+                op(I::I64MulWideU),
+                op(I::Drop),
+                op(I::Drop),
+            ],
+        );
+        assert!(drops(&mut f));
+        assert!(f.body.is_empty());
+    }
+
     /// A cell's drop is called before the drain defines it: its declared
     /// shape is its payload's address; once defined, its own signature.
     #[test]

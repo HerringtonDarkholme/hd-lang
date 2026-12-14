@@ -321,6 +321,23 @@ impl Choice {
         from_env().map(|kind| Self { kind, named: false })
     }
 
+    /// Execution and code generation use the same engine choice for
+    /// each kind of package host contract. A named engine never changes.
+    pub(crate) fn targets(self) -> hd_driver::HostTargets<EngineKind> {
+        if self.named {
+            return hd_driver::HostTargets::fixed(self.kind);
+        }
+        hd_driver::HostTargets {
+            default: self.kind,
+            native: if cfg!(feature = "wasmtime") {
+                EngineKind::Wasmtime
+            } else {
+                EngineKind::Node
+            },
+            external: EngineKind::Node,
+        }
+    }
+
     /// The engine that runs a module whose package host contract is
     /// `contract`, decided once before the module loads
     /// (`cli.host.package.native-cli-startup`); `c` holds the import
@@ -341,18 +358,13 @@ impl Choice {
         let mut roots = contract
             .into_iter()
             .flat_map(|c| &c.interfaces)
-            .filter(|i| !i.handle)
-            .peekable();
-        if roots.peek().is_none() {
-            return Ok(self.kind);
+            .filter(|i| !i.handle);
+        if !self.named {
+            return Ok(self
+                .targets()
+                .for_module(roots.map(|i| c.contains(&i.module))));
         }
         let uncovered = roots.find(|i| !c.contains(&i.module));
-        if !self.named {
-            return Ok(match uncovered {
-                None if cfg!(feature = "wasmtime") => EngineKind::Wasmtime,
-                _ => EngineKind::Node,
-            });
-        }
         match (self.kind, uncovered) {
             (EngineKind::Node, _) | (EngineKind::Wasmtime, None) => Ok(self.kind),
             (EngineKind::Wasmtime, Some(root)) => Err(format!(

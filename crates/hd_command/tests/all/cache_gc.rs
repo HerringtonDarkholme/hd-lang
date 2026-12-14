@@ -108,12 +108,8 @@ fn sizes(dir: &Path, keep: impl Fn(&str) -> bool) -> u64 {
 
 /// The index's bytes: each shard's head, pages and pack table.
 fn index_bytes(obj: &Path) -> u64 {
-    (0..16)
-        .map(|shard| {
-            sizes(&obj.join(format!("pack-v3/index/{shard:x}")), |name| {
-                !name.contains('.') && name != "lock"
-            })
-        })
+    DiskStore::folded_index_dirs(obj)
+        .map(|dir| sizes(&dir, |name| !name.contains('.') && name != "lock"))
         .sum()
 }
 
@@ -589,10 +585,11 @@ fn processes_checking_one_program_together_compute_each_entry_once() {
     }
 }
 
-/// The files under `cache`, each by its path relative to it with every
+/// Files outside folded indexes, relative to `cache`, with every
 /// name of sixteen or more hex digits (a pack, a key) as `*`, sorted: two
 /// caches of the same shape hold as many files of each kind.
 fn shape(cache: &Path) -> Vec<String> {
+    let folded: BTreeSet<_> = DiskStore::folded_index_dirs(&cache.join("obj")).collect();
     let mut files = Vec::new();
     // cost: walks the cache's few directories once, after the runs exit.
     let mut dirs = vec![cache.to_path_buf()];
@@ -600,7 +597,9 @@ fn shape(cache: &Path) -> Vec<String> {
         for entry in std::fs::read_dir(&dir).expect("cache directory") {
             let path = entry.expect("cache entry").path();
             if path.is_dir() {
-                dirs.push(path);
+                if !folded.contains(&path) {
+                    dirs.push(path);
+                }
                 continue;
             }
             let name = path.strip_prefix(cache).expect("under the cache");
@@ -621,6 +620,38 @@ fn shape(cache: &Path) -> Vec<String> {
     }
     files.sort_stable();
     files
+}
+
+/// Cover every shard even when no check happens to trigger a fold.
+/// A sibling directory, the logs and the locks must remain visible.
+#[test]
+fn cache_shape_skips_only_the_stores_folded_directories() {
+    let cache = scratch("folded");
+    let obj = cache.join("obj");
+    let mut visible = Vec::new();
+    for dir in DiskStore::folded_index_dirs(&obj) {
+        std::fs::create_dir_all(&dir).expect("shard");
+        std::fs::write(dir.join("head"), []).expect("head");
+        for ext in ["log", "lock"] {
+            visible.push(dir.with_extension(ext));
+        }
+    }
+    assert!(!visible.is_empty());
+    let sibling = visible[0].parent().expect("index").join("unrelated");
+    std::fs::create_dir(&sibling).expect("sibling");
+    visible.push(sibling.join("head"));
+    let mut want = Vec::new();
+    for path in visible {
+        std::fs::write(&path, []).expect("file");
+        want.push(
+            path.strip_prefix(&*cache)
+                .expect("relative")
+                .to_string_lossy()
+                .into_owned(),
+        );
+    }
+    want.sort_stable();
+    assert_eq!(shape(&cache), want);
 }
 
 /// Eight `hd check`s of one package at once, twice, leave the files one
@@ -656,19 +687,11 @@ fn eight_checks_of_one_package_at_once_leave_the_files_of_one_check() {
                 .collect(),
         );
     }
-    let folded = |name: &String| {
-        name.strip_prefix("obj/pack-v3/index/")
-            .and_then(|rest| rest.split_once('/'))
-            .is_some_and(|(shard, _)| shard.bytes().all(|b| b.is_ascii_digit()))
-    };
     let mut files = shape(&cache);
     if stalls(&cache).is_some() {
         files.retain(|name| !name.ends_with("stalls"));
     }
-    files.retain(|name| !folded(name));
-    let mut want = shape(&alone);
-    want.retain(|name| !folded(name));
-    assert_eq!(files, want);
+    assert_eq!(files, shape(&alone));
 }
 
 /// A hundred edits keep the cache under its cap (#2842). Each edit

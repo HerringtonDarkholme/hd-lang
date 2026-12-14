@@ -668,10 +668,6 @@ fn test_one(
         return Err(rep.finish(HD_FAILURE));
     }
     let store = hd_cache::DeferredStore::new(crate::disk_store());
-    // `cli.profile.pipeline.one`: `--release` selects the optimized
-    // pipeline; the profile stays checked. The programs are tuned for the
-    // engine the tests run on.
-    let pipeline = crate::Pipeline::of(o.engine, o.release);
     // `cli.test.fingerprint`: what every program's fingerprint holds
     // besides its own sources.
     let common = affected::common(&affected::Settings {
@@ -822,7 +818,7 @@ fn test_one(
         Some(build_programs(
             root,
             &program.package,
-            (o.engine, pipeline),
+            (o.engine, o.release),
             &mut report.rep,
         )?)
     } else {
@@ -948,6 +944,7 @@ fn stored_build(
     let packages = hd_driver::Packages {
         target: pipeline.target,
         level: pipeline.level,
+        features: pipeline.features,
         ..program.packages()
     };
     let key = hd_driver::result_key(&host, &program.package, &packages, &Goal::CheckTests)?;
@@ -1223,6 +1220,7 @@ fn prepare(
     let mut packages = hd_driver::Packages {
         target: pipeline.target,
         level: pipeline.level,
+        features: pipeline.features,
         test_chunks: Some(hd_driver::ChunkPrice::MEASURED),
         ..program.packages()
     };
@@ -1547,9 +1545,14 @@ fn imports(wasm: &[u8], module: &str) -> bool {
 fn build_programs(
     root: &Path,
     package: &str,
-    (engine, pipeline): (crate::engine::EngineKind, crate::Pipeline),
+    (engine, release): (crate::engine::EngineKind, bool),
     rep: &mut report::Reporter,
 ) -> Result<TestPrograms, ExitCode> {
+    let choice = crate::engine::Choice {
+        kind: engine,
+        named: false,
+    };
+    let pipeline = crate::Pipeline::for_run(choice, release);
     let mut list = Vec::new();
     for r in disk::executables(root, package)
         .into_iter()
@@ -1571,12 +1574,9 @@ fn build_programs(
         if engine == crate::engine::EngineKind::Node {
             c.clear();
         }
-        let kind = crate::engine::Choice {
-            kind: engine,
-            named: false,
-        }
-        .for_module(contract.as_ref(), &c)
-        .map_err(|e| rep.fail(&e))?;
+        let kind = choice
+            .for_module(contract.as_ref(), &c)
+            .map_err(|e| rep.fail(&e))?;
         let refused = |refusal: crate::node::Refusal, rep: &mut report::Reporter| {
             rep.diag(&refusal.diag());
             rep.finish(crate::HD_FAILURE)

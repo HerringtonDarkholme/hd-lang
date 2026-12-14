@@ -8502,6 +8502,9 @@ std/complex/imaginary-suffix/complex-suffix-needs-import.hd	type	reject:unknown-
 std/complex/arithmetic/complex-generic-scalar-left-needs-operator-bound.hd	type	reject:type-mismatch	std/complex.md#r-std-complex.scalar.concrete
 std/complex/arithmetic/complex-generic-scalar-left-explicit-bound.hd	runtime	accept	std/complex.md#r-std-complex.scalar.concrete
 std/testing/property-tests/property-draw-buffer-above-two-gib.hd	runtime	accept	std/testing.md#r-std-testing.runner.buffer
+std/num/widening-multiplication/unsigned-full-product.hd	runtime	accept	std/num.md#r-std-num.widening.product
+std/num/widening-multiplication/pcg64-draws.hd	runtime	accept	std/num.md#r-std-num.widening.product
+std/num/widening-multiplication/signed-types-have-no-widening-method.hd	type	reject:unknown-method	std/num.md#r-std-num.widening.widths
 lang/references/pointer-loans/expr/pointer-loan-expr-ref-local-write.hd	runtime	accept	lang/13-values-and-references.md#r-ref.excl.alias.untracked-path
 lang/references/pointer-loans/expr/pointer-loan-expr-ref-local-write-through-call.hd	runtime	accept	lang/13-values-and-references.md#r-ref.excl.alias.untracked-path
 lang/references/pointer-loans/expr/pointer-loan-expr-ref-local-write-through-generic.hd	runtime	accept	lang/13-values-and-references.md#r-ref.excl.alias.untracked-path

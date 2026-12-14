@@ -1109,6 +1109,16 @@ See [std-num.sign.unsigned-abs](spec/std/num.md#r-std-num.sign.unsigned-abs).
 impl u8
 ```
 
+<a id="u8.widening_mul"></a>
+### `u8.widening_mul`
+
+```hd
+pub fn widening_mul(self, other: u8) -> (u8, u8)
+```
+
+The exact product, as (low, high) words of this width.
+See [std-num.widening.product](spec/std/num.md#r-std-num.widening.product).
+
 <a id="u8.abs_diff"></a>
 ### `u8.abs_diff`
 
@@ -1145,6 +1155,16 @@ See [std-num.power-of-two.next](spec/std/num.md#r-std-num.power-of-two.next).
 ```hd
 impl u16
 ```
+
+<a id="u16.widening_mul"></a>
+### `u16.widening_mul`
+
+```hd
+pub fn widening_mul(self, other: u16) -> (u16, u16)
+```
+
+The exact product, as (low, high) words of this width.
+See [std-num.widening.product](spec/std/num.md#r-std-num.widening.product).
 
 <a id="u16.abs_diff"></a>
 ### `u16.abs_diff`
@@ -1183,6 +1203,16 @@ See [std-num.power-of-two.next](spec/std/num.md#r-std-num.power-of-two.next).
 impl u32
 ```
 
+<a id="u32.widening_mul"></a>
+### `u32.widening_mul`
+
+```hd
+pub fn widening_mul(self, other: u32) -> (u32, u32)
+```
+
+The exact product, as (low, high) words of this width.
+See [std-num.widening.product](spec/std/num.md#r-std-num.widening.product).
+
 <a id="u32.abs_diff"></a>
 ### `u32.abs_diff`
 
@@ -1220,6 +1250,16 @@ See [std-num.power-of-two.next](spec/std/num.md#r-std-num.power-of-two.next).
 impl usize
 ```
 
+<a id="usize.widening_mul"></a>
+### `usize.widening_mul`
+
+```hd
+pub fn widening_mul(self, other: usize) -> (usize, usize)
+```
+
+The exact product, as (low, high) words of this width.
+See [std-num.widening.product](spec/std/num.md#r-std-num.widening.product).
+
 <a id="usize.abs_diff"></a>
 ### `usize.abs_diff`
 
@@ -1256,6 +1296,16 @@ See [std-num.power-of-two.next](spec/std/num.md#r-std-num.power-of-two.next).
 ```hd
 impl u64
 ```
+
+<a id="u64.widening_mul"></a>
+### `u64.widening_mul`
+
+```hd
+pub fn widening_mul(self, other: u64) -> (u64, u64)
+```
+
+The exact product, as (low, high) words of this width.
+See [std-num.widening.product](spec/std/num.md#r-std-num.widening.product).
 
 <a id="u64.abs_diff"></a>
 ### `u64.abs_diff`

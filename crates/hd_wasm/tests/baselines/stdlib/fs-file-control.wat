@@ -98,7 +98,7 @@
     i32.eqz
     if
       i32.const 3
-      i32.const 11219 ;; &"file was not opened for writing"
+      i32.const 11239 ;; &"file was not opened for writing"
       i32.const 31
       return
     end
@@ -185,7 +185,7 @@
   (func $"impl MemoryOpenState #4.set_len#1" (param $env i32) (param $ctx i32) (result i32 i32 i32)
     ;; (no span)
     i32.const 3
-    i32.const 12050 ;; &"file length exceeds the target address space"
+    i32.const 12078 ;; &"file length exceeds the target address space"
     i32.const 44
   )
   (func $memory_seek (param $t4 i64) (param $t7 i64) (param $t2 i32) (param $t3 i64) (result i32 i32 i32 i64 i32) (local $t6 i32) (local $t5 i32) (local $t1 i32) (local $t0 i32)

@@ -1,0 +1,14 @@
+# A JS-only provider chooses Node after the initial engine selection.
+run: hd run
+stdout: 18446744073709551609 6
+run: hd run --release
+stdout: 18446744073709551609 6
+# Both raw Wasm profiles built for Wasmtime must load on Node.
+run: hd build --engine wasmtime
+file: build/debug/host_probe.wasm
+run: hd build/debug/host_probe.wasm --engine node
+stdout: 18446744073709551609 6
+run: hd build --engine wasmtime --release --format wasm
+file: build/release/host_probe.wasm
+run: hd build/release/host_probe.wasm --engine node
+stdout: 18446744073709551609 6

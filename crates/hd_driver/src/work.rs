@@ -9,6 +9,7 @@ thread_local! {
     static ROOT_LOOKUPS: Cell<Option<u64>> = const { Cell::new(None) };
     static INIT_ORDER_STEPS: Cell<Option<u64>> = const { Cell::new(None) };
     static LAYOUT_PROBES: Cell<Option<u64>> = const { Cell::new(None) };
+    static EMISSIONS: Cell<Option<u64>> = const { Cell::new(None) };
     static EFFECT_STEPS: Cell<Option<u64>> = const { Cell::new(None) };
 }
 
@@ -48,6 +49,15 @@ pub fn count_layout_probes<R>(run: impl FnOnce() -> R) -> (R, u64) {
 /// One probe of the layout memo, or one entry made.
 pub(crate) fn layout_probe() {
     tally(&LAYOUT_PROBES, 1);
+}
+
+/// Counts backend module emissions, including provider selection.
+pub fn count_emissions<R>(run: impl FnOnce() -> R) -> (R, u64) {
+    count(&EMISSIONS, run)
+}
+
+pub(crate) fn emission() {
+    tally(&EMISSIONS, 1);
 }
 
 /// Counts the steps of the inliner's resolved effects on this thread

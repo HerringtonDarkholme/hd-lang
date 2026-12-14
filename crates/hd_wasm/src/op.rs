@@ -297,6 +297,8 @@ ops! {
     I32Rotr,
     I64Rotl,
     I64Rotr,
+    /// The unsigned full product, low word followed by high word.
+    I64MulWideU,
 }
 
 /// The SIMD128 opcodes the linear backend emits (`0xfd` prefix).

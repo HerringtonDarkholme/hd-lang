@@ -34,7 +34,7 @@ pub use owned::verify_owned;
 pub(crate) use owned::{owned_guard, param_flag_starts};
 pub use root::{RootTables, root_places};
 pub use slots::{Loc, Role, Word, slot_words, slots};
-pub use stores::LocalStores;
+pub use stores::{FieldStores, LocalStores};
 pub use topo::Topology;
 pub(crate) use topo::{for_blocks, inside};
 pub use view::{DEREF, PlaceView, Root, Steps, VARIANT};

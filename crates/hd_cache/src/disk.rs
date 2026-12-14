@@ -197,6 +197,13 @@ pub struct IndexedEntry {
 }
 
 impl DiskStore {
+    /// Locations of folded index pages under a store root. Logs and
+    /// locks live beside these directories. Does no I/O.
+    pub fn folded_index_dirs(root: &Path) -> impl Iterator<Item = PathBuf> {
+        let packed = root.join(packed::NAMESPACE);
+        (0..packed::SHARDS).map(move |shard| packed::index_dir(&packed, shard))
+    }
+
     /// A store over `root` with the default cap.
     #[must_use]
     pub fn new(root: PathBuf) -> Self {
@@ -909,7 +916,11 @@ mod packed {
     /// writers must not share the new lock protocol. GC retires old data.
     pub(super) const NAMESPACE: &str = "pack-v3";
     /// Index shards, each with its own lock, by a key's top four bits.
-    const SHARDS: u8 = 16;
+    pub(super) const SHARDS: u8 = 16;
+
+    pub(super) fn index_dir(root: &Path, shard: u8) -> PathBuf {
+        root.join("index").join(format!("{shard:x}"))
+    }
     /// The `stalls` log's size at which it starts over: about 600 lines,
     /// one per stalled run.
     const STALL_LOG_CAP: u64 = 64 << 10;
@@ -3261,7 +3272,7 @@ mod packed {
 
         /// Shard `shard`'s directory of folded pages, head and table.
         fn index_dir(&self, shard: u8) -> PathBuf {
-            self.root.join("index").join(format!("{shard:x}"))
+            index_dir(&self.root, shard)
         }
 
         /// Shard `shard`'s reader-visible log, never locked.
