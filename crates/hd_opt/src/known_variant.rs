@@ -293,6 +293,7 @@ impl Keys {
 /// instruction's blocks in the order of its operands, so a `match`'s
 /// decision comes before its arms.
 struct Tree {
+    fields: hd_tir::ir::FieldStores,
     parent: Vec<u32>,
     entry: Vec<u32>,
     exit: Vec<u32>,
@@ -382,6 +383,7 @@ impl Tree {
             .map(|i| entry[i].saturating_add(size[i] - 1))
             .collect();
         Self {
+            fields: hd_tir::ir::FieldStores::with_preorder(b, topo, &entry),
             parent,
             entry,
             exit,
@@ -1020,6 +1022,10 @@ impl<'a> Walk<'a> {
                 PlaceRoot::Value(r) => {
                     let i = r.as_inst().map(|i| i.0 as usize)?;
                     match b.tags[i] {
+                        Tag::Read if let Some(w) = tree.fields.reaching(i) => {
+                            since = earlier(since, u32_of(i));
+                            root = PlaceRoot::Value(Ref(w));
+                        }
                         Tag::Read if b.data[i][1] != ReadMode::Move as u32 => {
                             let p = b.decode_place(b.data[i][0])?;
                             since = earlier(since, u32_of(i));
@@ -2114,6 +2120,9 @@ impl Arguments {
             let (x, need) = match b.tags[i] {
                 Tag::Coerce if b.same_value_coercion(i) => {
                     Ref(b.data[i][0]).as_inst().and_then(|v| out.known(v.0))
+                }
+                Tag::Read if let Some(w) = out.tree.fields.reaching(i) => {
+                    Ref(w).as_inst().and_then(|v| out.known(v.0))
                 }
                 Tag::Read if b.data[i][1] != ReadMode::Move as u32 => b
                     .decode_place(b.data[i][0])

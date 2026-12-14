@@ -3784,7 +3784,7 @@
     i64.const 2047
     i64.eq
     if
-      i32.const 2616 ;; &"integer-overflow"
+      i32.const 2623 ;; &"integer-overflow"
       i32.const 16
       i32.const 3424 ;; &"Duration::from_secs_f64 with an infinite value"
       i32.const 46
@@ -3903,7 +3903,7 @@
           local.get $t5
           call $rt:release_ref
         end
-        i32.const 2616 ;; &"integer-overflow"
+        i32.const 2623 ;; &"integer-overflow"
         i32.const 16
         local.get $t7
         local.get $t6
@@ -4038,7 +4038,7 @@
         local.get $t5
         call $rt:release_ref
       end
-      i32.const 2616 ;; &"integer-overflow"
+      i32.const 2623 ;; &"integer-overflow"
       i32.const 16
       local.get $t7
       local.get $t6
