@@ -512,7 +512,7 @@
   (import "fixture" "release_value[List[usize]]" (func $"release_value[List[usize]]" (param i32)))
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 3 funcref))
-  (func $probe_proofs (param $n i32) (result i32 i32 i32 i32 i32) (local $size'1 i32) (local $t4 i32) (local $t0 i32) (local $size'2 i32) (local $t1 i32) (local $size'3 i32) (local $t2 i32) (local $size'4 i32) (local $t3 i32) (local $value i32) (local $t6 i32) (local $a i32) (local $b i32) (local $c i32) (local $d i32) (local $e i32) (local $t5 i32)
+  (func $probe_proofs (param $n i32) (result i32 i32 i32 i32 i32) (local $t4 i32) (local $t0 i32) (local $size'1 i32) (local $t1 i32) (local $size'2 i32) (local $t2 i32) (local $size'3 i32) (local $t3 i32) (local $size'4 i32) (local $capacity i32) (local $t6 i32) (local $a i32) (local $b i32) (local $c i32) (local $d i32) (local $e i32) (local $t5 i32)
     ;; ...
     ;; 56 |     for i in 0..n:
     local.get $n
@@ -561,10 +561,10 @@
           i32.add
           local.set $t5
     ;; 57 |         a += user[i]
-          local.set $value
+          local.set $capacity
           local.get $a
           local.get $size'1
-          local.get $value
+          local.get $capacity
           i32.const 4
           i32.mul
           i32.add
@@ -631,13 +631,13 @@
           i32.add
           local.set $t5
     ;; 57 |         a += user[i]
-          local.tee $value
+          local.tee $capacity
           local.get $t0
           i32.ge_u
           if
             i32.const 286 ;; &"index-out-of-bounds"
             i32.const 19
-            i32.const 305 ;; &"list index out of bounds"
+            i32.const 570 ;; &"list index out of bounds"
             i32.const 24
             i32.const 1
             call_indirect $table0 (param i32 i32 i32 i32)
@@ -645,7 +645,7 @@
           end
           local.get $a
           local.get $size'1
-          local.get $value
+          local.get $capacity
           i32.const 4
           i32.mul
           i32.add
@@ -659,7 +659,7 @@
           if
             i32.const 286 ;; &"index-out-of-bounds"
             i32.const 19
-            i32.const 305 ;; &"list index out of bounds"
+            i32.const 570 ;; &"list index out of bounds"
             i32.const 24
             i32.const 1
             call_indirect $table0 (param i32 i32 i32 i32)
@@ -681,7 +681,7 @@
           if
             i32.const 286 ;; &"index-out-of-bounds"
             i32.const 19
-            i32.const 305 ;; &"list index out of bounds"
+            i32.const 570 ;; &"list index out of bounds"
             i32.const 24
             i32.const 1
             call_indirect $table0 (param i32 i32 i32 i32)
@@ -703,7 +703,7 @@
           if
             i32.const 286 ;; &"index-out-of-bounds"
             i32.const 19
-            i32.const 305 ;; &"list index out of bounds"
+            i32.const 570 ;; &"list index out of bounds"
             i32.const 24
             i32.const 1
             call_indirect $table0 (param i32 i32 i32 i32)
@@ -726,7 +726,7 @@
           if
             i32.const 286 ;; &"index-out-of-bounds"
             i32.const 19
-            i32.const 305 ;; &"list index out of bounds"
+            i32.const 570 ;; &"list index out of bounds"
             i32.const 24
             i32.const 1
             call_indirect $table0 (param i32 i32 i32 i32)

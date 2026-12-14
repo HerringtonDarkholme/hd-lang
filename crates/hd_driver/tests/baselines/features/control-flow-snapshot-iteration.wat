@@ -106,68 +106,58 @@
         call $"impl[T] Iterator[T] for ListIntoIter[T].next[string]"
         local.set $values.buffer.ptr
         local.set $values.buffer.capacity
-        block
-          block
-            block
-              local.get $values.buffer.capacity
-              i32.eqz
-              br_if 1
-              br 0
-              unreachable
-            end
+        local.get $values.buffer.capacity
+        i32.eqz
+        br_if 1
     ;; 10 |         out.push(v)
-            local.get $t0
-            i32.load $heap offset=16
-            local.set $values.len
-            local.get $t0
-            i32.load $heap offset=12
-            local.get $values.len
-            i32.le_u
-            if
-              i32.const 1
-              i32.const -1
-              local.get $values.len
-              i32.sub
-              i32.gt_u
-              if
-                i32.const 16 ;; &"heap-exhausted"
-                i32.const 14
-                i32.const 65 ;; &"collection capacity does not fit the address space"
-                i32.const 50
-                i32.const 0
-                call_indirect $table0 (param i32 i32 i32 i32)
-                unreachable
-              end
-              local.get $t0
-              i32.const 8
-              i32.add
-              local.get $values.len
-              i32.const 1
-              i32.add
-              call $"impl[T] List[T].reserve_for[string]"
-            end
-            local.get $t0
-            i32.load $heap offset=8
-            local.get $values.len
-            i32.const 8
-            i32.mul
-            i32.add
-            local.tee $t1
-            local.get $values.buffer.capacity
-            i32.store $heap
-            local.get $t1
-            local.get $values.buffer.ptr
-            i32.store $heap offset=4
-            local.get $t0
-            local.get $values.len
-            i32.const 1
-            i32.add
-            i32.store $heap offset=16
-    ;; 9 |     for v in out.clone():
-            br 1
+        local.get $t0
+        i32.load $heap offset=16
+        local.set $values.len
+        local.get $t0
+        i32.load $heap offset=12
+        local.get $values.len
+        i32.le_u
+        if
+          i32.const 1
+          i32.const -1
+          local.get $values.len
+          i32.sub
+          i32.gt_u
+          if
+            i32.const 16 ;; &"heap-exhausted"
+            i32.const 14
+            i32.const 65 ;; &"collection capacity does not fit the address space"
+            i32.const 50
+            i32.const 0
+            call_indirect $table0 (param i32 i32 i32 i32)
+            unreachable
           end
-          br 2
+          local.get $t0
+          i32.const 8
+          i32.add
+          local.get $values.len
+          i32.const 1
+          i32.add
+          call $"impl[T] List[T].reserve_for[string]"
         end
+        local.get $t0
+        i32.load $heap offset=8
+        local.get $values.len
+        i32.const 8
+        i32.mul
+        i32.add
+        local.tee $t1
+        local.get $values.buffer.capacity
+        i32.store $heap
+        local.get $t1
+        local.get $values.buffer.ptr
+        i32.store $heap offset=4
+        local.get $t0
+        local.get $values.len
+        i32.const 1
+        i32.add
+        i32.store $heap offset=16
+    ;; 9 |     for v in out.clone():
         br 0
       end
     end

@@ -94,11 +94,29 @@ fn mixed(xs: List[string]) -> usize:
 >   local $3 $end: usize [assigned]
 >   local $5 x: string [param read]
 >   local $6 x: string [param read]
+>   local $7 xs: &List[string] [read]
+>   local $8 f: closure fn(string) -> () [read]
+>   local $9 $ref: ListIter[string] [read assigned captured captured-assigned]
+>   local $11 x: &string [read assigned]
+>   local $13 x: string [read]
+>   local $14 total: *mut usize [read assigned]
+>   local $18 at: usize [:= read assigned]
+>   local $20 index: usize [read]
+>   local $21 self: &List[string] [read]
+>   local $23 xs: &List[string] [read]
+>   local $24 f: closure fn(string) -> () [read]
+>   local $25 $ref: ListIter[string] [read assigned captured captured-assigned]
+>   local $27 x: &string [read assigned]
+>   local $29 x: string [read]
+>   local $30 total: *mut usize [read assigned]
+>   local $34 at: usize [:= read assigned]
+>   local $36 index: usize [read]
+>   local $37 self: &List[string] [read]
 >   %0 = Box #0 #0 : ()
 >   %1 = Box #1 #0 : ()
 >   %2 = Store [$1] 0:usize : ()
->   %70 = Drop [$1] : ()
->   %71 = Block %68 : usize
+>   %220 = Drop [$1] : ()
+>   %221 = Block %218 : usize
     for _ in 0..3:
 >   %3 = NewStruct [0:usize 3:usize 0:bool] : Range[usize]
 >   %4 = Read copy [%3 .start] : usize
@@ -114,12 +132,12 @@ fn mixed(xs: List[string]) -> usize:
 >   %14 = Read copy [$2] : usize
 >   %15 = Prim Add [%14 1:usize] : usize
 >   %16 = Store [$2] %15 : ()
->   %39 = Block - : ()
->   %40 = Break L0 - : never
->   %41 = Block - : ()
->   %42 = If %12 [%39 %41] : ()
->   %43 = Block - : ()
->   %44 = Loop %43 - : ()
+>   %114 = Block - : ()
+>   %115 = Break L0 - : never
+>   %116 = Block - : ()
+>   %117 = If %12 [%114 %116] : ()
+>   %118 = Block - : ()
+>   %119 = Loop %118 - : ()
         each(&xs, fn(x: string) -> void: total += x.len())
 >   %17 = Ref local frame [$0] : &List[string]
 >   %18 = Retain %32 Entry captures #0 : ()
@@ -127,7 +145,7 @@ fn mixed(xs: List[string]) -> usize:
 >   %20 = Read copy [$1] : usize
 >   %21 = Read borrow [$5] : string
 >   %22 = Call std/core/bytes_len[] (%21) : usize
->   %23 = Break L2 %22 : never
+>   %23 = Break L16 %22 : never
 >   %24 = Block - : usize
 >   %25 = Scope %24 [] : usize
 >   %26 = Drop [$5] : ()
@@ -139,37 +157,187 @@ fn mixed(xs: List[string]) -> usize:
 >   %32 = Block - : ()
 >   %33 = Closure #1 : closure fn(string) -> ()
 >   %34 = Retain %33 Operation captures #0 : ()
->   %35 = Call app/main/each[closure fn(string) -> ()] (%17, %33) : ()
->   %36 = Retain %35 Operation operand 1 #0 : ()
->   %37 = Drop [%33] : ()
->   %38 = LoanEnd [%17] : ()
+>   %35 = Store [$23] %17 : ()
+>   %36 = Store [$24] %33 : ()
+>   %37 = Read move [$23] : &List[string]
+>   %38 = Intrinsic Empty [] : ()
+>   %39 = Store [$37] %37 : ()
+>   %40 = Read move [$37] : &List[string]
+>   %41 = Intrinsic Empty [] : ()
+>   %42 = Read copy [$0 .len] : usize
+>   %43 = NewStruct [%40 0:usize %42] : ListIter[string]
+>   %44 = Break L14 %43 : never
+>   %45 = Block - : ListIter[string]
+>   %46 = Scope %45 [] : ListIter[string]
+>   %47 = Store [$25] %46 : ()
+>   %48 = Read copy [$25 .at] : usize
+>   %49 = Store [$34] %48 : ()
+>   %50 = Read copy [$34] : usize
+>   %51 = Read copy [$25 .end] : usize
+>   %52 = Prim Ge [%50 %51] : bool
+>   %53 = Break L18 - : never
+>   %54 = Block - : never
+>   %55 = If %52 [%54 -] : ()
+>   %56 = Read copy [$34] : usize
+>   %57 = Prim Add [%56 1:usize] : usize
+>   %58 = Store [$25 .at] %57 : ()
+>   %59 = Ref local [$25 .items * .buffer] : &Buffer[string]
+>   %60 = LoanBegin %59 #0 : ()
+>   %61 = Read copy [$34] : usize
+>   %62 = Store [$36] %61 : ()
+>   %63 = Read copy [*%59 .ptr] : Ptr[string]
+>   %64 = Read copy [$36] : usize
+>   %65 = Call std/rt.memory/impl[T] Ptr[T].offset[string] (%63, %64) : Ptr[string]
+>   %66 = Break L12 %65 : never
+>   %67 = Block - : Ptr[string]
+>   %68 = Scope %67 [] : Ptr[string]
+>   %69 = LoanClose %60 : ()
+>   %70 = LoanEnd [%59] : ()
+>   %71 = Call std/rt.memory/impl[T] Ptr[T].as_ref[string] (%68) : &string
+>   %72 = Store [$27] %71 : ()
+>   %73 = Break L17 - : never
+>   %74 = Block - : never
+>   %75 = Scope %74 [] : never
+>   %76 = Block - : ()
+>   %77 = Scope %76 [] : ()
+>   %78 = Block - : ()
+>   %79 = Read borrow [*$27] : string
+>   %80 = Store [$29] %79 : ()
+>   %81 = Read borrow [$24] : closure fn(string) -> ()
+>   %82 = Coerce %81 [Identity -] : (i32, *mut usize)
+>   %83 = Read borrow [%82 .1] : *mut usize
+>   %84 = Store [$30] %83 : ()
+>   %85 = Read copy [*$30] : usize
+>   %86 = Read borrow [$29] : string
+>   %87 = Call std/core/bytes_len[] (%86) : usize
+>   %88 = Break L10 %87 : never
+>   %89 = Block - : usize
+>   %90 = Scope %89 [] : usize
+>   %91 = Prim Add [%85 %90] : usize
+>   %92 = Store [*$30] %91 : ()
+>   %93 = Break L11 - : never
+>   %94 = Block - : ()
+>   %95 = Scope %94 [] : ()
+>   %96 = Block - : ()
+>   %97 = Scope %96 [] : ()
+>   %98 = LoanEnd [$27] : ()
+>   %99 = Break L19 - : never
+>   %100 = Block - : ()
+>   %101 = Scope %100 [] : ()
+>   %102 = Break L9 - : never
+>   %103 = Block - : ()
+>   %104 = Scope %103 [] : ()
+>   %105 = Block - : ()
+>   %106 = Scope %105 [] : ()
+>   %107 = Block - : ()
+>   %108 = Loop %107 - : ()
+>   %109 = Drop [$25] : ()
+>   %110 = Break L15 - : never
+>   %111 = Block - : ()
+>   %112 = Scope %111 [] : ()
+>   %113 = Drop [$24] : ()
     each(&xs, fn(x: string) -> void: total += x.len())
->   %45 = Ref local frame [$0] : &List[string]
->   %46 = Retain %60 Entry captures #0 : ()
->   %47 = Retain %60 Entry local $6 #0 : ()
->   %48 = Read copy [$1] : usize
->   %49 = Read borrow [$6] : string
->   %50 = Call std/core/bytes_len[] (%49) : usize
->   %51 = Break L1 %50 : never
->   %52 = Block - : usize
->   %53 = Scope %52 [] : usize
->   %54 = Drop [$6] : ()
->   %55 = Prim Add [%48 %53] : usize
->   %56 = Store [$1] %55 : ()
->   %57 = Release %56 Operation #3 : ()
->   %58 = Drop [$1] : ()
->   %59 = Drop [$1] : ()
->   %60 = Block - : ()
->   %61 = Closure #2 : closure fn(string) -> ()
->   %62 = Retain %61 Operation captures #0 : ()
->   %63 = Call app/main/each[closure fn(string) -> ()] (%45, %61) : ()
->   %64 = Retain %63 Operation operand 1 #0 : ()
->   %65 = Drop [%61] : ()
->   %66 = LoanEnd [%45] : ()
->   %67 = Drop [$0] : ()
+>   %120 = Ref local frame [$0] : &List[string]
+>   %121 = Retain %135 Entry captures #0 : ()
+>   %122 = Retain %135 Entry local $6 #0 : ()
+>   %123 = Read copy [$1] : usize
+>   %124 = Read borrow [$6] : string
+>   %125 = Call std/core/bytes_len[] (%124) : usize
+>   %126 = Break L8 %125 : never
+>   %127 = Block - : usize
+>   %128 = Scope %127 [] : usize
+>   %129 = Drop [$6] : ()
+>   %130 = Prim Add [%123 %128] : usize
+>   %131 = Store [$1] %130 : ()
+>   %132 = Release %131 Operation #3 : ()
+>   %133 = Drop [$1] : ()
+>   %134 = Drop [$1] : ()
+>   %135 = Block - : ()
+>   %136 = Closure #2 : closure fn(string) -> ()
+>   %137 = Retain %136 Operation captures #0 : ()
+>   %138 = Store [$7] %120 : ()
+>   %139 = Store [$8] %136 : ()
+>   %140 = Read move [$7] : &List[string]
+>   %141 = Intrinsic Empty [] : ()
+>   %142 = Store [$21] %140 : ()
+>   %143 = Read move [$21] : &List[string]
+>   %144 = Intrinsic Empty [] : ()
+>   %145 = Read copy [$0 .len] : usize
+>   %146 = NewStruct [%143 0:usize %145] : ListIter[string]
+>   %147 = Break L6 %146 : never
+>   %148 = Block - : ListIter[string]
+>   %149 = Scope %148 [] : ListIter[string]
+>   %150 = Store [$9] %149 : ()
+>   %151 = Read copy [$9 .at] : usize
+>   %152 = Store [$18] %151 : ()
+>   %153 = Read copy [$18] : usize
+>   %154 = Read copy [$9 .end] : usize
+>   %155 = Prim Ge [%153 %154] : bool
+>   %156 = Break L21 - : never
+>   %157 = Block - : never
+>   %158 = If %155 [%157 -] : ()
+>   %159 = Read copy [$18] : usize
+>   %160 = Prim Add [%159 1:usize] : usize
+>   %161 = Store [$9 .at] %160 : ()
+>   %162 = Ref local [$9 .items * .buffer] : &Buffer[string]
+>   %163 = LoanBegin %162 #0 : ()
+>   %164 = Read copy [$18] : usize
+>   %165 = Store [$20] %164 : ()
+>   %166 = Read copy [*%162 .ptr] : Ptr[string]
+>   %167 = Read copy [$20] : usize
+>   %168 = Call std/rt.memory/impl[T] Ptr[T].offset[string] (%166, %167) : Ptr[string]
+>   %169 = Break L4 %168 : never
+>   %170 = Block - : Ptr[string]
+>   %171 = Scope %170 [] : Ptr[string]
+>   %172 = LoanClose %163 : ()
+>   %173 = LoanEnd [%162] : ()
+>   %174 = Call std/rt.memory/impl[T] Ptr[T].as_ref[string] (%171) : &string
+>   %175 = Store [$11] %174 : ()
+>   %176 = Break L20 - : never
+>   %177 = Block - : never
+>   %178 = Scope %177 [] : never
+>   %179 = Block - : ()
+>   %180 = Scope %179 [] : ()
+>   %181 = Block - : ()
+>   %182 = Read borrow [*$11] : string
+>   %183 = Store [$13] %182 : ()
+>   %184 = Read borrow [$8] : closure fn(string) -> ()
+>   %185 = Coerce %184 [Identity -] : (i32, *mut usize)
+>   %186 = Read borrow [%185 .1] : *mut usize
+>   %187 = Store [$14] %186 : ()
+>   %188 = Read copy [*$14] : usize
+>   %189 = Read borrow [$13] : string
+>   %190 = Call std/core/bytes_len[] (%189) : usize
+>   %191 = Break L2 %190 : never
+>   %192 = Block - : usize
+>   %193 = Scope %192 [] : usize
+>   %194 = Prim Add [%188 %193] : usize
+>   %195 = Store [*$14] %194 : ()
+>   %196 = Break L3 - : never
+>   %197 = Block - : ()
+>   %198 = Scope %197 [] : ()
+>   %199 = Block - : ()
+>   %200 = Scope %199 [] : ()
+>   %201 = LoanEnd [$11] : ()
+>   %202 = Break L22 - : never
+>   %203 = Block - : ()
+>   %204 = Scope %203 [] : ()
+>   %205 = Break L1 - : never
+>   %206 = Block - : ()
+>   %207 = Scope %206 [] : ()
+>   %208 = Block - : ()
+>   %209 = Scope %208 [] : ()
+>   %210 = Block - : ()
+>   %211 = Loop %210 - : ()
+>   %212 = Drop [$9] : ()
+>   %213 = Break L7 - : never
+>   %214 = Block - : ()
+>   %215 = Scope %214 [] : ()
+>   %216 = Drop [$8] : ()
+>   %217 = Drop [$0] : ()
     total
->   %68 = Read copy [$1] : usize
->   %69 = Drop [$1] : ()
+>   %218 = Read copy [$1] : usize
+>   %219 = Drop [$1] : ()
 >   exit sub 0 drops [$0 $1]
 >   exit sub 1 drops [$1 $5]
 >   exit sub 2 drops [$1 $6]
@@ -184,43 +352,60 @@ pub fn main() -> void $ Console:
 >   local $0 $ref: List[string] [read assigned captured captured-assigned]
 >   local $2 item: string [read]
 >   local $4 item: string [read]
->   local $5 capacity: usize [read]
->   %0 = Store [$5] 2:usize : ()
->   %1 = Read copy [$5] : usize
->   %2 = Call std/collections.list/impl[T] List[T].with_capacity[string] (%1) : List[string]
->   %3 = Break L2 %2 : never
->   %4 = Block - : List[string]
->   %5 = Scope %4 [] : List[string]
->   %6 = Box #0 #0 : ()
->   %7 = Store [$0] %5 : ()
->   %8 = FlagSet [$0] #6 : ()
->   %9 = Ref mut local frame [$0] : &mut List[string]
->   %10 = Store [$4] "a" : ()
->   %11 = Read borrow [%9] : &mut List[string]
->   %12 = Coerce %11 [Identity -] : &mut List[string]
->   %13 = Read move [$4] : string
->   %14 = Intrinsic Empty [] : ()
->   %15 = Call std/collections.list/impl[T] List[T].push[string] (%12, %13) : ()
->   %16 = Break L1 - : never
->   %17 = Block - : ()
->   %18 = Scope %17 [] : ()
->   %19 = LoanEnd [%9] : ()
->   %20 = Ref mut local frame [$0] : &mut List[string]
->   %21 = Store [$2] "bb" : ()
->   %22 = Read borrow [%20] : &mut List[string]
->   %23 = Coerce %22 [Identity -] : &mut List[string]
->   %24 = Read move [$2] : string
->   %25 = Intrinsic Empty [] : ()
->   %26 = Call std/collections.list/impl[T] List[T].push[string] (%23, %24) : ()
->   %27 = Break L0 - : never
->   %28 = Block - : ()
->   %29 = Scope %28 [] : ()
->   %30 = LoanEnd [%20] : ()
->   %31 = FlagClear [$0] #6 : ()
->   %32 = Read move [$0] : List[string]
->   %33 = Intrinsic Empty [] : ()
->   %34 = Call app/main/mixed[] (%32) : usize
->   %35 = Call std/console/println[usize] (%34) tail : ()
->   %36 = Block - : ()
+>   local $6 capacity: usize [read]
+>   local $7 capacity: usize [read]
+>   %0 = Block - : ()
+>   %1 = Block - : ()
+>   %2 = Store [$6] 2:usize : ()
+>   %3 = Read copy [$6] : usize
+>   %4 = Store [$7] %3 : ()
+>   %5 = Read copy [$7] : usize
+>   %6 = Call std/rt.memory/size_of[string] () : usize
+>   %7 = Call std/rt.memory/align_of[string] () : usize
+>   %8 = Call std/rt.memory/room[] (%5, %6, %7) : usize
+>   %9 = NewStruct [%8] : Ptr[string]
+>   %10 = Read copy [$7] : usize
+>   %11 = NewStruct [%9 %10] : Buffer[string]
+>   %12 = Break L2 %11 : never
+>   %13 = Block - : Buffer[string]
+>   %14 = Scope %13 [] : Buffer[string]
+>   %15 = NewStruct [%14 0:usize] : List[string]
+>   %16 = Break L3 %15 : never
+>   %17 = Block - : List[string]
+>   %18 = Scope %17 [] : List[string]
+>   %19 = Break L4 %18 : never
+>   %20 = Block - : List[string]
+>   %21 = Scope %20 [] : List[string]
+>   %22 = Box #0 #0 : ()
+>   %23 = Store [$0] %21 : ()
+>   %24 = FlagSet [$0] #8 : ()
+>   %25 = Ref mut local frame [$0] : &mut List[string]
+>   %26 = Store [$4] "a" : ()
+>   %27 = Read borrow [%25] : &mut List[string]
+>   %28 = Coerce %27 [Identity -] : &mut List[string]
+>   %29 = Read move [$4] : string
+>   %30 = Intrinsic Empty [] : ()
+>   %31 = Call std/collections.list/impl[T] List[T].push[string] (%28, %29) : ()
+>   %32 = Break L1 - : never
+>   %33 = Block - : ()
+>   %34 = Scope %33 [] : ()
+>   %35 = LoanEnd [%25] : ()
+>   %36 = Ref mut local frame [$0] : &mut List[string]
+>   %37 = Store [$2] "bb" : ()
+>   %38 = Read borrow [%36] : &mut List[string]
+>   %39 = Coerce %38 [Identity -] : &mut List[string]
+>   %40 = Read move [$2] : string
+>   %41 = Intrinsic Empty [] : ()
+>   %42 = Call std/collections.list/impl[T] List[T].push[string] (%39, %40) : ()
+>   %43 = Break L0 - : never
+>   %44 = Block - : ()
+>   %45 = Scope %44 [] : ()
+>   %46 = LoanEnd [%36] : ()
+>   %47 = FlagClear [$0] #8 : ()
+>   %48 = Read move [$0] : List[string]
+>   %49 = Intrinsic Empty [] : ()
+>   %50 = Call app/main/mixed[] (%48) : usize
+>   %51 = Call std/console/println[usize] (%50) tail : ()
+>   %52 = Block - : ()
 >   storage sub 0: $0 slot
 >   summary kept [] writes

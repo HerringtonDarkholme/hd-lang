@@ -25,6 +25,7 @@ macro_rules! ledger {
 
 mod boundary;
 mod bulk;
+pub mod cost;
 #[cfg(feature = "checked-report")]
 mod count_audit;
 mod count_tests;

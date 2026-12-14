@@ -106,7 +106,7 @@ fn element() -> string:
 >   %25 = Store [$7] 0:usize : ()
 >   %26 = Store [$8] %20 : ()
 >   %27 = Read copy [$7] : usize
->   %28 = Store [$11] %27 : ()
+>   %28 = Store [$11] 0:usize : ()
 >   %29 = Read copy [$11] : usize
 >   %30 = Break L0 %29 : never
 >   %31 = Block - : usize

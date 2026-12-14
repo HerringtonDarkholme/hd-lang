@@ -75,17 +75,13 @@
     local.set $a.0
     block
       block
-        block
     ;; 18 |         .Some(x) => x.len()
-          local.get $a.0
-          i32.eqz
-          br_if 1
-          local.get $q
-          local.set $x.1
-          br 0
+        local.get $a.0
+        i32.eqz
+        br_if 0
+        local.get $q
+        local.set $x.1
     ;; 17 |     match q.pop_front():
-          unreachable
-        end
         br 1
       end
     end
@@ -110,17 +106,13 @@
     local.set $a.0
     block
       block
-        block
     ;; 24 |         .Some(x) => x.len()
-          local.get $a.0
-          i32.eqz
-          br_if 1
-          local.get $h
-          local.set $x.1
-          br 0
+        local.get $a.0
+        i32.eqz
+        br_if 0
+        local.get $h
+        local.set $x.1
     ;; 23 |     match h.pop():
-          unreachable
-        end
         br 1
       end
     end

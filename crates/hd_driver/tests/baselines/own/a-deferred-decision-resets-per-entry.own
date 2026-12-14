@@ -17,7 +17,6 @@ fn repeat_after_callback(xs: &mut List[i32], rounds: usize, tick: fn() -> i32) -
 >   local $8 $cur: usize [assigned]
 >   local $9 $end: usize [assigned]
 >   local $11 i: usize [read assigned]
->   local $13 at: usize [read]
 >   local $14 key: usize [:= read assigned]
 >   local $16 index: usize [read]
 >   local $18 self: usize [read]
@@ -154,9 +153,9 @@ fn repeat_after_callback(xs: &mut List[i32], rounds: usize, tick: fn() -> i32) -
 >   %104 = Read copy [$3] : i32
 >   %105 = Block - : ()
 >   %106 = Block - : ()
->   %107 = Store [$13] 0:usize : ()
->   %108 = Read copy [$13] : usize
->   %109 = Store [$18] %108 : ()
+>   %107 = Block - : ()
+>   %108 = Block - : ()
+>   %109 = Store [$18] 0:usize : ()
 >   %110 = Read copy [$18] : usize
 >   %111 = Break L4 %110 : never
 >   %112 = Block - : usize

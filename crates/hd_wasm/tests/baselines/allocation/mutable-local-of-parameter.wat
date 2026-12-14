@@ -67,29 +67,14 @@
         call $"impl Counter.next"
         local.set $counter.at
         local.set $t1
-        block
-          block
-            block
     ;; 24 |             .Some(value) => sum = sum + value
-              local.get $t1
-              i32.eqz
-              br_if 1
-              br 0
-    ;; 23 |         match cursor.next():
-              unreachable
-            end
-    ;; 24 |             .Some(value) => sum = sum + value
-            local.get $sum
-            local.get $counter.at
-            i64.add
-            local.set $sum
-    ;; 23 |         match cursor.next():
-            br 1
-          end
-    ;; 25 |             .None => break
-          br 2
-    ;; 23 |         match cursor.next():
-        end
+        local.get $t1
+        i32.eqz
+        br_if 1
+        local.get $sum
+        local.get $counter.at
+        i64.add
+        local.set $sum
     ;; 22 |     while true:
         br 0
       end

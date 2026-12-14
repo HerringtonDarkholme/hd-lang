@@ -3,17 +3,16 @@
   (import "fixture" "retain" (func $retain (param i32)))
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "rt:panic" (func $rt:panic))
-  (import "fixture" "impl[T] List[T].with_capacity[string]" (func $"impl[T] List[T].with_capacity[string]" (param i32) (result i32 i32 i32)))
+  (import "fixture" "room" (func $room (param i32 i32 i32) (result i32)))
   (import "fixture" "impl[T] List[T].push[string]" (func $"impl[T] List[T].push[string]" (param i32 i32 i32)))
-  (import "fixture" "impl[T, I < Unsigned] Index[I] for List[T].index[string, usize]" (func $"impl[T, I < Unsigned] Index[I] for List[T].index[string, usize]" (param i32 i32) (result i32)))
-  (import "fixture" "release_value[List[string]]" (func $"release_value[List[string]]" (param i32)))
+  (import "fixture" "rt:release_spilled" (func $rt:release_spilled (param i32 i32 i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 4 funcref))
   (func $closure (result i32)
     ;; 38 |     fn(c, a, b):
-    i32.const 460 ;; &vtable[closure#1]
+    i32.const 416 ;; &vtable[closure#1]
   )
   (func $matched (param $k i64) (param $a.0 i32) (param $a.1 i32) (param $b.0 i32) (param $b.1 i32) (result i32)
     ;; 16 |     selected := match k:
@@ -25,7 +24,7 @@
             local.get $k
             i64.const 0
             i64.eq
-            br_if 0
+            br_if 3
     ;; 18 |         1 => b
             local.get $k
             i64.const 1
@@ -34,9 +33,7 @@
             br_if 2
             br 1
     ;; 16 |     selected := match k:
-            unreachable
           end
-          br 2
         end
     ;; 18 |         1 => b
         local.get $b.1
@@ -90,7 +87,7 @@
     local.get $c
     if
     else
-      i32.const 464 ;; &"unselected"
+      i32.const 420 ;; &"unselected"
       i32.const 10
       i32.const 2
       call_indirect $table0 (param i32 i32)
@@ -98,7 +95,7 @@
     end
     local.get $a.1
   )
-  (func $keep (param $s.0 i32) (param $s.1 i32) (result i32 i32 i32) (local $t3 i32) (local $t2 i32) (local $t1 i32) (local $t0 i32)
+  (func $keep (param $s.0 i32) (param $s.1 i32) (result i32 i32 i32) (local $t1 i32) (local $t0 i32)
     ;; 9 |     [s]
     global.get $stack
     global.get $stack_limit
@@ -115,21 +112,21 @@
     local.tee $t0
     global.set $stack
     i32.const 1
-    call $"impl[T] List[T].with_capacity[string]"
+    i32.const 8
+    i32.const 4
+    call $room
     local.set $t1
-    local.set $t2
-    local.set $t3
     local.get $t0
     i64.const 0
     i64.store $heap
     local.get $t0
-    local.get $t3
+    local.get $t1
     i32.store $heap offset=8
     local.get $t0
-    local.get $t2
+    i32.const 1
     i32.store $heap offset=12
     local.get $t0
-    local.get $t1
+    i32.const 0
     i32.store $heap offset=16
     local.get $t0
     i32.const 1
@@ -172,22 +169,8 @@
     i32.add
     global.set $stack
   )
-  (func $connected (param $c i32) (param $a.0 i32) (param $a.1 i32) (param $b.0 i32) (param $b.1 i32) (param $d.0 i32) (param $d.1 i32) (result i32) (local $t0 i32)
+  (func $connected (param $c i32) (param $a.0 i32) (param $a.1 i32) (param $b.0 i32) (param $b.1 i32) (param $d.0 i32) (param $d.1 i32) (result i32)
     ;; 27 |     x := if c: a else: b
-    global.get $stack
-    global.get $stack_limit
-    i32.sub
-    i32.const 40
-    i32.lt_u
-    if
-      call $rt:panic
-      unreachable
-    end
-    global.get $stack
-    i32.const 40
-    i32.sub
-    local.tee $t0
-    global.set $stack
     local.get $c
     if (result i32)
       local.get $a.0
@@ -234,37 +217,6 @@
     local.set $b.0
     local.set $d.0
     local.set $d.1
-    ;; 27 |     x := if c: a else: b
-    local.get $t0
-    i64.const 0
-    i64.store $heap
-    local.get $t0
-    ;; 29 |     kept := keep(d)
-    local.get $d.1
-    ;; 27 |     x := if c: a else: b
-    i32.store $heap offset=8
-    ;; 29 |     kept := keep(d)
-    local.get $t0
-    local.get $d.0
-    i32.store $heap offset=12
-    local.get $t0
-    local.get $b.0
-    i32.store $heap offset=16
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=20
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=24
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=28
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=32
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=36
     ;; 30 |     x.len() + y.len() + kept[0].len()
     local.get $a.0
     if
@@ -279,22 +231,29 @@
     local.get $a.1
     local.get $b.1
     i32.add
-    local.get $t0
-    i32.const 8
-    i32.add
+    local.set $c
     i32.const 0
-    call $"impl[T, I < Unsigned] Index[I] for List[T].index[string, usize]"
+    local.get $b.0
+    i32.ge_u
+    if
+      i32.const 430 ;; &"index-out-of-bounds"
+      i32.const 19
+      i32.const 449 ;; &"list index out of bounds"
+      i32.const 24
+      i32.const 1
+      call_indirect $table0 (param i32 i32 i32 i32)
+      unreachable
+    end
+    local.get $d.1
     i32.load $heap offset=4
-    local.get $t0
-    i32.const 8
+    local.set $a.0
+    local.get $d.1
+    local.get $d.0
+    local.get $b.0
+    call $rt:release_spilled
+    local.get $c
+    local.get $a.0
     i32.add
-    call $"release_value[List[string]]"
-    i32.add
-    ;; 27 |     x := if c: a else: b
-    local.get $t0
-    i32.const 40
-    i32.add
-    global.set $stack
   )
   (func $nested (param $c i32) (param $d i32) (param $a.0 i32) (param $a.1 i32) (param $b.0 i32) (param $b.1 i32) (param $e.0 i32) (param $e.1 i32) (result i32)
     ;; 12 |     selected := if c: (if d: a else: b) else: e

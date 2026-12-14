@@ -239,7 +239,7 @@
                     i32.const 0
                     local.set $n
                     local.get $t4
-                    local.get $value
+                    i32.const 1
                     i32.store $heap
                     local.get $size
                     i32.const -2

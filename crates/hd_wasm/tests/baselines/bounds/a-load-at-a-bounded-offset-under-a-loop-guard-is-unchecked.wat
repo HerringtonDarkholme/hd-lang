@@ -11,7 +11,6 @@
     block
       block
         br 0
-        unreachable
       end
       br 0
     end
@@ -123,14 +122,6 @@
     i8x16.eq
   )
   (func $unguarded (param $text.0 i32) (param $text.1 i32) (param $k i32) (result i32) (local $at'1 i32) (local $hits i32) (local $at'2 i32) (local $t0 v128) (local $t1 v128)
-    ;; 27 |     let (at, hits) = (0usize, 0usize)
-    block
-      block
-        br 0
-        unreachable
-      end
-      br 0
-    end
     ;; 28 |     if k < 32:
     local.get $k
     i32.const 32
@@ -210,14 +201,6 @@
     local.get $hits
   )
   (func $guarded (param $text.0 i32) (param $text.1 i32) (param $k i32) (param $j i32) (result i32) (local $at'1 i32) (local $hits i32) (local $next i32) (local $at'2 i32) (local $t0 v128) (local $t1 v128) (local $t2 v128)
-    ;; 14 |     let (at, hits) = (0usize, 0usize)
-    block
-      block
-        br 0
-        unreachable
-      end
-      br 0
-    end
     ;; 15 |     if k < 32 && j < 32:
     local.get $k
     i32.const 32

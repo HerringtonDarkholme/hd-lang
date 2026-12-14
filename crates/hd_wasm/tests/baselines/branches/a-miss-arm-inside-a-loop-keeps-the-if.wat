@@ -41,13 +41,9 @@
         local.set $value
         block
           block
-            block
-              local.get $value
-              i32.eqz
-              br_if 1
-              br 0
-              unreachable
-            end
+            local.get $value
+            i32.eqz
+            br_if 0
             i32.const 1
             local.get $value
             i32.load $heap
@@ -62,13 +58,9 @@
         end
         block
           block
-            block
-              local.get $t1
-              i32.eqz
-              br_if 1
-              br 0
-              unreachable
-            end
+            local.get $t1
+            i32.eqz
+            br_if 0
             br 1
           end
     ;; 21 |             break
@@ -142,13 +134,9 @@
         local.set $value
         block
           block
-            block
-              local.get $value
-              i32.eqz
-              br_if 1
-              br 0
-              unreachable
-            end
+            local.get $value
+            i32.eqz
+            br_if 0
             i32.const 1
             local.get $value
             i32.load $heap
@@ -163,13 +151,9 @@
         end
         block
           block
-            block
-              local.get $t2
-              i32.eqz
-              br_if 1
-              br 0
-              unreachable
-            end
+            local.get $t2
+            i32.eqz
+            br_if 0
             br 1
           end
           local.get $fallback

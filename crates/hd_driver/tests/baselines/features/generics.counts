@@ -25,3 +25,4 @@ fn use_generic(s: string, xs: List[string]) -> usize:
 >   retain string (stored)
 >   release string (last use)
 >   release List[string] (last use)
+>   release List[string] (last use)

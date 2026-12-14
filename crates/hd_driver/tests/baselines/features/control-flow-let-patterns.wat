@@ -8,13 +8,9 @@
     ;; 24 |     let .Some(s) = o else:
     block
       block
-        block
-          local.get $o.0
-          i32.eqz
-          br_if 1
-          br 0
-          unreachable
-        end
+        local.get $o.0
+        i32.eqz
+        br_if 0
         br 1
       end
     ;; 25 |         return 0
@@ -27,12 +23,8 @@
   )
   (func $read_user (param $u.name.0 i32) (param $u.name.1 i32) (param $u.tags.buffer.ptr i32) (param $u.tags.buffer.capacity i32) (param $u.tags.len i32) (result i32)
     ;; 12 |     let User { name, tags } = u
-    block
-      br 0
-      unreachable
-    end
-    ;; 13 |     name.len() + tags.len()
     local.get $u.name.0
+    ;; 13 |     name.len() + tags.len()
     if
       local.get $u.name.0
       call $rt:release_ref
@@ -47,23 +39,15 @@
   )
   (func $pair (param $p.0.0 i32) (param $p.0.1 i32) (param $p.1.0 i32) (param $p.1.1 i32) (result i32)
     ;; 20 |     let (a, b) = p
-    block
-      br 0
-      unreachable
-    end
-    ;; 21 |     a.len() + b.len()
     local.get $p.0.1
     local.get $p.1.1
+    ;; 21 |     a.len() + b.len()
     i32.add
   )
   (func $take_name (param $u.name.0 i32) (param $u.name.1 i32) (param $u.tags.buffer.ptr i32) (param $u.tags.buffer.capacity i32) (param $u.tags.len i32) (result i32 i32)
     ;; 16 |     let User { name } = u
-    block
-      br 0
-      unreachable
-    end
-    ;; 17 |     name
     local.get $u.name.0
+    ;; 17 |     name
     if
       local.get $u.name.0
       call $retain

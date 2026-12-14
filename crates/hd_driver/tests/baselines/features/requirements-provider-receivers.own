@@ -146,12 +146,16 @@ pub fn run(n: i64) -> i64:
 >   local $1 $ref: Counters [read assigned captured captured-assigned]
 >   local $2 counters: *mut Counters [:= read assigned]
 >   local $3 $ref: *mut Counters [read assigned captured]
+>   local $4 n: i64 [read]
+>   local $5 $cur: i64 [assigned]
+>   local $6 $end: i64 [assigned]
+>   local $8 i: i64 [read assigned]
 >   %0 = NewStruct [0:usize 0:i64] : Counters
 >   %1 = Box #1 #1 : ()
 >   %2 = Store [$1] %0 : ()
 >   %3 = Ref take mut [$1] : *mut Counters
 >   %4 = Store [$2] %3 : ()
->   %23 = Block %21 : i64
+>   %57 = Block %55 : i64
     $.with(Meter=counters):
 >   %5 = Read copy [$2] : *mut Counters
 >   %6 = Retain %5 Value #0 : ()
@@ -164,14 +168,48 @@ pub fn run(n: i64) -> i64:
 >   %13 = RefDyn %12 : *mut dyn Meter
 >   %14 = Coerce %13 [RefAsProvider -] : Meter
 >   %15 = LoanEnd [%13] : ()
->   %19 = With [Meter %14] %18 : ()
->   %20 = Drop [%14] : ()
+>   %53 = With [Meter %14] %52 : ()
+>   %54 = Drop [%14] : ()
         count(n)
 >   %16 = Read copy [$0] : i64
->   %17 = Call app/main/count[] (%16) : ()
->   %18 = Block - : ()
+>   %17 = Store [$4] %16 : ()
+>   %18 = Read copy [$4] : i64
+>   %19 = NewStruct [0:i64 %18 0:bool] : Range[i64]
+>   %20 = Read copy [%19 .start] : i64
+>   %21 = Store [$5] %20 : ()
+>   %22 = Read copy [%19 .end] : i64
+>   %23 = Store [$6] %22 : ()
+>   %24 = Block - : ()
+>   %25 = Block - : ()
+>   %26 = Read copy [$5] : i64
+>   %27 = Read copy [$6] : i64
+>   %28 = Prim Lt [%26 %27] : bool
+>   %29 = Read copy [$5] : i64
+>   %30 = Store [$8] %29 : ()
+>   %31 = Read copy [$5] : i64
+>   %32 = Prim Add [%31 1:i64] : i64
+>   %33 = Store [$5] %32 : ()
+>   %34 = ProviderGet Meter : Meter
+>   %35 = Coerce %34 [ProviderAsRef -] : &mut dyn Meter
+>   %36 = Read borrow [*%35] : Meter
+>   %37 = Drop [%35] : ()
+>   %38 = LoanBegin %36 #0 : ()
+>   %39 = Read copy [$8] : i64
+>   %40 = LoanBegin %36 #2 : ()
+>   %41 = Call app/main/Meter.record for Meter [] via TraitValue (%36, %39) : ()
+>   %42 = LoanClose %38 : ()
+>   %43 = Block - : ()
+>   %44 = Break L0 - : never
+>   %45 = Block - : ()
+>   %46 = If %28 [%43 %45] : ()
+>   %47 = Block - : ()
+>   %48 = Loop %47 - : ()
+>   %49 = Break L1 - : never
+>   %50 = Block - : ()
+>   %51 = Scope %50 [] : ()
+>   %52 = Block - : ()
     counters.total
->   %21 = Read copy [*$2 .total] : i64
->   %22 = Drop [$2] : ()
+>   %55 = Read copy [*$2 .total] : i64
+>   %56 = Drop [$2] : ()
 >   storage sub 0: $1 cell
 >   summary kept [] writes

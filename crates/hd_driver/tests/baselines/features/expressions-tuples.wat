@@ -2,7 +2,7 @@
 (module
   (import "fixture" "rt:release_spilled'1" (func $rt:release_spilled'1 (param i32 i32 i32 i32 i32)))
   (import "fixture" "rt:panic" (func $rt:panic))
-  (import "fixture" "impl[T] List[T].with_capacity[string]" (func $"impl[T] List[T].with_capacity[string]" (param i32) (result i32 i32 i32)))
+  (import "fixture" "room" (func $room (param i32 i32 i32) (result i32)))
   (import "fixture" "impl[T] List[T].push[string]" (func $"impl[T] List[T].push[string]" (param i32 i32 i32)))
   (import "fixture" "rt:release_spilled'2" (func $rt:release_spilled'2 (param i32 i32 i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
@@ -20,7 +20,7 @@
     local.get $t.1.len
     call $rt:release_spilled'1
   )
-  (func $rest_collect (param $a.0 i32) (param $a.1 i32) (param $b.0 i32) (param $b.1 i32) (param $c.0 i32) (param $c.1 i32) (result i32 i32 i32 i32 i32) (local $t3 i32) (local $t2 i32) (local $t1 i32) (local $t0 i32)
+  (func $rest_collect (param $a.0 i32) (param $a.1 i32) (param $b.0 i32) (param $b.1 i32) (param $c.0 i32) (param $c.1 i32) (result i32 i32 i32 i32 i32) (local $t1 i32) (local $t0 i32)
     ;; 18 |     (a, b, c)
     global.get $stack
     global.get $stack_limit
@@ -37,21 +37,21 @@
     local.tee $t0
     global.set $stack
     i32.const 2
-    call $"impl[T] List[T].with_capacity[string]"
+    i32.const 8
+    i32.const 4
+    call $room
     local.set $t1
-    local.set $t2
-    local.set $t3
     local.get $t0
     i64.const 0
     i64.store $heap
     local.get $t0
-    local.get $t3
+    local.get $t1
     i32.store $heap offset=8
     local.get $t0
-    local.get $t2
+    i32.const 2
     i32.store $heap offset=12
     local.get $t0
-    local.get $t1
+    i32.const 0
     i32.store $heap offset=16
     local.get $t0
     i32.const 1

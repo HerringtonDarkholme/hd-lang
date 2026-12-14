@@ -9,7 +9,6 @@
   (import "fixture" "impl ByteBuffer for List[u8].take_text" (func $"impl ByteBuffer for List[u8].take_text" (param i32) (result i32 i32)))
   (import "fixture" "release_value[std.collections.list.ListIntoIter[char]]" (func $"release_value[std.collections.list.ListIntoIter[char]]" (param i32)))
   (import "fixture" "release_value[List[i32]]" (func $"release_value[List[i32]]" (param i32)))
-  (import "fixture" "impl[T, 'a] Iterator[&'a T] for ListIter[T, 'a].next[i32]" (func $"impl[T, 'a] Iterator[&'a T] for ListIter[T, 'a].next[i32]" (param i32) (result i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
@@ -111,15 +110,11 @@
         local.set $t1
         block
           block
-            block
-              local.get $t1
-              i32.const 1114112
-              i32.ne
-              i32.eqz
-              br_if 1
-              br 0
-              unreachable
-            end
+            local.get $t1
+            i32.const 1114112
+            i32.ne
+            i32.eqz
+            br_if 0
             local.get $t1
             i32.const 128
             i32.lt_u
@@ -209,19 +204,19 @@
     i32.add
     global.set $stack
   )
-  (func $indexed (param $item i32) (param $t1 i32) (param $t2 i32) (result i32 i32) (local $t0 i32) (local $t4 i32) (local $t3 i32) (local $t5 i32) (local $pair.0 i32)
+  (func $indexed (param $cursor.source.end i32) (param $cursor.source.at i32) (param $cursor.source.items i32) (result i32 i32) (local $t0 i32) (local $item i32) (local $t1 i32)
     ;; 9 |     let mut cursor = values.enumerate()
     global.get $stack
     global.get $stack_limit
     i32.sub
-    i32.const 64
+    i32.const 40
     i32.lt_u
     if
       call $rt:panic
       unreachable
     end
     global.get $stack
-    i32.const 64
+    i32.const 40
     i32.sub
     local.tee $t0
     global.set $stack
@@ -229,13 +224,13 @@
     i64.const 0
     i64.store $heap
     local.get $t0
-    local.get $item
+    local.get $cursor.source.end
     i32.store $heap offset=8
     local.get $t0
-    local.get $t1
+    local.get $cursor.source.at
     i32.store $heap offset=12
     local.get $t0
-    local.get $t2
+    local.get $cursor.source.items
     i32.store $heap offset=16
     local.get $t0
     i32.const 1
@@ -258,70 +253,35 @@
     i32.const 0
     local.get $t0
     i32.load $heap offset=16
-    local.set $item
-    local.set $t1
-    local.set $t2
-    local.get $t0
-    i64.const 0
-    i64.store $heap offset=40
-    local.get $t0
-    local.get $t2
-    i32.store $heap offset=48
-    local.get $t0
-    local.get $t1
-    i32.store $heap offset=52
-    local.get $t0
-    local.get $item
-    i32.store $heap offset=56
-    local.get $t0
-    i32.const 0
-    i32.store $heap offset=60
+    local.set $cursor.source.end
+    local.set $cursor.source.at
+    local.set $cursor.source.items
     ;; 10 |     match cursor.next():
-    local.get $t0
-    i32.const 48
-    i32.add
-    call $"impl[T, 'a] Iterator[&'a T] for ListIter[T, 'a].next[i32]"
-    local.set $item
     block
       block
-        block
-          local.get $item
-          i32.eqz
-          br_if 1
-          br 0
-          unreachable
-        end
-        local.get $item
-        local.get $t0
-        i32.load $heap offset=60
-        local.get $t0
-        local.get $t0
-        i32.load $heap offset=60
-        i32.const 1
+        local.get $cursor.source.at
+        local.get $cursor.source.end
+        i32.ge_u
+        br_if 0
+        local.get $cursor.source.items
+        i32.load $heap
+        local.get $cursor.source.at
+        i32.const 4
+        i32.mul
         i32.add
-        i32.store $heap offset=60
-        local.set $t3
-        local.set $t4
+        local.set $item
         br 1
       end
     end
     block
       block
-        block
     ;; 11 |         .Some(pair) => .Some(pair._0)
-          local.get $t4
-          i32.eqz
-          br_if 1
-          local.get $t3
-          local.set $pair.0
-          br 0
-    ;; 10 |     match cursor.next():
-          unreachable
-        end
-    ;; 11 |         .Some(pair) => .Some(pair._0)
+        local.get $item
+        i32.eqz
+        br_if 0
         i32.const 1
     ;; 10 |     match cursor.next():
-        local.set $t5
+        local.set $t1
         br 1
       end
     end
@@ -330,10 +290,10 @@
     i32.const 8
     i32.add
     call $"release_value[List[i32]]"
-    local.get $t5
-    local.get $pair.0
+    local.get $t1
+    i32.const 0
     local.get $t0
-    i32.const 64
+    i32.const 40
     i32.add
     global.set $stack
   )
@@ -348,7 +308,6 @@
   (import "fixture" "impl ByteBuffer for List[u8].take_text" (func $"impl ByteBuffer for List[u8].take_text" (param i32) (result i32 i32)))
   (import "fixture" "release_value[std.collections.list.ListIntoIter[char]]" (func $"release_value[std.collections.list.ListIntoIter[char]]" (param i32)))
   (import "fixture" "release_value[List[i32]]" (func $"release_value[List[i32]]" (param i32)))
-  (import "fixture" "impl[T, 'a] Iterator[&'a T] for ListIter[T, 'a].next[i32]" (func $"impl[T, 'a] Iterator[&'a T] for ListIter[T, 'a].next[i32]" (param i32) (result i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
@@ -450,15 +409,11 @@
         local.set $t1
         block
           block
-            block
-              local.get $t1
-              i32.const 1114112
-              i32.ne
-              i32.eqz
-              br_if 1
-              br 0
-              unreachable
-            end
+            local.get $t1
+            i32.const 1114112
+            i32.ne
+            i32.eqz
+            br_if 0
             local.get $t1
             i32.const 128
             i32.lt_u
@@ -548,19 +503,19 @@
     i32.add
     global.set $stack
   )
-  (func $indexed (param $item i32) (param $t1 i32) (param $t2 i32) (result i32 i32) (local $t0 i32) (local $t4 i32) (local $t3 i32) (local $t5 i32) (local $pair.0 i32)
+  (func $indexed (param $cursor.source.end i32) (param $cursor.source.at i32) (param $cursor.source.items i32) (result i32 i32) (local $t0 i32) (local $item i32) (local $t1 i32)
     ;; 9 |     let mut cursor = values.enumerate()
     global.get $stack
     global.get $stack_limit
     i32.sub
-    i32.const 64
+    i32.const 40
     i32.lt_u
     if
       call $rt:panic
       unreachable
     end
     global.get $stack
-    i32.const 64
+    i32.const 40
     i32.sub
     local.tee $t0
     global.set $stack
@@ -568,13 +523,13 @@
     i64.const 0
     i64.store $heap
     local.get $t0
-    local.get $item
+    local.get $cursor.source.end
     i32.store $heap offset=8
     local.get $t0
-    local.get $t1
+    local.get $cursor.source.at
     i32.store $heap offset=12
     local.get $t0
-    local.get $t2
+    local.get $cursor.source.items
     i32.store $heap offset=16
     local.get $t0
     i32.const 1
@@ -597,70 +552,35 @@
     i32.const 0
     local.get $t0
     i32.load $heap offset=16
-    local.set $item
-    local.set $t1
-    local.set $t2
-    local.get $t0
-    i64.const 0
-    i64.store $heap offset=40
-    local.get $t0
-    local.get $t2
-    i32.store $heap offset=48
-    local.get $t0
-    local.get $t1
-    i32.store $heap offset=52
-    local.get $t0
-    local.get $item
-    i32.store $heap offset=56
-    local.get $t0
-    i32.const 0
-    i32.store $heap offset=60
+    local.set $cursor.source.end
+    local.set $cursor.source.at
+    local.set $cursor.source.items
     ;; 10 |     match cursor.next():
-    local.get $t0
-    i32.const 48
-    i32.add
-    call $"impl[T, 'a] Iterator[&'a T] for ListIter[T, 'a].next[i32]"
-    local.set $item
     block
       block
-        block
-          local.get $item
-          i32.eqz
-          br_if 1
-          br 0
-          unreachable
-        end
-        local.get $item
-        local.get $t0
-        i32.load $heap offset=60
-        local.get $t0
-        local.get $t0
-        i32.load $heap offset=60
-        i32.const 1
+        local.get $cursor.source.at
+        local.get $cursor.source.end
+        i32.ge_u
+        br_if 0
+        local.get $cursor.source.items
+        i32.load $heap
+        local.get $cursor.source.at
+        i32.const 4
+        i32.mul
         i32.add
-        i32.store $heap offset=60
-        local.set $t3
-        local.set $t4
+        local.set $item
         br 1
       end
     end
     block
       block
-        block
     ;; 11 |         .Some(pair) => .Some(pair._0)
-          local.get $t4
-          i32.eqz
-          br_if 1
-          local.get $t3
-          local.set $pair.0
-          br 0
-    ;; 10 |     match cursor.next():
-          unreachable
-        end
-    ;; 11 |         .Some(pair) => .Some(pair._0)
+        local.get $item
+        i32.eqz
+        br_if 0
         i32.const 1
     ;; 10 |     match cursor.next():
-        local.set $t5
+        local.set $t1
         br 1
       end
     end
@@ -669,10 +589,10 @@
     i32.const 8
     i32.add
     call $"release_value[List[i32]]"
-    local.get $t5
-    local.get $pair.0
+    local.get $t1
+    i32.const 0
     local.get $t0
-    i32.const 64
+    i32.const 40
     i32.add
     global.set $stack
   )

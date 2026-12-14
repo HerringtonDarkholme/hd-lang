@@ -7,7 +7,6 @@ app/main/escaping
   local $4 size: usize [:= read assigned]
   local $6 index: usize [read]
   local $7 left: usize [read]
-  local $8 right: usize [read]
   %0 = Box #0 #1 : ()
   %1 = Retain %12 Entry captures #0 : ()
   %2 = Ref local [$0] : &List[usize]
@@ -46,18 +45,18 @@ app/main/escaping
   %35 = Read borrow [$2] : &mut List[usize]
   %36 = Read copy [$4] : usize
   %37 = Store [$7] %36 : ()
-  %38 = Store [$8] 1:usize : ()
-  %39 = Read copy [$8] : usize
+  %38 = Block - : ()
+  %39 = Block - : ()
   %40 = Prim Not [0:usize] : usize
   %41 = Read copy [$7] : usize
   %42 = Prim Sub [%40 %41] : usize
-  %43 = Prim Gt [%39 %42] : bool
+  %43 = Prim Gt [1:usize %42] : bool
   %44 = Call std/rt.bytes/panic_with[] ("heap-exhausted", "collection capacity does not fit the address space") : never
   %45 = Block - : never
   %46 = If %43 [%45 -] : ()
   %47 = Read copy [$7] : usize
-  %48 = Read copy [$8] : usize
-  %49 = Prim Add [%47 %48] : usize
+  %48 = Block - : ()
+  %49 = Prim Add [%47 1:usize] : usize
   %50 = Break L1 %49 : never
   %51 = Block - : usize
   %52 = Scope %51 [] : usize
@@ -74,7 +73,7 @@ app/main/escaping
   %63 = Block - : Ptr[usize]
   %64 = Scope %63 [] : Ptr[usize]
   %65 = Read copy [$3] : usize
-  %66 = Store [ptr %64] %65 : ()
+  %66 = Store [ptr %64] 91:usize : ()
   %67 = Read copy [$4] : usize
   %68 = Prim Add [%67 1:usize] : usize
   %69 = Store [*$2 .len] %68 : ()

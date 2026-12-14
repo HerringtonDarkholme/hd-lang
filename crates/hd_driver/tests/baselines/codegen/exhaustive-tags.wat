@@ -28,16 +28,10 @@
     ;; 32 |     match value:
     block
       block
-        block
     ;; 33 |         .Some(number) => number
-          local.get $value.0
-          i32.eqz
-          br_if 1
-          br 0
-    ;; 32 |     match value:
-          unreachable
-        end
-    ;; 33 |         .Some(number) => number
+        local.get $value.0
+        i32.eqz
+        br_if 0
         local.get $value.1
     ;; 32 |     match value:
         return

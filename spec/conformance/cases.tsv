@@ -5222,6 +5222,7 @@ lang/references/places-and-new-objects/reference-tuple-element-run.hd	runtime	ac
 lang/references/dependent-results/conflicts-through-aliases/alias-write-under-tuple-element-loan-panics.hd	runtime	panic:borrow-conflict	lang/13-values-and-references.md#r-ref.excl.alias.loan
 lang/references/dependent-results/conflicts-through-aliases/inlined-reference-parameter-holds-a-pointer-loan-panics.hd	runtime	panic:borrow-conflict	lang/13-values-and-references.md#r-ref.excl.alias.conflict
 lang/references/dependent-results/conflicts-through-aliases/inlined-reference-parameter-holds-a-shared-variable-panics.hd	runtime	panic:borrow-conflict	lang/13-values-and-references.md#r-ref.excl.alias.shared-variable
+lang/references/dependent-results/conflicts-through-aliases/a-closure-writing-a-variable-a-reference-argument-holds-panics.hd	runtime	panic:borrow-conflict	lang/13-values-and-references.md#r-ref.excl.alias.shared-variable
 lang/references/dependent-results/conflicts-through-aliases/small-mut-parameter-in-a-loop-holds-its-call-loan-panics.hd	runtime	panic:borrow-conflict	lang/13-values-and-references.md#r-ref.excl.alias.call-loan
 lang/references/identity/reference-identity-same-place.hd	runtime	accept	lang/13-values-and-references.md#r-ref.identity.same-place
 lang/references/identity/reference-identity-fields.hd	runtime	accept	lang/13-values-and-references.md#r-ref.identity.places
@@ -7912,6 +7913,9 @@ lang/functions/closure-types/a-coerced-closure-that-outlives-its-frame-owns-its-
 lang/functions/closure-types/a-generic-items-closure-goes-where-its-signature-is-expected.hd	runtime	accept	lang/07-functions.md#r-fn.closure.coerce
 lang/functions/closure-types/an-fn-bounded-parameter-takes-a-closure-that-is-not-copy.hd	runtime	accept	lang/13-values-and-references.md#r-ref.copy.generic.explicit
 lang/functions/closure-types/shared-captures-of-closures-that-stay-or-leave.hd	runtime	accept	lang/07-functions.md#r-fn.closure.own-type
+lang/functions/closure-types/a-closure-that-changes-a-capture-leaves-the-change-for-reads-after-its-call.hd	runtime	accept	lang/07-functions.md#r-fn.closure.own-type
+lang/functions/closure-types/two-closures-that-change-one-capture-see-each-others-changes.hd	runtime	accept	lang/07-functions.md#r-fn.closure.own-type
+lang/functions/closure-types/a-kept-closure-that-changes-a-capture-changes-the-creators-variable.hd	runtime	accept	lang/07-functions.md#r-fn.closure.own-type
 lang/functions/closure-types/an-expected-type-fixes-the-closure-type.hd	runtime	accept	lang/07-functions.md#r-fn.closure.type.fixed
 std/console/terminal-streams/console-size-and-eprint.hd	runtime	accept	std/console.md#terminal-streams
 lang/functions/closure-types/a-closure-returned-through-a-generic-result-implements-fn.hd	runtime	accept	lang/07-functions.md#r-fn.closure.own-type

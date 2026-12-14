@@ -8,7 +8,6 @@
   (import "fixture" "impl[T < Clone] List[T] #2.fill[u8]" (func $"impl[T < Clone] List[T] #2.fill[u8]" (param i32 i32)))
   (import "fixture" "impl[T] Iterator[T] for ListIntoIter[T].next[usize]" (func $"impl[T] Iterator[T] for ListIntoIter[T].next[usize]" (param i32) (result i32 i32)))
   (import "fixture" "std/rt.alloc/release_value[std.collections.list.ListIntoIter[usize]]'2" (func $"std/rt.alloc/release_value[std.collections.list.ListIntoIter[usize]]'2" (param i32)))
-  (import "fixture" "impl[T, I < Unsigned] Index[I] for List[T].index[u8, usize]" (func $"impl[T, I < Unsigned] Index[I] for List[T].index[u8, usize]" (param i32 i32) (result i32)))
   (import "fixture" "release_value[List[u8]]" (func $"release_value[List[u8]]" (param i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
@@ -61,14 +60,14 @@
     global.get $stack
     global.get $stack_limit
     i32.sub
-    i32.const 208 ;; &"list index out of bounds"
+    i32.const 208
     i32.lt_u
     if
       call $rt:panic
       unreachable
     end
     global.get $stack
-    i32.const 208 ;; &"list index out of bounds"
+    i32.const 208
     i32.sub
     local.tee $t0
     global.set $stack
@@ -429,106 +428,96 @@
         call $"impl[T] Iterator[T] for ListIntoIter[T].next[usize]"
         local.set $n
         local.set $others.buffer.ptr
-        block
-          block
-            block
-              local.get $others.buffer.ptr
-              i32.eqz
-              br_if 1
-              br 0
-              unreachable
-            end
+        local.get $others.buffer.ptr
+        i32.eqz
+        br_if 1
     ;; 26 |         c := counts[o]
-            local.get $n
-            local.get $t0
-            i32.load $heap offset=56
-            i32.ge_u
-            if
-              i32.const 189 ;; &"index-out-of-bounds"
-              i32.const 19
-              i32.const 208 ;; &"list index out of bounds"
-              i32.const 24
-              i32.const 0
-              call_indirect $table0 (param i32 i32 i32 i32)
-              unreachable
-            end
-            local.get $t0
-            i32.load $heap offset=48
-            local.get $n
-            i32.add
-            i32.load8_u $heap
-            local.set $others.buffer.ptr
-    ;; 27 |         touch(&mut seen)
-            local.get $t0
-            i32.load $heap offset=136
-            local.set $others.buffer.capacity
-            local.get $t0
-            i32.load $heap offset=132
-            local.get $others.buffer.capacity
-            i32.le_u
-            if
-              i32.const 1
-              i32.const -1
-              local.get $others.buffer.capacity
-              i32.sub
-              i32.gt_u
-              if
-                i32.const 16 ;; &"heap-exhausted"
-                i32.const 14
-                i32.const 65 ;; &"collection capacity does not fit the address space"
-                i32.const 50
-                i32.const 0
-                call_indirect $table0 (param i32 i32 i32 i32)
-                unreachable
-              end
-              local.get $t0
-              i32.const 128
-              i32.add
-              local.get $others.buffer.capacity
-              i32.const 1
-              i32.add
-              call $"impl[T] List[T].reserve_for[u8]"
-            end
-            local.get $t0
-            i32.load $heap offset=128
-            local.get $others.buffer.capacity
-            i32.add
-            i32.const 1
-            i32.store8 $heap
-            local.get $t0
-            local.get $others.buffer.capacity
-            i32.const 1
-            i32.add
-            i32.store $heap offset=136
-    ;; 28 |         counts[o] = c.wrapping_add(1)
-            local.get $others.buffer.ptr
-            i32.const 1
-            i32.add
-            local.set $others.buffer.ptr
-            local.get $n
-            local.get $t0
-            i32.load $heap offset=56
-            i32.ge_u
-            if
-              i32.const 189 ;; &"index-out-of-bounds"
-              i32.const 19
-              i32.const 208 ;; &"list index out of bounds"
-              i32.const 24
-              i32.const 0
-              call_indirect $table0 (param i32 i32 i32 i32)
-              unreachable
-            end
-            local.get $t0
-            i32.load $heap offset=48
-            local.get $n
-            i32.add
-            local.get $others.buffer.ptr
-            i32.store8 $heap
-    ;; 25 |     for o in others:
-            br 1
-          end
-          br 2
+        local.get $n
+        local.get $t0
+        i32.load $heap offset=56
+        i32.ge_u
+        if
+          i32.const 391 ;; &"index-out-of-bounds"
+          i32.const 19
+          i32.const 410 ;; &"list index out of bounds"
+          i32.const 24
+          i32.const 0
+          call_indirect $table0 (param i32 i32 i32 i32)
+          unreachable
         end
+        local.get $t0
+        i32.load $heap offset=48
+        local.get $n
+        i32.add
+        i32.load8_u $heap
+        local.set $others.buffer.ptr
+    ;; 27 |         touch(&mut seen)
+        local.get $t0
+        i32.load $heap offset=136
+        local.set $others.buffer.capacity
+        local.get $t0
+        i32.load $heap offset=132
+        local.get $others.buffer.capacity
+        i32.le_u
+        if
+          i32.const 1
+          i32.const -1
+          local.get $others.buffer.capacity
+          i32.sub
+          i32.gt_u
+          if
+            i32.const 16 ;; &"heap-exhausted"
+            i32.const 14
+            i32.const 65 ;; &"collection capacity does not fit the address space"
+            i32.const 50
+            i32.const 0
+            call_indirect $table0 (param i32 i32 i32 i32)
+            unreachable
+          end
+          local.get $t0
+          i32.const 128
+          i32.add
+          local.get $others.buffer.capacity
+          i32.const 1
+          i32.add
+          call $"impl[T] List[T].reserve_for[u8]"
+        end
+        local.get $t0
+        i32.load $heap offset=128
+        local.get $others.buffer.capacity
+        i32.add
+        i32.const 1
+        i32.store8 $heap
+        local.get $t0
+        local.get $others.buffer.capacity
+        i32.const 1
+        i32.add
+        i32.store $heap offset=136
+    ;; 28 |         counts[o] = c.wrapping_add(1)
+        local.get $others.buffer.ptr
+        i32.const 1
+        i32.add
+        local.set $others.buffer.ptr
+        local.get $n
+        local.get $t0
+        i32.load $heap offset=56
+        i32.ge_u
+        if
+          i32.const 391 ;; &"index-out-of-bounds"
+          i32.const 19
+          i32.const 410 ;; &"list index out of bounds"
+          i32.const 24
+          i32.const 0
+          call_indirect $table0 (param i32 i32 i32 i32)
+          unreachable
+        end
+        local.get $t0
+        i32.load $heap offset=48
+        local.get $n
+        i32.add
+        local.get $others.buffer.ptr
+        i32.store8 $heap
+    ;; 25 |     for o in others:
         br 0
       end
     end
@@ -537,17 +526,39 @@
     i32.add
     call $"std/rt.alloc/release_value[std.collections.list.ListIntoIter[usize]]'2"
     ;; 29 |     counts[0] + seen[0]
-    local.get $t0
-    i32.const 48
-    i32.add
     i32.const 0
-    call $"impl[T, I < Unsigned] Index[I] for List[T].index[u8, usize]"
+    local.get $t0
+    i32.load $heap offset=56
+    i32.ge_u
+    if
+      i32.const 391 ;; &"index-out-of-bounds"
+      i32.const 19
+      i32.const 410 ;; &"list index out of bounds"
+      i32.const 24
+      i32.const 0
+      call_indirect $table0 (param i32 i32 i32 i32)
+      unreachable
+    end
+    local.get $t0
+    i32.load $heap offset=48
     i32.load8_u $heap
-    local.get $t0
-    i32.const 128
-    i32.add
+    local.set $n
     i32.const 0
-    call $"impl[T, I < Unsigned] Index[I] for List[T].index[u8, usize]"
+    local.get $t0
+    i32.load $heap offset=136
+    i32.ge_u
+    if
+      i32.const 391 ;; &"index-out-of-bounds"
+      i32.const 19
+      i32.const 410 ;; &"list index out of bounds"
+      i32.const 24
+      i32.const 0
+      call_indirect $table0 (param i32 i32 i32 i32)
+      unreachable
+    end
+    local.get $n
+    local.get $t0
+    i32.load $heap offset=128
     i32.load8_u $heap
     i32.add
     i32.const 255
@@ -562,7 +573,7 @@
     i32.add
     call $"release_value[List[u8]]"
     local.get $t0
-    i32.const 208 ;; &"list index out of bounds"
+    i32.const 208
     i32.add
     global.set $stack
   )
@@ -812,48 +823,38 @@
         call $"impl[T] Iterator[T] for ListIntoIter[T].next[usize]"
         local.set $n
         local.set $others.buffer.ptr
-        block
-          block
-            block
-              local.get $others.buffer.ptr
-              i32.eqz
-              br_if 1
-              br 0
-              unreachable
-            end
+        local.get $others.buffer.ptr
+        i32.eqz
+        br_if 1
     ;; 18 |         counts[o] = counts[o].wrapping_add(1)
-            local.get $n
-            local.get $t0
-            i32.load $heap offset=56
-            i32.ge_u
-            if
-              i32.const 189 ;; &"index-out-of-bounds"
-              i32.const 19
-              i32.const 208 ;; &"list index out of bounds"
-              i32.const 24
-              i32.const 0
-              call_indirect $table0 (param i32 i32 i32 i32)
-              unreachable
-            end
-            local.get $t0
-            i32.load $heap offset=48
-            local.get $n
-            i32.add
-            i32.load8_u $heap
-            i32.const 1
-            i32.add
-            local.set $others.buffer.ptr
-            local.get $t0
-            i32.load $heap offset=48
-            local.get $n
-            i32.add
-            local.get $others.buffer.ptr
-            i32.store8 $heap
-    ;; 17 |     for o in others:
-            br 1
-          end
-          br 2
+        local.get $n
+        local.get $t0
+        i32.load $heap offset=56
+        i32.ge_u
+        if
+          i32.const 391 ;; &"index-out-of-bounds"
+          i32.const 19
+          i32.const 410 ;; &"list index out of bounds"
+          i32.const 24
+          i32.const 0
+          call_indirect $table0 (param i32 i32 i32 i32)
+          unreachable
         end
+        local.get $t0
+        i32.load $heap offset=48
+        local.get $n
+        i32.add
+        i32.load8_u $heap
+        i32.const 1
+        i32.add
+        local.set $others.buffer.ptr
+        local.get $t0
+        i32.load $heap offset=48
+        local.get $n
+        i32.add
+        local.get $others.buffer.ptr
+        i32.store8 $heap
+    ;; 17 |     for o in others:
         br 0
       end
     end
@@ -862,11 +863,21 @@
     i32.add
     call $"std/rt.alloc/release_value[std.collections.list.ListIntoIter[usize]]'2"
     ;; 19 |     counts[0]
-    local.get $t0
-    i32.const 48
-    i32.add
     i32.const 0
-    call $"impl[T, I < Unsigned] Index[I] for List[T].index[u8, usize]"
+    local.get $t0
+    i32.load $heap offset=56
+    i32.ge_u
+    if
+      i32.const 391 ;; &"index-out-of-bounds"
+      i32.const 19
+      i32.const 410 ;; &"list index out of bounds"
+      i32.const 24
+      i32.const 0
+      call_indirect $table0 (param i32 i32 i32 i32)
+      unreachable
+    end
+    local.get $t0
+    i32.load $heap offset=48
     i32.load8_u $heap
     ;; 15 |     let mut counts: List[u8] = [for _ in 0..n => 0]
     local.get $t0

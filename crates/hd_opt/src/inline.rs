@@ -16,29 +16,175 @@ use std::task::{Context, Poll, Waker};
 
 use hd_base::{DefId, Hash128, HashMap, HashSet, LocalId, SliceSort, StableHasher};
 use hd_mono::ProgramEnv;
+use hd_tir::inline::RowCost;
 use hd_tir::inline::Site;
 use hd_tir::ir::{Body, Callee, LocalStores, Proj, Ref, Tag, local_flags, place, ref_word};
 use hd_types::{InternPool, Ty, TyData, TyList};
 
-/// The default callee size budget, in std and outside it alike.
-/// `hd_tir::inline::inlinable` accepts the raw-row bound or a lowering
-/// estimate that charges labelled blocks and call-boundary bindings.
-/// The numeric budget started as 16 raw rows (#856); 0 disables it.
-pub const INLINE_LIMIT: usize = 16;
+// The thresholds are LLVM's InlineCost model in the backend's units, a
+// Wasm instruction (`hd_wasm::cost`). A copy is made at a site when its
+// price (`hd_tir::inline::lowered_size`) is at most the site's threshold
+// ([`site_threshold`]).
 
-/// The size budget for a function marked `@inline` or
-/// `@inline(.Auto)` may have and still be copied.
-pub const AUTO_INLINE_LIMIT: usize = 64;
+/// What LLVM's inline cost charges one IR instruction:
+/// `InlineConstants::InstrCost` (`InlineCost.h`).
+const INSTR_COST: usize = 5;
 
-/// The `.Auto` size budget of a compiler-derived method (a `by Structure`
-/// template's or a derivation's, at one type) in a release build, judged
-/// on its copy once its own walk is copied and cleaned up. Measured on
-/// the bench programs, every derived comparison and validator cleans up
-/// to 97–205 and every serializer to 265–667: 256 admits the former and
-/// keeps the latter, whose time is the I/O each field writes, a call.
-/// It is also what one body's derived copies may add together.
-/// Hand-written bodies keep [`AUTO_INLINE_LIMIT`].
-pub const DERIVED_INLINE_LIMIT: usize = 256;
+/// The Wasm instructions one LLVM IR instruction lowers to, which turns
+/// LLVM's thresholds into this backend's units: the bench programs' Rust
+/// ports, `rustc -O` to `wasm32` IR and `llc -O2`, lower 17,850 IR
+/// instructions in 154 functions to 35,487 Wasm instructions (1.99; the
+/// per-function geomean is 1.96). A Wasm operand is a `local.get`, where
+/// an IR operand is free.
+const WASM_PER_IR_INSTRUCTION: usize = 2;
+
+/// LLVM's threshold `llvm` (in `INSTR_COST` units per IR instruction) in
+/// Wasm instructions.
+const fn wasm_threshold(llvm: usize) -> usize {
+    llvm * WASM_PER_IR_INSTRUCTION / INSTR_COST
+}
+
+/// The threshold at an ordinary site: LLVM's default,
+/// `-inline-threshold` 225 (`InlineCost.cpp`, `DefaultThreshold`).
+pub const INLINE_THRESHOLD: usize = wasm_threshold(225);
+
+/// The threshold at a site of a function marked `@inline` or
+/// `@inline(.Auto)`, and of a derived method: LLVM's
+/// `-inlinehint-threshold` 325 (`InlineCost.cpp`, `HintThreshold`).
+pub const HINT_THRESHOLD: usize = wasm_threshold(325);
+
+/// The threshold at a locally hot site, one that runs at least
+/// [`HOT_RELATIVE_FREQUENCY`] times per entry of its caller: LLVM's
+/// `-locally-hot-callsite-threshold` 525 (`InlineCost.cpp`). It is the
+/// most any site allows.
+pub const LOCALLY_HOT_THRESHOLD: usize = wasm_threshold(525);
+
+/// The threshold at a cold site, one in an arm that ends in a call that
+/// never returns: LLVM's `-inline-cold-callsite-threshold` 45
+/// (`InlineCost.cpp`, `ColdCallSiteThreshold`).
+pub const COLD_SITE_THRESHOLD: usize = wasm_threshold(45);
+
+/// What a call left in a copy costs past its own instructions: LLVM's
+/// `-inline-call-penalty` 25 (`InlineCost.cpp`, `CallPenalty`, which
+/// `InlineCostCallAnalyzer::onLoweredCall` adds "for merely making the
+/// call"): the caller's values live across it must sit in callee-saved
+/// registers or spill, so a copy that brings calls into its caller adds
+/// register pressure there.
+pub const CALL_PENALTY: usize = wasm_threshold(25);
+
+/// The backend's row costs ([`RowCost`]) with [`CALL_PENALTY`] on each
+/// row that stays a call ([`RowCost::lowers_to_call`]): the price the inliner
+/// holds a copy to, as LLVM's `CallAnalyzer` adds `CallPenalty` to the
+/// target's instruction cost.
+pub struct Priced<'a>(pub &'a dyn RowCost);
+
+impl RowCost for Priced<'_> {
+    fn row(&self, body: &Body, i: usize) -> usize {
+        self.0.row(body, i)
+            + if self.0.lowers_to_call(body, i) {
+                CALL_PENALTY
+            } else {
+                0
+            }
+    }
+
+    fn slot_access(&self, body: &Body, i: usize) -> usize {
+        self.0.slot_access(body, i)
+    }
+
+    fn lowers_to_call(&self, body: &Body, i: usize) -> bool {
+        self.0.lowers_to_call(body, i)
+    }
+}
+
+/// The threshold at every site in a function marked `@cold`: LLVM's
+/// `OptSizeThreshold` 75 (`InlineConstants.h`, `-inlineoptsize-threshold`
+/// in `InlineCost.cpp`), the limit for a caller compiled for size, which
+/// no hot site raises.
+pub const OPT_SIZE_THRESHOLD: usize = wasm_threshold(75);
+
+/// How many times per entry of its caller a site must run to be locally
+/// hot: LLVM's `-hot-callsite-rel-freq` 60 (`InlineCost.cpp`,
+/// `HotCallSiteRelFreq`).
+const HOT_RELATIVE_FREQUENCY: u64 = 60;
+
+/// The runs of a loop's body per entry of the loop, as LLVM's static
+/// block frequencies estimate one with no profile: a loop branch is taken
+/// with weight 124 against 4 (`BranchProbabilityInfo.cpp`,
+/// `LBH_TAKEN_WEIGHT` and `LBH_NONTAKEN_WEIGHT`), 32 runs per entry.
+const LOOP_TRIP_ESTIMATE: u64 = 32;
+
+/// What one copy may add to its caller's metadata (records, locals,
+/// constants and strings), whatever its price, so that many literal
+/// rows cannot multiply by sites.
+pub const COPY_METADATA_BUDGET: usize = 1024;
+
+/// The arguments of call `c` of `body` that lend a caller's local slot, a
+/// mask by argument index: a `Ref` of a local or of a part of one, with
+/// no dereference, which the copy's splice names in place
+/// ([`hd_tir::inline::slot_params`] decides whether scalar replacement
+/// can take each apart).
+fn slot_arguments(body: &Body, c: usize) -> u64 {
+    let mut mask = 0;
+    for (k, &arg) in body.call_args(c).iter().enumerate().take(64) {
+        let Some(r) = Ref(arg).as_inst() else {
+            continue;
+        };
+        let r = r.0 as usize;
+        if body.tags[r] == Tag::Ref {
+            let v = body.view(body.data[r][0]);
+            if matches!(v.root, hd_tir::ir::Root::Local(_)) && v.derefs(body) == 0 {
+                mask |= 1 << k;
+            }
+        }
+    }
+    mask
+}
+
+/// The constant fields of the slots call `c` of `body` lends whole, when
+/// the call is made ([`hd_tir::ir::FieldStores::lent_fields`]).
+fn slot_fields(
+    body: &Body,
+    c: usize,
+    lends: &hd_tir::ir::FieldStores,
+) -> Vec<hd_tir::inline::SlotField> {
+    let mut out = Vec::new();
+    for (k, &arg) in body.call_args(c).iter().enumerate() {
+        let Some(r) = Ref(arg).as_inst() else {
+            continue;
+        };
+        if body.tags[r.0 as usize] != Tag::Ref {
+            continue;
+        }
+        for &(field, word) in lends.lent_fields(body, r.0 as usize) {
+            if let Some(at) = word.checked_sub(Ref::CONST_BIT)
+                && let Some(&(ty, bits)) = body.consts.get(at as usize)
+            {
+                out.push(hd_tir::inline::SlotField {
+                    param: hd_tir::ir::u32_of(k),
+                    field,
+                    ty,
+                    bits,
+                });
+            }
+        }
+    }
+    out
+}
+
+/// The constants call `c` of `body` passes, by argument index: what
+/// the inliner's `simplify_given` substitutes into the site's copy.
+fn site_constants(body: &Body, c: usize) -> Vec<(u32, Ty, u64)> {
+    body.call_args(c)
+        .iter()
+        .enumerate()
+        .filter_map(|(k, &arg)| {
+            let at = arg.checked_sub(Ref::CONST_BIT)?;
+            let &(ty, bits) = body.consts.get(at as usize)?;
+            Some((u32::try_from(k).ok()?, ty, bits))
+        })
+        .collect()
+}
 
 /// The most times one body's calls are copied in a release build: what a
 /// round's copies call is copied in the next.
@@ -50,7 +196,7 @@ pub enum InlineHint {
     /// No decorator: use the compiler's ordinary profile-dependent rule.
     #[default]
     Default,
-    /// Prefer a copy in every build, up to [`AUTO_INLINE_LIMIT`].
+    /// Prefer a copy in every build, up to [`HINT_THRESHOLD`].
     Auto,
     /// Require a copy at every statically known call.
     Always,
@@ -72,7 +218,7 @@ pub struct InlineWork {
 
 /// What the inliner reads of the program beyond collection's view: the
 /// driver's tables, its decoded bodies and the backend's layout facts.
-pub trait InlineEnv: ProgramEnv {
+pub trait InlineEnv: ProgramEnv + RowCost {
     /// Accumulate this trampoline's work in the run's existing counters.
     fn inline_work(&self, work: InlineWork);
     /// The run's type pool.
@@ -192,14 +338,28 @@ pub trait InlineEnv: ProgramEnv {
     /// a reader whose result holds a count may read through an element
     /// at a call whose argument lends a local place
     /// (`uncounted_lends`), and a reader of local references
-    /// may copy up to [`AUTO_INLINE_LIMIT`] in a loop. The TIR it makes is
+    /// may copy up to its site's threshold. The TIR it makes is
     /// the same for every engine.
     fn local_readers(&self) -> bool;
     /// Whether the pipeline holds `derived_inline`, a cost policy
     /// of the target engine as [`InlineEnv::local_readers`] is: a derived
-    /// method with no written hint takes `.Auto` under
-    /// [`DERIVED_INLINE_LIMIT`].
+    /// method with no written hint takes `.Auto`, and its site's
+    /// [`HINT_THRESHOLD`].
     fn derived_inline(&self) -> bool;
+    /// Whether `def` is a runtime allocator entry (`@allocator`), whose
+    /// declared memory relation is a fact about its call, as LLVM's
+    /// `allockind` is about a call of its function: a copy leaves no call
+    /// to carry it, so the entry is never copied.
+    fn allocator(&self, def: DefId) -> bool {
+        let _ = def;
+        false
+    }
+    /// Whether `def` is marked `@cold`: its own calls are priced as a
+    /// function compiled for size prices them ([`OPT_SIZE_THRESHOLD`]).
+    fn cold_item(&self, def: DefId) -> bool {
+        let _ = def;
+        false
+    }
     /// The release folds an instance's own body takes before the inliner
     /// (generated structure traversals, declaration facts), applied to a
     /// copy; returns its hash, the same one when nothing changed.
@@ -236,13 +396,19 @@ pub trait InlineEnv: ProgramEnv {
         None
     }
     /// The code of the closure of own type `closure`, a non-generic
-    /// item's literal whose captures are all by value, as a body of its
-    /// own whose first locals are its captures
-    /// (`hd_tir::inline::function_body`), and a hash of it; `None` for
-    /// any other closure (#2910).
-    fn closure_body(&self, closure: Ty) -> Option<(Body, Hash128)> {
+    /// item's literal, as a body of its own whose first locals are its
+    /// captures (`hd_tir::inline::function_body`), a hash of it, and
+    /// whether each capture shares its variable through a cell
+    /// (`CaptureMode::shares`); `None` for any other closure (#2910).
+    fn closure_body(&self, closure: Ty) -> Option<(Body, Hash128, Vec<bool>)> {
         let _ = closure;
         None
+    }
+    /// Whether the closure of own type `closure` shares a captured
+    /// variable through a cell (`CaptureMode::shares`).
+    fn closure_shares(&self, closure: Ty) -> bool {
+        let _ = closure;
+        false
     }
     /// Scalar replacement (`crate::sroa`) of one site's copy, where the
     /// pipeline runs it, before its tag tests fold, so the site's
@@ -289,6 +455,36 @@ pub struct Memo {
     /// Per `recursive` entry, the items of the cycle it was found on,
     /// whose bodies keep it one.
     cycles: Mutex<HashMap<(DefId, TyList), Cycle>>,
+    /// Per item, type arguments and whether its call is awaited, the
+    /// item a forwarder calls ([`Step`]).
+    forwards: Mutex<HashMap<(DefId, TyList, bool), Step>>,
+}
+
+/// One item's answer in [`Memo::forwards`]: the item it forwards to, or
+/// `None` where it is no forwarder or is on a chain that comes back to
+/// itself; and whether finding that read its checked body, which each
+/// caller that takes the answer reads too.
+#[derive(Clone, Copy, Debug)]
+struct Step {
+    link: Option<Link>,
+    read: bool,
+}
+
+/// A forwarder's one call ([`hd_tir::inline::forwarder`]): its row, the
+/// forwarder's checked body hash, and the item and type arguments it calls.
+#[derive(Clone, Copy, Debug)]
+struct Link {
+    row: u32,
+    hash: Hash128,
+    next: (DefId, TyList),
+}
+
+/// Where a call through a chain of forwarders goes: the item at the
+/// chain's end, and each forwarder with its call row and checked body
+/// hash, in call order.
+struct Forward {
+    target: (DefId, TyList),
+    through: Vec<(DefId, u32, Hash128)>,
 }
 
 impl Memo {
@@ -387,6 +583,64 @@ struct KnownClosure {
     ty: Ty,
     item: DefId,
     captures: Vec<Ty>,
+}
+
+/// Whether the closure value `CallValue` `c` calls is read from this
+/// body's own frame: a place of a local with no dereference, or one
+/// dereference of a local reference whose one store is a `Ref` of such
+/// a place (a copied `&mut self` method's receiver, bound to the
+/// caller's local). A copy of a closure that shares a capture reads the
+/// cell's address out of that value and keeps the loan while it uses the
+/// cell; behind any other reference, a call inside the copy could write
+/// the closure's place through another reference to it, which the
+/// closure's own call, one instruction, never spans
+/// (`ref.excl.alias.conflict`). One scan of the stores per link, at most
+/// one link per local.
+fn in_frame(body: &Body, c: usize) -> bool {
+    let Some(read) = Ref(body.data[c][0]).as_inst().map(|v| v.0 as usize) else {
+        return false;
+    };
+    if body.tags[read] != Tag::Read {
+        return false;
+    }
+    let mut word = body.data[read][0];
+    for _ in 0..body.local_ty.len() {
+        let p = body.view(word);
+        let Some(l) = p.local() else {
+            return false;
+        };
+        let mut steps = p.steps(body);
+        match steps.next() {
+            Some(Proj::Deref) => {}
+            _ => return p.steps(body).all(|s| s != Proj::Deref),
+        }
+        if steps.any(|s| s == Proj::Deref) || body.local_flags[l as usize] & local_flags::PARAM != 0
+        {
+            return false;
+        }
+        // The reference's one store, of a `Ref`, and no `Ref` of it: the
+        // writes through it are the referent's.
+        let mut stores = (0..body.len()).filter(|&i| {
+            matches!(body.tags[i], Tag::Store | Tag::Ref) && {
+                let q = body.view(body.data[i][0]);
+                q.local() == Some(l) && q.steps(body).all(|s| s != Proj::Deref)
+            }
+        });
+        let (Some(s), None) = (stores.next(), stores.next()) else {
+            return false;
+        };
+        let Some(r) = Ref(body.data[s][1]).as_inst().map(|v| v.0 as usize) else {
+            return false;
+        };
+        if body.tags[s] != Tag::Store
+            || !body.view(body.data[s][0]).whole()
+            || body.tags[r] != Tag::Ref
+        {
+            return false;
+        }
+        word = body.data[r][0];
+    }
+    false
 }
 
 /// A copy a call inlines, and its hash ([`Memo`]).
@@ -622,6 +876,12 @@ impl Stack {
 }
 
 impl dyn InlineEnv + '_ {
+    /// The backend's cost of each row with each call's penalty
+    /// ([`Priced`]), which prices a copy.
+    fn rows(&self) -> Priced<'_> {
+        Priced(self)
+    }
+
     /// [`inline_calls`] inside the copies on `stack`, the caller first: a
     /// call of one of them stays a call, so recursion never inlines.
     async fn inline_into(&self, body: &mut Body, hash: Hash128, stack: &Stack) -> Hash128 {
@@ -636,10 +896,17 @@ impl dyn InlineEnv + '_ {
         let release = self.memo().is_some();
         if release {
             self.direct_item_calls(body);
+            hash = self.call_forwarded(body, hash, None).0;
         }
         let mut loops_only = false;
-        // What the body's derived copies may add, together, over all rounds.
-        let derived_left = Cell::new(DERIVED_INLINE_LIMIT);
+        // The rows a round judges: every row first, then only the calls
+        // the last round's copies added and those changed in place since,
+        // as LLVM's `InlinerPass::run` queues an inlined body's call sites
+        // and does not scan its caller again. A change that may expose a
+        // call elsewhere (a fold of built-once data, a closure literal's
+        // copy, a default's enclosing call, a writer's reader), or a round
+        // after one that judged only loop sites, judges every row again.
+        let mut visit: Option<Vec<u32>> = None;
         for _ in 0..MAX_ROUNDS {
             // Reads of built-once data, and calls through its closures
             // (`crate::static_data`), before the literals and calls they
@@ -662,7 +929,8 @@ impl dyn InlineEnv + '_ {
             let literals = release
                 && hd_tir::inline::inline_local_closures(
                     body,
-                    INLINE_LIMIT,
+                    INLINE_THRESHOLD,
+                    &self.rows(),
                     &|caller, call, copy| {
                         let params = hd_tir::own::params(copy);
                         // A parameter of an open type, in a generic item's
@@ -696,8 +964,12 @@ impl dyn InlineEnv + '_ {
                 )
                 .unwrap_or(false);
             let defaults = body.tags.contains(&Tag::DefaultCall);
-            let (h, copied, writer) = self
-                .inline_round(body, hash, stack, loops_only, &derived_left)
+            if statics || literals {
+                visit = None;
+                hash = self.call_forwarded(body, hash, None).0;
+            }
+            let (h, copied, writer, mut fresh) = self
+                .inline_round(body, hash, stack, loops_only, visit.as_deref())
                 .await;
             let copied = copied || literals || statics;
             if copied {
@@ -717,29 +989,43 @@ impl dyn InlineEnv + '_ {
                 hd_mono::substitute_body(pool, body, &mut |t| {
                     hd_mono::reveal(pool, self, t).unwrap_or(t)
                 });
-                hd_tir::inline::rechoose(body, &|t, s, a| self.select_choice(t, s, a));
+                let chosen = hd_tir::inline::rechoose(body, &|t, s, a| self.select_choice(t, s, a));
+                if let Some(fresh) = &mut fresh {
+                    fresh.extend(chosen);
+                }
             }
             hash = h;
             if !(copied && release) {
                 break;
             }
             let direct = self.direct_item_calls(body);
+            // Only the calls this round's copies added or made direct can
+            // be new forwarders' calls.
+            if let Some(fresh) = &mut fresh {
+                fresh.extend_from_slice(&direct);
+                fresh.sort_stable();
+                fresh.dedup();
+            }
+            let (h, forwarded) = self.call_forwarded(body, hash, fresh.as_deref());
+            hash = h;
+            let changed = !direct.is_empty() || !forwarded.is_empty();
             // A default exposes its enclosing call; a scalar writer may
             // expose the reader/constructor around its local state. Both
-            // use the existing four-round budget.
-            loops_only = !(defaults || direct || writer || literals || statics);
+            // use the existing four-round budget. A round that judged only
+            // loop sites left the others for a round that judges every site.
+            let skipped = loops_only;
+            loops_only = !(defaults || changed || writer || literals || statics);
+            let again = defaults || writer || (skipped && !loops_only);
+            visit = fresh.filter(|_| !again).map(|mut rows| {
+                rows.extend(forwarded);
+                rows.sort_stable();
+                rows.dedup();
+                rows
+            });
         }
         hash
     }
 
-    /// Rewrites each `CallValue` whose callee is a function reference to
-    /// an item (`ItemRef`), directly or through a local stored once with
-    /// one, into a `Call` of that item (#1385): the value's code is the
-    /// item's adapter, which only calls it. Not for a trait method's
-    /// reference, an item that suspends, or a call of another arity than
-    /// the item's, one whose inputs tuple the adapter spreads. Preserve the call's checked
-    /// provider packet: later copying cannot rediscover lexical suppliers.
-    /// Whether any changed.
     /// Whether `CallValue` `i` spreads its callee's inputs
     /// (`expr.call.spread.inputs`): its one argument has the type of the
     /// inputs tuple of the callee's function type, which is not the type
@@ -757,12 +1043,166 @@ impl dyn InlineEnv + '_ {
         body.value_ty(*arg) == Some(tuple) && pool.list_items(params) != [tuple]
     }
 
-    fn direct_item_calls(&self, body: &mut Body) -> bool {
+    /// Makes each plain call of a forwarder in `body` call the item its
+    /// chain of forwarders ends at ([`hd_tir::inline::call_through`]). LLVM's
+    /// bottom-up inliner finds a forwarder already collapsed to its callee,
+    /// so a caller copies the chain's end once. Here a forwarder's copy keeps
+    /// its parameter bindings and blocks, and a chain of them would be
+    /// copied, and scanned, once for each link. The chain's checked bodies
+    /// are this body's reads, and their hashes join `hash`.
+    fn call_forwarded(
+        &self,
+        body: &mut Body,
+        hash: Hash128,
+        among: Option<&[u32]>,
+    ) -> (Hash128, Vec<u32>) {
+        let mut rows = Vec::new();
+        if self.memo().is_none() {
+            return (hash, rows);
+        }
+        let every: Option<Vec<u32>> = among
+            .is_none()
+            .then(|| (0..hd_tir::ir::u32_of(body.len())).collect());
+        let among: &[u32] = among.or(every.as_deref()).unwrap_or_default();
+        let mut k = None;
+        for c in among.iter().map(|&c| c as usize) {
+            let awaited = match body.tags[c] {
+                Tag::Call => false,
+                Tag::Await => true,
+                _ => continue,
+            };
+            let Some(Callee::Item { def, targs }) = hd_tir::inline::plain_call(body, c) else {
+                continue;
+            };
+            // Whether each item forwards is read from its checked body
+            // ([`Self::forward`]), as a copy of it would be.
+            let Some(forward) = self.forward(def, targs, awaited) else {
+                continue;
+            };
+            let k = k.get_or_insert_with(|| {
+                let mut k = StableHasher::new("forwarded");
+                k.hash(hash);
+                k
+            });
+            let mut through = Vec::with_capacity(forward.through.len());
+            for &(d, row, h) in &forward.through {
+                k.hash(h);
+                through.push((d, row));
+            }
+            let (def, targs) = forward.target;
+            hd_tir::inline::call_through(body, c, &through, &Callee::Item { def, targs });
+            rows.push(hd_tir::ir::u32_of(c));
+        }
+        (k.map_or(hash, |k| k.finish()), rows)
+    }
+
+    /// Where a call of `def` at `targs` goes when `def` is a forwarder
+    /// ([`hd_tir::inline::forwarder`]), followed to the first item that is
+    /// none; `None` when `def` is none, or its chain comes back to an item
+    /// already on it. Each item's link is found once ([`Memo::forwards`]);
+    /// a call's chain is read from them, as long as the frames it records.
+    /// The checked bodies the answer read are this call's reads.
+    fn forward(&self, def: DefId, targs: TyList, awaited: bool) -> Option<Forward> {
+        let memo = self.memo()?;
+        let mut path: Vec<((DefId, TyList), Link)> = Vec::new();
+        let mut read = Vec::new();
+        let mut at = (def, targs);
+        loop {
+            // An item twice on the chain, at any type arguments, is a
+            // cycle, or a recursion whose types grow: no call ends it.
+            if path.iter().any(|(p, _)| p.0 == at.0) {
+                let mut forwards = lock(&memo.forwards);
+                for &(p, _) in &path {
+                    forwards.insert(
+                        (p.0, p.1, awaited),
+                        Step {
+                            link: None,
+                            read: true,
+                        },
+                    );
+                }
+                drop(forwards);
+                self.reads_bodies(&read);
+                return None;
+            }
+            let known = lock(&memo.forwards).get(&(at.0, at.1, awaited)).copied();
+            let step = known.unwrap_or_else(|| {
+                let step = self.forward_step(at.0, at.1, awaited);
+                lock(&memo.forwards).insert((at.0, at.1, awaited), step);
+                step
+            });
+            if step.read {
+                read.push(at.0);
+            }
+            let Some(link) = step.link else {
+                break;
+            };
+            path.push((at, link));
+            at = link.next;
+        }
+        self.reads_bodies(&read);
+        (!path.is_empty()).then(|| Forward {
+            target: at,
+            through: path.iter().map(|&(p, l)| (p.0, l.row, l.hash)).collect(),
+        })
+    }
+
+    /// One link of [`Self::forward`]: `def`'s one call, when `def` at
+    /// `targs` is a forwarder whose call a caller may make itself: not
+    /// `.Never`, with no requirement row, its call's result its declared
+    /// one (an opaque result is not), and awaiting its call exactly when
+    /// its own call is awaited. A trait method's call is no forwarder's
+    /// ([`hd_tir::inline::forwarder`] takes an item's).
+    fn forward_step(&self, def: DefId, targs: TyList, awaited: bool) -> Step {
+        let none = |read| Step { link: None, read };
+        if self.inline_hint(def) == InlineHint::Never || self.suspends(def) != awaited {
+            return none(false);
+        }
+        let Some((_, _, requires)) = self.signature(def) else {
+            return none(false);
+        };
+        let Some((body, h)) = self.checked_body(def) else {
+            return none(false);
+        };
+        let Some((row, tag, next, next_args)) = hd_tir::inline::forwarder(body) else {
+            return none(true);
+        };
+        if requires || (tag == Tag::Await) != awaited || self.result(def) != Some(body.ty[row]) {
+            return none(true);
+        }
+        let pool = self.pool();
+        let next_args = if targs == TyList::EMPTY || next_args == TyList::EMPTY {
+            next_args
+        } else {
+            let items: Vec<_> = (pool.list_items(next_args).iter())
+                .map(|&t| hd_mono::subst(pool, self, def, targs, t))
+                .collect();
+            pool.list(&items)
+        };
+        Step {
+            link: Some(Link {
+                row: hd_tir::ir::u32_of(row),
+                hash: *h,
+                next: (next, next_args),
+            }),
+            read: true,
+        }
+    }
+
+    /// Rewrites each `CallValue` whose callee is a function reference to
+    /// an item (`ItemRef`), directly or through a local stored once with
+    /// one, into a `Call` of that item (#1385): the value's code is the
+    /// item's adapter, which only calls it. Not for a trait method's
+    /// reference, an item that suspends, or a call of another arity than
+    /// the item's, one whose inputs tuple the adapter spreads. Preserves
+    /// the call's checked provider packet: later copying cannot rediscover
+    /// lexical suppliers. Returns the rows it rewrote.
+    fn direct_item_calls(&self, body: &mut Body) -> Vec<u32> {
+        let mut changed = Vec::new();
         if !body.tags.contains(&Tag::ItemRef) {
-            return false;
+            return changed;
         }
         let sets = value_sets(body);
-        let mut changed = false;
         for i in 0..body.len() {
             let Some(made) =
                 known_value(body, &sets, i).filter(|&m| body.tags[m as usize] == Tag::ItemRef)
@@ -797,21 +1237,24 @@ impl dyn InlineEnv + '_ {
             let callee = body.push_record(&[0, d, targs]);
             body.tags[i] = Tag::Call;
             body.data[i] = [callee, args];
-            changed = true;
+            changed.push(hd_tir::ir::u32_of(i));
         }
         changed
     }
 
-    /// One round of [`Self::inline_into`]: the body's hash with each copied
-    /// callee's, and whether it copied any.
+    /// One round of [`Self::inline_into`] over the rows `visit` names,
+    /// ascending, or every row: the body's hash with each copied callee's,
+    /// whether it copied any, whether a copy was a scalar writer's, and the
+    /// rows the copies added, ascending (`None` when a removal renumbered
+    /// the body after them).
     async fn inline_round(
         &self,
         body: &mut Body,
         hash: Hash128,
         stack: &Stack,
         loops_only: bool,
-        derived_left: &Cell<usize>,
-    ) -> (Hash128, bool, bool) {
+        visit: Option<&[u32]>,
+    ) -> (Hash128, bool, bool, Option<Vec<u32>>) {
         let mut k = StableHasher::new("inline");
         k.hash(hash);
         let (mut sites, mut hashes) = (Vec::new(), Vec::new());
@@ -819,8 +1262,9 @@ impl dyn InlineEnv + '_ {
         // LLVM's analysis manager does: a body with no known call builds
         // none, and the copy-in reuses this round's topology.
         let topo = OnceCell::new();
+        // The rows of the caller's cold arms, for its cold sites.
+        let cold = OnceCell::new();
         // Whether `body` may be copied into its callers whole.
-        let small = OnceCell::new();
         let release = self.memo().is_some();
         let (origins, uses) = (OnceCell::new(), OnceCell::new());
         let writer_origins = || {
@@ -838,13 +1282,24 @@ impl dyn InlineEnv + '_ {
         let loan_statics = OnceCell::new();
         // The variants the caller's arguments give, for derived sites.
         let arguments = OnceCell::new();
+        // What each local lent once holds at its lend, for the site facts.
+        let lends = OnceCell::new();
         let once = |def, args| self.once_body(def, args);
         let globals = |def| self.constant_global(def);
         let sets =
             (self.memo().is_some() && body.tags.contains(&Tag::Closure)).then(|| value_sets(body));
         let args = stack.args();
         let mut lifted_sites = false;
-        for c in (0..body.len()).rev() {
+        let every: Option<Vec<u32>> = visit
+            .is_none()
+            .then(|| (0..hd_tir::ir::u32_of(body.len())).collect());
+        let rows: &[u32] = visit.or(every.as_deref()).unwrap_or_default();
+        for c in rows
+            .iter()
+            .rev()
+            .map(|&c| c as usize)
+            .filter(|&c| c < body.len())
+        {
             let mut counts = stack.work.get();
             counts.rows += 1;
             stack.work.set(counts);
@@ -857,18 +1312,15 @@ impl dyn InlineEnv + '_ {
             let lifted = (sets.as_ref()).and_then(|sets| self.lifted_call(body, sets, c, args));
             let in_loop =
                 topo.get_or_init(|| hd_tir::ir::Topology::new(body)).loop_of[c] != hd_tir::ir::NONE;
-            // A closure's code goes where the body calls it in a loop, or
-            // where the body stays a call. A body small enough to be copied
-            // into its callers takes the call along, to a caller's loop or
-            // to the closure's item, whose literal call
-            // `hd_tir::inline::inline_local_closures` copies; a copy made
-            // here first could push the body past that size.
-            let closure = (release
-                && lifted.is_none()
-                && body.tags[c] == Tag::CallValue
-                && (in_loop || !*small.get_or_init(|| self.copied_whole(body))))
-            .then(|| self.closure_call(body, c))
-            .flatten();
+            // A known closure's call is a direct call of its code, which
+            // this body's instance fixes: it is priced and copied here, as
+            // LLVM's bottom-up inliner copies a callee's direct calls
+            // before the callee's callers ask for it. Leaving it for a
+            // caller to take along leaves it a call wherever no caller
+            // copies this body (a `dyn` method's).
+            let closure = (release && lifted.is_none() && body.tags[c] == Tag::CallValue)
+                .then(|| self.closure_call(body, c))
+                .flatten();
 
             let Some((def, targs)) = hd_tir::inline::known_call(body, c)
                 .and_then(|callee| match callee {
@@ -959,17 +1411,6 @@ impl dyn InlineEnv + '_ {
             if loops_only && !in_loop && !always && writer_refs.is_none() {
                 continue;
             }
-            // Over the ordinary budget only by `fits`'s allowance for a callee
-            // that takes local references and runs no call of its own.
-            if hint == InlineHint::Default
-                && !self.fits_size(&copy, INLINE_LIMIT)
-                && !in_loop
-                && writer_refs.is_none()
-                && !borrowed_writer
-                && (!self.const_fold() || hd_mono::defaults::collapse(&copy).is_none())
-            {
-                continue;
-            }
             // Prefer taking a reader's referent by value when each
             // argument names a place the copy may read once. A small
             // release reader can otherwise keep the reference itself.
@@ -989,7 +1430,7 @@ impl dyn InlineEnv + '_ {
                 // (`List.swap`'s `self.buffer.at(left)` at `string`).
                 let kept = mask & rooted;
                 let mask = mask & !kept;
-                let writes = hd_tir::own::writes_in(&copy, 0..copy.len(), &may_write);
+                let writes = self.writes_beyond_cells(&copy);
                 let mut args = if promote.is_some() {
                     let effects =
                         caller_effects.get_or_insert_with(|| hd_tir::own::WriteEffects::new(body));
@@ -1088,21 +1529,38 @@ impl dyn InlineEnv + '_ {
             } else {
                 0
             };
-            // A body's derived copies share one budget, as GCC's
-            // `large-function-growth` bounds what inlining adds to one
-            // caller: the last sites first, the rest stay calls.
-            if !key.local() && self.derived_walk(def) {
-                // Priced as this site's arguments simplify it.
+            // Priced at this site, as LLVM's `CallAnalyzer` prices a
+            // callee: the copy as the site's arguments simplify it, which
+            // is also the copy spliced. A copy that is one known value
+            // costs nothing (`collapse`).
+            if !always {
                 let given = arguments
                     .get_or_init(|| crate::known_variant::Arguments::new(body))
                     .given(body, c);
-                if !given.is_empty() {
-                    self.simplify_given(&mut copy, &given);
-                }
-                let Some(size) = hd_tir::inline::lowered_size(&copy, derived_left.get()) else {
-                    continue;
+                let constants = site_constants(body, c);
+                let lent = slot_arguments(body, c);
+                let fields = if lent == 0 {
+                    Vec::new()
+                } else {
+                    slot_fields(
+                        body,
+                        c,
+                        lends.get_or_init(|| hd_tir::ir::FieldStores::for_lends(body)),
+                    )
                 };
-                derived_left.set(derived_left.get().saturating_sub(size));
+                if !given.is_empty() || !constants.is_empty() || !fields.is_empty() {
+                    self.simplify_given(&mut copy, &given, &constants, &fields, lent);
+                }
+                let slots = hd_tir::inline::SlotArgs {
+                    cost: &self.rows(),
+                    slots: hd_tir::inline::slot_params(&copy, lent),
+                };
+                let threshold = self.site_threshold(hint, body, c, &topo, &cold);
+                if !self.fits_size_by(&copy, threshold, &slots)
+                    && (!self.const_fold() || hd_mono::defaults::collapse(&copy).is_none())
+                {
+                    continue;
+                }
             }
             if by_value != 0 {
                 let referent = |t: Ty| {
@@ -1134,11 +1592,14 @@ impl dyn InlineEnv + '_ {
         // All of the body's copies in one rebuild; a lifted function's
         // instantiation that only its copied calls used goes.
         let subs = topo.into_inner().map(|t| t.sub);
-        let copied = hd_tir::inline::inline_bound_calls(body, subs, sites).unwrap_or_default();
+        let (copied, fresh) =
+            hd_tir::inline::inline_bound_calls_fresh(body, subs, sites).unwrap_or_default();
+        let mut fresh = Some(fresh);
         // A body the removal refuses is malformed: the instance verifier
         // rejects it.
         if lifted_sites && copied.contains(&true) {
             let _ = hd_tir::inline::remove_unused_instantiations(body);
+            fresh = None;
         }
         let mut writer = false;
         for (_, &(h, scalar_writer)) in copied.iter().zip(&hashes).filter(|(c, _)| **c) {
@@ -1146,9 +1607,9 @@ impl dyn InlineEnv + '_ {
             writer |= scalar_writer;
         }
         if copied.contains(&true) {
-            (k.finish(), true, writer)
+            (k.finish(), true, writer, fresh)
         } else {
-            (hash, false, false)
+            (hash, false, false, fresh)
         }
     }
 
@@ -1322,8 +1783,8 @@ impl dyn InlineEnv + '_ {
                 // each forwarding layer. Memoized copies remain bounded
                 // by the sum of those two existing budgets.
                 Some((nested, h))
-                    if nested.len() <= AUTO_INLINE_LIMIT + INLINE_LIMIT
-                        && hd_tir::inline::inlinable(&copy, INLINE_LIMIT)
+                    if copy_metadata_fits(&nested)
+                        && hd_tir::inline::inlinable(&copy, INLINE_THRESHOLD, &self.rows())
                         && copy.tags.iter().filter(|&&tag| tag == Tag::Call).count() == 1
                         && self.scalar_writer_refs(&nested).is_some() =>
                 {
@@ -1585,7 +2046,7 @@ impl dyn InlineEnv + '_ {
         }
         self.promote_inputs(&mut copy).ok()?;
         if key.local()
-            && !(copy_metadata_fits(&copy) && self.priced(&copy, false, hd_tir::inline::inlinable))
+            && !(copy_metadata_fits(&copy) && self.priced(&copy, hd_tir::inline::inlinable))
         {
             return None;
         }
@@ -1636,62 +2097,52 @@ impl dyn InlineEnv + '_ {
     /// existing raw-budget getters and explicit Always copies retain
     /// their established eligibility.
     fn fits_size(&self, copy: &Body, limit: usize) -> bool {
+        self.fits_size_by(copy, limit, &self.rows())
+    }
+
+    /// [`Self::fits_size`] with the rows priced by `rows`.
+    fn fits_size_by(&self, copy: &Body, limit: usize, rows: &dyn RowCost) -> bool {
         if copy.len() > limit && result_holds_local(self.pool(), copy) {
             return false;
         }
         // Price the chosen instance as well as the raw declaration:
         // rechoose exposes impl identities for the indexed cost query,
         // without another generic-argument unification.
-        priced_inline(copy, limit, |callee| self.retained_call_cost(callee))
+        priced_inline(copy, limit, rows, |callee| self.retained_call_cost(callee))
     }
 
-    /// Whether `copy`, the body of `def` at `targs`, may inline:
-    /// The rule selected by `def`'s [`InlineHint`]: ordinary calls use
-    /// [`INLINE_LIMIT`] and accept a getter's reference parameters
-    /// ([`Self::takes_reference`]), promoted ones ([`Self::by_value`]),
-    /// and small release readers that keep them ([`Self::read_only_refs`]),
-    /// which in release may reach [`AUTO_INLINE_LIMIT`] when they take
-    /// local references and the engine asks ([`InlineEnv::local_readers`]),
-    /// as may a plain-memory callee that returns
-    /// nothing (a byte cursor's `next`, whose result V8's baseline tier
-    /// pays for); `.Auto` uses
-    /// [`AUTO_INLINE_LIMIT`] and accepts them, and `.Always` has neither
-    /// limit. The checker has already rejected uncopyable `.Always`
-    /// bodies.
+    /// Whether `copy`, the body of `def` at `targs`, may inline at some
+    /// site: priced within the most any site allows
+    /// ([`LOCALLY_HOT_THRESHOLD`]; each site then holds it to its own,
+    /// [`Self::site_threshold`]), with the reference rule selected by
+    /// `def`'s [`InlineHint`]: an ordinary call accepts a getter's
+    /// reference parameters ([`Self::takes_reference`]), promoted ones
+    /// ([`Self::by_value`]), and release readers that keep them
+    /// ([`Self::read_only_refs`]), or that take local references when the
+    /// engine asks ([`InlineEnv::local_readers`]); `.Auto` accepts them,
+    /// and `.Always` has no limit. The checker has already rejected
+    /// uncopyable `.Always` bodies.
     fn fits(&self, key: Key, copy: &Body) -> bool {
         let result = self.declared(key, copy);
         match self.hint(key) {
             InlineHint::Default => {
                 let release = self.memo().is_some();
-                (self.fits_size(copy, INLINE_LIMIT)
+                self.fits_size(copy, LOCALLY_HOT_THRESHOLD)
                     && (!self.takes_reference(result, copy)
                         || self.by_value(copy).is_some()
-                        || (release && self.read_only_refs(copy, self.assumed_lends()))))
-                    || (release
-                        && !self.takes_reference(result, copy)
-                        && self.plain_memory(copy)
-                        && self.fits_size(copy, AUTO_INLINE_LIMIT))
-                    || (release
-                        && self.takes_reference(result, copy)
-                        && self.fits_size(copy, INLINE_LIMIT)
-                        && self.forwarded_refs(copy, None).is_some())
-                    || (release
-                        && self.takes_reference(result, copy)
-                        && (self.borrowed_void(copy)
-                            || (self.only_local_references(copy)
-                                && self.local_readers()
-                                && self.read_only_refs(copy, u64::MAX)))
-                        && self.fits_size(copy, AUTO_INLINE_LIMIT))
+                        || (release
+                            && (self.read_only_refs(copy, self.assumed_lends())
+                                || self.forwarded_refs(copy, None).is_some()
+                                || self.borrowed_void(copy)
+                                || (self.only_local_references(copy)
+                                    && self.local_readers()
+                                    && self.read_only_refs(copy, u64::MAX)))))
             }
             // A by-value parameter of a type still open waits for the instance:
             // an erased body cannot bind one in a local.
             InlineHint::Auto => {
-                let limit = if !key.local() && self.derived_walk(key.def) {
-                    DERIVED_INLINE_LIMIT
-                } else {
-                    AUTO_INLINE_LIMIT
-                };
-                self.fits_size(copy, limit) && self.reference_params(copy, true).is_some()
+                self.fits_size(copy, LOCALLY_HOT_THRESHOLD)
+                    && self.reference_params(copy, true).is_some()
             }
             InlineHint::Always => hd_tir::inline::copyable(copy),
             InlineHint::Never => false,
@@ -1716,10 +2167,10 @@ impl dyn InlineEnv + '_ {
             self.inline_hint(def)
         };
         let decorated = matches!(hint, InlineHint::Auto | InlineHint::Always);
-        if (hint == InlineHint::Default && INLINE_LIMIT == 0)
-            || !(release || decorated)
+        if !(release || decorated)
             || self.intrinsic(def).is_some()
             || hint == InlineHint::Never
+            || self.allocator(def)
         {
             return None;
         }
@@ -1757,13 +2208,17 @@ impl dyn InlineEnv + '_ {
         // only: whether it copies is judged on its simplified copy
         // (`prepare_callee`), where a closure nothing reads has gone.
         let sized = hd_tir::inline::sized;
-        let fits = |limit| priced_by(body, limit, sized, |callee| self.retained_call_cost(callee));
+        let fits = |limit| {
+            priced_by(body, limit, sized, &self.rows(), |callee| {
+                self.retained_call_cost(callee)
+            })
+        };
         let body_fits = match hint {
-            InlineHint::Default => self.priced(body, self.declares_local_reference(def), sized),
+            InlineHint::Default => self.priced(body, sized),
             // A derived walk is judged once its calls are copied and
             // cleaned up (`fits`): as written it is mostly the walk.
             InlineHint::Auto if derived => hd_tir::inline::copyable(body),
-            InlineHint::Auto => fits(AUTO_INLINE_LIMIT),
+            InlineHint::Auto => fits(LOCALLY_HOT_THRESHOLD),
             InlineHint::Always => hd_tir::inline::copyable(body),
             InlineHint::Never => false,
         };
@@ -1773,16 +2228,13 @@ impl dyn InlineEnv + '_ {
         Some((self.fresh_body(def)?, *hash))
     }
 
-    /// Whether an undecorated function's `body`, as written, may copy
-    /// ([`priced_by`] with `size`, `inlinable` or only `sized`); a larger
-    /// one in release when it is small or declares a local reference
-    /// (`local_ref`).
-    fn priced(&self, body: &Body, local_ref: bool, size: fn(&Body, usize) -> bool) -> bool {
-        let fits = |limit| priced_by(body, limit, size, |callee| self.retained_call_cost(callee));
-        fits(INLINE_LIMIT)
-            || (self.memo().is_some()
-                && (local_ref || body.len() <= AUTO_INLINE_LIMIT)
-                && fits(AUTO_INLINE_LIMIT))
+    /// Whether an undecorated function's `body`, as written, may copy at
+    /// some site ([`priced_by`] with `size`, `inlinable` or only `sized`,
+    /// within [`LOCALLY_HOT_THRESHOLD`]).
+    fn priced(&self, body: &Body, size: Fits) -> bool {
+        priced_by(body, LOCALLY_HOT_THRESHOLD, size, &self.rows(), |callee| {
+            self.retained_call_cost(callee)
+        })
     }
 
     /// `key`'s hint: an undecorated function's for a lifted one or a
@@ -1799,7 +2251,7 @@ impl dyn InlineEnv + '_ {
 
     /// Whether `def` is a compiler-derived method with no written hint,
     /// in a release build whose engine asks ([`InlineEnv::derived_inline`]):
-    /// `.Auto` under [`DERIVED_INLINE_LIMIT`]. It takes its receiver; a
+    /// `.Auto`, at its site's [`HINT_THRESHOLD`]. It takes its receiver; a
     /// generated factory, which takes nothing, is not one.
     fn derived_walk(&self, def: DefId) -> bool {
         self.derived_inline()
@@ -1868,15 +2320,16 @@ impl dyn InlineEnv + '_ {
     /// collection already calls its code directly (`Target::KnownClosure`,
     /// `crates/hd_opt/DESIGN.md`, "Calling Known Closures Directly"), and
     /// a copy of that code can stand for the call (#2910): a literal of a
-    /// non-generic item, that does not suspend, changes none of its
-    /// captures, and captures only numbers, `bool`s and `char`s, which
-    /// count nothing, by value. A call through a reference to it passes
+    /// non-generic item, that does not suspend, and captures only
+    /// numbers, `bool`s and `char`s, which count nothing: by value, or
+    /// shared through a cell the copy writes as the code would (#3141,
+    /// `hd_tir::inline::bind_captures`). A call through a reference to it passes
     /// no value the copy could read captures from, so it copies only a
     /// closure with no captures. This is LLVM's inliner on a call that
     /// became direct, as its CGSCC pass revisits one (`InlinerPass` on
     /// `CallBase::getCalledFunction`), with the closure's captures read
-    /// from its value, as a Rust closure's call through `Fn::call` reads
-    /// its upvars from `self`.
+    /// from its value, as a Rust closure's call through `Fn::call` or
+    /// `FnMut::call_mut` reads its upvars from `self`.
     fn closure_call(&self, body: &Body, c: usize) -> Option<KnownClosure> {
         if body.tags[c] != Tag::CallValue || body.call_providers(c) != hd_tir::ir::Providers::None {
             return None;
@@ -1892,7 +2345,6 @@ impl dyn InlineEnv + '_ {
             args,
             sig,
             captures,
-            writes,
             ..
         } = pool.get(ty)
         else {
@@ -1903,9 +2355,9 @@ impl dyn InlineEnv + '_ {
             .iter()
             .all(|&t| matches!(pool.get(t), TyData::Prim(p) if p != hd_types::Prim::String));
         (args == TyList::EMPTY
-            && !writes
             && plain
             && (captures.is_empty() || !through_ref)
+            && (captures.is_empty() || !self.closure_shares(ty) || in_frame(body, c))
             && matches!(
                 pool.get(sig),
                 TyData::Fn {
@@ -1916,11 +2368,50 @@ impl dyn InlineEnv + '_ {
         .then_some(KnownClosure { ty, item, captures })
     }
 
-    /// Whether `body` may be copied into its callers whole: its item is
-    /// not `.Never` and it fits the ordinary budget ([`INLINE_LIMIT`]).
-    /// One budget pricing of `body`.
-    fn copied_whole(&self, body: &Body) -> bool {
-        self.inline_hint(body.item) != InlineHint::Never && self.fits_size(body, INLINE_LIMIT)
+    /// The threshold of call `c` of `body` for a callee with `hint`, as
+    /// LLVM's `InlineCostCallAnalyzer::updateThreshold` sets it: the
+    /// hint's ([`INLINE_THRESHOLD`] or [`HINT_THRESHOLD`]), raised to
+    /// [`LOCALLY_HOT_THRESHOLD`] at a locally hot site and lowered to
+    /// [`COLD_SITE_THRESHOLD`] at a cold one, and every site of a `@cold`
+    /// caller held to [`OPT_SIZE_THRESHOLD`]. A site's frequency per entry
+    /// of its caller is the static estimate [`LOOP_TRIP_ESTIMATE`] per
+    /// loop around it; a site is cold in an arm that ends in a call that
+    /// never returns (`hd_tir::inline::cold_rows`). A `@cold` callee is
+    /// never copied at all (`annot.inline.never`), which is stricter than
+    /// LLVM's `ColdThreshold` for one.
+    ///
+    /// cost: one walk out through the site's loops, on the round's
+    /// topology and cold rows, each built once per round.
+    fn site_threshold(
+        &self,
+        hint: InlineHint,
+        body: &Body,
+        c: usize,
+        topo: &OnceCell<hd_tir::ir::Topology>,
+        cold: &OnceCell<Vec<bool>>,
+    ) -> usize {
+        if cold.get_or_init(|| hd_tir::inline::cold_rows(body))[c] {
+            return COLD_SITE_THRESHOLD;
+        }
+        if self.cold_item(body.item) {
+            return OPT_SIZE_THRESHOLD;
+        }
+        let base = match hint {
+            InlineHint::Default | InlineHint::Never => INLINE_THRESHOLD,
+            InlineHint::Auto | InlineHint::Always => HINT_THRESHOLD,
+        };
+        let loops = &topo.get_or_init(|| hd_tir::ir::Topology::new(body)).loop_of;
+        let mut frequency = 1u64;
+        let mut at = loops[c];
+        while at != hd_tir::ir::NONE && frequency < HOT_RELATIVE_FREQUENCY {
+            frequency = frequency.saturating_mul(LOOP_TRIP_ESTIMATE);
+            at = loops[at as usize];
+        }
+        if frequency >= HOT_RELATIVE_FREQUENCY {
+            base.max(LOCALLY_HOT_THRESHOLD)
+        } else {
+            base
+        }
     }
 
     /// The copy a [`Key::closure`] key with arguments `args` inlines: the
@@ -1935,34 +2426,72 @@ impl dyn InlineEnv + '_ {
         let TyData::Closure { captures, .. } = pool.get(ty) else {
             return None;
         };
-        let (mut copy, hash) = self.closure_body(ty)?;
+        let (mut copy, hash, shared) = self.closure_body(ty)?;
         let captures = pool.list_items(captures).to_vec();
         if !captures.is_empty() {
+            // A shared capture's member is its cell's address, a `*mut`
+            // to the cell object as the closure's own environment holds a
+            // heap cell's: an access through it crosses the cell, so it
+            // takes the cell's borrow check (`ref.excl.alias.shared-variable`,
+            // `ref.excl.alias.conflict`), as the closure's code does. The
+            // closure value the call lends holds the cell for the copy's
+            // run, so the passes borrow the address and count nothing.
+            let members: Vec<Ty> = (captures.iter().zip(&shared))
+                .map(|(&t, &cell)| {
+                    if cell {
+                        pool.reference(t, true, true)
+                    } else {
+                        t
+                    }
+                })
+                .collect();
             let fields: Vec<Ty> = std::iter::once(Ty::I32)
-                .chain(captures.iter().copied())
+                .chain(members.iter().copied())
                 .collect();
             let repr = pool.intern_ty(&TyData::Adt(
                 hd_types::AdtId::Product { rest: false },
                 pool.list(&fields),
             ));
-            hd_tir::inline::bind_captures(&mut copy, ty, repr, &captures)?;
+            hd_tir::inline::bind_captures(&mut copy, ty, repr, &captures, &members)?;
         }
         Some((copy, hash))
     }
 
-    /// Simplifies `copy`, a callee's copy for one call site, under the
-    /// variants the site's arguments give its parameters (`given`):
-    /// scalar replacement first ([`InlineEnv::clean_copy`]), so what the
-    /// copy reads through its own bindings reaches the parameters; then
-    /// the tag tests the variants decide go to their known arms
-    /// ([`crate::known_variant::run_given`]) and the folder sweeps what
-    /// that leaves unreached. The copy then costs what it will cost at
-    /// this site, as LLVM's `InlineCost` prices a callee under the call's
-    /// constant arguments (`CallAnalyzer`). Linear in the copy.
-    fn simplify_given(&self, copy: &mut Body, given: &[crate::known_variant::Given]) {
+    /// Simplifies `copy`, a callee's copy for one call site, under what
+    /// the site's arguments give its parameters: each constant replaces
+    /// its parameter's reads (`constants`,
+    /// [`hd_tir::inline::substitute_constants`]); scalar replacement
+    /// ([`InlineEnv::clean_copy`]) lets what the copy reads through its
+    /// own bindings reach the parameters; the tag tests the given
+    /// variants decide go to their known arms
+    /// ([`crate::known_variant::run_given`]); and the folder folds what
+    /// the constants decide and sweeps what that leaves unreached. The
+    /// copy then costs what it will cost at this site, and is what the
+    /// site splices, as LLVM's `InlineCost` prices a callee under the
+    /// call's constant arguments (`CallAnalyzer`).
+    ///
+    /// cost: linear in the copy, once per site with a known argument.
+    fn simplify_given(
+        &self,
+        copy: &mut Body,
+        given: &[crate::known_variant::Given],
+        constants: &[(u32, Ty, u64)],
+        fields: &[hd_tir::inline::SlotField],
+        lent: u64,
+    ) {
+        let pool = self.pool();
+        let scalar = |t: Ty| matches!(pool.get(t), TyData::Prim(p) if p != hd_types::Prim::String);
+        let mut substituted = hd_tir::inline::substitute_constants(copy, constants, &scalar) != 0;
         let writes = |c: &Callee| self.call_may_write(c);
-        self.clean_copy(copy);
-        if crate::known_variant::run_given(copy, &writes, given)
+        if !given.is_empty() || !fields.is_empty() {
+            self.clean_copy(copy);
+        }
+        if !fields.is_empty() {
+            let slots = hd_tir::inline::slot_params(copy, lent);
+            substituted |= hd_tir::inline::substitute_fields(copy, fields, &slots, &scalar) != 0;
+        }
+        let decided = !given.is_empty() && crate::known_variant::run_given(copy, &writes, given);
+        if (substituted || decided)
             && let Some(folded) = hd_mono::defaults::fold(copy, &|_| None, true)
         {
             *copy = folded;
@@ -2078,14 +2607,15 @@ impl dyn InlineEnv + '_ {
         for (call, read, source, sub) in codes {
             let code = made.entry((source, sub)).or_insert_with(|| {
                 let from = &statics.sources[source].body;
-                let budget = AUTO_INLINE_LIMIT.saturating_mul(16);
+                let budget = COPY_METADATA_BUDGET;
                 let mut code = hd_tir::inline::function_body(from, sub as usize, budget)?;
                 code.kind = hd_tir::ir::BodyKind::Fn;
                 // Select bound calls before checking the copy's reference uses.
                 hd_tir::inline::rechoose(&mut code, &|t, s, a| self.select_choice(t, s, a));
                 let generic = (0..code.len())
                     .any(|i| code.tags[i] == Tag::Closure && code.is_instantiation(i));
-                (!generic && hd_tir::inline::inlinable(&code, INLINE_LIMIT)).then_some(code)
+                (!generic && hd_tir::inline::inlinable(&code, INLINE_THRESHOLD, &self.rows()))
+                    .then_some(code)
             });
             let Some(mut copy) = code.clone() else {
                 continue;
@@ -2239,6 +2769,26 @@ impl dyn InlineEnv + '_ {
     /// rule takes every argument for one). Unlike
     /// promotion, this preserves each address and its lifetime,
     /// including an open or uncopyable referent.
+    /// Whether `copy` may write memory a call argument could lend: any
+    /// write but one through a bound capture cell
+    /// (`hd_tir::inline::writes_beyond_cells`, `ref.excl.alias.shared-variable`,
+    /// `ref.excl.alias.conflict`), whose variable a lent `&T` reaches only
+    /// under a run-time loan the write would break.
+    fn writes_beyond_cells(&self, copy: &Body) -> bool {
+        let may_write = |callee: &Callee| self.call_may_write(callee);
+        let cell = |ty| {
+            matches!(
+                self.pool().get(ty),
+                TyData::Ref {
+                    mutable: true,
+                    counted: true,
+                    ..
+                }
+            )
+        };
+        hd_tir::inline::writes_beyond_cells(copy, &may_write, &cell)
+    }
+
     fn read_only_refs(&self, copy: &Body, lends: u64) -> bool {
         let Some(refs) = self.reference_params(copy, true) else {
             return false;
@@ -2247,8 +2797,7 @@ impl dyn InlineEnv + '_ {
     }
 
     fn read_only_reference_inputs(&self, refs: &[(usize, Ty)], copy: &Body, lends: u64) -> bool {
-        let may_write = |callee: &Callee| self.call_may_write(callee);
-        if hd_tir::own::writes_in(copy, 0..copy.len(), &may_write) {
+        if self.writes_beyond_cells(copy) {
             return false;
         }
         let shared = |ty| matches!(self.pool().get(ty), TyData::Ref { mutable: false, .. });
@@ -3117,23 +3666,33 @@ fn root_type(copy: &Body) -> Option<Ty> {
 
 /// Reject an oversized candidate before querying its call costs. Failed
 /// automatic candidates must not scan an arbitrary root per call site.
-fn priced_inline(body: &Body, limit: usize, cost: impl FnMut(&Callee) -> usize) -> bool {
-    priced_by(body, limit, hd_tir::inline::inlinable, cost)
+fn priced_inline(
+    body: &Body,
+    limit: usize,
+    rows: &dyn RowCost,
+    cost: impl FnMut(&Callee) -> usize,
+) -> bool {
+    priced_by(body, limit, hd_tir::inline::inlinable, rows, cost)
 }
+
+/// A size check over a body's lowered price ([`hd_tir::inline::sized`]
+/// or [`hd_tir::inline::inlinable`]).
+type Fits = fn(&Body, usize, &dyn RowCost) -> bool;
 
 /// [`priced_inline`] with `fits` for the size check: `inlinable`, or
 /// `sized` for a callee judged as written before its copy simplifies.
 fn priced_by(
     body: &Body,
     limit: usize,
-    fits: fn(&Body, usize) -> bool,
+    fits: Fits,
+    rows: &dyn RowCost,
     cost: impl FnMut(&Callee) -> usize,
 ) -> bool {
-    if !fits(body, limit) {
+    if !fits(body, limit, rows) {
         return false;
     }
     let retained = entry_work(body, cost);
-    retained <= limit && (retained == 0 || fits(body, limit - retained))
+    retained <= limit && (retained == 0 || fits(body, limit - retained, rows))
 }
 
 /// Non-removable work on the root's straight-line entry prefix. Nested
@@ -3185,7 +3744,7 @@ pub fn bounded_inline_metadata(body: &Body) -> Option<usize> {
 }
 
 fn bounded_inline_metadata_with(body: &Body, mut visit: impl FnMut()) -> Option<usize> {
-    let mut remaining = 16 * AUTO_INLINE_LIMIT;
+    let mut remaining = COPY_METADATA_BUDGET;
     for len in [
         body.len(),
         body.extra.len(),
@@ -3216,7 +3775,7 @@ fn bounded_inline_metadata_with(body: &Body, mut visit: impl FnMut()) -> Option<
         let next = remaining.checked_sub(text.len().div_ceil(4).max(1))?;
         remaining = next;
     }
-    Some(16 * AUTO_INLINE_LIMIT - remaining)
+    Some(COPY_METADATA_BUDGET - remaining)
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -3695,6 +4254,15 @@ mod tests {
     use std::cell::RefCell;
     use std::collections::BTreeMap;
 
+    /// One unit per row, the price these tests' size checks assume.
+    struct EachRow;
+
+    impl hd_tir::inline::RowCost for EachRow {
+        fn row(&self, _: &Body, _: usize) -> usize {
+            1
+        }
+    }
+
     use hd_base::DefId;
     use hd_tir::ir::{Body, BodyKind, ReadMode, Tag, local_flags, place};
     use hd_types::{InternPool, Ty, TyData};
@@ -3775,7 +4343,8 @@ mod tests {
             let mut prices = 0;
             assert!(!super::priced_inline(
                 &body,
-                super::AUTO_INLINE_LIMIT,
+                super::LOCALLY_HOT_THRESHOLD,
+                &EachRow,
                 |_| {
                     prices += 1;
                     2

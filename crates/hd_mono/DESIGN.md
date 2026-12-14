@@ -419,11 +419,12 @@ pipeline runs the passes (§12.6).
    pipeline. `dev-speed` (dev at most 4x optimized, geomean, no case over
    10x) guards how slow dev code may get.
 
-**Budgets.** `hd_opt::inline` uses `INLINE_LIMIT=16` and
-`AUTO_INLINE_LIMIT=64`, with at most four copy rounds; a wasmtime
-build's derived methods take `.Auto` under `DERIVED_INLINE_LIMIT=256`. Eligibility
-accepts the raw instruction bound or a lowering estimate that charges
-labelled blocks and call-boundary bindings. `closure_spec` uses the
+**Budgets.** `hd_opt::inline` prices each site's copy by the Wasm it
+lowers to (`hd_wasm::cost`) against LLVM's thresholds scaled to Wasm
+(`INLINE_THRESHOLD`, `HINT_THRESHOLD`, `LOCALLY_HOT_THRESHOLD`,
+`COLD_SITE_THRESHOLD`, `OPT_SIZE_THRESHOLD`), with at most four copy
+rounds; a wasmtime build's derived methods take `.Auto`, the hinted
+threshold. `closure_spec` uses the
 [optimizer defaults](../hd_opt/DESIGN.md#8-inline-budget).
 
 ## 13. Monomorphization And Merging

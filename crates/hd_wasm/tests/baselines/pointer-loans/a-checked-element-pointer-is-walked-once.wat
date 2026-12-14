@@ -6,23 +6,21 @@
   (import "fixture" "retain" (func $retain (param i32)))
   (import "fixture" "println[string]" (func $"println[string]" (param i32 i32 i32 i32)))
   (import "fixture" "rt:release_ref'1" (func $rt:release_ref'1 (param i32)))
-  (import "fixture" "impl[T] List[T].with_capacity[List[Cell]]" (func $"impl[T] List[T].with_capacity[List[Cell]]" (param i32) (result i32 i32 i32)))
-  (import "fixture" "impl[T] List[T].with_capacity[*Cell]" (func $"impl[T] List[T].with_capacity[*Cell]" (param i32) (result i32 i32 i32)))
+  (import "fixture" "room" (func $room (param i32 i32 i32) (result i32)))
   (import "fixture" "impl[T] FromListLiteral[T] for List[T].literal_push[*Cell]" (func $"impl[T] FromListLiteral[T] for List[T].literal_push[*Cell]" (param i32 i32)))
   (import "fixture" "impl[T] List[T].push[List[*Cell]]" (func $"impl[T] List[T].push[List[*Cell]]" (param i32 i32 i32 i32)))
   (import "fixture" "println[bool]" (func $"println[bool]" (param i32 i32 i32)))
   (import "fixture" "release_value[List[List[*mut Cell]]]" (func $"release_value[List[List[*mut Cell]]]" (param i32)))
   (import "fixture" "impl[T] List[T].push[Cell]" (func $"impl[T] List[T].push[Cell]" (param i32 i32 i32 i32)))
   (import "fixture" "release_value[List[List[Cell]]]" (func $"release_value[List[List[Cell]]]" (param i32)))
-  (import "fixture" "impl[T, I < Unsigned] Index[I] for List[T].index[List[Cell], usize]" (func $"impl[T, I < Unsigned] Index[I] for List[T].index[List[Cell], usize]" (param i32 i32) (result i32)))
-  (import "fixture" "impl[T, I < Unsigned] Index[I] for List[T].index[*mut Cell, usize]" (func $"impl[T, I < Unsigned] Index[I] for List[T].index[*mut Cell, usize]" (param i32 i32) (result i32)))
   (import "fixture" "retain_known" (func $retain_known (param i32)))
   (import "fixture" "rt:release_ref'2" (func $rt:release_ref'2 (param i32)))
   (import "fixture" "rt:panic'3" (func $rt:panic'3))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $t1 i32) (local $t2 i32) (local $t3 i32) (local $item.buffer.ptr i32) (local $t4 i32) (local $t0 i32)
+  (import "fixture" "table0" (table $table0 4 funcref))
+  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $t1 i32) (local $t2 i32) (local $t3 i32) (local $item.buffer.ptr i32) (local $t0 i32)
     ;; 30 |     a := box(Cell { alive: true, name: "a" })
     global.get $stack
     global.get $stack_limit
@@ -45,7 +43,7 @@
     i32.const 1
     i32.store8 $heap offset=8
     local.get $t1
-    i32.const 734 ;; &"a"
+    i32.const 691 ;; &"a"
     i32.store $heap
     local.get $t1
     i32.const 1
@@ -59,7 +57,7 @@
     i32.const 0
     i32.store8 $heap offset=8
     local.get $t2
-    i32.const 735 ;; &"z"
+    i32.const 692 ;; &"z"
     i32.store $heap
     local.get $t2
     i32.const 1
@@ -100,25 +98,25 @@
     end
     ;; 34 |     cells := [[a, b]]
     i32.const 1
-    call $"impl[T] List[T].with_capacity[List[Cell]]"
+    i32.const 12
+    i32.const 4
+    call $room
     local.set $item.buffer.ptr
-    local.set $t3
-    local.set $t4
     ;; 30 |     a := box(Cell { alive: true, name: "a" })
     local.get $t0
     i64.const 0
     i64.store $heap
     local.get $t0
     ;; 34 |     cells := [[a, b]]
-    local.get $t4
+    local.get $item.buffer.ptr
     ;; 30 |     a := box(Cell { alive: true, name: "a" })
     i32.store $heap offset=8
     ;; 34 |     cells := [[a, b]]
     local.get $t0
-    local.get $t3
+    i32.const 1
     i32.store $heap offset=12
     local.get $t0
-    local.get $item.buffer.ptr
+    i32.const 0
     i32.store $heap offset=16
     local.get $t0
     i32.const 1
@@ -136,25 +134,25 @@
     i32.const 1
     i32.store $heap offset=36
     i32.const 2
-    call $"impl[T] List[T].with_capacity[*Cell]"
+    i32.const 4
+    i32.const 4
+    call $room
     local.set $item.buffer.ptr
-    local.set $t3
-    local.set $t4
     ;; 30 |     a := box(Cell { alive: true, name: "a" })
     local.get $t0
     i64.const 0
     i64.store $heap offset=40
     local.get $t0
     ;; 34 |     cells := [[a, b]]
-    local.get $t4
+    local.get $item.buffer.ptr
     ;; 30 |     a := box(Cell { alive: true, name: "a" })
     i32.store $heap offset=48
     ;; 34 |     cells := [[a, b]]
     local.get $t0
-    local.get $t3
+    i32.const 2
     i32.store $heap offset=52
     local.get $t0
-    local.get $item.buffer.ptr
+    i32.const 0
     i32.store $heap offset=56
     local.get $t0
     i32.const 1
@@ -281,25 +279,25 @@
     call $"println[bool]"
     ;; 37 |     println(flag_at(&[[Cell { alive: true, name: "c" }]], 0, 0))
     i32.const 1
-    call $"impl[T] List[T].with_capacity[List[Cell]]"
+    i32.const 12
+    i32.const 4
+    call $room
     local.set $t1
-    local.set $t2
-    local.set $item.buffer.ptr
     ;; 30 |     a := box(Cell { alive: true, name: "a" })
     local.get $t0
     i64.const 0
     i64.store $heap offset=120
     local.get $t0
     ;; 37 |     println(flag_at(&[[Cell { alive: true, name: "c" }]], 0, 0))
-    local.get $item.buffer.ptr
+    local.get $t1
     ;; 30 |     a := box(Cell { alive: true, name: "a" })
     i32.store $heap offset=128
     ;; 37 |     println(flag_at(&[[Cell { alive: true, name: "c" }]], 0, 0))
     local.get $t0
-    local.get $t2
+    i32.const 1
     i32.store $heap offset=132
     local.get $t0
-    local.get $t1
+    i32.const 0
     i32.store $heap offset=136
     local.get $t0
     i32.const 1
@@ -317,25 +315,25 @@
     i32.const 1
     i32.store $heap offset=156
     i32.const 1
-    call $"impl[T] List[T].with_capacity[List[Cell]]"
+    i32.const 12
+    i32.const 4
+    call $room
     local.set $t1
-    local.set $t2
-    local.set $item.buffer.ptr
     ;; 30 |     a := box(Cell { alive: true, name: "a" })
     local.get $t0
     i64.const 0
     i64.store $heap offset=160
     local.get $t0
     ;; 37 |     println(flag_at(&[[Cell { alive: true, name: "c" }]], 0, 0))
-    local.get $item.buffer.ptr
+    local.get $t1
     ;; 30 |     a := box(Cell { alive: true, name: "a" })
     i32.store $heap offset=168
     ;; 37 |     println(flag_at(&[[Cell { alive: true, name: "c" }]], 0, 0))
     local.get $t0
-    local.get $t2
+    i32.const 1
     i32.store $heap offset=172
     local.get $t0
-    local.get $t1
+    i32.const 0
     i32.store $heap offset=176
     local.get $t0
     i32.const 1
@@ -356,7 +354,7 @@
     i32.const 168
     i32.add
     i32.const 1
-    i32.const 736 ;; &"c"
+    i32.const 693 ;; &"c"
     i32.const 1
     call $"impl[T] List[T].push[Cell]"
     local.get $t0
@@ -453,20 +451,88 @@
   )
   (func $flag_at (param $cells i32) (param $x i32) (param $y i32) (result i32)
     ;; 27 |     cells[y][x].alive
-    local.get $cells
     local.get $y
-    call $"impl[T, I < Unsigned] Index[I] for List[T].index[List[Cell], usize]"
+    local.get $cells
+    i32.load $heap offset=8
+    i32.ge_u
+    if
+      i32.const 694 ;; &"index-out-of-bounds"
+      i32.const 19
+      i32.const 713 ;; &"list index out of bounds"
+      i32.const 24
+      i32.const 2
+      call_indirect $table0 (param i32 i32 i32 i32)
+      unreachable
+    end
+    local.get $cells
+    i32.load $heap
+    local.get $y
+    i32.const 12
+    i32.mul
+    i32.add
+    local.set $cells
     local.get $x
-    call $"impl[T, I < Unsigned] Index[I] for List[T].index[List[Cell], usize]"
+    local.get $cells
+    i32.load $heap offset=8
+    i32.ge_u
+    if
+      i32.const 694 ;; &"index-out-of-bounds"
+      i32.const 19
+      i32.const 713 ;; &"list index out of bounds"
+      i32.const 24
+      i32.const 2
+      call_indirect $table0 (param i32 i32 i32 i32)
+      unreachable
+    end
+    local.get $cells
+    i32.load $heap
+    local.get $x
+    i32.const 12
+    i32.mul
+    i32.add
     i32.load8_u $heap offset=8
   )
   (func $alive_at (param $cells i32) (param $x i32) (param $y i32) (result i32)
     ;; 23 |     cells[y][x].alive
-    local.get $cells
     local.get $y
-    call $"impl[T, I < Unsigned] Index[I] for List[T].index[List[Cell], usize]"
+    local.get $cells
+    i32.load $heap offset=8
+    i32.ge_u
+    if
+      i32.const 694 ;; &"index-out-of-bounds"
+      i32.const 19
+      i32.const 713 ;; &"list index out of bounds"
+      i32.const 24
+      i32.const 2
+      call_indirect $table0 (param i32 i32 i32 i32)
+      unreachable
+    end
+    local.get $cells
+    i32.load $heap
+    local.get $y
+    i32.const 12
+    i32.mul
+    i32.add
+    local.set $cells
     local.get $x
-    call $"impl[T, I < Unsigned] Index[I] for List[T].index[*mut Cell, usize]"
+    local.get $cells
+    i32.load $heap offset=8
+    i32.ge_u
+    if
+      i32.const 694 ;; &"index-out-of-bounds"
+      i32.const 19
+      i32.const 713 ;; &"list index out of bounds"
+      i32.const 24
+      i32.const 2
+      call_indirect $table0 (param i32 i32 i32 i32)
+      unreachable
+    end
+    local.get $cells
+    i32.load $heap
+    local.get $x
+    i32.const 4
+    i32.mul
+    i32.add
     i32.load $heap
     local.tee $cells
     if
@@ -551,7 +617,7 @@
     ;; 19 |     *held = "c"
     i32.load $heap
     local.get $c
-    i32.const 736 ;; &"c"
+    i32.const 693 ;; &"c"
     i32.store $heap
     local.get $c
     i32.const 1

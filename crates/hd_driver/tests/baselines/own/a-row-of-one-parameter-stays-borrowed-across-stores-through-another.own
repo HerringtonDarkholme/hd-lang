@@ -105,7 +105,7 @@ fn save(table: &mut List[i32], scratch: &mut List[i32], marks: &mut List[i32], w
 >   %61 = Block - : Ptr[i32]
 >   %62 = Scope %61 [] : Ptr[i32]
 >   %63 = Read copy [$29] : i32
->   %64 = Store [ptr %62] %63 : ()
+>   %64 = Store [ptr %62] 1:i32 : ()
 >   %65 = Block - : ()
 >   %66 = Break L15 - : never
 >   %67 = Block - : ()

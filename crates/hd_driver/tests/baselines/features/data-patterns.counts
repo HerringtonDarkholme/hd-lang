@@ -13,7 +13,6 @@ fn sizes(u: User) -> usize:
     match u:
 > app/main/sizes
 >   release List[string] (last use)
->   release app.main.User [name.0] (last use)
 >   release string (last use)
         User { name, tags } => name.len() + tags.len()
 

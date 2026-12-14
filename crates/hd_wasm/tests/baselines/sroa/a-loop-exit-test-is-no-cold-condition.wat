@@ -172,34 +172,24 @@
         call $"impl[T] Iterator[T] for ListIntoIter[T].next[string]"
         local.set $xs.buffer.ptr
         local.set $xs.buffer.capacity
-        block
-          block
-            block
-              local.get $xs.buffer.capacity
-              i32.eqz
-              br_if 1
-              br 0
-              unreachable
-            end
+        local.get $xs.buffer.capacity
+        i32.eqz
+        br_if 1
     ;; 32 |         note(&mut c, s)
-            local.get $t0
-            i32.const 8
-            i32.add
-            local.get $xs.buffer.capacity
-            local.get $xs.buffer.ptr
-            call $note
+        local.get $t0
+        i32.const 8
+        i32.add
+        local.get $xs.buffer.capacity
+        local.get $xs.buffer.ptr
+        call $note
     ;; 33 |         c.misses += 1
-            local.get $t0
-            local.get $t0
-            i64.load $heap offset=16
-            i64.const 1
-            i64.add
-            i64.store $heap offset=16
+        local.get $t0
+        local.get $t0
+        i64.load $heap offset=16
+        i64.const 1
+        i64.add
+        i64.store $heap offset=16
     ;; 31 |     for s in xs:
-            br 1
-          end
-          br 2
-        end
         local.get $xs.buffer.capacity
         if
           local.get $xs.buffer.capacity
@@ -295,37 +285,23 @@
         call $"impl[T] Iterator[T] for ListIntoIter[T].next[i64]"
         local.set $x
         local.set $xs.buffer.ptr
-        block
-          block
-            block
     ;; 48 |             .Some(x) =>
-              local.get $xs.buffer.ptr
-              i32.eqz
-              br_if 1
-              br 0
-    ;; 47 |         match it.next():
-              unreachable
-            end
+        local.get $xs.buffer.ptr
+        i32.eqz
+        br_if 1
     ;; 49 |                 bump(&mut c, x)
-            local.get $t0
-            i32.const 8
-            i32.add
-            local.get $x
-            call $bump
+        local.get $t0
+        i32.const 8
+        i32.add
+        local.get $x
+        call $bump
     ;; 50 |                 c.misses += 1
-            local.get $t0
-            local.get $t0
-            i64.load $heap offset=16
-            i64.const 1
-            i64.add
-            i64.store $heap offset=16
-    ;; 47 |         match it.next():
-            br 1
-          end
-    ;; 51 |             .None => break
-          br 2
-    ;; 47 |         match it.next():
-        end
+        local.get $t0
+        local.get $t0
+        i64.load $heap offset=16
+        i64.const 1
+        i64.add
+        i64.store $heap offset=16
     ;; 46 |     while true:
         br 0
       end

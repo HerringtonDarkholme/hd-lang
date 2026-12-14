@@ -1325,7 +1325,7 @@
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 5 funcref))
-  (func $former (param $n i32) (result i32 i32 i32 i32 i32 i32) (local $s0 i32) (local $s1 i32) (local $s2 i32) (local $s3 i32) (local $s4 i32) (local $i i32) (local $t0 i32) (local $t2 i32) (local $t3 i32) (local $t1 i32)
+  (func $former (param $n i32) (result i32 i32 i32 i32 i32 i32) (local $s0 i32) (local $s1 i32) (local $s2 i32) (local $s3 i32) (local $s4 i32) (local $capacity i32) (local $t0 i32) (local $t2 i32) (local $t3 i32) (local $t1 i32)
     ;; (no span)
     global.get $stack
     global.get $stack_limit
@@ -1536,7 +1536,7 @@
       i32.store $heap offset=448
       ;; ...
     ;; 34 |     for i in 0..n:
-      local.set $i
+      local.set $capacity
       ;; ...
       if
         block
@@ -1620,7 +1620,7 @@
             i32.add
             local.set $s4
     ;; 34 |     for i in 0..n:
-            local.get $i
+            local.get $capacity
     ;; 40 |         s5 += keyed[i]
             local.get $t0
             i32.load $heap offset=448
@@ -1631,7 +1631,7 @@
             i32.load $heap
     ;; 34 |     for i in 0..n:
             i32.add
-            local.set $i
+            local.set $capacity
             ;; ...
           end
         end
@@ -1794,7 +1794,7 @@
               unreachable
             end
     ;; 34 |     for i in 0..n:
-            local.get $i
+            local.get $capacity
     ;; 40 |         s5 += keyed[i]
             local.get $t0
             i32.load $heap offset=448
@@ -1805,7 +1805,7 @@
             i32.load $heap
     ;; 34 |     for i in 0..n:
             i32.add
-            local.set $i
+            local.set $capacity
             ;; ...
           end
         end
@@ -1841,7 +1841,7 @@
     local.get $s2
     local.get $s3
     local.get $s4
-    local.get $i
+    local.get $capacity
     local.get $t0
     i32.const 480
     i32.add

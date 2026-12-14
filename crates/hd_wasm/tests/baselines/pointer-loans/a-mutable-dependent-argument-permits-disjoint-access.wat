@@ -217,11 +217,11 @@
   (import "fixture" "loan_share" (func $loan_share (param i32)))
   (import "fixture" "rt:panic'2" (func $rt:panic'2))
   (import "fixture" "loan_unshare" (func $loan_unshare (param i32)))
-  (import "fixture" "impl[T, I < Unsigned] IndexMut[I] for List[T].index_mut[string, usize]" (func $"impl[T, I < Unsigned] IndexMut[I] for List[T].index_mut[string, usize]" (param i32 i32) (result i32)))
   (import "fixture" "later" (func $later (param i32) (result i32)))
   (import "fixture" "observe" (func $observe (param i32 i32) (result i32 i32)))
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "heap" (memory $heap 129))
+  (import "fixture" "table0" (table $table0 4 funcref))
   (func $probe (param $p i32) (param $alias i32) (result i32 i32) (local $t0 i32) (local $t2 i32) (local $t1 i32)
     ;; 27 |     observe(p.items.at(0), later(alias))
     local.get $p
@@ -290,9 +290,21 @@
       i32.const 1
       local.set $t2
     end
-    local.get $p
     i32.const 0
-    call $"impl[T, I < Unsigned] IndexMut[I] for List[T].index_mut[string, usize]"
+    local.get $p
+    i32.load $heap offset=8
+    i32.ge_u
+    if
+      i32.const 826 ;; &"index-out-of-bounds"
+      i32.const 19
+      i32.const 845 ;; &"list index out of bounds"
+      i32.const 24
+      i32.const 2
+      call_indirect $table0 (param i32 i32 i32 i32)
+      unreachable
+    end
+    local.get $p
+    i32.load $heap
     local.get $alias
     call $later
     local.tee $p

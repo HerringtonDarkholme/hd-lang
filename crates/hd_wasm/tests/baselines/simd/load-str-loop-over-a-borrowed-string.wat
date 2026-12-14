@@ -6,14 +6,6 @@
     i32.const 10
     i8x16.splat
     local.set $newline
-    ;; 11 |     let (at, lines) = (0usize, 0usize)
-    block
-      block
-        br 0
-        unreachable
-      end
-      br 0
-    end
     ;; 12 |     while text.len() - at >= 16:
     block
       loop

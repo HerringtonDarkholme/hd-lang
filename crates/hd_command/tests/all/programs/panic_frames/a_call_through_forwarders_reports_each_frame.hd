@@ -1,0 +1,12 @@
+fn inner(x: i32) -> i32:
+    100 / x
+
+fn middle(x: i32) -> i32:
+    inner(x)
+
+fn outer(x: i32) -> i32:
+    middle(x)
+
+pub fn main() -> void $ Console:
+    let n = +0
+    println(outer(n))

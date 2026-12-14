@@ -172,51 +172,41 @@
         call $"impl[T] Iterator[T] for ListIntoIter[T].next[string]"
         local.set $items.buffer.ptr
         local.set $items.buffer.capacity
-        block
-          block
-            block
-              local.get $items.buffer.capacity
-              i32.eqz
-              br_if 1
-              br 0
-              unreachable
-            end
+        local.get $items.buffer.capacity
+        i32.eqz
+        br_if 1
     ;; 31 |         total = total + item
-            local.get $zero.1
-            local.set $items.len
-            local.get $items.len
-            local.get $items.buffer.ptr
-            i32.add
-            local.tee $zero.1
-            i32.const 16
-            local.set $t1
-            if
-              local.get $zero.1
-              call $rt:str
-              local.set $t1
-            end
-            local.get $t1
-            local.get $zero.0
-            local.get $items.len
-            call $rt:memory_copy/0/0
-            local.get $t1
-            local.get $items.len
-            i32.add
-            local.get $items.buffer.capacity
-            local.get $items.buffer.ptr
-            call $rt:memory_copy/0/0
-            local.get $zero.0
-            if
-              local.get $zero.0
-              call $rt:release_ref
-            end
-            local.get $t1
-            local.set $zero.0
-    ;; 30 |     for item in items:
-            br 1
-          end
-          br 2
+        local.get $zero.1
+        local.set $items.len
+        local.get $items.len
+        local.get $items.buffer.ptr
+        i32.add
+        local.tee $zero.1
+        i32.const 16
+        local.set $t1
+        if
+          local.get $zero.1
+          call $rt:str
+          local.set $t1
         end
+        local.get $t1
+        local.get $zero.0
+        local.get $items.len
+        call $rt:memory_copy/0/0
+        local.get $t1
+        local.get $items.len
+        i32.add
+        local.get $items.buffer.capacity
+        local.get $items.buffer.ptr
+        call $rt:memory_copy/0/0
+        local.get $zero.0
+        if
+          local.get $zero.0
+          call $rt:release_ref
+        end
+        local.get $t1
+        local.set $zero.0
+    ;; 30 |     for item in items:
         local.get $items.buffer.capacity
         if
           local.get $items.buffer.capacity

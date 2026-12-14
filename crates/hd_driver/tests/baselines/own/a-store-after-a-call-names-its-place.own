@@ -57,7 +57,7 @@ fn fill(n: usize) -> List[usize]:
 >   %20 = Store [$10] 1:usize : ()
 >   %21 = Store [$11] %17 : ()
 >   %22 = Read copy [$10] : usize
->   %23 = Store [$14] %22 : ()
+>   %23 = Store [$14] 1:usize : ()
 >   %24 = Read copy [$14] : usize
 >   %25 = Break L2 %24 : never
 >   %26 = Block - : usize
@@ -98,7 +98,7 @@ fn fill(n: usize) -> List[usize]:
 >   %60 = Store [$4] 0:usize : ()
 >   %61 = Store [$5] %57 : ()
 >   %62 = Read copy [$4] : usize
->   %63 = Store [$8] %62 : ()
+>   %63 = Store [$8] 0:usize : ()
 >   %64 = Read copy [$8] : usize
 >   %65 = Break L0 %64 : never
 >   %66 = Block - : usize

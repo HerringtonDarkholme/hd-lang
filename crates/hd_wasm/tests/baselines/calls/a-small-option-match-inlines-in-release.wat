@@ -10,24 +10,16 @@
   (func $scalar_value (param $slot i32) (result i32) (local $v i32)
     ;; 58 |     match slot:
     block
-      block
-        block
     ;; 59 |         .Deleted => +0
-          local.get $slot
-          i32.load $heap
-          i32.eqz
-          br_if 0
+      local.get $slot
+      i32.load $heap
+      i32.eqz
+      br_if 0
     ;; 60 |         .Occupied(_, v) => v
-          local.get $slot
-          i32.load $heap offset=8
-          local.set $v
-    ;; 59 |         .Deleted => +0
-          br 1
+      local.get $slot
+      i32.load $heap offset=8
+      local.set $v
     ;; 58 |     match slot:
-          unreachable
-        end
-        br 1
-      end
     end
     local.get $v
   )
@@ -67,7 +59,6 @@
           i32.load $heap offset=16
           local.set $v'1
           br 1
-          unreachable
         end
         i32.const 0
         local.set $v'1
@@ -81,7 +72,6 @@
           i32.load $heap offset=16
           local.set $v'2
           br 1
-          unreachable
         end
         i32.const 0
         local.set $v'2
@@ -112,30 +102,26 @@
     ;; 32 |         total += xs.get(i).unwrap_or(0.0)
         block
           block
-            block
     ;; 31 |     for i in 0..xs.len():
-              local.get $t1
-              local.get $t1
-              i32.const 1
-              i32.add
-              local.set $t1
+            local.get $t1
+            local.get $t1
+            i32.const 1
+            i32.add
+            local.set $t1
     ;; 32 |         total += xs.get(i).unwrap_or(0.0)
-              local.tee $index
-              local.get $xs
-              i32.load $heap offset=8
-              i32.ge_u
-              br_if 1
-              local.get $xs
-              i32.load $heap
-              local.get $index
-              i32.const 8
-              i32.mul
-              i32.add
-              call $"copy_clone[f64]"
-              local.set $value
-              br 0
-              unreachable
-            end
+            local.tee $index
+            local.get $xs
+            i32.load $heap offset=8
+            i32.ge_u
+            br_if 0
+            local.get $xs
+            i32.load $heap
+            local.get $index
+            i32.const 8
+            i32.mul
+            i32.add
+            call $"copy_clone[f64]"
+            local.set $value
             br 1
           end
           local.get $fallback
@@ -157,16 +143,11 @@
     block
       block
         block
-          block
-            local.get $value
-            i32.eqz
-            br_if 1
-            br 0
-            unreachable
-          end
+          local.get $value
+          i32.eqz
+          br_if 0
           local.get $value
           return
-          br 1
         end
         i32.const 432 ;; &"value"
         i32.const 5
@@ -193,30 +174,26 @@
     ;; 24 |         total += xs.get(i).unwrap_or(0.0)
         block
           block
-            block
     ;; 23 |     for i in 0..xs.len():
-              local.get $t1
-              local.get $t1
-              i32.const 1
-              i32.add
-              local.set $t1
+            local.get $t1
+            local.get $t1
+            i32.const 1
+            i32.add
+            local.set $t1
     ;; 24 |         total += xs.get(i).unwrap_or(0.0)
-              local.tee $index
-              local.get $xs
-              i32.load $heap offset=8
-              i32.ge_u
-              br_if 1
-              local.get $xs
-              i32.load $heap
-              local.get $index
-              i32.const 8
-              i32.mul
-              i32.add
-              call $"copy_clone[f64]"
-              local.set $value
-              br 0
-              unreachable
-            end
+            local.tee $index
+            local.get $xs
+            i32.load $heap offset=8
+            i32.ge_u
+            br_if 0
+            local.get $xs
+            i32.load $heap
+            local.get $index
+            i32.const 8
+            i32.mul
+            i32.add
+            call $"copy_clone[f64]"
+            local.set $value
             br 1
           end
           local.get $fallback
@@ -238,20 +215,13 @@
     block
       block
         block
-          block
     ;; 44 |         .Some(v) => return v
-            local.get $value
-            i32.eqz
-            br_if 1
-            br 0
-    ;; 43 |     match value:
-            unreachable
-          end
-    ;; 44 |         .Some(v) => return v
+          local.get $value
+          i32.eqz
+          br_if 0
           local.get $value
           return
     ;; 43 |     match value:
-          br 1
         end
     ;; 45 |         .None => panic("value")
         i32.const 432 ;; &"value"
@@ -269,16 +239,10 @@
     ;; 11 |     match value:
     block
       block
-        block
     ;; 12 |         .Some(v) => v
-          local.get $value.0
-          i32.eqz
-          br_if 1
-          br 0
-    ;; 11 |     match value:
-          unreachable
-        end
-    ;; 12 |         .Some(v) => v
+        local.get $value.0
+        i32.eqz
+        br_if 0
         local.get $value.1
     ;; 11 |     match value:
         return
@@ -290,7 +254,7 @@
     end
     f64.const 0x0p+0
   )
-  (func $user_sum (param $xs i32) (result f64) (local $total f64) (local $t1 i32) (local $t0 i32) (local $index i32) (local $v f64) (local $fallback f64)
+  (func $user_sum (param $xs i32) (result f64) (local $total f64) (local $t1 i32) (local $t0 i32) (local $index i32) (local $v f64)
     ;; 17 |     for i in 0..xs.len():
     local.get $xs
     i32.load $heap offset=8
@@ -305,33 +269,29 @@
     ;; 18 |         total += pick(xs.get(i), 0.0)
         block
           block
-            block
     ;; 17 |     for i in 0..xs.len():
-              local.get $t1
-              local.get $t1
-              i32.const 1
-              i32.add
-              local.set $t1
+            local.get $t1
+            local.get $t1
+            i32.const 1
+            i32.add
+            local.set $t1
     ;; 18 |         total += pick(xs.get(i), 0.0)
-              local.tee $index
-              local.get $xs
-              i32.load $heap offset=8
-              i32.ge_u
-              br_if 1
-              local.get $xs
-              i32.load $heap
-              local.get $index
-              i32.const 8
-              i32.mul
-              i32.add
-              call $"copy_clone[f64]"
-              local.set $v
-              br 0
-              unreachable
-            end
+            local.tee $index
+            local.get $xs
+            i32.load $heap offset=8
+            i32.ge_u
+            br_if 0
+            local.get $xs
+            i32.load $heap
+            local.get $index
+            i32.const 8
+            i32.mul
+            i32.add
+            call $"copy_clone[f64]"
+            local.set $v
             br 1
           end
-          local.get $fallback
+          f64.const 0x0p+0
           local.set $v
         end
         local.get $total
@@ -375,13 +335,9 @@
     local.set $values
     block
       block
-        block
-          local.get $values
-          i32.eqz
-          br_if 1
-          br 0
-          unreachable
-        end
+        local.get $values
+        i32.eqz
+        br_if 0
         i32.const 1
         local.get $values
         f64.load $heap
@@ -392,15 +348,11 @@
     end
     block
       block
-        block
-          local.get $t3
-          i32.eqz
-          br_if 1
-          local.get $t2
-          local.set $value
-          br 0
-          unreachable
-        end
+        local.get $t3
+        i32.eqz
+        br_if 0
+        local.get $t2
+        local.set $value
         br 1
       end
     end
@@ -414,13 +366,9 @@
     ;; 40 |     value.expect("value")
     block
       block
-        block
-          local.get $value
-          i32.eqz
-          br_if 1
-          br 0
-          unreachable
-        end
+        local.get $value
+        i32.eqz
+        br_if 0
         local.get $value
         return
       end

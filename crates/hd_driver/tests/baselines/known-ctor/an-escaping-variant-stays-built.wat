@@ -23,15 +23,10 @@
     local.set $t0
     block
       block
-        block
     ;; 17 |         .Some(v) =>
-          local.get $t0
-          i32.eqz
-          br_if 1
-          br 0
-    ;; 16 |     match h:
-          unreachable
-        end
+        local.get $t0
+        i32.eqz
+        br_if 0
     ;; 18 |             if v > 100:
         local.get $h.1
         i64.const 100

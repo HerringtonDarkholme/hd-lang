@@ -262,103 +262,163 @@ pub fn copied(xs: List[Shape]) -> i64:
     let mut ys = xs.clone()
 > app/main/copied
 >   local $0 xs: List[Shape] [param read captured]
->   local $1 ys: List[Shape] [read assigned captured captured-assigned]
+>   local $1 ys: List[Shape] [read assigned mutated]
 >   local $2 r: i64 [read assigned]
->   local $4 at: usize [read]
->   local $5 value: Shape [read]
->   local $6 key: usize [:= read assigned]
->   local $7 previous: Shape [:= read assigned]
->   local $9 index: usize [read]
->   local $11 index: usize [read]
->   local $13 self: usize [read]
+>   local $5 key: usize [:= read assigned]
+>   local $7 index: usize [read]
+>   local $9 self: usize [read]
+>   local $12 value: Shape [read]
+>   local $13 key: usize [:= read assigned]
+>   local $14 previous: Shape [:= read assigned]
+>   local $16 index: usize [read]
+>   local $18 index: usize [read]
+>   local $20 self: usize [read]
+>   local $23 key: usize [:= read assigned]
+>   local $25 index: usize [read]
+>   local $27 self: usize [read]
 >   %0 = Box #0 #0 : ()
 >   %1 = Ref local frame [$0] : &List[Shape]
 >   %2 = Call std/core/Clone.clone for List[Shape] [] via Impl (%1) : List[Shape]
 >   %3 = LoanEnd [%1] : ()
->   %4 = Box #1 #0 : ()
->   %5 = Store [$1] %2 : ()
->   %86 = Block %83 : i64
+>   %4 = Store [$1] %2 : ()
+>   %141 = Block %138 : i64
     match xs[0]:
->   %6 = Ref local frame [$0] : &List[Shape]
->   %7 = Call std/ops/Index.index for List[Shape] [usize] via Impl (%6, 0:usize) : &Shape
->   %8 = LoanEnd [%6] : ()
->   %9 = Read copy [*%7] : Shape
->   %10 = Drop [%7] : ()
->   %82 = Block - : never
->   %83 = Match %9 [%82 %75 %76] : i64
->   %84 = Drop [$1] : ()
->   %85 = Drop [$0] : ()
-        .Circle(_) =>
->   %78 = Block - : never
->   %81 = SwitchTag %9 [#1 %78 %80] : never
-            ys[0] = .Dot
->   %11 = NewVariant #0 [] : Shape
->   %12 = Store [$4] 0:usize : ()
->   %13 = Store [$5] %11 : ()
->   %14 = Read copy [$4] : usize
->   %15 = Store [$13] %14 : ()
->   %16 = Read copy [$13] : usize
->   %17 = Break L3 %16 : never
->   %18 = Block - : usize
->   %19 = Scope %18 [] : usize
->   %20 = Store [$6] %19 : ()
->   %21 = Read copy [$6] : usize
->   %22 = Block - : ()
+>   %5 = Block - : ()
+>   %6 = Block - : ()
+>   %7 = Store [$27] 0:usize : ()
+>   %8 = Read copy [$27] : usize
+>   %9 = Break L11 %8 : never
+>   %10 = Block - : usize
+>   %11 = Scope %10 [] : usize
+>   %12 = Store [$23] %11 : ()
+>   %13 = Read copy [$23] : usize
+>   %14 = Block - : ()
+>   %15 = Read copy [$0 .len] : usize
+>   %16 = Break L10 %15 : never
+>   %17 = Block - : usize
+>   %18 = Scope %17 [] : usize
+>   %19 = Prim Ge [%13 %18] : bool
+>   %20 = Call std/rt.bytes/panic_with[] ("index-out-of-bounds", "list index out of bounds") : never
+>   %21 = Block - : never
+>   %22 = If %19 [%21 -] : ()
 >   %23 = Block - : ()
->   %24 = Read copy [$1 .len] : usize
->   %25 = Break L2 %24 : never
->   %26 = Block - : usize
->   %27 = Scope %26 [] : usize
->   %28 = Prim Ge [%21 %27] : bool
->   %29 = Call std/rt.bytes/panic_with[] ("index-out-of-bounds", "list index out of bounds") : never
->   %30 = Block - : never
->   %31 = If %28 [%30 -] : ()
->   %32 = Block - : ()
->   %33 = Read copy [$6] : usize
->   %34 = Store [$11] %33 : ()
->   %35 = Read copy [$1 .buffer .ptr] : Ptr[Shape]
->   %36 = Read copy [$11] : usize
->   %37 = Call std/rt.memory/impl[T] Ptr[T].offset[Shape] (%35, %36) : Ptr[Shape]
->   %38 = Break L1 %37 : never
->   %39 = Block - : Ptr[Shape]
->   %40 = Scope %39 [] : Ptr[Shape]
->   %41 = Read move [ptr %40] : Shape
->   %42 = Store [$7] %41 : ()
->   %43 = Block - : ()
->   %44 = Read copy [$6] : usize
->   %45 = Store [$9] %44 : ()
->   %46 = Read copy [$1 .buffer .ptr] : Ptr[Shape]
->   %47 = Read copy [$9] : usize
->   %48 = Call std/rt.memory/impl[T] Ptr[T].offset[Shape] (%46, %47) : Ptr[Shape]
->   %49 = Break L0 %48 : never
->   %50 = Block - : Ptr[Shape]
->   %51 = Scope %50 [] : Ptr[Shape]
->   %52 = Read copy [$5] : Shape
->   %53 = Store [ptr %51] %52 : ()
->   %54 = Block - : ()
->   %55 = Break L4 - : never
->   %56 = Block - : ()
->   %57 = Scope %56 [] : ()
->   %75 = Block %74 : i64
+>   %24 = Read copy [$23] : usize
+>   %25 = Store [$25] %24 : ()
+>   %26 = Read copy [$0 .buffer .ptr] : Ptr[Shape]
+>   %27 = Read copy [$25] : usize
+>   %28 = Call std/rt.memory/impl[T] Ptr[T].offset[Shape] (%26, %27) : Ptr[Shape]
+>   %29 = Break L9 %28 : never
+>   %30 = Block - : Ptr[Shape]
+>   %31 = Scope %30 [] : Ptr[Shape]
+>   %32 = Call std/rt.memory/impl[T] Ptr[T].as_ref[Shape] (%31) : &Shape
+>   %33 = Break L12 %32 : never
+>   %34 = Block - : &Shape
+>   %35 = Scope %34 [] : &Shape
+>   %36 = Read copy [*%35] : Shape
+>   %37 = LoanEnd [%35] : ()
+>   %137 = Block - : never
+>   %138 = Match %36 [%137 %130 %131] : i64
+>   %139 = Drop [$1] : ()
+>   %140 = Drop [$0] : ()
+        .Circle(_) =>
+>   %133 = Block - : never
+>   %136 = SwitchTag %36 [#1 %133 %135] : never
+            ys[0] = .Dot
+>   %38 = NewVariant #0 [] : Shape
+>   %39 = Block - : ()
+>   %40 = Store [$12] %38 : ()
+>   %41 = Block - : ()
+>   %42 = Store [$20] 0:usize : ()
+>   %43 = Read copy [$20] : usize
+>   %44 = Break L7 %43 : never
+>   %45 = Block - : usize
+>   %46 = Scope %45 [] : usize
+>   %47 = Store [$13] %46 : ()
+>   %48 = Read copy [$13] : usize
+>   %49 = Block - : ()
+>   %50 = Block - : ()
+>   %51 = Read copy [$1 .len] : usize
+>   %52 = Break L6 %51 : never
+>   %53 = Block - : usize
+>   %54 = Scope %53 [] : usize
+>   %55 = Prim Ge [%48 %54] : bool
+>   %56 = Call std/rt.bytes/panic_with[] ("index-out-of-bounds", "list index out of bounds") : never
+>   %57 = Block - : never
+>   %58 = If %55 [%57 -] : ()
+>   %59 = Block - : ()
+>   %60 = Read copy [$13] : usize
+>   %61 = Store [$18] %60 : ()
+>   %62 = Read copy [$1 .buffer .ptr] : Ptr[Shape]
+>   %63 = Read copy [$18] : usize
+>   %64 = Call std/rt.memory/impl[T] Ptr[T].offset[Shape] (%62, %63) : Ptr[Shape]
+>   %65 = Break L5 %64 : never
+>   %66 = Block - : Ptr[Shape]
+>   %67 = Scope %66 [] : Ptr[Shape]
+>   %68 = Read move [ptr %67] : Shape
+>   %69 = Store [$14] %68 : ()
+>   %70 = Block - : ()
+>   %71 = Read copy [$13] : usize
+>   %72 = Store [$16] %71 : ()
+>   %73 = Read copy [$1 .buffer .ptr] : Ptr[Shape]
+>   %74 = Read copy [$16] : usize
+>   %75 = Call std/rt.memory/impl[T] Ptr[T].offset[Shape] (%73, %74) : Ptr[Shape]
+>   %76 = Break L4 %75 : never
+>   %77 = Block - : Ptr[Shape]
+>   %78 = Scope %77 [] : Ptr[Shape]
+>   %79 = Read copy [$12] : Shape
+>   %80 = Store [ptr %78] %79 : ()
+>   %81 = Block - : ()
+>   %82 = Break L8 - : never
+>   %83 = Block - : ()
+>   %84 = Scope %83 [] : ()
+>   %130 = Block %129 : i64
             match ys[0]:
->   %58 = Ref local frame [$1] : &List[Shape]
->   %59 = Call std/ops/Index.index for List[Shape] [usize] via Impl (%58, 0:usize) : &Shape
->   %60 = LoanEnd [%58] : ()
->   %61 = Read copy [*%59] : Shape
->   %62 = Drop [%59] : ()
->   %73 = Block - : never
->   %74 = Match %61 [%73 %64 %65] : i64
+>   %85 = Block - : ()
+>   %86 = Block - : ()
+>   %87 = Store [$9] 0:usize : ()
+>   %88 = Read copy [$9] : usize
+>   %89 = Break L2 %88 : never
+>   %90 = Block - : usize
+>   %91 = Scope %90 [] : usize
+>   %92 = Store [$5] %91 : ()
+>   %93 = Read copy [$5] : usize
+>   %94 = Block - : ()
+>   %95 = Read copy [$1 .len] : usize
+>   %96 = Break L1 %95 : never
+>   %97 = Block - : usize
+>   %98 = Scope %97 [] : usize
+>   %99 = Prim Ge [%93 %98] : bool
+>   %100 = Call std/rt.bytes/panic_with[] ("index-out-of-bounds", "list index out of bounds") : never
+>   %101 = Block - : never
+>   %102 = If %99 [%101 -] : ()
+>   %103 = Block - : ()
+>   %104 = Read copy [$5] : usize
+>   %105 = Store [$7] %104 : ()
+>   %106 = Read copy [$1 .buffer .ptr] : Ptr[Shape]
+>   %107 = Read copy [$7] : usize
+>   %108 = Call std/rt.memory/impl[T] Ptr[T].offset[Shape] (%106, %107) : Ptr[Shape]
+>   %109 = Break L0 %108 : never
+>   %110 = Block - : Ptr[Shape]
+>   %111 = Scope %110 [] : Ptr[Shape]
+>   %112 = Call std/rt.memory/impl[T] Ptr[T].as_ref[Shape] (%111) : &Shape
+>   %113 = Break L3 %112 : never
+>   %114 = Block - : &Shape
+>   %115 = Scope %114 [] : &Shape
+>   %116 = Read copy [*%115] : Shape
+>   %117 = LoanEnd [%115] : ()
+>   %128 = Block - : never
+>   %129 = Match %116 [%128 %119 %120] : i64
                 .Circle(r) => r
->   %63 = Read copy [$2] : i64
->   %64 = Block %63 : i64
->   %66 = Read copy [%61 as #1 .0] : i64
->   %67 = Store [$2] %66 : ()
->   %69 = Block - : never
->   %72 = SwitchTag %61 [#1 %69 %71] : never
+>   %118 = Read copy [$2] : i64
+>   %119 = Block %118 : i64
+>   %121 = Read copy [%116 as #1 .0] : i64
+>   %122 = Store [$2] %121 : ()
+>   %124 = Block - : never
+>   %127 = SwitchTag %116 [#1 %124 %126] : never
                 .Dot => 0
->   %65 = Block 0:i64 : i64
+>   %120 = Block 0:i64 : i64
         .Dot => 1
->   %76 = Block 1:i64 : i64
+>   %131 = Block 1:i64 : i64
 >   exit sub 0 drops [$0]
->   storage sub 0: $0 slot, $1 slot
+>   storage sub 0: $0 slot
 >   summary kept [$0]

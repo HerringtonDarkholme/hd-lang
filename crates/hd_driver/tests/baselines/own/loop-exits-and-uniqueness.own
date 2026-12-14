@@ -14,7 +14,6 @@ fn while_else(xs: &mut List[usize], n: usize) -> usize:
 >   local $5 size: usize [:= read assigned]
 >   local $7 index: usize [read]
 >   local $8 left: usize [read]
->   local $9 right: usize [read]
 >   %0 = Store [$2] 0:usize : ()
 >   %73 = Block %72 : usize
     while i < n:
@@ -48,18 +47,18 @@ fn while_else(xs: &mut List[usize], n: usize) -> usize:
 >   %22 = Read borrow [$3] : &mut List[usize]
 >   %23 = Read copy [$5] : usize
 >   %24 = Store [$8] %23 : ()
->   %25 = Store [$9] 1:usize : ()
->   %26 = Read copy [$9] : usize
+>   %25 = Block - : ()
+>   %26 = Block - : ()
 >   %27 = Prim Not [0:usize] : usize
 >   %28 = Read copy [$8] : usize
 >   %29 = Prim Sub [%27 %28] : usize
->   %30 = Prim Gt [%26 %29] : bool
+>   %30 = Prim Gt [1:usize %29] : bool
 >   %31 = Call std/rt.bytes/panic_with[] ("heap-exhausted", "collection capacity does not fit the address space") : never
 >   %32 = Block - : never
 >   %33 = If %30 [%32 -] : ()
 >   %34 = Read copy [$8] : usize
->   %35 = Read copy [$9] : usize
->   %36 = Prim Add [%34 %35] : usize
+>   %35 = Block - : ()
+>   %36 = Prim Add [%34 1:usize] : usize
 >   %37 = Break L2 %36 : never
 >   %38 = Block - : usize
 >   %39 = Scope %38 [] : usize
@@ -110,7 +109,6 @@ fn for_range(xs: &mut List[usize], n: usize) -> void:
 >   local $8 size: usize [:= read assigned]
 >   local $10 index: usize [read]
 >   local $11 left: usize [read]
->   local $12 right: usize [read]
 >   %0 = Read copy [$1] : usize
 >   %1 = NewStruct [0:usize %0 0:bool] : Range[usize]
 >   %2 = Read copy [%1 .start] : usize
@@ -156,18 +154,18 @@ fn for_range(xs: &mut List[usize], n: usize) -> void:
 >   %34 = Read borrow [$6] : &mut List[usize]
 >   %35 = Read copy [$8] : usize
 >   %36 = Store [$11] %35 : ()
->   %37 = Store [$12] 1:usize : ()
->   %38 = Read copy [$12] : usize
+>   %37 = Block - : ()
+>   %38 = Block - : ()
 >   %39 = Prim Not [0:usize] : usize
 >   %40 = Read copy [$11] : usize
 >   %41 = Prim Sub [%39 %40] : usize
->   %42 = Prim Gt [%38 %41] : bool
+>   %42 = Prim Gt [1:usize %41] : bool
 >   %43 = Call std/rt.bytes/panic_with[] ("heap-exhausted", "collection capacity does not fit the address space") : never
 >   %44 = Block - : never
 >   %45 = If %42 [%44 -] : ()
 >   %46 = Read copy [$11] : usize
->   %47 = Read copy [$12] : usize
->   %48 = Prim Add [%46 %47] : usize
+>   %47 = Block - : ()
+>   %48 = Prim Add [%46 1:usize] : usize
 >   %49 = Break L2 %48 : never
 >   %50 = Block - : usize
 >   %51 = Scope %50 [] : usize
@@ -206,7 +204,6 @@ fn for_list(xs: &mut List[usize], source: List[usize]) -> void:
 >   local $7 size: usize [:= read assigned]
 >   local $9 index: usize [read]
 >   local $10 left: usize [read]
->   local $11 right: usize [read]
 >   %0 = Read copy [$1 .len] : usize
 >   %1 = Read move [$1 .buffer] : Buffer[usize]
 >   %2 = Intrinsic Empty [] : ()
@@ -254,18 +251,18 @@ fn for_list(xs: &mut List[usize], source: List[usize]) -> void:
 >   %31 = Read borrow [$5] : &mut List[usize]
 >   %32 = Read copy [$7] : usize
 >   %33 = Store [$10] %32 : ()
->   %34 = Store [$11] 1:usize : ()
->   %35 = Read copy [$11] : usize
+>   %34 = Block - : ()
+>   %35 = Block - : ()
 >   %36 = Prim Not [0:usize] : usize
 >   %37 = Read copy [$10] : usize
 >   %38 = Prim Sub [%36 %37] : usize
->   %39 = Prim Gt [%35 %38] : bool
+>   %39 = Prim Gt [1:usize %38] : bool
 >   %40 = Call std/rt.bytes/panic_with[] ("heap-exhausted", "collection capacity does not fit the address space") : never
 >   %41 = Block - : never
 >   %42 = If %39 [%41 -] : ()
 >   %43 = Read copy [$10] : usize
->   %44 = Read copy [$11] : usize
->   %45 = Prim Add [%43 %44] : usize
+>   %44 = Block - : ()
+>   %45 = Prim Add [%43 1:usize] : usize
 >   %46 = Break L2 %45 : never
 >   %47 = Block - : usize
 >   %48 = Scope %47 [] : usize
@@ -307,7 +304,6 @@ fn continues_from_exit_arm(xs: &mut List[usize], n: usize) -> void:
 >   local $6 size: usize [:= read assigned]
 >   local $8 index: usize [read]
 >   local $9 left: usize [read]
->   local $10 right: usize [read]
 >   %0 = Read copy [$1] : usize
 >   %1 = Store [$2] %0 : ()
 >   %81 = Block - : ()
@@ -347,18 +343,18 @@ fn continues_from_exit_arm(xs: &mut List[usize], n: usize) -> void:
 >   %24 = Read borrow [$4] : &mut List[usize]
 >   %25 = Read copy [$6] : usize
 >   %26 = Store [$9] %25 : ()
->   %27 = Store [$10] 1:usize : ()
->   %28 = Read copy [$10] : usize
+>   %27 = Block - : ()
+>   %28 = Block - : ()
 >   %29 = Prim Not [0:usize] : usize
 >   %30 = Read copy [$9] : usize
 >   %31 = Prim Sub [%29 %30] : usize
->   %32 = Prim Gt [%28 %31] : bool
+>   %32 = Prim Gt [1:usize %31] : bool
 >   %33 = Call std/rt.bytes/panic_with[] ("heap-exhausted", "collection capacity does not fit the address space") : never
 >   %34 = Block - : never
 >   %35 = If %32 [%34 -] : ()
 >   %36 = Read copy [$9] : usize
->   %37 = Read copy [$10] : usize
->   %38 = Prim Add [%36 %37] : usize
+>   %37 = Block - : ()
+>   %38 = Prim Add [%36 1:usize] : usize
 >   %39 = Break L2 %38 : never
 >   %40 = Block - : usize
 >   %41 = Scope %40 [] : usize

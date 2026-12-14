@@ -7,10 +7,10 @@
   (import "fixture" "rt:new/class-3" (func $rt:new/class-3 (param i32 i32) (result i32)))
   (import "fixture" "impl Display for string.write" (func $"impl Display for string.write" (param i32 i32)))
   (import "fixture" "impl ByteBuffer for TextBuffer.take_text" (func $"impl ByteBuffer for TextBuffer.take_text" (param i32) (result i32 i32)))
-  (import "fixture" "rt:release_ref'2" (func $rt:release_ref'2 (param i32)))
   (import "fixture" "impl Display for i32.write" (func $"impl Display for i32.write" (param i32 i32)))
   (import "fixture" "rt:str" (func $rt:str (param i32) (result i32)))
   (import "fixture" "rt:memory_copy/0/0" (func $rt:memory_copy/0/0 (param i32 i32 i32)))
+  (import "fixture" "rt:release_ref'2" (func $rt:release_ref'2 (param i32)))
   (import "fixture" "rt:new/class-2" (func $rt:new/class-2 (param i32 i32) (result i32)))
   (import "fixture" "rt:retain_fields'1" (func $rt:retain_fields'1 (param i32)))
   (import "fixture" "rt:retain_fields'2" (func $rt:retain_fields'2 (param i32)))
@@ -46,7 +46,7 @@
     i32.const 0
     call $"impl[T < Display & 'static & Copy] Shelf[T].show#1[i32, string, string]"
   )
-  (func $"impl[T < Display & 'static & Copy] Shelf[T].show#4[i32, string, string]" (param $env i32) (param $ctx i32) (result i32 i32) (local $v.0 i32) (local $t i32) (local $u i32) (local $offset.0'2 i32) (local $t0 i32) (local $t1 i32) (local $t2 i32) (local $t3 i32) (local $t5 i32) (local $t4 i32) (local $t6 i32) (local $offset.0'1 i32)
+  (func $"impl[T < Display & 'static & Copy] Shelf[T].show#4[i32, string, string]" (param $env i32) (param $ctx i32) (result i32 i32) (local $v.0 i32) (local $t i32) (local $t0 i32) (local $u i32) (local $offset.0'2 i32) (local $both i32) (local $t1 i32) (local $t2 i32) (local $t3 i32) (local $t4 i32) (local $t5 i32) (local $t6 i32) (local $t7 i32) (local $t8 i32) (local $offset.0'1 i32)
     ;; 24 |             c := identity(fn(): "[$v $t $u]")
     local.get $env
     i32.load $heap offset=4
@@ -113,17 +113,6 @@
     call $"impl ByteBuffer for TextBuffer.take_text"
     local.set $ctx
     local.set $offset.0'1
-    local.get $t
-    if
-      local.get $t
-      i32.const 8
-      i32.sub
-      i32.load $heap
-      if
-        local.get $t
-        call $rt:release_ref'2
-      end
-    end
     local.get $env
     i32.const 12
     i32.add
@@ -131,12 +120,12 @@
     i32.const 1
     i32.const 1
     call $room
-    local.set $t
+    local.set $t0
     i32.const 36
     i32.const 1
     call $rt:new/class-3
     local.tee $u
-    local.get $t
+    local.get $t0
     i32.store $heap
     local.get $u
     i32.const 0
@@ -166,19 +155,8 @@
     call $"impl Display for i32.write"
     local.get $u
     call $"impl ByteBuffer for TextBuffer.take_text"
-    local.set $t
+    local.set $t0
     local.set $offset.0'2
-    local.get $u
-    if
-      local.get $u
-      i32.const 8
-      i32.sub
-      i32.load $heap
-      if
-        local.get $u
-        call $rt:release_ref'2
-      end
-    end
     local.get $env
     i32.const 16
     i32.add
@@ -190,44 +168,133 @@
     i32.const 36
     i32.const 1
     call $rt:new/class-3
-    local.tee $u
+    local.tee $both
     local.get $env
     i32.store $heap
-    local.get $u
+    local.get $both
     i32.const 0
     i32.store $heap offset=4
-    local.get $u
+    local.get $both
     i32.const 0
     i32.store $heap offset=8
-    local.get $u
+    local.get $both
     i32.const 1
     i32.store $heap offset=12
-    local.get $u
+    local.get $both
     i32.const 1
     i32.store $heap offset=16
-    local.get $u
+    local.get $both
     i32.const 1
     i32.store $heap offset=20
-    local.get $u
+    local.get $both
     i32.const 1
     i32.store $heap offset=24
-    local.get $u
+    local.get $both
     i32.const 1
     i32.store $heap offset=28
-    local.get $u
+    local.get $both
     i32.const 1
     i32.store $heap offset=32
-    local.get $u
+    local.get $both
     call $"impl Display for string.write"
     local.get $v.0
     if
       local.get $v.0
       call $rt:release_ref'1
     end
-    local.get $u
+    local.get $both
     call $"impl ByteBuffer for TextBuffer.take_text"
     local.set $env
     local.set $v.0
+    i32.const 1
+    local.get $ctx
+    i32.add
+    local.tee $t1
+    i32.const 1
+    i32.add
+    local.tee $t2
+    local.get $t0
+    i32.add
+    local.tee $t3
+    i32.const 1
+    i32.add
+    local.tee $t4
+    local.get $env
+    i32.add
+    local.tee $t5
+    i32.const 1
+    i32.add
+    local.tee $t6
+    i32.const 16
+    local.set $t7
+    if
+      local.get $t6
+      call $rt:str
+      local.set $t7
+    end
+    local.get $t7
+    local.tee $t8
+    i32.const 91
+    i32.store8 $heap
+    local.get $t8
+    i32.const 1
+    i32.add
+    local.get $offset.0'1
+    local.get $ctx
+    call $rt:memory_copy/0/0
+    local.get $offset.0'1
+    if
+      local.get $offset.0'1
+      call $rt:release_ref'1
+    end
+    local.get $t8
+    local.get $t1
+    i32.add
+    i32.const 32
+    i32.store8 $heap
+    local.get $t8
+    local.get $t2
+    i32.add
+    local.get $offset.0'2
+    local.get $t0
+    call $rt:memory_copy/0/0
+    local.get $offset.0'2
+    if
+      local.get $offset.0'2
+      call $rt:release_ref'1
+    end
+    local.get $t8
+    local.get $t3
+    i32.add
+    i32.const 32
+    i32.store8 $heap
+    local.get $t8
+    local.get $t4
+    i32.add
+    local.get $v.0
+    local.get $env
+    call $rt:memory_copy/0/0
+    local.get $v.0
+    if
+      local.get $v.0
+      call $rt:release_ref'1
+    end
+    local.get $t8
+    local.get $t5
+    i32.add
+    i32.const 93
+    i32.store8 $heap
+    local.get $both
+    if
+      local.get $both
+      i32.const 8
+      i32.sub
+      i32.load $heap
+      if
+        local.get $both
+        call $rt:release_ref'2
+      end
+    end
     local.get $u
     if
       local.get $u
@@ -239,86 +306,19 @@
         call $rt:release_ref'2
       end
     end
-    i32.const 1
-    local.get $ctx
-    i32.add
-    local.tee $u
-    i32.const 1
-    i32.add
-    local.tee $t0
     local.get $t
-    i32.add
-    local.tee $t1
-    i32.const 1
-    i32.add
-    local.tee $t2
-    local.get $env
-    i32.add
-    local.tee $t3
-    i32.const 1
-    i32.add
-    local.tee $t4
-    i32.const 16
-    local.set $t5
     if
-      local.get $t4
-      call $rt:str
-      local.set $t5
+      local.get $t
+      i32.const 8
+      i32.sub
+      i32.load $heap
+      if
+        local.get $t
+        call $rt:release_ref'2
+      end
     end
-    local.get $t5
-    local.tee $t6
-    i32.const 91
-    i32.store8 $heap
+    local.get $t7
     local.get $t6
-    i32.const 1
-    i32.add
-    local.get $offset.0'1
-    local.get $ctx
-    call $rt:memory_copy/0/0
-    local.get $offset.0'1
-    if
-      local.get $offset.0'1
-      call $rt:release_ref'1
-    end
-    local.get $t6
-    local.get $u
-    i32.add
-    i32.const 32
-    i32.store8 $heap
-    local.get $t6
-    local.get $t0
-    i32.add
-    local.get $offset.0'2
-    local.get $t
-    call $rt:memory_copy/0/0
-    local.get $offset.0'2
-    if
-      local.get $offset.0'2
-      call $rt:release_ref'1
-    end
-    local.get $t6
-    local.get $t1
-    i32.add
-    i32.const 32
-    i32.store8 $heap
-    local.get $t6
-    local.get $t2
-    i32.add
-    local.get $v.0
-    local.get $env
-    call $rt:memory_copy/0/0
-    local.get $v.0
-    if
-      local.get $v.0
-      call $rt:release_ref'1
-    end
-    local.get $t6
-    local.get $t3
-    i32.add
-    i32.const 93
-    i32.store8 $heap
-    local.get $t5
-    local.get $t4
   )
   (func $"impl[T < Display & 'static & Copy] Shelf[T].show#1[i32, string, string]" (param $env i32) (param $v.0 i32) (param $v.1 i32) (param $t i32) (param $u.0 i32) (param $u.1 i32) (param $ctx i32) (result i32 i32)
     ;; 20 |         fn both[V < Display & 'static & Copy](v: V, t: T, u: U) -> string:
@@ -479,7 +479,7 @@
     local.get $v.0
     local.get $w
   )
-  (func $"impl[T < Display & 'static & Copy] Shelf[T].show#3[i32, string, string, i32]" (param $env i32) (param $ctx i32) (result i32 i32) (local $t0 i32) (local $v i32) (local $text.0 i32) (local $t1 i32) (local $t2 i32) (local $t4 i32) (local $t3 i32) (local $t5 i32)
+  (func $"impl[T < Display & 'static & Copy] Shelf[T].show#3[i32, string, string, i32]" (param $env i32) (param $ctx i32) (result i32 i32) (local $t0 i32) (local $v i32) (local $text.0 i32) (local $t i32) (local $t1 i32) (local $t2 i32) (local $t3 i32) (local $t4 i32) (local $t5 i32) (local $t6 i32)
     ;; 22 |                 c := identity(fn(): "<$w $v>")
     local.get $env
     i32.load $heap offset=8
@@ -532,17 +532,6 @@
     call $"impl ByteBuffer for TextBuffer.take_text"
     local.set $t0
     local.set $text.0
-    local.get $v
-    if
-      local.get $v
-      i32.const 8
-      i32.sub
-      i32.load $heap
-      if
-        local.get $v
-        call $rt:release_ref'2
-      end
-    end
     local.get $env
     i32.const 8
     i32.add
@@ -554,44 +543,111 @@
     i32.const 36
     i32.const 1
     call $rt:new/class-3
-    local.tee $v
+    local.tee $t
     local.get $env
     i32.store $heap
-    local.get $v
+    local.get $t
     i32.const 0
     i32.store $heap offset=4
-    local.get $v
+    local.get $t
     i32.const 0
     i32.store $heap offset=8
-    local.get $v
+    local.get $t
     i32.const 1
     i32.store $heap offset=12
-    local.get $v
+    local.get $t
     i32.const 1
     i32.store $heap offset=16
-    local.get $v
+    local.get $t
     i32.const 1
     i32.store $heap offset=20
-    local.get $v
+    local.get $t
     i32.const 1
     i32.store $heap offset=24
-    local.get $v
+    local.get $t
     i32.const 1
     i32.store $heap offset=28
-    local.get $v
+    local.get $t
     i32.const 1
     i32.store $heap offset=32
-    local.get $v
+    local.get $t
     call $"impl Display for string.write"
     local.get $ctx
     if
       local.get $ctx
       call $rt:release_ref'1
     end
-    local.get $v
+    local.get $t
     call $"impl ByteBuffer for TextBuffer.take_text"
     local.set $env
     local.set $ctx
+    i32.const 1
+    local.get $t0
+    i32.add
+    local.tee $t1
+    i32.const 1
+    i32.add
+    local.tee $t2
+    local.get $env
+    i32.add
+    local.tee $t3
+    i32.const 1
+    i32.add
+    local.tee $t4
+    i32.const 16
+    local.set $t5
+    if
+      local.get $t4
+      call $rt:str
+      local.set $t5
+    end
+    local.get $t5
+    local.tee $t6
+    i32.const 60
+    i32.store8 $heap
+    local.get $t6
+    i32.const 1
+    i32.add
+    local.get $text.0
+    local.get $t0
+    call $rt:memory_copy/0/0
+    local.get $text.0
+    if
+      local.get $text.0
+      call $rt:release_ref'1
+    end
+    local.get $t6
+    local.get $t1
+    i32.add
+    i32.const 32
+    i32.store8 $heap
+    local.get $t6
+    local.get $t2
+    i32.add
+    local.get $ctx
+    local.get $env
+    call $rt:memory_copy/0/0
+    local.get $ctx
+    if
+      local.get $ctx
+      call $rt:release_ref'1
+    end
+    local.get $t6
+    local.get $t3
+    i32.add
+    i32.const 62
+    i32.store8 $heap
+    local.get $t
+    if
+      local.get $t
+      i32.const 8
+      i32.sub
+      i32.load $heap
+      if
+        local.get $t
+        call $rt:release_ref'2
+      end
+    end
     local.get $v
     if
       local.get $v
@@ -603,63 +659,7 @@
         call $rt:release_ref'2
       end
     end
-    i32.const 1
-    local.get $t0
-    i32.add
-    local.tee $v
-    i32.const 1
-    i32.add
-    local.tee $t1
-    local.get $env
-    i32.add
-    local.tee $t2
-    i32.const 1
-    i32.add
-    local.tee $t3
-    i32.const 16
-    local.set $t4
-    if
-      local.get $t3
-      call $rt:str
-      local.set $t4
-    end
+    local.get $t5
     local.get $t4
-    local.tee $t5
-    i32.const 60
-    i32.store8 $heap
-    local.get $t5
-    i32.const 1
-    i32.add
-    local.get $text.0
-    local.get $t0
-    call $rt:memory_copy/0/0
-    local.get $text.0
-    if
-      local.get $text.0
-      call $rt:release_ref'1
-    end
-    local.get $t5
-    local.get $v
-    i32.add
-    i32.const 32
-    i32.store8 $heap
-    local.get $t5
-    local.get $t1
-    i32.add
-    local.get $ctx
-    local.get $env
-    call $rt:memory_copy/0/0
-    local.get $ctx
-    if
-      local.get $ctx
-      call $rt:release_ref'1
-    end
-    local.get $t5
-    local.get $t2
-    i32.add
-    i32.const 62
-    i32.store8 $heap
-    local.get $t4
-    local.get $t3
   )
 )

@@ -41,17 +41,34 @@ fn make(width: u32) -> Photo?:
     .Some(Photo { width: width, pixels: [] })
 > app/main/make
 >   local $0 width: u32 [param read]
->   local $2 capacity: usize [read]
+>   local $3 capacity: usize [read]
+>   local $4 capacity: usize [read]
 >   %0 = Read copy [$0] : u32
->   %1 = Store [$2] 0:usize : ()
->   %2 = Read copy [$2] : usize
->   %3 = Call std/collections.list/impl[T] List[T].with_capacity[u8] (%2) : List[u8]
->   %4 = Break L0 %3 : never
->   %5 = Block - : List[u8]
->   %6 = Scope %5 [] : List[u8]
->   %7 = NewStruct [%0 %6] : Photo
->   %8 = NewVariant #1 [%7] : Photo?
->   %9 = Block %8 : Photo?
+>   %1 = Block - : ()
+>   %2 = Block - : ()
+>   %3 = Store [$3] 0:usize : ()
+>   %4 = Read copy [$3] : usize
+>   %5 = Store [$4] %4 : ()
+>   %6 = Read copy [$4] : usize
+>   %7 = Call std/rt.memory/size_of[u8] () : usize
+>   %8 = Call std/rt.memory/align_of[u8] () : usize
+>   %9 = Call std/rt.memory/room[] (%6, %7, %8) : usize
+>   %10 = NewStruct [%9] : Ptr[u8]
+>   %11 = Read copy [$4] : usize
+>   %12 = NewStruct [%10 %11] : Buffer[u8]
+>   %13 = Break L0 %12 : never
+>   %14 = Block - : Buffer[u8]
+>   %15 = Scope %14 [] : Buffer[u8]
+>   %16 = NewStruct [%15 0:usize] : List[u8]
+>   %17 = Break L1 %16 : never
+>   %18 = Block - : List[u8]
+>   %19 = Scope %18 [] : List[u8]
+>   %20 = Break L2 %19 : never
+>   %21 = Block - : List[u8]
+>   %22 = Scope %21 [] : List[u8]
+>   %23 = NewStruct [%0 %22] : Photo
+>   %24 = NewVariant #1 [%23] : Photo?
+>   %25 = Block %24 : Photo?
 >   summary kept []
 
 fn other_bind(small: Photo?, n: i32) -> u32:
@@ -187,66 +204,83 @@ fn made(w: u32) -> u32:
 >   local $5 photo: Photo? [read]
 >   local $6 p: Photo [read assigned]
 >   local $7 width: u32 [read]
->   local $9 capacity: usize [read]
+>   local $10 capacity: usize [read]
+>   local $11 capacity: usize [read]
 >   %0 = Read copy [$0] : u32
 >   %1 = Store [$7] %0 : ()
 >   %2 = Read copy [$7] : u32
->   %3 = Store [$9] 0:usize : ()
->   %4 = Read copy [$9] : usize
->   %5 = Call std/collections.list/impl[T] List[T].with_capacity[u8] (%4) : List[u8]
->   %6 = Break L1 %5 : never
->   %7 = Block - : List[u8]
->   %8 = Scope %7 [] : List[u8]
->   %9 = NewStruct [%2 %8] : Photo
->   %10 = NewVariant #1 [%9] : Photo?
->   %11 = Break L2 %10 : never
->   %12 = Block - : Photo?
->   %13 = Scope %12 [] : Photo?
->   %22 = Drop [$2] : ()
->   %66 = Block - : never
->   %67 = Match %15 [%66 %23 %47] : u32
->   %68 = Block %67 : u32
+>   %3 = Block - : ()
+>   %4 = Block - : ()
+>   %5 = Store [$10] 0:usize : ()
+>   %6 = Read copy [$10] : usize
+>   %7 = Store [$11] %6 : ()
+>   %8 = Read copy [$11] : usize
+>   %9 = Call std/rt.memory/size_of[u8] () : usize
+>   %10 = Call std/rt.memory/align_of[u8] () : usize
+>   %11 = Call std/rt.memory/room[] (%8, %9, %10) : usize
+>   %12 = NewStruct [%11] : Ptr[u8]
+>   %13 = Read copy [$11] : usize
+>   %14 = NewStruct [%12 %13] : Buffer[u8]
+>   %15 = Break L1 %14 : never
+>   %16 = Block - : Buffer[u8]
+>   %17 = Scope %16 [] : Buffer[u8]
+>   %18 = NewStruct [%17 0:usize] : List[u8]
+>   %19 = Break L2 %18 : never
+>   %20 = Block - : List[u8]
+>   %21 = Scope %20 [] : List[u8]
+>   %22 = Break L3 %21 : never
+>   %23 = Block - : List[u8]
+>   %24 = Scope %23 [] : List[u8]
+>   %25 = NewStruct [%2 %24] : Photo
+>   %26 = NewVariant #1 [%25] : Photo?
+>   %27 = Break L4 %26 : never
+>   %28 = Block - : Photo?
+>   %29 = Scope %28 [] : Photo?
+>   %38 = Drop [$2] : ()
+>   %82 = Block - : never
+>   %83 = Match %31 [%82 %39 %63] : u32
+>   %84 = Block %83 : u32
         .Some(p) if p.width > 3 => p.width
->   %16 = Read borrow [$1 as #1 .0] : Photo
->   %17 = Store [$3] %16 : ()
->   %18 = Read copy [$1 as #1 .0 .0] : u32
->   %19 = Prim Gt [%18 3:u32] : bool
->   %20 = Block %19 : bool
->   %21 = Read copy [$2 .width] : u32
->   %23 = Block %21 : u32
->   %48 = Read move [$1 as #1 .0] : Photo
->   %49 = Intrinsic Empty [] : ()
->   %50 = Store [$2] %48 : ()
->   %59 = Block - : never
->   %65 = SwitchTag %15 [#1 %59 %64] : never
+>   %32 = Read borrow [$1 as #1 .0] : Photo
+>   %33 = Store [$3] %32 : ()
+>   %34 = Read copy [$1 as #1 .0 .0] : u32
+>   %35 = Prim Gt [%34 3:u32] : bool
+>   %36 = Block %35 : bool
+>   %37 = Read copy [$2 .width] : u32
+>   %39 = Block %37 : u32
+>   %64 = Read move [$1 as #1 .0] : Photo
+>   %65 = Intrinsic Empty [] : ()
+>   %66 = Store [$2] %64 : ()
+>   %75 = Block - : never
+>   %81 = SwitchTag %31 [#1 %75 %80] : never
         other => width(other) + 100
->   %14 = Store [$1] %13 : ()
->   %15 = Read borrow [$1] : Photo?
->   %24 = Read move [$4] : Photo?
->   %25 = Intrinsic Empty [] : ()
->   %26 = Store [$5] %24 : ()
->   %27 = Read move [$5] : Photo?
->   %28 = Intrinsic Empty [] : ()
->   %29 = Read copy [$6 .width] : u32
->   %30 = Drop [$6] : ()
->   %31 = Block %29 : u32
->   %32 = Block 0:u32 : u32
->   %33 = Read move [%27 as #1 .0] : Photo
->   %34 = Intrinsic Empty [] : ()
->   %35 = Store [$6] %33 : ()
->   %37 = Block - : never
->   %40 = SwitchTag %27 [#1 %37 %39] : never
->   %41 = Block - : never
->   %42 = Match %27 [%41 %31 %32] : u32
->   %43 = Break L0 %42 : never
->   %44 = Block - : u32
->   %45 = Scope %44 [] : u32
->   %46 = Prim Add [%45 100:u32] : u32
->   %47 = Block %46 : u32
->   %53 = Read move [$1] : Photo?
->   %54 = Intrinsic Empty [] : ()
->   %55 = Store [$4] %53 : ()
->   %60 = Read move [$1] : Photo?
->   %61 = Intrinsic Empty [] : ()
->   %62 = Store [$4] %60 : ()
+>   %30 = Store [$1] %29 : ()
+>   %31 = Read borrow [$1] : Photo?
+>   %40 = Read move [$4] : Photo?
+>   %41 = Intrinsic Empty [] : ()
+>   %42 = Store [$5] %40 : ()
+>   %43 = Read move [$5] : Photo?
+>   %44 = Intrinsic Empty [] : ()
+>   %45 = Read copy [$6 .width] : u32
+>   %46 = Drop [$6] : ()
+>   %47 = Block %45 : u32
+>   %48 = Block 0:u32 : u32
+>   %49 = Read move [%43 as #1 .0] : Photo
+>   %50 = Intrinsic Empty [] : ()
+>   %51 = Store [$6] %49 : ()
+>   %53 = Block - : never
+>   %56 = SwitchTag %43 [#1 %53 %55] : never
+>   %57 = Block - : never
+>   %58 = Match %43 [%57 %47 %48] : u32
+>   %59 = Break L0 %58 : never
+>   %60 = Block - : u32
+>   %61 = Scope %60 [] : u32
+>   %62 = Prim Add [%61 100:u32] : u32
+>   %63 = Block %62 : u32
+>   %69 = Read move [$1] : Photo?
+>   %70 = Intrinsic Empty [] : ()
+>   %71 = Store [$4] %69 : ()
+>   %76 = Read move [$1] : Photo?
+>   %77 = Intrinsic Empty [] : ()
+>   %78 = Store [$4] %76 : ()
 >   summary kept []

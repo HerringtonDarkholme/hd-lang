@@ -128,10 +128,33 @@ pub fn run_with(
     // Surviving copy sources can keep their existing locals. Arithmetic users
     // still receive literals, allowing dead constant locals to disappear.
     let mut exposed = Vec::new();
+    // After an unconditional branch, what follows up to its frame's `else`
+    // or `end` never runs, as LLVM's `SimplifyCFG` drops a block no edge
+    // reaches: a selected arm that ends in a branch leaves the rest of the
+    // frame around it dead too, since the arm's `end` no longer joins.
+    let mut dead = false;
     let mut at = 0;
     while at < f.body.len() {
         visit();
         let mut ins = f.body[at];
+        if dead {
+            match ins {
+                Ins::Op(I::If(_) | I::Block(_) | I::Loop(_)) => {
+                    at = frames[ids[at]].end + 1;
+                    changed = true;
+                    continue;
+                }
+                Ins::Op(I::Else | I::End) => {
+                    let frame = &frames[ids[at]];
+                    dead = frame.unwrapped || (frame.selected && matches!(ins, Ins::Op(I::Else)));
+                }
+                _ => {
+                    at += 1;
+                    changed = true;
+                    continue;
+                }
+            }
+        }
         if matches!(ins, Ins::Op(I::If(_) | I::Block(_) | I::Loop(_))) {
             open.push(ids[at]);
             gone.push(gone[gone.len() - 1]);
@@ -284,6 +307,10 @@ pub fn run_with(
             }
             _ => out.push(ins),
         }
+        dead = matches!(
+            ins,
+            Ins::Op(I::Br(_) | I::BrTable(..) | I::Return | I::Unreachable)
+        );
         origins.copy(at..at + 1);
         at += 1;
     }

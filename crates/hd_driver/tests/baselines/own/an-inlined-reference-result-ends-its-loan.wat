@@ -285,8 +285,6 @@
 )
 == @build: release
 (module
-  (import "fixture" "impl[T] List[T].len[string]" (func $"impl[T] List[T].len[string]" (param i32) (result i32)))
-  (import "fixture" "impl[T, I < Unsigned] Index[I] for List[T].index[string, usize]" (func $"impl[T, I < Unsigned] Index[I] for List[T].index[string, usize]" (param i32 i32) (result i32)))
   (import "fixture" "retain" (func $retain (param i32)))
   (import "fixture" "impl Slots.push" (func $"impl Slots.push" (param i32)))
   (import "fixture" "heap" (memory $heap 129))
@@ -294,11 +292,23 @@
   (func $expression (param $p i32) (param $alias i32) (result i32 i32) (local $t0 i32)
     ;; 30 |     seen := read(p.get_ref().expect("slot"))
     local.get $p
-    call $"impl[T] List[T].len[string]"
+    i32.load $heap offset=8
     if (result i32)
-      local.get $p
       i32.const 0
-      call $"impl[T, I < Unsigned] Index[I] for List[T].index[string, usize]"
+      local.get $p
+      i32.load $heap offset=8
+      i32.ge_u
+      if
+        i32.const 547 ;; &"index-out-of-bounds"
+        i32.const 19
+        i32.const 566 ;; &"list index out of bounds"
+        i32.const 24
+        i32.const 2
+        call_indirect $table0 (param i32 i32 i32 i32)
+        unreachable
+      end
+      local.get $p
+      i32.load $heap
     else
       i32.const 0
     end
@@ -306,16 +316,12 @@
     local.set $t0
     block
       block
-        block
-          local.get $t0
-          i32.eqz
-          br_if 1
-          br 0
-          unreachable
-        end
+        local.get $t0
+        i32.eqz
+        br_if 0
         br 1
       end
-      i32.const 587 ;; &"slot"
+      i32.const 590 ;; &"slot"
       i32.const 4
       i32.const 1
       call_indirect $table0 (param i32 i32)

@@ -80,41 +80,69 @@ fn local_plain(xs: List[string]) -> usize:
     fn first_len(ys: List[string]) -> usize:
 > app/main/local_plain
 >   local $0 xs: List[string] [param read]
->   local $1 ys: List[string] [read captured]
 >   local $2 self: &string [read]
->   %2 = Box #1 #0 : ()
->   %30 = Block %28 : usize
+>   local $5 key: usize [:= read assigned]
+>   local $7 index: usize [read]
+>   local $9 self: usize [read]
+>   %53 = Intrinsic ParamOwned [0:i32] : bool
+>   %54 = Drop [$0] : ()
+>   %55 = Block - : ()
+>   %56 = If %53 [%55 -] : ()
+>   %57 = Release %58 Exit local $0 #2 : ()
+>   %58 = Block %52 : usize
         if ys.len() > 0: ys[0].len() else: 0
     first_len(xs)
->   %0 = Read move [$0] : List[string]
->   %1 = Intrinsic Empty [] : ()
->   %3 = Store [$1] %0 : ()
->   %4 = Read copy [$1 .len] : usize
->   %5 = Break L2 %4 : never
->   %6 = Block - : usize
->   %7 = Scope %6 [] : usize
->   %8 = Prim Gt [%7 0:usize] : bool
->   %9 = Ref local frame [$1] : &List[string]
->   %10 = Call std/ops/Index.index for List[string] [usize] via Impl (%9, 0:usize) : &string
->   %11 = LoanEnd [%9] : ()
->   %12 = Ref local [*%10] : &string
->   %13 = LoanBegin %12 #0 : ()
->   %14 = Store [$2] %12 : ()
->   %15 = Drop [%10] : ()
->   %16 = Read borrow [*$2] : string
->   %17 = Call std/core/bytes_len[] (%16) : usize
->   %18 = Break L1 %17 : never
->   %19 = Block - : usize
->   %20 = Scope %19 [] : usize
->   %21 = LoanClose %13 : ()
->   %22 = Drop [$2] : ()
->   %23 = Block %20 : usize
->   %24 = Block 0:usize : usize
->   %25 = If %8 [%23 %24] : usize
->   %26 = Break L0 %25 : never
->   %27 = Block - : usize
->   %28 = Scope %27 [] : usize
->   %29 = Drop [$1] : ()
->   exit sub 0 drops [$0]
->   storage sub 0: $1 slot
+>   %0 = Read copy [$0 .len] : usize
+>   %1 = Break L6 %0 : never
+>   %2 = Block - : usize
+>   %3 = Scope %2 [] : usize
+>   %4 = Prim Gt [%3 0:usize] : bool
+>   %5 = Block - : ()
+>   %6 = Block - : ()
+>   %7 = Store [$9] 0:usize : ()
+>   %8 = Read copy [$9] : usize
+>   %9 = Break L4 %8 : never
+>   %10 = Block - : usize
+>   %11 = Scope %10 [] : usize
+>   %12 = Store [$5] %11 : ()
+>   %13 = Read copy [$5] : usize
+>   %14 = Block - : ()
+>   %15 = Read copy [$0 .len] : usize
+>   %16 = Break L3 %15 : never
+>   %17 = Block - : usize
+>   %18 = Scope %17 [] : usize
+>   %19 = Prim Ge [%13 %18] : bool
+>   %20 = Call std/rt.bytes/panic_with[] ("index-out-of-bounds", "list index out of bounds") : never
+>   %21 = Block - : never
+>   %22 = If %19 [%21 -] : ()
+>   %23 = Block - : ()
+>   %24 = Read copy [$5] : usize
+>   %25 = Store [$7] %24 : ()
+>   %26 = Read copy [$0 .buffer .ptr] : Ptr[string]
+>   %27 = Read copy [$7] : usize
+>   %28 = Call std/rt.memory/impl[T] Ptr[T].offset[string] (%26, %27) : Ptr[string]
+>   %29 = Break L2 %28 : never
+>   %30 = Block - : Ptr[string]
+>   %31 = Scope %30 [] : Ptr[string]
+>   %32 = Call std/rt.memory/impl[T] Ptr[T].as_ref[string] (%31) : &string
+>   %33 = Break L5 %32 : never
+>   %34 = Block - : &string
+>   %35 = Scope %34 [] : &string
+>   %36 = Ref local [*%35] : &string
+>   %37 = LoanBegin %36 #0 : ()
+>   %38 = Store [$2] %36 : ()
+>   %39 = LoanEnd [%35] : ()
+>   %40 = Read borrow [*$2] : string
+>   %41 = Call std/core/bytes_len[] (%40) : usize
+>   %42 = Break L1 %41 : never
+>   %43 = Block - : usize
+>   %44 = Scope %43 [] : usize
+>   %45 = LoanClose %37 : ()
+>   %46 = Drop [$2] : ()
+>   %47 = Block %44 : usize
+>   %48 = Block 0:usize : usize
+>   %49 = If %4 [%47 %48] : usize
+>   %50 = Break L0 %49 : never
+>   %51 = Block - : usize
+>   %52 = Scope %51 [] : usize
 >   summary kept [$0]

@@ -571,14 +571,13 @@
   (import "fixture" "rt:panic'2" (func $rt:panic'2))
   (import "fixture" "impl[T] List[T].reserve_for[string]" (func $"impl[T] List[T].reserve_for[string]" (param i32 i32)))
   (import "fixture" "rt:panic'3" (func $rt:panic'3))
-  (import "fixture" "impl[T] List[T].with_capacity[string]" (func $"impl[T] List[T].with_capacity[string]" (param i32) (result i32 i32 i32)))
+  (import "fixture" "room" (func $room (param i32 i32 i32) (result i32)))
   (import "fixture" "impl[T] List[T].push[string]" (func $"impl[T] List[T].push[string]" (param i32 i32 i32)))
   (import "fixture" "rt:new/class-3" (func $rt:new/class-3 (param i32 i32) (result i32)))
   (import "fixture" "println[string]" (func $"println[string]" (param i32 i32 i32 i32)))
   (import "fixture" "rt:release_ref'1" (func $rt:release_ref'1 (param i32)))
   (import "fixture" "rt:release_ref'2" (func $rt:release_ref'2 (param i32)))
   (import "fixture" "println[usize]" (func $"println[usize]" (param i32 i32 i32)))
-  (import "fixture" "impl[T, I < Unsigned] Index[I] for List[T].index[string, usize]" (func $"impl[T, I < Unsigned] Index[I] for List[T].index[string, usize]" (param i32 i32) (result i32)))
   (import "fixture" "loan_share" (func $loan_share (param i32)))
   (import "fixture" "retain" (func $retain (param i32)))
   (import "fixture" "loan_unshare" (func $loan_unshare (param i32)))
@@ -648,7 +647,7 @@
       i32.mul
       i32.add
       local.tee $t0
-      i32.const 710 ;; &"alias"
+      i32.const 667 ;; &"alias"
       i32.store $heap
       local.get $t0
       i32.const 5
@@ -661,7 +660,7 @@
     ;; 18 |     if change:
     end
   )
-  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $t2 i32) (local $t1 i32) (local $size i32) (local $t0 i32) (local $t3 i32)
+  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $size i32) (local $t0 i32) (local $t1 i32) (local $t2 i32) (local $t3 i32)
     ;; 35 |     p := box(Slots { items: ["held"] })
     global.get $stack
     global.get $stack_limit
@@ -678,21 +677,21 @@
     local.tee $t0
     global.set $stack
     i32.const 1
-    call $"impl[T] List[T].with_capacity[string]"
+    i32.const 8
+    i32.const 4
+    call $room
     local.set $size
-    local.set $t1
-    local.set $t2
     local.get $t0
     i64.const 0
     i64.store $heap
     local.get $t0
-    local.get $t2
+    local.get $size
     i32.store $heap offset=8
     local.get $t0
-    local.get $t1
+    i32.const 1
     i32.store $heap offset=12
     local.get $t0
-    local.get $size
+    i32.const 0
     i32.store $heap offset=16
     local.get $t0
     i32.const 1
@@ -712,7 +711,7 @@
     local.get $t0
     i32.const 8
     i32.add
-    i32.const 715 ;; &"held"
+    i32.const 672 ;; &"held"
     i32.const 4
     call $"impl[T] List[T].push[string]"
     local.get $t0
@@ -838,7 +837,7 @@
     i32.mul
     i32.add
     local.tee $t1
-    i32.const 719 ;; &"after"
+    i32.const 676 ;; &"after"
     i32.store $heap
     local.get $t1
     i32.const 5
@@ -878,9 +877,21 @@
   )
   (func $"impl Slots.first" (param $self i32) (result i32)
     ;; 11 |         &self.items[0]
-    local.get $self
     i32.const 0
-    call $"impl[T, I < Unsigned] Index[I] for List[T].index[string, usize]"
+    local.get $self
+    i32.load $heap offset=8
+    i32.ge_u
+    if
+      i32.const 681 ;; &"index-out-of-bounds"
+      i32.const 19
+      i32.const 700 ;; &"list index out of bounds"
+      i32.const 24
+      i32.const 2
+      call_indirect $table0 (param i32 i32 i32 i32)
+      unreachable
+    end
+    local.get $self
+    i32.load $heap
   )
   (func $carried (param $p i32) (param $alias i32) (result i32 i32) (local $t0 i32) (local $t1 i32)
     ;; 30 |     held := keep(Carrier { value: p.first() })

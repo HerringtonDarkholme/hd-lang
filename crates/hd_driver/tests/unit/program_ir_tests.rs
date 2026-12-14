@@ -66,8 +66,13 @@ fn copied_program_projections_and_shared_cells_keep_checked_metadata() {
     for name in ["projected", "shared_counter", "shared_environment"] {
         let Checked { mut body, .. } = checked_source(source, name);
         assert!(
-            hd_tir::inline::inline_local_closures(&mut body, 64, &|_, _, _| true)
-                .expect("copy the real program's local call"),
+            hd_tir::inline::inline_local_closures(
+                &mut body,
+                64,
+                &hd_tir::inline::EachRow,
+                &|_, _, _| true
+            )
+            .expect("copy the real program's local call"),
             "{name}"
         );
         // Captured shared cells introduce Borrow reads and anchors during
@@ -77,8 +82,13 @@ fn copied_program_projections_and_shared_cells_keep_checked_metadata() {
             .filter(|error| error.invariant != 22)
             .collect::<Vec<_>>();
         assert!(errors.is_empty(), "{name}: {errors:?}");
-        hd_tir::inline::inline_local_closures(&mut body, 64, &|_, _, _| true)
-            .expect("revisit the retained shared-cell facts");
+        hd_tir::inline::inline_local_closures(
+            &mut body,
+            64,
+            &hd_tir::inline::EachRow,
+            &|_, _, _| true,
+        )
+        .expect("revisit the retained shared-cell facts");
         let errors = hd_tir::ir::verify_checked(&body)
             .into_iter()
             .filter(|error| error.invariant != 22)
@@ -113,8 +123,13 @@ fn a_shared_capture_of_an_immutable_callback_keeps_its_environment_live() {
     body.cap_mode[capture] = CaptureMode::Shared;
     assert!(hd_tir::ir::verify_checked(&body).is_empty());
     assert!(
-        hd_tir::inline::inline_local_closures(&mut body, 64, &|_, _, _| true)
-            .expect("copy the callback's immediate consumer")
+        hd_tir::inline::inline_local_closures(
+            &mut body,
+            64,
+            &hd_tir::inline::EachRow,
+            &|_, _, _| true
+        )
+        .expect("copy the callback's immediate consumer")
     );
     // Erasing `local` erases the only capture of `callback`. The body takes
     // no reference to it and no loan, so its cell has no observer: no
@@ -125,7 +140,7 @@ fn a_shared_capture_of_an_immutable_callback_keeps_its_environment_live() {
         body.local_flags[callback.idx()] & (local_flags::CAPTURED | local_flags::CAPTURED_ASSIGNED),
         0
     );
-    hd_tir::inline::inline_local_closures(&mut body, 64, &|_, _, _| true)
+    hd_tir::inline::inline_local_closures(&mut body, 64, &hd_tir::inline::EachRow, &|_, _, _| true)
         .expect("revisit the remaining callback");
     // The callback's environment stays live: its closure, capturing `seed`.
     let found = closures(&body);
@@ -287,22 +302,35 @@ fn interning_live_capture_records_preserves_them_when_another_closure_is_copied(
     assert!(hd_tir::ir::verify_checked(&body).is_empty());
     let mut refused = body.clone();
     assert!(
-        !hd_tir::inline::inline_local_closures(&mut refused, 16, &|_, _, _| false)
-            .expect("admission can decline a real closure")
+        !hd_tir::inline::inline_local_closures(
+            &mut refused,
+            16,
+            &hd_tir::inline::EachRow,
+            &|_, _, _| false
+        )
+        .expect("admission can decline a real closure")
     );
     assert!(hd_tir::ir::verify_checked(&refused).is_empty());
     let before = body.len();
     let mut budgeted = body.clone();
     assert!(
-        !hd_tir::inline::inline_local_closures(&mut budgeted, 16, &|caller, _, _| {
-            caller.len() == before
-        })
+        !hd_tir::inline::inline_local_closures(
+            &mut budgeted,
+            16,
+            &hd_tir::inline::EachRow,
+            &|caller, _, _| { caller.len() == before }
+        )
         .expect("capture bindings can exhaust the caller budget")
     );
     assert!(hd_tir::ir::verify_checked(&budgeted).is_empty());
     assert!(
-        hd_tir::inline::inline_local_closures(&mut body, 16, &|_, _, _| true)
-            .expect("copy scratch")
+        hd_tir::inline::inline_local_closures(
+            &mut body,
+            16,
+            &hd_tir::inline::EachRow,
+            &|_, _, _| true
+        )
+        .expect("copy scratch")
     );
     assert_eq!(body.tags.iter().filter(|&&t| t == Tag::Closure).count(), 2);
     assert!(!body.inlined.frames.is_empty());

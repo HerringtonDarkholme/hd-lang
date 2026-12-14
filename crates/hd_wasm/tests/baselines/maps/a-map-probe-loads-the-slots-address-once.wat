@@ -133,24 +133,17 @@
             i32.add
             local.set $t12
             block
-              block
-                block
-                  local.get $t12
-                  i32.load $heap
-                  i32.eqz
-                  br_if 0
-                  local.get $t12
-                  i32.const 8
-                  i32.add
-                  local.get $t12
-                  i32.load $heap offset=4
-                  local.set $t12
-                  local.set $t13
-                  br 1
-                  unreachable
-                end
-                br 1
-              end
+              local.get $t12
+              i32.load $heap
+              i32.eqz
+              br_if 0
+              local.get $t12
+              i32.const 8
+              i32.add
+              local.get $t12
+              i32.load $heap offset=4
+              local.set $t12
+              local.set $t13
               local.get $t12
               local.get $t4
               i32.eq

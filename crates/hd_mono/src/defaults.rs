@@ -377,6 +377,22 @@ impl Values {
                                     })
                                     .map(Value::Scalar)
                             }
+                            // Zero absorbs an integer product or bitwise
+                            // and whatever the other operand holds, as
+                            // InstCombine folds `mul x, 0` and `and x, 0`
+                            // (`simplifyMulInst`, `simplifyAndInst`): a
+                            // size times a count of 0 is 0 bytes before
+                            // the backend knows the size. The operand's
+                            // row stays when it is not pure.
+                            (Some(p), x, y)
+                                if arithmetic
+                                    && matches!(op, PrimOp::Mul | PrimOp::BitAnd)
+                                    && crate::scalar::integer_type(p).is_some()
+                                    && (x == Some(Value::Scalar(0))
+                                        || y == Some(Value::Scalar(0))) =>
+                            {
+                                Some(Value::Scalar(0))
+                            }
                             _ => None,
                         },
                         _ => None,

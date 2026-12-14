@@ -3,7 +3,7 @@
   (import "fixture" "impl[T] List[T].reserve_for[bool]" (func $"impl[T] List[T].reserve_for[bool]" (param i32 i32)))
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 2 funcref))
-  (func $fill (param $n i32) (result i32 i32 i32) (local $flags.buffer.ptr i32) (local $flags.buffer.capacity i32) (local $flags.len i32) (local $t0 i32) (local $t1 i32) (local $t2 i32)
+  (func $fill (param $n i32) (result i32 i32 i32) (local $flags.buffer.capacity i32) (local $flags.buffer.ptr i32) (local $flags.len i32) (local $t0 i32) (local $t1 i32) (local $t2 i32)
     ;; ...
     ;; 6 |     for _ in 0..n:
     block

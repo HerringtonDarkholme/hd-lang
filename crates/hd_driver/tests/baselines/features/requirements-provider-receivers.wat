@@ -17,7 +17,7 @@
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 11 funcref))
-  (func $run (param $n i64) (result i64) (local $t0 i32) (local $t1 i32)
+  (func $run (param $n i64) (result i64) (local $t0 i32) (local $t1 i32) (local $t2 i32) (local $t3 i64) (local $i i64)
     ;; 30 |     counters := box(Counters { calls: 0, total: 0 })
     i32.const 16
     i32.const 0
@@ -41,13 +41,29 @@
         call $retain_known
       end
     end
-    ;; 32 |         count(n)
-    local.get $n
-    ;; 31 |     $.with(Meter=counters):
     local.get $t1
+    local.set $t2
     ;; 32 |         count(n)
-    i32.const 528 ;; &vtable[rt:dyn_slot]
-    call $count
+    block
+      loop
+        local.get $t3
+        local.get $n
+        i64.lt_s
+        i32.eqz
+        br_if 1
+        local.get $t3
+        local.set $i
+        local.get $t3
+        i64.const 1
+        i64.add
+        local.set $t3
+        local.get $t2
+        local.get $i
+        i32.const 1
+        call_indirect $table0 (param i32 i64)
+        br 0
+      end
+    end
     ;; 31 |     $.with(Meter=counters):
     local.get $t1
     if
@@ -548,21 +564,6 @@
     i32.add
     global.set $stack
     return
-    local.get $frame
-    if
-      local.get $frame
-      local.get $frame
-      i32.load $heap offset=12
-      i32.const -129
-      i32.and
-      local.get $t2
-      i32.or
-      i32.store $heap offset=12
-    end
-    local.get $t0
-    i32.const 48
-    i32.add
-    global.set $stack
   )
   (func $count_later.poll (param $t0 i32) (result i32)
     ;; 25 |     for i in 0..n:

@@ -39,14 +39,10 @@
         local.set $item
         block
           block
-            block
-              local.get $at
-              i32.load $heap
-              i32.eqz
-              br_if 1
-              br 0
-              unreachable
-            end
+            local.get $at
+            i32.load $heap
+            i32.eqz
+            br_if 0
             br 1
           end
           i32.const 420 ;; &"nothing"
@@ -67,7 +63,7 @@
     ;; 74 |     total
     local.get $total
   )
-  (func $has_just (param $xs i32) (param $v i32) (result i32) (local $t4 i32) (local $t1 i32) (local $t2 i32) (local $at i32) (local $t0 i32) (local $right i32) (local $t3 i32)
+  (func $has_just (param $xs i32) (param $v i32) (result i32) (local $t4 i32) (local $t1 i32) (local $t2 i32) (local $at i32) (local $t0 i32) (local $t3 i32)
     ;; 38 |     for x in xs:
     global.get $stack
     global.get $stack_limit
@@ -125,31 +121,19 @@
               i32.store $heap offset=12
               block
                 block
-                  block
-                    local.get $at
-                    i32.load $heap
-                    br_if 1
-                    local.get $at
-                    i32.const 4
-                    i32.add
-                    local.set $at
-                    br 0
-                    unreachable
-                  end
+                  local.get $at
+                  i32.load $heap
+                  br_if 0
+                  local.get $at
+                  i32.const 4
+                  i32.add
+                  local.set $at
                   block
                     block
-                      block
-                        local.get $t0
-                        i32.const 12
-                        i32.add
-                        local.set $right
-                        br 0
-                        unreachable
-                      end
                       local.get $at
                       i32.load $heap
-                      local.get $right
-                      i32.load $heap
+                      local.get $t0
+                      i32.load $heap offset=12
                       i32.eq
                       local.set $at
                       br 1
@@ -203,17 +187,11 @@
   (func $"impl[T] Maybe[T].update[string]" (param $self i32) (param $change i32)
     ;; 55 |         match self:
     block
-      block
     ;; 56 |             .Just(item) => change(item)
-        local.get $self
-        i32.load $heap
-        i32.eqz
-        br_if 1
-        br 0
-    ;; 55 |         match self:
-        unreachable
-      end
-    ;; 56 |             .Just(item) => change(item)
+      local.get $self
+      i32.load $heap
+      i32.eqz
+      br_if 0
       local.get $change
       local.get $self
       i32.const 0
@@ -266,7 +244,7 @@
       end
     end
   )
-  (func $has (param $xs i32) (param $v i32) (result i32) (local $t4 i32) (local $t1 i32) (local $t2 i32) (local $at i32) (local $t0 i32) (local $right i32) (local $t3 i32)
+  (func $has (param $xs i32) (param $v i32) (result i32) (local $t4 i32) (local $t1 i32) (local $t2 i32) (local $at i32) (local $t0 i32) (local $t3 i32)
     ;; 15 |     for x in xs:
     global.get $stack
     global.get $stack_limit
@@ -324,32 +302,20 @@
               i32.store $heap offset=12
               block
                 block
-                  block
-                    local.get $at
-                    i32.load $heap
-                    i32.eqz
-                    br_if 1
-                    local.get $at
-                    i32.const 4
-                    i32.add
-                    local.set $at
-                    br 0
-                    unreachable
-                  end
+                  local.get $at
+                  i32.load $heap
+                  i32.eqz
+                  br_if 0
+                  local.get $at
+                  i32.const 4
+                  i32.add
+                  local.set $at
                   block
                     block
-                      block
-                        local.get $t0
-                        i32.const 12
-                        i32.add
-                        local.set $right
-                        br 0
-                        unreachable
-                      end
                       local.get $at
                       i32.load $heap
-                      local.get $right
-                      i32.load $heap
+                      local.get $t0
+                      i32.load $heap offset=12
                       i32.eq
                       local.set $at
                       br 1

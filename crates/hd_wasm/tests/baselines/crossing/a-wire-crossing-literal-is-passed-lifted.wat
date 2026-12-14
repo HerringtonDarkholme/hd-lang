@@ -2,20 +2,15 @@
 (module
   ;; @helper app/main/run: inlined or removed by this build
   (import "fixture" "rt:panic" (func $rt:panic))
-  (import "fixture" "impl[T] List[T].with_capacity[u8]" (func $"impl[T] List[T].with_capacity[u8]" (param i32) (result i32 i32 i32)))
+  (import "fixture" "room" (func $room (param i32 i32 i32) (result i32)))
   (import "fixture" "impl[T] List[T].push[u8]" (func $"impl[T] List[T].push[u8]" (param i32 i32)))
   (import "fixture" "println[u32]" (func $"println[u32]" (param i32 i32 i32)))
   (import "fixture" "crossing_number[fn((u32, Image)) -> Image]" (func $"crossing_number[fn((u32, Image)) -> Image]" (param i64 i32) (result i64)))
-  (import "fixture" "rt:new/class-3" (func $rt:new/class-3 (param i32 i32) (result i32)))
-  (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "rt:release_spilled" (func $rt:release_spilled (param i32 i32 i32 i32)))
-  (import "fixture" "crossing_frame[(u32, Image)]" (func $"crossing_frame[(u32, Image)]" (param i64 i32 i32 i32 i32 i32) (result i32 i32 i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
-  (import "fixture" "tracing" (global $tracing (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (import "fixture" "table0" (table $table0 26 funcref))
-  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $t3 i32) (local $t2 i32) (local $t1 i32) (local $t0 i32)
+  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $t1 i32) (local $t0 i32) (local $t2 i32) (local $t3 i32)
     ;; 26 |     println(demo(Image { width: 4, pixels: [1, 2, 3] }, 64))
     global.get $stack
     global.get $stack_limit
@@ -32,21 +27,21 @@
     local.tee $t0
     global.set $stack
     i32.const 3
-    call $"impl[T] List[T].with_capacity[u8]"
+    i32.const 1
+    i32.const 1
+    call $room
     local.set $t1
-    local.set $t2
-    local.set $t3
     local.get $t0
     i64.const 0
     i64.store $heap
     local.get $t0
-    local.get $t3
+    local.get $t1
     i32.store $heap offset=8
     local.get $t0
-    local.get $t2
+    i32.const 3
     i32.store $heap offset=12
     local.get $t0
-    local.get $t1
+    i32.const 0
     i32.store $heap offset=16
     local.get $t0
     i32.const 1
@@ -117,149 +112,28 @@
     local.get $t2
     local.get $t3
   )
-  (func $demo (param $photo.width i32) (param $photo.pixels.buffer.ptr i32) (param $photo.pixels.buffer.capacity i32) (param $photo.pixels.len i32) (param $side i32) (result i32) (local $t0 i64) (local $code i32)
+  (func $demo (param $photo.width i32) (param $photo.pixels.buffer.ptr i32) (param $photo.pixels.buffer.capacity i32) (param $photo.pixels.len i32) (param $side i32) (result i32)
     ;; 22 |     small := run(fn() -> Image: Image { width: side, pixels: photo.pixels })
     i64.const 0
-    i32.const 1472 ;; &vtable[demo#1]
+    i32.const 512 ;; &vtable[demo#1]
     call $"crossing_number[fn((u32, Image)) -> Image]"
-    local.set $t0
-    i32.const 40
-    i32.const -2147483647
-    call $rt:new/class-3
-    local.tee $code
-    i32.const 21
-    i32.store $heap
-    local.get $code
-    i32.const 1472 ;; &vtable[demo#1]
-    i32.store $heap offset=4
-    local.get $code
+    drop
+    i32.const 512 ;; &vtable[demo#1]
     local.get $side
-    i32.store $heap offset=24
-    local.get $code
     local.get $photo.width
-    i32.store $heap offset=8
-    local.get $code
     local.get $photo.pixels.buffer.ptr
-    i32.store $heap offset=12
-    local.get $code
     local.get $photo.pixels.buffer.capacity
-    i32.store $heap offset=16
-    local.get $code
     local.get $photo.pixels.len
-    i32.store $heap offset=20
-    local.get $code
-    local.get $t0
-    i64.store $heap offset=32
-    local.get $code
     i32.const 0
-    i32.const 0
-    call $demo#2
+    call $demo#1
     local.set $photo.width
     local.set $photo.pixels.buffer.ptr
     local.set $photo.pixels.buffer.capacity
-    local.set $photo.pixels.len
-    drop
-    local.get $code
-    if
-      local.get $code
-      i32.const 8
-      i32.sub
-      i32.load $heap
-      global.get $tracing
-      i32.or
-      if
-        local.get $code
-        call $rt:release_ref
-      end
-    end
-    local.get $photo.pixels.len
+    local.tee $photo.pixels.len
     local.get $photo.pixels.len
     local.get $photo.pixels.buffer.capacity
     local.get $photo.pixels.buffer.ptr
     local.get $photo.width
     call $rt:release_spilled
-  )
-  (func $demo#2 (param $env i32) (param $t6 i32) (param $ctx i32) (result i32 i32 i32 i32 i32) (local $t0 i32) (local $t1 i32) (local $t2 i32) (local $t3 i32) (local $t4 i32) (local $t5 i64) (local $t7 i32)
-    ;; 22 |     small := run(fn() -> Image: Image { width: side, pixels: photo.pixels })
-    local.get $env
-    i32.load $heap offset=4
-    local.set $ctx
-    local.get $env
-    i32.load $heap offset=24
-    local.set $t0
-    local.get $env
-    i32.load $heap offset=8
-    local.set $t1
-    local.get $env
-    i32.load $heap offset=12
-    local.set $t2
-    local.get $env
-    i32.load $heap offset=16
-    local.set $t3
-    local.get $env
-    i32.load $heap offset=20
-    local.set $t4
-    local.get $env
-    i64.load $heap offset=32
-    local.set $t5
-    local.get $env
-    i32.const 4
-    i32.sub
-    local.tee $env
-    local.get $env
-    i32.load $heap
-    i32.const -65536
-    i32.and
-    i32.store $heap
-    local.get $t6
-    if
-      i32.const 1
-      local.get $t5
-      local.get $t0
-      local.get $t1
-      local.get $t2
-      local.get $t3
-      local.get $t4
-      call $"crossing_frame[(u32, Image)]"
-      local.set $env
-      local.set $t6
-      local.set $t4
-      local.set $t3
-    else
-      i32.const 0
-      local.get $ctx
-      local.get $t0
-      local.get $t1
-      local.get $t2
-      local.get $t3
-      local.get $t4
-      i32.const 0
-      local.get $ctx
-      i32.load $heap
-      call_indirect $table0 (param i32 i32 i32 i32 i32 i32 i32) (result i32 i32 i32 i32)
-      local.set $t7
-      local.set $env
-      local.set $t6
-      local.set $t4
-      local.set $t3
-    end
-    local.get $ctx
-    if
-      local.get $ctx
-      i32.const 8
-      i32.sub
-      i32.load $heap
-      global.get $tracing
-      i32.or
-      if
-        local.get $ctx
-        call $rt:release_ref
-      end
-    end
-    local.get $t3
-    local.get $t4
-    local.get $t6
-    local.get $env
-    local.get $t7
   )
 )

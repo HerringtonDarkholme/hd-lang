@@ -556,165 +556,262 @@ pub fn main() -> void:
     assert_equal(scalar(.Some(7)), 7)
 > std/rt_tests.stage_case/main
 >   local $0 value: i64 [:= read assigned captured]
->   local $19 actual: i64 [read]
->   local $20 expected: i64 [read]
->   local $21 reason: string [read]
->   local $22 actual: i64 [read]
->   local $23 expected: i64 [read]
->   local $24 reason: string [read]
->   local $25 actual: (i64, string) [read]
->   local $26 expected: (i64, string) [read]
->   local $27 reason: string [read]
->   local $28 actual: Choice [read]
->   local $29 expected: Choice [read]
->   local $30 reason: string [read]
->   local $31 actual: string [read]
->   local $32 expected: string [read]
->   local $33 reason: string [read]
->   local $34 actual: i64 [read]
->   local $35 expected: i64 [read]
->   local $36 reason: string [read]
+>   local $6 value: &i64? [read]
+>   local $7 found: &i64 [read assigned]
+>   local $11 value: (fn() -> i64)? [read]
+>   local $12 found: fn() -> i64 [read assigned]
+>   local $17 found: (i64, string) [read assigned]
+>   local $22 found: Choice [read assigned]
+>   local $26 value: Packet? [read]
+>   local $27 found: Packet [read assigned]
+>   local $32 found: i64 [read assigned]
+>   local $33 actual: i64 [read]
+>   local $34 expected: i64 [read]
+>   local $35 reason: string [read]
+>   local $36 actual: i64 [read]
+>   local $37 expected: i64 [read]
+>   local $38 reason: string [read]
+>   local $39 actual: (i64, string) [read]
+>   local $40 expected: (i64, string) [read]
+>   local $41 reason: string [read]
+>   local $42 actual: Choice [read]
+>   local $43 expected: Choice [read]
+>   local $44 reason: string [read]
+>   local $45 actual: string [read]
+>   local $46 expected: string [read]
+>   local $47 reason: string [read]
+>   local $48 actual: i64 [read]
+>   local $49 expected: i64 [read]
+>   local $50 reason: string [read]
 >   %0 = NewVariant #1 [7:i64] : i64?
->   %1 = Call std/rt_tests.stage_case/scalar[] (%0) : i64
->   %2 = Break L5 "" : never
->   %3 = Block - : string
->   %4 = Scope %3 [] : string
->   %5 = Store [$34] %1 : ()
->   %6 = Store [$35] 7:i64 : ()
->   %7 = Store [$36] %4 : ()
->   %8 = Read copy [$34] : i64
->   %9 = Read copy [$35] : i64
->   %10 = Read borrow [$36] : string
->   %11 = Call std/testing/check_equal[i64] (%8, %9, %10) : ()
->   %12 = Retain %11 Operation operand 2 #0 : ()
->   %13 = Break L11 - : never
->   %14 = Block - : ()
->   %15 = Scope %14 [] : ()
->   %16 = Drop [$36] : ()
->   %107 = Box #0 #0 : ()
->   %134 = Block - : ()
+>   %1 = Read copy [$32] : i64
+>   %2 = Block %1 : i64
+>   %3 = Unreachable  : never
+>   %4 = Block - : never
+>   %5 = Read copy [%0 as #1 .0] : i64
+>   %6 = Store [$32] %5 : ()
+>   %8 = Block - : never
+>   %11 = SwitchTag %0 [%8] : never
+>   %12 = Block - : never
+>   %13 = Match %0 [%12 %2 %4] : i64
+>   %14 = Break L12 %13 : never
+>   %15 = Block - : i64
+>   %16 = Scope %15 [] : i64
+>   %17 = Break L11 "" : never
+>   %18 = Block - : string
+>   %19 = Scope %18 [] : string
+>   %20 = Store [$48] %16 : ()
+>   %21 = Store [$49] 7:i64 : ()
+>   %22 = Store [$50] %19 : ()
+>   %23 = Read copy [$48] : i64
+>   %24 = Read copy [$49] : i64
+>   %25 = Read borrow [$50] : string
+>   %26 = Call std/testing/check_equal[i64] (%23, 7:i64, %25) : ()
+>   %27 = Retain %26 Operation operand 2 #0 : ()
+>   %28 = Break L18 - : never
+>   %29 = Block - : ()
+>   %30 = Scope %29 [] : ()
+>   %31 = Drop [$50] : ()
+>   %188 = Box #0 #0 : ()
+>   %248 = Block - : ()
     assert_equal(record(.Some(Packet { text: "kept" })).text, "kept")
->   %17 = NewStruct ["kept"] : Packet
->   %18 = NewVariant #1 [%17] : Packet?
->   %19 = Call std/rt_tests.stage_case/record[] (%18) : Packet
->   %20 = Read move [%19 .text] : string
->   %21 = Break L4 "" : never
->   %22 = Block - : string
->   %23 = Scope %22 [] : string
->   %24 = Store [$31] %20 : ()
->   %25 = Store [$32] "kept" : ()
->   %26 = Store [$33] %23 : ()
->   %27 = Read move [$31] : string
->   %28 = Intrinsic Empty [] : ()
->   %29 = Read move [$32] : string
->   %30 = Intrinsic Empty [] : ()
->   %31 = Read borrow [$33] : string
->   %32 = Call std/testing/check_equal[string] (%27, %29, %31) : ()
->   %33 = Retain %32 Operation operand 2 #0 : ()
->   %34 = Break L10 - : never
->   %35 = Block - : ()
->   %36 = Scope %35 [] : ()
->   %37 = Drop [$33] : ()
+>   %32 = NewStruct ["kept"] : Packet
+>   %33 = NewVariant #1 [%32] : Packet?
+>   %34 = Store [$26] %33 : ()
+>   %35 = Read move [$26] : Packet?
+>   %36 = Intrinsic Empty [] : ()
+>   %37 = Read move [$27] : Packet
+>   %38 = Intrinsic Empty [] : ()
+>   %39 = Block %37 : Packet
+>   %40 = Unreachable  : never
+>   %41 = Block - : never
+>   %42 = Read move [%35 as #1 .0] : Packet
+>   %43 = Intrinsic Empty [] : ()
+>   %44 = Store [$27] %42 : ()
+>   %46 = Block - : never
+>   %49 = SwitchTag %35 [%46] : never
+>   %50 = Block - : never
+>   %51 = Match %35 [%50 %39 %41] : Packet
+>   %52 = Break L10 %51 : never
+>   %53 = Block - : Packet
+>   %54 = Scope %53 [] : Packet
+>   %55 = Read move [%54 .text] : string
+>   %56 = Break L9 "" : never
+>   %57 = Block - : string
+>   %58 = Scope %57 [] : string
+>   %59 = Store [$45] %55 : ()
+>   %60 = Store [$46] "kept" : ()
+>   %61 = Store [$47] %58 : ()
+>   %62 = Read move [$45] : string
+>   %63 = Intrinsic Empty [] : ()
+>   %64 = Read move [$46] : string
+>   %65 = Intrinsic Empty [] : ()
+>   %66 = Read borrow [$47] : string
+>   %67 = Call std/testing/check_equal[string] (%62, %64, %66) : ()
+>   %68 = Retain %67 Operation operand 2 #0 : ()
+>   %69 = Break L17 - : never
+>   %70 = Block - : ()
+>   %71 = Scope %70 [] : ()
+>   %72 = Drop [$47] : ()
     assert_equal(variant(.Some(Choice::Text("variant"))), Choice::Text("variant"))
->   %38 = NewVariant #0 ["variant"] : Choice
->   %39 = NewVariant #1 [%38] : Choice?
->   %40 = Call std/rt_tests.stage_case/variant[] (%39) : Choice
->   %41 = Retain %40 Operation operand 0 #0 : ()
->   %42 = Drop [%39] : ()
->   %43 = NewVariant #0 ["variant"] : Choice
->   %44 = Break L3 "" : never
->   %45 = Block - : string
->   %46 = Scope %45 [] : string
->   %47 = Store [$28] %40 : ()
->   %48 = Store [$29] %43 : ()
->   %49 = Store [$30] %46 : ()
->   %50 = Read move [$28] : Choice
->   %51 = Intrinsic Empty [] : ()
->   %52 = Read move [$29] : Choice
->   %53 = Intrinsic Empty [] : ()
->   %54 = Read borrow [$30] : string
->   %55 = Call std/testing/check_equal[Choice] (%50, %52, %54) : ()
->   %56 = Retain %55 Operation operand 2 #0 : ()
->   %57 = Break L9 - : never
->   %58 = Block - : ()
->   %59 = Scope %58 [] : ()
->   %60 = Drop [$30] : ()
-    assert_equal(pair(.Some((9, "pair"))), (9, "pair"))
->   %61 = NewTuple - [9:i64 "pair"] : (i64, string)
->   %62 = NewVariant #1 [%61] : (i64, string)?
->   %63 = Call std/rt_tests.stage_case/pair[] (%62) : (i64, string)
->   %64 = Retain %63 Operation operand 0 #0 : ()
->   %65 = Drop [%62] : ()
->   %66 = NewTuple - [9:i64 "pair"] : (i64, string)
->   %67 = Break L2 "" : never
->   %68 = Block - : string
->   %69 = Scope %68 [] : string
->   %70 = Store [$25] %63 : ()
->   %71 = Store [$26] %66 : ()
->   %72 = Store [$27] %69 : ()
->   %73 = Read move [$25] : (i64, string)
->   %74 = Intrinsic Empty [] : ()
->   %75 = Read move [$26] : (i64, string)
+>   %73 = NewVariant #0 ["variant"] : Choice
+>   %74 = NewVariant #1 [%73] : Choice?
+>   %75 = Read move [$22] : Choice
 >   %76 = Intrinsic Empty [] : ()
->   %77 = Read borrow [$27] : string
->   %78 = Call std/testing/check_equal[(i64, string)] (%73, %75, %77) : ()
->   %79 = Retain %78 Operation operand 2 #0 : ()
->   %80 = Break L8 - : never
->   %81 = Block - : ()
->   %82 = Scope %81 [] : ()
->   %83 = Drop [$27] : ()
+>   %77 = Block %75 : Choice
+>   %78 = Unreachable  : never
+>   %79 = Block - : never
+>   %80 = Read move [%74 as #1 .0] : Choice
+>   %81 = Intrinsic Empty [] : ()
+>   %82 = Store [$22] %80 : ()
+>   %84 = Block - : never
+>   %87 = SwitchTag %74 [%84] : never
+>   %88 = Block - : never
+>   %89 = Match %74 [%88 %77 %79] : Choice
+>   %90 = Break L8 %89 : never
+>   %91 = Block - : Choice
+>   %92 = Scope %91 [] : Choice
+>   %93 = NewVariant #0 ["variant"] : Choice
+>   %94 = Break L7 "" : never
+>   %95 = Block - : string
+>   %96 = Scope %95 [] : string
+>   %97 = Store [$42] %92 : ()
+>   %98 = Store [$43] %93 : ()
+>   %99 = Store [$44] %96 : ()
+>   %100 = Read move [$42] : Choice
+>   %101 = Intrinsic Empty [] : ()
+>   %102 = Read move [$43] : Choice
+>   %103 = Intrinsic Empty [] : ()
+>   %104 = Read borrow [$44] : string
+>   %105 = Call std/testing/check_equal[Choice] (%100, %102, %104) : ()
+>   %106 = Retain %105 Operation operand 2 #0 : ()
+>   %107 = Break L16 - : never
+>   %108 = Block - : ()
+>   %109 = Scope %108 [] : ()
+>   %110 = Drop [$44] : ()
+    assert_equal(pair(.Some((9, "pair"))), (9, "pair"))
+>   %111 = NewTuple - [9:i64 "pair"] : (i64, string)
+>   %112 = NewVariant #1 [%111] : (i64, string)?
+>   %113 = Read move [$17] : (i64, string)
+>   %114 = Intrinsic Empty [] : ()
+>   %115 = Block %113 : (i64, string)
+>   %116 = Unreachable  : never
+>   %117 = Block - : never
+>   %118 = Read move [%112 as #1 .0] : (i64, string)
+>   %119 = Intrinsic Empty [] : ()
+>   %120 = Store [$17] %118 : ()
+>   %122 = Block - : never
+>   %125 = SwitchTag %112 [%122] : never
+>   %126 = Block - : never
+>   %127 = Match %112 [%126 %115 %117] : (i64, string)
+>   %128 = Break L6 %127 : never
+>   %129 = Block - : (i64, string)
+>   %130 = Scope %129 [] : (i64, string)
+>   %131 = NewTuple - [9:i64 "pair"] : (i64, string)
+>   %132 = Break L5 "" : never
+>   %133 = Block - : string
+>   %134 = Scope %133 [] : string
+>   %135 = Store [$39] %130 : ()
+>   %136 = Store [$40] %131 : ()
+>   %137 = Store [$41] %134 : ()
+>   %138 = Read move [$39] : (i64, string)
+>   %139 = Intrinsic Empty [] : ()
+>   %140 = Read move [$40] : (i64, string)
+>   %141 = Intrinsic Empty [] : ()
+>   %142 = Read borrow [$41] : string
+>   %143 = Call std/testing/check_equal[(i64, string)] (%138, %140, %142) : ()
+>   %144 = Retain %143 Operation operand 2 #0 : ()
+>   %145 = Break L15 - : never
+>   %146 = Block - : ()
+>   %147 = Scope %146 [] : ()
+>   %148 = Drop [$41] : ()
     assert_equal(callback(.Some(fn() -> i64: 11))(), 11)
->   %84 = Block 11:i64 : i64
->   %85 = Closure #1 : fn() -> i64
->   %86 = NewVariant #1 [%85] : (fn() -> i64)?
->   %87 = Call std/rt_tests.stage_case/callback[] (%86) : fn() -> i64
->   %88 = Retain %87 Operation operand 0 #0 : ()
->   %89 = Drop [%86] : ()
->   %90 = CallValue %87 [] : i64
->   %91 = Drop [%87] : ()
->   %92 = Break L1 "" : never
->   %93 = Block - : string
->   %94 = Scope %93 [] : string
->   %95 = Store [$22] %90 : ()
->   %96 = Store [$23] 11:i64 : ()
->   %97 = Store [$24] %94 : ()
->   %98 = Read copy [$22] : i64
->   %99 = Read copy [$23] : i64
->   %100 = Read borrow [$24] : string
->   %101 = Call std/testing/check_equal[i64] (%98, %99, %100) : ()
->   %102 = Retain %101 Operation operand 2 #0 : ()
->   %103 = Break L7 - : never
->   %104 = Block - : ()
->   %105 = Scope %104 [] : ()
->   %106 = Drop [$24] : ()
+>   %149 = Block 11:i64 : i64
+>   %150 = Closure #1 : fn() -> i64
+>   %151 = NewVariant #1 [%150] : (fn() -> i64)?
+>   %152 = Store [$11] %151 : ()
+>   %153 = Read borrow [$11] : (fn() -> i64)?
+>   %154 = Read move [$11 as #1 .0] : fn() -> i64
+>   %155 = Intrinsic Empty [] : ()
+>   %156 = Block %154 : fn() -> i64
+>   %157 = Unreachable  : never
+>   %158 = Block - : never
+>   %159 = Read borrow [%153 as #1 .0] : fn() -> i64
+>   %160 = Store [$12] %159 : ()
+>   %162 = Block - : never
+>   %165 = SwitchTag %153 [%162] : never
+>   %166 = Block - : never
+>   %167 = Match %153 [%166 %156 %158] : fn() -> i64
+>   %168 = Break L4 %167 : never
+>   %169 = Block - : fn() -> i64
+>   %170 = Scope %169 [] : fn() -> i64
+>   %171 = CallValue %170 [] : i64
+>   %172 = Drop [%170] : ()
+>   %173 = Break L3 "" : never
+>   %174 = Block - : string
+>   %175 = Scope %174 [] : string
+>   %176 = Store [$36] %171 : ()
+>   %177 = Store [$37] 11:i64 : ()
+>   %178 = Store [$38] %175 : ()
+>   %179 = Read copy [$36] : i64
+>   %180 = Read copy [$37] : i64
+>   %181 = Read borrow [$38] : string
+>   %182 = Call std/testing/check_equal[i64] (%179, 11:i64, %181) : ()
+>   %183 = Retain %182 Operation operand 2 #0 : ()
+>   %184 = Break L14 - : never
+>   %185 = Block - : ()
+>   %186 = Scope %185 [] : ()
+>   %187 = Drop [$38] : ()
     value := 13i64
->   %108 = Store [$0] 13:i64 : ()
+>   %189 = Store [$0] 13:i64 : ()
     assert_equal(*reference(.Some(&value)), 13)
->   %109 = Ref local frame [$0] : &i64
->   %110 = NewVariant #1 [%109] : &i64?
->   %111 = Call std/rt_tests.stage_case/reference[] (%110) : &i64
->   %112 = Retain %111 Operation operand 0 #0 : ()
->   %113 = LoanEnd [%110] : ()
->   %114 = Read copy [*%111] : i64
->   %115 = Drop [%111] : ()
->   %116 = Break L0 "" : never
->   %117 = Block - : string
->   %118 = Scope %117 [] : string
->   %119 = Store [$19] %114 : ()
->   %120 = Store [$20] 13:i64 : ()
->   %121 = Store [$21] %118 : ()
->   %122 = Read copy [$19] : i64
->   %123 = Read copy [$20] : i64
->   %124 = Read borrow [$21] : string
->   %125 = Call std/testing/check_equal[i64] (%122, %123, %124) : ()
->   %126 = Retain %125 Operation operand 2 #0 : ()
->   %127 = Break L6 - : never
->   %128 = Block - : ()
->   %129 = Scope %128 [] : ()
->   %130 = Drop [$21] : ()
->   %131 = Drop [$0] : ()
+>   %190 = Ref local frame [$0] : &i64
+>   %191 = NewVariant #1 [%190] : &i64?
+>   %192 = Store [$6] %191 : ()
+>   %193 = Read borrow [$6] : &i64?
+>   %194 = Read move [$6 as #1 .0] : &i64
+>   %195 = Intrinsic Empty [] : ()
+>   %196 = Block %194 : &i64
+>   %197 = Unreachable  : never
+>   %198 = Block - : never
+>   %199 = Read borrow [%193 as #1 .0] : &i64
+>   %200 = Store [$7] %199 : ()
+>   %202 = Block - : never
+>   %205 = SwitchTag %193 [%202] : never
+>   %206 = Block - : never
+>   %207 = Match %193 [%206 %196 %198] : &i64
+>   %208 = Break L2 %207 : never
+>   %209 = Block - : &i64
+>   %210 = Scope %209 [] : &i64
+>   %211 = Read copy [*%210] : i64
+>   %212 = Drop [%210] : ()
+>   %213 = Break L1 "" : never
+>   %214 = Block - : string
+>   %215 = Scope %214 [] : string
+>   %216 = Store [$33] %211 : ()
+>   %217 = Store [$34] 13:i64 : ()
+>   %218 = Store [$35] %215 : ()
+>   %219 = Read copy [$33] : i64
+>   %220 = Read copy [$34] : i64
+>   %221 = Read borrow [$35] : string
+>   %222 = Call std/testing/check_equal[i64] (%219, 13:i64, %221) : ()
+>   %223 = Retain %222 Operation operand 2 #0 : ()
+>   %224 = Break L13 - : never
+>   %225 = Block - : ()
+>   %226 = Scope %225 [] : ()
+>   %227 = Drop [$35] : ()
+>   %228 = Drop [$0] : ()
     _ := scalar(.None)
->   %132 = NewVariant #0 [] : i64?
->   %133 = Call std/rt_tests.stage_case/scalar[] (%132) : i64
+>   %229 = Block - : ()
+>   %230 = Block - : ()
+>   %231 = Block - : ()
+>   %233 = Block - : ()
+>   %234 = Call std/rt.bytes/panic_with[] ("integer-overflow", "typed range failure") : never
+>   %235 = Block - : never
+>   %243 = Block - : ()
+>   %244 = Scope %235 [] : never
+>   %245 = Break L0 %244 : never
+>   %246 = Block - : i64
+>   %247 = Scope %246 [] : i64
 >   storage sub 0: $0 slot
 >   summary kept [] writes

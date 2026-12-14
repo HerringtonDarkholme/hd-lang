@@ -140,13 +140,9 @@
     local.set $value'1
     block
       block
-        block
-          local.get $value'1
-          i32.eqz
-          br_if 1
-          br 0
-          unreachable
-        end
+        local.get $value'1
+        i32.eqz
+        br_if 0
         i32.const 1
         local.get $value'1
         i32.load $heap
@@ -161,15 +157,11 @@
     call $"release_value[Map[Key, i32]]"
     block
       block
-        block
-          local.get $t7
-          i32.eqz
-          br_if 1
-          local.get $t6
-          local.set $value'2
-          br 0
-          unreachable
-        end
+        local.get $t7
+        i32.eqz
+        br_if 0
+        local.get $t6
+        local.set $value'2
         br 1
       end
     end

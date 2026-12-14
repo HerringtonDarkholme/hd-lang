@@ -8,7 +8,6 @@
   (import "fixture" "rt:release_spilled" (func $rt:release_spilled (param i32 i32 i32)))
   (import "fixture" "unsigned_width" (func $unsigned_width (param i64) (result i32)))
   (import "fixture" "rt:str" (func $rt:str (param i32) (result i32)))
-  (import "fixture" "write_unsigned_sized" (func $write_unsigned_sized (param i64 i32 i32)))
   (import "fixture" "println[string]" (func $"println[string]" (param i32 i32 i32 i32)))
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
@@ -330,60 +329,110 @@
     i32.add
     global.set $stack
   )
-  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $t0 i64) (local $t1 i32) (local $t2 i64) (local $t3 i32) (local $t4 i32) (local $t5 i32) (local $t7 i32) (local $t6 i32) (local $t8 i32)
+  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $remaining'1 i64) (local $at i32) (local $remaining'2 i64) (local $t0 i32) (local $t1 i32) (local $t2 i32) (local $t3 i32) (local $t4 i32) (local $t5 i32)
     ;; 23 |     println("${marks(10, 3)} ${marks(0, 1)}")
     i32.const 10
     i32.const 3
     call $marks
     i64.extend_i32_u
-    local.tee $t0
+    local.tee $remaining'1
     call $unsigned_width
-    local.tee $t1
+    local.tee $at
     i32.const 0
     i32.const 1
     call $marks
     i64.extend_i32_u
-    local.tee $t2
+    local.tee $remaining'2
     call $unsigned_width
-    local.set $t3
-    local.tee $t4
+    local.set $t0
+    local.tee $t1
     i32.const 1
     i32.add
-    local.tee $t5
-    local.get $t3
-    i32.add
-    local.tee $t6
-    i32.const 16
-    local.set $t7
-    if
-      local.get $t6
-      call $rt:str
-      local.set $t7
-    end
+    local.tee $t2
     local.get $t0
-    local.get $t7
-    local.tee $t8
-    local.get $t1
-    call $write_unsigned_sized
-    local.get $t8
+    i32.add
+    local.tee $t3
+    i32.const 16
+    local.set $t4
+    if
+      local.get $t3
+      call $rt:str
+      local.set $t4
+    end
     local.get $t4
+    local.tee $t5
+    local.get $at
+    i32.add
+    local.set $at
+    block
+      loop
+        local.get $at
+        i32.const 1
+        i32.sub
+        local.tee $at
+        local.get $remaining'1
+        i64.const 10
+        i64.rem_u
+        i32.wrap_i64
+        i32.const 255
+        i32.and
+        i32.const 48
+        i32.add
+        i32.store8 $heap
+        local.get $remaining'1
+        i64.const 10
+        i64.div_u
+        local.tee $remaining'1
+        i64.const 0
+        i64.eq
+        br_if 1
+        br 0
+      end
+    end
+    local.get $t5
+    local.get $t1
     i32.add
     i32.const 32
     i32.store8 $heap
-    local.get $t2
-    local.get $t8
     local.get $t5
+    local.get $t2
     i32.add
+    local.get $t0
+    i32.add
+    local.set $at
+    block
+      loop
+        local.get $at
+        i32.const 1
+        i32.sub
+        local.tee $at
+        local.get $remaining'2
+        i64.const 10
+        i64.rem_u
+        i32.wrap_i64
+        i32.const 255
+        i32.and
+        i32.const 48
+        i32.add
+        i32.store8 $heap
+        local.get $remaining'2
+        i64.const 10
+        i64.div_u
+        local.tee $remaining'2
+        i64.const 0
+        i64.eq
+        br_if 1
+        br 0
+      end
+    end
+    local.get $t4
     local.get $t3
-    call $write_unsigned_sized
-    local.get $t7
-    local.get $t6
     local.get $provider0
     local.get $provider0.vtable
     call $"println[string]"
-    local.get $t7
+    local.get $t4
     if
-      local.get $t7
+      local.get $t4
       call $rt:release_ref
     end
   )

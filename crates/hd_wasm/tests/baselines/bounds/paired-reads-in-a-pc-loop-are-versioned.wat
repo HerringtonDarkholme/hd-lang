@@ -3,11 +3,6 @@
   (import "fixture" "heap" (memory $heap 1))
   (import "fixture" "table0" (table $table0 2 funcref))
   (func $run (param $ops i32) (param $args i32) (result i64) (local $pc i32) (local $acc i64) (local $t0 i32) (local $t1 i32) (local $op i64) (local $t2 i64)
-    ;; 7 |     let (pc, acc) = (0usize, 0i64)
-    block
-      br 0
-      unreachable
-    end
     ;; 8 |     while pc < ops.len():
     local.get $ops
     i32.load $heap offset=8

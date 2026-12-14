@@ -114,10 +114,7 @@
     ;; 33 |     total
     local.get $total
   )
-  (func $extended (param $xs i32) (param $stop i32) (param $later i32) (result i32) (local $cursor.at i32) (local $total i32) (local $t0 i32) (local $item i32)
-    ;; 36 |     let mut cursor = Position { at: 0, stop: stop }
-    i32.const 0
-    local.set $cursor.at
+  (func $extended (param $xs i32) (param $stop i32) (param $later i32) (result i32) (local $total i32) (local $t0 i32)
     ;; 38 |     while true:
     local.get $xs
     i32.load $heap offset=8
@@ -130,15 +127,15 @@
     ;; 39 |         let .Some(item) = cursor.next() else:
         block
           block
-            local.get $cursor.at
-            local.get $stop
-            i32.ge_u
-            br_if 0
-            local.get $cursor.at
-            local.tee $item
-            i32.const 1
-            i32.add
-            local.set $cursor.at
+            block
+              block
+                i32.const 0
+                local.get $stop
+                i32.ge_u
+                br_if 2
+                br 1
+              end
+            end
             br 1
           end
           block
@@ -156,7 +153,7 @@
           end
         end
     ;; 44 |         total += xs[item]
-        local.get $item
+        i32.const 0
         local.get $t0
         i32.ge_u
         if
@@ -170,10 +167,6 @@
         end
         local.get $total
         local.get $xs
-        local.get $item
-        i32.const 4
-        i32.mul
-        i32.add
         i32.load $heap
         i32.add
         local.set $total

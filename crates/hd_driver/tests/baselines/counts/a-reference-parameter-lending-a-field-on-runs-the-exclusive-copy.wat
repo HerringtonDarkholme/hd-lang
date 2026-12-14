@@ -2,11 +2,11 @@
 (module
   (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "release_value[Bag]" (func $"release_value[Bag]" (param i32)))
-  (import "fixture" "impl[T, I < Unsigned] Index[I] for List[T].index[Bag, usize]" (func $"impl[T, I < Unsigned] Index[I] for List[T].index[Bag, usize]" (param i32 i32) (result i32)))
-  (import "fixture" "release_value[List[Bag]]" (func $"release_value[List[Bag]]" (param i32)))
+  (import "fixture" "rt:release_spilled" (func $rt:release_spilled (param i32 i32 i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
+  (import "fixture" "table0" (table $table0 2 funcref))
   (func $run (param $t1 i32) (param $t2 i32) (param $t3 i32) (param $count i32) (result i32) (local $t0 i32)
     ;; 32 |     sum_bag(&bag, count)
     global.get $stack
@@ -73,64 +73,27 @@
     local.get $count
     return_call $total
   )
-  (func $run_element (param $t1 i32) (param $t2 i32) (param $t3 i32) (param $count i32) (result i32) (local $t0 i32)
+  (func $run_element (param $bags.buffer.ptr i32) (param $bags.buffer.capacity i32) (param $bags.len i32) (param $count i32) (result i32)
     ;; 35 |     sum_bag(&bags[0], count)
-    global.get $stack
-    global.get $stack_limit
-    i32.sub
-    i32.const 40
-    i32.lt_u
+    i32.const 0
+    local.get $bags.len
+    i32.ge_u
     if
-      call $rt:panic
+      i32.const 391 ;; &"index-out-of-bounds"
+      i32.const 19
+      i32.const 410 ;; &"list index out of bounds"
+      i32.const 24
+      i32.const 0
+      call_indirect $table0 (param i32 i32 i32 i32)
       unreachable
     end
-    global.get $stack
-    i32.const 40
-    i32.sub
-    local.tee $t0
-    global.set $stack
-    local.get $t0
-    i64.const 0
-    i64.store $heap
-    local.get $t0
-    local.get $t1
-    i32.store $heap offset=8
-    local.get $t0
-    local.get $t2
-    i32.store $heap offset=12
-    local.get $t0
-    local.get $t3
-    i32.store $heap offset=16
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=20
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=24
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=28
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=32
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=36
-    local.get $t0
-    i32.const 8
-    i32.add
-    i32.const 0
-    call $"impl[T, I < Unsigned] Index[I] for List[T].index[Bag, usize]"
+    local.get $bags.buffer.ptr
     local.get $count
     call $sum_bag
-    local.get $t0
-    i32.const 8
-    i32.add
-    call $"release_value[List[Bag]]"
-    local.get $t0
-    i32.const 40
-    i32.add
-    global.set $stack
+    local.get $bags.buffer.ptr
+    local.get $bags.buffer.capacity
+    local.get $bags.len
+    call $rt:release_spilled
   )
   (func $bump (param $count i32)
     ;; 17 |     *count += 1

@@ -2,7 +2,7 @@
 (module
   (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "release_value[List[List[f64]]]" (func $"release_value[List[List[f64]]]" (param i32)))
-  (import "fixture" "impl[T] List[T].with_capacity[f64]" (func $"impl[T] List[T].with_capacity[f64]" (param i32) (result i32 i32 i32)))
+  (import "fixture" "room" (func $room (param i32 i32 i32) (result i32)))
   (import "fixture" "impl[T] List[T].reserve_for[List[f64]]" (func $"impl[T] List[T].reserve_for[List[f64]]" (param i32 i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
@@ -130,13 +130,13 @@
     i32.add
     global.set $stack
   )
-  (func $grow (param $t i32) (local $t2 i32) (local $t1 i32) (local $t0 i32) (local $size i32) (local $t3 i32)
+  (func $grow (param $t i32) (local $t0 i32) (local $size i32) (local $t1 i32)
     ;; 9 |     t.push([])
     i32.const 0
-    call $"impl[T] List[T].with_capacity[f64]"
+    i32.const 8
+    i32.const 8
+    call $room
     local.set $t0
-    local.set $t1
-    local.set $t2
     local.get $t
     i32.load $heap offset=8
     local.set $size
@@ -171,14 +171,14 @@
     i32.const 12
     i32.mul
     i32.add
-    local.tee $t3
-    local.get $t2
-    i32.store $heap
-    local.get $t3
-    local.get $t1
-    i32.store $heap offset=4
-    local.get $t3
+    local.tee $t1
     local.get $t0
+    i32.store $heap
+    local.get $t1
+    i32.const 0
+    i32.store $heap offset=4
+    local.get $t1
+    i32.const 0
     i32.store $heap offset=8
     local.get $t
     local.get $size
