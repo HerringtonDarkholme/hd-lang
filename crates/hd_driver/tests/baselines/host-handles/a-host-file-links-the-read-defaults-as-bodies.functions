@@ -498,6 +498,7 @@ std/rt.memory/impl[T] Buffer[T].grow#0 [u32]
 std/rt.checked/allocate#0
 std/rt.cycle/keep#0
 std/rt.bytes/impl ByteBuffer for TextBuffer.take_text#0
+std/rt.checked/quarantine#0
 std/rt.memory/impl[T] Buffer[T].take#0 [u8]
 std/collections.list/impl[T] Drop for List[T].drop#0 [u64]
 std/encoding.json/push_escaped#0
@@ -589,6 +590,7 @@ std/text/impl StringBuilder.room_text#0
 std/collections.list/impl ByteBuffer for List[u8].take_text#0
 std/rt.checked/live#0
 std/rt.memory/impl[T] Drop for Run[T].drop#0 [u8]
+std/rt.checked/freed#0
 std/collections.map/impl[K < Eq & Hash, V] Drop for Map[K, V].drop#0 [usize, usize]
 std/rt.memory/impl[T] Buffer[T].capacity#0 [u8]
 std/collections.list/impl[T] Drop for List[T].drop#0 [(string, *std.meta.Inspectable)]
@@ -614,6 +616,7 @@ std/collections.list/impl[T] Drop for List[T].drop#0 [string]
 std/fs/error Display for FsError.to_string#0
 std/format/format_int#0 [usize]
 std/rt.checked/fail#0
+std/rt.checked/link#0
 std/rt.alloc/start#0
 std/rt.alloc/free_block#0
 std/encoding.json/impl[P < TextPolicy, L < TextLayout] TextWriter[P, L].add_key#0 [std.encoding.json.ObservedText, std.encoding.json.CompactLayout]
@@ -630,6 +633,7 @@ std/rt.checked/retain_known#0
 std/rt.checked/poison#0
 std/rt.alloc/lower_hint#0
 std/rt.checked/counted#0
+std/rt.checked/intact#0
 std/rt.bytes/impl TextBuffer #2.grow_bytes#0
 std/collections.list/impl[T] List[T].pop#0 [usize]
 std/rt.checked/release#0
@@ -645,6 +649,7 @@ std/rt.cycle/collection_due#0
 std/rt.checked/freeable#0
 std/encoding.json/impl[P < TextPolicy, L < TextLayout] TextWriter[P, L].start#0 [std.encoding.json.TrustedText, std.encoding.json.CompactLayout]
 std/rt.scan/utf8_vector_start#6
+std/rt.checked/stale#0
 std/text/impl StringBuilder.build#0
 std/rt.checked/skipped_tests#0
 std/rt.memory/impl[T] Drop for Buffer[T].drop#0 [std.encoding.json.ObjectEntry]
@@ -684,6 +689,7 @@ std/collections.list/impl[T] List[T].reserve_for#0 [std.encoding.json.Json]
 std/text/impl StringBuilder.new#0
 std/result/expect_failed#0
 std/rt.alloc/set#0
+std/rt.checked/evict#0
 std/rt.memory/impl[T] Buffer[T].new#0 [u64]
 std/rt.scan/utf8_vector_start#1
 std/collections.list/impl[T] Drop for ListIntoIter[T].drop#0 [u8]

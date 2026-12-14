@@ -2601,13 +2601,13 @@
     local.get $t0
     i32.const 48
     i32.add
-    i32.const 900 ;; &"ab"
+    i32.const 952 ;; &"ab"
     i32.const 2
     call $"impl[T] FromListLiteral[T] for List[T].literal_push[string]"
     local.get $t0
     i32.const 48
     i32.add
-    i32.const 902 ;; &"c"
+    i32.const 954 ;; &"c"
     i32.const 1
     call $"impl[T] FromListLiteral[T] for List[T].literal_push[string]"
     local.get $t0
@@ -2682,7 +2682,7 @@
     local.get $t0
     i32.const 0
     i32.store $heap offset=96
-    i32.const 896 ;; &vtable[nothing#adapter]
+    i32.const 948 ;; &vtable[nothing#adapter]
     call $after_call
     i64.extend_i32_s
     local.tee $t7

@@ -174,6 +174,7 @@ std/rt.checked/retain#0
 std/rt.memory/impl[T] Buffer[T].grow#0 [u32]
 std/rt.checked/allocate#0
 std/rt.cycle/keep#0
+std/rt.checked/quarantine#0
 std/collections.list/impl[T] Drop for List[T].drop#0 [u64]
 std/collections.list/impl[T] List[T].reserve_for#0 [u64]
 std/rt.alloc/block_of#0
@@ -214,6 +215,7 @@ std/text/impl StringBuilder.value_new#0
 std/text/impl StringBuilder.room_text#0
 std/rt.checked/live#0
 app/main/read#0
+std/rt.checked/freed#0
 std/rt.entry/host_provider#0 [Console]
 std/rt.checked/released#0
 std/rt.cycle/set_item#0
@@ -226,6 +228,7 @@ std/rt.alloc/extend#0
 std/rt.alloc/span_pages#0
 std/collections.list/impl[T] Drop for List[T].drop#0 [u32]
 std/rt.checked/fail#0
+std/rt.checked/link#0
 std/rt.alloc/start#0
 std/rt.alloc/free_block#0
 std/rt.bytes/unsigned_width#0
@@ -236,6 +239,7 @@ std/rt.checked/poison#0
 std/rt.alloc/lower_hint#0
 std/rt.checked/counted#0
 std/collections.list/impl[T] List[T].reserve_for#0 [u32]
+std/rt.checked/intact#0
 std/rt.checked/release#0
 std/format/format_int#0 [i32]
 std/iter/impl[T] FromListLiteral[T] for List[T].literal_push#0 [u64]
@@ -243,6 +247,7 @@ std/rt.cycle/clear#0
 std/iter/impl[T] FromListLiteral[T] for List[T].literal_with_capacity#0 [u32]
 std/rt.cycle/collection_due#0
 std/rt.checked/freeable#0
+std/rt.checked/stale#0
 std/rt.checked/skipped_tests#0
 std/num/Integer.max_value#0 [usize]
 std/console/println#0 [i32]
@@ -257,6 +262,7 @@ std/rt.memory/impl[T] Buffer[T].grow#0 [u64]
 std/collections.list/growth_capacity#0
 std/rt.cycle/visit#0
 std/rt.alloc/set#0
+std/rt.checked/evict#0
 std/rt.memory/impl[T] Buffer[T].new#0 [u64]
 std/rt.cycle/collect#0
 std/rt.cycle/due#0
@@ -440,6 +446,7 @@ std/rt.cycle/takes_part#0
 std/rt.checked/retain#0
 std/rt.memory/impl[T] Buffer[T].grow#0 [u32]
 std/rt.checked/allocate#0
+std/rt.checked/quarantine#0
 std/collections.list/impl[T] Drop for List[T].drop#0 [u64]
 std/collections.list/impl[T] List[T].reserve_for#0 [u64]
 std/rt.alloc/block_of#0
@@ -473,13 +480,16 @@ std/rt.alloc/start#0
 std/rt.alloc/free_block#0
 std/rt.bytes/unsigned_width#0
 std/rt.cycle/hold_room#0
+std/rt.checked/poison#0
 std/rt.checked/counted#0
 std/collections.list/impl[T] List[T].reserve_for#0 [u32]
+std/rt.checked/intact#0
 std/rt.checked/release#0
 std/format/format_int#0 [i32]
 std/iter/impl[T] FromListLiteral[T] for List[T].literal_push#0 [u64]
 std/rt.cycle/collection_due#0
 std/rt.checked/freeable#0
+std/rt.checked/stale#0
 std/rt.checked/skipped_tests#0
 std/console/println#0 [i32]
 std/rt.checked/hold#0
@@ -488,6 +498,7 @@ std/collections.list/impl[T] List[T].with_capacity#0 [*std.meta.Inspectable]
 std/rt.memory/impl[T] Buffer[T].grow#0 [u64]
 std/collections.list/growth_capacity#0
 std/rt.cycle/visit#0
+std/rt.checked/evict#0
 std/rt.cycle/collect#0
 std/rt.cycle/due#0
 std/rt.bytes/write_unsigned_sized#0

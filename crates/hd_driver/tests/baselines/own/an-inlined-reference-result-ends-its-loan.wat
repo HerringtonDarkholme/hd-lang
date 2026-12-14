@@ -80,7 +80,7 @@
       call $"impl Slots.get_ref"
       local.set $t0
       local.get $t0
-      i32.const 1062 ;; &"slot"
+      i32.const 1117 ;; &"slot"
       i32.const 4
       call $"impl[T] T?.expect[&string]"
       local.set $t0

@@ -2023,7 +2023,7 @@
       local.get $t2
       call $"assert_equal[std.time.Timestamp]"
     ;; 34 |     assert_equal(parsed("0.0000000000025h"), 9)
-      i32.const 4924 ;; &"0.0000000000025h"
+      i32.const 4976 ;; &"0.0000000000025h"
       i32.const 16
       call $parsed
       local.set $value
@@ -2266,7 +2266,7 @@
         end
         local.get $t4
         if
-          i32.const 3633 ;; &"Duration::from_secs_f64 with NaN"
+          i32.const 3686 ;; &"Duration::from_secs_f64 with NaN"
           i32.const 32
           i32.const 28
           call_indirect $table0 (param i32 i32)
@@ -2359,7 +2359,7 @@
           local.set $t10
           local.get $t10
           i32.const 0
-          i32.const 3665 ;; &"Duration::from_secs_f64 with a negative value: "
+          i32.const 3718 ;; &"Duration::from_secs_f64 with a negative value: "
           i32.const 47
           call $"impl StringBuilder.room_text"
           local.get $t10
@@ -2381,7 +2381,7 @@
         if
           i32.const 2458 ;; &"integer-overflow"
           i32.const 16
-          i32.const 3712 ;; &"Duration::from_secs_f64 with an infinite value"
+          i32.const 3765 ;; &"Duration::from_secs_f64 with an infinite value"
           i32.const 46
           i32.const 24
           call_indirect $table0 (param i32 i32 i32 i32)
@@ -2654,7 +2654,7 @@
             local.set $t10
             local.get $t10
             i32.const 0
-            i32.const 3758 ;; &"Duration::from_secs_f64 overflows: "
+            i32.const 3811 ;; &"Duration::from_secs_f64 overflows: "
             i32.const 35
             call $"impl StringBuilder.room_text"
             local.get $t10
@@ -2934,7 +2934,7 @@
           local.set $t10
           local.get $t10
           i32.const 0
-          i32.const 3758 ;; &"Duration::from_secs_f64 overflows: "
+          i32.const 3811 ;; &"Duration::from_secs_f64 overflows: "
           i32.const 35
           call $"impl StringBuilder.room_text"
           local.get $t10

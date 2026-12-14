@@ -3,9 +3,12 @@
 # in place of std.rt.alloc's counts. A runtime module, so only std may use
 # it (spec/lang/10-modules.md#r-module.rt.std-only).
 #
-# Each block it frees is filled with POISON and never reused, so a later
-# count change through it is caught here, and a read of it finds a value
-# no live object holds. A new block is filled with FRESH, so a read
+# Each block it frees is filled with POISON and kept from reuse in a
+# quarantine, so a later count change through it is caught here, and a
+# read of it finds a value no live object holds. The quarantine is a FIFO
+# bounded in bytes, as AddressSanitizer's is: past its budget, the oldest
+# block is checked for a write since its free and goes back to
+# std.rt.alloc. A new block is filled with FRESH, so a read
 # before its constructor's store finds no zeros to hide behind. Every
 # retain and release checks that its block holds a live count, and the
 # entry's audit at exit checks that every block was freed.
@@ -17,7 +20,7 @@
 # Its failure messages interpolate numbers through `std.format`, and only a
 # checked build links it, so it is a unit of its own (rt/checked).
 use std.format.{Display}
-use std.rt.alloc.{alloc, block_bytes, block_of, shared_held}
+use std.rt.alloc.{alloc, block_bytes, block_of, free_block, shared_held}
 use std.rt.cycle.{keep, suspect}
 use std.rt.memory.{
     atomic_add_u32,
@@ -25,6 +28,7 @@ use std.rt.memory.{
     atomic_sub_u32,
     fill,
     load_u32,
+    load_u64,
     pages,
     store_u32,
 }
@@ -42,6 +46,27 @@ BUFFERED := 0x40000000
 let held: usize = 0
 # How many blocks `allocate` has given over the program's run.
 let given: usize = 0
+
+# The bytes of the blocks this instance's `allocate` gave and its `free`
+# has not taken back. In a program with threads, one thread may free what
+# another allocated, so each instance's total is its own estimate, never
+# below 0.
+let live_bytes: usize = 0
+
+# The quarantine: a FIFO of freed blocks, oldest first, linked through
+# each block's last word, so it never allocates: a free may run where no
+# allocation may, as a thread's last steps. `newest` is 0 when it is
+# empty; `quarantined` is how many bytes its blocks hold. Each instance
+# keeps its own, so no thread waits on another's frees, and a thread
+# drains its own before its heap retires (`drain_quarantine`).
+let oldest: usize = 0
+let newest: usize = 0
+let quarantined: usize = 0
+
+# The quarantine's budget never falls below this, so a program with a small
+# heap still keeps its last mebibyte of frees poisoned.
+FLOOR := 1048576
+POISON_WORDS := u64(0xdededededededede)
 
 # How many counts `retain` added and `release` took, over the program's
 # run: what the entry exports as `hd.counts` for measuring elision.
@@ -101,7 +126,9 @@ pub fn allocate(size: usize) -> usize:
     hold(true)
     given = given + 1
     block := alloc(size)
-    fill(block, 0xa5, block_bytes(block))
+    bytes := block_bytes(block)
+    fill(block, 0xa5, bytes)
+    live_bytes = live_bytes + bytes
     block
 
 ## Frees the block at `block`: fills it with POISON bytes and keeps it from reuse; a second free of it panics.
@@ -125,8 +152,72 @@ fn freeable(block: usize) -> void:
         fail("double free of the block at ${block}")
 
 fn poison(block: usize) -> void:
-    fill(block, 0xde, block_bytes(block))
+    bytes := block_bytes(block)
+    fill(block, 0xde, bytes)
     hold(false)
+    live_bytes = if live_bytes > bytes: live_bytes - bytes else: 0
+    quarantine(block, bytes)
+
+# Queues the freed `block` of `bytes` bytes, then gives the oldest blocks
+# back to std.rt.alloc while the quarantine holds more than its budget:
+# the live bytes, at least FLOOR, so a checked heap stays within about
+# twice its live bytes. O(1) per free, and one scan per block given back.
+fn quarantine(block: usize, bytes: usize) -> void:
+    store_u32(link(block, bytes), 0)
+    if newest == 0:
+        oldest = block
+    else:
+        store_u32(link(newest, block_bytes(newest)), u32(block))
+    newest = block
+    quarantined = quarantined + bytes
+    budget := if live_bytes > FLOOR: live_bytes else: FLOOR
+    while quarantined > budget:
+        evict()
+
+# The word of a quarantined block that names the next one: its last. Every
+# block is at least 16 bytes, so its count and descriptor words keep their
+# POISON.
+fn link(block: usize, bytes: usize) -> usize:
+    block + bytes - 4
+
+# Gives the oldest quarantined block back to std.rt.alloc, once its
+# poison shows no write since its free.
+fn evict() -> void:
+    block := oldest
+    bytes := block_bytes(block)
+    intact(block, bytes)
+    oldest = usize(load_u32(link(block, bytes)))
+    if oldest == 0:
+        newest = 0
+    quarantined = quarantined - bytes
+    free_block(block)
+
+## Gives every quarantined block back to the allocator, oldest first, each checked for a write since its free: a thread's last step before its heap retires, so no block stays out of reach.
+pub fn drain_quarantine() -> void:
+    while newest != 0:
+        evict()
+
+# Panics unless the freed `block` of `bytes` bytes still holds only POISON
+# before its link word: a write through a stale reference after its free
+# changed it.
+fn intact(block: usize, bytes: usize) -> void:
+    end := link(block, bytes)
+    let at = block
+    while at + 8 <= end:
+        if load_u64(at) != POISON_WORDS:
+            stale(block, at)
+        at = at + 8
+    if at < end && usize(load_u32(at)) != POISON:
+        stale(block, at)
+
+# Fails for the write at the first changed word of the 8 bytes at `at`.
+fn stale(block: usize, at: usize) -> never:
+    word := if usize(load_u32(at)) != POISON: at else: at + 4
+    fail("write to the freed block at ${block}, ${word - block} bytes in, after its free")
+
+## How many bytes of freed blocks the quarantine holds, kept from reuse.
+pub fn quarantined_bytes() -> usize:
+    quarantined
 
 ## Adds one to the count of the block that holds `address`, as `std.rt.alloc.retain` does, after checking the block holds a live count.
 pub fn retain(address: usize) -> void:
@@ -231,6 +322,11 @@ pub fn released() -> u64:
 
 ## Panics unless exactly `expected` blocks are allocated and not yet freed: the audit at a program's or a test case's end.
 pub fn audit(expected: usize) -> void:
+    let block = if newest == 0: 0 else: oldest
+    while block != 0:
+        bytes := block_bytes(block)
+        intact(block, bytes)
+        block = usize(load_u32(link(block, bytes)))
     held := live()
     if held > expected:
         first := first_live()
@@ -241,15 +337,15 @@ pub fn audit(expected: usize) -> void:
         fail("${expected - held} more blocks freed than the audit expected")
 
 # The lowest block that holds a count, which is a live object: a freed
-# block holds POISON, and an unwritten one FRESH or the zeros of a new
-# page.
+# block holds POISON (past its first word, once std.rt.alloc has it back),
+# and an unwritten one FRESH or the zeros of a new page.
 fn first_live() -> usize:
     end := pages() * 65536
     let at: usize = 16
     while at < end:
         if block_of(at) == at:
             count := usize(load_u32(at))
-            if count != 0 && count != POISON && count != FRESH:
+            if count != 0 && count != POISON && count != FRESH && !freed(at):
                 return at
         at = at + 16
     0
@@ -258,11 +354,17 @@ fn first_live() -> usize:
 # a freed block's or a block with no count panics.
 fn counted(block: usize, what: string) -> usize:
     count := usize(load_u32(block))
-    if count == POISON:
+    if count == POISON || freed(block):
         fail("${what} of the freed block at ${block}")
     if count == 0 || count == FRESH:
         fail("${what} of the block at ${block}, which holds no count")
     count
+
+# Whether the block at `block` was freed: a quarantined block is POISON,
+# and one std.rt.alloc has back keeps it past the link in its first word.
+# No counted object's descriptor word is POISON, which names no table slot.
+fn freed(block: usize) -> bool:
+    usize(load_u32(block + 4)) == POISON
 
 fn fail(message: string) -> never:
     panic_with("count-audit", message)

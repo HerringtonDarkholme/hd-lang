@@ -4,7 +4,7 @@
 # cases on the linear backend (crates/hd_driver/tests/conformance.rs,
 # `STD_RT_TESTS`). Each case reads only the blocks it allocates itself.
 use std.rt.alloc.{block_of}
-use std.rt.checked.{allocate, free, live, release, retain}
+use std.rt.checked.{allocate, free, live, quarantined_bytes, release, retain}
 use std.rt.memory.{load_u32, load_u8, load_u64, store_u32}
 use std.rt.checked_report.{collected, pointer}
 use std.rt.cycle.{collect, suspect, visit}
@@ -34,14 +34,23 @@ tests:
         free(a)
         assert(live() == before, "a free takes it back")
 
-    it("a freed block is poisoned and never given again"):
+    it("a freed block is poisoned and kept from reuse in the quarantine"):
         a := allocate(24)
         free(a)
         assert(usize(load_u32(a)) == POISON, "its first word is poison")
-        assert(load_u8(a + 31) == 0xde, "and so is its last byte")
+        # Its last word links the quarantine's next block.
+        assert(load_u8(a + 27) == 0xde, "and so is its last byte before the link")
         b := allocate(24)
         assert(b != a, "a new block is another slot")
         free(b)
+
+    it("the quarantine stays within its budget as blocks pass through it"):
+        let i: usize = 0
+        while i < 40:
+            free(allocate(65536))
+            i = i + 1
+        assert(quarantined_bytes() <= 1048576, "the oldest blocks went back")
+        assert(quarantined_bytes() > 0, "the newest stay")
 
     it("a large block is poisoned whole"):
         run := allocate(70000)

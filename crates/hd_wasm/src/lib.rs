@@ -457,14 +457,16 @@ const REPORT_FNS: &[&str] = &[
 #[cfg(not(feature = "checked-report"))]
 const REPORT_FNS: &[&str] = &[];
 
-/// Checked-only metrics follow the ordinary checked entry points. Keep
-/// these at the end so optional reporter hooks retain their existing slots.
-pub const CHECKED_METRICS_FNS: [&str; 5] = [
+/// Checked-only metrics, then the quarantine's drain, follow the ordinary
+/// checked entry points. Keep these at the end so optional reporter hooks
+/// retain their existing slots.
+pub const CHECKED_METRICS_FNS: [&str; 6] = [
     "observe_unique",
     "unique_checks",
     "no_op_counts",
     "skipped_test",
     "skipped_tests",
+    "drain_quarantine",
 ];
 
 /// The cycle collector (`crates/hd_wasm/DESIGN.md` §23.28), which both
@@ -643,6 +645,9 @@ pub struct Checked {
     pub no_op_counts: Hash128,
     pub skipped_test: Hash128,
     pub skipped_tests: Hash128,
+    /// `drain_quarantine()`, which gives every quarantined block back to
+    /// the allocator: a thread's last step before its heap retires.
+    pub drain_quarantine: Hash128,
     /// The report's hooks, when the build asked for its report.
     pub report: Option<Report>,
 }
@@ -713,11 +718,12 @@ impl Runtime {
                         audit: c[1],
                         retained: c[2],
                         released: c[3],
-                        observe_unique: c[c.len() - 5],
-                        unique_checks: c[c.len() - 4],
-                        no_op_counts: c[c.len() - 3],
-                        skipped_test: c[c.len() - 2],
-                        skipped_tests: c[c.len() - 1],
+                        observe_unique: c[c.len() - 6],
+                        unique_checks: c[c.len() - 5],
+                        no_op_counts: c[c.len() - 4],
+                        skipped_test: c[c.len() - 3],
+                        skipped_tests: c[c.len() - 2],
+                        drain_quarantine: c[c.len() - 1],
                         report,
                     }),
                     rest,

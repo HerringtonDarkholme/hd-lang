@@ -1634,11 +1634,32 @@ is unchanged.
   emitted code calls its `allocate`, `free`, `retain` and `release` by
   key, as it calls the plain ones (§23.16). Optional host-side reporting
   also adds the descriptor metadata described below.
-- **Poison, and no reuse.** A new block is filled with `0xa5` bytes, so
-  a read before its constructor's store finds no zeros. A freed block is
-  filled with `0xde` bytes and never goes back to the allocator, so a
-  stale reference reads poison, never a newer object. A free of an
-  address that is not a block's start, or of a poisoned block, fails.
+- **Poison, and a quarantine.** A new block is filled with `0xa5`
+  bytes, so a read before its constructor's store finds no zeros. A
+  freed block is filled with `0xde` bytes and joins a FIFO quarantine, as
+  AddressSanitizer's allocator does, so a stale reference reads poison,
+  never a newer object. A free of an address that is not a block's
+  start, or of a poisoned block, fails.
+- **The quarantine's budget.** Once the quarantine holds more bytes than
+  the live blocks do, at least 1 MiB, its oldest block leaves it. Its
+  poison is checked first, so a write through a stale reference fails
+  there, naming the block and the offset. Then the block goes back to
+  `std.rt.alloc`. A checked heap so stays within about twice its live
+  bytes; the regex property test, which passed 2 GiB without reuse, stays
+  under 32 MiB. Cost: O(1) per free, plus one scan of each block that
+  leaves.
+- **No storage of its own.** The FIFO is linked through each queued
+  block's last word, so a free never allocates: a free may run where an
+  allocation may not, as in a thread's last steps. Each instance keeps its
+  own quarantine. A thread drains its own before its heap retires
+  (`drain_quarantine`, from `rt:thread_start`), so no block stays out of
+  reach when the thread ends.
+- **After it leaves.** A block back in the allocator keeps its poisoned
+  descriptor word until it is reused, and no counted object's descriptor
+  word is poison, so a count change through it still fails. Once the block
+  is reused, a stale reference reaches the new object, as under
+  AddressSanitizer. The exit audit checks the poison of every block still
+  in the quarantine.
 - **Counts audited.** `retain` and `release` fail on a block whose count
   word is poison, a freed object, or 0 or fresh, a block with no count.
 - **No copied buffers.** A `std.rt.memory.Buffer` is not copyable and
@@ -1657,7 +1678,8 @@ is unchanged.
   scenario has no audit.
 - **The leak report** names the lowest live block: its address, count,
   descriptor word and size, found by scanning the heap, since a freed
-  block holds poison and an unwritten one fresh bytes or zeros.
+  block holds poison (past its first word once the allocator has it back)
+  and an unwritten one fresh bytes or zeros.
 - **Failures** panic `count-audit` with what failed, the block's address
   or the number of blocks leaked. It is not a stable panic category
   (`flow.panic.known-categories`): only a bug of this backend or its
