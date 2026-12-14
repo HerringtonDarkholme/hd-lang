@@ -455,7 +455,7 @@ fn show_pretty(value: Json) -> string:
 
 | Rule | Method | Result |
 | --- | --- | --- |
-| r[std-json.value.pretty] `pretty` | `pub fn pretty(&self) -> string` | the pretty text of `self` |
+| r[std-json.value.pretty.indent-width] `pretty` | `pub fn pretty(&self, indent: usize = 2) -> string` | the pretty text of `self` |
 
 > **Why.** Text output of a value is a method, as `to_rfc3339()` and
 > `to_fixed(n)` are. One spelling is enough, so there is no free
@@ -487,11 +487,13 @@ fn demo() -> string:
 
 ### Pretty Text
 
-1. r[std-json.pretty.layout] `pretty` writes the compact text's tokens with each item of an array and each entry of an object on its own line. Each line is indented by two spaces for each level of nesting.
-2. r[std-json.pretty.separator] An entry is `"key": value`, with one space after the colon. A comma follows every item or entry but the last, with no space before it.
-3. r[std-json.pretty.empty] An empty array prints as `[]` and an empty object as `{}`, on one line.
-4. r[std-json.pretty.scalar] A value that is not an array or an object prints as its compact text, with no line break.
-5. r[std-json.pretty.no-trailing] The text ends with its last bracket, brace, or scalar: no trailing space, no final line break.
+1. r[std-json.pretty.lines] `pretty` writes the compact text's tokens with each array item and each object entry on its own line.
+2. r[std-json.pretty.indent-width] Each line is indented by `indent` spaces for each level of nesting.
+3. r[std-json.pretty.indent-zero] An `indent` of zero preserves line breaks and adds no indentation.
+4. r[std-json.pretty.separator] An entry is `"key": value`, with one space after the colon. A comma follows every item or entry but the last, with no space before it.
+5. r[std-json.pretty.empty] An empty array prints as `[]` and an empty object as `{}`, on one line.
+6. r[std-json.pretty.scalar] A value that is not an array or an object prints as its compact text, with no line break.
+7. r[std-json.pretty.no-trailing] The text ends with its last bracket, brace, or scalar: no trailing space, no final line break.
 
 | `Json` | `pretty` text |
 | --- | --- |
@@ -539,7 +541,7 @@ fn load(text: string) -> Result[Session, JsonError]:
 | r[std-json.to-json.fallible] `to_json` | `pub fn to_json[T < Serialize](value: T) -> Result[Json, JsonWriteError]` | `.Ok` of the `Json` that `value`'s `serialize` writes, or its first write error |
 | r[std-json.from-json] `from_json` | `pub fn from_json[T < Deserialize](value: Json) -> Result[T, JsonError]` | the `T` that `T::deserialize` reads from `value`, or the first error it finds |
 | r[std-json.encode.fallible] `encode` | `pub fn encode[T < Serialize](value: T) -> Result[string, JsonWriteError]` | `.Ok` of the [compact text](#compact-text) of its written `Json`, or the same write error |
-| r[std-json.encode-pretty.fallible] `encode_pretty` | `pub fn encode_pretty[T < Serialize](value: T) -> Result[string, JsonWriteError]` | `.Ok` of the [pretty text](#pretty-text) of its written `Json`, or the same write error |
+| r[std-json.encode-pretty.indent-width] `encode_pretty` | `pub fn encode_pretty[T < Serialize](value: T, indent: usize = 2) -> Result[string, JsonWriteError]` | `.Ok` of the [pretty text](#pretty-text) of its written `Json`, or the same write error |
 | r[std-json.decode.direct.v2] `decode` | `pub fn decode[T < Deserialize](text: string) -> Result[T, JsonError]` | the `T` that `T::deserialize` reads from the text in one pass |
 
 1. r[std-json.decode.parse-error.v2] When `parse` fails, `decode` returns its parse error. `T::deserialize` may have run on the text before the error.

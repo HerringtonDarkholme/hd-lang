@@ -336,6 +336,12 @@ anything says so with a `Breaking: none (<reason>)` trailer.
   its own `Clone`, or binds the name another way, now reports
   `prelude-name-shadow`; rename it. `Arc.clone` and `Weak.clone` are now
   their `Clone` implementations, with the same behaviour.
+- JSON's `encode_pretty` and `Json.pretty` take an additional `indent: usize`
+  parameter, defaulting to two. Direct calls keep their output. Function
+  values now require the extra argument: call an `encode_pretty` function
+  value as `writer(value, 2)`, or wrap `fn(value: T): encode_pretty(value)`
+  to keep a one-argument callback. Update method function values similarly.
+
 - `for` and comprehensions now advance through `Iterator.next`, as the
   iteration protocol specifies, even when the cursor has an inherent `next`
   method. Such loops can yield different values from older builds. Call the

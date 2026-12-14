@@ -81,12 +81,12 @@
         end
         br 1
       end
-      i32.const 1320 ;; &"JSON value is writable"
+      i32.const 1312 ;; &"JSON value is writable"
       i32.const 22
       local.get $t0
       i32.const 8
       i32.add
-      i32.const 960 ;; &vtable[rt:dyn_slot]
+      i32.const 952 ;; &vtable[rt:dyn_slot]
       i32.const 9
       call_indirect $table0 (param i32 i32 i32 i32)
       unreachable
