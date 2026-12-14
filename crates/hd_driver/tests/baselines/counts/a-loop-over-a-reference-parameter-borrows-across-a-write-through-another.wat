@@ -143,52 +143,39 @@
     local.set $t1
     block
       loop
-        block
-          block
-            block
-              block
-                local.get $items
-                local.tee $at
-                local.get $t0
-                i32.ge_u
-                br_if 2
-                local.get $at
-                i32.const 1
-                i32.add
-                local.set $items
-                local.get $t1
-                i32.load $heap
-                local.get $at
-                i32.const 8
-                i32.mul
-                i32.add
-                local.set $at
-                br 1
-              end
-            end
+        local.get $items
+        local.tee $at
+        local.get $t0
+        i32.ge_u
+        br_if 1
+        local.get $at
+        i32.const 1
+        i32.add
+        local.set $items
+        local.get $t1
+        i32.load $heap
+        local.get $at
+        i32.const 8
+        i32.mul
+        i32.add
+        local.set $at
     ;; 19 |         sum += item.len()
-            local.get $sum
-            local.get $at
-            i32.load $heap offset=4
-            i32.add
-            local.set $sum
+        local.get $sum
+        local.get $at
+        i32.load $heap offset=4
+        i32.add
+        local.set $sum
     ;; 20 |         *count += 1
-            local.get $count
-            local.get $count
-            i32.load $heap
-            i32.const 1
-            i32.add
-            i32.store $heap
+        local.get $count
+        local.get $count
+        i32.load $heap
+        i32.const 1
+        i32.add
+        i32.store $heap
     ;; 21 |         bump(count)
-            local.get $count
-            call $bump
+        local.get $count
+        call $bump
     ;; 18 |     for item in items:
-            br 1
-          end
-          block
-            br 3
-          end
-        end
         br 0
       end
     end

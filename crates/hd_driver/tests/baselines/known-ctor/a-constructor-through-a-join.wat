@@ -3,22 +3,17 @@
   (func $halves (param $k i64) (result i64)
     ;; 13 |     match half(k):
     block
-      block
-        block
-          local.get $k
-          i64.const 2
-          i64.rem_s
-          i64.const 0
-          i64.eq
-          i32.eqz
-          br_if 2
-          local.get $k
-          i64.const 2
-          i64.div_s
-          local.set $k
-          br 1
-        end
-      end
+      local.get $k
+      i64.const 2
+      i64.rem_s
+      i64.const 0
+      i64.eq
+      i32.eqz
+      br_if 0
+      local.get $k
+      i64.const 2
+      i64.div_s
+      local.set $k
     ;; 14 |         .Some(h) => h + 1
       local.get $k
       i64.const 1

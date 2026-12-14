@@ -37,21 +37,16 @@
   )
   (func $order_refs (param $a i32) (param $b i32) (result i32)
     ;; 18 |     a < b
-    block
-      block
-        local.get $a
-        i32.load $heap
-        local.get $a
-        i32.load $heap offset=4
-        local.get $b
-        i32.load $heap
-        local.get $b
-        i32.load $heap offset=4
-        call $string_order
-        local.set $a
-        br 1
-      end
-    end
+    local.get $a
+    i32.load $heap
+    local.get $a
+    i32.load $heap offset=4
+    local.get $b
+    i32.load $heap
+    local.get $b
+    i32.load $heap offset=4
+    call $string_order
+    local.set $a
     local.get $a
     i32.eqz
   )

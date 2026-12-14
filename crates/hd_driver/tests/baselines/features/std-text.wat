@@ -197,61 +197,48 @@
     local.set $t1
     block
       loop
-        block
-          block
-            block
-              block
-                local.get $parts
-                local.tee $at
-                local.get $t0
-                i32.ge_u
-                br_if 2
-                local.get $at
-                i32.const 1
-                i32.add
-                local.set $parts
-                local.get $t1
-                i32.load $heap
-                local.get $at
-                i32.const 8
-                i32.mul
-                i32.add
-                local.set $at
-                br 1
-              end
-            end
+        local.get $parts
+        local.tee $at
+        local.get $t0
+        i32.ge_u
+        br_if 1
+        local.get $at
+        i32.const 1
+        i32.add
+        local.set $parts
+        local.get $t1
+        i32.load $heap
+        local.get $at
+        i32.const 8
+        i32.mul
+        i32.add
+        local.set $at
     ;; 13 |         sb.push(*p)
-            local.get $at
-            i32.load $heap
-            local.get $at
-            i32.load $heap offset=4
-            local.set $at
-            local.tee $t3
-            if
-              local.get $t3
-              call $retain
-            end
-            local.get $t2
-            local.get $t3
-            local.get $at
-            call $"impl StringBuilder.push"
-            local.get $t3
-            if
-              local.get $t3
-              call $rt:release_ref'1
-            end
-    ;; 14 |         sb.push(",")
-            local.get $t2
-            i32.const 485 ;; &","
-            i32.const 1
-            call $"impl StringBuilder.push"
-    ;; 12 |     for p in parts:
-            br 1
-          end
-          block
-            br 3
-          end
+        local.get $at
+        i32.load $heap
+        local.get $at
+        i32.load $heap offset=4
+        local.set $at
+        local.tee $t3
+        if
+          local.get $t3
+          call $retain
         end
+        local.get $t2
+        local.get $t3
+        local.get $at
+        call $"impl StringBuilder.push"
+        local.get $t3
+        if
+          local.get $t3
+          call $rt:release_ref'1
+        end
+    ;; 14 |         sb.push(",")
+        local.get $t2
+        i32.const 485 ;; &","
+        i32.const 1
+        call $"impl StringBuilder.push"
+    ;; 12 |     for p in parts:
         br 0
       end
     end

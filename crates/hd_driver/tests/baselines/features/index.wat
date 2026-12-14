@@ -64,23 +64,18 @@
   (func $uniq_read (param $xs i32) (param $i i32) (result i32)
     ;; 27 |     match xs.get_ref(i):
     block
-      block
-        block
-          local.get $i
-          local.get $xs
-          i32.load $heap offset=8
-          i32.ge_u
-          br_if 2
-          local.get $xs
-          i32.load $heap
-          local.get $i
-          i32.const 8
-          i32.mul
-          i32.add
-          local.set $xs
-          br 1
-        end
-      end
+      local.get $i
+      local.get $xs
+      i32.load $heap offset=8
+      i32.ge_u
+      br_if 0
+      local.get $xs
+      i32.load $heap
+      local.get $i
+      i32.const 8
+      i32.mul
+      i32.add
+      local.set $xs
     ;; 28 |         .Some(s) => s.len()
       local.get $xs
       i32.load $heap offset=4
@@ -199,23 +194,18 @@
   (func $uniq_write (param $xs i32) (param $i i32) (param $s.0 i32) (param $s.1 i32)
     ;; 32 |     match xs.get_mut(i):
     block
-      block
-        block
-          local.get $i
-          local.get $xs
-          i32.load $heap offset=8
-          i32.ge_u
-          br_if 2
-          local.get $xs
-          i32.load $heap
-          local.get $i
-          i32.const 8
-          i32.mul
-          i32.add
-          local.set $xs
-          br 1
-        end
-      end
+      local.get $i
+      local.get $xs
+      i32.load $heap offset=8
+      i32.ge_u
+      br_if 0
+      local.get $xs
+      i32.load $heap
+      local.get $i
+      i32.const 8
+      i32.mul
+      i32.add
+      local.set $xs
     ;; 33 |         .Some(r) => *r = s
       local.get $xs
       i32.load $heap

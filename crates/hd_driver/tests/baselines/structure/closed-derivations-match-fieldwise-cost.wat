@@ -31,11 +31,6 @@
         call $rt:release_ref
       end
     end
-    block
-      block
-        br 1
-      end
-    end
     call $"Pair.structure handle 0 0"
     local.tee $t0
     if
@@ -48,22 +43,17 @@
         call $rt:release_ref
       end
     end
-    block
-      block
-        local.get $state
-        local.get $self
-        i64.load $heap
-        local.set $t1
-        local.get $state
-        i64.load $heap
-        i64.const 31
-        i64.mul
-        local.get $t1
-        i64.add
-        i64.store $heap
-        br 1
-      end
-    end
+    local.get $state
+    local.get $self
+    i64.load $heap
+    local.set $t1
+    local.get $state
+    i64.load $heap
+    i64.const 31
+    i64.mul
+    local.get $t1
+    i64.add
+    i64.store $heap
     call $"Pair.structure handle 0 1"
     local.get $self
     i32.const 8
@@ -309,105 +299,87 @@
   )
   (func $"derive Eq for Pair.eq" (param $self i32) (param $other i32) (result i32) (local $t0 i32)
     block
+    ;; (no span)
+      call $"Pair.structure handle 0"
+      local.tee $t0
+      if
+        local.get $t0
+        i32.const 8
+        i32.sub
+        i32.load $heap
+        if
+          local.get $t0
+          call $rt:release_ref
+        end
+      end
+      call $"Pair.structure handle 0 0"
+      local.tee $t0
+      if
+        local.get $t0
+        i32.const 8
+        i32.sub
+        i32.load $heap
+        if
+          local.get $t0
+          call $rt:release_ref
+        end
+      end
       block
         block
-    ;; (no span)
-          call $"Pair.structure handle 0"
-          local.tee $t0
-          if
-            local.get $t0
-            i32.const 8
-            i32.sub
-            i32.load $heap
-            if
-              local.get $t0
-              call $rt:release_ref
-            end
-          end
           block
             block
-              block
-                block
-                  br 1
-                end
-              end
-              br 1
-            end
-            block
-              br 4
-            end
-          end
-          call $"Pair.structure handle 0 0"
-          local.tee $t0
-          if
-            local.get $t0
-            i32.const 8
-            i32.sub
-            i32.load $heap
-            if
-              local.get $t0
-              call $rt:release_ref
-            end
-          end
-          block
-            block
-              block
-                block
-                  local.get $self
-                  i64.load $heap
-                  local.get $other
-                  i64.load $heap
-                  i64.eq
-                  br_if 1
-                  br 2
-                end
-              end
-              br 1
-            end
-            block
-              br 4
-            end
-          end
-          call $"Pair.structure handle 0 1"
-          local.get $self
-          i32.const 8
-          i32.add
-          local.set $self
-          local.tee $t0
-          if
-            local.get $t0
-            i32.const 8
-            i32.sub
-            i32.load $heap
-            if
-              local.get $t0
-              call $rt:release_ref
-            end
-          end
-          block
-            block
-              block
-                block
-                  local.get $other
-                  i32.const 8
-                  i32.add
-                  local.set $other
-                  local.get $self
-                  i64.load $heap
-                  local.get $other
-                  i64.load $heap
-                  i64.eq
-                  br_if 1
-                  br 2
-                end
-              end
-              br 1
-            end
-            block
-              br 4
+              local.get $self
+              i64.load $heap
+              local.get $other
+              i64.load $heap
+              i64.eq
+              br_if 1
+              br 2
             end
           end
           br 1
+        end
+        block
+          br 2
+        end
+      end
+      call $"Pair.structure handle 0 1"
+      local.get $self
+      i32.const 8
+      i32.add
+      local.set $self
+      local.tee $t0
+      if
+        local.get $t0
+        i32.const 8
+        i32.sub
+        i32.load $heap
+        if
+          local.get $t0
+          call $rt:release_ref
+        end
+      end
+      block
+        block
+          block
+            block
+              local.get $other
+              i32.const 8
+              i32.add
+              local.set $other
+              local.get $self
+              i64.load $heap
+              local.get $other
+              i64.load $heap
+              i64.eq
+              br_if 1
+              br 2
+            end
+          end
+          br 1
+        end
+        block
+          br 2
         end
       end
       i32.const 1
@@ -443,15 +415,10 @@
         call $rt:release_ref
       end
     end
-    block
-      block
-        i32.const 1276 ;; &"Pair"
-        i32.const 4
-        local.set $shape.name.1
-        local.set $shape.name.0
-        br 1
-      end
-    end
+    i32.const 1276 ;; &"Pair"
+    i32.const 4
+    local.set $shape.name.1
+    local.set $shape.name.0
     call $"Pair.structure handle 0 0"
     local.tee $t1
     if
@@ -464,11 +431,6 @@
         call $rt:release_ref
       end
     end
-    block
-      block
-        br 1
-      end
-    end
     call $"Pair.structure handle 0 1"
     local.tee $t1
     if
@@ -479,11 +441,6 @@
       if
         local.get $t1
         call $rt:release_ref
-      end
-    end
-    block
-      block
-        br 1
       end
     end
     local.get $out
@@ -517,11 +474,6 @@
         call $rt:release_ref
       end
     end
-    block
-      block
-        br 1
-      end
-    end
     call $"Pair.structure handle 0 0"
     local.tee $out
     if
@@ -534,19 +486,14 @@
         call $rt:release_ref
       end
     end
-    block
-      block
-        local.get $t0
-        i32.const 8
-        i32.add
-        i32.const 1248 ;; &"first"
-        i32.const 5
-        local.get $self
-        call $"impl DebugStruct.field[&u64]"
-        drop
-        br 1
-      end
-    end
+    local.get $t0
+    i32.const 8
+    i32.add
+    i32.const 1248 ;; &"first"
+    i32.const 5
+    local.get $self
+    call $"impl DebugStruct.field[&u64]"
+    drop
     call $"Pair.structure handle 0 1"
     local.get $self
     i32.const 8
@@ -563,19 +510,14 @@
         call $rt:release_ref
       end
     end
-    block
-      block
-        local.get $t0
-        i32.const 8
-        i32.add
-        i32.const 1280 ;; &"second"
-        i32.const 6
-        local.get $self
-        call $"impl DebugStruct.field[&u64]"
-        drop
-        br 1
-      end
-    end
+    local.get $t0
+    i32.const 8
+    i32.add
+    i32.const 1280 ;; &"second"
+    i32.const 6
+    local.get $self
+    call $"impl DebugStruct.field[&u64]"
+    drop
     local.get $t0
     i32.const 8
     i32.add
@@ -719,25 +661,20 @@
     loop
       block
         block
-          block
-            block
-              local.get $bytes
-              local.tee $at
-              local.get $t0
-              i32.ge_u
-              br_if 2
-              local.get $at
-              i32.const 1
-              i32.add
-              local.set $bytes
-              local.get $t1
-              i32.load $heap
-              local.get $at
-              i32.add
-              local.set $at
-              br 1
-            end
-          end
+          local.get $bytes
+          local.tee $at
+          local.get $t0
+          i32.ge_u
+          br_if 0
+          local.get $at
+          i32.const 1
+          i32.add
+          local.set $bytes
+          local.get $t1
+          i32.load $heap
+          local.get $at
+          i32.add
+          local.set $at
     ;; 24 |             self.total = self.total.wrapping_mul(31).wrapping_add(u64(*byte))
           local.get $self
           local.get $self

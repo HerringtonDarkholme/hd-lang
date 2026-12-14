@@ -3659,155 +3659,142 @@
     local.set $t2
     block
       loop
-        block
-          block
-            block
-              local.get $part.items
-              local.get $t1
-              i32.ge_u
-              br_if 1
-              local.get $part.items
-              local.get $part.items
-              i32.const 1
-              i32.add
-              local.set $part.items
-              local.set $index
-              block
-                local.get $index
-                local.get $part.start
-                local.get $part.end
-                i32.sub
-                i32.ge_u
-                br_if 2
-                local.get $part.end
-                local.get $index
-                i32.add
-                local.tee $index
-                local.get $t2
-                i32.load $heap offset=8
-                i32.ge_u
-                if
-                  i32.const 130 ;; &"index-out-of-bounds"
-                  i32.const 19
-                  i32.const 254 ;; &"list index out of bounds"
-                  i32.const 24
-                  i32.const 6
-                  call_indirect $table0 (param i32 i32 i32 i32)
-                  unreachable
-                end
-                local.get $t2
-                i32.load $heap
-                local.get $index
-                i32.const 8
-                i32.mul
-                i32.add
-                local.set $index
-                br 1
-              end
-            end
-    ;; 21 |         out.push(*item)
-            local.get $index
-            i32.load $heap
-            local.get $index
-            i32.load $heap offset=4
-            local.set $index
-            local.tee $value.0
-            if
-              local.get $value.0
-              call $retain
-            end
-            local.get $out.buffer.capacity
-            local.get $out.len
-            i32.le_u
-            if
-              i32.const 1
-              i32.const -1
-              local.get $out.len
-              i32.sub
-              i32.gt_u
-              if
-                i32.const 176 ;; &"heap-exhausted"
-                i32.const 14
-                i32.const 348 ;; &"collection capacity does not fit the address space"
-                i32.const 50
-                i32.const 6
-                call_indirect $table0 (param i32 i32 i32 i32)
-                unreachable
-              end
-              local.get $out.len
-              i32.const 1
-              i32.add
-              local.set $t3
-              local.get $t0
-              i64.const 0
-              i64.store $heap
-              local.get $t0
-              local.get $out.buffer.ptr
-              i32.store $heap offset=8
-              local.get $t0
-              local.get $out.buffer.capacity
-              i32.store $heap offset=12
-              local.get $t0
-              local.get $out.len
-              i32.store $heap offset=16
-              local.get $t0
-              i32.const 1
-              i32.store $heap offset=20
-              local.get $t0
-              i32.const 1
-              i32.store $heap offset=24
-              local.get $t0
-              i32.const 1
-              i32.store $heap offset=28
-              local.get $t0
-              i32.const 1
-              i32.store $heap offset=32
-              local.get $t0
-              i32.const 1
-              i32.store $heap offset=36
-              local.get $t0
-              i32.const 8
-              i32.add
-              local.get $t3
-              call $"impl[T] List[T].reserve_for[string]"
-              local.get $t0
-              i32.load $heap offset=8
-              local.get $t0
-              i32.load $heap offset=12
-              local.get $t0
-              i32.const 0
-              i32.store $heap offset=8
-              local.get $t0
-              i32.const 0
-              i32.store $heap offset=12
-              local.get $t0
-              i32.const 0
-              i32.store $heap offset=16
-              local.set $out.buffer.capacity
-              local.set $out.buffer.ptr
-            end
-            local.get $out.buffer.ptr
-            local.get $out.len
-            i32.const 8
-            i32.mul
-            i32.add
-            local.tee $t3
-            local.get $value.0
-            i32.store $heap
-            local.get $t3
-            local.get $index
-            i32.store $heap offset=4
-            local.get $out.len
-            i32.const 1
-            i32.add
-            local.set $out.len
-    ;; 20 |     for item in part.iter():
-            br 1
-          end
-          block
-            br 3
-          end
+        local.get $part.items
+        local.get $t1
+        i32.ge_u
+        br_if 1
+        local.get $part.items
+        local.get $part.items
+        i32.const 1
+        i32.add
+        local.set $part.items
+        local.set $index
+        local.get $index
+        local.get $part.start
+        local.get $part.end
+        i32.sub
+        i32.ge_u
+        br_if 1
+        local.get $part.end
+        local.get $index
+        i32.add
+        local.tee $index
+        local.get $t2
+        i32.load $heap offset=8
+        i32.ge_u
+        if
+          i32.const 130 ;; &"index-out-of-bounds"
+          i32.const 19
+          i32.const 254 ;; &"list index out of bounds"
+          i32.const 24
+          i32.const 6
+          call_indirect $table0 (param i32 i32 i32 i32)
+          unreachable
         end
+        local.get $t2
+        i32.load $heap
+        local.get $index
+        i32.const 8
+        i32.mul
+        i32.add
+        local.set $index
+    ;; 21 |         out.push(*item)
+        local.get $index
+        i32.load $heap
+        local.get $index
+        i32.load $heap offset=4
+        local.set $index
+        local.tee $value.0
+        if
+          local.get $value.0
+          call $retain
+        end
+        local.get $out.buffer.capacity
+        local.get $out.len
+        i32.le_u
+        if
+          i32.const 1
+          i32.const -1
+          local.get $out.len
+          i32.sub
+          i32.gt_u
+          if
+            i32.const 176 ;; &"heap-exhausted"
+            i32.const 14
+            i32.const 348 ;; &"collection capacity does not fit the address space"
+            i32.const 50
+            i32.const 6
+            call_indirect $table0 (param i32 i32 i32 i32)
+            unreachable
+          end
+          local.get $out.len
+          i32.const 1
+          i32.add
+          local.set $t3
+          local.get $t0
+          i64.const 0
+          i64.store $heap
+          local.get $t0
+          local.get $out.buffer.ptr
+          i32.store $heap offset=8
+          local.get $t0
+          local.get $out.buffer.capacity
+          i32.store $heap offset=12
+          local.get $t0
+          local.get $out.len
+          i32.store $heap offset=16
+          local.get $t0
+          i32.const 1
+          i32.store $heap offset=20
+          local.get $t0
+          i32.const 1
+          i32.store $heap offset=24
+          local.get $t0
+          i32.const 1
+          i32.store $heap offset=28
+          local.get $t0
+          i32.const 1
+          i32.store $heap offset=32
+          local.get $t0
+          i32.const 1
+          i32.store $heap offset=36
+          local.get $t0
+          i32.const 8
+          i32.add
+          local.get $t3
+          call $"impl[T] List[T].reserve_for[string]"
+          local.get $t0
+          i32.load $heap offset=8
+          local.get $t0
+          i32.load $heap offset=12
+          local.get $t0
+          i32.const 0
+          i32.store $heap offset=8
+          local.get $t0
+          i32.const 0
+          i32.store $heap offset=12
+          local.get $t0
+          i32.const 0
+          i32.store $heap offset=16
+          local.set $out.buffer.capacity
+          local.set $out.buffer.ptr
+        end
+        local.get $out.buffer.ptr
+        local.get $out.len
+        i32.const 8
+        i32.mul
+        i32.add
+        local.tee $t3
+        local.get $value.0
+        i32.store $heap
+        local.get $t3
+        local.get $index
+        i32.store $heap offset=4
+        local.get $out.len
+        i32.const 1
+        i32.add
+        local.set $out.len
+    ;; 20 |     for item in part.iter():
         br 0
       end
     end

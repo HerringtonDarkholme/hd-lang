@@ -228,61 +228,48 @@
     local.set $t1
     block
       loop
-        block
-          block
-            block
-              block
-                local.get $xs
-                local.tee $at
-                local.get $t0
-                i32.ge_u
-                br_if 2
-                local.get $at
-                i32.const 1
-                i32.add
-                local.set $xs
-                local.get $t1
-                i32.load $heap
-                local.get $at
-                i32.const 8
-                i32.mul
-                i32.add
-                local.set $at
-                br 1
-              end
-            end
+        local.get $xs
+        local.tee $at
+        local.get $t0
+        i32.ge_u
+        br_if 1
+        local.get $at
+        i32.const 1
+        i32.add
+        local.set $xs
+        local.get $t1
+        i32.load $heap
+        local.get $at
+        i32.const 8
+        i32.mul
+        i32.add
+        local.set $at
     ;; 9 |         f(*x)
-            local.get $at
-            i32.load $heap
-            local.get $at
-            i32.load $heap offset=4
-            local.set $at
-            local.tee $t2
-            if
-              local.get $t2
-              call $retain
-            end
-            local.get $f.0
-            local.get $f.1
-            i32.store $heap offset=12
-            local.get $f.0
-            i32.const 8
-            i32.add
-            local.get $t2
-            local.get $at
-            i32.const 0
-            call $mixed#2
+        local.get $at
+        i32.load $heap
+        local.get $at
+        i32.load $heap offset=4
+        local.set $at
+        local.tee $t2
+        if
+          local.get $t2
+          call $retain
+        end
+        local.get $f.0
+        local.get $f.1
+        i32.store $heap offset=12
+        local.get $f.0
+        i32.const 8
+        i32.add
+        local.get $t2
+        local.get $at
+        i32.const 0
+        call $mixed#2
     ;; 8 |     for x in xs:
-            local.get $t2
-            if
-              local.get $t2
-              call $rt:release_ref
-            end
-            br 1
-          end
-          block
-            br 3
-          end
+        local.get $t2
+        if
+          local.get $t2
+          call $rt:release_ref
         end
         br 0
       end

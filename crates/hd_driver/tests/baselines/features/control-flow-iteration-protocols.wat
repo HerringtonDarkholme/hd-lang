@@ -64,42 +64,29 @@
     local.set $t3
     block
       loop
-        block
-          block
-            block
-              block
-                local.get $t2
-                local.tee $at
-                local.get $t1
-                i32.ge_u
-                br_if 2
-                local.get $at
-                i32.const 1
-                i32.add
-                local.set $t2
-                local.get $t3
-                i32.load $heap
-                local.get $at
-                i32.const 8
-                i32.mul
-                i32.add
-                local.set $at
-                br 1
-              end
-            end
+        local.get $t2
+        local.tee $at
+        local.get $t1
+        i32.ge_u
+        br_if 1
+        local.get $at
+        i32.const 1
+        i32.add
+        local.set $t2
+        local.get $t3
+        i32.load $heap
+        local.get $at
+        i32.const 8
+        i32.mul
+        i32.add
+        local.set $at
     ;; 28 |         n += x.len()
-            local.get $n
-            local.get $at
-            i32.load $heap offset=4
-            i32.add
-            local.set $n
+        local.get $n
+        local.get $at
+        i32.load $heap offset=4
+        i32.add
+        local.set $n
     ;; 27 |     for x in &xs:
-            br 1
-          end
-          block
-            br 3
-          end
-        end
         br 0
       end
     end
@@ -115,42 +102,29 @@
     local.set $t3
     block
       loop
-        block
-          block
-            block
-              block
-                local.get $t2
-                local.tee $at
-                local.get $t1
-                i32.ge_u
-                br_if 2
-                local.get $at
-                i32.const 1
-                i32.add
-                local.set $t2
-                local.get $t3
-                i32.load $heap
-                local.get $at
-                i32.const 8
-                i32.mul
-                i32.add
-                local.set $at
-                br 1
-              end
-            end
+        local.get $t2
+        local.tee $at
+        local.get $t1
+        i32.ge_u
+        br_if 1
+        local.get $at
+        i32.const 1
+        i32.add
+        local.set $t2
+        local.get $t3
+        i32.load $heap
+        local.get $at
+        i32.const 8
+        i32.mul
+        i32.add
+        local.set $at
     ;; 30 |         n += x.len()
-            local.get $n
-            local.get $at
-            i32.load $heap offset=4
-            i32.add
-            local.set $n
+        local.get $n
+        local.get $at
+        i32.load $heap offset=4
+        i32.add
+        local.set $n
     ;; 29 |     for x in &xs:
-            br 1
-          end
-          block
-            br 3
-          end
-        end
         br 0
       end
     end

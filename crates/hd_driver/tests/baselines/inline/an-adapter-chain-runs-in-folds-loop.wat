@@ -22,27 +22,22 @@
           loop
             block
               block
-                block
-                  block
-                    local.get $t1
-                    local.tee $t3
-                    local.get $t0
-                    i32.ge_u
-                    br_if 2
-                    local.get $t3
-                    i32.const 1
-                    i32.add
-                    local.set $t1
-                    local.get $t2
-                    i32.load $heap
-                    local.get $t3
-                    i32.const 4
-                    i32.mul
-                    i32.add
-                    local.set $t3
-                    br 1
-                  end
-                end
+                local.get $t1
+                local.tee $t3
+                local.get $t0
+                i32.ge_u
+                br_if 0
+                local.get $t3
+                i32.const 1
+                i32.add
+                local.set $t1
+                local.get $t2
+                i32.load $heap
+                local.get $t3
+                i32.const 4
+                i32.mul
+                i32.add
+                local.set $t3
                 i32.const 1
                 local.get $t3
                 i32.load $heap

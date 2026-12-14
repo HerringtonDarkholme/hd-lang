@@ -1529,44 +1529,31 @@
           local.set $self.buffer.capacity
           block
             loop
-              block
-                block
-                  block
-                    block
-                      local.get $k.0
-                      local.tee $keys.buffer.capacity
-                      local.get $t1
-                      i32.ge_u
-                      br_if 2
-                      local.get $keys.buffer.capacity
-                      i32.const 1
-                      i32.add
-                      local.set $k.0
-                      local.get $self.buffer.capacity
-                      i32.load $heap
-                      local.get $keys.buffer.capacity
-                      i32.const 8
-                      i32.mul
-                      i32.add
-                      local.set $r
-                      br 1
-                    end
-                  end
+              local.get $k.0
+              local.tee $keys.buffer.capacity
+              local.get $t1
+              i32.ge_u
+              br_if 1
+              local.get $keys.buffer.capacity
+              i32.const 1
+              i32.add
+              local.set $k.0
+              local.get $self.buffer.capacity
+              i32.load $heap
+              local.get $keys.buffer.capacity
+              i32.const 8
+              i32.mul
+              i32.add
+              local.set $r
     ;; 19 |         n += r.len()
-                  local.get $r
-                  i32.load $heap offset=4
-                  local.set $keys.buffer.capacity
-                  local.get $keys.buffer.ptr
-                  local.get $keys.buffer.capacity
-                  i32.add
-                  local.set $keys.buffer.ptr
+              local.get $r
+              i32.load $heap offset=4
+              local.set $keys.buffer.capacity
+              local.get $keys.buffer.ptr
+              local.get $keys.buffer.capacity
+              i32.add
+              local.set $keys.buffer.ptr
     ;; 18 |     for r in &results:
-                  br 1
-                end
-                block
-                  br 3
-                end
-              end
               br 0
             end
           end

@@ -2137,67 +2137,54 @@
     local.set $t3
     block
       loop
-        block
-          block
-            block
-              local.get $self.end
-              local.get $t1
-              i32.ge_u
-              br_if 1
-              local.get $self.end
-              local.get $self.end
-              i32.const 1
-              i32.add
-              local.set $self.end
-              local.set $index
-              block
-                local.get $index
-                local.get $self.start
-                local.get $t2
-                i32.sub
-                i32.ge_u
-                br_if 2
-                local.get $t2
-                local.get $index
-                i32.add
-                local.tee $index
-                local.get $t3
-                i32.load $heap offset=8
-                i32.ge_u
-                if
-                  i32.const 237 ;; &"index-out-of-bounds"
-                  i32.const 19
-                  i32.const 256 ;; &"list index out of bounds"
-                  i32.const 24
-                  i32.const 2
-                  call_indirect $table0 (param i32 i32 i32 i32)
-                  unreachable
-                end
-                local.get $t3
-                i32.load $heap
-                local.get $index
-                i32.const 8
-                i32.mul
-                i32.add
-                local.set $index
-                br 1
-              end
-            end
-    ;; 61 |         n += x.len() * 2
-            local.get $n
-            local.get $index
-            i32.load $heap offset=4
-            i32.const 2
-            i32.mul
-            i32.add
-            local.set $n
-    ;; 60 |     for x in xs.walk():
-            br 1
-          end
-          block
-            br 3
-          end
+        local.get $self.end
+        local.get $t1
+        i32.ge_u
+        br_if 1
+        local.get $self.end
+        local.get $self.end
+        i32.const 1
+        i32.add
+        local.set $self.end
+        local.set $index
+        local.get $index
+        local.get $self.start
+        local.get $t2
+        i32.sub
+        i32.ge_u
+        br_if 1
+        local.get $t2
+        local.get $index
+        i32.add
+        local.tee $index
+        local.get $t3
+        i32.load $heap offset=8
+        i32.ge_u
+        if
+          i32.const 237 ;; &"index-out-of-bounds"
+          i32.const 19
+          i32.const 256 ;; &"list index out of bounds"
+          i32.const 24
+          i32.const 2
+          call_indirect $table0 (param i32 i32 i32 i32)
+          unreachable
         end
+        local.get $t3
+        i32.load $heap
+        local.get $index
+        i32.const 8
+        i32.mul
+        i32.add
+        local.set $index
+    ;; 61 |         n += x.len() * 2
+        local.get $n
+        local.get $index
+        i32.load $heap offset=4
+        i32.const 2
+        i32.mul
+        i32.add
+        local.set $n
+    ;; 60 |     for x in xs.walk():
         br 0
       end
     end
@@ -2279,27 +2266,22 @@
     ;; 53 |     match cursor.next():
     block
       block
-        block
-          local.get $self.end
-          local.get $cursor.source.end
-          i32.ge_u
-          br_if 1
-          block
-            local.get $self.end
-            local.get $self.start
-            local.get $cursor.source.view.start
-            i32.sub
-            i32.ge_u
-            br_if 2
-            local.get $cursor.source.view.items
-            local.get $cursor.source.view.start
-            local.get $self.end
-            i32.add
-            call $"impl[T, I < Unsigned] Index[I] for List[T].index[i32, usize]"
-            local.set $item
-            br 1
-          end
-        end
+        local.get $self.end
+        local.get $cursor.source.end
+        i32.ge_u
+        br_if 0
+        local.get $self.end
+        local.get $self.start
+        local.get $cursor.source.view.start
+        i32.sub
+        i32.ge_u
+        br_if 0
+        local.get $cursor.source.view.items
+        local.get $cursor.source.view.start
+        local.get $self.end
+        i32.add
+        call $"impl[T, I < Unsigned] Index[I] for List[T].index[i32, usize]"
+        local.set $item
         br 1
       end
     end
@@ -2404,27 +2386,22 @@
     ;; 70 |     match cursor.next():
     block
       block
-        block
-          local.get $self.end
-          local.get $cursor.end
-          i32.ge_u
-          br_if 1
-          block
-            local.get $self.end
-            local.get $self.start
-            local.get $f
-            i32.sub
-            i32.ge_u
-            br_if 2
-            local.get $cursor.view.items
-            local.get $f
-            local.get $self.end
-            i32.add
-            call $"impl[T, I < Unsigned] Index[I] for List[T].index[i32, usize]"
-            local.set $x
-            br 1
-          end
-        end
+        local.get $self.end
+        local.get $cursor.end
+        i32.ge_u
+        br_if 0
+        local.get $self.end
+        local.get $self.start
+        local.get $f
+        i32.sub
+        i32.ge_u
+        br_if 0
+        local.get $cursor.view.items
+        local.get $f
+        local.get $self.end
+        i32.add
+        call $"impl[T, I < Unsigned] Index[I] for List[T].index[i32, usize]"
+        local.set $x
     ;; 71 |         .Some(x) => *x
         local.get $x
         i32.load $heap
@@ -2823,67 +2800,54 @@
     local.set $t3
     block
       loop
-        block
-          block
-            block
-              local.get $self.end
-              local.get $t1
-              i32.ge_u
-              br_if 1
-              local.get $self.end
-              local.get $self.end
-              i32.const 1
-              i32.add
-              local.set $self.end
-              local.set $index
-              block
-                local.get $index
-                local.get $self.start
-                local.get $t2
-                i32.sub
-                i32.ge_u
-                br_if 2
-                local.get $t2
-                local.get $index
-                i32.add
-                local.tee $index
-                local.get $t3
-                i32.load $heap offset=8
-                i32.ge_u
-                if
-                  i32.const 476 ;; &"index-out-of-bounds"
-                  i32.const 19
-                  i32.const 495 ;; &"list index out of bounds"
-                  i32.const 24
-                  i32.const 2
-                  call_indirect $table0 (param i32 i32 i32 i32)
-                  unreachable
-                end
-                local.get $t3
-                i32.load $heap
-                local.get $index
-                i32.const 8
-                i32.mul
-                i32.add
-                local.set $index
-                br 1
-              end
-            end
-    ;; 61 |         n += x.len() * 2
-            local.get $n
-            local.get $index
-            i32.load $heap offset=4
-            i32.const 2
-            i32.mul
-            i32.add
-            local.set $n
-    ;; 60 |     for x in xs.walk():
-            br 1
-          end
-          block
-            br 3
-          end
+        local.get $self.end
+        local.get $t1
+        i32.ge_u
+        br_if 1
+        local.get $self.end
+        local.get $self.end
+        i32.const 1
+        i32.add
+        local.set $self.end
+        local.set $index
+        local.get $index
+        local.get $self.start
+        local.get $t2
+        i32.sub
+        i32.ge_u
+        br_if 1
+        local.get $t2
+        local.get $index
+        i32.add
+        local.tee $index
+        local.get $t3
+        i32.load $heap offset=8
+        i32.ge_u
+        if
+          i32.const 476 ;; &"index-out-of-bounds"
+          i32.const 19
+          i32.const 495 ;; &"list index out of bounds"
+          i32.const 24
+          i32.const 2
+          call_indirect $table0 (param i32 i32 i32 i32)
+          unreachable
         end
+        local.get $t3
+        i32.load $heap
+        local.get $index
+        i32.const 8
+        i32.mul
+        i32.add
+        local.set $index
+    ;; 61 |         n += x.len() * 2
+        local.get $n
+        local.get $index
+        i32.load $heap offset=4
+        i32.const 2
+        i32.mul
+        i32.add
+        local.set $n
+    ;; 60 |     for x in xs.walk():
         br 0
       end
     end
@@ -2965,27 +2929,22 @@
     ;; 53 |     match cursor.next():
     block
       block
-        block
-          local.get $self.end
-          local.get $cursor.source.end
-          i32.ge_u
-          br_if 1
-          block
-            local.get $self.end
-            local.get $self.start
-            local.get $cursor.source.view.start
-            i32.sub
-            i32.ge_u
-            br_if 2
-            local.get $cursor.source.view.items
-            local.get $cursor.source.view.start
-            local.get $self.end
-            i32.add
-            call $"impl[T, I < Unsigned] Index[I] for List[T].index[i32, usize]"
-            local.set $item
-            br 1
-          end
-        end
+        local.get $self.end
+        local.get $cursor.source.end
+        i32.ge_u
+        br_if 0
+        local.get $self.end
+        local.get $self.start
+        local.get $cursor.source.view.start
+        i32.sub
+        i32.ge_u
+        br_if 0
+        local.get $cursor.source.view.items
+        local.get $cursor.source.view.start
+        local.get $self.end
+        i32.add
+        call $"impl[T, I < Unsigned] Index[I] for List[T].index[i32, usize]"
+        local.set $item
         br 1
       end
     end
@@ -3090,27 +3049,22 @@
     ;; 70 |     match cursor.next():
     block
       block
-        block
-          local.get $self.end
-          local.get $cursor.end
-          i32.ge_u
-          br_if 1
-          block
-            local.get $self.end
-            local.get $self.start
-            local.get $f
-            i32.sub
-            i32.ge_u
-            br_if 2
-            local.get $cursor.view.items
-            local.get $f
-            local.get $self.end
-            i32.add
-            call $"impl[T, I < Unsigned] Index[I] for List[T].index[i32, usize]"
-            local.set $x
-            br 1
-          end
-        end
+        local.get $self.end
+        local.get $cursor.end
+        i32.ge_u
+        br_if 0
+        local.get $self.end
+        local.get $self.start
+        local.get $f
+        i32.sub
+        i32.ge_u
+        br_if 0
+        local.get $cursor.view.items
+        local.get $f
+        local.get $self.end
+        i32.add
+        call $"impl[T, I < Unsigned] Index[I] for List[T].index[i32, usize]"
+        local.set $x
     ;; 71 |         .Some(x) => *x
         local.get $x
         i32.load $heap

@@ -71,52 +71,39 @@
     local.set $t3
     block
       loop
-        block
-          block
-            block
-              block
-                local.get $t4
-                local.tee $t5
-                local.get $t2
-                i32.ge_u
-                br_if 2
-                local.get $t5
-                i32.const 1
-                i32.add
-                local.set $t4
-                local.get $t3
-                i32.load $heap
-                local.get $t5
-                i32.const 4
-                i32.mul
-                i32.add
-                local.set $t5
-                br 1
-              end
-            end
-            local.get $t1
-            i32.eqz
-            if
-              local.get $t0
-              i32.const 8
-              i32.add
-              local.get $t6
-              local.get $t7
-              call $"impl StringBuilder.push"
-            end
-            i32.const 0
-            local.set $t1
-            local.get $t5
-            local.get $t0
-            i32.const 8
-            i32.add
-            call $"impl Display for i32.write"
-            br 1
-          end
-          block
-            br 3
-          end
+        local.get $t4
+        local.tee $t5
+        local.get $t2
+        i32.ge_u
+        br_if 1
+        local.get $t5
+        i32.const 1
+        i32.add
+        local.set $t4
+        local.get $t3
+        i32.load $heap
+        local.get $t5
+        i32.const 4
+        i32.mul
+        i32.add
+        local.set $t5
+        local.get $t1
+        i32.eqz
+        if
+          local.get $t0
+          i32.const 8
+          i32.add
+          local.get $t6
+          local.get $t7
+          call $"impl StringBuilder.push"
         end
+        i32.const 0
+        local.set $t1
+        local.get $t5
+        local.get $t0
+        i32.const 8
+        i32.add
+        call $"impl Display for i32.write"
         br 0
       end
     end

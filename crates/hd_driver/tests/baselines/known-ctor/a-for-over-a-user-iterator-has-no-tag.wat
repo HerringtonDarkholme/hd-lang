@@ -35,37 +35,24 @@
     ;; 24 |     for x in Cursor { end: n, at: 0 }:
     block
       loop
-        block
-          block
-            block
-              block
-                local.get $t0
-                local.get $n
-                i64.ge_s
-                br_if 2
-                local.get $t0
-                i64.const 3
-                i64.mul
-                local.get $t0
-                i64.const 1
-                i64.add
-                local.set $t0
-                local.set $x
-                br 1
-              end
-            end
+        local.get $t0
+        local.get $n
+        i64.ge_s
+        br_if 1
+        local.get $t0
+        i64.const 3
+        i64.mul
+        local.get $t0
+        i64.const 1
+        i64.add
+        local.set $t0
+        local.set $x
     ;; 25 |         s += x
-            local.get $s
-            local.get $x
-            i64.add
-            local.set $s
+        local.get $s
+        local.get $x
+        i64.add
+        local.set $s
     ;; 24 |     for x in Cursor { end: n, at: 0 }:
-            br 1
-          end
-          block
-            br 3
-          end
-        end
         br 0
       end
     end

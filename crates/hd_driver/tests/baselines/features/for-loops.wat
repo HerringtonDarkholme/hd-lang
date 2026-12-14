@@ -24,42 +24,29 @@
     local.set $t1
     block
       loop
-        block
-          block
-            block
-              block
-                local.get $xs
-                local.tee $at
-                local.get $t0
-                i32.ge_u
-                br_if 2
-                local.get $at
-                i32.const 1
-                i32.add
-                local.set $xs
-                local.get $t1
-                i32.load $heap
-                local.get $at
-                i32.const 8
-                i32.mul
-                i32.add
-                local.set $at
-                br 1
-              end
-            end
+        local.get $xs
+        local.tee $at
+        local.get $t0
+        i32.ge_u
+        br_if 1
+        local.get $at
+        i32.const 1
+        i32.add
+        local.set $xs
+        local.get $t1
+        i32.load $heap
+        local.get $at
+        i32.const 8
+        i32.mul
+        i32.add
+        local.set $at
     ;; 16 |         n += x.len()
-            local.get $n
-            local.get $at
-            i32.load $heap offset=4
-            i32.add
-            local.set $n
+        local.get $n
+        local.get $at
+        i32.load $heap offset=4
+        i32.add
+        local.set $n
     ;; 15 |     for x in xs:
-            br 1
-          end
-          block
-            br 3
-          end
-        end
         br 0
       end
     end
@@ -260,27 +247,22 @@
     loop
       block
         block
-          block
-            block
-              local.get $xs
-              local.tee $at
-              local.get $end
-              i32.ge_u
-              br_if 2
-              local.get $at
-              i32.const 1
-              i32.add
-              local.set $xs
-              local.get $t0
-              i32.load $heap
-              local.get $at
-              i32.const 8
-              i32.mul
-              i32.add
-              local.set $at
-              br 1
-            end
-          end
+          local.get $xs
+          local.tee $at
+          local.get $end
+          i32.ge_u
+          br_if 0
+          local.get $at
+          i32.const 1
+          i32.add
+          local.set $xs
+          local.get $t0
+          i32.load $heap
+          local.get $at
+          i32.const 8
+          i32.mul
+          i32.add
+          local.set $at
     ;; 21 |         *x += "!"
           local.get $at
           i32.load $heap

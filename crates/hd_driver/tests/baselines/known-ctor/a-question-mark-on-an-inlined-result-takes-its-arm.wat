@@ -520,54 +520,49 @@
     ;; 23 |     x := parse(a)?
     block
       block
-        block
-          block
-            local.get $a
-            i64.const 0
-            i64.lt_s
-            if
-              local.get $a
-              local.tee $b
-              call $signed_magnitude
-              call $unsigned_width
-              local.get $b
-              i64.const 0
-              i64.lt_s
-              i32.add
-              local.set $t0
-              i32.const 9
-              local.get $t0
-              i32.add
-              local.tee $t1
-              i32.const 16
-              local.set $t2
-              if
-                local.get $t1
-                call $rt:str
-                local.set $t2
-              end
-              local.get $t2
-              local.tee $t3
-              i32.const 32
-              i32.store8 $heap offset=8
-              local.get $t3
-              i64.const 7311146993653867886
-              i64.store $heap align=1
-              local.get $a
-              local.get $t2
-              i32.const 9
-              i32.add
-              local.get $t0
-              call $write_signed_sized
-              br 3
-            end
-            local.get $a
-            i64.const 2
-            i64.mul
-            local.set $a
-            br 1
+        local.get $a
+        i64.const 0
+        i64.lt_s
+        if
+          local.get $a
+          local.tee $b
+          call $signed_magnitude
+          call $unsigned_width
+          local.get $b
+          i64.const 0
+          i64.lt_s
+          i32.add
+          local.set $t0
+          i32.const 9
+          local.get $t0
+          i32.add
+          local.tee $t1
+          i32.const 16
+          local.set $t2
+          if
+            local.get $t1
+            call $rt:str
+            local.set $t2
           end
+          local.get $t2
+          local.tee $t3
+          i32.const 32
+          i32.store8 $heap offset=8
+          local.get $t3
+          i64.const 7311146993653867886
+          i64.store $heap align=1
+          local.get $a
+          local.get $t2
+          i32.const 9
+          i32.add
+          local.get $t0
+          call $write_signed_sized
+          br 1
         end
+        local.get $a
+        i64.const 2
+        i64.mul
+        local.set $a
         br 1
       end
       block
@@ -582,54 +577,49 @@
     ;; 24 |     y := parse(b)?
     block
       block
-        block
-          block
-            local.get $b
-            i64.const 0
-            i64.lt_s
-            if
-              local.get $b
-              local.tee $a
-              call $signed_magnitude
-              call $unsigned_width
-              local.get $a
-              i64.const 0
-              i64.lt_s
-              i32.add
-              local.set $t0
-              i32.const 9
-              local.get $t0
-              i32.add
-              local.tee $t1
-              i32.const 16
-              local.set $t2
-              if
-                local.get $t1
-                call $rt:str
-                local.set $t2
-              end
-              local.get $t2
-              local.tee $t3
-              i32.const 32
-              i32.store8 $heap offset=8
-              local.get $t3
-              i64.const 7311146993653867886
-              i64.store $heap align=1
-              local.get $b
-              local.get $t2
-              i32.const 9
-              i32.add
-              local.get $t0
-              call $write_signed_sized
-              br 3
-            end
-            local.get $b
-            i64.const 2
-            i64.mul
-            local.set $b
-            br 1
+        local.get $b
+        i64.const 0
+        i64.lt_s
+        if
+          local.get $b
+          local.tee $a
+          call $signed_magnitude
+          call $unsigned_width
+          local.get $a
+          i64.const 0
+          i64.lt_s
+          i32.add
+          local.set $t0
+          i32.const 9
+          local.get $t0
+          i32.add
+          local.tee $t1
+          i32.const 16
+          local.set $t2
+          if
+            local.get $t1
+            call $rt:str
+            local.set $t2
           end
+          local.get $t2
+          local.tee $t3
+          i32.const 32
+          i32.store8 $heap offset=8
+          local.get $t3
+          i64.const 7311146993653867886
+          i64.store $heap align=1
+          local.get $b
+          local.get $t2
+          i32.const 9
+          i32.add
+          local.get $t0
+          call $write_signed_sized
+          br 1
         end
+        local.get $b
+        i64.const 2
+        i64.mul
+        local.set $b
         br 1
       end
       block
