@@ -1,0 +1,45 @@
+# @dump: wat
+# @build: v8 release
+# The two strict unit inductions prove each element access in bounds.
+# A signed negative start and an inclusive maximum retain their checks.
+
+use std.num.Integer
+
+struct Counter:
+    index: usize
+
+fn field_strict(items: &List[i32]) -> i32:
+    let mut state = Counter { index: 0 }
+    let total = +0
+    while state.index < items.len():
+        index := state.index
+        state.index = state.index + 1
+        total += items[index]
+    total
+
+fn local_strict(items: &List[i32]) -> i32:
+    let index: usize = 0
+    let total = +0
+    while index < items.len():
+        current := index
+        index = index + 1
+        total -= items[current]
+    total
+
+fn signed_negative_start(items: &List[i32]) -> i32:
+    let index: i32 = -1
+    let total = +0
+    while index < i32(items.len()):
+        current := index
+        index = index + 1
+        total += items[usize(current)]
+    total
+
+fn inclusive_maximum(items: &List[i32]) -> i32:
+    let index: i32 = 0
+    let total = +0
+    while index <= i32::max_value():
+        current := index
+        index = index + 1
+        total += items[usize(current)]
+    total

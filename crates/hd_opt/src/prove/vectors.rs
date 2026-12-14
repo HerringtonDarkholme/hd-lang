@@ -78,7 +78,7 @@ impl Lists<'_> {
     /// loop comes after `r`.
     fn unchanged_since_test(&self, l: u32, test: u32, at: usize, r: u32) -> bool {
         self.topo.loop_of[r as usize] == l
-            && self.after_test(test, r)
+            && self.after_test(test, true, r)
             && self.sets.stores[at]
                 .iter()
                 .filter(|&&(st, _)| self.in_loop(st, l))

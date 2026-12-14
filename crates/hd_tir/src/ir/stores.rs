@@ -124,6 +124,35 @@ impl FieldStores {
         self.values.get(&read).copied()
     }
 
+    /// The local and member of an exact copy read on unexposed storage.
+    #[must_use]
+    pub fn field(&self, read: usize) -> Option<(u32, u32)> {
+        self.reads
+            .get(&read)
+            .copied()
+            .filter(|&(l, _)| !self.roots[l as usize].escaped)
+    }
+
+    /// The sole explicit member write, when the whole initialization and
+    /// this update are the only definitions a recurrence needs to check.
+    #[must_use]
+    pub fn single_update(&self, local: u32, member: u32) -> Option<(u32, u32)> {
+        self.initializer(local as usize)?;
+        let d = self.members.get(&(local, member))?;
+        if d.multiple {
+            return None;
+        }
+        d.last
+    }
+
+    /// Reuse a caller's existing structural index.
+    #[must_use]
+    pub fn with_nest(body: &Body, topo: &Topology, nest: &Nest, visit: &mut impl FnMut()) -> Self {
+        // Loop facts also query whole-local exposure and immutable
+        // aliases in bodies with no projected reads.
+        Self::index(body, topo, |i| nest.entry(u32_of(i)), visit)
+    }
+
     fn candidate(body: &Body, visit: &mut impl FnMut()) -> bool {
         body.tags.iter().enumerate().any(|(i, tag)| {
             visit();
@@ -297,7 +326,7 @@ impl FieldStores {
 
     /// The single complete initialization, excluding aliased storage.
     #[must_use]
-    fn initializer(&self, local: usize) -> Option<(u32, u32)> {
+    pub fn initializer(&self, local: usize) -> Option<(u32, u32)> {
         let root = self.roots.get(local)?;
         if root.whole.multiple || root.escaped {
             return None;
@@ -306,7 +335,7 @@ impl FieldStores {
     }
 
     #[must_use]
-    fn whole_unchanged(&self, local: usize) -> bool {
+    pub fn whole_unchanged(&self, local: usize) -> bool {
         self.roots
             .get(local)
             .is_some_and(|r| !r.changed && !r.escaped)

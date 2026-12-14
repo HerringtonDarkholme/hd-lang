@@ -7,8 +7,7 @@
 //! `ConstraintElimination`'s `decompose` splits a value into variables
 //! and a constant, and adds up their bounds ([`Lists::within`]).
 //!
-//! The rows of loop `l`, whose canonical test leaves it in its second
-//! arm:
+//! The rows of loop `l`, on the continuing edge of its canonical test:
 //! - each conjunct of the test, which holds where the test went on:
 //!   `i < n` or `i <= n`, `n` a constant or a local clamped to one by
 //!   `if n > m: n = m` ([`Lists::upper_of`], [`super::clamp`]);
@@ -30,9 +29,36 @@
 
 use std::cell::OnceCell;
 
-use hd_tir::ir::{NONE, PrimOp, Ref, Tag, VecOp, local_flags};
+use hd_tir::ir::{Body, NONE, PrimOp, Ref, Tag, VecOp, local_flags};
 
 use super::{Lists, read_local, scans, usize_ty};
+
+/// Walk the implied conjuncts once per SSA node. Both operands can
+/// name the same subtree. The outcome stays fixed throughout this walk.
+pub(super) fn terms(b: &Body, root: u32, outcome: bool) -> impl Iterator<Item = u32> + '_ {
+    let mut pending = vec![root];
+    let mut seen = hd_base::HashSet::default();
+    std::iter::from_fn(move || {
+        while let Some(t) = pending.pop() {
+            scans(1);
+            if !seen.insert(t) {
+                continue;
+            }
+            if Ref(t).as_inst().is_some()
+                && matches!(
+                    (b.tags[t as usize], outcome),
+                    (Tag::And, true) | (Tag::Or, false)
+                )
+            {
+                let [p, q] = b.data[t as usize];
+                pending.extend([p, b.data[q as usize][1]]);
+            } else {
+                return Some(t);
+            }
+        }
+        None
+    })
+}
 
 /// What bounds a `usize` value from above.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -68,6 +94,7 @@ pub(super) struct Fact {
 pub(super) struct Table {
     l: u32,
     test: u32,
+    outcome: bool,
     pub(super) facts: Vec<Fact>,
     arms: OnceCell<Vec<Fact>>,
 }
@@ -77,9 +104,7 @@ impl Lists<'_> {
     /// its table bounds within the list, vector or string.
     pub(super) fn proofs(&self, l: u32, release: bool) -> Vec<usize> {
         let b = self.b;
-        let guard = self
-            .loop_guard(l)
-            .and_then(|(t, first)| (!first).then_some(t));
+        let guard = self.loop_guard(l);
         let accesses = match guard {
             Some(_) => self.loop_accesses(l),
             None if release => {
@@ -89,7 +114,7 @@ impl Lists<'_> {
             }
             None => return Vec::new(),
         };
-        let table = self.table(l, guard.unwrap_or(NONE));
+        let table = self.table(l, guard);
         let mut out = Vec::new();
         for x in accesses {
             let proven = b.tags[x as usize] == Tag::Vector && {
@@ -115,31 +140,27 @@ impl Lists<'_> {
 
     /// Loop `l`'s rows (module docs); none past the offset rows when the
     /// loop has no canonical `test` (`NONE`).
-    pub(super) fn table(&self, l: u32, test: u32) -> Table {
+    fn table(&self, l: u32, guard: Option<(u32, bool)>) -> Table {
+        let (test, exits_on_true) = guard.unwrap_or((NONE, false));
+        let outcome = !exits_on_true;
         let b = self.b;
         let mut facts = Vec::new();
         if test != NONE {
-            let mut terms = vec![b.data[test as usize][0]];
-            while let Some(c) = terms.pop() {
-                scans(1);
-                if Ref(c).as_inst().is_some() && b.tags[c as usize] == Tag::And {
-                    let [p, q] = b.data[c as usize];
-                    terms.extend([p, b.data[q as usize][1]]);
-                    continue;
-                }
-                self.test_facts(l, c, &mut facts);
+            for c in terms(b, b.data[test as usize][0], outcome) {
+                self.test_facts(l, c, outcome, &mut facts);
             }
         }
         Table {
             l,
             test,
+            outcome,
             facts,
             arms: OnceCell::new(),
         }
     }
 
     /// The rows conjunct `c` of loop `l`'s test gives.
-    fn test_facts(&self, l: u32, c: u32, out: &mut Vec<Fact>) {
+    fn test_facts(&self, l: u32, c: u32, holds: bool, out: &mut Vec<Fact>) {
         let b = self.b;
         let test_fact = |local: usize, upper, low| Fact {
             local,
@@ -154,25 +175,20 @@ impl Lists<'_> {
                     && b.local_flags[x] & local_flags::CAPTURED_ASSIGNED == 0
             })
         };
-        if let Some(n) = self.positive_operand(c, true)
+        if let Some(n) = self.positive_operand(c, holds)
             && let Some(local) = tested(n)
         {
             out.push(test_fact(local, None, 1));
         }
-        if let Some((at, text, c)) = self.offset_cond(c) {
+        if holds && let Some((at, text, c)) = self.offset_cond(c) {
             if self.rises_within(at, text) {
                 out.push(test_fact(at, Some((Upper::Text(text), c)), 0));
             }
             return;
         }
-        let slack = if self.is_op(c, Tag::Prim, PrimOp::Lt as u32) {
-            1
-        } else if self.is_op(c, Tag::Prim, PrimOp::Le as u32) {
-            0
-        } else {
-            return;
-        };
-        let [cur, end] = *b.record(b.data[c as usize][1]) else {
+        let Some((_, [cur, end], slack)) =
+            super::ordered_bound(b, self.facts.conditions.implied(b, (c, holds)))
+        else {
             return;
         };
         let Some(local) = tested(cur) else {
@@ -310,7 +326,7 @@ impl Lists<'_> {
                 // The loop's instructions lie in `first[l]..l`, and a
                 // local's stores are in instruction order: a binary
                 // search finds those in the loop, not a pass over all.
-                if !self.in_loop(v, l) || !self.after_test(table.test, v) {
+                if !self.in_loop(v, l) || !self.after_test(table.test, table.outcome, v) {
                     return false;
                 }
                 let stores = &self.sets.stores[local];
@@ -347,14 +363,7 @@ impl Lists<'_> {
             {
                 continue;
             }
-            let mut terms = vec![b.data[test as usize][0]];
-            while let Some(t) = terms.pop() {
-                scans(1);
-                if Ref(t).as_inst().is_some() && b.tags[t as usize] == Tag::And {
-                    let [p, q] = b.data[t as usize];
-                    terms.extend([p, b.data[q as usize][1]]);
-                    continue;
-                }
+            for t in terms(b, b.data[test as usize][0], true) {
                 let slack = if self.is_op(t, Tag::Prim, PrimOp::Lt as u32) {
                     1
                 } else if self.is_op(t, Tag::Prim, PrimOp::Le as u32) {

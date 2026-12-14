@@ -158,6 +158,9 @@ struct Signs<'a> {
     /// The values each block's `Break`s carry out of it: compressed rows.
     exits: (Vec<u32>, Vec<u32>),
     guards: Vec<Guard>,
+    /// Places with a nonnegative initializer and one guarded unit step.
+    /// Keep the loop id so this fact never leaks to another use of storage.
+    rising: hd_base::HashMap<super::Counter, u32>,
     /// The component being decided, its first round and this round.
     scc: u32,
     first: u32,
@@ -244,6 +247,7 @@ impl<'a> Signs<'a> {
             memo: vec![None; n],
             exits,
             guards: Vec::new(),
+            rising: hd_base::HashMap::default(),
             scc: NONE,
             first: NONE,
             round: 0,
@@ -260,13 +264,18 @@ impl<'a> Signs<'a> {
     /// every store of `i` in the loop listed in the iteration, the first
     /// of them `i = i + c`. A sub-body with an await is left alone: a
     /// resume enters the loop past its test.
-    fn loop_guards(&self) -> Vec<Guard> {
+    fn loop_guards(&mut self) -> Vec<Guard> {
         let (b, f) = (self.b, self.f);
         let mut out = Vec::new();
         for l in (0..b.len()).filter(|&l| b.tags[l] == Tag::Loop) {
             let l = hd_tir::ir::u32_of(l);
             if f.awaits[f.topo.sub[l as usize] as usize] {
                 continue;
+            }
+            if let Some(ind) = f.induction_of(b, l)
+                && self.konst(ind.initial).is_some_and(|n| n >= 0)
+            {
+                self.rising.insert(ind.current, l);
             }
             let Some(t) = hd_tir::own::entry_test(b, &f.topo, l) else {
                 continue;
@@ -758,6 +767,16 @@ impl<'a> Signs<'a> {
                 })
                 .flatten()
                 .map_or(t.full(), |s| t.clamp(s.lo, s.hi))
+        };
+        let span = if b.tags[i] == Tag::Read
+            && !self.rising.is_empty()
+            && let Some(place) = self.f.counters(b).place(b, hd_tir::ir::u32_of(i))
+            && let Some(&l) = self.rising.get(&place)
+            && self.f.nest.in_loop(hd_tir::ir::u32_of(i), l)
+        {
+            t.clamp(span.lo.max(0), span.hi)
+        } else {
+            span
         };
         Entry {
             span,
