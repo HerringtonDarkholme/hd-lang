@@ -12,19 +12,20 @@
 
 use hd_types::Ty;
 
-use crate::ir::{Body, Proj, Ref, Role, Root, Tag, place, ref_word, u32_of};
+use crate::ir::{Body, Callee, Proj, Ref, Role, Root, Tag, place, ref_word, u32_of};
 
 /// The parameters of `b` among `candidates` (bit k: parameter k, the
 /// receiver first) that the body only reads through: every place rooted
 /// at the parameter's local is a `Read` that dereferences it first and
 /// then names fields or variant payloads, or a `Drop` of the whole local,
-/// and no closure captures it. A whole read of the reference (to store,
+/// and no closure captures it. A selected intrinsic can also consume the
+/// referent through a shared parameter at the call. A whole read (to store,
 /// return, compare with `is` or pass it on), a `Ref` through it and a
 /// `Store` through it each keep the address. A body with a suspension
 /// point keeps every parameter.
 #[must_use]
-pub fn read_only_params(b: &Body, candidates: u64) -> u64 {
-    reading_params(b, candidates, false)
+pub fn read_only_params(b: &Body, candidates: u64, reads: &dyn Fn(&Callee) -> Option<u64>) -> u64 {
+    reading_params(b, candidates, false, reads)
 }
 
 /// [`read_only_params`] for a caller that keeps each reference rather
@@ -38,11 +39,20 @@ pub fn read_only_params(b: &Body, candidates: u64) -> u64 {
 /// `nocapture` calls (`InlineCost`'s `SROAArgValues`). The caller's place
 /// is then lent in place of the part's own.
 #[must_use]
-pub fn read_through_params(b: &Body, candidates: u64) -> u64 {
-    reading_params(b, candidates, true)
+pub fn read_through_params(
+    b: &Body,
+    candidates: u64,
+    reads: &dyn Fn(&Callee) -> Option<u64>,
+) -> u64 {
+    reading_params(b, candidates, true, reads)
 }
 
-fn reading_params(b: &Body, candidates: u64, through: bool) -> u64 {
+fn reading_params(
+    b: &Body,
+    candidates: u64,
+    through: bool,
+    reads: &dyn Fn(&Callee) -> Option<u64>,
+) -> u64 {
     if candidates == 0 || b.tags.iter().any(|&t| t.is_await()) {
         return 0;
     }
@@ -51,6 +61,7 @@ fn reading_params(b: &Body, candidates: u64, through: bool) -> u64 {
     // caller's place itself.
     let mut lending = Lazy {
         on: through,
+        reads,
         uses: None,
     };
     let params = super::params(b);
@@ -105,17 +116,20 @@ fn reading_params(b: &Body, candidates: u64, through: bool) -> u64 {
 /// it, and its one other use is a `Match`'s scrutinee, as `match self:` in
 /// a `&self` method reads its arms' tags and payloads through it. With
 /// `lending`, a `Ref` of a part through it that is only lent counts too.
-fn only_deref(b: &Body, value: u32, lending: &mut Lazy) -> bool {
+fn only_deref(b: &Body, value: u32, lending: &mut Lazy<'_>) -> bool {
     // LLVM's Value::uses and the existing lending census visit a value's
     // users, not the whole body for each parameter read. Cost: one shared
     // census, then each whole-read use and distinct projection once.
     let on = lending.on;
-    let index = lending.uses.get_or_insert_with(|| Lending::new(b));
+    let index = lending
+        .uses
+        .get_or_insert_with(|| Lending::new(b, lending.reads));
     let mut uses = ReadThroughUses::default();
-    index.users(value).iter().all(|&(j, _)| {
+    index.users(value).iter().all(|&(j, role)| {
         super::flow::charge(1);
         let j = j as usize;
-        uses.permits(b, j, value)
+        index.reads_arg(b, j, role)
+            || uses.permits(b, j, value)
             || (on
                 && b.tags[j] == Tag::Ref
                 && b.view(b.data[j][0]).root == Root::Value(value)
@@ -125,24 +139,26 @@ fn only_deref(b: &Body, value: u32, lending: &mut Lazy) -> bool {
 
 /// One use census, built at the first whole read or lent-part query.
 /// `on` allows lending a part; whole-read queries need the index in both modes.
-struct Lazy {
+struct Lazy<'a> {
+    reads: &'a dyn Fn(&Callee) -> Option<u64>,
     on: bool,
-    uses: Option<Lending>,
+    uses: Option<Lending<'a>>,
 }
 
-impl Lazy {
+impl Lazy<'_> {
     fn lent_part(&mut self, b: &Body, r: usize) -> bool {
         self.on
             && self
                 .uses
-                .get_or_insert_with(|| Lending::new(b))
+                .get_or_insert_with(|| Lending::new(b, self.reads))
                 .lent_part(b, r)
     }
 }
 
 /// The uses of `b`'s values and locals, for [`Lending::lent_part`]: built
 /// once per body, O(instructions + operands).
-struct Lending {
+struct Lending<'a> {
+    reads: &'a dyn Fn(&Callee) -> Option<u64>,
     /// Value `v`'s users are `rows[at[v]..at[v + 1]]`.
     at: Vec<u32>,
     rows: Vec<(u32, Role)>,
@@ -153,8 +169,8 @@ struct Lending {
     stores: Vec<u32>,
 }
 
-impl Lending {
-    fn new(b: &Body) -> Self {
+impl<'a> Lending<'a> {
+    fn new(b: &Body, reads: &'a dyn Fn(&Callee) -> Option<u64>) -> Self {
         let mut ops = Vec::new();
         let (mut at, mut rows) = (Vec::new(), Vec::new());
         super::use_rows(
@@ -197,12 +213,20 @@ impl Lending {
             }
         }
         Self {
+            reads,
             at,
             rows,
             local_at,
             places,
             stores,
         }
+    }
+
+    // One indexed use, one resolved signature of bounded arity. A call
+    // may use the same value twice with different parameter modes.
+    fn reads_arg(&self, b: &Body, at: usize, role: Role) -> bool {
+        matches!(role, Role::Arg(k) if k < 64 && b.tags[at] == Tag::Call
+            && b.callee(at).as_ref().and_then(self.reads).is_some_and(|m| m & (1 << k) != 0))
     }
 
     fn users(&self, v: u32) -> &[(u32, Role)] {
@@ -241,7 +265,7 @@ impl Lending {
                 Tag::LoanEnd | Tag::Drop => b.view(b.data[j][0]).whole(),
                 Tag::Read => read_through(b, j),
                 Tag::Coerce => b.same_value_coercion(j) && self.lent(b, u32_of(j)),
-                _ => lent_to_call(b, j, role),
+                _ => lent_to_call(b, j, role) || self.reads_arg(b, j, role),
             }
         })
     }
@@ -326,6 +350,68 @@ impl ReadThroughUses {
         }
         tag == Tag::Match && b.data[at][0] == value
     }
+}
+
+/// Materialize the value inputs of calls whose argument contract permits
+/// reading without capture. The call, providers and dispatch stay intact.
+/// Like an ordinary promoted body, the call now consumes the referent.
+/// Loads are immediately before the call, after all argument evaluation.
+/// Cost: one traversal, bounded argument positions per call and one batch
+/// splice. Repeated operands at a call share a single snapshot.
+///
+/// # Errors
+/// A malformed body whose loads cannot be spliced.
+pub fn promote_inputs(
+    body: &mut Body,
+    reads: &dyn Fn(&Callee) -> Option<u64>,
+    referent: &dyn Fn(Ty) -> Option<Ty>,
+) -> Result<bool, String> {
+    use crate::ir::{ReadMode, Topology};
+    let mut inserts = Vec::new();
+    let mut topology = None;
+    let first = u32_of(body.len());
+    for i in 0..body.len() {
+        if body.tags[i] != Tag::Call {
+            continue;
+        }
+        let Some(mut mask) = body.callee(i).as_ref().and_then(reads) else {
+            continue;
+        };
+        let mut seen = Vec::new();
+        while mask != 0 {
+            let k = mask.trailing_zeros() as usize;
+            mask &= mask - 1;
+            let Some(&arg) = body.call_args(i).get(k) else {
+                break;
+            };
+            let word = body.data[i][1] as usize + 1 + k;
+            if let Some(&(_, snapshot)) = seen.iter().find(|&&(v, _)| v == arg) {
+                body.extra[word] = snapshot;
+                continue;
+            }
+            let Some(ty) = body.value_ty(arg).and_then(referent) else {
+                continue;
+            };
+            let topo = topology.get_or_insert_with(|| Topology::new(body));
+            let place = body.push_record(&[place::ROOT_VALUE, arg, place::PROJ_DEREF]);
+            let snapshot = first + u32_of(inserts.len());
+            inserts.push(super::BatchInsert {
+                block: topo.blk[i],
+                pos: topo.pos[i],
+                tag: Tag::Read,
+                data: [place, ReadMode::Copy as u32],
+                ty,
+                syn: body.syn[i],
+            });
+            seen.push((arg, snapshot));
+            body.extra[word] = snapshot;
+        }
+    }
+    if let Some(topo) = topology {
+        super::insert_batch(body, &topo, &inserts)?;
+        return Ok(true);
+    }
+    Ok(false)
 }
 
 /// Body `b` with each parameter in `mask` ([`read_only_params`]) taking
@@ -729,6 +815,74 @@ mod projection_work_tests {
     use hd_base::{DefId, NodeIdx, Symbol};
 
     #[test]
+    fn intrinsic_reads_are_per_argument_and_linear_in_uses() -> Result<(), String> {
+        use crate::ir::{Providers, ReadMode};
+        let pool = hd_types::InternPool::new();
+        let reference = pool.reference(Ty::I32, false, false);
+        let callee = Callee::Item {
+            def: DefId::from_raw(2),
+            targs: hd_types::TyList::EMPTY,
+        };
+        let n = NodeIdx::NONE;
+        for (width, depth) in [(100, 20), (1000, 20), (1000, 1000)] {
+            let mut b = TirBuilder::new(DefId::from_raw(1), BodyKind::Fn);
+            let blocks: Vec<_> = (0..depth).map(|_| b.open_block()).collect();
+            let param = b.local(reference, Symbol::NONE, local_flags::PARAM, n);
+            for _ in 0..width {
+                let v = b.get(param, ReadMode::Copy, reference, n);
+                b.call(&callee, &[v, v], Providers::None, Ty::BOOL, n);
+            }
+            let mut root = None;
+            for block in blocks.into_iter().rev() {
+                root = Some(b.close_block(block, root, Ty::VOID, n));
+            }
+            let body = b
+                .finish(root.ok_or("missing root")?, &[])
+                .map_err(|e| format!("{e:?}"))?;
+            // Each call reads both positions from one evaluated argument.
+            // The read stays immediately before the call, once per distinct
+            // value. A second pass sees only values and adds nothing.
+            let queries = std::cell::Cell::new(0usize);
+            let mut explicit = body.clone();
+            let reads = |_: &Callee| {
+                queries.set(queries.get() + 1);
+                Some(3)
+            };
+            let referent = |ty| (ty == reference).then_some(Ty::I32);
+            assert!(promote_inputs(&mut explicit, &reads, &referent)?);
+            assert_eq!(queries.get(), width);
+            assert_eq!(explicit.len(), body.len() + width);
+            assert_eq!(crate::ir::verify(&explicit), []);
+            for (i, &tag) in explicit.tags.iter().enumerate() {
+                if tag == Tag::Call {
+                    assert_eq!(explicit.call_args(i), &[u32_of(i - 1); 2]);
+                    assert_eq!(explicit.tags[i - 1], Tag::Read);
+                    assert_eq!(explicit.ty[i - 1], Ty::I32);
+                }
+            }
+            assert!(!promote_inputs(&mut explicit, &reads, &referent)?);
+            assert_eq!(queries.get(), width * 2);
+            for through in [false, true] {
+                for inputs in [None, Some(0), Some(1), Some(2), Some(3)] {
+                    let queries = std::cell::Cell::new(0usize);
+                    let mask = reading_params(&body, 1, through, &|_| {
+                        queries.set(queries.get() + 1);
+                        inputs
+                    });
+                    assert_eq!(mask, u64::from(inputs == Some(3)));
+                    if mask != 0 {
+                        assert_eq!(queries.get(), 2 * width);
+                        let copy = promote(&body, mask, |_| Ty::I32);
+                        assert_eq!(copy.tags, body.tags);
+                        assert_eq!(copy.len(), body.len());
+                    }
+                }
+            }
+        }
+        Ok(())
+    }
+
+    #[test]
     fn repeated_parameter_reads_visit_their_own_users() -> Result<(), String> {
         for (width, depth) in [(100, 20), (1_000, 20), (1_000, 1_000)] {
             for escape in [false, true] {
@@ -767,8 +921,9 @@ mod projection_work_tests {
                 let root = b.close_block(block, None, Ty::VOID, n);
                 let body = b.finish(root, &[]).map_err(|e| format!("{e:?}"))?;
                 for through in [false, true] {
-                    let (mask, work) =
-                        super::super::flow::work::measure(|| reading_params(&body, 1, through));
+                    let (mask, work) = super::super::flow::work::measure(|| {
+                        reading_params(&body, 1, through, &|_| None)
+                    });
                     assert_eq!(mask, u64::from(!escape));
                     // One body census, one user edge and one projection walk
                     // per whole read, even at width 1000 and depth 1000.
@@ -1022,10 +1177,10 @@ mod lending_tests {
     fn a_payload_reference_only_lent_is_read_through() -> Result<(), String> {
         for use_ in [Use::Lent, Use::LentDirectly, Use::ReadThrough] {
             let b = body(1, use_)?;
-            assert_eq!(read_through_params(&b, 1), 1);
+            assert_eq!(read_through_params(&b, 1, &|_| None), 1);
             // A copy that binds the referent by value would address its
             // own local for the part: it keeps the call.
-            assert_eq!(read_only_params(&b, 1), 0);
+            assert_eq!(read_only_params(&b, 1, &|_| None), 0);
         }
         Ok(())
     }
@@ -1039,7 +1194,7 @@ mod lending_tests {
             Use::Rebound,
             Use::Returned,
         ] {
-            assert_eq!(read_through_params(&body(1, use_)?, 1), 0);
+            assert_eq!(read_through_params(&body(1, use_)?, 1, &|_| None), 0);
         }
         Ok(())
     }
@@ -1051,7 +1206,8 @@ mod lending_tests {
         let mut per_row = Vec::new();
         for width in [100, 1_000, 10_000] {
             let b = body(width, Use::Lent)?;
-            let (mask, work) = super::super::flow::work::measure(|| read_through_params(&b, 1));
+            let (mask, work) =
+                super::super::flow::work::measure(|| read_through_params(&b, 1, &|_| None));
             assert_eq!(mask, 1);
             assert!(work <= 4 * b.len(), "{work} for {} rows", b.len());
             per_row.push(work * 1_000 / b.len());

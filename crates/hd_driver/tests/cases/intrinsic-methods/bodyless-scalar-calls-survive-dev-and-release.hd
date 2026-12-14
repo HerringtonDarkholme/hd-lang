@@ -1,0 +1,44 @@
+# @dump: own wat stdout
+# @build: dev | release
+# Bodyless scalar intrinsic declarations remain calls in the post-pipeline
+# ownership view in both builds; only the backend lowers them to instructions.
+# Generic helpers stay out of line so both concrete specializations are visible.
+use std.cmp.Ordering
+use std.meta.inline
+use std.testing.assert_equal
+
+@inline(.Never)
+fn min[T < Ord](left: T, right: T) -> T:
+    match left.cmp(&right):
+        .Greater => right
+        _ => left
+
+@inline(.Never)
+fn min_partial[T < PartialOrd](left: T, right: T) -> T?:
+    match left.partial_cmp(&right):
+        .Some(.Greater) => .Some(right)
+        .Some(_) => .Some(left)
+        .None => .None
+
+fn integer_min(left: i64, right: i64) -> i64:
+    min(left, right)
+
+fn float_min(left: f64, right: f64) -> f64?:
+    min_partial(left, right)
+
+fn scalar_sort(values: &mut List[i64]) -> void:
+    values.sort_by(fn(left: &i64, right: &i64) -> Ordering: left.cmp(right))
+
+pub fn main() -> void:
+    assert_equal(integer_min(-4i64, 3i64), -4i64)
+    assert_equal(float_min(4.0, -3.0), .Some(-3.0))
+    assert_equal(float_min(-0.0, 0.0), .Some(-0.0))
+    nan := f64::from_bits(0x7ff8000000000001)
+    assert_equal(float_min(nan, 1.0), .None)
+    assert_equal(float_min(1.0, nan), .None)
+    assert_equal(float_min(nan, nan), .None)
+    let mut values: List[i64] = [3, -4, 1]
+    scalar_sort(&mut values)
+    assert_equal(values[0], -4i64)
+    assert_equal(values[1], 1i64)
+    assert_equal(values[2], 3i64)

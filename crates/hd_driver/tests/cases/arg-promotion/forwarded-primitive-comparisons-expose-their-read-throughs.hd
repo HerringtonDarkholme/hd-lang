@@ -1,7 +1,7 @@
 # @dump: wat
 # @build: wasmtime release | v8 release
 # Each generic reader and concrete callback forwards references into a
-# primitive operation. Ownership sees the loads before pricing the copy:
+# primitive operation. The signature marks the shared inputs as reads:
 # the scalar entries need no heap cell or comparator call. Partial comparison
 # keeps its optional result and the NaN check.
 use std.cmp.Ordering

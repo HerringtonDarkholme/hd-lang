@@ -14,7 +14,6 @@ pub mod inline;
 pub mod known_ctor;
 pub mod known_variant;
 pub mod passes;
-pub mod primitive;
 pub mod prove;
 pub mod select;
 pub mod sroa;

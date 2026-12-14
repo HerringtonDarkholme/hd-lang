@@ -84,7 +84,7 @@ pub(super) fn plain_root(
 /// Each instance body whose storage collection's choices change, with
 /// them written (`hd_tir::own::settle`): the arguments a call passes to
 /// its callee's promoted copy (`hd_tir::own::promote`), each local
-/// reference a primitive comparison (`eq`, `cmp`, `partial_cmp`) only
+/// reference a builtin declaration only
 /// reads in a plain root of the optimized pipeline, and the root's locals
 /// an await of no known body takes. The instances of a body's sub-bodies
 /// settle it together, in one walk; an adapter's call body has no `Ref`.
@@ -196,23 +196,25 @@ fn settle_group(
                 args.extend(changed_in_place(b, i, census).map(|r| (sub, u32_of(r))));
                 continue;
             }
-            let compares = matches!(
-                ct.kind,
-                TargetKind::Builtin {
-                    op: Some(
-                        hd_base::BuiltinOp::Eq
-                            | hd_base::BuiltinOp::Cmp
-                            | hd_base::BuiltinOp::PartialCmp
-                    ),
-                    ..
-                }
-            );
-            let refs = b.call_args(i).iter().filter_map(|&w| Ref(w).as_inst());
-            args.extend(refs.map(|a| (sub, a.0)).filter(|&(_, a)| {
-                compares
-                    && hd_tir::own::promote::promotable_ref(b, a as usize, i)
-                    && hd_layout::facts::promotable_referent(pool, env, b.ty[a as usize]).is_some()
-            }));
+            if let TargetKind::Builtin { .. } = ct.kind
+                && let Some(reads) = env.builtin_reads(ct.item)
+                && reads != 0
+            {
+                // Share the caller's use census across all sites. One lookup
+                // per operand, including repeated uses of the same argument.
+                let facts = census.get_or_insert_with(|| Promotion::new(b));
+                let eligible = reads & hd_tir::own::promote::promotable_args_in(b, i, facts);
+                let refs = b
+                    .call_args(i)
+                    .iter()
+                    .take(64)
+                    .enumerate()
+                    .filter(|(k, _)| eligible & (1 << k) != 0)
+                    .filter_map(|(_, &w)| Ref(w).as_inst());
+                args.extend(refs.map(|a| (sub, a.0)).filter(|&(_, a)| {
+                    hd_layout::facts::promotable_referent(pool, env, b.ty[a as usize]).is_some()
+                }));
+            }
         }
     }
     let changed = !(args.is_empty() && counted.is_empty());

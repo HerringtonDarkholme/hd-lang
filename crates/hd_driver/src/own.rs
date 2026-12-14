@@ -445,21 +445,19 @@ impl Env<'_> {
     /// The base declaration policy, also used while proving generated
     /// families. It does not enter another generated-family query.
     fn intrinsic_may_write(&self, callee: &Callee) -> bool {
+        if let Callee::Item { def, .. } = *callee {
+            // Retain the existing reuse edge even on the builtin fast path.
+            note_reads(&[def]);
+        }
+        if self.call_reads(callee).is_some() {
+            return false;
+        }
         let readonly = |def| {
-            self.builtin(def)
-                .is_some_and(|op| op != hd_base::BuiltinOp::RuntimeType)
-                || self
-                    .intrinsic(def)
-                    .is_some_and(|key| PURE_INTRINSICS.contains(&key.as_str()))
+            self.intrinsic(def)
+                .is_some_and(|key| PURE_INTRINSICS.contains(&key.as_str()))
         };
         match *callee {
-            Callee::Item { def, .. } => {
-                // Keep the body's existing reuse edge: decoding operation
-                // metadata no longer visits lazy_body to record it for us.
-                // cost: one append to the current reading frame, no lookup.
-                note_reads(&[def]);
-                !readonly(def)
-            }
+            Callee::Item { def, .. } => !readonly(def),
             Callee::TraitMethod {
                 method,
                 self_ty,
@@ -1208,6 +1206,11 @@ impl OwnCx for Env<'_> {
 
     fn call_writes(&self, callee: &Callee) -> hd_tir::own::memory_effects::Writes {
         use hd_tir::own::memory_effects::Writes;
+        // Prove and ownership share this declaration answer. A bodyless
+        // operation has no memory summary to wait for or invalidate.
+        if self.call_reads(callee).is_some() {
+            return Writes::default();
+        }
         let node = self.callee_node(callee);
         // A cold constructor and its later poll/frame cleanup do not have
         // the same effects. Do not discharge deferred parameter writes at
@@ -2791,6 +2794,9 @@ impl InlineEnv for Env<'_> {
     }
 
     fn call_may_write(&self, callee: &Callee) -> bool {
+        if self.call_reads(callee).is_some() {
+            return false;
+        }
         if self.run.summaries.is_none() {
             return self.declared_may_write(callee);
         }
@@ -3671,7 +3677,8 @@ impl Env<'_> {
             let s = hd_mono::reveal(pool, self, s)?;
             InlineEnv::select_choice(self, t, s, a)
         });
-        let hash = hd_opt::primitive::normalize(pool, self, body, hash)?;
+        self.promote_inputs(body)
+            .map_err(|e| NotImplemented::bug(Stage::Collect, e))?;
         // A `Copy` type's builtin `clone` is its copy, a read the
         // ownership passes count as they count `let x = y`, never a call
         // (`ref.clone.copy`). Before the inliner, so a copied callee has
@@ -3720,7 +3727,6 @@ impl Env<'_> {
             } => (inlined, decided, true, clone_read),
             Cleanup::Copy { inlined } => (inlined, false, false, false),
         };
-        // Scalar replacement needs copies to work on (`hd_opt::sroa`).
         if self.run.sroa && inlined && instance {
             let copies = |t| hd_tir::own::OwnCx::copies(self, t) == hd_tir::own::Tri::Yes;
             hd_opt::sroa::run(body, &self.run.pool, &copies, self.run.sroa_spill)
@@ -4656,7 +4662,8 @@ impl Env<'_> {
                 candidates |= 1 << k;
             }
         }
-        let mask = hd_tir::own::promote::read_only_params(b, candidates & want);
+        let mask =
+            hd_tir::own::promote::read_only_params(b, candidates & want, &|c| self.call_reads(c));
         if mask == 0 {
             return None;
         }

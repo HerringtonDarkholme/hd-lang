@@ -96,7 +96,7 @@ fn has(xs: &List[usize?], v: usize) -> bool:
 >   %52 = Read borrow [$9] : &usize
 >   %53 = Read copy [*%51] : usize
 >   %54 = Read copy [*%52] : usize
->   %55 = Prim Eq [%53 %54] : bool
+>   %55 = Call std/core/Eq.eq for usize [] via Impl (%53, %54) : bool
 >   %56 = Block %55 : bool
 >   %57 = Block 0:bool : bool
 >   %58 = Read copy [$5] : usize?
@@ -279,7 +279,7 @@ fn has_just(xs: &List[Maybe[usize]], v: usize) -> bool:
 >   %52 = Read borrow [$9] : &usize
 >   %53 = Read copy [*%51] : usize
 >   %54 = Read copy [*%52] : usize
->   %55 = Prim Eq [%53 %54] : bool
+>   %55 = Call std/core/Eq.eq for usize [] via Impl (%53, %54) : bool
 >   %56 = Block %55 : bool
 >   %57 = Block 0:bool : bool
 >   %58 = Read copy [$5] : Maybe[usize]
@@ -406,7 +406,7 @@ fn has_ok(xs: &List[Result[usize, i32]], v: usize) -> bool:
 >   %52 = Read borrow [$9] : &usize
 >   %53 = Read copy [*%51] : usize
 >   %54 = Read copy [*%52] : usize
->   %55 = Prim Eq [%53 %54] : bool
+>   %55 = Call std/core/Eq.eq for usize [] via Impl (%53, %54) : bool
 >   %56 = Block %55 : bool
 >   %57 = Block 0:bool : bool
 >   %58 = Read copy [$5] : Result[usize, i32]
