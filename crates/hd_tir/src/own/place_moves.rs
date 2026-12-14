@@ -630,7 +630,9 @@ fn kept_values(b: &Body, cx: &dyn OwnCx, t: &mut Tables) -> Vec<bool> {
                 Tag::Store if op.at == Loc::Data(1) => b
                     .stored_local(i)
                     .is_none_or(|(l, whole)| !whole || stores[l.idx()] > 1),
-                _ => super::consumes(b, cx, i, op, NONE),
+                // A move question: a callee that borrows only the counts
+                // still takes the unique parts out of the place.
+                _ => super::moves_value(b, cx, i, op, NONE),
             };
         }
     }

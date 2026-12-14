@@ -423,7 +423,7 @@ pub(crate) fn run(b: &mut Body, cx: &dyn OwnCx, topo: &Topology, edits: &mut spl
     // so that value is moved whole there, as the known-null pass clears
     // its bit (`known.rs`). A function value's argument whose thin
     // reference counts stay with the caller is consumed only in part
-    // (`consumes_counts`): its `Drop` after the call releases those
+    // (`takes_counts`): its `Drop` after the call releases those
     // counts, so its flag stays set (#3116).
     let mut consumed = Vec::new();
     // A closure that moves a capture moves all of its local.
@@ -458,7 +458,7 @@ pub(crate) fn run(b: &mut Body, cx: &dyn OwnCx, topo: &Topology, edits: &mut spl
                         .entry(key)
                         .or_insert_with(|| cx.holds_drop(b.ty[op.value as usize]) != Tri::No)
                     && !matches!(op.role, super::Role::Dropped | super::Role::Tail)
-                    && super::consumes_counts(b, cx, i, op, NONE)
+                    && super::takes_counts(b, cx, i, op, NONE)
                 {
                     let at = paths.root(key);
                     paths.moved[at as usize] = true;

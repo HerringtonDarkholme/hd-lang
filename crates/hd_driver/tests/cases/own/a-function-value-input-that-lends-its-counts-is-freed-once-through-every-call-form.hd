@@ -1,0 +1,43 @@
+# @dump: stdout
+# @build: dev checked std | release checked std
+# A function value's input that holds a unique part and a `*mut` moves the
+# unique part into the call and lends the pointer's count, which the
+# caller releases after it (#3116). Each form frees the box once in a
+# suspending body: a value call, a call through a stored field in a
+# method, a closure, a known function passed on (inlined in release) and
+# a tuple spread.
+struct BS:
+    xs: List[u8]
+
+struct R:
+    q: List[i32] = []
+    body: *mut BS
+
+fn mine!(x: R) -> i32:
+    i32(x.body.xs.len())
+
+struct Holder:
+    handler: fn!(R) -> i32
+
+impl Holder:
+    fn run!(&self, x: R) -> i32:
+        f := self.handler
+        f!(x)
+
+fn apply!(f: fn!(R) -> i32, x: R) -> i32:
+    f!(x)
+
+fn whole!(f: fn!(R) -> i32, args: (R,)) -> i32:
+    f!(args...)
+
+pub fn main!() -> void $ Console:
+    let handler: fn!(R) -> i32 = mine
+    a := handler!(R { body: box(BS { xs: [1, 2] }) })
+    holder := Holder { handler: mine }
+    b := holder.run!(R { body: box(BS { xs: [1, 2, 3] }) })
+    extra := 10
+    let closure: fn!(R) -> i32 = fn!(x: R) -> i32: i32(x.body.xs.len()) + extra
+    c := closure!(R { body: box(BS { xs: [1] }) })
+    d := apply!(mine, R { q: [5], body: box(BS { xs: [1, 2, 3, 4] }) })
+    e := whole!(mine, (R { body: box(BS { xs: [1, 2, 3, 4, 5] }) },))
+    println("${a} ${b} ${c} ${d} ${e}")

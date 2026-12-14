@@ -864,7 +864,9 @@ pub(crate) fn lent_values(b: &Body, cx: &dyn OwnCx, i: usize, out: &mut Vec<u32>
         if Ref(v).as_inst().is_some()
             && matches!(op.role, Role::Arg(_))
             && cx.counted_refs_only(b.ty[v as usize])
-            && !consumes(b, cx, i, op, NONE)
+            // A count question: while the caller holds the count, the
+            // referent lives as long as the caller keeps the argument.
+            && !takes_counts(b, cx, i, op, NONE)
         {
             lend_through_coercions(b, v, out);
         }
@@ -929,19 +931,20 @@ pub(crate) fn argument_lends_counts(b: &Body, cx: &dyn OwnCx, i: usize, op: &Ope
     cx.function_lends_counts(ty, k as usize, b.call_args(i).len())
 }
 
-/// Consuming native components need not end the carrier's borrowed count
-/// ownership. Its remaining counts follow the normal dependency-driven Drop.
-pub(crate) fn consumes_counts(
-    b: &Body,
-    cx: &dyn OwnCx,
-    i: usize,
-    op: &Operand,
-    owner: u32,
-) -> bool {
-    consumes(b, cx, i, op, owner) && !argument_lends_counts(b, cx, i, op)
+/// Whether use `op` of instruction `i` takes the value's counts, so that
+/// nothing after `i` releases them: the question a `Drop`, a drop flag, a
+/// known-null bit or a count's consumer asks. It is [`moves_value`] less a
+/// function value's argument whose thin counts stay with the caller
+/// ([`argument_lends_counts`]): the call moves the value's unique parts
+/// and borrows its counts, which the caller's `Drop` releases after it.
+pub(crate) fn takes_counts(b: &Body, cx: &dyn OwnCx, i: usize, op: &Operand, owner: u32) -> bool {
+    moves_value(b, cx, i, op, owner) && !argument_lends_counts(b, cx, i, op)
 }
 
-pub(crate) fn consumes(b: &Body, cx: &dyn OwnCx, i: usize, op: &Operand, owner: u32) -> bool {
+/// Whether use `op` of instruction `i` moves the value out of its source
+/// to another owner: the question of whether it may be read in place or
+/// stay fresh. Whether its counts move too is [`takes_counts`].
+pub(crate) fn moves_value(b: &Body, cx: &dyn OwnCx, i: usize, op: &Operand, owner: u32) -> bool {
     consumes_operand(b, cx, i, op, owner)
 }
 
@@ -2036,7 +2039,9 @@ impl<'a> AllocationOrigins<'a> {
             }
             operands(self.body, i, &mut ops);
             for op in &ops {
-                if op.role == Role::Tail || !consumes(self.body, self.cx, i, op, NONE) {
+                // A move, not a count question: a callee that borrows the
+                // counts still holds the value and may keep it reachable.
+                if op.role == Role::Tail || !moves_value(self.body, self.cx, i, op, NONE) {
                     continue;
                 }
                 if self.value(op.value).seed.overlaps(origin.seed) {

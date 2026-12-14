@@ -26,7 +26,7 @@
 use hd_base::SliceSort as _;
 
 use super::flow::{Backward, BitArena, Flow, backward};
-use super::{Loc, OwnCx, Pass, Role, Tri, consumes, fill, operands, splice};
+use super::{Loc, OwnCx, Pass, Role, Tri, fill, moves_value, operands, splice};
 use crate::ir::{
     Body, BodyKind, DEREF, IntrinsicOp, NONE, PlaceRoot, Proj, Providers, ReadMode, Ref, Root, Tag,
     Topology, local_flags, ref_word, sub_flags, u32_of,
@@ -776,8 +776,10 @@ fn scan(b: &Body, cx: &dyn OwnCx, t: &mut Tables, constructors: &[u32]) {
                 // unchanged while it lives (`ref.count.local`).
                 Role::Consume if tag == Tag::Coerce && super::dyn_view(b, cx, i).is_some() => false,
                 Role::Consume => true,
-                Role::Tail => consumes(b, cx, i, op, NONE),
-                Role::Arg(_) => consumes(b, cx, i, op, NONE),
+                // A move question: a callee that borrows the counts still
+                // takes the unique parts, so the value is not read in place.
+                Role::Tail => moves_value(b, cx, i, op, NONE),
+                Role::Arg(_) => moves_value(b, cx, i, op, NONE),
                 Role::Dropped => false,
                 // A reference into the value's own storage outlives the read;
                 // one to a referent does not.
