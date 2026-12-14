@@ -561,8 +561,7 @@ fn body_func<'i>(
                     // reference-count portion of the common ABI was lent, so
                     // acquire exactly that portion for the body.
                     Some(&Entry::Transfer(reason)) => {
-                        let (borrowed, _) =
-                            hd_layout::shims::input_portions(em.pool(), em.env(), t);
+                        let (borrowed, _) = hd_layout::shims::input_portions(em.env(), t);
                         if let Some(portion) = borrowed {
                             em.because(reason, |em| {
                                 em.count_portion(count::Lies::Locals(ls), t, true, portion)
@@ -1036,7 +1035,7 @@ fn forward(
         let target_lends = hd_tir::own::ParameterMode::Owned.with_lends(lends, k)
             == hd_tir::own::ParameterMode::Lent;
         if let Pass::Owned = crate::layout::pass(pool, env, true, t) {
-            let (borrowed, owned) = hd_layout::shims::input_portions(pool, env, t);
+            let (borrowed, owned) = hd_layout::shims::input_portions(env, t);
             // ruled out: collected function signatures use Wasm's u32
             // parameter indices, as the existing signature encoding does.
             let at = u32::try_from(params.len()).expect("params");

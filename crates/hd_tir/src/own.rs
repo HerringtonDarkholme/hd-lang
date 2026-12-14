@@ -154,6 +154,13 @@ pub struct FunctionInput {
     /// The native owner and other counts transfer. Thin reference
     /// counts stay with the caller for representation-preserving variance.
     pub transfer: bool,
+    /// The input holds a thin reference, as the ownership passes lay it
+    /// out (`hd_layout::holds_thin_ref` while they run, when a closure is
+    /// still its function value). Emission splits the input's counts by
+    /// this record, not by the layout it sees later, where a closure is
+    /// its captures, so a caller and an adapter agree on what each holds
+    /// (#3116).
+    pub thin: bool,
 }
 
 impl ParameterMode {

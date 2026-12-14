@@ -1833,7 +1833,7 @@ pub(super) fn finish(
             let t = em.b.local_ty[l.idx()];
             let local = l.raw();
             if em.sub_id != 0 && transferred(em, l.idx()) {
-                if let Some(portion) = hd_layout::shims::input_portions(em.pool(), em.env(), t).0 {
+                if let Some(portion) = hd_layout::shims::input_portions(em.env(), t).0 {
                     let reason = em.required_stated_count(
                         Tag::Retain,
                         CountAt::Cold,

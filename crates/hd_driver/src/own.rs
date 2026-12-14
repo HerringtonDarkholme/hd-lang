@@ -2016,6 +2016,7 @@ impl Env<'_> {
                 mode: self.classify_parameter(t, true),
                 transfer: !matches!(self.run.pool.get(physical), TyData::Ref { .. })
                     && self.copies(physical) != Tri::Yes,
+                thin: hd_layout::holds_thin_ref(&self.run.pool, self, physical),
             }
         });
         self.ref_facts(t);

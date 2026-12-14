@@ -1,6 +1,5 @@
 path	issue	engine	reason
 lang/expressions/postfix-expressions/indexing/index-traits-run.hd	#3116	node@optimized+checked	runtime-exit in optimized checked builds only
-lang/functions/parameters/a-wide-argument-moved-on-in-a-closure-is-released-once.hd	#3116	node@checked	runtime-exit in checked builds only
 std/error/root-cause-and-find/error-root-cause.hd	#3116	node@optimized+checked	runtime-exit in optimized checked builds only
 std/remote/homes/a-home-keeps-the-random-and-clock-providers.hd	#3116	node@checked	runtime-exit in checked builds only
 std/remote/homes/a-lease-ends-ten-minutes-after-the-last-call.hd	#3116	node@checked	runtime-exit in checked builds only
