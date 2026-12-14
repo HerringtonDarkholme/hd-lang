@@ -143,10 +143,23 @@ pub trait InlineEnv: ProgramEnv {
     /// proves that the referent may be copied: its small layout alone
     /// does not prove that. `None` keeps a reader's reference instead.
     fn lent_referent(&self, t: Ty) -> Option<Ty>;
+
+    /// Whether `t` names a type parameter, an associated type or an opaque
+    /// type, which an instance decides.
+    fn is_open(&self, t: Ty) -> bool {
+        let types = self.pool().types();
+        types.has_param(t) || types.has_assoc(t) || types.has_opaque(t)
+    }
+
     /// Give each settled copy the same argument representation before
     /// pricing and binding. Keep the operation a call in both pipelines.
     fn promote_inputs(&self, body: &mut Body) -> Result<bool, String> {
         hd_tir::own::promote::promote_inputs(body, &|c| self.call_reads(c), &|t| {
+            // Method selection can reveal a receiver before its operand
+            // types are substituted. Layout is valid only for closed inputs.
+            if t == Ty::POISON || self.is_open(t) {
+                return None;
+            }
             self.lent_referent(t)
                 .filter(|&target| !self.counted_value(target))
         })
@@ -609,13 +622,6 @@ impl Stack {
 }
 
 impl dyn InlineEnv + '_ {
-    /// Whether `t` names a type parameter, an associated type or an opaque
-    /// type, which an instance decides.
-    fn is_open(&self, t: Ty) -> bool {
-        let types = self.pool().types();
-        types.has_param(t) || types.has_assoc(t) || types.has_opaque(t)
-    }
-
     /// [`inline_calls`] inside the copies on `stack`, the caller first: a
     /// call of one of them stays a call, so recursion never inlines.
     async fn inline_into(&self, body: &mut Body, hash: Hash128, stack: &Stack) -> Hash128 {
