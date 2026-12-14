@@ -32,9 +32,9 @@ app/main/advance
   %12 = Read copy [$2] : usize
   %13 = Prim Add [%12 1:usize] : usize
   %14 = Store [$2] %13 : ()
-  %15 = Block - : ()
-  %16 = Read copy [$5] : usize
-  %17 = Store [$21] %16 : ()
+  %15 = Read copy [$5] : usize
+  %16 = Block - : ()
+  %17 = Store [$21] %15 : ()
   %18 = Read copy [$21] : usize
   %19 = Store [$26] %18 : ()
   %20 = Read copy [$26] : usize
@@ -108,9 +108,9 @@ app/main/advance
   %88 = LoanEnd [%48] : ()
   %89 = Read borrow [$0] : &mut List[Body]
   %90 = Call app/main/reset[] (%89) : ()
-  %91 = Block - : ()
-  %92 = Read copy [$5] : usize
-  %93 = Store [$7] %92 : ()
+  %91 = Read copy [$5] : usize
+  %92 = Block - : ()
+  %93 = Store [$7] %91 : ()
   %94 = Read copy [$7] : usize
   %95 = Store [$12] %94 : ()
   %96 = Read copy [$12] : usize

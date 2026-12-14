@@ -53,9 +53,9 @@ fn advance(bodies: &mut List[Body], dt: f64) -> void:
 >   %35 = Block - : ()
 >   %36 = Loop %35 - : ()
         bodies[i].v = bodies[i].v + dt
->   %20 = Read borrow [$0] : &mut List[Body]
->   %21 = Read copy [$6] : usize
->   %22 = Call std/ops/IndexMut.index_mut for List[Body] [usize] via Impl (%20, %21) : &mut Body
+>   %20 = Read copy [$6] : usize
+>   %21 = Read borrow [$0] : &mut List[Body]
+>   %22 = Call std/ops/IndexMut.index_mut for List[Body] [usize] via Impl (%21, %20) : &mut Body
 >   %23 = Read borrow [$0] : &mut List[Body]
 >   %24 = Read copy [$6] : usize
 >   %25 = Coerce %23 [Weaken -] : &List[Body]
@@ -88,9 +88,9 @@ fn advance(bodies: &mut List[Body], dt: f64) -> void:
 >   %74 = Block - : ()
 >   %75 = Loop %74 - : ()
         bodies[i].x = bodies[i].x + dt * bodies[i].v
->   %53 = Read borrow [$0] : &mut List[Body]
->   %54 = Read copy [$10] : usize
->   %55 = Call std/ops/IndexMut.index_mut for List[Body] [usize] via Impl (%53, %54) : &mut Body
+>   %53 = Read copy [$10] : usize
+>   %54 = Read borrow [$0] : &mut List[Body]
+>   %55 = Call std/ops/IndexMut.index_mut for List[Body] [usize] via Impl (%54, %53) : &mut Body
 >   %56 = Read borrow [$0] : &mut List[Body]
 >   %57 = Read copy [$10] : usize
 >   %58 = Coerce %56 [Weaken -] : &List[Body]

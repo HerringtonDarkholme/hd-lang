@@ -1,0 +1,24 @@
+# @dump: stdout
+# @build: dev checked std | release checked std
+# expr.place.receiver: an element reached through a call that returns a
+# `*mut T` is a place, whatever the element type. A plain element writes
+# through `IndexMut`, and a `*mut` element through `Index`, and each
+# borrows the call's result rather than moving it out (#3110).
+struct Cell:
+    value: i32
+
+struct Holder:
+    plain: List[Cell]
+    shared: List[*mut Cell]
+
+fn returned(holder: *mut Holder) -> *mut Holder:
+    holder
+
+pub fn main() -> void $ Console:
+    c := box(Cell { value: 1 })
+    h := box(Holder { plain: [Cell { value: 2 }], shared: [c] })
+    returned(h).plain[0].value = 5
+    returned(h).plain[0].value += 1
+    returned(h).shared[0].value = 12
+    returned(h).shared[0].value += 1
+    println("${h.plain[0].value} ${c.value}")

@@ -2,9 +2,9 @@
 app/main/speed_up
   local $0 bodies: &mut List[Body] [param read]
   local $1 i: usize [param read]
-  %0 = Read borrow [$0] : &mut List[Body]
-  %1 = Read copy [$1] : usize
-  %2 = Call std/ops/IndexMut.index_mut for List[Body] [usize] via Impl (%0, %1) : &mut Body
+  %0 = Read copy [$1] : usize
+  %1 = Read borrow [$0] : &mut List[Body]
+  %2 = Call std/ops/IndexMut.index_mut for List[Body] [usize] via Impl (%1, %0) : &mut Body
   %3 = Read copy [*%2 .vx] : f64
   %4 = Prim Add [%3 1.0:f64] : f64
   %5 = Store [*%2 .vx] %4 : ()

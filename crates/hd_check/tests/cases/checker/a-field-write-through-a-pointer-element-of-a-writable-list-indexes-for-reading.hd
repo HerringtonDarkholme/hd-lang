@@ -1,0 +1,13 @@
+# @dump: tir
+# ref.read.auto.write: a field write through a `*mut T` element needs only
+# the pointer, so the element comes from `Index.index` even when the list
+# itself is writable; the key is checked before the list is borrowed
+# (#3110).
+struct S:
+    f: i32
+
+fn copy(k: usize, j: usize) -> i32:
+    let mut xs: List[*mut S] = [box(S { f: 1 }), box(S { f: 2 })]
+    xs[k].f = xs[j].f
+    xs.push(box(S { f: 3 }))
+    xs[k].f

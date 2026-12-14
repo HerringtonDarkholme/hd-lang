@@ -899,34 +899,30 @@ impl Ck<'_, '_> {
         self.err(Code::NotWritable, e, &msg);
     }
 
-    /// The element `e`, `xs[k]`, that a write through it names: the place
-    /// `IndexMut` lends, or, when the container cannot be written and the
-    /// element is a writable reference such as a `*mut T`, the place
-    /// `Index` lends, since the write needs only the last level to be
-    /// writable (`ref.read.auto.write`, `ref.write.field`). The second
-    /// form is tried only once the first reports an error, and a failed
-    /// try is undone, so a valid write costs one check and an invalid one
-    /// keeps the first form's error.
+    /// The element `e`, `xs[k]`, that a write through it names. A write
+    /// needs only its last level writable (`ref.read.auto.write`,
+    /// `ref.write.field`): when the element `Index` gives at the key is a
+    /// writable reference, such as a `*mut T`, the write goes through the
+    /// place `Index` lends, whatever the container's writability; else
+    /// through the place `IndexMut` lends, which reports a container that
+    /// cannot be written. The place's operands are checked first, in
+    /// source order ([`Ck::place_operands`]), which gives the key's type,
+    /// and its projections are lowered once, after them. Cost: one `Out`
+    /// lookup per step of the place.
     fn written_element(&mut self, e: NodeRef<'_>) -> StageResult<Option<Operand>> {
-        let trial = self.checkpoint();
-        let mark = self.diags.mark();
-        let written = self.slot_operand(e)?;
-        if self.diags.errors_since(mark) == 0 {
-            self.commit(trial);
-            return Ok(written);
-        }
-        self.rollback(trial);
-        let trial = self.checkpoint();
-        let mark = self.diags.mark();
-        let read = self.elem_operand(e, false)?;
-        let through = matches!(&read, Some(Operand::Place(p))
-            if self.ref_of(p.ty).is_some_and(|(_, mutable)| mutable));
-        if through && self.diags.errors_since(mark) == 0 {
-            self.commit(trial);
-            return Ok(read);
-        }
-        self.rollback(trial);
-        self.slot_operand(e)
+        let mark = self.place_operands.len();
+        let written = self.place_operands(e).and_then(|out| {
+            if out
+                .and_then(|t| self.ref_of(t))
+                .is_some_and(|(_, mutable)| mutable)
+            {
+                self.elem_operand(e, false)
+            } else {
+                self.slot_operand(e)
+            }
+        });
+        self.place_operands.truncate(mark);
+        written
     }
 
     /// The element `e`, `xs[k]`, that a write names: the place

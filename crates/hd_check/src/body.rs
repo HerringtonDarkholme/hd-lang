@@ -744,7 +744,9 @@ pub(crate) struct Ck<'a, 'c> {
     /// computed root, already checked in source order before its right
     /// side ([`Ck::place_operands`], `expr.assign.compound.index-place`):
     /// the value each node stands for while the store's projections are
-    /// lowered after that right side. Pushed and popped by the one store.
+    /// lowered after that right side. Pushed and popped by the one store,
+    /// or by the one element a write goes through, whose key's type
+    /// chooses `Index` or `IndexMut` before any projection.
     pub place_operands: Vec<(hd_base::NodeIdx, (Ref, Ty))>,
     /// That store's right side, already checked as the operand of its
     /// operator: the right-side node, the operator, and the operand.
@@ -6484,7 +6486,7 @@ impl Ck<'_, '_> {
     /// `None` when a step's type is not known, or the root is no local
     /// or top-level binding and no computed value: the place's own
     /// lowering then reports. Cost: one lookup per step.
-    fn place_operands(&mut self, e: NodeRef<'_>) -> StageResult<Option<Ty>> {
+    pub(crate) fn place_operands(&mut self, e: NodeRef<'_>) -> StageResult<Option<Ty>> {
         let through = |ck: &Self, t: Ty| ck.ref_of(t).map_or(t, |(inner, _)| ck.deref_ty(inner));
         match e.kind() {
             SyntaxKind::ParenExpr => {
@@ -6616,8 +6618,8 @@ impl Ck<'_, '_> {
     }
 
     /// The `Out` of `Index[kt]` for receiver type `bt` (or what it refers
-    /// to), the type of the place `index_mut` lends, when it normalizes;
-    /// else none, and the call itself reports.
+    /// to), the type of the place `index` or `index_mut` lends, when it
+    /// normalizes; else none, and the call itself reports.
     fn index_out(&mut self, bt: Ty, kt: Ty) -> StageResult<Option<Ty>> {
         let pool = self.pool();
         let index = self.cx.names.known.index;
@@ -6627,7 +6629,7 @@ impl Ck<'_, '_> {
         if matches!(pool.get(target), TyData::Infer(_))
             || pool.has_poison(target)
             || pool.has_poison(kt)
-            || !self.op_fits(self.cx.names.known.index_mut, bt, Some(kt))?
+            || !self.op_fits(index, bt, Some(kt))?
         {
             return Ok(None);
         }

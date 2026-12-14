@@ -323,6 +323,12 @@ impl Ck<'_, '_> {
         } else {
             want.and_then(|w| self.joins.hint(w)).or(want)
         };
+        if let Some((at, v)) = self.place_root
+            && at == n.index()
+        {
+            self.place_root = None;
+            return Ok(v);
+        }
         if !self.place_operands.is_empty()
             && let Some(&(_, v)) = (self.place_operands.iter()).find(|(at, _)| *at == n.index())
         {
@@ -331,12 +337,6 @@ impl Ck<'_, '_> {
         if let Some((at, v)) = self.pipe_arg
             && at == n.index()
         {
-            return Ok(v);
-        }
-        if let Some((at, v)) = self.place_root
-            && at == n.index()
-        {
-            self.place_root = None;
             return Ok(v);
         }
         if let Some((at, v)) = self.chain_recv

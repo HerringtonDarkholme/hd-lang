@@ -39,9 +39,9 @@ fn rewarded(players: List[Player], best: usize, s: string) -> List[Player]:
 >   %7 = Call app/main/reward[] (%5, 10:i32) : ()
 >   %8 = LoanClose %6 : ()
     out[best].score += 1
->   %9 = Ref mut local [$3] : &mut List[Player]
->   %10 = Read copy [$1] : usize
->   %11 = Call std/ops/IndexMut.index_mut for List[Player] [usize] via Impl (%9, %10) : &mut Player
+>   %9 = Read copy [$1] : usize
+>   %10 = Ref mut local [$3] : &mut List[Player]
+>   %11 = Call std/ops/IndexMut.index_mut for List[Player] [usize] via Impl (%10, %9) : &mut Player
 >   %12 = Read copy [*%11 .score] : i32
 >   %13 = Prim Add [%12 1:i32] : i32
 >   %14 = Store [*%11 .score] %13 : ()
