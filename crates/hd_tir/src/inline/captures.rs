@@ -92,36 +92,7 @@ pub fn settle_captures(b: &mut Body) {
         b.cap_local.push(l);
         b.cap_mode.push(old_modes[c as usize]);
     }
-    // What still reaches each local other than its own instructions: a
-    // capture, a `Ref` of a place rooted at it, a `RefDyn`'s held source.
-    let mut reached = vec![false; locals];
-    for l in &b.cap_local {
-        reached[l.idx()] = true;
-    }
-    for i in 0..n {
-        let root = match b.tags[i] {
-            Tag::Ref => b.view(b.data[i][0]).local(),
-            Tag::RefDyn => {
-                let blk = b.data[i][0] as usize;
-                if b.tags.get(blk) == Some(&Tag::Block) {
-                    for &x in b.record(b.data[blk][0]) {
-                        work!(1);
-                        let x = x as usize;
-                        if b.tags.get(x) == Some(&Tag::Read)
-                            && let Some(l) = b.view(b.data[x][0]).local()
-                        {
-                            reached[l as usize] = true;
-                        }
-                    }
-                }
-                None
-            }
-            _ => None,
-        };
-        if let Some(l) = root {
-            reached[l as usize] = true;
-        }
-    }
+    let reached = capture_exposure(b);
     for (l, flags) in b.local_flags.iter_mut().enumerate() {
         if reached[l] {
             continue;
@@ -131,6 +102,62 @@ pub fn settle_captures(b: &mut Body) {
         }
         *flags &= !(local_flags::CAPTURED | local_flags::CAPTURED_ASSIGNED);
     }
+}
+
+/// Remaining routes by which storage is visible outside its own scalar uses.
+/// These are observations of current TIR, independent of stale checker flags.
+/// Shared exposure census used by capture settling and constant-field proofs.
+#[must_use]
+fn capture_exposure(b: &Body) -> Vec<bool> {
+    capture_exposure_with_work(b, &mut || {
+        work!(1);
+    })
+}
+
+/// O(rows + locals + capture rows + distinct `RefDyn` member-record words).
+/// The callback counts that work. Shared `RefDyn` blocks scan their record once.
+#[must_use]
+pub(crate) fn capture_exposure_with_work(b: &Body, visit: &mut impl FnMut()) -> Vec<bool> {
+    let mut routes = vec![false; b.local_ty.len()];
+    for _ in &b.local_ty {
+        visit();
+    }
+    for l in &b.cap_local {
+        visit();
+        routes[l.idx()] = true;
+    }
+    let mut dynamic_records = HashSet::default();
+    for i in 0..b.len() {
+        visit();
+        match b.tags[i] {
+            Tag::Ref => {
+                if let Some(l) = b.view(b.data[i][0]).local() {
+                    routes[l as usize] = true;
+                }
+            }
+            Tag::RefDyn => {
+                let blk = b.data[i][0] as usize;
+                if b.tags.get(blk) != Some(&Tag::Block) {
+                    continue;
+                }
+                let record = b.data[blk][0];
+                if !dynamic_records.insert(record) {
+                    continue;
+                }
+                for &x in b.record(record) {
+                    visit();
+                    let x = x as usize;
+                    if b.tags.get(x) == Some(&Tag::Read)
+                        && let Some(l) = b.view(b.data[x][0]).local()
+                    {
+                        routes[l as usize] = true;
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+    routes
 }
 
 /// The locals closure `i` captures.
@@ -456,5 +483,47 @@ pub(crate) mod tests {
         assert!(small <= 8 * n_small, "{costs:?}");
         assert!(large <= 8 * n_large, "{costs:?}");
         assert!(large <= 11 * small, "{costs:?}");
+    }
+    #[test]
+    fn capture_exposure_uses_current_routes_rather_than_stale_flags() {
+        let (mut b, xs) = body(1, CaptureMode::Copy, Before::Nothing);
+        assert!(super::capture_exposure(&b)[xs[0].idx()]);
+        inline(&mut b);
+        assert!(!super::capture_exposure(&b)[xs[0].idx()]);
+        b.local_flags[xs[0].idx()] |= local_flags::CAPTURED | local_flags::CAPTURED_ASSIGNED;
+        assert!(!super::capture_exposure(&b)[xs[0].idx()]);
+        let (mut b, xs) = body(1, CaptureMode::Copy, Before::Reference);
+        inline(&mut b);
+        assert!(super::capture_exposure(&b)[xs[0].idx()]);
+    }
+
+    #[test]
+    fn shared_dynamic_reference_records_are_scanned_once() {
+        for width in [100, 1000] {
+            let mut builder = TirBuilder::new(DefId::from_raw(1), BodyKind::Fn);
+            let root = builder.open_block();
+            let local = builder.local(Ty::BOOL, Symbol::NONE, 0, N);
+            let truth = builder.const_value(Ty::BOOL, 1);
+            builder.set(local, truth, N);
+            let read = builder.get(local, crate::ir::ReadMode::Copy, Ty::BOOL, N);
+            let root = builder.close_block(root, Some(read), Ty::BOOL, N);
+            let mut b = builder.finish(root, &[]).expect("census source");
+            // The current root member record is shared by many RefDyns.
+            // A census inspects that distinct record once, not width times.
+            let root = b.sub_root[0];
+            let words = b.record(b.data[root as usize][0]).len();
+            for _ in 0..width {
+                b.tags.push(Tag::RefDyn);
+                b.data.push([root, NONE]);
+                b.ty.push(Ty::VOID);
+                b.syn.push(NodeIdx::NONE);
+            }
+            let mut work = 0;
+            let exposure = super::capture_exposure_with_work(&b, &mut || {
+                work += 1;
+            });
+            assert!(exposure[local.idx()]);
+            assert_eq!(work, b.len() + b.local_ty.len() + b.cap_local.len() + words);
+        }
     }
 }

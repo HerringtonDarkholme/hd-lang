@@ -71,61 +71,117 @@ impl std::ops::Index<usize> for LocalStores {
     }
 }
 
-/// The final store to a field of an unborrowed local, if it executes on the
-/// straight-line entry path. An inlined callee's scopes can surround the
-/// store while an outer block contains the read. LLVM GVN similarly
-/// forwards a dominating store when no intervening write can alias it.
-/// Here every borrow disqualifies the local. Any later write to the
-/// whole local or this field disqualifies the store, even off the path.
-/// Cost: one structured preorder index and two scans. Each projection is
-/// examined at most once per scan. No search back from an individual read.
+/// LLVM SCCP tracks a struct's elements separately. Here a whole definition
+/// supplies every untouched field lazily, without expanding a wide record at
+/// each store. Explicit overwrites use the existing straight-line GVN rule.
+/// A unique initializer also works inside a loop: definite initialization
+/// requires every use of an unaliased, non-parameter local to follow it.
+///
+/// One index for all consumers. O(rows + locals + capture and storage rows +
+/// distinct dynamic-reference record words), expected constant-time lookups.
+/// Each place inspects at most two projections. No recursive alias search.
 #[derive(Default)]
-pub struct FieldStores(hd_base::HashMap<usize, u32>);
+pub struct FieldStores {
+    roots: Vec<RootInfo>,
+    members: hd_base::HashMap<(u32, u32), Definition>,
+    reads: hd_base::HashMap<usize, (u32, u32)>,
+    values: hd_base::HashMap<usize, u32>,
+}
+
+#[derive(Default)]
+struct RootInfo {
+    escaped: bool,
+    changed: bool,
+    whole: Definition,
+}
+
+#[derive(Default)]
+struct Definition {
+    multiple: bool,
+    last: Option<(u32, u32)>,
+}
+
+impl Definition {
+    fn record(&mut self, row: u32, value: u32, entry: &impl Fn(usize) -> u32) {
+        self.multiple |= self.last.is_some();
+        if self
+            .last
+            .is_none_or(|(old, _)| entry(old as usize) < entry(row as usize))
+        {
+            self.last = Some((row, value));
+        }
+    }
+}
 
 impl FieldStores {
     /// The stored value reaching a copy read, if proven.
     #[must_use]
     pub fn reaching(&self, read: usize) -> Option<u32> {
-        self.0.get(&read).copied()
+        self.values.get(&read).copied()
     }
 
-    fn candidate(body: &Body) -> bool {
+    fn candidate(body: &Body, visit: &mut impl FnMut()) -> bool {
         body.sub_root.len() == 1
             && body.tags.iter().enumerate().any(|(i, tag)| {
-                *tag == Tag::Store
+                visit();
+                *tag == Tag::Read
+                    && body.data[i][1] == ReadMode::Copy as u32
                     && body.data[i][0] & place::BARE_LOCAL == 0
-                    && matches!(body.view(body.data[i][0]).root, Root::Local(_))
+                    && field(body, body.data[i][0]).is_some()
             })
     }
 
-    /// Build the preorder only for bodies with projected stores.
     #[must_use]
     pub fn new(body: &Body) -> Self {
-        if !Self::candidate(body) {
+        Self::with_work(body, &mut || {})
+    }
+
+    /// Count visits in the field analysis, excluding the common topology.
+    #[must_use]
+    pub fn with_work(body: &Body, visit: &mut impl FnMut()) -> Self {
+        if !Self::candidate(body, visit) {
             return Self::default();
         }
         let topo = Topology::new(body);
         let nest = Nest::new(body, &topo);
-        Self::index(body, &topo, |i| nest.entry(u32_of(i)))
+        Self::index(body, &topo, |i| nest.entry(u32_of(i)), visit)
     }
 
     /// Use the caller's block preorder. An unreachable instruction has entry NONE.
     #[must_use]
     pub fn with_preorder(body: &Body, topo: &Topology, entry: &[u32]) -> Self {
-        if !Self::candidate(body) {
+        if !Self::candidate(body, &mut || {}) {
             return Self::default();
         }
-        Self::index(body, topo, |i| entry[i])
+        Self::index(body, topo, |i| entry[i], &mut || {})
     }
 
-    fn index(body: &Body, topo: &Topology, entry: impl Fn(usize) -> u32) -> Self {
-        let stores = LocalStores::new(body);
-        let mut values = hd_base::HashMap::default();
+    fn index(
+        body: &Body,
+        topo: &Topology,
+        entry: impl Fn(usize) -> u32,
+        visit: &mut impl FnMut(),
+    ) -> Self {
+        let exposure = crate::inline::capture_exposure_with_work(body, visit);
+        let mut out = Self::default();
+        for (l, escaped) in exposure.into_iter().enumerate() {
+            let escaped = escaped || body.local_flags[l] & super::local_flags::PARAM != 0;
+            visit();
+            out.roots.push(RootInfo {
+                escaped,
+                ..RootInfo::default()
+            });
+        }
+        for &(_, local, _) in &body.storage {
+            visit();
+            out.roots[local.idx()].escaped = true;
+        }
         let mut end = NONE;
-        let mut whole = vec![0; body.local_ty.len()];
-        let mut fields = hd_base::HashMap::default();
+        let mut exits = vec![None; body.len()];
         for (i, &tag) in body.tags.iter().enumerate() {
+            visit();
             let at = entry(i);
+            let [word, mode] = body.data[i];
             if tag == Tag::Block && !topo.is_root[i] {
                 let owner = topo.owner[i] as usize;
                 if body.tags.get(owner) != Some(&Tag::Scope)
@@ -138,56 +194,121 @@ impl FieldStores {
             }
             if matches!(tag, Tag::Break | Tag::Continue | Tag::Return | Tag::ToArm) {
                 end = end.min(at);
+                if tag == Tag::Break
+                    && let Some(&target) = body.label_inst.get(word as usize)
+                    && let Some(exit) = exits.get_mut(target as usize)
+                {
+                    *exit = Some(if exit.is_none() { mode } else { NONE });
+                }
             }
-
-            let [word, mode] = body.data[i];
-            if !(matches!(tag, Tag::Ref | Tag::Store)
-                || tag == Tag::Read && mode == ReadMode::Move as u32)
-            {
+            if !matches!(tag, Tag::Read | Tag::Store | Tag::Drop) {
                 continue;
             }
             let p = body.view(word);
             let Root::Local(l) = p.root else { continue };
-            let last = &mut whole[l as usize];
-            if tag != Tag::Store {
-                *last = NONE;
-            } else if !p.whole() && field(body, word).is_none() {
-                // LocalStores excludes variant and indirect writes. Treat every
-                // nontrivial projection as a possible write to the whole value.
-                *last = (*last).max(at);
+            let root = &mut out.roots[l as usize];
+            if tag == Tag::Read && mode == ReadMode::Copy as u32 {
+                if let Some(key) = field(body, word) {
+                    out.reads.insert(i, key);
+                }
+            } else if tag != Tag::Store || at == NONE {
+                root.escaped = true;
+            } else if p.whole() {
+                root.whole.record(u32_of(i), mode, &entry);
+            } else if let Some(key) = field(body, word) {
+                root.changed = true;
+                out.members
+                    .entry(key)
+                    .or_default()
+                    .record(u32_of(i), mode, &entry);
+            } else {
+                root.escaped = true;
             }
         }
-        for (l, last) in whole.iter_mut().enumerate() {
-            for &(row, value) in &stores[l] {
-                let i = row as usize;
-                let at = entry(i);
-                if value != NONE {
-                    *last = (*last).max(at);
-                } else if let Some(key) = field(body, body.data[i][0]) {
-                    let item = fields.entry(key).or_insert((at, body.data[i][1]));
-                    if at > item.0 {
-                        *item = (at, body.data[i][1]);
+        let mut constructors = vec![NONE; body.len()];
+        for (i, &tag) in body.tags.iter().enumerate() {
+            visit();
+            let [a, mode] = body.data[i];
+            let origin = |word: u32| constructors.get(word as usize).copied().unwrap_or(NONE);
+            constructors[i] = match tag {
+                Tag::NewTuple | Tag::NewStruct => u32_of(i),
+                Tag::Coerce
+                    if matches!(body.record(mode).first().copied(),
+                    Some(k) if k == super::Coercion::Identity as u32 || k == super::Coercion::Weaken as u32) =>
+                {
+                    origin(a)
+                }
+                Tag::Scope if body.record(mode).is_empty() => {
+                    let tail = body.data[a as usize][1];
+                    match (exits[a as usize], tail) {
+                        (None, value) | (Some(value), NONE) => origin(value),
+                        _ => NONE,
                     }
                 }
+                Tag::Read if mode == ReadMode::Copy as u32 => body
+                    .local_read(i)
+                    .filter(|l| out.whole_unchanged(l.idx()))
+                    .and_then(|l| out.initializer(l.idx()))
+                    .map_or(NONE, |(_, value)| origin(value)),
+                _ => NONE,
+            };
+            let Some(&key) = out.reads.get(&i) else {
+                continue;
+            };
+            let root = &out.roots[key.0 as usize];
+            let read = entry(i);
+            if root.escaped || read == NONE {
+                continue;
             }
-        }
-        for (i, &tag) in body.tags.iter().enumerate() {
-            if tag == Tag::Read
-                && body.data[i][1] == ReadMode::Copy as u32
-                && let Some(key) = field(body, body.data[i][0])
-                && let Some(&(at, word)) = fields.get(&key)
-                && whole[key.0 as usize] < at
-                && at < end
-                && at < entry(i)
-                && entry(i) != NONE
+            let whole = root
+                .whole
+                .last
+                .map(|(row, value)| (entry(row as usize), value));
+            let value = if let Some((row, word)) = out.members.get(&key).and_then(|d| d.last)
+                && whole.is_none_or(|(init, _)| init < entry(row as usize))
+            {
+                let at = entry(row as usize);
+                (at < end && at < read).then_some(word)
+            } else if let Some((at, word)) = whole
+                && at < read
+                && (at < end || !root.whole.multiple && !out.members.contains_key(&key))
+                && let Some(&[_, record]) = body
+                    .data
+                    .get(constructors.get(word as usize).copied().unwrap_or(NONE) as usize)
+            {
+                body.record(record).get(key.1 as usize).copied()
+            } else {
+                None
+            };
+            if let Some(word) = value
                 && body.value_ty(word) == Some(body.ty[i])
             {
-                values.insert(i, word);
+                out.values.insert(i, word);
             }
         }
-        Self(values)
+        out
+    }
+
+    /// The single complete initialization, excluding aliased storage.
+    #[must_use]
+    fn initializer(&self, local: usize) -> Option<(u32, u32)> {
+        let root = self.roots.get(local)?;
+        if root.whole.multiple || root.escaped {
+            return None;
+        }
+        root.whole.last
+    }
+
+    #[must_use]
+    fn whole_unchanged(&self, local: usize) -> bool {
+        self.roots
+            .get(local)
+            .is_some_and(|r| !r.changed && !r.escaped)
     }
 }
+
+#[cfg(test)]
+mod constructor_tests;
 
 fn field(body: &Body, word: u32) -> Option<(u32, u32)> {
     let p = body.view(word);
