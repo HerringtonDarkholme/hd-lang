@@ -76,20 +76,29 @@ pub fn reference_ownership(pool: &InternPool, env: &dyn ProgramEnv, ty: Ty) -> O
     }
 }
 
-/// Whether a same-value coercion from `from` to `to` lends a thin counted
-/// reference as a thin local one (`ref.convert.lend`): one address, which
-/// the ownership passes' `OwnCx::lends` treats as no consumer.
+/// Whether a same-value coercion or read from `from` to `to` lends a
+/// counted reference as a local one (`ref.convert.lend`), which the
+/// ownership passes' `OwnCx::lends` treats as no consumer: a thin `*T` as
+/// a thin `&T`, one address, or a fat `*dyn Tr` as a `&dyn Tr`
+/// (`trait.dyn.ref.counted.lend`), the same trait value, whose object word
+/// lends as a thin address does and whose table word goes along.
 #[must_use]
 pub fn lending_types(pool: &InternPool, env: &dyn ProgramEnv, from: Ty, to: Ty) -> bool {
-    thin_counted_reference_type(pool, env, from)
-        && matches!(
-            kind(pool, env, to),
+    matches!(
+        (kind(pool, env, from), kind(pool, env, to)),
+        (
+            Kind::Ref {
+                whole: true,
+                fat: a,
+                ..
+            },
             Kind::Ref {
                 whole: false,
-                fat: false,
+                fat: b,
                 ..
-            }
-        )
+            },
+        ) if a == b
+    )
 }
 
 /// The parts of a value of `ty`, which names no parameter, laid out in
