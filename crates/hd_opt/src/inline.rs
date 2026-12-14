@@ -1042,7 +1042,8 @@ impl dyn InlineEnv + '_ {
                         // explicit provenance removes only their own interference.
                         0
                     } else if body.kind != hd_tir::ir::BodyKind::Init
-                        && let Some((refs, needs)) = self.forwarded_refs(&copy)
+                        && let Some((refs, needs)) =
+                            self.forwarded_refs(&copy, Some(self.lends(def, targs)))
                     {
                         let statics = loan_statics.get_or_init(|| {
                             RefCell::new(crate::static_data::Statics::new(
@@ -1074,7 +1075,7 @@ impl dyn InlineEnv + '_ {
                     let retained = missing != 0
                         && reads
                         && self
-                            .reference_extents(&copy, false)
+                            .reference_extents(&copy, false, None)
                             .is_some_and(|(refs, needs)| missing & !refs == 0 && needs == 0);
                     if (missing != 0 && !retained) || !reads {
                         continue;
@@ -1673,7 +1674,7 @@ impl dyn InlineEnv + '_ {
                     || (release
                         && self.takes_reference(result, copy)
                         && self.fits_size(copy, INLINE_LIMIT)
-                        && self.forwarded_refs(copy).is_some())
+                        && self.forwarded_refs(copy, None).is_some())
                     || (release
                         && self.takes_reference(result, copy)
                         && (self.borrowed_void(copy)
@@ -2109,7 +2110,7 @@ impl dyn InlineEnv + '_ {
             // reader's copy does where it only reads through them.
             let mask = references.iter().fold(0u64, |mask, &(k, _)| mask | 1 << k);
             let extents = (!references.is_empty())
-                .then(|| self.reference_extents(&copy, false))
+                .then(|| self.reference_extents(&copy, false, None))
                 .flatten();
             let substituted = references.is_empty()
                 || extents.is_some_and(|(_, needs)| {
@@ -2383,9 +2384,11 @@ impl dyn InlineEnv + '_ {
     /// wrapper, and rustc's MIR inliner on a forwarding shim. `None` for
     /// any other copy. A module's init runs once, so a copy there would
     /// save one call, once: the call stays, as GCC's inliner, in a
-    /// function executed once, copies only what shrinks it.
-    fn forwarded_refs(&self, copy: &Body) -> Option<(u64, u64)> {
-        self.reference_extents(copy, true)
+    /// function executed once, copies only what shrinks it. `lent` is a
+    /// call site's outer lent parameters ([`ProgramEnv::lends`]); `None`
+    /// asks only whether a copy is a forwarder, its references aside.
+    fn forwarded_refs(&self, copy: &Body, lent: Option<u64>) -> Option<(u64, u64)> {
+        self.reference_extents(copy, true, lent)
     }
 
     /// The reference parameters of `copy` (bit k: parameter k),
@@ -2398,15 +2401,21 @@ impl dyn InlineEnv + '_ {
     /// where a write (a call that may write among them) follows the last
     /// use, the argument must take no loan at the site
     /// (`Self::loan_free`). A use of another kind ends nowhere the copy
-    /// can see, so any write asks the same. With `forwarder`, every use
-    /// must be a read through the parameter, or a whole read or a
-    /// reborrow through it passed once as a call's argument. `None` for a release copy with a loop, a
-    /// mutable reference parameter (but a forwarder's uncounted one), a
-    /// dev build, or, with `forwarder`, a use of another kind.
+    /// can see, so any write asks the same. With `forwarder`, `lent` is
+    /// the outer call's lent parameters, and every use must be a read
+    /// through the parameter, or a whole read or a reborrow through it
+    /// passed once as a call's argument. `None` for a release copy with a
+    /// loop, a mutable reference parameter (but a forwarder's uncounted
+    /// one), a dev build, or, with `forwarder`, a use of another kind.
     ///
     /// cost: one pass over the copy's instructions and their operand
     /// slots, and one over its write effects.
-    fn reference_extents(&self, copy: &Body, forwarder: bool) -> Option<(u64, u64)> {
+    fn reference_extents(
+        &self,
+        copy: &Body,
+        forwarder: bool,
+        lent: Option<u64>,
+    ) -> Option<(u64, u64)> {
         use hd_tir::ir::{Role, Word};
         if self.memo().is_none() || copy.tags.contains(&Tag::Loop) {
             return None;
@@ -2444,6 +2453,8 @@ impl dyn InlineEnv + '_ {
             ordinal[*params.get(k)? as usize] = Some(k);
         }
         let n = copy.len();
+        // A forwarder's parameters bound as values ([`Self::forwarded_refs`]).
+        let mut moved = 0u64;
         // A forwarder's one call is a direct call, or one through a
         // function value read through a reference parameter, which a
         // caller that knows the referent may make direct, as LLVM's inline
@@ -2456,31 +2467,56 @@ impl dyn InlineEnv + '_ {
         // on a forwarding shim. Any other work keeps it a call here.
         if forwarder {
             let call = (0..n).find(|&i| matches!(copy.tags[i], Tag::Call | Tag::CallValue))?;
-            // No counted pointer parameter (`*T`) reaches the inner call
-            // whole. The caller lends it to the outer call, which takes
-            // its own count on entry to give one to the inner; the copy
-            // would read the caller's pointer as a copy, a count the
-            // outer call's entry takes in its stead, and keep it to drop
-            // after the call. Reading through it (a record's `*self`)
-            // takes none.
-            let counted_pointer = |l: u32| {
-                matches!(
-                    self.pool().get(copy.local_ty[l as usize]),
-                    TyData::Ref { counted: true, .. }
-                )
+            // A reference parameter that carries a count (`*T`), which
+            // the outer call takes owned (no lent bit), passed whole to
+            // an inner argument that keeps it, is bound as a value, not
+            // named in place: the copy then moves the caller's argument
+            // on, as the outer call did. Named in place, the copy would
+            // read it as a copy for the inner call and drop the caller's
+            // own after it: one retain and one release more. A lent one
+            // is named in place, as the outer call's entry takes the
+            // same count the copy's read does.
+            let param_of = |a: u32| {
+                let mut i = Ref(a).as_inst()?.0 as usize;
+                while copy.same_value_coercion(i) {
+                    i = Ref(copy.data[i][0]).as_inst()?.0 as usize;
+                }
+                if copy.tags[i] != Tag::Read {
+                    return None;
+                }
+                let view = copy.view(copy.data[i][0]);
+                let hd_tir::ir::Root::Local(l) = view.root else {
+                    return None;
+                };
+                (view.steps(copy).next().is_none())
+                    .then(|| params.iter().position(|&p| p == l))
+                    .flatten()
             };
-            let whole = |a: &u32| {
-                Ref(*a).as_inst().is_some_and(|v| {
-                    let i = v.0 as usize;
-                    copy.tags[i] == Tag::Read && {
-                        let view = copy.view(copy.data[i][0]);
-                        matches!(view.root, hd_tir::ir::Root::Local(l) if counted_pointer(l))
-                            && view.steps(copy).next().is_none()
-                    }
-                })
+            // The inner call keeps argument `k` when it takes it as a value
+            // or a counted pointer, owned (no lent bit); a borrow (`&T`)
+            // keeps nothing.
+            let keeps = |k: usize, a: u32| {
+                let borrow = Ref(a).as_inst().is_some_and(|v| {
+                    matches!(
+                        self.pool().get(copy.ty[v.0 as usize]),
+                        TyData::Ref { counted: false, .. }
+                    )
+                });
+                !borrow && u32::try_from(k).is_ok_and(|k| !self.lends_argument(copy, call, k))
             };
-            if hd_tir::inline::arguments(copy, call).iter().any(whole) {
-                return None;
+            for (k, &a) in hd_tir::inline::arguments(copy, call).iter().enumerate() {
+                if let Some(lent) = lent
+                    && let Some(p) = param_of(a)
+                    && p < 64
+                    && lent & (1 << p) == 0
+                    && matches!(
+                        self.pool().get(copy.local_ty[params[p] as usize]),
+                        TyData::Ref { counted: true, .. }
+                    )
+                    && keeps(k, a)
+                {
+                    moved |= 1 << p;
+                }
             }
             if copy.tags[call] == Tag::CallValue {
                 let callee = Ref(copy.data[call][0]).as_inst()?.0 as usize;
@@ -2636,7 +2672,7 @@ impl dyn InlineEnv + '_ {
             .rev()
             .find(|&i| effects.in_range(i..i + 1, &may_write));
         let (mut mask, mut needs) = (0, 0);
-        for &(k, _) in &refs {
+        for &(k, _) in refs.iter().filter(|&&(k, _)| moved & (1 << k) == 0) {
             mask |= 1 << k;
             if written.is_some_and(|w| unknown & (1 << k) != 0 || w > last[k]) {
                 needs |= 1 << k;

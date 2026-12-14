@@ -1,9 +1,9 @@
 # @dump: counts
 # @build: dev | release
-# A forwarder that passes a counted pointer parameter on whole stays a
-# call. The caller lends the pointer to `append`, whose entry takes the
-# count `at_put` keeps; a copy would read the caller's pointer as a
-# copy and drop it after the call: one more retain and release.
+# A forwarder that takes a counted pointer owned and passes it whole to
+# an inner call that keeps it is copied. The copy binds the pointer as a
+# value and moves the caller's argument on, as the outer call did. No
+# retain or release here.
 struct Edge:
     from: usize
     to: usize
