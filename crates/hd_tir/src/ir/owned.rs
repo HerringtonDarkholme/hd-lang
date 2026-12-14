@@ -1884,8 +1884,18 @@ impl Backward for Live<'_> {
             let words = std::mem::take(&mut self.words);
             let by_ref = std::mem::take(&mut self.by_ref);
             self.check(x, s, live, |r, p| {
-                let PlaceRoot::Local(l) = p.root else {
-                    return true;
+                let l = match p.root {
+                    PlaceRoot::Local(l) => l,
+                    // An owned value is the body's alone: no other code
+                    // reaches it while the body waits, and the frame keeps
+                    // it to its consumer, which no borrow of it outlives.
+                    // A borrow of its words crosses the suspension, as a
+                    // guard's view of a scrutinee does
+                    // (`flow.match.guard.borrow`).
+                    PlaceRoot::Value(v) => {
+                        return b.is_borrow(v.0) || b.is_borrowed_coercion(v.0);
+                    }
+                    _ => return true,
                 };
                 let l = l.idx();
                 let fields = p.proj.iter().all(|s| matches!(s, Proj::Field(_)));
@@ -3250,6 +3260,9 @@ mod sub_body_metadata_tests {
         Ok(())
     }
 }
+
+#[cfg(test)]
+mod await_tests;
 
 #[cfg(test)]
 mod frozen_tests;
