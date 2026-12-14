@@ -1,9 +1,7 @@
 # @dump: tir
-# Forms that still make text when pushed onto a builder
-# (expr.interp.builder.push, expr.interp.write.order): a custom `write`
-# before a later value that runs code writes into text of its own at its
-# position; a custom `to_string`, and `to_string` under a format spec,
-# still make their string.
+# Custom Display writes run at their source position into the argument's
+# own text, before later expressions. Direct custom to_string calls and
+# to_string under a format spec still produce their ordinary string.
 use std.text.StringBuilder
 
 struct Tag:

@@ -3806,6 +3806,30 @@ impl Env<'_> {
                     )
             };
             hd_opt::dead::run(body, &quiet, &drops);
+            if inlined && instance && self.run.const_fold {
+                use hd_tir::own::full_copy::{self, Memory};
+                let memory = |callee: &Callee| {
+                    let Callee::Item { def, .. } = *callee else {
+                        return Memory::Other;
+                    };
+                    match self.intrinsic(def).as_deref() {
+                        Some("mem_new_string") => Memory::Fresh,
+                        Some("mem_string_bytes") => Memory::Base,
+                        Some("bytes_len") => Memory::Length,
+                        Some("mem_copy") => Memory::Copy,
+                        Some(
+                            "mem_store_u8" | "mem_store_u16" | "mem_store_u32" | "mem_store_u64"
+                            | "mem_fill",
+                        ) => Memory::Write,
+                        _ => Memory::Other,
+                    }
+                };
+                if full_copy::forward(body, &memory)
+                    .map_err(|e| NotImplemented::bug(Stage::Collect, e))?
+                {
+                    hd_opt::dead::run(body, &quiet, &drops);
+                }
+            }
         }
         // Copies, folds and sweeps leave capture facts behind the closures
         // and references they removed: recompute them from what is left

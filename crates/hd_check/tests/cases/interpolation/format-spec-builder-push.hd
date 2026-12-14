@@ -1,8 +1,6 @@
 # @dump: tir
-# A spec'd literal pushed onto a builder (expr.interp.spec.builder): each
-# piece is measured as in the sized form, then written with `room_int`,
-# `room_fill` or `room_float` into one `room`; no result string is
-# allocated.
+# Spec'd pieces are measured and written into the argument's sized result.
+# The ordinary builder method receives that completed string.
 use std.text.StringBuilder
 
 fn row(b: &mut StringBuilder, n: i32, x: f64, w: usize) -> void:

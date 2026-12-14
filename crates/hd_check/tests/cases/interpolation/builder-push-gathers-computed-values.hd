@@ -1,9 +1,8 @@
 # @dump: tir
-# A literal pushed onto a builder whose values run code
-# (expr.interp.builder.push): every value is evaluated and every piece
-# measured first, then `b.room` makes room for their total once, the
-# pieces are written there, and `b.room_end` keeps them; no result string
-# is allocated.
+# An interpolated argument is evaluated and measured into its result
+# string before the ordinary method call. The standard builder and a
+# user-defined sink both receive that string; no receiver name selects
+# interpolation lowering.
 use std.text.StringBuilder
 
 struct Point:
@@ -14,3 +13,13 @@ fn word(b: &mut StringBuilder, i: u64) -> void:
 
 fn mixed(b: &mut StringBuilder, p: Point, name: string, i: i64) -> void:
     b.push("$name=${p.x}:${i + 1}/${name.len()} at ${p.x}")
+
+struct Sink:
+    text: string
+
+impl Sink:
+    fn push(&mut self, text: string) -> void:
+        self.text = text
+
+fn user(sink: &mut Sink, value: i64) -> void:
+    sink.push("value=${value + 1}")

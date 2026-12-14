@@ -51,21 +51,8 @@ pub(crate) use hd_resolve::literal::{
 /// read since the last value.
 #[derive(Default)]
 pub(crate) struct Interpolation {
-    /// A literal pushed onto a builder, which takes its pieces.
-    push: Option<PushTarget>,
     text: String,
     pub(crate) pieces: Vec<(InterpolationPiece, Ref)>,
-}
-
-/// The receiver of a pushed literal (`expr.interp.builder.push`), and the
-/// index of its last `${...}` value that may run code until that value
-/// is evaluated. A custom `write` before then writes into text of its
-/// own; one after it writes to the receiver, which first takes the
-/// pieces measured so far.
-#[derive(Clone, Copy)]
-struct PushTarget {
-    receiver: Ref,
-    last: Option<usize>,
 }
 
 /// Evaluated pieces of a value interpolation. Only primitive writes can be
@@ -84,8 +71,7 @@ pub(crate) enum InterpolationPiece {
     Spec(SpecWrite),
 }
 
-/// A spec'd piece's write: a `room_*` call into the sized result or a
-/// builder's room (`expr.interp.builder.push`).
+/// A spec'd piece's write: a `room_*` call into the sized result.
 #[derive(Clone, Copy)]
 pub(crate) enum SpecWrite {
     /// A spec'd integer (`expr.interp.spec.lowering`): the widened value,
@@ -103,27 +89,6 @@ pub(crate) enum SpecWrite {
     Float { text: Ref, flags: Ref, len: Ref },
     /// `count` copies of the fill character constant.
     Fill(Ref, Ref),
-}
-
-/// Whether `e` is a name or a field path of one, which reads a place and
-/// calls nothing.
-fn is_place_path(e: NodeRef<'_>) -> bool {
-    match e.kind() {
-        SyntaxKind::NameExpr => true,
-        SyntaxKind::FieldExpr => e.children().next().is_some_and(is_place_path),
-        SyntaxKind::ParenExpr => e.children().next().is_some_and(is_place_path),
-        _ => false,
-    }
-}
-
-/// The index of the last `${...}` value of the string literal `n` that
-/// may run code: any but a name or a field path of one.
-fn last_code_value(n: NodeRef<'_>) -> Option<usize> {
-    n.children()
-        .enumerate()
-        .filter(|(_, ip)| !ip.children().next().is_some_and(is_place_path))
-        .map(|(i, _)| i)
-        .last()
 }
 
 /// Whether an explicit field of a copy-update may run code when it is
@@ -671,110 +636,10 @@ impl Ck<'_, '_> {
         Ok(())
     }
 
-    /// `b.push("...")` of an interpolated literal
-    /// (`expr.interp.builder.push`): the text is written to `b` itself,
-    /// with no string of its own. Like `push`, the result is void.
-    ///
-    /// The values are evaluated left to right, as for any argument, before
-    /// `b` takes any text: a value may leave the call early or reach `b`.
-    /// So the pieces up to the last value that may run code are measured
-    /// first, as a value interpolation measures them, and so are the
-    /// names and field paths after it, which run no code. At the end, or
-    /// at a user `write` after that value, `b` makes room for their total
-    /// length once and they are written there, strings copied, not moved
-    /// (`push_measured`). This is Go's `append` with a precomputed length
-    /// and the exact form of Rust's `Arguments::estimated_capacity`, as
-    /// Rust's `write!` into a `fmt::Write` sink evaluates every argument
-    /// before the first write. Unlike Rust, a user `write` still runs at
-    /// its value's position (`expr.interp.write.order`), into a builder of
-    /// its own before that value and into `b` after it. Cost: one width
-    /// call per value, and one room per literal and per such `write`.
-    pub(crate) fn push_interpolation(
-        &mut self,
-        method: DefId,
-        recv: Ref,
-        args: &crate::call::Args<'_>,
-        n: NodeRef<'_>,
-    ) -> StageResult<Option<(Ref, Ty)>> {
-        let ([arg], None, [], [], None) = (
-            args.positional.as_slice(),
-            args.spread,
-            args.after_spread.as_slice(),
-            args.named.as_slice(),
-            args.trailing,
-        ) else {
-            return Ok(None);
-        };
-        if self
-            .cx
-            .lookup
-            .item(method)
-            .is_none_or(|i| self.cx.names.text(i.name) != "push")
-            || !self.is_builder(self.b.ty_of(recv))
-        {
-            return Ok(None);
-        }
-        if !self.has_values(*arg) {
-            return Ok(None);
-        }
-        let mut out = Interpolation {
-            push: Some(PushTarget {
-                receiver: recv,
-                last: last_code_value(*arg),
-            }),
-            ..Interpolation::default()
-        };
-        self.interpolate(*arg, &mut out)?;
-        self.push_measured(&mut out, recv, n)?;
-        Ok(Some((Ref(NONE), Ty::VOID)))
-    }
-
-    /// Whether `t` is `&mut std.text.StringBuilder`.
-    fn is_builder(&self, t: Ty) -> bool {
-        let pool = self.pool();
-        let sb = self.cx.names.known.string_builder;
-        matches!(pool.get(self.resolved(t)), TyData::Ref { inner, mutable: true, .. }
-            if matches!(pool.get(inner), TyData::Adt(AdtId::Declared(def), _) if def == sb))
-    }
-
-    /// Whether `n` is an unprefixed string literal with at least one
-    /// interpolated value.
-    fn has_values(&self, n: NodeRef<'_>) -> bool {
-        if n.kind() != SyntaxKind::StringExpr
-            || !self.cx.src.text(self.cx.src.first(n)).starts_with('"')
-        {
-            return false;
-        }
-        let mut values = 0usize;
-        for ip in n.children() {
-            if ip.children().next().is_none() {
-                return false;
-            }
-            values += 1;
-        }
-        for t in n.direct_tokens() {
-            let Some(k) = self.cx.src.tkind(t) else {
-                continue;
-            };
-            if matches!(
-                k,
-                TokenKind::String | TokenKind::StrHead | TokenKind::StrMid | TokenKind::StrTail
-            ) {
-                let mut pieces = Vec::new();
-                decode_piece(strip_piece(self.cx.src.text(t), k), &mut pieces);
-                values += pieces
-                    .iter()
-                    .filter(|p| matches!(p, Piece::Name(_)))
-                    .count();
-            }
-        }
-        values > 0
-    }
-
     /// Lowers the pieces and values of the string literal `n` into `out`
     /// in source order: each value is evaluated, then written.
     fn interpolate(&mut self, n: NodeRef<'_>, out: &mut Interpolation) -> StageResult<()> {
-        let mut kids = n.children().enumerate();
+        let mut kids = n.children();
         for t in n.direct_tokens().collect::<Vec<_>>() {
             let Some(k) = self.cx.src.tkind(t) else {
                 continue;
@@ -787,7 +652,7 @@ impl Ck<'_, '_> {
             }
             // A piece after an interpolation: the interpolated expression first.
             if matches!(k, TokenKind::StrMid | TokenKind::StrTail)
-                && let Some((i, ip)) = kids.next()
+                && let Some(ip) = kids.next()
                 && let Some(e) = ip.children().next()
             {
                 // `expr.interp.display.ref`: a place passes its address.
@@ -798,17 +663,10 @@ impl Ck<'_, '_> {
                     let (r, ty) = self.expr(e, None)?;
                     (r, ty, false)
                 };
-                // A pushed literal's last value that may run code is
-                // evaluated: no later value runs code before its write.
-                if let Some(push) = &mut out.push
-                    && push.last == Some(i)
-                {
-                    push.last = None;
-                }
                 let before = self.diags.len();
                 match self.interpolation_spec(ip) {
                     Some(spec) => self.interpolate_spec(out, (r, ty, held), &spec, e, n)?,
-                    None => self.interpolate_value(out, (r, ty, held), e)?,
+                    None => self.prepare_interpolation_value(out, (r, ty, held), e)?,
                 }
                 self.optional_interpolation_fixes(ty, self.cx.src.span(e), false, before);
             }
@@ -857,7 +715,7 @@ impl Ck<'_, '_> {
                             continue;
                         };
                         let before = self.diags.len();
-                        self.interpolate_value(out, (r, ty, held), n)?;
+                        self.prepare_interpolation_value(out, (r, ty, held), n)?;
                         // Token spans already obey the source-file u32 byte limit.
                         if let (Ok(lo), Ok(hi)) = (
                             u32::try_from(token.lo as usize + prefix + range.start),
@@ -889,10 +747,10 @@ impl Ck<'_, '_> {
     ) -> StageResult<()> {
         let column = self.spec_column(value.1);
         if !self.check_spec(spec, column, value.1) {
-            return self.interpolate_value(out, value, e);
+            return self.prepare_interpolation_value(out, value, e);
         }
         let Some(counts) = self.spec_counts(spec, n) else {
-            return self.interpolate_value(out, value, e);
+            return self.prepare_interpolation_value(out, value, e);
         };
         self.prepare_pending_text(out);
         let pieces = self.spec_pieces(value, spec, column, &counts, e)?;
@@ -941,70 +799,6 @@ impl Ck<'_, '_> {
         let rt = self.ref_ty(self.resolved(ty), false, false);
         let r = self.make_ref(&place, false, rt, n);
         (self.local_receiver(r), ty, true)
-    }
-
-    /// Measures one value for later assembly. A custom `write` after a
-    /// pushed literal's last value that may run code writes to the
-    /// receiver instead, which first takes the pieces measured so far.
-    fn interpolate_value(
-        &mut self,
-        out: &mut Interpolation,
-        (r, t, held): (Ref, Ty, bool),
-        n: NodeRef<'_>,
-    ) -> StageResult<()> {
-        if let Some(PushTarget {
-            receiver,
-            last: None,
-        }) = out.push
-            && !self.displays_purely(t)
-        {
-            self.push_measured(out, receiver, n)?;
-            let display = self.cx.names.known.display;
-            let value = self.eq_operand_ref((r, t, held), n);
-            let bt = self.b.ty_of(receiver);
-            self.trait_call_args(display, "write", value, t, &[(receiver, bt, n)], n)?;
-            return Ok(());
-        }
-        self.prepare_interpolation_value(out, (r, t, held), n)
-    }
-
-    /// The pieces a pushed literal measured, with the text since the last
-    /// one: the receiver makes room for their total length once, they are
-    /// written there at their offsets, and it keeps them
-    /// (`expr.interp.builder.push`). A string is copied, not moved.
-    fn push_measured(
-        &mut self,
-        out: &mut Interpolation,
-        receiver: Ref,
-        n: NodeRef<'_>,
-    ) -> StageResult<()> {
-        self.prepare_pending_text(out);
-        let pieces = std::mem::take(&mut out.pieces);
-        if pieces.is_empty() {
-            return Ok(());
-        }
-        let (size, offsets) = self.piece_offsets(&pieces, n);
-        let usize_ty = Ty::prim(Prim::Usize);
-        let at = self.interpolation_internal("room", &[receiver, size], usize_ty, n)?;
-        self.write_pieces(at, pieces, &offsets, n)?;
-        self.interpolation_internal("room_end", &[receiver, size], Ty::VOID, n)?;
-        Ok(())
-    }
-
-    /// Whether `t`'s `Display` is std's for a printable primitive or for
-    /// `string`, whose `write` has no effect but its text
-    /// (`expr.interp.std`). A numeric literal class still open settles
-    /// to such a primitive.
-    pub(crate) fn displays_purely(&self, t: Ty) -> bool {
-        let pool = self.pool();
-        let t = self.resolved(self.infer.resolve(pool, t));
-        t == Ty::STRING
-            || matches!(pool.get(t), TyData::Prim(p)
-                if p.is_integer() || p.is_float() || matches!(p, Prim::Bool | Prim::Char))
-            || matches!(
-                self.infer.kind_of(pool, t),
-                Some(VarKind::IntLit | VarKind::SignedIntLit | VarKind::FloatLit)
-            )
     }
 
     /// Makes an empty local builder through its byte field's constructor.

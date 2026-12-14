@@ -8,10 +8,12 @@
 //! result and eligible local carries one previously established source.
 //! Unknown uses invalidate their allocation, including uses after a copy.
 
+mod motion;
 use super::operands;
 use crate::ir::{
     Body, Callee, LocalStores, NONE, Providers, Root, Step, Tag, Topology, local_flags, local_words,
 };
+pub use motion::forward;
 
 /// Semantics of an existing memory operation. Unknown calls never
 /// establish a relation between their operands and their result.
@@ -25,6 +27,8 @@ pub enum Memory {
     Length,
     /// Copy destination, source, byte count.
     Copy,
+    /// Non-atomic scalar store or byte fill, destination first.
+    Write,
     Other,
 }
 
@@ -90,8 +94,19 @@ fn private_sources(b: &Body) -> Vec<u32> {
 /// even after the copy, defeats the proof. Only the first projected
 /// pointer can feed the producer. Its derived writes remain to be checked
 /// in the caller's closed producer region.
-#[must_use]
-pub fn candidates(b: &Body, classify: &dyn Fn(&Callee) -> Memory) -> Vec<Transfer> {
+#[cfg(test)]
+fn candidates(b: &Body, classify: &dyn Fn(&Callee) -> Memory) -> Vec<Transfer> {
+    analyze(b, classify).map_or_else(Vec::new, |scan| scan.transfers)
+}
+struct Scan {
+    memory: Vec<Memory>,
+    topology: Topology,
+    facts: Vec<Origin>,
+    allocations: Vec<usize>,
+    scopes: Vec<u32>,
+    transfers: Vec<Transfer>,
+}
+fn analyze(b: &Body, classify: &dyn Fn(&Callee) -> Memory) -> Option<Scan> {
     let mut memory = vec![Memory::Other; b.len()];
     let mut allocations = Vec::new();
     for (i, tag) in b.tags.iter().enumerate() {
@@ -106,11 +121,12 @@ pub fn candidates(b: &Body, classify: &dyn Fn(&Callee) -> Memory) -> Vec<Transfe
         }
     }
     if allocations.is_empty() {
-        return Vec::new();
+        return None;
     }
     let sources = private_sources(b);
     let scopes = b.scope_forwarders(|| {});
-    let owners = Topology::new(b).owner;
+    let topology = Topology::new(b);
+    let owners = &topology.owner;
     let mut facts = vec![None; b.len()];
     let mut uses: Vec<_> = allocations.iter().map(|_| Uses::default()).collect();
     let mut fresh = 0;
@@ -119,27 +135,29 @@ pub fn candidates(b: &Body, classify: &dyn Fn(&Callee) -> Memory) -> Vec<Transfe
         let [a, w] = b.data[i];
         let get = |v| origin(&facts, v);
         let mut allowed = NONE;
-        let mut result = None;
-        match b.tags[i] {
+        let result = match b.tags[i] {
             Tag::Read => {
                 if let Some(l) = b.local_read(i) {
-                    result = get(sources[l.idx()]);
+                    get(sources[l.idx()])
                 } else if let Some(v) = b.value_read(i) {
                     allowed = v;
-                    result = get(v);
+                    get(v)
                 } else if let Some((v, Step::Field(0))) = b.read_step(i)
                     && let Some((k, Kind::Pointer(base))) = get(v)
                 {
                     allowed = v;
-                    result = Some((k, Kind::Address(base)));
+                    Some((k, Kind::Address(base)))
+                } else {
+                    None
                 }
             }
-            Tag::Store if matches!(b.view(a).root,Root::Local(l) if sources[l as usize]==w) => {
+            Tag::Store if matches!(b.view(a).root, Root::Local(l) if sources[l as usize] == w) => {
                 allowed = w;
+                None
             }
             Tag::Coerce if b.same_value_coercion(i) => {
                 allowed = a;
-                result = get(a);
+                get(a)
             }
             Tag::Break
                 if let Some(&target) = b.label_inst.get(a as usize)
@@ -147,24 +165,24 @@ pub fn candidates(b: &Body, classify: &dyn Fn(&Callee) -> Memory) -> Vec<Transfe
                     && scopes.get(scope as usize) == Some(&w) =>
             {
                 allowed = w;
+                None
             }
-            Tag::Scope => result = get(scopes[i]),
+            Tag::Scope => get(scopes[i]),
             Tag::Call => match (memory[i], b.call_args(i)) {
                 (Memory::Fresh, [_]) => {
-                    result = Some((fresh, Kind::Owner));
+                    let id = fresh;
                     fresh += 1;
+                    Some((id, Kind::Owner))
                 }
-                (Memory::Base | Memory::Length, [v]) => {
-                    if let Some((k, Kind::Owner)) = get(*v) {
-                        allowed = *v;
-                        if memory[i] == Memory::Base {
-                            uses[k].bases.push(i);
-                            result = Some((k, Kind::Pointer(i)));
-                        } else {
-                            let u = &mut uses[k];
-                            u.escaped |= u.length.replace(i).is_some();
-                            result = Some((k, Kind::Length));
-                        }
+                (Memory::Base | Memory::Length, [v]) if let Some((k, Kind::Owner)) = get(*v) => {
+                    allowed = *v;
+                    if memory[i] == Memory::Base {
+                        uses[k].bases.push(i);
+                        Some((k, Kind::Pointer(i)))
+                    } else {
+                        let u = &mut uses[k];
+                        u.escaped |= u.length.replace(i).is_some();
+                        Some((k, Kind::Length))
                     }
                 }
                 (Memory::Copy, [dst, src, n]) => {
@@ -176,11 +194,12 @@ pub fn candidates(b: &Body, classify: &dyn Fn(&Callee) -> Memory) -> Vec<Transfe
                         u.escaped |= u.copy.replace((base, i)).is_some();
                         allowed = *src;
                     }
+                    None
                 }
-                _ => {}
+                _ => None,
             },
-            _ => {}
-        }
+            _ => None,
+        };
         operands(b, i, &mut ops);
         for op in &ops {
             if op.value != allowed
@@ -197,8 +216,9 @@ pub fn candidates(b: &Body, classify: &dyn Fn(&Callee) -> Memory) -> Vec<Transfe
         }
         facts[i] = result;
     }
-    allocations
-        .into_iter()
+    let transfers = allocations
+        .iter()
+        .copied()
         .zip(uses)
         .filter_map(|(allocation, u)| {
             let [producer_base, consumer_base] = *u.bases.as_slice() else {
@@ -218,7 +238,15 @@ pub fn candidates(b: &Body, classify: &dyn Fn(&Callee) -> Memory) -> Vec<Transfe
                     copy,
                 })
         })
-        .collect()
+        .collect();
+    Some(Scan {
+        memory,
+        topology,
+        facts,
+        allocations,
+        scopes,
+        transfers,
+    })
 }
 
 #[cfg(test)]
@@ -238,6 +266,7 @@ mod tests {
             2 => Memory::Base,
             3 => Memory::Length,
             4 => Memory::Copy,
+            6 => Memory::Write,
             _ => Memory::Other,
         }
     }
@@ -304,7 +333,7 @@ mod tests {
             Usage::Retain => {
                 call(&mut b, 5, &[v], Ty::VOID);
             }
-            _ => {}
+            Usage::Whole | Usage::Partial | Usage::Overwrite => {}
         }
         let root = b.close_block(block, None, Ty::VOID, AT);
         b.finish(root, &[]).expect("well-formed transfer")
@@ -337,6 +366,74 @@ mod tests {
                 candidates(&sample(usage, 1), &classify).is_empty(),
                 "{usage:?}"
             );
+        }
+    }
+
+    // Allocation, private fill, arbitrary reservation, full copy, publication.
+    // A user-visible effect among the private writes prevents sinking them.
+    fn transfers(count: usize, barrier: bool, leak: bool) -> Body {
+        use hd_types::Prim;
+        let mut b = TirBuilder::new(DefId::from_raw(15), BodyKind::Fn);
+        let block = b.open_block();
+        let size = Ty::prim(Prim::Usize);
+        let n = b.const_value(size, 1);
+        let byte = b.const_value(Ty::prim(Prim::U8), 65);
+        for _ in 0..count {
+            let owner = call(&mut b, 1, &[n], Ty::STRING);
+            let ptr = address(&mut b, owner);
+            if barrier {
+                call(&mut b, 5, &[], Ty::VOID);
+            }
+            call(&mut b, 6, &[ptr, byte], Ty::VOID);
+            if leak {
+                call(&mut b, 5, &[ptr], Ty::VOID);
+            }
+            let length = call(&mut b, 3, &[owner], size);
+            let dst = call(&mut b, 7, &[length], size);
+            let src = address(&mut b, owner);
+            call(&mut b, 4, &[dst, src, length], Ty::VOID);
+            call(&mut b, 8, &[length], Ty::VOID);
+        }
+        let root = b.close_block(block, None, Ty::VOID, AT);
+        b.finish(root, &[]).expect("well-formed transfer")
+    }
+
+    #[test]
+    fn writes_run_after_reservation_and_before_publication() {
+        for count in [1, 1024] {
+            let mut body = transfers(count, false, false);
+            let calls = std::cell::Cell::new(0);
+            assert!(
+                forward(&mut body, &|c| {
+                    calls.set(calls.get() + 1);
+                    classify(c)
+                })
+                .unwrap()
+            );
+            assert_eq!(calls.get(), count * 8);
+            assert!(crate::ir::verify(&body).is_empty());
+            let ids: Vec<_> = (0..body.len())
+                .filter_map(|i| {
+                    if body.tags[i] != Tag::Call {
+                        return None;
+                    }
+                    match body.callee(i)? {
+                        Callee::Item { def, .. } => Some(def.raw()),
+                        Callee::TraitMethod { .. } => None,
+                    }
+                })
+                .collect();
+            assert_eq!(ids, [7, 6, 8].repeat(count));
+        }
+    }
+
+    #[test]
+    fn effect_or_escaping_address_keeps_the_original_order() {
+        for (barrier, leak) in [(true, false), (false, true)] {
+            let mut body = transfers(1, barrier, leak);
+            let before = body.data.clone();
+            assert!(!forward(&mut body, &classify).unwrap());
+            assert_eq!(body.data, before);
         }
     }
 }

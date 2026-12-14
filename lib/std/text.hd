@@ -1034,15 +1034,7 @@ impl StringBuilder:
     fn value_at(result: string) -> usize:
         string_bytes(result).address
 
-    # Each `room_*` writes one measured piece at its offset from `at`: in a
-    # sized result from `value_at`, or in the room a builder's `room`
-    # makes for a pushed literal's pieces at once, which `room_end` keeps
-    # (r-expr.interp.builder.push).
-    fn room(&mut self, size: usize) -> usize:
-        self.bytes.spare(size).address
-    fn room_end(&mut self, size: usize) -> void:
-        self.bytes.advance(size)
-
+    # Each `room_*` writes a measured piece into a sized result from `value_at`.
     fn room_text(at: usize, offset: usize, text: string) -> void:
         copy(at + offset, string_bytes(text).address, bytes_len(text))
 
@@ -1078,7 +1070,6 @@ impl StringBuilder:
 
     ## Appends `text` to the builder.
     ## See [std-text.builder.push-local](../../spec/std/text.md#r-std-text.builder.push-local).
-    @inline(.Never)
     pub fn push(&mut self, text: string) -> void:
         self.bytes.append_text(text)
 

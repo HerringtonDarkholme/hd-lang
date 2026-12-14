@@ -1,10 +1,8 @@
 # @dump: wat
 # @build: release
-# A literal pushed onto a builder (expr.interp.builder.push), as map-count
-# and log-stats write theirs: each piece is measured, `room` makes room
-# for their total once, and the pieces are written there. No `rt:str`
-# result string is made. The local list's element string is copied, not
-# moved into `push`, so no count is retained or released for it.
+# Interpolation builds its measured string before an ordinary method call.
+# The wrapper may inline through the ordinary inliner; no callee-specific
+# rule writes directly into the receiver. Element strings are snapshots.
 use std.text.StringBuilder
 
 fn word(b: &mut StringBuilder, i: usize) -> void:
