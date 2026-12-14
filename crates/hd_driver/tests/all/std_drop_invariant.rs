@@ -190,13 +190,24 @@ fn screen(source: &str) -> Screen {
 /// Hooks reviewed against `module.rt.drop.caller-read` whose pointer writes
 /// the screen cannot tell sound: the std file, the type, and why no caller
 /// can still read the place written.
-const REVIEWED: &[(&str, &str, &str)] = &[(
-    "process.hd",
-    "Child",
-    "`control` is the only reference to the provider's child handle: the \
-     field is private and `Child` is not `Copy`, so no by-value snapshot or \
-     live reference of a caller reaches the handle that `release` ends",
-)];
+const REVIEWED: &[(&str, &str, &str)] = &[
+    (
+        "process.hd",
+        "Child",
+        "`control` is the only reference to the provider's child handle: the \
+         field is private and `Child` is not `Copy`, so no by-value snapshot or \
+         live reference of a caller reaches the handle that `release` ends",
+    ),
+    (
+        "rt/memory.hd",
+        "Buffer",
+        "the private pointer names this !Copy buffer's uniquely owned room; \
+         take transfers it and resets the old capacity to zero. Collection \
+         references borrow that owner, and raw Ptr callers must keep it alive, \
+         so no valid caller read survives freeing a nonzero room. The hook \
+         skips zero-byte dangling places; free_room also preserves traced rooms",
+    ),
+];
 
 #[test]
 fn std_drop_hooks_pass_the_pointer_write_screen() {

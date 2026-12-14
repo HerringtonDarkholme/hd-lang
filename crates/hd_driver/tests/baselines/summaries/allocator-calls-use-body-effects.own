@@ -24,11 +24,11 @@ fn allocate(n: usize) -> usize:
 >   summary kept []
 @inline(.Never)
 fn reserve(n: usize) -> usize:
-    room(n, 1)
+    room(n, 1, 1)
 > std/rt_tests.stage_case/reserve
 >   local $0 n: usize [param read]
 >   %0 = Read copy [$0] : usize
->   %1 = Call std/rt.memory/room[] (%0, 1:usize) tail : usize
+>   %1 = Call std/rt.memory/room[] (%0, 1:usize, 1:usize) tail : usize
 >   %2 = Block %1 : usize
 >   summary kept []
 @inline(.Never)
@@ -122,9 +122,9 @@ fn direct_room(h: &Header, n: usize) -> usize:
 >   %2 = Read copy [$4] : usize
 >   %3 = Store [$2] %2 : ()
 >   %10 = Block %9 : usize
-    p := room(n, 1)
+    p := room(n, 1, 1)
 >   %4 = Read copy [$1] : usize
->   %5 = Call std/rt.memory/room[] (%4, 1:usize) : usize
+>   %5 = Call std/rt.memory/room[] (%4, 1:usize, 1:usize) : usize
     before + h.size + p
 >   %6 = Read copy [$2] : usize
 >   %7 = Read copy [$4] : usize
@@ -327,11 +327,11 @@ fn allocate(n: usize) -> usize:
 >   summary kept []
 @inline(.Never)
 fn reserve(n: usize) -> usize:
-    room(n, 1)
+    room(n, 1, 1)
 > std/rt_tests.stage_case/reserve
 >   local $0 n: usize [param read]
 >   %0 = Read copy [$0] : usize
->   %1 = Call std/rt.memory/room[] (%0, 1:usize) tail : usize
+>   %1 = Call std/rt.memory/room[] (%0, 1:usize, 1:usize) tail : usize
 >   %2 = Block %1 : usize
 >   summary kept []
 @inline(.Never)
@@ -425,9 +425,9 @@ fn direct_room(h: &Header, n: usize) -> usize:
 >   %2 = Read copy [$4] : usize
 >   %3 = Store [$2] %2 : ()
 >   %10 = Block %9 : usize
-    p := room(n, 1)
+    p := room(n, 1, 1)
 >   %4 = Read copy [$1] : usize
->   %5 = Call std/rt.memory/room[] (%4, 1:usize) : usize
+>   %5 = Call std/rt.memory/room[] (%4, 1:usize, 1:usize) : usize
     before + h.size + p
 >   %6 = Read copy [$2] : usize
 >   %7 = Read copy [$4] : usize

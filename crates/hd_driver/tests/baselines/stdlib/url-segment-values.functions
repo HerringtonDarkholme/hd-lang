@@ -54,6 +54,7 @@ std/url_internal/url_hex#0
 std/text/impl StringBuilder.value_at#0
 std/url/impl Url.parse#0
 std/collections.list/impl[T] Iterable[T] for List[T].into_iter#0 [string]
+std/collections.list/impl[T] List[T].with_capacity#0 [u64]
 std/rt.cycle/takes_part#0
 std/rt.checked/retain#0
 std/rt.bytes/string_from_bytes#0
@@ -93,12 +94,15 @@ std/url/impl Url.path_segments#0
 std/url/impl Url.parse#6
 std/text/split_searcher#0
 std/rt.checked/audit#0
+std/collections.list/impl[T] List[T].reserve_for#0 [string]
 std/rt.memory/impl[T] Buffer[T].new#0 [(string, string)]
 std/collections.list/impl[T] Drop for List[T].drop#0 [(string, string)]
+std/rt.memory/impl[T] Drop for Buffer[T].drop#0 [(string, string)]
 std/collections.list/impl[T < Display] List[T].join#0 [string]
 std/text/impl string.split#0
 std/rt.checked/skipped_test#0
 std/rt.checked/release_known#0
+std/rt.memory/impl[T] Drop for Buffer[T].drop#0 [u8]
 std/text/impl StringBuilder.push#0
 std/option/impl[T] T?.map#0 [string, string, std.url.to_string#closure1]
 std/core/impl Eq for string.eq#0
@@ -145,6 +149,7 @@ std/option/impl[T] T?.unwrap_or#0 [(string, string)]
 std/rt.memory/impl[T] Buffer[T].capacity#0 [u8]
 std/rt.entry/host_provider#0 [Console]
 std/rt.checked/released#0
+std/iter/impl[T] FromListLiteral[T] for List[T].literal_with_capacity#0 [string]
 std/rt.cycle/set_item#0
 std/url/impl Url.parse#3
 std/text/impl TextBuilderValue for StringBuilder.new_value#0
@@ -156,6 +161,7 @@ std/rt.checked/notify#0
 std/url_internal/url_encoded_byte#0
 std/rt.alloc/extend#0
 std/url_internal/url_prepare_path#0
+std/rt.memory/impl[T] Drop for Buffer[T].drop#0 [usize]
 std/collections.list/impl[T, 'a] Iterable[&'a T] for &'a List[T].into_iter#0 [(string, string)]
 std/url_internal/message_form_parse#0
 std/url/impl UrlWire for Url.escaped_path#0
@@ -238,6 +244,7 @@ std/text/impl string.is_empty#0
 std/result/expect_failed#0
 std/rt.alloc/set#0
 std/core/impl[T < Eq] Eq for T?.eq#0 [string]
+std/rt.memory/impl[T] Buffer[T].new#0 [u64]
 std/rt.scan/utf8_vector_start#1
 std/collections.list/impl[T] Drop for ListIntoIter[T].drop#0 [u8]
 std/rt.cycle/collect#0
@@ -247,6 +254,7 @@ std/text/byte_rfind#0
 std/collections.list/impl[T, I < Unsigned] Index[I] for List[T].index#0 [usize, usize]
 std/text/pair_windows#0
 std/text/impl string.starts_with#0
+std/rt.memory/impl[T] Buffer[T].grow#0 [string]
 std/rt.alloc/take#0
 std/rt.cycle/color#0
 std/rt.alloc/set_head#0
@@ -260,7 +268,9 @@ std/rt.alloc/release_value#0 [List[usize]]
 std/rt.alloc/release_value#0 [std.rt.memory.Buffer[u8]]
 std/rt.alloc/release_value#0 [std.iter.Enumerate[std.collections.list.ListIntoIter[u8], u8]]
 std/rt.alloc/release_value#0 [std.iter.Enumerate[std.collections.list.ListIntoIter[u8], u8]]
+std/rt.alloc/release_value#0 [std.rt.memory.Buffer[usize]]
 std/rt.alloc/release_value#0 [std.url_internal.FormError]
+std/rt.alloc/release_value#0 [std.rt.memory.Buffer[(string, string)]]
 std/rt.alloc/release_value#0 [std.collections.list.ListIntoIter[string]]
 std/rt.alloc/release_value#0 [std.collections.list.ListIntoIter[string]]
 std/rt.alloc/release_value#0 [std.text.SplitSearcher]
@@ -281,6 +291,7 @@ std/rt.alloc/release_value#0 [std.url_internal.ClientUrl]
 std/rt.alloc/release_value#0 [List[u64]]
 std/rt.alloc/release_value#0 [List[*std.meta.Inspectable]]
 std/rt.alloc/release_value#0 [List[*std.meta.Inspectable]]
+std/rt.alloc/release_value#0 [std.rt.memory.Buffer[u8]]
 std/rt.alloc/release_value#0 [List[string]]
 std/rt.alloc/release_value#0 [std.collections.list.ListIntoIter[u8]]
 std/rt.alloc/release_value#0 [std.collections.list.ListIntoIter[u8]]
@@ -370,6 +381,7 @@ std/rt.checked/retained#0
 std/url_internal/url_encode_component#0
 std/url/impl Url.parse#0
 std/url_internal/url_ipv4#0
+std/collections.list/impl[T] List[T].with_capacity#0 [u64]
 std/rt.cycle/takes_part#0
 std/rt.checked/retain#0
 std/rt.memory/impl[T] Buffer[T].grow#0 [u32]
@@ -467,6 +479,7 @@ std/url/impl Display for Url.to_string#0
 std/text/search_from#0
 std/text/impl StringBuilder.build#0
 std/rt.checked/skipped_tests#0
+std/rt.bytes/impl TextBuffer.new#0
 std/text/byte_find#0
 std/rt.checked/hold#0
 std/text/scalar_end#0
@@ -498,12 +511,12 @@ std/rt.alloc/release_value#0 [std.text.ReverseSearcher]
 std/rt.alloc/release_value#0 [List[usize]]
 std/rt.alloc/release_value#0 [std.iter.Enumerate[std.collections.list.ListIntoIter[u8], u8]]
 std/rt.alloc/release_value#0 [std.iter.Enumerate[std.collections.list.ListIntoIter[u8], u8]]
+std/rt.alloc/release_value#0 [std.rt.bytes.TextBuffer]
 std/rt.alloc/release_value#0 [std.url_internal.FormError]
 std/rt.alloc/release_value#0 [List[string]]
 std/rt.alloc/release_value#0 [std.url.Url]
 std/rt.alloc/release_value#0 [std.url.Url]
 std/rt.alloc/release_value#0 [std.text.StringBuilder]
-std/rt.alloc/release_value#0 [std.rt.bytes.TextBuffer]
 std/rt.alloc/release_value#0 [std.text.StringBuilder]
 std/rt.alloc/release_value#0 [std.collections.list.ListIntoIter[string]]
 std/rt.alloc/release_value#0 [std.collections.list.ListIntoIter[string]]

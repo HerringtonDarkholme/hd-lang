@@ -48,6 +48,7 @@ std/result/impl[T, E] Result[T, E].is_err#0 [(), ConsoleError]
 std/collections.list/impl[T] List[T].with_capacity#0 [u32]
 std/rt.alloc/move_table#0
 std/num/impl[N < Integer] N.checked_mul#0 [usize]
+std/rt.memory/impl[T] Drop for Buffer[T].drop#0 [i32?]
 std/text/impl string.len#0
 app/main/producer#0
 app/main/producer#0.poll
@@ -117,6 +118,7 @@ std/text/impl StringBuilder.room_signed#0
 std/rt.cycle/hold_room#0
 std/rt.alloc/lower_hint#0
 std/collections.deque/impl[T] Deque[T].push_back#0 [i32]
+std/collections.list/impl[T] List[T].reserve_for#0 [i32?]
 std/rt.cycle/trace_resolved#0
 std/format/format_int#0 [i32]
 std/iter/impl[T] FromListLiteral[T] for List[T].literal_push#0 [u64]
@@ -124,9 +126,11 @@ std/rt.cycle/clear#0
 std/collections.deque/impl[T] Deque[T].reserve_one#0 [i32]
 std/iter/impl[T] FromListLiteral[T] for List[T].literal_with_capacity#0 [u32]
 std/rt.cycle/collection_due#0
+std/collections.list/impl[T] List[T].with_capacity#0 [i32?]
 std/num/Integer.max_value#0 [usize]
 std/console/println#0 [i32]
 std/rt.cycle/drop_root#0
+std/iter/impl[T] FromListLiteral[T] for List[T].literal_with_capacity#0 [i32?]
 std/text/impl StringBuilder.signed_width#0
 std/rt.cycle/mark#0
 std/rt.bytes/signed_magnitude#0
@@ -143,10 +147,12 @@ app/main/combine#0.cancel
 app/main/combine#0.drop
 std/rt.alloc/allocation_pages#0
 std/collections.deque/impl[T] Deque[T].slot#0 [i32]
+std/rt.memory/impl[T] Buffer[T].grow#0 [u64]
 std/collections.list/growth_capacity#0
 std/rt.cycle/visit#0
 std/rt.alloc/set#0
 std/collections.deque/impl[T] Deque[T].new#0 [i32]
+std/rt.memory/impl[T] Buffer[T].new#0 [u64]
 std/rt.cycle/collect#0
 std/rt.cycle/due#0
 std/rt.bytes/write_unsigned_sized#0
@@ -161,6 +167,7 @@ std/rt.alloc/release_value#0 [std.rt.memory.Buffer[*std.meta.Inspectable]]
 std/rt.alloc/release_value#0 [List[i32?]]
 std/rt.alloc/release_value#0 [List[Suspend[i32]]]
 std/rt.alloc/release_value#0 [List[Suspend[i32]]]
+std/rt.alloc/release_value#0 [std.rt.memory.Buffer[Suspend[i32]]]
 std/rt.alloc/release_value#0 [std.task.ChannelState[i32]]
 std/rt.alloc/release_value#0 [std.task.ChannelState[i32]]
 std/rt.alloc/release_value#0 [std.collections.deque.Deque[i32]]
@@ -318,6 +325,7 @@ app/main/main#0.drop
 app/main/main#0
 std/rt.cycle/item#0
 std/rt.memory/impl[T] Buffer[T].at#0 [*std.meta.Inspectable]
+std/rt.memory/impl[T] Drop for Buffer[T].drop#0 [Suspend[i32]]
 std/rt.alloc/full#0
 std/rt.loan/put#0
 std/result/impl[T, E] Result[T, E].is_err#0 [(), ConsoleError]
@@ -408,6 +416,7 @@ std/rt.alloc/lower_hint#0
 std/rt.checked/counted#0
 std/collections.deque/impl[T] Deque[T].push_back#0 [i32]
 std/rt.checked/release#0
+std/collections.list/impl[T] List[T].reserve_for#0 [i32?]
 std/format/format_int#0 [i32]
 std/iter/impl[T] FromListLiteral[T] for List[T].literal_push#0 [u64]
 std/rt.cycle/clear#0
@@ -415,11 +424,13 @@ std/collections.deque/impl[T] Deque[T].reserve_one#0 [i32]
 std/iter/impl[T] FromListLiteral[T] for List[T].literal_with_capacity#0 [u32]
 std/rt.cycle/collection_due#0
 std/rt.checked/freeable#0
+std/collections.list/impl[T] List[T].with_capacity#0 [i32?]
 std/rt.checked/skipped_tests#0
 std/num/Integer.max_value#0 [usize]
 std/console/println#0 [i32]
 std/rt.cycle/drop_root#0
 std/rt.checked/hold#0
+std/iter/impl[T] FromListLiteral[T] for List[T].literal_with_capacity#0 [i32?]
 std/text/impl StringBuilder.signed_width#0
 std/rt.cycle/mark#0
 std/rt.bytes/signed_magnitude#0
@@ -436,10 +447,12 @@ app/main/combine#0.cancel
 app/main/combine#0.drop
 std/rt.alloc/allocation_pages#0
 std/collections.deque/impl[T] Deque[T].slot#0 [i32]
+std/rt.memory/impl[T] Buffer[T].grow#0 [u64]
 std/collections.list/growth_capacity#0
 std/rt.cycle/visit#0
 std/rt.alloc/set#0
 std/collections.deque/impl[T] Deque[T].new#0 [i32]
+std/rt.memory/impl[T] Buffer[T].new#0 [u64]
 std/rt.cycle/collect#0
 std/rt.cycle/due#0
 std/rt.bytes/write_unsigned_sized#0
@@ -455,6 +468,7 @@ std/rt.alloc/release_value#0 [std.rt.memory.Buffer[*std.meta.Inspectable]]
 std/rt.alloc/release_value#0 [List[i32?]]
 std/rt.alloc/release_value#0 [List[Suspend[i32]]]
 std/rt.alloc/release_value#0 [List[Suspend[i32]]]
+std/rt.alloc/release_value#0 [std.rt.memory.Buffer[Suspend[i32]]]
 std/rt.alloc/release_value#0 [std.task.ChannelState[i32]]
 std/rt.alloc/release_value#0 [std.task.ChannelState[i32]]
 std/rt.alloc/release_value#0 [std.collections.deque.Deque[i32]]
@@ -648,6 +662,7 @@ std/format/format_int#0 [i32]
 std/iter/impl[T] FromListLiteral[T] for List[T].literal_push#0 [u64]
 std/collections.deque/impl[T] Deque[T].reserve_one#0 [i32]
 std/rt.cycle/collection_due#0
+std/collections.list/impl[T] List[T].with_capacity#0 [i32?]
 std/console/println#0 [i32]
 std/rt.cycle/mark#0
 std/rt.bytes/signed_magnitude#0
@@ -883,6 +898,7 @@ std/iter/impl[T] FromListLiteral[T] for List[T].literal_push#0 [u64]
 std/collections.deque/impl[T] Deque[T].reserve_one#0 [i32]
 std/rt.cycle/collection_due#0
 std/rt.checked/freeable#0
+std/collections.list/impl[T] List[T].with_capacity#0 [i32?]
 std/rt.checked/skipped_tests#0
 std/console/println#0 [i32]
 std/rt.checked/hold#0

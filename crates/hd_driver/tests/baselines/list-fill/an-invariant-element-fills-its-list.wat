@@ -8,6 +8,7 @@
   (import "fixture" "impl[T] List[T].with_capacity[bool]" (func $"impl[T] List[T].with_capacity[bool]" (param i32) (result i32 i32 i32)))
   (import "fixture" "impl[T] FromListLiteral[T] for List[T].literal_push[bool]" (func $"impl[T] FromListLiteral[T] for List[T].literal_push[bool]" (param i32 i32)))
   (import "fixture" "rt:str" (func $rt:str (param i32) (result i32)))
+  (import "fixture" "impl[T] List[T].with_capacity[string]" (func $"impl[T] List[T].with_capacity[string]" (param i32) (result i32 i32 i32)))
   (import "fixture" "impl[T] FromListLiteral[T] for List[T].literal_push[Shade]" (func $"impl[T] FromListLiteral[T] for List[T].literal_push[Shade]" (param i32 i32 i32)))
   (import "fixture" "rt:release_spilled'1" (func $rt:release_spilled'1 (param i32 i32 i32)))
   (import "fixture" "impl[T < Clone] Clone for List[T].clone[string]" (func $"impl[T < Clone] Clone for List[T].clone[string]" (param i32) (result i32 i32 i32)))
@@ -324,7 +325,7 @@
     i32.store8 $heap
     ;; 55 |     words := ["a", "b", "c"]
     i32.const 3
-    call $"impl[T] List[T].with_capacity[i64]"
+    call $"impl[T] List[T].with_capacity[string]"
     local.set $t1
     local.set $t2
     local.set $t3
@@ -671,7 +672,7 @@
     local.tee $t0
     global.set $stack
     i32.const 0
-    call $"impl[T] List[T].with_capacity[i64]"
+    call $"impl[T] List[T].with_capacity[string]"
     local.set $t1
     local.set $t2
     local.set $t3
@@ -703,7 +704,7 @@
     i32.const 1
     i32.store $heap offset=36
     local.get $n
-    call $"impl[T] List[T].with_capacity[i64]"
+    call $"impl[T] List[T].with_capacity[string]"
     local.set $t1
     local.set $t2
     local.set $t3
@@ -943,7 +944,7 @@
     local.tee $t0
     global.set $stack
     i32.const 0
-    call $"impl[T] List[T].with_capacity[i64]"
+    call $"impl[T] List[T].with_capacity[string]"
     local.set $t1
     local.set $t2
     local.set $t3
@@ -975,7 +976,7 @@
     i32.const 1
     i32.store $heap offset=36
     local.get $n
-    call $"impl[T] List[T].with_capacity[i64]"
+    call $"impl[T] List[T].with_capacity[string]"
     local.set $t1
     local.set $t2
     local.set $t3
@@ -1215,7 +1216,7 @@
     local.tee $t0
     global.set $stack
     i32.const 0
-    call $"impl[T] List[T].with_capacity[i64]"
+    call $"impl[T] List[T].with_capacity[string]"
     local.set $t1
     local.set $t2
     local.set $t3
@@ -1247,7 +1248,7 @@
     i32.const 1
     i32.store $heap offset=36
     local.get $n
-    call $"impl[T] List[T].with_capacity[i64]"
+    call $"impl[T] List[T].with_capacity[string]"
     local.set $t1
     local.set $t2
     local.set $t3
