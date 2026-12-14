@@ -1087,7 +1087,11 @@ The verifier checks each of these:
     value has exactly one consumer or one `Drop` on each path; no `Read`
     of a place follows its `move` on any path without a `Store` in
     between; no `borrow` value is live across a write to an overlapping
-    place or a suspension point. Every `Read` has a decided mode, the exit
+    place, or across a suspension point unless it views an owned value,
+    which no other code reaches while the body waits and the frame keeps
+    to its consumer (a guard's view of its scrutinee, #3137), a reference
+    parameter's referent, or a field of a parameter the body never
+    stores. Every `Read` has a decided mode, the exit
     set names locals of the body, sorted, and each `FlagSet` and
     `FlagClear` names one in-place move path for its `bool` flag local.
 24. **An instance body holds no generic form**: a body marked an

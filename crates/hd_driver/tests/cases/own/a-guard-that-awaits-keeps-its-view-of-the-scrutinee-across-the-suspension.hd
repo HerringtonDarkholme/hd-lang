@@ -1,0 +1,31 @@
+# @dump: own counts stdout
+# @build: dev checked std | release checked std
+# flow.match.guard.borrow: a guard that awaits while it views the
+# scrutinee's payload keeps the view across the suspension. The scrutinee
+# is an owned value the frame keeps until its arm moves the payload out,
+# so the borrow of its words crosses the `Await` (#3137), whether the
+# guard holds (13) or fails (-1).
+@error
+enum E:
+    Bad(List[i64])
+
+fn fetch!(n: i64) -> Result[i64, E]:
+    if n > 0:
+        .Ok(n)
+    else:
+        .Err(.Bad([2, 3, n]))
+
+fn retryable!(error: &E) -> bool:
+    match error:
+        .Bad(codes) => codes[2] == 0
+
+fn get!(n: i64) -> i64:
+    match fetch!(n):
+        .Ok(s) => s
+        .Err(error) if retryable!(&error) =>
+            match error:
+                .Bad(codes) => i64(codes.len()) + 10
+        .Err(error) => -1
+
+pub fn main!() -> void $ Console:
+    println("${get!(0)} ${get!(-1)} ${get!(4)}")
