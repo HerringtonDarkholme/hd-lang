@@ -807,6 +807,12 @@ impl dyn InlineEnv + '_ {
             let mut counts = stack.work.get();
             counts.rows += 1;
             stack.work.set(counts);
+            // A local function's default call lends earlier arguments its
+            // closure views (`Body::call_lends`); a copy would bind them
+            // by a `Store`, which takes them. It stays a call.
+            if body.call_lends(c) != 0 {
+                continue;
+            }
             let lifted = (sets.as_ref()).and_then(|sets| self.lifted_call(body, sets, c, args));
             let in_loop =
                 topo.get_or_init(|| hd_tir::ir::Topology::new(body)).loop_of[c] != hd_tir::ir::NONE;
@@ -2100,9 +2106,6 @@ impl dyn InlineEnv + '_ {
     fn by_value(&self, copy: &Body) -> Option<(u64, u64, u64)> {
         let (mut mask, mut counted, mut rooted) = (0, 0, 0);
         for (k, t) in self.reference_params(copy, false)? {
-            if k >= 64 {
-                return None;
-            }
             if self.lent_referent(t).is_some() {
                 if self.counted_referent(t) {
                     counted |= 1 << k;
@@ -2151,12 +2154,12 @@ impl dyn InlineEnv + '_ {
         let shared = |ty| matches!(self.pool().get(ty), TyData::Ref { mutable: false, .. });
         // A mutable-reference parameter establishes its call loan even
         // if this particular body only reads it. Keep that boundary.
-        if refs.iter().any(|(k, ty)| *k >= 64 || !shared(*ty)) {
+        if refs.iter().any(|(_, ty)| !shared(*ty)) {
             return false;
         }
         let mask = refs.iter().fold(0, |mask, (k, _)| mask | 1 << k);
         let params = hd_tir::own::params(copy);
-        let parameter = |local| params.iter().position(|&p| p == local).filter(|&k| k < 64);
+        let parameter = |local| params.iter().position(|&p| p == local);
         // A constant (a match on a literal) reads no parameter.
         let value_parameter = |value| {
             Ref(value)
@@ -2306,7 +2309,7 @@ impl dyn InlineEnv + '_ {
         }
         let refs = self.reference_params(copy, true)?;
         let shared = |ty| matches!(self.pool().get(ty), TyData::Ref { mutable: false, .. });
-        if refs.is_empty() || refs.iter().any(|&(k, ty)| k >= 64 || !shared(ty)) {
+        if refs.is_empty() || refs.iter().any(|&(_, ty)| !shared(ty)) {
             return None;
         }
         let params = hd_tir::own::params(copy);
@@ -2649,13 +2652,12 @@ impl dyn InlineEnv + '_ {
     /// instance takes it with no count ([`ProgramEnv::lends`]). An unknown
     /// callee owns it.
     fn lends_argument(&self, body: &Body, c: usize, k: u32) -> bool {
-        k < 64
-            && hd_tir::inline::known_call(body, c)
-                .and_then(|callee| match callee {
-                    Callee::Item { def, targs } => Some((def, targs)),
-                    Callee::TraitMethod { .. } => self.impl_target(&callee),
-                })
-                .is_some_and(|(def, targs)| self.lends(def, targs) & (1 << k) != 0)
+        hd_tir::inline::known_call(body, c)
+            .and_then(|callee| match callee {
+                Callee::Item { def, targs } => Some((def, targs)),
+                Callee::TraitMethod { .. } => self.impl_target(&callee),
+            })
+            .is_some_and(|(def, targs)| self.lends(def, targs) & (1 << k) != 0)
     }
 
     fn fits_call(&self, caller: &Body, c: usize, copy: &mut Body) -> bool {

@@ -409,9 +409,15 @@ impl Ck<'_, '_> {
                     Some(_) if self.binds_mut_ref(b, i) => return None,
                     Some(kind) => From::Reference(kind),
                     None if matches!(root, Root::Local(l) if cx.twin[l.idx()]) => From::Guard,
-                    None if b.kind == hd_tir::ir::BodyKind::Default
-                        && matches!(root, Root::Local(l)
-                            if b.local_flags[l.idx()] & hd_tir::ir::local_flags::PARAM != 0) =>
+                    // A default body's parameter, or a local function's
+                    // default closure's view of an earlier one
+                    // (`fn.default.earlier-borrows`).
+                    None if matches!(root, Root::Local(l) if {
+                        let f = b.local_flags[l.idx()];
+                        f & hd_tir::ir::local_flags::PARAM != 0
+                            && (b.kind == hd_tir::ir::BodyKind::Default
+                                || f & hd_tir::ir::local_flags::VIEW != 0)
+                    }) =>
                     {
                         From::Earlier
                     }

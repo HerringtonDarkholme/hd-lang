@@ -249,7 +249,7 @@ impl Cx<'_> {
                 .and_then(|&v| values.get(v as usize))
                 .copied()
                 .unwrap_or(UNKNOWN);
-            if p < 64 && promoted & (1 << p) != 0 {
+            if promoted & (1 << p) != 0 {
                 origin = self.fact_origins.dereference(origin);
             }
             if !self.fact_origins.contains_facts(origin) {

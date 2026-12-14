@@ -1,0 +1,39 @@
+# test: a closure with 33 parameters reports the 33rd
+# Spec 07 Parameters: fn.limit.parameters.error.
+pub fn main() -> void:
+    past_limit := fn(
+        p0: i64,
+        p1: i64,
+        p2: i64,
+        p3: i64,
+        p4: i64,
+        p5: i64,
+        p6: i64,
+        p7: i64,
+        p8: i64,
+        p9: i64,
+        p10: i64,
+        p11: i64,
+        p12: i64,
+        p13: i64,
+        p14: i64,
+        p15: i64,
+        p16: i64,
+        p17: i64,
+        p18: i64,
+        p19: i64,
+        p20: i64,
+        p21: i64,
+        p22: i64,
+        p23: i64,
+        p24: i64,
+        p25: i64,
+        p26: i64,
+        p27: i64,
+        p28: i64,
+        p29: i64,
+        p30: i64,
+        p31: i64,
+        p32: i64, # diagnostic: too-many-parameters
+    ) -> i64:
+        p0

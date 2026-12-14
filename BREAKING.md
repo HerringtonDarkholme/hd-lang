@@ -33,6 +33,11 @@ anything says so with a `Breaking: none (<reason>)` trailer.
   addresses (#3113). Borrowed iteration and optional references preserve
   zero-sized elements in every pipeline. The internal `std.rt.room`
   function now takes the element alignment as its third argument.
+- A function, method, local function or closure declares at most 32
+  value parameters, a receiver and a vararg among them, and a function
+  type has at most 32 inputs (`fn.limit.parameters`, #3074). The 33rd
+  reports `too-many-parameters`. Group related parameters in a struct or
+  a tuple, or pass a `List`.
 
 - Borrowed numeric index literals retain their numeric type class. A
   numeric key such as `values[&1]` on `Map[string, V]` is rejected instead

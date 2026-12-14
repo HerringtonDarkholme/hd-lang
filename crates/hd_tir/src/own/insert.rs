@@ -583,7 +583,15 @@ fn locals(b: &Body, topo: &Topology, cx: &dyn OwnCx, t: &mut Tables, edits: &mut
     // A binding local, all of which a `Store` of a `borrow` value fills,
     // holds what it lends and owns nothing, as the owned verifier reads
     // it (`binding_locals`).
-    let mut bound = vec![false; b.local_ty.len()];
+    // So does a default closure's view of an earlier parameter, which its
+    // call lends (`fn.default.earlier-borrows`).
+    let mut bound: Vec<bool> = b
+        .local_flags
+        .iter()
+        .map(|&f| {
+            f & (local_flags::PARAM | local_flags::VIEW) == local_flags::PARAM | local_flags::VIEW
+        })
+        .collect();
     for i in 0..n {
         if b.tags[i] == Tag::Store
             && b.loan_value(b.data[i][1]).is_some()
