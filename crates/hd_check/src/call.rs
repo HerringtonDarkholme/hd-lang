@@ -3431,10 +3431,7 @@ impl Ck<'_, '_> {
                         None => self.read_local(l, d, n),
                     };
                     let t = self.normalize_deep(rest[i].1)?;
-                    // It lends the earlier values its parameters view
-                    // (`fn.default.earlier-borrows`).
-                    let lends = self.default_lends_local.get(&l).copied().unwrap_or(0);
-                    let earlier = self.b.lending_call_args_record(&out, lends);
+                    let earlier = self.b.call_args_record(&out, Providers::None);
                     out.push(self.b.emit(Tag::CallValue, c.0, earlier, t, n.index()));
                 }
                 // `DefaultCall` of the parameter's default body, after every

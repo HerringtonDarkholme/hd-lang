@@ -981,7 +981,7 @@ fn receivers(b: &Body, cx: &dyn OwnCx, t: &mut Tables) {
     t.ops = ops;
     let list = super::params(b);
     for (at, &l) in list.iter().enumerate() {
-        if !other[l as usize] && cx.local_ref_param(b.item, at, list.len()) {
+        if at < 64 && !other[l as usize] && cx.local_ref_param(b.item, at, list.len()) {
             t.l[l as usize].excl = u32_of(at);
         }
     }

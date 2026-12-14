@@ -5270,7 +5270,6 @@ impl Ck<'_, '_> {
         // parameters' scope.
         let declaring = self.scopes.depth();
         self.scopes.push(HashMap::default());
-        let mut lends = 0u32;
         if let Some(pl) = parts.params {
             let upto = parts.upto.unwrap_or(usize::MAX);
             for (i, p) in pl
@@ -5282,21 +5281,6 @@ impl Ck<'_, '_> {
                 let name = p
                     .name(toks)
                     .map_or_else(|| format!("${i}"), |t| self.cx.src.text(t).to_owned());
-                // `fn.limit.parameters.error`, on the first parameter past
-                // the limit, which the closure leaves out with every later
-                // one; a default's closure is its function's, which
-                // reports.
-                if i >= hd_base::limits::FN_PARAMS as usize {
-                    if parts.upto.is_none() {
-                        let msg = format!(
-                            "this is parameter {}, past the limit of {} value parameters",
-                            i + 1,
-                            hd_base::limits::FN_PARAMS,
-                        );
-                        self.err(Code::TooManyParameters, p, &msg);
-                    }
-                    break;
-                }
                 // A default sees the earlier parameters only. The others
                 // are named, so an enclosing local of the same name is not
                 // read by mistake (`fn.default.later-parameter`).
@@ -5346,19 +5330,9 @@ impl Ck<'_, '_> {
                     self.err(Code::DuplicateBinding, p, &msg);
                 }
                 self.check_prelude_shadow(sym, p);
-                // `fn.default.earlier-borrows`: a default reads an earlier
-                // parameter that does not copy as a borrow, a view its
-                // call lends, as a default body's call lends it.
-                // One word of bits holds them: the loop stops at
-                // `hd_base::limits::FN_PARAMS` (`fn.limit.parameters`).
-                let view = parts.upto.is_some() && !self.copies(t);
-                let flags = if view {
-                    lends |= 1 << i;
-                    local_flags::PARAM | local_flags::VIEW
-                } else {
-                    local_flags::PARAM
-                };
-                let l = self.b.local(t, sym, flags, p.index());
+                let l = self
+                    .b
+                    .local(t, sym, hd_tir::ir::local_flags::PARAM, p.index());
                 self.scopes.top_mut().insert(sym, l);
                 // `fn.param.mut`: a `mut` closure parameter is its own
                 // changeable copy.
@@ -5378,9 +5352,6 @@ impl Ck<'_, '_> {
         }
         if let Some(w) = written {
             self.closure_lifetimes.insert(n.index(), w);
-        }
-        if lends != 0 {
-            self.default_lends.insert(n.index(), lends);
         }
         let written_ret = if let Some(annotation) = parts.ret
             && parts.name.is_some()

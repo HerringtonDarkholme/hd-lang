@@ -2604,15 +2604,16 @@ fn local_declarations_are_found_by_one_probe_each() {
     });
 }
 
-/// A local function inside a function of 1,024 type parameters, whose
-/// parameter names an unknown type, and whose body names `n` unknown const
-/// arguments: the uses scale, as a function has at most 32 parameters
-/// (`fn.limit.parameters`).
+/// A local function inside a function of 1,024 type parameters, whose `n`
+/// parameters name unknown types, and whose body names `n` unknown const
+/// arguments.
 fn local_fn_unknown_types(n: usize) -> String {
     let list: Vec<String> = (0..1024).map(|i| format!("T{i}")).collect();
+    let params: Vec<String> = (0..n).map(|i| format!("p{i}: U{i}")).collect();
     let mut s = format!(
-        "struct Fixed[N < const i32]:\n    v: i32\n\nfn outer[{}]() -> i32:\n    fn inner(p: U) -> i32:\n",
+        "struct Fixed[N < const i32]:\n    v: i32\n\nfn outer[{}]() -> i32:\n    fn inner({}) -> i32:\n",
         list.join(", "),
+        params.join(", ")
     );
     for i in 0..n {
         let _ = writeln!(s, "        let f{i}: Fixed[C{i}] = Fixed {{ v: +1 }}");
@@ -6331,10 +6332,8 @@ fn borrowed_memory_local_emission_is_constant_at_two_widths()
 
 // #2250: an input graph shared across many parameters is visited once,
 // including when its nested tuple type represents exponentially many leaves.
-// The parameters are the subject, so the wide case takes the most a
-// function declares (`fn.limit.parameters`), ten times the narrow case's.
 #[test]
-fn const_inference_inputs_are_scanned_once_at_width_thirty_two_depth_twenty() {
+fn const_inference_inputs_are_scanned_once_at_width_thousand_depth_twenty() {
     fn source(
         width: usize,
         depth: usize,
@@ -6388,7 +6387,7 @@ fn const_inference_inputs_are_scanned_once_at_width_thirty_two_depth_twenty() {
         let mut shallow = 0;
         for depth in [1, 20] {
             let mut small = 0;
-            for width in [3, 32] {
+            for width in [100, 1_000] {
                 let mut counts = [0; 2];
                 for (i, explicit) in [true, false].into_iter().enumerate() {
                     let (out, steps) = hd_check::work::count_scan_work(|| {
@@ -6409,11 +6408,11 @@ fn const_inference_inputs_are_scanned_once_at_width_thirty_two_depth_twenty() {
                 // One root per input, two edges per tuple layer, and fixed
                 // call bookkeeping; no per-slot or per-input graph expansion.
                 assert!(work > 0 && work <= 4 * width as u64 + 16 * depth as u64 + 128);
-                if width == 3 {
+                if width == 100 {
                     small = work;
                 }
                 assert!(work <= 11 * small);
-                if width == 32 {
+                if width == 1_000 {
                     if depth == 1 {
                         shallow = work;
                     } else {

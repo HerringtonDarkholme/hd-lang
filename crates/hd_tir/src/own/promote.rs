@@ -78,7 +78,7 @@ fn reading_params(b: &Body, candidates: u64, through: bool) -> u64 {
         let Root::Local(l) = p.root else {
             continue;
         };
-        let Some(k) = params.iter().position(|&x| x == l) else {
+        let Some(k) = params.iter().position(|&x| x == l).filter(|&k| k < 64) else {
             continue;
         };
         let mut steps = p.steps(b);
@@ -332,7 +332,7 @@ pub fn promote(b: &Body, mask: u64, referent: impl Fn(Ty) -> Ty) -> Body {
     let mut out = b.clone();
     let params = super::params(b);
     let promoted: Vec<u32> = (params.iter().enumerate())
-        .filter(|&(k, _)| mask & (1 << k) != 0)
+        .filter(|&(k, _)| k < 64 && mask & (1 << k) != 0)
         .map(|(_, &l)| l)
         .collect();
     for &l in &promoted {

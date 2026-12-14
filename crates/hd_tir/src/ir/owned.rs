@@ -1047,14 +1047,6 @@ fn binding_locals(cx: &Cx<'_>, own: &dyn OwnCx, errs: &mut Vec<VerifyError>) {
             }
         }
     }
-    // A local function's default closure views the earlier parameters its
-    // call lends (`fn.default.earlier-borrows`): each is a binding local.
-    for (l, &f) in b.local_flags.iter().enumerate() {
-        if f & (local_flags::PARAM | local_flags::VIEW) == local_flags::PARAM | local_flags::VIEW {
-            binding[l] = true;
-            any = true;
-        }
-    }
     for i in 0..b.len() {
         if b.tags[i] != Tag::Store || b.loan_value(b.data[i][1]).is_none() {
             continue;

@@ -224,13 +224,10 @@ impl Ck<'_, '_> {
             upto: None,
             form: None,
         };
-        // A parameter past the limit is left out (`fn.limit.parameters`);
-        // the closure reports the first.
         let param_nodes: Vec<NodeRef<'_>> = params
             .iter()
             .flat_map(|p| p.children())
             .filter(|c| c.kind() == SyntaxKind::Parameter)
-            .take(hd_base::limits::FN_PARAMS as usize)
             .collect();
         self.default_order(&param_nodes);
         let mut form = LocalForm {
@@ -720,9 +717,6 @@ impl Ck<'_, '_> {
         self.forbidden = saved;
         self.default_depth = saved_depth;
         let l = checked?;
-        if let Some(lends) = self.default_lends.remove(&p.index()) {
-            self.default_lends_local.insert(l, lends);
-        }
         let ft = self.b.local_ty(l);
         if let TyData::Fn { row, .. } = pool.get(self.infer.resolve(pool, ft))
             && row != hd_types::RowId::EMPTY

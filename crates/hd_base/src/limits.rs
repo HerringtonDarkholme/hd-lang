@@ -95,25 +95,6 @@ pub const CONST_STRING: usize = 64 << 10;
 /// implementation for at least 1,024 template parameters (\[implimits\]).
 pub const GENERIC_PARAMS: u32 = 1_024;
 
-/// Value parameters a function, method, local function or closure
-/// declares, and inputs a function type has (`fn.limit.parameters`), a
-/// receiver and a vararg among them. `hd_resolve` reports an item's 33rd
-/// parameter and a function type's 33rd input, and `hd_check` a local
-/// function's or a closure's 33rd parameter, as `too-many-parameters`
-/// (`fn.limit.parameters.error`). A local function's default lends the
-/// earlier parameters it views in one word of bits
-/// (`hd_tir::ir::Body::call_lends`): the last parameter's default lends
-/// at most the 31 before it. Owner decision 2026-12-13 (#3074).
-///
-/// A parameter past the limit is left out of its declaration or type, so
-/// a body's own parameters are at most these and two the compiler adds,
-/// a call-site record (`fn.caller.site-argument`) and a closure copy's
-/// callee (`hd_tir::inline`). Ownership and inlining keep a parameter's
-/// facts in one `u64` bit mask indexed by its position, which this bound
-/// fits with no check of its own.
-pub const FN_PARAMS: u32 = 32;
-const _: () = assert!(FN_PARAMS + 2 <= u64::BITS);
-
 /// Lanes a `std.simd` vector may have (`types.simd.lane-count`): `N` of
 /// `Simd[T, N]` and `Mask[T, N]` is a power of two from 1 to this, the
 /// same on every target. The cap is Rust's `SupportedLaneCount`: a

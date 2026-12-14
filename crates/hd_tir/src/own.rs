@@ -160,7 +160,7 @@ impl ParameterMode {
     /// Read the release summary's existing 64-slot lending mask.
     #[must_use]
     pub fn with_lends(self, lends: u64, parameter: usize) -> Self {
-        if self == Self::Owned && lends & (1 << parameter) != 0 {
+        if self == Self::Owned && parameter < 64 && lends & (1 << parameter) != 0 {
             Self::Lent
         } else {
             self
@@ -951,21 +951,11 @@ fn consumes_operand(b: &Body, cx: &dyn OwnCx, i: usize, op: &Operand, owner: u32
                     .is_some_and(|&key| cx.trait_value(Ty(key))),
                 Tag::CallValue => {
                     let fn_ty = b.value_ty(a).unwrap_or(Ty::POISON);
-                    cx.pass_value(fn_ty, k as usize, n) == Pass::Owned && !lent_arg(b, i, op)
+                    cx.pass_value(fn_ty, k as usize, n) == Pass::Owned
                 }
                 _ => false,
             }
         }
-    }
-}
-
-/// Whether `op` of instruction `i` is an argument a local function's
-/// default call lends ([`Body::call_lends`]): the default's closure views
-/// it (`local_flags::VIEW`), and the call that follows consumes it.
-pub(crate) fn lent_arg(b: &Body, i: usize, op: &Operand) -> bool {
-    match op.role {
-        Role::Arg(k) => b.lends_arg(i, k),
-        _ => false,
     }
 }
 
@@ -990,10 +980,9 @@ pub fn consumers(b: &Body, topo: &Topology, cx: &dyn OwnCx, out: &mut Vec<u32>) 
     for i in 0..n {
         operands(b, i, &mut ops);
         for op in &ops {
-            // A `DefaultCall`, or a local function's default call, borrows
-            // the earlier arguments before their call consumes them
-            // (invariant 15): it is no use that takes one.
-            if op.role == Role::Dropped || b.tags[i] == Tag::DefaultCall || lent_arg(b, i, op) {
+            // A `DefaultCall` borrows the earlier arguments before their
+            // call consumes them (invariant 15): it is no use that takes one.
+            if op.role == Role::Dropped || b.tags[i] == Tag::DefaultCall {
                 continue;
             }
             let v = op.value as usize;
@@ -1572,8 +1561,9 @@ pub fn exclusive_call(b: &Body, call: usize, relies: u64, own: u64) -> bool {
         return false;
     }
     let params = params(b);
-    let exclusive_param =
-        |l: u32| (params.iter().position(|&p| p == l)).is_some_and(|k| own & (1 << k) != 0);
+    let exclusive_param = |l: u32| {
+        (params.iter().position(|&p| p == l)).is_some_and(|k| k < 64 && own & (1 << k) != 0)
+    };
     let args = b.call_args(call);
     (0..64).filter(|k| relies & (1 << k) != 0).all(|k| {
         let Some(i) = args
@@ -1611,7 +1601,7 @@ pub(crate) fn exclusive_place(b: &Body, cx: &dyn OwnCx, l: u32, s: &[u32]) -> bo
         && params
             .iter()
             .position(|&p| p == l)
-            .is_some_and(|k| cx.local_ref_param(b.item, k, params.len()))
+            .is_some_and(|k| k < 64 && cx.local_ref_param(b.item, k, params.len()))
 }
 
 /// The local whose referent argument `i` of a call lends on, as

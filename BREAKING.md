@@ -29,12 +29,6 @@ anything says so with a `Breaking: none (<reason>)` trailer.
 
 ## Unreleased
 
-- A function, method, local function or closure declares at most 32
-  value parameters, a receiver and a vararg among them, and a function
-  type has at most 32 inputs (`fn.limit.parameters`, #3074). The 33rd
-  reports `too-many-parameters`. Group related parameters in a struct or
-  a tuple, or pass a `List`.
-
 - Borrowed numeric index literals retain their numeric type class. A
   numeric key such as `values[&1]` on `Map[string, V]` is rejected instead
   of being inferred as a string; supply a string key. The same check
