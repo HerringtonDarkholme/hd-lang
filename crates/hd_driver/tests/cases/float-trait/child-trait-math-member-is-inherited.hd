@@ -1,0 +1,5 @@
+# @dump: diagnostics
+use std.num.Float
+
+trait Real < Float:
+    fn sqrt(self) -> Self

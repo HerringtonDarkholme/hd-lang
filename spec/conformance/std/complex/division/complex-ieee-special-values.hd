@@ -1,0 +1,50 @@
+# test: zero division and Annex G infinity and NaN recovery at both widths
+use std.num.Float
+use std.format.Debug
+use std.num.complex.Complex
+use std.testing.{assert, assert_equal}
+
+fn check[T < Float & Debug]() -> void:
+    zero := T::zero()
+    one := T::one()
+    two := T::from_f64(2.0)
+    infinity := T::from_f64(1.0 / 0.0)
+    nan := T::from_f64(0.0 / 0.0)
+    z := Complex::[T] { real: one, imag: two }
+    origin := Complex::[T] { real: zero, imag: zero }
+    quotient := z / origin
+    assert(quotient.real.to_f64().is_infinite())
+    assert(quotient.imag.to_f64().is_infinite())
+    assert(quotient.real > zero)
+    assert(quotient.imag > zero)
+    undefined := origin / origin
+    assert(undefined.real.to_f64().is_nan())
+    assert(undefined.imag.to_f64().is_nan())
+    negative_zero := Complex::[T] { real: T::from_f64(-0.0), imag: zero }
+    negative := z / negative_zero
+    assert(negative.real < zero)
+    assert(negative.imag < zero)
+    partial := Complex::[T] { real: infinity, imag: infinity } / z
+    assert(partial.real.to_f64().is_infinite())
+    assert(partial.imag.to_f64().is_nan())
+    unbounded := (
+        Complex::[T] { real: infinity, imag: infinity }
+        / Complex::[T] { real: one, imag: zero }
+    )
+    assert(unbounded.real.to_f64().is_infinite())
+    assert(unbounded.imag.to_f64().is_infinite())
+    bounded := z / Complex::[T] { real: infinity, imag: infinity }
+    assert_equal(bounded.real, zero)
+    assert_equal(bounded.imag, zero)
+    not_a_number := z / Complex::[T] { real: nan, imag: nan }
+    assert(not_a_number.real.to_f64().is_nan())
+    assert(not_a_number.imag.to_f64().is_nan())
+    scalar_zero := z / zero
+    assert(scalar_zero.real.to_f64().is_infinite())
+    assert(scalar_zero.imag.to_f64().is_infinite())
+
+tests:
+    it("f32"):
+        check::[f32]()
+    it("f64"):
+        check::[f64]()

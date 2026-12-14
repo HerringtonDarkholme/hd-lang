@@ -1,0 +1,5 @@
+# test: child traits inherit Float math members
+use std.num.Float
+
+trait Real < Float:
+    fn sqrt(self) -> Self # diagnostic: sealed-trait-implementation

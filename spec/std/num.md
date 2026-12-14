@@ -4,6 +4,7 @@ Status: standard library specification draft.
 
 This chapter defines the numeric APIs of `std.num`:
 
+- the generic math and conversion methods of `Float`;
 - the checked, wrapping, and saturating integer methods, which make
   overflow explicit;
 - `abs_diff`, the distance between two integers;
@@ -44,6 +45,49 @@ The language tier keeps what the compiler knows by name:
 > [`types.num.no-implicit`](../lang/04-type-system.md#r-types.num.no-implicit).
 > Each method below takes `other` of its receiver's type, so a value of
 > another width is cast first, as in `i64(count).checked_add(total)`.
+
+## Generic Float Methods
+
+Import `std.num.Float` to use math through a `T < Float` bound:
+
+```hd
+use std.num.Float
+
+fn magnitude[T < Float](x: T, y: T) -> T:
+    x.hypot(y)
+```
+
+`T` in this section is `f32` or `f64`, the sealed implementations of
+[`Float`](../lang/09-traits.md#numeric-traits).
+
+| Rule | Method | Result |
+| --- | --- | --- |
+| r[std-num.float-trait.sqrt] `sqrt` | `fn sqrt(self) -> Self` | the inherent square root of `self` |
+| r[std-num.float-trait.sin] `sin` | `fn sin(self) -> Self` | the inherent sine of `self`, in radians |
+| r[std-num.float-trait.cos] `cos` | `fn cos(self) -> Self` | the inherent cosine of `self`, in radians |
+| r[std-num.float-trait.tan] `tan` | `fn tan(self) -> Self` | the inherent tangent of `self`, in radians |
+| r[std-num.float-trait.atan2] `atan2` | `fn atan2(self, x: Self) -> Self` | the inherent two-argument arctangent, with `self` as y and `x` as x |
+| r[std-num.float-trait.exp] `exp` | `fn exp(self) -> Self` | the inherent exponential of `self` |
+| r[std-num.float-trait.ln] `ln` | `fn ln(self) -> Self` | the inherent natural logarithm of `self` |
+| r[std-num.float-trait.powf] `powf` | `fn powf(self, exponent: Self) -> Self` | the inherent real power `self` raised to `exponent` |
+| r[std-num.float-trait.abs] `abs` | `fn abs(self) -> Self` | the inherent absolute value of `self` |
+| r[std-num.float-trait.floor] `floor` | `fn floor(self) -> Self` | the inherent rounding of `self` toward negative infinity |
+| r[std-num.float-trait.hypot] `hypot` | `fn hypot(self, other: Self) -> Self` | the inherent hypotenuse of `self` and `other` |
+| r[std-num.float-trait.from-f64] `from_f64` | `fn from_f64(value: f64) -> Self` | the numeric cast `Self(value)` |
+| r[std-num.float-trait.to-f64] `to_f64` | `fn to_f64(self) -> f64` | the numeric cast `f64(self)` |
+
+1. r[std-num.float-trait.width] Each math method delegates to the inherent method at its own width, with the same result bits and special-value behavior.
+2. r[std-num.float-trait.conversion] `f64` conversions are identity operations, `f32::from_f64` rounds to the nearest `f32` as a numeric cast does, and `f32.to_f64` widens exactly.
+3. r[std-num.float-trait.generic] Every method in the table is callable through a `Float` bound.
+4. r[std-num.float-trait.inherited] A child trait must not redeclare these members, by [`trait.sealed.member-names.error`](../lang/09-traits.md#r-trait.sealed.member-names.error). Error: `sealed-trait-implementation`.
+
+The inherent methods are specified in [Absolute Value](#absolute-value),
+[Float Rounding](#float-rounding), [Square Root](#square-root), and
+[Float Math](#float-math).
+
+> **Why.** Generic algorithms share the concrete float APIs, including the
+> width-specific `hypot` rounding, without converting their calculations
+> through `f64`.
 
 ## Checked Arithmetic
 

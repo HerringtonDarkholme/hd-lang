@@ -1,0 +1,5 @@
+# test: integer operands do not convert implicitly to complex component floats
+use std.num.complex.Complex
+
+fn integer_operand(z: Complex[f64]) -> void:
+    let _ = 1i32 + z # diagnostic: type-mismatch

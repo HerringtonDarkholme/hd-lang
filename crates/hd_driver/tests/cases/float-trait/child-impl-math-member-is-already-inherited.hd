@@ -1,0 +1,11 @@
+# @dump: diagnostics
+use std.num.Float
+
+trait Real < Float:
+    fn custom(self) -> Self
+
+impl Real for f64:
+    fn custom(self) -> f64:
+        self
+    fn sqrt(self) -> f64:
+        self

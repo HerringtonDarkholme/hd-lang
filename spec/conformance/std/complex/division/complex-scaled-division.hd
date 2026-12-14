@@ -1,0 +1,19 @@
+# test: scaled division avoids squared denominator overflow and underflow
+use std.num.complex.Complex
+use std.testing.{assert, assert_equal}
+
+tests:
+    it("f64 large and tiny, both ratio branches"):
+        for value in [1e200, 1e-200]:
+            for scale in [1.0, 2.0]:
+                z := Complex::[f64] { real: value, imag: scale * value }
+                assert_equal(z / z, Complex::[f64] { real: 1.0, imag: 0.0 })
+                assert(z.abs().is_finite())
+                assert(z.abs() > 0.0)
+    it("f32 large and tiny, both ratio branches"):
+        for value in [1e20f32, 1e-20f32, 1e-30f32]:
+            for scale in [1.0f32, 2.0f32]:
+                z := Complex::[f32] { real: value, imag: scale * value }
+                assert_equal(z / z, Complex::[f32] { real: 1.0f32, imag: 0.0f32 })
+                assert(z.abs().is_finite())
+                assert(z.abs() > 0.0f32)

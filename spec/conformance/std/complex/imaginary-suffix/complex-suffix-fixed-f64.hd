@@ -1,0 +1,22 @@
+# test: explicitly imported imaginary suffix always produces Complex[f64]
+use std.num.complex.{Complex, i}
+use std.testing.assert_equal
+
+fn quarter_turn(value: Complex[f64]) -> Complex[f64]:
+    value * 1i
+
+tests:
+    it("integer and float suffix inputs"):
+        let z: Complex[f64] = 2i
+        assert_equal(z.real, 0.0)
+        assert_equal(z.imag, 2.0)
+        assert_equal(2.5i.imag, 2.5)
+        assert_equal(i(2u8).imag, 2.0)
+        assert_equal(i(2.5f32).imag, 2.5)
+    it("real literal inference"):
+        let z = 1.0 + 2i
+        let fixed: Complex[f64] = z
+        assert_equal(fixed, Complex::[f64] { real: 1.0, imag: 2.0 })
+    it("quarter turn"):
+        value := Complex::[f64] { real: 3.0, imag: 4.0 }
+        assert_equal(quarter_turn(value), Complex::[f64] { real: -4.0, imag: 3.0 })

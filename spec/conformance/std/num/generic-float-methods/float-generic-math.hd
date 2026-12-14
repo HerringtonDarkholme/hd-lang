@@ -1,0 +1,32 @@
+# test: all generic Float math methods use both component widths
+use std.num.Float
+use std.format.Debug
+use std.testing.{assert, assert_equal}
+
+fn check[T < Float & Debug]() -> void:
+    zero := T::zero()
+    one := T::one()
+    two := T::from_f64(2.0)
+    assert_equal(T::from_f64(9.0).sqrt(), T::from_f64(3.0))
+    assert_equal(zero.sin(), zero)
+    assert_equal(zero.cos(), one)
+    assert_equal(zero.tan(), zero)
+    assert_equal(zero.atan2(one), zero)
+    assert_equal(zero.exp(), one)
+    assert_equal(one.ln(), zero)
+    assert_equal(two.powf(T::from_f64(3.0)), T::from_f64(8.0))
+    assert_equal((-two).abs(), two)
+    assert_equal(T::from_f64(-1.25).floor(), -two)
+    assert_equal(T::from_f64(3.0).hypot(T::from_f64(4.0)), T::from_f64(5.0))
+    assert((-one).sqrt().to_f64().is_nan())
+    assert_equal(T::from_f64(-0.0).sqrt().to_f64().to_bits(), 0x8000000000000000)
+    assert_equal(T::from_f64(-0.0).abs().to_f64().to_bits(), 0)
+    infinity := T::from_f64(1.0 / 0.0)
+    nan := T::from_f64(0.0 / 0.0)
+    assert(infinity.hypot(nan).to_f64().is_infinite())
+
+tests:
+    it("f32"):
+        check::[f32]()
+    it("f64"):
+        check::[f64]()
