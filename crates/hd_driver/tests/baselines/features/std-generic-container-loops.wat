@@ -434,11 +434,12 @@
     ;; 32 |             parent = larger
         local.get $self
         i32.load $heap
+    ;; 31 |             self.items[parent] = self.items[larger]
         local.get $larger
+    ;; 32 |             parent = larger
         i32.const 8
         i32.mul
         i32.add
-    ;; 22 |             left := 2 * parent + 1
         i64.load $heap
     ;; 21 |         while parent < size / 2:
         local.set $t2
@@ -471,8 +472,9 @@
         br 0
       end
     end
-    ;; (no span)
+    ;; 19 |         size := self.items.len()
     local.get $start
+    ;; (no span)
     local.get $self
     i32.load $heap offset=8
     i32.ge_u
