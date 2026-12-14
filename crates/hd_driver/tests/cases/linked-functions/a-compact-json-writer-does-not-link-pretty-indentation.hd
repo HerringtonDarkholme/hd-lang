@@ -1,0 +1,15 @@
+# @dump: functions
+# @build: dev | release
+# Compact JSON has no call edge to PrettyLayout's checked indentation
+# product, including through the canonical tree renderer (#3012).
+use std.encoding.Serialize
+use std.encoding.json.{encode, parse}
+
+@derive(Serialize)
+struct Row:
+    id: i64
+    name: string
+
+pub fn main() -> void $ Console:
+    println(encode([Row { id: 1, name: "one" }]).expect("writable"))
+    println(parse("[1,{\"two\":2}]").expect("valid JSON"))

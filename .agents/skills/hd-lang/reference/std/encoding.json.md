@@ -12,7 +12,7 @@ JSON: the untyped `Json` value, its parser and writers, and typed `encode` and `
 - [`to_json`](#to_json): The `Json` that `value`'s `serialize` writes, or its first write error.
 - [`from_json`](#from_json): The `T` that `T::deserialize` reads from `value`, or the first error it finds.
 - [`encode`](#encode): The compact JSON text of `value`, or its first write error.
-- [`encode_pretty`](#encode_pretty): The pretty JSON text of `value`, or its first write error.
+- [`encode_pretty`](#encode_pretty): The pretty JSON text of `value`, with `indent` spaces per level (two by default), or its first write error.
 - [`decode`](#decode): Reads a typed value from JSON text in one pass.
 - [`StreamError`](#StreamError): The error of a JSON stream: a read of its source failed, or a value did not decode.
 - [`decode_stream`](#decode_stream): Returns the cursor that decodes the JSON texts of `source` one at a time.
@@ -38,11 +38,11 @@ See [std-json.value.decl](../../../spec/std/json.md#r-std-json.value.decl).
 ### `Json.pretty`
 
 ```hd
-pub fn pretty(&self) -> string
+pub fn pretty(&self, indent: usize = 2) -> string
 ```
 
-The pretty text of the value: each item of an array and each entry of an object on its own line, indented by two spaces for each level of nesting.
-See [std-json.value.pretty](../../../spec/std/json.md#r-std-json.value.pretty).
+The pretty text of the value: each item of an array and each entry of an object on its own line, indented by `indent` spaces for each level of nesting (two by default).
+See [std-json.value.pretty.indent-width](../../../spec/std/json.md#r-std-json.value.pretty.indent-width).
 
 <a id="Json.get"></a>
 ### `Json.get`
@@ -384,11 +384,11 @@ See [std-json.encode.fallible](../../../spec/std/json.md#r-std-json.encode.falli
 ## `encode_pretty`
 
 ```hd
-pub fn encode_pretty[T < Serialize](value: T) -> Result[string, JsonWriteError]
+pub fn encode_pretty[T < Serialize](value: T, indent: usize = 2) -> Result[string, JsonWriteError]
 ```
 
-The pretty JSON text of `value`, or its first write error.
-See [std-json.encode-pretty.fallible](../../../spec/std/json.md#r-std-json.encode-pretty.fallible).
+The pretty JSON text of `value`, with `indent` spaces per level (two by default), or its first write error.
+See [std-json.encode-pretty.indent-width](../../../spec/std/json.md#r-std-json.encode-pretty.indent-width).
 
 <a id="decode"></a>
 ## `decode`
