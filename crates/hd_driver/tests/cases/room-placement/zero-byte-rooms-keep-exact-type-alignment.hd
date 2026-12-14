@@ -1,7 +1,7 @@
 # @dump: stdout
 # @build: std checked | std release checked
 # Zero-byte rooms are aligned dangling places, not live allocator blocks.
-use std.rt.{Buffer, align_of, room, run_of_room, size_of}
+use std.rt.{Buffer, align_of, free_room, room, run_of_room, size_of}
 use std.rt.checked.{allocated, live}
 use std.testing.assert
 
@@ -28,9 +28,25 @@ pub fn main() -> void $ Console:
     assert(room(0, size_of::[u64](), align_of::[u64]()) == align_of::[u64]())
     assert(room(7, 0, align_of::[u64]()) == align_of::[u64]())
 
+    # Every possible type-alignment sentinel and null can be freed directly,
+    # including before the allocator has a live room to classify.
+    free_room(0)
+    free_room(1)
+    free_room(2)
+    free_room(4)
+    free_room(8)
+    free_room(16)
+    free_room(room(0, size_of::[u64](), align_of::[u64]()))
+    free_room(room(7, 0, align_of::[u64]()))
+
     adopted := run_of_room::[u64](0, 0)
     assert(adopted.rest().address == align_of::[u64]())
     assert(adopted.remaining() == 0)
     assert(allocated() == given)
+    assert(live() == before)
+    allocated_room := room(1, size_of::[u64](), align_of::[u64]())
+    assert(allocated_room > 16)
+    assert(live() > before)
+    free_room(allocated_room)
     assert(live() == before)
     println("aligned zero-byte rooms allocate nothing")

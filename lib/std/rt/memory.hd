@@ -396,7 +396,7 @@ impl[T] Drop for Run[T]:
 # (`module.rt.buffer.not-copyable`).
 # Its values follow. A checked build allocates and frees rooms on its
 # ledger of objects, so its audit finds a leaked one.
-## A new room for `capacity` values of `size` bytes. A zero-byte room returns the supplied type alignment without allocating; its owner skips `free_room`.
+## A new room for `capacity` values of `size` bytes. A zero-byte room returns the supplied type alignment without allocating; `free_room` leaves it alone.
 @allocator(.Fresh)
 pub fn room(capacity: usize, size: usize, alignment: usize) -> usize:
     bytes := u64(capacity) * u64(size)
@@ -410,9 +410,11 @@ pub fn room(capacity: usize, size: usize, alignment: usize) -> usize:
     store_u32(block + 4, 0)
     block + 8
 
-## Frees an allocated room at `address`, unless it is 0. A zero-byte room has no allocation, so its owner skips this call. While the collector traces its holder, the collector keeps it, or frees it once the holder's references are released (`std.rt.cycle.hold_room`).
+## Frees an allocated room at `address`, leaving null and zero-byte rooms alone. While the collector traces its holder, the collector keeps it, or frees it once the holder's references are released (`std.rt.cycle.hold_room`).
 pub fn free_room(address: usize) -> void:
-    if address == 0:
+    # Type alignments are at most 16, below the allocator's first heap
+    # page. No alignment sentinel names an allocated room or its header.
+    if address <= 16:
         return
     block := address - 8
     if !hold_room(block):
