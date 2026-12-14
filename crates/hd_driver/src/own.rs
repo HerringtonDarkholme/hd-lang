@@ -3235,8 +3235,33 @@ impl StructureEnv for Env<'_> {
         // The root builds the record; its closures (`get`, `default`) run
         // only when called.
         let topo = hd_tir::ir::Topology::new(b);
+        // Generated metadata with no facts still builds an empty list
+        // (hd_structure::no_facts). Its standard literal constructor at
+        // zero capacity takes room's zero-byte path, allocating nothing
+        // and running no element code. User builders and fact expressions
+        // retain their effects. Check only the direct constant operand.
+        let empty_list = |i| {
+            let Some(Callee::TraitMethod {
+                trait_,
+                method,
+                self_ty,
+                ..
+            }) = b.callee(i)
+            else {
+                return false;
+            };
+            let known = &self.run.known;
+            trait_ == known.boundary.from_list
+                && method == known.boundary.list_with_capacity
+                && self.run.pool.sole_arg(self_ty, known.list).is_some()
+                && matches!(b.call_args(i), &[arg]
+                    if arg.checked_sub(hd_tir::ir::Ref::CONST_BIT)
+                        .and_then(|k| b.consts.get(k as usize))
+                        .is_some_and(|&(_, bits)| bits == 0))
+        };
         let runs = (0..b.len()).any(|i| {
             topo.sub[i] == 0
+                && !(b.tags[i] == Tag::Call && empty_list(i))
                 && matches!(
                     b.tags[i],
                     Tag::Call
