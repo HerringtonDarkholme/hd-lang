@@ -1,0 +1,141 @@
+# @dump: diagnostics
+# @build: dev | release | release checked
+# Each construction reports independently. Known aliases inherit that
+# cause; real joins and arbitrary results keep independent diagnostics.
+use std.iter.{FromListLiteral, FromMapLiteral}
+use std.hash.Hash
+
+struct Bag[K]:
+    marker: K?
+
+impl[K < Hash] FromMapLiteral[K, i32] for Bag[K]:
+    fn literal_with_capacity(capacity: usize) -> Bag[K]:
+        Bag { marker: .None }
+    fn literal_insert(&mut self, key: K, value: i32) -> void:
+        pass
+
+struct Bucket[T]:
+    marker: T?
+
+impl[T < Hash] FromListLiteral[T] for Bucket[T]:
+    fn literal_with_capacity(capacity: usize) -> Bucket[T]:
+        Bucket { marker: .None }
+    fn literal_push(&mut self, item: T) -> void:
+        pass
+
+impl[K < Hash] Bag[K]:
+    fn size(&self) -> usize:
+        0
+    fn cursor(&self) -> Cursor[K]:
+        Cursor { marker: .None }
+
+impl[K] Bag[K]:
+    fn unrelated(&self) -> Other[K]:
+        Other { marker: .None }
+
+struct Cursor[K]:
+    marker: K?
+
+impl[K < Hash] Cursor[K]:
+    fn need(&self) -> usize:
+        0
+
+struct Other[K]:
+    marker: K?
+
+impl[K < Hash] Other[K]:
+    fn need(&self) -> usize:
+        0
+
+fn moved_alias() -> usize:
+    let first: Bag[f64] = { 1.5: +1 }
+    let second = first
+    second.size()
+
+fn borrowed_alias() -> usize:
+    let first: Bag[f64] = { 1.5: +1 }
+    let alias = &first
+    alias.size()
+
+fn reassigned() -> usize:
+    let mut value: Bag[f64] = { 1.5: +1 }
+    value = { 2.5: +2 }
+    value.size()
+
+fn joined(flag: bool) -> usize:
+    let first: Bag[f64] = { 1.5: +1 }
+    let second: Bag[f64] = { 2.5: +2 }
+    let value = if flag: first else: second
+    value.size()
+
+fn conditional_reassignment(flag: bool) -> usize:
+    let mut value: Bag[f64] = { 1.5: +1 }
+    if flag:
+        value = { 2.5: +2 }
+    value.size()
+
+fn definite_failed_result() -> usize:
+    let value: Bag[f64] = { 1.5: +1 }
+    value.cursor().need()
+
+fn independent_valid_result() -> usize:
+    let value: Bag[f64] = { 1.5: +1 }
+    value.unrelated().need()
+
+fn nested_constructions() -> void:
+    let pair: (Bag[f64], Bag[f64]) = ({ 1.5: +1 }, { 2.5: +2 })
+
+fn opaque_reference_reassignment() -> usize:
+    let mut value: Bag[f64] = { 1.5: +1 }
+    let alias = &mut value
+    *alias = { 2.5: +2 }
+    value.size()
+
+fn wrapped_annotation() -> void:
+    let optional: Map[f64, i32]? = ({ 1.5: +1 })
+
+fn install_plain(value: &mut Bag[f64]) -> void:
+    *value = Bag { marker: .None }
+
+fn opaque_mutable_call_keeps_the_written_cause() -> usize:
+    let mut value: Bag[f64] = { 1.5: +1 }
+    install_plain(&mut value)
+    value.size()
+
+fn checking_a_closure_does_not_execute_its_store() -> usize:
+    let value: Bag[f64] = { 1.5: +1 }
+    let point = box(+0)
+    let callback = fn() -> void: *point = +1
+    value.size()
+
+# Every direct component keeps its own written source cause; transparent
+# wrappers do not make a second construction, and tuples do not merge roots.
+fn nested_tuple_components() -> void:
+    let pair: ((Bag[f64], Bag[f64]), Bag[f64]?) = (({ 1.5: +1 }, { 2.5: +2 }), { 3.5: +3 })
+
+# A mismatched tuple shape has no source pairing; retain the independent
+# shape/type diagnostic rather than assigning components by position.
+fn unmatched_tuple_shape() -> void:
+    let pair: (Bag[f64], Bag[f64]) = ({ 1.5: +1 },)
+
+# Equal written parameter types identify separate bindings, while repeated
+# consumers of one parameter reuse only that parameter's proven cause.
+fn distinct_parameters(first: &Bag[f64], second: &Bag[f64]) -> usize:
+    let left = first.size()
+    let again = first.size()
+    left + again + second.size()
+
+fn formal_parameter_alias(value: &Bag[f64]) -> usize:
+    let alias = value
+    value.size() + alias.size()
+
+# Unlike the unbounded custom Bag above, Map has a written Hash bound.
+# Each component annotation shares only its own initializer's root.
+fn annotated_map_components() -> void:
+    let pair: (Map[f64, i32], Map[f64, i32]) = ({ 1.5: +1 }, { 2.5: +2 })
+
+fn nested_annotated_map_components() -> void:
+    let pair: ((Map[f64, i32], Map[f64, i32]), Map[f64, i32]?) = (
+        ({ 1.5: +1 }, { 2.5: +2 }),
+        { 3.5: +3 },
+    )

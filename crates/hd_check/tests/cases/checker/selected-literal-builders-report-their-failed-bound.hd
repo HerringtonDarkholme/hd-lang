@@ -1,0 +1,42 @@
+# @dump: diagnostics
+# @build: dev | release | release checked
+# A selected user builder keeps its target despite an unmet bound.
+# Its independent item error and missing-target fallback remain visible.
+use std.iter.{FromListLiteral, FromMapLiteral}
+use std.hash.Hash
+
+struct Bag[K]:
+    marker: K?
+
+impl[K < Hash] FromMapLiteral[K, i32] for Bag[K]:
+    fn literal_with_capacity(capacity: usize) -> Bag[K]:
+        Bag { marker: .None }
+    fn literal_insert(&mut self, key: K, value: i32) -> void:
+        pass
+
+struct Bucket[T]:
+    marker: T?
+
+impl[T < Hash] FromListLiteral[T] for Bucket[T]:
+    fn literal_with_capacity(capacity: usize) -> Bucket[T]:
+        Bucket { marker: .None }
+    fn literal_push(&mut self, item: T) -> void:
+        pass
+
+fn map_bound() -> void:
+    let bag: Bag[f64] = { 1.5: +1 }
+
+fn list_bound() -> void:
+    let bucket: Bucket[f64] = [1.5]
+
+fn independent_item() -> void:
+    let bag: Bag[f64] = { 1.5: "wrong" }
+
+struct NoBuilder:
+    count: usize
+
+fn missing_map_target() -> void:
+    let missing: NoBuilder = { +1: +1 }
+
+fn missing_list_target() -> void:
+    let missing: NoBuilder = [+1]

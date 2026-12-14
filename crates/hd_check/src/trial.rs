@@ -69,6 +69,10 @@ pub(crate) struct Checkpoint {
     diags: DiagMark,
     pending: usize,
     reported_bounds: usize,
+    report_origins: usize,
+    receiver_cause_used: bool,
+    annotation_payload: Option<hd_base::NodeIdx>,
+    initializer_type: Option<hd_base::NodeIdx>,
     region_uses: usize,
     marker_uses: usize,
     tool_facts: crate::comparison::FactsMark,
@@ -278,6 +282,7 @@ impl Ck<'_, '_> {
         self.open_trials = self.open_trials.saturating_sub(1);
         if self.open_trials == 0 {
             self.undo.clear();
+            self.report_origins.committed();
         }
     }
 
@@ -290,6 +295,10 @@ impl Ck<'_, '_> {
             diags: self.diags.mark(),
             pending: self.pending.len(),
             reported_bounds: self.reported_bounds.mark(),
+            report_origins: self.report_origins.mark(),
+            receiver_cause_used: self.receiver_cause_used,
+            annotation_payload: self.annotation_payload,
+            initializer_type: self.initializer_type,
             region_uses: self.region_uses.len(),
             marker_uses: self.marker_uses.len(),
             tool_facts: self.tool_facts.mark(),
@@ -384,6 +393,10 @@ impl Ck<'_, '_> {
         self.diags.truncate(c.diags);
         self.pending.truncate(c.pending);
         self.reported_bounds.rollback(c.reported_bounds);
+        self.report_origins.rollback(c.report_origins);
+        self.receiver_cause_used = c.receiver_cause_used;
+        self.annotation_payload = c.annotation_payload;
+        self.initializer_type = c.initializer_type;
         self.region_uses.truncate(c.region_uses);
         self.marker_uses.truncate(c.marker_uses);
         self.lit_nodes.truncate(c.lit_nodes);
@@ -949,9 +962,32 @@ impl Ck<'_, '_> {
         {
             self.coerce(r, t, w, n, "result", ExpectPosition::General);
         }
+        // These residual obligations belong to this selected receiver impl,
+        // not to arbitrary argument expressions. Preserve that explicit value
+        // link if its producer's definite failure settles later.
+        let pending_start = self.pending.len();
         for g in residual {
-            self.require_ref(g, n)?;
+            // Fresh candidate parameters were not fixed by the receiver.
+            // Their failures may belong to independent call arguments, so
+            // retain unknown provenance rather than borrowing its cause.
+            if let Some(value) = recv.filter(|_| c.n_fresh == 0) {
+                self.require_reported_bound_noting(
+                    g,
+                    n,
+                    Code::UnsatisfiedTraitBound,
+                    crate::body::BoundReport {
+                        root: self_ty,
+                        kind: crate::body::BoundReportKind::ImplPrerequisite,
+                        cause: self.report_origins.value(value),
+                    },
+                    value,
+                )?;
+            } else {
+                self.require_ref(g, n)?;
+            }
         }
+        let pending_end = self.pending.len();
+        self.link_pending_call(pending_start..pending_end, r, n.index());
         Ok((r, t))
     }
 

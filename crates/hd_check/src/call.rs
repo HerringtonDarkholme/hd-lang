@@ -3058,6 +3058,8 @@ impl Ck<'_, '_> {
             };
             self.note_impl_use(marker, None);
             self.pending.push(crate::body::PendingGoal {
+                operand: hd_tir::ir::Ref(hd_tir::ir::NONE),
+                result: hd_tir::ir::Ref(hd_tir::ir::NONE),
                 report: None,
                 region_source: None,
                 tref,
@@ -3914,6 +3916,8 @@ impl Ck<'_, '_> {
                             if waiting {
                                 self.note_impl_use(tr, None);
                                 self.pending.push(crate::body::PendingGoal {
+                                    operand: hd_tir::ir::Ref(hd_tir::ir::NONE),
+                                    result: hd_tir::ir::Ref(hd_tir::ir::NONE),
                                     report: None,
                                     region_source: Some(crate::body::RegionSource::Bound(
                                         ParamRef { owner: def, index },
@@ -4622,6 +4626,8 @@ impl Ck<'_, '_> {
                             }
                             let var = self.infer.fresh(pool, VarKind::General);
                             self.pending.push(crate::body::PendingGoal {
+                                operand: hd_tir::ir::Ref(hd_tir::ir::NONE),
+                                result: hd_tir::ir::Ref(hd_tir::ir::NONE),
                                 report: None,
                                 region_source: None,
                                 tref: TraitRef {
@@ -5255,7 +5261,7 @@ impl Ck<'_, '_> {
             self.row_argument_vars(impl_def, &impl_args, n);
             self.open_call_params(method, &vars, &refs, n);
             self.bounds_of(method, &sig, &vars, &inst, n)?;
-            self.impl_bounds_of_root(impl_def, &impl_args, n, Some(t))?;
+            self.impl_bounds_of_root(impl_def, &impl_args, n, Some(t), None, Ref(NONE))?;
             self.inherent_row(method, &sig, (impl_def, &impl_args), &vars, n);
             let mut targs = impl_args.clone();
             targs.extend(&vars);
@@ -5518,7 +5524,7 @@ impl Ck<'_, '_> {
         impl_args: &[Ty],
         n: NodeRef<'_>,
     ) -> StageResult<()> {
-        self.impl_bounds_of_root(impl_def, impl_args, n, None)
+        self.impl_bounds_of_root(impl_def, impl_args, n, None, None, Ref(NONE))
     }
 
     /// Keep the already known receiver/type subject on prerequisites that
@@ -5529,6 +5535,8 @@ impl Ck<'_, '_> {
         impl_args: &[Ty],
         n: NodeRef<'_>,
         root: Option<Ty>,
+        cause: Option<crate::report_origins::Cause>,
+        operand: Ref,
     ) -> StageResult<()> {
         let pool = self.pool();
         let generics = self
@@ -5552,12 +5560,16 @@ impl Ck<'_, '_> {
                     args,
                 };
                 if let Some(root) = root {
-                    self.require_root_bound(
+                    self.require_reported_bound(
                         tref,
                         n,
                         Code::UnsatisfiedTraitBound,
-                        root,
-                        crate::body::BoundReportKind::ImplPrerequisite,
+                        crate::body::BoundReport {
+                            root,
+                            kind: crate::body::BoundReportKind::ImplPrerequisite,
+                            cause,
+                        },
+                        operand,
                     )?;
                 } else {
                     self.require_ref(tref, n)?;
@@ -5604,7 +5616,7 @@ impl Ck<'_, '_> {
         (n, want): (NodeRef<'_>, Option<Ty>),
         msg: &str,
     ) -> (bool, Option<FailedInherent>) {
-        self.method_failure_with(t, name, (n, want), msg, false)
+        self.method_failure_with(t, name, (n, want), msg, false, (None, Ref(NONE)))
     }
 
     fn method_failure_with(
@@ -5614,6 +5626,7 @@ impl Ck<'_, '_> {
         (n, want): (NodeRef<'_>, Option<Ty>),
         msg: &str,
         checked_absent: bool,
+        (cause, operand): (Option<crate::report_origins::Cause>, Ref),
     ) -> (bool, Option<FailedInherent>) {
         // A parameter bound by a trait that does not exist has the methods
         // of that trait, whatever they are; the bound is the one error.
@@ -5652,7 +5665,7 @@ impl Ck<'_, '_> {
                 unmet
             };
             if let Some(unmet) = unmet {
-                self.report_failed_inherent(&unmet, n);
+                self.report_failed_inherent(&unmet, n, cause, operand);
                 (false, Some(unmet))
             } else if hidden.is_empty() {
                 let (hint, best) = self.method_hint(t, name, want);
@@ -6090,8 +6103,17 @@ impl Ck<'_, '_> {
         message
     }
 
-    fn report_failed_inherent(&mut self, failed: &FailedInherent, n: NodeRef<'_>) {
-        let key = self.failed_bound_key(failed.receiver, &failed.failure);
+    fn report_failed_inherent(
+        &mut self,
+        failed: &FailedInherent,
+        n: NodeRef<'_>,
+        cause: Option<crate::report_origins::Cause>,
+        operand: Ref,
+    ) {
+        self.receiver_cause_used |= cause.is_some()
+            && cause == self.active_receiver_cause()
+            && n.index() == self.receiver_call_site;
+        let key = self.failed_bound_key(failed.receiver, &failed.failure, cause);
         if !key.is_some_and(|key| self.reported_bounds.contains(&key)) {
             if self.defer_failed_bound(
                 &failed.failure,
@@ -6099,8 +6121,10 @@ impl Ck<'_, '_> {
                 crate::body::BoundReport {
                     root: failed.receiver,
                     kind: crate::body::BoundReportKind::ImplPrerequisite,
+                    cause,
                 },
                 Some((failed.method, failed.requirement.0, failed.requirement.1)),
+                operand,
             ) {
                 return;
             }
@@ -6721,6 +6745,38 @@ impl Ck<'_, '_> {
         want: Option<Ty>,
         pick: ReceiverPick,
     ) -> StageResult<(Ref, Ty)> {
+        let cause = self.report_origins.value(recv);
+        let outer = std::mem::replace(&mut self.receiver_cause, cause);
+        let outer_value = self.receiver_cause_value.replace(recv);
+        let outer_site = std::mem::replace(&mut self.receiver_call_site, n.index());
+        let outer_used = std::mem::replace(&mut self.receiver_cause_used, false);
+        let out = self.method_on_picked_inner(recv, rt, name, args, (n, bang), want, pick);
+        let failed = self.receiver_cause_used;
+        let inherited = self.active_receiver_cause();
+        self.receiver_cause = outer;
+        self.receiver_cause_value = outer_value;
+        self.receiver_call_site = outer_site;
+        self.receiver_cause_used = outer_used;
+        // A definite failed prerequisite establishes causality. A merely
+        // waiting or valid arbitrary method does not establish that its
+        // result shares the receiver's construction error.
+        if failed && let Ok((value, _)) = &out {
+            self.report_origins
+                .set_value(*value, inherited, self.open_trials != 0);
+        }
+        out
+    }
+
+    fn method_on_picked_inner(
+        &mut self,
+        recv: Ref,
+        rt: Ty,
+        name: &str,
+        args: &Args<'_>,
+        (n, bang): (NodeRef<'_>, bool),
+        want: Option<Ty>,
+        pick: ReceiverPick,
+    ) -> StageResult<(Ref, Ty)> {
         let pool = self.pool();
         let dyn_recv = self.dyn_recv.take();
         let rt = self.norm_ty(rt);
@@ -6729,7 +6785,12 @@ impl Ck<'_, '_> {
         let resolved_receiver = self.resolved(rt);
         if matches!(resolved_receiver, Ty::NEVER | Ty::POISON) {
             if let ReceiverPick::Failed(witness) = &pick {
-                self.report_failed_inherent(witness, n);
+                self.report_failed_inherent(
+                    witness,
+                    n,
+                    self.active_receiver_cause(),
+                    self.receiver_cause_value.unwrap_or(recv),
+                );
             }
             for e in &args.positional {
                 self.expr(*e, None)?;
@@ -6784,10 +6845,25 @@ impl Ck<'_, '_> {
             let msg = format!("no method `{name}` on {}{advice}", self.show(rt));
             let (unknown, failed) = match failed_pick {
                 Some(failed) => {
-                    self.report_failed_inherent(&failed, n);
+                    self.report_failed_inherent(
+                        &failed,
+                        n,
+                        self.active_receiver_cause(),
+                        self.receiver_cause_value.unwrap_or(recv),
+                    );
                     (false, Some(*failed))
                 }
-                _ => self.method_failure_with(rt, name, (n, want), &msg, looked_up_missing),
+                _ => self.method_failure_with(
+                    rt,
+                    name,
+                    (n, want),
+                    &msg,
+                    looked_up_missing,
+                    (
+                        self.active_receiver_cause(),
+                        self.receiver_cause_value.unwrap_or(recv),
+                    ),
+                ),
             };
             let Some(failed) = failed else {
                 if unknown && !bang {
@@ -6974,6 +7050,7 @@ impl Ck<'_, '_> {
                 self.fill_method_defaults(&sig, &vars, &inst, want)?;
                 self.row_argument_vars(impl_def, &impl_args, n);
                 self.open_call_params(method, &vars, &refs, n);
+                let pending_start = self.pending.len();
                 // `h.fact::[D]()` on a structure handle reads a typed fact
                 // (annot.handle.fact.typed): `D` is matched against the
                 // member's type, not bounded by `Inspectable`.
@@ -6990,8 +7067,16 @@ impl Ck<'_, '_> {
                     self.bounds_of(method, &sig, &vars, &inst, n)?;
                 }
                 if !failed_impl_bound {
-                    self.impl_bounds_of_root(impl_def, &impl_args, n, Some(rt))?;
+                    self.impl_bounds_of_root(
+                        impl_def,
+                        &impl_args,
+                        n,
+                        Some(rt),
+                        self.active_receiver_cause(),
+                        self.receiver_cause_value.unwrap_or(recv),
+                    )?;
                 }
+                let pending_end = self.pending.len();
                 self.inherent_row(method, &sig, (impl_def, &impl_args), &vars, n);
                 let mut targs = impl_args.clone();
                 targs.extend(&vars);
@@ -7000,7 +7085,9 @@ impl Ck<'_, '_> {
                     targs: pool.list(&targs),
                 };
                 let ret = self.normalize_deep(inst(sig.ret))?;
-                Ok(self.emit_call(&c, &refs, ret, sig.suspends, bang, n))
+                let out = self.emit_call(&c, &refs, ret, sig.suspends, bang, n);
+                self.link_pending_call(pending_start..pending_end, out.0, n.index());
+                Ok(out)
             }
             Some(Hit::Trait {
                 trait_,
@@ -7319,6 +7406,7 @@ impl Ck<'_, '_> {
         }
         self.fill_method_defaults(&sig, &vars, &inst, want)?;
         self.open_call_params(method, &vars, &refs, n);
+        let pending_start = self.pending.len();
         self.bounds_of(method, &sig, &vars, &inst, n)?;
         // At an opt-in, or in a tuple template's plan, a `walk`,
         // `describe` or `build` call's walker, describer or source type
@@ -7354,6 +7442,7 @@ impl Ck<'_, '_> {
                 self.call_choice(tref, method, n, refs.first().copied().filter(|_| has_self))?
             }
         };
+        let pending_end = self.pending.len();
         self.note_method_call(method, choice);
         let ret = self.normalize_deep(inst(sig.ret))?;
         let mut all = targs.clone();
@@ -7368,9 +7457,12 @@ impl Ck<'_, '_> {
         if choice != PENDING_CHOICE
             && let Some(lowered) = self.lowered_call(&c, &refs, ret, bang, n)
         {
+            self.link_pending_call(pending_start..pending_end, lowered.0, n.index());
             return Ok(lowered);
         }
-        Ok(self.emit_call(&c, &refs, ret, sig.suspends, bang, n))
+        let out = self.emit_call(&c, &refs, ret, sig.suspends, bang, n);
+        self.link_pending_call(pending_start..pending_end, out.0, n.index());
+        Ok(out)
     }
 
     /// `trait_.name(recv, args...)` for operators, `Display` and `into_iter`.
@@ -7390,6 +7482,34 @@ impl Ck<'_, '_> {
     /// The same call with its inferred trait arguments. A language
     /// desugaring such as `for` uses the trait's item type directly.
     pub(crate) fn trait_call_inferred(
+        &mut self,
+        trait_: DefId,
+        name: &str,
+        recv: Ref,
+        rt: Ty,
+        args: &[(Ref, Ty, NodeRef<'_>)],
+        n: NodeRef<'_>,
+    ) -> StageResult<(Ref, Ty, TyList)> {
+        let cause = self.report_origins.value(recv);
+        let outer = std::mem::replace(&mut self.receiver_cause, cause);
+        let outer_value = self.receiver_cause_value.replace(recv);
+        let outer_site = std::mem::replace(&mut self.receiver_call_site, n.index());
+        let outer_used = std::mem::replace(&mut self.receiver_cause_used, false);
+        let out = self.trait_call_inferred_inner(trait_, name, recv, rt, args, n);
+        let failed = self.receiver_cause_used;
+        let inherited = self.active_receiver_cause();
+        self.receiver_cause = outer;
+        self.receiver_cause_value = outer_value;
+        self.receiver_call_site = outer_site;
+        self.receiver_cause_used = outer_used;
+        if failed && let Ok((value, _, _)) = &out {
+            self.report_origins
+                .set_value(*value, inherited, self.open_trials != 0);
+        }
+        out
+    }
+
+    fn trait_call_inferred_inner(
         &mut self,
         trait_: DefId,
         name: &str,
@@ -7427,13 +7547,19 @@ impl Ck<'_, '_> {
         } else {
             Code::UnsatisfiedTraitBound
         };
-        let ev = self.require_root_bound_noting(
+        let pending_start = self.pending.len();
+        let ev = self.require_reported_bound_noting(
             tref,
             n,
             code,
-            t,
-            crate::body::BoundReportKind::Dependent,
+            crate::body::BoundReport {
+                root: t,
+                kind: crate::body::BoundReportKind::Dependent,
+                cause: self.active_receiver_cause(),
+            },
+            recv,
         )?;
+        let pending_end = self.pending.len();
         let choice = self.choice_of(ev.as_ref());
         targs = targs
             .into_iter()
@@ -7462,6 +7588,7 @@ impl Ck<'_, '_> {
             choice,
         };
         let (r, t) = self.emit_call(&c, &refs, ret, sig.suspends, false, n);
+        self.link_pending_call(pending_start..pending_end, r, n.index());
         Ok((r, t, tl))
     }
 
@@ -7521,6 +7648,8 @@ impl Ck<'_, '_> {
             // (`types.generic.default.unsolved`).
             if matches!(pool.get(st), TyData::Infer(_)) {
                 self.pending.push(crate::body::PendingGoal {
+                    operand: hd_tir::ir::Ref(hd_tir::ir::NONE),
+                    result: hd_tir::ir::Ref(hd_tir::ir::NONE),
                     report: None,
                     region_source: None,
                     tref: TraitRef {

@@ -1086,12 +1086,18 @@ impl Ck<'_, '_> {
                 inner.next().zip(inner.next())
             })
             .flatten();
-        let (annot, statics) = match ty_node {
+        let (annot, statics, payload) = match ty_node {
             Some(n) => {
-                let (ty, slots) = self.binding_type(n)?;
-                (Some(ty), slots)
+                let outer = self.annotation_origin.replace((n.index(), s.index()));
+                let outer_payload = self.annotation_payload.replace(n.index());
+                let checked = self.binding_type(n);
+                let payload = self.annotation_payload;
+                self.annotation_payload = outer_payload;
+                self.annotation_origin = outer;
+                let (ty, slots) = checked?;
+                (Some(ty), slots, payload)
             }
-            None => (None, Vec::new()),
+            None => (None, Vec::new(), None),
         };
         if let (Some(t), Some(n)) = (annot, ty_node) {
             self.top_level_annotation(t, n);
@@ -1107,13 +1113,20 @@ impl Ck<'_, '_> {
         );
         // `grammar.stmt.chain`: `a := b := e` binds `b` to `e`, then `a` to
         // the value of that binding, in order.
-        let (r, t) = match chain {
-            Some((inner_pat, inner_rhs)) => {
-                let (def, ty) = self.top_binding(s, inner_pat, None, inner_rhs, false)?;
-                (self.b.read_global(def, ReadMode::Use, ty, rhs.index()), ty)
-            }
-            None => self.expr(rhs, annot)?,
-        };
+        let outer_origin = self.initializer_origin.replace((rhs.index(), s.index()));
+        let outer_type = std::mem::replace(&mut self.initializer_type, payload);
+        let checked_initializer = (|| {
+            Ok::<_, hd_base::NotImplemented>(match chain {
+                Some((inner_pat, inner_rhs)) => {
+                    let (def, ty) = self.top_binding(s, inner_pat, None, inner_rhs, false)?;
+                    (self.b.read_global(def, ReadMode::Use, ty, rhs.index()), ty)
+                }
+                None => self.expr(rhs, annot)?,
+            })
+        })();
+        self.initializer_origin = outer_origin;
+        self.initializer_type = outer_type;
+        let (r, t) = checked_initializer?;
         let (r, t) = match annot {
             Some(a) => (
                 self.coerce(r, t, a, rhs, "binding", ExpectPosition::General),

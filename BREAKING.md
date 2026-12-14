@@ -39,6 +39,8 @@ anything says so with a `Breaking: none (<reason>)` trailer.
   reports `too-many-parameters`. Group related parameters in a struct or
   a tuple, or pass a `List`.
 - Literal builders preserve nested `impl Trait` hidden occurrences across returns, so later plain items no longer lift into an earlier optional hidden value (#3084).
+- A selected user literal builder reports its underlying failed bound rather than falling back to List/Map (#3070).
+- Independent construction failures retain separate source origins; dependent aliases share a known cause and unknown joins retain their own use diagnostics (#3070).
 
 - Borrowed numeric index literals retain their numeric type class. A
   numeric key such as `values[&1]` on `Map[string, V]` is rejected instead

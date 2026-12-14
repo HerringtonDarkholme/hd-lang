@@ -1,0 +1,20 @@
+# @dump: diagnostics
+# @build: dev | release | release checked
+# Each top-level written annotation and its initializer share one cause.
+# Separate declarations, including user builders, remain independent.
+use std.iter.FromMapLiteral
+use std.hash.Hash
+
+struct Bag[K]:
+    marker: K?
+
+impl[K < Hash] FromMapLiteral[K, i32] for Bag[K]:
+    fn literal_with_capacity(capacity: usize) -> Bag[K]:
+        Bag { marker: .None }
+    fn literal_insert(&mut self, key: K, value: i32) -> void:
+        pass
+
+let first: Bag[f64] = { 1.5: +1 }
+let second: Bag[f64] = { 1.5: +1 }
+let plain: Map[f64, string] = {}
+let tuple: Map[(i32, f64), string] = {}

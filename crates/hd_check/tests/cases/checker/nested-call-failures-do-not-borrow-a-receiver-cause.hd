@@ -1,0 +1,68 @@
+# @dump: diagnostics
+# @build: dev | release | release checked
+# Static calls and another value's receiver keep independent causes,
+# including equal types and shadowed variable spellings.
+use std.iter.{FromListLiteral, FromMapLiteral}
+use std.hash.Hash
+
+struct Bag[K]:
+    marker: K?
+
+impl[K < Hash] FromMapLiteral[K, i32] for Bag[K]:
+    fn literal_with_capacity(capacity: usize) -> Bag[K]:
+        Bag { marker: .None }
+    fn literal_insert(&mut self, key: K, value: i32) -> void:
+        pass
+
+struct Bucket[T]:
+    marker: T?
+
+impl[T < Hash] FromListLiteral[T] for Bucket[T]:
+    fn literal_with_capacity(capacity: usize) -> Bucket[T]:
+        Bucket { marker: .None }
+    fn literal_push(&mut self, item: T) -> void:
+        pass
+
+impl[K] Bag[K]:
+    fn accept(&self, value: usize) -> usize:
+        value
+
+impl[K < Hash] Bag[K]:
+    fn size(&self) -> usize:
+        0
+    fn static_bad() -> usize:
+        0
+
+struct Other[K]:
+    marker: K?
+
+impl[K < Hash] Other[K]:
+    fn static_bad() -> usize:
+        0
+
+fn consume(value: Bag[f64]) -> usize:
+    0
+
+fn nested_static() -> usize:
+    let value: Bag[f64] = { 1.5: +1 }
+    value.accept(Other::[f64]::static_bad())
+
+fn same_type_static() -> usize:
+    let value: Bag[f64] = { 1.5: +1 }
+    value.accept(Bag::[f64]::static_bad())
+
+fn another_value() -> usize:
+    let first: Bag[f64] = { 1.5: +1 }
+    let second: Bag[f64] = Bag { marker: .None }
+    first.accept(second.size())
+
+fn shadowed_values(flag: bool) -> usize:
+    let value: Bag[f64] = { 1.5: +1 }
+    if flag:
+        let value: Bag[f64] = Bag { marker: .None }
+        let seen = value.size()
+    value.size()
+
+fn nested_literal() -> usize:
+    let value: Bag[f64] = { 1.5: +1 }
+    value.accept(consume({ 2.5: +2 }))

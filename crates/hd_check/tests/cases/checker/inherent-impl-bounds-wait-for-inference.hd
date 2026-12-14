@@ -1,12 +1,8 @@
 # @dump: tir
-# expected: no cascade after the failed Hash bound (#3092)
-# expected: each call into a bounded inherent impl whose argument inference
-# decides later reports `unsatisfied-trait-bound` at that call (#1773):
-# `max`, `min` and `sort` of `impl[T < Ord] List[T]` on float literals;
-# `Heap::new()` and `push` of `impl[T < Ord] Heap[T]`; `Set::new()` and
-# `contains` of `impl[T < Eq & Hash] Set[T]`; and a map built from `{}`,
-# at its index store and at `keys` of `impl[K < Eq & Hash, V] Map[K, V]`,
-# each once the element settles to `f64`. A call whose types lookup already knew adds no goal.
+# Inherent bounds wait for argument inference to settle the element type.
+# Independent calls whose receiver cause is unknown retain their diagnostics.
+# The Map literal, index store and returned keys share one known construction,
+# so only its original failed Hash requirement is reported.
 use std.collections.{Heap, Set}
 
 pub fn largest() -> f64?:

@@ -1,0 +1,16 @@
+# @dump: diagnostics
+# @build: dev | release | release checked
+# Independent failed arguments retain both errors on the same valid receiver.
+use std.hash.Hash
+use std.ops.Add
+struct Host:
+    n: usize
+impl[T < Hash] Add[T] for Host:
+    type Out = usize
+    fn add(self, rhs: T) -> usize:
+        self.n
+fn probe() -> void:
+    let host = Host { n: 0 }
+    let receiver = &host
+    let first = receiver + 1.5
+    let second = receiver + 2.5

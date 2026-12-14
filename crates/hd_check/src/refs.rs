@@ -327,7 +327,9 @@ impl Ck<'_, '_> {
             root: PlaceRoot::Value(r),
             proj: vec![Proj::Deref],
         });
-        (self.b.emit(Tag::Read, word, ReadMode::Use as u32, t, at), t)
+        let value = self.b.emit(Tag::Read, word, ReadMode::Use as u32, t, at);
+        self.inherit_report_cause(value, r);
+        (value, t)
     }
 
     /// Field or element `idx`, of type `ft`, of the struct or tuple value
@@ -367,9 +369,14 @@ impl Ck<'_, '_> {
             let body = self.b.body_mut();
             body.data[i][0] = word;
             body.ty[i] = ft;
+            self.report_origins
+                .set_value(base, None, self.open_trials != 0);
             return base;
         }
-        self.b.field(base, idx, ReadMode::Use, ft, at)
+        let value = self.b.field(base, idx, ReadMode::Use, ft, at);
+        self.report_origins
+            .set_value(value, None, self.open_trials != 0);
+        value
     }
 
     /// The value `r` of type `t` as an index base (`ref.read.index.declared`):
@@ -410,6 +417,13 @@ impl Ck<'_, '_> {
             root: PlaceRoot::Value(r),
             proj,
         });
+        // Alias targets of an arbitrary reference store have no proven
+        // single construction here. Invalidate earlier provenance lazily
+        // by existing instruction order, without scanning maps or TIR.
+        self.report_origins.invalidate_before(
+            u32::try_from(self.b.body().len()).unwrap_or(u32::MAX),
+            self.open_trials != 0,
+        );
         self.b.emit(Tag::Store, word, v.0, Ty::VOID, at);
     }
 
@@ -455,7 +469,9 @@ impl Ck<'_, '_> {
         if v.0 == NONE || from == to || matches!(from, Ty::NEVER | Ty::POISON) {
             return v;
         }
-        self.b.coerce(Coercion::Weaken, NONE, v, to, at)
+        let value = self.b.coerce(Coercion::Weaken, NONE, v, to, at);
+        self.inherit_report_cause(value, v);
+        value
     }
 
     /// `&e` and `&mut e` (`ref.expr.place`, `ref.expr.allocate`).
@@ -590,7 +606,7 @@ impl Ck<'_, '_> {
     pub(crate) fn hold(&mut self, v: Ref, t: Ty, n: NodeRef<'_>) -> (LocalId, usize) {
         let sym = self.cx.names.syms.intern("$ref");
         let l = self.b.local(t, sym, local_flags::ASSIGNED, n.index());
-        self.b.set(l, v, n.index());
+        self.set_local(l, v, n.index());
         (l, self.scopes.depth())
     }
 
@@ -1006,8 +1022,29 @@ impl Ck<'_, '_> {
         };
         proj.extend(p.path.iter().map(|(idx, _)| Proj::Field(*idx)));
         let word = self.b.place(&TirPlace { root, proj });
-        self.b
-            .emit(Tag::Ref, word, u32::from(mutable), rt, n.index())
+        let value = self
+            .b
+            .emit(Tag::Ref, word, u32::from(mutable), rt, n.index());
+        // Projected fields have no single known aggregate construction.
+        let cause = if p.path.is_empty() {
+            match p.root {
+                Root::Local(local, depth) => {
+                    if self.subs.last().is_some_and(|sub| sub.depth > depth) {
+                        self.origin_scope_floor
+                            .and_then(|floor| self.report_origins.local_after(local, floor))
+                    } else {
+                        self.report_origins.local(local)
+                    }
+                }
+                Root::Deref(reference, _) => self.report_origins.value(reference),
+                Root::Global(..) => None,
+            }
+        } else {
+            None
+        };
+        self.report_origins
+            .set_value(value, cause, self.open_trials != 0);
+        value
     }
 
     /// The reads and writes of the locals and top-level binding that the

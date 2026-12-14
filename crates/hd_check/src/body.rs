@@ -440,6 +440,23 @@ pub(crate) struct Ck<'a, 'c> {
     pub fuel: Fuel,
     pub memo: BodyMemo,
     pub(crate) reported_bounds: crate::reported_bounds::Reported<FailedBoundKey>,
+    pub(crate) report_origins: crate::report_origins::Origins,
+    /// Exact outer annotation/initializer nodes share their binding origin;
+    /// nested constructions retain their own source nodes.
+    pub(crate) annotation_origin: Option<(hd_base::NodeIdx, hd_base::NodeIdx)>,
+    pub(crate) initializer_origin: Option<(hd_base::NodeIdx, hd_base::NodeIdx)>,
+    /// Direct written source context, paired only by existing tuple traversal.
+    pub(crate) annotation_payload: Option<hd_base::NodeIdx>,
+    pub(crate) initializer_type: Option<hd_base::NodeIdx>,
+    pub(crate) report_site: Option<crate::report_origins::Cause>,
+    pub(crate) receiver_cause: Option<crate::report_origins::Cause>,
+    pub(crate) receiver_cause_value: Option<Ref>,
+    pub(crate) receiver_call_site: hd_base::NodeIdx,
+    pub(crate) receiver_cause_used: bool,
+    /// Locals predating a conditional traversal lose an ambiguous origin
+    /// on assignment; no branch state map is copied or scanned.
+    pub(crate) origin_conditional_floor: Option<usize>,
+    pub(crate) origin_scope_floor: Option<u32>,
     /// Advice shares canonical query results across diagnostics, while its
     /// proof charges and inference trials stay separate from the body.
     pub advice_memo: BodyMemo,
@@ -965,11 +982,13 @@ pub(crate) enum BoundReportKind {
 pub(crate) struct BoundReport {
     pub root: Ty,
     pub kind: BoundReportKind,
+    pub cause: Option<crate::report_origins::Cause>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub(crate) struct FailedBoundKey {
     leaf: CanonGoal,
+    origin: (hd_base::FileId, u32, u32),
     root: Ty,
     env: EnvKey,
     universe: ImplUniverseId,
@@ -979,6 +998,9 @@ pub(crate) struct FailedBoundKey {
 /// A goal that waited for inference, with the node it arose at.
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct PendingGoal {
+    /// Actual value dependency and eventual call result, never a type guess.
+    pub operand: Ref,
+    pub result: Ref,
     pub region_source: Option<RegionSource>,
     pub report: Option<BoundReport>,
     pub tref: TraitRef,
@@ -1049,6 +1071,18 @@ pub(crate) fn new_ck<'a, 'c>(
         fuel: Fuel::new(cx.fuel),
         memo: BodyMemo::default(),
         reported_bounds: crate::reported_bounds::Reported::default(),
+        report_origins: crate::report_origins::Origins::default(),
+        annotation_origin: None,
+        initializer_origin: None,
+        annotation_payload: None,
+        initializer_type: None,
+        report_site: None,
+        receiver_cause: None,
+        receiver_cause_value: None,
+        receiver_call_site: hd_base::NodeIdx::NONE,
+        receiver_cause_used: false,
+        origin_conditional_floor: None,
+        origin_scope_floor: None,
         advice_memo: BodyMemo::default(),
         inline: crate::value::InlineDecls::default(),
         rets: crate::frames::Frames::new(ret),
@@ -1836,11 +1870,18 @@ fn fn_body_steps(
     // `I::Item` and `T` are one type under `I < Supplier[Item = T]`
     // (`trait.binding.interchangeable`).
     ck.declared_tys.insert(sig.ret);
+    let mut parameter_nodes = Src::child(node, SyntaxKind::ParameterList)
+        .into_iter()
+        .flat_map(hd_syntax::NodeRef::children)
+        .filter(|parameter| parameter.kind() == SyntaxKind::Parameter);
     for (k, (name, ty)) in sig.params.clone().into_iter().enumerate() {
         let ty = ck.norm_ty(ty);
         ck.declared_tys.insert(ty);
         ck.header_tys.push(ty);
         let l = ck.b.local(ty, name, local_flags::PARAM, node.index());
+        if let Some(parameter) = parameter_nodes.next() {
+            ck.parameter_cause(l, ty, parameter.index());
+        }
         ck.scopes.base_mut().insert(name, l);
         if let Some(c) = sig.crossing.iter().find(|c| usize::from(c.param) == k) {
             ck.crossing_params.push((l, c.marker));
@@ -2575,7 +2616,16 @@ impl Ck<'_, '_> {
         if self.pool().has_poison(t) {
             self.read_poison_name = true;
         }
-        (self.b.get(l, ReadMode::Use, t, n.index()), t)
+        let value = self.b.get(l, ReadMode::Use, t, n.index());
+        let cause = if self.subs.last().is_some_and(|sub| sub.depth > depth) {
+            self.origin_scope_floor
+                .and_then(|floor| self.report_origins.local_after(l, floor))
+        } else {
+            self.report_origins.local(l)
+        };
+        self.report_origins
+            .set_value(value, cause, self.open_trials != 0);
+        (value, t)
     }
 
     /// The checks and marks of a read of local `l`, declared at scope
@@ -2783,10 +2833,70 @@ impl Ck<'_, '_> {
     /// `position` flows to `expect`, selecting its error codes.
     /// Stores `v` in local `l`.
     pub(crate) fn set_local(&mut self, l: LocalId, v: Ref, syn: hd_base::NodeIdx) {
+        let cause = if self
+            .origin_conditional_floor
+            .is_some_and(|floor| l.idx() < floor)
+        {
+            None
+        } else {
+            self.report_origins.value(v)
+        };
+        self.report_origins
+            .set_local(l, cause, v.0, self.open_trials != 0);
         self.b.set(l, v, syn);
     }
 
+    /// A written formal binding identifies one value independently of other
+    /// same-typed parameters. Generated/default inputs without a source stay
+    /// unknown. Cost: one existing parameter visit and one origin insertion.
+    pub(crate) fn parameter_cause(&mut self, local: LocalId, root: Ty, node: hd_base::NodeIdx) {
+        let at = hd_tir::ir::u32_of(self.b.body().len());
+        self.report_origins.set_local(
+            local,
+            Some(crate::report_origins::Cause { node, root }),
+            at,
+            self.open_trials != 0,
+        );
+    }
+
+    pub(crate) fn construction_cause(
+        &self,
+        node: hd_base::NodeIdx,
+        root: Ty,
+    ) -> crate::report_origins::Cause {
+        let node = self
+            .initializer_origin
+            .filter(|(initializer, _)| *initializer == node)
+            .map_or(node, |(_, binding)| binding);
+        crate::report_origins::Cause { node, root }
+    }
+
+    pub(crate) fn active_receiver_cause(&self) -> Option<crate::report_origins::Cause> {
+        let cause = self.report_origins.value(self.receiver_cause_value?)?;
+        (Some(cause) == self.receiver_cause).then_some(cause)
+    }
+
+    pub(crate) fn inherit_report_cause(&mut self, to: Ref, from: Ref) {
+        let cause = self.report_origins.value(from);
+        self.report_origins
+            .set_value(to, cause, self.open_trials != 0);
+    }
+
     pub(crate) fn coerce(
+        &mut self,
+        r: Ref,
+        got: Ty,
+        want: Ty,
+        n: NodeRef<'_>,
+        what: &str,
+        position: ExpectPosition,
+    ) -> Ref {
+        let out = self.coerce_with_origin(r, got, want, n, what, position);
+        self.inherit_report_cause(out, r);
+        out
+    }
+
+    fn coerce_with_origin(
         &mut self,
         r: Ref,
         got: Ty,
@@ -3872,7 +3982,7 @@ impl Ck<'_, '_> {
         at: NodeRef<'_>,
         code: Code,
     ) -> StageResult<Option<Evidence>> {
-        self.require_ref_source(tref, at, code, None, None)
+        self.require_ref_source(tref, at, code, None, None, Ref(NONE))
     }
 
     pub(crate) fn require_param_bound(
@@ -3889,6 +3999,7 @@ impl Ck<'_, '_> {
             Code::UnsatisfiedTraitBound,
             Some(RegionSource::Bound(param, bound)),
             None,
+            Ref(NONE),
         )?;
         if ev.is_some() || self.pending.len() > pending {
             self.note_impl_use(tref.trait_, ev.as_ref());
@@ -3904,7 +4015,12 @@ impl Ck<'_, '_> {
         value: Ref,
     ) -> StageResult<Option<Evidence>> {
         let source = RegionSource::Value(value, self.b.ty_of(value));
-        self.require_ref_source(tref, at, code, Some(source), None)
+        let report = BoundReport {
+            root: tref.self_ty,
+            kind: BoundReportKind::Dependent,
+            cause: self.report_origins.value(value),
+        };
+        self.require_ref_source(tref, at, code, Some(source), Some(report), value)
     }
 
     /// A caller-known failed type, retaining its formed type while tracking
@@ -3918,7 +4034,46 @@ impl Ck<'_, '_> {
         root: Ty,
         kind: BoundReportKind,
     ) -> StageResult<Option<Evidence>> {
-        self.require_ref_source(tref, at, code, None, Some(BoundReport { root, kind }))
+        let cause = if kind == BoundReportKind::Primary {
+            Some(
+                self.report_site
+                    .unwrap_or_else(|| self.construction_cause(at.index(), root)),
+            )
+        } else if kind == BoundReportKind::Constructor {
+            self.report_site
+        } else {
+            None
+        };
+        self.require_reported_bound(tref, at, code, BoundReport { root, kind, cause }, Ref(NONE))
+    }
+
+    /// A value-dependent obligation supplies its actual receiver's cause
+    /// explicitly; ambient method checking never lends it to a static call.
+    pub(crate) fn require_reported_bound(
+        &mut self,
+        tref: TraitRef,
+        at: NodeRef<'_>,
+        code: Code,
+        report: BoundReport,
+        operand: Ref,
+    ) -> StageResult<Option<Evidence>> {
+        self.require_ref_source(tref, at, code, None, Some(report), operand)
+    }
+
+    pub(crate) fn require_reported_bound_noting(
+        &mut self,
+        tref: TraitRef,
+        at: NodeRef<'_>,
+        code: Code,
+        report: BoundReport,
+        operand: Ref,
+    ) -> StageResult<Option<Evidence>> {
+        let waiting = self.pending.len();
+        let ev = self.require_reported_bound(tref, at, code, report, operand)?;
+        if ev.is_some() || self.pending.len() > waiting {
+            self.note_impl_use(tref.trait_, ev.as_ref());
+        }
+        Ok(ev)
     }
 
     /// The root-aware equivalent of `require_ref_noting`; constructor-bound
@@ -3939,6 +4094,31 @@ impl Ck<'_, '_> {
         Ok(ev)
     }
 
+    /// This suffix contains only the call's own proof/choice rows: callers
+    /// open it after checking arguments. Each row is linked once, not once
+    /// per enclosing expression. No pending producer is rescheduled.
+    pub(crate) fn link_pending_call(
+        &mut self,
+        waiting: std::ops::Range<usize>,
+        result: Ref,
+        at: hd_base::NodeIdx,
+    ) {
+        for goal in &mut self.pending[waiting] {
+            crate::work::scan_work(1);
+            if goal.at == at
+                && goal.operand.0 != NONE
+                && goal.report.is_some_and(|r| {
+                    matches!(
+                        r.kind,
+                        BoundReportKind::Dependent | BoundReportKind::ImplPrerequisite
+                    )
+                })
+            {
+                goal.result = result;
+            }
+        }
+    }
+
     /// Report an already failed, closed prerequisite after root obligations.
     /// Its canonical leaf is a concrete caller-independent goal: no variable
     /// mapping or retained-failure carrier is needed. The existing settlement
@@ -3949,6 +4129,7 @@ impl Ck<'_, '_> {
         at: NodeRef<'_>,
         report: BoundReport,
         requirement: Option<(DefId, Ty, Ty)>,
+        operand: Ref,
     ) -> bool {
         let leaf = failure.leaf;
         // Candidate trials must see the failure immediately so their existing
@@ -3989,6 +4170,8 @@ impl Ck<'_, '_> {
             )
         };
         self.pending.push(PendingGoal {
+            operand,
+            result: hd_tir::ir::Ref(hd_tir::ir::NONE),
             region_source: None,
             report: Some(report),
             tref,
@@ -4026,16 +4209,17 @@ impl Ck<'_, '_> {
         let report = BoundReport {
             root,
             kind: BoundReportKind::ImplPrerequisite,
+            cause: None,
         };
         self.open_trials += 1;
-        assert!(!self.defer_failed_bound(&failure, at, report, None));
+        assert!(!self.defer_failed_bound(&failure, at, report, None, Ref(NONE)));
         self.open_trials -= 1;
         let mut unknown = failure.clone();
         unknown.leaf.n_vars = 1;
-        assert!(!self.defer_failed_bound(&unknown, at, report, None));
+        assert!(!self.defer_failed_bound(&unknown, at, report, None, Ref(NONE)));
         assert!(self.pending.is_empty());
         for _ in 0..width {
-            assert!(self.defer_failed_bound(&failure, at, report, None));
+            assert!(self.defer_failed_bound(&failure, at, report, None, Ref(NONE)));
         }
         let before = self.cx.global.stats();
         for goal in std::mem::take(&mut self.pending) {
@@ -4051,15 +4235,181 @@ impl Ck<'_, '_> {
         )
     }
 
-    pub(crate) fn failed_bound_key(&mut self, root: Ty, info: &FailInfo) -> Option<FailedBoundKey> {
+    /// Exercise real settlement with consumer-first ordering and no reschedule.
+    #[cfg(feature = "testing")]
+    pub(crate) fn pending_origin_protocol(&mut self) {
+        let root = self.pool().intern_ty(&TyData::Prim(hd_types::Prim::F64));
+        let node = self.cx.src.parse.tree.root().index();
+        let cause = crate::report_origins::Cause { node, root };
+        let source = Ref(100);
+        let middle = Ref(101);
+        let result = Ref(102);
+        self.report_origins.set_value(source, Some(cause), false);
+        let hash = self.cx.names.known.hash;
+        let goal = |operand, result| PendingGoal {
+            operand,
+            result,
+            region_source: None,
+            report: Some(BoundReport {
+                root,
+                // The protocol starts after a caller has established that
+                // this prerequisite belongs to the receiver's own head.
+                kind: BoundReportKind::ImplPrerequisite,
+                cause: None,
+            }),
+            tref: TraitRef {
+                trait_: hash,
+                self_ty: root,
+                args: TyList::EMPTY,
+            },
+            at: node,
+            kind: Waiting::Bound {
+                code: Code::UnsatisfiedTraitBound,
+                method: DefId::NONE,
+                context_bound: Ty::VOID,
+            },
+        };
+        let consumer = goal(middle, result);
+        let producer = goal(source, middle);
+        let before = self.diags.len();
+        let good_result = Ref(104);
+        let mut holding = goal(source, good_result);
+        holding.tref = TraitRef {
+            trait_: self.cx.names.known.copy,
+            self_ty: Ty::I32,
+            args: TyList::EMPTY,
+        };
+        assert!(
+            matches!(self.solve(holding.tref), Ok(Answer::Holds { .. })),
+            "the control must really hold"
+        );
+        assert!(matches!(
+            self.settle_goal(holding, Defaults::None, true),
+            Ok(true)
+        ));
+        assert_eq!(
+            self.report_origins.value(good_result),
+            None,
+            "a holding producer never tags its result"
+        );
+        assert_eq!(self.diags.len(), before);
+        assert!(matches!(
+            self.settle_goal(consumer, Defaults::None, true),
+            Ok(true)
+        ));
+        assert_eq!(self.report_origins.value(result), None);
+        assert_eq!(
+            self.diags.len(),
+            before + 1,
+            "unknown downstream reports locally"
+        );
+        assert!(matches!(
+            self.settle_goal(producer, Defaults::None, true),
+            Ok(true)
+        ));
+        assert_eq!(self.report_origins.value(middle), Some(cause));
+        assert_eq!(
+            self.diags.len(),
+            before + 2,
+            "producer establishes its distinct root"
+        );
+        let later_result = Ref(103);
+        let later_consumer = goal(middle, later_result);
+        assert!(matches!(
+            self.settle_goal(later_consumer, Defaults::None, true),
+            Ok(true)
+        ));
+        assert_eq!(
+            self.report_origins.value(result),
+            None,
+            "the earlier consumer is not revisited"
+        );
+        assert_eq!(
+            self.report_origins.value(later_result),
+            Some(cause),
+            "a suppressed duplicate still tags its result"
+        );
+        assert_eq!(
+            self.diags.len(),
+            before + 2,
+            "known dependent does not re-report"
+        );
+        let unknown_result = Ref(105);
+        let mut unknown_head = goal(source, unknown_result);
+        unknown_head.report = Some(BoundReport {
+            root,
+            kind: BoundReportKind::Dependent,
+            cause: None,
+        });
+        assert!(matches!(
+            self.settle_goal(unknown_head, Defaults::None, true),
+            Ok(true)
+        ));
+        assert_eq!(
+            self.report_origins.value(unknown_result),
+            None,
+            "an unproven receiver-only head never lends a cause to its result"
+        );
+        assert_eq!(
+            self.diags.len(),
+            before + 3,
+            "an unknown head reports locally rather than sharing an existing root"
+        );
+    }
+
+    #[cfg(feature = "testing")]
+    pub(crate) fn pending_origin_link_work(&mut self, width: usize) -> u64 {
+        let node = self.cx.src.parse.tree.root().index();
+        let root = self.pool().intern_ty(&TyData::Prim(hd_types::Prim::F64));
+        for _ in 0..width {
+            self.pending.push(PendingGoal {
+                operand: Ref(100),
+                result: Ref(NONE),
+                region_source: None,
+                report: Some(BoundReport {
+                    root,
+                    kind: BoundReportKind::Dependent,
+                    cause: None,
+                }),
+                tref: TraitRef {
+                    trait_: self.cx.names.known.hash,
+                    self_ty: root,
+                    args: TyList::EMPTY,
+                },
+                at: node,
+                kind: Waiting::Bound {
+                    code: Code::UnsatisfiedTraitBound,
+                    method: DefId::NONE,
+                    context_bound: Ty::VOID,
+                },
+            });
+        }
+        let ((), work) =
+            crate::work::count_scan_work(|| self.link_pending_call(0..width, Ref(101), node));
+        assert!(self.pending.iter().all(|goal| goal.result == Ref(101)));
+        work
+    }
+
+    pub(crate) fn failed_bound_key(
+        &mut self,
+        _root: Ty,
+        info: &FailInfo,
+        cause: Option<crate::report_origins::Cause>,
+    ) -> Option<FailedBoundKey> {
         // Canonical placeholders may refer to different inference subjects.
         // Never merge those or unresolved receiver types.
         if info.leaf.n_vars != 0 {
             return None;
         }
-        let root = crate::reported_bounds::closed_report_root(&self.infer, self.pool(), root)?;
+        let cause = cause?;
+        let root =
+            crate::reported_bounds::closed_report_root(&self.infer, self.pool(), cause.root)?;
         Some(FailedBoundKey {
             leaf: info.leaf,
+            origin: {
+                let span = self.cx.src.span(self.cx.src.parse.tree.node(cause.node));
+                (span.file, span.lo, span.hi)
+            },
             root,
             env: self.env.renew_key(self.cx.global),
             universe: self.cx.impls.universe,
@@ -4074,6 +4424,7 @@ impl Ck<'_, '_> {
         code: Code,
         source: Option<RegionSource>,
         report: Option<BoundReport>,
+        operand: Ref,
     ) -> StageResult<Option<Evidence>> {
         let origin = tref;
         let pool = self.pool();
@@ -4125,7 +4476,14 @@ impl Ck<'_, '_> {
             };
             answer = self.solve(tref)?;
         }
-        self.consume_bound_answer(origin, (tref, answer), at, code, source, report)
+        self.consume_bound_answer(
+            origin,
+            (tref, answer, false),
+            at,
+            code,
+            source,
+            (report, operand),
+        )
     }
 
     /// Consume the expected literal target's already obtained proof once.
@@ -4138,16 +4496,21 @@ impl Ck<'_, '_> {
         root: Ty,
     ) -> StageResult<Option<Evidence>> {
         let waiting = self.pending.len();
+        let cause = Some(self.construction_cause(at.index(), root));
         let ev = self.consume_bound_answer(
             tref,
-            (tref, answer),
+            (tref, answer, true),
             at,
             code,
             None,
-            Some(BoundReport {
-                root,
-                kind: BoundReportKind::Constructor,
-            }),
+            (
+                Some(BoundReport {
+                    root,
+                    kind: BoundReportKind::Constructor,
+                    cause,
+                }),
+                Ref(NONE),
+            ),
         )?;
         if ev.is_some() || self.pending.len() > waiting {
             self.note_impl_use(tref.trait_, ev.as_ref());
@@ -4155,15 +4518,51 @@ impl Ck<'_, '_> {
         Ok(ev)
     }
 
+    /// A failed implementation may depend on arguments unrelated to its
+    /// receiver. Inherit a cause only when the declaration's cached head
+    /// fact proves every implementation parameter belongs to that receiver.
+    fn check_receiver_report(
+        &self,
+        report: &mut Option<BoundReport>,
+        operand: &mut Ref,
+        info: &FailInfo,
+    ) {
+        let Some(report) = report
+            .as_mut()
+            .filter(|r| r.kind == BoundReportKind::Dependent)
+        else {
+            return;
+        };
+        let receiver_only = info.chain.first().is_some_and(|step| {
+            self.cx
+                .impl_table(step.impl_row.module)
+                .and_then(|table| table.self_head_params.get(step.impl_row.row as usize))
+                .copied()
+                .unwrap_or(false)
+        });
+        if receiver_only {
+            // Preserve the validated fact when the existing queue stores
+            // only the failed leaf rather than its implementation chain.
+            report.kind = BoundReportKind::ImplPrerequisite;
+        } else {
+            report.cause = None;
+            *operand = Ref(NONE);
+        }
+    }
+
     fn consume_bound_answer(
         &mut self,
         origin: TraitRef,
-        (tref, answer): (TraitRef, Answer),
+        (tref, answer, literal_leaf): (TraitRef, Answer, bool),
         at: NodeRef<'_>,
         code: Code,
         source: Option<RegionSource>,
-        report: Option<BoundReport>,
+        report: (Option<BoundReport>, Ref),
     ) -> StageResult<Option<Evidence>> {
+        let (mut report, mut operand) = report;
+        if let Answer::Fails(info) = &answer {
+            self.check_receiver_report(&mut report, &mut operand, info);
+        }
         let pool = self.pool();
         if let Answer::Holds { obligations, .. } = &answer
             && let Some(source) = source.filter(|_| !obligations.is_empty())
@@ -4176,6 +4575,17 @@ impl Ck<'_, '_> {
             let code = self.bound_code(tref.trait_, code);
             self.err(code, at, &msg);
             return Ok(None);
+        }
+        if report.is_some_and(|r| {
+            matches!(
+                r.kind,
+                BoundReportKind::Dependent | BoundReportKind::ImplPrerequisite
+            ) && r.cause.is_some()
+                && r.cause == self.active_receiver_cause()
+        }) && at.index() == self.receiver_call_site
+            && matches!(&answer, Answer::Fails(_))
+        {
+            self.receiver_cause_used = true;
         }
         match ProofAnswer::try_from(answer)? {
             ProofAnswer::Holds { evidence, .. } => Ok(Some(evidence)),
@@ -4197,7 +4607,9 @@ impl Ck<'_, '_> {
                         r.root
                     }
                 });
-                let reported = report_root.and_then(|root| self.failed_bound_key(root, &info));
+                let reported = report_root.and_then(|root| {
+                    self.failed_bound_key(root, &info, report.and_then(|r| r.cause))
+                });
                 if report.is_some_and(|r| r.kind != BoundReportKind::Primary)
                     && reported.is_some_and(|key| self.reported_bounds.contains(&key))
                 {
@@ -4214,28 +4626,39 @@ impl Ck<'_, '_> {
                 {
                     return Ok(None);
                 }
-                if let Some(report) = report
+                // Value-call goals keep their original trait for call_choice;
+                // never replace one by a leaf goal then label it a method call.
+                if !matches!(source, Some(RegionSource::Value(..)))
+                    && let Some(report) = report
                     && (report.kind == BoundReportKind::ImplPrerequisite
                         || (report.kind == BoundReportKind::Dependent && !info.chain.is_empty()))
-                    && self.defer_failed_bound(&info, at, report, None)
+                    && self.defer_failed_bound(&info, at, report, None, operand)
                 {
                     return Ok(None);
                 }
-                let msg = self.bound_message(tref, origin, at);
-                let code = self.bound_code(tref.trait_, code);
+                let (msg, failed_trait) = if literal_leaf && !info.chain.is_empty() {
+                    (self.bound_failure_leaf(&info), info.leaf.trait_)
+                } else {
+                    (self.bound_message(tref, origin, at), tref.trait_)
+                };
+                let code = self.bound_code(failed_trait, code);
                 self.err(code, at, &msg);
-                // Formatting already resolves the failed subject. If its
-                // last class was learned above, reuse that cached closed
-                // type; key construction itself still performs no walk.
-                let reported = reported
-                    .or_else(|| report_root.and_then(|root| self.failed_bound_key(root, &info)));
+                // Ordinary formatting may resolve the failed subject.
+                // Reuse that cached closed type when available; diagnostic
+                // key construction itself still performs no type walk.
+                let reported = reported.or_else(|| {
+                    report_root.and_then(|root| {
+                        self.failed_bound_key(root, &info, report.and_then(|r| r.cause))
+                    })
+                });
                 // A use does not establish a construction's failed type.
-                // Only written primary/constructor reports seed suppression.
+                // A known value's specific written cause may also seed it;
+                // unknown uses still cannot merge independent same-typed values.
                 if report.is_some_and(|r| {
                     matches!(
                         r.kind,
                         BoundReportKind::Primary | BoundReportKind::Constructor
-                    )
+                    ) || r.cause.is_some()
                 }) && let Some(key) = reported
                 {
                     self.reported_bounds.insert(key);
@@ -4248,6 +4671,8 @@ impl Ck<'_, '_> {
             }
             ProofAnswer::Stalled => {
                 self.pending.push(PendingGoal {
+                    operand,
+                    result: hd_tir::ir::Ref(hd_tir::ir::NONE),
                     region_source: source,
                     report,
                     tref,
@@ -4269,6 +4694,15 @@ impl Ck<'_, '_> {
                 Ok(None)
             }
         }
+    }
+
+    /// The existing failed-leaf wording, shared with derived-bound errors.
+    pub(crate) fn bound_failure_leaf(&self, info: &FailInfo) -> String {
+        format!(
+            "{} does not implement {}",
+            self.show(info.leaf.self_ty),
+            self.cx.names.display_name(info.leaf.trait_)
+        )
     }
 
     /// `types.limit.type-size.error`, for a marker whose part grows past
@@ -4968,10 +5402,18 @@ impl Ck<'_, '_> {
     /// only when `report`.
     fn settle_goal(
         &mut self,
-        g: PendingGoal,
+        mut g: PendingGoal,
         defaults: Defaults,
         report: bool,
     ) -> StageResult<bool> {
+        if g.operand.0 != NONE
+            && let Some(report) = &mut g.report
+            && report.cause.is_none()
+        {
+            // A known cause belongs to the original use, not a later store.
+            // Only a previously unknown result may learn its producer's cause.
+            report.cause = self.report_origins.value(g.operand);
+        }
         let pool = self.pool();
         let tref = if defaults == Defaults::None {
             g.tref
@@ -5080,12 +5522,23 @@ impl Ck<'_, '_> {
                 Ok(true)
             }
             ProofAnswer::Fails(info) => {
+                self.check_receiver_report(&mut g.report, &mut g.operand, &info);
                 if self.has_poisoned_impl(tref.self_ty) {
                     return Ok(true);
                 }
+                // A definite producer failure establishes the result's cause
+                // before duplicate suppression; Holds/Stalled never do this.
+                if g.result.0 != NONE
+                    && let Some(cause) = g.report.and_then(|r| r.cause)
+                {
+                    self.report_origins
+                        .set_value(g.result, Some(cause), self.open_trials != 0);
+                }
                 if report && !matches!(g.kind, Waiting::Project { .. }) {
                     let report_root = g.report.map(|r| {
-                        let root = if r.root == g.tref.self_ty {
+                        let root = if let Some(cause) = r.cause {
+                            cause.root
+                        } else if r.root == g.tref.self_ty {
                             tref.self_ty
                         } else {
                             r.root
@@ -5102,13 +5555,15 @@ impl Ck<'_, '_> {
                             root
                         }
                     });
-                    let key = report_root.and_then(|root| self.failed_bound_key(root, &info));
+                    let key = report_root.and_then(|root| {
+                        self.failed_bound_key(root, &info, g.report.and_then(|r| r.cause))
+                    });
                     if g.report.is_some_and(|r| r.kind != BoundReportKind::Primary)
                         && key.is_some_and(|key| self.reported_bounds.contains(&key))
                     {
                         return Ok(true);
                     }
-                    let msg = if let Waiting::Bound {
+                    let (msg, failed_trait) = if let Waiting::Bound {
                         method,
                         context_bound,
                         ..
@@ -5119,29 +5574,40 @@ impl Ck<'_, '_> {
                             || self.cx.names.display_name(method).to_owned(),
                             |item| self.cx.names.text(item.name).to_owned(),
                         );
-                        self.failed_method_message(
-                            &name,
-                            report_root.unwrap_or(tref.self_ty),
-                            tref.self_ty,
-                            context_bound,
+                        (
+                            self.failed_method_message(
+                                &name,
+                                g.report.map_or(tref.self_ty, |report| report.root),
+                                tref.self_ty,
+                                context_bound,
+                            ),
+                            tref.trait_,
                         )
+                    } else if g
+                        .report
+                        .is_some_and(|r| r.kind == BoundReportKind::Constructor)
+                        && !info.chain.is_empty()
+                    {
+                        (self.bound_failure_leaf(&info), info.leaf.trait_)
                     } else {
-                        self.bound_message(tref, g.tref, node)
+                        (self.bound_message(tref, g.tref, node), tref.trait_)
                     };
                     let code = match g.kind {
                         Waiting::Bound { code, .. } => code,
                         _ => Code::UnsatisfiedTraitBound,
                     };
-                    let code = self.bound_code(tref.trait_, code);
+                    let code = self.bound_code(failed_trait, code);
                     self.err(code, node, &msg);
                     let key = key.or_else(|| {
-                        report_root.and_then(|root| self.failed_bound_key(root, &info))
+                        report_root.and_then(|root| {
+                            self.failed_bound_key(root, &info, g.report.and_then(|r| r.cause))
+                        })
                     });
                     if g.report.is_some_and(|r| {
                         matches!(
                             r.kind,
                             BoundReportKind::Primary | BoundReportKind::Constructor
-                        )
+                        ) || r.cause.is_some()
                     }) && let Some(key) = key
                     {
                         self.reported_bounds.insert(key);

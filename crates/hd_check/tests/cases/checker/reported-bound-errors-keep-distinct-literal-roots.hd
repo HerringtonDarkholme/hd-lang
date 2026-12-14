@@ -1,6 +1,6 @@
 # @dump: diagnostics
-# expected: direct declarations each retain their primary, and a different
-# user builder never loses its own failed bound (#3092).
+# Direct declarations each retain their primary, and a different
+# user builder keeps its own failed bound (#3070).
 use std.iter.FromMapLiteral
 use std.hash.Hash
 

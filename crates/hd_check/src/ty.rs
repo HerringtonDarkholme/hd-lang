@@ -432,13 +432,22 @@ impl Ck<'_, '_> {
             }
             let at = arg_nodes.get(i).copied().unwrap_or(whole);
             let before = self.diags.len();
-            self.require_root_bound_noting(
+            let node = self
+                .annotation_origin
+                .filter(|(annotation, _)| *annotation == whole.index())
+                .map_or(whole.index(), |(_, binding)| binding);
+            let outer = self
+                .report_site
+                .replace(crate::report_origins::Cause { node, root: t });
+            let checked = self.require_root_bound_noting(
                 tref,
                 at,
                 Code::UnsatisfiedTraitBound,
                 t,
                 crate::body::BoundReportKind::Primary,
-            )?;
+            );
+            self.report_site = outer;
+            checked?;
             if self.diags.len() == before {
                 self.check_bindings(arg, bound, at)?;
             }
@@ -482,13 +491,18 @@ impl Ck<'_, '_> {
                 continue;
             }
             let before = self.diags.len();
-            self.require_root_bound(
+            let outer = self
+                .report_site
+                .replace(self.construction_cause(at.index(), root));
+            let checked = self.require_root_bound(
                 tref,
                 at,
                 Code::UnsatisfiedTraitBound,
                 root,
-                crate::body::BoundReportKind::Primary,
-            )?;
+                crate::body::BoundReportKind::Constructor,
+            );
+            self.report_site = outer;
+            checked?;
             if self.diags.len() == before {
                 self.check_bindings(arg, bound, at)?;
             }
@@ -967,13 +981,34 @@ impl Ck<'_, '_> {
                 return Ok(pool.intern_ty(&TyData::Row(r)));
             }
             if n.index() != root.index() {
-                return if root.kind() == SyntaxKind::DynType {
+                // The existing type traversal peels these wrappers. Its
+                // one expected payload still shares the binding origin;
+                // separate tuple/type arguments remain separate causes.
+                let outer = self.annotation_origin;
+                if matches!(
+                    root.kind(),
+                    SyntaxKind::OptionalType | SyntaxKind::ParenType | SyntaxKind::RefType
+                ) && let Some((annotation, binding)) = outer
+                    && annotation == root.index()
+                {
+                    self.annotation_origin = Some((n.index(), binding));
+                }
+                if matches!(
+                    root.kind(),
+                    SyntaxKind::OptionalType | SyntaxKind::ParenType | SyntaxKind::RefType
+                ) && self.annotation_payload == Some(root.index())
+                {
+                    self.annotation_payload = Some(n.index());
+                }
+                let checked = if root.kind() == SyntaxKind::DynType {
                     self.named_ty_as(n, NameRole::Trait)
                 } else if root.kind() == SyntaxKind::ParenType || role != NameRole::Type {
                     self.ty_node_as(n, role)
                 } else {
                     self.ty_node(n)
                 };
+                self.annotation_origin = outer;
+                return checked;
             }
             let first = |me: &mut Self, n: NodeRef<'_>| -> StageResult<Ty> {
                 n.children()

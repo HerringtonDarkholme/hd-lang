@@ -665,3 +665,30 @@ pub fn deferred_bound_work(width: usize, depth: usize) -> (u64, usize) {
     with_checker(|checker| result = checker.ck.deferred_bound_work(width, depth));
     result
 }
+
+// The real provenance metadata probes contain no embedded HD programs.
+pub use crate::report_origins::tests::{
+    alias_lookup_work_is_linear_in_width_at_twenty_hops,
+    opaque_store_invalidation_is_constant_and_rollback_restores_it,
+    trials_restore_alias_roots_and_recycled_instruction_ids,
+};
+
+/// Real deferred settlement and source attribution, including consumer-first fallback.
+pub fn pending_origin_protocol() {
+    with_checker(|checker| checker.ck.pending_origin_protocol());
+}
+
+#[must_use]
+pub fn pending_origin_link_work(width: usize) -> u64 {
+    let mut result = 0;
+    with_checker(|checker| result = checker.ck.pending_origin_link_work(width));
+    result
+}
+
+#[must_use]
+pub fn origin_metadata_sizes() -> (usize, usize) {
+    (
+        std::mem::size_of::<crate::body::PendingGoal>(),
+        std::mem::size_of::<crate::body::BoundReport>(),
+    )
+}

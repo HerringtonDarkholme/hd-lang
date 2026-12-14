@@ -919,6 +919,9 @@ pub struct ImplTable {
     /// Written head slots require positional outlives checking. Derived
     /// once from declaration metadata when the table is constructed.
     pub head_outlives: Vec<bool>,
+    /// Validated declaration fact: all parameters occur in the self head.
+    /// Missing rows (synthetic/builtin tables) conservatively mean false.
+    pub self_head_params: Vec<bool>,
     pub plan: Vec<Vec<PlanStep>>,
     pub assoc: Vec<Vec<(DefId, Ty)>>,
     pub origin: Vec<ImplOrigin>,

@@ -845,6 +845,8 @@ impl Ck<'_, '_> {
                 {
                     self.note_impl_use(trait_, None);
                     self.pending.push(PendingGoal {
+                        operand: hd_tir::ir::Ref(hd_tir::ir::NONE),
+                        result: hd_tir::ir::Ref(hd_tir::ir::NONE),
                         report: None,
                         region_source: None,
                         tref: TraitRef {

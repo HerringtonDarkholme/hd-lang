@@ -1,0 +1,39 @@
+# @dump: diagnostics
+# @build: dev | release | release checked
+# Deferred result links are generic: only a failed producer lends its cause.
+use std.hash.Hash
+
+struct Source[T]:
+    item: T
+
+struct Cursor[T]:
+    item: T?
+
+impl[T < Hash] Cursor[T]:
+    fn need(&self) -> usize:
+        0
+
+impl[T < Hash] Source[T]:
+    fn cursor(&self) -> Cursor[T]:
+        Cursor { item: .None }
+
+struct GoodSource[T]:
+    item: T
+
+impl[T < Ord] GoodSource[T]:
+    fn unrelated(&self) -> Cursor[f64]:
+        Cursor { item: .None }
+
+# One underlying Hash failure, followed through the returned user cursor.
+fn failed_source_chain() -> usize:
+    let source = Source { item: 1.5 }
+    source.cursor().need()
+
+# The producer's Ord obligation settles successfully. Its two cursor
+# results remain independent; a waiting producer never supplies a failure.
+fn holding_source_keeps_independent_results() -> void:
+    let source = GoodSource { item: 1 }
+    let first = source.unrelated()
+    let second = source.unrelated()
+    let left = first.need()
+    let right = second.need()
