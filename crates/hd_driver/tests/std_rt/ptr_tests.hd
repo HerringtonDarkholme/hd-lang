@@ -8,6 +8,7 @@ use std.rt.memory.{
     Ptr,
     align_of,
     grow,
+    is_copy,
     load_u8,
     load_u32,
     needs_drop,
@@ -99,6 +100,17 @@ tests:
         assert(needs_drop::[*Body](), "a counted reference")
         assert(needs_drop::[Option[string]](), "a payload that needs it")
         assert(needs_drop::[Buffer[u8]](), "a Drop value")
+
+    it("is_copy is true exactly for Copy types"):
+        assert(is_copy::[i64](), "a number")
+        assert(is_copy::[Body](), "a struct of numbers")
+        assert(is_copy::[(u32, bool)](), "a tuple of numbers")
+        assert(is_copy::[string](), "a string")
+        assert(is_copy::[&Body](), "a local reference")
+        assert(!is_copy::[Ticket](), "a type declared not Copy")
+        assert(!is_copy::[List[i32]](), "a list")
+        assert(!is_copy::[Buffer[u8]](), "a buffer")
+        assert(!is_copy::[(i32, List[i32])](), "a tuple with a list")
 
     it("offset moves by whole values of T"):
         let p: Ptr[i64] = Ptr { address: 1000 }

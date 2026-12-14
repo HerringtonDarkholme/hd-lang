@@ -2392,18 +2392,19 @@ fn branch(draft: &Draft) -> (Draft, usize):
 2. r[ref.clone.copy] A `Copy` type that no implementation of `Clone` names implements `Clone`. Its `clone` returns a copy of the value.
 3. r[ref.clone.copy.parameter] So a type parameter that is `Copy` meets a `Clone` bound.
 4. r[ref.clone.written] A type may implement `Clone` itself, whether or not it is `Copy`. A `Copy` type with its own implementation clones through that implementation.
-5. r[ref.clone.auto] A struct, enum, or newtype automatically implements `Clone` when all its member types implement `Clone`, subject to the exceptions below. When checking a member repeats the same `Clone` requirement through an automatic implementation, that requirement holds for the recursive step. Every other member must still satisfy `Clone`.
-6. r[ref.clone.auto.members] For a type that moves, the automatic implementation clones the active variant's members, the struct's fields, or the newtype's base in declaration order.
-7. r[ref.clone.auto.copy] For a `Copy` type, the automatic implementation copies the whole value without calling its members' `clone` methods.
-8. r[ref.clone.auto.written] A written implementation of `Clone` replaces the automatic implementation.
-9. r[ref.clone.auto.drop] A type that implements `Drop` has no automatic implementation of `Clone`.
-10. r[ref.clone.opt-out] `impl !Clone for T` excludes the struct, enum, or newtype `T` from automatic cloning.
-11. r[ref.clone.opt-out.conflict] A negative implementation of `Clone` for a type with any `Copy` instance or a written implementation of `Clone` is an error. Error: `invalid-negative-impl`.
-12. r[ref.clone.deprecated] Naming `Clone` in a derive list has no effect and produces a warning with a fix that removes the entry or the whole decorator if it is the only entry. Warning: `deprecated-derive-clone`.
-13. r[ref.clone.tuple] Every tuple type whose element types implement `Clone` implements it, cloning each element in order. A rest element clones as its list.
-14. r[ref.clone.union] Every anonymous union whose member types implement `Clone` implements it, cloning the active member.
-15. r[ref.clone.std] `T?` implements `Clone` when `T` does, and `Result[T, E]` when `T` and `E` do. Each clones its payload.
-16. r[ref.clone.mut-reference] A `&mut T` is not `Copy` and does not implement `Clone`. Error: `unsatisfied-trait-bound`.
+5. r[ref.clone.copy.std] The standard library may duplicate a value of a `Copy` type by copying it wherever it would call `clone`, so a written implementation of `Clone` on a `Copy` type need not run there. Such an implementation should return a copy of the value, as Rust's `Clone` contract asks.
+6. r[ref.clone.auto] A struct, enum, or newtype automatically implements `Clone` when all its member types implement `Clone`, subject to the exceptions below. When checking a member repeats the same `Clone` requirement through an automatic implementation, that requirement holds for the recursive step. Every other member must still satisfy `Clone`.
+7. r[ref.clone.auto.members] For a type that moves, the automatic implementation clones the active variant's members, the struct's fields, or the newtype's base in declaration order.
+8. r[ref.clone.auto.copy] For a `Copy` type, the automatic implementation copies the whole value without calling its members' `clone` methods.
+9. r[ref.clone.auto.written] A written implementation of `Clone` replaces the automatic implementation.
+10. r[ref.clone.auto.drop] A type that implements `Drop` has no automatic implementation of `Clone`.
+11. r[ref.clone.opt-out] `impl !Clone for T` excludes the struct, enum, or newtype `T` from automatic cloning.
+12. r[ref.clone.opt-out.conflict] A negative implementation of `Clone` for a type with any `Copy` instance or a written implementation of `Clone` is an error. Error: `invalid-negative-impl`.
+13. r[ref.clone.deprecated] Naming `Clone` in a derive list has no effect and produces a warning with a fix that removes the entry or the whole decorator if it is the only entry. Warning: `deprecated-derive-clone`.
+14. r[ref.clone.tuple] Every tuple type whose element types implement `Clone` implements it, cloning each element in order. A rest element clones as its list.
+15. r[ref.clone.union] Every anonymous union whose member types implement `Clone` implements it, cloning the active member.
+16. r[ref.clone.std] `T?` implements `Clone` when `T` does, and `Result[T, E]` when `T` and `E` do. Each clones its payload.
+17. r[ref.clone.mut-reference] A `&mut T` is not `Copy` and does not implement `Clone`. Error: `unsatisfied-trait-bound`.
 
 ```text
 struct Parts:

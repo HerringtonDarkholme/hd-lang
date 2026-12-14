@@ -4054,6 +4054,14 @@ impl Env<'_> {
         ))
     }
 
+    /// Whether `def` is an intrinsic other than a `std.simd` one, whose
+    /// instances have no body here: its source body is a placeholder, and
+    /// collection writes and owns any body one runs (a `dbg` body,
+    /// `ProgramEnv::dbg_body`). So none is stored or looked up.
+    fn collection_writes(&self, def: DefId) -> bool {
+        ProgramEnv::intrinsic(self, def).is_some_and(|k| !hd_tir::ir::simd_key(&k))
+    }
+
     /// [`Env::inlined_instance`] without the run's layout cache in place.
     fn instance_uncached(&self, (def, args): Node) -> StageResult<Option<(Body, Hash128)>> {
         // A compiler-supplied method's or factory's instance runs its
@@ -4062,9 +4070,7 @@ impl Env<'_> {
         // placeholder, and collection supplies a `dbg` body itself). A
         // `std.simd` intrinsic's body is its reference body.
         let supplied = self.supplied_member((def, args));
-        if supplied.is_none()
-            && ProgramEnv::intrinsic(self, def).is_some_and(|k| !hd_tir::ir::simd_key(&k))
-        {
+        if supplied.is_none() && self.collection_writes(def) {
             return Ok(None);
         }
         let walk = supplied.is_some() && self.supplied_walk_family((def, args)).is_some();
@@ -4975,10 +4981,6 @@ impl Run<'_> {
         }
     }
 
-    /// The store key of instance `n`'s owned form in a dev build, or
-    /// `None` where a build may not share it: an item's own body's
-    /// ([`Run::owned_std_key`], [`Run::package_owned_key`]), or a generic
-    /// instance's ([`Run::instance_owned_key`]).
     /// Whether a node's owned form may have a key ([`Run::owned_key`]):
     /// release keys a component's instead (`reuse`), so its walk probes
     /// the store for none.
@@ -4986,7 +4988,15 @@ impl Run<'_> {
         self.summaries.is_none()
     }
 
+    /// The store key of instance `n`'s owned form in a dev build, or
+    /// `None` where a build may not share it: an item's own body's
+    /// ([`Run::owned_std_key`], [`Run::package_owned_key`]), or a generic
+    /// instance's ([`Run::instance_owned_key`]). An intrinsic's body
+    /// collection writes has none (`Env::collection_writes`).
     fn owned_key(&self, env: &Env<'_>, n: Node) -> Option<Hash128> {
+        if env.collection_writes(n.0) {
+            return None;
+        }
         if n.1 != TyList::EMPTY {
             let supplied = env.supplied_member(n).map(|(family, at)| (family.hash, at));
             return self.instance_owned_key(env.p, n, supplied);
