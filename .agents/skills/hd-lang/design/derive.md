@@ -34,16 +34,15 @@ checker stays in step with the fields.
 | `Eq, Hash` | use as a map key or set element | none |
 | `Debug` | `debug(x)`, and `assert_equal` on the type | none |
 | `Default` | `T::default()`, from the field defaults | `std.ops.Default` |
-| `Clone` | `x.clone()`, an explicit duplicate of a value that moves | none |
 | `Serialize, Deserialize` | JSON `encode` and `decode`, `env_decode`, regex `decode`, HTTP `json` and `set_json`, query and form values | `std.encoding` |
 | `MapKey` | a payload-free enum as a JSON object key | `std.encoding` |
 | `Cli` | a command-line parser with `--help` ([how-to/cli-tool.md](../scenarios/cli-tool.md)) | `std.cli` |
 | `Validate` | `value.validated()`, checking the rule facts on its fields ([how-to/configuration.md](../scenarios/configuration.md)) | `std.validate` |
 | `Arbitrary` | generated inputs for `it_prop` | `std.testing` |
 
-`Clone` (a prelude name) duplicates a value that moves, through an
-explicit `value.clone()`. A type that copies already has it; derive it
-for one that holds a value that moves. An `@error` enum gets
+`Clone` is not derived: a struct, enum or newtype has `value.clone()`
+automatically when its members do, and `@derive(Clone)` warns
+`deprecated-derive-clone`. An `@error` enum gets
 `Display` and `Error` from its messages ([errors](errors.md)).
 
 ```hd

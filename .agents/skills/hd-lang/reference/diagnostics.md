@@ -18,6 +18,7 @@ covers many causes, so match on the middle column.
 | `cannot-infer-type` | `ys := xs.into_iter().map(f).collect()` | `let ys: List[i32] = ...collect()`, or `.collect::[List[i32]]()` |
 | `conflicting-access` | `f(&mut value, value.len())` | copy what the second argument needs into a local first |
 | `conflicting-access` | `r := &mut xs[0]`, then `xs.push(3)`, then `*r = 5` | finish with `r` before changing the list, or keep the index and write `xs[0] = 5` |
+| `deprecated-derive-clone` (warning) | `@derive(Eq, Clone)` | `@derive(Eq)`: `.clone()` is automatic when every member has it |
 | `discarded-must-use-value` | `m.insert(key, value)` as a statement | `m[key] = value`; `insert` returns the old value as `V?` |
 | `discarded-must-use-value` ("a Suspend value is discarded") | `sleep(1ms)` without the `!` | `sleep!(1ms)` |
 | `discarded-must-use-value` | `xs.pop()` or `m.remove(k)` as a statement | `_ := xs.pop()` |
@@ -86,6 +87,7 @@ covers many causes, so match on the middle column.
 | `syntax-error` | a long expression continued on the next line, as `a` newline `&& b` | wrap it in parentheses: `(a` newline `&& b)` |
 | `syntax-error` | a rest pattern, `.Rect(..)` | hd has no rest pattern: write `_` for each field, `.Rect(_, _)` |
 | `syntax-error` | a variable named `type`, `in`, `is`, `mut`, `tests`, `dyn` or `pass` | another name: these are reserved words |
+| `too-many-parameters` | a function with 33 or more parameters | group them into a struct parameter |
 | `trailing-block-position` | `Item(name: "a")` | `Item { name: "a" }` |
 | `trait-method-signature` | an `impl` method with a row its trait does not declare | declare the same row on the trait's method |
 | `trait-used-as-type` | `List[Shape]` with a trait | `List[*dyn Shape]`, filled with `box(Circle { ... })`; `&dyn Shape` for a parameter |

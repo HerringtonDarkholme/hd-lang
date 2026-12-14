@@ -245,6 +245,8 @@ pub fn main() -> void $ Console:
 - A call may name an argument, as `percent=25`. A parameter is not
   reassignable, and neither is anything it holds: copy it into a `let`, or
   take `&mut` to change the caller's value.
+- A function, method or closure takes at most 32 parameters, a receiver
+  and a vararg included (`too-many-parameters`); group more into a struct.
 - A closure is an unnamed `fn`; its types may be left out where the call
   expects a function type. A function's name is a value too. Call a field
   holding one with parentheses: `(handler.callback)(4)`.
