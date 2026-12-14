@@ -791,6 +791,7 @@ pub fn round_trip_records() {
     check(&Op::I64LtS);
     check(&Op::I64LtU);
     check(&Op::I64Mul);
+    check(&Op::I64MulWideU);
     check(&Op::I64Ne);
     check(&Op::I64Or);
     check(&Op::I64Popcnt);

@@ -1,0 +1,4 @@
+# test: widening_mul is an unsigned method
+# Spec std/num: std-num.widening.widths (issue #3023).
+fn product(a: i64, b: i64) -> (i64, i64):
+    a.widening_mul(b) # diagnostic: unknown-method

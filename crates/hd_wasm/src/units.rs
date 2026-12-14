@@ -138,6 +138,7 @@ impl<'i, 'a> Keys<'i, 'a> {
         ] {
             h.u8(u8::from(flag));
         }
+        h.u8(input.features.bits());
         h.str(&format!("{:?} {:?}", runtime, input.float_ops));
         for set in [driven, blocking_driven, drive_only] {
             sorted(&mut h, set.iter().map(|&d| env.path_hash(d)));

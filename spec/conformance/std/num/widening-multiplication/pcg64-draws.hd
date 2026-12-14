@@ -1,0 +1,50 @@
+# test: a PCG64 XSL-RR stream agrees with emulation and an exact 128-bit oracle
+# fixture-target: wasm32
+# Spec std/num: std-num.widening.product, std-num.widening.no-panic (issue #3023).
+use std.meta.inline
+
+@inline(.Never)
+fn mul_full(a: u64, b: u64) -> (u64, u64):
+    mask := u64(0xFFFFFFFF)
+    a0 := a & mask
+    a1 := a >> 32
+    b0 := b & mask
+    b1 := b >> 32
+    p00 := a0 * b0
+    p01 := a0 * b1
+    p10 := a1 * b0
+    middle := (p00 >> 32) + (p01 & mask) + (p10 & mask)
+    high := a1 * b1 + (p01 >> 32) + (p10 >> 32) + (middle >> 32)
+    ((middle << 32) | (p00 & mask), high)
+
+fn stream(native: bool) -> (u64, u64, u64):
+    let low = u64(0x7d3e9cb6cfe0549b)
+    let high = u64(0x979c9a98d8462005)
+    let checksum = u64(0)
+    for _ in 0..1000:
+        let (product_low, product_high) = (if native:
+            low.widening_mul(u64(4865540595714422341))
+        else:
+            mul_full(low, u64(4865540595714422341)))
+        next_low := product_low.wrapping_add(u64(0xda3e39cb94b95bdb))
+        carry := if next_low < product_low: u64(1) else: u64(0)
+        high = product_high.wrapping_add(high.wrapping_mul(u64(4865540595714422341)))
+            .wrapping_add(low.wrapping_mul(u64(2549297995355413924)))
+            .wrapping_add(u64(1))
+            .wrapping_add(carry)
+        low = next_low
+        draw := (high ^ low).rotate_right(u32(high >> 58))
+        checksum = checksum.wrapping_add(draw)
+    (low, high, checksum)
+
+tests:
+    use std.testing.assert_equal
+
+    it("PCG64 full state and draw checksum"):
+        expected := (u64(6070913155064327363), u64(9745625789753475971), u64(16175869195346174563))
+        assert_equal(
+            stream(false),
+            expected,
+            reason="four-product emulation and a separate 128-bit oracle",
+        )
+        assert_equal(stream(true), expected, reason="full-width product, carry and XSL-RR output")

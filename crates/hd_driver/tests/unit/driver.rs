@@ -273,6 +273,81 @@ mod host_declaration_tests {
     }
 
     #[test]
+    fn host_selection_emits_once_and_reuses_analysis_across_instruction_sets() {
+        let baseline = WasmFeatures::default();
+        let native = WasmFeatures::for_target(EngineTarget::Wasmtime);
+        let automatic = Some(HostTargets {
+            default: native,
+            native,
+            external: baseline,
+        });
+        let portable = Some(HostTargets::fixed(baseline));
+        let mut files = MemorySources::default();
+        let source = include_str!(
+            "../../../../spec/conformance/cli/widening-product-portable-host/src/main.hd"
+        );
+        files.insert("main.hd", source);
+        let store = warm_std_store();
+        let host = hd_testkit::serial_host(&files, &store);
+        let goal = Goal::Program {
+            entry: "main".into(),
+        };
+        let mut portable_image = None;
+        let c_engine = Some(HostTargets {
+            default: baseline,
+            native,
+            external: baseline,
+        });
+        for (index, (features, c_bound, expect_wide)) in [
+            (automatic, false, false),
+            (portable, false, false),
+            (None, false, true),
+            (automatic, false, false),
+            (c_engine, true, true),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let mut package = metadata(0, &["main.Server"]);
+            if c_bound {
+                let declarations = package.declarations.as_mut().expect("host declarations");
+                declarations.providers.as_mut().expect("providers")[0].c = Some("hd_server".into());
+            }
+            let packages = Packages {
+                target: EngineTarget::Wasmtime,
+                features,
+                host_packages: vec![package],
+                ..Packages::default()
+            };
+            let (out, count) =
+                hd_driver::work::count_emissions(|| build_packages(&host, "sdk", &packages, &goal));
+            assert!(!out.diags.has_errors(), "{}", out.render());
+            // Only an exact cache hit can avoid the one emission.
+            assert_eq!(count, u64::from(index != 3), "{features:?}");
+            if index > 0 && !c_bound {
+                assert!(out.counters.modules_checked.is_empty());
+                assert!(out.counters.ifaces_built.is_empty());
+                assert!(out.counters.parsed.is_empty());
+            }
+            let wasm = out.wasm.expect("linked program");
+            let mut wide = 0;
+            for section in wasmparser::Parser::new(0).parse_all(&wasm) {
+                if let wasmparser::Payload::CodeSectionEntry(body) = section.unwrap() {
+                    for op in body.get_operators_reader().unwrap() {
+                        if matches!(op.unwrap(), wasmparser::Operator::I64MulWideU) {
+                            wide += 1;
+                        }
+                    }
+                }
+            }
+            assert_eq!(wide, usize::from(expect_wide));
+            if !expect_wide {
+                assert_eq!(portable_image.get_or_insert_with(|| wasm.clone()), &wasm);
+            }
+        }
+    }
+
+    #[test]
     fn paired_host_declarations_match_canonical_trait_paths() {
         let files = sources(include_str!("programs/lib/paired_traits.hd"));
         let diags = declarations(

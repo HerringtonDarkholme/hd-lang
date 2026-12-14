@@ -528,6 +528,7 @@ impl Program {
             single_file: self.single_file,
             build_profile: BuildProfile::Checked,
             target: hd_driver::EngineTarget::default(),
+            features: None,
             level: hd_driver::OptLevel::Dev,
             doc_scopes: false,
             check_roots: None,

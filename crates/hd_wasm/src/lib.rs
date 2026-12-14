@@ -183,6 +183,28 @@ pub struct ReplInput {
 }
 
 impl Entry {
+    /// The poll entries whose rows supply root provider vtables (`rt::poll`).
+    /// A step also uses its caller's context, already among these roots.
+    #[must_use]
+    pub fn provider_roots(&self) -> Vec<DefId> {
+        match self {
+            Self::Main {
+                main, worker, step, ..
+            } => std::iter::once(*main)
+                .chain(worker.iter().chain(step).map(|(def, _)| *def))
+                .collect(),
+            Self::Scenario { main, .. } => vec![*main],
+            Self::Script { init, .. } => vec![*init],
+            Self::Tests { cases, step, .. } => cases
+                .iter()
+                .map(|(def, _, _)| *def)
+                .chain(step.iter().map(|(def, _)| *def))
+                .collect(),
+            Self::Inputs(inputs) => inputs.iter().map(|i| i.init).collect(),
+            Self::Fixture { .. } => Vec::new(),
+        }
+    }
+
     /// Whether the polls of `item`'s suspensions are held, and whether
     /// a held poll flags the frame active.
     #[must_use]
@@ -206,6 +228,31 @@ impl Entry {
             Entry::Tests { case_items, .. } => case_items.contains(&item),
             Entry::Script { .. } | Entry::Inputs(_) | Entry::Fixture { .. } => false,
         }
+    }
+}
+
+/// WebAssembly extensions available to instruction selection. Raw Wasm
+/// defaults to the baseline, independently of optimizer tuning.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct WasmFeatures {
+    /// The target implements the wide arithmetic proposal.
+    pub wide_arithmetic: bool,
+}
+
+impl WasmFeatures {
+    /// Extensions guaranteed by a fixed engine.
+    #[must_use]
+    pub const fn for_target(target: hd_base::EngineTarget) -> Self {
+        Self {
+            wide_arithmetic: matches!(target, hd_base::EngineTarget::Wasmtime),
+        }
+    }
+
+    /// The complete feature set for artifact and unit keys.
+    #[must_use]
+    pub fn bits(self) -> u8 {
+        let Self { wide_arithmetic } = self;
+        u8::from(wide_arithmetic)
     }
 }
 
@@ -285,6 +332,8 @@ pub struct Input<'a> {
     /// itself (`hd_opt::passes::flags::DOUBLE_ADD`): the wasmtime
     /// pipeline's choice.
     pub double_add: bool,
+    /// Features of the engine selected for this module.
+    pub features: WasmFeatures,
     pub host_refs: &'a [(Ty, Hash128)],
     /// The facts the ownership passes read (`hd_tir::own::OwnCx`). Every
     /// body went through the passes (`hd_tir::own`), so emission lowers
@@ -875,6 +924,7 @@ fn link(
         inline_counts: input.inline_counts,
         mul_divide: input.mul_divide,
         double_add: input.double_add,
+        features: input.features,
         host_refs: input.host_refs,
         own_cx: input.own_cx,
         mutation_targets: input.mutation_targets,

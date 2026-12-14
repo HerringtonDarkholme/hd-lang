@@ -8,6 +8,7 @@ This chapter defines the numeric APIs of `std.num`:
 - the checked, wrapping, and saturating integer methods, which make
   overflow explicit;
 - `abs_diff`, the distance between two integers;
+- `widening_mul`, the exact product as low and high unsigned words;
 - `to_u64` and `from_u64`, the conversions of `Integer` to and from `u64`;
 - the bit counts `count_ones`, `count_zeros`, `leading_zeros`, `leading_ones`, `trailing_zeros`, and `trailing_ones`;
 - the rotations `rotate_left` and `rotate_right`;
@@ -146,6 +147,32 @@ fn next_ticket(counter: i32) -> i32:
 > and integer bounds. Each wrapping operation uses one native arithmetic
 > instruction, with canonicalization for a narrow result; each bound is a
 > width-correct constant.
+
+## Widening Multiplication
+
+An unsigned product can need twice the operand width.
+
+```hd
+tests:
+    use std.testing.assert_equal
+
+    it("doubling the largest u64 carries one into the high word"):
+        assert_equal(
+            u64(2).widening_mul(u64(18446744073709551615)),
+            (u64(18446744073709551614), u64(1)),
+        )
+```
+
+1. r[std-num.widening.widths] `std.num` declares `widening_mul` as an inherent method of `u8`, `u16`, `u32`, `u64`, and `usize`, which needs no `use`.
+2. r[std-num.widening.signature] For each such unsigned type `U`, the method has signature `fn widening_mul(self, other: U) -> (U, U)` and requires no effects.
+3. r[std-num.widening.product] For a type of width `w` and exact mathematical product `p`, `widening_mul` returns `(low, high)`, where `low = p mod 2^w` and `high = floor(p / 2^w)`.
+4. r[std-num.widening.no-panic] `widening_mul` never panics, including when the product exceeds the receiver type's maximum.
+
+> **Note.** A caller needing only the high word writes
+> `a.widening_mul(b)._1`. Use `._0` for the low word.
+> The implementation uses one multiply at the next wider width for narrow
+> integers and a native full-width multiply where available for `u64`,
+> otherwise four half-width products with carries.
 
 ## Saturating Arithmetic
 

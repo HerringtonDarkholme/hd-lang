@@ -4027,6 +4027,7 @@ impl Em<'_, '_, '_> {
                 self.wrapping(op, args, bits, signed)?;
                 self.store(i)
             }
+            "int_widening_mul" => self.widening_mul(i, args),
             // Bounds need no operand or bit loop: the result's type fixes
             // their width and signedness, including 32-bit `usize`.
             "int_min" | "int_max" => {
@@ -5327,6 +5328,65 @@ impl Em<'_, '_, '_> {
             self.f.set(v);
         }
         self.f.get(v);
+    }
+
+    /// The full unsigned product, as Wasm wide arithmetic and Go's
+    /// `math/bits.Mul64` compute it. The intrinsic accepts only `u64`.
+    /// ruled out: missing operands or other word widths fail the signature table.
+    /// cost: O(1), two fixed operand splits and four fixed limb products;
+    /// no walk, retry, or input-dependent allocation.
+    fn widening_mul(&mut self, i: u32, args: &[u32]) -> StageResult<()> {
+        if self.input.features.wide_arithmetic {
+            self.push(args[0])?;
+            self.push(args[1])?;
+            self.f.op(I::I64MulWideU);
+            return self.store(i);
+        }
+        let [a0, a1, b0, b1] = std::array::from_fn(|_| self.f.local(Val::I64));
+        let [p00, p01, p10, middle] = std::array::from_fn(|_| self.f.local(Val::I64));
+        for (arg, low, high) in [(args[0], a0, a1), (args[1], b0, b1)] {
+            self.push(arg)?;
+            self.f.op(I::I64Const(0xffff_ffff));
+            self.f.op(I::I64And);
+            self.f.set(low);
+            self.push(arg)?;
+            self.f.op(I::I64Const(32));
+            self.f.op(I::I64ShrU);
+            self.f.set(high);
+        }
+        for (a, b, product) in [(a0, b0, p00), (a0, b1, p01), (a1, b0, p10)] {
+            self.f.get(a);
+            self.f.get(b);
+            self.f.op(I::I64Mul);
+            self.f.set(product);
+        }
+        self.f.get(p00);
+        self.f.op(I::I64Const(32));
+        self.f.op(I::I64ShrU);
+        for product in [p01, p10] {
+            self.f.get(product);
+            self.f.op(I::I64Const(0xffff_ffff));
+            self.f.op(I::I64And);
+            self.f.op(I::I64Add);
+        }
+        self.f.set(middle);
+        self.f.get(middle);
+        self.f.op(I::I64Const(32));
+        self.f.op(I::I64Shl);
+        self.f.get(p00);
+        self.f.op(I::I64Const(0xffff_ffff));
+        self.f.op(I::I64And);
+        self.f.op(I::I64Or);
+        self.f.get(a1);
+        self.f.get(b1);
+        self.f.op(I::I64Mul);
+        for product in [p01, p10, middle] {
+            self.f.get(product);
+            self.f.op(I::I64Const(32));
+            self.f.op(I::I64ShrU);
+            self.f.op(I::I64Add);
+        }
+        self.store(i)
     }
 
     /// Brings an `i32` holding a `bits`-wide integer's low bits back to

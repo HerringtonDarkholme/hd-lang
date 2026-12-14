@@ -1,0 +1,8 @@
+@host
+pub trait Server:
+    fn read(&self) -> i32
+
+pub fn main() -> void $ Console + Server:
+    value := u64($.use(Server).read())
+    product := value.widening_mul(u64(18446744073709551615))
+    println("${product._0} ${product._1}")

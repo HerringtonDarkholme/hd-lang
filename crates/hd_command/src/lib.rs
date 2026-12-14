@@ -662,6 +662,7 @@ pub(crate) fn build_goal_with(
     let pipeline = Pipeline {
         target: packages.target,
         level: packages.level,
+        features: packages.features,
     };
     build_goal_in(program, goal, (profile, pipeline), doc_scopes, rep)
 }
@@ -681,6 +682,7 @@ pub(crate) const fn level_of(release: bool) -> OptLevel {
 pub(crate) struct Pipeline {
     pub(crate) target: EngineTarget,
     pub(crate) level: OptLevel,
+    pub(crate) features: Option<hd_driver::HostTargets<hd_driver::WasmFeatures>>,
 }
 
 impl Pipeline {
@@ -691,6 +693,23 @@ impl Pipeline {
         Self {
             target: engine.target(),
             level: level_of(release),
+            features: None,
+        }
+    }
+
+    /// A named engine is final. With no flag the linked host contract
+    /// can select a different engine (cli.host.package.native-cli-choice).
+    fn for_run(choice: engine::Choice, release: bool) -> Self {
+        let targets = choice.targets();
+        let features =
+            |engine: engine::EngineKind| hd_driver::WasmFeatures::for_target(engine.target());
+        Self {
+            features: (!choice.named).then(|| hd_driver::HostTargets {
+                default: features(targets.default),
+                native: features(targets.native),
+                external: features(targets.external),
+            }),
+            ..Self::of(choice.kind, release)
         }
     }
 }
@@ -709,6 +728,7 @@ pub(crate) fn note_built(out: &Output) {
         built.push(Pipeline {
             target: out.target,
             level: out.level,
+            features: out.features,
         });
     });
 }
@@ -783,6 +803,7 @@ fn build_output(
         build_profile: profile,
         target: pipeline.target,
         level: pipeline.level,
+        features: pipeline.features,
 
         doc_scopes,
         ..program.packages()
@@ -877,6 +898,7 @@ fn stored_artifact(
         build_profile: profile,
         target: pipeline.target,
         level: pipeline.level,
+        features: pipeline.features,
         ..program.packages()
     };
     let goal = Goal::Program {
@@ -1334,7 +1356,7 @@ fn run_file_command(args: &[OsString]) -> ExitCode {
         Ok(p) => p,
         Err(e) => return rep.fail(&e),
     };
-    let pipeline = Pipeline::of(w.engine.kind, w.release);
+    let pipeline = Pipeline::for_run(w.engine, w.release);
     match compile_traced(&program, (profile_of(w.release), pipeline), &mut rep) {
         Ok(built) => execute(
             &built,
@@ -1377,7 +1399,7 @@ fn run_stdin_command() -> ExitCode {
         Ok(p) => p,
         Err(e) => return rep.fail(&e),
     };
-    let pipeline = Pipeline::of(engine.kind, false);
+    let pipeline = Pipeline::for_run(engine, false);
     match compile_traced(&program, (BuildProfile::Checked, pipeline), &mut rep) {
         Ok(built) => execute(
             &built,
@@ -1737,7 +1759,7 @@ fn run_in(cwd: &Path, args: &[OsString]) -> ExitCode {
         Err(e) => return rep.fail(&e),
     };
     program.only_program(&chosen.file);
-    let pipeline = Pipeline::of(w.engine.kind, w.release);
+    let pipeline = Pipeline::for_run(w.engine, w.release);
     // A durable run pins the module's bytes, so it builds no native artifact.
     let built = if w.release && w.engine.kind == engine::EngineKind::Wasmtime && !w.durable {
         build_artifact(
@@ -1864,6 +1886,16 @@ fn build_artifact(
     rep: &mut Reporter,
 ) -> Result<Compiled<'static>, ExitCode> {
     let native = release && !portable && pipeline.target == hd_base::EngineTarget::Wasmtime;
+    let pipeline = if native {
+        pipeline
+    } else {
+        Pipeline {
+            features: Some(hd_driver::HostTargets::fixed(
+                hd_driver::WasmFeatures::default(),
+            )),
+            ..pipeline
+        }
+    };
     let settings = (profile_of(release), pipeline);
     let dir = root
         .join(if release {
@@ -2177,6 +2209,7 @@ fn c_header(
     let pipeline = Pipeline {
         target: program.packages().target,
         level: program.packages().level,
+        features: program.packages().features,
     };
     let out = if report {
         build_goal_c(program, pipeline, rep, &store)?
@@ -2212,6 +2245,7 @@ fn c_tables_output(
         build_profile: BuildProfile::Checked,
         target: pipeline.target,
         level: pipeline.level,
+        features: pipeline.features,
         c_tables: true,
         ..program.packages()
     };
@@ -2355,6 +2389,31 @@ mod stored_artifact_tests {
         let mut program = disk::load_package(root, "main").expect("package");
         program.only_program("main");
         program
+    }
+
+    #[test]
+    fn host_selection_reports_a_package_warning_once() {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../spec/conformance/cli/widening-product-portable-host");
+        let mut program = load(&root);
+        program.problems.push(
+            report::Diag::new(None, hd_diag::Severity::Warning, "provider warning")
+                .at("hd.toml", Some(1)),
+        );
+        let store = CountingStore::default();
+        let pipeline = Pipeline::for_run(
+            engine::Choice {
+                kind: engine::EngineKind::Wasmtime,
+                named: false,
+            },
+            false,
+        );
+        let mut rep = Reporter::stderr(true);
+        take_built();
+        let result = compile_traced_in(&program, (profile_of(false), pipeline), &mut rep, &store);
+        assert!(result.is_ok());
+        assert_eq!(take_built(), [pipeline]);
+        assert_eq!((rep.errors, rep.warnings), (0, 1));
     }
 
     /// A run of `wasm`'s trap frames.

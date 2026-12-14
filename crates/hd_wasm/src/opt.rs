@@ -3727,6 +3727,18 @@ pub fn drops(f: &mut Func) -> bool {
         while n > 0 {
             let Some(last) = out.last() else { break };
             let operands = match last {
+                Ins::Op(I::I64MulWideU) => {
+                    // As LLVM's overflow-result extraction, a discarded upper
+                    // result leaves ordinary wrapping multiplication. cost:
+                    // one replacement in this existing linear drop walk.
+                    out.pop();
+                    origins.pop();
+                    out.push(Ins::Op(I::I64Mul));
+                    origins.copy(k..k + 1);
+                    n -= 1;
+                    changed = true;
+                    continue;
+                }
                 Ins::Op(I::LocalTee(t)) => {
                     let t = *t;
                     out.pop();
@@ -4141,6 +4153,7 @@ fn op_effect(op: &I) -> Option<(usize, usize)> {
         | I::F32Sqrt
         | I::F64Sqrt
         | I::MemoryGrow(_) => (1, 1),
+        I::I64MulWideU => (2, 2),
         I::MemorySize(_) => (0, 1),
         I::MemoryCopy { .. } | I::MemoryFill(_) => (3, 0),
         I::I32Add

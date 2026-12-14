@@ -83,6 +83,7 @@ pub(super) const PURE: &[&str] = &[
     "int_wrapping_add",
     "int_wrapping_sub",
     "int_wrapping_mul",
+    "int_widening_mul",
     "bytes_len",
     "char_scalar",
     "f32_to_bits",

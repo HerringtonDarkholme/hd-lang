@@ -346,6 +346,11 @@ anything says so with a `Breaking: none (<reason>)` trailer.
   values now require the extra argument: call an `encode_pretty` function
   value as `writer(value, 2)`, or wrap `fn(value: T): encode_pretty(value)`
   to keep a one-argument callback. Update method function values similarly.
+- Unsigned integers (`u8`, `u16`, `u32`, `u64`, and `usize`) now have an
+  inherent `widening_mul` method returning `(low, high)`. It wins over an
+  in-scope trait method of the same name under `names.method-lookup.inherent`.
+  Code that previously selected such a trait method must call that trait
+  method explicitly or rename the extension method.
 
 - `for` and comprehensions now advance through `Iterator.next`, as the
   iteration protocol specifies, even when the cursor has an inherent `next`

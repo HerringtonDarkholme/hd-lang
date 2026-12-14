@@ -1,0 +1,24 @@
+# @dump: wat
+# @build: dev | release | wasmtime dev | wasmtime release
+# expected: one next-width multiply for narrow types; four limb products or one wide operation for u64, with low/high projections (#3023).
+
+fn byte_product(a: u8, b: u8) -> (u8, u8):
+    a.widening_mul(b)
+
+fn short_product(a: u16, b: u16) -> (u16, u16):
+    a.widening_mul(b)
+
+fn word_product(a: u32, b: u32) -> (u32, u32):
+    a.widening_mul(b)
+
+fn size_product(a: usize, b: usize) -> (usize, usize):
+    a.widening_mul(b)
+
+fn full_product(a: u64, b: u64) -> (u64, u64):
+    a.widening_mul(b)
+
+fn low_product(a: u64, b: u64) -> u64:
+    a.widening_mul(b)._0
+
+fn high_product(a: u64, b: u64) -> u64:
+    a.widening_mul(b)._1

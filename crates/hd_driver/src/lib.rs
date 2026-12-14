@@ -647,6 +647,8 @@ pub struct Output {
     /// The engine target whose pipeline built this output
     /// ([`Packages::target`]), as the caller asked for it.
     pub target: EngineTarget,
+    /// Instruction sets by host binding. Omission uses the fixed target.
+    pub features: Option<HostTargets<WasmFeatures>>,
     /// The optimization level whose pipeline built this output
     /// ([`Packages::level`]).
     pub level: OptLevel,
@@ -1817,8 +1819,8 @@ struct Run<'a> {
     profile: Vec<String>,
     host_packages: Vec<HostPackage>,
     /// Each `[host]` entry that names a C provider, built once from
-    /// `host_packages` ([`CBoundIndex`]).
-    host_c: CBoundIndex,
+    /// `host_packages` ([`HostIndex`]).
+    host_index: HostIndex,
     host_contract_key: Option<Hash128>,
     table: ModuleTable,
     /// The run's module trie nodes mapped to project rows. Never cast between
@@ -1847,6 +1849,7 @@ struct Run<'a> {
     /// The pipeline: its body passes, which collection applies, and the
     /// flags and knobs of its instance and link passes.
     planner: &'static hd_opt::passes::Pipeline,
+    features: HostTargets<WasmFeatures>,
     /// Whether the pipeline's link inlines the count fast paths
     /// (`inline_counts`, the wasmtime target's).
     inline_counts: bool,
@@ -2110,26 +2113,31 @@ pub struct HostPackage {
     pub manifest: String,
 }
 
-/// The `[host]` entries that name a C provider, indexed for [`Run`]'s
+/// All declared `[host]` paths and the C providers indexed for [`Run`]'s
 /// C-bound queries: each one's library by (package, trait path), and each
 /// one's trait path by (package, library, trait name), the entry symbol's
 /// parts. Cost: one pass over every package's entries, once per run; a
 /// query is one hash probe.
 #[derive(Default)]
-struct CBoundIndex {
+struct HostIndex {
+    declared: HashMap<(u16, String), usize>,
     library: HashMap<(u16, String), String>,
     by_entry: HashMap<(u16, String, String), String>,
 }
 
-impl CBoundIndex {
+impl HostIndex {
     fn new(packages: &[HostPackage]) -> Self {
         let mut index = Self::default();
-        for p in packages {
+        for (at, p) in packages.iter().enumerate() {
             for e in p
                 .declarations
                 .iter()
                 .flat_map(|d| d.providers.iter().flatten())
             {
+                index
+                    .declared
+                    .entry((p.package, e.trait_path.clone()))
+                    .or_insert(at);
                 let Some(library) = e.c.as_ref() else {
                     continue;
                 };
@@ -2491,6 +2499,64 @@ pub enum CacheVerification {
     TrustValidated,
 }
 
+pub use hd_wasm::WasmFeatures;
+
+/// The three outcomes of engine selection (cli.host.package.native-cli-choice).
+/// The CLI supplies engines for execution and their features for codegen.
+/// Both make the same choice from the root interfaces alone.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct HostTargets<T> {
+    /// No package host roots.
+    pub default: T,
+    /// Every package root has a C binding.
+    pub native: T,
+    /// At least one package root needs an external provider.
+    pub external: T,
+}
+
+impl<T: Copy> HostTargets<T> {
+    /// A fixed target, independent of the host declarations.
+    #[must_use]
+    pub const fn fixed(target: T) -> Self {
+        Self {
+            default: target,
+            native: target,
+            external: target,
+        }
+    }
+
+    /// One pass over root C bindings, stopping at the first missing one.
+    #[must_use]
+    pub fn for_module(self, bindings: impl IntoIterator<Item = bool>) -> T {
+        let mut selected = self.default;
+        for bound in bindings {
+            if !bound {
+                return self.external;
+            }
+            selected = self.native;
+        }
+        selected
+    }
+}
+
+impl HostTargets<WasmFeatures> {
+    /// Link lookup precedes collection. Hash the possible feature sets
+    /// alongside the existing module and host declaration keys. The unit
+    /// cache sees only the selected set. Frontend keys see neither.
+    fn key(self, pipeline: Hash128) -> Hash128 {
+        let mut key = hd_base::StableHasher::new("wasm-target-features");
+        key.hash(pipeline);
+        self.hash_into(&mut key);
+        key.finish()
+    }
+
+    fn hash_into(self, key: &mut hd_base::StableHasher) {
+        for features in [self.default, self.native, self.external] {
+            key.u8(features.bits());
+        }
+    }
+}
+
 /// The packages around a build's root package.
 #[derive(Default)]
 pub struct Packages<'a> {
@@ -2552,6 +2618,8 @@ pub struct Packages<'a> {
     /// name, is part of every code key. The default is the default engine's
     /// target, `V8` (Node).
     pub target: EngineTarget,
+    /// Instruction sets by host binding. Omission uses the fixed target.
+    pub features: Option<HostTargets<WasmFeatures>>,
     /// Whether the optimized pipeline runs instead of the dev one
     /// (`cli.profile.pipeline.one`). `--release` selects it for a program,
     /// and `hd test --release` for a test run, whose build profile stays
@@ -2620,6 +2688,37 @@ pub struct Packages<'a> {
     /// Debug compilers and allocation/count-audit builds always verify it.
     /// Native clients set this for `HD_VERIFY`; the driver reads no environment.
     pub verify_tir: bool,
+}
+
+impl Packages<'_> {
+    /// A native build and a run of that build name the same artifact
+    /// whenever no package provider can change the selected engine.
+    fn wasm_features(&self) -> HostTargets<WasmFeatures> {
+        let Some(mut targets) = self.features else {
+            return HostTargets::fixed(WasmFeatures::for_target(self.target));
+        };
+        let mut native = false;
+        let mut external = false;
+        for entry in self
+            .host_packages
+            .iter()
+            .filter_map(|p| p.declarations.as_ref())
+            .flat_map(|d| d.providers.iter().flatten())
+        {
+            if entry.binds_c() {
+                native = true;
+            } else {
+                external = true;
+            }
+        }
+        if !native {
+            targets.native = targets.default;
+        }
+        if !external {
+            targets.external = targets.default;
+        }
+        targets
+    }
 }
 
 /// What the modules a session built so far hold, for the build of its next
@@ -3441,8 +3540,9 @@ fn build_packages_inner(
         root_settings,
         profile,
         host_packages: packages.host_packages.clone(),
-        host_c: CBoundIndex::new(&packages.host_packages),
+        host_index: HostIndex::new(&packages.host_packages),
         host_contract_key,
+        features: packages.wasm_features(),
         pipeline,
         planner,
         inline_counts: planner.has(hd_opt::passes::flags::INLINE_COUNTS),
@@ -3901,6 +4001,7 @@ fn run_output(
         memo: run.memo.stats(),
         session_added,
         target: packages.target,
+        features: packages.features,
         level: packages.level,
         checked: packages.checked,
         toolchain: run.toolchain,
@@ -4036,6 +4137,7 @@ fn stored_output(
         memo: hd_types::solver::MemoStats::default(),
         session_added: None,
         target: packages.target,
+        features: packages.features,
         level: packages.level,
         checked: packages.checked,
         toolchain,
@@ -11352,7 +11454,7 @@ impl Run<'_> {
         };
         let pkey = prog_key(
             self.toolchain,
-            self.pipeline,
+            self.features.key(self.pipeline),
             self.build_profile,
             &keyed_entry,
             &modules,
@@ -12927,15 +13029,9 @@ impl Run<'_> {
     }
 
     fn package_host_identity(&self, d: DefId) -> Option<hd_host_abi::schema::Identity> {
-        let (package, identity) = self.package_trait_identity(d)?;
-        self.host_packages
-            .iter()
-            .find(|p| p.package == package)?
-            .declarations
-            .as_ref()?
-            .trait_paths()
-            .any(|path| path == identity.trait_path)
-            .then_some(identity)
+        let path = self.package_trait_path(d)?;
+        let &at = self.host_index.declared.get(&path)?;
+        self.host_packages[at].trait_identity(&path.1)
     }
 
     /// The `c` library of the package host trait `d`'s `[host]` entry, when
@@ -12943,7 +13039,7 @@ impl Run<'_> {
     /// then one probe of the run's index.
     fn package_host_library(&self, d: DefId) -> Option<String> {
         let key = self.package_trait_path(d)?;
-        self.host_c.library.get(&key).cloned()
+        self.host_index.library.get(&key).cloned()
     }
 
     /// The path of a C-bound root trait of `near`'s package whose entry
@@ -12951,7 +13047,7 @@ impl Run<'_> {
     /// probe of the run's index.
     fn c_root_named(&self, near: DefId, library: &str, name: &str) -> Option<String> {
         let package = self.table.modules[self.item_module(near)?.idx()].package;
-        self.host_c
+        self.host_index
             .by_entry
             .get(&(package, library.to_owned(), name.to_owned()))
             .cloned()
@@ -12959,10 +13055,10 @@ impl Run<'_> {
 
     /// Whether the package host trait `d`'s `[host]` entry names a C
     /// provider (`module.host.package.c-types`). Cost: building `d`'s
-    /// trait path, then one probe of the run's index (`host_c`).
+    /// trait path, then one probe of the run's index (`host_index`).
     fn package_host_c(&self, d: DefId) -> bool {
         self.package_trait_path(d)
-            .is_some_and(|key| self.host_c.library.contains_key(&key))
+            .is_some_and(|key| self.host_index.library.contains_key(&key))
     }
 
     /// `d`'s package and its path inside that package, as `[host]` names it.
@@ -13487,6 +13583,30 @@ impl Run<'_> {
             let package_selectors = |d| self.package_host_selectors(d);
             let c_tables = self.c_link_tables(env);
             let package_c = |d| c_tables.get(&d).cloned();
+            // The entry poll creates the contract roots from its requirement
+            // row. A returned handle and an unused declaration are not roots.
+            // Resolve bridges exactly as rt::root_provider does. One probe
+            // per row key, no work for fixed targets or host-free packages.
+            let features = if self.host_contract_key.is_some()
+                && self.features != HostTargets::fixed(self.features.default)
+            {
+                let roots = entry.provider_roots();
+                self.features.for_module(
+                    roots
+                        .into_iter()
+                        .flat_map(|def| env.row_keys(def, TyList::EMPTY))
+                        .filter_map(|key| {
+                            let wire = env.host_bridge(key).map_or(key, |bridge| bridge.wire);
+                            let (def, _) = self.pool.trait_value_parts(wire);
+                            self.host_index
+                                .declared
+                                .get(&self.package_trait_path(def)?)?;
+                            Some(c_tables.contains_key(&def))
+                        }),
+                )
+            } else {
+                self.features.default
+            };
             let link_units = self.link_units(p, env, &body);
             let instances = hd_opt::whole::Instances {
                 table: &c.collected.table,
@@ -13595,6 +13715,7 @@ impl Run<'_> {
                 inline_counts: self.inline_counts,
                 mul_divide: self.planner.has(hd_opt::passes::flags::MUL_DIVIDE),
                 double_add: self.planner.has(hd_opt::passes::flags::DOUBLE_ADD),
+                features,
                 host_refs: &c.host_refs,
                 own_cx: env,
                 mutation_targets: &mutation_targets,
@@ -13619,6 +13740,7 @@ impl Run<'_> {
             // modules imports them.
             let base = hd_wasm::Session::default();
             let linked = self.session.map(|s| s.linked.as_ref().unwrap_or(&base));
+            work::emission();
             let built = if let Some(previous) = linked {
                 let built = if previous.is_empty() {
                     hd_wasm::build_session_base(&input, self.map_instructions)
