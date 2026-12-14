@@ -1,0 +1,24 @@
+# expect-stdout: 0 1
+# test: automatic Clone of a Copy record bypasses custom field clones
+struct Field:
+    calls: *mut i32
+
+impl Clone for Field:
+    fn clone(&self) -> Field:
+        *self.calls += 1
+        *self
+
+struct Record:
+    field: Field
+
+fn duplicate[T < Copy](value: T) -> T:
+    value.clone()
+
+pub fn main() -> void $ Console:
+    calls := box(+0)
+    record := Record { field: Field { calls: calls } }
+    copy := duplicate(record.clone())
+    _ := duplicate(copy.field)
+    before := *calls
+    _ := copy.field.clone()
+    println("$before ${*calls}")

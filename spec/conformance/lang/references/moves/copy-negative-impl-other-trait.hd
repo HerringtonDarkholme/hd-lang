@@ -1,5 +1,5 @@
-# test: only `Copy` has a negative implementation
-# Spec 13 Copy: ref.copy.opt-out.invalid.
+# test: only `Copy` and `Clone` have negative implementations
+# Spec 13 Copy: ref.negative.invalid.
 struct Photo:
     width: u32
 

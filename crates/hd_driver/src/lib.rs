@@ -8831,7 +8831,7 @@ impl Run<'_> {
         // The reports that template bodies left for the module: they are
         // checked after the first sweep took the module's reports.
         diags.append(&hd_check::results::module_diags(&cx));
-        self.private_headers(&cx, &heads, &mut diags);
+        self.private_headers(&cx, &lowered.anchors, &mut diags);
         let c_spans = self.host_boundaries(&cx, &heads, &mut diags);
         self.entry_points(m, &cx, &heads, &mut diags);
         // Each derivation opt-in checks its template's instance
@@ -9019,7 +9019,7 @@ impl Run<'_> {
     fn private_headers(
         &self,
         cx: &BodyCx<'_>,
-        heads: &[hd_resolve::Head<'_>],
+        anchors: &hd_resolve::anchor::Anchors,
         diags: &mut DiagBuf,
     ) {
         let hcx = hd_check::header::HeaderCx {
@@ -9037,7 +9037,7 @@ impl Run<'_> {
         if findings.is_empty() {
             return;
         }
-        let spans = hd_resolve::anchor::ModuleSpans::new(&cx.names, &cx.src, heads, cx.lookup.own);
+        let spans = hd_resolve::anchor::ModuleSpans::from_anchors(anchors);
         for f in findings {
             emit_finding(
                 diags,
@@ -16233,7 +16233,7 @@ impl ProgramEnv for Env<'_> {
     fn private_templates(&self) -> (&[(DefId, DefId, DefId)], DefId) {
         let rows = self.p.private_templates.get_or_init(|| {
             let known = &self.run.names().known;
-            let traits = [known.dbg_structural, known.wire_structural];
+            let traits = [known.dbg_structural, known.wire_structural, known.clone];
             let template = |kind, _| kind == hd_resolve::ImplKind::Template;
             let mut rows = Vec::new();
             for item in self.p.items.impls(template) {
@@ -16297,6 +16297,9 @@ impl Declarations for Env<'_> {
     }
     fn is_local(&self, def: DefId) -> bool {
         self.run.names().is_local(def)
+    }
+    fn excludes_auto_clone(&self, def: DefId) -> bool {
+        self.p.items.get(def).is_some_and(Item::excludes_auto_clone)
     }
     fn copy_decl(&self, def: DefId) -> hd_types::CopyDecl {
         self.p

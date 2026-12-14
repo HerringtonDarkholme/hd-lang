@@ -9,7 +9,6 @@ use std.testing.{assert_equal, Choices, it_prop_with}
 # builds the pattern's tree itself and compiles it with the old compiler,
 # so the parser is not copied.
 
-@derive(Clone)
 enum Node:
     Empty
     Literal(value: char)

@@ -1,6 +1,5 @@
 # test: a value of a map in a writable place is a place, so a field write through it changes the value in the map
 # Spec 04 Map Values: types.coll.map-value.place.
-@derive(Clone)
 struct Stock:
     count: i32
     tags: List[string]

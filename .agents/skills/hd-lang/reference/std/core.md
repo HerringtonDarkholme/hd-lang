@@ -30,7 +30,7 @@ pub trait Clone:
     fn clone(&self) -> Self
 ```
 
-A type whose values `clone` duplicates. Every `Copy` type is `Clone`: one with no implementation of its own clones by copying. `@derive(Clone)` clones each member.
+A type whose values `clone` duplicates. Every `Copy` type is `Clone`: one with no implementation of its own clones by copying. An automatic clone of a non-Copy value clones each member in declaration order.
 See [ref.clone.trait](../../../spec/lang/13-values-and-references.md#r-ref.clone.trait).
 
 <a id="Clone.clone"></a>

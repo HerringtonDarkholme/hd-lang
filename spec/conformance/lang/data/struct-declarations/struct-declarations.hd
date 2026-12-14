@@ -10,7 +10,6 @@ impl[T] Pair[T]:
     fn swapped(self) -> Pair[T]:
         Pair { ...self, first: self.second, second: self.first }
 
-@derive(Clone)
 struct Node:
     value: i32
     children: List[Node]

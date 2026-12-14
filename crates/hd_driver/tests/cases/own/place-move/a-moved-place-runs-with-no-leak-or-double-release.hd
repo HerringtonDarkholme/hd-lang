@@ -13,7 +13,6 @@ use std.mem.take
 use std.meta.inline
 use std.rt.checked.{live}
 
-@derive(Clone)
 struct Hasher:
     block: List[u8]
     length: u64

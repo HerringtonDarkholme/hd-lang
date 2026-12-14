@@ -22,7 +22,7 @@ struct Request:
     sources: List[(u32, string)]
     actions: List[Action]
 
-@derive(Clone, Deserialize)
+@derive(Deserialize)
 struct Frame:
     data: Json
     out: string

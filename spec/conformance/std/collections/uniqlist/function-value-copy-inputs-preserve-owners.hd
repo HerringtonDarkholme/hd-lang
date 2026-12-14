@@ -5,7 +5,6 @@ use std.ops.{Fn, Tuple}
 use std.url.Url
 use std.testing.assert_equal
 
-@derive(Clone)
 struct Packet:
     name: string
     parts: List[string]

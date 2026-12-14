@@ -2,7 +2,6 @@
 # Spec 06 Element Reference Loops and Built-In Collection Iteration.
 use std.testing.assert_equal
 
-@derive(Clone)
 struct Stock:
     qty: usize
     note: string

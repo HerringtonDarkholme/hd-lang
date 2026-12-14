@@ -13,7 +13,6 @@ use std.meta.{Facts, Field, FieldRecord, Member, Structure, Variant, Walker}
 use std.text.r
 
 ## One structural step in the path to an invalid value.
-@derive(Clone)
 pub enum PathStep:
     Field(member: Member)
     Index(value: usize)
@@ -42,7 +41,6 @@ pub struct Problem:
     pub message: string
 
 ## One validation problem at a structural path.
-@derive(Clone)
 pub struct Violation:
     pub path: List[PathStep]
     pub problem: Problem
@@ -58,7 +56,6 @@ impl Violation:
         text
 
 @error
-@derive(Clone)
 pub enum ValidationError:
     @error("${format_issues(issues, truncated)}")
     Invalid(issues: List[Violation], truncated: bool)

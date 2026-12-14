@@ -406,7 +406,7 @@ pub fn copy![R < Read, W < Write](source: &mut R, sink: &mut W) -> Result[u64, I
 
 ## The `Read` source and `Write` sink over bytes in memory: each `read!` returns the next bytes, at most `max`, then an empty list; each `write!` writes at the position.
 ## See [std-io.cursor.decl](../../spec/std/io.md#r-std-io.cursor.decl) and [std-io.cursor.clone](../../spec/std/io.md#r-std-io.cursor.clone).
-@derive(Debug, Clone)
+@derive(Debug)
 pub struct Cursor:
     bytes: List[u8]
     at: u64
@@ -707,6 +707,7 @@ struct BufWriterState[W < Write]:
     closed: bool = false
 
 impl[W < Write] !Copy for BufWriterState[W]
+impl[W < Write] !Clone for BufWriterState[W]
 
 impl[W < Write] BufWriter[W]:
     ## Creates one shared writer with an 8 KiB buffer.

@@ -2,7 +2,6 @@
 # Spec 04 Value Types: types.value.copied.
 # expect-stdout: 1 old | 2 new | 2 new
 
-@derive(Clone)
 struct Big:
     a: i64
     name: string

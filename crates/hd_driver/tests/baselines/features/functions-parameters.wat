@@ -6,14 +6,14 @@
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "rt:release_spilled'2" (func $rt:release_spilled'2 (param i32 i32 i32)))
   (import "fixture" "impl[T] List[T].push[string]" (func $"impl[T] List[T].push[string]" (param i32 i32 i32)))
-  (import "fixture" "derive Clone for Tagged.clone" (func $"derive Clone for Tagged.clone" (param i32) (result i32 i32 i32 i32 i32)))
+  (import "fixture" "impl[T] Clone for T by Structure.clone[Tagged]" (func $"impl[T] Clone for T by Structure.clone[Tagged]" (param i32) (result i32 i32 i32 i32 i32)))
   (import "fixture" "release_value[Tagged]" (func $"release_value[Tagged]" (param i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 9 funcref))
   (func $bumped (param $t.name.0 i32) (param $t.name.1 i32) (param $t.tags.buffer.ptr i32) (param $t.tags.buffer.capacity i32) (param $t.tags.len i32) (param $s.0 i32) (param $s.1 i32) (result i32 i32 i32 i32 i32) (local $t1 i32) (local $t0 i32)
-    ;; 14 |     t.tags.push(s)
+    ;; 13 |     t.tags.push(s)
     global.get $stack
     global.get $stack_limit
     i32.sub
@@ -38,9 +38,9 @@
       i32.sub
       i32.gt_u
       if
-        i32.const 56 ;; &"heap-exhausted"
+        i32.const 768 ;; &"heap-exhausted"
         i32.const 14
-        i32.const 70 ;; &"collection capacity does not fit the address space"
+        i32.const 782 ;; &"collection capacity does not fit the address space"
         i32.const 50
         i32.const 7
         call_indirect $table0 (param i32 i32 i32 i32)
@@ -113,20 +113,20 @@
     i32.const 1
     i32.add
     local.set $t.tags.len
-    ;; 15 |     t
+    ;; 14 |     t
     local.get $t.name.0
     local.get $t.name.1
     local.get $t.tags.buffer.ptr
     local.get $t.tags.buffer.capacity
     local.get $t.tags.len
-    ;; 14 |     t.tags.push(s)
+    ;; 13 |     t.tags.push(s)
     local.get $t0
     i32.const 40
     i32.add
     global.set $stack
   )
   (func $bump_only (param $t.name.0 i32) (param $t.name.1 i32) (param $t.tags.buffer.ptr i32) (param $t.tags.buffer.capacity i32) (param $t.tags.len i32) (param $s.0 i32) (param $s.1 i32) (result i32) (local $t1 i32) (local $t0 i32) (local $t2 i32)
-    ;; 18 |     t.tags.push(s)
+    ;; 17 |     t.tags.push(s)
     global.get $stack
     global.get $stack_limit
     i32.sub
@@ -153,9 +153,9 @@
       i32.sub
       i32.gt_u
       if
-        i32.const 56 ;; &"heap-exhausted"
+        i32.const 768 ;; &"heap-exhausted"
         i32.const 14
-        i32.const 70 ;; &"collection capacity does not fit the address space"
+        i32.const 782 ;; &"collection capacity does not fit the address space"
         i32.const 50
         i32.const 7
         call_indirect $table0 (param i32 i32 i32 i32)
@@ -230,9 +230,9 @@
     i32.const 1
     i32.add
     local.tee $t.tags.len
-    ;; 19 |     t.tags.len()
+    ;; 18 |     t.tags.len()
     local.set $s.0
-    ;; 18 |     t.tags.push(s)
+    ;; 17 |     t.tags.push(s)
     local.get $t1
     if
       local.get $t.name.0
@@ -262,7 +262,7 @@
     global.set $stack
   )
   (func $last_use (param $t.name.0 i32) (param $t.name.1 i32) (param $t.tags.buffer.ptr i32) (param $t.tags.buffer.capacity i32) (param $t.tags.len i32) (param $s.0 i32) (param $s.1 i32) (result i32 i32 i32 i32 i32) (local $t0 i32)
-    ;; 22 |     bumped(t, s)
+    ;; 21 |     bumped(t, s)
     global.get $stack
     global.get $stack_limit
     i32.sub
@@ -353,7 +353,7 @@
     global.set $stack
   )
   (func $kept_after (param $u.tags.len i32) (param $t1 i32) (param $t2 i32) (param $t3 i32) (param $t4 i32) (param $s.0 i32) (param $s.1 i32) (result i32) (local $t0 i32)
-    ;; 25 |     u := bumped(t.clone(), s)
+    ;; 24 |     u := bumped(t.clone(), s)
     global.get $stack
     global.get $stack_limit
     i32.sub
@@ -410,7 +410,7 @@
     local.get $t0
     i32.const 8
     i32.add
-    call $"derive Clone for Tagged.clone"
+    call $"impl[T] Clone for T by Structure.clone[Tagged]"
     local.set $u.tags.len
     local.set $t1
     local.set $t2
@@ -487,7 +487,7 @@
     i32.const 0
     i32.store $heap offset=80
     local.tee $u.tags.len
-    ;; 26 |     u.tags.len() + t.tags.len()
+    ;; 25 |     u.tags.len() + t.tags.len()
     local.set $t1
     local.get $u.tags.len
     call $rt:release_spilled'1
@@ -501,7 +501,7 @@
     local.get $t1
     local.get $u.tags.len
     i32.add
-    ;; 25 |     u := bumped(t.clone(), s)
+    ;; 24 |     u := bumped(t.clone(), s)
     local.get $t0
     i32.const 112
     i32.add

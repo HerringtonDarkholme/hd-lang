@@ -1512,6 +1512,8 @@ struct Resolver<'a, 'b> {
     /// The structs, enums and newtypes an `impl !Copy` names (`ref.copy.opt-out`),
     /// marked on their items once each module is lowered.
     not_copy: RefCell<HashSet<DefId>>,
+    /// Preserve the opt-out site for conflicts with Copy or a written Clone.
+    not_clone: RefCell<HashMap<DefId, (DefId, Span)>>,
     /// The supertraits of the traits of the modules being lowered, as
     /// trait-value types over each trait's `Self`, recorded with
     /// `own_traits`, so a projection or a binding finds the trait that
@@ -6097,9 +6099,8 @@ impl Lower<'_, '_, '_> {
             .error(Code::SealedTraitImplementation, self.src.span(imp), &msg);
     }
 
-    /// `impl !Copy for T` (`ref.copy.opt-out`): `T`, a struct, enum or newtype of
-    /// this module, does not copy. It declares no implementation, so it
-    /// adds no item; the module's lowering marks the target.
+    /// Negative implementations mark the local declaration without
+    /// adding an implementation head (`ref.negative.invalid`).
     fn negative_impl(&mut self, h: &Head<'_>, (trait_, self_ty): (DefId, Ty)) {
         let n = h.node;
         let pool = self.names.pool;
@@ -6127,12 +6128,12 @@ impl Lower<'_, '_, '_> {
                 false,
             )
             .is_none();
-        let msg = if trait_ != self.names.known.copy {
-            Some("only `Copy` has a negative implementation, as `impl !Copy for T`")
+        let msg = if trait_ != self.names.known.copy && trait_ != self.names.known.clone {
+            Some("only `Copy` and `Clone` have negative implementations, as `impl !Copy for T`")
         } else if target.is_none() {
             Some("a negative implementation targets a struct, an enum or a newtype")
         } else if !placed {
-            Some("`impl !Copy` belongs in the module that declares its target")
+            Some("a negative implementation belongs in the module that declares its target")
         } else if Src::child(n, SyntaxKind::Block).is_some() {
             Some("a negative implementation declares no members")
         } else {
@@ -6146,7 +6147,14 @@ impl Lower<'_, '_, '_> {
             return;
         }
         if let Some(def) = target {
-            self.r.not_copy.borrow_mut().insert(def);
+            if trait_ == self.names.known.copy {
+                self.r.not_copy.borrow_mut().insert(def);
+            } else {
+                self.r
+                    .not_clone
+                    .borrow_mut()
+                    .insert(def, (h.def, self.src.span(n)));
+            }
         }
     }
 
@@ -6788,6 +6796,10 @@ impl Lower<'_, '_, '_> {
                     continue;
                 };
                 let tr = DefId::from_raw(value);
+                // The legacy spelling is linted and has no coherence slot.
+                if tr == self.names.known.clone {
+                    continue;
+                }
                 let seg = format!("derive {a} for {}", self.names.text(h.name));
                 let def = DefId::from_raw(
                     self.names
@@ -9089,6 +9101,7 @@ fn resolver<'a, 'b>(
         own_traits: RefCell::new(HashMap::default()),
         own_types: RefCell::new(HashMap::default()),
         not_copy: RefCell::new(HashSet::default()),
+        not_clone: RefCell::new(HashMap::default()),
         own_supers: RefCell::new(HashMap::default()),
         cut_supers: HashMap::default(),
         inputs: mods
@@ -9437,14 +9450,32 @@ pub fn build_unit(
         take_alias_uses(&r, &mut items);
         {
             let not_copy = r.not_copy.borrow();
-            for it in items.iter_mut().filter(|i| not_copy.contains(&i.def)) {
-                // `impl !Copy` marks a struct, an enum or a newtype
-                // (`ref.copy.opt-out`).
+            let not_clone = r.not_clone.borrow();
+            let mut drops = HashSet::default();
+            for it in &items {
+                if let ItemData::Impl {
+                    trait_,
+                    self_ty,
+                    kind,
+                    ..
+                } = &it.data
+                    && *trait_ == names.known.drop_trait
+                    && kind.is_impl()
+                    && let Some((target, _)) = names.pool.adt(*self_ty)
+                {
+                    drops.insert(target);
+                }
+            }
+            for it in &mut items {
                 match &mut it.data {
                     ItemData::Struct(_, a)
                     | ItemData::Enum { attrs: a, .. }
-                    | ItemData::Newtype(_, a) => a.not_copy = true,
-                    // ruled out: `ref.copy.opt-out.invalid` rejects `impl !Copy`
+                    | ItemData::Newtype(_, a) => {
+                        a.not_copy = not_copy.contains(&it.def);
+                        a.not_clone = not_clone.contains_key(&it.def);
+                        a.has_drop = drops.contains(&it.def);
+                    }
+                    // ruled out: `ref.negative.invalid` rejects negative implementations
                     // of any other kind before this point.
                     ItemData::Trait(_)
                     | ItemData::Fn(..)
@@ -9508,7 +9539,40 @@ pub fn build_unit(
             // above, moving every later item: rebuild their index.
             index = ItemIndex::new(names, &items);
         }
-        let anchors = crate::anchor::collect(names, &m.src, hs, &items, &index);
+        let mut anchors = crate::anchor::collect(names, &m.src, hs, &items, &index);
+        {
+            let excluded = r.not_clone.borrow();
+            if !excluded.is_empty() {
+                // Use the module's existing per-target index. Each head is
+                // visited at most once across all opted-out types.
+                let mut targets = HashMap::default();
+                for item in &items {
+                    let Some(&(negative, span)) = excluded.get(&item.def) else {
+                        continue;
+                    };
+                    targets.insert(negative, item.def);
+                    if r.frozen.is_none() && index.impls_for(&items, item.def).any(|imp| {
+                        matches!(&imp.data, ItemData::Impl { trait_, kind, .. }
+                            if *trait_ == names.known.clone && kind.is_impl() && *kind != ImplKind::Derived)
+                    }) {
+                        diags.error(Code::InvalidNegativeImpl, span,
+                            "a type with an implementation of `Clone` cannot declare `impl !Clone`");
+                    }
+                }
+                let extra: Vec<_> = anchors
+                    .iter()
+                    .filter_map(|&(def, slot, a)| {
+                        if slot != 0 {
+                            return None;
+                        }
+                        targets
+                            .get(&def)
+                            .map(|&target| (target, crate::anchor::NEGATIVE_CLONE_SLOT, a))
+                    })
+                    .collect();
+                anchors.extend(extra);
+            }
+        }
         let blocks = derivation_nodes(names, &items, &index, hs);
         out.modules.push(ModOut {
             items,

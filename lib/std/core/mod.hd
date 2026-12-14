@@ -24,7 +24,7 @@ pub trait Copy:
 
 # The explicit duplication trait (spec/lang/13-values-and-references.md#clone).
 # A prelude name.
-## A type whose values `clone` duplicates. Every `Copy` type is `Clone`: one with no implementation of its own clones by copying. `@derive(Clone)` clones each member.
+## A type whose values `clone` duplicates. Every `Copy` type is `Clone`: one with no implementation of its own clones by copying. An automatic clone of a non-Copy value clones each member in declaration order.
 ## See [ref.clone.trait](../../../spec/lang/13-values-and-references.md#r-ref.clone.trait).
 pub trait Clone:
     ## Returns a value equal to this one that owns its own parts.
@@ -473,7 +473,7 @@ impl[T < Clone, E < Clone] Clone for Result[T, E]:
             .Ok(value) => .Ok(value.clone())
             .Err(error) => .Err(error.clone())
 
-# Derived `Clone` (r-ref.clone.derive): the value's own variant, with each
+# Automatic `Clone` (r-ref.clone.auto): the value's own variant, with each
 # member cloned in declaration order.
 impl[T] Clone for T by Structure:
     fn clone(&self) -> T:

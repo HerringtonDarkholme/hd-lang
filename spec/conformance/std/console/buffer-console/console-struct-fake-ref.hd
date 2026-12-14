@@ -4,7 +4,6 @@
 use std.io as console_io
 use std.console.{MemoryConsole, eprintln}
 
-@derive(Clone)
 struct Numbered:
     lines: List[string]
     next: i32

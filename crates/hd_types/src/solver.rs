@@ -1797,6 +1797,8 @@ pub enum BuiltinImpl {
     /// `Clone` of a `Copy` type that no impl head matches
     /// (`ref.clone.copy`): `std.core.copy_clone` is its `clone`.
     Clone,
+    /// Member-wise clone through the standard Structure template.
+    StructuralClone,
 }
 
 /// What a `Holds` answer carries (§8.1).
@@ -2850,6 +2852,12 @@ struct Search<'s, 'a> {
     fuel: &'s mut Fuel,
     env: EnvKey,
     stack: Vec<MemoKey>,
+    /// Frames currently proving the members of a nominal Clone. The
+    /// proof stack has at most LEVELS entries.
+    structural: Vec<usize>,
+    /// As in rustc's next solver, provisional answers must never escape
+    /// the cycle that justified them. Store only closed positive answers.
+    provisional: Option<Box<CloneCycle>>,
     children: Vec<u32>,
     reads: Vec<(DefId, HeadKey)>,
     /// How many frames so far read rows the impl universe decides, or
@@ -2857,6 +2865,11 @@ struct Search<'s, 'a> {
     /// `scoped`.
     scoped: u32,
     walk: Vec<u32>,
+}
+
+struct CloneCycle {
+    root: usize,
+    answers: HashMap<MemoKey, (Answer, u8)>,
 }
 
 impl<'s, 'a> Search<'s, 'a> {
@@ -2873,6 +2886,8 @@ impl<'s, 'a> Search<'s, 'a> {
             fuel,
             env,
             stack: Vec::new(),
+            structural: Vec::new(),
+            provisional: None,
             children: Vec::new(),
             reads: Vec::new(),
             scoped: 0,
@@ -2921,9 +2936,31 @@ impl<'s, 'a> Search<'s, 'a> {
         let env = if params { self.env } else { EnvKey::EMPTY };
         let key = MemoKey::new(pool, cg, env, self.cx.universe);
         let global = cg.n_vars == 0;
-        // Rule TS-7: a goal that meets itself on the stack is a cycle;
-        // every frame from it up answers `Overflow`, at any depth.
-        if self.stack.contains(&key) {
+        // Only an identical Clone goal reached through an automatic
+        // structural edge closes coinductively. An unrelated user-bound
+        // cycle below that edge still overflows (TS-7).
+        if let Some(start) = self.stack.iter().position(|k| *k == key) {
+            if global
+                && cg.kind == GoalKind::Implements
+                && cg.trait_ == self.cx.decls.sealed().clone
+                && self.structural.last().is_some_and(|&i| i >= start)
+                && self.stack[start..]
+                    .iter()
+                    .all(|k| k.goal.trait_ == cg.trait_ && k.goal.kind == GoalKind::Implements)
+            {
+                let cycle = self.provisional.get_or_insert_with(|| {
+                    Box::new(CloneCycle {
+                        root: start,
+                        answers: HashMap::default(),
+                    })
+                });
+                cycle.root = cycle.root.min(start);
+                return Ok(Outcome::leaf(Answer::Holds {
+                    obligations: RegionObligations::default(),
+                    evidence: Evidence::Builtin(BuiltinImpl::StructuralClone),
+                    learned: vec![],
+                }));
+            }
             return Ok(Outcome {
                 answer: Answer::Overflow,
                 height: CYCLE,
@@ -2935,6 +2972,15 @@ impl<'s, 'a> Search<'s, 'a> {
                 answer: Answer::Overflow,
                 height: 1,
                 cut: true,
+            });
+        }
+        if let Some((answer, height)) = self.provisional.as_ref().and_then(|c| c.answers.get(&key))
+            && depth + u32::from(*height) <= LEVELS
+        {
+            return Ok(Outcome {
+                answer: answer.clone(),
+                height: *height,
+                cut: false,
             });
         }
         if memo {
@@ -2954,11 +3000,35 @@ impl<'s, 'a> Search<'s, 'a> {
         };
         self.stack.pop();
         let (out, heads) = r?;
-        let mut children: Vec<u32> = Vec::with_capacity(self.children.len() - cstart);
-        for c in self.children.drain(cstart..) {
-            if !children.contains(&c) {
-                children.push(c);
+        if let Some(cycle) = self.provisional.as_mut() {
+            if self.stack.len() > cycle.root {
+                // Leave child slots and dependency probes on the owner's
+                // scratch lists. It alone publishes the complete proof.
+                if global
+                    && matches!(&out.answer, Answer::Holds {learned, ..} if learned.is_empty())
+                {
+                    cycle.answers.insert(key, (out.answer.clone(), out.height));
+                }
+                return Ok(out);
             }
+            self.provisional = None;
+        }
+        // A coinductive root inherits all of its provisional children's
+        // dependencies. Keep first-visit order without a growing linear
+        // search for every distinct member of a wide record.
+        let mut children = self.children.split_off(cstart);
+        if children.len() <= 8 {
+            let mut kept = 0;
+            for i in 0..children.len() {
+                if !children[..kept].contains(&children[i]) {
+                    children[kept] = children[i];
+                    kept += 1;
+                }
+            }
+            children.truncate(kept);
+        } else {
+            let mut seen = HashSet::default();
+            children.retain(|&slot| seen.insert(slot));
         }
         let mut reads = self.reads.split_off(rstart);
         reads.sort_stable_by_key(|(t, k)| (t.raw(), k.code()));
@@ -3434,8 +3504,33 @@ impl<'s, 'a> Search<'s, 'a> {
             && !matches!(pool.get(self_ty), TyData::Infer(_))
         {
             let row = Row::Holds(BuiltinImpl::Clone, vec![self_ty]);
-            let (o, h) = self.supplied(key, cg, sealed.copy, row, depth, root)?;
-            return Ok((o, h.saturating_add(heads)));
+            let (copy, h) = self.supplied(key, cg, sealed.copy, row, depth, root)?;
+            // A successful copy uses *self, even when a field has its own
+            // clone method. Preserve inference stalls and fuel limits.
+            if matches!(copy.answer, Answer::Fails(_))
+                && let TyData::Adt(AdtId::Declared(def), args) = pool.get(self_ty)
+                && !self.cx.decls.excludes_auto_clone(def)
+                && let CopyDecl::Members(mut members) | CopyDecl::NotCopy(mut members) =
+                    self.cx.decls.copy_decl(def)
+            {
+                let args = pool.list_items(args);
+                for ty in &mut members {
+                    *ty = pool.subst_owner(*ty, def, args);
+                }
+                self.structural.push(self.stack.len() - 1);
+                let result = self.supplied(
+                    key,
+                    cg,
+                    sealed.clone,
+                    Row::Holds(BuiltinImpl::StructuralClone, members),
+                    depth,
+                    root,
+                );
+                self.structural.pop();
+                let (out, more) = result?;
+                return Ok((out, heads.saturating_add(h).saturating_add(more)));
+            }
+            return Ok((copy, h.saturating_add(heads)));
         }
         // No head matches, and none can: a declared or primitive self type
         // keeps its head whatever its variables become, so `Range[{integer}]:
@@ -4838,6 +4933,8 @@ mod tests {
     /// default), declaration kinds (data by default) and supertraits.
     #[derive(Default)]
     struct TestDecls {
+        parts: hd_base::HashMap<DefId, Vec<Ty>>,
+        reads: std::cell::Cell<usize>,
         sealed: super::SealedTraits,
         kinds: Vec<(DefId, super::TypeDecl)>,
         supers: Vec<(DefId, Vec<Ty>)>,
@@ -4865,8 +4962,11 @@ mod tests {
         fn is_local(&self, _: DefId) -> bool {
             false
         }
-        fn copy_decl(&self, _: DefId) -> super::CopyDecl {
-            super::CopyDecl::Copies
+        fn copy_decl(&self, def: DefId) -> super::CopyDecl {
+            self.reads.set(self.reads.get() + 1);
+            self.parts.get(&def).map_or(super::CopyDecl::Copies, |v| {
+                super::CopyDecl::NotCopy(v.clone())
+            })
         }
         fn trait_requires_copy(&self, _: DefId) -> bool {
             false
@@ -7801,6 +7901,51 @@ mod tests {
                 (id(24), super::TypeDecl::Struct),
             ],
             supers: vec![(id(31), vec![fancy_super])],
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn structural_clone_checks_recursive_siblings_and_shares_wide_proofs() {
+        for width in [100, 1000] {
+            for blocked in [false, true] {
+                let pool = InternPool::new();
+                let p = pool.types();
+                let mut decls = TestDecls::default();
+                decls.sealed.copy = DefId::from_raw(1);
+                decls.sealed.clone = DefId::from_raw(2);
+                let id = |n: u32| DefId::from_raw(100 + n);
+                let node = |n| adt(p, id(n), &[]);
+                // A cycle of twenty declaration questions, each asking
+                // for the same child many times. A negative sibling at
+                // the root must invalidate all provisional dependents.
+                for n in 0..20 {
+                    let mut fields = vec![node((n + 1) % 20); width];
+                    if n == 0 && blocked {
+                        fields.push(pool.reference(Ty::I32, true, false));
+                    }
+                    decls.parts.insert(id(n), fields);
+                }
+                let env = ParamEnv::default();
+                let global = GlobalMemo::default();
+                for n in [0, 1] {
+                    decls.reads.set(0);
+                    let answer = ask_row(p, &decls, &env, &global, on(2, node(n)));
+                    if blocked {
+                        assert!(matches!(answer, super::Answer::Fails(_)), "{answer:?}");
+                    } else {
+                        assert_eq!(
+                            builtin_of(&answer),
+                            Some(super::BuiltinImpl::StructuralClone)
+                        );
+                    }
+                    assert!(
+                        decls.reads.get() <= 4 * 20,
+                        "{} declaration reads",
+                        decls.reads.get()
+                    );
+                }
+            }
         }
     }
 

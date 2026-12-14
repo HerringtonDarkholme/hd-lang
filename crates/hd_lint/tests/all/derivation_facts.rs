@@ -187,3 +187,53 @@ fn registered_module_and_derivation_findings_share_warm_checks() {
         }
     }
 }
+
+#[test]
+fn automatic_clone_fix_preserves_neighboring_derives_on_cold_and_warm_hits() {
+    let record = include_str!("programs/derived_other.hd")
+        .split_once('\n')
+        .unwrap()
+        .1;
+    for (args, retained) in [
+        ("Clone", ""),
+        ("Clone, Debug", "@derive(Debug)\n"),
+        ("Debug, Clone, Eq", "@derive(Debug, Eq)\n"),
+        ("Debug, Clone", "@derive(Debug)\n"),
+        ("Debug, Clone,", "@derive(Debug,)\n"),
+    ] {
+        let source = format!("@derive({args})\n{record}");
+        let mut sources = MemorySources::default();
+        sources.insert("main.hd", &source);
+        let store = MemoryStore::default();
+        let host = hd_testkit::serial_host(&sources, &store);
+        for warm in [false, true] {
+            let out = build_packages_with_analysis(
+                &host,
+                "app",
+                &Packages::default(),
+                &Goal::Analyze,
+                Some(&ANALYZER),
+            );
+            assert!(out.diags.is_empty(), "{}", out.render());
+            assert_eq!(out.counters.modules_checked.is_empty(), warm);
+            let findings = Policy::default().apply(&out.analysis_diags);
+            assert_eq!(findings.code, [Code::DeprecatedDeriveClone], "{args}");
+            assert_eq!(findings.fixes[0].len, 1);
+            let fix = findings.fixes[0].start as usize;
+            assert_eq!(findings.fix_safety[fix], hd_diag::FixSafety::Exact);
+            let range = findings.fix_edits[fix];
+            let start = range.start as usize;
+            let mut fixed = source.clone();
+            for edit in findings.edits[start..start + range.len as usize]
+                .iter()
+                .rev()
+            {
+                fixed.replace_range(
+                    edit.span.lo as usize..edit.span.hi as usize,
+                    findings.get_text(edit.text),
+                );
+            }
+            assert_eq!(fixed, format!("{retained}{record}"));
+        }
+    }
+}

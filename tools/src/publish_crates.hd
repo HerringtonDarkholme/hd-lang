@@ -23,12 +23,12 @@ use std.process.Process
 use std.time.{Clock, s, sleep}
 use std.console.{print, eprint}
 
-@derive(Clone, Deserialize)
+@derive(Deserialize)
 pub struct Dependency:
     pub name: string
     pub kind: string? = .None
 
-@derive(Clone, Deserialize)
+@derive(Deserialize)
 pub struct Crate:
     pub name: string
     pub version: string

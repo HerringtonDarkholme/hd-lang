@@ -16,7 +16,7 @@ struct Middle:
     @flatten()
     leaf: Leaf
 
-@derive(Clone, Serialize, Deserialize, Eq, Debug)
+@derive(Serialize, Deserialize, Eq, Debug)
 struct Outer[T]:
     @flatten()
     inner: T
@@ -36,7 +36,7 @@ fn round_trip[T < Copy & Serialize & Deserialize & Eq & Debug](inner: T) -> void
         reason="tree reader",
     )
 
-@derive(Clone, Deserialize, Eq, Debug)
+@derive(Deserialize, Eq, Debug)
 struct MapAndNamed:
     @flatten()
     all: Map[string, i32]

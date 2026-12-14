@@ -1,11 +1,9 @@
 # expect-stdout: 1 2
 # test: a copy-update that keeps a nested struct gives the new struct its own copy of that struct's list, so a push to it leaves the original unchanged
 # Spec 13 Copy: a copy of a collection is a value of its own.
-@derive(Clone)
 struct Inner:
     kept: List[string]
 
-@derive(Clone)
 struct Outer:
     inner: Inner
     tag: string

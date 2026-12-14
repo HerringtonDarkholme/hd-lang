@@ -6,7 +6,6 @@
 # count, and `bumped` pushes in place; `kept_after` passes `bumped` a
 # clone of `t`, as the caller still reads `t`; `bump_only` frees its
 # parameter at its exit and keeps nothing else.
-@derive(Clone)
 struct Tagged:
     name: string
     tags: List[string]
@@ -53,7 +52,7 @@ fn kept_after(t: Tagged, s: string) -> usize:
 >   local $1 s: string [param read]
 >   local $2 u: Tagged [:= read assigned captured]
 >   %0 = Ref local [$0] : &Tagged
->   %1 = Call std/core/Clone.clone for Tagged [] via Impl (%0) : Tagged
+>   %1 = Call std/core/Clone.clone for Tagged [] via Builtin (%0) : Tagged
 >   %2 = Read copy [$1] : string
 >   %3 = Call app/main/bumped[] (%1, %2) : Tagged
 >   %4 = Store [$2] %3 : ()

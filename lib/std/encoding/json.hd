@@ -54,7 +54,6 @@ fn enum_tagging(facts: &Facts) -> EnumTagging?:
 ## A JSON value: `null`, `Bool`, `Number`, `Text`, `Array`, or `Object`.
 ## See [std-json.value.decl](../../../spec/std/json.md#r-std-json.value.decl).
 @derive(Debug, Eq)
-@derive(Clone)
 pub enum Json:
     Null
     Bool(value: bool)
@@ -67,7 +66,6 @@ pub enum Json:
 # until at least half the slots are vacant. A trailing metadata slot is
 # present only after deletion or when serialization needs duplicate links. Keeping
 # it in the existing COW buffer does not widen JsonObject or every Json.
-@derive(Clone)
 enum ObjectEntry:
     Member(key: string, value: Json)
     Removed
@@ -75,7 +73,6 @@ enum ObjectEntry:
 
 ## The members of a JSON object, in insertion order.
 ## See [std-json.object.decl-struct](../../../spec/std/json.md#r-std-json.object.decl-struct).
-@derive(Clone)
 pub struct JsonObject:
     entries: List[ObjectEntry]
     index: Map[string, usize]

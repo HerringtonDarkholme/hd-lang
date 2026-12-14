@@ -3,7 +3,6 @@
 # Feature: method calls and `self` kinds (#1364).
 # expected: `by_self` and `by_ref` take no count; `use_methods` clones
 # `s` once into the changed `t` and releases nothing else.
-@derive(Clone)
 struct Shelf:
     books: List[string]
 

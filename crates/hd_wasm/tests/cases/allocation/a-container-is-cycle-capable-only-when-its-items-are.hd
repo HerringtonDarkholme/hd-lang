@@ -3,7 +3,6 @@
 # reach a counted object that can hold it again (#3134): a list of
 # numbers, of strings, of structs of lists, and a map of lists cannot; a
 # list of pointers to a recursive struct can.
-@derive(Clone)
 struct Names:
     names: List[string]
 

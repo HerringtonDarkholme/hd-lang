@@ -918,7 +918,7 @@ fn glob_dir(base: string) -> Path:
 # The record keeps its complete public identity, including its original namespace.
 # Both maps are values, so a MemoryFs copy owns its snapshot while aliases
 # within either snapshot resolve to one record.
-@derive(Clone, Debug)
+@derive(Debug)
 struct StoredFile:
     bytes: List[u8]
     kind: EntryKind
@@ -946,7 +946,7 @@ fn same_record(left: *StoredFile, right: *StoredFile) -> bool:
 
 ## The deterministic `FsRead` and `FsWrite` provider: a file system in memory for unit tests.
 ## See [std-fs.memory.decl](../../spec/std/fs.md#r-std-fs.memory.decl).
-@derive(Clone, Debug)
+@derive(Debug)
 pub struct MemoryFs:
     dialect: Dialect
     files: Map[string, u64]
@@ -1134,6 +1134,7 @@ impl rt.Drop for MemoryOpenState:
             self.close()
 
 impl !Copy for MemoryOpenState
+impl !Clone for MemoryOpenState
 
 # Read/Write require Copy. The copyable facade shares an affine state object,
 # as counted native handles do; the state's last release closes the inode once.

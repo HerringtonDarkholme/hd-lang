@@ -72,7 +72,7 @@ pub enum Target:
 @annotate(.Data, .Enum)
 ## The fact that limits a fact type's values to targets of the listed kinds.
 ## See [annot.target.declarations](../../spec/lang/14-annotations.md#r-annot.target.declarations).
-@derive(Debug, Clone)
+@derive(Debug)
 pub struct Annotate:
     ## The target kinds the fact type allows.
     ## See [annot.target.declarations](../../spec/lang/14-annotations.md#r-annot.target.declarations).
@@ -196,7 +196,6 @@ impl Debug for TypeId:
 # through one counted reference, and `Facts` copies.
 ## The facts attached to one type, member, variant, or module-level function, in source order.
 ## See [annot.structure.reference-facts](../../spec/lang/14-annotations.md#r-annot.structure.reference-facts).
-@derive(Clone)
 pub struct Facts:
     ## The fact values, shared by every copy of this `Facts`.
     ## See [annot.structure.reference-facts](../../spec/lang/14-annotations.md#r-annot.structure.reference-facts).
@@ -223,7 +222,6 @@ impl Facts:
 
 ## What the compiler tells a template about one member: name, position, facts, doc comment, and shape.
 ## See [annot.structure.decl](../../spec/lang/14-annotations.md#r-annot.structure.decl).
-@derive(Clone)
 pub struct Member:
     ## The member's declared name.
     ## See [annot.structure.decl](../../spec/lang/14-annotations.md#r-annot.structure.decl).
@@ -250,7 +248,6 @@ pub struct Member:
 # The prototype leaves `shared` empty.
 ## What the compiler tells a template about one variant.
 ## See [annot.structure.decl](../../spec/lang/14-annotations.md#r-annot.structure.decl).
-@derive(Clone)
 pub struct VariantInfo:
     ## The variant's name.
     ## See [annot.structure.decl](../../spec/lang/14-annotations.md#r-annot.structure.decl).
@@ -307,7 +304,6 @@ pub type Field[HdS, HdF] = *FieldRecord[HdS, HdF]
 
 ## What a member's handle refers to: its `Member` information plus the calls a template needs.
 ## See [annot.structure.decl](../../spec/lang/14-annotations.md#r-annot.structure.decl).
-@derive(Clone)
 pub struct FieldRecord[HdS, HdF]:
     ## The member's information.
     ## See [annot.structure.decl](../../spec/lang/14-annotations.md#r-annot.structure.decl).
@@ -346,7 +342,6 @@ pub type Variant[HdS] = *VariantRecord[HdS]
 
 ## What a variant's handle refers to: its `VariantInfo` plus the check that a value holds it.
 ## See [annot.structure.decl](../../spec/lang/14-annotations.md#r-annot.structure.decl).
-@derive(Clone)
 pub struct VariantRecord[HdS]:
     ## The variant's information.
     ## See [annot.structure.decl](../../spec/lang/14-annotations.md#r-annot.structure.decl).
@@ -367,7 +362,6 @@ pub type Key[HdS] = *KeyRecord[HdS]
 
 ## What a member's key refers to: the member's information and target type.
 ## See [annot.structure.members.key-entry](../../spec/lang/14-annotations.md#r-annot.structure.members.key-entry).
-@derive(Clone)
 pub struct KeyRecord[HdS]:
     pub info: Member
     hd_type: fn(HdS) -> bool
@@ -379,7 +373,6 @@ pub type Members[HdS] = *MembersRecord[HdS]
 # `hd_keys[k]` is the key of `infos[k]`.
 ## What a member directory refers to: the members, which a template looks up by position or by a match.
 ## See [annot.structure.members.at-option](../../spec/lang/14-annotations.md#r-annot.structure.members.at-option).
-@derive(Clone)
 pub struct MembersRecord[HdS]:
     ## The members' information, in order.
     ## See [annot.structure.members.at-option](../../spec/lang/14-annotations.md#r-annot.structure.members.at-option).

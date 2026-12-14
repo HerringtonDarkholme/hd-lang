@@ -1,5 +1,5 @@
 # test: plain metadata records clone their owned collections independently
-# Spec Typed Derivation: annot.structure.decl; Cloning: ref.clone.derive.
+# Spec Typed Derivation: annot.structure.decl; Cloning: ref.clone.auto.members.
 use std.meta.{Annotate, Facts, VariantInfo}
 use std.testing.assert_equal
 

@@ -148,7 +148,6 @@ fn routed_source(id: u64?, kind: u32) -> Result[Stdio, IoError]:
 ## A program to start with its arguments, environment, working directory, and standard input. `run!` starts it.
 ## See [module.process.decl-struct](../../spec/lang/10-modules.md#r-module.process.decl-struct).
 @derive(Debug, Eq)
-@derive(Clone)
 pub struct Command:
     ## The program to start.
     ## See [module.process.run-command](../../spec/lang/10-modules.md#r-module.process.run-command).
@@ -252,6 +251,7 @@ pub struct Child:
     waited: bool = false
 
 impl !Copy for Child
+impl !Clone for Child
 
 impl Child:
     ## The operating system's process id, or the fake's number.
@@ -481,7 +481,7 @@ pub enum ChildEnd:
 
 ## What the fake saw of one spawned child: its command, the bytes written to its standard input, and how it ended.
 ## See [std-process.scripted.spawned](../../spec/std/process.md#r-std-process.scripted.spawned).
-@derive(Clone, Debug, Eq)
+@derive(Debug, Eq)
 pub struct SpawnRecord:
     pub command: Command
     pub stdin: string = ""

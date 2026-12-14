@@ -5,7 +5,6 @@
 # Spec 05 Index Traits: expr.index.trait.write-ref, expr.index.trait.mut-ref, expr.call.apply.write-ref, expr.call.apply.mut-ref.
 use std.ops.{Apply, Index, IndexMut, IndexSet, Update}
 
-@derive(Clone)
 struct Grid:
     cells: List[i32]
 

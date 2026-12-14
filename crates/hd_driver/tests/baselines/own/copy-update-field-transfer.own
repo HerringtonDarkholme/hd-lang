@@ -4,7 +4,6 @@
 # expected: a dead spread moves kept fields; a live source keeps its owner.
 # Only the replaced name is destroyed; the inherited list takes no count.
 # Rules: ref.move.field and expr.update.copy-time (#1367).
-@derive(Clone)
 struct Rec:
     name: string
     tags: List[string]
@@ -57,7 +56,7 @@ fn still_live(r: Rec, name: string) -> (Rec, Rec):
 >   %0 = FlagSet [$0] #5 : ()
 >   %2 = Box #0 #0 : ()
 >   %3 = Ref local frame [$0] : &Rec
->   %4 = Call std/core/Clone.clone for Rec [] via Impl (%3) : Rec
+>   %4 = Call std/core/Clone.clone for Rec [] via Builtin (%3) : Rec
 >   %5 = FlagSet [%4] #3 : ()
 >   %6 = FlagSet [%4 .tags] #4 : ()
 >   %7 = LoanEnd [%3] : ()

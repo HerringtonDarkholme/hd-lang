@@ -13,7 +13,6 @@ use std.iter.{DoubleEndedIterator, ExactSizeIterator, FromIterator, Rev}
 # elements into a hole instead of swapping at every level.
 ## A max-heap: `pop` and `peek` see a largest element.
 ## See [std-collections.heap.surface-borrowed](../../../spec/std/collections.md#r-std-collections.heap.surface-borrowed).
-@derive(Clone)
 pub struct Heap[T < Ord]:
     items: List[T]
 

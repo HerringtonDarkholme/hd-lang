@@ -9,7 +9,6 @@ struct Wide:
     fourth: i64
     label: string
 
-@derive(Clone)
 struct Holder:
     values: Map[string, List[string]]
 

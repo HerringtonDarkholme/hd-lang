@@ -18,7 +18,6 @@ pub trait Tick:
 fn host_wait!() -> void $ Tick:
     $.use(Tick).tick!("")
 
-@derive(Clone)
 struct Item:
     batches: List[i64]
     depots: Map[string, i64]

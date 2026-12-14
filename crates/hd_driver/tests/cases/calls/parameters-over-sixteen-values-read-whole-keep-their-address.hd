@@ -32,7 +32,6 @@ struct Big:
     f15: i32
     f16: i32
 
-@derive(Clone)
 struct Named:
     big: Big
     name: string

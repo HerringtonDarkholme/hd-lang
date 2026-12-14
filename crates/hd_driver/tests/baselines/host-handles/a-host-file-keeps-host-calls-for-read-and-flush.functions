@@ -246,7 +246,6 @@ std/rt.alloc/release_value#0 [List[std.encoding.json.Json]]
 std/rt.alloc/release_value#0 [std.encoding.json.JsonObject]
 std/rt.alloc/release_value#0 [Map[string, usize]]
 std/rt.alloc/release_value#0 [List[*std.meta.Inspectable]]
-std/rt.alloc/release_value#0 [List[*std.meta.Inspectable]]
 std/rt.alloc/release_value#0 [std.text.StringBuilder]
 std/rt.alloc/release_value#0 [std.text.StringBuilder]
 std/rt.alloc/release_value#0 [std.encoding.json.Json]
@@ -255,6 +254,7 @@ std/rt.alloc/release_value#0 [std.rt.memory.Buffer[u8]]
 std/rt.alloc/release_value#0 [Result[(), std.encoding.json.JsonWriteError]]
 std/rt.alloc/release_value#0 [List[u8]]
 std/rt.alloc/release_value#0 [List[string]]
+std/rt.alloc/release_value#0 [List[*std.meta.Inspectable]]
 rt:memory_copy/0/0
 rt:memory_copy/0/1
 rt:memory_copy/1/0
@@ -497,8 +497,8 @@ std/rt.alloc/release_value#0 [std.rt.memory.Run[u8]]
 std/rt.alloc/release_value#0 [std.rt.memory.Run[u8]]
 std/rt.alloc/release_value#0 [std.rt.memory.Buffer[u8]]
 std/rt.alloc/release_value#0 [List[*std.meta.Inspectable]]
-std/rt.alloc/release_value#0 [List[*std.meta.Inspectable]]
 std/rt.alloc/release_value#0 [List[u8]]
+std/rt.alloc/release_value#0 [List[*std.meta.Inspectable]]
 rt:memory_copy/0/0
 rt:memory_copy/0/1
 rt:memory_copy/1/0

@@ -14,7 +14,7 @@ pub enum Shape:
     Circle(radius: i32)
     Rect(width: i32, height: i32)
 
-@derive(Clone, Arbitrary, Debug)
+@derive(Arbitrary, Debug)
 pub struct Order:
     pub id: i64
     pub items: List[Item]

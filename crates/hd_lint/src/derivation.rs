@@ -7,6 +7,101 @@ use hd_resolve::facts::is_marker;
 use hd_resolve::{HeadKind, ItemData, Src};
 use hd_syntax::{NodeRef, SyntaxKind, TokenKind};
 
+/// Inspect each top-level derive list once. Use the resolved trait identity,
+/// including aliases, and retain the original text of every other entry.
+pub(crate) fn deprecated_clone(event: &Event<'_>, cx: &Cx<'_>, out: &mut DiagBuf) {
+    let Event::Derivations(derivations) = event else {
+        return;
+    };
+    let src = cx.src;
+    for attr in src
+        .root()
+        .children()
+        .flat_map(NodeRef::children)
+        .filter(|n| n.kind() == SyntaxKind::Decorator)
+    {
+        let Some(call) = Src::child(attr, SyntaxKind::CallExpr) else {
+            continue;
+        };
+        if src
+            .first_ident(call)
+            .is_none_or(|id| src.text(id) != "derive")
+        {
+            continue;
+        }
+        let Some(args) = Src::child(call, SyntaxKind::ArgumentList) else {
+            continue;
+        };
+        let mut commas = args
+            .direct_tokens()
+            .filter(|&t| src.tkind(t) == Some(TokenKind::Comma))
+            .map(|t| src.token_span(t));
+        let mut previous = None;
+        let mut entries = args.children().peekable();
+        while let Some(arg) = entries.next() {
+            let span = src.span(arg);
+            let following = commas.next();
+            if cx
+                .text_at(span)
+                .is_some_and(|name| derivations.decls.names_clone(name.trim_matches('"')))
+            {
+                out.push(
+                    Code::DeprecatedDeriveClone,
+                    Severity::Warning,
+                    span,
+                    "Clone is automatic when the members implement Clone",
+                    None,
+                );
+                // Ignore a trailing comma for the sole or last argument.
+                let separator = if entries.peek().is_some() {
+                    following
+                } else {
+                    previous
+                };
+                remove_clone(out, src.text, src.span(attr), span, separator);
+            }
+            previous = following;
+        }
+    }
+}
+
+/// Delete only a parsed separator and horizontal whitespace. Commas in
+/// intervening comments must stay intact.
+fn remove_clone(out: &mut DiagBuf, text: &str, attr: Span, arg: Span, separator: Option<Span>) {
+    let Some(mut separator) = separator else {
+        let mut delete = attr;
+        let suffix = &text[attr.hi as usize..];
+        if suffix.starts_with("\r\n") {
+            delete.hi += 2;
+        } else if suffix.starts_with('\n') {
+            delete.hi += 1;
+        }
+        out.add_fix(
+            "remove the Clone decorator",
+            FixSafety::Exact,
+            &[(delete, "")],
+        );
+        return;
+    };
+    // The separator and its whitespace are inside the parsed source span.
+    while matches!(
+        text.as_bytes().get(separator.hi as usize),
+        Some(b' ' | b'\t')
+    ) {
+        separator.hi += 1;
+    }
+    let edits = if separator.lo < arg.lo {
+        [(separator, ""), (arg, "")]
+    } else {
+        [(arg, ""), (separator, "")]
+    };
+    out.add_fix(
+        "remove Clone from the derive list",
+        FixSafety::Exact,
+        &edits,
+    );
+}
+
 /// Each decorator before a top-level derivation block attaches a value no
 /// derivation reads (`annot.fact.unused-block-decorator.lint`), unless the
 /// compiler consumes it as a marker. A decorator that is an error needs no

@@ -15,6 +15,7 @@ struct Bare:
     count: i32
 
 impl !Copy for Bare
+impl !Clone for Bare
 
 struct Holder:
     parts: Parts

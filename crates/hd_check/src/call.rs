@@ -6301,6 +6301,24 @@ impl Ck<'_, '_> {
         ) {
             self.add_projection_clauses(t);
             let Some(i) = self.bound_clause(t, sym) else {
+                // A Copy parameter satisfies Clone without a separate
+                // written clause. Preserve the proof as a copy, even
+                // when a concrete instantiation writes its own method.
+                let clone = self.cx.names.known.clone;
+                if let Some(method) = self.method_index().method_of(clone, sym)
+                    && let Some(ev) = self.supplied_holds(TraitRef {
+                        trait_: clone,
+                        self_ty: t,
+                        args: TyList::EMPTY,
+                    })?
+                {
+                    return Ok(Some(Hit::Trait {
+                        trait_: clone,
+                        method,
+                        args: Vec::new(),
+                        choice: self.choice_of(Some(&ev)),
+                    }));
+                }
                 return self.blanket_method(t, sym);
             };
             let tr = self.env.clause_trait()[i];
@@ -6497,6 +6515,7 @@ impl Ck<'_, '_> {
     fn trait_part(&mut self, t: Ty, traits: &[(DefId, DefId)]) -> StageResult<Option<Hit>> {
         let pool = self.pool();
         let mut builtin = Vec::new();
+        let mut supplied_choice = (ChoiceKind::Builtin, 0);
         let mut asked = Vec::new();
         for &(tr, m) in traits {
             let n_args = self.cx.lookup.item(tr).map_or(0, |i| i.generics.len());
@@ -6508,7 +6527,12 @@ impl Ck<'_, '_> {
                 self_ty: t,
                 args: pool.list(&fresh),
             };
-            if self.supplied_holds(tref)?.is_some() {
+            if let Some(ev) = self.supplied_holds(tref)? {
+                // Only a single hit survives ambiguity checking below.
+                // Clone has both ordinary and compiler-supplied proofs.
+                if tr == self.cx.names.known.clone {
+                    supplied_choice = self.choice_of(Some(&ev));
+                }
                 builtin.push((tr, m, fresh));
             } else {
                 asked.push(tr);
@@ -6542,7 +6566,7 @@ impl Ck<'_, '_> {
                 trait_: tr,
                 method: m,
                 args,
-                choice: (ChoiceKind::Builtin, 0),
+                choice: supplied_choice,
             }));
         }
         Ok(groups.pop().and_then(|(tr, cands)| {

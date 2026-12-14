@@ -48,6 +48,7 @@ pub struct Arena:
     state: *mut State
 
 impl !Copy for Arena
+impl !Clone for Arena
 
 impl Arena:
     ## An empty arena; its first chunk is taken by the first `alloc`.

@@ -732,6 +732,10 @@ pub struct TypeAttrs {
     pub fact_pattern: Option<Ty>,
     /// Declared `impl !Copy` (`ref.copy.opt-out`): its values move.
     pub not_copy: bool,
+    /// Declared `impl !Clone` (`ref.clone.opt-out`).
+    pub not_clone: bool,
+    /// A Drop hook prevents automatic cloning, even when all fields clone.
+    pub has_drop: bool,
     /// The compiler decorator `@must_use` of a struct or enum, or of a
     /// compiler-declared std type (`flow.must-use.discard`).
     pub must_use: Option<MustUse>,
@@ -1088,6 +1092,21 @@ impl Item {
             _ => None,
         }
     }
+    /// Attributes on all nominal values, including newtype bases.
+    #[must_use]
+    pub fn value_attrs(&self) -> Option<&TypeAttrs> {
+        match &self.data {
+            ItemData::Newtype(_, attrs) => Some(attrs),
+            _ => self.type_attrs(),
+        }
+    }
+
+    #[must_use]
+    pub fn excludes_auto_clone(&self) -> bool {
+        self.value_attrs()
+            .is_some_and(|a| a.not_clone || a.has_drop)
+    }
+
     /// What the `Copy` row reads of a type declaration
     /// (`ref.copy.structure`): its fields, payloads or base, marked when
     /// it is declared `!Copy`.
@@ -1107,10 +1126,7 @@ impl Item {
             ItemData::Newtype(base, _) => vec![*base],
             _ => return CopyDecl::Copies,
         };
-        match self.type_attrs().or(match &self.data {
-            ItemData::Newtype(_, a) => Some(a),
-            _ => None,
-        }) {
+        match self.value_attrs() {
             Some(a) if a.not_copy => CopyDecl::NotCopy(members),
             _ => CopyDecl::Members(members),
         }
@@ -1790,6 +1806,9 @@ impl Declarations for LookupDecls<'_> {
     }
     fn is_local(&self, def: DefId) -> bool {
         is_local_path(self.paths, def)
+    }
+    fn excludes_auto_clone(&self, def: DefId) -> bool {
+        self.lookup.item(def).is_some_and(Item::excludes_auto_clone)
     }
     fn copy_decl(&self, def: DefId) -> CopyDecl {
         self.lookup
@@ -2671,12 +2690,14 @@ fn get_must_use(r: &mut Reader<'_>, t: &Tables) -> Option<MustUse> {
 
 /// A struct's, enum's, newtype's or compiler-declared type's attributes.
 /// The common case, none at all, is one byte; otherwise bit 1 adds
-/// `targets`, bit 2 `fact_pattern` and bit 3 `must_use`.
+/// `targets`, bit 2 `fact_pattern` and bit 3 `must_use`. Bits 4 and 5 mark `!Clone` and Drop.
 fn put_type_attrs(w: &mut Writer, t: &mut TableWriter<'_>, a: &TypeAttrs) -> StageResult<()> {
     let flags = u8::from(a.not_copy)
         | if a.targets.is_some() { 2 } else { 0 }
         | if a.fact_pattern.is_some() { 4 } else { 0 }
-        | if a.must_use.is_some() { 8 } else { 0 };
+        | if a.must_use.is_some() { 8 } else { 0 }
+        | (u8::from(a.not_clone) << 4)
+        | (u8::from(a.has_drop) << 5);
     w.u8(flags);
     if let Some(m) = a.targets {
         w.u32(u32::from(m));
@@ -2711,6 +2732,8 @@ fn get_type_attrs(r: &mut Reader<'_>, t: &Tables) -> Option<TypeAttrs> {
         targets,
         fact_pattern,
         not_copy: flags & 1 != 0,
+        not_clone: flags & 16 != 0,
+        has_drop: flags & 32 != 0,
         must_use,
     })
 }

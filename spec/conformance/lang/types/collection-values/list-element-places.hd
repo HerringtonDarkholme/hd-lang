@@ -1,11 +1,9 @@
 # test: elements of a writable list and fields of a writable struct change in place, and a copy taken before is unchanged
 # Spec 04 Collection Values: types.coll.element-place, types.coll.nested; Writable Places: types.value.writable-places.
-@derive(Clone)
 struct Member:
     name: string
     tags: List[string]
 
-@derive(Clone)
 struct Team:
     title: string
     members: List[Member]

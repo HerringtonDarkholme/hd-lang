@@ -270,6 +270,13 @@ impl<'v> DeclView<'v> {
         Some((def, self.lookup.item(def)?))
     }
 
+    /// Whether this name, including an import alias, names the prelude Clone.
+    #[must_use]
+    pub fn names_clone(&self, name: &str) -> bool {
+        self.item_named(name)
+            .is_some_and(|(def, _)| def == self.names.known.clone)
+    }
+
     /// The package node declaring `def`.
     #[must_use]
     pub fn package_of(&self, def: DefId) -> PathId {

@@ -1,5 +1,4 @@
 # Inventory transactions: nested List/Map records, spread updates, and mutable helpers.
-@derive(Clone)
 struct Item:
     sku: i32
     quantity: i64

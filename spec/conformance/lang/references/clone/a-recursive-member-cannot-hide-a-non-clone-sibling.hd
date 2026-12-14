@@ -1,0 +1,16 @@
+# test: a recursive Clone proof still checks every sibling
+struct Ticket:
+    number: i32
+
+impl !Copy for Ticket
+impl !Clone for Ticket
+
+struct Node:
+    children: List[Node]
+    ticket: Ticket
+
+fn keep[T < Clone](value: &T) -> T:
+    value.clone()
+
+fn save(value: &Node) -> Node:
+    keep(value) # diagnostic: unsatisfied-trait-bound

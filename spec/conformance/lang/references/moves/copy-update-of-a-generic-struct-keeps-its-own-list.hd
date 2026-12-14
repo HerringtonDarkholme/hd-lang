@@ -1,7 +1,6 @@
 # expect-stdout: old 1 new 2
 # test: a copy-update inside a generic function gives the new struct its own copy of a kept list, so a push to it leaves the base unchanged
 # Spec 13 Copy: a copy of a collection is a value of its own.
-@derive(Clone)
 struct Record[T]:
     kept: T
     name: string

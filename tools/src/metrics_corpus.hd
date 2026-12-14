@@ -4,7 +4,6 @@ use pkg.spec_rules.{group, pattern}
 use std.regex.Regex
 use std.text.Parse
 
-@derive(Clone)
 pub struct Mistake:
     pub name: string
     pub file: string

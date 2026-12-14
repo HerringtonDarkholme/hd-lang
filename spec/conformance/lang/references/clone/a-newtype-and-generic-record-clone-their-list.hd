@@ -1,0 +1,13 @@
+# expect-stdout: 1 2
+# test: cloning a generic instance through its newtype duplicates the list
+struct Packet[T]:
+    values: T
+
+type Envelope(Packet[List[i32]])
+
+pub fn main() -> void $ Console:
+    original := Envelope(Packet { values: [+1] })
+    let mut changed = Packet::[List[i32]](original.clone())
+    changed.values.push(+2)
+    initial := Packet::[List[i32]](original)
+    println("${initial.values.len()} ${changed.values.len()}")

@@ -2,7 +2,6 @@
 # Spec 04 Collection Values: types.coll.clone.
 # expect-stdout: field 1 9; whole 1 8; stored 5 7; again 2 3
 
-@derive(Clone)
 struct Bag:
     items: List[i32]
     other: List[i32]

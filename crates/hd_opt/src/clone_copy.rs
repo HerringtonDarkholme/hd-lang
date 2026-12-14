@@ -38,7 +38,7 @@ pub fn run(b: &mut Body, clone: DefId) -> bool {
         }
         let Some(Callee::TraitMethod {
             trait_,
-            choice: (ChoiceKind::Builtin, _),
+            choice: (ChoiceKind::Builtin, selected),
             ..
         }) = b.callee(i)
         else {
@@ -47,7 +47,7 @@ pub fn run(b: &mut Body, clone: DefId) -> bool {
         let &[receiver] = b.call_args(i) else {
             continue;
         };
-        if trait_ != clone {
+        if trait_ != clone || selected != 1 + hd_types::solver::BuiltinImpl::Clone as u32 {
             continue;
         }
         // A shared `Ref` of a place, through coercions that keep its

@@ -5,7 +5,6 @@ struct Point:
     x: i32
     y: i32
 
-@derive(Clone)
 struct Bag:
     items: List[i32]
 

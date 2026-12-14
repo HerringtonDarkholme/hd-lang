@@ -10,7 +10,6 @@
 # expect-stdout: replaced 11 1 1
 # expect-stdout: two-replaced 11 12 2
 # expect-stdout: forms 1 1 1 t
-@derive(Clone)
 struct Item:
     batches: List[i64]
     depots: Map[string, i64]

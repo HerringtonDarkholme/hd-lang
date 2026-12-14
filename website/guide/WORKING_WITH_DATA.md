@@ -787,7 +787,6 @@ rules are in [Collections](../../spec/std/collections.md) and
 
 ```hd
 use std.collections.Set
-@derive(Clone)
 struct Item:
     name: string
     price: i32

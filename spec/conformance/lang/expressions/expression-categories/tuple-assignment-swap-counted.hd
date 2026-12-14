@@ -2,7 +2,6 @@
 # expect: test
 # Spec 05 Tuple Assignment: expr.assign.tuple.order, expr.assign.tuple.each,
 # expr.assign.tuple.skip.
-@derive(Clone)
 struct Bag:
     items: List[string]
     label: string

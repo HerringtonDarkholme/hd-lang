@@ -3,7 +3,6 @@
 # expect-stdout: before:one:copy
 # expect-stdout: after:two:9:3.5
 # expect-stdout: before:one:7:2.5
-@derive(Clone)
 struct Record:
     label: string
     tags: List[string]

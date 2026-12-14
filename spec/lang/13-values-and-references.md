@@ -2282,7 +2282,7 @@ fn export(photo: Photo) -> Photo:
 2. r[ref.copy.structure] A type is `Copy` unless it is `&mut T`, a type declared `impl !Copy`, a type parameter that is not `Copy`, or a type that holds one in a field, payload, member, or newtype base ([`ref.move.holds`](#r-ref.move.holds)).
 3. r[ref.copy.moves] A value whose type is not `Copy` is moved, not copied, at each site of [`ref.move.sites`](#r-ref.move.sites).
 4. r[ref.copy.opt-out] `impl !Copy for T` declares that the struct, enum, or newtype `T` is not `Copy`. It has no body and belongs in the module that declares `T`. A type with a `Drop` implementation must not be `Copy` in any instance ([`module.rt.drop.not-copy`](10-modules.md#r-module.rt.drop.not-copy)).
-5. r[ref.copy.opt-out.invalid] A negative implementation of a trait other than `Copy`, of a type that is not a struct, an enum, or a newtype, outside its target's module, or with a body is an error. Error: `invalid-negative-impl`.
+5. r[ref.negative.invalid] A negative implementation of a trait other than `Copy` or `Clone`, of a type that is not a struct, an enum, or a newtype, outside its target's module, or with a body is an error. Error: `invalid-negative-impl`.
 6. r[ref.copy.no-impl] `impl Copy for T` is an error, as for every sealed trait. Error: `sealed-trait-implementation`.
 7. r[ref.copy.generic.explicit] A type parameter is `Copy` only when a bound says so: `T < Copy`, or a bound on a trait that implies `Copy` ([`ref.copy.trait.explicit`](#r-ref.copy.trait.explicit)). This holds for every type parameter: a function's, a method's, a struct's, an enum's, an alias's, an implementation's, a trait's, and the one an `impl Trait` parameter type declares. A body moves a value of any other type parameter.
 8. r[ref.copy.generic.argument] A type argument for a `Copy` parameter must be `Copy`. This holds for the inferred arguments of a call, a struct literal, and a variant construction. Error: `unsatisfied-trait-bound`.
@@ -2369,7 +2369,6 @@ See also: [Sealed Traits](09-traits.md#sealed-traits),
 use; a value that moves copies only through an explicit `clone()`.
 
 ```hd
-@derive(Clone)
 struct Draft:
     title: string
     parts: Parts
@@ -2393,20 +2392,26 @@ fn branch(draft: &Draft) -> (Draft, usize):
 2. r[ref.clone.copy] A `Copy` type that no implementation of `Clone` names implements `Clone`. Its `clone` returns a copy of the value.
 3. r[ref.clone.copy.parameter] So a type parameter that is `Copy` meets a `Clone` bound.
 4. r[ref.clone.written] A type may implement `Clone` itself, whether or not it is `Copy`. A `Copy` type with its own implementation clones through that implementation.
-5. r[ref.clone.derive] `@derive(Clone)` implements `Clone` for a struct or an enum. Its `clone` builds the value's own variant, with each member cloned in declaration order.
-6. r[ref.clone.derive.member] Each member type of a derived `Clone` must implement `Clone`. Error: `member-not-derivable`.
-7. r[ref.clone.tuple] Every tuple type whose element types implement `Clone` implements it, cloning each element in order. A rest element clones as its list.
-8. r[ref.clone.union] Every anonymous union whose member types implement `Clone` implements it, cloning the active member.
-9. r[ref.clone.std] `T?` implements `Clone` when `T` does, and `Result[T, E]` when `T` and `E` do. Each clones its payload.
-10. r[ref.clone.mut-reference] A `&mut T` is not `Copy` and does not implement `Clone`. Error: `unsatisfied-trait-bound`.
+5. r[ref.clone.auto] A struct, enum, or newtype automatically implements `Clone` when all its member types implement `Clone`, subject to the exceptions below. When checking a member repeats the same `Clone` requirement through an automatic implementation, that requirement holds for the recursive step. Every other member must still satisfy `Clone`.
+6. r[ref.clone.auto.members] For a type that moves, the automatic implementation clones the active variant's members, the struct's fields, or the newtype's base in declaration order.
+7. r[ref.clone.auto.copy] For a `Copy` type, the automatic implementation copies the whole value without calling its members' `clone` methods.
+8. r[ref.clone.auto.written] A written implementation of `Clone` replaces the automatic implementation.
+9. r[ref.clone.auto.drop] A type that implements `Drop` has no automatic implementation of `Clone`.
+10. r[ref.clone.opt-out] `impl !Clone for T` excludes the struct, enum, or newtype `T` from automatic cloning.
+11. r[ref.clone.opt-out.conflict] A negative implementation of `Clone` for a type with any `Copy` instance or a written implementation of `Clone` is an error. Error: `invalid-negative-impl`.
+12. r[ref.clone.deprecated] Naming `Clone` in a derive list has no effect and produces a warning with a fix that removes the entry or the whole decorator if it is the only entry. Warning: `deprecated-derive-clone`.
+13. r[ref.clone.tuple] Every tuple type whose element types implement `Clone` implements it, cloning each element in order. A rest element clones as its list.
+14. r[ref.clone.union] Every anonymous union whose member types implement `Clone` implements it, cloning the active member.
+15. r[ref.clone.std] `T?` implements `Clone` when `T` does, and `Result[T, E]` when `T` and `E` do. Each clones its payload.
+16. r[ref.clone.mut-reference] A `&mut T` is not `Copy` and does not implement `Clone`. Error: `unsatisfied-trait-bound`.
 
 ```text
 struct Parts:
     count: i32
 
 impl !Copy for Parts
+impl !Clone for Parts
 
-@derive(Clone)  # error: member-not-derivable
 struct Draft:
     parts: Parts
 
@@ -2416,14 +2421,17 @@ fn duplicate[T](value: &T) -> T:
 fn keep[T < Clone](value: &T) -> T:
     value.clone()
 
+fn save(draft: &Draft) -> Draft:
+    keep(draft)  # error: unsatisfied-trait-bound
+
 fn edit(target: &mut i32) -> void:
     other := keep(&target)  # error: unsatisfied-trait-bound
 ```
 
-> **Why.** Rust's design: `Clone` is the explicit duplicate, and every
-> `Copy` type is `Clone`. hd's `Copy` is structural rather than declared,
-> so a `Copy` type gets its `Clone` the same way, with no `@derive` to
-> write.
+> **Why.** A field-wise clone can duplicate a resource handle without
+> acquiring another resource. A type that owns such a handle can opt out
+> or implement the operation itself. Every `Copy` value must still satisfy
+> a generic `Clone` requirement.
 
 See also: [Copy](#copy), [Typed Derivation](14-annotations.md#typed-derivation).
 

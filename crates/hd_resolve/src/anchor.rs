@@ -29,6 +29,9 @@ pub const VISIBILITY_SLOT: u32 = u32::MAX;
 /// The declaration keyword after an optional `pub`; another metadata key,
 /// so a visibility deletion includes its separator without scanning text.
 pub const VISIBILITY_END_SLOT: u32 = u32::MAX - 1;
+/// The negative Clone declaration whose validity depends on the target's
+/// Copy walk. Keep its location outside the type's semantic interface.
+pub const NEGATIVE_CLONE_SLOT: u32 = u32::MAX - 2;
 
 /// A token range inside a declaration or one of its block members.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -206,8 +209,15 @@ impl ModuleSpans {
     #[must_use]
     pub fn new(names: &Names<'_>, src: &Src<'_>, heads: &[Head<'_>], items: &[Item]) -> Self {
         let index = crate::lower::ItemIndex::new(names, items);
+        Self::from_anchors(&collect(names, src, heads, items, &index))
+    }
+
+    /// Use lowering's existing anchors, including positions on negative
+    /// implementations that have no item of their own.
+    #[must_use]
+    pub fn from_anchors(anchors: &Anchors) -> Self {
         let mut rows = HashMap::default();
-        for (def, slot, a) in collect(names, src, heads, items, &index) {
+        for &(def, slot, a) in anchors {
             rows.entry((def, slot)).or_insert(a);
         }
         ModuleSpans { rows }

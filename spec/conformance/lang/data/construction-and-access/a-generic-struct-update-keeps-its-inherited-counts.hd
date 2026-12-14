@@ -3,7 +3,6 @@
 # expect-stdout: 7
 use std.meta.cold
 
-@derive(Clone)
 struct Record[T]:
     kept: T
     name: string
