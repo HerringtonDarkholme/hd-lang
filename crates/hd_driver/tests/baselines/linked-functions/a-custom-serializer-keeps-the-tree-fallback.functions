@@ -26,6 +26,7 @@ std/rt.alloc/block_bytes#0
 std/encoding.json/push_quoted#0
 std/rt.alloc/release_known#0
 std/encoding.json/impl[P < TextPolicy] TextWriter[P].add_key#0 [std.encoding.json.ObservedText]
+std/collections.list/impl[T] List[T].with_capacity#0 [u64]
 std/rt.alloc/alloc_class#0
 std/rt.cycle/takes_part#0
 std/encoding.json/impl JsonWriter.commit_value#0

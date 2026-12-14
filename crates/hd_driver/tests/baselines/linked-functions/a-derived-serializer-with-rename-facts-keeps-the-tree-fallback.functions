@@ -82,6 +82,7 @@ std/encoding.serde/Serialize.inline_shape#adapter
 std/collections.map/impl[K < Eq & Hash, V] Map[K, V] #2.index_entry#0 [usize, bool]
 std/core/impl['a, S] Source[S] for CloneSource[S, 'a].variant#0 [std.meta.Facts]
 std/collections.map/impl[K < Eq & Hash, V] IndexSet[K, V] for Map[K, V].index_set#0 [usize, usize]
+std/collections.list/impl[T] List[T].with_capacity#0 [u64]
 std/rt.alloc/alloc_class#0
 std/rt.cycle/takes_part#0
 std/encoding.json/impl[P < TextPolicy] TextWriter[P].give_up#0 [std.encoding.json.TrustedText]
@@ -501,7 +502,6 @@ std/rt.alloc/release_value#0 [std.encoding.json.TextWriter[std.encoding.json.Obs
 std/rt.alloc/release_value#0 [std.encoding.json.TextWriter[std.encoding.json.ObservedText]]
 std/rt.alloc/release_value#0 [Map[string, usize]?]
 std/rt.alloc/release_value#0 [List[std.encoding.json.WriteEnd]?]
-std/rt.alloc/release_value#0 [std.rt.bytes.TextBuffer]
 std/rt.alloc/release_value#0 [(std.encoding.json.OpenFrame, List[string], List[std.encoding.json.Json])]
 std/rt.alloc/release_value#0 [Result[std.encoding.json.Json, std.encoding.json.JsonWriteError]]
 std/rt.alloc/release_value#0 [std.encoding.json.JsonWriter]
@@ -515,6 +515,7 @@ std/rt.alloc/release_value#0 [std.encoding.serde.EnumTagging]
 std/rt.alloc/retain_value#0 [std.encoding.serde.EnumTagging]
 std/rt.alloc/release_value#0 [std.text.StringBuilder]
 std/rt.alloc/release_value#0 [std.text.StringBuilder]
+std/rt.alloc/release_value#0 [std.rt.bytes.TextBuffer]
 std/rt.alloc/release_value#0 [List[string]]
 std/rt.alloc/release_value#0 [std.encoding.serde.InlineFieldNames]
 std/rt.alloc/release_value#0 [std.encoding.serde.InlineFieldNames]

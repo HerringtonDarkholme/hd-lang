@@ -24,35 +24,36 @@ fn through_address() -> u32:
 >   %0 = Store [$3] 1:usize : ()
 >   %1 = Read copy [$3] : usize
 >   %2 = Call std/rt.memory/size_of[u32] () : usize
->   %3 = Call std/rt.memory/room[] (%1, %2) : usize
->   %4 = NewStruct [%3] : Ptr[u32]
->   %5 = Read copy [$3] : usize
->   %6 = NewStruct [%4 %5] : Buffer[u32]
->   %7 = Break L0 %6 : never
->   %8 = Block - : Buffer[u32]
->   %9 = Scope %8 [] : Buffer[u32]
->   %10 = NewStruct [%9 17:u32] : Pair
->   %11 = Box #0 #0 : ()
->   %12 = Store [$0] %10 : ()
->   %27 = Block %26 : u32
+>   %3 = Call std/rt.memory/align_of[u32] () : usize
+>   %4 = Call std/rt.memory/room[] (%1, %2, %3) : usize
+>   %5 = NewStruct [%4] : Ptr[u32]
+>   %6 = Read copy [$3] : usize
+>   %7 = NewStruct [%5 %6] : Buffer[u32]
+>   %8 = Break L0 %7 : never
+>   %9 = Block - : Buffer[u32]
+>   %10 = Scope %9 [] : Buffer[u32]
+>   %11 = NewStruct [%10 17:u32] : Pair
+>   %12 = Box #0 #0 : ()
+>   %13 = Store [$0] %11 : ()
+>   %28 = Block %27 : u32
     at := address_of(&pair.n)
->   %13 = Ref local frame [$0 .n] : &u32
->   %14 = Coerce %13 [Weaken -] : &u32
->   %15 = Call std/rt.memory/address_of[u32] (%14) : usize
->   %16 = LoanEnd [%14] : ()
->   %17 = Store [$1] %15 : ()
+>   %14 = Ref local frame [$0 .n] : &u32
+>   %15 = Coerce %14 [Weaken -] : &u32
+>   %16 = Call std/rt.memory/address_of[u32] (%15) : usize
+>   %17 = LoanEnd [%15] : ()
+>   %18 = Store [$1] %16 : ()
     v := load_u32(at)
->   %18 = Read copy [$1] : usize
->   %19 = Call std/rt.memory/load_u32[] (%18) : u32
->   %20 = Store [$2] %19 : ()
+>   %19 = Read copy [$1] : usize
+>   %20 = Call std/rt.memory/load_u32[] (%19) : u32
+>   %21 = Store [$2] %20 : ()
     store_u32(at, v + 1)
->   %21 = Read copy [$1] : usize
->   %22 = Read copy [$2] : u32
->   %23 = Prim Add [%22 1:u32] : u32
->   %24 = Call std/rt.memory/store_u32[] (%21, %23) : ()
->   %25 = Drop [$0] : ()
+>   %22 = Read copy [$1] : usize
+>   %23 = Read copy [$2] : u32
+>   %24 = Prim Add [%23 1:u32] : u32
+>   %25 = Call std/rt.memory/store_u32[] (%22, %24) : ()
+>   %26 = Drop [$0] : ()
     v
->   %26 = Read copy [$2] : u32
+>   %27 = Read copy [$2] : u32
 >   storage sub 0: $0 slot
 >   summary kept [] writes
 

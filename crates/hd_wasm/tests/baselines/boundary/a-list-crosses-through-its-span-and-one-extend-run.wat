@@ -10,7 +10,7 @@
   (import "fixture" "impl[T] List[T].len[u32]" (func $"impl[T] List[T].len[u32]" (param i32) (result i32)))
   (import "fixture" "rt:leb_get" (func $rt:leb_get (param i32) (result i64 i32)))
   (import "fixture" "rt:panic'2" (func $rt:panic'2))
-  (import "fixture" "room" (func $room (param i32 i32) (result i32)))
+  (import "fixture" "room" (func $room (param i32 i32 i32) (result i32)))
   (import "fixture" "run_of_room[i64]" (func $"run_of_room[i64]" (param i32 i32) (result i32 i32 i32 i32)))
   (import "fixture" "impl[T] FromListLiteral[T] for List[T].literal_extend_run[i64]" (func $"impl[T] FromListLiteral[T] for List[T].literal_extend_run[i64]" (param i32 i32 i32 i32 i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
@@ -311,6 +311,7 @@
       unreachable
     end
     local.get $t2
+    i32.const 8
     i32.const 8
     call $room
     local.set $t3

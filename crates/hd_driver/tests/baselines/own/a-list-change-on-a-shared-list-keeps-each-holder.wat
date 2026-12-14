@@ -15,7 +15,7 @@
   (import "fixture" "impl[T] List[T].reserve[usize]" (func $"impl[T] List[T].reserve[usize]" (param i32 i32)))
   (import "fixture" "impl[T] List[T].reserve_for[usize]" (func $"impl[T] List[T].reserve_for[usize]" (param i32 i32)))
   (import "fixture" "impl[T] List[T].extend[usize, List[usize]]" (func $"impl[T] List[T].extend[usize, List[usize]]" (param i32 i32 i32 i32)))
-  (import "fixture" "room" (func $room (param i32 i32) (result i32)))
+  (import "fixture" "room" (func $room (param i32 i32 i32) (result i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
@@ -424,6 +424,7 @@
     global.set $stack
     i32.const 1
     i32.const 4
+    i32.const 4
     call $room
     local.set $value
     local.get $t0
@@ -559,6 +560,7 @@
     i32.store $heap offset=56
     ;; 15 |     xs.extend([count + 2])
     i32.const 1
+    i32.const 4
     i32.const 4
     call $room
     local.set $value
