@@ -723,6 +723,15 @@ pub(crate) struct Ck<'a, 'c> {
     pub place_root: Option<(hd_base::NodeIdx, (Ref, Ty))>,
     /// The type [`Ck::peek_place_ty`] gives that root's node.
     pub peek_root: Option<(hd_base::NodeIdx, Ty)>,
+    /// The operands of a compound element store's place, its keys and a
+    /// computed root, already checked in source order before its right
+    /// side ([`Ck::place_operands`], `expr.assign.compound.index-place`):
+    /// the value each node stands for while the store's projections are
+    /// lowered after that right side. Pushed and popped by the one store.
+    pub place_operands: Vec<(hd_base::NodeIdx, (Ref, Ty))>,
+    /// That store's right side, already checked as the operand of its
+    /// operator: the right-side node, the operator, and the operand.
+    pub compound_operand: Option<(hd_base::NodeIdx, (TokenKind, Ref, Ty))>,
     /// A tuple assignment's element for one leaf, already checked: the
     /// value its right-side node stands for while the leaf stores it.
     pub assigned_part: Option<(hd_base::NodeIdx, (Ref, Ty))>,
@@ -1139,6 +1148,8 @@ pub(crate) fn new_ck<'a, 'c>(
         pipe_arg: None,
         chain_recv: None,
         place_root: None,
+        place_operands: Vec::new(),
+        compound_operand: None,
         peek_root: None,
         assigned_part: None,
         bare_step: false,
@@ -5846,62 +5857,19 @@ impl Ck<'_, '_> {
                 self.unknown_field(bt, &fname, lhs);
             }
             SyntaxKind::IndexExpr => {
-                let [base, key] = lhs.parts();
-                // A place without built-in indexing stores through
-                // `IndexSet`'s `&mut self` method, which takes the place's
-                // address (`expr.index.trait.mut-ref`). A place reached
-                // through a computed reference, `f(h).items`, is one too,
-                // as for a `&mut self` method call (`expr.place.receiver`);
-                // its root stays parked for the receiver's check.
-                if let Some(pt) = self.index_base_place_ty(base)?
-                    && self.ref_of(pt).is_none()
-                    && !self.builtin_index_base(pt)
-                {
-                    // A type with no `IndexSet` at all is no place to store
-                    // into, whatever its binding (`expr.index.trait.write-ref`).
-                    let set = self.cx.names.known.index_set;
-                    if compound.is_none() && !self.op_fits(set, pt, None)? {
-                        self.expr(base, None)?;
-                        self.no_index_set(pt, lhs);
-                        return Ok(());
-                    }
-                    if let Some(recv) = self.store_receiver(
-                        base,
-                        if compound.is_some() {
-                            "index_mut"
-                        } else {
-                            "index_set"
-                        },
-                    )? {
-                        self.index_set(recv, (base, key), rhs, compound, (lhs, s))?;
-                    }
-                    return Ok(());
-                }
-                let (br, bt) = self.expr(base, None)?;
-                let (br, bt) = self.deref_index_base(br, bt, base.index());
-                // `expr.index.trait.store-required`: a string is not a place.
-                if self.resolved(bt) == Ty::STRING {
-                    self.err(
-                        Code::InvalidAssignmentTarget,
-                        lhs,
-                        "this index cannot be assigned",
-                    );
-                    return Ok(());
-                }
-                // No place: a `&mut` reference stores through what it
-                // refers to.
-                if let Some(recv) = self.stored_through(
-                    br,
-                    bt,
-                    if compound.is_some() {
-                        "index_mut"
-                    } else {
-                        "index_set"
-                    },
-                    base,
-                ) {
-                    self.index_set(recv, (base, key), rhs, compound, (lhs, s))?;
-                }
+                // `expr.assign.compound.index-place`: a compound store
+                // checks its place's operands, then its right side, then
+                // lowers the place's `index_mut` projections.
+                let mark = self.place_operands.len();
+                let stored = match compound {
+                    Some(k) => self
+                        .compound_operands(lhs, rhs, k)
+                        .and_then(|()| self.index_store(lhs, rhs, compound, s)),
+                    None => self.index_store(lhs, rhs, compound, s),
+                };
+                self.place_operands.truncate(mark);
+                self.compound_operand = None;
+                stored?;
             }
             SyntaxKind::CallExpr => self.call_place(lhs, rhs, compound, s)?,
             // `grammar.stmt.assign-place`: any other left side is no place.
@@ -5912,6 +5880,159 @@ impl Ck<'_, '_> {
             ),
         }
         Ok(())
+    }
+
+    /// `lhs = rhs` or `lhs op= rhs` for the index place `lhs`, `base[key]`.
+    fn index_store(
+        &mut self,
+        lhs: NodeRef<'_>,
+        rhs: NodeRef<'_>,
+        compound: Option<TokenKind>,
+        s: NodeRef<'_>,
+    ) -> StageResult<()> {
+        let [base, key] = lhs.parts();
+        // A place without built-in indexing stores through
+        // `IndexSet`'s `&mut self` method, which takes the place's
+        // address (`expr.index.trait.mut-ref`). A place reached
+        // through a computed reference, `f(h).items`, is one too,
+        // as for a `&mut self` method call (`expr.place.receiver`);
+        // its root stays parked for the receiver's check.
+        if let Some(pt) = self.index_base_place_ty(base)?
+            && self.ref_of(pt).is_none()
+            && !self.builtin_index_base(pt)
+        {
+            // A type with no `IndexSet` at all is no place to store
+            // into, whatever its binding (`expr.index.trait.write-ref`).
+            let set = self.cx.names.known.index_set;
+            if compound.is_none() && !self.op_fits(set, pt, None)? {
+                self.expr(base, None)?;
+                self.no_index_set(pt, lhs);
+                return Ok(());
+            }
+            if let Some(recv) = self.store_receiver(
+                base,
+                if compound.is_some() {
+                    "index_mut"
+                } else {
+                    "index_set"
+                },
+            )? {
+                self.index_set(recv, (base, key), rhs, compound, (lhs, s))?;
+            }
+            return Ok(());
+        }
+        let (br, bt) = self.expr(base, None)?;
+        let (br, bt) = self.deref_index_base(br, bt, base.index());
+        // `expr.index.trait.store-required`: a string is not a place.
+        if self.resolved(bt) == Ty::STRING {
+            self.err(
+                Code::InvalidAssignmentTarget,
+                lhs,
+                "this index cannot be assigned",
+            );
+            return Ok(());
+        }
+        // No place: a `&mut` reference stores through what it
+        // refers to.
+        if let Some(recv) = self.stored_through(
+            br,
+            bt,
+            if compound.is_some() {
+                "index_mut"
+            } else {
+                "index_set"
+            },
+            base,
+        ) {
+            self.index_set(recv, (base, key), rhs, compound, (lhs, s))?;
+        }
+
+        Ok(())
+    }
+
+    /// The operands of the compound element store `lhs op= rhs`, checked
+    /// once each in source order before any `index_mut` on the place's
+    /// path is called (`expr.assign.compound.index-place`, as Rust lowers
+    /// a place's operands to temporaries before its projections): the
+    /// place's keys and a computed root ([`Self::place_operands`]), then
+    /// the right side, against the operator for the element type the
+    /// path's types give. When a step's type is not known yet, the right
+    /// side is left to [`Self::index_set`], after the place.
+    fn compound_operands(
+        &mut self,
+        lhs: NodeRef<'_>,
+        rhs: NodeRef<'_>,
+        k: TokenKind,
+    ) -> StageResult<()> {
+        if let Some(t) = self.place_operands(lhs)? {
+            let operand = self.compound_rhs(k, t, rhs)?;
+            self.compound_operand = Some((rhs.index(), operand));
+        }
+        Ok(())
+    }
+
+    /// Checks the operands of the place `e` in source order, a computed
+    /// root and then each key, into [`Ck::place_operands`], and returns
+    /// the type of the value the place holds. Each step's type is a lookup:
+    /// a field's declared type, or the `Out` of the container's `Index`
+    /// at the key, behind any reference. No projection is lowered here.
+    /// `None` when a step's type is not known, or the root is no local
+    /// or top-level binding and no computed value: the place's own
+    /// lowering then reports. Cost: one lookup per step.
+    fn place_operands(&mut self, e: NodeRef<'_>) -> StageResult<Option<Ty>> {
+        let through = |ck: &Self, t: Ty| ck.ref_of(t).map_or(t, |(inner, _)| ck.deref_ty(inner));
+        match e.kind() {
+            SyntaxKind::ParenExpr => {
+                let [inner] = e.parts();
+                self.place_operands(inner)
+            }
+            SyntaxKind::IndexExpr => {
+                let [base, key] = e.parts();
+                let Some(bt) = self.place_operands(base)? else {
+                    return Ok(None);
+                };
+                let bt = through(self, bt);
+                let builtin = self.index_kind(bt);
+                let (kr, kt) = self.index_key_value(key, builtin)?;
+                self.place_operands.push((key.index(), (kr, kt)));
+                self.index_out(bt, kt)
+            }
+            SyntaxKind::FieldExpr => {
+                let [base] = e.parts();
+                let Some(bt) = self.place_operands(base)? else {
+                    return Ok(None);
+                };
+                let bt = through(self, bt);
+                let name = self.cx.src.text(self.cx.src.last(e));
+                let field = self
+                    .field_of(bt, name)
+                    .or_else(|| self.tuple_elem_of(bt, name));
+                Ok(field.map(|(_, t)| t))
+            }
+            SyntaxKind::NameExpr | SyntaxKind::BindingPattern => {
+                let sym = self.sym_of(e);
+                Ok(match self.find_local(sym) {
+                    Some((l, _)) if !self.local_generics.contains_key(&l) => {
+                        Some(self.b.local_ty(l))
+                    }
+                    Some(_) => None,
+                    None => self.global_binding(sym).map(|g| g.ty),
+                })
+            }
+            SyntaxKind::DerefExpr => {
+                let [inner] = e.parts();
+                let (r, t) = self.expr(inner, None)?;
+                self.place_operands.push((inner.index(), (r, t)));
+                Ok(self.ref_of(t).map(|(it, _)| self.deref_ty(it)))
+            }
+            // `(name := e)` binds its place as it is checked.
+            SyntaxKind::BindingExpr => Ok(None),
+            _ => {
+                let (r, t) = self.expr(e, None)?;
+                self.place_operands.push((e.index(), (r, t)));
+                Ok(Some(t))
+            }
+        }
     }
 
     /// `expr.index.trait.store-required`: a store into a type without `IndexSet`.
@@ -5945,12 +6066,16 @@ impl Ck<'_, '_> {
     ) -> StageResult<()> {
         let (kr, kt) = self.expr(key, None)?;
         if let Some(k) = compound {
-            // `expr.assign.compound.once`: the receiver and the index,
-            // then the right side, then `index_mut`, so the place's
-            // reference lives only for the read and the store.
-            let operand = match self.index_out(bt, kt)? {
-                Some(t) => Some(self.compound_rhs(k, t, rhs)?),
-                None => None,
+            // `expr.assign.compound.index-place`: the place's keys, then
+            // the right side ([`Self::compound_operands`] checked both
+            // when the element type was known), then `index_mut`, so the
+            // place's reference lives only for the read and the store.
+            let operand = match self.compound_operand.take() {
+                Some((at, operand)) if at == rhs.index() => Some(operand),
+                _ => match self.index_out(bt, kt)? {
+                    Some(t) => Some(self.compound_rhs(k, t, rhs)?),
+                    None => None,
+                },
             };
             let (reference, rt) = self.index_reference((br, bt), (kr, kt), (key, lhs), true)?;
             if self.ref_of(rt).is_none() {

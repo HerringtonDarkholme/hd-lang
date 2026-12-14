@@ -12,6 +12,5 @@ std/remote/homes/a-home-keeps-the-random-and-clock-providers.hd	#3116	node@check
 std/remote/homes/a-lease-ends-ten-minutes-after-the-last-call.hd	#3116	node@checked	runtime-exit in checked builds only
 std/remote/homes/each-returned-object-draws-a-full-width-token.hd	#3116	node@checked	runtime-exit in checked builds only
 std/remote/http/a-handler-has-the-request-home-response-signature.hd	#3116	node@checked	runtime-exit in checked builds only
-lang/expressions/expression-categories/a-compound-element-store-whose-right-side-reads-the-same-list.hd	#3109		conflicting-access: compound element store reads the same list
 std/regex/searching/regex-matches-groups-replacements-and-splits-agree-with-a-reference-engine.hd	#3116	node@checked	runtime-exit in checked builds only
 lang/functions/declarations/impl-trait-nested-no-lift-list.hd	#3084		no-diagnostic: nested impl-trait List is lifted

@@ -291,6 +291,11 @@ impl Ck<'_, '_> {
         } else {
             want.and_then(|w| self.joins.hint(w)).or(want)
         };
+        if !self.place_operands.is_empty()
+            && let Some(&(_, v)) = (self.place_operands.iter()).find(|(at, _)| *at == n.index())
+        {
+            return Ok(v);
+        }
         if let Some((at, v)) = self.pipe_arg
             && at == n.index()
         {

@@ -15,10 +15,10 @@ fn map_add(m: &mut Map[string, i64], k: string) -> void:
 >   %0 = Retain %11 Entry local $1 #0 : ()
     m[&k] += 1
 >   %1 = Box #1 #0 : ()
->   %2 = Read borrow [$0] : &mut Map[string, i64]
->   %3 = Ref local frame [$1] : &string
->   %4 = Call std/ops/IndexMut.index_mut for Map[string, i64] [&string] via Impl (%2, %3) : &mut i64
->   %5 = LoanEnd [%3] : ()
+>   %2 = Ref local frame [$1] : &string
+>   %3 = Read borrow [$0] : &mut Map[string, i64]
+>   %4 = Call std/ops/IndexMut.index_mut for Map[string, i64] [&string] via Impl (%3, %2) : &mut i64
+>   %5 = LoanEnd [%2] : ()
 >   %6 = Drop [$1] : ()
 >   %7 = Read copy [*%4] : i64
 >   %8 = Prim Add [%7 1:i64] : i64
@@ -34,9 +34,9 @@ fn list_append(xs: &mut List[string], i: usize) -> void:
 > app/main/list_append
 >   local $0 xs: &mut List[string] [param read]
 >   local $1 i: usize [param read]
->   %0 = Read borrow [$0] : &mut List[string]
->   %1 = Read copy [$1] : usize
->   %2 = Call std/ops/IndexMut.index_mut for List[string] [usize] via Impl (%0, %1) : &mut string
+>   %0 = Read copy [$1] : usize
+>   %1 = Read borrow [$0] : &mut List[string]
+>   %2 = Call std/ops/IndexMut.index_mut for List[string] [usize] via Impl (%1, %0) : &mut string
 >   %3 = Read borrow [*%2] : string
 >   %4 = Intrinsic StrConcat [%3 "!"] : string
 >   %5 = Store [*%2] %4 : ()

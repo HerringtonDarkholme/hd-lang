@@ -33,21 +33,21 @@ fn add(rows: &mut List[Row], row: usize, at: usize, amount: i32) -> void:
 >   local $1 row: usize [param read]
 >   local $2 at: usize [param read]
 >   local $3 amount: i32 [param read]
->   %0 = Read borrow [$0] : &mut List[Row]
->   %1 = Read copy [$1] : usize
->   %2 = Call std/ops/IndexMut.index_mut for List[Row] [usize] via Impl (%0, %1) : &mut Row
->   %3 = Ref mut local [*%2 .cells] : &mut List[i32]
->   %4 = LoanBegin %3 #0 : ()
->   %5 = Read copy [$2] : usize
->   %6 = Read copy [$3] : i32
->   %7 = LoanBegin %3 #2 : ()
->   %8 = Call std/ops/IndexMut.index_mut for List[i32] [usize] via Impl (%3, %5) : &mut i32
->   %9 = Drop [%3] : ()
->   %10 = Drop [%2] : ()
+>   %0 = Read copy [$1] : usize
+>   %1 = Read copy [$2] : usize
+>   %2 = Read copy [$3] : i32
+>   %3 = Read borrow [$0] : &mut List[Row]
+>   %4 = Call std/ops/IndexMut.index_mut for List[Row] [usize] via Impl (%3, %0) : &mut Row
+>   %5 = Ref mut local [*%4 .cells] : &mut List[i32]
+>   %6 = LoanBegin %5 #0 : ()
+>   %7 = LoanBegin %5 #2 : ()
+>   %8 = Call std/ops/IndexMut.index_mut for List[i32] [usize] via Impl (%5, %1) : &mut i32
+>   %9 = Drop [%5] : ()
+>   %10 = Drop [%4] : ()
 >   %11 = Read copy [*%8] : i32
->   %12 = Prim Add [%11 %6] : i32
+>   %12 = Prim Add [%11 %2] : i32
 >   %13 = Store [*%8] %12 : ()
->   %14 = LoanClose %4 : ()
+>   %14 = LoanClose %6 : ()
 >   %15 = Drop [%8] : ()
 >   %16 = Block - : ()
 
@@ -140,21 +140,21 @@ fn add(rows: &mut List[Row], row: usize, at: usize, amount: i32) -> void:
 >   local $1 row: usize [param read]
 >   local $2 at: usize [param read]
 >   local $3 amount: i32 [param read]
->   %0 = Read borrow [$0] : &mut List[Row]
->   %1 = Read copy [$1] : usize
->   %2 = Call std/ops/IndexMut.index_mut for List[Row] [usize] via Impl (%0, %1) : &mut Row
->   %3 = Ref mut local [*%2 .cells] : &mut List[i32]
->   %4 = LoanBegin %3 #0 : ()
->   %5 = Read copy [$2] : usize
->   %6 = Read copy [$3] : i32
->   %7 = LoanBegin %3 #2 : ()
->   %8 = Call std/ops/IndexMut.index_mut for List[i32] [usize] via Impl (%3, %5) : &mut i32
->   %9 = Drop [%3] : ()
->   %10 = Drop [%2] : ()
+>   %0 = Read copy [$1] : usize
+>   %1 = Read copy [$2] : usize
+>   %2 = Read copy [$3] : i32
+>   %3 = Read borrow [$0] : &mut List[Row]
+>   %4 = Call std/ops/IndexMut.index_mut for List[Row] [usize] via Impl (%3, %0) : &mut Row
+>   %5 = Ref mut local [*%4 .cells] : &mut List[i32]
+>   %6 = LoanBegin %5 #0 : ()
+>   %7 = LoanBegin %5 #2 : ()
+>   %8 = Call std/ops/IndexMut.index_mut for List[i32] [usize] via Impl (%5, %1) : &mut i32
+>   %9 = Drop [%5] : ()
+>   %10 = Drop [%4] : ()
 >   %11 = Read copy [*%8] : i32
->   %12 = Prim Add [%11 %6] : i32
+>   %12 = Prim Add [%11 %2] : i32
 >   %13 = Store [*%8] %12 : ()
->   %14 = LoanClose %4 : ()
+>   %14 = LoanClose %6 : ()
 >   %15 = Drop [%8] : ()
 >   %16 = Block - : ()
 >   summary kept [] writes

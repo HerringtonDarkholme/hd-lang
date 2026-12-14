@@ -13,9 +13,9 @@ fn map_add(m: &mut Map[string, i64], k: string) -> void:
 > app/main/map_add
 >   local $0 m: &mut Map[string, i64] [param read]
 >   local $1 k: string [param read captured]
->   %0 = Read borrow [$0] : &mut Map[string, i64]
->   %1 = Ref local [$1] : &string
->   %2 = Call std/ops/IndexMut.index_mut for Map[string, i64] [&string] via Impl (%0, %1) : &mut i64
+>   %0 = Ref local [$1] : &string
+>   %1 = Read borrow [$0] : &mut Map[string, i64]
+>   %2 = Call std/ops/IndexMut.index_mut for Map[string, i64] [&string] via Impl (%1, %0) : &mut i64
 >   %3 = Read copy [*%2] : i64
 >   %4 = Prim Add [%3 1:i64] : i64
 >   %5 = Store [*%2] %4 : ()
@@ -26,9 +26,9 @@ fn list_append(xs: &mut List[string], i: usize) -> void:
 > app/main/list_append
 >   local $0 xs: &mut List[string] [param read]
 >   local $1 i: usize [param read]
->   %0 = Read borrow [$0] : &mut List[string]
->   %1 = Read copy [$1] : usize
->   %2 = Call std/ops/IndexMut.index_mut for List[string] [usize] via Impl (%0, %1) : &mut string
+>   %0 = Read copy [$1] : usize
+>   %1 = Read borrow [$0] : &mut List[string]
+>   %2 = Call std/ops/IndexMut.index_mut for List[string] [usize] via Impl (%1, %0) : &mut string
 >   %3 = Read copy [*%2] : string
 >   %4 = Intrinsic StrConcat [%3 "!"] : string
 >   %5 = Store [*%2] %4 : ()

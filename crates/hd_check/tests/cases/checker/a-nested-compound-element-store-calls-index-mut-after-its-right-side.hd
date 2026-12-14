@@ -1,0 +1,20 @@
+# @dump: tir
+# expr.assign.compound.index-place: a compound element store checks its
+# place's keys left to right, then its right side, then calls every
+# `index_mut` on the place's path, so the right side may read the list
+# the place is in. A computed root is checked first, with the keys.
+struct Row:
+    cells: List[i32] = [3, 4]
+
+fn nested(rows: &mut List[Row], at: usize) -> void:
+    rows[at].cells[0] += rows[at].cells[1] + rows[at].cells[0]
+
+fn grid(g: List[List[i32]], i: usize) -> List[List[i32]]:
+    let mut g = g
+    g[i][0] += g[i][1] + g[0][0]
+    g
+
+fn first(rows: &mut List[Row]) -> &mut List[Row]: rows
+
+fn computed(rows: &mut List[Row], at: usize) -> void:
+    first(rows)[at].cells[1] -= 1

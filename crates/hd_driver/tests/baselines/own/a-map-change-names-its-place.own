@@ -63,9 +63,9 @@ fn tally(mut counts: Map[string, i64], k: string) -> Map[string, i64]:
 >   %0 = FlagSet [$0] #2 : ()
 >   %2 = Box #0 #0 : ()
 >   %3 = Box #1 #0 : ()
->   %4 = Ref mut local frame [$0] : &mut Map[string, i64]
->   %5 = Ref local frame [$1] : &string
->   %6 = Call std/ops/IndexMut.index_mut for Map[string, i64] [&string] via Impl (%4, %5) : &mut i64
+>   %4 = Ref local frame [$1] : &string
+>   %5 = Ref mut local frame [$0] : &mut Map[string, i64]
+>   %6 = Call std/ops/IndexMut.index_mut for Map[string, i64] [&string] via Impl (%5, %4) : &mut i64
 >   %7 = LoanEnd [%5] : ()
 >   %8 = LoanEnd [%4] : ()
 >   %9 = Drop [$1] : ()

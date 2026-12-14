@@ -42,13 +42,13 @@ fn add(machine: &mut Machine, amount: i32) -> void:
 > app/main/add
 >   local $0 machine: &mut Machine [param read]
 >   local $1 amount: i32 [param read]
->   %0 = Ref mut local [*$0 .tape .cells] : &mut List[i32]
->   %1 = Read copy [*$0 .tape .position] : usize
->   %2 = Read copy [$1] : i32
->   %3 = Call std/ops/IndexMut.index_mut for List[i32] [usize] via Impl (%0, %1) : &mut i32
->   %4 = LoanEnd [%0] : ()
+>   %0 = Read copy [*$0 .tape .position] : usize
+>   %1 = Read copy [$1] : i32
+>   %2 = Ref mut local [*$0 .tape .cells] : &mut List[i32]
+>   %3 = Call std/ops/IndexMut.index_mut for List[i32] [usize] via Impl (%2, %0) : &mut i32
+>   %4 = LoanEnd [%2] : ()
 >   %5 = Read copy [*%3] : i32
->   %6 = Prim Add [%5 %2] : i32
+>   %6 = Prim Add [%5 %1] : i32
 >   %7 = Store [*%3] %6 : ()
 >   %8 = Drop [%3] : ()
 >   %9 = Block - : ()
@@ -129,13 +129,13 @@ fn add(machine: &mut Machine, amount: i32) -> void:
 > app/main/add
 >   local $0 machine: &mut Machine [param read]
 >   local $1 amount: i32 [param read]
->   %0 = Ref mut local [*$0 .tape .cells] : &mut List[i32]
->   %1 = Read copy [*$0 .tape .position] : usize
->   %2 = Read copy [$1] : i32
->   %3 = Call std/ops/IndexMut.index_mut for List[i32] [usize] via Impl (%0, %1) : &mut i32
->   %4 = LoanEnd [%0] : ()
+>   %0 = Read copy [*$0 .tape .position] : usize
+>   %1 = Read copy [$1] : i32
+>   %2 = Ref mut local [*$0 .tape .cells] : &mut List[i32]
+>   %3 = Call std/ops/IndexMut.index_mut for List[i32] [usize] via Impl (%2, %0) : &mut i32
+>   %4 = LoanEnd [%2] : ()
 >   %5 = Read copy [*%3] : i32
->   %6 = Prim Add [%5 %2] : i32
+>   %6 = Prim Add [%5 %1] : i32
 >   %7 = Store [*%3] %6 : ()
 >   %8 = Drop [%3] : ()
 >   %9 = Block - : ()
