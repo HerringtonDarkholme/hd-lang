@@ -2,24 +2,29 @@
 (module
   (import "fixture" "heap" (memory $heap 1))
   (import "fixture" "table0" (table $table0 2 funcref))
-  (func $"impl Table.tally" (param $self'1 i32) (param $marks i32) (param $counts i32) (param $column i32) (local $t0 i32) (local $value'1 i32) (local $self'2 i32) (local $value'2 i32) (local $self'3 i32)
+  (func $"impl Table.tally" (param $self'1 i32) (param $marks i32) (param $counts i32) (param $column i32) (local $t1 i32) (local $t0 i32) (local $value'1 i32) (local $self'2 i32) (local $value'2 i32) (local $self'3 i32)
     ;; 13 |         for r in 0..9:
+    local.get $self'1
+    i32.load $heap offset=8
+    local.set $t0
+    local.get $self'1
+    i32.load $heap
+    local.set $self'1
     loop
       block
         block
-          local.get $t0
+          local.get $t1
           i32.const 9
           i32.ge_u
           br_if 0
-          local.get $t0
+          local.get $t1
           local.tee $value'1
           i32.const 1
           i32.add
-          local.set $t0
+          local.set $t1
     ;; 14 |             hit := self.rows[column][r]
           local.get $column
-          local.get $self'1
-          i32.load $heap offset=8
+          local.get $t0
           i32.ge_u
           if
             i32.const 239 ;; &"index-out-of-bounds"
@@ -31,7 +36,6 @@
             unreachable
           end
           local.get $self'1
-          i32.load $heap
           local.get $column
           i32.const 12
           i32.mul
@@ -124,8 +128,7 @@
               local.set $self'2
     ;; 19 |                 counts[self.rows[hit][k]] -= 1
               local.get $value'1
-              local.get $self'1
-              i32.load $heap offset=8
+              local.get $t0
               i32.ge_u
               if
                 i32.const 239 ;; &"index-out-of-bounds"
@@ -137,7 +140,6 @@
                 unreachable
               end
               local.get $self'1
-              i32.load $heap
               local.get $value'1
               i32.const 12
               i32.mul

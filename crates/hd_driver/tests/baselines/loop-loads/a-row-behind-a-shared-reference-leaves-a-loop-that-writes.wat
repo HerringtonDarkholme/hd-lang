@@ -8,24 +8,29 @@
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "heap" (memory $heap 1))
   (import "fixture" "table0" (table $table0 3 funcref))
-  (func $"impl Table.mark" (param $self'1 i32) (param $marks i32) (param $row i32) (local $t0 i32) (local $value i32) (local $self'2 i32)
+  (func $"impl Table.mark" (param $self'1 i32) (param $marks i32) (param $row i32) (local $t1 i32) (local $t0 i32) (local $value i32) (local $self'2 i32)
     ;; 20 |         for c in 0..4:
+    local.get $self'1
+    i32.load $heap offset=8
+    local.set $t0
+    local.get $self'1
+    i32.load $heap
+    local.set $self'1
     loop
       block
         block
-          local.get $t0
+          local.get $t1
           i32.const 4
           i32.ge_u
           br_if 0
-          local.get $t0
+          local.get $t1
           local.tee $value
           i32.const 1
           i32.add
-          local.set $t0
+          local.set $t1
     ;; 21 |             marks[self.rows[row][c]] += 1
           local.get $row
-          local.get $self'1
-          i32.load $heap offset=8
+          local.get $t0
           i32.ge_u
           if
             i32.const 425 ;; &"index-out-of-bounds"
@@ -37,7 +42,6 @@
             unreachable
           end
           local.get $self'1
-          i32.load $heap
           local.get $row
           i32.const 12
           i32.mul

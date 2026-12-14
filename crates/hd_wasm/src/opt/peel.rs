@@ -52,21 +52,22 @@ fn plan(
     let mut multiple = HashSet::default();
     for i in start + 1..end - 1 {
         visit();
-        match b[i] {
-            Ins::Op(I::Br(n) | I::BrIf(n)) if n as usize == s.depth[i] - depth => return None,
+        let blocked = match b[i] {
+            Ins::Op(I::Br(n) | I::BrIf(n)) => n as usize == s.depth[i] - depth,
             Ins::LoadAll
             | Ins::Op(
                 I::BrTable(..) | I::AtomicFence | I::I32AtomicLoad(_) | I::I64AtomicLoad(_),
-            ) => return None,
+            ) => true,
             Ins::Op(I::LocalSet(x) | I::LocalTee(x)) => {
                 if !writes.insert(x) {
                     multiple.insert(x);
                 }
+                false
             }
-            ins if writes_memory(&ins) && !matches!(b[i + 1], Ins::Op(I::Unreachable)) => {
-                return None;
-            }
-            _ => {}
+            ins => writes_memory(&ins) && !matches!(b[i + 1], Ins::Op(I::Unreachable)),
+        };
+        if blocked {
+            return None;
         }
     }
     // Cutting the only backedge leaves a DAG in instruction order.
