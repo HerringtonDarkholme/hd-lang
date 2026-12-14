@@ -240,6 +240,7 @@
     local.get $xs
     i32.const 0
     local.set $xs
+    i32.load $heap
     local.set $t1
     block
       loop
@@ -253,7 +254,6 @@
         i32.add
         local.set $xs
         local.get $t1
-        i32.load $heap
         local.get $at
         i32.const 8
         i32.mul

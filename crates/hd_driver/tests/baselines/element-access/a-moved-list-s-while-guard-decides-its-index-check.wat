@@ -2119,10 +2119,22 @@
     i32.store $heap offset=36
     ;; 28 |     while at < bytes.len():
     block
+      local.get $at
+      local.get $t0
+      i32.load $heap offset=16
+      local.tee $text.0
+      i32.lt_u
+      i32.eqz
+      br_if 0
+    ;; 29 |         at += 1
+      local.get $at
+      i32.const 1
+      i32.add
+      local.set $at
+    ;; 28 |     while at < bytes.len():
       loop
         local.get $at
-        local.get $t0
-        i32.load $heap offset=16
+        local.get $text.0
         i32.lt_u
         i32.eqz
         br_if 1
@@ -2893,10 +2905,22 @@
     i32.store $heap offset=36
     ;; 28 |     while at < bytes.len():
     block
+      local.get $at
+      local.get $t0
+      i32.load $heap offset=16
+      local.tee $text
+      i32.lt_u
+      i32.eqz
+      br_if 0
+    ;; 29 |         at += 1
+      local.get $at
+      i32.const 1
+      i32.add
+      local.set $at
+    ;; 28 |     while at < bytes.len():
       loop
         local.get $at
-        local.get $t0
-        i32.load $heap offset=16
+        local.get $text
         i32.lt_u
         i32.eqz
         br_if 1
@@ -3464,10 +3488,22 @@
     i32.store $heap offset=36
     ;; 28 |     while at < bytes.len():
     block
+      local.get $at
+      local.get $t0
+      i32.load $heap offset=16
+      local.tee $text.0
+      i32.lt_u
+      i32.eqz
+      br_if 0
+    ;; 29 |         at += 1
+      local.get $at
+      i32.const 1
+      i32.add
+      local.set $at
+    ;; 28 |     while at < bytes.len():
       loop
         local.get $at
-        local.get $t0
-        i32.load $heap offset=16
+        local.get $text.0
         i32.lt_u
         i32.eqz
         br_if 1
@@ -4248,10 +4284,22 @@
     i32.store $heap offset=36
     ;; 28 |     while at < bytes.len():
     block
+      local.get $at
+      local.get $t0
+      i32.load $heap offset=16
+      local.tee $text
+      i32.lt_u
+      i32.eqz
+      br_if 0
+    ;; 29 |         at += 1
+      local.get $at
+      i32.const 1
+      i32.add
+      local.set $at
+    ;; 28 |     while at < bytes.len():
       loop
         local.get $at
-        local.get $t0
-        i32.load $heap offset=16
+        local.get $text
         i32.lt_u
         i32.eqz
         br_if 1

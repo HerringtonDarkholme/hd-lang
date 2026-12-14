@@ -108,7 +108,11 @@
     local.get $idx
     i32.const 0
     local.set $idx
+    i32.load $heap
     local.set $t1
+    local.get $xs
+    i32.load $heap
+    local.set $xs
     block
       loop
         block
@@ -123,7 +127,6 @@
             i32.add
             local.set $idx
             local.get $t1
-            i32.load $heap
             local.get $at
             i32.const 4
             i32.mul
@@ -136,13 +139,10 @@
             i32.lt_u
             if
     ;; 25 |             total += xs[*i]
-              local.get $at
-              i32.load $heap
-              local.set $at
               local.get $total
               local.get $xs
-              i32.load $heap
               local.get $at
+              i32.load $heap
               i32.const 4
               i32.mul
               i32.add

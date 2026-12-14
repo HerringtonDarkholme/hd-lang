@@ -2,7 +2,7 @@
 (module
   (import "fixture" "heap" (memory $heap 1))
   (import "fixture" "table0" (table $table0 2 funcref))
-  (func $replaced (param $header i32) (param $next i32) (param $n i32) (result i32) (local $old i32) (local $total i32)
+  (func $replaced (param $header i32) (param $next i32) (param $n i32) (result i32) (local $old i32) (local $total i32) (local $t0 i32)
     ;; 8 |     old := header.items
     local.get $header
     i32.load $heap
@@ -15,86 +15,76 @@
     i32.const 0
     local.set $header
     block
-      local.get $old
-      i32.const 16
-      i32.shr_u
+      local.get $header
+      local.get $n
+      i32.ge_u
+      br_if 0
+      local.get $header
+      local.tee $next
       i32.const 1
       i32.add
-      memory.size $heap
-      i32.lt_u
+      local.set $header
+    ;; 12 |         total += old[i]
+      local.get $next
+      local.get $old
+      i32.load $heap offset=8
+      local.tee $t0
+      i32.ge_u
       if
-        local.get $n
-        local.get $old
-        i32.load $heap offset=8
-        i32.le_u
-        if
-          block
-            loop
-              local.get $header
-              local.get $n
-              i32.ge_u
-              br_if 1
-              local.get $header
-              local.tee $next
-              i32.const 1
-              i32.add
-              local.set $header
-    ;; 12 |         total += old[i]
-              local.get $total
-              local.get $old
-              i32.load $heap
-              local.get $next
-              i32.const 4
-              i32.mul
-              i32.add
-              i32.load $heap
-              i32.add
-              local.set $total
-    ;; 11 |     for i in 0..n:
-              br 0
-            end
-          end
-          br 2
-        end
+        i32.const 239 ;; &"index-out-of-bounds"
+        i32.const 19
+        i32.const 258 ;; &"list index out of bounds"
+        i32.const 24
+        i32.const 0
+        call_indirect $table0 (param i32 i32 i32 i32)
+        unreachable
       end
-      block
-        loop
-          local.get $header
-          local.get $n
-          i32.ge_u
-          br_if 1
-          local.get $header
-          local.tee $next
-          i32.const 1
-          i32.add
-          local.set $header
-    ;; 12 |         total += old[i]
-          local.get $next
-          local.get $old
-          i32.load $heap offset=8
-          i32.ge_u
-          if
-            i32.const 239 ;; &"index-out-of-bounds"
-            i32.const 19
-            i32.const 258 ;; &"list index out of bounds"
-            i32.const 24
-            i32.const 0
-            call_indirect $table0 (param i32 i32 i32 i32)
-            unreachable
-          end
-          local.get $total
-          local.get $old
-          i32.load $heap
-          local.get $next
-          i32.const 4
-          i32.mul
-          i32.add
-          i32.load $heap
-          i32.add
-          local.set $total
+      local.get $total
+      local.get $old
+      i32.load $heap
+      local.tee $old
+      local.get $next
+      i32.const 4
+      i32.mul
+      i32.add
+      i32.load $heap
+      i32.add
+      local.set $total
     ;; 11 |     for i in 0..n:
-          br 0
+      loop
+        local.get $header
+        local.get $n
+        i32.ge_u
+        br_if 1
+        local.get $header
+        local.tee $next
+        i32.const 1
+        i32.add
+        local.set $header
+    ;; 12 |         total += old[i]
+        local.get $next
+        local.get $t0
+        i32.ge_u
+        if
+          i32.const 239 ;; &"index-out-of-bounds"
+          i32.const 19
+          i32.const 258 ;; &"list index out of bounds"
+          i32.const 24
+          i32.const 0
+          call_indirect $table0 (param i32 i32 i32 i32)
+          unreachable
         end
+        local.get $total
+        local.get $old
+        local.get $next
+        i32.const 4
+        i32.mul
+        i32.add
+        i32.load $heap
+        i32.add
+        local.set $total
+    ;; 11 |     for i in 0..n:
+        br 0
       end
     end
     ;; 13 |     total

@@ -38,7 +38,7 @@
     i32.add
     global.set $stack
   )
-  (func $"impl[K < Eq & Hash, V] Map[K, V] #2.find_index[u32, u32]" (param $t0 i32) (param $t3 i32) (result i32 i32) (local $t1 i32) (local $t2 i32) (local $t4 i32) (local $t5 i64) (local $t6 i32) (local $t7 i32) (local $t8 i64) (local $t9 i64) (local $t11 i32) (local $t12 i32) (local $t13 i32) (local $t10 i32)
+  (func $"impl[K < Eq & Hash, V] Map[K, V] #2.find_index[u32, u32]" (param $t0 i32) (param $t4 i32) (result i32 i32) (local $t1 i32) (local $t2 i32) (local $t3 i32) (local $t5 i64) (local $t6 i32) (local $t7 i32) (local $t8 i64) (local $t9 i64) (local $t11 i32) (local $t12 i32) (local $t13 i32) (local $t10 i32)
     block
     ;; (no span)
       local.get $t0
@@ -59,28 +59,32 @@
       local.set $t2
       local.get $t0
       i32.load $heap
+      local.tee $t3
       local.get $t1
       i32.const 16
       i32.mul
       i32.add
       local.set $t1
-      local.get $t3
+      local.get $t4
       local.get $t0
       i64.load $heap offset=8
       call $"hash_key[&u32]"
-      local.tee $t4
+      local.tee $t0
       i32.const 127
       i32.and
       i64.extend_i32_u
       i64.const 72340172838076673
       i64.mul
       local.set $t5
-      local.get $t4
+      local.get $t0
       i32.const 7
       i32.shr_u
       local.get $t2
       i32.and
       local.set $t6
+      local.get $t4
+      i32.load $heap
+      local.set $t4
       loop
         local.get $t1
         local.get $t6
@@ -113,6 +117,7 @@
             i64.ne
             i32.eqz
             br_if 1
+            local.get $t3
             local.get $t10
             local.get $t9
             i64.ctz
@@ -124,10 +129,6 @@
             i32.add
             i32.load $heap
             local.tee $t11
-            local.set $t12
-            local.get $t0
-            i32.load $heap
-            local.get $t12
             i32.const 16
             i32.mul
             i32.add
@@ -152,13 +153,12 @@
                 br 1
               end
               local.get $t12
-              local.get $t4
+              local.get $t0
               i32.eq
               if
                 local.get $t13
                 i32.load $heap
-                local.get $t3
-                i32.load $heap
+                local.get $t4
                 i32.eq
                 if
                   i32.const 1

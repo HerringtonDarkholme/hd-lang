@@ -1320,7 +1320,7 @@
     i32.add
     global.set $stack
   )
-  (func $"impl[K < Clone & Eq & Hash, V < Clone] Map[K, V].entries[string, i32]" (param $t1 i32) (result i32 i32 i32) (local $t2 i32) (local $t3 i32) (local $t4 i32) (local $t9 i32) (local $t5 i32) (local $t7 i32) (local $t6 i32) (local $t8 i32) (local $t10 i32) (local $t0 i32)
+  (func $"impl[K < Clone & Eq & Hash, V < Clone] Map[K, V].entries[string, i32]" (param $t1 i32) (result i32 i32 i32) (local $t2 i32) (local $t3 i32) (local $t4 i32) (local $t9 i32) (local $t5 i32) (local $t8 i32) (local $t6 i32) (local $t7 i32) (local $t10 i32) (local $t0 i32)
     ;; (no span)
     global.get $stack
     global.get $stack_limit
@@ -1351,35 +1351,37 @@
     block
       loop
         block
+          local.get $t5
+          i32.load $heap offset=24
+          local.set $t6
+          local.get $t5
+          i32.load $heap
+          local.set $t7
           block
             loop
               local.get $t1
-              local.get $t5
-              i32.load $heap offset=24
+              local.get $t6
               i32.lt_u
               i32.eqz
               br_if 1
+              local.get $t7
               local.get $t1
               local.get $t1
               i32.const 1
               i32.add
               local.set $t1
-              local.set $t6
-              local.get $t5
-              i32.load $heap
-              local.get $t6
               i32.const 16
               i32.mul
               i32.add
-              local.set $t6
+              local.set $t8
               block
                 block
                   block
-                    local.get $t6
+                    local.get $t8
                     i32.load $heap
                     i32.eqz
                     br_if 1
-                    local.get $t6
+                    local.get $t8
                     i32.const 12
                     i32.add
                     local.set $t7
@@ -1400,20 +1402,20 @@
           i32.const 0
           i32.const 0
           local.set $t7
-          local.set $t6
+          local.set $t8
         end
         block
           block
             block
-              local.get $t6
+              local.get $t8
               i32.eqz
               br_if 1
               br 0
               unreachable
             end
-            local.get $t6
+            local.get $t8
             i32.load $heap
-            local.get $t6
+            local.get $t8
             i32.load $heap offset=4
             local.set $t6
             local.tee $t8
@@ -2856,7 +2858,7 @@
     i32.add
     global.set $stack
   )
-  (func $"impl[K < Clone & Eq & Hash, V < Clone] Map[K, V].entries[string, i32]" (param $t1 i32) (result i32 i32 i32) (local $t2 i32) (local $t3 i32) (local $t9 i32) (local $t4 i32) (local $t5 i32) (local $t7 i32) (local $t6 i32) (local $t8 i32) (local $t10 i32) (local $t0 i32)
+  (func $"impl[K < Clone & Eq & Hash, V < Clone] Map[K, V].entries[string, i32]" (param $t1 i32) (result i32 i32 i32) (local $t2 i32) (local $t3 i32) (local $t9 i32) (local $t4 i32) (local $t5 i32) (local $t8 i32) (local $t6 i32) (local $t7 i32) (local $t10 i32) (local $t0 i32)
     ;; (no span)
     global.get $stack
     global.get $stack_limit
@@ -2889,35 +2891,37 @@
     block
       loop
         block
+          local.get $t5
+          i32.load $heap offset=24
+          local.set $t6
+          local.get $t5
+          i32.load $heap
+          local.set $t7
           block
             loop
               local.get $t1
-              local.get $t5
-              i32.load $heap offset=24
+              local.get $t6
               i32.lt_u
               i32.eqz
               br_if 1
+              local.get $t7
               local.get $t1
               local.get $t1
               i32.const 1
               i32.add
               local.set $t1
-              local.set $t6
-              local.get $t5
-              i32.load $heap
-              local.get $t6
               i32.const 16
               i32.mul
               i32.add
-              local.set $t6
+              local.set $t8
               block
                 block
                   block
-                    local.get $t6
+                    local.get $t8
                     i32.load $heap
                     i32.eqz
                     br_if 1
-                    local.get $t6
+                    local.get $t8
                     i32.const 12
                     i32.add
                     local.set $t7
@@ -2938,20 +2942,20 @@
           i32.const 0
           i32.const 0
           local.set $t7
-          local.set $t6
+          local.set $t8
         end
         block
           block
             block
-              local.get $t6
+              local.get $t8
               i32.eqz
               br_if 1
               br 0
               unreachable
             end
-            local.get $t6
+            local.get $t8
             i32.load $heap
-            local.get $t6
+            local.get $t8
             i32.load $heap offset=4
             local.set $t6
             local.tee $t8

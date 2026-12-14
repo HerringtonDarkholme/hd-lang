@@ -17,6 +17,50 @@
     local.set $xs
     local.set $t1
     block
+      local.get $xs
+      local.tee $at
+      local.get $t0
+      i32.ge_u
+      br_if 0
+      local.get $at
+      i32.const 1
+      i32.add
+      local.set $xs
+      local.get $t1
+      i32.load $heap
+      local.tee $t1
+      local.get $at
+      i32.const 8
+      i32.mul
+      i32.add
+      local.set $at
+    ;; 73 |         total += x.first().len()
+      local.get $at
+      local.set $item
+      block
+        block
+          block
+            local.get $at
+            i32.load $heap
+            i32.eqz
+            br_if 1
+            br 0
+            unreachable
+          end
+          br 1
+        end
+        i32.const 420 ;; &"nothing"
+        i32.const 7
+        i32.const 1
+        call_indirect $table0 (param i32 i32)
+        unreachable
+      end
+      local.get $total
+      local.get $item
+      i32.load $heap offset=4
+      i32.add
+      local.set $total
+    ;; 72 |     for x in xs:
       loop
         local.get $xs
         local.tee $at
@@ -28,7 +72,6 @@
         i32.add
         local.set $xs
         local.get $t1
-        i32.load $heap
         local.get $at
         i32.const 8
         i32.mul

@@ -5,9 +5,33 @@
   (func $unary_test (param $items i32) (param $again i32) (param $key i32) (result i32) (local $total i32) (local $t0 i32)
     ;; ...
     block
+      ;; ...
+    ;; 17 |         total += items[key]
+      local.get $key
+      local.get $t0
+      i32.ge_u
+      if
+        i32.const 239 ;; &"index-out-of-bounds"
+        i32.const 19
+        i32.const 258 ;; &"list index out of bounds"
+        i32.const 24
+        i32.const 0
+        call_indirect $table0 (param i32 i32 i32 i32)
+        unreachable
+      end
+      local.get $total
+      local.get $items
+      local.get $key
+      i32.const 4
+      i32.mul
+      i32.add
+      i32.load $heap
+      local.tee $items
+      i32.add
+      local.set $total
+      ;; ...
       loop
         ;; ...
-    ;; 17 |         total += items[key]
         local.get $key
         local.get $t0
         i32.ge_u
@@ -22,11 +46,6 @@
         end
         local.get $total
         local.get $items
-        local.get $key
-        i32.const 4
-        i32.mul
-        i32.add
-        i32.load $heap
         i32.add
         local.set $total
         ;; ...

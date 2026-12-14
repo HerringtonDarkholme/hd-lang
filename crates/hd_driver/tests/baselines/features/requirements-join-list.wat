@@ -1532,6 +1532,32 @@
           local.set $self.buffer.capacity
           local.set $self.buffer.ptr
           block
+            local.get $self.buffer.capacity
+            local.tee $keys.buffer.capacity
+            local.get $t1
+            i32.ge_u
+            br_if 0
+            local.get $keys.buffer.capacity
+            i32.const 1
+            i32.add
+            local.set $self.buffer.capacity
+            local.get $self.buffer.ptr
+            i32.load $heap
+            local.tee $self.buffer.ptr
+            local.get $keys.buffer.capacity
+            i32.const 8
+            i32.mul
+            i32.add
+            local.set $r
+    ;; 19 |         n += r.len()
+            local.get $r
+            i32.load $heap offset=4
+            local.set $keys.buffer.capacity
+            local.get $keys.buffer.ptr
+            local.get $keys.buffer.capacity
+            i32.add
+            local.set $keys.buffer.ptr
+    ;; 18 |     for r in &results:
             loop
               local.get $self.buffer.capacity
               local.tee $keys.buffer.capacity
@@ -1543,7 +1569,6 @@
               i32.add
               local.set $self.buffer.capacity
               local.get $self.buffer.ptr
-              i32.load $heap
               local.get $keys.buffer.capacity
               i32.const 8
               i32.mul

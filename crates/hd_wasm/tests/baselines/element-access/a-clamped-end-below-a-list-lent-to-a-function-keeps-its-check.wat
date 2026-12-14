@@ -3,91 +3,81 @@
   (import "fixture" "release_value[List[u8]]" (func $"release_value[List[u8]]" (param i32)))
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 2 funcref))
-  (func $lent (param $n i32) (result i32) (local $t1 i32) (local $size i32) (local $t0 i32) (local $found i32)
+  (func $lent (param $n i32) (result i32) (local $t0 i32) (local $size i32) (local $t3 i32) (local $t2 i32) (local $t1 i32) (local $found i32)
     ;; ...
     ;; 17 |     for x in 0..e:
     i32.const 0
     local.set $n
     block
-      local.get $t0
-      i32.const 16 ;; &"heap-exhausted"
-      i32.shr_u
+      local.get $n
+      local.get $size
+      i32.ge_u
+      br_if 0
+      local.get $n
+      local.tee $t0
       i32.const 1
       i32.add
-      memory.size $heap
-      i32.lt_u
+      local.set $n
+    ;; 18 |         found += usize(counts[x])
+      local.get $t0
+      local.get $t1
+      i32.load $heap offset=56
+      local.tee $t2
+      i32.ge_u
       if
-        local.get $size
-        local.get $t0
-        i32.load $heap offset=56
-        i32.le_u
-        if
-          block
-            loop
-              local.get $n
-              local.get $size
-              i32.ge_u
-              br_if 1
-              local.get $n
-              local.tee $t1
-              i32.const 1
-              i32.add
-              local.set $n
-    ;; 18 |         found += usize(counts[x])
-              local.get $found
-              local.get $t0
-              i32.load $heap offset=48
-              local.get $t1
-              i32.add
-              i32.load8_u $heap
-              i32.add
-              local.set $found
-    ;; 17 |     for x in 0..e:
-              br 0
-            end
-          end
-          br 2
-        end
+        i32.const 391 ;; &"index-out-of-bounds"
+        i32.const 19
+        i32.const 410 ;; &"list index out of bounds"
+        i32.const 24
+        i32.const 0
+        call_indirect $table0 (param i32 i32 i32 i32)
+        unreachable
       end
-      block
-        loop
-          local.get $n
-          local.get $size
-          i32.ge_u
-          br_if 1
-          local.get $n
-          local.tee $t1
-          i32.const 1
-          i32.add
-          local.set $n
-    ;; 18 |         found += usize(counts[x])
-          local.get $t1
-          local.get $t0
-          i32.load $heap offset=56
-          i32.ge_u
-          if
-            i32.const 391 ;; &"index-out-of-bounds"
-            i32.const 19
-            i32.const 410 ;; &"list index out of bounds"
-            i32.const 24
-            i32.const 0
-            call_indirect $table0 (param i32 i32 i32 i32)
-            unreachable
-          end
-          local.get $found
-          local.get $t0
-          i32.load $heap offset=48
-          local.get $t1
-          i32.add
-          i32.load8_u $heap
-          i32.add
-          local.set $found
+      local.get $found
+      local.get $t1
+      i32.load $heap offset=48
+      local.tee $t3
+      local.get $t0
+      i32.add
+      i32.load8_u $heap
+      i32.add
+      local.set $found
     ;; 17 |     for x in 0..e:
-          br 0
+      loop
+        local.get $n
+        local.get $size
+        i32.ge_u
+        br_if 1
+        local.get $n
+        local.tee $t0
+        i32.const 1
+        i32.add
+        local.set $n
+    ;; 18 |         found += usize(counts[x])
+        local.get $t0
+        local.get $t2
+        i32.ge_u
+        if
+          i32.const 391 ;; &"index-out-of-bounds"
+          i32.const 19
+          i32.const 410 ;; &"list index out of bounds"
+          i32.const 24
+          i32.const 0
+          call_indirect $table0 (param i32 i32 i32 i32)
+          unreachable
         end
+        local.get $found
+        local.get $t3
+        local.get $t0
+        i32.add
+        i32.load8_u $heap
+        i32.add
+        local.set $found
+    ;; 17 |     for x in 0..e:
+        br 0
       end
     end
-    local.get $t0
+    local.get $t1
     i32.const 48
     i32.add
     call $"release_value[List[u8]]"

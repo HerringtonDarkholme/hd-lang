@@ -2,13 +2,14 @@
 (module
   (import "fixture" "heap" (memory $heap 1))
   (func $sum (param $xs i32) (result i64) (local $total i64) (local $t0 i32) (local $t1 i32) (local $at i32)
-    ;; 11 |     for x in xs:
+    ;; 10 |     for x in xs:
     local.get $xs
     i32.load $heap offset=8
     local.set $t0
     local.get $xs
     i32.const 0
     local.set $xs
+    i32.load $heap
     local.set $t1
     block
       loop
@@ -22,23 +23,22 @@
         i32.add
         local.set $xs
         local.get $t1
-        i32.load $heap
         local.get $at
         i32.const 8
         i32.mul
         i32.add
         local.set $at
-    ;; 12 |         total = total + *x
+    ;; 11 |         total = total + *x
         local.get $total
         local.get $at
         i64.load $heap
         i64.add
         local.set $total
-    ;; 11 |     for x in xs:
+    ;; 10 |     for x in xs:
         br 0
       end
     end
-    ;; 13 |     total
+    ;; 12 |     total
     local.get $total
   )
 )

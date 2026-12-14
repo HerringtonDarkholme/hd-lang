@@ -227,7 +227,7 @@
     i32.add
     global.set $stack
   )
-  (func $by_ref (param $m i32) (result i32) (local $n i32) (local $t0 i32) (local $t1 i32) (local $value i32) (local $index i32)
+  (func $by_ref (param $m i32) (result i32) (local $n i32) (local $t0 i32) (local $t1 i32) (local $key i32) (local $t2 i32) (local $t3 i32)
     ;; 14 |     for (_, v) in m:
     local.get $m
     i32.load $heap offset=20
@@ -239,38 +239,40 @@
     block
       loop
         block
+          local.get $t1
+          i32.load $heap offset=24
+          local.set $t2
+          local.get $t1
+          i32.load $heap
+          local.set $t3
           block
             loop
               local.get $m
-              local.get $t1
-              i32.load $heap offset=24
+              local.get $t2
               i32.lt_u
               i32.eqz
               br_if 1
+              local.get $t3
               local.get $m
               local.get $m
               i32.const 1
               i32.add
               local.set $m
-              local.set $index
-              local.get $t1
-              i32.load $heap
-              local.get $index
               i32.const 20
               i32.mul
               i32.add
-              local.set $index
+              local.set $key
               block
                 block
                   block
-                    local.get $index
+                    local.get $key
                     i32.load $heap
                     i32.eqz
                     br_if 1
-                    local.get $index
+                    local.get $key
                     i32.const 8
                     i32.add
-                    local.set $value
+                    local.set $t3
                     br 0
                     unreachable
                   end
@@ -287,13 +289,13 @@
           end
           i32.const 0
           i32.const 0
-          local.set $value
-          local.set $index
+          local.set $t3
+          local.set $key
         end
         block
           block
             block
-              local.get $index
+              local.get $key
               i32.eqz
               br_if 1
               br 0
@@ -301,7 +303,7 @@
             end
     ;; 15 |         n += v.len()
             local.get $n
-            local.get $value
+            local.get $t3
             i32.load $heap offset=4
             i32.add
             local.set $n

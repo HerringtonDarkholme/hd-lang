@@ -52,13 +52,12 @@
     i32.store $heap offset=36
     ;; 10 |     for p in &xs:
     local.get $t0
-    i32.const 8
-    i32.add
     i32.const 0
     local.get $t0
     i32.load $heap offset=16
     local.set $t1
     local.set $t2
+    i32.load $heap offset=8
     local.set $t3
     block
       loop
@@ -72,7 +71,6 @@
         i32.add
         local.set $t2
         local.get $t3
-        i32.load $heap
         local.get $at
         i32.const 8
         i32.mul
@@ -240,6 +238,7 @@
     local.get $r
     i32.const 0
     local.set $r
+    i32.load $heap
     local.set $t1
     block
       loop
@@ -253,7 +252,6 @@
         i32.add
         local.set $r
         local.get $t1
-        i32.load $heap
         local.get $at
         i32.const 8
         i32.mul

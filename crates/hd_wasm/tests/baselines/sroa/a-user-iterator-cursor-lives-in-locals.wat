@@ -37,26 +37,30 @@
     ;; 17 |         value := self.list[self.at]
     local.get $t1
   )
-  (func $total (param $xs i32) (result i64) (local $s i64) (local $t0 i32) (local $x i64)
+  (func $total (param $xs i32) (result i64) (local $s i64) (local $t1 i32) (local $t0 i32) (local $x i64)
     ;; 23 |     for x in Cursor { list: xs, at: 0 }:
+    local.get $xs
+    i32.load $heap offset=8
+    local.set $t0
+    local.get $xs
+    i32.load $heap
+    local.set $xs
     block
       loop
+        local.get $t1
         local.get $t0
-        local.get $xs
-        i32.load $heap offset=8
         i32.ge_u
         br_if 1
         local.get $xs
-        i32.load $heap
-        local.get $t0
+        local.get $t1
         i32.const 8
         i32.mul
         i32.add
         i64.load $heap
-        local.get $t0
+        local.get $t1
         i32.const 1
         i32.add
-        local.set $t0
+        local.set $t1
         local.set $x
     ;; 24 |         s += x
         local.get $s

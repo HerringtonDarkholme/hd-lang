@@ -25,6 +25,8 @@
     i32.sub
     local.tee $t0
     global.set $stack
+    i32.const 0
+    local.set $t1
     block
       block
         local.get $t1
@@ -198,116 +200,106 @@
     i32.const 0
     local.set $size
     block
-      local.get $t0
-      i32.const 16 ;; &"heap-exhausted"
-      i32.shr_u
-      i32.const 1
-      i32.add
-      memory.size $heap
-      i32.lt_u
-      if
-        local.get $n
-        local.get $t0
-        i32.load $heap offset=56
-        i32.le_u
-        if
-          block
-            loop
-              block
-                block
-                  local.get $size
-                  local.get $n
-                  i32.ge_u
-                  br_if 3
-                  local.get $size
-                  local.tee $t1
-                  i32.const 1
-                  i32.add
-                  local.set $size
+      block
+        block
+          local.get $size
+          local.get $n
+          i32.ge_u
+          br_if 2
+          local.get $size
+          local.tee $t1
+          i32.const 1
+          i32.add
+          local.set $size
     ;; 17 |         if counts[x] > min_tags:
-                  local.get $t0
-                  i32.load $heap offset=48
-                  local.get $t1
-                  i32.add
-                  i32.load8_u $heap
-                  local.get $min_tags
-                  i32.gt_u
-                  if
-    ;; 18 |             min_tags = counts[x]
-                    local.get $t0
-                    i32.load $heap offset=48
-                    local.get $t1
-                    i32.add
-                    i32.load8_u $heap
-                    local.set $min_tags
-    ;; 19 |             best = x
-                    local.get $t1
-                    local.set $best
-    ;; 17 |         if counts[x] > min_tags:
-                  end
-    ;; 16 |     for x in 0..n:
-                  br 1
-                end
-              end
-              br 0
-            end
+          local.get $t1
+          local.get $t0
+          i32.load $heap offset=56
+          local.tee $t2
+          i32.ge_u
+          if
+            i32.const 391 ;; &"index-out-of-bounds"
+            i32.const 19
+            i32.const 410 ;; &"list index out of bounds"
+            i32.const 24
+            i32.const 0
+            call_indirect $table0 (param i32 i32 i32 i32)
+            unreachable
           end
-          br 2
+          local.get $t0
+          i32.load $heap offset=48
+          local.tee $t3
+          local.get $t1
+          i32.add
+          i32.load8_u $heap
+          local.get $min_tags
+          i32.gt_u
+          if
+    ;; 18 |             min_tags = counts[x]
+            local.get $t0
+            i32.load $heap offset=48
+            local.get $t1
+            i32.add
+            i32.load8_u $heap
+            local.set $min_tags
+    ;; 19 |             best = x
+            local.get $t1
+            local.set $best
+    ;; 17 |         if counts[x] > min_tags:
+          end
+    ;; 16 |     for x in 0..n:
+          br 1
         end
       end
-      block
-        loop
+      loop
+        block
           block
-            block
-              local.get $size
-              local.get $n
-              i32.ge_u
-              br_if 3
-              local.get $size
-              local.tee $t1
-              i32.const 1
-              i32.add
-              local.set $size
+            local.get $size
+            local.get $n
+            i32.ge_u
+            br_if 3
+            local.get $size
+            local.tee $t1
+            i32.const 1
+            i32.add
+            local.set $size
     ;; 17 |         if counts[x] > min_tags:
-              local.get $t1
-              local.get $t0
-              i32.load $heap offset=56
-              i32.ge_u
-              if
-                i32.const 391 ;; &"index-out-of-bounds"
-                i32.const 19
-                i32.const 410 ;; &"list index out of bounds"
-                i32.const 24
-                i32.const 0
-                call_indirect $table0 (param i32 i32 i32 i32)
-                unreachable
-              end
+            local.get $t1
+            local.get $t2
+            i32.ge_u
+            if
+              i32.const 391 ;; &"index-out-of-bounds"
+              i32.const 19
+              i32.const 410 ;; &"list index out of bounds"
+              i32.const 24
+              i32.const 0
+              call_indirect $table0 (param i32 i32 i32 i32)
+              unreachable
+            end
+            local.get $t3
+            local.get $t1
+            i32.add
+            i32.load8_u $heap
+            local.get $min_tags
+            i32.gt_u
+            if
+    ;; 18 |             min_tags = counts[x]
               local.get $t0
               i32.load $heap offset=48
               local.get $t1
               i32.add
               i32.load8_u $heap
-              local.get $min_tags
-              i32.gt_u
-              if
-    ;; 18 |             min_tags = counts[x]
-                local.get $t0
-                i32.load $heap offset=48
-                local.get $t1
-                i32.add
-                i32.load8_u $heap
-                local.set $min_tags
+              local.set $min_tags
     ;; 19 |             best = x
-                local.get $t1
-                local.set $best
+              local.get $t1
+              local.set $best
     ;; 17 |         if counts[x] > min_tags:
-              end
-    ;; 16 |     for x in 0..n:
-              br 1
             end
+    ;; 16 |     for x in 0..n:
+            br 1
           end
-          br 0
         end
+        br 0
       end
     end
     local.get $t0

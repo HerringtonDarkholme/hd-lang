@@ -14,7 +14,7 @@
     local.get $needle.end
     return_call $"impl[T < Eq, 'a] Span[T, 'a].index_of_span[u8]"
   )
-  (func $"impl[T < Eq, 'a] Span[T, 'a].index_of_span[u8]" (param $t0 i32) (param $t6 i32) (param $t4 i32) (param $t3 i32) (result i32 i32) (local $t19 i32) (local $t18 i32) (local $t1 i32) (local $t2 i32) (local $t5 i32) (local $t7 i32) (local $t10 i32) (local $t9 i32) (local $t8 i32) (local $t11 i32) (local $t12 i32) (local $t13 i32) (local $t17 i32) (local $t14 i32) (local $t15 v128) (local $t16 i32)
+  (func $"impl[T < Eq, 'a] Span[T, 'a].index_of_span[u8]" (param $t0 i32) (param $t6 i32) (param $t4 i32) (param $t3 i32) (result i32 i32) (local $t28 i32) (local $t27 i32) (local $t1 i32) (local $t2 i32) (local $t5 i32) (local $t7 i32) (local $t10 i32) (local $t9 i32) (local $t8 i32) (local $t11 i32) (local $t12 i32) (local $t13 i32) (local $t16 i32) (local $t26 v128) (local $t14 i32) (local $t15 i32) (local $t17 i32) (local $t18 i32) (local $t19 i32) (local $t20 i32) (local $t21 i32) (local $t22 i32) (local $t23 i32) (local $t24 i32) (local $t25 i32)
     block
       block
     ;; (no span)
@@ -70,243 +70,264 @@
           local.get $t13
           i32.eqz
           if
-            local.get $t12
-            local.get $t2
-            i32.le_u
-            local.get $t2
-            i32.const -5
-            i32.le_u
-            i32.and
-            local.get $t0
-            i32.const 16
-            i32.shr_u
-            i32.const 1
-            i32.add
-            memory.size $heap
-            i32.lt_u
-            if (result i32)
-              local.get $t2
-              local.get $t0
-              i32.load $heap offset=8
-              i32.le_u
-            else
-              i32.const 0
-            end
-            i32.and
-            if
+            block
               block
-                loop
-                  local.get $t12
-                  i32.const 4
-                  i32.add
-                  local.get $t2
-                  i32.le_u
-                  i32.eqz
-                  br_if 1
-                  local.get $t0
-                  i32.load $heap
-                  local.get $t12
-                  i32.add
-                  i32.load8_u $heap
-                  local.get $t7
-                  i32.load8_u $heap
-                  i32.eq
-                  br_if 1
+                local.get $t12
+                i32.const 4
+                i32.add
+                local.get $t2
+                i32.le_u
+                i32.eqz
+                br_if 1
+                local.get $t12
+                local.get $t0
+                i32.load $heap offset=8
+                local.tee $t13
+                i32.ge_u
+                if
+                  i32.const 80 ;; &"index-out-of-bounds"
+                  i32.const 19
+                  i32.const 99 ;; &"list index out of bounds"
+                  i32.const 24
+                  i32.const 0
+                  call_indirect $table0 (param i32 i32 i32 i32)
+                  unreachable
+                end
+                local.get $t0
+                i32.load $heap
+                local.tee $t14
+                local.get $t12
+                i32.add
+                i32.load8_u $heap
+                local.get $t7
+                i32.load8_u $heap
+                local.tee $t15
+                i32.eq
+                br_if 1
+                local.get $t12
+                i32.const 1
+                i32.add
+                local.tee $t16
+                local.get $t0
+                i32.load $heap offset=8
+                local.tee $t17
+                i32.ge_u
+                if
+                  i32.const 80 ;; &"index-out-of-bounds"
+                  i32.const 19
+                  i32.const 99 ;; &"list index out of bounds"
+                  i32.const 24
+                  i32.const 0
+                  call_indirect $table0 (param i32 i32 i32 i32)
+                  unreachable
+                end
+                local.get $t0
+                i32.load $heap
+                local.tee $t18
+                local.get $t16
+                i32.add
+                i32.load8_u $heap
+                local.get $t7
+                i32.load8_u $heap
+                local.tee $t19
+                i32.eq
+                if
                   local.get $t12
                   i32.const 1
                   i32.add
-                  local.set $t13
-                  local.get $t0
-                  i32.load $heap
-                  local.get $t13
-                  i32.add
-                  i32.load8_u $heap
-                  local.get $t7
-                  i32.load8_u $heap
-                  i32.eq
-                  if
-                    local.get $t12
-                    i32.const 1
-                    i32.add
-                    local.set $t12
-                    br 2
-                  end
+                  local.set $t12
+                  br 2
+                end
+                local.get $t12
+                i32.const 2
+                i32.add
+                local.tee $t16
+                local.get $t0
+                i32.load $heap offset=8
+                local.tee $t20
+                i32.ge_u
+                if
+                  i32.const 80 ;; &"index-out-of-bounds"
+                  i32.const 19
+                  i32.const 99 ;; &"list index out of bounds"
+                  i32.const 24
+                  i32.const 0
+                  call_indirect $table0 (param i32 i32 i32 i32)
+                  unreachable
+                end
+                local.get $t0
+                i32.load $heap
+                local.tee $t21
+                local.get $t16
+                i32.add
+                i32.load8_u $heap
+                local.get $t7
+                i32.load8_u $heap
+                local.tee $t22
+                i32.eq
+                if
                   local.get $t12
                   i32.const 2
                   i32.add
-                  local.set $t13
-                  local.get $t0
-                  i32.load $heap
-                  local.get $t13
-                  i32.add
-                  i32.load8_u $heap
-                  local.get $t7
-                  i32.load8_u $heap
-                  i32.eq
-                  if
-                    local.get $t12
-                    i32.const 2
-                    i32.add
-                    local.set $t12
-                    br 2
-                  end
+                  local.set $t12
+                  br 2
+                end
+                local.get $t12
+                i32.const 3
+                i32.add
+                local.tee $t16
+                local.get $t0
+                i32.load $heap offset=8
+                local.tee $t23
+                i32.ge_u
+                if
+                  i32.const 80 ;; &"index-out-of-bounds"
+                  i32.const 19
+                  i32.const 99 ;; &"list index out of bounds"
+                  i32.const 24
+                  i32.const 0
+                  call_indirect $table0 (param i32 i32 i32 i32)
+                  unreachable
+                end
+                local.get $t0
+                i32.load $heap
+                local.tee $t24
+                local.get $t16
+                i32.add
+                i32.load8_u $heap
+                local.get $t7
+                i32.load8_u $heap
+                local.tee $t25
+                i32.eq
+                if
                   local.get $t12
                   i32.const 3
                   i32.add
-                  local.set $t13
-                  local.get $t0
-                  i32.load $heap
-                  local.get $t13
-                  i32.add
-                  i32.load8_u $heap
-                  local.get $t7
-                  i32.load8_u $heap
-                  i32.eq
-                  if
-                    local.get $t12
-                    i32.const 3
-                    i32.add
-                    local.set $t12
-                    br 2
-                  end
-                  local.get $t12
-                  i32.const 4
-                  i32.add
                   local.set $t12
-                  br 0
+                  br 2
                 end
+                local.get $t12
+                i32.const 4
+                i32.add
+                local.set $t12
+                br 0
               end
-            else
-              block
-                loop
-                  local.get $t12
-                  i32.const 4
-                  i32.add
-                  local.get $t2
-                  i32.le_u
-                  i32.eqz
-                  br_if 1
-                  local.get $t12
-                  local.get $t0
-                  i32.load $heap offset=8
-                  i32.ge_u
-                  if
-                    i32.const 80 ;; &"index-out-of-bounds"
-                    i32.const 19
-                    i32.const 99 ;; &"list index out of bounds"
-                    i32.const 24
-                    i32.const 0
-                    call_indirect $table0 (param i32 i32 i32 i32)
-                    unreachable
-                  end
-                  local.get $t0
-                  i32.load $heap
-                  local.get $t12
-                  i32.add
-                  i32.load8_u $heap
-                  local.get $t7
-                  i32.load8_u $heap
-                  i32.eq
-                  br_if 1
+              loop
+                local.get $t12
+                i32.const 4
+                i32.add
+                local.get $t2
+                i32.le_u
+                i32.eqz
+                br_if 1
+                local.get $t12
+                local.get $t13
+                i32.ge_u
+                if
+                  i32.const 80 ;; &"index-out-of-bounds"
+                  i32.const 19
+                  i32.const 99 ;; &"list index out of bounds"
+                  i32.const 24
+                  i32.const 0
+                  call_indirect $table0 (param i32 i32 i32 i32)
+                  unreachable
+                end
+                local.get $t14
+                local.get $t12
+                i32.add
+                i32.load8_u $heap
+                local.get $t15
+                i32.eq
+                br_if 1
+                local.get $t12
+                i32.const 1
+                i32.add
+                local.tee $t16
+                local.get $t17
+                i32.ge_u
+                if
+                  i32.const 80 ;; &"index-out-of-bounds"
+                  i32.const 19
+                  i32.const 99 ;; &"list index out of bounds"
+                  i32.const 24
+                  i32.const 0
+                  call_indirect $table0 (param i32 i32 i32 i32)
+                  unreachable
+                end
+                local.get $t18
+                local.get $t16
+                i32.add
+                i32.load8_u $heap
+                local.get $t19
+                i32.eq
+                if
                   local.get $t12
                   i32.const 1
                   i32.add
-                  local.tee $t13
-                  local.get $t0
-                  i32.load $heap offset=8
-                  i32.ge_u
-                  if
-                    i32.const 80 ;; &"index-out-of-bounds"
-                    i32.const 19
-                    i32.const 99 ;; &"list index out of bounds"
-                    i32.const 24
-                    i32.const 0
-                    call_indirect $table0 (param i32 i32 i32 i32)
-                    unreachable
-                  end
-                  local.get $t0
-                  i32.load $heap
-                  local.get $t13
-                  i32.add
-                  i32.load8_u $heap
-                  local.get $t7
-                  i32.load8_u $heap
-                  i32.eq
-                  if
-                    local.get $t12
-                    i32.const 1
-                    i32.add
-                    local.set $t12
-                    br 2
-                  end
+                  local.set $t12
+                  br 2
+                end
+                local.get $t12
+                i32.const 2
+                i32.add
+                local.tee $t16
+                local.get $t20
+                i32.ge_u
+                if
+                  i32.const 80 ;; &"index-out-of-bounds"
+                  i32.const 19
+                  i32.const 99 ;; &"list index out of bounds"
+                  i32.const 24
+                  i32.const 0
+                  call_indirect $table0 (param i32 i32 i32 i32)
+                  unreachable
+                end
+                local.get $t21
+                local.get $t16
+                i32.add
+                i32.load8_u $heap
+                local.get $t22
+                i32.eq
+                if
                   local.get $t12
                   i32.const 2
                   i32.add
-                  local.tee $t13
-                  local.get $t0
-                  i32.load $heap offset=8
-                  i32.ge_u
-                  if
-                    i32.const 80 ;; &"index-out-of-bounds"
-                    i32.const 19
-                    i32.const 99 ;; &"list index out of bounds"
-                    i32.const 24
-                    i32.const 0
-                    call_indirect $table0 (param i32 i32 i32 i32)
-                    unreachable
-                  end
-                  local.get $t0
-                  i32.load $heap
-                  local.get $t13
-                  i32.add
-                  i32.load8_u $heap
-                  local.get $t7
-                  i32.load8_u $heap
-                  i32.eq
-                  if
-                    local.get $t12
-                    i32.const 2
-                    i32.add
-                    local.set $t12
-                    br 2
-                  end
+                  local.set $t12
+                  br 2
+                end
+                local.get $t12
+                i32.const 3
+                i32.add
+                local.tee $t16
+                local.get $t23
+                i32.ge_u
+                if
+                  i32.const 80 ;; &"index-out-of-bounds"
+                  i32.const 19
+                  i32.const 99 ;; &"list index out of bounds"
+                  i32.const 24
+                  i32.const 0
+                  call_indirect $table0 (param i32 i32 i32 i32)
+                  unreachable
+                end
+                local.get $t24
+                local.get $t16
+                i32.add
+                i32.load8_u $heap
+                local.get $t25
+                i32.eq
+                if
                   local.get $t12
                   i32.const 3
                   i32.add
-                  local.tee $t13
-                  local.get $t0
-                  i32.load $heap offset=8
-                  i32.ge_u
-                  if
-                    i32.const 80 ;; &"index-out-of-bounds"
-                    i32.const 19
-                    i32.const 99 ;; &"list index out of bounds"
-                    i32.const 24
-                    i32.const 0
-                    call_indirect $table0 (param i32 i32 i32 i32)
-                    unreachable
-                  end
-                  local.get $t0
-                  i32.load $heap
-                  local.get $t13
-                  i32.add
-                  i32.load8_u $heap
-                  local.get $t7
-                  i32.load8_u $heap
-                  i32.eq
-                  if
-                    local.get $t12
-                    i32.const 3
-                    i32.add
-                    local.set $t12
-                    br 2
-                  end
-                  local.get $t12
-                  i32.const 4
-                  i32.add
                   local.set $t12
-                  br 0
+                  br 2
                 end
+                local.get $t12
+                i32.const 4
+                i32.add
+                local.set $t12
+                br 0
               end
             end
             block
@@ -371,7 +392,7 @@
                   br_if 0
                   local.get $t14
                   i8x16.splat
-                  local.set $t15
+                  local.set $t26
                   local.get $t0
                   i32.load $heap
                   local.set $t14
@@ -387,13 +408,13 @@
                       local.get $t12
                       i32.add
                       v128.load $heap align=1
-                      local.get $t15
+                      local.get $t26
                       i8x16.eq
                       i8x16.bitmask
-                      local.tee $t16
+                      local.tee $t15
                       if
                         local.get $t12
-                        local.get $t16
+                        local.get $t15
                         i32.ctz
                         i32.add
                         local.set $t12
@@ -448,7 +469,7 @@
             local.get $t4
             local.get $t13
             i32.add
-            local.tee $t16
+            local.tee $t15
             local.get $t6
             i32.load $heap offset=8
             i32.ge_u
@@ -463,12 +484,12 @@
             end
             local.get $t6
             i32.load $heap
-            local.get $t16
+            local.get $t15
             i32.add
-            local.set $t16
+            local.set $t15
             local.get $t14
             i32.load8_u $heap
-            local.get $t16
+            local.get $t15
             i32.load8_u $heap
             i32.eq
             if
@@ -497,8 +518,8 @@
                   local.get $t3
                   call $"borders[u8]"
                   local.set $t14
+                  local.set $t15
                   local.set $t16
-                  local.set $t17
                   local.get $t11
                   if
                     local.get $t10
@@ -506,8 +527,8 @@
                     local.get $t8
                     call $rt:release_spilled
                   end
-                  local.get $t17
                   local.get $t16
+                  local.get $t15
                   local.get $t14
                   local.set $t8
                   local.set $t9
@@ -551,8 +572,8 @@
             i32.sub
             local.get $t1
             i32.sub
-            local.set $t18
-            local.set $t19
+            local.set $t27
+            local.set $t28
             br 2
           end
           br 0
@@ -568,7 +589,7 @@
         call $rt:release_spilled
       end
     end
-    local.get $t19
-    local.get $t18
+    local.get $t28
+    local.get $t27
   )
 )

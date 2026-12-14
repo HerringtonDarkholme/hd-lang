@@ -651,6 +651,7 @@
     local.get $xs
     i32.const 0
     local.set $xs
+    i32.load $heap
     local.set $t1
     block
       loop
@@ -664,7 +665,6 @@
         i32.add
         local.set $xs
         local.get $t1
-        i32.load $heap
         local.get $at
         i32.const 8
         i32.mul
@@ -985,7 +985,7 @@
     i32.add
     global.set $stack
   )
-  (func $lent_between (param $n i32) (param $out.len i32) (param $out.buffer.capacity i32) (result i64) (local $t0 i32) (local $out.buffer.ptr i32) (local $t1 i32) (local $t2 i32) (local $value'1 i32) (local $value'2 i64)
+  (func $lent_between (param $n i32) (param $out.len i32) (param $out.buffer.capacity i32) (result i64) (local $t0 i32) (local $out.buffer.ptr i32) (local $t1 i32) (local $t2 i32) (local $value'1 i32) (local $value'2 i64) (local $t3 i32) (local $t4 i32)
     ;; 43 |     n := xs.len()
     global.get $stack
     global.get $stack_limit
@@ -1170,86 +1170,76 @@
     i32.const 0
     local.set $t2
     block
-      local.get $t0
-      i32.const 16
-      i32.shr_u
+      local.get $t2
+      local.get $n
+      i32.ge_u
+      br_if 0
+      local.get $t2
+      local.tee $value'1
       i32.const 1
       i32.add
-      memory.size $heap
-      i32.lt_u
+      local.set $t2
+    ;; 49 |         s = s + xs[i]
+      local.get $value'1
+      local.get $t0
+      i32.load $heap offset=16
+      local.tee $t3
+      i32.ge_u
       if
-        local.get $n
-        local.get $t0
-        i32.load $heap offset=16
-        i32.le_u
-        if
-          block
-            loop
-              local.get $t2
-              local.get $n
-              i32.ge_u
-              br_if 1
-              local.get $t2
-              local.tee $value'1
-              i32.const 1
-              i32.add
-              local.set $t2
-    ;; 49 |         s = s + xs[i]
-              local.get $value'2
-              local.get $t0
-              i32.load $heap offset=8
-              local.get $value'1
-              i32.const 8
-              i32.mul
-              i32.add
-              i64.load $heap
-              i64.add
-              local.set $value'2
-    ;; 48 |     for i in 0..n:
-              br 0
-            end
-          end
-          br 2
-        end
+        i32.const 502 ;; &"index-out-of-bounds"
+        i32.const 19
+        i32.const 521 ;; &"list index out of bounds"
+        i32.const 24
+        i32.const 1
+        call_indirect $table0 (param i32 i32 i32 i32)
+        unreachable
       end
-      block
-        loop
-          local.get $t2
-          local.get $n
-          i32.ge_u
-          br_if 1
-          local.get $t2
-          local.tee $value'1
-          i32.const 1
-          i32.add
-          local.set $t2
-    ;; 49 |         s = s + xs[i]
-          local.get $value'1
-          local.get $t0
-          i32.load $heap offset=16
-          i32.ge_u
-          if
-            i32.const 502 ;; &"index-out-of-bounds"
-            i32.const 19
-            i32.const 521 ;; &"list index out of bounds"
-            i32.const 24
-            i32.const 1
-            call_indirect $table0 (param i32 i32 i32 i32)
-            unreachable
-          end
-          local.get $value'2
-          local.get $t0
-          i32.load $heap offset=8
-          local.get $value'1
-          i32.const 8
-          i32.mul
-          i32.add
-          i64.load $heap
-          i64.add
-          local.set $value'2
+      local.get $value'2
+      local.get $t0
+      i32.load $heap offset=8
+      local.tee $t4
+      local.get $value'1
+      i32.const 8
+      i32.mul
+      i32.add
+      i64.load $heap
+      i64.add
+      local.set $value'2
     ;; 48 |     for i in 0..n:
-          br 0
+      loop
+        local.get $t2
+        local.get $n
+        i32.ge_u
+        br_if 1
+        local.get $t2
+        local.tee $value'1
+        i32.const 1
+        i32.add
+        local.set $t2
+    ;; 49 |         s = s + xs[i]
+        local.get $value'1
+        local.get $t3
+        i32.ge_u
+        if
+          i32.const 502 ;; &"index-out-of-bounds"
+          i32.const 19
+          i32.const 521 ;; &"list index out of bounds"
+          i32.const 24
+          i32.const 1
+          call_indirect $table0 (param i32 i32 i32 i32)
+          unreachable
         end
+        local.get $value'2
+        local.get $t4
+        local.get $value'1
+        i32.const 8
+        i32.mul
+        i32.add
+        i64.load $heap
+        i64.add
+        local.set $value'2
+    ;; 48 |     for i in 0..n:
+        br 0
       end
     end
     ;; 50 |     i64(out.len()) + s
@@ -1276,7 +1266,7 @@
     i32.add
     global.set $stack
   )
-  (func $shrunk_between (param $xs.buffer.ptr i32) (param $xs.buffer.capacity i32) (param $xs.len i32) (result i64) (local $t0 i32) (local $out.buffer.ptr i32) (local $t1 i32) (local $t2 i32) (local $value'1 i32) (local $value'2 i64) (local $s i64)
+  (func $shrunk_between (param $xs.buffer.ptr i32) (param $xs.buffer.capacity i32) (param $xs.len i32) (result i64) (local $t0 i32) (local $out.buffer.ptr i32) (local $t1 i32) (local $t2 i32) (local $value'1 i32) (local $value'2 i64) (local $s i64) (local $t3 i32) (local $t4 i32)
     ;; 53 |     let mut ys = xs
     global.get $stack
     global.get $stack_limit
@@ -1463,86 +1453,76 @@
     i32.const 0
     local.set $t2
     block
-      local.get $t0
-      i32.const 16
-      i32.shr_u
+      local.get $t2
+      local.get $xs.buffer.ptr
+      i32.ge_u
+      br_if 0
+      local.get $t2
+      local.tee $value'1
       i32.const 1
       i32.add
-      memory.size $heap
-      i32.lt_u
+      local.set $t2
+    ;; 61 |         s = s + ys[i]
+      local.get $value'1
+      local.get $t0
+      i32.load $heap offset=16
+      local.tee $t3
+      i32.ge_u
       if
-        local.get $xs.buffer.ptr
-        local.get $t0
-        i32.load $heap offset=16
-        i32.le_u
-        if
-          block
-            loop
-              local.get $t2
-              local.get $xs.buffer.ptr
-              i32.ge_u
-              br_if 1
-              local.get $t2
-              local.tee $value'1
-              i32.const 1
-              i32.add
-              local.set $t2
-    ;; 61 |         s = s + ys[i]
-              local.get $s
-              local.get $t0
-              i32.load $heap offset=8
-              local.get $value'1
-              i32.const 8
-              i32.mul
-              i32.add
-              i64.load $heap
-              i64.add
-              local.set $s
-    ;; 60 |     for i in 0..n:
-              br 0
-            end
-          end
-          br 2
-        end
+        i32.const 502 ;; &"index-out-of-bounds"
+        i32.const 19
+        i32.const 521 ;; &"list index out of bounds"
+        i32.const 24
+        i32.const 1
+        call_indirect $table0 (param i32 i32 i32 i32)
+        unreachable
       end
-      block
-        loop
-          local.get $t2
-          local.get $xs.buffer.ptr
-          i32.ge_u
-          br_if 1
-          local.get $t2
-          local.tee $value'1
-          i32.const 1
-          i32.add
-          local.set $t2
-    ;; 61 |         s = s + ys[i]
-          local.get $value'1
-          local.get $t0
-          i32.load $heap offset=16
-          i32.ge_u
-          if
-            i32.const 502 ;; &"index-out-of-bounds"
-            i32.const 19
-            i32.const 521 ;; &"list index out of bounds"
-            i32.const 24
-            i32.const 1
-            call_indirect $table0 (param i32 i32 i32 i32)
-            unreachable
-          end
-          local.get $s
-          local.get $t0
-          i32.load $heap offset=8
-          local.get $value'1
-          i32.const 8
-          i32.mul
-          i32.add
-          i64.load $heap
-          i64.add
-          local.set $s
+      local.get $s
+      local.get $t0
+      i32.load $heap offset=8
+      local.tee $t4
+      local.get $value'1
+      i32.const 8
+      i32.mul
+      i32.add
+      i64.load $heap
+      i64.add
+      local.set $s
     ;; 60 |     for i in 0..n:
-          br 0
+      loop
+        local.get $t2
+        local.get $xs.buffer.ptr
+        i32.ge_u
+        br_if 1
+        local.get $t2
+        local.tee $value'1
+        i32.const 1
+        i32.add
+        local.set $t2
+    ;; 61 |         s = s + ys[i]
+        local.get $value'1
+        local.get $t3
+        i32.ge_u
+        if
+          i32.const 502 ;; &"index-out-of-bounds"
+          i32.const 19
+          i32.const 521 ;; &"list index out of bounds"
+          i32.const 24
+          i32.const 1
+          call_indirect $table0 (param i32 i32 i32 i32)
+          unreachable
         end
+        local.get $s
+        local.get $t4
+        local.get $value'1
+        i32.const 8
+        i32.mul
+        i32.add
+        i64.load $heap
+        i64.add
+        local.set $s
+    ;; 60 |     for i in 0..n:
+        br 0
       end
     end
     ;; 62 |     i64(out.len()) + s
