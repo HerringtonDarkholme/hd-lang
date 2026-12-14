@@ -721,7 +721,8 @@ impl dyn InlineEnv + '_ {
     /// an item (`ItemRef`), directly or through a local stored once with
     /// one, into a `Call` of that item (#1385): the value's code is the
     /// item's adapter, which only calls it. Not for a trait method's
-    /// reference or an item that suspends. Preserve the call's checked
+    /// reference, an item that suspends, or a call of another arity than
+    /// the item's, one whose inputs tuple the adapter spreads. Preserve the call's checked
     /// provider packet: later copying cannot rediscover lexical suppliers.
     /// Whether any changed.
     fn direct_item_calls(&self, body: &mut Body) -> bool {
@@ -744,9 +745,18 @@ impl dyn InlineEnv + '_ {
             let method_of_trait = self
                 .parent(def)
                 .is_some_and(|(owner, _)| self.impl_head(owner).is_none());
+            // A call whose one argument is the inputs tuple of a callee
+            // of another arity (`expr.call.spread.inputs`) stays a value
+            // call: the adapter spreads the tuple into the parameters,
+            // and a `Call` passes one value per parameter, which the
+            // ownership passes read by position (#3116).
+            let same_arity =
+                |(params, _, _): &(Vec<Ty>, bool, bool)| params.len() == body.call_args(i).len();
             if method_of_trait
                 || self.suspends(def)
-                || !matches!(self.signature(def), Some((_, false, _)))
+                || !self
+                    .signature(def)
+                    .is_some_and(|sig| !sig.1 && same_arity(&sig))
             {
                 continue;
             }

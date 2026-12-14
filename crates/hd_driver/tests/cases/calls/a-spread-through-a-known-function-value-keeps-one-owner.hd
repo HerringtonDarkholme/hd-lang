@@ -1,0 +1,20 @@
+# @dump: stdout
+# @build: dev checked std | release checked std
+# expr.call.spread.inputs: `f(args...)` with `f: Fn[Args, O, $ R]` passes
+# the inputs tuple whole. Once `call` is inlined, `f` is the known item
+# `g`, whose own parameters are three. Release keeps the call a value
+# call, whose adapter spreads the tuple, so the list in it has one owner:
+# a direct `Call` of `g` with the one tuple argument freed it twice.
+use std.ops.{Fn, Tuple}
+
+fn g(a: usize, b: usize, xs...: List[i32]) -> usize:
+    a + b + xs.len()
+
+fn add2(a: i32, b: i32) -> i32:
+    a + b
+
+fn call[Args < Tuple, O, $ R](f: Fn[Args, O, $ R], args...: Args) -> O $ R:
+    f(args...)
+
+pub fn main() -> void $ Console:
+    println("${call(g, 1, 2, 3, 4)} ${call(g, 1, 2)} ${call(add2, 1, 2)}")
