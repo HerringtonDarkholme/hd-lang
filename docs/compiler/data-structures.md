@@ -698,6 +698,16 @@ the entry's bytes and the TIR hash are run-independent.
 under its item's path hash, so `Collect` decodes only the bodies it
 reaches.
 
+**Shared store queries.** `hd_tir::ir::stores` answers "which value does
+this local or field hold here" for every pass:
+- `LocalStores` gives each local's stores, and the unique one if there is one.
+- `FieldStores::reaching` gives the store that reaches a field read of an
+  unexposed local, keeping each field's facts apart: a whole constructor
+  defines every field, and a later field store hides only its own.
+
+A pass that needs reaching values asks these queries and never builds its
+own store census.
+
 ### 3.19 Per-Body Checker Scratch
 
 Everything a body check mutates is in `hd_check::body::Ck`, made per
