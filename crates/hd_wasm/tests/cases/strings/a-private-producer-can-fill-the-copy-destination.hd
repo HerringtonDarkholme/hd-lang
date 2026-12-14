@@ -51,3 +51,12 @@ fn mixed(out: *mut StringBuilder, count: usize, other: string) -> void:
     for value in 0..count:
         label := if value % 3 == 0: "red" else if value % 2 == 0: "blue" else: other
         out.push("$label=$value")
+
+# A copied element pins its bytes even when the destination grows.
+fn indexed(out: *mut StringBuilder, labels: List[string]) -> void:
+    for index in 0..labels.len():
+        out.push("${labels[index]}=$index")
+
+fn bindings(out: *mut StringBuilder, labels: List[string]) -> void:
+    for label in labels:
+        out.push("name=$label")

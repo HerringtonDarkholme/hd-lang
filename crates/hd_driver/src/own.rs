@@ -3814,6 +3814,7 @@ impl Env<'_> {
                     };
                     match self.intrinsic(def).as_deref() {
                         Some("mem_new_string") => Memory::Fresh,
+                        Some("ptr_offset") => Memory::Offset,
                         Some("mem_string_bytes") => Memory::Base,
                         Some("bytes_len") => Memory::Length,
                         Some("mem_copy") => Memory::Copy,
@@ -3824,7 +3825,7 @@ impl Env<'_> {
                         _ => Memory::Other,
                     }
                 };
-                if full_copy::forward(body, &memory)
+                if full_copy::forward(body, &memory, &|b, word| self.room_pointer(b, word))
                     .map_err(|e| NotImplemented::bug(Stage::Collect, e))?
                 {
                     hd_opt::dead::run(body, &quiet, &drops);

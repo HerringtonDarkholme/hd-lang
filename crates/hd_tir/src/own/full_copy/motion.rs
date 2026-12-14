@@ -1,7 +1,7 @@
 //! Sink a closed region of private stores to the original full copy.
 //! The destination calculation (including growth), all loans, branches
 //! and subsequent commits keep their positions. No pointer is speculated
-//! across growth. Only already evaluated scalars and immutable constants
+//! across growth. Only already evaluated scalars and disjoint immutable bytes
 //! may enter the producer. Its private scratch cannot be visible outside.
 //! The source API requires full initialization before another use
 //! (module.rt.string.write). The full copy therefore supplies room
@@ -27,9 +27,9 @@ enum Value {
     #[default]
     Unknown,
     Scalar,
-    Literal,
-    ConstantPointer,
-    ConstantAddress,
+    Immutable,
+    InputPointer,
+    InputAddress,
     Pointer,
     Address,
 }
@@ -40,6 +40,7 @@ struct Scratch {
     end: Vec<usize>,
     values: Vec<Value>,
     locals: Vec<Value>,
+    into_room: bool,
 }
 impl Scratch {
     fn new(b: &Body) -> Self {
@@ -64,6 +65,7 @@ impl Scratch {
             }
         }
         Self {
+            into_room: false,
             first,
             last,
             end,
@@ -117,6 +119,7 @@ impl Scratch {
             return None;
         }
         let dst = b.call_args(t.copy)[0];
+        self.into_room = s.room.get(dst as usize) == Some(&true);
         if b.value_ty(dst) != Some(Ty::prim(Prim::Usize))
             || b.value_ty(b.call_args(t.allocation)[0]) != Some(Ty::prim(Prim::Usize))
         {
@@ -160,9 +163,11 @@ impl Scratch {
                 return Value::Scalar;
             }
             if ty == Ty::STRING
-                && (Ref(v).as_inst().is_none() || s.literals.get(v as usize) == Some(&true))
+                && (Ref(v).as_inst().is_none()
+                    || s.literals.get(v as usize) == Some(&true)
+                    || (self.into_room && s.snapshots.get(v as usize) == Some(&true)))
             {
-                return Value::Literal;
+                return Value::Immutable;
             }
         }
         Value::Unknown
@@ -176,7 +181,7 @@ impl Scratch {
         i: usize,
         rows: &Range<usize>,
     ) -> Option<Value> {
-        use Value::{Address, ConstantAddress, ConstantPointer, Literal, Pointer, Scalar, Unknown};
+        use Value::{Address, Immutable, InputAddress, InputPointer, Pointer, Scalar, Unknown};
         let [a, w] = b.data[i];
         let val = |v| {
             if let Some((k, Kind::Owner)) = origin(&s.facts, v)
@@ -226,7 +231,7 @@ impl Scratch {
                     }
                     match base {
                         Pointer => Address,
-                        ConstantPointer => ConstantAddress,
+                        InputPointer => InputAddress,
                         _ => return None,
                     }
                 }
@@ -268,10 +273,10 @@ impl Scratch {
             }
             Tag::Call => match (s.memory[i], b.call_args(i)) {
                 (Memory::Base, [_]) if i == t.producer_base => Pointer,
-                (Memory::Base, [v]) if val(*v) == Literal => ConstantPointer,
-                (Memory::Length, [v]) if val(*v) == Literal => Scalar,
+                (Memory::Base, [v]) if val(*v) == Immutable => InputPointer,
+                (Memory::Length, [v]) if val(*v) == Immutable => Scalar,
                 (Memory::Copy, [d, x, n])
-                    if val(*d) == Address && val(*x) == ConstantAddress && val(*n) == Scalar =>
+                    if val(*d) == Address && val(*x) == InputAddress && val(*n) == Scalar =>
                 {
                     Unknown
                 }
@@ -394,8 +399,12 @@ fn terminating(b: &Body, s: &Scan, i: usize) -> bool {
 ///
 /// # Errors
 /// An invalid operand in the rebuilt TIR.
-pub fn forward(b: &mut Body, classify: &dyn Fn(&Callee) -> Memory) -> Result<bool, String> {
-    let Some(s) = analyze(b, classify) else {
+pub fn forward(
+    b: &mut Body,
+    classify: &dyn Fn(&Callee) -> Memory,
+    room_pointer: &dyn Fn(&Body, u32) -> bool,
+) -> Result<bool, String> {
+    let Some(s) = analyze(b, classify, room_pointer) else {
         return Ok(false);
     };
     if s.transfers.is_empty() {

@@ -21,6 +21,8 @@ pub use motion::forward;
 pub enum Memory {
     /// Allocate exactly the requested number of bytes.
     Fresh,
+    /// Offset within the same allocation.
+    Offset,
     /// Project the base pointer of an allocation.
     Base,
     /// Return its exact byte length.
@@ -64,7 +66,7 @@ fn origin(table: &[Origin], word: u32) -> Origin {
     table.get(word as usize).copied().flatten()
 }
 
-fn private_sources(b: &Body) -> Vec<u32> {
+fn private_sources(b: &Body) -> (Vec<u32>, Vec<u32>, LocalStores) {
     let stores = LocalStores::new(b);
     let mut source: Vec<_> = b
         .local_flags
@@ -78,13 +80,21 @@ fn private_sources(b: &Body) -> Vec<u32> {
             }
         })
         .collect();
+    // A projected read exposes a fresh owner to an additional user,
+    // but does not invalidate the provenance of a pointer stored here.
+    let mut pointers = source.clone();
     for i in 0..b.len() {
         if b.local_read(i).is_some() || (b.tags[i] == Tag::Store && b.view(b.data[i][0]).whole()) {
             continue;
         }
-        local_words(b, i, &mut |l| source[l as usize] = NONE);
+        local_words(b, i, &mut |l| {
+            source[l as usize] = NONE;
+            if b.tags[i] != Tag::Read {
+                pointers[l as usize] = NONE;
+            }
+        });
     }
-    source
+    (source, pointers, stores)
 }
 
 /// Returns transfers in allocation order. A second length observation,
@@ -93,7 +103,7 @@ fn private_sources(b: &Body) -> Vec<u32> {
 /// in the caller's closed producer region.
 #[cfg(test)]
 fn candidates(b: &Body, classify: &dyn Fn(&Callee) -> Memory) -> Vec<Transfer> {
-    analyze(b, classify).map_or_else(Vec::new, |scan| scan.transfers)
+    analyze(b, classify, &|_, _| false).map_or_else(Vec::new, |scan| scan.transfers)
 }
 struct Scan {
     memory: Vec<Memory>,
@@ -102,6 +112,8 @@ struct Scan {
     allocations: Vec<usize>,
     scopes: Vec<u32>,
     literals: Vec<bool>,
+    snapshots: Vec<bool>,
+    room: Vec<bool>,
     transfers: Vec<Transfer>,
 }
 // LLVM ValueTracking follows both select inputs and every incoming
@@ -149,7 +161,22 @@ fn literal_source(
     }
 }
 
-fn analyze(b: &Body, classify: &dyn Fn(&Callee) -> Memory) -> Option<Scan> {
+// A copied string read pins immutable bytes (module.rt.string.bytes).
+// A writable buffer owns its room exclusively (module.rt.buffer.not-copyable).
+// Only combine these two proofs at a copy into such a room. The read stays
+// before growth and its SSA use keeps the count live up to the moved copy.
+fn projected_copy(b: &Body, i: usize) -> bool {
+    b.tags[i] == Tag::Read
+        && b.ty[i] == hd_types::Ty::STRING
+        && b.data[i][1] == crate::ir::ReadMode::Copy as u32
+        && !b.view(b.data[i][0]).whole()
+}
+
+fn analyze(
+    b: &Body,
+    classify: &dyn Fn(&Callee) -> Memory,
+    room_pointer: &dyn Fn(&Body, u32) -> bool,
+) -> Option<Scan> {
     let mut memory = vec![Memory::Other; b.len()];
     let mut allocations = Vec::new();
     for (i, tag) in b.tags.iter().enumerate() {
@@ -166,7 +193,10 @@ fn analyze(b: &Body, classify: &dyn Fn(&Callee) -> Memory) -> Option<Scan> {
     if allocations.is_empty() {
         return None;
     }
-    let sources = private_sources(b);
+    let (sources, pointers, stores) = private_sources(b);
+    let mut room = vec![false; b.len()];
+    let mut snapshots = vec![false; b.len()];
+    let mut places = hd_base::HashMap::default();
     let scopes = b.scope_forwarders(|| {});
     let topology = Topology::new(b);
     let owners = &topology.owner;
@@ -178,6 +208,38 @@ fn analyze(b: &Body, classify: &dyn Fn(&Callee) -> Memory) -> Option<Scan> {
     for i in 0..b.len() {
         let [a, w] = b.data[i];
         literals[i] = literal_source(b, i, &literals, &sources, &scopes, &topology);
+        let is_room = |v: u32| room.get(v as usize) == Some(&true);
+        room[i] = match b.tags[i] {
+            Tag::Read => {
+                let p = b.view(a);
+                let mut steps = p.steps(b);
+                let base = match p.root {
+                    Root::Local(l) => pointers[l as usize],
+                    Root::Value(v) => v,
+                    _ => NONE,
+                };
+                (is_room(base)
+                    && (p.whole()
+                        || (steps.next() == Some(crate::ir::Proj::Field(0))
+                            && steps.next().is_none())))
+                    || (!p.whole() && *places.entry(a).or_insert_with(|| room_pointer(b, a)))
+            }
+            Tag::Scope => is_room(scopes[i]),
+            Tag::Coerce if b.same_value_coercion(i) => is_room(a),
+            Tag::Call if memory[i] == Memory::Offset => {
+                b.call_args(i).first().is_some_and(|v| is_room(*v))
+            }
+            _ => false,
+        };
+        // Pattern bindings can be numbered after the arm reading them.
+        // Look through exactly one unique store, without chasing a cycle.
+        snapshots[i] = projected_copy(b, i)
+            || (b.ty[i] == hd_types::Ty::STRING
+                && b.tags[i] == Tag::Read
+                && w == crate::ir::ReadMode::Copy as u32
+                && b.local_read(i)
+                    .and_then(|l| stores.unique(l.idx()))
+                    .is_some_and(|v| (v as usize) < b.len() && projected_copy(b, v as usize)));
         let get = |v| origin(&facts, v);
         let mut allowed = NONE;
         let result = match b.tags[i] {
@@ -291,6 +353,8 @@ fn analyze(b: &Body, classify: &dyn Fn(&Callee) -> Memory) -> Option<Scan> {
         allocations,
         scopes,
         literals,
+        snapshots,
+        room,
         transfers,
     })
 }
@@ -445,6 +509,47 @@ mod tests {
     }
 
     #[test]
+    fn snapshots_need_both_a_live_copy_and_a_disjoint_room() -> Result<(), String> {
+        let size = Ty::prim(hd_types::Prim::Usize);
+        for (mode, room, expected) in [
+            (ReadMode::Copy, true, true),
+            (ReadMode::Borrow, true, false),
+            (ReadMode::Copy, false, false),
+        ] {
+            let mut b = TirBuilder::new(DefId::from_raw(15), BodyKind::Fn);
+            let block = b.open_block();
+            let n = b.const_value(size, 1);
+            let record = call(&mut b, 5, &[], Ty::I32);
+            let field = |b: &mut TirBuilder, value| {
+                b.place(&Place {
+                    root: PlaceRoot::Value(value),
+                    proj: vec![Proj::Field(0)],
+                })
+            };
+            let text = field(&mut b, record);
+            let input = b.emit(Tag::Read, text, mode as u32, Ty::STRING, AT);
+            let owner = call(&mut b, 1, &[n], Ty::STRING);
+            let ptr = address(&mut b, owner);
+            let source = address(&mut b, input);
+            call(&mut b, 4, &[ptr, source, n], Ty::VOID);
+            let length = call(&mut b, 3, &[owner], size);
+            let buffer = call(&mut b, 7, &[length], Ty::I32);
+            let place = field(&mut b, buffer);
+            let dst = b.emit(Tag::Read, place, ReadMode::Copy as u32, size, AT);
+            let src = address(&mut b, owner);
+            call(&mut b, 4, &[dst, src, length], Ty::VOID);
+            let root = b.close_block(block, None, Ty::VOID, AT);
+            let mut body = b.finish(root, &[]).map_err(|e| format!("{e:?}"))?;
+            assert_eq!(
+                forward(&mut body, &classify, &|_, p| room && p == place)?,
+                expected
+            );
+            assert!(crate::ir::verify(&body).is_empty());
+        }
+        Ok(())
+    }
+
+    #[test]
     fn every_input_of_a_join_must_have_immutable_storage() -> Result<(), String> {
         use hd_types::Prim;
         for (depth, dynamic) in [(1, false), (1024, false), (1024, true)] {
@@ -483,7 +588,7 @@ mod tests {
             // A fallback location with no numeric local uses zero.
             // It does not refer to the string stored in local zero.
             body.fallback.push([condition.0, 0]);
-            assert_eq!(forward(&mut body, &classify)?, !dynamic);
+            assert_eq!(forward(&mut body, &classify, &|_, _| false)?, !dynamic);
             assert_eq!(body.fallback, [[condition.0, 0]]);
             assert!(crate::ir::verify(&body).is_empty());
         }
@@ -496,10 +601,14 @@ mod tests {
             let mut body = transfers(count, false, false);
             let calls = std::cell::Cell::new(0);
             assert!(
-                forward(&mut body, &|c| {
-                    calls.set(calls.get() + 1);
-                    classify(c)
-                })
+                forward(
+                    &mut body,
+                    &|c| {
+                        calls.set(calls.get() + 1);
+                        classify(c)
+                    },
+                    &|_, _| false
+                )
                 .unwrap()
             );
             assert_eq!(calls.get(), count * 8);
@@ -524,7 +633,7 @@ mod tests {
         for (barrier, leak) in [(true, false), (false, true)] {
             let mut body = transfers(1, barrier, leak);
             let before = body.data.clone();
-            assert!(!forward(&mut body, &classify).unwrap());
+            assert!(!forward(&mut body, &classify, &|_, _| false).unwrap());
             assert_eq!(body.data, before);
         }
     }
