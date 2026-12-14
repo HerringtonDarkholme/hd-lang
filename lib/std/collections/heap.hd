@@ -269,6 +269,10 @@ pub struct HeapDrain[T]:
     items: ListIntoIter[T]
 
 impl[T] Iterator[T] for HeapDrain[T]:
+    fn size_hint(&self) -> (usize, usize?):
+        count := self.len()
+        (count, .Some(count))
+
     fn next(&mut self) -> T?:
         self.items.next()
 

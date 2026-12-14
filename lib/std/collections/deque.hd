@@ -351,6 +351,10 @@ pub struct DequeDrain[T]:
     items: Deque[T]
 
 impl[T] Iterator[T] for DequeDrain[T]:
+    fn size_hint(&self) -> (usize, usize?):
+        count := self.len()
+        (count, .Some(count))
+
     fn next(&mut self) -> T?:
         self.items.pop_front()
 
@@ -391,6 +395,10 @@ pub struct DequeBorrowIter[T, 'a]:
     end: usize
 
 impl[T, 'a] Iterator[&'a T] for DequeBorrowIter[T, 'a]:
+    fn size_hint(&self) -> (usize, usize?):
+        count := self.len()
+        (count, .Some(count))
+
     fn next(&mut self) -> (&'a T)?:
         if self.at >= self.end:
             return .None
@@ -421,6 +429,10 @@ impl[T, 'a] Iterable[&'a T] for &'a Deque[T]:
         DequeBorrowIter { deque: self, at: 0, end: self.count }
 
 impl[T] Iterator[T] for DequeIter[T]:
+    fn size_hint(&self) -> (usize, usize?):
+        count := self.len()
+        (count, .Some(count))
+
     fn next(&mut self) -> T?:
         self.deque.pop_front()
 

@@ -1,13 +1,10 @@
 # @dump: wat
 # @build: release
-# A comprehension whose element is the same every round and runs no code
-# is one `ListFill` (`hd_check`'s `fills`): the element is computed once,
-# room is reserved once, and the length is stored once, after the
-# elements. One-byte elements, and a constant whose bytes are all one byte
-# (`0`, `0.0`, `-1`), are one `memory.fill`; any other is a store loop with
-# no capacity test, where each slot after the first takes a copy with a
-# count of its own. A count of 0 stores nothing and ends the value. The
-# count is a `0..n` range's end, `0..xs.len()`, or a loop over a list.
+# Invariant, effect-free comprehension elements produce the same values
+# through ordinary iteration. Reservation uses the source cursor's lower
+# size hint. Empty input produces no elements. Every stored counted value
+# retains its own ownership. Inspect the optimized writes and counts
+# without requiring a dedicated fill operation or checker rewrite.
 # `a-filled-list-holds-its-copies` runs the same functions.
 pub struct Point:
     x: i64

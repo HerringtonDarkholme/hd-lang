@@ -758,10 +758,6 @@ pub(crate) struct Ck<'a, 'c> {
     pub bare_step: bool,
     /// The next `for` loop's `else` suite and the loop's result type.
     pub loop_else: Option<(NodeRefIdx, Ty)>,
-    /// The next `for` loop's comprehension value, which starts again
-    /// with room for every round when the loop's round count is known
-    /// before it.
-    pub reserve_into: Option<crate::literal_builder::Builder>,
     /// The function body block, for `missing-return-value`.
     pub fn_body: Option<NodeRefIdx>,
     /// Whether the function omits its result type: its result is
@@ -1190,7 +1186,6 @@ pub(crate) fn new_ck<'a, 'c>(
         assigned_part: None,
         bare_step: false,
         loop_else: None,
-        reserve_into: None,
         fn_body: None,
         result_omitted: false,
         crossing_params: Vec::new(),

@@ -1,0 +1,57 @@
+# test: chaining wrappers of one shared cursor may overreserve but yields only actual items
+# Covers std-iter.size-hint.advice and std-iter.size-hint.shared.
+use std.iter.FromListLiteral
+use std.testing.assert_equal
+
+struct Cursor:
+    at: usize
+
+impl Iterator[usize] for Cursor:
+    fn size_hint(&self) -> (usize, usize?):
+        remaining := 3 - self.at
+        (remaining, .Some(remaining))
+    fn next(&mut self) -> usize?:
+        if self.at == 3:
+            return .None
+        value := self.at
+        self.at += 1
+        .Some(value)
+
+struct Shared:
+    cursor: *mut Cursor
+
+impl Iterator[usize] for Shared:
+    fn size_hint(&self) -> (usize, usize?):
+        self.cursor.size_hint()
+    fn next(&mut self) -> usize?:
+        self.cursor.next()
+
+impl Iterable[usize] for Shared:
+    type IntoIter = Shared
+    fn into_iter(self) -> Shared:
+        self
+
+struct Tally:
+    capacity: usize
+    count: usize
+    sum: usize
+    items: List[usize]
+
+impl FromListLiteral[usize] for Tally:
+    fn literal_with_capacity(capacity: usize) -> Tally:
+        Tally { capacity: capacity, count: 0, sum: 0, items: [] }
+    fn literal_push(&mut self, item: usize) -> void:
+        self.count += 1
+        self.sum += item
+        self.items.push(item)
+
+pub fn main() -> void:
+    cursor := box(Cursor { at: 0 })
+    left := Shared { cursor: cursor }
+    right := Shared { cursor: cursor }
+    let result: Tally = [for item in left.chain(right) => item]
+    assert_equal(result.capacity, 6)
+    assert_equal(result.count, 3)
+    assert_equal(result.sum, 3)
+    assert_equal(&result.items, &[0, 1, 2])
+    assert_equal(cursor.at, 3)

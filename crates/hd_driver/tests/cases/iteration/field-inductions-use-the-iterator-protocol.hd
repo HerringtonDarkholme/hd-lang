@@ -1,0 +1,50 @@
+# @dump: tir wat stdout
+# @build: release
+# Both loops obtain an ordinary cursor. The saved item is the value before
+# the update, including when continue skips the rest of the loop body.
+use std.meta.inline
+
+struct Window:
+    start: usize
+    limit: usize
+
+struct Position:
+    limit: usize
+    current: usize
+
+impl Iterable[usize] for Window:
+    type IntoIter = Position
+    @inline
+    fn into_iter(self) -> Position:
+        Position { limit: self.limit, current: self.start }
+
+impl Iterator[usize] for Position:
+    @inline
+    fn next(&mut self) -> usize?:
+        if self.current >= self.limit:
+            return .None
+        old := self.current
+        self.current = old + 1
+        .Some(old)
+
+pub fn user_total(limit: usize) -> usize:
+    let result: usize = 0
+    for item in Window { start: 1, limit: limit }:
+        if item == 3:
+            continue
+        result += item
+    result
+
+pub fn range_total(limit: usize) -> usize:
+    let result: usize = 0
+    for item in 1..limit:
+        if item == 3:
+            continue
+        result += item
+    result
+
+pub fn main() -> void $ Console:
+    println(user_total(6))
+    println(range_total(6))
+    println(user_total(0))
+    println(range_total(0))

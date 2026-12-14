@@ -1,5 +1,6 @@
 ## Operators: the operator and index traits, and the range types.
 
+use std.meta.inline
 use std.iter.{DoubleEndedIterator, ExactSizeIterator, Rev}
 # std.ops: the operator and index traits, the range types with their
 # slicing and iteration implementations, the stdlib `Default` trait
@@ -308,21 +309,29 @@ pub struct RangeFromIter[T]:
 
 impl[T < Integer] Iterable[T] for Range[T]:
     type IntoIter = RangeIter[T]
+    @inline
     fn into_iter(self) -> RangeIter[T]:
-        done := self.start > self.end || (self.start == self.end && !self.inclusive)
+        done := self.inclusive && self.start > self.end
         RangeIter { at: self.start, end: self.end, inclusive: self.inclusive, done: done }
 
 impl[T < Integer] Iterator[T] for RangeIter[T]:
+    @inline
+    fn size_hint(&self) -> (usize, usize?):
+        self.remaining_hint(1)
+
+    @inline(.Always)
     fn next(&mut self) -> T?:
+        if !self.inclusive:
+            if self.at >= self.end:
+                return .None
+            value := self.at
+            self.at = value + T(1usize)
+            return .Some(value)
         if self.done:
             return .None
         value := self.at
-        if value == self.end:
-            self.done = true
-        else:
-            self.at = value + T::one()
-            if self.at == self.end && !self.inclusive:
-                self.done = true
+        self.done = value == self.end
+        self.at = value + (if self.done: T(0usize) else: T(1usize))
         .Some(value)
 
 ## The lazy cursor of `Range.step_by`: one value every `step` integers.
@@ -336,6 +345,20 @@ impl[T < Integer] Range[T]:
         self.into_iter().step_by(step)
 
 impl[T < Integer] RangeIter[T]:
+    # Count the last reachable offset before adding one. Even the
+    # inclusive distance from i64 minimum to maximum fits in u64.
+    @inline
+    fn remaining_hint(&self, step: usize) -> (usize, usize?):
+        if self.done || (!self.inclusive && self.at >= self.end):
+            return (0, .Some(0))
+        distance := u64(self.end).wrapping_sub(u64(self.at))
+        last := if self.inclusive: distance else: distance - 1
+        jumps := last / u64(step)
+        if jumps >= u64(usize::max_value()):
+            return (usize::max_value(), .None)
+        count := usize(jumps) + 1
+        (count, .Some(count))
+
     ## Steps through the remaining range without visiting discarded integers.
     pub fn step_by(self, step: usize) -> RangeStepBy[T]:
         if step == 0:
@@ -343,16 +366,20 @@ impl[T < Integer] RangeIter[T]:
         RangeStepBy { source: self, step: step }
 
 impl[T < Integer] Iterator[T] for RangeStepBy[T]:
+    fn size_hint(&self) -> (usize, usize?):
+        self.source.remaining_hint(self.step)
+
     fn next(&mut self) -> T?:
         # cost: one source next and constant integer arithmetic per result.
         # Unsigned subtraction represents the full distance even across zero.
         value := self.source.next()
-        if self.source.done:
+        if self.source.done || (!self.source.inclusive && self.source.at >= self.source.end):
             return value
         skip := u64(self.step - 1)
         distance := u64(self.source.end).wrapping_sub(u64(self.source.at))
         if skip > distance || (skip == distance && !self.source.inclusive):
             self.source.done = true
+            self.source.at = self.source.end
         else:
             self.source.at = T(u64(self.source.at).wrapping_add(skip))
         value
@@ -709,11 +736,12 @@ impl[S] Source[S] for DefaultSource[S]:
 
 impl[T < Integer] DoubleEndedIterator[T] for RangeIter[T]:
     fn next_back(&mut self) -> T?:
-        if self.done:
+        if self.done || (!self.inclusive && self.at >= self.end):
             return .None
         value := if self.inclusive: self.end else: self.end - T::one()
         if value == self.at:
             self.done = true
+            self.at = self.end
         else:
             self.end = if self.inclusive: value - T::one() else: value
         .Some(value)
@@ -724,29 +752,10 @@ impl[T < Integer] RangeIter[T]:
     pub fn rev(self) -> Rev[Self, T]:
         DoubleEndedIterator::[T]::rev(self)
 
-impl ExactSizeIterator[i8] for RangeIter[i8]:
-    fn len(&self) -> usize:
-        if self.done:
-            return 0
-        usize(i64(self.end) - i64(self.at)) + (if self.inclusive: 1 else: 0)
-
-impl ExactSizeIterator[u8] for RangeIter[u8]:
-    fn len(&self) -> usize:
-        if self.done:
-            return 0
-        usize(i64(self.end) - i64(self.at)) + (if self.inclusive: 1 else: 0)
-
-impl ExactSizeIterator[i16] for RangeIter[i16]:
-    fn len(&self) -> usize:
-        if self.done:
-            return 0
-        usize(i64(self.end) - i64(self.at)) + (if self.inclusive: 1 else: 0)
-
-impl ExactSizeIterator[u16] for RangeIter[u16]:
-    fn len(&self) -> usize:
-        if self.done:
-            return 0
-        usize(i64(self.end) - i64(self.at)) + (if self.inclusive: 1 else: 0)
+impl ExactSizeIterator[i8] for RangeIter[i8]
+impl ExactSizeIterator[u8] for RangeIter[u8]
+impl ExactSizeIterator[i16] for RangeIter[i16]
+impl ExactSizeIterator[u16] for RangeIter[u16]
 
 # The function traits. In a type position, `Fn[I, O, $R]` and
 # `SuspendFn[I, O, $R]` are the constructors that `fn(...) -> O $ R` and

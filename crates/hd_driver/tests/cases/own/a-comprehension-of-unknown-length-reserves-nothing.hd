@@ -1,6 +1,7 @@
 # @dump: own
-# A comprehension with an `if`, or over an iterator, whose length is not
-# known before its loop, only pushes: no `ListReserve` (#165).
+# A filtered comprehension requests initial capacity zero. An unfiltered
+# cursor comprehension requests its source's lower size hint once, then
+# pushes only the items that next actually yields (#3003).
 fn evens(n: usize) -> List[usize]:
     [for i in 0..n if i % 2 == 0 => i]
 

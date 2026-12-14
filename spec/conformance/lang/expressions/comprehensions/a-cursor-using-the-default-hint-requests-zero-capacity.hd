@@ -1,0 +1,47 @@
+# test: a cursor using the default size hint requests zero capacity
+# Covers expr.comp.capacity.source-hint.
+use std.iter.{FromListLiteral}
+use std.testing.assert_equal
+
+let builds: usize = 0
+let lengths: usize = 0
+let advances: usize = 0
+
+struct Cursor:
+    at: u16
+
+impl Iterator[u16] for Cursor:
+    fn next(&mut self) -> u16?:
+        advances += 1
+        if self.at == 2:
+            return .None
+        value := self.at
+        self.at += 1
+        .Some(value)
+
+impl Cursor:
+    fn len(&self) -> usize:
+        lengths += 1
+        99
+
+struct Tally:
+    capacity: usize
+    count: usize
+    sum: u32
+
+impl FromListLiteral[u16] for Tally:
+    fn literal_with_capacity(capacity: usize) -> Tally:
+        builds += 1
+        Tally { capacity: capacity, count: 0, sum: 0 }
+    fn literal_push(&mut self, item: u16) -> void:
+        self.count += 1
+        self.sum += u32(item)
+
+pub fn main() -> void:
+    let result: Tally = [for value in Cursor { at: 0 } => value]
+    assert_equal(builds, 1)
+    assert_equal(lengths, 0)
+    assert_equal(advances, 3)
+    assert_equal(result.capacity, 0)
+    assert_equal(result.count, 2)
+    assert_equal(result.sum, 1)

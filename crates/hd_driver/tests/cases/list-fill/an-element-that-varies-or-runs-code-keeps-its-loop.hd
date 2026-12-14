@@ -1,11 +1,9 @@
 # @dump: tir stdout
 # @build: dev | checked
-# Only an element that is the same every round and runs no code is one
-# `ListFill`; any other keeps the comprehension's loop of `ListPush`es
-# after its reservation: an element naming the loop variable, a call (one
-# with an effect runs every round), an operator, a field default, which
-# is code the literal does not show, a filter, and an `i64` range, whose
-# count the checker does not compute.
+# Comprehensions preserve yielded values and execute effectful calls and
+# field defaults once per reached element. Filters control which elements
+# are produced. A wide integer cursor can report a saturated size hint.
+# That hint reserves room but never replaces iteration or its effects.
 pub struct Stamp:
     at: i32 = next()
 

@@ -28,6 +28,42 @@ Nothing in the language tier names an adapter, `collect`, or
 `FromIterator`. `collect` has no default target: the expected type or an
 explicit list names it, with `_` for what inference fills, as `List[_]`.
 
+## Iterator Size Hints
+
+1. r[std-iter.size-hint.method] `Iterator[T]` declares `fn size_hint(&self) -> (usize, usize?)` with default result `(0, .None)`.
+2. r[std-iter.size-hint.lower] The first component is a lower bound on the number of remaining items, which may underestimate but must not exceed that number.
+3. r[std-iter.size-hint.upper] The second component is `.None` when no finite `usize` upper bound is reported, or `.Some(n)` with `n` at least the number of remaining items.
+4. r[std-iter.size-hint.advice] A consumer may use a hint only to reserve capacity. It must still advance the iterator to determine the number of items, check bounds and account for each initialized element. An incorrect hint is an iterator bug that can waste or miss a reservation and must never compromise memory safety.
+5. r[std-iter.size-hint.exact-contract] For an `ExactSizeIterator`, `len()` agrees with both bounds of `size_hint()`, whose upper bound is `.Some` of its lower bound.
+6. r[std-iter.size-hint.exact-default] The default `ExactSizeIterator.len` returns the hint's lower bound and, in a debug build, checks that its upper bound is `.Some` of that lower bound.
+7. r[std-iter.size-hint.range] A bounded `RangeIter[T]` at every integer width, exclusive or inclusive, reports its remaining count saturated at `usize::max_value()` as its lower bound and reports `.Some` of that count as its upper bound when it fits in `usize`, otherwise `.None`.
+8. r[std-iter.size-hint.range-exhausted] An exhausted bounded range reports `(0, .Some(0))`.
+9. r[std-iter.size-hint.adapter-observation] A standard adapter's `size_hint` does not advance its source or invoke its item callback.
+10. r[std-iter.size-hint.shared] The bounds describe the items remaining at the time of the call, assuming nothing else advances the source. A shared cursor, an alias or a callback can invalidate the hint. A wrapper may forward the bounds it observes without detecting sharing.
+11. r[std-iter.size-hint.adapters] Standard adapters compute their hints from their current state and their sources' hints as follows, using saturated lower-bound addition and checked upper-bound addition.
+
+| Adapter or cursor | Hint |
+| --- | --- |
+| `MapIter`, `Inspect`, `Enumerate`, `Rev`, `Copied`, `Cloned`, `ByRef`, `&mut I`, `*mut I`, and erased iterator wrappers | the source hint |
+| `Filter`, `FilterMap`, `Scan`, `MapWhile`, `ResultItems`, `OptionItems` | lower zero, with the source upper bound while open |
+| `TakeWhile` | lower zero and the source upper bound while open, then `(0, .Some(0))` after closing |
+| `SkipWhile` | lower zero and the source upper bound while skipping, then the source hint |
+| `Take` with `n` items left | lower `min(lower, n)` and upper `min(upper, n)`, treating an unknown upper as `n` |
+| `Skip` with `n` items still to skip | both source bounds reduced by `n`, saturating at zero and preserving an unknown upper bound |
+| `Zip` | the minimum lower bound, and the minimum known upper bound, or no upper bound if neither is known |
+| `Chain` | the sum of active source lower bounds, saturated at `usize::max_value()`, and the checked sum of active upper bounds when both are known |
+| `StepBy` | ceiling division by the stride before the first yielded item, and floor division thereafter, applied to each known bound |
+| `Peekable` | the source hint when uncached, one added for a cached item, or `(0, .Some(0))` for a cached `.None` |
+| `Fuse` | the source hint until exhaustion, then `(0, .Some(0))` |
+| `FlatMap` | the sum of the active front and back cursors' lower bounds, with a checked sum of upper bounds only when the outer cursor has permanently closed or its upper bound is `.Some(0)` |
+| `OptionIter` | `(1, .Some(1))` while holding a value and `(0, .Some(0))` otherwise |
+| `FromFn` | the default `(0, .None)` |
+
+> **Why.** Rust's `Iterator::size_hint` separates a conservative allocation
+> estimate from the stronger `ExactSizeIterator` contract. Saturation lets
+> a wide integer range report useful information without claiming that an
+> unrepresentable count fits in `usize`.
+
 ## Collection Cursors
 
 A list's `into_iter` returns a `ListIntoIter[T]` and a map's a
@@ -493,7 +529,7 @@ fn indexed(items: List[i32]) -> List[(usize, i32)]:
 8. r[std-iter.list.enumerate.lazy] Construction takes constant time and advances no cursor; subsequent calls use the existing `Enumerate` state.
 
 > **Why.** String collection follows Rust's `FromIterator<char>` and writes through the existing UTF-8 builder without per-character strings.
-> The protocol has no size hint; its output buffer therefore grows amortized.
+> Its output buffer grows amortized.
 > `List.enumerate` is the owner's requested convenience spelling for the existing iterator adapter, with identical laziness and costs.
 
 ## Double Ended Cursors
