@@ -10,6 +10,8 @@ use std.cmp.Ordering
 use std.rt.{string_from_bytes, panic_with, bytes_at}
 use std.rt.{address_of, load_u64, store_u64, string_bytes}
 
+pub use std.num.{complex}
+
 # The numeric traits (spec/lang/09-traits.md#numeric-traits). They are sealed:
 # only these implementations exist, one per primitive number type
 # (r-trait.num.sealed). `from_i64` is checked (r-trait.num.from-i64-checked):
@@ -47,9 +49,35 @@ pub trait Unsigned < Integer:
     ## See [std-num.unsigned.to-index](../../spec/std/num.md#r-std-num.unsigned.to-index).
     fn to_index(self) -> usize
 
-## The trait the built-in floating-point types implement: `Num` plus negation.
+## Generic math and conversions for the built-in floating-point types.
 ## See [trait.num.float](../../spec/lang/09-traits.md#r-trait.num.float).
-pub trait Float < Num & PartialOrd & Neg[Out = Self]
+pub trait Float < Num & PartialOrd & Neg[Out = Self]:
+    ## The square root, as on the concrete floating-point type.
+    fn sqrt(self) -> Self
+    ## The sine, as on the concrete floating-point type.
+    fn sin(self) -> Self
+    ## The cosine, as on the concrete floating-point type.
+    fn cos(self) -> Self
+    ## The tangent, as on the concrete floating-point type.
+    fn tan(self) -> Self
+    ## The four-quadrant angle of `(self, x)`, as on the concrete type.
+    fn atan2(self, x: Self) -> Self
+    ## The natural exponential, as on the concrete floating-point type.
+    fn exp(self) -> Self
+    ## The natural logarithm, as on the concrete floating-point type.
+    fn ln(self) -> Self
+    ## Floating-point power, as on the concrete floating-point type.
+    fn powf(self, exponent: Self) -> Self
+    ## The magnitude, as on the concrete floating-point type.
+    fn abs(self) -> Self
+    ## The largest whole value not above `self`, as on the concrete type.
+    fn floor(self) -> Self
+    ## The magnitude of the pair without overflowing its intermediate squares.
+    fn hypot(self, other: Self) -> Self
+    ## The nearest value to `value`; f64 retains its value.
+    fn from_f64(value: f64) -> Self
+    ## This value as f64, exactly for both floating-point widths.
+    fn to_f64(self) -> f64
 
 impl Num for i8:
     fn zero() -> i8:
@@ -218,9 +246,85 @@ impl Unsigned for u64:
     fn to_index(self) -> usize:
         if self > u64(usize::max_value()): usize::max_value() else: usize(self)
 
-impl Float for f32
+impl Float for f32:
+    fn sqrt(self) -> f32:
+        f32::sqrt(self)
 
-impl Float for f64
+    fn sin(self) -> f32:
+        f32::sin(self)
+
+    fn cos(self) -> f32:
+        f32::cos(self)
+
+    fn tan(self) -> f32:
+        f32::tan(self)
+
+    fn atan2(self, x: f32) -> f32:
+        f32::atan2(self, x)
+
+    fn exp(self) -> f32:
+        f32::exp(self)
+
+    fn ln(self) -> f32:
+        f32::ln(self)
+
+    fn powf(self, exponent: f32) -> f32:
+        f32::powf(self, exponent)
+
+    fn abs(self) -> f32:
+        f32::abs(self)
+
+    fn floor(self) -> f32:
+        f32::floor(self)
+
+    fn hypot(self, other: f32) -> f32:
+        f32::hypot(self, other)
+
+    fn from_f64(value: f64) -> f32:
+        f32(value)
+
+    fn to_f64(self) -> f64:
+        f64(self)
+
+impl Float for f64:
+    fn sqrt(self) -> f64:
+        f64::sqrt(self)
+
+    fn sin(self) -> f64:
+        f64::sin(self)
+
+    fn cos(self) -> f64:
+        f64::cos(self)
+
+    fn tan(self) -> f64:
+        f64::tan(self)
+
+    fn atan2(self, x: f64) -> f64:
+        f64::atan2(self, x)
+
+    fn exp(self) -> f64:
+        f64::exp(self)
+
+    fn ln(self) -> f64:
+        f64::ln(self)
+
+    fn powf(self, exponent: f64) -> f64:
+        f64::powf(self, exponent)
+
+    fn abs(self) -> f64:
+        f64::abs(self)
+
+    fn floor(self) -> f64:
+        f64::floor(self)
+
+    fn hypot(self, other: f64) -> f64:
+        f64::hypot(self, other)
+
+    fn from_f64(value: f64) -> f64:
+        value
+
+    fn to_f64(self) -> f64:
+        self
 
 ## Why number parsing failed: `Empty`, `InvalidDigit(position)`, or `OutOfRange`.
 ## See [std-num.parse.error-import](../../spec/std/num.md#r-std-num.parse.error-import).

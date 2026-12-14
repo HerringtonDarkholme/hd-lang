@@ -1,0 +1,39 @@
+# test: complex and same-Float scalar arithmetic in both operand orders
+use std.num.Float
+use std.format.Debug
+use std.num.complex.Complex
+use std.testing.assert_equal
+
+fn check[T < Float & Debug]() -> void:
+    one := T::one()
+    two := T::from_f64(2.0)
+    three := T::from_f64(3.0)
+    four := T::from_f64(4.0)
+    z := Complex::[T] { real: three, imag: four }
+    w := Complex::[T] { real: one, imag: -two }
+    assert_equal(z + w, Complex::[T] { real: four, imag: two })
+    assert_equal(z - w, Complex::[T] { real: two, imag: T::from_f64(6.0) })
+    assert_equal(z * w, Complex::[T] { real: T::from_f64(11.0), imag: -two })
+    assert_equal(z / z, Complex::[T] { real: one, imag: T::zero() })
+    assert_equal(z + two, Complex::[T] { real: T::from_f64(5.0), imag: four })
+    assert_equal(z - two, Complex::[T] { real: one, imag: four })
+    assert_equal(z * two, Complex::[T] { real: T::from_f64(6.0), imag: T::from_f64(8.0) })
+    assert_equal(z / two, Complex::[T] { real: T::from_f64(1.5), imag: two })
+
+tests:
+    it("f32"):
+        check::[f32]()
+    it("f64"):
+        check::[f64]()
+    it("f32 scalar left"):
+        z := Complex::[f32] { real: 3.0f32, imag: 4.0f32 }
+        assert_equal(2.0f32 + z, Complex::[f32] { real: 5.0f32, imag: 4.0f32 })
+        assert_equal(2.0f32 - z, Complex::[f32] { real: -1.0f32, imag: -4.0f32 })
+        assert_equal(2.0f32 * z, Complex::[f32] { real: 6.0f32, imag: 8.0f32 })
+        assert_equal(10.0f32 / z, Complex::[f32] { real: 1.2f32, imag: -1.6f32 })
+    it("f64 scalar left"):
+        z := Complex::[f64] { real: 3.0f64, imag: 4.0f64 }
+        assert_equal(2.0f64 + z, Complex::[f64] { real: 5.0f64, imag: 4.0f64 })
+        assert_equal(2.0f64 - z, Complex::[f64] { real: -1.0f64, imag: -4.0f64 })
+        assert_equal(2.0f64 * z, Complex::[f64] { real: 6.0f64, imag: 8.0f64 })
+        assert_equal(10.0f64 / z, Complex::[f64] { real: 1.2f64, imag: -1.6f64 })

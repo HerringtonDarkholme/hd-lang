@@ -5,7 +5,7 @@ Numbers: the numeric traits, checked, wrapping and saturating arithmetic, and pa
 - [`Num`](#Num): The trait every built-in number type implements: ordered, displayable, and closed under `+`, `-`, `*`, `/`, and `%`.
 - [`Integer`](#Integer): The trait every built-in integer type implements: `Num` plus a total order, the bitwise operators, and the shifts.
 - [`Unsigned`](#Unsigned): The trait the built-in unsigned integer types implement: `Integer` plus the conversion an index takes.
-- [`Float`](#Float): The trait the built-in floating-point types implement: `Num` plus negation.
+- [`Float`](#Float): Generic math and conversions for the built-in floating-point types.
 - [`ParseNumberError`](#ParseNumberError): Why number parsing failed: `Empty`, `InvalidDigit(position)`, or `OutOfRange`.
 - [`TryFromIntError`](#TryFromIntError): An integer conversion failed because the value is outside the destination type's range.
 - [`N`](#N)
@@ -98,11 +98,141 @@ See [std-num.unsigned.to-index](spec/std/num.md#r-std-num.unsigned.to-index).
 ## `Float`
 
 ```hd
-pub trait Float < Num & PartialOrd & Neg[Out = Self]
+pub trait Float < Num & PartialOrd & Neg[Out = Self]:
+    fn sqrt(self) -> Self
+    fn sin(self) -> Self
+    fn cos(self) -> Self
+    fn tan(self) -> Self
+    fn atan2(self, x: Self) -> Self
+    fn exp(self) -> Self
+    fn ln(self) -> Self
+    fn powf(self, exponent: Self) -> Self
+    fn abs(self) -> Self
+    fn floor(self) -> Self
+    fn hypot(self, other: Self) -> Self
+    fn from_f64(value: f64) -> Self
+    fn to_f64(self) -> f64
 ```
 
-The trait the built-in floating-point types implement: `Num` plus negation.
+Generic math and conversions for the built-in floating-point types.
 See [trait.num.float](spec/lang/09-traits.md#r-trait.num.float).
+
+<a id="Float.sqrt"></a>
+### `Float.sqrt`
+
+```hd
+fn sqrt(self) -> Self
+```
+
+The square root, as on the concrete floating-point type.
+
+<a id="Float.sin"></a>
+### `Float.sin`
+
+```hd
+fn sin(self) -> Self
+```
+
+The sine, as on the concrete floating-point type.
+
+<a id="Float.cos"></a>
+### `Float.cos`
+
+```hd
+fn cos(self) -> Self
+```
+
+The cosine, as on the concrete floating-point type.
+
+<a id="Float.tan"></a>
+### `Float.tan`
+
+```hd
+fn tan(self) -> Self
+```
+
+The tangent, as on the concrete floating-point type.
+
+<a id="Float.atan2"></a>
+### `Float.atan2`
+
+```hd
+fn atan2(self, x: Self) -> Self
+```
+
+The four-quadrant angle of `(self, x)`, as on the concrete type.
+
+<a id="Float.exp"></a>
+### `Float.exp`
+
+```hd
+fn exp(self) -> Self
+```
+
+The natural exponential, as on the concrete floating-point type.
+
+<a id="Float.ln"></a>
+### `Float.ln`
+
+```hd
+fn ln(self) -> Self
+```
+
+The natural logarithm, as on the concrete floating-point type.
+
+<a id="Float.powf"></a>
+### `Float.powf`
+
+```hd
+fn powf(self, exponent: Self) -> Self
+```
+
+Floating-point power, as on the concrete floating-point type.
+
+<a id="Float.abs"></a>
+### `Float.abs`
+
+```hd
+fn abs(self) -> Self
+```
+
+The magnitude, as on the concrete floating-point type.
+
+<a id="Float.floor"></a>
+### `Float.floor`
+
+```hd
+fn floor(self) -> Self
+```
+
+The largest whole value not above `self`, as on the concrete type.
+
+<a id="Float.hypot"></a>
+### `Float.hypot`
+
+```hd
+fn hypot(self, other: Self) -> Self
+```
+
+The magnitude of the pair without overflowing its intermediate squares.
+
+<a id="Float.from_f64"></a>
+### `Float.from_f64`
+
+```hd
+fn from_f64(value: f64) -> Self
+```
+
+The nearest value to `value`; f64 retains its value.
+
+<a id="Float.to_f64"></a>
+### `Float.to_f64`
+
+```hd
+fn to_f64(self) -> f64
+```
+
+This value as f64, exactly for both floating-point widths.
 
 <a id="ParseNumberError"></a>
 ## `ParseNumberError`

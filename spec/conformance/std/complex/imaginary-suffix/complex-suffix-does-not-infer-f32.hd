@@ -1,0 +1,5 @@
+# test: a fixed-width imaginary suffix cannot infer f32 from its expected type
+use std.num.complex.{Complex, i}
+
+fn mismatched_suffix() -> void:
+    let z: Complex[f32] = 2i # diagnostic: type-mismatch

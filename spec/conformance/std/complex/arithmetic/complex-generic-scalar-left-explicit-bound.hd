@@ -1,0 +1,16 @@
+# test: explicit mixed-operator bounds compose with Float for concrete scalar-left implementations
+use std.num.Float
+use std.num.complex.Complex
+use std.ops.Add
+use std.testing.assert_equal
+
+fn add[T < Float & Add[Complex[T], Out = Complex[T]]](value: T, complex: Complex[T]) -> Complex[T]:
+    value + complex
+
+tests:
+    it("f32"):
+        value := Complex::[f32] { real: 3.0f32, imag: 4.0f32 }
+        assert_equal(add(2.0f32, value), Complex::[f32] { real: 5.0f32, imag: 4.0f32 })
+    it("f64"):
+        value := Complex::[f64] { real: 3.0, imag: 4.0 }
+        assert_equal(add(2.0, value), Complex::[f64] { real: 5.0, imag: 4.0 })

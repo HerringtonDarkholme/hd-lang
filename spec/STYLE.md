@@ -137,6 +137,7 @@ or list index, so reordering a list or a chapter renumbers nothing.
 | `std/option.md` | `std-option` |
 | `std/result.md` | `std-result` |
 | `std/num.md` | `std-num` |
+| `std/complex.md` | `std-complex` |
 | `std/error.md` | `std-error` |
 | `std/encoding.md` | `std-encoding` |
 | `std/crypto.md` | `std-crypto` |

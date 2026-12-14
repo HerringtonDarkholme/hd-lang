@@ -1,0 +1,46 @@
+# test: Float conversions preserve f64, round f32 and delegate math at exactly f32 width
+use std.num.Float
+use std.testing.{assert, assert_equal}
+
+fn round_trip[T < Float](value: f64) -> f64:
+    T::from_f64(value).to_f64()
+
+fn hypotenuse[T < Float](x: T, y: T) -> T:
+    x.hypot(y)
+
+fn unary[T < Float](value: T) -> (T, T, T, T, T, T, T, T):
+    (
+        value.sqrt(),
+        value.sin(),
+        value.cos(),
+        value.tan(),
+        value.exp(),
+        value.ln(),
+        value.abs(),
+        value.floor(),
+    )
+
+tests:
+    it("conversions"):
+        assert_equal(round_trip::[f32](16777217.0), 16777216.0)
+        assert_equal(round_trip::[f64](16777217.0), 16777217.0)
+        assert_equal(round_trip::[f32](-0.0).to_bits(), 0x8000000000000000)
+        assert_equal(round_trip::[f64](-0.0).to_bits(), 0x8000000000000000)
+        assert(round_trip::[f32](1.0 / 0.0).is_infinite())
+        assert(round_trip::[f64](0.0 / 0.0).is_nan())
+    it("f32 width"):
+        x := 1.234567f32
+        y := 9.876543f32
+        assert_equal(hypotenuse(x, y).to_bits(), x.hypot(y).to_bits())
+        assert_equal(
+            unary(x),
+            (x.sqrt(), x.sin(), x.cos(), x.tan(), x.exp(), x.ln(), x.abs(), x.floor()),
+        )
+    it("f64 width"):
+        x := 1.23456789012345f64
+        y := 9.87654321098765f64
+        assert_equal(hypotenuse(x, y).to_bits(), x.hypot(y).to_bits())
+        assert_equal(
+            unary(x),
+            (x.sqrt(), x.sin(), x.cos(), x.tan(), x.exp(), x.ln(), x.abs(), x.floor()),
+        )

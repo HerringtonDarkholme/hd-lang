@@ -72,6 +72,7 @@ For a body or an edge case, read the std source
 | [`std.meta`](meta.md) | What the compiler knows about code: domain markers, function facts, type identity and derivation. |
 | [`std.net`](net.md) | Networking: the host capability `Net`, socket traits, and scripted test providers. |
 | [`std.num`](num.md) | Numbers: the numeric traits, checked, wrapping and saturating arithmetic, and parse errors. |
+| [`std.num.complex`](num.complex.md) |  |
 | [`std.ops`](ops.md) | Operators: the operator and index traits, and the range types. |
 | [`std.option`](option.md) | The methods of optional values, `T?`. |
 | [`std.path`](path.md) | File system paths: `Path`, and the pure POSIX and Windows dialects. |

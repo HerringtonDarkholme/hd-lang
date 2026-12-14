@@ -113,6 +113,11 @@ anything says so with a `Breaking: none (<reason>)` trailer.
 - Parsed CLI result observers now borrow `&self`; returned positional and option lists remain independent clones. (#3076, #3105)
 
 - Map and Set operations accept non-Copy keys. Map lookups take `&K` and `get` returns a value reference; borrowed map/set iteration lends keys. Use `.copied()` for a copied lookup result and `map[&key]` for indexed reads. (#3071)
+- `Float` now declares its math methods and `from_f64`/`to_f64`. A trait
+  extending `Float` must remove declarations of those same members, and its
+  implementations must remove the redundant methods; inherited members
+  cannot be redeclared. Generic code can call the methods through `Float`.
+
 - Collection helpers that duplicate elements now use `Clone` rather than requiring `Copy`. A `Copy` element with a written `Clone` implementation observes that implementation in these helpers. (#3083)
 
 - `TcpListener.local_address` and `UdpSocket.local_address` now borrow

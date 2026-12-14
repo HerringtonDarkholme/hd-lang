@@ -1,0 +1,3 @@
+# test: suffix no import is rejected
+pub fn main() -> void:
+    let _ = 2i # diagnostic: unknown-name

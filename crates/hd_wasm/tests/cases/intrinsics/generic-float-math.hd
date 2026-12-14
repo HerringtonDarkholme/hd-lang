@@ -1,0 +1,19 @@
+# @dump: wat
+# @build: release
+# expected: generic Float calls ordinary width-specific impls; each selected impl uses its native sqrt, abs, or floor instruction.
+# @helper: std/num/impl Float for f32.sqrt
+# @helper: std/num/impl Float for f32.abs
+# @helper: std/num/impl Float for f32.floor
+# @helper: std/num/impl Float for f64.sqrt
+# @helper: std/num/impl Float for f64.abs
+# @helper: std/num/impl Float for f64.floor
+use std.num.Float
+
+fn math[T < Float](value: T) -> T:
+    value.sqrt().abs().floor()
+
+fn f32_math(value: f32) -> f32:
+    math(value)
+
+fn f64_math(value: f64) -> f64:
+    math(value)
