@@ -255,6 +255,12 @@ pub fn align_of[T]() -> usize:
 pub fn needs_drop[T]() -> bool:
     panic("intrinsic")
 
+## Whether `T` is `Copy`, so a bit copy of a `T` is a whole duplicate that std may make wherever it would call `clone`.
+## See [module.rt.ptr.is-copy](../../../spec/lang/10-modules.md#r-module.rt.ptr.is-copy).
+@intrinsic("is_copy")
+pub fn is_copy[T]() -> bool:
+    panic("intrinsic")
+
 ## Raw memory with one owner: room for `capacity()` values of `T`. It knows nothing about the values in it: dropping it frees the room and drops none of them.
 ## See [module.rt.buffer.type](../../../spec/lang/10-modules.md#r-module.rt.buffer.type).
 pub struct Buffer[T]:

@@ -1554,7 +1554,7 @@ impl dyn InlineEnv + '_ {
         let (pool, def) = (self.pool(), key.def);
         let (mut copy, hash) = if !key.local() && self.const_fold() && self.intrinsic(def).is_some()
         {
-            self.constant_numeric_intrinsic(key)?
+            self.constant_intrinsic(key)?
         } else if key.local() {
             if key.lifted {
                 self.lifted_body(def, key.args)?
@@ -1583,17 +1583,30 @@ impl dyn InlineEnv + '_ {
         Some((copy, hash, fits))
     }
 
-    /// Lower the existing constant bound intrinsics at concrete types before
-    /// branch folding. No copy of an intrinsic's placeholder HD body runs.
-    fn constant_numeric_intrinsic(&self, key: Key) -> Option<(Body, Hash128)> {
+    /// Lower the intrinsics that are constants at concrete types before
+    /// branch folding: an integer type's bounds, and whether a type is
+    /// `Copy` (`module.rt.ptr.is-copy`), the marker's selection as
+    /// collection makes it. No copy of an intrinsic's placeholder HD body
+    /// runs.
+    fn constant_intrinsic(&self, key: Key) -> Option<(Body, Hash128)> {
         use hd_tir::ir::{BodyKind, TirBuilder};
-        let minimum = match self.intrinsic(key.def)?.as_str() {
-            "int_min" => true,
-            "int_max" => false,
+        let key_name = self.intrinsic(key.def)?;
+        let result = hd_mono::subst(self.pool(), self, key.def, key.args, self.result(key.def)?);
+        let bits = match key_name.as_str() {
+            "int_min" => hd_mono::scalar::integer_bound(result, true)?,
+            "int_max" => hd_mono::scalar::integer_bound(result, false)?,
+            "is_copy" => {
+                let &[ty] = self.pool().list_items(key.args) else {
+                    return None;
+                };
+                if self.is_open(ty) {
+                    return None;
+                }
+                let copy = self.decls().sealed().copy;
+                u64::from(self.select_choice(copy, ty, TyList::EMPTY).is_some())
+            }
             _ => return None,
         };
-        let result = hd_mono::subst(self.pool(), self, key.def, key.args, self.result(key.def)?);
-        let bits = hd_mono::scalar::integer_bound(result, minimum)?;
         let (source, hash) = self.checked_body(key.def)?;
         let syn = source
             .sub_root

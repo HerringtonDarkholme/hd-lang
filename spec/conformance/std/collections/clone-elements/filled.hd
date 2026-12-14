@@ -34,10 +34,12 @@ tests:
         empty := List::[Token].filled(0, Token { value: +5 })
         assert_equal(empty.len(), 0)
 
-    it("filled honors a written Clone implementation on a Copy element"):
+    # ref.clone.copy.std: std may copy a Copy element instead of calling its written Clone.
+    it("filled may copy a Copy element instead of running its written Clone"):
         result := List::[CopyToken].filled(3, CopyToken { value: +5 })
-        assert_equal(result[0].value, +6)
-        assert_equal(result[1].value, +6)
+        assert_equal(result.len(), 3)
+        for token in &result:
+            assert(token.value == +5 || token.value == +6, "the value or its clone")
         assert_equal(result[2].value, +5)
 
     it("filled repeats primitive values and preserves the empty representation"):

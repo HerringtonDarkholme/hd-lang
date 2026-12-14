@@ -16123,7 +16123,7 @@ impl ProgramEnv for Env<'_> {
     fn build_profile(&self) -> BuildProfile {
         self.run.build_profile
     }
-    fn dbg_body(&self, item: DefId, key: &str, ty: Ty, debug: bool) -> StageResult<Body> {
+    fn dbg_body(&self, item: DefId, key: &str, ty: Ty, holds: bool) -> StageResult<Body> {
         // `dbg`'s printing bodies (spec/lang/10-modules.md "Debug Printing"):
         // the generator over the type's declaration.
         let names = self.run.names();
@@ -16132,8 +16132,9 @@ impl ProgramEnv for Env<'_> {
             items: self.p,
             stage: Stage::Collect,
         };
+        let u64_ = Ty::prim(hd_types::Prim::U64);
         let body = match key {
-            "dbg_printer" => hd_structure::dbg_printer_body(&cx, item, ty, debug),
+            "dbg_printer" => hd_structure::dbg_printer_body(&cx, item, ty, holds),
             "wire_put" | "wire_take" => {
                 hd_structure::wire_codec_body(&cx, item, ty, key == "wire_take")
             }
@@ -16148,9 +16149,10 @@ impl ProgramEnv for Env<'_> {
                         "an interface of no trait",
                     ));
                 };
-                hd_structure::remote::u64_body(&cx, item, self.interface(def, args))
+                hd_structure::constant_body(&cx, item, u64_, self.interface(def, args))
             }
-            "type_number" => hd_structure::remote::u64_body(&cx, item, self.type_number(ty)),
+            "type_number" => hd_structure::constant_body(&cx, item, u64_, self.type_number(ty)),
+            "is_copy" => hd_structure::constant_body(&cx, item, Ty::BOOL, u64::from(holds)),
             "crossing_sent" | "step_sent" => {
                 // The parameter's code (`fn.crossing.lift`); a step's row
                 // stays open.
@@ -16167,7 +16169,7 @@ impl ProgramEnv for Env<'_> {
                 hd_structure::remote::crossing_sent_body(&cx, item, crossing)
             }
             "serve" => hd_structure::remote::serve_body(&cx, item, ty, &self.served(ty)),
-            "build_id" => hd_structure::remote::u64_body(&cx, item, self.build_id()),
+            "build_id" => hd_structure::constant_body(&cx, item, u64_, self.build_id()),
             _ => hd_structure::debug_texts_body(&cx, item, ty),
         }?;
         // Written at the exact argument, it is its instance's body;

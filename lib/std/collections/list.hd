@@ -35,6 +35,7 @@ use std.rt.{
     address_of,
     room_of_run,
     copy_bytes,
+    is_copy,
     load_u32,
     load_u8,
     needs_drop,
@@ -496,6 +497,19 @@ impl[T < Eq] List[T]:
             index += 1
         self.len = kept
 
+# The value at `buffer`'s first place copied over the `count - 1` places
+# after it, by doubling runs of bytes, as Rust's `slice::repeat` does: for
+# a `T` with nothing to count. cost: O(log count) bulk copies of
+# O(count * size_of[T]) bytes in all.
+fn repeat_first[T](buffer: &mut Buffer[T], count: usize) -> void:
+    size := size_of::[T]()
+    first := buffer.at(0).address
+    let done: usize = 1
+    while done < count:
+        step := if count - done < done: count - done else: done
+        copy_bytes(first + done * size, first, step * size)
+        done += step
+
 impl[T < Clone] List[T]:
     ## A new list of `count` copies of `value`: one allocation.
     ## See [std-collections.list.filled.clone-elements](../../../spec/std/collections.md#r-std-collections.list.filled.clone-elements).
@@ -503,9 +517,16 @@ impl[T < Clone] List[T]:
         let mut out = List::[T].with_capacity(count)
         if count == 0:
             return out
-        while out.len + 1 < count:
-            out.push(value.clone())
-        out.push(value)
+        # A copy is a whole duplicate (ref.clone.copy.std), and with nothing
+        # to count each one is the first's bytes.
+        if !needs_drop::[T]() && is_copy::[T]():
+            out.buffer.at(0).write(value)
+            repeat_first(&mut out.buffer, count)
+            out.len = count
+        else:
+            while out.len + 1 < count:
+                out.push(value.clone())
+            out.push(value)
         out
 
     ## Returns `.Some` of a copy of the element at `index`, or `.None` outside the list.
@@ -798,16 +819,21 @@ impl[T < Clone] List[T]:
     pub fn fill(&mut self, value: T) -> void:
         if self.len == 0:
             return
-        let index: usize = 0
-        while index + 1 < self.len:
-            replacement := value.clone()
+        # As `filled`: the old elements need no drop either.
+        if !needs_drop::[T]() && is_copy::[T]():
+            self.buffer.at(0).write(value)
+            repeat_first(&mut self.buffer, self.len)
+        else:
+            let index: usize = 0
+            while index + 1 < self.len:
+                replacement := value.clone()
+                previous := self.buffer.at(index).read()
+                self.buffer.at(index).write(replacement)
+                _ := previous
+                index += 1
             previous := self.buffer.at(index).read()
-            self.buffer.at(index).write(replacement)
+            self.buffer.at(index).write(value)
             _ := previous
-            index += 1
-        previous := self.buffer.at(index).read()
-        self.buffer.at(index).write(value)
-        _ := previous
 
     ## Returns a new list of copies of the elements from `start` up to `end`.
     ## See [std-collections.list.slice.clone-elements](../../../spec/std/collections.md#r-std-collections.list.slice.clone-elements).

@@ -2029,6 +2029,19 @@ impl<'a, 'n> Gen<'a, 'n> {
     }
 }
 
+/// The body that returns the constant `bits` of type `ty`: `build_id()`'s,
+/// the build ID which std's framing reads (`module.remote.handle-call.build`),
+/// `interface_of[T]()`'s, `T`'s interface number (`module.remote.interface`),
+/// `type_number[T]()`'s, and `is_copy[T]()`'s, whether `T` is `Copy`
+/// (`module.rt.ptr.is-copy`).
+pub fn constant_body(cx: &Cx<'_, '_>, item: DefId, ty: Ty, bits: u64) -> StageResult<Body> {
+    let mut g = Gen::new(cx, ty, item, Handles::Supplied);
+    let blk = g.b.open_block();
+    let id = g.b.const_value(ty, bits);
+    let root = g.b.close_block(blk, Some(id), ty, SYN);
+    g.finish(root).map(|(body, _)| body)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

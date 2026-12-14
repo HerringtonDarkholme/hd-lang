@@ -1926,6 +1926,7 @@ impl[T] Ptr[T]:
 pub fn size_of[T]() -> usize
 pub fn align_of[T]() -> usize
 pub fn needs_drop[T]() -> bool
+pub fn is_copy[T]() -> bool
 
 pub struct Buffer[T]:
     ptr: Ptr[T]
@@ -1968,37 +1969,38 @@ impl[T] Drop for Run[T]
 
 1. r[module.rt.ptr.type] `Ptr[T]` is an ordinary struct. Its `address` is the heap address of the first of `size_of[T]()` bytes that may hold a value of type `T`.
 2. r[module.rt.ptr.copy] A copy of a `Ptr[T]` copies the address. It never copies, counts, or drops the value at the address.
-3. r[module.rt.ptr.decl] `read`, `write`, `as_ref`, `as_mut`, `offset`, `size_of`, `align_of`, and `needs_drop` are ordinary hd declarations marked `@intrinsic`, as for the [memory intrinsics](#r-module.rt.memory.decl).
+3. r[module.rt.ptr.decl] `read`, `write`, `as_ref`, `as_mut`, `offset`, `size_of`, `align_of`, `needs_drop`, and `is_copy` are ordinary hd declarations marked `@intrinsic`, as for the [memory intrinsics](#r-module.rt.memory.decl).
 4. r[module.rt.ptr.size-of] `size_of[T]()` returns the number of heap bytes one value of `T` takes. It is the same for every value of `T` in a program instance.
 5. r[module.rt.ptr.size-of.number] For `bool`, `u8`, and `i8` it is 1, for `u16` and `i16` 2, for `u32`, `i32`, `f32`, and `char` 4, and for `u64`, `i64`, and `f64` 8. For `usize` it is the target's pointer width in bytes.
 6. r[module.rt.ptr.align-of] `align_of[T]()` returns the alignment, in bytes, at which the heap places a value of `T`: a power of two, at most 8, that divides `size_of[T]()`. It is the same for every value of `T` in a program instance.
 7. r[module.rt.ptr.needs-drop] `needs_drop[T]()` returns whether dropping a value of `T` does anything: whether it holds a counted reference or a value whose type implements [`Drop`](#r-module.rt.drop.decl). A local reference does not count. It is a constant for each `T`, as Rust's `core::mem::needs_drop` is.
-8. r[module.rt.ptr.offset] `p.offset(count)` returns the `Ptr[T]` whose address is `p.address + count * size_of[T]()`.
-9. r[module.rt.ptr.write-value] `p.write(value)` moves `value` into `p`, so the heap there holds that value of `T`. Passing a copyable `T` copies it as any other by-value argument does; passing a non-copyable `T` leaves the argument moved.
-10. r[module.rt.ptr.write.over] A write replaces the bytes at `p` without dropping the value they held.
-11. r[module.rt.ptr.read] `p.read()` moves the value at `p` out and returns it, so the heap there no longer holds a value. Its bytes do not change.
-12. r[module.rt.ptr.as-ref] `p.as_ref()` returns an `&T` to the value at `p`, and `p.as_mut()` an `&mut T`, without moving, copying, or counting it. Std keeps the value there and unchanged by any other path for `'a`, as the borrow of the value that holds it would.
-13. r[module.rt.ptr.integer] A value of an integer type is stored as its bytes, least significant first, so the [loads and stores](#r-module.rt.memory.load) of its width read and write it.
-14. r[module.rt.ptr.holds] Only the standard library reads or writes through a `Ptr[T]`, and it reads only where the heap holds a value of `T`.
-15. r[module.rt.ptr.write.shared] While a shared reference is live, std writes no byte of its referent through a `Ptr`, as [`ref.excl.shared`](13-values-and-references.md#r-ref.excl.shared) forbids for a place.
-16. r[module.rt.ptr.bounds] A read or a write that reaches a byte outside the heap stops the program instance with no panic category, as for [`module.rt.memory.bounds`](#r-module.rt.memory.bounds).
-17. r[module.rt.buffer.type] A `Buffer[T]` is raw memory: the address of room for `capacity()` values of `T`, and that capacity. It has no length and no element operation: which places of its room hold a value is known only to the std code that writes them. Its fields are private.
-18. r[module.rt.buffer.not-copyable] `Buffer[T]` is not copyable: a read by value moves it, so its room has one owner. No count is kept of the buffer or its room, and a reference into the room counts nothing ([`ref.count.local`](13-values-and-references.md#r-ref.count.local)).
-19. r[module.rt.buffer.borrowed-access] `capacity` and `at` take `&self`, and `grow` takes `&mut self`, so a call borrows the buffer, and only a writable buffer moves its room.
-20. r[module.rt.buffer.new] `Buffer::new(capacity)` returns a buffer with room for `capacity` values of `T`, none of which holds a value. A capacity whose bytes do not fit the heap panics. Panic: `heap-exhausted`.
-21. r[module.rt.buffer.at] `b.at(index)` returns the `Ptr[T]` of value `index` of the buffer's room: `b.at(0).offset(index)`. It checks no bound; reads and writes through it follow [`module.rt.ptr.holds`](#r-module.rt.ptr.holds).
-22. r[module.rt.buffer.grow] `b.grow(capacity)`, for a `capacity` above `b.capacity()`, moves the bytes of the room to a new room for `capacity` values and frees the old one. Each value moves to the same index of the new room. A smaller `capacity` has no effect. A capacity whose bytes do not fit the heap panics. Panic: `heap-exhausted`.
-23. r[module.rt.buffer.drop] `Buffer[T]` implements [`Drop`](#r-module.rt.drop.decl): dropping a buffer frees its room and drops none of the values in it. `grow` frees the old room the same way. The std type that holds a buffer drops those values first.
-24. r[module.rt.string.bytes] `string_bytes(text)` returns the `Ptr[u8]` of the first of the `text.len()` bytes of `text`'s UTF-8 encoding. The bytes stay at that address while `text` or a copy of it lives.
-25. r[module.rt.string.new] `new_string(len)` returns a new string of `len` bytes, whose values are unspecified until written. `new_string(0)` returns the empty string.
-26. r[module.rt.string.write] Only the bytes of a string that `new_string` returned are written through `string_bytes`, and std writes all of them, as valid UTF-8, before the string is used in any other way.
-27. r[module.rt.as-span.decl] A type that implements `AsSpan[T]` holds its values of `T` one after another in the heap: `span_len()` values, the first at `span_base()`. A [host boundary](#r-module.boundary.sequence) reads a sequence there. Both calls borrow the value, and the values stay at that place until it is next changed or moved.
-28. r[module.rt.run.type] A `Run[T]` owns a room and the values of `T` in places `at` up to `end` of it. Its fields are private, and it is not copyable.
-29. r[module.rt.run.of-room] `run_of_room(address, len)` returns the run of the first `len` places of the room at `address`. The runtime allocated that room as it would a `Buffer[T]` of capacity `len`, and the caller filled those places with values of `T`. The run owns the room and those values.
-30. r[module.rt.run.rest] `rest()` returns the `Ptr[T]` of the first value the run still holds, and `remaining()` how many values it still holds.
-31. r[module.rt.run.hand-over] `hand_over()` gives every value the run still holds to the caller, which moved their bytes out first: the run then holds none, and drops none.
-32. r[module.rt.run.next] `next()` moves the first value the run still holds out and returns it in `.Some`, or returns `.None` when it holds none.
-33. r[module.rt.run.drop] `Run[T]` implements [`Drop`](#r-module.rt.drop.decl): dropping a run drops the values it still holds, in order, then frees its room.
+8. r[module.rt.ptr.is-copy] `is_copy[T]()` returns whether `T` is [`Copy`](13-values-and-references.md#r-ref.copy.marker). It is a constant for each `T`. Std uses it to duplicate a `Copy` value by a bit copy where it would call `clone` ([`ref.clone.copy.std`](13-values-and-references.md#r-ref.clone.copy.std)).
+9. r[module.rt.ptr.offset] `p.offset(count)` returns the `Ptr[T]` whose address is `p.address + count * size_of[T]()`.
+10. r[module.rt.ptr.write-value] `p.write(value)` moves `value` into `p`, so the heap there holds that value of `T`. Passing a copyable `T` copies it as any other by-value argument does; passing a non-copyable `T` leaves the argument moved.
+11. r[module.rt.ptr.write.over] A write replaces the bytes at `p` without dropping the value they held.
+12. r[module.rt.ptr.read] `p.read()` moves the value at `p` out and returns it, so the heap there no longer holds a value. Its bytes do not change.
+13. r[module.rt.ptr.as-ref] `p.as_ref()` returns an `&T` to the value at `p`, and `p.as_mut()` an `&mut T`, without moving, copying, or counting it. Std keeps the value there and unchanged by any other path for `'a`, as the borrow of the value that holds it would.
+14. r[module.rt.ptr.integer] A value of an integer type is stored as its bytes, least significant first, so the [loads and stores](#r-module.rt.memory.load) of its width read and write it.
+15. r[module.rt.ptr.holds] Only the standard library reads or writes through a `Ptr[T]`, and it reads only where the heap holds a value of `T`.
+16. r[module.rt.ptr.write.shared] While a shared reference is live, std writes no byte of its referent through a `Ptr`, as [`ref.excl.shared`](13-values-and-references.md#r-ref.excl.shared) forbids for a place.
+17. r[module.rt.ptr.bounds] A read or a write that reaches a byte outside the heap stops the program instance with no panic category, as for [`module.rt.memory.bounds`](#r-module.rt.memory.bounds).
+18. r[module.rt.buffer.type] A `Buffer[T]` is raw memory: the address of room for `capacity()` values of `T`, and that capacity. It has no length and no element operation: which places of its room hold a value is known only to the std code that writes them. Its fields are private.
+19. r[module.rt.buffer.not-copyable] `Buffer[T]` is not copyable: a read by value moves it, so its room has one owner. No count is kept of the buffer or its room, and a reference into the room counts nothing ([`ref.count.local`](13-values-and-references.md#r-ref.count.local)).
+20. r[module.rt.buffer.borrowed-access] `capacity` and `at` take `&self`, and `grow` takes `&mut self`, so a call borrows the buffer, and only a writable buffer moves its room.
+21. r[module.rt.buffer.new] `Buffer::new(capacity)` returns a buffer with room for `capacity` values of `T`, none of which holds a value. A capacity whose bytes do not fit the heap panics. Panic: `heap-exhausted`.
+22. r[module.rt.buffer.at] `b.at(index)` returns the `Ptr[T]` of value `index` of the buffer's room: `b.at(0).offset(index)`. It checks no bound; reads and writes through it follow [`module.rt.ptr.holds`](#r-module.rt.ptr.holds).
+23. r[module.rt.buffer.grow] `b.grow(capacity)`, for a `capacity` above `b.capacity()`, moves the bytes of the room to a new room for `capacity` values and frees the old one. Each value moves to the same index of the new room. A smaller `capacity` has no effect. A capacity whose bytes do not fit the heap panics. Panic: `heap-exhausted`.
+24. r[module.rt.buffer.drop] `Buffer[T]` implements [`Drop`](#r-module.rt.drop.decl): dropping a buffer frees its room and drops none of the values in it. `grow` frees the old room the same way. The std type that holds a buffer drops those values first.
+25. r[module.rt.string.bytes] `string_bytes(text)` returns the `Ptr[u8]` of the first of the `text.len()` bytes of `text`'s UTF-8 encoding. The bytes stay at that address while `text` or a copy of it lives.
+26. r[module.rt.string.new] `new_string(len)` returns a new string of `len` bytes, whose values are unspecified until written. `new_string(0)` returns the empty string.
+27. r[module.rt.string.write] Only the bytes of a string that `new_string` returned are written through `string_bytes`, and std writes all of them, as valid UTF-8, before the string is used in any other way.
+28. r[module.rt.as-span.decl] A type that implements `AsSpan[T]` holds its values of `T` one after another in the heap: `span_len()` values, the first at `span_base()`. A [host boundary](#r-module.boundary.sequence) reads a sequence there. Both calls borrow the value, and the values stay at that place until it is next changed or moved.
+29. r[module.rt.run.type] A `Run[T]` owns a room and the values of `T` in places `at` up to `end` of it. Its fields are private, and it is not copyable.
+30. r[module.rt.run.of-room] `run_of_room(address, len)` returns the run of the first `len` places of the room at `address`. The runtime allocated that room as it would a `Buffer[T]` of capacity `len`, and the caller filled those places with values of `T`. The run owns the room and those values.
+31. r[module.rt.run.rest] `rest()` returns the `Ptr[T]` of the first value the run still holds, and `remaining()` how many values it still holds.
+32. r[module.rt.run.hand-over] `hand_over()` gives every value the run still holds to the caller, which moved their bytes out first: the run then holds none, and drops none.
+33. r[module.rt.run.next] `next()` moves the first value the run still holds out and returns it in `.Some`, or returns `.None` when it holds none.
+34. r[module.rt.run.drop] `Run[T]` implements [`Drop`](#r-module.rt.drop.decl): dropping a run drops the values it still holds, in order, then frees its room.
 
 > **Note.** A read and a write of the same value back move it out, and a
 > read whose result is discarded drops the value in place.

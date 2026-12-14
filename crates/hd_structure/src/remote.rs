@@ -284,18 +284,6 @@ fn tuple(pool: &hd_types::InternPool, elems: &[Ty]) -> Ty {
     pool.product(pool.list(elems), None)
 }
 
-/// The body that returns `value`: `build_id()`'s, the build ID which
-/// std's framing reads (`module.remote.handle-call.build`), and
-/// `interface_of[T]()`'s, `T`'s interface number (`module.remote.interface`).
-pub fn u64_body(cx: &Cx<'_, '_>, item: DefId, value: u64) -> StageResult<Body> {
-    let u64_ = Ty::prim(Prim::U64);
-    let mut g = Gen::new(cx, u64_, item, Handles::Supplied);
-    let blk = g.b.open_block();
-    let id = g.b.const_value(u64_, value);
-    let root = g.b.close_block(blk, Some(id), u64_, SYN);
-    g.finish(root).map(|(body, _)| body)
-}
-
 /// `Result[V, E | CrossError]`'s `V` and `E` (`module.remote.r2.result`).
 fn public_parts(cx: &Cx<'_, '_>, ret: Ty) -> (Ty, Ty) {
     let pool = cx.names.pool;

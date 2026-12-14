@@ -216,6 +216,7 @@ pub static INTRINSICS: &[(&str, &[Shape])] = &[
     ("int_wrapping_mul", &[s(0, &[Any, Any], Any)]),
     ("int_wrapping_sub", &[s(0, &[Any, Any], Any)]),
     ("interface_of", &[body(1, &[], U64)]),
+    ("is_copy", &[body(1, &[], BOOL)]),
     ("map_hash_seed", &[s(0, &[], U64)]),
     ("mem_atomic_add_u32", &[raw(0b1, 0, &[USIZE, U32], U32)]),
     ("mem_atomic_add_u64", &[raw(0b1, 0, &[USIZE, U64], U64)]),

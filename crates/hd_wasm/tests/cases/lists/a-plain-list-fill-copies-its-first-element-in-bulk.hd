@@ -1,4 +1,3 @@
-# expected: Copy fill is no longer bulk-lowered (#3069)
 # @dump: wat
 # @build: wasmtime release
 # @helper: std/collections.list/impl[T] List[T] #2.fill

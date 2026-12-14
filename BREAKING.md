@@ -29,6 +29,13 @@ anything says so with a `Breaking: none (<reason>)` trailer.
 
 ## Unreleased
 
+- Std may duplicate a value of a `Copy` type by copying it where it
+  would call `clone` (`ref.clone.copy.std`, #3069), as Rust's `Clone`
+  contract allows. `List.filled` and `List.fill` now copy a `Copy`
+  element with nothing to count in bulk, so a written `Clone` on such a
+  type no longer runs there. Make a written `Clone` on a `Copy` type
+  return a copy of the value.
+
 - Structs, enums, and newtypes now implement `Clone` automatically when
   their members do. A written implementation takes precedence. A type
   with `Drop` needs a written implementation to clone. Resource owners

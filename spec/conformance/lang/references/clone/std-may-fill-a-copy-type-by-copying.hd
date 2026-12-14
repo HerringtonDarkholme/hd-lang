@@ -1,0 +1,21 @@
+# expect-stdout: true true
+# test: std may duplicate a Copy value by copying where it would call clone, so a written Clone need not run
+# Spec lang/13 ref.clone.copy.std.
+struct Marked:
+    value: i32
+
+impl Clone for Marked:
+    fn clone(&self) -> Marked:
+        Marked { value: self.value + 100 }
+
+fn each_is_the_value_or_its_clone(items: &List[Marked]) -> bool:
+    for item in items:
+        if item.value != 5 && item.value != 105:
+            return false
+    true
+
+pub fn main() -> void $ Console:
+    filled := List::filled(3, Marked { value: 5 })
+    let mut kept = [Marked { value: 1 }, Marked { value: 2 }]
+    kept.fill(Marked { value: 5 })
+    println("${each_is_the_value_or_its_clone(&filled)} ${each_is_the_value_or_its_clone(&kept)}")

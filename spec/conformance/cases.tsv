@@ -8375,6 +8375,7 @@ lang/references/clone/a-literal-collection-clones-before-its-element-type-is-kno
 lang/references/clone/a-list-of-trait-references-clones-each-reference-by-copy.hd	runtime	accept	lang/13-values-and-references.md#r-ref.clone.copy
 lang/references/clone/a-not-copy-type-clones-through-its-implementation.hd	runtime	accept	lang/13-values-and-references.md#r-ref.clone.written
 lang/references/clone/a-copy-type-with-its-own-clone-uses-it.hd	runtime	accept	lang/13-values-and-references.md#r-ref.clone.written
+lang/references/clone/std-may-fill-a-copy-type-by-copying.hd	runtime	accept	lang/13-values-and-references.md#r-ref.clone.copy.std
 lang/references/clone/automatic-clone-clones-each-member.hd	runtime	accept	lang/13-values-and-references.md#r-ref.clone.auto.members
 lang/references/clone/a-recursive-member-cannot-hide-a-non-clone-sibling.hd	type	reject:unsatisfied-trait-bound	lang/13-values-and-references.md#r-ref.clone.auto
 lang/references/clone/a-recursive-container-still-requires-every-member-to-clone.hd	type	reject:unsatisfied-trait-bound	lang/13-values-and-references.md#r-ref.clone.auto

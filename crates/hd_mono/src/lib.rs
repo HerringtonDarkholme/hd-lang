@@ -344,9 +344,11 @@ pub trait ProgramEnv: LayoutEnv {
     /// concrete argument (`dbg_printer[ty]`, `debug_texts[args]`; spec/lang/10-modules.md
     /// "Debug Printing"; `wire_put[ty]`, `wire_take[ty]`, `module.remote.codec`;
     /// `remote[ty]`, `serve[ty]`, `build_id[]`, `module.remote.stub`;
-    /// `unique[ty]`, `fn.crossing.mode.unique`).
-    /// `debug`: `ty` implements `Debug`.
-    fn dbg_body(&self, item: DefId, key: &str, ty: Ty, debug: bool) -> StageResult<Body>;
+    /// `unique[ty]`, `fn.crossing.mode.unique`; `is_copy[ty]`,
+    /// `module.rt.ptr.is-copy`).
+    /// `holds`: `ty` meets the trait the key asks about, `Debug` for
+    /// `dbg_printer` and `Copy` for `is_copy`; `false` for any other key.
+    fn dbg_body(&self, item: DefId, key: &str, ty: Ty, holds: bool) -> StageResult<Body>;
     /// `body`, which collection built (a function reference's call body,
     /// [`adapter_call_body`]), after the ownership passes, as the driver
     /// runs them over every body it supplies.
@@ -2302,6 +2304,7 @@ impl Cx<'_> {
                     | "stub_as"
                     | "interface_of"
                     | "type_number"
+                    | "is_copy"
                     | "crossing_sent"
                     | "step_sent"
                     | "crossing_unique"
@@ -2918,7 +2921,7 @@ impl Cx<'_> {
     }
 
     /// A call of `dbg_printer`, `debug_texts`, `wire_put`, `wire_take`,
-    /// `remote`, `serve`, `unique` or `build_id`, whose body the compiler writes at
+    /// `remote`, `serve`, `unique`, `build_id` or `is_copy`, whose body the compiler writes at
     /// the exact argument (`ProgramEnv::dbg_body`): an instance keyed like
     /// any other, with no A1 class, since the body reads the type's
     /// declaration.
@@ -2934,8 +2937,12 @@ impl Cx<'_> {
         if !self.out.supplied.contains_key(&(def, ty)) {
             // A class placeholder or a type parameter has no declaration to
             // print: its text is implementation-defined (`module.dbg.value.generic`).
-            let debug = key == "dbg_printer" && self.implements_debug(ty);
-            let body = self.env.dbg_body(def, key, ty, debug)?;
+            let holds = match key {
+                "dbg_printer" => self.implements_debug(ty),
+                "is_copy" => self.implements_copy(ty),
+                _ => false,
+            };
+            let body = self.env.dbg_body(def, key, ty, holds)?;
             self.out.supplied.insert((def, ty), Arc::new(body));
         }
         // `step_sent`'s one body serves every row of its code.
@@ -2957,6 +2964,17 @@ impl Cx<'_> {
         }
         let debug = self.env.debug_trait();
         self.select(debug, ty, TyList::EMPTY, None).is_ok()
+    }
+
+    /// Whether the concrete `ty` is `Copy` (`ref.copy.marker`), the
+    /// answer of `std.rt.is_copy[ty]` (`module.rt.ptr.is-copy`). A class
+    /// placeholder stands for a move-only argument (A1), so it is not.
+    fn implements_copy(&mut self, ty: Ty) -> bool {
+        if is_class_ref(self.pool, ty) {
+            return false;
+        }
+        let copy = self.env.decls().sealed().copy;
+        self.select(copy, ty, TyList::EMPTY, None).is_ok()
     }
 
     /// Records the ordinary method instance that release glue calls for a

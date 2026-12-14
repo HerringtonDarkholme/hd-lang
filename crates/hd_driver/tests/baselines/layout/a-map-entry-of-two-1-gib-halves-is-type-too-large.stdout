@@ -2,7 +2,7 @@
 == @build: dev
 build failed
 error: main.hd:36:28: type-too-large: values of `std.collections.map.MapSlot[((((((((((((((((((((((((((((i32, i32), (i32, i32)), ((i32, i32), (i32, i32))), (((i32, i32),...` are too big for the target: one value may take at most 2147483647 bytes
-  note: <std>/rt/memory.hd:272:5: the above error was encountered while instantiating this code
+  note: <std>/rt/memory.hd:278:5: the above error was encountered while instantiating this code
 == @build: release
 build failed
 error: main.hd:36:28: type-too-large: values of `std.collections.map.MapSlot[((((((((((((((((((((((((((((i32, i32), (i32, i32)), ((i32, i32), (i32, i32))), (((i32, i32),...` are too big for the target: one value may take at most 2147483647 bytes
