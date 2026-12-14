@@ -1,0 +1,9 @@
+# @dump: diagnostics
+# ref.write.field: an element that is no writable reference is written in
+# the list, so a field write needs `IndexMut`, which a read-only list
+# refuses, naming the list (#3110).
+struct User:
+    age: i32
+
+fn plain(source: &List[User]) -> void:
+    source[0].age = +1
