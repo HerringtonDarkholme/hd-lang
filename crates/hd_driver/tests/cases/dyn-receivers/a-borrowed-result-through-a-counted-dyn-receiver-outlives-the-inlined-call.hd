@@ -1,0 +1,36 @@
+# @dump: stdout
+# @build: dev checked std | release checked std
+# ref.dep.call: `failure.root_cause()` lends the boxed error to a `&self`
+# method whose result points into it, and the box lives until that
+# result's last use. A `*dyn Error` read as `&dyn Error` lends as a thin
+# `*T` read as `&T` does (trait.dyn.ref.counted.lend), so the local that
+# holds the box is a root whose drop waits for the result, also where an
+# inlined copy binds the receiver at the counted kind (#3116).
+use std.error.Error
+
+@error("disk full")
+struct DiskError:
+    free: i64
+
+@error
+enum SaveError:
+    @error("cannot save $path")
+    Write(path: string, @source error: DiskError)
+
+@error
+enum SyncError:
+    @error("sync failed")
+    Save(@from error: SaveError)
+
+fn make() -> *dyn Error:
+    box(SaveError.Write("b.txt", DiskError { free: 1 }))
+
+pub fn main() -> void $ Console:
+    let failure: *dyn Error = box(
+        SyncError.Save(SaveError.Write("a.txt", DiskError { free: 0 })),
+    )
+    println(failure.root_cause().to_string())
+    println(make().root_cause().to_string())
+    let kept: *dyn Error = box(DiskError { free: 2 })
+    cause := kept.root_cause()
+    println("${cause} ${kept}")
