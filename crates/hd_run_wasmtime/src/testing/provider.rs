@@ -7,7 +7,7 @@ use wasmtime::{Caller, Val};
 use super::State;
 use crate::abi::{EngineStep, HostMethod, Id};
 use crate::codec::{Dec, Wire as _};
-use crate::host::{Host, Ret, Stop, int_arg, text};
+use crate::host::{Host, Ret, Stop, count_arg, int_arg, text};
 
 /// A `TestRunner`, `TestExecution` or `TestEngine` call; none of them waits.
 pub(crate) fn call(
@@ -63,8 +63,10 @@ pub(crate) fn call(
         }
         Id::TestExecutionBuffer => {
             let state = runner(caller)?;
+            // A `usize` address crosses as an `i32`, whose bits are the
+            // address, past 2 GiB too.
             state.set_buffer(
-                u32::try_from(int_arg(params, 0)?)
+                u32::try_from(count_arg(params, 0)?)
                     .map_err(|_| Stop::Contract("invalid draw buffer address".into()))?,
             );
             Ret::void()

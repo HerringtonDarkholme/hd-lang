@@ -1040,7 +1040,9 @@ function testExecutionProvider({
       }
       return env.runner.start(cases, shrink, examples);
     },
-    buffer: (address: Dynamic) => env.runner?.buffer(Number(address)),
+    // A wasm32 address is unsigned; its `i32` arrives signed, negative
+    // past 2 GiB, as a checked run's heap, which reuses no block, grows.
+    buffer: (address: Dynamic) => env.runner?.buffer(Number(address) >>> 0),
     show: (text: string) => env.runner?.show(text, heapBuffer(st)),
   };
 }
@@ -1393,7 +1395,8 @@ function buildCoreImports(options: Dynamic): Dynamic {
   // A Promise, so a synchronous `block` resumes the event loop for it.
   const watch = "hd:rt thread_watch";
   imports["hd:rt"]["thread_watch.start"] = (address: number, seen: number): number[] => {
-    const wait = Atomics.waitAsync(new Int32Array(heap!.buffer), address >> 2, seen);
+    // An unsigned word index: `address` is a wasm32 address read as `i32`.
+    const wait = Atomics.waitAsync(new Int32Array(heap!.buffer), address >>> 2, seen);
     if (!wait.async) {
       return [0, 0];
     }
