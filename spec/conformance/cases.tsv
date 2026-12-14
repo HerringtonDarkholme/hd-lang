@@ -8468,6 +8468,8 @@ lang/references/opaque-pointer-arguments/a-pointer-passed-to-a-parameter-whose-s
 lang/functions/declarations/impl-trait-custom-list-no-lift.hd	type	reject:type-mismatch	lang/07-functions.md#r-fn.opaque.occurrence-no-join
 lang/functions/declarations/impl-trait-custom-map-no-lift.hd	type	reject:type-mismatch	lang/07-functions.md#r-fn.opaque.occurrence-no-join
 lang/functions/declarations/custom-literal-builders-lift-fixed-optional-components.hd	runtime	accept	lang/05-expressions.md#r-expr.list.builder
+lang/expressions/literal-builders/a-selected-map-builder-reports-its-failed-bound.hd	type	reject:unsatisfied-trait-bound	lang/05-expressions.md#r-expr.map.builder
+lang/expressions/literal-builders/a-selected-list-builder-reports-its-failed-bound.hd	type	reject:unsatisfied-trait-bound	lang/05-expressions.md#r-expr.list.builder
 lang/references/pointer-loans/expr/pointer-loan-expr-ref-local-write.hd	runtime	accept	lang/13-values-and-references.md#r-ref.excl.alias.untracked-path
 lang/references/pointer-loans/expr/pointer-loan-expr-ref-local-write-through-call.hd	runtime	accept	lang/13-values-and-references.md#r-ref.excl.alias.untracked-path
 lang/references/pointer-loans/expr/pointer-loan-expr-ref-local-write-through-generic.hd	runtime	accept	lang/13-values-and-references.md#r-ref.excl.alias.untracked-path

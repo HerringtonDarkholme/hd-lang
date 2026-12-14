@@ -822,6 +822,10 @@ pub enum ItemData {
         /// is the type a value takes when the trait is all that is known of
         /// it, as a list literal with no expected type.
         literal_default: bool,
+        /// Every implementation parameter occurs directly in its self head.
+        /// Cached during the existing validated head traversal; a false value
+        /// conservatively forbids receiver-only diagnostic attribution.
+        self_head_params: bool,
         /// The fact types the implementation names with `std.meta`'s
         /// `skips::[F]()` (`annot.impl-fact.skips`): as a derivation's
         /// walker, describer or source, it omits each member whose known
@@ -888,6 +892,7 @@ impl ItemData {
             kind,
             fills_defaults: false,
             literal_default: false,
+            self_head_params: false,
             skips: vec![],
         }
     }
@@ -2350,6 +2355,7 @@ fn put_item(w: &mut Writer, t: &mut TableWriter<'_>, it: &Item) -> StageResult<(
             kind,
             fills_defaults,
             literal_default,
+            self_head_params,
             skips,
         } => {
             w.u8(3);
@@ -2382,7 +2388,12 @@ fn put_item(w: &mut Writer, t: &mut TableWriter<'_>, it: &Item) -> StageResult<(
             w.u32(by.map_or(u32::MAX, |s| t.sym(s)));
             w.u8(*kind as u8
                 | if *fills_defaults { FILLS_DEFAULTS } else { 0 }
-                | if *literal_default { LITERAL_DEFAULT } else { 0 });
+                | if *literal_default { LITERAL_DEFAULT } else { 0 }
+                | if *self_head_params {
+                    SELF_HEAD_PARAMS
+                } else {
+                    0
+                });
             put_tys(w, t, skips)?;
         }
         ItemData::Method {
@@ -2521,7 +2532,9 @@ fn get_item(r: &mut Reader<'_>, t: &Tables) -> Option<Item> {
             let b = r.u32();
             let by = if b == u32::MAX { None } else { Some(t.sym(b)?) };
             let k = r.u8();
-            let kind = *ImplKind::ALL.get(usize::from(k & !(FILLS_DEFAULTS | LITERAL_DEFAULT)))?;
+            let kind = *ImplKind::ALL.get(usize::from(
+                k & !(FILLS_DEFAULTS | LITERAL_DEFAULT | SELF_HEAD_PARAMS),
+            ))?;
             ItemData::Impl {
                 trait_,
                 trait_args,
@@ -2536,6 +2549,7 @@ fn get_item(r: &mut Reader<'_>, t: &Tables) -> Option<Item> {
                 kind,
                 fills_defaults: k & FILLS_DEFAULTS != 0,
                 literal_default: k & LITERAL_DEFAULT != 0,
+                self_head_params: k & SELF_HEAD_PARAMS != 0,
                 skips: get_tys(r, t)?,
             }
         }
@@ -2606,6 +2620,7 @@ fn get_item(r: &mut Reader<'_>, t: &Tables) -> Option<Item> {
 const FILLS_DEFAULTS: u8 = 0x80;
 /// In an impl record's kind byte: the impl carries `@literal_default`.
 const LITERAL_DEFAULT: u8 = 0x40;
+const SELF_HEAD_PARAMS: u8 = 0x20;
 
 /// A callable's attributes: the intrinsic key, the inline choice, the
 /// allocator kind, and one flags byte whose bit 0 is `configured` and bit 1 `step`; the caller's
@@ -3520,6 +3535,7 @@ pub fn impl_table(names: &Names<'_>, impls: &[&Item]) -> ImplTable {
         kind: ImplKind,
         assoc: &'a [(DefId, Ty)],
         outlives: bool,
+        self_head_params: bool,
         rank: Hash128,
     }
     let mut rows: Vec<Row<'_>> = impls
@@ -3533,6 +3549,7 @@ pub fn impl_table(names: &Names<'_>, impls: &[&Item]) -> ImplTable {
                 assoc,
                 self_lifetimes,
                 trait_slots,
+                self_head_params,
                 ..
             } if *trait_ != DefId::NONE && kind.is_impl() => Some(Row {
                 trait_: *trait_,
@@ -3541,6 +3558,7 @@ pub fn impl_table(names: &Names<'_>, impls: &[&Item]) -> ImplTable {
                 args: *trait_args,
                 kind: *kind,
                 assoc,
+                self_head_params: *self_head_params,
                 outlives: self_lifetimes
                     .iter()
                     .chain(trait_slots)
@@ -3561,6 +3579,7 @@ pub fn impl_table(names: &Names<'_>, impls: &[&Item]) -> ImplTable {
             kind,
             assoc,
             outlives,
+            self_head_params,
             rank,
         } = r;
         let def = item.def;
@@ -3582,6 +3601,7 @@ pub fn impl_table(names: &Names<'_>, impls: &[&Item]) -> ImplTable {
         t.head_self.push(self_ty);
         t.head_args.push(args);
         t.head_outlives.push(outlives);
+        t.self_head_params.push(self_head_params);
         let mut plan = Vec::new();
         for (gi, g) in generics.iter().enumerate() {
             for b in &g.bounds {
@@ -4500,6 +4520,64 @@ mod tests {
             lazy.attach_docs(&docs[..docs.len() - 1]).is_none(),
             "truncated metadata is a miss"
         );
+    }
+
+    #[test]
+    fn receiver_head_fact_survives_eager_lazy_and_solver_table_headers() {
+        println!(
+            "receiver-head metadata: ItemData={}B ImplTable={}B, one bool per row, zero additional encoded bytes",
+            std::mem::size_of::<ItemData>(),
+            std::mem::size_of::<hd_types::solver::ImplTable>(),
+        );
+        let (pool, paths, syms) = (
+            InternPool::new(),
+            PathTable::new(),
+            ShardedInterner::default(),
+        );
+        let known = crate::KnownItems::new(&paths);
+        let names = Names {
+            pool: &pool,
+            paths: &paths,
+            syms: &syms,
+            known: &known,
+        };
+        let mut encoded_len = None;
+        for fact in [false, true] {
+            let mut data = ItemData::impl_head(
+                names.item("app", "Trait"),
+                pool.list(&[]),
+                Ty::I32,
+                vec![],
+                super::ImplKind::Written,
+            );
+            let ItemData::Impl {
+                self_head_params, ..
+            } = &mut data
+            else {
+                unreachable!("ruled out: impl_head constructs an implementation");
+            };
+            *self_head_params = fact;
+            let item = Item::new(
+                names.item("app", "implementation"),
+                syms.intern("implementation"),
+                false,
+                data,
+            );
+            let blob = encode_items(&names, std::slice::from_ref(&item), &[])
+                .expect("encode implementation");
+            if let Some(previous) = encoded_len {
+                assert_eq!(blob.len(), previous);
+            }
+            encoded_len = Some(blob.len());
+            let (decoded, _) = decode_items(&names, &blob).expect("eager implementation");
+            assert_eq!(decoded[0], item);
+            let (lazy, _) =
+                decode_lazy(&names, std::sync::Arc::from(blob)).expect("lazy implementation");
+            assert_eq!(lazy.get(0), Some(&item));
+            let table = super::impl_table(&names, &[&decoded[0]]);
+            assert_eq!(table.self_head_params, [fact]);
+            assert_eq!(table.head_self.len(), table.self_head_params.len());
+        }
     }
 
     #[test]

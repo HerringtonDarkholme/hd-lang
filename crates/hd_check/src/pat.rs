@@ -1235,12 +1235,18 @@ impl Ck<'_, '_> {
         // `ref.static.value`: the reference slots the annotation writes
         // `'static`, each checked into `'static` once the annotation's
         // slots are known to line up with its written references.
-        let (annot, statics) = match ty_node {
+        let (annot, statics, payload) = match ty_node {
             Some(t) => {
-                let (ty, slots) = self.binding_type(t)?;
-                (Some(ty), slots)
+                let outer = self.annotation_origin.replace((t.index(), at.index()));
+                let outer_payload = self.annotation_payload.replace(t.index());
+                let checked = self.binding_type(t);
+                let payload = self.annotation_payload;
+                self.annotation_payload = outer_payload;
+                self.annotation_origin = outer;
+                let (ty, slots) = checked?;
+                (Some(ty), slots, payload)
             }
-            None => (None, Vec::new()),
+            None => (None, Vec::new(), None),
         };
         let name = (pat.kind() == SyntaxKind::BindingPattern && els.is_none())
             .then(|| {
@@ -1256,50 +1262,60 @@ impl Ck<'_, '_> {
         let initializer_diags = self.diags.mark();
         // `names.scope.recursive-closure`: a closure initializer's body may
         // call the name being bound, which is a local before the body.
-        let (r, t, own) = match name {
-            // `fn.recursion.closure.binding`: only a statement-form binding
-            // grants the self-name; a chain member does not.
-            Some(name)
-                if rhs.kind() == SyntaxKind::ClosureExpr
-                    && (at.kind() == SyntaxKind::LetStmt
-                        || self.stmt_binding == Some(at.index())) =>
-            {
-                self.check_local_name(name, pat);
-                self.check_prelude_shadow(name, pat);
-                let mut parts = self.closure_parts(rhs);
-                parts.name = Some(name);
-                parts.reassignable = at.kind() != SyntaxKind::BindingExpr;
-                let (r, t, own) = self.closure_with(rhs, &parts, annot)?;
-                // `fn.closure.recursive-result`
-                if let Some(l) = own
-                    && parts.ret.is_none()
-                    && self.b.body_mut().local_flags[l.idx()] & hd_tir::ir::local_flags::CAPTURED
-                        != 0
+        let outer_origin = self.initializer_origin.replace((rhs.index(), at.index()));
+        let outer_type = std::mem::replace(&mut self.initializer_type, payload);
+        let checked_initializer = (|| {
+            let (r, t, own) = match name {
+                // `fn.recursion.closure.binding`: only a statement-form binding
+                // grants the self-name; a chain member does not.
+                Some(name)
+                    if rhs.kind() == SyntaxKind::ClosureExpr
+                        && (at.kind() == SyntaxKind::LetStmt
+                            || self.stmt_binding == Some(at.index())) =>
                 {
-                    self.err(
-                        Code::RecursiveFunctionNeedsResultType,
-                        rhs,
-                        "a recursive closure must write its result type",
-                    );
+                    self.check_local_name(name, pat);
+                    self.check_prelude_shadow(name, pat);
+                    let mut parts = self.closure_parts(rhs);
+                    parts.name = Some(name);
+                    parts.reassignable = at.kind() != SyntaxKind::BindingExpr;
+                    let (r, t, own) = self.closure_with(rhs, &parts, annot)?;
+                    // `fn.closure.recursive-result`
+                    if let Some(l) = own
+                        && parts.ret.is_none()
+                        && self.b.body_mut().local_flags[l.idx()]
+                            & hd_tir::ir::local_flags::CAPTURED
+                            != 0
+                    {
+                        self.err(
+                            Code::RecursiveFunctionNeedsResultType,
+                            rhs,
+                            "a recursive closure must write its result type",
+                        );
+                    }
+                    // A closure that calls its own name keeps its `fn(..)`
+                    // type, which its capture of the name already has
+                    // (`fn.closure.type.recursive`).
+                    let recursive = own.is_some_and(|l| {
+                        self.b.body_mut().local_flags[l.idx()] & hd_tir::ir::local_flags::CAPTURED
+                            != 0
+                    });
+                    let t = if recursive {
+                        t
+                    } else {
+                        self.own_closure_type(r, t, annot)
+                    };
+                    (r, t, own)
                 }
-                // A closure that calls its own name keeps its `fn(..)`
-                // type, which its capture of the name already has
-                // (`fn.closure.type.recursive`).
-                let recursive = own.is_some_and(|l| {
-                    self.b.body_mut().local_flags[l.idx()] & hd_tir::ir::local_flags::CAPTURED != 0
-                });
-                let t = if recursive {
-                    t
-                } else {
-                    self.own_closure_type(r, t, annot)
-                };
-                (r, t, own)
-            }
-            _ => {
-                let (r, t) = self.expr(rhs, annot)?;
-                (r, t, None)
-            }
-        };
+                _ => {
+                    let (r, t) = self.expr(rhs, annot)?;
+                    (r, t, None)
+                }
+            };
+            Ok::<_, hd_base::NotImplemented>((r, t, own))
+        })();
+        self.initializer_origin = outer_origin;
+        self.initializer_type = outer_type;
+        let (r, t, own) = checked_initializer?;
         let initializer_failed = self.diags.errors_since(initializer_diags) != 0;
         if !using && !initializer_failed {
             self.check_auto_closing(r, t, rhs, ||

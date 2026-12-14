@@ -1,0 +1,24 @@
+# test: a selected custom map literal builder reports only its failed implementation bound
+use std.iter.{FromListLiteral, FromMapLiteral}
+use std.hash.Hash
+
+struct Bag[K]:
+    marker: K?
+
+impl[K < Hash] FromMapLiteral[K, i32] for Bag[K]:
+    fn literal_with_capacity(capacity: usize) -> Bag[K]:
+        Bag { marker: .None }
+    fn literal_insert(&mut self, key: K, value: i32) -> void:
+        pass
+
+struct Bucket[T]:
+    marker: T?
+
+impl[T < Hash] FromListLiteral[T] for Bucket[T]:
+    fn literal_with_capacity(capacity: usize) -> Bucket[T]:
+        Bucket { marker: .None }
+    fn literal_push(&mut self, item: T) -> void:
+        pass
+
+fn probe() -> void:
+    let bag: Bag[f64] = { 1.5: +1 } # diagnostic: unsatisfied-trait-bound

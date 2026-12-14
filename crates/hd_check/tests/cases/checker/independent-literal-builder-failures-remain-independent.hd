@@ -1,0 +1,35 @@
+# @dump: diagnostics
+# @build: dev | release | release checked
+# Each separately declared custom construction owns its failed bound.
+# A written Map annotation and its literal still share their prerequisite.
+use std.iter.{FromListLiteral, FromMapLiteral}
+use std.hash.Hash
+
+struct Bag[K]:
+    marker: K?
+
+impl[K < Hash] FromMapLiteral[K, i32] for Bag[K]:
+    fn literal_with_capacity(capacity: usize) -> Bag[K]:
+        Bag { marker: .None }
+    fn literal_insert(&mut self, key: K, value: i32) -> void:
+        pass
+
+struct Bucket[T]:
+    marker: T?
+
+impl[T < Hash] FromListLiteral[T] for Bucket[T]:
+    fn literal_with_capacity(capacity: usize) -> Bucket[T]:
+        Bucket { marker: .None }
+    fn literal_push(&mut self, item: T) -> void:
+        pass
+
+fn map_declarations() -> void:
+    let first: Bag[f64] = { 1.5: +1 }
+    let second: Bag[f64] = { 1.5: +1 }
+
+fn list_declarations() -> void:
+    let first: Bucket[f64] = [1.5]
+    let second: Bucket[f64] = [1.5]
+
+fn annotation_and_literal() -> void:
+    let map: Map[f64, i32] = { 1.5: +1 }

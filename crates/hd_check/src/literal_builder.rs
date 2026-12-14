@@ -145,10 +145,18 @@ impl Ck<'_, '_> {
         };
         let answer = self.solve(tref)?;
         self.infer.rollback(snap);
-        if matches!(answer, Answer::Fails(_)) {
+        // A committed implementation still establishes the target and its
+        // item types when a nested bound fails. Only absence of a selected
+        // implementation permits the existing literal-default fallback.
+        if matches!(&answer, Answer::Fails(info) if info.chain.is_empty()) {
             return Ok(None);
         }
-        if let Answer::Holds { learned, .. } | Answer::Stalled { learned, .. } = &answer {
+        let learned = match &answer {
+            Answer::Holds { learned, .. } | Answer::Stalled { learned, .. } => Some(learned),
+            Answer::Fails(info) => Some(&info.learned),
+            _ => None,
+        };
+        if let Some(learned) = learned {
             // Retain the raw RHS occurrence, not its resolved type: an
             // opaque slot already bound by an earlier return stays strict.
             // cost: List/Map builder arity is at most two, so these are
@@ -197,25 +205,28 @@ impl Ck<'_, '_> {
         });
         let tl = pool.list(&targs);
         let root = report_root.unwrap_or(c);
-        let ev = if let Some((tref, answer)) = proof {
-            self.require_root_answer_noting(tref, answer, n, Code::UnsatisfiedTraitBound, root)?
-        } else {
-            self.require_root_bound_noting(
-                TraitRef {
-                    trait_,
-                    self_ty: c,
-                    args: tl,
-                },
-                n,
-                Code::UnsatisfiedTraitBound,
-                root,
-                if report_root.is_none() {
-                    crate::body::BoundReportKind::Primary
-                } else {
-                    crate::body::BoundReportKind::Constructor
-                },
-            )?
-        };
+        let cause = self.construction_cause(n.index(), c);
+        let outer_site = self.report_site.replace(cause);
+        let checked = (|| {
+            let ev = if let Some((tref, answer)) = proof {
+                self.require_root_answer_noting(tref, answer, n, Code::UnsatisfiedTraitBound, root)?
+            } else {
+                self.require_root_bound_noting(
+                    TraitRef {
+                        trait_,
+                        self_ty: c,
+                        args: tl,
+                    },
+                    n,
+                    Code::UnsatisfiedTraitBound,
+                    root,
+                    crate::body::BoundReportKind::Constructor,
+                )?
+            };
+            Ok::<_, hd_base::NotImplemented>(ev)
+        })();
+        self.report_site = outer_site;
+        let ev = checked?;
         let choice = self.choice_of(ev.as_ref());
         let empty = Callee::TraitMethod {
             trait_,
@@ -225,6 +236,8 @@ impl Ck<'_, '_> {
             choice,
         };
         let (v, _) = self.emit_call(&empty, &[capacity], c, false, false, n);
+        self.report_origins
+            .set_value(v, Some(cause), self.open_trials != 0);
         let (local, depth) = self.hold(v, c, n);
         Ok(Builder {
             trait_,
@@ -296,7 +309,11 @@ impl Ck<'_, '_> {
 
     /// The value `bd` built.
     pub(crate) fn builder_value(&mut self, bd: &Builder, n: NodeRef<'_>) -> Ref {
-        self.b.get(bd.local, ReadMode::Use, bd.ty, n.index())
+        let value = self.b.get(bd.local, ReadMode::Use, bd.ty, n.index());
+        let cause = self.report_origins.local(bd.local);
+        self.report_origins
+            .set_value(value, cause, self.open_trials != 0);
+        value
     }
 
     /// A list of type `list_ty` (`List[T]`, which the default

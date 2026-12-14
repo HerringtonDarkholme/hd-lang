@@ -32,4 +32,5 @@ mod trial;
 mod value;
 mod work;
 
+mod report_origins;
 mod reported_bounds;

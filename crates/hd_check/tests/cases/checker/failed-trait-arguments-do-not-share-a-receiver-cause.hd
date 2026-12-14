@@ -1,0 +1,15 @@
+# @dump: diagnostics
+# @build: dev | release | release checked
+# Independent failed arguments retain both errors on the same valid receiver.
+use std.hash.Hash
+trait Uses[T]:
+    fn use_item(&self, item: T) -> usize
+struct Host:
+    n: usize
+impl[T < Hash] Uses[T] for Host:
+    fn use_item(&self, item: T) -> usize:
+        self.n
+fn probe() -> void:
+    let host = Host { n: 0 }
+    let first = host.use_item(1.5)
+    let second = host.use_item(2.5)

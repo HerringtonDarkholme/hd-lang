@@ -251,7 +251,29 @@ impl Ck<'_, '_> {
         {
             self.absorbed.push(span);
         }
-        let (r, t) = self.expr_node(n, want).map_err(|e| e.at(span))?;
+        let outer_initializer = self.initializer_origin;
+        if n.kind() == SyntaxKind::ParenExpr
+            && let Some((initializer, binding)) = outer_initializer
+            && initializer == n.index()
+            && let Some(child) = n.children().next()
+        {
+            self.initializer_origin = Some((child.index(), binding));
+        }
+        let outer_floor = self.origin_conditional_floor;
+        if matches!(
+            n.kind(),
+            SyntaxKind::IfExpr
+                | SyntaxKind::MatchExpr
+                | SyntaxKind::WhileExpr
+                | SyntaxKind::ForExpr
+        ) {
+            let floor = self.b.body().local_ty.len();
+            self.origin_conditional_floor = Some(outer_floor.map_or(floor, |old| old.min(floor)));
+        }
+        let checked = self.expr_node(n, want).map_err(|e| e.at(span));
+        self.origin_conditional_floor = outer_floor;
+        self.initializer_origin = outer_initializer;
+        let (r, t) = checked?;
         // A projection whose base inference has since fixed (a generic
         // call's `S::Item`) is used by its normal form.
         let t = self.norm_ty(t);
@@ -261,6 +283,16 @@ impl Ck<'_, '_> {
         // or method diagnostics. An unmet bound alone does not poison a type.
         if self.pool().has_poison(t) {
             return Ok(self.poison_value(n));
+        }
+        if r.as_inst().is_some_and(|i| {
+            matches!(
+                self.b.body().tags[i.0 as usize],
+                Tag::NewStruct | Tag::NewVariant | Tag::NewTuple
+            )
+        }) {
+            let cause = self.construction_cause(n.index(), t);
+            self.report_origins
+                .set_value(r, Some(cause), self.open_trials != 0);
         }
         Ok((r, t))
     }
@@ -2811,9 +2843,8 @@ impl Ck<'_, '_> {
             return None;
         }
         Some(format!(
-            "{} does not implement {}, which the derived implementation requires of its type argument",
-            self.show(info.leaf.self_ty),
-            self.cx.names.display_name(info.leaf.trait_)
+            "{}, which the derived implementation requires of its type argument",
+            self.bound_failure_leaf(info)
         ))
     }
 
@@ -3470,11 +3501,62 @@ impl Ck<'_, '_> {
         } else {
             (Vec::new(), None)
         };
+        // Direct source correspondence is available only for a fixed tuple
+        // of the same shape. Pair inside this existing element traversal;
+        // rest/spread and indirect expected types stay unknown.
+        let source = self
+            .initializer_type
+            .filter(|_| {
+                self.initializer_origin
+                    .is_some_and(|(root, _)| root == n.index())
+            })
+            .map(|at| self.cx.src.parse.tree.node(at))
+            .filter(|ty| ty.kind() == SyntaxKind::TupleType);
+        let source_items: Vec<_> = source
+            .into_iter()
+            .flat_map(hd_syntax::NodeRef::children)
+            .filter(|ty| ty.kind().is_type())
+            .collect();
+        let paired = fits
+            && spread.is_none()
+            && want_rest.is_none()
+            && source_items.len() == plain.len()
+            && source_items
+                .iter()
+                .all(|ty| ty.kind() != SyntaxKind::RestType);
+        let mut sources = source_items.into_iter();
         let mut refs = Vec::new();
         let mut tys = Vec::new();
-        for (i, e) in plain.iter().enumerate() {
+        for ((i, e), source) in plain
+            .iter()
+            .enumerate()
+            .zip(sources.by_ref().map(Some).chain(std::iter::repeat(None)))
+        {
             let w = wants.get(i).copied().flatten().or(rest_item);
-            let (r, t) = self.stored_expr(*e, w, "in this tuple")?;
+            let outer_origin = self.initializer_origin;
+            let outer_type = self.initializer_type;
+            if paired && let Some(mut source) = source {
+                // Each component's transparent wrappers belong to that
+                // component, and are peeled once without native recursion.
+                while matches!(
+                    source.kind(),
+                    SyntaxKind::OptionalType | SyntaxKind::ParenType | SyntaxKind::RefType
+                ) {
+                    let Some(child) = source.children().find(|child| child.kind().is_type()) else {
+                        break;
+                    };
+                    source = child;
+                }
+                self.initializer_origin = Some((e.index(), source.index()));
+                self.initializer_type = Some(source.index());
+            } else {
+                self.initializer_origin = None;
+                self.initializer_type = None;
+            }
+            let checked = self.stored_expr(*e, w, "in this tuple");
+            self.initializer_origin = outer_origin;
+            self.initializer_type = outer_type;
+            let (r, t) = checked?;
             let r = match w {
                 Some(w) => self.coerce(r, t, w, *e, "tuple element", ExpectPosition::General),
                 None => r,
@@ -5116,6 +5198,34 @@ impl Ck<'_, '_> {
         parts: &ClosureParts<'_>,
         want: Option<Ty>,
     ) -> StageResult<(Ref, Ty, Option<hd_base::LocalId>)> {
+        // Checking an unexecuted closure cannot mutate caller provenance.
+        // Reuse the journal, not a clone/scan of every caller local.
+        let mark = self.report_origins.begin_scope();
+        let outer_floor = self
+            .origin_scope_floor
+            .replace(u32::try_from(self.b.body().len()).unwrap_or(u32::MAX));
+        let outer_conditional = self.origin_conditional_floor.take();
+        let outer_receiver = self.receiver_cause.take();
+        let outer_value = self.receiver_cause_value.take();
+        let outer_site = std::mem::replace(&mut self.receiver_call_site, hd_base::NodeIdx::NONE);
+        let outer_used = std::mem::replace(&mut self.receiver_cause_used, false);
+        let checked = self.closure_with_origins(n, parts, want);
+        self.report_origins.end_scope(mark, self.open_trials != 0);
+        self.origin_scope_floor = outer_floor;
+        self.origin_conditional_floor = outer_conditional;
+        self.receiver_cause = outer_receiver;
+        self.receiver_cause_value = outer_value;
+        self.receiver_call_site = outer_site;
+        self.receiver_cause_used = outer_used;
+        checked
+    }
+
+    fn closure_with_origins(
+        &mut self,
+        n: NodeRef<'_>,
+        parts: &ClosureParts<'_>,
+        want: Option<Ty>,
+    ) -> StageResult<(Ref, Ty, Option<hd_base::LocalId>)> {
         let pool = self.pool();
         let wanted = want
             .map(|w| self.infer.resolve(pool, w))
@@ -5333,6 +5443,7 @@ impl Ck<'_, '_> {
                 let l = self
                     .b
                     .local(t, sym, hd_tir::ir::local_flags::PARAM, p.index());
+                self.parameter_cause(l, t, p.index());
                 self.scopes.top_mut().insert(sym, l);
                 // `fn.param.mut`: a `mut` closure parameter is its own
                 // changeable copy.

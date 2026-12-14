@@ -6414,14 +6414,22 @@ impl Lower<'_, '_, '_> {
             }
             return;
         }
-        if self.r.frozen.is_none() {
+        let self_head_params = if let Some(frozen) = &self.r.frozen {
+            matches!(
+                frozen.item(h.def).map(|item| &item.data),
+                Some(ItemData::Impl {
+                    self_head_params: true,
+                    ..
+                })
+            )
+        } else {
             let head = ImplHead {
                 target,
                 trait_args,
                 self_ty,
             };
-            self.impl_head_rules(h, &generics, &head, trait_node.is_some());
-        }
+            self.impl_head_rules(h, &generics, &head, trait_node.is_some())
+        };
         if self.r.frozen.is_none() {
             // A header without a trait never delegates
             // (trait.by.no-trait.error).
@@ -6504,6 +6512,7 @@ impl Lower<'_, '_, '_> {
                 kind,
                 fills_defaults: self.fills_defaults(h.node),
                 literal_default,
+                self_head_params,
                 skips: self.skips(h.node, &gn),
             },
         );
@@ -6580,7 +6589,7 @@ impl Lower<'_, '_, '_> {
         generics: &[Generic],
         head: &ImplHead<'_>,
         has_trait: bool,
-    ) {
+    ) -> bool {
         let pool = self.names.pool;
         let span = self.src.span(h.node);
         let args: Vec<Ty> = pool.list_items(head.trait_args).to_vec();
@@ -6589,14 +6598,16 @@ impl Lower<'_, '_, '_> {
         while let TyData::Ref { inner, .. } = pool.get(impl_target) {
             impl_target = inner;
         }
-        if has_trait && matches!(pool.get(impl_target), TyData::TraitValue { .. }) {
+        let trait_value_target =
+            has_trait && matches!(pool.get(impl_target), TyData::TraitValue { .. });
+        if trait_value_target {
             self.diags.error(
                 Code::TraitValueImplTarget,
                 self.src.span(head.target),
                 "a trait value type is never an implementation target",
             );
         }
-        if roots.iter().any(|t| {
+        let row_extension = roots.iter().any(|t| {
             ty_any(pool, *t, &mut |d| match d {
                 TyData::Fn { row, .. } | TyData::Row(row) => {
                     let r = pool.row_data(row);
@@ -6604,7 +6615,8 @@ impl Lower<'_, '_, '_> {
                 }
                 _ => false,
             })
-        }) {
+        });
+        if row_extension {
             self.diags.error(
                 Code::InvalidImplTarget,
                 span,
@@ -6623,7 +6635,7 @@ impl Lower<'_, '_, '_> {
                 span,
                 "an implementation head cannot project one of its type parameters",
             );
-            return;
+            return false;
         }
         let mut constrained: HashSet<u16> = HashSet::default();
         let note = |t: Ty, set: &mut HashSet<u16>| {
@@ -6636,7 +6648,15 @@ impl Lower<'_, '_, '_> {
                 false
             });
         };
-        for t in &roots {
+        // Reuse the existing head traversal, before trait arguments can
+        // constrain additional parameters: only direct self-head parameters
+        // justify inheriting a receiver's diagnostic cause.
+        note(head.self_ty, &mut constrained);
+        let self_head_params = generics
+            .iter()
+            .enumerate()
+            .all(|(index, _)| u16::try_from(index).is_ok_and(|index| constrained.contains(&index)));
+        for t in &args {
             note(*t, &mut constrained);
         }
         // An associated-type binding in the bound of a constrained
@@ -6683,6 +6703,7 @@ impl Lower<'_, '_, '_> {
                     .error(Code::UnconstrainedImplParameter, span, &msg);
             }
         }
+        self_head_params && !trait_value_target && !row_extension
     }
 
     /// `@derive(X, ...)`: the head `impl[T < X, ...] X for D[T, ...]`

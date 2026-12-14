@@ -298,6 +298,7 @@ mod implementation_slot_tests {
                         kind: ImplKind::Written,
                         fills_defaults: false,
                         literal_default: false,
+                        self_head_params: false,
                         skips: vec![],
                     },
                 )]
