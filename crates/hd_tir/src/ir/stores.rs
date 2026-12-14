@@ -91,6 +91,10 @@ pub struct FieldStores {
 #[derive(Default)]
 struct RootInfo {
     escaped: bool,
+    // Preorder is meaningful within one control-flow tree. A closure
+    // owning other locals does not expose this one. A cross-tree use
+    // rules it out even before capture metadata has been finalized.
+    sub: Option<u32>,
     changed: bool,
     whole: Definition,
 }
@@ -121,14 +125,13 @@ impl FieldStores {
     }
 
     fn candidate(body: &Body, visit: &mut impl FnMut()) -> bool {
-        body.sub_root.len() == 1
-            && body.tags.iter().enumerate().any(|(i, tag)| {
-                visit();
-                *tag == Tag::Read
-                    && body.data[i][1] == ReadMode::Copy as u32
-                    && body.data[i][0] & place::BARE_LOCAL == 0
-                    && field(body, body.data[i][0]).is_some()
-            })
+        body.tags.iter().enumerate().any(|(i, tag)| {
+            visit();
+            *tag == Tag::Read
+                && body.data[i][1] == ReadMode::Copy as u32
+                && body.data[i][0] & place::BARE_LOCAL == 0
+                && field(body, body.data[i][0]).is_some()
+        })
     }
 
     #[must_use]
@@ -207,6 +210,9 @@ impl FieldStores {
             let p = body.view(word);
             let Root::Local(l) = p.root else { continue };
             let root = &mut out.roots[l as usize];
+            if *root.sub.get_or_insert(topo.sub[i]) != topo.sub[i] {
+                root.escaped = true;
+            }
             if tag == Tag::Read && mode == ReadMode::Copy as u32 {
                 if let Some(key) = field(body, word) {
                     out.reads.insert(i, key);

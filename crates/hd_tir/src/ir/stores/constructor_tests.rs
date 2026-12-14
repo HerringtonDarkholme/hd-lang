@@ -178,3 +178,66 @@ fn transparent_whole_copies_require_an_unchanged_source() {
     let (body, reads) = fixture(1, 4, 6, false);
     assert_eq!(FieldStores::new(&body).reaching(reads[0]), None);
 }
+
+#[test]
+fn independent_roots_keep_field_facts_while_captured_storage_loses_them() -> Result<(), String> {
+    let pool = InternPool::default();
+    let pair = pool.product(pool.list(&[Ty::BOOL, Ty::BOOL]), None);
+    let n = NodeIdx::NONE;
+    for width in [1, 1000] {
+        let mut b = TirBuilder::new(DefId::from_raw(1), BodyKind::Fn);
+        let outer = b.open_block();
+        let make = |b: &mut TirBuilder| {
+            let local = b.local(pair, Symbol::NONE, 0, n);
+            let yes = b.const_value(Ty::BOOL, 1);
+            let no = b.const_value(Ty::BOOL, 0);
+            let record = b.refs_record(&[yes, no]);
+            let value = b.emit(Tag::NewTuple, NONE, record, pair, n);
+            b.set(local, value, n);
+            local
+        };
+        let read = |b: &mut TirBuilder, local| {
+            let place = b.place(&Place {
+                root: PlaceRoot::Local(local),
+                proj: vec![Proj::Field(0)],
+            });
+            b.emit(Tag::Read, place, ReadMode::Copy as u32, Ty::BOOL, n)
+        };
+        let parent = make(&mut b);
+        let mut private = Vec::new();
+        let mut shared = Vec::new();
+        for _ in 0..width {
+            let captured = make(&mut b);
+            let sub = b.open_sub(&[]);
+            let inner = b.open_block();
+            b.capture(sub, captured);
+            let child = make(&mut b);
+            shared.push(read(&mut b, captured));
+            let item = read(&mut b, child);
+            private.push(item);
+            let block = b.close_block(inner, Some(item), Ty::BOOL, n);
+            b.close_sub(sub, block, Ty::BOOL, n);
+            shared.push(read(&mut b, captured));
+        }
+        private.push(read(&mut b, parent));
+        let outer = b.close_block(outer, None, Ty::VOID, n);
+        let body = b
+            .finish(outer, &vec![CaptureMode::Shared; width])
+            .map_err(|err| format!("{err:?}"))?;
+        let mut work = 0;
+        let fields = FieldStores::with_work(&body, &mut || work += 1);
+        for value in private {
+            assert_eq!(
+                fields
+                    .reaching(value.0 as usize)
+                    .and_then(|v| bits(&body, v)),
+                Some(1)
+            );
+        }
+        for value in shared {
+            assert_eq!(fields.reaching(value.0 as usize), None);
+        }
+        assert!(work <= 24 * (body.len() + body.local_ty.len() + body.cap_local.len()));
+    }
+    Ok(())
+}
