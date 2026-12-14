@@ -910,7 +910,8 @@
     end
     block
       local.get $t4
-      i32.eqz
+      i32.const 16
+      i32.le_u
       br_if 0
       local.get $t4
       i32.const 8
