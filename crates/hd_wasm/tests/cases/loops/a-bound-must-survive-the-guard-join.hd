@@ -1,0 +1,45 @@
+# @dump: wat
+# @build: wasmtime release
+# The saved index is in bounds on the passing edge when the bound
+# stays fixed. Extending the bound on exhaustion invalidates that proof.
+use std.meta.inline
+
+struct Position:
+    at: usize
+    stop: usize
+
+struct Window:
+    stop: usize
+
+impl Iterable[usize] for Window:
+    type IntoIter = Position
+    @inline
+    fn into_iter(self) -> Position:
+        Position { at: 0, stop: self.stop }
+
+impl Iterator[usize] for Position:
+    @inline
+    fn next(&mut self) -> usize?:
+        if self.at >= self.stop:
+            return .None
+        item := self.at
+        self.at = item + 1
+        .Some(item)
+
+fn fixed(xs: &List[i32], stop: usize) -> i32:
+    let total = +0
+    for item in Window { stop: stop }:
+        total += xs[item]
+    total
+
+fn extended(xs: &List[i32], stop: usize, later: usize) -> i32:
+    let mut cursor = Position { at: 0, stop: stop }
+    let total = +0
+    while true:
+        let .Some(item) = cursor.next() else:
+            if cursor.stop >= later:
+                break
+            cursor.stop = later
+            continue
+        total += xs[item]
+    total

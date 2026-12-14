@@ -1,7 +1,7 @@
 //! Guarded range-check elimination for innermost counted loops.
 //!
 //! A loop whose header passes only `v < limit` (or the unrolled
-//! `v + width <= limit`) bounds every value `v` its body sees. A forward
+//! `v + width <= limit`) bounds `v` along the passing edge. A forward
 //! walk of the body gives each local an affine value `a * v + b` where it
 //! can prove one, through the copy and the early increment hd's range
 //! loops emit. A check `a * v + b >= len` against a length the loop never
@@ -186,46 +186,104 @@ fn op(body: &[Ins], at: usize) -> Option<I> {
     }
 }
 
-/// The loop header's test: `current < limit` (a local or a constant), or
-/// the unrolled `current + width <= limit`. Gives the induction local, the
-/// limit, the gap `c` such that a passing value `v` has `v <= limit - c`,
-/// whether it is the unrolled form, and the first body instruction.
-fn header(body: &[Ins], at: usize) -> Option<(u32, Limit, u32, bool, usize)> {
-    match body.get(at + 1..at + 9)? {
+/// LLVM `LoopPredication` widens a guard using its controlling edge. A
+/// structured branch gives us the exact region dominated by fallthrough:
+/// it ends at the target block's end, even if the loop continues there.
+/// Use the first transfer so no earlier branch can bypass the test.
+struct Header {
+    current: u32,
+    limit: Limit,
+    unrolled: Option<u32>,
+    first: usize,
+    until: usize,
+}
+
+fn header(body: &[Ins], s: &Structure, at: usize, visit: &mut impl FnMut()) -> Option<Header> {
+    // Find the first split in the single-entry path. The test need
+    // not be the first instruction. Local setup before it participates
+    // in the same whole-loop write census as the rest of the body.
+    let mut branch = at + 1;
+    let depth = loop {
+        visit();
+        match op(body, branch)? {
+            I::BrIf(depth) => break depth as usize,
+            I::Block(Empty) => {}
+            I::Block(_)
+            | I::Br(_)
+            | I::BrTable(..)
+            | I::If(_)
+            | I::Else
+            | I::Loop(_)
+            | I::Return
+            | I::Unreachable => return None,
+            _ => {}
+        }
+        branch += 1;
+        if branch >= s.end[at] {
+            return None;
+        }
+    };
+    // An unrolled guard also relies on the entry value of current.
+    // Its comparison must precede every update.
+    let (current, limit) = match &body[at + 1..branch] {
         [
-            Ins::Op(I::LocalGet(cur)),
+            Ins::Op(I::LocalGet(current)),
             Ins::Op(I::I32Const(width)),
             Ins::Op(I::I32Add),
-            Ins::Op(I::LocalGet(limit)),
+            Ins::Op(I::LocalGet(bound)),
             Ins::Op(I::I32LeU),
             Ins::Op(I::I32Eqz),
-            Ins::Op(I::BrIf(1)),
+        ] if *width > 0 && depth == 1 => {
+            return Some(Header {
+                current: *current,
+                limit: Limit::Local(*bound),
+                unrolled: Some(width.cast_unsigned()),
+                first: branch + 1,
+                until: s.end[at],
+            });
+        }
+        [
             ..,
-        ] if *width > 0 => Some((
-            *cur,
-            Limit::Local(*limit),
-            width.cast_unsigned(),
-            true,
-            at + 8,
-        )),
-        _ => match body.get(at + 1..at + 6)? {
-            [
-                Ins::Op(I::LocalGet(cur)),
-                Ins::Op(I::LocalGet(limit)),
-                Ins::Op(I::I32LtU),
-                Ins::Op(I::I32Eqz),
-                Ins::Op(I::BrIf(1)),
-            ] => Some((*cur, Limit::Local(*limit), 1, false, at + 6)),
-            [
-                Ins::Op(I::LocalGet(cur)),
-                Ins::Op(I::I32Const(limit)),
-                Ins::Op(I::I32LtU),
-                Ins::Op(I::I32Eqz),
-                Ins::Op(I::BrIf(1)),
-            ] => Some((*cur, Limit::Const(limit.cast_unsigned()), 1, false, at + 6)),
-            _ => None,
-        },
-    }
+            Ins::Op(I::LocalGet(current)),
+            Ins::Op(limit),
+            Ins::Op(I::I32GeU),
+        ]
+        | [
+            ..,
+            Ins::Op(I::LocalGet(current)),
+            Ins::Op(limit),
+            Ins::Op(I::I32LtU),
+            Ins::Op(I::I32Eqz),
+        ] => (
+            *current,
+            match limit {
+                I::LocalGet(l) => Limit::Local(*l),
+                I::I32Const(k) => Limit::Const(k.cast_unsigned()),
+                _ => return None,
+            },
+        ),
+        _ => return None,
+    };
+    // Resolve the failing label by its nesting depth, ignoring
+    // scopes already closed before this branch. A loop backedge or
+    // an exit from the loop leaves the entire remaining body guarded.
+    let level = s.depth[branch].checked_sub(depth + 1)?;
+    let until = if level <= s.depth[at] {
+        s.end[at]
+    } else {
+        let target = (at + 1..branch).rev().find(|&i| {
+            visit();
+            s.depth[i] == level && matches!(op(body, i), Some(I::Block(Empty))) && s.end[i] > branch
+        })?;
+        s.end[target]
+    };
+    Some(Header {
+        current,
+        limit,
+        unrolled: None,
+        first: branch + 1,
+        until,
+    })
 }
 
 /// `a * v + b`, where `v` is the induction local's value at the header
@@ -424,12 +482,20 @@ fn plan(f: &Func, s: &Structure, loop_at: usize, visit: &mut impl FnMut()) -> Op
     {
         return None;
     }
-    let (current, limit, gap, unrolled, first) = header(body, loop_at)?;
+    let Header {
+        current,
+        limit,
+        unrolled,
+        first,
+        until,
+    } = header(body, s, loop_at, visit)?;
+    let gap = unrolled.unwrap_or(1);
+    let unrolled = unrolled.is_some();
     let mut writes = HashSet::default();
     // No store, and no call that returns: a load from a local the loop
     // never writes then reads the same word on every trip.
     let mut quiet = true;
-    for at in first..loop_end {
+    for at in loop_at + 1..loop_end {
         visit();
         quiet &= !writes_memory(&body[at]) || matches!(op(body, at + 1), Some(I::Unreachable));
         let inner = s.depth[at] - s.depth[start];
@@ -466,8 +532,39 @@ fn plan(f: &Func, s: &Structure, loop_at: usize, visit: &mut impl FnMut()) -> Op
     let mut flagged = HashSet::default();
     let mut walk = Walk::new(current);
     let mut at = first;
-    while at < loop_end {
+    let mut straight = true;
+    while at < until {
         visit();
+        // A copied value survives leaving a leading block only while
+        // every instruction since the comparison ran on the same edge.
+        // A jump across consecutive ends is fallthrough for locals, but
+        // clears the operand stack. Consume the ends once, or stop.
+        match op(body, at) {
+            Some(I::End) if walk.open.len() == 1 => {
+                if !straight {
+                    break;
+                }
+                walk.stack.clear();
+                at += 1;
+                continue;
+            }
+            Some(I::Br(depth)) if straight && walk.open.len() == 1 => {
+                let next = at.checked_add(2)?.checked_add(depth as usize)?;
+                if next > until
+                    || !body[at + 1..next].iter().all(|ins| {
+                        visit();
+                        matches!(ins, Ins::Op(I::End))
+                    })
+                {
+                    break;
+                }
+                walk.stack.clear();
+                at = next;
+                continue;
+            }
+            Some(I::Br(_) | I::BrIf(_) | I::BrTable(..) | I::If(_)) => straight = false,
+            _ => {}
+        }
         // `if !flag: panic` on a flag the loop never writes fails on the
         // first trip that reaches it or never: the guard tests the flag.
         if let Some(I::LocalGet(flag)) = op(body, at)

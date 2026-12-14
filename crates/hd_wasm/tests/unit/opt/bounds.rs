@@ -216,6 +216,89 @@ console.log('ok');
         f
     }
 
+    /// The failing edge skips to a point inside the loop. Its continuation
+    /// exits, while the successful edge uses the saved value and loops.
+    fn guarded_copy(depth: u32, skip_check: bool) -> Func {
+        let mut f = counted(1, 0);
+        let original = std::mem::take(&mut f.body);
+        f.origins = None;
+        f.body.extend_from_slice(&original[..2]);
+        f.op(I::Block(Empty));
+        for _ in 0..depth {
+            f.op(I::Block(Empty));
+        }
+        f.op(I::LocalGet(2));
+        f.op(I::LocalGet(0));
+        f.op(I::I32GeU);
+        f.op(I::BrIf(if skip_check { depth } else { 0 }));
+        f.body.extend_from_slice(&original[7..13]);
+        if depth > 0 {
+            f.op(I::Br(depth - 1));
+        }
+        for _ in 0..depth {
+            f.op(I::End);
+        }
+        f.body.extend_from_slice(&original[13..original.len() - 4]);
+        for op in [I::Br(1), I::End, I::Br(1), I::End, I::End, I::LocalGet(5)] {
+            f.op(op);
+        }
+        f.origins = Some(vec![Some(7); f.body.len()]);
+        f
+    }
+
+    #[test]
+    fn only_checks_skipped_by_the_failing_branch_are_guarded() {
+        for depth in [0, 1, 4, 1000] {
+            let base = guarded_copy(depth, true);
+            let mut head = base.clone();
+            let n = head.body.len();
+            let mut work = 0;
+            assert!(rewrite(&mut head, &mut || work += 1));
+            assert!(
+                work <= 8 * n,
+                "{depth} wrappers cost {work} for {n} instructions"
+            );
+            if depth <= 4 {
+                node(
+                    base,
+                    head,
+                    "const cases = [[0,0],[1,0],[4,3],[4,4],[6,12],[-1,3]];",
+                );
+            }
+            if depth > 0 {
+                let mut after_join = guarded_copy(depth, false);
+                assert!(!run(&mut after_join));
+            }
+        }
+    }
+
+    #[test]
+    fn straight_line_setup_can_precede_the_split_but_the_bound_must_stay_fixed() {
+        let mut f = guarded_copy(2, true);
+        f.origins = None;
+        // End one unrelated scope before entering the branch's scope.
+        f.body.splice(
+            3..3,
+            [I::Block(Empty), I::LocalGet(2), I::LocalSet(3), I::End].map(Ins::Op),
+        );
+        let mut fast = f.clone();
+        assert!(run(&mut fast));
+        node(f.clone(), fast, "const cases = [[0,0],[4,3],[4,4],[6,12]];");
+        let join = f.body.len() - 4;
+        f.body
+            .splice(join..join, [I::I32Const(9), I::LocalSet(0)].map(Ins::Op));
+        assert!(!run(&mut f));
+    }
+
+    #[test]
+    fn a_branch_over_a_snapshot_cannot_prove_a_later_check() {
+        let mut f = guarded_copy(1, true);
+        f.body
+            .splice(8..8, [Ins::Op(I::LocalGet(1)), Ins::Op(I::BrIf(0))]);
+        f.origins = None;
+        assert!(!run(&mut f));
+    }
+
     #[test]
     fn a_copied_affine_index_is_versioned_and_traps_where_the_original_does() {
         for (a, b) in [(1, 0), (1, 1), (2, 1), (3, 0)] {
