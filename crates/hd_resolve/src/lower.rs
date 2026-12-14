@@ -216,6 +216,7 @@ pub fn ty_form<'t, E>(
             let mut result = Ty::VOID;
             let mut row = RowId::EMPTY;
             let mut inputs = Inputs::Fixed;
+            let mut written = 0usize;
             for c in n.children().filter(|c| c.kind().is_type()) {
                 let t = lower(c, NameRole::Type, Ok(None))?;
                 if c.kind() == SyntaxKind::RequirementRow {
@@ -225,6 +226,21 @@ pub fn ty_form<'t, E>(
                 } else if arrow.is_some_and(|a| src.first(c).raw() > a) {
                     result = t;
                 } else {
+                    // `fn.limit.parameters.error`: a function type has no
+                    // more inputs than a function declares. The first past
+                    // the limit is reported, and every one past it is left
+                    // out of the type.
+                    written += 1;
+                    if written > hd_base::limits::FN_PARAMS as usize {
+                        if written == hd_base::limits::FN_PARAMS as usize + 1 {
+                            let msg = format!(
+                                "this is input {written}, past the limit of {} value parameters",
+                                hd_base::limits::FN_PARAMS,
+                            );
+                            lower(c, NameRole::Type, Err((Code::TooManyParameters, msg)))?;
+                        }
+                        continue;
+                    }
                     inputs = if c.kind() == SyntaxKind::RestType {
                         Inputs::Rest
                     } else {
@@ -5001,6 +5017,22 @@ impl Lower<'_, '_, '_> {
         }
     }
 
+    /// `fn.limit.parameters.error`: an item function declares at most
+    /// [`hd_base::limits::FN_PARAMS`] value parameters; the first past
+    /// the limit is reported, and the signature leaves out every one past
+    /// it.
+    fn parameter_limit(&mut self, nodes: &[NodeRef<'_>]) {
+        if let Some(&p) = nodes.get(hd_base::limits::FN_PARAMS as usize) {
+            let msg = format!(
+                "this is parameter {}, past the limit of {} value parameters",
+                hd_base::limits::FN_PARAMS + 1,
+                hd_base::limits::FN_PARAMS,
+            );
+            self.diags
+                .error(Code::TooManyParameters, self.src.span(p), &msg);
+        }
+    }
+
     /// `fn.vararg.final`: a vararg is the last positional parameter.
     fn vararg_final(&mut self, params: &[NodeRef<'_>]) {
         let toks = &self.src.parse.tokens;
@@ -5133,7 +5165,16 @@ impl Lower<'_, '_, '_> {
             let bare_fn = self.final_bare_fn(&nodes, &generics);
             self.parameter_default_order(&nodes, true, bare_fn);
             self.vararg_final(&nodes);
-            for (i, p) in nodes.into_iter().enumerate() {
+            if self.r.frozen.is_none() {
+                self.parameter_limit(&nodes);
+            }
+            // A parameter past the limit is left out of the declaration
+            // (`fn.limit.parameters`), so no body or call has more.
+            for (i, p) in nodes
+                .into_iter()
+                .take(hd_base::limits::FN_PARAMS as usize)
+                .enumerate()
+            {
                 let toks = &self.src.parse.tokens;
                 if let Some(token) = p.direct_token(toks, TokenKind::KwSelfValue) {
                     let st = gn.self_ty.unwrap_or(Ty::POISON);

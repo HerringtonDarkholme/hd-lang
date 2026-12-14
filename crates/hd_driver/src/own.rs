@@ -238,12 +238,12 @@ pub(super) fn summary_line(body: &Body, all: &Summaries) -> String {
     };
     let params = hd_tir::own::params(body);
     let kept: Vec<String> = (params.iter().enumerate())
-        .filter(|&(k, _)| k >= 64 || s.kept & (1 << k) != 0)
+        .filter(|&(k, _)| s.kept & (1 << k) != 0)
         .map(|(_, l)| format!("${l}"))
         .collect();
     let mut line = format!("summary kept [{}]", kept.join(" "));
     let borrows: Vec<String> = (params.iter().enumerate())
-        .filter(|&(k, _)| k < 64 && s.borrows & (1 << k) != 0)
+        .filter(|&(k, _)| s.borrows & (1 << k) != 0)
         .map(|(_, l)| format!("${l}"))
         .collect();
     if !borrows.is_empty() {
@@ -257,7 +257,7 @@ pub(super) fn summary_line(body: &Body, all: &Summaries) -> String {
     }
     if let Some((relies, _)) = all.exclusive(node) {
         let on: Vec<String> = (params.iter().enumerate())
-            .filter(|&(k, _)| k < 64 && relies & (1 << k) != 0)
+            .filter(|&(k, _)| relies & (1 << k) != 0)
             .map(|(_, l)| format!("${l}"))
             .collect();
         let _ = write!(line, " relies [{}]", on.join(" "));
@@ -1145,7 +1145,6 @@ impl OwnCx for Env<'_> {
             && let Some(node) = self.callee_node(callee)
             && self.intrinsic(node.0).is_none()
             && !ProgramEnv::suspends(self, node.0)
-            && k < 64
             && self.lent_mask(node) & (1 << k) != 0
         {
             return false;
@@ -3558,7 +3557,7 @@ impl Env<'_> {
         let promoted = hd_mono::defaults::promoted_mask(context.defaults);
         let mut params = context.params.to_vec();
         for (p, origin) in params.iter_mut().enumerate() {
-            if p < 64 && promoted & (1 << p) != 0 {
+            if promoted & (1 << p) != 0 {
                 *origin = context.origins.reference(*origin);
             }
         }
@@ -4183,7 +4182,7 @@ impl Env<'_> {
                 }
                 let at = hd_tir::own::forwarded_local(body, r)
                     .and_then(|l| params.iter().position(|&x| x == l));
-                if let Some(q) = at.filter(|&q| q < 64)
+                if let Some(q) = at
                     && self.local_ref_param(body.item, q, params.len())
                 {
                     out |= 1 << q;
@@ -4529,9 +4528,6 @@ impl Env<'_> {
             .clone();
         let answer = *cell.get_or_init(|| {
             let parameter = self.return_loan_shape(item)?;
-            if parameter >= 64 {
-                return None;
-            }
             let signature = self.sig(item)?;
             let declared = self.param_ty(signature, usize::from(parameter));
             let ty = hd_mono::subst(&self.run.pool, self, item, args, declared);

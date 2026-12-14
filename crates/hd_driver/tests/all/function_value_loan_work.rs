@@ -73,23 +73,20 @@ fn measure(source: &str) -> u64 {
     work
 }
 
+/// The function value's inputs are the subject, so the wide case takes the
+/// most a function type has (`fn.limit.parameters`): the callback and 31
+/// inputs, ten times the narrow case's 3.
 #[test]
 fn wide_function_value_loans_visit_actual_uses_once_at_depth_twenty() {
-    let shallow = (work(100, 1), work(1000, 1));
-    let deep = (work(100, 20), work(1000, 20));
+    let shallow = (work(3, 1), work(31, 1));
+    let deep = (work(3, 20), work(31, 20));
     for (depth, (small, large)) in [(1, shallow), (20, deep)] {
-        eprintln!("function-value loan work: width100 {small}, width1000 {large}, depth{depth}");
+        eprintln!("function-value loan work: width3 {small}, width31 {large}, depth{depth}");
         assert!(small > 0, "the generated program did not query loan facts");
-        assert!(large <= small * 11, "width100 {small}, width1000 {large}");
+        assert!(large <= small * 11, "width3 {small}, width31 {large}");
     }
-    assert!(
-        deep.0 <= shallow.0 * 20,
-        "width100: {shallow:?} -> {deep:?}"
-    );
-    assert!(
-        deep.1 <= shallow.1 * 20,
-        "width1000: {shallow:?} -> {deep:?}"
-    );
+    assert!(deep.0 <= shallow.0 * 20, "width3: {shallow:?} -> {deep:?}");
+    assert!(deep.1 <= shallow.1 * 20, "width31: {shallow:?} -> {deep:?}");
 }
 
 fn captured_source(width: usize) -> String {

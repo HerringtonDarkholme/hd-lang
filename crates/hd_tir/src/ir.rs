@@ -1549,7 +1549,10 @@ impl Body {
     /// closure's parameters view (`local_flags::VIEW`,
     /// `fn.default.earlier-borrows`), which the call that follows
     /// consumes. The footer of a call with no providers carries the bits
-    /// in its second word.
+    /// in its second word. One word holds every one: a function declares
+    /// at most `hd_base::limits::FN_PARAMS` (32) parameters
+    /// (`fn.limit.parameters`), so the last parameter's default lends at
+    /// most the 31 before it.
     #[must_use]
     pub fn call_lends(&self, i: usize) -> u32 {
         if self.tags.get(i) != Some(&Tag::CallValue) {
@@ -1561,6 +1564,16 @@ impl Body {
                 _ => None,
             })
             .unwrap_or(0)
+    }
+
+    /// Whether `CallValue` `i` lends argument `k` ([`Body::call_lends`]).
+    /// A word past the last bit lends nothing: a callee value passed on
+    /// as a copy's last argument (`hd_tir::inline`) follows the 32.
+    #[must_use]
+    pub fn lends_arg(&self, i: usize, k: u32) -> bool {
+        self.call_lends(i)
+            .checked_shr(k)
+            .is_some_and(|m| m & 1 != 0)
     }
 
     /// Marks call `i`, which takes no providers, as one whose argument

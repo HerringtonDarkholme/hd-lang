@@ -1,5 +1,5 @@
-{{! One function of one parameter per `items` entry, called with every argument; `{{rep P}}` is P once per `items` entry, with `@` the entry's number and `~` a space. }}
-fn many(z: i32{{rep ,~a@:~i32}}) -> i32: z{{rep ~+~a@}}
+{{! One call of one argument per `items` entry, which a vararg collects: a function declares at most 32 parameters (`fn.limit.parameters`), so the arguments scale, not the parameters; `{{rep P}}` is P once per `items` entry, with `@` the entry's number and `~` a space. }}
+fn many(z: i32, rest...: List[i32]) -> i32: z + i32(rest.len())
 
 pub fn main() -> void $ Console:
     let t = +0

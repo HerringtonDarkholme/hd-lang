@@ -3324,7 +3324,7 @@ impl Em<'_, '_, '_> {
     ) -> StageResult<Option<value::Src>> {
         // A local function's default call lends the earlier arguments its
         // closure views (`fn.default.earlier-borrows`).
-        let lent = k < 32 && self.b.call_lends(i as usize) & (1 << k) != 0;
+        let lent = self.b.lends_arg(i as usize, k);
         if lent || !matches!(self.argument_pass(lends, k as usize, t), Pass::Owned) {
             return Ok(None);
         }
