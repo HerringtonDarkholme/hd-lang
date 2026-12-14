@@ -345,7 +345,7 @@ impl Em<'_, '_, '_> {
                 .iter()
                 .map(|&arg| {
                     let t = self.ty_of(arg);
-                    let lent = hd_layout::shims::input_portions(self.pool(), self.env(), t).0;
+                    let lent = hd_layout::shims::input_portions(self.env(), t).0;
                     (arg, lent.map_or_default(|p| vec![(0, t, p)]))
                 })
                 .collect());
@@ -370,7 +370,7 @@ impl Em<'_, '_, '_> {
                 if len > width - offset {
                     break;
                 }
-                if let Some(p) = hd_layout::shims::input_portions(self.pool(), self.env(), t).0 {
+                if let Some(p) = hd_layout::shims::input_portions(self.env(), t).0 {
                     borrowed.push((offset, t, p));
                 }
                 offset += len;

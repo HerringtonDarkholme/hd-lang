@@ -1309,6 +1309,29 @@ struct RuntimeStats {
 
 static RUNTIME_STATS: Mutex<BTreeMap<&str, RuntimeStats>> = Mutex::new(BTreeMap::new());
 static WASMTIME_DIFFS: Mutex<Vec<String>> = Mutex::new(Vec::new());
+/// Why each runtime case that exited did so: its runtime's message, such
+/// as a checked build's count audit, or its first failed test line. The
+/// filtered listing prints it in place of the build's first diagnostic.
+static EXIT_DETAILS: Mutex<BTreeMap<String, String>> = Mutex::new(BTreeMap::new());
+
+/// Records why `case` exited at run time: the first two non-empty lines
+/// of `text`, cut to 400 bytes. The first record of a case is kept.
+fn note_exit(case: &Case, text: &str) {
+    let mut lines = text.lines().map(str::trim).filter(|line| !line.is_empty());
+    let mut found = lines.by_ref().take(2).collect::<Vec<_>>().join(" | ");
+    if found.is_empty() {
+        return;
+    }
+    if found.len() > 400 {
+        let mut end = 400;
+        while !found.is_char_boundary(end) {
+            end -= 1;
+        }
+        found.truncate(end);
+    }
+    let mut details = EXIT_DETAILS.lock().expect("exit details lock");
+    details.entry(case.path.clone()).or_insert(found);
+}
 
 /// The engine differences of compare mode whose case (each difference's
 /// first line) no known failure lists.
@@ -1905,6 +1928,9 @@ fn run_tests(
             *stats.node_harness.entry(case.path.clone()).or_default() += 1;
         }
         let output = result.map_err(|e| Verdict::Crash(e.to_string()))?;
+        if !output.success() {
+            note_exit(case, &String::from_utf8_lossy(&output.stderr));
+        }
         Some(String::from_utf8_lossy(&output.stdout).into_owned())
     };
     let stdout = if mode == EngineMode::Node {
@@ -1936,12 +1962,16 @@ fn run_tests(
         if line.contains("\"trapped\":true") {
             match &test.expect_panic {
                 Some(code) if reports_panic(line, code) => {}
-                _ => run.panicked.push(line.to_owned()),
+                _ => {
+                    note_exit(case, line);
+                    run.panicked.push(line.to_owned());
+                }
             }
         } else if !line.contains("\"status\":0,")
             || (test.expect_panic.is_some() && !line.contains(",\"skipped\":"))
         {
             // A runtime skip is ignored even when the registration expects a panic.
+            note_exit(case, line);
             run.failed = true;
         }
     }
@@ -2217,6 +2247,9 @@ fn scenario_run(
 fn judge_run(case: &Case, fixture: &Fixture, run: &Ran) -> Verdict {
     let stdout = String::from_utf8_lossy(&run.stdout);
     let stderr = String::from_utf8_lossy(&run.stderr);
+    if !run.success() {
+        note_exit(case, &stderr);
+    }
     if let Some(expected) = case.expectation.strip_prefix("panic:") {
         if !run.success() && stderr.contains(&format!("panic: {expected}:")) {
             Verdict::Pass
@@ -3221,6 +3254,12 @@ fn print_filtered(cases: &[Case], results: &[Verdict], store: &Store) {
             case.expectation,
             match verdict {
                 Verdict::Crash(message) => message.clone(),
+                Verdict::Fail(code) if code == "runtime-exit" => EXIT_DETAILS
+                    .lock()
+                    .expect("exit details lock")
+                    .get(&case.path)
+                    .cloned()
+                    .unwrap_or_else(|| detail(case, store)),
                 _ => detail(case, store),
             }
         );

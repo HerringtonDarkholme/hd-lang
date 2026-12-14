@@ -107,14 +107,11 @@ impl Portion {
 /// The portions of a function value's input `t`: the one its caller keeps
 /// counting (lent) and the one the callee takes, `None` for nothing.
 #[must_use]
-pub fn input_portions(
-    pool: &InternPool,
-    env: &dyn ProgramEnv,
-    t: Ty,
-) -> (Option<Portion>, Option<Portion>) {
-    if !env.function_input(t).transfer {
+pub fn input_portions(env: &dyn ProgramEnv, t: Ty) -> (Option<Portion>, Option<Portion>) {
+    let input = env.function_input(t);
+    if !input.transfer {
         (Some(Portion::All), None)
-    } else if !crate::holds_thin_ref(pool, env, strip_newtype(pool, env, t)) {
+    } else if !input.thin {
         (None, Some(Portion::All))
     } else {
         (Some(Portion::Thin), Some(Portion::Rest))

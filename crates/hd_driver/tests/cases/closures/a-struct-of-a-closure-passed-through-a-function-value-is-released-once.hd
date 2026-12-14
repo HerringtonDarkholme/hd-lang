@@ -1,0 +1,30 @@
+# @dump: stdout
+# @build: dev checked std | release checked std
+# fn.param.by-value: a struct holding a closure that captures a list,
+# passed by value through a function value, is released once. The
+# adapter of `inner` and the caller split the struct's counts by the
+# same frozen record of its input: while the ownership passes run, the
+# closure is its function value, which holds no thin reference, so the
+# adapter retains nothing for the owning target.
+use std.ops.Fn
+
+struct Holder[F]:
+    keep: F
+
+fn inner[F < Fn(string) -> bool](h: Holder[F]) -> bool:
+    (h.keep)("qr")
+
+fn run[F < Fn(string) -> bool](holder: Holder[F]) -> bool:
+    c := inner::[F]
+    c(holder)
+
+fn local[F < Fn(string) -> bool](holder: Holder[F]) -> bool:
+    c := fn(h: Holder[F]) -> bool: (h.keep)("qr")
+    c(holder)
+
+pub fn main() -> void $ Console:
+    xs := ["q" + "r"]
+    for _ in 0..2:
+        first := Holder { keep: fn(s: string) -> bool: s == xs[0] }
+        second := Holder { keep: fn(s: string) -> bool: s == xs[0] }
+        println("${run(first)} ${local(second)} ${xs[0]}")
