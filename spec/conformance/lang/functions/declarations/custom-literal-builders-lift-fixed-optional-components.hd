@@ -23,9 +23,18 @@ impl[K, V] FromMapLiteral[K, V] for PairBucket[K, V]:
         self.key = .Some(key)
         self.value = .Some(value)
 
+fn nested[T]() -> Map[usize, List[T]]:
+    { 0: [] }
+
 pub fn main() -> void:
     let bucket: Bucket[i32?] = [+2]
     assert_equal(bucket.value, .Some(.Some(+2)))
     let pair: PairBucket[i32?, i32?] = { +1: +2 }
     assert_equal(pair.key, .Some(.Some(+1)))
     assert_equal(pair.value, .Some(.Some(+2)))
+    let concrete: Map[usize, List[i32]] = { 0: [] }
+    assert_equal(concrete[&0].len(), 0)
+    let generic = nested::[i32]()
+    assert_equal(generic[&0].len(), 0)
+    let custom: PairBucket[usize, List[i32]] = { 0: [] }
+    assert_equal(custom.value.unwrap().len(), 0)

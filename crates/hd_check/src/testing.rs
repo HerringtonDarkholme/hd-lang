@@ -196,6 +196,11 @@ impl<'a, 'c> Checker<'_, 'a, 'c> {
         self.ck.pool()
     }
 
+    /// Normalize literal item contexts through already committed equations.
+    pub fn resolve_literal_arguments(&self, args: &mut [Ty]) {
+        self.ck.resolve_literal_arguments(args);
+    }
+
     /// Run a static-proof memo query over a trivial successful bound.
     pub fn static_proof_query(
         &self,
