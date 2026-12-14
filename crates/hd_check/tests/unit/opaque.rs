@@ -134,3 +134,25 @@ fn strict_return_slot_index_is_lazy_and_linear() {
         });
     }
 }
+
+#[test]
+fn literal_item_contexts_resolve_nested_equations_without_erasing_strict_slots() {
+    with_checker(|ck| {
+        let pool = ck.pool();
+        let ordinary = ck.infer().fresh(pool, VarKind::General);
+        let strict = ck.infer().fresh(pool, VarKind::General);
+        ck.strict_rets().push(strict);
+        assert!(ck.infer().unify(pool, ordinary, Ty::I32).is_ok());
+        assert!(ck.infer().unify(pool, strict, Ty::I32).is_ok());
+        let nested = pool.product(pool.list(&[ordinary, ordinary]), None);
+        let hidden = pool.product(pool.list(&[strict, ordinary]), None);
+        let mut args = [nested, hidden];
+        ck.resolve_literal_arguments(&mut args);
+        let expected = pool.product(pool.list(&[Ty::I32, Ty::I32]), None);
+        assert_eq!(pool.list_items(pool.list(&args)), &[expected, hidden]);
+        assert_ne!(
+            nested, expected,
+            "the nested equation must actually change its context"
+        );
+    });
+}

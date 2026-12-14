@@ -177,6 +177,20 @@ impl Ck<'_, '_> {
         }))
     }
 
+    /// Normalize ordinary item contexts only after their selected proof has
+    /// committed its equations. Hidden return occurrences remain invariant.
+    pub(crate) fn resolve_literal_arguments(&self, args: &mut [Ty]) {
+        let pool = self.pool();
+        // cost: builder arity is at most two. Each existing iterative resolve
+        // visits distinct DAG nodes, using the inference table's shared memo;
+        // the existing strict-occurrence guard also walks a DAG, not a tree.
+        for arg in args {
+            if !self.strict_opaque_return(*arg) {
+                *arg = self.infer.resolve(pool, *arg);
+            }
+        }
+    }
+
     /// Starts building a value of `c` through `trait_`: its
     /// `literal_with_capacity(capacity)`, held in a local the builder's
     /// calls extend in place. The trait's arguments are `targs` where the
@@ -198,12 +212,13 @@ impl Ck<'_, '_> {
         let pool = self.pool();
         let names = self.cx.names;
         let arity = self.cx.lookup.item(trait_).map_or(0, |i| i.generics.len());
-        let targs: Vec<Ty> = targs.unwrap_or_else(|| {
+        let expected = proof.is_some();
+        let mut targs: Vec<Ty> = targs.unwrap_or_else(|| {
             (0..arity)
                 .map(|_| self.infer.fresh(pool, VarKind::General))
                 .collect()
         });
-        let tl = pool.list(&targs);
+        let mut default_args = None;
         let root = report_root.unwrap_or(c);
         let cause = self.construction_cause(n.index(), c);
         let outer_site = self.report_site.replace(cause);
@@ -211,6 +226,8 @@ impl Ck<'_, '_> {
             let ev = if let Some((tref, answer)) = proof {
                 self.require_root_answer_noting(tref, answer, n, Code::UnsatisfiedTraitBound, root)?
             } else {
+                let tl = pool.list(&targs);
+                default_args = Some(tl);
                 self.require_root_bound_noting(
                     TraitRef {
                         trait_,
@@ -227,6 +244,10 @@ impl Ck<'_, '_> {
         })();
         self.report_site = outer_site;
         let ev = checked?;
+        if expected {
+            self.resolve_literal_arguments(&mut targs);
+        }
+        let tl = default_args.unwrap_or_else(|| pool.list(&targs));
         let choice = self.choice_of(ev.as_ref());
         let empty = Callee::TraitMethod {
             trait_,
