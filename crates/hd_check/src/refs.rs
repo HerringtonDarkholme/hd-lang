@@ -689,7 +689,7 @@ impl Ck<'_, '_> {
             }
             // A list element names a slot of the list's buffer, which a
             // reference pins (`ref.elem.place`).
-            SyntaxKind::IndexExpr if use_ == PlaceUse::Write => self.slot_operand(e),
+            SyntaxKind::IndexExpr if use_ == PlaceUse::Write => self.written_element(e),
             SyntaxKind::IndexExpr => self.elem_operand(e, use_ == PlaceUse::MutRef),
             _ => {
                 let (r, t) = self.expr(e, want)?;
@@ -881,6 +881,36 @@ impl Ck<'_, '_> {
             self.show(t)
         );
         self.err(Code::NotWritable, e, &msg);
+    }
+
+    /// The element `e`, `xs[k]`, that a write through it names: the place
+    /// `IndexMut` lends, or, when the container cannot be written and the
+    /// element is a writable reference such as a `*mut T`, the place
+    /// `Index` lends, since the write needs only the last level to be
+    /// writable (`ref.read.auto.write`, `ref.write.field`). The second
+    /// form is tried only once the first reports an error, and a failed
+    /// try is undone, so a valid write costs one check and an invalid one
+    /// keeps the first form's error.
+    fn written_element(&mut self, e: NodeRef<'_>) -> StageResult<Option<Operand>> {
+        let trial = self.checkpoint();
+        let mark = self.diags.mark();
+        let written = self.slot_operand(e)?;
+        if self.diags.errors_since(mark) == 0 {
+            self.commit(trial);
+            return Ok(written);
+        }
+        self.rollback(trial);
+        let trial = self.checkpoint();
+        let mark = self.diags.mark();
+        let read = self.elem_operand(e, false)?;
+        let through = matches!(&read, Some(Operand::Place(p))
+            if self.ref_of(p.ty).is_some_and(|(_, mutable)| mutable));
+        if through && self.diags.errors_since(mark) == 0 {
+            self.commit(trial);
+            return Ok(read);
+        }
+        self.rollback(trial);
+        self.slot_operand(e)
     }
 
     /// The element `e`, `xs[k]`, that a write names: the place

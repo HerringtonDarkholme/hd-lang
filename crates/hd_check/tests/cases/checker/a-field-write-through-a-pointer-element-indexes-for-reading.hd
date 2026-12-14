@@ -1,0 +1,10 @@
+# @dump: tir
+# ref.read.auto.write: a field write through a `*mut T` element of a
+# read-only list needs only the pointer, so the element comes from
+# `Index.index` and the write goes through it (#3110).
+struct User:
+    age: i32
+
+fn through(source: &List[*mut User]) -> void:
+    source[0].age = +9
+    source[0].age += +1
