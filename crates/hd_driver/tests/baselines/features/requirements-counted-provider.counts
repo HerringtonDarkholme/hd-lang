@@ -27,7 +27,7 @@ fn fetch!() -> usize $ Store:
 > app/main/fetch
 >   release counted reference (last use)
 >   release counted reference (last use)
->   release counted reference (last use)
+>   release string (last use)
 > app/main/fetch
 >   release counted reference (last use)
 >   release counted reference (last use)

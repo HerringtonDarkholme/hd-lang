@@ -2,7 +2,6 @@
 (module
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "impl[K < Eq & Hash, V] IndexSet[K, V] for Map[K, V].index_set[string, string]" (func $"impl[K < Eq & Hash, V] IndexSet[K, V] for Map[K, V].index_set[string, string]" (param i32 i32 i32 i32 i32)))
-  (import "fixture" "impl string.len" (func $"impl string.len" (param i32) (result i32)))
   (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "impl[K < Eq & Hash, V] Map[K, V] #3.get[string, string]" (func $"impl[K < Eq & Hash, V] Map[K, V] #3.get[string, string]" (param i32 i32) (result i32)))
   (import "fixture" "release_value[Map[string, string]]" (func $"release_value[Map[string, string]]" (param i32)))
@@ -84,8 +83,9 @@
       end
     ;; 28 |         .Some(s) => s.len()
       local.get $xs
-      return_call $"impl string.len"
+      i32.load $heap offset=4
     ;; 27 |     match xs.get_ref(i):
+      return
     end
     i32.const 0
   )
@@ -180,7 +180,7 @@
         end
     ;; 20 |         .Some(v) => v.len()
         local.get $v
-        call $"impl string.len"
+        i32.load $heap offset=4
     ;; 19 |     match m.get(&k):
         local.set $t8
         br 1

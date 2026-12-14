@@ -742,7 +742,6 @@ std/rt.cycle/collect#0
 std/rt.cycle/due#0
 std/rt.bytes/write_unsigned_sized#0
 std/rt.alloc/take#0
-std/format/impl Display for bool.to_string#0
 std/rt.loan/loan_share#0
 std/rt.alloc/release_value#0 [std.collections.map.MapSlot[string, std.collections.deque.Deque[std.net.ScriptedConnection]]]
 std/rt.alloc/release_value#0 [std.net.ScriptedNet]
@@ -796,11 +795,9 @@ rt:panic_str
 rt:panic_with
 rt:to_buf
 rt:new
-rt:new/class-1
 rt:new/class-3
 rt:new/class-11
 rt:new/class-12
-rt:alloc_class/1
 rt:alloc_class/3
 rt:alloc_class/11
 rt:alloc_class/12
@@ -962,7 +959,6 @@ std/rt.cycle/collect#0
 std/rt.cycle/due#0
 std/rt.bytes/write_unsigned_sized#0
 std/rt.alloc/take#0
-std/format/impl Display for bool.to_string#0
 std/rt.loan/loan_share#0
 std/rt.alloc/release_value#0 [std.collections.map.MapSlot[string, std.collections.deque.Deque[std.net.ScriptedConnection]]]
 std/rt.alloc/release_value#0 [std.net.ScriptedNet]

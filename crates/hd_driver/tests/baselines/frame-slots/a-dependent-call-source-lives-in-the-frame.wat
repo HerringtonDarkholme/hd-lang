@@ -2,7 +2,6 @@
 (module
   (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "impl User.name" (func $"impl User.name" (param i32 i32) (result i32)))
-  (import "fixture" "impl string.len" (func $"impl string.len" (param i32) (result i32)))
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
@@ -53,7 +52,7 @@
     i32.add
     call $"impl User.name"
     ;; 22 |     n.len()
-    call $"impl string.len"
+    i32.load $heap offset=4
     local.set $t1
     ;; 19 |     let mut seen = +0
     local.get $t0

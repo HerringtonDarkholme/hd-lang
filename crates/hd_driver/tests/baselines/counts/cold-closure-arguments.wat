@@ -12,12 +12,10 @@
   (import "fixture" "rt:frame'1" (func $rt:frame'1 (result i32)))
   (import "fixture" "retain" (func $retain (param i32)))
   (import "fixture" "rt:release_spilled" (func $rt:release_spilled (param i32 i32 i32)))
-  (import "fixture" "rt:new/class-1" (func $rt:new/class-1 (param i32 i32) (result i32)))
-  (import "fixture" "impl string.len" (func $"impl string.len" (param i32) (result i32)))
-  (import "fixture" "rt:release_ref'2" (func $rt:release_ref'2 (param i32)))
   (import "fixture" "rt:frame'2" (func $rt:frame'2 (result i32)))
   (import "fixture" "rt:frame'3" (func $rt:frame'3 (result i32)))
   (import "fixture" "rt:frame'4" (func $rt:frame'4 (result i32)))
+  (import "fixture" "rt:release_ref'2" (func $rt:release_ref'2 (param i32)))
   (import "fixture" "rt:frame'5" (func $rt:frame'5 (result i32)))
   (import "fixture" "rt:frame'6" (func $rt:frame'6 (result i32)))
   (import "fixture" "rt:frame'7" (func $rt:frame'7 (result i32)))
@@ -26,7 +24,7 @@
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "tracing" (global $tracing (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (import "fixture" "table0" (table $table0 28 funcref))
+  (import "fixture" "table0" (table $table0 27 funcref))
   (func $fetch'1 (param $frame i32) (param $key.0 i32) (param $key.1 i32) (result i32 i32 i32) (local $t3 i32) (local $t4 i32) (local $t5 i32) (local $t0 i32) (local $t2 i32) (local $t1 i32)
     ;; 7 |     pause!()
     global.get $stack
@@ -705,30 +703,13 @@
             local.set $t4
             br 1
           end
-          i32.const 8
-          i32.const 1
-          call $rt:new/class-1
-          local.tee $env
           local.get $words.buffer.capacity
-          i32.store $heap
-          local.get $env
+          local.tee $word.1
           local.get $words.buffer.ptr
-          i32.store $heap offset=4
-          local.get $env
-          call $"impl string.len"
           local.set $words.len
-          local.get $env
           if
-            local.get $env
-            i32.const 8
-            i32.sub
-            i32.load $heap
-            global.get $tracing
-            i32.or
-            if
-              local.get $env
-              call $rt:release_ref'2
-            end
+            local.get $word.1
+            call $rt:release_ref'1
           end
           local.get $t1
           i32.load $heap offset=20
@@ -1290,30 +1271,13 @@
             local.set $t4
             br 1
           end
-          i32.const 8
-          i32.const 1
-          call $rt:new/class-1
-          local.tee $env
           local.get $words.buffer.capacity
-          i32.store $heap
-          local.get $env
+          local.tee $word.1
           local.get $words.buffer.ptr
-          i32.store $heap offset=4
-          local.get $env
-          call $"impl string.len"
           local.set $words.len
-          local.get $env
           if
-            local.get $env
-            i32.const 8
-            i32.sub
-            i32.load $heap
-            global.get $tracing
-            i32.or
-            if
-              local.get $env
-              call $rt:release_ref'2
-            end
+            local.get $word.1
+            call $rt:release_ref'1
           end
           local.get $t1
           i32.load $heap offset=20
@@ -1865,7 +1829,7 @@
             i32.const 8
             i32.add
             local.tee $t4
-            i32.const 13
+            i32.const 12
             i32.store $heap
             local.get $t4
             local.get $t1
@@ -2414,7 +2378,7 @@
             i32.const 8
             i32.add
             local.tee $t5
-            i32.const 14
+            i32.const 13
             i32.store $heap
             local.get $t1
             local.get $t5
@@ -3054,30 +3018,13 @@
             local.set $t4
             br 1
           end
-          i32.const 8
-          i32.const 1
-          call $rt:new/class-1
-          local.tee $env
           local.get $words.buffer.capacity
-          i32.store $heap
-          local.get $env
+          local.tee $word.1
           local.get $words.buffer.ptr
-          i32.store $heap offset=4
-          local.get $env
-          call $"impl string.len"
           local.set $words.len
-          local.get $env
           if
-            local.get $env
-            i32.const 8
-            i32.sub
-            i32.load $heap
-            global.get $tracing
-            i32.or
-            if
-              local.get $env
-              call $rt:release_ref'2
-            end
+            local.get $word.1
+            call $rt:release_ref'1
           end
           local.get $t1
           i32.load $heap offset=20
@@ -3359,7 +3306,7 @@
     end
     local.get $t0
   )
-  (func $live'1 (param $frame i32) (param $loader i32) (param $size i32) (param $keys.buffer.ptr i32) (param $keys.buffer.capacity i32) (param $keys.len i32) (result i32 i32) (local $t3 i32) (local $t6 i32) (local $t4 i32) (local $t5 i32) (local $t0 i32) (local $t2 i32) (local $t1 i32)
+  (func $live'1 (param $frame i32) (param $key.0 i32) (param $key.1 i32) (param $keys.buffer.ptr i32) (param $keys.buffer.capacity i32) (param $keys.len i32) (result i32 i32) (local $t3 i32) (local $t6 i32) (local $t4 i32) (local $t5 i32) (local $t0 i32) (local $t2 i32) (local $t1 i32)
     ;; 19 |     loader := fn!(word: string, words: List[string]) -> usize: fetch!(word).len() + words.len()
     global.get $stack
     global.get $stack_limit
@@ -3402,14 +3349,20 @@
       i32.const 32
       memory.fill $heap
       local.get $t1
-      local.get $keys.buffer.ptr
+      local.get $key.0
       i32.store $heap
       local.get $t1
-      local.get $keys.buffer.capacity
+      local.get $key.1
       i32.store $heap offset=4
       local.get $t1
-      local.get $keys.len
+      local.get $keys.buffer.ptr
       i32.store $heap offset=8
+      local.get $t1
+      local.get $keys.buffer.capacity
+      i32.store $heap offset=12
+      local.get $t1
+      local.get $keys.len
+      i32.store $heap offset=16
     end
     block
       block
@@ -3418,22 +3371,6 @@
           local.get $frame
           i32.load $heap offset=8
           local.set $t3
-        else
-          i32.const 8
-          i32.const 1
-          call $rt:new/class-1
-          local.set $keys.buffer.ptr
-          local.get $t1
-          local.get $keys.buffer.ptr
-          i32.store $heap offset=12
-          local.get $t1
-          i32.load $heap offset=12
-          local.get $loader
-          i32.store $heap
-          local.get $t1
-          i32.load $heap offset=12
-          local.get $size
-          i32.store $heap offset=4
         end
         block
           local.get $t3
@@ -3441,44 +3378,42 @@
           if
             local.get $t1
             i32.const 1
-            i32.store $heap offset=16
+            i32.store $heap offset=20
     ;; 20 |     count := keys.len()
             local.get $t1
-            i32.load $heap offset=8
-            local.set $keys.buffer.ptr
+            i32.load $heap offset=16
+            local.set $key.0
             local.get $t1
-            local.get $keys.buffer.ptr
-            i32.store $heap offset=20
+            local.get $key.0
+            i32.store $heap offset=24
     ;; 21 |     size := loader!(key, keys)
             local.get $t1
-            i32.load $heap offset=12
             i32.load $heap
-            local.set $size
             local.get $t1
-            i32.load $heap offset=12
             i32.load $heap offset=4
+            local.set $keys.buffer.ptr
             local.set $keys.buffer.capacity
             local.get $t1
-            i32.load $heap
-            local.get $t1
-            i32.load $heap offset=4
-            local.get $t1
             i32.load $heap offset=8
+            local.get $t1
+            i32.load $heap offset=12
+            local.get $t1
+            i32.load $heap offset=16
             local.set $keys.len
-            local.set $loader
+            local.set $key.1
             local.set $t4
-            local.get $t1
-            i32.const 0
-            i32.store $heap
-            local.get $t1
-            i32.const 0
-            i32.store $heap offset=4
             local.get $t1
             i32.const 0
             i32.store $heap offset=8
             local.get $t1
             i32.const 0
+            i32.store $heap offset=12
+            local.get $t1
+            i32.const 0
             i32.store $heap offset=16
+            local.get $t1
+            i32.const 0
+            i32.store $heap offset=20
             global.get $stack
             global.get $stack_limit
             i32.sub
@@ -3491,33 +3426,33 @@
             global.get $stack
             i32.const 16
             i32.sub
-            local.tee $keys.buffer.ptr
+            local.tee $key.0
             global.set $stack
-            local.get $keys.buffer.ptr
+            local.get $key.0
             i64.const 0
             i64.store $heap
-            local.get $keys.buffer.ptr
+            local.get $key.0
             i32.const 8
             i32.add
             local.tee $t5
-            i32.const 16
+            i32.const 15
             i32.store $heap
             local.get $t5
-            local.get $size
             local.get $keys.buffer.capacity
+            local.get $keys.buffer.ptr
             local.get $t4
-            local.get $loader
+            local.get $key.1
             local.get $keys.len
             i32.const 0
             call $live#1'2
-            local.get $keys.buffer.ptr
+            local.get $key.0
             i32.const 16
             i32.add
             global.set $stack
-            local.set $keys.buffer.ptr
+            local.set $key.0
             local.get $t1
-            local.get $keys.buffer.ptr
-            i32.store $heap offset=24
+            local.get $key.0
+            i32.store $heap offset=28
     ;; 19 |     loader := fn!(word: string, words: List[string]) -> usize: fetch!(word).len() + words.len()
           end
     ;; 21 |     size := loader!(key, keys)
@@ -3539,33 +3474,33 @@
               if
                 local.get $frame
                 i32.load $heap offset=16
-                local.set $loader
+                local.set $key.1
                 i32.const 1
                 local.set $t3
               else
                 local.get $t1
-                i32.load $heap offset=24
-                local.set $loader
+                i32.load $heap offset=28
+                local.set $key.1
                 i32.const 0
                 local.set $t3
               end
-              local.get $loader
-              local.get $loader
+              local.get $key.1
+              local.get $key.1
               i32.load $heap
               call_indirect $table0 (param i32) (result i32 i32)
-              local.set $size
+              local.set $keys.buffer.ptr
               i32.eqz
               if
                 local.get $t3
                 i32.eqz
                 if
-                  local.get $loader
+                  local.get $key.1
                   if
-                    local.get $loader
+                    local.get $key.1
                     call $retain
                   end
                 end
-                local.get $loader
+                local.get $key.1
                 i32.load $heap offset=12
                 i32.const 8
                 i32.and
@@ -3581,7 +3516,7 @@
                   i32.add
                   local.set $t1
                   local.get $frame
-                  local.get $loader
+                  local.get $key.1
                   i32.store $heap offset=16
                   local.get $frame
                   local.get $frame
@@ -3597,14 +3532,14 @@
               end
               local.get $t3
               if
-                local.get $loader
+                local.get $key.1
                 if
                   local.get $frame
                   i32.const 0
                   i32.store $heap offset=16
-                  local.get $loader
+                  local.get $key.1
                   if
-                    local.get $loader
+                    local.get $key.1
                     call $rt:release_ref'1
                   end
                 end
@@ -3615,113 +3550,99 @@
             call $rt:cancel_child
             local.get $frame
             i32.load $heap offset=16
-            local.set $loader
+            local.set $key.1
             if
               i32.const 1
               local.set $keys.buffer.capacity
               br 4
             end
-            local.get $loader
+            local.get $key.1
             if
               local.get $frame
               i32.const 0
               i32.store $heap offset=16
-              local.get $loader
+              local.get $key.1
               if
-                local.get $loader
+                local.get $key.1
                 call $rt:release_ref'1
               end
             end
             local.get $t1
-            i32.load $heap offset=24
-            local.tee $loader
+            i32.load $heap offset=28
+            local.tee $key.1
             if
-              local.get $loader
+              local.get $key.1
               i32.const 8
               i32.sub
               i32.load $heap
               global.get $tracing
               i32.or
               if
-                local.get $loader
+                local.get $key.1
                 call $rt:release_ref'2
               end
             end
             local.get $t1
             i32.const 0
-            i32.store $heap offset=24
+            i32.store $heap offset=28
             local.get $t1
-            i32.load $heap offset=12
-            local.tee $loader
+            i32.load $heap
+            local.tee $key.1
             if
-              local.get $loader
-              i32.const 8
-              i32.sub
-              i32.load $heap
-              global.get $tracing
-              i32.or
-              if
-                local.get $loader
-                call $rt:release_ref'2
-              end
+              local.get $key.1
+              call $rt:release_ref'1
             end
             i32.const 0
-            local.set $loader
+            local.set $key.1
             i32.const 1
             local.set $t6
             br 1
           end
           local.get $t1
-          i32.load $heap offset=24
-          local.tee $loader
+          i32.load $heap offset=28
+          local.tee $key.0
           if
-            local.get $loader
+            local.get $key.0
             i32.const 8
             i32.sub
             i32.load $heap
             global.get $tracing
             i32.or
             if
-              local.get $loader
+              local.get $key.0
               call $rt:release_ref'2
             end
           end
           local.get $t1
           i32.const 0
-          i32.store $heap offset=24
+          i32.store $heap offset=28
     ;; 22 |     size + key.len() + count
           local.get $t1
-          i32.load $heap offset=12
-          call $"impl string.len"
-          local.set $loader
+          i32.load $heap offset=4
+          local.set $key.1
           local.get $t1
-          i32.load $heap offset=12
+          i32.load $heap
           local.tee $keys.buffer.capacity
           if
             local.get $keys.buffer.capacity
-            i32.const 8
-            i32.sub
-            i32.load $heap
-            global.get $tracing
-            i32.or
-            if
-              local.get $keys.buffer.capacity
-              call $rt:release_ref'2
-            end
+            call $rt:release_ref'1
           end
           local.get $t1
           i32.const 0
-          i32.store $heap offset=12
-          local.get $size
-          local.get $loader
+          i32.store $heap
+          local.get $t1
+          i32.const 0
+          i32.store $heap offset=4
+          local.get $keys.buffer.ptr
+          local.get $key.1
           i32.add
           local.get $t1
-          i32.load $heap offset=20
+          i32.load $heap offset=24
           i32.add
-          local.set $loader
+          local.set $key.1
     ;; 19 |     loader := fn!(word: string, words: List[string]) -> usize: fetch!(word).len() + words.len()
         end
-        local.get $loader
+        local.get $key.1
         local.get $frame
         if
           local.get $frame
@@ -3798,7 +3719,7 @@
     call $rt:frame_ensure'7
     drop
     local.tee $frame
-    local.get $loader
+    local.get $key.1
     i32.store $heap offset=16
     local.get $frame
     local.get $keys.buffer.capacity
@@ -3927,62 +3848,7 @@
     local.get $t0
     call $rt:cancel_leave
   )
-  (func $live.drop (param $t0 i32) (local $t1 i32) (local $t2 i32) (local $t3 i32) (local $t4 i32) (local $t5 i32)
-    ;; 19 |     loader := fn!(word: string, words: List[string]) -> usize: fetch!(word).len() + words.len()
-    local.get $t0
-    i32.load $heap offset=12
-    i32.const 64
-    i32.and
-    i32.eqz
-    if
-      local.get $t0
-      i32.load $heap offset=36
-      local.get $t0
-      i32.load $heap offset=24
-      local.set $t1
-      local.get $t0
-      i32.load $heap offset=28
-      local.set $t2
-      local.get $t0
-      i32.load $heap offset=32
-      local.set $t3
-      local.get $t0
-      i32.load $heap offset=40
-      local.set $t4
-      local.tee $t5
-      if
-        local.get $t5
-        i32.const 8
-        i32.sub
-        i32.load $heap
-        global.get $tracing
-        i32.or
-        if
-          local.get $t5
-          call $rt:release_ref'2
-        end
-      end
-      local.get $t4
-      if
-        local.get $t1
-        local.get $t2
-        local.get $t3
-        call $rt:release_spilled
-      end
-    end
-    local.get $t0
-    i32.load $heap offset=16
-    if
-      local.get $t0
-      i32.load $heap offset=16
-      local.tee $t0
-      if
-        local.get $t0
-        call $rt:release_ref'1
-      end
-    end
-  )
-  (func $live'2 (param $t4 i32) (param $t5 i32) (param $t1 i32) (param $t2 i32) (param $t3 i32) (result i32) (local $t0 i32)
+  (func $live'2 (param $t1 i32) (param $t2 i32) (param $t3 i32) (param $t4 i32) (param $t5 i32) (result i32) (local $t0 i32)
     ;; 19 |     loader := fn!(word: string, words: List[string]) -> usize: fetch!(word).len() + words.len()
     call $rt:frame'8
     local.tee $t0
@@ -3994,21 +3860,15 @@
     local.get $t0
     local.get $t3
     i32.store $heap offset=32
-    i32.const 8
-    i32.const 1
-    call $rt:new/class-1
-    local.tee $t1
-    local.get $t4
-    i32.store $heap
-    local.get $t1
-    local.get $t5
-    i32.store $heap offset=4
     local.get $t0
-    local.get $t1
+    local.get $t4
     i32.store $heap offset=36
     local.get $t0
-    i32.const 1
+    local.get $t5
     i32.store $heap offset=40
+    local.get $t0
+    i32.const 1
+    i32.store $heap offset=44
     local.get $t0
   )
   (func $rt:frame_ensure'1 (param $t0 i32) (param $t1 i32) (param $t2 i32) (param $t3 i32) (result i32 i32)

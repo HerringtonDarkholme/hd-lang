@@ -34,43 +34,43 @@ fn label!(s: string) -> string:
 fn one!(s: string) -> usize:
 > app/main/one
 >   local $0 s: string [param read]
->   local $1 $ref: string [read assigned captured captured-assigned]
->   %0 = Retain %13 Cold local $0 #0 : ()
->   %1 = Retain %13 Entry local $0 #0 : ()
+>   local $1 $ref: string [read assigned mutated]
+>   %0 = Retain %14 Cold local $0 #0 : ()
+>   %1 = Retain %14 Entry local $0 #0 : ()
     label!(s).len()
->   %2 = Release %13 FrameDrop child #2 : ()
+>   %2 = Release %14 FrameDrop child #2 : ()
 >   %3 = Read move [$0] : string
 >   %4 = Intrinsic Empty [] : ()
 >   %5 = Await app/main/label[] (%3) : string
 >   %6 = Release %5 Operation child #2 : ()
->   %7 = Box #1 #1 : ()
->   %8 = Store [$1] %5 : ()
->   %9 = Ref local [$1] : &string
->   %10 = Call std/text/impl string.len[] (%9) : usize
->   %11 = LoanEnd [%9] : ()
->   %12 = Drop [$1] : ()
->   %13 = Block %10 : usize
->   %16 = Intrinsic ParamOwned [0:i32] : bool
->   %17 = Drop [$0] : ()
->   %18 = Block - : ()
->   %19 = If %16 [%18 -] : ()
->   %20 = Block - : ()
+>   %7 = Store [$1] %5 : ()
+>   %8 = Read borrow [$1] : string
+>   %9 = Call std/core/bytes_len[] (%8) : usize
+>   %10 = Break L0 %9 : never
+>   %11 = Block - : usize
+>   %12 = Scope %11 [] : usize
+>   %13 = Drop [$1] : ()
+>   %14 = Block %12 : usize
+>   %17 = Intrinsic ParamOwned [0:i32] : bool
+>   %18 = Drop [$0] : ()
+>   %19 = Block - : ()
+>   %20 = If %17 [%19 -] : ()
+>   %21 = Block - : ()
 >   exit sub 0 drops [$0]
->   storage sub 0: $1 cell
 >   summary none
 >   cancel %5 releases [%4294967295]
->   cancel %13 releases [%4 %16]
+>   cancel %14 releases [%4 %17]
 
 fn both!(a: string, b: string) -> usize:
 > app/main/both
 >   local $0 a: string [param read]
 >   local $1 b: string [param read]
->   local $2 x: string [read assigned captured]
->   local $3 y: string [read assigned captured]
->   %0 = Retain %36 Cold local $0 #0 : ()
->   %1 = Retain %36 Entry local $0 #0 : ()
->   %2 = Retain %36 Cold local $1 #0 : ()
->   %3 = Retain %36 Entry local $1 #0 : ()
+>   local $2 x: string [read assigned]
+>   local $3 y: string [read assigned]
+>   %0 = Retain %38 Cold local $0 #0 : ()
+>   %1 = Retain %38 Entry local $0 #0 : ()
+>   %2 = Retain %38 Cold local $1 #0 : ()
+>   %3 = Retain %38 Entry local $1 #0 : ()
     let (x, y) = join!(label(a), label(b))
 >   %4 = Read move [$0] : string
 >   %5 = Intrinsic Empty [] : ()
@@ -83,104 +83,106 @@ fn both!(a: string, b: string) -> usize:
 >   %12 = Release %10 Operation waker #2 : ()
 >   %13 = Drop [%9] : ()
 >   %14 = Drop [%6] : ()
->   %15 = Box #2 #257 : ()
->   %16 = Box #3 #257 : ()
->   %17 = Block - : ()
->   %18 = Read move [%10 .0] : string
->   %19 = Intrinsic Empty [] : ()
->   %20 = Store [$2] %18 : ()
->   %21 = Read move [%10 .1] : string
->   %22 = Intrinsic Empty [] : ()
->   %23 = Store [$3] %21 : ()
->   %25 = Block - : never
->   %26 = Match %10 [%25 %17] : ()
->   %36 = Block %35 : usize
->   %41 = Intrinsic ParamOwned [0:i32] : bool
->   %42 = Drop [$0] : ()
->   %43 = Block - : ()
->   %44 = If %41 [%43 -] : ()
->   %45 = Intrinsic ParamOwned [1:i32] : bool
->   %46 = Drop [$1] : ()
->   %47 = Block - : ()
->   %48 = If %45 [%47 -] : ()
+>   %15 = Block - : ()
+>   %16 = Read move [%10 .0] : string
+>   %17 = Intrinsic Empty [] : ()
+>   %18 = Store [$2] %16 : ()
+>   %19 = Read move [%10 .1] : string
+>   %20 = Intrinsic Empty [] : ()
+>   %21 = Store [$3] %19 : ()
+>   %23 = Block - : never
+>   %24 = Match %10 [%23 %15] : ()
+>   %38 = Block %37 : usize
+>   %43 = Intrinsic ParamOwned [0:i32] : bool
+>   %44 = Drop [$0] : ()
+>   %45 = Block - : ()
+>   %46 = If %43 [%45 -] : ()
+>   %47 = Intrinsic ParamOwned [1:i32] : bool
+>   %48 = Drop [$1] : ()
 >   %49 = Block - : ()
+>   %50 = If %47 [%49 -] : ()
+>   %51 = Block - : ()
     x.len() + y.len()
->   %27 = Ref local [$2] : &string
->   %28 = Call std/text/impl string.len[] (%27) : usize
->   %29 = LoanEnd [%27] : ()
+>   %25 = Read borrow [$2] : string
+>   %26 = Call std/core/bytes_len[] (%25) : usize
+>   %27 = Break L1 %26 : never
+>   %28 = Block - : usize
+>   %29 = Scope %28 [] : usize
 >   %30 = Drop [$2] : ()
->   %31 = Ref local [$3] : &string
->   %32 = Call std/text/impl string.len[] (%31) : usize
->   %33 = LoanEnd [%31] : ()
->   %34 = Drop [$3] : ()
->   %35 = Prim Add [%28 %32] : usize
+>   %31 = Read borrow [$3] : string
+>   %32 = Call std/core/bytes_len[] (%31) : usize
+>   %33 = Break L0 %32 : never
+>   %34 = Block - : usize
+>   %35 = Scope %34 [] : usize
+>   %36 = Drop [$3] : ()
+>   %37 = Prim Add [%29 %35] : usize
 >   exit sub 0 drops [$0 $1]
->   storage sub 0: $2 cell, $3 cell
 >   summary none
 >   cancel %10 releases [%6 %9 %4294967295]
->   cancel %36 releases [%4 %41 %4 %45]
+>   cancel %38 releases [%4 %43 %4 %47]
 
 fn either!(a: string, b: string) -> usize:
 > app/main/either
 >   local $0 a: string [param read]
 >   local $1 b: string [param read]
 >   local $2 $ref: List[Suspend[string]] [read assigned captured captured-assigned]
->   local $3 $ref: string [read assigned captured captured-assigned]
->   local $4 capacity: usize [read]
->   %0 = Retain %38 Cold local $0 #0 : ()
->   %1 = Retain %38 Entry local $0 #0 : ()
->   %2 = Retain %38 Cold local $1 #0 : ()
->   %3 = Retain %38 Entry local $1 #0 : ()
+>   local $3 $ref: string [read assigned mutated]
+>   local $5 capacity: usize [read]
+>   %0 = Retain %39 Cold local $0 #0 : ()
+>   %1 = Retain %39 Entry local $0 #0 : ()
+>   %2 = Retain %39 Cold local $1 #0 : ()
+>   %3 = Retain %39 Entry local $1 #0 : ()
     race!(label(a), label(b)).len()
->   %4 = Release %38 FrameDrop child #2 : ()
+>   %4 = Release %39 FrameDrop child #2 : ()
 >   %5 = Read move [$0] : string
 >   %6 = Intrinsic Empty [] : ()
 >   %7 = Call app/main/label[] (%5) : Suspend[string]
 >   %8 = Read move [$1] : string
 >   %9 = Intrinsic Empty [] : ()
 >   %10 = Call app/main/label[] (%8) : Suspend[string]
->   %11 = Store [$4] 2:usize : ()
->   %12 = Read copy [$4] : usize
+>   %11 = Store [$5] 2:usize : ()
+>   %12 = Read copy [$5] : usize
 >   %13 = Call std/collections.list/impl[T] List[T].with_capacity[Suspend[string]] (%12) : List[Suspend[string]]
->   %14 = Break L0 %13 : never
+>   %14 = Break L1 %13 : never
 >   %15 = Block - : List[Suspend[string]]
 >   %16 = Scope %15 [] : List[Suspend[string]]
 >   %17 = Box #2 #1 : ()
 >   %18 = Store [$2] %16 : ()
->   %19 = FlagSet [$2] #5 : ()
+>   %19 = FlagSet [$2] #6 : ()
 >   %20 = Ref mut local [$2] : &mut List[Suspend[string]]
 >   %21 = Call std/iter/FromListLiteral.literal_push for List[Suspend[string]] [Suspend[string]] via Impl (%20, %7) : ()
 >   %22 = LoanEnd [%20] : ()
 >   %23 = Ref mut local [$2] : &mut List[Suspend[string]]
 >   %24 = Call std/iter/FromListLiteral.literal_push for List[Suspend[string]] [Suspend[string]] via Impl (%23, %10) : ()
 >   %25 = LoanEnd [%23] : ()
->   %26 = FlagClear [$2] #5 : ()
+>   %26 = FlagClear [$2] #6 : ()
 >   %27 = Read move [$2] : List[Suspend[string]]
 >   %28 = Intrinsic Empty [] : ()
 >   %29 = Drop [$2] : ()
 >   %30 = Await std/task/race[string] (%27) : string
 >   %31 = Release %30 Operation child #2 : ()
->   %32 = Box #3 #1 : ()
->   %33 = Store [$3] %30 : ()
->   %34 = Ref local [$3] : &string
->   %35 = Call std/text/impl string.len[] (%34) : usize
->   %36 = LoanEnd [%34] : ()
->   %37 = Drop [$3] : ()
->   %38 = Block %35 : usize
->   %41 = Intrinsic ParamOwned [0:i32] : bool
->   %42 = Drop [$0] : ()
->   %43 = Block - : ()
->   %44 = If %41 [%43 -] : ()
->   %45 = Intrinsic ParamOwned [1:i32] : bool
->   %46 = Drop [$1] : ()
->   %47 = Block - : ()
->   %48 = If %45 [%47 -] : ()
->   %49 = Block - : ()
+>   %32 = Store [$3] %30 : ()
+>   %33 = Read borrow [$3] : string
+>   %34 = Call std/core/bytes_len[] (%33) : usize
+>   %35 = Break L0 %34 : never
+>   %36 = Block - : usize
+>   %37 = Scope %36 [] : usize
+>   %38 = Drop [$3] : ()
+>   %39 = Block %37 : usize
+>   %42 = Intrinsic ParamOwned [0:i32] : bool
+>   %43 = Drop [$0] : ()
+>   %44 = Block - : ()
+>   %45 = If %42 [%44 -] : ()
+>   %46 = Intrinsic ParamOwned [1:i32] : bool
+>   %47 = Drop [$1] : ()
+>   %48 = Block - : ()
+>   %49 = If %46 [%48 -] : ()
+>   %50 = Block - : ()
 >   exit sub 0 drops [$0 $1]
->   storage sub 0: $2 cell, $3 cell
+>   storage sub 0: $2 cell
 >   summary none
 >   cancel %30 releases [%4294967295]
->   cancel %38 releases [%4 %41 %4 %45]
+>   cancel %39 releases [%4 %42 %4 %46]
 
 # A suspension point: awaiting a suspending closure, so a caller of
 # `pause!` keeps its frame and child (#2419).

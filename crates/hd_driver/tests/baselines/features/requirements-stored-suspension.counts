@@ -38,7 +38,7 @@ fn tagged!() -> usize $ Tag:
 > app/main/tagged
 >   release counted reference (last use)
 >   release counted reference (last use)
->   release counted reference (last use)
+>   release string (last use)
 > app/main/tagged
 >   release counted reference (last use)
 >   release counted reference (last use)
@@ -51,7 +51,7 @@ fn tagged!() -> usize $ Tag:
 fn later!(key: string) -> usize:
     let mut pending = fetch(key)
 > app/main/later
->   release counted reference (last use)
+>   release string (last use)
     pending!().len()
 >   retain counted reference (stored)
 >   release counted reference (last use)

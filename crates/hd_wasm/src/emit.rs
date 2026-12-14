@@ -298,7 +298,7 @@ fn body_func<'i>(
         })
         .collect();
     let mut em = Em::new(input, m, b, item, targets, cells, (sub, boundary, facts));
-    em.ordering_queries = em.ordering_queries(&facts.calls[sub as usize]);
+    em.ordering_queries = em.ordering_queries(&facts.comparisons[sub as usize]);
     em.inst = inst.unwrap_or(InstId::from_raw(u32::MAX));
     em.static_cells = kind(Storage::Static).collect();
     // Each promoted argument reads as its referent (`own::boundary`).
@@ -4998,6 +4998,10 @@ impl Em<'_, '_, '_> {
         let nonneg = PrimOp::nonneg(op);
         let op = PrimOp::from_u32(op).expect("an operator");
         let ops = self.rec(rec);
+        if matches!(op, PrimOp::Cmp | PrimOp::PartialCmp) {
+            let float = ops.first().is_some_and(|&v| self.num(self.ty_of(v)).2);
+            return self.ordering(i, &ops, op == PrimOp::PartialCmp, float);
+        }
         if let Some(&x) = ops.first()
             && hd_layout::vector_shape(self.pool(), self.env(), self.ty_of(x)).is_some()
         {
@@ -5162,9 +5166,15 @@ impl Em<'_, '_, '_> {
                 }
             }
             PrimOp::Conv => self.convert(ops[0], v, (signed, float), ty)?,
-            // ruled out: the checker writes these on `std.simd` vectors
-            // alone, and `Em::prim` lowers a scalar `Select` itself.
-            PrimOp::Min | PrimOp::Max | PrimOp::SatAdd | PrimOp::SatSub | PrimOp::Select => {
+            // ruled out: the checker writes lane-wise operations on vectors
+            // alone; `Em::prim` lowers Select and enum-valued comparisons.
+            PrimOp::Min
+            | PrimOp::Max
+            | PrimOp::SatAdd
+            | PrimOp::SatSub
+            | PrimOp::Select
+            | PrimOp::Cmp
+            | PrimOp::PartialCmp => {
                 return Err(hd_base::NotImplemented::bug(
                     hd_base::Stage::Emit,
                     "a lane-wise operator on a scalar",
@@ -5377,6 +5387,14 @@ impl Em<'_, '_, '_> {
             self.comp(*r, 0)?;
         }
         self.f.op(match (op, single) {
+            // ruled out: enum-valued comparisons go through Em::ordering,
+            // not the emitter for one floating-point result.
+            (PrimOp::Cmp | PrimOp::PartialCmp, _) => {
+                return Err(hd_base::NotImplemented::bug(
+                    hd_base::Stage::Emit,
+                    "an enum comparison in the float scalar emitter",
+                ));
+            }
             (PrimOp::Neg, false) => I::F64Neg,
             (PrimOp::Add, false) => I::F64Add,
             (PrimOp::Sub, false) => I::F64Sub,

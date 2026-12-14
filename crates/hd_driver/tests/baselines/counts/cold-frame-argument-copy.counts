@@ -7,10 +7,10 @@ fn length!(text: string) -> usize:
 > app/main/length
 >   release counted reference (last use)
 >   release counted reference (last use)
->   release counted reference (last use)
->   release counted reference (last use)
+>   release string (last use)
+>   release string (last use)
 > app/main/length
->   release counted reference (cancelled)
+>   release string (cancelled)
 >   release counted reference (last use)
     text.len()
 

@@ -22,8 +22,6 @@
   (import "fixture" "println[string]" (func $"println[string]" (param i32 i32 i32 i32)))
   (import "fixture" "rt:frame'2" (func $rt:frame'2 (result i32)))
   (import "fixture" "rt:memory_copy/0/0" (func $rt:memory_copy/0/0 (param i32 i32 i32)))
-  (import "fixture" "rt:new/class-1" (func $rt:new/class-1 (param i32 i32) (result i32)))
-  (import "fixture" "impl string.len" (func $"impl string.len" (param i32) (result i32)))
   (import "fixture" "rt:frame'3" (func $rt:frame'3 (result i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
@@ -1089,27 +1087,14 @@
               call $rt:release_ref'1
             end
             local.get $provider0.vtable
-            local.get $provider0
     ;; 11 |     b := a
-            local.set $provider0.vtable
-            local.set $t4
-    ;; 10 |     a := s + "-a"
-            i32.const 8
-            i32.const 2
-            call $rt:new/class-1
+            local.get $t1
+            local.get $provider0
+            i32.store $heap offset=20
             local.set $provider0
             local.get $t1
             local.get $provider0
             i32.store $heap offset=16
-    ;; 11 |     b := a
-            local.get $t1
-            i32.load $heap offset=16
-            local.get $t4
-            i32.store $heap
-            local.get $t1
-            i32.load $heap offset=16
-            local.get $provider0.vtable
-            i32.store $heap offset=4
     ;; 12 |     sleep!(ms(50))
             local.get $t1
             i64.const 50
@@ -1219,15 +1204,7 @@
             local.tee $s.0
             if
               local.get $s.0
-              i32.const 8
-              i32.sub
-              i32.load $heap
-              global.get $tracing
-              i32.or
-              if
-                local.get $s.0
-                call $rt:release_ref'2
-              end
+              call $rt:release_ref'1
             end
             i32.const 0
             local.set $s.0
@@ -1237,8 +1214,7 @@
           end
     ;; 13 |     b.len()
           local.get $t1
-          i32.load $heap offset=16
-          call $"impl string.len"
+          i32.load $heap offset=20
           local.set $s.0
     ;; 10 |     a := s + "-a"
           local.get $t1
@@ -1246,19 +1222,14 @@
           local.tee $s.1
           if
             local.get $s.1
-            i32.const 8
-            i32.sub
-            i32.load $heap
-            global.get $tracing
-            i32.or
-            if
-              local.get $s.1
-              call $rt:release_ref'2
-            end
+            call $rt:release_ref'1
           end
           local.get $t1
           i32.const 0
           i32.store $heap offset=16
+          local.get $t1
+          i32.const 0
+          i32.store $heap offset=20
         end
         local.get $s.0
         local.get $frame

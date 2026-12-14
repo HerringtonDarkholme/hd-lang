@@ -1,7 +1,7 @@
 //! Fold tests of a primitive three-way comparison into relations, as LLVM's
 //! `InstCombineCompares::foldICmpSelectConstant` does. The census proves the
 //! comparison never escapes to a value consumer. Compute relations at the
-//! original call, preserving borrowed operand snapshots and evaluation order.
+//! original operation, preserving borrowed operand snapshots and evaluation order.
 //! A single queried variant is one bool; several use two bits (less, equal),
 //! with greater represented by zero. Both fit the original scalar slot, so
 //! suspension spills and restores the same storage without extra live values.
@@ -18,21 +18,20 @@ impl Em<'_, '_, '_> {
     /// Follow forwarding blocks and joins before classifying the observers.
     /// cost: O((instructions + operands) alpha(instructions)), with iterative
     /// union/find as in LLVM ADT `EquivalenceClasses`, and no flow fixpoint.
-    pub(super) fn ordering_queries(&self, calls: &[u32]) -> HashMap<u32, u8> {
-        let comparisons: hd_base::HashSet<u32> = calls
+    pub(super) fn ordering_queries(&self, candidates: &[u32]) -> HashMap<u32, u8> {
+        let comparisons: hd_base::HashSet<u32> = candidates
             .iter()
             .filter_map(|&i| {
                 crate::work::use_facts(1);
-                let Target::Call(call) = self.calls.get(&i)? else {
-                    return None;
+                let comparison = match self.b.tags[i as usize] {
+                    Tag::Prim => PrimOp::from_u32(self.b.data[i as usize][0]) == Some(PrimOp::Cmp),
+                    Tag::Call => matches!(self.calls.get(&i), Some(Target::Call(call))
+                    if matches!(call.kind, TargetKind::Builtin {
+                        op: Some(hd_base::BuiltinOp::Cmp), ..
+                    })),
+                    _ => false,
                 };
-                if !matches!(
-                    call.kind,
-                    TargetKind::Builtin {
-                        op: Some(hd_base::BuiltinOp::Cmp),
-                        ..
-                    }
-                ) {
+                if !comparison {
                     return None;
                 }
                 let ty = self.ty(i);

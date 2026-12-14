@@ -106,19 +106,25 @@ fn reading_params(b: &Body, candidates: u64, through: bool) -> u64 {
 /// a `&self` method reads its arms' tags and payloads through it. With
 /// `lending`, a `Ref` of a part through it that is only lent counts too.
 fn only_deref(b: &Body, value: u32, lending: &mut Lazy) -> bool {
-    let mut ops = Vec::new();
+    // LLVM's Value::uses and the existing lending census visit a value's
+    // users, not the whole body for each parameter read. Cost: one shared
+    // census, then each whole-read use and distinct projection once.
+    let on = lending.on;
+    let index = lending.uses.get_or_insert_with(|| Lending::new(b));
     let mut uses = ReadThroughUses::default();
-    (0..b.len()).all(|j| {
-        super::operands(b, j, &mut ops);
-        !ops.iter().any(|o| o.value == value)
-            || uses.permits(b, j, value)
-            || (b.tags[j] == Tag::Ref
+    index.users(value).iter().all(|&(j, _)| {
+        super::flow::charge(1);
+        let j = j as usize;
+        uses.permits(b, j, value)
+            || (on
+                && b.tags[j] == Tag::Ref
                 && b.view(b.data[j][0]).root == Root::Value(value)
-                && lending.lent_part(b, j))
+                && index.lent_part(b, j))
     })
 }
 
-/// [`Lending`], built at the first `Ref` that asks, when `on`.
+/// One use census, built at the first whole read or lent-part query.
+/// `on` allows lending a part; whole-read queries need the index in both modes.
 struct Lazy {
     on: bool,
     uses: Option<Lending>,
@@ -721,6 +727,60 @@ mod projection_work_tests {
     use super::*;
     use crate::ir::{BodyKind, Place, PlaceRoot, TirBuilder, local_flags, ref_word};
     use hd_base::{DefId, NodeIdx, Symbol};
+
+    #[test]
+    fn repeated_parameter_reads_visit_their_own_users() -> Result<(), String> {
+        for (width, depth) in [(100, 20), (1_000, 20), (1_000, 1_000)] {
+            for escape in [false, true] {
+                let n = NodeIdx::NONE;
+                let mut b = TirBuilder::new(DefId::from_raw(1), BodyKind::Fn);
+                let block = b.open_block();
+                let p = b.local(Ty::STRING, Symbol::NONE, local_flags::PARAM, n);
+                for k in 0..width {
+                    let value = b.get(p, crate::ir::ReadMode::Copy, Ty::STRING, n);
+                    let mut proj = vec![Proj::Deref];
+                    proj.extend(std::iter::repeat_n(Proj::Field(0), depth));
+                    let place = b.place(&Place {
+                        root: PlaceRoot::Value(value),
+                        proj,
+                    });
+                    b.emit(
+                        Tag::Read,
+                        place,
+                        crate::ir::ReadMode::Use as u32,
+                        Ty::STRING,
+                        n,
+                    );
+                    if escape && k + 1 == width {
+                        b.call(
+                            &crate::ir::Callee::Item {
+                                def: DefId::from_raw(2),
+                                targs: hd_types::TyList::EMPTY,
+                            },
+                            &[value],
+                            crate::ir::Providers::None,
+                            Ty::VOID,
+                            n,
+                        );
+                    }
+                }
+                let root = b.close_block(block, None, Ty::VOID, n);
+                let body = b.finish(root, &[]).map_err(|e| format!("{e:?}"))?;
+                for through in [false, true] {
+                    let (mask, work) =
+                        super::super::flow::work::measure(|| reading_params(&body, 1, through));
+                    assert_eq!(mask, u64::from(!escape));
+                    // One body census, one user edge and one projection walk
+                    // per whole read, even at width 1000 and depth 1000.
+                    assert_eq!(
+                        work,
+                        body.len() + width * (depth + 3) + usize::from(escape) * 2
+                    );
+                }
+            }
+        }
+        Ok(())
+    }
 
     #[test]
     fn replaying_promotion_indexes_each_whole_read_in_linear_work() -> Result<(), String> {

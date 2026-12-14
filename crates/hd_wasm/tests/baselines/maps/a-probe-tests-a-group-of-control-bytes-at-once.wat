@@ -164,12 +164,10 @@
                 local.get $t4
                 i32.eq
                 if
-                  local.get $t0
-                  i32.load $heap offset=8
-                  local.set $t12
                   local.get $t13
                   i32.load $heap
-                  local.get $t12
+                  local.get $t0
+                  i32.load $heap offset=8
                   i32.eq
                   if
                     local.get $t14

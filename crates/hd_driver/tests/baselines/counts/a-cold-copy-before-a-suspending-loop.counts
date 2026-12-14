@@ -4,11 +4,11 @@ app/main/run
   release counted reference (last use)
   release counted reference (last use)
   release app.main.Wait (cancelled)
-  release counted reference (last use)
+  release string (last use)
   release app.main.Wait (last use)
-  release counted reference (last use)
+  release string (last use)
 app/main/run
-  release counted reference (cancelled)
+  release string (cancelled)
   release counted reference (last use)
   release counted reference (last use)
 app/main/run

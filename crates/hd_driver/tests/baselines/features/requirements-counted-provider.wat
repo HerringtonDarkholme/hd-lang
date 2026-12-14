@@ -4,21 +4,19 @@
   (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "rt:release_ref'1" (func $rt:release_ref'1 (param i32)))
   (import "fixture" "rt:cancel_child" (func $rt:cancel_child (param i32) (result i32)))
-  (import "fixture" "rt:new/class-1" (func $rt:new/class-1 (param i32 i32) (result i32)))
-  (import "fixture" "impl string.len" (func $"impl string.len" (param i32) (result i32)))
-  (import "fixture" "rt:release_ref'2" (func $rt:release_ref'2 (param i32)))
   (import "fixture" "rt:poll_check" (func $rt:poll_check (param i32) (result i32)))
   (import "fixture" "rt:cancel_enter" (func $rt:cancel_enter (result i32)))
   (import "fixture" "rt:cancel_check" (func $rt:cancel_check (param i32) (result i32)))
   (import "fixture" "rt:cancel_leave" (func $rt:cancel_leave (param i32 i32)))
   (import "fixture" "rt:frame'1" (func $rt:frame'1 (result i32)))
   (import "fixture" "rt:frame'2" (func $rt:frame'2 (result i32)))
+  (import "fixture" "rt:release_ref'2" (func $rt:release_ref'2 (param i32)))
   (import "fixture" "rt:frame'3" (func $rt:frame'3 (result i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "tracing" (global $tracing (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (import "fixture" "table0" (table $table0 16 funcref))
+  (import "fixture" "table0" (table $table0 15 funcref))
   (func $holder (param $provider0 i32) (param $provider0.vtable i32) (result i32 i32)
     ;; 18 |     Holder { store: $.use(Store) }
     local.get $provider0
@@ -189,35 +187,14 @@
           i32.load $heap offset=4
           i32.load $heap
           call_indirect $table0 (param i32) (result i32 i32)
-          local.set $provider0.vtable
-          local.set $t3
-    ;; 21 |     pause!()
-          i32.const 8
-          i32.const 1
-          call $rt:new/class-1
-          local.tee $t1
-    ;; 22 |     $.use(Store).get().len()
-          local.get $t3
-          i32.store $heap
+          local.set $t1
+          local.tee $provider0
           local.get $t1
-          local.get $provider0.vtable
-          i32.store $heap offset=4
-          local.get $t1
-          call $"impl string.len"
           local.set $provider0.vtable
     ;; 21 |     pause!()
-          local.get $t1
           if
-            local.get $t1
-            i32.const 8
-            i32.sub
-            i32.load $heap
-            global.get $tracing
-            i32.or
-            if
-              local.get $t1
-              call $rt:release_ref'2
-            end
+            local.get $provider0
+            call $rt:release_ref'1
           end
         end
         local.get $provider0.vtable
@@ -672,7 +649,7 @@
             i32.const 8
             i32.add
             local.tee $t5
-            i32.const 8
+            i32.const 7
             i32.store $heap
             local.get $t1
             local.get $t5

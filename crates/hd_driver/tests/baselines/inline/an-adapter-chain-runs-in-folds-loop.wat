@@ -8,28 +8,14 @@
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (func $"Iterator.fold[std.iter.Filter[std.iter.MapIter[std.collections.list.ListIter[i32, &()], &i32, i32, kept#closure1], i32, kept#closure2], i32, i32, kept#closure3, {open row}]" (param $t1 i32) (param $t2 i32) (param $t3 i32) (param $t4 i32) (param $t5 i32) (param $t0 i32) (param $t8 i32) (param $t6 i32) (param $ctx i32) (result i32) (local $t7 i32)
+  (func $"Iterator.fold[std.iter.Filter[std.iter.MapIter[std.collections.list.ListIter[i32, &()], &i32, i32, kept#closure1], i32, kept#closure2], i32, i32, kept#closure3, {open row}]" (param $t0 i32) (param $t1 i32) (param $t2 i32) (param $t3 i32) (param $t4 i32) (param $t5 i32) (param $t7 i32) (param $t8 i32) (param $ctx i32) (result i32) (local $t6 i32)
     ;; (no span)
-    global.get $stack
-    global.get $stack_limit
-    i32.sub
-    i32.const 16
-    i32.lt_u
-    if
-      call $rt:panic
-      unreachable
-    end
-    global.get $stack
-    i32.const 16
-    i32.sub
-    local.tee $t0
-    global.set $stack
+    local.get $t0
     local.get $t1
     local.get $t2
-    local.get $t3
+    local.set $t0
     local.set $t1
     local.set $t2
-    local.set $t3
     block
       loop
         block
@@ -38,48 +24,45 @@
               block
                 block
                   block
-                    local.get $t2
-                    local.tee $t4
                     local.get $t1
+                    local.tee $t3
+                    local.get $t0
                     i32.ge_u
                     br_if 2
-                    local.get $t4
+                    local.get $t3
                     i32.const 1
                     i32.add
-                    local.set $t2
-                    local.get $t3
+                    local.set $t1
+                    local.get $t2
                     i32.load $heap
-                    local.get $t4
+                    local.get $t3
                     i32.const 4
                     i32.mul
                     i32.add
-                    local.set $t4
+                    local.set $t3
                     br 1
                   end
                 end
-                local.get $t0
-                local.get $t5
-                i32.store $heap offset=12
                 i32.const 1
-                local.get $t0
-                i32.const 8
-                i32.add
+                local.get $t3
+                i32.load $heap
+                i32.const 3
+                i32.mul
                 local.get $t4
-                i32.const 0
-                call $kept#1
-                local.set $t4
-                local.set $t6
+                i32.add
+                local.set $t3
+                local.set $t5
                 br 1
               end
               i32.const 0
-              local.get $t7
-              local.set $t4
-              local.set $t6
+              local.get $t6
+              local.set $t3
+              local.set $t5
             end
             block
               block
                 block
-                  local.get $t6
+                  local.get $t5
                   i32.eqz
                   br_if 1
                   br 0
@@ -89,17 +72,17 @@
               end
               i32.const 0
               i32.const 0
-              local.set $t4
-              local.set $t6
+              local.set $t3
+              local.set $t5
               br 2
             end
-            local.get $t4
+            local.get $t3
             i32.const 2
             i32.rem_s
             i32.eqz
             if
               i32.const 1
-              local.set $t6
+              local.set $t5
               br 2
             end
             br 0
@@ -109,18 +92,18 @@
         block
           block
             block
-              local.get $t6
+              local.get $t5
               i32.eqz
               br_if 1
               br 0
               unreachable
             end
-            local.get $t8
-            local.get $t4
+            local.get $t7
+            local.get $t3
             i32.add
             i32.const 1000003
             i32.rem_s
-            local.set $t8
+            local.set $t7
             br 1
           end
           br 2
@@ -128,11 +111,7 @@
         br 0
       end
     end
-    local.get $t8
-    local.get $t0
-    i32.const 16
-    i32.add
-    global.set $stack
+    local.get $t7
   )
   (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $t3 i32) (local $t2 i32) (local $t1 i32) (local $t0 i32)
     ;; 28 |     items := [1, 2, 3, 4, 5, 6]

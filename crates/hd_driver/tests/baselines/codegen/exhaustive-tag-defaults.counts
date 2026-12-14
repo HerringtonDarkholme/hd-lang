@@ -267,18 +267,12 @@ fn returned(n: usize) -> string:
 fn paused!(n: usize) -> usize $ Clock:
     match make(n):
 > app/main/paused
->   release counted reference (last use)
->   release counted reference (last use)
->   release counted reference (last use)
->   release counted reference (last use)
->   release counted reference (last use)
->   release counted reference (last use)
->   release counted reference (last use)
->   release counted reference (last use)
->   release counted reference (last use)
->   release counted reference (last use)
->   release counted reference (last use)
->   release counted reference (last use)
+>   release string (last use)
+>   release string (last use)
+>   release string (last use)
+>   release string (last use)
+>   release string (last use)
+>   release string (last use)
 > app/main/paused
 >   release counted reference (last use)
 >   release counted reference (last use)
@@ -305,7 +299,6 @@ fn paused!(n: usize) -> usize $ Clock:
 pub fn main!() -> void $ Console + Clock:
     for n in 0..4:
 > app/main/main
->   release counted reference (overwritten)
 >   release string (last use)
 > app/main/main
 >   release counted reference (last use)
@@ -326,7 +319,7 @@ pub fn main!() -> void $ Console + Clock:
 >   release string (last use)
 >   release counted reference (last use)
 >   release counted reference (last use)
->   release counted reference (last use)
+>   release string (last use)
 >   release string (last use)
 >   release string (last use)
 >   release string (last use)

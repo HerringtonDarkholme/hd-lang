@@ -287,8 +287,9 @@
 (module
   (import "fixture" "impl[T] List[T].len[string]" (func $"impl[T] List[T].len[string]" (param i32) (result i32)))
   (import "fixture" "impl[T, I < Unsigned] Index[I] for List[T].index[string, usize]" (func $"impl[T, I < Unsigned] Index[I] for List[T].index[string, usize]" (param i32 i32) (result i32)))
-  (import "fixture" "read" (func $read (param i32) (result i32 i32)))
+  (import "fixture" "retain" (func $retain (param i32)))
   (import "fixture" "impl Slots.push" (func $"impl Slots.push" (param i32)))
+  (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 4 funcref))
   (func $expression (param $p i32) (param $alias i32) (result i32 i32) (local $t0 i32)
     ;; 30 |     seen := read(p.get_ref().expect("slot"))
@@ -321,9 +322,20 @@
       unreachable
     end
     local.get $p
-    call $read
+    i32.load $heap
+    local.get $p
+    i32.load $heap offset=4
+    local.set $p
+    local.tee $t0
+    if
+      local.get $t0
+      call $retain
+    end
     ;; 31 |     alias.push()
     local.get $alias
     call $"impl Slots.push"
+    ;; 30 |     seen := read(p.get_ref().expect("slot"))
+    local.get $t0
+    local.get $p
   )
 )

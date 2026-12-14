@@ -5,7 +5,6 @@
   (import "fixture" "derive Eq for Key.eq" (func $"derive Eq for Key.eq" (param i32 i32) (result i32)))
   (import "fixture" "impl[K < Eq & Hash, V] Map[K, V] #3.get[Key, string]" (func $"impl[K < Eq & Hash, V] Map[K, V] #3.get[Key, string]" (param i32 i32) (result i32)))
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
-  (import "fixture" "impl string.len" (func $"impl string.len" (param i32) (result i32)))
   (import "fixture" "release_value[Map[Key, string]]" (func $"release_value[Map[Key, string]]" (param i32)))
   (import "fixture" "impl[K < Eq & Hash, V] Map[K, V] #3.get[(string, i32), i32]" (func $"impl[K < Eq & Hash, V] Map[K, V] #3.get[(string, i32), i32]" (param i32 i32) (result i32)))
   (import "fixture" "release_value[Map[(string, i32), i32]]" (func $"release_value[Map[(string, i32), i32]]" (param i32)))
@@ -218,7 +217,7 @@
         end
     ;; 22 |         .Some(v) => v.len()
         local.get $v
-        call $"impl string.len"
+        i32.load $heap offset=4
     ;; 21 |     match m.get(&k):
         local.set $t9
         br 1

@@ -11,14 +11,12 @@
   (import "fixture" "rt:cancel_child" (func $rt:cancel_child (param i32) (result i32)))
   (import "fixture" "rt:release_ref'2" (func $rt:release_ref'2 (param i32)))
   (import "fixture" "rt:frame'2" (func $rt:frame'2 (result i32)))
-  (import "fixture" "rt:new/class-1" (func $rt:new/class-1 (param i32 i32) (result i32)))
-  (import "fixture" "impl string.len" (func $"impl string.len" (param i32) (result i32)))
   (import "fixture" "rt:frame'3" (func $rt:frame'3 (result i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "tracing" (global $tracing (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (import "fixture" "table0" (table $table0 16 funcref))
+  (import "fixture" "table0" (table $table0 15 funcref))
   (func $pause#1'1 (param $frame i32) (param $env i32) (param $ctx i32) (result i32) (local $t0 i32)
     ;; 10 |     step := fn!() -> void: pass
     local.get $frame
@@ -234,7 +232,7 @@
             i32.const 8
             i32.add
             local.tee $t5
-            i32.const 8
+            i32.const 7
             i32.store $heap
             local.get $t1
             local.get $t5
@@ -602,7 +600,7 @@
     ;; 10 |     step := fn!() -> void: pass
     call $rt:frame'2
   )
-  (func $length'1 (param $frame i32) (param $t5 i32) (param $t6 i32) (result i32 i32) (local $t3 i32) (local $t7 i32) (local $t4 i32) (local $t0 i32) (local $t2 i32) (local $t1 i32)
+  (func $length'1 (param $frame i32) (param $text.0 i32) (param $text.1 i32) (result i32 i32) (local $t3 i32) (local $t4 i32) (local $t0 i32) (local $t2 i32) (local $t1 i32)
     ;; 5 |     pause!()
     global.get $stack
     global.get $stack_limit
@@ -643,6 +641,12 @@
       local.tee $t1
       i64.const 0
       i64.store $heap align=1
+      local.get $t1
+      local.get $text.0
+      i32.store $heap
+      local.get $t1
+      local.get $text.1
+      i32.store $heap offset=4
     end
     block
       block
@@ -651,22 +655,6 @@
           local.get $frame
           i32.load $heap offset=8
           local.set $t3
-        else
-          i32.const 8
-          i32.const 1
-          call $rt:new/class-1
-          local.set $t4
-          local.get $t1
-          local.get $t4
-          i32.store $heap
-          local.get $t1
-          i32.load $heap
-          local.get $t5
-          i32.store $heap
-          local.get $t1
-          i32.load $heap
-          local.get $t6
-          i32.store $heap offset=4
         end
         block
           block
@@ -682,20 +670,20 @@
                 br_if 1
               end
               i32.const 0
-              local.set $t4
+              local.set $text.0
               local.get $t3
               i32.const 1
               i32.eq
               if
                 local.get $frame
                 i32.load $heap offset=16
-                local.set $t4
+                local.set $text.0
               end
-              local.get $t4
+              local.get $text.0
               call $pause'1
-              local.tee $t5
+              local.tee $text.1
               if
-                local.get $t5
+                local.get $text.1
                 i32.load $heap offset=12
                 i32.const 8
                 i32.and
@@ -711,7 +699,7 @@
                   i32.add
                   local.set $t1
                   local.get $frame
-                  local.get $t5
+                  local.get $text.1
                   i32.store $heap offset=16
                   local.get $frame
                   local.get $frame
@@ -722,17 +710,17 @@
                   br 2
                 end
                 i32.const 1
-                local.set $t6
+                local.set $t3
                 br 5
               end
-              local.get $t4
+              local.get $text.0
               if
                 local.get $frame
                 i32.const 0
                 i32.store $heap offset=16
-                local.get $t4
+                local.get $text.0
                 if
-                  local.get $t4
+                  local.get $text.0
                   call $rt:release_ref'1
                 end
               end
@@ -742,70 +730,56 @@
             call $rt:cancel_child
             local.get $frame
             i32.load $heap offset=16
-            local.set $t5
+            local.set $text.1
             if
               i32.const 1
-              local.set $t6
+              local.set $t3
               br 4
             end
-            local.get $t5
+            local.get $text.1
             if
               local.get $frame
               i32.const 0
               i32.store $heap offset=16
-              local.get $t5
+              local.get $text.1
               if
-                local.get $t5
+                local.get $text.1
                 call $rt:release_ref'1
               end
             end
             local.get $t1
             i32.load $heap
-            local.tee $t5
+            local.tee $text.1
             if
-              local.get $t5
-              i32.const 8
-              i32.sub
-              i32.load $heap
-              global.get $tracing
-              i32.or
-              if
-                local.get $t5
-                call $rt:release_ref'2
-              end
+              local.get $text.1
+              call $rt:release_ref'1
             end
             i32.const 0
-            local.set $t5
+            local.set $text.1
             i32.const 1
-            local.set $t7
+            local.set $t4
             br 1
           end
     ;; 6 |     text.len()
           local.get $t1
-          i32.load $heap
-          call $"impl string.len"
-          local.set $t5
+          i32.load $heap offset=4
+          local.set $text.1
     ;; 5 |     pause!()
           local.get $t1
           i32.load $heap
-          local.tee $t6
+          local.tee $t3
           if
-            local.get $t6
-            i32.const 8
-            i32.sub
-            i32.load $heap
-            global.get $tracing
-            i32.or
-            if
-              local.get $t6
-              call $rt:release_ref'2
-            end
+            local.get $t3
+            call $rt:release_ref'1
           end
           local.get $t1
           i32.const 0
           i32.store $heap
+          local.get $t1
+          i32.const 0
+          i32.store $heap offset=4
         end
-        local.get $t5
+        local.get $text.1
         local.get $frame
         if
           local.get $frame
@@ -815,7 +789,7 @@
           i32.or
           i32.store $heap offset=12
         end
-        local.get $t7
+        local.get $t4
         if (result i32)
           local.get $frame
           local.get $frame
@@ -882,10 +856,10 @@
     call $rt:frame_ensure'2
     drop
     local.tee $frame
-    local.get $t5
+    local.get $text.1
     i32.store $heap offset=16
     local.get $frame
-    local.get $t6
+    local.get $t3
     i32.store $heap offset=8
     i32.const 0
     local.get $frame
@@ -1018,15 +992,7 @@
       local.tee $t1
       if
         local.get $t1
-        i32.const 8
-        i32.sub
-        i32.load $heap
-        global.get $tracing
-        i32.or
-        if
-          local.get $t1
-          call $rt:release_ref'2
-        end
+        call $rt:release_ref'1
       end
     end
     local.get $t0
@@ -1041,21 +1007,15 @@
       end
     end
   )
-  (func $length'2 (param $t2 i32) (param $t3 i32) (result i32) (local $t0 i32) (local $t1 i32)
+  (func $length'2 (param $t1 i32) (param $t2 i32) (result i32) (local $t0 i32)
     ;; 5 |     pause!()
     call $rt:frame'3
     local.tee $t0
-    i32.const 8
-    i32.const 1
-    call $rt:new/class-1
-    local.tee $t1
-    local.get $t2
-    i32.store $heap
-    local.get $t1
-    local.get $t3
-    i32.store $heap offset=4
     local.get $t1
     i32.store $heap offset=24
+    local.get $t0
+    local.get $t2
+    i32.store $heap offset=28
     local.get $t0
   )
   (func $rt:frame_ensure'1 (param $t0 i32) (param $t1 i32) (param $t2 i32) (param $t3 i32) (result i32 i32)

@@ -288,14 +288,16 @@
     local.get $self
     i32.load $heap offset=8
     local.set $size
-    ;; 21 |         while parent < size / 2:
+    ;; 33 |         self.items[parent] = value
     block
       loop
+    ;; 21 |         while parent < size / 2:
         local.get $start
         local.get $size
         i32.const 1
         i32.shr_u
         i32.lt_u
+    ;; 33 |         self.items[parent] = value
         i32.eqz
         br_if 1
     ;; 22 |             left := 2 * parent + 1
@@ -313,6 +315,7 @@
         i32.add
         local.get $size
         i32.lt_u
+    ;; 28 |             match value.cmp(&self.items[larger]):
         if
     ;; 25 |                 match self.items[left].cmp(&self.items[left + 1]):
           local.get $left
@@ -364,28 +367,29 @@
           i64.load $heap
           i64.lt_s
           local.set $t0
+    ;; 24 |             if left + 1 < size:
           block
             block
               block
-    ;; 26 |                     .Less => larger = left + 1
+    ;; 25 |                 match self.items[left].cmp(&self.items[left + 1]):
                 local.get $t0
                 br_if 0
                 br 1
-    ;; 25 |                 match self.items[left].cmp(&self.items[left + 1]):
+    ;; 24 |             if left + 1 < size:
                 unreachable
               end
     ;; 26 |                     .Less => larger = left + 1
               local.get $left
               i32.const 1
               i32.add
+    ;; 27 |                     _ => pass
               local.set $larger
-    ;; 25 |                 match self.items[left].cmp(&self.items[left + 1]):
+    ;; 24 |             if left + 1 < size:
               br 1
             end
           end
-    ;; 24 |             if left + 1 < size:
-        end
     ;; 28 |             match value.cmp(&self.items[larger]):
+        end
         local.get $larger
         local.get $self
         i32.load $heap offset=8
@@ -399,42 +403,48 @@
           call_indirect $table0 (param i32 i32 i32 i32)
           unreachable
         end
+    ;; 29 |                 .Less => pass
         local.get $value
+    ;; 28 |             match value.cmp(&self.items[larger]):
         local.get $self
         i32.load $heap
         local.get $larger
         i32.const 8
         i32.mul
         i32.add
+    ;; 30 |                 _ => break
         i64.load $heap
         i64.lt_s
         local.set $left
+    ;; 31 |             self.items[parent] = self.items[larger]
         block
           block
             block
-    ;; 29 |                 .Less => pass
               local.get $left
               br_if 0
               br 1
-    ;; 28 |             match value.cmp(&self.items[larger]):
               unreachable
             end
             br 1
           end
-    ;; 30 |                 _ => break
+    ;; (no span)
           br 2
-    ;; 28 |             match value.cmp(&self.items[larger]):
-        end
     ;; 31 |             self.items[parent] = self.items[larger]
+        end
+    ;; 32 |             parent = larger
         local.get $self
         i32.load $heap
         local.get $larger
         i32.const 8
         i32.mul
         i32.add
+    ;; 22 |             left := 2 * parent + 1
         i64.load $heap
+    ;; 21 |         while parent < size / 2:
         local.set $t2
+    ;; 31 |             self.items[parent] = self.items[larger]
         local.get $start
+    ;; 21 |         while parent < size / 2:
         local.get $self
         i32.load $heap offset=8
         i32.ge_u
@@ -455,14 +465,13 @@
         i32.add
         local.get $t2
         i64.store $heap
-    ;; 32 |             parent = larger
         local.get $larger
         local.set $start
-    ;; 21 |         while parent < size / 2:
+    ;; 33 |         self.items[parent] = value
         br 0
       end
     end
-    ;; 33 |         self.items[parent] = value
+    ;; (no span)
     local.get $start
     local.get $self
     i32.load $heap offset=8

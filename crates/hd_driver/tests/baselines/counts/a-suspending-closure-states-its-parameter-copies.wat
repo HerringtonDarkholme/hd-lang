@@ -2,14 +2,11 @@
 (module
   (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "retain" (func $retain (param i32)))
-  (import "fixture" "rt:new/class-1" (func $rt:new/class-1 (param i32 i32) (result i32)))
   (import "fixture" "rt:ctx_find" (func $rt:ctx_find (param i32 i64) (result i32)))
   (import "fixture" "impl Duration.milliseconds" (func $"impl Duration.milliseconds" (param i64) (result i64)))
   (import "fixture" "sleep" (func $sleep (param i32 i64 i32 i32) (result i32)))
-  (import "fixture" "rt:release_ref'1" (func $rt:release_ref'1 (param i32)))
+  (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "rt:cancel_child" (func $rt:cancel_child (param i32) (result i32)))
-  (import "fixture" "rt:release_ref'2" (func $rt:release_ref'2 (param i32)))
-  (import "fixture" "impl string.len" (func $"impl string.len" (param i32) (result i32)))
   (import "fixture" "rt:poll_check" (func $rt:poll_check (param i32) (result i32)))
   (import "fixture" "rt:cancel_enter" (func $rt:cancel_enter (result i32)))
   (import "fixture" "rt:cancel_check" (func $rt:cancel_check (param i32) (result i32)))
@@ -17,13 +14,12 @@
   (import "fixture" "rt:frame" (func $rt:frame (result i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
-  (import "fixture" "tracing" (global $tracing (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
   (func $make (result i32)
     ;; 8 |     fn!(text: string) -> usize $ Clock:
     i32.const 676 ;; &vtable[make#1]
   )
-  (func $make#1'1 (param $frame i32) (param $env i32) (param $t5 i32) (param $t6 i32) (param $ctx i32) (result i32 i32) (local $t4 i32) (local $t7 i32) (local $t0 i32) (local $t2 i32) (local $t1 i32) (local $t3 i32)
+  (func $make#1'1 (param $frame i32) (param $env i32) (param $text.0 i32) (param $text.1 i32) (param $ctx i32) (result i32 i32) (local $t4 i32) (local $t5 i32) (local $t0 i32) (local $t2 i32) (local $t1 i32) (local $t3 i32)
     ;; 8 |     fn!(text: string) -> usize $ Clock:
     global.get $stack
     global.get $stack_limit
@@ -78,8 +74,14 @@
       local.get $env
       i32.store $heap
       local.get $t1
-      local.get $ctx
+      local.get $text.0
       i32.store $heap offset=4
+      local.get $t1
+      local.get $text.1
+      i32.store $heap offset=8
+      local.get $t1
+      local.get $ctx
+      i32.store $heap offset=12
     end
     block
       block
@@ -89,34 +91,21 @@
           i32.load $heap offset=8
           local.set $t4
         else
-          local.get $t5
+          local.get $t1
+          i32.load $heap offset=4
+          local.tee $env
           if
-            local.get $t5
+            local.get $env
             call $retain
           end
-          i32.const 8
-          i32.const 1
-          call $rt:new/class-1
-          local.set $env
-          local.get $t1
-          local.get $env
-          i32.store $heap offset=8
-          local.get $t1
-          i32.load $heap offset=8
-          local.get $t5
-          i32.store $heap
-          local.get $t1
-          i32.load $heap offset=8
-          local.get $t6
-          i32.store $heap offset=4
         end
         local.get $t1
-        i32.load $heap offset=4
+        i32.load $heap offset=12
         i64.const -5451866295234159286
         call $rt:ctx_find
         local.tee $env
         i32.load $heap offset=24
-        local.set $t5
+        local.set $text.0
         local.get $env
         i32.load $heap offset=28
         local.set $env
@@ -145,24 +134,24 @@
                 br_if 1
               end
               i32.const 0
-              local.set $t6
+              local.set $text.1
               local.get $t4
               i32.const 1
               i32.eq
               if
                 local.get $frame
                 i32.load $heap offset=16
-                local.set $t6
+                local.set $text.1
               end
-              local.get $t6
+              local.get $text.1
               local.get $t1
               i64.load $heap offset=16
-              local.get $t5
+              local.get $text.0
               local.get $env
               call $sleep
-              local.tee $t5
+              local.tee $env
               if
-                local.get $t5
+                local.get $env
                 i32.load $heap offset=12
                 i32.const 8
                 i32.and
@@ -178,7 +167,7 @@
                   i32.add
                   local.set $t1
                   local.get $frame
-                  local.get $t5
+                  local.get $env
                   i32.store $heap offset=16
                   local.get $frame
                   local.get $frame
@@ -189,18 +178,18 @@
                   br 2
                 end
                 i32.const 1
-                local.set $ctx
+                local.set $text.0
                 br 5
               end
-              local.get $t6
+              local.get $text.1
               if
                 local.get $frame
                 i32.const 0
                 i32.store $heap offset=16
-                local.get $t6
+                local.get $text.1
                 if
-                  local.get $t6
-                  call $rt:release_ref'1
+                  local.get $text.1
+                  call $rt:release_ref
                 end
               end
               br 1
@@ -209,70 +198,56 @@
             call $rt:cancel_child
             local.get $frame
             i32.load $heap offset=16
-            local.set $t5
+            local.set $env
             if
               i32.const 1
-              local.set $ctx
+              local.set $text.0
               br 4
             end
-            local.get $t5
+            local.get $env
             if
               local.get $frame
               i32.const 0
               i32.store $heap offset=16
-              local.get $t5
+              local.get $env
               if
-                local.get $t5
-                call $rt:release_ref'1
+                local.get $env
+                call $rt:release_ref
               end
             end
             local.get $t1
-            i32.load $heap offset=8
-            local.tee $t5
+            i32.load $heap offset=4
+            local.tee $env
             if
-              local.get $t5
-              i32.const 8
-              i32.sub
-              i32.load $heap
-              global.get $tracing
-              i32.or
-              if
-                local.get $t5
-                call $rt:release_ref'2
-              end
+              local.get $env
+              call $rt:release_ref
             end
             i32.const 0
-            local.set $t5
+            local.set $env
             i32.const 1
-            local.set $t7
+            local.set $t5
             br 1
           end
     ;; 10 |         text.len()
           local.get $t1
           i32.load $heap offset=8
-          call $"impl string.len"
-          local.set $t5
+          local.set $env
     ;; 8 |     fn!(text: string) -> usize $ Clock:
           local.get $t1
-          i32.load $heap offset=8
-          local.tee $ctx
+          i32.load $heap offset=4
+          local.tee $text.0
           if
-            local.get $ctx
-            i32.const 8
-            i32.sub
-            i32.load $heap
-            global.get $tracing
-            i32.or
-            if
-              local.get $ctx
-              call $rt:release_ref'2
-            end
+            local.get $text.0
+            call $rt:release_ref
           end
+          local.get $t1
+          i32.const 0
+          i32.store $heap offset=4
           local.get $t1
           i32.const 0
           i32.store $heap offset=8
         end
-        local.get $t5
+        local.get $env
         local.get $frame
         if
           local.get $frame
@@ -282,7 +257,7 @@
           i32.or
           i32.store $heap offset=12
         end
-        local.get $t7
+        local.get $t5
         if (result i32)
           local.get $frame
           local.get $frame
@@ -349,10 +324,10 @@
     call $rt:frame_ensure
     drop
     local.tee $frame
-    local.get $t5
+    local.get $env
     i32.store $heap offset=16
     local.get $frame
-    local.get $ctx
+    local.get $text.0
     i32.store $heap offset=8
     i32.const 0
     local.get $frame
@@ -485,27 +460,19 @@
     i32.eqz
     if
       local.get $t0
-      i32.load $heap offset=32
+      i32.load $heap offset=28
       local.tee $t1
       if
         local.get $t1
-        i32.const 8
-        i32.sub
-        i32.load $heap
-        global.get $tracing
-        i32.or
-        if
-          local.get $t1
-          call $rt:release_ref'2
-        end
+        call $rt:release_ref
       end
     end
     local.get $t0
-    i32.load $heap offset=28
+    i32.load $heap offset=36
     local.tee $t1
     if
       local.get $t1
-      call $rt:release_ref'1
+      call $rt:release_ref
     end
     local.get $t0
     i32.load $heap offset=16
@@ -515,11 +482,11 @@
       local.tee $t0
       if
         local.get $t0
-        call $rt:release_ref'1
+        call $rt:release_ref
       end
     end
   )
-  (func $make#1'2 (param $t2 i32) (param $t1 i32) (param $t4 i32) (param $t3 i32) (result i32) (local $t0 i32)
+  (func $make#1'2 (param $t2 i32) (param $t1 i32) (param $t3 i32) (param $t4 i32) (result i32) (local $t0 i32)
     ;; 8 |     fn!(text: string) -> usize $ Clock:
     call $rt:frame
     local.tee $t0
@@ -531,23 +498,17 @@
     local.get $t2
     i32.store $heap offset=24
     local.get $t0
-    local.get $t3
-    i32.store $heap offset=28
-    i32.const 8
-    i32.const 1
-    call $rt:new/class-1
-    local.tee $t2
     local.get $t1
-    i32.store $heap
-    local.get $t2
-    local.get $t4
-    i32.store $heap offset=4
+    i32.store $heap offset=28
     local.get $t0
-    local.get $t2
-    i32.store $heap offset=32
     local.get $t3
+    i32.store $heap offset=32
+    local.get $t0
+    local.get $t4
+    i32.store $heap offset=36
+    local.get $t4
     if
-      local.get $t3
+      local.get $t4
       call $retain
     end
     local.get $t0
@@ -599,7 +560,7 @@
     i32.and
     if
       local.get $t0
-      i32.load $heap offset=28
+      i32.load $heap offset=36
       call $retain
       i32.const 0
       local.set $t7

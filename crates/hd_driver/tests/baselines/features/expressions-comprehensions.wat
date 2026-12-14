@@ -13,7 +13,6 @@
   (import "fixture" "impl[T] FromListLiteral[T] for List[T].literal_push[usize]" (func $"impl[T] FromListLiteral[T] for List[T].literal_push[usize]" (param i32 i32)))
   (import "fixture" "release_value[User?]" (func $"release_value[User?]" (param i32 i32 i64 i32)))
   (import "fixture" "impl[T] List[T].with_capacity[(string, string)]" (func $"impl[T] List[T].with_capacity[(string, string)]" (param i32) (result i32 i32 i32)))
-  (import "fixture" "impl string.len" (func $"impl string.len" (param i32) (result i32)))
   (import "fixture" "retain" (func $retain (param i32)))
   (import "fixture" "impl[T] FromListLiteral[T] for List[T].literal_push[(string, string)]" (func $"impl[T] FromListLiteral[T] for List[T].literal_push[(string, string)]" (param i32 i32 i32 i32 i32)))
   (import "fixture" "release_value[List[string]]" (func $"release_value[List[string]]" (param i32)))
@@ -706,9 +705,9 @@
                       end
                     end
                     local.get $at'1
-                    call $"impl string.len"
+                    i32.load $heap offset=4
                     local.get $at'2
-                    call $"impl string.len"
+                    i32.load $heap offset=4
                     i32.eq
                     if
                       local.get $at'1

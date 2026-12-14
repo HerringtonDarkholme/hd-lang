@@ -29,7 +29,9 @@
   (func $below (param $a i64) (param $b i64) (result i32)
     ;; 75 |     match a.cmp(&b):
     local.get $a
+    ;; 76 |         .Less => true
     local.get $b
+    ;; 77 |         _ => false
     i64.lt_s
   )
   (func $corners (param $s i32) (result i32)

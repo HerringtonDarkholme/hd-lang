@@ -6,7 +6,6 @@
   (import "fixture" "impl[T] List[T].reserve_for[string]" (func $"impl[T] List[T].reserve_for[string]" (param i32 i32)))
   (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "impl[K < Eq & Hash, V] Map[K, V] #3.get[string, string]" (func $"impl[K < Eq & Hash, V] Map[K, V] #3.get[string, string]" (param i32 i32) (result i32)))
-  (import "fixture" "impl string.len" (func $"impl string.len" (param i32) (result i32)))
   (import "fixture" "impl[K < Eq & Hash, V] Map[K, V] #2.contains_key[string, string]" (func $"impl[K < Eq & Hash, V] Map[K, V] #2.contains_key[string, string]" (param i32 i32) (result i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
@@ -125,7 +124,7 @@
         end
     ;; 11 |         .Some(v) => v.len()
         local.get $m
-        call $"impl string.len"
+        i32.load $heap offset=4
     ;; 10 |     match m.get(&k):
         local.set $t3
         br 1
