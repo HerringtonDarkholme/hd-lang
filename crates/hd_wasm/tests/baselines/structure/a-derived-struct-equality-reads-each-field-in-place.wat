@@ -11,187 +11,197 @@
   (func $same (param $a i32) (param $b i32) (result i32) (local $value i32) (local $t0 i32) (local $t1 i32) (local $t2 i32)
     ;; 15 |     a == b
     block
-      call $"P.structure handle 0"
-      local.set $t0
-      block
-        local.get $t0
-        i32.eqz
-        br_if 0
-        local.get $t0
-        i32.const 8
-        i32.sub
-        local.tee $t1
-        i32.load $heap
-        local.tee $t2
-        i32.const 1
-        i32.gt_u
-        if
-          local.get $t1
-          local.get $t2
-          i32.const 1
-          i32.sub
-          i32.store $heap
-        else
-          local.get $t2
-          if
-            local.get $t0
-            call $rt:release_ref
-          end
-        end
-      end
-      call $"P.structure handle 0 0"
-      local.get $a
-      i32.const 8
-      i32.add
-      local.set $value
-      local.set $t0
-      block
-        local.get $t0
-        i32.eqz
-        br_if 0
-        local.get $t0
-        i32.const 8
-        i32.sub
-        local.tee $t1
-        i32.load $heap
-        local.tee $t2
-        i32.const 1
-        i32.gt_u
-        if
-          local.get $t1
-          local.get $t2
-          i32.const 1
-          i32.sub
-          i32.store $heap
-        else
-          local.get $t2
-          if
-            local.get $t0
-            call $rt:release_ref
-          end
-        end
-      end
       block
         block
+          call $"P.structure handle 0"
+          local.set $t0
+          block
+            local.get $t0
+            i32.eqz
+            br_if 0
+            local.get $t0
+            i32.const 8
+            i32.sub
+            local.tee $t1
+            i32.load $heap
+            local.tee $t2
+            i32.const 1
+            i32.gt_u
+            if
+              local.get $t1
+              local.get $t2
+              i32.const 1
+              i32.sub
+              i32.store $heap
+            else
+              local.get $t2
+              if
+                local.get $t0
+                call $rt:release_ref
+              end
+            end
+          end
           block
             block
-              local.get $b
-              i32.const 8
-              i32.add
-              local.set $t0
-              local.get $value
-              f64.load $heap
-              local.get $t0
-              f64.load $heap
-              f64.eq
-              br_if 1
-              br 2
+              br 1
+            end
+          end
+          call $"P.structure handle 0 0"
+          local.get $a
+          i32.const 8
+          i32.add
+          local.set $value
+          local.set $t0
+          block
+            local.get $t0
+            i32.eqz
+            br_if 0
+            local.get $t0
+            i32.const 8
+            i32.sub
+            local.tee $t1
+            i32.load $heap
+            local.tee $t2
+            i32.const 1
+            i32.gt_u
+            if
+              local.get $t1
+              local.get $t2
+              i32.const 1
+              i32.sub
+              i32.store $heap
+            else
+              local.get $t2
+              if
+                local.get $t0
+                call $rt:release_ref
+              end
+            end
+          end
+          block
+            block
+              block
+                block
+                  local.get $b
+                  i32.const 8
+                  i32.add
+                  local.set $t0
+                  local.get $value
+                  f64.load $heap
+                  local.get $t0
+                  f64.load $heap
+                  f64.eq
+                  br_if 1
+                  br 2
+                end
+              end
+              br 1
+            end
+            block
+              br 4
+            end
+          end
+          call $"P.structure handle 0 1"
+          local.get $a
+          i32.const 16
+          i32.add
+          local.set $value
+          local.set $t0
+          block
+            local.get $t0
+            i32.eqz
+            br_if 0
+            local.get $t0
+            i32.const 8
+            i32.sub
+            local.tee $t1
+            i32.load $heap
+            local.tee $t2
+            i32.const 1
+            i32.gt_u
+            if
+              local.get $t1
+              local.get $t2
+              i32.const 1
+              i32.sub
+              i32.store $heap
+            else
+              local.get $t2
+              if
+                local.get $t0
+                call $rt:release_ref
+              end
+            end
+          end
+          block
+            block
+              block
+                block
+                  local.get $b
+                  i32.const 16
+                  i32.add
+                  local.set $t0
+                  local.get $value
+                  i64.load $heap
+                  local.get $t0
+                  i64.load $heap
+                  i64.eq
+                  br_if 1
+                  br 2
+                end
+              end
+              br 1
+            end
+            block
+              br 4
+            end
+          end
+          call $"P.structure handle 0 2"
+          local.set $t0
+          block
+            local.get $t0
+            i32.eqz
+            br_if 0
+            local.get $t0
+            i32.const 8
+            i32.sub
+            local.tee $t1
+            i32.load $heap
+            local.tee $t2
+            i32.const 1
+            i32.gt_u
+            if
+              local.get $t1
+              local.get $t2
+              i32.const 1
+              i32.sub
+              i32.store $heap
+            else
+              local.get $t2
+              if
+                local.get $t0
+                call $rt:release_ref
+              end
+            end
+          end
+          block
+            block
+              block
+                block
+                  local.get $a
+                  local.get $b
+                  call $"impl Eq for string.eq"
+                  br_if 1
+                  br 2
+                end
+              end
+              br 1
+            end
+            block
+              br 4
             end
           end
           br 1
-        end
-        block
-          br 2
-        end
-      end
-      call $"P.structure handle 0 1"
-      local.get $a
-      i32.const 16
-      i32.add
-      local.set $value
-      local.set $t0
-      block
-        local.get $t0
-        i32.eqz
-        br_if 0
-        local.get $t0
-        i32.const 8
-        i32.sub
-        local.tee $t1
-        i32.load $heap
-        local.tee $t2
-        i32.const 1
-        i32.gt_u
-        if
-          local.get $t1
-          local.get $t2
-          i32.const 1
-          i32.sub
-          i32.store $heap
-        else
-          local.get $t2
-          if
-            local.get $t0
-            call $rt:release_ref
-          end
-        end
-      end
-      block
-        block
-          block
-            block
-              local.get $b
-              i32.const 16
-              i32.add
-              local.set $t0
-              local.get $value
-              i64.load $heap
-              local.get $t0
-              i64.load $heap
-              i64.eq
-              br_if 1
-              br 2
-            end
-          end
-          br 1
-        end
-        block
-          br 2
-        end
-      end
-      call $"P.structure handle 0 2"
-      local.set $t0
-      block
-        local.get $t0
-        i32.eqz
-        br_if 0
-        local.get $t0
-        i32.const 8
-        i32.sub
-        local.tee $t1
-        i32.load $heap
-        local.tee $t2
-        i32.const 1
-        i32.gt_u
-        if
-          local.get $t1
-          local.get $t2
-          i32.const 1
-          i32.sub
-          i32.store $heap
-        else
-          local.get $t2
-          if
-            local.get $t0
-            call $rt:release_ref
-          end
-        end
-      end
-      block
-        block
-          block
-            block
-              local.get $a
-              local.get $b
-              call $"impl Eq for string.eq"
-              br_if 1
-              br 2
-            end
-          end
-          br 1
-        end
-        block
-          br 2
         end
       end
       i32.const 1

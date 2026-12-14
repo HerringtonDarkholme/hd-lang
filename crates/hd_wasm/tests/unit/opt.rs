@@ -1071,6 +1071,34 @@ mod origin_tests {
     }
 
     #[test]
+    fn a_jump_that_starts_a_basic_block_keeps_the_join() {
+        let symbols = Symbols::default();
+        let op = Ins::Op;
+        for prefix in [
+            vec![],
+            vec![
+                op(I::LocalGet(0)),
+                op(I::If(BlockType::Empty)),
+                op(I::I32Const(3)),
+                op(I::LocalSet(1)),
+                op(I::End),
+            ],
+        ] {
+            let mut body = vec![
+                op(I::Block(BlockType::Empty)),
+                op(I::Block(BlockType::Empty)),
+            ];
+            body.extend(prefix);
+            body.extend([op(I::Br(1)), op(I::End), op(I::End)]);
+            let mut f = tracked(&symbols, 1, 1, body);
+            validate_void_block_fixture(&f);
+            final_blocks_with(&mut f, &vec![], || {});
+            validate_void_block_fixture(&f);
+            assert!(f.body.iter().any(|ins| matches!(ins, Ins::Op(I::Br(_)))));
+        }
+    }
+
+    #[test]
     fn adjacent_ends_fall_through_only_without_a_join() {
         let symbols = Symbols::default();
         let op = Ins::Op;

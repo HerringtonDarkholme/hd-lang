@@ -162,6 +162,11 @@
         end
       end
     end
+    block
+      block
+        br 1
+      end
+    end
     call $"P.structure handle 0 0"
     local.get $self
     i32.const 8

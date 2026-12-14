@@ -89,12 +89,87 @@
               block
                 block
                   block
-                    local.get $t0
-                    i32.load8_u $heap offset=8
-                    br_table 0 1 2 2
-                    unreachable
+                    block
+                      block
+                        local.get $t0
+                        i32.load8_u $heap offset=8
+                        br_table 0 1 2 2
+                        unreachable
+                      end
+                      call $"Ordering.structure handle 0"
+                      local.set $i
+                      block
+                        local.get $i
+                        i32.eqz
+                        br_if 0
+                        local.get $i
+                        i32.const 8
+                        i32.sub
+                        local.tee $key
+                        i32.load $heap
+                        local.tee $t2
+                        i32.const 1
+                        i32.gt_u
+                        if
+                          local.get $key
+                          local.get $t2
+                          i32.const 1
+                          i32.sub
+                          i32.store $heap
+                        else
+                          local.get $t2
+                          if
+                            local.get $i
+                            call $rt:release_ref
+                          end
+                        end
+                      end
+                      block
+                        block
+                          br 1
+                        end
+                      end
+                      br 2
+                    end
+                    call $"Ordering.structure handle 1"
+                    local.set $i
+                    block
+                      local.get $i
+                      i32.eqz
+                      br_if 0
+                      local.get $i
+                      i32.const 8
+                      i32.sub
+                      local.tee $key
+                      i32.load $heap
+                      local.tee $t2
+                      i32.const 1
+                      i32.gt_u
+                      if
+                        local.get $key
+                        local.get $t2
+                        i32.const 1
+                        i32.sub
+                        i32.store $heap
+                      else
+                        local.get $t2
+                        if
+                          local.get $i
+                          call $rt:release_ref
+                        end
+                      end
+                    end
+                    block
+                      block
+                        br 1
+                      end
+                    end
+                    block
+                      br 5
+                    end
+                    br 1
                   end
-                  call $"Ordering.structure handle 0"
+                  call $"Ordering.structure handle 2"
                   local.set $i
                   block
                     local.get $i
@@ -122,71 +197,16 @@
                       end
                     end
                   end
-                  br 2
-                end
-                call $"Ordering.structure handle 1"
-                local.set $i
-                block
-                  local.get $i
-                  i32.eqz
-                  br_if 0
-                  local.get $i
-                  i32.const 8
-                  i32.sub
-                  local.tee $key
-                  i32.load $heap
-                  local.tee $t2
-                  i32.const 1
-                  i32.gt_u
-                  if
-                    local.get $key
-                    local.get $t2
-                    i32.const 1
-                    i32.sub
-                    i32.store $heap
-                  else
-                    local.get $t2
-                    if
-                      local.get $i
-                      call $rt:release_ref
+                  block
+                    block
+                      br 1
                     end
                   end
-                end
-                block
-                  br 3
-                end
-                br 1
-              end
-              call $"Ordering.structure handle 2"
-              local.set $i
-              block
-                local.get $i
-                i32.eqz
-                br_if 0
-                local.get $i
-                i32.const 8
-                i32.sub
-                local.tee $key
-                i32.load $heap
-                local.tee $t2
-                i32.const 1
-                i32.gt_u
-                if
-                  local.get $key
-                  local.get $t2
-                  i32.const 1
-                  i32.sub
-                  i32.store $heap
-                else
-                  local.get $t2
-                  if
-                    local.get $i
-                    call $rt:release_ref
+                  block
+                    br 4
                   end
                 end
-              end
-              block
-                br 2
+                br 1
               end
             end
             i32.const 1
@@ -303,12 +323,87 @@
                 block
                   block
                     block
-                      local.get $t0
-                      i32.load8_u $heap offset=8
-                      br_table 0 1 2 2
-                      unreachable
+                      block
+                        block
+                          local.get $t0
+                          i32.load8_u $heap offset=8
+                          br_table 0 1 2 2
+                          unreachable
+                        end
+                        call $"Ordering.structure handle 0"
+                        local.set $key
+                        block
+                          local.get $key
+                          i32.eqz
+                          br_if 0
+                          local.get $key
+                          i32.const 8
+                          i32.sub
+                          local.tee $t2
+                          i32.load $heap
+                          local.tee $t3
+                          i32.const 1
+                          i32.gt_u
+                          if
+                            local.get $t2
+                            local.get $t3
+                            i32.const 1
+                            i32.sub
+                            i32.store $heap
+                          else
+                            local.get $t3
+                            if
+                              local.get $key
+                              call $rt:release_ref
+                            end
+                          end
+                        end
+                        block
+                          block
+                            br 1
+                          end
+                        end
+                        br 2
+                      end
+                      call $"Ordering.structure handle 1"
+                      local.set $key
+                      block
+                        local.get $key
+                        i32.eqz
+                        br_if 0
+                        local.get $key
+                        i32.const 8
+                        i32.sub
+                        local.tee $t2
+                        i32.load $heap
+                        local.tee $t3
+                        i32.const 1
+                        i32.gt_u
+                        if
+                          local.get $t2
+                          local.get $t3
+                          i32.const 1
+                          i32.sub
+                          i32.store $heap
+                        else
+                          local.get $t3
+                          if
+                            local.get $key
+                            call $rt:release_ref
+                          end
+                        end
+                      end
+                      block
+                        block
+                          br 1
+                        end
+                      end
+                      block
+                        br 5
+                      end
+                      br 1
                     end
-                    call $"Ordering.structure handle 0"
+                    call $"Ordering.structure handle 2"
                     local.set $key
                     block
                       local.get $key
@@ -336,71 +431,16 @@
                         end
                       end
                     end
-                    br 2
-                  end
-                  call $"Ordering.structure handle 1"
-                  local.set $key
-                  block
-                    local.get $key
-                    i32.eqz
-                    br_if 0
-                    local.get $key
-                    i32.const 8
-                    i32.sub
-                    local.tee $t2
-                    i32.load $heap
-                    local.tee $t3
-                    i32.const 1
-                    i32.gt_u
-                    if
-                      local.get $t2
-                      local.get $t3
-                      i32.const 1
-                      i32.sub
-                      i32.store $heap
-                    else
-                      local.get $t3
-                      if
-                        local.get $key
-                        call $rt:release_ref
+                    block
+                      block
+                        br 1
                       end
                     end
-                  end
-                  block
-                    br 3
-                  end
-                  br 1
-                end
-                call $"Ordering.structure handle 2"
-                local.set $key
-                block
-                  local.get $key
-                  i32.eqz
-                  br_if 0
-                  local.get $key
-                  i32.const 8
-                  i32.sub
-                  local.tee $t2
-                  i32.load $heap
-                  local.tee $t3
-                  i32.const 1
-                  i32.gt_u
-                  if
-                    local.get $t2
-                    local.get $t3
-                    i32.const 1
-                    i32.sub
-                    i32.store $heap
-                  else
-                    local.get $t3
-                    if
-                      local.get $key
-                      call $rt:release_ref
+                    block
+                      br 4
                     end
                   end
-                end
-                block
-                  br 2
+                  br 1
                 end
               end
               i32.const 1
@@ -442,12 +482,90 @@
                 block
                   block
                     block
-                      local.get $t0
-                      i32.load8_u $heap offset=24
-                      br_table 0 1 2 2
-                      unreachable
+                      block
+                        block
+                          local.get $t0
+                          i32.load8_u $heap offset=24
+                          br_table 0 1 2 2
+                          unreachable
+                        end
+                        call $"Ordering.structure handle 0"
+                        local.set $key
+                        block
+                          local.get $key
+                          i32.eqz
+                          br_if 0
+                          local.get $key
+                          i32.const 8
+                          i32.sub
+                          local.tee $t2
+                          i32.load $heap
+                          local.tee $t3
+                          i32.const 1
+                          i32.gt_u
+                          if
+                            local.get $t2
+                            local.get $t3
+                            i32.const 1
+                            i32.sub
+                            i32.store $heap
+                          else
+                            local.get $t3
+                            if
+                              local.get $key
+                              call $rt:release_ref
+                            end
+                          end
+                        end
+                        block
+                          block
+                            br 1
+                          end
+                        end
+                        block
+                          br 6
+                        end
+                        br 2
+                      end
+                      call $"Ordering.structure handle 1"
+                      local.set $key
+                      block
+                        local.get $key
+                        i32.eqz
+                        br_if 0
+                        local.get $key
+                        i32.const 8
+                        i32.sub
+                        local.tee $t2
+                        i32.load $heap
+                        local.tee $t3
+                        i32.const 1
+                        i32.gt_u
+                        if
+                          local.get $t2
+                          local.get $t3
+                          i32.const 1
+                          i32.sub
+                          i32.store $heap
+                        else
+                          local.get $t3
+                          if
+                            local.get $key
+                            call $rt:release_ref
+                          end
+                        end
+                      end
+                      block
+                        block
+                          br 1
+                        end
+                      end
+                      block
+                        br 5
+                      end
+                      br 1
                     end
-                    call $"Ordering.structure handle 0"
+                    call $"Ordering.structure handle 2"
                     local.set $key
                     block
                       local.get $key
@@ -476,70 +594,12 @@
                       end
                     end
                     block
-                      br 4
-                    end
-                    br 2
-                  end
-                  call $"Ordering.structure handle 1"
-                  local.set $key
-                  block
-                    local.get $key
-                    i32.eqz
-                    br_if 0
-                    local.get $key
-                    i32.const 8
-                    i32.sub
-                    local.tee $t2
-                    i32.load $heap
-                    local.tee $t3
-                    i32.const 1
-                    i32.gt_u
-                    if
-                      local.get $t2
-                      local.get $t3
-                      i32.const 1
-                      i32.sub
-                      i32.store $heap
-                    else
-                      local.get $t3
-                      if
-                        local.get $key
-                        call $rt:release_ref
+                      block
+                        br 1
                       end
                     end
                   end
-                  block
-                    br 3
-                  end
                   br 1
-                end
-                call $"Ordering.structure handle 2"
-                local.set $key
-                block
-                  local.get $key
-                  i32.eqz
-                  br_if 0
-                  local.get $key
-                  i32.const 8
-                  i32.sub
-                  local.tee $t2
-                  i32.load $heap
-                  local.tee $t3
-                  i32.const 1
-                  i32.gt_u
-                  if
-                    local.get $t2
-                    local.get $t3
-                    i32.const 1
-                    i32.sub
-                    i32.store $heap
-                  else
-                    local.get $t3
-                    if
-                      local.get $key
-                      call $rt:release_ref
-                    end
-                  end
                 end
               end
               i32.const 1
@@ -631,12 +691,87 @@
                 block
                   block
                     block
-                      local.get $t0
-                      i32.load8_u $heap offset=8
-                      br_table 0 1 2 2
-                      unreachable
+                      block
+                        block
+                          local.get $t0
+                          i32.load8_u $heap offset=8
+                          br_table 0 1 2 2
+                          unreachable
+                        end
+                        call $"Ordering.structure handle 0"
+                        local.set $key
+                        block
+                          local.get $key
+                          i32.eqz
+                          br_if 0
+                          local.get $key
+                          i32.const 8
+                          i32.sub
+                          local.tee $t2
+                          i32.load $heap
+                          local.tee $t3
+                          i32.const 1
+                          i32.gt_u
+                          if
+                            local.get $t2
+                            local.get $t3
+                            i32.const 1
+                            i32.sub
+                            i32.store $heap
+                          else
+                            local.get $t3
+                            if
+                              local.get $key
+                              call $rt:release_ref
+                            end
+                          end
+                        end
+                        block
+                          block
+                            br 1
+                          end
+                        end
+                        br 2
+                      end
+                      call $"Ordering.structure handle 1"
+                      local.set $key
+                      block
+                        local.get $key
+                        i32.eqz
+                        br_if 0
+                        local.get $key
+                        i32.const 8
+                        i32.sub
+                        local.tee $t2
+                        i32.load $heap
+                        local.tee $t3
+                        i32.const 1
+                        i32.gt_u
+                        if
+                          local.get $t2
+                          local.get $t3
+                          i32.const 1
+                          i32.sub
+                          i32.store $heap
+                        else
+                          local.get $t3
+                          if
+                            local.get $key
+                            call $rt:release_ref
+                          end
+                        end
+                      end
+                      block
+                        block
+                          br 1
+                        end
+                      end
+                      block
+                        br 5
+                      end
+                      br 1
                     end
-                    call $"Ordering.structure handle 0"
+                    call $"Ordering.structure handle 2"
                     local.set $key
                     block
                       local.get $key
@@ -664,71 +799,16 @@
                         end
                       end
                     end
-                    br 2
-                  end
-                  call $"Ordering.structure handle 1"
-                  local.set $key
-                  block
-                    local.get $key
-                    i32.eqz
-                    br_if 0
-                    local.get $key
-                    i32.const 8
-                    i32.sub
-                    local.tee $t2
-                    i32.load $heap
-                    local.tee $t3
-                    i32.const 1
-                    i32.gt_u
-                    if
-                      local.get $t2
-                      local.get $t3
-                      i32.const 1
-                      i32.sub
-                      i32.store $heap
-                    else
-                      local.get $t3
-                      if
-                        local.get $key
-                        call $rt:release_ref
+                    block
+                      block
+                        br 1
                       end
                     end
-                  end
-                  block
-                    br 3
-                  end
-                  br 1
-                end
-                call $"Ordering.structure handle 2"
-                local.set $key
-                block
-                  local.get $key
-                  i32.eqz
-                  br_if 0
-                  local.get $key
-                  i32.const 8
-                  i32.sub
-                  local.tee $t2
-                  i32.load $heap
-                  local.tee $t3
-                  i32.const 1
-                  i32.gt_u
-                  if
-                    local.get $t2
-                    local.get $t3
-                    i32.const 1
-                    i32.sub
-                    i32.store $heap
-                  else
-                    local.get $t3
-                    if
-                      local.get $key
-                      call $rt:release_ref
+                    block
+                      br 4
                     end
                   end
-                end
-                block
-                  br 2
+                  br 1
                 end
               end
               i32.const 1
@@ -796,12 +876,90 @@
                 block
                   block
                     block
-                      local.get $t0
-                      i32.load8_u $heap offset=24
-                      br_table 0 1 2 2
-                      unreachable
+                      block
+                        block
+                          local.get $t0
+                          i32.load8_u $heap offset=24
+                          br_table 0 1 2 2
+                          unreachable
+                        end
+                        call $"Ordering.structure handle 0"
+                        local.set $key
+                        block
+                          local.get $key
+                          i32.eqz
+                          br_if 0
+                          local.get $key
+                          i32.const 8
+                          i32.sub
+                          local.tee $t2
+                          i32.load $heap
+                          local.tee $t3
+                          i32.const 1
+                          i32.gt_u
+                          if
+                            local.get $t2
+                            local.get $t3
+                            i32.const 1
+                            i32.sub
+                            i32.store $heap
+                          else
+                            local.get $t3
+                            if
+                              local.get $key
+                              call $rt:release_ref
+                            end
+                          end
+                        end
+                        block
+                          block
+                            br 1
+                          end
+                        end
+                        block
+                          br 6
+                        end
+                        br 2
+                      end
+                      call $"Ordering.structure handle 1"
+                      local.set $key
+                      block
+                        local.get $key
+                        i32.eqz
+                        br_if 0
+                        local.get $key
+                        i32.const 8
+                        i32.sub
+                        local.tee $t2
+                        i32.load $heap
+                        local.tee $t3
+                        i32.const 1
+                        i32.gt_u
+                        if
+                          local.get $t2
+                          local.get $t3
+                          i32.const 1
+                          i32.sub
+                          i32.store $heap
+                        else
+                          local.get $t3
+                          if
+                            local.get $key
+                            call $rt:release_ref
+                          end
+                        end
+                      end
+                      block
+                        block
+                          br 1
+                        end
+                      end
+                      block
+                        br 5
+                      end
+                      br 1
                     end
-                    call $"Ordering.structure handle 0"
+                    call $"Ordering.structure handle 2"
                     local.set $key
                     block
                       local.get $key
@@ -830,70 +988,12 @@
                       end
                     end
                     block
-                      br 4
-                    end
-                    br 2
-                  end
-                  call $"Ordering.structure handle 1"
-                  local.set $key
-                  block
-                    local.get $key
-                    i32.eqz
-                    br_if 0
-                    local.get $key
-                    i32.const 8
-                    i32.sub
-                    local.tee $t2
-                    i32.load $heap
-                    local.tee $t3
-                    i32.const 1
-                    i32.gt_u
-                    if
-                      local.get $t2
-                      local.get $t3
-                      i32.const 1
-                      i32.sub
-                      i32.store $heap
-                    else
-                      local.get $t3
-                      if
-                        local.get $key
-                        call $rt:release_ref
+                      block
+                        br 1
                       end
                     end
                   end
-                  block
-                    br 3
-                  end
                   br 1
-                end
-                call $"Ordering.structure handle 2"
-                local.set $key
-                block
-                  local.get $key
-                  i32.eqz
-                  br_if 0
-                  local.get $key
-                  i32.const 8
-                  i32.sub
-                  local.tee $t2
-                  i32.load $heap
-                  local.tee $t3
-                  i32.const 1
-                  i32.gt_u
-                  if
-                    local.get $t2
-                    local.get $t3
-                    i32.const 1
-                    i32.sub
-                    i32.store $heap
-                  else
-                    local.get $t3
-                    if
-                      local.get $key
-                      call $rt:release_ref
-                    end
-                  end
                 end
               end
               i32.const 1
@@ -1003,12 +1103,87 @@
               block
                 block
                   block
-                    local.get $t0
-                    i32.load8_u $heap offset=8
-                    br_table 0 1 2 2
-                    unreachable
+                    block
+                      block
+                        local.get $t0
+                        i32.load8_u $heap offset=8
+                        br_table 0 1 2 2
+                        unreachable
+                      end
+                      call $"Ordering.structure handle 0"
+                      local.set $i
+                      block
+                        local.get $i
+                        i32.eqz
+                        br_if 0
+                        local.get $i
+                        i32.const 8
+                        i32.sub
+                        local.tee $key
+                        i32.load $heap
+                        local.tee $t2
+                        i32.const 1
+                        i32.gt_u
+                        if
+                          local.get $key
+                          local.get $t2
+                          i32.const 1
+                          i32.sub
+                          i32.store $heap
+                        else
+                          local.get $t2
+                          if
+                            local.get $i
+                            call $rt:release_ref
+                          end
+                        end
+                      end
+                      block
+                        block
+                          br 1
+                        end
+                      end
+                      br 2
+                    end
+                    call $"Ordering.structure handle 1"
+                    local.set $i
+                    block
+                      local.get $i
+                      i32.eqz
+                      br_if 0
+                      local.get $i
+                      i32.const 8
+                      i32.sub
+                      local.tee $key
+                      i32.load $heap
+                      local.tee $t2
+                      i32.const 1
+                      i32.gt_u
+                      if
+                        local.get $key
+                        local.get $t2
+                        i32.const 1
+                        i32.sub
+                        i32.store $heap
+                      else
+                        local.get $t2
+                        if
+                          local.get $i
+                          call $rt:release_ref
+                        end
+                      end
+                    end
+                    block
+                      block
+                        br 1
+                      end
+                    end
+                    block
+                      br 5
+                    end
+                    br 1
                   end
-                  call $"Ordering.structure handle 0"
+                  call $"Ordering.structure handle 2"
                   local.set $i
                   block
                     local.get $i
@@ -1036,71 +1211,16 @@
                       end
                     end
                   end
-                  br 2
-                end
-                call $"Ordering.structure handle 1"
-                local.set $i
-                block
-                  local.get $i
-                  i32.eqz
-                  br_if 0
-                  local.get $i
-                  i32.const 8
-                  i32.sub
-                  local.tee $key
-                  i32.load $heap
-                  local.tee $t2
-                  i32.const 1
-                  i32.gt_u
-                  if
-                    local.get $key
-                    local.get $t2
-                    i32.const 1
-                    i32.sub
-                    i32.store $heap
-                  else
-                    local.get $t2
-                    if
-                      local.get $i
-                      call $rt:release_ref
+                  block
+                    block
+                      br 1
                     end
                   end
-                end
-                block
-                  br 3
-                end
-                br 1
-              end
-              call $"Ordering.structure handle 2"
-              local.set $i
-              block
-                local.get $i
-                i32.eqz
-                br_if 0
-                local.get $i
-                i32.const 8
-                i32.sub
-                local.tee $key
-                i32.load $heap
-                local.tee $t2
-                i32.const 1
-                i32.gt_u
-                if
-                  local.get $key
-                  local.get $t2
-                  i32.const 1
-                  i32.sub
-                  i32.store $heap
-                else
-                  local.get $t2
-                  if
-                    local.get $i
-                    call $rt:release_ref
+                  block
+                    br 4
                   end
                 end
-              end
-              block
-                br 2
+                br 1
               end
             end
             i32.const 1

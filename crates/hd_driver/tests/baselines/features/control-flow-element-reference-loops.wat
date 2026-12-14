@@ -156,52 +156,57 @@
     local.set $prices.len
     block
       loop
-        local.get $prices.buffer.capacity
-        local.tee $at
-        local.get $prices.buffer.ptr
-        i32.ge_u
-        br_if 1
-        local.get $at
-        i32.const 1
-        i32.add
-        local.set $prices.buffer.capacity
-        local.get $prices.len
-        i32.load $heap
-        local.get $at
-        i32.const 8
-        i32.mul
-        i32.add
-        local.set $at
+        block
+          block
+            local.get $prices.buffer.capacity
+            local.tee $at
+            local.get $prices.buffer.ptr
+            i32.ge_u
+            br_if 3
+            local.get $at
+            i32.const 1
+            i32.add
+            local.set $prices.buffer.capacity
+            local.get $prices.len
+            i32.load $heap
+            local.get $at
+            i32.const 8
+            i32.mul
+            i32.add
+            local.set $at
     ;; 23 |         *p = *p + "!"
-        local.get $at
-        i32.load $heap
-        local.get $at
-        i32.const 0
-        i32.store $heap
-        local.get $at
-        i32.load $heap offset=4
-        local.get $at
-        i32.const 0
-        i32.store $heap offset=4
-        i32.const 438 ;; &"!"
-        i32.const 1
-        call $rt:str_append
-        local.set $t1
-        local.set $t2
-        local.get $at
-        i32.load $heap
-        local.get $at
-        local.get $t2
-        i32.store $heap
-        local.get $at
-        local.get $t1
-        i32.store $heap offset=4
-        local.tee $at
-        if
-          local.get $at
-          call $rt:release_ref
-        end
+            local.get $at
+            i32.load $heap
+            local.get $at
+            i32.const 0
+            i32.store $heap
+            local.get $at
+            i32.load $heap offset=4
+            local.get $at
+            i32.const 0
+            i32.store $heap offset=4
+            i32.const 438 ;; &"!"
+            i32.const 1
+            call $rt:str_append
+            local.set $t1
+            local.set $t2
+            local.get $at
+            i32.load $heap
+            local.get $at
+            local.get $t2
+            i32.store $heap
+            local.get $at
+            local.get $t1
+            i32.store $heap offset=4
+            local.tee $at
+            if
+              local.get $at
+              call $rt:release_ref
+            end
     ;; 22 |     for p in &mut out:
+            br 1
+          end
+        end
         br 0
       end
     end

@@ -93,82 +93,87 @@
       local.set $t2
       block
         loop
-          local.get $xs
-          local.tee $at
-          local.get $t1
-          i32.ge_u
-          br_if 1
-          local.get $at
-          i32.const 1
-          i32.add
-          local.set $xs
-          local.get $t2
-          i32.load $heap
-          local.get $at
-          i32.const 8
-          i32.mul
-          i32.add
-          local.set $at
-          local.get $t0
-          i64.const 0
-          i64.store $heap
-          local.get $t0
-    ;; 39 |         if x == .Just(v):
-          i32.const 0
-    ;; 38 |     for x in xs:
-          i32.store $heap offset=8
-    ;; 39 |         if x == .Just(v):
-          local.get $t0
-          local.get $v
-          i32.store $heap offset=12
           block
             block
-              block
-                local.get $at
-                i32.load $heap
-                br_if 1
-                local.get $at
-                i32.const 4
-                i32.add
-                local.set $at
-                br 0
-                unreachable
-              end
+              local.get $xs
+              local.tee $at
+              local.get $t1
+              i32.ge_u
+              br_if 3
+              local.get $at
+              i32.const 1
+              i32.add
+              local.set $xs
+              local.get $t2
+              i32.load $heap
+              local.get $at
+              i32.const 8
+              i32.mul
+              i32.add
+              local.set $at
+              local.get $t0
+              i64.const 0
+              i64.store $heap
+              local.get $t0
+    ;; 39 |         if x == .Just(v):
+              i32.const 0
+    ;; 38 |     for x in xs:
+              i32.store $heap offset=8
+    ;; 39 |         if x == .Just(v):
+              local.get $t0
+              local.get $v
+              i32.store $heap offset=12
               block
                 block
                   block
-                    local.get $t0
-                    i32.const 12
+                    local.get $at
+                    i32.load $heap
+                    br_if 1
+                    local.get $at
+                    i32.const 4
                     i32.add
-                    local.set $right
+                    local.set $at
                     br 0
                     unreachable
                   end
-                  local.get $at
-                  i32.load $heap
-                  local.get $right
-                  i32.load $heap
-                  i32.eq
-                  local.set $at
+                  block
+                    block
+                      block
+                        local.get $t0
+                        i32.const 12
+                        i32.add
+                        local.set $right
+                        br 0
+                        unreachable
+                      end
+                      local.get $at
+                      i32.load $heap
+                      local.get $right
+                      i32.load $heap
+                      i32.eq
+                      local.set $at
+                      br 1
+                    end
+                    i32.const 0
+                    local.set $at
+                  end
                   br 1
                 end
-                i32.const 0
+                local.get $t3
                 local.set $at
               end
+              local.get $at
+              if
+    ;; 40 |             return true
+                i32.const 1
+                local.set $t4
+                br 5
+    ;; 39 |         if x == .Just(v):
+              end
+    ;; 38 |     for x in xs:
               br 1
             end
-            local.get $t3
-            local.set $at
           end
-          local.get $at
-          if
-    ;; 40 |             return true
-            i32.const 1
-            local.set $t4
-            br 3
-    ;; 39 |         if x == .Just(v):
-          end
-    ;; 38 |     for x in xs:
           br 0
         end
       end
@@ -287,83 +292,88 @@
       local.set $t2
       block
         loop
-          local.get $xs
-          local.tee $at
-          local.get $t1
-          i32.ge_u
-          br_if 1
-          local.get $at
-          i32.const 1
-          i32.add
-          local.set $xs
-          local.get $t2
-          i32.load $heap
-          local.get $at
-          i32.const 8
-          i32.mul
-          i32.add
-          local.set $at
-          local.get $t0
-          i64.const 0
-          i64.store $heap
-          local.get $t0
-    ;; 16 |         if x == .Some(v):
-          i32.const 1
-    ;; 15 |     for x in xs:
-          i32.store $heap offset=8
-    ;; 16 |         if x == .Some(v):
-          local.get $t0
-          local.get $v
-          i32.store $heap offset=12
           block
             block
-              block
-                local.get $at
-                i32.load $heap
-                i32.eqz
-                br_if 1
-                local.get $at
-                i32.const 4
-                i32.add
-                local.set $at
-                br 0
-                unreachable
-              end
+              local.get $xs
+              local.tee $at
+              local.get $t1
+              i32.ge_u
+              br_if 3
+              local.get $at
+              i32.const 1
+              i32.add
+              local.set $xs
+              local.get $t2
+              i32.load $heap
+              local.get $at
+              i32.const 8
+              i32.mul
+              i32.add
+              local.set $at
+              local.get $t0
+              i64.const 0
+              i64.store $heap
+              local.get $t0
+    ;; 16 |         if x == .Some(v):
+              i32.const 1
+    ;; 15 |     for x in xs:
+              i32.store $heap offset=8
+    ;; 16 |         if x == .Some(v):
+              local.get $t0
+              local.get $v
+              i32.store $heap offset=12
               block
                 block
                   block
-                    local.get $t0
-                    i32.const 12
+                    local.get $at
+                    i32.load $heap
+                    i32.eqz
+                    br_if 1
+                    local.get $at
+                    i32.const 4
                     i32.add
-                    local.set $right
+                    local.set $at
                     br 0
                     unreachable
                   end
-                  local.get $at
-                  i32.load $heap
-                  local.get $right
-                  i32.load $heap
-                  i32.eq
-                  local.set $at
+                  block
+                    block
+                      block
+                        local.get $t0
+                        i32.const 12
+                        i32.add
+                        local.set $right
+                        br 0
+                        unreachable
+                      end
+                      local.get $at
+                      i32.load $heap
+                      local.get $right
+                      i32.load $heap
+                      i32.eq
+                      local.set $at
+                      br 1
+                    end
+                    i32.const 0
+                    local.set $at
+                  end
                   br 1
                 end
-                i32.const 0
+                local.get $t3
                 local.set $at
               end
+              local.get $at
+              if
+    ;; 17 |             return true
+                i32.const 1
+                local.set $t4
+                br 5
+    ;; 16 |         if x == .Some(v):
+              end
+    ;; 15 |     for x in xs:
               br 1
             end
-            local.get $t3
-            local.set $at
           end
-          local.get $at
-          if
-    ;; 17 |             return true
-            i32.const 1
-            local.set $t4
-            br 3
-    ;; 16 |         if x == .Some(v):
-          end
-    ;; 15 |     for x in xs:
           br 0
         end
       end

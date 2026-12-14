@@ -4540,8 +4540,16 @@ fn no_op_controls(
                         && top.opener != LabelKind::Loop
                         && matches!(f.body.get(at + 1), Some(Ins::Op(I::End | I::Else)))
                         && height <= top.base + top.results;
+                    // Only shorten a straight-line basic block with work
+                    // before its jump. Rejoining control at a delimiter
+                    // can change live ranges across both incoming paths
+                    // without saving any work on either path.
                     let through = final_pass
                         && *depth != 0
+                        && !matches!(
+                            at.checked_sub(1).and_then(|i| f.body.get(i)),
+                            Some(Ins::Op(I::End | I::Block(_) | I::Else | I::BrIf(_)))
+                        )
                         && (0..=*depth as usize).all(|offset| {
                             visit();
                             matches!(f.body.get(at + 1 + offset), Some(Ins::Op(I::End)))

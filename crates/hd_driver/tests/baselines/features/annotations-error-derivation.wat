@@ -203,13 +203,18 @@
     ;; 50 |     value := parse(text)?
     block
       block
-        local.get $text.1
-        i32.const 3
-        i32.gt_u
-        if
-          i64.const 1
-          local.set $t0
-          br 1
+        block
+          block
+            local.get $text.1
+            i32.const 3
+            i32.gt_u
+            if
+              i64.const 1
+              local.set $t0
+              br 3
+            end
+            br 1
+          end
         end
         br 1
       end
