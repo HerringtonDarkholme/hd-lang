@@ -58,9 +58,6 @@ impl Scratch {
                 end[op.value as usize] = i;
             }
         }
-        for &[_, l] in &b.fallback {
-            last[l as usize] = b.len();
-        }
         for (l, flags) in b.local_flags.iter().enumerate() {
             if flags & (local_flags::PARAM | local_flags::CAPTURED) != 0 {
                 last[l] = b.len();
@@ -151,7 +148,7 @@ impl Scratch {
         })
     }
 
-    fn input(&self, b: &Body, v: u32, rows: &Range<usize>) -> Value {
+    fn input(&self, b: &Body, s: &Scan, v: u32, rows: &Range<usize>) -> Value {
         if rows.contains(&(v as usize)) {
             return self.values[v as usize];
         }
@@ -162,7 +159,9 @@ impl Scratch {
             {
                 return Value::Scalar;
             }
-            if ty == Ty::STRING && Ref(v).as_inst().is_none() {
+            if ty == Ty::STRING
+                && (Ref(v).as_inst().is_none() || s.literals.get(v as usize) == Some(&true))
+            {
                 return Value::Literal;
             }
         }
@@ -185,7 +184,7 @@ impl Scratch {
             {
                 Scalar
             } else {
-                self.input(b, v, rows)
+                self.input(b, s, v, rows)
             }
         };
         let local = |l: u32| {

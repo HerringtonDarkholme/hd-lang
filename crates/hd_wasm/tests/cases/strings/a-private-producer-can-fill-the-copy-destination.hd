@@ -39,3 +39,15 @@ fn observed(out: *mut StringBuilder, count: usize) -> usize:
 fn snapshot(out: *mut StringBuilder, count: usize) -> void:
     for value in 0..count:
         out.push("before=$value ${debug(out)}")
+
+# Every arm yields immutable storage, including through a local and a nested choice.
+fn alternatives(out: *mut StringBuilder, count: usize) -> void:
+    for value in 0..count:
+        label := if value % 3 == 0: "red" else if value % 2 == 0: "blue" else: "green"
+        out.push("$label=$value")
+
+# A single unknown origin keeps the temporary.
+fn mixed(out: *mut StringBuilder, count: usize, other: string) -> void:
+    for value in 0..count:
+        label := if value % 3 == 0: "red" else if value % 2 == 0: "blue" else: other
+        out.push("$label=$value")

@@ -13,6 +13,7 @@
   (import "fixture" "rt:panic'3" (func $rt:panic'3))
   (import "fixture" "impl TextBuffer #2.grow_bytes" (func $"impl TextBuffer #2.grow_bytes" (param i32 i32)))
   (import "fixture" "rt:release_ref'2" (func $rt:release_ref'2 (param i32)))
+  (import "fixture" "retain" (func $retain (param i32)))
   (import "fixture" "impl StringBuilder.push" (func $"impl StringBuilder.push" (param i32 i32 i32)))
   (import "fixture" "heap" (memory $heap 129))
   (func $snapshot (param $out i32) (param $count i32) (local $t3 i32) (local $t4 i32) (local $t0 i32) (local $value i32) (local $t1 i32) (local $t2 i32) (local $remaining i64) (local $text.0'1 i32) (local $t5 i32) (local $t6 i32) (local $text.0'2 i32) (local $text.1 i32) (local $t7 i32) (local $t8 i32)
@@ -833,6 +834,201 @@
     ;; 37 |     total
     local.get $total
   )
+  (func $mixed (param $out i32) (param $count i32) (param $other.0 i32) (param $other.1 i32) (local $t0 i32) (local $value i32) (local $t1 i32) (local $t2 i32) (local $text.0'1 i32) (local $value.0 i32) (local $remaining i64) (local $text.0'2 i32) (local $text.1 i32) (local $t3 i32)
+    ;; 51 |     for value in 0..count:
+    block
+      loop
+        local.get $t0
+        local.get $count
+        i32.lt_u
+        i32.eqz
+        br_if 1
+        local.get $t0
+        local.tee $value
+        local.get $t0
+        i32.const 1
+        i32.add
+        local.set $t0
+    ;; 52 |         label := if value % 3 == 0: "red" else if value % 2 == 0: "blue" else: other
+        i32.const 3
+        i32.rem_u
+        i32.eqz
+        if (result i32)
+          i32.const 992 ;; &"red"
+          i32.const 3
+          local.set $t1
+        else
+          local.get $value
+          i32.const 1
+          i32.and
+          i32.eqz
+          if (result i32)
+            i32.const 995 ;; &"blue"
+            i32.const 4
+            local.set $t1
+          else
+            local.get $other.0
+            if
+              local.get $other.0
+              call $retain
+            end
+            local.get $other.0
+            local.get $other.1
+            local.set $t1
+          end
+        end
+    ;; 53 |         out.push("$label=$value")
+        local.get $out
+        i32.const 4
+        i32.sub
+        local.tee $t2
+        i32.load $heap
+        i32.const 2097152
+        i32.and
+        if
+          call $rt:panic'1
+          unreachable
+        end
+        local.tee $text.0'1
+        local.tee $value.0
+        if
+          local.get $value.0
+          call $retain
+        end
+        local.get $value.0
+        if
+          local.get $value.0
+          call $rt:release_ref'1
+        end
+        local.get $value
+        i64.extend_i32_u
+        local.tee $remaining
+        call $unsigned_width
+        local.set $value
+        local.get $t1
+        i32.const 1
+        i32.add
+        local.tee $value.0
+        local.get $value
+        i32.add
+        local.tee $text.1
+        i32.const 16
+        local.set $text.0'2
+        if
+          local.get $text.1
+          call $rt:str
+          local.set $text.0'2
+        end
+        local.get $text.0'2
+        local.tee $t3
+        local.get $text.0'1
+        local.get $t1
+        call $rt:memory_copy/0/0
+        local.get $text.0'1
+        if
+          local.get $text.0'1
+          call $rt:release_ref'1
+        end
+        local.get $t3
+        local.get $t1
+        i32.add
+        i32.const 61
+        i32.store8 $heap
+        local.get $t3
+        local.get $value.0
+        i32.add
+        local.get $value
+        i32.add
+        local.set $value
+        block
+          loop
+            local.get $value
+            i32.const 1
+            i32.sub
+            local.tee $value
+            local.get $remaining
+            i64.const 10
+            i64.rem_u
+            i32.wrap_i64
+            i32.const 255
+            i32.and
+            i32.const 48
+            i32.add
+            i32.store8 $heap
+            local.get $remaining
+            i64.const 10
+            i64.div_u
+            local.tee $remaining
+            i64.const 0
+            i64.eq
+            br_if 1
+            br 0
+          end
+        end
+        local.get $t2
+        if
+          local.get $t2
+          i32.load $heap
+          i32.const 4128768
+          i32.and
+          if
+            call $rt:panic'2
+            unreachable
+          end
+        end
+        local.get $out
+        i32.const 4
+        i32.sub
+        i32.load $heap
+        i32.const 4128768
+        i32.and
+        if
+          call $rt:panic'3
+          unreachable
+        end
+        block
+          local.get $text.1
+          i32.eqz
+          br_if 0
+          local.get $text.1
+          local.get $out
+          i32.load $heap offset=4
+          local.get $out
+          i32.load $heap offset=8
+          i32.sub
+          i32.gt_u
+          if
+            local.get $out
+            local.get $text.1
+            call $"impl TextBuffer #2.grow_bytes"
+          end
+          local.get $out
+          i32.load $heap offset=8
+          local.set $value
+          local.get $out
+          i32.load $heap
+          local.get $value
+          i32.add
+          local.get $text.0'2
+          local.get $text.1
+          call $rt:memory_copy/0/0
+          local.get $out
+          local.get $out
+          i32.load $heap offset=8
+          local.get $text.1
+          i32.add
+          i32.store $heap offset=8
+        end
+    ;; 51 |     for value in 0..count:
+        local.get $text.0'2
+        if
+          local.get $text.0'2
+          call $rt:release_ref'1
+        end
+        br 0
+      end
+    end
+  )
   (func $"impl Log.push" (param $self i32) (param $part.0 i32) (param $part.1 i32)
     ;; 15 |         self.output.push(part)
     local.get $self
@@ -872,6 +1068,180 @@
       if
         local.get $self
         call $rt:release_ref'2
+      end
+    end
+  )
+  (func $alternatives (param $out i32) (param $count i32) (local $t0 i32) (local $value i32) (local $t1 i32) (local $index i32) (local $t2 i32) (local $value.0 i32) (local $remaining i64) (local $text i32)
+    ;; 45 |     for value in 0..count:
+    block
+      loop
+        local.get $t0
+        local.get $count
+        i32.lt_u
+        i32.eqz
+        br_if 1
+        local.get $t0
+        local.tee $value
+        local.get $t0
+        i32.const 1
+        i32.add
+        local.set $t0
+    ;; 46 |         label := if value % 3 == 0: "red" else if value % 2 == 0: "blue" else: "green"
+        i32.const 3
+        i32.rem_u
+        i32.eqz
+        if (result i32)
+          i32.const 992 ;; &"red"
+          i32.const 3
+          local.set $t1
+        else
+          local.get $value
+          i32.const 1
+          i32.and
+          i32.eqz
+          if (result i32)
+            i32.const 995 ;; &"blue"
+            i32.const 4
+            local.set $t1
+          else
+            i32.const 1000 ;; &"green"
+            i32.const 5
+            local.set $t1
+          end
+        end
+    ;; 47 |         out.push("$label=$value")
+        local.get $out
+        i32.const 4
+        i32.sub
+        local.tee $index
+        i32.load $heap
+        i32.const 2097152
+        i32.and
+        if
+          call $rt:panic'1
+          unreachable
+        end
+        local.tee $t2
+        local.tee $value.0
+        if
+          local.get $value.0
+          call $retain
+        end
+        local.get $value.0
+        if
+          local.get $value.0
+          call $rt:release_ref'1
+        end
+        local.get $value
+        i64.extend_i32_u
+        local.tee $remaining
+        call $unsigned_width
+        local.set $value
+        local.get $t1
+        i32.const 1
+        i32.add
+        local.tee $value.0
+        local.get $value
+        i32.add
+        local.set $text
+        local.get $index
+        if
+          local.get $index
+          i32.load $heap
+          i32.const 4128768
+          i32.and
+          if
+            call $rt:panic'2
+            unreachable
+          end
+        end
+        local.get $out
+        i32.const 4
+        i32.sub
+        i32.load $heap
+        i32.const 4128768
+        i32.and
+        if
+          call $rt:panic'3
+          unreachable
+        end
+        block
+          local.get $text
+          i32.eqz
+          br_if 0
+          local.get $text
+          local.get $out
+          i32.load $heap offset=4
+          local.get $out
+          i32.load $heap offset=8
+          i32.sub
+          i32.gt_u
+          if
+            local.get $out
+            local.get $text
+            call $"impl TextBuffer #2.grow_bytes"
+          end
+          local.get $out
+          i32.load $heap offset=8
+          local.set $index
+          local.get $out
+          i32.load $heap
+          local.get $index
+          i32.add
+          local.tee $index
+          local.get $t2
+          local.get $t1
+          call $rt:memory_copy/0/0
+          local.get $index
+          local.get $t1
+          i32.add
+          i32.const 61
+          i32.store8 $heap
+          local.get $index
+          local.get $value.0
+          i32.add
+          local.get $value
+          i32.add
+          local.set $value
+          block
+            loop
+              local.get $value
+              i32.const 1
+              i32.sub
+              local.tee $value
+              local.get $remaining
+              i64.const 10
+              i64.rem_u
+              i32.wrap_i64
+              i32.const 255
+              i32.and
+              i32.const 48
+              i32.add
+              i32.store8 $heap
+              local.get $remaining
+              i64.const 10
+              i64.div_u
+              local.tee $remaining
+              i64.const 0
+              i64.eq
+              br_if 1
+              br 0
+            end
+          end
+          local.get $out
+          local.get $out
+          i32.load $heap offset=8
+          local.get $text
+          i32.add
+          i32.store $heap offset=8
+        end
+    ;; 45 |     for value in 0..count:
+        local.get $t2
+        if
+          local.get $t2
+          call $rt:release_ref'1
+        end
+        br 0
       end
     end
   )

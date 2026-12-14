@@ -78,9 +78,6 @@ fn private_sources(b: &Body) -> Vec<u32> {
             }
         })
         .collect();
-    for &[_, l] in &b.fallback {
-        source[l as usize] = NONE;
-    }
     for i in 0..b.len() {
         if b.local_read(i).is_some() || (b.tags[i] == Tag::Store && b.view(b.data[i][0]).whole()) {
             continue;
@@ -104,8 +101,54 @@ struct Scan {
     facts: Vec<Origin>,
     allocations: Vec<usize>,
     scopes: Vec<u32>,
+    literals: Vec<bool>,
     transfers: Vec<Transfer>,
 }
+// LLVM ValueTracking follows both select inputs and every incoming
+// value of a phi. TIR already orders values before their users. Meet
+// literal provenance once in that order, never walking a chain of joins.
+// An unknown input, including a loop-carried value, loses the proof.
+fn literal_source(
+    b: &Body,
+    i: usize,
+    literals: &[bool],
+    sources: &[u32],
+    scopes: &[u32],
+    topology: &Topology,
+) -> bool {
+    use crate::ir::{Ref, for_blocks, u32_of};
+    use hd_types::Ty;
+    if b.ty[i] != Ty::STRING {
+        return false;
+    }
+    let known = |v: u32| match Ref(v).as_inst() {
+        Some(x) => literals.get(x.0 as usize) == Some(&true),
+        None => b.value_ty(v) == Some(Ty::STRING),
+    };
+    match b.tags[i] {
+        Tag::Read => b
+            .local_read(i)
+            .map(|l| sources[l.idx()])
+            .or_else(|| b.value_read(i))
+            .is_some_and(known),
+        Tag::Coerce if b.same_value_coercion(i) => known(b.data[i][0]),
+        Tag::Scope if scopes[i] != NONE => known(scopes[i]),
+        Tag::Scope | Tag::If | Tag::Match | Tag::SwitchInt | Tag::SwitchTag => {
+            let mut seen = false;
+            let mut all = true;
+            for_blocks(b, i, |block| {
+                if super::owner_takes_tail(b, u32_of(i), block) {
+                    let k = block as usize;
+                    seen = true;
+                    all &= topology.label_of[k] == NONE && known(b.data[k][1]);
+                }
+            });
+            seen && all
+        }
+        _ => false,
+    }
+}
+
 fn analyze(b: &Body, classify: &dyn Fn(&Callee) -> Memory) -> Option<Scan> {
     let mut memory = vec![Memory::Other; b.len()];
     let mut allocations = Vec::new();
@@ -128,11 +171,13 @@ fn analyze(b: &Body, classify: &dyn Fn(&Callee) -> Memory) -> Option<Scan> {
     let topology = Topology::new(b);
     let owners = &topology.owner;
     let mut facts = vec![None; b.len()];
+    let mut literals = vec![false; b.len()];
     let mut uses: Vec<_> = allocations.iter().map(|_| Uses::default()).collect();
     let mut fresh = 0;
     let mut ops = Vec::new();
     for i in 0..b.len() {
         let [a, w] = b.data[i];
+        literals[i] = literal_source(b, i, &literals, &sources, &scopes, &topology);
         let get = |v| origin(&facts, v);
         let mut allowed = NONE;
         let result = match b.tags[i] {
@@ -245,6 +290,7 @@ fn analyze(b: &Body, classify: &dyn Fn(&Callee) -> Memory) -> Option<Scan> {
         facts,
         allocations,
         scopes,
+        literals,
         transfers,
     })
 }
@@ -396,6 +442,52 @@ mod tests {
         }
         let root = b.close_block(block, None, Ty::VOID, AT);
         b.finish(root, &[]).expect("well-formed transfer")
+    }
+
+    #[test]
+    fn every_input_of_a_join_must_have_immutable_storage() -> Result<(), String> {
+        use hd_types::Prim;
+        for (depth, dynamic) in [(1, false), (1024, false), (1024, true)] {
+            let mut b = TirBuilder::new(DefId::from_raw(15), BodyKind::Fn);
+            let block = b.open_block();
+            let size = Ty::prim(Prim::Usize);
+            let n = b.const_value(size, 1);
+            let condition = call(&mut b, 5, &[], Ty::BOOL);
+            let mut input = if dynamic {
+                call(&mut b, 5, &[], Ty::STRING)
+            } else {
+                b.const_str("a")
+            };
+            for _ in 0..depth {
+                let yes = b.open_block();
+                let yes = b.close_block(yes, Some(input), Ty::STRING, AT);
+                let no = b.open_block();
+                let other = b.const_str("b");
+                let no = b.close_block(no, Some(other), Ty::STRING, AT);
+                let arms = b.refs_record(&[yes, no]);
+                let choice = b.emit(Tag::If, condition.0, arms, Ty::STRING, AT);
+                let local = b.local(Ty::STRING, Symbol::NONE, 0, AT);
+                b.set(local, choice, AT);
+                input = b.get(local, ReadMode::Use, Ty::STRING, AT);
+            }
+            let owner = call(&mut b, 1, &[n], Ty::STRING);
+            let ptr = address(&mut b, owner);
+            let source = address(&mut b, input);
+            call(&mut b, 4, &[ptr, source, n], Ty::VOID);
+            let length = call(&mut b, 3, &[owner], size);
+            let dst = call(&mut b, 7, &[length], size);
+            let src = address(&mut b, owner);
+            call(&mut b, 4, &[dst, src, length], Ty::VOID);
+            let root = b.close_block(block, None, Ty::VOID, AT);
+            let mut body = b.finish(root, &[]).map_err(|e| format!("{e:?}"))?;
+            // A fallback location with no numeric local uses zero.
+            // It does not refer to the string stored in local zero.
+            body.fallback.push([condition.0, 0]);
+            assert_eq!(forward(&mut body, &classify)?, !dynamic);
+            assert_eq!(body.fallback, [[condition.0, 0]]);
+            assert!(crate::ir::verify(&body).is_empty());
+        }
+        Ok(())
     }
 
     #[test]
