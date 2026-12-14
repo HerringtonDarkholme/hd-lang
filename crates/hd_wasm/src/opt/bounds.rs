@@ -810,7 +810,7 @@ fn guard_term(out: &mut Vec<Ins>, limit: Limit, t: Term) {
 
 /// Whether `ins` can write memory: a store, a bulk or atomic write, or a
 /// call.
-fn writes_memory(ins: &Ins) -> bool {
+pub(super) fn writes_memory(ins: &Ins) -> bool {
     let Ins::Op(op) = ins else {
         return matches!(ins, Ins::Call(..) | Ins::CallIndirect(..));
     };

@@ -192,6 +192,9 @@ pub mod opt {
     pub mod count_pairs {
         pub use crate::opt::count_pairs::{run, run_with};
     }
+    pub mod peel {
+        pub use crate::opt::peel::run;
+    }
     pub mod empty_loops {
         pub use crate::opt::empty_loops::{rewrite, run};
     }

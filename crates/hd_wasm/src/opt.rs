@@ -116,7 +116,10 @@
 //! 26. a frame on the local stack whose base every use reads in one
 //!     region that some path skips is reserved at that region's start and
 //!     given back at its end, out of every loop, when no frame address
-//!     outlives it ([`shrink_wrap`]).
+//!     outlives it ([`shrink_wrap`]);
+//! 27. an invariant load that dominates the only backedge of an
+//!     innermost read-only loop runs on the first trip. Later trips
+//!     reuse its value without speculating past exits ([`peel`]).
 //!
 //! Across functions, [`constants`] reads a top-level binding that only
 //! its init writes, with a constant, as that constant.
@@ -129,6 +132,7 @@ pub(crate) mod byte_search;
 mod chains;
 mod frame;
 mod narrow;
+pub(crate) mod peel;
 pub(crate) mod shrink_wrap;
 pub(crate) mod threads;
 

@@ -190,6 +190,10 @@ impl Pipeline<'_> {
                     crate::opt::locals(f, arity);
                     crate::opt::blocks(f, arity);
                 }
+                if crate::opt::peel::run(f, arity, &mut || {}) {
+                    crate::opt::locals(f, arity);
+                    crate::opt::blocks(f, arity);
+                }
                 crate::opt::coalesce(f);
                 if crate::opt::version_loop_bounds(f) {
                     crate::opt::locals(f, arity);
