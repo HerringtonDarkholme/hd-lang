@@ -14,10 +14,12 @@
 //! call (a `dyn` or function value call included), any count or drop that
 //! may free, and any suspension point make the loop not read-only.
 //!
-//! A loop with only plain stores through mutable borrowed parameters may
-//! still give up loads through a shared borrowed parameter. The
+//! A loop with only typed pointer writes or plain stores through mutable
+//! borrowed parameters may still give up loads through a shared formal. The
 //! pairwise parameter guarantee (`ref.excl.params.disjoint`) separates
-//! those accesses. It does not exclude global, counted-pointer or
+//! the parameter accesses. A typed `Ptr` write cannot change bytes of a
+//! live shared referent (`module.rt.ptr.write.shared`). This says nothing
+//! about offsets relative to a mutable header, or about global, counted or
 //! captured writes: such writers, opaque calls and possible finalizers
 //! invalidate the read. This is LLVM `ScopedNoAliasAA`'s scoped model,
 //! rather than a whole-call no-write promise for every shared reference.
@@ -206,11 +208,39 @@ struct LoopFacts<'a, 'b> {
     /// Whether nothing in the loop may write memory. Otherwise only frozen
     /// places leave it ([`Self::frozen`]).
     read_only: bool,
-    /// Whether every writer in the loop is a plain store through a
-    /// distinct mutable borrowed parameter, or there are no writers.
+    /// All writers preserve direct reads through a fixed shared formal.
+    /// Unscoped raw writes still invalidate intervening guard proofs.
     parameter_stable: bool,
     /// Whether a local lives in a cell or slot of the loop's sub-body.
     cell: &'a dyn Fn(usize) -> bool,
+}
+
+/// Only typed pointer operations carry `module.rt.ptr.write.shared`.
+/// A `Ptr` read moves a value without changing its bytes. A store through
+/// `Ptr.as_mut` writes through the same pointer. Stop at the first other
+/// dereference: an address loaded from the referent has no such proof.
+fn pointer_access(lists: &Lists<'_>, facts: &super::BodyFacts, i: usize) -> bool {
+    let b = lists.b;
+    match b.tags[i] {
+        Tag::Call => matches!(
+            lists.intrinsic(u32_of(i)).as_deref(),
+            Some("ptr_write" | "ptr_read")
+        ),
+        Tag::Store => {
+            let dest = b.view(b.data[i][0]);
+            let hd_tir::ir::Root::Value(value) = dest.root else {
+                return false;
+            };
+            let mut steps = dest.steps(b);
+            if steps.next() != Some(Proj::Deref) || !steps.all(|s| matches!(s, Proj::Field(_))) {
+                return false;
+            }
+            let address = facts.counters(b).source(value);
+            Ref(address).as_inst().is_some()
+                && lists.intrinsic(address).as_deref() == Some("ptr_mut")
+        }
+        _ => false,
+    }
 }
 
 /// Hoists `b`'s invariant loads and decides its guards.
@@ -242,6 +272,7 @@ pub(super) fn run(b: &mut Body, cx: &dyn super::Cx) -> Result<(), String> {
         // Each pairs an instruction with its preorder number, sorted.
         let (mut writers, mut loads, mut guards) = (Vec::new(), Vec::new(), Vec::new());
         let mut unscoped = Vec::new();
+        let mut pointer_places = HashMap::default();
         for i in 0..b.len() {
             let kill = !plain(i);
             kills[i + 1] = kills[i] + u32::from(kill);
@@ -257,7 +288,16 @@ pub(super) fn run(b: &mut Body, cx: &dyn super::Cx) -> Result<(), String> {
             let in_loop = f.topo.loop_of[i] != NONE;
             if kill {
                 writers.push((e, x));
-                if !scoped {
+                let pointer = !scoped
+                    && in_loop
+                    && match b.tags[i] {
+                        Tag::Store => *pointer_places
+                            .entry(b.data[i][0])
+                            .or_insert_with(|| pointer_access(&lists, &f, i)),
+                        Tag::Call => pointer_access(&lists, &f, i),
+                        _ => false,
+                    };
+                if !scoped && !pointer {
                     unscoped.push((e, x));
                 }
             } else if in_loop && load_through_ref(&lists, &defs, x) {

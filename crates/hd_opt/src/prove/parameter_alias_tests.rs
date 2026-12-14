@@ -37,7 +37,18 @@ impl Cx for AliasCx {
         }
     }
     fn intrinsic(&self, callee: &Callee) -> Option<String> {
-        matches!(callee, Callee::Item { def, .. } if def.raw() == 2).then(|| "panic".to_owned())
+        let Callee::Item { def, .. } = callee else {
+            return None;
+        };
+        Some(
+            match def.raw() {
+                2 => "panic",
+                3 => "ptr_write",
+                4 => "ptr_mut",
+                _ => return None,
+            }
+            .to_owned(),
+        )
     }
     fn shared_ref(&self, ty: Ty) -> bool {
         ty == SHARED
@@ -377,4 +388,53 @@ fn a_record_update_preserves_only_an_unexposed_sibling_reference() {
     trial(1, true, false, false);
     trial(1, false, true, false);
     trial(1, false, false, true);
+}
+
+#[test]
+fn typed_pointer_writes_preserve_only_a_live_shared_referent() {
+    let trial = |width: usize, indirect: bool, shared: bool| {
+        let mut b = build();
+        let root = b.open_block();
+        let xs = local(&mut b, if shared { SHARED } else { MUTABLE });
+        let raw = local(&mut b, RAW);
+        let zero = b.const_value(usize_ty(), 0);
+        let lp = b.open_loop();
+        let block = b.open_block();
+        for _ in 0..width {
+            let pointer = b.get(raw, ReadMode::Copy, RAW, AT);
+            if indirect {
+                let addr = call(&mut b, 4, &[pointer], MUTABLE);
+                let dest = b.place(&Place {
+                    root: PlaceRoot::Value(addr),
+                    proj: vec![Proj::Deref, Proj::Field(0)],
+                });
+                b.emit(Tag::Store, dest, zero.0, Ty::VOID, AT);
+            } else {
+                call(&mut b, 3, &[pointer, zero], Ty::VOID);
+            }
+            load(&mut b, xs, 1);
+        }
+        let block = b.close_block(block, None, Ty::VOID, AT);
+        b.close_loop(lp, block, Ty::VOID, AT);
+        let root = b.close_block(root, None, Ty::VOID, AT);
+        let mut body = finish(b, root);
+        let (result, work) = count_scans(|| loop_loads::run(&mut body, &AliasCx));
+        assert_eq!(result, Ok(()));
+        let topo = Topology::new(&body);
+        let reads = (0..body.len())
+            .filter(|&i| {
+                body.tags[i] == Tag::Read
+                    && topo.loop_of[i] != NONE
+                    && !body.view(body.data[i][0]).whole()
+            })
+            .count();
+        assert_eq!(reads, if shared { 0 } else { width });
+        work
+    };
+    for indirect in [false, true] {
+        let small = trial(100, indirect, true);
+        let large = trial(1000, indirect, true);
+        assert!(small > 0 && large <= 11 * small);
+        trial(1, indirect, false);
+    }
 }
