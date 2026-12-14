@@ -71,7 +71,7 @@ fn list_i16(values: &List[i16]) -> string:
 fn list_bool(values: &List[bool]) -> string:
     "[" + [for value in values => boolean(*value)].join(",") + "]"
 
-@derive(Clone, Serialize, Deserialize, Arbitrary, Debug, Eq)
+@derive(Serialize, Deserialize, Arbitrary, Debug, Eq)
 struct Record:
     id: i32
     name: string
@@ -96,7 +96,7 @@ fn record_text(value: &Record) -> string:
     ]
     "{" + fields.join(",") + "}"
 
-@derive(Clone, Serialize, Deserialize, Arbitrary, Debug, Eq)
+@derive(Serialize, Deserialize, Arbitrary, Debug, Eq)
 enum Event:
     Empty
     Count(value: i32)
@@ -123,23 +123,23 @@ fn event_text(value: &Event) -> string:
                 + "}"
             )
 
-@derive(Clone, Arbitrary, Debug)
+@derive(Arbitrary, Debug)
 struct OptionalInput:
     value: Record?
 
-@derive(Clone, Arbitrary, Debug)
+@derive(Arbitrary, Debug)
 struct ListInput:
     value: List[Record]
 
-@derive(Clone, Arbitrary, Debug)
+@derive(Arbitrary, Debug)
 struct MapInput:
     value: Map[string, Record]
 
-@derive(Clone, Arbitrary, Debug)
+@derive(Arbitrary, Debug)
 struct TupleInput:
     value: (i32, string, List[bool])
 
-@derive(Clone, Arbitrary, Debug)
+@derive(Arbitrary, Debug)
 struct SetInput:
     values: List[i32]
 

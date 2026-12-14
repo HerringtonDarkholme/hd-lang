@@ -8,7 +8,6 @@ trait Supplier:
     type Item
     fn get(self) -> Self::Item
 
-@derive(Clone)
 struct Box[T]:
     v: T
 

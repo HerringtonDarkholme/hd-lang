@@ -500,14 +500,17 @@ fn a_written_list_nest_past_the_depth_limit_builds_in_any_body() {
 #[test]
 fn a_struct_chain_of_lists_past_the_chain_limit_builds() {
     let n = 300;
-    let mut body = String::new();
+    // Explicit derivation keeps each Clone method non-generic. This tests
+    // request chains independently of the depth of a single trait proof.
+    let mut body = String::from("use std.meta.Structure\n\n");
     for i in 0..n {
         let next = if i + 1 < n {
             format!("List[S{}]", i + 1)
         } else {
             "i32".to_owned()
         };
-        let _ = writeln!(body, "@derive(Clone, Eq)\nstruct S{i}:\n    next: {next}\n");
+        let _ = writeln!(body, "@derive(Eq)\nstruct S{i}:\n    next: {next}\n");
+        let _ = writeln!(body, "impl Clone for S{i} by Structure\n");
     }
     body.push_str(
         "pub fn main() -> void:\n    s := S0 { next: [] }\n    t := s.clone()\n    _ := s == t\n",

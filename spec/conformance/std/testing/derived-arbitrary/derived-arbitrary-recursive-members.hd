@@ -3,23 +3,23 @@
 # std-testing.limit.simplest.optional, .result, and .tuple (Testing Q7, Q8, owner decisions 2026-09-30).
 use std.testing.{Arbitrary, it_prop}
 
-@derive(Arbitrary, Debug, Clone)
+@derive(Arbitrary, Debug)
 enum Tree:
     Node(children: List[Tree])
 
-@derive(Arbitrary, Debug, Clone)
+@derive(Arbitrary, Debug)
 enum Index:
     Entries(entries: Map[string, Index])
 
-@derive(Arbitrary, Debug, Clone)
+@derive(Arbitrary, Debug)
 enum Chain:
     Link(next: *Chain?)
 
-@derive(Arbitrary, Debug, Clone)
+@derive(Arbitrary, Debug)
 enum Pairing:
     Both(pair: (i32, *Pairing?))
 
-@derive(Arbitrary, Debug, Clone)
+@derive(Arbitrary, Debug)
 enum Outcome:
     Done(result: Result[i32, *Outcome])
 

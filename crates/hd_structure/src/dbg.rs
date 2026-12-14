@@ -15,7 +15,9 @@ use super::{Cx, Gen, Handles, Mem, SYN, Shape, Target, Var};
 use hd_resolve::known::{FORMAT_MODULE as FORMAT, REMOTE_MODULE as REMOTE};
 
 /// A raw declaration's traversal metadata, without any public trait opt-in.
-/// This is used only by the private dbg Structure template.
+/// Private traversals see the fields held by the value, including enum
+/// payloads. Shared constructor data lives in globals and is not a field
+/// of any instance (ref.move.holds).
 #[must_use]
 pub fn target(cx: &Cx<'_, '_>, ty: Ty) -> Option<Target> {
     if let Some(target) = super::tuple_target(cx.names.pool, ty) {
@@ -88,9 +90,7 @@ pub fn target(cx: &Cx<'_, '_>, ty: Ty) -> Option<Target> {
             facts: None,
             shared: Vec::new(),
         }],
-        ItemData::Enum {
-            shared, variants, ..
-        } if shared.is_empty() => variants
+        ItemData::Enum { variants, .. } => variants
             .iter()
             .enumerate()
             .map(|(k, vr)| Var {

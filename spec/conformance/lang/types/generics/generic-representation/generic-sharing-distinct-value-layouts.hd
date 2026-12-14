@@ -7,7 +7,6 @@
 # expect-stdout: 17
 # expect-stdout: 19
 
-@derive(Clone)
 struct Small:
     n: i32
 

@@ -196,12 +196,14 @@ impl Lower<'_, '_, '_> {
     }
 
     /// A struct's or enum's `@annotate` and `@must_use` attributes;
-    /// `not_copy` is set once the module's `impl !Copy` lines are known.
+    /// negative implementation flags are set after lowering the module.
     pub(super) fn type_attrs(&mut self, n: NodeRef<'_>, gn: &super::Gen) -> TypeAttrs {
         TypeAttrs {
             targets: self.annotate_mask(n),
             fact_pattern: self.annotate_pattern(n, gn),
             not_copy: false,
+            not_clone: false,
+            has_drop: false,
             must_use: self.must_use(n),
         }
     }

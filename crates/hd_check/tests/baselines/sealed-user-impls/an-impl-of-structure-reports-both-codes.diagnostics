@@ -7,5 +7,5 @@ error: main.hd:27:1: sealed-trait-implementation: `Structure` is sealed: only th
 error: main.hd:27:6: structure-outside-template: `Structure` may be named only inside a template
 error: main.hd:29:1: sealed-trait-implementation: `Structure` is sealed: only the compiler and the standard library implement it
 error: main.hd:29:6: structure-outside-template: `Structure` may be named only inside a template
-error: main.hd:32:1: invalid-negative-impl: only `Copy` has a negative implementation, as `impl !Copy for T`
+error: main.hd:32:1: invalid-negative-impl: only `Copy` and `Clone` have negative implementations, as `impl !Copy for T`
 error: main.hd:32:7: structure-outside-template: `Structure` may be named only inside a template

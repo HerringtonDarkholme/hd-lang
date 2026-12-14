@@ -4,7 +4,7 @@
 # over these. Each declaration is ordinary hd and only its body is the
 # compiler's. A runtime module, so only std may use it
 # (spec/lang/10-modules.md#r-module.rt.std-only).
-use std.core.Copy
+use std.core.{Clone, Copy}
 use std.rt.Drop
 use std.rt.alloc.{alloc, free_block}
 use std.rt.cycle.hold_room
@@ -264,6 +264,7 @@ pub struct Buffer[T]:
     capacity: usize
 
 impl[T] !Copy for Buffer[T]
+impl[T] !Clone for Buffer[T]
 
 impl[T] Buffer[T]:
     ## A new buffer with room for `capacity` values of `T`, whose bytes hold no value yet.
@@ -332,6 +333,7 @@ pub struct Run[T]:
     end: usize
 
 impl[T] !Copy for Run[T]
+impl[T] !Clone for Run[T]
 
 ## The run of the first `len` values of the room at `address`, which `room(len, size_of[T](), align_of[T]())` made and whose values the caller wrote: the run owns them and the room.
 ## See [module.rt.run.of-room](../../../spec/lang/10-modules.md#r-module.rt.run.of-room).

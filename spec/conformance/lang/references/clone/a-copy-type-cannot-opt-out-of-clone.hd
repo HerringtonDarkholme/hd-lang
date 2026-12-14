@@ -1,0 +1,5 @@
+# test: a Copy instance must satisfy Clone
+struct Record[T]:
+    field: T
+
+impl[T] !Clone for Record[T] # diagnostic: invalid-negative-impl

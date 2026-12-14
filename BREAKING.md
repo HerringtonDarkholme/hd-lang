@@ -29,6 +29,12 @@ anything says so with a `Breaking: none (<reason>)` trailer.
 
 ## Unreleased
 
+- Structs, enums, and newtypes now implement `Clone` automatically when
+  their members do. A written implementation takes precedence. A type
+  with `Drop` needs a written implementation to clone. Resource owners
+  can declare both `impl !Copy` and `impl !Clone`. Remove `Clone` from
+  derive lists to clear the deprecation warning. (#3087)
+
 - Zero-byte collection rooms now use non-null, type-aligned dangling
   addresses (#3113). Borrowed iteration and optional references preserve
   zero-sized elements in every pipeline. The internal `std.rt.room`

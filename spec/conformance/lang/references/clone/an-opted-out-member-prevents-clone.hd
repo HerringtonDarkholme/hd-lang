@@ -1,0 +1,15 @@
+# test: a member that opts out of Clone prevents automatic cloning
+struct Part:
+    name: string
+
+impl !Copy for Part
+impl !Clone for Part
+
+struct Whole:
+    part: Part
+
+fn keep[T < Clone](value: &T) -> T:
+    value.clone()
+
+fn save(value: &Whole) -> Whole:
+    keep(value) # diagnostic: unsatisfied-trait-bound

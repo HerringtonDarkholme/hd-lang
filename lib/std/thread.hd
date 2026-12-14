@@ -19,6 +19,7 @@ pub struct Scope['s]:
     threads: List[usize]
 
 impl['s] !Copy for Scope['s]
+impl['s] !Clone for Scope['s]
 
 ## A thread a `Scope` started, which gives the value its closure returned.
 ## See [std-thread.join](../../spec/std/thread.md#r-std-thread.join).
@@ -26,6 +27,7 @@ pub struct Handle[T < Send]:
     thread: usize
 
 impl[T < Send] !Copy for Handle[T]
+impl[T < Send] !Clone for Handle[T]
 
 ## A handle names a block of this heap, so it may go to another thread but never to another memory.
 ## See [std-thread.handle.send](../../spec/std/thread.md#r-std-thread.handle.send).

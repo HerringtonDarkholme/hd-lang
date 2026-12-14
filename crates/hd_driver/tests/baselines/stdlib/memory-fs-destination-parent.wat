@@ -28,14 +28,14 @@
       local.set $t0
       i32.const 0
       local.set $files
-      i32.const 4020 ;; &"missing/f"
+      i32.const 4024 ;; &"missing/f"
       i32.const 9
       local.set $files
       local.set $files
       local.get $t0
       local.get $files
       i32.const 9
-      i32.const 4029 ;; &"value"
+      i32.const 4033 ;; &"value"
       i32.const 5
       call $"impl FsWrite for MemoryFs.write_text"
       local.set $t1

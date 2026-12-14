@@ -49,7 +49,6 @@ fn char_slice(chars: &List[char], from: usize, to: usize) -> List[char]:
     found
 
 @derive(Debug)
-@derive(Clone)
 struct TextCase:
     chars: List[char]
     needle: List[char]

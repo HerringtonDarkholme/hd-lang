@@ -1570,6 +1570,7 @@ type SelectKey = (DefId, Ty, TyList, Option<DefId>);
 #[derive(Clone)]
 enum Picked {
     Impl(DefId, Vec<Ty>),
+    StructuralClone,
     Builtin,
 }
 
@@ -2455,6 +2456,10 @@ impl Cx<'_> {
             })?;
             match picked {
                 Selection::Impl { impl_row, args } => (impl_row, Some(args)),
+                Selection::Builtin(hd_types::solver::BuiltinImpl::StructuralClone) => {
+                    self.selected.insert(key, Picked::StructuralClone);
+                    return Ok(Picked::StructuralClone);
+                }
                 Selection::Builtin(_) => {
                     self.selected.insert(key, Picked::Builtin);
                     return Ok(Picked::Builtin);
@@ -3015,6 +3020,22 @@ impl Cx<'_> {
         let method_args = &targs[n_trait.min(targs.len())..];
         let (impl_, impl_args) = match self.select(trait_, self_ty, trait_args, choice)? {
             Picked::Impl(d, a) => (d, a),
+            Picked::StructuralClone => {
+                // A nominal newtype has the representation of its base.
+                // A written implementation on the wrapper won selection
+                // before this fallback.
+                if let Some(base) = self.erase_self_ty(self_ty) {
+                    return self.method_target(trait_, method, base, targs, None, parent);
+                }
+                let (templates, _) = self.env.private_templates();
+                let Some(&(body, _, _)) = templates
+                    .iter()
+                    .find(|&&(_, of, tr)| tr == trait_ && of == method)
+                else {
+                    return err("the standard Clone template is missing");
+                };
+                return self.target(body, self.pool.list(&[self_ty]), parent);
+            }
             Picked::Builtin => {
                 if let Some(t) = self.copy_clone_target(trait_, self_ty, parent)? {
                     return Ok(t);
@@ -4035,7 +4056,9 @@ impl Cx<'_> {
                             // the private template's method at the receiver.
                             let structural = private
                                 .iter()
-                                .find(|&&(_, of, _)| of == method)
+                                .find(|&&(_, of, tr)| {
+                                    of == method && tr != env.decls().sealed().clone
+                                })
                                 .map(|&(own, ..)| own);
                             let supplied = match (choice.0, structural) {
                                 (_, Some(own)) => {
@@ -4043,6 +4066,19 @@ impl Cx<'_> {
                                 }
                                 _ if private_structure => {
                                     self.supplied_target(method, self_ty, &targs, id)?
+                                }
+                                (ChoiceKind::Builtin, _)
+                                    if trait_ == env.decls().sealed().clone
+                                        && choice.1
+                                            != 1 + hd_types::solver::BuiltinImpl::Clone as u32 =>
+                                {
+                                    // Builtin evidence in generic code may only carry
+                                    // the trait. Reselect once per concrete receiver.
+                                    Some(
+                                        self.method_target(
+                                            trait_, method, self_ty, &targs, None, id,
+                                        )?,
+                                    )
                                 }
                                 (ChoiceKind::Builtin, _) => {
                                     match self.copy_clone_target(trait_, self_ty, id)? {

@@ -6,7 +6,6 @@
 # count, and `bumped` pushes in place; `kept_after` passes `bumped` a
 # clone of `t`, as the caller still reads `t`; `bump_only` frees its
 # parameter at its exit and keeps nothing else.
-@derive(Clone)
 struct Tagged:
     name: string
     tags: List[string]

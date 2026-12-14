@@ -4,7 +4,6 @@
 # Feature: method calls and `self` kinds (#1364).
 # expected: `by_self` and `by_ref` take no count; `use_methods` clones
 # `s` once into the changed `t` and releases nothing else.
-@derive(Clone)
 struct Shelf:
     books: List[string]
 
@@ -164,7 +163,7 @@ fn use_methods(s: Shelf, b: string) -> usize:
 >   %0 = FlagSet [$0] #7 : ()
 >   %2 = Box #0 #0 : ()
 >   %3 = Ref local frame [$0] : &Shelf
->   %4 = Call std/core/Clone.clone for Shelf [] via Impl (%3) : Shelf
+>   %4 = Call std/core/Clone.clone for Shelf [] via Builtin (%3) : Shelf
 >   %5 = LoanEnd [%3] : ()
 >   %6 = Box #2 #0 : ()
 >   %7 = Store [$2] %4 : ()

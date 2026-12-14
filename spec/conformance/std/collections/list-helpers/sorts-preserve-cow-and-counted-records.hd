@@ -2,13 +2,12 @@
 # expect: test
 # Spec std/collections: std-collections.helper.sort, std-collections.helper.sort-by, std-collections.helper.sort-by-key, std-collections.helper.sort.stable, std-collections.helper.sorted, std-collections.access.sorted-by.clone-elements, std-collections.helper.unchanged.
 
-@derive(Eq, Debug, Clone)
+@derive(Eq, Debug)
 struct Entry:
     rank: usize
     serial: usize
     parts: List[string]
 
-@derive(Clone)
 struct WideEntry:
     rank: usize
     serial: usize

@@ -1,0 +1,10 @@
+# test: a written Clone conflicts with a negative implementation
+struct Token:
+    id: usize
+
+impl !Copy for Token
+impl !Clone for Token # diagnostic: invalid-negative-impl
+
+impl Clone for Token:
+    fn clone(&self) -> Token:
+        Token { id: self.id }

@@ -4,7 +4,6 @@
 # Spec 13 Copy: a copy of a collection is a value of its own.
 use std.meta.inline
 
-@derive(Clone)
 struct Holder:
     items: List[i64]
 

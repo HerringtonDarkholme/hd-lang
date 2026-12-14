@@ -8,7 +8,6 @@ struct Tape:
     position: usize = 0
     cells: List[i32] = [1, 2]
 
-@derive(Clone)
 struct Row:
     cells: List[i32] = [3, 4]
 

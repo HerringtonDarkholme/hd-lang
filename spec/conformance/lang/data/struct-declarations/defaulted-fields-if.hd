@@ -1,7 +1,6 @@
 # expect-stdout: 1
 use std.testing.assert_equal
 
-@derive(Clone)
 struct File:
     old_path: string
     new_path: string

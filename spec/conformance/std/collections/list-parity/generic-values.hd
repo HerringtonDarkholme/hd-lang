@@ -4,10 +4,10 @@
 
 use std.testing.assert_equal
 
-@derive(Eq, Debug, Clone)
+@derive(Eq, Debug)
 type Label(string)
 
-@derive(Eq, Debug, Clone)
+@derive(Eq, Debug)
 enum Value:
     Empty
     Text(text: string)

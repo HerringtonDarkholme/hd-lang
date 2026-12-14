@@ -3,7 +3,7 @@
 use std.collections.{Deque, Heap, Set}
 use std.testing.assert_equal
 
-@derive(Clone, Eq, Hash)
+@derive(Eq, Hash)
 struct Key:
     parts: List[usize]
 

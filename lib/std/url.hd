@@ -41,7 +41,6 @@ pub fn decode_component(text: string) -> Result[string, UrlError]:
 
 ## Parsed URI reference. Public components are values, not references.
 @derive(Debug, Eq)
-@derive(Clone)
 pub struct Url:
     pub scheme: string?
     pub host: string?

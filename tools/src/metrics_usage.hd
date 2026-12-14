@@ -23,7 +23,6 @@ pub struct Measured:
     pub wall_ms: f64
     pub usage: Usage?
 
-@derive(Clone)
 pub struct Timer:
     bsd: Regex
     bsd_rss: Regex

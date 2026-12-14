@@ -3104,10 +3104,13 @@ impl InlineEnv for Env<'_> {
         if hd_mono::dispatches_through_table(&self.run.pool, self, self_ty, trait_) {
             return None;
         }
-        if ProgramEnv::private_templates(self)
-            .0
-            .iter()
-            .any(|&(.., template)| template == trait_)
+        // Clone's template supplies only the structural fallback. A
+        // concrete bound may select a written impl or a bitwise copy.
+        if trait_ != self.run.known.clone
+            && ProgramEnv::private_templates(self)
+                .0
+                .iter()
+                .any(|&(.., template)| template == trait_)
         {
             return Some(Chosen::Builtin(0));
         }

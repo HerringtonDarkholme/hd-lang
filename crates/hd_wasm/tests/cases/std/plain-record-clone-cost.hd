@@ -1,8 +1,7 @@
 # @dump: wat
 # @build: release
-# @helper: std/meta/derive Clone for Annotate.clone
-# @helper: std/crypto.aes/derive Clone for Aes.clone
-# expected: reflection traversal in derived Clone (#3103)
+# @helper: std/core/impl[T] Clone for T by Structure.clone
+# Automatic Clone still uses the ordinary Structure traversal (#3103).
 use std.meta.Annotate
 use std.crypto.aes.Aes
 

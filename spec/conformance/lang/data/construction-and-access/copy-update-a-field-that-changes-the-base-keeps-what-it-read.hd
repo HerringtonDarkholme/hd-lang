@@ -3,7 +3,6 @@
 # expect-stdout: fourth 5 fifth
 # test: a copy-update reads its base before its fields run; a field that writes the base, or a store over the element it came from, leaves what was read intact
 # Spec 05 Copy-Update: expr.update.copy-fields.
-@derive(Clone)
 struct Item:
     name: string
     tags: List[string]

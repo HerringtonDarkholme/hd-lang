@@ -13,7 +13,7 @@ struct Line:
     quantity: u32
 
 # Each state carries only the data that exists in that state.
-@derive(Clone, Eq, Debug)
+@derive(Eq, Debug)
 enum Order:
     Draft(lines: List[Line])
     Paid(lines: List[Line], total: i64)
@@ -116,7 +116,7 @@ struct Line:
     @at_least(1)
     quantity: u32
 
-@derive(Clone, Validate, Eq, Debug)
+@derive(Validate, Eq, Debug)
 struct Cart:
     @length(1, 50)
     lines: List[Line]

@@ -771,6 +771,9 @@ impl hd_types::solver::Declarations for SolverDecls<'_, '_> {
     fn is_const_slot(&self, def: DefId, index: usize) -> bool {
         self.decls.is_const_slot(def, index)
     }
+    fn excludes_auto_clone(&self, def: DefId) -> bool {
+        self.decls.excludes_auto_clone(def)
+    }
     fn copy_decl(&self, def: DefId) -> hd_types::solver::CopyDecl {
         match self.decls.copy_decl(def) {
             hd_types::solver::CopyDecl::Members(_)

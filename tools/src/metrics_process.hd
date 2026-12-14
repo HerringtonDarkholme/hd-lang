@@ -10,7 +10,6 @@ use std.task.{TimedOut, apply, timeout}
 use std.text.StringBuilder
 use std.time.{Clock, Duration, s}
 
-@derive(Clone)
 @derive(Serialize)
 pub struct HdCommand:
     pub argv: List[string]

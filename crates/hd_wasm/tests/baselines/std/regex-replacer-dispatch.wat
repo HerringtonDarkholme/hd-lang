@@ -1197,7 +1197,7 @@
     local.get $regex
     local.get $text.0
     local.get $text.1
-    i32.const 19
+    i32.const 20
     return_call $"impl Regex.replace_all[std.rt_tests.stage_case.callback#closure1]"
   )
   (func $literal (param $regex i32) (param $text.0 i32) (param $text.1 i32) (result i32 i32)
@@ -1231,7 +1231,7 @@
       end
       i32.const 2873 ;; &"whole"
       i32.const 5
-      i32.const 20
+      i32.const 19
       call_indirect $table0 (param i32 i32)
       unreachable
     end

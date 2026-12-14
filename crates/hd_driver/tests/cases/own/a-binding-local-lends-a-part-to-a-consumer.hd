@@ -7,7 +7,6 @@
 # When the binding's read could move, it still copies into the binding.
 # A list part is not Copy, so `read_again` lends the binding and clones
 # the part it passes.
-@derive(Clone)
 struct Facts:
     items: List[string]
 

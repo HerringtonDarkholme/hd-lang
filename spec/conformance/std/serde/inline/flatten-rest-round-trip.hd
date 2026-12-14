@@ -11,7 +11,7 @@ struct Inner:
     name: string
     count: i32
 
-@derive(Clone, Serialize, Deserialize, Eq, Debug)
+@derive(Serialize, Deserialize, Eq, Debug)
 struct Outer:
     @rest()
     extra: Map[string, Json]

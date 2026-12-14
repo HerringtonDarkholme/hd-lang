@@ -6,7 +6,6 @@ use std.text.StringBuilder
 use std.rt.bytes.{string_from_bytes}
 use std.rt.alloc.block_of
 
-@derive(Clone)
 struct Row:
     name: string
     cells: List[i32]

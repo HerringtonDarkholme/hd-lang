@@ -10,7 +10,7 @@
 # tuple.
 use std.meta.cold
 
-@derive(Eq, Clone)
+@derive(Eq)
 struct Row:
     name: string
     tags: List[string]
@@ -72,7 +72,7 @@ pub fn main() -> void $ Console:
 # tuple.
 use std.meta.cold
 
-@derive(Eq, Clone)
+@derive(Eq)
 struct Row:
     name: string
     tags: List[string]
@@ -135,7 +135,7 @@ pub fn main() -> void $ Console:
 # tuple.
 use std.meta.cold
 
-@derive(Eq, Clone)
+@derive(Eq)
 struct Row:
     name: string
     tags: List[string]

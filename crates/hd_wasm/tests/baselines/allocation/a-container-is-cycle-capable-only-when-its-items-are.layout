@@ -4,7 +4,7 @@
 # reach a counted object that can hold it again (#3134): a list of
 # numbers, of strings, of structs of lists, and a map of lists cannot; a
 # list of pointers to a recursive struct can.
-@derive(Clone)
+struct Names:
 > app.main.Names size=12 align=4 cycle-capable=false
 >   counted: none
 >   names: List[string] offset=0 size=12 align=4 counted=none
@@ -13,7 +13,6 @@
 >   names.buffer.ptr.address: usize offset=0 size=4 align=4 counted=none
 >   names.buffer.capacity: usize offset=4 size=4 align=4 counted=none
 >   names.len: usize offset=8 size=4 align=4 counted=none
-struct Names:
     names: List[string]
 
 struct Node:

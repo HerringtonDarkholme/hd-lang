@@ -290,6 +290,7 @@ pub struct Atomic[T < AtomicValue]:
     cell: u64
 
 impl[T < AtomicValue] !Copy for Atomic[T]
+impl[T < AtomicValue] !Clone for Atomic[T]
 
 ## Every thread may hold and change an `Atomic`: it holds no counted buffer.
 ## See [std-sync.atomic.send](../../spec/std/sync.md#r-std-sync.atomic.send).
@@ -500,6 +501,7 @@ pub struct Mutex[T < Send & Sync]:
     value: T
 
 impl[T < Send & Sync] !Copy for Mutex[T]
+impl[T < Send & Sync] !Clone for Mutex[T]
 
 ## Threads may share a `Mutex` and move its value: it holds no counted buffer.
 ## See [std-sync.mutex.send](../../spec/std/sync.md#r-std-sync.mutex.send).
@@ -622,6 +624,7 @@ pub struct Condvar:
     sequence: u32
 
 impl !Copy for Condvar
+impl !Clone for Condvar
 
 ## Threads share a `Condvar` to wait for one another.
 ## See [std-sync.condvar.send](../../spec/std/sync.md#r-std-sync.condvar.send).
@@ -693,6 +696,7 @@ pub struct Barrier:
     count: usize
 
 impl !Copy for Barrier
+impl !Clone for Barrier
 
 ## Threads share a `Barrier` to wait for one another.
 ## See [std-sync.barrier.send](../../spec/std/sync.md#r-std-sync.barrier.send).
@@ -760,6 +764,7 @@ pub struct AsyncMutex[T]:
     value: T
 
 impl[T] !Copy for AsyncMutex[T]
+impl[T] !Clone for AsyncMutex[T]
 
 ## Threads may share an `AsyncMutex` when its value holds no counted buffer: its holders on each thread change it. The tasks of one thread share one of any value.
 ## See [std-sync.async-mutex.send](../../spec/std/sync.md#r-std-sync.async-mutex.send).
@@ -1033,6 +1038,7 @@ pub struct OnceLock[T]:
     value: T?
 
 impl[T] !Copy for OnceLock[T]
+impl[T] !Clone for OnceLock[T]
 
 ## Threads may share a `OnceLock` when its value holds no counted buffer: they read it at once.
 ## See [std-sync.once.send](../../spec/std/sync.md#r-std-sync.once.send).
@@ -1132,6 +1138,7 @@ pub struct LazyLock[T]:
     init: fn() -> T
 
 impl[T] !Copy for LazyLock[T]
+impl[T] !Clone for LazyLock[T]
 
 impl[T] LazyLock[T]:
     ## A cell whose first `get` calls `init`.
@@ -1158,6 +1165,7 @@ pub struct RwLock[T]:
     value: T
 
 impl[T] !Copy for RwLock[T]
+impl[T] !Clone for RwLock[T]
 
 ## Threads may share a `RwLock` when its value holds no counted buffer: its readers read it at once.
 ## See [std-sync.rwlock.send](../../spec/std/sync.md#r-std-sync.rwlock.send).

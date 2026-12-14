@@ -17,7 +17,6 @@ use std.rt.{panic_with}
 # Moving a deque transfers its slots. An explicit clone owns separate slots.
 ## A double-ended queue: pushes and pops at both ends, in amortized constant time.
 ## See [std-collections.deque.collect-surface](../../../spec/std/collections.md#r-std-collections.deque.collect-surface).
-@derive(Clone)
 pub struct Deque[T]:
     slots: List[T?]
     head: usize

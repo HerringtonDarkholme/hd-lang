@@ -13,7 +13,7 @@ enum QueueOp:
     PopFront
     PopBack
 
-@derive(Clone, Debug)
+@derive(Debug)
 struct QueueCase:
     initial: List[i32]
     operations: List[QueueOp]
@@ -23,7 +23,7 @@ enum HeapOp:
     Push(value: i32)
     Pop
 
-@derive(Clone, Debug)
+@derive(Debug)
 struct HeapCase:
     initial: List[i32]
     operations: List[HeapOp]

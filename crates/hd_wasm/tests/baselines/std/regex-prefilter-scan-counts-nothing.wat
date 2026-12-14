@@ -142,9 +142,9 @@
               local.get $t9
               i32.ge_u
               if
-                i32.const 3916 ;; &"index-out-of-bounds"
+                i32.const 3928 ;; &"index-out-of-bounds"
                 i32.const 19
-                i32.const 3935 ;; &"list index out of bounds"
+                i32.const 3947 ;; &"list index out of bounds"
                 i32.const 24
                 i32.const 32
                 call_indirect $table0 (param i32 i32 i32 i32)
@@ -199,9 +199,9 @@
               local.get $t9
               i32.ge_u
               if
-                i32.const 3916 ;; &"index-out-of-bounds"
+                i32.const 3928 ;; &"index-out-of-bounds"
                 i32.const 19
-                i32.const 3935 ;; &"list index out of bounds"
+                i32.const 3947 ;; &"list index out of bounds"
                 i32.const 24
                 i32.const 32
                 call_indirect $table0 (param i32 i32 i32 i32)

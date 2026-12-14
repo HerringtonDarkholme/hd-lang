@@ -37,9 +37,9 @@ pub struct SealedTraits {
     /// part of it held by value is a `&mut`, a type declared `!Copy`, or a
     /// type parameter without the bound.
     pub copy: DefId,
-    /// `Clone` (`ref.clone.trait`). Impls answer it; a `Copy` type that no
-    /// impl head matches meets it by copy (`ref.clone.copy`). No row
-    /// answers it, so it is not among [`Self::supplied`].
+    /// Written `Clone` implementations decide first. With no matching
+    /// head, the solver tries a copy and then the nominal member proof
+    /// (`ref.clone.auto`). Neither fallback is a table row here.
     pub clone: DefId,
     /// `List` and `Map`, values with no identity (`types.coll.no-identity`),
     /// so `AnyVal` types.
@@ -102,8 +102,8 @@ impl SealedTraits {
     }
 
     /// Whether a goal on `trait_` may hold with no impl row: a row of this
-    /// module answers it ([`Self::supplies`]), or it is `Clone`, which a
-    /// `Copy` type meets by copy (`ref.clone.copy`).
+    /// module answers it ([`Self::supplies`]), or it is `Clone`, which
+    /// also has copy and structural fallbacks (`ref.clone.auto`).
     #[must_use]
     pub fn answers_without_rows(&self, trait_: DefId) -> bool {
         self.supplies(trait_) || (trait_ != DefId::NONE && trait_ == self.clone)
@@ -208,6 +208,10 @@ pub trait Declarations {
     /// members may grow without end (#2013), and the declaration is
     /// reported. Codegen never meets one.
     fn copy_decl(&self, def: DefId) -> CopyDecl;
+    /// The nominal declaration opts out or owns a Drop hook.
+    fn excludes_auto_clone(&self, _def: DefId) -> bool {
+        false
+    }
     /// Whether trait `trait_`'s `Self` is `Copy`: the trait is `Copy` or
     /// has it among its supertraits (`ref.copy.trait.explicit`).
     fn trait_requires_copy(&self, trait_: DefId) -> bool;

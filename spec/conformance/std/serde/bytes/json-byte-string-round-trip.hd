@@ -5,7 +5,7 @@ use std.encoding.{Serialize, Deserialize, Serializer, Deserializer}
 use std.encoding.json.{Json, JsonError, decode, encode, encode_pretty, from_json, parse, to_json}
 use std.testing.{assert, assert_equal}
 
-@derive(Clone, Eq, Debug)
+@derive(Eq, Debug)
 struct Blob:
     value: List[u8]
 

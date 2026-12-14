@@ -1,6 +1,5 @@
 # test: a user type implements Iterable and drives a for loop
 
-@derive(Clone)
 struct Bag:
     items: List[i32]
 

@@ -4,7 +4,6 @@
 # expect-stdout: 2
 # expect-stdout: 1
 
-@derive(Clone)
 struct Tally:
     tags: List[string]
     name: string

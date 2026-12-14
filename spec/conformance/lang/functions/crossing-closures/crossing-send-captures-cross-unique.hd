@@ -17,7 +17,6 @@ fn with_theirs(items: List[string]) -> List[string]:
 fn generic[T < Send & 'static](value: T) -> T:
     run(fn() -> T: value)
 
-@derive(Clone)
 struct Held:
     name: string
     items: List[string]

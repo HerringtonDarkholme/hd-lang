@@ -516,8 +516,12 @@ tests:
 
 `@derive(...)` writes a trait's implementation from a type's fields:
 equality, ordering, hashing, debug text, JSON, command-line options,
-validation and test data, and `Clone` for an explicit `value.clone()`
-of a type that moves ([design/derive.md](design/derive.md)).
+validation and test data ([design/derive.md](design/derive.md)).
+
+Structs, enums and newtypes automatically support `value.clone()` when
+their members do. Leave `Clone` out of derive lists. A written implementation
+takes precedence. Types with `Drop` need a written implementation. Declare
+both `impl !Copy` and `impl !Clone` for a handle that must stay unique.
 
 ```hd
 @derive(Eq, PartialOrd, Ord, Hash, Debug)

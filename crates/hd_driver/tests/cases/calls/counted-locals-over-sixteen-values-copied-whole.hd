@@ -33,7 +33,6 @@ struct Big:
     f16: i32
     name: string
 
-@derive(Clone)
 struct Outer:
     inner: Big
     v: i32

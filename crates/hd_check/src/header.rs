@@ -555,6 +555,15 @@ impl<'a> ItemCheck<'_, 'a> {
             self.header_leaks(it);
         }
         self.impl_bindings_leak(it);
+        if it
+            .value_attrs()
+            .is_some_and(|attrs| attrs.not_clone && !attrs.not_copy)
+            && self.may_copy(it)
+        {
+            let name = self.cx.names.display_name(it.def);
+            self.report(hd_resolve::anchor::NEGATIVE_CLONE_SLOT, Code::InvalidNegativeImpl,
+                format!("`{name}` can be `Copy` and must implement `Clone`; declare `impl !Copy for {name}` to opt out of both"));
+        }
         // Where the signature's row keys start in `tys`.
         let mut keys_from = usize::MAX;
         let tys: Vec<Ty> = match &it.data {
@@ -870,18 +879,25 @@ impl<'a> ItemCheck<'_, 'a> {
         let Some(decl) = self.cx.lookup.item(def) else {
             return;
         };
-        let args: Vec<Ty> = (decl.generics.iter().enumerate())
-            .map(|(i, g)| pool.generic_param(def, u16::try_from(i).unwrap_or(u16::MAX), g.row))
-            .collect();
-        let identity = pool.intern_ty(&TyData::Adt(AdtId::Declared(def), pool.list(&args)));
-        let decls = self.cx.decls(&mut self.values.local);
-        if hd_types::sealed::may_copy(pool, &decls, identity) {
+        if self.may_copy(decl) {
             let name = self.cx.names.display_name(def);
             let message = format!(
                 "`{name}` implements `Drop` but can be `Copy`, and a copy would run the hook again; declare `impl !Copy for {name}`"
             );
             self.report(0, Code::DropOnCopyType, message);
         }
+    }
+
+    /// Drop and a negative Clone both require that no instance can copy.
+    fn may_copy(&mut self, decl: &Item) -> bool {
+        let pool = self.pool();
+        let def = decl.def;
+        let args: Vec<Ty> = (decl.generics.iter().enumerate())
+            .map(|(i, g)| pool.generic_param(def, u16::try_from(i).unwrap_or(u16::MAX), g.row))
+            .collect();
+        let identity = pool.intern_ty(&TyData::Adt(AdtId::Declared(def), pool.list(&args)));
+        let decls = self.cx.decls(&mut self.values.local);
+        hd_types::sealed::may_copy(pool, &decls, identity)
     }
 
     /// Whether the item is part of what other modules see: a `pub`

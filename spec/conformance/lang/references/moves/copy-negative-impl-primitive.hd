@@ -1,5 +1,5 @@
 # test: a negative implementation targets a struct, an enum or a newtype of its module
-# Spec 13 Copy: ref.copy.opt-out.invalid.
+# Spec 13 Copy: ref.negative.invalid.
 impl !Copy for i32 # diagnostic: invalid-negative-impl
 
 pub fn main() -> void $ Console:

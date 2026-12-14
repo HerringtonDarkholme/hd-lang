@@ -1,0 +1,7 @@
+# test: the deprecated Clone derive remains accepted
+@derive(Clone)
+struct Packet:
+    values: List[i32]
+
+fn duplicate(value: &Packet) -> Packet:
+    value.clone()

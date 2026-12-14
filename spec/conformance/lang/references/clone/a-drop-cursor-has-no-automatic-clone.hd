@@ -1,0 +1,7 @@
+# test: the consuming list cursor has a Drop implementation
+fn keep[T < Clone](value: &T) -> T:
+    value.clone()
+
+fn check(items: List[i32]) -> void:
+    cursor := items.into_iter()
+    _ := keep(&cursor) # diagnostic: unsatisfied-trait-bound

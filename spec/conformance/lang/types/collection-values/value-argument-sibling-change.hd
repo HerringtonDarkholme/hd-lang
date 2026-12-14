@@ -15,7 +15,6 @@ fn referred(items: &List[i32], removed: i32?) -> usize:
 fn map_before(items: Map[string, i32], removed: i32?) -> usize:
     items.len()
 
-@derive(Clone)
 struct Bag:
     items: List[i32]
 

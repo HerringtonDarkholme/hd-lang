@@ -653,7 +653,7 @@ fn header_token_byte(byte: u8) -> bool:
 
 # Keep typed cookie components until the wire adapter checks them. Flattening
 # them early would hide a semicolon supplied as part of a cookie value.
-@derive(Debug, Eq, Clone)
+@derive(Debug, Eq)
 enum HeaderValue:
     Raw(text: string)
     RequestCookies(pairs: List[(string, string)])
@@ -674,7 +674,6 @@ impl HeaderValue:
 
 ## Ordered header pairs. Repeated names retain their individual values.
 @derive(Debug, Eq)
-@derive(Clone)
 pub struct Headers:
     pairs: List[(HeaderName, HeaderValue)]
 
@@ -1535,7 +1534,6 @@ pub enum Method:
 
 ## A request used for both incoming and outgoing messages.
 @derive(Debug, Eq)
-@derive(Clone)
 pub struct Request:
     pub method: Method = .Get
     pub url: Url
@@ -1724,11 +1722,11 @@ fn encode_component(out: *mut StringBuilder, text: string, form: bool) -> void:
         index += 1
 
 ## Plain cookie data; time is supplied explicitly rather than read implicitly.
-@derive(Clone, Debug, Eq, Serialize, Deserialize)
+@derive(Debug, Eq, Serialize, Deserialize)
 pub struct CookieJar:
     cookies: List[StoredCookie]
 
-@derive(Clone, Debug, Eq, Serialize, Deserialize)
+@derive(Debug, Eq, Serialize, Deserialize)
 struct StoredCookie:
     name: string
     value: string
@@ -1901,7 +1899,6 @@ impl Client:
 
 ## A response used for both incoming and outgoing messages.
 @derive(Debug, Eq)
-@derive(Clone)
 pub struct Response:
     pub status: HttpStatus = .Ok
     pub headers: Headers = Headers::new()
@@ -1955,7 +1952,6 @@ impl Response:
 ## See [std-http.error.decl-unsupported-setting](../../spec/std/http.md#r-std-http.error.decl-unsupported-setting).
 @error
 @derive(Debug, Eq)
-@derive(Clone)
 pub enum HttpError:
     @error("http access to ${host} is not granted")
     NotGranted(host: string)
@@ -2183,7 +2179,6 @@ fn host_provider[W < WireHttp & 'static](wire: W) -> *mut dyn Http:
 
 # A host provider's transport settings; each derived provider holds its own
 # copy, so no setting call changes the provider it was called on.
-@derive(Clone)
 struct HostSettings:
     dns_servers: List[string]? = .None
     tls_roots: List[string] = []

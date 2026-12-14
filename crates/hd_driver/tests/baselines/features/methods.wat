@@ -3,14 +3,14 @@
   (import "fixture" "rt:release_spilled'1" (func $rt:release_spilled'1 (param i32 i32 i32)))
   (import "fixture" "impl[T] List[T].reserve_for[string]" (func $"impl[T] List[T].reserve_for[string]" (param i32 i32)))
   (import "fixture" "rt:panic" (func $rt:panic))
-  (import "fixture" "derive Clone for Shelf.clone" (func $"derive Clone for Shelf.clone" (param i32) (result i32 i32 i32)))
+  (import "fixture" "impl[T] Clone for T by Structure.clone[Shelf]" (func $"impl[T] Clone for T by Structure.clone[Shelf]" (param i32) (result i32 i32 i32)))
   (import "fixture" "rt:release_spilled'2" (func $rt:release_spilled'2 (param i32 i32 i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 7 funcref))
   (func $"impl Shelf.by_self" (param $self.books.buffer.ptr i32) (param $self.books.buffer.capacity i32) (param $self.books.len i32) (result i32)
-    ;; 12 |         (self.books.len() + 1) * (self.books.len() + 2) * (self.books.len() + 3) / 7
+    ;; 11 |         (self.books.len() + 1) * (self.books.len() + 2) * (self.books.len() + 3) / 7
     local.get $self.books.len
     i32.const 1
     i32.add
@@ -30,7 +30,7 @@
     call $rt:release_spilled'1
   )
   (func $"impl Shelf.by_mut" (param $self i32) (param $b.0 i32) (param $b.1 i32) (local $size i32) (local $t0 i32)
-    ;; 18 |         self.books.push(b)
+    ;; 17 |         self.books.push(b)
     local.get $self
     i32.load $heap offset=8
     local.set $size
@@ -45,9 +45,9 @@
       i32.sub
       i32.gt_u
       if
-        i32.const 16 ;; &"heap-exhausted"
+        i32.const 525 ;; &"heap-exhausted"
         i32.const 14
-        i32.const 65 ;; &"collection capacity does not fit the address space"
+        i32.const 579 ;; &"collection capacity does not fit the address space"
         i32.const 50
         i32.const 4
         call_indirect $table0 (param i32 i32 i32 i32)
@@ -78,7 +78,7 @@
     i32.store $heap offset=8
   )
   (func $"impl Shelf.by_ref" (param $self i32) (result i32)
-    ;; 15 |         (self.books.len() + 1) * (self.books.len() + 2) * (self.books.len() + 3) / 7
+    ;; 14 |         (self.books.len() + 1) * (self.books.len() + 2) * (self.books.len() + 3) / 7
     local.get $self
     i32.load $heap offset=8
     local.tee $self
@@ -96,13 +96,13 @@
     i32.div_u
   )
   (func $"impl Shelf.consume" (param $self.books.buffer.ptr i32) (param $self.books.buffer.capacity i32) (param $self.books.len i32) (result i32 i32 i32)
-    ;; 21 |         self.books
+    ;; 20 |         self.books
     local.get $self.books.buffer.ptr
     local.get $self.books.buffer.capacity
     local.get $self.books.len
   )
   (func $use_methods (param $t1 i32) (param $t2 i32) (param $t3 i32) (param $b.0 i32) (param $b.1 i32) (result i32) (local $t0 i32)
-    ;; 24 |     let mut t = s.clone()
+    ;; 23 |     let mut t = s.clone()
     global.get $stack
     global.get $stack_limit
     i32.sub
@@ -168,7 +168,7 @@
     local.get $t0
     i32.const 8
     i32.add
-    call $"derive Clone for Shelf.clone"
+    call $"impl[T] Clone for T by Structure.clone[Shelf]"
     local.set $t1
     local.set $t2
     local.set $t3
@@ -202,14 +202,14 @@
     local.get $t0
     i32.const 1
     i32.store $heap offset=88
-    ;; 25 |     t.by_mut(b)
+    ;; 24 |     t.by_mut(b)
     local.get $t0
     i32.const 56
     i32.add
     local.get $b.0
     local.get $b.1
     call $"impl Shelf.by_mut"
-    ;; 26 |     s.by_ref() + s.by_self() + t.consume().len()
+    ;; 25 |     s.by_ref() + s.by_self() + t.consume().len()
     local.get $t0
     i32.const 8
     i32.add
@@ -250,7 +250,7 @@
     call $rt:release_spilled'2
     local.get $t1
     i32.add
-    ;; 24 |     let mut t = s.clone()
+    ;; 23 |     let mut t = s.clone()
     local.get $t0
     i32.const 96
     i32.add

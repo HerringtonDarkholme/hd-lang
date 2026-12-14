@@ -1,5 +1,4 @@
 # expect-stdout: 1
-@derive(Clone)
 struct File:
     old_path: string
     new_path: string
