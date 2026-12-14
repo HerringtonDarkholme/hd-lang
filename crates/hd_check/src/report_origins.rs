@@ -101,11 +101,12 @@ impl Origins {
     }
 
     pub fn rollback(&mut self, mark: usize) {
-        while self.undo.len() > mark {
+        let start = mark.min(self.undo.len());
+        // cost: visit each suffix entry once, in reverse; draining to the
+        // existing end neither allocates nor moves the retained prefix.
+        for undo in self.undo.drain(start..).rev() {
             crate::work::scan_work(1);
-            // ruled out: len > mark (a usize) guarantees a nonempty Vec;
-            // the work counter above cannot mutate this exclusively borrowed log.
-            match self.undo.pop().expect("entry above mark") {
+            match undo {
                 Undo::Barrier(old) => self.invalid_before = old,
                 Undo::Value(key, Some(cause)) => {
                     self.values.insert(key, cause);

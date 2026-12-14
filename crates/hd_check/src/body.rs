@@ -4262,24 +4262,33 @@ impl Ck<'_, '_> {
             args: TyList::EMPTY,
         };
         assert!(
-            matches!(self.solve(holding.tref).unwrap(), Answer::Holds { .. }),
+            matches!(self.solve(holding.tref), Ok(Answer::Holds { .. })),
             "the control must really hold"
         );
-        assert!(self.settle_goal(holding, Defaults::None, true).unwrap());
+        assert!(matches!(
+            self.settle_goal(holding, Defaults::None, true),
+            Ok(true)
+        ));
         assert_eq!(
             self.report_origins.value(good_result),
             None,
             "a holding producer never tags its result"
         );
         assert_eq!(self.diags.len(), before);
-        assert!(self.settle_goal(consumer, Defaults::None, true).unwrap());
+        assert!(matches!(
+            self.settle_goal(consumer, Defaults::None, true),
+            Ok(true)
+        ));
         assert_eq!(self.report_origins.value(result), None);
         assert_eq!(
             self.diags.len(),
             before + 1,
             "unknown downstream reports locally"
         );
-        assert!(self.settle_goal(producer, Defaults::None, true).unwrap());
+        assert!(matches!(
+            self.settle_goal(producer, Defaults::None, true),
+            Ok(true)
+        ));
         assert_eq!(self.report_origins.value(middle), Some(cause));
         assert_eq!(
             self.diags.len(),
@@ -4288,10 +4297,10 @@ impl Ck<'_, '_> {
         );
         let later_result = Ref(103);
         let later_consumer = goal(middle, later_result);
-        assert!(
-            self.settle_goal(later_consumer, Defaults::None, true)
-                .unwrap()
-        );
+        assert!(matches!(
+            self.settle_goal(later_consumer, Defaults::None, true),
+            Ok(true)
+        ));
         assert_eq!(
             self.report_origins.value(result),
             None,
@@ -4309,11 +4318,15 @@ impl Ck<'_, '_> {
         );
         let unknown_result = Ref(105);
         let mut unknown_head = goal(source, unknown_result);
-        unknown_head.report.as_mut().unwrap().kind = BoundReportKind::Dependent;
-        assert!(
-            self.settle_goal(unknown_head, Defaults::None, true)
-                .unwrap()
-        );
+        unknown_head.report = Some(BoundReport {
+            root,
+            kind: BoundReportKind::Dependent,
+            cause: None,
+        });
+        assert!(matches!(
+            self.settle_goal(unknown_head, Defaults::None, true),
+            Ok(true)
+        ));
         assert_eq!(
             self.report_origins.value(unknown_result),
             None,
