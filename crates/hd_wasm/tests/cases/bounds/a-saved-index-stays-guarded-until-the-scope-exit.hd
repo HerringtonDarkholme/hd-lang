@@ -1,0 +1,48 @@
+# @dump: wat
+# @build: wasmtime release
+# Both counters are fields. The pre-increment snapshot reaches the
+# consumer outside next's scope, but the failure edge skips that use.
+# The dynamic limit can exceed the lane count and keeps its check.
+use std.simd.Simd
+use std.meta.inline
+
+struct Window:
+    start: usize
+    limit: usize
+
+struct Position:
+    limit: usize
+    current: usize
+
+impl Iterable[usize] for Window:
+    type IntoIter = Position
+    @inline
+    fn into_iter(self) -> Position:
+        Position { limit: self.limit, current: self.start }
+
+impl Iterator[usize] for Position:
+    @inline
+    fn next(&mut self) -> usize?:
+        if self.current >= self.limit:
+            return .None
+        old := self.current
+        self.current = old + 1
+        .Some(old)
+
+fn sum(xs: &List[i32]) -> i32:
+    let total = +0
+    for index in Window { start: 0, limit: xs.len() }:
+        total += xs[index]
+    total
+
+fn fixed(values: Simd[u32, 8]) -> u32:
+    let total: u32 = 0
+    for index in Window { start: 0, limit: 8 }:
+        total += values.lane(index)
+    total
+
+fn dynamic(values: Simd[u32, 8], limit: usize) -> u32:
+    let total: u32 = 0
+    for index in Window { start: 0, limit: limit }:
+        total += values.lane(index)
+    total

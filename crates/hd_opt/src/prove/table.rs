@@ -115,15 +115,29 @@ impl Lists<'_> {
             None => return Vec::new(),
         };
         let table = self.table(l, guard);
+        // A saved scalar can leave the block containing the comparison.
+        // Recover its induction at most once per loop using the shared
+        // field census, only when the interval table misses.
+        let induction = OnceCell::new();
+        let below = |index, access, capacity: u32| {
+            let Some(ind) = induction.get_or_init(|| self.induction(l)).as_ref() else {
+                return false;
+            };
+            self.const_usize(ind.len)
+                .is_some_and(|limit| limit <= u64::from(capacity))
+                && self.guarded_by(ind, access)
+                && self.induction_index(ind, index)
+        };
         let mut out = Vec::new();
         for x in accesses {
             let proven = b.tags[x as usize] == Tag::Vector && {
                 let args = b.record(b.data[x as usize][1]);
                 match (VecOp::from_u32(b.data[x as usize][0]), args) {
-                    (Some(VecOp::Lane | VecOp::WithLane | VecOp::Test), [v, k, ..]) => self
-                        .cx
-                        .vector_lanes(self.ty_of(*v))
-                        .is_some_and(|n| self.within(&table, *k, &Upper::Const(n.into()), 1)),
+                    (Some(VecOp::Lane | VecOp::WithLane | VecOp::Test), [v, k, ..]) => {
+                        self.cx.vector_lanes(self.ty_of(*v)).is_some_and(|n| {
+                            self.within(&table, *k, &Upper::Const(n.into()), 1) || below(*k, x, n)
+                        })
+                    }
                     (Some(VecOp::LoadStr), [s, r]) => self
                         .text_local(*s)
                         .zip(self.cx.vector_lanes(b.ty[x as usize]))
