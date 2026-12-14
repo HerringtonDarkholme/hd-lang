@@ -372,6 +372,10 @@ pub struct Borrows {
     /// are 0 where its data address is (a trait value of no Wasm values):
     /// no loan is taken then.
     nullable: hd_base::HashSet<u32>,
+    /// Set while a cancel path is emitted whose entry ended every loan
+    /// the body held ([`Em::cancel_path_entered`]), so its cancelled
+    /// `Return` ends none again.
+    ended: bool,
 }
 
 /// The shared count a descriptor word holds inline, in place: at it, the
@@ -845,9 +849,33 @@ impl Em<'_, '_, '_> {
         self.borrows.refs.insert(site, vec![(header, None, keep)]);
     }
 
-    /// A cancelled body's way out: every loan it still holds ends, as
-    /// its drops run (`docs/compiler/ownership.md`, "Suspension").
-    pub(super) fn loan_close_all(&mut self) {
+    /// A cancelled body's way out: every loan it still holds ends, unless
+    /// its cancel path's entry already ended them.
+    pub(super) fn loan_close_cancelled(&mut self) {
+        if !self.borrows.ended {
+            self.loan_close_all();
+        }
+    }
+
+    /// The entry of a cancel path, once a cancelled point's child is
+    /// cancelled: every loan the body still holds ends before the point's
+    /// releases and cleanup suites run, since a release may free a loan's
+    /// object (`docs/compiler/ownership.md`, "Suspension"). The
+    /// child's cancellation still runs under the loans it was lent.
+    /// Returns the mark to give back to [`Self::cancel_path_left`].
+    pub(super) fn cancel_path_entered(&mut self) -> bool {
+        self.loan_close_all();
+        std::mem::replace(&mut self.borrows.ended, true)
+    }
+
+    /// The end of a cancel path's emission ([`Self::cancel_path_entered`]).
+    pub(super) fn cancel_path_left(&mut self, outer: bool) {
+        self.borrows.ended = outer;
+    }
+
+    /// Ends every loan the body holds on this path; each is guarded by
+    /// its header local, so a loan already ended does not end twice.
+    fn loan_close_all(&mut self) {
         let mut begins: Vec<u32> = self.borrows.begins.keys().copied().collect();
         begins.sort_stable();
         for begin in begins {

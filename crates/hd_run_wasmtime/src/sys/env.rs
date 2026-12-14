@@ -3,11 +3,11 @@
 
 use wasmtime::{Caller, Val};
 
-use crate::host::{Host, Ret, int_arg, text};
+use crate::host::{Host, Ret, text, usize_arg};
 
 /// `Env.get`.
 pub(super) fn get(caller: &mut Caller<'_, Host>, params: &[Val]) -> wasmtime::Result<Ret> {
-    let name = text(caller, int_arg(params, 0)?)?;
+    let name = text(caller, usize_arg(params, 0)?)?;
     let host = caller.data_mut();
     let value = host.env_overlay.get(&name);
     Ok(if host.grants.covers_name("Env", &name) {

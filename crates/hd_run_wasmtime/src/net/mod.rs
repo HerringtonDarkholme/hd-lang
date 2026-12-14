@@ -11,7 +11,7 @@ use wasmtime::{Caller, Val};
 
 use crate::abi::HostMethod;
 use crate::host::offload::{finished, not_completed};
-use crate::host::{Host, Ret, bytes, int_arg};
+use crate::host::{Host, Ret, bytes, int_arg, usize_arg};
 use crate::runtime::reactor;
 
 pub(crate) mod client;
@@ -51,7 +51,7 @@ pub(crate) fn call(
         .map(|i| int_arg(params, i))
         .collect::<wasmtime::Result<Vec<_>>>()?;
     let b = match input {
-        Some(i) => bytes(caller, int_arg(params, i)?)?,
+        Some(i) => bytes(caller, usize_arg(params, i)?)?,
         None => Vec::new(),
     };
     let host = caller.data_mut();

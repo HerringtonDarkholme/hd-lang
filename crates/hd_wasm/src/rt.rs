@@ -1556,8 +1556,9 @@ pub fn entry(input: &Input<'_>, m: &mut Module) -> StageResult<()> {
 /// the runtime modules' inits give the instance its own runtime storage
 /// (`fn.crossing.global.runtime`); then it calls the function value in the
 /// third word, `thread_spawn`'s `run`, on the block. Once the work
-/// returned, it frees the instance's runtime tables ([`free_tables`]) and
-/// calls the function value in the fourth word, std's `exit`, which ends
+/// returned, it frees the instance's runtime tables ([`free_tables`]),
+/// drains a checked build's quarantine (§23.24), and calls the function
+/// value in the fourth word, std's `exit`, which ends
 /// the thread in the block's fifth word, its state, and retires its heap
 /// (`std.rt.thread`): the tables are freed while the instance still owns
 /// its heap and its frame region.
@@ -1603,6 +1604,11 @@ fn thread_start(m: &Module) -> Func {
     };
     call(&mut f, 8);
     free_tables(&mut f, m);
+    // A checked thread's quarantine goes back to its heap while the thread
+    // still owns it; its end frees through the plain allocator (§23.24).
+    if let Some(c) = m.runtime.checked {
+        f.call(Sym::Inst(c.drain_quarantine));
+    }
     call(&mut f, 12);
     f.op(Instruction::Else);
     // A thread that stopped never ended, so its two low bits are clear.

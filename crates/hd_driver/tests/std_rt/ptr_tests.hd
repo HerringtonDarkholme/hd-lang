@@ -17,7 +17,7 @@ use std.rt.memory.{
     store_u32,
     string_bytes,
 }
-use std.rt.checked.released
+use std.rt.checked.quarantined_bytes
 
 struct Body:
     mass: f64
@@ -33,6 +33,13 @@ fn fresh_page() -> usize:
     match grow(1):
         .Some(before) => before * 65536
         .None => panic("the heap cannot grow by one page")
+
+# The pages that a checked build's quarantine may keep from a loop's
+# allocations (crates/hd_wasm/DESIGN.md §23.24); an unchecked build has
+# none. Twice its bytes: the blocks it held when the loop began, of size
+# classes the loop may not allocate, and the loop's own that replace them.
+fn kept_pages() -> usize:
+    2 * ((quarantined_bytes() + 65535) / 65536)
 
 fn label(n: i32) -> string:
     "n$n"
@@ -169,9 +176,7 @@ tests:
             text := p.read()
             assert(text.len() > 1, "each value reads back")
             n = n + 1
-        # The checked runtime never reuses a block (crates/hd_wasm/DESIGN.md §23.24).
-        if released() == 0:
-            assert(pages() <= start + 1, "each value read back is released")
+        assert(pages() <= start + 1 + kept_pages(), "each value read back is released")
 
     it("a read written back leaves the value in the heap"):
         at := fresh_page()
@@ -202,8 +207,7 @@ tests:
             assert(peek(p).len() == 2, "each copy reads back")
             assert(count(q) == 1, "each borrow reads back")
             n = n + 1
-        if released() == 0:
-            assert(pages() <= start + 1, "each copy is released")
+        assert(pages() <= start + 1 + kept_pages(), "each copy is released")
         _ := p.read()
         _ := q.read()
 
@@ -252,8 +256,7 @@ tests:
             b.at(0).write([n, n])
             assert(b.at(0).read().len() == 2, "the value reads back")
             n = n + 1
-        if released() == 0:
-            assert(pages() <= start + 1, "each buffer is freed")
+        assert(pages() <= start + 1 + kept_pages(), "each buffer is freed")
 
     it("a string's bytes are its text, and a new string holds what is written"):
         text := label(+42)

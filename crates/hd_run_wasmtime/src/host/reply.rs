@@ -113,22 +113,19 @@ fn shared_heap_bytes(memory: &wasmtime::SharedMemory, start: usize, end: usize) 
     )
 }
 
-/// The exchange buffer's first `len` bytes: a host call's argument.
-pub(crate) fn bytes(caller: &mut Caller<'_, Host>, len: i64) -> wasmtime::Result<Vec<u8>> {
+/// The exchange buffer's first `len` bytes: a host call's argument. Its
+/// length crosses as a wasm32 `usize` ([`usize_arg`]).
+pub(crate) fn bytes(caller: &mut Caller<'_, Host>, len: usize) -> wasmtime::Result<Vec<u8>> {
     let Some(memory) = caller.data().memory else {
         return Err(Stop::Contract("the module has no exchange buffer".into()).into());
     };
     let data = memory.data(&*caller);
-    usize::try_from(len)
-        .ok()
-        .and_then(|n| data.get(..n))
-        .map(<[u8]>::to_vec)
-        .ok_or_else(|| {
-            Stop::Contract("an argument length is past the exchange buffer".into()).into()
-        })
+    data.get(..len).map(<[u8]>::to_vec).ok_or_else(|| {
+        Stop::Contract("an argument length is past the exchange buffer".into()).into()
+    })
 }
 
-pub(crate) fn text(caller: &mut Caller<'_, Host>, len: i64) -> wasmtime::Result<String> {
+pub(crate) fn text(caller: &mut Caller<'_, Host>, len: usize) -> wasmtime::Result<String> {
     Ok(String::from_utf8_lossy(&bytes(caller, len)?).into_owned())
 }
 
@@ -209,6 +206,9 @@ impl Ret {
     }
 }
 
+/// Argument `i`, a signed integer: an `i64`, or an `i32` whose sign means
+/// something (`fact`'s -1). An address, a length, a count or a handle is
+/// unsigned and reads with [`usize_arg`].
 pub(crate) fn int_arg(params: &[Val], i: usize) -> wasmtime::Result<i64> {
     match params.get(i) {
         Some(Val::I32(v)) => Ok(i64::from(*v)),
@@ -217,9 +217,10 @@ pub(crate) fn int_arg(params: &[Val], i: usize) -> wasmtime::Result<i64> {
     }
 }
 
-/// Argument `i`, a `usize` count, which crosses as an `i32`: its bits are
-/// the count.
-pub(crate) fn count_arg(params: &[Val], i: usize) -> wasmtime::Result<usize> {
+/// Argument `i`, a wasm32 `usize` (an address, a length or a count), which
+/// crosses as an `i32`: its bits are the value, past 2 GiB too. Every host
+/// import reads one through this.
+pub(crate) fn usize_arg(params: &[Val], i: usize) -> wasmtime::Result<usize> {
     match params.get(i) {
         Some(Val::I32(v)) => usize::try_from(v.cast_unsigned())
             .map_err(|_| Stop::Contract(format!("argument {i} does not fit a usize")).into()),
@@ -246,4 +247,19 @@ fn result_len(len: i64) -> wasmtime::Result<i32> {
 /// A handle argument; one that no `i32` holds names no operation.
 pub(crate) fn handle(h: i64) -> i32 {
     i32::try_from(h).unwrap_or(-1)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A wasm32 address past 2 GiB arrives as a negative `i32`; its bits
+    /// are the address, which `int_arg` would have sign-extended.
+    #[test]
+    fn an_address_past_two_gib_reads_unsigned() {
+        let address: u32 = 0x81CC_A418;
+        let params = [Val::I32(address.cast_signed())];
+        assert_eq!(usize_arg(&params, 0).ok(), usize::try_from(address).ok());
+        assert!(int_arg(&params, 0).is_ok_and(|v| v < 0));
+    }
 }

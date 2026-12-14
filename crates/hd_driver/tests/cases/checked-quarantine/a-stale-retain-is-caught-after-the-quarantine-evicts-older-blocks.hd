@@ -1,0 +1,22 @@
+# @dump: stdout
+# @build: std checked
+# A checked build's quarantine (crates/hd_wasm/DESIGN.md §23.24) gives its
+# oldest freed blocks back to the allocator once it holds more than its
+# budget, so the heap stays bounded. After a full eviction cycle, the
+# block freed last is still quarantined: a retain through a stale address
+# panics `count-audit`.
+use std.rt.checked.{allocate, free, quarantined_bytes, retain}
+use std.rt.memory.store_u32
+
+pub fn main() -> void $ Console:
+    let i: usize = 0
+    while i < 40:
+        free(allocate(65536))
+        i = i + 1
+    println("within the budget: ${quarantined_bytes() <= 1048576}")
+    stale := allocate(24)
+    store_u32(stale, 1)
+    store_u32(stale + 4, 0)
+    free(stale)
+    retain(stale)
+    println("not reached")

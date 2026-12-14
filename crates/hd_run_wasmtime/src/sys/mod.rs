@@ -5,7 +5,7 @@
 use wasmtime::{Caller, Val};
 
 use crate::abi::{HostMethod, Id};
-use crate::host::{Host, Ret, Stop, int_arg};
+use crate::host::{Host, Ret, Stop, usize_arg};
 
 mod clock;
 mod env;
@@ -35,12 +35,7 @@ pub(crate) fn call(
             Ret::int(i64::from_le_bytes(b))
         }
         Id::RandomFill => {
-            // The ABI count is an unsigned 32-bit value.
-            let b = random(u32::from_le_bytes(
-                int_arg(params, 0)?.to_le_bytes()[..4]
-                    .try_into()
-                    .unwrap_or([0; 4]),
-            ) as usize)?;
+            let b = random(usize_arg(params, 0)?)?;
             Ret::value(&b)
         }
         Id::SysOs | Id::SysArch | Id::SysHostname | Id::SysCpuCount => {
@@ -50,7 +45,7 @@ pub(crate) fn call(
             Ret::encoded(platform::location(method.name, caller.data_mut()))
         }
         Id::SysAbsolute => {
-            let bytes = crate::host::bytes(caller, int_arg(params, 0)?)?;
+            let bytes = crate::host::bytes(caller, usize_arg(params, 0)?)?;
             let path =
                 <crate::abi::Path as crate::codec::Wire>::dec(&mut crate::codec::Dec::new(&bytes))?;
             Ret::encoded(platform::absolute(&path.0, caller.data_mut()))

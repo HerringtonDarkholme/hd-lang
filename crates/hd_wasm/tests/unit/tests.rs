@@ -2076,6 +2076,7 @@ fn null_release_compaction_preserves_checked_observations() {
         no_op_counts: Hash128(0),
         skipped_test: Hash128(0),
         skipped_tests: Hash128(0),
+        drain_quarantine: Hash128(0),
         report: None,
     });
     let key = Sym::Inst(Hash128(30_005));

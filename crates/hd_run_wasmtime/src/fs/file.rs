@@ -41,7 +41,7 @@ use wasmtime::{Caller, Val};
 use crate::abi::{EntryKind, File, FileTimes, FileWriter, FsError, Id, IoError, SeekFrom};
 use crate::codec::{Dec, Enc, Wire, encode};
 use crate::host::offload::{finished, not_completed, pending};
-use crate::host::{Host, Ret, Stop, bytes, count_arg, int_arg};
+use crate::host::{Host, Ret, Stop, bytes, int_arg, usize_arg};
 use crate::runtime::native_io::io_error;
 use crate::runtime::reactor::{Done, Owner};
 
@@ -158,19 +158,19 @@ pub(crate) fn call(
     // is borrowed.
     let written = match id {
         Id::FsWriteFileWriterWrite | Id::FsReadFileWrite => {
-            let encoded = bytes(caller, int_arg(params, 1)?)?;
+            let encoded = bytes(caller, usize_arg(params, 1)?)?;
             Vec::<u8>::dec(&mut Dec::new(&encoded))?
         }
         _ => Vec::new(),
     };
     let seek_from = if id == Id::FsReadFileSeek {
-        let encoded = bytes(caller, int_arg(params, 1)?)?;
+        let encoded = bytes(caller, usize_arg(params, 1)?)?;
         Some(SeekFrom::dec(&mut Dec::new(&encoded))?)
     } else {
         None
     };
     let times = if id == Id::FsReadFileSetTimes {
-        let encoded = bytes(caller, int_arg(params, 1)?)?;
+        let encoded = bytes(caller, usize_arg(params, 1)?)?;
         Some(FileTimes::dec(&mut Dec::new(&encoded))?)
     } else {
         None
@@ -295,7 +295,7 @@ pub(crate) fn call(
     // a pipe or device has neither, and its error comes back at once.
     if id == Id::FsReadFileReadAt {
         let offset = u64::try_from(int_arg(params, 1)?).unwrap_or(u64::MAX);
-        let max = count_arg(params, 2)?;
+        let max = usize_arg(params, 2)?;
         return Ret::ready(chunk(read_at(&open.file, offset, max)));
     }
     if id == Id::FsReadFileSize {
@@ -304,7 +304,7 @@ pub(crate) fn call(
             &size.map_err(|error| io_error(&error, format!("size: {error}"))),
         ));
     }
-    let max = count_arg(params, 1)?;
+    let max = usize_arg(params, 1)?;
     let (file, special) = (Arc::clone(&open.file), open.special);
     if !special {
         return Ret::ready(chunk(read_regular(&file, max)));

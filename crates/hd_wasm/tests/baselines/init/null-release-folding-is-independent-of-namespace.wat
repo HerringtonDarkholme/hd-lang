@@ -90,7 +90,7 @@
           br 1
         end
     ;; 15 |         .Some(_) => panic("unexpected reference")
-        i32.const 832 ;; &"unexpected reference"
+        i32.const 924 ;; &"unexpected reference"
         i32.const 20
         i32.const 5
         call_indirect $table0 (param i32 i32)
@@ -214,7 +214,7 @@
         return
       end
     ;; 15 |         .Some(_) => panic("unexpected reference")
-      i32.const 832 ;; &"unexpected reference"
+      i32.const 924 ;; &"unexpected reference"
       i32.const 20
       i32.const 5
       call_indirect $table0 (param i32 i32)

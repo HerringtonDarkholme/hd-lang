@@ -767,6 +767,7 @@ impl Em<'_, '_, '_> {
         // The cancel block runs as fresh code.
         self.f.i32(0);
         self.f.set(pc);
+        let outer = self.cancel_path_entered();
         // The point's cancel block: the releases of what the point holds,
         // then the suites of the cleanup scopes around it and a cancelled
         // `Return` (`own::scopes`).
@@ -786,6 +787,7 @@ impl Em<'_, '_, '_> {
             Some(blk) => self.block_into(blk, None)?,
             None => self.leave_cancelled(i),
         }
+        self.cancel_path_left(outer);
         self.close();
         Ok(())
     }
@@ -820,7 +822,9 @@ impl Em<'_, '_, '_> {
         self.f.op(I::I32Eqz);
         self.f.op(I::BrIf(1));
         self.close();
+        let outer = self.cancel_path_entered();
         self.block_into(blk, None)?;
+        self.cancel_path_left(outer);
         self.close();
         Ok(())
     }
@@ -1504,7 +1508,7 @@ impl Em<'_, '_, '_> {
             cancelled.is_some(),
             "emit::instance must install cancellation state"
         );
-        self.loan_close_all();
+        self.loan_close_cancelled();
         if self.counting
             && let Some(cancelled) = cancelled
         {

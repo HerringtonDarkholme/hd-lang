@@ -70,7 +70,14 @@
 //!    local's value. It delays the local's drop (insertion counts it) but
 //!    never makes a read of the local a copy (the move and derivation
 //!    passes skip it). A local moved out before such a use has no drop,
-//!    and one still owned there drops after it.
+//!    and one still owned there drops after it. A call that views a
+//!    value's memory as an address (`CallMemory::Derive`:
+//!    `string_bytes(text)`) makes the same raw uses of what it views: of
+//!    a local it reads, and of a value no local holds (a call's result, a
+//!    temporary's field, [`viewed_values`]), whose drop insertion places
+//!    after them too. This is Go's `runtime.KeepAlive`, which the passes
+//!    apply, so no lowering or std function has to; the verifier checks
+//!    it on its own analysis (`ir::owned::raw_owners`).
 //! 8. **Frame environments** (#2918, [`plan_cells`]). A closure of the
 //!    root that makes a function object, whose value never leaves the
 //!    frame by rule 6's escapes and that no aggregate holds (a release
@@ -149,6 +156,9 @@ pub(crate) struct Tables {
     /// Per value and per local: whether it may become an address
     /// ([`addresses`]).
     addr: Vec<bool>,
+    /// Per value: whether a call views its memory as an address
+    /// (`CallMemory::Derive`: `string_bytes(text)`'s `text`).
+    viewed: Vec<bool>,
     /// Per local, the places in it a read of which may become an address:
     /// records of a length and that many step codes
     /// ([`PlaceView::push_steps`]).
@@ -397,7 +407,9 @@ impl Tables {
             changed |= self.hold(l, m.clone());
         }
         for k in holders.bits() {
-            changed |= self.hold(self.cands[k], m.clone());
+            if let Some(&l) = self.cands.get(k).filter(|&&l| l != NONE) {
+                changed |= self.hold(l, m.clone());
+            }
         }
         if direct.is_none() && holders == 0 {
             changed |= grow(&mut self.out, m);
@@ -411,7 +423,10 @@ impl Tables {
         let mut out = Origins::default();
         if !self.round.is_empty() {
             for k in m.bits() {
-                let (first, end) = self.round[self.cands[k] as usize];
+                let Some(&c) = self.cands.get(k).filter(|&&c| c != NONE) else {
+                    continue;
+                };
+                let (first, end) = self.round[c as usize];
                 if first != NONE && !(first..=end).contains(&self.decl[l as usize]) {
                     out |= Origins::bit(k);
                 }
@@ -424,7 +439,9 @@ impl Tables {
     fn holdings(&self, m: &Origins) -> Origins {
         let mut out = Origins::default();
         for k in m.bits() {
-            out |= self.fact(Column::Held, self.cands[k] as usize);
+            if let Some(&c) = self.cands.get(k).filter(|&&c| c != NONE) {
+                out |= self.fact(Column::Held, c as usize);
+            }
         }
         out
     }
@@ -1275,6 +1292,20 @@ fn root_uses(
     for c in 0..b.len() {
         super::lent_values(b, cx, c, &mut lent);
         lent_reads.extend_from_slice(&lent);
+        // A call whose result is an address into its argument's memory
+        // (`string_bytes(text)`) lends that argument as a raw view: what
+        // the address reaches lives in the value read, so each raw use of
+        // the address is a use of its local (rule 7), and the local's drop
+        // follows the last write through it, as Go's `runtime.KeepAlive`
+        // asks by hand.
+        if b.tags[c] == Tag::Call
+            && let Some(callee) = b.callee(c)
+            && let CallMemory::Derive(k) = cx.call_memory(&callee)
+            && let Some(&v) = b.call_args(c).get(usize::from(k))
+            && Ref(v).as_inst().is_some()
+        {
+            lent_reads.push(v);
+        }
     }
     lent_reads.sort_stable();
     lent_reads.dedup();
@@ -1321,7 +1352,7 @@ fn root_uses(
         .iter()
         .map(|&l| (l, l | crate::ir::place::BARE_LOCAL))
         .collect();
-    origin_uses(b, cx, &mut extra, &targets, |i, k, kind| {
+    origin_uses(b, cx, &mut extra, &targets, &[], |i, k, kind| {
         uses(i, locals[k], false, kind);
     });
 }
@@ -1434,6 +1465,7 @@ fn extra_cell_uses(
             ..Tables::default()
         },
         &targets,
+        &[],
         |i, k, kind| uses(i, locals[k], false, kind),
     );
 }
@@ -1442,6 +1474,55 @@ fn extra_cell_uses(
 /// frame-origin fixed point, but seed each field separately and leave
 /// frame planning and reference flags alone. The returned bits escaped
 /// the body's tracked locals and cannot be moved based on local liveness.
+/// Rule 7 for a value no local holds: each value whose own memory a call
+/// views as an address (`string_bytes(new_string(n))`, or a field of a
+/// temporary, `string_bytes(named().text)`), and each use of what may
+/// point into it, as (value, instruction). A raw write through the
+/// address after the value's last use of its own is such a use, so the
+/// value's drop follows it, as a local's does. 64 values per run.
+pub(crate) fn viewed_values(b: &Body, cx: &dyn OwnCx, mut uses: impl FnMut(u32, u32)) {
+    let mut viewed = Vec::new();
+    for c in 0..b.len() {
+        if b.tags[c] != Tag::Call {
+            continue;
+        }
+        let Some(callee) = b.callee(c) else {
+            continue;
+        };
+        let CallMemory::Derive(k) = cx.call_memory(&callee) else {
+            continue;
+        };
+        let Some(x) = b
+            .call_args(c)
+            .get(usize::from(k))
+            .and_then(|&v| Ref(v).as_inst())
+        else {
+            continue;
+        };
+        let x = x.0 as usize;
+        // The argument itself, or the value whose in-place part it reads.
+        let root = if matches!(b.tags[x], Tag::Read | Tag::Ref) {
+            let view = b.view(b.data[x][0]);
+            match view.root {
+                Root::Value(v) if view.in_place(b) => Some(v),
+                _ => None,
+            }
+        } else {
+            Some(u32_of(x))
+        };
+        viewed.extend(root.filter(|&v| (v as usize) < b.len()));
+    }
+    viewed.sort_stable();
+    viewed.dedup();
+    for chunk in viewed.chunks(64) {
+        let mut t = Tables {
+            whole: true,
+            ..Tables::default()
+        };
+        origin_uses(b, cx, &mut t, &[], chunk, |i, k, _| uses(chunk[k], i));
+    }
+}
+
 pub(crate) fn part_uses(
     b: &Body,
     cx: &dyn OwnCx,
@@ -1451,19 +1532,24 @@ pub(crate) fn part_uses(
 ) -> u64 {
     debug_assert!(targets.len() <= 64);
     t.undecided = false;
-    origin_uses(b, cx, t, targets, &mut uses);
+    origin_uses(b, cx, t, targets, &[], &mut uses);
     t.out.first_word()
 }
 
+/// The uses of what may point into each of `targets`, (local, place
+/// word), then into each of `values`, by bit in that order: `uses` gets
+/// (instruction, bit, kind). A value target is a root value whose own
+/// parts are read in place, so what lives on it starts from the value.
 fn origin_uses(
     b: &Body,
     cx: &dyn OwnCx,
     t: &mut Tables,
     targets: &[(u32, u32)],
+    values: &[u32],
     mut uses: impl FnMut(u32, usize, UseKind),
 ) {
     t.out = Origins::default();
-    if targets.is_empty() {
+    if targets.is_empty() && values.is_empty() {
         return;
     }
     let (n, locals) = (b.len(), b.local_ty.len());
@@ -1481,6 +1567,16 @@ fn origin_uses(
     fill(&mut t.held, locals, Origins::default());
     fill(&mut t.dep, n, Origins::default());
     fill(&mut t.ldep, locals, Origins::default());
+    // A value target has no local, so no slot holds it: its bit's
+    // candidate is `NONE`, which `stored`, `hold` and `holdings` skip.
+    for (j, &v) in values.iter().enumerate() {
+        t.cands.push(NONE);
+        t.grow_fact(
+            Column::Dependency,
+            v as usize,
+            Origins::bit(targets.len() + j),
+        );
+    }
     addresses(b, cx, t);
     index_loans(b, t);
     let mut ops = std::mem::take(&mut t.ops);
@@ -1600,6 +1696,7 @@ fn grow(set: &mut Origins, m: Origins) -> bool {
 /// field path), not the body.
 fn addresses(b: &Body, cx: &dyn OwnCx, t: &mut Tables) {
     fill(&mut t.addr, b.len(), false);
+    fill(&mut t.viewed, b.len(), false);
     t.laddr.truncate(b.local_ty.len());
     t.laddr.iter_mut().for_each(Vec::clear);
     t.laddr.resize_with(b.local_ty.len(), Vec::new);
@@ -1684,6 +1781,11 @@ fn addresses(b: &Body, cx: &dyn OwnCx, t: &mut Tables) {
                         && let Some(&v) = b.call_args(i).get(usize::from(k))
                     {
                         ops.push(v);
+                        if let Some(x) = Ref(v).as_inst()
+                            && let Some(seen) = t.viewed.get_mut(x.0 as usize)
+                        {
+                            *seen = true;
+                        }
                     }
                 }
                 Tag::Prim | Tag::Block | Tag::Call | Tag::CallValue | Tag::Intrinsic
@@ -1947,8 +2049,14 @@ fn step(b: &Body, cx: &dyn OwnCx, t: &mut Tables, ops: &mut Vec<super::Operand>,
             // `self` to the local) lives on that storage, as one read
             // through a reference to it does: the local owns what the
             // address points to.
+            // So does a read of a local's value whose memory a call views
+            // as an address (`string_bytes(text)`): the address points
+            // into what the local holds.
             let through = p.steps(b).any(|s| s == Proj::Deref)
-                || (b.tags[i] == Tag::Read && t.addr[i] && address_read(b, cx, i));
+                || (b.tags[i] == Tag::Read
+                    && t.addr[i]
+                    && (address_read(b, cx, i)
+                        || t.viewed.get(i) == Some(&true) && p.in_place(b) && p.local().is_some()));
             root | if through {
                 t.place(b, a)
                     .map_or_else(Origins::default, |(lies, _)| lies)

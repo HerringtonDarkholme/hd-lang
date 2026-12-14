@@ -1,0 +1,19 @@
+# @dump: stdout
+# @build: std checked
+# A checked build's quarantine (crates/hd_wasm/DESIGN.md §23.24) checks a
+# block's poison as the block leaves it for the allocator: a write through
+# a stale address while the block was quarantined panics `count-audit`
+# then, naming the block and the offset of the write.
+use std.rt.checked.{allocate, free}
+use std.rt.memory.store_u32
+
+pub fn main() -> void $ Console:
+    stale := allocate(24)
+    free(stale)
+    store_u32(stale + 8, 7)
+    println("written after its free")
+    let i: usize = 0
+    while i < 40:
+        free(allocate(65536))
+        i = i + 1
+    println("not reached")

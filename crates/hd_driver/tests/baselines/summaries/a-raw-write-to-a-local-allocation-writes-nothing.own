@@ -64,7 +64,7 @@ fn taken_then_write(mut strings: List[string]) -> void:
 >   %1 = Store [$12] %0 : ()
 >   %2 = Call std/rt.memory/new_string[] (1:usize) : string
 >   %3 = Store [$1] %2 : ()
->   %80 = Block - : ()
+>   %79 = Block - : ()
     strings.push(result)
 >   %4 = Block - : ()
 >   %5 = Block - : ()
@@ -138,11 +138,10 @@ fn taken_then_write(mut strings: List[string]) -> void:
 >   %73 = If %70 [%72 -] : ()
 >   %74 = FlagClear [$0] #12 : ()
     string_bytes(result).write(65)
->   %75 = Read move [$1] : string
->   %76 = Intrinsic Empty [] : ()
->   %77 = Call std/rt.memory/string_bytes[] (%75) : Ptr[u8]
->   %78 = Drop [%75] : ()
->   %79 = Store [ptr %77] 65:u8 : ()
+>   %75 = Read borrow [$1] : string
+>   %76 = Call std/rt.memory/string_bytes[] (%75) : Ptr[u8]
+>   %77 = Store [ptr %76] 65:u8 : ()
+>   %78 = Drop [$1] : ()
 >   exit sub 0 drops [$0]
 >   storage sub 0: $11 slot
 >   summary kept [$0] writes

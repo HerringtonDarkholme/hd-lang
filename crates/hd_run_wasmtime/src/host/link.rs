@@ -7,7 +7,7 @@ use super::Stop;
 use super::boundary::{self, Data, Delivery};
 use super::call::call;
 use super::kind::{Kind, Record};
-use super::reply::{Ret, Value, bytes, int_arg, int_val};
+use super::reply::{Ret, Value, bytes, int_val, usize_arg};
 use super::state::Host;
 use crate::profiles::RuntimeProfile;
 
@@ -211,7 +211,7 @@ impl Site {
             }
         }
         if let Some(i) = self.input {
-            args.extend(bytes(caller, int_arg(params, i)?)?);
+            args.extend(bytes(caller, usize_arg(params, i)?)?);
         }
         Ok(args)
     }

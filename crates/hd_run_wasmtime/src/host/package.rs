@@ -27,7 +27,7 @@ use hd_run::{Consent, StartError};
 use wasmtime::Linker;
 
 use super::boundary::{self, Data, Delivery, Form, Len, Region};
-use super::reply::{bytes, handle, int_arg, int_val};
+use super::reply::{bytes, handle, int_arg, int_val, usize_arg};
 use super::{Host, Stop};
 use crate::native::c::{CTable, Library, Provider};
 use crate::native::c_trampoline::{CType, Sig, Trampoline};
@@ -974,7 +974,7 @@ pub(crate) fn define(
                         let args = if params.len() == usize::from(on_handle) {
                             Vec::new()
                         } else {
-                            bytes(caller, int_arg(params, usize::from(on_handle))?)?
+                            bytes(caller, usize_arg(params, usize::from(on_handle))?)?
                         };
                         let host = caller.data_mut();
                         let answer = if on_handle {

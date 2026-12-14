@@ -2758,7 +2758,7 @@
       end
       i32.const 1274 ;; &"index-out-of-bounds"
       i32.const 19
-      i32.const 2330 ;; &"list slice out of bounds"
+      i32.const 2421 ;; &"list slice out of bounds"
       i32.const 24
       i32.const 19
       call_indirect $table0 (param i32 i32 i32 i32)

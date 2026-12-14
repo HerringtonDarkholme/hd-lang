@@ -402,7 +402,7 @@ function fileMethods(
         return waitFile(fsClient, started);
       }
       try {
-        return Ok(readOpen(open.fd, max >>> 0, open));
+        return Ok(readOpen(open.fd, max, open));
       } catch (error) {
         return Err(ioError(error, `read: ${(error as Error).message}`));
       }
@@ -423,7 +423,7 @@ function fileMethods(
         return Err({ tag: "Other", message: "read_at: not a regular file" });
       }
       try {
-        return Ok(readOpenAt(open.fd, BigInt.asUintN(64, BigInt(offset)), max >>> 0));
+        return Ok(readOpenAt(open.fd, BigInt.asUintN(64, BigInt(offset)), max));
       } catch (error) {
         return Err(ioError(error, `read_at: ${(error as Error).message}`));
       }

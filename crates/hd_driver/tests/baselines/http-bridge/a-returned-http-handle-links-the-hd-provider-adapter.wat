@@ -543,7 +543,7 @@
       i32.const 0
       local.set $t0
       local.get $t1
-      i32.const 8852 ;; &vtable[]
+      i32.const 8944 ;; &vtable[]
       local.set $t0
       local.set $t2
       i32.const 0
@@ -995,6 +995,6 @@
     i32.const 1
     i32.store $heap offset=220
     local.get $t20
-    i32.const 7772 ;; &vtable[]
+    i32.const 7864 ;; &vtable[]
   )
 )

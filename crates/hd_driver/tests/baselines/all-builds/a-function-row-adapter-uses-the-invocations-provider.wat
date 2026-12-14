@@ -149,7 +149,7 @@
   (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $t0 i32) (local $callback i32) (local $t1 i32) (local $t2 i32) (local $t3 i32)
     ;; 29 |     let callback: fn() -> i32 $ Named = original
     block
-      i32.const 904 ;; &vtable[original#adapter]
+      i32.const 996 ;; &vtable[original#adapter]
       local.set $t0
       i32.const 8
       i32.const -2147450878
@@ -182,7 +182,7 @@
       i32.const 0
       local.set $t0
       local.get $t1
-      i32.const 892 ;; &vtable[]
+      i32.const 984 ;; &vtable[]
       local.set $t0
       local.set $t2
       i32.const 0
@@ -237,7 +237,7 @@
       i32.const 0
       local.set $t0
       local.get $t1
-      i32.const 892 ;; &vtable[]
+      i32.const 984 ;; &vtable[]
       local.set $t0
       local.set $t2
       i32.const 0
@@ -430,7 +430,7 @@
     i32.const 7
     i32.store $heap
     local.get $callback
-    i32.const 828 ;; &vtable[original#adapter]
+    i32.const 920 ;; &vtable[original#adapter]
     i32.store $heap offset=4
     local.get $callback
     ;; 30 |     $.with(Named=box(S { n: 4 })):
@@ -455,7 +455,7 @@
     local.get $t1
     i32.store $heap offset=24
     local.get $t2
-    i32.const 816 ;; &vtable[]
+    i32.const 908 ;; &vtable[]
     i32.store $heap offset=28
     local.get $t1
     if
@@ -508,7 +508,7 @@
     local.get $t1
     i32.store $heap offset=24
     local.get $t2
-    i32.const 816 ;; &vtable[]
+    i32.const 908 ;; &vtable[]
     i32.store $heap offset=28
     local.get $t1
     if

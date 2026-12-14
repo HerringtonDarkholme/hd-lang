@@ -60,7 +60,7 @@ pub use boundary::Wrapped;
 pub use link::{deadlock, define, unsupported_message};
 pub(crate) use link::{define_session, define_test};
 pub(crate) use output::OutputError;
-pub(crate) use reply::{Ret, bytes, count_arg, deliver_batch, handle, int_arg, text};
+pub(crate) use reply::{Ret, bytes, deliver_batch, handle, int_arg, text, usize_arg};
 pub use reply::{complete, heap_bytes};
 pub(crate) use state::StepHost;
 pub(crate) use state::working_directory;
