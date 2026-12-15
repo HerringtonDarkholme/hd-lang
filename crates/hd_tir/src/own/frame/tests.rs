@@ -371,8 +371,8 @@ fn closure_chains(width: usize, depth: usize, escape: bool) -> Body {
 }
 
 /// Rule 8's planning moves a closure's environment to the frame when its
-/// value only reaches a call that keeps nothing, at most 64 a body, and
-/// its work is linear in the body: tenfold width or fiftyfold depth
+/// value only reaches a call that keeps nothing, however many a body
+/// has, and its work is linear in the body: tenfold width or fiftyfold depth
 /// multiplies the transfers at most so.
 #[test]
 fn frame_environments_are_planned_in_linear_work_at_width_and_depth() {
@@ -399,12 +399,8 @@ fn frame_environments_are_planned_in_linear_work_at_width_and_depth() {
                 }
             },
         );
-        assert_eq!(
-            flagged(&body),
-            width.min(64),
-            "width {width}, depth {depth}"
-        );
-        assert_eq!(copied.len(), width.min(64));
+        assert_eq!(flagged(&body), width, "width {width}, depth {depth}");
+        assert_eq!(copied.len(), width);
         assert!(
             cx.transfers.get() < 64 * body.len(),
             "linear at width {width}, depth {depth}: {} transfers for {} instructions",

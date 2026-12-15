@@ -7,8 +7,8 @@
 //!
 //! 1. **Candidates.** A local of the root sub-body, a parameter too but
 //!    not a capture, every `Ref` of whose storage is local
-//!    (`ref_word::LOCAL`) there, in a root with no suspension point; the
-//!    first 64. A parameter's value moves into its slot at entry.
+//!    (`ref_word::LOCAL`) there, in a root with no suspension point,
+//!    however many. A parameter's value moves into its slot at entry.
 //! 2. **Origins.** Per value and local, the candidates it may point into,
 //!    as the checker solves them (`hd_check/src/dep_results.rs`) but over
 //!    this body, where the inliner binds parameters to locals: a `Ref`
@@ -657,7 +657,7 @@ fn analyze(
             if !cells && topo.sub[i] != 0 {
                 continue;
             }
-            if t.bad[l] == cells && t.bit[l] == 0 && t.cands.len() < 64 {
+            if t.bad[l] == cells && t.bit[l] == 0 {
                 t.bit[l] = Origins::bit(t.cands.len());
                 t.cands.push(u32_of(l));
             }
@@ -690,7 +690,7 @@ fn analyze(
     }
     escape_exits(b, t);
     t.ops = ops;
-    let tracked = Origins::Small(u64::MAX >> (64 - t.cands.len()));
+    let tracked = Origins::below(t.cands.len());
     let frame = tracked.without(&t.out);
     t.frame = frame.clone();
     let mut ops = std::mem::take(&mut t.ops);
@@ -801,10 +801,12 @@ fn rounds(b: &Body, topo: &Topology, t: &mut Tables) {
 /// `t.envs`, and the bits returned are the frame cells' and their
 /// locals'.
 ///
-/// Cost: one pass to number at most 64 candidates, then a worklist over
-/// the body's transfers: a fact only grows, by at most 64 bits, and each
-/// growth schedules only the transfers that read it, so the work is
-/// O(64 * (instructions + fact reads)), whatever the loop nesting.
+/// Cost: one pass to number the candidates, then a worklist over the
+/// body's transfers: a fact only grows, by at most one bit per
+/// candidate, and each growth schedules only the transfers that read it,
+/// so the work is O(candidates a fact holds * (instructions + fact
+/// reads)), whatever the loop nesting. A fact keeps only its nonzero
+/// words, so independent references cost one bit each.
 fn plan_cells(b: &Body, topo: &Topology, cx: &dyn OwnCx, t: &mut Tables) -> Origins {
     let (n, locals) = (b.len(), b.local_ty.len());
     t.cells = true;
@@ -884,11 +886,7 @@ fn plan_cells(b: &Body, topo: &Topology, cx: &dyn OwnCx, t: &mut Tables) -> Orig
     for copies in [false, true] {
         for i in (0..n).filter(|&i| b.tags[i] == Tag::Closure && topo.sub[i] == 0) {
             for (l, _) in closure_caps(b, i) {
-                if lent[l.idx()].is_some() == copies
-                    && !t.bad[l.idx()]
-                    && t.bit[l.idx()] == 0
-                    && t.cands.len() < 64
-                {
+                if lent[l.idx()].is_some() == copies && !t.bad[l.idx()] && t.bit[l.idx()] == 0 {
                     t.bit[l.idx()] = Origins::bit(t.cands.len());
                     t.cands.push(l.raw());
                 }
@@ -897,7 +895,7 @@ fn plan_cells(b: &Body, topo: &Topology, cx: &dyn OwnCx, t: &mut Tables) -> Orig
         if copies {
             for &(_, l) in &t.coerces {
                 let l = l as usize;
-                if !t.bad[l] && t.bit[l] == 0 && t.cands.len() < 64 {
+                if !t.bad[l] && t.bit[l] == 0 {
                     t.bit[l] = Origins::bit(t.cands.len());
                     t.cands.push(u32_of(l));
                 }
@@ -905,7 +903,7 @@ fn plan_cells(b: &Body, topo: &Topology, cx: &dyn OwnCx, t: &mut Tables) -> Orig
         } else {
             for &(sub, capture) in &b.inlined.shared {
                 let l = b.cap_local[capture as usize];
-                if sub.raw() == 0 && !t.bad[l.idx()] && t.bit[l.idx()] == 0 && t.cands.len() < 64 {
+                if sub.raw() == 0 && !t.bad[l.idx()] && t.bit[l.idx()] == 0 {
                     t.bit[l.idx()] = Origins::bit(t.cands.len());
                     t.cands.push(l.raw());
                 }
@@ -944,7 +942,7 @@ fn plan_cells(b: &Body, topo: &Topology, cx: &dyn OwnCx, t: &mut Tables) -> Orig
     t.work = None;
     escape_exits(b, t);
     t.ops = ops;
-    let kept = Origins::Small(u64::MAX >> (64 - t.cands.len())).without(&t.out);
+    let kept = Origins::below(t.cands.len()).without(&t.out);
     // A frame environment is a function value only locals and calls hold:
     // an aggregate's release finds its count through the block that holds
     // it, and a thread's stack is such a block.

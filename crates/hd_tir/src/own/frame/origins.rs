@@ -27,6 +27,16 @@ impl Origins {
         }
     }
 
+    /// The bits `0..n`: every candidate of `n`.
+    pub(super) fn below(n: usize) -> Self {
+        let full = n / 64;
+        let mut words: Vec<(usize, u64)> = (0..full).map(|k| (k, u64::MAX)).collect();
+        if !n.is_multiple_of(64) {
+            words.push((full, u64::MAX >> (64 - n % 64)));
+        }
+        Self::packed(words)
+    }
+
     pub(super) fn first_word(&self) -> u64 {
         self.words()
             .next()
