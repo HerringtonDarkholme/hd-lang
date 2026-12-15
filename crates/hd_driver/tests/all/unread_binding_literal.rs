@@ -13,6 +13,10 @@ const PROGRAM: &str = include_str!("programs/unread_binding_literal/with_table.h
 const WITHOUT_TABLE: &str = include_str!("programs/unread_binding_literal/without_table.hd");
 
 fn wasm(program: &str, level: OptLevel, profile: BuildProfile) -> Vec<u8> {
+    wasm_with(program, level, profile, false)
+}
+
+fn wasm_with(program: &str, level: OptLevel, profile: BuildProfile, origins: bool) -> Vec<u8> {
     let mut src = MemorySources::default();
     src.insert("main.hd", program);
     let store = MemoryStore::default();
@@ -20,6 +24,7 @@ fn wasm(program: &str, level: OptLevel, profile: BuildProfile) -> Vec<u8> {
     let packages = Packages {
         level,
         build_profile: profile,
+        instruction_origins: origins,
         ..Packages::default()
     };
     let goal = Goal::Program {
@@ -69,5 +74,32 @@ fn an_unread_binding_literal_leaves_its_bytes_out() {
             built,
             "{level:?}: no other change"
         );
+    }
+}
+
+/// std's CRC-32 tables, which std's unit stores at its cycle's first init
+/// (`serde`'s, which `parse` reaches): no linked function reads them, so
+/// the link drops that store and places none of their values (dead data,
+/// as LLVM's `GlobalDCE` drops a global nothing names), and the instruction
+/// origins, which name each function's static data, name none of them.
+#[test]
+fn a_std_table_no_linked_function_reads_leaves_its_values_out() {
+    let program = include_str!("programs/unread_binding_literal/std_table_unread.hd");
+    for (level, profile) in [
+        (OptLevel::Dev, BuildProfile::Checked),
+        (OptLevel::Optimized, BuildProfile::Release),
+    ] {
+        let built = wasm_with(program, level, profile, true);
+        assert!(
+            !holds(&data(&built), 0x7707_3096),
+            "{level:?}: CRC-32 table 0's entry 1"
+        );
+        let ran = super::release_profile_run::run_wasm("unread-binding-literal-std", &built);
+        assert!(
+            ran.status.success(),
+            "{}",
+            String::from_utf8_lossy(&ran.stderr)
+        );
+        assert_eq!(String::from_utf8_lossy(&ran.stdout), "[1]\n");
     }
 }

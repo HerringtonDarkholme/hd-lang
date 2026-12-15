@@ -1454,7 +1454,9 @@ fn const_globals(
     };
     for id in input.order {
         let key = input.collected.table.key[id.idx()];
-        if !inits.contains(&key) {
+        // An init an earlier input ran stored its values then; a session
+        // extension keeps them and places none of their data again.
+        if !inits.contains(&key) || previous.is_some_and(|p| p.ran(key)) {
             continue;
         }
         let Some(b) = (input.body)(*id) else {

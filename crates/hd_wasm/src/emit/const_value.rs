@@ -76,9 +76,12 @@ impl Em<'_, '_, '_> {
                 self.f.u32(len);
                 self.f.push(crate::bulk::copy(HEAP, HEAP));
             }
-            // A checked build's teardown releases what the binding then
-            // holds, as it does a stored binding's: a list grown off its
-            // static values holds a room on the heap.
+            // A checked build's teardown releases what a written binding
+            // then holds, as it does a stored binding's: a list grown off
+            // its static values holds a room on the heap. An unwritten
+            // one holds only static values, which no count changes, so
+            // its teardown reads nothing and its data stays out when no
+            // code reads it.
             if let Some(at) = self.m.addressed.get(&v.binding).copied() {
                 let m = mem_of(self.pool(), self.env(), v.ty)?;
                 for (leaf, &part) in m.leaves.iter().zip(&parts) {
@@ -86,9 +89,13 @@ impl Em<'_, '_, '_> {
                     self.push_part(part, leaf.val);
                     self.f.op(leaf.store(0));
                 }
-                self.note_stored(v.binding, v.ty, Some((at, m.leaves)))?;
+                if v.written {
+                    self.note_stored(v.binding, v.ty, Some((at, m.leaves)))?;
+                }
             } else {
-                self.note_stored(v.binding, v.ty, None)?;
+                if v.written {
+                    self.note_stored(v.binding, v.ty, None)?;
+                }
                 let vals = self.vals(v.ty)?;
                 for (k, (&val, &part)) in (0..=u32::MAX).zip(vals.iter().zip(&parts)) {
                     self.push_part(part, val);

@@ -1641,6 +1641,12 @@ impl Session {
     pub(crate) fn has_binding(&self, key: Hash128) -> bool {
         self.globals.contains_key(&Global::Binding(key))
     }
+
+    /// Whether an earlier input ran init `key`, which stored its bindings'
+    /// constant values then.
+    pub(crate) fn ran(&self, key: Hash128) -> bool {
+        self.initialized.contains(&key)
+    }
 }
 
 /// A vtable index held by [`Module::vtable_reserve`] until
@@ -2770,16 +2776,13 @@ impl Module {
                     *ins = Ins::Static(placed);
                 }
             }
+            // A literal no function pushes any more, whose init store went
+            // with the last function that read it, is dead data, as LLVM's
+            // GlobalDCE drops a global nothing names: no origin names it.
             if let Some(statics) = &mut f.statics {
                 *statics = statics
                     .iter()
-                    .map(|&at| {
-                        if pending(at) {
-                            place(at).unwrap_or(at)
-                        } else {
-                            at
-                        }
-                    })
+                    .filter_map(|&at| if pending(at) { place(at) } else { Some(at) })
                     .collect();
             }
         });
