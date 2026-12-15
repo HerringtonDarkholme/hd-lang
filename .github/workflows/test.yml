@@ -545,15 +545,28 @@ jobs:
           if [ "$start" = "$(git rev-parse HEAD)" ]; then
             start="$(git rev-parse HEAD^)"
           fi
-          git rev-list -n 1000 "$start" > target/cost-base/history.txt
-          found=""
-          for page in 1 2 3 4 5; do
-            gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?name=ownership-costs&per_page=100&page=$page" \
-              --jq '.artifacts[] | select(.expired | not) | "\(.workflow_run.head_sha) \(.id)"' > target/cost-base/page.txt || { echo "::warning::listing main's measurements failed"; break; }
-            [ -s target/cost-base/page.txt ] || break
-            found="$(awk 'NR == FNR { id[$1] = $2; next } $1 in id { print $1, id[$1]; exit }' target/cost-base/page.txt target/cost-base/history.txt)"
-            [ -n "$found" ] && break
+          # Main skips its own run when a branch already tested the same tree
+          # ("Already tested"), so a measurement is matched to main's history
+          # by tree: main's own `ownership-costs`, or a branch run's
+          # `count-operations` of the tree a main commit landed. Counts are a
+          # function of the tree, so either is main's measurement.
+          git log --first-parent -n 1000 --format='%H %T' "$start" > target/cost-base/history.txt
+          : > target/cost-base/artifacts.txt
+          for name in ownership-costs count-operations; do
+            for page in 1 2 3 4 5; do
+              gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?name=$name&per_page=100&page=$page" \
+                --jq '.artifacts[] | select(.expired | not) | "\(.workflow_run.head_sha) \(.id) \(.created_at)"' > target/cost-base/page.txt || { echo "::warning::listing $name measurements failed"; break; }
+              [ -s target/cost-base/page.txt ] || break
+              cat target/cost-base/page.txt >> target/cost-base/artifacts.txt
+            done
           done
+          # Newest artifact first; resolve each run's commit to its tree.
+          sort -k3 -r target/cost-base/artifacts.txt > target/cost-base/sorted.txt
+          awk '{ print $1 "^{tree}" }' target/cost-base/sorted.txt \
+            | git cat-file --batch-check='%(objectname) %(objecttype)' > target/cost-base/trees.txt || true
+          paste -d ' ' target/cost-base/trees.txt target/cost-base/sorted.txt \
+            | awk '$2 == "tree" { print $1, $4 }' > target/cost-base/tree-ids.txt
+          found="$(awk 'NR == FNR { if (!($1 in id)) id[$1] = $2; next } $2 in id { print $1, id[$2]; exit }' target/cost-base/tree-ids.txt target/cost-base/history.txt)"
           if [ -z "$found" ]; then
             echo "No stored main measurement of ${start:0:10} or an ancestor: the ownership counts only report." | tee -a "$GITHUB_STEP_SUMMARY"
             exit 0
