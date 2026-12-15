@@ -32,6 +32,8 @@ pub(crate) struct Armed {
     priced: Mutex<Vec<Price>>,
     wire_reasons: AtomicBool,
     reworded: Mutex<Vec<String>>,
+    link_layouts: AtomicBool,
+    relaid: Mutex<Vec<String>>,
     #[cfg(not(target_arch = "wasm32"))]
     metadata: metadata::State,
 }
@@ -669,6 +671,7 @@ pub struct CallEffect {
     pub declared: bool,
     pub owned: bool,
     pub inliner: bool,
+    pub discardable: bool,
 }
 
 /// Record calls in the test program's `probe_` functions.
@@ -704,8 +707,8 @@ pub(crate) fn observe_call_effects(env: &super::Env<'_>, body: &Body) {
     // Collect outside the observation lock: effect queries can request bodies.
     let calls: Vec<_> = (0..body.len())
         .filter(|&i| body.tags[i] == hd_tir::ir::Tag::Call)
-        .filter_map(|i| body.callee(i))
-        .map(|callee| {
+        .filter_map(|i| body.callee(i).map(|callee| (i, callee)))
+        .map(|(i, callee)| {
             let callee = env.chosen(&callee);
             let def = match callee {
                 hd_tir::ir::Callee::Item { def, .. } => def,
@@ -719,6 +722,7 @@ pub(crate) fn observe_call_effects(env: &super::Env<'_>, body: &Body) {
                 declared: env.declared_may_write(&callee),
                 owned: effects.any(),
                 inliner: hd_opt::inline::InlineEnv::call_may_write(env, &callee),
+                discardable: env.discardable_target(&callee, body, i),
             }
         })
         .collect();
@@ -828,4 +832,55 @@ pub(crate) fn observe_wire_reasons<'b>(
         .map(|(name, _)| name)
         .collect();
     lock(&env.run.armed.reworded).extend(changed);
+}
+
+/// Check, for each instance body the next builds on this thread link,
+/// that pricing it (`hd_tir::inline::lowered_size`) and asking whether
+/// each of its values lives in memory (`InlineEnv::memory_value`) leave a
+/// link's layout cache alone: the inliner asks both on threads that also
+/// emit a link's units, whose emission would read what it left there.
+pub fn arm_link_layouts() {
+    ARMED.with(|a| {
+        lock(&a.relaid).clear();
+        a.link_layouts.store(true, Ordering::Relaxed);
+    });
+}
+
+/// Disarm the check and take the names of the bodies whose queries
+/// changed the link's cache.
+#[must_use]
+pub fn take_link_layouts() -> Vec<String> {
+    ARMED.with(|a| {
+        a.link_layouts.store(false, Ordering::Relaxed);
+        std::mem::take(&mut *lock(&a.relaid))
+    })
+}
+
+/// Asks each of `bodies`' price and its values' memory answers inside a
+/// link's layout cache, and records each whose questions changed that
+/// cache, when [`arm_link_layouts`] armed the run.
+pub(crate) fn observe_link_layouts<'b>(
+    env: &super::Env<'_>,
+    bodies: impl FnOnce() -> Vec<(String, &'b Body)>,
+) {
+    use hd_opt::inline::InlineEnv;
+    if !env.run.armed.link_layouts.load(Ordering::Relaxed) {
+        return;
+    }
+    let rows: &dyn hd_tir::inline::RowCost = env;
+    let changed: Vec<String> = hd_layout::cached(|| {
+        bodies()
+            .into_iter()
+            .filter(|(_, body)| {
+                let before = hd_layout::cached_answers();
+                let _ = hd_tir::inline::lowered_size(body, usize::MAX, rows);
+                for &t in &body.ty {
+                    let _ = env.memory_value(t);
+                }
+                hd_layout::cached_answers() != before
+            })
+            .map(|(name, _)| name)
+            .collect()
+    });
+    lock(&env.run.armed.relaid).extend(changed);
 }

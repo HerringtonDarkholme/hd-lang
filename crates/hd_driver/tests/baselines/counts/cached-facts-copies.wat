@@ -55,7 +55,7 @@
       global.set $stack
       return
     end
-    i32.const 824 ;; &"Record.name"
+    i32.const 592 ;; &"Record.name"
     i32.const 11
     call $rt:to_buf
     call $hd:rt/fact
@@ -75,7 +75,7 @@
     call $rt:new/class-1
     local.tee $t1
     ;; 35 |     name = [Mark { label: "mark" }]
-    i32.const 835 ;; &"mark"
+    i32.const 603 ;; &"mark"
     i32.store $heap
     local.get $t1
     i32.const 4
@@ -195,7 +195,7 @@
   )
   (func $inspect_field (result i32)
     ;; 38 |     Record { name: "name" }.has_facts()
-    i32.const 845 ;; &"name"
+    i32.const 607 ;; &"name"
     i32.const 4
     call $"impl HasFacts for Record by Structure.has_facts"
   )

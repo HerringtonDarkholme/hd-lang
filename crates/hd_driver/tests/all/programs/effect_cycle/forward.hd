@@ -1,0 +1,4 @@
+# A forwarding chain. The last function returns its argument.
+@inline(.Never)
+fn step_N(k: i32) -> i32:
+    step_NEXT(k)

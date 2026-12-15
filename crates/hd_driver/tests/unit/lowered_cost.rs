@@ -257,3 +257,24 @@ fn copy_reasons_survive_the_wire_form() {
         "reasons change in the wire form: {changed:?}"
     );
 }
+
+/// The inliner prices a body and asks whether a value lives in memory
+/// over the run's layouts, never a link's: a thread that owns a body may
+/// be emitting a link's units, and what the questions left in that link's
+/// cache would change its emission. Each body here is priced and queried
+/// inside a link's cache, which must stay as it was.
+#[test]
+fn pricing_leaves_a_link_layout_cache_alone() {
+    let program = include_str!("programs/stored-unit-emits-again.hd");
+    let packages = hd_driver::Packages {
+        build_profile: hd_base::BuildProfile::Release,
+        level: hd_base::OptLevel::Optimized,
+        ..hd_driver::Packages::default()
+    };
+    let store = hd_cache::MemoryStore::default();
+    hd_driver::testing::arm_link_layouts();
+    let out = crate::support::build_on(&store, program, &packages, None);
+    let changed = hd_driver::testing::take_link_layouts();
+    assert!(!out.diags.has_errors(), "{}", out.render());
+    assert!(changed.is_empty(), "a link's layouts changed: {changed:?}");
+}

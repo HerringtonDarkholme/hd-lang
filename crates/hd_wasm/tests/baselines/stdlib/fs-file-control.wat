@@ -97,7 +97,7 @@
     i32.eqz
     if
       i32.const 3
-      i32.const 11178 ;; &"file was not opened for writing"
+      i32.const 2418 ;; &"file was not opened for writing"
       i32.const 31
       return
     end
@@ -125,7 +125,7 @@
         br 1
       end
       i32.const 3
-      i32.const 11708 ;; &"file length exceeds the target address space"
+      i32.const 2829 ;; &"file length exceeds the target address space"
       i32.const 44
       local.set $t6
       local.set $t5
@@ -146,7 +146,7 @@
     i32.const 0
     call $rt:new/class-1
     local.tee $t2
-    i32.const 120
+    i32.const 59
     i32.store $heap
     local.get $t2
     local.get $t5

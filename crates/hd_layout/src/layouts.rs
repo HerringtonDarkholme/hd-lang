@@ -143,6 +143,11 @@ impl Layouts {
         self.data.borrow().len()
     }
 
+    /// How many types this table has laid out.
+    pub(crate) fn typed(&self) -> usize {
+        self.by_ty.borrow().len()
+    }
+
     /// `layout`'s id: an equal layout's, or a new one.
     pub fn intern(&self, layout: Layout) -> LayoutId {
         if let Some(&id) = self.ids.borrow().get(&layout) {

@@ -13,12 +13,16 @@ use hd_tir::own::full_copy::{Append, Target};
 use hd_tir::own::memory_effects::{BodyEffects, HandleOrigin, Transfer, ValueSource, Writes};
 use std::sync::Arc;
 
+mod removal;
+pub(super) use removal::Removal;
+
 #[derive(Clone, Copy)]
 pub(super) struct Resolved {
     writes: Writes,
     pub(super) appends: u64,
     pub(super) action: Action,
     digest: Hash128,
+    discardable: Removal,
 }
 
 struct View<'a, 'e> {
@@ -676,7 +680,27 @@ impl Env<'_> {
             equations.push(equation);
         }
         let solved = hd_tir::own::memory_effects::solve(&equations);
-        let mut digest = hd_base::StableHasher::new("inliner-effects-v3");
+        // A cycle cannot prove termination. Even a singleton may
+        // have a self-edge. Only edges inside this component remain
+        // in the equations after substituting the solved children.
+        let discardable = if members.len() == 1 && equations[0].calls.is_empty() && !solved[0].any()
+        {
+            self.borrowed_effect(members[0].0, |body, _| {
+                self.allocation_only(members[0].0, body, all)
+            })
+            .unwrap_or(Removal::Never)
+        } else {
+            Removal::Never
+        };
+        let mut digest = hd_base::StableHasher::new("inliner-effects-v4");
+        match discardable {
+            Removal::Never => digest.u8(0),
+            Removal::Always => digest.u8(1),
+            Removal::Zero(k) => {
+                digest.u8(2);
+                digest.len(k);
+            }
+        }
         digest.len(members.len());
         for ((((node, _), &writes), &mask), &action) in
             members.iter().zip(&solved).zip(&appends).zip(&actions)
@@ -702,8 +726,170 @@ impl Env<'_> {
                 appends,
                 action,
                 digest,
+                discardable,
             });
         }
+    }
+
+    // Implicit cleanup is absent from checked TIR. Even a fresh
+    // allocator can run a parameter's destructor on its early exit.
+    fn no_local_cleanup(view: &View<'_, '_>, body: &Body) -> bool {
+        body.local_ty
+            .iter()
+            .all(|&ty| view.holds_drop(ty) == Tri::No)
+    }
+
+    // LLVM Local.cpp, wouldInstructionBeTriviallyDead: removable
+    // allocation is distinct from a readonly call that may still trap
+    // or diverge. Propagate that property through ordinary constructors.
+    fn allocation_only(&self, node: Node, body: &Body, all: &super::Summaries) -> Removal {
+        use hd_tir::ir::{BodyKind, PrimOp, Tag};
+        if body.kind != BodyKind::Fn {
+            return Removal::Never;
+        }
+        let view = View::new(self, Some(node));
+        if !Self::no_local_cleanup(&view, body) {
+            return Removal::Never;
+        }
+        // A temporary with a destructor must leave in the result, whose
+        // final owner here is the immortal handle, never a discarded local.
+        let mut returned = vec![false; body.len()];
+        let Some(&root) = body.sub_root.first() else {
+            return Removal::Never;
+        };
+        returned[root as usize] = true;
+        for i in (0..body.len()).rev() {
+            crate::work::effect_step();
+            let leaves = returned[i];
+            let mut forward = |word| {
+                if let Some(at) = Ref(word).as_inst() {
+                    returned[at.0 as usize] = true;
+                }
+            };
+            if body.tags[i] == Tag::Return {
+                forward(body.data[i][0]);
+            } else if leaves {
+                let tag = body.tags[i];
+                if tag == Tag::Block {
+                    forward(body.data[i][1]);
+                } else if tag == Tag::Scope {
+                    if let Some(value) = body.wrapper_value(i) {
+                        forward(value);
+                    }
+                } else if matches!(tag, Tag::NewStruct | Tag::NewVariant | Tag::NewTuple) {
+                    for word in body.value_operands(i).unwrap_or_default() {
+                        forward(word);
+                    }
+                }
+            } else if matches!(
+                body.tags[i],
+                Tag::Call | Tag::NewStruct | Tag::NewVariant | Tag::NewTuple
+            ) && view.holds_drop(body.ty[i]) != Tri::No
+            {
+                return Removal::Never;
+            }
+        }
+        let params = removal::parameters(body);
+        let mut required = Removal::Always;
+        let safe = body.tags.iter().enumerate().all(|(i, tag)| {
+            crate::work::effect_step();
+            match tag {
+                Tag::Block
+                | Tag::Scope
+                | Tag::Break
+                | Tag::Return
+                | Tag::NewStruct
+                | Tag::NewVariant
+                | Tag::NewTuple
+                | Tag::ItemRef => true,
+                Tag::Read => body.local_read(i).is_some(),
+                Tag::Store => body
+                    .stored_local(i)
+                    .is_some_and(|(id, whole)| whole && params[id.idx()] == Removal::Never),
+                Tag::Prim => matches!(
+                    PrimOp::from_u32(body.data[i][0]),
+                    Some(
+                        PrimOp::BitAnd
+                            | PrimOp::BitOr
+                            | PrimOp::BitXor
+                            | PrimOp::Not
+                            | PrimOp::Eq
+                            | PrimOp::Ne
+                            | PrimOp::Lt
+                            | PrimOp::Le
+                            | PrimOp::Gt
+                            | PrimOp::Ge
+                    )
+                ),
+                Tag::Call => body.callee(i).is_some_and(|callee| {
+                    let callee = view.callee(&callee);
+                    required = required.both(
+                        self.requirement(&callee, all, Some(node))
+                            .at(body, i, &params),
+                    );
+                    required != Removal::Never
+                }),
+                _ => false,
+            }
+        });
+        if safe { required } else { Removal::Never }
+    }
+
+    fn requirement(
+        &self,
+        callee: &Callee,
+        all: &super::Summaries,
+        parent: Option<Node>,
+    ) -> Removal {
+        if matches!(callee,Callee::Item{def,..} if matches!(self.intrinsic(*def).as_deref(),Some("ptr_size_of"|"ptr_align_of"|"ptr_needs_drop")))
+        {
+            return Removal::Always;
+        }
+        let Some(child) = self.resolvable(callee) else {
+            return Removal::Never;
+        };
+        if Some(child) == parent {
+            return Removal::Never;
+        }
+        if matches!(self.declared_call_memory(callee), CallMemory::Allocate) {
+            // Fresh entries have no outgoing edge in the memory equations.
+            // Cache their independent, non-recursive guard analysis once.
+            if let Some(&found) = lock(&all.alloc_guards).get(&child) {
+                return found;
+            }
+            let answer = self
+                .borrowed_effect(child, |body, _| {
+                    if Self::no_local_cleanup(&View::new(self, Some(child)), body) {
+                        removal::early_return(body)
+                    } else {
+                        Removal::Never
+                    }
+                })
+                .unwrap_or(Removal::Never);
+            lock(&all.alloc_guards).insert(child, answer);
+            return answer;
+        }
+        if parent.is_none() {
+            self.resolved_effects(child);
+        }
+        lock(&all.resolved)
+            .get(&child)
+            .map_or(Removal::Never, |r| r.discardable)
+    }
+
+    pub(super) fn discardable_call(&self, node: Node, b: &Body, i: usize) -> bool {
+        let Some(callee) = b.callee(i) else {
+            return false;
+        };
+        let target = View::new(self, Some(node)).callee(&callee);
+        self.discardable_target(&target, b, i)
+    }
+
+    pub(super) fn discardable_target(&self, target: &Callee, b: &Body, i: usize) -> bool {
+        self.run
+            .summaries
+            .as_ref()
+            .is_some_and(|all| self.requirement(target, all, None).at(b, i, &[]) == Removal::Always)
     }
 
     pub(super) fn conditional_equation(&self, body: &Body) -> BodyEffects {

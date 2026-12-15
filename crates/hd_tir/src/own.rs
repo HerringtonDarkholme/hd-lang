@@ -49,6 +49,7 @@ pub(crate) mod call_args;
 pub(crate) mod call_row;
 pub(crate) mod capture_env;
 pub(crate) mod captures;
+pub mod census;
 pub(crate) mod child;
 pub(crate) mod cold;
 pub(crate) mod cold_row;
