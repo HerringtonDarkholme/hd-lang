@@ -44,7 +44,7 @@
     local.get $s
     ;; 70 |         .Dot => 0
     i32.load $heap
-    ;; 71 |         .Line(_) => 2
+    ;; 69 |     match s:
     i32.const 1
     i32.shl
   )
