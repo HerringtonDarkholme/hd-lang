@@ -151,7 +151,6 @@ std/rt.alloc/init_classes#0
 std/collections.list/impl[T] Drop for List[T].drop#0 [*std.meta.Inspectable]
 std/rt.alloc/metadata#0
 std/rt.cycle/suspect#0
-app/main/close_it#0 [app.main.Mem]
 std/rt.alloc/grown#0
 std/rt.alloc/alloc_class#0
 std/rt.memory/impl[T] Buffer[T].grow#0 [u32]
@@ -181,7 +180,6 @@ std/iter/impl[T] FromListLiteral[T] for List[T].literal_push#0 [u64]
 std/rt.cycle/mark#0
 std/rt.memory/impl[T] Buffer[T].grow#0 [u64]
 std/collections.list/growth_capacity#0
-app/main/impl Closer for Mem.close#0
 std/rt.cycle/collect#0
 std/rt.cycle/due#0
 std/rt.alloc/take#0

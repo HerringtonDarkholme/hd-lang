@@ -4,7 +4,6 @@
   (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "impl[T] List[T].insert[i64]" (func $"impl[T] List[T].insert[i64]" (param i32 i32 i64)))
   (import "fixture" "release_value[List[i64]]" (func $"release_value[List[i64]]" (param i32)))
-  (import "fixture" "impl[T] List[T].pop[i64]" (func $"impl[T] List[T].pop[i64]" (param i32) (result i32 i64)))
   (import "fixture" "impl[T] List[T].reserve_for[i64]" (func $"impl[T] List[T].reserve_for[i64]" (param i32 i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
@@ -206,53 +205,10 @@
     i32.add
     global.set $stack
   )
-  (func $popped (param $xs.buffer.ptr i32) (param $xs.buffer.capacity i32) (param $xs.len i32) (param $j i32) (result i64) (local $t0 i32) (local $value i64)
-    ;; 16 |     let mut ys = xs
-    global.get $stack
-    global.get $stack_limit
-    i32.sub
-    i32.const 40
-    i32.lt_u
-    if
-      call $rt:panic
-      unreachable
-    end
-    global.get $stack
-    i32.const 40
-    i32.sub
-    local.tee $t0
-    global.set $stack
-    local.get $t0
-    i64.const 0
-    i64.store $heap
-    local.get $t0
-    local.get $xs.buffer.ptr
-    i32.store $heap offset=8
-    local.get $t0
-    local.get $xs.buffer.capacity
-    i32.store $heap offset=12
-    local.get $t0
-    local.get $xs.len
-    i32.store $heap offset=16
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=20
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=24
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=28
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=32
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=36
+  (func $popped (param $xs.buffer.ptr i32) (param $xs.buffer.capacity i32) (param $xs.len i32) (param $j i32) (result i64) (local $c i64)
     ;; 17 |     c := ys[j]
     local.get $j
-    local.get $t0
-    i32.load $heap offset=16
+    local.get $xs.len
     i32.ge_u
     if
       i32.const 233 ;; &"index-out-of-bounds"
@@ -263,25 +219,26 @@
       call_indirect $table0 (param i32 i32 i32 i32)
       unreachable
     end
-    local.get $t0
-    i32.load $heap offset=8
+    local.get $xs.buffer.ptr
     local.get $j
     i32.const 8
     i32.mul
     i32.add
     i64.load $heap
+    local.set $c
     ;; 18 |     let _ = ys.pop()
-    local.get $t0
-    i32.const 8
-    i32.add
-    call $"impl[T] List[T].pop[i64]"
-    drop
-    drop
+    block
+      local.get $xs.len
+      i32.eqz
+      br_if 0
+      local.get $xs.len
+      i32.const 1
+      i32.sub
+      local.set $xs.len
+    end
     ;; 19 |     ys[j] = c
-    local.set $value
     local.get $j
-    local.get $t0
-    i32.load $heap offset=16
+    local.get $xs.len
     i32.ge_u
     if
       i32.const 233 ;; &"index-out-of-bounds"
@@ -292,18 +249,16 @@
       call_indirect $table0 (param i32 i32 i32 i32)
       unreachable
     end
-    local.get $t0
-    i32.load $heap offset=8
+    local.get $xs.buffer.ptr
     local.get $j
     i32.const 8
     i32.mul
     i32.add
-    local.get $value
+    local.get $c
     i64.store $heap
     ;; 20 |     ys[0]
     i32.const 0
-    local.get $t0
-    i32.load $heap offset=16
+    local.get $xs.len
     i32.ge_u
     if
       i32.const 233 ;; &"index-out-of-bounds"
@@ -314,18 +269,13 @@
       call_indirect $table0 (param i32 i32 i32 i32)
       unreachable
     end
-    local.get $t0
-    i32.load $heap offset=8
+    local.get $xs.buffer.ptr
     i64.load $heap
     ;; 16 |     let mut ys = xs
-    local.get $t0
-    i32.const 8
-    i32.add
-    call $"release_value[List[i64]]"
-    local.get $t0
-    i32.const 40
-    i32.add
-    global.set $stack
+    local.get $xs.buffer.ptr
+    local.get $xs.buffer.capacity
+    local.get $xs.len
+    call $rt:release_spilled
   )
   (func $pushed (param $xs.buffer.ptr i32) (param $xs.buffer.capacity i32) (param $xs.len i32) (param $j i32) (result i64) (local $t0 i32) (local $c i64)
     ;; 9 |     let mut ys = xs

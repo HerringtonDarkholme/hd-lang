@@ -4,8 +4,7 @@
   (import "fixture" "impl[T] Iterator[T] for ListIntoIter[T].next[string]" (func $"impl[T] Iterator[T] for ListIntoIter[T].next[string]" (param i32) (result i32 i32)))
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "release_value[std.collections.list.ListIntoIter[string]]" (func $"release_value[std.collections.list.ListIntoIter[string]]" (param i32)))
-  (import "fixture" "impl[T] Iterator[T] for ListIntoIter[T].next[i64]" (func $"impl[T] Iterator[T] for ListIntoIter[T].next[i64]" (param i32) (result i32 i64)))
-  (import "fixture" "release_value[std.collections.list.ListIntoIter[i64]]" (func $"release_value[std.collections.list.ListIntoIter[i64]]" (param i32)))
+  (import "fixture" "rt:release_spilled" (func $rt:release_spilled (param i32 i32 i32 i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
@@ -214,19 +213,19 @@
     i32.add
     global.set $stack
   )
-  (func $by_hand (param $xs.buffer.ptr i32) (param $xs.buffer.capacity i32) (param $xs.len i32) (result i64) (local $t0 i32) (local $x i64)
+  (func $by_hand (param $xs.buffer.ptr i32) (param $xs.buffer.capacity i32) (param $xs.len i32) (result i64) (local $t0 i32) (local $it.buffer.ptr i32) (local $x i64)
     ;; 44 |     let mut c = Counter { hits: 0, misses: 0 }
     global.get $stack
     global.get $stack_limit
     i32.sub
-    i32.const 72
+    i32.const 24
     i32.lt_u
     if
       call $rt:panic
       unreachable
     end
     global.get $stack
-    i32.const 72
+    i32.const 24
     i32.sub
     local.tee $t0
     global.set $stack
@@ -239,56 +238,32 @@
     local.get $t0
     i64.const 0
     i64.store $heap offset=16
-    local.get $t0
-    i64.const 0
-    i64.store $heap offset=24
-    local.get $t0
     ;; 45 |     let mut it = xs.into_iter()
     local.get $xs.buffer.ptr
-    ;; 44 |     let mut c = Counter { hits: 0, misses: 0 }
-    i32.store $heap offset=32
-    ;; 45 |     let mut it = xs.into_iter()
-    local.get $t0
     local.get $xs.buffer.capacity
-    i32.store $heap offset=36
-    local.get $t0
     i32.const 0
-    i32.store $heap offset=40
-    local.get $t0
-    local.get $xs.len
-    i32.store $heap offset=44
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=48
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=52
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=56
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=60
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=64
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=68
+    local.set $xs.buffer.ptr
+    local.set $xs.buffer.capacity
+    local.set $it.buffer.ptr
     ;; 46 |     while true:
     block
       loop
     ;; 47 |         match it.next():
-        local.get $t0
-        i32.const 32
-        i32.add
-        call $"impl[T] Iterator[T] for ListIntoIter[T].next[i64]"
-        local.set $x
-        local.set $xs.buffer.ptr
-    ;; 48 |             .Some(x) =>
         local.get $xs.buffer.ptr
-        i32.eqz
+        local.get $xs.len
+        i32.ge_u
         br_if 1
+        local.get $it.buffer.ptr
+        local.get $xs.buffer.ptr
+        local.get $xs.buffer.ptr
+        i32.const 1
+        i32.add
+        local.set $xs.buffer.ptr
+        i32.const 8
+        i32.mul
+        i32.add
+        i64.load $heap
+        local.set $x
     ;; 49 |                 bump(&mut c, x)
         local.get $t0
         i32.const 8
@@ -307,10 +282,11 @@
       end
     end
     ;; 52 |     c.total()
-    local.get $t0
-    i32.const 32
-    i32.add
-    call $"release_value[std.collections.list.ListIntoIter[i64]]"
+    local.get $it.buffer.ptr
+    local.get $xs.buffer.capacity
+    local.get $xs.buffer.ptr
+    local.get $xs.len
+    call $rt:release_spilled
     local.get $t0
     i64.load $heap offset=8
     local.get $t0
@@ -318,7 +294,7 @@
     i64.add
     ;; 44 |     let mut c = Counter { hits: 0, misses: 0 }
     local.get $t0
-    i32.const 72
+    i32.const 24
     i32.add
     global.set $stack
   )

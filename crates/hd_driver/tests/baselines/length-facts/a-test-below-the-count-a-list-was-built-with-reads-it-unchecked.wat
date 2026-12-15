@@ -3,11 +3,10 @@
   (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "room" (func $room (param i32 i32 i32) (result i32)))
   (import "fixture" "impl[T] List[T].reserve_for[bool]" (func $"impl[T] List[T].reserve_for[bool]" (param i32 i32)))
-  (import "fixture" "impl[T] Iterator[T] for ListIntoIter[T].next[bool]" (func $"impl[T] Iterator[T] for ListIntoIter[T].next[bool]" (param i32) (result i32)))
-  (import "fixture" "release_value[std.collections.list.ListIntoIter[bool]]" (func $"release_value[std.collections.list.ListIntoIter[bool]]" (param i32)))
+  (import "fixture" "rt:release_spilled'1" (func $rt:release_spilled'1 (param i32 i32 i32 i32)))
   (import "fixture" "impl[T] List[T].reserve_for[usize]" (func $"impl[T] List[T].reserve_for[usize]" (param i32 i32)))
   (import "fixture" "release_value[List[usize]]" (func $"release_value[List[usize]]" (param i32)))
-  (import "fixture" "rt:release_spilled" (func $rt:release_spilled (param i32 i32 i32)))
+  (import "fixture" "rt:release_spilled'2" (func $rt:release_spilled'2 (param i32 i32 i32)))
   (import "fixture" "unsigned_width" (func $unsigned_width (param i64) (result i32)))
   (import "fixture" "impl[T] List[T].push[usize]" (func $"impl[T] List[T].push[usize]" (param i32 i32)))
   (import "fixture" "rt:str" (func $rt:str (param i32) (result i32)))
@@ -22,14 +21,14 @@
     global.get $stack
     global.get $stack_limit
     i32.sub
-    i32.const 88
+    i32.const 40
     i32.lt_u
     if
       call $rt:panic
       unreachable
     end
     global.get $stack
-    i32.const 88
+    i32.const 40
     i32.sub
     local.tee $t0
     global.set $stack
@@ -279,59 +278,32 @@
         br 0
       end
     end
-    ;; 14 |     let mut flags = [for _ in 0..n => true]
-    local.get $t0
-    i64.const 0
-    i64.store $heap offset=40
-    local.get $t0
     ;; 24 |     for flag in flags:
     local.get $flags.buffer.ptr
-    ;; 14 |     let mut flags = [for _ in 0..n => true]
-    i32.store $heap offset=48
-    ;; 24 |     for flag in flags:
-    local.get $t0
     local.get $t1
-    i32.store $heap offset=52
-    local.get $t0
     i32.const 0
-    i32.store $heap offset=56
-    local.get $t0
-    local.get $size
-    i32.store $heap offset=60
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=64
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=68
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=72
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=76
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=80
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=84
+    local.set $n
+    local.set $t1
+    local.set $flags.buffer.ptr
     block
       loop
-        local.get $t0
-        i32.const 48
-        i32.add
-        call $"impl[T] Iterator[T] for ListIntoIter[T].next[bool]"
-        local.set $n
         local.get $n
-        i32.const 2
-        i32.ne
-        i32.eqz
+        local.get $size
+        i32.ge_u
         br_if 1
+        local.get $flags.buffer.ptr
+        local.get $n
+        local.get $n
+        i32.const 1
+        i32.add
+        local.set $n
+        i32.add
+        i32.load8_u $heap
+        local.set $i
     ;; 26 |             count += 1
         local.get $count
     ;; 25 |         if flag:
-        local.get $n
+        local.get $i
     ;; 26 |             count += 1
         i32.add
         local.set $count
@@ -339,17 +311,18 @@
         br 0
       end
     end
-    local.get $t0
-    i32.const 48
-    i32.add
-    call $"release_value[std.collections.list.ListIntoIter[bool]]"
+    local.get $flags.buffer.ptr
+    local.get $t1
+    local.get $n
+    local.get $size
+    call $rt:release_spilled'1
     ;; 27 |     count - 2
     local.get $count
     i32.const 2
     i32.sub
     ;; 14 |     let mut flags = [for _ in 0..n => true]
     local.get $t0
-    i32.const 88
+    i32.const 40
     i32.add
     global.set $stack
   )
@@ -878,12 +851,12 @@
     local.get $t2
     local.get $t1
     local.get $size
-    call $rt:release_spilled
+    call $rt:release_spilled'2
     ;; 30 |     n := posts.len()
     local.get $posts.buffer.ptr
     local.get $posts.buffer.capacity
     local.get $posts.len
-    call $rt:release_spilled
+    call $rt:release_spilled'2
     ;; 37 |     s
     local.get $s
     ;; 30 |     n := posts.len()
@@ -1449,7 +1422,7 @@
     local.get $size
     local.get $value'1
     local.get $t1
-    call $rt:release_spilled
+    call $rt:release_spilled'2
     ;; 57 |     ys := [for k in 0..10 => k]
     block
       block
@@ -1665,7 +1638,7 @@
     local.get $t2
     local.get $value'1
     local.get $t1
-    call $rt:release_spilled
+    call $rt:release_spilled'2
     ;; 60 |     s + t
     local.get $s
     local.get $t
@@ -1829,7 +1802,7 @@
     local.get $xs.buffer.ptr
     local.get $xs.buffer.capacity
     local.get $xs.len
-    call $rt:release_spilled
+    call $rt:release_spilled'2
     ;; 67 |     s
     local.get $s
     ;; 63 |     xs := [3, 4, 5]

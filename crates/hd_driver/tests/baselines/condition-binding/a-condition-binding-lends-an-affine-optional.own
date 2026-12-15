@@ -51,62 +51,101 @@ app/main/main
   cancel %52 releases [%2147483649 %4294967295]
 == @build: release
 app/main/main
-  local $0 tokens: List[Token] [read assigned captured captured-assigned]
+  local $0 tokens: List[Token] [read assigned mutated]
   local $1 owned: Token? [:= read assigned captured]
   local $2 token: Token [read]
   local $3 self: Token? [read]
   local $4 message: string [read]
   local $5 value: Token [read assigned]
-  %83 = Ref mut local [$0] : &mut List[Token]
-  %84 = Call std/collections.list/impl[T] List[T].pop[Token] (%83) : Token?
-  %85 = LoanEnd [%83] : ()
-  %86 = Drop [$0] : ()
-  %88 = Store [$1] %84 : ()
-  %89 = Ref local [$1] : &(Token?)
-  %90 = Read borrow [%89] : &(Token?)
-  %91 = Coerce %90 [Identity -] : &(Token?)
-  %92 = Block 1:bool : bool
-  %93 = Block 0:bool : bool
-  %94 = Read borrow [*%91] : Token?
-  %96 = Block - : never
-  %99 = SwitchTag %94 [#1 %96 %98] : never
-  %100 = Block - : never
-  %101 = Match %91 [%100 %92 %93] : bool
-  %102 = Break L2 %101 : never
-  %103 = Block - : bool
-  %104 = Scope %103 [] : bool
-  %105 = LoanEnd [%89] : ()
-  %106 = Read move [$1] : Token?
-  %107 = Intrinsic Empty [] : ()
-  %108 = Store [$3] %106 : ()
-  %109 = Store [$4] "token" : ()
-  %110 = Read move [$3] : Token?
-  %111 = Intrinsic Empty [] : ()
-  %112 = Read move [$5] : Token
-  %113 = Intrinsic Empty [] : ()
-  %114 = Block %112 : Token
-  %115 = Read borrow [$4] : string
-  %116 = Call std/core/panic[] (%115) : never
-  %117 = Block - : never
-  %118 = Read move [%110 as #1 .0] : Token
-  %119 = Intrinsic Empty [] : ()
-  %120 = Store [$5] %118 : ()
-  %122 = Block - : never
-  %125 = SwitchTag %110 [#1 %122 %124] : never
-  %126 = Block - : never
-  %127 = Match %110 [%126 %114 %117] : Token
-  %128 = Break L1 %127 : never
-  %129 = Block - : Token
-  %130 = Scope %129 [] : Token
-  %131 = Drop [$4] : ()
-  %132 = Store [$2] %130 : ()
-  %133 = Read copy [$2 .value] : usize
-  %134 = Call std/console/println[usize] (%133) : ()
-  %135 = Break L0 - : never
-  %136 = Block - : ()
-  %137 = Scope %136 [] : ()
-  %138 = Block - : ()
-  %139 = If %104 [%138 -] : ()
-  %140 = Drop [$1] : ()
-  storage sub 0: $0 cell, $1 cell
+  local $8 size: usize [:= read assigned]
+  local $9 value: Token [:= read assigned]
+  local $11 index: usize [read]
+  local $25 $temporary_owner: bool [read assigned]
+  %93 = Block - : ()
+  %94 = Block - : ()
+  %95 = Read copy [$0 .len] : usize
+  %96 = Break L4 %95 : never
+  %97 = Block - : usize
+  %98 = Scope %97 [] : usize
+  %99 = Store [$8] %98 : ()
+  %100 = Read copy [$8] : usize
+  %101 = Prim Eq [%100 0:usize] : bool
+  %102 = NewVariant #0 [] : Token?
+  %103 = Break L5 %102 : never
+  %104 = Block - : never
+  %105 = If %101 [%104 -] : ()
+  %106 = Block - : ()
+  %107 = Read copy [$8] : usize
+  %108 = Prim Sub [%107 1:usize] : usize
+  %109 = Store [$11] %108 : ()
+  %110 = Read copy [$0 .buffer .ptr] : Ptr[Token]
+  %111 = Read copy [$11] : usize
+  %112 = Call std/rt.memory/impl[T] Ptr[T].offset[Token] (%110, %111) : Ptr[Token]
+  %113 = Break L3 %112 : never
+  %114 = Block - : Ptr[Token]
+  %115 = Scope %114 [] : Ptr[Token]
+  %116 = Read move [ptr %115] : Token
+  %117 = Store [$9] %116 : ()
+  %118 = Read copy [$8] : usize
+  %119 = Prim Sub [%118 1:usize] : usize
+  %120 = Store [$0 .len] %119 : ()
+  %121 = Read move [$9] : Token
+  %122 = Intrinsic Empty [] : ()
+  %123 = NewVariant #1 [%121] : Token?
+  %124 = Break L5 %123 : never
+  %125 = Block - : Token?
+  %126 = Scope %125 [] : Token?
+  %127 = Read copy [$25] : bool
+  %128 = Drop [$0] : ()
+  %129 = Block - : ()
+  %130 = If %127 [%129 -] : ()
+  %131 = FlagClear [$0] #25 : ()
+  %133 = Store [$1] %126 : ()
+  %134 = Ref local [$1] : &(Token?)
+  %135 = Read borrow [%134] : &(Token?)
+  %136 = Coerce %135 [Identity -] : &(Token?)
+  %137 = Block 1:bool : bool
+  %138 = Block 0:bool : bool
+  %139 = Read borrow [*%136] : Token?
+  %141 = Block - : never
+  %144 = SwitchTag %139 [#1 %141 %143] : never
+  %145 = Block - : never
+  %146 = Match %136 [%145 %137 %138] : bool
+  %147 = Break L2 %146 : never
+  %148 = Block - : bool
+  %149 = Scope %148 [] : bool
+  %150 = LoanEnd [%134] : ()
+  %151 = Read move [$1] : Token?
+  %152 = Intrinsic Empty [] : ()
+  %153 = Store [$3] %151 : ()
+  %154 = Store [$4] "token" : ()
+  %155 = Read move [$3] : Token?
+  %156 = Intrinsic Empty [] : ()
+  %157 = Read move [$5] : Token
+  %158 = Intrinsic Empty [] : ()
+  %159 = Block %157 : Token
+  %160 = Read borrow [$4] : string
+  %161 = Call std/core/panic[] (%160) : never
+  %162 = Block - : never
+  %163 = Read move [%155 as #1 .0] : Token
+  %164 = Intrinsic Empty [] : ()
+  %165 = Store [$5] %163 : ()
+  %167 = Block - : never
+  %170 = SwitchTag %155 [#1 %167 %169] : never
+  %171 = Block - : never
+  %172 = Match %155 [%171 %159 %162] : Token
+  %173 = Break L1 %172 : never
+  %174 = Block - : Token
+  %175 = Scope %174 [] : Token
+  %176 = Drop [$4] : ()
+  %177 = Store [$2] %175 : ()
+  %178 = Read copy [$2 .value] : usize
+  %179 = Call std/console/println[usize] (%178) : ()
+  %180 = Break L0 - : never
+  %181 = Block - : ()
+  %182 = Scope %181 [] : ()
+  %183 = Block - : ()
+  %184 = If %149 [%183 -] : ()
+  %185 = Drop [$1] : ()
+  storage sub 0: $1 cell, $24 cell
   summary none

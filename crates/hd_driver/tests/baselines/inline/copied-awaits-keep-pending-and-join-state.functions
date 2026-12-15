@@ -663,7 +663,6 @@ app/main/first#0
 app/main/first#0.poll
 app/main/first#0.cancel
 app/main/first#0.drop
-std/collections.deque/impl[T] Deque[T].pop_front#0 [i32]
 app/main/combine#0
 app/main/combine#0.poll
 app/main/combine#0.cancel
@@ -886,7 +885,6 @@ app/main/first#0
 app/main/first#0.poll
 app/main/first#0.cancel
 app/main/first#0.drop
-std/collections.deque/impl[T] Deque[T].pop_front#0 [i32]
 app/main/combine#0
 app/main/combine#0.poll
 app/main/combine#0.cancel

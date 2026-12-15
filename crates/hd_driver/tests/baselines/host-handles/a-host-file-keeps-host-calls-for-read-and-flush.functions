@@ -378,7 +378,6 @@ rt:entry_cancel#1
 std/rt.cycle/compact#0
 std/encoding.json/escape_text#0
 std/rt.cycle/push#0
-std/encoding.json/impl[P < TextPolicy, L < TextLayout] TextWriter[P, L].give_up#0 [std.encoding.json.TrustedText, std.encoding.json.CompactLayout]
 std/encoding.serde/init.init#0
 std/rt.cycle/scan#0
 std/encoding.json/impl[P < TextPolicy, L < TextLayout] Serializer for TextWriter[P, L].invalid#0 [std.encoding.json.TrustedText, std.encoding.json.CompactLayout]

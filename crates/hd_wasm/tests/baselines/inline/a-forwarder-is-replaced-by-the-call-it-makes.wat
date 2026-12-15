@@ -47,20 +47,28 @@
 )
 == @build: release
 (module
-  (import "fixture" "sum" (func $sum (param i64 i64 i32) (result i64)))
-  (import "fixture" "heap" (memory $heap 129))
-  (func $use_whole (param $pair.a i64) (param $pair.b i64) (result i64) (local $t0 i32)
-    ;; ...
+  (func $use_whole (param $pair.a i64) (param $pair.b i64) (result i64) (local $out i64) (local $i i64)
     ;; 22 |     whole(&pair, &mut out) + out
-    local.get $pair.a
-    local.get $pair.b
-    local.get $t0
-    i32.const 8
-    i32.add
-    call $sum
-    local.get $t0
-    i64.load $heap offset=8
+    block
+      loop
+        local.get $i
+        local.get $pair.a
+        i64.lt_s
+        i32.eqz
+        br_if 1
+        local.get $out
+        local.get $pair.b
+        i64.add
+        local.set $out
+        local.get $i
+        i64.const 1
+        i64.add
+        local.set $i
+        br 0
+      end
+    end
+    local.get $out
+    local.get $out
     i64.add
-    ;; ...
   )
 )

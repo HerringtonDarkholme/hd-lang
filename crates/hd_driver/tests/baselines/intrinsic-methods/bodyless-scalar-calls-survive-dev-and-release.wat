@@ -657,7 +657,7 @@
   (import "fixture" "check_equal[f64?]" (func $"check_equal[f64?]" (param i32 f64 i32 f64 i32 i32)))
   (import "fixture" "room" (func $room (param i32 i32 i32) (result i32)))
   (import "fixture" "impl[T] List[T].reserve_for[string]" (func $"impl[T] List[T].reserve_for[string]" (param i32 i32)))
-  (import "fixture" "release_value[List[std.collections.sort.DriftRun]]" (func $"release_value[List[std.collections.sort.DriftRun]]" (param i32)))
+  (import "fixture" "release_value[List[u8]]" (func $"release_value[List[u8]]" (param i32)))
   (import "fixture" "impl[T] List[T].sort_by[i64, scalar_sort#closure1]" (func $"impl[T] List[T].sort_by[i64, scalar_sort#closure1]" (param i32 i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
@@ -1058,7 +1058,7 @@
     local.get $t0
     i32.const 48
     i32.add
-    call $"release_value[List[std.collections.sort.DriftRun]]"
+    call $"release_value[List[u8]]"
     local.get $t0
     i32.const 80
     i32.add

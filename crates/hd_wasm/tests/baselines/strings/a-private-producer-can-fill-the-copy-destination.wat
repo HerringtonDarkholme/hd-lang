@@ -15,12 +15,11 @@
   (import "fixture" "rt:str" (func $rt:str (param i32) (result i32)))
   (import "fixture" "retain" (func $retain (param i32)))
   (import "fixture" "impl StringBuilder.push" (func $"impl StringBuilder.push" (param i32 i32 i32)))
+  (import "fixture" "rt:release_spilled'1" (func $rt:release_spilled'1 (param i32 i32 i32 i32)))
   (import "fixture" "rt:panic'4" (func $rt:panic'4))
-  (import "fixture" "impl[T] Iterator[T] for ListIntoIter[T].next[i32]" (func $"impl[T] Iterator[T] for ListIntoIter[T].next[i32]" (param i32) (result i32 i32)))
-  (import "fixture" "release_value[std.collections.list.ListIntoIter[i32]]" (func $"release_value[std.collections.list.ListIntoIter[i32]]" (param i32)))
   (import "fixture" "impl[T] Iterator[T] for ListIntoIter[T].next[string]" (func $"impl[T] Iterator[T] for ListIntoIter[T].next[string]" (param i32) (result i32 i32)))
   (import "fixture" "release_value[std.collections.list.ListIntoIter[string]]" (func $"release_value[std.collections.list.ListIntoIter[string]]" (param i32)))
-  (import "fixture" "rt:release_spilled" (func $rt:release_spilled (param i32 i32 i32)))
+  (import "fixture" "rt:release_spilled'2" (func $rt:release_spilled'2 (param i32 i32 i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
@@ -1084,73 +1083,38 @@
       end
     end
   )
-  (func $signed (param $out i32) (param $values.buffer.ptr i32) (param $values.buffer.capacity i32) (param $values.len i32) (local $t0 i32) (local $value'1 i64) (local $value'2 i64) (local $value'3 i64) (local $t1 i32)
+  (func $signed (param $out i32) (param $values.buffer.ptr i32) (param $values.buffer.capacity i32) (param $values.len i32) (local $t0 i32) (local $value'1 i32) (local $index i32) (local $value'2 i64) (local $value'3 i64) (local $value'4 i64) (local $text i32) (local $t1 i32)
     ;; 66 |     for value in values:
-    global.get $stack
-    global.get $stack_limit
-    i32.sub
-    i32.const 48
-    i32.lt_u
-    if
-      call $rt:panic'4
-      unreachable
-    end
-    global.get $stack
-    i32.const 48
-    i32.sub
-    local.tee $t0
-    global.set $stack
-    local.get $t0
-    i64.const 0
-    i64.store $heap
-    local.get $t0
     local.get $values.buffer.ptr
-    i32.store $heap offset=8
-    local.get $t0
     local.get $values.buffer.capacity
-    i32.store $heap offset=12
-    local.get $t0
     i32.const 0
-    i32.store $heap offset=16
-    local.get $t0
-    local.get $values.len
-    i32.store $heap offset=20
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=24
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=28
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=32
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=36
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=40
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=44
+    local.set $values.buffer.ptr
+    local.set $values.buffer.capacity
+    local.set $t0
     block
       loop
-        local.get $t0
-        i32.const 8
-        i32.add
-        call $"impl[T] Iterator[T] for ListIntoIter[T].next[i32]"
-        local.set $values.buffer.ptr
-        local.set $values.buffer.capacity
         block
           block
-            local.get $values.buffer.capacity
-            i32.eqz
+            local.get $values.buffer.ptr
+            local.get $values.len
+            i32.ge_u
             br_if 3
+            local.get $t0
+            local.get $values.buffer.ptr
+            local.get $values.buffer.ptr
+            i32.const 1
+            i32.add
+            local.set $values.buffer.ptr
+            i32.const 4
+            i32.mul
+            i32.add
+            i32.load $heap
+            local.set $value'1
     ;; 67 |         out.push("delta=$value")
             local.get $out
             i32.const 4
             i32.sub
-            local.tee $values.buffer.capacity
+            local.tee $index
             i32.load $heap
             i32.const 2097152
             i32.and
@@ -1158,37 +1122,37 @@
               call $rt:panic'1
               unreachable
             end
-            local.get $values.buffer.ptr
+            local.get $value'1
             i64.extend_i32_s
-            local.tee $value'1
             local.tee $value'2
             local.tee $value'3
+            local.tee $value'4
             i64.const 0
             i64.lt_s
             if (result i64)
               i64.const 0
-              local.get $value'3
+              local.get $value'4
               i64.const 1
               i64.add
               i64.sub
               i64.const 1
               i64.add
             else
-              local.get $value'3
+              local.get $value'4
             end
             call $unsigned_width
-            local.get $value'2
+            local.get $value'3
             i64.const 0
             i64.lt_s
             i32.add
-            local.set $values.buffer.ptr
+            local.set $value'1
             i32.const 6
-            local.get $values.buffer.ptr
+            local.get $value'1
             i32.add
-            local.set $values.len
-            local.get $values.buffer.capacity
+            local.set $text
+            local.get $index
             if
-              local.get $values.buffer.capacity
+              local.get $index
               i32.load $heap
               i32.const 4128768
               i32.and
@@ -1208,10 +1172,10 @@
               unreachable
             end
             block
-              local.get $values.len
+              local.get $text
               i32.eqz
               br_if 0
-              local.get $values.len
+              local.get $text
               local.get $out
               i32.load $heap offset=4
               local.get $out
@@ -1220,53 +1184,53 @@
               i32.gt_u
               if
                 local.get $out
-                local.get $values.len
+                local.get $text
                 call $"impl TextBuffer #2.grow_bytes"
               end
               local.get $out
               i32.load $heap offset=8
-              local.set $values.buffer.capacity
+              local.set $index
               local.get $out
               i32.load $heap
-              local.get $values.buffer.capacity
+              local.get $index
               i32.add
-              local.tee $values.buffer.capacity
+              local.tee $index
               local.tee $t1
               i32.const 15713
               i32.store16 $heap offset=4 align=1
               local.get $t1
               i32.const 1953260900
               i32.store $heap align=1
-              local.get $values.buffer.capacity
+              local.get $index
               i32.const 6
               i32.add
-              local.set $values.buffer.capacity
-              local.get $value'1
+              local.set $index
+              local.get $value'2
               i64.const 0
               i64.lt_s
               if (result i64)
                 i64.const 0
-                local.get $value'1
+                local.get $value'2
                 i64.const 1
                 i64.add
                 i64.sub
                 i64.const 1
                 i64.add
               else
-                local.get $value'1
+                local.get $value'2
               end
-              local.set $value'2
-              local.get $values.buffer.capacity
-              local.get $values.buffer.ptr
+              local.set $value'3
+              local.get $index
+              local.get $value'1
               i32.add
-              local.set $values.buffer.ptr
+              local.set $value'1
               block
                 loop
-                  local.get $values.buffer.ptr
+                  local.get $value'1
                   i32.const 1
                   i32.sub
-                  local.tee $values.buffer.ptr
-                  local.get $value'2
+                  local.tee $value'1
+                  local.get $value'3
                   i64.const 10
                   i64.rem_u
                   i32.wrap_i64
@@ -1275,28 +1239,28 @@
                   i32.const 48
                   i32.add
                   i32.store8 $heap
-                  local.get $value'2
+                  local.get $value'3
                   i64.const 10
                   i64.div_u
-                  local.tee $value'2
+                  local.tee $value'3
                   i64.const 0
                   i64.eq
                   br_if 1
                   br 0
                 end
               end
-              local.get $value'1
+              local.get $value'2
               i64.const 0
               i64.lt_s
               if
-                local.get $values.buffer.capacity
+                local.get $index
                 i32.const 45
                 i32.store8 $heap
               end
               local.get $out
               local.get $out
               i32.load $heap offset=8
-              local.get $values.len
+              local.get $text
               i32.add
               i32.store $heap offset=8
             end
@@ -1308,13 +1272,10 @@
       end
     end
     local.get $t0
-    i32.const 8
-    i32.add
-    call $"release_value[std.collections.list.ListIntoIter[i32]]"
-    local.get $t0
-    i32.const 48
-    i32.add
-    global.set $stack
+    local.get $values.buffer.capacity
+    local.get $values.buffer.ptr
+    local.get $values.len
+    call $rt:release_spilled'1
   )
   (func $bindings (param $out i32) (param $labels.buffer.ptr i32) (param $labels.buffer.capacity i32) (param $labels.len i32) (local $t0 i32) (local $text i32) (local $t1 i32)
     ;; 61 |     for label in labels:
@@ -1985,6 +1946,6 @@
     local.get $labels.buffer.ptr
     local.get $labels.buffer.capacity
     local.get $labels.len
-    call $rt:release_spilled
+    call $rt:release_spilled'2
   )
 )

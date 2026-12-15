@@ -64,6 +64,3 @@ fn by_into_list(text: &string) -> usize:
 
 fn through_a_parameter(out: &mut List[u8], text: &string) -> usize:
     into_a_parameter(out, *text) + 1
-> std/rt_tests.stage_case/through_a_parameter
->   retain string (second owner)
->   release string (last use)

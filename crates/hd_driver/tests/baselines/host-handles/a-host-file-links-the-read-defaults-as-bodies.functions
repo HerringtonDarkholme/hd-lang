@@ -889,7 +889,6 @@ rt:entry_cancel#0
 rt:entry_cancel#1
 == @build: release
 std/console/println#0 [string]
-std/collections.list/impl[T] Iterator[T] for ListIntoIter[T].next#0 [u8]
 std/io/Read.read_to_string#0 [std.fs.File]
 std/io/Read.read_to_string#0.poll
 std/io/Read.read_to_string#0.cancel
@@ -987,9 +986,9 @@ std/rt.alloc/release_value#0 [std.text.StringBuilder]
 std/rt.alloc/release_value#0 [std.rt.bytes.TextBuffer]
 std/rt.alloc/release_value#0 [std.text.StringBuilder]
 std/rt.alloc/release_value#0 [std.collections.list.ListIntoIter[u8]]
-std/rt.alloc/release_value#0 [std.collections.list.ListIntoIter[u8]]
 std/rt.alloc/release_value#0 [std.fs.FsError]
 std/rt.alloc/release_value#0 [Result[List[u8], std.io.IoError]]
+std/rt.alloc/release_value#0 [std.rt.memory.Run[u8]]
 std/rt.alloc/release_value#0 [std.rt.memory.Buffer[u8]]
 std/rt.alloc/release_value#0 [std.io.IoError]
 std/rt.alloc/retain_value#0 [std.io.IoError]
@@ -1042,6 +1041,7 @@ rt:release_ref#1
 rt:release_spilled#0
 rt:release_spilled#1
 rt:release_spilled#2
+rt:release_spilled#3
 rt:drop#0
 rt:drop#1
 rt:drop#2

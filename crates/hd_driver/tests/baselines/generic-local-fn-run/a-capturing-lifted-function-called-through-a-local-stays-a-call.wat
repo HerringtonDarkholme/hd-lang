@@ -8,8 +8,7 @@
   (import "fixture" "println[string]" (func $"println[string]" (param i32 i32 i32 i32)))
   (import "fixture" "rt:release_ref'1" (func $rt:release_ref'1 (param i32)))
   (import "fixture" "rt:new/class-1" (func $rt:new/class-1 (param i32 i32) (result i32)))
-  (import "fixture" "impl[T] Iterator[T] for ListIntoIter[T].next[i32]" (func $"impl[T] Iterator[T] for ListIntoIter[T].next[i32]" (param i32) (result i32 i32)))
-  (import "fixture" "release_value[std.collections.list.ListIntoIter[i32]]" (func $"release_value[std.collections.list.ListIntoIter[i32]]" (param i32)))
+  (import "fixture" "rt:release_spilled" (func $rt:release_spilled (param i32 i32 i32 i32)))
   (import "fixture" "rt:release_ref'2" (func $rt:release_ref'2 (param i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
@@ -201,22 +200,7 @@
     local.get $env
     i32.load $heap offset=4
   )
-  (func $total (param $xs.buffer.ptr i32) (param $xs.buffer.capacity i32) (param $xs.len i32) (param $offset i32) (result i32) (local $f i32) (local $sum i32) (local $t0 i32)
-    ;; 10 |     fn shift[T](x: T) -> (T, i32):
-    global.get $stack
-    global.get $stack_limit
-    i32.sub
-    i32.const 48
-    i32.lt_u
-    if
-      call $rt:panic
-      unreachable
-    end
-    global.get $stack
-    i32.const 48
-    i32.sub
-    local.tee $t0
-    global.set $stack
+  (func $total (param $xs.buffer.ptr i32) (param $xs.buffer.capacity i32) (param $xs.len i32) (param $offset i32) (result i32) (local $f i32) (local $sum i32) (local $x i32)
     ;; 12 |     let f = shift::[i32]
     i32.const 8
     i32.const 0
@@ -227,59 +211,35 @@
     local.get $f
     local.get $offset
     i32.store $heap offset=4
-    ;; 10 |     fn shift[T](x: T) -> (T, i32):
-    local.get $t0
-    i64.const 0
-    i64.store $heap
-    local.get $t0
     ;; 14 |     for x in xs:
     local.get $xs.buffer.ptr
-    ;; 10 |     fn shift[T](x: T) -> (T, i32):
-    i32.store $heap offset=8
-    ;; 14 |     for x in xs:
-    local.get $t0
     local.get $xs.buffer.capacity
-    i32.store $heap offset=12
-    local.get $t0
     i32.const 0
-    i32.store $heap offset=16
-    local.get $t0
-    local.get $xs.len
-    i32.store $heap offset=20
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=24
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=28
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=32
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=36
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=40
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=44
+    local.set $xs.buffer.ptr
+    local.set $xs.buffer.capacity
+    local.set $offset
     block
       loop
-        local.get $t0
-        i32.const 8
-        i32.add
-        call $"impl[T] Iterator[T] for ListIntoIter[T].next[i32]"
-        local.set $xs.buffer.ptr
-        local.set $xs.buffer.capacity
-        local.get $xs.buffer.capacity
-        i32.eqz
+        local.get $xs.buffer.ptr
+        local.get $xs.len
+        i32.ge_u
         br_if 1
+        local.get $offset
+        local.get $xs.buffer.ptr
+        local.get $xs.buffer.ptr
+        i32.const 1
+        i32.add
+        local.set $xs.buffer.ptr
+        i32.const 4
+        i32.mul
+        i32.add
+        i32.load $heap
+        local.set $x
     ;; 16 |         sum += a + b
         local.get $sum
     ;; 15 |         let (a, b) = f(x)
         local.get $f
-        local.get $xs.buffer.ptr
+        local.get $x
         i32.const 0
         call $"total#1[i32]"
     ;; 16 |         sum += a + b
@@ -290,10 +250,11 @@
         br 0
       end
     end
-    local.get $t0
-    i32.const 8
-    i32.add
-    call $"release_value[std.collections.list.ListIntoIter[i32]]"
+    local.get $offset
+    local.get $xs.buffer.capacity
+    local.get $xs.buffer.ptr
+    local.get $xs.len
+    call $rt:release_spilled
     local.get $f
     if
       local.get $f
@@ -307,10 +268,5 @@
     end
     ;; 17 |     sum
     local.get $sum
-    ;; 10 |     fn shift[T](x: T) -> (T, i32):
-    local.get $t0
-    i32.const 48
-    i32.add
-    global.set $stack
   )
 )

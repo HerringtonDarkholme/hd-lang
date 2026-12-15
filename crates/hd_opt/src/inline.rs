@@ -1429,7 +1429,7 @@ impl dyn InlineEnv + '_ {
             // Keep borrowed bindings, with their call-site loan boundary,
             // when the existing plain-memory void allowance fits. Unlike
             // direct writer substitution, this needs no plain-root proof.
-            let borrowed_writer = self.memo().is_some() && self.borrowed_void(&copy);
+            let borrowed_writer = self.memo().is_some() && self.borrowed_writer(&copy);
             if !self.fits_call(body, c, &mut copy) {
                 continue;
             }
@@ -2170,7 +2170,7 @@ impl dyn InlineEnv + '_ {
                         || (release
                             && (self.read_only_refs(copy, self.assumed_lends())
                                 || self.forwarded_refs(copy, None).is_some()
-                                || self.borrowed_void(copy)
+                                || self.borrowed_writer(copy)
                                 || (self.only_local_references(copy)
                                     && self.local_readers()
                                     && self.read_only_refs(copy, u64::MAX)))))
@@ -3395,15 +3395,20 @@ impl dyn InlineEnv + '_ {
     }
 
     // Owning parameter bindings preserve counted-pointer call boundaries;
-    // this admission never substitutes a writer's place directly.
-    fn borrowed_void(&self, copy: &Body) -> bool {
+    // this admission never substitutes a writer's place directly. The
+    // result is void or a plain value: no reference and no count, so it
+    // cannot carry a borrow of a parameter out of the copy (an iterator's
+    // `next(&mut self) -> T?` over plain items). LLVM's inliner prices a
+    // pointer-writing callee like any other; the result rule is the one
+    // the copy's place substitution needs.
+    fn borrowed_writer(&self, copy: &Body) -> bool {
         hd_tir::own::params(copy)
             .iter()
             .any(|&local| self.local_reference_type(copy.local_ty[local as usize]))
-            && copy
-                .sub_root
-                .first()
-                .is_some_and(|&r| copy.ty[r as usize] == Ty::VOID)
+            && copy.sub_root.first().is_some_and(|&r| {
+                let t = copy.ty[r as usize];
+                t == Ty::VOID || (!self.is_open(t) && !self.reference(t) && !self.counted_value(t))
+            })
             && self.plain_memory_refs(copy, true)
     }
 
