@@ -72,7 +72,6 @@ std/encoding.json/impl JsonWriter.start_value#0
 std/rt.alloc/full#0
 std/result/impl[T, E] Result[T, E].is_err#0 [(), ConsoleError]
 std/rt.memory/impl[T] Drop for Buffer[T].drop#0 [std.encoding.json.Json]
-std/text/impl StringBuilder.room#0
 std/collections.list/impl[T] List[T].with_capacity#0 [u32]
 std/rt.alloc/move_table#0
 std/encoding.json/impl TextLayout for CompactLayout.spaced#0
@@ -89,7 +88,6 @@ std/rt.memory/impl[T] Drop for Buffer[T].drop#0 [u8]
 std/collections.list/impl[T, I < Unsigned] Index[I] for List[T].index#0 [std.encoding.json.OpenFrame, usize]
 std/text/impl StringBuilder.push#0
 std/collections.list/impl[T, 'a] Iterator[&'a T] for ListIter[T, 'a].next#0 [*std.meta.Inspectable]
-std/text/impl StringBuilder.room_end#0
 std/encoding.json/impl[P < TextPolicy, L < TextLayout] Serializer for TextWriter[P, L].bool#0 [std.encoding.json.ObservedText, std.encoding.json.CompactLayout]
 std/meta/impl Facts.find#0 [std.encoding.serde.EnumTagging]
 std/rt.alloc/unlink#0
@@ -418,7 +416,6 @@ std/collections.list/impl[T] List[T].push#0 [u8]
 std/fs/impl OpenOptions.read#0
 std/fs/impl OpenOptions.write#0
 std/rt.memory/impl[T] Drop for Buffer[T].drop#0 [u8]
-std/text/impl StringBuilder.push#0
 std/rt.alloc/retain#0
 std/rt.cycle/opaque#0
 std/encoding.serde/Serializer.enter_inline#0 [std.encoding.json.TextWriter[std.encoding.json.TrustedText, std.encoding.json.CompactLayout]]

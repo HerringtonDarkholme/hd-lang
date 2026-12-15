@@ -3,10 +3,10 @@
 (module
   (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "room" (func $room (param i32 i32 i32) (result i32)))
-  (import "fixture" "impl Display for string.write" (func $"impl Display for string.write" (param i32 i32 i32)))
-  (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
+  (import "fixture" "impl StringBuilder.push" (func $"impl StringBuilder.push" (param i32 i32 i32)))
   (import "fixture" "impl ByteBuffer for TextBuffer.take_text" (func $"impl ByteBuffer for TextBuffer.take_text" (param i32) (result i32 i32)))
   (import "fixture" "release_value[std.text.StringBuilder]" (func $"release_value[std.text.StringBuilder]" (param i32)))
+  (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
@@ -78,17 +78,12 @@
     local.get $t0
     i32.const 1
     i32.store $heap offset=40
-    local.get $t2
-    local.get $t3
     local.get $t0
     i32.const 8
     i32.add
-    call $"impl Display for string.write"
     local.get $t2
-    if
-      local.get $t2
-      call $rt:release_ref
-    end
+    local.get $t3
+    call $"impl StringBuilder.push"
     local.get $t0
     i32.const 8
     i32.add
@@ -131,10 +126,10 @@
 (module
   (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "room" (func $room (param i32 i32 i32) (result i32)))
-  (import "fixture" "impl Display for string.write" (func $"impl Display for string.write" (param i32 i32 i32)))
-  (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
+  (import "fixture" "impl StringBuilder.push" (func $"impl StringBuilder.push" (param i32 i32 i32)))
   (import "fixture" "impl ByteBuffer for TextBuffer.take_text" (func $"impl ByteBuffer for TextBuffer.take_text" (param i32) (result i32 i32)))
   (import "fixture" "release_value[std.text.StringBuilder]" (func $"release_value[std.text.StringBuilder]" (param i32)))
+  (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
@@ -206,17 +201,12 @@
     local.get $t0
     i32.const 1
     i32.store $heap offset=40
-    local.get $t2
-    local.get $t3
     local.get $t0
     i32.const 8
     i32.add
-    call $"impl Display for string.write"
     local.get $t2
-    if
-      local.get $t2
-      call $rt:release_ref
-    end
+    local.get $t3
+    call $"impl StringBuilder.push"
     local.get $t0
     i32.const 8
     i32.add

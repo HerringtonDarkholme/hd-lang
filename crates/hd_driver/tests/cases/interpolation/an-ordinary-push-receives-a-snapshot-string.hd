@@ -1,0 +1,39 @@
+# @dump: stdout
+# @build: dev | checked | release | wasmtime release
+# A user-defined sink uses the ordinary method path. Each interpolated
+# value is captured at its source position and prior results remain values.
+
+use std.text.StringBuilder
+
+struct Sink:
+    text: string
+
+impl Sink:
+    fn push(&mut self, text: string) -> void:
+        self.text = text
+
+fn bump(value: &mut i64) -> i64:
+    *value += 10
+    *value
+
+fn record(out: *mut StringBuilder, value: i64) -> i64:
+    out.push("<side>")
+    value
+
+fn append(out: *mut StringBuilder, value: i64?) -> void?:
+    out.push("start ${record(out, 4)} ${value?} end")
+    .Some(())
+
+pub fn main() -> void $ Console:
+    let mut sink = Sink { text: "old" }
+    let mut value: i64 = 1
+    sink.push("$value ${bump(&mut value)} $value")
+    first := sink.text
+    sink.push("next ${value + 1}")
+    println(first)
+    println(sink.text)
+    out := StringBuilder::new()
+    println(append(out, .None).is_none())
+    println(out.build())
+    println(append(out, .Some(9)).is_some())
+    println(out.build())

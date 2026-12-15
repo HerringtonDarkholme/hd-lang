@@ -21,6 +21,7 @@ use crate::own::splice::permute_columns;
 
 mod captures;
 mod closures;
+pub mod owned;
 pub(crate) use captures::exposure_routes;
 pub use captures::{settle_captures, storage_exposure};
 pub(crate) use closures::extract_subs;
@@ -1133,6 +1134,51 @@ impl Remap for Moved<'_> {
     }
 }
 
+/// The owned columns of copy `k` (`owned::prepare`), in the caller `out`
+/// at sub-body `sub`: each local's storage, now the call's sub-body's, and
+/// each forwarding identity. A column `prepare` states as instructions
+/// (exit sets, chains, cancel blocks, tail calls) must be empty. A
+/// checker's body has none. O(the rows).
+fn owned_rows(k: &Body, out: &mut Body, map: &Moved<'_>, sub: SubId) -> Result<(), String> {
+    if !(k.exit_drops.is_empty()
+        && k.exit_tree.is_empty()
+        && k.exits.is_empty()
+        && k.exit_empty.is_empty()
+        && k.cancel.is_empty()
+        && k.tail_calls.is_empty())
+    {
+        return Err("an owned copy whose boundary is not stated".into());
+    }
+    if !k.storage.is_empty() {
+        for &(s, l, st) in &k.storage {
+            // A copy of an owned body has one sub-body (`owned::prepare`).
+            if s.raw() != 0 || st == crate::ir::Storage::Slot && sub.raw() != 0 {
+                return Err(format!(
+                    "a copied local ${} stored {} out of its frame",
+                    l.raw(),
+                    st.name()
+                ));
+            }
+            let l = LocalId::from_raw(relocated_local(l.raw(), map.lbase, map.environment));
+            out.storage.push((sub, l, st));
+        }
+        out.storage.sort_stable_by_key(|r| (r.0.raw(), r.1.raw()));
+    }
+    if !k.forwarded_reads.is_empty() {
+        let inst = |w: u32| {
+            map.new_of
+                .get(w as usize)
+                .copied()
+                .ok_or("a forwarding row out of range")
+        };
+        for &(value, read) in &k.forwarded_reads {
+            out.forwarded_reads.push((inst(value)?, inst(read)?));
+        }
+        out.forwarded_reads.sort_stable();
+    }
+    Ok(())
+}
+
 fn relocated_local(local: u32, lbase: u32, environment: &[(u32, u32)]) -> u32 {
     environment
         .binary_search_by_key(&local, |&(copy, _)| copy)
@@ -1222,6 +1268,7 @@ fn copy_in(out: &mut Body, r: Ready) -> Result<(usize, u32, Vec<u32>), String> {
         .collect();
     copy_rows(&k, &rows, out, &mut map)?;
     SideRows::take(&mut k).copy(out, &mut map)?;
+    owned_rows(&k, out, &map, sub)?;
     out.label_inst
         .extend(k.label_inst.iter().map(|&x| map.new_of[x as usize]));
     out.label_inst.push(root_at);

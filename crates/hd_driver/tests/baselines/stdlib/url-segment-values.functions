@@ -408,7 +408,6 @@ std/collections.list/impl[T] Drop for List[T].drop#0 [(string, string)]
 std/collections.list/impl[T < Display] List[T].join#0 [string]
 std/rt.checked/skipped_test#0
 std/rt.checked/release_known#0
-std/text/impl StringBuilder.push#0
 std/url_internal/url_host_valid#0
 std/url_internal/url_component_byte#0
 std/rt.memory/impl[T] Buffer[T].grow#0 [u8]
@@ -448,7 +447,6 @@ std/rt.scan/utf8_vector_start#0
 std/collections.list/impl[T] FromIterator[T] for List[T].from_iter#0 [string, std.text.Split]
 std/rt.scan/utf8_valid_len#0
 std/rt.cycle/hold_room#0
-std/rt.checked/counted#0
 std/rt.bytes/impl TextBuffer #2.grow_bytes#0
 std/url_internal/url_ipv6_groups#0
 std/rt.checked/release#0

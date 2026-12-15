@@ -49,16 +49,17 @@ fn interpolated(b: &mut StringBuilder, n: u8, x: f64, s: string) -> void:
 >   %17 = Prim Add [%16 1:usize] : usize
 >   %18 = Prim Add [%17 %12] : usize
 >   %19 = Prim Add [%18 1:usize] : usize
->   %20 = Call std/text/impl StringBuilder.room[] (%0, %19) : usize
->   %21 = Call std/text/impl StringBuilder.room_text[] (%20, 0:usize, "[") : ()
->   %22 = Call std/text/impl StringBuilder.room_text[] (%20, %13, %2) : ()
->   %23 = Call std/text/impl StringBuilder.room_text[] (%20, %14, "|") : ()
->   %24 = Call std/text/impl StringBuilder.room_text[] (%20, %15, %8) : ()
->   %25 = Call std/text/impl StringBuilder.room_text[] (%20, %16, "|") : ()
->   %26 = Call std/text/impl StringBuilder.room_text[] (%20, %17, %11) : ()
->   %27 = Call std/text/impl StringBuilder.room_text[] (%20, %18, "]") : ()
->   %28 = Call std/text/impl StringBuilder.room_end[] (%0, %19) : ()
->   %29 = Block - : ()
+>   %20 = Call std/text/impl StringBuilder.value_new[] (%19) : string
+>   %21 = Call std/text/impl StringBuilder.value_at[] (%20) : usize
+>   %22 = Call std/text/impl StringBuilder.room_text[] (%21, 0:usize, "[") : ()
+>   %23 = Call std/text/impl StringBuilder.room_text[] (%21, %13, %2) : ()
+>   %24 = Call std/text/impl StringBuilder.room_text[] (%21, %14, "|") : ()
+>   %25 = Call std/text/impl StringBuilder.room_text[] (%21, %15, %8) : ()
+>   %26 = Call std/text/impl StringBuilder.room_text[] (%21, %16, "|") : ()
+>   %27 = Call std/text/impl StringBuilder.room_text[] (%21, %17, %11) : ()
+>   %28 = Call std/text/impl StringBuilder.room_text[] (%21, %18, "]") : ()
+>   %29 = Call std/text/impl StringBuilder.push[] (%0, %20) : ()
+>   %30 = Block - : ()
 
 fn sized(n: i64) -> string:
     "n=${n.to_string()}"

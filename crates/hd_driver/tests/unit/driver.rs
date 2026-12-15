@@ -1236,6 +1236,7 @@ mod instantiation_chain_tests {
     /// once and visit each call once a run (#3037). A cycle of `n`
     /// functions, each calling the next twice, takes at 1000 at most ten
     /// times and a bit the steps past one function that it takes at 100.
+    /// The acyclic chain exercises removal summaries at every depth.
     #[test]
     fn resolved_effects_are_linear_in_the_calls() {
         let release = Packages {
@@ -1244,13 +1245,20 @@ mod instantiation_chain_tests {
             ..Packages::default()
         };
         let store = warm_std_store();
-        let steps = |n: usize| {
+        let steps = |n: usize, cycle: bool| {
             let mut source = include_str!("../all/programs/effect_cycle/main.hd").to_owned();
             for i in 0..n {
-                let step = include_str!("../all/programs/effect_cycle/step.hd")
-                    .replace("step_NEXT", &format!("step_{}", (i + 1) % n))
-                    .replace("step_N", &format!("step_{i}"));
-                source.push_str(&step);
+                let template = if cycle {
+                    include_str!("../all/programs/effect_cycle/step.hd")
+                } else {
+                    include_str!("../all/programs/effect_cycle/forward.hd")
+                };
+                let step = if !cycle && i + 1 == n {
+                    template.replace("step_NEXT(k)", "k")
+                } else {
+                    template.replace("step_NEXT", &format!("step_{}", (i + 1) % n))
+                };
+                source.push_str(&step.replace("step_N", &format!("step_{i}")));
             }
             let mut sources = MemorySources::default();
             sources.insert("main.hd", &source);
@@ -1264,11 +1272,19 @@ mod instantiation_chain_tests {
             assert!(!out.diags.has_errors(), "{}", out.render());
             steps
         };
-        let base = steps(1);
-        let (a, b) = (steps(100) - base, steps(1000) - base);
+        let base = steps(1, true);
+        let (a, b) = (steps(100, true) - base, steps(1000, true) - base);
         assert!(
             a > 0 && b * 99 <= 1010 * a,
             "steps past one function: {a} and {b}"
+        );
+        // A singleton chain has no forwarding call. Compare two
+        // increments beyond the same nontrivial prefix instead.
+        let prefix = steps(100, false);
+        let (a, b) = (steps(200, false) - prefix, steps(1000, false) - prefix);
+        assert!(
+            a > 0 && b * 100 <= 909 * a,
+            "steps for 100 and 900 additional forwarders: {a} and {b}"
         );
     }
 
@@ -1878,6 +1894,70 @@ mod native_release_metadata_tests {
                 !checked.counters.modules_checked.is_empty(),
                 "metadata must not publish a completed body-check result"
             );
+        }
+    }
+}
+
+#[test]
+fn unread_constructors_need_a_termination_and_effect_proof() {
+    let store = warm_std_store();
+    for (file, entry, caller, source, expected) in [
+        (
+            "rt_tests/stage_case.hd",
+            "rt_tests.stage_case",
+            "probe_constructors",
+            include_str!("../cases/ownership/constructor-effects.hd"),
+            &[
+                ("make_batch", true),
+                ("sized_batch", false),
+                ("make_index", false),
+                ("record_call", false),
+                ("consume", false),
+            ][..],
+        ),
+        // Only a module below std.rt can use its allocator decorator.
+        (
+            "rt/allocator_cleanup.hd",
+            "rt.allocator_cleanup",
+            "probe_cleanup",
+            include_str!("../all/programs/allocator_cleanup.hd"),
+            &[("checked_room", false)][..],
+        ),
+    ] {
+        let mut sources = hd_testkit::std_sources();
+        sources.insert(file, source);
+        let host = hd_testkit::serial_host(&sources, &store);
+        arm_call_effects();
+        let out = build_packages(
+            &host,
+            "std",
+            &Packages {
+                std_leaf: Some(file),
+                level: OptLevel::Optimized,
+                build_profile: BuildProfile::Release,
+                ..Packages::default()
+            },
+            &Goal::Program {
+                entry: entry.into(),
+            },
+        );
+        let calls = take_call_effects();
+        assert!(!out.diags.has_errors(), "{}", out.render());
+        assert!(out.wasm.is_some());
+        for &(name, expected) in expected {
+            let mut selected = calls
+                .iter()
+                .filter(|c| {
+                    c.caller.ends_with(caller) && c.method.rsplit(['.', '/']).next() == Some(name)
+                })
+                .peekable();
+            assert!(
+                selected.peek().is_some(),
+                "missing {caller}.{name}: {calls:?}"
+            );
+            for call in selected {
+                assert_eq!(call.discardable, expected, "{call:?}");
+            }
         }
     }
 }

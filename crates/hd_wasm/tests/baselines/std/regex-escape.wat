@@ -470,7 +470,7 @@
   (import "fixture" "rt:new/class-3" (func $rt:new/class-3 (param i32 i32) (result i32)))
   (import "fixture" "impl StringBuilder.reserve" (func $"impl StringBuilder.reserve" (param i32 i32)))
   (import "fixture" "impl Iterator[char] for Chars.next" (func $"impl Iterator[char] for Chars.next" (param i32) (result i32)))
-  (import "fixture" "impl StringBuilder.push" (func $"impl StringBuilder.push" (param i32 i32 i32)))
+  (import "fixture" "impl TextBuffer #2.grow_bytes" (func $"impl TextBuffer #2.grow_bytes" (param i32 i32)))
   (import "fixture" "impl StringBuilder.push_char" (func $"impl StringBuilder.push_char" (param i32 i32)))
   (import "fixture" "rt:release_ref'1" (func $rt:release_ref'1 (param i32)))
   (import "fixture" "impl StringBuilder.build" (func $"impl StringBuilder.build" (param i32) (result i32 i32)))
@@ -718,10 +718,33 @@
         local.get $t4
         call $is_meta_character
         if
-          local.get $t2
-          i32.const 573 ;; &"\\"
           i32.const 1
-          call $"impl StringBuilder.push"
+          local.get $t2
+          i32.load $heap offset=4
+          local.get $t2
+          i32.load $heap offset=8
+          i32.sub
+          i32.gt_u
+          if
+            local.get $t2
+            i32.const 1
+            call $"impl TextBuffer #2.grow_bytes"
+          end
+          local.get $t2
+          i32.load $heap offset=8
+          local.set $t3
+          local.get $t2
+          i32.load $heap
+          local.get $t3
+          i32.add
+          i32.const 92
+          i32.store8 $heap
+          local.get $t2
+          local.get $t2
+          i32.load $heap offset=8
+          i32.const 1
+          i32.add
+          i32.store $heap offset=8
         end
         local.get $t2
         local.get $t4

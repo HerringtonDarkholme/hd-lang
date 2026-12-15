@@ -1,0 +1,53 @@
+# @dump: stdout
+# @build: dev | checked | release | wasmtime release
+# A recursive writer only appends. Both a direct observer and an erased
+# writer need their own builder, independent of the caller's reserved room.
+use std.text.StringBuilder
+
+struct Repeat:
+    remaining: usize
+
+impl Display for Repeat:
+    fn to_string(&self) -> string:
+        "unused"
+
+    fn write(&self, out: &mut StringBuilder) -> void:
+        out.push("+")
+        if self.remaining > 0:
+            next := Repeat { remaining: self.remaining - 1 }
+            next.write(out)
+
+struct Observer:
+    threshold: usize
+
+impl Display for Observer:
+    fn to_string(&self) -> string:
+        "unused"
+
+    fn write(&self, out: &mut StringBuilder) -> void:
+        out.push("a")
+        if out.capacity() >= self.threshold:
+            out.push("shared")
+        else:
+            out.push("private")
+
+struct Erased:
+    value: *dyn Display
+
+impl Display for Erased:
+    fn to_string(&self) -> string:
+        "unused"
+
+    fn write(&self, out: &mut StringBuilder) -> void:
+        self.value.write(out)
+
+fn render(out: &mut StringBuilder, direct: Observer, indirect: Erased) -> void:
+    repeat := Repeat { remaining: 2 }
+    out.push("r[$repeat]")
+    out.push("d[$direct]")
+    out.push("e[$indirect]")
+
+pub fn main() -> void $ Console:
+    out := StringBuilder::with_capacity(256)
+    render(out, Observer { threshold: 256 }, Erased { value: box(Observer { threshold: 256 }) })
+    println(out.build())

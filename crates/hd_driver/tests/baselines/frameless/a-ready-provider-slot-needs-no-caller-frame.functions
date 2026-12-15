@@ -461,7 +461,6 @@ std/rt.alloc/start#0
 std/rt.alloc/free_block#0
 std/rt.bytes/unsigned_width#0
 std/rt.cycle/hold_room#0
-std/rt.checked/counted#0
 std/collections.list/impl[T] List[T].reserve_for#0 [u32]
 std/rt.checked/release#0
 std/iter/impl[T] FromListLiteral[T] for List[T].literal_push#0 [u64]

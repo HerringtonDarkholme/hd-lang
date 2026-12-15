@@ -1122,6 +1122,24 @@ impl ReadMode {
     }
 }
 
+// Keep direct-call provenance distinct from legacy unmarked footers.
+const GENERATED_PIECE: u32 = 1 << 31;
+
+fn generated_piece(word: u32) -> crate::own::full_copy::Piece {
+    use crate::own::full_copy::Piece;
+    match word ^ GENERATED_PIECE {
+        1 => Piece::Empty,
+        2 => Piece::Finish,
+        3 => Piece::TextWidth,
+        4 => Piece::Allocate,
+        5 => Piece::Address,
+        6 => Piece::Text,
+        7 => Piece::Scalar,
+        8 => Piece::Width,
+        _ => Piece::Other,
+    }
+}
+
 /// Local flags (u16): READ | ASSIGNED | MUTATED | CAPTURED | `CAPTURED_ASSIGNED` | PARAM.
 pub mod local_flags {
     pub const READ: u16 = 1;
@@ -1530,6 +1548,21 @@ impl Body {
             Some(&[2, value, _]) => Providers::Context(Ref(value)),
             _ => Providers::None,
         }
+    }
+
+    /// Lowering provenance of a provider-free direct call. The call
+    /// still executes normally. If a transform rebuilds its argument
+    /// record without the provenance, later passes infer nothing.
+    #[must_use]
+    pub fn piece(&self, i: usize) -> crate::own::full_copy::Piece {
+        use crate::own::full_copy::Piece;
+        if self.tags.get(i) == Some(&Tag::Call)
+            && let Some(at) = self.call_footer(i)
+            && let [0, role, 0] = self.extra[at..at + 3]
+        {
+            return generated_piece(role);
+        }
+        Piece::Other
     }
 
     /// Whether a proof showed that call `i`'s arguments pass the check
@@ -2778,6 +2811,20 @@ impl TirBuilder {
         let r = self.record(&Self::refs(args));
         self.push(Tag::Prim, op, r, ty, syn)
     }
+    /// Record the role of a freshly emitted direct call. A lowering
+    /// call has its own argument record. A value call uses this word
+    /// for default-argument loans, and providers use both payload words.
+    pub fn mark_piece(&mut self, call: Ref, role: crate::own::full_copy::Piece) {
+        if let Some(i) = call.as_inst().map(|v| v.0 as usize)
+            && self.body.tags.get(i) == Some(&Tag::Call)
+            && let Some(at) = self.body.call_footer(i)
+            && self.body.extra[at..at + 3] == [0, 0, 0]
+            && role != crate::own::full_copy::Piece::Other
+        {
+            self.body.extra[at + 1] = GENERATED_PIECE | role as u32;
+        }
+    }
+
     pub fn call(
         &mut self,
         callee: &Callee,
@@ -3355,6 +3402,10 @@ pub(crate) fn verify_structure(b: &Body) -> Vec<VerifyError> {
                             0 => {
                                 payload == 0 && len <= 1
                                     || tag == Tag::CallValue && len == 0 && payload != 0
+                                    || tag == Tag::Call
+                                        && len == 0
+                                        && generated_piece(payload)
+                                            != crate::own::full_copy::Piece::Other
                             }
                             1 => {
                                 len % 2 == 0
@@ -3989,6 +4040,30 @@ mod tests {
         assert_eq!(builtin(50, 4), 0);
         assert_eq!(builtin(51, 4), 1);
         assert_eq!(builtin(51, 0), 0, "no impl named");
+    }
+
+    #[test]
+    fn full_copy_piece_uses_only_an_empty_provider_footer() {
+        use crate::own::full_copy::Piece;
+        let mut b = TirBuilder::new(DefId::from_raw(4), BodyKind::Fn);
+        let n = NodeIdx::from_raw(1);
+        let block = b.open_block();
+        let target = Callee::Item {
+            def: DefId::from_raw(70),
+            targs: TyList::EMPTY,
+        };
+        let arg = b.const_value(Ty::I32, 3);
+        let call = b.call(&target, &[arg], Providers::None, Ty::VOID, n);
+        b.mark_piece(call, Piece::Scalar);
+        let i = call.as_inst().unwrap().0 as usize;
+        let root = b.close_block(block, None, Ty::VOID, n);
+        let mut body = b.finish(root, &[]).expect("valid generated call");
+        assert_eq!(body.piece(i), Piece::Scalar);
+        assert!(matches!(body.call_providers(i), Providers::None));
+        assert_eq!(body.call_args(i), &[arg.0]);
+        assert!(body.set_call_providers(i, Providers::Context(arg)));
+        assert_eq!(body.piece(i), Piece::Other);
+        assert!(matches!(body.call_providers(i), Providers::Context(value) if value == arg));
     }
 
     #[test]

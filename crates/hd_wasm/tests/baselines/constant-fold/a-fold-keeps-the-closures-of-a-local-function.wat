@@ -5,7 +5,7 @@
   (import "fixture" "retain" (func $retain (param i32)))
   (import "fixture" "room" (func $room (param i32 i32 i32) (result i32)))
   (import "fixture" "rt:new/class-3" (func $rt:new/class-3 (param i32 i32) (result i32)))
-  (import "fixture" "impl Display for string.write" (func $"impl Display for string.write" (param i32 i32)))
+  (import "fixture" "impl StringBuilder.push" (func $"impl StringBuilder.push" (param i32 i32 i32)))
   (import "fixture" "impl ByteBuffer for TextBuffer.take_text" (func $"impl ByteBuffer for TextBuffer.take_text" (param i32) (result i32 i32)))
   (import "fixture" "impl Display for i32.write" (func $"impl Display for i32.write" (param i32 i32)))
   (import "fixture" "rt:str" (func $rt:str (param i32) (result i32)))
@@ -46,7 +46,7 @@
     i32.const 0
     call $"impl[T < Display & 'static & Copy] Shelf[T].show#1[i32, string, string]"
   )
-  (func $"impl[T < Display & 'static & Copy] Shelf[T].show#4[i32, string, string]" (param $env i32) (param $ctx i32) (result i32 i32) (local $v.0 i32) (local $t i32) (local $t0 i32) (local $u i32) (local $offset.0'2 i32) (local $both i32) (local $t1 i32) (local $t2 i32) (local $t3 i32) (local $t4 i32) (local $t5 i32) (local $t6 i32) (local $t7 i32) (local $t8 i32) (local $offset.0'1 i32)
+  (func $"impl[T < Display & 'static & Copy] Shelf[T].show#4[i32, string, string]" (param $env i32) (param $ctx i32) (result i32 i32) (local $v.0 i32) (local $t0 i32) (local $t i32) (local $u i32) (local $offset.0'2 i32) (local $t1 i32) (local $both i32) (local $t2 i32) (local $t3 i32) (local $t4 i32) (local $t5 i32) (local $t6 i32) (local $t7 i32) (local $t8 i32) (local $offset.0'1 i32)
     ;; 24 |             c := identity(fn(): "[$v $t $u]")
     local.get $env
     i32.load $heap offset=4
@@ -67,16 +67,17 @@
     local.get $env
     i32.const 4
     i32.add
+    local.tee $offset.0'1
     i32.const 0
     i32.const 1
     i32.const 1
     call $room
-    local.set $offset.0'1
+    local.set $t0
     i32.const 36
     i32.const 1
     call $rt:new/class-3
     local.tee $t
-    local.get $offset.0'1
+    local.get $t0
     i32.store $heap
     local.get $t
     i32.const 0
@@ -102,8 +103,24 @@
     local.get $t
     i32.const 1
     i32.store $heap offset=32
+    i32.load $heap
+    local.get $offset.0'1
+    i32.load $heap offset=4
+    local.set $offset.0'1
+    local.tee $t0
+    if
+      local.get $t0
+      call $retain
+    end
     local.get $t
-    call $"impl Display for string.write"
+    local.get $t0
+    local.get $offset.0'1
+    call $"impl StringBuilder.push"
+    local.get $t0
+    if
+      local.get $t0
+      call $rt:release_ref'1
+    end
     local.get $ctx
     if
       local.get $ctx
@@ -160,16 +177,17 @@
     local.get $env
     i32.const 16
     i32.add
+    local.tee $env
     i32.const 0
     i32.const 1
     i32.const 1
     call $room
-    local.set $env
+    local.set $t1
     i32.const 36
     i32.const 1
     call $rt:new/class-3
     local.tee $both
-    local.get $env
+    local.get $t1
     i32.store $heap
     local.get $both
     i32.const 0
@@ -195,8 +213,24 @@
     local.get $both
     i32.const 1
     i32.store $heap offset=32
+    i32.load $heap
+    local.get $env
+    i32.load $heap offset=4
+    local.set $env
+    local.tee $t1
+    if
+      local.get $t1
+      call $retain
+    end
     local.get $both
-    call $"impl Display for string.write"
+    local.get $t1
+    local.get $env
+    call $"impl StringBuilder.push"
+    local.get $t1
+    if
+      local.get $t1
+      call $rt:release_ref'1
+    end
     local.get $v.0
     if
       local.get $v.0
@@ -479,7 +513,7 @@
     local.get $v.0
     local.get $w
   )
-  (func $"impl[T < Display & 'static & Copy] Shelf[T].show#3[i32, string, string, i32]" (param $env i32) (param $ctx i32) (result i32 i32) (local $t0 i32) (local $v i32) (local $text.0 i32) (local $t i32) (local $t1 i32) (local $t2 i32) (local $t3 i32) (local $t4 i32) (local $t5 i32) (local $t6 i32)
+  (func $"impl[T < Display & 'static & Copy] Shelf[T].show#3[i32, string, string, i32]" (param $env i32) (param $ctx i32) (result i32 i32) (local $t0 i32) (local $v i32) (local $text.0 i32) (local $t1 i32) (local $t i32) (local $t2 i32) (local $t3 i32) (local $t4 i32) (local $t5 i32) (local $t6 i32)
     ;; 22 |                 c := identity(fn(): "<$w $v>")
     local.get $env
     i32.load $heap offset=8
@@ -535,16 +569,17 @@
     local.get $env
     i32.const 8
     i32.add
+    local.tee $env
     i32.const 0
     i32.const 1
     i32.const 1
     call $room
-    local.set $env
+    local.set $t1
     i32.const 36
     i32.const 1
     call $rt:new/class-3
     local.tee $t
-    local.get $env
+    local.get $t1
     i32.store $heap
     local.get $t
     i32.const 0
@@ -570,8 +605,24 @@
     local.get $t
     i32.const 1
     i32.store $heap offset=32
+    i32.load $heap
+    local.get $env
+    i32.load $heap offset=4
+    local.set $env
+    local.tee $t1
+    if
+      local.get $t1
+      call $retain
+    end
     local.get $t
-    call $"impl Display for string.write"
+    local.get $t1
+    local.get $env
+    call $"impl StringBuilder.push"
+    local.get $t1
+    if
+      local.get $t1
+      call $rt:release_ref'1
+    end
     local.get $ctx
     if
       local.get $ctx

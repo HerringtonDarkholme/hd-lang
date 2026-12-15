@@ -200,7 +200,8 @@ pub(super) struct Summaries {
     /// Per instance, what a call of it may write as the inliner reads it,
     /// and a digest of what lies below ([`Env::resolved_effects`]): whole
     /// components only, never partial, unlike `memory`.
-    resolved: std::sync::Mutex<HashMap<Node, (hd_tir::own::memory_effects::Writes, Hash128)>>,
+    resolved: std::sync::Mutex<HashMap<Node, effects::Resolved>>,
+    alloc_guards: std::sync::Mutex<HashMap<Node, effects::Removal>>,
 }
 
 /// An instance the summaries describe: an item and its type arguments as
@@ -3371,8 +3372,10 @@ impl StructureEnv for Env<'_> {
         // The root builds the record; its closures (`get`, `default`) run
         // only when called.
         let topo = hd_tir::ir::Topology::new(b);
+        let instance = self.node(def, args);
         let runs = (0..b.len()).any(|i| {
             topo.sub[i] == 0
+                && !(b.tags[i] == Tag::Call && self.discardable_call(instance, b, i))
                 && matches!(
                     b.tags[i],
                     Tag::Call
@@ -3384,7 +3387,12 @@ impl StructureEnv for Env<'_> {
                         | Tag::AwaitAll
                 )
         });
-        Some((!runs, hash))
+        // The answer now depends on summaries below the factory. Changing
+        // a helper from an allocator to an observable call invalidates reuse.
+        let mut key = hd_base::StableHasher::new("handle-effects-v2");
+        key.hash(hash);
+        key.u8(u8::from(runs));
+        Some((!runs, key.finish()))
     }
 }
 
@@ -3822,6 +3830,14 @@ impl Env<'_> {
         // (`ref.clone.copy`). Before the inliner, so a copied callee has
         // its reads too.
         let clone_read = hd_opt::clone_copy::run(body, self.run.known.clone);
+        let streamed_hash = if self.run.const_fold {
+            self.stream_pieces(body, hash)
+                .map_err(|e| NotImplemented::bug(Stage::Collect, e))?
+        } else {
+            None
+        };
+        let streamed = streamed_hash.is_some();
+        let hash = streamed_hash.unwrap_or(hash);
         let structure = hd_opt::structure_specialize::specialize_calls(self, body, hash);
         let facts = hd_opt::fact_specialize::specialize_calls(self, body, structure);
         // Generated structure accessors and declaration facts can both
@@ -3830,13 +3846,74 @@ impl Env<'_> {
         // A copied structure traversal is an inlined body like any other.
         let walk_copied = structure != hash;
         let hash = hd_opt::inline::inline_calls(self, body, args, facts);
-        let inlined = walk_copied || hash != facts;
+        let inlined = streamed || walk_copied || hash != facts;
         let cleanup = Cleanup::Instance {
             inlined,
             decided,
             clone_read,
         };
         self.simplify_inlined(body, cleanup, hash)
+    }
+
+    /// Lowering identifies only the producer. Prove the consumer and
+    /// each writer from its resolved body. Two calls in one body may
+    /// gain or lose the proof independently, so key the transformed body
+    /// on the exact answers, in instruction order.
+    fn stream_pieces(&self, body: &mut Body, hash: Hash128) -> Result<Option<Hash128>, String> {
+        use hd_tir::own::full_copy::{Piece, sink::Action, stream};
+        // A scalar-only concatenation already has a single measured
+        // extent. Keep it intact for whole-copy motion after inlining.
+        if !(0..body.len()).any(|i| body.piece(i) == Piece::Finish) {
+            return Ok(None);
+        }
+        let mut pieces = Vec::with_capacity(body.len());
+        let mut writers = vec![0u64; body.len()];
+        let mut consumers = vec![false; body.len()];
+        let mut digest = hd_base::StableHasher::new("stream-pieces-v1");
+        digest.hash(hash);
+        let mut found = false;
+        for i in 0..body.len() {
+            let piece = body.piece(i);
+            pieces.push(piece);
+            if piece != Piece::Other || body.tags[i] != hd_tir::Tag::Call {
+                continue;
+            }
+            let Some(summary) = body
+                .callee(i)
+                .and_then(|c| self.resolvable(&c))
+                .and_then(|n| self.resolved_summary(n))
+            else {
+                continue;
+            };
+            consumers[i] = summary.action == Action::Append;
+            found |= consumers[i];
+            writers[i] = summary.appends;
+            digest.len(i);
+            digest.u8(u8::from(consumers[i]));
+            digest.u64(writers[i]);
+        }
+        if !found {
+            return Ok(None);
+        }
+        let changed = stream(
+            body,
+            |i| pieces[i],
+            |i| consumers[i],
+            |i, arg| arg < 64 && writers[i] & (1u64 << arg) != 0,
+            |ty| matches!(self.run.pool.get(ty), TyData::Ref { counted: false, .. }),
+            |ty| {
+                let TyData::Ref {
+                    inner,
+                    mutable: false,
+                    counted: false,
+                } = self.run.pool.get(ty)
+                else {
+                    return false;
+                };
+                !self.is_open(inner) && !hd_layout::tracked(&self.run.pool, self, inner)
+            },
+        )?;
+        Ok(changed.then(|| digest.finish()))
     }
 
     /// The cleanup [`Env::fold_and_inline`] gives a body after the
@@ -3943,6 +4020,37 @@ impl Env<'_> {
                     )
             };
             hd_opt::dead::run(body, &quiet, &drops);
+            // Sinking arithmetic past a reservation must never delay an
+            // overflow panic. Optimization and overflow mode are independent.
+            if inlined
+                && instance
+                && self.run.const_fold
+                && self.run.build_profile == hd_base::BuildProfile::Release
+            {
+                use hd_tir::own::full_copy::{self, Memory};
+                let memory = |callee: &Callee| {
+                    let Callee::Item { def, .. } = *callee else {
+                        return Memory::Other;
+                    };
+                    match self.intrinsic(def).as_deref() {
+                        Some("mem_new_string") => Memory::Fresh,
+                        Some("ptr_offset") => Memory::Offset,
+                        Some("mem_string_bytes") => Memory::Base,
+                        Some("bytes_len") => Memory::Length,
+                        Some("mem_copy") => Memory::Copy,
+                        Some(
+                            "mem_store_u8" | "mem_store_u16" | "mem_store_u32" | "mem_store_u64"
+                            | "mem_fill",
+                        ) => Memory::Write,
+                        _ => Memory::Other,
+                    }
+                };
+                if full_copy::forward(body, &memory, &|b, word| self.room_pointer(b, word))
+                    .map_err(|e| NotImplemented::bug(Stage::Collect, e))?
+                {
+                    hd_opt::dead::run(body, &quiet, &drops);
+                }
+            }
         }
         // Copies, folds and sweeps leave capture facts behind the closures
         // and references they removed: recompute them from what is left

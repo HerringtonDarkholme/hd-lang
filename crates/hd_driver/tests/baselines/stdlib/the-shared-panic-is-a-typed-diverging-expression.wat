@@ -1354,7 +1354,7 @@
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (import "fixture" "table0" (table $table0 19 funcref))
+  (import "fixture" "table0" (table $table0 8 funcref))
   (func $main (local $t1 i64) (local $t2 i32) (local $value i32) (local $t3 i32) (local $t0 i32)
     ;; 41 |     assert_equal(scalar(.Some(7)), 7)
     global.get $stack
@@ -1385,7 +1385,7 @@
     i32.const 0
     call $"check_equal[i64]"
     ;; 42 |     assert_equal(record(.Some(Packet { text: "kept" })).text, "kept")
-    i32.const 1625 ;; &"kept"
+    i32.const 501 ;; &"kept"
     i32.const 4
     local.set $value
     local.set $t2
@@ -1397,14 +1397,14 @@
     end
     local.get $t2
     local.get $value
-    i32.const 1625 ;; &"kept"
+    i32.const 501 ;; &"kept"
     i32.const 4
     i32.const 16 ;; &""
     i32.const 0
     call $"check_equal[string]"
     i32.const 0
     ;; 43 |     assert_equal(variant(.Some(Choice::Text("variant"))), Choice::Text("variant"))
-    i32.const 1629 ;; &"variant"
+    i32.const 505 ;; &"variant"
     i32.const 7
     i64.const 7
     local.set $t1
@@ -1422,14 +1422,14 @@
     local.get $value
     local.get $t1
     i32.const 0
-    i32.const 1629 ;; &"variant"
+    i32.const 505 ;; &"variant"
     i32.const 7
     i64.const 7
     i32.const 16 ;; &""
     i32.const 0
     call $"check_equal[std.rt_tests.stage_case.Choice]"
     ;; 44 |     assert_equal(pair(.Some((9, "pair"))), (9, "pair"))
-    i32.const 1636 ;; &"pair"
+    i32.const 512 ;; &"pair"
     i32.const 4
     local.set $value
     local.set $t2
@@ -1445,13 +1445,13 @@
     local.get $t2
     local.get $value
     i64.const 9
-    i32.const 1636 ;; &"pair"
+    i32.const 512 ;; &"pair"
     i32.const 4
     i32.const 16 ;; &""
     i32.const 0
     call $"check_equal[(i64, string)]"
     ;; 45 |     assert_equal(callback(.Some(fn() -> i64: 11))(), 11)
-    i32.const 380 ;; &vtable[main#1]
+    i32.const 368 ;; &vtable[main#1]
     local.set $value
     block
       block
@@ -1497,11 +1497,11 @@
     ;; 48 |     _ := scalar(.None)
     block
       block
-        i32.const 1640 ;; &"integer-overflow"
+        i32.const 516 ;; &"integer-overflow"
         i32.const 16 ;; &""
-        i32.const 1656 ;; &"typed range failure"
+        i32.const 532 ;; &"typed range failure"
         i32.const 19
-        i32.const 15
+        i32.const 4
         call_indirect $table0 (param i32 i32 i32 i32)
         unreachable
       end
@@ -1523,11 +1523,11 @@
         local.get $value
         return
       end
-      i32.const 1640 ;; &"integer-overflow"
+      i32.const 516 ;; &"integer-overflow"
       i32.const 16
-      i32.const 1656 ;; &"typed range failure"
+      i32.const 532 ;; &"typed range failure"
       i32.const 19
-      i32.const 15
+      i32.const 4
       call_indirect $table0 (param i32 i32 i32 i32)
       unreachable
     end
@@ -1558,11 +1558,11 @@
         local.get $value
         return
       end
-      i32.const 1640 ;; &"integer-overflow"
+      i32.const 516 ;; &"integer-overflow"
       i32.const 16
-      i32.const 1656 ;; &"typed range failure"
+      i32.const 532 ;; &"typed range failure"
       i32.const 19
-      i32.const 15
+      i32.const 4
       call_indirect $table0 (param i32 i32 i32 i32)
       unreachable
     end
@@ -1585,11 +1585,11 @@
         local.get $value.1
         return
       end
-      i32.const 1640 ;; &"integer-overflow"
+      i32.const 516 ;; &"integer-overflow"
       i32.const 16
-      i32.const 1656 ;; &"typed range failure"
+      i32.const 532 ;; &"typed range failure"
       i32.const 19
-      i32.const 15
+      i32.const 4
       call_indirect $table0 (param i32 i32 i32 i32)
       unreachable
     end
@@ -1607,11 +1607,11 @@
         local.get $value.1
         return
       end
-      i32.const 1640 ;; &"integer-overflow"
+      i32.const 516 ;; &"integer-overflow"
       i32.const 16
-      i32.const 1656 ;; &"typed range failure"
+      i32.const 532 ;; &"typed range failure"
       i32.const 19
-      i32.const 15
+      i32.const 4
       call_indirect $table0 (param i32 i32 i32 i32)
       unreachable
     end
@@ -1628,11 +1628,11 @@
         local.get $value.1
         return
       end
-      i32.const 1640 ;; &"integer-overflow"
+      i32.const 516 ;; &"integer-overflow"
       i32.const 16
-      i32.const 1656 ;; &"typed range failure"
+      i32.const 532 ;; &"typed range failure"
       i32.const 19
-      i32.const 15
+      i32.const 4
       call_indirect $table0 (param i32 i32 i32 i32)
       unreachable
     end
@@ -1664,11 +1664,11 @@
         local.get $value.3
         return
       end
-      i32.const 1640 ;; &"integer-overflow"
+      i32.const 516 ;; &"integer-overflow"
       i32.const 16
-      i32.const 1656 ;; &"typed range failure"
+      i32.const 532 ;; &"typed range failure"
       i32.const 19
-      i32.const 15
+      i32.const 4
       call_indirect $table0 (param i32 i32 i32 i32)
       unreachable
     end

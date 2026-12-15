@@ -949,22 +949,12 @@ The build profile also selects which ordinary bodies are candidates:
 a dev build copies only functions marked `@inline(.Auto)` or
 `@inline(.Always)` and derived walks, in std and user code alike, so
 other code stays as written for stepping, stack traces and `dbg`; a
-release build copies every function the rules admit. The budget of 16 lets
-spectral_norm's `a(i, j)` (15 raw rows) be no call in a hot loop; the
-operation estimate admits small matches without discounting
-call-boundary work. A function marked
+release build copies every function the rules admit. A function marked
 `@inline(.Never)` or `@cold` is copied nowhere
 ([`annot.inline.never`](../../spec/lang/14-annotations.md#r-annot.inline.never)),
 and each direct call of a `@cold` function goes through the function
 table, so V8 does not copy it either
 ([`annot.inline.cold`](../../spec/lang/14-annotations.md#r-annot.inline.cold)).
-
-The limit was chosen on the bench/programs and bench/programs programs
-against JavaScript on three V8 tiers. At 12, spectral_norm's `a(i, j)`
-stays a call (262 to 543 ms with `--liftoff-only`); 20 adds bytes and no
-run time. Allowing reference parameters takes setter-shaped matmul from 41
-to 28 ms and sieve from 73 to 51 ms on wasmtime, for 0.5% more Wasm.
-Requiring leaves as well changes no run time and adds bytes.
 
 A release build inlines bottom-up: before a call's callee
 is measured, its own calls are copied into it as far as their callees

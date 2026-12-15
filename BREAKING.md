@@ -49,6 +49,10 @@ anything says so with a `Breaking: none (<reason>)` trailer.
   with `Drop` needs a written implementation to clone. Resource owners
   can declare both `impl !Copy` and `impl !Clone`. Remove `Clone` from
   derive lists to clear the deprecation warning. (#3087)
+- `StringBuilder.push` now evaluates an interpolated string before the
+  ordinary method call. A custom `Display.write` that observes its output
+  builder may now receive a temporary builder in place of the destination.
+  Append the text without relying on the builder's identity.
 
 - Zero-byte collection rooms now use non-null, type-aligned dangling
   addresses (#3113). Borrowed iteration and optional references preserve

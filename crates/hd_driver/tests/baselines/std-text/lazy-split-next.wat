@@ -70,7 +70,7 @@
         local.get $t4
         local.get $t3
         i32.sub
-        i32.const 120 ;; &"\r"
+        i32.const 182 ;; &"\r"
         i32.const 1
         call $rt:bytes_mismatch
         i32.const 1

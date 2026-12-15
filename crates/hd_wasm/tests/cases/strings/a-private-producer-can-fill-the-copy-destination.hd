@@ -1,0 +1,67 @@
+# @dump: wat
+# @build: release
+# The first two functions write the digits at the reserved destination.
+# A second consumer, a length observation or input from the destination
+# keeps the independent result of the producer.
+use std.text.StringBuilder
+use std.meta.inline
+
+struct Log:
+    output: *mut StringBuilder
+
+impl Log:
+    @inline
+    fn push(&mut self, part: string) -> void:
+        self.output.push(part)
+
+fn direct(out: *mut StringBuilder, count: usize) -> void:
+    for value in 0..count:
+        out.push("key=$value")
+
+fn user(log: &mut Log, count: usize) -> void:
+    for value in 0..count:
+        log.push("item=$value")
+
+fn reused(out: *mut StringBuilder, count: usize) -> void:
+    for value in 0..count:
+        part := "key=$value"
+        out.push(part)
+        out.push(part)
+
+fn observed(out: *mut StringBuilder, count: usize) -> usize:
+    let total: usize = 0
+    for value in 0..count:
+        part := "key=$value"
+        out.push(part)
+        total += part.len()
+    total
+
+fn snapshot(out: *mut StringBuilder, count: usize) -> void:
+    for value in 0..count:
+        out.push("before=$value ${debug(out)}")
+
+# Every arm yields immutable storage, including through a local and a nested choice.
+fn alternatives(out: *mut StringBuilder, count: usize) -> void:
+    for value in 0..count:
+        label := if value % 3 == 0: "red" else if value % 2 == 0: "blue" else: "green"
+        out.push("$label=$value")
+
+# A single unknown origin keeps the temporary.
+fn mixed(out: *mut StringBuilder, count: usize, other: string) -> void:
+    for value in 0..count:
+        label := if value % 3 == 0: "red" else if value % 2 == 0: "blue" else: other
+        out.push("$label=$value")
+
+# A copied element pins its bytes even when the destination grows.
+fn indexed(out: *mut StringBuilder, labels: List[string]) -> void:
+    for index in 0..labels.len():
+        out.push("${labels[index]}=$index")
+
+fn bindings(out: *mut StringBuilder, labels: List[string]) -> void:
+    for label in labels:
+        out.push("name=$label")
+
+# Signed magnitude calculation selects a scalar before writing the digits.
+fn signed(out: *mut StringBuilder, values: List[i32]) -> void:
+    for value in values:
+        out.push("delta=$value")

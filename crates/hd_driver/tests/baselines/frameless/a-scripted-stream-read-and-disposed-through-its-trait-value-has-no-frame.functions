@@ -885,6 +885,7 @@ std/rt.checked/released#0
 std/rt.memory/room#0
 std/rt.alloc/alloc#0
 std/float_text_internal/init.init#0
+std/rt.checked/notify#0
 std/net/impl ScriptedNet.queue_connection#0
 std/net/impl AsyncDisposable for ScriptedStream.dispose#0
 std/rt.alloc/start#0

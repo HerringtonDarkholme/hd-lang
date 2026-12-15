@@ -10,7 +10,7 @@
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (import "fixture" "table0" (table $table0 19 funcref))
+  (import "fixture" "table0" (table $table0 5 funcref))
   (func $ascending (param $points.buffer.ptr i32) (param $points.buffer.capacity i32) (param $points.len i32) (result i32) (local $n i32) (local $t1 i32) (local $value i32) (local $key i32) (local $t0 i32)
     ;; 33 |     let mut n = 0
     global.get $stack
@@ -49,11 +49,11 @@
         local.get $points.len
         i32.ge_u
         if
-          i32.const 2388 ;; &"index-out-of-bounds"
+          i32.const 784 ;; &"index-out-of-bounds"
           i32.const 19
-          i32.const 2407 ;; &"list index out of bounds"
+          i32.const 803 ;; &"list index out of bounds"
           i32.const 24
-          i32.const 17
+          i32.const 3
           call_indirect $table0 (param i32 i32 i32 i32)
           unreachable
         end
@@ -162,11 +162,11 @@
           local.get $points.len
           i32.ge_u
           if
-            i32.const 2388 ;; &"index-out-of-bounds"
+            i32.const 784 ;; &"index-out-of-bounds"
             i32.const 19
-            i32.const 2407 ;; &"list index out of bounds"
+            i32.const 803 ;; &"list index out of bounds"
             i32.const 24
-            i32.const 17
+            i32.const 3
             call_indirect $table0 (param i32 i32 i32 i32)
             unreachable
           end
@@ -272,11 +272,11 @@
           local.get $points.len
           i32.ge_u
           if
-            i32.const 2388 ;; &"index-out-of-bounds"
+            i32.const 784 ;; &"index-out-of-bounds"
             i32.const 19
-            i32.const 2407 ;; &"list index out of bounds"
+            i32.const 803 ;; &"list index out of bounds"
             i32.const 24
-            i32.const 17
+            i32.const 3
             call_indirect $table0 (param i32 i32 i32 i32)
             unreachable
           end
@@ -290,11 +290,11 @@
           local.get $points.len
           i32.ge_u
           if
-            i32.const 2388 ;; &"index-out-of-bounds"
+            i32.const 784 ;; &"index-out-of-bounds"
             i32.const 19
-            i32.const 2407 ;; &"list index out of bounds"
+            i32.const 803 ;; &"list index out of bounds"
             i32.const 24
-            i32.const 17
+            i32.const 3
             call_indirect $table0 (param i32 i32 i32 i32)
             unreachable
           end
@@ -347,11 +347,11 @@
           local.get $points.len
           i32.ge_u
           if
-            i32.const 2388 ;; &"index-out-of-bounds"
+            i32.const 784 ;; &"index-out-of-bounds"
             i32.const 19
-            i32.const 2407 ;; &"list index out of bounds"
+            i32.const 803 ;; &"list index out of bounds"
             i32.const 24
-            i32.const 17
+            i32.const 3
             call_indirect $table0 (param i32 i32 i32 i32)
             unreachable
           end
@@ -445,11 +445,11 @@
         local.get $entries.len
         i32.ge_u
         if
-          i32.const 2388 ;; &"index-out-of-bounds"
+          i32.const 784 ;; &"index-out-of-bounds"
           i32.const 19
-          i32.const 2407 ;; &"list index out of bounds"
+          i32.const 803 ;; &"list index out of bounds"
           i32.const 24
-          i32.const 17
+          i32.const 3
           call_indirect $table0 (param i32 i32 i32 i32)
           unreachable
         end
@@ -524,7 +524,7 @@
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (import "fixture" "table0" (table $table0 19 funcref))
+  (import "fixture" "table0" (table $table0 5 funcref))
   (func $ascending (param $points.buffer.ptr i32) (param $points.buffer.capacity i32) (param $points.len i32) (result i32) (local $n i32) (local $t1 i32) (local $value i32) (local $key i32) (local $t0 i32)
     ;; 33 |     let mut n = 0
     global.get $stack
@@ -563,11 +563,11 @@
         local.get $points.len
         i32.ge_u
         if
-          i32.const 2388 ;; &"index-out-of-bounds"
+          i32.const 784 ;; &"index-out-of-bounds"
           i32.const 19
-          i32.const 2407 ;; &"list index out of bounds"
+          i32.const 803 ;; &"list index out of bounds"
           i32.const 24
-          i32.const 17
+          i32.const 3
           call_indirect $table0 (param i32 i32 i32 i32)
           unreachable
         end
@@ -676,11 +676,11 @@
           local.get $points.len
           i32.ge_u
           if
-            i32.const 2388 ;; &"index-out-of-bounds"
+            i32.const 784 ;; &"index-out-of-bounds"
             i32.const 19
-            i32.const 2407 ;; &"list index out of bounds"
+            i32.const 803 ;; &"list index out of bounds"
             i32.const 24
-            i32.const 17
+            i32.const 3
             call_indirect $table0 (param i32 i32 i32 i32)
             unreachable
           end
@@ -786,11 +786,11 @@
           local.get $points.len
           i32.ge_u
           if
-            i32.const 2388 ;; &"index-out-of-bounds"
+            i32.const 784 ;; &"index-out-of-bounds"
             i32.const 19
-            i32.const 2407 ;; &"list index out of bounds"
+            i32.const 803 ;; &"list index out of bounds"
             i32.const 24
-            i32.const 17
+            i32.const 3
             call_indirect $table0 (param i32 i32 i32 i32)
             unreachable
           end
@@ -804,11 +804,11 @@
           local.get $points.len
           i32.ge_u
           if
-            i32.const 2388 ;; &"index-out-of-bounds"
+            i32.const 784 ;; &"index-out-of-bounds"
             i32.const 19
-            i32.const 2407 ;; &"list index out of bounds"
+            i32.const 803 ;; &"list index out of bounds"
             i32.const 24
-            i32.const 17
+            i32.const 3
             call_indirect $table0 (param i32 i32 i32 i32)
             unreachable
           end
@@ -861,11 +861,11 @@
           local.get $points.len
           i32.ge_u
           if
-            i32.const 2388 ;; &"index-out-of-bounds"
+            i32.const 784 ;; &"index-out-of-bounds"
             i32.const 19
-            i32.const 2407 ;; &"list index out of bounds"
+            i32.const 803 ;; &"list index out of bounds"
             i32.const 24
-            i32.const 17
+            i32.const 3
             call_indirect $table0 (param i32 i32 i32 i32)
             unreachable
           end
@@ -959,11 +959,11 @@
         local.get $entries.len
         i32.ge_u
         if
-          i32.const 2388 ;; &"index-out-of-bounds"
+          i32.const 784 ;; &"index-out-of-bounds"
           i32.const 19
-          i32.const 2407 ;; &"list index out of bounds"
+          i32.const 803 ;; &"list index out of bounds"
           i32.const 24
-          i32.const 17
+          i32.const 3
           call_indirect $table0 (param i32 i32 i32 i32)
           unreachable
         end

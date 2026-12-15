@@ -7041,9 +7041,6 @@ impl Ck<'_, '_> {
                         }
                     }
                 }
-                if !bang && let Some(hit) = self.push_interpolation(method, recv, args, n)? {
-                    return Ok(hit);
-                }
                 let mut refs = vec![recv];
                 let mut all = impl_args.clone();
                 all.extend(&vars);
