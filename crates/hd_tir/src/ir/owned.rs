@@ -101,8 +101,14 @@ pub fn verify_owned(b: &Body, cx: &dyn OwnCx) -> Vec<VerifyError> {
     let forwarding = crate::own::derive::rc_sources(b, cx);
     let reference_roots = crate::own::derive::frame_reference_origins(b, &forwarding, || {}).roots;
     let neutral_stores = crate::own::derive::count_neutral_stores(b, cx);
-    let frame_lends =
-        crate::own::derive::frame_lending_roots(b, cx, &reference_roots, &neutral_stores);
+    let forwarded = b.forwarding_reads(&forwarding, || {});
+    let frame_lends = crate::own::derive::frame_lending_roots(
+        b,
+        cx,
+        &reference_roots,
+        &forwarded,
+        &neutral_stores,
+    );
     let reference_values = reference_values(b);
     let reference_sources = reference_sources(b, &reference_values, &places);
     let own = cx;
