@@ -1,7 +1,7 @@
 # test: DefaultHasher gives the same digest for every split of one byte stream into writes
 # Spec std Hash, Default Hasher: std-hash.default.write, std-hash.default.typed-writes,
 # std-hash.default.finish-digest. Splits straddle every word and block boundary.
-use std.hash.{DefaultHasher, Hasher}
+use std.hash.{DefaultHasher, Hasher, hash_of}
 
 fn stream() -> List[u8]:
     let mut bytes: List[u8] = []
@@ -72,3 +72,54 @@ tests:
             for byte in [120u8, 86, 52, 18]:
                 raw.push(byte)
             assert_equal(typed.finish(), digest(raw), reason="same bytes from each block offset")
+
+    it("short string writes preserve every byte at each block offset"):
+        for text in [
+            "",
+            "a",
+            "ab",
+            "abc",
+            "abcd",
+            "abcde",
+            "abcdef",
+            "abcdefg",
+            "abcdefgh",
+            "abcdefghi",
+            "\u{E9}",
+            "a\u{0}bc",
+        ]:
+            for padding in 0..17:
+                let mut typed = DefaultHasher::new()
+                let mut raw: List[u8] = []
+                for _index in 0..padding:
+                    typed.write_u8(23)
+                    raw.push(23)
+                typed.write_str(text)
+                for byte in text.bytes():
+                    raw.push(byte)
+                # A later write checks the carried suffix as well as finish.
+                typed.write_u32(305419896)
+                for byte in [120u8, 86, 52, 18]:
+                    raw.push(byte)
+                first := typed.finish()
+                assert_equal(first, typed.finish(), reason="finish does not mutate")
+                assert_equal(first, digest(raw), reason="short UTF-8 bytes at each stream offset")
+
+    it("string Hash keeps length and distinct short contents"):
+        for (left, right) in [
+            ("", "\u{0}"),
+            ("a", "b"),
+            ("ab", "ba"),
+            ("a", "a\u{0}"),
+            ("abcdefg", "abcdefgh"),
+            ("abcdefgh", "abcdefghi"),
+        ]:
+            assert_equal(hash_of(left) != hash_of(right), true, reason="different short keys")
+        for text in ["abcdefg", "abcdefgh", "abcdefghi"]:
+            let mut bytes: List[u8] = []
+            for byte in text.bytes():
+                bytes.push(byte)
+            let mut raw = DefaultHasher::new()
+            raw.write_u64(u64(bytes.len()))
+            raw.write(&bytes)
+            assert_equal(hash_of(text), raw.finish(), reason="length-prefixed bytes at 7/8/9")
