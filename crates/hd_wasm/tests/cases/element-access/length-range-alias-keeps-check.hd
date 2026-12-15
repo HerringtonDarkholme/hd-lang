@@ -1,10 +1,17 @@
 # @dump: wat
 # @build: v8 release
-# expected: disjoint borrowed formals do not erase pop's unscoped effects; retain the header reload and element check.
+# expected: disjoint borrowed formals do not erase an opaque call's unscoped effects; retain the header reload and element check.
+# `drain` stays a call, so its effects stay unknown here.
+use std.meta.inline
+
+@inline(.Never)
+fn drain(other: &mut List[i32]) -> void:
+    _ := other.pop()
+
 fn total(xs: &List[i32], other: &mut List[i32]) -> i32:
     n := xs.len()
     let sum = +0
     for i in 0..n:
-        _ := other.pop()
+        drain(other)
         sum += xs[i]
     sum

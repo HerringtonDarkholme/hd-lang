@@ -1,0 +1,11 @@
+# @dump: wat
+# @build: v8 release
+# expected: `pop` inlines; its only write is `other.len`. A `&mut` and a `&`
+# parameter never alias, so `xs`'s length holds and `xs[i]` needs no check.
+fn total(xs: &List[i32], other: &mut List[i32]) -> i32:
+    n := xs.len()
+    let sum = +0
+    for i in 0..n:
+        _ := other.pop()
+        sum += xs[i]
+    sum

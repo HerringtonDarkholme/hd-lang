@@ -20,17 +20,30 @@
 )
 == @build: release
 (module
-  (import "fixture" "impl[T < Count] Count for &T.weigh[Tally]" (func $"impl[T < Count] Count for &T.weigh[Tally]" (param i32 i32) (result i64)))
-  (func $use_generic (param $t1 i32) (result i64) (local $t0 i32)
-    ;; ...
+  (import "fixture" "heap" (memory $heap 1))
+  (func $use_generic (param $tally i32) (result i64) (local $state i64) (local $i i64) (local $t0 i64)
     ;; 29 |     forward(&tally, &mut state)
-    local.get $t0
-    i32.const 8
-    i32.add
-    local.get $t0
-    i32.const 24
-    i32.add
-    call $"impl[T < Count] Count for &T.weigh[Tally]"
-    ;; ...
+    local.get $tally
+    i64.load $heap
+    local.set $t0
+    block
+      loop
+        local.get $i
+        local.get $t0
+        i64.lt_s
+        i32.eqz
+        br_if 1
+        local.get $state
+        local.get $i
+        i64.add
+        local.set $state
+        local.get $i
+        i64.const 1
+        i64.add
+        local.set $i
+        br 0
+      end
+    end
+    local.get $state
   )
 )

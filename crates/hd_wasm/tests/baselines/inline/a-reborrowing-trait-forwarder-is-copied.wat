@@ -22,15 +22,30 @@
 )
 == @build: release
 (module
-  (import "fixture" "impl Count for Tally.weigh" (func $"impl Count for Tally.weigh" (param i32 i32) (result i64)))
-  (func $use_ref (param $tally i32) (result i64) (local $t0 i32)
-    ;; ...
+  (import "fixture" "heap" (memory $heap 1))
+  (func $use_ref (param $tally i32) (result i64) (local $state i64) (local $i i64) (local $t0 i64)
     ;; 28 |     held.weigh(&mut state)
     local.get $tally
-    local.get $t0
-    i32.const 8
-    i32.add
-    call $"impl Count for Tally.weigh"
-    ;; ...
+    i64.load $heap
+    local.set $t0
+    block
+      loop
+        local.get $i
+        local.get $t0
+        i64.lt_s
+        i32.eqz
+        br_if 1
+        local.get $state
+        local.get $i
+        i64.add
+        local.set $state
+        local.get $i
+        i64.const 1
+        i64.add
+        local.set $i
+        br 0
+      end
+    end
+    local.get $state
   )
 )
