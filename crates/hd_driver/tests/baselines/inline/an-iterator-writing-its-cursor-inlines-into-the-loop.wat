@@ -13,6 +13,7 @@
   (import "fixture" "release_value[std.collections.list.ListIntoIter[string]]" (func $"release_value[std.collections.list.ListIntoIter[string]]" (param i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
+  (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 3 funcref))
   (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $t1 i32) (local $capacity'1 i32) (local $jumps i64) (local $capacity'2 i32) (local $alignment i32) (local $t2 i32) (local $t3 i32) (local $t0 i32) (local $n'1 i32) (local $t4 i32) (local $capacity'3 i32) (local $t5 i32) (local $s i32) (local $n'2 i32)
@@ -568,6 +569,8 @@
         i32.add
         local.set $n'2
         local.get $capacity'1
+        global.get $heap_floor
+        i32.ge_u
         if
           local.get $capacity'1
           call $rt:release_ref
@@ -658,6 +661,8 @@
         local.set $n
     ;; 23 |     for x in xs:
         local.get $xs.buffer.capacity
+        global.get $heap_floor
+        i32.ge_u
         if
           local.get $xs.buffer.capacity
           call $rt:release_ref

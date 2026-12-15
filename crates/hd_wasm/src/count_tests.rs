@@ -8,8 +8,9 @@
 //!   calls while the collector traces, where a gray object's count may have
 //!   reached 0 and `visit` must still see the reference. An acyclic module
 //!   has no collector;
-//! - any other address: it is not null. Finding the block needs the page
-//!   table, so a frame slot or static data still reaches the call.
+//! - any other address: only an address at or above the initial heap
+//!   floor can belong to a counted allocation. The runtime still checks
+//!   the page table for those addresses.
 //!
 //! The runtime's own helpers keep their plain calls. A test pays only where it
 //! skips, and a helper walks the fields of an object it holds, whose addresses
@@ -113,8 +114,16 @@ pub fn lower_with_work(f: &mut Func, c: Counts, visit: &mut impl FnMut()) -> boo
             f.op(I::LocalTee(local));
             local
         });
-        f.op(I::If(BlockType::Empty));
         let known = !matches!(form, Kind::Other);
+        if !known {
+            // Below the linker's initial heap_base lie null, static data
+            // and frame slots. None owns a count, even for an interior
+            // address. HeapTop moves as objects are allocated. HeapFloor
+            // stays fixed, so older heap objects still reach the helper.
+            f.global_get(Global::HeapFloor);
+            f.op(I::I32GeU);
+        }
+        f.op(I::If(BlockType::Empty));
         if known {
             f.get(t);
             f.sub(8);

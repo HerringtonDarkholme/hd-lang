@@ -12,6 +12,7 @@
   (import "fixture" "retain" (func $retain (param i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
+  (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "heap" (memory $heap 129))
   (func $unused (param $t1 i32) (param $t2 i32) (param $t3 i32) (param $t4 i32) (param $t5 i32) (param $t6 i64) (param $t7 i32) (param $t8 i32) (local $t0 i32)
     ;; 19 |     _ := values.get(&key)
@@ -302,6 +303,8 @@
     local.get $t0
     i32.load $heap offset=80
     local.tee $values.slots.ptr
+    global.get $heap_floor
+    i32.ge_u
     if
       local.get $values.slots.ptr
       call $rt:release_ref
@@ -406,6 +409,8 @@
         i32.load $heap offset=4
         local.set $t1
         local.tee $t2
+        global.get $heap_floor
+        i32.ge_u
         if
           local.get $t2
           call $retain
@@ -416,6 +421,8 @@
     local.get $t0
     i32.load $heap offset=80
     local.tee $values.slots.ptr
+    global.get $heap_floor
+    i32.ge_u
     if
       local.get $values.slots.ptr
       call $rt:release_ref

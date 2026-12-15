@@ -12,6 +12,7 @@
   (import "fixture" "rt:release_ref'2" (func $rt:release_ref'2 (param i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
+  (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "heap" (memory $heap 129))
   (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $block i32) (local $t0 i32) (local $value'1 i64) (local $value'2 i64) (local $value'3 i64) (local $t1 i32) (local $t2 i32) (local $destination i32)
     ;; 20 |     println("${total([1, 2, 3], 10)}")
@@ -191,6 +192,8 @@
     local.get $provider0.vtable
     call $"println[string]"
     local.get $t2
+    global.get $heap_floor
+    i32.ge_u
     if
       local.get $t2
       call $rt:release_ref'1

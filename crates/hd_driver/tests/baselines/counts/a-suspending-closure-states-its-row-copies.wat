@@ -13,6 +13,7 @@
   (import "fixture" "retain" (func $retain (param i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
+  (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "heap" (memory $heap 129))
   (func $make (result i32)
     ;; 7 |     fn!() -> void $ Clock: sleep!(ms(1))
@@ -160,6 +161,8 @@
                 i32.const 0
                 i32.store $heap offset=16
                 local.get $t5
+                global.get $heap_floor
+                i32.ge_u
                 if
                   local.get $t5
                   call $rt:release_ref
@@ -183,6 +186,8 @@
               i32.const 0
               i32.store $heap offset=16
               local.get $env
+              global.get $heap_floor
+              i32.ge_u
               if
                 local.get $env
                 call $rt:release_ref
@@ -371,6 +376,8 @@
     local.get $t0
     i32.load $heap offset=28
     local.tee $t1
+    global.get $heap_floor
+    i32.ge_u
     if
       local.get $t1
       call $rt:release_ref
@@ -381,6 +388,8 @@
       local.get $t0
       i32.load $heap offset=16
       local.tee $t0
+      global.get $heap_floor
+      i32.ge_u
       if
         local.get $t0
         call $rt:release_ref
@@ -397,6 +406,8 @@
     local.get $t2
     i32.store $heap offset=28
     local.get $t2
+    global.get $heap_floor
+    i32.ge_u
     if
       local.get $t2
       call $retain

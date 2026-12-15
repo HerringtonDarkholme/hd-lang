@@ -8,6 +8,7 @@
   (import "fixture" "release_value[std.collections.list.ListIntoIter[string]]" (func $"release_value[std.collections.list.ListIntoIter[string]]" (param i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
+  (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "heap" (memory $heap 129))
   (func $until_long (param $xs.buffer.ptr i32) (param $xs.buffer.capacity i32) (param $xs.len i32) (result i32) (local $n i32) (local $t0 i32) (local $t.0 i32) (local $t1 i32)
     ;; 8 |     let n: usize = 0
@@ -95,11 +96,15 @@
         if
     ;; 12 |             continue
           local.get $t.0
+          global.get $heap_floor
+          i32.ge_u
           if
             local.get $t.0
             call $rt:release_ref
           end
           local.get $xs.buffer.capacity
+          global.get $heap_floor
+          i32.ge_u
           if
             local.get $xs.buffer.capacity
             call $rt:release_ref
@@ -114,11 +119,15 @@
         if
     ;; 14 |             break
           local.get $t.0
+          global.get $heap_floor
+          i32.ge_u
           if
             local.get $t.0
             call $rt:release_ref
           end
           local.get $xs.buffer.capacity
+          global.get $heap_floor
+          i32.ge_u
           if
             local.get $xs.buffer.capacity
             call $rt:release_ref
@@ -128,6 +137,8 @@
         end
     ;; 15 |         n += t.len()
         local.get $t.0
+        global.get $heap_floor
+        i32.ge_u
         if
           local.get $t.0
           call $rt:release_ref
@@ -138,6 +149,8 @@
         local.set $n
     ;; 9 |     for x in xs:
         local.get $xs.buffer.capacity
+        global.get $heap_floor
+        i32.ge_u
         if
           local.get $xs.buffer.capacity
           call $rt:release_ref

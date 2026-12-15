@@ -4,6 +4,7 @@
   (import "fixture" "rt:memory_copy/0/0" (func $rt:memory_copy/0/0 (param i32 i32 i32)))
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "retain" (func $retain (param i32)))
+  (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "heap" (memory $heap 1))
   (func $qualified (param $l.name.0 i32) (param $l.name.1 i32) (result i32) (local $t0 i32) (local $t1 i32) (local $t2 i32)
     ;; 31 |     Describe::headline(&l).len()
@@ -23,6 +24,8 @@
     local.get $l.name.1
     call $rt:memory_copy/0/0
     local.get $t1
+    global.get $heap_floor
+    i32.ge_u
     if
       local.get $t1
       call $rt:release_ref
@@ -47,6 +50,8 @@
     local.get $l.name.1
     call $rt:memory_copy/0/0
     local.get $t1
+    global.get $heap_floor
+    i32.ge_u
     if
       local.get $t1
       call $rt:release_ref
@@ -61,6 +66,8 @@
     i32.load $heap offset=4
     local.set $self
     local.tee $t0
+    global.get $heap_floor
+    i32.ge_u
     if
       local.get $t0
       call $retain
@@ -86,6 +93,8 @@
     local.get $l.name.1
     call $rt:memory_copy/0/0
     local.get $t1
+    global.get $heap_floor
+    i32.ge_u
     if
       local.get $t1
       call $rt:release_ref

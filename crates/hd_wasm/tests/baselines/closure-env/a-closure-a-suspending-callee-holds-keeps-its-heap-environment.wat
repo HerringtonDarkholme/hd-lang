@@ -3,6 +3,7 @@
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "rt:poll_check" (func $rt:poll_check (param i32) (result i32)))
   (import "fixture" "rt:frame" (func $rt:frame (result i32)))
+  (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "heap" (memory $heap 1))
   (func $suspended'1 (param $label.0 i32) (param $label.1 i32) (result i64) (local $t0 i64)
     ;; 11 |     later!(fn() -> i64: i64(label.len()))
@@ -10,6 +11,8 @@
     local.get $label.1
     i64.extend_i32_u
     local.set $t0
+    global.get $heap_floor
+    i32.ge_u
     if
       local.get $label.0
       call $rt:release_ref
@@ -99,6 +102,8 @@
       local.get $t0
       i32.load $heap offset=24
       local.tee $t0
+      global.get $heap_floor
+      i32.ge_u
       if
         local.get $t0
         call $rt:release_ref

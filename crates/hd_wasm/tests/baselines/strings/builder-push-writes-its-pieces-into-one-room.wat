@@ -14,6 +14,7 @@
   (import "fixture" "rt:release_ref'2" (func $rt:release_ref'2 (param i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
+  (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 3 funcref))
   (func $word (param $b i32) (param $i i32) (local $remaining i64) (local $text i32) (local $index i32)
@@ -327,6 +328,8 @@
             i32.load $heap offset=4
             local.set $alignment'2
             local.tee $text.0'1
+            global.get $heap_floor
+            i32.ge_u
             if
               local.get $text.0'1
               call $retain
@@ -396,6 +399,8 @@
             local.get $alignment'2
             call $rt:memory_copy/0/0
             local.get $text.0'1
+            global.get $heap_floor
+            i32.ge_u
             if
               local.get $text.0'1
               call $rt:release_ref'1
@@ -451,6 +456,8 @@
             end
     ;; 16 |     for row in 0..4:
             local.get $text.0'2
+            global.get $heap_floor
+            i32.ge_u
             if
               local.get $text.0'2
               call $rt:release_ref'1

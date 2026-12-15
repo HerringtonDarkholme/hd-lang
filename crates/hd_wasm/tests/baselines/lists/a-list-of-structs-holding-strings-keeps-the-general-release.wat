@@ -4,15 +4,20 @@
   (import "fixture" "impl[T] FromIterator[T] for List[T].from_iter[Pair, std.iter.MapIter[std.text.Split, string, Pair, count#closure1]]" (func $"impl[T] FromIterator[T] for List[T].from_iter[Pair, std.iter.MapIter[std.text.Split, string, Pair, count#closure1]]" (param i32 i32 i32 i32 i32 i64 i32 i32 i32 i32 i32 i32) (result i32 i32 i32)))
   (import "fixture" "rt:release_spilled" (func $rt:release_spilled (param i32 i32 i32)))
   (import "fixture" "release_value[Pair]" (func $"release_value[Pair]" (param i32 i32 i32 i32)))
+  (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "heap" (memory $heap 129))
   (func $count#1 (param $env i32) (param $s.0 i32) (param $s.1 i32) (param $ctx i32) (result i32 i32 i32 i32)
     ;; 12 |     pairs := text.split(",").map(fn(s): Pair { name: s, note: s }).collect::[List[Pair]]()
     local.get $s.0
+    global.get $heap_floor
+    i32.ge_u
     if
       local.get $s.0
       call $retain
     end
     local.get $s.0
+    global.get $heap_floor
+    i32.ge_u
     if
       local.get $s.0
       call $retain

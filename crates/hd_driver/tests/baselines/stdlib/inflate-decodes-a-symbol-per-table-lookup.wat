@@ -13,6 +13,7 @@
   (import "fixture" "rt:memory_fill/0/0" (func $rt:memory_fill/0/0 (param i32 i32 i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
+  (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 14 funcref))
   (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $block i32) (local $text.0 i32) (local $t1 i32) (local $value.buffer.ptr i32) (local $value.buffer.capacity i32) (local $t0 i64)
@@ -298,6 +299,8 @@
       local.get $block
       call $rt:memory_copy/0/0
       local.get $text.0
+      global.get $heap_floor
+      i32.ge_u
       if
         local.get $text.0
         call $rt:release_ref

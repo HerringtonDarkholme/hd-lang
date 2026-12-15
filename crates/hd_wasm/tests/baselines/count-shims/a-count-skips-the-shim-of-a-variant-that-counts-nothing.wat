@@ -11,6 +11,7 @@
   (import "fixture" "impl[T] Drop for List[T].drop[i64]" (func $"impl[T] Drop for List[T].drop[i64]" (param i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
+  (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "heap" (memory $heap 129))
   (func $drops (param $x i64) (result i64) (local $r.0 i32) (local $r.1 i32) (local $r.2 i32) (local $r.3 i64) (local $o.0 i32) (local $o.1 i32) (local $t7 i32) (local $t6 i32) (local $t5 i64) (local $t4 i32) (local $t3 i32) (local $t2 i64) (local $t1 i32) (local $t0 i32) (local $t8 i32)
     ;; 54 |     if x >= 0:
@@ -203,6 +204,8 @@
         call $"release_value[Item]"
       end
       local.get $o.0
+      global.get $heap_floor
+      i32.ge_u
       if
         local.get $o.0
         call $rt:release_ref

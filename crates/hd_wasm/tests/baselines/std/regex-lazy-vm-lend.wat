@@ -8,6 +8,7 @@
   (import "fixture" "rt:release_ref'2" (func $rt:release_ref'2 (param i32)))
   (import "fixture" "impl Vm.groups" (func $"impl Vm.groups" (param i32 i32) (result i32 i32 i32 i32 i32 i32 i32 i32)))
   (import "fixture" "rt:panic" (func $rt:panic))
+  (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "tracing" (global $tracing (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 21 funcref))
@@ -46,6 +47,8 @@
       i32.load $heap offset=76
       local.set $t2
       local.tee $t3
+      global.get $heap_floor
+      i32.ge_u
       if
         local.get $t3
         call $retain
@@ -180,6 +183,8 @@
           i32.const 0
           i32.store $heap offset=4
           local.tee $t2
+          global.get $heap_floor
+          i32.ge_u
           if
             local.get $t2
             call $rt:release_ref'2
@@ -439,6 +444,8 @@
       i32.sub
       local.set $t0
       local.tee $t3
+      global.get $heap_floor
+      i32.ge_u
       if
         local.get $t3
         call $retain

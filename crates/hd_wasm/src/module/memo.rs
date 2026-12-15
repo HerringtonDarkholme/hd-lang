@@ -54,7 +54,7 @@ use crate::opt::{Arity, Quiet, Values};
 use crate::static_data::DataRank;
 
 /// The version of an entry's form: an entry of another is a miss.
-const VERSION: u32 = 1;
+const VERSION: u32 = 2;
 
 /// The segments of a function's optimization, in order.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -149,7 +149,8 @@ impl Pipeline<'_> {
                 // Glue, a helper, a count shim or a cell's release glue,
                 // keeps its counts plain calls: the runtime's count
                 // functions test null and static data, and a collection's
-                // trace hands each release to `visit` there. A lowering
+                // trace hands each release to `visit` there. With the
+                // heap floor already interned, a lowering
                 // interns at most one new symbol (the checked build's
                 // `skipped`) and one new global (`Global::Tracing`), so
                 // each table's ids end the same at any thread count.

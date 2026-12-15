@@ -11,6 +11,7 @@
   (import "fixture" "println[usize]" (func $"println[usize]" (param i32 i32 i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
+  (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 4 funcref))
   (func $"Steps.count[&mut Steps]" (param $self.0 i32) (param $self.1 i32) (result i32) (local $t0 i32) (local $found i32) (local $t1 i32)
@@ -48,6 +49,8 @@
         i32.load $heap offset=12
         local.set $self.1
         local.tee $t1
+        global.get $heap_floor
+        i32.ge_u
         if
           local.get $t1
           call $retain
@@ -57,6 +60,8 @@
         i32.load $heap
         call_indirect $table0 (param i32) (result i32)
         local.get $self.0
+        global.get $heap_floor
+        i32.ge_u
         if
           local.get $self.0
           call $rt:release_ref

@@ -654,6 +654,7 @@
 (module
   (import "fixture" "retain" (func $retain (param i32)))
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
+  (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "heap" (memory $heap 1))
   (import "fixture" "table0" (table $table0 4 funcref))
   (func $local (param $text.0 i32) (param $text.1 i32) (param $start i32) (result i32) (local $end i32)
@@ -866,6 +867,8 @@
     i32.const 1
     select
     local.tee $text.0
+    global.get $heap_floor
+    i32.ge_u
     if
       local.get $text.0
       call $retain
@@ -880,6 +883,8 @@
     i32.eq
     i32.and
     local.get $text.0
+    global.get $heap_floor
+    i32.ge_u
     if
       local.get $text.0
       call $rt:release_ref
@@ -983,6 +988,7 @@
 (module
   (import "fixture" "retain" (func $retain (param i32)))
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
+  (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "heap" (memory $heap 1))
   (import "fixture" "table0" (table $table0 4 funcref))
   (func $local (param $text.0 i32) (param $text.1 i32) (param $start i32) (result i32) (local $end i32)
@@ -1195,6 +1201,8 @@
     i32.const 1
     select
     local.tee $text.0
+    global.get $heap_floor
+    i32.ge_u
     if
       local.get $text.0
       call $retain
@@ -1209,6 +1217,8 @@
     i32.eq
     i32.and
     local.get $text.0
+    global.get $heap_floor
+    i32.ge_u
     if
       local.get $text.0
       call $rt:release_ref

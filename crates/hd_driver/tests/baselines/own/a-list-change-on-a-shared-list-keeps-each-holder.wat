@@ -14,6 +14,7 @@
   (import "fixture" "impl[T] List[T].reserve_for[usize]" (func $"impl[T] List[T].reserve_for[usize]" (param i32 i32)))
   (import "fixture" "impl[T] List[T].extend[usize, List[usize]]" (func $"impl[T] List[T].extend[usize, List[usize]]" (param i32 i32 i32 i32)))
   (import "fixture" "release_value[List[usize]]" (func $"release_value[List[usize]]" (param i32)))
+  (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
@@ -206,6 +207,8 @@
     call $"println[string]"
     ;; 31 |     println(captured(4))
     local.get $t4
+    global.get $heap_floor
+    i32.ge_u
     if
       local.get $t4
       call $rt:release_ref

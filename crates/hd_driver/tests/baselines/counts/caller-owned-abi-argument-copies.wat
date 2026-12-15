@@ -3,6 +3,7 @@
   (import "fixture" "impl Sample for string.seed" (func $"impl Sample for string.seed" (param i32) (result i32 i32)))
   (import "fixture" "impl[S] Source[S] for Seeds.member[(string, i32), string]" (func $"impl[S] Source[S] for Seeds.member[(string, i32), string]" (param i32 i32 i32 i32) (result i32 i32)))
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
+  (import "fixture" "heap_floor" (global $heap_floor i32))
   (func $"impl[S] Describer[S] for Layout.member[(string, i32), string]" (param $self i32) (param $h i32) (local $t0 i32) (local $size i32) (local $value.0 i32)
     ;; ...
     ;; 50 |         match s.member(h, .Some(F::seed(7))):
@@ -20,6 +21,8 @@
     drop
     local.set $h
     local.get $size
+    global.get $heap_floor
+    i32.ge_u
     if
       local.get $size
       call $rt:release_ref

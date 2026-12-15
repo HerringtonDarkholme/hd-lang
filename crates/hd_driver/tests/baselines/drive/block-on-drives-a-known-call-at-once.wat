@@ -11,6 +11,7 @@
   (import "fixture" "rt:idle_block" (func $rt:idle_block (result i32)))
   (import "fixture" "rt:wake_mark" (func $rt:wake_mark (param i32)))
   (import "fixture" "rt:release_ref'2" (func $rt:release_ref'2 (param i32)))
+  (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "rewake" (global $rewake (mut i32)))
   (import "fixture" "tracing" (global $tracing (mut i32)))
   (import "fixture" "heap" (memory $heap 1))
@@ -33,6 +34,8 @@
     i32.const 63
     i32.store8 $heap
     local.get $key.0
+    global.get $heap_floor
+    i32.ge_u
     if
       local.get $key.0
       call $rt:release_ref'1
@@ -126,6 +129,8 @@
       local.get $t0
       i32.load $heap offset=24
       local.tee $t0
+      global.get $heap_floor
+      i32.ge_u
       if
         local.get $t0
         call $rt:release_ref'1

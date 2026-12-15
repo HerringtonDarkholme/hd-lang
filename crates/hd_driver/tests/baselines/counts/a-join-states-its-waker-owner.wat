@@ -14,6 +14,7 @@
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "waker" (global $waker (mut i32)))
   (import "fixture" "wake_bit" (global $wake_bit (mut i32)))
+  (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "tracing" (global $tracing (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 13 funcref))
@@ -284,6 +285,8 @@
               local.get $t1
               i32.load $heap offset=28
               local.tee $t4
+              global.get $heap_floor
+              i32.ge_u
               if
                 local.get $t4
                 call $rt:release_ref'1
@@ -371,6 +374,8 @@
             local.get $t1
             i32.load $heap offset=28
             local.tee $t3
+            global.get $heap_floor
+            i32.ge_u
             if
               local.get $t3
               call $rt:release_ref'1
@@ -462,6 +467,8 @@
         local.get $t1
         i32.load $heap offset=28
         local.tee $t1
+        global.get $heap_floor
+        i32.ge_u
         if
           local.get $t1
           call $rt:release_ref'1

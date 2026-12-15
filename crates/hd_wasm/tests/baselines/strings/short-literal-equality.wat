@@ -2,6 +2,7 @@
 (module
   (import "fixture" "rt:str_eq" (func $rt:str_eq (param i32 i32 i32 i32) (result i32)))
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
+  (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "heap" (memory $heap 1))
   (import "fixture" "table0" (table $table0 4 funcref))
   (func $seven (param $text.0 i32) (param $text.1 i32) (result i32)
@@ -228,6 +229,8 @@
     ;; 33 |     key = Key(value)
     local.get $value.0
     ;; 32 |     let key = Key("abc")
+    global.get $heap_floor
+    i32.ge_u
     if
       local.get $value.0
       call $rt:release_ref

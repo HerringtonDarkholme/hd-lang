@@ -7,6 +7,7 @@
   (import "fixture" "rt:release_spilled" (func $rt:release_spilled (param i32 i32 i32 i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
+  (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "heap" (memory $heap 129))
   (func $over_range (param $n i64) (result i64) (local $t0 i32) (local $t1 i64) (local $value i64)
     ;; 37 |     let mut c = Counter { hits: 0, misses: 0 }
@@ -190,6 +191,8 @@
         i64.store $heap offset=16
     ;; 31 |     for s in xs:
         local.get $xs.buffer.capacity
+        global.get $heap_floor
+        i32.ge_u
         if
           local.get $xs.buffer.capacity
           call $rt:release_ref

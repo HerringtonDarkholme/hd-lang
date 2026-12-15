@@ -6,6 +6,7 @@
   (import "fixture" "alloc" (func $alloc (param i32) (result i32)))
   (import "fixture" "impl[T] List[T].push[string]" (func $"impl[T] List[T].push[string]" (param i32 i32 i32)))
   (import "fixture" "rt:release_spilled" (func $rt:release_spilled (param i32 i32 i32)))
+  (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
@@ -46,11 +47,15 @@
   (func $closure#1 (param $env i32) (param $c i32) (param $a.0 i32) (param $a.1 i32) (param $b.0 i32) (param $b.1 i32) (param $ctx i32) (result i32)
     ;; 38 |     fn(c, a, b):
     local.get $a.0
+    global.get $heap_floor
+    i32.ge_u
     if
       local.get $a.0
       call $retain
     end
     local.get $b.0
+    global.get $heap_floor
+    i32.ge_u
     if
       local.get $b.0
       call $retain
@@ -60,6 +65,8 @@
     if (result i32)
       local.get $a.0
       local.get $b.0
+      global.get $heap_floor
+      i32.ge_u
       if
         local.get $b.0
         call $rt:release_ref
@@ -67,6 +74,8 @@
     else
       local.get $b.0
       local.get $a.0
+      global.get $heap_floor
+      i32.ge_u
       if
         local.get $a.0
         call $rt:release_ref
@@ -76,6 +85,8 @@
     end
     local.tee $env
     ;; 38 |     fn(c, a, b):
+    global.get $heap_floor
+    i32.ge_u
     if
       local.get $env
       call $rt:release_ref
@@ -183,11 +194,15 @@
       local.get $a.0
     else
       local.get $b.0
+      global.get $heap_floor
+      i32.ge_u
       if
         local.get $b.0
         call $retain
       end
       local.get $a.0
+      global.get $heap_floor
+      i32.ge_u
       if
         local.get $a.0
         call $rt:release_ref
@@ -203,11 +218,15 @@
       local.get $b.0
     else
       local.get $d.0
+      global.get $heap_floor
+      i32.ge_u
       if
         local.get $d.0
         call $retain
       end
       local.get $b.0
+      global.get $heap_floor
+      i32.ge_u
       if
         local.get $b.0
         call $rt:release_ref
@@ -226,11 +245,15 @@
     local.set $d.1
     ;; 30 |     x.len() + y.len() + kept[0].len()
     local.get $a.0
+    global.get $heap_floor
+    i32.ge_u
     if
       local.get $a.0
       call $rt:release_ref
     end
     local.get $c
+    global.get $heap_floor
+    i32.ge_u
     if
       local.get $c
       call $rt:release_ref
@@ -288,6 +311,8 @@
     if (result i32)
       local.get $a.0
       local.get $b.0
+      global.get $heap_floor
+      i32.ge_u
       if
         local.get $b.0
         call $rt:release_ref
@@ -295,6 +320,8 @@
     else
       local.get $b.0
       local.get $a.0
+      global.get $heap_floor
+      i32.ge_u
       if
         local.get $a.0
         call $rt:release_ref

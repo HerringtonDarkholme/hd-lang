@@ -6,6 +6,7 @@
   (import "fixture" "retain" (func $retain (param i32)))
   (import "fixture" "loan_unshare" (func $loan_unshare (param i32)))
   (import "fixture" "rt:panic'2" (func $rt:panic'2))
+  (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "heap" (memory $heap 1))
   (func $name_mut (param $p i32) (result i32)
     ;; 22 |     &mut p.name
@@ -73,6 +74,8 @@
     i32.load $heap offset=4
     local.set $h
     local.tee $alias
+    global.get $heap_floor
+    i32.ge_u
     if
       local.get $alias
       call $retain
@@ -163,6 +166,8 @@
     i32.load $heap offset=4
     local.set $h
     local.tee $alias
+    global.get $heap_floor
+    i32.ge_u
     if
       local.get $alias
       call $retain

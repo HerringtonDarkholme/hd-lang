@@ -561,6 +561,7 @@
   (import "fixture" "HostSettings.tls_roots" (func $HostSettings.tls_roots (result i32 i32 i32)))
   (import "fixture" "HostSettings.response_header_timeout" (func $HostSettings.response_header_timeout (result i32 i64)))
   (import "fixture" "rt:new/class-11" (func $rt:new/class-11 (param i32 i32) (result i32)))
+  (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "forbid" (global $forbid (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 11 funcref))
@@ -572,6 +573,8 @@
     call_indirect $table0 (param i32) (result i32 i32)
     drop
     local.tee $provider0
+    global.get $heap_floor
+    i32.ge_u
     if
       local.get $provider0
       call $rt:release_ref
@@ -581,11 +584,15 @@
     ;; (no span)
     local.get $t0
     local.get $t0
+    global.get $heap_floor
+    i32.ge_u
     if
       local.get $t0
       call $rt:release_ref
     end
     local.tee $t1
+    global.get $heap_floor
+    i32.ge_u
     if
       local.get $t1
       call $retain
@@ -781,6 +788,7 @@
   (import "fixture" "HostSettings.tls_roots" (func $HostSettings.tls_roots (result i32 i32 i32)))
   (import "fixture" "HostSettings.response_header_timeout" (func $HostSettings.response_header_timeout (result i32 i64)))
   (import "fixture" "rt:new" (func $rt:new (param i32 i32) (result i32)))
+  (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "forbid" (global $forbid (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 11 funcref))
@@ -792,6 +800,8 @@
     call_indirect $table0 (param i32) (result i32 i32)
     drop
     local.tee $provider0
+    global.get $heap_floor
+    i32.ge_u
     if
       local.get $provider0
       call $rt:release_ref
@@ -803,6 +813,8 @@
     ;; (no span)
     local.get $t0
     local.get $t0
+    global.get $heap_floor
+    i32.ge_u
     if
       local.get $t0
       call $rt:release_ref
@@ -810,6 +822,8 @@
       call $skipped_test
     end
     local.tee $t1
+    global.get $heap_floor
+    i32.ge_u
     if
       local.get $t1
       call $retain

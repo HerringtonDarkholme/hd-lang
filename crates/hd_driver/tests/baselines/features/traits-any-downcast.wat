@@ -4,6 +4,7 @@
   (import "fixture" "rt:type_info" (func $rt:type_info (result i32)))
   (import "fixture" "retain" (func $retain (param i32)))
   (import "fixture" "rt:new/class-1" (func $rt:new/class-1 (param i32 i32) (result i32)))
+  (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "heap" (memory $heap 1))
   (import "fixture" "table0" (table $table0 4 funcref))
   (func $is_user (param $value.0 i32) (param $value.1 i32) (result i32)
@@ -38,6 +39,8 @@
       i32.load $heap offset=4
       local.set $value.0
       local.tee $value.1
+      global.get $heap_floor
+      i32.ge_u
       if
         local.get $value.1
         call $retain

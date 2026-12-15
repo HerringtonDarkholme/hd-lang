@@ -7,6 +7,7 @@
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "println[string]" (func $"println[string]" (param i32 i32 i32 i32)))
   (import "fixture" "retain" (func $retain (param i32)))
+  (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "heap" (memory $heap 1))
   (func $parse (param $a i64) (result i32 i32 i32 i64) (local $value'1 i64) (local $width i32) (local $value'2 i64) (local $t0 i32) (local $t1 i32) (local $destination i32) (local $t2 i32)
     ;; 12 |     if a < 0:
@@ -377,6 +378,8 @@
     local.get $text.0'2
     call $rt:memory_copy/0/0
     local.get $text.0'3
+    global.get $heap_floor
+    i32.ge_u
     if
       local.get $text.0'3
       call $rt:release_ref
@@ -397,6 +400,8 @@
     local.get $text.0'4
     call $rt:memory_copy/0/0
     local.get $text.0'5
+    global.get $heap_floor
+    i32.ge_u
     if
       local.get $text.0'5
       call $rt:release_ref
@@ -417,6 +422,8 @@
     local.get $t3
     call $rt:memory_copy/0/0
     local.get $text.0'6
+    global.get $heap_floor
+    i32.ge_u
     if
       local.get $text.0'6
       call $rt:release_ref
@@ -427,6 +434,8 @@
     local.get $provider0.vtable
     call $"println[string]"
     local.get $t5
+    global.get $heap_floor
+    i32.ge_u
     if
       local.get $t5
       call $rt:release_ref
@@ -497,6 +506,8 @@
     local.get $t0
     call $rt:memory_copy/0/0
     local.get $text.0'1
+    global.get $heap_floor
+    i32.ge_u
     if
       local.get $text.0'1
       call $rt:release_ref
@@ -513,6 +524,8 @@
     local.get $t1
     call $rt:memory_copy/0/0
     local.get $text.0'2
+    global.get $heap_floor
+    i32.ge_u
     if
       local.get $text.0'2
       call $rt:release_ref
@@ -529,6 +542,8 @@
     local.get $text.0'3
     call $rt:memory_copy/0/0
     local.get $text.0'4
+    global.get $heap_floor
+    i32.ge_u
     if
       local.get $text.0'4
       call $rt:release_ref
@@ -539,6 +554,8 @@
     local.get $provider0.vtable
     call $"println[string]"
     local.get $t5
+    global.get $heap_floor
+    i32.ge_u
     if
       local.get $t5
       call $rt:release_ref
@@ -612,6 +629,8 @@
     local.get $text.0'2
     call $rt:memory_copy/0/0
     local.get $text.0'3
+    global.get $heap_floor
+    i32.ge_u
     if
       local.get $text.0'3
       call $rt:release_ref
@@ -628,6 +647,8 @@
     local.get $text.0'4
     call $rt:memory_copy/0/0
     local.get $text.0'5
+    global.get $heap_floor
+    i32.ge_u
     if
       local.get $text.0'5
       call $rt:release_ref
@@ -639,6 +660,8 @@
     call $"println[string]"
     ;; 52 |     println("${shown(sum(1, 2))} | ${shown(sum(-1, 2))} | ${shown(sum(3, -4))}")
     local.get $t1
+    global.get $heap_floor
+    i32.ge_u
     if
       local.get $t1
       call $rt:release_ref
@@ -1009,6 +1032,8 @@
     end
     ;; 44 |         .Err(e) => e
     local.get $r.1
+    global.get $heap_floor
+    i32.ge_u
     if
       local.get $r.1
       call $retain

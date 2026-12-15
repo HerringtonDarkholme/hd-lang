@@ -12,6 +12,7 @@
   (import "fixture" "impl[T] List[T].reserve_for[usize]" (func $"impl[T] List[T].reserve_for[usize]" (param i32 i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
+  (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 3 funcref))
   (func $escaping (param $count i32) (result i32 i32 i32) (local $block i32) (local $t0 i32) (local $t1 i32) (local $t2 i32)
@@ -337,6 +338,8 @@
     call $"println[string]"
     ;; 24 |     xs := escaping(3)
     local.get $t4
+    global.get $heap_floor
+    i32.ge_u
     if
       local.get $t4
       call $rt:release_ref

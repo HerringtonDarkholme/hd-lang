@@ -13,6 +13,7 @@
   (import "fixture" "rt:release_ref'2" (func $rt:release_ref'2 (param i32)))
   (import "fixture" "loan_share" (func $loan_share (param i32)))
   (import "fixture" "loan_unshare" (func $loan_unshare (param i32)))
+  (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "tracing" (global $tracing (mut i32)))
   (import "fixture" "forbid" (global $forbid (mut i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
@@ -52,6 +53,8 @@
     i32.load $heap offset=4
     local.set $self'1
     local.tee $value.0
+    global.get $heap_floor
+    i32.ge_u
     if
       local.get $value.0
       call $retain
@@ -240,6 +243,8 @@
       end
     end
     local.get $s.0
+    global.get $heap_floor
+    i32.ge_u
     if
       local.get $s.0
       call $retain
@@ -285,6 +290,8 @@
       end
     end
     local.get $s.0
+    global.get $heap_floor
+    i32.ge_u
     if
       local.get $s.0
       call $rt:release_ref'2
@@ -318,6 +325,8 @@
       end
     end
     local.get $s.0
+    global.get $heap_floor
+    i32.ge_u
     if
       local.get $s.0
       call $retain

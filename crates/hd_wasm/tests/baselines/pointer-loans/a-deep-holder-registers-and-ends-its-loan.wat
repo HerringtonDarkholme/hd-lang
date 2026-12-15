@@ -5,6 +5,7 @@
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "retain" (func $retain (param i32)))
   (import "fixture" "loan_unshare" (func $loan_unshare (param i32)))
+  (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "heap" (memory $heap 1))
   (func $probe (param $p i32) (param $alias i32) (result i32 i32) (local $t0 i32) (local $t1 i32)
     ;; 173 |                                                                                                                                                                         r: &p.value,
@@ -50,6 +51,8 @@
     i32.const 7
     i32.store $heap offset=4
     local.tee $alias
+    global.get $heap_floor
+    i32.ge_u
     if
       local.get $alias
       call $rt:release_ref
@@ -62,6 +65,8 @@
     i32.load $heap offset=4
     local.set $p
     local.tee $alias
+    global.get $heap_floor
+    i32.ge_u
     if
       local.get $alias
       call $retain

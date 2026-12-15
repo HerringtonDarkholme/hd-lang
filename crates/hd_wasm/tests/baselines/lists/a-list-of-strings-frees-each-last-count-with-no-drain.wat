@@ -3,6 +3,7 @@
   (import "fixture" "impl[T] FromIterator[T] for List[T].from_iter[string, std.text.Split]" (func $"impl[T] FromIterator[T] for List[T].from_iter[string, std.text.Split]" (param i32 i32 i32 i32 i32 i64 i32 i32 i32 i32 i32) (result i32 i32 i32)))
   (import "fixture" "rt:release_spilled" (func $rt:release_spilled (param i32 i32 i32)))
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
+  (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "heap" (memory $heap 129))
   (func $count (param $text.0 i32) (param $text.1 i32) (result i32) (local $t1 i32) (local $t0 i32)
     ;; 8 |     parts := text.split(",").collect::[List[string]]()
@@ -51,6 +52,8 @@
         i32.add
         i32.load $heap
         local.tee $t2
+        global.get $heap_floor
+        i32.ge_u
         if
           local.get $t2
           call $rt:release_ref

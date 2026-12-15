@@ -4,6 +4,7 @@
   (import "fixture" "rt:str" (func $rt:str (param i32) (result i32)))
   (import "fixture" "println[string]" (func $"println[string]" (param i32 i32 i32 i32)))
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
+  (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "heap" (memory $heap 1))
   (import "fixture" "table0" (table $table0 3 funcref))
   (func $"impl Table.mark" (param $self'1 i32) (param $marks i32) (param $row i32) (local $t1 i32) (local $t0 i32) (local $value i32) (local $self'2 i32)
@@ -245,6 +246,8 @@
     local.get $provider0.vtable
     call $"println[string]"
     local.get $t1
+    global.get $heap_floor
+    i32.ge_u
     if
       local.get $t1
       call $rt:release_ref

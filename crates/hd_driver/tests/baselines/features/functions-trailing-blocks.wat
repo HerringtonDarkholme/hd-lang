@@ -3,6 +3,7 @@
   (import "fixture" "rt:str" (func $rt:str (param i32) (result i32)))
   (import "fixture" "rt:memory_copy/0/0" (func $rt:memory_copy/0/0 (param i32 i32 i32)))
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
+  (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "heap" (memory $heap 1))
   (import "fixture" "table0" (table $table0 2 funcref))
   (func $trailing (param $s.0 i32) (param $s.1 i32) (result i32) (local $t0 i32) (local $t1 i32) (local $t2 i32)
@@ -23,6 +24,8 @@
     i32.const 33
     i32.store8 $heap
     local.get $t1
+    global.get $heap_floor
+    i32.ge_u
     if
       local.get $t1
       call $rt:release_ref
@@ -40,6 +43,8 @@
     call_indirect $table0 (param i32 i32) (result i32 i32)
     local.set $label.0
     local.tee $body
+    global.get $heap_floor
+    i32.ge_u
     if
       local.get $body
       call $rt:release_ref

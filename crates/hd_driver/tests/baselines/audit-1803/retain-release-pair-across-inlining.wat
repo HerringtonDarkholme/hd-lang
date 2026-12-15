@@ -4,6 +4,7 @@
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "unsigned_width" (func $unsigned_width (param i64) (result i32)))
   (import "fixture" "println[string]" (func $"println[string]" (param i32 i32 i32 i32)))
+  (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "heap" (memory $heap 1))
   (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $at i32) (local $t0 i32) (local $remaining i64) (local $t1 i32)
     ;; 17 |     println("${twice("ab" + "c")}")
@@ -22,6 +23,8 @@
     i32.const 3
     call $twice
     local.get $at
+    global.get $heap_floor
+    i32.ge_u
     if
       local.get $at
       call $rt:release_ref
@@ -73,6 +76,8 @@
     local.get $provider0.vtable
     call $"println[string]"
     local.get $t1
+    global.get $heap_floor
+    i32.ge_u
     if
       local.get $t1
       call $rt:release_ref

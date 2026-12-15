@@ -10,6 +10,7 @@
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
+  (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "heap" (memory $heap 129))
   (func $area (param $k i64) (result i64) (local $n i64) (local $h i64) (local $t0 i64)
     ;; 23 |     match pick(k):
@@ -477,6 +478,8 @@
     call $"println[string]"
     ;; 29 |     let mut s: i64 = 0
     local.get $t10
+    global.get $heap_floor
+    i32.ge_u
     if
       local.get $t10
       call $rt:release_ref

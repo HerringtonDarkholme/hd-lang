@@ -8,6 +8,7 @@
   (import "fixture" "unsigned_width" (func $unsigned_width (param i64) (result i32)))
   (import "fixture" "rt:str" (func $rt:str (param i32) (result i32)))
   (import "fixture" "rt:panic'2" (func $rt:panic'2))
+  (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
@@ -22,6 +23,8 @@
     call $"impl Wrap.size'1"
     ;; 27 |     let w = make(n)
     local.get $w.name.0
+    global.get $heap_floor
+    i32.ge_u
     if
       local.get $w.name.0
       call $rt:release_ref
@@ -322,6 +325,8 @@
     local.get $n
     call $"impl Wrap.size'1"
     local.get $t0
+    global.get $heap_floor
+    i32.ge_u
     if
       local.get $t0
       call $rt:release_ref

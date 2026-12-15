@@ -8,6 +8,7 @@
   (import "fixture" "release_value[std.collections.list.ListIntoIter[string]]" (func $"release_value[std.collections.list.ListIntoIter[string]]" (param i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
+  (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "heap" (memory $heap 129))
   (func $"impl Neg for Tag.neg" (param $self.text.0 i32) (param $self.text.1 i32) (result i32 i32) (local $t0 i32) (local $t1 i32) (local $t2 i32)
     ;; 20 |         Tag { text: "-" + self.text }
@@ -200,6 +201,8 @@
         local.get $items.buffer.ptr
         call $rt:memory_copy/0/0
         local.get $zero.0
+        global.get $heap_floor
+        i32.ge_u
         if
           local.get $zero.0
           call $rt:release_ref
@@ -208,6 +211,8 @@
         local.set $zero.0
     ;; 30 |     for item in items:
         local.get $items.buffer.capacity
+        global.get $heap_floor
+        i32.ge_u
         if
           local.get $items.buffer.capacity
           call $rt:release_ref

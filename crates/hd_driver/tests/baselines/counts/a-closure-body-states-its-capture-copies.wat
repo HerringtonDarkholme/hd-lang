@@ -18,6 +18,7 @@
   (import "fixture" "rt:new/class-2" (func $rt:new/class-2 (param i32 i32) (result i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
+  (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "tracing" (global $tracing (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 25 funcref))
@@ -91,6 +92,8 @@
     local.tee $original.0
     ;; 23 |     println(keep(original)())
     local.tee $t1
+    global.get $heap_floor
+    i32.ge_u
     if
       local.get $t1
       call $retain
@@ -124,6 +127,8 @@
     local.get $provider0.vtable
     call $"println[string]"
     local.get $t2
+    global.get $heap_floor
+    i32.ge_u
     if
       local.get $t2
       call $rt:release_ref'2
@@ -155,6 +160,8 @@
     call $"println[i32]"
     ;; 25 |     println(lend(original)())
     local.get $original.0
+    global.get $heap_floor
+    i32.ge_u
     if
       local.get $original.0
       call $retain
@@ -186,6 +193,8 @@
     call $"println[usize]"
     ;; 26 |     shared := box(Named { text: original })
     local.get $original.0
+    global.get $heap_floor
+    i32.ge_u
     if
       local.get $original.0
       call $retain
@@ -242,6 +251,8 @@
     i32.load $heap offset=4
     local.set $block
     local.tee $t3
+    global.get $heap_floor
+    i32.ge_u
     if
       local.get $t3
       call $retain
@@ -265,6 +276,8 @@
     local.get $provider0.vtable
     call $"println[string]"
     local.get $t3
+    global.get $heap_floor
+    i32.ge_u
     if
       local.get $t3
       call $rt:release_ref'2
@@ -314,6 +327,8 @@
     i32.const 1
     i32.store $heap offset=36
     local.get $original.0
+    global.get $heap_floor
+    i32.ge_u
     if
       local.get $original.0
       call $retain
@@ -448,6 +463,8 @@
     i32.load $heap offset=4
     local.set $block
     local.tee $t2
+    global.get $heap_floor
+    i32.ge_u
     if
       local.get $t2
       call $retain
@@ -458,6 +475,8 @@
     local.get $provider0.vtable
     call $"println[string]"
     local.get $t2
+    global.get $heap_floor
+    i32.ge_u
     if
       local.get $t2
       call $rt:release_ref'2
@@ -482,6 +501,8 @@
     i32.load $heap offset=4
     local.set $block
     local.tee $t2
+    global.get $heap_floor
+    i32.ge_u
     if
       local.get $t2
       call $retain
@@ -492,6 +513,8 @@
     local.get $provider0.vtable
     call $"println[string]"
     local.get $t2
+    global.get $heap_floor
+    i32.ge_u
     if
       local.get $t2
       call $rt:release_ref'2
@@ -517,6 +540,8 @@
     call $"println[string]"
     local.get $original.0
     ;; 22 |     original := word(7)
+    global.get $heap_floor
+    i32.ge_u
     if
       local.get $original.0
       call $rt:release_ref'2
@@ -615,6 +640,8 @@
     i32.load $heap offset=8
     local.set $env
     local.tee $t0
+    global.get $heap_floor
+    i32.ge_u
     if
       local.get $t0
       call $retain

@@ -11,6 +11,7 @@
   (import "fixture" "block_of" (func $block_of (param i32) (result i32)))
   (import "fixture" "suspect" (func $suspect (param i32)))
   (import "fixture" "tracing" (global $tracing (mut i32)))
+  (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "std/rt.alloc/heap" (global $std/rt.alloc/heap (mut i32)))
   (import "fixture" "std/rt.cycle/mode" (global $std/rt.cycle/mode (mut i32)))
   (import "fixture" "heap" (memory $heap 1))
@@ -136,6 +137,8 @@
     call $"println[string]"
     ;; 15 |     let value = box(Link { next: .None })
     local.get $t1
+    global.get $heap_floor
+    i32.ge_u
     if
       local.get $t1
       call $rt:release_ref'2
@@ -208,6 +211,7 @@
   (import "fixture" "block_of" (func $block_of (param i32) (result i32)))
   (import "fixture" "suspect" (func $suspect (param i32)))
   (import "fixture" "tracing" (global $tracing (mut i32)))
+  (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "std/rt.alloc/heap" (global $std/rt.alloc/heap (mut i32)))
   (import "fixture" "std/rt.cycle/mode" (global $std/rt.cycle/mode (mut i32)))
   (import "fixture" "heap" (memory $heap 1))
@@ -390,6 +394,8 @@
     call $"println[string]"
     ;; 15 |     let value = box(Link { next: .None })
     local.get $t1
+    global.get $heap_floor
+    i32.ge_u
     if
       local.get $t1
       call $rt:release_ref'2

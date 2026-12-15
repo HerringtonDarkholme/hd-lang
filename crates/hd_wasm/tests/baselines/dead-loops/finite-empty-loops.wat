@@ -2,6 +2,7 @@
 (module
   ;; @helper std/collections.list/impl[T] Drop for List[T].drop: inlined or removed by this build
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
+  (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "heap" (memory $heap 1))
   (func $possibly_infinite (param $n i32) (local $i i32)
     ;; 21 |     while i < n:
@@ -61,6 +62,8 @@
         i32.add
         i32.load $heap
         local.tee $t0
+        global.get $heap_floor
+        i32.ge_u
         if
           local.get $t0
           call $rt:release_ref

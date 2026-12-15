@@ -12,6 +12,7 @@
   (import "fixture" "rt:release_ref'2" (func $rt:release_ref'2 (param i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
+  (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "heap" (memory $heap 129))
   (func $fields (param $line.0 i32) (param $line.1 i32) (result i32) (local $n i32) (local $t2 i32) (local $t1 i32) (local $t0 i32)
     ;; 18 |     let mut n = 0
@@ -98,6 +99,8 @@
         local.set $n
     ;; 19 |     for f in line.split(","):
         local.get $line.1
+        global.get $heap_floor
+        i32.ge_u
         if
           local.get $line.1
           call $rt:release_ref'1
@@ -208,6 +211,8 @@
         i32.load $heap offset=4
         local.set $at
         local.tee $text.0
+        global.get $heap_floor
+        i32.ge_u
         if
           local.get $text.0
           call $retain
@@ -246,6 +251,8 @@
           i32.store $heap offset=8
         end
         local.get $text.0
+        global.get $heap_floor
+        i32.ge_u
         if
           local.get $text.0
           call $rt:release_ref'1

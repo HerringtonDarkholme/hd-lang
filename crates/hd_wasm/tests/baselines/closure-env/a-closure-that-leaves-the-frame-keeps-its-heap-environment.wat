@@ -7,6 +7,7 @@
   (import "fixture" "rt:release_ref'2" (func $rt:release_ref'2 (param i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
+  (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 5 funcref))
   (func $stored (param $label.0 i32) (param $label.1 i32) (param $fs i32) (local $t0 i32)
@@ -132,6 +133,8 @@
       end
     end
     local.get $label.0
+    global.get $heap_floor
+    i32.ge_u
     if
       local.get $label.0
       call $rt:release_ref'2

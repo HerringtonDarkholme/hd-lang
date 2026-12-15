@@ -12,6 +12,7 @@
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "impl Fast for Tree.regular#evaluating" (global $"impl Fast for Tree.regular#evaluating" (mut i32)))
+  (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 5 funcref))
   (func $"impl Fast for Tree.regular" (result i32) (local $t5 i32) (local $t4 i32) (local $t3 i32) (local $t2 i32) (local $value'1 i32) (local $t1 i64) (local $t0 i32) (local $t7 i32) (local $t6 i32) (local $value'2 i32)
@@ -198,6 +199,8 @@
     call_indirect $table0 (param i32) (result i32)
     local.set $value'2
     local.get $t6
+    global.get $heap_floor
+    i32.ge_u
     if
       local.get $t6
       call $rt:release_ref'2
