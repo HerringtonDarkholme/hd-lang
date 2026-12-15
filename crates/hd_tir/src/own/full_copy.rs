@@ -8,12 +8,17 @@
 //! result and eligible local carries one previously established source.
 //! Unknown uses invalidate their allocation, including uses after a copy.
 
+mod append;
 mod motion;
+pub mod sink;
+mod stream;
 use super::operands;
 use crate::ir::{
     Body, Callee, LocalStores, NONE, Providers, Root, Step, Tag, Topology, local_flags, local_words,
 };
+pub use append::{Append, Target};
 pub use motion::forward;
+pub use stream::{Piece, stream};
 
 /// Semantics of an existing memory operation. Unknown calls never
 /// establish a relation between their operands and their result.
@@ -233,7 +238,13 @@ fn analyze(
         };
         // Pattern bindings can be numbered after the arm reading them.
         // Look through exactly one unique store, without chasing a cycle.
-        snapshots[i] = projected_copy(b, i)
+        // A call result of string type owns its immutable bytes. Keep
+        // the call in place. Only its data read can move, and only to
+        // a disjoint room. A single-exit scope preserves that identity.
+        snapshots[i] = (b.ty[i] == hd_types::Ty::STRING
+            && (b.tags[i] == Tag::Call
+                || (b.tags[i] == Tag::Scope && snapshots.get(scopes[i] as usize) == Some(&true))))
+            || projected_copy(b, i)
             || (b.ty[i] == hd_types::Ty::STRING
                 && b.tags[i] == Tag::Read
                 && w == crate::ir::ReadMode::Copy as u32
@@ -509,12 +520,51 @@ mod tests {
     }
 
     #[test]
+    fn conditional_stores_stay_guarded_and_effects_prevent_motion() {
+        for effect in [false, true] {
+            let mut b = TirBuilder::new(DefId::from_raw(15), BodyKind::Fn);
+            let block = b.open_block();
+            let size = Ty::prim(hd_types::Prim::Usize);
+            let n = b.const_value(size, 1);
+            let byte = b.const_value(Ty::prim(hd_types::Prim::U8), 65);
+            let test = call(&mut b, 5, &[], Ty::BOOL);
+            let owner = call(&mut b, 1, &[n], Ty::STRING);
+            let ptr = address(&mut b, owner);
+            call(&mut b, 6, &[ptr, byte], Ty::VOID);
+            let empty = b.open_block();
+            b.close_block(empty, None, Ty::VOID, AT);
+            let yes = b.open_block();
+            if effect {
+                call(&mut b, 5, &[], Ty::VOID);
+            }
+            call(&mut b, 6, &[ptr, byte], Ty::VOID);
+            let yes = b.close_block(yes, None, Ty::VOID, AT);
+            let arms = b.refs_record(&[yes, Ref(NONE)]);
+            b.emit(Tag::If, test.0, arms, Ty::VOID, AT);
+            let length = call(&mut b, 3, &[owner], size);
+            let dst = call(&mut b, 7, &[length], size);
+            let src = address(&mut b, owner);
+            call(&mut b, 4, &[dst, src, length], Ty::VOID);
+            let root = b.close_block(block, None, Ty::VOID, AT);
+            let mut body = b.finish(root, &[]).unwrap();
+            assert_eq!(
+                forward(&mut body, &classify, &|_, _| false).unwrap(),
+                !effect
+            );
+            assert!(crate::ir::verify(&body).is_empty());
+            assert_eq!(body.tags.iter().filter(|&&t| t == Tag::If).count(), 1);
+        }
+    }
+
+    #[test]
     fn snapshots_need_both_a_live_copy_and_a_disjoint_room() -> Result<(), String> {
         let size = Ty::prim(hd_types::Prim::Usize);
         for (mode, room, expected) in [
-            (ReadMode::Copy, true, true),
-            (ReadMode::Borrow, true, false),
-            (ReadMode::Copy, false, false),
+            (None, true, true),
+            (None, false, false),
+            (Some(ReadMode::Copy), true, true),
+            (Some(ReadMode::Borrow), true, false),
+            (Some(ReadMode::Copy), false, false),
         ] {
             let mut b = TirBuilder::new(DefId::from_raw(15), BodyKind::Fn);
             let block = b.open_block();
@@ -527,7 +577,11 @@ mod tests {
                 })
             };
             let text = field(&mut b, record);
-            let input = b.emit(Tag::Read, text, mode as u32, Ty::STRING, AT);
+            let input = if let Some(mode) = mode {
+                b.emit(Tag::Read, text, mode as u32, Ty::STRING, AT)
+            } else {
+                call(&mut b, 5, &[], Ty::STRING)
+            };
             let owner = call(&mut b, 1, &[n], Ty::STRING);
             let ptr = address(&mut b, owner);
             let source = address(&mut b, input);

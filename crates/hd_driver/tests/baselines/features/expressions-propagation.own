@@ -53,139 +53,123 @@ fn read(path: string) -> Result[string, ReadError]:
 >   summary kept [$0]
 
 fn result_try(path: string) -> Result[usize, ReadError]:
-    text := read(path)?
 > app/main/result_try
 >   local $0 path: string [param read]
 >   local $1 text: string [:= read assigned]
->   local $3 path: string [read captured]
->   local $4 $payload: string [read assigned]
->   local $5 $payload: ReadError [read assigned]
->   %0 = Read borrow [$0] : string
->   %1 = Box #3 #255 : ()
->   %2 = Store [$3] %0 : ()
->   %3 = Ref local frame promoted [$3] : &string
->   %4 = Call std/text/impl string.len[] (%3) : usize
->   %5 = LoanEnd [%3] : ()
->   %6 = Prim Gt [%4 0:usize] : bool
->   %7 = Read borrow [$3] : string
->   %8 = Intrinsic StrConcat [%7 "/"] : string
->   %9 = Store [$4] %8 : ()
->   %10 = Break L2 - : never
->   %11 = Block - : never
->   %12 = Read borrow [$3] : string
->   %13 = NewVariant #0 [%12] : ReadError
->   %14 = Store [$5] %13 : ()
->   %15 = Break L3 - : never
->   %16 = Block - : never
->   %17 = If %6 [%11 %16] : never
->   %18 = Block - : never
->   %19 = Scope %18 [] : never
->   %20 = Block - : ()
->   %21 = Scope %20 [] : ()
->   %22 = Read move [$4] : string
->   %23 = Intrinsic Empty [] : ()
->   %24 = Block %22 : string
->   %25 = Scope %24 [] : string
->   %26 = Break L4 %25 : never
->   %27 = Block - : ()
->   %28 = Scope %27 [] : ()
->   %29 = Read copy [$5] : ReadError
->   %30 = Retain %29 Value #0 : ()
->   %31 = NewVariant #1 [%29] : Result[usize, ReadError]
->   %32 = Intrinsic ParamOwned [0:i32] : bool
->   %33 = Drop [$0] : ()
->   %34 = Block - : ()
->   %35 = If %32 [%34 -] : ()
->   %36 = Release %55 Exit local $0 #2 : ()
->   %37 = Return %31 : never
->   %38 = Block - : never
->   %39 = Scope %38 [] : never
->   %40 = Block - : string
->   %41 = Scope %40 [] : string
->   %42 = Store [$1] %41 : ()
->   %50 = Intrinsic ParamOwned [0:i32] : bool
->   %51 = Drop [$0] : ()
->   %52 = Block - : ()
->   %53 = If %50 [%52 -] : ()
->   %54 = Release %55 Exit local $0 #2 : ()
->   %55 = Block %49 : Result[usize, ReadError]
-    .Ok(text.len())
->   %43 = Read borrow [$1] : string
->   %44 = Call std/core/bytes_len[] (%43) : usize
->   %45 = Break L0 %44 : never
->   %46 = Block - : usize
->   %47 = Scope %46 [] : usize
->   %48 = Drop [$1] : ()
->   %49 = NewVariant #0 [%47] : Result[usize, ReadError]
->   summary kept [] borrows [$0]
-
-fn converted(path: string) -> Result[usize, AppError]:
-    text := read(path)?
-> app/main/converted
->   local $0 path: string [param read]
->   local $1 text: string [:= read assigned]
->   local $4 path: string [read captured]
 >   local $5 $payload: string [read assigned]
 >   local $6 $payload: ReadError [read assigned]
->   %0 = Read borrow [$0] : string
->   %1 = Box #4 #255 : ()
->   %2 = Store [$4] %0 : ()
->   %3 = Ref local frame promoted [$4] : &string
->   %4 = Call std/text/impl string.len[] (%3) : usize
->   %5 = LoanEnd [%3] : ()
->   %6 = Prim Gt [%4 0:usize] : bool
->   %7 = Read borrow [$4] : string
+>   %0 = Retain %47 Entry local $0 #0 : ()
+    text := read(path)?
+>   %1 = Read borrow [$0] : string
+>   %2 = Call std/core/bytes_len[] (%1) : usize
+>   %3 = Break L1 %2 : never
+>   %4 = Block - : usize
+>   %5 = Scope %4 [] : usize
+>   %6 = Prim Gt [%5 0:usize] : bool
+>   %7 = Read borrow [$0] : string
 >   %8 = Intrinsic StrConcat [%7 "/"] : string
 >   %9 = Store [$5] %8 : ()
 >   %10 = Break L3 - : never
 >   %11 = Block - : never
->   %12 = Read borrow [$4] : string
->   %13 = NewVariant #0 [%12] : ReadError
->   %14 = Store [$6] %13 : ()
->   %15 = Break L4 - : never
->   %16 = Block - : never
->   %17 = If %6 [%11 %16] : never
->   %18 = Block - : never
->   %19 = Scope %18 [] : never
->   %20 = Block - : ()
->   %21 = Scope %20 [] : ()
->   %22 = Read move [$5] : string
->   %23 = Intrinsic Empty [] : ()
->   %24 = Block %22 : string
->   %25 = Scope %24 [] : string
->   %26 = Break L5 %25 : never
->   %27 = Block - : ()
->   %28 = Scope %27 [] : ()
->   %29 = Read copy [$6] : ReadError
->   %30 = Retain %29 Value #0 : ()
->   %31 = NewVariant #0 [%29] : AppError
->   %32 = Break L1 %31 : never
->   %33 = Block - : AppError
->   %34 = Scope %33 [] : AppError
->   %35 = NewVariant #1 [%34] : Result[usize, AppError]
->   %36 = Intrinsic ParamOwned [0:i32] : bool
->   %37 = Drop [$0] : ()
->   %38 = Block - : ()
->   %39 = If %36 [%38 -] : ()
->   %40 = Release %59 Exit local $0 #2 : ()
->   %41 = Return %35 : never
->   %42 = Block - : never
->   %43 = Scope %42 [] : never
->   %44 = Block - : string
->   %45 = Scope %44 [] : string
->   %46 = Store [$1] %45 : ()
->   %54 = Intrinsic ParamOwned [0:i32] : bool
->   %55 = Drop [$0] : ()
->   %56 = Block - : ()
->   %57 = If %54 [%56 -] : ()
->   %58 = Release %59 Exit local $0 #2 : ()
->   %59 = Block %53 : Result[usize, AppError]
+>   %12 = Read move [$0] : string
+>   %13 = Intrinsic Empty [] : ()
+>   %14 = NewVariant #0 [%12] : ReadError
+>   %15 = Store [$6] %14 : ()
+>   %16 = Break L4 - : never
+>   %17 = Block - : never
+>   %18 = If %6 [%11 %17] : never
+>   %19 = Block - : never
+>   %20 = Scope %19 [] : never
+>   %21 = Block - : ()
+>   %22 = Scope %21 [] : ()
+>   %23 = Read move [$5] : string
+>   %24 = Intrinsic Empty [] : ()
+>   %25 = Block %23 : string
+>   %26 = Scope %25 [] : string
+>   %27 = Break L5 %26 : never
+>   %28 = Block - : ()
+>   %29 = Scope %28 [] : ()
+>   %30 = Read move [$6] : ReadError
+>   %31 = Intrinsic Empty [] : ()
+>   %32 = NewVariant #1 [%30] : Result[usize, ReadError]
+>   %33 = Return %32 : never
+>   %34 = Block - : never
+>   %35 = Scope %34 [] : never
+>   %36 = Block - : string
+>   %37 = Scope %36 [] : string
+>   %38 = Drop [$0] : ()
+>   %39 = Store [$1] %37 : ()
+>   %47 = Block %46 : Result[usize, ReadError]
     .Ok(text.len())
->   %47 = Read borrow [$1] : string
->   %48 = Call std/core/bytes_len[] (%47) : usize
->   %49 = Break L0 %48 : never
->   %50 = Block - : usize
->   %51 = Scope %50 [] : usize
->   %52 = Drop [$1] : ()
->   %53 = NewVariant #0 [%51] : Result[usize, AppError]
->   summary kept [] borrows [$0]
+>   %40 = Read borrow [$1] : string
+>   %41 = Call std/core/bytes_len[] (%40) : usize
+>   %42 = Break L0 %41 : never
+>   %43 = Block - : usize
+>   %44 = Scope %43 [] : usize
+>   %45 = Drop [$1] : ()
+>   %46 = NewVariant #0 [%44] : Result[usize, ReadError]
+>   exit sub 0 drops [$0]
+>   summary kept [$0]
+
+fn converted(path: string) -> Result[usize, AppError]:
+> app/main/converted
+>   local $0 path: string [param read]
+>   local $1 text: string [:= read assigned]
+>   local $6 $payload: string [read assigned]
+>   local $7 $payload: ReadError [read assigned]
+>   %0 = Retain %51 Entry local $0 #0 : ()
+    text := read(path)?
+>   %1 = Read borrow [$0] : string
+>   %2 = Call std/core/bytes_len[] (%1) : usize
+>   %3 = Break L2 %2 : never
+>   %4 = Block - : usize
+>   %5 = Scope %4 [] : usize
+>   %6 = Prim Gt [%5 0:usize] : bool
+>   %7 = Read borrow [$0] : string
+>   %8 = Intrinsic StrConcat [%7 "/"] : string
+>   %9 = Store [$6] %8 : ()
+>   %10 = Break L4 - : never
+>   %11 = Block - : never
+>   %12 = Read move [$0] : string
+>   %13 = Intrinsic Empty [] : ()
+>   %14 = NewVariant #0 [%12] : ReadError
+>   %15 = Store [$7] %14 : ()
+>   %16 = Break L5 - : never
+>   %17 = Block - : never
+>   %18 = If %6 [%11 %17] : never
+>   %19 = Block - : never
+>   %20 = Scope %19 [] : never
+>   %21 = Block - : ()
+>   %22 = Scope %21 [] : ()
+>   %23 = Read move [$6] : string
+>   %24 = Intrinsic Empty [] : ()
+>   %25 = Block %23 : string
+>   %26 = Scope %25 [] : string
+>   %27 = Break L6 %26 : never
+>   %28 = Block - : ()
+>   %29 = Scope %28 [] : ()
+>   %30 = Read move [$7] : ReadError
+>   %31 = Intrinsic Empty [] : ()
+>   %32 = NewVariant #0 [%30] : AppError
+>   %33 = Break L1 %32 : never
+>   %34 = Block - : AppError
+>   %35 = Scope %34 [] : AppError
+>   %36 = NewVariant #1 [%35] : Result[usize, AppError]
+>   %37 = Return %36 : never
+>   %38 = Block - : never
+>   %39 = Scope %38 [] : never
+>   %40 = Block - : string
+>   %41 = Scope %40 [] : string
+>   %42 = Drop [$0] : ()
+>   %43 = Store [$1] %41 : ()
+>   %51 = Block %50 : Result[usize, AppError]
+    .Ok(text.len())
+>   %44 = Read borrow [$1] : string
+>   %45 = Call std/core/bytes_len[] (%44) : usize
+>   %46 = Break L0 %45 : never
+>   %47 = Block - : usize
+>   %48 = Scope %47 [] : usize
+>   %49 = Drop [$1] : ()
+>   %50 = NewVariant #0 [%48] : Result[usize, AppError]
+>   exit sub 0 drops [$0]
+>   summary kept [$0]

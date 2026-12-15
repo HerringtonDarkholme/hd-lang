@@ -734,21 +734,6 @@
     i32.add
     global.set $stack
     return
-    local.get $frame
-    if
-      local.get $frame
-      local.get $frame
-      i32.load $heap offset=12
-      i32.const -129
-      i32.and
-      local.get $t2
-      i32.or
-      i32.store $heap offset=12
-    end
-    local.get $t0
-    i32.const 96
-    i32.add
-    global.set $stack
   )
   (func $serve.poll (param $t0 i32) (result i32 i32 i32 i32) (local $t4 i32) (local $t3 i32) (local $t2 i32) (local $t1 i32)
     ;; (no span)
@@ -1365,21 +1350,6 @@
     i32.add
     global.set $stack
     return
-    local.get $frame
-    if
-      local.get $frame
-      local.get $frame
-      i32.load $heap offset=12
-      i32.const -129
-      i32.and
-      local.get $t2
-      i32.or
-      i32.store $heap offset=12
-    end
-    local.get $t0
-    i32.const 40
-    i32.add
-    global.set $stack
   )
   (func $Users.count.poll (param $t0 i32) (result i32 i32 i32 i32 i32 i64) (local $t6 i32) (local $t5 i32) (local $t4 i32) (local $t3 i32) (local $t2 i64) (local $t1 i32)
     ;; (no span)

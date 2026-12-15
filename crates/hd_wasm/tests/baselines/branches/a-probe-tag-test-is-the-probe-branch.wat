@@ -36,13 +36,9 @@
     local.set $values
     block
       block
-        block
-          local.get $values
-          i32.eqz
-          br_if 1
-          br 0
-          unreachable
-        end
+        local.get $values
+        i32.eqz
+        br_if 0
         i32.const 1
         local.get $values
         i32.load $heap
@@ -55,15 +51,11 @@
     local.set $values
     block
       block
-        block
-          local.get $t3
-          i32.eqz
-          br_if 1
-          local.get $t2
-          local.set $values
-          br 0
-          unreachable
-        end
+        local.get $t3
+        i32.eqz
+        br_if 0
+        local.get $t2
+        local.set $values
         br 1
       end
     end
@@ -76,27 +68,22 @@
   (func $by_index (param $xs i32) (param $i i32) (result f64) (local $value f64) (local $fallback f64)
     ;; 21 |     xs.get(i).unwrap_or(0.5)
     block
-      block
-        local.get $i
+      local.get $i
+      local.get $xs
+      i32.load $heap offset=8
+      i32.ge_u
+      if
+        f64.const 0x1p-1
+        return
+      else
         local.get $xs
-        i32.load $heap offset=8
-        i32.ge_u
-        if
-          f64.const 0x1p-1
-          local.set $fallback
-          br 2
-        else
-          local.get $xs
-          i32.load $heap
-          local.get $i
-          i32.const 8
-          i32.mul
-          i32.add
-          call $"copy_clone[f64]"
-          local.set $value
-        end
-        br 0
-        unreachable
+        i32.load $heap
+        local.get $i
+        i32.const 8
+        i32.mul
+        i32.add
+        call $"copy_clone[f64]"
+        local.set $value
       end
       local.get $value
       return
@@ -134,13 +121,9 @@
       local.set $values
       block
         block
-          block
-            local.get $values
-            i32.eqz
-            br_if 1
-            br 0
-            unreachable
-          end
+          local.get $values
+          i32.eqz
+          br_if 0
           i32.const 1
           local.get $values
           i32.load $heap
@@ -151,13 +134,9 @@
       end
       block
         block
-          block
-            local.get $t2
-            i32.eqz
-            br_if 1
-            br 0
-            unreachable
-          end
+          local.get $t2
+          i32.eqz
+          br_if 0
           br 1
         end
         i32.const 4
@@ -201,13 +180,9 @@
     local.set $values
     block
       block
-        block
-          local.get $values
-          i32.eqz
-          br_if 1
-          br 0
-          unreachable
-        end
+        local.get $values
+        i32.eqz
+        br_if 0
         i32.const 1
         local.get $values
         i32.load $heap
@@ -218,16 +193,10 @@
     end
     block
       block
-        block
     ;; 13 |         .Some(v) => v + 2
-          local.get $t2
-          i32.eqz
-          br_if 1
-          br 0
-    ;; 12 |     match values.get(&key).copied():
-          unreachable
-        end
-    ;; 13 |         .Some(v) => v + 2
+        local.get $t2
+        i32.eqz
+        br_if 0
         local.get $v
         i32.const 2
         i32.add

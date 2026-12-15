@@ -9,22 +9,20 @@ fn str_slice(s: string) -> string:
     s.slice(1, 3)
 > app/main/str_slice
 >   local $0 s: string [param read]
->   local $2 start: usize [read]
->   local $3 end: usize [read]
 >   local $4 size: usize [:= read assigned]
 >   local $6 byte: u8 [read]
 >   local $7 byte: u8 [read]
->   %0 = Store [$2] 1:usize : ()
->   %1 = Store [$3] 3:usize : ()
+>   %0 = Block - : ()
+>   %1 = Block - : ()
 >   %2 = Read borrow [$0] : string
 >   %3 = Call std/core/bytes_len[] (%2) : usize
 >   %4 = Store [$4] %3 : ()
 >   %5 = Block - : ()
 >   %6 = Block - : ()
 >   %7 = Block - : ()
->   %8 = Read copy [$3] : usize
+>   %8 = Block - : ()
 >   %9 = Read copy [$4] : usize
->   %10 = Prim Gt [%8 %9] : bool
+>   %10 = Prim Gt [3:usize %9] : bool
 >   %11 = Block %10 : bool
 >   %12 = Scope %11 [] : bool
 >   %13 = Call std/text/slice_out_of_bounds[] () : never
@@ -32,14 +30,14 @@ fn str_slice(s: string) -> string:
 >   %15 = If %12 [%14 -] : ()
 >   %16 = Block - : ()
 >   %17 = Block - : ()
->   %18 = Read copy [$2] : usize
+>   %18 = Block - : ()
 >   %19 = Read copy [$4] : usize
->   %20 = Prim Lt [%18 %19] : bool
+>   %20 = Prim Lt [1:usize %19] : bool
 >   %21 = Block %20 : bool
 >   %22 = Scope %21 [] : bool
 >   %23 = Read borrow [$0] : string
->   %24 = Read copy [$2] : usize
->   %25 = Call std/rt.bytes/bytes_at[] (%23, %24) : u8
+>   %24 = Block - : ()
+>   %25 = Call std/rt.bytes/bytes_at[] (%23, 1:usize) : u8
 >   %26 = Store [$7] %25 : ()
 >   %27 = Read copy [$7] : u8
 >   %28 = Prim BitAnd [%27 192:u8] : u8
@@ -49,12 +47,12 @@ fn str_slice(s: string) -> string:
 >   %32 = Scope %31 [] : bool
 >   %33 = Block %32 : bool
 >   %34 = And %22 %33 : bool
->   %35 = Read copy [$3] : usize
+>   %35 = Block - : ()
 >   %36 = Read copy [$4] : usize
->   %37 = Prim Lt [%35 %36] : bool
+>   %37 = Prim Lt [3:usize %36] : bool
 >   %38 = Read borrow [$0] : string
->   %39 = Read copy [$3] : usize
->   %40 = Call std/rt.bytes/bytes_at[] (%38, %39) : u8
+>   %39 = Block - : ()
+>   %40 = Call std/rt.bytes/bytes_at[] (%38, 3:usize) : u8
 >   %41 = Store [$6] %40 : ()
 >   %42 = Read copy [$6] : u8
 >   %43 = Prim BitAnd [%42 192:u8] : u8
@@ -70,9 +68,9 @@ fn str_slice(s: string) -> string:
 >   %53 = Block - : never
 >   %54 = If %51 [%53 -] : ()
 >   %55 = Read borrow [$0] : string
->   %56 = Read copy [$2] : usize
->   %57 = Read copy [$3] : usize
->   %58 = Call std/rt.bytes/bytes_slice[] (%55, %56, %57) : string
+>   %56 = Block - : ()
+>   %57 = Block - : ()
+>   %58 = Call std/rt.bytes/bytes_slice[] (%55, 1:usize, 3:usize) : string
 >   %59 = Retain %58 Value #0 : ()
 >   %60 = Break L2 %58 : never
 >   %61 = Block - : string
@@ -91,19 +89,18 @@ fn str_slice_len(s: string, n: usize) -> usize:
 >   local $0 s: string [param read]
 >   local $1 n: usize [param read]
 >   local $2 $ref: string [read assigned mutated]
->   local $5 start: usize [read]
 >   local $6 end: usize [read]
 >   local $7 size: usize [:= read assigned]
 >   local $9 byte: u8 [read]
 >   %0 = Read copy [$1] : usize
->   %1 = Store [$5] 0:usize : ()
+>   %1 = Block - : ()
 >   %2 = Store [$6] %0 : ()
 >   %3 = Read borrow [$0] : string
 >   %4 = Call std/core/bytes_len[] (%3) : usize
 >   %5 = Store [$7] %4 : ()
->   %6 = Read copy [$5] : usize
+>   %6 = Block - : ()
 >   %7 = Read copy [$6] : usize
->   %8 = Prim Gt [%6 %7] : bool
+>   %8 = Prim Gt [0:usize %7] : bool
 >   %9 = Read copy [$6] : usize
 >   %10 = Read copy [$7] : usize
 >   %11 = Prim Gt [%9 %10] : bool
@@ -141,9 +138,9 @@ fn str_slice_len(s: string, n: usize) -> usize:
 >   %56 = Block - : never
 >   %57 = If %54 [%56 -] : ()
 >   %58 = Read borrow [$0] : string
->   %59 = Read copy [$5] : usize
+>   %59 = Block - : ()
 >   %60 = Read copy [$6] : usize
->   %61 = Call std/rt.bytes/bytes_slice[] (%58, %59, %60) : string
+>   %61 = Call std/rt.bytes/bytes_slice[] (%58, 0:usize, %60) : string
 >   %62 = Break L3 %61 : never
 >   %63 = Block - : string
 >   %64 = Scope %63 [] : string

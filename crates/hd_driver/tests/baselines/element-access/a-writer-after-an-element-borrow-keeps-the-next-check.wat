@@ -350,7 +350,6 @@
 == @build: release
 (module
   (import "fixture" "rt:panic" (func $rt:panic))
-  (import "fixture" "impl[T, I < Unsigned] Index[I] for List[T].index[Pair, usize]" (func $"impl[T, I < Unsigned] Index[I] for List[T].index[Pair, usize]" (param i32 i32) (result i32)))
   (import "fixture" "inspect" (func $inspect (param i32) (result i64)))
   (import "fixture" "shorten" (func $shorten (param i32)))
   (import "fixture" "release_value[List[Pair]]" (func $"release_value[List[Pair]]" (param i32)))
@@ -402,11 +401,25 @@
     i32.const 1
     i32.store $heap offset=36
     ;; 23 |     before := inspect(&items[at])
-    local.get $t0
-    i32.const 8
-    i32.add
     local.get $at
-    call $"impl[T, I < Unsigned] Index[I] for List[T].index[Pair, usize]"
+    local.get $t0
+    i32.load $heap offset=16
+    i32.ge_u
+    if
+      i32.const 529 ;; &"index-out-of-bounds"
+      i32.const 19
+      i32.const 548 ;; &"list index out of bounds"
+      i32.const 24
+      i32.const 1
+      call_indirect $table0 (param i32 i32 i32 i32)
+      unreachable
+    end
+    local.get $t0
+    i32.load $heap offset=8
+    local.get $at
+    i32.const 16
+    i32.mul
+    i32.add
     call $inspect
     local.set $before
     ;; 24 |     shorten(&mut items)
@@ -420,9 +433,9 @@
     i32.load $heap offset=16
     i32.ge_u
     if
-      i32.const 113 ;; &"index-out-of-bounds"
+      i32.const 529 ;; &"index-out-of-bounds"
       i32.const 19
-      i32.const 132 ;; &"list index out of bounds"
+      i32.const 548 ;; &"list index out of bounds"
       i32.const 24
       i32.const 1
       call_indirect $table0 (param i32 i32 i32 i32)
@@ -456,7 +469,6 @@
 == @build: wasmtime release
 (module
   (import "fixture" "rt:panic" (func $rt:panic))
-  (import "fixture" "impl[T, I < Unsigned] Index[I] for List[T].index[Pair, usize]" (func $"impl[T, I < Unsigned] Index[I] for List[T].index[Pair, usize]" (param i32 i32) (result i32)))
   (import "fixture" "inspect" (func $inspect (param i32) (result i64)))
   (import "fixture" "shorten" (func $shorten (param i32)))
   (import "fixture" "release_value[List[Pair]]" (func $"release_value[List[Pair]]" (param i32)))
@@ -508,11 +520,25 @@
     i32.const 1
     i32.store $heap offset=36
     ;; 23 |     before := inspect(&items[at])
-    local.get $t0
-    i32.const 8
-    i32.add
     local.get $at
-    call $"impl[T, I < Unsigned] Index[I] for List[T].index[Pair, usize]"
+    local.get $t0
+    i32.load $heap offset=16
+    i32.ge_u
+    if
+      i32.const 529 ;; &"index-out-of-bounds"
+      i32.const 19
+      i32.const 548 ;; &"list index out of bounds"
+      i32.const 24
+      i32.const 1
+      call_indirect $table0 (param i32 i32 i32 i32)
+      unreachable
+    end
+    local.get $t0
+    i32.load $heap offset=8
+    local.get $at
+    i32.const 16
+    i32.mul
+    i32.add
     call $inspect
     local.set $before
     ;; 24 |     shorten(&mut items)
@@ -526,9 +552,9 @@
     i32.load $heap offset=16
     i32.ge_u
     if
-      i32.const 113 ;; &"index-out-of-bounds"
+      i32.const 529 ;; &"index-out-of-bounds"
       i32.const 19
-      i32.const 132 ;; &"list index out of bounds"
+      i32.const 548 ;; &"list index out of bounds"
       i32.const 24
       i32.const 1
       call_indirect $table0 (param i32 i32 i32 i32)

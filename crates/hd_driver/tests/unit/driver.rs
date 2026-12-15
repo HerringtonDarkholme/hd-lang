@@ -1476,54 +1476,65 @@ mod instantiation_chain_tests {
         assert!(measured[1].ancestor_queries <= 11 * measured[0].ancestor_queries);
     }
 
+    /// The release inliner's work over `width` chains of `depth` calls,
+    /// each link `g_{branch}_{level}(x)` calling the next as `link`
+    /// writes it, awaited or not, and `main` calling each chain's first.
+    fn wide_deep_work(
+        width: usize,
+        depth: usize,
+        awaited: bool,
+        link: &str,
+    ) -> hd_opt::inline::InlineWork {
+        use std::fmt::Write as _;
+        let bang = if awaited { "!" } else { "" };
+        let mut source = String::new();
+        for branch in 0..width {
+            for level in 0..depth {
+                let tail = if level + 1 == depth {
+                    "x".to_owned()
+                } else {
+                    link.replace("{next}", &format!("g_{branch}_{}{bang}(x)", level + 1))
+                };
+                writeln!(source, "fn g_{branch}_{level}{bang}(x: i32) -> i32: {tail}").unwrap();
+            }
+        }
+        source.push_str("pub fn main");
+        source.push_str(bang);
+        source.push_str("() -> void $ Console:\n    let x = 7i32\n");
+        for branch in 0..width {
+            writeln!(source, "    x = g_{branch}_0{bang}(x)").unwrap();
+        }
+        source.push_str("    println(x)\n");
+        let mut sources = MemorySources::default();
+        sources.insert("main.hd", &source);
+        let store = warm_std_store();
+        let host = hd_testkit::serial_host(&sources, &store);
+        let out = build_packages(
+            &host,
+            "inline_tree",
+            &Packages {
+                level: OptLevel::Optimized,
+                build_profile: BuildProfile::Release,
+                ..Packages::default()
+            },
+            &Goal::Program {
+                entry: "main".into(),
+            },
+        );
+        assert!(!out.diags.has_errors(), "{}", out.render());
+        assert!(out.wasm.is_some());
+        let work = out.counters.inline_work;
+        eprintln!("inliner {width}x{depth}, awaited={awaited}, {link}: {work:?}");
+        work
+    }
+
     #[test]
     fn pathological_wide_deep_inlining_shares_prepared_callees() {
         for awaited in [false, true] {
-            let bang = if awaited { "!" } else { "" };
             let mut measured = Vec::new();
             for width in [100, 1000] {
                 let depth = 20;
-                let mut source = String::new();
-                for branch in 0..width {
-                    for level in 0..depth {
-                        use std::fmt::Write as _;
-                        let tail = if level + 1 == depth {
-                            "x".to_owned()
-                        } else {
-                            format!("g_{branch}_{}{bang}(x)", level + 1)
-                        };
-                        writeln!(source, "fn g_{branch}_{level}{bang}(x: i32) -> i32: {tail}")
-                            .unwrap();
-                    }
-                }
-                source.push_str("pub fn main");
-                source.push_str(bang);
-                source.push_str("() -> void $ Console:\n    let x = 7i32\n");
-                for branch in 0..width {
-                    use std::fmt::Write as _;
-                    writeln!(source, "    x = g_{branch}_0{bang}(x)").unwrap();
-                }
-                source.push_str("    println(x)\n");
-                let mut sources = MemorySources::default();
-                sources.insert("main.hd", &source);
-                let store = warm_std_store();
-                let host = hd_testkit::serial_host(&sources, &store);
-                let out = build_packages(
-                    &host,
-                    "inline_tree",
-                    &Packages {
-                        level: OptLevel::Optimized,
-                        build_profile: BuildProfile::Release,
-                        ..Packages::default()
-                    },
-                    &Goal::Program {
-                        entry: "main".into(),
-                    },
-                );
-                assert!(!out.diags.has_errors(), "{}", out.render());
-                assert!(out.wasm.is_some());
-                let work = out.counters.inline_work;
-                eprintln!("inliner {width}x{depth}, awaited={awaited}: {work:?}");
+                let work = wide_deep_work(width, depth, awaited, "{next} + 1i32");
                 let nodes = width * depth;
                 assert!(work.preparations <= nodes + 1000, "{work:?}");
                 assert!(work.rows <= 32 * nodes + 10_000, "{work:?}");
@@ -1535,6 +1546,28 @@ mod instantiation_chain_tests {
             assert!(measured[1].polls <= 11 * measured[0].polls);
             assert!(measured[1].rows <= 11 * measured[0].rows);
             assert!(measured[1].ancestor_queries <= 11 * measured[0].ancestor_queries);
+        }
+    }
+
+    /// A chain of forwarders is resolved once per link: each call of one
+    /// calls the chain's end (`hd_opt::inline` `call_forwarded`), so no
+    /// copy nests a link's copy and the work is linear in the links.
+    #[test]
+    fn pathological_forwarder_chains_collapse_to_their_end() {
+        for awaited in [false, true] {
+            let mut measured = Vec::new();
+            for width in [100, 1000] {
+                let depth = 20;
+                let work = wide_deep_work(width, depth, awaited, "{next}");
+                let nodes = width * depth;
+                assert!(work.preparations <= nodes / 4 + 1000, "{work:?}");
+                assert!(work.rows <= 32 * nodes + 10_000, "{work:?}");
+                assert!(work.depth < depth, "{work:?}");
+                measured.push(work);
+            }
+            assert!(measured[1].preparations <= 11 * measured[0].preparations);
+            assert!(measured[1].polls <= 11 * measured[0].polls);
+            assert!(measured[1].rows <= 11 * measured[0].rows);
         }
     }
 

@@ -13,9 +13,9 @@ fn save(s: string) -> Result[string, SaveError]:
 
 fn discard(s: string) -> usize:
     _ := save(s)
+    let _ = save(s)
 > app/main/discard
 >   release Result[string, app.main.SaveError] (last use)
-    let _ = save(s)
 >   release Result[string, app.main.SaveError] (last use)
     s.len()
 

@@ -5,10 +5,6 @@
     ;; 10 |     present.unwrap_or_else(fn(error: string) -> i32: 99)
     block
       block
-        block
-          br 0
-          unreachable
-        end
         local.get $value
         return
       end
@@ -23,10 +19,6 @@
     ;; 10 |     present.unwrap_or_else(fn(error: string) -> i32: 99)
     block
       block
-        block
-          br 0
-          unreachable
-        end
         local.get $value
         return
       end

@@ -258,9 +258,9 @@
     ;; 11 |         _ := text.len()
               local.get $t1
               i32.load $heap offset=16
-              local.tee $t4
+              local.tee $text.0
               if
-                local.get $t4
+                local.get $text.0
                 call $rt:release_ref
               end
               local.get $t1
@@ -272,7 +272,6 @@
     ;; 12 |         break
               br 1
     ;; 9 |     while true:
-              br 0
             end
           end
           local.get $t1
@@ -386,21 +385,6 @@
     i32.add
     global.set $stack
     return
-    local.get $frame
-    if
-      local.get $frame
-      local.get $frame
-      i32.load $heap offset=12
-      i32.const -129
-      i32.and
-      local.get $t2
-      i32.or
-      i32.store $heap offset=12
-    end
-    local.get $t0
-    i32.const 24
-    i32.add
-    global.set $stack
   )
   (func $run.poll (param $t0 i32) (result i32)
     ;; 9 |     while true:

@@ -53,7 +53,7 @@ pub fn main() -> void $ Console:
     println(items[0])
 >   retain string (second owner)
 >   release string (last use)
->   release *mut List[string] (last use)
+>   release *List[string] (last use)
     println(shared.text)
 >   retain string (second owner)
 >   release string (last use)

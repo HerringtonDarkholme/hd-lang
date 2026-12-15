@@ -558,7 +558,7 @@ fn empty_controls() -> void:
 >   %77 = Call std/rt.memory/impl[T] Buffer[T].at[usize] (%75, %76) : Ptr[usize]
 >   %78 = LoanEnd [%75] : ()
 >   %79 = Read copy [$9] : usize
->   %80 = Store [ptr %77] %79 : ()
+>   %80 = Store [ptr %77] 23:usize : ()
 >   %81 = Read copy [$10] : usize
 >   %82 = Prim Add [%81 1:usize] : usize
 >   %83 = Store [*$8 .len] %82 : ()
@@ -714,7 +714,7 @@ fn prepared_native(literal: bool, seen: *mut i32) -> Suspend[usize] $ Clock:
 >   %51 = Call std/rt.memory/impl[T] Buffer[T].at[usize] (%49, %50) : Ptr[usize]
 >   %52 = LoanEnd [%49] : ()
 >   %53 = Read copy [$6] : usize
->   %54 = Store [ptr %51] %53 : ()
+>   %54 = Store [ptr %51] 23:usize : ()
 >   %55 = Read copy [$7] : usize
 >   %56 = Prim Add [%55 1:usize] : usize
 >   %57 = Store [*$5 .len] %56 : ()

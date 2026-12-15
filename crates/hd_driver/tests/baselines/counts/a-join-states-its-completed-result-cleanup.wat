@@ -275,21 +275,6 @@
     i32.add
     global.set $stack
     return
-    local.get $frame
-    if
-      local.get $frame
-      local.get $frame
-      i32.load $heap offset=12
-      i32.const -129
-      i32.and
-      local.get $t2
-      i32.or
-      i32.store $heap offset=12
-    end
-    local.get $t0
-    i32.const 8
-    i32.add
-    global.set $stack
   )
   (func $ready.poll'1 (param $t0 i32) (result i32 i32) (local $t2 i32) (local $t1 i32)
     ;; 7 |     pause!()
@@ -1082,21 +1067,6 @@
     i32.add
     global.set $stack
     return
-    local.get $frame
-    if
-      local.get $frame
-      local.get $frame
-      i32.load $heap offset=12
-      i32.const -129
-      i32.and
-      local.get $t2
-      i32.or
-      i32.store $heap offset=12
-    end
-    local.get $t0
-    i32.const 40
-    i32.add
-    global.set $stack
   )
   (func $scalar.poll (param $t0 i32) (result i32 i32 i32) (local $t3 i32) (local $t2 i32) (local $t1 i32)
     ;; 17 |     join!(ready(a), ready(b))
@@ -1537,21 +1507,6 @@
     i32.add
     global.set $stack
     return
-    local.get $frame
-    if
-      local.get $frame
-      local.get $frame
-      i32.load $heap offset=12
-      i32.const -129
-      i32.and
-      local.get $t2
-      i32.or
-      i32.store $heap offset=12
-    end
-    local.get $t0
-    i32.const 8
-    i32.add
-    global.set $stack
   )
   (func $pause.poll (param $t0 i32) (result i32)
     ;; 25 |     step := fn!() -> void: pass
@@ -1974,21 +1929,6 @@
     i32.add
     global.set $stack
     return
-    local.get $frame
-    if
-      local.get $frame
-      local.get $frame
-      i32.load $heap offset=12
-      i32.const -129
-      i32.and
-      local.get $t2
-      i32.or
-      i32.store $heap offset=12
-    end
-    local.get $t0
-    i32.const 32
-    i32.add
-    global.set $stack
   )
   (func $text.poll (param $t0 i32) (result i32 i32 i32 i32 i32) (local $t5 i32) (local $t4 i32) (local $t3 i32) (local $t2 i32) (local $t1 i32)
     ;; 14 |     generic!(a, b)
@@ -2430,21 +2370,6 @@
     i32.add
     global.set $stack
     return
-    local.get $frame
-    if
-      local.get $frame
-      local.get $frame
-      i32.load $heap offset=12
-      i32.const -129
-      i32.and
-      local.get $t2
-      i32.or
-      i32.store $heap offset=12
-    end
-    local.get $t0
-    i32.const 8
-    i32.add
-    global.set $stack
   )
   (func $ready.poll'2 (param $t0 i32) (result i32 i32 i32) (local $t3 i32) (local $t2 i32) (local $t1 i32)
     ;; 7 |     pause!()
@@ -3199,21 +3124,6 @@
     i32.add
     global.set $stack
     return
-    local.get $frame
-    if
-      local.get $frame
-      local.get $frame
-      i32.load $heap offset=12
-      i32.const -129
-      i32.and
-      local.get $t2
-      i32.or
-      i32.store $heap offset=12
-    end
-    local.get $t0
-    i32.const 56
-    i32.add
-    global.set $stack
   )
   (func $generic.poll (param $t0 i32) (result i32 i32 i32 i32 i32) (local $t5 i32) (local $t4 i32) (local $t3 i32) (local $t2 i32) (local $t1 i32)
     ;; 11 |     join!(ready(a), ready(b))
@@ -4438,21 +4348,6 @@
     i32.add
     global.set $stack
     return
-    local.get $frame
-    if
-      local.get $frame
-      local.get $frame
-      i32.load $heap offset=12
-      i32.const -129
-      i32.and
-      local.get $t2
-      i32.or
-      i32.store $heap offset=12
-    end
-    local.get $t0
-    i32.const 88
-    i32.add
-    global.set $stack
   )
   (func $sequential.poll (param $t0 i32) (result i32 i32 i32 i32 i32) (local $t5 i32) (local $t4 i32) (local $t3 i32) (local $t2 i32) (local $t1 i32)
     ;; 20 |     pair := join!(ready(a), ready(b))

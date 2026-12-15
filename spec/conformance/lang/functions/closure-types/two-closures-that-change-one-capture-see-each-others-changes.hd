@@ -1,0 +1,16 @@
+# test: two closures that change the same captured variable, called in turn through type parameters, each see the other's changes
+# Spec 07 Closure Types: fn.closure.own-type, fn.trait.read-only.
+# expect-stdout: 16
+use std.ops.FnMut
+
+fn alternate[F < FnMut(i64) -> void, G < FnMut(i64) -> void](mut f: F, mut g: G, n: i64) -> void:
+    let i: i64 = 0
+    while i < n:
+        f(i)
+        g(i)
+        i += 1
+
+pub fn main() -> void $ Console:
+    let count: i64 = 1
+    alternate(fn(x: i64): count += x, fn(x: i64): count *= 2, 3)
+    println(count)

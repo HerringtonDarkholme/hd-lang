@@ -16,7 +16,7 @@
               local.get $values
               i32.load $heap offset=8
               local.set $t0
-              local.get $index
+              i32.const 0
               local.get $t0
               i32.ge_u
               local.set $t0
@@ -28,7 +28,7 @@
                 local.set $index
               else
                 local.get $values
-                local.get $index
+                i32.const 0
                 call $"impl[T] Buffer[T].at[i32]"
                 local.set $index
                 i32.const 0

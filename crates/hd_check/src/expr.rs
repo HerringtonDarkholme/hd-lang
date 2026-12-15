@@ -12,6 +12,7 @@ use hd_resolve::{Item, ItemData, Src, show_ty_rows_in};
 use hd_syntax::{NodeRef, SyntaxKind, TokenKind};
 use hd_tir::ir::ReadMode;
 use hd_tir::ir::{Coercion, IntrinsicOp, NONE, PrimOp, Ref, Tag, local_flags};
+use hd_tir::own::full_copy::Piece as OutputPiece;
 use hd_types::solver::{Answer, TraitRef};
 use hd_types::{Prim, Ty, TyData, VarKind, holds};
 
@@ -563,7 +564,9 @@ impl Ck<'_, '_> {
         }
         let (size, offsets) = self.piece_offsets(&out.pieces, n);
         let result = self.interpolation_internal("value_new", &[size], Ty::STRING, n)?;
+        self.b.mark_piece(result, OutputPiece::Allocate);
         let at = self.interpolation_internal("value_at", &[result], Ty::prim(Prim::Usize), n)?;
+        self.b.mark_piece(at, OutputPiece::Address);
         self.write_pieces(at, out.pieces, &offsets, n)?;
         Ok(result)
     }
@@ -601,19 +604,24 @@ impl Ck<'_, '_> {
             let void = Ty::VOID;
             match piece {
                 InterpolationPiece::Text(text) => {
-                    self.interpolation_internal("room_text", &[at, offset, text], void, n)?;
+                    let write =
+                        self.interpolation_internal("room_text", &[at, offset, text], void, n)?;
+                    self.b.mark_piece(write, OutputPiece::Text);
                 }
                 InterpolationPiece::Signed(value, width) => {
                     let args = [at, offset, value, width];
-                    self.interpolation_internal("room_signed", &args, void, n)?;
+                    let write = self.interpolation_internal("room_signed", &args, void, n)?;
+                    self.b.mark_piece(write, OutputPiece::Scalar);
                 }
                 InterpolationPiece::Unsigned(value, width) => {
                     let args = [at, offset, value, width];
-                    self.interpolation_internal("room_unsigned", &args, void, n)?;
+                    let write = self.interpolation_internal("room_unsigned", &args, void, n)?;
+                    self.b.mark_piece(write, OutputPiece::Scalar);
                 }
                 InterpolationPiece::OpenInteger(value, ty, width) => {
                     let args = [at, offset, value, width];
                     let write = self.interpolation_internal("room_signed", &args, void, n)?;
+                    self.b.mark_piece(write, OutputPiece::Scalar);
                     let unsigned = self.unsigned_form("room_unsigned")?;
                     self.open_integer_writes.push((ty, write, Some(unsigned)));
                 }
@@ -815,6 +823,7 @@ impl Ck<'_, '_> {
             buffer_ty,
             n.index(),
         );
+        self.b.mark_piece(bytes, OutputPiece::Empty);
         let fields = self.b.refs_record(&[bytes]);
         let ty = pool.intern_ty(&TyData::Adt(AdtId::Declared(def), pool.list(&[])));
         let value = self.b.emit(Tag::NewStruct, NONE, fields, ty, n.index());
@@ -929,6 +938,7 @@ impl Ck<'_, '_> {
                 n.index(),
             );
             let width = self.interpolation_helper("signed_width", &[wide], n)?;
+            self.b.mark_piece(width, OutputPiece::Width);
             let unsigned = self.unsigned_form("unsigned_width")?;
             self.open_integer_writes.push((ty, wide, None));
             self.open_integer_writes.push((ty, width, Some(unsigned)));
@@ -959,6 +969,7 @@ impl Ck<'_, '_> {
                         &[value],
                         n,
                     )?;
+                    self.b.mark_piece(width, OutputPiece::Width);
                     (
                         if signed {
                             InterpolationPiece::Signed(value, width)
@@ -985,10 +996,13 @@ impl Ck<'_, '_> {
                         let bt = self.b.ty_of(dest);
                         self.trait_call_args(display, "write", receiver, t, &[(dest, bt, n)], n)?;
                         let dest = self.interpolation_ref(builder, n);
-                        self.builder_call("build", &[dest], n)?.0
+                        let text = self.builder_call("build", &[dest], n)?.0;
+                        self.b.mark_piece(text, OutputPiece::Finish);
+                        text
                     }
                 };
                 let width = self.interpolation_helper("text_width", &[text], n)?;
+                self.b.mark_piece(width, OutputPiece::TextWidth);
                 (InterpolationPiece::Text(text), width)
             }
         };

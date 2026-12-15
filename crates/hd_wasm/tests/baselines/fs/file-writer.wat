@@ -340,21 +340,6 @@
     i32.add
     global.set $stack
     return
-    local.get $frame
-    if
-      local.get $frame
-      local.get $frame
-      i32.load $heap offset=12
-      i32.const -129
-      i32.and
-      local.get $t2
-      i32.or
-      i32.store $heap offset=12
-    end
-    local.get $t0
-    i32.const 24
-    i32.add
-    global.set $stack
   )
   (func $open_out.poll (param $t0 i32) (result i32 i32 i32 i32) (local $t4 i32) (local $t3 i32) (local $t2 i32) (local $t1 i32)
     ;; 9 |     create!(path)
@@ -817,17 +802,13 @@
             end
             block
               block
-                block
-                  local.get $t3
-                  i32.eqz
-                  br_if 1
-                  local.get $t5
-                  local.get $t3
-                  local.set $t5
-                  local.set $t3
-                  br 0
-                  unreachable
-                end
+                local.get $t3
+                i32.eqz
+                br_if 0
+                local.get $t5
+                local.get $t3
+                local.set $t5
+                local.set $t3
                 i32.const 8
                 local.get $t3
                 local.get $t5
@@ -1042,21 +1023,6 @@
     i32.add
     global.set $stack
     return
-    local.get $frame
-    if
-      local.get $frame
-      local.get $frame
-      i32.load $heap offset=12
-      i32.const -129
-      i32.and
-      local.get $t2
-      i32.or
-      i32.store $heap offset=12
-    end
-    local.get $t0
-    i32.const 40
-    i32.add
-    global.set $stack
   )
   (func $create.poll (param $t0 i32) (result i32 i32 i32 i32) (local $t4 i32) (local $t3 i32) (local $t2 i32) (local $t1 i32)
     ;; (no span)

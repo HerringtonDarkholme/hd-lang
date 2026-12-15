@@ -74,25 +74,15 @@
         call $"impl[T] Iterator[T] for ListIntoIter[T].next[string]"
         local.set $xs.buffer.ptr
         local.set $xs.buffer.capacity
-        block
-          block
-            block
-              local.get $xs.buffer.capacity
-              i32.eqz
-              br_if 1
-              br 0
-              unreachable
-            end
+        local.get $xs.buffer.capacity
+        i32.eqz
+        br_if 1
     ;; 14 |         n += x.len()
-            local.get $n
-            local.get $xs.buffer.ptr
-            i32.add
-            local.set $n
+        local.get $n
+        local.get $xs.buffer.ptr
+        i32.add
+        local.set $n
     ;; 13 |     for x in names(xs):
-            br 1
-          end
-          br 2
-        end
         local.get $xs.buffer.capacity
         if
           local.get $xs.buffer.capacity

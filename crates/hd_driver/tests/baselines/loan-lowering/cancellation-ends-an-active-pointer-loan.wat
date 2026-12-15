@@ -2308,7 +2308,6 @@
   (import "fixture" "rt:panic'2" (func $rt:panic'2))
   (import "fixture" "impl[T] List[T].reserve_for[string]" (func $"impl[T] List[T].reserve_for[string]" (param i32 i32)))
   (import "fixture" "rt:panic'3" (func $rt:panic'3))
-  (import "fixture" "impl Duration.milliseconds" (func $"impl Duration.milliseconds" (param i64) (result i64)))
   (import "fixture" "sleep" (func $sleep (param i32 i64 i32 i32) (result i32)))
   (import "fixture" "rt:release_ref'1" (func $rt:release_ref'1 (param i32)))
   (import "fixture" "rt:cancel_child" (func $rt:cancel_child (param i32) (result i32)))
@@ -2318,12 +2317,11 @@
   (import "fixture" "rt:cancel_leave" (func $rt:cancel_leave (param i32 i32)))
   (import "fixture" "rt:frame'1" (func $rt:frame'1 (result i32)))
   (import "fixture" "retain" (func $retain (param i32)))
-  (import "fixture" "impl[T] List[T].with_capacity[string]" (func $"impl[T] List[T].with_capacity[string]" (param i32) (result i32 i32 i32)))
+  (import "fixture" "room" (func $room (param i32 i32 i32) (result i32)))
   (import "fixture" "rt:new/class-3" (func $rt:new/class-3 (param i32 i32) (result i32)))
   (import "fixture" "impl[T] List[T].push[string]" (func $"impl[T] List[T].push[string]" (param i32 i32 i32)))
   (import "fixture" "rt:release_ref'2" (func $rt:release_ref'2 (param i32)))
   (import "fixture" "retain_known" (func $retain_known (param i32)))
-  (import "fixture" "impl[T] List[T].with_capacity[Suspend[string]]" (func $"impl[T] List[T].with_capacity[Suspend[string]]" (param i32) (result i32 i32 i32)))
   (import "fixture" "impl[T] List[T].push[Suspend[string]]" (func $"impl[T] List[T].push[Suspend[string]]" (param i32 i32)))
   (import "fixture" "race[string]" (func $"race[string]" (param i32 i32 i32 i32) (result i32 i32 i32)))
   (import "fixture" "println[string]" (func $"println[string]" (param i32 i32 i32 i32)))
@@ -2332,7 +2330,6 @@
   (import "fixture" "loan_unshare" (func $loan_unshare (param i32)))
   (import "fixture" "loan_share" (func $loan_share (param i32)))
   (import "fixture" "rt:frame'3" (func $rt:frame'3 (result i32)))
-  (import "fixture" "impl[T, I < Unsigned] Index[I] for List[T].index[string, usize]" (func $"impl[T, I < Unsigned] Index[I] for List[T].index[string, usize]" (param i32 i32) (result i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "tracing" (global $tracing (mut i32)))
@@ -2400,7 +2397,7 @@
       i32.mul
       i32.add
       local.tee $t0
-      i32.const 1000 ;; &"alias"
+      i32.const 880 ;; &"alias"
       i32.store $heap
       local.get $t0
       i32.const 5
@@ -2478,8 +2475,7 @@
           i32.eqz
           if
             local.get $t1
-            i64.const 20
-            call $"impl Duration.milliseconds"
+            i64.const 20000000
             i64.store $heap offset=8
           end
           block
@@ -2579,14 +2575,13 @@
               end
             end
             i32.const 0
+            local.tee $provider0.vtable
             local.set $t4
-            i32.const 0
-            local.set $provider0.vtable
             i32.const 1
             local.set $t5
             br 1
           end
-          i32.const 1005 ;; &"quick"
+          i32.const 885 ;; &"quick"
           i32.const 5
           local.set $t4
           local.set $provider0.vtable
@@ -2694,21 +2689,6 @@
     i32.add
     global.set $stack
     return
-    local.get $frame
-    if
-      local.get $frame
-      local.get $frame
-      i32.load $heap offset=12
-      i32.const -129
-      i32.and
-      local.get $t2
-      i32.or
-      i32.store $heap offset=12
-    end
-    local.get $t0
-    i32.const 16
-    i32.add
-    global.set $stack
   )
   (func $quick.poll (param $t0 i32) (result i32 i32 i32) (local $t3 i32) (local $t2 i32) (local $t1 i32)
     ;; 31 |     sleep!(Duration::milliseconds(20))
@@ -2841,7 +2821,7 @@
     end
     local.get $t0
   )
-  (func $main'1 (param $frame i32) (param $provider0 i32) (param $provider0.vtable i32) (param $provider1 i32) (param $provider1.vtable i32) (result i32) (local $t3 i32) (local $t6 i32) (local $t5 i32) (local $t4 i32) (local $t0 i32) (local $t2 i32) (local $t1 i32)
+  (func $main'1 (param $frame i32) (param $provider0 i32) (param $provider0.vtable i32) (param $provider1 i32) (param $provider1.vtable i32) (result i32) (local $t3 i32) (local $t4 i32) (local $item i32) (local $value.0 i32) (local $t0 i32) (local $t2 i32) (local $t1 i32)
     ;; 35 |     p := box(Slots { items: ["held"] })
     global.get $stack
     global.get $stack_limit
@@ -2909,139 +2889,124 @@
           i32.eqz
           if
             i32.const 1
-            call $"impl[T] List[T].with_capacity[string]"
-            local.set $provider1.vtable
-            local.set $t4
-            local.get $provider1.vtable
-            local.set $provider0
-            local.set $provider1
+            i32.const 8
+            i32.const 4
+            call $room
+            local.set $item
             i32.const 32
             i32.const 1
             call $rt:new/class-3
-            local.tee $provider1.vtable
-            local.get $provider1
+            local.tee $provider0
+            local.get $item
             i32.store $heap
-            local.get $provider1.vtable
-            local.get $t4
-            i32.store $heap offset=4
-            local.get $provider1.vtable
             local.get $provider0
+            i32.const 1
+            i32.store $heap offset=4
+            local.get $provider0
+            i32.const 0
             i32.store $heap offset=8
-            local.get $provider1.vtable
+            local.get $provider0
             i32.const 1
             i32.store $heap offset=12
-            local.get $provider1.vtable
+            local.get $provider0
             i32.const 1
             i32.store $heap offset=16
-            local.get $provider1.vtable
+            local.get $provider0
             i32.const 1
             i32.store $heap offset=20
-            local.get $provider1.vtable
+            local.get $provider0
             i32.const 1
             i32.store $heap offset=24
-            local.get $provider1.vtable
+            local.get $provider0
             i32.const 1
             i32.store $heap offset=28
-            local.get $provider1.vtable
-            i32.const 1010 ;; &"held"
+            local.get $provider0
+            i32.const 890 ;; &"held"
             i32.const 4
             call $"impl[T] List[T].push[string]"
-            local.get $provider1.vtable
+            local.get $provider0
             i32.const 0
             i32.store $heap offset=12
-            local.get $provider1.vtable
+            local.get $provider0
             i32.const 0
             i32.store $heap offset=16
-            local.get $provider1.vtable
+            local.get $provider0
             i32.const 0
             i32.store $heap offset=20
-            local.get $provider1.vtable
+            local.get $provider0
             i32.const 0
             i32.store $heap offset=24
-            local.get $provider1.vtable
+            local.get $provider0
             i32.const 0
             i32.store $heap offset=28
-            local.get $provider1.vtable
+            local.get $provider0
             i32.load $heap
-            local.get $provider1.vtable
+            local.get $provider0
             i32.load $heap offset=4
-            local.get $provider1.vtable
+            local.get $provider0
             i32.load $heap offset=8
-            local.set $provider1
-            local.get $provider1.vtable
+            local.set $provider1.vtable
+            local.get $provider0
             local.get $t1
             i32.load $heap offset=16
             i32.store $heap
-            local.get $provider1.vtable
+            local.get $provider0
             local.get $t1
             i32.load $heap offset=20
             i32.store $heap offset=4
-            local.get $provider1.vtable
+            local.get $provider0
             local.get $t1
             i32.load $heap offset=24
             i32.store $heap offset=8
-            local.get $provider1.vtable
+            local.get $provider0
             if
-              local.get $provider1.vtable
+              local.get $provider0
               i32.const 8
               i32.sub
               i32.load $heap
               global.get $tracing
               i32.or
               if
-                local.get $provider1.vtable
+                local.get $provider0
                 call $rt:release_ref'2
               end
             end
-            local.set $t4
-            local.set $t5
+            local.set $item
+            local.set $value.0
             i32.const 36
             i32.const 2
             call $rt:new/class-3
-            local.tee $provider0
-            local.get $t5
+            local.tee $provider0.vtable
+            local.get $value.0
             i32.store $heap
-            local.get $provider0
-            local.get $t4
+            local.get $provider0.vtable
+            local.get $item
             i32.store $heap offset=4
-            local.get $provider0
-            local.get $provider1
+            local.get $provider0.vtable
+            local.get $provider1.vtable
             i32.store $heap offset=8
-            local.get $provider0
+            local.get $provider0.vtable
             i32.const 1
             i32.store $heap offset=12
-            local.get $provider0
+            local.get $provider0.vtable
             i32.const 1
             i32.store $heap offset=16
-            local.get $provider0
+            local.get $provider0.vtable
             i32.const 1
             i32.store $heap offset=20
-            local.get $provider0
+            local.get $provider0.vtable
             i32.const 1
             i32.store $heap offset=24
-            local.get $provider0
+            local.get $provider0.vtable
             i32.const 1
             i32.store $heap offset=28
-            local.get $provider0
+            local.get $provider0.vtable
             i32.const 1
             i32.store $heap offset=32
             local.get $t1
-            local.get $provider0
+            local.get $provider0.vtable
             i32.store $heap offset=28
     ;; 36 |     println(race!(held(p, p), quick()))
-            local.get $t1
-            i32.load $heap offset=28
-            local.tee $provider0.vtable
-            if
-              local.get $provider0.vtable
-              i32.const 8
-              i32.sub
-              i32.load $heap
-              if
-                local.get $provider0.vtable
-                call $retain_known
-              end
-            end
             local.get $t1
             i32.load $heap offset=28
             local.tee $provider0
@@ -3055,8 +3020,21 @@
                 call $retain_known
               end
             end
-            local.get $provider0
+            local.get $t1
+            i32.load $heap offset=28
+            local.tee $provider0.vtable
+            if
+              local.get $provider0.vtable
+              i32.const 8
+              i32.sub
+              i32.load $heap
+              if
+                local.get $provider0.vtable
+                call $retain_known
+              end
+            end
             local.get $provider0.vtable
+            local.get $provider0
             local.get $t1
             i32.load $heap offset=8
             local.get $t1
@@ -3067,103 +3045,103 @@
             local.get $t1
             i32.load $heap offset=12
             call $quick'2
-            local.set $provider0.vtable
-            i32.const 2
-            call $"impl[T] List[T].with_capacity[Suspend[string]]"
             local.set $provider0
-            local.set $provider1.vtable
-            local.set $t4
+            i32.const 2
+            i32.const 4
+            i32.const 4
+            call $room
+            local.set $item
     ;; 35 |     p := box(Slots { items: ["held"] })
             i32.const 32
             i32.const -2147483645
             call $rt:new/class-3
-            local.tee $t5
+            local.tee $provider0.vtable
     ;; 36 |     println(race!(held(p, p), quick()))
-            local.get $t4
+            local.get $item
             i32.store $heap
-            local.get $t5
-            local.get $provider1.vtable
+            local.get $provider0.vtable
+            i32.const 2
             i32.store $heap offset=4
-            local.get $t5
-            local.get $provider0
+            local.get $provider0.vtable
+            i32.const 0
             i32.store $heap offset=8
-            local.get $t5
-            i32.const 1
-            i32.store $heap offset=12
-            local.get $t5
-            i32.const 1
-            i32.store $heap offset=16
-            local.get $t5
-            i32.const 1
-            i32.store $heap offset=20
-            local.get $t5
-            i32.const 1
-            i32.store $heap offset=24
-            local.get $t5
-            i32.const 1
-            i32.store $heap offset=28
-            local.set $provider1.vtable
-            local.get $t5
-            local.get $provider1.vtable
-            call $"impl[T] List[T].push[Suspend[string]]"
-            local.get $t5
             local.get $provider0.vtable
+            i32.const 1
+            i32.store $heap offset=12
+            local.get $provider0.vtable
+            i32.const 1
+            i32.store $heap offset=16
+            local.get $provider0.vtable
+            i32.const 1
+            i32.store $heap offset=20
+            local.get $provider0.vtable
+            i32.const 1
+            i32.store $heap offset=24
+            local.get $provider0.vtable
+            i32.const 1
+            i32.store $heap offset=28
+            local.set $item
+            local.get $provider0.vtable
+            local.get $item
             call $"impl[T] List[T].push[Suspend[string]]"
-            local.get $t5
+            local.get $provider0.vtable
+            local.get $provider0
+            call $"impl[T] List[T].push[Suspend[string]]"
+            local.get $provider0.vtable
             i32.const 0
             i32.store $heap offset=12
-            local.get $t5
+            local.get $provider0.vtable
             i32.const 0
             i32.store $heap offset=16
-            local.get $t5
+            local.get $provider0.vtable
             i32.const 0
             i32.store $heap offset=20
-            local.get $t5
+            local.get $provider0.vtable
             i32.const 0
             i32.store $heap offset=24
-            local.get $t5
+            local.get $provider0.vtable
             i32.const 0
             i32.store $heap offset=28
-            local.get $t5
+            local.get $provider0.vtable
             i32.load $heap
-            local.get $t5
+            local.get $provider0.vtable
             i32.load $heap offset=4
-            local.get $t5
+            local.get $provider0.vtable
             i32.load $heap offset=8
-            local.set $provider0.vtable
+            local.set $provider0
             local.get $t1
-            local.get $provider0.vtable
+            local.get $provider0
             i32.store $heap offset=40
-            local.set $provider0.vtable
+            local.set $provider0
             local.get $t1
-            local.get $provider0.vtable
+            local.get $provider0
             i32.store $heap offset=36
-            local.set $provider0.vtable
+            local.set $provider0
             local.get $t1
-            local.get $provider0.vtable
+            local.get $provider0
             i32.store $heap offset=32
-            local.get $t5
+            local.get $provider0.vtable
             local.get $t1
             i32.load $heap offset=44
             i32.store $heap
-            local.get $t5
+            local.get $provider0.vtable
             local.get $t1
             i32.load $heap offset=48
             i32.store $heap offset=4
-            local.get $t5
+            local.get $provider0.vtable
             local.get $t1
             i32.load $heap offset=52
             i32.store $heap offset=8
-            local.get $t5
+            local.get $provider0.vtable
             if
-              local.get $t5
+              local.get $provider0.vtable
               i32.const 8
               i32.sub
               i32.load $heap
               global.get $tracing
               i32.or
               if
-                local.get $t5
+                local.get $provider0.vtable
                 call $rt:release_ref'2
               end
             end
@@ -3183,16 +3161,16 @@
                 br_if 1
               end
               i32.const 0
-              local.set $provider0
+              local.set $provider0.vtable
               local.get $t3
               i32.const 1
               i32.eq
               if
                 local.get $frame
                 i32.load $heap offset=16
-                local.set $provider0
+                local.set $provider0.vtable
               end
-              local.get $provider0
+              local.get $provider0.vtable
               local.get $t1
               i32.load $heap offset=32
               local.get $t1
@@ -3202,7 +3180,7 @@
               call $"race[string]"
               local.set $provider1
               local.set $provider1.vtable
-              local.set $t4
+              local.set $item
               local.get $t1
               i32.const 0
               i32.store $heap offset=32
@@ -3241,17 +3219,17 @@
                   br 2
                 end
                 i32.const 1
-                local.set $t5
+                local.set $value.0
                 br 5
               end
-              local.get $provider0
+              local.get $provider0.vtable
               if
                 local.get $frame
                 i32.const 0
                 i32.store $heap offset=16
-                local.get $provider0
+                local.get $provider0.vtable
                 if
-                  local.get $provider0
+                  local.get $provider0.vtable
                   call $rt:release_ref'1
                 end
               end
@@ -3264,7 +3242,7 @@
             local.set $provider1
             if
               i32.const 1
-              local.set $t5
+              local.set $value.0
               br 4
             end
             local.get $provider1
@@ -3280,33 +3258,33 @@
             end
             local.get $t1
             i32.load $heap offset=28
-            local.tee $t4
+            local.tee $item
             if
-              local.get $t4
+              local.get $item
               i32.const 8
               i32.sub
               i32.load $heap
               global.get $tracing
               i32.or
               if
-                local.get $t4
+                local.get $item
                 call $rt:release_ref'2
               end
             end
             i32.const 1
-            local.set $t6
+            local.set $t4
             br 1
           end
-          local.get $t4
+          local.get $item
           local.get $provider1.vtable
           local.get $t1
           i32.load $heap
           local.get $t1
           i32.load $heap offset=4
           call $"println[string]"
-          local.get $t4
+          local.get $item
           if
-            local.get $t4
+            local.get $item
             call $rt:release_ref'1
           end
     ;; 37 |     p.items.push("after")
@@ -3314,7 +3292,7 @@
           i32.load $heap offset=28
           i32.const 4
           i32.sub
-          local.tee $provider0.vtable
+          local.tee $provider0
           i32.load $heap
           i32.const 2097152
           i32.and
@@ -3330,9 +3308,9 @@
           local.get $t1
           i32.load $heap offset=28
           local.set $provider1
-          local.get $provider0.vtable
+          local.get $provider0
           if
-            local.get $provider0.vtable
+            local.get $provider0
             i32.load $heap
             i32.const 4128768
             i32.and
@@ -3345,10 +3323,10 @@
             end
           end
           local.get $provider1
-          local.tee $provider0.vtable
+          local.tee $provider0
           i32.load $heap offset=8
           local.set $provider1.vtable
-          local.get $provider0.vtable
+          local.get $provider0
           i32.load $heap offset=4
           local.get $provider1.vtable
           i32.le_u
@@ -3356,9 +3334,9 @@
             i32.const -1
             local.get $provider1.vtable
             i32.sub
-            local.set $t3
+            local.set $provider0.vtable
             i32.const 1
-            local.get $t3
+            local.get $provider0.vtable
             i32.gt_u
             if
               i32.const 64 ;; &"heap-exhausted"
@@ -3373,18 +3351,18 @@
             i32.const 1
             i32.add
             local.set $t3
-            local.get $provider0.vtable
+            local.get $provider0
             local.get $t3
             call $"impl[T] List[T].reserve_for[string]"
           end
-          local.get $provider0.vtable
+          local.get $provider0
           i32.load $heap
           local.get $provider1.vtable
           i32.const 8
           i32.mul
           i32.add
           local.tee $t3
-          i32.const 1014 ;; &"after"
+          i32.const 894 ;; &"after"
           i32.store $heap
           local.get $t3
           i32.const 5
@@ -3393,7 +3371,7 @@
           i32.const 1
           i32.add
           local.set $provider1
-          local.get $provider0.vtable
+          local.get $provider0
           local.get $provider1
           i32.store $heap offset=8
     ;; 38 |     println(p.items.len())
@@ -3403,16 +3381,16 @@
           local.set $provider1
           local.get $t1
           i32.load $heap offset=28
-          local.tee $t5
+          local.tee $value.0
           if
-            local.get $t5
+            local.get $value.0
             i32.const 8
             i32.sub
             i32.load $heap
             global.get $tracing
             i32.or
             if
-              local.get $t5
+              local.get $value.0
               call $rt:release_ref'2
             end
           end
@@ -3436,7 +3414,7 @@
           i32.or
           i32.store $heap offset=12
         end
-        local.get $t6
+        local.get $t4
         if (result i32)
           local.get $frame
           local.get $frame
@@ -3505,7 +3483,7 @@
     local.get $provider1
     i32.store $heap offset=16
     local.get $frame
-    local.get $t5
+    local.get $value.0
     i32.store $heap offset=8
     local.get $frame
     local.get $frame
@@ -3524,21 +3502,6 @@
     i32.add
     global.set $stack
     return
-    local.get $frame
-    if
-      local.get $frame
-      local.get $frame
-      i32.load $heap offset=12
-      i32.const -129
-      i32.and
-      local.get $t2
-      i32.or
-      i32.store $heap offset=12
-    end
-    local.get $t0
-    i32.const 64 ;; &"heap-exhausted"
-    i32.add
-    global.set $stack
   )
   (func $main.poll (param $t0 i32) (result i32)
     ;; 35 |     p := box(Slots { items: ["held"] })
@@ -3854,8 +3817,7 @@
             end
     ;; 27 |     sleep!(Duration::milliseconds(500))
             local.get $t1
-            i64.const 500
-            call $"impl Duration.milliseconds"
+            i64.const 500000000
             i64.store $heap offset=32
     ;; 25 |     value := p.first()
           end
@@ -4192,21 +4154,6 @@
     i32.add
     global.set $stack
     return
-    local.get $frame
-    if
-      local.get $frame
-      local.get $frame
-      i32.load $heap offset=12
-      i32.const -129
-      i32.and
-      local.get $t2
-      i32.or
-      i32.store $heap offset=12
-    end
-    local.get $t0
-    i32.const 40
-    i32.add
-    global.set $stack
   )
   (func $held.poll (param $t0 i32) (result i32 i32 i32) (local $t3 i32) (local $t2 i32) (local $t1 i32)
     ;; 25 |     value := p.first()
@@ -4389,9 +4336,21 @@
   )
   (func $"impl Slots.first" (param $self i32) (result i32)
     ;; 11 |         &self.items[0]
-    local.get $self
     i32.const 0
-    call $"impl[T, I < Unsigned] Index[I] for List[T].index[string, usize]"
+    local.get $self
+    i32.load $heap offset=8
+    i32.ge_u
+    if
+      i32.const 899 ;; &"index-out-of-bounds"
+      i32.const 19
+      i32.const 918 ;; &"list index out of bounds"
+      i32.const 24
+      i32.const 13
+      call_indirect $table0 (param i32 i32 i32 i32)
+      unreachable
+    end
+    local.get $self
+    i32.load $heap
   )
   (func $rt:frame_ensure'1 (param $t0 i32) (param $t1 i32) (param $t5 i32) (param $t6 i32) (result i32 i32) (local $t2 i32) (local $t3 i32) (local $t4 i64)
     ;; 31 |     sleep!(Duration::milliseconds(20))

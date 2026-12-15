@@ -466,7 +466,7 @@
 == @build: release
 (module
   (import "fixture" "rt:panic" (func $rt:panic))
-  (import "fixture" "impl TextBuffer.new" (func $"impl TextBuffer.new" (result i32 i32 i32)))
+  (import "fixture" "room" (func $room (param i32 i32 i32) (result i32)))
   (import "fixture" "rt:new/class-3" (func $rt:new/class-3 (param i32 i32) (result i32)))
   (import "fixture" "impl StringBuilder.reserve" (func $"impl StringBuilder.reserve" (param i32 i32)))
   (import "fixture" "impl Iterator[char] for Chars.next" (func $"impl Iterator[char] for Chars.next" (param i32) (result i32)))
@@ -574,7 +574,6 @@
                                             i32.eqz
                                             br_if 18
                                             br 17
-                                            unreachable
                                           end
                                           i32.const 1
                                           return
@@ -635,7 +634,7 @@
     end
     i32.const 0
   )
-  (func $escape (param $t6 i32) (param $t5 i32) (result i32 i32) (local $t3 i32) (local $t2 i32) (local $t1 i32) (local $t4 i32) (local $t0 i32)
+  (func $escape (param $t4 i32) (param $t3 i32) (result i32 i32) (local $t1 i32) (local $t2 i32) (local $t0 i32)
     ;; (no span)
     global.get $stack
     global.get $stack_limit
@@ -651,57 +650,58 @@
     i32.sub
     local.tee $t0
     global.set $stack
-    call $"impl TextBuffer.new"
+    i32.const 0
+    i32.const 1
+    i32.const 1
+    call $room
     local.set $t1
-    local.set $t2
-    local.set $t3
     i32.const 36
     i32.const 1
     call $rt:new/class-3
-    local.tee $t4
-    local.get $t3
-    i32.store $heap
-    local.get $t4
-    local.get $t2
-    i32.store $heap offset=4
-    local.get $t4
+    local.tee $t2
     local.get $t1
+    i32.store $heap
+    local.get $t2
+    i32.const 0
+    i32.store $heap offset=4
+    local.get $t2
+    i32.const 0
     i32.store $heap offset=8
-    local.get $t4
+    local.get $t2
     i32.const 1
     i32.store $heap offset=12
-    local.get $t4
+    local.get $t2
     i32.const 1
     i32.store $heap offset=16
-    local.get $t4
+    local.get $t2
     i32.const 1
     i32.store $heap offset=20
-    local.get $t4
+    local.get $t2
     i32.const 1
     i32.store $heap offset=24
-    local.get $t4
+    local.get $t2
     i32.const 1
     i32.store $heap offset=28
-    local.get $t4
+    local.get $t2
     i32.const 1
     i32.store $heap offset=32
-    local.get $t4
-    local.get $t5
+    local.get $t2
+    local.get $t3
     call $"impl StringBuilder.reserve"
     local.get $t0
     i64.const 0
     i64.store $heap
     local.get $t0
-    local.get $t6
+    local.get $t4
     i32.store $heap offset=8
     local.get $t0
-    local.get $t5
+    local.get $t3
     i32.store $heap offset=12
     local.get $t0
     i32.const 0
     i32.store $heap offset=16
     local.get $t0
-    local.get $t5
+    local.get $t3
     i32.store $heap offset=20
     block
       loop
@@ -709,76 +709,66 @@
         i32.const 8
         i32.add
         call $"impl Iterator[char] for Chars.next"
-        local.set $t6
-        block
-          block
-            block
-              local.get $t6
-              i32.const 1114112
-              i32.ne
-              i32.eqz
-              br_if 1
-              br 0
-              unreachable
-            end
-            local.get $t6
-            call $is_meta_character
-            if
-              i32.const 1
-              local.get $t4
-              i32.load $heap offset=4
-              local.get $t4
-              i32.load $heap offset=8
-              i32.sub
-              i32.gt_u
-              if
-                local.get $t4
-                i32.const 1
-                call $"impl TextBuffer #2.grow_bytes"
-              end
-              local.get $t4
-              i32.load $heap offset=8
-              local.set $t5
-              local.get $t4
-              i32.load $heap
-              local.get $t5
-              i32.add
-              i32.const 92
-              i32.store8 $heap
-              local.get $t4
-              local.get $t4
-              i32.load $heap offset=8
-              i32.const 1
-              i32.add
-              i32.store $heap offset=8
-            end
-            local.get $t4
-            local.get $t6
-            call $"impl StringBuilder.push_char"
-            br 1
+        local.set $t4
+        local.get $t4
+        i32.const 1114112
+        i32.ne
+        i32.eqz
+        br_if 1
+        local.get $t4
+        call $is_meta_character
+        if
+          i32.const 1
+          local.get $t2
+          i32.load $heap offset=4
+          local.get $t2
+          i32.load $heap offset=8
+          i32.sub
+          i32.gt_u
+          if
+            local.get $t2
+            i32.const 1
+            call $"impl TextBuffer #2.grow_bytes"
           end
-          br 2
+          local.get $t2
+          i32.load $heap offset=8
+          local.set $t3
+          local.get $t2
+          i32.load $heap
+          local.get $t3
+          i32.add
+          i32.const 92
+          i32.store8 $heap
+          local.get $t2
+          local.get $t2
+          i32.load $heap offset=8
+          i32.const 1
+          i32.add
+          i32.store $heap offset=8
         end
+        local.get $t2
+        local.get $t4
+        call $"impl StringBuilder.push_char"
         br 0
       end
     end
     local.get $t0
     i32.load $heap offset=8
-    local.tee $t6
-    if
-      local.get $t6
-      call $rt:release_ref'1
-    end
-    local.get $t4
-    call $"impl StringBuilder.build"
-    local.get $t4
+    local.tee $t4
     if
       local.get $t4
+      call $rt:release_ref'1
+    end
+    local.get $t2
+    call $"impl StringBuilder.build"
+    local.get $t2
+    if
+      local.get $t2
       i32.const 8
       i32.sub
       i32.load $heap
       if
-        local.get $t4
+        local.get $t2
         call $rt:release_ref'2
       end
     end

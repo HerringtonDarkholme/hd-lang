@@ -272,14 +272,13 @@ fn choose(text: string, other: string, kind: usize) -> string:
 
 fn first[T < Copy](items: List[T]) -> T?:
     if items.len() > 0: .Some(items[0]) else: .None
-> app/main/first
->   retain string (stored)
 
 fn option_len(items: List[string]) -> usize:
     first(items).unwrap_or("").len()
 > app/main/option_len
 >   retain string (stored)
 >   release string (last use)
+>   release List[string] (last use)
 
 fn loop_read(text: string, n: usize) -> usize:
     value := Choice.Pair(text, "other" + "word")
@@ -340,12 +339,8 @@ fn nested_counted(text: string) -> string:
 pub fn main() -> void $ Console:
     println(option_len(["b" + "eta"]))
 > app/main/main
->   release string? (last use)
->   release string (last use)
 >   release string (last use)
     println(option_len([]))
->   release string? (last use)
->   release string (last use)
     println(choose("b" + "eta", "other" + "word", 0).len())
 >   release string (last use)
     println(choose("b" + "eta", "other" + "word", 1).len())
@@ -353,6 +348,7 @@ pub fn main() -> void $ Console:
     println(choose("b" + "eta", "other" + "word", 2).len())
 >   release string (last use)
     println(loop_read("b" + "eta", 3))
+>   release app.main.Choice (last use)
     println(mixed_lookup({ 0: 7 }))
     shared := box(Names { left: "b" + "eta", right: "other" + "word" })
     println(snapshot(shared, shared))

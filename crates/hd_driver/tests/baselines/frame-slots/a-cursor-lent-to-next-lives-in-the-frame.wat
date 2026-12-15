@@ -40,29 +40,14 @@
         call $"impl Iterator[i64] for Upto.next"
         local.set $items.at
         local.set $t1
-        block
-          block
-            block
     ;; 24 |             .Some(item) => sum = sum + item
-              local.get $t1
-              i32.eqz
-              br_if 1
-              br 0
-    ;; 23 |         match cursor.next():
-              unreachable
-            end
-    ;; 24 |             .Some(item) => sum = sum + item
-            local.get $sum
-            local.get $items.at
-            i64.add
-            local.set $sum
-    ;; 23 |         match cursor.next():
-            br 1
-          end
-    ;; 25 |             .None => break
-          br 2
-    ;; 23 |         match cursor.next():
-        end
+        local.get $t1
+        i32.eqz
+        br_if 1
+        local.get $sum
+        local.get $items.at
+        i64.add
+        local.set $sum
     ;; 22 |     while true:
         br 0
       end

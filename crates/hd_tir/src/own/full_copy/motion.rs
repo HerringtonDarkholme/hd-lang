@@ -140,7 +140,17 @@ impl Scratch {
                 return None;
             }
             if b.tags[i] == Tag::Block && !rows.contains(&(topo.owner[i] as usize)) {
-                return None;
+                // Folding can leave an empty block in the statement list
+                // after its owner disappears. It has no executable edge,
+                // result or label. A live arm must still move with its owner.
+                let [statements, tail] = b.data[i];
+                if topo.owner[i] != NONE
+                    || topo.label_of[i] != NONE
+                    || tail != NONE
+                    || !b.record(statements).is_empty()
+                {
+                    return None;
+                }
             }
             self.values[i] = self.check(b, s, t, i, &rows)?;
         }

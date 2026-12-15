@@ -19,7 +19,6 @@
           br_if 0
           br 1
     ;; 16 |     match u:
-          unreachable
         end
         i32.const 391 ;; &"none"
         i32.const 4
@@ -45,51 +44,23 @@
     local.get $name.0
     local.get $name.1
   )
-  (func $sizes (param $u.name.0 i32) (param $u.name.1 i32) (param $u.tags.buffer.ptr i32) (param $u.tags.buffer.capacity i32) (param $u.tags.len i32) (param $u.age i32) (result i32) (local $t0 i32) (local $t1 i32) (local $tags.buffer.ptr i32) (local $tags.buffer.capacity i32) (local $tags.len i32)
+  (func $sizes (param $u.name.0 i32) (param $u.name.1 i32) (param $u.tags.buffer.ptr i32) (param $u.tags.buffer.capacity i32) (param $u.tags.len i32) (param $u.age i32) (result i32)
     ;; 12 |     match u:
-    block
-    ;; 13 |         User { name, tags } => name.len() + tags.len()
-      local.get $u.tags.buffer.ptr
-      local.get $u.tags.buffer.capacity
-      local.get $u.tags.len
-      i32.const 0
-      local.tee $u.tags.buffer.ptr
-      local.tee $u.tags.buffer.capacity
-      local.tee $u.tags.len
-      local.set $t0
-      local.set $tags.len
-      local.set $tags.buffer.capacity
-      local.set $tags.buffer.ptr
-    ;; 12 |     match u:
-      br 0
-      unreachable
-    end
-    ;; 13 |         User { name, tags } => name.len() + tags.len()
+    local.get $u.name.0
+    local.get $u.tags.buffer.ptr
+    local.get $u.tags.buffer.capacity
     local.get $u.name.1
-    local.get $tags.len
+    ;; 13 |         User { name, tags } => name.len() + tags.len()
+    local.get $u.tags.len
     i32.add
     ;; 12 |     match u:
-    local.set $t1
-    local.get $tags.buffer.ptr
-    local.get $tags.buffer.capacity
-    local.get $tags.len
+    local.set $u.name.1
+    local.get $u.tags.len
     call $rt:release_spilled'2
-    local.get $t0
     if
       local.get $u.name.0
-      local.get $u.name.1
-      local.get $u.tags.buffer.ptr
-      local.get $u.tags.buffer.capacity
-      local.get $u.tags.len
-      local.get $u.age
-      call $rt:release_spilled'1
-    else
-      local.get $u.name.0
-      if
-        local.get $u.name.0
-        call $rt:release_ref
-      end
+      call $rt:release_ref
     end
-    local.get $t1
+    local.get $u.name.1
   )
 )

@@ -3,7 +3,6 @@
   (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "impl[K < Eq & Hash, V] IndexMut[&K] for Map[K, V].index_mut[string, Player]" (func $"impl[K < Eq & Hash, V] IndexMut[&K] for Map[K, V].index_mut[string, Player]" (param i32 i32) (result i32)))
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
-  (import "fixture" "impl[T, I < Unsigned] IndexMut[I] for List[T].index_mut[Player, usize]" (func $"impl[T, I < Unsigned] IndexMut[I] for List[T].index_mut[Player, usize]" (param i32 i32) (result i32)))
   (import "fixture" "impl[T] List[T].reserve_for[Player]" (func $"impl[T] List[T].reserve_for[Player]" (param i32 i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
@@ -147,7 +146,7 @@
     i32.add
     i32.store $heap offset=8
   )
-  (func $rewarded (param $players.buffer.ptr i32) (param $players.buffer.capacity i32) (param $players.len i32) (param $best i32) (param $s.0 i32) (param $s.1 i32) (result i32 i32 i32) (local $t0 i32)
+  (func $rewarded (param $players.buffer.ptr i32) (param $players.buffer.capacity i32) (param $players.len i32) (param $best i32) (param $s.0 i32) (param $s.1 i32) (result i32 i32 i32) (local $player i32) (local $t1 i32) (local $t0 i32)
     ;; 16 |     let mut out = players
     global.get $stack
     global.get $stack_limit
@@ -163,129 +162,140 @@
     i32.sub
     local.tee $t0
     global.set $stack
-    local.get $t0
-    i64.const 0
-    i64.store $heap
-    local.get $t0
-    local.get $players.buffer.ptr
-    i32.store $heap offset=8
-    local.get $t0
-    local.get $players.buffer.capacity
-    i32.store $heap offset=12
-    local.get $t0
-    local.get $players.len
-    i32.store $heap offset=16
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=20
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=24
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=28
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=32
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=36
     ;; 17 |     reward(&mut out[best], 10)
-    local.get $t0
-    i32.const 8
-    i32.add
     local.get $best
-    call $"impl[T, I < Unsigned] IndexMut[I] for List[T].index_mut[Player, usize]"
-    local.tee $players.buffer.ptr
+    local.get $players.len
+    i32.ge_u
+    if
+      i32.const 246 ;; &"index-out-of-bounds"
+      i32.const 19
+      i32.const 547 ;; &"list index out of bounds"
+      i32.const 24
+      i32.const 0
+      call_indirect $table0 (param i32 i32 i32 i32)
+      unreachable
+    end
+    local.get $players.buffer.ptr
+    local.get $best
+    i32.const 12
+    i32.mul
+    i32.add
+    local.tee $player
     i32.load $heap offset=8
     i32.const 10
     i32.add
-    local.set $players.buffer.capacity
-    local.get $players.buffer.ptr
-    local.get $players.buffer.capacity
+    local.set $t1
+    local.get $player
+    local.get $t1
     i32.store $heap offset=8
     ;; 18 |     out[best].score += 1
-    local.get $t0
-    i32.const 8
-    i32.add
+    local.get $players.buffer.ptr
     local.get $best
-    call $"impl[T, I < Unsigned] IndexMut[I] for List[T].index_mut[Player, usize]"
-    local.tee $players.buffer.ptr
+    i32.const 12
+    i32.mul
+    i32.add
+    local.tee $best
     i32.load $heap offset=8
     i32.const 1
     i32.add
-    local.set $players.buffer.capacity
-    local.get $players.buffer.ptr
-    local.get $players.buffer.capacity
+    local.set $player
+    local.get $best
+    local.get $player
     i32.store $heap offset=8
     ;; 19 |     out.push(Player { name: s, score: 0 })
-    local.get $t0
-    i32.load $heap offset=16
-    local.set $players.buffer.ptr
-    local.get $t0
-    i32.load $heap offset=12
-    local.get $players.buffer.ptr
+    local.get $players.buffer.capacity
+    local.get $players.len
     i32.le_u
     if
       i32.const 1
       i32.const -1
-      local.get $players.buffer.ptr
+      local.get $players.len
       i32.sub
       i32.gt_u
       if
         i32.const 48 ;; &"heap-exhausted"
         i32.const 14
-        i32.const 165 ;; &"collection capacity does not fit the address space"
+        i32.const 122 ;; &"collection capacity does not fit the address space"
         i32.const 50
         i32.const 0
         call_indirect $table0 (param i32 i32 i32 i32)
         unreachable
       end
+      local.get $players.len
+      i32.const 1
+      i32.add
+      local.set $best
+      local.get $t0
+      i64.const 0
+      i64.store $heap
+      local.get $t0
+      local.get $players.buffer.ptr
+      i32.store $heap offset=8
+      local.get $t0
+      local.get $players.buffer.capacity
+      i32.store $heap offset=12
+      local.get $t0
+      local.get $players.len
+      i32.store $heap offset=16
+      local.get $t0
+      i32.const 1
+      i32.store $heap offset=20
+      local.get $t0
+      i32.const 1
+      i32.store $heap offset=24
+      local.get $t0
+      i32.const 1
+      i32.store $heap offset=28
+      local.get $t0
+      i32.const 1
+      i32.store $heap offset=32
+      local.get $t0
+      i32.const 1
+      i32.store $heap offset=36
       local.get $t0
       i32.const 8
       i32.add
-      local.get $players.buffer.ptr
-      i32.const 1
-      i32.add
+      local.get $best
       call $"impl[T] List[T].reserve_for[Player]"
+      local.get $t0
+      i32.load $heap offset=8
+      local.get $t0
+      i32.load $heap offset=12
+      local.get $t0
+      i32.const 0
+      i32.store $heap offset=8
+      local.get $t0
+      i32.const 0
+      i32.store $heap offset=12
+      local.get $t0
+      i32.const 0
+      i32.store $heap offset=16
+      local.set $players.buffer.capacity
+      local.set $players.buffer.ptr
     end
-    local.get $t0
-    i32.load $heap offset=8
     local.get $players.buffer.ptr
+    local.get $players.len
     i32.const 12
     i32.mul
     i32.add
-    local.tee $players.buffer.capacity
+    local.tee $best
     local.get $s.0
     i32.store $heap
-    local.get $players.buffer.capacity
+    local.get $best
     local.get $s.1
     i32.store $heap offset=4
-    local.get $players.buffer.capacity
+    local.get $best
     i32.const 0
     i32.store $heap offset=8
-    local.get $t0
-    local.get $players.buffer.ptr
+    local.get $players.len
     i32.const 1
     i32.add
-    i32.store $heap offset=16
+    local.set $players.len
     ;; 20 |     out
-    local.get $t0
-    i32.load $heap offset=8
-    local.get $t0
-    i32.load $heap offset=12
-    local.get $t0
-    i32.load $heap offset=16
+    local.get $players.buffer.ptr
+    local.get $players.buffer.capacity
+    local.get $players.len
     ;; 16 |     let mut out = players
-    local.get $t0
-    i32.const 0
-    i32.store $heap offset=8
-    local.get $t0
-    i32.const 0
-    i32.store $heap offset=12
-    local.get $t0
-    i32.const 0
-    i32.store $heap offset=16
     local.get $t0
     i32.const 40
     i32.add

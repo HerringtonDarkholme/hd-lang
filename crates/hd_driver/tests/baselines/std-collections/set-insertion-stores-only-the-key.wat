@@ -130,24 +130,17 @@
               i32.add
               local.set $t12
               block
-                block
-                  block
-                    local.get $t12
-                    i32.load $heap
-                    i32.eqz
-                    br_if 0
-                    local.get $t12
-                    i32.const 8
-                    i32.add
-                    local.get $t12
-                    i32.load $heap offset=4
-                    local.set $t12
-                    local.set $t13
-                    br 1
-                    unreachable
-                  end
-                  br 1
-                end
+                local.get $t12
+                i32.load $heap
+                i32.eqz
+                br_if 0
+                local.get $t12
+                i32.const 8
+                i32.add
+                local.get $t12
+                i32.load $heap offset=4
+                local.set $t12
+                local.set $t13
                 local.get $t12
                 local.get $t4
                 i32.eq
@@ -181,13 +174,9 @@
                     local.set $t14
                     block
                       block
-                        block
-                          local.get $t14
-                          i32.eqz
-                          br_if 1
-                          br 0
-                          unreachable
-                        end
+                        local.get $t14
+                        i32.eqz
+                        br_if 0
                         local.get $t15
                         i32.const 1
                         i32.store $heap
@@ -202,7 +191,6 @@
                         local.set $t15
                         local.set $t11
                         br 9
-                        br 1
                       end
                       i32.const 16 ;; &"map matched a deleted entry"
                       i32.const 27
@@ -450,24 +438,17 @@
               i32.add
               local.set $t12
               block
-                block
-                  block
-                    local.get $t12
-                    i32.load $heap
-                    i32.eqz
-                    br_if 0
-                    local.get $t12
-                    i32.const 8
-                    i32.add
-                    local.get $t12
-                    i32.load $heap offset=4
-                    local.set $t12
-                    local.set $t13
-                    br 1
-                    unreachable
-                  end
-                  br 1
-                end
+                local.get $t12
+                i32.load $heap
+                i32.eqz
+                br_if 0
+                local.get $t12
+                i32.const 8
+                i32.add
+                local.get $t12
+                i32.load $heap offset=4
+                local.set $t12
+                local.set $t13
                 local.get $t12
                 local.get $t4
                 i32.eq
@@ -501,13 +482,9 @@
                     local.set $t14
                     block
                       block
-                        block
-                          local.get $t14
-                          i32.eqz
-                          br_if 1
-                          br 0
-                          unreachable
-                        end
+                        local.get $t14
+                        i32.eqz
+                        br_if 0
                         local.get $t15
                         i32.const 1
                         i32.store $heap
@@ -522,7 +499,6 @@
                         local.set $t15
                         local.set $t11
                         br 9
-                        br 1
                       end
                       i32.const 16 ;; &"map matched a deleted entry"
                       i32.const 27

@@ -158,16 +158,13 @@ fn view(value: &Wrapped) -> View:
 
 fn first[T < Copy, C < Index[usize, Out = T]](items: C) -> T:
     items[0]
-> app/main/first
->   retain (string, i64, i64, i64, i64, i64, i64, i64, i64, i64, i64, i64, i64, i64, i64, i64, i64) [0.0] (stored)
-> app/main/first
->   retain string (stored)
 
 fn first_len(items: List[string]) -> usize:
     first(items).len()
 > app/main/first_len
 >   retain string (stored)
 >   release string (last use)
+>   release List[string] (last use)
 
 type Wide = (string, i64, i64, i64, i64, i64, i64, i64, i64, i64, i64, i64, i64, i64, i64, i64, i64)
 
@@ -179,6 +176,7 @@ fn wide_len(items: List[Wide]) -> usize:
 > app/main/wide_len
 >   retain (string, i64, i64, i64, i64, i64, i64, i64, i64, i64, i64, i64, i64, i64, i64, i64, i64) [0.0] (stored)
 >   release string (last use)
+>   release List[(string, i64, i64, i64, i64, i64, i64, i64, i64, i64, i64, i64, i64, i64, i64, i64, i64)] (last use)
 
 @cold
 fn after_alias(source: *mut Names, alias: *mut Names) -> usize $ Console:
@@ -197,9 +195,13 @@ fn after_alias(source: *mut Names, alias: *mut Names) -> usize $ Console:
 pub fn main() -> void $ Console:
     println(first_len(["b" + "eta", "other" + "word"]))
 > app/main/main
+>   retain string (stored)
 >   release string (last use)
+>   release List[string] (last use)
     println(wide_len([make_wide("b" + "eta")]))
+>   retain (string, i64, i64, i64, i64, i64, i64, i64, i64, i64, i64, i64, i64, i64, i64, i64, i64) [0.0] (stored)
 >   release string (last use)
+>   release List[(string, i64, i64, i64, i64, i64, i64, i64, i64, i64, i64, i64, i64, i64, i64, i64, i64)] (last use)
     shared := box(Names { first: "alpha" + "one", second: "b" + "eta" })
     println(after_alias(shared, shared))
 >   retain *mut app.main.Names (conservative: copy read)

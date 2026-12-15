@@ -371,6 +371,8 @@ fn heap(text: string) -> i64:
 
 fn indexed(items: List[i64]) -> i64:
     let mut value = Buffer { items: items.clone() }
+> app/main/indexed
+>   release app.main.Buffer (last use)
     view := &mut value
     view.items[0] = 9
     items[0] * 10 + value.items[0]
@@ -381,6 +383,8 @@ pub fn main() -> void $ Console:
 >   release string (last use)
     println(direct(text))
     println(aliased(text))
+>   retain string (stored)
+>   release app.main.Record [text.0] (last use)
     println(nested(text))
     println(snapshot(text))
 >   retain string (stored)

@@ -47,13 +47,9 @@
     local.set $t3
     block
       block
-        block
-          br 0
-          unreachable
-        end
         br 1
       end
-      i32.const 3131 ;; &"a clone never fails"
+      i32.const 3088 ;; &"a clone never fails"
       i32.const 19
       i32.const 27
       call_indirect $table0 (param i32 i32)
@@ -101,13 +97,9 @@
     local.set $t3
     block
       block
-        block
-          br 0
-          unreachable
-        end
         br 1
       end
-      i32.const 3131 ;; &"a clone never fails"
+      i32.const 3088 ;; &"a clone never fails"
       i32.const 19
       i32.const 27
       call_indirect $table0 (param i32 i32)
@@ -165,13 +157,9 @@
     local.set $t8
     block
       block
-        block
-          br 0
-          unreachable
-        end
         br 1
       end
-      i32.const 3131 ;; &"a clone never fails"
+      i32.const 3088 ;; &"a clone never fails"
       i32.const 19
       i32.const 27
       call_indirect $table0 (param i32 i32)

@@ -3,7 +3,6 @@
   (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "room" (func $room (param i32 i32 i32) (result i32)))
   (import "fixture" "impl[T] List[T].reserve_for[usize]" (func $"impl[T] List[T].reserve_for[usize]" (param i32 i32)))
-  (import "fixture" "impl[T] List[T].with_capacity[usize]" (func $"impl[T] List[T].with_capacity[usize]" (param i32) (result i32 i32 i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
@@ -165,9 +164,9 @@
     local.tee $t0
     global.set $stack
     i32.const 0
-    call $"impl[T] List[T].with_capacity[usize]"
-    local.set $output.len
-    local.set $output.buffer.capacity
+    i32.const 4
+    i32.const 4
+    call $room
     local.set $output.buffer.ptr
     ;; 13 |     for index in 0..count:
     block

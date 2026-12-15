@@ -6,13 +6,13 @@
   (import "fixture" "unsigned_width" (func $unsigned_width (param i64) (result i32)))
   (import "fixture" "retain_known" (func $retain_known (param i32)))
   (import "fixture" "debug[*mut std.text.StringBuilder]" (func $"debug[*mut std.text.StringBuilder]" (param i32) (result i32 i32)))
-  (import "fixture" "rt:str" (func $rt:str (param i32) (result i32)))
-  (import "fixture" "rt:memory_copy/0/0" (func $rt:memory_copy/0/0 (param i32 i32 i32)))
-  (import "fixture" "rt:release_ref'1" (func $rt:release_ref'1 (param i32)))
   (import "fixture" "rt:panic'2" (func $rt:panic'2))
   (import "fixture" "rt:panic'3" (func $rt:panic'3))
   (import "fixture" "impl TextBuffer #2.grow_bytes" (func $"impl TextBuffer #2.grow_bytes" (param i32 i32)))
+  (import "fixture" "rt:memory_copy/0/0" (func $rt:memory_copy/0/0 (param i32 i32 i32)))
+  (import "fixture" "rt:release_ref'1" (func $rt:release_ref'1 (param i32)))
   (import "fixture" "rt:release_ref'2" (func $rt:release_ref'2 (param i32)))
+  (import "fixture" "rt:str" (func $rt:str (param i32) (result i32)))
   (import "fixture" "retain" (func $retain (param i32)))
   (import "fixture" "impl StringBuilder.push" (func $"impl StringBuilder.push" (param i32 i32 i32)))
   (import "fixture" "rt:panic'4" (func $rt:panic'4))
@@ -25,7 +25,7 @@
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 6 funcref))
-  (func $snapshot (param $out i32) (param $count i32) (local $t3 i32) (local $t4 i32) (local $t0 i32) (local $value i32) (local $t1 i32) (local $t2 i32) (local $remaining i64) (local $text.0'1 i32) (local $t5 i32) (local $t6 i32) (local $text.0'2 i32) (local $text.1 i32) (local $t7 i32) (local $t8 i32)
+  (func $snapshot (param $out i32) (param $count i32) (local $t3 i32) (local $t4 i32) (local $t0 i32) (local $value i32) (local $t1 i32) (local $t2 i32) (local $remaining i64) (local $t5 i32) (local $t6 i32) (local $t7 i32) (local $text i32) (local $index i32) (local $t8 i32)
     ;; 40 |     for value in 0..count:
     i32.const 0
     local.set $t0
@@ -139,82 +139,17 @@
             local.get $out
             call $"debug[*mut std.text.StringBuilder]"
             local.set $t1
-            local.set $text.0'1
+            local.set $t5
             i32.const 7
             local.get $value
-            i32.add
-            local.tee $t5
-            i32.const 1
             i32.add
             local.tee $t6
-            local.get $t1
+            i32.const 1
             i32.add
-            local.tee $text.1
-            i32.const 16
-            local.set $text.0'2
-            if
-              local.get $text.1
-              call $rt:str
-              local.set $text.0'2
-            end
-            local.get $text.0'2
             local.tee $t7
-            local.tee $t8
-            i32.const 61
-            i32.store8 $heap offset=6
-            local.get $t8
-            i32.const 25970
-            i32.store16 $heap offset=4 align=1
-            local.get $t8
-            i32.const 1868981602
-            i32.store $heap align=1
-            local.get $t7
-            i32.const 7
-            i32.add
-            local.get $value
-            i32.add
-            local.set $value
-            block
-              loop
-                local.get $value
-                i32.const 1
-                i32.sub
-                local.tee $value
-                local.get $remaining
-                i64.const 10
-                i64.rem_u
-                i32.wrap_i64
-                i32.const 255
-                i32.and
-                i32.const 48
-                i32.add
-                i32.store8 $heap
-                local.get $remaining
-                i64.const 10
-                i64.div_u
-                local.tee $remaining
-                i64.const 0
-                i64.eq
-                br_if 1
-                br 0
-              end
-            end
-            local.get $t7
-            local.get $t5
-            i32.add
-            i32.const 32
-            i32.store8 $heap
-            local.get $t7
-            local.get $t6
-            i32.add
-            local.get $text.0'1
             local.get $t1
-            call $rt:memory_copy/0/0
-            local.get $text.0'1
-            if
-              local.get $text.0'1
-              call $rt:release_ref'1
-            end
+            i32.add
+            local.set $text
             local.get $t3
             if
               local.get $t3
@@ -272,10 +207,10 @@
               unreachable
             end
             block
-              local.get $text.1
+              local.get $text
               i32.eqz
               br_if 0
-              local.get $text.1
+              local.get $text
               local.get $out
               i32.load $heap offset=4
               local.get $out
@@ -284,23 +219,72 @@
               i32.gt_u
               if
                 local.get $out
-                local.get $text.1
+                local.get $text
                 call $"impl TextBuffer #2.grow_bytes"
               end
               local.get $out
               i32.load $heap offset=8
-              local.set $value
+              local.set $index
               local.get $out
               i32.load $heap
+              local.get $index
+              i32.add
+              local.tee $index
+              local.tee $t8
+              i32.const 61
+              i32.store8 $heap offset=6
+              local.get $t8
+              i32.const 25970
+              i32.store16 $heap offset=4 align=1
+              local.get $t8
+              i32.const 1868981602
+              i32.store $heap align=1
+              local.get $index
+              i32.const 7
+              i32.add
               local.get $value
               i32.add
-              local.get $text.0'2
-              local.get $text.1
+              local.set $value
+              block
+                loop
+                  local.get $value
+                  i32.const 1
+                  i32.sub
+                  local.tee $value
+                  local.get $remaining
+                  i64.const 10
+                  i64.rem_u
+                  i32.wrap_i64
+                  i32.const 255
+                  i32.and
+                  i32.const 48
+                  i32.add
+                  i32.store8 $heap
+                  local.get $remaining
+                  i64.const 10
+                  i64.div_u
+                  local.tee $remaining
+                  i64.const 0
+                  i64.eq
+                  br_if 1
+                  br 0
+                end
+              end
+              local.get $index
+              local.get $t6
+              i32.add
+              i32.const 32
+              i32.store8 $heap
+              local.get $index
+              local.get $t7
+              i32.add
+              local.get $t5
+              local.get $t1
               call $rt:memory_copy/0/0
               local.get $out
               local.get $out
               i32.load $heap offset=8
-              local.get $text.1
+              local.get $text
               i32.add
               i32.store $heap offset=8
             end
@@ -346,9 +330,9 @@
               local.set $t3
             end
     ;; 40 |     for value in 0..count:
-            local.get $text.0'2
+            local.get $t5
             if
-              local.get $text.0'2
+              local.get $t5
               call $rt:release_ref'1
             end
             br 1
@@ -369,7 +353,7 @@
       end
     end
   )
-  (func $reused (param $out i32) (param $count i32) (local $t0 i32) (local $value i32) (local $remaining i64) (local $part.0 i32) (local $part.1 i32) (local $t1 i32)
+  (func $reused (param $out i32) (param $count i32) (local $t0 i32) (local $value i32) (local $remaining i64) (local $part.1 i32) (local $part.0 i32) (local $t1 i32)
     ;; 26 |     for value in 0..count:
     i32.const 0
     local.set $t0
@@ -716,7 +700,7 @@
       br 0
     end
   )
-  (func $observed (param $out i32) (param $count i32) (result i32) (local $total i32) (local $t0 i32) (local $value i32) (local $remaining i64) (local $part.0 i32) (local $part.1 i32) (local $t1 i32)
+  (func $observed (param $out i32) (param $count i32) (result i32) (local $total i32) (local $t0 i32) (local $value i32) (local $remaining i64) (local $part.1 i32) (local $part.0 i32) (local $t1 i32)
     ;; 33 |     for value in 0..count:
     i32.const 0
     local.set $t0
@@ -866,7 +850,7 @@
     ;; 37 |     total
     local.get $total
   )
-  (func $mixed (param $out i32) (param $count i32) (param $other.0 i32) (param $other.1 i32) (local $t0 i32) (local $value i32) (local $t1 i32) (local $t2 i32) (local $text.0'1 i32) (local $value.0 i32) (local $remaining i64) (local $text.0'2 i32) (local $text.1 i32) (local $t3 i32)
+  (func $mixed (param $out i32) (param $count i32) (param $other.0 i32) (param $other.1 i32) (local $t0 i32) (local $value i32) (local $t1 i32) (local $t2 i32) (local $text.0'1 i32) (local $remaining i64) (local $t3 i32) (local $text.1 i32) (local $text.0'2 i32) (local $t4 i32)
     ;; 51 |     for value in 0..count:
     i32.const 0
     local.set $t0
@@ -923,17 +907,7 @@
             call $rt:panic'1
             unreachable
           end
-          local.tee $text.0'1
-          local.tee $value.0
-          if
-            local.get $value.0
-            call $retain
-          end
-          local.get $value.0
-          if
-            local.get $value.0
-            call $rt:release_ref'1
-          end
+          local.set $text.0'1
           local.get $value
           i64.extend_i32_u
           local.tee $remaining
@@ -942,7 +916,7 @@
           local.get $t1
           i32.const 1
           i32.add
-          local.tee $value.0
+          local.tee $t3
           local.get $value
           i32.add
           local.tee $text.1
@@ -954,7 +928,7 @@
             local.set $text.0'2
           end
           local.get $text.0'2
-          local.tee $t3
+          local.tee $t4
           local.get $text.0'1
           local.get $t1
           call $rt:memory_copy/0/0
@@ -963,13 +937,13 @@
             local.get $text.0'1
             call $rt:release_ref'1
           end
-          local.get $t3
+          local.get $t4
           local.get $t1
           i32.add
           i32.const 61
           i32.store8 $heap
+          local.get $t4
           local.get $t3
-          local.get $value.0
           i32.add
           local.get $value
           i32.add
@@ -1169,13 +1143,9 @@
         local.set $values.buffer.capacity
         block
           block
-            block
-              local.get $values.buffer.capacity
-              i32.eqz
-              br_if 1
-              br 0
-              unreachable
-            end
+            local.get $values.buffer.capacity
+            i32.eqz
+            br_if 3
     ;; 67 |         out.push("delta=$value")
             local.get $out
             i32.const 4
@@ -1333,7 +1303,6 @@
     ;; 66 |     for value in values:
             br 1
           end
-          br 2
         end
         br 0
       end
@@ -1406,13 +1375,9 @@
         local.set $labels.buffer.capacity
         block
           block
-            block
-              local.get $labels.buffer.capacity
-              i32.eqz
-              br_if 1
-              br 0
-              unreachable
-            end
+            local.get $labels.buffer.capacity
+            i32.eqz
+            br_if 3
     ;; 62 |         out.push("name=$label")
             local.get $out
             i32.const 4
@@ -1496,7 +1461,6 @@
     ;; 61 |     for label in labels:
             br 1
           end
-          br 2
         end
         local.get $labels.buffer.capacity
         if
@@ -1515,7 +1479,7 @@
     i32.add
     global.set $stack
   )
-  (func $alternatives (param $out i32) (param $count i32) (local $t0 i32) (local $value i32) (local $t1 i32) (local $index i32) (local $t2 i32) (local $value.0 i32) (local $remaining i64) (local $text i32)
+  (func $alternatives (param $out i32) (param $count i32) (local $t0 i32) (local $value i32) (local $t1 i32) (local $index i32) (local $t2 i32) (local $remaining i64) (local $t3 i32) (local $text i32)
     ;; 45 |     for value in 0..count:
     i32.const 0
     local.set $t0
@@ -1567,17 +1531,7 @@
             call $rt:panic'1
             unreachable
           end
-          local.tee $t2
-          local.tee $value.0
-          if
-            local.get $value.0
-            call $retain
-          end
-          local.get $value.0
-          if
-            local.get $value.0
-            call $rt:release_ref'1
-          end
+          local.set $t2
           local.get $value
           i64.extend_i32_u
           local.tee $remaining
@@ -1586,7 +1540,7 @@
           local.get $t1
           i32.const 1
           i32.add
-          local.tee $value.0
+          local.tee $t3
           local.get $value
           i32.add
           local.set $text
@@ -1644,7 +1598,7 @@
             i32.const 61
             i32.store8 $heap
             local.get $index
-            local.get $value.0
+            local.get $t3
             i32.add
             local.get $value
             i32.add
@@ -1857,7 +1811,7 @@
       br 0
     end
   )
-  (func $indexed (param $out i32) (param $labels.buffer.ptr i32) (param $labels.buffer.capacity i32) (param $labels.len i32) (local $t0 i32) (local $value i32) (local $index i32) (local $t1 i32) (local $value.0 i32) (local $remaining i64) (local $t2 i32) (local $text i32)
+  (func $indexed (param $out i32) (param $labels.buffer.ptr i32) (param $labels.buffer.capacity i32) (param $labels.len i32) (local $t0 i32) (local $value i32) (local $index i32) (local $t1 i32) (local $t2 i32) (local $remaining i64) (local $t3 i32) (local $text i32)
     ;; 57 |     for index in 0..labels.len():
     i32.const 0
     local.set $t0
@@ -1890,7 +1844,7 @@
             local.get $labels.len
             i32.ge_u
             if
-              i32.const 50 ;; &"index-out-of-bounds"
+              i32.const 34 ;; &"index-out-of-bounds"
               i32.const 19
               i32.const 1021 ;; &"list index out of bounds"
               i32.const 24
@@ -1908,20 +1862,10 @@
             local.get $t1
             i32.load $heap offset=4
             local.set $t1
-            local.tee $value.0
+            local.tee $t2
             if
-              local.get $value.0
+              local.get $t2
               call $retain
-            end
-            local.get $value.0
-            if
-              local.get $value.0
-              call $retain
-            end
-            local.get $value.0
-            if
-              local.get $value.0
-              call $rt:release_ref'1
             end
             local.get $value
             i64.extend_i32_u
@@ -1931,7 +1875,7 @@
             local.get $t1
             i32.const 1
             i32.add
-            local.tee $t2
+            local.tee $t3
             local.get $value
             i32.add
             local.set $text
@@ -1980,7 +1924,7 @@
               local.get $index
               i32.add
               local.tee $index
-              local.get $value.0
+              local.get $t2
               local.get $t1
               call $rt:memory_copy/0/0
               local.get $index
@@ -1989,7 +1933,7 @@
               i32.const 61
               i32.store8 $heap
               local.get $index
-              local.get $t2
+              local.get $t3
               i32.add
               local.get $value
               i32.add
@@ -2027,9 +1971,9 @@
               i32.store $heap offset=8
             end
     ;; 57 |     for index in 0..labels.len():
-            local.get $value.0
+            local.get $t2
             if
-              local.get $value.0
+              local.get $t2
               call $rt:release_ref'1
             end
             br 1

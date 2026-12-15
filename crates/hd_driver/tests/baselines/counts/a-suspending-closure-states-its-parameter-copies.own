@@ -9,38 +9,57 @@ fn make() -> (fn!(string) -> usize $ Clock):
     fn!(text: string) -> usize $ Clock:
 > app/main/make
 >   local $0 text: string [param read]
->   local $2 count: i64 [read]
->   %0 = Retain %20 Cold local $0 #0 : ()
->   %1 = Retain %20 Entry local $0 #0 : ()
->   %2 = Retain %20 Cold row #0 : ()
->   %3 = Retain %20 Materialize row #0 : ()
->   %4 = Release %20 FrameDrop row #2 : ()
->   %5 = Release %20 FrameDrop child #2 : ()
->   %20 = Block %18 : usize
->   %21 = Closure #1 : fn!(string) -> usize
->   %22 = Block %21 : fn!(string) -> usize
->   %26 = Intrinsic ParamOwned [0:i32] : bool
->   %27 = Drop [$0] : ()
->   %28 = Block - : ()
->   %29 = If %26 [%28 -] : ()
->   %30 = Block - : ()
+>   %0 = Retain %69 Cold local $0 #0 : ()
+>   %1 = Retain %69 Entry local $0 #0 : ()
+>   %2 = Retain %69 Cold row #0 : ()
+>   %3 = Retain %69 Materialize row #0 : ()
+>   %4 = Release %69 FrameDrop row #2 : ()
+>   %5 = Release %69 FrameDrop child #2 : ()
+>   %69 = Block %67 : usize
+>   %70 = Closure #1 : fn!(string) -> usize
+>   %71 = Block %70 : fn!(string) -> usize
+>   %75 = Intrinsic ParamOwned [0:i32] : bool
+>   %76 = Drop [$0] : ()
+>   %77 = Block - : ()
+>   %78 = If %75 [%77 -] : ()
+>   %79 = Block - : ()
         sleep!(ms(1))
->   %6 = Store [$2] 1:i64 : ()
->   %7 = Read copy [$2] : i64
->   %8 = Call std/time/impl Duration.milliseconds[] (%7) : Duration
->   %9 = Break L1 %8 : never
->   %10 = Block - : Duration
->   %11 = Scope %10 [] : Duration
->   %12 = Await std/time/sleep[] (%11) : ()
->   %13 = Release %12 Operation child #2 : ()
+>   %6 = Block - : ()
+>   %7 = Block - : ()
+>   %8 = Block - : ()
+>   %9 = Unreachable  : never
+>   %39 = Block - : never
+>   %40 = If 0:bool [%39 -] : ()
+>   %41 = Block - : ()
+>   %42 = Block - : ()
+>   %43 = Block - : ()
+>   %44 = Block - : ()
+>   %45 = Block - : ()
+>   %46 = Block - : ()
+>   %47 = Block - : ()
+>   %48 = Unreachable  : never
+>   %49 = Block - : never
+>   %50 = If 0:bool [%49 -] : ()
+>   %51 = Block - : ()
+>   %52 = Block - : ()
+>   %53 = Coerce 1000000:i64 [Identity -] : i64
+>   %54 = Break L1 %53 : never
+>   %55 = Block - : i64
+>   %56 = Scope %55 [] : i64
+>   %57 = NewStruct [%56] : Duration
+>   %58 = Break L4 %57 : never
+>   %59 = Block - : Duration
+>   %60 = Scope %59 [] : Duration
+>   %61 = Await std/time/sleep[] (%60) : ()
+>   %62 = Release %61 Operation child #2 : ()
         text.len()
->   %14 = Read borrow [$0] : string
->   %15 = Call std/core/bytes_len[] (%14) : usize
->   %16 = Break L0 %15 : never
->   %17 = Block - : usize
->   %18 = Scope %17 [] : usize
->   %19 = Drop [$0] : ()
+>   %63 = Read borrow [$0] : string
+>   %64 = Call std/core/bytes_len[] (%63) : usize
+>   %65 = Break L0 %64 : never
+>   %66 = Block - : usize
+>   %67 = Scope %66 [] : usize
+>   %68 = Drop [$0] : ()
 >   exit sub 1 drops [$0]
 >   summary kept [] writes
->   cancel %12 releases [%2147483648 %4294967295]
->   cancel %20 releases [%4 %26]
+>   cancel %61 releases [%2147483648 %4294967295]
+>   cancel %69 releases [%4 %75]

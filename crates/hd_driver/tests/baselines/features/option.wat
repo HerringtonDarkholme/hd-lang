@@ -41,16 +41,10 @@
   (func $unwrap (param $o.0 i32) (param $o.1 i32) (result i32)
     ;; 9 |     match o:
     block
-      block
     ;; 10 |         .Some(s) => s.len()
-        local.get $o.0
-        i32.eqz
-        br_if 1
-        br 0
-    ;; 9 |     match o:
-        unreachable
-      end
-    ;; 10 |         .Some(s) => s.len()
+      local.get $o.0
+      i32.eqz
+      br_if 0
       local.get $o.1
     ;; 9 |     match o:
       return
@@ -62,13 +56,9 @@
     i32.const 363 ;; &"none"
     local.set $fallback.0
     block
-      block
-        local.get $o.0
-        i32.eqz
-        br_if 1
-        br 0
-        unreachable
-      end
+      local.get $o.0
+      i32.eqz
+      br_if 0
       local.get $o.0
       if
         local.get $o.0

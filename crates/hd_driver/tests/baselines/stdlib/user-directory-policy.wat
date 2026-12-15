@@ -1847,7 +1847,7 @@
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "skipped_test" (func $skipped_test))
   (import "fixture" "join" (func $join (param i32 i32 i32 i32) (result i32 i32)))
-  (import "fixture" "rt:panic" (func $rt:panic))
+  (import "fixture" "rt:panic'1" (func $rt:panic'1))
   (import "fixture" "rt:map_seed" (func $rt:map_seed (result i64)))
   (import "fixture" "impl[K < Eq & Hash, V] Map[K, V].with_capacity_seeded[string, string]" (func $"impl[K < Eq & Hash, V] Map[K, V].with_capacity_seeded[string, string]" (param i32 i64) (result i32 i32 i32 i32 i32 i64)))
   (import "fixture" "impl[K < Eq & Hash, V] FromMapLiteral[K, V] for Map[K, V].literal_insert[string, string]" (func $"impl[K < Eq & Hash, V] FromMapLiteral[K, V] for Map[K, V].literal_insert[string, string]" (param i32 i32 i32 i32 i32)))
@@ -1855,7 +1855,8 @@
   (import "fixture" "release_value[std.host.HostError]" (func $"release_value[std.host.HostError]" (param i32 i32 i32 i32 i32)))
   (import "fixture" "println[std.path.Path]" (func $"println[std.path.Path]" (param i32 i32 i32 i32)))
   (import "fixture" "prefix" (func $prefix (param i32 i32) (result i32 i32 i32 i32)))
-  (import "fixture" "impl string.starts_with" (func $"impl string.starts_with" (param i32 i32 i32 i32) (result i32)))
+  (import "fixture" "rt:panic'2" (func $rt:panic'2))
+  (import "fixture" "rt:bytes_mismatch" (func $rt:bytes_mismatch (param i32 i32 i32 i32) (result i32)))
   (import "fixture" "retain" (func $retain (param i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
@@ -1924,7 +1925,6 @@
                   block
                     local.get $t3
                     br_table 0 1 2
-                    unreachable
                   end
                   local.get $t2
                   local.get $provider0.vtable
@@ -2060,13 +2060,9 @@
                 end
                 block
                   block
-                    block
-                      local.get $provider0
-                      i32.eqz
-                      br_if 1
-                      br 0
-                      unreachable
-                    end
+                    local.get $provider0
+                    i32.eqz
+                    br_if 0
                     local.get $provider0
                     local.get $t3
                     local.get $t12
@@ -2209,13 +2205,9 @@
               end
               block
                 block
-                  block
-                    local.get $provider0
-                    i32.eqz
-                    br_if 1
-                    br 0
-                    unreachable
-                  end
+                  local.get $provider0
+                  i32.eqz
+                  br_if 0
                   local.get $provider0
                   local.get $t3
                   local.get $t7
@@ -2280,7 +2272,7 @@
     i32.const 240
     i32.lt_u
     if
-      call $rt:panic
+      call $rt:panic'1
       unreachable
     end
     global.get $stack
@@ -2663,13 +2655,9 @@
     call $"release_value[std.host.HostError]"
     block
       block
-        block
-          local.get $value.0
-          i32.eqz
-          br_if 1
-          br 0
-          unreachable
-        end
+        local.get $value.0
+        i32.eqz
+        br_if 0
         br 1
       end
       i32.const 1628 ;; &"available home"
@@ -2773,13 +2761,9 @@
     call $"release_value[std.host.HostError]"
     block
       block
-        block
-          local.get $value.0
-          i32.eqz
-          br_if 1
-          br 0
-          unreachable
-        end
+        local.get $value.0
+        i32.eqz
+        br_if 0
         br 1
       end
       i32.const 1648 ;; &"available config"
@@ -2883,13 +2867,9 @@
     call $"release_value[std.host.HostError]"
     block
       block
-        block
-          local.get $value.0
-          i32.eqz
-          br_if 1
-          br 0
-          unreachable
-        end
+        local.get $value.0
+        i32.eqz
+        br_if 0
         br 1
       end
       i32.const 1669 ;; &"available cache"
@@ -2942,16 +2922,12 @@
     local.set $provider0.vtable
     block
       block
-        block
-          local.get $provider0.vtable
-          i32.eqz
-          br_if 1
-          local.get $provider0
-          i32.eqz
-          br_if 1
-          br 0
-          unreachable
-        end
+        local.get $provider0.vtable
+        i32.eqz
+        br_if 0
+        local.get $provider0
+        i32.eqz
+        br_if 0
         local.get $provider0.vtable
         local.get $provider0
         local.set $t2
@@ -2970,11 +2946,32 @@
             i32.const 0
           end
         else
-          local.get $t3
-          local.get $t2
-          i32.const 234 ;; &"/"
           i32.const 1
-          call $"impl string.starts_with"
+          local.get $t2
+          i32.le_u
+          if (result i32)
+            i32.const 0
+            i32.const 1
+            local.get $t2
+            i32.gt_u
+            i32.or
+            if
+              call $rt:panic'2
+              unreachable
+            end
+            local.get $t3
+            i32.const 16
+            i32.const 1
+            select
+            i32.const 1
+            i32.const 234 ;; &"/"
+            i32.const 1
+            call $rt:bytes_mismatch
+            i32.const 1
+            i32.eq
+          else
+            i32.const 0
+          end
         end
         i32.eqz
         if

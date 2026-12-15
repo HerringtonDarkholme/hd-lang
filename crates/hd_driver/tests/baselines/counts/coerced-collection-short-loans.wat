@@ -39,16 +39,10 @@
     local.set $values
     block
       block
-        block
     ;; 12 |         .Some(value) => value.len()
-          local.get $values
-          i32.eqz
-          br_if 1
-          br 0
-    ;; 11 |     match readonly.get(&key):
-          unreachable
-        end
-    ;; 12 |         .Some(value) => value.len()
+        local.get $values
+        i32.eqz
+        br_if 0
         local.get $values
         i32.load $heap offset=4
     ;; 11 |     match readonly.get(&key):

@@ -32,118 +32,19 @@
     ;; 11 |     s.len()
     local.get $s.1
   )
-  (func $"each[fn_mut#closure1]" (param $xs.buffer.ptr i32) (param $xs.buffer.capacity i32) (param $xs.len i32) (param $f.0 i32) (param $f.1 i32)
-    ;; 20 |     for x in xs:
-    global.get $stack
-    global.get $stack_limit
-    i32.sub
-    i32.const 64
-    i32.lt_u
-    if
-      call $rt:panic
-      unreachable
-    end
-    global.get $stack
-    i32.const 64
-    i32.sub
-    local.tee $f.0
-    global.set $stack
-    local.get $f.0
-    i64.const 0
-    i64.store $heap
-    local.get $f.0
-    local.get $xs.buffer.ptr
-    i32.store $heap offset=8
-    local.get $f.0
-    local.get $xs.buffer.capacity
-    i32.store $heap offset=12
-    local.get $f.0
-    i32.const 0
-    i32.store $heap offset=16
-    local.get $f.0
-    local.get $xs.len
-    i32.store $heap offset=20
-    local.get $f.0
-    i32.const 1
-    i32.store $heap offset=24
-    local.get $f.0
-    i32.const 1
-    i32.store $heap offset=28
-    local.get $f.0
-    i32.const 1
-    i32.store $heap offset=32
-    local.get $f.0
-    i32.const 1
-    i32.store $heap offset=36
-    local.get $f.0
-    i32.const 1
-    i32.store $heap offset=40
-    local.get $f.0
-    i32.const 1
-    i32.store $heap offset=44
-    block
-      loop
-        local.get $f.0
-        i32.const 8
-        i32.add
-        call $"impl[T] Iterator[T] for ListIntoIter[T].next[string]"
-        local.set $xs.buffer.ptr
-        local.set $xs.buffer.capacity
-        block
-          block
-            block
-              local.get $xs.buffer.capacity
-              i32.eqz
-              br_if 1
-              br 0
-              unreachable
-            end
-    ;; 21 |         f(x)
-            local.get $f.0
-            local.get $f.1
-            i32.store $heap offset=60
-            local.get $f.0
-            i32.const 56
-            i32.add
-            local.get $xs.buffer.capacity
-            local.get $xs.buffer.ptr
-            i32.const 0
-            call $fn_mut#1
-    ;; 20 |     for x in xs:
-            br 1
-          end
-          br 2
-        end
-        local.get $xs.buffer.capacity
-        if
-          local.get $xs.buffer.capacity
-          call $rt:release_ref
-        end
-        br 0
-      end
-    end
-    local.get $f.0
-    i32.const 8
-    i32.add
-    call $"release_value[std.collections.list.ListIntoIter[string]]"
-    local.get $f.0
-    i32.const 64
-    i32.add
-    global.set $stack
-  )
   (func $fn_mut (param $xs.buffer.ptr i32) (param $xs.buffer.capacity i32) (param $xs.len i32) (result i32) (local $t0 i32)
     ;; 24 |     let n: usize = 0
     global.get $stack
     global.get $stack_limit
     i32.sub
-    i32.const 16
+    i32.const 64
     i32.lt_u
     if
       call $rt:panic
       unreachable
     end
     global.get $stack
-    i32.const 16
+    i32.const 64
     i32.sub
     local.tee $t0
     global.set $stack
@@ -154,20 +55,74 @@
     i32.const 0
     i32.store $heap offset=8
     ;; 25 |     each(xs, fn(x: string) -> void: n += x.len())
-    local.get $xs.buffer.ptr
-    local.get $xs.buffer.capacity
-    local.get $xs.len
-    i32.const 0
     local.get $t0
-    i32.const 8
+    i64.const 0
+    i64.store $heap offset=16
+    local.get $t0
+    local.get $xs.buffer.ptr
+    i32.store $heap offset=24
+    local.get $t0
+    local.get $xs.buffer.capacity
+    i32.store $heap offset=28
+    local.get $t0
+    i32.const 0
+    i32.store $heap offset=32
+    local.get $t0
+    local.get $xs.len
+    i32.store $heap offset=36
+    local.get $t0
+    i32.const 1
+    i32.store $heap offset=40
+    local.get $t0
+    i32.const 1
+    i32.store $heap offset=44
+    local.get $t0
+    i32.const 1
+    i32.store $heap offset=48
+    local.get $t0
+    i32.const 1
+    i32.store $heap offset=52
+    local.get $t0
+    i32.const 1
+    i32.store $heap offset=56
+    local.get $t0
+    i32.const 1
+    i32.store $heap offset=60
+    block
+      loop
+        local.get $t0
+        i32.const 24
+        i32.add
+        call $"impl[T] Iterator[T] for ListIntoIter[T].next[string]"
+        local.set $xs.buffer.ptr
+        local.set $xs.buffer.capacity
+        local.get $xs.buffer.capacity
+        i32.eqz
+        br_if 1
+        local.get $t0
+        local.get $t0
+        i32.load $heap offset=8
+        local.get $xs.buffer.ptr
+        i32.add
+        i32.store $heap offset=8
+        local.get $xs.buffer.capacity
+        if
+          local.get $xs.buffer.capacity
+          call $rt:release_ref
+        end
+        br 0
+      end
+    end
+    local.get $t0
+    i32.const 24
     i32.add
-    call $"each[fn_mut#closure1]"
+    call $"release_value[std.collections.list.ListIntoIter[string]]"
     ;; 26 |     n
     local.get $t0
     i32.load $heap offset=8
     ;; 24 |     let n: usize = 0
     local.get $t0
-    i32.const 16
+    i32.const 64
     i32.add
     global.set $stack
   )

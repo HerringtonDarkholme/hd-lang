@@ -319,18 +319,33 @@
 )
 == @build: release
 (module
-  (import "fixture" "impl[T, I < Unsigned] Index[I] for List[T].index[string, usize]" (func $"impl[T, I < Unsigned] Index[I] for List[T].index[string, usize]" (param i32 i32) (result i32)))
   (import "fixture" "retain" (func $retain (param i32)))
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "rt:str" (func $rt:str (param i32) (result i32)))
   (import "fixture" "rt:memory_copy/0/0" (func $rt:memory_copy/0/0 (param i32 i32 i32)))
   (import "fixture" "heap" (memory $heap 1))
   (import "fixture" "table0" (table $table0 2 funcref))
-  (func $swap_elements (param $names i32) (param $i i32) (param $j i32) (local $value.1'1 i32) (local $value.0'1 i32) (local $value.1'2 i32) (local $value.0'2 i32) (local $t0 i32)
+  (func $swap_elements (param $names i32) (param $i i32) (param $j i32) (local $value.1'1 i32) (local $value.0'1 i32) (local $value.1'2 i32) (local $value.0'2 i32) (local $index i32)
     ;; 18 |     (names[i], names[j]) = (names[j], names[i])
-    local.get $names
     local.get $j
-    call $"impl[T, I < Unsigned] Index[I] for List[T].index[string, usize]"
+    local.get $names
+    i32.load $heap offset=8
+    i32.ge_u
+    if
+      i32.const 362 ;; &"index-out-of-bounds"
+      i32.const 19
+      i32.const 381 ;; &"list index out of bounds"
+      i32.const 24
+      i32.const 0
+      call_indirect $table0 (param i32 i32 i32 i32)
+      unreachable
+    end
+    local.get $names
+    i32.load $heap
+    local.get $j
+    i32.const 8
+    i32.mul
+    i32.add
     local.tee $value.1'1
     i32.load $heap
     local.get $value.1'1
@@ -341,27 +356,14 @@
       local.get $value.0'1
       call $retain
     end
-    local.get $names
-    local.get $i
-    call $"impl[T, I < Unsigned] Index[I] for List[T].index[string, usize]"
-    local.tee $value.1'2
-    i32.load $heap
-    local.get $value.1'2
-    i32.load $heap offset=4
-    local.set $value.1'2
-    local.tee $value.0'2
-    if
-      local.get $value.0'2
-      call $retain
-    end
     local.get $i
     local.get $names
     i32.load $heap offset=8
     i32.ge_u
     if
-      i32.const 189 ;; &"index-out-of-bounds"
+      i32.const 362 ;; &"index-out-of-bounds"
       i32.const 19
-      i32.const 208 ;; &"list index out of bounds"
+      i32.const 381 ;; &"list index out of bounds"
       i32.const 24
       i32.const 0
       call_indirect $table0 (param i32 i32 i32 i32)
@@ -373,10 +375,28 @@
     i32.const 8
     i32.mul
     i32.add
+    local.tee $value.1'2
     i32.load $heap
-    local.tee $t0
+    local.get $value.1'2
+    i32.load $heap offset=4
+    local.set $value.1'2
+    local.tee $value.0'2
     if
-      local.get $t0
+      local.get $value.0'2
+      call $retain
+    end
+    local.get $i
+    local.set $index
+    local.get $names
+    i32.load $heap
+    local.get $index
+    i32.const 8
+    i32.mul
+    i32.add
+    i32.load $heap
+    local.tee $index
+    if
+      local.get $index
       call $rt:release_ref
     end
     local.get $names
@@ -396,9 +416,9 @@
     i32.load $heap offset=8
     i32.ge_u
     if
-      i32.const 189 ;; &"index-out-of-bounds"
+      i32.const 362 ;; &"index-out-of-bounds"
       i32.const 19
-      i32.const 208 ;; &"list index out of bounds"
+      i32.const 381 ;; &"list index out of bounds"
       i32.const 24
       i32.const 0
       call_indirect $table0 (param i32 i32 i32 i32)

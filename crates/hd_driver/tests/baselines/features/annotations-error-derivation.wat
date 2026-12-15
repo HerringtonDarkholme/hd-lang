@@ -4,9 +4,7 @@
   (import "fixture" "rt:str" (func $rt:str (param i32) (result i32)))
   (import "fixture" "rt:memory_copy/0/0" (func $rt:memory_copy/0/0 (param i32 i32 i32)))
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
-  (import "fixture" "signed_magnitude" (func $signed_magnitude (param i64) (result i64)))
   (import "fixture" "unsigned_width" (func $unsigned_width (param i64) (result i32)))
-  (import "fixture" "write_signed_sized" (func $write_signed_sized (param i64 i32 i32)))
   (import "fixture" "heap" (memory $heap 1))
   (func $"error From 2.0 for LoadError.from" (param $value.0 i32) (param $value.1 i32) (result i32 i32 i32 i64 i32 i32)
     ;; 25 | @error
@@ -18,7 +16,7 @@
     i32.const 0
     i32.const 0
   )
-  (func $"error Display for LoadError.to_string" (param $self i32) (result i32 i32) (local $text.0 i32) (local $t1 i32) (local $t0 i32) (local $t2 i32) (local $t3 i32)
+  (func $"error Display for LoadError.to_string" (param $self i32) (result i32 i32) (local $text.0 i32) (local $t0 i32) (local $t1 i32) (local $t2 i32) (local $t3 i32)
     ;; 27 |     @error("cannot read $path")
     local.get $self
     i32.load $heap
@@ -91,15 +89,28 @@
     ;; 25 | @error
     local.get $t0
   )
-  (func $"impl Display for YamlError.to_string" (param $self i32) (result i32 i32) (local $t0 i64) (local $value i64) (local $t1 i32) (local $t2 i32) (local $t3 i32)
+  (func $"impl Display for YamlError.to_string" (param $self i32) (result i32 i32) (local $value'1 i64) (local $value'2 i64) (local $value'3 i64) (local $t0 i32) (local $t1 i32) (local $destination i32) (local $t2 i32)
     ;; 15 |         "bad yaml at line ${self.line}"
     local.get $self
     i64.load $heap
-    local.tee $t0
-    local.tee $value
-    call $signed_magnitude
+    local.tee $value'1
+    local.tee $value'2
+    local.tee $value'3
+    i64.const 0
+    i64.lt_s
+    if (result i64)
+      i64.const 0
+      local.get $value'3
+      i64.const 1
+      i64.add
+      i64.sub
+      i64.const 1
+      i64.add
+    else
+      local.get $value'3
+    end
     call $unsigned_width
-    local.get $value
+    local.get $value'2
     i64.const 0
     i64.lt_s
     i32.add
@@ -107,35 +118,86 @@
     i32.const 17
     local.get $self
     i32.add
-    local.tee $t1
+    local.tee $t0
     i32.const 16
-    local.set $t2
+    local.set $t1
     if
-      local.get $t1
+      local.get $t0
       call $rt:str
-      local.set $t2
+      local.set $t1
     end
-    local.get $t2
-    local.tee $t3
+    local.get $t1
+    local.tee $destination
+    local.tee $t2
     i64.const 2334393380926157921
     i64.store $heap offset=9 align=1
-    local.get $t3
+    local.get $t2
     i64.const 2336362572109866081
     i64.store $heap offset=1 align=1
-    local.get $t3
+    local.get $t2
     i64.const 7308895158390776096
     i64.store $heap offset=8 align=1
-    local.get $t3
+    local.get $t2
     i64.const 7813008101420065122
     i64.store $heap align=1
-    local.get $t0
-    local.get $t2
+    local.get $destination
     i32.const 17
     i32.add
+    local.set $destination
+    local.get $value'1
+    i64.const 0
+    i64.lt_s
+    if (result i64)
+      i64.const 0
+      local.get $value'1
+      i64.const 1
+      i64.add
+      i64.sub
+      i64.const 1
+      i64.add
+    else
+      local.get $value'1
+    end
+    local.set $value'2
+    local.get $destination
     local.get $self
-    call $write_signed_sized
-    local.get $t2
+    i32.add
+    local.set $self
+    block
+      loop
+        local.get $self
+        i32.const 1
+        i32.sub
+        local.tee $self
+        local.get $value'2
+        i64.const 10
+        i64.rem_u
+        i32.wrap_i64
+        i32.const 255
+        i32.and
+        i32.const 48
+        i32.add
+        i32.store8 $heap
+        local.get $value'2
+        i64.const 10
+        i64.div_u
+        local.tee $value'2
+        i64.const 0
+        i64.eq
+        br_if 1
+        br 0
+      end
+    end
+    local.get $value'1
+    i64.const 0
+    i64.lt_s
+    if
+      local.get $destination
+      i32.const 45
+      i32.store8 $heap
+    end
     local.get $t1
+    local.get $t0
   )
   (func $parse (param $text.0 i32) (param $text.1 i32) (result i32 i64)
     ;; 45 |     if text.len() > 3:
@@ -262,7 +324,7 @@
     i32.wrap_i64
     i32.const 0
   )
-  (func $"error Display for FsError.to_string" (param $self i32) (result i32 i32) (local $text.0 i32) (local $t1 i32) (local $t0 i32) (local $t2 i32) (local $t3 i32)
+  (func $"error Display for FsError.to_string" (param $self i32) (result i32 i32) (local $text.0 i32) (local $t0 i32) (local $t1 i32) (local $t2 i32) (local $t3 i32)
     ;; 21 |     @error("not found: $path")
     local.get $self
     i32.load $heap

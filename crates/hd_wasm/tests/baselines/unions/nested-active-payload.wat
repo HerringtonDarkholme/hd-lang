@@ -119,32 +119,19 @@
     local.get $value.0
     local.set $value.0
     block
-      block
     ;; 11 |         ._0(inner) =>
-        local.get $value.0
-        br_if 1
-        br 0
-    ;; 10 |     match value:
-        unreachable
-      end
+      local.get $value.0
+      br_if 0
     ;; 12 |             match inner:
       block
-        block
-          block
     ;; 13 |                 ._0(_) => 0
-            local.get $value.2
-            i32.eqz
-            br_if 0
+        local.get $value.2
+        i32.eqz
+        br_if 0
     ;; 14 |                 ._1(text) => text.len()
-            local.get $value.3
-            local.set $text.1
-    ;; 13 |                 ._0(_) => 0
-            br 1
+        local.get $value.3
+        local.set $text.1
     ;; 12 |             match inner:
-            unreachable
-          end
-          br 1
-        end
       end
     ;; 10 |     match value:
       local.get $text.1

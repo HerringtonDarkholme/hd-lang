@@ -331,20 +331,16 @@
     i64.const 0
     i64.store $heap offset=40
     local.get $t0
-    ;; 18 |     copy := kept.clone()
+    ;; 19 |     n := run(fn() -> usize: copy.len())
     local.get $items.len
     ;; 16 |     let mut kept = items
     i32.store $heap offset=48
     ;; 19 |     n := run(fn() -> usize: copy.len())
     local.get $t0
-    ;; 18 |     copy := kept.clone()
     local.get $items.buffer.capacity
-    ;; 19 |     n := run(fn() -> usize: copy.len())
     i32.store $heap offset=52
     local.get $t0
-    ;; 18 |     copy := kept.clone()
     local.get $items.buffer.ptr
-    ;; 19 |     n := run(fn() -> usize: copy.len())
     i32.store $heap offset=56
     local.get $t0
     i32.const 1

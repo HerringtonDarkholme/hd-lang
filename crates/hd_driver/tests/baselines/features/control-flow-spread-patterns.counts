@@ -16,13 +16,11 @@ fn describe(t: (string, List[string]...)) -> usize:
     match t:
 > app/main/describe
 >   release List[string] (last use)
->   release (string, List[string]...) [0.0] (last use)
 >   release string (last use)
         (_, xs...) => xs.len()
 
 fn rest(t: (string, List[string]...)) -> List[string]:
     let (_, xs...) = t
 > app/main/rest
->   release (string, List[string]...) [0.0] (last use)
 >   release string (last use)
     xs

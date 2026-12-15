@@ -35,7 +35,6 @@
             br_if 2
             br 1
     ;; 13 |     match value:
-            unreachable
           end
           i32.const 10
           return
@@ -67,7 +66,6 @@
             br_if 2
             br 1
     ;; 19 |     match value:
-            unreachable
           end
           i32.const 10
           return

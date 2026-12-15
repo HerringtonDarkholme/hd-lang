@@ -2,11 +2,11 @@
 (module
   (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "release_value[List[string]]" (func $"release_value[List[string]]" (param i32)))
-  (import "fixture" "impl[T, I < Unsigned] Index[I] for List[T].index[List[string], usize]" (func $"impl[T, I < Unsigned] Index[I] for List[T].index[List[string], usize]" (param i32 i32) (result i32)))
-  (import "fixture" "release_value[List[List[string]]]" (func $"release_value[List[List[string]]]" (param i32)))
+  (import "fixture" "rt:release_spilled" (func $rt:release_spilled (param i32 i32 i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
+  (import "fixture" "table0" (table $table0 2 funcref))
   (func $run (param $t1 i32) (param $t2 i32) (param $t3 i32) (param $tape i32) (result i32) (local $t0 i32)
     ;; 27 |     total(&names, tape)
     global.get $stack
@@ -72,64 +72,27 @@
     i32.load $heap offset=4
     i32.eq
   )
-  (func $run_element (param $t1 i32) (param $t2 i32) (param $t3 i32) (param $tape i32) (result i32) (local $t0 i32)
+  (func $run_element (param $groups.buffer.ptr i32) (param $groups.buffer.capacity i32) (param $groups.len i32) (param $tape i32) (result i32)
     ;; 30 |     total(&groups[0], tape)
-    global.get $stack
-    global.get $stack_limit
-    i32.sub
-    i32.const 40
-    i32.lt_u
+    i32.const 0
+    local.get $groups.len
+    i32.ge_u
     if
-      call $rt:panic
+      i32.const 391 ;; &"index-out-of-bounds"
+      i32.const 19
+      i32.const 410 ;; &"list index out of bounds"
+      i32.const 24
+      i32.const 0
+      call_indirect $table0 (param i32 i32 i32 i32)
       unreachable
     end
-    global.get $stack
-    i32.const 40
-    i32.sub
-    local.tee $t0
-    global.set $stack
-    local.get $t0
-    i64.const 0
-    i64.store $heap
-    local.get $t0
-    local.get $t1
-    i32.store $heap offset=8
-    local.get $t0
-    local.get $t2
-    i32.store $heap offset=12
-    local.get $t0
-    local.get $t3
-    i32.store $heap offset=16
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=20
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=24
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=28
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=32
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=36
-    local.get $t0
-    i32.const 8
-    i32.add
-    i32.const 0
-    call $"impl[T, I < Unsigned] Index[I] for List[T].index[List[string], usize]"
+    local.get $groups.buffer.ptr
     local.get $tape
     call $total
-    local.get $t0
-    i32.const 8
-    i32.add
-    call $"release_value[List[List[string]]]"
-    local.get $t0
-    i32.const 40
-    i32.add
-    global.set $stack
+    local.get $groups.buffer.ptr
+    local.get $groups.buffer.capacity
+    local.get $groups.len
+    call $rt:release_spilled
   )
   (func $total (param $items i32) (param $tape i32) (result i32) (local $sum i32) (local $t0 i32) (local $t1 i32) (local $at i32) (local $t2 i32)
     ;; 20 |     for item in items:

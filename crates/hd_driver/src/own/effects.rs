@@ -8,8 +8,18 @@ use super::{
 use hd_base::{Hash128, SliceSort as _};
 use hd_tir::ir::Ref;
 use hd_tir::own::EffectIndex;
+use hd_tir::own::full_copy::sink::{self, Action};
+use hd_tir::own::full_copy::{Append, Target};
 use hd_tir::own::memory_effects::{BodyEffects, HandleOrigin, Transfer, ValueSource, Writes};
 use std::sync::Arc;
+
+#[derive(Clone, Copy)]
+pub(super) struct Resolved {
+    writes: Writes,
+    pub(super) appends: u64,
+    pub(super) action: Action,
+    digest: Hash128,
+}
 
 struct View<'a, 'e> {
     env: &'a Env<'e>,
@@ -430,6 +440,10 @@ impl Env<'_> {
     /// heap), then its component solved (`memory_effects::solve`, linear
     /// in the calls) and its digest sorted.
     pub(super) fn resolved_effects(&self, node: Node) -> Option<(Writes, Hash128)> {
+        self.resolved_summary(node).map(|r| (r.writes, r.digest))
+    }
+
+    pub(super) fn resolved_summary(&self, node: Node) -> Option<Resolved> {
         let all = self.run.summaries.as_ref()?;
         if let Some(&done) = lock(&all.resolved).get(&node) {
             return Some(done);
@@ -481,10 +495,28 @@ impl Env<'_> {
         lock(&all.resolved).get(&node).copied()
     }
 
+    fn leaf_action(&self, callee: &Callee) -> Action {
+        let Callee::Item { def, targs } = *callee else {
+            return Action::Other;
+        };
+        let byte = || self.run.pool.list_items(targs) == [Ty::prim(hd_types::Prim::U8)];
+        match self.intrinsic(def).as_deref() {
+            Some("bytes_len") => Action::Length,
+            Some("mem_string_bytes") => Action::Base,
+            Some("mem_copy") => Action::Copy,
+            Some("ptr_offset") if byte() => Action::Offset,
+            Some("ptr_size_of") if byte() => Action::Size { bytes: 1 },
+            Some("ptr_align_of") if byte() => Action::Align { bytes: 1 },
+            Some("panic") => Action::Panic,
+            None if self.declared_call_memory(callee) == CallMemory::Allocate => Action::Allocate,
+            _ => Action::Other,
+        }
+    }
+
     /// The instance a call of `callee` runs, where its effects come from
     /// a body: not a suspending function's, whose call writes anything,
     /// nor an intrinsic's, which its declaration answers.
-    fn resolvable(&self, callee: &hd_tir::ir::Callee) -> Option<Node> {
+    pub(super) fn resolvable(&self, callee: &hd_tir::ir::Callee) -> Option<Node> {
         let node = self.callee_node(callee)?;
         (self.intrinsic(node.0).is_none() && !ProgramEnv::suspends(self, node.0)).then_some(node)
     }
@@ -500,6 +532,117 @@ impl Env<'_> {
         let index: HashMap<Node, usize> = (members.iter().enumerate())
             .map(|(i, (n, _))| (*n, i))
             .collect();
+        // Use exactly the edges of this walk. Consulting a summary for
+        // any other call could depend on which unit finished first.
+        let mut actions = Vec::with_capacity(members.len());
+        let mut appends = Vec::with_capacity(members.len());
+        for (node, effects) in &members {
+            let fact = self.borrowed_effect(*node, |body, _| {
+                let view = View::new(self, Some(*node));
+                let calls: HashMap<_, _> = effects
+                    .calls
+                    .iter()
+                    .map(|c| (c.instruction as usize, &c.callee))
+                    .collect();
+                let params = hd_tir::own::params(body);
+                let param = |i: usize| params.get(i).map(|&l| view.ty(body.local_ty[l as usize]));
+                let mutable = |ty| {
+                    matches!(
+                        self.run.pool.get(ty),
+                        TyData::Ref {
+                            mutable: true,
+                            counted: false,
+                            ..
+                        }
+                    )
+                };
+                let buffer = |ty| {
+                    let ty = match self.run.pool.get(ty) {
+                        TyData::Ref { inner, .. } => inner,
+                        _ => ty,
+                    };
+                    self.run.pool.sole_arg(ty, self.run.known.buffer)
+                        == Some(Ty::prim(hd_types::Prim::U8))
+                };
+                let size = Ty::prim(hd_types::Prim::Usize);
+                // Only inspect possible terminal signatures. A by-value copy
+                // of the receiver never establishes a mutation of the caller.
+                let candidate = match (params.len(), param(0), param(1)) {
+                    (1, Some(first), None) => first == size || buffer(first),
+                    (3, Some(first), Some(second)) => {
+                        first == size && second == size && param(2) == Some(size)
+                    }
+                    (2, Some(first), Some(second)) if second == size => {
+                        first == size || mutable(first) || buffer(first)
+                    }
+                    (2, Some(first), Some(Ty::STRING)) => mutable(first),
+                    _ => false,
+                };
+                let action = if candidate {
+                    sink::classify(
+                        body,
+                        |i| {
+                            if let Some(c) = body.callee(i) {
+                                let leaf = self.leaf_action(&view.callee(&c));
+                                if leaf != Action::Other {
+                                    return leaf;
+                                }
+                            }
+                            if let Some(n) = calls.get(&i).and_then(|c| self.resolvable(c)) {
+                                if !index.contains_key(&n) {
+                                    return lock(&all.resolved)
+                                        .get(&n)
+                                        .map_or(Action::Other, |r| r.action);
+                                }
+                                return Action::Other;
+                            }
+                            Action::Other
+                        },
+                        |ty| buffer(view.ty(ty)),
+                    )
+                } else {
+                    Action::Other
+                };
+                if action == Action::Append
+                    && (param(1) != Some(Ty::STRING) || !param(0).is_some_and(mutable))
+                {
+                    return (Action::Other, Append::new(0));
+                }
+                if action == Action::Append {
+                    return (action, Append::new(1));
+                }
+                (
+                    action,
+                    Append::infer(
+                        body,
+                        |ty| {
+                            matches!(
+                                self.run.pool.get(view.ty(ty)),
+                                TyData::Ref {
+                                    mutable: true,
+                                    counted: false,
+                                    ..
+                                }
+                            )
+                        },
+                        |i| {
+                            let Some(n) = calls.get(&i).and_then(|c| self.resolvable(c)) else {
+                                return Target::Known(0);
+                            };
+                            if let Some(&k) = index.get(&n) {
+                                Target::Member(k)
+                            } else {
+                                Target::Known(lock(&all.resolved).get(&n).map_or(0, |r| r.appends))
+                            }
+                        },
+                    ),
+                )
+            });
+            let (action, append) = fact.unwrap_or_else(|| (Action::Other, Append::new(0)));
+            actions.push(action);
+            appends.push(append);
+        }
+        let appends = Append::component(appends);
         let mut below = Vec::new();
         let mut equations = Vec::with_capacity(members.len());
         for (_, effects) in &mut members {
@@ -517,9 +660,10 @@ impl Env<'_> {
                         callee,
                         transfer: call.transfer,
                     });
-                } else if let Some(&(writes, digest)) = (self.resolvable(&call.callee))
-                    .and_then(|n| lock(&all.resolved).get(&n).copied())
-                    .as_ref()
+                } else if let Some(&Resolved { writes, digest, .. }) = (self
+                    .resolvable(&call.callee))
+                .and_then(|n| lock(&all.resolved).get(&n).copied())
+                .as_ref()
                 {
                     below.push(digest.0);
                     equation.direct.join(call.transfer.apply(writes));
@@ -532,9 +676,13 @@ impl Env<'_> {
             equations.push(equation);
         }
         let solved = hd_tir::own::memory_effects::solve(&equations);
-        let mut digest = hd_base::StableHasher::new("inliner-effects-v1");
+        let mut digest = hd_base::StableHasher::new("inliner-effects-v3");
         digest.len(members.len());
-        for ((node, _), &writes) in members.iter().zip(&solved) {
+        for ((((node, _), &writes), &mask), &action) in
+            members.iter().zip(&solved).zip(&appends).zip(&actions)
+        {
+            action.write_digest(&mut digest);
+            digest.u64(mask);
             digest.hash(self.run.stable_id(*node));
             digest.hash(super::reuse::memory_answer(Some(writes)));
         }
@@ -546,8 +694,15 @@ impl Env<'_> {
         }
         let digest = digest.finish();
         let mut resolved = lock(&all.resolved);
-        for ((node, _), writes) in members.iter().zip(solved) {
-            resolved.entry(*node).or_insert((writes, digest));
+        for ((((node, _), writes), appends), action) in
+            members.iter().zip(solved).zip(appends).zip(actions)
+        {
+            resolved.entry(*node).or_insert(Resolved {
+                writes,
+                appends,
+                action,
+                digest,
+            });
         }
     }
 

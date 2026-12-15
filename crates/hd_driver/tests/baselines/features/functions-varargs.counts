@@ -16,13 +16,21 @@ fn total(parts...: List[string]) -> usize:
 
 fn three(a: string, b: string, c: string) -> usize:
     total(a, b, c)
+> app/main/three
+>   release string? (last use)
 
 fn spread(xs: List[string]) -> usize:
     total(xs...)
+> app/main/spread
+>   release string? (last use)
 
 fn none() -> usize:
     total()
+> app/main/none
+>   release string? (last use)
 
 fn through_value(a: string, b: string) -> usize:
     f := total
     f(a, b)
+> app/main/through_value
+>   release string? (last use)

@@ -312,47 +312,46 @@
 == @build: release
 (module
   (import "fixture" "rt:panic" (func $rt:panic))
-  (import "fixture" "impl[T] List[T].with_capacity[i32]" (func $"impl[T] List[T].with_capacity[i32]" (param i32) (result i32 i32 i32)))
+  (import "fixture" "room" (func $room (param i32 i32 i32) (result i32)))
   (import "fixture" "impl[T] List[T].push[i32]" (func $"impl[T] List[T].push[i32]" (param i32 i32)))
-  (import "fixture" "impl[T, I < Unsigned] IndexMut[I] for List[T].index_mut[i32, usize]" (func $"impl[T, I < Unsigned] IndexMut[I] for List[T].index_mut[i32, usize]" (param i32 i32) (result i32)))
-  (import "fixture" "impl[T, I < Unsigned] Index[I] for List[T].index[i32, usize]" (func $"impl[T, I < Unsigned] Index[I] for List[T].index[i32, usize]" (param i32 i32) (result i32)))
   (import "fixture" "println[i32]" (func $"println[i32]" (param i32 i32 i32)))
-  (import "fixture" "release_value[List[i32]]" (func $"release_value[List[i32]]" (param i32)))
+  (import "fixture" "rt:release_spilled" (func $rt:release_spilled (param i32 i32 i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $cells.buffer.ptr i32) (local $cells.buffer.capacity i32) (local $cells.len i32) (local $t0 i32)
+  (import "fixture" "table0" (table $table0 3 funcref))
+  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $cells.len i32) (local $t0 i32) (local $cells.buffer.ptr i32) (local $cells.buffer.capacity i32) (local $t1 i32)
     ;; 13 |     println(add([1, 2], 1, 3)[1])
     global.get $stack
     global.get $stack_limit
     i32.sub
-    i32.const 120
+    i32.const 40
     i32.lt_u
     if
       call $rt:panic
       unreachable
     end
     global.get $stack
-    i32.const 120
+    i32.const 40
     i32.sub
     local.tee $t0
     global.set $stack
     i32.const 2
-    call $"impl[T] List[T].with_capacity[i32]"
+    i32.const 4
+    i32.const 4
+    call $room
     local.set $cells.len
-    local.set $cells.buffer.capacity
-    local.set $cells.buffer.ptr
     local.get $t0
     i64.const 0
     i64.store $heap
     local.get $t0
-    local.get $cells.buffer.ptr
+    local.get $cells.len
     i32.store $heap offset=8
     local.get $t0
-    local.get $cells.buffer.capacity
+    i32.const 2
     i32.store $heap offset=12
     local.get $t0
-    local.get $cells.len
+    i32.const 0
     i32.store $heap offset=16
     local.get $t0
     i32.const 1
@@ -397,186 +396,81 @@
     local.set $cells.len
     local.set $cells.buffer.capacity
     local.set $cells.buffer.ptr
-    local.get $t0
-    i64.const 0
-    i64.store $heap offset=80
-    local.get $t0
-    local.get $cells.buffer.ptr
-    i32.store $heap offset=88
-    local.get $t0
-    local.get $cells.buffer.capacity
-    i32.store $heap offset=92
-    local.get $t0
+    i32.const 1
     local.get $cells.len
-    i32.store $heap offset=96
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=100
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=104
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=108
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=112
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=116
-    local.get $t0
-    i32.const 88
+    i32.ge_u
+    if
+      i32.const 501 ;; &"index-out-of-bounds"
+      i32.const 19
+      i32.const 520 ;; &"list index out of bounds"
+      i32.const 24
+      i32.const 0
+      call_indirect $table0 (param i32 i32 i32 i32)
+      unreachable
+    end
+    local.get $cells.buffer.ptr
+    i32.const 4
     i32.add
-    i32.const 1
-    call $"impl[T, I < Unsigned] IndexMut[I] for List[T].index_mut[i32, usize]"
-    local.tee $cells.len
+    local.tee $t1
+    local.get $t1
     i32.load $heap
     i32.const 3
     i32.add
-    local.set $cells.buffer.capacity
-    local.get $cells.len
-    local.get $cells.buffer.capacity
     i32.store $heap
-    local.get $t0
-    i32.load $heap offset=88
-    local.get $t0
-    i32.load $heap offset=92
-    local.get $t0
-    i32.load $heap offset=96
-    local.get $t0
-    i32.const 0
-    i32.store $heap offset=88
-    local.get $t0
-    i32.const 0
-    i32.store $heap offset=92
-    local.get $t0
-    i32.const 0
-    i32.store $heap offset=96
-    local.set $cells.len
-    local.set $cells.buffer.capacity
-    local.set $cells.buffer.ptr
-    local.get $t0
-    i64.const 0
-    i64.store $heap offset=40
-    local.get $t0
-    local.get $cells.buffer.ptr
-    i32.store $heap offset=48
-    local.get $t0
-    local.get $cells.buffer.capacity
-    i32.store $heap offset=52
-    local.get $t0
+    i32.const 1
     local.get $cells.len
-    i32.store $heap offset=56
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=60
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=64
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=68
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=72
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=76
-    local.get $t0
-    i32.const 48
-    i32.add
-    i32.const 1
-    call $"impl[T, I < Unsigned] Index[I] for List[T].index[i32, usize]"
-    i32.load $heap
+    i32.ge_u
+    if
+      i32.const 501 ;; &"index-out-of-bounds"
+      i32.const 19
+      i32.const 520 ;; &"list index out of bounds"
+      i32.const 24
+      i32.const 0
+      call_indirect $table0 (param i32 i32 i32 i32)
+      unreachable
+    end
+    local.get $cells.buffer.ptr
+    i32.load $heap offset=4
     local.get $provider0
     local.get $provider0.vtable
     call $"println[i32]"
+    local.get $cells.buffer.ptr
+    local.get $cells.buffer.capacity
+    local.get $cells.len
+    call $rt:release_spilled
     local.get $t0
-    i32.const 48
-    i32.add
-    call $"release_value[List[i32]]"
-    local.get $t0
-    i32.const 120
+    i32.const 40
     i32.add
     global.set $stack
   )
-  (func $add (param $cells.buffer.ptr i32) (param $cells.buffer.capacity i32) (param $cells.len i32) (param $at i32) (param $amount i32) (result i32 i32 i32) (local $t0 i32)
-    ;; 8 |     let mut cells = cells
-    global.get $stack
-    global.get $stack_limit
-    i32.sub
-    i32.const 40
-    i32.lt_u
+  (func $add (param $cells.buffer.ptr i32) (param $cells.buffer.capacity i32) (param $cells.len i32) (param $at i32) (param $amount i32) (result i32 i32 i32)
+    ;; 9 |     cells[at] += amount
+    local.get $at
+    local.get $cells.len
+    i32.ge_u
     if
-      call $rt:panic
+      i32.const 501 ;; &"index-out-of-bounds"
+      i32.const 19
+      i32.const 520 ;; &"list index out of bounds"
+      i32.const 24
+      i32.const 0
+      call_indirect $table0 (param i32 i32 i32 i32)
       unreachable
     end
-    global.get $stack
-    i32.const 40
-    i32.sub
-    local.tee $t0
-    global.set $stack
-    local.get $t0
-    i64.const 0
-    i64.store $heap
-    local.get $t0
     local.get $cells.buffer.ptr
-    i32.store $heap offset=8
-    local.get $t0
-    local.get $cells.buffer.capacity
-    i32.store $heap offset=12
-    local.get $t0
-    local.get $cells.len
-    i32.store $heap offset=16
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=20
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=24
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=28
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=32
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=36
-    ;; 9 |     cells[at] += amount
-    local.get $t0
-    i32.const 8
-    i32.add
     local.get $at
-    call $"impl[T, I < Unsigned] IndexMut[I] for List[T].index_mut[i32, usize]"
-    local.tee $cells.buffer.ptr
+    i32.const 4
+    i32.mul
+    i32.add
+    local.tee $at
+    local.get $at
     i32.load $heap
     local.get $amount
     i32.add
-    local.set $cells.buffer.capacity
-    local.get $cells.buffer.ptr
-    local.get $cells.buffer.capacity
     i32.store $heap
     ;; 10 |     cells
-    local.get $t0
-    i32.load $heap offset=8
-    local.get $t0
-    i32.load $heap offset=12
-    local.get $t0
-    i32.load $heap offset=16
-    ;; 8 |     let mut cells = cells
-    local.get $t0
-    i32.const 0
-    i32.store $heap offset=8
-    local.get $t0
-    i32.const 0
-    i32.store $heap offset=12
-    local.get $t0
-    i32.const 0
-    i32.store $heap offset=16
-    local.get $t0
-    i32.const 40
-    i32.add
-    global.set $stack
+    local.get $cells.buffer.ptr
+    local.get $cells.buffer.capacity
+    local.get $cells.len
   )
 )

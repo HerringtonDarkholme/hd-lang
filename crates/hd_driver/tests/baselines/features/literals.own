@@ -95,29 +95,63 @@ fn update(r: Rec, n: string) -> Rec:
 fn reuse(n: string) -> (Rec, Rec):
 > app/main/reuse
 >   local $0 n: string [param read]
->   local $3 capacity: usize [read]
 >   local $4 capacity: usize [read]
->   %0 = Retain %20 Entry local $0 #0 : ()
+>   local $5 capacity: usize [read]
+>   local $7 capacity: usize [read]
+>   local $8 capacity: usize [read]
+>   %0 = Retain %52 Entry local $0 #0 : ()
     (Rec { name: n, tags: [] }, Rec { name: n, tags: [] })
 >   %1 = Read copy [$0] : string
 >   %2 = Retain %1 Value #0 : ()
->   %3 = Store [$4] 0:usize : ()
->   %4 = Read copy [$4] : usize
->   %5 = Call std/collections.list/impl[T] List[T].with_capacity[string] (%4) : List[string]
->   %6 = Break L1 %5 : never
->   %7 = Block - : List[string]
->   %8 = Scope %7 [] : List[string]
->   %9 = NewStruct [%1 %8] : Rec
->   %10 = Read move [$0] : string
->   %11 = Intrinsic Empty [] : ()
->   %12 = Store [$3] 0:usize : ()
->   %13 = Read copy [$3] : usize
->   %14 = Call std/collections.list/impl[T] List[T].with_capacity[string] (%13) : List[string]
->   %15 = Break L0 %14 : never
->   %16 = Block - : List[string]
->   %17 = Scope %16 [] : List[string]
->   %18 = NewStruct [%10 %17] : Rec
->   %19 = NewTuple - [%9 %18] : (Rec, Rec)
->   %20 = Block %19 : (Rec, Rec)
+>   %3 = Block - : ()
+>   %4 = Block - : ()
+>   %5 = Store [$7] 0:usize : ()
+>   %6 = Read copy [$7] : usize
+>   %7 = Store [$8] %6 : ()
+>   %8 = Read copy [$8] : usize
+>   %9 = Call std/rt.memory/size_of[string] () : usize
+>   %10 = Call std/rt.memory/align_of[string] () : usize
+>   %11 = Call std/rt.memory/room[] (%8, %9, %10) : usize
+>   %12 = NewStruct [%11] : Ptr[string]
+>   %13 = Read copy [$8] : usize
+>   %14 = NewStruct [%12 %13] : Buffer[string]
+>   %15 = Break L3 %14 : never
+>   %16 = Block - : Buffer[string]
+>   %17 = Scope %16 [] : Buffer[string]
+>   %18 = NewStruct [%17 0:usize] : List[string]
+>   %19 = Break L4 %18 : never
+>   %20 = Block - : List[string]
+>   %21 = Scope %20 [] : List[string]
+>   %22 = Break L5 %21 : never
+>   %23 = Block - : List[string]
+>   %24 = Scope %23 [] : List[string]
+>   %25 = NewStruct [%1 %24] : Rec
+>   %26 = Read move [$0] : string
+>   %27 = Intrinsic Empty [] : ()
+>   %28 = Block - : ()
+>   %29 = Block - : ()
+>   %30 = Store [$4] 0:usize : ()
+>   %31 = Read copy [$4] : usize
+>   %32 = Store [$5] %31 : ()
+>   %33 = Read copy [$5] : usize
+>   %34 = Call std/rt.memory/size_of[string] () : usize
+>   %35 = Call std/rt.memory/align_of[string] () : usize
+>   %36 = Call std/rt.memory/room[] (%33, %34, %35) : usize
+>   %37 = NewStruct [%36] : Ptr[string]
+>   %38 = Read copy [$5] : usize
+>   %39 = NewStruct [%37 %38] : Buffer[string]
+>   %40 = Break L0 %39 : never
+>   %41 = Block - : Buffer[string]
+>   %42 = Scope %41 [] : Buffer[string]
+>   %43 = NewStruct [%42 0:usize] : List[string]
+>   %44 = Break L1 %43 : never
+>   %45 = Block - : List[string]
+>   %46 = Scope %45 [] : List[string]
+>   %47 = Break L2 %46 : never
+>   %48 = Block - : List[string]
+>   %49 = Scope %48 [] : List[string]
+>   %50 = NewStruct [%26 %49] : Rec
+>   %51 = NewTuple - [%25 %50] : (Rec, Rec)
+>   %52 = Block %51 : (Rec, Rec)
 >   exit sub 0 drops [$0]
 >   summary kept [$0]

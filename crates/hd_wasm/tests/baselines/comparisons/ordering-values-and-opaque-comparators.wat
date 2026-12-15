@@ -86,9 +86,8 @@
           i32.eqz
           br_if 0
           br 1
-    ;; (no span)
-          unreachable
         end
+    ;; (no span)
         i32.const 1
         return
       end
@@ -185,9 +184,8 @@
           i32.eqz
           br_if 0
           br 1
-    ;; (no span)
-          unreachable
         end
+    ;; (no span)
         i32.const 1
         return
       end

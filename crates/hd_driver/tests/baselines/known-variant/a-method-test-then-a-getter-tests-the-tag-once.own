@@ -138,12 +138,79 @@ pub fn area(x: Shape) -> i64:
 pub fn main() -> void $ Console:
     println(area(.Circle(2)))
 > app/main/main
+>   local $7 x: Shape [read captured]
+>   local $9 self: &Shape [read]
+>   local $10 r: i64 [read assigned]
+>   local $11 self: &Shape [read]
+>   local $12 r: i64 [read assigned]
 >   %0 = NewVariant #1 [2:i64] : Shape
->   %1 = Call app/main/area[] (%0) : i64
->   %2 = Call std/console/println[i64] (%1) : ()
->   %6 = Block - : ()
+>   %1 = Box #7 #0 : ()
+>   %2 = Store [$7] %0 : ()
+>   %14 = Block - : ()
+>   %15 = Block - : ()
+>   %16 = Ref local frame [$7] : &Shape
+>   %17 = Store [$11] %16 : ()
+>   %18 = Read borrow [$11] : &Shape
+>   %19 = Read copy [$12] : i64
+>   %20 = Block %19 : i64
+>   %21 = Unreachable  : never
+>   %22 = Block - : never
+>   %23 = Read copy [$7] : Shape
+>   %24 = Read copy [$7 as #1 .0] : i64
+>   %25 = Store [$12] %24 : ()
+>   %27 = Block - : never
+>   %30 = SwitchTag %23 [%27] : never
+>   %31 = Block - : never
+>   %32 = Match %18 [%31 %20 %22] : i64
+>   %33 = Break L7 %32 : never
+>   %34 = Block - : i64
+>   %35 = Scope %34 [] : i64
+>   %36 = LoanEnd [$11] : ()
+>   %37 = Ref local frame [$7] : &Shape
+>   %38 = Store [$9] %37 : ()
+>   %39 = Read borrow [$9] : &Shape
+>   %40 = Read copy [$10] : i64
+>   %41 = Block %40 : i64
+>   %42 = Unreachable  : never
+>   %43 = Block - : never
+>   %44 = Read copy [$7] : Shape
+>   %45 = Read copy [$7 as #1 .0] : i64
+>   %46 = Store [$10] %45 : ()
+>   %48 = Block - : never
+>   %51 = SwitchTag %44 [%48] : never
+>   %52 = Block - : never
+>   %53 = Match %39 [%52 %41 %43] : i64
+>   %54 = Break L6 %53 : never
+>   %55 = Block - : i64
+>   %56 = Scope %55 [] : i64
+>   %57 = LoanEnd [$9] : ()
+>   %58 = Prim Mul [%35 %56] : i64
+>   %59 = Prim Mul [%58 3:i64] : i64
+>   %60 = Block %59 : i64
+>   %61 = Unreachable  : never
+>   %80 = Block - : i64
+>   %81 = If 1:bool [%60 %80] : i64
+>   %82 = Break L9 %81 : never
+>   %83 = Block - : i64
+>   %84 = Scope %83 [] : i64
+>   %85 = Drop [$7] : ()
+>   %86 = Call std/console/println[i64] (%84) : ()
+>   %165 = Block - : ()
     println(area(.Rect(1, 2)))
->   %3 = NewVariant #2 [1:i64 2:i64] : Shape
->   %4 = Call app/main/area[] (%3) : i64
->   %5 = Call std/console/println[i64] (%4) tail : ()
+>   %87 = Block - : ()
+>   %88 = Block - : ()
+>   %100 = Block - : ()
+>   %101 = Block - : ()
+>   %102 = Unreachable  : never
+>   %144 = Block - : i64
+>   %156 = Block - : ()
+>   %157 = Block - : ()
+>   %158 = Prim Select [0:bool 1:i64 0:i64] : i64
+>   %159 = Block %158 : i64
+>   %160 = If 0:bool [%144 %159] : i64
+>   %161 = Break L4 %160 : never
+>   %162 = Block - : i64
+>   %163 = Scope %162 [] : i64
+>   %164 = Call std/console/println[i64] (%163) tail : ()
+>   storage sub 0: $7 slot
 >   summary kept [] writes

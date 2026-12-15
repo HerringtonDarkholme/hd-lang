@@ -48,3 +48,5 @@ fn total(items: Erased) -> i64:
 
 pub fn count(n: i64) -> i64:
     total(Erased { source: box(Counter { at: 0, end: n }) })
+> app/main/count
+>   release app.main.Erased [source.0] (last use)

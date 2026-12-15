@@ -48,23 +48,16 @@ fn caller(room: &Room[u32], index: usize) -> usize:
 >   local $0 room: &Room[u32] [param read]
 >   local $1 index: usize [param read]
 >   local $3 index: usize [read]
->   local $5 index: usize [read]
 >   %0 = Block - : ()
 >   %1 = Block - : ()
 >   %2 = Read copy [$1] : usize
 >   %3 = Store [$3] %2 : ()
->   %4 = Block - : ()
+>   %4 = Read copy [*$0 .address] : usize
 >   %5 = Read copy [$3] : usize
->   %6 = Store [$5] %5 : ()
->   %7 = Read copy [*$0 .address] : usize
->   %8 = Read copy [$5] : usize
->   %9 = Prim Mul [%8 4:usize] : usize
->   %10 = Prim Add [%7 %9] : usize
->   %11 = Break L0 %10 : never
->   %12 = Block - : usize
->   %13 = Scope %12 [] : usize
->   %14 = Break L1 %13 : never
->   %15 = Block - : usize
->   %16 = Scope %15 [] : usize
->   %17 = Block %16 : usize
+>   %6 = Prim Mul [%5 4:usize] : usize
+>   %7 = Prim Add [%4 %6] : usize
+>   %8 = Break L0 %7 : never
+>   %9 = Block - : usize
+>   %10 = Scope %9 [] : usize
+>   %11 = Block %10 : usize
 >   summary kept []

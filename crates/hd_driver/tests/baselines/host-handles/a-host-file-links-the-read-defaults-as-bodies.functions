@@ -896,15 +896,12 @@ std/io/Read.read_to_string#0.cancel
 std/io/Read.read_to_string#0.drop
 std/io/Read.read_to_string#0
 std/rt.cycle/compact#0
-std/rt.alloc/class_of#0
 std/rt.cycle/push#0
-std/collections.list/impl[T] List[T].with_capacity#0 [u8]
 std/encoding.serde/init.init#0
 std/rt.cycle/scan#0
 std/rt.alloc/init_classes#0
 std/collections.list/impl[T] Drop for List[T].drop#0 [*std.meta.Inspectable]
 std/collections.list/impl[T] Drop for List[T].drop#0 [u8]
-std/rt.cycle/drain#0
 std/rt.alloc/metadata#0
 std/io/read_to_string#0 [std.fs.File]
 std/io/read_to_string#0.poll
@@ -919,9 +916,7 @@ std/io/read_exact#0.poll
 std/io/read_exact#0.cancel
 std/io/read_exact#0.drop
 std/iter/impl[T] FromListLiteral[T] for List[T].literal_extend_run#0 [u8]
-std/collections.list/impl[T] List[T].with_capacity#0 [u64]
 std/rt.alloc/alloc_class#0
-std/rt.cycle/takes_part#0
 std/rt.memory/impl[T] Buffer[T].grow#0 [u32]
 std/rt.bytes/impl ByteBuffer for TextBuffer.take_text#0
 std/rt.memory/impl[T] Buffer[T].take#0 [u8]
@@ -934,25 +929,19 @@ app/main/main#0.cancel
 app/main/main#0.drop
 app/main/main#0
 std/io/error Display for IoError.to_string#0
-std/rt.alloc/full#0
-std/collections.list/impl[T] List[T].with_capacity#0 [u32]
 std/rt.alloc/move_table#0
-std/num/impl[N < Integer] N.checked_mul#0 [usize]
 std/io/Read.read_to_end#0 [std.fs.File]
 std/io/Read.read_to_end#0.poll
 std/io/Read.read_to_end#0.cancel
 std/io/Read.read_to_end#0
 std/rt.memory/impl[T] Drop for Buffer[T].drop#0 [u8]
-std/rt.alloc/unlink#0
 std/rt.alloc/retain#0
 std/rt.cycle/opaque#0
 std/rt.memory/impl[T] Buffer[T].grow#0 [u8]
 std/iter/impl[T] FromListLiteral[T] for List[T].literal_push#0 [u32]
 std/rt.cycle/sweep#0
-std/io/read_to_string#1 [std.fs.File]
 std/rt.memory/room_of_run#0 [u8]
 std/rt.alloc/free#0
-std/rt.alloc/reclaim#0
 std/rt.alloc/claim#0
 std/iter/impl[T] FromListLiteral[T] for List[T].literal_with_capacity#0 [u8]
 std/hash_crc32_internal/init.init#0
@@ -961,14 +950,11 @@ std/rt.entry/host_provider#0 [std.fs.File]
 std/collections.list/impl ByteBuffer for List[u8].take_text#0
 std/rt.entry/host_provider#0 [Console]
 std/rt.memory/room#0
-std/result/impl[T, E] Result[T, E].map_err#0 [string, std.text.Utf8Error, std.io.IoError]
 std/rt.alloc/alloc#0
 std/float_text_internal/init.init#0
-std/rt.alloc/extend#0
 std/rt.cycle/release#0
 std/console/println#0 [usize]
 std/fs/error Display for FsError.to_string#0
-std/format/format_int#0 [usize]
 std/rt.alloc/start#0
 std/rt.alloc/free_block#0
 std/rt.scan/utf8_vector_start#0
@@ -981,14 +967,11 @@ std/rt.cycle/hold_room#0
 std/collections.list/impl[T] List[T].reserve_for#0 [u32]
 std/rt.bytes/impl TextBuffer #2.grow_bytes#0
 std/collections.list/impl[T] List[T].reserve_for#0 [u8]
-std/collections.list/impl[T, I < Unsigned] Index[I] for List[T].index#0 [u8, usize]
 std/rt.cycle/trace_resolved#0
 std/format/Display.write#0 [std.path.Path]
 std/iter/impl[T] FromListLiteral[T] for List[T].literal_push#0 [u64]
-std/rt.cycle/collection_due#0
 std/collections.list/impl[T] List[T].reserve#0 [u8]
 std/rt.cycle/mark#0
-std/collections.list/impl[T] List[T].with_capacity#0 [*std.meta.Inspectable]
 std/text/impl string.from_utf8#0
 std/rt.memory/impl[T] Buffer[T].grow#0 [u64]
 std/io/read_to_end#0 [std.fs.File]
@@ -1006,14 +989,14 @@ std/rt.alloc/release_value#0 [std.text.StringBuilder]
 std/rt.alloc/release_value#0 [std.collections.list.ListIntoIter[u8]]
 std/rt.alloc/release_value#0 [std.collections.list.ListIntoIter[u8]]
 std/rt.alloc/release_value#0 [std.fs.FsError]
-std/rt.alloc/release_value#0 [std.io.IoError]
-std/rt.alloc/retain_value#0 [std.io.IoError]
 std/rt.alloc/release_value#0 [Result[List[u8], std.io.IoError]]
 std/rt.alloc/release_value#0 [std.rt.memory.Buffer[u8]]
+std/rt.alloc/release_value#0 [std.io.IoError]
+std/rt.alloc/retain_value#0 [std.io.IoError]
 std/rt.alloc/release_value#0 [Result[string, std.text.Utf8Error]]
 std/rt.alloc/release_value#0 [List[*std.meta.Inspectable]]
-std/rt.alloc/release_value#0 [List[u8]]
 std/rt.alloc/release_value#0 [List[*std.meta.Inspectable]]
+std/rt.alloc/release_value#0 [List[u8]]
 std/rt.alloc/release_value#0 [Result[string, std.io.IoError]]
 rt:memory_copy/0/0
 rt:memory_copy/0/1

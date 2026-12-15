@@ -1,0 +1,17 @@
+# @dump: wat
+# @build: wasmtime release
+# Release: a generic accessor is priced at its instance, as its
+# instance's Wasm lowers: `first[T]` at `i64` is a length test and a
+# load, under an ordinary site's threshold, and is copied.
+# expected: `sum_firsts` loads each list's first element in place, with
+# no call of `first`.
+fn first[T < Copy](items: &List[T], fallback: T) -> T:
+    if items.is_empty():
+        return fallback
+    items[0]
+
+fn sum_firsts(lists: List[List[i64]]) -> i64:
+    let mut total = 0i64
+    for list in &lists:
+        total += first(list, 0)
+    total

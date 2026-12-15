@@ -80,3 +80,4 @@ fn reads_element(value: List[string], index: usize) -> usize:
 >   retain string (stored)
 >   release string (last use)
 >   release string (last use)
+>   release List[string] (last use)

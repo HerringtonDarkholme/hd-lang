@@ -390,21 +390,6 @@
     i32.add
     global.set $stack
     return
-    local.get $frame
-    if
-      local.get $frame
-      local.get $frame
-      i32.load $heap offset=12
-      i32.const -129
-      i32.and
-      local.get $t2
-      i32.or
-      i32.store $heap offset=12
-    end
-    local.get $t0
-    i32.const 16
-    i32.add
-    global.set $stack
   )
   (func $bound.poll (param $t0 i32) (result i32 i32) (local $t2 i32) (local $t1 i32)
     ;; 44 |     let mut pending: Suspend[usize] = $.with(Tag=Named { label: s }):
@@ -832,21 +817,6 @@
     i32.add
     global.set $stack
     return
-    local.get $frame
-    if
-      local.get $frame
-      local.get $frame
-      i32.load $heap offset=12
-      i32.const -129
-      i32.and
-      local.get $t2
-      i32.or
-      i32.store $heap offset=12
-    end
-    local.get $t0
-    i32.const 8
-    i32.add
-    global.set $stack
   )
   (func $fetch.poll (param $t0 i32) (result i32 i32 i32) (local $t3 i32) (local $t2 i32) (local $t1 i32)
     ;; 23 |     pause!()
@@ -1300,21 +1270,6 @@
     i32.add
     global.set $stack
     return
-    local.get $frame
-    if
-      local.get $frame
-      local.get $frame
-      i32.load $heap offset=12
-      i32.const -129
-      i32.and
-      local.get $t2
-      i32.or
-      i32.store $heap offset=12
-    end
-    local.get $t0
-    i32.const 16
-    i32.add
-    global.set $stack
   )
   (func $later.poll (param $t0 i32) (result i32 i32) (local $t2 i32) (local $t1 i32)
     ;; 31 |     let mut pending = fetch(key)
@@ -1681,21 +1636,6 @@
     i32.add
     global.set $stack
     return
-    local.get $frame
-    if
-      local.get $frame
-      local.get $frame
-      i32.load $heap offset=12
-      i32.const -129
-      i32.and
-      local.get $t2
-      i32.or
-      i32.store $heap offset=12
-    end
-    local.get $t0
-    i32.const 8
-    i32.add
-    global.set $stack
   )
   (func $tagged.poll (param $t0 i32) (result i32 i32) (local $t2 i32) (local $t1 i32)
     ;; 27 |     pause!()
@@ -2296,21 +2236,6 @@
     i32.add
     global.set $stack
     return
-    local.get $frame
-    if
-      local.get $frame
-      local.get $frame
-      i32.load $heap offset=12
-      i32.const -129
-      i32.and
-      local.get $t2
-      i32.or
-      i32.store $heap offset=12
-    end
-    local.get $t0
-    i32.const 8
-    i32.add
-    global.set $stack
   )
   (func $pause.poll (param $t0 i32) (result i32)
     ;; 50 |     step := fn!() -> void: pass
@@ -2495,16 +2420,12 @@
     end
     block
       block
-        block
     ;; 36 |         .Completed(v) => v.len()
-          local.get $t3
-          br_if 1
-          local.get $key.1
-          local.set $v.1
-          br 0
+        local.get $t3
+        br_if 0
+        local.get $key.1
+        local.set $v.1
     ;; 35 |     match block_on(fetch(key)):
-          unreachable
-        end
         br 1
       end
     end

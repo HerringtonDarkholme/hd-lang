@@ -1,0 +1,57 @@
+# @dump: own counts stdout
+# @build: release
+# expected: a string slice of a local takes no count when the local is
+# moved only on a path that never reaches the slice (`other_path`), as a
+# drop there is. The count stays when the local is moved while the slice
+# lives (`moved_while_live`), and when the source is a parameter, which is
+# held for the whole frame only while nothing moves it
+# (`parameter_moved`). A move before the slice on its path needs a second
+# store before the slice may read the local again; the slice then views
+# that store, which stays held, so `moved_then_refilled` takes no count.
+use std.meta.inline
+
+@inline(.Never)
+fn make_text(n: usize) -> string:
+    "prefix:tiny $n:suffix"
+
+@inline(.Never)
+fn keep(text: string) -> usize:
+    kept := [text]
+    kept.len()
+
+@inline(.Never)
+fn other_path(n: usize, early: bool) -> usize:
+    piece := make_text(n)
+    if early:
+        return keep(piece)
+    same := if piece.slice(0, 6) == "prefix": 1 else: 0
+    same + piece.len()
+
+@inline(.Never)
+fn moved_while_live(n: usize) -> usize:
+    piece := make_text(n)
+    view := piece.slice(0, 6)
+    kept := keep(piece)
+    view.len() + kept
+
+@inline(.Never)
+fn parameter_moved(piece: string, early: bool) -> usize:
+    if early:
+        return keep(piece)
+    same := if piece.slice(0, 6) == "prefix": 1 else: 0
+    same + piece.len()
+
+@inline(.Never)
+fn moved_then_refilled(n: usize) -> usize:
+    let mut piece = make_text(n)
+    kept := keep(piece)
+    piece = make_text(n + 1)
+    same := if piece.slice(0, 6) == "prefix": 1 else: 0
+    kept + same + piece.len()
+
+pub fn main() -> void $ Console:
+    println(other_path(1, false))
+    println(other_path(2, true))
+    println(moved_while_live(3))
+    println(parameter_moved(make_text(4), false))
+    println(moved_then_refilled(5))

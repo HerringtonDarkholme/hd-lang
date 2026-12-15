@@ -756,21 +756,6 @@
     i32.add
     global.set $stack
     return
-    local.get $frame
-    if
-      local.get $frame
-      local.get $frame
-      i32.load $heap offset=12
-      i32.const -129
-      i32.and
-      local.get $t2
-      i32.or
-      i32.store $heap offset=12
-    end
-    local.get $t0
-    i32.const 80
-    i32.add
-    global.set $stack
   )
   (func $scoped.poll (param $t0 i32) (result i32 i32) (local $t2 i32) (local $t1 i32)
     ;; 28 |     defer(fn() -> void: println("cleanup"))
@@ -936,7 +921,7 @@
     local.get $env
     i32.load $heap offset=28
     local.set $env
-    i32.const 798 ;; &"cleanup"
+    i32.const 796 ;; &"cleanup"
     i32.const 7
     local.get $ctx
     local.get $env

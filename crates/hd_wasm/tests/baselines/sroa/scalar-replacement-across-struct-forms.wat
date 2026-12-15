@@ -45,7 +45,6 @@
     ;; 17 |             .None => .Some(x)
           br 1
     ;; 16 |         self.seen = match self.seen:
-          unreachable
         end
     ;; 17 |             .None => .Some(x)
         i32.const 1
@@ -65,11 +64,9 @@
     local.get $x
     i64.store $heap offset=8
   )
-  (func $swaps (param $n i64) (result i64) (local $p.first i64) (local $p.second i64) (local $i i64)
+  (func $swaps (param $n i64) (result i64) (local $p.first i64) (local $i i64)
     ;; 62 |     let mut p = Pair::[i64] { first: 1, second: 2 }
     i64.const 1
-    i64.const 2
-    local.set $p.second
     local.set $p.first
     ;; 64 |     while i < n:
     block
@@ -80,10 +77,8 @@
         i32.eqz
         br_if 1
     ;; 65 |         p.swap()
-        local.get $p.first
-        local.get $p.second
+        i64.const 2
         local.set $p.first
-        local.set $p.second
     ;; 66 |         i += 1
         local.get $i
         i64.const 1
@@ -106,9 +101,7 @@
         i32.eqz
         br_if 1
     ;; 24 |         b.see(i)
-        local.get $b.count
         i64.const 1
-        i64.add
         local.set $b.count
         block
           block
@@ -117,7 +110,6 @@
               i32.eqz
               br_if 0
               br 1
-              unreachable
             end
             i32.const 1
             local.get $i
@@ -139,16 +131,10 @@
     end
     ;; 26 |     match b.seen:
     block
-      block
     ;; 27 |         .Some(y) => b.count + y
-        local.get $b.seen.0
-        i32.eqz
-        br_if 1
-        br 0
-    ;; 26 |     match b.seen:
-        unreachable
-      end
-    ;; 27 |         .Some(y) => b.count + y
+      local.get $b.seen.0
+      i32.eqz
+      br_if 0
       local.get $b.count
       local.get $b.seen.1
       i64.add
@@ -181,9 +167,7 @@
         local.get $i
         i64.add
         local.set $r.outer.hi
-        local.get $r.steps
         i64.const 1
-        i64.add
         local.set $r.steps
     ;; 48 |         i += 1
         local.get $i
@@ -202,12 +186,6 @@
   (func $tally (param $n i64) (result i64) (local $u i64) (local $i i64)
     ;; 83 |     match shape:
     block
-      block
-    ;; 84 |         .Tallied(t) =>
-        br 0
-    ;; 83 |     match shape:
-        unreachable
-      end
     ;; 87 |             while i < n:
       block
         loop

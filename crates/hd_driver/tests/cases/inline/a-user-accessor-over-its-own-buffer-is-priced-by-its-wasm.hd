@@ -1,0 +1,33 @@
+# @dump: wat
+# @build: wasmtime release
+# Release: a user-written accessor shaped like `List.index`, over the
+# user's own buffer type, is priced by the Wasm it lowers to
+# (`hd_wasm::cost`): its fields' loads, the bounds test and the element's
+# load, with the panic arm at its call alone. That is under an ordinary
+# site's threshold, so `Tape.get` and the `Cells.at` it calls are copied
+# into `run`, as `List.index` is into `Tape.get`.
+# expected: `run`'s loop reads the cell in place, with no call of
+# `Tape.get`, `Cells.at` or `List.index`.
+struct Cells:
+    items: List[u8]
+
+impl Cells:
+    fn at(&self, i: usize) -> u8:
+        if i >= self.items.len():
+            panic("cell out of range")
+        self.items[i]
+
+struct Tape:
+    cells: Cells
+    position: usize
+
+impl Tape:
+    fn get(&self) -> u8:
+        self.cells.at(self.position)
+
+fn run(tape: &mut Tape, steps: usize) -> u64:
+    let mut sum = 0u64
+    for _ in 0..steps:
+        sum += u64(tape.get())
+        tape.position = (tape.position + 1) % tape.cells.items.len()
+    sum

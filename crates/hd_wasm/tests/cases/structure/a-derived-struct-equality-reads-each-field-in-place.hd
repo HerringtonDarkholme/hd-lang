@@ -4,7 +4,9 @@
 # #3007: each field's `get` calls through its handle's `hd_get`, a field
 # of a record the handle factory builds once. The load folds to the
 # getter, which is copied in, so the derived `eq` reads each field in
-# place, with no handle call left, and is copied into `same`.
+# place, with no handle call left. It also copies in `string.eq`,
+# a length test before `rt:bytes_mismatch`, so `same` tail-calls it
+# rather than copying it.
 @derive(Eq)
 struct P:
     x: f64
