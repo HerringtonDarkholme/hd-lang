@@ -858,3 +858,82 @@ fn tag_map_table_folding_work_is_linear_in_body_metadata() {
         previous = Some(work);
     }
 }
+
+fn overwritten_tags(width: usize, indirect: bool) -> usize {
+    let pool = InternPool::default();
+    let reference = pool.intern_ty(&TyData::Ref {
+        inner: ENUM,
+        mutable: true,
+        counted: false,
+    });
+    let mut b = TirBuilder::new(DefId::from_raw(3), BodyKind::Fn);
+    let root = b.open_block();
+    let local = b.local(
+        ENUM,
+        Symbol::NONE,
+        local_flags::ASSIGNED | local_flags::READ,
+        N,
+    );
+    let mut targets = Vec::new();
+    for k in 0..width {
+        let tag = u32::from(k % 2 != 0);
+        let payload = b.const_value(Ty::I32, k as u64);
+        let fields = b.refs_record(&[payload]);
+        let made = b.emit(Tag::NewVariant, tag, fields, ENUM, N);
+        b.set(local, made, N);
+        if indirect {
+            let at = b.place(&Place::local(local));
+            let alias = b.emit(Tag::Ref, at, 0, reference, N);
+            let dst = b.place(&Place {
+                root: PlaceRoot::Value(alias),
+                proj: vec![Proj::Deref],
+            });
+            let other = b.emit(Tag::NewVariant, 1 - tag, fields, ENUM, N);
+            b.emit(Tag::Store, dst, other.0, Ty::VOID, N);
+        }
+        let block = b.open_block();
+        let moved = b.get(local, ReadMode::Move, ENUM, N);
+        let block = b.close_block(block, Some(moved), ENUM, N);
+        let empty = b.refs_record(&[]);
+        let read = b.emit(Tag::Scope, block.0, empty, ENUM, N);
+        let mut arm = |variant| {
+            let block = b.open_block();
+            let p = b.place(&Place {
+                root: PlaceRoot::Value(read),
+                proj: vec![Proj::Variant(variant), Proj::Field(0)],
+            });
+            let value = b.emit(Tag::Read, p, ReadMode::Move as u32, Ty::I32, N);
+            b.close_block(block, Some(value), Ty::I32, N)
+        };
+        let a = arm(1);
+        let c = arm(0);
+        let cases = b.refs_record(&[Ref(1), a, c]);
+        let switch = b.emit(Tag::SwitchTag, read.0, cases, Ty::I32, N);
+        targets.push((switch.0, payload.0, if tag == 1 { a.0 } else { c.0 }));
+    }
+    let root = b.close_block(root, None, Ty::VOID, N);
+    let mut body = b
+        .finish(root, &[])
+        .expect("each move follows a fresh whole store");
+    WORK.with(|w| w.set(0));
+    let forwarded = super::projections(&mut body, &|_| true, |_, _| {});
+    for (row, payload, expected) in targets {
+        assert_eq!(forwarded.get(&row).copied(), (!indirect).then_some(payload));
+        let cases = body.record(body.data[row as usize][1]);
+        if indirect {
+            assert_eq!(cases.len(), 3);
+        } else {
+            assert_eq!(cases, &[expected]);
+        }
+    }
+    WORK.with(std::cell::Cell::get)
+}
+
+#[test]
+fn whole_stores_decide_each_moved_tag_until_an_alias_writes() {
+    for indirect in [false, true] {
+        let small = overwritten_tags(100, indirect);
+        let large = overwritten_tags(1_000, indirect);
+        assert!(large <= 10 * small + 32, "100: {small}, 1000: {large}");
+    }
+}

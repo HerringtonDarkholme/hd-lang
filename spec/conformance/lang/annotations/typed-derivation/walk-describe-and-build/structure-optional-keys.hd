@@ -64,6 +64,14 @@ struct Pair:
     left: i32 = 7
     right: i32 = 9
 
+struct Gapped:
+    hidden: i32 = 5
+    right: i32 = 9
+    tail: i32 = 11
+
+impl Built for Gapped by Structure:
+    hidden = pass
+
 @derive(Built)
 struct Empty: pass
 
@@ -74,6 +82,12 @@ tests:
         assert_equal(result._0.right, 9, reason="the selected member supplies the right default")
         assert_equal(result._1, 1, reason="one Some key calls member once")
         assert_equal(result._2, 1, reason="None starts missing for the remaining member")
+
+    it("lookup uses the declared position after an omitted member"):
+        result := Gapped::built()
+        assert_equal(result._0.hidden, 5, reason="the omitted member keeps its default")
+        assert_equal(result._1, 1, reason="the source selected right at position one")
+        assert_equal(result._2, 1, reason="only the tail is missing")
 
     it("None also ends an empty structure"):
         result := Empty::built()

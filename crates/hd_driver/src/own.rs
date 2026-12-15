@@ -3074,6 +3074,13 @@ impl InlineEnv for Env<'_> {
         self.run.derived_inline
     }
 
+    fn fresh_allocator(&self, def: DefId) -> bool {
+        self.p
+            .items
+            .get(def)
+            .is_some_and(|i| i.alloc() == AllocKind::Fresh)
+    }
+
     fn frees(&self, def: DefId) -> bool {
         self.p
             .items
@@ -3313,14 +3320,58 @@ impl Env<'_> {
 }
 
 impl StructureEnv for Env<'_> {
-    fn supplied_structure_walk(&self, callee: &Callee) -> Option<(Body, Hash128, TyList)> {
-        let (def, args) = self.supplied_walk_node(callee)?;
-        let family = self.supplied_walk_family((def, args))?;
+    fn supplied_traversal(
+        &self,
+        origin: DefId,
+        callee: &Callee,
+    ) -> Option<(
+        Body,
+        Hash128,
+        TyList,
+        hd_opt::structure_specialize::Traversal,
+    )> {
+        use hd_opt::structure_specialize::Traversal;
+        let Callee::TraitMethod {
+            trait_,
+            method,
+            self_ty,
+            targs,
+            ..
+        } = *callee
+        else {
+            return None;
+        };
+        if trait_ != self.run.known.structure || self.is_open(self_ty) {
+            return None;
+        }
+        let kind = match self
+            .run
+            .names()
+            .paths
+            .segment(hd_base::PathId::from_raw(method.raw()))
+        {
+            "walk" => Traversal::Walk,
+            "build" => Traversal::Build,
+            "describe" => Traversal::Describe,
+            _ => return None,
+        };
+        // As in collection, private templates select the supplied
+        // traversal of the declaration regardless of public evidence.
+        let (templates, _) = ProgramEnv::private_templates(self);
+        let (def, args) = if templates.iter().any(|&(own, ..)| own == origin) {
+            let pool = &self.run.pool;
+            self.node(
+                method,
+                pool.list(&[&[self_ty], pool.list_items(targs)].concat()),
+            )
+        } else {
+            self.supplied_builtin_node(callee)?
+        };
+        let (family, index) = self.supplied_member((def, args))?;
         if !family.inlineable {
             return None;
         }
-        let body = family.bodies.get(*family.index.get(&def)?)?;
-        Some((body.clone(), family.hash, args))
+        Some((family.bodies[index].clone(), family.hash, args, kind))
     }
 
     fn generated_structure_walk(&self, def: DefId) -> bool {
@@ -3824,16 +3875,7 @@ impl Env<'_> {
         args: TyList,
         hash: Hash128,
     ) -> StageResult<Hash128> {
-        // A body with no type arguments gets no `hd_mono::instantiate`,
-        // so its bound calls at a closed receiver are chosen here, as
-        // collection selects them: at an opaque result's hidden type, or
-        // at the template's `Self` in a derived instance. Instances were
-        // chosen when built; an open receiver stays `Bound`.
-        let pool = &self.run.pool;
-        hd_tir::inline::rechoose(body, &|t, s, a| {
-            let s = hd_mono::reveal(pool, self, s)?;
-            InlineEnv::select_choice(self, t, s, a)
-        });
+        hd_opt::inline::rechoose_closed(self, body);
         self.promote_inputs(body)
             .map_err(|e| NotImplemented::bug(Stage::Collect, e))?;
         // A `Copy` type's builtin `clone` is its copy, a read the
@@ -3975,8 +4017,14 @@ impl Env<'_> {
                 mask: s.mask,
             })
         };
+        let mut hash = hash;
         let mut known = false;
+        let mut expanded = false;
         let folded = if self.run.const_fold {
+            // Only the final instance grows. Priced callee copies cannot
+            // expand again in each parent.
+            expanded = instance
+                && hd_opt::unroll::run(body).map_err(|e| NotImplemented::bug(Stage::Collect, e))?;
             // A tag test a dominating test on the same place decides goes
             // to its known arm (#2993), before the folder settles what that
             // decides and sweeps what it leaves unreached.
@@ -3995,6 +4043,7 @@ impl Env<'_> {
             };
             known = instance
                 && hd_opt::known_variant::run(body, &|c| self.declared_may_write(c), &access);
+            known |= expanded;
             hd_mono::defaults::fold(body, &shapes, known)
         } else if decided {
             hd_mono::defaults::specialize(body, &[])
@@ -4031,6 +4080,16 @@ impl Env<'_> {
                     )
             };
             hd_opt::dead::run(body, &quiet, &drops);
+            if expanded {
+                let next = hd_opt::inline::fold_initializers(self, body, hash);
+                if next != hash {
+                    hash = next;
+                    if let Some(folded) = hd_mono::defaults::fold(body, &shapes, true) {
+                        *body = folded;
+                    }
+                    hd_opt::dead::run(body, &quiet, &drops);
+                }
+            }
             // Sinking arithmetic past a reservation must never delay an
             // overflow panic. Optimization and overflow mode are independent.
             if inlined
@@ -4059,6 +4118,23 @@ impl Env<'_> {
                 if full_copy::forward(body, &memory, &|b, word| self.room_pointer(b, word))
                     .map_err(|e| NotImplemented::bug(Stage::Collect, e))?
                 {
+                    hd_opt::dead::run(body, &quiet, &drops);
+                }
+                // Only ordinary writes to fresh storage and its
+                // deallocator can go. Atomics and copies may observe
+                // other storage even though they write argument zero.
+                let plain = |callee: &Callee| {
+                    let op = self.declared_call_memory(callee);
+                    if matches!(op, CallMemory::Write(_))
+                        && !matches!(memory(callee), Memory::Write)
+                        && !matches!(callee, Callee::Item { def, .. } if self.frees(*def))
+                    {
+                        CallMemory::None
+                    } else {
+                        op
+                    }
+                };
+                if hd_opt::dead::allocations(body, &plain, &drops) {
                     hd_opt::dead::run(body, &quiet, &drops);
                 }
             }
@@ -4090,6 +4166,17 @@ impl Env<'_> {
     }
 
     fn supplied_walk_node(&self, callee: &Callee) -> Option<Node> {
+        let Callee::TraitMethod { method, .. } = *callee else {
+            return None;
+        };
+        let names = self.run.names();
+        if names.paths.segment(hd_base::PathId::from_raw(method.raw())) != "walk" {
+            return None;
+        }
+        self.supplied_builtin_node(callee)
+    }
+
+    fn supplied_builtin_node(&self, callee: &Callee) -> Option<Node> {
         let Callee::TraitMethod {
             trait_,
             method,
@@ -4101,10 +4188,6 @@ impl Env<'_> {
             return None;
         };
         if trait_ != self.run.known.structure || self.is_open(self_ty) {
-            return None;
-        }
-        let names = self.run.names();
-        if names.paths.segment(hd_base::PathId::from_raw(method.raw())) != "walk" {
             return None;
         }
         let types = self.run.pool.types();

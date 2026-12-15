@@ -1,0 +1,42 @@
+# @dump: wat stdout
+# @build: release | release checked
+# A header executes once more than its update. The first two functions
+# have a constant trip count. The last takes its bound from the caller.
+use std.meta.inline
+
+@inline(.Never)
+fn once(seed: usize) -> usize:
+    let index: usize = 0
+    let total = seed
+    while true:
+        total = total * 10 + index
+        if index >= 1:
+            break
+        index += 1
+        total += index
+    total
+
+@inline(.Never)
+fn empty(seed: usize) -> usize:
+    let index: usize = 0
+    let total = seed
+    while true:
+        total += 1
+        if index >= 0:
+            break
+        index += 1
+    total
+
+@inline(.Never)
+fn variable(stop: usize) -> usize:
+    let index: usize = 0
+    let total: usize = 0
+    while index < stop:
+        index += 1
+        total += index
+    total
+
+pub fn main() -> void $ Console:
+    println(once(2))
+    println(empty(2))
+    println(variable(4))
