@@ -493,12 +493,8 @@ pub trait Deserializer:
         match self.next_key()?:
             .Some(key) => .Ok(.Some(MapKeyValue.Text(key)))
             .None => .Ok(.None)
-    fn begin_data(
-        &mut self,
-        facts: Facts,
-        choices: List[VariantInfo],
-    ) -> Result[usize, Self::Error]:
-        self.begin_variant(facts, choices)
+    fn begin_data(&mut self, facts: Facts, v: &VariantInfo) -> Result[usize, Self::Error]:
+        self.begin_variant(facts, [(*v).clone()])
     fn begin_variant(
         &mut self,
         facts: Facts,
@@ -1560,8 +1556,7 @@ impl['a, S, R < Deserializer] Source[S] for DeserializeSource[S, R, 'a]:
 
     fn data_variant(&mut self, choice: Variant[S]) -> Result[Variant[S], R::Error]:
         self.form = VariantForm.Data
-        # The reader owns this metadata and later field visits still need it.
-        _ := self.input.begin_data(self.facts.clone(), [choice.info.clone()])?
+        _ := self.input.begin_data(self.facts.clone(), &choice.info)?
         .Ok(choice)
 
     fn variant(&mut self, choices: &List[Variant[S]]) -> Result[Variant[S], R::Error]:
@@ -1581,11 +1576,7 @@ impl['a, S, R < Deserializer] Source[S] for DeserializeSource[S, R, 'a]:
                                     return .Err(self.input.invalid("null"))
                                 self.form = VariantForm.Raw
                             else:
-                                # The reader owns this metadata and later field visits still need it.
-                                _ := self.input.begin_data(
-                                    self.facts.clone(),
-                                    [choice.info.clone()],
-                                )?
+                                _ := self.input.begin_data(self.facts.clone(), &choice.info)?
                                 self.form = VariantForm.Data
                         .Newtype => self.form = VariantForm.Raw
                         .Tuple =>
