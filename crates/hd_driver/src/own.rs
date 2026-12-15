@@ -2966,6 +2966,43 @@ impl InlineEnv for Env<'_> {
         }
     }
 
+    fn thread_copy(&self, copy: &mut Body) -> Option<()> {
+        if self.run.known_ctor {
+            let copies = |t| hd_tir::own::OwnCx::copies(self, t) == hd_tir::own::Tri::Yes;
+            let payload = self.run.syms.intern("$payload");
+            let mapped =
+                hd_opt::known_ctor::map_returns(copy, &copies, &|t| self.holds_drop(t) == Tri::No);
+            let threaded = hd_opt::known_ctor::run(copy, &copies, payload).ok()? || mapped;
+            if threaded && self.run.const_fold {
+                // The site's first fold precedes threading. Normalize the
+                // newly exposed landings once before pricing what will splice.
+                if let Some(folded) = hd_mono::defaults::fold(copy, &|_| None, true) {
+                    *copy = folded;
+                }
+                let drops = |t: Ty| {
+                    !matches!(self.run.pool.get(t), TyData::Ref { counted: false, .. })
+                        && self.holds_drop(t) != Tri::No
+                };
+                // Use the same conservative policy as ordinary copy cleanup:
+                // facts factories run no user annotations; handles may do so.
+                let quiet = |b: &Body, i: usize| {
+                    b.tags[i] == hd_tir::Tag::Call
+                        && matches!(
+                            b.callee(i),
+                            Some(hd_tir::ir::Callee::Item { def, .. })
+                                if matches!(
+                                    hd_structure::generated_body(&self.run.names(), def),
+                                    Some(hd_structure::GeneratedBody::Facts)
+                                )
+                        )
+                };
+                hd_opt::dead::run(copy, &quiet, &drops);
+            }
+            hd_opt::control::run(copy).ok()?;
+        }
+        Some(())
+    }
+
     fn retained_call_cost(&self, callee: &Callee) -> usize {
         let def = match *callee {
             Callee::Item { def, .. } => def,
@@ -4001,9 +4038,10 @@ impl Env<'_> {
                 .map_err(|e| NotImplemented::bug(Stage::Collect, e))?;
         }
         // A match on an inlined body's constructors jumps to its arms.
-        if self.run.known_ctor && inlined && instance {
+        if self.run.known_ctor && inlined {
             let copies = |t| hd_tir::own::OwnCx::copies(self, t) == hd_tir::own::Tri::Yes;
             let payload = self.run.syms.intern("$payload");
+            hd_opt::known_ctor::map_returns(body, &copies, &|t| self.holds_drop(t) == Tri::No);
             hd_opt::known_ctor::run(body, &copies, payload)
                 .map_err(|e| NotImplemented::bug(Stage::Collect, e))?;
         }
@@ -4157,6 +4195,9 @@ impl Env<'_> {
             hd_opt::tag_map::run(body, &|ty| self.logical_variants(ty))
                 .map_err(|e| NotImplemented::bug(Stage::Collect, e))?;
         }
+        // Price the same void continuation graph that will be spliced.
+        // This keeps lexical scopes and explicit cleanup operations intact.
+        hd_opt::control::run(body).map_err(|e| NotImplemented::bug(Stage::Collect, e))?;
         Ok(hash)
     }
 

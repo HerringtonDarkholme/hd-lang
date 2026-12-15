@@ -1,0 +1,65 @@
+# @dump: own stdout
+# @build: std dev | std release | std release checked
+# expected: forwarding void exits preserves lexical drop order (inner 2,
+# outer 1) and closes both local and counted receiver loans before reuse.
+use std.meta.inline
+use std.rt.Drop
+
+struct Trace:
+    value: usize
+    seen: usize
+
+struct Guard:
+    id: usize
+    trace: *mut Trace
+
+impl !Copy for Guard
+
+impl Drop for Guard:
+    fn drop(&mut self) -> void:
+        self.trace.value = self.trace.value * 10 + self.id
+
+@inline(.Never)
+fn hold(guard: &Guard, trace: *mut Trace) -> void:
+    trace.seen = trace.seen + guard.id
+
+struct Counter:
+    value: usize
+
+impl Counter:
+    @inline
+    fn leaf(&mut self, early: bool, trace: *mut Trace) -> void:
+        guard := Guard { id: 2, trace: trace }
+        self.value = self.value + 1
+        if early:
+            hold(&guard, trace)
+            return
+        self.value = self.value + 1
+        hold(&guard, trace)
+
+    @inline
+    fn middle(&mut self, early: bool, trace: *mut Trace) -> void:
+        guard := Guard { id: 1, trace: trace }
+        self.leaf(early, trace)
+        hold(&guard, trace)
+
+pub fn main() -> void $ Console:
+    trace := box(Trace { value: 0, seen: 0 })
+    let mut local = Counter { value: 0 }
+    local.middle(true, trace)
+    println("${local.value} ${trace.value} ${trace.seen}")
+    local.value = 0
+    trace.value = 0
+    trace.seen = 0
+    local.middle(false, trace)
+    println("${local.value} ${trace.value} ${trace.seen}")
+    shared := box(Counter { value: 0 })
+    trace.value = 0
+    trace.seen = 0
+    shared.middle(true, trace)
+    println("${shared.value} ${trace.value} ${trace.seen}")
+    shared.value = 0
+    trace.value = 0
+    trace.seen = 0
+    shared.middle(false, trace)
+    println("${shared.value} ${trace.value} ${trace.seen}")

@@ -8,6 +8,7 @@
 //! reverse, and never on `hd_wasm`.
 
 pub mod clone_copy;
+pub mod control;
 pub mod dead;
 pub mod fact_specialize;
 pub mod inline;

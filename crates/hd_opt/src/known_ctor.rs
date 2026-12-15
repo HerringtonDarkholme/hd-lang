@@ -34,12 +34,13 @@
 //! producers never share an exit); one rebuild of the touched block
 //! records and one renumbering walk ([`hd_tir::own::reorder`]).
 
-use hd_base::{NodeIdx, Symbol};
+use hd_base::{HashMap, NodeIdx, Symbol};
 use hd_tir::ir::{
     Body, NONE, PlaceRoot, Proj, Ref, Tag, Topology, Word, buckets, place, slots, u32_of,
 };
 use hd_types::Ty;
 
+mod mapping;
 mod switch;
 #[cfg(test)]
 mod tests;
@@ -169,6 +170,16 @@ pub fn run(b: &mut Body, copies: &dyn Fn(Ty) -> bool, temp: Symbol) -> Result<bo
     hd_tir::own::reorder(b, &order, &mut Vec::new())?;
     hd_tir::own::compact_labels(b);
     Ok(true)
+}
+
+/// Translate a pure tag mapping through a single-use constructor join.
+/// `no_drop` must exclude counted ownership as well as a user Drop hook.
+pub fn map_returns(
+    b: &mut Body,
+    copies: &dyn Fn(Ty) -> bool,
+    no_drop: &dyn Fn(Ty) -> bool,
+) -> bool {
+    mapping::run(b, copies, no_drop)
 }
 
 /// The instructions in evaluation order from the body's root: each
@@ -323,6 +334,13 @@ fn producer(
 ) -> Option<Producer> {
     let n = b.len();
     let parent = topo.blk[m];
+    // Query each predecessor in constant expected time, including when a
+    // wide decision has many independently returning constructors.
+    let mut leaves = HashMap::default();
+    for &(variant, leaf) in case_of {
+        charge(1);
+        leaves.entry(variant).or_insert(leaf);
+    }
     // The producer: a join of known constructors.
     let mut exits = Vec::new();
     let mut joins = Vec::new();
@@ -352,11 +370,7 @@ fn producer(
         match b.tags[x] {
             Tag::NewVariant => {
                 let variant = b.data[x][0];
-                let k = case_of
-                    .iter()
-                    .find(|&&(c, _)| c == variant)
-                    .map(|&(_, k)| k)
-                    .or(default_leaf)?;
+                let k = leaves.get(&variant).copied().or(default_leaf)?;
                 let fields = b.record(b.data[x][1]);
                 // Every field the leaf reads is there; every other one
                 // copies, so dropping the variant drops nothing.

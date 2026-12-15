@@ -1,0 +1,41 @@
+# @dump: own stdout
+# @build: std dev | std release | std release checked
+# A constant-return merge keeps a non-Copy enum's original construction
+# and transfers that selected owner through the value join without cloning.
+use std.meta.inline
+use std.rt.Drop
+use std.rt.cycle.marking
+
+let drops: usize = 0
+
+enum Mark:
+    A
+    B
+
+impl !Copy for Mark
+
+impl Drop for Mark:
+    fn drop(&mut self) -> void:
+        if !marking():
+            drops += 1
+
+@inline
+fn pick(first: bool) -> Mark:
+    if first: return .A else: return .B
+
+@inline(.Never)
+fn observe(value: &Mark) -> usize:
+    match value:
+        .A => 1
+        .B => 2
+
+@inline(.Never)
+fn consume(first: bool) -> usize:
+    value := pick(first)
+    observe(&value)
+
+pub fn main() -> void $ Console:
+    first := consume(true)
+    println("$first $drops")
+    second := consume(false)
+    println("$second $drops")
