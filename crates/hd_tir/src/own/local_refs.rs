@@ -31,7 +31,7 @@ struct Origin {
 
 fn copy(origin: Option<&Origin>) -> Option<Origin> {
     origin.map(|origin| {
-        super::flow::charge(1 + origin.fields.len());
+        crate::ir::flow::charge(1 + origin.fields.len());
         origin.clone()
     })
 }
@@ -61,7 +61,7 @@ fn through(
         return None;
     }
     for step in steps {
-        super::flow::charge(1);
+        crate::ir::flow::charge(1);
         if !matches!(step, Proj::Field(_)) || origin.fields.len() == FIELDS {
             return None;
         }
@@ -91,7 +91,7 @@ pub(super) fn run(
     // shared-place work before scanning any path; budget exhaustion keeps
     // the original storage and dynamic checks, as alias exhaustion does.
     for i in 0..n {
-        super::flow::charge(1);
+        crate::ir::flow::charge(1);
         if b.tags[i].operands().0 == Op::Place {
             let p = b.view(b.data[i][0]);
             if p.to - p.from > u32_of(2 * FIELDS) {
@@ -99,7 +99,7 @@ pub(super) fn run(
             }
         }
     }
-    super::flow::charge(n + b.local_ty.len() + b.cap_local.len());
+    crate::ir::flow::charge(n + b.local_ty.len() + b.cap_local.len());
     let mut eligible: Vec<_> = b
         .local_ty
         .iter()
@@ -110,7 +110,7 @@ pub(super) fn run(
     }
     let mut stores = vec![0usize; b.local_ty.len()];
     for i in 0..n {
-        super::flow::charge(1);
+        crate::ir::flow::charge(1);
         if b.tags[i] == Tag::Store {
             let p = b.view(b.data[i][0]);
             if p.whole()
@@ -124,7 +124,7 @@ pub(super) fn run(
     let mut locals = vec![None; b.local_ty.len()];
     let mut rewritten = vec![None; n];
     for i in 0..n {
-        super::flow::charge(1);
+        crate::ir::flow::charge(1);
         let [a, w] = b.data[i];
         if matches!(b.tags[i], Tag::Read | Tag::Store | Tag::Ref) {
             rewritten[i] = through(b, a, &values, &locals);
@@ -154,7 +154,7 @@ pub(super) fn run(
                         let fields: Vec<_> = p
                             .steps(b)
                             .take(FIELDS + 1)
-                            .inspect(|_| super::flow::charge(1))
+                            .inspect(|_| crate::ir::flow::charge(1))
                             .collect();
                         (fields.len() <= FIELDS
                             && fields.iter().all(|p| matches!(p, Proj::Field(_))))
@@ -186,7 +186,7 @@ pub(super) fn run(
     }
     let mut ops: Vec<Operand> = Vec::new();
     for i in 0..n {
-        super::flow::charge(1);
+        crate::ir::flow::charge(1);
         if b.tags[i] == Tag::Ref
             && values[i].is_none()
             && let Root::Local(l) = b.view(b.data[i][0]).root
@@ -195,7 +195,7 @@ pub(super) fn run(
         }
         super::operands(b, i, &mut ops);
         for op in &ops {
-            super::flow::charge(1);
+            crate::ir::flow::charge(1);
             let Some(origin) = &values[op.value as usize] else {
                 continue;
             };
@@ -236,7 +236,7 @@ pub(super) fn run(
     topo.build(b);
     edits.clear();
     for i in 0..n {
-        super::flow::charge(1);
+        crate::ir::flow::charge(1);
         if values[i].as_ref().is_some_and(|o| !bad[o.local as usize]) {
             edits.remove(u32_of(i));
             continue;
@@ -377,7 +377,7 @@ mod tests {
             for width in [1, 100, 1000] {
                 let mut b = generated(width, depth, 0, false);
                 let input = b.len() + b.extra.len();
-                let (out, work) = super::super::flow::work::measure(|| {
+                let (out, work) = crate::ir::flow::work::measure(|| {
                     run(
                         &mut b,
                         &Facts,
@@ -421,7 +421,7 @@ mod tests {
         }
         let mut b = generated(1, 20, 20, false);
         let input = b.len() + b.extra.len();
-        let (out, work) = super::super::flow::work::measure(|| {
+        let (out, work) = crate::ir::flow::work::measure(|| {
             run(
                 &mut b,
                 &Facts,

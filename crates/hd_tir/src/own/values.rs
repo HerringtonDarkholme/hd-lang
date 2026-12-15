@@ -205,7 +205,7 @@ fn local_read(b: &Body, v: usize, places: &mut hd_base::HashMap<u32, bool>) -> b
         let p = b.view(b.data[v][0]);
         matches!(p.root, Root::Local(_))
             && p.steps(b)
-                .inspect(|_| super::flow::charge(1))
+                .inspect(|_| crate::ir::flow::charge(1))
                 .all(|s| matches!(s, Proj::Field(_) | Proj::Variant(_)))
     })
 }
@@ -971,7 +971,7 @@ mod forwarding_cost_tests {
                 reads.extra.push(u32_of(words.len()));
                 reads.extra.extend(words);
                 let mut places = hd_base::HashMap::default();
-                let ((), steps) = super::super::flow::work::measure(|| {
+                let ((), steps) = crate::ir::flow::work::measure(|| {
                     for _ in 0..width {
                         let r = node(
                             &mut reads,

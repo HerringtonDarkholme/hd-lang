@@ -20,7 +20,7 @@
 //! does not: once it moves, that value is what it reads.
 //!
 //! One backward liveness walk over the structured control flow
-//! (`own::flow`), one bit per root and one per candidate: O(N × B / 64)
+//! (`ir::flow`), one bit per root and one per candidate: O(N × B / 64)
 //! for N instructions and B bits, plus each access's overlap test against
 //! its base's roots and each candidate's test of the candidates whose
 //! roots overlap its own, which share its base. A body with a `defer` keeps its borrows: its suite
@@ -28,8 +28,8 @@
 
 use hd_base::SliceSort as _;
 
-use super::flow::{Backward, BitArena, Flow, backward};
 use super::{OwnCx, Tri, operands, owned_value};
+use crate::ir::flow::{Backward, BitArena, Flow, backward};
 use crate::ir::{
     Body, BodyKind, Loc, NONE, Op, PlaceRoot, Proj, ReadMode, Ref, Tag, local_flags, u32_of,
 };

@@ -35,7 +35,7 @@ impl Places {
         // a local reference variable requires observing its mutable
         // address, which the census below invalidates.
         for i in 0..b.len() {
-            super::flow::charge(1);
+            crate::ir::flow::charge(1);
             if let Some((l, whole)) = b.stored_local(i) {
                 let entry = &mut out.stores[l.idx()];
                 entry.0 += 1;
@@ -51,7 +51,7 @@ impl Places {
         // A parameter binding whose address is observed, or which is assigned,
         // may later name another object. It cannot seed a parameter-only proof.
         for (index, local) in super::params(b).into_iter().enumerate() {
-            super::flow::charge(1);
+            crate::ir::flow::charge(1);
             let l = local as usize;
             if out.stores[l].0 == 0
                 && !out.ambiguous[l]
@@ -61,7 +61,7 @@ impl Places {
             }
         }
         for (l, &flags) in b.local_flags.iter().enumerate() {
-            super::flow::charge(1);
+            crate::ir::flow::charge(1);
             out.ambiguous[l] |= flags & (local_flags::PARAM | local_flags::CAPTURED_ASSIGNED) != 0;
         }
         // A read whose value may stay in its place: a `borrow`, and until
@@ -74,7 +74,7 @@ impl Places {
             _ => false,
         };
         for i in 0..b.len() {
-            super::flow::charge(1);
+            crate::ir::flow::charge(1);
             let [a, w] = b.data[i];
             out.reference_sources[i] = match b.tags[i] {
                 Tag::Read => {
@@ -231,7 +231,7 @@ impl Places {
             _ => return false,
         };
         for (at, step) in p.steps(b).enumerate() {
-            super::flow::charge(1);
+            crate::ir::flow::charge(1);
             match step {
                 // Only an exact known local address proves this dereference.
                 // Fields of a reference-bearing aggregate and further derefs
@@ -324,7 +324,7 @@ mod tests {
             }
             let root = b.close_block(block, None, Ty::VOID, n);
             let body = b.finish(root, &[]).map_err(|e| format!("{e:?}"))?;
-            let ((), work) = super::super::flow::work::measure(|| {
+            let ((), work) = crate::ir::flow::work::measure(|| {
                 let places = Places::new(&body);
                 for target in targets {
                     assert!(places.get(&body, target));

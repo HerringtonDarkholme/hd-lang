@@ -110,14 +110,14 @@ pub enum HandleOrigin {
 }
 
 fn through(writes: Writes, arguments: &[Origin], handles: &[HandleOrigin]) -> Writes {
-    super::flow::charge(1);
+    crate::ir::flow::charge(1);
     let mut out = Writes {
         external: writes.external,
         ..Writes::default()
     };
     let mut parameters = writes.parameters;
     while parameters != 0 {
-        super::flow::charge(1);
+        crate::ir::flow::charge(1);
         let index = parameters.trailing_zeros() as usize;
         parameters &= parameters - 1;
         out.join(arguments.get(index).copied().unwrap_or_default().writes());
@@ -127,7 +127,7 @@ fn through(writes: Writes, arguments: &[Origin], handles: &[HandleOrigin]) -> Wr
     }
     let mut requirements = writes.handles;
     while requirements != 0 {
-        super::flow::charge(1);
+        crate::ir::flow::charge(1);
         let index = requirements.trailing_zeros() as usize;
         requirements &= requirements - 1;
         out.join(match handles.get(index).copied().unwrap_or_default() {
@@ -160,7 +160,7 @@ impl Transfer {
                 handles,
             } => through(effects, references, handles),
             Self::Any(writes) => {
-                super::flow::charge(1);
+                crate::ir::flow::charge(1);
                 if effects.any() {
                     *writes
                 } else {
@@ -222,14 +222,14 @@ pub fn solve(equations: &[Equation]) -> Vec<Writes> {
     let mut queued = vec![false; equations.len()];
     let mut todo = VecDeque::new();
     for (caller, equation) in equations.iter().enumerate() {
-        super::flow::charge(1);
+        crate::ir::flow::charge(1);
         values.push(equation.direct);
         if equation.direct.any() {
             queued[caller] = true;
             todo.push_back(caller);
         }
         for call in &equation.calls {
-            super::flow::charge(1);
+            crate::ir::flow::charge(1);
             // ruled out: component construction assigns every internal callee
             // one dense node index before it builds the equations.
             assert!(
@@ -240,7 +240,7 @@ pub fn solve(equations: &[Equation]) -> Vec<Writes> {
         }
     }
     while let Some(callee) = todo.pop_front() {
-        super::flow::charge(1);
+        crate::ir::flow::charge(1);
         queued[callee] = false;
         let delta = values[callee].delta(sent[callee]);
         sent[callee] = values[callee];
@@ -352,7 +352,7 @@ mod tests {
                 }],
             })
             .collect();
-        let (out, work) = super::super::flow::work::measure(|| solve(&equations));
+        let (out, work) = crate::ir::flow::work::measure(|| solve(&equations));
         assert!(out.iter().all(|effect| *effect
             == Writes {
                 external: false,
@@ -388,7 +388,7 @@ mod tests {
                     });
                 }
             }
-            let (out, work) = super::super::flow::work::measure(|| solve(&equations));
+            let (out, work) = crate::ir::flow::work::measure(|| solve(&equations));
             assert!(out.iter().all(|&effect| effect == Writes::parameter(0)));
             assert!(work <= 12 * width * depth, "{width} x {depth}: {work}");
             work
@@ -455,7 +455,7 @@ mod tests {
                     });
                 }
             }
-            let (out, work) = super::super::flow::work::measure(|| solve(&equations));
+            let (out, work) = crate::ir::flow::work::measure(|| solve(&equations));
             assert!(out.iter().all(|effect| *effect == Writes::handle(0)));
             assert!(work <= 12 * width * depth, "{width}x{depth}: {work}");
             work

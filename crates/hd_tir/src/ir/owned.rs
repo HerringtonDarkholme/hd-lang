@@ -61,7 +61,7 @@ use super::{
     Topology, TypeWord, VerifyError, local_flags, place, record_type_words, ref_word, sub_flags,
     u32_of, verify_structure,
 };
-use crate::own::flow::{
+use crate::ir::flow::{
     Backward, BitArena, Flow, Forward, Suites, backward_blocks, charge, forward, get_bit, set_bit,
 };
 use crate::own::parts::Slots;
@@ -3215,7 +3215,7 @@ mod sub_body_metadata_tests {
             let mut costs = Vec::new();
             for width in [100, 1_000] {
                 let (body, matrix_bytes) =
-                    crate::own::flow::work::storage_peak(|| owned_closures(width, depth));
+                    crate::ir::flow::work::storage_peak(|| owned_closures(width, depth));
                 let body = body?;
                 // Each captured cell occurs only in its creator and child;
                 // the former Cartesian product allocated 400,020,000 rows.
@@ -3253,7 +3253,7 @@ mod sub_body_metadata_tests {
                             && body.data[i][1] == ReadMode::Move as u32)
                 );
                 let (errors, work) =
-                    crate::own::flow::work::measure(|| verify_owned(&body, &crate::own::tests::Cx));
+                    crate::ir::flow::work::measure(|| verify_owned(&body, &crate::own::tests::Cx));
                 assert!(errors.is_empty(), "first error: {:?}", errors.first());
                 costs.push(work);
             }

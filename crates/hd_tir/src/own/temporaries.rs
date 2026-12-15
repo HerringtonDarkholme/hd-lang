@@ -67,7 +67,7 @@ fn normalize(
 ) -> Result<(), String> {
     let direct = |body: &Body, i: usize| source(body, i).filter(|value| *value < body.len());
     let found = (0..body.len()).any(|i| {
-        super::flow::charge(1);
+        crate::ir::flow::charge(1);
         direct(body, i).is_some()
     });
     if !found {
@@ -82,9 +82,9 @@ fn normalize(
     tables.seen.clear();
     tables.seen.resize(body.len(), false);
     tables.pending.clear();
-    super::flow::charge(2 * body.len());
+    crate::ir::flow::charge(2 * body.len());
     for i in 0..body.len() {
-        super::flow::charge(1);
+        crate::ir::flow::charge(1);
         let Some(value) = direct(body, i) else {
             continue;
         };
@@ -98,7 +98,7 @@ fn normalize(
         }
     }
     while let Some(value) = tables.pending.pop() {
-        super::flow::charge(1);
+        crate::ir::flow::charge(1);
         let Root::Value(parent) = body.view(body.data[value][0]).root else {
             continue;
         };
@@ -116,7 +116,7 @@ fn normalize(
         (tables.sources[i] != NONE).then_some(tables.sources[i] as usize)
     };
     let planned = tables.sources.iter().any(|source| {
-        super::flow::charge(1);
+        crate::ir::flow::charge(1);
         *source != NONE
     });
     if !planned {
@@ -131,14 +131,14 @@ fn normalize(
     tables.first.resize(body.len(), NONE);
     tables.nested.clear();
     tables.nested.resize(body.len(), false);
-    super::flow::charge(3 * body.len() + body.extra.len());
+    crate::ir::flow::charge(3 * body.len() + body.extra.len());
     edits.clear();
     let instructions = body.len();
     // Delay a move only when every borrower is a statement of the source's
     // own block. Use execution positions, not instruction numbering. One
     // earlier nested borrower forces placement immediately after the source.
     for i in 0..instructions {
-        super::flow::charge(1);
+        crate::ir::flow::charge(1);
         if let Some(value) = candidate(tables, i) {
             if topo.blk[value] == topo.blk[i] {
                 tables.first[value] = tables.first[value].min(topo.pos[i]);
@@ -148,7 +148,7 @@ fn normalize(
         }
     }
     for i in 0..instructions {
-        super::flow::charge(1);
+        crate::ir::flow::charge(1);
         let Some(value) = candidate(tables, i) else {
             continue;
         };
@@ -200,7 +200,7 @@ fn normalize(
             body.extra[rewritten as usize + 1] = place::ROOT_LOCAL;
             body.extra[rewritten as usize + 2] = local;
             tables.places[word] = rewritten;
-            super::flow::charge(words);
+            crate::ir::flow::charge(words);
             rewritten
         } else {
             tables.places[word]
@@ -214,7 +214,7 @@ fn normalize(
     // keep a second owner of that field. An access before the owner's store
     // keeps the value.
     for i in 0..instructions {
-        super::flow::charge(1);
+        crate::ir::flow::charge(1);
         if !matches!(body.tags[i], Tag::Read | Tag::Ref | Tag::Store | Tag::Drop) {
             continue;
         }
@@ -242,7 +242,7 @@ fn normalize(
             body.extra[rewritten as usize + 1] = place::ROOT_LOCAL;
             body.extra[rewritten as usize + 2] = tables.owners[value];
             tables.places[word] = rewritten;
-            super::flow::charge(words);
+            crate::ir::flow::charge(words);
         }
         body.data[i][0] = tables.places[word];
     }
@@ -277,7 +277,7 @@ mod tests {
     const LOCAL_REF: Ty = Ty(81);
 
     fn apply(body: &mut Body) -> Result<usize, String> {
-        let (out, work) = crate::own::flow::work::measure(|| {
+        let (out, work) = crate::ir::flow::work::measure(|| {
             normalize(
                 body,
                 |body, i| reference_value(body, i, |ty| ty == LOCAL_REF),

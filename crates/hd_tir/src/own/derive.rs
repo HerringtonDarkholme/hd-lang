@@ -25,8 +25,8 @@
 
 use hd_base::SliceSort as _;
 
-use super::flow::{Backward, BitArena, Flow, backward};
 use super::{Loc, OwnCx, Pass, Role, Tri, fill, moves_value, operands, splice};
+use crate::ir::flow::{Backward, BitArena, Flow, backward};
 use crate::ir::{
     Body, BodyKind, DEREF, IntrinsicOp, NONE, PlaceRoot, Proj, Providers, ReadMode, Ref, Root, Tag,
     Topology, local_flags, ref_word, sub_flags, u32_of,
@@ -914,13 +914,13 @@ fn wrappers(b: &Body, t: &mut Tables, sources: &[u32]) {
     fill(&mut t.wrapper, labels, NONE);
     fill(&mut t.scope_of, b.len(), NONE);
     for (i, &source) in sources.iter().enumerate() {
-        super::flow::charge(1);
+        crate::ir::flow::charge(1);
         if b.tags[i] == Tag::Scope && source != NONE {
             t.scope_of[b.data[i][0] as usize] = u32_of(i);
         }
     }
     for l in 0..labels {
-        super::flow::charge(1);
+        crate::ir::flow::charge(1);
         let blk = b.label_inst[l] as usize;
         t.wrapper[l] = t.scope_of.get(blk).copied().unwrap_or(NONE);
     }
@@ -1889,7 +1889,7 @@ pub(super) fn lend_copied_parameters(
     let params = super::params(b);
     let mut eligible = vec![false; b.local_ty.len()];
     for &p in params.iter().take(64) {
-        super::flow::charge(1);
+        crate::ir::flow::charge(1);
         let local = t.l[p as usize];
         let ty = b.local_ty[p as usize];
         eligible[p as usize] = !local.unowned
@@ -1904,7 +1904,7 @@ pub(super) fn lend_copied_parameters(
         return false;
     }
     if b.tags.iter().any(|&tag| {
-        super::flow::charge(1);
+        crate::ir::flow::charge(1);
         tag.is_await()
     }) {
         return false;
@@ -1927,7 +1927,7 @@ pub(super) fn lend_copied_parameters(
     let mut last_mutation = None;
     let mut ops = Vec::new();
     for i in 0..b.len() {
-        super::flow::charge(1);
+        crate::ir::flow::charge(1);
         let tag = b.tags[i];
         let mut mutation = matches!(
             tag,
@@ -1946,7 +1946,7 @@ pub(super) fn lend_copied_parameters(
             || tag == Tag::Call && b.callee(i).is_none_or(|c| !cx.call_reads_storage_only(&c));
         operands(b, i, &mut ops);
         for op in &ops {
-            super::flow::charge(1);
+            crate::ir::flow::charge(1);
             let consumes = match op.role {
                 Role::Consume | Role::Tail => true,
                 // A place read, reference or match may move a field through
@@ -1972,7 +1972,7 @@ pub(super) fn lend_copied_parameters(
     let mut copied = vec![false; b.local_ty.len()];
     let mut moved_from = vec![NONE; b.len()];
     for i in 0..b.len() {
-        super::flow::charge(1);
+        crate::ir::flow::charge(1);
         if b.tags[i] == Tag::Read
             && b.data[i][1] == ReadMode::Copy as u32
             && needed[i]
@@ -2014,7 +2014,7 @@ pub(super) fn lend_copied_parameters(
     // Borrowed-result calls may instead take over the input's count in
     // the later retains pass, so the operand census preserves that donor.
     for (yes, copied) in eligible.iter_mut().zip(copied) {
-        super::flow::charge(1);
+        crate::ir::flow::charge(1);
         *yes &= copied;
     }
     if !eligible.iter().any(|&yes| yes) {
@@ -2023,7 +2023,7 @@ pub(super) fn lend_copied_parameters(
     // Clear only the original parameter's owner. Each Read copy remains
     // a copy and each owned local keeps its existing drop and COW check.
     for i in 0..b.len() {
-        super::flow::charge(1);
+        crate::ir::flow::charge(1);
         if moved_from[i] != NONE && eligible[moved_from[i] as usize] {
             b.data[i][1] = ReadMode::Borrow as u32;
         }
@@ -2294,7 +2294,7 @@ pub(crate) fn local_lending_calls(
     counts: &[u32],
     last: &[u32],
 ) -> Vec<u32> {
-    let visit = || super::flow::charge(1);
+    let visit = || crate::ir::flow::charge(1);
     let mut calls = vec![NONE; b.len()];
     let mut work = Vec::new();
     for v in 0..b.len() {
@@ -2607,7 +2607,7 @@ pub(crate) fn frame_lending_roots(
     };
     let mut references = |ty| {
         *types.entry(ty).or_insert_with(|| {
-            super::flow::charge(1);
+            crate::ir::flow::charge(1);
             let holds = cx.holds_ref(ty);
             (holds, !holds || cx.counted_refs_only(ty))
         })
@@ -3029,7 +3029,7 @@ mod lending_tests {
             let mut visits = 0;
             let sources = b.scope_forwarders(|| visits += 1);
             assert_eq!(visits, 2 * b.len());
-            visits += super::super::flow::work::measure(|| wrappers(&b, &mut t, &sources)).1;
+            visits += crate::ir::flow::work::measure(|| wrappers(&b, &mut t, &sources)).1;
             assert_eq!(t.wrapper, expected);
             assert_eq!(visits, 3 * b.len() + b.label_inst.len());
             let mut source_visits = 0;
@@ -3339,7 +3339,7 @@ mod lending_tests {
                     drop: Tri::No,
                 };
                 let topo = Topology::new(&b);
-                let (lent, work) = super::super::flow::work::measure(|| {
+                let (lent, work) = crate::ir::flow::work::measure(|| {
                     let edits = &mut splice::Tables::default();
                     lend_copied_parameters(&mut b, &facts, &topo, &mut t, edits)
                 });
@@ -3537,7 +3537,7 @@ mod lending_tests {
                     }
                 }
             }
-            let (calls, visits) = super::super::flow::work::measure(|| {
+            let (calls, visits) = crate::ir::flow::work::measure(|| {
                 local_lending_calls(&body, &ReadOnly, &counts, &last)
             });
             assert!(references.iter().all(|&r| calls[r] != NONE));
@@ -3603,7 +3603,7 @@ mod lending_tests {
                 assert!(work <= 5 * body.len() + 4 * body.local_ty.len());
                 assert!(expected.iter().all(|&value| roots[value] == source.raw()));
                 let neutral = count_neutral_stores(&body, &ReadOnly);
-                let (lends, queries) = super::super::flow::work::measure(|| {
+                let (lends, queries) = crate::ir::flow::work::measure(|| {
                     frame_lending_roots(&body, &ReadOnly, &roots, &neutral)
                 });
                 assert!(lends[source.idx()]);

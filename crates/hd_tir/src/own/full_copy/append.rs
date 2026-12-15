@@ -296,7 +296,7 @@ mod tests {
                 members.push(callee);
             }
             members.push(root);
-            let (masks, work) = crate::own::flow::work::measure(|| Append::component(members));
+            let (masks, work) = crate::ir::flow::work::measure(|| Append::component(members));
             assert_eq!(masks, vec![u64::MAX >> 1; width + 1]);
             assert!((width..=10 * width).contains(&work));
         }
@@ -312,7 +312,7 @@ mod tests {
                 members.push(member);
             }
             members[0].observe(0);
-            let (masks, work) = crate::own::flow::work::measure(|| Append::component(members));
+            let (masks, work) = crate::ir::flow::work::measure(|| Append::component(members));
             assert_eq!(masks, vec![2; size]);
             assert!((size..=6 * size).contains(&work));
         }

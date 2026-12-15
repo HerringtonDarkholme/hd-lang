@@ -130,7 +130,7 @@ impl Tables {
             return;
         }
         facts.retain_mut(|x| {
-            super::flow::charge(1);
+            crate::ir::flow::charge(1);
             *x = self.new_of[*x as usize];
             *x != NONE
         });

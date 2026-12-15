@@ -208,13 +208,13 @@ pub(crate) fn verify(b: &Body, cx: &dyn OwnCx, topo: &Topology, mut err: impl Fn
             counts,
             errs: Vec::new(),
         };
-        let mut s = super::flow::Flow::default();
+        let mut s = crate::ir::flow::Flow::default();
         s.arena.words = (3 * walk.counts.len()).div_ceil(64);
         let st = s.arena.alloc(None);
         for k in 0..walk.counts.len() {
             s.arena.set(st, 3 * u32_of(k), true);
         }
-        if super::flow::forward(b, topo, &mut s, &mut walk, root, st) {
+        if crate::ir::flow::forward(b, topo, &mut s, &mut walk, root, st) {
             walk.out(root, &s.arena, st);
         }
         for (x, what) in walk.errs {
@@ -233,7 +233,7 @@ struct Exits {
 }
 
 impl Exits {
-    fn out(&mut self, x: u32, s: &super::flow::BitArena, st: usize) {
+    fn out(&mut self, x: u32, s: &crate::ir::flow::BitArena, st: usize) {
         for k in 0..u32_of(self.counts.len()) {
             if s.get(st, 3 * k) || s.get(st, 3 * k + 2) {
                 let what = "a boundary count is absent or repeated on a way out";
@@ -243,10 +243,10 @@ impl Exits {
     }
 }
 
-impl super::flow::Forward for Exits {
-    const SUITES: super::flow::Suites = super::flow::Suites::FromEnd { union: false };
+impl crate::ir::flow::Forward for Exits {
+    const SUITES: crate::ir::flow::Suites = crate::ir::flow::Suites::FromEnd { union: false };
 
-    fn stmt(&mut self, b: &Body, x: u32, s: &mut super::flow::BitArena, st: usize) {
+    fn stmt(&mut self, b: &Body, x: u32, s: &mut crate::ir::flow::BitArena, st: usize) {
         let i = x as usize;
         let counted = matches!(b.tags[i], Tag::Retain | Tag::Release);
         let Some(info) = Info::read(b, i).filter(|_| counted) else {
@@ -264,9 +264,9 @@ impl super::flow::Forward for Exits {
         }
     }
 
-    fn enter(&mut self, _: &Body, _: u32, _: &mut super::flow::BitArena, _: usize) {}
+    fn enter(&mut self, _: &Body, _: u32, _: &mut crate::ir::flow::BitArena, _: usize) {}
 
-    fn exit(&mut self, _: &Body, x: u32, s: &mut super::flow::BitArena, st: usize) {
+    fn exit(&mut self, _: &Body, x: u32, s: &mut crate::ir::flow::BitArena, st: usize) {
         self.out(x, s, st);
     }
 }

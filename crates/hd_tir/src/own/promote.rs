@@ -126,7 +126,7 @@ fn only_deref(b: &Body, value: u32, lending: &mut Lazy<'_>) -> bool {
         .get_or_insert_with(|| Lending::new(b, lending.reads));
     let mut uses = ReadThroughUses::default();
     index.users(value).iter().all(|&(j, role)| {
-        super::flow::charge(1);
+        crate::ir::flow::charge(1);
         let j = j as usize;
         index.reads_arg(b, j, role)
             || uses.permits(b, j, value)
@@ -193,7 +193,7 @@ impl<'a> Lending<'a> {
         let mut local_at = vec![0u32; n + 1];
         let mut stores = vec![0u32; n];
         for i in 0..b.len() {
-            super::flow::charge(1);
+            crate::ir::flow::charge(1);
             if let Some(l) = root(i) {
                 local_at[l + 1] += 1;
                 if b.tags[i] == Tag::Store && b.view(b.data[i][0]).whole() {
@@ -258,7 +258,7 @@ impl<'a> Lending<'a> {
     /// the address. Each value and local is visited from its one source.
     fn lent(&self, b: &Body, v: u32) -> bool {
         self.users(v).iter().all(|&(j, role)| {
-            super::flow::charge(1);
+            crate::ir::flow::charge(1);
             let j = j as usize;
             match b.tags[j] {
                 Tag::Store if role == Role::Consume => self.binding_lent(b, j, v),
@@ -289,7 +289,7 @@ impl<'a> Lending<'a> {
             && b.data[at][1] == value
             && !b.cap_local.iter().any(|c| c.raw() as usize == l)
             && self.places[lo as usize..hi as usize].iter().all(|&j| {
-                super::flow::charge(1);
+                crate::ir::flow::charge(1);
                 let j = j as usize;
                 let whole = b.view(b.data[j][0]).whole();
                 match b.tags[j] {
@@ -328,7 +328,7 @@ pub(super) struct ReadThroughUses {
 
 impl ReadThroughUses {
     pub(super) fn permits(&mut self, b: &Body, at: usize, value: u32) -> bool {
-        super::flow::charge(1);
+        crate::ir::flow::charge(1);
         let tag = b.tags[at];
         if matches!(
             tag,
@@ -339,7 +339,7 @@ impl ReadThroughUses {
             if place.root == Root::Value(value) {
                 return match tag {
                     Tag::Read => *self.places.entry(word).or_insert_with(|| {
-                        let mut steps = place.steps(b).inspect(|_| super::flow::charge(1));
+                        let mut steps = place.steps(b).inspect(|_| crate::ir::flow::charge(1));
                         steps.next() == Some(Proj::Deref)
                             && steps.all(|s| matches!(s, Proj::Field(_) | Proj::Variant(_)))
                     }),
@@ -435,14 +435,14 @@ pub fn promote(b: &Body, mask: u64, referent: impl Fn(Ty) -> Ty) -> Body {
     // than rescanning every earlier parameter read for each projection.
     let mut whole = vec![false; b.len()];
     for i in 0..b.len() {
-        super::flow::charge(1);
+        crate::ir::flow::charge(1);
         if b.tags[i] != Tag::Read {
             continue;
         }
         let Some(p) = b.decode_place(b.data[i][0]) else {
             continue;
         };
-        super::flow::charge(p.proj.len());
+        crate::ir::flow::charge(p.proj.len());
         if let crate::ir::PlaceRoot::Local(l) = p.root
             && p.proj.is_empty()
             && promoted.contains(&l.raw())
@@ -452,14 +452,14 @@ pub fn promote(b: &Body, mask: u64, referent: impl Fn(Ty) -> Ty) -> Body {
         }
     }
     for i in 0..b.len() {
-        super::flow::charge(1);
+        crate::ir::flow::charge(1);
         if b.tags[i] != Tag::Read {
             continue;
         }
         let Some(mut p) = b.decode_place(b.data[i][0]) else {
             continue;
         };
-        super::flow::charge(p.proj.len());
+        crate::ir::flow::charge(p.proj.len());
         let through = match p.root {
             crate::ir::PlaceRoot::Local(l) => promoted.contains(&l.raw()),
             crate::ir::PlaceRoot::Value(v) => whole.get(v.0 as usize).copied().unwrap_or(false),
@@ -608,12 +608,12 @@ impl Census {
             counts: vec![(0, 0); b.len()],
         };
         for l in &b.cap_local {
-            super::flow::charge(1);
+            crate::ir::flow::charge(1);
             out.captured[l.idx()] = true;
         }
         let mut ops = Vec::new();
         for i in 0..b.len() {
-            super::flow::charge(1);
+            crate::ir::flow::charge(1);
             if b.tags[i] == Tag::Ref
                 && let Root::Local(l) = b.view(b.data[i][0]).root
             {
@@ -624,7 +624,7 @@ impl Census {
             }
             super::operands(b, i, &mut ops);
             for op in &ops {
-                super::flow::charge(1);
+                crate::ir::flow::charge(1);
                 let entry = &mut out.counts[op.value as usize];
                 entry.0 += 1;
                 entry.1 = i;
@@ -921,7 +921,7 @@ mod projection_work_tests {
                 let root = b.close_block(block, None, Ty::VOID, n);
                 let body = b.finish(root, &[]).map_err(|e| format!("{e:?}"))?;
                 for through in [false, true] {
-                    let (mask, work) = super::super::flow::work::measure(|| {
+                    let (mask, work) = crate::ir::flow::work::measure(|| {
                         reading_params(&body, 1, through, &|_| None)
                     });
                     assert_eq!(mask, u64::from(!escape));
@@ -963,8 +963,7 @@ mod projection_work_tests {
             }
             let root = b.close_block(block, None, Ty::VOID, n);
             let body = b.finish(root, &[]).map_err(|e| format!("{e:?}"))?;
-            let (copy, work) =
-                super::super::flow::work::measure(|| promote(&body, 1, |_| Ty::STRING));
+            let (copy, work) = crate::ir::flow::work::measure(|| promote(&body, 1, |_| Ty::STRING));
             assert_eq!(work, 2 * body.len() + 2 * width * (depth + 1));
             for value in projected {
                 let place = copy
@@ -1004,7 +1003,7 @@ mod projection_work_tests {
             let root = b.close_block(block, None, Ty::VOID, n);
             let body = b.finish(root, &[]).map_err(|e| format!("{e:?}"))?;
             let mut index = ReadThroughUses::default();
-            let ((), visits) = super::super::flow::work::measure(|| {
+            let ((), visits) = crate::ir::flow::work::measure(|| {
                 for r in reads {
                     assert!(index.permits(&body, r.0 as usize, reference.0));
                 }
@@ -1207,7 +1206,7 @@ mod lending_tests {
         for width in [100, 1_000, 10_000] {
             let b = body(width, Use::Lent)?;
             let (mask, work) =
-                super::super::flow::work::measure(|| read_through_params(&b, 1, &|_| None));
+                crate::ir::flow::work::measure(|| read_through_params(&b, 1, &|_| None));
             assert_eq!(mask, 1);
             assert!(work <= 4 * b.len(), "{work} for {} rows", b.len());
             per_row.push(work * 1_000 / b.len());

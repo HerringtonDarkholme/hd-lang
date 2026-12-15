@@ -138,7 +138,7 @@ impl<'a> EffectIndex<'a> {
         positions.sort_stable();
         for position in positions {
             let acc = &accesses[&position];
-            super::flow::charge(1 + acc.callees.len());
+            crate::ir::flow::charge(1 + acc.callees.len());
             if acc.any
                 || acc
                     .callees
@@ -153,14 +153,14 @@ impl<'a> EffectIndex<'a> {
                     .entry(ty)
                     .or_default()
                     .push((position, acc.owned_w.get(k).copied().unwrap_or(0)));
-                super::flow::charge(1);
+                crate::ir::flow::charge(1);
             }
             for (k, &ty) in acc.r.iter().enumerate() {
                 reads
                     .entry(ty)
                     .or_default()
                     .push((position, acc.owned_r.get(k).copied().unwrap_or(0)));
-                super::flow::charge(1);
+                crate::ir::flow::charge(1);
             }
             for &callee in &acc.callees {
                 let sites = calls.entry(callee).or_default();
@@ -184,14 +184,14 @@ impl<'a> EffectIndex<'a> {
                     .entry(ty)
                     .or_default()
                     .extend(positions.iter().map(|&p| (p, 0)));
-                super::flow::charge(positions.len());
+                crate::ir::flow::charge(positions.len());
             }
             for &ty in &effect.r {
                 reads
                     .entry(ty)
                     .or_default()
                     .extend(positions.iter().map(|&p| (p, 0)));
-                super::flow::charge(positions.len());
+                crate::ir::flow::charge(positions.len());
             }
         }
         index.writes = writes
@@ -207,11 +207,11 @@ impl<'a> EffectIndex<'a> {
 
     fn hits(positions: &[u32], from: u32, to: u32, excluded: &[u32]) -> bool {
         let start = positions.partition_point(|&position| {
-            super::flow::charge(1);
+            crate::ir::flow::charge(1);
             position < from
         });
         for &position in &positions[start..] {
-            super::flow::charge(1);
+            crate::ir::flow::charge(1);
             if position >= to {
                 return false;
             }
@@ -242,7 +242,7 @@ impl<'a> EffectIndex<'a> {
                     .get(&ty)
                     .is_some_and(|p| p.foreign(from, to, excluded, scope))
             || self.frequent.iter().any(|(effect, positions)| {
-                super::flow::charge(1);
+                crate::ir::flow::charge(1);
                 effect.meets(ty, exclusive) && Self::hits(positions, from, to, excluded)
             })
     }
@@ -1204,10 +1204,10 @@ mod tests {
             }
             let summaries = [(callee, summary)].into_iter().collect();
             let (index, indexed) =
-                super::super::flow::work::measure(|| EffectIndex::new(&accesses, &summaries));
+                crate::ir::flow::work::measure(|| EffectIndex::new(&accesses, &summaries));
             assert_eq!(index.frequent.len(), 1);
             assert!(index.writes.is_empty(), "do not expand a repeated summary");
-            let ((), probes) = super::super::flow::work::measure(|| {
+            let ((), probes) = crate::ir::flow::work::measure(|| {
                 for (i, ty) in (0..width).zip(types.cycle()) {
                     assert!(index.meets(i, i + 1, &[], ty, false, None));
                     assert!(!index.meets(i, i + 1, &[i], ty, true, None));

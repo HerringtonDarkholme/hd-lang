@@ -61,13 +61,13 @@
 //! ([`forward`]); per-item flags in dense tables. Its deletions join the
 //! pipeline's last rebuild.
 
-use super::flow::{BitArena, Flow, Forward, Suites, forward};
 use super::parts::{Slots, takes};
 use super::splice;
 use super::{
     Loc, Operand, OwnCx, Role, fill, lending_coercion, lending_read, operands, owned_value,
     takes_counts, tracked,
 };
+use crate::ir::flow::{BitArena, Flow, Forward, Suites, forward};
 use hd_base::SliceSort as _;
 use std::ops::Range;
 
@@ -648,7 +648,7 @@ impl Tables {
         }
         s.set(st, bit, true);
         if bit < self.nl {
-            super::flow::set_bit(&mut self.named, bit as usize, true);
+            crate::ir::flow::set_bit(&mut self.named, bit as usize, true);
         }
     }
 
@@ -729,7 +729,7 @@ impl Tables {
             && !self.addressed[l as usize]
             && let Some((bit, _)) = self.root_bit(b, a)
         {
-            super::flow::charge(1);
+            crate::ir::flow::charge(1);
             self.seen[i] = true;
             self.needed[i] |= s.get(st, bit) || self.sticky[bit as usize];
         }
@@ -1000,7 +1000,7 @@ mod empty_store_tests {
         let topo = Topology::new(&body);
         let mut tables = Tables::default();
         let mut edits = splice::Tables::default();
-        let ((), work) = super::super::flow::work::measure(|| {
+        let ((), work) = crate::ir::flow::work::measure(|| {
             run(
                 &mut body,
                 &topo,

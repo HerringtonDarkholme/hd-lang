@@ -279,7 +279,7 @@ pub(crate) fn after(b: &Body, topo: &Topology, i: usize) -> (u32, u32) {
     let counts = members[pos as usize..]
         .iter()
         .take_while(|&&m| {
-            super::flow::charge(1);
+            crate::ir::flow::charge(1);
             matches!(b.tags[m as usize], Tag::Retain | Tag::Release)
         })
         .count();

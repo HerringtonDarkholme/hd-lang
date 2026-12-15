@@ -23,8 +23,8 @@
 //! walk per sub-body over a bit per owner.
 
 use super::{Body, Op, Topology, VerifyError, err};
+use crate::ir::flow::{BitArena, Flow, Forward, Suites, forward, get_bit, set_bit};
 use crate::ir::{NONE, PlaceRoot, Ref, Root, Tag, u32_of};
-use crate::own::flow::{BitArena, Flow, Forward, Suites, forward, get_bit, set_bit};
 use crate::own::{CallMemory, OwnCx};
 use hd_base::SliceSort as _;
 

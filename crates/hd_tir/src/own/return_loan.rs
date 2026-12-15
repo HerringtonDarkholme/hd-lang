@@ -31,7 +31,7 @@ pub fn parameter(b: &Body) -> Option<u8> {
     let mut accept = |mut value: u32| -> Option<()> {
         allowed[Ref(value).as_inst()?.0 as usize] += 1;
         for _ in 0..16 {
-            super::flow::charge(1);
+            crate::ir::flow::charge(1);
             let i = Ref(value).as_inst()?.0 as usize;
             match *b.tags.get(i)? {
                 Tag::Read => {
@@ -76,7 +76,7 @@ pub fn parameter(b: &Body) -> Option<u8> {
     let mut ops = Vec::new();
     let mut starts = None;
     for (i, &forward) in forwards.iter().enumerate() {
-        super::flow::charge(1);
+        crate::ir::flow::charge(1);
         if b.tags[i].operands().0 == crate::ir::Op::Place {
             let p = b.view(b.data[i][0]);
             // The forwarded read uses it. A drop flag statement names the
@@ -153,7 +153,7 @@ fn forward_places_with(b: &mut Body, mut returned: impl FnMut(&crate::ir::Callee
     let mut sources: Vec<u32> = (0..b.len()).map(crate::ir::u32_of).collect();
     let mut found = false;
     for i in 0..b.len() {
-        super::flow::charge(1);
+        crate::ir::flow::charge(1);
         if b.tags[i] != Tag::Call {
             continue;
         }
@@ -181,7 +181,7 @@ fn forward_places_with(b: &mut Body, mut returned: impl FnMut(&crate::ir::Callee
     }
     let mut places = hd_base::HashMap::default();
     for i in 0..b.len() {
-        super::flow::charge(1);
+        crate::ir::flow::charge(1);
         if !matches!(b.tags[i], Tag::Read | Tag::Ref | Tag::Store) {
             continue;
         }
@@ -195,7 +195,7 @@ fn forward_places_with(b: &mut Body, mut returned: impl FnMut(&crate::ir::Callee
         }
         let new = *places.entry(old).or_insert_with(|| {
             let mut words = b.record(old).to_vec();
-            super::flow::charge(words.len());
+            crate::ir::flow::charge(words.len());
             words[1] = source;
             let at = crate::ir::u32_of(b.extra.len());
             b.extra.push(crate::ir::u32_of(words.len()));
@@ -475,7 +475,7 @@ mod tests {
                 b.data.push([record, NONE]);
                 b.ty.push(Ty::NEVER);
                 b.syn.resize(b.len(), NodeIdx::from_raw(1));
-                let (answer, work) = super::super::flow::work::measure(|| parameter(&b));
+                let (answer, work) = crate::ir::flow::work::measure(|| parameter(&b));
                 if depth < 16 {
                     assert_eq!(answer, Some(0));
                     assert_eq!(work, b.len() + width * (depth + 1));
@@ -540,7 +540,7 @@ mod forwarded_place_tests {
                 let (mut b, expected) = generated(width, depth);
                 let n = b.len();
                 let ((), work) =
-                    super::super::flow::work::measure(|| forward_places_with(&mut b, |_| Some(0)));
+                    crate::ir::flow::work::measure(|| forward_places_with(&mut b, |_| Some(0)));
                 assert_eq!(work, 2 * n + 4 * width);
                 assert_eq!(
                     b.tags.iter().filter(|&&t| t == Tag::Call).count(),

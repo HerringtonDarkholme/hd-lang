@@ -35,7 +35,7 @@ use hd_types::Ty;
 
 use crate::ir::{
     Body, Callee, CaptureMode, Coercion, IntrinsicOp, NONE, ReadMode, Ref, Root, Tag, Topology,
-    Word, slots, u32_of,
+    flow, u32_of,
 };
 
 pub use loop_entry::{EntryTest, entry_test, loop_statements, loop_test};
@@ -59,7 +59,6 @@ pub(crate) mod counts;
 pub(crate) mod derive;
 pub mod drop_flags;
 mod elaborate;
-pub mod flow;
 pub(crate) mod frame;
 pub mod full_copy;
 pub(crate) mod join_results;
@@ -637,45 +636,7 @@ pub mod return_loan;
 
 pub mod memory_effects;
 
-pub use crate::ir::{Loc, Role};
-
-/// One value operand of an instruction.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Operand {
-    pub value: u32,
-    pub role: Role,
-    pub at: Loc,
-}
-
-/// The value operands instruction `i` reads, in emission order, each with
-/// its role and position: its value and provider [`slots`], which are the
-/// operands of `Body::value_operands`, a call's providers, `With`'s and
-/// `ContextNew`'s provider values, a block's tail, and the value operands
-/// of control flow (a condition, a scrutinee, a `Return` or `Break`
-/// value). Constants and `NONE` are left out. One definition serves the
-/// passes, their verifier and the emitter, so all three agree on what a
-/// use is.
-pub fn operands(b: &Body, i: usize, out: &mut Vec<Operand>) {
-    out.clear();
-    let mut provider = 0;
-    slots(b, i, |at, value, slot| {
-        let role = match slot {
-            Word::Value(role) => role,
-            Word::Provider if b.tags[i] == Tag::ContextNew => {
-                // Pair slots are emitted in order, including constants,
-                // before the value-operand filter below.
-                let role = Role::Arg(provider);
-                provider += 1;
-                role
-            }
-            Word::Provider | Word::ProviderRef => Role::Lend,
-            Word::Block | Word::Inst => return,
-        };
-        if Ref(value).as_inst().is_some() && (value as usize) < b.len() {
-            out.push(Operand { value, role, at });
-        }
-    });
-}
+pub use crate::ir::{Loc, Operand, Role, operands};
 
 /// The uses of each value in compressed rows, into reused buffers: value
 /// `v`'s are `rows[at[v]..at[v + 1]]`, in instruction order, each its user
@@ -2517,7 +2478,7 @@ pub(crate) mod tests {
             true
         }
         fn counted(&self, ty: Ty) -> bool {
-            super::flow::charge(1);
+            crate::ir::flow::charge(1);
             ty == Ty::STRING || ty == LIST || ty == UNIQ || ty == OPEN || ty == HOOKED
         }
         fn plain_reference(&self, ty: Ty) -> bool {
@@ -2747,8 +2708,9 @@ pub(crate) mod tests {
             }
             let root = b.close_block(block, None, Ty::VOID, n);
             let body = b.finish(root, &[]).map_err(|e| format!("{e:?}"))?;
-            let (equation, work) =
-                super::flow::work::measure(|| super::WriteEffects::new(&body).equation(&LocalRefs));
+            let (equation, work) = crate::ir::flow::work::measure(|| {
+                super::WriteEffects::new(&body).equation(&LocalRefs)
+            });
             assert_eq!(equation.direct, Writes::parameter(0));
             assert!(work <= 40 * body.len(), "{width}x{depth}: {work}");
             Ok(work)
@@ -2845,7 +2807,7 @@ pub(crate) mod tests {
             let root = b.close_block(block, None, Ty::VOID, n);
             let body = b.finish(root, &[]).map_err(|e| format!("{e:?}"))?;
             let (effects, work) =
-                super::flow::work::measure(|| super::WriteEffects::new(&body).equation(&Raw));
+                crate::ir::flow::work::measure(|| super::WriteEffects::new(&body).equation(&Raw));
             let expected = match source {
                 0 => Writes::parameter(0),
                 _ => Writes::EXTERNAL,
@@ -2892,7 +2854,7 @@ pub(crate) mod tests {
             }
             let root = b.close_block(block, None, Ty::VOID, n);
             let body = b.finish(root, &[]).map_err(|e| format!("{e:?}"))?;
-            let (effects, work) = super::flow::work::measure(|| {
+            let (effects, work) = crate::ir::flow::work::measure(|| {
                 let effects = super::WriteEffects::new(&body);
                 for call in calls {
                     assert_eq!(
@@ -3859,7 +3821,7 @@ pub(crate) mod tests {
     fn the_flag_pass_works_linearly_past_a_run_of_drops() {
         let work = |n| {
             let mut body = flagged_after_counts(n);
-            let ((), work) = super::flow::work::measure(|| {
+            let ((), work) = crate::ir::flow::work::measure(|| {
                 crate::own::test_cx::run(&mut body, &Cx, &mut OwnScratch::default())
                     .expect("passes");
             });

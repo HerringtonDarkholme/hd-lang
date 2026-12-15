@@ -29,14 +29,14 @@ impl Owners {
         };
         let mut stores = vec![0u32; b.local_ty.len()];
         for i in 0..b.len() {
-            super::super::flow::charge(1);
+            crate::ir::flow::charge(1);
             if let Some((local, true)) = b.stored_local(i) {
                 stores[local.idx()] += 1;
             }
         }
         let mut source = vec![0];
         for &(local, argument) in &b.inlined.borrowed {
-            super::super::flow::charge(1);
+            crate::ir::flow::charge(1);
             let Some(argument) = Ref(argument)
                 .as_inst()
                 .map(|i| i.0 as usize)
@@ -62,7 +62,7 @@ impl Owners {
         let mut parents = vec![0; out.intervals.len()];
         let mut prefixes: HashMap<u32, Option<PlaceRoot>> = HashMap::default();
         for i in 0..b.len() {
-            super::super::flow::charge(1);
+            crate::ir::flow::charge(1);
             let owner = if let Some(local) = b.local_read(i) {
                 // Only the explicit copied parameter forwards this context.
                 // A store into any ordinary local does not propagate it.
@@ -74,7 +74,7 @@ impl Owners {
             } else if b.tags[i] == Tag::Ref {
                 let root = *prefixes.entry(b.data[i][0]).or_insert_with(|| {
                     let p = b.decode_place(b.data[i][0])?;
-                    super::super::flow::charge(p.proj.len());
+                    crate::ir::flow::charge(p.proj.len());
                     (p.proj.first() == Some(&Proj::Deref)
                         && p.proj[1..]
                             .iter()
@@ -101,14 +101,14 @@ impl Owners {
         }
         // Reuse the IR's linear counting-sort adjacency, without one
         // separately allocated child vector per borrowed parameter.
-        super::super::flow::charge(parents.len()); // buckets' prefix sum
+        crate::ir::flow::charge(parents.len()); // buckets' prefix sum
         let (at, children) = crate::ir::buckets(parents.len(), |node| {
-            super::super::flow::charge(1);
+            crate::ir::flow::charge(1);
             if node == 0 { NONE } else { parents[node] }
         });
         let (mut next, mut stack) = (0, vec![(0, false)]);
         while let Some((node, close)) = stack.pop() {
-            super::super::flow::charge(1);
+            crate::ir::flow::charge(1);
             if close {
                 out.intervals[node as usize].1 = next;
             } else {
@@ -173,12 +173,12 @@ impl Positions {
         // These positions already required sorting in EffectIndex. Charge
         // that inherited O(k log k) work separately from the linear tree.
         rows.sort_stable_by(|a, b| {
-            super::super::flow::charge(1);
+            crate::ir::flow::charge(1);
             a.cmp(b)
         });
         let n = rows.len();
         let owned = rows.iter().any(|r| {
-            super::super::flow::charge(1);
+            crate::ir::flow::charge(1);
             r.1 != 0
         });
         let mut out = Self {
@@ -193,11 +193,11 @@ impl Positions {
             return out;
         }
         for (i, &(_, owner)) in rows.iter().enumerate() {
-            super::super::flow::charge(1);
+            crate::ir::flow::charge(1);
             out.owners[n + i] = (owner, owner);
         }
         for i in (1..n).rev() {
-            super::super::flow::charge(1);
+            crate::ir::flow::charge(1);
             out.owners[i] = Self::join(out.owners[2 * i], out.owners[2 * i + 1]);
         }
         out
@@ -219,11 +219,11 @@ impl Positions {
                 return false;
             }
             let mut l = self.positions.partition_point(|&p| {
-                super::super::flow::charge(1);
+                crate::ir::flow::charge(1);
                 p < from
             }) + self.positions.len();
             let mut r = self.positions.partition_point(|&p| {
-                super::super::flow::charge(1);
+                crate::ir::flow::charge(1);
                 p < to
             }) + self.positions.len();
             if l == r {
@@ -235,7 +235,7 @@ impl Positions {
             }
             let mut range = (u32::MAX, 0);
             while l < r {
-                super::super::flow::charge(1);
+                crate::ir::flow::charge(1);
                 if l & 1 != 0 {
                     range = Self::join(range, self.owners[l]);
                     l += 1;
@@ -332,7 +332,7 @@ mod tests {
             let mut previous = 0;
             for width in [100, 1000] {
                 let mut b = chain(width, depth);
-                let (_, work) = super::super::super::flow::work::measure(|| Owners::new(&b));
+                let (_, work) = crate::ir::flow::work::measure(|| Owners::new(&b));
                 let words = b.len() + b.extra.len() + b.local_ty.len() + b.inlined.borrowed.len();
                 assert!(work <= 8 * words, "{width}/{depth}: {work}/{words}");
                 if previous != 0 {
@@ -340,7 +340,7 @@ mod tests {
                 }
                 previous = work;
                 b.inlined.borrowed.clear();
-                let (_, empty) = super::super::super::flow::work::measure(|| Owners::new(&b));
+                let (_, empty) = crate::ir::flow::work::measure(|| Owners::new(&b));
                 assert_eq!(empty, 0);
             }
         }
@@ -360,7 +360,7 @@ mod tests {
             }
             let mut body = b.body_mut().clone();
             body.inlined.borrowed = roles;
-            let (owners, work) = super::super::super::flow::work::measure(|| Owners::new(&body));
+            let (owners, work) = crate::ir::flow::work::measure(|| Owners::new(&body));
             assert!(work <= 8 * (body.len() + body.extra.len() + body.local_ty.len() + width));
             for (k, &(local, origin)) in body.inlined.borrowed.iter().enumerate() {
                 let scope = owners

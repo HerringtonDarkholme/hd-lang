@@ -50,8 +50,8 @@
 
 use hd_base::{HashMap, SliceSort as _};
 
-use super::flow::{Backward, BitArena, Flow, Forward, Suites, backward_blocks, forward};
 use super::{Operand, OwnCx, Role, operands, splice};
+use crate::ir::flow::{Backward, BitArena, Flow, Forward, Suites, backward_blocks, forward};
 use crate::ir::{Body, DEREF, Loc, NONE, Nest, ReadMode, Ref, Root, Tag, Topology, place, u32_of};
 
 /// What a value reaches: (root, the place's steps, whether the value is

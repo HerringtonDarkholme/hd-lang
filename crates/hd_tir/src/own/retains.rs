@@ -210,7 +210,7 @@ pub(crate) fn returned_ends(
     }
     let mut candidates = Vec::new();
     for (i, &tag) in b.tags.iter().enumerate() {
-        super::flow::charge(1);
+        crate::ir::flow::charge(1);
         if tag == Tag::Call
             && let Some(callee) = b.callee(i)
             && let Some(k) = cx.shared_argument(&callee)
@@ -238,7 +238,7 @@ pub(crate) fn returned_ends(
     // one `Break` ([`Body::wrapper_value`]), by the wrapped block.
     let mut wrapper_of = HashMap::default();
     for s in 0..b.len() {
-        super::flow::charge(1);
+        crate::ir::flow::charge(1);
         if b.wrapper_value(s).is_some() {
             wrapper_of.insert(b.data[s][0], u32_of(s));
         }
@@ -248,7 +248,7 @@ pub(crate) fn returned_ends(
     let mut heap_changed = false;
     let mut breaks = vec![0usize; b.label_inst.len()];
     for i in 0..b.len() {
-        super::flow::charge(1);
+        crate::ir::flow::charge(1);
         let tag = b.tags[i];
         if tag == Tag::Break {
             breaks[b.data[i][0] as usize] += 1;
@@ -314,7 +314,7 @@ pub(crate) fn returned_ends(
         }
         super::operands(b, i, &mut ops);
         for op in &ops {
-            super::flow::charge(1);
+            crate::ir::flow::charge(1);
             let v = op.value as usize;
             if tag == end && whole_value(b, u32_of(i), op.value) {
                 if ends[v].replace(u32_of(i)).is_some() {
@@ -345,7 +345,7 @@ pub(crate) fn returned_ends(
         }
     }
     for &(i, k, _) in &candidates {
-        super::flow::charge(1);
+        crate::ir::flow::charge(1);
         let Some(&arg) = b.call_args(i).get(k) else {
             continue;
         };
@@ -377,7 +377,7 @@ pub(crate) fn returned_ends(
         // from the one `Break` that ends its block.
         let mut w = i;
         while let Some(s) = forward[w] {
-            super::flow::charge(1);
+            crate::ir::flow::charge(1);
             if invalid[w] || ends[w].is_some() || stores[w].is_some() {
                 break;
             }
@@ -418,7 +418,7 @@ pub(crate) fn returned_ends(
         .map(|&t| t == Tag::Call || t == Tag::CallValue)
         .collect();
     for (i, k, carries) in candidates {
-        super::flow::charge(1);
+        crate::ir::flow::charge(1);
         if answer[i].is_some() {
             owned[i] = false;
             continue;
@@ -463,7 +463,7 @@ pub(crate) fn returned_ends(
             continue;
         }
         for _ in 0..16 {
-            super::flow::charge(1);
+            crate::ir::flow::charge(1);
             let Some(r) = Ref(source).as_inst() else {
                 break;
             };
@@ -540,7 +540,7 @@ fn runs_after(topo: &Topology, d: u32, e: u32) -> bool {
         .map(|x| (topo.blk[x as usize], topo.pos[x as usize]))
         .collect();
     for x in up(d) {
-        super::flow::charge(1);
+        crate::ir::flow::charge(1);
         let blk = topo.blk[x as usize];
         if blk == NONE {
             break;
@@ -1087,9 +1087,8 @@ mod tests {
                     b.data[drop as usize] = [place, NONE];
                 }
                 let topo = Topology::new(&b);
-                let (answer, work) = super::super::flow::work::measure(|| {
-                    returned_ends(&b, &Facts, &topo, Tag::Drop)
-                });
+                let (answer, work) =
+                    crate::ir::flow::work::measure(|| returned_ends(&b, &Facts, &topo, Tag::Drop));
                 for (call, drop, _) in cases {
                     assert_eq!(answer[call as usize], (depth < 16).then_some(drop));
                 }

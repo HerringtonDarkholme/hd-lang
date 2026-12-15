@@ -5,7 +5,7 @@
 //! [`Body::value_operands`], the verifier's constant rows and the
 //! emitter's alias check all read operands through [`slots`].
 
-use super::{Body, NONE, Op, Tag, place};
+use super::{Body, NONE, Op, Ref, Tag, place};
 use Layout as L;
 
 /// How an instruction uses one of its value operands.
@@ -238,4 +238,42 @@ pub(super) fn place_words(b: &Body, at: u32, mut f: impl FnMut(u32, Loc)) {
     {
         f(word(rec + 1), Loc::Extra(rec + 1));
     }
+}
+
+/// One value operand of an instruction.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Operand {
+    pub value: u32,
+    pub role: Role,
+    pub at: Loc,
+}
+
+/// The value operands instruction `i` reads, in emission order, each with
+/// its role and position: its value and provider [`slots`], which are the
+/// operands of `Body::value_operands`, a call's providers, `With`'s and
+/// `ContextNew`'s provider values, a block's tail, and the value operands
+/// of control flow (a condition, a scrutinee, a `Return` or `Break`
+/// value). Constants and `NONE` are left out. One definition serves the
+/// passes, their verifier and the emitter, so all three agree on what a
+/// use is.
+pub fn operands(b: &Body, i: usize, out: &mut Vec<Operand>) {
+    out.clear();
+    let mut provider = 0;
+    slots(b, i, |at, value, slot| {
+        let role = match slot {
+            Word::Value(role) => role,
+            Word::Provider if b.tags[i] == Tag::ContextNew => {
+                // Pair slots are emitted in order, including constants,
+                // before the value-operand filter below.
+                let role = Role::Arg(provider);
+                provider += 1;
+                role
+            }
+            Word::Provider | Word::ProviderRef => Role::Lend,
+            Word::Block | Word::Inst => return,
+        };
+        if Ref(value).as_inst().is_some() && (value as usize) < b.len() {
+            out.push(Operand { value, role, at });
+        }
+    });
 }

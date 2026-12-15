@@ -15,6 +15,7 @@ use hd_base::{
 use hd_types::{Ty, TyList};
 
 mod copy;
+pub mod flow;
 pub mod guard;
 mod lift;
 pub mod marks;
@@ -34,7 +35,7 @@ pub use nest::{Nest, buckets, csr};
 pub use owned::verify_owned;
 pub(crate) use owned::{owned_guard, param_flag_starts};
 pub use root::{RootTables, root_places};
-pub use slots::{Loc, Role, Word, slot_words, slots};
+pub use slots::{Loc, Operand, Role, Word, operands, slot_words, slots};
 pub use stores::{FieldStores, LocalStores};
 pub use tag_map::{TagMap, TagTest};
 pub use topo::Topology;

@@ -22,7 +22,7 @@ use hd_base::{HashMap, LocalId};
 use hd_types::Ty;
 
 use super::{Body, CaptureMode, NONE, PlaceRoot, Proj, ReadMode, Tag, Topology, VerifyError};
-use crate::own::flow::{BitArena, Flow, Forward, Suites, forward};
+use crate::ir::flow::{BitArena, Flow, Forward, Suites, forward};
 use crate::own::{Operand, operands};
 
 /// The invariant [`verify_marks`] reports.

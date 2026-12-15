@@ -58,20 +58,20 @@ impl RecursiveBindings {
     #[must_use]
     pub fn new(b: &Body) -> Self {
         let mut addressed = vec![false; b.local_ty.len()];
-        super::flow::charge(b.local_ty.len());
+        crate::ir::flow::charge(b.local_ty.len());
         for &(_, capture) in &b.inlined.shared {
             addressed[b.cap_local[capture as usize].idx()] = true;
-            super::flow::charge(1);
+            crate::ir::flow::charge(1);
         }
         for i in 0..b.len() {
-            super::flow::charge(1);
+            crate::ir::flow::charge(1);
             if b.tags[i] != Tag::Ref {
                 continue;
             }
             let Some(place) = b.decode_place(b.data[i][0]) else {
                 continue;
             };
-            super::flow::charge(place.proj.len());
+            crate::ir::flow::charge(place.proj.len());
             if let crate::ir::PlaceRoot::Local(l) = place.root
                 && place.proj.iter().all(|s| matches!(s, Proj::Field(_)))
             {
@@ -81,14 +81,14 @@ impl RecursiveBindings {
         let mut recursive = vec![false; b.local_ty.len()];
         let mut own = vec![None; b.len()];
         for (ci, slot) in own.iter_mut().enumerate() {
-            super::flow::charge(1);
+            crate::ir::flow::charge(1);
             if b.tags[ci] != Tag::Closure || b.syn[ci] == hd_base::NodeIdx::NONE {
                 continue;
             }
             let rec = b.record(b.data[ci][1]);
             let (start, n) = (rec[0] as usize, rec[1] as usize);
             for &l in &b.cap_local[start..start + n] {
-                super::flow::charge(1);
+                crate::ir::flow::charge(1);
                 if b.local_flags[l.idx()] & crate::ir::local_flags::SHORT != 0
                     && b.local_syn[l.idx()] == b.syn[ci]
                     && !addressed[l.idx()]
@@ -293,7 +293,7 @@ fn cell_kinds(b: &Body) -> Vec<Storage> {
     let mut out = vec![all; b.local_ty.len()];
     if b.kind == BodyKind::Init {
         for i in 0..b.len() {
-            super::flow::charge(1);
+            crate::ir::flow::charge(1);
             if b.tags[i] == Tag::Ref
                 && b.data[i][1] & ref_word::LOCAL != 0
                 && let Some(l) = b.local_in_place(b.data[i][0])
@@ -323,9 +323,9 @@ pub(crate) fn run(b: &mut Body, topo: &Topology, cx: &dyn OwnCx, framed: bool) {
     // it on by value to a crossing needs none.
     let mut made_shared = hd_base::HashSet::default();
     let mut needs_cell = hd_base::HashSet::default();
-    super::flow::charge(n + b.sub_root.len());
+    crate::ir::flow::charge(n + b.sub_root.len());
     let (refs, shared) = census(b, cx, &recursive, &topo.sub, |i| {
-        super::flow::charge(1);
+        crate::ir::flow::charge(1);
         let sub = topo.sub[i];
         if let Some(l) = root_of(b, cx, i) {
             needs_cell.insert((sub, l));
@@ -335,14 +335,14 @@ pub(crate) fn run(b: &mut Body, topo: &Topology, cx: &dyn OwnCx, framed: bool) {
             if kind == Op::Place
                 && let Root::Local(l) = b.view(word).root
             {
-                super::flow::charge(1);
+                crate::ir::flow::charge(1);
                 uses[l as usize].push(sub);
             }
         }
         if b.tags[i] == Tag::Closure {
             let child = b.data[i][0];
             for (l, shared) in captures(b, i, &recursive) {
-                super::flow::charge(1);
+                crate::ir::flow::charge(1);
                 uses[l.idx()].extend([sub, child]);
                 if shared {
                     made_shared.insert((sub, l.idx()));
@@ -354,7 +354,7 @@ pub(crate) fn run(b: &mut Body, topo: &Topology, cx: &dyn OwnCx, framed: bool) {
         }
     });
     for &(sub, capture) in &b.inlined.shared {
-        super::flow::charge(1);
+        crate::ir::flow::charge(1);
         let l = b.cap_local[capture as usize].idx();
         uses[l].push(sub.raw());
         needs_cell.insert((sub.raw(), l));
@@ -379,12 +379,12 @@ pub(crate) fn run(b: &mut Body, topo: &Topology, cx: &dyn OwnCx, framed: bool) {
         // Visiting locals in order makes each sub-body's rows sorted without
         // sorting or scanning all locals again for every closure.
         for (l, subs) in uses.into_iter().enumerate() {
-            super::flow::charge(1);
+            crate::ir::flow::charge(1);
             if !roots[l] && !shared[l] {
                 continue;
             }
             for sub in subs {
-                super::flow::charge(1);
+                crate::ir::flow::charge(1);
                 let s = sub as usize;
                 if s >= rows.len()
                     || seen[s] == u32_of(l)
@@ -757,7 +757,7 @@ mod tests {
     /// body's.
     #[test]
     fn cell_kinds_take_one_walk_of_an_initializer() {
-        use super::super::flow::work::measure;
+        use crate::ir::flow::work::measure;
         for n in [100, 1_000] {
             let mut b = referenced_calls(n);
             let kinds = |kind| vec![kind; n as usize];
@@ -840,7 +840,7 @@ mod tests {
     fn recursive_capture_census_counts_linear_work() {
         for width in [100, 1_000] {
             let b = recursive_body(width);
-            let (index, work) = super::super::flow::work::measure(|| RecursiveBindings::new(&b));
+            let (index, work) = crate::ir::flow::work::measure(|| RecursiveBindings::new(&b));
             assert_eq!(work, 4 * width);
             for l in 0..width {
                 assert_eq!(
@@ -897,8 +897,7 @@ mod tests {
             // and the captures it reads ([`RecursiveBindings::new`]).
             let census = b.local_ty.len() + 2 * b.len() + b.cap_local.len();
             for framed in [false, true] {
-                let ((), work) =
-                    super::super::flow::work::measure(|| run(&mut b, &topo, &cx, framed));
+                let ((), work) = crate::ir::flow::work::measure(|| run(&mut b, &topo, &cx, framed));
                 assert_eq!(b.storage, expected);
                 assert!(work <= 12 * width + 16 + census, "{width} closures: {work}");
                 if !framed {

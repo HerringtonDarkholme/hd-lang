@@ -11,7 +11,7 @@
 //! a field declared `&mut`. A use of the binding after a move on some path
 //! is `use-of-moved-value`, until an assignment gives it a value again. The
 //! paths are the forward walk over the structured control flow that the
-//! ownership passes use (`hd_tir::own::flow`).
+//! ownership passes use (`hd_tir::ir::flow`).
 
 use hd_base::StageResult;
 use hd_base::{HashMap, HashSet, LocalId, SliceSort as _};
@@ -19,8 +19,8 @@ use hd_diag::Code;
 use hd_resolve::{Item, ItemData};
 use hd_syntax::SyntaxKind;
 use hd_tir::Callee;
+use hd_tir::ir::flow::{BitArena, Flow, Forward, Suites, forward};
 use hd_tir::ir::{Body, NONE, PlaceRoot, Proj, ReadMode, Ref, Role, Tag, Topology};
-use hd_tir::own::flow::{BitArena, Flow, Forward, Suites, forward};
 use hd_types::ANON_SUM;
 use hd_types::AdtId;
 use hd_types::{CopyDecl, ParamRef, Ty, TyData, Types};

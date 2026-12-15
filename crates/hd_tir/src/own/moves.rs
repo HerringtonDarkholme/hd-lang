@@ -81,9 +81,9 @@
 
 use hd_base::SliceSort as _;
 
-use super::flow::{Backward, BitArena, Flow, backward};
 use super::frame::UseKind;
 use super::{Operand, OwnCx, Role, Tri, fill, operands, owned_value, splice, tracked};
+use crate::ir::flow::{Backward, BitArena, Flow, backward};
 use crate::ir::{
     Body, CaptureMode, NONE, PlaceView, Proj, ReadMode, Root, Tag, Topology, place, u32_of,
 };
@@ -1287,7 +1287,7 @@ mod tests {
         let (mut b, reads, last) = loop_reads(width, depth);
         let topo = Topology::new(&b);
         let mut tables = Tables::default();
-        let (found, work) = super::super::flow::work::measure(|| {
+        let (found, work) = crate::ir::flow::work::measure(|| {
             last_uses(&mut b, &topo, &super::super::tests::Cx, &mut tables)
         });
         assert!(found);

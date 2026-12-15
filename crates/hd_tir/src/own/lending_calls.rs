@@ -20,10 +20,10 @@ impl Calls {
         let mut last = vec![NONE; b.len()];
         let mut ops = Vec::new();
         for i in 0..b.len() {
-            super::flow::charge(1);
+            crate::ir::flow::charge(1);
             operands(b, i, &mut ops);
             for op in &ops {
-                super::flow::charge(1);
+                crate::ir::flow::charge(1);
                 if op.role != Role::Dropped {
                     counts[op.value as usize] += 1;
                     last[op.value as usize] = u32_of(i);
@@ -40,13 +40,13 @@ impl Calls {
         let calls = derive::local_lending_calls(b, cx, &self.counts, &self.last);
         let mut out = vec![NONE; b.len()];
         for block in 0..b.len() {
-            super::flow::charge(1);
+            crate::ir::flow::charge(1);
             if b.tags[block] != Tag::Block {
                 continue;
             }
             let mut endpoint = NONE;
             for &word in b.record(b.data[block][0]).iter().rev() {
-                super::flow::charge(1);
+                crate::ir::flow::charge(1);
                 let i = word as usize;
                 match b.tags[i] {
                     Tag::Call => {
@@ -179,7 +179,7 @@ mod tests {
         for (width, depth) in [(1, 1), (1000, 1), (1, 20), (1000, 20)] {
             let (body, _) = body(width, depth, 0)?;
             let cx = Cx(Cell::new(false));
-            let (effects, work) = super::super::flow::work::measure(|| {
+            let (effects, work) = crate::ir::flow::work::measure(|| {
                 let effects = WriteEffects::new(&body);
                 assert!(!effects.writes(&cx));
                 effects

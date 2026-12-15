@@ -9,7 +9,7 @@
 //! at a point while one of its holders is (rustc's NLL `Borrows`, whose
 //! loans go out of scope where their region stops being live). Liveness is
 //! a backward walk over the structured control flow
-//! ([`super::flow::backward`]), one bit per holder: a value is live from
+//! ([`crate::ir::flow::backward`]), one bit per holder: a value is live from
 //! its definition to its last use, a local from a read to the whole store
 //! that replaces it. At the solved fixed point one lexical pass closes a
 //! loan at each edge from a point where it is live to one where it is
@@ -29,8 +29,8 @@ use hd_base::NodeIdx;
 use hd_base::SliceSort as _;
 use hd_types::Ty;
 
-use super::flow::{BitArena, Flow, backward};
 use super::splice::{BatchInsert, insert_batch};
+use crate::ir::flow::{BitArena, Flow, backward};
 use crate::ir::{Body, NONE, Ref, Root, Tag, Topology, loan_word, local_flags, u32_of};
 
 /// A run-time loan site: the instruction whose loans it takes, and its
@@ -566,7 +566,7 @@ fn bit(row: &[u64], b: u32) -> bool {
     row[(b / 64) as usize] & (1 << (b % 64)) != 0
 }
 
-impl super::flow::Backward for Walk<'_> {
+impl crate::ir::flow::Backward for Walk<'_> {
     fn recording(&mut self, record: bool) {
         self.record = record;
         self.afters.clear();
@@ -683,11 +683,11 @@ impl super::flow::Backward for Walk<'_> {
 #[cfg(test)]
 mod tests {
     use super::{Holder, Site, place};
+    use crate::ir::flow::work;
     use crate::ir::{
         Body, BodyKind, NONE, Place, PlaceRoot, Proj, ReadMode, Tag, TirBuilder, local_flags,
         place as pw, u32_of,
     };
-    use crate::own::flow::work;
     use hd_base::{DefId, NodeIdx, Symbol};
     use hd_types::Ty;
 

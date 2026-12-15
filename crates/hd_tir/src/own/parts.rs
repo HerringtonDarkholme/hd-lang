@@ -33,7 +33,7 @@ impl EmptyVariants {
         let mut out = Self::default();
         let mut addressed = HashSet::default();
         for i in 0..b.len() {
-            super::flow::charge(1);
+            crate::ir::flow::charge(1);
             if matches!(b.tags[i], Tag::Ref | Tag::Store)
                 && let Some(v) = b.view(b.data[i][0]).value()
             {
@@ -45,7 +45,7 @@ impl EmptyVariants {
         let mut parts = Vec::new();
         let mut blocks: HashMap<u32, bool> = HashMap::default();
         for x in 0..b.len() {
-            super::flow::charge(1);
+            crate::ir::flow::charge(1);
             if b.tags[x] != Tag::SwitchTag {
                 continue;
             }
@@ -77,7 +77,7 @@ impl EmptyVariants {
             blocks.clear();
             let mut remaining = info.nonempty;
             for case in cases.as_chunks::<2>().0 {
-                super::flow::charge(1);
+                crate::ir::flow::charge(1);
                 let (tag, block) = (case[0], case[1]);
                 let empty = if info.complete {
                     info.empty.get(tag as usize).copied().unwrap_or(false)
@@ -105,7 +105,7 @@ impl EmptyVariants {
                 .and_modify(|all| *all &= empty_default)
                 .or_insert(empty_default);
             for (&block, &empty) in &blocks {
-                super::flow::charge(1);
+                crate::ir::flow::charge(1);
                 if empty && block != NONE {
                     out.edges.insert((u32_of(x), block), value);
                 }
@@ -417,7 +417,7 @@ mod tests {
                     default = block(&mut b, &[sw]);
                 }
                 let (edges, visits) =
-                    super::super::flow::work::measure(|| EmptyVariants::build(&b, &cx));
+                    crate::ir::flow::work::measure(|| EmptyVariants::build(&b, &cx));
                 assert_eq!(cx.queries.get(), 1);
                 assert_eq!(cx.fields.get(), width);
                 assert_eq!(visits, 2 * b.len() + depth * (width + 1));
