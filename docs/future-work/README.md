@@ -16,6 +16,7 @@ action at a distance.
 Parked work is labelled `parked` on its own GitHub issue.
 
 - [Standard Library](STDLIB.md): the bar std meets and the shared module convention.
+- [TIR v3: structured SSA](TIR_SSA.md): owned SSA values with structured regions; proposal.
 
 Better native performance is a goal; its route (wasm2c and clang, or
 emitting C directly) is not chosen yet. Lowered TIR
