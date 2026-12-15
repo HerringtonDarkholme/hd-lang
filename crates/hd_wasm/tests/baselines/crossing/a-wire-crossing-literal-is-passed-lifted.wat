@@ -14,7 +14,7 @@
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "tracing" (global $tracing (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (import "fixture" "table0" (table $table0 26 funcref))
+  (import "fixture" "table0" (table $table0 21 funcref))
   (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $t3 i32) (local $t2 i32) (local $t1 i32) (local $t0 i32)
     ;; 26 |     println(demo(Image { width: 4, pixels: [1, 2, 3] }, 64))
     global.get $stack
@@ -120,17 +120,17 @@
   (func $demo (param $photo.width i32) (param $photo.pixels.buffer.ptr i32) (param $photo.pixels.buffer.capacity i32) (param $photo.pixels.len i32) (param $side i32) (result i32) (local $t0 i64) (local $code i32)
     ;; 22 |     small := run(fn() -> Image: Image { width: side, pixels: photo.pixels })
     i64.const 0
-    i32.const 1472 ;; &vtable[demo#1]
+    i32.const 1016 ;; &vtable[demo#1]
     call $"crossing_number[fn((u32, Image)) -> Image]"
     local.set $t0
     i32.const 40
     i32.const -2147483647
     call $rt:new/class-3
     local.tee $code
-    i32.const 21
+    i32.const 16
     i32.store $heap
     local.get $code
-    i32.const 1472 ;; &vtable[demo#1]
+    i32.const 1016 ;; &vtable[demo#1]
     i32.store $heap offset=4
     local.get $code
     local.get $side

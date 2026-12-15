@@ -2,19 +2,16 @@
 == @build: wasmtime release
 (module
   (import "fixture" "rt:panic" (func $rt:panic))
-  (import "fixture" "derive Ord for Point.cmp" (func $"derive Ord for Point.cmp" (param i32 i32) (result i32)))
-  (import "fixture" "Ordering.structure handle 0" (func $"Ordering.structure handle 0" (result i32)))
-  (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
-  (import "fixture" "Ordering.structure handle 1" (func $"Ordering.structure handle 1" (result i32)))
-  (import "fixture" "Ordering.structure handle 2" (func $"Ordering.structure handle 2" (result i32)))
   (import "fixture" "rt:release_spilled'1" (func $rt:release_spilled'1 (param i32 i32 i32)))
+  (import "fixture" "derive Ord for Point.cmp" (func $"derive Ord for Point.cmp" (param i32 i32) (result i32)))
+  (import "fixture" "derive Eq for Ordering.eq" (func $"derive Eq for Ordering.eq" (param i32 i32) (result i32)))
   (import "fixture" "derive Ord for Entry.cmp" (func $"derive Ord for Entry.cmp" (param i32 i32) (result i32)))
   (import "fixture" "rt:release_spilled'2" (func $rt:release_spilled'2 (param i32 i32 i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (import "fixture" "table0" (table $table0 19 funcref))
-  (func $ascending (param $points.buffer.ptr i32) (param $points.buffer.capacity i32) (param $points.len i32) (result i32) (local $n i32) (local $t1 i32) (local $value i32) (local $key i32) (local $t0 i32) (local $t3 i32) (local $t2 i32)
+  (import "fixture" "table0" (table $table0 5 funcref))
+  (func $ascending (param $points.buffer.ptr i32) (param $points.buffer.capacity i32) (param $points.len i32) (result i32) (local $n i32) (local $t1 i32) (local $value'1 i32) (local $key i32) (local $w.other i32) (local $value'2 i32) (local $t2 i32) (local $t0 i32) (local $t3 i32)
     ;; 33 |     let mut n = 0
     global.get $stack
     global.get $stack_limit
@@ -40,23 +37,23 @@
         i32.ge_u
         br_if 1
         local.get $t1
-        local.tee $value
+        local.tee $value'1
         i32.const 1
         i32.add
         local.set $t1
     ;; 35 |         if points[i - 1].cmp(&points[i]) == .Less:
-        local.get $value
+        local.get $value'1
         i32.const 1
         i32.sub
         local.tee $key
         local.get $points.len
         i32.ge_u
         if
-          i32.const 2388 ;; &"index-out-of-bounds"
+          i32.const 784 ;; &"index-out-of-bounds"
           i32.const 19
-          i32.const 2407 ;; &"list index out of bounds"
+          i32.const 803 ;; &"list index out of bounds"
           i32.const 24
-          i32.const 17
+          i32.const 3
           call_indirect $table0 (param i32 i32 i32 i32)
           unreachable
         end
@@ -65,20 +62,128 @@
         i32.const 8
         i32.mul
         i32.add
+        local.set $key
         local.get $points.buffer.ptr
-        local.get $value
+        local.get $value'1
         i32.const 8
         i32.mul
         i32.add
-        call $"derive Ord for Point.cmp"
-        local.set $value
+        local.set $value'1
+        block
+          block
+            block
+              br 1
+            end
+          end
+          block
+            br 1
+          end
+        end
+        local.get $value'1
+        i32.const 1
+        local.set $value'1
+        local.set $w.other
+        block
+          local.get $key
+          local.set $value'2
+          block
+            block
+              block
+                block
+                  local.get $value'2
+                  i32.load $heap
+                  local.set $value'2
+                  local.get $w.other
+                  i32.load $heap
+                  local.set $t2
+                  i32.const 1
+                  local.get $value'2
+                  local.get $t2
+                  i32.gt_s
+                  i32.add
+                  local.get $value'2
+                  local.get $t2
+                  i32.lt_s
+                  i32.sub
+                  local.tee $value'2
+                  local.set $t2
+                  block
+                    block
+                      block
+                        local.get $t2
+                        i32.const 1
+                        i32.eq
+                        br_if 0
+                        br 1
+                        unreachable
+                      end
+                      br 3
+                      br 1
+                    end
+                  end
+                  local.get $value'2
+                  local.set $value'1
+                  br 4
+                end
+              end
+              br 1
+            end
+          end
+          local.get $key
+          i32.const 4
+          i32.add
+          local.set $key
+          block
+            block
+              block
+                block
+                  local.get $w.other
+                  local.get $key
+                  i32.load $heap
+                  local.set $key
+                  i32.load $heap offset=4
+                  local.set $w.other
+                  i32.const 1
+                  local.get $key
+                  local.get $w.other
+                  i32.gt_s
+                  i32.add
+                  local.get $key
+                  local.get $w.other
+                  i32.lt_s
+                  i32.sub
+                  local.tee $key
+                  local.set $w.other
+                  block
+                    block
+                      block
+                        local.get $w.other
+                        i32.const 1
+                        i32.eq
+                        br_if 0
+                        br 1
+                        unreachable
+                      end
+                      br 3
+                      br 1
+                    end
+                  end
+                  local.get $key
+                  local.set $value'1
+                  br 4
+                end
+              end
+              br 1
+            end
+          end
+        end
     ;; 34 |     for i in 1..points.len():
         local.get $t0
         i64.const 0
         i64.store $heap
         local.get $t0
     ;; 35 |         if points[i - 1].cmp(&points[i]) == .Less:
-        local.get $value
+        local.get $value'1
     ;; 34 |     for i in 1..points.len():
         i32.store8 $heap offset=8
     ;; 35 |         if points[i - 1].cmp(&points[i]) == .Less:
@@ -95,63 +200,7 @@
                         br_table 0 1 2 2
                         unreachable
                       end
-                      call $"Ordering.structure handle 0"
-                      local.set $value
-                      block
-                        local.get $value
-                        i32.eqz
-                        br_if 0
-                        local.get $value
-                        i32.const 8
-                        i32.sub
-                        local.tee $key
-                        i32.load $heap
-                        local.tee $t2
-                        i32.const 1
-                        i32.gt_u
-                        if
-                          local.get $key
-                          local.get $t2
-                          i32.const 1
-                          i32.sub
-                          i32.store $heap
-                        else
-                          local.get $t2
-                          if
-                            local.get $value
-                            call $rt:release_ref
-                          end
-                        end
-                      end
                       br 2
-                    end
-                    call $"Ordering.structure handle 1"
-                    local.set $value
-                    block
-                      local.get $value
-                      i32.eqz
-                      br_if 0
-                      local.get $value
-                      i32.const 8
-                      i32.sub
-                      local.tee $key
-                      i32.load $heap
-                      local.tee $t2
-                      i32.const 1
-                      i32.gt_u
-                      if
-                        local.get $key
-                        local.get $t2
-                        i32.const 1
-                        i32.sub
-                        i32.store $heap
-                      else
-                        local.get $t2
-                        if
-                          local.get $value
-                          call $rt:release_ref
-                        end
-                      end
                     end
                     block
                       block
@@ -162,34 +211,6 @@
                       br 5
                     end
                     br 1
-                  end
-                  call $"Ordering.structure handle 2"
-                  local.set $value
-                  block
-                    local.get $value
-                    i32.eqz
-                    br_if 0
-                    local.get $value
-                    i32.const 8
-                    i32.sub
-                    local.tee $key
-                    i32.load $heap
-                    local.tee $t2
-                    i32.const 1
-                    i32.gt_u
-                    if
-                      local.get $key
-                      local.get $t2
-                      i32.const 1
-                      i32.sub
-                      i32.store $heap
-                    else
-                      local.get $t2
-                      if
-                        local.get $value
-                        call $rt:release_ref
-                      end
-                    end
                   end
                   block
                     block
@@ -204,16 +225,16 @@
               end
             end
             i32.const 1
-            local.set $value
+            local.set $value'1
             br 1
           end
           local.get $t3
-          local.set $value
+          local.set $value'1
         end
     ;; 36 |             n += 1
         local.get $n
     ;; 35 |         if points[i - 1].cmp(&points[i]) == .Less:
-        local.get $value
+        local.get $value'1
     ;; 36 |             n += 1
         i32.add
         local.set $n
@@ -234,19 +255,19 @@
     i32.add
     global.set $stack
   )
-  (func $extremes (param $points.buffer.ptr i32) (param $points.buffer.capacity i32) (param $points.len i32) (result i32) (local $n i32) (local $t1 i32) (local $value i32) (local $key i32) (local $t0 i32) (local $t4 i32) (local $t5 i32) (local $t2 i32) (local $t3 i32)
+  (func $extremes (param $points.buffer.ptr i32) (param $points.buffer.capacity i32) (param $points.len i32) (result i32) (local $n i32) (local $t1 i32) (local $value'1 i32) (local $key i32) (local $t0 i32) (local $w.other i32) (local $value'2 i32) (local $t2 i32) (local $t3 i32)
     ;; 47 |     let mut n = 0
     global.get $stack
     global.get $stack_limit
     i32.sub
-    i32.const 32
+    i32.const 48
     i32.lt_u
     if
       call $rt:panic
       unreachable
     end
     global.get $stack
-    i32.const 32
+    i32.const 48
     i32.sub
     local.tee $t0
     global.set $stack
@@ -268,23 +289,23 @@
           i32.ge_u
           br_if 1
           local.get $t1
-          local.tee $value
+          local.tee $value'1
           i32.const 1
           i32.add
           local.set $t1
     ;; 49 |         if points[i - 1].cmp(&points[i]) == .Less:
-          local.get $value
+          local.get $value'1
           i32.const 1
           i32.sub
           local.tee $key
           local.get $points.len
           i32.ge_u
           if
-            i32.const 2388 ;; &"index-out-of-bounds"
+            i32.const 784 ;; &"index-out-of-bounds"
             i32.const 19
-            i32.const 2407 ;; &"list index out of bounds"
+            i32.const 803 ;; &"list index out of bounds"
             i32.const 24
-            i32.const 17
+            i32.const 3
             call_indirect $table0 (param i32 i32 i32 i32)
             unreachable
           end
@@ -294,7 +315,7 @@
           i32.mul
           i32.add
           local.get $points.buffer.ptr
-          local.get $value
+          local.get $value'1
           i32.const 8
           i32.mul
           i32.add
@@ -309,160 +330,151 @@
           local.get $key
     ;; 48 |     for i in 1..points.len():
           i32.store8 $heap offset=8
+          local.get $t0
+          i64.const 0
+          i64.store $heap offset=16
+          local.get $t0
     ;; 49 |         if points[i - 1].cmp(&points[i]) == .Less:
-          block
-            block
-              block
-                block
-                  block
-                    block
-                      block
-                        block
-                          local.get $t0
-                          i32.load8_u $heap offset=8
-                          br_table 0 1 2 2
-                          unreachable
-                        end
-                        call $"Ordering.structure handle 0"
-                        local.set $key
-                        block
-                          local.get $key
-                          i32.eqz
-                          br_if 0
-                          local.get $key
-                          i32.const 8
-                          i32.sub
-                          local.tee $t2
-                          i32.load $heap
-                          local.tee $t3
-                          i32.const 1
-                          i32.gt_u
-                          if
-                            local.get $t2
-                            local.get $t3
-                            i32.const 1
-                            i32.sub
-                            i32.store $heap
-                          else
-                            local.get $t3
-                            if
-                              local.get $key
-                              call $rt:release_ref
-                            end
-                          end
-                        end
-                        br 2
-                      end
-                      call $"Ordering.structure handle 1"
-                      local.set $key
-                      block
-                        local.get $key
-                        i32.eqz
-                        br_if 0
-                        local.get $key
-                        i32.const 8
-                        i32.sub
-                        local.tee $t2
-                        i32.load $heap
-                        local.tee $t3
-                        i32.const 1
-                        i32.gt_u
-                        if
-                          local.get $t2
-                          local.get $t3
-                          i32.const 1
-                          i32.sub
-                          i32.store $heap
-                        else
-                          local.get $t3
-                          if
-                            local.get $key
-                            call $rt:release_ref
-                          end
-                        end
-                      end
-                      block
-                        block
-                          br 1
-                        end
-                      end
-                      block
-                        br 5
-                      end
-                      br 1
-                    end
-                    call $"Ordering.structure handle 2"
-                    local.set $key
-                    block
-                      local.get $key
-                      i32.eqz
-                      br_if 0
-                      local.get $key
-                      i32.const 8
-                      i32.sub
-                      local.tee $t2
-                      i32.load $heap
-                      local.tee $t3
-                      i32.const 1
-                      i32.gt_u
-                      if
-                        local.get $t2
-                        local.get $t3
-                        i32.const 1
-                        i32.sub
-                        i32.store $heap
-                      else
-                        local.get $t3
-                        if
-                          local.get $key
-                          call $rt:release_ref
-                        end
-                      end
-                    end
-                    block
-                      block
-                        br 1
-                      end
-                    end
-                    block
-                      br 4
-                    end
-                  end
-                  br 1
-                end
-              end
-              i32.const 1
-              local.set $key
-              br 1
-            end
-            local.get $t4
-            local.set $key
-          end
+          i32.const 0
+    ;; 48 |     for i in 1..points.len():
+          i32.store8 $heap offset=24
     ;; 50 |             n += 1
           local.get $n
     ;; 49 |         if points[i - 1].cmp(&points[i]) == .Less:
-          local.get $key
+          local.get $t0
+          i32.const 8
+          i32.add
+          local.get $t0
+          i32.const 24
+          i32.add
+          call $"derive Eq for Ordering.eq"
     ;; 50 |             n += 1
           i32.add
           local.set $n
     ;; 51 |         if points[i].cmp(&points[0]) == .Greater:
           local.get $points.buffer.ptr
-          local.get $value
+          local.get $value'1
           i32.const 8
           i32.mul
           i32.add
+          local.set $value'1
+          block
+            block
+              block
+                br 1
+              end
+            end
+            block
+              br 1
+            end
+          end
           local.get $points.buffer.ptr
-          call $"derive Ord for Point.cmp"
+          i32.const 1
           local.set $key
+          local.set $w.other
+          block
+            local.get $value'1
+            local.set $value'2
+            block
+              block
+                block
+                  block
+                    local.get $value'2
+                    i32.load $heap
+                    local.set $value'2
+                    local.get $w.other
+                    i32.load $heap
+                    local.set $t2
+                    i32.const 1
+                    local.get $value'2
+                    local.get $t2
+                    i32.gt_s
+                    i32.add
+                    local.get $value'2
+                    local.get $t2
+                    i32.lt_s
+                    i32.sub
+                    local.tee $value'2
+                    local.set $t2
+                    block
+                      block
+                        block
+                          local.get $t2
+                          i32.const 1
+                          i32.eq
+                          br_if 0
+                          br 1
+                          unreachable
+                        end
+                        br 3
+                        br 1
+                      end
+                    end
+                    local.get $value'2
+                    local.set $key
+                    br 4
+                  end
+                end
+                br 1
+              end
+            end
+            local.get $value'1
+            i32.const 4
+            i32.add
+            local.set $value'1
+            block
+              block
+                block
+                  block
+                    local.get $w.other
+                    local.get $value'1
+                    i32.load $heap
+                    local.set $value'1
+                    i32.load $heap offset=4
+                    local.set $w.other
+                    i32.const 1
+                    local.get $value'1
+                    local.get $w.other
+                    i32.gt_s
+                    i32.add
+                    local.get $value'1
+                    local.get $w.other
+                    i32.lt_s
+                    i32.sub
+                    local.tee $value'1
+                    local.set $w.other
+                    block
+                      block
+                        block
+                          local.get $w.other
+                          i32.const 1
+                          i32.eq
+                          br_if 0
+                          br 1
+                          unreachable
+                        end
+                        br 3
+                        br 1
+                      end
+                    end
+                    local.get $value'1
+                    local.set $key
+                    br 4
+                  end
+                end
+                br 1
+              end
+            end
+          end
     ;; 48 |     for i in 1..points.len():
           local.get $t0
           i64.const 0
-          i64.store $heap offset=16
+          i64.store $heap offset=32
           local.get $t0
     ;; 51 |         if points[i].cmp(&points[0]) == .Greater:
           local.get $key
     ;; 48 |     for i in 1..points.len():
-          i32.store8 $heap offset=24
+          i32.store8 $heap offset=40
     ;; 51 |         if points[i].cmp(&points[0]) == .Greater:
           block
             block
@@ -473,37 +485,9 @@
                       block
                         block
                           local.get $t0
-                          i32.load8_u $heap offset=24
+                          i32.load8_u $heap offset=40
                           br_table 0 1 2 2
                           unreachable
-                        end
-                        call $"Ordering.structure handle 0"
-                        local.set $key
-                        block
-                          local.get $key
-                          i32.eqz
-                          br_if 0
-                          local.get $key
-                          i32.const 8
-                          i32.sub
-                          local.tee $t2
-                          i32.load $heap
-                          local.tee $t3
-                          i32.const 1
-                          i32.gt_u
-                          if
-                            local.get $t2
-                            local.get $t3
-                            i32.const 1
-                            i32.sub
-                            i32.store $heap
-                          else
-                            local.get $t3
-                            if
-                              local.get $key
-                              call $rt:release_ref
-                            end
-                          end
                         end
                         block
                           block
@@ -515,34 +499,6 @@
                         end
                         br 2
                       end
-                      call $"Ordering.structure handle 1"
-                      local.set $key
-                      block
-                        local.get $key
-                        i32.eqz
-                        br_if 0
-                        local.get $key
-                        i32.const 8
-                        i32.sub
-                        local.tee $t2
-                        i32.load $heap
-                        local.tee $t3
-                        i32.const 1
-                        i32.gt_u
-                        if
-                          local.get $t2
-                          local.get $t3
-                          i32.const 1
-                          i32.sub
-                          i32.store $heap
-                        else
-                          local.get $t3
-                          if
-                            local.get $key
-                            call $rt:release_ref
-                          end
-                        end
-                      end
                       block
                         block
                           br 1
@@ -553,49 +509,21 @@
                       end
                       br 1
                     end
-                    call $"Ordering.structure handle 2"
-                    local.set $key
-                    block
-                      local.get $key
-                      i32.eqz
-                      br_if 0
-                      local.get $key
-                      i32.const 8
-                      i32.sub
-                      local.tee $t2
-                      i32.load $heap
-                      local.tee $t3
-                      i32.const 1
-                      i32.gt_u
-                      if
-                        local.get $t2
-                        local.get $t3
-                        i32.const 1
-                        i32.sub
-                        i32.store $heap
-                      else
-                        local.get $t3
-                        if
-                          local.get $key
-                          call $rt:release_ref
-                        end
-                      end
-                    end
                   end
                   br 1
                 end
               end
               i32.const 1
-              local.set $value
+              local.set $value'1
               br 1
             end
-            local.get $t5
-            local.set $value
+            local.get $t3
+            local.set $value'1
           end
     ;; 52 |             n += 1
           local.get $n
     ;; 51 |         if points[i].cmp(&points[0]) == .Greater:
-          local.get $value
+          local.get $value'1
     ;; 52 |             n += 1
           i32.add
           local.set $n
@@ -611,23 +539,23 @@
           i32.ge_u
           br_if 1
           local.get $t1
-          local.tee $value
+          local.tee $value'1
           i32.const 1
           i32.add
           local.set $t1
     ;; 49 |         if points[i - 1].cmp(&points[i]) == .Less:
-          local.get $value
+          local.get $value'1
           i32.const 1
           i32.sub
           local.tee $key
           local.get $points.len
           i32.ge_u
           if
-            i32.const 2388 ;; &"index-out-of-bounds"
+            i32.const 784 ;; &"index-out-of-bounds"
             i32.const 19
-            i32.const 2407 ;; &"list index out of bounds"
+            i32.const 803 ;; &"list index out of bounds"
             i32.const 24
-            i32.const 17
+            i32.const 3
             call_indirect $table0 (param i32 i32 i32 i32)
             unreachable
           end
@@ -637,21 +565,21 @@
           i32.mul
           i32.add
           local.set $key
-          local.get $value
+          local.get $value'1
           local.get $points.len
           i32.ge_u
           if
-            i32.const 2388 ;; &"index-out-of-bounds"
+            i32.const 784 ;; &"index-out-of-bounds"
             i32.const 19
-            i32.const 2407 ;; &"list index out of bounds"
+            i32.const 803 ;; &"list index out of bounds"
             i32.const 24
-            i32.const 17
+            i32.const 3
             call_indirect $table0 (param i32 i32 i32 i32)
             unreachable
           end
           local.get $key
           local.get $points.buffer.ptr
-          local.get $value
+          local.get $value'1
           i32.const 8
           i32.mul
           i32.add
@@ -666,174 +594,163 @@
           local.get $key
     ;; 48 |     for i in 1..points.len():
           i32.store8 $heap offset=8
+          local.get $t0
+          i64.const 0
+          i64.store $heap offset=16
+          local.get $t0
     ;; 49 |         if points[i - 1].cmp(&points[i]) == .Less:
-          block
-            block
-              block
-                block
-                  block
-                    block
-                      block
-                        block
-                          local.get $t0
-                          i32.load8_u $heap offset=8
-                          br_table 0 1 2 2
-                          unreachable
-                        end
-                        call $"Ordering.structure handle 0"
-                        local.set $key
-                        block
-                          local.get $key
-                          i32.eqz
-                          br_if 0
-                          local.get $key
-                          i32.const 8
-                          i32.sub
-                          local.tee $t2
-                          i32.load $heap
-                          local.tee $t3
-                          i32.const 1
-                          i32.gt_u
-                          if
-                            local.get $t2
-                            local.get $t3
-                            i32.const 1
-                            i32.sub
-                            i32.store $heap
-                          else
-                            local.get $t3
-                            if
-                              local.get $key
-                              call $rt:release_ref
-                            end
-                          end
-                        end
-                        br 2
-                      end
-                      call $"Ordering.structure handle 1"
-                      local.set $key
-                      block
-                        local.get $key
-                        i32.eqz
-                        br_if 0
-                        local.get $key
-                        i32.const 8
-                        i32.sub
-                        local.tee $t2
-                        i32.load $heap
-                        local.tee $t3
-                        i32.const 1
-                        i32.gt_u
-                        if
-                          local.get $t2
-                          local.get $t3
-                          i32.const 1
-                          i32.sub
-                          i32.store $heap
-                        else
-                          local.get $t3
-                          if
-                            local.get $key
-                            call $rt:release_ref
-                          end
-                        end
-                      end
-                      block
-                        block
-                          br 1
-                        end
-                      end
-                      block
-                        br 5
-                      end
-                      br 1
-                    end
-                    call $"Ordering.structure handle 2"
-                    local.set $key
-                    block
-                      local.get $key
-                      i32.eqz
-                      br_if 0
-                      local.get $key
-                      i32.const 8
-                      i32.sub
-                      local.tee $t2
-                      i32.load $heap
-                      local.tee $t3
-                      i32.const 1
-                      i32.gt_u
-                      if
-                        local.get $t2
-                        local.get $t3
-                        i32.const 1
-                        i32.sub
-                        i32.store $heap
-                      else
-                        local.get $t3
-                        if
-                          local.get $key
-                          call $rt:release_ref
-                        end
-                      end
-                    end
-                    block
-                      block
-                        br 1
-                      end
-                    end
-                    block
-                      br 4
-                    end
-                  end
-                  br 1
-                end
-              end
-              i32.const 1
-              local.set $key
-              br 1
-            end
-            local.get $t4
-            local.set $key
-          end
+          i32.const 0
+    ;; 48 |     for i in 1..points.len():
+          i32.store8 $heap offset=24
     ;; 50 |             n += 1
           local.get $n
     ;; 49 |         if points[i - 1].cmp(&points[i]) == .Less:
-          local.get $key
+          local.get $t0
+          i32.const 8
+          i32.add
+          local.get $t0
+          i32.const 24
+          i32.add
+          call $"derive Eq for Ordering.eq"
     ;; 50 |             n += 1
           i32.add
           local.set $n
     ;; 51 |         if points[i].cmp(&points[0]) == .Greater:
           local.get $points.buffer.ptr
-          local.get $value
+          local.get $value'1
           i32.const 8
           i32.mul
           i32.add
-          local.set $key
+          local.set $value'1
           i32.const 0
           local.get $points.len
           i32.ge_u
           if
-            i32.const 2388 ;; &"index-out-of-bounds"
+            i32.const 784 ;; &"index-out-of-bounds"
             i32.const 19
-            i32.const 2407 ;; &"list index out of bounds"
+            i32.const 803 ;; &"list index out of bounds"
             i32.const 24
-            i32.const 17
+            i32.const 3
             call_indirect $table0 (param i32 i32 i32 i32)
             unreachable
           end
-          local.get $key
+          block
+            block
+              block
+                br 1
+              end
+            end
+            block
+              br 1
+            end
+          end
           local.get $points.buffer.ptr
-          call $"derive Ord for Point.cmp"
+          i32.const 1
           local.set $key
+          local.set $w.other
+          block
+            local.get $value'1
+            local.set $value'2
+            block
+              block
+                block
+                  block
+                    local.get $value'2
+                    i32.load $heap
+                    local.set $value'2
+                    local.get $w.other
+                    i32.load $heap
+                    local.set $t2
+                    i32.const 1
+                    local.get $value'2
+                    local.get $t2
+                    i32.gt_s
+                    i32.add
+                    local.get $value'2
+                    local.get $t2
+                    i32.lt_s
+                    i32.sub
+                    local.tee $value'2
+                    local.set $t2
+                    block
+                      block
+                        block
+                          local.get $t2
+                          i32.const 1
+                          i32.eq
+                          br_if 0
+                          br 1
+                          unreachable
+                        end
+                        br 3
+                        br 1
+                      end
+                    end
+                    local.get $value'2
+                    local.set $key
+                    br 4
+                  end
+                end
+                br 1
+              end
+            end
+            local.get $value'1
+            i32.const 4
+            i32.add
+            local.set $value'1
+            block
+              block
+                block
+                  block
+                    local.get $w.other
+                    local.get $value'1
+                    i32.load $heap
+                    local.set $value'1
+                    i32.load $heap offset=4
+                    local.set $w.other
+                    i32.const 1
+                    local.get $value'1
+                    local.get $w.other
+                    i32.gt_s
+                    i32.add
+                    local.get $value'1
+                    local.get $w.other
+                    i32.lt_s
+                    i32.sub
+                    local.tee $value'1
+                    local.set $w.other
+                    block
+                      block
+                        block
+                          local.get $w.other
+                          i32.const 1
+                          i32.eq
+                          br_if 0
+                          br 1
+                          unreachable
+                        end
+                        br 3
+                        br 1
+                      end
+                    end
+                    local.get $value'1
+                    local.set $key
+                    br 4
+                  end
+                end
+                br 1
+              end
+            end
+          end
     ;; 48 |     for i in 1..points.len():
           local.get $t0
           i64.const 0
-          i64.store $heap offset=16
+          i64.store $heap offset=32
           local.get $t0
     ;; 51 |         if points[i].cmp(&points[0]) == .Greater:
           local.get $key
     ;; 48 |     for i in 1..points.len():
-          i32.store8 $heap offset=24
+          i32.store8 $heap offset=40
     ;; 51 |         if points[i].cmp(&points[0]) == .Greater:
           block
             block
@@ -844,37 +761,9 @@
                       block
                         block
                           local.get $t0
-                          i32.load8_u $heap offset=24
+                          i32.load8_u $heap offset=40
                           br_table 0 1 2 2
                           unreachable
-                        end
-                        call $"Ordering.structure handle 0"
-                        local.set $key
-                        block
-                          local.get $key
-                          i32.eqz
-                          br_if 0
-                          local.get $key
-                          i32.const 8
-                          i32.sub
-                          local.tee $t2
-                          i32.load $heap
-                          local.tee $t3
-                          i32.const 1
-                          i32.gt_u
-                          if
-                            local.get $t2
-                            local.get $t3
-                            i32.const 1
-                            i32.sub
-                            i32.store $heap
-                          else
-                            local.get $t3
-                            if
-                              local.get $key
-                              call $rt:release_ref
-                            end
-                          end
                         end
                         block
                           block
@@ -886,34 +775,6 @@
                         end
                         br 2
                       end
-                      call $"Ordering.structure handle 1"
-                      local.set $key
-                      block
-                        local.get $key
-                        i32.eqz
-                        br_if 0
-                        local.get $key
-                        i32.const 8
-                        i32.sub
-                        local.tee $t2
-                        i32.load $heap
-                        local.tee $t3
-                        i32.const 1
-                        i32.gt_u
-                        if
-                          local.get $t2
-                          local.get $t3
-                          i32.const 1
-                          i32.sub
-                          i32.store $heap
-                        else
-                          local.get $t3
-                          if
-                            local.get $key
-                            call $rt:release_ref
-                          end
-                        end
-                      end
                       block
                         block
                           br 1
@@ -924,49 +785,21 @@
                       end
                       br 1
                     end
-                    call $"Ordering.structure handle 2"
-                    local.set $key
-                    block
-                      local.get $key
-                      i32.eqz
-                      br_if 0
-                      local.get $key
-                      i32.const 8
-                      i32.sub
-                      local.tee $t2
-                      i32.load $heap
-                      local.tee $t3
-                      i32.const 1
-                      i32.gt_u
-                      if
-                        local.get $t2
-                        local.get $t3
-                        i32.const 1
-                        i32.sub
-                        i32.store $heap
-                      else
-                        local.get $t3
-                        if
-                          local.get $key
-                          call $rt:release_ref
-                        end
-                      end
-                    end
                   end
                   br 1
                 end
               end
               i32.const 1
-              local.set $value
+              local.set $value'1
               br 1
             end
-            local.get $t5
-            local.set $value
+            local.get $t3
+            local.set $value'1
           end
     ;; 52 |             n += 1
           local.get $n
     ;; 51 |         if points[i].cmp(&points[0]) == .Greater:
-          local.get $value
+          local.get $value'1
     ;; 52 |             n += 1
           i32.add
           local.set $n
@@ -984,11 +817,11 @@
     local.get $n
     ;; 47 |     let mut n = 0
     local.get $t0
-    i32.const 32
+    i32.const 48
     i32.add
     global.set $stack
   )
-  (func $ascending_entries (param $entries.buffer.ptr i32) (param $entries.buffer.capacity i32) (param $entries.len i32) (result i32) (local $n i32) (local $t1 i32) (local $value i32) (local $key i32) (local $t0 i32) (local $t3 i32) (local $t2 i32)
+  (func $ascending_entries (param $entries.buffer.ptr i32) (param $entries.buffer.capacity i32) (param $entries.len i32) (result i32) (local $n i32) (local $t1 i32) (local $value i32) (local $key i32) (local $t0 i32) (local $t2 i32)
     ;; 40 |     let mut n = 0
     global.get $stack
     global.get $stack_limit
@@ -1026,11 +859,11 @@
         local.get $entries.len
         i32.ge_u
         if
-          i32.const 2388 ;; &"index-out-of-bounds"
+          i32.const 784 ;; &"index-out-of-bounds"
           i32.const 19
-          i32.const 2407 ;; &"list index out of bounds"
+          i32.const 803 ;; &"list index out of bounds"
           i32.const 24
-          i32.const 17
+          i32.const 3
           call_indirect $table0 (param i32 i32 i32 i32)
           unreachable
         end
@@ -1069,63 +902,7 @@
                         br_table 0 1 2 2
                         unreachable
                       end
-                      call $"Ordering.structure handle 0"
-                      local.set $value
-                      block
-                        local.get $value
-                        i32.eqz
-                        br_if 0
-                        local.get $value
-                        i32.const 8
-                        i32.sub
-                        local.tee $key
-                        i32.load $heap
-                        local.tee $t2
-                        i32.const 1
-                        i32.gt_u
-                        if
-                          local.get $key
-                          local.get $t2
-                          i32.const 1
-                          i32.sub
-                          i32.store $heap
-                        else
-                          local.get $t2
-                          if
-                            local.get $value
-                            call $rt:release_ref
-                          end
-                        end
-                      end
                       br 2
-                    end
-                    call $"Ordering.structure handle 1"
-                    local.set $value
-                    block
-                      local.get $value
-                      i32.eqz
-                      br_if 0
-                      local.get $value
-                      i32.const 8
-                      i32.sub
-                      local.tee $key
-                      i32.load $heap
-                      local.tee $t2
-                      i32.const 1
-                      i32.gt_u
-                      if
-                        local.get $key
-                        local.get $t2
-                        i32.const 1
-                        i32.sub
-                        i32.store $heap
-                      else
-                        local.get $t2
-                        if
-                          local.get $value
-                          call $rt:release_ref
-                        end
-                      end
                     end
                     block
                       block
@@ -1136,34 +913,6 @@
                       br 5
                     end
                     br 1
-                  end
-                  call $"Ordering.structure handle 2"
-                  local.set $value
-                  block
-                    local.get $value
-                    i32.eqz
-                    br_if 0
-                    local.get $value
-                    i32.const 8
-                    i32.sub
-                    local.tee $key
-                    i32.load $heap
-                    local.tee $t2
-                    i32.const 1
-                    i32.gt_u
-                    if
-                      local.get $key
-                      local.get $t2
-                      i32.const 1
-                      i32.sub
-                      i32.store $heap
-                    else
-                      local.get $t2
-                      if
-                        local.get $value
-                        call $rt:release_ref
-                      end
-                    end
                   end
                   block
                     block
@@ -1181,7 +930,7 @@
             local.set $value
             br 1
           end
-          local.get $t3
+          local.get $t2
           local.set $value
         end
     ;; 43 |             n += 1
@@ -1220,7 +969,7 @@
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (import "fixture" "table0" (table $table0 19 funcref))
+  (import "fixture" "table0" (table $table0 5 funcref))
   (func $ascending (param $points.buffer.ptr i32) (param $points.buffer.capacity i32) (param $points.len i32) (result i32) (local $n i32) (local $t1 i32) (local $value i32) (local $key i32) (local $t0 i32)
     ;; 33 |     let mut n = 0
     global.get $stack
@@ -1259,11 +1008,11 @@
         local.get $points.len
         i32.ge_u
         if
-          i32.const 2388 ;; &"index-out-of-bounds"
+          i32.const 784 ;; &"index-out-of-bounds"
           i32.const 19
-          i32.const 2407 ;; &"list index out of bounds"
+          i32.const 803 ;; &"list index out of bounds"
           i32.const 24
-          i32.const 17
+          i32.const 3
           call_indirect $table0 (param i32 i32 i32 i32)
           unreachable
         end
@@ -1372,11 +1121,11 @@
           local.get $points.len
           i32.ge_u
           if
-            i32.const 2388 ;; &"index-out-of-bounds"
+            i32.const 784 ;; &"index-out-of-bounds"
             i32.const 19
-            i32.const 2407 ;; &"list index out of bounds"
+            i32.const 803 ;; &"list index out of bounds"
             i32.const 24
-            i32.const 17
+            i32.const 3
             call_indirect $table0 (param i32 i32 i32 i32)
             unreachable
           end
@@ -1482,11 +1231,11 @@
           local.get $points.len
           i32.ge_u
           if
-            i32.const 2388 ;; &"index-out-of-bounds"
+            i32.const 784 ;; &"index-out-of-bounds"
             i32.const 19
-            i32.const 2407 ;; &"list index out of bounds"
+            i32.const 803 ;; &"list index out of bounds"
             i32.const 24
-            i32.const 17
+            i32.const 3
             call_indirect $table0 (param i32 i32 i32 i32)
             unreachable
           end
@@ -1500,11 +1249,11 @@
           local.get $points.len
           i32.ge_u
           if
-            i32.const 2388 ;; &"index-out-of-bounds"
+            i32.const 784 ;; &"index-out-of-bounds"
             i32.const 19
-            i32.const 2407 ;; &"list index out of bounds"
+            i32.const 803 ;; &"list index out of bounds"
             i32.const 24
-            i32.const 17
+            i32.const 3
             call_indirect $table0 (param i32 i32 i32 i32)
             unreachable
           end
@@ -1557,11 +1306,11 @@
           local.get $points.len
           i32.ge_u
           if
-            i32.const 2388 ;; &"index-out-of-bounds"
+            i32.const 784 ;; &"index-out-of-bounds"
             i32.const 19
-            i32.const 2407 ;; &"list index out of bounds"
+            i32.const 803 ;; &"list index out of bounds"
             i32.const 24
-            i32.const 17
+            i32.const 3
             call_indirect $table0 (param i32 i32 i32 i32)
             unreachable
           end
@@ -1655,11 +1404,11 @@
         local.get $entries.len
         i32.ge_u
         if
-          i32.const 2388 ;; &"index-out-of-bounds"
+          i32.const 784 ;; &"index-out-of-bounds"
           i32.const 19
-          i32.const 2407 ;; &"list index out of bounds"
+          i32.const 803 ;; &"list index out of bounds"
           i32.const 24
-          i32.const 17
+          i32.const 3
           call_indirect $table0 (param i32 i32 i32 i32)
           unreachable
         end

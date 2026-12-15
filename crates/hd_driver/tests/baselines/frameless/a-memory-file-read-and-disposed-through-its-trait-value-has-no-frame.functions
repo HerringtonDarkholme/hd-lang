@@ -544,7 +544,6 @@ std/collections.list/impl[T] List[T].with_capacity#0 [*std.meta.VariantRecord[st
 std/collections.map/impl[K < Eq & Hash, V] Drop for Map[K, V].drop#0 [string, std.fs.FileId]
 std/path_posix_internal/parent#0
 std/encoding.serde/init.init#0
-std/path/Dialect.structure handle 0#1
 std/collections.list/impl[T] List[T].with_capacity#0 [std.meta.Member]
 std/fs/memory_key#0
 std/meta/Structure.structure tuple.structure handle 0 6#0 [std.fs.StoredFile, u32]
@@ -553,7 +552,6 @@ std/meta/Structure.structure tuple.structure handle 0 5#0 [std.fs.StoredFile, st
 std/rt.cycle/scan#0
 std/path_posix_internal/file_name#0
 std/rt.alloc/init_classes#0
-std/path/Dialect.structure handle 1#0
 std/collections.list/impl[T] Drop for List[T].drop#0 [*std.meta.Inspectable]
 std/collections.map/impl[K < Eq & Hash, V] Map[K, V].allocate_seeded#0 [string, u64]
 std/meta/impl[HdS] MembersRecord[HdS].at#0 [std.fs.StoredFile]
@@ -708,7 +706,6 @@ std/path/impl Path.file_name#0
 std/core/impl['a, S] Source[S] for CloneSource[S, 'a].missing#0 [std.fs.StoredFile, std.time.Timestamp?]
 std/meta/Structure.structure tuple.structure handle 0 6#1 [std.fs.StoredFile, u32]
 std/fs/impl MemoryFs.edit_record#0
-std/path/Dialect.structure handle 0#0
 std/fs/impl MemoryFs.dir_at#0
 std/text/maximal_suffix#0
 std/rt.alloc/start#0
@@ -777,7 +774,6 @@ std/rt.cycle/visit#0
 std/collections.list/impl[T] List[T].push#0 [std.meta.Member]
 std/collections.map/impl[K < Eq & Hash, V] IndexSet[K, V] for Map[K, V].index_set#0 [string, u64]
 std/fs/same_record#0
-std/path/Dialect.structure handle 1#1
 std/collections.list/impl[T < Clone] List[T] #2.slice#0 [u8]
 std/rt.cycle/collect#0
 std/rt.cycle/due#0

@@ -13,7 +13,7 @@
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (import "fixture" "table0" (table $table0 54 funcref))
+  (import "fixture" "table0" (table $table0 16 funcref))
   (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $t3 i32) (local $t2 i32) (local $t1 i32) (local $t0 i32)
     ;; 16 |     let stream: List[u8] = [
     global.get $stack
@@ -382,11 +382,11 @@
           local.get $t3
           i32.ge_u
           if
-            i32.const 5438 ;; &"index-out-of-bounds"
+            i32.const 670 ;; &"index-out-of-bounds"
             i32.const 19
-            i32.const 6137 ;; &"list index out of bounds"
+            i32.const 867 ;; &"list index out of bounds"
             i32.const 24
-            i32.const 49
+            i32.const 11
             call_indirect $table0 (param i32 i32 i32 i32)
             unreachable
           end
@@ -429,11 +429,11 @@
           local.get $t3
           i32.ge_u
           if
-            i32.const 5438 ;; &"index-out-of-bounds"
+            i32.const 670 ;; &"index-out-of-bounds"
             i32.const 19
-            i32.const 6137 ;; &"list index out of bounds"
+            i32.const 867 ;; &"list index out of bounds"
             i32.const 24
-            i32.const 49
+            i32.const 11
             call_indirect $table0 (param i32 i32 i32 i32)
             unreachable
           end
@@ -570,11 +570,11 @@
           local.get $t6
           i32.ge_u
           if
-            i32.const 5438 ;; &"index-out-of-bounds"
+            i32.const 670 ;; &"index-out-of-bounds"
             i32.const 19
-            i32.const 6137 ;; &"list index out of bounds"
+            i32.const 867 ;; &"list index out of bounds"
             i32.const 24
-            i32.const 49
+            i32.const 11
             call_indirect $table0 (param i32 i32 i32 i32)
             unreachable
           end
@@ -617,11 +617,11 @@
           local.get $t6
           i32.ge_u
           if
-            i32.const 5438 ;; &"index-out-of-bounds"
+            i32.const 670 ;; &"index-out-of-bounds"
             i32.const 19
-            i32.const 6137 ;; &"list index out of bounds"
+            i32.const 867 ;; &"list index out of bounds"
             i32.const 24
-            i32.const 49
+            i32.const 11
             call_indirect $table0 (param i32 i32 i32 i32)
             unreachable
           end

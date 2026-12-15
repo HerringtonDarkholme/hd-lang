@@ -940,7 +940,7 @@
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "tracing" (global $tracing (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (import "fixture" "table0" (table $table0 22 funcref))
+  (import "fixture" "table0" (table $table0 17 funcref))
   (func $send (param $shared.len i32) (param $t1 i32) (param $t2 i32) (result i32) (local $t0 i32)
     ;; 26 |     shared := words.clone()
     global.get $stack
@@ -1187,13 +1187,13 @@
     local.get $t0
     i32.const 8
     i32.add
-    i32.const 1088 ;; &"a"
+    i32.const 632 ;; &"a"
     i32.const 1
     call $"impl[T] List[T].push[string]"
     local.get $t0
     i32.const 8
     i32.add
-    i32.const 1089 ;; &"b"
+    i32.const 633 ;; &"b"
     i32.const 1
     call $"impl[T] List[T].push[string]"
     local.get $t0
@@ -1264,7 +1264,7 @@
     local.get $t0
     i32.const 48
     i32.add
-    i32.const 1090 ;; &"c"
+    i32.const 634 ;; &"c"
     i32.const 1
     call $"impl[T] List[T].push[string]"
     local.get $t0
@@ -1396,17 +1396,17 @@
   (func $wire (param $base i32) (param $words.buffer.ptr i32) (param $words.buffer.capacity i32) (param $words.len i32) (result i32) (local $t0 i64) (local $code i32)
     ;; 23 |         base + i32(words.len())
     i64.const 0
-    i32.const 1036 ;; &vtable[wire#1]
+    i32.const 580 ;; &vtable[wire#1]
     call $"crossing_number[fn((i32, List[string])) -> i32]"
     local.set $t0
     i32.const 32
     i32.const -2147483646
     call $rt:new/class-3
     local.tee $code
-    i32.const 18
+    i32.const 13
     i32.store $heap
     local.get $code
-    i32.const 1036 ;; &vtable[wire#1]
+    i32.const 580 ;; &vtable[wire#1]
     i32.store $heap offset=4
     local.get $code
     local.get $base

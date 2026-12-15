@@ -3,7 +3,7 @@
   ;; @helper std/collections.map/impl[K < Eq & Hash, V] Map[K, V] #3.get: inlined or removed by this build
   (import "fixture" "impl[K < Eq & Hash, V] Map[K, V] #2.find_index[Key, List[string]]" (func $"impl[K < Eq & Hash, V] Map[K, V] #2.find_index[Key, List[string]]" (param i32 i32) (result i32 i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (import "fixture" "table0" (table $table0 6 funcref))
+  (import "fixture" "table0" (table $table0 3 funcref))
   (func $lookup (param $values i32) (param $key i32) (result i32)
     ;; 12 |     values.get(key)
     local.get $values
@@ -50,7 +50,7 @@
         end
         i32.const 189 ;; &"map found a deleted entry"
         i32.const 25
-        i32.const 4
+        i32.const 0
         call_indirect $table0 (param i32 i32)
         unreachable
       end

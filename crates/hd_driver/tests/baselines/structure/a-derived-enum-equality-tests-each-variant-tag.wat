@@ -3,12 +3,8 @@
   (import "fixture" "rt:panic'1" (func $rt:panic'1))
   (import "fixture" "println[bool]" (func $"println[bool]" (param i32 i32 i32)))
   (import "fixture" "println[i32]" (func $"println[i32]" (param i32 i32 i32)))
-  (import "fixture" "Dir.structure handle 0" (func $"Dir.structure handle 0" (result i32)))
-  (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
-  (import "fixture" "Dir.structure handle 1" (func $"Dir.structure handle 1" (result i32)))
-  (import "fixture" "Dir.structure handle 2" (func $"Dir.structure handle 2" (result i32)))
-  (import "fixture" "Marked.structure handle 0" (func $"Marked.structure handle 0" (result i32)))
   (import "fixture" "Marked.structure handle 0 0" (func $"Marked.structure handle 0 0" (result i32)))
+  (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "retain_known" (func $retain_known (param i32)))
   (import "fixture" "rt:to_buf" (func $rt:to_buf (param i32 i32) (result i32)))
   (import "fixture" "hd:rt/fact" (func $hd:rt/fact (param i32)))
@@ -17,12 +13,6 @@
   (import "fixture" "impl[T] List[T].with_capacity[*std.meta.Inspectable]" (func $"impl[T] List[T].with_capacity[*std.meta.Inspectable]" (param i32) (result i32 i32 i32)))
   (import "fixture" "impl[T] FromListLiteral[T] for List[T].literal_push[*std.meta.Inspectable]" (func $"impl[T] FromListLiteral[T] for List[T].literal_push[*std.meta.Inspectable]" (param i32 i32 i32)))
   (import "fixture" "rt:new/class-3" (func $rt:new/class-3 (param i32 i32) (result i32)))
-  (import "fixture" "Shape.structure handle 0" (func $"Shape.structure handle 0" (result i32)))
-  (import "fixture" "Shape.structure handle 1" (func $"Shape.structure handle 1" (result i32)))
-  (import "fixture" "Shape.structure handle 1 0" (func $"Shape.structure handle 1 0" (result i32)))
-  (import "fixture" "Shape.structure handle 2" (func $"Shape.structure handle 2" (result i32)))
-  (import "fixture" "Shape.structure handle 2 0" (func $"Shape.structure handle 2 0" (result i32)))
-  (import "fixture" "Shape.structure handle 2 1" (func $"Shape.structure handle 2 1" (result i32)))
   (import "fixture" "evaluations" (global $evaluations (mut i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
@@ -31,7 +21,7 @@
   (import "fixture" "Marked.structure member facts 0 0#once" (global $"Marked.structure member facts 0 0#once" (mut i32)))
   (import "fixture" "forbid" (global $forbid (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (import "fixture" "table0" (table $table0 26 funcref))
+  (import "fixture" "table0" (table $table0 13 funcref))
   (func $stamp (result i32)
     ;; 32 |     evaluations += 1
     global.get $evaluations
@@ -294,20 +284,6 @@
                   br_table 0 1 2 2
                   unreachable
                 end
-                call $"Dir.structure handle 0"
-                local.tee $self
-                if
-                  local.get $self
-                  i32.const 8
-                  i32.sub
-                  i32.load $heap
-                  global.get $tracing
-                  i32.or
-                  if
-                    local.get $self
-                    call $rt:release_ref
-                  end
-                end
                 block
                   block
                     block
@@ -326,20 +302,6 @@
                   end
                 end
                 br 2
-              end
-              call $"Dir.structure handle 1"
-              local.tee $self
-              if
-                local.get $self
-                i32.const 8
-                i32.sub
-                i32.load $heap
-                global.get $tracing
-                i32.or
-                if
-                  local.get $self
-                  call $rt:release_ref
-                end
               end
               block
                 block
@@ -360,20 +322,6 @@
                 end
               end
               br 1
-            end
-            call $"Dir.structure handle 2"
-            local.tee $self
-            if
-              local.get $self
-              i32.const 8
-              i32.sub
-              i32.load $heap
-              global.get $tracing
-              i32.or
-              if
-                local.get $self
-                call $rt:release_ref
-              end
             end
             block
               block
@@ -446,25 +394,11 @@
     block
       block
         block
-    ;; (no span)
-          call $"Marked.structure handle 0"
-          local.tee $t0
-          if
-            local.get $t0
-            i32.const 8
-            i32.sub
-            i32.load $heap
-            global.get $tracing
-            i32.or
-            if
-              local.get $t0
-              call $rt:release_ref
-            end
-          end
           block
             block
               block
                 block
+    ;; (no span)
                   br 1
                 end
               end
@@ -551,7 +485,7 @@
       global.set $stack
       return
     end
-    i32.const 2793 ;; &"Marked.value"
+    i32.const 717 ;; &"Marked.value"
     i32.const 12
     call $rt:to_buf
     call $hd:rt/fact
@@ -620,7 +554,7 @@
     ;; 37 |     @stamp()
     local.get $t2
     ;; 35 | @derive(Eq)
-    i32.const 768 ;; &vtable[rt:type_id]
+    i32.const 624 ;; &vtable[rt:type_id]
     call $"impl[T] FromListLiteral[T] for List[T].literal_push[*std.meta.Inspectable]"
     local.get $t0
     i32.load $heap offset=8
@@ -708,20 +642,6 @@
                   br_table 0 1 2 2
                   unreachable
                 end
-                call $"Shape.structure handle 0"
-                local.tee $self
-                if
-                  local.get $self
-                  i32.const 8
-                  i32.sub
-                  i32.load $heap
-                  global.get $tracing
-                  i32.or
-                  if
-                    local.get $self
-                    call $rt:release_ref
-                  end
-                end
                 block
                   block
                     block
@@ -741,20 +661,6 @@
                 end
                 br 2
               end
-              call $"Shape.structure handle 1"
-              local.tee $value
-              if
-                local.get $value
-                i32.const 8
-                i32.sub
-                i32.load $heap
-                global.get $tracing
-                i32.or
-                if
-                  local.get $value
-                  call $rt:release_ref
-                end
-              end
               block
                 block
                   block
@@ -773,24 +679,10 @@
                   br 6
                 end
               end
-              call $"Shape.structure handle 1 0"
               local.get $self
               i32.const 8
               i32.add
               local.set $self
-              local.tee $value
-              if
-                local.get $value
-                i32.const 8
-                i32.sub
-                i32.load $heap
-                global.get $tracing
-                i32.or
-                if
-                  local.get $value
-                  call $rt:release_ref
-                end
-              end
               block
                 block
                   block
@@ -812,11 +704,11 @@
                           local.set $other
                           br 1
                         end
-                        i32.const 2660 ;; &"structure-variant-mismatch"
+                        i32.const 729 ;; &"structure-variant-mismatch"
                         i32.const 26
-                        i32.const 2686 ;; &"the value does not hold the variant `Circle`"
+                        i32.const 755 ;; &"the value does not hold the variant `Circle`"
                         i32.const 44
-                        i32.const 20
+                        i32.const 7
                         call_indirect $table0 (param i32 i32 i32 i32)
                         unreachable
                         unreachable
@@ -838,20 +730,6 @@
               end
               br 1
             end
-            call $"Shape.structure handle 2"
-            local.tee $value
-            if
-              local.get $value
-              i32.const 8
-              i32.sub
-              i32.load $heap
-              global.get $tracing
-              i32.or
-              if
-                local.get $value
-                call $rt:release_ref
-              end
-            end
             block
               block
                 block
@@ -870,24 +748,10 @@
                 br 5
               end
             end
-            call $"Shape.structure handle 2 0"
             local.get $self
             i32.const 8
             i32.add
             local.set $value
-            local.tee $t0
-            if
-              local.get $t0
-              i32.const 8
-              i32.sub
-              i32.load $heap
-              global.get $tracing
-              i32.or
-              if
-                local.get $t0
-                call $rt:release_ref
-              end
-            end
             block
               block
                 block
@@ -909,11 +773,11 @@
                         local.set $t0
                         br 1
                       end
-                      i32.const 2660 ;; &"structure-variant-mismatch"
+                      i32.const 729 ;; &"structure-variant-mismatch"
                       i32.const 26
-                      i32.const 2730 ;; &"the value does not hold the variant `Rect`"
+                      i32.const 799 ;; &"the value does not hold the variant `Rect`"
                       i32.const 42
-                      i32.const 20
+                      i32.const 7
                       call_indirect $table0 (param i32 i32 i32 i32)
                       unreachable
                       unreachable
@@ -933,24 +797,10 @@
                 br 5
               end
             end
-            call $"Shape.structure handle 2 1"
             local.get $self
             i32.const 16
             i32.add
             local.set $self
-            local.tee $value
-            if
-              local.get $value
-              i32.const 8
-              i32.sub
-              i32.load $heap
-              global.get $tracing
-              i32.or
-              if
-                local.get $value
-                call $rt:release_ref
-              end
-            end
             block
               block
                 block
@@ -972,11 +822,11 @@
                         local.set $other
                         br 1
                       end
-                      i32.const 2660 ;; &"structure-variant-mismatch"
+                      i32.const 729 ;; &"structure-variant-mismatch"
                       i32.const 26
-                      i32.const 2730 ;; &"the value does not hold the variant `Rect`"
+                      i32.const 799 ;; &"the value does not hold the variant `Rect`"
                       i32.const 42
-                      i32.const 20
+                      i32.const 7
                       call_indirect $table0 (param i32 i32 i32 i32)
                       unreachable
                       unreachable
