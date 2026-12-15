@@ -1,0 +1,63 @@
+# test: a reference to an element of a list of local references, chosen between two lists, pushed through, or made in a loop, keeps the referents alive in every build
+# Spec 13 Lifetime Stores: ref.lifetime.store.call.
+# expect-stdout: a1 a1 c3
+# expect-stdout: a1 a1 c3
+# expect-stdout: 2 1 b2 a1 c3
+# expect-stdout: 1 2 a1 b2 c3
+# expect-stdout: 3 2 a1 b2 c3
+# expect-stdout: a1 c3
+struct P:
+    name: string
+
+fn make(tag: string, n: i32) -> P:
+    P { name: "$tag$n" }
+
+fn junk() -> string:
+    "c${3}"
+
+fn either(c: bool) -> void $ Console:
+    p := make("a", 1)
+    let mut xs = [[&p]]
+    let mut ys = [[&p]]
+    let r = if c: &mut xs[0] else: &mut ys[0]
+    r.len()
+    j := junk()
+    println("${xs[0][0].name} ${ys[0][0].name} $j")
+
+fn pushed(c: bool) -> void $ Console:
+    p := make("a", 1)
+    q := make("b", 2)
+    let mut xs = [[&p]]
+    let mut ys = [[&p]]
+    let r = if c: &mut xs[0] else: &mut ys[0]
+    r.push(&q)
+    j := junk()
+    println(
+        "${xs[0].len()} ${ys[0].len()} ${xs[0][xs[0].len() - 1].name} ${ys[0][ys[0].len() - 1].name} $j",
+    )
+
+fn looped(n: i32) -> void $ Console:
+    p := make("a", 1)
+    q := make("b", 2)
+    let mut xs = [[&p]]
+    let mut ys = [[&p]]
+    for k in 0..n:
+        let r = if k % 2 == 0: &mut xs[0] else: &mut ys[0]
+        r.push(&q)
+    j := junk()
+    println("${xs[0].len()} ${ys[0].len()} ${xs[0][0].name} ${ys[0][ys[0].len() - 1].name} $j")
+
+fn moved() -> void $ Console:
+    p := make("a", 1)
+    ys := [&p]
+    xs := [ys]
+    j := junk()
+    println("${xs[0][0].name} $j")
+
+pub fn main() -> void $ Console:
+    either(true)
+    either(false)
+    pushed(true)
+    pushed(false)
+    looped(3)
+    moved()

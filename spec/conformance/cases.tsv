@@ -6171,6 +6171,7 @@ lang/references/dependent-results/lifetime-stores/lifetime-store-outlives-local.
 lang/references/dependent-results/lifetime-stores/lifetime-store-unnamed-lifetime.hd	type	reject:local-reference-escapes	lang/13-values-and-references.md#r-ref.lifetime.store
 lang/references/dependent-results/lifetime-stores/lifetime-store-list.hd	runtime	accept	lang/13-values-and-references.md#r-ref.lifetime.store.collection
 lang/references/dependent-results/lifetime-stores/a-reference-stored-through-a-mut-binding-keeps-its-source.hd	runtime	accept	lang/13-values-and-references.md#r-ref.lifetime.store.call
+lang/references/dependent-results/lifetime-stores/a-reference-to-a-list-element-of-local-references-keeps-their-source.hd	runtime	accept	lang/13-values-and-references.md#r-ref.lifetime.store.call
 lang/references/dependent-results/lifetime-stores/a-reference-copied-out-of-a-list-leaves-the-list-free-to-move.hd	runtime	accept	lang/13-values-and-references.md#r-ref.lifetime.store.element
 lang/references/dependent-results/lifetime-stores/references-a-loop-stores-keep-their-list-alive-after-the-loop.hd	runtime	accept	lang/13-values-and-references.md#r-ref.lifetime.store.collection
 lang/references/dependent-results/lifetime-stores/lifetime-store-element-escapes.hd	type	reject:local-reference-escapes	lang/13-values-and-references.md#r-ref.lifetime.store.element
