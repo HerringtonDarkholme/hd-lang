@@ -232,3 +232,28 @@ fn a_stored_unit_emits_again_the_same_on_any_executor() {
         assert_eq!(made.wasm, remade.wasm);
     }
 }
+
+/// A copy's reason (`hd_tir::own::copy_reasons`) is a function of the
+/// body, not of how its records are numbered: the store compacts them, and
+/// a run that takes a body from the store gave a `LoanEnd` of a scope's
+/// loan a place read from the scope's block word, which named another
+/// record there. This program's `main` holds such loans.
+#[test]
+fn copy_reasons_survive_the_wire_form() {
+    let program = include_str!("programs/stored-unit-emits-again.hd");
+    let packages = hd_driver::Packages {
+        build_profile: hd_base::BuildProfile::Release,
+        level: hd_base::OptLevel::Optimized,
+        checked: true,
+        ..hd_driver::Packages::default()
+    };
+    let store = hd_cache::MemoryStore::default();
+    hd_driver::testing::arm_wire_reasons();
+    let out = crate::support::build_on(&store, program, &packages, None);
+    let changed = hd_driver::testing::take_wire_reasons();
+    assert!(!out.diags.has_errors(), "{}", out.render());
+    assert!(
+        changed.is_empty(),
+        "reasons change in the wire form: {changed:?}"
+    );
+}

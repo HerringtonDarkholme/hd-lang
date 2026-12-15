@@ -30,6 +30,8 @@ pub(crate) struct Armed {
     calls: Mutex<Vec<CallEffect>>,
     prices: AtomicBool,
     priced: Mutex<Vec<Price>>,
+    wire_reasons: AtomicBool,
+    reworded: Mutex<Vec<String>>,
     #[cfg(not(target_arch = "wasm32"))]
     metadata: metadata::State,
 }
@@ -773,4 +775,57 @@ pub(crate) fn observe_prices<'b>(
         })
         .collect();
     lock(&env.run.armed.priced).extend(prices);
+}
+
+/// Check, for each instance body the next builds on this thread link,
+/// that its copies' reasons (`hd_tir::own::copy_reasons`) are those of its
+/// wire form, whose records the store compacts and renumbers: a reason
+/// read from a record's number would differ in a run that takes the body
+/// from the store.
+pub fn arm_wire_reasons() {
+    ARMED.with(|a| {
+        lock(&a.reworded).clear();
+        a.wire_reasons.store(true, Ordering::Relaxed);
+    });
+}
+
+/// Disarm the check and take the names of the bodies whose reasons
+/// differ in their wire form.
+#[must_use]
+pub fn take_wire_reasons() -> Vec<String> {
+    ARMED.with(|a| {
+        a.wire_reasons.store(false, Ordering::Relaxed);
+        std::mem::take(&mut *lock(&a.reworded))
+    })
+}
+
+/// Records each of `bodies` whose copies' reasons its wire form changes,
+/// when [`arm_wire_reasons`] armed the run.
+pub(crate) fn observe_wire_reasons<'b>(
+    env: &super::Env<'_>,
+    bodies: impl FnOnce() -> Vec<(String, &'b Body)>,
+) {
+    if !env.run.armed.wire_reasons.load(Ordering::Relaxed) {
+        return;
+    }
+    let run = env.run;
+    let reasons = |body: &Body| {
+        let mut out = Vec::new();
+        let topo = hd_tir::ir::Topology::new(body);
+        hd_tir::own::copy_reasons(body, &topo, env, &mut out);
+        out
+    };
+    let changed: Vec<String> = bodies()
+        .into_iter()
+        .filter(|(_, body)| {
+            let wire = hd_tir::wire::write_body(body, &run.pool, &run.paths, &run.syms)
+                .ok()
+                .and_then(|bytes| {
+                    hd_tir::wire::read_body(&bytes, &run.pool, &run.paths, &run.syms)
+                });
+            wire.is_none_or(|wire| reasons(&wire) != reasons(body))
+        })
+        .map(|(name, _)| name)
+        .collect();
+    lock(&env.run.armed.reworded).extend(changed);
 }

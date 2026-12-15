@@ -13730,17 +13730,21 @@ impl Run<'_> {
             let settled_now = settled.get_or_init(|| hd_wasm::settled(&input));
             drop(span);
             #[cfg(feature = "testing")]
-            own::test_hooks::observe_prices(env, || {
-                c.order
-                    .iter()
-                    .filter_map(|&id| match t.sub[id.idx()] {
-                        hd_mono::Sub::Body(sub) => {
-                            Some((format!("{}#{sub}", path(t.item[id.idx()])), body(id)?))
-                        }
-                        hd_mono::Sub::Adapter => None,
-                    })
-                    .collect()
-            });
+            {
+                let bodies = || {
+                    c.order
+                        .iter()
+                        .filter_map(|&id| match t.sub[id.idx()] {
+                            hd_mono::Sub::Body(sub) => {
+                                Some((format!("{}#{sub}", path(t.item[id.idx()])), body(id)?))
+                            }
+                            hd_mono::Sub::Adapter => None,
+                        })
+                        .collect()
+                };
+                own::test_hooks::observe_prices(env, bodies);
+                own::test_hooks::observe_wire_reasons(env, bodies);
+            }
             for (id, b) in &settled_now.bodies {
                 if !self.host.render_tir.is_empty()
                     && t.get(t.item[id.idx()], hd_mono::Sub::Body(0), TyList::EMPTY) == Some(*id)
