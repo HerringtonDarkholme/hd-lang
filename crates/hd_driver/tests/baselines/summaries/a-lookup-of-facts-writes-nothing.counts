@@ -18,6 +18,4 @@ fn has_style(facts: Facts) -> bool:
 fn name_of(m: &Member, frames: &List[Frame]) -> string:
     member_name(m, frames[0].facts)
 > app/main/name_of
->   retain std.meta.Facts (stored)
 >   retain string (stored)
->   release std.meta.Facts (last use)
