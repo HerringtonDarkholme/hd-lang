@@ -860,11 +860,22 @@ same structural integration used by [rustc's MIR inliner](https://doc.rust-lang.
 
 One selection rule covers std, `std.rt` included (no
 runtime exception, and no inline hints in `lib/std/rt/`), and user callees:
-a non-recursive callee fitting the size budget of 16 (`INLINE_LIMIT`). A body
-fits by its raw row count or by a lowering estimate. The estimate
-charges executable rows, labelled blocks and the inlined root's return
-scope. Plain suite wrappers cost nothing; call arguments and a returned
-value add binding costs. Reads, stores and branches retain their costs.
+a non-recursive callee whose copy fits its site's threshold, as LLVM's
+`InlineCost` decides. The price is the Wasm the backend emits for the
+copy's rows (`hd_wasm::cost`, LLVM's `getInstructionCost`), with
+LLVM's call penalty on each call the copy keeps; a cold arm costs its
+call alone. The thresholds are LLVM's 225, 325 for a hinted or derived
+callee, 525 at a locally hot site (two loops deep, by the static
+estimate of 32 trips a loop), 45 at a cold site and 75 inside a
+`@cold` function, each scaled to Wasm by the measured 2 Wasm
+instructions per LLVM IR instruction (`hd_opt::inline`'s
+`wasm_threshold`). Each site prices its own copy after substituting
+what the call gives: constant arguments, a known variant, and the
+constant fields of a local it lends whole
+(`FieldStores::lent_fields`), as LLVM's `CallAnalyzer` simplifies the
+callee with the call's constants (argument promotion with IPSCCP); an
+access through a lent slot costs what it costs on the slot
+(`SROAArgValues`).
 The estimate does not newly admit reference-carrying results: those keep
 the existing raw-budget call boundary and its loan-end contract.
 Reference getters and proved argument promotion also qualify. In release,
@@ -882,19 +893,17 @@ pointer leads to: a local reference, or a local's own place. Through a counted p
 copy's element read would make the caller count that pointer as well
 as the result (awfy-cd's `Vector.at` in a closure: +216,912 count
 operations), so that call stays. There a call in a loop may copy such a
-reader of local references up to `AUTO_INLINE_LIMIT`, as LLVM's
+reader of local references up to its site's threshold, as LLVM's
 inline cost model credits a call whose pointer argument is a caller's
 own alloca. This is the wasmtime pipeline's `local_readers` flag, a
 cost policy as LLVM's inliner asks TargetTransformInfo: V8 inlines
 small Wasm calls itself and ran the larger loops 2 to 5% slower, so a V8
 build keeps the call. In a wasmtime build a derived method (a `by
 Structure` template's or derivation's, at one type) with no written hint
-takes `.Auto` under its own budget, `DERIVED_INLINE_LIMIT` (256), judged
-on its copy once its structure walk is copied and cleaned up;
-one whose walk stays a call keeps its call, and generated factories
-always do. One body's derived copies share that budget over all its
-rounds, the last sites first, as GCC's `large-function-growth` bounds
-one caller's growth. Once the caller's folds decide the copy's `holds`, the
+takes `.Auto`, the hinted threshold, judged on its copy once its
+structure walk is copied and cleaned up; one whose walk stays a call
+keeps its call, and generated factories always do. Once the caller's
+folds decide the copy's `holds`, the
 handle record nothing reads goes with its call
 (`structure_specialize::drop_unread_records`, in every release build).
 Derived comparisons and validators measured 97 to 205 and
@@ -904,7 +913,7 @@ through it) is that parameter's reference, and the ownership pass sees
 through the weakening when it decides the parameter's exclusive mode.
 A callee that takes `&mut` keeps its call boundary, with
 one exception: at a call in a loop, in release, a callee up to the `@inline`
-budget (`AUTO_INLINE_LIMIT`) that returns nothing and whose copy only moves
+threshold of its site that returns nothing and whose copy only moves
 scalars through plain memory, elements included, calling nothing but what
 never returns and the compiler's own code. A list's own changes (`push`)
 are not plain memory.
@@ -940,22 +949,12 @@ The build profile also selects which ordinary bodies are candidates:
 a dev build copies only functions marked `@inline(.Auto)` or
 `@inline(.Always)` and derived walks, in std and user code alike, so
 other code stays as written for stepping, stack traces and `dbg`; a
-release build copies every function the rules admit. The budget of 16 lets
-spectral_norm's `a(i, j)` (15 raw rows) be no call in a hot loop; the
-operation estimate admits small matches without discounting
-call-boundary work. A function marked
+release build copies every function the rules admit. A function marked
 `@inline(.Never)` or `@cold` is copied nowhere
 ([`annot.inline.never`](../../spec/lang/14-annotations.md#r-annot.inline.never)),
 and each direct call of a `@cold` function goes through the function
 table, so V8 does not copy it either
 ([`annot.inline.cold`](../../spec/lang/14-annotations.md#r-annot.inline.cold)).
-
-The limit was chosen on the bench/programs and bench/programs programs
-against JavaScript on three V8 tiers. At 12, spectral_norm's `a(i, j)`
-stays a call (262 to 543 ms with `--liftoff-only`); 20 adds bytes and no
-run time. Allowing reference parameters takes setter-shaped matmul from 41
-to 28 ms and sieve from 73 to 51 ms on wasmtime, for 0.5% more Wasm.
-Requiring leaves as well changes no run time and adds bytes.
 
 A release build inlines bottom-up: before a call's callee
 is measured, its own calls are copied into it as far as their callees

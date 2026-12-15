@@ -150,7 +150,7 @@ fn fill(mut bag: Bag, other: Bag, n: usize) -> usize:
 >   %100 = Call std/rt.memory/impl[T] Buffer[T].at[i32] (%98, %99) : Ptr[i32]
 >   %101 = LoanEnd [%98] : ()
 >   %102 = Read copy [$6] : i32
->   %103 = Store [ptr %100] %102 : ()
+>   %103 = Store [ptr %100] 1:i32 : ()
 >   %104 = Read copy [$7] : usize
 >   %105 = Prim Add [%104 1:usize] : usize
 >   %106 = Store [*$5 .len] %105 : ()

@@ -2,7 +2,7 @@
 (module
   (import "fixture" "rt:release_spilled" (func $rt:release_spilled (param i32 i32 i32)))
   (import "fixture" "rt:panic" (func $rt:panic))
-  (import "fixture" "impl[T] List[T].with_capacity[string]" (func $"impl[T] List[T].with_capacity[string]" (param i32) (result i32 i32 i32)))
+  (import "fixture" "room" (func $room (param i32 i32 i32) (result i32)))
   (import "fixture" "impl[T] List[T].push[string]" (func $"impl[T] List[T].push[string]" (param i32 i32 i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
@@ -17,11 +17,11 @@
   )
   (func $named (param $a.0 i32) (param $a.1 i32) (param $b.0 i32) (param $b.1 i32) (result i32)
     ;; 14 |     join2(second=a, first=b)
-    local.get $b.0
     local.get $b.1
-    local.get $a.0
+    i32.const 3
+    i32.mul
     local.get $a.1
-    return_call $join2
+    i32.add
   )
   (func $count (param $values.buffer.ptr i32) (param $values.buffer.capacity i32) (param $values.len i32) (result i32)
     ;; 11 |     values.len()
@@ -31,7 +31,7 @@
     call $rt:release_spilled
     local.get $values.len
   )
-  (func $collect (param $a.0 i32) (param $a.1 i32) (param $b.0 i32) (param $b.1 i32) (result i32) (local $t3 i32) (local $t2 i32) (local $t1 i32) (local $t0 i32)
+  (func $collect (param $a.0 i32) (param $a.1 i32) (param $b.0 i32) (param $b.1 i32) (result i32) (local $t1 i32) (local $t0 i32)
     ;; 26 |     count(a, b)
     global.get $stack
     global.get $stack_limit
@@ -48,21 +48,21 @@
     local.tee $t0
     global.set $stack
     i32.const 2
-    call $"impl[T] List[T].with_capacity[string]"
+    i32.const 8
+    i32.const 4
+    call $room
     local.set $t1
-    local.set $t2
-    local.set $t3
     local.get $t0
     i64.const 0
     i64.store $heap
     local.get $t0
-    local.get $t3
+    local.get $t1
     i32.store $heap offset=8
     local.get $t0
-    local.get $t2
+    i32.const 2
     i32.store $heap offset=12
     local.get $t0
-    local.get $t1
+    i32.const 0
     i32.store $heap offset=16
     local.get $t0
     i32.const 1
@@ -113,21 +113,5 @@
     i32.const 40
     i32.add
     global.set $stack
-  )
-  (func $spread_tuple (param $pair.0.0 i32) (param $pair.0.1 i32) (param $pair.1.0 i32) (param $pair.1.1 i32) (result i32)
-    ;; 20 |     join2(pair...)
-    local.get $pair.0.0
-    local.get $pair.0.1
-    local.get $pair.1.0
-    local.get $pair.1.1
-    return_call $join2
-  )
-  (func $positional (param $a.0 i32) (param $a.1 i32) (param $b.0 i32) (param $b.1 i32) (result i32)
-    ;; 17 |     join2(b, a)
-    local.get $b.0
-    local.get $b.1
-    local.get $a.0
-    local.get $a.1
-    return_call $join2
   )
 )

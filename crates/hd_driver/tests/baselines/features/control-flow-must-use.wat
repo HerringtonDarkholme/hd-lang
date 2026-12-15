@@ -40,9 +40,7 @@
   )
   (func $discard (param $s.0 i32) (param $s.1 i32) (result i32) (local $t1 i32) (local $t0 i32) (local $t2 i32)
     ;; 14 |     _ := save(s)
-    local.get $s.0
     local.get $s.1
-    call $unused
     if (result i32)
       local.get $s.1
       i32.const 1
@@ -69,11 +67,9 @@
     end
     local.get $t1
     local.get $t0
-    call $"release_value[Result[string, SaveError]]"
     ;; 15 |     let _ = save(s)
-    local.get $s.0
+    call $"release_value[Result[string, SaveError]]"
     local.get $s.1
-    call $unused
     if (result i32)
       local.get $s.1
       i32.const 1

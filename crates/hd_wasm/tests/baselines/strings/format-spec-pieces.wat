@@ -200,19 +200,17 @@
 )
 == @build: release
 (module
-  (import "fixture" "impl StringBuilder #2.spec_precision" (func $"impl StringBuilder #2.spec_precision" (param i32) (result i32)))
-  (import "fixture" "impl f64 #3.to_fixed" (func $"impl f64 #3.to_fixed" (param f64 i32) (result i32 i32)))
+  (import "fixture" "fixed_text" (func $fixed_text (param f64 i32) (result i32 i32)))
   (import "fixture" "impl StringBuilder #2.char_prefix" (func $"impl StringBuilder #2.char_prefix" (param i32 i32 i32) (result i32 i32)))
-  (import "fixture" "impl StringBuilder #2.int_len" (func $"impl StringBuilder #2.int_len" (param i64 i32 i32 i32) (result i32)))
+  (import "fixture" "spec_digits_len" (func $spec_digits_len (param i64 i32 i32 i32 i32) (result i32)))
   (import "fixture" "rt:str" (func $rt:str (param i32) (result i32)))
   (import "fixture" "write_fill" (func $write_fill (param i32 i32 i32)))
-  (import "fixture" "impl StringBuilder #2.room_int" (func $"impl StringBuilder #2.room_int" (param i32 i32 i64 i32 i32 i32)))
+  (import "fixture" "write_spec_digits" (func $write_spec_digits (param i32 i64 i32 i32 i32 i32)))
   (func $fixed (param $x f64) (result i32 i32)
     ;; 11 |     "${x:.2}"
     local.get $x
     i32.const 2
-    call $"impl StringBuilder #2.spec_precision"
-    call $"impl f64 #3.to_fixed"
+    call $fixed_text
   )
   (func $cut (param $s.0 i32) (param $s.1 i32) (result i32 i32)
     ;; 14 |     "${s:.3}"
@@ -221,15 +219,36 @@
     i32.const 3
     call $"impl StringBuilder #2.char_prefix"
   )
-  (func $padded (param $n i32) (result i32 i32) (local $t0 i64) (local $chars i32) (local $t1 i32) (local $t2 i32) (local $t3 i32)
+  (func $padded (param $n i32) (result i32 i32) (local $value'1 i64) (local $value'2 i64) (local $chars i32) (local $offset i32) (local $t0 i32) (local $t1 i32) (local $at i32)
     ;; 8 |     "${n:>8}"
     local.get $n
     i64.extend_i32_s
-    local.tee $t0
+    local.tee $value'1
+    local.tee $value'2
+    i64.const 0
+    i64.lt_s
+    i32.eqz
+    i32.eqz
+    local.set $n
+    local.get $value'2
+    i64.const 0
+    i64.lt_s
+    if (result i64)
+      i64.const 0
+      local.get $value'2
+      i64.const 1
+      i64.add
+      i64.sub
+      i64.const 1
+      i64.add
+    else
+      local.get $value'2
+    end
     i32.const 10
     i32.const 0
     i32.const 0
-    call $"impl StringBuilder #2.int_len"
+    local.get $n
+    call $spec_digits_len
     local.tee $n
     local.set $chars
     i32.const 8
@@ -243,29 +262,61 @@
       i32.const 0
     end
     local.tee $chars
-    local.tee $t1
+    local.tee $offset
     local.get $n
     i32.add
-    local.tee $t2
+    local.tee $t0
     i32.const 16
-    local.set $t3
+    local.set $t1
     if
-      local.get $t2
+      local.get $t0
       call $rt:str
-      local.set $t3
+      local.set $t1
     end
-    local.get $t3
+    local.get $t1
+    local.tee $at
     i32.const 32
     local.get $chars
     call $write_fill
-    local.get $t3
-    local.get $t1
-    local.get $t0
+    local.get $value'1
+    i64.const 0
+    i64.lt_s
+    if (result i32)
+      i32.const 45
+    else
+      i32.const 43
+      i32.const 0
+      i32.const 0
+      select
+    end
+    local.set $chars
+    local.get $at
+    local.get $offset
+    i32.add
+    local.set $offset
+    local.get $value'1
+    i64.const 0
+    i64.lt_s
+    if (result i64)
+      i64.const 0
+      local.get $value'1
+      i64.const 1
+      i64.add
+      i64.sub
+      i64.const 1
+      i64.add
+    else
+      local.get $value'1
+    end
+    local.set $value'1
+    local.get $offset
+    local.get $value'1
     i32.const 10
     i32.const 0
     local.get $n
-    call $"impl StringBuilder #2.room_int"
-    local.get $t3
-    local.get $t2
+    local.get $chars
+    call $write_spec_digits
+    local.get $t1
+    local.get $t0
   )
 )

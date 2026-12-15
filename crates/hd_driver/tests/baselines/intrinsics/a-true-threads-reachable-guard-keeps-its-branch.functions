@@ -197,9 +197,9 @@ rt:new/cycle/class-3
 std/console/println#0 [string]
 std/rt.alloc/retire#0
 std/rt.cycle/compact#0
-std/rt.alloc/class_of#0
 std/rt.cycle/push#0
 std/rt.alloc/local_page#0
+std/thread/started#0 [u32]
 std/encoding.serde/init.init#0
 std/rt.cycle/scan#0
 std/rt.alloc/drain#0
@@ -207,45 +207,30 @@ std/rt.alloc/owns#0
 std/collections.list/impl[T] List[T].reserve_for#0 [usize]
 std/rt.alloc/init_classes#0
 std/collections.list/impl[T] Drop for List[T].drop#0 [*std.meta.Inspectable]
-std/rt.alloc/registry#0
-std/rt.alloc/owner#0
-std/rt.cycle/drain#0
 std/rt_tests.stage_case/main#0
 std/rt.alloc/metadata#0
 std/rt.cycle/suspect#0
 std/rt.alloc/grown#0
-std/rt.alloc/block_bytes#0
 std/rt.alloc/release_known#0
 std/rt.loan/init.init#0
-std/collections.list/impl[T] List[T].with_capacity#0 [u64]
 std/rt.alloc/alloc_class#0
-std/rt.cycle/takes_part#0
 std/rt.memory/impl[T] Buffer[T].grow#0 [u32]
 std/rt.thread/exit#0
-std/rt.alloc/orphan_candidates#0
-std/rt.thread/new_block#0 [u32]
-std/rt.thread/end#0
 std/rt.thread/run#0 [u32]
 std/rt.cycle/defer_candidates#0
 std/rt.alloc/release#0
 std/collections.list/impl[T] List[T].reserve_for#0 [u64]
 std/rt.alloc/block_of#0
 std/collections.list/impl[T] Iterator[T] for ListIntoIter[T].next#0 [usize]
-std/rt.alloc/full#0
-std/collections.list/impl[T] List[T].with_capacity#0 [u32]
 std/rt.alloc/move_table#0
-std/num/impl[N < Integer] N.checked_mul#0 [usize]
 std/collections.list/impl[T] Drop for ListIntoIter[T].drop#0 [usize]
 std/rt.alloc/adopted#0
-std/rt.alloc/unlink#0
 std/rt_tests.stage_case/main#1
 std/rt.cycle/detach#0
-std/rt.thread/wait#0
 std/iter/impl[T] FromListLiteral[T] for List[T].literal_push#0 [u32]
 std/rt.alloc/held#0
 std/rt.cycle/sweep#0
 std/rt.alloc/free#0
-std/rt.alloc/reclaim#0
 std/rt.alloc/claim#0
 std/hash_crc32_internal/init.init#0
 std/rt_tests.stage_case/on_threads#0
@@ -255,9 +240,7 @@ std/thread/impl['s] Scope['s].spawn#0 [u32]
 std/rt.memory/impl[T] Drop for Buffer[T].drop#0 [*std.meta.Inspectable]
 std/rt.alloc/alloc#0
 std/float_text_internal/init.init#0
-std/rt.alloc/extend#0
 std/rt.cycle/release#0
-std/rt.alloc/joined#0
 std/rt.cycle/adopt_deferred#0
 std/thread/scope#0 [u32, std.rt_tests.stage_case.main#closure1]
 std/rt.alloc/foreign_block#0
@@ -269,23 +252,17 @@ std/rt.thread/exit#adapter
 std/rt.alloc/publish#0
 std/rt.cycle/trace_resolved#0
 std/iter/impl[T] FromListLiteral[T] for List[T].literal_push#0 [u64]
-std/rt.cycle/collection_due#0
 std/thread/impl[T < Send] Drop for Handle[T].drop#0 [u32]
 std/rt.cycle/mark#0
 std/rt.thread/run#adapter
-std/collections.list/impl[T] List[T].with_capacity#0 [*std.meta.Inspectable]
 std/rt.memory/impl[T] Buffer[T].grow#0 [u64]
 std/rt.thread/run_here#0 [u32]
 std/collections.list/growth_capacity#0
 std/rt.cycle/visit#0
-std/rt.thread/abandon#0 [u32]
 std/rt.cycle/adopt#0
 std/rt.cycle/collect#0
 std/rt.cycle/due#0
-std/rt.bytes/write_unsigned_sized#0
-std/rt.thread/take#0 [u32]
 std/rt.alloc/take#0
-std/rt.thread/free#0
 std/rt_tests.stage_case/main#2
 std/rt.alloc/release_value#0 [std.collections.list.ListIntoIter[usize]]
 std/rt.alloc/release_value#0 [std.rt.memory.Buffer[usize]]

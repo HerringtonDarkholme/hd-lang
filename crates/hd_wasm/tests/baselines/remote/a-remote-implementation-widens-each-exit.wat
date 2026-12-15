@@ -40,39 +40,29 @@
             end
           end
           block
-            block
-              block
     ;; 33 |             7 => return .Ok(self.base)
-                local.get $n
-                i64.const 7
-                i64.eq
-                i32.eqz
-                br_if 1
-                br 0
-    ;; 32 |         match checked(n)?:
-                unreachable
-              end
-    ;; 33 |             7 => return .Ok(self.base)
-              local.get $t0
-              i32.load $heap
-              i64.load $heap
-              local.set $n
-              i32.const 3
-              local.get $n
-              i64.const 255
-              i64.and
-              i32.wrap_i64
-              local.set $self
-              local.set $t2
-              br 2
-    ;; 32 |         match checked(n)?:
-              br 1
-            end
-    ;; 34 |             k => .Err(Fault.Odd(k))
-            i32.const 1
+            local.get $n
+            i64.const 7
+            i64.eq
+            i32.eqz
+            br_if 0
+            local.get $t0
+            i32.load $heap
+            i64.load $heap
+            local.set $n
+            i32.const 3
+            local.get $n
+            i64.const 255
+            i64.and
+            i32.wrap_i64
+            local.set $self
             local.set $t2
+            br 1
     ;; 32 |         match checked(n)?:
           end
+    ;; 34 |             k => .Err(Fault.Odd(k))
+          i32.const 1
+    ;; 32 |         match checked(n)?:
           local.get $t0
           i32.const 0
           i32.store $heap

@@ -8,14 +8,10 @@
         block
           block
             block
-              block
     ;; (no span)
-                local.get $self
-                i32.load $heap
-                br_if 1
-                br 0
-                unreachable
-              end
+              local.get $self
+              i32.load $heap
+              br_if 0
               block
                 block
                   block
@@ -43,13 +39,9 @@
                     block
                       block
                         block
-                          block
-                            local.get $other
-                            i32.load $heap
-                            br_if 1
-                            br 0
-                            unreachable
-                          end
+                          local.get $other
+                          i32.load $heap
+                          br_if 0
                           local.get $other
                           i32.const 8
                           i32.add
@@ -62,7 +54,6 @@
                         i32.const 43
                         i32.const 0
                         call_indirect $table0 (param i32 i32 i32 i32)
-                        unreachable
                         unreachable
                       end
                       local.get $self
@@ -109,88 +100,9 @@
   )
   (func $same (param $a i32) (param $b i32) (result i32)
     ;; 19 |     a == b
-    block
-      block
-        block
-          block
-            block
-              block
-                local.get $a
-                i32.load $heap
-                br_if 1
-                br 0
-                unreachable
-              end
-              block
-                block
-                  block
-                    block
-                      local.get $b
-                      i32.load $heap
-                      i32.eqz
-                      br_if 1
-                      br 2
-                    end
-                  end
-                  br 1
-                end
-                block
-                  br 6
-                end
-              end
-              local.get $a
-              i32.const 8
-              i32.add
-              local.set $a
-              block
-                block
-                  block
-                    block
-                      local.get $b
-                      i32.const 8
-                      i32.add
-                      local.set $b
-                      local.get $a
-                      f64.load $heap
-                      local.get $b
-                      f64.load $heap
-                      f64.eq
-                      br_if 1
-                      br 2
-                    end
-                  end
-                  br 1
-                end
-                block
-                  br 6
-                end
-              end
-              br 1
-            end
-            block
-              block
-                block
-                  block
-                    local.get $b
-                    i32.load $heap
-                    br_if 1
-                    br 2
-                  end
-                end
-                br 1
-              end
-              block
-                br 5
-              end
-            end
-          end
-          br 1
-        end
-      end
-      i32.const 1
-      return
-    end
-    i32.const 0
+    local.get $a
+    local.get $b
+    return_call $"derive Eq for Len.eq"
   )
   (func $same_wrapped (param $a i32) (param $b i32) (result i32)
     ;; 22 |     a == b

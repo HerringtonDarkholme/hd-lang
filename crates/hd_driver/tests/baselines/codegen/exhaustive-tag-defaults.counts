@@ -319,7 +319,7 @@ pub fn main!() -> void $ Console + Clock:
 >   release string (last use)
 >   release string (last use)
 >   release string (last use)
->   release app.main.Shape? (last use)
+>   release app.main.Shape (last use)
 >   release string (last use)
 >   release counted reference (last use)
 >   release counted reference (last use)

@@ -2,13 +2,9 @@
 (module
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "retain" (func $retain (param i32)))
-  (import "fixture" "impl[T, I < Unsigned] IndexMut[I] for List[T].index_mut[Vec2, usize]" (func $"impl[T, I < Unsigned] IndexMut[I] for List[T].index_mut[Vec2, usize]" (param i32 i32) (result i32)))
-  (import "fixture" "rt:panic" (func $rt:panic))
-  (import "fixture" "impl[T, I < Unsigned] Index[I] for List[T].index[Vec2, usize]" (func $"impl[T, I < Unsigned] Index[I] for List[T].index[Vec2, usize]" (param i32 i32) (result i32)))
-  (import "fixture" "release_value[List[Vec2]]" (func $"release_value[List[Vec2]]" (param i32)))
-  (import "fixture" "stack" (global $stack (mut i32)))
-  (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
+  (import "fixture" "rt:release_spilled" (func $rt:release_spilled (param i32 i32 i32)))
   (import "fixture" "heap" (memory $heap 129))
+  (import "fixture" "table0" (table $table0 2 funcref))
   (func $"impl Vec2.keep" (param $self i32) (result i32)
     ;; 25 |         self
     local.get $self
@@ -77,9 +73,25 @@
   )
   (func $element_receiver (param $xs i32) (param $i i32) (local $t0 i64)
     ;; 34 |     xs[i].shift(1)
-    local.get $xs
     local.get $i
-    call $"impl[T, I < Unsigned] IndexMut[I] for List[T].index_mut[Vec2, usize]"
+    local.get $xs
+    i32.load $heap offset=8
+    i32.ge_u
+    if
+      i32.const 391 ;; &"index-out-of-bounds"
+      i32.const 19
+      i32.const 410 ;; &"list index out of bounds"
+      i32.const 24
+      i32.const 0
+      call_indirect $table0 (param i32 i32 i32 i32)
+      unreachable
+    end
+    local.get $xs
+    i32.load $heap
+    local.get $i
+    i32.const 16
+    i32.mul
+    i32.add
     local.tee $xs
     i64.load $heap offset=8
     i64.const 1
@@ -89,63 +101,30 @@
     local.get $t0
     i64.store $heap offset=8
   )
-  (func $element_read (param $self i32) (param $t1 i32) (param $t2 i32) (param $i i32) (result i32) (local $t0 i32)
+  (func $element_read (param $xs.buffer.ptr i32) (param $xs.buffer.capacity i32) (param $xs.len i32) (param $i i32) (result i32)
     ;; 37 |     xs[i].label_len()
-    global.get $stack
-    global.get $stack_limit
-    i32.sub
-    i32.const 40
-    i32.lt_u
+    local.get $i
+    local.get $xs.len
+    i32.ge_u
     if
-      call $rt:panic
+      i32.const 391 ;; &"index-out-of-bounds"
+      i32.const 19
+      i32.const 410 ;; &"list index out of bounds"
+      i32.const 24
+      i32.const 0
+      call_indirect $table0 (param i32 i32 i32 i32)
       unreachable
     end
-    global.get $stack
-    i32.const 40
-    i32.sub
-    local.tee $t0
-    global.set $stack
-    local.get $t0
-    i64.const 0
-    i64.store $heap
-    local.get $t0
-    local.get $self
-    i32.store $heap offset=8
-    local.get $t0
-    local.get $t1
-    i32.store $heap offset=12
-    local.get $t0
-    local.get $t2
-    i32.store $heap offset=16
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=20
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=24
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=28
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=32
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=36
-    local.get $t0
-    i32.const 8
-    i32.add
+    local.get $xs.buffer.ptr
     local.get $i
-    call $"impl[T, I < Unsigned] Index[I] for List[T].index[Vec2, usize]"
+    i32.const 16
+    i32.mul
+    i32.add
     i32.load $heap offset=4
-    local.get $t0
-    i32.const 8
-    i32.add
-    call $"release_value[List[Vec2]]"
-    local.get $t0
-    i32.const 40
-    i32.add
-    global.set $stack
+    local.get $xs.buffer.ptr
+    local.get $xs.buffer.capacity
+    local.get $xs.len
+    call $rt:release_spilled
   )
   (func $"impl Vec2.label_len" (param $self i32) (result i32)
     ;; 15 |         self.name.len()

@@ -246,6 +246,13 @@
     local.get $t0
     call $"impl[T] Drop for Buffer[T].drop[i32]"
   )
+  (func $"release_value[List[i32]]" (param $t0 i32)
+    ;; (no span)
+    local.get $t0
+    call $"impl[T] Drop for List[T].drop[i32]"
+    local.get $t0
+    call $"release_value[std.rt.memory.Buffer[i32]]"
+  )
   (func $"std/rt.alloc/release_value[Shape]'2" (param $t0 i32) (local $t1 i32)
     ;; (no span)
     local.get $t0
@@ -348,13 +355,6 @@
       local.get $t0
       call $rt:release_ref
     end
-  )
-  (func $"release_value[List[i32]]" (param $t0 i32)
-    ;; (no span)
-    local.get $t0
-    call $"impl[T] Drop for List[T].drop[i32]"
-    local.get $t0
-    call $"release_value[std.rt.memory.Buffer[i32]]"
   )
   (func $"release_value[Inner]" (param $t0 i32)
     ;; (no span)

@@ -7,10 +7,35 @@
     local.get $self.limit
     local.get $self.start
   )
-  (func $main (param $provider0 i32) (param $provider0.vtable i32)
+  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $result'1 i32) (local $t1 i32) (local $t0 i32) (local $old i32) (local $result'2 i32)
     ;; 47 |     println(user_total(6))
     i32.const 6
-    call $user_total
+    i32.const 1
+    local.set $t0
+    local.set $t1
+    block
+      loop
+        local.get $t0
+        local.get $t1
+        i32.ge_u
+        br_if 1
+        local.get $t0
+        local.tee $old
+        i32.const 1
+        i32.add
+        local.set $t0
+        local.get $old
+        i32.const 3
+        i32.eq
+        br_if 0
+        local.get $result'1
+        local.get $old
+        i32.add
+        local.set $result'1
+        br 0
+      end
+    end
+    local.get $result'1
     local.get $provider0
     local.get $provider0.vtable
     call $"println[usize]"
@@ -22,7 +47,32 @@
     call $"println[usize]"
     ;; 49 |     println(user_total(0))
     i32.const 0
-    call $user_total
+    i32.const 1
+    local.set $result'1
+    local.set $t0
+    block
+      loop
+        local.get $result'1
+        local.get $t0
+        i32.ge_u
+        br_if 1
+        local.get $result'1
+        local.tee $t1
+        i32.const 1
+        i32.add
+        local.set $result'1
+        local.get $t1
+        i32.const 3
+        i32.eq
+        br_if 0
+        local.get $result'2
+        local.get $t1
+        i32.add
+        local.set $result'2
+        br 0
+      end
+    end
+    local.get $result'2
     local.get $provider0
     local.get $provider0.vtable
     call $"println[usize]"

@@ -9,11 +9,14 @@
 
 fn list_read(xs: List[string], i: usize) -> usize:
     xs[i].len()
+> app/main/list_read
+>   release List[string] (last use)
 
 fn list_take(xs: List[string], i: usize) -> string:
     xs[i]
 > app/main/list_take
 >   retain string (stored)
+>   release List[string] (last use)
 
 fn list_write(xs: &mut List[string], i: usize, s: string) -> void:
     xs[i] = s

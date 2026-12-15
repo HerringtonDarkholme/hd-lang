@@ -178,16 +178,10 @@
   (func $take_payload (param $answer.0 i32) (param $answer.1 i32) (result i32 i32)
     ;; 46 |     match answer:
     block
-      block
     ;; 47 |         .Good(value) => value
-        local.get $answer.0
-        i32.eqz
-        br_if 1
-        br 0
-    ;; 46 |     match answer:
-        unreachable
-      end
-    ;; 47 |         .Good(value) => value
+      local.get $answer.0
+      i32.eqz
+      br_if 0
       local.get $answer.0
       if
         local.get $answer.0

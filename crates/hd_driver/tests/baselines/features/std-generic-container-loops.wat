@@ -2,29 +2,25 @@
 (module
   (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "impl[T < Tuple] Ord for T by Structure.cmp[(i64, usize)]" (func $"impl[T < Tuple] Ord for T by Structure.cmp[(i64, usize)]" (param i32 i32) (result i32)))
-  (import "fixture" "impl[T] List[T].with_capacity[string]" (func $"impl[T] List[T].with_capacity[string]" (param i32) (result i32 i32 i32)))
+  (import "fixture" "room" (func $room (param i32 i32 i32) (result i32)))
   (import "fixture" "impl[T] List[T].push[string]" (func $"impl[T] List[T].push[string]" (param i32 i32 i32)))
   (import "fixture" "impl[T < Clone] Clone for List[T].clone[string]" (func $"impl[T < Clone] Clone for List[T].clone[string]" (param i32) (result i32 i32 i32)))
-  (import "fixture" "impl[T, I < Unsigned] Index[I] for List[T].index[i64, usize]" (func $"impl[T, I < Unsigned] Index[I] for List[T].index[i64, usize]" (param i32 i32) (result i32)))
   (import "fixture" "release_value[Queue[string]]" (func $"release_value[Queue[string]]" (param i32)))
-  (import "fixture" "release_value[List[string]]" (func $"release_value[List[string]]" (param i32)))
+  (import "fixture" "rt:release_spilled'1" (func $rt:release_spilled'1 (param i32 i32 i32)))
   (import "fixture" "string_order" (func $string_order (param i32 i32 i32 i32) (result i32)))
   (import "fixture" "retain" (func $retain (param i32)))
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
-  (import "fixture" "impl[T] List[T].with_capacity[i64]" (func $"impl[T] List[T].with_capacity[i64]" (param i32) (result i32 i32 i32)))
   (import "fixture" "impl[T] List[T].push[i64]" (func $"impl[T] List[T].push[i64]" (param i32 i64)))
   (import "fixture" "impl[T < Clone] Clone for List[T].clone[i64]" (func $"impl[T < Clone] Clone for List[T].clone[i64]" (param i32) (result i32 i32 i32)))
-  (import "fixture" "release_value[List[(i64, usize)]]" (func $"release_value[List[(i64, usize)]]" (param i32)))
+  (import "fixture" "rt:release_spilled'2" (func $rt:release_spilled'2 (param i32 i32 i32)))
   (import "fixture" "release_value[Queue[(i64, usize)]]" (func $"release_value[Queue[(i64, usize)]]" (param i32)))
-  (import "fixture" "impl[T] List[T].with_capacity[(i64, usize)]" (func $"impl[T] List[T].with_capacity[(i64, usize)]" (param i32) (result i32 i32 i32)))
   (import "fixture" "impl[T] List[T].push[(i64, usize)]" (func $"impl[T] List[T].push[(i64, usize)]" (param i32 i64 i32)))
   (import "fixture" "impl[T < Clone] Clone for List[T].clone[(i64, usize)]" (func $"impl[T < Clone] Clone for List[T].clone[(i64, usize)]" (param i32) (result i32 i32 i32)))
-  (import "fixture" "impl[T, I < Unsigned] Index[I] for List[T].index[(i64, usize), usize]" (func $"impl[T, I < Unsigned] Index[I] for List[T].index[(i64, usize), usize]" (param i32 i32) (result i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 9 funcref))
-  (func $"impl[T < Copy & Ord] Queue[T].settle[(i64, usize)]" (param $self i32) (param $start i32) (param $t1 i64) (param $size i32) (local $t0 i32) (local $left i32) (local $larger i32) (local $t2 i32) (local $t3 i32)
+  (func $"impl[T < Copy & Ord] Queue[T].settle[(i64, usize)]" (param $self i32) (param $start i32) (param $self.0 i64) (param $size i32) (local $t0 i32) (local $left i32) (local $larger i32) (local $t1 i32) (local $t2 i32)
     ;; 19 |         size := self.items.len()
     global.get $stack
     global.get $stack_limit
@@ -44,7 +40,7 @@
     i64.const 0
     i64.store $heap
     local.get $t0
-    local.get $t1
+    local.get $self.0
     i64.store $heap offset=8
     local.get $t0
     local.get $size
@@ -98,11 +94,11 @@
           i32.const 16
           i32.mul
           i32.add
-          local.set $t2
+          local.set $t1
           local.get $left
           i32.const 1
           i32.add
-          local.tee $t3
+          local.tee $t2
           local.get $self
           i32.load $heap offset=8
           i32.ge_u
@@ -115,26 +111,20 @@
             call_indirect $table0 (param i32 i32 i32 i32)
             unreachable
           end
-          local.get $t2
+          local.get $t1
           local.get $self
           i32.load $heap
-          local.get $t3
+          local.get $t2
           i32.const 16
           i32.mul
           i32.add
           call $"impl[T < Tuple] Ord for T by Structure.cmp[(i64, usize)]"
-          local.set $t2
+          local.set $t1
           block
             block
-              block
     ;; 26 |                     .Less => larger = left + 1
-                local.get $t2
-                br_if 1
-                br 0
-    ;; 25 |                 match self.items[left].cmp(&self.items[left + 1]):
-                unreachable
-              end
-    ;; 26 |                     .Less => larger = left + 1
+              local.get $t1
+              br_if 0
               local.get $left
               i32.const 1
               i32.add
@@ -174,14 +164,10 @@
         local.set $left
         block
           block
-            block
     ;; 29 |                 .Less => pass
-              local.get $left
-              br_if 1
-              br 0
+            local.get $left
+            br_if 0
     ;; 28 |             match value.cmp(&self.items[larger]):
-              unreachable
-            end
             br 1
           end
     ;; 30 |                 _ => break
@@ -213,7 +199,7 @@
         local.get $left
         i32.load $heap offset=8
         local.set $left
-        local.set $t1
+        local.set $self.0
         local.get $start
         local.get $self
         i32.load $heap offset=8
@@ -234,7 +220,7 @@
         i32.mul
         i32.add
         local.tee $start
-        local.get $t1
+        local.get $self.0
         i64.store $heap
         local.get $start
         local.get $left
@@ -252,7 +238,7 @@
     local.get $t0
     i32.load $heap offset=16
     local.set $size
-    local.set $t1
+    local.set $self.0
     local.get $start
     local.get $self
     i32.load $heap offset=8
@@ -273,7 +259,7 @@
     i32.mul
     i32.add
     local.tee $self
-    local.get $t1
+    local.get $self.0
     i64.store $heap
     local.get $self
     local.get $size
@@ -284,9 +270,9 @@
     i32.add
     global.set $stack
   )
-  (func $"impl[T < Copy & Ord] Queue[T].settle[i64]" (param $self i32) (param $start i32) (param $value i64) (local $size i32) (local $left i32) (local $larger i32) (local $t0 i32) (local $t1 i32) (local $t2 i64)
+  (func $"impl[T < Copy & Ord] Queue[T].settle[i64]" (param $self'1 i32) (param $start i32) (param $value i64) (local $size i32) (local $left i32) (local $larger i32) (local $t0 i32) (local $t1 i32) (local $self'2 i64)
     ;; 19 |         size := self.items.len()
-    local.get $self
+    local.get $self'1
     i32.load $heap offset=8
     local.set $size
     ;; 33 |         self.items[parent] = value
@@ -320,7 +306,7 @@
         if
     ;; 25 |                 match self.items[left].cmp(&self.items[left + 1]):
           local.get $left
-          local.get $self
+          local.get $self'1
           i32.load $heap offset=8
           i32.ge_u
           if
@@ -332,7 +318,7 @@
             call_indirect $table0 (param i32 i32 i32 i32)
             unreachable
           end
-          local.get $self
+          local.get $self'1
           i32.load $heap
           local.get $left
           i32.const 8
@@ -343,7 +329,7 @@
           i32.const 1
           i32.add
           local.tee $t1
-          local.get $self
+          local.get $self'1
           i32.load $heap offset=8
           i32.ge_u
           if
@@ -355,7 +341,7 @@
             call_indirect $table0 (param i32 i32 i32 i32)
             unreachable
           end
-          local.get $self
+          local.get $self'1
           i32.load $heap
           local.get $t1
           i32.const 8
@@ -377,7 +363,6 @@
                 br_if 0
                 br 1
     ;; 24 |             if left + 1 < size:
-                unreachable
               end
     ;; 26 |                     .Less => larger = left + 1
               local.get $left
@@ -392,7 +377,7 @@
     ;; 28 |             match value.cmp(&self.items[larger]):
         end
         local.get $larger
-        local.get $self
+        local.get $self'1
         i32.load $heap offset=8
         i32.ge_u
         if
@@ -407,7 +392,7 @@
     ;; 29 |                 .Less => pass
         local.get $value
     ;; 28 |             match value.cmp(&self.items[larger]):
-        local.get $self
+        local.get $self'1
         i32.load $heap
         local.get $larger
         i32.const 8
@@ -424,7 +409,6 @@
               local.get $left
               br_if 0
               br 1
-              unreachable
             end
             br 1
           end
@@ -433,7 +417,7 @@
     ;; 31 |             self.items[parent] = self.items[larger]
         end
     ;; 32 |             parent = larger
-        local.get $self
+        local.get $self'1
         i32.load $heap
     ;; 31 |             self.items[parent] = self.items[larger]
         local.get $larger
@@ -443,11 +427,11 @@
         i32.add
         i64.load $heap
     ;; 21 |         while parent < size / 2:
-        local.set $t2
+        local.set $self'2
     ;; 31 |             self.items[parent] = self.items[larger]
         local.get $start
     ;; 21 |         while parent < size / 2:
-        local.get $self
+        local.get $self'1
         i32.load $heap offset=8
         i32.ge_u
         if
@@ -459,13 +443,13 @@
           call_indirect $table0 (param i32 i32 i32 i32)
           unreachable
         end
-        local.get $self
+        local.get $self'1
         i32.load $heap
         local.get $start
         i32.const 8
         i32.mul
         i32.add
-        local.get $t2
+        local.get $self'2
         i64.store $heap
         local.get $larger
         local.set $start
@@ -476,7 +460,7 @@
     ;; 19 |         size := self.items.len()
     local.get $start
     ;; (no span)
-    local.get $self
+    local.get $self'1
     i32.load $heap offset=8
     i32.ge_u
     if
@@ -488,7 +472,7 @@
       call_indirect $table0 (param i32 i32 i32 i32)
       unreachable
     end
-    local.get $self
+    local.get $self'1
     i32.load $heap
     local.get $start
     i32.const 8
@@ -497,38 +481,38 @@
     local.get $value
     i64.store $heap
   )
-  (func $names (param $a.0 i32) (param $a.1 i32) (param $b.0 i32) (param $b.1 i32) (result i32) (local $t3 i32) (local $t2 i32) (local $t1 i32) (local $t0 i32)
+  (func $names (param $a.0 i32) (param $a.1 i32) (param $b.0 i32) (param $b.1 i32) (result i32) (local $t1 i32) (local $t0 i32)
     ;; 45 |     let mut q = Queue::[string].new()
     global.get $stack
     global.get $stack_limit
     i32.sub
-    i32.const 88
+    i32.const 48
     i32.lt_u
     if
       call $rt:panic
       unreachable
     end
     global.get $stack
-    i32.const 88
+    i32.const 48
     i32.sub
     local.tee $t0
     global.set $stack
     i32.const 0
-    call $"impl[T] List[T].with_capacity[string]"
+    i32.const 8
+    i32.const 4
+    call $room
     local.set $t1
-    local.set $t2
-    local.set $t3
     local.get $t0
     i64.const 0
     i64.store $heap
     local.get $t0
-    local.get $t3
+    local.get $t1
     i32.store $heap offset=8
     local.get $t0
-    local.get $t2
+    i32.const 0
     i32.store $heap offset=12
     local.get $t0
-    local.get $t1
+    i32.const 0
     i32.store $heap offset=16
     local.get $t0
     i32.const 1
@@ -570,37 +554,6 @@
     local.set $a.0
     local.set $a.1
     local.set $b.0
-    ;; 45 |     let mut q = Queue::[string].new()
-    local.get $t0
-    i64.const 0
-    i64.store $heap offset=48
-    local.get $t0
-    ;; 48 |     saved := q.items.clone()
-    local.get $b.0
-    ;; 45 |     let mut q = Queue::[string].new()
-    i32.store $heap offset=56
-    ;; 48 |     saved := q.items.clone()
-    local.get $t0
-    local.get $a.1
-    i32.store $heap offset=60
-    local.get $t0
-    local.get $a.0
-    i32.store $heap offset=64
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=68
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=72
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=76
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=80
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=84
     ;; 49 |     q.settle(0, "z")
     local.get $t0
     i32.const 8
@@ -610,30 +563,52 @@
     i32.const 1
     call $"impl[T < Copy & Ord] Queue[T].settle[string]"
     ;; 50 |     q.items[0].len() + saved[0].len()
-    local.get $t0
-    i32.const 8
-    i32.add
     i32.const 0
-    call $"impl[T, I < Unsigned] Index[I] for List[T].index[i64, usize]"
+    local.get $t0
+    i32.load $heap offset=16
+    i32.ge_u
+    if
+      i32.const 869 ;; &"index-out-of-bounds"
+      i32.const 19
+      i32.const 888 ;; &"list index out of bounds"
+      i32.const 24
+      i32.const 6
+      call_indirect $table0 (param i32 i32 i32 i32)
+      unreachable
+    end
+    local.get $t0
+    i32.load $heap offset=8
     i32.load $heap offset=4
+    local.set $b.1
     local.get $t0
     i32.const 8
     i32.add
     call $"release_value[Queue[string]]"
-    local.get $t0
-    i32.const 56
-    i32.add
     i32.const 0
-    call $"impl[T, I < Unsigned] Index[I] for List[T].index[i64, usize]"
+    local.get $a.0
+    i32.ge_u
+    if
+      i32.const 869 ;; &"index-out-of-bounds"
+      i32.const 19
+      i32.const 888 ;; &"list index out of bounds"
+      i32.const 24
+      i32.const 6
+      call_indirect $table0 (param i32 i32 i32 i32)
+      unreachable
+    end
+    local.get $b.0
     i32.load $heap offset=4
-    local.get $t0
-    i32.const 56
-    i32.add
-    call $"release_value[List[string]]"
+    local.set $t1
+    local.get $b.0
+    local.get $a.1
+    local.get $a.0
+    call $rt:release_spilled'1
+    local.get $b.1
+    local.get $t1
     i32.add
     ;; 45 |     let mut q = Queue::[string].new()
     local.get $t0
-    i32.const 88
+    i32.const 48
     i32.add
     global.set $stack
   )
@@ -724,15 +699,9 @@
           local.set $t0
           block
             block
-              block
     ;; 26 |                     .Less => larger = left + 1
-                local.get $t0
-                br_if 1
-                br 0
-    ;; 25 |                 match self.items[left].cmp(&self.items[left + 1]):
-                unreachable
-              end
-    ;; 26 |                     .Less => larger = left + 1
+              local.get $t0
+              br_if 0
               local.get $left
               i32.const 1
               i32.add
@@ -777,14 +746,10 @@
         local.set $left
         block
           block
-            block
     ;; 29 |                 .Less => pass
-              local.get $left
-              br_if 1
-              br 0
+            local.get $left
+            br_if 0
     ;; 28 |             match value.cmp(&self.items[larger]):
-              unreachable
-            end
             br 1
           end
     ;; 30 |                 _ => break
@@ -904,38 +869,38 @@
     local.get $value.1
     i32.store $heap offset=4
   )
-  (func $numbers (param $a i64) (param $b i64) (param $c i64) (result i64) (local $t3 i32) (local $t2 i32) (local $t1 i32) (local $t0 i32)
+  (func $numbers (param $a i64) (param $b i64) (param $c i64) (result i64) (local $saved.len i32) (local $t0 i32) (local $saved.buffer.ptr i32) (local $saved.buffer.capacity i32)
     ;; 36 |     let mut q = Queue::[i64].new()
     global.get $stack
     global.get $stack_limit
     i32.sub
-    i32.const 88
+    i32.const 48
     i32.lt_u
     if
       call $rt:panic
       unreachable
     end
     global.get $stack
-    i32.const 88
+    i32.const 48
     i32.sub
     local.tee $t0
     global.set $stack
     i32.const 0
-    call $"impl[T] List[T].with_capacity[i64]"
-    local.set $t1
-    local.set $t2
-    local.set $t3
+    i32.const 8
+    i32.const 8
+    call $room
+    local.set $saved.len
     local.get $t0
     i64.const 0
     i64.store $heap
     local.get $t0
-    local.get $t3
+    local.get $saved.len
     i32.store $heap offset=8
     local.get $t0
-    local.get $t2
+    i32.const 0
     i32.store $heap offset=12
     local.get $t0
-    local.get $t1
+    i32.const 0
     i32.store $heap offset=16
     local.get $t0
     i32.const 1
@@ -978,40 +943,9 @@
     i32.const 8
     i32.add
     call $"impl[T < Clone] Clone for List[T].clone[i64]"
-    local.set $t1
-    local.set $t2
-    local.set $t3
-    ;; 36 |     let mut q = Queue::[i64].new()
-    local.get $t0
-    i64.const 0
-    i64.store $heap offset=48
-    local.get $t0
-    ;; 40 |     saved := q.items.clone()
-    local.get $t3
-    ;; 36 |     let mut q = Queue::[i64].new()
-    i32.store $heap offset=56
-    ;; 40 |     saved := q.items.clone()
-    local.get $t0
-    local.get $t2
-    i32.store $heap offset=60
-    local.get $t0
-    local.get $t1
-    i32.store $heap offset=64
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=68
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=72
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=76
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=80
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=84
+    local.set $saved.len
+    local.set $saved.buffer.capacity
+    local.set $saved.buffer.ptr
     ;; 41 |     q.settle(0, c)
     local.get $t0
     i32.const 8
@@ -1020,65 +954,85 @@
     local.get $c
     call $"impl[T < Copy & Ord] Queue[T].settle[i64]"
     ;; 42 |     q.items[0] + saved[0]
-    local.get $t0
-    i32.const 8
-    i32.add
     i32.const 0
-    call $"impl[T, I < Unsigned] Index[I] for List[T].index[i64, usize]"
+    local.get $t0
+    i32.load $heap offset=16
+    i32.ge_u
+    if
+      i32.const 869 ;; &"index-out-of-bounds"
+      i32.const 19
+      i32.const 888 ;; &"list index out of bounds"
+      i32.const 24
+      i32.const 6
+      call_indirect $table0 (param i32 i32 i32 i32)
+      unreachable
+    end
+    local.get $t0
+    i32.load $heap offset=8
     i64.load $heap
-    local.get $t0
-    i32.const 56
-    i32.add
+    local.set $a
     i32.const 0
-    call $"impl[T, I < Unsigned] Index[I] for List[T].index[i64, usize]"
+    local.get $saved.len
+    i32.ge_u
+    if
+      i32.const 869 ;; &"index-out-of-bounds"
+      i32.const 19
+      i32.const 888 ;; &"list index out of bounds"
+      i32.const 24
+      i32.const 6
+      call_indirect $table0 (param i32 i32 i32 i32)
+      unreachable
+    end
+    local.get $a
+    local.get $saved.buffer.ptr
     i64.load $heap
     i64.add
     ;; 36 |     let mut q = Queue::[i64].new()
-    local.get $t0
-    i32.const 56
-    i32.add
-    call $"release_value[List[(i64, usize)]]"
+    local.get $saved.buffer.ptr
+    local.get $saved.buffer.capacity
+    local.get $saved.len
+    call $rt:release_spilled'2
     local.get $t0
     i32.const 8
     i32.add
     call $"release_value[Queue[(i64, usize)]]"
     local.get $t0
-    i32.const 88
+    i32.const 48
     i32.add
     global.set $stack
   )
-  (func $pairs (param $a i64) (param $b i64) (result i64) (local $t3 i32) (local $t2 i32) (local $t1 i32) (local $t0 i32)
+  (func $pairs (param $a i64) (param $b i64) (result i64) (local $saved.len i32) (local $t0 i32) (local $saved.buffer.ptr i32) (local $saved.buffer.capacity i32)
     ;; 53 |     let mut q = Queue::[(i64, usize)].new()
     global.get $stack
     global.get $stack_limit
     i32.sub
-    i32.const 88
+    i32.const 48
     i32.lt_u
     if
       call $rt:panic
       unreachable
     end
     global.get $stack
-    i32.const 88
+    i32.const 48
     i32.sub
     local.tee $t0
     global.set $stack
     i32.const 0
-    call $"impl[T] List[T].with_capacity[(i64, usize)]"
-    local.set $t1
-    local.set $t2
-    local.set $t3
+    i32.const 16
+    i32.const 8
+    call $room
+    local.set $saved.len
     local.get $t0
     i64.const 0
     i64.store $heap
     local.get $t0
-    local.get $t3
+    local.get $saved.len
     i32.store $heap offset=8
     local.get $t0
-    local.get $t2
+    i32.const 0
     i32.store $heap offset=12
     local.get $t0
-    local.get $t1
+    i32.const 0
     i32.store $heap offset=16
     local.get $t0
     i32.const 1
@@ -1117,40 +1071,9 @@
     i32.const 8
     i32.add
     call $"impl[T < Clone] Clone for List[T].clone[(i64, usize)]"
-    local.set $t1
-    local.set $t2
-    local.set $t3
-    ;; 53 |     let mut q = Queue::[(i64, usize)].new()
-    local.get $t0
-    i64.const 0
-    i64.store $heap offset=48
-    local.get $t0
-    ;; 56 |     saved := q.items.clone()
-    local.get $t3
-    ;; 53 |     let mut q = Queue::[(i64, usize)].new()
-    i32.store $heap offset=56
-    ;; 56 |     saved := q.items.clone()
-    local.get $t0
-    local.get $t2
-    i32.store $heap offset=60
-    local.get $t0
-    local.get $t1
-    i32.store $heap offset=64
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=68
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=72
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=76
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=80
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=84
+    local.set $saved.len
+    local.set $saved.buffer.capacity
+    local.set $saved.buffer.ptr
     ;; 57 |     q.settle(0, (a, 2))
     local.get $t0
     i32.const 8
@@ -1160,30 +1083,50 @@
     i32.const 2
     call $"impl[T < Copy & Ord] Queue[T].settle[(i64, usize)]"
     ;; 58 |     q.items[0]._0 + saved[0]._0
-    local.get $t0
-    i32.const 8
-    i32.add
     i32.const 0
-    call $"impl[T, I < Unsigned] Index[I] for List[T].index[(i64, usize), usize]"
+    local.get $t0
+    i32.load $heap offset=16
+    i32.ge_u
+    if
+      i32.const 869 ;; &"index-out-of-bounds"
+      i32.const 19
+      i32.const 888 ;; &"list index out of bounds"
+      i32.const 24
+      i32.const 6
+      call_indirect $table0 (param i32 i32 i32 i32)
+      unreachable
+    end
+    local.get $t0
+    i32.load $heap offset=8
     i64.load $heap
-    local.get $t0
-    i32.const 56
-    i32.add
+    local.set $a
     i32.const 0
-    call $"impl[T, I < Unsigned] Index[I] for List[T].index[(i64, usize), usize]"
+    local.get $saved.len
+    i32.ge_u
+    if
+      i32.const 869 ;; &"index-out-of-bounds"
+      i32.const 19
+      i32.const 888 ;; &"list index out of bounds"
+      i32.const 24
+      i32.const 6
+      call_indirect $table0 (param i32 i32 i32 i32)
+      unreachable
+    end
+    local.get $a
+    local.get $saved.buffer.ptr
     i64.load $heap
     i64.add
     ;; 53 |     let mut q = Queue::[(i64, usize)].new()
-    local.get $t0
-    i32.const 56
-    i32.add
-    call $"release_value[List[(i64, usize)]]"
+    local.get $saved.buffer.ptr
+    local.get $saved.buffer.capacity
+    local.get $saved.len
+    call $rt:release_spilled'2
     local.get $t0
     i32.const 8
     i32.add
     call $"release_value[Queue[(i64, usize)]]"
     local.get $t0
-    i32.const 88
+    i32.const 48
     i32.add
     global.set $stack
   )

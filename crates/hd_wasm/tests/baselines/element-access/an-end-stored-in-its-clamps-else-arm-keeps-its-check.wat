@@ -3,7 +3,7 @@
   (import "fixture" "rt:release_spilled" (func $rt:release_spilled (param i32 i32 i32)))
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 2 funcref))
-  (func $otherwise (param $n i32) (param $wide i32) (result i32) (local $t0 i32) (local $size i32) (local $e i32) (local $counts.buffer.ptr i32) (local $found i32)
+  (func $otherwise (param $n i32) (param $wide i32) (result i32) (local $t0 i32) (local $size i32) (local $counts.buffer.ptr i32) (local $found i32) (local $e i32)
     ;; ...
     ;; 14 |     for x in 0..e:
     i32.const 0

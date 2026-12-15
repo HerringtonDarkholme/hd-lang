@@ -2,67 +2,128 @@
 (module
   (import "fixture" "rt:str" (func $rt:str (param i32) (result i32)))
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
-  (import "fixture" "signed_magnitude" (func $signed_magnitude (param i64) (result i64)))
   (import "fixture" "unsigned_width" (func $unsigned_width (param i64) (result i32)))
-  (import "fixture" "write_signed_sized" (func $write_signed_sized (param i64 i32 i32)))
   (import "fixture" "println[string]" (func $"println[string]" (param i32 i32 i32 i32)))
   (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $t0 i32) (local $t1 i32) (local $t2 i64) (local $value i64) (local $t3 i32)
+  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $width i32) (local $t0 i32) (local $value'1 i64) (local $value'2 i64) (local $value'3 i64) (local $t1 i32) (local $destination i32)
     ;; 21 |     println("${sum(Point { x: 1, y: 2, name: "a" + "b" })}")
     i32.const 2
     call $rt:str
+    local.tee $width
     local.tee $t0
-    local.tee $t1
     i32.const 97
     i32.store8 $heap
-    local.get $t1
+    local.get $t0
     i32.const 1
     i32.add
     i32.const 98
     i32.store8 $heap
     i32.const 1
     i32.const 2
-    local.get $t0
+    local.get $width
     i32.const 2
     call $sum
-    local.get $t0
+    local.get $width
     if
-      local.get $t0
+      local.get $width
       call $rt:release_ref
     end
     i64.extend_i32_s
-    local.tee $t2
-    local.tee $value
-    call $signed_magnitude
+    local.tee $value'1
+    local.tee $value'2
+    local.tee $value'3
+    i64.const 0
+    i64.lt_s
+    if (result i64)
+      i64.const 0
+      local.get $value'3
+      i64.const 1
+      i64.add
+      i64.sub
+      i64.const 1
+      i64.add
+    else
+      local.get $value'3
+    end
     call $unsigned_width
-    local.get $value
+    local.get $value'2
     i64.const 0
     i64.lt_s
     i32.add
+    local.tee $width
     local.tee $t0
-    local.tee $t1
     i32.const 16
-    local.set $t3
+    local.set $t1
     if
-      local.get $t1
+      local.get $t0
       call $rt:str
-      local.set $t3
+      local.set $t1
     end
-    local.get $t2
-    local.get $t3
-    local.get $t0
-    call $write_signed_sized
-    local.get $t3
     local.get $t1
+    local.set $destination
+    local.get $value'1
+    i64.const 0
+    i64.lt_s
+    if (result i64)
+      i64.const 0
+      local.get $value'1
+      i64.const 1
+      i64.add
+      i64.sub
+      i64.const 1
+      i64.add
+    else
+      local.get $value'1
+    end
+    local.set $value'2
+    local.get $destination
+    local.get $width
+    i32.add
+    local.set $width
+    block
+      loop
+        local.get $width
+        i32.const 1
+        i32.sub
+        local.tee $width
+        local.get $value'2
+        i64.const 10
+        i64.rem_u
+        i32.wrap_i64
+        i32.const 255
+        i32.and
+        i32.const 48
+        i32.add
+        i32.store8 $heap
+        local.get $value'2
+        i64.const 10
+        i64.div_u
+        local.tee $value'2
+        i64.const 0
+        i64.eq
+        br_if 1
+        br 0
+      end
+    end
+    local.get $value'1
+    i64.const 0
+    i64.lt_s
+    if
+      local.get $destination
+      i32.const 45
+      i32.store8 $heap
+    end
+    local.get $t1
+    local.get $t0
     local.get $provider0
     local.get $provider0.vtable
     call $"println[string]"
-    local.get $t3
+    local.get $t1
     if
-      local.get $t3
+      local.get $t1
       call $rt:release_ref
     end
   )

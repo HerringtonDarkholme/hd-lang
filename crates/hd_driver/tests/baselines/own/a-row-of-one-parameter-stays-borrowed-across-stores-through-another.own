@@ -26,7 +26,6 @@ fn save(table: &mut List[i32], scratch: &mut List[i32], marks: &mut List[i32], w
 >   local $23 index: usize [read]
 >   local $25 self: usize [read]
 >   local $27 at: usize [read]
->   local $28 value: i32 [read]
 >   local $29 key: usize [:= read assigned]
 >   local $30 previous: i32 [:= read assigned]
 >   local $32 index: usize [read]
@@ -111,7 +110,7 @@ fn save(table: &mut List[i32], scratch: &mut List[i32], marks: &mut List[i32], w
 >   %66 = Read copy [$6] : usize
 >   %67 = Block - : ()
 >   %68 = Store [$27] %66 : ()
->   %69 = Store [$28] 1:i32 : ()
+>   %69 = Block - : ()
 >   %70 = Read copy [$27] : usize
 >   %71 = Store [$36] %70 : ()
 >   %72 = Read copy [$36] : usize
@@ -150,8 +149,8 @@ fn save(table: &mut List[i32], scratch: &mut List[i32], marks: &mut List[i32], w
 >   %105 = Break L11 %104 : never
 >   %106 = Block - : Ptr[i32]
 >   %107 = Scope %106 [] : Ptr[i32]
->   %108 = Read copy [$28] : i32
->   %109 = Store [ptr %107] %108 : ()
+>   %108 = Block - : ()
+>   %109 = Store [ptr %107] 1:i32 : ()
 >   %110 = Block - : ()
 >   %111 = Break L15 - : never
 >   %112 = Block - : ()

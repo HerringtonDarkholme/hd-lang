@@ -138,7 +138,7 @@ fn digits(value: u64) -> List[u8]:
 >   %109 = Call std/rt.memory/impl[T] Buffer[T].at[u8] (%107, %108) : Ptr[u8]
 >   %110 = LoanEnd [%107] : ()
 >   %111 = Read copy [$7] : u8
->   %112 = Store [ptr %109] %111 : ()
+>   %112 = Store [ptr %109] 49:u8 : ()
 >   %113 = Read copy [$9] : u8
 >   %114 = Break L2 - : never
 >   %115 = Block - : ()
@@ -201,7 +201,7 @@ fn pushes(n: usize) -> List[i32]:
 >   %24 = Call std/rt.memory/impl[T] Buffer[T].at[i32] (%22, %23) : Ptr[i32]
 >   %25 = LoanEnd [%22] : ()
 >   %26 = Read copy [$14] : i32
->   %27 = Store [ptr %24] %26 : ()
+>   %27 = Store [ptr %24] 1:i32 : ()
 >   %28 = Read copy [$15] : usize
 >   %29 = Prim Add [%28 1:usize] : usize
 >   %30 = Store [*$13 .len] %29 : ()
@@ -237,7 +237,7 @@ fn pushes(n: usize) -> List[i32]:
 >   %57 = Call std/rt.memory/impl[T] Buffer[T].at[i32] (%55, %56) : Ptr[i32]
 >   %58 = LoanEnd [%55] : ()
 >   %59 = Read copy [$11] : i32
->   %60 = Store [ptr %57] %59 : ()
+>   %60 = Store [ptr %57] 2:i32 : ()
 >   %61 = Read copy [$12] : usize
 >   %62 = Prim Add [%61 1:usize] : usize
 >   %63 = Store [*$10 .len] %62 : ()
@@ -252,7 +252,7 @@ fn pushes(n: usize) -> List[i32]:
 >   %72 = Store [$5] 0:usize : ()
 >   %73 = Store [$6] 3:i32 : ()
 >   %74 = Read copy [$5] : usize
->   %75 = Store [$9] %74 : ()
+>   %75 = Store [$9] 0:usize : ()
 >   %76 = Read copy [$9] : usize
 >   %77 = Break L0 %76 : never
 >   %78 = Block - : usize
@@ -277,7 +277,7 @@ fn pushes(n: usize) -> List[i32]:
 >   %97 = Call std/rt.memory/impl[T] Buffer[T].at[i32] (%95, %96) : Ptr[i32]
 >   %98 = LoanEnd [%95] : ()
 >   %99 = Read copy [$6] : i32
->   %100 = Store [ptr %97] %99 : ()
+>   %100 = Store [ptr %97] 3:i32 : ()
 >   %101 = Read copy [$8] : i32
 >   %102 = Break L1 - : never
 >   %103 = Block - : ()
@@ -353,7 +353,7 @@ fn copied(n: usize) -> List[i32]:
 >   %38 = Call std/rt.memory/impl[T] Buffer[T].at[i32] (%36, %37) : Ptr[i32]
 >   %39 = LoanEnd [%36] : ()
 >   %40 = Read copy [$11] : i32
->   %41 = Store [ptr %38] %40 : ()
+>   %41 = Store [ptr %38] 2:i32 : ()
 >   %42 = Read copy [$12] : usize
 >   %43 = Prim Add [%42 1:usize] : usize
 >   %44 = Store [*$10 .len] %43 : ()
@@ -372,7 +372,7 @@ fn copied(n: usize) -> List[i32]:
 >   %56 = Store [$5] 0:usize : ()
 >   %57 = Store [$6] %52 : ()
 >   %58 = Read copy [$5] : usize
->   %59 = Store [$9] %58 : ()
+>   %59 = Store [$9] 0:usize : ()
 >   %60 = Read copy [$9] : usize
 >   %61 = Break L0 %60 : never
 >   %62 = Block - : usize

@@ -4,11 +4,11 @@
   (import "fixture" "release_value[List[string]]" (func $"release_value[List[string]]" (param i32)))
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "release_value[Words]" (func $"release_value[Words]" (param i32)))
-  (import "fixture" "impl[T, I < Unsigned] Index[I] for List[T].index[string, usize]" (func $"impl[T, I < Unsigned] Index[I] for List[T].index[string, usize]" (param i32 i32) (result i32)))
   (import "fixture" "retain" (func $retain (param i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
+  (import "fixture" "table0" (table $table0 2 funcref))
   (func $twice (param $t1 i32) (param $t2 i32) (param $t3 i32) (result i32) (local $t0 i32) (local $n i32) (local $at i32)
     ;; 26 |     let n: usize = 0
     global.get $stack
@@ -204,25 +204,15 @@
         call $"impl Iterator[string] for Words.next"
         local.set $words.items.buffer.ptr
         local.set $words.items.buffer.capacity
-        block
-          block
-            block
-              local.get $words.items.buffer.capacity
-              i32.eqz
-              br_if 1
-              br 0
-              unreachable
-            end
+        local.get $words.items.buffer.capacity
+        i32.eqz
+        br_if 1
     ;; 22 |         n += w.len()
-            local.get $n
-            local.get $words.items.buffer.ptr
-            i32.add
-            local.set $n
+        local.get $n
+        local.get $words.items.buffer.ptr
+        i32.add
+        local.set $n
     ;; 21 |     for w in words:
-            br 1
-          end
-          br 2
-        end
         local.get $words.items.buffer.capacity
         if
           local.get $words.items.buffer.capacity
@@ -266,11 +256,28 @@
     i32.store $heap offset=12
     ;; 17 |         .Some(self.items[self.at - 1])
     local.get $self
-    local.get $self
     i32.load $heap offset=12
     i32.const 1
     i32.sub
-    call $"impl[T, I < Unsigned] Index[I] for List[T].index[string, usize]"
+    local.tee $t0
+    local.get $self
+    i32.load $heap offset=8
+    i32.ge_u
+    if
+      i32.const 391 ;; &"index-out-of-bounds"
+      i32.const 19
+      i32.const 410 ;; &"list index out of bounds"
+      i32.const 24
+      i32.const 0
+      call_indirect $table0 (param i32 i32 i32 i32)
+      unreachable
+    end
+    local.get $self
+    i32.load $heap
+    local.get $t0
+    i32.const 8
+    i32.mul
+    i32.add
     local.tee $self
     i32.load $heap
     local.get $self

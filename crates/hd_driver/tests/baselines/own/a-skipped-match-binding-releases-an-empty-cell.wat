@@ -480,15 +480,11 @@
     local.set $value.0
     block
       block
-        block
-          local.get $value.0
-          i32.const 6
-          i32.ne
-          i32.eqz
-          br_if 1
-          br 0
-          unreachable
-        end
+        local.get $value.0
+        i32.const 6
+        i32.ne
+        i32.eqz
+        br_if 0
         br 1
       end
       i32.const 7961 ;; &"invalid JSON"
@@ -803,21 +799,17 @@
   )
   (func $"impl Json.get" (param $t0 i32) (param $t2 i32) (param $t3 i32) (result i32 i32 i32 i32 i32 i64 f64 i32 i32 i32 i32 i32 i32) (local $t6 i32) (local $t5 i32) (local $t4 i64) (local $t7 f64) (local $t1 i32)
     block
-      block
     ;; (no span)
-        local.get $t0
-        i32.load8_u $heap
-        i32.const 5
-        i32.eq
-        i32.eqz
-        br_if 1
-        local.get $t0
-        i32.const 8
-        i32.add
-        local.set $t1
-        br 0
-        unreachable
-      end
+      local.get $t0
+      i32.load8_u $heap
+      i32.const 5
+      i32.eq
+      i32.eqz
+      br_if 0
+      local.get $t0
+      i32.const 8
+      i32.add
+      local.set $t1
       local.get $t1
       local.get $t2
       local.get $t3

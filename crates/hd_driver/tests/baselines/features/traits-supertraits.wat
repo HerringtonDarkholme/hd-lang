@@ -21,13 +21,7 @@
     end
     local.get $a.0
   )
-  (func $"loud[Pup]" (param $d.name.0 i32) (param $d.name.1 i32) (result i32)
-    ;; 32 |     d.name().len() + d.bark().len()
-    local.get $d.name.1
-    i32.const 4
-    i32.add
-  )
-  (func $use_pup (param $t1 i32) (param $t2 i32) (result i32) (local $t0 i32)
+  (func $use_pup (param $t1 i32) (param $d.name.1 i32) (result i32) (local $t0 i32) (local $d.name.0 i32)
     ;; 35 |     widen(&p) + loud(p)
     global.get $stack
     global.get $stack_limit
@@ -50,32 +44,36 @@
     local.get $t1
     i32.store $heap offset=8
     local.get $t0
-    local.get $t2
+    local.get $d.name.1
     i32.store $heap offset=12
     local.get $t0
     i32.const 8
     i32.add
     i32.const 396 ;; &vtable[rt:dyn_slot]
     call $widen
+    local.set $t1
     local.get $t0
     i32.load $heap offset=8
     local.get $t0
     i32.load $heap offset=12
-    local.set $t1
-    local.tee $t2
     local.get $t0
     i32.const 0
     i32.store $heap offset=8
     local.get $t0
     i32.const 0
     i32.store $heap offset=12
-    local.get $t1
-    call $"loud[Pup]"
-    local.get $t2
+    local.set $d.name.1
+    local.tee $d.name.0
+    local.get $d.name.1
+    i32.const 4
+    i32.add
+    local.set $d.name.1
     if
-      local.get $t2
+      local.get $d.name.0
       call $rt:release_ref
     end
+    local.get $t1
+    local.get $d.name.1
     i32.add
     local.get $t0
     i32.const 16

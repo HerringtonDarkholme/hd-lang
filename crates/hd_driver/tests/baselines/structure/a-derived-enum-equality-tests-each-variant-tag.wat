@@ -10,7 +10,7 @@
   (import "fixture" "hd:rt/fact" (func $hd:rt/fact (param i32)))
   (import "fixture" "rt:panic'2" (func $rt:panic'2))
   (import "fixture" "rt:new/class-1" (func $rt:new/class-1 (param i32 i32) (result i32)))
-  (import "fixture" "impl[T] List[T].with_capacity[*std.meta.Inspectable]" (func $"impl[T] List[T].with_capacity[*std.meta.Inspectable]" (param i32) (result i32 i32 i32)))
+  (import "fixture" "room" (func $room (param i32 i32 i32) (result i32)))
   (import "fixture" "impl[T] FromListLiteral[T] for List[T].literal_push[*std.meta.Inspectable]" (func $"impl[T] FromListLiteral[T] for List[T].literal_push[*std.meta.Inspectable]" (param i32 i32 i32)))
   (import "fixture" "rt:new/class-3" (func $rt:new/class-3 (param i32 i32) (result i32)))
   (import "fixture" "evaluations" (global $evaluations (mut i32)))
@@ -282,7 +282,6 @@
                   local.get $self
                   i32.load8_u $heap
                   br_table 0 1 2 2
-                  unreachable
                 end
                 block
                   block
@@ -446,7 +445,7 @@
     end
     i32.const 0
   )
-  (func $"Marked.structure member facts 0 0" (result i32) (local $t1 i32) (local $t2 i32) (local $t4 i32) (local $t3 i32) (local $t0 i32)
+  (func $"Marked.structure member facts 0 0" (result i32) (local $t1 i32) (local $t2 i32) (local $t0 i32) (local $t3 i32) (local $t4 i32)
     ;; 35 | @derive(Eq)
     global.get $stack
     global.get $stack_limit
@@ -517,21 +516,21 @@
     i32.store $heap
     ;; 35 | @derive(Eq)
     i32.const 1
-    call $"impl[T] List[T].with_capacity[*std.meta.Inspectable]"
+    i32.const 8
+    i32.const 4
+    call $room
     local.set $t1
-    local.set $t3
-    local.set $t4
     local.get $t0
     i64.const 0
     i64.store $heap
     local.get $t0
-    local.get $t4
+    local.get $t1
     i32.store $heap offset=8
     local.get $t0
-    local.get $t3
+    i32.const 1
     i32.store $heap offset=12
     local.get $t0
-    local.get $t1
+    i32.const 0
     i32.store $heap offset=16
     local.get $t0
     i32.const 1
@@ -640,7 +639,6 @@
                   local.get $self
                   i32.load $heap
                   br_table 0 1 2 2
-                  unreachable
                 end
                 block
                   block
@@ -696,7 +694,6 @@
                             i32.eq
                             br_if 0
                             br 1
-                            unreachable
                           end
                           local.get $other
                           i32.const 8
@@ -710,7 +707,6 @@
                         i32.const 44
                         i32.const 7
                         call_indirect $table0 (param i32 i32 i32 i32)
-                        unreachable
                         unreachable
                       end
                       local.get $self
@@ -765,7 +761,6 @@
                           i32.eq
                           br_if 0
                           br 1
-                          unreachable
                         end
                         local.get $other
                         i32.const 8
@@ -779,7 +774,6 @@
                       i32.const 42
                       i32.const 7
                       call_indirect $table0 (param i32 i32 i32 i32)
-                      unreachable
                       unreachable
                     end
                     local.get $value
@@ -814,7 +808,6 @@
                           i32.eq
                           br_if 0
                           br 1
-                          unreachable
                         end
                         local.get $other
                         i32.const 16
@@ -828,7 +821,6 @@
                       i32.const 42
                       i32.const 7
                       call_indirect $table0 (param i32 i32 i32 i32)
-                      unreachable
                       unreachable
                     end
                     local.get $self

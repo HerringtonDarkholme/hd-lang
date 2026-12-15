@@ -91,25 +91,15 @@
         call $"impl[T] Iterator[T] for ListIntoIter[T].next[User]"
         local.set $us.buffer.ptr
         local.set $us.buffer.capacity
-        block
-          block
-            block
-              local.get $us.buffer.capacity
-              i32.eqz
-              br_if 1
-              br 0
-              unreachable
-            end
+        local.get $us.buffer.capacity
+        i32.eqz
+        br_if 1
     ;; 34 |         n += g(u)
-            local.get $n
-            local.get $us.buffer.ptr
-            i32.add
-            local.set $n
+        local.get $n
+        local.get $us.buffer.ptr
+        i32.add
+        local.set $n
     ;; 33 |     for u in us:
-            br 1
-          end
-          br 2
-        end
         local.get $us.buffer.capacity
         if
           local.get $us.buffer.capacity

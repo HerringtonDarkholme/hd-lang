@@ -30,16 +30,10 @@
 == @build: wasmtime release
 (module
   (import "fixture" "heap" (memory $heap 1))
-  (func $read'1 (param $point i32) (result i32)
+  (func $read (param $point i32) (result i32)
     ;; 8 |     captured0 := *point
     local.get $point
     i32.load $heap
-    ;; ...
-  )
-  (func $read'2 (param $point i32) (result i32)
-    ;; 8 |     captured0 := *point
-    local.get $point
-    local.get $point
     ;; ...
   )
 )

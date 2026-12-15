@@ -68,13 +68,9 @@
         local.set $xs.buffer.capacity
         block
           block
-            block
-              local.get $xs.buffer.capacity
-              i32.eqz
-              br_if 1
-              br 0
-              unreachable
-            end
+            local.get $xs.buffer.capacity
+            i32.eqz
+            br_if 0
     ;; 9 |         if x.len() > 3:
             local.get $xs.buffer.ptr
             i32.const 3

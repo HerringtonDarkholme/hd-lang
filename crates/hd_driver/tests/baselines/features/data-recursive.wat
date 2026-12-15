@@ -9,62 +9,47 @@
     ;; 17 |     while true:
     block
       loop
-    ;; 18 |         match cur:
-        block
-          block
-            block
     ;; 19 |             .Some(c) =>
-              local.get $head
-              i32.eqz
-              br_if 1
-              br 0
-    ;; 18 |         match cur:
-              unreachable
-            end
+        local.get $head
+        i32.eqz
+        br_if 1
     ;; 20 |                 n += c.name.len()
-            local.get $head
-            i32.load $heap offset=4
-            local.set $self.1
-            local.get $n
-            local.get $self.1
-            i32.add
-            local.set $n
+        local.get $head
+        i32.load $heap offset=4
+        local.set $self.1
+        local.get $n
+        local.get $self.1
+        i32.add
+        local.set $n
     ;; 21 |                 cur = c.next
-            local.get $head
-            i32.load $heap offset=8
-            local.tee $self.1
-            if
-              local.get $self.1
-              i32.const 8
-              i32.sub
-              i32.load $heap
-              if
-                local.get $self.1
-                call $retain_known
-              end
-            end
-            local.get $head
-            if
-              local.get $head
-              i32.const 8
-              i32.sub
-              i32.load $heap
-              global.get $tracing
-              i32.or
-              if
-                local.get $head
-                call $rt:release_ref
-              end
-            end
+        local.get $head
+        i32.load $heap offset=8
+        local.tee $self.1
+        if
+          local.get $self.1
+          i32.const 8
+          i32.sub
+          i32.load $heap
+          if
             local.get $self.1
-            local.set $head
-    ;; 18 |         match cur:
-            br 1
+            call $retain_known
           end
-    ;; 22 |             .None => break
-          br 2
-    ;; 18 |         match cur:
         end
+        local.get $head
+        if
+          local.get $head
+          i32.const 8
+          i32.sub
+          i32.load $heap
+          global.get $tracing
+          i32.or
+          if
+            local.get $head
+            call $rt:release_ref
+          end
+        end
+        local.get $self.1
+        local.set $head
     ;; 17 |     while true:
         br 0
       end

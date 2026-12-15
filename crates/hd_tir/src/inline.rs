@@ -14,18 +14,20 @@ use hd_base::{DefId, HashMap, HashSet, LocalId, NodeIdx, SubId};
 use hd_types::{Ty, TyList};
 
 use crate::ir::{
-    Body, BodyKind, Callee, ChoiceKind, INLINED, NONE, Op, Remap, Role, SideRows, Tag, Through,
+    Body, BodyKind, Callee, ChoiceKind, INLINED, NONE, Op, Ref, Remap, SideRows, Tag, Through,
     Word, copy_rows, grow, local_flags, place, push_frame, renumber, slots, u32_of,
 };
 use crate::own::splice::permute_columns;
 
 mod captures;
 mod closures;
-pub(crate) use captures::capture_exposure_with_work;
+pub mod owned;
+pub(crate) use captures::exposure_routes;
 pub use captures::settle_captures;
 pub(crate) use closures::extract_subs;
 pub use closures::{
     bind_captures, function_body, inline_local_closures, remove_unused_instantiations,
+    writes_beyond_cells,
 };
 
 /// The statically known callee of call `i` when its requirement context
@@ -65,6 +67,65 @@ pub fn plain_call(b: &Body, i: usize) -> Option<Callee> {
     plain_args(b, i).then_some(callee)
 }
 
+/// The one call a forwarder runs: its row, its tag (`Call`, or `Await`
+/// in a suspending forwarder), its callee item and type arguments. A
+/// forwarder's root gives that call's result, through blocks only, and
+/// the call passes the parameters in order, each read whole once, with
+/// no provider and no other row in the body. A call of a forwarder can
+/// call its callee directly, as LLVM resolves a call of an alias to its
+/// aliasee (`GlobalAlias::getAliaseeObject`). `None` for any other body.
+#[must_use]
+pub fn forwarder(b: &Body) -> Option<(usize, Tag, DefId, TyList)> {
+    let [root] = b.sub_root[..] else {
+        return None;
+    };
+    let params = crate::own::params(b);
+    if params.len() != b.local_ty.len() || params.iter().zip(0u32..).any(|(&p, k)| p != k) {
+        return None;
+    }
+    let (mut v, mut wrappers) = (root, 0);
+    let call = loop {
+        let i = Ref(v).as_inst()?.0 as usize;
+        match b.tags.get(i)? {
+            Tag::Block if b.data[i][1] != NONE => v = b.data[i][1],
+            Tag::Call | Tag::Await => break i,
+            _ => return None,
+        }
+        wrappers += 1;
+    };
+    let Some(Callee::Item { def, targs }) = plain_call(b, call) else {
+        return None;
+    };
+    let args = b.call_args(call);
+    let passed = args.len() == params.len()
+        && args.iter().zip(0usize..).all(|(&a, k)| {
+            Ref(a)
+                .as_inst()
+                .and_then(|a| b.local_read(a.0 as usize))
+                .is_some_and(|l| l.idx() == k)
+        });
+    (passed && b.len() == wrappers + 1 + args.len()).then_some((call, b.tags[call], def, targs))
+}
+
+/// Makes call `c` of `b` call `target` in place of the forwarders
+/// `through` ([`forwarder`]), each the one before's callee, the first
+/// the call's: each gets an inlined frame of its one call row, called
+/// at the one before's, so a panic in `target`, as a call or a copy,
+/// reports every forwarder's frame, as their copies would.
+pub fn call_through(b: &mut Body, c: usize, through: &[(DefId, u32)], target: &Callee) {
+    if b.anchors.is_empty() {
+        b.anchors = (0..u32_of(b.len())).collect();
+    }
+    let mut call = b.anchors[c];
+    for &(def, row) in through {
+        push_frame(b, std::iter::once(row), def.raw(), call);
+        call = INLINED | b.inlined.frames.last().map_or(0, |f| f[0]);
+    }
+    b.anchors[c] = call;
+    let callee = b.push_record(&target.words());
+    b.data[c][0] = callee;
+}
+
 /// Whether call `i` passes every argument, none an omitted one's
 /// `DefaultCall`.
 #[must_use]
@@ -100,8 +161,9 @@ impl Chosen {
 /// its trait, receiver type and type arguments, as substitution may have
 /// made them concrete: an impl call or a builtin call. A call `pick`
 /// answers `None` for (an open receiver, a trait value) stays `Bound`.
-/// One pass over the instructions.
-pub fn rechoose(k: &mut Body, pick: &dyn Fn(DefId, Ty, TyList) -> Option<Chosen>) {
+/// One pass over the instructions. The calls whose choice changed.
+pub fn rechoose(k: &mut Body, pick: &dyn Fn(DefId, Ty, TyList) -> Option<Chosen>) -> Vec<u32> {
+    let mut changed = Vec::new();
     for i in 0..k.len() {
         let at = k.data[i][0] as usize;
         if k.tags[i].is_call()
@@ -116,10 +178,14 @@ pub fn rechoose(k: &mut Body, pick: &dyn Fn(DefId, Ty, TyList) -> Option<Chosen>
         {
             // `[len, 1, trait, method, self_ty, targs, kind, value]`.
             let (kind, value) = chosen.choice();
+            if k.extra[at + 6] != kind as u32 || k.extra[at + 7] != value {
+                changed.push(u32_of(i));
+            }
             k.extra[at + 6] = kind as u32;
             k.extra[at + 7] = value;
         }
     }
+    changed
 }
 
 /// Whether `c` may be copied structurally: a function, a value default or
@@ -183,58 +249,503 @@ pub fn copyable(c: &Body) -> bool {
         && !(0..n).any(refused)
 }
 
-/// Whether `c` is [`copyable`] and fits the caller's size budget.
-/// Plain suite wrappers have no instruction of their own. A labelled
-/// block does, as does the root that inlining turns into a return scope.
-/// Calls also need their argument bindings and a returned-value binding.
-/// Keep the existing raw-row bound for bodies it already admits; the
-/// lowering estimate can additionally admit structurally larger bodies.
-#[must_use]
-pub fn inlinable(c: &Body, limit: usize) -> bool {
-    sized(c, limit) && copyable(c)
+/// What one row of a body costs once lowered, in the backend's units,
+/// as LLVM's `InlineCost` asks `TargetTransformInfo` what each instruction
+/// costs on the target (`getInstructionCost`), a free one costing 0. The
+/// backend owns the table (`hd_wasm::cost`); the pricing here keeps no
+/// list of tags or names of its own.
+pub trait RowCost {
+    /// The cost of row `i` of `body`: what its lowering emits, its
+    /// operands' rows aside.
+    fn row(&self, body: &Body, i: usize) -> usize;
+    /// The cost of `Read` or `Store` row `i` when the reference its
+    /// place starts at lends a caller's local slot, which the copy's
+    /// splice names in its place and scalar replacement then splits: the
+    /// access to that slot's own part.
+    fn slot_access(&self, body: &Body, i: usize) -> usize {
+        self.row(body, i)
+    }
+    /// Whether row `i` of `body` stays a call once lowered: a call of a
+    /// body, a closure's, or an intrinsic the backend lowers to one. The
+    /// inliner charges such a call what LLVM's `CallPenalty` charges for
+    /// "merely making the call".
+    fn lowers_to_call(&self, body: &Body, i: usize) -> bool {
+        let _ = (body, i);
+        false
+    }
 }
 
-/// Whether `c` fits the caller's size budget as [`inlinable`] counts it,
+/// A [`RowCost`] for one site's copy whose reference parameters in
+/// `slots` (per local) lend caller slots: an access through one costs
+/// what it costs on the slot ([`RowCost::slot_access`]), LLVM's
+/// `SROACostSavings` for an argument that points to a caller's alloca.
+pub struct SlotArgs<'a> {
+    pub cost: &'a dyn RowCost,
+    pub slots: Vec<bool>,
+}
+
+impl RowCost for SlotArgs<'_> {
+    fn row(&self, body: &Body, i: usize) -> usize {
+        if matches!(body.tags[i], Tag::Read | Tag::Store) {
+            let v = body.view(body.data[i][0]);
+            if let crate::ir::Root::Local(l) = v.root
+                && self.slots.get(l as usize).copied().unwrap_or(false)
+                && v.first(body) == Some(crate::ir::Proj::Deref)
+            {
+                return self.cost.slot_access(body, i);
+            }
+        }
+        self.cost.row(body, i)
+    }
+
+    fn lowers_to_call(&self, body: &Body, i: usize) -> bool {
+        self.cost.lowers_to_call(body, i)
+    }
+}
+
+/// The parameters in `candidates` (a mask by parameter index) that scalar
+/// replacement can take apart once the copy names the caller's slot, as
+/// LLVM's `CallAnalyzer` keeps an alloca argument's `SROAArgValues`: each
+/// use of the parameter is a `Read` or a `Store` through it, at a part
+/// fixed by its fields and variants. Any other use (the reference itself
+/// read, re-borrowed or captured, so its address may escape) withdraws
+/// the parameter, as a use SROA cannot remove disables it in LLVM. Loan
+/// bookkeeping rows, which lower to nothing, use no address. Per local of
+/// `copy`; `false` for every other local.
+///
+/// cost: one pass over the copy's place operands.
+#[must_use]
+pub fn slot_params(copy: &Body, candidates: u64) -> Vec<bool> {
+    let params = crate::own::params(copy);
+    let mut slots = vec![false; copy.local_ty.len()];
+    for (k, &l) in params.iter().enumerate() {
+        if k < 64 && candidates >> k & 1 != 0 {
+            slots[l as usize] = true;
+        }
+    }
+    if !slots.contains(&true) {
+        return slots;
+    }
+    for i in 0..copy.len() {
+        let tag = copy.tags[i];
+        if matches!(
+            tag,
+            Tag::LoanBegin | Tag::LoanEnd | Tag::LoanClose | Tag::OwnLoans
+        ) {
+            continue;
+        }
+        let (a, b) = tag.operands();
+        for (k, op) in [a, b].into_iter().enumerate() {
+            if op != Op::Place {
+                continue;
+            }
+            let v = copy.view(copy.data[i][k]);
+            let crate::ir::Root::Local(l) = v.root else {
+                continue;
+            };
+            if !slots.get(l as usize).copied().unwrap_or(false) {
+                continue;
+            }
+            let through = k == 0
+                && matches!(tag, Tag::Read | Tag::Store)
+                && v.first(copy) == Some(crate::ir::Proj::Deref);
+            if !through {
+                slots[l as usize] = false;
+            }
+        }
+    }
+    slots
+}
+
+/// One unit per row: the raw-row measure, for tests of the passes that
+/// take a [`RowCost`] and check only that the rule holds at some size.
+#[cfg(any(test, feature = "test-utils"))]
+pub struct EachRow;
+
+#[cfg(any(test, feature = "test-utils"))]
+impl RowCost for EachRow {
+    fn row(&self, _: &Body, _: usize) -> usize {
+        1
+    }
+}
+
+/// Whether `c` is [`copyable`] and its lowering, priced by `cost`, fits
+/// the caller's size budget ([`lowered_size`]).
+#[must_use]
+pub fn inlinable(c: &Body, limit: usize, cost: &dyn RowCost) -> bool {
+    sized(c, limit, cost) && copyable(c)
+}
+
+/// Whether `c` fits the caller's size budget as [`inlinable`] prices it,
 /// [`copyable`] or not: a callee whose own simplification may still make
 /// it copyable (a closure that nothing reads once its calls are copied).
 #[must_use]
-pub fn sized(c: &Body, limit: usize) -> bool {
-    c.len() <= limit || lowered_size(c, limit).is_some()
+pub fn sized(c: &Body, limit: usize, cost: &dyn RowCost) -> bool {
+    lowered_size(c, limit, cost).is_some()
 }
 
-/// The lowering estimate [`inlinable`] charges `c`, if it is at most
-/// `limit`: one pass, stopped once it passes `limit`.
+/// The price of `c`'s lowering, if it is at most `limit`: the sum of its
+/// rows' [`RowCost`], in one pass stopped once it passes `limit`. An arm
+/// that ends in a call that never returns (a failed check's `panic`)
+/// costs that call alone ([`cold_arms`]), as LLVM's `InlineCost` does not
+/// charge the cold path that leads to `unreachable`: what it runs, it
+/// runs once.
+///
+/// cost: one pass over `c` for its cold arms and one for the sum, each
+/// row priced once.
 #[must_use]
-pub fn lowered_size(c: &Body, limit: usize) -> Option<usize> {
-    let mut size = 0;
-    for (i, &tag) in c.tags.iter().enumerate() {
-        if tag != Tag::Block || i + 1 == c.len() || c.label_inst.contains(&u32_of(i)) {
-            size += 1;
+pub fn lowered_size(c: &Body, limit: usize, cost: &dyn RowCost) -> Option<usize> {
+    let cold = cold_arms(c);
+    let mut size = 0usize;
+    for i in 0..c.len() {
+        if cold[i] == Cold::Run {
+            continue;
         }
-        if matches!(
-            tag,
-            Tag::Call
-                | Tag::CallValue
-                | Tag::DefaultCall
-                | Tag::Await
-                | Tag::AwaitValue
-                | Tag::AwaitAll
-        ) {
-            slots(c, i, |_, _, word| {
-                if matches!(
-                    word,
-                    Word::Value(Role::Arg(_)) | Word::Provider | Word::ProviderRef
-                ) {
-                    size += 1;
-                }
-            });
-            size += usize::from(!matches!(c.ty[i], Ty::VOID | Ty::NEVER));
-        }
+        size = size.saturating_add(cost.row(c, i));
         if size > limit {
             return None;
         }
     }
     Some(size)
+}
+
+/// Argument substitution on one site's copy, as LLVM's inliner maps a
+/// callee's argument to the call's operand: each parameter `k` that the
+/// site gives a constant `(ty, bits)` (`constants`, by argument index, as
+/// [`crate::own::params`] orders them) is read through its constant
+/// wherever the copy reads it, so a later fold sees the value. A
+/// parameter qualifies when its type is the constant's, a plain scalar
+/// the caller chose (`scalar`), so it needs no drop, and every use of it
+/// is a `Read` of the whole local: nothing stores into it, borrows it or
+/// reads a part of it. The splice still binds it, and the unread binding
+/// goes with the dead stores. Returns how many parameters it replaced.
+///
+/// cost: one pass over the copy's rows and their operand slots.
+pub fn substitute_constants(
+    copy: &mut Body,
+    constants: &[(u32, Ty, u64)],
+    scalar: &dyn Fn(Ty) -> bool,
+) -> usize {
+    let params = crate::own::params(copy);
+    // Per local: the constant word its reads take, or NONE.
+    let mut word = vec![NONE; copy.local_ty.len()];
+    for &(k, ty, _) in constants {
+        if let Some(&l) = params.get(k as usize)
+            && copy.local_ty[l as usize] == ty
+            && copy.local_flags[l as usize] & local_flags::CAPTURED_ASSIGNED == 0
+            && scalar(ty)
+        {
+            word[l as usize] = 0;
+        }
+    }
+    if word.iter().all(|&w| w == NONE) {
+        return 0;
+    }
+    // Every place naming a candidate must be a whole `Read` of it.
+    let mut read_of = vec![NONE; copy.len()];
+    for i in 0..copy.len() {
+        let (a, b) = copy.tags[i].operands();
+        for (k, op) in [a, b].into_iter().enumerate() {
+            if op != Op::Place {
+                continue;
+            }
+            let w = copy.data[i][k];
+            let Some(l) = copy.view(w).local() else {
+                continue;
+            };
+            let l = l as usize;
+            if word.get(l).is_none_or(|&x| x == NONE) {
+                continue;
+            }
+            if copy.tags[i] == Tag::Read && k == 0 && copy.view(w).whole() {
+                read_of[i] = u32_of(l);
+            } else {
+                word[l] = NONE;
+            }
+        }
+    }
+    let mut replaced = 0;
+    for &(k, _, bits) in constants {
+        if let Some(&l) = params.get(k as usize)
+            && word[l as usize] == 0
+        {
+            let ty = copy.local_ty[l as usize];
+            word[l as usize] = crate::ir::Ref::konst(u32_of(copy.consts.len())).0;
+            copy.consts.push((ty, bits));
+            replaced += 1;
+        }
+    }
+    if replaced == 0 {
+        return 0;
+    }
+    // Each use of a replaced read takes the constant instead.
+    let mut edits = Vec::new();
+    for i in 0..copy.len() {
+        slots(copy, i, |loc, v, w| {
+            if matches!(w, Word::Value(_))
+                && v & crate::ir::Ref::CONST_BIT == 0
+                && let Some(&l) = read_of.get(v as usize)
+                && l != NONE
+                && word[l as usize] != NONE
+                && word[l as usize] != 0
+            {
+                edits.push((i, loc, word[l as usize]));
+            }
+        });
+    }
+    for (i, loc, w) in edits {
+        match loc {
+            crate::ir::Loc::Data(k) => copy.data[i][usize::from(k)] = w,
+            crate::ir::Loc::Extra(x) => copy.extra[x as usize] = w,
+        }
+    }
+    replaced
+}
+
+/// The fields a site knows of the slot a reference parameter lends: per
+/// fact, parameter `param`'s referent holds constant `(ty, bits)` in field
+/// `field` when the call is made ([`crate::ir::FieldStores::lent_fields`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct SlotField {
+    pub param: u32,
+    pub field: u32,
+    pub ty: Ty,
+    pub bits: u64,
+}
+
+/// Argument promotion on one site's copy, as LLVM's `ArgumentPromotion`
+/// passes a local struct's fields as scalars and IPSCCP folds the constant
+/// ones: each `Read` of field `f` through a parameter
+/// ([`slot_params`], so every use of it is a read or a store through it)
+/// (`lent`, per local) that a fact gives a constant becomes that constant, where no store
+/// through the parameter to the whole referent or to that field can run
+/// first: one before it in the copy's preorder, or any at all when the
+/// read is in a loop. Returns how many reads it replaced.
+///
+/// cost: one pass over the copy's rows and operand slots, one topology.
+pub fn substitute_fields(
+    copy: &mut Body,
+    facts: &[SlotField],
+    lent: &[bool],
+    scalar: &dyn Fn(Ty) -> bool,
+) -> usize {
+    use crate::ir::{Proj, Root};
+    let params = crate::own::params(copy);
+    // Per parameter local, its facts.
+    let fact_of = |l: u32, f: u32| {
+        facts
+            .iter()
+            .find(|x| params.get(x.param as usize) == Some(&l) && x.field == f && scalar(x.ty))
+    };
+    if !facts.iter().any(|x| {
+        params
+            .get(x.param as usize)
+            .is_some_and(|&l| lent.get(l as usize) == Some(&true))
+    }) {
+        return 0;
+    }
+    // The place `[$p, *, .f]` a row's place names, or `[$p, *]` with NONE.
+    let target = |b: &Body, word: u32| -> Option<(u32, u32, bool)> {
+        let v = b.view(word);
+        let Root::Local(l) = v.root else { return None };
+        if !lent.get(l as usize).copied().unwrap_or(false) {
+            return None;
+        }
+        let mut steps = v.steps(b);
+        if steps.next() != Some(Proj::Deref) {
+            return None;
+        }
+        match (steps.next(), steps.next()) {
+            (None, _) => Some((l, NONE, true)),
+            (Some(Proj::Field(f)), None) => Some((l, f, true)),
+            (Some(Proj::Field(f)), Some(_)) => Some((l, f, false)),
+            _ => Some((l, NONE, false)),
+        }
+    };
+    let topo = crate::ir::Topology::new(copy);
+    let nest = crate::ir::Nest::new(copy, &topo);
+    // Per (local, field): the earliest store that may write it.
+    let mut first_store: HashMap<(u32, u32), u32> = HashMap::default();
+    for i in 0..copy.len() {
+        if copy.tags[i] != Tag::Store {
+            continue;
+        }
+        if let Some((l, f, _)) = target(copy, copy.data[i][0]) {
+            let at = nest.entry(u32_of(i));
+            let e = first_store.entry((l, f)).or_insert(u32::MAX);
+            *e = (*e).min(at);
+        }
+    }
+    let written_before = |l: u32, f: u32, i: usize| {
+        let at = nest.entry(u32_of(i));
+        let looped = topo.loop_of[i] != NONE;
+        [f, NONE]
+            .iter()
+            .any(|&g| first_store.get(&(l, g)).is_some_and(|&s| looped || s <= at))
+    };
+    let mut word = vec![NONE; copy.len()];
+    for i in 0..copy.len() {
+        if copy.tags[i] != Tag::Read {
+            continue;
+        }
+        let Some((l, f, true)) = target(copy, copy.data[i][0]) else {
+            continue;
+        };
+        if f == NONE || written_before(l, f, i) {
+            continue;
+        }
+        if let Some(x) = fact_of(l, f)
+            && copy.ty[i] == x.ty
+        {
+            word[i] = crate::ir::Ref::konst(u32_of(copy.consts.len())).0;
+            copy.consts.push((x.ty, x.bits));
+        }
+    }
+    // A whole read of the referent that one store binds to a local the copy
+    // stores nowhere else, lends nowhere and captures nowhere (`let s =
+    // *p`): that local's field reads after the binding read the referent's
+    // fields as of the whole read.
+    let mut bound = vec![NONE; copy.local_ty.len()];
+    let mut stores = vec![0u32; copy.local_ty.len()];
+    for i in 0..copy.len() {
+        let (a, b) = copy.tags[i].operands();
+        for (k, op) in [a, b].into_iter().enumerate() {
+            if op != Op::Place {
+                continue;
+            }
+            let Some(l) = copy.view(copy.data[i][k]).local() else {
+                continue;
+            };
+            match copy.tags[i] {
+                Tag::Store => stores[l as usize] += 1,
+                Tag::Read | Tag::LoanBegin | Tag::LoanEnd | Tag::LoanClose | Tag::OwnLoans => {}
+                _ => stores[l as usize] += 2,
+            }
+        }
+        if copy.tags[i] == Tag::Store
+            && copy.data[i][0] & place::BARE_LOCAL != 0
+            && let Some(r) = crate::ir::Ref(copy.data[i][1]).as_inst()
+            && copy.tags[r.0 as usize] == Tag::Read
+            && let Some((_, NONE, true)) = target(copy, copy.data[r.0 as usize][0])
+        {
+            let l = (copy.data[i][0] & !place::BARE_LOCAL) as usize;
+            bound[l] = u32_of(i);
+        }
+    }
+    for c in &copy.cap_local {
+        stores[c.idx()] = 2;
+    }
+    for i in 0..copy.len() {
+        if copy.tags[i] != Tag::Read || word[i] != NONE {
+            continue;
+        }
+        let v = copy.view(copy.data[i][0]);
+        let Root::Local(s) = v.root else { continue };
+        let s = s as usize;
+        let bind = bound.get(s).copied().unwrap_or(NONE);
+        if bind == NONE || stores[s] != 1 {
+            continue;
+        }
+        let mut steps = v.steps(copy);
+        let (Some(Proj::Field(f)), None) = (steps.next(), steps.next()) else {
+            continue;
+        };
+        let whole = crate::ir::Ref(copy.data[bind as usize][1])
+            .as_inst()
+            .map_or(0, |r| r.0 as usize);
+        let Some((p, _, _)) = target(copy, copy.data[whole][0]) else {
+            continue;
+        };
+        if nest.entry(u32_of(i)) <= nest.entry(bind) || written_before(p, f, whole) {
+            continue;
+        }
+        if let Some(x) = fact_of(p, f)
+            && copy.ty[i] == x.ty
+        {
+            word[i] = crate::ir::Ref::konst(u32_of(copy.consts.len())).0;
+            copy.consts.push((x.ty, x.bits));
+        }
+    }
+    let mut edits = Vec::new();
+    for i in 0..copy.len() {
+        slots(copy, i, |loc, v, w| {
+            if matches!(w, Word::Value(_))
+                && v & crate::ir::Ref::CONST_BIT == 0
+                && word.get(v as usize).is_some_and(|&x| x != NONE)
+            {
+                edits.push((i, loc, word[v as usize]));
+            }
+        });
+    }
+    let replaced = word.iter().filter(|&&x| x != NONE).count();
+    for (i, loc, w) in edits {
+        match loc {
+            crate::ir::Loc::Data(k) => copy.data[i][usize::from(k)] = w,
+            crate::ir::Loc::Extra(x) => copy.extra[x as usize] = w,
+        }
+    }
+    replaced
+}
+
+/// Whether each row of `c` runs in a cold arm ([`cold_arms`]), its
+/// never-returning call included: what LLVM's static block frequencies
+/// make a cold block, one that leads to `unreachable`.
+#[must_use]
+pub fn cold_rows(c: &Body) -> Vec<bool> {
+    cold_arms(c).into_iter().map(|r| r != Cold::Warm).collect()
+}
+
+/// A row's part in a cold arm ([`cold_arms`]).
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Cold {
+    /// Outside every cold arm.
+    Warm,
+    /// Inside one: the arm and what it runs before its last call.
+    Run,
+    /// The never-returning call that ends one.
+    Call,
+}
+
+/// Each row's part in the cold arms of `c`: an `if` or `match` arm whose
+/// last row is a call of type `never`. One pass over the branches, and
+/// each row of an arm is marked once: a block lists every row it runs,
+/// its nested blocks among them.
+fn cold_arms(c: &Body) -> Vec<Cold> {
+    let n = c.len();
+    let mut cold = vec![Cold::Warm; n];
+    let mut stack = Vec::new();
+    for i in 0..n {
+        let arms = match c.tags[i] {
+            Tag::If => c.record(c.data[i][1]),
+            Tag::Match => c.record(c.data[i][1]).get(1..).unwrap_or(&[]),
+            _ => continue,
+        };
+        for &arm in arms {
+            let a = arm as usize;
+            if a >= n || c.tags[a] != Tag::Block || cold[a] != Cold::Warm {
+                continue;
+            }
+            let Some(&last) = c.record(c.data[a][0]).last() else {
+                continue;
+            };
+            let last = last as usize;
+            if !(matches!(c.tags[last], Tag::Call | Tag::CallValue) && c.ty[last] == Ty::NEVER) {
+                continue;
+            }
+            stack.push(a);
+            while let Some(x) = stack.pop() {
+                if cold[x] != Cold::Warm {
+                    continue;
+                }
+                cold[x] = Cold::Run;
+                if c.tags[x] == Tag::Block {
+                    stack.extend(c.record(c.data[x][0]).iter().map(|&m| m as usize));
+                }
+            }
+            cold[last] = Cold::Call;
+        }
+    }
+    cold
 }
 
 /// Whether `c` calls nothing, not even a function value, so that its copy
@@ -344,9 +855,24 @@ pub fn inline_bound_calls(
     subs: Option<Vec<u32>>,
     sites: Vec<(Site, Vec<(u32, u32)>)>,
 ) -> Result<Vec<bool>, String> {
+    inline_bound_calls_fresh(b, subs, sites).map(|(copied, _)| copied)
+}
+
+/// [`inline_bound_calls`], with the calls the copies added, ascending:
+/// the sites an inliner's next round judges, as LLVM's `InlinerPass::run`
+/// queues an inlined body's call sites (`InlinedCallSites`) and does not
+/// scan its caller again.
+///
+/// # Errors
+/// As [`inline_calls`].
+pub fn inline_bound_calls_fresh(
+    b: &mut Body,
+    subs: Option<Vec<u32>>,
+    sites: Vec<(Site, Vec<(u32, u32)>)>,
+) -> Result<(Vec<bool>, Vec<u32>), String> {
     let mut copied = vec![false; sites.len()];
     if sites.is_empty() {
-        return Ok(copied);
+        return Ok((copied, Vec::new()));
     }
     // Each instruction's block, the first that lists it.
     let mut outer = vec![NONE; b.len()];
@@ -471,7 +997,17 @@ pub fn inline_bound_calls(
     if copied.contains(&true) {
         settle_captures(b);
     }
-    Ok(copied)
+    let fresh = (order.iter().zip(0u32..))
+        .filter(|&(&from, i)| {
+            from as usize >= n
+                && matches!(
+                    b.tags[i as usize],
+                    Tag::Call | Tag::Await | Tag::CallValue | Tag::DefaultCall
+                )
+        })
+        .map(|(_, i)| i)
+        .collect();
+    Ok((copied, fresh))
 }
 
 /// Appends `CallValue` `c`'s callee value to its arguments, before the
@@ -598,6 +1134,51 @@ impl Remap for Moved<'_> {
     }
 }
 
+/// The owned columns of copy `k` (`owned::prepare`), in the caller `out`
+/// at sub-body `sub`: each local's storage, now the call's sub-body's, and
+/// each forwarding identity. A column `prepare` states as instructions
+/// (exit sets, chains, cancel blocks, tail calls) must be empty. A
+/// checker's body has none. O(the rows).
+fn owned_rows(k: &Body, out: &mut Body, map: &Moved<'_>, sub: SubId) -> Result<(), String> {
+    if !(k.exit_drops.is_empty()
+        && k.exit_tree.is_empty()
+        && k.exits.is_empty()
+        && k.exit_empty.is_empty()
+        && k.cancel.is_empty()
+        && k.tail_calls.is_empty())
+    {
+        return Err("an owned copy whose boundary is not stated".into());
+    }
+    if !k.storage.is_empty() {
+        for &(s, l, st) in &k.storage {
+            // A copy of an owned body has one sub-body (`owned::prepare`).
+            if s.raw() != 0 || st == crate::ir::Storage::Slot && sub.raw() != 0 {
+                return Err(format!(
+                    "a copied local ${} stored {} out of its frame",
+                    l.raw(),
+                    st.name()
+                ));
+            }
+            let l = LocalId::from_raw(relocated_local(l.raw(), map.lbase, map.environment));
+            out.storage.push((sub, l, st));
+        }
+        out.storage.sort_stable_by_key(|r| (r.0.raw(), r.1.raw()));
+    }
+    if !k.forwarded_reads.is_empty() {
+        let inst = |w: u32| {
+            map.new_of
+                .get(w as usize)
+                .copied()
+                .ok_or("a forwarding row out of range")
+        };
+        for &(value, read) in &k.forwarded_reads {
+            out.forwarded_reads.push((inst(value)?, inst(read)?));
+        }
+        out.forwarded_reads.sort_stable();
+    }
+    Ok(())
+}
+
 fn relocated_local(local: u32, lbase: u32, environment: &[(u32, u32)]) -> u32 {
     environment
         .binary_search_by_key(&local, |&(copy, _)| copy)
@@ -687,6 +1268,7 @@ fn copy_in(out: &mut Body, r: Ready) -> Result<(usize, u32, Vec<u32>), String> {
         .collect();
     copy_rows(&k, &rows, out, &mut map)?;
     SideRows::take(&mut k).copy(out, &mut map)?;
+    owned_rows(&k, out, &map, sub)?;
     out.label_inst
         .extend(k.label_inst.iter().map(|&x| map.new_of[x as usize]));
     out.label_inst.push(root_at);
@@ -1304,7 +1886,8 @@ mod tests {
     fn a_call_becomes_its_callee_bound_and_breaking_to_its_block() {
         let mut b = caller();
         let c = callee();
-        assert!(inlinable(&c, 6) && !inlinable(&c, 5));
+        let rows = c.len();
+        assert!(inlinable(&c, rows, &super::EachRow) && !inlinable(&c, rows - 1, &super::EachRow));
         assert!(leaf(&c) && !leaf(&b));
         let item = Callee::Item {
             def: DefId::from_raw(3),

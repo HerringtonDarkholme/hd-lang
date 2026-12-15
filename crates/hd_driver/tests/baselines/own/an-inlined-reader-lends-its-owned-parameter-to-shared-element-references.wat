@@ -1767,25 +1767,20 @@
 == @build: release
 (module
   (import "fixture" "rt:panic" (func $rt:panic))
-  (import "fixture" "impl[T] List[T].with_capacity[i32]" (func $"impl[T] List[T].with_capacity[i32]" (param i32) (result i32 i32 i32)))
+  (import "fixture" "room" (func $room (param i32 i32 i32) (result i32)))
   (import "fixture" "impl[T] List[T].push[i32]" (func $"impl[T] List[T].push[i32]" (param i32 i32)))
   (import "fixture" "unsigned_width" (func $unsigned_width (param i64) (result i32)))
-  (import "fixture" "impl[T] List[T].with_capacity[string]" (func $"impl[T] List[T].with_capacity[string]" (param i32) (result i32 i32 i32)))
   (import "fixture" "impl[T] List[T].push[string]" (func $"impl[T] List[T].push[string]" (param i32 i32 i32)))
-  (import "fixture" "signed_magnitude" (func $signed_magnitude (param i64) (result i64)))
   (import "fixture" "rt:str" (func $rt:str (param i32) (result i32)))
-  (import "fixture" "write_unsigned_sized" (func $write_unsigned_sized (param i64 i32 i32)))
-  (import "fixture" "write_signed_sized" (func $write_signed_sized (param i64 i32 i32)))
   (import "fixture" "println[string]" (func $"println[string]" (param i32 i32 i32 i32)))
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "release_value[List[string]]" (func $"release_value[List[string]]" (param i32)))
-  (import "fixture" "impl[T, I < Unsigned] Index[I] for List[T].index[i32, usize]" (func $"impl[T, I < Unsigned] Index[I] for List[T].index[i32, usize]" (param i32 i32) (result i32)))
   (import "fixture" "release_value[List[i32]]" (func $"release_value[List[i32]]" (param i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 4 funcref))
-  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $fallback i32) (local $t2 i32) (local $t1 i32) (local $t0 i32) (local $t3 i64) (local $t4 i32) (local $t5 i64) (local $t6 i32) (local $t7 i64) (local $value i64) (local $t8 i32) (local $t10 i32) (local $t9 i32) (local $t11 i32)
+  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $at'1 i32) (local $t0 i32) (local $at'2 i32) (local $fallback i32) (local $remaining'1 i64) (local $remaining'2 i64) (local $value'1 i64) (local $value'2 i64) (local $value'3 i64) (local $t1 i32) (local $t2 i32) (local $t3 i32) (local $t4 i32) (local $t5 i32) (local $t6 i32) (local $at'3 i32)
     ;; 78 |     println("${indexed([7, 8]).unwrap_or(9)} ${twice(["ab", "c"])} ${after_call([5], nothing)}")
     global.get $stack
     global.get $stack_limit
@@ -1802,21 +1797,21 @@
     local.tee $t0
     global.set $stack
     i32.const 2
-    call $"impl[T] List[T].with_capacity[i32]"
-    local.set $t1
-    local.set $t2
-    local.set $fallback
+    i32.const 4
+    i32.const 4
+    call $room
+    local.set $at'1
     local.get $t0
     i64.const 0
     i64.store $heap
     local.get $t0
-    local.get $fallback
+    local.get $at'1
     i32.store $heap offset=8
     local.get $t0
-    local.get $t2
+    i32.const 2
     i32.store $heap offset=12
     local.get $t0
-    local.get $t1
+    i32.const 0
     i32.store $heap offset=16
     local.get $t0
     i32.const 1
@@ -1859,45 +1854,41 @@
     i32.const 0
     i32.store $heap offset=16
     call $indexed
-    local.set $t1
-    local.set $t2
+    local.set $at'1
+    local.set $at'2
     i32.const 9
     local.set $fallback
     block
       block
-        block
-          local.get $t2
-          i32.eqz
-          br_if 1
-          local.get $t1
-          local.set $fallback
-          br 0
-          unreachable
-        end
+        local.get $at'2
+        i32.eqz
+        br_if 0
+        local.get $at'1
+        local.set $fallback
         br 1
       end
     end
     local.get $fallback
     i64.extend_i32_u
-    local.tee $t3
+    local.tee $remaining'1
     call $unsigned_width
-    local.set $t1
+    local.set $at'1
     i32.const 2
-    call $"impl[T] List[T].with_capacity[string]"
-    local.set $t2
-    local.set $fallback
-    local.set $t4
+    i32.const 8
+    i32.const 4
+    call $room
+    local.set $at'2
     local.get $t0
     i64.const 0
     i64.store $heap offset=40
     local.get $t0
-    local.get $t4
+    local.get $at'2
     i32.store $heap offset=48
     local.get $t0
-    local.get $fallback
+    i32.const 2
     i32.store $heap offset=52
     local.get $t0
-    local.get $t2
+    i32.const 0
     i32.store $heap offset=56
     local.get $t0
     i32.const 1
@@ -1917,13 +1908,13 @@
     local.get $t0
     i32.const 48
     i32.add
-    i32.const 556 ;; &"ab"
+    i32.const 516 ;; &"ab"
     i32.const 2
     call $"impl[T] List[T].push[string]"
     local.get $t0
     i32.const 48
     i32.add
-    i32.const 558 ;; &"c"
+    i32.const 518 ;; &"c"
     i32.const 1
     call $"impl[T] List[T].push[string]"
     local.get $t0
@@ -1943,25 +1934,25 @@
     i32.store $heap offset=56
     call $twice
     i64.extend_i32_u
-    local.tee $t5
+    local.tee $remaining'2
     call $unsigned_width
-    local.set $t2
+    local.set $at'2
     i32.const 1
-    call $"impl[T] List[T].with_capacity[i32]"
+    i32.const 4
+    i32.const 4
+    call $room
     local.set $fallback
-    local.set $t4
-    local.set $t6
     local.get $t0
     i64.const 0
     i64.store $heap offset=80
     local.get $t0
-    local.get $t6
+    local.get $fallback
     i32.store $heap offset=88
     local.get $t0
-    local.get $t4
+    i32.const 1
     i32.store $heap offset=92
     local.get $t0
-    local.get $fallback
+    i32.const 0
     i32.store $heap offset=96
     local.get $t0
     i32.const 1
@@ -1998,73 +1989,186 @@
     local.get $t0
     i32.const 0
     i32.store $heap offset=96
-    i32.const 552 ;; &vtable[nothing#adapter]
+    i32.const 512 ;; &vtable[nothing#adapter]
     call $after_call
     i64.extend_i32_s
-    local.tee $t7
-    local.tee $value
-    call $signed_magnitude
+    local.tee $value'1
+    local.tee $value'2
+    local.tee $value'3
+    i64.const 0
+    i64.lt_s
+    if (result i64)
+      i64.const 0
+      local.get $value'3
+      i64.const 1
+      i64.add
+      i64.sub
+      i64.const 1
+      i64.add
+    else
+      local.get $value'3
+    end
     call $unsigned_width
-    local.get $value
+    local.get $value'2
     i64.const 0
     i64.lt_s
     i32.add
     local.set $fallback
-    local.get $t1
+    local.get $at'1
     i32.const 1
+    i32.add
+    local.tee $t1
+    local.get $at'2
+    i32.add
+    local.tee $t2
+    i32.const 1
+    i32.add
+    local.tee $t3
+    local.get $fallback
     i32.add
     local.tee $t4
-    local.get $t2
-    i32.add
-    local.tee $t6
-    i32.const 1
-    i32.add
-    local.tee $t8
-    local.get $fallback
-    i32.add
-    local.tee $t9
     i32.const 16
-    local.set $t10
+    local.set $t5
     if
-      local.get $t9
+      local.get $t4
       call $rt:str
-      local.set $t10
+      local.set $t5
     end
-    local.get $t3
-    local.get $t10
-    local.tee $t11
-    local.get $t1
-    call $write_unsigned_sized
-    local.get $t11
-    local.get $t1
-    i32.add
-    i32.const 32
-    i32.store8 $heap
     local.get $t5
-    local.get $t11
-    local.get $t4
+    local.tee $t6
+    local.get $at'1
     i32.add
-    local.get $t2
-    call $write_unsigned_sized
-    local.get $t11
+    local.set $at'3
+    block
+      loop
+        local.get $at'3
+        i32.const 1
+        i32.sub
+        local.tee $at'3
+        local.get $remaining'1
+        i64.const 10
+        i64.rem_u
+        i32.wrap_i64
+        i32.const 255
+        i32.and
+        i32.const 48
+        i32.add
+        i32.store8 $heap
+        local.get $remaining'1
+        i64.const 10
+        i64.div_u
+        local.tee $remaining'1
+        i64.const 0
+        i64.eq
+        br_if 1
+        br 0
+      end
+    end
     local.get $t6
+    local.get $at'1
     i32.add
     i32.const 32
     i32.store8 $heap
-    local.get $t7
-    local.get $t11
-    local.get $t8
+    local.get $t6
+    local.get $t1
     i32.add
+    local.get $at'2
+    i32.add
+    local.set $at'1
+    block
+      loop
+        local.get $at'1
+        i32.const 1
+        i32.sub
+        local.tee $at'1
+        local.get $remaining'2
+        i64.const 10
+        i64.rem_u
+        i32.wrap_i64
+        i32.const 255
+        i32.and
+        i32.const 48
+        i32.add
+        i32.store8 $heap
+        local.get $remaining'2
+        i64.const 10
+        i64.div_u
+        local.tee $remaining'2
+        i64.const 0
+        i64.eq
+        br_if 1
+        br 0
+      end
+    end
+    local.get $t6
+    local.get $t2
+    i32.add
+    i32.const 32
+    i32.store8 $heap
+    local.get $t6
+    local.get $t3
+    i32.add
+    local.set $at'1
+    local.get $value'1
+    i64.const 0
+    i64.lt_s
+    if (result i64)
+      i64.const 0
+      local.get $value'1
+      i64.const 1
+      i64.add
+      i64.sub
+      i64.const 1
+      i64.add
+    else
+      local.get $value'1
+    end
+    local.set $remaining'1
+    local.get $at'1
     local.get $fallback
-    call $write_signed_sized
-    local.get $t10
-    local.get $t9
+    i32.add
+    local.set $at'2
+    block
+      loop
+        local.get $at'2
+        i32.const 1
+        i32.sub
+        local.tee $at'2
+        local.get $remaining'1
+        i64.const 10
+        i64.rem_u
+        i32.wrap_i64
+        i32.const 255
+        i32.and
+        i32.const 48
+        i32.add
+        i32.store8 $heap
+        local.get $remaining'1
+        i64.const 10
+        i64.div_u
+        local.tee $remaining'1
+        i64.const 0
+        i64.eq
+        br_if 1
+        br 0
+      end
+    end
+    local.get $value'1
+    i64.const 0
+    i64.lt_s
+    if
+      local.get $at'1
+      i32.const 45
+      i32.store8 $heap
+    end
+    local.get $t5
+    local.get $t4
     local.get $provider0
     local.get $provider0.vtable
     call $"println[string]"
-    local.get $t10
+    local.get $t5
     if
-      local.get $t10
+      local.get $t5
       call $rt:release_ref
     end
     local.get $t0
@@ -2161,9 +2265,9 @@
         i32.load $heap offset=8
         i32.ge_u
         if
-          i32.const 237 ;; &"index-out-of-bounds"
+          i32.const 520 ;; &"index-out-of-bounds"
           i32.const 19
-          i32.const 256 ;; &"list index out of bounds"
+          i32.const 539 ;; &"list index out of bounds"
           i32.const 24
           i32.const 2
           call_indirect $table0 (param i32 i32 i32 i32)
@@ -2201,7 +2305,7 @@
     i32.add
     global.set $stack
   )
-  (func $indexed (param $self.end i32) (param $self.start i32) (param $cursor.source.end i32) (result i32 i32) (local $t0 i32) (local $cursor.source.view.items i32) (local $cursor.source.view.start i32) (local $item i32) (local $t1 i32)
+  (func $indexed (param $self.end i32) (param $self.start i32) (param $cursor.source.end i32) (result i32 i32) (local $t0 i32) (local $cursor.source.view.items i32) (local $cursor.source.view.start i32) (local $key i32) (local $t1 i32)
     ;; 52 |     let mut cursor = values.walk().enumerate()
     global.get $stack
     global.get $stack_limit
@@ -2276,27 +2380,38 @@
         i32.sub
         i32.ge_u
         br_if 0
-        local.get $cursor.source.view.items
         local.get $cursor.source.view.start
         local.get $self.end
         i32.add
-        call $"impl[T, I < Unsigned] Index[I] for List[T].index[i32, usize]"
-        local.set $item
+        local.tee $key
+        local.get $cursor.source.view.items
+        i32.load $heap offset=8
+        i32.ge_u
+        if
+          i32.const 520 ;; &"index-out-of-bounds"
+          i32.const 19
+          i32.const 539 ;; &"list index out of bounds"
+          i32.const 24
+          i32.const 2
+          call_indirect $table0 (param i32 i32 i32 i32)
+          unreachable
+        end
+        local.get $cursor.source.view.items
+        i32.load $heap
+        local.get $key
+        i32.const 4
+        i32.mul
+        i32.add
+        local.set $key
         br 1
       end
     end
     block
       block
-        block
     ;; 54 |         .Some(pair) => .Some(pair._0)
-          local.get $item
-          i32.eqz
-          br_if 1
-          br 0
-    ;; 53 |     match cursor.next():
-          unreachable
-        end
-    ;; 54 |         .Some(pair) => .Some(pair._0)
+        local.get $key
+        i32.eqz
+        br_if 0
         i32.const 1
     ;; 53 |     match cursor.next():
         local.set $t1
@@ -2315,7 +2430,7 @@
     i32.add
     global.set $stack
   )
-  (func $after_call (param $self.end i32) (param $self.start i32) (param $cursor.end i32) (param $f i32) (result i32) (local $t0 i32) (local $cursor.view.items i32) (local $x i32)
+  (func $after_call (param $self.end i32) (param $self.start i32) (param $cursor.end i32) (param $f i32) (result i32) (local $t0 i32) (local $cursor.view.items i32) (local $key i32)
     ;; 68 |     f()
     global.get $stack
     global.get $stack_limit
@@ -2396,17 +2511,34 @@
         i32.sub
         i32.ge_u
         br_if 0
-        local.get $cursor.view.items
         local.get $f
         local.get $self.end
         i32.add
-        call $"impl[T, I < Unsigned] Index[I] for List[T].index[i32, usize]"
-        local.set $x
+        local.tee $key
+        local.get $cursor.view.items
+        i32.load $heap offset=8
+        i32.ge_u
+        if
+          i32.const 520 ;; &"index-out-of-bounds"
+          i32.const 19
+          i32.const 539 ;; &"list index out of bounds"
+          i32.const 24
+          i32.const 2
+          call_indirect $table0 (param i32 i32 i32 i32)
+          unreachable
+        end
+        local.get $cursor.view.items
+        i32.load $heap
+        local.get $key
+        i32.const 4
+        i32.mul
+        i32.add
+        local.set $key
     ;; 71 |         .Some(x) => *x
-        local.get $x
+        local.get $key
         i32.load $heap
     ;; 70 |     match cursor.next():
-        local.set $x
+        local.set $key
         br 1
       end
     end
@@ -2416,7 +2548,7 @@
     i32.add
     call $"release_value[List[i32]]"
     ;; 70 |     match cursor.next():
-    local.get $x
+    local.get $key
     ;; 68 |     f()
     local.get $t0
     i32.const 40
@@ -2427,26 +2559,21 @@
 == @build: release checked
 (module
   (import "fixture" "rt:panic" (func $rt:panic))
-  (import "fixture" "impl[T] List[T].with_capacity[i32]" (func $"impl[T] List[T].with_capacity[i32]" (param i32) (result i32 i32 i32)))
+  (import "fixture" "room" (func $room (param i32 i32 i32) (result i32)))
   (import "fixture" "impl[T] List[T].push[i32]" (func $"impl[T] List[T].push[i32]" (param i32 i32)))
   (import "fixture" "unsigned_width" (func $unsigned_width (param i64) (result i32)))
-  (import "fixture" "impl[T] List[T].with_capacity[string]" (func $"impl[T] List[T].with_capacity[string]" (param i32) (result i32 i32 i32)))
   (import "fixture" "impl[T] List[T].push[string]" (func $"impl[T] List[T].push[string]" (param i32 i32 i32)))
-  (import "fixture" "signed_magnitude" (func $signed_magnitude (param i64) (result i64)))
   (import "fixture" "rt:str" (func $rt:str (param i32) (result i32)))
-  (import "fixture" "write_unsigned_sized" (func $write_unsigned_sized (param i64 i32 i32)))
-  (import "fixture" "write_signed_sized" (func $write_signed_sized (param i64 i32 i32)))
   (import "fixture" "println[string]" (func $"println[string]" (param i32 i32 i32 i32)))
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "skipped_test" (func $skipped_test))
   (import "fixture" "release_value[List[string]]" (func $"release_value[List[string]]" (param i32)))
-  (import "fixture" "impl[T, I < Unsigned] Index[I] for List[T].index[i32, usize]" (func $"impl[T, I < Unsigned] Index[I] for List[T].index[i32, usize]" (param i32 i32) (result i32)))
   (import "fixture" "release_value[List[i32]]" (func $"release_value[List[i32]]" (param i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 4 funcref))
-  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $fallback i32) (local $t2 i32) (local $t1 i32) (local $t0 i32) (local $t3 i64) (local $t4 i32) (local $t5 i64) (local $t6 i32) (local $t7 i64) (local $value i64) (local $t8 i32) (local $t10 i32) (local $t9 i32) (local $t11 i32)
+  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $at'1 i32) (local $t0 i32) (local $at'2 i32) (local $fallback i32) (local $remaining'1 i64) (local $remaining'2 i64) (local $value'1 i64) (local $value'2 i64) (local $value'3 i64) (local $t1 i32) (local $t2 i32) (local $t3 i32) (local $t4 i32) (local $t5 i32) (local $t6 i32) (local $at'3 i32)
     ;; 78 |     println("${indexed([7, 8]).unwrap_or(9)} ${twice(["ab", "c"])} ${after_call([5], nothing)}")
     global.get $stack
     global.get $stack_limit
@@ -2463,21 +2590,21 @@
     local.tee $t0
     global.set $stack
     i32.const 2
-    call $"impl[T] List[T].with_capacity[i32]"
-    local.set $t1
-    local.set $t2
-    local.set $fallback
+    i32.const 4
+    i32.const 4
+    call $room
+    local.set $at'1
     local.get $t0
     i64.const 0
     i64.store $heap
     local.get $t0
-    local.get $fallback
+    local.get $at'1
     i32.store $heap offset=8
     local.get $t0
-    local.get $t2
+    i32.const 2
     i32.store $heap offset=12
     local.get $t0
-    local.get $t1
+    i32.const 0
     i32.store $heap offset=16
     local.get $t0
     i32.const 1
@@ -2520,45 +2647,41 @@
     i32.const 0
     i32.store $heap offset=16
     call $indexed
-    local.set $t1
-    local.set $t2
+    local.set $at'1
+    local.set $at'2
     i32.const 9
     local.set $fallback
     block
       block
-        block
-          local.get $t2
-          i32.eqz
-          br_if 1
-          local.get $t1
-          local.set $fallback
-          br 0
-          unreachable
-        end
+        local.get $at'2
+        i32.eqz
+        br_if 0
+        local.get $at'1
+        local.set $fallback
         br 1
       end
     end
     local.get $fallback
     i64.extend_i32_u
-    local.tee $t3
+    local.tee $remaining'1
     call $unsigned_width
-    local.set $t1
+    local.set $at'1
     i32.const 2
-    call $"impl[T] List[T].with_capacity[string]"
-    local.set $t2
-    local.set $fallback
-    local.set $t4
+    i32.const 8
+    i32.const 4
+    call $room
+    local.set $at'2
     local.get $t0
     i64.const 0
     i64.store $heap offset=40
     local.get $t0
-    local.get $t4
+    local.get $at'2
     i32.store $heap offset=48
     local.get $t0
-    local.get $fallback
+    i32.const 2
     i32.store $heap offset=52
     local.get $t0
-    local.get $t2
+    i32.const 0
     i32.store $heap offset=56
     local.get $t0
     i32.const 1
@@ -2578,13 +2701,13 @@
     local.get $t0
     i32.const 48
     i32.add
-    i32.const 992 ;; &"ab"
+    i32.const 948 ;; &"ab"
     i32.const 2
     call $"impl[T] List[T].push[string]"
     local.get $t0
     i32.const 48
     i32.add
-    i32.const 994 ;; &"c"
+    i32.const 950 ;; &"c"
     i32.const 1
     call $"impl[T] List[T].push[string]"
     local.get $t0
@@ -2604,25 +2727,25 @@
     i32.store $heap offset=56
     call $twice
     i64.extend_i32_u
-    local.tee $t5
+    local.tee $remaining'2
     call $unsigned_width
-    local.set $t2
+    local.set $at'2
     i32.const 1
-    call $"impl[T] List[T].with_capacity[i32]"
+    i32.const 4
+    i32.const 4
+    call $room
     local.set $fallback
-    local.set $t4
-    local.set $t6
     local.get $t0
     i64.const 0
     i64.store $heap offset=80
     local.get $t0
-    local.get $t6
+    local.get $fallback
     i32.store $heap offset=88
     local.get $t0
-    local.get $t4
+    i32.const 1
     i32.store $heap offset=92
     local.get $t0
-    local.get $fallback
+    i32.const 0
     i32.store $heap offset=96
     local.get $t0
     i32.const 1
@@ -2659,73 +2782,186 @@
     local.get $t0
     i32.const 0
     i32.store $heap offset=96
-    i32.const 988 ;; &vtable[nothing#adapter]
+    i32.const 944 ;; &vtable[nothing#adapter]
     call $after_call
     i64.extend_i32_s
-    local.tee $t7
-    local.tee $value
-    call $signed_magnitude
+    local.tee $value'1
+    local.tee $value'2
+    local.tee $value'3
+    i64.const 0
+    i64.lt_s
+    if (result i64)
+      i64.const 0
+      local.get $value'3
+      i64.const 1
+      i64.add
+      i64.sub
+      i64.const 1
+      i64.add
+    else
+      local.get $value'3
+    end
     call $unsigned_width
-    local.get $value
+    local.get $value'2
     i64.const 0
     i64.lt_s
     i32.add
     local.set $fallback
-    local.get $t1
+    local.get $at'1
     i32.const 1
+    i32.add
+    local.tee $t1
+    local.get $at'2
+    i32.add
+    local.tee $t2
+    i32.const 1
+    i32.add
+    local.tee $t3
+    local.get $fallback
     i32.add
     local.tee $t4
-    local.get $t2
-    i32.add
-    local.tee $t6
-    i32.const 1
-    i32.add
-    local.tee $t8
-    local.get $fallback
-    i32.add
-    local.tee $t9
     i32.const 16
-    local.set $t10
+    local.set $t5
     if
-      local.get $t9
+      local.get $t4
       call $rt:str
-      local.set $t10
+      local.set $t5
     end
-    local.get $t3
-    local.get $t10
-    local.tee $t11
-    local.get $t1
-    call $write_unsigned_sized
-    local.get $t11
-    local.get $t1
-    i32.add
-    i32.const 32
-    i32.store8 $heap
     local.get $t5
-    local.get $t11
-    local.get $t4
+    local.tee $t6
+    local.get $at'1
     i32.add
-    local.get $t2
-    call $write_unsigned_sized
-    local.get $t11
+    local.set $at'3
+    block
+      loop
+        local.get $at'3
+        i32.const 1
+        i32.sub
+        local.tee $at'3
+        local.get $remaining'1
+        i64.const 10
+        i64.rem_u
+        i32.wrap_i64
+        i32.const 255
+        i32.and
+        i32.const 48
+        i32.add
+        i32.store8 $heap
+        local.get $remaining'1
+        i64.const 10
+        i64.div_u
+        local.tee $remaining'1
+        i64.const 0
+        i64.eq
+        br_if 1
+        br 0
+      end
+    end
     local.get $t6
+    local.get $at'1
     i32.add
     i32.const 32
     i32.store8 $heap
-    local.get $t7
-    local.get $t11
-    local.get $t8
+    local.get $t6
+    local.get $t1
     i32.add
+    local.get $at'2
+    i32.add
+    local.set $at'1
+    block
+      loop
+        local.get $at'1
+        i32.const 1
+        i32.sub
+        local.tee $at'1
+        local.get $remaining'2
+        i64.const 10
+        i64.rem_u
+        i32.wrap_i64
+        i32.const 255
+        i32.and
+        i32.const 48
+        i32.add
+        i32.store8 $heap
+        local.get $remaining'2
+        i64.const 10
+        i64.div_u
+        local.tee $remaining'2
+        i64.const 0
+        i64.eq
+        br_if 1
+        br 0
+      end
+    end
+    local.get $t6
+    local.get $t2
+    i32.add
+    i32.const 32
+    i32.store8 $heap
+    local.get $t6
+    local.get $t3
+    i32.add
+    local.set $at'1
+    local.get $value'1
+    i64.const 0
+    i64.lt_s
+    if (result i64)
+      i64.const 0
+      local.get $value'1
+      i64.const 1
+      i64.add
+      i64.sub
+      i64.const 1
+      i64.add
+    else
+      local.get $value'1
+    end
+    local.set $remaining'1
+    local.get $at'1
     local.get $fallback
-    call $write_signed_sized
-    local.get $t10
-    local.get $t9
+    i32.add
+    local.set $at'2
+    block
+      loop
+        local.get $at'2
+        i32.const 1
+        i32.sub
+        local.tee $at'2
+        local.get $remaining'1
+        i64.const 10
+        i64.rem_u
+        i32.wrap_i64
+        i32.const 255
+        i32.and
+        i32.const 48
+        i32.add
+        i32.store8 $heap
+        local.get $remaining'1
+        i64.const 10
+        i64.div_u
+        local.tee $remaining'1
+        i64.const 0
+        i64.eq
+        br_if 1
+        br 0
+      end
+    end
+    local.get $value'1
+    i64.const 0
+    i64.lt_s
+    if
+      local.get $at'1
+      i32.const 45
+      i32.store8 $heap
+    end
+    local.get $t5
+    local.get $t4
     local.get $provider0
     local.get $provider0.vtable
     call $"println[string]"
-    local.get $t10
+    local.get $t5
     if
-      local.get $t10
+      local.get $t5
       call $rt:release_ref
     else
       call $skipped_test
@@ -2824,9 +3060,9 @@
         i32.load $heap offset=8
         i32.ge_u
         if
-          i32.const 476 ;; &"index-out-of-bounds"
+          i32.const 952 ;; &"index-out-of-bounds"
           i32.const 19
-          i32.const 495 ;; &"list index out of bounds"
+          i32.const 971 ;; &"list index out of bounds"
           i32.const 24
           i32.const 2
           call_indirect $table0 (param i32 i32 i32 i32)
@@ -2864,7 +3100,7 @@
     i32.add
     global.set $stack
   )
-  (func $indexed (param $self.end i32) (param $self.start i32) (param $cursor.source.end i32) (result i32 i32) (local $t0 i32) (local $cursor.source.view.items i32) (local $cursor.source.view.start i32) (local $item i32) (local $t1 i32)
+  (func $indexed (param $self.end i32) (param $self.start i32) (param $cursor.source.end i32) (result i32 i32) (local $t0 i32) (local $cursor.source.view.items i32) (local $cursor.source.view.start i32) (local $key i32) (local $t1 i32)
     ;; 52 |     let mut cursor = values.walk().enumerate()
     global.get $stack
     global.get $stack_limit
@@ -2939,27 +3175,38 @@
         i32.sub
         i32.ge_u
         br_if 0
-        local.get $cursor.source.view.items
         local.get $cursor.source.view.start
         local.get $self.end
         i32.add
-        call $"impl[T, I < Unsigned] Index[I] for List[T].index[i32, usize]"
-        local.set $item
+        local.tee $key
+        local.get $cursor.source.view.items
+        i32.load $heap offset=8
+        i32.ge_u
+        if
+          i32.const 952 ;; &"index-out-of-bounds"
+          i32.const 19
+          i32.const 971 ;; &"list index out of bounds"
+          i32.const 24
+          i32.const 2
+          call_indirect $table0 (param i32 i32 i32 i32)
+          unreachable
+        end
+        local.get $cursor.source.view.items
+        i32.load $heap
+        local.get $key
+        i32.const 4
+        i32.mul
+        i32.add
+        local.set $key
         br 1
       end
     end
     block
       block
-        block
     ;; 54 |         .Some(pair) => .Some(pair._0)
-          local.get $item
-          i32.eqz
-          br_if 1
-          br 0
-    ;; 53 |     match cursor.next():
-          unreachable
-        end
-    ;; 54 |         .Some(pair) => .Some(pair._0)
+        local.get $key
+        i32.eqz
+        br_if 0
         i32.const 1
     ;; 53 |     match cursor.next():
         local.set $t1
@@ -2978,7 +3225,7 @@
     i32.add
     global.set $stack
   )
-  (func $after_call (param $self.end i32) (param $self.start i32) (param $cursor.end i32) (param $f i32) (result i32) (local $t0 i32) (local $cursor.view.items i32) (local $x i32)
+  (func $after_call (param $self.end i32) (param $self.start i32) (param $cursor.end i32) (param $f i32) (result i32) (local $t0 i32) (local $cursor.view.items i32) (local $key i32)
     ;; 68 |     f()
     global.get $stack
     global.get $stack_limit
@@ -3059,17 +3306,34 @@
         i32.sub
         i32.ge_u
         br_if 0
-        local.get $cursor.view.items
         local.get $f
         local.get $self.end
         i32.add
-        call $"impl[T, I < Unsigned] Index[I] for List[T].index[i32, usize]"
-        local.set $x
+        local.tee $key
+        local.get $cursor.view.items
+        i32.load $heap offset=8
+        i32.ge_u
+        if
+          i32.const 952 ;; &"index-out-of-bounds"
+          i32.const 19
+          i32.const 971 ;; &"list index out of bounds"
+          i32.const 24
+          i32.const 2
+          call_indirect $table0 (param i32 i32 i32 i32)
+          unreachable
+        end
+        local.get $cursor.view.items
+        i32.load $heap
+        local.get $key
+        i32.const 4
+        i32.mul
+        i32.add
+        local.set $key
     ;; 71 |         .Some(x) => *x
-        local.get $x
+        local.get $key
         i32.load $heap
     ;; 70 |     match cursor.next():
-        local.set $x
+        local.set $key
         br 1
       end
     end
@@ -3079,7 +3343,7 @@
     i32.add
     call $"release_value[List[i32]]"
     ;; 70 |     match cursor.next():
-    local.get $x
+    local.get $key
     ;; 68 |     f()
     local.get $t0
     i32.const 40

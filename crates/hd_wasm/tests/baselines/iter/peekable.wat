@@ -398,15 +398,11 @@
     local.set $text.0
     block
       block
-        block
-          local.get $text.0
-          i32.const 1114113
-          i32.ne
-          i32.eqz
-          br_if 1
-          br 0
-          unreachable
-        end
+        local.get $text.0
+        i32.const 1114113
+        i32.ne
+        i32.eqz
+        br_if 0
         br 1
       end
       local.get $t0

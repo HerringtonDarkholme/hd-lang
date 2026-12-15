@@ -192,7 +192,7 @@ fn lower(program: List[Inst]) -> List[i32]:
 >   %127 = Call std/rt.memory/impl[T] Buffer[T].at[i32] (%125, %126) : Ptr[i32]
 >   %128 = LoanEnd [%125] : ()
 >   %129 = Read copy [$12] : i32
->   %130 = Store [ptr %127] %129 : ()
+>   %130 = Store [ptr %127] 0:i32 : ()
 >   %131 = Read copy [$13] : usize
 >   %132 = Prim Add [%131 1:usize] : usize
 >   %133 = Store [*$11 .len] %132 : ()

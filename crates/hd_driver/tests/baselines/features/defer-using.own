@@ -22,7 +22,6 @@ impl Disposable for Res:
 >   local $3 size: usize [:= read assigned]
 >   local $5 index: usize [read]
 >   local $6 left: usize [read]
->   local $7 right: usize [read]
 >   %0 = Read copy [*$0 .log] : *mut List[string]
 >   %1 = Retain %0 Value #0 : ()
 >   %2 = LoanBegin %0 #0 : ()
@@ -48,18 +47,18 @@ impl Disposable for Res:
 >   %22 = Read borrow [$1] : &mut List[string]
 >   %23 = Read copy [$3] : usize
 >   %24 = Store [$6] %23 : ()
->   %25 = Store [$7] 1:usize : ()
->   %26 = Read copy [$7] : usize
+>   %25 = Block - : ()
+>   %26 = Block - : ()
 >   %27 = Prim Not [0:usize] : usize
 >   %28 = Read copy [$6] : usize
 >   %29 = Prim Sub [%27 %28] : usize
->   %30 = Prim Gt [%26 %29] : bool
+>   %30 = Prim Gt [1:usize %29] : bool
 >   %31 = Call std/rt.bytes/panic_with[] ("heap-exhausted", "collection capacity does not fit the address space") : never
 >   %32 = Block - : never
 >   %33 = If %30 [%32 -] : ()
 >   %34 = Read copy [$6] : usize
->   %35 = Read copy [$7] : usize
->   %36 = Prim Add [%34 %35] : usize
+>   %35 = Block - : ()
+>   %36 = Prim Add [%34 1:usize] : usize
 >   %37 = Break L1 %36 : never
 >   %38 = Block - : usize
 >   %39 = Scope %38 [] : usize
@@ -100,7 +99,6 @@ fn with_defer(log: *mut List[string], s: string) -> usize:
 >   local $8 size: usize [:= read assigned]
 >   local $10 index: usize [read]
 >   local $11 left: usize [read]
->   local $12 right: usize [read]
 >   %1 = Retain %94 Entry local $0 #0 : ()
 >   %2 = Retain %94 Entry local $1 #0 : ()
     defer(fn() -> void: log.push(s))
@@ -127,18 +125,18 @@ fn with_defer(log: *mut List[string], s: string) -> usize:
 >   %22 = Read borrow [$6] : *mut List[string]
 >   %23 = Read copy [$8] : usize
 >   %24 = Store [$11] %23 : ()
->   %25 = Store [$12] 1:usize : ()
->   %26 = Read copy [$12] : usize
+>   %25 = Block - : ()
+>   %26 = Block - : ()
 >   %27 = Prim Not [0:usize] : usize
 >   %28 = Read copy [$11] : usize
 >   %29 = Prim Sub [%27 %28] : usize
->   %30 = Prim Gt [%26 %29] : bool
+>   %30 = Prim Gt [1:usize %29] : bool
 >   %31 = Call std/rt.bytes/panic_with[] ("heap-exhausted", "collection capacity does not fit the address space") : never
 >   %32 = Block - : never
 >   %33 = If %30 [%32 -] : ()
 >   %34 = Read copy [$11] : usize
->   %35 = Read copy [$12] : usize
->   %36 = Prim Add [%34 %35] : usize
+>   %35 = Block - : ()
+>   %36 = Prim Add [%34 1:usize] : usize
 >   %37 = Break L4 %36 : never
 >   %38 = Block - : usize
 >   %39 = Scope %38 [] : usize

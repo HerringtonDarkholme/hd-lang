@@ -1676,10 +1676,8 @@
   (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "rt:release_ref'2" (func $rt:release_ref'2 (param i32)))
   (import "fixture" "rt:cancel_child" (func $rt:cancel_child (param i32) (result i32)))
-  (import "fixture" "signed_magnitude" (func $signed_magnitude (param i64) (result i64)))
   (import "fixture" "unsigned_width" (func $unsigned_width (param i64) (result i32)))
   (import "fixture" "rt:str" (func $rt:str (param i32) (result i32)))
-  (import "fixture" "write_signed_sized" (func $write_signed_sized (param i64 i32 i32)))
   (import "fixture" "println[string]" (func $"println[string]" (param i32 i32 i32 i32)))
   (import "fixture" "rt:poll_check" (func $rt:poll_check (param i32) (result i32)))
   (import "fixture" "rt:cancel_enter" (func $rt:cancel_enter (result i32)))
@@ -1757,7 +1755,7 @@
     local.get $t4
     local.get $t3
   )
-  (func $main'1 (param $frame i32) (param $provider0 i32) (param $provider0.vtable i32) (result i32) (local $size i32) (local $t3 i32) (local $value i64) (local $t0 i32) (local $t2 i32) (local $t1 i32)
+  (func $main'1 (param $frame i32) (param $provider0 i32) (param $provider0.vtable i32) (result i32) (local $width i32) (local $t3 i32) (local $value'1 i64) (local $value'2 i64) (local $t0 i32) (local $t2 i32) (local $t1 i32)
     ;; 22 |     println("${checkout!()}")
     global.get $stack
     global.get $stack_limit
@@ -1811,12 +1809,12 @@
         if
           local.get $frame
           i32.load $heap offset=8
-          local.set $size
+          local.set $width
         end
         block
           block
             block
-              local.get $size
+              local.get $width
               i32.const 1
               i32.eq
               if
@@ -1828,7 +1826,7 @@
               end
               i32.const 0
               local.set $provider0
-              local.get $size
+              local.get $width
               i32.const 1
               i32.eq
               if
@@ -1839,7 +1837,7 @@
               local.get $provider0
               call $checkout'1
               local.set $provider0.vtable
-              local.set $value
+              local.set $value'1
               local.get $provider0.vtable
               if
                 local.get $provider0.vtable
@@ -1869,7 +1867,7 @@
                   br 2
                 end
                 i32.const 1
-                local.set $size
+                local.set $width
                 br 5
               end
               local.get $provider0
@@ -1892,7 +1890,7 @@
             local.set $provider0.vtable
             if
               i32.const 1
-              local.set $size
+              local.set $width
               br 4
             end
             local.get $provider0.vtable
@@ -1910,28 +1908,96 @@
             local.set $t3
             br 1
           end
-          local.get $value
-          call $signed_magnitude
+          local.get $value'1
+          i64.const 0
+          i64.lt_s
+          if
+            local.get $value'1
+            i64.const 1
+            i64.add
+            local.set $value'2
+            i64.const 0
+            local.get $value'2
+            i64.sub
+            i64.const 1
+            i64.add
+            local.set $value'2
+          else
+            local.get $value'1
+            local.set $value'2
+          end
+          local.get $value'2
           call $unsigned_width
-          local.get $value
+          local.get $value'1
           i64.const 0
           i64.lt_s
           i32.add
+          local.tee $width
           local.tee $provider0.vtable
-          local.tee $size
           i32.const 16
           local.set $provider0
           if
-            local.get $size
+            local.get $provider0.vtable
             call $rt:str
             local.set $provider0
           end
-          local.get $value
+          local.get $value'1
+          i64.const 0
+          i64.lt_s
+          if
+            local.get $value'1
+            i64.const 1
+            i64.add
+            local.set $value'2
+            i64.const 0
+            local.get $value'2
+            i64.sub
+            i64.const 1
+            i64.add
+            local.set $value'2
+          else
+            local.get $value'1
+            local.set $value'2
+          end
+          local.get $provider0
+          local.get $width
+          i32.add
+          local.set $width
+          block
+            loop
+              local.get $width
+              i32.const 1
+              i32.sub
+              local.tee $width
+              local.get $value'2
+              i64.const 10
+              i64.rem_u
+              i32.wrap_i64
+              i32.const 255
+              i32.and
+              i32.const 48
+              i32.add
+              i32.store8 $heap
+              local.get $value'2
+              i64.const 10
+              i64.div_u
+              local.tee $value'2
+              i64.const 0
+              i64.eq
+              br_if 1
+              br 0
+            end
+          end
+          local.get $value'1
+          i64.const 0
+          i64.lt_s
+          if
+            local.get $provider0
+            i32.const 45
+            i32.store8 $heap
+          end
           local.get $provider0
           local.get $provider0.vtable
-          call $write_signed_sized
-          local.get $provider0
-          local.get $size
           local.get $t1
           i32.load $heap
           local.get $t1
@@ -2021,7 +2087,7 @@
     local.get $provider0.vtable
     i32.store $heap offset=16
     local.get $frame
-    local.get $size
+    local.get $width
     i32.store $heap offset=8
     local.get $frame
     local.get $frame
@@ -2040,21 +2106,6 @@
     i32.add
     global.set $stack
     return
-    local.get $frame
-    if
-      local.get $frame
-      local.get $frame
-      i32.load $heap offset=12
-      i32.const -129
-      i32.and
-      local.get $t2
-      i32.or
-      i32.store $heap offset=12
-    end
-    local.get $t0
-    i32.const 8
-    i32.add
-    global.set $stack
   )
   (func $main.poll (param $t0 i32) (result i32)
     ;; 22 |     println("${checkout!()}")
@@ -2504,21 +2555,6 @@
     i32.add
     global.set $stack
     return
-    local.get $frame
-    if
-      local.get $frame
-      local.get $frame
-      i32.load $heap offset=12
-      i32.const -129
-      i32.and
-      local.get $t2
-      i32.or
-      i32.store $heap offset=12
-    end
-    local.get $t0
-    i32.const 16
-    i32.add
-    global.set $stack
   )
   (func $charge.poll (param $t0 i32) (result i32 i64) (local $t2 i64) (local $t1 i32)
     ;; 16 |     cents + 1
@@ -3021,17 +3057,6 @@
       i32.store $heap offset=12
     end
     return
-    local.get $frame
-    if
-      local.get $frame
-      local.get $frame
-      i32.load $heap offset=12
-      i32.const -129
-      i32.and
-      local.get $t1
-      i32.or
-      i32.store $heap offset=12
-    end
   )
   (func $checkout.poll (param $t0 i32) (result i32 i64) (local $t2 i64) (local $t1 i32)
     ;; 19 |     charge!(1999)

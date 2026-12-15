@@ -65,15 +65,11 @@
     select
     local.set $value
     block
-      block
-        local.get $value
-        i32.const 1114112
-        i32.ne
-        i32.eqz
-        br_if 1
-        br 0
-        unreachable
-      end
+      local.get $value
+      i32.const 1114112
+      i32.ne
+      i32.eqz
+      br_if 0
       local.get $value
       return
     end

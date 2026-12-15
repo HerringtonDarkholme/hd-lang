@@ -11,14 +11,13 @@
   (import "fixture" "rt:cancel_leave" (func $rt:cancel_leave (param i32 i32)))
   (import "fixture" "rt:release_spilled" (func $rt:release_spilled (param i32 i32 i32)))
   (import "fixture" "rt:frame'1" (func $rt:frame'1 (result i32)))
-  (import "fixture" "impl[T] List[T].with_capacity[string]" (func $"impl[T] List[T].with_capacity[string]" (param i32) (result i32 i32 i32)))
+  (import "fixture" "room" (func $room (param i32 i32 i32) (result i32)))
   (import "fixture" "impl[T] List[T].push[string]" (func $"impl[T] List[T].push[string]" (param i32 i32 i32)))
   (import "fixture" "rt:forbid_check" (func $rt:forbid_check))
   (import "fixture" "rt:idle_block" (func $rt:idle_block (result i32)))
   (import "fixture" "rt:wake_mark" (func $rt:wake_mark (param i32)))
   (import "fixture" "rt:release_ref'2" (func $rt:release_ref'2 (param i32)))
   (import "fixture" "rt:new/class-1" (func $rt:new/class-1 (param i32 i32) (result i32)))
-  (import "fixture" "impl Duration.milliseconds" (func $"impl Duration.milliseconds" (param i64) (result i64)))
   (import "fixture" "sleep" (func $sleep (param i32 i64 i32 i32) (result i32)))
   (import "fixture" "rt:frame'2" (func $rt:frame'2 (result i32)))
   (import "fixture" "rt:frame'3" (func $rt:frame'3 (result i32)))
@@ -27,7 +26,7 @@
   (import "fixture" "rewake" (global $rewake (mut i32)))
   (import "fixture" "tracing" (global $tracing (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (import "fixture" "table0" (table $table0 20 funcref))
+  (import "fixture" "table0" (table $table0 19 funcref))
   (func $dynamic'1 (param $frame i32) (param $reader.0 i32) (param $reader.1 i32) (param $values.buffer.ptr i32) (param $values.buffer.capacity i32) (param $values.len i32) (param $provider0 i32) (param $provider0.vtable i32) (result i32 i32) (local $t3 i32) (local $t4 i32) (local $t0 i32) (local $t2 i32) (local $t1 i32)
     ;; 22 |     reader.measure!(values)
     global.get $stack
@@ -429,21 +428,6 @@
     i32.add
     global.set $stack
     return
-    local.get $frame
-    if
-      local.get $frame
-      local.get $frame
-      i32.load $heap offset=12
-      i32.const -129
-      i32.and
-      local.get $t2
-      i32.or
-      i32.store $heap offset=12
-    end
-    local.get $t0
-    i32.const 56
-    i32.add
-    global.set $stack
   )
   (func $dynamic.poll (param $t0 i32) (result i32 i32) (local $t2 i32) (local $t1 i32)
     ;; 22 |     reader.measure!(values)
@@ -627,7 +611,7 @@
     end
     local.get $t0
   )
-  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $t0 i32) (local $t3 i32) (local $t2 i32) (local $t1 i32) (local $t4 i32) (local $t5 i32)
+  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $t0 i32) (local $t1 i32) (local $t2 i32) (local $t3 i32) (local $t4 i32) (local $t5 i32)
     ;; 25 |     reader := Reader { padding: 0 }
     global.get $stack
     global.get $stack_limit
@@ -651,25 +635,25 @@
     i32.store $heap offset=8
     ;; 26 |     _ := block_on(known(&reader, ["known"]))
     i32.const 1
-    call $"impl[T] List[T].with_capacity[string]"
+    i32.const 8
+    i32.const 4
+    call $room
     local.set $t1
-    local.set $t2
-    local.set $t3
     ;; 25 |     reader := Reader { padding: 0 }
     local.get $t0
     i64.const 0
     i64.store $heap offset=16
     local.get $t0
     ;; 26 |     _ := block_on(known(&reader, ["known"]))
-    local.get $t3
+    local.get $t1
     ;; 25 |     reader := Reader { padding: 0 }
     i32.store $heap offset=24
     ;; 26 |     _ := block_on(known(&reader, ["known"]))
     local.get $t0
-    local.get $t2
+    i32.const 1
     i32.store $heap offset=28
     local.get $t0
-    local.get $t1
+    i32.const 0
     i32.store $heap offset=32
     local.get $t0
     i32.const 1
@@ -689,7 +673,7 @@
     local.get $t0
     i32.const 24
     i32.add
-    i32.const 816 ;; &"known"
+    i32.const 724 ;; &"known"
     i32.const 5
     call $"impl[T] List[T].push[string]"
     local.get $t0
@@ -780,25 +764,25 @@
     local.get $t4
     i32.store $heap
     i32.const 1
-    call $"impl[T] List[T].with_capacity[string]"
+    i32.const 8
+    i32.const 4
+    call $room
     local.set $t4
-    local.set $t2
-    local.set $t3
     ;; 25 |     reader := Reader { padding: 0 }
     local.get $t0
     i64.const 0
     i64.store $heap offset=56
     local.get $t0
     ;; 27 |     _ := block_on(dynamic(box(reader), ["dynamic"]))
-    local.get $t3
+    local.get $t4
     ;; 25 |     reader := Reader { padding: 0 }
     i32.store $heap offset=64
     ;; 27 |     _ := block_on(dynamic(box(reader), ["dynamic"]))
     local.get $t0
-    local.get $t2
+    i32.const 1
     i32.store $heap offset=68
     local.get $t0
-    local.get $t4
+    i32.const 0
     i32.store $heap offset=72
     local.get $t0
     i32.const 1
@@ -818,7 +802,7 @@
     local.get $t0
     i32.const 64
     i32.add
-    i32.const 821 ;; &"dynamic"
+    i32.const 729 ;; &"dynamic"
     i32.const 7
     call $"impl[T] List[T].push[string]"
     local.get $t0
@@ -842,7 +826,7 @@
     call $rt:forbid_check
     i32.const 0
     local.get $t1
-    i32.const 772 ;; &vtable[rt:dyn_trap, rt:drive]
+    i32.const 680 ;; &vtable[rt:dyn_trap, rt:drive]
     local.get $t4
     local.get $t2
     local.get $t3
@@ -981,8 +965,7 @@
             i32.const 0
             i32.store $heap
             local.get $t1
-            i64.const 1
-            call $"impl Duration.milliseconds"
+            i64.const 1000000
             i64.store $heap offset=32
           end
           block
@@ -1234,21 +1217,6 @@
     i32.add
     global.set $stack
     return
-    local.get $frame
-    if
-      local.get $frame
-      local.get $frame
-      i32.load $heap offset=12
-      i32.const -129
-      i32.and
-      local.get $t2
-      i32.or
-      i32.store $heap offset=12
-    end
-    local.get $t0
-    i32.const 40
-    i32.add
-    global.set $stack
   )
   (func $"impl Measure for Reader.measure.poll" (param $t0 i32) (result i32 i32) (local $t2 i32) (local $t1 i32)
     ;; 15 |         sleep!(ms(1))
@@ -1813,21 +1781,6 @@
     i32.add
     global.set $stack
     return
-    local.get $frame
-    if
-      local.get $frame
-      local.get $frame
-      i32.load $heap offset=12
-      i32.const -129
-      i32.and
-      local.get $t2
-      i32.or
-      i32.store $heap offset=12
-    end
-    local.get $t0
-    i32.const 48
-    i32.add
-    global.set $stack
   )
   (func $known.poll (param $t0 i32) (result i32 i32) (local $t2 i32) (local $t1 i32)
     ;; 19 |     reader.measure!(values)

@@ -27,4 +27,5 @@ fn use_methods(s: Shelf, b: string) -> usize:
     t.by_mut(b)
     s.by_ref() + s.by_self() + t.consume().len()
 > app/main/use_methods
+>   release app.main.Shelf (last use)
 >   release List[string] (last use)

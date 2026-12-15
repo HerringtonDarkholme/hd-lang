@@ -28,6 +28,12 @@ pub(crate) struct Armed {
     verify_stored: AtomicBool,
     call_effects: AtomicBool,
     calls: Mutex<Vec<CallEffect>>,
+    prices: AtomicBool,
+    priced: Mutex<Vec<Price>>,
+    wire_reasons: AtomicBool,
+    reworded: Mutex<Vec<String>>,
+    link_layouts: AtomicBool,
+    relaid: Mutex<Vec<String>>,
     #[cfg(not(target_arch = "wasm32"))]
     metadata: metadata::State,
 }
@@ -721,4 +727,160 @@ pub(crate) fn observe_call_effects(env: &super::Env<'_>, body: &Body) {
         })
         .collect();
     lock(&armed.calls).extend(calls);
+}
+
+/// One instance's lowered price, as the inliner prices a copy of it
+/// (`hd_tir::inline::lowered_size` over the backend's `RowCost`), by the
+/// name of the Wasm function its body becomes.
+#[derive(Debug)]
+pub struct Price {
+    /// `path#sub`, as the function's entry in the module's names.
+    pub name: String,
+    /// Its rows' cost, a cold arm's at its call alone.
+    pub price: usize,
+    /// Every row's cost, cold arms whole: what the function emits.
+    pub full: usize,
+}
+
+/// Record the price of each instance body the next builds on this thread
+/// link, as they hand it to emission.
+pub fn arm_prices() {
+    ARMED.with(|a| {
+        lock(&a.priced).clear();
+        a.prices.store(true, Ordering::Relaxed);
+    });
+}
+
+/// Disarm the observation and take its prices.
+#[must_use]
+pub fn take_prices() -> Vec<Price> {
+    ARMED.with(|a| {
+        a.prices.store(false, Ordering::Relaxed);
+        std::mem::take(&mut *lock(&a.priced))
+    })
+}
+
+/// Records each of `bodies`, a function's name and its final body, when
+/// [`arm_prices`] armed the run.
+pub(crate) fn observe_prices<'b>(
+    env: &super::Env<'_>,
+    bodies: impl FnOnce() -> Vec<(String, &'b Body)>,
+) {
+    if !env.run.armed.prices.load(Ordering::Relaxed) {
+        return;
+    }
+    let rows: &dyn hd_tir::inline::RowCost = env;
+    let prices: Vec<_> = bodies()
+        .into_iter()
+        .map(|(name, body)| Price {
+            name,
+            price: hd_tir::inline::lowered_size(body, usize::MAX, rows).unwrap_or(usize::MAX),
+            full: (0..body.len()).map(|i| rows.row(body, i)).sum(),
+        })
+        .collect();
+    lock(&env.run.armed.priced).extend(prices);
+}
+
+/// Check, for each instance body the next builds on this thread link,
+/// that its copies' reasons (`hd_tir::own::copy_reasons`) are those of its
+/// wire form, whose records the store compacts and renumbers: a reason
+/// read from a record's number would differ in a run that takes the body
+/// from the store.
+pub fn arm_wire_reasons() {
+    ARMED.with(|a| {
+        lock(&a.reworded).clear();
+        a.wire_reasons.store(true, Ordering::Relaxed);
+    });
+}
+
+/// Disarm the check and take the names of the bodies whose reasons
+/// differ in their wire form.
+#[must_use]
+pub fn take_wire_reasons() -> Vec<String> {
+    ARMED.with(|a| {
+        a.wire_reasons.store(false, Ordering::Relaxed);
+        std::mem::take(&mut *lock(&a.reworded))
+    })
+}
+
+/// Records each of `bodies` whose copies' reasons its wire form changes,
+/// when [`arm_wire_reasons`] armed the run.
+pub(crate) fn observe_wire_reasons<'b>(
+    env: &super::Env<'_>,
+    bodies: impl FnOnce() -> Vec<(String, &'b Body)>,
+) {
+    if !env.run.armed.wire_reasons.load(Ordering::Relaxed) {
+        return;
+    }
+    let run = env.run;
+    let reasons = |body: &Body| {
+        let mut out = Vec::new();
+        let topo = hd_tir::ir::Topology::new(body);
+        hd_tir::own::copy_reasons(body, &topo, env, &mut out);
+        out
+    };
+    let changed: Vec<String> = bodies()
+        .into_iter()
+        .filter(|(_, body)| {
+            let wire = hd_tir::wire::write_body(body, &run.pool, &run.paths, &run.syms)
+                .ok()
+                .and_then(|bytes| {
+                    hd_tir::wire::read_body(&bytes, &run.pool, &run.paths, &run.syms)
+                });
+            wire.is_none_or(|wire| reasons(&wire) != reasons(body))
+        })
+        .map(|(name, _)| name)
+        .collect();
+    lock(&env.run.armed.reworded).extend(changed);
+}
+
+/// Check, for each instance body the next builds on this thread link,
+/// that pricing it (`hd_tir::inline::lowered_size`) and asking whether
+/// each of its values lives in memory (`InlineEnv::memory_value`) leave a
+/// link's layout cache alone: the inliner asks both on threads that also
+/// emit a link's units, whose emission would read what it left there.
+pub fn arm_link_layouts() {
+    ARMED.with(|a| {
+        lock(&a.relaid).clear();
+        a.link_layouts.store(true, Ordering::Relaxed);
+    });
+}
+
+/// Disarm the check and take the names of the bodies whose queries
+/// changed the link's cache.
+#[must_use]
+pub fn take_link_layouts() -> Vec<String> {
+    ARMED.with(|a| {
+        a.link_layouts.store(false, Ordering::Relaxed);
+        std::mem::take(&mut *lock(&a.relaid))
+    })
+}
+
+/// Asks each of `bodies`' price and its values' memory answers inside a
+/// link's layout cache, and records each whose questions changed that
+/// cache, when [`arm_link_layouts`] armed the run.
+pub(crate) fn observe_link_layouts<'b>(
+    env: &super::Env<'_>,
+    bodies: impl FnOnce() -> Vec<(String, &'b Body)>,
+) {
+    use hd_opt::inline::InlineEnv;
+    if !env.run.armed.link_layouts.load(Ordering::Relaxed) {
+        return;
+    }
+    let rows: &dyn hd_tir::inline::RowCost = env;
+    let changed: Vec<String> = hd_layout::cached(|| {
+        bodies()
+            .into_iter()
+            .filter(|(_, body)| {
+                let before = hd_layout::cached_answers();
+                let _ = hd_tir::inline::lowered_size(body, usize::MAX, rows);
+                for &t in &body.ty {
+                    let _ = env.memory_value(t);
+                }
+                hd_layout::cached_answers() != before
+            })
+            .map(|(name, _)| name)
+            .collect()
+    });
+    lock(&env.run.armed.relaid).extend(changed);
 }

@@ -1,0 +1,59 @@
+# @dump: own
+# @build: release
+# A release call of a forwarder, a body that only calls one item with its
+# parameters in order, calls the end of its chain of forwarders, as LLVM
+# resolves a call of an alias to its aliasee.
+# expected: `hops` calls `target` directly, with no copy of `hops` or
+# `hop`. Each other call stays as written or is copied: `kept` is
+# `.Never`; `shown`'s declared result is opaque, not its call's;
+# `ping` and `pong` forward to each other; `lifted` suspends but its
+# call does not; `scaled` calls a trait method, which no forwarder does.
+use std.meta.inline
+use std.cli.{Args, args}
+
+trait Scale:
+    fn scale(x: i32) -> i32:
+        x * 5
+
+struct Unit: pass
+
+impl Scale for Unit
+
+@inline(.Never)
+fn target(x: i32) -> i32:
+    x * 3
+
+fn hop(x: i32) -> i32:
+    target(x)
+
+fn hops(x: i32) -> i32:
+    hop(x)
+
+@inline(.Never)
+fn kept(x: i32) -> i32:
+    target(x)
+
+fn shown(x: i32) -> impl Display:
+    target(x)
+
+fn ping(x: i32) -> i32:
+    pong(x)
+
+fn pong(x: i32) -> i32:
+    ping(x)
+
+fn lifted!(x: i32) -> i32:
+    target(x)
+
+fn scaled(x: i32) -> i32:
+    Unit::scale(x)
+
+pub fn main!() -> void $ Console + Args:
+    n := i32(args().len())
+    println(hops(n))
+    println(kept(n))
+    println(shown(n))
+    if n > 100:
+        println(ping(n))
+    println(lifted!(n))
+    println(scaled(n))

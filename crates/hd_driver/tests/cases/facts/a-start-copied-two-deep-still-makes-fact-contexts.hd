@@ -1,0 +1,26 @@
+# @dump: wat
+# @build: release
+# A fact list's start is found by provenance: release copies
+# `literal_with_capacity` into `main`, and `List.with_capacity` into that
+# copy, so no call of either is left. The copy's frame still names the
+# start, so each literal is a known list. Neither holds `Missing`, so
+# both calls share one context of `waste`, which folds its lookup.
+# expected: both calls go to `waste'1`, which calls no `Facts.find`;
+# `waste'2` is the unspecialized body.
+use std.meta.{Facts, inline, Inspectable}
+use std.cli.{Args, args}
+
+struct Missing: pass
+struct T0: pass
+struct T1: pass
+
+@inline(.Never)
+fn waste(f: Facts, x: usize) -> usize:
+    if f.find::[Missing]().is_some(): x + 1 else: x
+
+pub fn main() -> void $ Console + Args:
+    x := args().len()
+    let total: usize = 0
+    total += waste(Facts { items: box::[List[*dyn Inspectable]]([box(T0 {})]) }, x)
+    total += waste(Facts { items: box::[List[*dyn Inspectable]]([box(T1 {})]) }, x)
+    println(total)

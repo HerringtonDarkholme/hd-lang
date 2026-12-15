@@ -58,73 +58,65 @@ fn read_config(path: string) -> Result[string, FsError]:
 >   summary kept [$0]
 
 fn load(path: string) -> Result[string, *dyn Error]:
-    text := read_config(path)?
 > app/main/load
 >   local $0 path: string [param read]
 >   local $1 $ref: FsError [read assigned captured captured-assigned]
 >   local $2 $ref: *FsError [read assigned captured]
->   local $4 path: string [read captured]
->   local $5 $payload: string [read assigned]
->   local $6 $payload: FsError [read assigned]
->   %0 = Read borrow [$0] : string
->   %1 = Box #4 #255 : ()
->   %2 = Store [$4] %0 : ()
->   %3 = Ref local frame promoted [$4] : &string
->   %4 = Call std/text/impl string.len[] (%3) : usize
->   %5 = LoanEnd [%3] : ()
->   %6 = Prim Gt [%4 0:usize] : bool
->   %7 = Read borrow [$4] : string
+>   local $6 $payload: string [read assigned]
+>   local $7 $payload: FsError [read assigned]
+>   %0 = Retain %50 Entry local $0 #0 : ()
+    text := read_config(path)?
+>   %1 = Read borrow [$0] : string
+>   %2 = Call std/core/bytes_len[] (%1) : usize
+>   %3 = Break L0 %2 : never
+>   %4 = Block - : usize
+>   %5 = Scope %4 [] : usize
+>   %6 = Prim Gt [%5 0:usize] : bool
+>   %7 = Read borrow [$0] : string
 >   %8 = Intrinsic StrConcat [%7 "!"] : string
->   %9 = Store [$5] %8 : ()
->   %10 = Break L1 - : never
+>   %9 = Store [$6] %8 : ()
+>   %10 = Break L2 - : never
 >   %11 = Block - : never
->   %12 = Read borrow [$4] : string
->   %13 = NewVariant #0 [%12] : FsError
->   %14 = Store [$6] %13 : ()
->   %15 = Break L2 - : never
->   %16 = Block - : never
->   %17 = If %6 [%11 %16] : never
->   %18 = Block - : never
->   %19 = Scope %18 [] : never
->   %20 = Block - : ()
->   %21 = Scope %20 [] : ()
->   %22 = Read move [$5] : string
->   %23 = Intrinsic Empty [] : ()
->   %24 = Block %22 : string
->   %25 = Scope %24 [] : string
->   %26 = Break L3 %25 : never
->   %27 = Block - : ()
->   %28 = Scope %27 [] : ()
->   %29 = Read copy [$6] : FsError
->   %30 = Retain %29 Value #0 : ()
->   %31 = Box #1 #1 : ()
->   %32 = Store [$1] %29 : ()
->   %33 = Ref take [$1] : *FsError
->   %34 = Store [$2] %33 : ()
->   %35 = Read move [$2] : *FsError
->   %36 = Intrinsic Empty [] : ()
->   %37 = Coerce %35 [RefToTraitValue -] : Error
->   %38 = LoanEnd [%35] : ()
->   %39 = Block %37 : Error
->   %40 = RefDyn %39 : *dyn Error
->   %41 = NewVariant #1 [%40] : Result[string, *dyn Error]
->   %42 = Intrinsic ParamOwned [0:i32] : bool
->   %43 = Drop [$0] : ()
->   %44 = Block - : ()
->   %45 = If %42 [%44 -] : ()
->   %46 = Release %58 Exit local $0 #2 : ()
->   %47 = Return %41 : never
->   %48 = Block - : never
->   %49 = Scope %48 [] : never
->   %50 = Block - : string
->   %51 = Scope %50 [] : string
->   %53 = Intrinsic ParamOwned [0:i32] : bool
->   %54 = Drop [$0] : ()
->   %55 = Block - : ()
->   %56 = If %53 [%55 -] : ()
->   %57 = Release %58 Exit local $0 #2 : ()
->   %58 = Block %52 : Result[string, *dyn Error]
+>   %12 = Read move [$0] : string
+>   %13 = Intrinsic Empty [] : ()
+>   %14 = NewVariant #0 [%12] : FsError
+>   %15 = Store [$7] %14 : ()
+>   %16 = Break L3 - : never
+>   %17 = Block - : never
+>   %18 = If %6 [%11 %17] : never
+>   %19 = Block - : never
+>   %20 = Scope %19 [] : never
+>   %21 = Block - : ()
+>   %22 = Scope %21 [] : ()
+>   %23 = Read move [$6] : string
+>   %24 = Intrinsic Empty [] : ()
+>   %25 = Block %23 : string
+>   %26 = Scope %25 [] : string
+>   %27 = Break L4 %26 : never
+>   %28 = Block - : ()
+>   %29 = Scope %28 [] : ()
+>   %30 = Read move [$7] : FsError
+>   %31 = Intrinsic Empty [] : ()
+>   %32 = Box #1 #1 : ()
+>   %33 = Store [$1] %30 : ()
+>   %34 = Ref take [$1] : *FsError
+>   %35 = Store [$2] %34 : ()
+>   %36 = Read move [$2] : *FsError
+>   %37 = Intrinsic Empty [] : ()
+>   %38 = Coerce %36 [RefToTraitValue -] : Error
+>   %39 = LoanEnd [%36] : ()
+>   %40 = Block %38 : Error
+>   %41 = RefDyn %40 : *dyn Error
+>   %42 = NewVariant #1 [%41] : Result[string, *dyn Error]
+>   %43 = Return %42 : never
+>   %44 = Block - : never
+>   %45 = Scope %44 [] : never
+>   %46 = Block - : string
+>   %47 = Scope %46 [] : string
+>   %48 = Drop [$0] : ()
+>   %50 = Block %49 : Result[string, *dyn Error]
     .Ok(text)
->   %52 = NewVariant #0 [%51] : Result[string, *dyn Error]
+>   %49 = NewVariant #0 [%47] : Result[string, *dyn Error]
+>   exit sub 0 drops [$0]
 >   storage sub 0: $1 cell
->   summary kept [] borrows [$0]
+>   summary kept [$0]

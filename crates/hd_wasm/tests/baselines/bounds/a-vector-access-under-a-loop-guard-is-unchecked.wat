@@ -84,14 +84,6 @@
     local.get $total
   )
   (func $from_start (param $text.0 i32) (param $text.1 i32) (result i32) (local $at i32) (local $lines i32) (local $t0 v128) (local $t1 v128) (local $t2 i32)
-    ;; 13 |     let (at, lines) = (0usize, 0usize)
-    block
-      block
-        br 0
-        unreachable
-      end
-      br 0
-    end
     ;; 14 |     while text.len() - at >= 16:
     block
       loop
@@ -241,7 +233,6 @@
     block
       block
         br 0
-        unreachable
       end
       br 0
     end
@@ -297,7 +288,6 @@
     block
       block
         br 0
-        unreachable
       end
       br 0
     end

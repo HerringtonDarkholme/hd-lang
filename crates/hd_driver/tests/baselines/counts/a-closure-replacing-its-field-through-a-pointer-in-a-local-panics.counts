@@ -75,6 +75,7 @@ pub fn main() -> void $ Console:
 >   retain *mut app.main.Gate (stored)
     tag := "kept-" + "z".repeat(40)
 >   release string (last use)
+>   release string (last use)
     g.keep = fn(l):
 >   release counted reference (overwritten)
         l.gate.keep = fn(m): false

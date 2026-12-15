@@ -5,10 +5,10 @@
   (import "fixture" "release_value[Map[string, string]]" (func $"release_value[Map[string, string]]" (param i32)))
   (import "fixture" "retain" (func $retain (param i32)))
   (import "fixture" "rt:panic'2" (func $rt:panic'2))
-  (import "fixture" "impl[T, I < Unsigned] Index[I] for List[T].index[string, usize]" (func $"impl[T, I < Unsigned] Index[I] for List[T].index[string, usize]" (param i32 i32) (result i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
+  (import "fixture" "table0" (table $table0 3 funcref))
   (func $map_index (param $t1 i32) (param $t2 i32) (param $t3 i32) (param $t4 i32) (param $t5 i32) (param $t6 i64) (param $t7 i32) (param $t8 i32) (result i32) (local $t0 i32)
     ;; 7 |     m[&k].len()
     global.get $stack
@@ -210,9 +210,25 @@
   )
   (func $ref_list_index (param $xs i32) (param $i i32) (result i32)
     ;; 16 |     xs[i].len()
-    local.get $xs
     local.get $i
-    call $"impl[T, I < Unsigned] Index[I] for List[T].index[string, usize]"
+    local.get $xs
+    i32.load $heap offset=8
+    i32.ge_u
+    if
+      i32.const 97 ;; &"index-out-of-bounds"
+      i32.const 19
+      i32.const 547 ;; &"list index out of bounds"
+      i32.const 24
+      i32.const 0
+      call_indirect $table0 (param i32 i32 i32 i32)
+      unreachable
+    end
+    local.get $xs
+    i32.load $heap
+    local.get $i
+    i32.const 8
+    i32.mul
+    i32.add
     i32.load $heap offset=4
   )
 )

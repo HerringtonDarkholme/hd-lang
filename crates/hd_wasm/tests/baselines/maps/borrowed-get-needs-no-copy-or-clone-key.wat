@@ -18,13 +18,9 @@
     local.set $t1
     local.set $t2
     block
-      block
-        local.get $t2
-        i32.eqz
-        br_if 1
-        br 0
-        unreachable
-      end
+      local.get $t2
+      i32.eqz
+      br_if 0
       local.get $t0
       i32.load $heap
       local.get $t1
@@ -34,18 +30,14 @@
       local.set $t0
       block
         block
-          block
-            local.get $t0
-            i32.load $heap
-            i32.eqz
-            br_if 1
-            local.get $t0
-            i32.const 20
-            i32.add
-            local.set $t0
-            br 0
-            unreachable
-          end
+          local.get $t0
+          i32.load $heap
+          i32.eqz
+          br_if 0
+          local.get $t0
+          i32.const 20
+          i32.add
+          local.set $t0
           br 1
         end
         i32.const 189 ;; &"map found a deleted entry"

@@ -72,8 +72,8 @@ pub mod flags {
     /// pipeline asks.
     pub const LOCAL_READERS: u32 = 512;
     /// The inliner gives a derived method with no written hint the
-    /// `.Auto` hint under its own budget (`crate::inline`'s
-    /// `DERIVED_INLINE_LIMIT`). Cranelift then runs tuple-ordering 11%
+    /// `.Auto` hint, and its site the hinted threshold (`crate::inline`'s
+    /// `HINT_THRESHOLD`). Cranelift then runs tuple-ordering 11%
     /// faster; V8 ran structure-walk 9% slower, with its validator copied
     /// at eight calls, so only the wasmtime pipeline asks.
     pub const DERIVED_INLINE: u32 = 1024;

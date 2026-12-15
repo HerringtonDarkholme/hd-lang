@@ -261,7 +261,6 @@ fn length_across_write(text: string) -> usize:
 >   local $6 size: usize [:= read assigned]
 >   local $8 index: usize [read]
 >   local $9 left: usize [read]
->   local $10 right: usize [read]
 >   local $13 self: Chars [read]
 >   %0 = Retain %85 Entry local $0 #0 : ()
     let mut parser = Parser { chars: text.chars().collect(), at: 0 }
@@ -310,18 +309,18 @@ fn length_across_write(text: string) -> usize:
 >   %40 = Read borrow [$4] : &mut List[char]
 >   %41 = Read copy [$6] : usize
 >   %42 = Store [$9] %41 : ()
->   %43 = Store [$10] 1:usize : ()
->   %44 = Read copy [$10] : usize
+>   %43 = Block - : ()
+>   %44 = Block - : ()
 >   %45 = Prim Not [0:usize] : usize
 >   %46 = Read copy [$9] : usize
 >   %47 = Prim Sub [%45 %46] : usize
->   %48 = Prim Gt [%44 %47] : bool
+>   %48 = Prim Gt [1:usize %47] : bool
 >   %49 = Call std/rt.bytes/panic_with[] ("heap-exhausted", "collection capacity does not fit the address space") : never
 >   %50 = Block - : never
 >   %51 = If %48 [%50 -] : ()
 >   %52 = Read copy [$9] : usize
->   %53 = Read copy [$10] : usize
->   %54 = Prim Add [%52 %53] : usize
+>   %53 = Block - : ()
+>   %54 = Prim Add [%52 1:usize] : usize
 >   %55 = Break L2 %54 : never
 >   %56 = Block - : usize
 >   %57 = Scope %56 [] : usize
@@ -338,7 +337,7 @@ fn length_across_write(text: string) -> usize:
 >   %68 = Block - : Ptr[char]
 >   %69 = Scope %68 [] : Ptr[char]
 >   %70 = Read copy [$5] : char
->   %71 = Store [ptr %69] %70 : ()
+>   %71 = Store [ptr %69] 120:char : ()
 >   %72 = Read copy [$6] : usize
 >   %73 = Prim Add [%72 1:usize] : usize
 >   %74 = Store [$1 .chars .len] %73 : ()

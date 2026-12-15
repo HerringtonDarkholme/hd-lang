@@ -366,309 +366,299 @@
         call $"impl[T] Iterator[T] for ListIntoIter[T].next[string]"
         local.set $xs.buffer.ptr
         local.set $xs.buffer.capacity
-        block
-          block
-            block
-              local.get $xs.buffer.capacity
-              i32.eqz
-              br_if 1
-              br 0
-              unreachable
-            end
+        local.get $xs.buffer.capacity
+        i32.eqz
+        br_if 1
     ;; 25 |         using r = Res { name: x, log: log }
-            local.get $xs.buffer.capacity
+        local.get $xs.buffer.capacity
+        local.get $log
+        if
+          local.get $log
+          i32.const 8
+          i32.sub
+          i32.load $heap
+          if
             local.get $log
-            if
-              local.get $log
-              i32.const 8
-              i32.sub
-              i32.load $heap
-              if
-                local.get $log
-                call $retain_known
-              end
-            end
-            local.set $xs.buffer.capacity
-            global.get $forbid
-            i32.const 1
-            i32.add
-            global.set $forbid
-            local.get $log
-            i32.const 4
-            i32.sub
-            local.tee $xs.len
+            call $retain_known
+          end
+        end
+        local.set $xs.buffer.capacity
+        global.get $forbid
+        i32.const 1
+        i32.add
+        global.set $forbid
+        local.get $log
+        i32.const 4
+        i32.sub
+        local.tee $xs.len
+        i32.load $heap
+        i32.const 2097152
+        i32.and
+        local.get $t1
+        i32.const 2097152
+        i32.and
+        i32.ne
+        if
+          call $rt:panic'1
+          unreachable
+        end
+        local.get $t2
+        if
+          local.get $t3
+          if
+            local.get $t2
+            local.get $t2
             i32.load $heap
             i32.const 2097152
-            i32.and
+            i32.sub
+            i32.store $heap
             local.get $t1
             i32.const 2097152
-            i32.and
-            i32.ne
-            if
-              call $rt:panic'1
-              unreachable
-            end
+            i32.sub
+            local.set $t1
+          else
             local.get $t2
-            if
-              local.get $t3
-              if
-                local.get $t2
-                local.get $t2
-                i32.load $heap
-                i32.const 2097152
-                i32.sub
-                i32.store $heap
-                local.get $t1
-                i32.const 2097152
-                i32.sub
-                local.set $t1
-              else
-                local.get $t2
-                i32.load $heap
-                local.tee $t3
-                i32.const 2031616
-                i32.and
-                i32.const 2031616
-                i32.eq
-                if
-                  local.get $t2
-                  call $loan_unshare
-                else
-                  local.get $t2
-                  local.get $t3
-                  i32.const 65536
-                  i32.sub
-                  i32.store $heap
-                end
-                local.get $t1
-                i32.const 65536
-                i32.sub
-                local.set $t1
-              end
-              i32.const 0
-              local.set $t3
-            end
-            local.get $xs.len
-            local.tee $t2
             i32.load $heap
-            local.tee $xs.len
+            local.tee $t3
             i32.const 2031616
             i32.and
             i32.const 2031616
             i32.eq
             if
               local.get $t2
-              call $loan_share
+              call $loan_unshare
             else
               local.get $t2
-              local.get $xs.len
+              local.get $t3
               i32.const 65536
-              i32.add
+              i32.sub
               i32.store $heap
             end
             local.get $t1
             i32.const 65536
-            i32.add
+            i32.sub
             local.set $t1
+          end
+          i32.const 0
+          local.set $t3
+        end
+        local.get $xs.len
+        local.tee $t2
+        i32.load $heap
+        local.tee $xs.len
+        i32.const 2031616
+        i32.and
+        i32.const 2031616
+        i32.eq
+        if
+          local.get $t2
+          call $loan_share
+        else
+          local.get $t2
+          local.get $xs.len
+          i32.const 65536
+          i32.add
+          i32.store $heap
+        end
+        local.get $t1
+        i32.const 65536
+        i32.add
+        local.set $t1
+        local.get $t2
+        if
+          local.get $t2
+          i32.load $heap
+          i32.const 4128768
+          i32.and
+          local.get $t1
+          i32.ne
+          if
+            call $rt:panic'2
+            unreachable
+          end
+          local.get $t2
+          i32.load $heap
+          local.tee $t3
+          i32.const 2031616
+          i32.and
+          i32.const 2031616
+          i32.eq
+          if
             local.get $t2
+            call $loan_unshare
+          else
+            local.get $t2
+            local.get $t3
+            i32.const 65536
+            i32.sub
+            i32.store $heap
+          end
+          local.get $t1
+          i32.const 65536
+          i32.sub
+          local.get $t2
+          local.get $t2
+          i32.load $heap
+          i32.const 2097152
+          i32.add
+          i32.store $heap
+          i32.const 2097152
+          i32.add
+          local.set $t1
+          i32.const 1
+          local.set $t3
+        end
+        local.get $log
+        i32.const 4
+        i32.sub
+        i32.load $heap
+        i32.const 2097152
+        i32.and
+        local.get $t1
+        i32.const 2097152
+        i32.and
+        i32.ne
+        if
+          call $rt:panic'1
+          unreachable
+        end
+        local.get $log
+        i32.load $heap offset=8
+        local.set $xs.len
+        local.get $log
+        i32.const 4
+        i32.sub
+        i32.load $heap
+        i32.const 2097152
+        i32.and
+        local.get $t1
+        i32.const 2097152
+        i32.and
+        i32.ne
+        if
+          call $rt:panic'1
+          unreachable
+        end
+        local.get $log
+        i32.load $heap offset=4
+        local.get $xs.len
+        i32.le_u
+        if
+          i32.const 1
+          i32.const -1
+          local.get $xs.len
+          i32.sub
+          i32.gt_u
+          if
+            i32.const 16 ;; &"heap-exhausted"
+            i32.const 14
+            i32.const 65 ;; &"collection capacity does not fit the address space"
+            i32.const 50
+            i32.const 0
+            call_indirect $table0 (param i32 i32 i32 i32)
+            unreachable
+          end
+          local.get $log
+          local.get $xs.len
+          i32.const 1
+          i32.add
+          call $"impl[T] List[T].reserve_for[string]"
+        end
+        local.get $log
+        i32.const 4
+        i32.sub
+        i32.load $heap
+        i32.const 2097152
+        i32.and
+        local.get $t1
+        i32.const 2097152
+        i32.and
+        i32.ne
+        if
+          call $rt:panic'1
+          unreachable
+        end
+        local.get $log
+        i32.load $heap
+        local.get $xs.len
+        i32.const 8
+        i32.mul
+        i32.add
+        local.tee $t4
+        local.get $xs.buffer.capacity
+        i32.store $heap
+        local.get $t4
+        local.get $xs.buffer.ptr
+        i32.store $heap offset=4
+        local.get $xs.len
+        i32.const 1
+        i32.add
+        local.set $xs.buffer.ptr
+        local.get $log
+        i32.const 4
+        i32.sub
+        i32.load $heap
+        i32.const 4128768
+        i32.and
+        local.get $t1
+        i32.ne
+        if
+          call $rt:panic'3
+          unreachable
+        end
+        local.get $log
+        local.get $xs.buffer.ptr
+        i32.store $heap offset=8
+        local.get $t2
+        if
+          local.get $t3
+          if
+            local.get $t2
+            local.get $t2
+            i32.load $heap
+            i32.const 2097152
+            i32.sub
+            i32.store $heap
+            local.get $t1
+            i32.const 2097152
+            i32.sub
+            local.set $t1
+          else
+            local.get $t2
+            i32.load $heap
+            local.tee $t3
+            i32.const 2031616
+            i32.and
+            i32.const 2031616
+            i32.eq
             if
               local.get $t2
-              i32.load $heap
-              i32.const 4128768
-              i32.and
-              local.get $t1
-              i32.ne
-              if
-                call $rt:panic'2
-                unreachable
-              end
+              call $loan_unshare
+            else
               local.get $t2
-              i32.load $heap
-              local.tee $t3
-              i32.const 2031616
-              i32.and
-              i32.const 2031616
-              i32.eq
-              if
-                local.get $t2
-                call $loan_unshare
-              else
-                local.get $t2
-                local.get $t3
-                i32.const 65536
-                i32.sub
-                i32.store $heap
-              end
-              local.get $t1
+              local.get $t3
               i32.const 65536
               i32.sub
-              local.get $t2
-              local.get $t2
-              i32.load $heap
-              i32.const 2097152
-              i32.add
               i32.store $heap
-              i32.const 2097152
-              i32.add
-              local.set $t1
-              i32.const 1
-              local.set $t3
             end
-            local.get $log
-            i32.const 4
-            i32.sub
-            i32.load $heap
-            i32.const 2097152
-            i32.and
             local.get $t1
-            i32.const 2097152
-            i32.and
-            i32.ne
-            if
-              call $rt:panic'1
-              unreachable
-            end
-            local.get $log
-            i32.load $heap offset=8
-            local.set $xs.len
-            local.get $log
-            i32.const 4
+            i32.const 65536
             i32.sub
-            i32.load $heap
-            i32.const 2097152
-            i32.and
-            local.get $t1
-            i32.const 2097152
-            i32.and
-            i32.ne
-            if
-              call $rt:panic'1
-              unreachable
-            end
-            local.get $log
-            i32.load $heap offset=4
-            local.get $xs.len
-            i32.le_u
-            if
-              i32.const 1
-              i32.const -1
-              local.get $xs.len
-              i32.sub
-              i32.gt_u
-              if
-                i32.const 16 ;; &"heap-exhausted"
-                i32.const 14
-                i32.const 65 ;; &"collection capacity does not fit the address space"
-                i32.const 50
-                i32.const 0
-                call_indirect $table0 (param i32 i32 i32 i32)
-                unreachable
-              end
-              local.get $log
-              local.get $xs.len
-              i32.const 1
-              i32.add
-              call $"impl[T] List[T].reserve_for[string]"
-            end
-            local.get $log
-            i32.const 4
-            i32.sub
-            i32.load $heap
-            i32.const 2097152
-            i32.and
-            local.get $t1
-            i32.const 2097152
-            i32.and
-            i32.ne
-            if
-              call $rt:panic'1
-              unreachable
-            end
-            local.get $log
-            i32.load $heap
-            local.get $xs.len
-            i32.const 8
-            i32.mul
-            i32.add
-            local.tee $t4
-            local.get $xs.buffer.capacity
-            i32.store $heap
-            local.get $t4
-            local.get $xs.buffer.ptr
-            i32.store $heap offset=4
-            local.get $xs.len
-            i32.const 1
-            i32.add
-            local.set $xs.buffer.ptr
-            local.get $log
-            i32.const 4
-            i32.sub
-            i32.load $heap
-            i32.const 4128768
-            i32.and
-            local.get $t1
-            i32.ne
-            if
-              call $rt:panic'3
-              unreachable
-            end
-            local.get $log
-            local.get $xs.buffer.ptr
-            i32.store $heap offset=8
-            local.get $t2
-            if
-              local.get $t3
-              if
-                local.get $t2
-                local.get $t2
-                i32.load $heap
-                i32.const 2097152
-                i32.sub
-                i32.store $heap
-                local.get $t1
-                i32.const 2097152
-                i32.sub
-                local.set $t1
-              else
-                local.get $t2
-                i32.load $heap
-                local.tee $t3
-                i32.const 2031616
-                i32.and
-                i32.const 2031616
-                i32.eq
-                if
-                  local.get $t2
-                  call $loan_unshare
-                else
-                  local.get $t2
-                  local.get $t3
-                  i32.const 65536
-                  i32.sub
-                  i32.store $heap
-                end
-                local.get $t1
-                i32.const 65536
-                i32.sub
-                local.set $t1
-              end
-              i32.const 0
-              local.tee $t3
-              local.set $t2
-            end
-            global.get $forbid
-            i32.const -1
-            i32.add
-            global.set $forbid
-            i32.const 0
-            i32.const 0
-            local.get $log
-            call $"release_value[Res]"
-    ;; 24 |     for x in xs:
-            br 1
+            local.set $t1
           end
-          br 2
+          i32.const 0
+          local.tee $t3
+          local.set $t2
         end
+        global.get $forbid
+        i32.const -1
+        i32.add
+        global.set $forbid
+        i32.const 0
+        i32.const 0
+        local.get $log
+        call $"release_value[Res]"
+    ;; 24 |     for x in xs:
         br 0
       end
     end

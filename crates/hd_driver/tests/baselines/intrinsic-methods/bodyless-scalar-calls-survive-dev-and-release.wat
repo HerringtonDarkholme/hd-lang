@@ -657,7 +657,6 @@
   (import "fixture" "check_equal[f64?]" (func $"check_equal[f64?]" (param i32 f64 i32 f64 i32 i32)))
   (import "fixture" "room" (func $room (param i32 i32 i32) (result i32)))
   (import "fixture" "impl[T] List[T].reserve_for[string]" (func $"impl[T] List[T].reserve_for[string]" (param i32 i32)))
-  (import "fixture" "impl[T, I < Unsigned] Index[I] for List[T].index[u64, usize]" (func $"impl[T, I < Unsigned] Index[I] for List[T].index[u64, usize]" (param i32 i32) (result i32)))
   (import "fixture" "release_value[List[std.collections.sort.DriftRun]]" (func $"release_value[List[std.collections.sort.DriftRun]]" (param i32)))
   (import "fixture" "impl[T] List[T].sort_by[i64, scalar_sort#closure1]" (func $"impl[T] List[T].sort_by[i64, scalar_sort#closure1]" (param i32 i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
@@ -684,8 +683,6 @@
           local.get $t0
           br_if 0
           br 1
-    ;; (no span)
-          unreachable
         end
     ;; 14 |         _ => left
         local.get $right
@@ -715,7 +712,7 @@
     global.set $stack
     i64.const -4
     i64.const 3
-    call $integer_min
+    call $"min[i64]"
     i64.const -4
     i32.const 16 ;; &""
     i32.const 0
@@ -723,7 +720,7 @@
     ;; 34 |     assert_equal(float_min(4.0, -3.0), .Some(-3.0))
     f64.const 0x1p+2
     f64.const -0x1.8p+1
-    call $float_min
+    call $"min_partial[f64]"
     i32.const 1
     f64.const -0x1.8p+1
     i32.const 16 ;; &""
@@ -732,7 +729,7 @@
     ;; 35 |     assert_equal(float_min(-0.0, 0.0), .Some(-0.0))
     f64.const -0x0p+0
     f64.const 0x0p+0
-    call $float_min
+    call $"min_partial[f64]"
     i32.const 1
     f64.const -0x0p+0
     i32.const 16 ;; &""
@@ -744,7 +741,7 @@
     local.tee $nan
     ;; 37 |     assert_equal(float_min(nan, 1.0), .None)
     f64.const 0x1p+0
-    call $float_min
+    call $"min_partial[f64]"
     i32.const 0
     f64.const 0x0p+0
     i32.const 16 ;; &""
@@ -753,7 +750,7 @@
     ;; 38 |     assert_equal(float_min(1.0, nan), .None)
     f64.const 0x1p+0
     local.get $nan
-    call $float_min
+    call $"min_partial[f64]"
     i32.const 0
     f64.const 0x0p+0
     i32.const 16 ;; &""
@@ -762,7 +759,7 @@
     ;; 39 |     assert_equal(float_min(nan, nan), .None)
     local.get $nan
     local.get $nan
-    call $float_min
+    call $"min_partial[f64]"
     i32.const 0
     f64.const 0x0p+0
     i32.const 16 ;; &""
@@ -821,7 +818,7 @@
       if
         i32.const 76 ;; &"heap-exhausted"
         i32.const 14
-        i32.const 174 ;; &"collection capacity does not fit the address space"
+        i32.const 217 ;; &"collection capacity does not fit the address space"
         i32.const 50
         i32.const 2
         call_indirect $table0 (param i32 i32 i32 i32)
@@ -866,7 +863,7 @@
       if
         i32.const 76 ;; &"heap-exhausted"
         i32.const 14
-        i32.const 174 ;; &"collection capacity does not fit the address space"
+        i32.const 217 ;; &"collection capacity does not fit the address space"
         i32.const 50
         i32.const 2
         call_indirect $table0 (param i32 i32 i32 i32)
@@ -911,7 +908,7 @@
       if
         i32.const 76 ;; &"heap-exhausted"
         i32.const 14
-        i32.const 174 ;; &"collection capacity does not fit the address space"
+        i32.const 217 ;; &"collection capacity does not fit the address space"
         i32.const 50
         i32.const 2
         call_indirect $table0 (param i32 i32 i32 i32)
@@ -995,34 +992,64 @@
     i32.add
     call $scalar_sort
     ;; 42 |     assert_equal(values[0], -4i64)
-    local.get $t0
-    i32.const 48
-    i32.add
     i32.const 0
-    call $"impl[T, I < Unsigned] Index[I] for List[T].index[u64, usize]"
+    local.get $t0
+    i32.load $heap offset=56
+    i32.ge_u
+    if
+      i32.const 171 ;; &"index-out-of-bounds"
+      i32.const 19
+      i32.const 190 ;; &"list index out of bounds"
+      i32.const 24
+      i32.const 2
+      call_indirect $table0 (param i32 i32 i32 i32)
+      unreachable
+    end
+    local.get $t0
+    i32.load $heap offset=48
     i64.load $heap
     i64.const -4
     i32.const 16 ;; &""
     i32.const 0
     call $"check_equal[i64]"
     ;; 43 |     assert_equal(values[1], 1i64)
-    local.get $t0
-    i32.const 48
-    i32.add
     i32.const 1
-    call $"impl[T, I < Unsigned] Index[I] for List[T].index[u64, usize]"
-    i64.load $heap
+    local.get $t0
+    i32.load $heap offset=56
+    i32.ge_u
+    if
+      i32.const 171 ;; &"index-out-of-bounds"
+      i32.const 19
+      i32.const 190 ;; &"list index out of bounds"
+      i32.const 24
+      i32.const 2
+      call_indirect $table0 (param i32 i32 i32 i32)
+      unreachable
+    end
+    local.get $t0
+    i32.load $heap offset=48
+    i64.load $heap offset=8
     i64.const 1
     i32.const 16 ;; &""
     i32.const 0
     call $"check_equal[i64]"
     ;; 44 |     assert_equal(values[2], 3i64)
-    local.get $t0
-    i32.const 48
-    i32.add
     i32.const 2
-    call $"impl[T, I < Unsigned] Index[I] for List[T].index[u64, usize]"
-    i64.load $heap
+    local.get $t0
+    i32.load $heap offset=56
+    i32.ge_u
+    if
+      i32.const 171 ;; &"index-out-of-bounds"
+      i32.const 19
+      i32.const 190 ;; &"list index out of bounds"
+      i32.const 24
+      i32.const 2
+      call_indirect $table0 (param i32 i32 i32 i32)
+      unreachable
+    end
+    local.get $t0
+    i32.load $heap offset=48
+    i64.load $heap offset=16
     i64.const 3
     i32.const 16 ;; &""
     i32.const 0
@@ -1065,8 +1092,6 @@
     ;; 18 |     match left.partial_cmp(&right):
             local.get $t0
             br_table 1 1 0 2 1
-    ;; (no span)
-            unreachable
           end
     ;; 20 |         .Some(_) => .Some(left)
           i32.const 1

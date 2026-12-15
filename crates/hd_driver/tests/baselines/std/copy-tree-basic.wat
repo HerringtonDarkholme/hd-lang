@@ -138,36 +138,32 @@
                   br 1
                 end
                 local.get $message.1
-                local.set $self.2'1
+                local.set $provider0
                 i32.const 0
                 local.tee $message.1
                 local.set $self.1'2
                 local.get $self.1'1
-                local.set $provider0
+                local.set $provider0.vtable
                 i32.const 0
                 local.set $self.1'1
-                local.get $provider0
+                local.get $provider0.vtable
                 i32.const 6416 ;; &vtable[rt:dyn_slot]
-                local.set $provider0.vtable
                 local.set $self.0'1
+                local.set $self.1'1
                 i32.const 0
-                local.set $provider0
-                local.get $self.0'1
-                local.set $provider0
-                i32.const 0
-                local.tee $self.0'1
                 local.set $provider0.vtable
-                local.get $self.2'1
-                i32.const 9
+                local.get $self.1'1
+                local.set $provider0.vtable
+                i32.const 0
+                local.tee $self.1'1
+                local.set $self.0'1
                 local.get $provider0
+                i32.const 9
+                local.get $provider0.vtable
                 i32.const 6416 ;; &vtable[rt:dyn_slot]
                 i32.const 81
                 call_indirect $table0 (param i32 i32 i32 i32)
                 unreachable
-                i32.const 0
-                local.tee $self.2'1
-                local.set $self.1'2
-                br 0
               end
               local.get $self.1'1
               call $rt:release_ref
@@ -323,36 +319,32 @@
                   br 1
                 end
                 local.get $message.1
-                local.set $self.2'1
+                local.set $provider0
                 i32.const 0
                 local.tee $message.1
                 local.set $self.1'2
                 local.get $self.1'1
-                local.set $provider0
+                local.set $provider0.vtable
                 i32.const 0
                 local.set $self.1'1
-                local.get $provider0
+                local.get $provider0.vtable
                 i32.const 6848 ;; &vtable[rt:dyn_slot]
-                local.set $provider0.vtable
                 local.set $self.0'1
+                local.set $self.1'1
                 i32.const 0
-                local.set $provider0
-                local.get $self.0'1
-                local.set $provider0
-                i32.const 0
-                local.tee $self.0'1
                 local.set $provider0.vtable
-                local.get $self.2'1
-                i32.const 9
+                local.get $self.1'1
+                local.set $provider0.vtable
+                i32.const 0
+                local.tee $self.1'1
+                local.set $self.0'1
                 local.get $provider0
+                i32.const 9
+                local.get $provider0.vtable
                 i32.const 6848 ;; &vtable[rt:dyn_slot]
                 i32.const 81
                 call_indirect $table0 (param i32 i32 i32 i32)
                 unreachable
-                i32.const 0
-                local.tee $self.2'1
-                local.set $self.1'2
-                br 0
               end
               local.get $self.1'1
               call $rt:release_ref
@@ -396,7 +388,7 @@
       local.set $value.1'2
       local.set $value.0
       i32.const 16
-      i32.const 10
+      i32.const 9
       call $rt:new/class-2
       local.tee $error
       i32.const 0
@@ -411,28 +403,21 @@
       i32.const 0
       i32.store $heap offset=12
       block
-        block
-          block
-            local.get $value.0
-            i32.eqz
-            br_if 0
-            local.get $error
-            local.get $value.1'2
-            i32.store $heap
-            local.get $error
-            local.get $value.1'1
-            i32.store $heap offset=4
-            local.get $error
-            local.get $t1
-            i32.store $heap offset=8
-            local.get $error
-            local.get $t0
-            i32.store $heap offset=12
-            br 1
-            unreachable
-          end
-          br 1
-        end
+        local.get $value.0
+        i32.eqz
+        br_if 0
+        local.get $error
+        local.get $value.1'2
+        i32.store $heap
+        local.get $error
+        local.get $value.1'1
+        i32.store $heap offset=4
+        local.get $error
+        local.get $t1
+        i32.store $heap offset=8
+        local.get $error
+        local.get $t0
+        i32.store $heap offset=12
         i32.const 4052 ;; &"copy tree"
         i32.const 9
         local.get $error

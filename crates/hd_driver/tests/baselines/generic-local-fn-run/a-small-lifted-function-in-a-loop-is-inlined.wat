@@ -66,34 +66,19 @@
         call $"impl[T] Iterator[T] for ListIntoIter[T].next[i32]"
         local.set $xs.buffer.ptr
         local.set $xs.buffer.capacity
-        block
-          block
-            block
-              local.get $xs.buffer.capacity
-              i32.eqz
-              br_if 1
-              br 0
-              unreachable
-            end
-    ;; 12 |         let (a, b) = twice(x)
-            local.get $xs.buffer.ptr
-            local.set $xs.buffer.capacity
-            block
-              br 0
-              unreachable
-            end
+        local.get $xs.buffer.capacity
+        i32.eqz
+        br_if 1
     ;; 13 |         sum += a + b
-            local.get $sum
-            local.get $xs.buffer.ptr
-            local.get $xs.buffer.capacity
-            i32.add
-            i32.add
-            local.set $sum
+        local.get $sum
+    ;; 12 |         let (a, b) = twice(x)
+        local.get $xs.buffer.ptr
+        local.get $xs.buffer.ptr
+    ;; 13 |         sum += a + b
+        i32.add
+        i32.add
+        local.set $sum
     ;; 11 |     for x in xs:
-            br 1
-          end
-          br 2
-        end
         br 0
       end
     end

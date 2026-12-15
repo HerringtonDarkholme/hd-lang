@@ -41,13 +41,9 @@
         local.set $value
         block
           block
-            block
-              local.get $value
-              i32.eqz
-              br_if 1
-              br 0
-              unreachable
-            end
+            local.get $value
+            i32.eqz
+            br_if 0
             i32.const 1
             local.get $value
             i32.load $heap
@@ -62,13 +58,9 @@
         end
         block
           block
-            block
-              local.get $t1
-              i32.eqz
-              br_if 1
-              br 0
-              unreachable
-            end
+            local.get $t1
+            i32.eqz
+            br_if 0
             br 1
           end
     ;; 21 |             break
@@ -99,7 +91,7 @@
     i32.add
     global.set $stack
   )
-  (func $sum_hits (param $values i32) (param $n i32) (result i32) (local $total i32) (local $t1 i32) (local $t0 i32) (local $value i32) (local $t2 i32) (local $fallback i32)
+  (func $sum_hits (param $values i32) (param $n i32) (result i32) (local $total i32) (local $t1 i32) (local $t0 i32) (local $value i32) (local $t2 i32)
     ;; 11 |     let total = +0
     global.get $stack
     global.get $stack_limit
@@ -144,13 +136,9 @@
         local.set $value
         block
           block
-            block
-              local.get $value
-              i32.eqz
-              br_if 1
-              br 0
-              unreachable
-            end
+            local.get $value
+            i32.eqz
+            br_if 0
             i32.const 1
             local.get $value
             i32.load $heap
@@ -165,16 +153,12 @@
         end
         block
           block
-            block
-              local.get $t2
-              i32.eqz
-              br_if 1
-              br 0
-              unreachable
-            end
+            local.get $t2
+            i32.eqz
+            br_if 0
             br 1
           end
-          local.get $fallback
+          i32.const 0
           local.set $value
         end
         local.get $total

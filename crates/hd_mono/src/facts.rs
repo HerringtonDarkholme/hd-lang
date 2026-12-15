@@ -30,13 +30,16 @@ pub trait SourceEnv {
         None
     }
     fn fact_type_hash(&self, ty: Ty) -> Hash128;
-    /// [`Builder::forwards`]: what a body the inliner has run over may
-    /// call in place of the start. Only a proof over such a body asks.
+    /// [`Builder::forwards`]: the start's instance at the fact list type
+    /// and what it forwards to, whose call or copy a body the inliner has
+    /// run over may hold in place of the start. Only a proof over such a
+    /// body asks.
     fn fact_start_forwards(&self) -> std::sync::Arc<[(hd_base::DefId, TyList)]> {
         std::sync::Arc::new([])
     }
     /// [`Self::fact_shapes`] of an instance body the inliner has run
-    /// over: its list start may be a call the start forwards to.
+    /// over: its list start may be a call or a copy of the start's
+    /// instance or of what it forwards to.
     fn inlined_fact_shapes(&self) -> Shapes {
         let mut shapes = self.fact_shapes(false);
         if let Some(builder) = &mut shapes.builder {
@@ -58,10 +61,11 @@ pub trait SourceEnv {
 
 /// The list protocol a fact list is built by (`std-iter.literal.traits`):
 /// the trait methods that start a list and add one item to it, and
-/// `forwards`, the calls the start's instance at the fact list type gives
-/// its result by, outermost first. An optimized body that inlined the
-/// start keeps one of those calls in its place: it starts the same empty
-/// list, as the start returns exactly its value.
+/// `forwards`, the start's instance at the fact list type and the calls
+/// it gives its result by, outermost first. Each returns exactly the
+/// start's value, the same empty list, so a call of one starts a list,
+/// and so does the root of an inlined copy of one, which the copy's
+/// provenance names ([`Body::inlined`]), however deep the copies nest.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Builder {
     pub start: hd_base::DefId,
@@ -107,13 +111,32 @@ pub fn forwarded_call(body: &Body) -> Option<(hd_base::DefId, TyList)> {
 }
 
 impl Builder {
-    /// Whether call `i` of `body` starts a list: the start itself, or a
-    /// call it forwards to.
-    fn starts(&self, body: &Body, i: usize) -> bool {
-        match body.callee(i) {
-            Some(Callee::TraitMethod { method, .. }) => method == self.start,
-            Some(Callee::Item { def, targs }) => self.forwards.contains(&(def, targs)),
-            None => false,
+    /// The anchors of `body`'s calls that were copies of one of
+    /// [`Self::forwards`]: each copy's frame names its callee and the
+    /// anchor of the call it replaced, which its root wrapper keeps
+    /// ([`Body::inlined`]). Cost: one pass over the frames.
+    fn copies(&self, body: &Body) -> hd_base::HashSet<u32> {
+        (body.inlined.frames.iter())
+            .filter(|&&[_, _, callee, call]| {
+                call != NONE && self.forwards.iter().any(|f| f.0.raw() == callee)
+            })
+            .map(|f| f[3])
+            .collect()
+    }
+
+    /// Whether row `i` of `body` starts a list: a call of the start
+    /// itself or of one of [`Self::forwards`], or the root `Scope` of an
+    /// inlined copy of one of those, whose anchor is in `copies`
+    /// ([`Self::copies`]).
+    fn starts(&self, body: &Body, i: usize, copies: &hd_base::HashSet<u32>) -> bool {
+        match body.tags[i] {
+            Tag::Call => match body.callee(i) {
+                Some(Callee::TraitMethod { method, .. }) => method == self.start,
+                Some(Callee::Item { def, targs }) => self.forwards.contains(&(def, targs)),
+                None => false,
+            },
+            Tag::Scope => !copies.is_empty() && copies.contains(&body.anchor(u32_of(i))),
+            _ => false,
         }
     }
 }
@@ -214,8 +237,8 @@ pub fn starts_fact_list(body: &Body, shapes: &Shapes) -> bool {
     let (Some(builder), Some(items)) = (&shapes.builder, shapes.items) else {
         return false;
     };
-    (0..body.len())
-        .any(|i| body.tags[i] == Tag::Call && body.ty[i] == items && builder.starts(body, i))
+    let copies = builder.copies(body);
+    (0..body.len()).any(|i| body.ty[i] == items && builder.starts(body, i, &copies))
 }
 
 pub type Origin = u32;
@@ -466,7 +489,8 @@ impl Origins {
         crate::work::fact_work(|work| work.proof_rows += 2 * body.len() as u64);
         let (items_ty, facts_ty, factory) = (shapes.items, shapes.facts, shapes.factory);
         let stores = LocalStores::new(body);
-        let pushes = built_lists(body, &stores, shapes);
+        let copies = (shapes.builder.as_ref()).map_or_else(Default::default, |b| b.copies(body));
+        let pushes = built_lists(body, &stores, shapes, &copies);
         let receiver = |i: usize| pushes.get(&u32_of(i)).is_some_and(|p| p.receiver);
         let lists: hd_base::HashSet<usize> = pushes.values().map(|p| p.local).collect();
         let mut locals = vec![UNKNOWN; body.local_ty.len()];
@@ -605,6 +629,15 @@ impl Origins {
                         UNKNOWN
                     }
                 }
+                // An inlined copy of the start starts its list as the call
+                // did, whatever its copied rows build.
+                Tag::Scope
+                    if items_ty == Some(body.ty[i])
+                        && (shapes.builder.as_ref())
+                            .is_some_and(|bd| bd.starts(body, i, &copies)) =>
+                {
+                    self.items(&[])
+                }
                 Tag::Scope => value(a),
                 Tag::Coerce
                     if body.record(b).first() == Some(&(Coercion::RefToTraitValue as u32)) =>
@@ -633,7 +666,8 @@ impl Origins {
                 }
                 Tag::Call
                     if items_ty == Some(body.ty[i])
-                        && shapes.builder.as_ref().is_some_and(|bd| bd.starts(body, i)) =>
+                        && (shapes.builder.as_ref())
+                            .is_some_and(|bd| bd.starts(body, i, &copies)) =>
                 {
                     self.items(&[])
                 }
@@ -737,7 +771,12 @@ struct Push {
 ///
 /// Cost: O(instructions) with one call record per call; the topology is
 /// built only for a body with a candidate push.
-fn built_lists(body: &Body, stores: &LocalStores, shapes: &Shapes) -> HashMap<u32, Push> {
+fn built_lists(
+    body: &Body,
+    stores: &LocalStores,
+    shapes: &Shapes,
+    copies: &hd_base::HashSet<u32>,
+) -> HashMap<u32, Push> {
     let mut out = HashMap::default();
     let (Some(builder), Some(items)) = (&shapes.builder, shapes.items) else {
         return out;
@@ -767,17 +806,19 @@ fn built_lists(body: &Body, stores: &LocalStores, shapes: &Shapes) -> HashMap<u3
         let &[(store, start)] = &stores[l.idx()] else {
             continue;
         };
-        // An inlined start's copy gives its value through its wrapper.
+        // An inlined start's copy gives its value through its wrapper,
+        // which is itself the start when its copy's frame names one.
         let mut start = start;
-        while let Some(v) = body
-            .wrapper_value(start as usize)
-            .filter(|&v| Ref(v).as_inst().is_some())
+        while start != NONE
+            && !builder.starts(body, start as usize, copies)
+            && let Some(v) = body
+                .wrapper_value(start as usize)
+                .filter(|&v| Ref(v).as_inst().is_some())
         {
             start = v;
         }
         let started = start != NONE
-            && body.tags[start as usize] == Tag::Call
-            && builder.starts(body, start as usize)
+            && builder.starts(body, start as usize, copies)
             && body.ty[start as usize] == items;
         if !started || store as usize > call {
             continue;

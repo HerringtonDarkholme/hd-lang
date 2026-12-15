@@ -3,20 +3,16 @@
   (import "fixture" "derive Eq for P.eq" (func $"derive Eq for P.eq" (param i32 i32) (result i32)))
   (import "fixture" "heap" (memory $heap 1))
   (import "fixture" "table0" (table $table0 2 funcref))
-  (func $"derive Eq for Seg.eq" (param $self i32) (param $other i32) (result i32) (local $value'1 i32) (local $w i32) (local $value'2 i32) (local $value'3 i32) (local $t0 i32)
+  (func $"derive Eq for Seg.eq" (param $self i32) (param $other i32) (result i32) (local $value i32) (local $t0 i32)
     block
       block
         block
           block
             block
-              block
     ;; (no span)
-                local.get $self
-                i32.load $heap
-                br_if 1
-                br 0
-                unreachable
-              end
+              local.get $self
+              i32.load $heap
+              br_if 0
               block
                 block
                   block
@@ -44,13 +40,9 @@
                     block
                       block
                         block
-                          block
-                            local.get $other
-                            i32.load $heap
-                            br_if 1
-                            br 0
-                            unreachable
-                          end
+                          local.get $other
+                          i32.load $heap
+                          br_if 0
                           local.get $other
                           i32.const 8
                           i32.add
@@ -63,7 +55,6 @@
                         i32.const 42
                         i32.const 0
                         call_indirect $table0 (param i32 i32 i32 i32)
-                        unreachable
                         unreachable
                       end
                       local.get $self
@@ -100,7 +91,7 @@
             local.get $self
             i32.const 8
             i32.add
-            local.set $value'1
+            local.set $value
             block
               block
                 block
@@ -112,12 +103,11 @@
                           i32.load $heap
                           br_if 0
                           br 1
-                          unreachable
                         end
                         local.get $other
                         i32.const 8
                         i32.add
-                        local.set $w
+                        local.set $t0
                         br 1
                       end
                       i32.const 239 ;; &"structure-variant-mismatch"
@@ -127,10 +117,9 @@
                       i32.const 0
                       call_indirect $table0 (param i32 i32 i32 i32)
                       unreachable
-                      unreachable
                     end
-                    local.get $value'1
-                    local.get $w
+                    local.get $value
+                    local.get $t0
                     call $"derive Eq for P.eq"
                     br_if 1
                     br 2
@@ -145,7 +134,7 @@
             local.get $self
             i32.const 24
             i32.add
-            local.set $value'1
+            local.set $value
             block
               block
                 block
@@ -157,12 +146,11 @@
                           i32.load $heap
                           br_if 0
                           br 1
-                          unreachable
                         end
                         local.get $other
                         i32.const 24
                         i32.add
-                        local.set $w
+                        local.set $t0
                         br 1
                       end
                       i32.const 239 ;; &"structure-variant-mismatch"
@@ -172,69 +160,10 @@
                       i32.const 0
                       call_indirect $table0 (param i32 i32 i32 i32)
                       unreachable
-                      unreachable
                     end
-                    block
-                      block
-                        block
-                          block
-                            local.get $value'1
-                            local.set $value'2
-                            block
-                              block
-                                block
-                                  block
-                                    local.get $value'2
-                                    f64.load $heap
-                                    local.get $w
-                                    f64.load $heap
-                                    f64.eq
-                                    br_if 1
-                                    br 2
-                                  end
-                                end
-                                br 1
-                              end
-                              block
-                                br 4
-                              end
-                            end
-                            local.get $value'1
-                            i32.const 8
-                            i32.add
-                            local.set $value'1
-                            block
-                              block
-                                block
-                                  block
-                                    local.get $w
-                                    i32.const 8
-                                    i32.add
-                                    local.set $w
-                                    local.get $value'1
-                                    f64.load $heap
-                                    local.get $w
-                                    f64.load $heap
-                                    f64.eq
-                                    br_if 1
-                                    br 2
-                                  end
-                                end
-                                br 1
-                              end
-                              block
-                                br 4
-                              end
-                            end
-                            br 1
-                          end
-                        end
-                        i32.const 1
-                        local.set $value'3
-                        br 1
-                      end
-                    end
-                    local.get $value'3
+                    local.get $value
+                    local.get $t0
+                    call $"derive Eq for P.eq"
                     br_if 1
                     br 2
                   end
@@ -260,7 +189,6 @@
                           i32.load $heap
                           br_if 0
                           br 1
-                          unreachable
                         end
                         local.get $other
                         i32.const 40
@@ -275,69 +203,10 @@
                       i32.const 0
                       call_indirect $table0 (param i32 i32 i32 i32)
                       unreachable
-                      unreachable
                     end
-                    block
-                      block
-                        block
-                          block
-                            local.get $self
-                            local.set $value'3
-                            block
-                              block
-                                block
-                                  block
-                                    local.get $value'3
-                                    f64.load $heap
-                                    local.get $other
-                                    f64.load $heap
-                                    f64.eq
-                                    br_if 1
-                                    br 2
-                                  end
-                                end
-                                br 1
-                              end
-                              block
-                                br 4
-                              end
-                            end
-                            local.get $self
-                            i32.const 8
-                            i32.add
-                            local.set $self
-                            block
-                              block
-                                block
-                                  block
-                                    local.get $other
-                                    i32.const 8
-                                    i32.add
-                                    local.set $other
-                                    local.get $self
-                                    f64.load $heap
-                                    local.get $other
-                                    f64.load $heap
-                                    f64.eq
-                                    br_if 1
-                                    br 2
-                                  end
-                                end
-                                br 1
-                              end
-                              block
-                                br 4
-                              end
-                            end
-                            br 1
-                          end
-                        end
-                        i32.const 1
-                        local.set $t0
-                        br 1
-                      end
-                    end
-                    local.get $t0
+                    local.get $self
+                    local.get $other
+                    call $"derive Eq for P.eq"
                     br_if 1
                     br 2
                   end

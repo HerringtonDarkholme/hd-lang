@@ -27,7 +27,6 @@
               br_if 3
               br 2
     ;; 21 |     match k:
-              unreachable
             end
     ;; 22 |         0 => a
             local.get $a.0
@@ -70,7 +69,6 @@
         i32.const 8
         return
     ;; 21 |     match k:
-        br 1
       end
     ;; 25 |         _ => panic("branch")
       i32.const 339 ;; &"branch"
@@ -86,18 +84,12 @@
   (func $pick_match (param $k i64) (param $a.0 i32) (param $a.1 i32) (param $b.0 i32) (param $b.1 i32) (result i32 i32)
     ;; 16 |     match k:
     block
-      block
     ;; 17 |         0 => a
-        local.get $k
-        i64.const 0
-        i64.eq
-        i32.eqz
-        br_if 1
-        br 0
-    ;; 16 |     match k:
-        unreachable
-      end
-    ;; 17 |         0 => a
+      local.get $k
+      i64.const 0
+      i64.eq
+      i32.eqz
+      br_if 0
       local.get $a.0
     ;; 16 |     match k:
       local.get $b.0

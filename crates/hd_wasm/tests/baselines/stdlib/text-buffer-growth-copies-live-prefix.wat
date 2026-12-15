@@ -4,7 +4,6 @@
   (import "fixture" "rt:memory_copy/0/0" (func $rt:memory_copy/0/0 (param i32 i32 i32)))
   (import "fixture" "hold_room" (func $hold_room (param i32) (result i32)))
   (import "fixture" "free_block" (func $free_block (param i32)))
-  (import "fixture" "impl TextBuffer.with_capacity" (func $"impl TextBuffer.with_capacity" (param i32) (result i32 i32 i32)))
   (import "fixture" "rt:new/class-3" (func $rt:new/class-3 (param i32 i32) (result i32)))
   (import "fixture" "impl StringBuilder.push" (func $"impl StringBuilder.push" (param i32 i32 i32)))
   (import "fixture" "impl StringBuilder.reserve" (func $"impl StringBuilder.reserve" (param i32 i32)))
@@ -66,69 +65,69 @@
       i32.store $heap offset=4
     end
   )
-  (func $grow_text (result i32 i32) (local $t2 i32) (local $t1 i32) (local $t0 i32) (local $t3 i32)
+  (func $grow_text (result i32 i32) (local $t0 i32) (local $t1 i32)
     ;; 10 |     out := StringBuilder::with_capacity(64)
     i32.const 64
-    call $"impl TextBuffer.with_capacity"
+    i32.const 1
+    i32.const 1
+    call $room
     local.set $t0
-    local.set $t1
-    local.set $t2
     i32.const 36
     i32.const 1
     call $rt:new/class-3
-    local.tee $t3
-    local.get $t2
-    i32.store $heap
-    local.get $t3
-    local.get $t1
-    i32.store $heap offset=4
-    local.get $t3
+    local.tee $t1
     local.get $t0
+    i32.store $heap
+    local.get $t1
+    i32.const 64
+    i32.store $heap offset=4
+    local.get $t1
+    i32.const 0
     i32.store $heap offset=8
-    local.get $t3
+    local.get $t1
     i32.const 1
     i32.store $heap offset=12
-    local.get $t3
+    local.get $t1
     i32.const 1
     i32.store $heap offset=16
-    local.get $t3
+    local.get $t1
     i32.const 1
     i32.store $heap offset=20
-    local.get $t3
+    local.get $t1
     i32.const 1
     i32.store $heap offset=24
-    local.get $t3
+    local.get $t1
     i32.const 1
     i32.store $heap offset=28
-    local.get $t3
+    local.get $t1
     i32.const 1
     i32.store $heap offset=32
-    local.get $t3
+    local.get $t1
     ;; 11 |     out.push("header:")
     i32.const 317 ;; &"header:"
     i32.const 7
     call $"impl StringBuilder.push"
     ;; 12 |     out.reserve(128)
-    local.get $t3
+    local.get $t1
     i32.const 128
     call $"impl StringBuilder.reserve"
     ;; 13 |     out.push("tail")
-    local.get $t3
+    local.get $t1
     i32.const 324 ;; &"tail"
     i32.const 4
     call $"impl StringBuilder.push"
     ;; 14 |     out.build()
-    local.get $t3
+    local.get $t1
     call $"impl StringBuilder.build"
-    local.get $t3
+    local.get $t1
     ;; 10 |     out := StringBuilder::with_capacity(64)
     if
-      local.get $t3
+      local.get $t1
       i32.const 8
       i32.sub
       i32.load $heap
       if
-        local.get $t3
+        local.get $t1
         call $rt:release_ref
       end
     end

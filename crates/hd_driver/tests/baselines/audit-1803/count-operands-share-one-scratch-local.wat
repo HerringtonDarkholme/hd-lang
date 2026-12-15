@@ -2,13 +2,12 @@
 (module
   (import "fixture" "rt:str" (func $rt:str (param i32) (result i32)))
   (import "fixture" "release_value[Pair]" (func $"release_value[Pair]" (param i32 i32 i32 i32)))
-  (import "fixture" "retain" (func $retain (param i32)))
-  (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "rt:memory_copy/0/0" (func $rt:memory_copy/0/0 (param i32 i32 i32)))
+  (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "println[string]" (func $"println[string]" (param i32 i32 i32 i32)))
   (import "fixture" "retain_value[Pair]" (func $"retain_value[Pair]" (param i32 i32 i32 i32)))
   (import "fixture" "heap" (memory $heap 1))
-  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $q.a.1 i32) (local $q.b.0 i32) (local $q.a.0 i32) (local $l.a.0 i32) (local $l.a.1 i32) (local $l.b.0 i32) (local $l.b.1 i32) (local $r.a.0 i32) (local $r.a.1 i32) (local $r.b.0 i32) (local $r.b.1 i32)
+  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $q.a.1 i32) (local $q.b.0 i32) (local $q.a.0 i32) (local $t4 i32) (local $t3 i32) (local $t2 i32) (local $t1 i32) (local $text.0 i32) (local $t0 i32)
     ;; 17 |     q := Pair { a: "x" + "y", b: "z" + "w" }
     i32.const 2
     call $rt:str
@@ -41,97 +40,75 @@
     local.get $q.b.0
     i32.const 2
     call $dup'1
-    local.set $r.b.1
-    local.set $r.b.0
-    local.set $r.a.1
-    local.set $r.a.0
-    local.set $l.b.1
-    local.set $l.b.0
-    local.set $l.a.1
-    local.set $l.a.0
+    local.set $t0
+    local.set $text.0
+    local.set $t1
+    local.set $t2
+    local.set $t3
+    local.set $t4
     local.get $q.a.0
     local.get $q.a.1
     local.get $q.b.0
     i32.const 2
     call $"release_value[Pair]"
-    block
-      br 0
-      unreachable
-    end
     ;; 19 |     println("${l.a}${r.b}")
-    local.get $l.a.0
-    local.tee $q.a.1
-    if
-      local.get $q.a.1
-      call $retain
-    end
-    i32.const 0
-    i32.const 0
-    local.get $l.b.0
-    local.get $l.b.1
-    call $"release_value[Pair]"
-    local.get $q.a.1
-    if
-      local.get $q.a.1
-      call $rt:release_ref
-    end
-    local.get $r.b.0
-    local.tee $q.a.1
-    if
-      local.get $q.a.1
-      call $retain
-    end
-    local.get $r.a.0
-    local.get $r.a.1
-    i32.const 0
-    i32.const 0
-    call $"release_value[Pair]"
-    local.get $q.a.1
-    if
-      local.get $q.a.1
-      call $rt:release_ref
-    end
-    local.get $l.a.1
-    local.get $r.b.1
-    i32.add
-    local.tee $q.a.1
-    i32.const 16
+    local.set $q.a.1
     local.set $q.b.0
-    if
-      local.get $q.a.1
-      call $rt:str
-      local.set $q.b.0
-    end
-    local.get $q.b.0
-    local.tee $q.a.0
-    local.get $l.a.0
-    local.get $l.a.1
-    call $rt:memory_copy/0/0
-    local.get $l.a.0
-    if
-      local.get $l.a.0
-      call $rt:release_ref
-    end
-    local.get $q.a.0
-    local.get $l.a.1
+    i32.const 0
+    i32.const 0
+    ;; 18 |     let (l, r) = dup(&q)
+    local.get $t4
+    local.get $t3
+    ;; 19 |     println("${l.a}${r.b}")
+    call $"release_value[Pair]"
+    ;; 18 |     let (l, r) = dup(&q)
+    local.get $t2
+    local.get $t1
+    ;; 19 |     println("${l.a}${r.b}")
+    i32.const 0
+    i32.const 0
+    call $"release_value[Pair]"
+    local.get $q.a.1
+    local.get $t0
     i32.add
-    local.get $r.b.0
-    local.get $r.b.1
-    call $rt:memory_copy/0/0
-    local.get $r.b.0
+    local.tee $q.a.0
+    i32.const 16
+    local.set $t1
     if
-      local.get $r.b.0
-      call $rt:release_ref
+      local.get $q.a.0
+      call $rt:str
+      local.set $t1
     end
+    local.get $t1
+    local.tee $t2
     local.get $q.b.0
     local.get $q.a.1
+    call $rt:memory_copy/0/0
+    local.get $q.b.0
+    if
+      local.get $q.b.0
+      call $rt:release_ref
+    end
+    local.get $t2
+    local.get $q.a.1
+    i32.add
+    local.get $text.0
+    local.get $t0
+    call $rt:memory_copy/0/0
+    local.get $text.0
+    if
+      local.get $text.0
+      call $rt:release_ref
+    end
+    local.get $t1
+    local.get $q.a.0
     local.get $provider0
     local.get $provider0.vtable
     call $"println[string]"
     ;; 17 |     q := Pair { a: "x" + "y", b: "z" + "w" }
-    local.get $q.b.0
+    local.get $t1
     if
-      local.get $q.b.0
+      local.get $t1
       call $rt:release_ref
     end
   )

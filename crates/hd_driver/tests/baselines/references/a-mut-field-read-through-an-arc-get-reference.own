@@ -22,16 +22,16 @@ app/main/main
 == @build: release
 app/main/main
   local $2 a: Arc[Flat] [:= read assigned]
-  %12 = Read copy [$2 .block] : usize
-  %13 = Read copy [@std/sync/VALUE] : usize
-  %14 = Prim Add [%12 %13] : usize
-  %15 = NewStruct [%14] : Ptr[Flat]
-  %16 = Call std/rt.memory/impl[T] Ptr[T].as_ref[Flat] (%15) : &Flat
-  %17 = Break L12 %16 : never
-  %18 = Block - : &Flat
-  %19 = Scope %18 [] : &Flat
-  %20 = Call app/main/run[] (%19) : ()
-  %21 = LoanEnd [%19] : ()
-  %22 = Drop [$2] : ()
+  %52 = Read copy [$2 .block] : usize
+  %53 = Read copy [@std/sync/VALUE] : usize
+  %54 = Prim Add [%52 %53] : usize
+  %55 = NewStruct [%54] : Ptr[Flat]
+  %56 = Call std/rt.memory/impl[T] Ptr[T].as_ref[Flat] (%55) : &Flat
+  %57 = Break L20 %56 : never
+  %58 = Block - : &Flat
+  %59 = Scope %58 [] : &Flat
+  %60 = Call app/main/run[] (%59) : ()
+  %61 = LoanEnd [%59] : ()
+  %62 = Drop [$2] : ()
   storage sub 0: $1 cell, $3 slot, $4 cell, $7 cell, $9 slot, $10 cell
   summary kept [] writes

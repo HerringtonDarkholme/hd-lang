@@ -1,0 +1,12 @@
+# @dump: wat
+# @build: wasmtime release
+# Release: `Map.get` and a string's byte access are priced by the Wasm
+# they lower to, by the rule every call follows. A string's byte is a
+# bounds test and a load, under an ordinary site's threshold, and is
+# copied; `Map.get` hashes and probes, over it, and stays a call.
+# expected: `count` reads `text`'s bytes in place and calls `Map.get`.
+fn count(text: string, table: Map[u8, u32]) -> u32:
+    let mut total = 0u32
+    for byte in text.bytes():
+        total += table.get(&byte).copied().unwrap_or(0)
+    total

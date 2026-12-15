@@ -119,6 +119,10 @@ pub fn count(n: i64) -> i64:
 >   local $0 n: i64 [param read]
 >   local $1 $ref: Counter [read assigned captured captured-assigned]
 >   local $2 $ref: *mut Counter [read assigned captured]
+>   local $3 items: Erased [read]
+>   local $4 cursor: Erased [read assigned captured captured-assigned]
+>   local $5 sum: i64 [read assigned mutated]
+>   local $6 x: i64 [read assigned]
 >   %0 = Read copy [$0] : i64
 >   %1 = NewStruct [0:i64 %0] : Counter
 >   %2 = Box #1 #1 : ()
@@ -132,7 +136,39 @@ pub fn count(n: i64) -> i64:
 >   %10 = Block %8 : Step
 >   %11 = RefDyn %10 : *mut dyn Step
 >   %12 = NewStruct [%11] : Erased
->   %13 = Call app/main/total[] (%12) tail : i64
->   %14 = Block %13 : i64
->   storage sub 0: $1 cell
+>   %13 = Store [$3] %12 : ()
+>   %14 = Read move [$3] : Erased
+>   %15 = Intrinsic Empty [] : ()
+>   %16 = Box #4 #0 : ()
+>   %17 = Store [$4] %14 : ()
+>   %18 = Store [$5] 0:i64 : ()
+>   %19 = Ref mut local frame [$4] : &mut Erased
+>   %20 = Call app/main/Step.step for Erased [] via Impl (%19) : i64?
+>   %21 = LoanEnd [%19] : ()
+>   %22 = Read copy [$5] : i64
+>   %23 = Read copy [$6] : i64
+>   %24 = Prim Add [%22 %23] : i64
+>   %25 = Store [$5] %24 : ()
+>   %26 = Block - : ()
+>   %27 = Break L0 - : never
+>   %28 = Block - : never
+>   %29 = Read copy [%20 as #1 .0] : i64
+>   %30 = Store [$6] %29 : ()
+>   %32 = Block - : never
+>   %35 = SwitchTag %20 [#1 %32 %34] : never
+>   %36 = Block - : never
+>   %37 = Match %20 [%36 %26 %28] : ()
+>   %38 = Block - : ()
+>   %39 = Break L0 - : never
+>   %40 = Block - : ()
+>   %41 = If 1:bool [%38 %40] : ()
+>   %42 = Block - : ()
+>   %43 = Loop %42 - : ()
+>   %44 = Drop [$4] : ()
+>   %45 = Read copy [$5] : i64
+>   %46 = Break L1 %45 : never
+>   %47 = Block - : i64
+>   %48 = Scope %47 [] : i64
+>   %49 = Block %48 : i64
+>   storage sub 0: $1 cell, $4 slot
 >   summary kept [] writes

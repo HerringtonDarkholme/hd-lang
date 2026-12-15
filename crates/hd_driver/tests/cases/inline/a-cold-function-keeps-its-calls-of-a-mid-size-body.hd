@@ -1,0 +1,26 @@
+# @dump: wat
+# @build: wasmtime release
+# Release: `mix` prices at about 50 Wasm instructions, inside an ordinary
+# site's threshold and over the threshold a `@cold` function holds its
+# own calls to, LLVM's `OptSizeThreshold`. `warm` copies it; `rare`,
+# marked `@cold`, keeps its call.
+# expected: `warm` (copied into `run`) has no call of `mix`; `rare`
+# calls it.
+use std.meta.cold
+
+fn mix(a: u64, b: u64) -> u64:
+    let x = a ^ (b >> 7)
+    let y = (x * 1099511628211) ^ (a << 13)
+    let z = (y + (b * 31)) ^ (y >> 29)
+    let w = (z * 2654435761) ^ (z >> 17)
+    (w + a) ^ (w >> 11) ^ (b << 3)
+
+fn warm(a: u64, b: u64) -> u64:
+    mix(a, b) + 1
+
+@cold
+fn rare(a: u64, b: u64) -> u64:
+    mix(a, b) + 2
+
+fn run(a: u64, b: u64) -> u64:
+    warm(a, b) + rare(b, a)
