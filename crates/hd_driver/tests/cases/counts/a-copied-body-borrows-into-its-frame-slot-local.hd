@@ -1,4 +1,4 @@
-# @dump: counts stdout
+# @dump: counts stdout wat
 # @build: release
 # A body that stores its borrowed parameter into a local it lends `&mut`
 # borrows the caller's value whether it is copied or called (#3143): the
