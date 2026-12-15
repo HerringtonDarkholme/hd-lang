@@ -25,13 +25,13 @@ fn read(path: string) -> Result[string, ReadError]:
 fn result_try(path: string) -> Result[usize, ReadError]:
     text := read(path)?
 > app/main/result_try
->   retain app.main.ReadError (stored)
+>   release string (last use)
     .Ok(text.len())
 >   release string (last use)
 
 fn converted(path: string) -> Result[usize, AppError]:
     text := read(path)?
 > app/main/converted
->   retain app.main.ReadError (stored)
+>   release string (last use)
     .Ok(text.len())
 >   release string (last use)

@@ -230,7 +230,7 @@
     i32.add
     global.set $stack
   )
-  (func $"impl Inflater.dynamic_tables" (param $t1 i32) (result i32 i32 i64) (local $t7 i32) (local $t6 i32) (local $t5 i64) (local $t2 i32) (local $t3 i32) (local $t4 i32) (local $t8 i32) (local $t9 i32) (local $t10 i32) (local $t0 i32) (local $t13 i64) (local $t11 i32) (local $t14 i32) (local $t12 i32)
+  (func $"impl Inflater.dynamic_tables" (param $t1 i32) (result i32 i32 i64) (local $t7 i32) (local $t6 i32) (local $t5 i64) (local $t2 i32) (local $t3 i32) (local $t4 i32) (local $t8 i32) (local $t9 i32) (local $t10 i32) (local $t0 i32) (local $t11 i32) (local $t13 i64) (local $t14 i32) (local $t12 i32)
     ;; (no span)
     global.get $stack
     global.get $stack_limit
@@ -850,15 +850,11 @@
             br 1
           end
           i32.const 3
+          local.set $t9
           i64.const 2
           local.set $t13
-          local.set $t9
-          block
-            local.get $t11
-            local.set $t10
-            br 0
-            unreachable
-          end
+          local.get $t11
+          local.set $t10
           local.get $t8
           i32.const 16
           i32.eq

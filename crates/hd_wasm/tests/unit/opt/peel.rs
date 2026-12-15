@@ -113,7 +113,7 @@ fn a_bypass_write_or_changing_address_prevents_reuse() {
 }
 
 #[test]
-fn forward_exits_do_not_bypass_the_latch_but_conditional_reads_do() {
+fn a_second_normal_exit_and_a_bypass_both_keep_the_loop_intact() {
     for exit in [true, false] {
         let mut f = repeated(1, &[]);
         let end = f.body.len() - 3;
@@ -131,6 +131,46 @@ fn forward_exits_do_not_bypass_the_latch_but_conditional_reads_do() {
         );
         // The original entry test needs one more label to exit.
         f.body[7] = Ins::Op(I::BrIf(2));
-        assert_eq!(run(&mut f, &vec![], &mut || {}), exit);
+        assert!(!run(&mut f, &vec![], &mut || {}));
     }
+}
+
+#[test]
+fn a_second_exit_after_the_load_keeps_the_success_path_single() {
+    for jump in [I::BrIf(1), I::Return] {
+        let mut f = repeated(1, &[]);
+        let at = f.body.len() - 7;
+        let exit = if matches!(jump, I::Return) {
+            vec![I::LocalGet(1), I::If(Empty), jump, I::End]
+        } else {
+            vec![I::LocalGet(1), jump]
+        };
+        f.body.splice(at..at, exit.into_iter().map(Ins::Op));
+        let n = f.body.len();
+        assert!(!run(&mut f, &vec![], &mut || {}));
+        assert_eq!(f.body.len(), n);
+    }
+}
+
+#[test]
+fn a_bounds_guard_ending_in_a_trap_keeps_the_loop_eligible() {
+    let mut f = repeated(
+        1,
+        &[
+            I::LocalGet(0),
+            I::LocalGet(2),
+            I::I32GeU,
+            I::If(Empty),
+            I::Unreachable,
+            I::End,
+        ],
+    );
+    assert!(run(&mut f, &vec![], &mut || {}));
+    assert_eq!(
+        f.body
+            .iter()
+            .filter(|i| matches!(i, Ins::Op(I::Unreachable)))
+            .count(),
+        2
+    );
 }

@@ -144,8 +144,15 @@ pub fn loop_bases(f: &mut Func, arity: &Arity) -> bool {
 
 /// Select a checked or range-proven copy of an innermost counted loop
 /// whose checks read affine values of its counter ([`bounds`]).
-pub(crate) fn version_loop_bounds(f: &mut Func) -> bool {
-    bounds::run(f)
+/// Version before peeling, as in LLVM's loop pipeline. Keep the checked
+/// fallback intact. Peeling it would duplicate the very checks we just
+/// moved off the hot path. Both scans use the same instruction positions
+/// until cleanup, so a sorted cursor suffices for all fallback headers.
+pub fn version_loop_bounds(f: &mut Func, arity: &Arity, visit: &mut impl FnMut()) -> (bool, bool) {
+    let mut fallbacks = Vec::new();
+    let versioned = bounds::version(f, visit, &mut |at| fallbacks.push(at));
+    let peeled = peel::remaining(f, arity, visit, &fallbacks);
+    (versioned, peeled)
 }
 pub(crate) mod constant;
 pub(crate) mod count_pairs;

@@ -605,6 +605,56 @@ const cases = [
     }
 
     #[test]
+    fn peeling_keeps_one_checked_fallback_per_guarded_loop() {
+        // A scan's early success exits forbid peeling. Use the
+        // counted reduction with four trapping bounds checks instead.
+        let mut one = counted(1, 0);
+        one.body = counted_region(1, 0, 0, 4);
+        one.origins = None;
+        let latch = one
+            .body
+            .iter()
+            .rposition(|op| matches!(op, Ins::Op(I::Br(0))))
+            .expect("backedge");
+        one.body.splice(
+            latch..latch,
+            [
+                Ins::Op(I::LocalGet(1)),
+                Ins::Op(I::I32Load(wasm_encoder::MemArg {
+                    offset: 0,
+                    align: 2,
+                    memory_index: 0,
+                })),
+                Ins::Op(I::Drop),
+            ],
+        );
+        for width in [1, 100, 1000] {
+            let mut f = one.clone();
+            f.results.clear();
+            f.body.clear();
+            for _ in 0..width {
+                f.body.extend_from_slice(&one.body);
+            }
+            let n = f.body.len();
+            f.origins = Some(vec![Some(7); n]);
+            let mut work = 0;
+            assert_eq!(
+                version_loop_bounds(&mut f, &vec![], &mut || work += 1),
+                (true, true)
+            );
+            assert_eq!(
+                f.body
+                    .iter()
+                    .filter(|op| matches!(op, Ins::Op(I::Unreachable)))
+                    .count(),
+                4 * width
+            );
+            assert_eq!(f.origins.as_ref().map(Vec::len), Some(f.body.len()));
+            assert!(work <= 64 * n, "{work} visits for {n} instructions");
+        }
+    }
+
+    #[test]
     fn versions_adjust_branches_and_branch_tables_past_the_region() {
         compare(scan(3, true, false));
         compare(scan(3, true, true));

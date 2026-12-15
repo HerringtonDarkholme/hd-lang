@@ -46,8 +46,32 @@ fn phrase_len(s: HttpStatus) -> usize:
 pub fn main() -> void $ Console:
     println(phrase_len(.NotFound))
 > app/main/main
+>   local $0 s: HttpStatus [read]
+>   local $1 self: &string [read]
 >   %0 = NewVariant #1 [] : HttpStatus
->   %1 = Call app/main/phrase_len[] (%0) : usize
->   %2 = Call std/console/println[usize] (%1) tail : ()
->   %3 = Block - : ()
+>   %1 = Store [$0] %0 : ()
+>   %2 = Read copy [$0] : HttpStatus
+>   %5 = Block - : ()
+>   %6 = Ref local [@app/main/HttpStatus.NotFound.phrase] : &string
+>   %7 = LoanBegin %6 #0 : ()
+>   %8 = Block %6 : &string
+>   %9 = SwitchTag %2 [%8] : &string
+>   %10 = Ref local [*%9] : &string
+>   %11 = LoanBegin %10 #0 : ()
+>   %12 = Store [$1] %10 : ()
+>   %13 = Drop [%9] : ()
+>   %14 = Read borrow [*$1] : string
+>   %15 = Call std/core/bytes_len[] (%14) : usize
+>   %16 = Break L0 %15 : never
+>   %17 = Block - : usize
+>   %18 = Scope %17 [] : usize
+>   %19 = Drop [$1] : ()
+>   %20 = Block - : ()
+>   %21 = LoanClose %7 : ()
+>   %22 = LoanClose %11 : ()
+>   %23 = Break L1 %18 : never
+>   %24 = Block - : usize
+>   %25 = Scope %24 [] : usize
+>   %26 = Call std/console/println[usize] (%25) tail : ()
+>   %27 = Block - : ()
 >   summary kept [] writes

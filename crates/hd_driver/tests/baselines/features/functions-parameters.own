@@ -17,7 +17,6 @@ fn bumped(mut t: Tagged, s: string) -> Tagged:
 >   local $4 size: usize [:= read assigned]
 >   local $6 index: usize [read]
 >   local $7 left: usize [read]
->   local $8 right: usize [read]
 >   local $11 t: List[string] [read assigned mutated]
 >   local $13 $temporary_owner: bool [read assigned]
 >   %1 = Retain %75 Entry local $1 #0 : ()
@@ -39,18 +38,18 @@ fn bumped(mut t: Tagged, s: string) -> Tagged:
 >   %15 = Prim Le [%13 %14] : bool
 >   %16 = Read copy [$4] : usize
 >   %17 = Store [$7] %16 : ()
->   %18 = Store [$8] 1:usize : ()
->   %19 = Read copy [$8] : usize
+>   %18 = Block - : ()
+>   %19 = Block - : ()
 >   %20 = Prim Not [0:usize] : usize
 >   %21 = Read copy [$7] : usize
 >   %22 = Prim Sub [%20 %21] : usize
->   %23 = Prim Gt [%19 %22] : bool
+>   %23 = Prim Gt [1:usize %22] : bool
 >   %24 = Call std/rt.bytes/panic_with[] ("heap-exhausted", "collection capacity does not fit the address space") : never
 >   %25 = Block - : never
 >   %26 = If %23 [%25 -] : ()
 >   %27 = Read copy [$7] : usize
->   %28 = Read copy [$8] : usize
->   %29 = Prim Add [%27 %28] : usize
+>   %28 = Block - : ()
+>   %29 = Prim Add [%27 1:usize] : usize
 >   %30 = Break L1 %29 : never
 >   %31 = Block - : usize
 >   %32 = Scope %31 [] : usize
@@ -109,7 +108,6 @@ fn bump_only(mut t: Tagged, s: string) -> usize:
 >   local $5 size: usize [:= read assigned]
 >   local $7 index: usize [read]
 >   local $8 left: usize [read]
->   local $9 right: usize [read]
 >   local $12 t: List[string] [read assigned mutated]
 >   local $13 $temporary_owner: bool [read assigned]
 >   local $14 $temporary_owner: bool [read assigned]
@@ -134,18 +132,18 @@ fn bump_only(mut t: Tagged, s: string) -> usize:
 >   %17 = Prim Le [%15 %16] : bool
 >   %18 = Read copy [$5] : usize
 >   %19 = Store [$8] %18 : ()
->   %20 = Store [$9] 1:usize : ()
->   %21 = Read copy [$9] : usize
+>   %20 = Block - : ()
+>   %21 = Block - : ()
 >   %22 = Prim Not [0:usize] : usize
 >   %23 = Read copy [$8] : usize
 >   %24 = Prim Sub [%22 %23] : usize
->   %25 = Prim Gt [%21 %24] : bool
+>   %25 = Prim Gt [1:usize %24] : bool
 >   %26 = Call std/rt.bytes/panic_with[] ("heap-exhausted", "collection capacity does not fit the address space") : never
 >   %27 = Block - : never
 >   %28 = If %25 [%27 -] : ()
 >   %29 = Read copy [$8] : usize
->   %30 = Read copy [$9] : usize
->   %31 = Prim Add [%29 %30] : usize
+>   %30 = Block - : ()
+>   %31 = Prim Add [%29 1:usize] : usize
 >   %32 = Break L2 %31 : never
 >   %33 = Block - : usize
 >   %34 = Scope %33 [] : usize
@@ -217,70 +215,208 @@ fn last_use(t: Tagged, s: string) -> Tagged:
 > app/main/last_use
 >   local $0 t: Tagged [param read]
 >   local $1 s: string [param read]
->   local $2 t: Tagged [read assigned captured captured-assigned]
->   %0 = Retain %17 Entry local $1 #0 : ()
+>   local $2 t: Tagged [read assigned mutated]
+>   local $6 size: usize [:= read assigned]
+>   local $8 index: usize [read]
+>   local $9 left: usize [read]
+>   local $13 t: List[string] [read assigned mutated]
+>   local $16 $temporary_owner: bool [read assigned]
+>   %0 = Retain %81 Entry local $1 #0 : ()
     bumped(t, s)
 >   %1 = Read move [$0] : Tagged
 >   %2 = Intrinsic Empty [] : ()
->   %3 = Box #2 #0 : ()
->   %4 = Store [$2] %1 : ()
->   %5 = FlagSet [$2] #5 : ()
->   %6 = Ref mut local frame [$2 .tags] : &mut List[string]
->   %7 = Read move [$1] : string
->   %8 = Intrinsic Empty [] : ()
->   %9 = Call std/collections.list/impl[T] List[T].push[string] (%6, %7) : ()
->   %10 = LoanEnd [%6] : ()
->   %11 = FlagClear [$2] #5 : ()
->   %12 = Read move [$2] : Tagged
->   %13 = Intrinsic Empty [] : ()
->   %14 = Break L0 %12 : never
->   %15 = Block - : Tagged
->   %16 = Scope %15 [] : Tagged
->   %17 = Block %16 : Tagged
+>   %3 = Store [$2] %1 : ()
+>   %4 = FlagSet [$2 .tags] #16 : ()
+>   %5 = Block - : ()
+>   %6 = Block - : ()
+>   %7 = Read copy [$2 .tags .len] : usize
+>   %8 = Break L3 %7 : never
+>   %9 = Block - : usize
+>   %10 = Scope %9 [] : usize
+>   %11 = Store [$6] %10 : ()
+>   %12 = Block - : ()
+>   %13 = Read copy [$2 .tags .buffer .capacity] : usize
+>   %14 = Break L2 %13 : never
+>   %15 = Block - : usize
+>   %16 = Scope %15 [] : usize
+>   %17 = Read copy [$6] : usize
+>   %18 = Prim Le [%16 %17] : bool
+>   %19 = Read copy [$6] : usize
+>   %20 = Store [$9] %19 : ()
+>   %21 = Block - : ()
+>   %22 = Block - : ()
+>   %23 = Prim Not [0:usize] : usize
+>   %24 = Read copy [$9] : usize
+>   %25 = Prim Sub [%23 %24] : usize
+>   %26 = Prim Gt [1:usize %25] : bool
+>   %27 = Call std/rt.bytes/panic_with[] ("heap-exhausted", "collection capacity does not fit the address space") : never
+>   %28 = Block - : never
+>   %29 = If %26 [%28 -] : ()
+>   %30 = Read copy [$9] : usize
+>   %31 = Block - : ()
+>   %32 = Prim Add [%30 1:usize] : usize
+>   %33 = Break L1 %32 : never
+>   %34 = Block - : usize
+>   %35 = Scope %34 [] : usize
+>   %36 = Read move [$2 .tags] : List[string]
+>   %37 = Intrinsic Empty [] : ()
+>   %38 = FlagClear [$2 .tags] #16 : ()
+>   %39 = Box #13 #0 : ()
+>   %40 = Store [$13] %36 : ()
+>   %41 = FlagSet [$13] #17 : ()
+>   %42 = Ref mut local frame [$13] : &mut List[string]
+>   %43 = Call std/collections.list/impl[T] List[T].reserve_for[string] (%42, %35) : ()
+>   %44 = LoanEnd [%42] : ()
+>   %45 = FlagClear [$13] #17 : ()
+>   %46 = Read move [$13] : List[string]
+>   %47 = Intrinsic Empty [] : ()
+>   %48 = Read copy [$16] : bool
+>   %49 = Drop [$2 .tags] : ()
+>   %50 = Block - : ()
+>   %51 = If %48 [%50 -] : ()
+>   %52 = Store [$2 .tags] %46 : ()
+>   %53 = FlagSet [$2 .tags] #16 : ()
+>   %54 = Block - : ()
+>   %55 = If %18 [%54 -] : ()
+>   %56 = Block - : ()
+>   %57 = Read copy [$6] : usize
+>   %58 = Store [$8] %57 : ()
+>   %59 = Read copy [$2 .tags .buffer .ptr] : Ptr[string]
+>   %60 = Read copy [$8] : usize
+>   %61 = Call std/rt.memory/impl[T] Ptr[T].offset[string] (%59, %60) : Ptr[string]
+>   %62 = Break L0 %61 : never
+>   %63 = Block - : Ptr[string]
+>   %64 = Scope %63 [] : Ptr[string]
+>   %65 = Read move [$1] : string
+>   %66 = Intrinsic Empty [] : ()
+>   %67 = Store [ptr %64] %65 : ()
+>   %68 = Release %67 Operation #3 : ()
+>   %69 = Read copy [$6] : usize
+>   %70 = Prim Add [%69 1:usize] : usize
+>   %71 = Store [$2 .tags .len] %70 : ()
+>   %72 = Break L4 - : never
+>   %73 = Block - : ()
+>   %74 = Scope %73 [] : ()
+>   %75 = Read move [$2] : Tagged
+>   %76 = Intrinsic Empty [] : ()
+>   %77 = FlagClear [$2 .tags] #16 : ()
+>   %78 = Break L5 %75 : never
+>   %79 = Block - : Tagged
+>   %80 = Scope %79 [] : Tagged
+>   %81 = Block %80 : Tagged
 >   exit sub 0 drops [$0 $1]
->   storage sub 0: $2 slot
->   summary kept [$0 $1] writes
+>   storage sub 0: $13 slot
+>   summary kept [$0 $1]
 
 fn kept_after(t: Tagged, s: string) -> usize:
 > app/main/kept_after
 >   local $0 t: Tagged [param read captured]
 >   local $1 s: string [param read]
 >   local $2 u: Tagged [:= read assigned]
->   local $5 t: Tagged [read assigned captured captured-assigned]
->   %0 = Retain %31 Entry local $1 #0 : ()
+>   local $5 t: Tagged [read assigned mutated]
+>   local $9 size: usize [:= read assigned]
+>   local $11 index: usize [read]
+>   local $12 left: usize [read]
+>   local $16 t: List[string] [read assigned mutated]
+>   local $18 $temporary_owner: bool [read assigned]
+>   %0 = Retain %95 Entry local $1 #0 : ()
     u := bumped(t.clone(), s)
 >   %1 = Box #0 #0 : ()
 >   %2 = Ref local frame [$0] : &Tagged
 >   %3 = Call std/core/Clone.clone for Tagged [] via Builtin (%2) : Tagged
 >   %4 = LoanEnd [%2] : ()
->   %5 = Box #5 #0 : ()
->   %6 = Store [$5] %3 : ()
->   %7 = FlagSet [$5] #7 : ()
->   %8 = Ref mut local frame [$5 .tags] : &mut List[string]
->   %9 = Read move [$1] : string
->   %10 = Intrinsic Empty [] : ()
->   %11 = Call std/collections.list/impl[T] List[T].push[string] (%8, %9) : ()
->   %12 = LoanEnd [%8] : ()
->   %13 = FlagClear [$5] #7 : ()
->   %14 = Read move [$5] : Tagged
->   %15 = Intrinsic Empty [] : ()
->   %16 = Break L2 %14 : never
->   %17 = Block - : Tagged
->   %18 = Scope %17 [] : Tagged
->   %19 = Store [$2] %18 : ()
->   %31 = Block %30 : usize
+>   %5 = Store [$5] %3 : ()
+>   %6 = FlagSet [$5 .tags] #18 : ()
+>   %7 = Block - : ()
+>   %8 = Block - : ()
+>   %9 = Read copy [$5 .tags .len] : usize
+>   %10 = Break L5 %9 : never
+>   %11 = Block - : usize
+>   %12 = Scope %11 [] : usize
+>   %13 = Store [$9] %12 : ()
+>   %14 = Block - : ()
+>   %15 = Read copy [$5 .tags .buffer .capacity] : usize
+>   %16 = Break L4 %15 : never
+>   %17 = Block - : usize
+>   %18 = Scope %17 [] : usize
+>   %19 = Read copy [$9] : usize
+>   %20 = Prim Le [%18 %19] : bool
+>   %21 = Read copy [$9] : usize
+>   %22 = Store [$12] %21 : ()
+>   %23 = Block - : ()
+>   %24 = Block - : ()
+>   %25 = Prim Not [0:usize] : usize
+>   %26 = Read copy [$12] : usize
+>   %27 = Prim Sub [%25 %26] : usize
+>   %28 = Prim Gt [1:usize %27] : bool
+>   %29 = Call std/rt.bytes/panic_with[] ("heap-exhausted", "collection capacity does not fit the address space") : never
+>   %30 = Block - : never
+>   %31 = If %28 [%30 -] : ()
+>   %32 = Read copy [$12] : usize
+>   %33 = Block - : ()
+>   %34 = Prim Add [%32 1:usize] : usize
+>   %35 = Break L3 %34 : never
+>   %36 = Block - : usize
+>   %37 = Scope %36 [] : usize
+>   %38 = Read move [$5 .tags] : List[string]
+>   %39 = Intrinsic Empty [] : ()
+>   %40 = FlagClear [$5 .tags] #18 : ()
+>   %41 = Box #16 #0 : ()
+>   %42 = Store [$16] %38 : ()
+>   %43 = FlagSet [$16] #19 : ()
+>   %44 = Ref mut local frame [$16] : &mut List[string]
+>   %45 = Call std/collections.list/impl[T] List[T].reserve_for[string] (%44, %37) : ()
+>   %46 = LoanEnd [%44] : ()
+>   %47 = FlagClear [$16] #19 : ()
+>   %48 = Read move [$16] : List[string]
+>   %49 = Intrinsic Empty [] : ()
+>   %50 = Read copy [$18] : bool
+>   %51 = Drop [$5 .tags] : ()
+>   %52 = Block - : ()
+>   %53 = If %50 [%52 -] : ()
+>   %54 = Store [$5 .tags] %48 : ()
+>   %55 = FlagSet [$5 .tags] #18 : ()
+>   %56 = Block - : ()
+>   %57 = If %20 [%56 -] : ()
+>   %58 = Block - : ()
+>   %59 = Read copy [$9] : usize
+>   %60 = Store [$11] %59 : ()
+>   %61 = Read copy [$5 .tags .buffer .ptr] : Ptr[string]
+>   %62 = Read copy [$11] : usize
+>   %63 = Call std/rt.memory/impl[T] Ptr[T].offset[string] (%61, %62) : Ptr[string]
+>   %64 = Break L2 %63 : never
+>   %65 = Block - : Ptr[string]
+>   %66 = Scope %65 [] : Ptr[string]
+>   %67 = Read move [$1] : string
+>   %68 = Intrinsic Empty [] : ()
+>   %69 = Store [ptr %66] %67 : ()
+>   %70 = Release %69 Operation #3 : ()
+>   %71 = Read copy [$9] : usize
+>   %72 = Prim Add [%71 1:usize] : usize
+>   %73 = Store [$5 .tags .len] %72 : ()
+>   %74 = Break L6 - : never
+>   %75 = Block - : ()
+>   %76 = Scope %75 [] : ()
+>   %77 = Read move [$5] : Tagged
+>   %78 = Intrinsic Empty [] : ()
+>   %79 = FlagClear [$5 .tags] #18 : ()
+>   %80 = Break L7 %77 : never
+>   %81 = Block - : Tagged
+>   %82 = Scope %81 [] : Tagged
+>   %83 = Store [$2] %82 : ()
+>   %95 = Block %94 : usize
     u.tags.len() + t.tags.len()
->   %20 = Read copy [$2 .tags .len] : usize
->   %21 = Break L1 %20 : never
->   %22 = Block - : usize
->   %23 = Scope %22 [] : usize
->   %24 = Drop [$2] : ()
->   %25 = Read copy [$0 .tags .len] : usize
->   %26 = Break L0 %25 : never
->   %27 = Block - : usize
->   %28 = Scope %27 [] : usize
->   %29 = Drop [$0] : ()
->   %30 = Prim Add [%23 %28] : usize
+>   %84 = Read copy [$2 .tags .len] : usize
+>   %85 = Break L1 %84 : never
+>   %86 = Block - : usize
+>   %87 = Scope %86 [] : usize
+>   %88 = Drop [$2] : ()
+>   %89 = Read copy [$0 .tags .len] : usize
+>   %90 = Break L0 %89 : never
+>   %91 = Block - : usize
+>   %92 = Scope %91 [] : usize
+>   %93 = Drop [$0] : ()
+>   %94 = Prim Add [%87 %92] : usize
 >   exit sub 0 drops [$0 $1]
->   storage sub 0: $0 slot, $5 slot
+>   storage sub 0: $0 slot, $16 slot
 >   summary kept [$0 $1] writes

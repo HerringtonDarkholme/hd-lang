@@ -295,7 +295,6 @@
   (import "fixture" "main#1" (func $main#1 (param i32 i32 i32) (result i32)))
   (import "fixture" "rt:new/class-1" (func $rt:new/class-1 (param i32 i32) (result i32)))
   (import "fixture" "rt:retain_fields" (func $rt:retain_fields (param i32)))
-  (import "fixture" "apply[forward#closure1]" (func $"apply[forward#closure1]" (param i32) (result i32)))
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
@@ -338,14 +337,14 @@
     global.get $stack
     global.get $stack_limit
     i32.sub
-    i32.const 16
+    i32.const 48
     i32.lt_u
     if
       call $rt:panic
       unreachable
     end
     global.get $stack
-    i32.const 16
+    i32.const 48
     i32.sub
     local.tee $t0
     global.set $stack
@@ -371,9 +370,49 @@
     i32.store $heap offset=4
     local.get $t1
     call $rt:retain_fields
-    local.get $t1
-    call $"apply[forward#closure1]"
+    local.get $t0
+    i64.const 0
+    i64.store $heap offset=16
+    local.get $t0
+    i32.const 1
+    i32.store $heap offset=24
+    local.get $t0
+    i64.const 0
+    i64.store $heap offset=32
+    local.get $t0
+    i32.const 1
+    i32.store8 $heap offset=40
+    i32.const 1
     local.set $t2
+    block
+      loop
+        local.get $t0
+        i32.load $heap offset=24
+        i32.const 3
+        i32.le_s
+        i32.eqz
+        br_if 1
+        local.get $t2
+        local.get $t1
+        local.get $t0
+        i32.const 24
+        i32.add
+        local.get $t0
+        i32.const 40
+        i32.add
+        i32.const 0
+        call $"forward#1[main#closure1]"
+        i32.and
+        local.set $t2
+        local.get $t0
+        local.get $t0
+        i32.load $heap offset=24
+        i32.const 1
+        i32.add
+        i32.store $heap offset=24
+        br 0
+      end
+    end
     local.get $t1
     if
       local.get $t1
@@ -404,7 +443,7 @@
     end
     local.get $t2
     local.get $t0
-    i32.const 16
+    i32.const 48
     i32.add
     global.set $stack
   )

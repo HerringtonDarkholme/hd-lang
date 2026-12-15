@@ -22,7 +22,6 @@
   (import "fixture" "unsigned_width" (func $unsigned_width (param i64) (result i32)))
   (import "fixture" "release_value[Result[string, std.remote.CrossError]]" (func $"release_value[Result[string, std.remote.CrossError]]" (param i32 i32 i32)))
   (import "fixture" "rt:str" (func $rt:str (param i32) (result i32)))
-  (import "fixture" "write_unsigned_sized" (func $write_unsigned_sized (param i64 i32 i32)))
   (import "fixture" "rt:memory_copy/0/0" (func $rt:memory_copy/0/0 (param i32 i32 i32)))
   (import "fixture" "println[string]" (func $"println[string]" (param i32 i32 i32 i32)))
   (import "fixture" "rt:frame'2" (func $rt:frame'2 (result i32)))
@@ -443,21 +442,6 @@
     i32.add
     global.set $stack
     return
-    local.get $frame
-    if
-      local.get $frame
-      local.get $frame
-      i32.load $heap offset=12
-      i32.const -129
-      i32.and
-      local.get $t2
-      i32.or
-      i32.store $heap offset=12
-    end
-    local.get $t0
-    i32.const 24
-    i32.add
-    global.set $stack
   )
   (func $"impl Workers for PausingWorkers.send.poll" (param $t0 i32) (result i32 i32 i32 i32 i32 i32) (local $t6 i32) (local $t5 i32) (local $t4 i32) (local $t3 i32) (local $t2 i32) (local $t1 i32)
     ;; 20 |         pause!()
@@ -666,7 +650,7 @@
     i32.store $heap offset=44
     local.get $t0
   )
-  (func $main'1 (param $frame i32) (param $provider0 i32) (param $provider0.vtable i32) (result i32) (local $self.2 i32) (local $t4 i32) (local $b.1 i32) (local $self.1 i32) (local $t3 i64) (local $fallback i32) (local $self.0 i32) (local $value.0 i32) (local $value.1 i32) (local $t0 i32) (local $t2 i32) (local $t1 i32)
+  (func $main'1 (param $frame i32) (param $provider0 i32) (param $provider0.vtable i32) (result i32) (local $self.2 i32) (local $t4 i32) (local $b.1 i32) (local $self.1 i32) (local $t3 i64) (local $fallback i32) (local $self.0 i32) (local $t5 i32) (local $text.0 i32) (local $t0 i32) (local $t2 i32) (local $t1 i32)
     ;; 28 |     let mut workers: *mut dyn Workers = box(PausingWorkers { inner: LoopbackWorkers {} })
     global.get $stack
     global.get $stack_limit
@@ -1155,9 +1139,9 @@
                 end
                 local.get $t1
                 i32.load $heap offset=52
-                local.tee $value.1
+                local.tee $text.0
                 if
-                  local.get $value.1
+                  local.get $text.0
                   call $rt:release_ref'2
                 end
                 local.get $t1
@@ -1189,8 +1173,6 @@
               local.set $provider0.vtable
               local.set $b.1
               local.set $provider0
-              i32.const 0
-              local.set $fallback
     ;; 33 |     println("${a.unwrap_or(0)} ${b.unwrap_or("")}")
               local.get $t1
               i32.load $heap offset=40
@@ -1200,33 +1182,25 @@
               local.set $self.0
               block
                 block
-                  block
-                    local.get $self.0
-                    br_if 1
-                    br 0
-                    unreachable
-                  end
+                  local.get $self.0
+                  br_if 0
                   br 1
                 end
-                local.get $fallback
+                i32.const 0
                 local.set $self.2
               end
               local.get $self.2
               i64.extend_i32_u
               local.tee $t3
               call $unsigned_width
-              local.set $self.1
+              local.set $self.2
               i32.const 16 ;; &""
               local.set $self.0
               block
                 block
-                  block
-                    local.get $provider0
-                    i32.eqz
-                    br_if 1
-                    br 0
-                    unreachable
-                  end
+                  local.get $provider0
+                  i32.eqz
+                  br_if 0
                   local.get $provider0
                   local.get $provider0.vtable
                   i32.const 0
@@ -1234,14 +1208,14 @@
                   local.set $provider0.vtable
                   i32.const 928
                   local.set $provider0
-                  local.set $value.1
-                  local.set $value.0
+                  local.set $text.0
+                  local.set $t5
                   br 1
                 end
                 i32.const 16 ;; &""
                 i32.const 0
                 local.set $self.0
-                local.set $value.0
+                local.set $t5
               end
               local.get $self.0
               if
@@ -1252,27 +1226,51 @@
               local.get $b.1
               local.get $provider0.vtable
               call $"release_value[Result[string, std.remote.CrossError]]"
-              local.get $self.1
+              local.get $self.2
               local.tee $provider0.vtable
               i32.const 1
               i32.add
-              local.tee $provider0
-              local.get $value.1
-              i32.add
               local.tee $b.1
+              local.get $text.0
+              i32.add
+              local.tee $provider0
               i32.const 16 ;; &""
-              local.set $self.2
+              local.set $self.1
               if
-                local.get $b.1
+                local.get $provider0
                 call $rt:str
-                local.set $self.2
+                local.set $self.1
               end
-              local.get $self.2
-              local.set $fallback
-              local.get $t3
-              local.get $fallback
               local.get $self.1
-              call $write_unsigned_sized
+              local.tee $fallback
+              local.get $self.2
+              i32.add
+              local.set $self.2
+              block
+                loop
+                  local.get $self.2
+                  i32.const 1
+                  i32.sub
+                  local.tee $self.2
+                  local.get $t3
+                  i64.const 10
+                  i64.rem_u
+                  i32.wrap_i64
+                  i32.const 255
+                  i32.and
+                  i32.const 48
+                  i32.add
+                  i32.store8 $heap
+                  local.get $t3
+                  i64.const 10
+                  i64.div_u
+                  local.tee $t3
+                  i64.const 0
+                  i64.eq
+                  br_if 1
+                  br 0
+                end
+              end
               local.get $fallback
               local.get $provider0.vtable
               i32.add
@@ -1280,32 +1278,32 @@
               i32.store8 $heap
               i32.const 5209 ;; &" "
               call $rt:release_ref'2
-              local.get $value.0
-              local.get $value.1
+              local.get $t5
+              local.get $text.0
               local.set $self.0
-              local.set $value.1
+              local.set $text.0
               local.get $fallback
-              local.get $provider0
+              local.get $b.1
               i32.add
-              local.get $value.1
+              local.get $text.0
               local.get $self.0
               call $rt:memory_copy/0/0
-              local.get $value.1
+              local.get $text.0
               if
-                local.get $value.1
+                local.get $text.0
                 call $rt:release_ref'2
               end
-              local.get $self.2
-              local.get $b.1
+              local.get $self.1
+              local.get $provider0
               local.get $t1
               i32.load $heap
               local.get $t1
               i32.load $heap offset=4
               call $"println[string]"
     ;; 28 |     let mut workers: *mut dyn Workers = box(PausingWorkers { inner: LoopbackWorkers {} })
-              local.get $self.2
+              local.get $self.1
               if
-                local.get $self.2
+                local.get $self.1
                 call $rt:release_ref'2
               end
               local.get $t1
@@ -1497,21 +1495,6 @@
     i32.add
     global.set $stack
     return
-    local.get $frame
-    if
-      local.get $frame
-      local.get $frame
-      i32.load $heap offset=12
-      i32.const -129
-      i32.and
-      local.get $t2
-      i32.or
-      i32.store $heap offset=12
-    end
-    local.get $t0
-    i32.const 80
-    i32.add
-    global.set $stack
   )
   (func $main.poll (param $t0 i32) (result i32)
     ;; 28 |     let mut workers: *mut dyn Workers = box(PausingWorkers { inner: LoopbackWorkers {} })
@@ -2149,21 +2132,6 @@
     i32.add
     global.set $stack
     return
-    local.get $frame
-    if
-      local.get $frame
-      local.get $frame
-      i32.load $heap offset=12
-      i32.const -129
-      i32.and
-      local.get $t2
-      i32.or
-      i32.store $heap offset=12
-    end
-    local.get $t0
-    i32.const 8
-    i32.add
-    global.set $stack
   )
   (func $pause.poll (param $t0 i32) (result i32)
     ;; 24 |     step := fn!() -> void: pass

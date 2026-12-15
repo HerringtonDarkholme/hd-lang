@@ -35,32 +35,11 @@
   )
   (func $"evaluate[callback_less#closure1]" (param $compare i32) (param $left i32) (param $right i32) (result i32)
     ;; 21 |     match compare(left, right):
-    global.get $stack
-    global.get $stack_limit
-    i32.sub
-    i32.const 16
-    i32.lt_u
-    if
-      call $rt:panic
-      unreachable
-    end
-    global.get $stack
-    i32.const 16
-    i32.sub
-    local.tee $compare
-    global.set $stack
-    local.get $compare
-    i32.const 8
-    i32.add
     local.get $left
+    i64.load $heap
     local.get $right
-    i32.const 0
-    call $callback_less#1
-    i32.eqz
-    local.get $compare
-    i32.const 16
-    i32.add
-    global.set $stack
+    i64.load $heap
+    i64.lt_s
   )
   (func $callback_less (param $t1 i64) (param $t2 i64) (result i32) (local $t0 i32)
     ;; (no span)
@@ -222,32 +201,11 @@
   )
   (func $"evaluate[callback_less#closure1]" (param $compare i32) (param $left i32) (param $right i32) (result i32)
     ;; 21 |     match compare(left, right):
-    global.get $stack
-    global.get $stack_limit
-    i32.sub
-    i32.const 16
-    i32.lt_u
-    if
-      call $rt:panic
-      unreachable
-    end
-    global.get $stack
-    i32.const 16
-    i32.sub
-    local.tee $compare
-    global.set $stack
-    local.get $compare
-    i32.const 8
-    i32.add
     local.get $left
+    i64.load $heap
     local.get $right
-    i32.const 0
-    call $callback_less#1
-    i32.eqz
-    local.get $compare
-    i32.const 16
-    i32.add
-    global.set $stack
+    i64.load $heap
+    i64.lt_s
   )
   (func $callback_less (param $t1 i64) (param $t2 i64) (result i32) (local $t0 i32)
     ;; (no span)

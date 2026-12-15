@@ -3,57 +3,7 @@
   (import "fixture" "rt:panic'1" (func $rt:panic'1))
   (import "fixture" "rt:panic'2" (func $rt:panic'2))
   (import "fixture" "heap" (memory $heap 1))
-  (func $"impl Area for i32.area'1" (param $self i32) (result i32) (local $t0 i64)
-    ;; 19 |         (*self + 1) * (*self + 2) * (*self + 3) * (*self + 4) * (*self + 5) / (*self + 6)
-    local.get $self
-    i32.const 1
-    i32.add
-    local.get $self
-    i32.const 2
-    i32.add
-    i32.mul
-    local.get $self
-    i32.const 3
-    i32.add
-    i32.mul
-    local.get $self
-    i32.const 4
-    i32.add
-    i32.mul
-    local.get $self
-    i32.const 5
-    i32.add
-    i32.mul
-    local.get $self
-    i32.const 6
-    i32.add
-    local.set $self
-    i64.extend_i32_s
-    local.get $self
-    i64.extend_i32_s
-    local.tee $t0
-    i64.eqz
-    if
-      call $rt:panic'1
-      unreachable
-    end
-    local.get $t0
-    i64.div_s
-    local.tee $t0
-    i64.const 2147483647
-    i64.gt_s
-    local.get $t0
-    i64.const -2147483648
-    i64.lt_s
-    i32.or
-    if
-      call $rt:panic'2
-      unreachable
-    end
-    local.get $t0
-    i32.wrap_i64
-  )
-  (func $"total[i32]" (param $x i32) (param $n i32) (result i32) (local $s i32) (local $t0 i32)
+  (func $"total[i32]" (param $x i32) (param $n i32) (result i32) (local $s i32) (local $t0 i32) (local $t1 i32) (local $t2 i64)
     ;; 26 |     for _ in 0..n:
     i32.const 0
     local.set $t0
@@ -68,9 +18,54 @@
         i32.add
         local.set $t0
     ;; 27 |         s = s + x.area()
-        local.get $s
         local.get $x
-        call $"impl Area for i32.area'1"
+        i32.const 1
+        i32.add
+        local.get $x
+        i32.const 2
+        i32.add
+        i32.mul
+        local.get $x
+        i32.const 3
+        i32.add
+        i32.mul
+        local.get $x
+        i32.const 4
+        i32.add
+        i32.mul
+        local.get $x
+        i32.const 5
+        i32.add
+        i32.mul
+        local.get $x
+        i32.const 6
+        i32.add
+        local.set $t1
+        i64.extend_i32_s
+        local.get $t1
+        i64.extend_i32_s
+        local.tee $t2
+        i64.eqz
+        if
+          call $rt:panic'1
+          unreachable
+        end
+        local.get $t2
+        i64.div_s
+        local.tee $t2
+        i64.const 2147483647
+        i64.gt_s
+        local.get $t2
+        i64.const -2147483648
+        i64.lt_s
+        i32.or
+        if
+          call $rt:panic'2
+          unreachable
+        end
+        local.get $s
+        local.get $t2
+        i32.wrap_i64
         i32.add
         local.set $s
     ;; 26 |     for _ in 0..n:
@@ -80,7 +75,7 @@
     ;; 28 |     s
     local.get $s
   )
-  (func $"impl Area for i32.area'2" (param $self i32) (result i32) (local $t0 i64)
+  (func $"impl Area for i32.area" (param $self i32) (result i32) (local $t0 i64)
     ;; 19 |         (*self + 1) * (*self + 2) * (*self + 3) * (*self + 4) * (*self + 5) / (*self + 6)
     local.get $self
     i32.load $heap
@@ -138,64 +133,11 @@
     i32.const 4
     return_call $"total[i32]"
   )
-  (func $norm'1 (param $p.x i32) (param $p.y i32) (result i32) (local $t0 i64)
-    ;; 22 |     (p.x + 1) * (p.y + 2) * (p.x + 3) * (p.y + 4) * (p.x + 5) / (p.y + 6)
-    local.get $p.x
-    i32.const 1
-    i32.add
-    local.get $p.y
-    i32.const 2
-    i32.add
-    i32.mul
-    local.get $p.x
-    i32.const 3
-    i32.add
-    i32.mul
-    local.get $p.y
-    i32.const 4
-    i32.add
-    i32.mul
-    local.get $p.x
-    i32.const 5
-    i32.add
-    i32.mul
-    local.get $p.y
-    i32.const 6
-    i32.add
-    local.set $p.x
-    i64.extend_i32_s
-    local.get $p.x
-    i64.extend_i32_s
-    local.tee $t0
-    i64.eqz
-    if
-      call $rt:panic'1
-      unreachable
-    end
-    local.get $t0
-    i64.div_s
-    local.tee $t0
-    i64.const 2147483647
-    i64.gt_s
-    local.get $t0
-    i64.const -2147483648
-    i64.lt_s
-    i32.or
-    if
-      call $rt:panic'2
-      unreachable
-    end
-    local.get $t0
-    i32.wrap_i64
-  )
   (func $use_point (result i32)
-    ;; 31 |     let p = Point { x: +1, y: +2 }
-    i32.const 1
     ;; 32 |     norm(&p)
-    i32.const 2
-    call $norm'1
+    i32.const 144
   )
-  (func $norm'2 (param $p i32) (result i32) (local $t0 i32) (local $t1 i64)
+  (func $norm (param $p i32) (result i32) (local $t0 i32) (local $t1 i64)
     ;; 22 |     (p.x + 1) * (p.y + 2) * (p.x + 3) * (p.y + 4) * (p.x + 5) / (p.y + 6)
     local.get $p
     i32.load $heap

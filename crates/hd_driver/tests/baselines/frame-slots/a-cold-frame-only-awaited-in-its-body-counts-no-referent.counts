@@ -33,6 +33,7 @@ fn size!(text: &string) -> usize $ Clock:
 fn later!(n: usize) -> usize $ Clock:
     let text = "x".repeat(n)
 > app/main/later
+>   release string (last use)
 >   release Suspend[usize] (last use)
 >   release counted reference (last use)
 > app/main/later
@@ -53,6 +54,7 @@ fn later!(n: usize) -> usize $ Clock:
 fn both!(n: usize) -> usize $ Clock:
     let a = "a".repeat(n)
 > app/main/both
+>   release string (last use)
 >   release counted reference (last use)
 > app/main/both
 >   release counted reference (last use)
@@ -61,6 +63,7 @@ fn both!(n: usize) -> usize $ Clock:
 > app/main/both
 >   retain counted reference (stored)
     let b = "b".repeat(n)
+>   release string (last use)
     let (x, y) = join!(size(&a), size(&b))
 >   release counted reference (last use)
 >   release counted reference (last use)
@@ -77,12 +80,14 @@ fn both!(n: usize) -> usize $ Clock:
 fn first!(n: usize) -> usize $ Clock:
     let a = "a".repeat(n)
 > app/main/first
+>   release string (last use)
+> app/main/first
 >   retain counted reference (stored)
 > app/main/first
 >   retain counted reference (stored)
     let b = "b".repeat(n)
+>   release string (last use)
     race!(size(&a), size(&b))
-> app/main/first
 >   release counted reference (last use)
 >   release counted reference (last use)
 >   release counted reference (last use)

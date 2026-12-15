@@ -441,7 +441,7 @@ fn typed_pointer_writes_preserve_only_a_live_shared_referent() {
 
 #[test]
 fn conditional_borrows_are_not_speculated_across_calls() {
-    let run = |width: usize, across_call: bool| {
+    let run = |width: usize, across_call: bool, exits: bool, demand: bool| {
         let mut b = build();
         let root = b.open_block();
         let xs = local(&mut b, SHARED);
@@ -459,12 +459,35 @@ fn conditional_borrows_are_not_speculated_across_calls() {
         }
         if across_call {
             call(&mut b, 9, &[], Ty::VOID);
+        } else {
+            // A pure built-in operation has its own row, but the
+            // surrounding branch still has no ordinary call.
+            let first = b.const_str("first");
+            let second = b.const_str("second");
+            let args = b.refs_record(&[first, second]);
+            b.emit(
+                Tag::Intrinsic,
+                hd_tir::ir::IntrinsicOp::StrEq as u32,
+                args,
+                Ty::BOOL,
+                AT,
+            );
         }
         let yes = b.close_block(yes, None, Ty::VOID, AT);
         let no = b.open_block();
+        if exits {
+            b.emit(Tag::Break, lp.0.raw(), NONE, Ty::NEVER, AT);
+        }
         let no = b.close_block(no, None, Ty::VOID, AT);
         let arms = b.refs_record(&[yes, no]);
         b.emit(Tag::If, cond.0, arms, Ty::VOID, AT);
+        if demand {
+            let word = b.place(&Place {
+                root: PlaceRoot::Local(xs),
+                proj: vec![Proj::Deref],
+            });
+            b.emit(Tag::Read, word, ReadMode::Borrow as u32, LIST, AT);
+        }
         let block = b.close_block(block, None, Ty::VOID, AT);
         b.close_loop(lp, block, Ty::VOID, AT);
         let root = b.close_block(root, None, Ty::VOID, AT);
@@ -477,17 +500,20 @@ fn conditional_borrows_are_not_speculated_across_calls() {
                 body.tags[i] == Tag::Read && body.ty[i] == LIST && body.local_read(i).is_none()
             })
             .collect();
-        assert_eq!(loads.len(), if across_call { width } else { 1 });
+        let retained = across_call && !exits && !demand;
+        assert_eq!(loads.len(), if retained { width } else { 1 });
         assert!(
             loads
                 .into_iter()
-                .all(|at| (topo.loop_of[at] != NONE) == across_call)
+                .all(|at| (topo.loop_of[at] != NONE) == retained)
         );
         work
     };
-    run(8, false);
-    let small = run(100, true);
-    assert!(small > 0 && run(1000, true) <= 11 * small);
+    run(8, false, false, false);
+    for (exits, demand) in [(false, false), (true, false), (false, true)] {
+        let small = run(100, true, exits, demand);
+        assert!(small > 0 && run(1000, true, exits, demand) <= 11 * small);
+    }
 }
 
 #[test]

@@ -28,16 +28,10 @@
       local.set $user
     end
     block
-      block
     ;; 14 |         .Some(user) => user.name
-        local.get $user
-        i32.eqz
-        br_if 1
-        br 0
-    ;; 13 |     match value.downcast_ref::[User]():
-        unreachable
-      end
-    ;; 14 |         .Some(user) => user.name
+      local.get $user
+      i32.eqz
+      br_if 0
       local.get $user
       i32.load $heap
       local.get $user

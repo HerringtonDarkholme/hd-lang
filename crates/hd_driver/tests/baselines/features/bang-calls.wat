@@ -8,7 +8,7 @@
   (import "fixture" "rt:cancel_check" (func $rt:cancel_check (param i32) (result i32)))
   (import "fixture" "rt:cancel_leave" (func $rt:cancel_leave (param i32 i32)))
   (import "fixture" "rt:frame'1" (func $rt:frame'1 (result i32)))
-  (import "fixture" "impl[T] List[T].with_capacity[Suspend[string]]" (func $"impl[T] List[T].with_capacity[Suspend[string]]" (param i32) (result i32 i32 i32)))
+  (import "fixture" "room" (func $room (param i32 i32 i32) (result i32)))
   (import "fixture" "rt:new/class-3" (func $rt:new/class-3 (param i32 i32) (result i32)))
   (import "fixture" "impl[T] List[T].push[Suspend[string]]" (func $"impl[T] List[T].push[Suspend[string]]" (param i32 i32)))
   (import "fixture" "rt:release_ref'2" (func $rt:release_ref'2 (param i32)))
@@ -331,21 +331,6 @@
     i32.add
     global.set $stack
     return
-    local.get $frame
-    if
-      local.get $frame
-      local.get $frame
-      i32.load $heap offset=12
-      i32.const -129
-      i32.and
-      local.get $t2
-      i32.or
-      i32.store $heap offset=12
-    end
-    local.get $t0
-    i32.const 16
-    i32.add
-    global.set $stack
   )
   (func $one.poll (param $t0 i32) (result i32 i32) (local $t2 i32) (local $t1 i32)
     ;; 13 |     label!(s).len()
@@ -470,7 +455,7 @@
     i32.store $heap offset=28
     local.get $t0
   )
-  (func $either'1 (param $frame i32) (param $a.0 i32) (param $a.1 i32) (param $b.0 i32) (param $b.1 i32) (result i32 i32) (local $t3 i32) (local $t5 i32) (local $t4 i32) (local $t0 i32) (local $t2 i32) (local $t1 i32)
+  (func $either'1 (param $frame i32) (param $a.0 i32) (param $a.1 i32) (param $b.0 i32) (param $b.1 i32) (result i32 i32) (local $t3 i32) (local $t4 i32) (local $item i32) (local $t0 i32) (local $t2 i32) (local $t1 i32)
     ;; 20 |     race!(label(a), label(b)).len()
     global.get $stack
     global.get $stack_limit
@@ -561,64 +546,64 @@
             call $label'2
             local.set $b.0
             i32.const 2
-            call $"impl[T] List[T].with_capacity[Suspend[string]]"
-            local.set $a.0
+            i32.const 4
+            i32.const 4
+            call $room
             local.set $a.1
-            local.set $t4
             i32.const 32
             i32.const -2147483647
             call $rt:new/class-3
-            local.tee $b.1
-            local.get $t4
-            i32.store $heap
-            local.get $b.1
+            local.tee $a.0
             local.get $a.1
-            i32.store $heap offset=4
-            local.get $b.1
+            i32.store $heap
             local.get $a.0
+            i32.const 2
+            i32.store $heap offset=4
+            local.get $a.0
+            i32.const 0
             i32.store $heap offset=8
-            local.get $b.1
+            local.get $a.0
             i32.const 1
             i32.store $heap offset=12
-            local.get $b.1
+            local.get $a.0
             i32.const 1
             i32.store $heap offset=16
-            local.get $b.1
+            local.get $a.0
             i32.const 1
             i32.store $heap offset=20
-            local.get $b.1
+            local.get $a.0
             i32.const 1
             i32.store $heap offset=24
-            local.get $b.1
+            local.get $a.0
             i32.const 1
             i32.store $heap offset=28
-            local.set $a.1
-            local.get $b.1
-            local.get $a.1
+            local.set $item
+            local.get $a.0
+            local.get $item
             call $"impl[T] List[T].push[Suspend[string]]"
-            local.get $b.1
+            local.get $a.0
             local.get $b.0
             call $"impl[T] List[T].push[Suspend[string]]"
-            local.get $b.1
+            local.get $a.0
             i32.const 0
             i32.store $heap offset=12
-            local.get $b.1
+            local.get $a.0
             i32.const 0
             i32.store $heap offset=16
-            local.get $b.1
+            local.get $a.0
             i32.const 0
             i32.store $heap offset=20
-            local.get $b.1
+            local.get $a.0
             i32.const 0
             i32.store $heap offset=24
-            local.get $b.1
+            local.get $a.0
             i32.const 0
             i32.store $heap offset=28
-            local.get $b.1
+            local.get $a.0
             i32.load $heap
-            local.get $b.1
+            local.get $a.0
             i32.load $heap offset=4
-            local.get $b.1
+            local.get $a.0
             i32.load $heap offset=8
             local.set $b.0
             local.get $t1
@@ -632,28 +617,28 @@
             local.get $t1
             local.get $b.0
             i32.store $heap offset=16
-            local.get $b.1
+            local.get $a.0
             local.get $t1
             i32.load $heap offset=28
             i32.store $heap
-            local.get $b.1
+            local.get $a.0
             local.get $t1
             i32.load $heap offset=32
             i32.store $heap offset=4
-            local.get $b.1
+            local.get $a.0
             local.get $t1
             i32.load $heap offset=36
             i32.store $heap offset=8
-            local.get $b.1
+            local.get $a.0
             if
-              local.get $b.1
+              local.get $a.0
               i32.const 8
               i32.sub
               i32.load $heap
               global.get $tracing
               i32.or
               if
-                local.get $b.1
+                local.get $a.0
                 call $rt:release_ref'2
               end
             end
@@ -690,7 +675,7 @@
               call $"race[string]"
               local.set $a.1
               local.set $b.1
-              local.set $t4
+              local.set $item
               local.get $t1
               i32.const 0
               i32.store $heap offset=16
@@ -769,10 +754,10 @@
             i32.const 0
             local.set $a.1
             i32.const 1
-            local.set $t5
+            local.set $t4
             br 1
           end
-          local.get $t4
+          local.get $item
           local.tee $t1
           local.get $b.1
           local.set $a.1
@@ -791,7 +776,7 @@
           i32.or
           i32.store $heap offset=12
         end
-        local.get $t5
+        local.get $t4
         if (result i32)
           local.get $frame
           local.get $frame
@@ -881,21 +866,6 @@
     i32.add
     global.set $stack
     return
-    local.get $frame
-    if
-      local.get $frame
-      local.get $frame
-      i32.load $heap offset=12
-      i32.const -129
-      i32.and
-      local.get $t2
-      i32.or
-      i32.store $heap offset=12
-    end
-    local.get $t0
-    i32.const 40
-    i32.add
-    global.set $stack
   )
   (func $either.poll (param $t0 i32) (result i32 i32) (local $t2 i32) (local $t1 i32)
     ;; 20 |     race!(label(a), label(b)).len()
@@ -1535,18 +1505,13 @@
           local.get $t1
           i32.const 0
           i32.store $heap offset=16
-          block
-            local.get $t3
-            local.get $x.0
-            local.set $b.0
-            local.set $x.0
-            br 0
-            unreachable
-          end
+          local.get $t3
+          local.get $x.0
+          local.set $b.0
+          local.tee $x.0
     ;; 17 |     x.len() + y.len()
           local.get $b.0
           local.set $a.0
-          local.get $x.0
           if
             local.get $x.0
             call $rt:release_ref'1
@@ -1671,21 +1636,6 @@
     i32.add
     global.set $stack
     return
-    local.get $frame
-    if
-      local.get $frame
-      local.get $frame
-      i32.load $heap offset=12
-      i32.const -129
-      i32.and
-      local.get $t2
-      i32.or
-      i32.store $heap offset=12
-    end
-    local.get $t0
-    i32.const 56
-    i32.add
-    global.set $stack
   )
   (func $both.poll (param $t0 i32) (result i32 i32) (local $t2 i32) (local $t1 i32)
     ;; 16 |     let (x, y) = join!(label(a), label(b))
@@ -2259,21 +2209,6 @@
     i32.add
     global.set $stack
     return
-    local.get $frame
-    if
-      local.get $frame
-      local.get $frame
-      i32.load $heap offset=12
-      i32.const -129
-      i32.and
-      local.get $t2
-      i32.or
-      i32.store $heap offset=12
-    end
-    local.get $t0
-    i32.const 8
-    i32.add
-    global.set $stack
   )
   (func $label.poll (param $t0 i32) (result i32 i32 i32) (local $t3 i32) (local $t2 i32) (local $t1 i32)
     ;; 9 |     pause!()
@@ -2719,21 +2654,6 @@
     i32.add
     global.set $stack
     return
-    local.get $frame
-    if
-      local.get $frame
-      local.get $frame
-      i32.load $heap offset=12
-      i32.const -129
-      i32.and
-      local.get $t2
-      i32.or
-      i32.store $heap offset=12
-    end
-    local.get $t0
-    i32.const 8
-    i32.add
-    global.set $stack
   )
   (func $pause.poll (param $t0 i32) (result i32)
     ;; 25 |     step := fn!() -> void: pass

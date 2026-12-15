@@ -296,7 +296,7 @@ fn inline_selected_methods_with(
         0
     } else {
         let Some(remaining) = crate::inline::bounded_inline_metadata(body)
-            .and_then(|used| (16 * crate::inline::AUTO_INLINE_LIMIT).checked_sub(used))
+            .and_then(|used| crate::inline::COPY_METADATA_BUDGET.checked_sub(used))
         else {
             return hashes;
         };

@@ -557,35 +557,61 @@
 )
 == @build: release
 (module
-  (import "fixture" "impl[T < Ord] Heap[T] #3.iter[i32]" (func $"impl[T < Ord] Heap[T] #3.iter[i32]" (param i32) (result i32 i32 i32 i32 i32)))
-  (import "fixture" "impl[T, I < Unsigned] Index[I] for List[T].index[i32, usize]" (func $"impl[T, I < Unsigned] Index[I] for List[T].index[i32, usize]" (param i32 i32) (result i32)))
   (import "fixture" "heap" (memory $heap 1))
-  (func $first (param $heap i32) (result i32 i32) (local $cursor.span.items i32) (local $cursor.span.start i32) (local $cursor.span.end i32) (local $cursor.at i32)
+  (import "fixture" "table0" (table $table0 2 funcref))
+  (func $first (param $heap i32) (result i32 i32) (local $self.end i32) (local $cursor.end i32) (local $cursor.span.items i32) (local $cursor.span.start i32)
     ;; 7 |     let mut cursor = heap.iter()
     local.get $heap
-    call $"impl[T < Ord] Heap[T] #3.iter[i32]"
+    i32.load $heap offset=8
+    local.set $self.end
+    local.get $heap
+    i32.const 0
     local.set $heap
-    local.set $cursor.at
-    local.set $cursor.span.end
+    local.get $self.end
+    local.get $heap
+    i32.sub
+    local.set $cursor.end
+    local.get $heap
+    local.get $self.end
+    i32.const 0
+    local.set $heap
+    local.set $self.end
     local.set $cursor.span.start
     local.set $cursor.span.items
     ;; 8 |     match cursor.next():
     block
-      local.get $cursor.at
       local.get $heap
+      local.get $cursor.end
       i32.ge_u
       br_if 0
-      local.get $cursor.at
-      local.get $cursor.span.end
+      local.get $heap
+      local.get $self.end
       local.get $cursor.span.start
       i32.sub
       i32.ge_u
       br_if 0
-      local.get $cursor.span.items
       local.get $cursor.span.start
-      local.get $cursor.at
+      local.get $heap
       i32.add
-      call $"impl[T, I < Unsigned] Index[I] for List[T].index[i32, usize]"
+      local.tee $heap
+      local.get $cursor.span.items
+      i32.load $heap offset=8
+      i32.ge_u
+      if
+        i32.const 239 ;; &"index-out-of-bounds"
+        i32.const 19
+        i32.const 258 ;; &"list index out of bounds"
+        i32.const 24
+        i32.const 0
+        call_indirect $table0 (param i32 i32 i32 i32)
+        unreachable
+      end
+      local.get $cursor.span.items
+      i32.load $heap
+      local.get $heap
+      i32.const 4
+      i32.mul
+      i32.add
       local.set $heap
     ;; 9 |         .Some(value) => .Some(*value)
       i32.const 1

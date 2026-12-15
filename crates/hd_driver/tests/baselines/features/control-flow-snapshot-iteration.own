@@ -17,7 +17,6 @@ fn doubled(values: List[string]) -> List[string]:
 >   local $7 size: usize [:= read assigned]
 >   local $9 index: usize [read]
 >   local $10 left: usize [read]
->   local $11 right: usize [read]
 >   local $14 self: List[string] [read]
 >   %0 = Read move [$0] : List[string]
 >   %1 = Intrinsic Empty [] : ()
@@ -75,18 +74,18 @@ fn doubled(values: List[string]) -> List[string]:
 >   %38 = Read borrow [$5] : &mut List[string]
 >   %39 = Read copy [$7] : usize
 >   %40 = Store [$10] %39 : ()
->   %41 = Store [$11] 1:usize : ()
->   %42 = Read copy [$11] : usize
+>   %41 = Block - : ()
+>   %42 = Block - : ()
 >   %43 = Prim Not [0:usize] : usize
 >   %44 = Read copy [$10] : usize
 >   %45 = Prim Sub [%43 %44] : usize
->   %46 = Prim Gt [%42 %45] : bool
+>   %46 = Prim Gt [1:usize %45] : bool
 >   %47 = Call std/rt.bytes/panic_with[] ("heap-exhausted", "collection capacity does not fit the address space") : never
 >   %48 = Block - : never
 >   %49 = If %46 [%48 -] : ()
 >   %50 = Read copy [$10] : usize
->   %51 = Read copy [$11] : usize
->   %52 = Prim Add [%50 %51] : usize
+>   %51 = Block - : ()
+>   %52 = Prim Add [%50 1:usize] : usize
 >   %53 = Break L2 %52 : never
 >   %54 = Block - : usize
 >   %55 = Scope %54 [] : usize
@@ -133,12 +132,10 @@ fn cursor_then_push(values: List[string], s: string) -> usize:
 >   local $10 size: usize [:= read assigned]
 >   local $12 index: usize [read]
 >   local $13 left: usize [read]
->   local $14 right: usize [read]
 >   local $19 self: &mut List[string] [read]
 >   local $21 size: usize [:= read assigned]
 >   local $23 index: usize [read]
 >   local $24 left: usize [read]
->   local $25 right: usize [read]
 >   local $29 at: usize [:= read assigned]
 >   local $31 index: usize [read]
 >   local $32 self: &List[string] [read]
@@ -231,18 +228,18 @@ fn cursor_then_push(values: List[string], s: string) -> usize:
 >   %66 = Read borrow [$19] : &mut List[string]
 >   %67 = Read copy [$21] : usize
 >   %68 = Store [$24] %67 : ()
->   %69 = Store [$25] 1:usize : ()
->   %70 = Read copy [$25] : usize
+>   %69 = Block - : ()
+>   %70 = Block - : ()
 >   %71 = Prim Not [0:usize] : usize
 >   %72 = Read copy [$24] : usize
 >   %73 = Prim Sub [%71 %72] : usize
->   %74 = Prim Gt [%70 %73] : bool
+>   %74 = Prim Gt [1:usize %73] : bool
 >   %75 = Call std/rt.bytes/panic_with[] ("heap-exhausted", "collection capacity does not fit the address space") : never
 >   %76 = Block - : never
 >   %77 = If %74 [%76 -] : ()
 >   %78 = Read copy [$24] : usize
->   %79 = Read copy [$25] : usize
->   %80 = Prim Add [%78 %79] : usize
+>   %79 = Block - : ()
+>   %80 = Prim Add [%78 1:usize] : usize
 >   %81 = Break L10 %80 : never
 >   %82 = Block - : usize
 >   %83 = Scope %82 [] : usize
@@ -306,18 +303,18 @@ fn cursor_then_push(values: List[string], s: string) -> usize:
 >   %154 = Read borrow [$8] : &mut List[string]
 >   %155 = Read copy [$10] : usize
 >   %156 = Store [$13] %155 : ()
->   %157 = Store [$14] 1:usize : ()
->   %158 = Read copy [$14] : usize
+>   %157 = Block - : ()
+>   %158 = Block - : ()
 >   %159 = Prim Not [0:usize] : usize
 >   %160 = Read copy [$13] : usize
 >   %161 = Prim Sub [%159 %160] : usize
->   %162 = Prim Gt [%158 %161] : bool
+>   %162 = Prim Gt [1:usize %161] : bool
 >   %163 = Call std/rt.bytes/panic_with[] ("heap-exhausted", "collection capacity does not fit the address space") : never
 >   %164 = Block - : never
 >   %165 = If %162 [%164 -] : ()
 >   %166 = Read copy [$13] : usize
->   %167 = Read copy [$14] : usize
->   %168 = Prim Add [%166 %167] : usize
+>   %167 = Block - : ()
+>   %168 = Prim Add [%166 1:usize] : usize
 >   %169 = Break L3 %168 : never
 >   %170 = Block - : usize
 >   %171 = Scope %170 [] : usize

@@ -110,52 +110,42 @@
         call $"impl[T] Iterator[T] for ListIntoIter[T].next[usize]"
         local.set $n
         local.set $order.buffer.ptr
-        block
-          block
-            block
-              local.get $order.buffer.ptr
-              i32.eqz
-              br_if 1
-              br 0
-              unreachable
-            end
+        local.get $order.buffer.ptr
+        i32.eqz
+        br_if 1
     ;; 12 |         if seen[pc]:
-            local.get $n
-            local.get $t0
-            i32.load $heap offset=16
-            i32.ge_u
-            if
-              i32.const 391 ;; &"index-out-of-bounds"
-              i32.const 19
-              i32.const 410 ;; &"list index out of bounds"
-              i32.const 24
-              i32.const 0
-              call_indirect $table0 (param i32 i32 i32 i32)
-              unreachable
-            end
-            local.get $t0
-            i32.load $heap offset=8
-            local.get $n
-            i32.add
-            i32.load8_u $heap
-            br_if 2
-    ;; 14 |         seen[pc] = true
-            local.get $t0
-            i32.load $heap offset=8
-            local.get $n
-            i32.add
-            i32.const 1
-            i32.store8 $heap
-    ;; 15 |         count += 1
-            local.get $count
-            i32.const 1
-            i32.add
-            local.set $count
-    ;; 11 |     for pc in order:
-            br 1
-          end
-          br 2
+        local.get $n
+        local.get $t0
+        i32.load $heap offset=16
+        i32.ge_u
+        if
+          i32.const 391 ;; &"index-out-of-bounds"
+          i32.const 19
+          i32.const 410 ;; &"list index out of bounds"
+          i32.const 24
+          i32.const 0
+          call_indirect $table0 (param i32 i32 i32 i32)
+          unreachable
         end
+        local.get $t0
+        i32.load $heap offset=8
+        local.get $n
+        i32.add
+        i32.load8_u $heap
+        br_if 0
+    ;; 14 |         seen[pc] = true
+        local.get $t0
+        i32.load $heap offset=8
+        local.get $n
+        i32.add
+        i32.const 1
+        i32.store8 $heap
+    ;; 15 |         count += 1
+        local.get $count
+        i32.const 1
+        i32.add
+        local.set $count
+    ;; 11 |     for pc in order:
         br 0
       end
     end

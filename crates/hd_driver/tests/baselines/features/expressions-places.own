@@ -39,57 +39,116 @@ fn tuple_slot(a: string, b: string, s: string) -> (string, string):
 fn pick(xs: List[*mut Node], i: usize) -> *mut Node:
     xs[i]
 > app/main/pick
->   local $0 xs: List[*mut Node] [param read captured]
+>   local $0 xs: List[*mut Node] [param read]
 >   local $1 i: usize [param read]
->   %0 = Box #0 #0 : ()
->   %1 = Ref local frame [$0] : &List[*mut Node]
->   %2 = Read copy [$1] : usize
->   %3 = Call std/ops/Index.index for List[*mut Node] [usize] via Impl (%1, %2) : &*mut Node
->   %4 = LoanEnd [%1] : ()
->   %5 = Read copy [*%3] : *mut Node
->   %6 = Retain %5 Value #0 : ()
->   %7 = Drop [%3] : ()
->   %8 = Intrinsic ParamOwned [0:i32] : bool
->   %9 = Drop [$0] : ()
+>   local $3 at: usize [read]
+>   local $4 key: usize [:= read assigned]
+>   local $6 index: usize [read]
+>   local $8 self: usize [read]
+>   %0 = Read copy [$1] : usize
+>   %1 = Store [$3] %0 : ()
+>   %2 = Read copy [$3] : usize
+>   %3 = Store [$8] %2 : ()
+>   %4 = Read copy [$8] : usize
+>   %5 = Break L2 %4 : never
+>   %6 = Block - : usize
+>   %7 = Scope %6 [] : usize
+>   %8 = Store [$4] %7 : ()
+>   %9 = Read copy [$4] : usize
 >   %10 = Block - : ()
->   %11 = If %8 [%10 -] : ()
->   %12 = Release %13 Exit local $0 #2 : ()
->   %13 = Block %5 : *mut Node
->   storage sub 0: $0 slot
+>   %11 = Read copy [$0 .len] : usize
+>   %12 = Break L1 %11 : never
+>   %13 = Block - : usize
+>   %14 = Scope %13 [] : usize
+>   %15 = Prim Ge [%9 %14] : bool
+>   %16 = Call std/rt.bytes/panic_with[] ("index-out-of-bounds", "list index out of bounds") : never
+>   %17 = Block - : never
+>   %18 = If %15 [%17 -] : ()
+>   %19 = Block - : ()
+>   %20 = Read copy [$4] : usize
+>   %21 = Store [$6] %20 : ()
+>   %22 = Read copy [$0 .buffer .ptr] : Ptr[*mut Node]
+>   %23 = Read copy [$6] : usize
+>   %24 = Call std/rt.memory/impl[T] Ptr[T].offset[*mut Node] (%22, %23) : Ptr[*mut Node]
+>   %25 = Break L0 %24 : never
+>   %26 = Block - : Ptr[*mut Node]
+>   %27 = Scope %26 [] : Ptr[*mut Node]
+>   %28 = Call std/rt.memory/impl[T] Ptr[T].as_ref[*mut Node] (%27) : &*mut Node
+>   %29 = Break L3 %28 : never
+>   %30 = Block - : &*mut Node
+>   %31 = Scope %30 [] : &*mut Node
+>   %32 = Read copy [*%31] : *mut Node
+>   %33 = Retain %32 Value #0 : ()
+>   %34 = LoanEnd [%31] : ()
+>   %35 = Intrinsic ParamOwned [0:i32] : bool
+>   %36 = Drop [$0] : ()
+>   %37 = Block - : ()
+>   %38 = If %35 [%37 -] : ()
+>   %39 = Release %40 Exit local $0 #2 : ()
+>   %40 = Block %32 : *mut Node
 >   summary kept [$0]
 
 fn call_receiver(xs: List[*mut Node], s: string) -> void:
 > app/main/call_receiver
 >   local $0 xs: List[*mut Node] [param read]
 >   local $1 s: string [param read]
->   local $2 xs: List[*mut Node] [read captured]
->   local $3 i: usize [read]
->   %0 = Retain %22 Entry local $1 #0 : ()
+>   local $2 xs: List[*mut Node] [read]
+>   local $5 at: usize [read]
+>   local $6 key: usize [:= read assigned]
+>   local $8 index: usize [read]
+>   local $10 self: usize [read]
+>   %0 = Retain %49 Entry local $1 #0 : ()
     pick(xs, 0).name = s
 >   %1 = Read move [$0] : List[*mut Node]
 >   %2 = Intrinsic Empty [] : ()
->   %3 = Box #2 #0 : ()
->   %4 = Store [$2] %1 : ()
->   %5 = Store [$3] 0:usize : ()
->   %6 = Ref local frame [$2] : &List[*mut Node]
->   %7 = Read copy [$3] : usize
->   %8 = Call std/ops/Index.index for List[*mut Node] [usize] via Impl (%6, %7) : &*mut Node
->   %9 = LoanEnd [%6] : ()
->   %10 = Read copy [*%8] : *mut Node
->   %11 = Retain %10 Value #0 : ()
->   %12 = Drop [%8] : ()
->   %13 = Break L0 %10 : never
->   %14 = Block - : *mut Node
->   %15 = Scope %14 [] : *mut Node
->   %16 = Read move [$1] : string
->   %17 = Intrinsic Empty [] : ()
->   %18 = Store [*%15 .name] %16 : ()
->   %19 = Release %18 Operation #3 : ()
->   %20 = Drop [%15] : ()
->   %21 = Drop [$2] : ()
->   %22 = Block - : ()
+>   %3 = Store [$2] %1 : ()
+>   %4 = Block - : ()
+>   %5 = Block - : ()
+>   %6 = Store [$5] 0:usize : ()
+>   %7 = Read copy [$5] : usize
+>   %8 = Store [$10] %7 : ()
+>   %9 = Read copy [$10] : usize
+>   %10 = Break L2 %9 : never
+>   %11 = Block - : usize
+>   %12 = Scope %11 [] : usize
+>   %13 = Store [$6] %12 : ()
+>   %14 = Read copy [$6] : usize
+>   %15 = Block - : ()
+>   %16 = Read copy [$2 .len] : usize
+>   %17 = Break L1 %16 : never
+>   %18 = Block - : usize
+>   %19 = Scope %18 [] : usize
+>   %20 = Prim Ge [%14 %19] : bool
+>   %21 = Call std/rt.bytes/panic_with[] ("index-out-of-bounds", "list index out of bounds") : never
+>   %22 = Block - : never
+>   %23 = If %20 [%22 -] : ()
+>   %24 = Block - : ()
+>   %25 = Read copy [$6] : usize
+>   %26 = Store [$8] %25 : ()
+>   %27 = Read copy [$2 .buffer .ptr] : Ptr[*mut Node]
+>   %28 = Read copy [$8] : usize
+>   %29 = Call std/rt.memory/impl[T] Ptr[T].offset[*mut Node] (%27, %28) : Ptr[*mut Node]
+>   %30 = Break L0 %29 : never
+>   %31 = Block - : Ptr[*mut Node]
+>   %32 = Scope %31 [] : Ptr[*mut Node]
+>   %33 = Call std/rt.memory/impl[T] Ptr[T].as_ref[*mut Node] (%32) : &*mut Node
+>   %34 = Break L3 %33 : never
+>   %35 = Block - : &*mut Node
+>   %36 = Scope %35 [] : &*mut Node
+>   %37 = Read copy [*%36] : *mut Node
+>   %38 = Retain %37 Value #0 : ()
+>   %39 = LoanEnd [%36] : ()
+>   %40 = Break L4 %37 : never
+>   %41 = Block - : *mut Node
+>   %42 = Scope %41 [] : *mut Node
+>   %43 = Read move [$1] : string
+>   %44 = Intrinsic Empty [] : ()
+>   %45 = Store [*%42 .name] %43 : ()
+>   %46 = Release %45 Operation #3 : ()
+>   %47 = Drop [%42] : ()
+>   %48 = Drop [$2] : ()
+>   %49 = Block - : ()
 >   exit sub 0 drops [$0 $1]
->   storage sub 0: $2 slot
 >   summary kept [$0 $1] writes
 
 fn deref_store(r: &mut string, s: string) -> void:

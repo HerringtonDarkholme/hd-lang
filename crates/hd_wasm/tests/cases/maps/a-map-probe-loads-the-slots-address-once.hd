@@ -6,7 +6,7 @@
 # Keep the probe's key-match and table-probing control flow.
 # Do not lift a slots-address read across preceding unknown memory
 # effects solely because `find_index` receives `&self`.
-# The read stays at its safe position in the matching-entry path.
+# Each probe group reads the slots address before its candidate loop.
 # No check is removed using the old whole-call frozen premise.
 
 fn run(m: &Map[u32, u32], k: u32) -> bool:

@@ -30,34 +30,67 @@ fn generic[T < Bump & Copy](xs: &mut List[T], i: usize) -> void:
 >   local $0 xs: &mut List[T] [param read]
 >   local $1 i: usize [param read]
 >   local $2 c: T [read assigned captured captured-assigned]
->   %0 = Read borrow [$0] : &mut List[T]
+>   local $4 at: usize [read]
+>   local $5 key: usize [:= read assigned]
+>   local $7 index: usize [read]
+>   local $9 self: usize [read]
+>   %0 = Block - : ()
 >   %1 = Read copy [$1] : usize
->   %2 = Coerce %0 [Weaken -] : &List[T]
->   %3 = Call std/ops/Index.index for List[T] [usize] via Impl (%2, %1) : &T
->   %4 = Retain %3 Operation dynamic receiver #1 : ()
->   %5 = Release %3 Operation dynamic receiver #2 : ()
->   %6 = Read copy [*%3] : T
->   %7 = Retain %6 Value #0 : ()
->   %8 = Drop [%3] : ()
->   %9 = Box #2 #0 : ()
->   %10 = Store [$2] %6 : ()
->   %11 = FlagSet [$2] #4 : ()
->   %25 = Block - : ()
+>   %2 = Block - : ()
+>   %3 = Store [$4] %1 : ()
+>   %4 = Read copy [$4] : usize
+>   %5 = Store [$9] %4 : ()
+>   %6 = Read copy [$9] : usize
+>   %7 = Break L2 %6 : never
+>   %8 = Block - : usize
+>   %9 = Scope %8 [] : usize
+>   %10 = Store [$5] %9 : ()
+>   %11 = Read copy [$5] : usize
+>   %12 = Block - : ()
+>   %13 = Read copy [*$0 .len] : usize
+>   %14 = Break L1 %13 : never
+>   %15 = Block - : usize
+>   %16 = Scope %15 [] : usize
+>   %17 = Prim Ge [%11 %16] : bool
+>   %18 = Call std/rt.bytes/panic_with[] ("index-out-of-bounds", "list index out of bounds") : never
+>   %19 = Block - : never
+>   %20 = If %17 [%19 -] : ()
+>   %21 = Block - : ()
+>   %22 = Read copy [$5] : usize
+>   %23 = Store [$7] %22 : ()
+>   %24 = Read borrow [*$0 .buffer .ptr] : Ptr[T]
+>   %25 = Read copy [$7] : usize
+>   %26 = Call std/rt.memory/impl[T] Ptr[T].offset[T] (%24, %25) : Ptr[T]
+>   %27 = Break L0 %26 : never
+>   %28 = Block - : Ptr[T]
+>   %29 = Scope %28 [] : Ptr[T]
+>   %30 = Call std/rt.memory/impl[T] Ptr[T].as_ref[T] (%29) : &T
+>   %31 = Drop [%29] : ()
+>   %32 = Break L3 %30 : never
+>   %33 = Block - : &T
+>   %34 = Scope %33 [] : &T
+>   %35 = Read copy [*%34] : T
+>   %36 = Retain %35 Value #0 : ()
+>   %37 = Drop [%34] : ()
+>   %38 = Box #2 #0 : ()
+>   %39 = Store [$2] %35 : ()
+>   %40 = FlagSet [$2] #10 : ()
+>   %54 = Block - : ()
     c.bump()
->   %12 = Ref mut local frame [$2] : &mut T
->   %13 = Call app/main/Bump.bump for T [] via Bound (%12) : ()
->   %14 = Retain %13 Operation dynamic receiver #1 : ()
->   %15 = Release %13 Operation dynamic receiver #2 : ()
->   %16 = Drop [%12] : ()
+>   %41 = Ref mut local frame [$2] : &mut T
+>   %42 = Call app/main/Bump.bump for T [] via Bound (%41) : ()
+>   %43 = Retain %42 Operation dynamic receiver #1 : ()
+>   %44 = Release %42 Operation dynamic receiver #2 : ()
+>   %45 = Drop [%41] : ()
     xs[i] = c
->   %17 = Read copy [$1] : usize
->   %18 = FlagClear [$2] #4 : ()
->   %19 = Read move [$2] : T
->   %20 = Intrinsic Empty [] : ()
->   %21 = Read borrow [$0] : &mut List[T]
->   %22 = Call std/ops/IndexSet.index_set for List[T] [usize, T] via Impl (%21, %17, %19) : ()
->   %23 = Retain %22 Operation dynamic receiver #1 : ()
->   %24 = Release %22 Operation dynamic receiver #2 : ()
+>   %46 = Read copy [$1] : usize
+>   %47 = FlagClear [$2] #10 : ()
+>   %48 = Read move [$2] : T
+>   %49 = Intrinsic Empty [] : ()
+>   %50 = Read borrow [$0] : &mut List[T]
+>   %51 = Call std/ops/IndexSet.index_set for List[T] [usize, T] via Impl (%50, %46, %48) : ()
+>   %52 = Retain %51 Operation dynamic receiver #1 : ()
+>   %53 = Release %51 Operation dynamic receiver #2 : ()
 >   storage sub 0: $2 slot
 >   summary kept [] writes
 

@@ -7,6 +7,9 @@
     local.get $xs
     i32.load $heap offset=8
     local.set $t0
+    local.get $xs
+    i32.load $heap
+    local.set $xs
     block
       loop
         local.get $i
@@ -17,7 +20,6 @@
     ;; 17 |         s = s + xs[i] + depth(3)
         local.get $s
         local.get $xs
-        i32.load $heap
         local.get $i
         i32.const 8
         i32.mul

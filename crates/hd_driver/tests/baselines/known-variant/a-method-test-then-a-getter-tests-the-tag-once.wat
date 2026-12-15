@@ -6,7 +6,7 @@
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 3 funcref))
-  (func $area (param $t1 i32) (param $r'1 i64) (param $t2 i64) (result i64) (local $t0 i32) (local $r'2 i64)
+  (func $area (param $t1 i32) (param $t2 i64) (param $t3 i64) (result i64) (local $t0 i32) (local $t4 i64)
     ;; 30 |     if x.is_circle():
     global.get $stack
     global.get $stack_limit
@@ -29,10 +29,10 @@
     local.get $t1
     i32.store $heap offset=8
     local.get $t0
-    local.get $r'1
+    local.get $t2
     i64.store $heap offset=16
     local.get $t0
-    local.get $t2
+    local.get $t3
     i64.store $heap offset=24
     local.get $t0
     i32.load $heap offset=8
@@ -42,39 +42,31 @@
     ;; 31 |         x.radius() * x.radius() * 3
       block
         block
-          block
-            local.get $t0
-            i64.load $heap offset=16
-            local.set $r'2
-            br 0
-            unreachable
-          end
+          local.get $t0
+          i64.load $heap offset=16
+          local.set $t4
           br 1
         end
         unreachable
       end
       block
         block
-          block
-            local.get $t0
-            i64.load $heap offset=16
-            local.set $r'1
-            br 0
-            unreachable
-          end
+          local.get $t0
+          i64.load $heap offset=16
+          local.set $t2
           br 1
         end
         unreachable
       end
-      local.get $r'2
-      local.get $r'1
+      local.get $t4
+      local.get $t2
       i64.mul
       i64.const 3
       i64.mul
     ;; 30 |     if x.is_circle():
-      local.set $r'2
+      local.set $t4
     end
-    local.get $r'2
+    local.get $t4
     local.get $t0
     i32.const 32
     i32.add
@@ -89,44 +81,84 @@
     i32.const 1
     i32.eq
   )
-  (func $main (param $provider0 i32) (param $provider0.vtable i32)
+  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $t0 i32) (local $t1 i64) (local $t2 i64)
     ;; 36 |     println(area(.Circle(2)))
-    i32.const 1
-    i64.const 2
+    global.get $stack
+    global.get $stack_limit
+    i32.sub
+    i32.const 32
+    i32.lt_u
+    if
+      call $rt:panic
+      unreachable
+    end
+    global.get $stack
+    i32.const 32
+    i32.sub
+    local.tee $t0
+    global.set $stack
+    local.get $t0
     i64.const 0
-    call $area
+    i64.store $heap
+    local.get $t0
+    i32.const 1
+    i32.store $heap offset=8
+    local.get $t0
+    i64.const 2
+    i64.store $heap offset=16
+    local.get $t0
+    i64.const 0
+    i64.store $heap offset=24
+    block
+      block
+        local.get $t0
+        i64.load $heap offset=16
+        local.set $t1
+        br 1
+      end
+      unreachable
+    end
+    block
+      block
+        local.get $t0
+        i64.load $heap offset=16
+        local.set $t2
+        br 1
+      end
+      unreachable
+    end
+    local.get $t1
+    local.get $t2
+    i64.mul
+    i64.const 3
+    i64.mul
     local.get $provider0
     local.get $provider0.vtable
     call $"println[i64]"
     ;; 37 |     println(area(.Rect(1, 2)))
-    i32.const 2
-    i64.const 1
-    i64.const 2
-    call $area
+    i64.const 0
     local.get $provider0
     local.get $provider0.vtable
+    local.get $t0
+    i32.const 32
+    i32.add
+    global.set $stack
     return_call $"println[i64]"
   )
   (func $"impl Shape.radius" (param $self i32) (result i64) (local $r i64)
     ;; 25 |         match self:
     block
       block
-        block
     ;; 26 |             .Circle(r) => r
-          local.get $self
-          i32.load $heap
-          i32.const 1
-          i32.eq
-          i32.eqz
-          br_if 1
-          local.get $self
-          i64.load $heap offset=8
-          local.set $r
-          br 0
-    ;; 25 |         match self:
-          unreachable
-        end
-    ;; 26 |             .Circle(r) => r
+        local.get $self
+        i32.load $heap
+        i32.const 1
+        i32.eq
+        i32.eqz
+        br_if 0
+        local.get $self
+        i64.load $heap offset=8
+        local.set $r
         local.get $r
     ;; 25 |         match self:
         return

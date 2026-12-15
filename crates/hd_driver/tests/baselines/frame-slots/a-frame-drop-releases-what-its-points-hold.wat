@@ -2,7 +2,6 @@
 (module
   (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
-  (import "fixture" "impl Duration.milliseconds" (func $"impl Duration.milliseconds" (param i64) (result i64)))
   (import "fixture" "sleep" (func $sleep (param i32 i64 i32 i32) (result i32)))
   (import "fixture" "rt:cancel_child" (func $rt:cancel_child (param i32) (result i32)))
   (import "fixture" "rt:poll_check" (func $rt:poll_check (param i32) (result i32)))
@@ -12,10 +11,8 @@
   (import "fixture" "rt:frame'1" (func $rt:frame'1 (result i32)))
   (import "fixture" "retain" (func $retain (param i32)))
   (import "fixture" "rt:frame'2" (func $rt:frame'2 (result i32)))
-  (import "fixture" "signed_magnitude" (func $signed_magnitude (param i64) (result i64)))
   (import "fixture" "unsigned_width" (func $unsigned_width (param i64) (result i32)))
   (import "fixture" "rt:str" (func $rt:str (param i32) (result i32)))
-  (import "fixture" "write_signed_sized" (func $write_signed_sized (param i64 i32 i32)))
   (import "fixture" "rt:frame'3" (func $rt:frame'3 (result i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
@@ -103,8 +100,7 @@
             i32.store $heap offset=8
     ;; 28 |     sleep!(ms(1))
             local.get $t1
-            i64.const 1
-            call $"impl Duration.milliseconds"
+            i64.const 1000000
             i64.store $heap offset=16
     ;; 27 |     n := text(1).len()
           end
@@ -317,21 +313,6 @@
     i32.add
     global.set $stack
     return
-    local.get $frame
-    if
-      local.get $frame
-      local.get $frame
-      i32.load $heap offset=12
-      i32.const -129
-      i32.and
-      local.get $t2
-      i32.or
-      i32.store $heap offset=12
-    end
-    local.get $t0
-    i32.const 24
-    i32.add
-    global.set $stack
   )
   (func $gone.poll (param $t0 i32) (result i32 i32) (local $t2 i32) (local $t1 i32)
     ;; 27 |     n := text(1).len()
@@ -519,8 +500,7 @@
           i32.eqz
           if
             local.get $t1
-            i64.const 1
-            call $"impl Duration.milliseconds"
+            i64.const 1000000
             i64.store $heap offset=8
           end
           block
@@ -626,7 +606,7 @@
             local.set $t5
             br 1
           end
-          i32.const 704 ;; &"x"
+          i32.const 612 ;; &"x"
           i32.const 1
           local.set $t4
           local.set $provider0.vtable
@@ -734,21 +714,6 @@
     i32.add
     global.set $stack
     return
-    local.get $frame
-    if
-      local.get $frame
-      local.get $frame
-      i32.load $heap offset=12
-      i32.const -129
-      i32.and
-      local.get $t2
-      i32.or
-      i32.store $heap offset=12
-    end
-    local.get $t0
-    i32.const 16
-    i32.add
-    global.set $stack
   )
   (func $pause.poll (param $t0 i32) (result i32 i32 i32) (local $t3 i32) (local $t2 i32) (local $t1 i32)
     ;; 20 |     sleep!(ms(1))
@@ -860,15 +825,28 @@
     end
     local.get $t0
   )
-  (func $text (param $n i32) (result i32 i32) (local $t0 i64) (local $value i64) (local $t1 i32) (local $t2 i32)
+  (func $text (param $n i32) (result i32 i32) (local $value'1 i64) (local $value'2 i64) (local $value'3 i64) (local $t0 i32) (local $t1 i32) (local $destination i32)
     ;; 13 |     "t${n}"
     local.get $n
     i64.extend_i32_s
-    local.tee $t0
-    local.tee $value
-    call $signed_magnitude
+    local.tee $value'1
+    local.tee $value'2
+    local.tee $value'3
+    i64.const 0
+    i64.lt_s
+    if (result i64)
+      i64.const 0
+      local.get $value'3
+      i64.const 1
+      i64.add
+      i64.sub
+      i64.const 1
+      i64.add
+    else
+      local.get $value'3
+    end
     call $unsigned_width
-    local.get $value
+    local.get $value'2
     i64.const 0
     i64.lt_s
     i32.add
@@ -876,25 +854,76 @@
     i32.const 1
     local.get $n
     i32.add
-    local.tee $t1
+    local.tee $t0
     i32.const 16
-    local.set $t2
+    local.set $t1
     if
-      local.get $t1
+      local.get $t0
       call $rt:str
-      local.set $t2
+      local.set $t1
     end
-    local.get $t2
+    local.get $t1
+    local.tee $destination
     i32.const 116
     i32.store8 $heap
-    local.get $t0
-    local.get $t2
+    local.get $destination
     i32.const 1
     i32.add
+    local.set $destination
+    local.get $value'1
+    i64.const 0
+    i64.lt_s
+    if (result i64)
+      i64.const 0
+      local.get $value'1
+      i64.const 1
+      i64.add
+      i64.sub
+      i64.const 1
+      i64.add
+    else
+      local.get $value'1
+    end
+    local.set $value'2
+    local.get $destination
     local.get $n
-    call $write_signed_sized
-    local.get $t2
+    i32.add
+    local.set $n
+    block
+      loop
+        local.get $n
+        i32.const 1
+        i32.sub
+        local.tee $n
+        local.get $value'2
+        i64.const 10
+        i64.rem_u
+        i32.wrap_i64
+        i32.const 255
+        i32.and
+        i32.const 48
+        i32.add
+        i32.store8 $heap
+        local.get $value'2
+        i64.const 10
+        i64.div_u
+        local.tee $value'2
+        i64.const 0
+        i64.eq
+        br_if 1
+        br 0
+      end
+    end
+    local.get $value'1
+    i64.const 0
+    i64.lt_s
+    if
+      local.get $destination
+      i32.const 45
+      i32.store8 $heap
+    end
     local.get $t1
+    local.get $t0
   )
   (func $holds'1 (param $frame i32) (param $provider0 i32) (param $provider0.vtable i32) (result i32 i32) (local $t4 i32) (local $t7 i32) (local $t6 i32) (local $t5 i32) (local $t0 i32) (local $t2 i32) (local $t1 i32) (local $t3 i32)
     ;; 24 |     total(text(1), pause!())
@@ -1214,21 +1243,6 @@
     i32.add
     global.set $stack
     return
-    local.get $frame
-    if
-      local.get $frame
-      local.get $frame
-      i32.load $heap offset=12
-      i32.const -129
-      i32.and
-      local.get $t2
-      i32.or
-      i32.store $heap offset=12
-    end
-    local.get $t0
-    i32.const 16
-    i32.add
-    global.set $stack
   )
   (func $holds.poll (param $t0 i32) (result i32 i32) (local $t2 i32) (local $t1 i32)
     ;; 24 |     total(text(1), pause!())

@@ -7,6 +7,7 @@ mod count_audit_tests;
 mod count_ops_tests;
 mod diagnostics;
 mod driver;
+mod lowered_cost;
 mod own;
 #[cfg(not(target_arch = "wasm32"))]
 mod own_metadata;

@@ -853,6 +853,7 @@ pub(super) fn writes_memory(ins: &Ins) -> bool {
     }
 }
 
+#[cfg(feature = "testing")]
 pub fn run(f: &mut Func) -> bool {
     rewrite(f, &mut || {})
 }
@@ -860,7 +861,16 @@ pub fn run(f: &mut Func) -> bool {
 // O(N+B) time/storage. Only innermost loops are planned, so their bodies
 // are disjoint. Each is emitted at most twice, once in each version; no
 // retry or depth multiplication. B counts branch-table entries inspected.
+#[cfg(feature = "testing")]
 pub fn rewrite(f: &mut Func, visit: &mut impl FnMut()) -> bool {
+    version(f, visit, &mut |_| {})
+}
+
+pub(super) fn version(
+    f: &mut Func,
+    visit: &mut impl FnMut(),
+    fallback: &mut impl FnMut(usize),
+) -> bool {
     if !f.body.iter().any(|ins| {
         visit();
         matches!(ins, Ins::Op(I::Loop(_)))
@@ -949,6 +959,8 @@ pub fn rewrite(f: &mut Func, visit: &mut impl FnMut()) -> bool {
         );
         out.push(Ins::Op(I::Else));
         origins.merged(p.start..p.start + 2, 1);
+        // Each copy starts with the exit block followed by its loop.
+        fallback(out.len() + 1);
         emit(
             f,
             &source,

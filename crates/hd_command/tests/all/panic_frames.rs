@@ -296,6 +296,31 @@ panic: integer-division-by-zero: division by zero
     );
 }
 
+/// A release call of a forwarder calls the chain's end
+/// (`hd_tir::inline::call_through`), and each forwarder it skips keeps
+/// its frame, as its copy's would.
+#[test]
+fn a_call_through_forwarders_reports_each_frame() {
+    let root = package(
+        "hd-frames-forwarders",
+        include_str!("programs/panic_frames/a_call_through_forwarders_reports_each_frame.hd"),
+    );
+    std::fs::rename(root.join("src/lib.hd"), root.join("src/main.hd")).expect("main");
+    let out = hd(&root, &["build", "--release", "--format", "wasm"]);
+    assert!(out.status.success(), "{}", text(&out.stderr));
+    let out = hd(&root, &["build/release/shop.wasm"]);
+    assert_eq!(
+        text(&out.stderr),
+        "\
+panic: integer-division-by-zero: division by zero
+    src/main.hd:2 shop.main.inner
+    src/main.hd:5 shop.main.middle
+    src/main.hd:8 shop.main.outer
+    src/main.hd:12 shop.main.main
+"
+    );
+}
+
 /// A derived instance's body is the template's, so its instructions map
 /// to no line of the deriving module: building a program that derives
 /// writes `hd.positions` without reading another source's syntax (#311).

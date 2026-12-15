@@ -2,7 +2,6 @@
 (module
   (import "fixture" "unsigned_width" (func $unsigned_width (param i64) (result i32)))
   (import "fixture" "rt:str" (func $rt:str (param i32) (result i32)))
-  (import "fixture" "write_unsigned_sized" (func $write_unsigned_sized (param i64 i32 i32)))
   (import "fixture" "println[string]" (func $"println[string]" (param i32 i32 i32 i32)))
   (import "fixture" "rt:release_ref'1" (func $rt:release_ref'1 (param i32)))
   (import "fixture" "rt:panic" (func $rt:panic))
@@ -12,162 +11,118 @@
   (import "fixture" "tracing" (global $tracing (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 12 funcref))
-  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $value'1 i64) (local $width'1 i32) (local $old i64) (local $value'2 i64) (local $width'2 i32) (local $offset i32) (local $size i32) (local $t0 i32) (local $result.0 i32) (local $at i32)
+  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $remaining'1 i64) (local $at i32) (local $remaining'2 i64) (local $t0 i32) (local $t1 i32) (local $t2 i32) (local $t3 i32) (local $t4 i32) (local $t5 i32)
     ;; 26 |     println("${bump()} ${add(2)}")
-    block
-      i64.const 1
-      local.set $value'1
-      block
-        block
-          block
-            block
-              i32.const 1
-              local.set $width'1
-              br 0
-            end
-            local.get $width'1
-            if (result i64)
-              i32.const 16 ;; &HITS
-              i64.load $heap
-            else
-              i32.const 16 ;; &HITS
-              i32.load $heap
-              i64.extend_i32_u
-            end
-            local.set $old
-            br 0
-          end
-          local.get $old
-          local.get $value'1
-          i64.add
-          local.set $value'1
-          block
-            block
-              i32.const 1
-              local.set $width'1
-              br 0
-            end
-            local.get $width'1
-            if
-              i32.const 16 ;; &HITS
-              local.get $value'1
-              i64.store $heap
-            else
-              i32.const 16 ;; &HITS
-              local.get $value'1
-              i32.wrap_i64
-              i32.store $heap
-            end
-            br 0
-          end
-          br 0
-          block
-            i32.const 1
-            local.set $width'1
-            br 0
-          end
-          local.get $width'1
-          if (result i64)
-            i32.const 16 ;; &HITS
-            local.get $value'1
-            i64.atomic.rmw.add
-          else
-            i32.const 16 ;; &HITS
-            i32.const 1
-            i32.atomic.rmw.add
-            i64.extend_i32_u
-          end
-          local.set $old
-          br 0
-        end
-        br 0
-      end
-      br 0
-    end
-    local.get $old
-    local.set $value'1
-    block
-      local.get $value'1
-      call $unsigned_width
-      local.set $width'1
-      br 0
-    end
+    call $bump
+    local.tee $remaining'1
+    call $unsigned_width
+    local.tee $at
     i64.const 2
     call $add
-    local.tee $value'1
-    local.set $value'2
-    block
-      local.get $value'2
-      call $unsigned_width
-      local.set $width'2
-      br 0
-    end
-    local.get $width'1
+    local.tee $remaining'2
+    call $unsigned_width
+    local.set $t0
+    local.tee $t1
     i32.const 1
     i32.add
-    local.tee $offset
-    local.get $width'2
-    i32.add
-    local.set $size
-    block
-      local.get $size
-      i32.const 16 ;; &HITS
-      local.set $t0
-      if
-        local.get $size
-        call $rt:str
-        local.set $t0
-      end
-      br 0
-    end
+    local.tee $t2
     local.get $t0
-    local.tee $result.0
+    i32.add
+    local.tee $t3
+    i32.const 16
+    local.set $t4
+    if
+      local.get $t3
+      call $rt:str
+      local.set $t4
+    end
+    local.get $t4
+    local.tee $t5
+    local.get $at
+    i32.add
     local.set $at
     block
-      local.get $old
-      local.get $at
-      local.get $width'1
-      call $write_unsigned_sized
-      br 0
+      loop
+        local.get $at
+        i32.const 1
+        i32.sub
+        local.tee $at
+        local.get $remaining'1
+        i64.const 10
+        i64.rem_u
+        i32.wrap_i64
+        i32.const 255
+        i32.and
+        i32.const 48
+        i32.add
+        i32.store8 $heap
+        local.get $remaining'1
+        i64.const 10
+        i64.div_u
+        local.tee $remaining'1
+        i64.const 0
+        i64.eq
+        br_if 1
+        br 0
+      end
     end
-    block
-      local.get $result.0
-      local.get $width'1
-      i32.add
-      i32.const 32
-      i32.store8 $heap
-      br 0
-    end
-    block
-      local.get $value'1
-      local.get $result.0
-      local.get $offset
-      i32.add
-      local.get $width'2
-      call $write_unsigned_sized
-      br 0
-    end
+    local.get $t5
+    local.get $t1
+    i32.add
+    i32.const 32
+    i32.store8 $heap
+    local.get $t5
+    local.get $t2
+    i32.add
     local.get $t0
-    local.get $size
+    i32.add
+    local.set $at
+    block
+      loop
+        local.get $at
+        i32.const 1
+        i32.sub
+        local.tee $at
+        local.get $remaining'2
+        i64.const 10
+        i64.rem_u
+        i32.wrap_i64
+        i32.const 255
+        i32.and
+        i32.const 48
+        i32.add
+        i32.store8 $heap
+        local.get $remaining'2
+        i64.const 10
+        i64.div_u
+        local.tee $remaining'2
+        i64.const 0
+        i64.eq
+        br_if 1
+        br 0
+      end
+    end
+    local.get $t4
+    local.get $t3
     local.get $provider0
     local.get $provider0.vtable
     call $"println[string]"
-    local.get $t0
+    local.get $t4
     if
-      local.get $t0
+      local.get $t4
       call $rt:release_ref'1
     end
   )
   (func $init.init
     ;; 13 | HITS := Atomic::[u64]::new(0)
-    i32.const 16 ;; &HITS
+    i32.const 32 ;; &HITS
     i64.const 0
     i64.store $heap
     ;; 14 | TOTAL := Mutex::[u64]::new(0)
-    i32.const 24 ;; &TOTAL
+    i32.const 16 ;; &TOTAL
     i32.const 0
     i32.store $heap offset=8
-    i32.const 24 ;; &TOTAL
+    i32.const 16 ;; &TOTAL
     i64.const 0
     i64.store $heap
   )
@@ -176,14 +131,14 @@
     global.get $stack
     global.get $stack_limit
     i32.sub
-    i32.const 24 ;; &TOTAL
+    i32.const 24
     i32.lt_u
     if
       call $rt:panic
       unreachable
     end
     global.get $stack
-    i32.const 24 ;; &TOTAL
+    i32.const 24
     i32.sub
     local.tee $t0
     global.set $stack
@@ -196,7 +151,7 @@
     local.get $t0
     local.get $n
     i64.store $heap offset=16
-    i32.const 32
+    i32.const 24
     i32.load $heap
     if
       i32.const 657 ;; &"borrow-conflict"
@@ -207,16 +162,16 @@
       call_indirect $table0 (param i32 i32 i32 i32)
       unreachable
     end
-    i32.const 32
+    i32.const 24
     i32.const 1
     i32.store $heap
     local.get $t0
     i32.const 8
     i32.add
-    i32.const 24 ;; &TOTAL
+    i32.const 16 ;; &TOTAL
     i32.const 0
     call $add#1
-    i32.const 32
+    i32.const 24
     i32.const 0
     i32.store $heap
     local.set $n
@@ -232,7 +187,7 @@
     end
     local.get $n
     local.get $t0
-    i32.const 24 ;; &TOTAL
+    i32.const 24
     i32.add
     global.set $stack
   )
@@ -251,5 +206,16 @@
     ;; 22 |         *t
     local.get $t
     i64.load $heap
+  )
+  (func $bump (result i64) (local $old i64)
+    ;; 17 |     HITS.fetch_add(1, .Relaxed)
+    i32.const 32 ;; &HITS
+    i32.const 32 ;; &HITS
+    i64.load $heap
+    local.tee $old
+    i64.const 1
+    i64.add
+    i64.store $heap
+    local.get $old
   )
 )

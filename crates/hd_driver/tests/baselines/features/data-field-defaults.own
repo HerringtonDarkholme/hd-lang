@@ -13,14 +13,31 @@ struct Config:
     label: string = "default"
     tags: List[string] = []
 > app/main/Config.tags
->   local $1 capacity: usize [read]
->   %0 = Store [$1] 0:usize : ()
->   %1 = Read copy [$1] : usize
->   %2 = Call std/collections.list/impl[T] List[T].with_capacity[string] (%1) tail : List[string]
->   %3 = Break L0 %2 : never
->   %4 = Block - : List[string]
->   %5 = Scope %4 [] : List[string]
->   %6 = Block %5 : List[string]
+>   local $2 capacity: usize [read]
+>   local $3 capacity: usize [read]
+>   %0 = Block - : ()
+>   %1 = Block - : ()
+>   %2 = Store [$2] 0:usize : ()
+>   %3 = Read copy [$2] : usize
+>   %4 = Store [$3] %3 : ()
+>   %5 = Read copy [$3] : usize
+>   %6 = Call std/rt.memory/size_of[string] () : usize
+>   %7 = Call std/rt.memory/align_of[string] () : usize
+>   %8 = Call std/rt.memory/room[] (%5, %6, %7) : usize
+>   %9 = NewStruct [%8] : Ptr[string]
+>   %10 = Read copy [$3] : usize
+>   %11 = NewStruct [%9 %10] : Buffer[string]
+>   %12 = Break L0 %11 : never
+>   %13 = Block - : Buffer[string]
+>   %14 = Scope %13 [] : Buffer[string]
+>   %15 = NewStruct [%14 0:usize] : List[string]
+>   %16 = Break L1 %15 : never
+>   %17 = Block - : List[string]
+>   %18 = Scope %17 [] : List[string]
+>   %19 = Break L2 %18 : never
+>   %20 = Block - : List[string]
+>   %21 = Scope %20 [] : List[string]
+>   %22 = Block %21 : List[string]
 >   summary kept []
     name: string
 

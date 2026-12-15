@@ -92,30 +92,47 @@ struct Tape:
 > app/main/Tape.cells
 >   local $0 $ref: List[i32] [read assigned captured captured-assigned]
 >   local $2 item: i32 [read]
->   local $3 capacity: usize [read]
->   %0 = Store [$3] 1:usize : ()
->   %1 = Read copy [$3] : usize
->   %2 = Call std/collections.list/impl[T] List[T].with_capacity[i32] (%1) : List[i32]
->   %3 = Break L1 %2 : never
->   %4 = Block - : List[i32]
->   %5 = Scope %4 [] : List[i32]
->   %6 = Box #0 #0 : ()
->   %7 = Store [$0] %5 : ()
->   %8 = FlagSet [$0] #4 : ()
->   %9 = Ref mut local frame [$0] : &mut List[i32]
->   %10 = Store [$2] 0:i32 : ()
->   %11 = Read borrow [%9] : &mut List[i32]
->   %12 = Coerce %11 [Identity -] : &mut List[i32]
->   %13 = Read copy [$2] : i32
->   %14 = Call std/collections.list/impl[T] List[T].push[i32] (%12, %13) : ()
->   %15 = Break L0 - : never
->   %16 = Block - : ()
->   %17 = Scope %16 [] : ()
->   %18 = LoanEnd [%9] : ()
->   %19 = FlagClear [$0] #4 : ()
->   %20 = Read move [$0] : List[i32]
->   %21 = Intrinsic Empty [] : ()
->   %22 = Block %20 : List[i32]
+>   local $4 capacity: usize [read]
+>   local $5 capacity: usize [read]
+>   %0 = Block - : ()
+>   %1 = Block - : ()
+>   %2 = Store [$4] 1:usize : ()
+>   %3 = Read copy [$4] : usize
+>   %4 = Store [$5] %3 : ()
+>   %5 = Read copy [$5] : usize
+>   %6 = Call std/rt.memory/size_of[i32] () : usize
+>   %7 = Call std/rt.memory/align_of[i32] () : usize
+>   %8 = Call std/rt.memory/room[] (%5, %6, %7) : usize
+>   %9 = NewStruct [%8] : Ptr[i32]
+>   %10 = Read copy [$5] : usize
+>   %11 = NewStruct [%9 %10] : Buffer[i32]
+>   %12 = Break L1 %11 : never
+>   %13 = Block - : Buffer[i32]
+>   %14 = Scope %13 [] : Buffer[i32]
+>   %15 = NewStruct [%14 0:usize] : List[i32]
+>   %16 = Break L2 %15 : never
+>   %17 = Block - : List[i32]
+>   %18 = Scope %17 [] : List[i32]
+>   %19 = Break L3 %18 : never
+>   %20 = Block - : List[i32]
+>   %21 = Scope %20 [] : List[i32]
+>   %22 = Box #0 #0 : ()
+>   %23 = Store [$0] %21 : ()
+>   %24 = FlagSet [$0] #6 : ()
+>   %25 = Ref mut local frame [$0] : &mut List[i32]
+>   %26 = Store [$2] 0:i32 : ()
+>   %27 = Read borrow [%25] : &mut List[i32]
+>   %28 = Coerce %27 [Identity -] : &mut List[i32]
+>   %29 = Read copy [$2] : i32
+>   %30 = Call std/collections.list/impl[T] List[T].push[i32] (%28, 0:i32) : ()
+>   %31 = Break L0 - : never
+>   %32 = Block - : ()
+>   %33 = Scope %32 [] : ()
+>   %34 = LoanEnd [%25] : ()
+>   %35 = FlagClear [$0] #6 : ()
+>   %36 = Read move [$0] : List[i32]
+>   %37 = Intrinsic Empty [] : ()
+>   %38 = Block %36 : List[i32]
 >   storage sub 0: $0 slot
 >   summary kept []
 
@@ -137,39 +154,146 @@ fn add(machine: &mut Machine, amount: i32) -> void:
 > app/main/add
 >   local $0 machine: &mut Machine [param read]
 >   local $1 amount: i32 [param read]
+>   local $3 at: usize [read]
+>   local $4 key: usize [:= read assigned]
+>   local $6 index: usize [read]
+>   local $8 self: usize [read]
 >   %0 = Read copy [*$0 .tape .position] : usize
 >   %1 = Read copy [$1] : i32
->   %2 = Ref mut local [*$0 .tape .cells] : &mut List[i32]
->   %3 = Call std/ops/IndexMut.index_mut for List[i32] [usize] via Impl (%2, %0) : &mut i32
->   %4 = LoanEnd [%2] : ()
->   %5 = Read copy [*%3] : i32
->   %6 = Prim Add [%5 %1] : i32
->   %7 = Store [*%3] %6 : ()
->   %8 = Drop [%3] : ()
->   %9 = Block - : ()
+>   %2 = Block - : ()
+>   %3 = Store [$3] %0 : ()
+>   %4 = Read copy [$3] : usize
+>   %5 = Store [$8] %4 : ()
+>   %6 = Read copy [$8] : usize
+>   %7 = Break L2 %6 : never
+>   %8 = Block - : usize
+>   %9 = Scope %8 [] : usize
+>   %10 = Store [$4] %9 : ()
+>   %11 = Read copy [$4] : usize
+>   %12 = Block - : ()
+>   %13 = Block - : ()
+>   %14 = Read copy [*$0 .tape .cells .len] : usize
+>   %15 = Break L1 %14 : never
+>   %16 = Block - : usize
+>   %17 = Scope %16 [] : usize
+>   %18 = Prim Ge [%11 %17] : bool
+>   %19 = Call std/rt.bytes/panic_with[] ("index-out-of-bounds", "list index out of bounds") : never
+>   %20 = Block - : never
+>   %21 = If %18 [%20 -] : ()
+>   %22 = Block - : ()
+>   %23 = Read copy [$4] : usize
+>   %24 = Store [$6] %23 : ()
+>   %25 = Read copy [*$0 .tape .cells .buffer .ptr] : Ptr[i32]
+>   %26 = Read copy [$6] : usize
+>   %27 = Call std/rt.memory/impl[T] Ptr[T].offset[i32] (%25, %26) : Ptr[i32]
+>   %28 = Break L0 %27 : never
+>   %29 = Block - : Ptr[i32]
+>   %30 = Scope %29 [] : Ptr[i32]
+>   %31 = Call std/rt.memory/impl[T] Ptr[T].as_mut[i32] (%30) : &mut i32
+>   %32 = Break L3 %31 : never
+>   %33 = Block - : &mut i32
+>   %34 = Scope %33 [] : &mut i32
+>   %35 = Read copy [*%34] : i32
+>   %36 = Prim Add [%35 %1] : i32
+>   %37 = Store [*%34] %36 : ()
+>   %38 = LoanEnd [%34] : ()
+>   %39 = Block - : ()
 >   summary kept [] writes
 
 pub fn main() -> void $ Console:
     let mut machine = Machine {}
 > app/main/main
->   local $0 machine: Machine [read assigned captured captured-assigned]
+>   local $0 machine: Machine [read assigned mutated]
+>   local $3 key: usize [:= read assigned]
+>   local $5 index: usize [read]
+>   local $7 self: usize [read]
+>   local $11 at: usize [read]
+>   local $12 key: usize [:= read assigned]
+>   local $14 index: usize [read]
+>   local $16 self: usize [read]
 >   %0 = DefaultCall [app/main/Machine.steps []] [] : i32
 >   %1 = DefaultCall [app/main/Machine.tape []] [] : Tape
 >   %2 = NewStruct [%0 %1] : Machine
->   %3 = Box #0 #0 : ()
->   %4 = Store [$0] %2 : ()
->   %15 = Block - : ()
+>   %3 = Store [$0] %2 : ()
+>   %82 = Block - : ()
     add(&mut machine, 3)
->   %5 = Ref mut local frame [$0] : &mut Machine
->   %6 = Call app/main/add[] (%5, 3:i32) : ()
->   %7 = LoanEnd [%5] : ()
+>   %4 = Block - : ()
+>   %5 = Read copy [$0 .tape .position] : usize
+>   %6 = Block - : ()
+>   %7 = Block - : ()
+>   %8 = Store [$11] %5 : ()
+>   %9 = Read copy [$11] : usize
+>   %10 = Store [$16] %9 : ()
+>   %11 = Read copy [$16] : usize
+>   %12 = Break L6 %11 : never
+>   %13 = Block - : usize
+>   %14 = Scope %13 [] : usize
+>   %15 = Store [$12] %14 : ()
+>   %16 = Read copy [$12] : usize
+>   %17 = Block - : ()
+>   %18 = Block - : ()
+>   %19 = Read copy [$0 .tape .cells .len] : usize
+>   %20 = Break L5 %19 : never
+>   %21 = Block - : usize
+>   %22 = Scope %21 [] : usize
+>   %23 = Prim Ge [%16 %22] : bool
+>   %24 = Call std/rt.bytes/panic_with[] ("index-out-of-bounds", "list index out of bounds") : never
+>   %25 = Block - : never
+>   %26 = If %23 [%25 -] : ()
+>   %27 = Block - : ()
+>   %28 = Read copy [$12] : usize
+>   %29 = Store [$14] %28 : ()
+>   %30 = Read copy [$0 .tape .cells .buffer .ptr] : Ptr[i32]
+>   %31 = Read copy [$14] : usize
+>   %32 = Call std/rt.memory/impl[T] Ptr[T].offset[i32] (%30, %31) : Ptr[i32]
+>   %33 = Break L4 %32 : never
+>   %34 = Block - : Ptr[i32]
+>   %35 = Scope %34 [] : Ptr[i32]
+>   %36 = Call std/rt.memory/impl[T] Ptr[T].as_mut[i32] (%35) : &mut i32
+>   %37 = Break L7 %36 : never
+>   %38 = Block - : &mut i32
+>   %39 = Scope %38 [] : &mut i32
+>   %40 = Read copy [*%39] : i32
+>   %41 = Prim Add [%40 3:i32] : i32
+>   %42 = Store [*%39] %41 : ()
+>   %43 = LoanEnd [%39] : ()
+>   %44 = Break L8 - : never
+>   %45 = Block - : ()
+>   %46 = Scope %45 [] : ()
     println(machine.tape.cells[0])
->   %8 = Ref local frame [$0 .tape .cells] : &List[i32]
->   %9 = Call std/ops/Index.index for List[i32] [usize] via Impl (%8, 0:usize) : &i32
->   %10 = LoanEnd [%8] : ()
->   %11 = Read copy [*%9] : i32
->   %12 = Drop [%9] : ()
->   %13 = Call std/console/println[i32] (%11) : ()
->   %14 = Drop [$0] : ()
->   storage sub 0: $0 slot
+>   %47 = Block - : ()
+>   %48 = Block - : ()
+>   %49 = Store [$7] 0:usize : ()
+>   %50 = Read copy [$7] : usize
+>   %51 = Break L2 %50 : never
+>   %52 = Block - : usize
+>   %53 = Scope %52 [] : usize
+>   %54 = Store [$3] %53 : ()
+>   %55 = Read copy [$3] : usize
+>   %56 = Block - : ()
+>   %57 = Read copy [$0 .tape .cells .len] : usize
+>   %58 = Break L1 %57 : never
+>   %59 = Block - : usize
+>   %60 = Scope %59 [] : usize
+>   %61 = Prim Ge [%55 %60] : bool
+>   %62 = Call std/rt.bytes/panic_with[] ("index-out-of-bounds", "list index out of bounds") : never
+>   %63 = Block - : never
+>   %64 = If %61 [%63 -] : ()
+>   %65 = Block - : ()
+>   %66 = Read copy [$3] : usize
+>   %67 = Store [$5] %66 : ()
+>   %68 = Read copy [$0 .tape .cells .buffer .ptr] : Ptr[i32]
+>   %69 = Read copy [$5] : usize
+>   %70 = Call std/rt.memory/impl[T] Ptr[T].offset[i32] (%68, %69) : Ptr[i32]
+>   %71 = Break L0 %70 : never
+>   %72 = Block - : Ptr[i32]
+>   %73 = Scope %72 [] : Ptr[i32]
+>   %74 = Call std/rt.memory/impl[T] Ptr[T].as_ref[i32] (%73) : &i32
+>   %75 = Break L3 %74 : never
+>   %76 = Block - : &i32
+>   %77 = Scope %76 [] : &i32
+>   %78 = Read copy [*%77] : i32
+>   %79 = LoanEnd [%77] : ()
+>   %80 = Call std/console/println[i32] (%78) : ()
+>   %81 = Drop [$0] : ()
 >   summary kept [] writes

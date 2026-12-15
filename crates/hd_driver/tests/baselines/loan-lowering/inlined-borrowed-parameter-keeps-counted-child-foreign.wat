@@ -153,13 +153,9 @@
     local.set $self
     block
       block
-        block
-          local.get $self
-          i32.eqz
-          br_if 1
-          br 0
-          unreachable
-        end
+        local.get $self
+        i32.eqz
+        br_if 0
         local.get $self
         if
           local.get $self
@@ -228,13 +224,9 @@
     local.set $self
     block
       block
-        block
-          local.get $self
-          i32.eqz
-          br_if 1
-          br 0
-          unreachable
-        end
+        local.get $self
+        i32.eqz
+        br_if 0
         block
           local.get $self
           i32.eqz

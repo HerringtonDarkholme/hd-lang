@@ -124,7 +124,6 @@
             br_if 0
             br 1
     ;; 23 |     match node.left:
-            unreachable
           end
           i64.const 1
           local.get $t1
@@ -144,7 +143,6 @@
               br_if 0
               br 1
     ;; 26 |             match node.right:
-              unreachable
             end
     ;; 27 |                 .None => 1 + check(left)
             i64.const 1

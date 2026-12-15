@@ -322,19 +322,10 @@
       local.set $end'2
       block
         block
-          local.get $end'1
-          local.get $end'2
-          i32.gt_u
-          local.set $t0
-          local.get $t0
-          i32.eqz
-          if
-            local.get $end'2
+          block
+            i32.const 2
             local.get $text.1
             i32.gt_u
-            local.set $t0
-          else
-            i32.const 1
             local.set $t0
           end
           local.get $t0
@@ -343,23 +334,17 @@
             call_indirect $table0 
             unreachable
           end
-          local.get $end'1
-          i32.const 0
-          i32.ne
-          local.set $t0
-          local.get $t0
-          if
-            local.get $end'1
+          block
+            i32.const 1
             local.get $text.1
             i32.lt_u
-            local.set $t0
-          else
-            i32.const 0
             local.set $t0
           end
           local.get $t0
           if
-            local.get $end'1
+            i32.const 1
+            local.set $t0
+            local.get $t0
             local.get $text.1
             i32.ge_u
             if
@@ -367,7 +352,7 @@
               unreachable
             end
             local.get $start
-            local.get $end'1
+            local.get $t0
             i32.add
             i32.load8_u $heap
             local.set $t0
@@ -381,13 +366,15 @@
           local.get $t0
           i32.eqz
           if
-            local.get $end'2
+            i32.const 2
             local.get $text.1
             i32.lt_u
             local.set $t0
             local.get $t0
             if
-              local.get $end'2
+              i32.const 2
+              local.set $t0
+              local.get $t0
               local.get $text.1
               i32.ge_u
               if
@@ -395,7 +382,7 @@
                 unreachable
               end
               local.get $start
-              local.get $end'2
+              local.get $t0
               i32.add
               i32.load8_u $heap
               local.set $t0
@@ -416,6 +403,10 @@
             call_indirect $table0 
             unreachable
           end
+          i32.const 1
+          local.set $end'1
+          i32.const 2
+          local.set $end'2
           local.get $end'1
           local.get $end'2
           i32.gt_u

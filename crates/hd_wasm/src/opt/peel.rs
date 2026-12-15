@@ -7,6 +7,14 @@
 //! All other branch depths are unchanged. Cache at the original load,
 //! never by speculating through an unchecked address.
 //!
+//! Use the conservative exit test in LLVM LoopPeel.cpp's canPeel
+//! (`IsBlockFollowedByDeoptOrUnreachable`). Its purpose is profitability:
+//! cloning an early successful exit can grow the common path without
+//! recovering any loads. Here the unconditional backedge returns to
+//! the header's exit test. Require one normal exit dominating that edge.
+//! Additional exits must lead to a trap. A single backwards scan marks
+//! forward-only trap chains once per function.
+//!
 //! Innermost loops are disjoint. Three scans of each, one rebuild. Each
 //! expression walk is bounded by `OPERAND_REACH`. No retry or nesting
 //! multiplier. O(instructions + branch targets + locals) time and space.
@@ -36,6 +44,7 @@ fn plan(
     arity: &Arity,
     s: &Structure,
     edges: &[ZeroEdges],
+    traps: &[bool],
     start: usize,
     visit: &mut impl FnMut(),
 ) -> Option<Peel> {
@@ -48,10 +57,23 @@ fn plan(
         return None;
     }
     let depth = s.depth[start] + 1;
+    let mut normal = None;
     let mut writes = HashSet::default();
     let mut multiple = HashSet::default();
     for i in start + 1..end - 1 {
         visit();
+        // A return is an ordinary exit, including a conditional
+        // return reached by falling through an if.
+        let mut exits = matches!(b[i], Ins::Op(I::Return));
+        if matches!(b[i], Ins::Op(I::Br(_) | I::BrIf(_))) {
+            edges[i].each(i + 1, |to| {
+                visit();
+                exits |= (to <= start || to >= end) && !traps.get(to).copied().unwrap_or(false);
+            });
+        }
+        if exits && normal.replace(i).is_some() {
+            return None;
+        }
         let blocked = match b[i] {
             Ins::Op(I::Br(n) | I::BrIf(n)) => n as usize == s.depth[i] - depth,
             Ins::LoadAll
@@ -84,7 +106,10 @@ fn plan(
         });
         reaches[i - start] = live;
     }
-    if !reaches[1] {
+    // Only an exit test on the path to the latch qualifies. A
+    // separate return or unconditional jump cannot reach it.
+    let test = normal?;
+    if !reaches[1] || !reaches[test - start] {
         return None;
     }
     let mut bypass = 0;
@@ -103,6 +128,9 @@ fn plan(
             }
         });
         if skipped {
+            if i == test {
+                return None;
+            }
             continue;
         }
         let ty = match b[i] {
@@ -147,7 +175,17 @@ fn plan(
     (!loads.is_empty()).then_some(Peel { start, end, loads })
 }
 
+#[cfg(feature = "testing")]
 pub fn run(f: &mut Func, arity: &Arity, visit: &mut impl FnMut()) -> bool {
+    remaining(f, arity, visit, &[])
+}
+
+pub(super) fn remaining(
+    f: &mut Func,
+    arity: &Arity,
+    visit: &mut impl FnMut(),
+    fallbacks: &[usize],
+) -> bool {
     if !f.body.iter().any(|i| matches!(i, Ins::Op(I::Loop(Empty)))) {
         return false;
     }
@@ -157,11 +195,27 @@ pub fn run(f: &mut Func, arity: &Arity, visit: &mut impl FnMut()) -> bool {
     let Some(edges) = zero_edges(&f.body, &f.labels) else {
         return false;
     };
+    // Equivalent to following each exit's forward chain separately,
+    // sharing the suffix if many loops leave through the same handler.
+    let mut traps = vec![false; edges.len()];
+    for i in (0..edges.len()).rev() {
+        visit();
+        traps[i] = match edges[i] {
+            ZeroEdges::Exit => matches!(f.body[i], Ins::Op(I::Unreachable)),
+            ZeroEdges::Next => traps.get(i + 1).copied().unwrap_or(false),
+            ZeroEdges::Jump(to) if to > i => traps.get(to).copied().unwrap_or(false),
+            _ => false,
+        };
+    }
     let mut plans = Vec::new();
+    let mut cold = fallbacks.iter().copied().peekable();
     for (at, ins) in f.body.iter().enumerate() {
         visit();
+        if cold.next_if_eq(&at).is_some() {
+            continue;
+        }
         if matches!(ins, Ins::Op(I::Loop(Empty)))
-            && let Some(p) = plan(f, arity, &s, &edges, at, visit)
+            && let Some(p) = plan(f, arity, &s, &edges, &traps, at, visit)
         {
             plans.push(p);
         }

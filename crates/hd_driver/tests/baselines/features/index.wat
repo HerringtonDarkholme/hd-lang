@@ -5,9 +5,8 @@
   (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "impl[K < Eq & Hash, V] Map[K, V] #2.get_ref[string, string]" (func $"impl[K < Eq & Hash, V] Map[K, V] #2.get_ref[string, string]" (param i32 i32) (result i32)))
   (import "fixture" "release_value[Map[string, string]]" (func $"release_value[Map[string, string]]" (param i32)))
-  (import "fixture" "impl[T, I < Unsigned] Index[I] for List[T].index[string, usize]" (func $"impl[T, I < Unsigned] Index[I] for List[T].index[string, usize]" (param i32 i32) (result i32)))
   (import "fixture" "retain" (func $retain (param i32)))
-  (import "fixture" "release_value[List[string]]" (func $"release_value[List[string]]" (param i32)))
+  (import "fixture" "rt:release_spilled" (func $rt:release_spilled (param i32 i32 i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
@@ -19,9 +18,9 @@
     i32.load $heap offset=8
     i32.ge_u
     if
-      i32.const 273 ;; &"index-out-of-bounds"
+      i32.const 538 ;; &"index-out-of-bounds"
       i32.const 19
-      i32.const 292 ;; &"list index out of bounds"
+      i32.const 557 ;; &"list index out of bounds"
       i32.const 24
       i32.const 0
       call_indirect $table0 (param i32 i32 i32 i32)
@@ -164,16 +163,10 @@
     local.set $v
     block
       block
-        block
     ;; 20 |         .Some(v) => v.len()
-          local.get $v
-          i32.eqz
-          br_if 1
-          br 0
-    ;; 19 |     match m.get(&k):
-          unreachable
-        end
-    ;; 20 |         .Some(v) => v.len()
+        local.get $v
+        i32.eqz
+        br_if 0
         local.get $v
         i32.load $heap offset=4
     ;; 19 |     match m.get(&k):
@@ -233,131 +226,65 @@
     ;; 32 |     match xs.get_mut(i):
     end
   )
-  (func $list_take (param $t1 i32) (param $t2 i32) (param $t3 i32) (param $i i32) (result i32 i32) (local $t0 i32)
+  (func $list_take (param $xs.buffer.ptr i32) (param $xs.buffer.capacity i32) (param $xs.len i32) (param $i i32) (result i32 i32) (local $t0 i32)
     ;; 13 |     xs[i]
-    global.get $stack
-    global.get $stack_limit
-    i32.sub
-    i32.const 40
-    i32.lt_u
+    local.get $i
+    local.get $xs.len
+    i32.ge_u
     if
-      call $rt:panic
+      i32.const 538 ;; &"index-out-of-bounds"
+      i32.const 19
+      i32.const 557 ;; &"list index out of bounds"
+      i32.const 24
+      i32.const 0
+      call_indirect $table0 (param i32 i32 i32 i32)
       unreachable
     end
-    global.get $stack
-    i32.const 40
-    i32.sub
-    local.tee $t0
-    global.set $stack
-    local.get $t0
-    i64.const 0
-    i64.store $heap
-    local.get $t0
-    local.get $t1
-    i32.store $heap offset=8
-    local.get $t0
-    local.get $t2
-    i32.store $heap offset=12
-    local.get $t0
-    local.get $t3
-    i32.store $heap offset=16
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=20
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=24
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=28
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=32
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=36
-    local.get $t0
-    i32.const 8
-    i32.add
+    local.get $xs.buffer.ptr
     local.get $i
-    call $"impl[T, I < Unsigned] Index[I] for List[T].index[string, usize]"
-    local.tee $t1
+    i32.const 8
+    i32.mul
+    i32.add
+    local.tee $i
     i32.load $heap
-    local.get $t1
+    local.get $i
     i32.load $heap offset=4
-    local.set $t1
-    local.tee $t2
+    local.set $i
+    local.tee $t0
     if
-      local.get $t2
+      local.get $t0
       call $retain
     end
+    local.get $xs.buffer.ptr
+    local.get $xs.buffer.capacity
+    local.get $xs.len
+    call $rt:release_spilled
     local.get $t0
-    i32.const 8
-    i32.add
-    call $"release_value[List[string]]"
-    local.get $t2
-    local.get $t1
-    local.get $t0
-    i32.const 40
-    i32.add
-    global.set $stack
+    local.get $i
   )
-  (func $list_read (param $t1 i32) (param $t2 i32) (param $t3 i32) (param $i i32) (result i32) (local $t0 i32)
+  (func $list_read (param $xs.buffer.ptr i32) (param $xs.buffer.capacity i32) (param $xs.len i32) (param $i i32) (result i32)
     ;; 10 |     xs[i].len()
-    global.get $stack
-    global.get $stack_limit
-    i32.sub
-    i32.const 40
-    i32.lt_u
+    local.get $i
+    local.get $xs.len
+    i32.ge_u
     if
-      call $rt:panic
+      i32.const 538 ;; &"index-out-of-bounds"
+      i32.const 19
+      i32.const 557 ;; &"list index out of bounds"
+      i32.const 24
+      i32.const 0
+      call_indirect $table0 (param i32 i32 i32 i32)
       unreachable
     end
-    global.get $stack
-    i32.const 40
-    i32.sub
-    local.tee $t0
-    global.set $stack
-    local.get $t0
-    i64.const 0
-    i64.store $heap
-    local.get $t0
-    local.get $t1
-    i32.store $heap offset=8
-    local.get $t0
-    local.get $t2
-    i32.store $heap offset=12
-    local.get $t0
-    local.get $t3
-    i32.store $heap offset=16
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=20
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=24
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=28
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=32
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=36
-    local.get $t0
-    i32.const 8
-    i32.add
+    local.get $xs.buffer.ptr
     local.get $i
-    call $"impl[T, I < Unsigned] Index[I] for List[T].index[string, usize]"
-    i32.load $heap offset=4
-    local.get $t0
     i32.const 8
+    i32.mul
     i32.add
-    call $"release_value[List[string]]"
-    local.get $t0
-    i32.const 40
-    i32.add
-    global.set $stack
+    i32.load $heap offset=4
+    local.get $xs.buffer.ptr
+    local.get $xs.buffer.capacity
+    local.get $xs.len
+    call $rt:release_spilled
   )
 )

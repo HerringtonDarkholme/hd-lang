@@ -118,63 +118,127 @@ fn element_receiver(xs: &mut List[Vec2], i: usize) -> void:
 >   local $0 xs: &mut List[Vec2] [param read]
 >   local $1 i: usize [param read]
 >   local $2 self: &mut Vec2 [read]
->   local $3 d: i64 [read]
->   %0 = Read borrow [$0] : &mut List[Vec2]
+>   local $5 at: usize [read]
+>   local $6 key: usize [:= read assigned]
+>   local $8 index: usize [read]
+>   local $10 self: usize [read]
+>   %0 = Block - : ()
 >   %1 = Read copy [$1] : usize
->   %2 = Call std/ops/IndexMut.index_mut for List[Vec2] [usize] via Impl (%0, %1) : &mut Vec2
->   %3 = Ref mut local [*%2] : &mut Vec2
->   %4 = LoanBegin %3 #0 : ()
->   %5 = LoanBegin %3 #2 : ()
->   %6 = Store [$2] %3 : ()
->   %7 = Drop [%2] : ()
->   %8 = Store [$3] 1:i64 : ()
->   %9 = Read copy [*$2 .x] : i64
->   %10 = Read copy [$3] : i64
->   %11 = Prim Add [%9 %10] : i64
->   %12 = Store [*$2 .x] %11 : ()
->   %13 = Break L0 - : never
->   %14 = Block - : ()
->   %15 = Scope %14 [] : ()
->   %16 = LoanClose %4 : ()
->   %17 = Drop [$2] : ()
->   %18 = Block - : ()
+>   %2 = Store [$5] %1 : ()
+>   %3 = Read copy [$5] : usize
+>   %4 = Store [$10] %3 : ()
+>   %5 = Read copy [$10] : usize
+>   %6 = Break L3 %5 : never
+>   %7 = Block - : usize
+>   %8 = Scope %7 [] : usize
+>   %9 = Store [$6] %8 : ()
+>   %10 = Read copy [$6] : usize
+>   %11 = Block - : ()
+>   %12 = Block - : ()
+>   %13 = Read copy [*$0 .len] : usize
+>   %14 = Break L2 %13 : never
+>   %15 = Block - : usize
+>   %16 = Scope %15 [] : usize
+>   %17 = Prim Ge [%10 %16] : bool
+>   %18 = Call std/rt.bytes/panic_with[] ("index-out-of-bounds", "list index out of bounds") : never
+>   %19 = Block - : never
+>   %20 = If %17 [%19 -] : ()
+>   %21 = Block - : ()
+>   %22 = Read copy [$6] : usize
+>   %23 = Store [$8] %22 : ()
+>   %24 = Read copy [*$0 .buffer .ptr] : Ptr[Vec2]
+>   %25 = Read copy [$8] : usize
+>   %26 = Call std/rt.memory/impl[T] Ptr[T].offset[Vec2] (%24, %25) : Ptr[Vec2]
+>   %27 = Break L1 %26 : never
+>   %28 = Block - : Ptr[Vec2]
+>   %29 = Scope %28 [] : Ptr[Vec2]
+>   %30 = Call std/rt.memory/impl[T] Ptr[T].as_mut[Vec2] (%29) : &mut Vec2
+>   %31 = Break L4 %30 : never
+>   %32 = Block - : &mut Vec2
+>   %33 = Scope %32 [] : &mut Vec2
+>   %34 = Ref mut local [*%33] : &mut Vec2
+>   %35 = LoanBegin %34 #0 : ()
+>   %36 = LoanBegin %34 #2 : ()
+>   %37 = Store [$2] %34 : ()
+>   %38 = LoanEnd [%33] : ()
+>   %39 = Block - : ()
+>   %40 = Read copy [*$2 .x] : i64
+>   %41 = Block - : ()
+>   %42 = Prim Add [%40 1:i64] : i64
+>   %43 = Store [*$2 .x] %42 : ()
+>   %44 = Break L0 - : never
+>   %45 = Block - : ()
+>   %46 = Scope %45 [] : ()
+>   %47 = LoanClose %35 : ()
+>   %48 = Drop [$2] : ()
+>   %49 = Block - : ()
 >   summary kept [] writes
 
 fn element_read(xs: List[Vec2], i: usize) -> usize:
     xs[i].label_len()
 > app/main/element_read
->   local $0 xs: List[Vec2] [param read captured]
+>   local $0 xs: List[Vec2] [param read]
 >   local $1 i: usize [param read]
 >   local $2 self: &Vec2 [read]
 >   local $3 self: string [read]
->   %0 = Box #0 #0 : ()
->   %1 = Ref local frame [$0] : &List[Vec2]
->   %2 = Read copy [$1] : usize
->   %3 = Call std/ops/Index.index for List[Vec2] [usize] via Impl (%1, %2) : &Vec2
->   %4 = LoanEnd [%1] : ()
->   %5 = Ref local [*%3] : &Vec2
->   %6 = LoanBegin %5 #0 : ()
->   %7 = Store [$2] %5 : ()
->   %8 = Drop [%3] : ()
->   %9 = Read borrow [*$2 .name] : string
->   %10 = Store [$3] %9 : ()
->   %11 = Read borrow [$3] : string
->   %12 = Call std/core/bytes_len[] (%11) : usize
->   %13 = Break L0 %12 : never
->   %14 = Block - : usize
->   %15 = Scope %14 [] : usize
->   %16 = Break L1 %15 : never
->   %17 = Block - : usize
->   %18 = Scope %17 [] : usize
->   %19 = LoanClose %6 : ()
->   %20 = Drop [$2] : ()
->   %21 = Intrinsic ParamOwned [0:i32] : bool
->   %22 = Drop [$0] : ()
->   %23 = Block - : ()
->   %24 = If %21 [%23 -] : ()
->   %25 = Release %26 Exit local $0 #2 : ()
->   %26 = Block %18 : usize
->   storage sub 0: $0 slot
+>   local $5 at: usize [read]
+>   local $6 key: usize [:= read assigned]
+>   local $8 index: usize [read]
+>   local $10 self: usize [read]
+>   %0 = Read copy [$1] : usize
+>   %1 = Store [$5] %0 : ()
+>   %2 = Read copy [$5] : usize
+>   %3 = Store [$10] %2 : ()
+>   %4 = Read copy [$10] : usize
+>   %5 = Break L4 %4 : never
+>   %6 = Block - : usize
+>   %7 = Scope %6 [] : usize
+>   %8 = Store [$6] %7 : ()
+>   %9 = Read copy [$6] : usize
+>   %10 = Block - : ()
+>   %11 = Read copy [$0 .len] : usize
+>   %12 = Break L3 %11 : never
+>   %13 = Block - : usize
+>   %14 = Scope %13 [] : usize
+>   %15 = Prim Ge [%9 %14] : bool
+>   %16 = Call std/rt.bytes/panic_with[] ("index-out-of-bounds", "list index out of bounds") : never
+>   %17 = Block - : never
+>   %18 = If %15 [%17 -] : ()
+>   %19 = Block - : ()
+>   %20 = Read copy [$6] : usize
+>   %21 = Store [$8] %20 : ()
+>   %22 = Read copy [$0 .buffer .ptr] : Ptr[Vec2]
+>   %23 = Read copy [$8] : usize
+>   %24 = Call std/rt.memory/impl[T] Ptr[T].offset[Vec2] (%22, %23) : Ptr[Vec2]
+>   %25 = Break L2 %24 : never
+>   %26 = Block - : Ptr[Vec2]
+>   %27 = Scope %26 [] : Ptr[Vec2]
+>   %28 = Call std/rt.memory/impl[T] Ptr[T].as_ref[Vec2] (%27) : &Vec2
+>   %29 = Break L5 %28 : never
+>   %30 = Block - : &Vec2
+>   %31 = Scope %30 [] : &Vec2
+>   %32 = Ref local [*%31] : &Vec2
+>   %33 = LoanBegin %32 #0 : ()
+>   %34 = Store [$2] %32 : ()
+>   %35 = LoanEnd [%31] : ()
+>   %36 = Read borrow [*$2 .name] : string
+>   %37 = Store [$3] %36 : ()
+>   %38 = Read borrow [$3] : string
+>   %39 = Call std/core/bytes_len[] (%38) : usize
+>   %40 = Break L0 %39 : never
+>   %41 = Block - : usize
+>   %42 = Scope %41 [] : usize
+>   %43 = Break L1 %42 : never
+>   %44 = Block - : usize
+>   %45 = Scope %44 [] : usize
+>   %46 = LoanClose %33 : ()
+>   %47 = Drop [$2] : ()
+>   %48 = Intrinsic ParamOwned [0:i32] : bool
+>   %49 = Drop [$0] : ()
+>   %50 = Block - : ()
+>   %51 = If %48 [%50 -] : ()
+>   %52 = Release %53 Exit local $0 #2 : ()
+>   %53 = Block %45 : usize
 >   summary kept [$0]
 
 fn place_receiver(s: string) -> i64:
@@ -182,7 +246,6 @@ fn place_receiver(s: string) -> i64:
 > app/main/place_receiver
 >   local $0 s: string [param read]
 >   local $1 p: Vec2 [read assigned mutated]
->   local $3 d: i64 [read]
 >   %0 = Read borrow [$0] : string
 >   %1 = NewStruct [%0 0:i64] : Vec2
 >   %2 = Break L1 %1 : never
@@ -196,10 +259,10 @@ fn place_receiver(s: string) -> i64:
 >   %19 = Release %20 Exit local $0 #2 : ()
 >   %20 = Block %14 : i64
     p.shift(2)
->   %6 = Store [$3] 2:i64 : ()
+>   %6 = Block - : ()
 >   %7 = Read copy [$1 .x] : i64
->   %8 = Read copy [$3] : i64
->   %9 = Prim Add [%7 %8] : i64
+>   %8 = Block - : ()
+>   %9 = Prim Add [%7 2:i64] : i64
 >   %10 = Store [$1 .x] %9 : ()
 >   %11 = Break L0 - : never
 >   %12 = Block - : ()

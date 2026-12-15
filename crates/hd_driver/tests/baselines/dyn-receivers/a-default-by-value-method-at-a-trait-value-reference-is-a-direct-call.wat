@@ -3,10 +3,9 @@
   (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "retain" (func $retain (param i32)))
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
-  (import "fixture" "impl[T] List[T].with_capacity[string]" (func $"impl[T] List[T].with_capacity[string]" (param i32) (result i32 i32 i32)))
+  (import "fixture" "room" (func $room (param i32 i32 i32) (result i32)))
   (import "fixture" "unsigned_width" (func $unsigned_width (param i64) (result i32)))
   (import "fixture" "rt:str" (func $rt:str (param i32) (result i32)))
-  (import "fixture" "write_unsigned_sized" (func $write_unsigned_sized (param i64 i32 i32)))
   (import "fixture" "impl[T] List[T].push[string]" (func $"impl[T] List[T].push[string]" (param i32 i32 i32)))
   (import "fixture" "release_value[Down]" (func $"release_value[Down]" (param i32)))
   (import "fixture" "println[usize]" (func $"println[usize]" (param i32 i32 i32)))
@@ -102,7 +101,7 @@
     ;; 25 |         if self.left == 0:
     i32.const 1
   )
-  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $t3 i32) (local $t2 i32) (local $t1 i32) (local $t0 i32)
+  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $at i32) (local $t0 i32) (local $remaining i64) (local $t1 i32) (local $t2 i32) (local $t3 i32)
     ;; 35 |     let mut down = Down { left: 3, items: ["d${1}"] }
     global.get $stack
     global.get $stack_limit
@@ -119,21 +118,21 @@
     local.tee $t0
     global.set $stack
     i32.const 1
-    call $"impl[T] List[T].with_capacity[string]"
-    local.set $t1
-    local.set $t2
-    local.set $t3
+    i32.const 8
+    i32.const 4
+    call $room
+    local.set $at
     local.get $t0
     i64.const 0
     i64.store $heap
     local.get $t0
-    local.get $t3
+    local.get $at
     i32.store $heap offset=8
     local.get $t0
-    local.get $t2
+    i32.const 1
     i32.store $heap offset=12
     local.get $t0
-    local.get $t1
+    i32.const 0
     i32.store $heap offset=16
     local.get $t0
     i32.const 1
@@ -151,43 +150,70 @@
     i32.const 1
     i32.store $heap offset=36
     i64.const 1
+    local.tee $remaining
     call $unsigned_width
-    local.set $t1
+    local.set $at
     i32.const 1
-    local.get $t1
+    local.get $at
     i32.add
-    local.tee $t2
+    local.tee $t1
     i32.const 16
-    local.set $t3
+    local.set $t2
     if
-      local.get $t2
+      local.get $t1
       call $rt:str
-      local.set $t3
+      local.set $t2
     end
-    local.get $t3
+    local.get $t2
+    local.tee $t3
     i32.const 100
     i32.store8 $heap
-    i64.const 1
     local.get $t3
     i32.const 1
     i32.add
-    local.get $t1
-    call $write_unsigned_sized
+    local.get $at
+    i32.add
+    local.set $at
+    block
+      loop
+        local.get $at
+        i32.const 1
+        i32.sub
+        local.tee $at
+        local.get $remaining
+        i64.const 10
+        i64.rem_u
+        i32.wrap_i64
+        i32.const 255
+        i32.and
+        i32.const 48
+        i32.add
+        i32.store8 $heap
+        local.get $remaining
+        i64.const 10
+        i64.div_u
+        local.tee $remaining
+        i64.const 0
+        i64.eq
+        br_if 1
+        br 0
+      end
+    end
     local.get $t0
     i32.const 8
     i32.add
-    local.get $t3
     local.get $t2
+    local.get $t1
     call $"impl[T] List[T].push[string]"
     local.get $t0
     i32.load $heap offset=8
-    local.set $t1
+    local.set $at
     local.get $t0
     i32.load $heap offset=12
-    local.set $t2
+    local.set $t1
     local.get $t0
     i32.load $heap offset=16
-    local.set $t3
+    local.set $t2
     local.get $t0
     i32.const 0
     i32.store $heap offset=8
@@ -204,13 +230,13 @@
     i32.const 3
     i32.store $heap offset=48
     local.get $t0
-    local.get $t1
+    local.get $at
     i32.store $heap offset=52
     local.get $t0
-    local.get $t2
+    local.get $t1
     i32.store $heap offset=56
     local.get $t0
-    local.get $t3
+    local.get $t2
     i32.store $heap offset=60
     local.get $t0
     i32.const 1

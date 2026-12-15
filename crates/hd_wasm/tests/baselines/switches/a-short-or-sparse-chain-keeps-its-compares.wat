@@ -33,7 +33,6 @@
                 br_if 4
                 br 3
     ;; 11 |     match op:
-                unreachable
               end
     ;; 12 |         '+' => a + b
               local.get $a
@@ -331,7 +330,6 @@
                                                                                         br_if 40
                                                                                         br 39
     ;; 87 |     match x:
-                                                                                        unreachable
                                                                                       end
                                                                                       i32.const 0
                                                                                       return

@@ -33,8 +33,9 @@ impl Reader:
 
     fn name(&mut self, m: &Member) -> string:
         frame := self.top()
-        name := member_name(m, frame.facts)
 > app/main/impl Reader.name
+>   retain *mut app.main.Frame (stored)
+        name := member_name(m, frame.facts)
 >   retain string (stored)
         frame.next = frame.next + 1
 >   release *mut app.main.Frame (last use)
@@ -43,6 +44,7 @@ impl Reader:
     fn count(&mut self) -> usize:
         frame := self.top()
 > app/main/impl Reader.count
+>   retain *mut app.main.Frame (stored)
 >   release *mut app.main.Frame (last use)
         self.tally(frame.facts)
 >   retain std.meta.Facts (second owner)

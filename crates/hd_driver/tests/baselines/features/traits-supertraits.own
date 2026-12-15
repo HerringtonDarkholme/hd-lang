@@ -119,7 +119,10 @@ fn use_pup(p: Pup) -> usize:
 > app/main/use_pup
 >   local $0 p: Pup [param read captured]
 >   local $1 $ref: &Pup [read assigned captured]
->   %0 = Retain %19 Entry local $0 #0 : ()
+>   local $2 d: Pup [read]
+>   local $3 $ref: string [read assigned mutated]
+>   local $4 $ref: string [read assigned mutated]
+>   %0 = Retain %44 Entry local $0 #0 : ()
     widen(&p) + loud(p)
 >   %1 = Box #0 #0 : ()
 >   %2 = Ref local frame [$0] : &Pup
@@ -135,11 +138,36 @@ fn use_pup(p: Pup) -> usize:
 >   %12 = LoanEnd [$1] : ()
 >   %13 = Read move [$0] : Pup
 >   %14 = Intrinsic Empty [] : ()
->   %15 = Call app/main/loud[Pup] (%13) : usize
->   %16 = Retain %15 Operation operand 0 #0 : ()
->   %17 = Drop [%13] : ()
->   %18 = Prim Add [%10 %15] : usize
->   %19 = Block %18 : usize
+>   %15 = Store [$2] %13 : ()
+>   %16 = Read borrow [$2 .name] : string
+>   %17 = Break L3 %16 : never
+>   %18 = Block - : string
+>   %19 = Scope %18 [] : string
+>   %20 = Store [$3] %19 : ()
+>   %21 = Read borrow [$3] : string
+>   %22 = Call std/core/bytes_len[] (%21) : usize
+>   %23 = Break L2 %22 : never
+>   %24 = Block - : usize
+>   %25 = Scope %24 [] : usize
+>   %26 = Block - : ()
+>   %27 = Block - : ()
+>   %28 = Break L1 "woof" : never
+>   %29 = Block - : string
+>   %30 = Scope %29 [] : string
+>   %31 = Store [$4] %30 : ()
+>   %32 = Read borrow [$4] : string
+>   %33 = Call std/core/bytes_len[] (%32) : usize
+>   %34 = Break L0 %33 : never
+>   %35 = Block - : usize
+>   %36 = Scope %35 [] : usize
+>   %37 = Drop [$4] : ()
+>   %38 = Prim Add [%25 %36] : usize
+>   %39 = Break L4 %38 : never
+>   %40 = Block - : usize
+>   %41 = Scope %40 [] : usize
+>   %42 = Drop [$2] : ()
+>   %43 = Prim Add [%10 %41] : usize
+>   %44 = Block %43 : usize
 >   exit sub 0 drops [$0]
 >   storage sub 0: $0 slot
 >   summary kept [$0] writes

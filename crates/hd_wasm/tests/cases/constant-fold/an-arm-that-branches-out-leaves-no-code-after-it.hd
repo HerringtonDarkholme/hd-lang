@@ -1,0 +1,16 @@
+# @dump: wat
+# @build: wasmtime release
+# Release: an empty list's allocation tests a byte count the constant
+# pass folds to 0, so its `if` arm, a branch out of the copied
+# allocation's block, runs. Nothing after that branch in the block can
+# run, and the pass drops it with the arm's `if`, as LLVM's SimplifyCFG
+# drops a block no edge reaches.
+# expected: `f`'s prologue stores the empty list's words, with no
+# `block`, `br 0` or call of `alloc` before them.
+fn f(n: usize) -> usize:
+    let mut buffers = List::[List[u8]].new()
+    for part in 0..n:
+        let mut buffer = List::[u8].with_capacity(256)
+        buffer.push(u8(part % 251))
+        buffers.push(buffer)
+    buffers.len()

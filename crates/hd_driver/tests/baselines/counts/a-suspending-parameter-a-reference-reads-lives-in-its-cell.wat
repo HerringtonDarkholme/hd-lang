@@ -30,7 +30,7 @@
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (func $main'1 (param $frame i32) (param $provider0 i32) (param $provider0.vtable i32) (param $provider1 i32) (param $provider1.vtable i32) (result i32) (local $t3 i32) (local $t6 i32) (local $t4 i32) (local $t5 i32) (local $t7 i64) (local $t0 i32) (local $t2 i32) (local $t1 i32)
+  (func $main'1 (param $frame i32) (param $provider0 i32) (param $provider0.vtable i32) (param $provider1 i32) (param $provider1.vtable i32) (result i32) (local $t3 i32) (local $t5 i32) (local $t4 i32) (local $t6 i64) (local $t0 i32) (local $t2 i32) (local $t1 i32)
     ;; 11 |     let mut u = List::[i32].new()
     global.get $stack
     global.get $stack_limit
@@ -157,10 +157,10 @@
                 local.set $t4
                 local.get $t4
                 call $"impl[T] Buffer[T].capacity[i32]"
-                local.set $t5
+                local.set $provider0
                 i32.const 0
                 local.set $t4
-                local.get $t5
+                local.get $provider0
                 local.get $provider1
                 i32.le_u
                 local.set $t4
@@ -179,11 +179,11 @@
                 local.get $t4
                 local.get $provider1
                 call $"impl[T] Buffer[T].at[i32]"
-                local.set $t5
+                local.set $provider0
                 i32.const 0
                 local.set $t4
-                local.get $t5
                 local.get $provider0
+                i32.const 1
                 i32.store $heap
                 local.get $provider1
                 i32.const -2
@@ -387,7 +387,7 @@
             i32.const 0
             local.set $t3
             i32.const 1
-            local.set $t6
+            local.set $t5
             br 1
           end
     ;; 11 |     let mut u = List::[i32].new()
@@ -409,12 +409,12 @@
           local.set $provider1
           local.get $provider0
           i64.extend_i32_u
-          local.set $t7
+          local.set $t6
           local.get $provider0.vtable
           call $rt:release_ref'1
           i32.const 0
           local.set $provider0.vtable
-          local.get $t7
+          local.get $t6
           call $"impl StringBuilder.unsigned_width"
           local.set $provider0.vtable
           i32.const 0
@@ -441,7 +441,7 @@
           local.set $provider1.vtable
           local.get $t4
           i32.const 0
-          local.get $t7
+          local.get $t6
           local.get $provider0.vtable
           call $"impl StringBuilder.room_unsigned"
           local.get $provider0
@@ -474,7 +474,7 @@
           i32.or
           i32.store $heap offset=12
         end
-        local.get $t6
+        local.get $t5
         if (result i32)
           local.get $frame
           local.get $frame

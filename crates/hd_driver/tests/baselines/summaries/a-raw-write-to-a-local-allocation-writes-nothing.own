@@ -57,7 +57,6 @@ fn taken_then_write(mut strings: List[string]) -> void:
 >   local $4 size: usize [:= read assigned]
 >   local $6 index: usize [read]
 >   local $7 left: usize [read]
->   local $8 right: usize [read]
 >   local $11 strings: List[string] [read assigned mutated]
 >   local $12 $temporary_owner: bool [read assigned]
 >   %0 = Intrinsic ParamOwned [0:i32] : bool
@@ -82,18 +81,18 @@ fn taken_then_write(mut strings: List[string]) -> void:
 >   %17 = Prim Le [%15 %16] : bool
 >   %18 = Read copy [$4] : usize
 >   %19 = Store [$7] %18 : ()
->   %20 = Store [$8] 1:usize : ()
->   %21 = Read copy [$8] : usize
+>   %20 = Block - : ()
+>   %21 = Block - : ()
 >   %22 = Prim Not [0:usize] : usize
 >   %23 = Read copy [$7] : usize
 >   %24 = Prim Sub [%22 %23] : usize
->   %25 = Prim Gt [%21 %24] : bool
+>   %25 = Prim Gt [1:usize %24] : bool
 >   %26 = Call std/rt.bytes/panic_with[] ("heap-exhausted", "collection capacity does not fit the address space") : never
 >   %27 = Block - : never
 >   %28 = If %25 [%27 -] : ()
 >   %29 = Read copy [$7] : usize
->   %30 = Read copy [$8] : usize
->   %31 = Prim Add [%29 %30] : usize
+>   %30 = Block - : ()
+>   %31 = Prim Add [%29 1:usize] : usize
 >   %32 = Break L1 %31 : never
 >   %33 = Block - : usize
 >   %34 = Scope %33 [] : usize

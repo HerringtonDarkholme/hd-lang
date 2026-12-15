@@ -84,15 +84,11 @@
         local.set $t1
         block
           block
-            block
-              local.get $t1
-              i32.const 1114112
-              i32.ne
-              i32.eqz
-              br_if 1
-              br 0
-              unreachable
-            end
+            local.get $t1
+            i32.const 1114112
+            i32.ne
+            i32.eqz
+            br_if 0
             local.get $t1
             i32.const 128
             i32.lt_u
@@ -283,15 +279,11 @@
         local.set $t1
         block
           block
-            block
-              local.get $t1
-              i32.const 1114112
-              i32.ne
-              i32.eqz
-              br_if 1
-              br 0
-              unreachable
-            end
+            local.get $t1
+            i32.const 1114112
+            i32.ne
+            i32.eqz
+            br_if 0
             local.get $t1
             i32.const 128
             i32.lt_u

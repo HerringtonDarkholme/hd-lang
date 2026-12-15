@@ -37,30 +37,23 @@
               i32.add
               local.set $value
               block
-                block
-                  block
-                    local.get $value
-                    i32.load $heap
-                    i32.eqz
-                    br_if 1
-                    local.get $value
-                    i32.const 8
-                    i32.add
-                    local.get $value
-                    i32.const 12
-                    i32.add
-                    local.set $value
-                    local.set $t3
-                    br 0
-                    unreachable
-                  end
-                  local.get $t0
-                  i32.const 1
-                  i32.sub
-                  local.set $t0
-                  br 4
-                  br 1
-                end
+                local.get $value
+                i32.load $heap
+                i32.eqz
+                br_if 0
+                local.get $value
+                i32.const 8
+                i32.add
+                local.get $value
+                i32.const 12
+                i32.add
+                local.set $value
+                local.set $t3
+                local.get $t0
+                i32.const 1
+                i32.sub
+                local.set $t0
+                br 3
               end
               br 0
             end
@@ -70,29 +63,19 @@
           local.set $value
           local.set $t3
         end
-        block
-          block
-            block
-              local.get $t3
-              i32.eqz
-              br_if 1
-              br 0
-              unreachable
-            end
+        local.get $t3
+        i32.eqz
+        br_if 1
     ;; 11 |         total += key + value
-            local.get $total
-            local.get $t3
-            i32.load $heap
-            local.get $value
-            i32.load $heap
-            i32.add
-            i32.add
-            local.set $total
+        local.get $total
+        local.get $t3
+        i32.load $heap
+        local.get $value
+        i32.load $heap
+        i32.add
+        i32.add
+        local.set $total
     ;; 10 |     for (key, value) in items:
-            br 1
-          end
-          br 2
-        end
         br 0
       end
     end

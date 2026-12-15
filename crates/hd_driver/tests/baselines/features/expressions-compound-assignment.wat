@@ -3,13 +3,13 @@
   (import "fixture" "rt:str" (func $rt:str (param i32) (result i32)))
   (import "fixture" "rt:memory_copy/0/0" (func $rt:memory_copy/0/0 (param i32 i32 i32)))
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
-  (import "fixture" "impl[T, I < Unsigned] IndexMut[I] for List[T].index_mut[string, usize]" (func $"impl[T, I < Unsigned] IndexMut[I] for List[T].index_mut[string, usize]" (param i32 i32) (result i32)))
   (import "fixture" "rt:str_append" (func $rt:str_append (param i32 i32 i32 i32) (result i32 i32)))
   (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "impl[K < Eq & Hash, V] IndexMut[&K] for Map[K, V].index_mut[string, i64]" (func $"impl[K < Eq & Hash, V] IndexMut[&K] for Map[K, V].index_mut[string, i64]" (param i32 i32) (result i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
+  (import "fixture" "table0" (table $table0 3 funcref))
   (func $field_append (param $t i32) (param $s.0 i32) (param $s.1 i32) (local $t1 i32) (local $t0 i32) (local $t2 i32) (local $t3 i32) (local $t4 i32)
     ;; 17 |     t.log += s
     local.get $t
@@ -56,9 +56,25 @@
   )
   (func $list_append (param $xs i32) (param $i i32) (local $t0 i32)
     ;; 14 |     xs[i] += "!"
-    local.get $xs
     local.get $i
-    call $"impl[T, I < Unsigned] IndexMut[I] for List[T].index_mut[string, usize]"
+    local.get $xs
+    i32.load $heap offset=8
+    i32.ge_u
+    if
+      i32.const 172 ;; &"index-out-of-bounds"
+      i32.const 19
+      i32.const 594 ;; &"list index out of bounds"
+      i32.const 24
+      i32.const 0
+      call_indirect $table0 (param i32 i32 i32 i32)
+      unreachable
+    end
+    local.get $xs
+    i32.load $heap
+    local.get $i
+    i32.const 8
+    i32.mul
+    i32.add
     local.tee $xs
     local.tee $i
     i32.load $heap

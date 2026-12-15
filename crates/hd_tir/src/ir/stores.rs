@@ -97,6 +97,13 @@ struct RootInfo {
     sub: Option<u32>,
     changed: bool,
     whole: Definition,
+    /// The one `Ref` that lends the local, its only route out, and its
+    /// entry; `NONE` for any other local ([`FieldStores::lent_fields`]).
+    lent: (u32, u32),
+    /// The fields stored one by one.
+    fields: Vec<u32>,
+    /// The lent local's known fields at its lend.
+    known: Vec<(u32, u32)>,
 }
 
 #[derive(Default)]
@@ -179,6 +186,39 @@ impl FieldStores {
         Self::index(body, &topo, |i| nest.entry(u32_of(i)), visit)
     }
 
+    /// The index with every local lent once by a `Ref` too, whether or not
+    /// the body reads a field: what [`Self::lent_fields`] answers.
+    #[must_use]
+    pub fn for_lends(body: &Body) -> Self {
+        if body.sub_root.len() != 1 || !body.tags.contains(&Tag::Ref) {
+            return Self::default();
+        }
+        let topo = Topology::new(body);
+        let nest = Nest::new(body, &topo);
+        Self::index(body, &topo, |i| nest.entry(u32_of(i)), &mut || {})
+    }
+
+    /// The fields of the local that `Ref` row `lend` lends whole, with the
+    /// value each holds when the lend is taken, where the straight-line
+    /// stores and the whole initializer prove it, by the rule a field read
+    /// is proven by. Only a local whose one route out is this lend, not a
+    /// parameter, not in storage and never dropped: no other borrow can
+    /// have written it first. As LLVM's argument promotion passes a local
+    /// struct's fields as scalars, and IPSCCP then propagates the constant
+    /// ones into the callee. Empty for any other row.
+    #[must_use]
+    pub fn lent_fields(&self, body: &Body, lend: usize) -> &[(u32, u32)] {
+        let p = body.view(body.data[lend][0]);
+        match (p.root, p.whole()) {
+            (Root::Local(l), true) => self
+                .roots
+                .get(l as usize)
+                .filter(|r| r.lent.0 == u32_of(lend))
+                .map_or(&[], |r| &r.known[..]),
+            _ => &[],
+        }
+    }
+
     /// Use the caller's block preorder. An unreachable instruction has entry NONE.
     #[must_use]
     pub fn with_preorder(body: &Body, topo: &Topology, entry: &[u32]) -> Self {
@@ -194,19 +234,26 @@ impl FieldStores {
         entry: impl Fn(usize) -> u32,
         visit: &mut impl FnMut(),
     ) -> Self {
-        let exposure = crate::inline::capture_exposure_with_work(body, visit);
+        let (exposure, only_ref) = crate::inline::exposure_routes(body, visit);
         let mut out = Self::default();
         for (l, escaped) in exposure.into_iter().enumerate() {
-            let escaped = escaped || body.local_flags[l] & super::local_flags::PARAM != 0;
+            let param = body.local_flags[l] & super::local_flags::PARAM != 0;
+            let lend = only_ref[l];
             visit();
             out.roots.push(RootInfo {
-                escaped,
+                escaped: escaped || param,
+                lent: if lend == NONE || param {
+                    (NONE, NONE)
+                } else {
+                    (lend, entry(lend as usize))
+                },
                 ..RootInfo::default()
             });
         }
         for &(_, local, _) in &body.storage {
             visit();
             out.roots[local.idx()].escaped = true;
+            out.roots[local.idx()].lent = (NONE, NONE);
         }
         let mut end = NONE;
         let mut exits = vec![None; body.len()];
@@ -246,18 +293,25 @@ impl FieldStores {
                 if let Some(key) = field(body, word) {
                     out.reads.insert(i, key);
                 }
+            } else if tag == Tag::Read {
+                root.escaped = true;
             } else if tag != Tag::Store || at == NONE {
                 root.escaped = true;
+                root.lent = (NONE, NONE);
             } else if p.whole() {
                 root.whole.record(u32_of(i), mode, &entry);
             } else if let Some(key) = field(body, word) {
                 root.changed = true;
+                if !root.fields.contains(&key.1) {
+                    root.fields.push(key.1);
+                }
                 out.members
                     .entry(key)
                     .or_default()
                     .record(u32_of(i), mode, &entry);
             } else {
                 root.escaped = true;
+                root.lent = (NONE, NONE);
             }
         }
         let mut constructors = vec![NONE; body.len()];
@@ -290,38 +344,80 @@ impl FieldStores {
             let Some(&key) = out.reads.get(&i) else {
                 continue;
             };
-            let root = &out.roots[key.0 as usize];
             let read = entry(i);
-            if root.escaped || read == NONE {
+            if out.roots[key.0 as usize].escaped || read == NONE {
                 continue;
             }
-            let whole = root
-                .whole
-                .last
-                .map(|(row, value)| (entry(row as usize), value));
-            let value = if let Some((row, word)) = out.members.get(&key).and_then(|d| d.last)
-                && whole.is_none_or(|(init, _)| init < entry(row as usize))
-            {
-                let at = entry(row as usize);
-                (at < end && at < read).then_some(word)
-            } else if let Some((at, word)) = whole
-                && at < read
-                && (at < end || !root.whole.multiple && !out.members.contains_key(&key))
-                && let Some(&[_, record]) = body
-                    .data
-                    .get(constructors.get(word as usize).copied().unwrap_or(NONE) as usize)
-            {
-                body.record(record).get(key.1 as usize).copied()
-            } else {
-                None
-            };
-            if let Some(word) = value
+            if let Some(word) = out.proven(body, &constructors, end, &entry, key, read)
                 && body.value_ty(word) == Some(body.ty[i])
             {
                 out.values.insert(i, word);
             }
         }
+        // A local lent once: its fields at the lend, by the same rule.
+        for l in 0..out.roots.len() {
+            let (lend, read) = out.roots[l].lent;
+            if lend == NONE || read == NONE {
+                continue;
+            }
+            let l32 = u32_of(l);
+            let record = out.roots[l]
+                .whole
+                .last
+                .filter(|_| !out.roots[l].whole.multiple)
+                .and_then(|(_, value)| {
+                    body.data
+                        .get(constructors.get(value as usize).copied()? as usize)
+                })
+                .map_or(0, |&[_, record]| body.record(record).len());
+            let mut fields = out.roots[l].fields.clone();
+            fields.extend((0..u32_of(record)).filter(|k| !out.roots[l].fields.contains(k)));
+            let known = fields
+                .into_iter()
+                .filter_map(|k| {
+                    visit();
+                    out.proven(body, &constructors, end, &entry, (l32, k), read)
+                        .map(|word| (k, word))
+                })
+                .collect();
+            out.roots[l].known = known;
+        }
         out
+    }
+
+    /// The value field `key` of its local holds at a row of entry `read`,
+    /// where proven: the field's last straight-line store before it, or
+    /// else the whole initializer's constructor's part.
+    fn proven(
+        &self,
+        body: &Body,
+        constructors: &[u32],
+        end: u32,
+        entry: &impl Fn(usize) -> u32,
+        key: (u32, u32),
+        read: u32,
+    ) -> Option<u32> {
+        let root = &self.roots[key.0 as usize];
+        let whole = root
+            .whole
+            .last
+            .map(|(row, value)| (entry(row as usize), value));
+        if let Some((row, word)) = self.members.get(&key).and_then(|d| d.last)
+            && whole.is_none_or(|(init, _)| init < entry(row as usize))
+        {
+            let at = entry(row as usize);
+            (at < end && at < read).then_some(word)
+        } else if let Some((at, word)) = whole
+            && at < read
+            && (at < end || !root.whole.multiple && !self.members.contains_key(&key))
+            && let Some(&[_, record]) = body
+                .data
+                .get(constructors.get(word as usize).copied().unwrap_or(NONE) as usize)
+        {
+            body.record(record).get(key.1 as usize).copied()
+        } else {
+            None
+        }
     }
 
     /// The single complete initialization, excluding aliased storage.

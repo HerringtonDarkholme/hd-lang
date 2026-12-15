@@ -4,7 +4,7 @@
 # write: `copy_twice`'s by-value parameter across a push, in both loops
 # (the second's row takes the twin's region, #2190), and `pick`'s
 # `if`-bound local across a call that pops another list read nothing
-# checked. `captured`'s parameter, which a closure captures, keeps its check.
+# checked. In `captured`, the inlined closure only reads the length, so the index is safe.
 # `lent_between` lends its list to a call, so it has no twin
 # and both loops keep their checks; `shrunk_between`'s second loop keeps its
 # check, as the list pops between the loops.

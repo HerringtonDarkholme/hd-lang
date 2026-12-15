@@ -4,9 +4,9 @@
 # not from raw/global/captured writes or callbacks and finalizers.
 # `grow` writes only a list it makes itself, whose room std's
 # `@allocator(.Fresh)` entries make fresh (#3119), so its callers reuse
-# their `h.a` load across it on straight-line paths. In a loop that may
-# never run, the load stays inside to avoid keeping it live across
-# `grow` (#2909). `share` and releases force later reads to reload.
+# their `h.a` load across it. Each entered trip reads the same value,
+# so even the loop can load it once before the guard (#2909).
+# `share` and releases force later reads to reload.
 # A nested counted reference `&*mut Bag` is no promise about its Bag:
 # pushes may run allocation or release side effects.
 # Its pointer loads stay with the accesses after those effects.

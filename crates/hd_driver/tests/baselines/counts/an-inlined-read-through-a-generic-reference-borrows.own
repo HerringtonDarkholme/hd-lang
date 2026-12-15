@@ -2,30 +2,66 @@
 app/main/impl[S] Source[S].empty_at
   local $0 self: &Source[S] [param read]
   local $1 members: *Rec[S] [param read]
+  local $4 self: &List[Info] [read]
+  local $5 at: usize [read]
+  local $6 key: usize [:= read assigned]
+  local $8 index: usize [read]
+  local $10 self: usize [read]
   %0 = Ref local [*$1 .infos] : &List[Info]
   %1 = LoanBegin %0 #0 : ()
   %2 = Read copy [*$0 .at] : usize
-  %3 = Call std/ops/Index.index for List[Info] [usize] via Impl (%0, %2) : &Info
-  %4 = LoanEnd [%0] : ()
-  %5 = Ref local [*%3 .facts .items] : &List[string]
-  %6 = LoanBegin %5 #0 : ()
-  %7 = Block - : ()
-  %8 = Read copy [*%5 .len] : usize
-  %9 = Break L0 %8 : never
-  %10 = Block - : usize
-  %11 = Scope %10 [] : usize
-  %12 = Prim Eq [%11 0:usize] : bool
-  %13 = Break L1 %12 : never
-  %14 = Block - : bool
-  %15 = Scope %14 [] : bool
-  %16 = LoanClose %1 : ()
-  %17 = LoanClose %6 : ()
-  %18 = Drop [%5] : ()
-  %19 = Drop [%3] : ()
-  %20 = Intrinsic ParamOwned [1:i32] : bool
-  %21 = Drop [$1] : ()
+  %3 = Store [$4] %0 : ()
+  %4 = Store [$5] %2 : ()
+  %5 = Read copy [$5] : usize
+  %6 = Store [$10] %5 : ()
+  %7 = Read copy [$10] : usize
+  %8 = Break L4 %7 : never
+  %9 = Block - : usize
+  %10 = Scope %9 [] : usize
+  %11 = Store [$6] %10 : ()
+  %12 = Read copy [$6] : usize
+  %13 = Block - : ()
+  %14 = Read copy [*$4 .len] : usize
+  %15 = Break L3 %14 : never
+  %16 = Block - : usize
+  %17 = Scope %16 [] : usize
+  %18 = Prim Ge [%12 %17] : bool
+  %19 = Call std/rt.bytes/panic_with[] ("index-out-of-bounds", "list index out of bounds") : never
+  %20 = Block - : never
+  %21 = If %18 [%20 -] : ()
   %22 = Block - : ()
-  %23 = If %20 [%22 -] : ()
-  %24 = Release %25 Exit local $1 #2 : ()
-  %25 = Block %15 : bool
+  %23 = Read copy [$6] : usize
+  %24 = Store [$8] %23 : ()
+  %25 = Read copy [*$4 .buffer .ptr] : Ptr[Info]
+  %26 = Read copy [$8] : usize
+  %27 = Call std/rt.memory/impl[T] Ptr[T].offset[Info] (%25, %26) : Ptr[Info]
+  %28 = Break L2 %27 : never
+  %29 = Block - : Ptr[Info]
+  %30 = Scope %29 [] : Ptr[Info]
+  %31 = Call std/rt.memory/impl[T] Ptr[T].as_ref[Info] (%30) : &Info
+  %32 = Break L5 %31 : never
+  %33 = Block - : &Info
+  %34 = Scope %33 [] : &Info
+  %35 = LoanEnd [$4] : ()
+  %36 = Ref local [*%34 .facts .items] : &List[string]
+  %37 = LoanBegin %36 #0 : ()
+  %38 = Block - : ()
+  %39 = Read copy [*%36 .len] : usize
+  %40 = Break L0 %39 : never
+  %41 = Block - : usize
+  %42 = Scope %41 [] : usize
+  %43 = Prim Eq [%42 0:usize] : bool
+  %44 = Break L1 %43 : never
+  %45 = Block - : bool
+  %46 = Scope %45 [] : bool
+  %47 = LoanClose %1 : ()
+  %48 = LoanClose %37 : ()
+  %49 = Drop [%36] : ()
+  %50 = LoanEnd [%34] : ()
+  %51 = Intrinsic ParamOwned [1:i32] : bool
+  %52 = Drop [$1] : ()
+  %53 = Block - : ()
+  %54 = If %51 [%53 -] : ()
+  %55 = Release %56 Exit local $1 #2 : ()
+  %56 = Block %46 : bool
   summary kept [] borrows [$1]

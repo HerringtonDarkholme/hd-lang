@@ -4783,6 +4783,48 @@ mod tests {
         assert!(verify_owned(&after, &Counts).is_empty());
     }
 
+    /// Invariant 23: a write through a pointer reaches no shared cell that
+    /// nothing replaces, as the derivation reads it; a cell something
+    /// assigns stays reachable.
+    #[test]
+    fn a_write_through_a_pointer_keeps_an_unchanged_shared_cell() {
+        use super::{CaptureMode, PrimOp, ReadMode, local_flags, verify_owned};
+        let shared = |flags: u16| {
+            let mut b = TirBuilder::new(DefId::from_raw(4), BodyKind::Fn);
+            let n = NodeIdx::from_raw(1);
+            let blk = b.open_block();
+            let cell = b.local(Ty::I32, Symbol::from_raw(0), local_flags::PARAM, n);
+            let _pointer = b.local(Ty::I32, Symbol::from_raw(1), local_flags::PARAM, n);
+            let sub = b.open_sub(&[]);
+            let inner = b.open_block();
+            let root = b.close_block(inner, None, Ty::VOID, n);
+            b.capture(sub, cell);
+            b.close_sub(sub, root, Ty(43), n);
+            let v = read(&mut b, "[$0]", ReadMode::Borrow, n);
+            let one = b.const_value(Ty::I32, 1);
+            let place = b.place(&"[*$1]".parse().expect("place"));
+            b.emit(Tag::Store, place, one.0, Ty::VOID, n);
+            b.prim(PrimOp::Add as u32, &[v, one], Ty::I32, n);
+            let root = b.close_block(blk, None, Ty::VOID, n);
+            let mut body = b
+                .finish_tolerating(root, &[CaptureMode::Shared], &[22])
+                .expect("structurally valid");
+            body.local_flags[0] |= flags;
+            body
+        };
+        // The test body has no closure entry counts: only the borrow's
+        // finding matters here.
+        let across = |flags| {
+            verify_owned(&shared(flags), &Counts)
+                .iter()
+                .filter(|e| e.invariant == 23 && e.what.contains("lives across"))
+                .map(|e| e.inst)
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(across(0), []);
+        assert_eq!(across(local_flags::CAPTURED_ASSIGNED).len(), 1);
+    }
+
     /// Invariant 23: a decided mode for every read and an exit set in
     /// order.
     #[test]

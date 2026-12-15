@@ -178,13 +178,9 @@
     local.set $value'1
     block
       block
-        block
-          local.get $value'1
-          i32.eqz
-          br_if 1
-          br 0
-          unreachable
-        end
+        local.get $value'1
+        i32.eqz
+        br_if 0
         i32.const 1
         local.get $value'1
         i64.load $heap
@@ -195,15 +191,11 @@
     end
     block
       block
-        block
-          local.get $t3
-          i32.eqz
-          br_if 1
-          local.get $t2
-          local.set $value'2
-          br 0
-          unreachable
-        end
+        local.get $t3
+        i32.eqz
+        br_if 0
+        local.get $t2
+        local.set $value'2
         br 1
       end
     end
@@ -242,7 +234,7 @@
     global.set $stack
     return_call $"impl[K < Eq & Hash, V] IndexSet[K, V] for Map[K, V].index_set[string, i64]"
   )
-  (func $tally_match (param $counts i32) (param $t1 i32) (param $t2 i32) (local $t0 i32) (local $t3 i32) (local $seen i64) (local $value i32)
+  (func $tally_match (param $counts i32) (param $t1 i32) (param $t2 i32) (local $t0 i32) (local $value i32) (local $t4 i32) (local $seen i64) (local $t3 i32)
     ;; 10 |     counts[word] = match counts.get(&word).copied():
     global.get $stack
     global.get $stack_limit
@@ -283,42 +275,32 @@
     i32.add
     call $"impl[K < Eq & Hash, V] Map[K, V] #2.get_ref[string, i64]"
     local.set $value
-    block
-      block
-        block
-          local.get $value
-          i32.eqz
-          br_if 1
-          br 0
-          unreachable
-        end
-        i32.const 1
-        local.get $value
-        i64.load $heap
-        local.set $seen
-        local.set $t3
-        br 1
-      end
-    end
     local.get $t0
     i32.load $heap offset=8
-    local.tee $value
+    local.tee $t3
     if
-      local.get $value
+      local.get $t3
       call $rt:release_ref
     end
     block
       block
-        block
+        local.get $value
+        i32.eqz
+        br_if 0
+        i32.const 1
+        local.get $value
+        i64.load $heap
+        local.set $seen
+        local.set $t4
+        br 1
+      end
+    end
+    block
+      block
     ;; 11 |         .Some(seen) => seen + 1
-          local.get $t3
-          i32.eqz
-          br_if 1
-          br 0
-    ;; 10 |     counts[word] = match counts.get(&word).copied():
-          unreachable
-        end
-    ;; 11 |         .Some(seen) => seen + 1
+        local.get $t4
+        i32.eqz
+        br_if 0
         local.get $seen
         i64.const 1
         i64.add
@@ -388,7 +370,7 @@
     i32.add
     global.set $stack
   )
-  (func $tally (param $counts i32) (param $t1 i32) (param $t2 i32) (local $t0 i32) (local $t4 i32) (local $t3 i64) (local $value'1 i32) (local $value'2 i64)
+  (func $tally (param $counts i32) (param $t1 i32) (param $t2 i32) (local $t0 i32) (local $value'1 i32) (local $t5 i32) (local $t4 i64) (local $value'2 i64) (local $t3 i32)
     ;; 7 |     counts[word] = counts.get(&word).copied().unwrap_or(0) + 1
     global.get $stack
     global.get $stack_limit
@@ -429,52 +411,44 @@
     i32.add
     call $"impl[K < Eq & Hash, V] Map[K, V] #2.get_ref[string, i64]"
     local.set $value'1
-    block
-      block
-        block
-          local.get $value'1
-          i32.eqz
-          br_if 1
-          br 0
-          unreachable
-        end
-        i32.const 1
-        local.get $value'1
-        i64.load $heap
-        local.set $t3
-        local.set $t4
-        br 1
-      end
-    end
     local.get $t0
     i32.load $heap offset=8
-    local.tee $value'1
+    local.tee $t3
     if
-      local.get $value'1
+      local.get $t3
       call $rt:release_ref
     end
     block
       block
-        block
-          local.get $t4
-          i32.eqz
-          br_if 1
-          local.get $t3
-          local.set $value'2
-          br 0
-          unreachable
-        end
+        local.get $value'1
+        i32.eqz
+        br_if 0
+        i32.const 1
+        local.get $value'1
+        i64.load $heap
+        local.set $t4
+        local.set $t5
+        br 1
+      end
+    end
+    block
+      block
+        local.get $t5
+        i32.eqz
+        br_if 0
+        local.get $t4
+        local.set $value'2
         br 1
       end
     end
     local.get $value'2
     i64.const 1
     i64.add
-    local.set $t3
+    local.set $t4
     local.get $counts
     local.get $t2
     local.get $t1
-    local.get $t3
+    local.get $t4
     local.get $t0
     i32.const 16
     i32.add

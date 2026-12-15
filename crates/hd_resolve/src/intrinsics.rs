@@ -381,6 +381,21 @@ pub fn raw_addresses(key: &str) -> u8 {
     })
 }
 
+/// Whether intrinsic `key` makes a local reference from a raw address:
+/// every shape's result is an uncounted reference ([`Kind::Ref`]) and one
+/// parameter holds the address it is made from ([`Shape::addresses`]),
+/// as `Ptr.as_ref` and `Ptr.as_mut` declare. `false` for any other key.
+#[must_use]
+pub fn address_reference(key: &str) -> bool {
+    shapes(key).is_some_and(|shapes| {
+        !shapes.is_empty()
+            && shapes.iter().all(|shape| {
+                matches!(shape.ret, Kind::Ref { counted: false, .. })
+                    && shape.addresses.is_power_of_two()
+            })
+    })
+}
+
 /// The parameter whose storage every shape of intrinsic `key` returns a
 /// view of ([`Shape::view`]); `None` when any shape copies, or for any
 /// other key.

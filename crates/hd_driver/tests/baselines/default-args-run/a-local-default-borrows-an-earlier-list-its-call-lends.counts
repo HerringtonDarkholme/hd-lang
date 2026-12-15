@@ -66,8 +66,11 @@ pub fn main() -> void $ Console:
         x + y
     a := [1, 2, 3]
     println("${total(a)} ${total([5], 7)}")
+>   release List[i64] (last use)
+>   release List[i64] (last use)
 >   release string (last use)
     println("${named(Names { names: ["p", "q"] }, "ab")}")
 >   release std.rt_tests.stage_case.Names (last use)
 >   release string (last use)
     println("${longest(["x".repeat(2), "y"])} ${plain(2)}")
+>   release string (last use)

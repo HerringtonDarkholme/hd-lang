@@ -639,16 +639,24 @@ fn analyze(
             t.bad[l] = true;
         }
     }
+    let lends = lent_owners(b, cx, t);
+    for &(i, l) in &lends {
+        if topo.sub[i as usize] != 0 {
+            t.bad[l as usize] = true;
+        }
+    }
     // The frame candidates take the first bits, then cell locals from
     // every sub-body. Only the root may use physical frame slots.
     for cells in [false, true] {
-        for i in 0..n {
-            if b.tags[i] != Tag::Ref || (!cells && topo.sub[i] != 0) {
+        let refs = (0..n).filter(|&i| b.tags[i] == Tag::Ref).filter_map(|i| {
+            let l = b.local_in_place(b.data[i][0])?.idx();
+            Some((i, l))
+        });
+        let lent = lends.iter().map(|&(i, l)| (i as usize, l as usize));
+        for (i, l) in refs.chain(lent) {
+            if !cells && topo.sub[i] != 0 {
                 continue;
             }
-            let Some(l) = b.local_in_place(b.data[i][0]).map(hd_base::LocalId::idx) else {
-                continue;
-            };
             if t.bad[l] == cells && t.bit[l] == 0 && t.cands.len() < 64 {
                 t.bit[l] = Origins::bit(t.cands.len());
                 t.cands.push(u32_of(l));
@@ -668,7 +676,9 @@ fn analyze(
     fill(&mut t.held, locals, Origins::default());
     fill(&mut t.dep, n, Origins::default());
     fill(&mut t.ldep, locals, Origins::default());
-    addresses(b, cx, t);
+    if lends.is_empty() {
+        addresses(b, cx, t);
+    }
     index_loans(b, t);
     let mut ops = std::mem::take(&mut t.ops);
     let mut changed = true;
@@ -706,6 +716,36 @@ fn analyze(
     t.ops = ops;
     extra_cell_uses(b, cx, t, |_| true, &mut uses);
     root_uses(b, cx, t.undecided, &mut uses);
+}
+
+/// Each call that makes a reference from an address one local's own
+/// storage owns ([`Tables::owner`]), with that local. Which calls do is a
+/// declared fact, not a name: [`OwnCx::plain_result`] says the result is
+/// a plain reference, and [`OwnCx::raw_addresses`] marks the argument it
+/// is made from (`Ptr.as_ref`, `Ptr.as_mut`). The copy of
+/// `List.index_mut` reads `[$xs .buffer .ptr]` once sroa forwards `self`
+/// to `$xs`, where the call it was copied from passed `&mut xs`; the
+/// reference lends the local as that `Ref` did (rule 1), so the local is
+/// a candidate and what is stored through the reference is held by it
+/// (rule 2). An address no one local owns (two lists', or one read
+/// through a reference) lends nothing here, as before. Runs
+/// [`addresses`] when there is any such call.
+fn lent_owners(b: &Body, cx: &dyn OwnCx, t: &mut Tables) -> Vec<(u32, u32)> {
+    let made_from = |i: usize| {
+        let c = (b.tags[i] == Tag::Call).then(|| b.callee(i)).flatten()?;
+        let mask = cx.raw_addresses(&c);
+        (cx.plain_result(&c) && mask.is_power_of_two()).then(|| mask.trailing_zeros() as usize)
+    };
+    if !(0..b.len()).any(|i| made_from(i).is_some()) {
+        return Vec::new();
+    }
+    addresses(b, cx, t);
+    (0..b.len())
+        .filter_map(|i| {
+            let &v = b.call_args(i).get(made_from(i)?)?;
+            Some((u32_of(i), t.owner_of(v)?))
+        })
+        .collect()
 }
 
 /// Whether the root of `b` runs over a frame object: it has a suspension

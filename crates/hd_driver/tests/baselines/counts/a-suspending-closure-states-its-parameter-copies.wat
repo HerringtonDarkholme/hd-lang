@@ -3,7 +3,6 @@
   (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "retain" (func $retain (param i32)))
   (import "fixture" "rt:ctx_find" (func $rt:ctx_find (param i32 i64) (result i32)))
-  (import "fixture" "impl Duration.milliseconds" (func $"impl Duration.milliseconds" (param i64) (result i64)))
   (import "fixture" "sleep" (func $sleep (param i32 i64 i32 i32) (result i32)))
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "rt:cancel_child" (func $rt:cancel_child (param i32) (result i32)))
@@ -17,7 +16,7 @@
   (import "fixture" "heap" (memory $heap 129))
   (func $make (result i32)
     ;; 8 |     fn!(text: string) -> usize $ Clock:
-    i32.const 676 ;; &vtable[make#1]
+    i32.const 536 ;; &vtable[make#1]
   )
   (func $make#1'1 (param $frame i32) (param $env i32) (param $text.0 i32) (param $text.1 i32) (param $ctx i32) (result i32 i32) (local $t4 i32) (local $t5 i32) (local $t0 i32) (local $t2 i32) (local $t1 i32) (local $t3 i32)
     ;; 8 |     fn!(text: string) -> usize $ Clock:
@@ -115,8 +114,7 @@
           if
     ;; 9 |         sleep!(ms(1))
             local.get $t1
-            i64.const 1
-            call $"impl Duration.milliseconds"
+            i64.const 1000000
             i64.store $heap offset=16
     ;; 8 |     fn!(text: string) -> usize $ Clock:
           end
@@ -347,21 +345,6 @@
     i32.add
     global.set $stack
     return
-    local.get $frame
-    if
-      local.get $frame
-      local.get $frame
-      i32.load $heap offset=12
-      i32.const -129
-      i32.and
-      local.get $t2
-      i32.or
-      i32.store $heap offset=12
-    end
-    local.get $t0
-    i32.const 24
-    i32.add
-    global.set $stack
   )
   (func $make#1.poll (param $t0 i32) (result i32 i32) (local $t2 i32) (local $t1 i32)
     ;; 8 |     fn!(text: string) -> usize $ Clock:

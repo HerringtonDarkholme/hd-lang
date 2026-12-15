@@ -2,9 +2,9 @@
 # @build: v8 release
 # @helper: std/collections.list/impl[T] List[T].binary_search
 # `binary_search` takes the list as `&self`: its loop calls the element
-# comparison, which writes nothing (#2374). The first probe loads the
-# buffer address once after the nonempty guard. Later iterations reuse
-# it (#1706, #2909).
+# comparison, which writes nothing (#2374). Each entered trip uses
+# the same buffer. The base is read once before the loop, even on
+# an empty list (#1706, #2909).
 
 fn run(xs: &List[u32], x: u32) -> bool:
     xs.binary_search(&x).is_ok()

@@ -13,7 +13,6 @@
   (import "fixture" "rt:cancel_leave" (func $rt:cancel_leave (param i32 i32)))
   (import "fixture" "unsigned_width" (func $unsigned_width (param i64) (result i32)))
   (import "fixture" "rt:str" (func $rt:str (param i32) (result i32)))
-  (import "fixture" "write_unsigned_sized" (func $write_unsigned_sized (param i64 i32 i32)))
   (import "fixture" "println[string]" (func $"println[string]" (param i32 i32 i32 i32)))
   (import "fixture" "rt:frame'1" (func $rt:frame'1 (result i32)))
   (import "fixture" "rt:new/class-2" (func $rt:new/class-2 (param i32 i32) (result i32)))
@@ -22,7 +21,6 @@
   (import "fixture" "rt:frame'4" (func $rt:frame'4 (result i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
-  (import "fixture" "held_locks" (global $held_locks (mut i32)))
   (import "fixture" "tracing" (global $tracing (mut i32)))
   (import "fixture" "forbid" (global $forbid (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
@@ -86,7 +84,6 @@
           local.get $frame
           i32.load $heap offset=8
           local.set $t5
-        else
         end
         block
           block
@@ -125,23 +122,6 @@
                     i32.store $heap
                     i32.const 1
                     local.set $t4
-                    br 0
-                    local.get $t3
-                    i32.const 0
-                    i32.const 1
-                    i32.atomic.rmw.cmpxchg
-                    if
-                      i32.const 0
-                      local.set $t4
-                      br 1
-                    end
-                    global.get $held_locks
-                    i32.const 1
-                    i32.add
-                    global.set $held_locks
-                    i32.const 1
-                    local.set $t4
-                    br 0
                   end
                   local.get $t4
                   i32.eqz
@@ -622,21 +602,6 @@
     i32.add
     global.set $stack
     return
-    local.get $frame
-    if
-      local.get $frame
-      local.get $frame
-      i32.load $heap offset=12
-      i32.const -129
-      i32.and
-      local.get $t2
-      i32.or
-      i32.store $heap offset=12
-    end
-    local.get $t0
-    i32.const 32
-    i32.add
-    global.set $stack
   )
   (func $"impl[T] AsyncMutex[T].lock.poll" (param $t0 i32) (result i32 i64) (local $t2 i64) (local $t1 i32)
     ;; (no span)
@@ -774,7 +739,7 @@
       end
     end
   )
-  (func $main'1 (param $frame i32) (param $provider0 i32) (param $provider0.vtable i32) (result i32) (local $width i32) (local $t3 i32) (local $total i64) (local $t0 i32) (local $t2 i32) (local $t1 i32)
+  (func $main'1 (param $frame i32) (param $provider0 i32) (param $provider0.vtable i32) (result i32) (local $result.1 i32) (local $t3 i32) (local $total i64) (local $t0 i32) (local $t2 i32) (local $t1 i32)
     ;; 24 |     total := add!(2)
     global.get $stack
     global.get $stack_limit
@@ -828,12 +793,12 @@
         if
           local.get $frame
           i32.load $heap offset=8
-          local.set $width
+          local.set $result.1
         end
         block
           block
             block
-              local.get $width
+              local.get $result.1
               i32.const 1
               i32.eq
               if
@@ -845,7 +810,7 @@
               end
               i32.const 0
               local.set $provider0
-              local.get $width
+              local.get $result.1
               i32.const 1
               i32.eq
               if
@@ -887,7 +852,7 @@
                   br 2
                 end
                 i32.const 1
-                local.set $width
+                local.set $result.1
                 br 5
               end
               local.get $provider0
@@ -910,7 +875,7 @@
             local.set $provider0.vtable
             if
               i32.const 1
-              local.set $width
+              local.set $result.1
               br 4
             end
             local.get $provider0.vtable
@@ -931,21 +896,46 @@
     ;; 25 |     println("$total")
           local.get $total
           call $unsigned_width
-          local.tee $width
           local.tee $provider0.vtable
+          local.tee $result.1
           i32.const 16
           local.set $provider0
           if
-            local.get $provider0.vtable
+            local.get $result.1
             call $rt:str
             local.set $provider0
           end
-          local.get $total
-          local.get $provider0
-          local.get $width
-          call $write_unsigned_sized
           local.get $provider0
           local.get $provider0.vtable
+          i32.add
+          local.set $provider0.vtable
+          block
+            loop
+              local.get $provider0.vtable
+              i32.const 1
+              i32.sub
+              local.tee $provider0.vtable
+              local.get $total
+              i64.const 10
+              i64.rem_u
+              i32.wrap_i64
+              i32.const 255
+              i32.and
+              i32.const 48
+              i32.add
+              i32.store8 $heap
+              local.get $total
+              i64.const 10
+              i64.div_u
+              local.tee $total
+              i64.const 0
+              i64.eq
+              br_if 1
+              br 0
+            end
+          end
+          local.get $provider0
+          local.get $result.1
           local.get $t1
           i32.load $heap
           local.get $t1
@@ -1036,7 +1026,7 @@
     local.get $provider0.vtable
     i32.store $heap offset=16
     local.get $frame
-    local.get $width
+    local.get $result.1
     i32.store $heap offset=8
     local.get $frame
     local.get $frame
@@ -1055,21 +1045,6 @@
     i32.add
     global.set $stack
     return
-    local.get $frame
-    if
-      local.get $frame
-      local.get $frame
-      i32.load $heap offset=12
-      i32.const -129
-      i32.and
-      local.get $t2
-      i32.or
-      i32.store $heap offset=12
-    end
-    local.get $t0
-    i32.const 8
-    i32.add
-    global.set $stack
   )
   (func $main.poll (param $t0 i32) (result i32)
     ;; 24 |     total := add!(2)
@@ -1485,21 +1460,6 @@
     i32.add
     global.set $stack
     return
-    local.get $frame
-    if
-      local.get $frame
-      local.get $frame
-      i32.load $heap offset=12
-      i32.const -129
-      i32.and
-      local.get $t2
-      i32.or
-      i32.store $heap offset=12
-    end
-    local.get $t0
-    i32.const 16 ;; &TOTAL
-    i32.add
-    global.set $stack
   )
   (func $add.poll (param $t0 i32) (result i32 i64) (local $t2 i64) (local $t1 i32)
     ;; 18 |     TOTAL.lock!(fn!(t: &mut u64) -> u64:

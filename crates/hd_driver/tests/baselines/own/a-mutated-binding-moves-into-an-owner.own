@@ -408,21 +408,17 @@ fn own_after_mutation(p: Record, root: usize) -> Owner:
 >   local $2 s: Record [read assigned mutated]
 >   local $7 $ref: List[*dyn Inspectable] [assigned]
 >   local $8 $ref: List[*dyn Inspectable] [read assigned captured captured-assigned]
->   local $9 capacity: usize [read]
 >   local $10 capacity: usize [read]
 >   local $11 capacity: usize [read]
->   local $12 capacity: usize [read]
->   local $14 size: usize [:= read assigned]
->   local $15 index: usize [read assigned mutated]
->   local $16 byte: u8 [:= read assigned]
+>   local $13 capacity: usize [read]
+>   local $14 capacity: usize [read]
+>   local $16 capacity: usize [read]
 >   local $17 capacity: usize [read]
->   local $18 capacity: usize [read]
 >   local $19 capacity: usize [read]
 >   local $20 capacity: usize [read]
->   local $21 capacity: usize [read]
->   local $22 capacity: usize [read]
->   local $23 capacity: usize [read]
->   local $24 capacity: usize [read]
+>   local $22 size: usize [:= read assigned]
+>   local $23 index: usize [read assigned mutated]
+>   local $24 byte: u8 [:= read assigned]
 >   %0 = Read move [$0] : Record
 >   %1 = Intrinsic Empty [] : ()
 >   %2 = Store [$2] %0 : ()
@@ -432,45 +428,45 @@ fn own_after_mutation(p: Record, root: usize) -> Owner:
 >   %3 = Store [$2 .at] 0:usize : ()
     s.mutate()
 >   %4 = Read copy [$2 .size] : usize
->   %5 = Store [$14] %4 : ()
+>   %5 = Store [$22] %4 : ()
 >   %6 = Read copy [$2 .at] : usize
->   %7 = Store [$15] %6 : ()
->   %8 = Read copy [$15] : usize
->   %9 = Read copy [$14] : usize
+>   %7 = Store [$23] 0:usize : ()
+>   %8 = Read copy [$23] : usize
+>   %9 = Read copy [$22] : usize
 >   %10 = Prim Lt [%8 %9] : bool
 >   %11 = Read borrow [$2 .text] : string
->   %12 = Read copy [$15] : usize
+>   %12 = Read copy [$23] : usize
 >   %13 = Call std/rt.bytes/bytes_at[] (%11, %12) : u8
->   %14 = Store [$16] %13 : ()
->   %15 = Read copy [$16] : u8
+>   %14 = Store [$24] %13 : ()
+>   %15 = Read copy [$24] : u8
 >   %16 = Prim Ne [%15 32:u8] : bool
->   %17 = Read copy [$16] : u8
+>   %17 = Read copy [$24] : u8
 >   %18 = Prim Ne [%17 9:u8] : bool
 >   %19 = Block %18 : bool
 >   %20 = And %16 %19 : bool
->   %21 = Read copy [$16] : u8
+>   %21 = Read copy [$24] : u8
 >   %22 = Prim Ne [%21 10:u8] : bool
 >   %23 = Block %22 : bool
 >   %24 = And %20 %23 : bool
->   %25 = Read copy [$16] : u8
+>   %25 = Read copy [$24] : u8
 >   %26 = Prim Ne [%25 13:u8] : bool
 >   %27 = Block %26 : bool
 >   %28 = And %24 %27 : bool
->   %29 = Break L4 - : never
+>   %29 = Break L12 - : never
 >   %30 = Block - : never
 >   %31 = If %28 [%30 -] : ()
->   %32 = Read copy [$15] : usize
+>   %32 = Read copy [$23] : usize
 >   %33 = Prim Add [%32 1:usize] : usize
->   %34 = Store [$15] %33 : ()
+>   %34 = Store [$23] %33 : ()
 >   %35 = Block - : ()
->   %36 = Break L4 - : never
+>   %36 = Break L12 - : never
 >   %37 = Block - : ()
 >   %38 = If %10 [%35 %37] : ()
 >   %39 = Block - : ()
 >   %40 = Loop %39 - : ()
->   %41 = Read copy [$15] : usize
+>   %41 = Read copy [$23] : usize
 >   %42 = Store [$2 .at] %41 : ()
->   %43 = Break L5 - : never
+>   %43 = Break L13 - : never
 >   %44 = Block - : ()
 >   %45 = Scope %44 [] : ()
     start := s.at
@@ -486,96 +482,96 @@ fn own_after_mutation(p: Record, root: usize) -> Owner:
         present: true,
         depth: 0,
         steps: [],
->   %50 = Store [$12] 0:usize : ()
->   %51 = Read copy [$12] : usize
->   %52 = Store [$23] %51 : ()
->   %53 = Read copy [$23] : usize
->   %54 = Store [$24] %53 : ()
->   %55 = Read copy [$24] : usize
+>   %50 = Block - : ()
+>   %51 = Block - : ()
+>   %52 = Store [$19] 0:usize : ()
+>   %53 = Read copy [$19] : usize
+>   %54 = Store [$20] %53 : ()
+>   %55 = Read copy [$20] : usize
 >   %56 = Call std/rt.memory/size_of[i64] () : usize
 >   %57 = Call std/rt.memory/align_of[i64] () : usize
 >   %58 = Call std/rt.memory/room[] (%55, %56, %57) : usize
 >   %59 = NewStruct [%58] : Ptr[i64]
->   %60 = Read copy [$24] : usize
+>   %60 = Read copy [$20] : usize
 >   %61 = NewStruct [%59 %60] : Buffer[i64]
->   %62 = Break L12 %61 : never
+>   %62 = Break L9 %61 : never
 >   %63 = Block - : Buffer[i64]
 >   %64 = Scope %63 [] : Buffer[i64]
 >   %65 = NewStruct [%64 0:usize] : List[i64]
->   %66 = Break L13 %65 : never
+>   %66 = Break L10 %65 : never
 >   %67 = Block - : List[i64]
 >   %68 = Scope %67 [] : List[i64]
->   %69 = Break L3 %68 : never
+>   %69 = Break L11 %68 : never
 >   %70 = Block - : List[i64]
 >   %71 = Scope %70 [] : List[i64]
         names: [],
->   %72 = Store [$11] 0:usize : ()
->   %73 = Read copy [$11] : usize
->   %74 = Store [$21] %73 : ()
->   %75 = Read copy [$21] : usize
->   %76 = Store [$22] %75 : ()
->   %77 = Read copy [$22] : usize
+>   %72 = Block - : ()
+>   %73 = Block - : ()
+>   %74 = Store [$16] 0:usize : ()
+>   %75 = Read copy [$16] : usize
+>   %76 = Store [$17] %75 : ()
+>   %77 = Read copy [$17] : usize
 >   %78 = Call std/rt.memory/size_of[string] () : usize
 >   %79 = Call std/rt.memory/align_of[string] () : usize
 >   %80 = Call std/rt.memory/room[] (%77, %78, %79) : usize
 >   %81 = NewStruct [%80] : Ptr[string]
->   %82 = Read copy [$22] : usize
+>   %82 = Read copy [$17] : usize
 >   %83 = NewStruct [%81 %82] : Buffer[string]
->   %84 = Break L10 %83 : never
+>   %84 = Break L6 %83 : never
 >   %85 = Block - : Buffer[string]
 >   %86 = Scope %85 [] : Buffer[string]
 >   %87 = NewStruct [%86 0:usize] : List[string]
->   %88 = Break L11 %87 : never
+>   %88 = Break L7 %87 : never
 >   %89 = Block - : List[string]
 >   %90 = Scope %89 [] : List[string]
->   %91 = Break L2 %90 : never
+>   %91 = Break L8 %90 : never
 >   %92 = Block - : List[string]
 >   %93 = Scope %92 [] : List[string]
         open: 0,
         frames: [],
->   %94 = Store [$10] 0:usize : ()
->   %95 = Read copy [$10] : usize
->   %96 = Store [$19] %95 : ()
->   %97 = Read copy [$19] : usize
->   %98 = Store [$20] %97 : ()
->   %99 = Read copy [$20] : usize
+>   %94 = Block - : ()
+>   %95 = Block - : ()
+>   %96 = Store [$13] 0:usize : ()
+>   %97 = Read copy [$13] : usize
+>   %98 = Store [$14] %97 : ()
+>   %99 = Read copy [$14] : usize
 >   %100 = Call std/rt.memory/size_of[usize] () : usize
 >   %101 = Call std/rt.memory/align_of[usize] () : usize
 >   %102 = Call std/rt.memory/room[] (%99, %100, %101) : usize
 >   %103 = NewStruct [%102] : Ptr[usize]
->   %104 = Read copy [$20] : usize
+>   %104 = Read copy [$14] : usize
 >   %105 = NewStruct [%103 %104] : Buffer[usize]
->   %106 = Break L8 %105 : never
+>   %106 = Break L3 %105 : never
 >   %107 = Block - : Buffer[usize]
 >   %108 = Scope %107 [] : Buffer[usize]
 >   %109 = NewStruct [%108 0:usize] : List[usize]
->   %110 = Break L9 %109 : never
+>   %110 = Break L4 %109 : never
 >   %111 = Block - : List[usize]
 >   %112 = Scope %111 [] : List[usize]
->   %113 = Break L1 %112 : never
+>   %113 = Break L5 %112 : never
 >   %114 = Block - : List[usize]
 >   %115 = Scope %114 [] : List[usize]
         facts: Facts { items: box::[List[*dyn Inspectable]]([]) },
->   %116 = Store [$9] 0:usize : ()
->   %117 = Read copy [$9] : usize
->   %118 = Store [$17] %117 : ()
->   %119 = Read copy [$17] : usize
->   %120 = Store [$18] %119 : ()
->   %121 = Read copy [$18] : usize
+>   %116 = Block - : ()
+>   %117 = Block - : ()
+>   %118 = Store [$10] 0:usize : ()
+>   %119 = Read copy [$10] : usize
+>   %120 = Store [$11] %119 : ()
+>   %121 = Read copy [$11] : usize
 >   %122 = Call std/rt.memory/size_of[*dyn Inspectable] () : usize
 >   %123 = Call std/rt.memory/align_of[*dyn Inspectable] () : usize
 >   %124 = Call std/rt.memory/room[] (%121, %122, %123) : usize
 >   %125 = NewStruct [%124] : Ptr[*dyn Inspectable]
->   %126 = Read copy [$18] : usize
+>   %126 = Read copy [$11] : usize
 >   %127 = NewStruct [%125 %126] : Buffer[*dyn Inspectable]
->   %128 = Break L6 %127 : never
+>   %128 = Break L0 %127 : never
 >   %129 = Block - : Buffer[*dyn Inspectable]
 >   %130 = Scope %129 [] : Buffer[*dyn Inspectable]
 >   %131 = NewStruct [%130 0:usize] : List[*dyn Inspectable]
->   %132 = Break L7 %131 : never
+>   %132 = Break L1 %131 : never
 >   %133 = Block - : List[*dyn Inspectable]
 >   %134 = Scope %133 [] : List[*dyn Inspectable]
->   %135 = Break L0 %134 : never
+>   %135 = Break L2 %134 : never
 >   %136 = Block - : List[*dyn Inspectable]
 >   %137 = Scope %136 [] : List[*dyn Inspectable]
 >   %138 = Store [$7] %137 : ()
@@ -593,32 +589,66 @@ fn own_after_mutation(p: Record, root: usize) -> Owner:
 fn make_owner(text: string) -> Owner:
 > std/rt_tests.stage_case/make_owner
 >   local $0 text: string [param read]
->   local $4 capacity: usize [read]
 >   local $5 capacity: usize [read]
->   %0 = Retain %22 Entry local $0 #0 : ()
+>   local $6 capacity: usize [read]
+>   local $8 capacity: usize [read]
+>   local $9 capacity: usize [read]
+>   %0 = Retain %54 Entry local $0 #0 : ()
     p := Record { text: text, size: text.len(), at: 0, index: [], pending: [], held: 0 }
 >   %1 = Read borrow [$0] : string
 >   %2 = Call std/core/bytes_len[] (%1) : usize
->   %3 = Break L2 %2 : never
+>   %3 = Break L6 %2 : never
 >   %4 = Block - : usize
 >   %5 = Scope %4 [] : usize
->   %6 = Store [$5] 0:usize : ()
->   %7 = Read copy [$5] : usize
->   %8 = Call std/collections.list/impl[T] List[T].with_capacity[usize] (%7) : List[usize]
->   %9 = Break L1 %8 : never
->   %10 = Block - : List[usize]
->   %11 = Scope %10 [] : List[usize]
->   %12 = Store [$4] 0:usize : ()
->   %13 = Read copy [$4] : usize
->   %14 = Call std/collections.list/impl[T] List[T].with_capacity[usize] (%13) : List[usize]
->   %15 = Break L0 %14 : never
->   %16 = Block - : List[usize]
->   %17 = Scope %16 [] : List[usize]
->   %18 = Read move [$0] : string
->   %19 = Intrinsic Empty [] : ()
->   %20 = NewStruct [%18 %5 0:usize %11 %17 0:usize] : Record
->   %22 = Block %21 : Owner
+>   %6 = Block - : ()
+>   %7 = Block - : ()
+>   %8 = Store [$8] 0:usize : ()
+>   %9 = Read copy [$8] : usize
+>   %10 = Store [$9] %9 : ()
+>   %11 = Read copy [$9] : usize
+>   %12 = Call std/rt.memory/size_of[usize] () : usize
+>   %13 = Call std/rt.memory/align_of[usize] () : usize
+>   %14 = Call std/rt.memory/room[] (%11, %12, %13) : usize
+>   %15 = NewStruct [%14] : Ptr[usize]
+>   %16 = Read copy [$9] : usize
+>   %17 = NewStruct [%15 %16] : Buffer[usize]
+>   %18 = Break L3 %17 : never
+>   %19 = Block - : Buffer[usize]
+>   %20 = Scope %19 [] : Buffer[usize]
+>   %21 = NewStruct [%20 0:usize] : List[usize]
+>   %22 = Break L4 %21 : never
+>   %23 = Block - : List[usize]
+>   %24 = Scope %23 [] : List[usize]
+>   %25 = Break L5 %24 : never
+>   %26 = Block - : List[usize]
+>   %27 = Scope %26 [] : List[usize]
+>   %28 = Block - : ()
+>   %29 = Block - : ()
+>   %30 = Store [$5] 0:usize : ()
+>   %31 = Read copy [$5] : usize
+>   %32 = Store [$6] %31 : ()
+>   %33 = Read copy [$6] : usize
+>   %34 = Call std/rt.memory/size_of[usize] () : usize
+>   %35 = Call std/rt.memory/align_of[usize] () : usize
+>   %36 = Call std/rt.memory/room[] (%33, %34, %35) : usize
+>   %37 = NewStruct [%36] : Ptr[usize]
+>   %38 = Read copy [$6] : usize
+>   %39 = NewStruct [%37 %38] : Buffer[usize]
+>   %40 = Break L0 %39 : never
+>   %41 = Block - : Buffer[usize]
+>   %42 = Scope %41 [] : Buffer[usize]
+>   %43 = NewStruct [%42 0:usize] : List[usize]
+>   %44 = Break L1 %43 : never
+>   %45 = Block - : List[usize]
+>   %46 = Scope %45 [] : List[usize]
+>   %47 = Break L2 %46 : never
+>   %48 = Block - : List[usize]
+>   %49 = Scope %48 [] : List[usize]
+>   %50 = Read move [$0] : string
+>   %51 = Intrinsic Empty [] : ()
+>   %52 = NewStruct [%50 %5 0:usize %27 %49 0:usize] : Record
+>   %54 = Block %53 : Owner
     own_after_mutation(p, 0)
->   %21 = Call std/rt_tests.stage_case/own_after_mutation[] (%20, 0:usize) tail : Owner
+>   %53 = Call std/rt_tests.stage_case/own_after_mutation[] (%52, 0:usize) tail : Owner
 >   exit sub 0 drops [$0]
 >   summary kept [$0]

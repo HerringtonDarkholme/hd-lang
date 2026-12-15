@@ -400,7 +400,7 @@
                       i32.const 0
                       local.set $t1
                       local.get $n
-                      local.get $self.end
+                      i32.const 1
                       i32.store $heap
                       local.get $self.start
                       i32.const -2

@@ -190,13 +190,13 @@ impl Pipeline<'_> {
                     crate::opt::locals(f, arity);
                     crate::opt::blocks(f, arity);
                 }
-                if crate::opt::peel::run(f, arity, &mut || {}) {
-                    crate::opt::locals(f, arity);
-                    crate::opt::blocks(f, arity);
-                }
                 crate::opt::coalesce(f);
-                if crate::opt::version_loop_bounds(f) {
+                let (versioned, peeled) = crate::opt::version_loop_bounds(f, arity, &mut || {});
+                if versioned || peeled {
                     crate::opt::locals(f, arity);
+                    if peeled {
+                        crate::opt::blocks(f, arity);
+                    }
                     crate::opt::coalesce(f);
                 }
                 // Rule 15 across sets (`opt::buried`), twice: the local

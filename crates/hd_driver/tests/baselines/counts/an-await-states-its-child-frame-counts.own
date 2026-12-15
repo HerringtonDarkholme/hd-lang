@@ -7,23 +7,42 @@ use std.time.{Clock, ms, sleep}
 fn read!() -> i32 $ Clock:
     sleep!(ms(1))
 > app/main/read
->   local $0 count: i64 [read]
->   %0 = Retain %12 Cold row #0 : ()
->   %1 = Retain %12 Materialize row #0 : ()
->   %2 = Release %12 FrameDrop row #2 : ()
->   %3 = Release %12 FrameDrop child #2 : ()
->   %4 = Store [$0] 1:i64 : ()
->   %5 = Read copy [$0] : i64
->   %6 = Call std/time/impl Duration.milliseconds[] (%5) : Duration
->   %7 = Break L0 %6 : never
->   %8 = Block - : Duration
->   %9 = Scope %8 [] : Duration
->   %10 = Await std/time/sleep[] (%9) : ()
->   %11 = Release %10 Operation child #2 : ()
->   %12 = Block 7:i32 : i32
->   %13 = Return - #2 : never
+>   %0 = Retain %61 Cold row #0 : ()
+>   %1 = Retain %61 Materialize row #0 : ()
+>   %2 = Release %61 FrameDrop row #2 : ()
+>   %3 = Release %61 FrameDrop child #2 : ()
+>   %4 = Block - : ()
+>   %5 = Block - : ()
+>   %6 = Block - : ()
+>   %7 = Unreachable  : never
+>   %37 = Block - : never
+>   %38 = If 0:bool [%37 -] : ()
+>   %39 = Block - : ()
+>   %40 = Block - : ()
+>   %41 = Block - : ()
+>   %42 = Block - : ()
+>   %43 = Block - : ()
+>   %44 = Block - : ()
+>   %45 = Block - : ()
+>   %46 = Unreachable  : never
+>   %47 = Block - : never
+>   %48 = If 0:bool [%47 -] : ()
+>   %49 = Block - : ()
+>   %50 = Block - : ()
+>   %51 = Coerce 1000000:i64 [Identity -] : i64
+>   %52 = Break L0 %51 : never
+>   %53 = Block - : i64
+>   %54 = Scope %53 [] : i64
+>   %55 = NewStruct [%54] : Duration
+>   %56 = Break L3 %55 : never
+>   %57 = Block - : Duration
+>   %58 = Scope %57 [] : Duration
+>   %59 = Await std/time/sleep[] (%58) : ()
+>   %60 = Release %59 Operation child #2 : ()
+>   %61 = Block 7:i32 : i32
+>   %62 = Return - #2 : never
 >   summary none
->   cancel %10 releases [%4294967295]
+>   cancel %59 releases [%4294967295]
     7
 
 fn stored!() -> i32 $ Clock:

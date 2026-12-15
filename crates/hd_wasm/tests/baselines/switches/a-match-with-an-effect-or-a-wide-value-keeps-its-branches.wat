@@ -5,14 +5,9 @@
     ;; 22 |     match c:
     block
       block
-        block
     ;; 23 |         .Red =>
-          local.get $c
-          br_if 1
-          br 0
-    ;; 22 |     match c:
-          unreachable
-        end
+        local.get $c
+        br_if 0
     ;; 24 |             println("red")
         i32.const 425 ;; &"red"
         i32.const 3
@@ -32,15 +27,9 @@
     ;; 29 |     match c:
     block
       block
-        block
     ;; 30 |         .Red => k
-          local.get $c
-          br_if 1
-          br 0
-    ;; 29 |     match c:
-          unreachable
-        end
-    ;; 30 |         .Red => k
+        local.get $c
+        br_if 0
         local.get $k
     ;; 29 |     match c:
         return
@@ -63,7 +52,6 @@
                   local.get $c
                   br_table 0 1 2 3 4 5
     ;; 40 |     match c:
-                  unreachable
                 end
                 i32.const 1000000
                 return

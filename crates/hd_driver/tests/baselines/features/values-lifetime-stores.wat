@@ -4,12 +4,11 @@
   (import "fixture" "impl[K < Eq & Hash, V] IndexSet[K, V] for Map[K, V].index_set[string, &User]" (func $"impl[K < Eq & Hash, V] IndexSet[K, V] for Map[K, V].index_set[string, &User]" (param i32 i32 i32 i32)))
   (import "fixture" "impl[T] List[T].reserve_for[&User]" (func $"impl[T] List[T].reserve_for[&User]" (param i32 i32)))
   (import "fixture" "rt:panic" (func $rt:panic))
-  (import "fixture" "impl[T] List[T].with_capacity[&User]" (func $"impl[T] List[T].with_capacity[&User]" (param i32) (result i32 i32 i32)))
+  (import "fixture" "room" (func $room (param i32 i32 i32) (result i32)))
   (import "fixture" "impl[T] List[T].push[&User]" (func $"impl[T] List[T].push[&User]" (param i32 i32)))
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "rt:map_seed" (func $rt:map_seed (result i64)))
   (import "fixture" "impl[K < Eq & Hash, V] Map[K, V].with_capacity_seeded[string, &User]" (func $"impl[K < Eq & Hash, V] Map[K, V].with_capacity_seeded[string, &User]" (param i32 i64) (result i32 i32 i32 i32 i32 i64)))
-  (import "fixture" "impl[T, I < Unsigned] Index[I] for List[T].index[&User, usize]" (func $"impl[T, I < Unsigned] Index[I] for List[T].index[&User, usize]" (param i32 i32) (result i32)))
   (import "fixture" "release_value[List[&User]]" (func $"release_value[List[&User]]" (param i32)))
   (import "fixture" "release_value[Map[string, &User]]" (func $"release_value[Map[string, &User]]" (param i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
@@ -113,21 +112,21 @@
     local.get $t4
     i32.store $heap offset=28
     i32.const 0
-    call $"impl[T] List[T].with_capacity[&User]"
+    i32.const 4
+    i32.const 4
+    call $room
     local.set $t1
-    local.set $t2
-    local.set $t3
     local.get $t0
     i64.const 0
     i64.store $heap offset=32
     local.get $t0
-    local.get $t3
+    local.get $t1
     i32.store $heap offset=40
     local.get $t0
-    local.get $t2
+    i32.const 0
     i32.store $heap offset=44
     local.get $t0
-    local.get $t1
+    i32.const 0
     i32.store $heap offset=48
     local.get $t0
     i32.const 1
@@ -254,24 +253,48 @@
       call $rt:release_ref
     end
     ;; 22 |     seen[0].name.len() + seen[1].name.len() + by.len()
-    local.get $t0
-    i32.const 40
-    i32.add
     i32.const 0
-    call $"impl[T, I < Unsigned] Index[I] for List[T].index[&User, usize]"
-    i32.load $heap
-    i32.load $heap offset=4
     local.get $t0
-    i32.const 40
-    i32.add
-    i32.const 1
-    call $"impl[T, I < Unsigned] Index[I] for List[T].index[&User, usize]"
+    i32.load $heap offset=48
+    i32.ge_u
+    if
+      i32.const 590 ;; &"index-out-of-bounds"
+      i32.const 19
+      i32.const 609 ;; &"list index out of bounds"
+      i32.const 24
+      i32.const 0
+      call_indirect $table0 (param i32 i32 i32 i32)
+      unreachable
+    end
+    local.get $t0
+    i32.load $heap offset=40
     i32.load $heap
     i32.load $heap offset=4
+    local.set $t1
+    i32.const 1
+    local.get $t0
+    i32.load $heap offset=48
+    i32.ge_u
+    if
+      i32.const 590 ;; &"index-out-of-bounds"
+      i32.const 19
+      i32.const 609 ;; &"list index out of bounds"
+      i32.const 24
+      i32.const 0
+      call_indirect $table0 (param i32 i32 i32 i32)
+      unreachable
+    end
+    local.get $t0
+    i32.load $heap offset=40
+    i32.load $heap offset=4
+    i32.load $heap offset=4
+    local.set $t2
     local.get $t0
     i32.const 40
     i32.add
     call $"release_value[List[&User]]"
+    local.get $t1
+    local.get $t2
     i32.add
     local.get $t0
     i32.load $heap offset=100

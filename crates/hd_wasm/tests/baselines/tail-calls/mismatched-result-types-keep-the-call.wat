@@ -16,8 +16,6 @@
     local.get $n
     call $stop
     unreachable
-    ;; 12 |     if n > 0:
-    unreachable
   )
   (func $stop (param $n i64)
     ;; 9 |     panic("stop {n}")

@@ -103,6 +103,22 @@ fn takes_count(b: &Body, topo: &Topology, cx: &dyn OwnCx, i: usize, op: &Operand
         || (b.tags[i] == Tag::Coerce && super::retains::took_source(b, topo, i))
 }
 
+/// The `Ref` whose loan value `v` carries: `v` itself, or the result a
+/// `Scope` or `Block` yields, on to its `Ref`. `None` for a loan of any
+/// other value, whose first word is no place.
+fn loan_ref(b: &Body, mut v: u32) -> Option<u32> {
+    loop {
+        match b.tags.get(v as usize)? {
+            Tag::Ref => return Some(v),
+            // A scope's first word is its block; a block's second, the
+            // value it yields.
+            Tag::Scope => v = b.data[v as usize][0],
+            Tag::Block => v = b.data[v as usize][1],
+            _ => return None,
+        }
+    }
+}
+
 /// Per value of `b`: whether a use consumes it, its last use by index (a
 /// `Ref` of it lives to its `LoanEnd`), and how many uses it has besides drops.
 fn value_uses(b: &Body, topo: &Topology, cx: &dyn OwnCx) -> (Vec<bool>, Vec<u32>, Vec<u32>) {
@@ -122,7 +138,8 @@ fn value_uses(b: &Body, topo: &Topology, cx: &dyn OwnCx) -> (Vec<bool>, Vec<u32>
         }
         if b.tags[i] == Tag::LoanEnd
             && let Root::Value(r) = b.view(b.data[i][0]).root
-            && let Root::Value(v) = b.view(b.data[r as usize][0]).root
+            && let Some(made) = loan_ref(b, r)
+            && let Root::Value(v) = b.view(b.data[made as usize][0]).root
         {
             last[v as usize] = last[v as usize].max(u32_of(i));
         }

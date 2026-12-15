@@ -1,0 +1,14 @@
+# test: a closure that changes a captured variable, called through a type parameter with a `&` argument that refers to that variable, panics at the write, also where the call's code is copied
+# Spec 13 Conflicts Through Aliases: ref.excl.alias.shared-variable, ref.excl.alias.conflict.
+use std.ops.FnMut
+
+fn apply[F < FnMut(&i64) -> i64](mut f: F, r: &i64) -> i64:
+    f(&*r)
+
+tests:
+    it("the argument's loan holds the variable during the call"):
+        let count: i64 = 1
+        _ := apply(fn(v: &i64) -> i64:
+            count += 1 # panic: borrow-conflict
+            *v
+        , &count)

@@ -155,16 +155,12 @@
     local.set $t0
     block
       block
-        block
     ;; 15 |         .Completed(value) => value.len()
-          local.get $t0
-          br_if 1
-          local.get $key.0
-          local.set $value.1
-          br 0
+        local.get $t0
+        br_if 0
+        local.get $key.0
+        local.set $value.1
     ;; 14 |     match block_on(fetch(key)):
-          unreachable
-        end
         br 1
       end
     end
@@ -278,16 +274,12 @@
     end
     block
       block
-        block
     ;; 28 |         .Completed(value) => value.len()
-          local.get $t1
-          br_if 1
-          local.get $key.1
-          local.set $value.1
-          br 0
+        local.get $t1
+        br_if 0
+        local.get $key.1
+        local.set $value.1
     ;; 27 |     match block_on(pending):
-          unreachable
-        end
         br 1
       end
     end
@@ -317,16 +309,12 @@
     local.set $t0
     block
       block
-        block
     ;; 21 |         .Completed(value) => value.len()
-          local.get $t0
-          br_if 1
-          local.get $key.0
-          local.set $value.1
-          br 0
+        local.get $t0
+        br_if 0
+        local.get $key.0
+        local.set $value.1
     ;; 20 |     match block_on(pending):
-          unreachable
-        end
         br 1
       end
     end

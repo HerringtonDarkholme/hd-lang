@@ -281,6 +281,24 @@ pub(super) fn run(b: &mut Body, cx: &dyn super::Cx) -> Result<(), String> {
         let mut calls = Vec::new();
         // Blocks follow their contents. Forward the closest genuine
         // conditional through nested scopes in one reverse pass.
+        // A canonical loop guard is not a conditional use within
+        // a trip. Its other arm leaves the loop. Just as for a guard
+        // followed by straight-line code, every completed iteration
+        // takes the non-exiting arm. This is a profitability decision
+        // only: load_key still proves safety on the zero-trip path.
+        // The direct statements and guard arms are disjoint per loop.
+        let mut entered = vec![false; b.len()];
+        for (row, &tag) in b.tags.iter().enumerate() {
+            if tag == Tag::Loop
+                && let Some((test, _, [a, bails])) = hd_tir::own::loop_test(b, u32_of(row))
+                && a != bails
+            {
+                let body = b.record(b.data[test as usize][1])[usize::from(a)];
+                if body != NONE {
+                    entered[body as usize] = true;
+                }
+            }
+        }
         let mut conditional = vec![false; b.len()];
         #[cfg(test)]
         super::scans(b.len());
@@ -294,7 +312,8 @@ pub(super) fn run(b: &mut Body, cx: &dyn super::Cx) -> Result<(), String> {
                 continue;
             }
             conditional[i] = match b.tags[owner as usize] {
-                Tag::If | Tag::Match | Tag::And | Tag::Or => true,
+                Tag::If => !entered[block as usize],
+                Tag::Match | Tag::And | Tag::Or => true,
                 Tag::Loop => false,
                 _ => conditional[owner as usize],
             };
@@ -321,7 +340,11 @@ pub(super) fn run(b: &mut Body, cx: &dyn super::Cx) -> Result<(), String> {
                                 .intrinsic(x)
                                 .is_none_or(|name| !PURE.contains(&name.as_str()))
                     }
-                    Tag::CallValue | Tag::Intrinsic => true,
+                    Tag::CallValue => true,
+                    // Apply the same pure-operation test to dedicated
+                    // TIR primitives as to named intrinsics. In particular,
+                    // a flag query does not imply a call-clobbered region.
+                    Tag::Intrinsic => kill,
                     _ => false,
                 }
             {
@@ -655,9 +678,7 @@ impl LoopFacts<'_, '_> {
             // under register pressure. An inner loop or conditional
             // may never demand a value that would stay live across
             // every call. Reconsider the read at its own loop instead.
-            if self.crosses_call
-                && (self.conditional[x as usize] || lists.topo.loop_of[x as usize] != self.l)
-            {
+            if self.crosses_call && lists.topo.loop_of[x as usize] != self.l {
                 continue;
             }
             let Some(key) = self.load_key(x, self.first.saturating_sub(1)) else {
@@ -666,7 +687,6 @@ impl LoopFacts<'_, '_> {
             if !self.ready(self.defs.local(key)) || !self.read_only && !self.frozen(key) {
                 continue;
             }
-            claimed[x as usize] = true;
             let ty = b.ty[x as usize];
             let group = groups
                 .entry((key, ty, b.data[x as usize][1]))
@@ -676,6 +696,19 @@ impl LoopFacts<'_, '_> {
                 });
             out[*group].2.push(x);
         }
+        // Charge the live range once per value. A conditional use of an
+        // already demanded load costs no extra live-in. This also covers
+        // a conditional use before the first unconditional one. Preserve
+        // order and keep different read modes in separate groups.
+        out.retain(|(_, _, loads)| {
+            if self.crosses_call && loads.iter().all(|&x| self.conditional[x as usize]) {
+                return false;
+            }
+            for &x in loads {
+                claimed[x as usize] = true;
+            }
+            true
+        });
         out
     }
 

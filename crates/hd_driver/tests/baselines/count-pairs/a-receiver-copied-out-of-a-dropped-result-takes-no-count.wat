@@ -16,13 +16,9 @@
     local.set $s.1
     block
       block
-        block
-          local.get $s.0
-          i32.eqz
-          br_if 1
-          br 0
-          unreachable
-        end
+        local.get $s.0
+        i32.eqz
+        br_if 0
         br 1
       end
       i32.const 331 ;; &"first"

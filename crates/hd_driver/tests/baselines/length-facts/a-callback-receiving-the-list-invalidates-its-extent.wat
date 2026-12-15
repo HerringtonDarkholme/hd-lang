@@ -508,85 +508,95 @@
   (import "fixture" "release_value[List[usize]]" (func $"release_value[List[usize]]" (param i32)))
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 4 funcref))
-  (func $probe_changed (param $n i32) (result i32) (local $t0 i32) (local $value i32) (local $size i32) (local $t1 i32) (local $t2 i32) (local $sum i32)
+  (func $probe_changed (param $n i32) (result i32) (local $t1 i32) (local $value i32) (local $t0 i32) (local $sum i32)
     ;; ...
     ;; 15 |     for i in 0..n:
     i32.const 0
     local.set $value
     block
-      local.get $value
-      local.get $n
-      i32.ge_u
-      br_if 0
-      local.get $value
-      local.tee $t0
+      local.get $t0
+      i32.const 16 ;; &"heap-exhausted"
+      i32.shr_u
       i32.const 1
       i32.add
-      local.set $value
-    ;; 16 |         sum += xs[i]
-      local.get $t0
-      local.get $t1
-      i32.load $heap offset=56
-      local.tee $size
-      i32.ge_u
+      memory.size $heap
+      i32.lt_u
       if
-        i32.const 516 ;; &"index-out-of-bounds"
-        i32.const 19
-        i32.const 535 ;; &"list index out of bounds"
-        i32.const 24
-        i32.const 1
-        call_indirect $table0 (param i32 i32 i32 i32)
-        unreachable
-      end
-      local.get $sum
-      local.get $t1
-      i32.load $heap offset=48
-      local.tee $t2
-      local.get $t0
-      i32.const 4
-      i32.mul
-      i32.add
-      i32.load $heap
-      i32.add
-      local.set $sum
-    ;; 15 |     for i in 0..n:
-      loop
-        local.get $value
         local.get $n
-        i32.ge_u
-        br_if 1
-        local.get $value
-        local.tee $t0
-        i32.const 1
-        i32.add
-        local.set $value
-    ;; 16 |         sum += xs[i]
         local.get $t0
-        local.get $size
-        i32.ge_u
+        i32.load $heap offset=56
+        i32.le_u
         if
-          i32.const 516 ;; &"index-out-of-bounds"
-          i32.const 19
-          i32.const 535 ;; &"list index out of bounds"
-          i32.const 24
-          i32.const 1
-          call_indirect $table0 (param i32 i32 i32 i32)
-          unreachable
-        end
-        local.get $sum
-        local.get $t2
-        local.get $t0
-        i32.const 4
-        i32.mul
-        i32.add
-        i32.load $heap
-        i32.add
-        local.set $sum
+          block
+            loop
+              local.get $value
+              local.get $n
+              i32.ge_u
+              br_if 1
+              local.get $value
+              local.tee $t1
+              i32.const 1
+              i32.add
+              local.set $value
+    ;; 16 |         sum += xs[i]
+              local.get $sum
+              local.get $t0
+              i32.load $heap offset=48
+              local.get $t1
+              i32.const 4
+              i32.mul
+              i32.add
+              i32.load $heap
+              i32.add
+              local.set $sum
     ;; 15 |     for i in 0..n:
-        br 0
+              br 0
+            end
+          end
+          br 2
+        end
+      end
+      block
+        loop
+          local.get $value
+          local.get $n
+          i32.ge_u
+          br_if 1
+          local.get $value
+          local.tee $t1
+          i32.const 1
+          i32.add
+          local.set $value
+    ;; 16 |         sum += xs[i]
+          local.get $t1
+          local.get $t0
+          i32.load $heap offset=56
+          i32.ge_u
+          if
+            i32.const 516 ;; &"index-out-of-bounds"
+            i32.const 19
+            i32.const 535 ;; &"list index out of bounds"
+            i32.const 24
+            i32.const 1
+            call_indirect $table0 (param i32 i32 i32 i32)
+            unreachable
+          end
+          local.get $sum
+          local.get $t0
+          i32.load $heap offset=48
+          local.get $t1
+          i32.const 4
+          i32.mul
+          i32.add
+          i32.load $heap
+          i32.add
+          local.set $sum
+    ;; 15 |     for i in 0..n:
+          br 0
+        end
       end
     end
-    local.get $t1
+    local.get $t0
     i32.const 48
     i32.add
     call $"release_value[List[usize]]"

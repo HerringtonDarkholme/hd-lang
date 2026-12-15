@@ -182,6 +182,7 @@ pub mod opt {
     };
     pub mod bounds {
         pub use crate::opt::bounds::{rewrite, run};
+        pub use crate::opt::version_loop_bounds;
     }
     pub mod branch_shapes {
         pub use crate::opt::branch_shapes::run;

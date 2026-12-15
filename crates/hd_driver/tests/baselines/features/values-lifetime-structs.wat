@@ -31,10 +31,6 @@
     i32.store $heap offset=12
     block
       block
-        block
-          br 0
-          unreachable
-        end
         local.get $other.0
         i32.const 8
         i32.add
@@ -53,16 +49,10 @@
   (func $word (param $t i32) (param $fallback i32) (result i32)
     ;; 19 |     match t:
     block
-      block
     ;; 20 |         Token.Word(w) => w
-        local.get $t
-        i32.eqz
-        br_if 1
-        br 0
-    ;; 19 |     match t:
-        unreachable
-      end
-    ;; 20 |         Token.Word(w) => w
+      local.get $t
+      i32.eqz
+      br_if 0
       local.get $t
     ;; 19 |     match t:
       return

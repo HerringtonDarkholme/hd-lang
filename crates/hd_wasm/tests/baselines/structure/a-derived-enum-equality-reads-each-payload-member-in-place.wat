@@ -7,26 +7,19 @@
   (import "fixture" "Seg.structure handle 1" (func $"Seg.structure handle 1" (result i32)))
   (import "fixture" "Seg.structure handle 1 0" (func $"Seg.structure handle 1 0" (result i32)))
   (import "fixture" "Seg.structure handle 1 1" (func $"Seg.structure handle 1 1" (result i32)))
-  (import "fixture" "P.structure handle 0" (func $"P.structure handle 0" (result i32)))
-  (import "fixture" "P.structure handle 0 0" (func $"P.structure handle 0 0" (result i32)))
-  (import "fixture" "P.structure handle 0 1" (func $"P.structure handle 0 1" (result i32)))
   (import "fixture" "Seg.structure handle 1 2" (func $"Seg.structure handle 1 2" (result i32)))
   (import "fixture" "heap" (memory $heap 1))
   (import "fixture" "table0" (table $table0 17 funcref))
-  (func $"derive Eq for Seg.eq" (param $self i32) (param $other i32) (result i32) (local $value i32) (local $w i32) (local $t3 i32) (local $t4 i32) (local $t0 i32) (local $t1 i32) (local $t2 i32)
+  (func $"derive Eq for Seg.eq" (param $self i32) (param $other i32) (result i32) (local $value i32) (local $t0 i32) (local $t1 i32) (local $t2 i32)
     block
       block
         block
           block
             block
-              block
     ;; (no span)
-                local.get $self
-                i32.load $heap
-                br_if 1
-                br 0
-                unreachable
-              end
+              local.get $self
+              i32.load $heap
+              br_if 0
               call $"Seg.structure handle 0"
               local.set $t0
               block
@@ -110,13 +103,9 @@
                     block
                       block
                         block
-                          block
-                            local.get $other
-                            i32.load $heap
-                            br_if 1
-                            br 0
-                            unreachable
-                          end
+                          local.get $other
+                          i32.load $heap
+                          br_if 0
                           local.get $other
                           i32.const 8
                           i32.add
@@ -129,7 +118,6 @@
                         i32.const 42
                         i32.const 15
                         call_indirect $table0 (param i32 i32 i32 i32)
-                        unreachable
                         unreachable
                       end
                       local.get $self
@@ -234,7 +222,6 @@
                           i32.load $heap
                           br_if 0
                           br 1
-                          unreachable
                         end
                         local.get $other
                         i32.const 8
@@ -248,7 +235,6 @@
                       i32.const 43
                       i32.const 15
                       call_indirect $table0 (param i32 i32 i32 i32)
-                      unreachable
                       unreachable
                     end
                     local.get $value
@@ -307,12 +293,11 @@
                           i32.load $heap
                           br_if 0
                           br 1
-                          unreachable
                         end
                         local.get $other
                         i32.const 24
                         i32.add
-                        local.set $w
+                        local.set $t0
                         br 1
                       end
                       i32.const 1674 ;; &"structure-variant-mismatch"
@@ -322,151 +307,10 @@
                       i32.const 15
                       call_indirect $table0 (param i32 i32 i32 i32)
                       unreachable
-                      unreachable
                     end
-                    block
-                      block
-                        block
-                          block
-                            call $"P.structure handle 0"
-                            local.set $t0
-                            block
-                              local.get $t0
-                              i32.eqz
-                              br_if 0
-                              local.get $t0
-                              i32.const 8
-                              i32.sub
-                              local.tee $t1
-                              i32.load $heap
-                              local.tee $t2
-                              i32.const 1
-                              i32.gt_u
-                              if
-                                local.get $t1
-                                local.get $t2
-                                i32.const 1
-                                i32.sub
-                                i32.store $heap
-                              else
-                                local.get $t2
-                                if
-                                  local.get $t0
-                                  call $rt:release_ref
-                                end
-                              end
-                            end
-                            call $"P.structure handle 0 0"
-                            local.set $t0
-                            block
-                              local.get $t0
-                              i32.eqz
-                              br_if 0
-                              local.get $t0
-                              i32.const 8
-                              i32.sub
-                              local.tee $t1
-                              i32.load $heap
-                              local.tee $t2
-                              i32.const 1
-                              i32.gt_u
-                              if
-                                local.get $t1
-                                local.get $t2
-                                i32.const 1
-                                i32.sub
-                                i32.store $heap
-                              else
-                                local.get $t2
-                                if
-                                  local.get $t0
-                                  call $rt:release_ref
-                                end
-                              end
-                            end
-                            block
-                              block
-                                block
-                                  block
-                                    local.get $value
-                                    f64.load $heap
-                                    local.get $w
-                                    f64.load $heap
-                                    f64.eq
-                                    br_if 1
-                                    br 2
-                                  end
-                                end
-                                br 1
-                              end
-                              block
-                                br 4
-                              end
-                            end
-                            call $"P.structure handle 0 1"
-                            local.get $value
-                            i32.const 8
-                            i32.add
-                            local.set $value
-                            local.set $t0
-                            block
-                              local.get $t0
-                              i32.eqz
-                              br_if 0
-                              local.get $t0
-                              i32.const 8
-                              i32.sub
-                              local.tee $t1
-                              i32.load $heap
-                              local.tee $t2
-                              i32.const 1
-                              i32.gt_u
-                              if
-                                local.get $t1
-                                local.get $t2
-                                i32.const 1
-                                i32.sub
-                                i32.store $heap
-                              else
-                                local.get $t2
-                                if
-                                  local.get $t0
-                                  call $rt:release_ref
-                                end
-                              end
-                            end
-                            block
-                              block
-                                block
-                                  block
-                                    local.get $w
-                                    i32.const 8
-                                    i32.add
-                                    local.set $t0
-                                    local.get $value
-                                    f64.load $heap
-                                    local.get $t0
-                                    f64.load $heap
-                                    f64.eq
-                                    br_if 1
-                                    br 2
-                                  end
-                                end
-                                br 1
-                              end
-                              block
-                                br 4
-                              end
-                            end
-                            br 1
-                          end
-                        end
-                        i32.const 1
-                        local.set $t3
-                        br 1
-                      end
-                    end
-                    local.get $t3
+                    local.get $value
+                    local.get $t0
+                    call $"derive Eq for P.eq"
                     br_if 1
                     br 2
                   end
@@ -520,7 +364,6 @@
                           i32.load $heap
                           br_if 0
                           br 1
-                          unreachable
                         end
                         local.get $other
                         i32.const 40
@@ -535,151 +378,10 @@
                       i32.const 15
                       call_indirect $table0 (param i32 i32 i32 i32)
                       unreachable
-                      unreachable
                     end
-                    block
-                      block
-                        block
-                          block
-                            call $"P.structure handle 0"
-                            local.set $t0
-                            block
-                              local.get $t0
-                              i32.eqz
-                              br_if 0
-                              local.get $t0
-                              i32.const 8
-                              i32.sub
-                              local.tee $t1
-                              i32.load $heap
-                              local.tee $t2
-                              i32.const 1
-                              i32.gt_u
-                              if
-                                local.get $t1
-                                local.get $t2
-                                i32.const 1
-                                i32.sub
-                                i32.store $heap
-                              else
-                                local.get $t2
-                                if
-                                  local.get $t0
-                                  call $rt:release_ref
-                                end
-                              end
-                            end
-                            call $"P.structure handle 0 0"
-                            local.set $t0
-                            block
-                              local.get $t0
-                              i32.eqz
-                              br_if 0
-                              local.get $t0
-                              i32.const 8
-                              i32.sub
-                              local.tee $t1
-                              i32.load $heap
-                              local.tee $t2
-                              i32.const 1
-                              i32.gt_u
-                              if
-                                local.get $t1
-                                local.get $t2
-                                i32.const 1
-                                i32.sub
-                                i32.store $heap
-                              else
-                                local.get $t2
-                                if
-                                  local.get $t0
-                                  call $rt:release_ref
-                                end
-                              end
-                            end
-                            block
-                              block
-                                block
-                                  block
-                                    local.get $self
-                                    f64.load $heap
-                                    local.get $other
-                                    f64.load $heap
-                                    f64.eq
-                                    br_if 1
-                                    br 2
-                                  end
-                                end
-                                br 1
-                              end
-                              block
-                                br 4
-                              end
-                            end
-                            call $"P.structure handle 0 1"
-                            local.get $self
-                            i32.const 8
-                            i32.add
-                            local.set $self
-                            local.set $t0
-                            block
-                              local.get $t0
-                              i32.eqz
-                              br_if 0
-                              local.get $t0
-                              i32.const 8
-                              i32.sub
-                              local.tee $t1
-                              i32.load $heap
-                              local.tee $t2
-                              i32.const 1
-                              i32.gt_u
-                              if
-                                local.get $t1
-                                local.get $t2
-                                i32.const 1
-                                i32.sub
-                                i32.store $heap
-                              else
-                                local.get $t2
-                                if
-                                  local.get $t0
-                                  call $rt:release_ref
-                                end
-                              end
-                            end
-                            block
-                              block
-                                block
-                                  block
-                                    local.get $other
-                                    i32.const 8
-                                    i32.add
-                                    local.set $other
-                                    local.get $self
-                                    f64.load $heap
-                                    local.get $other
-                                    f64.load $heap
-                                    f64.eq
-                                    br_if 1
-                                    br 2
-                                  end
-                                end
-                                br 1
-                              end
-                              block
-                                br 4
-                              end
-                            end
-                            br 1
-                          end
-                        end
-                        i32.const 1
-                        local.set $t4
-                        br 1
-                      end
-                    end
-                    local.get $t4
+                    local.get $self
+                    local.get $other
+                    call $"derive Eq for P.eq"
                     br_if 1
                     br 2
                   end
