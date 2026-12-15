@@ -1,0 +1,109 @@
+# expect-stdout: 10
+# expect-stdout: 106
+# expect-stdout: 5 10
+# expect-stdout: 2 1
+# test: a `&mut self` method copied into a loop sees every write its earlier runs made: a cursor whose bound grows on exhaustion, a cursor with an exhaustion observer, a counter with an Option field, a nested struct, and a generic swap
+# Spec 14 Inline Hints: annot.inline.meaning (issue #3152).
+use std.meta.inline
+
+struct Position:
+    at: usize
+    stop: usize
+
+impl Position:
+    @inline
+    fn next(&mut self) -> usize?:
+        if self.at >= self.stop:
+            return .None
+        item := self.at
+        self.at = item + 1
+        .Some(item)
+
+fn extended(xs: &List[i32], stop: usize, later: usize) -> i32:
+    let mut cursor = Position { at: 0, stop: stop }
+    let total = +0
+    while true:
+        let .Some(item) = cursor.next() else:
+            if cursor.stop >= later:
+                break
+            cursor.stop = later
+            continue
+        total += xs[item]
+    total
+
+fn observed(limit: usize, exhausted: fn() -> usize) -> usize:
+    let result: usize = 0
+    let mut pos = Position { at: 1, stop: limit }
+    while true:
+        let .Some(item) = pos.next() else:
+            result += exhausted()
+            break
+        result += item
+    result
+
+struct Best:
+    seen: i64?
+    count: i64
+
+impl Best:
+    @inline
+    fn see(&mut self, x: i64) -> void:
+        self.count += 1
+        self.seen = match self.seen:
+            .None => .Some(x)
+            .Some(y) => .Some(y)
+
+fn best(n: i64) -> i64:
+    let mut b = Best { seen: .None, count: 0 }
+    let mut i: i64 = 0
+    while i < n:
+        b.see(i)
+        i += 1
+    match b.seen:
+        .Some(y) => b.count + y
+        .None => b.count
+
+struct Span:
+    lo: i64
+    hi: i64
+
+struct Range2:
+    outer: Span
+    steps: i64
+
+impl Range2:
+    fn widen(&mut self, x: i64) -> void:
+        self.outer.hi += x
+        self.steps += 1
+
+fn widen(n: i64) -> i64:
+    let mut r = Range2 { outer: Span { lo: 0, hi: 0 }, steps: 0 }
+    let mut i: i64 = 0
+    while i < n:
+        r.widen(i)
+        i += 1
+    r.outer.hi + r.steps
+
+struct Pair[T]:
+    first: T
+    second: T
+
+impl[T < Copy] Pair[T]:
+    fn swap(&mut self) -> void:
+        t := self.first
+        self.first = self.second
+        self.second = t
+
+fn swaps(n: i64) -> i64:
+    let mut p = Pair::[i64] { first: 1, second: 2 }
+    let mut i: i64 = 0
+    while i < n:
+        p.swap()
+        i += 1
+    p.first
+
+pub fn main() -> void $ Console:
+    println(extended(&[1, 2, 3, 4, 5], 2, 4))
+    println(observed(4, fn() -> usize: 100))
+    println("${best(5)} ${widen(4)}")
+    println("${swaps(3)} ${swaps(4)}")

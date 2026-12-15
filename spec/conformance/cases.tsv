@@ -8441,6 +8441,7 @@ std/validate/coverage/deque-validation-visits-invalid-elements.hd	runtime	accept
 std/collections/set-deque-and-heap-values/collection-clone-bounds.hd	runtime	accept	std/collections.md#r-std-collections.struct.value
 std/collections/heap/heap-noncopy-hole-sift.hd	runtime	accept	std/collections.md#r-std-collections.heap.surface-borrowed
 lang/annotations/typed-derivation/handles/metadata-record-clones-own-their-collections.hd	runtime	accept	lang/14-annotations.md#r-annot.structure.decl
+lang/annotations/inline-meaning/a-copied-mut-self-method-in-a-loop-sees-each-write.hd	runtime	accept	lang/14-annotations.md#r-annot.inline.meaning
 lang/annotations/inline-meaning/a-copied-mut-self-method-sees-its-earlier-writes.hd	runtime	accept	lang/14-annotations.md#r-annot.inline.meaning
 std/collections/clone-elements/filled.hd	runtime	accept	std/collections.md#r-std-collections.list.filled.clone-elements
 std/collections/clone-elements/resize.hd	runtime	accept	std/collections.md#r-std-collections.list.resize.clone-elements
