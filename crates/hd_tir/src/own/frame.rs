@@ -2300,20 +2300,24 @@ fn step_val(
     // `&mut` of a local whose type holds a reference (`ref.generic.store`,
     // `ref.lifetime.store.call`), so that local holds them: a candidate
     // the reference points into, or the local a `Ref`'s place lies in. A
-    // `&mut` a local holds (`r := &mut ps; put(r, &q)`) points where its
-    // origins say.
+    // `&mut` a local holds (`r := &mut ps; put(r, &q)`, a copied callee's
+    // `&mut` parameter) points where its origins say, and what it takes is
+    // a reference: a suspension stored so (`list.push(size(&a))`) is built
+    // by the counting constructor, which keeps its referents' cells.
     if call {
         for op in ops.iter() {
             let v = op.value as usize;
+            let made = b.tags[v] == Tag::Ref;
             if Ref(op.value).as_inst().is_none()
-                || !(b.tags[v] == Tag::Ref && b.data[v][1] & crate::ir::ref_word::MUT != 0
-                    || b.tags[v] != Tag::Ref && cx.mutable_ref(b.ty[v]))
+                || !(made && b.data[v][1] & crate::ir::ref_word::MUT != 0
+                    || !made && cx.mutable_ref(b.ty[v]))
             {
                 continue;
             }
             let others = ops
                 .iter()
                 .filter(|o| o.value != op.value)
+                .filter(|o| made || b.value_ty(o.value).is_some_and(|ty| cx.holds_ref(ty)))
                 .filter(|o| match (tag, op.role, o.role) {
                     (Tag::Call, Role::Arg(into), Role::Arg(from)) => b
                         .callee(i)
@@ -2330,7 +2334,7 @@ fn step_val(
                     changed |= t.grow_fact(Column::Held, l, others.clone());
                 }
             }
-            if b.tags[v] == Tag::Ref
+            if made
                 && let Some(l) = b.local_in_place(b.data[v][0]).map(hd_base::LocalId::idx)
                 && holds(cx, b.local_ty[l])
             {
