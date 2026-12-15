@@ -556,7 +556,6 @@ std/collections.list/impl[T < Clone] List[T].last#0 [string]
 std/path_parts_internal/impl Cursor.next_span#0
 std/rt.alloc/metadata#0
 std/meta/Structure.structure tuple.structure handle 0 2#2 [std.fs.StoredFile, std.fs.FileId]
-std/core/impl[T < Hash] Hash for &T.hash#0 [u64, std.rt.hash.FoldHasher]
 std/rt.cycle/suspect#0
 std/fs/open#0
 std/rt.alloc/grown#0

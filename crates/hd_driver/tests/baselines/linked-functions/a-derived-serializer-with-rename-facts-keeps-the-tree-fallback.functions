@@ -226,7 +226,6 @@ std/encoding.json/impl[P < TextPolicy, L < TextLayout] TextWriter[P, L].matching
 std/collections.map/impl[K < Eq & Hash, V] Map[K, V] #2.rehash#0 [string, bool]
 std/meta/Structure.structure tuple.structure handle 2#0 [std.encoding.json.Json]
 std/encoding.json/impl JsonWriter.container_path#0
-std/core/impl[T < Hash] Hash for &T.hash#0 [usize, std.rt.hash.FoldHasher]
 std/encoding.serde/enum_tagging#0
 std/rt.alloc/claim#0
 std/meta/Structure.structure tuple.structure handle 1#0 [std.encoding.json.Json]
