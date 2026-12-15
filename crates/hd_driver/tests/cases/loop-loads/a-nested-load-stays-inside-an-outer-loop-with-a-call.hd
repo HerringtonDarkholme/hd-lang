@@ -1,8 +1,8 @@
 # @dump: wat
 # @build: wasmtime release
-# #2374: both loops call only `mix`, which writes nothing its caller
-# reaches, so the buffer pointer leaves the outer loop: it loads once,
-# before both.
+# #2374, #2909: mix cannot write the list. The length leaves both
+# loops. The inner loop may never execute, so keep the buffer pointer
+# out of the inner loop without extending it across outer iterations.
 use std.meta.inline
 
 @inline(.Never)

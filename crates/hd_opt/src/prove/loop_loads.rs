@@ -55,6 +55,9 @@
 //! is an induction's, as `Lists::loop_accesses` does: O(n + Σ marked
 //! members per loop), not every instruction of a nest per enclosing loop.
 //! Each definition a key follows is computed once ([`super::places`]).
+//! Control dependence takes one reverse pass. Call markers share the
+//! writer preorder, adding one binary search per loop body block
+//! and one constant-time profitability check per candidate.
 //! The scoped-writer census adds O(n) storage and at most two destination queries
 //! per store; prefix counts answer intervening writes without rescanning.
 //! A marked read costs one walk of its place's words. Private record
@@ -211,6 +214,9 @@ struct LoopFacts<'a, 'b> {
     /// All writers preserve direct reads through a fixed shared formal.
     /// Unscoped raw writes still invalidate intervening guard proofs.
     parameter_stable: bool,
+    /// A call can require the backend to preserve loop-live registers.
+    crosses_call: bool,
+    conditional: &'a [bool],
     /// Whether a local lives in a cell or slot of the loop's sub-body.
     cell: &'a dyn Fn(usize) -> bool,
 }
@@ -272,6 +278,27 @@ pub(super) fn run(b: &mut Body, cx: &dyn super::Cx) -> Result<(), String> {
         // Each pairs an instruction with its preorder number, sorted.
         let (mut writers, mut loads, mut guards) = (Vec::new(), Vec::new(), Vec::new());
         let mut unscoped = Vec::new();
+        let mut calls = Vec::new();
+        // Blocks follow their contents. Forward the closest genuine
+        // conditional through nested scopes in one reverse pass.
+        let mut conditional = vec![false; b.len()];
+        #[cfg(test)]
+        super::scans(b.len());
+        for i in (0..b.len()).rev() {
+            let block = f.topo.blk[i];
+            if block == NONE {
+                continue;
+            }
+            let owner = f.topo.owner[block as usize];
+            if owner == NONE {
+                continue;
+            }
+            conditional[i] = match b.tags[owner as usize] {
+                Tag::If | Tag::Match | Tag::And | Tag::Or => true,
+                Tag::Loop => false,
+                _ => conditional[owner as usize],
+            };
+        }
         let mut pointer_places = HashMap::default();
         for i in 0..b.len() {
             let kill = !plain(i);
@@ -286,6 +313,20 @@ pub(super) fn run(b: &mut Body, cx: &dyn super::Cx) -> Result<(), String> {
                 continue;
             }
             let in_loop = f.topo.loop_of[i] != NONE;
+            if in_loop
+                && match b.tags[i] {
+                    Tag::Call => {
+                        !lists.calls_panic(x)
+                            && lists
+                                .intrinsic(x)
+                                .is_none_or(|name| !PURE.contains(&name.as_str()))
+                    }
+                    Tag::CallValue | Tag::Intrinsic => true,
+                    _ => false,
+                }
+            {
+                calls.push((e, x));
+            }
             if kill {
                 writers.push((e, x));
                 let pointer = !scoped
@@ -308,6 +349,7 @@ pub(super) fn run(b: &mut Body, cx: &dyn super::Cx) -> Result<(), String> {
         }
         writers.sort_stable();
         unscoped.sort_stable();
+        calls.sort_stable();
         loads.sort_stable();
         guards.sort_stable();
         let mut claimed = vec![false; b.len()];
@@ -336,6 +378,8 @@ pub(super) fn run(b: &mut Body, cx: &dyn super::Cx) -> Result<(), String> {
                 first,
                 read_only,
                 parameter_stable,
+                crosses_call: f.nest.loop_holds(u32_of(l), &calls),
+                conditional: &conditional,
                 cell: &cell,
             };
             decided.extend(facts.guards(&guards));
@@ -605,6 +649,15 @@ impl LoopFacts<'_, '_> {
         let mut groups = HashMap::default();
         for &x in body {
             if claimed[x as usize] {
+                continue;
+            }
+            // As in LLVM MachineLICM, avoid speculative cheap reads
+            // under register pressure. An inner loop or conditional
+            // may never demand a value that would stay live across
+            // every call. Reconsider the read at its own loop instead.
+            if self.crosses_call
+                && (self.conditional[x as usize] || lists.topo.loop_of[x as usize] != self.l)
+            {
                 continue;
             }
             let Some(key) = self.load_key(x, self.first.saturating_sub(1)) else {
