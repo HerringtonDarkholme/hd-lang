@@ -1,0 +1,49 @@
+# @dump: counts stdout wat
+# @build: release
+# A body that stores its borrowed parameter into a local it lends `&mut`
+# borrows the caller's value whether it is copied or called (#3143): the
+# copy's result is a scalar read through the reference, no alias of it.
+# A write of the counted field through the reference still owns.
+use std.cli.{Args, args}
+use std.meta.inline
+
+struct Record:
+    text: string
+    n: i64
+
+fn identity(value: &mut Record) -> &mut Record:
+    value
+
+@inline(.Always)
+fn copied(text: string) -> i64:
+    let mut value = Record { text, n: 1 }
+    view := identity(&mut value)
+    view.n += 3
+    view.n
+
+@inline(.Never)
+fn called(text: string) -> i64:
+    let mut value = Record { text, n: 1 }
+    view := identity(&mut value)
+    view.n += 3
+    view.n
+
+@inline(.Always)
+fn replaced(text: string) -> usize:
+    let mut value = Record { text, n: 1 }
+    view := identity(&mut value)
+    view.text = "fresh"
+    view.text.len()
+
+pub fn main() -> void $ Console + Args:
+    rounds := args().get(0).and_then(fn(value): value.parse::[i64]().ok()).unwrap_or(10)
+    text := "b" + "eta"
+    let total: i64 = 0
+    for _ in 0..rounds:
+        total += copied(text)
+    for _ in 0..rounds:
+        total += called(text)
+    let length: usize = 0
+    for _ in 0..rounds:
+        length += replaced(text)
+    println("$total $length ${text.len()}")

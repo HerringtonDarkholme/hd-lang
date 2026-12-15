@@ -816,7 +816,8 @@ fn scan(b: &Body, cx: &dyn OwnCx, t: &mut Tables, constructors: &[u32]) {
     let (counts, last): (Vec<u32>, Vec<u32>) = t.v.iter().map(|f| (f.uses, f.user)).unzip();
     let calls = local_lending_calls(b, cx, &counts, &last);
     let origins = frame_reference_origins(b, constructors, || {});
-    let frame_lends = frame_lending_roots(b, cx, &origins.roots, &neutral);
+    let reads = b.forwarding_reads(constructors, || {});
+    let frame_lends = frame_lending_roots(b, cx, &origins.roots, &reads, &neutral);
     t.reference_roots = origins.roots;
     // Preserve the existing source paths for mutable descriptors unless
     // their complete use graph proves they only change trivial fields.
@@ -2581,10 +2582,15 @@ fn count_neutral_stores_with(
 /// Mutable descriptors passed to calls keep ownership.
 /// The origin index turns every def-use edge into one constant-time check.
 /// Reference facts are queried once per distinct type, not once per use.
+///
+/// `reads` gives each value the `Read` it forwards ([`Body::forwarding_reads`]):
+/// a copied callee's result `Scope` over `view.n` is that read's value, as
+/// independent of the address as the read is. Empty for none.
 pub(crate) fn frame_lending_roots(
     b: &Body,
     cx: &dyn OwnCx,
     roots: &[u32],
+    reads: &[u32],
     neutral: &[bool],
 ) -> Vec<bool> {
     let mut lends = vec![true; b.local_ty.len()];
@@ -2644,11 +2650,17 @@ pub(crate) fn frame_lending_roots(
                 continue;
             };
             // An independently owned value read through the address ends
-            // that address use at the read. If the read later borrows,
-            // its indexed source is protected by the lifetime solver.
-            if Ref(op.value).as_inst().is_some()
-                && b.tags[op.value as usize] == Tag::Read
-                && !references(b.ty[op.value as usize]).0
+            // that address use at the read, and so does each value that
+            // forwards the read (a copied body's result). If the read later
+            // borrows, its indexed source is protected by the lifetime solver.
+            let read = match Ref(op.value).as_inst() {
+                Some(_) if b.tags[op.value as usize] == Tag::Read => op.value,
+                Some(_) => reads.get(op.value as usize).copied().unwrap_or(NONE),
+                None => NONE,
+            };
+            if read != NONE
+                && b.tags[read as usize] == Tag::Read
+                && !references(b.ty[read as usize]).0
             {
                 continue;
             }
@@ -3563,6 +3575,7 @@ mod lending_tests {
                 &body,
                 &ReadOnly,
                 &mutable_roots,
+                &[],
                 &count_neutral_stores(&body, &ReadOnly),
             );
             assert!(lends.iter().all(|&allowed| !allowed));
@@ -3604,7 +3617,7 @@ mod lending_tests {
                 assert!(expected.iter().all(|&value| roots[value] == source.raw()));
                 let neutral = count_neutral_stores(&body, &ReadOnly);
                 let (lends, queries) = crate::ir::flow::work::measure(|| {
-                    frame_lending_roots(&body, &ReadOnly, &roots, &neutral)
+                    frame_lending_roots(&body, &ReadOnly, &roots, &[], &neutral)
                 });
                 assert!(lends[source.idx()]);
                 assert_eq!(
@@ -3675,7 +3688,7 @@ mod lending_tests {
                     "one fact query independent of write count or depth"
                 );
                 assert!(stores.iter().all(|&i| neutral[i]));
-                assert!(frame_lending_roots(&body, &ReadOnly, &roots, &neutral)[source.idx()]);
+                assert!(frame_lending_roots(&body, &ReadOnly, &roots, &[], &neutral)[source.idx()]);
 
                 // One write through another pointer leaves the local's
                 // field storage and must keep its owner, even for i32.
@@ -3687,7 +3700,9 @@ mod lending_tests {
                 body.extra.push(u32_of(words.len()));
                 body.extra.extend(words);
                 body.data[i][0] = record;
-                assert!(!frame_lending_roots(&body, &ReadOnly, &roots, &neutral)[source.idx()]);
+                assert!(
+                    !frame_lending_roots(&body, &ReadOnly, &roots, &[], &neutral)[source.idx()]
+                );
             }
         }
         Ok(())
@@ -3725,6 +3740,7 @@ mod lending_tests {
             &body,
             &ReadOnly,
             &roots,
+            &[],
             &count_neutral_stores(&body, &ReadOnly),
         );
         assert!(!lends[left.idx()] && !lends[right.idx()]);
