@@ -2157,6 +2157,22 @@ fn holds(cx: &dyn OwnCx, ty: hd_types::Ty) -> bool {
     cx.holds_ref(ty) || cx.holds_suspension(ty)
 }
 
+/// Whether call `i` keeps its argument `k` in its result alone: a
+/// compiler-supplied address derivation (`Ptr.offset`, `string_bytes`,
+/// `Ptr.as_ref`, `Ptr.as_mut`) whose result's origins take the argument's
+/// ([`step_val`]), so that a use of the result that lets it escape lets
+/// the argument escape. LLVM's `CaptureTracking` follows such a call's
+/// result in place of counting the call as a capture
+/// (`isIntrinsicReturningPointerAliasingArgumentWithoutCapturing`).
+fn derives_result(b: &Body, cx: &dyn OwnCx, t: &Tables, i: usize, k: u32) -> bool {
+    let Some(c) = (b.tags[i] == Tag::Call).then(|| b.callee(i)).flatten() else {
+        return false;
+    };
+    let derived = u8::try_from(k).is_ok_and(|k| cx.call_memory(&c) == CallMemory::Derive(k))
+        || cx.plain_result(&c) && cx.raw_addresses(&c) == 1u32.checked_shl(k).unwrap_or(0);
+    derived && holds(cx, b.ty[i]) && !owns_referents(b, cx, t, i)
+}
+
 /// Whether call `i`'s result keeps its own count of everything it points
 /// to: all its references are counted (`*T`), and a counted reference is
 /// made only from a counted one, never from the local references the call
@@ -2287,7 +2303,9 @@ fn step_val(
         for op in ops.iter() {
             let kept = match (tag, op.role) {
                 (Tag::Intrinsic, _) => true,
-                (Tag::Call | Tag::CallValue, Role::Arg(k)) => super::keeps_arg(b, cx, i, k),
+                (Tag::Call | Tag::CallValue, Role::Arg(k)) => {
+                    super::keeps_arg(b, cx, i, k) && !derives_result(b, cx, t, i, k)
+                }
                 _ => false,
             };
             if kept {

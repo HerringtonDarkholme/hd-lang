@@ -1,0 +1,75 @@
+# @dump: counts stdout wat
+# @build: release
+# A consumer copied into its caller (#3142) reads its adapter's items
+# through `Ptr.offset` and `Ptr.as_ref`. Those calls keep their address
+# argument only in their result, so the closure's shared `seen` stays a
+# frame cell, as it does when `sum` is called: no count per round.
+# A callee that writes the closure field through its `&mut` keeps the
+# count, and so does a closure pushed onto a list that outlives the round.
+use std.cli.{Args, args}
+use std.meta.inline
+use std.iter.Iterator
+
+@inline(.Always)
+fn sum[I < Iterator[i64]](source: I) -> i64:
+    let mut cursor = source
+    let total: i64 = 0
+    while true:
+        match cursor.next():
+            .Some(item) => total += item
+            .None => break
+    total
+
+fn summed(rounds: i64) -> void $ Console:
+    readings := [1i64, 2, 3, 4]
+    let total: i64 = 0
+    let seen: usize = 0
+    for round in 0..rounds:
+        mapped := readings.span()
+            .iter()
+            .map(fn(value: &i64) -> i64:
+                seen += 1
+                *value * round
+            )
+        total += sum(mapped)
+    println("$total $seen")
+
+struct Stepper:
+    step: fn(i64) -> i64
+
+@inline(.Never)
+fn reset(stepper: &mut Stepper) -> void:
+    stepper.step = fn(value: i64) -> i64: value
+
+fn written(rounds: i64) -> void $ Console:
+    let seen: usize = 0
+    let total: i64 = 0
+    for round in 0..rounds:
+        let mut stepper = Stepper {
+            step: fn(value: i64) -> i64:
+                seen += 1
+                value * round
+        }
+        total += (stepper.step)(2)
+        reset(&mut stepper)
+        total += (stepper.step)(1)
+    println("$total $seen")
+
+fn kept(rounds: i64) -> void $ Console:
+    let seen: usize = 0
+    let mut steps: List[fn(i64) -> i64] = []
+    for round in 0..rounds:
+        steps.push(fn(value: i64) -> i64:
+            seen += 1
+            value * round
+        )
+    let total: i64 = 0
+    for step in steps.span().iter():
+        total += step(2)
+    println("$total $seen")
+
+pub fn main() -> void $ Console + Args:
+    rounds := args().get(0).and_then(fn(value): value.parse::[i64]().ok()).unwrap_or(10)
+    summed(rounds)
+    written(rounds)
+    kept(rounds)
