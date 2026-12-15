@@ -656,7 +656,6 @@
   (import "fixture" "check_equal[i64]" (func $"check_equal[i64]" (param i64 i64 i32 i32)))
   (import "fixture" "check_equal[f64?]" (func $"check_equal[f64?]" (param i32 f64 i32 f64 i32 i32)))
   (import "fixture" "alloc" (func $alloc (param i32) (result i32)))
-  (import "fixture" "impl[T] List[T].reserve_for[string]" (func $"impl[T] List[T].reserve_for[string]" (param i32 i32)))
   (import "fixture" "release_value[List[u8]]" (func $"release_value[List[u8]]" (param i32)))
   (import "fixture" "impl[T] List[T].sort_by[i64, scalar_sort#closure1]" (func $"impl[T] List[T].sort_by[i64, scalar_sort#closure1]" (param i32 i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
@@ -694,19 +693,19 @@
     end
     i64.const 0
   )
-  (func $main (local $nan f64) (local $block i32) (local $t0 i32) (local $t1 i32) (local $t2 i32)
+  (func $main (local $nan f64) (local $block i32) (local $t0 i32)
     ;; 33 |     assert_equal(integer_min(-4i64, 3i64), -4i64)
     global.get $stack
     global.get $stack_limit
     i32.sub
-    i32.const 80
+    i32.const 160
     i32.lt_u
     if
       call $rt:panic
       unreachable
     end
     global.get $stack
-    i32.const 80
+    i32.const 160
     i32.sub
     local.tee $t0
     global.set $stack
@@ -777,7 +776,15 @@
     local.get $block
     i32.const 8
     i32.add
-    local.set $block
+    local.tee $block
+    i64.const 3
+    i64.store $heap
+    local.get $block
+    i64.const -4
+    i64.store $heap offset=8
+    local.get $block
+    i64.const 1
+    i64.store $heap offset=16
     ;; 33 |     assert_equal(integer_min(-4i64, 3i64), -4i64)
     local.get $t0
     i64.const 0
@@ -792,7 +799,7 @@
     i32.const 3
     i32.store $heap offset=12
     local.get $t0
-    i32.const 0
+    i32.const 3
     i32.store $heap offset=16
     local.get $t0
     i32.const 1
@@ -809,199 +816,15 @@
     local.get $t0
     i32.const 1
     i32.store $heap offset=36
-    local.get $t0
-    i32.load $heap offset=16
-    local.set $block
-    local.get $t0
-    i32.load $heap offset=12
-    local.get $block
-    i32.le_u
-    if
-      i32.const 1
-      i32.const -1
-      local.get $block
-      i32.sub
-      i32.gt_u
-      if
-        i32.const 76 ;; &"heap-exhausted"
-        i32.const 14
-        i32.const 247 ;; &"collection capacity does not fit the address space"
-        i32.const 50
-        i32.const 2
-        call_indirect $table0 (param i32 i32 i32 i32)
-        unreachable
-      end
-      local.get $block
-      i32.const 1
-      i32.add
-      local.set $t1
-      local.get $t0
-      i32.const 8
-      i32.add
-      local.get $t1
-      call $"impl[T] List[T].reserve_for[string]"
-    end
-    local.get $t0
-    i32.load $heap offset=8
-    local.get $block
-    i32.const 8
-    i32.mul
-    i32.add
-    i64.const 3
-    i64.store $heap
-    local.get $t0
-    local.get $block
-    i32.const 1
-    i32.add
-    i32.store $heap offset=16
-    local.get $t0
-    i32.load $heap offset=16
-    local.set $block
-    local.get $t0
-    i32.load $heap offset=12
-    local.get $block
-    i32.le_u
-    if
-      i32.const 1
-      i32.const -1
-      local.get $block
-      i32.sub
-      i32.gt_u
-      if
-        i32.const 76 ;; &"heap-exhausted"
-        i32.const 14
-        i32.const 247 ;; &"collection capacity does not fit the address space"
-        i32.const 50
-        i32.const 2
-        call_indirect $table0 (param i32 i32 i32 i32)
-        unreachable
-      end
-      local.get $block
-      i32.const 1
-      i32.add
-      local.set $t1
-      local.get $t0
-      i32.const 8
-      i32.add
-      local.get $t1
-      call $"impl[T] List[T].reserve_for[string]"
-    end
-    local.get $t0
-    i32.load $heap offset=8
-    local.get $block
-    i32.const 8
-    i32.mul
-    i32.add
-    i64.const -4
-    i64.store $heap
-    local.get $t0
-    local.get $block
-    i32.const 1
-    i32.add
-    i32.store $heap offset=16
-    local.get $t0
-    i32.load $heap offset=16
-    local.set $block
-    local.get $t0
-    i32.load $heap offset=12
-    local.get $block
-    i32.le_u
-    if
-      i32.const 1
-      i32.const -1
-      local.get $block
-      i32.sub
-      i32.gt_u
-      if
-        i32.const 76 ;; &"heap-exhausted"
-        i32.const 14
-        i32.const 247 ;; &"collection capacity does not fit the address space"
-        i32.const 50
-        i32.const 2
-        call_indirect $table0 (param i32 i32 i32 i32)
-        unreachable
-      end
-      local.get $block
-      i32.const 1
-      i32.add
-      local.set $t1
-      local.get $t0
-      i32.const 8
-      i32.add
-      local.get $t1
-      call $"impl[T] List[T].reserve_for[string]"
-    end
-    local.get $t0
-    i32.load $heap offset=8
-    local.get $block
-    i32.const 8
-    i32.mul
-    i32.add
-    i64.const 1
-    i64.store $heap
-    local.get $t0
-    local.get $block
-    i32.const 1
-    i32.add
-    i32.store $heap offset=16
-    local.get $t0
-    i32.load $heap offset=8
-    local.set $block
-    local.get $t0
-    i32.load $heap offset=12
-    local.set $t1
-    local.get $t0
-    i32.load $heap offset=16
-    local.set $t2
-    local.get $t0
-    i32.const 0
-    i32.store $heap offset=8
-    local.get $t0
-    i32.const 0
-    i32.store $heap offset=12
-    local.get $t0
-    i32.const 0
-    i32.store $heap offset=16
-    ;; 33 |     assert_equal(integer_min(-4i64, 3i64), -4i64)
-    local.get $t0
-    i64.const 0
-    i64.store $heap offset=40
-    local.get $t0
-    ;; 40 |     let mut values: List[i64] = [3, -4, 1]
-    local.get $block
-    ;; 33 |     assert_equal(integer_min(-4i64, 3i64), -4i64)
-    i32.store $heap offset=48
-    ;; 40 |     let mut values: List[i64] = [3, -4, 1]
-    local.get $t0
-    local.get $t1
-    i32.store $heap offset=52
-    local.get $t0
-    local.get $t2
-    i32.store $heap offset=56
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=60
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=64
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=68
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=72
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=76
     ;; 41 |     scalar_sort(&mut values)
     local.get $t0
-    i32.const 48
+    i32.const 8
     i32.add
     call $scalar_sort
     ;; 42 |     assert_equal(values[0], -4i64)
     i32.const 0
     local.get $t0
-    i32.load $heap offset=56
+    i32.load $heap offset=16
     i32.ge_u
     if
       i32.const 201 ;; &"index-out-of-bounds"
@@ -1013,7 +836,7 @@
       unreachable
     end
     local.get $t0
-    i32.load $heap offset=48
+    i32.load $heap offset=8
     i64.load $heap
     i64.const -4
     i32.const 16 ;; &""
@@ -1022,7 +845,7 @@
     ;; 43 |     assert_equal(values[1], 1i64)
     i32.const 1
     local.get $t0
-    i32.load $heap offset=56
+    i32.load $heap offset=16
     i32.ge_u
     if
       i32.const 201 ;; &"index-out-of-bounds"
@@ -1034,7 +857,7 @@
       unreachable
     end
     local.get $t0
-    i32.load $heap offset=48
+    i32.load $heap offset=8
     i64.load $heap offset=8
     i64.const 1
     i32.const 16 ;; &""
@@ -1043,7 +866,7 @@
     ;; 44 |     assert_equal(values[2], 3i64)
     i32.const 2
     local.get $t0
-    i32.load $heap offset=56
+    i32.load $heap offset=16
     i32.ge_u
     if
       i32.const 201 ;; &"index-out-of-bounds"
@@ -1055,7 +878,7 @@
       unreachable
     end
     local.get $t0
-    i32.load $heap offset=48
+    i32.load $heap offset=8
     i64.load $heap offset=16
     i64.const 3
     i32.const 16 ;; &""
@@ -1063,11 +886,11 @@
     call $"check_equal[i64]"
     ;; 33 |     assert_equal(integer_min(-4i64, 3i64), -4i64)
     local.get $t0
-    i32.const 48
+    i32.const 8
     i32.add
     call $"release_value[List[u8]]"
     local.get $t0
-    i32.const 80
+    i32.const 160
     i32.add
     global.set $stack
   )

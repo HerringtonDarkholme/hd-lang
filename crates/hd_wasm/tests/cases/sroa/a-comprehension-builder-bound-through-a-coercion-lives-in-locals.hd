@@ -1,0 +1,13 @@
+# @dump: wat
+# @build: v8 release
+# expected: the fill loop keeps the builder's `len`, `buffer.capacity` and `buffer.ptr` in Wasm locals; only the cold `reserve_for` call gets a spilled copy (#3159)
+# A comprehension pushes through `literal_push(&mut self)`, whose copy
+# binds `self` to the builder's address through a same-value coercion.
+# That coercion makes the binding alone, as the address does when it is
+# bound directly (`a-mut-self-method-inlined-in-a-loop-keeps-its-fields-in-locals`).
+
+pub fn flags(n: usize) -> List[bool]:
+    [for _ in 0..n => true]
+
+pub fn tripled(n: usize) -> List[usize]:
+    [for i in 0..n => i * 3]

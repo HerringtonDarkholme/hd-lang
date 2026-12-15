@@ -2,7 +2,6 @@
 (module
   (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "alloc" (func $alloc (param i32) (result i32)))
-  (import "fixture" "impl[T] List[T].reserve_for[u8]" (func $"impl[T] List[T].reserve_for[u8]" (param i32 i32)))
   (import "fixture" "compress.level" (func $compress.level (param i32 i32 i32 i32) (result i32)))
   (import "fixture" "compress" (func $compress (param i32 i32 i32 i32 i32) (result i32 i32 i32)))
   (import "fixture" "decompress" (func $decompress (param i32 i32 i32 i32 i32) (result i32 i32 i32 i64 i32)))
@@ -12,24 +11,25 @@
   (import "fixture" "code_order" (func $code_order (param i32) (result i32)))
   (import "fixture" "build" (func $build (param i32 i32 i32 i32 i32) (result i32)))
   (import "fixture" "impl Inflater.symbol" (func $"impl Inflater.symbol" (param i32 i32) (result i32)))
+  (import "fixture" "impl[T] List[T].reserve_for[u8]" (func $"impl[T] List[T].reserve_for[u8]" (param i32 i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "std/compress.inflate/NEED_INPUT" (global $std/compress.inflate/NEED_INPUT (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 3 funcref))
-  (func $main (local $block i32) (local $t0 i32) (local $t2 i32) (local $t1 i32) (local $t3 i32)
+  (func $main (local $block i32) (local $t0 i32) (local $t1 i32) (local $t2 i32)
     ;; 14 |     packed := compress.compress([1u8, 2u8, 3u8], .Deflate)
     global.get $stack
     global.get $stack_limit
     i32.sub
-    i32.const 40
+    i32.const 120
     i32.lt_u
     if
       call $rt:panic
       unreachable
     end
     global.get $stack
-    i32.const 40
+    i32.const 120
     i32.sub
     local.tee $t0
     global.set $stack
@@ -44,185 +44,29 @@
     local.get $block
     i32.const 8
     i32.add
-    local.set $block
-    local.get $t0
-    i64.const 0
-    i64.store $heap
-    local.get $t0
-    local.get $block
-    i32.store $heap offset=8
-    local.get $t0
-    i32.const 3
-    i32.store $heap offset=12
-    local.get $t0
-    i32.const 0
-    i32.store $heap offset=16
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=20
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=24
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=28
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=32
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=36
-    local.get $t0
-    i32.load $heap offset=16
-    local.set $block
-    local.get $t0
-    i32.load $heap offset=12
-    local.get $block
-    i32.le_u
-    if
-      i32.const 1
-      i32.const -1
-      local.get $block
-      i32.sub
-      i32.gt_u
-      if
-        i32.const 28 ;; &"heap-exhausted"
-        i32.const 14
-        i32.const 42 ;; &"collection capacity does not fit the address space"
-        i32.const 50
-        i32.const 0
-        call_indirect $table0 (param i32 i32 i32 i32)
-        unreachable
-      end
-      local.get $t0
-      i32.const 8
-      i32.add
-      local.get $block
-      i32.const 1
-      i32.add
-      call $"impl[T] List[T].reserve_for[u8]"
-    end
-    local.get $t0
-    i32.load $heap offset=8
-    local.get $block
-    i32.add
+    local.tee $block
     i32.const 1
     i32.store8 $heap
-    local.get $t0
     local.get $block
-    i32.const 1
-    i32.add
-    i32.store $heap offset=16
-    local.get $t0
-    i32.load $heap offset=16
-    local.set $block
-    local.get $t0
-    i32.load $heap offset=12
-    local.get $block
-    i32.le_u
-    if
-      i32.const 1
-      i32.const -1
-      local.get $block
-      i32.sub
-      i32.gt_u
-      if
-        i32.const 28 ;; &"heap-exhausted"
-        i32.const 14
-        i32.const 42 ;; &"collection capacity does not fit the address space"
-        i32.const 50
-        i32.const 0
-        call_indirect $table0 (param i32 i32 i32 i32)
-        unreachable
-      end
-      local.get $t0
-      i32.const 8
-      i32.add
-      local.get $block
-      i32.const 1
-      i32.add
-      call $"impl[T] List[T].reserve_for[u8]"
-    end
-    local.get $t0
-    i32.load $heap offset=8
-    local.get $block
-    i32.add
     i32.const 2
-    i32.store8 $heap
-    local.get $t0
+    i32.store8 $heap offset=1
     local.get $block
-    i32.const 1
-    i32.add
-    i32.store $heap offset=16
-    local.get $t0
-    i32.load $heap offset=16
-    local.set $block
-    local.get $t0
-    i32.load $heap offset=12
-    local.get $block
-    i32.le_u
-    if
-      i32.const 1
-      i32.const -1
-      local.get $block
-      i32.sub
-      i32.gt_u
-      if
-        i32.const 28 ;; &"heap-exhausted"
-        i32.const 14
-        i32.const 42 ;; &"collection capacity does not fit the address space"
-        i32.const 50
-        i32.const 0
-        call_indirect $table0 (param i32 i32 i32 i32)
-        unreachable
-      end
-      local.get $t0
-      i32.const 8
-      i32.add
-      local.get $block
-      i32.const 1
-      i32.add
-      call $"impl[T] List[T].reserve_for[u8]"
-    end
-    local.get $t0
-    i32.load $heap offset=8
-    local.get $block
-    i32.add
     i32.const 3
-    i32.store8 $heap
-    local.get $t0
+    i32.store8 $heap offset=2
     local.get $block
-    i32.const 1
-    i32.add
-    i32.store $heap offset=16
-    local.get $t0
-    i32.load $heap offset=8
-    local.get $t0
-    i32.load $heap offset=12
-    local.get $t0
-    i32.load $heap offset=16
+    i32.const 3
     local.set $block
-    local.set $t1
-    local.tee $t2
-    local.get $t0
-    i32.const 0
-    i32.store $heap offset=8
-    local.get $t0
-    i32.const 0
-    i32.store $heap offset=12
-    local.get $t0
-    i32.const 0
-    i32.store $heap offset=16
-    local.get $t1
+    local.tee $t1
     local.get $block
+    i32.const 3
     i32.const 0
     call $compress.level
-    local.set $t3
-    local.get $t2
+    local.set $t2
     local.get $t1
     local.get $block
+    i32.const 3
     i32.const 0
-    local.get $t3
+    local.get $t2
     call $compress
     ;; 15 |     _ := compress.decompress(packed, .Deflate, 100)
     i32.const 0
@@ -231,7 +75,7 @@
     ;; 14 |     packed := compress.compress([1u8, 2u8, 3u8], .Deflate)
     call $rt:release_spilled'1
     local.get $t0
-    i32.const 40
+    i32.const 120
     i32.add
     global.set $stack
   )

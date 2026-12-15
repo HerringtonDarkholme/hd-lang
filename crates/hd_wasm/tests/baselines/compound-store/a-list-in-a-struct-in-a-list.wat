@@ -371,7 +371,6 @@
   (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "alloc" (func $alloc (param i32) (result i32)))
   (import "fixture" "impl[T] List[T].push[i32]" (func $"impl[T] List[T].push[i32]" (param i32 i32)))
-  (import "fixture" "impl[T] List[T].reserve_for[Row]" (func $"impl[T] List[T].reserve_for[Row]" (param i32 i32)))
   (import "fixture" "println[i32]" (func $"println[i32]" (param i32 i32 i32)))
   (import "fixture" "rt:release_spilled" (func $rt:release_spilled (param i32 i32 i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
@@ -464,19 +463,19 @@
     i32.add
     global.set $stack
   )
-  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $block i32) (local $t0 i32) (local $item.cells.buffer.ptr'1 i32) (local $item.cells.buffer.capacity'1 i32) (local $item.cells.buffer.ptr'2 i32) (local $item.cells.buffer.capacity'2 i32) (local $item.cells.len i32) (local $size i32) (local $t1 i32)
+  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $block i32) (local $t1 i32) (local $self i32) (local $rows.buffer.ptr i32) (local $item.cells.buffer.ptr i32) (local $item.cells.buffer.capacity i32) (local $item.cells.len i32) (local $t0 i32) (local $t2 i32)
     ;; 14 |     let mut rows = [Row {}, Row {}]
     global.get $stack
     global.get $stack_limit
     i32.sub
-    i32.const 40
+    i32.const 80
     i32.lt_u
     if
       call $rt:panic
       unreachable
     end
     global.get $stack
-    i32.const 40
+    i32.const 80
     i32.sub
     local.tee $t0
     global.set $stack
@@ -491,195 +490,62 @@
     local.get $block
     i32.const 8
     i32.add
-    local.set $block
-    local.get $t0
-    i64.const 0
-    i64.store $heap
-    local.get $t0
-    local.get $block
+    local.tee $block
+    global.get $forbid
+    i32.const 1
+    i32.add
+    global.set $forbid
+    call $Row.cells
+    global.get $forbid
+    i32.const -1
+    i32.add
+    global.set $forbid
+    global.get $forbid
+    i32.const 1
+    i32.add
+    global.set $forbid
+    call $Row.cells
+    global.get $forbid
+    i32.const -1
+    i32.add
+    global.set $forbid
+    local.set $rows.buffer.ptr
+    local.set $self
+    local.set $t1
+    local.set $item.cells.len
+    local.set $item.cells.buffer.capacity
+    local.set $item.cells.buffer.ptr
+    local.tee $t2
+    local.get $item.cells.buffer.ptr
+    i32.store $heap
+    local.get $t2
+    local.get $item.cells.buffer.capacity
+    i32.store $heap offset=4
+    local.get $t2
+    local.get $item.cells.len
     i32.store $heap offset=8
-    local.get $t0
+    local.get $block
+    i32.const 12
+    i32.add
+    local.tee $item.cells.len
+    local.get $t1
+    i32.store $heap
+    local.get $item.cells.len
+    local.get $self
+    i32.store $heap offset=4
+    local.get $item.cells.len
+    local.get $rows.buffer.ptr
+    i32.store $heap offset=8
+    local.get $block
     i32.const 2
-    i32.store $heap offset=12
-    local.get $t0
-    i32.const 0
-    i32.store $heap offset=16
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=20
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=24
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=28
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=32
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=36
-    global.get $forbid
-    i32.const 1
-    i32.add
-    global.set $forbid
-    call $Row.cells
-    global.get $forbid
-    i32.const -1
-    i32.add
-    global.set $forbid
-    global.get $forbid
-    i32.const 1
-    i32.add
-    global.set $forbid
-    call $Row.cells
-    global.get $forbid
-    i32.const -1
-    i32.add
-    global.set $forbid
     local.set $block
-    local.set $item.cells.buffer.capacity'1
-    local.set $item.cells.buffer.ptr'1
-    local.set $item.cells.len
-    local.set $item.cells.buffer.capacity'2
-    local.set $item.cells.buffer.ptr'2
-    local.get $t0
-    i32.load $heap offset=16
-    local.set $size
-    local.get $t0
-    i32.load $heap offset=12
-    local.get $size
-    i32.le_u
-    if
-      i32.const 1
-      i32.const -1
-      local.get $size
-      i32.sub
-      i32.gt_u
-      if
-        i32.const 16 ;; &"heap-exhausted"
-        i32.const 14
-        i32.const 95 ;; &"collection capacity does not fit the address space"
-        i32.const 50
-        i32.const 0
-        call_indirect $table0 (param i32 i32 i32 i32)
-        unreachable
-      end
-      local.get $t0
-      i32.const 8
-      i32.add
-      local.get $size
-      i32.const 1
-      i32.add
-      call $"impl[T] List[T].reserve_for[Row]"
-    end
-    local.get $t0
-    i32.load $heap offset=8
-    local.get $size
-    i32.const 12
-    i32.mul
-    i32.add
-    local.tee $t1
-    local.get $item.cells.buffer.ptr'2
-    i32.store $heap
-    local.get $t1
-    local.get $item.cells.buffer.capacity'2
-    i32.store $heap offset=4
-    local.get $t1
-    local.get $item.cells.len
-    i32.store $heap offset=8
-    local.get $t0
-    local.get $size
-    i32.const 1
-    i32.add
-    i32.store $heap offset=16
-    local.get $t0
-    i32.load $heap offset=16
-    local.set $item.cells.len
-    local.get $t0
-    i32.load $heap offset=12
-    local.get $item.cells.len
-    i32.le_u
-    if
-      i32.const 1
-      i32.const -1
-      local.get $item.cells.len
-      i32.sub
-      i32.gt_u
-      if
-        i32.const 16 ;; &"heap-exhausted"
-        i32.const 14
-        i32.const 95 ;; &"collection capacity does not fit the address space"
-        i32.const 50
-        i32.const 0
-        call_indirect $table0 (param i32 i32 i32 i32)
-        unreachable
-      end
-      local.get $t0
-      i32.const 8
-      i32.add
-      local.get $item.cells.len
-      i32.const 1
-      i32.add
-      call $"impl[T] List[T].reserve_for[Row]"
-    end
-    local.get $t0
-    i32.load $heap offset=8
-    local.get $item.cells.len
-    i32.const 12
-    i32.mul
-    i32.add
-    local.tee $item.cells.buffer.capacity'2
-    local.get $item.cells.buffer.ptr'1
-    i32.store $heap
-    local.get $item.cells.buffer.capacity'2
-    local.get $item.cells.buffer.capacity'1
-    i32.store $heap offset=4
-    local.get $item.cells.buffer.capacity'2
-    local.get $block
-    i32.store $heap offset=8
-    local.get $t0
-    local.get $item.cells.len
-    i32.const 1
-    i32.add
-    i32.store $heap offset=16
-    local.get $t0
-    i32.load $heap offset=8
-    local.get $t0
-    i32.load $heap offset=12
-    local.get $t0
-    i32.load $heap offset=16
-    local.get $t0
-    i32.const 0
-    i32.store $heap offset=8
-    local.get $t0
-    i32.const 0
-    i32.store $heap offset=12
-    local.get $t0
-    i32.const 0
-    i32.store $heap offset=16
-    local.set $block
-    local.set $item.cells.buffer.capacity'1
-    local.set $item.cells.buffer.ptr'1
+    local.tee $rows.buffer.ptr
     ;; 15 |     add(&mut rows, 1, 1, 3)
-    i32.const 1
-    local.get $block
-    i32.ge_u
-    if
-      i32.const 501 ;; &"index-out-of-bounds"
-      i32.const 19
-      i32.const 520 ;; &"list index out of bounds"
-      i32.const 24
-      i32.const 0
-      call_indirect $table0 (param i32 i32 i32 i32)
-      unreachable
-    end
-    local.get $item.cells.buffer.ptr'1
     i32.const 12
     i32.add
-    local.set $item.cells.len
+    local.set $self
     i32.const 1
-    local.get $item.cells.len
+    local.get $self
     i32.load $heap offset=8
     i32.ge_u
     if
@@ -691,35 +557,23 @@
       call_indirect $table0 (param i32 i32 i32 i32)
       unreachable
     end
-    local.get $item.cells.len
+    local.get $self
     i32.load $heap
     i32.const 4
     i32.add
-    local.tee $item.cells.len
-    local.get $item.cells.len
+    local.tee $self
+    local.get $self
     i32.load $heap
     i32.const 3
     i32.add
     i32.store $heap
     ;; 16 |     println(rows[1].cells[1])
-    i32.const 1
-    local.get $block
-    i32.ge_u
-    if
-      i32.const 501 ;; &"index-out-of-bounds"
-      i32.const 19
-      i32.const 520 ;; &"list index out of bounds"
-      i32.const 24
-      i32.const 0
-      call_indirect $table0 (param i32 i32 i32 i32)
-      unreachable
-    end
-    local.get $item.cells.buffer.ptr'1
+    local.get $rows.buffer.ptr
     i32.const 12
     i32.add
-    local.set $item.cells.len
+    local.set $self
     i32.const 1
-    local.get $item.cells.len
+    local.get $self
     i32.load $heap offset=8
     i32.ge_u
     if
@@ -731,19 +585,19 @@
       call_indirect $table0 (param i32 i32 i32 i32)
       unreachable
     end
-    local.get $item.cells.len
+    local.get $self
     i32.load $heap
     i32.load $heap offset=4
     local.get $provider0
     local.get $provider0.vtable
     call $"println[i32]"
     ;; 14 |     let mut rows = [Row {}, Row {}]
-    local.get $item.cells.buffer.ptr'1
-    local.get $item.cells.buffer.capacity'1
+    local.get $rows.buffer.ptr
     local.get $block
+    i32.const 2
     call $rt:release_spilled
     local.get $t0
-    i32.const 40
+    i32.const 80
     i32.add
     global.set $stack
   )

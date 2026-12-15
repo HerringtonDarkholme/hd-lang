@@ -83,7 +83,6 @@ std/rt.alloc/start#0
 std/rt.alloc/free_block#0
 std/rt.cycle/hold_room#0
 std/encoding.serde/impl[T < Serialize] Serialize for List[T].serialize#0 [app.main.Row, std.encoding.json.TextWriter[std.encoding.json.TrustedText, std.encoding.json.PrettyLayout]]
-std/rt.memory/impl[T] Buffer[T].grow#0 [app.main.Row]
 app/main/Row.structure handle 0 0#1
 std/collections.list/impl[T] Drop for List[T].drop#0 [std.meta.Facts]
 std/encoding.serde/case_name#0
@@ -120,7 +119,6 @@ std/rt.alloc/take#0
 std/encoding.serde/impl[T < Serialize] Serialize for List[T].serialize#0 [app.main.Row, std.encoding.json.TextWriter[std.encoding.json.TrustedText, std.encoding.json.CompactLayout]]
 std/rt.bytes/impl TextSink for TextRoom.append_text#0
 std/text/plain_windows#0
-std/collections.list/impl[T] List[T].reserve_for#0 [app.main.Row]
 std/rt.alloc/release_value#0 [List[app.main.Row]]
 std/rt.alloc/release_value#0 [std.rt.memory.Buffer[app.main.Row]]
 std/rt.alloc/release_value#0 [List[app.main.Row]]

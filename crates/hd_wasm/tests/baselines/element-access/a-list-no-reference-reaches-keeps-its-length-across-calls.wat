@@ -837,92 +837,12 @@
       local.get $whole
       i32.const 8
       i32.add
-      local.set $whole
-      local.get $t0
-      i64.const 0
-      i64.store $heap
-      local.get $t0
-      local.get $whole
-      i32.store $heap offset=8
-      local.get $t0
-      i32.const 1
-      i32.store $heap offset=12
-      local.get $t0
-      i32.const 0
-      i32.store $heap offset=16
-      local.get $t0
-      i32.const 1
-      i32.store $heap offset=20
-      local.get $t0
-      i32.const 1
-      i32.store $heap offset=24
-      local.get $t0
-      i32.const 1
-      i32.store $heap offset=28
-      local.get $t0
-      i32.const 1
-      i32.store $heap offset=32
-      local.get $t0
-      i32.const 1
-      i32.store $heap offset=36
-      local.get $t0
-      i32.load $heap offset=16
-      local.set $whole
-      local.get $t0
-      i32.load $heap offset=12
-      local.get $whole
-      i32.le_u
-      if
-        i32.const 1
-        i32.const -1
-        local.get $whole
-        i32.sub
-        i32.gt_u
-        if
-          i32.const 64 ;; &"heap-exhausted"
-          i32.const 14
-          i32.const 143 ;; &"collection capacity does not fit the address space"
-          i32.const 50
-          i32.const 1
-          call_indirect $table0 (param i32 i32 i32 i32)
-          unreachable
-        end
-        local.get $t0
-        i32.const 8
-        i32.add
-        local.get $whole
-        i32.const 1
-        i32.add
-        call $"impl[T] List[T].reserve_for[i64]"
-      end
-      local.get $t0
-      i32.load $heap offset=8
-      local.get $whole
-      i32.const 8
-      i32.mul
-      i32.add
+      local.tee $whole
       i64.const 9
       i64.store $heap
-      local.get $t0
       local.get $whole
       i32.const 1
-      i32.add
-      i32.store $heap offset=16
-      local.get $t0
-      i32.load $heap offset=8
-      local.get $t0
-      i32.load $heap offset=12
-      local.get $t0
-      i32.load $heap offset=16
-      local.get $t0
-      i32.const 0
-      i32.store $heap offset=8
-      local.get $t0
-      i32.const 0
-      i32.store $heap offset=12
-      local.get $t0
-      i32.const 0
-      i32.store $heap offset=16
+      i32.const 1
       local.set $whole
       local.set $ys.buffer.capacity
     end
