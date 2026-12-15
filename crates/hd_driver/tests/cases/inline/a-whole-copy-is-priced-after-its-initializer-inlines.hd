@@ -1,0 +1,54 @@
+# @dump: wat
+# @build: wasmtime release
+# The constructor and the borrower are considered in the same batch.
+# After the constructor inlines, the whole copy carries the constant
+# selector into the price. A runtime selector must retain the choice.
+# The nested payload is read from the snapshot after the write.
+struct Payload:
+    left: u64
+    right: u64
+
+struct State:
+    mode: u32
+    count: u32
+    pair: Payload
+
+fn fresh(left: u64, right: u64) -> State:
+    State { mode: 0, count: 0, pair: Payload { left, right } }
+
+impl State:
+    fn update(&mut self, value: u64) -> void:
+        let old = *self
+        if old.mode == 0:
+            self.pair.left = old.pair.left * 31 + value
+        else if old.mode == 1:
+            self.pair.left = (old.pair.left ^ value) * 1099511628211
+        else if old.mode == 2:
+            self.pair.left = old.pair.left.rotate_left(5) ^ value
+        else if old.mode == 3:
+            self.pair.left = (old.pair.left + value).rotate_left(13) * 2862933555777941757
+        else if old.mode == 4:
+            self.pair.left = (old.pair.left ^ (value << 7)) * 3202034522624059733
+        else:
+            self.pair.left = old.pair.left + value * 3
+        if old.count > 8:
+            self.pair.left = self.pair.left ^ (self.pair.left >> 29)
+            self.pair.left = self.pair.left * 2654435761
+            self.pair.left = self.pair.left ^ (self.pair.left >> 32)
+        self.pair.right = old.pair.left + old.pair.right
+
+fn constant(value: u64) -> u64:
+    let mut state = fresh(3, 4)
+    state.update(value)
+    state.pair.left + state.pair.right
+
+fn partial(seed: u64, value: u64) -> u64:
+    let mut state = fresh(seed, value)
+    state.update(value)
+    state.pair.left + state.pair.right
+
+fn changed(mode: u32, value: u64) -> u64:
+    let mut state = fresh(3, 4)
+    state.mode = mode
+    state.update(value)
+    state.pair.left + state.pair.right
