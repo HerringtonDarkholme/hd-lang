@@ -219,6 +219,20 @@ impl FieldStores {
         }
     }
 
+    /// The unique whole initializer behind a lend. This is a scheduling
+    /// dependency only. After an initializer is inlined, `lent_fields` must
+    /// prove each value again, including any intervening writes and loops.
+    #[must_use]
+    pub fn lent_initializer(&self, body: &Body, lend: usize) -> Option<u32> {
+        let place = body.view(body.data[lend][0]);
+        let root = self.roots.get(place.local()? as usize)?;
+        if !place.whole() || root.lent.0 != u32_of(lend) || root.whole.multiple {
+            return None;
+        }
+        let (_, value) = root.whole.last?;
+        Some(super::Ref(value).as_inst()?.0)
+    }
+
     /// Use the caller's block preorder. An unreachable instruction has entry NONE.
     #[must_use]
     pub fn with_preorder(body: &Body, topo: &Topology, entry: &[u32]) -> Self {

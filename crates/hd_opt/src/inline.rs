@@ -141,6 +141,26 @@ fn slot_arguments(body: &Body, c: usize) -> u64 {
     mask
 }
 
+/// Reconsider an over-budget borrower only when a producer of one
+/// of its slots actually inlines. Each argument adds at most one edge.
+/// A copied initializer can expose fields just as a scalar writer can.
+fn lent_producers<'a>(
+    body: &'a Body,
+    call: usize,
+    index: &'a hd_tir::ir::FieldStores,
+) -> impl Iterator<Item = usize> + 'a {
+    body.call_args(call)
+        .iter()
+        .take(64)
+        .filter_map(move |&arg| {
+            let lend = Ref(arg).as_inst()?.0 as usize;
+            if body.tags[lend] != Tag::Ref {
+                return None;
+            }
+            Some(index.lent_initializer(body, lend)? as usize)
+        })
+}
+
 /// The constant fields of the slots call `c` of `body` lends whole, when
 /// the call is made ([`hd_tir::ir::FieldStores::lent_fields`]).
 fn slot_fields(
@@ -1014,8 +1034,8 @@ impl dyn InlineEnv + '_ {
             let (h, forwarded) = self.call_forwarded(body, hash, fresh.as_deref());
             hash = h;
             let changed = !direct.is_empty() || !forwarded.is_empty();
-            // A default exposes its enclosing call; a scalar writer may
-            // expose the reader/constructor around its local state. Both
+            // A default exposes its enclosing call; a scalar writer or
+            // a copied initializer can expose fields for another call. All
             // use the existing four-round budget. A round that judged only
             // loop sites left the others for a round that judges every site.
             let skipped = loops_only;
@@ -1249,7 +1269,7 @@ impl dyn InlineEnv + '_ {
 
     /// One round of [`Self::inline_into`] over the rows `visit` names,
     /// ascending, or every row: the body's hash with each copied callee's,
-    /// whether it copied any, whether a copy was a scalar writer's, and the
+    /// whether it copied any, whether a copy can expose new slot facts, and the
     /// rows the copies added, ascending (`None` when a removal renumbered
     /// the body after them).
     async fn inline_round(
@@ -1289,6 +1309,9 @@ impl dyn InlineEnv + '_ {
         let arguments = OnceCell::new();
         // What each local lent once holds at its lend, for the site facts.
         let lends = OnceCell::new();
+        // Calls are visited backwards. A failed site may depend on an
+        // initializer we have yet to copy in this batch.
+        let mut pending = HashSet::default();
         let once = |def, args| self.once_body(def, args);
         let globals = |def| self.constant_global(def);
         let sets =
@@ -1564,6 +1587,12 @@ impl dyn InlineEnv + '_ {
                 if !self.fits_size_by(&copy, threshold, &slots)
                     && (!self.const_fold() || hd_mono::defaults::collapse(&copy).is_none())
                 {
+                    if release
+                        && lent != 0
+                        && let Some(index) = lends.get()
+                    {
+                        pending.extend(lent_producers(body, c, index));
+                    }
                     continue;
                 }
             }
@@ -1592,7 +1621,7 @@ impl dyn InlineEnv + '_ {
             };
             lifted_sites |= lifted.is_some();
             sites.push((site, lifted.map_or_default(|l| l.1)));
-            hashes.push((callee_hash, writer_refs.is_some()));
+            hashes.push((callee_hash, writer_refs.is_some() || pending.contains(&c)));
         }
         // All of the body's copies in one rebuild; a lifted function's
         // instantiation that only its copied calls used goes.
@@ -4284,6 +4313,56 @@ mod tests {
         body.tags = vec![Tag::Return];
         body.sub_root = vec![0];
         assert_eq!(super::entry_work(&body, |_| panic!("no calls")), 0);
+    }
+
+    #[test]
+    fn lent_initializer_edges_are_bounded_by_arguments_per_round() {
+        use hd_tir::ir::{Callee, FieldStores, Place, Providers, TirBuilder, ref_word};
+        let pool = InternPool::new();
+        let pair = pool.product(pool.list(&[Ty::I32, Ty::I32]), None);
+        let reference = pool.reference(pair, true, false);
+        let at = hd_base::NodeIdx::NONE;
+        let item = |id| Callee::Item {
+            def: DefId::from_raw(id),
+            targs: hd_types::TyList::EMPTY,
+        };
+        for (width, depth) in [(32, 0), (1000, 20), (8192, 20)] {
+            let mut b = TirBuilder::new(DefId::from_raw(1), BodyKind::Fn);
+            let root = b.open_block();
+            let mut scopes = Vec::new();
+            for _ in 0..depth {
+                scopes.push((b.open_scope(), b.open_block()));
+            }
+            let mut calls = Vec::new();
+            for _ in 0..width {
+                let local = b.local(pair, hd_base::Symbol::NONE, 0, at);
+                let init = b.call(&item(2), &[], Providers::None, pair, at);
+                b.set(local, init, at);
+                let slot = b.place(&Place::local(local));
+                let lend = b.emit(Tag::Ref, slot, ref_word::MUT, reference, at);
+                let call = b.call(&item(3), &[lend], Providers::None, Ty::VOID, at);
+                calls.push((call.0 as usize, init.0 as usize));
+            }
+            while let Some((scope, block)) = scopes.pop() {
+                let block = b.close_block(block, None, Ty::VOID, at);
+                b.close_scope(scope, block, Ty::VOID, at);
+            }
+            let root = b.close_block(root, None, Ty::VOID, at);
+            let body = b
+                .finish(root, &[])
+                .expect("ruled out: every slot is initialized before use");
+            let mut visits = 0;
+            for _ in 0..super::MAX_ROUNDS {
+                let index = FieldStores::for_lends(&body);
+                for &(call, init) in &calls {
+                    let mut edges =
+                        super::lent_producers(&body, call, &index).inspect(|_| visits += 1);
+                    assert_eq!(edges.next(), Some(init));
+                    assert_eq!(edges.next(), None);
+                }
+            }
+            assert_eq!(visits, width * super::MAX_ROUNDS);
+        }
     }
 
     #[test]

@@ -1065,7 +1065,6 @@ std/rt.cycle/sweep#0
 std/encoding.json/impl JsonObject.take_metadata#0
 std/encoding.json/error Display for JsonWriteError.to_string#0
 std/rt.alloc/free#0
-std/core/impl[T < Hash] Hash for &T.hash#0 [usize, std.rt.hash.FoldHasher]
 std/rt.alloc/claim#0
 std/encoding.json/scalar_text#0
 std/text/searcher#0
