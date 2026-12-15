@@ -1,11 +1,9 @@
 # @dump: own
 # @build: v8 release
-# #2993: each second test stays. A store to the place, a call that
-# writes it through a `&mut` of the local, a call that may write the
-# memory a reference reaches, and a store on the loop's back edge may
-# each change the variant, and so does a store to an element of a copy
-# of the tested list. A call cannot reach the by-value `kept`, so its
-# second test goes.
+# A write kills the old tag (#2993). A whole store of .Dot establishes
+# a new tag (#3103), even through an inlined call. An unknown replacement,
+# a call that may change reachable memory, and a back edge still need a test.
+# A call cannot reach the by-value argument of kept.
 pub enum Shape:
     Dot
     Circle(i64)
@@ -75,6 +73,16 @@ pub fn copied(xs: List[Shape]) -> i64:
         .Circle(_) =>
             ys[0] = .Dot
             match ys[0]:
+                .Circle(r) => r
+                .Dot => 0
+        .Dot => 1
+
+pub fn replaced(start: Shape, replacement: Shape) -> i64:
+    let mut s = start
+    match s:
+        .Circle(_) =>
+            s = replacement
+            match s:
                 .Circle(r) => r
                 .Dot => 0
         .Dot => 1

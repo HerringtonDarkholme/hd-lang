@@ -255,6 +255,7 @@ fn prepared_fields_do_not_authorize_deleting_the_original_call() {
     let (body, reads) = caller(&pool, 1);
     let place = body
         .decode_place(body.data[reads[0].0][0])
+        // ruled out: the selected rows come from the field-read builder.
         .expect("the caller emits a field read");
     for lent in [false, true] {
         let prepared =
@@ -286,6 +287,7 @@ fn nested_initializer_scopes_are_indexed_once_for_all_readers() {
         for (i, field) in reads {
             let place = body
                 .decode_place(body.data[i][0])
+                // ruled out: the selected rows come from the field-read builder.
                 .expect("the caller emits a field read");
             assert!(matches!(
                 (field, statics.leaf(&body, &place)),
@@ -368,6 +370,7 @@ fn updated_record(width: usize, gate: Gate) -> (Body, u32) {
     let moved = b.get(local, ReadMode::Move, tuple, N);
     let root = b.close_block(root, Some(moved), tuple, N);
     (
+        // ruled out: the fixture stores the record before moving it.
         b.finish(root, &[]).expect("a local record before its move"),
         moved.0,
     )
@@ -386,6 +389,7 @@ fn scalar_updates_cost_one_pass_through_the_selected_arm() {
     for width in [1, 100, 1000] {
         let (b, moved) = updated_record(width, Gate::Take);
         WORK.with(|n| n.set(0));
+        // ruled out: the branch input is a literal in both fixtures.
         let out = super::values::index(&b).expect("the condition is known");
         assert_eq!(out.len(), width);
         for k in 0..hd_tir::ir::u32_of(width) {
@@ -482,6 +486,7 @@ fn array(pool: &InternPool, width: usize, mode: Write) -> Body {
     let result = b.emit(Tag::Ref, place, 0, shared(pool, false), N);
     let root = b.close_block(root, Some(result), shared(pool, false), N);
     b.finish(root, &[])
+        // ruled out: the only store initializes the local before the reference.
         .expect("all stores precede the shared result")
 }
 
@@ -517,6 +522,7 @@ fn read_cell(pool: &InternPool, body: Body, k: usize, indirect: bool) -> Option<
     let at = b.place(&place);
     b.emit(Tag::Read, at, 0, Ty::I32, N);
     let root = b.close_block(root, None, Ty::VOID, N);
+    // ruled out: the address is defined before the load.
     let caller = b.finish(root, &[]).expect("the pointer has a definition");
     let source = super::Source::evaluate(pool, body, Hash128::default(), false, &memory);
     let mut statics = Statics::for_loads(pool, &|_, _| None, &|_| None, &caller, Some(&memory));
@@ -577,6 +583,7 @@ fn a_reader_requires_every_operand_to_be_immutable_at_each_site() {
         N,
     );
     let root = reader.close_block(root, Some(value), Ty::I32, N);
+    // ruled out: the reader declares both parameters before the read.
     let copy = reader.finish(root, &[]).expect("read the second parameter");
     for width in [1, 1_000] {
         let mut b = TirBuilder::new(GETTER, BodyKind::Fn);
@@ -593,6 +600,7 @@ fn a_reader_requires_every_operand_to_be_immutable_at_each_site() {
         let root = b.close_block(root, None, Ty::VOID, N);
         let mut b = b
             .finish(root, &[])
+            // ruled out: both operands are defined before each generated call.
             .expect("both inputs are defined before the calls");
         let source =
             super::Source::prepared(&pool, factory(&pool, false), Hash128::default(), false);
@@ -616,6 +624,7 @@ fn a_reader_requires_every_operand_to_be_immutable_at_each_site() {
         }
         assert_eq!(WORK.with(std::cell::Cell::get), 3 * width);
         sites.reverse();
+        // ruled out: sites name distinct plain calls with matching arity.
         let done = hd_tir::inline::inline_calls(&mut b, sites).expect("inline the proved sites");
         assert_eq!(done.iter().filter(|&&ok| ok).count(), width);
         let mut remaining = 0;
@@ -643,6 +652,7 @@ fn a_copied_allocator_keeps_its_fresh_result_only_at_its_own_anchor() {
         let root = b.open_block();
         let result = b.const_value(Ty::I32, 123);
         let root = b.close_block(root, Some(result), Ty::I32, N);
+        // ruled out: the only result is a literal defined in this block.
         let copy = b.finish(root, &[]).expect("constant return");
         let site = hd_tir::inline::Site {
             call: 0,
@@ -653,6 +663,7 @@ fn a_copied_allocator_keeps_its_fresh_result_only_at_its_own_anchor() {
             callee: false,
         };
         assert_eq!(
+            // ruled out: the site is the sole call and has the fixture callee’s arity.
             hd_tir::inline::inline_calls(&mut body, vec![site]).expect("copy allocator"),
             [true]
         );
@@ -693,6 +704,7 @@ fn only_identical_dominating_shared_definitions_replace_the_binding() {
         let root = builder.close_block(root, None, Ty::VOID, N);
         let b = builder
             .finish(root, &[])
+            // ruled out: each generated read immediately follows a store to its local.
             .expect("each read follows its definition");
         let mut index = Statics::for_loads(&pool, &|_, _| None, &|_| None, &b, Some(&memory));
         index.supply(FACTORY, TyList::EMPTY, &source, None);

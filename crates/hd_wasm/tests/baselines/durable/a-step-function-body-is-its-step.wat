@@ -2284,7 +2284,7 @@
             i64.load $heap
             local.set $cents
             local.get $t1
-            i32.const 3300 ;; &vtable[charge#1]
+            i32.const 1596 ;; &vtable[charge#1]
             i32.store $heap offset=8
             local.get $t1
             i32.load $heap offset=8
@@ -2340,7 +2340,7 @@
                 local.set $t7
               end
               local.get $t7
-              i32.const 3364 ;; &"app.main.charge"
+              i32.const 1660 ;; &"app.main.charge"
               i32.const 15
               local.get $t1
               i32.load $heap offset=12

@@ -14,7 +14,7 @@
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (import "fixture" "table0" (table $table0 27 funcref))
+  (import "fixture" "table0" (table $table0 23 funcref))
   (func $"impl[T] List[T] #2.windows[i32]" (param $t2 i32) (param $t1 i32) (result i32 i32 i32) (local $t5 i32) (local $t4 i32) (local $t3 i32) (local $t0 i32) (local $t6 i32) (local $t7 i32) (local $t8 i32)
     ;; (no span)
     global.get $stack
@@ -35,9 +35,9 @@
       local.get $t1
       i32.eqz
       if
-        i32.const 912 ;; &"windows: size must be positive"
+        i32.const 736 ;; &"windows: size must be positive"
         i32.const 30
-        i32.const 13
+        i32.const 9
         call_indirect $table0 (param i32 i32)
         unreachable
       end
@@ -133,11 +133,11 @@
               i32.eqz
               br_if 1
             end
-            i32.const 866 ;; &"index-out-of-bounds"
+            i32.const 690 ;; &"index-out-of-bounds"
             i32.const 19
-            i32.const 942 ;; &"span slice out of bounds"
+            i32.const 766 ;; &"span slice out of bounds"
             i32.const 24
-            i32.const 14
+            i32.const 10
             call_indirect $table0 (param i32 i32 i32 i32)
             unreachable
           end
@@ -155,11 +155,11 @@
             i32.sub
             i32.gt_u
             if
-              i32.const 966 ;; &"heap-exhausted"
+              i32.const 790 ;; &"heap-exhausted"
               i32.const 14
-              i32.const 980 ;; &"collection capacity does not fit the address space"
+              i32.const 804 ;; &"collection capacity does not fit the address space"
               i32.const 50
-              i32.const 14
+              i32.const 10
               call_indirect $table0 (param i32 i32 i32 i32)
               unreachable
             end
@@ -260,11 +260,11 @@
       i64.const 4294836224
       i64.gt_u
       if
-        i32.const 966 ;; &"heap-exhausted"
+        i32.const 790 ;; &"heap-exhausted"
         i32.const 14
-        i32.const 1030 ;; &"a buffer does not fit the heap"
+        i32.const 854 ;; &"a buffer does not fit the heap"
         i32.const 30
-        i32.const 14
+        i32.const 10
         call_indirect $table0 (param i32 i32 i32 i32)
         unreachable
       end
@@ -322,11 +322,11 @@
           i32.sub
           i32.gt_u
           if
-            i32.const 966 ;; &"heap-exhausted"
+            i32.const 790 ;; &"heap-exhausted"
             i32.const 14
-            i32.const 980 ;; &"collection capacity does not fit the address space"
+            i32.const 804 ;; &"collection capacity does not fit the address space"
             i32.const 50
-            i32.const 14
+            i32.const 10
             call_indirect $table0 (param i32 i32 i32 i32)
             unreachable
           end
@@ -439,11 +439,11 @@
       i64.const 4294836224
       i64.gt_u
       if
-        i32.const 966 ;; &"heap-exhausted"
+        i32.const 790 ;; &"heap-exhausted"
         i32.const 14
-        i32.const 1030 ;; &"a buffer does not fit the heap"
+        i32.const 854 ;; &"a buffer does not fit the heap"
         i32.const 30
-        i32.const 14
+        i32.const 10
         call_indirect $table0 (param i32 i32 i32 i32)
         unreachable
       end
@@ -505,11 +505,11 @@
           i32.sub
           i32.gt_u
           if
-            i32.const 966 ;; &"heap-exhausted"
+            i32.const 790 ;; &"heap-exhausted"
             i32.const 14
-            i32.const 980 ;; &"collection capacity does not fit the address space"
+            i32.const 804 ;; &"collection capacity does not fit the address space"
             i32.const 50
-            i32.const 14
+            i32.const 10
             call_indirect $table0 (param i32 i32 i32 i32)
             unreachable
           end
@@ -606,9 +606,9 @@
     local.get $t1
     i32.eqz
     if
-      i32.const 1313 ;; &"chunks: size must be positive"
+      i32.const 1161 ;; &"chunks: size must be positive"
       i32.const 29
-      i32.const 13
+      i32.const 9
       call_indirect $table0 (param i32 i32)
       unreachable
     end
@@ -718,11 +718,11 @@
             i32.eqz
             br_if 1
           end
-          i32.const 866 ;; &"index-out-of-bounds"
+          i32.const 690 ;; &"index-out-of-bounds"
           i32.const 19
-          i32.const 942 ;; &"span slice out of bounds"
+          i32.const 766 ;; &"span slice out of bounds"
           i32.const 24
-          i32.const 14
+          i32.const 10
           call_indirect $table0 (param i32 i32 i32 i32)
           unreachable
         end
@@ -740,11 +740,11 @@
           i32.sub
           i32.gt_u
           if
-            i32.const 966 ;; &"heap-exhausted"
+            i32.const 790 ;; &"heap-exhausted"
             i32.const 14
-            i32.const 980 ;; &"collection capacity does not fit the address space"
+            i32.const 804 ;; &"collection capacity does not fit the address space"
             i32.const 50
-            i32.const 14
+            i32.const 10
             call_indirect $table0 (param i32 i32 i32 i32)
             unreachable
           end
@@ -930,11 +930,11 @@
       i64.const 4294836224
       i64.gt_u
       if
-        i32.const 966 ;; &"heap-exhausted"
+        i32.const 790 ;; &"heap-exhausted"
         i32.const 14
-        i32.const 1030 ;; &"a buffer does not fit the heap"
+        i32.const 854 ;; &"a buffer does not fit the heap"
         i32.const 30
-        i32.const 14
+        i32.const 10
         call_indirect $table0 (param i32 i32 i32 i32)
         unreachable
       end
@@ -971,11 +971,11 @@
         i32.load $heap offset=8
         i32.ge_u
         if
-          i32.const 866 ;; &"index-out-of-bounds"
+          i32.const 690 ;; &"index-out-of-bounds"
           i32.const 19
-          i32.const 1527 ;; &"list index out of bounds"
+          i32.const 961 ;; &"list index out of bounds"
           i32.const 24
-          i32.const 14
+          i32.const 10
           call_indirect $table0 (param i32 i32 i32 i32)
           unreachable
         end
@@ -997,11 +997,11 @@
           i32.sub
           i32.gt_u
           if
-            i32.const 966 ;; &"heap-exhausted"
+            i32.const 790 ;; &"heap-exhausted"
             i32.const 14
-            i32.const 980 ;; &"collection capacity does not fit the address space"
+            i32.const 804 ;; &"collection capacity does not fit the address space"
             i32.const 50
-            i32.const 14
+            i32.const 10
             call_indirect $table0 (param i32 i32 i32 i32)
             unreachable
           end
@@ -1125,11 +1125,11 @@
       i64.const 4294836224
       i64.gt_u
       if
-        i32.const 966 ;; &"heap-exhausted"
+        i32.const 790 ;; &"heap-exhausted"
         i32.const 14
-        i32.const 1030 ;; &"a buffer does not fit the heap"
+        i32.const 854 ;; &"a buffer does not fit the heap"
         i32.const 30
-        i32.const 14
+        i32.const 10
         call_indirect $table0 (param i32 i32 i32 i32)
         unreachable
       end
@@ -1161,11 +1161,11 @@
         i32.load $heap offset=8
         i32.ge_u
         if
-          i32.const 866 ;; &"index-out-of-bounds"
+          i32.const 690 ;; &"index-out-of-bounds"
           i32.const 19
-          i32.const 1527 ;; &"list index out of bounds"
+          i32.const 961 ;; &"list index out of bounds"
           i32.const 24
-          i32.const 14
+          i32.const 10
           call_indirect $table0 (param i32 i32 i32 i32)
           unreachable
         end
@@ -1182,11 +1182,11 @@
         i32.load $heap offset=8
         i32.ge_u
         if
-          i32.const 866 ;; &"index-out-of-bounds"
+          i32.const 690 ;; &"index-out-of-bounds"
           i32.const 19
-          i32.const 1527 ;; &"list index out of bounds"
+          i32.const 961 ;; &"list index out of bounds"
           i32.const 24
-          i32.const 14
+          i32.const 10
           call_indirect $table0 (param i32 i32 i32 i32)
           unreachable
         end
@@ -1210,11 +1210,11 @@
           i32.sub
           i32.gt_u
           if
-            i32.const 966 ;; &"heap-exhausted"
+            i32.const 790 ;; &"heap-exhausted"
             i32.const 14
-            i32.const 980 ;; &"collection capacity does not fit the address space"
+            i32.const 804 ;; &"collection capacity does not fit the address space"
             i32.const 50
-            i32.const 14
+            i32.const 10
             call_indirect $table0 (param i32 i32 i32 i32)
             unreachable
           end
@@ -1335,11 +1335,11 @@
         i32.eqz
         br_if 1
       end
-      i32.const 866 ;; &"index-out-of-bounds"
+      i32.const 690 ;; &"index-out-of-bounds"
       i32.const 19
-      i32.const 1597 ;; &"list slice out of bounds"
+      i32.const 1421 ;; &"list slice out of bounds"
       i32.const 24
-      i32.const 14
+      i32.const 10
       call_indirect $table0 (param i32 i32 i32 i32)
       unreachable
     end
@@ -1363,11 +1363,11 @@
       i64.const 4294836224
       i64.gt_u
       if
-        i32.const 966 ;; &"heap-exhausted"
+        i32.const 790 ;; &"heap-exhausted"
         i32.const 14
-        i32.const 1030 ;; &"a buffer does not fit the heap"
+        i32.const 854 ;; &"a buffer does not fit the heap"
         i32.const 30
-        i32.const 14
+        i32.const 10
         call_indirect $table0 (param i32 i32 i32 i32)
         unreachable
       end
@@ -1399,11 +1399,11 @@
         i32.load $heap offset=8
         i32.ge_u
         if
-          i32.const 866 ;; &"index-out-of-bounds"
+          i32.const 690 ;; &"index-out-of-bounds"
           i32.const 19
-          i32.const 1527 ;; &"list index out of bounds"
+          i32.const 961 ;; &"list index out of bounds"
           i32.const 24
-          i32.const 14
+          i32.const 10
           call_indirect $table0 (param i32 i32 i32 i32)
           unreachable
         end
@@ -1425,11 +1425,11 @@
           i32.sub
           i32.gt_u
           if
-            i32.const 966 ;; &"heap-exhausted"
+            i32.const 790 ;; &"heap-exhausted"
             i32.const 14
-            i32.const 980 ;; &"collection capacity does not fit the address space"
+            i32.const 804 ;; &"collection capacity does not fit the address space"
             i32.const 50
-            i32.const 14
+            i32.const 10
             call_indirect $table0 (param i32 i32 i32 i32)
             unreachable
           end
@@ -1546,11 +1546,11 @@
       i64.const 4294836224
       i64.gt_u
       if
-        i32.const 966 ;; &"heap-exhausted"
+        i32.const 790 ;; &"heap-exhausted"
         i32.const 14
-        i32.const 1030 ;; &"a buffer does not fit the heap"
+        i32.const 854 ;; &"a buffer does not fit the heap"
         i32.const 30
-        i32.const 14
+        i32.const 10
         call_indirect $table0 (param i32 i32 i32 i32)
         unreachable
       end
@@ -1652,11 +1652,11 @@
           i32.sub
           i32.gt_u
           if
-            i32.const 966 ;; &"heap-exhausted"
+            i32.const 790 ;; &"heap-exhausted"
             i32.const 14
-            i32.const 980 ;; &"collection capacity does not fit the address space"
+            i32.const 804 ;; &"collection capacity does not fit the address space"
             i32.const 50
-            i32.const 14
+            i32.const 10
             call_indirect $table0 (param i32 i32 i32 i32)
             unreachable
           end
@@ -1758,7 +1758,7 @@
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (import "fixture" "table0" (table $table0 26 funcref))
+  (import "fixture" "table0" (table $table0 22 funcref))
   (func $"impl[T] List[T] #2.windows[i32]" (param $t2 i32) (param $t1 i32) (result i32 i32 i32) (local $t4 i32) (local $t3 i32) (local $t0 i32) (local $t5 i32) (local $t6 i32) (local $t7 i32) (local $t8 i32)
     ;; (no span)
     global.get $stack
@@ -1779,9 +1779,9 @@
       local.get $t1
       i32.eqz
       if
-        i32.const 912 ;; &"windows: size must be positive"
+        i32.const 736 ;; &"windows: size must be positive"
         i32.const 30
-        i32.const 13
+        i32.const 9
         call_indirect $table0 (param i32 i32)
         unreachable
       end
@@ -1873,11 +1873,11 @@
               i32.eqz
               br_if 1
             end
-            i32.const 866 ;; &"index-out-of-bounds"
+            i32.const 690 ;; &"index-out-of-bounds"
             i32.const 19
-            i32.const 942 ;; &"span slice out of bounds"
+            i32.const 766 ;; &"span slice out of bounds"
             i32.const 24
-            i32.const 14
+            i32.const 10
             call_indirect $table0 (param i32 i32 i32 i32)
             unreachable
           end
@@ -1895,11 +1895,11 @@
             i32.sub
             i32.gt_u
             if
-              i32.const 966 ;; &"heap-exhausted"
+              i32.const 790 ;; &"heap-exhausted"
               i32.const 14
-              i32.const 980 ;; &"collection capacity does not fit the address space"
+              i32.const 804 ;; &"collection capacity does not fit the address space"
               i32.const 50
-              i32.const 14
+              i32.const 10
               call_indirect $table0 (param i32 i32 i32 i32)
               unreachable
             end
@@ -2026,11 +2026,11 @@
           i32.sub
           i32.gt_u
           if
-            i32.const 966 ;; &"heap-exhausted"
+            i32.const 790 ;; &"heap-exhausted"
             i32.const 14
-            i32.const 980 ;; &"collection capacity does not fit the address space"
+            i32.const 804 ;; &"collection capacity does not fit the address space"
             i32.const 50
-            i32.const 14
+            i32.const 10
             call_indirect $table0 (param i32 i32 i32 i32)
             unreachable
           end
@@ -2173,11 +2173,11 @@
           i32.sub
           i32.gt_u
           if
-            i32.const 966 ;; &"heap-exhausted"
+            i32.const 790 ;; &"heap-exhausted"
             i32.const 14
-            i32.const 980 ;; &"collection capacity does not fit the address space"
+            i32.const 804 ;; &"collection capacity does not fit the address space"
             i32.const 50
-            i32.const 14
+            i32.const 10
             call_indirect $table0 (param i32 i32 i32 i32)
             unreachable
           end
@@ -2274,9 +2274,9 @@
     local.get $t1
     i32.eqz
     if
-      i32.const 1584 ;; &"chunks: size must be positive"
+      i32.const 1432 ;; &"chunks: size must be positive"
       i32.const 29
-      i32.const 13
+      i32.const 9
       call_indirect $table0 (param i32 i32)
       unreachable
     end
@@ -2384,11 +2384,11 @@
             i32.eqz
             br_if 1
           end
-          i32.const 866 ;; &"index-out-of-bounds"
+          i32.const 690 ;; &"index-out-of-bounds"
           i32.const 19
-          i32.const 942 ;; &"span slice out of bounds"
+          i32.const 766 ;; &"span slice out of bounds"
           i32.const 24
-          i32.const 14
+          i32.const 10
           call_indirect $table0 (param i32 i32 i32 i32)
           unreachable
         end
@@ -2406,11 +2406,11 @@
           i32.sub
           i32.gt_u
           if
-            i32.const 966 ;; &"heap-exhausted"
+            i32.const 790 ;; &"heap-exhausted"
             i32.const 14
-            i32.const 980 ;; &"collection capacity does not fit the address space"
+            i32.const 804 ;; &"collection capacity does not fit the address space"
             i32.const 50
-            i32.const 14
+            i32.const 10
             call_indirect $table0 (param i32 i32 i32 i32)
             unreachable
           end
@@ -2601,11 +2601,11 @@
         i32.load $heap offset=8
         i32.ge_u
         if
-          i32.const 866 ;; &"index-out-of-bounds"
+          i32.const 690 ;; &"index-out-of-bounds"
           i32.const 19
-          i32.const 1828 ;; &"list index out of bounds"
+          i32.const 1232 ;; &"list index out of bounds"
           i32.const 24
-          i32.const 14
+          i32.const 10
           call_indirect $table0 (param i32 i32 i32 i32)
           unreachable
         end
@@ -2627,11 +2627,11 @@
           i32.sub
           i32.gt_u
           if
-            i32.const 966 ;; &"heap-exhausted"
+            i32.const 790 ;; &"heap-exhausted"
             i32.const 14
-            i32.const 980 ;; &"collection capacity does not fit the address space"
+            i32.const 804 ;; &"collection capacity does not fit the address space"
             i32.const 50
-            i32.const 14
+            i32.const 10
             call_indirect $table0 (param i32 i32 i32 i32)
             unreachable
           end
@@ -2755,11 +2755,11 @@
         i32.load $heap offset=8
         i32.ge_u
         if
-          i32.const 866 ;; &"index-out-of-bounds"
+          i32.const 690 ;; &"index-out-of-bounds"
           i32.const 19
-          i32.const 1828 ;; &"list index out of bounds"
+          i32.const 1232 ;; &"list index out of bounds"
           i32.const 24
-          i32.const 14
+          i32.const 10
           call_indirect $table0 (param i32 i32 i32 i32)
           unreachable
         end
@@ -2776,11 +2776,11 @@
         i32.load $heap offset=8
         i32.ge_u
         if
-          i32.const 866 ;; &"index-out-of-bounds"
+          i32.const 690 ;; &"index-out-of-bounds"
           i32.const 19
-          i32.const 1828 ;; &"list index out of bounds"
+          i32.const 1232 ;; &"list index out of bounds"
           i32.const 24
-          i32.const 14
+          i32.const 10
           call_indirect $table0 (param i32 i32 i32 i32)
           unreachable
         end
@@ -2804,11 +2804,11 @@
           i32.sub
           i32.gt_u
           if
-            i32.const 966 ;; &"heap-exhausted"
+            i32.const 790 ;; &"heap-exhausted"
             i32.const 14
-            i32.const 980 ;; &"collection capacity does not fit the address space"
+            i32.const 804 ;; &"collection capacity does not fit the address space"
             i32.const 50
-            i32.const 14
+            i32.const 10
             call_indirect $table0 (param i32 i32 i32 i32)
             unreachable
           end
@@ -2929,11 +2929,11 @@
         i32.eqz
         br_if 1
       end
-      i32.const 866 ;; &"index-out-of-bounds"
+      i32.const 690 ;; &"index-out-of-bounds"
       i32.const 19
-      i32.const 2029 ;; &"list slice out of bounds"
+      i32.const 1853 ;; &"list slice out of bounds"
       i32.const 24
-      i32.const 14
+      i32.const 10
       call_indirect $table0 (param i32 i32 i32 i32)
       unreachable
     end
@@ -2957,11 +2957,11 @@
         i32.load $heap offset=8
         i32.ge_u
         if
-          i32.const 866 ;; &"index-out-of-bounds"
+          i32.const 690 ;; &"index-out-of-bounds"
           i32.const 19
-          i32.const 1828 ;; &"list index out of bounds"
+          i32.const 1232 ;; &"list index out of bounds"
           i32.const 24
-          i32.const 14
+          i32.const 10
           call_indirect $table0 (param i32 i32 i32 i32)
           unreachable
         end
@@ -2983,11 +2983,11 @@
           i32.sub
           i32.gt_u
           if
-            i32.const 966 ;; &"heap-exhausted"
+            i32.const 790 ;; &"heap-exhausted"
             i32.const 14
-            i32.const 980 ;; &"collection capacity does not fit the address space"
+            i32.const 804 ;; &"collection capacity does not fit the address space"
             i32.const 50
-            i32.const 14
+            i32.const 10
             call_indirect $table0 (param i32 i32 i32 i32)
             unreachable
           end
@@ -3176,11 +3176,11 @@
           i32.sub
           i32.gt_u
           if
-            i32.const 966 ;; &"heap-exhausted"
+            i32.const 790 ;; &"heap-exhausted"
             i32.const 14
-            i32.const 980 ;; &"collection capacity does not fit the address space"
+            i32.const 804 ;; &"collection capacity does not fit the address space"
             i32.const 50
-            i32.const 14
+            i32.const 10
             call_indirect $table0 (param i32 i32 i32 i32)
             unreachable
           end

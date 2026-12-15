@@ -331,6 +331,18 @@ fn expand(
             sum.saturating_add(side)
         })
         .saturating_mul(2);
+    // Copies share local storage. A named borrowed parameter records
+    // exactly one argument in that storage. Repeating its definition
+    // would associate the same local with two distinct SSA values.
+    let mut named = vec![false; n];
+    for &(parameter, argument) in &b.inlined.borrowed {
+        if parameter.raw() != NONE
+            && let Some(mark) = named.get_mut(argument as usize)
+        {
+            *mark = true;
+        }
+    }
+    let mut selected = vec![false; n];
     for counted in loops {
         let at = counted.at as usize;
         let [block, latch] = b.data[at];
@@ -350,6 +362,11 @@ fn expand(
             let Some(copy) = index.select(block, k, &costs, &mut budget) else {
                 break;
             };
+            if copy.rows.iter().any(|&row| {
+                named[row as usize] && std::mem::replace(&mut selected[row as usize], true)
+            }) {
+                break;
+            }
             copies.push(copy);
         }
         if copies.len() == counted.trips as usize + 1 {
@@ -498,6 +515,25 @@ mod tests {
         assert!(!expand(&mut body, &topo, &nest, &[counted])?);
         assert_eq!((body.len(), body.extra.len()), (rows, words));
         assert!(body.tags.contains(&Tag::Loop));
+        Ok(())
+    }
+
+    #[test]
+    fn repeated_arguments_keep_a_unique_borrowed_parameter() -> Result<(), String> {
+        for local in [0, NONE] {
+            let (mut b, counted) = dispatch(16, 0);
+            let row = counted.reads[0].0;
+            b.inlined
+                .borrowed
+                .push((hd_base::LocalId::from_raw(local), row));
+            let topo = Topology::new(&b);
+            let nest = Nest::new(&b, &topo);
+            assert_eq!(expand(&mut b, &topo, &nest, &[counted])?, local == NONE);
+            if local != NONE {
+                assert_eq!(b.inlined.borrowed.len(), 1);
+                assert!(b.tags.contains(&Tag::Loop));
+            }
+        }
         Ok(())
     }
 

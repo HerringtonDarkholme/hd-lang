@@ -616,6 +616,9 @@ fn fold_known(
                     values.insert(switch, value);
                 }
             }
+            // A projection query shares the caller's row numbers. Leave
+            // control edits to the fold that also sweeps disconnected arms.
+            return false;
         }
         (walk.decided, walk.cmp, walk.mapped)
     };

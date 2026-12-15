@@ -236,7 +236,6 @@ fn made(w: u32) -> u32:
 >   local $2 p: Photo [read assigned]
 >   local $3 p: Photo [read assigned view]
 >   local $4 other: Photo? [read assigned]
->   local $5 photo: Photo? [read]
 >   local $6 p: Photo [read assigned]
 >   local $7 width: u32 [read]
 >   local $10 capacity: usize [read]
@@ -307,9 +306,9 @@ fn made(w: u32) -> u32:
 >   %62 = Block - : Photo?
 >   %63 = Scope %62 [] : Photo?
 >   %72 = Drop [$2] : ()
->   %116 = Block - : never
->   %117 = Match %65 [%116 %73 %97] : u32
->   %118 = Block %117 : u32
+>   %112 = Block - : never
+>   %113 = Match %65 [%112 %73 %94] : u32
+>   %114 = Block %113 : u32
         .Some(p) if p.width > 3 => p.width
 >   %66 = Read borrow [$1 as #1 .0] : Photo
 >   %67 = Store [$3] %66 : ()
@@ -318,39 +317,33 @@ fn made(w: u32) -> u32:
 >   %70 = Block %69 : bool
 >   %71 = Read copy [$2 .width] : u32
 >   %73 = Block %71 : u32
->   %98 = Read move [$1 as #1 .0] : Photo
->   %99 = Intrinsic Empty [] : ()
->   %100 = Store [$2] %98 : ()
->   %109 = Block - : never
->   %115 = SwitchTag %65 [#1 %109 %114] : never
+>   %95 = Read move [$1 as #1 .0] : Photo
+>   %96 = Intrinsic Empty [] : ()
+>   %97 = Store [$2] %95 : ()
+>   %106 = Block - : never
+>   %111 = SwitchTag %65 [%106] : never
         other => width(other) + 100
 >   %64 = Store [$1] %63 : ()
 >   %65 = Read borrow [$1] : Photo?
 >   %74 = Read move [$4] : Photo?
 >   %75 = Intrinsic Empty [] : ()
->   %76 = Store [$5] %74 : ()
->   %77 = Read move [$5] : Photo?
->   %78 = Intrinsic Empty [] : ()
->   %79 = Read copy [$6 .width] : u32
->   %80 = Drop [$6] : ()
->   %81 = Block %79 : u32
->   %82 = Block 0:u32 : u32
->   %83 = Read move [%77 as #1 .0] : Photo
->   %84 = Intrinsic Empty [] : ()
->   %85 = Store [$6] %83 : ()
->   %87 = Block - : never
->   %90 = SwitchTag %77 [#1 %87 %89] : never
->   %91 = Block - : never
->   %92 = Match %77 [%91 %81 %82] : u32
->   %93 = Break L0 %92 : never
->   %94 = Block - : u32
->   %95 = Scope %94 [] : u32
->   %96 = Prim Add [%95 100:u32] : u32
->   %97 = Block %96 : u32
->   %103 = Read move [$1] : Photo?
->   %104 = Intrinsic Empty [] : ()
->   %105 = Store [$4] %103 : ()
->   %110 = Read move [$1] : Photo?
->   %111 = Intrinsic Empty [] : ()
->   %112 = Store [$4] %110 : ()
+>   %76 = Read copy [$6 .width] : u32
+>   %77 = Drop [$6] : ()
+>   %78 = Block %76 : u32
+>   %79 = Block 0:u32 : u32
+>   %80 = Read move [%74 as #1 .0] : Photo
+>   %81 = Intrinsic Empty [] : ()
+>   %82 = Store [$6] %80 : ()
+>   %84 = Block - : never
+>   %87 = SwitchTag %74 [#1 %84 %86] : never
+>   %88 = Block - : never
+>   %89 = Match %74 [%88 %78 %79] : u32
+>   %90 = Break L0 %89 : never
+>   %91 = Block - : u32
+>   %92 = Scope %91 [] : u32
+>   %93 = Prim Add [%92 100:u32] : u32
+>   %94 = Block %93 : u32
+>   %100 = Read move [$1] : Photo?
+>   %101 = Intrinsic Empty [] : ()
+>   %102 = Store [$4] %100 : ()
 >   summary kept []

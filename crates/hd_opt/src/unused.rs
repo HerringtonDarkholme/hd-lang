@@ -60,23 +60,19 @@ pub(crate) fn drop_unused(body: &mut Body, quiet: &dyn Fn(&Body, usize) -> bool)
     let mut lent = vec![false; n];
     for i in 0..n {
         let [first, tail] = body.data[i];
-        match body.tags[i] {
-            Tag::Block if tail != NONE => {
-                blocked[i] |= incoming[i] != NONE;
-                incoming[i] = hd_tir::ir::u32_of(i);
-            }
-            Tag::Break => {
-                let target = body.label_inst[first as usize] as usize;
-                blocked[target] |= incoming[target] != NONE || tail == NONE;
-                incoming[target] = hd_tir::ir::u32_of(i);
-            }
-            Tag::LoanBegin => {
-                if let Some(l) = lent.get_mut(first as usize) {
-                    *l = true;
-                }
-            }
-            _ => {}
+        if body.tags[i] == Tag::Block && tail != NONE {
+            blocked[i] |= incoming[i] != NONE;
+            incoming[i] = hd_tir::ir::u32_of(i);
+        } else if body.tags[i] == Tag::Break {
+            let target = body.label_inst[first as usize] as usize;
+            blocked[target] |= incoming[target] != NONE || tail == NONE;
+            incoming[target] = hd_tir::ir::u32_of(i);
+        } else if body.tags[i] == Tag::LoanBegin
+            && let Some(l) = lent.get_mut(first as usize)
+        {
+            *l = true;
         }
+
         let (a, b) = body.tags[i].operands();
         for (op, word) in [(a, body.data[i][0]), (b, body.data[i][1])] {
             if op != Op::Place || word == NONE {

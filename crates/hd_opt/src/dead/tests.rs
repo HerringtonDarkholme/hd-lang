@@ -334,6 +334,7 @@ fn private_rooms(width: usize, obs: Observe) -> usize {
     let root = b.close_block(root, None, Ty::VOID, N);
     let mut body = b
         .finish(root, &[])
+        // ruled out: the fixture emits each address before all its users.
         .expect("all pointers precede their uses");
     let memory = |callee: &Callee| {
         let Callee::Item { def, .. } = callee else {

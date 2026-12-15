@@ -81,7 +81,15 @@ impl Box:
             return self.member(a - 1, "z") + 1
         self.n
 
-pub fn main() -> void:
+# Public parameters keep the field handles unknown at specialization time.
+# The concrete describe path below can inline both hooks independently.
+pub fn describe_fields(first: Field[(string, i32), string], second: Field[(string, i32), i32]) -> string:
+    let mut layout = Layout { parts: [] }
+    _ := layout.member(first)
+    _ := layout.member(second)
+    layout.parts.join(",")
+
+pub fn exercise() -> void:
     bx := Box { n: 1 }
     assert_equal(bx.member(2, "x${bx.n}" + "y"), 3)
     assert_equal(shape::[(string, i32)](), "(string,i32)")

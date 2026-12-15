@@ -50,22 +50,20 @@ pub fn remove(
                     .iter()
                     .all(|&arg| b.value_ty(arg).is_some_and(|ty| !drops(ty)))
             {
-                match op {
-                    Allocate => {
-                        result = u32_of(i);
-                        member[i] = result;
-                    }
-                    Derive(k) | Load(k) | Write(k) if let Some(&word) = args.get(k as usize) => {
-                        let root = producer(word);
-                        if root != NONE && (!matches!(op, Write(_)) || b.ty[i] == Ty::VOID) {
-                            member[i] = root;
-                            accepted = Some((word, Role::Arg(u32::from(k))));
-                            if matches!(op, Derive(_)) {
-                                result = root;
-                            }
+                if matches!(op, Allocate) {
+                    result = u32_of(i);
+                    member[i] = result;
+                } else if let Derive(k) | Load(k) | Write(k) = op
+                    && let Some(&word) = args.get(k as usize)
+                {
+                    let root = producer(word);
+                    if root != NONE && (!matches!(op, Write(_)) || b.ty[i] == Ty::VOID) {
+                        member[i] = root;
+                        accepted = Some((word, Role::Arg(u32::from(k))));
+                        if matches!(op, Derive(_)) {
+                            result = root;
                         }
                     }
-                    _ => {}
                 }
             }
         } else if tag == Tag::Store

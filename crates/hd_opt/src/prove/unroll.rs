@@ -198,52 +198,50 @@ impl<'a> Index<'a> {
         let mut reads = Vec::new();
         for &i in own {
             scans(1);
-            match b.tags[i as usize] {
-                Tag::Loop | Tag::Continue | Tag::Return => return None,
-                tag if tag.is_await() => return None,
-                Tag::Break => {
-                    let &target = b.label_inst.get(b.data[i as usize][0] as usize)?;
-                    if target == l {
-                        let block = self.facts.topo.blk[i as usize];
-                        if block != route.as_ref().map_or(exit, |r| r.exit_arm) {
-                            // The other arm of a constant decision cannot
-                            // exit. Preserve the decision and all effects.
-                            let owner = self.facts.topo.owner[block as usize];
-                            if owner == NONE || super::selected_arm(b, owner as usize)? == block {
-                                return None;
-                            }
-                        }
-                    } else if let Some(route) = &route {
-                        // Only the certified failure may jump past the
-                        // increment. A transfer after it cannot bypass
-                        // a future iteration's increment.
-                        if !self.facts.nest.in_loop(target, l)
-                            || (i != route.transfer
-                                && self.facts.nest.child_above(target, ind.step).is_some()
-                                && !self.facts.nest.dominates(&self.facts.topo, ind.step, i)
-                                && !self.facts.nest.dominates(&self.facts.topo, route.join, i))
-                        {
+            let tag = b.tags[i as usize];
+            if matches!(tag, Tag::Loop | Tag::Continue | Tag::Return) || tag.is_await() {
+                return None;
+            }
+            if tag == Tag::Break {
+                let &target = b.label_inst.get(b.data[i as usize][0] as usize)?;
+                if target == l {
+                    let block = self.facts.topo.blk[i as usize];
+                    if block != route.as_ref().map_or(exit, |r| r.exit_arm) {
+                        // The other arm of a constant decision cannot
+                        // exit. Preserve the decision and all effects.
+                        let owner = self.facts.topo.owner[block as usize];
+                        if owner == NONE || super::selected_arm(b, owner as usize)? == block {
                             return None;
                         }
-                    } else if !self.facts.nest.in_loop(target, l)
-                        || !self
-                            .facts
-                            .nest
-                            .dominates(&self.facts.topo, target, ind.step)
+                    }
+                } else if let Some(route) = &route {
+                    // Only the certified failure may jump past the
+                    // increment. A transfer after it cannot bypass
+                    // a future iteration's increment.
+                    if !self.facts.nest.in_loop(target, l)
+                        || (i != route.transfer
+                            && self.facts.nest.child_above(target, ind.step).is_some()
+                            && !self.facts.nest.dominates(&self.facts.topo, ind.step, i)
+                            && !self.facts.nest.dominates(&self.facts.topo, route.join, i))
                     {
-                        // An internal scope exit must rejoin before the
-                        // mandatory update, never skip an iteration's step.
                         return None;
                     }
+                } else if !self.facts.nest.in_loop(target, l)
+                    || !self
+                        .facts
+                        .nest
+                        .dominates(&self.facts.topo, target, ind.step)
+                {
+                    // An internal scope exit must rejoin before the
+                    // mandatory update, never skip an iteration's step.
+                    return None;
                 }
-                Tag::Read if counters.place(b, i) == Some(ind.current) => {
-                    let after = self.facts.nest.dominates(&self.facts.topo, ind.step, i);
-                    if !after && !self.facts.nest.dominates(&self.facts.topo, i, ind.step) {
-                        return None;
-                    }
-                    reads.push((i, u32::from(after)));
+            } else if tag == Tag::Read && counters.place(b, i) == Some(ind.current) {
+                let after = self.facts.nest.dominates(&self.facts.topo, ind.step, i);
+                if !after && !self.facts.nest.dominates(&self.facts.topo, i, ind.step) {
+                    return None;
                 }
-                _ => {}
+                reads.push((i, u32::from(after)));
             }
         }
         Some(Trip {

@@ -914,9 +914,16 @@ fn overwritten_tags(width: usize, indirect: bool) -> usize {
     let root = b.close_block(root, None, Ty::VOID, N);
     let mut body = b
         .finish(root, &[])
+        // ruled out: each generated move has its own preceding whole store.
         .expect("each move follows a fresh whole store");
     WORK.with(|w| w.set(0));
     let forwarded = super::projections(&mut body, &|_| true, |_, _| {});
+    // Analysis must leave every original arm connected. The ordinary
+    // fold and its reachability sweep own the control-flow edit.
+    for &(row, _, _) in &targets {
+        assert_eq!(body.record(body.data[row as usize][1]).len(), 3);
+    }
+    run(&mut body, &|_| true, &|_| None);
     for (row, payload, expected) in targets {
         assert_eq!(forwarded.get(&row).copied(), (!indirect).then_some(payload));
         let cases = body.record(body.data[row as usize][1]);
