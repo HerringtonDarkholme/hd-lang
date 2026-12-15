@@ -39,8 +39,6 @@ type View = (Vec<Region>, Ty);
 type Split = (Vec<Region>, Vec<Region>);
 
 /// What a place lies in, and its slots ([`Gen::place`]).
-type Lies = (Option<Result<Origin, u32>>, Option<View>);
-
 struct Gen<'s, 'a> {
     s: &'s Inputs<'a>,
     t: RegionTable,
@@ -328,8 +326,10 @@ impl Gen<'_, '_> {
     }
 
     /// What the place `word` of instruction `i` lies in: a loan, or a
-    /// reference value it reborrows from (`ref.dep.origin.place`).
-    fn lies(&self, i: u32, word: u32) -> Option<Result<Origin, u32>> {
+    /// reference value it reborrows from (`ref.dep.origin.place`). A
+    /// top-level binding is a static source only for a shared reference
+    /// (`ref.static.no-mut`), so an `exclusive` one asks nothing of it.
+    fn lies(&self, i: u32, word: u32, exclusive: bool) -> Option<Result<Origin, u32>> {
         let b = self.s.b;
         let p = b.decode_place(word)?;
         let (first, read) = (p.proj.first().copied(), |v: u32| b.data[v as usize][0]);
@@ -341,7 +341,7 @@ impl Gen<'_, '_> {
                     // Reached through the counted reference read there: no
                     // static source (`ref.static.place`).
                     _ if b.tags.get(v.0 as usize) == Some(&Tag::Read) => {
-                        match self.lies(v.0, read(v.0)) {
+                        match self.lies(v.0, read(v.0), false) {
                             Some(Ok(Origin::Static(d))) => Some(Ok(Origin::Global(d))),
                             at => at,
                         }
@@ -354,7 +354,7 @@ impl Gen<'_, '_> {
                 Some(Ok(Origin::Static(LITERAL)))
             }
             PlaceRoot::Value(_) => Some(Ok(Origin::Hidden(i))),
-            PlaceRoot::Global(d, _) if self.static_place(d, &p.proj) => {
+            PlaceRoot::Global(d, _) if !exclusive && self.static_place(d, &p.proj) => {
                 Some(Ok(Origin::Static(d.raw())))
             }
             PlaceRoot::Global(d, _) => Some(Ok(Origin::Global(d.raw()))),
@@ -370,14 +370,12 @@ impl Gen<'_, '_> {
             && !(self.s.cx.init.borrow()).global_mutable(&self.s.cx.names, d)
     }
 
-    /// The place `word`: what it lies in ([`Gen::lies`]), and its slots
-    /// past its first `limit` projections none (`ref.dep.origin.place`),
-    /// none for a top-level binding's and through a counted reference.
-    fn place(&mut self, i: u32, word: u32, limit: usize, dir: (bool, bool)) -> Lies {
+    /// The place `word`'s slots past its first `limit` projections none
+    /// (`ref.dep.origin.place`), none for a top-level binding's and
+    /// through a counted reference. What it lies in is [`Gen::lies`].
+    fn place(&mut self, word: u32, limit: usize, dir: (bool, bool)) -> Option<View> {
         let b = self.s.b;
-        let Some(p) = b.decode_place(word) else {
-            return (None, None);
-        };
+        let p = b.decode_place(word)?;
         let first = p.proj.first().copied();
         let root = match p.root {
             PlaceRoot::Local(l) => Some(self.local(l.raw())),
@@ -395,7 +393,7 @@ impl Gen<'_, '_> {
             _ => None,
         };
         let proj = &p.proj[..limit.min(p.proj.len())];
-        (self.lies(i, word), root.map(|r| self.project(r, proj, dir)))
+        root.map(|r| self.project(r, proj, dir))
     }
 
     /// Puts what a place lies in into region `r`.
@@ -447,7 +445,7 @@ impl Gen<'_, '_> {
     /// position by the field slot maps, through a reference too
     /// (`ref.lifetime.store`).
     fn store(&mut self, word: u32, value: &View, merge: bool) {
-        if let (_, Some(p)) = self.place(self.at, word, usize::MAX, (false, true)) {
+        if let Some(p) = self.place(word, usize::MAX, (false, true)) {
             self.relate(value, &p, false, merge);
         }
     }
@@ -500,7 +498,7 @@ impl Gen<'_, '_> {
         if super::is_dyn(self.s.pool, v.1) && referent(self.s.pool, at) == v.1 {
             return self.dyn_arg(a, &v.0, at);
         }
-        let (_, p) = self.place(a, self.s.b.data[a as usize][0], usize::MAX, (true, false));
+        let p = self.place(self.s.b.data[a as usize][0], usize::MAX, (true, false));
         let behind = p.map_or_default(|p| p.0);
         (([&v.0[..1], &behind].concat(), at), false)
     }
@@ -522,12 +520,12 @@ impl Gen<'_, '_> {
         let counted = |t: Option<Ty>| t.and_then(|t| local_ref(pool, t)).is_some_and(|x| x.0);
         let mut lent = false;
         if let Some(limit) = through {
-            match self.place(a, word, limit, (true, false)) {
-                (_, Some(r)) if local_ref(pool, r.1) == Some((false, true)) && r.0.len() == n => {
+            match self.place(word, limit, (true, false)) {
+                Some(r) if local_ref(pool, r.1) == Some((false, true)) && r.0.len() == n => {
                     return ((r.0, at), false);
                 }
-                (_, Some(r)) => lent = counted(Some(r.1)),
-                (_, None) => {
+                Some(r) => lent = counted(Some(r.1)),
+                None => {
                     lent = matches!(b.decode_place(word).map(|p| p.root),
                         Some(PlaceRoot::Value(v)) if counted(self.s.ty(v.0)));
                 }
@@ -594,7 +592,7 @@ impl Gen<'_, '_> {
                     // A counted reference lent from a top-level binding is
                     // no static source, wherever it is read from
                     // (`ref.static.source.error`).
-                    let at = match self.place(w(v), word, 0, (false, false)).0 {
+                    let at = match self.lies(w(v), word, false) {
                         Some(Ok(Origin::Static(d))) => Some(Ok(Origin::Global(d))),
                         at => at,
                     };
@@ -966,7 +964,7 @@ impl Gen<'_, '_> {
         if p.proj.first() != Some(&Proj::Deref) {
             return;
         }
-        let (_, Some(place)) = self.place(self.at, word, usize::MAX, (false, false)) else {
+        let Some(place) = self.place(word, usize::MAX, (false, false)) else {
             return;
         };
         let (from, to) = (self.split(value).0, self.split(&place).0);
@@ -1001,7 +999,7 @@ impl Gen<'_, '_> {
                 if s.boxes.contains(&i)
                     && matches!(s.pool.get(b.ty[iu]), TyData::Ref { counted: true, .. }) =>
             {
-                if let (_, Some(p)) = self.place(i, b.data[iu][0], usize::MAX, (false, false)) {
+                if let Some(p) = self.place(b.data[iu][0], usize::MAX, (false, false)) {
                     for (r, cat) in self.fun_tops(&p, Category::Box, true) {
                         self.checked(r, self.stat, cat, b.syn[iu]);
                     }
@@ -1010,7 +1008,7 @@ impl Gen<'_, '_> {
             Tag::Store => {
                 let [place, v] = b.data[iu];
                 if !self.local_target(place) {
-                    let held = self.field_drops_held(i, place);
+                    let held = self.field_drops_held(place);
                     kept.push((v, Category::FieldCapture, held));
                 }
             }
@@ -1107,7 +1105,7 @@ impl Gen<'_, '_> {
     /// declared type is no type parameter and writes no suspension's
     /// lifetime, which drops what a suspension holds
     /// (`ref.dep.suspension.local`).
-    fn field_drops_held(&mut self, i: u32, word: u32) -> bool {
+    fn field_drops_held(&mut self, word: u32) -> bool {
         let (b, pool) = (self.s.b, self.s.pool);
         let Some(p) = b.decode_place(word) else {
             return false;
@@ -1115,7 +1113,7 @@ impl Gen<'_, '_> {
         let Some(&Proj::Field(j)) = p.proj.last() else {
             return false;
         };
-        let (_, Some((_, mut t))) = self.place(i, word, p.proj.len() - 1, (false, false)) else {
+        let Some((_, mut t)) = self.place(word, p.proj.len() - 1, (false, false)) else {
             return false;
         };
         while let TyData::Ref { inner: x, .. } = pool.get(t) {
@@ -1330,13 +1328,14 @@ impl Gen<'_, '_> {
             // A new object holds what its value holds (`ref.box.local`):
             // the counted reference's slots are the value's.
             Tag::Ref if self.counted_holding(me.1) => {
-                if let (_, Some(p)) = self.place(i, a, usize::MAX, (true, false)) {
+                if let Some(p) = self.place(a, usize::MAX, (true, false)) {
                     self.relate(&p, &me, false, false);
                 }
             }
             Tag::Ref if !me.0.is_empty() => {
                 let inv = is_mut(pool, me.1);
-                let (at, place) = self.place(i, a, usize::MAX, (true, inv));
+                let at = self.lies(i, a, inv);
+                let place = self.place(a, usize::MAX, (true, inv));
                 if !self.path_ref(i, at, me.0[0]) {
                     self.lies_in(at, me.0[0]);
                 }
@@ -1380,17 +1379,17 @@ impl Gen<'_, '_> {
                     self.relate(&held, &inner, inv, part);
                 }
             }
-            Tag::Read => match self.place(i, a, usize::MAX, (true, false)) {
-                (_, Some(p)) => self.relate(&p, &me, false, false),
+            Tag::Read => match self.place(a, usize::MAX, (true, false)) {
+                Some(p) => self.relate(&p, &me, false, false),
                 // A trait value through a counted reference has the origins
                 // of the place that reference was read from.
-                (at, None) => {
-                    if super::is_dyn(pool, me.1)
-                        && !matches!(at, Some(Ok(Origin::Global(_) | Origin::Static(_))))
-                    {
+                None if super::is_dyn(pool, me.1) => {
+                    let at = self.lies(i, a, false);
+                    if !matches!(at, Some(Ok(Origin::Global(_) | Origin::Static(_)))) {
                         me.0.iter().for_each(|&r| self.lies_in(at, r));
                     }
                 }
+                None => {}
             },
             Tag::Call | Tag::Await | Tag::CallValue => {
                 let s = self.s;
@@ -1614,7 +1613,9 @@ impl Gen<'_, '_> {
         if !(matches!(tag, Tag::Read | Tag::Ref) || tag == Tag::Store && deref()) {
             return out;
         }
-        let storage = match self.lies(i, word) {
+        // A `&mut` of a top-level binding is no static source.
+        let exclusive = tag == Tag::Ref && self.s.ty(i).is_some_and(|t| is_mut(self.s.pool, t));
+        let storage = match self.lies(i, word, exclusive) {
             Some(Ok(o)) => vec![o],
             Some(Err(v)) => self.val(v).map_or_default(|v| self.origins(sol, &v)),
             None => vec![],
