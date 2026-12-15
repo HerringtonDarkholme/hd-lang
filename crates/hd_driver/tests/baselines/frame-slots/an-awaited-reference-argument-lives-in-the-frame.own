@@ -2,23 +2,71 @@
 app/main/caller
   local $0 n: usize [param read]
   local $1 text: string [read assigned captured]
-  %0 = Retain %13 Cold row #0 : ()
-  %1 = Retain %13 Materialize row #0 : ()
-  %2 = Release %13 FrameDrop row #2 : ()
-  %3 = Release %13 FrameDrop child #2 : ()
+  local $2 self: string [read]
+  local $3 count: usize [read]
+  local $4 repeated: string [read assigned mutated]
+  local $5 run: string [read assigned mutated]
+  local $6 remaining: usize [read assigned mutated]
+  %0 = Retain %56 Cold row #0 : ()
+  %1 = Retain %56 Materialize row #0 : ()
+  %2 = Release %56 FrameDrop row #2 : ()
+  %3 = Release %56 FrameDrop child #2 : ()
   %4 = Read copy [$0] : usize
-  %5 = Call std/text/impl string.repeat[] ("x", %4) : string
-  %6 = Box #1 #0 : ()
-  %7 = Store [$1] %5 : ()
-  %8 = Ref local [$1] : &string
-  %9 = Await app/main/size[] (%8) : usize
-  %10 = Release %9 Operation child #2 : ()
-  %11 = LoanEnd [%8] : ()
-  %12 = Drop [$1] : ()
-  %13 = Block %9 : usize
-  %15 = Drop [$1] : ()
-  %16 = Return - #2 : never
+  %5 = Store [$2] "x" : ()
+  %6 = Store [$3] %4 : ()
+  %7 = Store [$4] "" : ()
+  %8 = Read move [$2] : string
+  %9 = Intrinsic Empty [] : ()
+  %10 = Store [$5] %8 : ()
+  %11 = Read copy [$3] : usize
+  %12 = Store [$6] %11 : ()
+  %13 = Read copy [$6] : usize
+  %14 = Prim Gt [%13 0:usize] : bool
+  %15 = Read copy [$6] : usize
+  %16 = Prim Rem [%15 2:usize] : usize
+  %17 = Prim Eq [%16 1:usize] : bool
+  %18 = Read borrow [$4] : string
+  %19 = Read borrow [$5] : string
+  %20 = Intrinsic StrConcat [%18 %19] : string
+  %21 = Store [$4] %20 : ()
+  %22 = Release %21 Operation #3 : ()
+  %23 = Block - : ()
+  %24 = If %17 [%23 -] : ()
+  %25 = Read copy [$6] : usize
+  %26 = Prim Div [%25 2:usize] : usize
+  %27 = Store [$6] %26 : ()
+  %28 = Read copy [$6] : usize
+  %29 = Prim Gt [%28 0:usize] : bool
+  %30 = Read borrow [$5] : string
+  %31 = Read borrow [$5] : string
+  %32 = Intrinsic StrConcat [%30 %31] : string
+  %33 = Store [$5] %32 : ()
+  %34 = Release %33 Operation #3 : ()
+  %35 = Block - : ()
+  %36 = If %29 [%35 -] : ()
+  %37 = Block - : ()
+  %38 = Break L0 - : never
+  %39 = Block - : ()
+  %40 = If %14 [%37 %39] : ()
+  %41 = Block - : ()
+  %42 = Loop %41 - : ()
+  %43 = Drop [$5] : ()
+  %44 = Read move [$4] : string
+  %45 = Intrinsic Empty [] : ()
+  %46 = Break L1 %44 : never
+  %47 = Block - : string
+  %48 = Scope %47 [] : string
+  %49 = Box #1 #0 : ()
+  %50 = Store [$1] %48 : ()
+  %51 = Ref local [$1] : &string
+  %52 = Await app/main/size[] (%51) : usize
+  %53 = Release %52 Operation child #2 : ()
+  %54 = LoanEnd [%51] : ()
+  %55 = Drop [$1] : ()
+  %56 = Block %52 : usize
+  %58 = Drop [$1] : ()
+  %59 = Return - #2 : never
   exit sub 0 drops [$1]
   storage sub 0: $1 slot
   summary none
-  cancel %9 releases [%8 %2147483649 %4294967295]
+  cancel %52 releases [%51 %2147483649 %4294967295]

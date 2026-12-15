@@ -1,0 +1,84 @@
+# @dump: wat stdout
+# @build: release checked
+# expected: each driver's instance copies its writing closure (#3141): no
+# `call_indirect`, and each write is an add stored through the capture's
+# cell, so `main` reads every change after the call, two closures sharing
+# one variable see each other's writes, and a closure kept in a struct
+# changes the variable its creator reads. A closure taking a `&i64` into a
+# list's buffer is copied with that reference although it writes its
+# capture's cell (`total_of[sum_counted#closure1]`: no call of its code);
+# one that also calls a writer (`sum_bumped`) stays a call.
+use std.meta.inline
+use std.ops.FnMut
+
+struct Holder[F < FnMut(i64) -> void]:
+    run: F
+
+@inline(.Never)
+fn drive[F < FnMut(i64) -> void](mut f: F, n: i64) -> void:
+    let i: i64 = 0
+    while i < n:
+        f(i)
+        i += 1
+
+@inline(.Never)
+fn alternate[F < FnMut(i64) -> void, G < FnMut(i64) -> void](mut f: F, mut g: G, n: i64) -> void:
+    let i: i64 = 0
+    while i < n:
+        f(i)
+        g(i)
+        i += 1
+
+@inline(.Never)
+fn keep[F < FnMut(i64) -> void](f: F) -> Holder[F]:
+    Holder { run: f }
+
+fn written_then_read() -> i64:
+    let total: i64 = 0
+    drive(fn(x: i64): total += x, 5)
+    total * 2
+
+fn shared_by_two() -> i64:
+    let count: i64 = 1
+    alternate(fn(x: i64): count += x, fn(x: i64): count *= 2, 3)
+    count
+
+fn escaping() -> i64:
+    let count: i64 = 0
+    let mut held = keep(fn(x: i64): count += x + 1)
+    drive(held.run, 4)
+    (held.run)(100)
+    count
+
+@inline(.Never)
+fn bump(n: &mut usize) -> void:
+    *n += 1
+
+@inline(.Never)
+fn total_of[F < FnMut(&i64) -> i64](xs: &List[i64], mut f: F) -> i64:
+    let total: i64 = 0
+    for v in xs.span().iter():
+        total += f(v)
+    total
+
+fn sum_counted(xs: List[i64]) -> (i64, usize):
+    let seen: usize = 0
+    total := total_of(&xs, fn(v: &i64) -> i64:
+        seen += 1
+        *v
+    )
+    (total, seen)
+
+fn sum_bumped(xs: List[i64]) -> (i64, usize):
+    let mut seen: usize = 0
+    total := total_of(&xs, fn(v: &i64) -> i64:
+        bump(&mut seen)
+        *v
+    )
+    (total, seen)
+
+pub fn main() -> void $ Console:
+    println("${written_then_read()} ${shared_by_two()} ${escaping()}")
+    let (total, seen) = sum_counted([3, 4, 5])
+    let (bumped, calls) = sum_bumped([3, 4, 5])
+    println("$total $seen $bumped $calls")

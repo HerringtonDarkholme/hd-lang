@@ -142,11 +142,11 @@
               local.get $t9
               i32.ge_u
               if
-                i32.const 3928 ;; &"index-out-of-bounds"
+                i32.const 3872 ;; &"index-out-of-bounds"
                 i32.const 19
-                i32.const 3947 ;; &"list index out of bounds"
+                i32.const 3891 ;; &"list index out of bounds"
                 i32.const 24
-                i32.const 32
+                i32.const 31
                 call_indirect $table0 (param i32 i32 i32 i32)
                 unreachable
               end
@@ -199,11 +199,11 @@
               local.get $t9
               i32.ge_u
               if
-                i32.const 3928 ;; &"index-out-of-bounds"
+                i32.const 3872 ;; &"index-out-of-bounds"
                 i32.const 19
-                i32.const 3947 ;; &"list index out of bounds"
+                i32.const 3891 ;; &"list index out of bounds"
                 i32.const 24
-                i32.const 32
+                i32.const 31
                 call_indirect $table0 (param i32 i32 i32 i32)
                 unreachable
               end
@@ -259,7 +259,8 @@
     end
     i64.const 0
   )
-  (func $probe (param $regex i32) (param $text.0 i32) (param $text.1 i32) (result i32) (local $t0 i32)
+  (func $probe (param $regex i32) (param $text.0 i32) (param $text.1 i32) (result i32) (local $self.cursor.text.1 i32)
+    ;; ...
     ;; 9 |     regex.captures_all(text).count()
     global.get $stack
     global.get $stack_limit
@@ -273,13 +274,59 @@
     global.get $stack
     i32.const 96
     i32.sub
-    local.tee $t0
+    local.tee $self.cursor.text.1
     global.set $stack
     local.get $regex
     local.get $text.0
     local.get $text.1
-    local.get $t0
+    local.get $self.cursor.text.1
     call $"impl Regex.captures_all"
+    local.get $self.cursor.text.1
+    i32.load $heap
+    local.get $self.cursor.text.1
+    i32.load $heap offset=4
+    local.get $self.cursor.text.1
+    i32.load $heap offset=40
+    local.get $self.cursor.text.1
+    i32.load $heap offset=8
+    local.get $self.cursor.text.1
+    i32.load $heap offset=12
+    local.get $self.cursor.text.1
+    i32.load $heap offset=24
+    local.get $self.cursor.text.1
+    i64.load $heap offset=16
+    local.get $self.cursor.text.1
+    i32.load $heap offset=28
+    local.get $self.cursor.text.1
+    i32.load $heap offset=32
+    local.get $self.cursor.text.1
+    i32.load $heap offset=36
+    local.get $self.cursor.text.1
+    i32.load $heap offset=44
+    local.get $self.cursor.text.1
+    i32.load $heap offset=48
+    local.get $self.cursor.text.1
+    i32.load $heap offset=52
+    local.get $self.cursor.text.1
+    i32.load $heap offset=56
+    local.get $self.cursor.text.1
+    i32.load $heap offset=60
+    local.get $self.cursor.text.1
+    i32.load $heap offset=64
+    local.get $self.cursor.text.1
+    i32.load $heap offset=72
+    local.get $self.cursor.text.1
+    i32.load $heap offset=76
+    local.get $self.cursor.text.1
+    i32.load $heap offset=80
+    local.get $self.cursor.text.1
+    i32.load $heap offset=84
+    local.get $self.cursor.text.1
+    i32.load8_u $heap offset=88
+    local.get $self.cursor.text.1
+    i32.const 96
+    i32.add
+    global.set $stack
     ;; ...
   )
 )

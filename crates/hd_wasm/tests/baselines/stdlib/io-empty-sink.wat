@@ -2,7 +2,7 @@
 == @build: v8 release
 (module
   (import "fixture" "rt:release_spilled" (func $rt:release_spilled (param i32 i32 i32)))
-  (import "fixture" "impl[T] List[T].with_capacity[u8]" (func $"impl[T] List[T].with_capacity[u8]" (param i32) (result i32 i32 i32)))
+  (import "fixture" "room" (func $room (param i32 i32 i32) (result i32)))
   (func $"impl Write for Sink.write" (param $t3 i32) (param $t0 i32) (param $t1 i32) (param $t2 i32) (result i32 i32 i32)
     ;; (no span)
     local.get $t0
@@ -17,13 +17,17 @@
     ;; (no span)
     i32.const 0
     i32.const 0
-    call $"impl[T] List[T].with_capacity[u8]"
+    i32.const 1
+    i32.const 1
+    call $room
+    i32.const 0
+    i32.const 0
   )
 )
 == @build: wasmtime release
 (module
   (import "fixture" "rt:release_spilled" (func $rt:release_spilled (param i32 i32 i32)))
-  (import "fixture" "impl[T] List[T].with_capacity[u8]" (func $"impl[T] List[T].with_capacity[u8]" (param i32) (result i32 i32 i32)))
+  (import "fixture" "room" (func $room (param i32 i32 i32) (result i32)))
   (func $"impl Write for Sink.write" (param $t3 i32) (param $t0 i32) (param $t1 i32) (param $t2 i32) (result i32 i32 i32)
     ;; (no span)
     local.get $t0
@@ -38,6 +42,10 @@
     ;; (no span)
     i32.const 0
     i32.const 0
-    call $"impl[T] List[T].with_capacity[u8]"
+    i32.const 1
+    i32.const 1
+    call $room
+    i32.const 0
+    i32.const 0
   )
 )

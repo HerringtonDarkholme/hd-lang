@@ -25,7 +25,6 @@
           br_if 0
           br 1
     ;; 39 |         match value:
-          unreachable
         end
         br 1
       end

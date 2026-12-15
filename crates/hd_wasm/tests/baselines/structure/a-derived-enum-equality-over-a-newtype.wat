@@ -12,14 +12,10 @@
         block
           block
             block
-              block
     ;; (no span)
-                local.get $self
-                i32.load $heap
-                br_if 1
-                br 0
-                unreachable
-              end
+              local.get $self
+              i32.load $heap
+              br_if 0
               call $"Len.structure handle 0"
               local.set $t0
               block
@@ -103,13 +99,9 @@
                     block
                       block
                         block
-                          block
-                            local.get $other
-                            i32.load $heap
-                            br_if 1
-                            br 0
-                            unreachable
-                          end
+                          local.get $other
+                          i32.load $heap
+                          br_if 0
                           local.get $other
                           i32.const 8
                           i32.add
@@ -122,7 +114,6 @@
                         i32.const 43
                         i32.const 4
                         call_indirect $table0 (param i32 i32 i32 i32)
-                        unreachable
                         unreachable
                       end
                       local.get $self
@@ -195,194 +186,11 @@
     end
     i32.const 0
   )
-  (func $same (param $a i32) (param $b i32) (result i32) (local $t0 i32) (local $t1 i32) (local $t2 i32)
+  (func $same (param $a i32) (param $b i32) (result i32)
     ;; 19 |     a == b
-    block
-      block
-        block
-          block
-            block
-              block
-                local.get $a
-                i32.load $heap
-                br_if 1
-                br 0
-                unreachable
-              end
-              call $"Len.structure handle 0"
-              local.set $t0
-              block
-                local.get $t0
-                i32.eqz
-                br_if 0
-                local.get $t0
-                i32.const 8
-                i32.sub
-                local.tee $t1
-                i32.load $heap
-                local.tee $t2
-                i32.const 1
-                i32.gt_u
-                if
-                  local.get $t1
-                  local.get $t2
-                  i32.const 1
-                  i32.sub
-                  i32.store $heap
-                else
-                  local.get $t2
-                  if
-                    local.get $t0
-                    call $rt:release_ref
-                  end
-                end
-              end
-              block
-                block
-                  block
-                    block
-                      local.get $b
-                      i32.load $heap
-                      i32.eqz
-                      br_if 1
-                      br 2
-                    end
-                  end
-                  br 1
-                end
-                block
-                  br 6
-                end
-              end
-              call $"Len.structure handle 0 0"
-              local.get $a
-              i32.const 8
-              i32.add
-              local.set $a
-              local.set $t0
-              block
-                local.get $t0
-                i32.eqz
-                br_if 0
-                local.get $t0
-                i32.const 8
-                i32.sub
-                local.tee $t1
-                i32.load $heap
-                local.tee $t2
-                i32.const 1
-                i32.gt_u
-                if
-                  local.get $t1
-                  local.get $t2
-                  i32.const 1
-                  i32.sub
-                  i32.store $heap
-                else
-                  local.get $t2
-                  if
-                    local.get $t0
-                    call $rt:release_ref
-                  end
-                end
-              end
-              block
-                block
-                  block
-                    block
-                      block
-                        block
-                          block
-                            local.get $b
-                            i32.load $heap
-                            br_if 1
-                            br 0
-                            unreachable
-                          end
-                          local.get $b
-                          i32.const 8
-                          i32.add
-                          local.set $b
-                          br 1
-                        end
-                        i32.const 889 ;; &"structure-variant-mismatch"
-                        i32.const 26
-                        i32.const 915 ;; &"the value does not hold the variant `Exact`"
-                        i32.const 43
-                        i32.const 4
-                        call_indirect $table0 (param i32 i32 i32 i32)
-                        unreachable
-                        unreachable
-                      end
-                      local.get $a
-                      f64.load $heap
-                      local.get $b
-                      f64.load $heap
-                      f64.eq
-                      br_if 1
-                      br 2
-                    end
-                  end
-                  br 1
-                end
-                block
-                  br 6
-                end
-              end
-              br 1
-            end
-            call $"Len.structure handle 1"
-            local.set $t0
-            block
-              local.get $t0
-              i32.eqz
-              br_if 0
-              local.get $t0
-              i32.const 8
-              i32.sub
-              local.tee $t1
-              i32.load $heap
-              local.tee $t2
-              i32.const 1
-              i32.gt_u
-              if
-                local.get $t1
-                local.get $t2
-                i32.const 1
-                i32.sub
-                i32.store $heap
-              else
-                local.get $t2
-                if
-                  local.get $t0
-                  call $rt:release_ref
-                end
-              end
-            end
-            block
-              block
-                block
-                  block
-                    local.get $b
-                    i32.load $heap
-                    br_if 1
-                    br 2
-                  end
-                end
-                br 1
-              end
-              block
-                br 5
-              end
-            end
-          end
-          br 1
-        end
-      end
-      i32.const 1
-      return
-    end
-    i32.const 0
+    local.get $a
+    local.get $b
+    return_call $"derive Eq for Len.eq"
   )
   (func $same_wrapped (param $a i32) (param $b i32) (result i32)
     ;; 22 |     a == b

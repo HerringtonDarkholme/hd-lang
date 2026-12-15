@@ -6,10 +6,9 @@
   (import "fixture" "impl[K < Eq & Hash, V] Map[K, V] #2.get_ref[string, List[string]]" (func $"impl[K < Eq & Hash, V] Map[K, V] #2.get_ref[string, List[string]]" (param i32 i32) (result i32)))
   (import "fixture" "impl[T < Clone] Clone for List[T].clone[string]" (func $"impl[T < Clone] Clone for List[T].clone[string]" (param i32) (result i32 i32 i32)))
   (import "fixture" "release_value[Map[string, List[string]]]" (func $"release_value[Map[string, List[string]]]" (param i32)))
-  (import "fixture" "impl[K < Eq & Hash, V] Map[K, V] #3.get[string, i32]" (func $"impl[K < Eq & Hash, V] Map[K, V] #3.get[string, i32]" (param i32 i32) (result i32)))
+  (import "fixture" "impl[K < Eq & Hash, V] Map[K, V] #2.get_ref[string, i32]" (func $"impl[K < Eq & Hash, V] Map[K, V] #2.get_ref[string, i32]" (param i32 i32) (result i32)))
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "release_value[Map[string, i32]]" (func $"release_value[Map[string, i32]]" (param i32)))
-  (import "fixture" "impl[K < Eq & Hash, V] Map[K, V] #3.get[string, string]" (func $"impl[K < Eq & Hash, V] Map[K, V] #3.get[string, string]" (param i32 i32) (result i32)))
   (import "fixture" "retain" (func $retain (param i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
@@ -181,16 +180,10 @@
     local.set $found
     block
       block
-        block
     ;; 12 |         .Some(found) => .Some(found.clone())
-          local.get $found
-          i32.eqz
-          br_if 1
-          br 0
-    ;; 11 |     match values.get_ref(&key):
-          unreachable
-        end
-    ;; 12 |         .Some(found) => .Some(found.clone())
+        local.get $found
+        i32.eqz
+        br_if 0
         i32.const 1
         local.get $found
         call $"impl[T < Clone] Clone for List[T].clone[string]"
@@ -291,17 +284,13 @@
     local.get $t0
     i32.const 80
     i32.add
-    call $"impl[K < Eq & Hash, V] Map[K, V] #3.get[string, i32]"
+    call $"impl[K < Eq & Hash, V] Map[K, V] #2.get_ref[string, i32]"
     local.set $values.slots.ptr
     block
       block
-        block
-          local.get $values.slots.ptr
-          i32.eqz
-          br_if 1
-          br 0
-          unreachable
-        end
+        local.get $values.slots.ptr
+        i32.eqz
+        br_if 0
         i32.const 1
         local.get $values.slots.ptr
         i32.load $heap
@@ -404,17 +393,13 @@
     local.get $t0
     i32.const 80
     i32.add
-    call $"impl[K < Eq & Hash, V] Map[K, V] #3.get[string, string]"
+    call $"impl[K < Eq & Hash, V] Map[K, V] #2.get_ref[string, string]"
     local.set $values.slots.ptr
     block
       block
-        block
-          local.get $values.slots.ptr
-          i32.eqz
-          br_if 1
-          br 0
-          unreachable
-        end
+        local.get $values.slots.ptr
+        i32.eqz
+        br_if 0
         local.get $values.slots.ptr
         i32.load $heap
         local.get $values.slots.ptr

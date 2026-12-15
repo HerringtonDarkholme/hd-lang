@@ -41,6 +41,8 @@ fn apply(g: fn(Field) -> i64, f: Field) -> i64:
 @inline(.Never)
 fn set_first(target: &i64, xs: List[i64]) -> i64:
     *target + xs[0]
+> app/main/set_first
+>   release List[i64] (last use)
 
 fn pinned() -> i64:
     let mut xs: List[i64] = [1, 2]
@@ -53,7 +55,5 @@ pub fn main() -> void $ Console:
     println(collect(f))
 > app/main/main
 >   retain app.main.Field [name.0] (stored)
->   retain app.main.Field [name.0] (stored)
     println(apply(weight, f))
->   release app.main.Field [name.0] (last use)
     println(pinned())

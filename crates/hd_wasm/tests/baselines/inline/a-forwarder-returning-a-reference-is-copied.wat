@@ -16,12 +16,53 @@
 )
 == @build: release
 (module
-  (import "fixture" "find" (func $find (param i32 i64) (result i32)))
-  (func $use_get (param $values i32) (result i64)
+  (import "fixture" "heap" (memory $heap 1))
+  (func $use_get (param $values i32) (result i64) (local $t0 i32) (local $t1 i32) (local $at i32) (local $value i32)
     ;; 16 |     found := get(values, 3)
-    local.get $values
-    i64.const 3
-    call $find
+    block
+      local.get $values
+      i32.load $heap offset=8
+      local.set $t0
+      local.get $values
+      i32.const 0
+      local.set $values
+      local.set $t1
+      block
+        loop
+          block
+            block
+              local.get $values
+              local.tee $at
+              local.get $t0
+              i32.ge_u
+              br_if 3
+              local.get $at
+              i32.const 1
+              i32.add
+              local.set $values
+              local.get $t1
+              i32.load $heap
+              local.get $at
+              i32.const 8
+              i32.mul
+              i32.add
+              local.set $at
+              local.get $at
+              i64.load $heap
+              i64.const 3
+              i64.eq
+              if
+                local.get $at
+                local.set $value
+                br 5
+              end
+              br 1
+            end
+          end
+          br 0
+        end
+      end
+    end
     ;; ...
   )
 )

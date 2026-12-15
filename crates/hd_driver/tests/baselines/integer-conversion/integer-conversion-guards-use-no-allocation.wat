@@ -1479,8 +1479,27 @@
     local.get $t0
     local.get $t1
   )
-  (func $"generic[i64, i32]" (param $value i64) (result i32 i32) (local $t0 i32) (local $t1 i32)
-    ;; 20 |     U::try_from(value)
+  (func $unsigned_to_signed (param $value i64) (result i32 i64) (local $t0 i32) (local $t1 i64)
+    ;; 11 |     i64::try_from(value)
+    block
+      local.get $value
+      i64.const 9223372036854775807
+      i64.gt_u
+      if
+        i32.const 1
+        local.set $t0
+        br 1
+      end
+      i32.const 0
+      local.get $value
+      local.set $t1
+      local.set $t0
+    end
+    local.get $t0
+    local.get $t1
+  )
+  (func $through_bound (param $value i64) (result i32 i32) (local $t0 i32) (local $t1 i32)
+    ;; 23 |     generic::[i64, i32](value)
     block
       block
         local.get $value
@@ -1506,29 +1525,5 @@
     end
     local.get $t0
     local.get $t1
-  )
-  (func $unsigned_to_signed (param $value i64) (result i32 i64) (local $t0 i32) (local $t1 i64)
-    ;; 11 |     i64::try_from(value)
-    block
-      local.get $value
-      i64.const 9223372036854775807
-      i64.gt_u
-      if
-        i32.const 1
-        local.set $t0
-        br 1
-      end
-      i32.const 0
-      local.get $value
-      local.set $t1
-      local.set $t0
-    end
-    local.get $t0
-    local.get $t1
-  )
-  (func $through_bound (param $value i64) (result i32 i32)
-    ;; 23 |     generic::[i64, i32](value)
-    local.get $value
-    return_call $"generic[i64, i32]"
   )
 )

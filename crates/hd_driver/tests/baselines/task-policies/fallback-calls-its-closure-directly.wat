@@ -14,10 +14,8 @@
   (import "fixture" "rt:release_ref'2" (func $rt:release_ref'2 (param i32)))
   (import "fixture" "rt:frame'2" (func $rt:frame'2 (result i32)))
   (import "fixture" "apply[Result[i32, string], Result[i32, string], {open row}, {open row}, ((), std.task.Fallback[main#closure1])]" (func $"apply[Result[i32, string], Result[i32, string], {open row}, {open row}, ((), std.task.Fallback[main#closure1])]" (param i32 i32 i32 i32 i32) (result i32 i32 i32)))
-  (import "fixture" "signed_magnitude" (func $signed_magnitude (param i64) (result i64)))
   (import "fixture" "unsigned_width" (func $unsigned_width (param i64) (result i32)))
   (import "fixture" "rt:str" (func $rt:str (param i32) (result i32)))
-  (import "fixture" "write_signed_sized" (func $write_signed_sized (param i64 i32 i32)))
   (import "fixture" "println[string]" (func $"println[string]" (param i32 i32 i32 i32)))
   (import "fixture" "rt:frame'3" (func $rt:frame'3 (result i32)))
   (import "fixture" "rt:frame'4" (func $rt:frame'4 (result i32)))
@@ -547,20 +545,16 @@
           end
           block
             block
-              block
-                local.get $t3
-                i32.const 2
-                i32.eq
-                br_if 1
-                local.get $t1
-                i32.load $heap offset=28
-                br_if 1
-                local.get $t1
-                i32.load $heap offset=32
-                local.set $env
-                br 0
-                unreachable
-              end
+              local.get $t3
+              i32.const 2
+              i32.eq
+              br_if 0
+              local.get $t1
+              i32.load $heap offset=28
+              br_if 0
+              local.get $t1
+              i32.load $heap offset=32
+              local.set $env
               i32.const 0
               local.get $env
               local.set $t5
@@ -902,21 +896,6 @@
     i32.add
     global.set $stack
     return
-    local.get $frame
-    if
-      local.get $frame
-      local.get $frame
-      i32.load $heap offset=12
-      i32.const -129
-      i32.and
-      local.get $t2
-      i32.or
-      i32.store $heap offset=12
-    end
-    local.get $t0
-    i32.const 40
-    i32.add
-    global.set $stack
   )
   (func $"impl[T, E, $ R, $ S, F < Fn() -> Suspend[Result[T, E]] $ S & 'static] Layer[fn ! () -> Result[T, E] $ R,] for Fallback[F].wrap#1.poll" (param $t0 i32) (result i32 i32 i32) (local $t3 i32) (local $t2 i32) (local $t1 i32)
     ;; (no span)
@@ -1053,7 +1032,7 @@
     i32.store $heap offset=40
     local.get $t0
   )
-  (func $main'1 (param $frame i32) (param $provider0 i32) (param $provider0.vtable i32) (result i32) (local $result.0 i32) (local $t4 i32) (local $at i32) (local $offset i32) (local $value i64) (local $t0 i32) (local $t2 i32) (local $t1 i32) (local $t3 i32)
+  (func $main'1 (param $frame i32) (param $provider0 i32) (param $provider0.vtable i32) (result i32) (local $result.0 i32) (local $t4 i32) (local $at i32) (local $destination i32) (local $value'1 i64) (local $value'2 i64) (local $t0 i32) (local $t2 i32) (local $t1 i32) (local $t3 i32)
     ;; 8 |     let base: i32 = 40
     global.get $stack
     global.get $stack_limit
@@ -1171,7 +1150,7 @@
               i32.const 0
               call $"apply[Result[i32, string], Result[i32, string], {open row}, {open row}, ((), std.task.Fallback[main#closure1])]"
               local.set $result.0
-              local.set $offset
+              local.set $destination
               local.set $at
               local.get $t1
               i32.const 0
@@ -1247,23 +1226,17 @@
             br 1
           end
           local.get $at
-          local.get $offset
+          local.get $destination
     ;; 13 |     println("${result.unwrap_or(0)}")
           local.set $provider0
           local.set $result.0
-          i32.const 0
-          local.set $provider0.vtable
           block
             block
-              block
-                local.get $result.0
-                br_if 1
-                br 0
-                unreachable
-              end
+              local.get $result.0
+              br_if 0
               br 1
             end
-            local.get $provider0.vtable
+            i32.const 0
             local.set $provider0
           end
           local.get $provider0
@@ -1275,30 +1248,98 @@
           end
           local.get $provider0.vtable
           i64.extend_i32_s
-          local.tee $value
-          call $signed_magnitude
+          local.tee $value'1
+          i64.const 0
+          i64.lt_s
+          if
+            local.get $value'1
+            i64.const 1
+            i64.add
+            local.set $value'2
+            i64.const 0
+            local.get $value'2
+            i64.sub
+            i64.const 1
+            i64.add
+            local.set $value'2
+          else
+            local.get $value'1
+            local.set $value'2
+          end
+          local.get $value'2
           call $unsigned_width
-          local.get $value
+          local.get $value'1
           i64.const 0
           i64.lt_s
           i32.add
-          local.tee $provider0
           local.tee $result.0
+          local.tee $provider0
           i32.const 16
           local.set $provider0.vtable
           if
-            local.get $result.0
+            local.get $provider0
             call $rt:str
             local.set $provider0.vtable
           end
           local.get $provider0.vtable
-          local.set $at
-          local.get $value
-          local.get $at
-          local.get $provider0
-          call $write_signed_sized
-          local.get $provider0.vtable
+          local.set $destination
+          local.get $value'1
+          i64.const 0
+          i64.lt_s
+          if
+            local.get $value'1
+            i64.const 1
+            i64.add
+            local.set $value'2
+            i64.const 0
+            local.get $value'2
+            i64.sub
+            i64.const 1
+            i64.add
+            local.set $value'2
+          else
+            local.get $value'1
+            local.set $value'2
+          end
+          local.get $destination
           local.get $result.0
+          i32.add
+          local.set $result.0
+          block
+            loop
+              local.get $result.0
+              i32.const 1
+              i32.sub
+              local.tee $result.0
+              local.get $value'2
+              i64.const 10
+              i64.rem_u
+              i32.wrap_i64
+              i32.const 255
+              i32.and
+              i32.const 48
+              i32.add
+              i32.store8 $heap
+              local.get $value'2
+              i64.const 10
+              i64.div_u
+              local.tee $value'2
+              i64.const 0
+              i64.eq
+              br_if 1
+              br 0
+            end
+          end
+          local.get $value'1
+          i64.const 0
+          i64.lt_s
+          if
+            local.get $destination
+            i32.const 45
+            i32.store8 $heap
+          end
+          local.get $provider0.vtable
+          local.get $provider0
           local.get $t1
           i32.load $heap
           local.get $t1
@@ -1408,21 +1449,6 @@
     i32.add
     global.set $stack
     return
-    local.get $frame
-    if
-      local.get $frame
-      local.get $frame
-      i32.load $heap offset=12
-      i32.const -129
-      i32.and
-      local.get $t2
-      i32.or
-      i32.store $heap offset=12
-    end
-    local.get $t0
-    i32.const 24
-    i32.add
-    global.set $stack
   )
   (func $main.poll (param $t0 i32) (result i32)
     ;; 8 |     let base: i32 = 40

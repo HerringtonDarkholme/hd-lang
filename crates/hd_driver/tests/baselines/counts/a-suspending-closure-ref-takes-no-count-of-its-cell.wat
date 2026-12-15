@@ -356,21 +356,6 @@
     i32.add
     global.set $stack
     return
-    local.get $frame
-    if
-      local.get $frame
-      local.get $frame
-      i32.load $heap offset=12
-      i32.const -129
-      i32.and
-      local.get $t2
-      i32.or
-      i32.store $heap offset=12
-    end
-    local.get $t0
-    i32.const 16
-    i32.add
-    global.set $stack
   )
   (func $local#1.poll (param $t0 i32) (result i32 i64) (local $t2 i64) (local $t1 i32)
     ;; 16 |     run := fn!() -> i64:
@@ -838,21 +823,6 @@
     i32.add
     global.set $stack
     return
-    local.get $frame
-    if
-      local.get $frame
-      local.get $frame
-      i32.load $heap offset=12
-      i32.const -129
-      i32.and
-      local.get $t2
-      i32.or
-      i32.store $heap offset=12
-    end
-    local.get $t0
-    i32.const 8
-    i32.add
-    global.set $stack
   )
   (func $local.poll (param $t0 i32) (result i32 i64) (local $t2 i64) (local $t1 i32)
     ;; 16 |     run := fn!() -> i64:
@@ -1315,21 +1285,6 @@
     i32.add
     global.set $stack
     return
-    local.get $frame
-    if
-      local.get $frame
-      local.get $frame
-      i32.load $heap offset=12
-      i32.const -129
-      i32.and
-      local.get $t2
-      i32.or
-      i32.store $heap offset=12
-    end
-    local.get $t0
-    i32.const 16
-    i32.add
-    global.set $stack
   )
   (func $copied.poll (param $t0 i32) (result i32 i64) (local $t2 i64) (local $t1 i32)
     ;; 29 |     tally := Tally { n: 0 }
@@ -2004,21 +1959,6 @@
     i32.add
     global.set $stack
     return
-    local.get $frame
-    if
-      local.get $frame
-      local.get $frame
-      i32.load $heap offset=12
-      i32.const -129
-      i32.and
-      local.get $t2
-      i32.or
-      i32.store $heap offset=12
-    end
-    local.get $t0
-    i32.const 24
-    i32.add
-    global.set $stack
   )
   (func $shared#1.poll (param $t0 i32) (result i32)
     ;; 24 |     let mut run = fn!() -> void: bump!(&mut tally)
@@ -2509,21 +2449,6 @@
     i32.add
     global.set $stack
     return
-    local.get $frame
-    if
-      local.get $frame
-      local.get $frame
-      i32.load $heap offset=12
-      i32.const -129
-      i32.and
-      local.get $t2
-      i32.or
-      i32.store $heap offset=12
-    end
-    local.get $t0
-    i32.const 8
-    i32.add
-    global.set $stack
   )
   (func $pause.poll (param $t0 i32) (result i32)
     ;; 36 |     step := fn!() -> void: pass
@@ -2929,21 +2854,6 @@
     i32.add
     global.set $stack
     return
-    local.get $frame
-    if
-      local.get $frame
-      local.get $frame
-      i32.load $heap offset=12
-      i32.const -129
-      i32.and
-      local.get $t2
-      i32.or
-      i32.store $heap offset=12
-    end
-    local.get $t0
-    i32.const 24
-    i32.add
-    global.set $stack
   )
   (func $copied#1.poll (param $t0 i32) (result i32 i64) (local $t2 i64) (local $t1 i32)
     ;; 30 |     run := fn!() -> i64: read!(&tally)
@@ -3314,21 +3224,6 @@
     i32.add
     global.set $stack
     return
-    local.get $frame
-    if
-      local.get $frame
-      local.get $frame
-      i32.load $heap offset=12
-      i32.const -129
-      i32.and
-      local.get $t2
-      i32.or
-      i32.store $heap offset=12
-    end
-    local.get $t0
-    i32.const 8
-    i32.add
-    global.set $stack
   )
   (func $read.poll (param $t0 i32) (result i32 i64) (local $t2 i64) (local $t1 i32)
     ;; 12 |     pause!()
@@ -3732,21 +3627,6 @@
     i32.add
     global.set $stack
     return
-    local.get $frame
-    if
-      local.get $frame
-      local.get $frame
-      i32.load $heap offset=12
-      i32.const -129
-      i32.and
-      local.get $t2
-      i32.or
-      i32.store $heap offset=12
-    end
-    local.get $t0
-    i32.const 8
-    i32.add
-    global.set $stack
   )
   (func $bump.poll (param $t0 i32) (result i32)
     ;; 8 |     pause!()
@@ -4358,21 +4238,6 @@
     i32.add
     global.set $stack
     return
-    local.get $frame
-    if
-      local.get $frame
-      local.get $frame
-      i32.load $heap offset=12
-      i32.const -129
-      i32.and
-      local.get $t2
-      i32.or
-      i32.store $heap offset=12
-    end
-    local.get $t0
-    i32.const 16
-    i32.add
-    global.set $stack
   )
   (func $shared.poll (param $t0 i32) (result i32 i64) (local $t2 i64) (local $t1 i32)
     ;; 23 |     let mut tally = Tally { n: 0 }

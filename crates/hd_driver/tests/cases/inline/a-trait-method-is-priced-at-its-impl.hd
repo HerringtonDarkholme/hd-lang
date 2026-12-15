@@ -1,0 +1,25 @@
+# @dump: wat
+# @build: wasmtime release
+# Release: a method called through a trait bound is priced at the impl
+# its instance chooses, by the Wasm that impl lowers to: `Square.area` is
+# one multiply, under an ordinary site's threshold, and is copied.
+# expected: `total_area` multiplies each side in place, with no call of
+# `area`.
+trait Shape:
+    fn area(&self) -> i64
+
+struct Square:
+    side: i64
+
+impl Shape for Square:
+    fn area(&self) -> i64:
+        self.side * self.side
+
+fn total[S < Shape](shapes: &List[S]) -> i64:
+    let mut sum = 0i64
+    for s in shapes:
+        sum += s.area()
+    sum
+
+fn total_area(squares: List[Square]) -> i64:
+    total(&squares)

@@ -33,9 +33,8 @@
             i32.eqz
             br_if 2
             br 1
-    ;; (no span)
-            unreachable
           end
+    ;; (no span)
           i32.const 1
           return
         end
@@ -146,7 +145,6 @@
           br_if 1
           unreachable
     ;; 48 |         _ => false
-          unreachable
         end
     ;; 44 |         true => b.cmp(&a)
         local.get $b
@@ -213,9 +211,8 @@
             i32.eqz
             br_if 2
             br 1
-    ;; (no span)
-            unreachable
           end
+    ;; (no span)
           i32.const 1
           return
         end
@@ -326,7 +323,6 @@
           br_if 1
           unreachable
     ;; 48 |         _ => false
-          unreachable
         end
     ;; 44 |         true => b.cmp(&a)
         local.get $b

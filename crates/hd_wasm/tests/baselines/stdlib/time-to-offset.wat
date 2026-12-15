@@ -2,10 +2,9 @@
 == @build: v8 release
 (module
   (import "fixture" "impl DateTime.validate" (func $"impl DateTime.validate" (param i32 i32 i32 i32 i32 i32 i32 i32 i32 i32) (result i32 i32 i32)))
-  (import "fixture" "days_from_civil" (func $days_from_civil (param i64 i64 i64) (result i64)))
   (import "fixture" "civil_from_days" (func $civil_from_days (param i64) (result i32 i32 i32)))
   (import "fixture" "DateTime.zone" (func $DateTime.zone (result i32 i32)))
-  (func $"impl DateTime.to_offset" (param $t0 i32) (param $t1 i32) (param $t2 i32) (param $t3 i32) (param $t4 i32) (param $t5 i32) (param $t6 i32) (param $t7 i32) (param $t8 i32) (param $t9 i32) (param $t11 i32) (result i32 i32 i32 i32 i32 i32 i32 i32 i32 i32 i32) (local $t10 i32) (local $t12 i64) (local $t13 i64)
+  (func $"impl DateTime.to_offset" (param $t0 i32) (param $t1 i32) (param $t2 i32) (param $t3 i32) (param $t4 i32) (param $t5 i32) (param $t6 i32) (param $t7 i32) (param $t8 i32) (param $t9 i32) (param $t11 i32) (result i32 i32 i32 i32 i32 i32 i32 i32 i32 i32 i32) (local $t10 i32) (local $t12 i64) (local $t13 i64) (local $t14 i64) (local $t15 i64)
     ;; (no span)
     local.get $t0
     local.get $t1
@@ -86,9 +85,85 @@
     i64.extend_i32_s
     local.get $t1
     i64.extend_i32_u
+    local.set $t12
     local.get $t2
     i64.extend_i32_u
-    call $days_from_civil
+    local.set $t13
+    local.set $t14
+    local.get $t12
+    i64.const 2
+    i64.le_s
+    if (result i64)
+      local.get $t14
+      i64.const 1
+      i64.sub
+    else
+      local.get $t14
+    end
+    local.tee $t14
+    i64.const 0
+    i64.ge_s
+    if (result i64)
+      local.get $t14
+    else
+      local.get $t14
+      i64.const 399
+      i64.sub
+    end
+    i64.const 400
+    i64.div_s
+    local.set $t15
+    local.get $t14
+    local.get $t15
+    i64.const 400
+    i64.mul
+    i64.sub
+    local.set $t14
+    local.get $t12
+    i64.const 2
+    i64.gt_s
+    if
+      local.get $t12
+      i64.const 3
+      i64.sub
+      local.set $t12
+    else
+      local.get $t12
+      i64.const 9
+      i64.add
+      local.set $t12
+    end
+    i64.const 153
+    local.get $t12
+    i64.mul
+    i64.const 2
+    i64.add
+    i64.const 5
+    i64.div_s
+    local.get $t13
+    i64.add
+    i64.const 1
+    i64.sub
+    local.set $t12
+    local.get $t15
+    i64.const 146097
+    i64.mul
+    local.get $t14
+    i64.const 365
+    i64.mul
+    i64.add
+    local.get $t14
+    i64.const 4
+    i64.div_s
+    i64.add
+    local.get $t14
+    i64.const 100
+    i64.div_s
+    i64.sub
+    local.get $t12
+    i64.add
+    i64.const 719468
+    i64.sub
     local.get $t3
     i64.extend_i32_u
     i64.const 3600
@@ -233,10 +308,9 @@
 == @build: wasmtime release
 (module
   (import "fixture" "impl DateTime.validate" (func $"impl DateTime.validate" (param i32 i32 i32 i32 i32 i32 i32 i32 i32 i32) (result i32 i32 i32)))
-  (import "fixture" "days_from_civil" (func $days_from_civil (param i64 i64 i64) (result i64)))
   (import "fixture" "civil_from_days" (func $civil_from_days (param i64) (result i32 i32 i32)))
   (import "fixture" "DateTime.zone" (func $DateTime.zone (result i32 i32)))
-  (func $"impl DateTime.to_offset" (param $t0 i32) (param $t1 i32) (param $t2 i32) (param $t3 i32) (param $t4 i32) (param $t5 i32) (param $t6 i32) (param $t7 i32) (param $t8 i32) (param $t9 i32) (param $t11 i32) (result i32 i32 i32 i32 i32 i32 i32 i32 i32 i32 i32) (local $t10 i32) (local $t12 i64) (local $t13 i64)
+  (func $"impl DateTime.to_offset" (param $t0 i32) (param $t1 i32) (param $t2 i32) (param $t3 i32) (param $t4 i32) (param $t5 i32) (param $t6 i32) (param $t7 i32) (param $t8 i32) (param $t9 i32) (param $t11 i32) (result i32 i32 i32 i32 i32 i32 i32 i32 i32 i32 i32) (local $t10 i32) (local $t12 i64) (local $t13 i64) (local $t14 i64) (local $t15 i64)
     ;; (no span)
     local.get $t0
     local.get $t1
@@ -317,9 +391,85 @@
     i64.extend_i32_s
     local.get $t1
     i64.extend_i32_u
+    local.set $t12
     local.get $t2
     i64.extend_i32_u
-    call $days_from_civil
+    local.set $t13
+    local.set $t14
+    local.get $t12
+    i64.const 2
+    i64.le_s
+    if (result i64)
+      local.get $t14
+      i64.const 1
+      i64.sub
+    else
+      local.get $t14
+    end
+    local.tee $t14
+    i64.const 0
+    i64.ge_s
+    if (result i64)
+      local.get $t14
+    else
+      local.get $t14
+      i64.const 399
+      i64.sub
+    end
+    i64.const 400
+    i64.div_s
+    local.set $t15
+    local.get $t14
+    local.get $t15
+    i64.const 400
+    i64.mul
+    i64.sub
+    local.set $t14
+    local.get $t12
+    i64.const 2
+    i64.gt_s
+    if
+      local.get $t12
+      i64.const 3
+      i64.sub
+      local.set $t12
+    else
+      local.get $t12
+      i64.const 9
+      i64.add
+      local.set $t12
+    end
+    i64.const 153
+    local.get $t12
+    i64.mul
+    i64.const 2
+    i64.add
+    i64.const 5
+    i64.div_s
+    local.get $t13
+    i64.add
+    i64.const 1
+    i64.sub
+    local.set $t12
+    local.get $t15
+    i64.const 146097
+    i64.mul
+    local.get $t14
+    i64.const 365
+    i64.mul
+    i64.add
+    local.get $t14
+    i64.const 4
+    i64.div_s
+    i64.add
+    local.get $t14
+    i64.const 100
+    i64.div_s
+    i64.sub
+    local.get $t12
+    i64.add
+    i64.const 719468
+    i64.sub
     local.get $t3
     i64.extend_i32_u
     i64.const 3600

@@ -7,8 +7,8 @@
   (import "fixture" "both" (func $both (param i64) (result i32 i32 i32 i32)))
   (import "fixture" "rank" (func $rank (param i32 i32 i32 i64 i32 i32 i32 i32) (result i64)))
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
-  (import "fixture" "impl[T] Drop for List[T].drop[i64]" (func $"impl[T] Drop for List[T].drop[i64]" (param i32)))
   (import "fixture" "impl[T] Drop for Buffer[T].drop[i64]" (func $"impl[T] Drop for Buffer[T].drop[i64]" (param i32)))
+  (import "fixture" "impl[T] Drop for List[T].drop[i64]" (func $"impl[T] Drop for List[T].drop[i64]" (param i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
@@ -228,18 +228,6 @@
     i32.add
     global.set $stack
   )
-  (func $"release_value[List[i64]]" (param $t0 i32)
-    ;; (no span)
-    local.get $t0
-    call $"impl[T] Drop for List[T].drop[i64]"
-    local.get $t0
-    call $"release_value[std.rt.memory.Buffer[i64]]"
-  )
-  (func $"release_value[std.rt.memory.Buffer[i64]]" (param $t0 i32)
-    ;; (no span)
-    local.get $t0
-    call $"impl[T] Drop for Buffer[T].drop[i64]"
-  )
   (func $"std/rt.alloc/release_value[Both]'1" (param $t0 i32)
     ;; (no span)
     local.get $t0
@@ -290,6 +278,18 @@
         end
       end
     end
+  )
+  (func $"release_value[std.rt.memory.Buffer[i64]]" (param $t0 i32)
+    ;; (no span)
+    local.get $t0
+    call $"impl[T] Drop for Buffer[T].drop[i64]"
+  )
+  (func $"release_value[List[i64]]" (param $t0 i32)
+    ;; (no span)
+    local.get $t0
+    call $"impl[T] Drop for List[T].drop[i64]"
+    local.get $t0
+    call $"release_value[std.rt.memory.Buffer[i64]]"
   )
   (func $"std/rt.alloc/release_value[Both]'2" (param $t0 i32) (local $t1 i32)
     ;; (no span)

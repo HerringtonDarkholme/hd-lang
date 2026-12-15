@@ -142,14 +142,10 @@
     ;; 13 |     match missing:
     block
       block
-        block
     ;; 14 |         .None => pass
-          i32.const 0
-          br_if 1
-          br 0
+        i32.const 0
+        br_if 0
     ;; 13 |     match missing:
-          unreachable
-        end
         return
       end
     ;; 15 |         .Some(_) => panic("unexpected reference")
@@ -203,14 +199,10 @@
     ;; 13 |     match missing:
     block
       block
-        block
     ;; 14 |         .None => pass
-          i32.const 0
-          br_if 1
-          br 0
+        i32.const 0
+        br_if 0
     ;; 13 |     match missing:
-          unreachable
-        end
         return
       end
     ;; 15 |         .Some(_) => panic("unexpected reference")
@@ -396,14 +388,10 @@
     ;; 13 |     match missing:
     block
       block
-        block
     ;; 14 |         .None => pass
-          i32.const 0
-          br_if 1
-          br 0
+        i32.const 0
+        br_if 0
     ;; 13 |     match missing:
-          unreachable
-        end
         return
       end
     ;; 15 |         .Some(_) => panic("unexpected reference")
@@ -457,14 +445,10 @@
     ;; 13 |     match missing:
     block
       block
-        block
     ;; 14 |         .None => pass
-          i32.const 0
-          br_if 1
-          br 0
+        i32.const 0
+        br_if 0
     ;; 13 |     match missing:
-          unreachable
-        end
         return
       end
     ;; 15 |         .Some(_) => panic("unexpected reference")

@@ -118,7 +118,16 @@ fn capture_exposure(b: &Body) -> Vec<bool> {
 /// The callback counts that work. Shared `RefDyn` blocks scan their record once.
 #[must_use]
 pub(crate) fn capture_exposure_with_work(b: &Body, visit: &mut impl FnMut()) -> Vec<bool> {
+    exposure_routes(b, visit).0
+}
+
+/// [`capture_exposure_with_work`], and per local the one `Ref` row that is
+/// its only route, or `NONE`: a local lent once, to one call, whose
+/// fields its caller still knows up to that lend
+/// ([`crate::ir::FieldStores::lent_fields`]).
+pub(crate) fn exposure_routes(b: &Body, visit: &mut impl FnMut()) -> (Vec<bool>, Vec<u32>) {
     let mut routes = vec![false; b.local_ty.len()];
+    let mut only_ref = vec![NONE; b.local_ty.len()];
     for _ in &b.local_ty {
         visit();
     }
@@ -131,7 +140,9 @@ pub(crate) fn capture_exposure_with_work(b: &Body, visit: &mut impl FnMut()) -> 
         visit();
         if b.tags[i] == Tag::Ref {
             if let Some(l) = b.view(b.data[i][0]).local() {
-                routes[l as usize] = true;
+                let l = l as usize;
+                only_ref[l] = if routes[l] { u32::MAX - 1 } else { u32_of(i) };
+                routes[l] = true;
             }
         } else if b.tags[i] == Tag::RefDyn {
             let blk = b.data[i][0] as usize;
@@ -149,11 +160,20 @@ pub(crate) fn capture_exposure_with_work(b: &Body, visit: &mut impl FnMut()) -> 
                     && let Some(l) = b.view(b.data[x][0]).local()
                 {
                     routes[l as usize] = true;
+                    only_ref[l as usize] = u32::MAX - 1;
                 }
             }
         }
     }
-    routes
+    for l in &b.cap_local {
+        only_ref[l.idx()] = NONE;
+    }
+    for x in &mut only_ref {
+        if *x == u32::MAX - 1 {
+            *x = NONE;
+        }
+    }
+    (routes, only_ref)
 }
 
 /// The locals closure `i` captures.
@@ -385,7 +405,10 @@ pub(crate) mod tests {
     }
 
     fn inline(body: &mut Body) {
-        assert_eq!(inline_local_closures(body, 16, &|_, _, _| true), Ok(true));
+        assert_eq!(
+            inline_local_closures(body, 16, &crate::inline::EachRow, &|_, _, _| true),
+            Ok(true)
+        );
         assert!(!body.tags.contains(&Tag::Closure));
         let errors = verify_structure(body);
         assert!(errors.is_empty(), "{errors:?}");

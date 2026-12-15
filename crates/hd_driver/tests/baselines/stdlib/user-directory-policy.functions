@@ -240,7 +240,6 @@ rt:dec#2
 rt:dec#3
 == @build: release checked program
 std/rt.cycle/compact#0
-std/rt.alloc/class_of#0
 std/rt.cycle/push#0
 std/rt.memory/impl[T] Drop for Buffer[T].drop#0 [u64]
 std/rt.checked/free#0
@@ -251,15 +250,12 @@ std/collections.list/impl[T] Drop for List[T].drop#0 [*std.meta.Inspectable]
 std/rt.checked/no_op_counts#0
 std/rt.checked/free_acyclic#0
 std/rt.checked/first_live#0
-std/rt.cycle/drain#0
 std/rt.cycle/suspect#0
 std/rt.alloc/grown#0
 std/rt.alloc/block_bytes#0
 std/host/user_directory#0
 std/rt.checked/retained#0
 std/path_posix_internal/join#0
-std/collections.list/impl[T] List[T].with_capacity#0 [u64]
-std/rt.cycle/takes_part#0
 std/rt.checked/retain#0
 std/rt.hash/hash_key#0 [&string]
 std/rt.memory/impl[T] Buffer[T].grow#0 [u32]
@@ -270,22 +266,16 @@ std/collections.list/impl[T] Drop for List[T].drop#0 [u64]
 std/collections.list/impl[T] List[T].reserve_for#0 [u64]
 std/rt.alloc/block_of#0
 app/main/main#0
-std/core/impl Eq for string.eq#0
-std/rt.alloc/full#0
 std/collections.map/impl[K < Eq & Hash, V] Map[K, V] #2.grow#0 [string, string]
 std/iter/impl[K < Eq & Hash, V] FromMapLiteral[K, V] for Map[K, V].literal_insert#0 [string, string]
 std/rt.checked/known_payload#0
-std/collections.list/impl[T] List[T].with_capacity#0 [u32]
 std/rt.alloc/move_table#0
-std/num/impl[N < Integer] N.checked_mul#0 [usize]
+std/text/impl StringBuilder.room_unsigned#0
 std/collections.map/impl[K < Eq & Hash, V] Map[K, V] #2.insert_entry#0 [string, string]
 std/rt.checked/audit#0
-std/path_windows_internal/drive#0
 std/rt.checked/skipped_test#0
 std/rt.checked/release_known#0
 std/collections.map/impl[K < Eq & Hash, V] Map[K, V] #2.get_ref#0 [string, string]
-std/core/impl Eq for string.eq#0
-std/rt.alloc/unlink#0
 std/collections.map/impl[K < Eq & Hash, V] Drop for Map[K, V].drop#0 [string, string]
 std/path_windows_internal/prefix#0
 std/iter/impl[T] FromListLiteral[T] for List[T].literal_push#0 [u32]
@@ -293,8 +283,6 @@ std/rt.cycle/sweep#0
 std/rt.checked/hold_bytes#0
 std/rt.checked/unique_checks#0
 std/host/error Display for HostError.to_string#0
-std/rt.checked/live_bytes#0
-std/rt.alloc/reclaim#0
 std/rt.alloc/claim#0
 std/collections.map/impl[K < Eq & Hash, V] Map[K, V] #2.insert#0 [string, string]
 std/hash_crc32_internal/init.init#0
@@ -304,10 +292,6 @@ std/collections.map/impl[K < Eq & Hash, V] Map[K, V] #2.rehash#0 [string, string
 std/rt.memory/room#0
 std/rt.alloc/alloc#0
 std/float_text_internal/init.init#0
-std/rt.checked/notify#0
-std/rt.alloc/extend#0
-std/collections.map/impl[K < Eq & Hash, V] Map[K, V] #2.index_entry#0 [string, string]
-std/text/impl string.starts_with#0
 std/rt.alloc/start#0
 std/rt.alloc/free_block#0
 std/rt.bytes/unsigned_width#0
@@ -315,22 +299,17 @@ std/rt.cycle/hold_room#0
 std/console/println#0 [std.path.Path]
 std/rt.checked/counted#0
 std/collections.list/impl[T] List[T].reserve_for#0 [u32]
-std/rt.checked/intact#0
 std/rt.checked/release#0
 std/path_windows_internal/separator#0
 std/collections.map/impl[K < Eq & Hash, V] Map[K, V] #2.find_index#0 [string, string]
 std/iter/impl[T] FromListLiteral[T] for List[T].literal_push#0 [u64]
-std/rt.cycle/collection_due#0
 std/rt.checked/freeable#0
 std/collections.map/impl[K < Eq & Hash, V] Map[K, V].with_capacity_seeded#0 [string, string]
 std/rt.checked/stale#0
 std/rt.checked/skipped_tests#0
 std/rt.checked/hold#0
 std/rt.cycle/mark#0
-std/text/bytes_match#0
-std/collections.list/impl[T] List[T].with_capacity#0 [*std.meta.Inspectable]
 std/rt.memory/impl[T] Buffer[T].grow#0 [u64]
-std/path_windows_internal/component_end#0
 std/collections.list/growth_capacity#0
 std/rt.cycle/visit#0
 std/result/expect_failed#0
@@ -338,8 +317,6 @@ std/host/user_directory_root#0
 std/rt.checked/evict#0
 std/rt.cycle/collect#0
 std/rt.cycle/due#0
-std/collections.map/impl[K < Eq & Hash, V] Map[K, V].allocate_seeded#0 [string, string]
-std/rt.bytes/write_unsigned_sized#0
 std/host/impl Sys for ScriptedSys.os#0
 std/host/impl Env for ScriptedEnv.get#0
 std/rt.alloc/take#0

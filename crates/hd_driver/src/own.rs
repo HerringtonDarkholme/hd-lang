@@ -943,7 +943,8 @@ impl OwnCx for Env<'_> {
         let Callee::Item { def, .. } = callee else {
             return false;
         };
-        matches!(self.intrinsic(*def).as_deref(), Some("ptr_ref" | "ptr_mut"))
+        self.intrinsic(*def)
+            .is_some_and(|key| hd_resolve::intrinsics::address_reference(&key))
     }
 
     fn input_transfers(&self, ty: Ty) -> bool {
@@ -2597,6 +2598,64 @@ enum Cleanup {
 
 /// The inliner's view of the program (`hd_opt::inline`): the driver's
 /// tables and decoded bodies, and the backend's layout facts.
+/// The Wasm backend's lowering cost of each row (`hd_wasm::cost`), over
+/// this run's intrinsic keys and layouts: what the inliner prices a copy by.
+impl Env<'_> {
+    /// This backend's cost table for the program's layouts
+    /// ([`hd_wasm::cost::Lowered`]), handed to `f`. The layouts are the
+    /// run's, never a link's ([`hd_layout::cached_apart_for_run`]): a
+    /// body owned on a thread that emits a link's units would otherwise
+    /// put its answers in that link's cache, which the link's emission
+    /// then reads, and a closure's type lays out apart in each (#2641).
+    fn with_lowered<R>(&self, f: impl FnOnce(&hd_wasm::cost::Lowered<'_>) -> R) -> R {
+        let key = |def| ProgramEnv::intrinsic(self, def);
+        let shape = |t: Ty| {
+            if self.is_open(t) {
+                return hd_wasm::cost::Shape::ONE;
+            }
+            hd_layout::cached_apart_for_run(self.run.layout_key, || {
+                hd_layout::layout(&self.run.pool, self, t).map_or(hd_wasm::cost::Shape::ONE, |l| {
+                    hd_wasm::cost::Shape {
+                        scalars: l.scalars as usize,
+                        in_memory: l.by_address(),
+                    }
+                })
+            })
+        };
+        let closure_image = |t: Ty| {
+            let pool = &self.run.pool;
+            if self.is_open(t) || !matches!(pool.get(t), TyData::Closure { .. }) {
+                return 0;
+            }
+            let repr = hd_mono::layout::strip_newtype(pool, self, t);
+            if matches!(pool.get(repr), TyData::Adt(..)) {
+                shape(repr).scalars.saturating_sub(1)
+            } else {
+                0
+            }
+        };
+        f(&hd_wasm::cost::Lowered {
+            intrinsic: &key,
+            shape: &shape,
+            closure_image: &closure_image,
+        })
+    }
+}
+
+impl hd_tir::inline::RowCost for Env<'_> {
+    fn row(&self, body: &Body, i: usize) -> usize {
+        self.with_lowered(|l| hd_tir::inline::RowCost::row(l, body, i))
+    }
+
+    fn slot_access(&self, body: &Body, i: usize) -> usize {
+        self.with_lowered(|l| hd_tir::inline::RowCost::slot_access(l, body, i))
+    }
+
+    fn lowers_to_call(&self, body: &Body, i: usize) -> bool {
+        self.with_lowered(|l| hd_tir::inline::RowCost::lowers_to_call(l, body, i))
+    }
+}
+
 impl InlineEnv for Env<'_> {
     fn inline_work(&self, work: hd_opt::inline::InlineWork) {
         let mut counters = lock(&self.run.counters);
@@ -2673,7 +2732,7 @@ impl InlineEnv for Env<'_> {
             Cow::Borrowed(&*template),
             &choose,
         );
-        let budget = hd_opt::inline::AUTO_INLINE_LIMIT.saturating_mul(16);
+        let budget = hd_opt::inline::COPY_METADATA_BUDGET;
         Some((hd_tir::inline::function_body(&body, sub, budget)?, *hash))
     }
 
@@ -2743,7 +2802,29 @@ impl InlineEnv for Env<'_> {
         })
     }
 
-    fn closure_body(&self, closure: Ty) -> Option<(Body, Hash128)> {
+    fn closure_shares(&self, closure: Ty) -> bool {
+        let TyData::Closure { item, sub, .. } = self.run.pool.get(closure) else {
+            return false;
+        };
+        let Some((checked, _)) = InlineEnv::checked_body(self, item) else {
+            return false;
+        };
+        (0..checked.len())
+            .find(|&i| {
+                checked.tags[i] == hd_tir::Tag::Closure
+                    && checked.data[i][0] == sub
+                    && !checked.is_instantiation(i)
+            })
+            .is_some_and(|made| {
+                let record = checked.record(checked.data[made][1]);
+                let (start, count) = (record[0] as usize, record[1] as usize);
+                checked.cap_mode[start..start + count]
+                    .iter()
+                    .any(|m| m.shares())
+            })
+    }
+
+    fn closure_body(&self, closure: Ty) -> Option<(Body, Hash128, Vec<bool>)> {
         let TyData::Closure {
             item,
             sub,
@@ -2768,9 +2849,10 @@ impl InlineEnv for Env<'_> {
         let record = checked.record(checked.data[made][1]);
         let (start, count) = (*record.first()? as usize, *record.get(1)? as usize);
         let modes = checked.cap_mode.get(start..start + count)?;
-        if count != self.run.pool.list_items(captures).len() || modes.iter().any(|m| m.shares()) {
+        if count != self.run.pool.list_items(captures).len() {
             return None;
         }
+        let shared = modes.iter().map(|m| m.shares()).collect();
         let choose = |t, s, a| InlineEnv::select_choice(self, t, s, a);
         let body = hd_mono::instantiate(
             &self.run.pool,
@@ -2780,7 +2862,7 @@ impl InlineEnv for Env<'_> {
             Cow::Borrowed(checked),
             &choose,
         );
-        let budget = hd_opt::inline::AUTO_INLINE_LIMIT.saturating_mul(16);
+        let budget = hd_opt::inline::COPY_METADATA_BUDGET;
         let copy = hd_tir::inline::function_body(&body, sub as usize, budget)?;
         // A generic local function inside would need the item's instance
         // arguments, which the copy's caller does not have.
@@ -2791,7 +2873,7 @@ impl InlineEnv for Env<'_> {
         let mut h = StableHasher::new("closure-code");
         h.hash(*hash);
         h.u32(sub);
-        Some((copy, h.finish()))
+        Some((copy, h.finish(), shared))
     }
 
     fn call_may_write(&self, callee: &Callee) -> bool {
@@ -2872,7 +2954,7 @@ impl InlineEnv for Env<'_> {
                 .intrinsic(def)
                 .is_some_and(|key| hd_wasm::intrinsic_boundary(&key).is_some())
         {
-            hd_opt::inline::AUTO_INLINE_LIMIT
+            hd_opt::inline::LOCALLY_HOT_THRESHOLD
         } else {
             0
         }
@@ -2902,7 +2984,7 @@ impl InlineEnv for Env<'_> {
         if self.is_open(t) {
             return (false, false);
         }
-        hd_layout::cached_for_run(self.run.layout_key, || {
+        hd_layout::cached_apart_for_run(self.run.layout_key, || {
             hd_layout::layout(&self.run.pool, self, t)
                 .map_or_default(|l| (l.by_address(), l.contains_memory))
         })
@@ -2938,6 +3020,20 @@ impl InlineEnv for Env<'_> {
 
     fn derived_inline(&self) -> bool {
         self.run.derived_inline
+    }
+
+    fn allocator(&self, def: DefId) -> bool {
+        self.p
+            .items
+            .get(def)
+            .is_some_and(|i| i.alloc() != AllocKind::None)
+    }
+
+    fn cold_item(&self, def: DefId) -> bool {
+        self.p
+            .items
+            .get(def)
+            .is_some_and(|i| i.inline() == hd_resolve::iface::COLD)
     }
 
     fn inline_hint(&self, def: DefId) -> InlineHint {
@@ -3345,6 +3441,7 @@ impl hd_mono::facts::SourceEnv for Env<'_> {
                     choice: chosen.choice(),
                 };
                 let mut node = hd_opt::inline::InlineEnv::impl_target(self, &start);
+                out.extend(node);
                 while let Some(at) = node
                     && let Some(body) = self.checked_instance(at)
                     && let Some(next) = hd_mono::facts::forwarded_call(&body)

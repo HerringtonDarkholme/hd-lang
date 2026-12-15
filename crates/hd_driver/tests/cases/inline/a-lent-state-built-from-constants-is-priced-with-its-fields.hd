@@ -1,0 +1,37 @@
+# @dump: wat
+# @build: wasmtime release
+# Release: `run` builds a `Meter` from constants and lends it once to
+# `feed`. The site gives the copy the slot's constant fields, as LLVM's
+# argument promotion passes a local struct's fields as scalars and IPSCCP
+# folds the constant ones: `feed`'s tests of `mode` and `count` fold, and
+# what is left fits an ordinary site's threshold, so `feed` is copied.
+# expected: `run` holds no call of `feed`, and no test of `mode`.
+struct Meter:
+    total: u64
+    mode: u32
+    count: u32
+
+impl Meter:
+    fn feed(&mut self, value: u64) -> void:
+        if self.mode == 0:
+            self.total = self.total * 31 + value
+        else if self.mode == 1:
+            self.total = (self.total ^ value) * 1099511628211
+        else if self.mode == 2:
+            self.total = self.total.rotate_left(5) ^ value
+        else if self.mode == 3:
+            self.total = (self.total + value).rotate_left(13) * 2862933555777941757
+        else if self.mode == 4:
+            self.total = (self.total ^ (value << 7)) * 3202034522624059733
+        else:
+            self.total = self.total + value * 3
+        if self.count > 8:
+            self.total = self.total ^ (self.total >> 29)
+            self.total = self.total * 2654435761
+            self.total = self.total ^ (self.total >> 32)
+        self.count = self.count + 1
+
+fn run(seed: u64) -> u64:
+    let mut meter = Meter { total: seed, mode: 0, count: 0 }
+    meter.feed(seed)
+    meter.total

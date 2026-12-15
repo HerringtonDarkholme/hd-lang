@@ -16,13 +16,11 @@
   (import "fixture" "impl[K < Eq & Hash, V] Map[K, V] #2.get_ref[string, List[Result[i32, std.process.ProcessError]]]" (func $"impl[K < Eq & Hash, V] Map[K, V] #2.get_ref[string, List[Result[i32, std.process.ProcessError]]]" (param i32 i32) (result i32)))
   (import "fixture" "impl[K < Eq & Hash, V] Map[K, V] #2.get_ref[string, usize]" (func $"impl[K < Eq & Hash, V] Map[K, V] #2.get_ref[string, usize]" (param i32 i32) (result i32)))
   (import "fixture" "impl[K < Eq & Hash, V] IndexSet[K, V] for Map[K, V].index_set[string, usize]" (func $"impl[K < Eq & Hash, V] IndexSet[K, V] for Map[K, V].index_set[string, usize]" (param i32 i32 i32 i32)))
-  (import "fixture" "impl[T, I < Unsigned] Index[I] for List[T].index[Result[i32, std.process.ProcessError], usize]" (func $"impl[T, I < Unsigned] Index[I] for List[T].index[Result[i32, std.process.ProcessError], usize]" (param i32 i32) (result i32)))
   (import "fixture" "retain_value[Result[i32, std.process.ProcessError]]" (func $"retain_value[Result[i32, std.process.ProcessError]]" (param i32 i32 i32 i32 i32 i32 i32 i32 i32)))
   (import "fixture" "rt:frame'2" (func $rt:frame'2 (result i32)))
   (import "fixture" "rt:new/class-14" (func $rt:new/class-14 (param i32 i32) (result i32)))
   (import "fixture" "rt:new/class-2" (func $rt:new/class-2 (param i32 i32) (result i32)))
   (import "fixture" "impl[T < Eq] Eq for T?.eq[std.process.Stdio]" (func $"impl[T < Eq] Eq for T?.eq[std.process.Stdio]" (param i32 i32) (result i32)))
-  (import "fixture" "impl[T, I < Unsigned] Index[I] for List[T].index[Result[std.process.ProcessOutput, std.process.ProcessError], usize]" (func $"impl[T, I < Unsigned] Index[I] for List[T].index[Result[std.process.ProcessOutput, std.process.ProcessError], usize]" (param i32 i32) (result i32)))
   (import "fixture" "retain_value[Result[std.process.ProcessOutput, std.process.ProcessError]]" (func $"retain_value[Result[std.process.ProcessOutput, std.process.ProcessError]]" (param i32 i32 i32 i32 i32 i32 i32 i32 i32 i32)))
   (import "fixture" "rt:str" (func $rt:str (param i32) (result i32)))
   (import "fixture" "rt:memory_copy/0/0" (func $rt:memory_copy/0/0 (param i32 i32 i32)))
@@ -669,7 +667,7 @@
       if
         i32.const 2242 ;; &"heap-exhausted"
         i32.const 14
-        i32.const 2393 ;; &"collection capacity does not fit the address space"
+        i32.const 2350 ;; &"collection capacity does not fit the address space"
         i32.const 50
         i32.const 23
         call_indirect $table0 (param i32 i32 i32 i32)
@@ -796,13 +794,9 @@
     local.set $t0
     block
       block
-        block
-          local.get $t0
-          i32.eqz
-          br_if 1
-          br 0
-          unreachable
-        end
+        local.get $t0
+        i32.eqz
+        br_if 0
         local.get $t3
         i32.const 96
         i32.add
@@ -811,13 +805,9 @@
         local.set $t37
         block
           block
-            block
-              local.get $t37
-              i32.eqz
-              br_if 1
-              br 0
-              unreachable
-            end
+            local.get $t37
+            i32.eqz
+            br_if 0
             i32.const 1
             local.get $t37
             i32.load $heap
@@ -828,15 +818,11 @@
         end
         block
           block
-            block
-              local.get $t39
-              i32.eqz
-              br_if 1
-              local.get $t38
-              local.set $t40
-              br 0
-              unreachable
-            end
+            local.get $t39
+            i32.eqz
+            br_if 0
+            local.get $t38
+            local.set $t40
             br 1
           end
         end
@@ -881,9 +867,25 @@
           i32.sub
           local.set $t40
         end
-        local.get $t0
         local.get $t40
-        call $"impl[T, I < Unsigned] Index[I] for List[T].index[Result[i32, std.process.ProcessError], usize]"
+        local.get $t0
+        i32.load $heap offset=8
+        i32.ge_u
+        if
+          i32.const 2400 ;; &"index-out-of-bounds"
+          i32.const 19
+          i32.const 2419 ;; &"list index out of bounds"
+          i32.const 24
+          i32.const 23
+          call_indirect $table0 (param i32 i32 i32 i32)
+          unreachable
+        end
+        local.get $t0
+        i32.load $heap
+        local.get $t40
+        i32.const 36
+        i32.mul
+        i32.add
         local.tee $t43
         i32.load $heap
         local.set $t3
@@ -2177,7 +2179,7 @@
       if
         i32.const 2242 ;; &"heap-exhausted"
         i32.const 14
-        i32.const 2393 ;; &"collection capacity does not fit the address space"
+        i32.const 2350 ;; &"collection capacity does not fit the address space"
         i32.const 50
         i32.const 23
         call_indirect $table0 (param i32 i32 i32 i32)
@@ -2302,13 +2304,9 @@
     local.set $t2
     block
       block
-        block
-          local.get $t2
-          i32.eqz
-          br_if 1
-          br 0
-          unreachable
-        end
+        local.get $t2
+        i32.eqz
+        br_if 0
         local.get $t33
         i32.const 32
         i32.add
@@ -2317,13 +2315,9 @@
         local.set $t38
         block
           block
-            block
-              local.get $t38
-              i32.eqz
-              br_if 1
-              br 0
-              unreachable
-            end
+            local.get $t38
+            i32.eqz
+            br_if 0
             i32.const 1
             local.get $t38
             i32.load $heap
@@ -2334,15 +2328,11 @@
         end
         block
           block
-            block
-              local.get $t40
-              i32.eqz
-              br_if 1
-              local.get $t39
-              local.set $t41
-              br 0
-              unreachable
-            end
+            local.get $t40
+            i32.eqz
+            br_if 0
+            local.get $t39
+            local.set $t41
             br 1
           end
         end
@@ -2385,9 +2375,25 @@
           i32.sub
           local.set $t41
         end
-        local.get $t2
         local.get $t41
-        call $"impl[T, I < Unsigned] Index[I] for List[T].index[Result[std.process.ProcessOutput, std.process.ProcessError], usize]"
+        local.get $t2
+        i32.load $heap offset=8
+        i32.ge_u
+        if
+          i32.const 2400 ;; &"index-out-of-bounds"
+          i32.const 19
+          i32.const 2419 ;; &"list index out of bounds"
+          i32.const 24
+          i32.const 23
+          call_indirect $table0 (param i32 i32 i32 i32)
+          unreachable
+        end
+        local.get $t2
+        i32.load $heap
+        local.get $t41
+        i32.const 40
+        i32.mul
+        i32.add
         local.tee $t38
         i32.load $heap
         local.get $t38
@@ -2589,13 +2595,11 @@
   (import "fixture" "impl[K < Eq & Hash, V] Map[K, V] #2.get_ref[string, List[Result[i32, std.process.ProcessError]]]" (func $"impl[K < Eq & Hash, V] Map[K, V] #2.get_ref[string, List[Result[i32, std.process.ProcessError]]]" (param i32 i32) (result i32)))
   (import "fixture" "impl[K < Eq & Hash, V] Map[K, V] #2.get_ref[string, usize]" (func $"impl[K < Eq & Hash, V] Map[K, V] #2.get_ref[string, usize]" (param i32 i32) (result i32)))
   (import "fixture" "impl[K < Eq & Hash, V] IndexSet[K, V] for Map[K, V].index_set[string, usize]" (func $"impl[K < Eq & Hash, V] IndexSet[K, V] for Map[K, V].index_set[string, usize]" (param i32 i32 i32 i32)))
-  (import "fixture" "impl[T, I < Unsigned] Index[I] for List[T].index[Result[i32, std.process.ProcessError], usize]" (func $"impl[T, I < Unsigned] Index[I] for List[T].index[Result[i32, std.process.ProcessError], usize]" (param i32 i32) (result i32)))
   (import "fixture" "retain_value[Result[i32, std.process.ProcessError]]" (func $"retain_value[Result[i32, std.process.ProcessError]]" (param i32 i32 i32 i32 i32 i32 i32 i32 i32)))
   (import "fixture" "rt:frame'2" (func $rt:frame'2 (result i32)))
   (import "fixture" "rt:new/class-14" (func $rt:new/class-14 (param i32 i32) (result i32)))
   (import "fixture" "rt:new/class-2" (func $rt:new/class-2 (param i32 i32) (result i32)))
   (import "fixture" "impl[T < Eq] Eq for T?.eq[std.process.Stdio]" (func $"impl[T < Eq] Eq for T?.eq[std.process.Stdio]" (param i32 i32) (result i32)))
-  (import "fixture" "impl[T, I < Unsigned] Index[I] for List[T].index[Result[std.process.ProcessOutput, std.process.ProcessError], usize]" (func $"impl[T, I < Unsigned] Index[I] for List[T].index[Result[std.process.ProcessOutput, std.process.ProcessError], usize]" (param i32 i32) (result i32)))
   (import "fixture" "retain_value[Result[std.process.ProcessOutput, std.process.ProcessError]]" (func $"retain_value[Result[std.process.ProcessOutput, std.process.ProcessError]]" (param i32 i32 i32 i32 i32 i32 i32 i32 i32 i32)))
   (import "fixture" "rt:str" (func $rt:str (param i32) (result i32)))
   (import "fixture" "rt:memory_copy/0/0" (func $rt:memory_copy/0/0 (param i32 i32 i32)))
@@ -3289,7 +3293,7 @@
       if
         i32.const 2242 ;; &"heap-exhausted"
         i32.const 14
-        i32.const 2393 ;; &"collection capacity does not fit the address space"
+        i32.const 2350 ;; &"collection capacity does not fit the address space"
         i32.const 50
         i32.const 23
         call_indirect $table0 (param i32 i32 i32 i32)
@@ -3416,13 +3420,9 @@
     local.set $t0
     block
       block
-        block
-          local.get $t0
-          i32.eqz
-          br_if 1
-          br 0
-          unreachable
-        end
+        local.get $t0
+        i32.eqz
+        br_if 0
         local.get $t3
         i32.const 96
         i32.add
@@ -3431,13 +3431,9 @@
         local.set $t37
         block
           block
-            block
-              local.get $t37
-              i32.eqz
-              br_if 1
-              br 0
-              unreachable
-            end
+            local.get $t37
+            i32.eqz
+            br_if 0
             i32.const 1
             local.get $t37
             i32.load $heap
@@ -3448,15 +3444,11 @@
         end
         block
           block
-            block
-              local.get $t39
-              i32.eqz
-              br_if 1
-              local.get $t38
-              local.set $t40
-              br 0
-              unreachable
-            end
+            local.get $t39
+            i32.eqz
+            br_if 0
+            local.get $t38
+            local.set $t40
             br 1
           end
         end
@@ -3501,9 +3493,25 @@
           i32.sub
           local.set $t40
         end
-        local.get $t0
         local.get $t40
-        call $"impl[T, I < Unsigned] Index[I] for List[T].index[Result[i32, std.process.ProcessError], usize]"
+        local.get $t0
+        i32.load $heap offset=8
+        i32.ge_u
+        if
+          i32.const 2400 ;; &"index-out-of-bounds"
+          i32.const 19
+          i32.const 2419 ;; &"list index out of bounds"
+          i32.const 24
+          i32.const 23
+          call_indirect $table0 (param i32 i32 i32 i32)
+          unreachable
+        end
+        local.get $t0
+        i32.load $heap
+        local.get $t40
+        i32.const 36
+        i32.mul
+        i32.add
         local.tee $t43
         i32.load $heap
         local.set $t3
@@ -4891,7 +4899,7 @@
       if
         i32.const 2242 ;; &"heap-exhausted"
         i32.const 14
-        i32.const 2393 ;; &"collection capacity does not fit the address space"
+        i32.const 2350 ;; &"collection capacity does not fit the address space"
         i32.const 50
         i32.const 23
         call_indirect $table0 (param i32 i32 i32 i32)
@@ -5016,13 +5024,9 @@
     local.set $t1
     block
       block
-        block
-          local.get $t1
-          i32.eqz
-          br_if 1
-          br 0
-          unreachable
-        end
+        local.get $t1
+        i32.eqz
+        br_if 0
         local.get $t33
         i32.const 32
         i32.add
@@ -5031,13 +5035,9 @@
         local.set $t39
         block
           block
-            block
-              local.get $t39
-              i32.eqz
-              br_if 1
-              br 0
-              unreachable
-            end
+            local.get $t39
+            i32.eqz
+            br_if 0
             i32.const 1
             local.get $t39
             i32.load $heap
@@ -5048,15 +5048,11 @@
         end
         block
           block
-            block
-              local.get $t41
-              i32.eqz
-              br_if 1
-              local.get $t40
-              local.set $t42
-              br 0
-              unreachable
-            end
+            local.get $t41
+            i32.eqz
+            br_if 0
+            local.get $t40
+            local.set $t42
             br 1
           end
         end
@@ -5099,9 +5095,25 @@
           i32.sub
           local.set $t42
         end
-        local.get $t1
         local.get $t42
-        call $"impl[T, I < Unsigned] Index[I] for List[T].index[Result[std.process.ProcessOutput, std.process.ProcessError], usize]"
+        local.get $t1
+        i32.load $heap offset=8
+        i32.ge_u
+        if
+          i32.const 2400 ;; &"index-out-of-bounds"
+          i32.const 19
+          i32.const 2419 ;; &"list index out of bounds"
+          i32.const 24
+          i32.const 23
+          call_indirect $table0 (param i32 i32 i32 i32)
+          unreachable
+        end
+        local.get $t1
+        i32.load $heap
+        local.get $t42
+        i32.const 40
+        i32.mul
+        i32.add
         local.tee $t39
         i32.load $heap
         local.get $t39

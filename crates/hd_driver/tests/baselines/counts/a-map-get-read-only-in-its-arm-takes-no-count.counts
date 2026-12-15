@@ -26,8 +26,8 @@ fn fill(m: &mut Map[string, string]) -> void:
 fn grow(m: &mut Map[string, string], k: string) -> usize:
     match m.get(&k).copied():
 > app/main/grow
->   retain string (stored)
 >   release string (last use)
+>   retain string (stored)
 >   release string? (last use)
         .Some(v) =>
             fill(m)

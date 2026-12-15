@@ -15,60 +15,53 @@ pub fn main() -> void:
     slots := Buffer::[Buffer[u8]].new(2)
 > std/rt_tests.stage_case/main
 >   local $0 slots: Buffer[Buffer[u8]] [:= read assigned]
->   local $2 index: usize [read]
->   local $4 index: usize [read]
->   local $6 index: usize [read]
->   local $8 index: usize [read]
->   local $9 capacity: usize [read]
->   local $11 index: usize [read]
->   local $12 capacity: usize [read]
->   %0 = Store [$12] 2:usize : ()
->   %1 = Read copy [$12] : usize
+>   %0 = Block - : ()
+>   %1 = Block - : ()
 >   %2 = Call std/rt.memory/size_of[Buffer[u8]] () : usize
 >   %3 = Call std/rt.memory/align_of[Buffer[u8]] () : usize
->   %4 = Call std/rt.memory/room[] (%1, %2, %3) : usize
+>   %4 = Call std/rt.memory/room[] (2:usize, %2, %3) : usize
 >   %5 = NewStruct [%4] : Ptr[Buffer[u8]]
->   %6 = Read copy [$12] : usize
->   %7 = NewStruct [%5 %6] : Buffer[Buffer[u8]]
+>   %6 = Block - : ()
+>   %7 = NewStruct [%5 2:usize] : Buffer[Buffer[u8]]
 >   %8 = Break L6 %7 : never
 >   %9 = Block - : Buffer[Buffer[u8]]
 >   %10 = Scope %9 [] : Buffer[Buffer[u8]]
 >   %11 = Store [$0] %10 : ()
 >   %69 = Block - : ()
     slots.at(0).write(Buffer::[u8].new(8))
->   %12 = Store [$11] 0:usize : ()
+>   %12 = Block - : ()
 >   %13 = Read copy [$0 .ptr] : Ptr[Buffer[u8]]
->   %14 = Read copy [$11] : usize
->   %15 = Call std/rt.memory/impl[T] Ptr[T].offset[Buffer[u8]] (%13, %14) : Ptr[Buffer[u8]]
+>   %14 = Block - : ()
+>   %15 = Call std/rt.memory/impl[T] Ptr[T].offset[Buffer[u8]] (%13, 0:usize) : Ptr[Buffer[u8]]
 >   %16 = Break L5 %15 : never
 >   %17 = Block - : Ptr[Buffer[u8]]
 >   %18 = Scope %17 [] : Ptr[Buffer[u8]]
->   %19 = Store [$9] 8:usize : ()
->   %20 = Read copy [$9] : usize
+>   %19 = Block - : ()
+>   %20 = Block - : ()
 >   %21 = Call std/rt.memory/size_of[u8] () : usize
 >   %22 = Call std/rt.memory/align_of[u8] () : usize
->   %23 = Call std/rt.memory/room[] (%20, %21, %22) : usize
+>   %23 = Call std/rt.memory/room[] (8:usize, %21, %22) : usize
 >   %24 = NewStruct [%23] : Ptr[u8]
->   %25 = Read copy [$9] : usize
->   %26 = NewStruct [%24 %25] : Buffer[u8]
+>   %25 = Block - : ()
+>   %26 = NewStruct [%24 8:usize] : Buffer[u8]
 >   %27 = Break L4 %26 : never
 >   %28 = Block - : Buffer[u8]
 >   %29 = Scope %28 [] : Buffer[u8]
 >   %30 = Store [ptr %18] %29 : ()
 >   %31 = Release %30 Operation #3 : ()
     copy(slots.at(1).address, slots.at(0).address, size_of::[Buffer[u8]]())
->   %32 = Store [$8] 1:usize : ()
+>   %32 = Block - : ()
 >   %33 = Read copy [$0 .ptr] : Ptr[Buffer[u8]]
->   %34 = Read copy [$8] : usize
->   %35 = Call std/rt.memory/impl[T] Ptr[T].offset[Buffer[u8]] (%33, %34) : Ptr[Buffer[u8]]
+>   %34 = Block - : ()
+>   %35 = Call std/rt.memory/impl[T] Ptr[T].offset[Buffer[u8]] (%33, 1:usize) : Ptr[Buffer[u8]]
 >   %36 = Break L3 %35 : never
 >   %37 = Block - : Ptr[Buffer[u8]]
 >   %38 = Scope %37 [] : Ptr[Buffer[u8]]
 >   %39 = Read copy [%38 .address] : usize
->   %40 = Store [$6] 0:usize : ()
+>   %40 = Block - : ()
 >   %41 = Read copy [$0 .ptr] : Ptr[Buffer[u8]]
->   %42 = Read copy [$6] : usize
->   %43 = Call std/rt.memory/impl[T] Ptr[T].offset[Buffer[u8]] (%41, %42) : Ptr[Buffer[u8]]
+>   %42 = Block - : ()
+>   %43 = Call std/rt.memory/impl[T] Ptr[T].offset[Buffer[u8]] (%41, 0:usize) : Ptr[Buffer[u8]]
 >   %44 = Break L2 %43 : never
 >   %45 = Block - : Ptr[Buffer[u8]]
 >   %46 = Scope %45 [] : Ptr[Buffer[u8]]
@@ -76,20 +69,20 @@ pub fn main() -> void:
 >   %48 = Call std/rt.memory/size_of[Buffer[u8]] () : usize
 >   %49 = Call std/rt.memory/copy[] (%39, %47, %48) : ()
     _ := slots.at(0).read()
->   %50 = Store [$4] 0:usize : ()
+>   %50 = Block - : ()
 >   %51 = Read copy [$0 .ptr] : Ptr[Buffer[u8]]
->   %52 = Read copy [$4] : usize
->   %53 = Call std/rt.memory/impl[T] Ptr[T].offset[Buffer[u8]] (%51, %52) : Ptr[Buffer[u8]]
+>   %52 = Block - : ()
+>   %53 = Call std/rt.memory/impl[T] Ptr[T].offset[Buffer[u8]] (%51, 0:usize) : Ptr[Buffer[u8]]
 >   %54 = Break L1 %53 : never
 >   %55 = Block - : Ptr[Buffer[u8]]
 >   %56 = Scope %55 [] : Ptr[Buffer[u8]]
 >   %57 = Read move [ptr %56] : Buffer[u8]
 >   %58 = Drop [%57] : ()
     _ := slots.at(1).read()
->   %59 = Store [$2] 1:usize : ()
+>   %59 = Block - : ()
 >   %60 = Read copy [$0 .ptr] : Ptr[Buffer[u8]]
->   %61 = Read copy [$2] : usize
->   %62 = Call std/rt.memory/impl[T] Ptr[T].offset[Buffer[u8]] (%60, %61) : Ptr[Buffer[u8]]
+>   %61 = Block - : ()
+>   %62 = Call std/rt.memory/impl[T] Ptr[T].offset[Buffer[u8]] (%60, 1:usize) : Ptr[Buffer[u8]]
 >   %63 = Break L0 %62 : never
 >   %64 = Block - : Ptr[Buffer[u8]]
 >   %65 = Scope %64 [] : Ptr[Buffer[u8]]

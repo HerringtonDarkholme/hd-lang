@@ -5,9 +5,9 @@
   (import "fixture" "impl[K < Eq & Hash, V] Map[K, V] #2.get_ref[string, List[string]]" (func $"impl[K < Eq & Hash, V] Map[K, V] #2.get_ref[string, List[string]]" (param i32 i32) (result i32)))
   (import "fixture" "copy_clone[string]" (func $"copy_clone[string]" (param i32) (result i32 i32)))
   (import "fixture" "impl[K < Eq & Hash, V] Map[K, V] #2.get_ref[string, string]" (func $"impl[K < Eq & Hash, V] Map[K, V] #2.get_ref[string, string]" (param i32 i32) (result i32)))
-  (import "fixture" "retain" (func $retain (param i32)))
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
-  (import "fixture" "impl[T < Eq] Eq for T?.eq[string]" (func $"impl[T < Eq] Eq for T?.eq[string]" (param i32 i32) (result i32)))
+  (import "fixture" "retain" (func $retain (param i32)))
+  (import "fixture" "rt:bytes_mismatch" (func $rt:bytes_mismatch (param i32 i32 i32 i32) (result i32)))
   (import "fixture" "impl[K < Eq & Hash, V] Map[K, V] #2.get_ref[string, bool]" (func $"impl[K < Eq & Hash, V] Map[K, V] #2.get_ref[string, bool]" (param i32 i32) (result i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
@@ -54,13 +54,9 @@
         local.set $t2
         block
           block
-            block
-              local.get $t2
-              i32.eqz
-              br_if 1
-              br 0
-              unreachable
-            end
+            local.get $t2
+            i32.eqz
+            br_if 0
             local.get $t0
             i32.load $heap offset=8
             local.get $t0
@@ -79,40 +75,33 @@
             call $"impl[K < Eq & Hash, V] Map[K, V] #2.get_ref[string, List[string]]"
             local.set $t1
             block
-              block
-                block
-                  local.get $t1
-                  i32.eqz
-                  br_if 1
-                  br 0
-                  unreachable
-                end
-                local.get $t3
-                i32.load $heap offset=168
-                local.tee $t4
-                local.get $t1
-                i32.load $heap offset=8
-                i32.ge_u
-                if (result i32)
-                  i32.const 0
-                else
-                  local.get $t1
-                  i32.load $heap
-                  local.get $t4
-                  i32.const 8
-                  i32.mul
-                  i32.add
-                  call $"copy_clone[string]"
-                  local.set $t5
-                end
-                local.set $t4
-                br 4
-                br 1
-              end
+              local.get $t1
+              i32.eqz
+              br_if 0
               local.get $t3
               i32.load $heap offset=168
-              br_if 3
+              local.tee $t4
+              local.get $t1
+              i32.load $heap offset=8
+              i32.ge_u
+              if (result i32)
+                i32.const 0
+              else
+                local.get $t1
+                i32.load $heap
+                local.get $t4
+                i32.const 8
+                i32.mul
+                i32.add
+                call $"copy_clone[string]"
+                local.set $t5
+              end
+              local.set $t4
+              br 3
             end
+            local.get $t3
+            i32.load $heap offset=168
+            br_if 2
             br 1
           end
         end
@@ -124,15 +113,18 @@
         i32.add
         call $"impl[K < Eq & Hash, V] Map[K, V] #2.get_ref[string, string]"
         local.set $t3
+        local.get $t0
+        i32.load $heap offset=8
+        local.tee $t1
+        if
+          local.get $t1
+          call $rt:release_ref
+        end
         block
           block
-            block
-              local.get $t3
-              i32.eqz
-              br_if 1
-              br 0
-              unreachable
-            end
+            local.get $t3
+            i32.eqz
+            br_if 0
             local.get $t3
             i32.load $heap
             local.get $t3
@@ -145,13 +137,6 @@
             end
             br 1
           end
-        end
-        local.get $t0
-        i32.load $heap offset=8
-        local.tee $t3
-        if
-          local.get $t3
-          call $rt:release_ref
         end
         br 1
       end
@@ -224,10 +209,44 @@
         local.get $t0
         local.get $t2
         i32.store $heap offset=28
-        local.get $t0
-        i32.const 24
-        i32.add
-        call $"impl[T < Eq] Eq for T?.eq[string]"
+        local.set $t1
+        block
+          block
+            block
+              block
+                local.get $t1
+                i32.load $heap offset=4
+                local.get $t0
+                i32.load $heap offset=28
+                i32.eq
+                if (result i32)
+                  local.get $t1
+                  i32.load $heap
+                  local.get $t1
+                  i32.load $heap offset=4
+                  local.get $t0
+                  i32.load $heap offset=24
+                  local.get $t0
+                  i32.load $heap offset=28
+                  call $rt:bytes_mismatch
+                  local.get $t1
+                  i32.load $heap offset=4
+                  i32.eq
+                else
+                  i32.const 0
+                end
+                local.set $t1
+                br 1
+              end
+              i32.const 0
+              local.set $t1
+            end
+            br 1
+          end
+          i32.const 0
+          local.set $t1
+        end
+        local.get $t1
         i32.eqz
         br_if 1
       end
@@ -239,13 +258,9 @@
       local.set $t3
       block
         block
-          block
-            local.get $t3
-            i32.eqz
-            br_if 1
-            br 0
-            unreachable
-          end
+          local.get $t3
+          i32.eqz
+          br_if 0
           local.get $t3
           i32.load8_u $heap
           local.set $t3
@@ -256,17 +271,13 @@
       end
       block
         block
-          block
-            local.get $t3
-            i32.const 2
-            i32.ne
-            i32.eqz
-            br_if 1
-            local.get $t3
-            local.set $t4
-            br 0
-            unreachable
-          end
+          local.get $t3
+          i32.const 2
+          i32.ne
+          i32.eqz
+          br_if 0
+          local.get $t3
+          local.set $t4
           br 1
         end
       end

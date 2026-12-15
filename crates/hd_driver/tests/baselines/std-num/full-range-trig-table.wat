@@ -10,7 +10,7 @@
   )
   (func $float_two_over_pi (param $t0 i32) (result f64) (local $t1 i32) (local $t2 i32) (local $t3 i32)
     ;; (no span)
-    i32.const 865 ;; &"ovmDbk5EFSn8J1fR9TTdwNtilZk8Q5BB/lFjq967xWG3JG46Qk3S4AZJLuoJ0ZIc/h3rHLEppz7ogjX1LrtEhOmccCa0X35BOZHWOYNTOfSchF+LvfkoOx/4l//eBZgP7y8Ri1oKbR9tNn7PJ8sJt09GP2aeX+otdSe6x+vl8Xs9Bzn3ilKS6mv7X7EfjV0IVgMwRvx7a6vwz7wgmvQ2HanjkWFe5hsIZZmFXxSgaECN/9iATXMnMQYGFVbKc6jJYOJ7wIxr"
+    i32.const 816 ;; &"ovmDbk5EFSn8J1fR9TTdwNtilZk8Q5BB/lFjq967xWG3JG46Qk3S4AZJLuoJ0ZIc/h3rHLEppz7ogjX1LrtEhOmccCa0X35BOZHWOYNTOfSchF+LvfkoOx/4l//eBZgP7y8Ri1oKbR9tNn7PJ8sJt09GP2aeX+otdSe6x+vl8Xs9Bzn3ilKS6mv7X7EfjV0IVgMwRvx7a6vwz7wgmvQ2HanjkWFe5hsIZZmFXxSgaECN/9iATXMnMQYGFVbKc6jJYOJ7wIxr"
     local.get $t0
     i32.const 4
     i32.mul
@@ -92,7 +92,7 @@
       call $rt:panic
       unreachable
     end
-    i32.const 865 ;; &"ovmDbk5EFSn8J1fR9TTdwNtilZk8Q5BB/lFjq967xWG3JG46Qk3S4AZJLuoJ0ZIc/h3rHLEppz7ogjX1LrtEhOmccCa0X35BOZHWOYNTOfSchF+LvfkoOx/4l//eBZgP7y8Ri1oKbR9tNn7PJ8sJt09GP2aeX+otdSe6x+vl8Xs9Bzn3ilKS6mv7X7EfjV0IVgMwRvx7a6vwz7wgmvQ2HanjkWFe5hsIZZmFXxSgaECN/9iATXMnMQYGFVbKc6jJYOJ7wIxr"
+    i32.const 816 ;; &"ovmDbk5EFSn8J1fR9TTdwNtilZk8Q5BB/lFjq967xWG3JG46Qk3S4AZJLuoJ0ZIc/h3rHLEppz7ogjX1LrtEhOmccCa0X35BOZHWOYNTOfSchF+LvfkoOx/4l//eBZgP7y8Ri1oKbR9tNn7PJ8sJt09GP2aeX+otdSe6x+vl8Xs9Bzn3ilKS6mv7X7EfjV0IVgMwRvx7a6vwz7wgmvQ2HanjkWFe5hsIZZmFXxSgaECN/9iATXMnMQYGFVbKc6jJYOJ7wIxr"
     local.get $t2
     i32.add
     i32.load8_u $heap
@@ -163,7 +163,7 @@
       call $rt:panic
       unreachable
     end
-    i32.const 865 ;; &"ovmDbk5EFSn8J1fR9TTdwNtilZk8Q5BB/lFjq967xWG3JG46Qk3S4AZJLuoJ0ZIc/h3rHLEppz7ogjX1LrtEhOmccCa0X35BOZHWOYNTOfSchF+LvfkoOx/4l//eBZgP7y8Ri1oKbR9tNn7PJ8sJt09GP2aeX+otdSe6x+vl8Xs9Bzn3ilKS6mv7X7EfjV0IVgMwRvx7a6vwz7wgmvQ2HanjkWFe5hsIZZmFXxSgaECN/9iATXMnMQYGFVbKc6jJYOJ7wIxr"
+    i32.const 816 ;; &"ovmDbk5EFSn8J1fR9TTdwNtilZk8Q5BB/lFjq967xWG3JG46Qk3S4AZJLuoJ0ZIc/h3rHLEppz7ogjX1LrtEhOmccCa0X35BOZHWOYNTOfSchF+LvfkoOx/4l//eBZgP7y8Ri1oKbR9tNn7PJ8sJt09GP2aeX+otdSe6x+vl8Xs9Bzn3ilKS6mv7X7EfjV0IVgMwRvx7a6vwz7wgmvQ2HanjkWFe5hsIZZmFXxSgaECN/9iATXMnMQYGFVbKc6jJYOJ7wIxr"
     local.get $t3
     i32.add
     i32.load8_u $heap
@@ -224,7 +224,7 @@
       select
       local.set $t3
     end
-    i32.const 865 ;; &"ovmDbk5EFSn8J1fR9TTdwNtilZk8Q5BB/lFjq967xWG3JG46Qk3S4AZJLuoJ0ZIc/h3rHLEppz7ogjX1LrtEhOmccCa0X35BOZHWOYNTOfSchF+LvfkoOx/4l//eBZgP7y8Ri1oKbR9tNn7PJ8sJt09GP2aeX+otdSe6x+vl8Xs9Bzn3ilKS6mv7X7EfjV0IVgMwRvx7a6vwz7wgmvQ2HanjkWFe5hsIZZmFXxSgaECN/9iATXMnMQYGFVbKc6jJYOJ7wIxr"
+    i32.const 816 ;; &"ovmDbk5EFSn8J1fR9TTdwNtilZk8Q5BB/lFjq967xWG3JG46Qk3S4AZJLuoJ0ZIc/h3rHLEppz7ogjX1LrtEhOmccCa0X35BOZHWOYNTOfSchF+LvfkoOx/4l//eBZgP7y8Ri1oKbR9tNn7PJ8sJt09GP2aeX+otdSe6x+vl8Xs9Bzn3ilKS6mv7X7EfjV0IVgMwRvx7a6vwz7wgmvQ2HanjkWFe5hsIZZmFXxSgaECN/9iATXMnMQYGFVbKc6jJYOJ7wIxr"
     local.get $t0
     i32.const 3
     i32.add

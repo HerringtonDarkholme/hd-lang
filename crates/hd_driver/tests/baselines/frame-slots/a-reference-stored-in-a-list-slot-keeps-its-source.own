@@ -51,7 +51,7 @@ app/main/replaced
   %35 = Store [$8] 0:usize : ()
   %36 = Store [$9] %32 : ()
   %37 = Read copy [$8] : usize
-  %38 = Store [$12] %37 : ()
+  %38 = Store [$12] 0:usize : ()
   %39 = Read copy [$12] : usize
   %40 = Break L0 %39 : never
   %41 = Block - : usize

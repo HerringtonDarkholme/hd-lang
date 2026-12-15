@@ -55,7 +55,6 @@ fn bind_kept(xs: List[string], all: &mut List[List[string]]) -> void:
 >   local $5 size: usize [:= read assigned]
 >   local $7 index: usize [read]
 >   local $8 left: usize [read]
->   local $9 right: usize [read]
 >   %56 = Block - : ()
     all.push(ys)
 >   %0 = Read borrow [$1] : &mut List[List[string]]
@@ -77,18 +76,18 @@ fn bind_kept(xs: List[string], all: &mut List[List[string]]) -> void:
 >   %16 = Read borrow [$3] : &mut List[List[string]]
 >   %17 = Read copy [$5] : usize
 >   %18 = Store [$8] %17 : ()
->   %19 = Store [$9] 1:usize : ()
->   %20 = Read copy [$9] : usize
+>   %19 = Block - : ()
+>   %20 = Block - : ()
 >   %21 = Prim Not [0:usize] : usize
 >   %22 = Read copy [$8] : usize
 >   %23 = Prim Sub [%21 %22] : usize
->   %24 = Prim Gt [%20 %23] : bool
+>   %24 = Prim Gt [1:usize %23] : bool
 >   %25 = Call std/rt.bytes/panic_with[] ("heap-exhausted", "collection capacity does not fit the address space") : never
 >   %26 = Block - : never
 >   %27 = If %24 [%26 -] : ()
 >   %28 = Read copy [$8] : usize
->   %29 = Read copy [$9] : usize
->   %30 = Prim Add [%28 %29] : usize
+>   %29 = Block - : ()
+>   %30 = Prim Add [%28 1:usize] : usize
 >   %31 = Break L1 %30 : never
 >   %32 = Block - : usize
 >   %33 = Scope %32 [] : usize

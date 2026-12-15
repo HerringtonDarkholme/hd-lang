@@ -368,6 +368,8 @@
       local.set $at
       block
         block
+          i32.const 0
+          local.set $at
           block
             block
               br 0

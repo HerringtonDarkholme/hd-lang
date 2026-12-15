@@ -12,12 +12,62 @@
     local.get $b
     i32.eq
   )
-  (func $relay (param $p i32) (result i32)
+  (func $relay (param $p i32) (result i32) (local $t0 i32) (local $t1 i64)
     ;; 15 |     norm(p)
     local.get $p
-    return_call $norm
+    i32.load $heap
+    local.tee $t0
+    local.get $p
+    i32.load $heap offset=4
+    local.set $p
+    i32.const 1
+    i32.add
+    local.get $p
+    i32.const 2
+    i32.add
+    i32.mul
+    local.get $t0
+    i32.const 3
+    i32.add
+    i32.mul
+    local.get $p
+    i32.const 4
+    i32.add
+    i32.mul
+    local.get $t0
+    i32.const 5
+    i32.add
+    i32.mul
+    local.get $p
+    i32.const 6
+    i32.add
+    local.set $p
+    i64.extend_i32_s
+    local.get $p
+    i64.extend_i32_s
+    local.tee $t1
+    i64.eqz
+    if
+      call $rt:panic'1
+      unreachable
+    end
+    local.get $t1
+    i64.div_s
+    local.tee $t1
+    i64.const 2147483647
+    i64.gt_s
+    local.get $t1
+    i64.const -2147483648
+    i64.lt_s
+    i32.or
+    if
+      call $rt:panic'2
+      unreachable
+    end
+    local.get $t1
+    i32.wrap_i64
   )
-  (func $use_all (result i32) (local $t0 i32)
+  (func $use_all (result i32) (local $t0 i32) (local $p.x i32) (local $p.y i32) (local $t1 i64)
     ;; 21 |     let p = Point { x: +1, y: +2 }
     global.get $stack
     global.get $stack_limit
@@ -25,7 +75,7 @@
     i32.const 16
     i32.lt_u
     if
-      call $rt:panic'1
+      call $rt:panic'3
       unreachable
     end
     global.get $stack
@@ -53,9 +103,57 @@
     if (result i32)
     ;; 24 |         relay(&p) + n
       local.get $t0
-      i32.const 8
+      i32.load $heap offset=8
+      local.get $t0
+      i32.load $heap offset=12
+      local.set $p.y
+      local.tee $p.x
+      i32.const 1
       i32.add
-      call $norm
+      local.get $p.y
+      i32.const 2
+      i32.add
+      i32.mul
+      local.get $p.x
+      i32.const 3
+      i32.add
+      i32.mul
+      local.get $p.y
+      i32.const 4
+      i32.add
+      i32.mul
+      local.get $p.x
+      i32.const 5
+      i32.add
+      i32.mul
+      local.get $p.y
+      i32.const 6
+      i32.add
+      local.set $p.y
+      i64.extend_i32_s
+      local.get $p.y
+      i64.extend_i32_s
+      local.tee $t1
+      i64.eqz
+      if
+        call $rt:panic'1
+        unreachable
+      end
+      local.get $t1
+      i64.div_s
+      local.tee $t1
+      i64.const 2147483647
+      i64.gt_s
+      local.get $t1
+      i64.const -2147483648
+      i64.lt_s
+      i32.or
+      if
+        call $rt:panic'2
+        unreachable
+      end
+      local.get $t1
+      i32.wrap_i64
       i32.const 3
       i32.add
     ;; 23 |     if same_place(&p, &p):
@@ -105,7 +203,7 @@
     local.tee $t1
     i64.eqz
     if
-      call $rt:panic'2
+      call $rt:panic'1
       unreachable
     end
     local.get $t1
@@ -118,7 +216,7 @@
     i64.lt_s
     i32.or
     if
-      call $rt:panic'3
+      call $rt:panic'2
       unreachable
     end
     local.get $t1

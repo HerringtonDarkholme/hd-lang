@@ -881,7 +881,6 @@
 )
 == @build: release
 (module
-  (import "fixture" "total" (func $total (param i32 i32 i32 i32 i32 i32 i32 i32 i32 i32 i32 i32 i32 i32 i32 i32) (result i32)))
   (import "fixture" "heap" (memory $heap 129))
   (func $middle (param $args i32) (result i32) (local $a.0 i32) (local $a.1 i32) (local $a.2 i32) (local $a.3 i32) (local $a.4 i32) (local $a.5 i32) (local $a.6 i32) (local $a.7 i32) (local $a.8 i32) (local $a.9 i32) (local $a.10 i32) (local $a.11 i32) (local $a.12 i32) (local $a.13 i32) (local $a.14 i32) (local $a.15 i32) (local $marker i32) (local $vector v128) (local $b.0 i32) (local $b.1 i32) (local $b.2 i32) (local $b.3 i32) (local $b.4 i32) (local $b.5 i32) (local $b.6 i32) (local $b.7 i32) (local $b.8 i32) (local $b.9 i32) (local $b.10 i32) (local $b.11 i32) (local $b.12 i32) (local $b.13 i32) (local $b.14 i32) (local $b.15 i32) (local $c.0 i32) (local $c.1 i32) (local $c.2 i32) (local $c.3 i32) (local $c.4 i32) (local $c.5 i32) (local $c.6 i32) (local $c.7 i32) (local $c.8 i32) (local $c.9 i32) (local $c.10 i32) (local $c.11 i32) (local $c.12 i32) (local $c.13 i32) (local $c.14 i32) (local $c.15 i32) (local $d.0 i32) (local $d.1 i32) (local $d.2 i32) (local $d.3 i32) (local $d.4 i32) (local $d.5 i32) (local $d.6 i32) (local $d.7 i32) (local $d.8 i32) (local $d.9 i32) (local $d.10 i32) (local $d.11 i32) (local $d.12 i32) (local $d.13 i32) (local $d.14 i32) (local $d.15 i32) (local $t0 v128)
     ;; 44 |     let local = vector
@@ -1092,28 +1091,48 @@
     ;; 45 |     local += Simd::[i32, 4]::splat(1)
     local.get $t0
     i32x4.add
-    local.tee $vector
+    local.set $vector
     ;; 46 |     total(a) + marker + local.lane(0) + local.lane(3) + total(b) + total(c) + total(d)
+    block
+      local.get $a.0
+      local.get $a.1
+      i32.add
+      local.get $a.2
+      i32.add
+      local.get $a.3
+      i32.add
+      local.get $a.4
+      i32.add
+      local.get $a.5
+      i32.add
+      local.get $a.6
+      i32.add
+      local.get $a.7
+      i32.add
+      local.get $a.8
+      i32.add
+      local.get $a.9
+      i32.add
+      local.get $a.10
+      i32.add
+      local.get $a.11
+      i32.add
+      local.get $a.12
+      i32.add
+      local.get $a.13
+      i32.add
+      local.get $a.14
+      i32.add
+      local.get $a.15
+      i32.add
+      local.set $a.0
+      br 0
+    end
     local.get $a.0
-    local.get $a.1
-    local.get $a.2
-    local.get $a.3
-    local.get $a.4
-    local.get $a.5
-    local.get $a.6
-    local.get $a.7
-    local.get $a.8
-    local.get $a.9
-    local.get $a.10
-    local.get $a.11
-    local.get $a.12
-    local.get $a.13
-    local.get $a.14
-    local.get $a.15
-    call $total
     local.get $marker
     i32.add
     local.set $a.0
+    local.get $vector
     i32x4.extract_lane 0
     local.set $a.1
     local.get $a.0
@@ -1126,65 +1145,127 @@
     local.get $a.0
     local.get $a.1
     i32.add
-    local.get $b.0
-    local.get $b.1
-    local.get $b.2
-    local.get $b.3
-    local.get $b.4
-    local.get $b.5
-    local.get $b.6
-    local.get $b.7
-    local.get $b.8
-    local.get $b.9
-    local.get $b.10
-    local.get $b.11
-    local.get $b.12
-    local.get $b.13
-    local.get $b.14
-    local.get $b.15
-    call $total
+    local.set $a.0
+    block
+      local.get $b.0
+      local.get $b.1
+      i32.add
+      local.get $b.2
+      i32.add
+      local.get $b.3
+      i32.add
+      local.get $b.4
+      i32.add
+      local.get $b.5
+      i32.add
+      local.get $b.6
+      i32.add
+      local.get $b.7
+      i32.add
+      local.get $b.8
+      i32.add
+      local.get $b.9
+      i32.add
+      local.get $b.10
+      i32.add
+      local.get $b.11
+      i32.add
+      local.get $b.12
+      i32.add
+      local.get $b.13
+      i32.add
+      local.get $b.14
+      i32.add
+      local.get $b.15
+      i32.add
+      local.set $a.1
+      br 0
+    end
+    local.get $a.0
+    local.get $a.1
     i32.add
-    local.get $c.0
-    local.get $c.1
-    local.get $c.2
-    local.get $c.3
-    local.get $c.4
-    local.get $c.5
-    local.get $c.6
-    local.get $c.7
-    local.get $c.8
-    local.get $c.9
-    local.get $c.10
-    local.get $c.11
-    local.get $c.12
-    local.get $c.13
-    local.get $c.14
-    local.get $c.15
-    call $total
+    local.set $a.0
+    block
+      local.get $c.0
+      local.get $c.1
+      i32.add
+      local.get $c.2
+      i32.add
+      local.get $c.3
+      i32.add
+      local.get $c.4
+      i32.add
+      local.get $c.5
+      i32.add
+      local.get $c.6
+      i32.add
+      local.get $c.7
+      i32.add
+      local.get $c.8
+      i32.add
+      local.get $c.9
+      i32.add
+      local.get $c.10
+      i32.add
+      local.get $c.11
+      i32.add
+      local.get $c.12
+      i32.add
+      local.get $c.13
+      i32.add
+      local.get $c.14
+      i32.add
+      local.get $c.15
+      i32.add
+      local.set $a.1
+      br 0
+    end
+    local.get $a.0
+    local.get $a.1
     i32.add
-    local.get $d.0
-    local.get $d.1
-    local.get $d.2
-    local.get $d.3
-    local.get $d.4
-    local.get $d.5
-    local.get $d.6
-    local.get $d.7
-    local.get $d.8
-    local.get $d.9
-    local.get $d.10
-    local.get $d.11
-    local.get $d.12
-    local.get $d.13
-    local.get $d.14
-    local.get $d.15
-    call $total
+    local.set $a.0
+    block
+      local.get $d.0
+      local.get $d.1
+      i32.add
+      local.get $d.2
+      i32.add
+      local.get $d.3
+      i32.add
+      local.get $d.4
+      i32.add
+      local.get $d.5
+      i32.add
+      local.get $d.6
+      i32.add
+      local.get $d.7
+      i32.add
+      local.get $d.8
+      i32.add
+      local.get $d.9
+      i32.add
+      local.get $d.10
+      i32.add
+      local.get $d.11
+      i32.add
+      local.get $d.12
+      i32.add
+      local.get $d.13
+      i32.add
+      local.get $d.14
+      i32.add
+      local.get $d.15
+      i32.add
+      local.set $a.1
+      br 0
+    end
+    local.get $a.0
+    local.get $a.1
     i32.add
   )
 )
 == @build: release checked
 (module
-  (import "fixture" "total" (func $total (param i32 i32 i32 i32 i32 i32 i32 i32 i32 i32 i32 i32 i32 i32 i32 i32) (result i32)))
   (import "fixture" "heap" (memory $heap 129))
   (func $middle (param $args i32) (result i32) (local $a.0 i32) (local $a.1 i32) (local $a.2 i32) (local $a.3 i32) (local $a.4 i32) (local $a.5 i32) (local $a.6 i32) (local $a.7 i32) (local $a.8 i32) (local $a.9 i32) (local $a.10 i32) (local $a.11 i32) (local $a.12 i32) (local $a.13 i32) (local $a.14 i32) (local $a.15 i32) (local $marker i32) (local $vector v128) (local $b.0 i32) (local $b.1 i32) (local $b.2 i32) (local $b.3 i32) (local $b.4 i32) (local $b.5 i32) (local $b.6 i32) (local $b.7 i32) (local $b.8 i32) (local $b.9 i32) (local $b.10 i32) (local $b.11 i32) (local $b.12 i32) (local $b.13 i32) (local $b.14 i32) (local $b.15 i32) (local $c.0 i32) (local $c.1 i32) (local $c.2 i32) (local $c.3 i32) (local $c.4 i32) (local $c.5 i32) (local $c.6 i32) (local $c.7 i32) (local $c.8 i32) (local $c.9 i32) (local $c.10 i32) (local $c.11 i32) (local $c.12 i32) (local $c.13 i32) (local $c.14 i32) (local $c.15 i32) (local $d.0 i32) (local $d.1 i32) (local $d.2 i32) (local $d.3 i32) (local $d.4 i32) (local $d.5 i32) (local $d.6 i32) (local $d.7 i32) (local $d.8 i32) (local $d.9 i32) (local $d.10 i32) (local $d.11 i32) (local $d.12 i32) (local $d.13 i32) (local $d.14 i32) (local $d.15 i32) (local $t0 v128)
     ;; 44 |     let local = vector
@@ -1395,28 +1476,48 @@
     ;; 45 |     local += Simd::[i32, 4]::splat(1)
     local.get $t0
     i32x4.add
-    local.tee $vector
+    local.set $vector
     ;; 46 |     total(a) + marker + local.lane(0) + local.lane(3) + total(b) + total(c) + total(d)
+    block
+      local.get $a.0
+      local.get $a.1
+      i32.add
+      local.get $a.2
+      i32.add
+      local.get $a.3
+      i32.add
+      local.get $a.4
+      i32.add
+      local.get $a.5
+      i32.add
+      local.get $a.6
+      i32.add
+      local.get $a.7
+      i32.add
+      local.get $a.8
+      i32.add
+      local.get $a.9
+      i32.add
+      local.get $a.10
+      i32.add
+      local.get $a.11
+      i32.add
+      local.get $a.12
+      i32.add
+      local.get $a.13
+      i32.add
+      local.get $a.14
+      i32.add
+      local.get $a.15
+      i32.add
+      local.set $a.0
+      br 0
+    end
     local.get $a.0
-    local.get $a.1
-    local.get $a.2
-    local.get $a.3
-    local.get $a.4
-    local.get $a.5
-    local.get $a.6
-    local.get $a.7
-    local.get $a.8
-    local.get $a.9
-    local.get $a.10
-    local.get $a.11
-    local.get $a.12
-    local.get $a.13
-    local.get $a.14
-    local.get $a.15
-    call $total
     local.get $marker
     i32.add
     local.set $a.0
+    local.get $vector
     i32x4.extract_lane 0
     local.set $a.1
     local.get $a.0
@@ -1429,59 +1530,122 @@
     local.get $a.0
     local.get $a.1
     i32.add
-    local.get $b.0
-    local.get $b.1
-    local.get $b.2
-    local.get $b.3
-    local.get $b.4
-    local.get $b.5
-    local.get $b.6
-    local.get $b.7
-    local.get $b.8
-    local.get $b.9
-    local.get $b.10
-    local.get $b.11
-    local.get $b.12
-    local.get $b.13
-    local.get $b.14
-    local.get $b.15
-    call $total
+    local.set $a.0
+    block
+      local.get $b.0
+      local.get $b.1
+      i32.add
+      local.get $b.2
+      i32.add
+      local.get $b.3
+      i32.add
+      local.get $b.4
+      i32.add
+      local.get $b.5
+      i32.add
+      local.get $b.6
+      i32.add
+      local.get $b.7
+      i32.add
+      local.get $b.8
+      i32.add
+      local.get $b.9
+      i32.add
+      local.get $b.10
+      i32.add
+      local.get $b.11
+      i32.add
+      local.get $b.12
+      i32.add
+      local.get $b.13
+      i32.add
+      local.get $b.14
+      i32.add
+      local.get $b.15
+      i32.add
+      local.set $a.1
+      br 0
+    end
+    local.get $a.0
+    local.get $a.1
     i32.add
-    local.get $c.0
-    local.get $c.1
-    local.get $c.2
-    local.get $c.3
-    local.get $c.4
-    local.get $c.5
-    local.get $c.6
-    local.get $c.7
-    local.get $c.8
-    local.get $c.9
-    local.get $c.10
-    local.get $c.11
-    local.get $c.12
-    local.get $c.13
-    local.get $c.14
-    local.get $c.15
-    call $total
+    local.set $a.0
+    block
+      local.get $c.0
+      local.get $c.1
+      i32.add
+      local.get $c.2
+      i32.add
+      local.get $c.3
+      i32.add
+      local.get $c.4
+      i32.add
+      local.get $c.5
+      i32.add
+      local.get $c.6
+      i32.add
+      local.get $c.7
+      i32.add
+      local.get $c.8
+      i32.add
+      local.get $c.9
+      i32.add
+      local.get $c.10
+      i32.add
+      local.get $c.11
+      i32.add
+      local.get $c.12
+      i32.add
+      local.get $c.13
+      i32.add
+      local.get $c.14
+      i32.add
+      local.get $c.15
+      i32.add
+      local.set $a.1
+      br 0
+    end
+    local.get $a.0
+    local.get $a.1
     i32.add
-    local.get $d.0
-    local.get $d.1
-    local.get $d.2
-    local.get $d.3
-    local.get $d.4
-    local.get $d.5
-    local.get $d.6
-    local.get $d.7
-    local.get $d.8
-    local.get $d.9
-    local.get $d.10
-    local.get $d.11
-    local.get $d.12
-    local.get $d.13
-    local.get $d.14
-    local.get $d.15
-    call $total
+    local.set $a.0
+    block
+      local.get $d.0
+      local.get $d.1
+      i32.add
+      local.get $d.2
+      i32.add
+      local.get $d.3
+      i32.add
+      local.get $d.4
+      i32.add
+      local.get $d.5
+      i32.add
+      local.get $d.6
+      i32.add
+      local.get $d.7
+      i32.add
+      local.get $d.8
+      i32.add
+      local.get $d.9
+      i32.add
+      local.get $d.10
+      i32.add
+      local.get $d.11
+      i32.add
+      local.get $d.12
+      i32.add
+      local.get $d.13
+      i32.add
+      local.get $d.14
+      i32.add
+      local.get $d.15
+      i32.add
+      local.set $a.1
+      br 0
+    end
+    local.get $a.0
+    local.get $a.1
     i32.add
   )
 )

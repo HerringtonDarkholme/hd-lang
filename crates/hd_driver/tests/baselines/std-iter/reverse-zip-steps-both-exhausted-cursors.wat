@@ -104,16 +104,12 @@
     local.set $left
     block
       block
-        block
-          local.get $left
-          i32.eqz
-          br_if 1
-          local.get $calls
-          i32.eqz
-          br_if 1
-          br 0
-          unreachable
-        end
+        local.get $left
+        i32.eqz
+        br_if 0
+        local.get $calls
+        i32.eqz
+        br_if 0
         br 1
       end
     end

@@ -186,7 +186,7 @@ fn counted(n: usize) -> List[usize]:
 >   %53 = Block %52 : u64
 >   %54 = If %47 [%50 %53] : u64
 >   %55 = Read copy [$10] : usize
->   %56 = Prim Conv [%55] : u64
+>   %56 = Coerce 1:u64 [Identity -] : u64
 >   %57 = Prim Div [%54 %56] : u64
 >   %58 = Store [$13] %57 : ()
 >   %59 = Read copy [$13] : u64

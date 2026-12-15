@@ -2,8 +2,6 @@
 (module
   (import "fixture" "rt:str" (func $rt:str (param i32) (result i32)))
   (import "fixture" "rt:memory_copy/0/0" (func $rt:memory_copy/0/0 (param i32 i32 i32)))
-  (import "fixture" "impl string.len" (func $"impl string.len" (param i32 i32) (result i32)))
-  (import "fixture" "retain" (func $retain (param i32)))
   (import "fixture" "rt:new/class-1" (func $rt:new/class-1 (param i32 i32) (result i32)))
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "heap" (memory $heap 1))
@@ -13,13 +11,9 @@
     i32.load $heap
     local.get $self
     i32.load $heap offset=4
+    ;; 16 |             FsError.NotFound(path) => "not found: " + path
     local.set $self
     local.set $path.0
-    block
-      br 0
-      unreachable
-    end
-    ;; 16 |             FsError.NotFound(path) => "not found: " + path
     i32.const 11
     local.get $self
     i32.add
@@ -45,14 +39,12 @@
     local.get $t1
     local.get $t0
   )
-  (func $load (param $path.0 i32) (param $path.1 i32) (result i32 i32 i32) (local $t0 i32) (local $t1 i32) (local $t2 i32)
+  (func $load (param $path.0 i32) (param $path.1 i32) (result i32 i32 i32) (local $t1 i32) (local $t0 i32) (local $t2 i32)
     ;; 24 |     text := read_config(path)?
     block
       block
         block
-          local.get $path.0
           local.get $path.1
-          call $"impl string.len"
           if
             local.get $path.1
             i32.const 1
@@ -77,11 +69,6 @@
         br 1
       end
       block
-        local.get $path.0
-        if
-          local.get $path.0
-          call $retain
-        end
         i32.const 8
         i32.const 1
         call $rt:new/class-1
@@ -97,9 +84,13 @@
         return
       end
     end
-    ;; 25 |     .Ok(text)
+    local.get $path.0
+    if
+      local.get $path.0
+      call $rt:release_ref
+    end
     i32.const 0
-    ;; 24 |     text := read_config(path)?
+    ;; 25 |     .Ok(text)
     local.get $t1
     local.get $t0
   )

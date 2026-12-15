@@ -4,7 +4,6 @@
   (import "fixture" "impl[T < Clone] List[T] #2.resize[u8]" (func $"impl[T < Clone] List[T] #2.resize[u8]" (param i32 i32 i32)))
   (import "fixture" "impl MemoryOpenState.data" (func $"impl MemoryOpenState.data" (param i32) (result i32 i32 i32)))
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
-  (import "fixture" "impl[T, E] Result[T, E].map_err[usize, std.num.TryFromIntError, std.io.IoError]" (func $"impl[T, E] Result[T, E].map_err[usize, std.num.TryFromIntError, std.io.IoError]" (param i32 i32 i32) (result i32 i32 i32)))
   (import "fixture" "rt:new/class-1" (func $rt:new/class-1 (param i32 i32) (result i32)))
   (import "fixture" "impl MemoryOpenState #4.edit" (func $"impl MemoryOpenState #4.edit" (param i32 i32) (result i32 i32 i32)))
   (import "fixture" "rt:panic" (func $rt:panic))
@@ -41,7 +40,7 @@
     i32.const 0
     i32.store $heap offset=16
   )
-  (func $"impl MemoryOpenState #4.set_len" (param $t0 i32) (param $t4 i64) (result i32 i32 i32) (local $t3 i32) (local $t2 i32) (local $t1 i32) (local $t5 i32)
+  (func $"impl MemoryOpenState #4.set_len" (param $t0 i32) (param $t4 i64) (result i32 i32 i32) (local $t3 i32) (local $t2 i32) (local $t1 i32) (local $t5 i32) (local $t6 i32)
     ;; (no span)
     local.get $t0
     call $"impl MemoryOpenState.data"
@@ -98,7 +97,7 @@
     i32.eqz
     if
       i32.const 3
-      i32.const 11239 ;; &"file was not opened for writing"
+      i32.const 11178 ;; &"file was not opened for writing"
       i32.const 31
       return
     end
@@ -117,20 +116,29 @@
       local.set $t5
       local.set $t2
     end
+    block
+      block
+        local.get $t2
+        br_if 0
+        i32.const 11
+        local.set $t2
+        br 1
+      end
+      i32.const 3
+      i32.const 11708 ;; &"file length exceeds the target address space"
+      i32.const 44
+      local.set $t6
+      local.set $t5
+      local.set $t2
+    end
     local.get $t2
-    local.get $t5
-    i32.const 13964 ;; &vtable[std/fs/impl MemoryOpenState #4.set_len#1]
-    call $"impl[T, E] Result[T, E].map_err[usize, std.num.TryFromIntError, std.io.IoError]"
-    local.set $t2
-    local.set $t1
-    local.tee $t3
     i32.const 11
     i32.eq
     if
     else
-      local.get $t3
-      local.get $t1
       local.get $t2
+      local.get $t5
+      local.get $t6
       return
     end
     local.get $t0
@@ -138,10 +146,10 @@
     i32.const 0
     call $rt:new/class-1
     local.tee $t2
-    i32.const 119
+    i32.const 120
     i32.store $heap
     local.get $t2
-    local.get $t1
+    local.get $t5
     i32.store $heap offset=4
     local.get $t2
     call $"impl MemoryOpenState #4.edit"
@@ -181,12 +189,6 @@
         end
       end
     end
-  )
-  (func $"impl MemoryOpenState #4.set_len#1" (param $env i32) (param $ctx i32) (result i32 i32 i32)
-    ;; (no span)
-    i32.const 3
-    i32.const 12078 ;; &"file length exceeds the target address space"
-    i32.const 44
   )
   (func $memory_seek (param $t4 i64) (param $t7 i64) (param $t2 i32) (param $t3 i64) (result i32 i32 i32 i64 i32) (local $t6 i32) (local $t5 i32) (local $t1 i32) (local $t0 i32)
     ;; (no span)

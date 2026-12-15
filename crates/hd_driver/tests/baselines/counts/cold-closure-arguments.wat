@@ -328,21 +328,6 @@
     i32.add
     global.set $stack
     return
-    local.get $frame
-    if
-      local.get $frame
-      local.get $frame
-      i32.load $heap offset=12
-      i32.const -129
-      i32.and
-      local.get $t2
-      i32.or
-      i32.store $heap offset=12
-    end
-    local.get $t0
-    i32.const 8
-    i32.add
-    global.set $stack
   )
   (func $fetch.poll (param $t0 i32) (result i32 i32 i32) (local $t3 i32) (local $t2 i32) (local $t1 i32)
     ;; 7 |     pause!()
@@ -842,21 +827,6 @@
     i32.add
     global.set $stack
     return
-    local.get $frame
-    if
-      local.get $frame
-      local.get $frame
-      i32.load $heap offset=12
-      i32.const -129
-      i32.and
-      local.get $t2
-      i32.or
-      i32.store $heap offset=12
-    end
-    local.get $t0
-    i32.const 40
-    i32.add
-    global.set $stack
   )
   (func $cancel#1.poll (param $t0 i32) (result i32 i32) (local $t2 i32) (local $t1 i32)
     ;; 15 |     loader := fn!(word: string, words: List[string]) -> usize: fetch!(word).len() + words.len()
@@ -1410,21 +1380,6 @@
     i32.add
     global.set $stack
     return
-    local.get $frame
-    if
-      local.get $frame
-      local.get $frame
-      i32.load $heap offset=12
-      i32.const -129
-      i32.and
-      local.get $t2
-      i32.or
-      i32.store $heap offset=12
-    end
-    local.get $t0
-    i32.const 40
-    i32.add
-    global.set $stack
   )
   (func $live#1.poll (param $t0 i32) (result i32 i32) (local $t2 i32) (local $t1 i32)
     ;; 19 |     loader := fn!(word: string, words: List[string]) -> usize: fetch!(word).len() + words.len()
@@ -2126,21 +2081,6 @@
     i32.add
     global.set $stack
     return
-    local.get $frame
-    if
-      local.get $frame
-      local.get $frame
-      i32.load $heap offset=12
-      i32.const -129
-      i32.and
-      local.get $t2
-      i32.or
-      i32.store $heap offset=12
-    end
-    local.get $t0
-    i32.const 32
-    i32.add
-    global.set $stack
   )
   (func $stored.poll (param $t0 i32) (result i32 i32) (local $t2 i32) (local $t1 i32)
     ;; 11 |     loader := fn!(word: string, words: List[string]) -> usize: fetch!(word).len() + words.len()
@@ -2641,21 +2581,6 @@
     i32.add
     global.set $stack
     return
-    local.get $frame
-    if
-      local.get $frame
-      local.get $frame
-      i32.load $heap offset=12
-      i32.const -129
-      i32.and
-      local.get $t2
-      i32.or
-      i32.store $heap offset=12
-    end
-    local.get $t0
-    i32.const 8
-    i32.add
-    global.set $stack
   )
   (func $pause.poll (param $t0 i32) (result i32)
     ;; 27 |     step := fn!() -> void: pass
@@ -3157,21 +3082,6 @@
     i32.add
     global.set $stack
     return
-    local.get $frame
-    if
-      local.get $frame
-      local.get $frame
-      i32.load $heap offset=12
-      i32.const -129
-      i32.and
-      local.get $t2
-      i32.or
-      i32.store $heap offset=12
-    end
-    local.get $t0
-    i32.const 40
-    i32.add
-    global.set $stack
   )
   (func $stored#1.poll (param $t0 i32) (result i32 i32) (local $t2 i32) (local $t1 i32)
     ;; 11 |     loader := fn!(word: string, words: List[string]) -> usize: fetch!(word).len() + words.len()
@@ -3742,21 +3652,6 @@
     i32.add
     global.set $stack
     return
-    local.get $frame
-    if
-      local.get $frame
-      local.get $frame
-      i32.load $heap offset=12
-      i32.const -129
-      i32.and
-      local.get $t2
-      i32.or
-      i32.store $heap offset=12
-    end
-    local.get $t0
-    i32.const 32
-    i32.add
-    global.set $stack
   )
   (func $live.poll (param $t0 i32) (result i32 i32) (local $t2 i32) (local $t1 i32)
     ;; 19 |     loader := fn!(word: string, words: List[string]) -> usize: fetch!(word).len() + words.len()

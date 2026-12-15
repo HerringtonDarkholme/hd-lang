@@ -189,17 +189,13 @@
     ;; 6 |     match value:
     block
       block
-        block
     ;; 7 |         -0.1 => 7
-          local.get $value
-          f32.const -0x1.99999ap-4
-          f32.eq
-          i32.eqz
-          br_if 1
-          br 0
+        local.get $value
+        f32.const -0x1.99999ap-4
+        f32.eq
+        i32.eqz
+        br_if 0
     ;; 6 |     match value:
-          unreachable
-        end
         i32.const 7
         return
       end
@@ -279,17 +275,13 @@
     ;; 6 |     match value:
     block
       block
-        block
     ;; 7 |         -0.1 => 7
-          local.get $value
-          f32.const -0x1.99999ap-4
-          f32.eq
-          i32.eqz
-          br_if 1
-          br 0
+        local.get $value
+        f32.const -0x1.99999ap-4
+        f32.eq
+        i32.eqz
+        br_if 0
     ;; 6 |     match value:
-          unreachable
-        end
         i32.const 7
         return
       end

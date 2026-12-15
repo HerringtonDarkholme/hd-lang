@@ -34,15 +34,50 @@ fn list_append(xs: &mut List[string], i: usize) -> void:
 > app/main/list_append
 >   local $0 xs: &mut List[string] [param read]
 >   local $1 i: usize [param read]
+>   local $3 at: usize [read]
+>   local $4 key: usize [:= read assigned]
+>   local $6 index: usize [read]
+>   local $8 self: usize [read]
 >   %0 = Read copy [$1] : usize
->   %1 = Read borrow [$0] : &mut List[string]
->   %2 = Call std/ops/IndexMut.index_mut for List[string] [usize] via Impl (%1, %0) : &mut string
->   %3 = Read borrow [*%2] : string
->   %4 = Intrinsic StrConcat [%3 "!"] : string
->   %5 = Store [*%2] %4 : ()
->   %6 = Release %5 Operation #3 : ()
->   %7 = Drop [%2] : ()
->   %8 = Block - : ()
+>   %1 = Block - : ()
+>   %2 = Store [$3] %0 : ()
+>   %3 = Read copy [$3] : usize
+>   %4 = Store [$8] %3 : ()
+>   %5 = Read copy [$8] : usize
+>   %6 = Break L2 %5 : never
+>   %7 = Block - : usize
+>   %8 = Scope %7 [] : usize
+>   %9 = Store [$4] %8 : ()
+>   %10 = Read copy [$4] : usize
+>   %11 = Block - : ()
+>   %12 = Block - : ()
+>   %13 = Read copy [*$0 .len] : usize
+>   %14 = Break L1 %13 : never
+>   %15 = Block - : usize
+>   %16 = Scope %15 [] : usize
+>   %17 = Prim Ge [%10 %16] : bool
+>   %18 = Call std/rt.bytes/panic_with[] ("index-out-of-bounds", "list index out of bounds") : never
+>   %19 = Block - : never
+>   %20 = If %17 [%19 -] : ()
+>   %21 = Block - : ()
+>   %22 = Read copy [$4] : usize
+>   %23 = Store [$6] %22 : ()
+>   %24 = Read copy [*$0 .buffer .ptr] : Ptr[string]
+>   %25 = Read copy [$6] : usize
+>   %26 = Call std/rt.memory/impl[T] Ptr[T].offset[string] (%24, %25) : Ptr[string]
+>   %27 = Break L0 %26 : never
+>   %28 = Block - : Ptr[string]
+>   %29 = Scope %28 [] : Ptr[string]
+>   %30 = Call std/rt.memory/impl[T] Ptr[T].as_mut[string] (%29) : &mut string
+>   %31 = Break L3 %30 : never
+>   %32 = Block - : &mut string
+>   %33 = Scope %32 [] : &mut string
+>   %34 = Read borrow [*%33] : string
+>   %35 = Intrinsic StrConcat [%34 "!"] : string
+>   %36 = Store [*%33] %35 : ()
+>   %37 = Release %36 Operation #3 : ()
+>   %38 = LoanEnd [%33] : ()
+>   %39 = Block - : ()
 >   summary kept [] writes
 
 fn field_append(t: &mut Tally, s: string) -> void:

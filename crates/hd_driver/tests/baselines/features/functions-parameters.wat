@@ -5,7 +5,6 @@
   (import "fixture" "rt:release_spilled'1" (func $rt:release_spilled'1 (param i32 i32 i32 i32 i32)))
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "rt:release_spilled'2" (func $rt:release_spilled'2 (param i32 i32 i32)))
-  (import "fixture" "impl[T] List[T].push[string]" (func $"impl[T] List[T].push[string]" (param i32 i32 i32)))
   (import "fixture" "impl[T] Clone for T by Structure.clone[Tagged]" (func $"impl[T] Clone for T by Structure.clone[Tagged]" (param i32) (result i32 i32 i32 i32 i32)))
   (import "fixture" "release_value[Tagged]" (func $"release_value[Tagged]" (param i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
@@ -261,19 +260,130 @@
     i32.add
     global.set $stack
   )
-  (func $last_use (param $t.name.0 i32) (param $t.name.1 i32) (param $t.tags.buffer.ptr i32) (param $t.tags.buffer.capacity i32) (param $t.tags.len i32) (param $s.0 i32) (param $s.1 i32) (result i32 i32 i32 i32 i32) (local $t0 i32)
+  (func $last_use (param $t.name.0 i32) (param $t.name.1 i32) (param $t.tags.buffer.ptr i32) (param $t.tags.buffer.capacity i32) (param $t.tags.len i32) (param $s.0 i32) (param $s.1 i32) (result i32 i32 i32 i32 i32) (local $t1 i32) (local $t0 i32)
     ;; 21 |     bumped(t, s)
     global.get $stack
     global.get $stack_limit
     i32.sub
-    i32.const 56
+    i32.const 40
     i32.lt_u
     if
       call $rt:panic
       unreachable
     end
     global.get $stack
-    i32.const 56
+    i32.const 40
+    i32.sub
+    local.tee $t0
+    global.set $stack
+    local.get $t.tags.buffer.capacity
+    local.get $t.tags.len
+    i32.le_u
+    if
+      i32.const 1
+      i32.const -1
+      local.get $t.tags.len
+      i32.sub
+      i32.gt_u
+      if
+        i32.const 768 ;; &"heap-exhausted"
+        i32.const 14
+        i32.const 782 ;; &"collection capacity does not fit the address space"
+        i32.const 50
+        i32.const 7
+        call_indirect $table0 (param i32 i32 i32 i32)
+        unreachable
+      end
+      local.get $t.tags.len
+      i32.const 1
+      i32.add
+      local.set $t1
+      local.get $t0
+      i64.const 0
+      i64.store $heap
+      local.get $t0
+      local.get $t.tags.buffer.ptr
+      i32.store $heap offset=8
+      local.get $t0
+      local.get $t.tags.buffer.capacity
+      i32.store $heap offset=12
+      local.get $t0
+      local.get $t.tags.len
+      i32.store $heap offset=16
+      local.get $t0
+      i32.const 1
+      i32.store $heap offset=20
+      local.get $t0
+      i32.const 1
+      i32.store $heap offset=24
+      local.get $t0
+      i32.const 1
+      i32.store $heap offset=28
+      local.get $t0
+      i32.const 1
+      i32.store $heap offset=32
+      local.get $t0
+      i32.const 1
+      i32.store $heap offset=36
+      local.get $t0
+      i32.const 8
+      i32.add
+      local.get $t1
+      call $"impl[T] List[T].reserve_for[string]"
+      local.get $t0
+      i32.load $heap offset=8
+      local.get $t0
+      i32.load $heap offset=12
+      local.get $t0
+      i32.const 0
+      i32.store $heap offset=8
+      local.get $t0
+      i32.const 0
+      i32.store $heap offset=12
+      local.get $t0
+      i32.const 0
+      i32.store $heap offset=16
+      local.set $t.tags.buffer.capacity
+      local.set $t.tags.buffer.ptr
+    end
+    local.get $t.tags.buffer.ptr
+    local.get $t.tags.len
+    i32.const 8
+    i32.mul
+    i32.add
+    local.tee $t1
+    local.get $s.0
+    i32.store $heap
+    local.get $t1
+    local.get $s.1
+    i32.store $heap offset=4
+    local.get $t.tags.len
+    i32.const 1
+    i32.add
+    local.set $t.tags.len
+    local.get $t.name.0
+    local.get $t.name.1
+    local.get $t.tags.buffer.ptr
+    local.get $t.tags.buffer.capacity
+    local.get $t.tags.len
+    local.get $t0
+    i32.const 40
+    i32.add
+    global.set $stack
+  )
+  (func $kept_after (param $t.tags.len i32) (param $t.tags.buffer.capacity i32) (param $t.tags.buffer.ptr i32) (param $t.name.1 i32) (param $t.name.0 i32) (param $s.0 i32) (param $s.1 i32) (result i32) (local $t0 i32) (local $t1 i32)
+    ;; 24 |     u := bumped(t.clone(), s)
+    global.get $stack
+    global.get $stack_limit
+    i32.sub
+    i32.const 96
+    i32.lt_u
+    if
+      call $rt:panic
+      unreachable
+    end
+    global.get $stack
+    i32.const 96
     i32.sub
     local.tee $t0
     global.set $stack
@@ -281,110 +391,19 @@
     i64.const 0
     i64.store $heap
     local.get $t0
-    local.get $t.name.0
+    local.get $t.tags.len
     i32.store $heap offset=8
     local.get $t0
-    local.get $t.name.1
+    local.get $t.tags.buffer.capacity
     i32.store $heap offset=12
     local.get $t0
     local.get $t.tags.buffer.ptr
     i32.store $heap offset=16
     local.get $t0
-    local.get $t.tags.buffer.capacity
+    local.get $t.name.1
     i32.store $heap offset=20
     local.get $t0
-    local.get $t.tags.len
-    i32.store $heap offset=24
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=28
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=32
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=36
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=40
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=44
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=48
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=52
-    local.get $t0
-    i32.const 16
-    i32.add
-    local.get $s.0
-    local.get $s.1
-    call $"impl[T] List[T].push[string]"
-    local.get $t0
-    i32.load $heap offset=8
-    local.get $t0
-    i32.load $heap offset=12
-    local.get $t0
-    i32.load $heap offset=16
-    local.get $t0
-    i32.load $heap offset=20
-    local.get $t0
-    i32.load $heap offset=24
-    local.get $t0
-    i32.const 0
-    i32.store $heap offset=8
-    local.get $t0
-    i32.const 0
-    i32.store $heap offset=12
-    local.get $t0
-    i32.const 0
-    i32.store $heap offset=16
-    local.get $t0
-    i32.const 0
-    i32.store $heap offset=20
-    local.get $t0
-    i32.const 0
-    i32.store $heap offset=24
-    local.get $t0
-    i32.const 56
-    i32.add
-    global.set $stack
-  )
-  (func $kept_after (param $u.tags.len i32) (param $t1 i32) (param $t2 i32) (param $t3 i32) (param $t4 i32) (param $s.0 i32) (param $s.1 i32) (result i32) (local $t0 i32)
-    ;; 24 |     u := bumped(t.clone(), s)
-    global.get $stack
-    global.get $stack_limit
-    i32.sub
-    i32.const 112
-    i32.lt_u
-    if
-      call $rt:panic
-      unreachable
-    end
-    global.get $stack
-    i32.const 112
-    i32.sub
-    local.tee $t0
-    global.set $stack
-    local.get $t0
-    i64.const 0
-    i64.store $heap
-    local.get $t0
-    local.get $u.tags.len
-    i32.store $heap offset=8
-    local.get $t0
-    local.get $t1
-    i32.store $heap offset=12
-    local.get $t0
-    local.get $t2
-    i32.store $heap offset=16
-    local.get $t0
-    local.get $t3
-    i32.store $heap offset=20
-    local.get $t0
-    local.get $t4
+    local.get $t.name.0
     i32.store $heap offset=24
     local.get $t0
     i32.const 1
@@ -411,99 +430,113 @@
     i32.const 8
     i32.add
     call $"impl[T] Clone for T by Structure.clone[Tagged]"
-    local.set $u.tags.len
-    local.set $t1
-    local.set $t2
-    local.set $t3
-    local.set $t4
-    local.get $t0
-    i64.const 0
-    i64.store $heap offset=56
-    local.get $t0
-    local.get $t4
-    i32.store $heap offset=64
-    local.get $t0
-    local.get $t3
-    i32.store $heap offset=68
-    local.get $t0
-    local.get $t2
-    i32.store $heap offset=72
-    local.get $t0
-    local.get $t1
-    i32.store $heap offset=76
-    local.get $t0
-    local.get $u.tags.len
-    i32.store $heap offset=80
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=84
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=88
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=92
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=96
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=100
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=104
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=108
-    local.get $t0
-    i32.const 72
+    local.set $t.tags.len
+    local.set $t.tags.buffer.capacity
+    local.set $t.tags.buffer.ptr
+    local.set $t.name.1
+    local.set $t.name.0
+    local.get $t.tags.buffer.capacity
+    local.get $t.tags.len
+    i32.le_u
+    if
+      i32.const 1
+      i32.const -1
+      local.get $t.tags.len
+      i32.sub
+      i32.gt_u
+      if
+        i32.const 768 ;; &"heap-exhausted"
+        i32.const 14
+        i32.const 782 ;; &"collection capacity does not fit the address space"
+        i32.const 50
+        i32.const 7
+        call_indirect $table0 (param i32 i32 i32 i32)
+        unreachable
+      end
+      local.get $t.tags.len
+      i32.const 1
+      i32.add
+      local.set $t1
+      local.get $t0
+      i64.const 0
+      i64.store $heap offset=56
+      local.get $t0
+      local.get $t.tags.buffer.ptr
+      i32.store $heap offset=64
+      local.get $t0
+      local.get $t.tags.buffer.capacity
+      i32.store $heap offset=68
+      local.get $t0
+      local.get $t.tags.len
+      i32.store $heap offset=72
+      local.get $t0
+      i32.const 1
+      i32.store $heap offset=76
+      local.get $t0
+      i32.const 1
+      i32.store $heap offset=80
+      local.get $t0
+      i32.const 1
+      i32.store $heap offset=84
+      local.get $t0
+      i32.const 1
+      i32.store $heap offset=88
+      local.get $t0
+      i32.const 1
+      i32.store $heap offset=92
+      local.get $t0
+      i32.const 64
+      i32.add
+      local.get $t1
+      call $"impl[T] List[T].reserve_for[string]"
+      local.get $t0
+      i32.load $heap offset=64
+      local.get $t0
+      i32.load $heap offset=68
+      local.get $t0
+      i32.const 0
+      i32.store $heap offset=64
+      local.get $t0
+      i32.const 0
+      i32.store $heap offset=68
+      local.get $t0
+      i32.const 0
+      i32.store $heap offset=72
+      local.set $t.tags.buffer.capacity
+      local.set $t.tags.buffer.ptr
+    end
+    local.get $t.tags.buffer.ptr
+    local.get $t.tags.len
+    i32.const 8
+    i32.mul
     i32.add
+    local.tee $t1
     local.get $s.0
+    i32.store $heap
+    local.get $t1
     local.get $s.1
-    call $"impl[T] List[T].push[string]"
-    local.get $t0
-    i32.load $heap offset=64
-    local.get $t0
-    i32.load $heap offset=68
-    local.get $t0
-    i32.load $heap offset=72
-    local.get $t0
-    i32.load $heap offset=76
-    local.get $t0
-    i32.load $heap offset=80
-    local.get $t0
-    i32.const 0
-    i32.store $heap offset=64
-    local.get $t0
-    i32.const 0
-    i32.store $heap offset=68
-    local.get $t0
-    i32.const 0
-    i32.store $heap offset=72
-    local.get $t0
-    i32.const 0
-    i32.store $heap offset=76
-    local.get $t0
-    i32.const 0
-    i32.store $heap offset=80
-    local.tee $u.tags.len
+    i32.store $heap offset=4
+    local.get $t.tags.len
+    i32.const 1
+    i32.add
+    local.tee $t.tags.len
+    local.get $t.name.0
+    local.get $t.name.1
+    local.get $t.tags.buffer.ptr
+    local.get $t.tags.buffer.capacity
     ;; 25 |     u.tags.len() + t.tags.len()
-    local.set $t1
-    local.get $u.tags.len
+    local.get $t.tags.len
     call $rt:release_spilled'1
     local.get $t0
     i32.load $heap offset=24
-    local.set $u.tags.len
     local.get $t0
     i32.const 8
     i32.add
     call $"release_value[Tagged]"
-    local.get $t1
-    local.get $u.tags.len
     i32.add
     ;; 24 |     u := bumped(t.clone(), s)
     local.get $t0
-    i32.const 112
+    i32.const 96
     i32.add
     global.set $stack
   )

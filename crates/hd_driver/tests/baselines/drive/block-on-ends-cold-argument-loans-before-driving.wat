@@ -51,15 +51,9 @@
     i32.const 0
     local.set $alias
     block
-      block
     ;; 14 |         .Completed(value) => value
-        local.get $alias
-        br_if 1
-        br 0
-    ;; 13 |     match block_on(append(log, alias)):
-        unreachable
-      end
-    ;; 14 |         .Completed(value) => value
+      local.get $alias
+      br_if 0
       local.get $log
     ;; 13 |     match block_on(append(log, alias)):
       return

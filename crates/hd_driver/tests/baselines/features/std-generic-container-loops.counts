@@ -39,6 +39,8 @@ impl[T < Copy & Ord] Queue[T]:
 
 pub fn numbers(a: i64, b: i64, c: i64) -> i64:
     let mut q = Queue::[i64].new()
+> app/main/numbers
+>   release List[i64] (last use)
     q.add(a)
     q.add(b)
     q.add(c)
@@ -53,9 +55,13 @@ pub fn names(a: string, b: string) -> usize:
     saved := q.items.clone()
     q.settle(0, "z")
     q.items[0].len() + saved[0].len()
+> app/main/names
+>   release List[string] (last use)
 
 pub fn pairs(a: i64, b: i64) -> i64:
     let mut q = Queue::[(i64, usize)].new()
+> app/main/pairs
+>   release List[(i64, usize)] (last use)
     q.add((a, 0))
     q.add((b, 1))
     saved := q.items.clone()

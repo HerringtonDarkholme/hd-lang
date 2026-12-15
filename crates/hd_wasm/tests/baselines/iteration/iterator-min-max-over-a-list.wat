@@ -74,13 +74,9 @@
       local.set $t1
       block
         block
-          block
-            local.get $t1
-            i32.eqz
-            br_if 1
-            br 0
-            unreachable
-          end
+          local.get $t1
+          i32.eqz
+          br_if 0
           i32.const 1
           local.get $t6
           local.get $t6
@@ -92,13 +88,9 @@
       end
       block
         block
-          block
-            local.get $t8
-            i32.eqz
-            br_if 1
-            br 0
-            unreachable
-          end
+          local.get $t8
+          i32.eqz
+          br_if 0
           br 1
         end
         local.get $t0
@@ -119,13 +111,9 @@
           local.set $t10
           block
             block
-              block
-                local.get $t10
-                i32.eqz
-                br_if 1
-                br 0
-                unreachable
-              end
+              local.get $t10
+              i32.eqz
+              br_if 0
               i32.const 1
               local.get $t7
               local.get $t7
@@ -141,13 +129,9 @@
           end
           block
             block
-              block
-                local.get $t10
-                i32.eqz
-                br_if 1
-                br 0
-                unreachable
-              end
+              local.get $t10
+              i32.eqz
+              br_if 3
               local.get $t7
               local.get $t9
               i64.lt_s
@@ -158,7 +142,6 @@
                     local.get $t10
                     br_if 0
                     br 1
-                    unreachable
                   end
                   br 1
                 end
@@ -167,7 +150,6 @@
               end
               br 1
             end
-            br 2
           end
           br 0
         end
@@ -266,13 +248,9 @@
       local.set $t1
       block
         block
-          block
-            local.get $t1
-            i32.eqz
-            br_if 1
-            br 0
-            unreachable
-          end
+          local.get $t1
+          i32.eqz
+          br_if 0
           br 1
         end
         local.get $t0
@@ -293,13 +271,9 @@
           local.set $t7
           block
             block
-              block
-                local.get $t7
-                i32.eqz
-                br_if 1
-                br 0
-                unreachable
-              end
+              local.get $t7
+              i32.eqz
+              br_if 3
               local.get $t5
               local.get $t6
               i64.lt_s
@@ -310,7 +284,6 @@
                     local.get $t7
                     br_if 0
                     br 1
-                    unreachable
                   end
                   br 1
                 end
@@ -319,7 +292,6 @@
               end
               br 1
             end
-            br 2
           end
           br 0
         end
@@ -396,13 +368,9 @@
       local.set $t1
       block
         block
-          block
-            local.get $t1
-            i32.eqz
-            br_if 1
-            br 0
-            unreachable
-          end
+          local.get $t1
+          i32.eqz
+          br_if 0
           br 1
         end
         local.get $t0
@@ -423,13 +391,9 @@
           local.set $t7
           block
             block
-              block
-                local.get $t7
-                i32.eqz
-                br_if 1
-                br 0
-                unreachable
-              end
+              local.get $t7
+              i32.eqz
+              br_if 3
               local.get $t5
               local.get $t6
               i64.lt_s
@@ -440,7 +404,6 @@
                     local.get $t7
                     br_if 0
                     br 1
-                    unreachable
                   end
                   local.get $t5
                   local.set $t6
@@ -449,7 +412,6 @@
               end
               br 1
             end
-            br 2
           end
           br 0
         end

@@ -123,81 +123,77 @@
 )
 == @build: release
 (module
+  ;; @helper std/result/impl[T, E] Result[T, E].as_ref: inlined or removed by this build
   (import "fixture" "heap" (memory $heap 1))
-  (func $view (param $value i32) (result i32 i32)
+  (func $view (param $value i32) (result i32 i32) (local $error i32)
     ;; 12 |     value.as_ref()
     local.get $value
-    return_call $"impl[T, E] Result[T, E].as_ref[Item, Item]"
-  )
-  (func $"impl[T, E] Result[T, E].as_ref[Item, Item]" (param $t0 i32) (result i32 i32) (local $t1 i32)
+    local.set $error
     block
       block
-    ;; (no span)
-        local.get $t0
+        local.get $value
         i32.load $heap
         i32.eqz
         if
-          local.get $t0
+          local.get $error
           i32.const 4
           i32.add
-          local.set $t0
+          local.set $value
           br 1
         else
-          local.get $t0
+          local.get $error
           i32.const 4
           i32.add
-          local.set $t0
+          local.set $error
           br 2
         end
         unreachable
       end
       i32.const 0
-      local.get $t0
+      local.get $value
       return
     end
     i32.const 1
-    local.set $t1
-    local.get $t1
-    local.get $t0
+    local.set $value
+    local.get $value
+    local.get $error
   )
 )
 == @build: release checked
 (module
+  ;; @helper std/result/impl[T, E] Result[T, E].as_ref: inlined or removed by this build
   (import "fixture" "heap" (memory $heap 1))
-  (func $view (param $value i32) (result i32 i32)
+  (func $view (param $value i32) (result i32 i32) (local $error i32)
     ;; 12 |     value.as_ref()
     local.get $value
-    return_call $"impl[T, E] Result[T, E].as_ref[Item, Item]"
-  )
-  (func $"impl[T, E] Result[T, E].as_ref[Item, Item]" (param $t0 i32) (result i32 i32) (local $t1 i32)
+    local.set $error
     block
       block
-    ;; (no span)
-        local.get $t0
+        local.get $value
         i32.load $heap
         i32.eqz
         if
-          local.get $t0
+          local.get $error
           i32.const 4
           i32.add
-          local.set $t0
+          local.set $value
           br 1
         else
-          local.get $t0
+          local.get $error
           i32.const 4
           i32.add
-          local.set $t0
+          local.set $error
           br 2
         end
         unreachable
       end
       i32.const 0
-      local.get $t0
+      local.get $value
       return
     end
     i32.const 1
-    local.set $t1
-    local.get $t1
-    local.get $t0
+    local.set $value
+    local.get $value
+    local.get $error
   )
 )

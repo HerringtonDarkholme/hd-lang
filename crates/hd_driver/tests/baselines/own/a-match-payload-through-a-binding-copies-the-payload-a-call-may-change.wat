@@ -779,7 +779,7 @@
                     i32.const 0
                     local.set $negated
                     local.get $bounds.len
-                    local.get $program.buffer.capacity
+                    i32.const 0
                     i32.store $heap
                     local.get $program.len
                     i32.const -2

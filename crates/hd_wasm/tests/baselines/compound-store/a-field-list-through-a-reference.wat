@@ -273,108 +273,82 @@
 )
 == @build: release
 (module
-  (import "fixture" "rt:panic" (func $rt:panic))
-  (import "fixture" "impl[T, I < Unsigned] Index[I] for List[T].index[i32, usize]" (func $"impl[T, I < Unsigned] Index[I] for List[T].index[i32, usize]" (param i32 i32) (result i32)))
   (import "fixture" "println[i32]" (func $"println[i32]" (param i32 i32 i32)))
-  (import "fixture" "release_value[Tape]" (func $"release_value[Tape]" (param i32)))
-  (import "fixture" "impl[T] List[T].with_capacity[i32]" (func $"impl[T] List[T].with_capacity[i32]" (param i32) (result i32 i32 i32)))
+  (import "fixture" "rt:release_spilled" (func $rt:release_spilled (param i32 i32 i32 i32)))
+  (import "fixture" "rt:panic" (func $rt:panic))
+  (import "fixture" "room" (func $room (param i32 i32 i32) (result i32)))
   (import "fixture" "impl[T] List[T].push[i32]" (func $"impl[T] List[T].push[i32]" (param i32 i32)))
-  (import "fixture" "impl[T, I < Unsigned] IndexMut[I] for List[T].index_mut[i32, usize]" (func $"impl[T, I < Unsigned] IndexMut[I] for List[T].index_mut[i32, usize]" (param i32 i32) (result i32)))
+  (import "fixture" "forbid" (global $forbid (mut i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
-  (import "fixture" "forbid" (global $forbid (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $t3 i32) (local $t2 i32) (local $t1 i32) (local $t0 i32)
+  (import "fixture" "table0" (table $table0 3 funcref))
+  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $tape.position i32) (local $tape.cells.buffer.ptr i32) (local $tape.cells.buffer.capacity i32) (local $tape.cells.len i32) (local $key i32)
     ;; 15 |     let mut tape = Tape {}
-    global.get $stack
-    global.get $stack_limit
-    i32.sub
-    i32.const 56
-    i32.lt_u
-    if
-      call $rt:panic
-      unreachable
-    end
-    global.get $stack
-    i32.const 56
-    i32.sub
-    local.tee $t0
-    global.set $stack
     global.get $forbid
     i32.const 1
     i32.add
     global.set $forbid
+    i32.const 0
     call $Tape.cells
     global.get $forbid
     i32.const -1
     i32.add
     global.set $forbid
-    local.set $t1
-    local.set $t2
-    local.set $t3
-    local.get $t0
-    i64.const 0
-    i64.store $heap
-    local.get $t0
-    i32.const 0
-    i32.store $heap offset=8
-    local.get $t0
-    local.get $t3
-    i32.store $heap offset=12
-    local.get $t0
-    local.get $t2
-    i32.store $heap offset=16
-    local.get $t0
-    local.get $t1
-    i32.store $heap offset=20
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=24
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=28
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=32
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=36
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=40
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=44
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=48
+    local.set $tape.cells.len
+    local.set $tape.cells.buffer.capacity
+    local.set $tape.cells.buffer.ptr
+    local.tee $tape.position
     ;; 16 |     add(&mut tape, 3)
-    local.get $t0
-    i32.const 8
+    local.tee $key
+    local.get $tape.cells.len
+    i32.ge_u
+    if
+      i32.const 501 ;; &"index-out-of-bounds"
+      i32.const 19
+      i32.const 520 ;; &"list index out of bounds"
+      i32.const 24
+      i32.const 0
+      call_indirect $table0 (param i32 i32 i32 i32)
+      unreachable
+    end
+    local.get $tape.cells.buffer.ptr
+    local.get $key
+    i32.const 4
+    i32.mul
     i32.add
+    local.tee $key
+    local.get $key
+    i32.load $heap
     i32.const 3
-    call $add
-    ;; 17 |     println(tape.cells[0])
-    local.get $t0
-    i32.const 12
     i32.add
+    i32.store $heap
+    ;; 17 |     println(tape.cells[0])
     i32.const 0
-    call $"impl[T, I < Unsigned] Index[I] for List[T].index[i32, usize]"
+    local.get $tape.cells.len
+    i32.ge_u
+    if
+      i32.const 501 ;; &"index-out-of-bounds"
+      i32.const 19
+      i32.const 520 ;; &"list index out of bounds"
+      i32.const 24
+      i32.const 0
+      call_indirect $table0 (param i32 i32 i32 i32)
+      unreachable
+    end
+    local.get $tape.cells.buffer.ptr
     i32.load $heap
     local.get $provider0
     local.get $provider0.vtable
     call $"println[i32]"
     ;; 15 |     let mut tape = Tape {}
-    local.get $t0
-    i32.const 8
-    i32.add
-    call $"release_value[Tape]"
-    local.get $t0
-    i32.const 56
-    i32.add
-    global.set $stack
+    local.get $tape.position
+    local.get $tape.cells.buffer.ptr
+    local.get $tape.cells.buffer.capacity
+    local.get $tape.cells.len
+    call $rt:release_spilled
   )
-  (func $Tape.cells (result i32 i32 i32) (local $t3 i32) (local $t2 i32) (local $t1 i32) (local $t0 i32)
+  (func $Tape.cells (result i32 i32 i32) (local $t1 i32) (local $t0 i32)
     ;; 9 |     cells: List[i32] = [0]
     global.get $stack
     global.get $stack_limit
@@ -391,21 +365,21 @@
     local.tee $t0
     global.set $stack
     i32.const 1
-    call $"impl[T] List[T].with_capacity[i32]"
+    i32.const 4
+    i32.const 4
+    call $room
     local.set $t1
-    local.set $t2
-    local.set $t3
     local.get $t0
     i64.const 0
     i64.store $heap
     local.get $t0
-    local.get $t3
+    local.get $t1
     i32.store $heap offset=8
     local.get $t0
-    local.get $t2
+    i32.const 1
     i32.store $heap offset=12
     local.get $t0
-    local.get $t1
+    i32.const 0
     i32.store $heap offset=16
     local.get $t0
     i32.const 1
@@ -447,23 +421,34 @@
     i32.add
     global.set $stack
   )
-  (func $add (param $tape i32) (param $amount i32) (local $t0 i32)
+  (func $add (param $tape i32) (param $amount i32) (local $key i32)
     ;; 12 |     tape.cells[tape.position] += amount
     local.get $tape
     i32.load $heap
-    local.set $t0
+    local.tee $key
     local.get $tape
+    i32.load $heap offset=12
+    i32.ge_u
+    if
+      i32.const 501 ;; &"index-out-of-bounds"
+      i32.const 19
+      i32.const 520 ;; &"list index out of bounds"
+      i32.const 24
+      i32.const 0
+      call_indirect $table0 (param i32 i32 i32 i32)
+      unreachable
+    end
+    local.get $tape
+    i32.load $heap offset=4
+    local.get $key
     i32.const 4
+    i32.mul
     i32.add
-    local.get $t0
-    call $"impl[T, I < Unsigned] IndexMut[I] for List[T].index_mut[i32, usize]"
     local.tee $tape
+    local.get $tape
     i32.load $heap
     local.get $amount
     i32.add
-    local.set $amount
-    local.get $tape
-    local.get $amount
     i32.store $heap
   )
 )

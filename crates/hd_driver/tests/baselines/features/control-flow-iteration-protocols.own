@@ -15,36 +15,69 @@ impl Iterator[string] for Words:
         if self.at >= self.items.len():
 > app/main/impl Iterator[string] for Words.next
 >   local $0 self: &mut Words [param read]
->   local $2 $load: usize [read assigned]
+>   local $2 at: usize [read]
+>   local $3 key: usize [:= read assigned]
+>   local $5 index: usize [read]
+>   local $7 self: usize [read]
+>   local $9 $load: usize [read assigned]
 >   %0 = Read copy [*$0 .at] : usize
->   %1 = Store [$2] %0 : ()
->   %2 = Read copy [$2] : usize
+>   %1 = Store [$9] %0 : ()
+>   %2 = Read copy [$9] : usize
 >   %3 = Block - : ()
 >   %4 = Read copy [*$0 .items .len] : usize
->   %5 = Break L0 %4 : never
+>   %5 = Break L4 %4 : never
 >   %6 = Block - : usize
 >   %7 = Scope %6 [] : usize
 >   %8 = Prim Ge [%2 %7] : bool
 >   %12 = If %8 [%11 -] : ()
->   %25 = Block %24 : string?
+>   %54 = Block %53 : string?
             return .None
 >   %9 = NewVariant #0 [] : string?
 >   %10 = Return %9 : never
 >   %11 = Block - : never
         self.at += 1
->   %13 = Read copy [$2] : usize
+>   %13 = Read copy [$9] : usize
 >   %14 = Prim Add [%13 1:usize] : usize
 >   %15 = Store [*$0 .at] %14 : ()
         .Some(self.items[self.at - 1])
->   %16 = Ref local [*$0 .items] : &List[string]
+>   %16 = Block - : ()
 >   %17 = Read copy [*$0 .at] : usize
 >   %18 = Prim Sub [%17 1:usize] : usize
->   %19 = Call std/ops/Index.index for List[string] [usize] via Impl (%16, %18) : &string
->   %20 = LoanEnd [%16] : ()
->   %21 = Read copy [*%19] : string
->   %22 = Retain %21 Value #0 : ()
->   %23 = Drop [%19] : ()
->   %24 = NewVariant #1 [%21] : string?
+>   %19 = Store [$2] %18 : ()
+>   %20 = Read copy [$2] : usize
+>   %21 = Store [$7] %20 : ()
+>   %22 = Read copy [$7] : usize
+>   %23 = Break L2 %22 : never
+>   %24 = Block - : usize
+>   %25 = Scope %24 [] : usize
+>   %26 = Store [$3] %25 : ()
+>   %27 = Read copy [$3] : usize
+>   %28 = Block - : ()
+>   %29 = Read copy [*$0 .items .len] : usize
+>   %30 = Break L1 %29 : never
+>   %31 = Block - : usize
+>   %32 = Scope %31 [] : usize
+>   %33 = Prim Ge [%27 %32] : bool
+>   %34 = Call std/rt.bytes/panic_with[] ("index-out-of-bounds", "list index out of bounds") : never
+>   %35 = Block - : never
+>   %36 = If %33 [%35 -] : ()
+>   %37 = Block - : ()
+>   %38 = Read copy [$3] : usize
+>   %39 = Store [$5] %38 : ()
+>   %40 = Read copy [*$0 .items .buffer .ptr] : Ptr[string]
+>   %41 = Read copy [$5] : usize
+>   %42 = Call std/rt.memory/impl[T] Ptr[T].offset[string] (%40, %41) : Ptr[string]
+>   %43 = Break L0 %42 : never
+>   %44 = Block - : Ptr[string]
+>   %45 = Scope %44 [] : Ptr[string]
+>   %46 = Call std/rt.memory/impl[T] Ptr[T].as_ref[string] (%45) : &string
+>   %47 = Break L3 %46 : never
+>   %48 = Block - : &string
+>   %49 = Scope %48 [] : &string
+>   %50 = Read copy [*%49] : string
+>   %51 = Retain %50 Value #0 : ()
+>   %52 = LoanEnd [%49] : ()
+>   %53 = NewVariant #1 [%50] : string?
 >   summary kept [] writes
 
 fn user_cursor(words: Words) -> usize:

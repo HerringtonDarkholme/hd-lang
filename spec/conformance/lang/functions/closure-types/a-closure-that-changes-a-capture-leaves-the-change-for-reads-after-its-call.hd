@@ -1,0 +1,19 @@
+# test: a closure that changes a capture, called through a type parameter in a loop, leaves every change for the creator's reads after the call
+# Spec 07 Closure Types: fn.closure.own-type, fn.trait.read-only.
+# expect-stdout: 20 5
+use std.ops.FnMut
+
+fn drive[F < FnMut(i64) -> void](mut f: F, n: i64) -> void:
+    let i: i64 = 0
+    while i < n:
+        f(i)
+        i += 1
+
+pub fn main() -> void $ Console:
+    let total: i64 = 0
+    let calls: i64 = 0
+    drive(fn(x: i64):
+        total += x
+        calls += 1
+    , 5)
+    println("${total * 2} $calls")

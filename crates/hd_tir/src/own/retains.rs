@@ -202,7 +202,10 @@ pub(crate) fn returned_ends(
         ends: usize,
         end: Option<u32>,
         source: Option<u32>,
-        /// Its drops, kept for a local that is no parameter.
+        /// Whether a whole move ends it, which a filled local may not have.
+        moved: bool,
+        /// Its drops and whole moves, kept for a local that is no
+        /// parameter: each ends its hold where it runs.
         drops: Vec<u32>,
     }
     let mut candidates = Vec::new();
@@ -292,6 +295,16 @@ pub(crate) fn returned_ends(
                         info.end = Some(u32_of(i));
                         info.drops.push(u32_of(i));
                     }
+                    // A last use that moves the whole local hands its block
+                    // on there, so it ends the hold as a drop does.
+                    Tag::Read
+                        if p.whole()
+                            && b.data[i][1] == ReadMode::Move as u32
+                            && b.local_flags[l as usize] & local_flags::PARAM == 0 =>
+                    {
+                        info.moved = true;
+                        info.drops.push(u32_of(i));
+                    }
                     _ => {
                         info.invalid = true;
                         info.donor_invalid |= tag != Tag::Read;
@@ -376,16 +389,25 @@ pub(crate) fn returned_ends(
         let last = match stores[w] {
             Some(Some(l)) if ends[w].is_none() => {
                 let info = &locals[l as usize];
-                (!info.invalid && info.stores == 1 && info.ends == 1)
+                (!info.invalid && !info.moved && info.stores == 1 && info.ends == 1)
                     .then_some(info.end)
                     .flatten()
             }
             None => ends[w],
             _ => None,
         };
-        // A source held only from its store: each of its drops comes
-        // after the result's end, so none runs while the result lives.
-        answer[i] = last.filter(|&e| param || info.drops.iter().all(|&d| runs_after(topo, d, e)));
+        // A source held only from its store: none of its drops runs while
+        // the result lives. A drop after the result's end cannot; nor can
+        // one placed before the call, which no path through the call
+        // reaches, since the call reads the source after it.
+        let call = u32_of(i);
+        answer[i] = last.filter(|&e| {
+            param
+                || info.drops.iter().all(|&d| {
+                    runs_after(topo, d, e)
+                        || (runs_after(topo, call, d) && runs_after(topo, e, call))
+                })
+        });
     }
     // A temporary's existing count can become the result's. Calls are in
     // SSA definition order, so an earlier returned call either owns its

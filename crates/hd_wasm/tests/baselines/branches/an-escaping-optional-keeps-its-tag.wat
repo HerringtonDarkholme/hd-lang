@@ -35,13 +35,9 @@
     local.set $values
     block
       block
-        block
-          local.get $values
-          i32.eqz
-          br_if 1
-          br 0
-          unreachable
-        end
+        local.get $values
+        i32.eqz
+        br_if 0
         i32.const 1
         local.get $values
         i32.load $heap
@@ -60,13 +56,9 @@
   (func $keep (param $value.0 i32) (param $value.1 i32) (result i32)
     ;; 13 |     value.unwrap_or(+0)
     block
-      block
-        local.get $value.0
-        i32.eqz
-        br_if 1
-        br 0
-        unreachable
-      end
+      local.get $value.0
+      i32.eqz
+      br_if 0
       local.get $value.1
       return
     end
@@ -102,13 +94,9 @@
     local.set $values
     block
       block
-        block
-          local.get $values
-          i32.eqz
-          br_if 1
-          br 0
-          unreachable
-        end
+        local.get $values
+        i32.eqz
+        br_if 0
         i32.const 1
         local.get $values
         i32.load $heap
@@ -155,13 +143,9 @@
     local.set $values
     block
       block
-        block
-          local.get $values
-          i32.eqz
-          br_if 1
-          br 0
-          unreachable
-        end
+        local.get $values
+        i32.eqz
+        br_if 0
         i32.const 1
         local.get $values
         i32.load $heap

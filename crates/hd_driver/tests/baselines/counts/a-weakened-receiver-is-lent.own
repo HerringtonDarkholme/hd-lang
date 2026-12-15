@@ -2,8 +2,51 @@
 app/main/impl Reader.next
   local $0 self: &mut Reader [param read]
   local $1 frame: *mut Frame [:= read assigned]
-  %0 = Read borrow [$0] : &mut Reader
-  %1 = Coerce %0 [Weaken -] : &Reader
-  %2 = Call app/main/impl Reader.top[] (%1) : *mut Frame
-  %3 = Store [$1] %2 : ()
+  local $4 at: usize [read]
+  local $5 key: usize [:= read assigned]
+  local $7 index: usize [read]
+  local $9 self: usize [read]
+  %0 = Block - : ()
+  %1 = Block - : ()
+  %2 = Block - : ()
+  %3 = Read copy [*$0 .open] : usize
+  %4 = Prim Sub [%3 1:usize] : usize
+  %5 = Store [$4] %4 : ()
+  %6 = Read copy [$4] : usize
+  %7 = Store [$9] %6 : ()
+  %8 = Read copy [$9] : usize
+  %9 = Break L2 %8 : never
+  %10 = Block - : usize
+  %11 = Scope %10 [] : usize
+  %12 = Store [$5] %11 : ()
+  %13 = Read copy [$5] : usize
+  %14 = Block - : ()
+  %15 = Read copy [*$0 .frames .len] : usize
+  %16 = Break L1 %15 : never
+  %17 = Block - : usize
+  %18 = Scope %17 [] : usize
+  %19 = Prim Ge [%13 %18] : bool
+  %20 = Call std/rt.bytes/panic_with[] ("index-out-of-bounds", "list index out of bounds") : never
+  %21 = Block - : never
+  %22 = If %19 [%21 -] : ()
+  %23 = Block - : ()
+  %24 = Read copy [$5] : usize
+  %25 = Store [$7] %24 : ()
+  %26 = Read copy [*$0 .frames .buffer .ptr] : Ptr[*mut Frame]
+  %27 = Read copy [$7] : usize
+  %28 = Call std/rt.memory/impl[T] Ptr[T].offset[*mut Frame] (%26, %27) : Ptr[*mut Frame]
+  %29 = Break L0 %28 : never
+  %30 = Block - : Ptr[*mut Frame]
+  %31 = Scope %30 [] : Ptr[*mut Frame]
+  %32 = Call std/rt.memory/impl[T] Ptr[T].as_ref[*mut Frame] (%31) : &*mut Frame
+  %33 = Break L3 %32 : never
+  %34 = Block - : &*mut Frame
+  %35 = Scope %34 [] : &*mut Frame
+  %36 = Read copy [*%35] : *mut Frame
+  %37 = Retain %36 Value #0 : ()
+  %38 = LoanEnd [%35] : ()
+  %39 = Break L4 %36 : never
+  %40 = Block - : *mut Frame
+  %41 = Scope %40 [] : *mut Frame
+  %42 = Store [$1] %41 : ()
   summary kept []

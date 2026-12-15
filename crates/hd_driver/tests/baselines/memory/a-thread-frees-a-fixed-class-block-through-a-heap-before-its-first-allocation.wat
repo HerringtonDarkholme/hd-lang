@@ -3,8 +3,7 @@
   (import "fixture" "scope[bool, std.rt_tests.stage_case.run#closure1]" (func $"scope[bool, std.rt_tests.stage_case.run#closure1]" (param i32 i32) (result i32)))
   (import "fixture" "rt:new/class-1" (func $rt:new/class-1 (param i32 i32) (result i32)))
   (import "fixture" "impl['s] Scope['s].spawn[bool]" (func $"impl['s] Scope['s].spawn[bool]" (param i32 i32) (result i32)))
-  (import "fixture" "wait" (func $wait (param i32) (result i32)))
-  (import "fixture" "take[bool]" (func $"take[bool]" (param i32) (result i32)))
+  (import "fixture" "adopt" (func $adopt (param i32) (result i32)))
   (import "fixture" "rt:release_spilled" (func $rt:release_spilled (param i32)))
   (import "fixture" "metadata" (func $metadata (result i32)))
   (import "fixture" "free_block" (func $free_block (param i32)))
@@ -49,22 +48,74 @@
     i32.store $heap offset=4
     local.get $s
     call $"impl['s] Scope['s].spawn[bool]"
-    local.tee $env
-    call $wait
-    i32.eqz
-    if
-      i32.const 417 ;; &"thread-stopped"
-      i32.const 14
-      i32.const 483 ;; &"a thread stopped before its closure returned"
-      i32.const 44
-      i32.const 2
-      call_indirect $table0 (param i32 i32 i32 i32)
-      unreachable
+    local.set $env
+    block
+      block
+        local.get $env
+        i32.const 16
+        i32.add
+        i32.atomic.load $heap
+        local.set $s
+        block
+          loop
+            local.get $s
+            i32.const 1
+            i32.and
+            br_if 1
+            local.get $env
+            i32.const 16
+            i32.add
+            local.get $s
+            i64.const -1
+            memory.atomic.wait32 $heap
+            drop
+            local.get $env
+            i32.const 16
+            i32.add
+            i32.atomic.load $heap
+            local.set $s
+            br 0
+          end
+        end
+        local.get $s
+        i32.const 2
+        i32.and
+        i32.eqz
+        local.set $s
+        br 0
+      end
+      local.get $s
+      i32.eqz
+      if
+        i32.const 417 ;; &"thread-stopped"
+        i32.const 14
+        i32.const 483 ;; &"a thread stopped before its closure returned"
+        i32.const 44
+        i32.const 2
+        call_indirect $table0 (param i32 i32 i32 i32)
+        unreachable
+      end
+      block
+        local.get $env
+        i32.const 32
+        i32.add
+        i32.const 0
+        i32.atomic.rmw.xchg
+        call $adopt
+        drop
+        local.get $env
+        i32.const 3
+        i32.store $heap offset=28
+        local.get $env
+        i32.load8_u $heap offset=48
+        local.set $s
+        br 0
+      end
+      br 0
     end
     local.get $env
-    call $"take[bool]"
-    local.get $env
     call $rt:release_spilled
+    local.get $s
   )
   (func $rt:free_class_loaded (param $t2 i32) (param $t1 i32) (param $t0 i32)
     ;; (no span)

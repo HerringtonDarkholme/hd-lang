@@ -1,0 +1,11 @@
+# @dump: wat
+# @build: wasmtime release
+# Release: a closure's call is priced by the Wasm the closure's body
+# lowers to, by the rule an item's call follows: `scale`'s one multiply
+# is under an ordinary site's threshold, and its call in `apply`'s loop
+# is copied.
+# expected: `apply`'s loop multiplies in place, with no indirect call.
+fn apply(values: &mut List[i64], factor: i64):
+    scale := fn(x: i64) -> i64: x * factor
+    for i in 0..values.len():
+        values[i] = scale(values[i])

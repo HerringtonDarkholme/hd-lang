@@ -10,54 +10,114 @@
 fn list_read(xs: List[string], i: usize) -> usize:
     xs[i].len()
 > app/main/list_read
->   local $0 xs: List[string] [param read captured]
+>   local $0 xs: List[string] [param read]
 >   local $1 i: usize [param read]
 >   local $2 self: &string [read]
->   %0 = Box #0 #0 : ()
->   %1 = Ref local frame [$0] : &List[string]
->   %2 = Read copy [$1] : usize
->   %3 = Call std/ops/Index.index for List[string] [usize] via Impl (%1, %2) : &string
->   %4 = LoanEnd [%1] : ()
->   %5 = Ref local [*%3] : &string
->   %6 = LoanBegin %5 #0 : ()
->   %7 = Store [$2] %5 : ()
->   %8 = Drop [%3] : ()
->   %9 = Read borrow [*$2] : string
->   %10 = Call std/core/bytes_len[] (%9) : usize
->   %11 = Break L0 %10 : never
->   %12 = Block - : usize
->   %13 = Scope %12 [] : usize
->   %14 = LoanClose %6 : ()
->   %15 = Drop [$2] : ()
->   %16 = Intrinsic ParamOwned [0:i32] : bool
->   %17 = Drop [$0] : ()
->   %18 = Block - : ()
->   %19 = If %16 [%18 -] : ()
->   %20 = Release %21 Exit local $0 #2 : ()
->   %21 = Block %13 : usize
->   storage sub 0: $0 slot
+>   local $4 at: usize [read]
+>   local $5 key: usize [:= read assigned]
+>   local $7 index: usize [read]
+>   local $9 self: usize [read]
+>   %0 = Read copy [$1] : usize
+>   %1 = Store [$4] %0 : ()
+>   %2 = Read copy [$4] : usize
+>   %3 = Store [$9] %2 : ()
+>   %4 = Read copy [$9] : usize
+>   %5 = Break L3 %4 : never
+>   %6 = Block - : usize
+>   %7 = Scope %6 [] : usize
+>   %8 = Store [$5] %7 : ()
+>   %9 = Read copy [$5] : usize
+>   %10 = Block - : ()
+>   %11 = Read copy [$0 .len] : usize
+>   %12 = Break L2 %11 : never
+>   %13 = Block - : usize
+>   %14 = Scope %13 [] : usize
+>   %15 = Prim Ge [%9 %14] : bool
+>   %16 = Call std/rt.bytes/panic_with[] ("index-out-of-bounds", "list index out of bounds") : never
+>   %17 = Block - : never
+>   %18 = If %15 [%17 -] : ()
+>   %19 = Block - : ()
+>   %20 = Read copy [$5] : usize
+>   %21 = Store [$7] %20 : ()
+>   %22 = Read copy [$0 .buffer .ptr] : Ptr[string]
+>   %23 = Read copy [$7] : usize
+>   %24 = Call std/rt.memory/impl[T] Ptr[T].offset[string] (%22, %23) : Ptr[string]
+>   %25 = Break L1 %24 : never
+>   %26 = Block - : Ptr[string]
+>   %27 = Scope %26 [] : Ptr[string]
+>   %28 = Call std/rt.memory/impl[T] Ptr[T].as_ref[string] (%27) : &string
+>   %29 = Break L4 %28 : never
+>   %30 = Block - : &string
+>   %31 = Scope %30 [] : &string
+>   %32 = Ref local [*%31] : &string
+>   %33 = LoanBegin %32 #0 : ()
+>   %34 = Store [$2] %32 : ()
+>   %35 = LoanEnd [%31] : ()
+>   %36 = Read borrow [*$2] : string
+>   %37 = Call std/core/bytes_len[] (%36) : usize
+>   %38 = Break L0 %37 : never
+>   %39 = Block - : usize
+>   %40 = Scope %39 [] : usize
+>   %41 = LoanClose %33 : ()
+>   %42 = Drop [$2] : ()
+>   %43 = Intrinsic ParamOwned [0:i32] : bool
+>   %44 = Drop [$0] : ()
+>   %45 = Block - : ()
+>   %46 = If %43 [%45 -] : ()
+>   %47 = Release %48 Exit local $0 #2 : ()
+>   %48 = Block %40 : usize
 >   summary kept [$0]
 
 fn list_take(xs: List[string], i: usize) -> string:
     xs[i]
 > app/main/list_take
->   local $0 xs: List[string] [param read captured]
+>   local $0 xs: List[string] [param read]
 >   local $1 i: usize [param read]
->   %0 = Box #0 #0 : ()
->   %1 = Ref local frame [$0] : &List[string]
->   %2 = Read copy [$1] : usize
->   %3 = Call std/ops/Index.index for List[string] [usize] via Impl (%1, %2) : &string
->   %4 = LoanEnd [%1] : ()
->   %5 = Read copy [*%3] : string
->   %6 = Retain %5 Value #0 : ()
->   %7 = Drop [%3] : ()
->   %8 = Intrinsic ParamOwned [0:i32] : bool
->   %9 = Drop [$0] : ()
+>   local $3 at: usize [read]
+>   local $4 key: usize [:= read assigned]
+>   local $6 index: usize [read]
+>   local $8 self: usize [read]
+>   %0 = Read copy [$1] : usize
+>   %1 = Store [$3] %0 : ()
+>   %2 = Read copy [$3] : usize
+>   %3 = Store [$8] %2 : ()
+>   %4 = Read copy [$8] : usize
+>   %5 = Break L2 %4 : never
+>   %6 = Block - : usize
+>   %7 = Scope %6 [] : usize
+>   %8 = Store [$4] %7 : ()
+>   %9 = Read copy [$4] : usize
 >   %10 = Block - : ()
->   %11 = If %8 [%10 -] : ()
->   %12 = Release %13 Exit local $0 #2 : ()
->   %13 = Block %5 : string
->   storage sub 0: $0 slot
+>   %11 = Read copy [$0 .len] : usize
+>   %12 = Break L1 %11 : never
+>   %13 = Block - : usize
+>   %14 = Scope %13 [] : usize
+>   %15 = Prim Ge [%9 %14] : bool
+>   %16 = Call std/rt.bytes/panic_with[] ("index-out-of-bounds", "list index out of bounds") : never
+>   %17 = Block - : never
+>   %18 = If %15 [%17 -] : ()
+>   %19 = Block - : ()
+>   %20 = Read copy [$4] : usize
+>   %21 = Store [$6] %20 : ()
+>   %22 = Read copy [$0 .buffer .ptr] : Ptr[string]
+>   %23 = Read copy [$6] : usize
+>   %24 = Call std/rt.memory/impl[T] Ptr[T].offset[string] (%22, %23) : Ptr[string]
+>   %25 = Break L0 %24 : never
+>   %26 = Block - : Ptr[string]
+>   %27 = Scope %26 [] : Ptr[string]
+>   %28 = Call std/rt.memory/impl[T] Ptr[T].as_ref[string] (%27) : &string
+>   %29 = Break L3 %28 : never
+>   %30 = Block - : &string
+>   %31 = Scope %30 [] : &string
+>   %32 = Read copy [*%31] : string
+>   %33 = Retain %32 Value #0 : ()
+>   %34 = LoanEnd [%31] : ()
+>   %35 = Intrinsic ParamOwned [0:i32] : bool
+>   %36 = Drop [$0] : ()
+>   %37 = Block - : ()
+>   %38 = If %35 [%37 -] : ()
+>   %39 = Release %40 Exit local $0 #2 : ()
+>   %40 = Block %32 : string
 >   summary kept [$0]
 
 fn list_write(xs: &mut List[string], i: usize, s: string) -> void:
@@ -137,44 +197,37 @@ fn map_read(m: Map[string, string], k: string) -> usize:
 >   %1 = Box #1 #0 : ()
 >   %2 = Ref local frame [$0] : &Map[string, string]
 >   %3 = Ref local frame [$1] : &string
->   %4 = Read borrow [%2] : &Map[string, string]
->   %5 = Coerce %4 [Identity -] : &Map[string, string]
->   %6 = Read borrow [%3] : &string
->   %7 = Coerce %6 [Identity -] : &string
->   %8 = Call std/collections.map/impl[K < Eq & Hash, V] Map[K, V] #2.get_ref[string, string] (%5, %7) : &string?
->   %9 = Break L1 %8 : never
->   %10 = Block - : &string?
->   %11 = Scope %10 [] : &string?
->   %12 = LoanEnd [%3] : ()
->   %13 = LoanEnd [%2] : ()
->   %29 = Block - : never
->   %30 = Match %11 [%29 %20 %21] : usize
->   %31 = Drop [%11] : ()
->   %32 = Intrinsic ParamOwned [0:i32] : bool
->   %33 = Drop [$0] : ()
->   %34 = Block - : ()
->   %35 = If %32 [%34 -] : ()
->   %36 = Release %42 Exit local $0 #2 : ()
->   %37 = Intrinsic ParamOwned [1:i32] : bool
->   %38 = Drop [$1] : ()
->   %39 = Block - : ()
->   %40 = If %37 [%39 -] : ()
->   %41 = Release %42 Exit local $1 #2 : ()
->   %42 = Block %30 : usize
+>   %4 = Call std/collections.map/impl[K < Eq & Hash, V] Map[K, V] #2.get_ref[string, string] (%2, %3) : &string?
+>   %5 = LoanEnd [%3] : ()
+>   %6 = LoanEnd [%2] : ()
+>   %22 = Block - : never
+>   %23 = Match %4 [%22 %13 %14] : usize
+>   %24 = Drop [%4] : ()
+>   %25 = Intrinsic ParamOwned [0:i32] : bool
+>   %26 = Drop [$0] : ()
+>   %27 = Block - : ()
+>   %28 = If %25 [%27 -] : ()
+>   %29 = Release %35 Exit local $0 #2 : ()
+>   %30 = Intrinsic ParamOwned [1:i32] : bool
+>   %31 = Drop [$1] : ()
+>   %32 = Block - : ()
+>   %33 = If %30 [%32 -] : ()
+>   %34 = Release %35 Exit local $1 #2 : ()
+>   %35 = Block %23 : usize
         .Some(v) => v.len()
->   %14 = Read borrow [$2] : &string
->   %15 = Read borrow [*%14] : string
->   %16 = Call std/core/bytes_len[] (%15) : usize
->   %17 = Break L0 %16 : never
->   %18 = Block - : usize
->   %19 = Scope %18 [] : usize
->   %20 = Block %19 : usize
->   %22 = Read borrow [%11 as #1 .0] : &string
->   %23 = Store [$2] %22 : ()
->   %25 = Block - : never
->   %28 = SwitchTag %11 [#1 %25 %27] : never
+>   %7 = Read borrow [$2] : &string
+>   %8 = Read borrow [*%7] : string
+>   %9 = Call std/core/bytes_len[] (%8) : usize
+>   %10 = Break L0 %9 : never
+>   %11 = Block - : usize
+>   %12 = Scope %11 [] : usize
+>   %13 = Block %12 : usize
+>   %15 = Read borrow [%4 as #1 .0] : &string
+>   %16 = Store [$2] %15 : ()
+>   %18 = Block - : never
+>   %21 = SwitchTag %4 [#1 %18 %20] : never
         .None => 0
->   %21 = Block 0:usize : usize
+>   %14 = Block 0:usize : usize
 >   storage sub 0: $0 slot, $1 slot
 >   summary kept [$0] borrows [$1]
 

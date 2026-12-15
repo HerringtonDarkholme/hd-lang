@@ -102,7 +102,6 @@ fn deferred(key: string, log: &mut List[string]) -> usize:
 >   local $7 size: usize [:= read assigned]
 >   local $9 index: usize [read]
 >   local $10 left: usize [read]
->   local $11 right: usize [read]
 >   %0 = Retain %83 Entry local $0 #0 : ()
     let pending: Suspend[string] = fetch(key)
 >   %1 = Read move [$0] : string
@@ -131,18 +130,18 @@ fn deferred(key: string, log: &mut List[string]) -> usize:
 >   %22 = Read borrow [$5] : &mut List[string]
 >   %23 = Read copy [$7] : usize
 >   %24 = Store [$10] %23 : ()
->   %25 = Store [$11] 1:usize : ()
->   %26 = Read copy [$11] : usize
+>   %25 = Block - : ()
+>   %26 = Block - : ()
 >   %27 = Prim Not [0:usize] : usize
 >   %28 = Read copy [$10] : usize
 >   %29 = Prim Sub [%27 %28] : usize
->   %30 = Prim Gt [%26 %29] : bool
+>   %30 = Prim Gt [1:usize %29] : bool
 >   %31 = Call std/rt.bytes/panic_with[] ("heap-exhausted", "collection capacity does not fit the address space") : never
 >   %32 = Block - : never
 >   %33 = If %30 [%32 -] : ()
 >   %34 = Read copy [$10] : usize
->   %35 = Read copy [$11] : usize
->   %36 = Prim Add [%34 %35] : usize
+>   %35 = Block - : ()
+>   %36 = Prim Add [%34 1:usize] : usize
 >   %37 = Break L2 %36 : never
 >   %38 = Block - : usize
 >   %39 = Scope %38 [] : usize

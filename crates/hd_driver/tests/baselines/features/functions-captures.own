@@ -46,12 +46,9 @@ fn shared_list(s: string) -> usize:
 >   local $7 size: usize [:= read assigned]
 >   local $9 index: usize [read]
 >   local $10 left: usize [read]
->   local $11 right: usize [read]
 >   local $16 size: usize [:= read assigned]
 >   local $18 index: usize [read]
 >   local $19 left: usize [read]
->   local $20 right: usize [read]
->   local $23 capacity: usize [read]
 >   local $24 capacity: usize [read]
 >   local $25 capacity: usize [read]
 >   local $26 xs: List[string] [read assigned mutated]
@@ -59,9 +56,9 @@ fn shared_list(s: string) -> usize:
 >   local $28 $temporary_owner: bool [read assigned]
 >   %0 = Retain %180 Entry local $0 #0 : ()
     let mut xs: List[string] = []
->   %1 = Store [$23] 0:usize : ()
->   %2 = Read copy [$23] : usize
->   %3 = Store [$24] %2 : ()
+>   %1 = Block - : ()
+>   %2 = Block - : ()
+>   %3 = Store [$24] 0:usize : ()
 >   %4 = Read copy [$24] : usize
 >   %5 = Store [$25] %4 : ()
 >   %6 = Read copy [$25] : usize
@@ -71,14 +68,14 @@ fn shared_list(s: string) -> usize:
 >   %10 = NewStruct [%9] : Ptr[string]
 >   %11 = Read copy [$25] : usize
 >   %12 = NewStruct [%10 %11] : Buffer[string]
->   %13 = Break L14 %12 : never
+>   %13 = Break L13 %12 : never
 >   %14 = Block - : Buffer[string]
 >   %15 = Scope %14 [] : Buffer[string]
 >   %16 = NewStruct [%15 0:usize] : List[string]
->   %17 = Break L15 %16 : never
+>   %17 = Break L14 %16 : never
 >   %18 = Block - : List[string]
 >   %19 = Scope %18 [] : List[string]
->   %20 = Break L13 %19 : never
+>   %20 = Break L15 %19 : never
 >   %21 = Block - : List[string]
 >   %22 = Scope %21 [] : List[string]
 >   %23 = Store [$2] %22 : ()
@@ -102,18 +99,18 @@ fn shared_list(s: string) -> usize:
 >   %38 = Prim Le [%36 %37] : bool
 >   %39 = Read copy [$16] : usize
 >   %40 = Store [$19] %39 : ()
->   %41 = Store [$20] 1:usize : ()
->   %42 = Read copy [$20] : usize
+>   %41 = Block - : ()
+>   %42 = Block - : ()
 >   %43 = Prim Not [0:usize] : usize
 >   %44 = Read copy [$19] : usize
 >   %45 = Prim Sub [%43 %44] : usize
->   %46 = Prim Gt [%42 %45] : bool
+>   %46 = Prim Gt [1:usize %45] : bool
 >   %47 = Call std/rt.bytes/panic_with[] ("heap-exhausted", "collection capacity does not fit the address space") : never
 >   %48 = Block - : never
 >   %49 = If %46 [%48 -] : ()
 >   %50 = Read copy [$19] : usize
->   %51 = Read copy [$20] : usize
->   %52 = Prim Add [%50 %51] : usize
+>   %51 = Block - : ()
+>   %52 = Prim Add [%50 1:usize] : usize
 >   %53 = Break L9 %52 : never
 >   %54 = Block - : usize
 >   %55 = Scope %54 [] : usize
@@ -176,18 +173,18 @@ fn shared_list(s: string) -> usize:
 >   %111 = Prim Le [%109 %110] : bool
 >   %112 = Read copy [$7] : usize
 >   %113 = Store [$10] %112 : ()
->   %114 = Store [$11] 1:usize : ()
->   %115 = Read copy [$11] : usize
+>   %114 = Block - : ()
+>   %115 = Block - : ()
 >   %116 = Prim Not [0:usize] : usize
 >   %117 = Read copy [$10] : usize
 >   %118 = Prim Sub [%116 %117] : usize
->   %119 = Prim Gt [%115 %118] : bool
+>   %119 = Prim Gt [1:usize %118] : bool
 >   %120 = Call std/rt.bytes/panic_with[] ("heap-exhausted", "collection capacity does not fit the address space") : never
 >   %121 = Block - : never
 >   %122 = If %119 [%121 -] : ()
 >   %123 = Read copy [$10] : usize
->   %124 = Read copy [$11] : usize
->   %125 = Prim Add [%123 %124] : usize
+>   %124 = Block - : ()
+>   %125 = Prim Add [%123 1:usize] : usize
 >   %126 = Break L4 %125 : never
 >   %127 = Block - : usize
 >   %128 = Scope %127 [] : usize
@@ -305,7 +302,6 @@ fn through_ptr(items: *mut List[string], s: string) -> fn() -> void:
 >   local $4 size: usize [:= read assigned]
 >   local $6 index: usize [read]
 >   local $7 left: usize [read]
->   local $8 right: usize [read]
 >   %1 = Retain %69 Entry local $0 #0 : ()
 >   %2 = Retain %69 Entry local $1 #0 : ()
     fn() -> void: items.push(s)
@@ -332,18 +328,18 @@ fn through_ptr(items: *mut List[string], s: string) -> fn() -> void:
 >   %22 = Read borrow [$2] : *mut List[string]
 >   %23 = Read copy [$4] : usize
 >   %24 = Store [$7] %23 : ()
->   %25 = Store [$8] 1:usize : ()
->   %26 = Read copy [$8] : usize
+>   %25 = Block - : ()
+>   %26 = Block - : ()
 >   %27 = Prim Not [0:usize] : usize
 >   %28 = Read copy [$7] : usize
 >   %29 = Prim Sub [%27 %28] : usize
->   %30 = Prim Gt [%26 %29] : bool
+>   %30 = Prim Gt [1:usize %29] : bool
 >   %31 = Call std/rt.bytes/panic_with[] ("heap-exhausted", "collection capacity does not fit the address space") : never
 >   %32 = Block - : never
 >   %33 = If %30 [%32 -] : ()
 >   %34 = Read copy [$7] : usize
->   %35 = Read copy [$8] : usize
->   %36 = Prim Add [%34 %35] : usize
+>   %35 = Block - : ()
+>   %36 = Prim Add [%34 1:usize] : usize
 >   %37 = Break L1 %36 : never
 >   %38 = Block - : usize
 >   %39 = Scope %38 [] : usize
