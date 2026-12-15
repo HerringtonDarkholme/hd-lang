@@ -3,7 +3,6 @@
   (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "rt:map_seed" (func $rt:map_seed (result i64)))
   (import "fixture" "impl[K < Eq & Hash, V] Map[K, V].with_capacity_seeded[&Token, ()]" (func $"impl[K < Eq & Hash, V] Map[K, V].with_capacity_seeded[&Token, ()]" (param i32 i64) (result i32 i32 i32 i32 i32 i64)))
-  (import "fixture" "room" (func $room (param i32 i32 i32) (result i32)))
   (import "fixture" "impl[T < Eq & Hash] Set[T].insert[&Token]" (func $"impl[T < Eq & Hash] Set[T].insert[&Token]" (param i32 i32) (result i32)))
   (import "fixture" "impl Clone for Token.clone" (func $"impl Clone for Token.clone" (param i32) (result i32)))
   (import "fixture" "impl[T] List[T].reserve_for[Token]" (func $"impl[T] List[T].reserve_for[Token]" (param i32 i32)))
@@ -85,11 +84,13 @@
     local.get $t0
     i32.const 1
     i32.store $heap offset=72
-    i32.const 0
     i32.const 4
-    i32.const 4
-    call $room
     local.set $t2
+    block
+      block
+        br 1
+      end
+    end
     local.get $t7
     i32.load $heap offset=8
     local.set $t3
@@ -138,7 +139,7 @@
                 if
                   i32.const 48 ;; &"heap-exhausted"
                   i32.const 14
-                  i32.const 97 ;; &"collection capacity does not fit the address space"
+                  i32.const 127 ;; &"collection capacity does not fit the address space"
                   i32.const 50
                   i32.const 0
                   call_indirect $table0 (param i32 i32 i32 i32)

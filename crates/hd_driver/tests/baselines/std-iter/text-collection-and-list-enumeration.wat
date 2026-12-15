@@ -2,7 +2,6 @@
 == @build: release
 (module
   (import "fixture" "rt:panic" (func $rt:panic))
-  (import "fixture" "room" (func $room (param i32 i32 i32) (result i32)))
   (import "fixture" "impl List[u8].grow_bytes" (func $"impl List[u8].grow_bytes" (param i32 i32)))
   (import "fixture" "write_char_sized" (func $write_char_sized (param i32 i32)))
   (import "fixture" "impl ByteBuffer for List[u8].take_text" (func $"impl ByteBuffer for List[u8].take_text" (param i32) (result i32 i32)))
@@ -36,11 +35,13 @@
     local.tee $t0
     global.set $stack
     block
-      i32.const 0
       i32.const 1
-      i32.const 1
-      call $room
       local.set $t1
+      block
+        block
+          br 1
+        end
+      end
       local.get $t0
       i64.const 0
       i64.store $heap

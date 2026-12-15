@@ -25,7 +25,6 @@ std/rt.alloc/claim#0
 std/hash_crc32_internal/init.init#0
 app/main/make#0
 std/rt.entry/host_provider#0 [Console]
-std/rt.memory/room#0
 std/rt.memory/impl[T] Drop for Buffer[T].drop#0 [*std.meta.Inspectable]
 std/rt.alloc/alloc#0
 std/float_text_internal/init.init#0

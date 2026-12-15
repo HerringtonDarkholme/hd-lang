@@ -1700,7 +1700,7 @@
   (import "fixture" "rt:panic'2" (func $rt:panic'2))
   (import "fixture" "impl[T] List[T].reserve_for[string]" (func $"impl[T] List[T].reserve_for[string]" (param i32 i32)))
   (import "fixture" "rt:panic'3" (func $rt:panic'3))
-  (import "fixture" "room" (func $room (param i32 i32 i32) (result i32)))
+  (import "fixture" "alloc" (func $alloc (param i32) (result i32)))
   (import "fixture" "rt:new/class-3" (func $rt:new/class-3 (param i32 i32) (result i32)))
   (import "fixture" "impl[T] List[T].push[string]" (func $"impl[T] List[T].push[string]" (param i32 i32 i32)))
   (import "fixture" "rt:release_ref'1" (func $rt:release_ref'1 (param i32)))
@@ -1767,7 +1767,7 @@
         if
           i32.const 64 ;; &"heap-exhausted"
           i32.const 14
-          i32.const 113 ;; &"collection capacity does not fit the address space"
+          i32.const 143 ;; &"collection capacity does not fit the address space"
           i32.const 50
           i32.const 9
           call_indirect $table0 (param i32 i32 i32 i32)
@@ -1866,10 +1866,17 @@
           local.get $t3
           i32.eqz
           if
+            i32.const 16
+            call $alloc
+            local.tee $provider1
             i32.const 1
+            i32.store $heap
+            local.get $provider1
+            i32.const 0
+            i32.store $heap offset=4
+            local.get $provider1
             i32.const 8
-            i32.const 4
-            call $room
+            i32.add
             local.set $t4
             i32.const 32
             i32.const 1
@@ -2218,7 +2225,7 @@
             if
               i32.const 64 ;; &"heap-exhausted"
               i32.const 14
-              i32.const 113 ;; &"collection capacity does not fit the address space"
+              i32.const 143 ;; &"collection capacity does not fit the address space"
               i32.const 50
               i32.const 9
               call_indirect $table0 (param i32 i32 i32 i32)

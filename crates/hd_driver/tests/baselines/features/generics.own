@@ -94,44 +94,79 @@ fn keep[T](x: T) -> List[T]:
 >   local $2 out: List[T] [read assigned captured captured-assigned]
 >   local $4 capacity: usize [read]
 >   local $5 capacity: usize [read]
->   %0 = Retain %34 Entry local $0 #0 : ()
+>   local $7 size: usize [read]
+>   local $8 alignment: usize [read]
+>   %0 = Retain %68 Entry local $0 #0 : ()
     let mut out: List[T] = []
 >   %1 = Block - : ()
 >   %2 = Block - : ()
 >   %3 = Store [$4] 0:usize : ()
 >   %4 = Read copy [$4] : usize
 >   %5 = Store [$5] %4 : ()
->   %6 = Read copy [$5] : usize
+>   %6 = Block - : ()
 >   %7 = Call std/rt.memory/size_of[T] () : usize
 >   %8 = Call std/rt.memory/align_of[T] () : usize
->   %9 = Call std/rt.memory/room[] (%6, %7, %8) : usize
->   %10 = NewStruct [%9] : Ptr[T]
->   %11 = Read copy [$5] : usize
->   %12 = NewStruct [%10 %11] : Buffer[T]
->   %13 = Break L0 %12 : never
->   %14 = Block - : Buffer[T]
->   %15 = Scope %14 [] : Buffer[T]
->   %16 = NewStruct [%15 0:usize] : List[T]
->   %17 = Break L1 %16 : never
->   %18 = Block - : List[T]
->   %19 = Scope %18 [] : List[T]
->   %20 = Break L2 %19 : never
->   %21 = Block - : List[T]
->   %22 = Scope %21 [] : List[T]
->   %23 = Box #2 #0 : ()
->   %24 = Store [$2] %22 : ()
->   %25 = FlagSet [$2] #6 : ()
->   %34 = Block %32 : List[T]
+>   %9 = Block - : ()
+>   %10 = Store [$7] %7 : ()
+>   %11 = Store [$8] %8 : ()
+>   %12 = Block - : ()
+>   %13 = Block - : ()
+>   %14 = Read copy [$7] : usize
+>   %15 = Prim Conv [%14] : u64
+>   %16 = Block - : ()
+>   %17 = Block - : ()
+>   %18 = Block - : ()
+>   %19 = Block - : ()
+>   %20 = Read copy [$8] : usize
+>   %21 = Break L0 %20 : never
+>   %22 = Block - : never
+>   %23 = Scope %22 [] : never
+>   %24 = Block - : ()
+>   %25 = Block - : ()
+>   %27 = Block - : ()
+>   %28 = Block - : ()
+>   %29 = Block - : ()
+>   %30 = Block - : ()
+>   %31 = Block - : ()
+>   %32 = Block - : ()
+>   %33 = Block - : ()
+>   %34 = Block - : ()
+>   %35 = Block - : ()
+>   %36 = Block - : ()
+>   %37 = Block - : ()
+>   %38 = Block - : ()
+>   %39 = Block - : ()
+>   %40 = Block - : ()
+>   %41 = Block - : ()
+>   %42 = Block - : usize
+>   %43 = Scope %42 [] : usize
+>   %44 = NewStruct [%43] : Ptr[T]
+>   %45 = Read copy [$5] : usize
+>   %46 = NewStruct [%44 %45] : Buffer[T]
+>   %47 = Break L1 %46 : never
+>   %48 = Block - : Buffer[T]
+>   %49 = Scope %48 [] : Buffer[T]
+>   %50 = NewStruct [%49 0:usize] : List[T]
+>   %51 = Break L2 %50 : never
+>   %52 = Block - : List[T]
+>   %53 = Scope %52 [] : List[T]
+>   %54 = Break L3 %53 : never
+>   %55 = Block - : List[T]
+>   %56 = Scope %55 [] : List[T]
+>   %57 = Box #2 #0 : ()
+>   %58 = Store [$2] %56 : ()
+>   %59 = FlagSet [$2] #11 : ()
+>   %68 = Block %66 : List[T]
     out.push(x)
->   %26 = Ref mut local frame [$2] : &mut List[T]
->   %27 = Read move [$0] : T
->   %28 = Intrinsic Empty [] : ()
->   %29 = Call std/collections.list/impl[T] List[T].push[T] (%26, %27) : ()
->   %30 = Drop [%26] : ()
+>   %60 = Ref mut local frame [$2] : &mut List[T]
+>   %61 = Read move [$0] : T
+>   %62 = Intrinsic Empty [] : ()
+>   %63 = Call std/collections.list/impl[T] List[T].push[T] (%60, %61) : ()
+>   %64 = Drop [%60] : ()
     out
->   %31 = FlagClear [$2] #6 : ()
->   %32 = Read move [$2] : List[T]
->   %33 = Intrinsic Empty [] : ()
+>   %65 = FlagClear [$2] #11 : ()
+>   %66 = Read move [$2] : List[T]
+>   %67 = Intrinsic Empty [] : ()
 >   exit sub 0 drops [$0]
 >   storage sub 0: $2 slot
 >   summary kept [$0] writes

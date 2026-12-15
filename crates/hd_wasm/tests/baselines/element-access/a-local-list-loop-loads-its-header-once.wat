@@ -2,7 +2,7 @@
 (module
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 2 funcref))
-  (func $multiply (param $n i32) (result f64) (local $b.buffer.ptr i32) (local $b.len i32) (local $c.buffer.ptr i32) (local $c.len i32) (local $t0 i32) (local $value'2 i32) (local $key'1 i32) (local $aik f64) (local $value'1 i32) (local $idx i32) (local $key'2 i32) (local $prev f64) (local $t1 f64)
+  (func $multiply (param $n i32) (result f64) (local $alignment'2 i32) (local $b.len i32) (local $alignment'1 i32) (local $c.len i32) (local $t0 i32) (local $value'2 i32) (local $key'1 i32) (local $aik f64) (local $value'1 i32) (local $idx i32) (local $key'2 i32) (local $prev f64) (local $t1 f64)
     ;; ...
     block
       loop
@@ -48,7 +48,7 @@
                           call_indirect $table0 (param i32 i32 i32 i32)
                           unreachable
                         end
-                        local.get $c.buffer.ptr
+                        local.get $alignment'1
                         local.get $key'2
                         i32.const 8
                         i32.mul
@@ -73,7 +73,7 @@
                           call_indirect $table0 (param i32 i32 i32 i32)
                           unreachable
                         end
-                        local.get $b.buffer.ptr
+                        local.get $alignment'2
                         local.get $value'1
                         i32.const 8
                         i32.mul
@@ -89,7 +89,7 @@
     ;; 29 |                 c[idx] = prev + add
                         f64.add
                         local.set $prev
-                        local.get $c.buffer.ptr
+                        local.get $alignment'1
                         local.get $idx
                         i32.const 8
                         i32.mul

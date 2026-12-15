@@ -2317,7 +2317,7 @@
   (import "fixture" "rt:cancel_leave" (func $rt:cancel_leave (param i32 i32)))
   (import "fixture" "rt:frame'1" (func $rt:frame'1 (result i32)))
   (import "fixture" "retain" (func $retain (param i32)))
-  (import "fixture" "room" (func $room (param i32 i32 i32) (result i32)))
+  (import "fixture" "alloc" (func $alloc (param i32) (result i32)))
   (import "fixture" "rt:new/class-3" (func $rt:new/class-3 (param i32 i32) (result i32)))
   (import "fixture" "impl[T] List[T].push[string]" (func $"impl[T] List[T].push[string]" (param i32 i32 i32)))
   (import "fixture" "rt:release_ref'2" (func $rt:release_ref'2 (param i32)))
@@ -2821,7 +2821,7 @@
     end
     local.get $t0
   )
-  (func $main'1 (param $frame i32) (param $provider0 i32) (param $provider0.vtable i32) (param $provider1 i32) (param $provider1.vtable i32) (result i32) (local $t3 i32) (local $t4 i32) (local $item i32) (local $value.0 i32) (local $t0 i32) (local $t2 i32) (local $t1 i32)
+  (func $main'1 (param $frame i32) (param $provider0 i32) (param $provider0.vtable i32) (param $provider1 i32) (param $provider1.vtable i32) (result i32) (local $t3 i32) (local $t4 i32) (local $alignment i32) (local $value.0 i32) (local $t0 i32) (local $t2 i32) (local $t1 i32)
     ;; 35 |     p := box(Slots { items: ["held"] })
     global.get $stack
     global.get $stack_limit
@@ -2888,16 +2888,23 @@
           local.get $t3
           i32.eqz
           if
+            i32.const 16
+            call $alloc
+            local.tee $provider1
             i32.const 1
+            i32.store $heap
+            local.get $provider1
+            i32.const 0
+            i32.store $heap offset=4
+            local.get $provider1
             i32.const 8
-            i32.const 4
-            call $room
-            local.set $item
+            i32.add
+            local.set $alignment
             i32.const 32
             i32.const 1
             call $rt:new/class-3
             local.tee $provider0
-            local.get $item
+            local.get $alignment
             i32.store $heap
             local.get $provider0
             i32.const 1
@@ -2971,7 +2978,7 @@
                 call $rt:release_ref'2
               end
             end
-            local.set $item
+            local.set $alignment
             local.set $value.0
             i32.const 36
             i32.const 2
@@ -2980,7 +2987,7 @@
             local.get $value.0
             i32.store $heap
             local.get $provider0.vtable
-            local.get $item
+            local.get $alignment
             i32.store $heap offset=4
             local.get $provider0.vtable
             local.get $provider1.vtable
@@ -3046,18 +3053,25 @@
             i32.load $heap offset=12
             call $quick'2
             local.set $provider0
-            i32.const 2
-            i32.const 4
-            i32.const 4
-            call $room
-            local.set $item
+            i32.const 16
+            call $alloc
+            local.tee $alignment
+            i32.const 1
+            i32.store $heap
+            local.get $alignment
+            i32.const 0
+            i32.store $heap offset=4
+            local.get $alignment
+            i32.const 8
+            i32.add
+            local.set $alignment
     ;; 35 |     p := box(Slots { items: ["held"] })
             i32.const 32
             i32.const -2147483645
             call $rt:new/class-3
             local.tee $provider0.vtable
     ;; 36 |     println(race!(held(p, p), quick()))
-            local.get $item
+            local.get $alignment
             i32.store $heap
             local.get $provider0.vtable
             i32.const 2
@@ -3080,9 +3094,9 @@
             local.get $provider0.vtable
             i32.const 1
             i32.store $heap offset=28
-            local.set $item
+            local.set $alignment
             local.get $provider0.vtable
-            local.get $item
+            local.get $alignment
             call $"impl[T] List[T].push[Suspend[string]]"
             local.get $provider0.vtable
             local.get $provider0
@@ -3180,7 +3194,7 @@
               call $"race[string]"
               local.set $provider1
               local.set $provider1.vtable
-              local.set $item
+              local.set $alignment
               local.get $t1
               i32.const 0
               i32.store $heap offset=32
@@ -3258,16 +3272,16 @@
             end
             local.get $t1
             i32.load $heap offset=28
-            local.tee $item
+            local.tee $alignment
             if
-              local.get $item
+              local.get $alignment
               i32.const 8
               i32.sub
               i32.load $heap
               global.get $tracing
               i32.or
               if
-                local.get $item
+                local.get $alignment
                 call $rt:release_ref'2
               end
             end
@@ -3275,16 +3289,16 @@
             local.set $t4
             br 1
           end
-          local.get $item
+          local.get $alignment
           local.get $provider1.vtable
           local.get $t1
           i32.load $heap
           local.get $t1
           i32.load $heap offset=4
           call $"println[string]"
-          local.get $item
+          local.get $alignment
           if
-            local.get $item
+            local.get $alignment
             call $rt:release_ref'1
           end
     ;; 37 |     p.items.push("after")

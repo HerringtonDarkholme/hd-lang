@@ -100,6 +100,7 @@ std/iter/impl[T] FromListLiteral[T] for List[T].literal_push#0 [*std.meta.KeyRec
 std/float_text_internal/shortest#0
 std/rt.alloc/block_of#0
 std/collections.map/impl[K < Eq & Hash, V] Map[K, V] #2.get_ref#0 [string, bool]
+std/collections.map/impl[K < Eq & Hash, V] Map[K, V].allocate_seeded#0 [usize, usize]
 std/encoding.json/impl Serializer for JsonWriter.member#0
 std/collections.map/impl[K < Eq & Hash, V] IndexSet[K, V] for Map[K, V].index_set#0 [(usize, usize?), usize]
 app/main/main#0
@@ -251,7 +252,6 @@ std/core/impl['a, S] Source[S] for CloneSource[S, 'a].member#0 [std.encoding.jso
 std/rt.alloc/retain_known#0
 std/encoding.json/impl[P < TextPolicy, L < TextLayout] Serializer for TextWriter[P, L].int#0 [std.encoding.json.ObservedText, std.encoding.json.CompactLayout]
 std/meta/Structure.structure tuple.structure members 0#0 [std.encoding.json.ObjectEntry]
-std/rt.memory/room#0
 std/collections.list/impl[T] List[T].pop#0 [string]
 std/rt.memory/impl[T] Buffer[T].grow#0 [List[usize]]
 std/collections.list/impl[T] Drop for List[T].drop#0 [std.encoding.json.ObjectEntry]
@@ -280,6 +280,7 @@ std/collections.map/impl[K < Clone & Eq & Hash, V < Clone] Clone for Map[K, V].c
 std/meta/Structure.structure tuple.structure handle 0 0#1 [std.encoding.json.JsonObject, List[std.encoding.json.ObjectEntry]]
 std/collections.list/impl[T] List[T].pop#0 [std.encoding.json.ObjectEntry]
 std/text/maximal_suffix#0
+std/collections.map/impl[K < Eq & Hash, V] Map[K, V].allocate_seeded#0 [usize, bool]
 std/encoding.json/render.indent#0 [std.encoding.json.CompactLayout]
 std/rt.alloc/start#0
 std/rt.alloc/free_block#0
@@ -310,7 +311,6 @@ std/collections.list/impl[T] List[T].pop#0 [std.encoding.json.OpenFrame]
 std/meta/Structure.structure tuple.structure handle 2#0 [std.encoding.json.ObjectEntry]
 std/encoding.serde/case_name#0
 std/collections.list/impl[T] Drop for List[T].drop#0 [List[usize]]
-std/collections.map/impl[K < Eq & Hash, V] Map[K, V].with_capacity_seeded#0 [(usize, usize?), usize]
 std/meta/Structure.structure tuple.structure handle 3#1 [std.encoding.json.Json]
 app/main/Pair.structure member facts 0 1#0
 std/collections.map/impl[K < Eq & Hash, V] Map[K, V] #2.insert#0 [string, usize]
@@ -350,7 +350,7 @@ std/meta/Structure.structure tuple.structure handle 0#1 [std.encoding.json.Json]
 std/rt.cycle/mark#0
 app/main/derive Serialize for Pair.serialize#0 [std.encoding.json.TextWriter[std.encoding.json.TrustedText, std.encoding.json.CompactLayout]]
 std/meta/impl Facts.find#0 [std.encoding.serde.Flatten]
-std/encoding.json/JsonWriter.inline_bases#0
+std/collections.map/impl[K < Eq & Hash, V] Map[K, V].allocate_seeded#0 [(usize, usize?), *Map[string, bool]]
 std/encoding.json/impl Serializer for JsonWriter.invalid#0
 std/encoding.json/encode_fallback#0 [app.main.Pair]
 std/encoding.json/impl[P < TextPolicy, L < TextLayout] TextWriter[P, L].finish#0 [std.encoding.json.ObservedText, std.encoding.json.CompactLayout]
@@ -429,7 +429,6 @@ std/rt.alloc/retain_value#0 [std.encoding.serde.EnumTagging]
 std/rt.alloc/release_value#0 [std.text.StringBuilder]
 std/rt.alloc/release_value#0 [std.rt.bytes.TextBuffer]
 std/rt.alloc/release_value#0 [std.text.StringBuilder]
-std/rt.alloc/release_value#0 [Map[(usize, usize?), *Map[string, bool]]]
 std/rt.alloc/release_value#0 [List[*std.meta.VariantRecord[std.encoding.json.JsonObject]]]
 std/rt.alloc/release_value#0 [List[string]]
 std/rt.alloc/release_value#0 [std.encoding.serde.InlineFieldNames]
@@ -445,7 +444,6 @@ std/rt.alloc/release_value#0 [std.encoding.json.JsonObject]
 std/rt.alloc/release_value#0 [std.encoding.json.JsonObjectIter]
 std/rt.alloc/release_value#0 [std.collections.list.ListIntoIter[std.encoding.json.ObjectEntry]]
 std/rt.alloc/release_value#0 [std.encoding.json.JsonObjectIter]
-std/rt.alloc/release_value#0 [Map[string, usize]]
 std/rt.alloc/release_value#0 [List[std.encoding.json.ObjectEntry]]
 std/rt.alloc/release_value#0 [std.encoding.json.Json?]
 std/rt.alloc/release_value#0 [List[std.encoding.json.Json]]
@@ -456,7 +454,9 @@ std/rt.alloc/release_value#0 [std.collections.list.ListIntoIter[std.encoding.jso
 std/rt.alloc/release_value#0 [std.encoding.json.Json?]
 std/rt.alloc/release_value#0 [List[*std.meta.Inspectable]]
 std/rt.alloc/release_value#0 [List[*std.meta.Inspectable]]
+std/rt.alloc/release_value#0 [Map[string, usize]]
 std/rt.alloc/release_value#0 [std.encoding.json.OpenFrame]
+std/rt.alloc/release_value#0 [Map[(usize, usize?), *Map[string, bool]]]
 std/rt.alloc/release_value#0 [Result[(), std.encoding.json.JsonWriteError]]
 std/rt.alloc/release_value#0 [List[u8]]
 std/rt.alloc/release_value#0 [List[std.encoding.inline_keys.Node]]

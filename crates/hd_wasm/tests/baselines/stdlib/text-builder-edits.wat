@@ -202,9 +202,9 @@
     local.get $t3
     i32.eqz
     if
-      i32.const 95 ;; &"index-out-of-bounds"
+      i32.const 125 ;; &"index-out-of-bounds"
       i32.const 19
-      i32.const 114 ;; &"StringBuilder.insert requires a scalar boundary"
+      i32.const 144 ;; &"StringBuilder.insert requires a scalar boundary"
       i32.const 47
       i32.const 1
       call_indirect $table0 (param i32 i32 i32 i32)
@@ -413,7 +413,7 @@
       local.get $byte
       i32.eqz
       if
-        i32.const 95 ;; &"index-out-of-bounds"
+        i32.const 125 ;; &"index-out-of-bounds"
         i32.const 19
         i32.const 778 ;; &"StringBuilder.truncate requires a scalar boundary"
         i32.const 49

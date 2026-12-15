@@ -49,7 +49,7 @@
       block
         br 1
       end
-      i32.const 3088 ;; &"a clone never fails"
+      i32.const 3118 ;; &"a clone never fails"
       i32.const 19
       i32.const 27
       call_indirect $table0 (param i32 i32)
@@ -99,7 +99,7 @@
       block
         br 1
       end
-      i32.const 3088 ;; &"a clone never fails"
+      i32.const 3118 ;; &"a clone never fails"
       i32.const 19
       i32.const 27
       call_indirect $table0 (param i32 i32)
@@ -159,7 +159,7 @@
       block
         br 1
       end
-      i32.const 3088 ;; &"a clone never fails"
+      i32.const 3118 ;; &"a clone never fails"
       i32.const 19
       i32.const 27
       call_indirect $table0 (param i32 i32)

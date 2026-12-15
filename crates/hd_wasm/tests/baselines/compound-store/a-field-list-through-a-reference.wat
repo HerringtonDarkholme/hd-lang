@@ -276,7 +276,7 @@
   (import "fixture" "println[i32]" (func $"println[i32]" (param i32 i32 i32)))
   (import "fixture" "rt:release_spilled" (func $rt:release_spilled (param i32 i32 i32 i32)))
   (import "fixture" "rt:panic" (func $rt:panic))
-  (import "fixture" "room" (func $room (param i32 i32 i32) (result i32)))
+  (import "fixture" "alloc" (func $alloc (param i32) (result i32)))
   (import "fixture" "impl[T] List[T].push[i32]" (func $"impl[T] List[T].push[i32]" (param i32 i32)))
   (import "fixture" "forbid" (global $forbid (mut i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
@@ -348,7 +348,7 @@
     local.get $tape.cells.len
     call $rt:release_spilled
   )
-  (func $Tape.cells (result i32 i32 i32) (local $t1 i32) (local $t0 i32)
+  (func $Tape.cells (result i32 i32 i32) (local $block i32) (local $t0 i32)
     ;; 9 |     cells: List[i32] = [0]
     global.get $stack
     global.get $stack_limit
@@ -364,16 +364,23 @@
     i32.sub
     local.tee $t0
     global.set $stack
+    i32.const 12
+    call $alloc
+    local.tee $block
     i32.const 1
-    i32.const 4
-    i32.const 4
-    call $room
-    local.set $t1
+    i32.store $heap
+    local.get $block
+    i32.const 0
+    i32.store $heap offset=4
+    local.get $block
+    i32.const 8
+    i32.add
+    local.set $block
     local.get $t0
     i64.const 0
     i64.store $heap
     local.get $t0
-    local.get $t1
+    local.get $block
     i32.store $heap offset=8
     local.get $t0
     i32.const 1

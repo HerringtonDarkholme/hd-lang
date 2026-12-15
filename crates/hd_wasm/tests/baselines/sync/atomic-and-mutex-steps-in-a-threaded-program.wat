@@ -299,7 +299,7 @@
       local.get $s
       i32.eqz
       if
-        i32.const 195 ;; &"thread-stopped"
+        i32.const 225 ;; &"thread-stopped"
         i32.const 14
         i32.const 764 ;; &"a thread stopped before its closure returned"
         i32.const 44

@@ -215,7 +215,7 @@
     i32.load $heap offset=8
     i32.ge_u
     if
-      i32.const 97 ;; &"index-out-of-bounds"
+      i32.const 127 ;; &"index-out-of-bounds"
       i32.const 19
       i32.const 547 ;; &"list index out of bounds"
       i32.const 24

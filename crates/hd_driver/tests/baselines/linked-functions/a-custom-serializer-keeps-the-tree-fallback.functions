@@ -65,7 +65,6 @@ app/main/impl Serialize for Odd.serialize#0 [std.encoding.json.TextWriter[std.en
 std/collections.list/impl ByteBuffer for List[u8].take_text#0
 std/rt.entry/host_provider#0 [Console]
 std/encoding.json/impl[P < TextPolicy, L < TextLayout] Serializer for TextWriter[P, L].int#0 [std.encoding.json.ObservedText, std.encoding.json.CompactLayout]
-std/rt.memory/room#0
 std/collections.list/impl[T] Drop for List[T].drop#0 [std.encoding.json.ObjectEntry]
 std/rt.alloc/alloc#0
 std/float_text_internal/init.init#0
@@ -91,7 +90,6 @@ std/iter/impl[T] FromListLiteral[T] for List[T].literal_push#0 [u64]
 std/text/impl StringBuilder.build#0
 std/collections.list/impl[T] Drop for List[T].drop#0 [std.encoding.json.Json]
 std/rt.cycle/mark#0
-std/encoding.json/JsonWriter.inline_bases#0
 std/rt.memory/impl[T] Buffer[T].grow#0 [u64]
 std/encoding.json/impl[P < TextPolicy, L < TextLayout] TextWriter[P, L].finish#0 [std.encoding.json.ObservedText, std.encoding.json.CompactLayout]
 std/collections.list/growth_capacity#0

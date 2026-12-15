@@ -1024,6 +1024,7 @@ std/rt.alloc/release#0
 std/collections.list/impl[T] List[T].reserve_for#0 [u64]
 std/float_text_internal/shortest#0
 std/rt.alloc/block_of#0
+std/collections.map/impl[K < Eq & Hash, V] Map[K, V].allocate_seeded#0 [usize, usize]
 app/main/Row.structure handle 0 0#0
 app/main/main#0
 std/encoding.json/duplicate_field_message#0
@@ -1076,7 +1077,6 @@ std/rt.entry/host_provider#0 [Console]
 std/encoding.json/impl[P < TextPolicy, L < TextLayout] Serializer for TextWriter[P, L].end_variant#0 [std.encoding.json.TrustedText, std.encoding.json.CompactLayout]
 std/encoding.json/impl JsonObject.set#0
 std/rt.alloc/retain_known#0
-std/rt.memory/room#0
 std/collections.list/impl[T] Drop for List[T].drop#0 [std.encoding.json.ObjectEntry]
 std/encoding.json/impl JsonObject.index_dense#0
 std/rt.alloc/alloc#0
@@ -1161,7 +1161,6 @@ std/rt.alloc/release_value#0 [std.collections.map.MapSlot[string, usize]]
 std/rt.alloc/release_value#0 [std.encoding.json.JsonObject]
 std/rt.alloc/release_value#0 [List[std.encoding.json.ObjectEntry]]
 std/rt.alloc/release_value#0 [std.encoding.json.JsonObject]
-std/rt.alloc/release_value#0 [Map[string, usize]]
 std/rt.alloc/release_value#0 [std.encoding.json.JsonError]
 std/rt.alloc/release_value#0 [std.encoding.json.JsonWriteError]
 std/rt.alloc/release_value#0 [List[app.main.Row]]
@@ -1175,6 +1174,7 @@ std/rt.alloc/release_value#0 [std.encoding.json.Json]
 std/rt.alloc/release_value#0 [std.encoding.json.Json]
 std/rt.alloc/release_value#0 [List[*std.meta.Inspectable]]
 std/rt.alloc/release_value#0 [List[*std.meta.Inspectable]]
+std/rt.alloc/release_value#0 [Map[string, usize]]
 std/rt.alloc/release_value#0 [List[u8]]
 rt:memory_copy/0/0
 rt:memory_copy/0/1

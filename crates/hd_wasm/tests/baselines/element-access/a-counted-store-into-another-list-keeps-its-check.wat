@@ -2,7 +2,7 @@
 (module
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 2 funcref))
-  (func $copy (param $xs.buffer.ptr i32) (param $xs.buffer.capacity i32) (param $xs.len i32) (param $n i32) (result i64) (local $ys.buffer.ptr i32) (local $ys.len i32) (local $t0 i32) (local $value i64) (local $s i64)
+  (func $copy (param $xs.buffer.ptr i32) (param $xs.buffer.capacity i32) (param $xs.len i32) (param $n i32) (result i64) (local $alignment i32) (local $ys.len i32) (local $t0 i32) (local $value i64) (local $s i64)
     ;; ...
     ;; 13 |     for i in 0..xs.len():
     i32.const 0
@@ -30,7 +30,7 @@
           i32.add
           i64.load $heap
           local.set $value
-          local.get $ys.buffer.ptr
+          local.get $alignment
           local.get $t0
           i32.const 8
           i32.mul
@@ -39,7 +39,7 @@
           i64.store $heap
     ;; 15 |         s = s + ys[i]
           local.get $s
-          local.get $ys.buffer.ptr
+          local.get $alignment
           local.get $t0
           i32.const 8
           i32.mul
@@ -95,7 +95,7 @@
             call_indirect $table0 (param i32 i32 i32 i32)
             unreachable
           end
-          local.get $ys.buffer.ptr
+          local.get $alignment
           local.get $t0
           i32.const 8
           i32.mul
@@ -104,7 +104,7 @@
           i64.store $heap
     ;; 15 |         s = s + ys[i]
           local.get $s
-          local.get $ys.buffer.ptr
+          local.get $alignment
           local.get $t0
           i32.const 8
           i32.mul

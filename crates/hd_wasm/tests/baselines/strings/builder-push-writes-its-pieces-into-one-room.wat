@@ -3,7 +3,6 @@
   (import "fixture" "unsigned_width" (func $unsigned_width (param i64) (result i32)))
   (import "fixture" "impl TextBuffer #2.grow_bytes" (func $"impl TextBuffer #2.grow_bytes" (param i32 i32)))
   (import "fixture" "rt:panic" (func $rt:panic))
-  (import "fixture" "room" (func $room (param i32 i32 i32) (result i32)))
   (import "fixture" "impl[T] List[T].reserve_for[string]" (func $"impl[T] List[T].reserve_for[string]" (param i32 i32)))
   (import "fixture" "rt:new/class-3" (func $rt:new/class-3 (param i32 i32) (result i32)))
   (import "fixture" "retain" (func $retain (param i32)))
@@ -97,7 +96,7 @@
       i32.store $heap offset=8
     end
   )
-  (func $lines (param $level.0 i32) (param $level.1 i32) (result i32 i32) (local $names.buffer.ptr i32) (local $names.buffer.capacity i32) (local $t1 i32) (local $t0 i32) (local $value i32) (local $t2 i32) (local $t3 i32) (local $remaining i64) (local $t4 i32) (local $text.0'1 i32) (local $t5 i32) (local $t6 i32) (local $t7 i32) (local $t8 i32) (local $text.1 i32) (local $text.0'2 i32) (local $t9 i32) (local $at i32)
+  (func $lines (param $level.0 i32) (param $level.1 i32) (result i32 i32) (local $alignment'1 i32) (local $names.buffer.ptr i32) (local $t1 i32) (local $t0 i32) (local $alignment'2 i32) (local $t2 i32) (local $t3 i32) (local $remaining i64) (local $t4 i32) (local $text.0'1 i32) (local $t5 i32) (local $t6 i32) (local $t7 i32) (local $t8 i32) (local $text.1 i32) (local $text.0'2 i32) (local $t9 i32) (local $at i32)
     ;; 12 |     let mut names: List[string] = []
     global.get $stack
     global.get $stack_limit
@@ -113,17 +112,21 @@
     i32.sub
     local.tee $t0
     global.set $stack
-    i32.const 0
-    i32.const 8
     i32.const 4
-    call $room
-    local.set $names.buffer.ptr
+    local.set $alignment'1
+    block
+      block
+        br 1
+      end
+    end
     ;; 13 |     names.push("north")
     local.get $t0
     i64.const 0
     i64.store $heap
     local.get $t0
-    local.get $names.buffer.ptr
+    ;; 12 |     let mut names: List[string] = []
+    local.get $alignment'1
+    ;; 13 |     names.push("north")
     i32.store $heap offset=8
     local.get $t0
     i32.const 0
@@ -164,18 +167,18 @@
     local.get $t0
     i32.const 0
     i32.store $heap offset=16
-    local.set $names.buffer.capacity
+    local.set $alignment'1
     local.tee $names.buffer.ptr
     i32.const 1
     local.set $t1
-    local.tee $value
+    local.tee $alignment'2
     i32.const 439 ;; &"north"
     i32.store $heap
-    local.get $value
+    local.get $alignment'2
     i32.const 5
     i32.store $heap offset=4
     ;; 14 |     names.push("south")
-    local.get $names.buffer.capacity
+    local.get $alignment'1
     i32.const 1
     i32.le_u
     if
@@ -186,7 +189,7 @@
       local.get $names.buffer.ptr
       i32.store $heap offset=48
       local.get $t0
-      local.get $names.buffer.capacity
+      local.get $alignment'1
       i32.store $heap offset=52
       local.get $t0
       i32.const 1
@@ -224,7 +227,7 @@
       local.get $t0
       i32.const 0
       i32.store $heap offset=56
-      local.set $names.buffer.capacity
+      local.set $alignment'1
       local.set $names.buffer.ptr
       i32.const 1
       local.set $t1
@@ -232,23 +235,25 @@
     local.get $names.buffer.ptr
     i32.const 8
     i32.add
-    local.tee $value
+    local.tee $alignment'2
     i32.const 444 ;; &"south"
     i32.store $heap
-    local.get $value
+    local.get $alignment'2
     i32.const 5
     i32.store $heap offset=4
     ;; 15 |     b := StringBuilder::new()
-    i32.const 0
     i32.const 1
-    i32.const 1
-    call $room
-    local.set $value
+    local.set $alignment'2
+    block
+      block
+        br 1
+      end
+    end
     i32.const 36
     i32.const 1
     call $rt:new/class-3
     local.tee $t2
-    local.get $value
+    local.get $alignment'2
     i32.store $heap
     local.get $t2
     i32.const 0
@@ -284,22 +289,22 @@
             i32.ge_u
             br_if 3
             local.get $t3
-            local.tee $value
+            local.tee $alignment'2
             i32.const 1
             i32.add
             local.set $t3
     ;; 17 |         b.push("${row % 86400} ${names[row % names.len()]} $level\n")
-            local.get $value
+            local.get $alignment'2
             i32.const 86400
             i32.rem_u
             i64.extend_i32_u
             local.tee $remaining
             call $unsigned_width
             local.set $t4
-            local.get $value
+            local.get $alignment'2
             i32.const 1
             i32.and
-            local.tee $value
+            local.tee $alignment'2
             i32.const 2
             i32.ge_u
             if
@@ -312,15 +317,15 @@
               unreachable
             end
             local.get $names.buffer.ptr
-            local.get $value
+            local.get $alignment'2
             i32.const 8
             i32.mul
             i32.add
-            local.tee $value
+            local.tee $alignment'2
             i32.load $heap
-            local.get $value
+            local.get $alignment'2
             i32.load $heap offset=4
-            local.set $value
+            local.set $alignment'2
             local.tee $text.0'1
             if
               local.get $text.0'1
@@ -330,7 +335,7 @@
             i32.const 1
             i32.add
             local.tee $t5
-            local.get $value
+            local.get $alignment'2
             i32.add
             local.tee $t6
             i32.const 1
@@ -388,7 +393,7 @@
             local.get $t5
             i32.add
             local.get $text.0'1
-            local.get $value
+            local.get $alignment'2
             call $rt:memory_copy/0/0
             local.get $text.0'1
             if
@@ -429,10 +434,10 @@
               end
               local.get $t2
               i32.load $heap offset=8
-              local.set $value
+              local.set $alignment'2
               local.get $t2
               i32.load $heap
-              local.get $value
+              local.get $alignment'2
               i32.add
               local.get $text.0'2
               local.get $text.1
@@ -460,7 +465,7 @@
     local.get $t1
     if
       local.get $names.buffer.ptr
-      local.get $names.buffer.capacity
+      local.get $alignment'1
       i32.const 2
       call $rt:release_spilled
     end
