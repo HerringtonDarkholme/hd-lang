@@ -5698,6 +5698,7 @@ lang/functions/parameters/map-a-misnamed-map-argument-is-rejected.hd	type	reject
 lang/control-flow/match-expressions/arms-and-guards/match-decision-tree-a-staircase-match-picks-the-first-matching-arm.hd	runtime	accept	lang/06-control-flow.md#r-flow.match.subject
 lang/control-flow/match-expressions/arms-and-guards/match-literal-values-imply-ranges-and-floats.hd	runtime	accept	lang/06-control-flow.md#r-flow.match.subject
 lang/control-flow/match-expressions/arms-and-guards/match-integer-ranges-split-once.hd	runtime	accept	lang/06-control-flow.md#r-flow.match.subject
+lang/control-flow/match-expressions/later-variants-take-the-catch-all-arm.hd	runtime	accept	lang/06-control-flow.md#r-flow.match.subject
 lang/control-flow/match-expressions/arms-and-guards/match-decision-tree-guards-run-in-arm-order-only-after-their-pattern-matches.hd	runtime	accept	lang/06-control-flow.md#r-flow.match.guard.eval
 lang/control-flow/match-expressions/arms-and-guards/a-failing-guard-leaves-a-non-copy-payload-for-the-next-arm.hd	runtime	accept	lang/06-control-flow.md#r-flow.match.guard.borrow
 lang/control-flow/match-expressions/arms-and-guards/a-guard-cannot-move-a-non-copy-binding.hd	type	reject:move-out-of-place	lang/06-control-flow.md#r-flow.match.guard.borrow.move
