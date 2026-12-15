@@ -1177,6 +1177,7 @@ pub fn round_trip_records() {
     check(&Static::Record(s(11), s(12), s(13)));
     check(&Static::Slot(s(11), s(12)));
     check(&Static::Literal(s(11), s(12)));
+    check(&Static::Room(s(11), s(12)));
     check(&s::<MemArg>(19));
     check(&s::<Import>(19));
     check(&s::<crate::module::DescriptorKey>(19));

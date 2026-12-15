@@ -276,6 +276,37 @@ pub struct Chunk {
     pub live: bool,
 }
 
+/// Marks what each live chunk's address words point to, as `mark` marks
+/// a root, until no chunk changes: a record that a function reaches
+/// keeps the data it points to, a boxed constant's list values. `pointers`
+/// are the address words' offsets in `bytes`. Cost: one pass over the
+/// address words per level of records that point to records.
+pub fn mark_pointed(chunks: &mut [Chunk], bytes: &[u8], pointers: &[u32]) {
+    let live_at = |chunks: &[Chunk], offset: usize| {
+        let next = chunks.partition_point(|chunk| chunk.range.start <= offset);
+        next.checked_sub(1)
+            .is_some_and(|k| offset < chunks[k].range.end && chunks[k].live)
+    };
+    let mut done = vec![false; pointers.len()];
+    loop {
+        let mut grew = false;
+        for (k, &p) in pointers.iter().enumerate() {
+            let p = p as usize;
+            if done[k] || !live_at(chunks, p) {
+                continue;
+            }
+            done[k] = true;
+            grew = true;
+            let mut word = [0; 4];
+            word.copy_from_slice(&bytes[p..p + 4]);
+            mark(chunks, u32::from_le_bytes(word));
+        }
+        if !grew {
+            break;
+        }
+    }
+}
+
 /// A pointer into a chunk keeps the complete allocation. At an allocation
 /// boundary, keep both neighbors: an empty payload can point past its header.
 /// Numeric constants never act as pointers unless emission marks them.

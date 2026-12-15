@@ -1007,8 +1007,8 @@ fn link_prepared(
         1 << 63 | NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
     };
     let span = hd_base::trace::span("phase", || "link: emit prepare".to_owned());
-    address_globals(input, &mut m, session.is_some(), previous)?;
-    const_globals(input, &mut m, session.is_some(), previous)?;
+    let written = address_globals(input, &mut m, session.is_some(), previous)?;
+    const_globals(input, &mut m, session.is_some(), previous, &written)?;
     drive::collect(input, &mut m);
     emit::collect_loans(input, &mut m, layouts);
     emit::prepare_body_facts(input, &mut m);
@@ -1266,7 +1266,7 @@ fn address_globals(
     m: &mut module::Module,
     session: bool,
     previous: Option<&Session>,
-) -> StageResult<()> {
+) -> StageResult<hd_base::HashSet<Hash128>> {
     // The bindings a place writes: a store, a change in place or a `&mut`,
     // through the binding or a read of it. An init's store of a whole
     // binding is no such write: it runs before any reference to the
@@ -1378,7 +1378,7 @@ fn address_globals(
             m.facts_mut().addressed.insert(h, address);
         }
     }
-    Ok(())
+    Ok(written)
 }
 
 /// The constant-initialized bindings (`module.init.constant`): one in a
@@ -1403,12 +1403,19 @@ fn address_globals(
 /// An earlier build's binding keeps the value its inputs gave it: a later
 /// input's init, whose unit joins the earlier ones', carries its row but
 /// stores nothing.
+///
+/// A binding of several values, a list's, a box's or a struct's, takes
+/// its value where a slot's would, whether it has a slot or Wasm
+/// globals ([`module::Facts::init_values`]), with whether some code
+/// writes it (`written`, [`address_globals`]'s) and whether its init runs
+/// again, as a test program's does.
 /// Cost: one look at each init's rows.
 fn const_globals(
     input: &Input<'_>,
     m: &mut module::Module,
     session: bool,
     previous: Option<&Session>,
+    written: &hd_base::HashSet<Hash128>,
 ) -> StageResult<()> {
     let inits: hd_base::HashSet<Hash128> = input.collected.inits.iter().copied().collect();
     let mut runs: hd_base::HashSet<Hash128> = hd_base::HashSet::default();
@@ -1434,6 +1441,17 @@ fn const_globals(
         }
     }
     let mut slots = std::collections::BTreeMap::<Hash128, Vec<(Hash128, Ty, u64)>>::new();
+    let mut values = std::collections::BTreeMap::<Hash128, Vec<module::InitValue>>::new();
+    // The cycle start that stores binding `h` of init `key`, which `reset`
+    // says is no runtime module's: the program's first init, a test
+    // unit's, or the init's own.
+    let start = |key: Hash128, reset: bool| match (reset, unit_of.get(&key), first) {
+        (_, _, Some(first)) if runs.contains(&key) => first,
+        (false, ..) => key,
+        (true, Some(&unit), _) => unit,
+        (true, None, Some(first)) if unit_of.is_empty() => first,
+        _ => key,
+    };
     for id in input.order {
         let key = input.collected.table.key[id.idx()];
         if !inits.contains(&key) {
@@ -1450,14 +1468,10 @@ fn const_globals(
             let bits = u64::from(lo) | u64::from(hi) << 32;
             let reset = !runtime_item(&(input.path)(def));
             if m.addressed.contains_key(&h) {
-                let at = match (reset, unit_of.get(&key), first) {
-                    (_, _, Some(first)) if runs.contains(&key) => first,
-                    (false, ..) => key,
-                    (true, Some(&unit), _) => unit,
-                    (true, None, Some(first)) if unit_of.is_empty() => first,
-                    _ => key,
-                };
-                slots.entry(at).or_default().push((h, ty, bits));
+                slots
+                    .entry(start(key, reset))
+                    .or_default()
+                    .push((h, ty, bits));
                 continue;
             }
             // ruled out: the checker gives a constant initializer only to
@@ -1467,8 +1481,30 @@ fn const_globals(
             };
             m.const_inits.insert(h, (v, bits, reset));
         }
+        for &(def, ty, words) in &b.const_values {
+            let h = input.env.path_hash(def);
+            if previous.is_some_and(|p| p.has_binding(h)) {
+                continue;
+            }
+            let reset = !runtime_item(&(input.path)(def));
+            let words = (b.const_words)
+                .get(words.start as usize..(words.start + words.len) as usize)
+                .unwrap_or_default()
+                .to_vec();
+            values
+                .entry(start(key, reset))
+                .or_default()
+                .push(module::InitValue {
+                    binding: h,
+                    ty,
+                    words,
+                    written: written.contains(&h),
+                    reruns: !unit_of.is_empty(),
+                });
+        }
     }
     m.facts_mut().slot_consts = slots;
+    m.facts_mut().init_values = values;
     Ok(())
 }
 

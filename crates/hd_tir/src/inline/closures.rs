@@ -279,6 +279,8 @@ pub(crate) fn extract_subs(
     out.instance = body.instance;
     out.label = body.label.clone();
     out.const_inits.clone_from(&body.const_inits);
+    out.const_values.clone_from(&body.const_values);
+    out.const_words.clone_from(&body.const_words);
     for &l in &locals {
         let l = l as usize;
         out.local_ty.push(if named.contains(&u32_of(l)) {

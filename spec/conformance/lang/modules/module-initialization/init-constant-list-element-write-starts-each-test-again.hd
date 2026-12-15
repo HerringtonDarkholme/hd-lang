@@ -1,0 +1,22 @@
+# test: a function writes an element of a constant-initialized list in place, and each test starts with the constant values
+# Spec 10 Module Initialization: module.init.constant. `counts` and `same` hold equal literals; a
+# write to one leaves the other alone, and the next test sees the literal's values again.
+let mut counts: List[u8] = [0, 0, 0]
+let same: List[u8] = [0, 0, 0]
+
+fn bump(at: usize) -> void:
+    counts[at] += 1
+
+tests:
+    use std.testing.assert_equal
+
+    it("a write changes one element"):
+        bump(1)
+        bump(1)
+        assert_equal(counts[1], 2, reason="two writes")
+        assert_equal(same[1], 0, reason="an equal literal is its own")
+
+    it("the next test starts again"):
+        assert_equal(counts[1], 0, reason="the literal's value")
+        bump(2)
+        assert_equal(counts[2], 1, reason="one write")

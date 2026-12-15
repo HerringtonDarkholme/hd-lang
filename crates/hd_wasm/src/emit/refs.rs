@@ -1172,6 +1172,7 @@ impl Em<'_, '_, '_> {
     /// [`crate::module::Facts::slot_consts`]): one in a Wasm global starts
     /// with its value ([`crate::module::Module::const_inits`]).
     pub(super) fn slot_constants(&mut self, key: hd_base::Hash128) -> StageResult<()> {
+        self.init_values(key)?;
         let Some(slots) = self.m.slot_consts.get(&key).cloned() else {
             return Ok(());
         };

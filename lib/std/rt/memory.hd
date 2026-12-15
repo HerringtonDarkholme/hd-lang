@@ -418,13 +418,17 @@ pub fn room(capacity: usize, size: usize, alignment: usize) -> usize:
     store_u32(block + 4, 0)
     block + 8
 
-## Frees an allocated room at `address`, leaving null and zero-byte rooms alone. While the collector traces its holder, the collector keeps it, or frees it once the holder's references are released (`std.rt.cycle.hold_room`).
+## Frees an allocated room at `address`, leaving null, zero-byte and static rooms alone. While the collector traces its holder, the collector keeps it, or frees it once the holder's references are released (`std.rt.cycle.hold_room`).
 pub fn free_room(address: usize) -> void:
     # Type alignments are at most 16, below the allocator's first heap
     # page. No alignment sentinel names an allocated room or its header.
     if address <= 16:
         return
     block := address - 8
+    # A constant list's room is static data whose count word is 0, as a
+    # static object's is (module.init.constant); an allocated room's is 1.
+    if load_u32(block) == 0:
+        return
     if !hold_room(block):
         free_block(block)
 

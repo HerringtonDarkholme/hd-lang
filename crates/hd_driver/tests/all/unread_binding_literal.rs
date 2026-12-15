@@ -1,5 +1,6 @@
 //! A top-level binding's constant list is static data
-//! (`crates/hd_wasm/src/emit/list.rs`), which the link places only when
+//! (`module.init.constant`, `crates/hd_wasm/src/emit/const_value.rs`),
+//! which the link places only when
 //! code reads the binding (`Module::binding_literal`): an unread table in
 //! a module every program reaches, as `std.hash` is, leaves the program's
 //! bytes as they were without it. Both builds also run.
@@ -46,7 +47,6 @@ fn holds(data: &[u8], word: u32) -> bool {
 }
 
 #[test]
-#[ignore = "#3125: read List literal bytes are absent from static data"]
 fn an_unread_binding_literal_leaves_its_bytes_out() {
     for (level, profile) in [
         (OptLevel::Dev, BuildProfile::Checked),
