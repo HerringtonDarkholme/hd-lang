@@ -95,15 +95,15 @@ fn by_reference(m: Members, i: usize) -> usize:
 >   local $0 m: Members [param read captured]
 >   local $1 i: usize [param read]
 >   %0 = Box #0 #0 : ()
->   %1 = Ref local frame [$0] : &Members
->   %2 = Ref local frame [$0 .infos] : &List[Info]
->   %3 = Read copy [$1] : usize
->   %4 = Call std/ops/Index.index for List[Info] [usize] via Impl (%2, %3) : &Info
->   %5 = LoanEnd [%2] : ()
->   %6 = Read copy [*%4 .position] : usize
->   %7 = Drop [%4] : ()
->   %8 = Call app/main/impl Members.peek[] (%1, %6) : usize
->   %9 = LoanEnd [%1] : ()
+>   %1 = Ref local frame [$0 .infos] : &List[Info]
+>   %2 = Read copy [$1] : usize
+>   %3 = Call std/ops/Index.index for List[Info] [usize] via Impl (%1, %2) : &Info
+>   %4 = LoanEnd [%1] : ()
+>   %5 = Read copy [*%3 .position] : usize
+>   %6 = Drop [%3] : ()
+>   %7 = Ref local frame [$0] : &Members
+>   %8 = Call app/main/impl Members.peek[] (%7, %5) : usize
+>   %9 = LoanEnd [%7] : ()
 >   %10 = Drop [$0] : ()
 >   %11 = Block %8 : usize
 >   exit sub 0 drops [$0]
