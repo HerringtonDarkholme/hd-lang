@@ -2602,14 +2602,18 @@ enum Cleanup {
 /// this run's intrinsic keys and layouts: what the inliner prices a copy by.
 impl Env<'_> {
     /// This backend's cost table for the program's layouts
-    /// ([`hd_wasm::cost::Lowered`]), handed to `f`.
+    /// ([`hd_wasm::cost::Lowered`]), handed to `f`. The layouts are the
+    /// run's, never a link's ([`hd_layout::cached_apart_for_run`]): a
+    /// body owned on a thread that emits a link's units would otherwise
+    /// put its answers in that link's cache, which the link's emission
+    /// then reads, and a closure's type lays out apart in each (#2641).
     fn with_lowered<R>(&self, f: impl FnOnce(&hd_wasm::cost::Lowered<'_>) -> R) -> R {
         let key = |def| ProgramEnv::intrinsic(self, def);
         let shape = |t: Ty| {
             if self.is_open(t) {
                 return hd_wasm::cost::Shape::ONE;
             }
-            hd_layout::cached_for_run(self.run.layout_key, || {
+            hd_layout::cached_apart_for_run(self.run.layout_key, || {
                 hd_layout::layout(&self.run.pool, self, t).map_or(hd_wasm::cost::Shape::ONE, |l| {
                     hd_wasm::cost::Shape {
                         scalars: l.scalars as usize,
@@ -2980,7 +2984,7 @@ impl InlineEnv for Env<'_> {
         if self.is_open(t) {
             return (false, false);
         }
-        hd_layout::cached_for_run(self.run.layout_key, || {
+        hd_layout::cached_apart_for_run(self.run.layout_key, || {
             hd_layout::layout(&self.run.pool, self, t)
                 .map_or_default(|l| (l.by_address(), l.contains_memory))
         })

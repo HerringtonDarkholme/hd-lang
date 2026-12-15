@@ -168,3 +168,67 @@ fn a_std_body_is_priced_near_the_wasm_it_emits() {
 fn real(n: usize) -> f64 {
     f64::from(u32::try_from(n).expect("a count fits in 32 bits"))
 }
+
+/// A store that keeps no linked module: a second build of a program
+/// emits its units again, taking each stored one it finds.
+struct Relink<'a>(&'a hd_cache::MemoryStore);
+
+impl hd_cache::CacheStore for Relink<'_> {
+    fn get(
+        &self,
+        kind: hd_cache::EntryKind,
+        key: &hd_base::Hash128,
+    ) -> Option<std::sync::Arc<[u8]>> {
+        (kind != hd_cache::EntryKind::Link)
+            .then(|| self.0.get(kind, key))
+            .flatten()
+    }
+    fn put(&self, kind: hd_cache::EntryKind, key: &hd_base::Hash128, bytes: &[u8]) {
+        if kind != hd_cache::EntryKind::Link {
+            self.0.put(kind, key, bytes);
+        }
+    }
+    fn touch(&self, kind: hd_cache::EntryKind, key: &hd_base::Hash128) {
+        self.0.touch(kind, key);
+    }
+}
+
+/// The inliner prices a copy by layouts it takes from the run's cache,
+/// never a link's: on a pool, a thread emitting a link's units may own a
+/// body, and a layout the pricing put in that link's cache changed what
+/// the link emitted for a unit it had stored. A release program built
+/// again, serially and on a pool in both orders, takes every stored unit
+/// whose emission again gives its bytes (`CacheVerification::Always`).
+#[test]
+fn a_stored_unit_emits_again_the_same_on_any_executor() {
+    let program = include_str!("programs/stored-unit-emits-again.hd");
+    let packages = hd_driver::Packages {
+        build_profile: hd_base::BuildProfile::Release,
+        level: hd_base::OptLevel::Optimized,
+        checked: true,
+        verify_own: true,
+        cache_verification: hd_driver::CacheVerification::Always,
+        ..hd_driver::Packages::default()
+    };
+    let pool = hd_driver::Executor::Pool(8);
+    let serial = hd_driver::Executor::Serial(hd_sched::SerialOrder::Priority);
+    for order in [[serial, pool], [pool, serial]] {
+        let store = hd_cache::MemoryStore::default();
+        let mut sources = hd_project::MemorySources::default();
+        sources.insert("main.hd", program);
+        let goal = hd_driver::Goal::Program {
+            entry: "main".into(),
+        };
+        let mut first = hd_testkit::serial_host(&sources, &store);
+        first.executor = order[0];
+        let made = hd_driver::build_packages(&first, "app", &packages, &goal);
+        assert!(!made.diags.has_errors(), "{}", made.render());
+        let relink = Relink(&store);
+        let mut again = hd_testkit::serial_host(&sources, &relink);
+        again.executor = order[1];
+        let remade = hd_driver::build_packages(&again, "app", &packages, &goal);
+        assert!(!remade.diags.has_errors(), "{}", remade.render());
+        assert!(remade.counters.units_reused > 0);
+        assert_eq!(made.wasm, remade.wasm);
+    }
+}
