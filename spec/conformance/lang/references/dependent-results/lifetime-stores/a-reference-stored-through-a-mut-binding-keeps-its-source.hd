@@ -1,0 +1,39 @@
+# test: a reference stored through a `&mut` a local holds keeps its source alive
+# Spec 13 Lifetime Stores: ref.lifetime.store.call.
+# expect-stdout: b2 c3
+# expect-stdout: b2 c3
+use std.meta.cold
+
+struct P:
+    name: string
+
+fn make(tag: string, n: i32) -> P:
+    P { name: "$tag$n" }
+
+fn junk() -> string:
+    "c${3}"
+
+@cold
+fn put['a](r: &mut List[&'a P], q: &'a P) -> void:
+    r[0] = q
+
+fn through_a_binding() -> void $ Console:
+    p := make("a", 1)
+    q := make("b", 2)
+    let mut ps = [&p]
+    r := &mut ps
+    put(r, &q)
+    j := junk()
+    println("${ps[0].name} $j")
+
+fn through_the_list() -> void $ Console:
+    p := make("a", 1)
+    q := make("b", 2)
+    let mut ps = [&p]
+    put(&mut ps, &q)
+    j := junk()
+    println("${ps[0].name} $j")
+
+pub fn main() -> void $ Console:
+    through_a_binding()
+    through_the_list()
