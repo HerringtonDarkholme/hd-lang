@@ -616,19 +616,17 @@ impl Env<'_> {
             if body.tags[i] == Tag::Return {
                 forward(body.data[i][0]);
             } else if leaves {
-                match body.tags[i] {
-                    Tag::Block => forward(body.data[i][1]),
-                    Tag::Scope => {
-                        if let Some(value) = body.wrapper_value(i) {
-                            forward(value);
-                        }
+                let tag = body.tags[i];
+                if tag == Tag::Block {
+                    forward(body.data[i][1]);
+                } else if tag == Tag::Scope {
+                    if let Some(value) = body.wrapper_value(i) {
+                        forward(value);
                     }
-                    Tag::NewStruct | Tag::NewVariant | Tag::NewTuple => {
-                        for word in body.value_operands(i).unwrap_or_default() {
-                            forward(word);
-                        }
+                } else if matches!(tag, Tag::NewStruct | Tag::NewVariant | Tag::NewTuple) {
+                    for word in body.value_operands(i).unwrap_or_default() {
+                        forward(word);
                     }
-                    _ => {}
                 }
             } else if matches!(
                 body.tags[i],
