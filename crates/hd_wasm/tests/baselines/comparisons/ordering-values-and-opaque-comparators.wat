@@ -55,6 +55,7 @@
     local.get $a
     local.get $b
     call $opaque
+    ;; 16 |         .Less => true
     i32.eqz
   )
   (func $floating (param $a f64) (param $b f64) (result i32) (local $t0 i32)
@@ -153,6 +154,7 @@
     local.get $a
     local.get $b
     call $opaque
+    ;; 16 |         .Less => true
     i32.eqz
   )
   (func $floating (param $a f64) (param $b f64) (result i32) (local $t0 i32)

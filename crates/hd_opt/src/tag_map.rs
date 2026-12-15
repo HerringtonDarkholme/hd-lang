@@ -41,7 +41,7 @@ pub fn run(b: &mut Body, variants: &dyn Fn(Ty) -> Option<usize>) -> Result<bool,
         .iter()
         .enumerate()
         .filter(|(_, t)| **t == Tag::Match)
-        .filter_map(|(at, _)| analyze(b, &topo, at, variants))
+        .filter_map(|(at, _)| analyze(b, &topo, at, variants, true))
         .collect();
     if folds.is_empty() {
         return Ok(false);
@@ -154,11 +154,30 @@ fn arm(b: &Body, topo: &Topology, blk: u32) -> Option<(Option<u32>, Ty, u64)> {
     Some((dest, ty, bits))
 }
 
+/// A value match left in place for ownership. Reuse its decision reads
+/// and the same lookup plan at emission, when the loan and drop order
+/// are fixed. A store needs an actual TIR rewrite, so it stays as written.
+/// Cost is linear in this match's decision and arms, using the emitter's
+/// existing topology. No body-wide scan per query.
+pub fn at_emission(
+    b: &Body,
+    topo: &Topology,
+    at: usize,
+    variants: &dyn Fn(Ty) -> Option<usize>,
+) -> Option<(Vec<u32>, u32, Plan)> {
+    if b.tags.get(at) != Some(&Tag::Match) || b.ty[at] == Ty::VOID {
+        return None;
+    }
+    let fold = analyze(b, topo, at, variants, false)?;
+    Some((fold.pre, fold.subject, fold.map))
+}
+
 fn analyze(
     b: &Body,
     topo: &Topology,
     at: usize,
     variants: &dyn Fn(Ty) -> Option<usize>,
+    moving: bool,
 ) -> Option<Fold> {
     if topo.blk[at] == NONE || topo.label_of[at] != NONE {
         return None;
@@ -177,6 +196,22 @@ fn analyze(
         return None;
     }
     let subject = b.data[head as usize][0];
+    // A Match keeps a temporary that owns a borrowed scrutinee alive
+    // through its decision (own::insert::decides). A scalar map has no
+    // such region. Keep the original decision if removing its boundary
+    // could separate a projected read from its owner, including reads
+    // of intermediate columns that would move into the parent.
+    let temporary = |word| {
+        Ref(word).as_inst().is_some_and(|r| {
+            let i = r.0 as usize;
+            b.tags[i] == Tag::Read && b.view(b.data[i][0]).value().is_some()
+        })
+    };
+    if moving
+        && (temporary(b.data[at][0]) || temporary(subject) || pre.iter().copied().any(temporary))
+    {
+        return None;
+    }
     let mut values = Vec::with_capacity(arms.len());
     let (dest, output, _) = arm(b, topo, arms[0])?;
     let prim = Prim::ALL.into_iter().find(|&p| Ty::prim(p) == output)?;
@@ -417,12 +452,28 @@ mod tests {
     }
 
     fn example(stores: bool, split: bool, width: u32) -> Body {
+        decision(stores, split, width, false)
+    }
+
+    fn decision(stores: bool, split: bool, width: u32, borrowed: bool) -> Body {
         let mut b = TirBuilder::new(DefId::from_raw(1), BodyKind::Fn);
         let ty = Ty::prim(Prim::Usize);
         let root = b.open_block();
         let dst = b.local(ty, Symbol::NONE, 0, AT);
         let other = b.local(ty, Symbol::NONE, 0, AT);
         let value = b.const_value(ty, 0);
+        let value = if borrowed {
+            use hd_tir::ir::{Place, PlaceRoot, Proj};
+            let local = b.place(&Place::local(dst));
+            let owner = b.emit(Tag::Ref, local, 0, ty, AT);
+            let place = b.place(&Place {
+                root: PlaceRoot::Value(owner),
+                proj: vec![Proj::Deref],
+            });
+            b.emit(Tag::Read, place, ReadMode::Copy as u32, ty, AT)
+        } else {
+            value
+        };
         let mut arms = Vec::new();
         for k in 0..width {
             let arm = b.open_block();
@@ -465,6 +516,28 @@ mod tests {
         };
         let root = b.close_block(root, Some(result), ty, AT);
         b.finish(root, &[]).expect("match fixture")
+    }
+
+    #[test]
+    fn projected_scrutinee_keeps_its_temporary_alive_through_the_decision() -> Result<(), String> {
+        for stores in [true, false] {
+            let mut b = decision(stores, false, 3, true);
+            assert!(verify_checked(&b).is_empty());
+            assert!(!run(&mut b, &|_| Some(3))?);
+            let at = b
+                .tags
+                .iter()
+                .position(|&t| t == Tag::Match)
+                .expect("decision");
+            let late = at_emission(&b, &Topology::new(&b), at, &|_| Some(3));
+            assert_eq!(late.is_some(), !stores);
+            if let Some((pre, subject, plan)) = late {
+                assert!(pre.is_empty());
+                assert_eq!(subject, b.data[at][0]);
+                assert_eq!(plan, Plan::Line { c: 0, d: 1 });
+            }
+        }
+        Ok(())
     }
 
     #[test]

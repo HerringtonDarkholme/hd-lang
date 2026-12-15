@@ -2883,6 +2883,7 @@ impl Em<'_, '_, '_> {
                     self.written.insert(i);
                 }
             }
+            Tag::Match if self.match_value(i)? => {}
             Tag::Match => {
                 let blocks = self.rec(bw);
                 let n = u32::try_from(blocks.len() - 1).expect("arms");

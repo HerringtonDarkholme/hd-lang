@@ -22,6 +22,57 @@ impl Em<'_, '_, '_> {
         let (s, plan) = TagMap::decode(self.b, self.b.data[i as usize][1]).ok_or_else(|| {
             hd_base::NotImplemented::bug(hd_base::Stage::Emit, "invalid constant-match plan")
         })?;
+        self.emit_map(i, s, plan)
+    }
+
+    /// Ownership may require a match to retain the temporary behind
+    /// its decision. Lower the value here without changing that lifetime.
+    pub(super) fn match_value(&mut self, i: u32) -> StageResult<bool> {
+        if self.placed.contains_key(&i) || self.range(i).is_some() {
+            return Ok(false);
+        }
+        let Some((pre, s, plan)) =
+            hd_opt::tag_map::at_emission(self.b, &self.topo, i as usize, &|ty| {
+                Some(self.variant_tys(ty).len())
+            })
+        else {
+            return Ok(false);
+        };
+        let decision = self.b.record(self.b.data[i as usize][1])[0];
+        if self.range(decision).is_some() {
+            return Ok(false);
+        }
+        if self.ordering_queries.contains_key(&s)
+            && !matches!(
+                &plan,
+                TagMap::One(_)
+                    | TagMap::Two {
+                        test: TagTest::Is(_),
+                        ..
+                    }
+            )
+        {
+            return Ok(false);
+        }
+        if let TagMap::Two {
+            test: TagTest::Is(v),
+            ..
+        } = &plan
+            && matches!(
+                self.enum_flat(self.ty_of(s))?.test(*v),
+                crate::layout::Test::Read(_, crate::layout::Is::Never)
+            )
+        {
+            return Ok(false);
+        }
+        for read in pre {
+            self.inst(read)?;
+        }
+        self.emit_map(i, s, plan)?;
+        Ok(true)
+    }
+
+    fn emit_map(&mut self, i: u32, s: u32, plan: TagMap) -> StageResult<()> {
         let word = self.vals(self.ty(i))?[0];
         match plan {
             TagMap::One(v) => self.word(word, v),
