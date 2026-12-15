@@ -607,6 +607,29 @@ struct Scope {
     members: Map<StageResult<std::rc::Rc<Members>>>,
 }
 
+/// How many answers the cache in place on this thread holds: the types
+/// it laid out and its memo entries; `None` with none in place. A cache
+/// only grows, so an unchanged count is an unchanged cache: for a test
+/// that a query leaves a link's layouts alone.
+#[doc(hidden)]
+#[must_use]
+pub fn cached_answers() -> Option<usize> {
+    SCOPE.with(|s| {
+        s.borrow().as_ref().map(|s| {
+            s.layouts.typed()
+                + s.mems.len()
+                + s.tracks.len()
+                + s.counts.len()
+                + s.drops.len()
+                + s.thin_refs.len()
+                + s.local_refs.len()
+                + s.flats.len()
+                + s.variants.len()
+                + s.members.len()
+        })
+    })
+}
+
 /// Whether a scope is in place on this thread.
 fn linked() -> bool {
     SCOPE.with(|s| s.borrow().is_some())

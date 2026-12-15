@@ -12,7 +12,7 @@
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 2 funcref))
   (func $local (param $n i32) (result i32) (local $size i32) (local $t0 i32) (local $tape.names.buffer.capacity i32) (local $tape.names.len i32) (local $tape.at i32) (local $total i32) (local $t1 i32) (local $key i32) (local $t2 i32)
-    ;; 26 |     let mut tape = Tape { names: ["a", "bc"] }
+    ;; 24 |     let mut tape = Tape { names: ["a", "bc"] }
     global.get $stack
     global.get $stack_limit
     i32.sub
@@ -177,7 +177,7 @@
     i32.store $heap offset=16
     i32.const 0
     local.set $tape.at
-    ;; 28 |     for i in 0..n:
+    ;; 26 |     for i in 0..n:
     i32.const 0
     local.set $t1
     block
@@ -191,12 +191,12 @@
         i32.const 1
         i32.add
         local.set $t1
-    ;; 29 |         tape.at = i % 2
+    ;; 27 |         tape.at = i % 2
         local.get $tape.at
         i32.const 1
         i32.and
         local.tee $tape.at
-    ;; 30 |         total += tape.name().len()
+    ;; 28 |         total += tape.name().len()
         local.tee $key
         local.get $tape.names.len
         i32.ge_u
@@ -233,7 +233,7 @@
         local.get $key
         i32.add
         local.set $total
-    ;; 28 |     for i in 0..n:
+    ;; 26 |     for i in 0..n:
         br 0
       end
     end
@@ -242,16 +242,16 @@
     local.get $tape.names.buffer.capacity
     local.get $tape.names.len
     call $rt:release_spilled
-    ;; 31 |     total
+    ;; 29 |     total
     local.get $total
-    ;; 26 |     let mut tape = Tape { names: ["a", "bc"] }
+    ;; 24 |     let mut tape = Tape { names: ["a", "bc"] }
     local.get $t0
     i32.const 40
     i32.add
     global.set $stack
   )
   (func $far (param $tape i32) (param $n i32) (result i32) (local $total i32) (local $t0 i32) (local $value i32) (local $t1 i32)
-    ;; 35 |     for i in 0..n:
+    ;; 33 |     for i in 0..n:
     i32.const 0
     local.set $t0
     block
@@ -265,11 +265,11 @@
         i32.const 1
         i32.add
         local.set $t0
-    ;; 36 |         tape.at = i
+    ;; 34 |         tape.at = i
         local.get $tape
         local.get $value
         i32.store $heap
-    ;; 37 |         total += tape.name().len()
+    ;; 35 |         total += tape.name().len()
         local.get $tape
         i32.load $heap
         local.tee $value
@@ -310,15 +310,15 @@
         local.get $value
         i32.add
         local.set $total
-    ;; 35 |     for i in 0..n:
+    ;; 33 |     for i in 0..n:
         br 0
       end
     end
-    ;; 38 |     total
+    ;; 36 |     total
     local.get $total
   )
   (func $"impl Tape.name" (param $self i32) (result i32 i32) (local $key i32)
-    ;; 16 |         self.names[self.at]
+    ;; 14 |         self.names[self.at]
     local.get $self
     i32.load $heap
     local.tee $key
@@ -354,7 +354,7 @@
     local.get $self
   )
   (func $near (param $tape i32) (param $n i32) (result i32) (local $total i32) (local $t0 i32) (local $value i32) (local $t1 i32)
-    ;; 20 |     for i in 0..n:
+    ;; 18 |     for i in 0..n:
     i32.const 0
     local.set $t0
     block
@@ -368,11 +368,11 @@
         i32.const 1
         i32.add
         local.set $t0
-    ;; 21 |         tape.at = i
+    ;; 19 |         tape.at = i
         local.get $tape
         local.get $value
         i32.store $heap
-    ;; 22 |         total += tape.name().len()
+    ;; 20 |         total += tape.name().len()
         local.get $tape
         i32.load $heap
         local.tee $value
@@ -413,11 +413,11 @@
         local.get $value
         i32.add
         local.set $total
-    ;; 20 |     for i in 0..n:
+    ;; 18 |     for i in 0..n:
         br 0
       end
     end
-    ;; 23 |     total
+    ;; 21 |     total
     local.get $total
   )
 )
@@ -434,7 +434,7 @@
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 2 funcref))
   (func $local (param $n i32) (result i32) (local $size i32) (local $t0 i32) (local $tape.names.buffer.capacity i32) (local $tape.names.len i32) (local $tape.at i32) (local $total i32) (local $t1 i32) (local $key i32) (local $t2 i32)
-    ;; 26 |     let mut tape = Tape { names: ["a", "bc"] }
+    ;; 24 |     let mut tape = Tape { names: ["a", "bc"] }
     global.get $stack
     global.get $stack_limit
     i32.sub
@@ -599,7 +599,7 @@
     i32.store $heap offset=16
     i32.const 0
     local.set $tape.at
-    ;; 28 |     for i in 0..n:
+    ;; 26 |     for i in 0..n:
     i32.const 0
     local.set $t1
     block
@@ -613,12 +613,12 @@
         i32.const 1
         i32.add
         local.set $t1
-    ;; 29 |         tape.at = i % 2
+    ;; 27 |         tape.at = i % 2
         local.get $tape.at
         i32.const 1
         i32.and
         local.tee $tape.at
-    ;; 30 |         total += tape.name().len()
+    ;; 28 |         total += tape.name().len()
         local.tee $key
         local.get $tape.names.len
         i32.ge_u
@@ -655,7 +655,7 @@
         local.get $key
         i32.add
         local.set $total
-    ;; 28 |     for i in 0..n:
+    ;; 26 |     for i in 0..n:
         br 0
       end
     end
@@ -664,16 +664,16 @@
     local.get $tape.names.buffer.capacity
     local.get $tape.names.len
     call $rt:release_spilled
-    ;; 31 |     total
+    ;; 29 |     total
     local.get $total
-    ;; 26 |     let mut tape = Tape { names: ["a", "bc"] }
+    ;; 24 |     let mut tape = Tape { names: ["a", "bc"] }
     local.get $t0
     i32.const 40
     i32.add
     global.set $stack
   )
   (func $far (param $tape i32) (param $n i32) (result i32) (local $total i32) (local $t0 i32) (local $value i32) (local $t1 i32)
-    ;; 35 |     for i in 0..n:
+    ;; 33 |     for i in 0..n:
     i32.const 0
     local.set $t0
     block
@@ -687,11 +687,11 @@
         i32.const 1
         i32.add
         local.set $t0
-    ;; 36 |         tape.at = i
+    ;; 34 |         tape.at = i
         local.get $tape
         local.get $value
         i32.store $heap
-    ;; 37 |         total += tape.name().len()
+    ;; 35 |         total += tape.name().len()
         local.get $tape
         i32.load $heap
         local.tee $value
@@ -732,15 +732,15 @@
         local.get $value
         i32.add
         local.set $total
-    ;; 35 |     for i in 0..n:
+    ;; 33 |     for i in 0..n:
         br 0
       end
     end
-    ;; 38 |     total
+    ;; 36 |     total
     local.get $total
   )
   (func $"impl Tape.name" (param $self i32) (result i32 i32) (local $key i32)
-    ;; 16 |         self.names[self.at]
+    ;; 14 |         self.names[self.at]
     local.get $self
     i32.load $heap
     local.tee $key
@@ -776,7 +776,7 @@
     local.get $self
   )
   (func $near (param $tape i32) (param $n i32) (result i32) (local $total i32) (local $t0 i32) (local $value i32) (local $t1 i32)
-    ;; 20 |     for i in 0..n:
+    ;; 18 |     for i in 0..n:
     i32.const 0
     local.set $t0
     block
@@ -790,11 +790,11 @@
         i32.const 1
         i32.add
         local.set $t0
-    ;; 21 |         tape.at = i
+    ;; 19 |         tape.at = i
         local.get $tape
         local.get $value
         i32.store $heap
-    ;; 22 |         total += tape.name().len()
+    ;; 20 |         total += tape.name().len()
         local.get $tape
         i32.load $heap
         local.tee $value
@@ -835,11 +835,11 @@
         local.get $value
         i32.add
         local.set $total
-    ;; 20 |     for i in 0..n:
+    ;; 18 |     for i in 0..n:
         br 0
       end
     end
-    ;; 23 |     total
+    ;; 21 |     total
     local.get $total
   )
 )

@@ -13744,6 +13744,7 @@ impl Run<'_> {
                 };
                 own::test_hooks::observe_prices(env, bodies);
                 own::test_hooks::observe_wire_reasons(env, bodies);
+                own::test_hooks::observe_link_layouts(env, bodies);
             }
             for (id, b) in &settled_now.bodies {
                 if !self.host.render_tir.is_empty()
