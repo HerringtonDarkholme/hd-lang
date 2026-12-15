@@ -133,9 +133,35 @@
         local.get $value
         i32.store $heap
     ;; 37 |         total += tape.bump()
+        local.get $tape
+        local.get $tape
+        i32.load $heap offset=4
+        i32.const 1
+        i32.add
+        i32.store $heap offset=4
+        local.get $tape
+        i32.load $heap
+        local.tee $value
+        local.get $tape
+        i32.load $heap offset=16
+        i32.ge_u
+        if
+          i32.const 315 ;; &"index-out-of-bounds"
+          i32.const 19
+          i32.const 334 ;; &"list index out of bounds"
+          i32.const 24
+          i32.const 0
+          call_indirect $table0 (param i32 i32 i32 i32)
+          unreachable
+        end
         local.get $total
         local.get $tape
-        call $"impl Tape.bump"
+        i32.load $heap offset=8
+        local.get $value
+        i32.const 4
+        i32.mul
+        i32.add
+        i32.load $heap
         i32.add
         local.set $total
     ;; 35 |     for i in 0..n:

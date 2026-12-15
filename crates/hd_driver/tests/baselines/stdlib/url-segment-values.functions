@@ -356,7 +356,6 @@ rt:dec#2
 rt:dec#3
 == @build: release checked program
 std/console/println#0 [string]
-std/collections.list/impl[T] Iterator[T] for ListIntoIter[T].next#0 [u8]
 std/rt.cycle/compact#0
 std/text/slice_out_of_bounds#0
 std/core/string_to_bytes#0
@@ -479,7 +478,6 @@ std/url_internal/url_decode_component#0
 std/rt.alloc/take#0
 std/text/plain_windows#0
 std/rt.alloc/release_value#0 [std.iter.Enumerate[std.collections.list.ListIntoIter[u8], u8]]
-std/rt.alloc/release_value#0 [std.iter.Enumerate[std.collections.list.ListIntoIter[u8], u8]]
 std/rt.alloc/release_value#0 [List[u64]]
 std/rt.alloc/release_value#0 [std.rt.memory.Buffer[u64]]
 std/rt.alloc/release_value#0 [List[u8]]
@@ -505,7 +503,6 @@ std/rt.alloc/release_value#0 [(string, string)]
 std/rt.alloc/release_value#0 [(string, string)?]
 std/rt.alloc/release_value#0 [List[*std.meta.Inspectable]]
 std/rt.alloc/release_value#0 [List[*std.meta.Inspectable]]
-std/rt.alloc/release_value#0 [std.collections.list.ListIntoIter[u8]]
 std/rt.alloc/release_value#0 [List[string]]
 rt:memory_copy/0/0
 rt:memory_copy/0/1
@@ -539,6 +536,8 @@ rt:release_spilled#1
 rt:release_spilled#2
 rt:release_spilled#3
 rt:release_spilled#4
+rt:release_spilled#5
+rt:release_spilled#6
 rt:dyn_slot
 rt:str_append
 rt:hd:Console/write_sync

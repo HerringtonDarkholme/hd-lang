@@ -99,7 +99,7 @@
     local.get $t0
     i32.const 8
     i32.add
-    call $same_place
+    i32.eq
     if (result i32)
     ;; 24 |         relay(&p) + n
       local.get $t0

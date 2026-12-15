@@ -977,7 +977,6 @@ rt:dec#2
 rt:dec#3
 == @build: release
 std/console/println#0 [string]
-std/collections.list/impl[T] Iterator[T] for ListIntoIter[T].next#0 [u8]
 std/encoding.json/render#0 [std.encoding.json.CompactLayout]
 std/float_text_internal/big_add_small#0
 std/rt.cycle/compact#0
@@ -985,7 +984,6 @@ std/text/slice_out_of_bounds#0
 std/encoding.json/escape_text#0
 std/core/string_to_bytes#0
 std/rt.cycle/push#0
-std/encoding.json/impl[P < TextPolicy, L < TextLayout] TextWriter[P, L].give_up#0 [std.encoding.json.TrustedText, std.encoding.json.CompactLayout]
 std/collections.map/impl[K < Eq & Hash, V] Map[K, V].with_capacity_seeded#0 [string, usize]
 std/encoding.serde/init.init#0
 std/rt.cycle/scan#0
@@ -1023,7 +1021,6 @@ std/text/replace_text#0
 app/main/Row.structure handle 0 0#2
 std/encoding.json/push_escaped#0
 std/rt.alloc/release#0
-std/encoding.json/impl[P < TextPolicy, L < TextLayout] TextWriter[P, L].matching_end#0 [std.encoding.json.TrustedText, std.encoding.json.CompactLayout]
 std/collections.list/impl[T] List[T].reserve_for#0 [u64]
 std/float_text_internal/shortest#0
 std/rt.alloc/block_of#0
@@ -1155,7 +1152,6 @@ std/rt.memory/impl[T] Buffer[T].grow#0 [std.encoding.json.Json]
 std/text/plain_windows#0
 std/collections.list/impl[T] List[T].reserve_for#0 [app.main.Row]
 std/rt.alloc/release_value#0 [std.collections.list.ListIntoIter[u8]]
-std/rt.alloc/release_value#0 [std.collections.list.ListIntoIter[u8]]
 std/rt.alloc/release_value#0 [std.collections.list.ListIntoIter[string]]
 std/rt.alloc/release_value#0 [std.rt.memory.Buffer[string]]
 std/rt.alloc/release_value#0 [std.collections.list.ListIntoIter[string]]
@@ -1218,6 +1214,7 @@ rt:release_spilled#4
 rt:release_spilled#5
 rt:release_spilled#6
 rt:release_spilled#7
+rt:release_spilled#8
 rt:map_seed
 rt:dyn_slot#0
 rt:dyn_slot#1

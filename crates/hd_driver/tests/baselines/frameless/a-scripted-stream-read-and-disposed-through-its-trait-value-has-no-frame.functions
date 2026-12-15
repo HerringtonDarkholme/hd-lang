@@ -640,7 +640,6 @@ rt:dec#3
 == @build: release
 std/rt.memory/impl[T] Drop for Buffer[T].drop#0 [*std.net.ScriptedListener?]
 std/console/println#0 [string]
-std/collections.list/impl[T] Iterator[T] for ListIntoIter[T].next#0 [u8]
 std/rt.cycle/compact#0
 std/core/string_to_bytes#0
 std/collections.list/impl[T] List[T].reserve_for#0 [List[u8]]
@@ -742,7 +741,6 @@ std/rt.alloc/release_value#0 [List[u8]]
 std/rt.alloc/release_value#0 [(usize, std.collections.deque.Deque[std.net.ScriptedConnection]?)]
 std/rt.alloc/release_value#0 [std.collections.deque.Deque[std.net.ScriptedConnection]?]
 std/rt.alloc/release_value#0 [std.collections.list.ListIntoIter[u8]]
-std/rt.alloc/release_value#0 [std.collections.list.ListIntoIter[u8]]
 std/rt.alloc/release_value#0 [std.collections.deque.Deque[std.net.ScriptedConnection]]
 std/rt.alloc/release_value#0 [std.collections.map.MapSlot[string, List[string]]]
 std/rt.alloc/release_value#0 [Map[string, std.collections.deque.Deque[std.net.ScriptedConnection]]]
@@ -799,6 +797,7 @@ rt:release_spilled#4
 rt:release_spilled#5
 rt:release_spilled#6
 rt:release_spilled#7
+rt:release_spilled#8
 rt:map_seed
 rt:dyn_slot#0
 rt:dyn_slot#1
@@ -820,7 +819,6 @@ rt:dec#3
 == @build: release checked
 std/rt.memory/impl[T] Drop for Buffer[T].drop#0 [*std.net.ScriptedListener?]
 std/console/println#0 [string]
-std/collections.list/impl[T] Iterator[T] for ListIntoIter[T].next#0 [u8]
 std/rt.cycle/compact#0
 std/core/string_to_bytes#0
 std/collections.list/impl[T] List[T].reserve_for#0 [List[u8]]
@@ -939,7 +937,6 @@ std/rt.alloc/release_value#0 [List[u8]]
 std/rt.alloc/release_value#0 [(usize, std.collections.deque.Deque[std.net.ScriptedConnection]?)]
 std/rt.alloc/release_value#0 [std.collections.deque.Deque[std.net.ScriptedConnection]?]
 std/rt.alloc/release_value#0 [List[u64]]
-std/rt.alloc/release_value#0 [std.collections.list.ListIntoIter[u8]]
 std/rt.alloc/release_value#0 [std.collections.deque.Deque[std.net.ScriptedConnection]]
 std/rt.alloc/release_value#0 [std.collections.map.MapSlot[string, List[string]]]
 std/rt.alloc/release_value#0 [Map[string, std.collections.deque.Deque[std.net.ScriptedConnection]]]
@@ -990,6 +987,7 @@ rt:release_spilled#4
 rt:release_spilled#5
 rt:release_spilled#6
 rt:release_spilled#7
+rt:release_spilled#8
 rt:map_seed
 rt:dyn_slot#0
 rt:dyn_slot#1

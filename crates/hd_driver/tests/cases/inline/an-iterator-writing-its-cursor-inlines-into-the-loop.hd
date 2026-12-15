@@ -1,0 +1,30 @@
+# @dump: wat
+# @build: release
+# `for` calls `Iterator.next(&mut self) -> T?`, which writes its cursor
+# through the reference and returns a plain value. A plain result (no
+# reference, no count) cannot carry the borrow out, so the call inlines
+# and the cursor lives in locals: `count` and `total` loop with no call.
+# `names` yields counted strings: its `next` keeps its call.
+fn count(flags: List[bool]) -> usize:
+    let n: usize = 0
+    for flag in flags:
+        if flag:
+            n += 1
+    n
+
+fn total(xs: List[i32]) -> i32:
+    let s: i32 = 0
+    for x in xs:
+        s += x
+    s
+
+fn names(xs: List[string]) -> usize:
+    let n: usize = 0
+    for x in xs:
+        n += x.len()
+    n
+
+pub fn main() -> void $ Console:
+    println(count([for i in 0..10 => i % 3 == 0]))
+    println(total([for i in 0..10 => i32(i)]))
+    println(names(["a", "bc"]))

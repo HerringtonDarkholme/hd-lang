@@ -13,50 +13,7 @@
     local.get $t0
     i64.mul
   )
-  (func $"total[Square]" (param $shapes i32) (result i64) (local $sum i64) (local $t0 i32) (local $t1 i32) (local $t2 i32)
-    ;; 20 |     for s in shapes:
-    local.get $shapes
-    i32.load $heap offset=8
-    local.set $t0
-    local.get $shapes
-    i32.const 0
-    local.set $shapes
-    i32.load $heap
-    local.set $t1
-    block
-      loop
-        local.get $shapes
-        local.tee $t2
-        local.get $t0
-        i32.ge_u
-        br_if 1
-        local.get $t2
-        i32.const 1
-        i32.add
-        local.set $shapes
-        local.get $t1
-        local.get $t2
-        i32.const 8
-        i32.mul
-        i32.add
-        local.set $t2
-    ;; 21 |         sum += s.area()
-        local.get $sum
-        local.get $t2
-        i64.load $heap
-        local.get $t2
-        i64.load $heap
-        i64.mul
-        i64.add
-        local.set $sum
-    ;; 20 |     for s in shapes:
-        br 0
-      end
-    end
-    ;; 22 |     sum
-    local.get $sum
-  )
-  (func $total_area (param $t1 i32) (param $t2 i32) (param $t3 i32) (result i64) (local $t0 i32)
+  (func $total_area (param $t1 i32) (param $t2 i32) (param $t3 i32) (result i64) (local $t0 i32) (local $sum i64) (local $at i32)
     ;; 25 |     total(&squares)
     global.get $stack
     global.get $stack_limit
@@ -100,13 +57,46 @@
     i32.const 1
     i32.store $heap offset=36
     local.get $t0
-    i32.const 8
-    i32.add
-    call $"total[Square]"
+    i32.const 0
+    local.get $t0
+    i32.load $heap offset=16
+    local.set $t1
+    local.set $t2
+    i32.load $heap offset=8
+    local.set $t3
+    block
+      loop
+        local.get $t2
+        local.tee $at
+        local.get $t1
+        i32.ge_u
+        br_if 1
+        local.get $at
+        i32.const 1
+        i32.add
+        local.set $t2
+        local.get $t3
+        local.get $at
+        i32.const 8
+        i32.mul
+        i32.add
+        local.set $at
+        local.get $sum
+        local.get $at
+        i64.load $heap
+        local.get $at
+        i64.load $heap
+        i64.mul
+        i64.add
+        local.set $sum
+        br 0
+      end
+    end
     local.get $t0
     i32.const 8
     i32.add
     call $"release_value[List[Square]]"
+    local.get $sum
     local.get $t0
     i32.const 40
     i32.add

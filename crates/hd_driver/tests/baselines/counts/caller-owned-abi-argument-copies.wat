@@ -3,7 +3,6 @@
   (import "fixture" "impl Sample for string.seed" (func $"impl Sample for string.seed" (param i32) (result i32 i32)))
   (import "fixture" "impl[S] Source[S] for Seeds.member[(string, i32), string]" (func $"impl[S] Source[S] for Seeds.member[(string, i32), string]" (param i32 i32 i32 i32) (result i32 i32)))
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
-  (import "fixture" "impl[S] Source[S] for Seeds.member[(string, i32), i32]" (func $"impl[S] Source[S] for Seeds.member[(string, i32), i32]" (param i32 i32 i32 i32) (result i32)))
   (func $"impl[S] Describer[S] for Layout.member[(string, i32), string]" (param $self i32) (param $h i32) (local $t0 i32) (local $size i32) (local $value.0 i32)
     ;; ...
     ;; 50 |         match s.member(h, .Some(F::seed(7))):
@@ -27,17 +26,13 @@
     end
     ;; ...
   )
-  (func $"impl[S] Describer[S] for Layout.member[(string, i32), i32]" (param $self i32) (param $h i32) (local $t0 i32)
-    ;; ...
+  (func $"impl[S] Describer[S] for Layout.member[(string, i32), i32]" (param $self i32) (param $h i32)
+    block
     ;; 50 |         match s.member(h, .Some(F::seed(7))):
-    local.get $t0
-    i32.const 8
-    i32.add
-    local.get $h
-    i32.const 1
-    i32.const 7
-    call $"impl[S] Source[S] for Seeds.member[(string, i32), i32]"
-    drop
+      block
+        br 1
+      end
+    end
     ;; ...
   )
 )
