@@ -1291,7 +1291,7 @@
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 5 funcref))
-  (func $former (param $n i32) (result i32 i32 i32 i32 i32 i32) (local $s0 i32) (local $s1 i32) (local $s2 i32) (local $s3 i32) (local $s4 i32) (local $t1 i32) (local $value i32) (local $t0 i32) (local $size i32)
+  (func $former (param $n i32) (result i32 i32 i32 i32 i32 i32) (local $s0 i32) (local $s1 i32) (local $s2 i32) (local $s3 i32) (local $s4 i32) (local $t1 i32) (local $capacity'1 i32) (local $t0 i32) (local $capacity'2 i32)
     ;; (no span)
     global.get $stack
     global.get $stack_limit
@@ -1395,27 +1395,27 @@
       ;; ...
     ;; 34 |     for i in 0..n:
       local.tee $t1
-      local.set $value
+      local.set $capacity'1
       ;; ...
       if
         block
           loop
     ;; 35 |         s0 += filled[i]
-            local.get $value
+            local.get $capacity'1
             local.get $n
             i32.ge_u
             br_if 1
-            local.get $value
-            local.tee $size
+            local.get $capacity'1
+            local.tee $capacity'2
             i32.const 1
             i32.add
-            local.set $value
+            local.set $capacity'1
     ;; 36 |         s1 += reversed[i]
             local.get $s0
     ;; 35 |         s0 += filled[i]
             local.get $t0
             i32.load $heap offset=48
-            local.get $size
+            local.get $capacity'2
             i32.const 4
             i32.mul
             i32.add
@@ -1428,7 +1428,7 @@
     ;; 36 |         s1 += reversed[i]
             local.get $t0
             i32.load $heap offset=128
-            local.get $size
+            local.get $capacity'2
             i32.const 4
             i32.mul
             i32.add
@@ -1441,7 +1441,7 @@
     ;; 37 |         s2 += swapped[i]
             local.get $t0
             i32.load $heap offset=208
-            local.get $size
+            local.get $capacity'2
             i32.const 4
             i32.mul
             i32.add
@@ -1454,7 +1454,7 @@
     ;; 38 |         s3 += sorted[i]
             local.get $t0
             i32.load $heap offset=288
-            local.get $size
+            local.get $capacity'2
             i32.const 4
             i32.mul
             i32.add
@@ -1467,7 +1467,7 @@
     ;; 39 |         s4 += compared[i]
             local.get $t0
             i32.load $heap offset=368
-            local.get $size
+            local.get $capacity'2
             i32.const 4
             i32.mul
             i32.add
@@ -1480,7 +1480,7 @@
     ;; 40 |         s5 += keyed[i]
             local.get $t0
             i32.load $heap offset=448
-            local.get $size
+            local.get $capacity'2
             i32.const 4
             i32.mul
             i32.add
@@ -1495,16 +1495,16 @@
         block
           loop
     ;; 35 |         s0 += filled[i]
-            local.get $value
+            local.get $capacity'1
             local.get $n
             i32.ge_u
             br_if 1
-            local.get $value
-            local.tee $size
+            local.get $capacity'1
+            local.tee $capacity'2
             i32.const 1
             i32.add
-            local.set $value
-            local.get $size
+            local.set $capacity'1
+            local.get $capacity'2
             local.get $t0
             i32.load $heap offset=56
             i32.ge_u
@@ -1522,7 +1522,7 @@
     ;; 35 |         s0 += filled[i]
             local.get $t0
             i32.load $heap offset=48
-            local.get $size
+            local.get $capacity'2
             i32.const 4
             i32.mul
             i32.add
@@ -1530,7 +1530,7 @@
     ;; 36 |         s1 += reversed[i]
             i32.add
             local.set $s0
-            local.get $size
+            local.get $capacity'2
             local.get $t0
             i32.load $heap offset=136
             i32.ge_u
@@ -1548,7 +1548,7 @@
     ;; 36 |         s1 += reversed[i]
             local.get $t0
             i32.load $heap offset=128
-            local.get $size
+            local.get $capacity'2
             i32.const 4
             i32.mul
             i32.add
@@ -1556,7 +1556,7 @@
     ;; 37 |         s2 += swapped[i]
             i32.add
             local.set $s1
-            local.get $size
+            local.get $capacity'2
             local.get $t0
             i32.load $heap offset=216
             i32.ge_u
@@ -1574,7 +1574,7 @@
     ;; 37 |         s2 += swapped[i]
             local.get $t0
             i32.load $heap offset=208
-            local.get $size
+            local.get $capacity'2
             i32.const 4
             i32.mul
             i32.add
@@ -1582,7 +1582,7 @@
     ;; 38 |         s3 += sorted[i]
             i32.add
             local.set $s2
-            local.get $size
+            local.get $capacity'2
             local.get $t0
             i32.load $heap offset=296
             i32.ge_u
@@ -1600,7 +1600,7 @@
     ;; 38 |         s3 += sorted[i]
             local.get $t0
             i32.load $heap offset=288
-            local.get $size
+            local.get $capacity'2
             i32.const 4
             i32.mul
             i32.add
@@ -1608,7 +1608,7 @@
     ;; 39 |         s4 += compared[i]
             i32.add
             local.set $s3
-            local.get $size
+            local.get $capacity'2
             local.get $t0
             i32.load $heap offset=376
             i32.ge_u
@@ -1626,7 +1626,7 @@
     ;; 39 |         s4 += compared[i]
             local.get $t0
             i32.load $heap offset=368
-            local.get $size
+            local.get $capacity'2
             i32.const 4
             i32.mul
             i32.add
@@ -1634,7 +1634,7 @@
     ;; 40 |         s5 += keyed[i]
             i32.add
             local.set $s4
-            local.get $size
+            local.get $capacity'2
             local.get $t0
             i32.load $heap offset=456
             i32.ge_u
@@ -1652,7 +1652,7 @@
     ;; 40 |         s5 += keyed[i]
             local.get $t0
             i32.load $heap offset=448
-            local.get $size
+            local.get $capacity'2
             i32.const 4
             i32.mul
             i32.add

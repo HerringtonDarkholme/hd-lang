@@ -454,7 +454,6 @@ app/main/read#0.poll
 app/main/read#0.cancel
 std/rt.entry/host_provider#0 [Console]
 std/rt.alloc/retain_known#0
-std/rt.memory/room#0
 std/rt.memory/impl[T] Drop for Buffer[T].drop#0 [*std.meta.Inspectable]
 std/rt.alloc/alloc#0
 std/float_text_internal/init.init#0

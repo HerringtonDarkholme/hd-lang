@@ -654,6 +654,7 @@ std/collections.map/impl[K < Eq & Hash, V] Map[K, V] #2.contains_key#0 [string, 
 std/rt.alloc/metadata#0
 std/rt.cycle/suspect#0
 std/rt.alloc/grown#0
+std/collections.map/impl[K < Eq & Hash, V] Map[K, V].allocate_seeded#0 [string, std.collections.deque.Deque[*std.net.ScriptedUdp]]
 std/rt.alloc/release_known#0
 std/rt.alloc/alloc_class#0
 std/rt.hash/hash_key#0 [&string]
@@ -690,8 +691,8 @@ std/hash_crc32_internal/init.init#0
 std/net/impl TcpStream for ScriptedStream.write#0
 std/rt.loan/loan_unshare#0
 std/rt.entry/host_provider#0 [Console]
+std/collections.map/impl[K < Eq & Hash, V] Map[K, V].allocate_seeded#0 [string, List[string]]
 std/rt.alloc/retain_known#0
-std/rt.memory/room#0
 std/rt.alloc/alloc#0
 std/float_text_internal/init.init#0
 std/rt.cycle/release#0
@@ -723,7 +724,6 @@ std/collections.map/impl[K < Eq & Hash, V] Drop for Map[K, V].drop#0 [string, st
 std/net/impl Net for ScriptedNet.connect#0
 std/rt.cycle/collect#0
 std/rt.cycle/due#0
-std/collections.map/impl[K < Eq & Hash, V] Map[K, V].with_capacity_seeded#0 [string, std.collections.deque.Deque[std.net.ScriptedConnection]]
 std/rt.alloc/take#0
 std/rt.loan/loan_share#0
 std/rt.alloc/release_value#0 [std.collections.map.MapSlot[string, std.collections.deque.Deque[std.net.ScriptedConnection]]]
@@ -732,7 +732,6 @@ std/rt.alloc/release_value#0 [std.rt.memory.Buffer[string]]
 std/rt.alloc/release_value#0 [List[string]]
 std/rt.alloc/release_value#0 [Map[string, std.collections.deque.Deque[*mut std.net.ScriptedUdp]]]
 std/rt.alloc/release_value#0 [std.net.ScriptedNet]
-std/rt.alloc/release_value#0 [Map[string, List[string]]]
 std/rt.alloc/release_value#0 [List[std.net.ScriptedConnection?]]
 std/rt.alloc/release_value#0 [std.collections.map.MapSlot[string, std.collections.deque.Deque[*std.net.ScriptedUdp]]]
 std/rt.alloc/release_value#0 [std.collections.deque.Deque[*std.net.ScriptedUdp]]
@@ -742,6 +741,7 @@ std/rt.alloc/release_value#0 [(usize, std.collections.deque.Deque[std.net.Script
 std/rt.alloc/release_value#0 [std.collections.deque.Deque[std.net.ScriptedConnection]?]
 std/rt.alloc/release_value#0 [std.collections.list.ListIntoIter[u8]]
 std/rt.alloc/release_value#0 [std.collections.deque.Deque[std.net.ScriptedConnection]]
+std/rt.alloc/release_value#0 [Map[string, List[string]]]
 std/rt.alloc/release_value#0 [std.collections.map.MapSlot[string, List[string]]]
 std/rt.alloc/release_value#0 [Map[string, std.collections.deque.Deque[std.net.ScriptedConnection]]]
 std/rt.alloc/release_value#0 [Result[(), std.net.NetError]]

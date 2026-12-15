@@ -2,7 +2,6 @@
 (module
   (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "release_value[List[List[f64]]]" (func $"release_value[List[List[f64]]]" (param i32)))
-  (import "fixture" "room" (func $room (param i32 i32 i32) (result i32)))
   (import "fixture" "impl[T] List[T].reserve_for[List[f64]]" (func $"impl[T] List[T].reserve_for[List[f64]]" (param i32 i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
@@ -130,13 +129,15 @@
     i32.add
     global.set $stack
   )
-  (func $grow (param $t i32) (local $t0 i32) (local $size i32) (local $t1 i32)
+  (func $grow (param $t i32) (local $alignment i32) (local $size i32) (local $t0 i32)
     ;; 9 |     t.push([])
-    i32.const 0
     i32.const 8
-    i32.const 8
-    call $room
-    local.set $t0
+    local.set $alignment
+    block
+      block
+        br 1
+      end
+    end
     local.get $t
     i32.load $heap offset=8
     local.set $size
@@ -153,7 +154,7 @@
       if
         i32.const 16 ;; &"heap-exhausted"
         i32.const 14
-        i32.const 65 ;; &"collection capacity does not fit the address space"
+        i32.const 95 ;; &"collection capacity does not fit the address space"
         i32.const 50
         i32.const 0
         call_indirect $table0 (param i32 i32 i32 i32)
@@ -171,13 +172,13 @@
     i32.const 12
     i32.mul
     i32.add
-    local.tee $t1
-    local.get $t0
+    local.tee $t0
+    local.get $alignment
     i32.store $heap
-    local.get $t1
+    local.get $t0
     i32.const 0
     i32.store $heap offset=4
-    local.get $t1
+    local.get $t0
     i32.const 0
     i32.store $heap offset=8
     local.get $t

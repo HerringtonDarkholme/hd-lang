@@ -71,7 +71,6 @@ std/collections.list/impl ByteBuffer for List[u8].take_text#0
 std/rt.entry/host_provider#0 [Console]
 std/encoding.json/impl[P < TextPolicy, L < TextLayout] Serializer for TextWriter[P, L].end_variant#0 [std.encoding.json.TrustedText, std.encoding.json.CompactLayout]
 std/rt.alloc/retain_known#0
-std/rt.memory/room#0
 std/rt.alloc/alloc#0
 std/float_text_internal/init.init#0
 std/rt.bytes/impl TextRoom.grow#0

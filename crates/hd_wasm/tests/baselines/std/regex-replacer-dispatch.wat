@@ -8,7 +8,6 @@
   (import "fixture" "locate" (func $locate (param i32 i32) (result i32)))
   (import "fixture" "advance" (func $advance (param i32) (result i32)))
   (import "fixture" "rt:release_ref'1" (func $rt:release_ref'1 (param i32)))
-  (import "fixture" "room" (func $room (param i32 i32 i32) (result i32)))
   (import "fixture" "rt:new/class-3" (func $rt:new/class-3 (param i32 i32) (result i32)))
   (import "fixture" "impl TextBuffer #2.grow_bytes" (func $"impl TextBuffer #2.grow_bytes" (param i32 i32)))
   (import "fixture" "rt:memory_copy/0/0" (func $rt:memory_copy/0/0 (param i32 i32 i32)))
@@ -121,11 +120,13 @@
           end
           br 1
         end
-        i32.const 0
         i32.const 1
-        i32.const 1
-        call $room
         local.set $t11
+        block
+          block
+            br 1
+          end
+        end
         i32.const 36
         i32.const 1
         call $rt:new/class-3
@@ -786,11 +787,13 @@
             end
             br 1
           end
-          i32.const 0
           i32.const 1
-          i32.const 1
-          call $room
           local.set $t11
+          block
+            block
+              br 1
+            end
+          end
           i32.const 36
           i32.const 1
           call $rt:new/class-3

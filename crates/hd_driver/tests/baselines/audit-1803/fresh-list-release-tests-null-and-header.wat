@@ -5,7 +5,7 @@
   (import "fixture" "println[string]" (func $"println[string]" (param i32 i32 i32 i32)))
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "rt:panic" (func $rt:panic))
-  (import "fixture" "room" (func $room (param i32 i32 i32) (result i32)))
+  (import "fixture" "alloc" (func $alloc (param i32) (result i32)))
   (import "fixture" "impl[T] List[T].push[usize]" (func $"impl[T] List[T].push[usize]" (param i32 i32)))
   (import "fixture" "rt:release_spilled" (func $rt:release_spilled (param i32 i32 i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
@@ -66,7 +66,7 @@
       call $rt:release_ref
     end
   )
-  (func $fresh (result i32) (local $xs.len i32) (local $t0 i32)
+  (func $fresh (result i32) (local $block i32) (local $t0 i32)
     ;; 11 |     xs := [1, 2, 3]
     global.get $stack
     global.get $stack_limit
@@ -82,16 +82,23 @@
     i32.sub
     local.tee $t0
     global.set $stack
-    i32.const 3
-    i32.const 4
-    i32.const 4
-    call $room
-    local.set $xs.len
+    i32.const 20
+    call $alloc
+    local.tee $block
+    i32.const 1
+    i32.store $heap
+    local.get $block
+    i32.const 0
+    i32.store $heap offset=4
+    local.get $block
+    i32.const 8
+    i32.add
+    local.set $block
     local.get $t0
     i64.const 0
     i64.store $heap
     local.get $t0
-    local.get $xs.len
+    local.get $block
     i32.store $heap offset=8
     local.get $t0
     i32.const 3
@@ -144,10 +151,10 @@
     local.get $t0
     i32.const 0
     i32.store $heap offset=16
-    local.tee $xs.len
+    local.tee $block
     call $rt:release_spilled
     ;; 13 |     ys.len()
-    local.get $xs.len
+    local.get $block
     ;; 11 |     xs := [1, 2, 3]
     local.get $t0
     i32.const 40

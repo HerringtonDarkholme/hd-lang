@@ -27,9 +27,46 @@ fn reserve(n: usize) -> usize:
     room(n, 1, 1)
 > std/rt_tests.stage_case/reserve
 >   local $0 n: usize [param read]
+>   local $1 capacity: usize [read]
+>   local $4 bytes: u64 [:= read assigned]
+>   local $5 block: usize [:= read assigned]
 >   %0 = Read copy [$0] : usize
->   %1 = Call std/rt.memory/room[] (%0, 1:usize, 1:usize) tail : usize
->   %2 = Block %1 : usize
+>   %1 = Store [$1] %0 : ()
+>   %2 = Block - : ()
+>   %3 = Block - : ()
+>   %4 = Read copy [$1] : usize
+>   %5 = Prim Conv [%4] : u64
+>   %6 = Block - : ()
+>   %7 = Coerce 1:u64 [Identity -] : u64
+>   %8 = Prim Mul [%5 %7] : u64
+>   %9 = Store [$4] %8 : ()
+>   %10 = Read copy [$4] : u64
+>   %11 = Prim Eq [%10 0:u64] : bool
+>   %12 = Block - : ()
+>   %13 = Break L0 1:usize : never
+>   %14 = Block - : never
+>   %15 = If %11 [%14 -] : ()
+>   %16 = Read copy [$4] : u64
+>   %17 = Prim Gt [%16 4294836224:u64] : bool
+>   %18 = Call std/rt.memory/panic_with[] ("heap-exhausted", "a buffer does not fit the heap") : never
+>   %19 = Block - : never
+>   %20 = If %17 [%19 -] : ()
+>   %21 = Read copy [$4] : u64
+>   %22 = Prim Conv [%21] : usize
+>   %23 = Prim Add [%22 8:usize] : usize
+>   %24 = Call std/rt.alloc/alloc[] (%23) : usize
+>   %25 = Store [$5] %24 : ()
+>   %26 = Read copy [$5] : usize
+>   %27 = Call std/rt.memory/store_u32[] (%26, 1:u32) : ()
+>   %28 = Read copy [$5] : usize
+>   %29 = Prim Add [%28 4:usize] : usize
+>   %30 = Call std/rt.memory/store_u32[] (%29, 0:u32) : ()
+>   %31 = Read copy [$5] : usize
+>   %32 = Prim Add [%31 8:usize] : usize
+>   %33 = Break L0 %32 : never
+>   %34 = Block - : usize
+>   %35 = Scope %34 [] : usize
+>   %36 = Block %35 : usize
 >   summary kept []
 @inline(.Never)
 fn release(p: usize) -> void:
@@ -97,20 +134,54 @@ fn direct_room(h: &Header, n: usize) -> usize:
 >   local $0 h: &Header [param read]
 >   local $1 n: usize [param read]
 >   local $2 before: usize [:= read assigned]
->   local $4 $load: usize [read assigned]
+>   local $4 capacity: usize [read]
+>   local $7 bytes: u64 [:= read assigned]
+>   local $8 block: usize [:= read assigned]
 >   %0 = Read copy [*$0 .size] : usize
->   %1 = Store [$4] %0 : ()
->   %2 = Read copy [$4] : usize
->   %3 = Store [$2] %2 : ()
->   %10 = Block %9 : usize
+>   %1 = Store [$2] %0 : ()
+>   %42 = Block %41 : usize
     p := room(n, 1, 1)
->   %4 = Read copy [$1] : usize
->   %5 = Call std/rt.memory/room[] (%4, 1:usize, 1:usize) : usize
+>   %2 = Read copy [$1] : usize
+>   %3 = Store [$4] %2 : ()
+>   %4 = Block - : ()
+>   %5 = Block - : ()
+>   %6 = Read copy [$4] : usize
+>   %7 = Prim Conv [%6] : u64
+>   %8 = Block - : ()
+>   %9 = Coerce 1:u64 [Identity -] : u64
+>   %10 = Prim Mul [%7 %9] : u64
+>   %11 = Store [$7] %10 : ()
+>   %12 = Read copy [$7] : u64
+>   %13 = Prim Eq [%12 0:u64] : bool
+>   %14 = Block - : ()
+>   %15 = Break L0 1:usize : never
+>   %16 = Block - : never
+>   %17 = If %13 [%16 -] : ()
+>   %18 = Read copy [$7] : u64
+>   %19 = Prim Gt [%18 4294836224:u64] : bool
+>   %20 = Call std/rt.memory/panic_with[] ("heap-exhausted", "a buffer does not fit the heap") : never
+>   %21 = Block - : never
+>   %22 = If %19 [%21 -] : ()
+>   %23 = Read copy [$7] : u64
+>   %24 = Prim Conv [%23] : usize
+>   %25 = Prim Add [%24 8:usize] : usize
+>   %26 = Call std/rt.alloc/alloc[] (%25) : usize
+>   %27 = Store [$8] %26 : ()
+>   %28 = Read copy [$8] : usize
+>   %29 = Call std/rt.memory/store_u32[] (%28, 1:u32) : ()
+>   %30 = Read copy [$8] : usize
+>   %31 = Prim Add [%30 4:usize] : usize
+>   %32 = Call std/rt.memory/store_u32[] (%31, 0:u32) : ()
+>   %33 = Read copy [$8] : usize
+>   %34 = Prim Add [%33 8:usize] : usize
+>   %35 = Break L0 %34 : never
+>   %36 = Block - : usize
+>   %37 = Scope %36 [] : usize
     before + h.size + p
->   %6 = Read copy [$2] : usize
->   %7 = Read copy [$4] : usize
->   %8 = Prim Add [%6 %7] : usize
->   %9 = Prim Add [%8 %5] : usize
+>   %38 = Read copy [$2] : usize
+>   %39 = Read copy [*$0 .size] : usize
+>   %40 = Prim Add [%38 %39] : usize
+>   %41 = Prim Add [%40 %37] : usize
 >   summary kept []
 
 fn wrapped_room(h: &Header, n: usize) -> usize:
@@ -292,9 +363,46 @@ fn reserve(n: usize) -> usize:
     room(n, 1, 1)
 > std/rt_tests.stage_case/reserve
 >   local $0 n: usize [param read]
+>   local $1 capacity: usize [read]
+>   local $4 bytes: u64 [:= read assigned]
+>   local $5 block: usize [:= read assigned]
 >   %0 = Read copy [$0] : usize
->   %1 = Call std/rt.memory/room[] (%0, 1:usize, 1:usize) tail : usize
->   %2 = Block %1 : usize
+>   %1 = Store [$1] %0 : ()
+>   %2 = Block - : ()
+>   %3 = Block - : ()
+>   %4 = Read copy [$1] : usize
+>   %5 = Prim Conv [%4] : u64
+>   %6 = Block - : ()
+>   %7 = Coerce 1:u64 [Identity -] : u64
+>   %8 = Prim Mul [%5 %7] : u64
+>   %9 = Store [$4] %8 : ()
+>   %10 = Read copy [$4] : u64
+>   %11 = Prim Eq [%10 0:u64] : bool
+>   %12 = Block - : ()
+>   %13 = Break L0 1:usize : never
+>   %14 = Block - : never
+>   %15 = If %11 [%14 -] : ()
+>   %16 = Read copy [$4] : u64
+>   %17 = Prim Gt [%16 4294836224:u64] : bool
+>   %18 = Call std/rt.memory/panic_with[] ("heap-exhausted", "a buffer does not fit the heap") : never
+>   %19 = Block - : never
+>   %20 = If %17 [%19 -] : ()
+>   %21 = Read copy [$4] : u64
+>   %22 = Prim Conv [%21] : usize
+>   %23 = Prim Add [%22 8:usize] : usize
+>   %24 = Call std/rt.alloc/alloc[] (%23) : usize
+>   %25 = Store [$5] %24 : ()
+>   %26 = Read copy [$5] : usize
+>   %27 = Call std/rt.memory/store_u32[] (%26, 1:u32) : ()
+>   %28 = Read copy [$5] : usize
+>   %29 = Prim Add [%28 4:usize] : usize
+>   %30 = Call std/rt.memory/store_u32[] (%29, 0:u32) : ()
+>   %31 = Read copy [$5] : usize
+>   %32 = Prim Add [%31 8:usize] : usize
+>   %33 = Break L0 %32 : never
+>   %34 = Block - : usize
+>   %35 = Scope %34 [] : usize
+>   %36 = Block %35 : usize
 >   summary kept []
 @inline(.Never)
 fn release(p: usize) -> void:
@@ -362,20 +470,54 @@ fn direct_room(h: &Header, n: usize) -> usize:
 >   local $0 h: &Header [param read]
 >   local $1 n: usize [param read]
 >   local $2 before: usize [:= read assigned]
->   local $4 $load: usize [read assigned]
+>   local $4 capacity: usize [read]
+>   local $7 bytes: u64 [:= read assigned]
+>   local $8 block: usize [:= read assigned]
 >   %0 = Read copy [*$0 .size] : usize
->   %1 = Store [$4] %0 : ()
->   %2 = Read copy [$4] : usize
->   %3 = Store [$2] %2 : ()
->   %10 = Block %9 : usize
+>   %1 = Store [$2] %0 : ()
+>   %42 = Block %41 : usize
     p := room(n, 1, 1)
->   %4 = Read copy [$1] : usize
->   %5 = Call std/rt.memory/room[] (%4, 1:usize, 1:usize) : usize
+>   %2 = Read copy [$1] : usize
+>   %3 = Store [$4] %2 : ()
+>   %4 = Block - : ()
+>   %5 = Block - : ()
+>   %6 = Read copy [$4] : usize
+>   %7 = Prim Conv [%6] : u64
+>   %8 = Block - : ()
+>   %9 = Coerce 1:u64 [Identity -] : u64
+>   %10 = Prim Mul [%7 %9] : u64
+>   %11 = Store [$7] %10 : ()
+>   %12 = Read copy [$7] : u64
+>   %13 = Prim Eq [%12 0:u64] : bool
+>   %14 = Block - : ()
+>   %15 = Break L0 1:usize : never
+>   %16 = Block - : never
+>   %17 = If %13 [%16 -] : ()
+>   %18 = Read copy [$7] : u64
+>   %19 = Prim Gt [%18 4294836224:u64] : bool
+>   %20 = Call std/rt.memory/panic_with[] ("heap-exhausted", "a buffer does not fit the heap") : never
+>   %21 = Block - : never
+>   %22 = If %19 [%21 -] : ()
+>   %23 = Read copy [$7] : u64
+>   %24 = Prim Conv [%23] : usize
+>   %25 = Prim Add [%24 8:usize] : usize
+>   %26 = Call std/rt.alloc/alloc[] (%25) : usize
+>   %27 = Store [$8] %26 : ()
+>   %28 = Read copy [$8] : usize
+>   %29 = Call std/rt.memory/store_u32[] (%28, 1:u32) : ()
+>   %30 = Read copy [$8] : usize
+>   %31 = Prim Add [%30 4:usize] : usize
+>   %32 = Call std/rt.memory/store_u32[] (%31, 0:u32) : ()
+>   %33 = Read copy [$8] : usize
+>   %34 = Prim Add [%33 8:usize] : usize
+>   %35 = Break L0 %34 : never
+>   %36 = Block - : usize
+>   %37 = Scope %36 [] : usize
     before + h.size + p
->   %6 = Read copy [$2] : usize
->   %7 = Read copy [$4] : usize
->   %8 = Prim Add [%6 %7] : usize
->   %9 = Prim Add [%8 %5] : usize
+>   %38 = Read copy [$2] : usize
+>   %39 = Read copy [*$0 .size] : usize
+>   %40 = Prim Add [%38 %39] : usize
+>   %41 = Prim Add [%40 %37] : usize
 >   summary kept []
 
 fn wrapped_room(h: &Header, n: usize) -> usize:

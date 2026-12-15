@@ -10,7 +10,7 @@
   (import "fixture" "hd:rt/fact" (func $hd:rt/fact (param i32)))
   (import "fixture" "rt:panic'2" (func $rt:panic'2))
   (import "fixture" "rt:new/class-1" (func $rt:new/class-1 (param i32 i32) (result i32)))
-  (import "fixture" "room" (func $room (param i32 i32 i32) (result i32)))
+  (import "fixture" "alloc" (func $alloc (param i32) (result i32)))
   (import "fixture" "impl[T] FromListLiteral[T] for List[T].literal_push[*std.meta.Inspectable]" (func $"impl[T] FromListLiteral[T] for List[T].literal_push[*std.meta.Inspectable]" (param i32 i32 i32)))
   (import "fixture" "rt:new/class-3" (func $rt:new/class-3 (param i32 i32) (result i32)))
   (import "fixture" "evaluations" (global $evaluations (mut i32)))
@@ -445,7 +445,7 @@
     end
     i32.const 0
   )
-  (func $"Marked.structure member facts 0 0" (result i32) (local $t1 i32) (local $t2 i32) (local $t0 i32) (local $t3 i32) (local $t4 i32)
+  (func $"Marked.structure member facts 0 0" (result i32) (local $block i32) (local $t1 i32) (local $t0 i32) (local $t2 i32) (local $t3 i32)
     ;; 35 | @derive(Eq)
     global.get $stack
     global.get $stack_limit
@@ -466,18 +466,18 @@
     i32.eq
     if
       global.get $"Marked.structure member facts 0 0#once"
-      local.tee $t1
+      local.tee $block
       if
-        local.get $t1
+        local.get $block
         i32.const 8
         i32.sub
         i32.load $heap
         if
-          local.get $t1
+          local.get $block
           call $retain_known
         end
       end
-      local.get $t1
+      local.get $block
       local.get $t0
       i32.const 40
       i32.add
@@ -505,26 +505,33 @@
     i32.add
     global.set $evaluations
     global.get $evaluations
-    local.set $t1
+    local.set $block
     ;; 35 | @derive(Eq)
     i32.const 4
     i32.const 0
     call $rt:new/class-1
-    local.tee $t2
+    local.tee $t1
     ;; 37 |     @stamp()
-    local.get $t1
+    local.get $block
     i32.store $heap
     ;; 35 | @derive(Eq)
+    i32.const 16
+    call $alloc
+    local.tee $block
     i32.const 1
+    i32.store $heap
+    local.get $block
+    i32.const 0
+    i32.store $heap offset=4
+    local.get $block
     i32.const 8
-    i32.const 4
-    call $room
-    local.set $t1
+    i32.add
+    local.set $block
     local.get $t0
     i64.const 0
     i64.store $heap
     local.get $t0
-    local.get $t1
+    local.get $block
     i32.store $heap offset=8
     local.get $t0
     i32.const 1
@@ -551,19 +558,19 @@
     i32.const 8
     i32.add
     ;; 37 |     @stamp()
-    local.get $t2
+    local.get $t1
     ;; 35 | @derive(Eq)
     i32.const 624 ;; &vtable[rt:type_id]
     call $"impl[T] FromListLiteral[T] for List[T].literal_push[*std.meta.Inspectable]"
     local.get $t0
     i32.load $heap offset=8
-    local.set $t1
+    local.set $block
     local.get $t0
     i32.load $heap offset=12
-    local.set $t2
+    local.set $t1
     local.get $t0
     i32.load $heap offset=16
-    local.set $t3
+    local.set $t2
     local.get $t0
     i32.const 0
     i32.store $heap offset=8
@@ -576,42 +583,42 @@
     i32.const 32
     i32.const -2147483647
     call $rt:new/class-3
-    local.tee $t4
-    local.get $t1
+    local.tee $t3
+    local.get $block
     i32.store $heap
-    local.get $t4
-    local.get $t2
-    i32.store $heap offset=4
-    local.get $t4
     local.get $t3
+    local.get $t1
+    i32.store $heap offset=4
+    local.get $t3
+    local.get $t2
     i32.store $heap offset=8
-    local.get $t4
+    local.get $t3
     i32.const 1
     i32.store $heap offset=12
-    local.get $t4
+    local.get $t3
     i32.const 1
     i32.store $heap offset=16
-    local.get $t4
+    local.get $t3
     i32.const 1
     i32.store $heap offset=20
-    local.get $t4
+    local.get $t3
     i32.const 1
     i32.store $heap offset=24
-    local.get $t4
+    local.get $t3
     i32.const 1
     i32.store $heap offset=28
-    local.get $t4
+    local.get $t3
     if
-      local.get $t4
+      local.get $t3
       i32.const 8
       i32.sub
       i32.load $heap
       if
-        local.get $t4
+        local.get $t3
         call $retain_known
       end
     end
-    local.get $t4
+    local.get $t3
     global.set $"Marked.structure member facts 0 0#once"
     i32.const 1
     global.set $"Marked.structure member facts 0 0#once.1"
@@ -621,7 +628,7 @@
     i32.const -1
     i32.add
     global.set $forbid
-    local.get $t4
+    local.get $t3
     local.get $t0
     i32.const 40
     i32.add

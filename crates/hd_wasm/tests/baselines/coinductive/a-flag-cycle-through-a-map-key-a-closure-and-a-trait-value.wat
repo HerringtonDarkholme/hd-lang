@@ -112,7 +112,7 @@
     i64.store $heap offset=88
     local.get $t0
     ;; 43 |         bump := fn(n: i32) -> i32:
-    i32.const 2
+    i32.const 3
     ;; 52 |         apply(bump, seen.get(&Key { id: +1 }).copied().unwrap_or(0)) + sized().size() > 0 && Tree::regular()
     i32.store $heap offset=96
     local.get $t0

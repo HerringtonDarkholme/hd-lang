@@ -466,7 +466,6 @@
 == @build: release
 (module
   (import "fixture" "rt:panic" (func $rt:panic))
-  (import "fixture" "room" (func $room (param i32 i32 i32) (result i32)))
   (import "fixture" "rt:new/class-3" (func $rt:new/class-3 (param i32 i32) (result i32)))
   (import "fixture" "impl StringBuilder.reserve" (func $"impl StringBuilder.reserve" (param i32 i32)))
   (import "fixture" "impl Iterator[char] for Chars.next" (func $"impl Iterator[char] for Chars.next" (param i32) (result i32)))
@@ -650,11 +649,13 @@
     i32.sub
     local.tee $t0
     global.set $stack
-    i32.const 0
     i32.const 1
-    i32.const 1
-    call $room
     local.set $t1
+    block
+      block
+        br 1
+      end
+    end
     i32.const 36
     i32.const 1
     call $rt:new/class-3

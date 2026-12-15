@@ -15,7 +15,7 @@
   (import "fixture" "rt:release_ref'2" (func $rt:release_ref'2 (param i32)))
   (import "fixture" "rt:frame'3" (func $rt:frame'3 (result i32)))
   (import "fixture" "rt:new/class-3" (func $rt:new/class-3 (param i32 i32) (result i32)))
-  (import "fixture" "room" (func $room (param i32 i32 i32) (result i32)))
+  (import "fixture" "alloc" (func $alloc (param i32) (result i32)))
   (import "fixture" "impl[T] Iterator[T] for ListIntoIter[T].next[string]" (func $"impl[T] Iterator[T] for ListIntoIter[T].next[string]" (param i32) (result i32 i32)))
   (import "fixture" "impl[T] List[T].reserve_for[Suspend[string]]" (func $"impl[T] List[T].reserve_for[Suspend[string]]" (param i32 i32)))
   (import "fixture" "all_list[string]" (func $"all_list[string]" (param i32 i32 i32 i32) (result i32 i32 i32 i32)))
@@ -1031,7 +1031,7 @@
     ;; 24 |     step := fn!() -> void: pass
     call $rt:frame'3
   )
-  (func $all'1 (param $frame i32) (param $keys.buffer.ptr i32) (param $keys.buffer.capacity i32) (param $keys.len i32) (result i32 i32) (local $r i32) (local $t3 i32) (local $count i32) (local $self.buffer.ptr i32) (local $self.buffer.capacity i32) (local $size i32) (local $t0 i32) (local $t2 i32) (local $t1 i32)
+  (func $all'1 (param $frame i32) (param $keys.buffer.ptr i32) (param $keys.buffer.capacity i32) (param $keys.len i32) (result i32 i32) (local $r i32) (local $t3 i32) (local $count i32) (local $self.buffer.ptr i32) (local $self.buffer.capacity i32) (local $size i32) (local $bytes i64) (local $t0 i32) (local $t2 i32) (local $t1 i32)
     ;; 15 |     let tasks: List[Suspend[string]] = [for k in keys => fetch(k)]
     global.get $stack
     global.get $stack_limit
@@ -1159,16 +1159,51 @@
             local.get $keys.buffer.capacity
             i32.load $heap offset=8
             i32.sub
-            local.tee $self.buffer.ptr
+            local.set $self.buffer.ptr
             i32.const 4
-            i32.const 4
-            call $room
-            local.set $size
+            local.set $count
+            block
+              local.get $self.buffer.ptr
+              i64.extend_i32_u
+              i64.const 4
+              i64.mul
+              local.tee $bytes
+              i64.const 0
+              i64.eq
+              br_if 0
+              local.get $bytes
+              i64.const 4294836224
+              i64.gt_u
+              if
+                i32.const 16 ;; &"heap-exhausted"
+                i32.const 14
+                i32.const 65 ;; &"a buffer does not fit the heap"
+                i32.const 30
+                i32.const 14
+                call_indirect $table0 (param i32 i32 i32 i32)
+                unreachable
+              end
+              local.get $bytes
+              i32.wrap_i64
+              i32.const 8
+              i32.add
+              call $alloc
+              local.tee $count
+              i32.const 1
+              i32.store $heap
+              local.get $count
+              i32.const 0
+              i32.store $heap offset=4
+              local.get $count
+              i32.const 8
+              i32.add
+              local.set $count
+            end
             i32.const 32
             i32.const -2147483647
             call $rt:new/class-3
             local.tee $keys.buffer.ptr
-            local.get $size
+            local.get $count
             i32.store $heap
             local.get $keys.buffer.ptr
             local.get $self.buffer.ptr
@@ -1224,7 +1259,7 @@
                   if
                     i32.const 16 ;; &"heap-exhausted"
                     i32.const 14
-                    i32.const 65 ;; &"collection capacity does not fit the address space"
+                    i32.const 95 ;; &"collection capacity does not fit the address space"
                     i32.const 50
                     i32.const 14
                     call_indirect $table0 (param i32 i32 i32 i32)

@@ -10,7 +10,7 @@
   (import "fixture" "rt:cancel_leave" (func $rt:cancel_leave (param i32 i32)))
   (import "fixture" "rt:frame'1" (func $rt:frame'1 (result i32)))
   (import "fixture" "retain" (func $retain (param i32)))
-  (import "fixture" "room" (func $room (param i32 i32 i32) (result i32)))
+  (import "fixture" "alloc" (func $alloc (param i32) (result i32)))
   (import "fixture" "rt:new/class-3" (func $rt:new/class-3 (param i32 i32) (result i32)))
   (import "fixture" "impl[T] List[T].push[Suspend[usize]]" (func $"impl[T] List[T].push[Suspend[usize]]" (param i32 i32)))
   (import "fixture" "rt:release_ref'2" (func $rt:release_ref'2 (param i32)))
@@ -420,7 +420,7 @@
     end
     local.get $t0
   )
-  (func $main'1 (param $frame i32) (param $provider0 i32) (param $provider0.vtable i32) (param $provider1 i32) (param $provider1.vtable i32) (result i32) (local $at i32) (local $t3 i32) (local $value i64) (local $t0 i32) (local $t2 i32) (local $t1 i32)
+  (func $main'1 (param $frame i32) (param $provider0 i32) (param $provider0.vtable i32) (param $provider1 i32) (param $provider1.vtable i32) (result i32) (local $at i32) (local $t3 i32) (local $bytes i64) (local $t0 i32) (local $t2 i32) (local $t1 i32)
     ;; 20 |     println("${race!(slow("x"), quick())}")
     global.get $stack
     global.get $stack_limit
@@ -500,10 +500,17 @@
             i32.load $heap offset=12
             call $quick'2
             local.set $provider0.vtable
-            i32.const 2
-            i32.const 4
-            i32.const 4
-            call $room
+            i32.const 16
+            call $alloc
+            local.tee $provider1.vtable
+            i32.const 1
+            i32.store $heap
+            local.get $provider1.vtable
+            i32.const 0
+            i32.store $heap offset=4
+            local.get $provider1.vtable
+            i32.const 8
+            i32.add
             local.set $provider1.vtable
             i32.const 32
             i32.const -2147483647
@@ -711,7 +718,7 @@
           end
           local.get $provider1
           i64.extend_i32_u
-          local.tee $value
+          local.tee $bytes
           call $unsigned_width
           local.tee $provider0.vtable
           local.tee $provider1.vtable
@@ -732,7 +739,7 @@
               i32.const 1
               i32.sub
               local.tee $provider0.vtable
-              local.get $value
+              local.get $bytes
               i64.const 10
               i64.rem_u
               i32.wrap_i64
@@ -741,10 +748,10 @@
               i32.const 48
               i32.add
               i32.store8 $heap
-              local.get $value
+              local.get $bytes
               i64.const 10
               i64.div_u
-              local.tee $value
+              local.tee $bytes
               i64.const 0
               i64.eq
               br_if 1
@@ -769,7 +776,7 @@
           local.get $frame
           local.get $frame
           i32.load $heap offset=12
-          i32.const 64
+          i32.const 64 ;; &"heap-exhausted"
           i32.or
           i32.store $heap offset=12
         end
@@ -805,7 +812,7 @@
       local.get $frame
       local.get $frame
       i32.load $heap offset=12
-      i32.const 64
+      i32.const 64 ;; &"heap-exhausted"
       i32.or
       i32.store $heap offset=12
       local.get $frame

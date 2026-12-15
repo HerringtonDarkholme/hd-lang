@@ -1978,7 +1978,6 @@
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "string_to_bytes" (func $string_to_bytes (param i32 i32) (result i32 i32 i32)))
   (import "fixture" "rt:panic" (func $rt:panic))
-  (import "fixture" "room" (func $room (param i32 i32 i32) (result i32)))
   (import "fixture" "impl[T] List[T].reserve_for[u8]" (func $"impl[T] List[T].reserve_for[u8]" (param i32 i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
@@ -2331,7 +2330,7 @@
     local.get $text
     call $rt:release_spilled
   )
-  (func $decode'1 (param $text.0 i32) (param $text.1 i32) (result i32 i32 i32) (local $bytes.buffer.ptr i32) (local $out.buffer.capacity i32) (local $out.buffer.ptr i32) (local $out.len i32) (local $at i32) (local $byte i32) (local $key i32) (local $t0 i32)
+  (func $decode'1 (param $text.0 i32) (param $text.1 i32) (result i32 i32 i32) (local $bytes.buffer.ptr i32) (local $out.buffer.capacity i32) (local $alignment i32) (local $out.len i32) (local $at i32) (local $byte i32) (local $key i32) (local $t0 i32)
     ;; 12 |     bytes := text.to_utf8()
     global.get $stack
     global.get $stack_limit
@@ -2354,11 +2353,13 @@
     local.set $text.1
     local.set $bytes.buffer.ptr
     ;; 13 |     let mut out: List[u8] = []
-    i32.const 0
     i32.const 1
-    i32.const 1
-    call $room
-    local.set $out.buffer.ptr
+    local.set $alignment
+    block
+      block
+        br 1
+      end
+    end
     ;; 15 |     while at < bytes.len():
     block
       loop
@@ -2442,7 +2443,7 @@
                 if
                   i32.const 64 ;; &"heap-exhausted"
                   i32.const 14
-                  i32.const 113 ;; &"collection capacity does not fit the address space"
+                  i32.const 143 ;; &"collection capacity does not fit the address space"
                   i32.const 50
                   i32.const 1
                   call_indirect $table0 (param i32 i32 i32 i32)
@@ -2456,7 +2457,7 @@
                 i64.const 0
                 i64.store $heap
                 local.get $t0
-                local.get $out.buffer.ptr
+                local.get $alignment
                 i32.store $heap offset=8
                 local.get $t0
                 local.get $out.buffer.capacity
@@ -2498,9 +2499,9 @@
                 i32.const 0
                 i32.store $heap offset=16
                 local.set $out.buffer.capacity
-                local.set $out.buffer.ptr
+                local.set $alignment
               end
-              local.get $out.buffer.ptr
+              local.get $alignment
               local.get $out.len
               i32.add
               local.get $byte
@@ -2531,7 +2532,7 @@
             if
               i32.const 64 ;; &"heap-exhausted"
               i32.const 14
-              i32.const 113 ;; &"collection capacity does not fit the address space"
+              i32.const 143 ;; &"collection capacity does not fit the address space"
               i32.const 50
               i32.const 1
               call_indirect $table0 (param i32 i32 i32 i32)
@@ -2545,7 +2546,7 @@
             i64.const 0
             i64.store $heap offset=40
             local.get $t0
-            local.get $out.buffer.ptr
+            local.get $alignment
             i32.store $heap offset=48
             local.get $t0
             local.get $out.buffer.capacity
@@ -2587,9 +2588,9 @@
             i32.const 0
             i32.store $heap offset=56
             local.set $out.buffer.capacity
-            local.set $out.buffer.ptr
+            local.set $alignment
           end
-          local.get $out.buffer.ptr
+          local.get $alignment
           local.get $out.len
           i32.add
           local.get $byte
@@ -2614,7 +2615,7 @@
     local.get $text.0
     call $rt:release_spilled
     ;; 23 |     out
-    local.get $out.buffer.ptr
+    local.get $alignment
     local.get $out.buffer.capacity
     local.get $out.len
     ;; 12 |     bytes := text.to_utf8()
@@ -2623,7 +2624,7 @@
     i32.add
     global.set $stack
   )
-  (func $decode'2 (param $text i32) (result i32 i32 i32) (local $bytes.buffer.ptr i32) (local $bytes.buffer.capacity i32) (local $out.buffer.capacity i32) (local $out.buffer.ptr i32) (local $out.len i32) (local $at i32) (local $byte i32) (local $key i32) (local $t0 i32)
+  (func $decode'2 (param $text i32) (result i32 i32 i32) (local $bytes.buffer.ptr i32) (local $bytes.buffer.capacity i32) (local $out.buffer.capacity i32) (local $alignment i32) (local $out.len i32) (local $at i32) (local $byte i32) (local $key i32) (local $t0 i32)
     ;; 12 |     bytes := text.to_utf8()
     global.get $stack
     global.get $stack_limit
@@ -2648,11 +2649,13 @@
     local.set $bytes.buffer.capacity
     local.set $bytes.buffer.ptr
     ;; 13 |     let mut out: List[u8] = []
-    i32.const 0
     i32.const 1
-    i32.const 1
-    call $room
-    local.set $out.buffer.ptr
+    local.set $alignment
+    block
+      block
+        br 1
+      end
+    end
     ;; 15 |     while at < bytes.len():
     block
       loop
@@ -2736,7 +2739,7 @@
                 if
                   i32.const 64 ;; &"heap-exhausted"
                   i32.const 14
-                  i32.const 113 ;; &"collection capacity does not fit the address space"
+                  i32.const 143 ;; &"collection capacity does not fit the address space"
                   i32.const 50
                   i32.const 1
                   call_indirect $table0 (param i32 i32 i32 i32)
@@ -2750,7 +2753,7 @@
                 i64.const 0
                 i64.store $heap
                 local.get $t0
-                local.get $out.buffer.ptr
+                local.get $alignment
                 i32.store $heap offset=8
                 local.get $t0
                 local.get $out.buffer.capacity
@@ -2792,9 +2795,9 @@
                 i32.const 0
                 i32.store $heap offset=16
                 local.set $out.buffer.capacity
-                local.set $out.buffer.ptr
+                local.set $alignment
               end
-              local.get $out.buffer.ptr
+              local.get $alignment
               local.get $out.len
               i32.add
               local.get $byte
@@ -2825,7 +2828,7 @@
             if
               i32.const 64 ;; &"heap-exhausted"
               i32.const 14
-              i32.const 113 ;; &"collection capacity does not fit the address space"
+              i32.const 143 ;; &"collection capacity does not fit the address space"
               i32.const 50
               i32.const 1
               call_indirect $table0 (param i32 i32 i32 i32)
@@ -2839,7 +2842,7 @@
             i64.const 0
             i64.store $heap offset=40
             local.get $t0
-            local.get $out.buffer.ptr
+            local.get $alignment
             i32.store $heap offset=48
             local.get $t0
             local.get $out.buffer.capacity
@@ -2881,9 +2884,9 @@
             i32.const 0
             i32.store $heap offset=56
             local.set $out.buffer.capacity
-            local.set $out.buffer.ptr
+            local.set $alignment
           end
-          local.get $out.buffer.ptr
+          local.get $alignment
           local.get $out.len
           i32.add
           local.get $byte
@@ -2908,7 +2911,7 @@
     local.get $text
     call $rt:release_spilled
     ;; 23 |     out
-    local.get $out.buffer.ptr
+    local.get $alignment
     local.get $out.buffer.capacity
     local.get $out.len
     ;; 12 |     bytes := text.to_utf8()

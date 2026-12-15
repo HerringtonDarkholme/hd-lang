@@ -2,13 +2,13 @@
 (module
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 2 funcref))
-  (func $captured (param $n i32) (result i32) (local $size i32) (local $counts.buffer.ptr i32) (local $found i32) (local $e i32) (local $value i32)
+  (func $captured (param $n i32) (result i32) (local $capacity'1 i32) (local $capacity'2 i32) (local $found i32) (local $e i32) (local $value i32)
     ;; ...
     ;; 17 |     for x in 0..e:
     i32.const 0
     local.set $n
     local.get $e
-    local.get $size
+    local.get $capacity'1
     i32.le_u
     if
       block
@@ -24,7 +24,7 @@
           local.set $n
     ;; 18 |         found += usize(counts[x])
           local.get $found
-          local.get $counts.buffer.ptr
+          local.get $capacity'2
           local.get $value
           i32.add
           i32.load8_u $heap
@@ -48,7 +48,7 @@
           local.set $n
     ;; 18 |         found += usize(counts[x])
           local.get $value
-          local.get $size
+          local.get $capacity'1
           i32.ge_u
           if
             i32.const 391 ;; &"index-out-of-bounds"
@@ -60,7 +60,7 @@
             unreachable
           end
           local.get $found
-          local.get $counts.buffer.ptr
+          local.get $capacity'2
           local.get $value
           i32.add
           i32.load8_u $heap

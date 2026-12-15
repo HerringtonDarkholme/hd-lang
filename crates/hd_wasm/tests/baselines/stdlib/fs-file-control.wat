@@ -7,7 +7,6 @@
   (import "fixture" "rt:new/class-1" (func $rt:new/class-1 (param i32 i32) (result i32)))
   (import "fixture" "impl MemoryOpenState #4.edit" (func $"impl MemoryOpenState #4.edit" (param i32 i32) (result i32 i32 i32)))
   (import "fixture" "rt:panic" (func $rt:panic))
-  (import "fixture" "room" (func $room (param i32 i32 i32) (result i32)))
   (import "fixture" "impl Seek for Cursor.seek" (func $"impl Seek for Cursor.seek" (param i32 i32 i64) (result i32 i32 i32 i64 i32)))
   (import "fixture" "release_value[std.io.Cursor]" (func $"release_value[std.io.Cursor]" (param i32)))
   (import "fixture" "tracing" (global $tracing (mut i32)))
@@ -97,7 +96,7 @@
     i32.eqz
     if
       i32.const 3
-      i32.const 2418 ;; &"file was not opened for writing"
+      i32.const 2448 ;; &"file was not opened for writing"
       i32.const 31
       return
     end
@@ -125,7 +124,7 @@
         br 1
       end
       i32.const 3
-      i32.const 2829 ;; &"file length exceeds the target address space"
+      i32.const 2859 ;; &"file length exceeds the target address space"
       i32.const 44
       local.set $t6
       local.set $t5
@@ -206,11 +205,13 @@
     i32.sub
     local.tee $t0
     global.set $stack
-    i32.const 0
     i32.const 1
-    i32.const 1
-    call $room
     local.set $t1
+    block
+      block
+        br 1
+      end
+    end
     local.get $t0
     i64.const 0
     i64.store $heap

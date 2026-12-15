@@ -641,7 +641,6 @@ app/main/read_after#0.cancel
 app/main/read_after#0.drop
 std/rt.entry/host_provider#0 [Console]
 std/rt.alloc/retain_known#0
-std/rt.memory/room#0
 std/rt.alloc/alloc#0
 std/float_text_internal/init.init#0
 std/rt.cycle/release#0

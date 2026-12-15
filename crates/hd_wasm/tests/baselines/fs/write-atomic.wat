@@ -12,7 +12,6 @@
   (import "fixture" "rt:frame'1" (func $rt:frame'1 (result i32)))
   (import "fixture" "retain" (func $retain (param i32)))
   (import "fixture" "rt:new/class-1" (func $rt:new/class-1 (param i32 i32) (result i32)))
-  (import "fixture" "room" (func $room (param i32 i32 i32) (result i32)))
   (import "fixture" "rt:new/class-3" (func $rt:new/class-3 (param i32 i32) (result i32)))
   (import "fixture" "Display.write[std.path.Path]" (func $"Display.write[std.path.Path]" (param i32 i32)))
   (import "fixture" "impl ByteBuffer for TextBuffer.take_text" (func $"impl ByteBuffer for TextBuffer.take_text" (param i32) (result i32 i32)))
@@ -725,16 +724,17 @@
                         i32.store $heap offset=24
                         local.get $t1
                         i32.load $heap offset=20
-                        i32.const 0
-                        i32.const 1
-                        i32.const 1
-                        call $room
-                        local.set $provider0
+                        local.set $t3
+                        block
+                          block
+                            br 1
+                          end
+                        end
                         i32.const 36
                         i32.const 2
                         call $rt:new/class-3
                         local.tee $t4
-                        local.get $provider0
+                        i32.const 1
                         i32.store $heap
                         local.get $t4
                         i32.const 0
@@ -760,6 +760,7 @@
                         local.get $t4
                         i32.const 1
                         i32.store $heap offset=32
+                        local.get $t3
                         local.get $t4
                         call $"Display.write[std.path.Path]"
                         local.get $t4
@@ -801,7 +802,7 @@
                         i32.const 761554990
                         i32.store $heap align=1
                         local.get $provider0
-                        i32.const 65 ;; &".hd-tmp"
+                        i32.const 95 ;; &".hd-tmp"
                         call $rt:release_ref'1
                         local.get $t4
                         if
