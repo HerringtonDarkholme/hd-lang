@@ -562,7 +562,14 @@ jobs:
           gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$id/zip" > target/cost-base/base.zip
           unzip -q -o target/cost-base/base.zip -d target/cost-base || echo "::warning::fetching main's measurement $id failed"
           echo "Ownership counts compared with main's measurement of ${sha:0:10} (merge base ${start:0:10})." | tee -a "$GITHUB_STEP_SUMMARY"
-          echo "cost_ok=$(git log --format=%B "$sha..HEAD" | sed -n 's/^Cost-OK: *//p' | head -n 1)" >> "$GITHUB_OUTPUT"
+          # Only this change's own commits may excuse its costs. A main
+          # commit between the stored measurement and the merge base excuses
+          # nothing here: rerun once main's measurement of the merge base is
+          # stored, or state the cost in this change's own Cost-OK.
+          if git log --format=%B "$sha..$start" | grep -q '^Cost-OK:'; then
+            echo "::warning::main's measurement ${sha:0:10} predates a main commit with Cost-OK; its cost counts against this change until main's run of ${start:0:10} is stored."
+          fi
+          echo "cost_ok=$(git log --format=%B "$start..HEAD" | sed -n 's/^Cost-OK: *//p' | head -n 1)" >> "$GITHUB_OUTPUT"
 
       - name: Compile benchmarks and compare conservative sites by reason
         if: ${{ !cancelled() }}
