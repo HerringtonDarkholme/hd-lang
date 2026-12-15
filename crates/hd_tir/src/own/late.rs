@@ -219,7 +219,12 @@ fn clear_between(b: &Body, l: u32, v: usize, i: usize, tables: &mut Tables) -> b
                 }
             }
             Tag::Intrinsic => match IntrinsicOp::from_u32(b.data[x][0]) {
-                Some(IntrinsicOp::StrIndex | IntrinsicOp::StrConcat | IntrinsicOp::StrEq) => {}
+                Some(
+                    IntrinsicOp::StrIndex
+                    | IntrinsicOp::StrConcat
+                    | IntrinsicOp::StrEq
+                    | IntrinsicOp::TagMap,
+                ) => {}
                 _ => return false,
             },
             Tag::Call | Tag::CallValue => writes = true,

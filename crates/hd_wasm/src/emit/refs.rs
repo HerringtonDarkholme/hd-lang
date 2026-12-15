@@ -15,7 +15,7 @@
 use crate::op::Op as I;
 use hd_base::hash::hash_map;
 use hd_base::{DefId, HashMap, StageResult};
-use hd_tir::ir::{NONE, Place, PlaceRoot, Proj, Ref, Tag};
+use hd_tir::ir::{IntrinsicOp, NONE, Place, PlaceRoot, Proj, Ref, Tag, TagMap};
 use hd_types::AdtId;
 use hd_types::{Ty, TyData};
 
@@ -1480,11 +1480,17 @@ fn place_field(step: Option<&Proj>) -> u32 {
 /// scrutinee; the root of a `Read` or `Ref` whose first step is a
 /// variant's payload; the root of a `LoanEnd` or `Drop`. Every other
 /// operand of `k` is a use of another kind.
-pub(super) fn part_use(b: &hd_tir::ir::Body, k: usize) -> Option<u32> {
+#[must_use]
+pub fn part_use(b: &hd_tir::ir::Body, k: usize) -> Option<u32> {
     let a = b.data[k][0];
     let tag = b.tags[k];
     match tag {
         Tag::SwitchTag => Some(a),
+        Tag::Intrinsic if IntrinsicOp::from_u32(a) == Some(IntrinsicOp::TagMap) => {
+            // Like SwitchTag this observes the snapshotted discriminant only.
+            // Keep !Copy payloads in place, including user Drop and counts.
+            TagMap::preview(b, b.data[k][1]).map(|(source, _)| source)
+        }
         Tag::Read | Tag::Ref | Tag::LoanEnd | Tag::Drop => {
             let p = b.view(a);
             let v = p.value()?;

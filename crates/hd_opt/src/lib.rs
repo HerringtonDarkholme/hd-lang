@@ -19,6 +19,7 @@ pub mod select;
 pub mod sroa;
 pub mod static_data;
 pub mod structure_specialize;
+pub mod tag_map;
 mod unused;
 pub mod value_flow;
 pub mod whole;

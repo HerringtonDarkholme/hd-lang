@@ -101,7 +101,7 @@ use hd_tir::ir::{
     Body, Callee, Coercion, IntrinsicOp, NONE, Op, Place, PlaceRoot, PrimOp, Proj, ReadMode, Ref,
     Tag, Topology, VecOp, Word, buckets, local_flags, ref_word, slots, u32_of,
 };
-use hd_types::Ty;
+use hd_types::{Prim, Ty};
 
 mod compare;
 #[cfg(test)]
@@ -494,6 +494,7 @@ struct Walk<'a> {
     seen: Vec<u8>,
     deciders: Vec<(u32, u32)>,
     decided: Vec<(u32, u32, u32)>,
+    mapped: Vec<(u32, u64)>,
     /// Per `Scope` that finishes only through one `Break`: the
     /// generations and the facts there, which hold after the `Scope`.
     carried: HashMap<u32, (Gen, Vec<(u32, Set)>)>,
@@ -505,6 +506,8 @@ struct Walk<'a> {
     /// The variant of each key that is a constructor's value
     /// (`NewVariant`), which no write changes.
     built: HashMap<u32, u32>,
+    given_nodes: HashSet<u32>,
+    given_generation: Option<Gen>,
     /// [`compare`]'s census and results.
     cmp: compare::State,
     /// Each local's one whole store and its value ([`single_stores`]).
@@ -557,19 +560,36 @@ fn fold_known(
 ) -> bool {
     // A fold needs a test.
     let compares = access.is_some() && compare::candidates(b);
-    if !compares && !b.tags.contains(&Tag::SwitchTag) {
+    let maps = (0..b.len()).any(|i| {
+        b.tags[i] == Tag::Intrinsic
+            && IntrinsicOp::from_u32(b.data[i][0]) == Some(IntrinsicOp::TagMap)
+    });
+    if !compares && !maps && !b.tags.contains(&Tag::SwitchTag) {
         return false;
     }
-    let (decided, cmp) = {
+    let (decided, cmp, mapped) = {
         let topo = Topology::new(b);
         let tree = Tree::new(b, &topo);
         let mut walk = Walk::new(b, &tree, access.filter(|_| compares));
         walk.seed(given);
         walk.kills(writes);
         walk.walk();
-        (walk.decided, walk.cmp)
+        (walk.decided, walk.cmp, walk.mapped)
     };
     let mut changed = cmp.apply(b);
+    for (row, bits) in mapped {
+        let i = row as usize;
+        let Some(bits) = mapped_bits(b.ty[i], bits) else {
+            continue;
+        };
+        let value = Ref::konst(u32_of(b.consts.len())).0;
+        b.consts.push((b.ty[i], bits));
+        let identity = b.push_record(&[Coercion::Identity as u32, NONE]);
+        b.tags[i] = Tag::Coerce;
+        b.data[i] = [value, identity];
+        changed = true;
+    }
+
     if decided.is_empty() {
         return changed;
     }
@@ -598,6 +618,22 @@ fn fold_known(
         unreached_arms(b, m);
     }
     changed
+}
+
+// Typed constants use the same sign-extended representation as folded
+// integer primitives. Arithmetic itself wraps at the emitted result width.
+fn mapped_bits(ty: Ty, bits: u64) -> Option<u64> {
+    Some(match *Prim::ALL.get(ty.0 as usize)? {
+        Prim::I8 => ((bits << 56).cast_signed() >> 56).cast_unsigned(),
+        Prim::I16 => ((bits << 48).cast_signed() >> 48).cast_unsigned(),
+        Prim::I32 => ((bits << 32).cast_signed() >> 32).cast_unsigned(),
+        Prim::I64 | Prim::U64 => bits,
+        Prim::U8 => bits & u64::from(u8::MAX),
+        Prim::U16 => bits & u64::from(u16::MAX),
+        Prim::U32 | Prim::Usize | Prim::Char => bits & u64::from(u32::MAX),
+        Prim::Bool if bits <= 1 => bits,
+        _ => return None,
+    })
 }
 
 /// Makes each arm of `match` `m` that no decision reaches any more hold
@@ -912,10 +948,13 @@ impl<'a> Walk<'a> {
             seen: vec![0; n],
             deciders: Vec::new(),
             decided: Vec::new(),
+            mapped: Vec::new(),
             carried: HashMap::default(),
             log: Vec::new(),
             opened: HashMap::default(),
             built: HashMap::default(),
+            given_nodes: HashSet::default(),
+            given_generation: None,
             cmp: compare::State::default(),
             single: Vec::new(),
             init: Vec::new(),
@@ -924,8 +963,16 @@ impl<'a> Walk<'a> {
         let init = initializers(b, tree, &single);
         walk.keys.fixed = fixed_locals(b, &init);
         for i in 0..n {
-            if b.tags[i] == Tag::SwitchTag
-                && let v = b.data[i][0]
+            let source = if b.tags[i] == Tag::SwitchTag {
+                Some(b.data[i][0])
+            } else if b.tags[i] == Tag::Intrinsic
+                && IntrinsicOp::from_u32(b.data[i][0]) == Some(IntrinsicOp::TagMap)
+            {
+                hd_tir::ir::TagMap::preview(b, b.data[i][1]).map(|(source, _)| source)
+            } else {
+                None
+            };
+            if let Some(v) = source
                 && Ref(v).as_inst().is_some()
                 && !walk.tested.contains_key(&v)
                 && let Some(k) = walk.value_key(v, &exposed, &single)
@@ -1165,6 +1212,7 @@ impl<'a> Walk<'a> {
                 node = self.keys.child(node, Step::Deref);
             }
             self.built.insert(node, g.variant);
+            self.given_nodes.insert(node);
         }
     }
 
@@ -1284,6 +1332,9 @@ impl<'a> Walk<'a> {
                         mem: self.fresh(),
                         loc: self.fresh(),
                     };
+                    if self.b.sub_root.first() == Some(&x) {
+                        self.given_generation = Some(self.now);
+                    }
                 } else {
                     self.enter(x, owner, p);
                 }
@@ -1292,6 +1343,10 @@ impl<'a> Walk<'a> {
             let tag = b.tags[i];
             if tag == Tag::SwitchTag {
                 self.switch(x, p);
+            } else if tag == Tag::Intrinsic
+                && IntrinsicOp::from_u32(b.data[i][0]) == Some(IntrinsicOp::TagMap)
+            {
+                self.tag_map(x, p);
             } else if tag == Tag::Break {
                 self.exit_by(i, p);
             } else if tag == Tag::Match {
@@ -1588,6 +1643,33 @@ impl<'a> Walk<'a> {
             } else {
                 return self.tree.exit[blk as usize];
             }
+        }
+    }
+
+    fn tag_map(&mut self, row: u32, preorder: u32) {
+        let i = row as usize;
+        let record = self.b.data[i][1];
+        let Some((source, _)) = hd_tir::ir::TagMap::preview(self.b, record) else {
+            return;
+        };
+        let Some(&(node, since)) = self.tested.get(&source) else {
+            return;
+        };
+        if !self.valid(node, self.stamps[since as usize]) {
+            return;
+        }
+        let built = (!self.given_nodes.contains(&node)
+            || self.given_generation.is_some_and(|at| self.valid(node, at)))
+        .then(|| self.built.get(&node).copied())
+        .flatten();
+        let variant = built.or_else(|| match self.lookup(node, preorder) {
+            Some(Set::In(mask)) if mask.is_power_of_two() => Some(mask.trailing_zeros()),
+            _ => None,
+        });
+        if let Some(variant) = variant
+            && let Some(bits) = hd_tir::ir::TagMap::at_record(self.b, record, variant)
+        {
+            self.mapped.push((row, bits));
         }
     }
 
@@ -2050,7 +2132,8 @@ fn kill(b: &Body, i: usize, watched: &[bool], writes: &dyn Fn(&Callee) -> bool) 
                 | IntrinsicOp::StrConcat
                 | IntrinsicOp::StrEq
                 | IntrinsicOp::ParamOwned
-                | IntrinsicOp::CellFlag,
+                | IntrinsicOp::CellFlag
+                | IntrinsicOp::TagMap,
             ) => 0,
             _ => MEM,
         },

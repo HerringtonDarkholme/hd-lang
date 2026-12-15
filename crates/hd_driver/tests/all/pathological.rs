@@ -1315,6 +1315,20 @@ fn enum_match(n: usize) -> String {
     s
 }
 
+// Runtime dispatch is a different subject from checker exhaustiveness:
+// constant-result arms may correctly become TagMap expressions (#3039).
+// Keep a live parameter in one arm so the backend must emit dispatch.
+// Three whole-string replacements are linear in generated source bytes.
+fn enum_dispatch(n: usize) -> String {
+    enum_match(n)
+        .replace(
+            "fn run(code: Code) -> i32:",
+            "fn run(code: Code, seed: i32) -> i32:",
+        )
+        .replace(".V0 => 0", ".V0 => seed")
+        .replace("run(Code.V0)", "run(Code.V0, 0)")
+}
+
 fn generic_instances(n: usize) -> String {
     format!(
         "struct Wrap[T]:\n    inner: T\n\nfn wrap[T](value: T) -> Wrap[T]:\n    Wrap {{ inner: value }}\n\nfn run(value: i32) -> i32:\n    nested := {}value{}\n    nested{}\n\npub fn main() -> void $ Console:\n    println(run(1))\n",
@@ -1955,7 +1969,7 @@ fn closure_capture_width_emitted_operators() -> Result<(), wasmparser::BinaryRea
 #[test]
 fn wide_match_dispatch_emitted_operators() -> Result<(), wasmparser::BinaryReaderError> {
     // The last exhaustive variant is the default, outside the indexed entries.
-    check_operators(enum_match, 500, 2000, 1999)
+    check_operators(enum_dispatch, 500, 2000, 1999)
 }
 
 #[test]
@@ -2308,12 +2322,18 @@ fn an_equality_chain_wider_than_a_br_table_splits_into_tables() {
 
 /// `programs/wide_enum/main.hd` with its enum's `n` variants, an arm for
 /// each in both matches, and the last variant for `LAST`: arm `Vk` gives
-/// `k ^ 1`.
+/// `k ^ 1`, with a live parameter for V1 so constant-match folding
+/// cannot replace runtime dispatch.
 fn wide_enum(n: u32) -> String {
     let (mut direct, mut optional, mut variants) = (String::new(), String::new(), String::new());
     for k in 0..n {
-        let _ = writeln!(direct, "        .V{k} => {}", k ^ 1);
-        let _ = writeln!(optional, "        .Some(.V{k}) => {}", k ^ 1);
+        let value = if k == 1 {
+            "seed".to_owned()
+        } else {
+            (k ^ 1).to_string()
+        };
+        let _ = writeln!(direct, "        .V{k} => {value}");
+        let _ = writeln!(optional, "        .Some(.V{k}) => {value}");
         let _ = writeln!(variants, "    V{k}");
     }
     include_str!("programs/wide_enum/main.hd")

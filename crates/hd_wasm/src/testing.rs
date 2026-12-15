@@ -129,7 +129,8 @@ pub mod emit {
         )
     }
     pub use crate::emit::{
-        Ctl, FrameRefs, OnceCell, int_range, integer_const, low_u32, magic31, operand_range,
+        Ctl, FrameRefs, OnceCell, emit_tag_table, int_range, integer_const, low_u32, magic31,
+        operand_range, tag_test_relation_for_testing,
     };
     pub mod borrow {
         pub use crate::emit::borrow::{ANY_FRAME, Borrows, CaptureOrigins};
@@ -141,7 +142,7 @@ pub mod emit {
         pub use crate::emit::value::constant_origin;
     }
     pub mod refs {
-        pub use crate::emit::refs::{bare_local, project_reference};
+        pub use crate::emit::refs::{bare_local, part_use, project_reference};
     }
     pub mod shape {
         pub use crate::emit::shape::{local_store, ref_local};
@@ -157,7 +158,7 @@ pub mod frame_referents {
     pub use crate::frame_referents::{Guard, Plan, Referent};
 }
 pub mod layout {
-    pub use crate::layout::{Discr, Enc, Leaf, Mem, flat_of, variant_steps};
+    pub use crate::layout::{Disc, Discr, Enc, Leaf, Mem, flat_of, read_discr, variant_steps};
 }
 pub mod module {
     /// Runs initializer null-release compaction without the other link passes.

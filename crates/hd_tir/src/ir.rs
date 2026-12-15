@@ -23,6 +23,7 @@ mod owned;
 mod root;
 mod slots;
 mod stores;
+mod tag_map;
 mod topo;
 mod view;
 pub(crate) use copy::{
@@ -35,6 +36,7 @@ pub(crate) use owned::{owned_guard, param_flag_starts};
 pub use root::{RootTables, root_places};
 pub use slots::{Loc, Role, Word, slot_words, slots};
 pub use stores::{FieldStores, LocalStores};
+pub use tag_map::{TagMap, TagTest};
 pub use topo::Topology;
 pub(crate) use topo::{for_blocks, inside};
 pub use view::{DEREF, PlaceView, Root, Steps, VARIANT};
@@ -588,10 +590,13 @@ pub enum IntrinsicOp {
     /// took, left empty: zeros where its values were, its enums still
     /// reading their variants (`own::elaborate`).
     Empty,
+    /// Internal pure mapping from an enum's logical variant to an integer.
+    /// Its value record is encoded by [`TagMap`], not a language intrinsic.
+    TagMap,
 }
 
 impl IntrinsicOp {
-    pub const ALL: [IntrinsicOp; 7] = [
+    pub const ALL: [IntrinsicOp; 8] = [
         IntrinsicOp::StrIndex,
         IntrinsicOp::StrConcat,
         IntrinsicOp::StrEq,
@@ -599,6 +604,7 @@ impl IntrinsicOp {
         IntrinsicOp::ParamOwned,
         IntrinsicOp::CellFlag,
         IntrinsicOp::Empty,
+        IntrinsicOp::TagMap,
     ];
 
     /// The bit of a `StrIndex` operation word that says a proof showed
@@ -3035,6 +3041,12 @@ pub fn verify_checked(b: &Body) -> Vec<VerifyError> {
         match tag {
             Tag::Intrinsic if IntrinsicOp::from_u32(a).is_none() => {
                 err(9, format!("unknown intrinsic {a}"));
+            }
+            Tag::Intrinsic
+                if IntrinsicOp::from_u32(a) == Some(IntrinsicOp::TagMap)
+                    && TagMap::decode(b, w).is_none() =>
+            {
+                err(9, "malformed internal tag map".to_owned());
             }
             Tag::SwitchInt if b.record(w).last().is_none_or(|d| *d == NONE) => {
                 err(11, format!("{} without a default", tag.name()));

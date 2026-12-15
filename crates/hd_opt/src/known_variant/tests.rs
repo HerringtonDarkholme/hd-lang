@@ -703,3 +703,158 @@ fn a_variant_stored_in_a_field_of_an_unborrowed_local_decides_the_match() {
         );
     }
 }
+
+fn tag_map_body(
+    plan: &hd_tir::ir::TagMap,
+    result: Ty,
+    variant: Option<u32>,
+    through: bool,
+    clobber: bool,
+) -> (Body, Vec<usize>) {
+    use hd_tir::ir::IntrinsicOp;
+    let pool = InternPool::new();
+    let mut b = TirBuilder::new(DefId::from_raw(200), BodyKind::Fn);
+    let root = b.open_block();
+    let ty = if through {
+        pool.reference(ENUM, false, false)
+    } else {
+        ENUM
+    };
+    let local = variant
+        .is_none()
+        .then(|| b.local(ty, Symbol::NONE, local_flags::PARAM, N));
+    let mut sources = Vec::new();
+    let mut maps = Vec::new();
+    for at in 0..2 {
+        if at == 1 && clobber {
+            b.call(
+                &Callee::Item {
+                    def: DefId::from_raw(201),
+                    targs: TyList::EMPTY,
+                },
+                &[],
+                Providers::None,
+                Ty::VOID,
+                N,
+            );
+        }
+        let source = if let Some(variant) = variant {
+            let args = b.refs_record(&[]);
+            b.emit(Tag::NewVariant, variant, args, ENUM, N)
+        } else {
+            let place = b.place(&Place {
+                root: PlaceRoot::Local(local.unwrap()),
+                proj: if through { vec![Proj::Deref] } else { vec![] },
+            });
+            b.emit(Tag::Read, place, ReadMode::Copy as u32, ENUM, N)
+        };
+        // A valid placeholder avoids bypassing checked-body construction.
+        let zero = b.const_value(Ty::prim(hd_types::Prim::U64), 0);
+        let args = b.refs_record(&[source, zero, zero]);
+        let mapped = b.emit(Tag::Intrinsic, IntrinsicOp::TagMap as u32, args, result, N);
+        maps.push(mapped.0 as usize);
+        sources.push(source.0);
+    }
+    let root = b.close_block(root, None, Ty::VOID, N);
+    let mut body = b.finish(root, &[]).unwrap();
+    for (&map, source) in maps.iter().zip(sources) {
+        body.data[map][1] = plan.encode(&mut body, source);
+    }
+    (body, maps)
+}
+
+#[test]
+fn tag_map_constants_preserve_result_width_signed_bits_and_wrap() {
+    use hd_tir::ir::{TagMap, TagTest};
+    use hd_types::Prim;
+    for (plan, variant, ty, expected) in [
+        (
+            TagMap::Line { c: u64::MAX, d: 2 },
+            1,
+            Ty::prim(Prim::U64),
+            1,
+        ),
+        (TagMap::Table(vec![0, 255]), 1, Ty::prim(Prim::I8), u64::MAX),
+        (TagMap::One(0x1ff), 0, Ty::prim(Prim::U8), 255),
+        (
+            TagMap::Bits { map: 0x3210, w: 4 },
+            2,
+            Ty::prim(Prim::U32),
+            2,
+        ),
+        (
+            TagMap::Two {
+                test: TagTest::Below(2),
+                yes: 7,
+                no: 9,
+            },
+            1,
+            Ty::I32,
+            7,
+        ),
+    ] {
+        let (mut body, maps) = tag_map_body(&plan, ty, Some(variant), false, false);
+        assert!(super::run_given(&mut body, &|_| true, &[]));
+        for row in maps {
+            assert_eq!(body.tags[row], Tag::Coerce);
+            let word = body.data[row][0];
+            assert_eq!(
+                body.consts[(word & !Ref::CONST_BIT) as usize],
+                (ty, expected)
+            );
+        }
+    }
+}
+
+#[test]
+fn tag_map_given_reference_facts_survive_maps_but_not_unknown_writes() {
+    use hd_tir::ir::TagMap;
+    let given = [super::Given {
+        param: 0,
+        deref: true,
+        variant: 1,
+    }];
+    for clobber in [false, true] {
+        let (mut body, maps) =
+            tag_map_body(&TagMap::Table(vec![4, 9]), Ty::I32, None, true, clobber);
+        assert!(super::run_given(&mut body, &|_| true, &given));
+        assert_eq!(body.tags[maps[0]], Tag::Coerce);
+        assert_eq!(
+            body.tags[maps[1]],
+            if clobber { Tag::Intrinsic } else { Tag::Coerce }
+        );
+    }
+    let (mut body, maps) = tag_map_body(&TagMap::One(7), Ty::I32, None, false, false);
+    assert!(!super::run_given(&mut body, &|_| true, &[]));
+    assert!(maps.into_iter().all(|i| body.tags[i] == Tag::Intrinsic));
+}
+
+#[test]
+fn tag_map_table_folding_work_is_linear_in_body_metadata() {
+    let mut previous = None;
+    for width in [100usize, 1000] {
+        let plan = hd_tir::ir::TagMap::Table((0..width as u64).map(|i| i * 7).collect());
+        let (mut body, maps) = tag_map_body(
+            &plan,
+            Ty::prim(hd_types::Prim::U64),
+            Some(hd_tir::ir::u32_of(width) - 1),
+            false,
+            false,
+        );
+        WORK.with(|w| w.set(0));
+        assert!(super::run_given(&mut body, &|_| true, &[]));
+        let work = WORK.with(std::cell::Cell::get);
+        for row in maps {
+            assert_eq!(body.tags[row], Tag::Coerce);
+            assert_eq!(
+                body.consts[(body.data[row][0] & !Ref::CONST_BIT) as usize].1,
+                (width as u64 - 1) * 7
+            );
+        }
+        assert!(work > 0);
+        if let Some(old) = previous {
+            assert!(work <= old * 11, "{old} -> {work}");
+        }
+        previous = Some(work);
+    }
+}

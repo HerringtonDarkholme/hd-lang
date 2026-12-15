@@ -2695,6 +2695,17 @@ impl hd_tir::inline::RowCost for Env<'_> {
 }
 
 impl InlineEnv for Env<'_> {
+    fn logical_variants(&self, ty: Ty) -> Option<usize> {
+        match self.run.pool.get(ty) {
+            TyData::Adt(AdtId::Sum, args) => Some(self.run.pool.list_items(args).len()),
+            TyData::Adt(AdtId::Declared(def), _) => match &self.p.items.get(def.get()?)?.data {
+                hd_resolve::ItemData::Enum { variants, .. } => Some(variants.len()),
+                _ => None,
+            },
+            _ => None,
+        }
+    }
+
     fn inline_work(&self, work: hd_opt::inline::InlineWork) {
         let mut counters = lock(&self.run.counters);
         let total = &mut counters.inline_work;
@@ -4061,6 +4072,12 @@ impl Env<'_> {
         } else {
             hash
         };
+        // Inlining can leave constant assignments behind the calls it
+        // erased. Fold them before judging this copy at its caller.
+        if instance || self.run.const_fold {
+            hd_opt::tag_map::run(body, &|ty| self.logical_variants(ty))
+                .map_err(|e| NotImplemented::bug(Stage::Collect, e))?;
+        }
         Ok(hash)
     }
 

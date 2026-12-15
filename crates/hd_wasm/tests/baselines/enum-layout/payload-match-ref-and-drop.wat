@@ -145,8 +145,9 @@
     local.get $h
   )
   (func $is_some (param $v i32) (result i32)
-    ;; 43 |     match v:
+    ;; 45 |         .None => false
     block
+    ;; 44 |         .Some(_) => true
       local.get $v
       if (result i32)
         i32.const 1
@@ -154,6 +155,7 @@
         i32.const 0
       end
       local.set $v
+    ;; 45 |         .None => false
     end
     local.get $v
   )

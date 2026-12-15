@@ -341,6 +341,11 @@ impl Lowered<'_> {
             Tag::Is => 3,
             Tag::Intrinsic => match IntrinsicOp::from_u32(a) {
                 // A bounds check and a byte load (`Em::str_at`).
+                // Logical discriminant conversion (including niche compare/
+                // select), then a fixed expression or one indexed load.
+                Some(IntrinsicOp::TagMap) => {
+                    hd_tir::ir::TagMap::preview(b, w).map_or(16, |(_, plan)| tag_map_cost(&plan))
+                }
                 Some(IntrinsicOp::StrIndex) => {
                     if IntrinsicOp::in_range(a) {
                         2
@@ -562,9 +567,44 @@ fn prim(op: u32) -> usize {
     }
 }
 
-/// The constant operands of row `i`: each is a `const` of its own.
+// One cached discriminant cell read plus a conservative allowance for the
+// largest existing niche decode. Plan payloads are compile-time metadata;
+// table width never adds runtime instructions or a per-price table scan.
+fn tag_map_cost(plan: &hd_tir::ir::TagMap) -> usize {
+    use hd_tir::ir::{TagMap, TagTest};
+    let tag = 15;
+    match plan {
+        TagMap::One(_) => 1,
+        TagMap::Two {
+            test: TagTest::Is(_),
+            ..
+        } => 12,
+        TagMap::Two {
+            test: TagTest::Below(_) | TagTest::From(_),
+            ..
+        } => tag + 5,
+        TagMap::Two {
+            test: TagTest::Mask(_),
+            ..
+        } => tag + 9,
+        TagMap::Line { c, d } => tag + 1 + usize::from(*d != 1) * 2 + usize::from(*c != 0) * 2,
+        TagMap::Bits { w, .. } => tag + 8 + usize::from(*w > 1) * 2,
+        TagMap::Table(_) => tag + 5,
+    }
+}
+
+/// Runtime constant operands of row `i`, excluding encoded plan metadata.
 fn constants(b: &Body, i: usize) -> usize {
     use hd_tir::ir::Op;
+    if b.tags[i] == Tag::Intrinsic
+        && IntrinsicOp::from_u32(b.data[i][0]) == Some(IntrinsicOp::TagMap)
+    {
+        // Only the first word is a runtime operand; the remaining constant
+        // words encode the plan/static table, not emitted const operations.
+        return b.record(b.data[i][1]).first().map_or(0, |&w| {
+            usize::from(w != hd_tir::ir::NONE && Ref(w).as_inst().is_none())
+        });
+    }
     let (x, y) = b.tags[i].operands();
     let konst = |w: u32| usize::from(w != hd_tir::ir::NONE && Ref(w).as_inst().is_none());
     let side = |op: Op, w: u32| match op {
