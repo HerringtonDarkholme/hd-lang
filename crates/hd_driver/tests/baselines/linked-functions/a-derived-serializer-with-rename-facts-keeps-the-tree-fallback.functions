@@ -80,7 +80,6 @@ std/encoding.serde/inline_kind_nonempty#0
 std/rt.hash/hash_key#0 [&string]
 std/meta/Structure.structure tuple.structure handle 4#1 [std.encoding.json.Json]
 std/encoding.json/impl JsonWriter.commit_value#0
-std/core/impl Hash for string.hash#0 [std.rt.hash.FoldHasher]
 std/collections.list/impl[T] Iterator[T] for ListIntoIter[T].next#0 [std.encoding.json.ObjectEntry]
 std/encoding.json/impl JsonObject.position#0
 std/collections.map/impl[K < Eq & Hash, V] Map[K, V] #2.insert#0 [(usize, usize?), usize]
@@ -341,6 +340,7 @@ std/encoding.json/impl[P < TextPolicy, L < TextLayout] TextWriter[P, L].name_nex
 std/text/impl StringBuilder.build#0
 std/encoding.json/impl[P < TextPolicy, L < TextLayout] Serializer for TextWriter[P, L].end_data#0 [std.encoding.json.ObservedText, std.encoding.json.CompactLayout]
 std/collections.map/impl[K < Eq & Hash, V] Map[K, V] #2.grow#0 [usize, bool]
+std/rt.hash/impl FoldHasher.write_long_str#0
 std/encoding.json/impl[P < TextPolicy, L < TextLayout] Serializer for TextWriter[P, L].end_data#0 [std.encoding.json.TrustedText, std.encoding.json.CompactLayout]
 std/encoding.serde/write_inline#0 [std.encoding.json.TextWriter[std.encoding.json.ObservedText, std.encoding.json.CompactLayout], i64]
 std/encoding.serde/impl InlineFrame.kind#0
