@@ -347,6 +347,27 @@ fn later_inputs_read_and_assign_earlier_bindings() {
     });
 }
 
+/// Constant lists (`module.init.constant`): input 1 binds two and reads
+/// only `first`. A later input reads `first` from what input 1 stored,
+/// with no store of its own, and gives `second` its values when it first
+/// reads it; `&first` then reads a slot, which that input fills.
+#[test]
+fn a_constant_binding_gets_its_values_where_an_input_first_holds_it() {
+    let inputs = [
+        "let first: List[u32] = [1, 2, 3]\nlet second: List[u32] = [4, 5, 6]\nprintln(first[0])\n",
+        "println(first[1] + second[2])\n",
+        "println(first[2] + second[0])\n",
+        "fn total(list: &List[u32]) -> u32: list[0] + list[1] + list[2]\nprintln(total(&first) + total(&second))\n",
+    ];
+    with_session(|session, io| {
+        let mut repl = repl(session);
+        for input in inputs {
+            assert_eq!(repl.input(input), Outcome::Exit(0), "{}", text(&io.err));
+        }
+        assert_eq!(text(&io.out), "1\n8\n7\n21\n");
+    });
+}
+
 /// The `prices` example of `docs/compiler/live-execution.md` §2.2, with std's `Map`
 /// stored by index: a function of input 2 reads the map input 1 binds,
 /// after input 3 stored into it.

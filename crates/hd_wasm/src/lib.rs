@@ -1442,6 +1442,7 @@ fn const_globals(
     }
     let mut slots = std::collections::BTreeMap::<Hash128, Vec<(Hash128, Ty, u64)>>::new();
     let mut values = std::collections::BTreeMap::<Hash128, Vec<module::InitValue>>::new();
+    let stored = previous.map_or_default(Session::stored_bindings);
     // The cycle start that stores binding `h` of init `key`, which `reset`
     // says is no runtime module's: the program's first init, a test
     // unit's, or the init's own.
@@ -1454,9 +1455,7 @@ fn const_globals(
     };
     for id in input.order {
         let key = input.collected.table.key[id.idx()];
-        // An init an earlier input ran stored its values then; a session
-        // extension keeps them and places none of their data again.
-        if !inits.contains(&key) || previous.is_some_and(|p| p.ran(key)) {
+        if !inits.contains(&key) {
             continue;
         }
         let Some(b) = (input.body)(*id) else {
@@ -1485,7 +1484,17 @@ fn const_globals(
         }
         for &(def, ty, words) in &b.const_values {
             let h = input.env.path_hash(def);
-            if previous.is_some_and(|p| p.has_binding(h)) {
+            // A binding an earlier input holds as this input does, in a
+            // slot or in Wasm globals, keeps the values it stored then: a
+            // session extension places none of their data again. One an
+            // earlier input never read, or held the other way, takes its
+            // values here, where a read first needs them.
+            let held = if m.addressed.contains_key(&h) {
+                previous.is_some_and(|p| p.has_binding(h))
+            } else {
+                stored.contains(&h)
+            };
+            if held {
                 continue;
             }
             let reset = !runtime_item(&(input.path)(def));

@@ -3,6 +3,26 @@
   (import "fixture" "hd:session:0/hd.session.f.125" (func $hd:session:0/hd.session.f.125 (param i32)))
   (import "fixture" "hd:session:0/hd.session.f.41" (func $hd:session:0/hd.session.f.41 (param i32)))
   (import "fixture" "hd:session:0/hd.session.f.79" (func $hd:session:0/hd.session.f.79 (param i32 i32 i32)))
+  (import "fixture" "session_data" (global $session_data i32))
+  (import "fixture" "binding'1" (global $binding'1 (mut i32)))
+  (import "fixture" "binding'2" (global $binding'2 (mut i32)))
+  (import "fixture" "binding.1'1" (global $binding.1'1 (mut i32)))
+  (import "fixture" "binding.2'1" (global $binding.2'1 (mut i32)))
+  (import "fixture" "binding'3" (global $binding'3 (mut i32)))
+  (import "fixture" "binding.1'2" (global $binding.1'2 (mut i32)))
+  (import "fixture" "binding.2'2" (global $binding.2'2 (mut i32)))
+  (import "fixture" "binding'4" (global $binding'4 (mut i32)))
+  (import "fixture" "binding.1'3" (global $binding.1'3 (mut i32)))
+  (import "fixture" "binding.2'3" (global $binding.2'3 (mut i32)))
+  (import "fixture" "binding'5" (global $binding'5 (mut i32)))
+  (import "fixture" "binding.1'4" (global $binding.1'4 (mut i32)))
+  (import "fixture" "binding.2'4" (global $binding.2'4 (mut i32)))
+  (import "fixture" "binding'6" (global $binding'6 (mut i32)))
+  (import "fixture" "binding.1'5" (global $binding.1'5 (mut i32)))
+  (import "fixture" "binding.2'5" (global $binding.2'5 (mut i32)))
+  (import "fixture" "binding'7" (global $binding'7 (mut i32)))
+  (import "fixture" "binding.1'6" (global $binding.1'6 (mut i32)))
+  (import "fixture" "binding.2'6" (global $binding.2'6 (mut i32)))
   (import "fixture" "heap" (memory $heap 1))
   (import "fixture" "table0" (table $table0 0 funcref))
   (func $app/$repl2/read (param $disk.0 i32) (param $disk.1 i32) (result i32)
@@ -19,6 +39,59 @@
     local.get $disk.1
   )
   (func $app/$repl2/init.init (param $provider0 i32) (param $provider0.vtable i32) (param $provider1 i32) (param $provider1.vtable i32)
+    ;; (no span)
+    global.get $session_data
+    i32.const 40
+    i32.add
+    global.set $binding'1
+    global.get $session_data
+    i32.const 64
+    i32.add
+    global.set $binding'2
+    i32.const 2048
+    global.set $binding.1'1
+    i32.const 2048
+    global.set $binding.2'1
+    global.get $session_data
+    i32.const 8264
+    i32.add
+    global.set $binding'3
+    i32.const 26
+    global.set $binding.1'2
+    i32.const 26
+    global.set $binding.2'2
+    global.get $session_data
+    i32.const 8480
+    i32.add
+    global.set $binding'4
+    i32.const 30
+    global.set $binding.1'3
+    i32.const 30
+    global.set $binding.2'3
+    global.get $session_data
+    i32.const 8728
+    i32.add
+    global.set $binding'5
+    i32.const 21
+    global.set $binding.1'4
+    i32.const 21
+    global.set $binding.2'4
+    global.get $session_data
+    i32.const 8824
+    i32.add
+    global.set $binding'6
+    i32.const 19
+    global.set $binding.1'5
+    i32.const 19
+    global.set $binding.2'5
+    global.get $session_data
+    i32.const 8912
+    i32.add
+    global.set $binding'7
+    i32.const 26
+    global.set $binding.1'6
+    i32.const 26
+    global.set $binding.2'6
     block
     ;; 8 | println(read($.use(Disk)))
       local.get $provider1

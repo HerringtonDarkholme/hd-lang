@@ -7,7 +7,16 @@
   (import "fixture" "rt:cancel_child" (func $rt:cancel_child (param i32) (result i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
+  (import "fixture" "std/encoding.serde/no_facts" (global $std/encoding.serde/no_facts (mut i32)))
   (import "fixture" "session_data" (global $session_data i32))
+  (import "fixture" "binding" (global $binding (mut i32)))
+  (import "fixture" "binding.1" (global $binding.1 (mut i32)))
+  (import "fixture" "binding.2" (global $binding.2 (mut i32)))
+  (import "fixture" "std/float_text_internal/pow5_split" (global $std/float_text_internal/pow5_split (mut i32)))
+  (import "fixture" "std/float_text_internal/pow5_inv_split" (global $std/float_text_internal/pow5_inv_split (mut i32)))
+  (import "fixture" "std/float_text_internal/pow5_offsets" (global $std/float_text_internal/pow5_offsets (mut i32)))
+  (import "fixture" "std/float_text_internal/pow5_inv_offsets" (global $std/float_text_internal/pow5_inv_offsets (mut i32)))
+  (import "fixture" "std/float_text_internal/pow5_small" (global $std/float_text_internal/pow5_small (mut i32)))
   (import "fixture" "app/$repl2/file" (global $app/$repl2/file (mut i32)))
   (import "fixture" "heap" (memory $heap 1))
   (import "fixture" "table0" (table $table0 0 funcref))
@@ -80,6 +89,74 @@
           i32.load $heap offset=8
           local.set $t4
         else
+          global.get $std/encoding.serde/no_facts
+          global.get $session_data
+          i32.const 10400
+          i32.add
+          i32.store $heap
+          global.get $session_data
+          i32.const 10424
+          i32.add
+          global.set $binding
+          i32.const 2048
+          global.set $binding.1
+          i32.const 2048
+          global.set $binding.2
+          global.get $std/float_text_internal/pow5_split
+          global.get $session_data
+          i32.const 18624
+          i32.add
+          i32.store $heap
+          global.get $std/float_text_internal/pow5_split
+          i32.const 26
+          i32.store $heap offset=4
+          global.get $std/float_text_internal/pow5_split
+          i32.const 26
+          i32.store $heap offset=8
+          global.get $std/float_text_internal/pow5_inv_split
+          global.get $session_data
+          i32.const 18840
+          i32.add
+          i32.store $heap
+          global.get $std/float_text_internal/pow5_inv_split
+          i32.const 30
+          i32.store $heap offset=4
+          global.get $std/float_text_internal/pow5_inv_split
+          i32.const 30
+          i32.store $heap offset=8
+          global.get $std/float_text_internal/pow5_offsets
+          global.get $session_data
+          i32.const 19088
+          i32.add
+          i32.store $heap
+          global.get $std/float_text_internal/pow5_offsets
+          i32.const 21
+          i32.store $heap offset=4
+          global.get $std/float_text_internal/pow5_offsets
+          i32.const 21
+          i32.store $heap offset=8
+          global.get $std/float_text_internal/pow5_inv_offsets
+          global.get $session_data
+          i32.const 19184
+          i32.add
+          i32.store $heap
+          global.get $std/float_text_internal/pow5_inv_offsets
+          i32.const 19
+          i32.store $heap offset=4
+          global.get $std/float_text_internal/pow5_inv_offsets
+          i32.const 19
+          i32.store $heap offset=8
+          global.get $std/float_text_internal/pow5_small
+          global.get $session_data
+          i32.const 19272
+          i32.add
+          i32.store $heap
+          global.get $std/float_text_internal/pow5_small
+          i32.const 26
+          i32.store $heap offset=4
+          global.get $std/float_text_internal/pow5_small
+          i32.const 26
+          i32.store $heap offset=8
         end
         block
           local.get $t4
@@ -116,7 +193,7 @@
             i32.const 0
             local.set $t5
             global.get $session_data
-            i32.const 10376
+            i32.const 19480
             i32.add
             i32.const 12
             local.set $t5

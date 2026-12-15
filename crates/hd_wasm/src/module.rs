@@ -1642,10 +1642,15 @@ impl Session {
         self.globals.contains_key(&Global::Binding(key))
     }
 
-    /// Whether an earlier input ran init `key`, which stored its bindings'
-    /// constant values then.
-    pub(crate) fn ran(&self, key: Hash128) -> bool {
-        self.initialized.contains(&key)
+    /// The bindings an earlier input gave Wasm globals, which keep the
+    /// values it stored. One pass over the globals.
+    pub(crate) fn stored_bindings(&self) -> hd_base::HashSet<Hash128> {
+        (self.globals.keys())
+            .filter_map(|g| match g {
+                Global::Storage(h, ..) => Some(*h),
+                _ => None,
+            })
+            .collect()
     }
 }
 
