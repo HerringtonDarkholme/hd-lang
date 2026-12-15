@@ -167,9 +167,9 @@
     local.get $players.len
     i32.ge_u
     if
-      i32.const 246 ;; &"index-out-of-bounds"
+      i32.const 196 ;; &"index-out-of-bounds"
       i32.const 19
-      i32.const 547 ;; &"list index out of bounds"
+      i32.const 497 ;; &"list index out of bounds"
       i32.const 24
       i32.const 0
       call_indirect $table0 (param i32 i32 i32 i32)
@@ -215,7 +215,7 @@
       if
         i32.const 48 ;; &"heap-exhausted"
         i32.const 14
-        i32.const 122 ;; &"collection capacity does not fit the address space"
+        i32.const 521 ;; &"collection capacity does not fit the address space"
         i32.const 50
         i32.const 0
         call_indirect $table0 (param i32 i32 i32 i32)

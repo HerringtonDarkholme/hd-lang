@@ -49,7 +49,7 @@
     local.get $t0
     i32.const 8
     i32.add
-    i32.const 396 ;; &vtable[rt:dyn_slot]
+    i32.const 316 ;; &vtable[rt:dyn_slot]
     call $widen
     local.set $t1
     local.get $t0
@@ -97,7 +97,7 @@
   )
   (func $"impl Dog for Pup.bark" (param $self i32) (result i32 i32)
     ;; 23 |         "woof"
-    i32.const 404 ;; &"woof"
+    i32.const 324 ;; &"woof"
     i32.const 4
   )
   (func $widen (param $d.0 i32) (param $d.1 i32) (result i32) (local $t0 i32)

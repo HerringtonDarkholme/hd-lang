@@ -32,9 +32,9 @@
         local.get $t1
         i32.ge_u
         if
-          i32.const 315 ;; &"index-out-of-bounds"
+          i32.const 265 ;; &"index-out-of-bounds"
           i32.const 19
-          i32.const 334 ;; &"list index out of bounds"
+          i32.const 284 ;; &"list index out of bounds"
           i32.const 24
           i32.const 0
           call_indirect $table0 (param i32 i32 i32 i32)
@@ -79,9 +79,9 @@
             i32.load $heap offset=8
             i32.ge_u
             if
-              i32.const 315 ;; &"index-out-of-bounds"
+              i32.const 265 ;; &"index-out-of-bounds"
               i32.const 19
-              i32.const 334 ;; &"list index out of bounds"
+              i32.const 284 ;; &"list index out of bounds"
               i32.const 24
               i32.const 0
               call_indirect $table0 (param i32 i32 i32 i32)
@@ -149,9 +149,9 @@
         local.get $t1
         i32.ge_u
         if
-          i32.const 315 ;; &"index-out-of-bounds"
+          i32.const 265 ;; &"index-out-of-bounds"
           i32.const 19
-          i32.const 334 ;; &"list index out of bounds"
+          i32.const 284 ;; &"list index out of bounds"
           i32.const 24
           i32.const 0
           call_indirect $table0 (param i32 i32 i32 i32)
@@ -202,9 +202,9 @@
         local.get $t1
         i32.ge_u
         if
-          i32.const 315 ;; &"index-out-of-bounds"
+          i32.const 265 ;; &"index-out-of-bounds"
           i32.const 19
-          i32.const 334 ;; &"list index out of bounds"
+          i32.const 284 ;; &"list index out of bounds"
           i32.const 24
           i32.const 0
           call_indirect $table0 (param i32 i32 i32 i32)
@@ -247,9 +247,9 @@
         i32.load $heap offset=8
         i32.ge_u
         if
-          i32.const 315 ;; &"index-out-of-bounds"
+          i32.const 265 ;; &"index-out-of-bounds"
           i32.const 19
-          i32.const 334 ;; &"list index out of bounds"
+          i32.const 284 ;; &"list index out of bounds"
           i32.const 24
           i32.const 0
           call_indirect $table0 (param i32 i32 i32 i32)
@@ -282,7 +282,7 @@
           if
             i32.const 16 ;; &"heap-exhausted"
             i32.const 14
-            i32.const 65 ;; &"collection capacity does not fit the address space"
+            i32.const 308 ;; &"collection capacity does not fit the address space"
             i32.const 50
             i32.const 0
             call_indirect $table0 (param i32 i32 i32 i32)

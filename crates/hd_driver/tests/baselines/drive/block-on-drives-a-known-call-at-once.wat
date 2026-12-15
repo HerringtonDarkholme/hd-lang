@@ -198,7 +198,7 @@
       if
         i32.const 16 ;; &"heap-exhausted"
         i32.const 14
-        i32.const 65 ;; &"collection capacity does not fit the address space"
+        i32.const 556 ;; &"collection capacity does not fit the address space"
         i32.const 50
         i32.const 4
         call_indirect $table0 (param i32 i32 i32 i32)
@@ -217,7 +217,7 @@
     i32.mul
     i32.add
     local.tee $t0
-    i32.const 597 ;; &"constructed"
+    i32.const 545 ;; &"constructed"
     i32.store $heap
     local.get $t0
     i32.const 11

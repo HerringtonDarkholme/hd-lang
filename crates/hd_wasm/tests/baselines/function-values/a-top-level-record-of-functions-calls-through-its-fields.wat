@@ -4,8 +4,8 @@
   (import "fixture" "OPS" (global $OPS (mut i32)))
   (func $init.init
     ;; 13 | OPS := Ops { add: plus, neg: fn(x): -x }
-    i32.const 200 ;; &vtable[plus#adapter]
-    i32.const 212 ;; &vtable[init.init#1]
+    i32.const 120 ;; &vtable[plus#adapter]
+    i32.const 132 ;; &vtable[init.init#1]
     global.set $OPS.1
     global.set $OPS
   )

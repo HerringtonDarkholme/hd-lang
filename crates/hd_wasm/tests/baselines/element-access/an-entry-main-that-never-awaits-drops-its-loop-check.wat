@@ -120,7 +120,7 @@
     local.get $provider1.vtable
     call $rt:release_spilled
     ;; 14 |     println("{sum}")
-    i32.const 1024 ;; &"{sum}"
+    i32.const 988 ;; &"{sum}"
     i32.const 5
     local.get $provider0
     local.get $provider0.vtable

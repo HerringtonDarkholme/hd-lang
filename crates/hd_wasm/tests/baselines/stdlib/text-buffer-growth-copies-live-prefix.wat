@@ -49,6 +49,10 @@
           i32.const 8
           i32.sub
           local.tee $t2
+          i32.load $heap
+          i32.eqz
+          br_if 0
+          local.get $t2
           call $hold_room
           i32.eqz
           if
@@ -104,7 +108,7 @@
     i32.store $heap offset=32
     local.get $t1
     ;; 11 |     out.push("header:")
-    i32.const 317 ;; &"header:"
+    i32.const 267 ;; &"header:"
     i32.const 7
     call $"impl StringBuilder.push"
     ;; 12 |     out.reserve(128)
@@ -113,7 +117,7 @@
     call $"impl StringBuilder.reserve"
     ;; 13 |     out.push("tail")
     local.get $t1
-    i32.const 324 ;; &"tail"
+    i32.const 274 ;; &"tail"
     i32.const 4
     call $"impl StringBuilder.push"
     ;; 14 |     out.build()
@@ -210,7 +214,7 @@
     if
       i32.const 218 ;; &"heap-exhausted"
       i32.const 14
-      i32.const 267 ;; &"collection capacity does not fit the address space"
+      i32.const 352 ;; &"collection capacity does not fit the address space"
       i32.const 50
       i32.const 1
       call_indirect $table0 (param i32 i32 i32 i32)

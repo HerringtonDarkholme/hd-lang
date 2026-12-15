@@ -10,7 +10,7 @@
         local.get $c
         br_if 0
     ;; 24 |             println("red")
-        i32.const 452 ;; &"red"
+        i32.const 372 ;; &"red"
         i32.const 3
         local.get $provider0
         local.get $provider0.vtable
@@ -46,7 +46,7 @@
     ;; 41 |         .Red => 1000000
     i32.const 2
     i32.shl
-    i32.const 428 ;; &bytes[24]
+    i32.const 348 ;; &bytes[24]
     i32.add
     i32.load $heap
   )

@@ -99,7 +99,7 @@
     local.get $t1
     i32.store $heap offset=8
     local.get $t0
-    i32.const 392 ;; &vtable[rt:dyn_slot]
+    i32.const 312 ;; &vtable[rt:dyn_slot]
     i32.store $heap offset=12
     block
       loop

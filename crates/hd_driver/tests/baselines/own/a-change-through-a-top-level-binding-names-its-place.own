@@ -10,12 +10,7 @@ struct Bag:
     items: List[i64]
 
 let mut saved: List[i64] = []
-> app/main/init.init
->   %0 = Call std/iter/FromListLiteral.literal_with_capacity for List[i64] [i64] via Impl (0:usize) : List[i64]
->   %1 = Store [@app/main/saved] %0 : ()
 let mut bags: List[Bag] = []
->   %2 = Call std/iter/FromListLiteral.literal_with_capacity for List[Bag] [Bag] via Impl (0:usize) : List[Bag]
->   %3 = Store [@app/main/bags] %2 : ()
 
 fn twice(n: i64) -> i64:
     n * 2

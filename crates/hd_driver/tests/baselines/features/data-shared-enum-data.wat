@@ -5,21 +5,21 @@
   (func $init.init
     ;; 8 |     Ok -> HttpStatus(200, phrase="OK")
     i32.const 16 ;; &HttpStatus.Ok.phrase
-    i32.const 339 ;; &"OK"
+    i32.const 259 ;; &"OK"
     i32.store $heap
     i32.const 16 ;; &HttpStatus.Ok.phrase
     i32.const 2
     i32.store $heap offset=4
     ;; 9 |     NotFound -> HttpStatus(404, phrase="Not Found")
     i32.const 24 ;; &HttpStatus.NotFound.phrase
-    i32.const 341 ;; &"Not Found"
+    i32.const 261 ;; &"Not Found"
     i32.store $heap
     i32.const 24 ;; &HttpStatus.NotFound.phrase
     i32.const 9
     i32.store $heap offset=4
     ;; 10 |     Busy -> HttpStatus(503, phrase="Busy", retryable=true)
     i32.const 32 ;; &HttpStatus.Busy.phrase
-    i32.const 350 ;; &"Busy"
+    i32.const 270 ;; &"Busy"
     i32.store $heap
     i32.const 32 ;; &HttpStatus.Busy.phrase
     i32.const 4

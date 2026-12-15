@@ -407,7 +407,7 @@
             local.get $early
             i32.store $heap offset=4
     ;; 18 |     tag := "ready"
-            i32.const 672 ;; &"ready"
+            i32.const 592 ;; &"ready"
             i32.const 5
             local.set $tag.1
             local.set $early
@@ -1388,7 +1388,7 @@
           call $"impl StringBuilder.room_signed"
           local.get $t21
           local.get $second.1
-          i32.const 677 ;; &" "
+          i32.const 597 ;; &" "
           i32.const 1
           call $"impl StringBuilder.room_text"
           local.get $t8
@@ -1410,7 +1410,7 @@
           local.set $t4
           local.get $t21
           local.get $t10
-          i32.const 677 ;; &" "
+          i32.const 597 ;; &" "
           i32.const 1
           call $"impl StringBuilder.room_text"
           local.get $t21
@@ -1420,7 +1420,7 @@
           call $"impl StringBuilder.room_signed"
           local.get $t21
           local.get $t16
-          i32.const 677 ;; &" "
+          i32.const 597 ;; &" "
           i32.const 1
           call $"impl StringBuilder.room_text"
           local.get $t9
@@ -2966,7 +2966,7 @@
             local.get $early
             i32.store $heap offset=4
     ;; 18 |     tag := "ready"
-            i32.const 1108 ;; &"ready"
+            i32.const 1028 ;; &"ready"
             i32.const 5
             local.set $tag.1
             local.set $early
@@ -3956,7 +3956,7 @@
           call $"impl StringBuilder.room_signed"
           local.get $t21
           local.get $second.1
-          i32.const 1113 ;; &" "
+          i32.const 1033 ;; &" "
           i32.const 1
           call $"impl StringBuilder.room_text"
           local.get $t8
@@ -3978,7 +3978,7 @@
           local.set $t4
           local.get $t21
           local.get $t10
-          i32.const 1113 ;; &" "
+          i32.const 1033 ;; &" "
           i32.const 1
           call $"impl StringBuilder.room_text"
           local.get $t21
@@ -3988,7 +3988,7 @@
           call $"impl StringBuilder.room_signed"
           local.get $t21
           local.get $t16
-          i32.const 1113 ;; &" "
+          i32.const 1033 ;; &" "
           i32.const 1
           call $"impl StringBuilder.room_text"
           local.get $t9
@@ -5528,7 +5528,7 @@
           i32.const 0
           i32.store $heap offset=4
     ;; 18 |     tag := "ready"
-          i32.const 672 ;; &"ready"
+          i32.const 592 ;; &"ready"
           i32.const 5
           local.set $tag.1
           local.set $early
@@ -6268,7 +6268,7 @@
           i32.add
           i32.const 32
           i32.store8 $heap
-          i32.const 677 ;; &" "
+          i32.const 597 ;; &" "
           call $rt:release_ref'1
           local.get $result.0
           local.get $provider0
@@ -6286,7 +6286,7 @@
           i32.add
           i32.const 32
           i32.store8 $heap
-          i32.const 677 ;; &" "
+          i32.const 597 ;; &" "
           call $rt:release_ref'1
           local.get $result.0
           local.get $offset'2
@@ -6354,7 +6354,7 @@
           i32.add
           i32.const 32
           i32.store8 $heap
-          i32.const 677 ;; &" "
+          i32.const 597 ;; &" "
           call $rt:release_ref'1
           local.get $t5
           local.set $text.1
@@ -7783,7 +7783,7 @@
           i32.const 0
           i32.store $heap offset=4
     ;; 18 |     tag := "ready"
-          i32.const 1108 ;; &"ready"
+          i32.const 1028 ;; &"ready"
           i32.const 5
           local.set $tag.1
           local.set $early
@@ -8553,7 +8553,7 @@
           i32.add
           i32.const 32
           i32.store8 $heap
-          i32.const 1113 ;; &" "
+          i32.const 1033 ;; &" "
           call $rt:release_ref'1
           local.get $result.0
           local.get $provider0
@@ -8573,7 +8573,7 @@
           i32.add
           i32.const 32
           i32.store8 $heap
-          i32.const 1113 ;; &" "
+          i32.const 1033 ;; &" "
           call $rt:release_ref'1
           local.get $result.0
           local.get $offset'2
@@ -8641,7 +8641,7 @@
           i32.add
           i32.const 32
           i32.store8 $heap
-          i32.const 1113 ;; &" "
+          i32.const 1033 ;; &" "
           call $rt:release_ref'1
           local.get $t5
           local.set $text.1

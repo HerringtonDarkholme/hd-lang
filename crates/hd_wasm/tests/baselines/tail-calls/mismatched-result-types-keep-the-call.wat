@@ -19,7 +19,7 @@
   )
   (func $stop (param $n i64)
     ;; 9 |     panic("stop {n}")
-    i32.const 255 ;; &"stop {n}"
+    i32.const 175 ;; &"stop {n}"
     i32.const 8
     i32.const 0
     call_indirect $table0 (param i32 i32)

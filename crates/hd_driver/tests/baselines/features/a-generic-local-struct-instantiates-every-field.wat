@@ -8,12 +8,12 @@
   (import "fixture" "impl StringBuilder.room_signed" (func $"impl StringBuilder.room_signed" (param i32 i32 i64 i32)))
   (import "fixture" "println[string]" (func $"println[string]" (param i32 i32 i32 i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (import "fixture" "table0" (table $table0 12 funcref))
+  (import "fixture" "table0" (table $table0 5 funcref))
   (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $t0 i32) (local $number i32) (local $t1 i64) (local $t2 i32) (local $t3 i32)
     ;; 11 |     fn make[N](value: N) -> Box[N]:
     block
     ;; 14 |     number := make(+7)
-      i32.const 600 ;; &vtable[main#1]
+      i32.const 520 ;; &vtable[main#1]
       local.set $t0
       local.get $t0
       i32.const 7

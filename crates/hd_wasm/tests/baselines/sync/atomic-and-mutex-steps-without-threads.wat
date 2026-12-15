@@ -8,9 +8,8 @@
   (import "fixture" "rt:release_ref'2" (func $rt:release_ref'2 (param i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
-  (import "fixture" "tracing" (global $tracing (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (import "fixture" "table0" (table $table0 12 funcref))
+  (import "fixture" "table0" (table $table0 5 funcref))
   (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $remaining'1 i64) (local $at i32) (local $remaining'2 i64) (local $t0 i32) (local $t1 i32) (local $t2 i32) (local $t3 i32) (local $t4 i32) (local $t5 i32)
     ;; 26 |     println("${bump()} ${add(2)}")
     call $bump
@@ -146,7 +145,7 @@
     i64.const 0
     i64.store $heap
     local.get $t0
-    i32.const 7
+    i32.const 3
     i32.store $heap offset=8
     local.get $t0
     local.get $n
@@ -154,11 +153,11 @@
     i32.const 24
     i32.load $heap
     if
-      i32.const 657 ;; &"borrow-conflict"
+      i32.const 541 ;; &"borrow-conflict"
       i32.const 15
-      i32.const 672 ;; &"the thread that holds this Mutex locks it again"
+      i32.const 556 ;; &"the thread that holds this Mutex locks it again"
       i32.const 47
-      i32.const 6
+      i32.const 2
       call_indirect $table0 (param i32 i32 i32 i32)
       unreachable
     end
@@ -177,8 +176,6 @@
     local.set $n
     local.get $t0
     i32.load $heap
-    global.get $tracing
-    i32.or
     if
       local.get $t0
       i32.const 8

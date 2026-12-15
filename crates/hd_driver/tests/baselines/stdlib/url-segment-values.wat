@@ -16,7 +16,7 @@
   (import "fixture" "impl[T] Iterable[T] for List[T].into_iter[string]" (func $"impl[T] Iterable[T] for List[T].into_iter[string]" (param i32 i32 i32) (result i32 i32 i32 i32)))
   (import "fixture" "impl[T] Iterator[T] for ListIntoIter[T].next[u8]" (func $"impl[T] Iterator[T] for ListIntoIter[T].next[u8]" (param i32) (result i32 i32)))
   (import "fixture" "url_component_byte" (func $url_component_byte (param i32 i32) (result i32)))
-  (import "fixture" "impl[T] List[T].len[u32]" (func $"impl[T] List[T].len[u32]" (param i32) (result i32)))
+  (import "fixture" "impl[T] List[T].len[usize]" (func $"impl[T] List[T].len[usize]" (param i32) (result i32)))
   (import "fixture" "impl[T] Buffer[T].capacity[u8]" (func $"impl[T] Buffer[T].capacity[u8]" (param i32) (result i32)))
   (import "fixture" "collection_capacity_sum" (func $collection_capacity_sum (param i32 i32) (result i32)))
   (import "fixture" "impl[T] List[T].reserve_for[u8]" (func $"impl[T] List[T].reserve_for[u8]" (param i32 i32)))
@@ -51,7 +51,7 @@
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (import "fixture" "table0" (table $table0 31 funcref))
+  (import "fixture" "table0" (table $table0 25 funcref))
   (func $"impl Url.push_segment" (param $t1 i32) (param $t8 i32) (param $t9 i32) (local $t3 i32) (local $t2 i32) (local $t4 i32) (local $t0 i32) (local $t5 i32) (local $t6 i32) (local $t7 i32)
     ;; (no span)
     global.get $stack
@@ -413,7 +413,7 @@
         end
         i32.const 204 ;; &"encoded path preserves UTF-8"
         i32.const 28
-        i32.const 14
+        i32.const 10
         call_indirect $table0 (param i32 i32)
         unreachable
         br 0
@@ -617,7 +617,7 @@
                 block
                   block
                     local.get $t2
-                    call $"impl[T] List[T].len[u32]"
+                    call $"impl[T] List[T].len[usize]"
                     local.set $t3
                     local.get $t2
                     local.set $t8
@@ -756,7 +756,7 @@
     block
       i32.const 1
       local.set $text.1
-      i32.const 1716 ;; &"a/b +"
+      i32.const 1680 ;; &"a/b +"
       i32.const 5
       local.get $text.1
       call $encode_component
@@ -786,7 +786,7 @@
       local.set $text.0
       local.set $self.16
       local.set $self.15
-      i32.const 1721 ;; &"encoded component"
+      i32.const 1685 ;; &"encoded component"
       i32.const 17
       local.set $message.1'1
       local.set $message.0'1
@@ -888,7 +888,7 @@
             local.get $provider0
             local.get $self.19
             local.get $self.20
-            i32.const 26
+            i32.const 22
             call_indirect $table0 (param i32 i32 i32 i32)
             unreachable
             br 0
@@ -944,7 +944,7 @@
       i32.sub
       local.tee $value.1
       global.set $stack
-      i32.const 1738 ;; &"https://host/a/"
+      i32.const 1702 ;; &"https://host/a/"
       i32.const 15
       local.get $value.1
       call $"impl Url.parse"
@@ -1021,7 +1021,7 @@
       local.set $self.2
       local.set $self.1
       local.set $self.0
-      i32.const 1753 ;; &"URL"
+      i32.const 1717 ;; &"URL"
       i32.const 3
       local.set $message.1'2
       local.set $message.0'2
@@ -1452,7 +1452,7 @@
             local.get $provider0
             local.get $message.0'2
             local.get $t0
-            i32.const 26
+            i32.const 22
             call_indirect $table0 (param i32 i32 i32 i32)
             unreachable
             br 0
@@ -1612,7 +1612,7 @@
       local.get $value.1
       local.set $value.0
       local.get $value.0
-      i32.const 1756 ;; &"a/b"
+      i32.const 1720 ;; &"a/b"
       i32.const 3
       call $"impl Url.push_segment"
       i32.const 0
@@ -1684,7 +1684,7 @@
       local.get $value.1
       local.set $value.0
       local.get $value.0
-      i32.const 1759 ;; &"|"
+      i32.const 1723 ;; &"|"
       i32.const 1
       call $"impl[T < Display] List[T].join[string]"
       local.set $self.20
@@ -1816,7 +1816,7 @@
             end
             local.get $t1
             if
-              i32.const 20
+              i32.const 16
               call_indirect $table0 
               unreachable
             end
@@ -1883,7 +1883,7 @@
             end
             local.get $t1
             if
-              i32.const 21
+              i32.const 17
               call_indirect $table0 
               unreachable
             end
@@ -2124,7 +2124,7 @@
                 end
                 i32.const 427 ;; &"encoded path segment preserves UTF-8"
                 i32.const 36
-                i32.const 14
+                i32.const 10
                 call_indirect $table0 (param i32 i32)
                 unreachable
                 br 0
@@ -2134,7 +2134,7 @@
               block
                 block
                   local.get $t5
-                  call $"impl[T] List[T].len[u32]"
+                  call $"impl[T] List[T].len[usize]"
                   local.set $t6
                   local.get $t5
                   local.set $t8
@@ -2408,7 +2408,7 @@
               local.get $t4
               local.set $t3
               local.get $t3
-              call $"impl[T] List[T].len[u32]"
+              call $"impl[T] List[T].len[usize]"
               local.set $t6
               i32.const 0
               local.set $t3
@@ -2451,7 +2451,7 @@
                   local.get $t4
                   local.set $t6
                   local.get $t6
-                  call $"impl[T] List[T].len[u32]"
+                  call $"impl[T] List[T].len[usize]"
                   local.set $t7
                   i32.const 0
                   local.set $t6
@@ -2582,7 +2582,7 @@
                   block
                     block
                       local.get $t6
-                      call $"impl[T] List[T].len[u32]"
+                      call $"impl[T] List[T].len[usize]"
                       local.set $t7
                       local.get $t6
                       local.set $t8
@@ -2675,7 +2675,7 @@
                   block
                     block
                       local.get $t6
-                      call $"impl[T] List[T].len[u32]"
+                      call $"impl[T] List[T].len[usize]"
                       local.set $t7
                       local.get $t6
                       local.set $t8
@@ -2964,12 +2964,12 @@
   (import "fixture" "rt:panic'2" (func $rt:panic'2))
   (import "fixture" "rt:bytes_mismatch" (func $rt:bytes_mismatch (param i32 i32 i32 i32) (result i32)))
   (import "fixture" "impl Iterator[string] for Split.next" (func $"impl Iterator[string] for Split.next" (param i32) (result i32 i32)))
-  (import "fixture" "impl[T] List[T].reserve_for[u64]" (func $"impl[T] List[T].reserve_for[u64]" (param i32 i32)))
+  (import "fixture" "impl[T] List[T].reserve_for[string]" (func $"impl[T] List[T].reserve_for[string]" (param i32 i32)))
   (import "fixture" "release_value[std.text.Split]" (func $"release_value[std.text.Split]" (param i32 i32 i32 i32 i32 i64 i32 i32 i32 i32 i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (import "fixture" "table0" (table $table0 14 funcref))
+  (import "fixture" "table0" (table $table0 8 funcref))
   (func $"impl Url.push_segment" (param $t0 i32) (param $t7 i32) (param $t6 i32) (local $t2 i32) (local $t1 i32) (local $t4 i32) (local $t3 i32) (local $t5 i32)
     ;; (no span)
     local.get $t0
@@ -3176,7 +3176,7 @@
       end
       i32.const 281 ;; &"encoded path preserves UTF-8"
       i32.const 28
-      i32.const 6
+      i32.const 2
       call_indirect $table0 (param i32 i32)
       unreachable
     end
@@ -3300,7 +3300,7 @@
                   i32.const 14
                   i32.const 184 ;; &"collection capacity does not fit the address space"
                   i32.const 50
-                  i32.const 7
+                  i32.const 3
                   call_indirect $table0 (param i32 i32 i32 i32)
                   unreachable
                 end
@@ -3443,7 +3443,7 @@
       end
       i32.const 309 ;; &"URI encoding contains only ASCII"
       i32.const 32
-      i32.const 6
+      i32.const 2
       call_indirect $table0 (param i32 i32)
       unreachable
     end
@@ -3470,7 +3470,7 @@
     i32.sub
     local.tee $t0
     global.set $stack
-    i32.const 1604 ;; &"a/b +"
+    i32.const 1568 ;; &"a/b +"
     i32.const 5
     i32.const 1
     call $std/url_internal/url_encode_component'1
@@ -3563,13 +3563,13 @@
         end
         br 1
       end
-      i32.const 1609 ;; &"encoded component"
+      i32.const 1573 ;; &"encoded component"
       i32.const 17
       local.get $t0
       i32.const 320
       i32.add
       i32.const 1560 ;; &vtable[rt:dyn_slot]
-      i32.const 10
+      i32.const 6
       call_indirect $table0 (param i32 i32 i32 i32)
       unreachable
     end
@@ -3609,7 +3609,7 @@
     i32.sub
     local.tee $value.force_query
     global.set $stack
-    i32.const 1626 ;; &"https://host/a/"
+    i32.const 1590 ;; &"https://host/a/"
     i32.const 15
     local.get $value.force_query
     call $"impl Url.parse"
@@ -3797,13 +3797,13 @@
         i32.store $heap offset=24
         br 1
       end
-      i32.const 1641 ;; &"URL"
+      i32.const 1605 ;; &"URL"
       i32.const 3
       local.get $t0
       i32.const 296
       i32.add
       i32.const 1560 ;; &vtable[rt:dyn_slot]
-      i32.const 10
+      i32.const 6
       call_indirect $table0 (param i32 i32 i32 i32)
       unreachable
     end
@@ -3938,7 +3938,7 @@
     local.get $t0
     i32.const 8
     i32.add
-    i32.const 1644 ;; &"a/b"
+    i32.const 1608 ;; &"a/b"
     i32.const 3
     call $"impl Url.push_segment"
     ;; 15 |     println(url.to_string())
@@ -4005,7 +4005,7 @@
     local.get $t0
     i32.const 256
     i32.add
-    i32.const 1647 ;; &"|"
+    i32.const 1611 ;; &"|"
     i32.const 1
     call $"impl[T < Display] List[T].join[string]"
     local.set $value.force_query
@@ -4102,7 +4102,7 @@
                 i32.const 19
                 i32.const 142 ;; &"list index out of bounds"
                 i32.const 24
-                i32.const 7
+                i32.const 3
                 call_indirect $table0 (param i32 i32 i32 i32)
                 unreachable
               end
@@ -4215,7 +4215,7 @@
                 i32.const 19
                 i32.const 142 ;; &"list index out of bounds"
                 i32.const 24
-                i32.const 7
+                i32.const 3
                 call_indirect $table0 (param i32 i32 i32 i32)
                 unreachable
               end
@@ -4339,7 +4339,7 @@
                   i32.const 14
                   i32.const 184 ;; &"collection capacity does not fit the address space"
                   i32.const 50
-                  i32.const 7
+                  i32.const 3
                   call_indirect $table0 (param i32 i32 i32 i32)
                   unreachable
                 end
@@ -4440,7 +4440,7 @@
                   i32.const 14
                   i32.const 184 ;; &"collection capacity does not fit the address space"
                   i32.const 50
-                  i32.const 7
+                  i32.const 3
                   call_indirect $table0 (param i32 i32 i32 i32)
                   unreachable
                 end
@@ -4558,7 +4558,7 @@
                 i32.const 19
                 i32.const 142 ;; &"list index out of bounds"
                 i32.const 24
-                i32.const 7
+                i32.const 3
                 call_indirect $table0 (param i32 i32 i32 i32)
                 unreachable
               end
@@ -4691,7 +4691,7 @@
                 i32.eqz
                 br_if 1
               end
-              i32.const 8
+              i32.const 4
               call_indirect $table0 
               unreachable
             end
@@ -4727,7 +4727,7 @@
                 i32.eqz
                 br_if 1
               end
-              i32.const 9
+              i32.const 5
               call_indirect $table0 
               unreachable
             end
@@ -4870,7 +4870,7 @@
             end
             i32.const 648 ;; &"encoded path segment preserves UTF-8"
             i32.const 36
-            i32.const 6
+            i32.const 2
             call_indirect $table0 (param i32 i32)
             unreachable
           end
@@ -4888,7 +4888,7 @@
               i32.const 14
               i32.const 184 ;; &"collection capacity does not fit the address space"
               i32.const 50
-              i32.const 7
+              i32.const 3
               call_indirect $table0 (param i32 i32 i32 i32)
               unreachable
             end
@@ -4927,7 +4927,7 @@
             i32.const 64
             i32.add
             local.get $t5
-            call $"impl[T] List[T].reserve_for[u64]"
+            call $"impl[T] List[T].reserve_for[string]"
             local.get $t0
             i32.load $heap offset=64
             local.get $t0
@@ -5065,7 +5065,7 @@
                   i32.const 14
                   i32.const 184 ;; &"collection capacity does not fit the address space"
                   i32.const 50
-                  i32.const 7
+                  i32.const 3
                   call_indirect $table0 (param i32 i32 i32 i32)
                   unreachable
                 end
@@ -5208,7 +5208,7 @@
       end
       i32.const 309 ;; &"URI encoding contains only ASCII"
       i32.const 32
-      i32.const 6
+      i32.const 2
       call_indirect $table0 (param i32 i32)
       unreachable
     end
@@ -5307,7 +5307,7 @@
                 i32.const 19
                 i32.const 142 ;; &"list index out of bounds"
                 i32.const 24
-                i32.const 7
+                i32.const 3
                 call_indirect $table0 (param i32 i32 i32 i32)
                 unreachable
               end
@@ -5420,7 +5420,7 @@
                 i32.const 19
                 i32.const 142 ;; &"list index out of bounds"
                 i32.const 24
-                i32.const 7
+                i32.const 3
                 call_indirect $table0 (param i32 i32 i32 i32)
                 unreachable
               end
@@ -5544,7 +5544,7 @@
                   i32.const 14
                   i32.const 184 ;; &"collection capacity does not fit the address space"
                   i32.const 50
-                  i32.const 7
+                  i32.const 3
                   call_indirect $table0 (param i32 i32 i32 i32)
                   unreachable
                 end
@@ -5645,7 +5645,7 @@
                   i32.const 14
                   i32.const 184 ;; &"collection capacity does not fit the address space"
                   i32.const 50
-                  i32.const 7
+                  i32.const 3
                   call_indirect $table0 (param i32 i32 i32 i32)
                   unreachable
                 end
@@ -5763,7 +5763,7 @@
                 i32.const 19
                 i32.const 142 ;; &"list index out of bounds"
                 i32.const 24
-                i32.const 7
+                i32.const 3
                 call_indirect $table0 (param i32 i32 i32 i32)
                 unreachable
               end
@@ -5885,7 +5885,7 @@
                   i32.const 14
                   i32.const 184 ;; &"collection capacity does not fit the address space"
                   i32.const 50
-                  i32.const 7
+                  i32.const 3
                   call_indirect $table0 (param i32 i32 i32 i32)
                   unreachable
                 end
@@ -6028,7 +6028,7 @@
       end
       i32.const 309 ;; &"URI encoding contains only ASCII"
       i32.const 32
-      i32.const 6
+      i32.const 2
       call_indirect $table0 (param i32 i32)
       unreachable
     end
@@ -6108,7 +6108,7 @@
                 i32.const 19
                 i32.const 142 ;; &"list index out of bounds"
                 i32.const 24
-                i32.const 7
+                i32.const 3
                 call_indirect $table0 (param i32 i32 i32 i32)
                 unreachable
               end
@@ -6221,7 +6221,7 @@
                 i32.const 19
                 i32.const 142 ;; &"list index out of bounds"
                 i32.const 24
-                i32.const 7
+                i32.const 3
                 call_indirect $table0 (param i32 i32 i32 i32)
                 unreachable
               end
@@ -6345,7 +6345,7 @@
                   i32.const 14
                   i32.const 184 ;; &"collection capacity does not fit the address space"
                   i32.const 50
-                  i32.const 7
+                  i32.const 3
                   call_indirect $table0 (param i32 i32 i32 i32)
                   unreachable
                 end
@@ -6446,7 +6446,7 @@
                   i32.const 14
                   i32.const 184 ;; &"collection capacity does not fit the address space"
                   i32.const 50
-                  i32.const 7
+                  i32.const 3
                   call_indirect $table0 (param i32 i32 i32 i32)
                   unreachable
                 end
@@ -6564,7 +6564,7 @@
                 i32.const 19
                 i32.const 142 ;; &"list index out of bounds"
                 i32.const 24
-                i32.const 7
+                i32.const 3
                 call_indirect $table0 (param i32 i32 i32 i32)
                 unreachable
               end

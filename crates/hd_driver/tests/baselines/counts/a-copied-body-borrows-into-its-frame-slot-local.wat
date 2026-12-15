@@ -209,7 +209,7 @@
         local.get $t0
         i32.load $heap offset=8
         local.get $t0
-        i32.const 552 ;; &"fresh"
+        i32.const 472 ;; &"fresh"
         i32.store $heap offset=8
         local.get $t0
         i32.const 5
@@ -517,7 +517,7 @@
     i32.load $heap offset=8
     ;; 35 |     view.text = "fresh"
     local.get $t0
-    i32.const 552 ;; &"fresh"
+    i32.const 472 ;; &"fresh"
     i32.store $heap offset=8
     local.get $t0
     i32.const 5

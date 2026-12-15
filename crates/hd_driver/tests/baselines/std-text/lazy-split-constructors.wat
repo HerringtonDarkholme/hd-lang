@@ -101,7 +101,7 @@
   )
   (func $line_cursor (param $text.0 i32) (param $text.1 i32) (result i32 i32 i32 i32 i32 i64 i32 i32 i32 i32 i32) (local $t1 i32) (local $t0 i32)
     ;; 16 |     text.lines()
-    i32.const 233 ;; &"\n"
+    i32.const 153 ;; &"\n"
     i32.load8_u $heap
     local.tee $t0
     local.get $t0

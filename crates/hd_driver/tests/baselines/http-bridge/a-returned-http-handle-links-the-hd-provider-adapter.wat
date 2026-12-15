@@ -8,8 +8,8 @@
   (import "fixture" "HostSettings.response_header_timeout" (func $HostSettings.response_header_timeout (result i32 i64)))
   (import "fixture" "rt:new/class-11" (func $rt:new/class-11 (param i32 i32) (result i32)))
   (import "fixture" "forbid" (global $forbid (mut i32)))
-  (import "fixture" "heap" (memory $heap 129))
-  (import "fixture" "table0" (table $table0 12 funcref))
+  (import "fixture" "heap" (memory $heap 1))
+  (import "fixture" "table0" (table $table0 11 funcref))
   (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $t1 i32) (local $t0 i32)
     ;; 13 |     _ := $.use(TransportFactory).open()
     block
@@ -113,7 +113,7 @@
       local.set $t19
       local.set $t20
       i32.const 224
-      i32.const -2147483646
+      i32.const -2147483647
       call $rt:new/class-11
       local.set $t21
       local.get $t21
@@ -266,7 +266,7 @@
       i32.const 0
       local.set $t0
       local.get $t1
-      i32.const 8512 ;; &vtable[]
+      i32.const 9304 ;; &vtable[]
       local.set $t0
       local.set $t2
       i32.const 0
@@ -286,7 +286,7 @@
   (import "fixture" "rt:new" (func $rt:new (param i32 i32) (result i32)))
   (import "fixture" "forbid" (global $forbid (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (import "fixture" "table0" (table $table0 11 funcref))
+  (import "fixture" "table0" (table $table0 10 funcref))
   (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $t1 i32) (local $t0 i32)
     ;; 13 |     _ := $.use(TransportFactory).open()
     block
@@ -390,7 +390,7 @@
       local.set $t19
       local.set $t20
       i32.const 224
-      i32.const -2147483646
+      i32.const -2147483647
       call $rt:new
       local.set $t21
       local.get $t21
@@ -543,7 +543,7 @@
       i32.const 0
       local.set $t0
       local.get $t1
-      i32.const 8944 ;; &vtable[]
+      i32.const 9812 ;; &vtable[]
       local.set $t0
       local.set $t2
       i32.const 0
@@ -562,8 +562,8 @@
   (import "fixture" "HostSettings.response_header_timeout" (func $HostSettings.response_header_timeout (result i32 i64)))
   (import "fixture" "rt:new/class-11" (func $rt:new/class-11 (param i32 i32) (result i32)))
   (import "fixture" "forbid" (global $forbid (mut i32)))
-  (import "fixture" "heap" (memory $heap 129))
-  (import "fixture" "table0" (table $table0 11 funcref))
+  (import "fixture" "heap" (memory $heap 1))
+  (import "fixture" "table0" (table $table0 10 funcref))
   (func $main (param $provider0 i32) (param $provider0.vtable i32)
     ;; 13 |     _ := $.use(TransportFactory).open()
     local.get $provider0
@@ -625,7 +625,7 @@
     local.set $t18
     local.set $t19
     i32.const 224
-    i32.const -2147483646
+    i32.const -2147483647
     call $rt:new/class-11
     local.tee $t20
     local.get $t0
@@ -769,7 +769,7 @@
     i32.const 1
     i32.store $heap offset=220
     local.get $t20
-    i32.const 7428 ;; &vtable[]
+    i32.const 8216 ;; &vtable[]
   )
 )
 == @build: release checked program
@@ -783,7 +783,7 @@
   (import "fixture" "rt:new" (func $rt:new (param i32 i32) (result i32)))
   (import "fixture" "forbid" (global $forbid (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (import "fixture" "table0" (table $table0 11 funcref))
+  (import "fixture" "table0" (table $table0 10 funcref))
   (func $main (param $provider0 i32) (param $provider0.vtable i32)
     ;; 13 |     _ := $.use(TransportFactory).open()
     local.get $provider0
@@ -851,7 +851,7 @@
     local.set $t18
     local.set $t19
     i32.const 224
-    i32.const -2147483646
+    i32.const -2147483647
     call $rt:new
     local.tee $t20
     local.get $t0
@@ -995,6 +995,6 @@
     i32.const 1
     i32.store $heap offset=220
     local.get $t20
-    i32.const 7864 ;; &vtable[]
+    i32.const 8728 ;; &vtable[]
   )
 )

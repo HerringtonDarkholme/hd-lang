@@ -8,7 +8,7 @@
   (import "fixture" "rt:release_ref'2" (func $rt:release_ref'2 (param i32)))
   (import "fixture" "retain" (func $retain (param i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (import "fixture" "table0" (table $table0 13 funcref))
+  (import "fixture" "table0" (table $table0 6 funcref))
   (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $t0 i32) (local $t1 i32) (local $t2 i32) (local $t3 i32)
     ;; 22 |     $.with(Read=box(Ready { value: 7 })):
     block
@@ -34,7 +34,7 @@
       i32.const 0
       local.set $t0
       local.get $t1
-      i32.const 592 ;; &vtable[rt:dyn_trap, rt:drive]
+      i32.const 512 ;; &vtable[rt:dyn_trap, rt:drive]
       local.set $t0
       local.set $t2
       i32.const 0
@@ -118,8 +118,8 @@
   (import "fixture" "println[i32]" (func $"println[i32]" (param i32 i32 i32)))
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "retain" (func $retain (param i32)))
-  (import "fixture" "heap" (memory $heap 129))
-  (import "fixture" "table0" (table $table0 12 funcref))
+  (import "fixture" "heap" (memory $heap 1))
+  (import "fixture" "table0" (table $table0 6 funcref))
   (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $t0 i32)
     ;; 22 |     $.with(Read=box(Ready { value: 7 })):
     i32.const 4
@@ -130,7 +130,7 @@
     i32.store $heap
     local.get $t0
     ;; 23 |         println(read!())
-    i32.const 592 ;; &vtable[rt:dyn_trap, rt:drive]
+    i32.const 436 ;; &vtable[rt:dyn_trap, rt:drive]
     call $read
     local.get $provider0
     local.get $provider0.vtable

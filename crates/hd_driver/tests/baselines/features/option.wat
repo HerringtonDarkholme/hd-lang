@@ -53,7 +53,7 @@
   )
   (func $or_default (param $o.0 i32) (param $o.1 i32) (result i32 i32) (local $fallback.0 i32)
     ;; 18 |     o.unwrap_or("none")
-    i32.const 363 ;; &"none"
+    i32.const 283 ;; &"none"
     local.set $fallback.0
     block
       local.get $o.0

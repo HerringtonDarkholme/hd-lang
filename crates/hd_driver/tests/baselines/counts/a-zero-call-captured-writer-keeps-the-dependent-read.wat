@@ -8,7 +8,7 @@
   (import "fixture" "rt:panic'3" (func $rt:panic'3))
   (import "fixture" "rt:panic'4" (func $rt:panic'4))
   (import "fixture" "impl[T] List[T].len[*P]" (func $"impl[T] List[T].len[*P]" (param i32) (result i32)))
-  (import "fixture" "impl[T] Buffer[T].at[u32]" (func $"impl[T] Buffer[T].at[u32]" (param i32 i32) (result i32)))
+  (import "fixture" "impl[T] Buffer[T].at[*P]" (func $"impl[T] Buffer[T].at[*P]" (param i32 i32) (result i32)))
   (import "fixture" "rt:panic'5" (func $rt:panic'5))
   (import "fixture" "impl[T] FromListLiteral[T] for List[T].literal_with_capacity[*P]" (func $"impl[T] FromListLiteral[T] for List[T].literal_with_capacity[*P]" (param i32) (result i32 i32 i32)))
   (import "fixture" "impl[T] FromListLiteral[T] for List[T].literal_push[*P]" (func $"impl[T] FromListLiteral[T] for List[T].literal_push[*P]" (param i32 i32)))
@@ -21,7 +21,7 @@
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (import "fixture" "table0" (table $table0 15 funcref))
+  (import "fixture" "table0" (table $table0 14 funcref))
   (func $"repeat[element#closure1]" (param $t1 i32) (param $t9 i32) (param $t8 i32) (local $t3 i32) (local $t2 i32) (local $t4 i32) (local $t5 i32) (local $t0 i32) (local $t6 i64) (local $t7 i64)
     ;; 20 |     for _ in 0..n:
     global.get $stack
@@ -297,7 +297,7 @@
       local.set $ctx
       local.set $previous
       i32.const 8
-      i32.const 2
+      i32.const 1
       call $rt:new/class-1
       local.set $t0
       local.get $t0
@@ -363,7 +363,7 @@
             i32.const 19
             i32.const 83 ;; &"list index out of bounds"
             i32.const 24
-            i32.const 8
+            i32.const 7
             call_indirect $table0 (param i32 i32 i32 i32)
             unreachable
           end
@@ -371,7 +371,7 @@
           local.set $previous
           local.get $previous
           local.get $at
-          call $"impl[T] Buffer[T].at[u32]"
+          call $"impl[T] Buffer[T].at[*P]"
           local.set $t0
           i32.const 0
           local.set $previous
@@ -380,7 +380,7 @@
           local.set $previous
           local.get $env
           local.get $at
-          call $"impl[T] Buffer[T].at[u32]"
+          call $"impl[T] Buffer[T].at[*P]"
           local.set $at
           i32.const 0
           local.set $env
@@ -646,7 +646,7 @@
       local.set $ctx
       local.set $t0
       i32.const 8
-      i32.const 2
+      i32.const 1
       call $rt:new/class-1
       local.set $t1
       local.get $t1
@@ -739,7 +739,7 @@
       local.set $t1
       local.set $d
       i32.const 8
-      i32.const 2
+      i32.const 1
       call $rt:new/class-1
       local.set $t2
       local.get $t2
@@ -780,7 +780,7 @@
       local.get $change.1
       i32.store $heap offset=8
       i32.const 32
-      i32.const -2147483645
+      i32.const -2147483646
       call $rt:new/class-3
       local.set $ps
       local.get $ps
@@ -810,7 +810,7 @@
     ;; 25 |     change := fn() -> void: ps[0] = box(P { name: "b" })
       local.get $ps
       call $retain_known
-      i32.const 10
+      i32.const 9
       local.set $change.0
       local.get $ps
       local.set $change.1
@@ -974,7 +974,7 @@
       local.set $change.0
       local.set $h
       i32.const 8
-      i32.const 2
+      i32.const 1
       call $rt:new/class-1
       local.set $t1
       local.get $t1
@@ -998,7 +998,7 @@
       local.get $change.0
       i32.store $heap
     ;; 32 |     change := fn() -> void: h.p = box(P { name: "f" })
-      i32.const 11
+      i32.const 10
       local.set $change.0
       local.get $h
       local.set $t1

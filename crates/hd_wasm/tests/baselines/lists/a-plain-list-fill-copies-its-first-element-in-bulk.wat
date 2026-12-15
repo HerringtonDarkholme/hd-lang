@@ -80,7 +80,7 @@
   (func $rename (param $names i32)
     ;; 8 |     names.fill("x")
     local.get $names
-    i32.const 315 ;; &"x"
+    i32.const 235 ;; &"x"
     i32.const 1
     return_call $"impl[T < Clone] List[T] #2.fill[string]"
   )

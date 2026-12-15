@@ -6,7 +6,7 @@
   (import "fixture" "rt:release_spilled" (func $rt:release_spilled (param i32 i32 i32)))
   (import "fixture" "hd:Vault/keep" (func $hd:Vault/keep (param i32) (result i32)))
   (import "fixture" "impl[T] AsSpan[T] for List[T].span_base[u8]" (func $"impl[T] AsSpan[T] for List[T].span_base[u8]" (param i32) (result i32)))
-  (import "fixture" "impl[T] List[T].len[u32]" (func $"impl[T] List[T].len[u32]" (param i32) (result i32)))
+  (import "fixture" "impl[T] List[T].len[u8]" (func $"impl[T] List[T].len[u8]" (param i32) (result i32)))
   (import "fixture" "rt:leb_put" (func $rt:leb_put (param i32 i64) (result i32)))
   (import "fixture" "rt:fit" (func $rt:fit (param i32)))
   (import "fixture" "rt:memory_copy/0/1" (func $rt:memory_copy/0/1 (param i32 i32 i32)))
@@ -20,7 +20,7 @@
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "buf" (memory $buf 1))
-  (import "fixture" "table0" (table $table0 10 funcref))
+  (import "fixture" "table0" (table $table0 3 funcref))
   (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $xs.len i32) (local $xs.buffer.capacity i32) (local $t1 i32) (local $t2 i32) (local $t0 i32) (local $t3 i32) (local $t4 i32) (local $t5 i32)
     ;; 13 |     let xs: List[u8] = [1, 2]
     global.get $stack
@@ -213,7 +213,7 @@
     call $"impl[T] AsSpan[T] for List[T].span_base[u8]"
     local.set $t2
     local.get $t1
-    call $"impl[T] List[T].len[u32]"
+    call $"impl[T] List[T].len[u8]"
     local.set $t3
     local.get $t5
     local.get $t3

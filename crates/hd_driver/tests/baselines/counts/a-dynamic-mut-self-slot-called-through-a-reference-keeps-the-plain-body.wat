@@ -7,7 +7,7 @@
   (import "fixture" "loan_unshare" (func $loan_unshare (param i32)))
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (import "fixture" "table0" (table $table0 11 funcref))
+  (import "fixture" "table0" (table $table0 10 funcref))
   (func $"impl Shape for Pair.grow" (param $self i32) (local $t4 i32) (local $t6 i32) (local $t0 i32) (local $t3 i32) (local $t2 i32) (local $t1 i32) (local $t5 i32)
     ;; 25 |         self.a.grow()
     local.get $self

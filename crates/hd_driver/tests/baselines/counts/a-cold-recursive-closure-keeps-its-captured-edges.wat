@@ -22,7 +22,7 @@
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "tracing" (global $tracing (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (import "fixture" "table0" (table $table0 27 funcref))
+  (import "fixture" "table0" (table $table0 26 funcref))
   (func $main'1 (param $frame i32) (param $provider0 i32) (param $provider0.vtable i32) (result i32) (local $t3 i32) (local $t6 i32) (local $t5 i32) (local $t4 i32) (local $t0 i32) (local $t2 i32) (local $t1 i32)
     ;; 13 |     read := make("kept")
     global.get $stack
@@ -113,7 +113,7 @@
                   end
                   br_table 1 2 3 0
                 end
-                i32.const 852 ;; &"kept"
+                i32.const 772 ;; &"kept"
                 i32.const 4
                 call $make
                 local.set $provider0.vtable
@@ -339,7 +339,7 @@
                 call $rt:release_ref'1
               end
     ;; 15 |     text := generic("text")
-              i32.const 856 ;; &"text"
+              i32.const 776 ;; &"text"
               i32.const 4
               call $"generic[string]"
     ;; 16 |     number := generic(+7)
@@ -1228,10 +1228,10 @@
   (func $make (param $value.0 i32) (param $value.1 i32) (result i32) (local $t0 i32)
     ;; 5 |     read := fn!(n: usize) -> string:
     i32.const 12
-    i32.const 2
+    i32.const 1
     call $rt:new/class-2
     local.tee $t0
-    i32.const 12
+    i32.const 11
     i32.store $heap
     local.get $t0
     local.get $value.0
@@ -1247,7 +1247,7 @@
     i32.const 0
     call $rt:new/class-1
     local.tee $t0
-    i32.const 14
+    i32.const 13
     i32.store $heap
     local.get $t0
     local.get $t1
@@ -1257,10 +1257,10 @@
   (func $"generic[string]" (param $t1 i32) (param $t2 i32) (result i32) (local $t0 i32)
     ;; 10 |     fn!() -> T: value
     i32.const 12
-    i32.const 2
+    i32.const 1
     call $rt:new/class-2
     local.tee $t0
-    i32.const 15
+    i32.const 14
     i32.store $heap
     local.get $t0
     local.get $t1

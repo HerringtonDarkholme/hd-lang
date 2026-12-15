@@ -7,8 +7,8 @@
   (import "fixture" "hd:Handle/read" (func $hd:Handle/read (param i32) (result i32)))
   (import "fixture" "hd:Vault/open" (func $hd:Vault/open (result i32)))
   (import "fixture" "rt:dec'2" (func $rt:dec'2 (param i32) (result i32 i32 i32)))
-  (import "fixture" "heap" (memory $heap 129))
-  (import "fixture" "table0" (table $table0 12 funcref))
+  (import "fixture" "heap" (memory $heap 1))
+  (import "fixture" "table0" (table $table0 5 funcref))
   (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $t0 i32) (local $h.0 i32) (local $t1 i32)
     ;; 21 |     let h: &mut dyn Handle = $.use(Vault).open()
     block

@@ -164,7 +164,7 @@
         return
       end
     ;; 27 |             _ => panic("not a circle")
-      i32.const 501 ;; &"not a circle"
+      i32.const 421 ;; &"not a circle"
       i32.const 12
       i32.const 1
       call_indirect $table0 (param i32 i32)

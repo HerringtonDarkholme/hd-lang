@@ -107,9 +107,9 @@
       local.get $xs.len
       i32.ge_u
       if
-        i32.const 424 ;; &"index-out-of-bounds"
+        i32.const 426 ;; &"index-out-of-bounds"
         i32.const 19
-        i32.const 443 ;; &"list index out of bounds"
+        i32.const 445 ;; &"list index out of bounds"
         i32.const 24
         i32.const 0
         call_indirect $table0 (param i32 i32 i32 i32)

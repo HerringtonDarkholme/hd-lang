@@ -20,7 +20,7 @@
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "tracing" (global $tracing (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (import "fixture" "table0" (table $table0 25 funcref))
+  (import "fixture" "table0" (table $table0 24 funcref))
   (func $"keep#1[i32]" (param $env i32) (param $ctx i32) (result i32)
     ;; 15 |     fn() -> T: value
     local.get $env
@@ -61,7 +61,7 @@
     i32.const -2147450878
     call $rt:new/class-1
     local.tee $t0
-    i32.const 10
+    i32.const 9
     i32.store $heap
     local.get $t0
     local.get $t1
@@ -85,7 +85,7 @@
     local.tee $t0
     global.set $stack
     i32.const 7
-    i32.const 11
+    i32.const 10
     call_indirect $table0 (param i32) (result i32 i32)
     local.set $original.1
     local.tee $original.0
@@ -97,7 +97,7 @@
     end
     local.get $t1
     local.get $original.1
-    i32.const 12
+    i32.const 11
     call_indirect $table0 (param i32 i32) (result i32)
     local.tee $t1
     i32.const 0
@@ -130,7 +130,7 @@
     end
     ;; 24 |     println(keep(+7)())
     i32.const 7
-    i32.const 13
+    i32.const 12
     call_indirect $table0 (param i32) (result i32)
     local.tee $t1
     i32.const 0
@@ -161,7 +161,7 @@
     end
     local.get $original.0
     local.get $original.1
-    i32.const 14
+    i32.const 13
     call_indirect $table0 (param i32 i32) (result i32)
     local.tee $t1
     i32.const 0
@@ -192,7 +192,7 @@
     end
     ;; 22 |     original := word(7)
     i32.const 8
-    i32.const 2
+    i32.const 1
     call $rt:new/class-1
     local.tee $t1
     ;; 26 |     shared := box(Named { text: original })
@@ -215,7 +215,7 @@
       end
     end
     local.get $t2
-    i32.const 15
+    i32.const 14
     call_indirect $table0 (param i32) (result i32)
     local.tee $t2
     i32.const 0
@@ -337,7 +337,7 @@
     i32.store $heap offset=16
     ;; 22 |     original := word(7)
     i32.const 32
-    i32.const 3
+    i32.const 2
     call $rt:new/class-3
     local.tee $t5
     ;; 28 |     items := box([original])
@@ -378,7 +378,7 @@
       end
     end
     local.get $t2
-    i32.const 16
+    i32.const 15
     call_indirect $table0 (param i32) (result i32)
     local.tee $t2
     i32.const 0
@@ -429,7 +429,7 @@
       i32.const 19
       i32.const 655 ;; &"list index out of bounds"
       i32.const 24
-      i32.const 9
+      i32.const 8
       call_indirect $table0 (param i32 i32 i32 i32)
       unreachable
     end
@@ -547,7 +547,7 @@
     i32.const -2147450878
     call $rt:new/class-1
     local.tee $t0
-    i32.const 17
+    i32.const 16
     i32.store $heap
     local.get $t0
     local.get $t1
@@ -557,10 +557,10 @@
   (func $lend (param $value.0 i32) (param $value.1 i32) (result i32) (local $t0 i32)
     ;; 19 |     fn() -> usize: value.len()
     i32.const 12
-    i32.const 4
+    i32.const 3
     call $rt:new/class-2
     local.tee $t0
-    i32.const 19
+    i32.const 18
     i32.store $heap
     local.get $t0
     local.get $value.0
@@ -573,10 +573,10 @@
   (func $"keep[string]" (param $t1 i32) (param $t2 i32) (result i32) (local $t0 i32)
     ;; 15 |     fn() -> T: value
     i32.const 12
-    i32.const 4
+    i32.const 3
     call $rt:new/class-2
     local.tee $t0
-    i32.const 20
+    i32.const 19
     i32.store $heap
     local.get $t0
     local.get $t1
@@ -592,7 +592,7 @@
     i32.const 0
     call $rt:new/class-1
     local.tee $t0
-    i32.const 21
+    i32.const 20
     i32.store $heap
     local.get $t0
     local.get $t1

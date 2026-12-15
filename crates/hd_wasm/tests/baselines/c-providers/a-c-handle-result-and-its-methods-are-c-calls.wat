@@ -12,7 +12,7 @@
   (import "fixture" "host_provider[Console]" (func $"host_provider[Console]" (param i32 i32) (result i32 i32)))
   (import "fixture" "hd:pkg:bdbfc8b94b6788e3df29e90ae6e11092/next" (func $hd:pkg:bdbfc8b94b6788e3df29e90ae6e11092/next (param i32) (result i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (import "fixture" "table0" (table $table0 14 funcref))
+  (import "fixture" "table0" (table $table0 7 funcref))
   (func $main (param $provider0 i32) (param $provider0.vtable i32) (param $provider1 i32) (param $provider1.vtable i32) (local $cursor.0 i32) (local $cursor.1 i32) (local $t0 i64)
     ;; 17 |     store := $.use(Store)
     block
@@ -79,14 +79,14 @@
     call $hd:pkg:942554bb3c1f42a00348124ac126c5cb/open
     local.set $t1
     i32.const 4
-    i32.const 2
+    i32.const 1
     call $rt:new
     local.set $t0
     local.get $t0
     local.get $t1
     i32.store $heap
     local.get $t0
-    i32.const 592 ;; &vtable[rt:handle_slot]
+    i32.const 512 ;; &vtable[rt:handle_slot]
     local.get $t0
     call $retain
     call $"host_provider[Console]"

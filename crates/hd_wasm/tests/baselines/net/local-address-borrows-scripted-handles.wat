@@ -53,7 +53,7 @@
         end
         i32.const 1
         i32.const 6
-        i32.const 281 ;; &"ScriptedUdp has no local address"
+        i32.const 201 ;; &"ScriptedUdp has no local address"
         i32.const 32
         i32.const 32
         local.set $address.1
@@ -118,7 +118,7 @@
         end
         i32.const 1
         i32.const 6
-        i32.const 313 ;; &"ScriptedListener has no local address"
+        i32.const 233 ;; &"ScriptedListener has no local address"
         i32.const 37
         i32.const 37
         local.set $address.1

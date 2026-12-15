@@ -12,7 +12,7 @@
     i32.load $heap offset=8
     i32.ge_u
     if
-      i32.const 297 ;; &"cell out of range"
+      i32.const 217 ;; &"cell out of range"
       i32.const 17
       i32.const 0
       call_indirect $table0 (param i32 i32)
@@ -46,7 +46,7 @@
         i32.load $heap offset=8
         i32.ge_u
         if
-          i32.const 297 ;; &"cell out of range"
+          i32.const 217 ;; &"cell out of range"
           i32.const 17
           i32.const 0
           call_indirect $table0 (param i32 i32)
@@ -95,7 +95,7 @@
     i32.ge_u
     if
     ;; 17 |             panic("cell out of range")
-      i32.const 297 ;; &"cell out of range"
+      i32.const 217 ;; &"cell out of range"
       i32.const 17
       i32.const 0
       call_indirect $table0 (param i32 i32)

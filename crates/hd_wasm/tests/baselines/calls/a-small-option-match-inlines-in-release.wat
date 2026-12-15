@@ -148,7 +148,7 @@
           local.get $value
           return
         end
-        i32.const 432 ;; &"value"
+        i32.const 352 ;; &"value"
         i32.const 5
         i32.const 0
         call_indirect $table0 (param i32 i32)
@@ -222,7 +222,7 @@
     ;; 43 |     match value:
         end
     ;; 45 |         .None => panic("value")
-        i32.const 432 ;; &"value"
+        i32.const 352 ;; &"value"
         i32.const 5
         i32.const 0
         call_indirect $table0 (param i32 i32)
@@ -369,7 +369,7 @@
         local.get $value
         return
       end
-      i32.const 432 ;; &"value"
+      i32.const 352 ;; &"value"
       i32.const 5
       i32.const 0
       call_indirect $table0 (param i32 i32)

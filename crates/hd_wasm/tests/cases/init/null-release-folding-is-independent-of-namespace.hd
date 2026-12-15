@@ -1,8 +1,8 @@
 # @dump: wat
 # @build: program dev | program checked | program release | program release checked | std program dev | std program checked | std program release | std program release checked
 # @helpers: entry_init
-# expected: since the List switch, std/encoding.serde's `no_facts`
-# (`box([])`) no longer folds to a constant, so `hd.init` calls its init (#3069).
+# std/encoding.serde's `no_facts` (`box([])`) is a constant value
+# (`module.init.constant`), so `hd.init` calls no std init (#3069).
 # A None initializer stays quiet in either package, and the runtime's
 # bindings, checked builds' too, are constant-initialized
 # (`module.init.constant`), so no init of theirs runs. The assembler linker unit

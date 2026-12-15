@@ -17,7 +17,7 @@
     local.set $t1
     local.set $t2
     i32.const 3
-    i32.const 315 ;; &"default"
+    i32.const 265 ;; &"default"
     i32.const 7
     local.get $t2
     local.get $t1
@@ -28,7 +28,7 @@
   (func $shorthand (param $name.0 i32) (param $name.1 i32) (param $tags.buffer.ptr i32) (param $tags.buffer.capacity i32) (param $tags.len i32) (result i32 i32 i32 i32 i32 i32 i32 i32)
     ;; 17 |     Config { name, tags }
     i32.const 3
-    i32.const 315 ;; &"default"
+    i32.const 265 ;; &"default"
     i32.const 7
     local.get $tags.buffer.ptr
     local.get $tags.buffer.capacity

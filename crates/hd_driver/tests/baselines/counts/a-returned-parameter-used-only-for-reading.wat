@@ -31,9 +31,9 @@
     local.get $value.len
     i32.ge_u
     if
-      i32.const 452 ;; &"index-out-of-bounds"
+      i32.const 372 ;; &"index-out-of-bounds"
       i32.const 19
-      i32.const 471 ;; &"list index out of bounds"
+      i32.const 391 ;; &"list index out of bounds"
       i32.const 24
       i32.const 1
       call_indirect $table0 (param i32 i32 i32 i32)
@@ -187,7 +187,7 @@
   )
   (func $adapter (result i32)
     ;; 25 |     ident
-    i32.const 448 ;; &vtable[ident#adapter]
+    i32.const 368 ;; &vtable[ident#adapter]
   )
   (func $weaken (param $p i32) (result i32)
     ;; 32 |     p

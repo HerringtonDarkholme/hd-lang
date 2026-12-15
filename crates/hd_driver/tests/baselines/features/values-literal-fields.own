@@ -7,45 +7,6 @@
 # and `shelf` clones the top-level `START`, whose literal is static data.
 # Both `add` and `put` keep their check.
 let START: List[i64] = [7, 8]
-> app/main/init.init
->   local $0 $ref: List[i64] [read assigned captured captured-assigned]
->   local $2 capacity: usize [read]
->   local $3 capacity: usize [read]
->   %0 = Block - : ()
->   %1 = Block - : ()
->   %2 = Store [$2] 2:usize : ()
->   %3 = Read copy [$2] : usize
->   %4 = Store [$3] %3 : ()
->   %5 = Read copy [$3] : usize
->   %6 = Call std/rt.memory/size_of[i64] () : usize
->   %7 = Call std/rt.memory/align_of[i64] () : usize
->   %8 = Call std/rt.memory/room[] (%5, %6, %7) : usize
->   %9 = NewStruct [%8] : Ptr[i64]
->   %10 = Read copy [$3] : usize
->   %11 = NewStruct [%9 %10] : Buffer[i64]
->   %12 = Break L0 %11 : never
->   %13 = Block - : Buffer[i64]
->   %14 = Scope %13 [] : Buffer[i64]
->   %15 = NewStruct [%14 0:usize] : List[i64]
->   %16 = Break L1 %15 : never
->   %17 = Block - : List[i64]
->   %18 = Scope %17 [] : List[i64]
->   %19 = Break L2 %18 : never
->   %20 = Block - : List[i64]
->   %21 = Scope %20 [] : List[i64]
->   %23 = Store [$0] %21 : ()
->   %24 = FlagSet [$0] #4 : ()
->   %25 = Ref mut local frame [$0] : &mut List[i64]
->   %26 = Call std/iter/FromListLiteral.literal_push for List[i64] [i64] via Impl (%25, 7:i64) : ()
->   %27 = LoanEnd [%25] : ()
->   %28 = Ref mut local frame [$0] : &mut List[i64]
->   %29 = Call std/iter/FromListLiteral.literal_push for List[i64] [i64] via Impl (%28, 8:i64) : ()
->   %30 = LoanEnd [%28] : ()
->   %31 = FlagClear [$0] #4 : ()
->   %32 = Read move [$0] : List[i64]
->   %33 = Intrinsic Empty [] : ()
->   %34 = Store [@app/main/START] %32 : ()
->   storage sub 0: $0 slot
 
 struct Histogram:
     buckets: List[i64]

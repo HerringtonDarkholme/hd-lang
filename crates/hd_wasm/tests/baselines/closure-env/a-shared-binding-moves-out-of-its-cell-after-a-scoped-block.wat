@@ -27,7 +27,7 @@
     block
     ;; 29 | println(scoped(Photo { n: 1, name: "a" }))
       i64.const 1
-      i32.const 501 ;; &"a"
+      i32.const 421 ;; &"a"
       i32.const 1
       call $scoped
       local.get $provider0
@@ -83,7 +83,7 @@
       local.get $photo
       i32.store $heap offset=4
     ;; 25 |     require("positive"):
-      i32.const 502 ;; &"positive"
+      i32.const 422 ;; &"positive"
       i32.const 8
       local.get $t2
       call $"require[fn() -> bool]"

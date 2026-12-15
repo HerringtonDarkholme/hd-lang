@@ -24,7 +24,7 @@
       local.get $provider0.vtable
       call $"println[i32]"
     ;; 40 |     println(read("eight..."))
-      i32.const 935 ;; &"eight..."
+      i32.const 855 ;; &"eight..."
       i32.const 8
       call $"read[string]"
       local.set $t0
@@ -51,7 +51,7 @@
       local.get $provider0.vtable
       call $"println[i32]"
     ;; 43 |     println(Wrap { value: "eleven....." }.read())
-      i32.const 943 ;; &"eleven....."
+      i32.const 863 ;; &"eleven....."
       i32.const 11
       local.set $t0
       local.set $t1
@@ -450,7 +450,7 @@
     local.get $provider0.vtable
     call $"println[i32]"
     ;; 40 |     println(read("eight..."))
-    i32.const 859 ;; &"eight..."
+    i32.const 779 ;; &"eight..."
     i32.const 8
     call $"read[string]"
     local.get $provider0
@@ -469,7 +469,7 @@
     local.get $provider0.vtable
     call $"println[i32]"
     ;; 43 |     println(Wrap { value: "eleven....." }.read())
-    i32.const 867 ;; &"eleven....."
+    i32.const 787 ;; &"eleven....."
     i32.const 11
     call $"impl[T < Number & 'static] Wrap[T].read[string]"
     local.get $provider0

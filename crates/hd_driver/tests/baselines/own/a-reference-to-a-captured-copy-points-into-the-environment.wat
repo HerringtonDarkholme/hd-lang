@@ -153,7 +153,7 @@
       call $"impl StringBuilder.room_signed"
       local.get $t7
       local.get $p.name.1
-      i32.const 363 ;; &" "
+      i32.const 283 ;; &" "
       i32.const 1
       call $"impl StringBuilder.room_text"
       local.get $t7

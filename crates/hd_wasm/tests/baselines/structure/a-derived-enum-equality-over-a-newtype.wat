@@ -48,9 +48,9 @@
                           local.set $other
                           br 1
                         end
-                        i32.const 239 ;; &"structure-variant-mismatch"
+                        i32.const 159 ;; &"structure-variant-mismatch"
                         i32.const 26
-                        i32.const 265 ;; &"the value does not hold the variant `Exact`"
+                        i32.const 185 ;; &"the value does not hold the variant `Exact`"
                         i32.const 43
                         i32.const 0
                         call_indirect $table0 (param i32 i32 i32 i32)

@@ -10,7 +10,6 @@
   (import "fixture" "rt:str" (func $rt:str (param i32) (result i32)))
   (import "fixture" "println[string]" (func $"println[string]" (param i32 i32 i32 i32)))
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
-  (import "fixture" "impl[T] FromListLiteral[T] for List[T].literal_push[i64]" (func $"impl[T] FromListLiteral[T] for List[T].literal_push[i64]" (param i32 i64)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
@@ -753,102 +752,6 @@
       local.get $t3
       call $rt:release_ref
     end
-    local.get $t0
-    i32.const 40
-    i32.add
-    global.set $stack
-  )
-  (func $init.init (local $t1 i32) (local $t0 i32) (local $t2 i32) (local $t3 i32)
-    ;; (no span)
-    global.get $stack
-    global.get $stack_limit
-    i32.sub
-    i32.const 40
-    i32.lt_u
-    if
-      call $rt:panic
-      unreachable
-    end
-    global.get $stack
-    i32.const 40
-    i32.sub
-    local.tee $t0
-    global.set $stack
-    ;; 8 | let START: List[i64] = [7, 8]
-    i32.const 2
-    i32.const 8
-    i32.const 8
-    call $room
-    local.set $t1
-    ;; (no span)
-    local.get $t0
-    i64.const 0
-    i64.store $heap
-    local.get $t0
-    ;; 8 | let START: List[i64] = [7, 8]
-    local.get $t1
-    ;; (no span)
-    i32.store $heap offset=8
-    ;; 8 | let START: List[i64] = [7, 8]
-    local.get $t0
-    i32.const 2
-    i32.store $heap offset=12
-    local.get $t0
-    i32.const 0
-    i32.store $heap offset=16
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=20
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=24
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=28
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=32
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=36
-    local.get $t0
-    i32.const 8
-    i32.add
-    i64.const 7
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[i64]"
-    local.get $t0
-    i32.const 8
-    i32.add
-    i64.const 8
-    call $"impl[T] FromListLiteral[T] for List[T].literal_push[i64]"
-    local.get $t0
-    i32.load $heap offset=8
-    local.set $t1
-    local.get $t0
-    i32.load $heap offset=12
-    local.set $t2
-    local.get $t0
-    i32.load $heap offset=16
-    local.set $t3
-    local.get $t0
-    i32.const 0
-    i32.store $heap offset=8
-    local.get $t0
-    i32.const 0
-    i32.store $heap offset=12
-    local.get $t0
-    i32.const 0
-    i32.store $heap offset=16
-    i32.const 16 ;; &START
-    local.get $t1
-    i32.store $heap
-    i32.const 16 ;; &START
-    local.get $t2
-    i32.store $heap offset=4
-    i32.const 16 ;; &START
-    local.get $t3
-    i32.store $heap offset=8
-    ;; (no span)
     local.get $t0
     i32.const 40
     i32.add

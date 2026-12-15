@@ -69,9 +69,9 @@
         i32.load $heap offset=8
         i32.ge_u
         if
-          i32.const 501 ;; &"index-out-of-bounds"
+          i32.const 451 ;; &"index-out-of-bounds"
           i32.const 19
-          i32.const 520 ;; &"list index out of bounds"
+          i32.const 470 ;; &"list index out of bounds"
           i32.const 24
           i32.const 1
           call_indirect $table0 (param i32 i32 i32 i32)
@@ -121,9 +121,9 @@
         i32.load $heap offset=20
         i32.ge_u
         if
-          i32.const 501 ;; &"index-out-of-bounds"
+          i32.const 451 ;; &"index-out-of-bounds"
           i32.const 19
-          i32.const 520 ;; &"list index out of bounds"
+          i32.const 470 ;; &"list index out of bounds"
           i32.const 24
           i32.const 1
           call_indirect $table0 (param i32 i32 i32 i32)
@@ -153,7 +153,7 @@
           if
             i32.const 64 ;; &"heap-exhausted"
             i32.const 14
-            i32.const 113 ;; &"collection capacity does not fit the address space"
+            i32.const 494 ;; &"collection capacity does not fit the address space"
             i32.const 50
             i32.const 1
             call_indirect $table0 (param i32 i32 i32 i32)
@@ -307,7 +307,7 @@
           if
             i32.const 64 ;; &"heap-exhausted"
             i32.const 14
-            i32.const 113 ;; &"collection capacity does not fit the address space"
+            i32.const 494 ;; &"collection capacity does not fit the address space"
             i32.const 50
             i32.const 1
             call_indirect $table0 (param i32 i32 i32 i32)
@@ -497,9 +497,9 @@
           i32.load $heap offset=8
           i32.ge_u
           if
-            i32.const 501 ;; &"index-out-of-bounds"
+            i32.const 451 ;; &"index-out-of-bounds"
             i32.const 19
-            i32.const 520 ;; &"list index out of bounds"
+            i32.const 470 ;; &"list index out of bounds"
             i32.const 24
             i32.const 1
             call_indirect $table0 (param i32 i32 i32 i32)
