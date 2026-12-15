@@ -183,15 +183,15 @@ fn drain_local(end: usize) -> usize:
 >   %6 = Store [$4] %5 : ()
 >   %7 = Read copy [*$4 .at] : usize
 >   %8 = Read copy [*$4 .end] : usize
->   %9 = Prim Ge [0:usize %8] : bool
+>   %9 = Prim Ge [%7 %8] : bool
 >   %10 = NewVariant #0 [] : usize?
 >   %11 = Break L1 %10 : never
 >   %12 = Block - : never
 >   %13 = If %9 [%12 -] : ()
 >   %14 = Read copy [*$4 .at] : usize
->   %15 = Store [$5] 0:usize : ()
->   %16 = Block - : ()
->   %17 = Coerce 1:usize [Identity -] : usize
+>   %15 = Store [$5] %14 : ()
+>   %16 = Read copy [$5] : usize
+>   %17 = Prim Add [%16 1:usize] : usize
 >   %18 = Store [*$4 .at] %17 : ()
 >   %19 = Read copy [$5] : usize
 >   %20 = NewVariant #1 [%19] : usize?
@@ -451,16 +451,16 @@ fn drain_local(end: usize) -> usize:
 >   %40 = Block - : ()
 >   %41 = Loop %40 - : ()
         match cur.step():
->   %4 = Block - : ()
+>   %4 = Read copy [$1 .at] : usize
 >   %5 = Read copy [$1 .end] : usize
->   %6 = Prim Ge [0:usize %5] : bool
+>   %6 = Prim Ge [%4 %5] : bool
 >   %7 = Break L3 - : never
 >   %8 = Block - : never
 >   %9 = If %6 [%8 -] : ()
->   %10 = Block - : ()
->   %11 = Store [$5] 0:usize : ()
->   %12 = Block - : ()
->   %13 = Coerce 1:usize [Identity -] : usize
+>   %10 = Read copy [$1 .at] : usize
+>   %11 = Store [$5] %10 : ()
+>   %12 = Read copy [$5] : usize
+>   %13 = Prim Add [%12 1:usize] : usize
 >   %14 = Store [$1 .at] %13 : ()
 >   %15 = Read copy [$5] : usize
 >   %17 = Break L2 - : never
@@ -495,6 +495,7 @@ pub fn main() -> void $ Console:
 > app/main/main
 >   local $0 $ref: Cur [read assigned captured captured-assigned]
 >   local $1 c: *mut Cur [:= read assigned]
+>   local $4 cur: Cur [read assigned mutated]
 >   local $5 total: usize [read assigned mutated]
 >   local $6 item: usize [read assigned]
 >   local $8 v: usize [:= read assigned]
@@ -553,20 +554,20 @@ pub fn main() -> void $ Console:
     println(drain_local(4))
 >   %49 = Block - : ()
 >   %50 = Block - : ()
->   %51 = Block - : ()
->   %52 = Block - : ()
+>   %51 = NewStruct [0:usize 4:usize] : Cur
+>   %52 = Store [$4] %51 : ()
 >   %53 = Store [$5] 0:usize : ()
->   %54 = Block - : ()
->   %55 = Block - : ()
->   %56 = Block - : ()
->   %57 = Unreachable  : never
+>   %54 = Read copy [$4 .at] : usize
+>   %55 = Read copy [$4 .end] : usize
+>   %56 = Prim Ge [%54 %55] : bool
+>   %57 = Break L6 - : never
 >   %58 = Block - : never
->   %59 = If 0:bool [%58 -] : ()
->   %60 = Block - : ()
->   %61 = Store [$8] 0:usize : ()
->   %62 = Block - : ()
->   %63 = Block - : ()
->   %64 = Block - : ()
+>   %59 = If %56 [%58 -] : ()
+>   %60 = Read copy [$4 .at] : usize
+>   %61 = Store [$8] %60 : ()
+>   %62 = Read copy [$8] : usize
+>   %63 = Prim Add [%62 1:usize] : usize
+>   %64 = Store [$4 .at] %63 : ()
 >   %65 = Read copy [$8] : usize
 >   %66 = Store [$6] %65 : ()
 >   %67 = Break L5 - : never
@@ -778,16 +779,16 @@ fn drain_local(end: usize) -> usize:
 >   %40 = Block - : ()
 >   %41 = Loop %40 - : ()
         match cur.step():
->   %4 = Block - : ()
+>   %4 = Read copy [$1 .at] : usize
 >   %5 = Read copy [$1 .end] : usize
->   %6 = Prim Ge [0:usize %5] : bool
+>   %6 = Prim Ge [%4 %5] : bool
 >   %7 = Break L3 - : never
 >   %8 = Block - : never
 >   %9 = If %6 [%8 -] : ()
->   %10 = Block - : ()
->   %11 = Store [$5] 0:usize : ()
->   %12 = Block - : ()
->   %13 = Coerce 1:usize [Identity -] : usize
+>   %10 = Read copy [$1 .at] : usize
+>   %11 = Store [$5] %10 : ()
+>   %12 = Read copy [$5] : usize
+>   %13 = Prim Add [%12 1:usize] : usize
 >   %14 = Store [$1 .at] %13 : ()
 >   %15 = Read copy [$5] : usize
 >   %17 = Break L2 - : never
@@ -822,6 +823,7 @@ pub fn main() -> void $ Console:
 > app/main/main
 >   local $0 $ref: Cur [read assigned captured captured-assigned]
 >   local $1 c: *mut Cur [:= read assigned]
+>   local $4 cur: Cur [read assigned mutated]
 >   local $5 total: usize [read assigned mutated]
 >   local $6 item: usize [read assigned]
 >   local $8 v: usize [:= read assigned]
@@ -880,20 +882,20 @@ pub fn main() -> void $ Console:
     println(drain_local(4))
 >   %49 = Block - : ()
 >   %50 = Block - : ()
->   %51 = Block - : ()
->   %52 = Block - : ()
+>   %51 = NewStruct [0:usize 4:usize] : Cur
+>   %52 = Store [$4] %51 : ()
 >   %53 = Store [$5] 0:usize : ()
->   %54 = Block - : ()
->   %55 = Block - : ()
->   %56 = Block - : ()
->   %57 = Unreachable  : never
+>   %54 = Read copy [$4 .at] : usize
+>   %55 = Read copy [$4 .end] : usize
+>   %56 = Prim Ge [%54 %55] : bool
+>   %57 = Break L6 - : never
 >   %58 = Block - : never
->   %59 = If 0:bool [%58 -] : ()
->   %60 = Block - : ()
->   %61 = Store [$8] 0:usize : ()
->   %62 = Block - : ()
->   %63 = Block - : ()
->   %64 = Block - : ()
+>   %59 = If %56 [%58 -] : ()
+>   %60 = Read copy [$4 .at] : usize
+>   %61 = Store [$8] %60 : ()
+>   %62 = Read copy [$8] : usize
+>   %63 = Prim Add [%62 1:usize] : usize
+>   %64 = Store [$4 .at] %63 : ()
 >   %65 = Read copy [$8] : usize
 >   %66 = Store [$6] %65 : ()
 >   %67 = Break L5 - : never

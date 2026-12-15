@@ -1,0 +1,76 @@
+# @dump: stdout
+# @build: dev | checked | release | release checked
+# The upper entries are zero, but their bit offsets reach 32.
+enum Flag:
+    Item0
+    Item1
+    Item2
+    Item3
+    Item4
+    Item5
+    Item6
+    Item7
+    Item8
+    Item9
+    Item10
+    Item11
+    Item12
+    Item13
+    Item14
+    Item15
+    Item16
+    Item17
+    Item18
+    Item19
+    Item20
+    Item21
+    Item22
+    Item23
+    Item24
+    Item25
+    Item26
+    Item27
+    Item28
+    Item29
+    Item30
+    Item31
+    Item32
+
+enum Code:
+    Item0
+    Item1
+    Item2
+    Item3
+    Item4
+    Item5
+    Item6
+    Item7
+    Item8
+    Item9
+    Item10
+    Item11
+    Item12
+    Item13
+    Item14
+    Item15
+    Item16
+
+fn enabled(value: Flag) -> bool:
+    match value:
+        .Item0 => true
+        .Item2 => true
+        _ => false
+
+fn code(value: Code) -> i32:
+    match value:
+        .Item0 => 3
+        .Item1 => 2
+        _ => 0
+
+pub fn main() -> void $ Console:
+    let flags: List[Flag] = [.Item0, .Item2, .Item32]
+    for value in flags.iter():
+        println(enabled(*value))
+    let codes: List[Code] = [.Item0, .Item1, .Item16]
+    for value in codes.iter():
+        println(code(*value))

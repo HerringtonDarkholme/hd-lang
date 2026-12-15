@@ -39,6 +39,10 @@ impl Drop for Process {
     }
 }
 
+/// How a run that overran its limit is reported: never a program's
+/// behavior, so the stage harness refuses it as a baseline.
+pub(crate) const TIMED_OUT: &str = "the run did not end within";
+
 static HOST: Mutex<Option<Process>> = Mutex::new(None);
 static STARTS: AtomicUsize = AtomicUsize::new(0);
 static CRASHES: AtomicUsize = AtomicUsize::new(0);
@@ -93,10 +97,7 @@ fn request(
             Ok(Ok(ran)) => Ok(ran),
             Ok(Err(e)) => Err(format!("node host crashed: {e}")),
             Err(RecvTimeoutError::Disconnected) => Err("node host crashed".to_owned()),
-            Err(RecvTimeoutError::Timeout) => Err(format!(
-                "the run did not end within {}s",
-                limit.as_secs_f64()
-            )),
+            Err(RecvTimeoutError::Timeout) => Err(format!("{TIMED_OUT} {}s", limit.as_secs_f64())),
         });
     if answer.is_err() {
         // Dropping the process kills it; its reader thread then ends.

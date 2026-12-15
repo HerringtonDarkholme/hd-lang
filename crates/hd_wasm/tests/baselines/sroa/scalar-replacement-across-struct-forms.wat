@@ -64,9 +64,11 @@
     local.get $x
     i64.store $heap offset=8
   )
-  (func $swaps (param $n i64) (result i64) (local $p.first i64) (local $i i64)
+  (func $swaps (param $n i64) (result i64) (local $p.first i64) (local $p.second i64) (local $i i64)
     ;; 62 |     let mut p = Pair::[i64] { first: 1, second: 2 }
     i64.const 1
+    i64.const 2
+    local.set $p.second
     local.set $p.first
     ;; 64 |     while i < n:
     block
@@ -77,8 +79,10 @@
         i32.eqz
         br_if 1
     ;; 65 |         p.swap()
-        i64.const 2
+        local.get $p.first
+        local.get $p.second
         local.set $p.first
+        local.set $p.second
     ;; 66 |         i += 1
         local.get $i
         i64.const 1
@@ -101,7 +105,9 @@
         i32.eqz
         br_if 1
     ;; 24 |         b.see(i)
+        local.get $b.count
         i64.const 1
+        i64.add
         local.set $b.count
         block
           block
@@ -167,7 +173,9 @@
         local.get $i
         i64.add
         local.set $r.outer.hi
+        local.get $r.steps
         i64.const 1
+        i64.add
         local.set $r.steps
     ;; 48 |         i += 1
         local.get $i

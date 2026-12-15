@@ -5698,6 +5698,7 @@ lang/functions/parameters/map-a-misnamed-map-argument-is-rejected.hd	type	reject
 lang/control-flow/match-expressions/arms-and-guards/match-decision-tree-a-staircase-match-picks-the-first-matching-arm.hd	runtime	accept	lang/06-control-flow.md#r-flow.match.subject
 lang/control-flow/match-expressions/arms-and-guards/match-literal-values-imply-ranges-and-floats.hd	runtime	accept	lang/06-control-flow.md#r-flow.match.subject
 lang/control-flow/match-expressions/arms-and-guards/match-integer-ranges-split-once.hd	runtime	accept	lang/06-control-flow.md#r-flow.match.subject
+lang/control-flow/match-expressions/later-variants-take-the-catch-all-arm.hd	runtime	accept	lang/06-control-flow.md#r-flow.match.subject
 lang/control-flow/match-expressions/arms-and-guards/match-decision-tree-guards-run-in-arm-order-only-after-their-pattern-matches.hd	runtime	accept	lang/06-control-flow.md#r-flow.match.guard.eval
 lang/control-flow/match-expressions/arms-and-guards/a-failing-guard-leaves-a-non-copy-payload-for-the-next-arm.hd	runtime	accept	lang/06-control-flow.md#r-flow.match.guard.borrow
 lang/control-flow/match-expressions/arms-and-guards/a-guard-cannot-move-a-non-copy-binding.hd	type	reject:move-out-of-place	lang/06-control-flow.md#r-flow.match.guard.borrow.move
@@ -6169,6 +6170,7 @@ lang/references/dependent-results/lifetime-stores/lifetime-store-other-lifetime.
 lang/references/dependent-results/lifetime-stores/lifetime-store-outlives-local.hd	type	reject:local-reference-outlives-local	lang/13-values-and-references.md#r-ref.lifetime.store.call
 lang/references/dependent-results/lifetime-stores/lifetime-store-unnamed-lifetime.hd	type	reject:local-reference-escapes	lang/13-values-and-references.md#r-ref.lifetime.store
 lang/references/dependent-results/lifetime-stores/lifetime-store-list.hd	runtime	accept	lang/13-values-and-references.md#r-ref.lifetime.store.collection
+lang/references/dependent-results/lifetime-stores/a-reference-stored-through-a-mut-binding-keeps-its-source.hd	runtime	accept	lang/13-values-and-references.md#r-ref.lifetime.store.call
 lang/references/dependent-results/lifetime-stores/a-reference-copied-out-of-a-list-leaves-the-list-free-to-move.hd	runtime	accept	lang/13-values-and-references.md#r-ref.lifetime.store.element
 lang/references/dependent-results/lifetime-stores/references-a-loop-stores-keep-their-list-alive-after-the-loop.hd	runtime	accept	lang/13-values-and-references.md#r-ref.lifetime.store.collection
 lang/references/dependent-results/lifetime-stores/lifetime-store-element-escapes.hd	type	reject:local-reference-escapes	lang/13-values-and-references.md#r-ref.lifetime.store.element
@@ -8441,6 +8443,8 @@ std/validate/coverage/deque-validation-visits-invalid-elements.hd	runtime	accept
 std/collections/set-deque-and-heap-values/collection-clone-bounds.hd	runtime	accept	std/collections.md#r-std-collections.struct.value
 std/collections/heap/heap-noncopy-hole-sift.hd	runtime	accept	std/collections.md#r-std-collections.heap.surface-borrowed
 lang/annotations/typed-derivation/handles/metadata-record-clones-own-their-collections.hd	runtime	accept	lang/14-annotations.md#r-annot.structure.decl
+lang/annotations/inline-meaning/a-copied-mut-self-method-in-a-loop-sees-each-write.hd	runtime	accept	lang/14-annotations.md#r-annot.inline.meaning
+lang/annotations/inline-meaning/a-copied-mut-self-method-sees-its-earlier-writes.hd	runtime	accept	lang/14-annotations.md#r-annot.inline.meaning
 std/collections/clone-elements/filled.hd	runtime	accept	std/collections.md#r-std-collections.list.filled.clone-elements
 std/collections/clone-elements/resize.hd	runtime	accept	std/collections.md#r-std-collections.list.resize.clone-elements
 std/collections/clone-elements/fill.hd	runtime	accept	std/collections.md#r-std-collections.list.fill.clone-elements

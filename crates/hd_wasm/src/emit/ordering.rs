@@ -8,7 +8,7 @@
 
 use hd_base::{HashMap, StageResult};
 use hd_mono::{Target, TargetKind};
-use hd_tir::ir::{Body, PrimOp, Ref, Tag};
+use hd_tir::ir::{Body, IntrinsicOp, PrimOp, Ref, Tag, TagMap};
 use hd_types::Ty;
 
 use super::Em;
@@ -145,6 +145,21 @@ impl Em<'_, '_, '_> {
                                     blocked[source] = true;
                                 }
                             }
+                        }
+                    }
+                    Tag::Intrinsic if IntrinsicOp::from_u32(a) == Some(IntrinsicOp::TagMap) => {
+                        let relation = TagMap::preview(self.b, b).and_then(|(s, plan)| {
+                            let TagMap::Two { test, .. } = plan else {
+                                return None;
+                            };
+                            (s == operand.value)
+                                .then(|| super::match_value::ordering_relation(&test))
+                                .flatten()
+                        });
+                        if let Some((variant, _)) = relation {
+                            masks[source] |= 1 << variant;
+                        } else {
+                            blocked[source] = true;
                         }
                     }
                     Tag::Block if b == operand.value && root == source => {}

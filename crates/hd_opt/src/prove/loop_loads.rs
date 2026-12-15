@@ -579,6 +579,7 @@ impl Lists<'_> {
                         | IntrinsicOp::StrEq
                         | IntrinsicOp::ParamOwned
                         | IntrinsicOp::CellFlag
+                        | IntrinsicOp::TagMap
                 )
             ),
             _ => true,

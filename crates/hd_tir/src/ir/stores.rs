@@ -354,10 +354,24 @@ impl FieldStores {
                 out.values.insert(i, word);
             }
         }
-        // A local lent once: its fields at the lend, by the same rule.
+        // A local lent once: its fields at the lend, by the same rule. A
+        // `&mut` lend that runs again without the local's initializer
+        // running first, in a loop the initializer is outside of, sees
+        // what the callee wrote through the last one (#3152): its fields
+        // are known at its first run only.
         for l in 0..out.roots.len() {
             let (lend, read) = out.roots[l].lent;
             if lend == NONE || read == NONE {
+                continue;
+            }
+            let again = topo.loop_of[lend as usize];
+            if again != NONE
+                && body.data[lend as usize][1] & super::ref_word::MUT != 0
+                && out.roots[l]
+                    .whole
+                    .last
+                    .is_none_or(|(init, _)| topo.loop_of[init as usize] != again)
+            {
                 continue;
             }
             let l32 = u32_of(l);
