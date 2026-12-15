@@ -3,22 +3,50 @@ use hd_project::{MemorySources, SourceSet};
 use std::path::PathBuf;
 use std::sync::{Arc, OnceLock};
 
+fn installation() -> (PathBuf, PathBuf) {
+    std::env::var_os("HD_STD").map_or_else(
+        || {
+            (
+                PathBuf::from(hd_driver::DEV_STD_ROOT),
+                PathBuf::from(hd_driver::DEV_STD_MANIFEST),
+            )
+        },
+        |path| {
+            let root = PathBuf::from(path);
+            let manifest = root.join(hd_deps::stdlib::MANIFEST);
+            (root, manifest)
+        },
+    )
+}
+
+/// Copies exactly the matching native manifest's files for isolated SDK tests.
+/// Cost: one manifest decode and one copy per listed file, no tree traversal.
+pub fn copy_std_fixture(destination: &std::path::Path) -> std::io::Result<()> {
+    let (root, manifest) = installation();
+    let bytes = std::fs::read(manifest)?;
+    let decoded = hd_project::std_bundle::decode_manifest(&bytes).map_err(std::io::Error::other)?;
+    if decoded.hash != hd_driver::NATIVE_STD_HASH {
+        return Err(std::io::Error::other(
+            "std fixture does not match this compiler",
+        ));
+    }
+    std::fs::create_dir_all(destination)?;
+    for file in decoded.files {
+        let target = destination.join(file.path);
+        std::fs::create_dir_all(
+            target
+                .parent()
+                .ok_or_else(|| std::io::Error::other("std fixture path has no parent"))?,
+        )?;
+        std::fs::copy(root.join(file.path), target)?;
+    }
+    std::fs::write(destination.join(hd_deps::stdlib::MANIFEST), bytes)
+}
+
 pub fn std_library() -> &'static hd_driver::StandardLibrary {
     static STD: OnceLock<hd_driver::StandardLibrary> = OnceLock::new();
     STD.get_or_init(|| {
-        let (root, manifest) = std::env::var_os("HD_STD").map_or_else(
-            || {
-                (
-                    PathBuf::from(hd_driver::DEV_STD_ROOT),
-                    PathBuf::from(hd_driver::DEV_STD_MANIFEST),
-                )
-            },
-            |path| {
-                let root = PathBuf::from(path);
-                let manifest = root.join(hd_deps::stdlib::MANIFEST);
-                (root, manifest)
-            },
-        );
+        let (root, manifest) = installation();
         let source = hd_deps::stdlib::StdSources::open(
             &root,
             &manifest,
@@ -46,7 +74,12 @@ pub fn std_sources() -> MemorySources {
     let std = std_library();
     let mut sources = MemorySources::default();
     for file in std.list() {
-        let text = std.text(&file.path).expect("read std source fixture");
+        let Some(text) = std.text(&file.path) else {
+            // The shared provider retains the validation failure. Every
+            // harness Host uses it too, so the driver reports that failure
+            // before using this snapshot. Never return partial std metadata.
+            return MemorySources::default();
+        };
         sources.insert(&file.path, &text);
     }
     sources

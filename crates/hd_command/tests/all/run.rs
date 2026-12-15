@@ -732,6 +732,159 @@ fn std_override_rejects_mismatched_manifest() -> Result<(), Box<dyn std::error::
     Ok(())
 }
 
+fn std_source_json(output: &std::process::Output, module: &str) {
+    assert_eq!(output.status.code(), Some(101));
+    assert!(
+        output.stderr.is_empty(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let rows: Vec<serde_json::Value> = String::from_utf8_lossy(&output.stdout)
+        .lines()
+        .map(|line| serde_json::from_str(line).expect("JSON diagnostic line"))
+        .collect();
+    assert_eq!(rows.len(), 2, "one diagnostic and one summary: {rows:?}");
+    assert_eq!(rows[0]["kind"], "diagnostic");
+    assert_eq!(rows[0]["code"], "invalid-manifest");
+    assert!(
+        rows[0]["message"]
+            .as_str()
+            .expect("message")
+            .contains(module),
+        "{rows:?}"
+    );
+    assert_eq!(rows[1]["kind"], "summary");
+    assert_eq!(rows[1]["errors"], 1);
+    assert_eq!(rows[1]["modules_checked"], 0);
+    assert_eq!(rows[1]["status"], 101);
+}
+
+const STALE_STD_MAIN: &str = include_str!("programs/stale_std/main.hd");
+const STD_SOURCE_TEST: &str = "run::std_override_rejects_edited_source";
+
+/// A stale source digest follows `cli.command.std-version` and `cli.exit.hd-failure` (#3153).
+/// The native SDK lifecycle needs CLI integration coverage, like #2752.
+#[test]
+fn std_override_rejects_edited_source() {
+    if std::env::var_os("HD_STALE_STD_HARNESS_CHILD").is_some() {
+        // This is the original omission path: std_sources reads and rejects
+        // meta.hd before the driver is constructed. It must remain an error.
+        let mut sources = hd_testkit::std_sources();
+        sources.insert("rt_tests/stale_source.hd", STALE_STD_MAIN);
+        let store = hd_cache::MemoryStore::default();
+        let host = hd_testkit::serial_host(&sources, &store);
+        let out = hd_driver::build(&host, "std", &hd_driver::Goal::Analyze);
+        println!("{}", hd_driver::messages(&out).join("\n"));
+        assert_eq!(
+            out.counters.modules_checked.len(),
+            0,
+            "no dependent checker"
+        );
+        assert!(out.wasm.is_none());
+        std::process::exit(if out.diags.has_errors() { 101 } else { 0 });
+    }
+    let scratch = Scratch::new(env!("CARGO_TARGET_TMPDIR"), "stale-std");
+    let root = scratch.path();
+    let std = root.join("std");
+    hd_testkit::copy_std_fixture(&std).expect("copy matching SDK");
+    std::fs::write(root.join("main.hd"), STALE_STD_MAIN).expect("program fixture");
+    let control = hd_testkit::node::child(env!("CARGO_BIN_EXE_hd"))
+        .current_dir(root)
+        .env("HD_STD", &std)
+        .env("HD_JOBS", "2")
+        .env("HD_CACHE", root.join("valid-cache"))
+        .args(["check", "main.hd", "--format", "json"])
+        .output()
+        .expect("valid SDK control");
+    assert!(
+        control.status.success(),
+        "{}{}",
+        String::from_utf8_lossy(&control.stdout),
+        String::from_utf8_lossy(&control.stderr)
+    );
+    let path = std.join("meta.hd");
+    let original = std::fs::read(&path).expect("original module");
+    let mut edited = original.clone();
+    edited.push(b'\n');
+    let mut same_size = original.clone();
+    let byte = same_size
+        .iter()
+        .position(|&b| b == b'a')
+        .expect("module contains text");
+    same_size[byte] = b'A';
+    assert_eq!(same_size.len(), original.len());
+    for (label, edited) in [("changed-size", edited), ("same-size", same_size)] {
+        std::fs::write(&path, &edited).expect("stale module");
+        std::fs::write(root.join("main.hd"), STALE_STD_MAIN).expect("program fixture");
+        let expected = format!(
+            "expected digest {:032x}",
+            hd_project::content_stamp(&original).0
+        );
+        let found = format!("found digest {:032x}", hd_project::content_stamp(&edited).0);
+        for harness in [false, true] {
+            let mut command = if harness {
+                let mut c = Command::new(std::env::current_exe().expect("test executable"));
+                c.args(["--exact", STD_SOURCE_TEST, "--nocapture"])
+                    .env("HD_STALE_STD_HARNESS_CHILD", "1");
+                c
+            } else {
+                let mut c = hd_testkit::node::child(env!("CARGO_BIN_EXE_hd"));
+                c.args(["check", "main.hd", "--format", "json"]);
+                c
+            };
+            let out = command
+                .current_dir(root)
+                .env("HD_STD", &std)
+                .env("HD_JOBS", "2")
+                .env(
+                    "HD_CACHE",
+                    root.join(label).join(if harness {
+                        "harness-cache"
+                    } else {
+                        "cli-cache"
+                    }),
+                )
+                .output()
+                .expect("run stale std consumer");
+            if !harness {
+                std_source_json(&out, "meta.hd");
+            }
+            let text = format!(
+                "{}{}",
+                String::from_utf8_lossy(&out.stdout),
+                String::from_utf8_lossy(&out.stderr)
+            );
+            assert_eq!(
+                out.status.code(),
+                Some(101),
+                "{label}, harness={harness}: {text}"
+            );
+            assert_eq!(
+                text.matches("std module meta.hd").count(),
+                1,
+                "one diagnostic: {text}"
+            );
+            for required in [
+                "std module meta.hd",
+                &expected,
+                &found,
+                "reinstall the release",
+                "rebuild `hd_command` and repackage std",
+            ] {
+                assert!(text.contains(required), "missing {required}: {text}");
+            }
+            for forbidden in [
+                "panicked",
+                "internal-error",
+                "unknown-import",
+                "resolver must supply",
+            ] {
+                assert!(!text.contains(forbidden), "unexpected {forbidden}: {text}");
+            }
+        }
+    }
+}
+
 /// A failed std read is an invalid compiler input, not a cacheable language
 /// diagnostic. Reuse an existing stage's HD input; the multi-process SDK/cache
 /// lifecycle is what this CLI integration test adds.
@@ -739,29 +892,7 @@ fn std_override_rejects_mismatched_manifest() -> Result<(), Box<dyn std::error::
 fn std_source_restore_does_not_replay_cached_failure() -> Result<(), Box<dyn std::error::Error>> {
     let directory = cache("std-restored-source-cache");
     let sdk = directory.join("std");
-    std::fs::create_dir_all(&sdk)?;
-    let (source, manifest) = std::env::var_os("HD_STD").map_or_else(
-        || {
-            (
-                PathBuf::from(hd_driver::DEV_STD_ROOT),
-                PathBuf::from(hd_driver::DEV_STD_MANIFEST),
-            )
-        },
-        |root| {
-            let root = PathBuf::from(root);
-            let manifest = root.join(hd_deps::stdlib::MANIFEST);
-            (root, manifest)
-        },
-    );
-    let manifest = std::fs::read(manifest)?;
-    let decoded = hd_project::std_bundle::decode_manifest(&manifest)?;
-    // cost: one copy per manifest-listed file; no recursive tree walk.
-    for file in decoded.files {
-        let destination = sdk.join(file.path);
-        std::fs::create_dir_all(destination.parent().ok_or("std file has no parent")?)?;
-        std::fs::copy(source.join(file.path), destination)?;
-    }
-    std::fs::write(sdk.join(hd_deps::stdlib::MANIFEST), manifest)?;
+    hd_testkit::copy_std_fixture(&sdk)?;
     let input = directory.join("probe.hd");
     std::fs::write(
         &input,
@@ -804,12 +935,7 @@ fn std_source_restore_does_not_replay_cached_failure() -> Result<(), Box<dyn std
         }
         let shared_cache = directory.join(format!("shared-cache-{name}"));
         let bad = run(&shared_cache)?;
-        assert!(!bad.status.success(), "{name}: invalid SDK must fail");
-        assert!(
-            String::from_utf8_lossy(&bad.stderr).contains("std source"),
-            "{name}: invalid SDK must be the failing input: {}",
-            String::from_utf8_lossy(&bad.stderr)
-        );
+        std_source_json(&bad, "regex.hd");
         std::fs::write(&regex, &original)?;
         let restored = run(&shared_cache)?;
         assert!(

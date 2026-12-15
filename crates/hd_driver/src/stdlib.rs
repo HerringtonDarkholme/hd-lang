@@ -85,6 +85,13 @@ impl SourceSet for BundleSources {
 }
 
 impl SourceSet for StandardLibrary {
+    fn has_read_errors(&self) -> bool {
+        self.source.has_read_errors()
+    }
+
+    fn read_error(&self) -> Option<String> {
+        self.source.read_error()
+    }
     fn list(&self) -> Vec<SourceEntry> {
         let mut files = self.source.list();
         let entry = SourceEntry {

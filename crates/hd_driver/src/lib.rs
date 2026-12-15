@@ -2081,6 +2081,7 @@ struct Run<'a> {
     init_sources: Vec<OnceLock<Option<InitSource>>>,
     diags: Mutex<DiagBuf>,
     report: Mutex<PipelineReport>,
+    source_error_reported: OnceLock<()>,
     counters: Mutex<Counters>,
     tir_text: Mutex<std::collections::BTreeMap<String, String>>,
     own_text: Mutex<std::collections::BTreeMap<String, OwnText>>,
@@ -2984,6 +2985,22 @@ pub fn engine_wasm(host: &Host<'_>) -> Result<Arc<[u8]>, String> {
     Ok(Arc::from(wasm))
 }
 
+/// Reports a failed host-supplied std load without using incomplete metadata.
+fn std_source_error(std: &StandardLibrary, diags: &mut DiagBuf) {
+    let message = std.read_error().unwrap_or_else(|| {
+        "std source could not be loaded; reinstall the release, or rebuild `hd_command` and repackage std".to_owned()
+    });
+    diags.error(
+        Code::InvalidManifest,
+        Span {
+            file: FileId::NONE,
+            lo: 0,
+            hi: 0,
+        },
+        &message,
+    );
+}
+
 /// `build`, for a root package with dependencies.
 #[must_use]
 pub fn build_packages(
@@ -3329,6 +3346,25 @@ fn build_packages_inner(
             (toolchain, host.executor),
         );
     }
+    if host.std.has_read_errors() {
+        let mut diags = DiagBuf::default();
+        std_source_error(host.std, &mut diags);
+        let mut output = stored_output(
+            &table,
+            &lazy,
+            package_result::Stored {
+                entry_capabilities: Vec::new(),
+                diags,
+                analysis_diags: DiagBuf::default(),
+                uses: Vec::new(),
+            },
+            package,
+            packages,
+            toolchain,
+        );
+        output.counters.hits.clear();
+        return (output, Vec::new());
+    }
     // A warm `hd check` whose every listed file kept its stamp takes the
     // stored package result: no record decode and no per-module lookup
     // (#1510).
@@ -3673,6 +3709,7 @@ fn build_packages_inner(
             package: package.to_owned(),
             ..PipelineReport::default()
         }),
+        source_error_reported: OnceLock::new(),
         counters: Mutex::new(Counters::default()),
         tir_text: Mutex::new(std::collections::BTreeMap::new()),
         own_text: Mutex::new(std::collections::BTreeMap::new()),
@@ -3767,6 +3804,7 @@ fn run_output(
     result_key: Option<Hash128>,
     toolchain: Hash128,
 ) -> Output {
+    run.stop_source_error();
     if let (Some(reuse), Some(left)) = (packages.reuse, &run.reusing) {
         let _ = reuse.0.set(Reused {
             pool: Arc::clone(&run.pool),
@@ -3796,16 +3834,18 @@ fn run_output(
         Vec::new()
     };
     let records = phase("records");
-    run.rows.finish(&run.table);
-    if let Some(hit) = run.files.finish(&run.table) {
-        let mut c = lock(&run.counters);
-        let kind = EntryKind::Depfiles.as_str();
-        *if hit {
-            c.hits.entry(kind)
-        } else {
-            c.misses.entry(kind)
+    if !host.std.has_read_errors() {
+        run.rows.finish(&run.table);
+        if let Some(hit) = run.files.finish(&run.table) {
+            let mut c = lock(&run.counters);
+            let kind = EntryKind::Depfiles.as_str();
+            *if hit {
+                c.hits.entry(kind)
+            } else {
+                c.misses.entry(kind)
+            }
+            .or_default() += 1;
         }
-        .or_default() += 1;
     }
     drop(records);
     let _span = phase("output");
@@ -4056,6 +4096,7 @@ fn run_output(
         }
     }
     if let Some(key) = result_key
+        && !host.std.has_read_errors()
         && package_result::storable(&output.diags)
         && package_result::storable(&output.analysis_diags)
     {
@@ -4624,7 +4665,22 @@ impl Run<'_> {
         hd_cache::task(|| self.exec_task(id, kind, sp));
     }
 
+    /// A provider publishes its failed read before this flag. Healthy tasks
+    /// do one constant-time probe; only the first failure copies a message.
+    fn stop_source_error(&self) -> bool {
+        if !self.host.std.has_read_errors() {
+            return false;
+        }
+        self.source_error_reported.get_or_init(|| {
+            std_source_error(self.host.std, &mut lock(&self.diags));
+        });
+        true
+    }
+
     fn exec_task(&self, _id: TaskId, kind: TaskKind, sp: &dyn Spawn) {
+        if self.stop_source_error() {
+            return;
+        }
         // A module's or unit's task is named by its path.
         let _span = hd_base::trace::span("task", || match kind {
             TaskKind::Skim(i)
@@ -4659,6 +4715,11 @@ impl Run<'_> {
                 self.parses(f as usize);
             }
         }
+        if self.host.std.has_read_errors() {
+            // Do not mark a failed-input task complete: Rows owns and
+            // abandons its unpublished phase claim when the run drops.
+            return;
+        }
         if let TaskKind::UnitIface(f) | TaskKind::HeaderCheck(f) = kind {
             self.rows.unit_done(&self.table, f as usize);
         }
@@ -4678,6 +4739,12 @@ impl Run<'_> {
     /// A failed internal check is counted the same way and reported as an
     /// internal error.
     fn stage<T>(&self, s: Stage, r: StageResult<T>) -> Option<T> {
+        // A load failure is the input diagnostic, not an unsupported feature
+        // or an internal failure caused by the missing input's metadata.
+        if self.host.std.has_read_errors() {
+            self.blocked(s);
+            return None;
+        }
         match r {
             Ok(v) => {
                 self.report_lock().ok(s);
@@ -4836,6 +4903,10 @@ impl Run<'_> {
     }
 
     fn put(&self, kind: EntryKind, key: Hash128, sections: &[&[u8]]) {
+        if self.host.std.has_read_errors() {
+            self.host.store.abandon(kind, &key);
+            return;
+        }
         let s: Vec<(u16, u32, &[u8])> = (0u16..).zip(sections).map(|(i, b)| (i, 0, *b)).collect();
         let bytes = hd_cache::encode_entry(kind, LAYOUT, key, self.toolchain, 0, &s);
         self.host.store.put(kind, &key, &bytes);
@@ -5611,6 +5682,10 @@ impl Run<'_> {
         // unchanged module's clean parse is a `parse` entry, so this
         // parses only edited modules.
         let broken = !self.unit_parses(fi);
+        if self.stop_source_error() {
+            let _ = self.iface[fi].set(None);
+            return;
+        }
         if !input && !broken && self.take_reused(fi, own) {
             return;
         }
@@ -5656,6 +5731,10 @@ impl Run<'_> {
         };
         let mut diags = DiagBuf::default();
         let mut out = hd_resolve::build_unit(&cx, &mods, None, &mut diags);
+        if self.stop_source_error() {
+            let _ = self.iface[fi].set(None);
+            return;
+        }
         *lock(&self.use_found[fi]) = Some(std::mem::take(&mut out.use_diags));
         let reads = self.read_list(fid, &world.reads());
         let key = key_of(&reads);
@@ -7937,6 +8016,9 @@ impl Run<'_> {
         // still break the parse (a detached documentation comment), so a
         // warm run reports what a clean one does (#310).
         let parses = self.parses(mi);
+        if self.stop_source_error() {
+            return 0;
+        }
         // Typed analysis facts are deliberately off-band, not persisted in Check
         // entries. Recheck selected root bodies on a Lint miss; dependencies keep
         // ordinary cache hits, and a Lint hit skips the analysis walk entirely.
@@ -7977,6 +8059,9 @@ impl Run<'_> {
         let lowered = self
             .lower_module(mi, &mut scratch)
             .map(|o| (o.items, o.blocks));
+        if self.stop_source_error() {
+            return 0;
+        }
         let Some(Some((items, blocks))) = self.stage(Stage::ModulePrep, Ok(lowered)) else {
             self.blocked(Stage::Body);
             self.blocked(Stage::ModuleFinish);
@@ -8256,6 +8341,9 @@ impl Run<'_> {
 
     /// `Body(m)`: every body of the module, in source order.
     fn body(&self, m: usize) {
+        if self.stop_source_error() {
+            return;
+        }
         let Some(Some(prep)) = self.prep[m].get() else {
             self.blocked(Stage::Body);
             let _ = self.body[m].set(None);
@@ -8940,6 +9028,10 @@ impl Run<'_> {
         // (spec 14 `annot.template.checked`, `crates/hd_tir/DESIGN.md` §4.13.9),
         // whose bodies join the module's.
         let mut derived = Derived::default();
+        if self.stop_source_error() {
+            let _ = self.body[m].set(None);
+            return;
+        }
         if failed.is_none() {
             derived = self.opt_ins(m, &cx, &heads, &impls, &mut diags);
         }

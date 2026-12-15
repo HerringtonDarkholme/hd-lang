@@ -22,6 +22,7 @@ struct Inner {
     files: Vec<File>,
     errors: Mutex<Vec<String>>,
     failed: AtomicBool,
+    reported: AtomicBool,
 }
 
 #[derive(Clone)]
@@ -91,6 +92,7 @@ impl StdSources {
             files,
             errors: Mutex::new(Vec::new()),
             failed: AtomicBool::new(false),
+            reported: AtomicBool::new(false),
         })))
     }
 
@@ -104,16 +106,45 @@ impl StdSources {
             .clone()
     }
 
+    /// Last-chance native CLI reporting, when no driver diagnostic consumed
+    /// the failed load. The underlying failure remains available to every run.
+    #[must_use]
+    pub fn unreported_errors(&self) -> Vec<String> {
+        if self.0.reported.load(Ordering::Relaxed) {
+            Vec::new()
+        } else {
+            self.errors()
+        }
+    }
+
     /// Whether a requested file could not attest the manifest's input identity.
     /// Monotone within this immutable source set; cache publication needs only
     /// this atomic read, not a lock or a copy of the diagnostic strings.
     #[must_use]
     pub fn has_read_errors(&self) -> bool {
-        self.0.failed.load(Ordering::Relaxed)
+        self.0.failed.load(Ordering::Acquire)
     }
 }
 
 impl SourceSet for StdSources {
+    fn has_read_errors(&self) -> bool {
+        self.has_read_errors()
+    }
+
+    fn read_error(&self) -> Option<String> {
+        let error = self
+            .0
+            .errors
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .first()
+            .cloned();
+        if error.is_some() {
+            self.0.reported.store(true, Ordering::Relaxed);
+        }
+        error
+    }
+
     fn list(&self) -> Vec<SourceEntry> {
         self.0.files.iter().map(|file| file.entry.clone()).collect()
     }
@@ -135,16 +166,19 @@ impl SourceSet for StdSources {
         file.text.get_or_init(|| {
             let full = self.0.root.join(path);
             let result = std::fs::read_to_string(&full).map_err(|error| format!("cannot read std source {}: {error}", full.display())).and_then(|text| {
+                let found = hd_project::content_stamp(text.as_bytes());
                 if text.len() as u64 != file.entry.size
-                    || file.entry.stamp != Some(hd_project::content_stamp(text.as_bytes()))
+                    || file.entry.stamp != Some(found)
                 {
-                    return Err(format!("std source {} does not match its manifest; rebuild or reinstall the std source tree", full.display()));
+                    let expected = file.entry.stamp.map_or_else(|| "missing".to_owned(), |h| format!("{:032x}", h.0));
+                    return Err(format!("std module {path} ({}) does not match its manifest: expected digest {expected}, found digest {:032x}; reinstall the release, or rebuild `hd_command` and repackage std", full.display(), found.0));
                 }
                 Ok(Arc::from(text))
             });
             if let Err(error) = &result {
-                self.0.failed.store(true, Ordering::Relaxed);
                 self.0.errors.lock().unwrap_or_else(std::sync::PoisonError::into_inner).push(error.clone());
+                // Publish the message before another worker observes the flag.
+                self.0.failed.store(true, Ordering::Release);
             }
             result
         }).as_ref().ok().cloned()
@@ -255,6 +289,24 @@ mod tests {
         assert!(sources.text("a.hd").is_none());
         assert!(sources.has_read_errors());
         assert!(sources.errors()[0].contains("does not match its manifest"));
+        let error = sources.read_error().expect("failed source load");
+        assert!(error.contains(&format!(
+            "expected digest {:032x}",
+            hd_project::content_stamp(b"contents").0
+        )));
+        assert!(error.contains(&format!(
+            "found digest {:032x}",
+            hd_project::content_stamp(b"CONTENTS").0
+        )));
+        assert!(
+            sources.unreported_errors().is_empty(),
+            "the driver owns reporting now"
+        );
+        assert_eq!(
+            sources.read_error().as_deref(),
+            Some(error.as_str()),
+            "future builds retain the same failure"
+        );
         assert!(sources.text("a.hd").is_none());
         assert_eq!(sources.errors().len(), 1, "a failed read is retained once");
     }
