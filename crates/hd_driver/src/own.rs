@@ -2303,8 +2303,13 @@ impl Env<'_> {
         // Each type's layout once per run on this thread, not once per
         // body or per query of it; in the ownership view, even for a body
         // a link generates ([`Env::owning`]).
+        let census = self.run.verifies_own();
+        let mut decided = None;
         let (refused, summary) = self.owning(|| {
             let refused = hd_tir::own::run(&mut body, self, &mut scratch);
+            if census && refused.is_ok() {
+                decided = Some(hd_tir::own::census::Census::of(&body));
+            }
             let summary = (summarize && refused.is_ok())
                 .then(|| hd_tir::own::summary(&body, self, &scratch, returns))
                 .flatten();
@@ -2339,10 +2344,16 @@ impl Env<'_> {
         }
         #[cfg(all(feature = "testing", not(target_arch = "wasm32")))]
         test_hooks::metadata::verify_fresh(&self.run.armed, self, &body);
+        // Ownership decides every count; the proofs and selection after it
+        // only remove or move them (#3148).
+        if let Some(decided) = &decided {
+            self.removes_only(&body, "the proofs and selection", decided)?;
+        }
         // The exit set as statements, after the verifier
         // (`hd_tir::own::elaborate`).
         hd_tir::own::elaborate(&mut body, self)
             .map_err(|e| NotImplemented::bug(Stage::Collect, e))?;
+        let elaborated = census.then(|| hd_tir::own::census::Census::of(&body));
         // The Wasm table's vector legalization (`hd_layout::simd_legalize`):
         // a body with no vector pays one scan, a type test per `Prim`.
         if (0..body.len())
@@ -2373,7 +2384,33 @@ impl Env<'_> {
             self.verified(&body, "the elaborated form", &errs)?;
             lock(&self.run.counters).elaborated_verified += 1;
         }
+        if let Some(elaborated) = &elaborated {
+            self.removes_only(&body, "vector legalization and tail calls", elaborated)?;
+        }
         Ok((body, summary, relies))
+    }
+
+    /// The build's internal error when `body` holds a count statement of
+    /// some kind more often than `before` did: one the passes `what` names
+    /// added after ownership decided the counts (#3148).
+    fn removes_only(
+        &self,
+        body: &Body,
+        what: &str,
+        before: &hd_tir::own::census::Census,
+    ) -> StageResult<()> {
+        let added = before.added(&hd_tir::own::census::Census::of(body));
+        if added.is_empty() {
+            return Ok(());
+        }
+        Err(NotImplemented::bug(
+            Stage::Collect,
+            format!(
+                "`{}`: {what} added count statements after ownership:\n{}",
+                self.run.names().path(body.item),
+                added.join("\n")
+            ),
+        ))
     }
 
     /// A verifier's first finding `errs` in `body`, the form `what`
