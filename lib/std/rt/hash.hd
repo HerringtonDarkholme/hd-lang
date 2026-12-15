@@ -4,7 +4,7 @@ use std.collections.{List, Map}
 use std.core.{Hash, Hasher, Copy}
 use std.rt.hint.inline
 use std.rt.bytes.{bytes_len, bytes_at}
-use std.rt.memory.{load_u32, load_u64, string_bytes}
+use std.rt.memory.{load_u8, load_u16, load_u32, load_u64, string_bytes}
 
 # foldhash 0.2.0 fast, with its non-wide-arithmetic Wasm multiply.
 # Port of Orson Peters' foldhash (2024), distributed under Zlib/Apache-2.0/MIT.
@@ -107,6 +107,24 @@ impl HashBytes for List[u8]:
         )
     fn word8(&self, at: usize) -> u64:
         self.word4(at) | (self.word4(at + 4) << 32)
+
+# Pack at most eight bytes without borrowing a local string snapshot.
+# Every load stays in the span. For four to seven bytes, overlapping
+# first/last words agree where they overlap, so OR reconstructs the stream.
+# The caller proves size <= 8; zero has no load. O(1) time and state.
+@inline(.Always)
+fn short_word(address: usize, size: usize) -> u64:
+    if size >= 8:
+        return load_u64(address)
+    if size >= 4:
+        shift := (size - 4) * 8
+        return u64(load_u32(address)) | (u64(load_u32(address + (size - 4))) << shift)
+    if size >= 2:
+        low := u64(load_u16(address))
+        return if size == 3: low | (u64(load_u8(address + 2)) << 16) else: low
+    if size == 1:
+        return u64(load_u8(address))
+    0
 
 # Whole-string helpers pass the value through without taking a local
 # reference snapshot. HashBytes receivers still borrow each read in place.
@@ -304,6 +322,11 @@ impl FoldHasher:
                 index += 1
             self.write_num(tail, width)
 
+    # Keep the borrowed local needed by streaming in the long-input path.
+    # The short writer reads bytes directly, without making this snapshot.
+    fn write_long_str(&mut self, text: string) -> void:
+        self.write_bytes(&text)
+
     # The pending block folds into a copy, so `finish` leaves the hasher
     # unchanged (std-hash.default.finish-digest).
     ## The digest of the bytes written so far.
@@ -321,7 +344,15 @@ impl Hasher for FoldHasher:
         self.write_bytes(bytes)
     @inline(.Always)
     fn write_str(&mut self, text: string) -> void:
-        self.write_bytes(&text)
+        size := bytes_len(text)
+        if size <= 8:
+            if size != 0:
+                # One existing stream update preserves arbitrary preceding
+                # writes, including a word split across a sponge boundary.
+                word := short_word(string_bytes(text).address, size)
+                self.write_num(word, size * 8)
+        else:
+            self.write_long_str(text)
     @inline(.Always)
     fn write_u8(&mut self, value: u8) -> void:
         self.write_num(u64(value), 8)

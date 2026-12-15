@@ -296,6 +296,7 @@ impl Eq for never:
 
 # Keep handwritten Hash: implement the builtin scalar protocol, which has no derivable declaration.
 impl Hash for string:
+    @inline(.Always)
     fn hash[H < Hasher](&self, state: &mut H) -> void:
         state.write_u64(u64(bytes_len(*self)))
         state.write_str(*self)

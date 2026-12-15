@@ -169,7 +169,6 @@ std/encoding.serde/Serializer.leave_inline#0 [std.encoding.json.TextWriter[std.e
 std/encoding.json/impl JsonWriter.commit_value#0
 std/float_text_internal/digit_count#0
 std/collections.map/impl[K < Eq & Hash, V] Map[K, V].index_base#0 [string, usize]
-std/core/impl Hash for string.hash#0 [std.rt.hash.FoldHasher]
 std/collections.list/impl[T] Iterator[T] for ListIntoIter[T].next#0 [std.encoding.json.ObjectEntry]
 std/encoding.json/impl JsonObject.position#0
 std/rt.cycle/keep#0
@@ -642,6 +641,7 @@ std/text/impl StringBuilder.build#0
 std/encoding.json/impl[P < TextPolicy, L < TextLayout] Serializer for TextWriter[P, L].end_data#0 [std.encoding.json.ObservedText, std.encoding.json.CompactLayout]
 std/encoding.serde/Serialize.serialize_field#0 [string, std.encoding.json.JsonWriter]
 std/collections.map/impl[K < Eq & Hash, V] Map[K, V] #2.grow#0 [usize, bool]
+std/rt.hash/impl FoldHasher.write_long_str#0
 std/rt.memory/impl[T] Drop for Buffer[T].drop#0 [std.encoding.json.ObjectEntry]
 std/encoding.json/impl[P < TextPolicy, L < TextLayout] Serializer for TextWriter[P, L].end_data#0 [std.encoding.json.TrustedText, std.encoding.json.CompactLayout]
 std/num/Integer.max_value#0 [usize]
@@ -1011,7 +1011,6 @@ std/collections.map/impl[K < Eq & Hash, V] IndexSet[K, V] for Map[K, V].index_se
 std/rt.alloc/alloc_class#0
 std/float_text_internal/div_wide#0
 std/rt.hash/hash_key#0 [&string]
-std/core/impl Hash for string.hash#0 [std.rt.hash.FoldHasher]
 std/encoding.json/impl JsonObject.position#0
 app/main/Row.structure handle 0 1#1
 app/main/Row.structure handle 0#1
@@ -1123,6 +1122,7 @@ app/main/Row.structure facts#0
 std/encoding.json/impl[P < TextPolicy, L < TextLayout] TextWriter[P, L].start#0 [std.encoding.json.TrustedText, std.encoding.json.CompactLayout]
 std/text/search_from#0
 std/encoding.json/impl[P < TextPolicy, L < TextLayout] TextWriter[P, L].name_next#0 [std.encoding.json.TrustedText, std.encoding.json.CompactLayout]
+std/rt.hash/impl FoldHasher.write_long_str#0
 std/encoding.json/impl[P < TextPolicy, L < TextLayout] Serializer for TextWriter[P, L].end_data#0 [std.encoding.json.TrustedText, std.encoding.json.CompactLayout]
 std/collections.map/impl[K < Eq & Hash, V] Map[K, V] #2.insert_entry#0 [string, usize]
 std/collections.list/impl[T] Drop for List[T].drop#0 [std.encoding.json.Json]
