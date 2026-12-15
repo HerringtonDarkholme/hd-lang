@@ -18,15 +18,15 @@
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 2 funcref))
   (func $method (param $h i32) (result i64) (local $x i64) (local $t0 i64)
-    ;; 43 |     x := h.a
+    ;; 44 |     x := h.a
     local.get $h
     i64.load $heap
     local.set $x
-    ;; 44 |     n := h.share()
+    ;; 45 |     n := h.share()
     local.get $h
     call $"impl Held.share"
     local.set $t0
-    ;; 45 |     h.a + x + n
+    ;; 46 |     h.a + x + n
     local.get $h
     i64.load $heap
     local.get $x
@@ -35,20 +35,20 @@
     i64.add
   )
   (func $direct (param $h i32) (result i64) (local $t0 i64) (local $t1 i64)
-    ;; 38 |     x := h.a
+    ;; 39 |     x := h.a
     local.get $h
     i64.load $heap
     local.tee $t0
-    ;; 39 |     n := grow(x)
+    ;; 40 |     n := grow(x)
     call $grow
     local.set $t1
-    ;; 40 |     h.a + n
+    ;; 41 |     h.a + n
     local.get $t0
     local.get $t1
     i64.add
   )
   (func $"impl Held.share" (param $self i32) (result i64) (local $t0 i32)
-    ;; 24 |         c := self.count.clone()
+    ;; 25 |         c := self.count.clone()
     global.get $stack
     global.get $stack_limit
     i32.sub
@@ -80,7 +80,7 @@
     local.get $t0
     i32.const 1
     i32.store $heap offset=16
-    ;; 25 |         i64(Arc::strong_count(&c))
+    ;; 26 |         i64(Arc::strong_count(&c))
     local.get $t0
     i32.const 8
     i32.add
@@ -90,17 +90,14 @@
     i32.add
     call $"release_value[std.sync.Arc[i64]]"
     i64.extend_i32_u
-    ;; 24 |         c := self.count.clone()
+    ;; 25 |         c := self.count.clone()
     local.get $t0
     i32.const 24
     i32.add
     global.set $stack
   )
-  (func $looped (param $h i32) (param $n i64) (result i64) (local $s i64) (local $i i64) (local $t0 i64)
-    ;; 54 |     while i < n:
-    local.get $h
-    i64.load $heap
-    local.set $t0
+  (func $looped (param $h i32) (param $n i64) (result i64) (local $s i64) (local $i i64)
+    ;; 55 |     while i < n:
     block
       loop
         local.get $i
@@ -108,28 +105,29 @@
         i64.lt_s
         i32.eqz
         br_if 1
-    ;; 55 |         s += grow(i) + h.a
+    ;; 56 |         s += grow(i) + h.a
         local.get $s
         local.get $i
         call $grow
-        local.get $t0
+        local.get $h
+        i64.load $heap
         i64.add
         i64.add
         local.set $s
-    ;; 56 |         i += 1
+    ;; 57 |         i += 1
         local.get $i
         i64.const 1
         i64.add
         local.set $i
-    ;; 54 |     while i < n:
+    ;; 55 |     while i < n:
         br 0
       end
     end
-    ;; 57 |     s
+    ;; 58 |     s
     local.get $s
   )
   (func $nested (param $b i32) (result i64) (local $t1 i32) (local $self'1 i32) (local $x i64) (local $size i32) (local $self'2 i32) (local $t0 i32) (local $value i64)
-    ;; 70 |     x := b.n
+    ;; 71 |     x := b.n
     local.get $b
     i32.load $heap
     local.tee $self'1
@@ -145,7 +143,7 @@
     local.get $self'1
     i64.load $heap
     local.set $x
-    ;; 71 |     b.items.push(x)
+    ;; 72 |     b.items.push(x)
     local.get $self'1
     i32.const 4
     i32.sub
@@ -213,7 +211,7 @@
     i32.const 1
     i32.add
     i32.store $heap offset=8
-    ;; 72 |     b.items.push(b.n + b.n)
+    ;; 73 |     b.items.push(b.n + b.n)
     local.get $b
     i32.load $heap
     local.tee $self'1
@@ -395,7 +393,7 @@
         local.set $t0
       end
     end
-    ;; 73 |     b.n + x + i64(b.items.len())
+    ;; 74 |     b.n + x + i64(b.items.len())
     local.get $b
     i32.load $heap
     local.tee $b
@@ -436,29 +434,29 @@
     i64.add
   )
   (func $released (param $h i32) (result i64) (local $x i64)
-    ;; 60 |     x := h.a
+    ;; 61 |     x := h.a
     local.get $h
     i64.load $heap
     local.set $x
-    ;; 61 |     c := h.count.clone()
+    ;; 62 |     c := h.count.clone()
     local.get $h
     i32.const 8
     i32.add
     call $"impl[T] Clone for Arc[T].clone[i64]"
     call $rt:release_spilled'1
-    ;; 63 |     h.a + x
+    ;; 64 |     h.a + x
     local.get $h
     i64.load $heap
     local.get $x
     i64.add
   )
   (func $inlined (param $h i32) (result i64) (local $t0 i64) (local $x i64)
-    ;; 48 |     x := h.a
+    ;; 49 |     x := h.a
     local.get $h
     i64.load $heap
     local.tee $t0
     local.set $x
-    ;; 49 |     after_grow(h) + x
+    ;; 50 |     after_grow(h) + x
     local.get $t0
     call $grow
     local.get $t0
@@ -467,7 +465,7 @@
     i64.add
   )
   (func $after_grow (param $h i32) (result i64) (local $t0 i64)
-    ;; 35 |     grow(h.a) + h.a
+    ;; 36 |     grow(h.a) + h.a
     local.get $h
     i64.load $heap
     local.tee $t0
@@ -476,7 +474,7 @@
     i64.add
   )
   (func $grow (param $n i64) (result i64) (local $xs.buffer.ptr i32) (local $xs.buffer.capacity i32) (local $xs.len i32) (local $t1 i32) (local $t0 i32) (local $t2 i32)
-    ;; 29 |     let mut xs: List[i64] = []
+    ;; 30 |     let mut xs: List[i64] = []
     global.get $stack
     global.get $stack_limit
     i32.sub
@@ -498,7 +496,7 @@
     local.set $xs.buffer.ptr
     i32.const 1
     local.set $t1
-    ;; 30 |     xs.push(n)
+    ;; 31 |     xs.push(n)
     local.get $xs.buffer.capacity
     local.get $xs.len
     i32.le_u
@@ -582,9 +580,9 @@
     i32.const 1
     i32.add
     local.tee $xs.len
-    ;; 31 |     i64(xs.len())
+    ;; 32 |     i64(xs.len())
     local.set $t2
-    ;; 29 |     let mut xs: List[i64] = []
+    ;; 30 |     let mut xs: List[i64] = []
     local.get $t1
     if
       local.get $xs.buffer.ptr
@@ -592,10 +590,10 @@
       local.get $xs.len
       call $rt:release_spilled'2
     end
-    ;; 31 |     i64(xs.len())
+    ;; 32 |     i64(xs.len())
     local.get $t2
     i64.extend_i32_u
-    ;; 29 |     let mut xs: List[i64] = []
+    ;; 30 |     let mut xs: List[i64] = []
     local.get $t0
     i32.const 40
     i32.add

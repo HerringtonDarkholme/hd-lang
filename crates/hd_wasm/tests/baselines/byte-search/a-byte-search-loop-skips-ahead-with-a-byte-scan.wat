@@ -266,14 +266,11 @@
     ;; 16 |     i
     local.get $i
   )
-  (func $"impl[T < Eq] List[T].index_of[u8]" (param $t0 i32) (param $t3 i32) (result i32 i32) (local $t2 i32) (local $t1 i32) (local $t4 v128) (local $t5 i32)
+  (func $"impl[T < Eq] List[T].index_of[u8]" (param $t0 i32) (param $t3 i32) (result i32 i32) (local $t2 i32) (local $t1 i32) (local $t4 v128) (local $t5 i32) (local $t6 i32)
     ;; (no span)
     local.get $t0
     i32.load $heap offset=8
     local.set $t1
-    local.get $t0
-    i32.load $heap
-    local.set $t0
     block
       loop
         local.get $t2
@@ -282,6 +279,7 @@
         i32.eqz
         br_if 1
         local.get $t0
+        i32.load $heap
         local.get $t2
         i32.add
         i32.load8_u $heap
@@ -308,6 +306,9 @@
           local.get $t3
           i8x16.splat
           local.set $t4
+          local.get $t0
+          i32.load $heap
+          local.set $t5
           block
             loop
               local.get $t1
@@ -316,17 +317,17 @@
               i32.const 16
               i32.lt_u
               br_if 1
-              local.get $t0
+              local.get $t5
               local.get $t2
               i32.add
               v128.load $heap align=1
               local.get $t4
               i8x16.eq
               i8x16.bitmask
-              local.tee $t5
+              local.tee $t6
               if
                 local.get $t2
-                local.get $t5
+                local.get $t6
                 i32.ctz
                 i32.add
                 local.set $t2

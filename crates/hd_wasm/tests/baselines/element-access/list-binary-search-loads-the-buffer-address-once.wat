@@ -2,7 +2,7 @@
 (module
   (import "fixture" "heap" (memory $heap 1))
   (func $run (param $xs i32) (param $x i32) (result i32)
-    ;; 9 |     xs.binary_search(&x).is_ok()
+    ;; 10 |     xs.binary_search(&x).is_ok()
     local.get $xs
     local.get $x
     call $"impl[T < Ord] List[T].binary_search[u32]"
@@ -14,17 +14,72 @@
     local.get $t0
     i32.load $heap offset=8
     local.set $t1
-    local.get $t0
-    i32.load $heap
-    local.set $t0
     block
+      local.get $t2
+      local.get $t1
+      i32.lt_u
+      i32.eqz
+      br_if 0
+      local.get $t2
+      local.get $t1
+      local.get $t2
+      i32.sub
+      i32.const 1
+      i32.shr_u
+      i32.add
+      local.tee $t3
+      local.set $t4
+      local.get $t0
+      i32.load $heap
+      local.tee $t0
+      local.get $t4
+      i32.const 4
+      i32.mul
+      i32.add
+      i32.load $heap
+      local.tee $t4
+      local.get $t5
+      i32.lt_u
+      local.get $t4
+      local.get $t5
+      i32.eq
+      i32.const 1
+      i32.shl
+      i32.or
+      local.set $t4
+      block
+        block
+          block
+            block
+              local.get $t4
+              i32.const 1
+              i32.and
+              br_if 0
+              local.get $t4
+              br_if 2
+              br 1
+              unreachable
+            end
+            local.get $t3
+            i32.const 1
+            i32.add
+            local.set $t2
+            br 2
+          end
+          local.get $t3
+          local.set $t1
+          br 1
+        end
+        i32.const 0
+        local.get $t3
+        return
+      end
       loop
         local.get $t2
         local.get $t1
         i32.lt_u
         i32.eqz
         br_if 1
-        local.get $t0
         local.get $t2
         local.get $t1
         local.get $t2
@@ -33,6 +88,9 @@
         i32.shr_u
         i32.add
         local.tee $t3
+        local.set $t4
+        local.get $t0
+        local.get $t4
         i32.const 4
         i32.mul
         i32.add
