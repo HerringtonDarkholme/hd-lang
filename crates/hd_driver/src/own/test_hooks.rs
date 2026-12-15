@@ -665,6 +665,7 @@ pub struct CallEffect {
     pub declared: bool,
     pub owned: bool,
     pub inliner: bool,
+    pub discardable: bool,
 }
 
 /// Record calls in the test program's `probe_` functions.
@@ -700,8 +701,8 @@ pub(crate) fn observe_call_effects(env: &super::Env<'_>, body: &Body) {
     // Collect outside the observation lock: effect queries can request bodies.
     let calls: Vec<_> = (0..body.len())
         .filter(|&i| body.tags[i] == hd_tir::ir::Tag::Call)
-        .filter_map(|i| body.callee(i))
-        .map(|callee| {
+        .filter_map(|i| body.callee(i).map(|callee| (i, callee)))
+        .map(|(i, callee)| {
             let callee = env.chosen(&callee);
             let def = match callee {
                 hd_tir::ir::Callee::Item { def, .. } => def,
@@ -715,6 +716,7 @@ pub(crate) fn observe_call_effects(env: &super::Env<'_>, body: &Body) {
                 declared: env.declared_may_write(&callee),
                 owned: effects.any(),
                 inliner: hd_opt::inline::InlineEnv::call_may_write(env, &callee),
+                discardable: env.discardable_target(&callee, body, i),
             }
         })
         .collect();

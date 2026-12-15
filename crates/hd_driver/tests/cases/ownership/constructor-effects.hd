@@ -1,0 +1,57 @@
+# @dump: stdout
+# @build: release std
+# An unread record can omit a builder whose only effect is fresh storage.
+# The empty Map factory stays. Its seed comes from the host, and its
+# capacity loop has no termination proof. An observable builder stays too.
+# The internal effect test checks the call summaries before deletion.
+use std.meta.inline
+use std.rt.Drop
+
+struct Batch:
+    items: List[i32]
+
+let calls = +0
+
+@inline(.Never)
+fn make_batch() -> Batch:
+    Batch { items: List::[i32].with_capacity(0) }
+
+# An unknown size keeps the explicit capacity check.
+@inline(.Never)
+fn sized_batch(size: usize) -> Batch:
+    Batch { items: List::[i32].with_capacity(size) }
+
+@inline(.Never)
+fn make_index() -> Map[i32, i32]:
+    {}
+
+@inline(.Never)
+fn record_call() -> Batch:
+    calls += 1
+    make_batch()
+
+struct Ticket:
+    number: i32
+
+impl !Copy for Ticket
+
+impl Drop for Ticket:
+    fn drop(&mut self) -> void:
+        calls += self.number
+
+@inline(.Never)
+fn consume(ticket: Ticket) -> i32:
+    ticket.number
+
+@inline(.Never)
+fn probe_constructors() -> usize:
+    _ := consume(Ticket { number: 2 })
+    batch := make_batch()
+    sized := sized_batch(batch.items.len())
+    index := make_index()
+    seen := record_call()
+    batch.items.len() + sized.items.len() + index.len() + seen.items.len()
+
+pub fn main() -> void $ Console:
+    println(probe_constructors())
+    println(calls)

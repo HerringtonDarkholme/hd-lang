@@ -1,0 +1,32 @@
+use std.core.Copy
+use std.meta.inline
+use std.rt.Drop
+use std.rt.hint.allocator
+use std.rt.memory.room
+
+# The zero path still runs the parameter's destructor. It can panic
+# without writing to any caller-visible memory.
+struct Check:
+    valid: bool
+
+impl !Copy for Check
+
+impl Drop for Check:
+    fn drop(&mut self) -> void:
+        if !self.valid:
+            panic("invalid allocation")
+
+@inline(.Never)
+@allocator(.Fresh)
+fn checked_room(size: usize, check: Check) -> usize:
+    if size == 0:
+        return 1
+    room(size, 1, 1)
+
+@inline(.Never)
+fn probe_cleanup() -> usize:
+    checked_room(0, Check { valid: true })
+
+pub fn main() -> void:
+    if probe_cleanup() != 1:
+        panic("unexpected allocation")

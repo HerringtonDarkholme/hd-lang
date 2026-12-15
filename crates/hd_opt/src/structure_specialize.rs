@@ -44,7 +44,7 @@ pub trait StructureEnv: InlineEnv {
     fn generated_structure_handle(&self, def: DefId) -> Option<GeneratedHandle>;
 
     /// For a generated handle factory `def` at `args`: whether building its record
-    /// runs no call, so a caller sees no effect of it, with the hash of
+    /// runs only discardable calls, with a digest of
     /// the body that says so. A member's or variant's facts body runs
     /// user code (`annot.fact.read`), so a handle with one is not inert.
     fn inert_handle(&self, def: DefId, args: TyList) -> Option<(bool, Hash128)>;
@@ -207,7 +207,7 @@ fn inline_source_methods(env: &dyn StructureEnv, body: &mut Body) -> Vec<Hash128
 }
 
 /// Deletes the generated handle records whose accessors all folded
-/// ([`unused::drop_unused`]), when building them runs no call
+/// ([`unused::drop_unused`]), when building them has no observable effects
 /// ([`StructureEnv::inert_handle`]); returns the hashes of the handle
 /// bodies that decided it. Each factory is asked once: linear in the
 /// body and in the distinct factories it calls.
