@@ -2299,13 +2299,15 @@ fn step_val(
     // A call may store what its other arguments point into through a
     // `&mut` of a local whose type holds a reference (`ref.generic.store`,
     // `ref.lifetime.store.call`), so that local holds them: a candidate
-    // the reference points into, or the local its place lies in.
+    // the reference points into, or the local a `Ref`'s place lies in. A
+    // `&mut` a local holds (`r := &mut ps; put(r, &q)`) points where its
+    // origins say.
     if call {
         for op in ops.iter() {
             let v = op.value as usize;
             if Ref(op.value).as_inst().is_none()
-                || b.tags[v] != Tag::Ref
-                || b.data[v][1] & crate::ir::ref_word::MUT == 0
+                || !(b.tags[v] == Tag::Ref && b.data[v][1] & crate::ir::ref_word::MUT != 0
+                    || b.tags[v] != Tag::Ref && cx.mutable_ref(b.ty[v]))
             {
                 continue;
             }
@@ -2328,7 +2330,8 @@ fn step_val(
                     changed |= t.grow_fact(Column::Held, l, others.clone());
                 }
             }
-            if let Some(l) = b.local_in_place(b.data[v][0]).map(hd_base::LocalId::idx)
+            if b.tags[v] == Tag::Ref
+                && let Some(l) = b.local_in_place(b.data[v][0]).map(hd_base::LocalId::idx)
                 && holds(cx, b.local_ty[l])
             {
                 changed |= t.grow_fact(Column::Held, l, others.clone());
