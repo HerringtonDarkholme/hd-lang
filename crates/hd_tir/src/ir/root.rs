@@ -80,7 +80,12 @@ fn inert(b: &Body, i: usize) -> bool {
         | Tag::ItemRef => true,
         Tag::Intrinsic => matches!(
             IntrinsicOp::from_u32(b.data[i][0]),
-            Some(IntrinsicOp::StrIndex | IntrinsicOp::StrConcat | IntrinsicOp::StrEq)
+            Some(
+                IntrinsicOp::StrIndex
+                    | IntrinsicOp::StrConcat
+                    | IntrinsicOp::StrEq
+                    | IntrinsicOp::TagMap
+            )
         ),
         _ => false,
     }

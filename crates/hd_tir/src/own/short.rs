@@ -652,7 +652,12 @@ impl Pass<'_> {
                 .is_some_and(|callee| !self.cx.cx.may_write(&callee)),
             Tag::Intrinsic => matches!(
                 IntrinsicOp::from_u32(self.b.data[k][0]),
-                Some(IntrinsicOp::StrIndex | IntrinsicOp::StrConcat | IntrinsicOp::StrEq)
+                Some(
+                    IntrinsicOp::StrIndex
+                        | IntrinsicOp::StrConcat
+                        | IntrinsicOp::StrEq
+                        | IntrinsicOp::TagMap
+                )
             ),
             _ => false,
         }

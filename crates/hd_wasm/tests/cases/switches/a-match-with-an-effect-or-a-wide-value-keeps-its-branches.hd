@@ -2,9 +2,9 @@
 # @build: wasmtime release
 # A `match` keeps its branches when an arm does more than give a
 # constant (#3024): an arm that prints (`noisy`), one that reads a
-# parameter (`pick`), one that binds a payload (`width`), and constants
-# that neither lie on a line nor fit a 64-bit map of the tags
-# (`spread`, 32 bits for each of six variants), whose `br_table` stays.
+# parameter (`pick`), or one that binds a payload (`width`).
+# The six constants in `spread` fit neither a line nor a 64-bit bitmap.
+# They use a dense lookup table (#3039).
 enum Color:
     Red
     Green

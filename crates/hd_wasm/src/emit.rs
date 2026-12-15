@@ -60,6 +60,8 @@ mod int_switch;
 pub(crate) use indirect::Params as IndirectParams;
 mod loan;
 mod match_value;
+#[cfg(feature = "testing")]
+pub use match_value::{emit_tag_table, tag_test_relation_for_testing};
 mod ordering;
 mod promote;
 pub use promote::{Settle, Settled, settled};
@@ -2881,7 +2883,6 @@ impl Em<'_, '_, '_> {
                     self.written.insert(i);
                 }
             }
-            Tag::Match if self.match_value(i)? => {}
             Tag::Match => {
                 let blocks = self.rec(bw);
                 let n = u32::try_from(blocks.len() - 1).expect("arms");
@@ -2949,8 +2950,15 @@ impl Em<'_, '_, '_> {
                 let op = IntrinsicOp::from_u32(a);
                 // ruled out: ir::verify rejects an unknown kernel word.
                 assert!(op.is_some());
-                let args = self.rec(bw);
+                // TagMap decodes its own plan: cloning the entire encoded
+                // table here would allocate a redundant operand vector.
+                let args = if op == Some(IntrinsicOp::TagMap) {
+                    Vec::new()
+                } else {
+                    self.rec(bw)
+                };
                 match op.as_slice()[0] {
+                    IntrinsicOp::TagMap => self.tag_map(i)?,
                     IntrinsicOp::StrConcat => self.concat(i, &args)?,
                     IntrinsicOp::StrIndex => {
                         self.str_at(i, args[0], args[1], !IntrinsicOp::in_range(a))?;

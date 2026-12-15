@@ -219,6 +219,11 @@ pub struct InlineWork {
 /// What the inliner reads of the program beyond collection's view: the
 /// driver's tables, its decoded bodies and the backend's layout facts.
 pub trait InlineEnv: ProgramEnv + RowCost {
+    /// Number of logical alternatives, independent of layout.
+    fn logical_variants(&self, _ty: Ty) -> Option<usize> {
+        None
+    }
+
     /// Accumulate this trampoline's work in the run's existing counters.
     fn inline_work(&self, work: InlineWork);
     /// The run's type pool.
@@ -2045,6 +2050,9 @@ impl dyn InlineEnv + '_ {
             return None;
         }
         self.promote_inputs(&mut copy).ok()?;
+        if self.const_fold() {
+            crate::tag_map::run(&mut copy, &|ty| self.logical_variants(ty)).ok()?;
+        }
         if key.local()
             && !(copy_metadata_fits(&copy) && self.priced(&copy, hd_tir::inline::inlinable))
         {

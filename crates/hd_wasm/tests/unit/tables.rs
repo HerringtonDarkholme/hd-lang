@@ -220,3 +220,170 @@ for (const name of ['plain','dropped']) {{
         );
     }
 }
+
+mod tag_map_tables {
+    use hd_base::Hash128;
+    use hd_wasm::testing::{
+        emit::emit_tag_table,
+        module::{Module, Sym, Val},
+    };
+    use std::{io::Write as _, process::Stdio};
+
+    #[test]
+    fn nonlinear_tables_beyond_bitmap_preserve_all_integer_bits() {
+        use hd_wasm::testing::layout::{Disc, Discr, Enc, Leaf, read_discr};
+        let mut m = Module::default();
+        let values: Vec<u64> = (0u64..129)
+            .map(|i| i.wrapping_mul(i).wrapping_mul(0x9e37_79b9_7f4a_7c15) ^ u64::MAX)
+            .collect();
+        for (number, word) in [Val::I32, Val::I64].into_iter().enumerate() {
+            let name = if word == Val::I32 { "small" } else { "wide" };
+            let mut f = m.func(name, vec![Val::I32], vec![word]);
+            f.get(0);
+            emit_tag_table(&mut m, &mut f, word, &values);
+            assert_eq!(f.data_refs.len(), 1, "cached units retain table dependency");
+            let symbol = Sym::Inst(Hash128(0x0030_3900 + number as u128));
+            m.define(symbol.clone(), f);
+            m.export(name, symbol);
+        }
+        // A byte-wide niche range crosses 255 -> 0; payload values map
+        // to the untagged variant, never to a raw-address-sized table.
+        let mut f = m.func("niche", vec![Val::I32], vec![Val::I32]);
+        read_discr(
+            &mut f,
+            Disc::Cell(Discr {
+                value: 0,
+                leaf: Leaf {
+                    offset: 0,
+                    val: Val::I32,
+                    bytes: 1,
+                    signed: false,
+                },
+                enc: Enc::Niche {
+                    untagged: 2,
+                    first: 0,
+                    last: 1,
+                    start: 255,
+                    bytes: 1,
+                },
+            }),
+            &|f, _| f.get(0),
+        );
+        emit_tag_table(&mut m, &mut f, Val::I32, &[99, 44, 888]);
+        let symbol = Sym::Inst(Hash128(0x0030_3902));
+        m.define(symbol.clone(), f);
+        m.export("niche", symbol);
+        let wasm = m.finish().expect("table module");
+        let script = format!(
+            r"
+import assert from 'node:assert/strict';
+const e = (await WebAssembly.instantiate(new Uint8Array({wasm:?}), {{}})).instance.exports;
+const mask = (1n<<64n)-1n;
+for(let i=0;i<256;i++) assert.equal(e.niche(i), i===255?99:i===0?44:888);
+for(let i=0; i<129; i++) {{
+ const k=BigInt(i), v=((k*k*0x9e37_79b9_7f4a_7c15n)&mask)^mask;
+ assert.equal(e.small(i), Number(BigInt.asIntN(32,v)));
+ assert.equal(e.wide(i), BigInt.asIntN(64,v));
+}}
+"
+        );
+        let mut child = hd_testkit::node::command()
+            .arg("--input-type=module")
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .expect("node");
+        child
+            .stdin
+            .take()
+            .unwrap()
+            .write_all(script.as_bytes())
+            .unwrap();
+        let output = child.wait_with_output().expect("table run");
+        assert!(
+            output.status.success(),
+            "{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+    }
+}
+
+mod tag_map_prices {
+    use hd_base::{DefId, NodeIdx, Symbol};
+    use hd_tir::{
+        BodyKind,
+        inline::RowCost,
+        ir::{IntrinsicOp, ReadMode, Tag, TagMap, TagTest, TirBuilder, local_flags},
+    };
+    use hd_types::Ty;
+    use hd_wasm::cost::{Lowered, Shape};
+
+    #[test]
+    fn static_table_payloads_do_not_inflate_runtime_price() {
+        let price = |plan: TagMap| {
+            let mut b = TirBuilder::new(DefId::from_raw(3039), BodyKind::Fn);
+            let root = b.open_block();
+            let local = b.local(Ty::I32, Symbol::NONE, local_flags::PARAM, NodeIdx::NONE);
+            let source = b.get(local, ReadMode::Copy, Ty::I32, NodeIdx::NONE);
+            let record = plan.encode(b.body_mut(), source.0);
+            let value = b.emit(
+                Tag::Intrinsic,
+                IntrinsicOp::TagMap as u32,
+                record,
+                Ty::I32,
+                NodeIdx::NONE,
+            );
+            let _ = b.close_block(root, Some(value), Ty::I32, NodeIdx::NONE);
+            let cost = Lowered {
+                intrinsic: &|_| None,
+                shape: &|_| Shape::ONE,
+                closure_image: &|_| 0,
+            };
+            assert_eq!(
+                hd_wasm::testing::emit::refs::part_use(b.body(), value.0 as usize),
+                Some(source.0)
+            );
+            cost.row(b.body(), value.0 as usize)
+        };
+        assert_eq!(
+            price(TagMap::Table(vec![7; 129])),
+            price(TagMap::Table(vec![7; 1000]))
+        );
+        assert!(price(TagMap::One(9)) < price(TagMap::Table(vec![7; 129])));
+        assert!(price(TagMap::Line { c: 0, d: 1 }) < price(TagMap::Line { c: 17, d: 3 }));
+    }
+
+    #[test]
+    fn relation_bit_lowering_preserves_ranges_and_noncontiguous_sets() {
+        use hd_wasm::testing::emit::tag_test_relation_for_testing;
+        for test in [
+            TagTest::Is(0),
+            TagTest::Is(1),
+            TagTest::Is(2),
+            TagTest::Below(1),
+            TagTest::Below(2),
+            TagTest::From(1),
+            TagTest::From(2),
+            TagTest::Mask(1),
+            TagTest::Mask(2),
+            TagTest::Mask(3),
+            TagTest::Mask(4),
+            TagTest::Mask(5),
+            TagTest::Mask(6),
+        ] {
+            let (variant, invert) = tag_test_relation_for_testing(&test).unwrap();
+            for tag in 0u32..3 {
+                let expected = match test {
+                    TagTest::Is(v) => tag == v,
+                    TagTest::Below(k) => tag < k,
+                    TagTest::From(k) => tag >= k,
+                    TagTest::Mask(m) => (m >> tag) & 1 != 0,
+                };
+                assert_eq!((tag == variant) ^ invert, expected, "{test:?} tag={tag}");
+            }
+        }
+        assert_eq!(tag_test_relation_for_testing(&TagTest::Is(3)), None);
+        assert_eq!(tag_test_relation_for_testing(&TagTest::Mask(8)), None);
+    }
+}

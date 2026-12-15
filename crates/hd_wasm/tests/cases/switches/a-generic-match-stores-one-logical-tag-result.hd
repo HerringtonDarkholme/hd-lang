@@ -1,0 +1,30 @@
+# @dump: stdout
+# @build: dev | checked | release | release checked
+# Each arm writes one local. The optional can encode its tag in a niche.
+# A mixed generic enum compares the payload only for equal data variants.
+@derive(Eq, PartialOrd, Ord)
+enum Slot[T]:
+    Missing
+    Found(value: T)
+    Done
+
+fn rank[T](slot: &Slot[T]) -> usize:
+    let mut result: usize = 0
+    match slot:
+        .Missing => result = 0
+        .Found(_) => result = 1
+        .Done => result = 2
+    result
+
+fn state(flag: bool?) -> usize:
+    match flag:
+        .None => 9
+        .Some(_) => 7
+
+pub fn main() -> void $ Console:
+    let slots: List[Slot[i32]] = [.Missing, .Found(1), .Found(2), .Done]
+    for left in slots.iter():
+        println(rank(left))
+        for right in slots.iter():
+            println("${left == right} ${left < right}")
+    println("${state(.None)} ${state(.Some(false))} ${state(.Some(true))}")
