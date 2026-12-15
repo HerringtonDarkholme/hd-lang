@@ -3074,11 +3074,11 @@ impl InlineEnv for Env<'_> {
         self.run.derived_inline
     }
 
-    fn allocator(&self, def: DefId) -> bool {
+    fn frees(&self, def: DefId) -> bool {
         self.p
             .items
             .get(def)
-            .is_some_and(|i| i.alloc() != AllocKind::None)
+            .is_some_and(|i| i.alloc() == AllocKind::Free)
     }
 
     fn cold_item(&self, def: DefId) -> bool {

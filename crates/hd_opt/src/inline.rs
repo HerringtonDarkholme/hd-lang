@@ -371,11 +371,14 @@ pub trait InlineEnv: ProgramEnv + RowCost {
     /// method with no written hint takes `.Auto`, and its site's
     /// [`HINT_THRESHOLD`].
     fn derived_inline(&self) -> bool;
-    /// Whether `def` is a runtime allocator entry (`@allocator`), whose
-    /// declared memory relation is a fact about its call, as LLVM's
-    /// `allockind` is about a call of its function: a copy leaves no call
-    /// to carry it, so the entry is never copied.
-    fn allocator(&self, def: DefId) -> bool {
+    /// Whether `def` is a freeing allocator entry (`@allocator(.Free)`):
+    /// its declaration says every write it makes is to the block it
+    /// frees, a fact about each write inside its body that a copy has
+    /// nowhere to carry, so the entry stays a call, as LLVM keeps `free`
+    /// one. A `.Fresh` entry copies: its fact is about its result, which
+    /// ownership reads from the copy's scope (`hd_tir::own`'s
+    /// `copied_allocator`).
+    fn frees(&self, def: DefId) -> bool {
         let _ = def;
         false
     }
@@ -2207,7 +2210,7 @@ impl dyn InlineEnv + '_ {
         if !(release || decorated)
             || self.intrinsic(def).is_some()
             || hint == InlineHint::Never
-            || self.allocator(def)
+            || self.frees(def)
         {
             return None;
         }
