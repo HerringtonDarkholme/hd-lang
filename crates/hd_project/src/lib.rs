@@ -44,6 +44,16 @@ pub struct SourceEntry {
 
 /// Where sources come from (§2.2 rule 3).
 pub trait SourceSet: Sync {
+    /// A requested source failed to load or attest its identity. This is a
+    /// monotone, constant-time flag; consumers must stop dependent work.
+    fn has_read_errors(&self) -> bool {
+        false
+    }
+    /// The first failed load, retained by the provider. Only called after
+    /// `has_read_errors`, once per run when reporting the failure.
+    fn read_error(&self) -> Option<String> {
+        None
+    }
     /// Every `.hd` file of the package, sorted by path bytes.
     fn list(&self) -> Vec<SourceEntry>;
     fn read(&self, path: &str) -> Option<Arc<[u8]>>;

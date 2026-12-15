@@ -1,0 +1,7 @@
+@derive(Eq)
+struct Payload:
+    value: i32
+
+pub fn main() -> void:
+    let value = Payload { value: 1 }
+    let same = value == value

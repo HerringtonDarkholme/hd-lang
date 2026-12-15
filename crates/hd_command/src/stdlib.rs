@@ -74,7 +74,7 @@ pub fn library() -> Result<&'static hd_driver::StandardLibrary, String> {
 pub fn errors() -> Vec<String> {
     STD.get()
         .and_then(|value| value.as_ref().ok())
-        .map_or_else(Vec::new, |std| std.source.errors())
+        .map_or_else(Vec::new, |std| std.source.unreported_errors())
 }
 
 /// Cache only facts whose declared std identity still describes their inputs.
