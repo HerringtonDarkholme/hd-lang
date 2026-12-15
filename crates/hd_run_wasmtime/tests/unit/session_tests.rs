@@ -347,24 +347,29 @@ fn later_inputs_read_and_assign_earlier_bindings() {
     });
 }
 
-/// Constant lists (`module.init.constant`): input 1 binds two and reads
-/// only `first`. A later input reads `first` from what input 1 stored,
-/// with no store of its own, and gives `second` its values when it first
-/// reads it; `&first` then reads a slot, which that input fills.
+/// std's float-text tables are constant values (`module.init.constant`)
+/// that input 1 never reads. Input 2 reads them first and sets them up;
+/// input 3 reads them again, through a function of its own, from what an
+/// earlier input set up.
 #[test]
-fn a_constant_binding_gets_its_values_where_an_input_first_holds_it() {
+fn std_tables_take_their_values_where_an_input_first_holds_them() {
     let inputs = [
-        "let first: List[u32] = [1, 2, 3]\nlet second: List[u32] = [4, 5, 6]\nprintln(first[0])\n",
-        "println(first[1] + second[2])\n",
-        "println(first[2] + second[0])\n",
-        "fn total(list: &List[u32]) -> u32: list[0] + list[1] + list[2]\nprintln(total(&first) + total(&second))\n",
+        include_str!(
+            "programs/repl/std_tables_take_their_values_where_an_input_first_holds_them_1.hd"
+        ),
+        include_str!(
+            "programs/repl/std_tables_take_their_values_where_an_input_first_holds_them_2.hd"
+        ),
+        include_str!(
+            "programs/repl/std_tables_take_their_values_where_an_input_first_holds_them_3.hd"
+        ),
     ];
     with_session(|session, io| {
         let mut repl = repl(session);
         for input in inputs {
             assert_eq!(repl.input(input), Outcome::Exit(0), "{}", text(&io.err));
         }
-        assert_eq!(text(&io.out), "1\n8\n7\n21\n");
+        assert_eq!(text(&io.out), "3\n1.5\n0.25\n");
     });
 }
 
