@@ -16,7 +16,6 @@ std/rt.memory/impl[T] Drop for Buffer[T].drop#0 [std.collections.map.MapSlot[str
 std/collections.list/impl[T] List[T].with_capacity#0 [u8]
 std/meta/Structure.structure tuple.structure handle 0 5#2 [std.fs.StoredFile, std.time.Timestamp?]
 std/meta/Structure.structure tuple.structure handle 0 5#1 [std.fs.StoredFile, std.time.Timestamp?]
-std/collections.list/impl[T] List[T].with_capacity#0 [*std.meta.VariantRecord[std.fs.StoredFile]]
 std/collections.map/impl[K < Eq & Hash, V] Drop for Map[K, V].drop#0 [string, std.fs.FileId]
 std/path_posix_internal/parent#0
 std/encoding.serde/init.init#0
@@ -28,7 +27,6 @@ std/fs/impl FsRead for MemoryFs.read_text#0
 std/fs/impl FsRead for MemoryFs.read_text#0.poll
 std/fs/impl FsRead for MemoryFs.read_text#0.drop
 std/fs/impl FsRead for MemoryFs.read_text#0
-std/meta/impl[HdS] VariantRecord[HdS].holds#0 [std.fs.StoredFile]
 std/meta/Structure.structure tuple.structure handle 0 5#0 [std.fs.StoredFile, std.time.Timestamp?]
 std/iter/impl[T] FromListLiteral[T] for List[T].literal_with_capacity#0 [u64]
 std/rt.cycle/scan#0
@@ -43,11 +41,9 @@ std/meta/impl[HdS] MembersRecord[HdS].at#0 [std.fs.StoredFile]
 std/iter/Iterator.collect#0 [std.text.Split, string, List[string]]
 std/collections.list/impl[T] Drop for List[T].drop#0 [u8]
 std/collections.map/impl[K < Eq & Hash, V] Map[K, V] #3.get#0 [u64, *mut std.fs.OpenRecord]
-std/rt.memory/impl[T] Buffer[T].capacity#0 [*std.meta.VariantRecord[std.fs.StoredFile]]
 std/option/impl[T] T?.is_some#0 [*std.fs.StoredFile]
 std/fs/StoredFile.accessed#0
 std/collections.list/impl[T] Iterator[T] for ListIntoIter[T].size_hint#0 [(usize, usize)]
-std/meta/Source.data_variant#0 [std.core.CloneSource[std.fs.StoredFile, &()], std.fs.StoredFile]
 std/collections.list/impl[T < Clone] List[T].last#0 [string]
 std/rt.cycle/drain#0
 std/path_parts_internal/impl Cursor.next_span#0
@@ -58,6 +54,7 @@ std/rt.memory/impl[T] Buffer[T].new#0 [(usize, usize)]
 std/core/impl[T < Hash] Hash for &T.hash#0 [u64, std.rt.hash.FoldHasher]
 std/collections.map/impl[K < Eq & Hash, V] Map[K, V].with_capacity#0 [string, std.fs.FileId]
 std/rt.cycle/suspect#0
+std/rt.memory/impl[T] Buffer[T].capacity#0 [(usize, usize)]
 std/rt.memory/free_room#0
 std/rt.alloc/grown#0
 std/rt.memory/impl[T] Buffer[T].at#0 [string]
@@ -84,10 +81,10 @@ std/rt.cycle/takes_part#0
 std/collections.map/impl[K < Eq & Hash, V] Map[K, V].is_empty#0 [string, string]
 std/rt.bytes/string_from_bytes#0
 std/collections.map/impl[K < Eq & Hash, V] Map[K, V] #2.insert#0 [string, u64]
-std/iter/impl[T] FromListLiteral[T] for List[T].literal_with_capacity#0 [*std.meta.VariantRecord[std.fs.StoredFile]]
 std/path/derive Eq for Dialect.eq#0
 std/rt.hash/hash_key#0 [&string]
 std/rt.memory/impl[T] Buffer[T].grow#0 [u32]
+std/core/impl['a, S] Source[S] for CloneSource[S, 'a].data_variant#0 [std.fs.StoredFile]
 std/meta/Structure.structure tuple.structure handle 0 3#2 [std.fs.StoredFile, usize]
 std/rt.cycle/keep#0
 std/collections.list/impl[T, I < Unsigned] Index[I] for List[T].index#0 [*std.meta.KeyRecord[std.fs.StoredFile], usize]
@@ -100,7 +97,6 @@ std/rt.memory/impl[T] Buffer[T].take#0 [u8]
 std/rt.memory/impl[T] Buffer[T].at#0 [std.collections.map.MapSlot[string, u32]]
 std/text/replace_text#0
 std/fs/memory_link_target#0
-std/collections.list/impl[T, 'a] Iterable[&'a T] for &'a List[T].into_iter#0 [*std.meta.VariantRecord[std.fs.StoredFile]]
 std/collections.list/impl[T] List[T].new#0 [string]
 std/rt.alloc/release#0
 std/meta/Structure.structure tuple.structure handle 0 4#1 [std.fs.StoredFile, std.time.Timestamp?]
@@ -112,6 +108,7 @@ std/path_windows_internal/normalize#0
 std/rt.memory/impl[T] Buffer[T].new#0 [(string, *std.meta.Inspectable)]
 std/collections.map/impl[K < Eq & Hash, V] Map[K, V] #2.insert#0 [u64, *std.fs.StoredFile]
 std/path_windows_internal/parent#0
+std/collections.list/impl[T] List[T].with_capacity#0 [*std.meta.KeyRecord[std.fs.StoredFile]]
 app/main/main#0
 std/collections.map/impl[K < Eq & Hash, V] Map[K, V].allocate_seeded#0 [string, u32]
 std/meta/Structure.structure tuple.structure handle 0 0#2 [std.fs.StoredFile, List[u8]]
@@ -142,7 +139,6 @@ std/collections.list/impl[T] Iterator[T] for ListIntoIter[T].next#0 [string]
 std/fs/impl FsWrite for MemoryFs.write_bytes#1
 std/ops/impl[T] Default for List[T].default#0 [u8]
 std/text/split_searcher#0
-std/core/impl['a, S] Source[S] for CloneSource[S, 'a].variant#0 [std.fs.StoredFile]
 std/collections.map/impl[K < Eq & Hash, V] Map[K, V].index_base#0 [string, string]
 std/core/impl['a, S] Source[S] for CloneSource[S, 'a].missing#0 [std.fs.StoredFile, List[u8]]
 std/path_parts_internal/ranges#0
@@ -155,9 +151,9 @@ std/path_windows_internal/drive#0
 std/text/impl string.split#0
 std/core/impl['a, S] Source[S] for CloneSource[S, 'a].member#0 [std.fs.StoredFile, std.fs.FileId]
 std/rt.memory/impl[T] Buffer[T].at#0 [std.meta.Member]
-std/collections.list/impl[T] Drop for List[T].drop#0 [*std.meta.VariantRecord[std.fs.StoredFile]]
 std/rt.memory/impl[T] Drop for Buffer[T].drop#0 [u8]
 std/text/impl StringBuilder.push#0
+std/iter/impl[T] FromListLiteral[T] for List[T].literal_with_capacity#0 [*std.meta.KeyRecord[std.fs.StoredFile]]
 std/collections.map/impl[K < Eq & Hash, V] Map[K, V] #2.get_ref#0 [string, string]
 std/text/replace_text#1
 std/fs/impl MemoryFs.link_target#0
@@ -262,15 +258,16 @@ std/fs/impl MemoryFs.dir_at#0
 std/text/maximal_suffix#0
 std/rt.alloc/start#0
 std/rt.alloc/free_block#0
+std/meta/impl[HdS] VariantRecord[HdS].holds#0 [std.path.Dialect]
 std/rt.scan/utf8_vector_start#0
 std/path_posix_internal/components#0
 std/collections.list/impl[T] FromIterator[T] for List[T].from_iter#0 [string, std.text.Split]
 std/iter/impl[T] FromListLiteral[T] for List[T].literal_push#0 [std.meta.Member]
 std/meta/Source.data_member#0 [std.core.CloneSource[std.fs.StoredFile, &()], std.fs.StoredFile, List[u8]]
-std/iter/impl[T] FromListLiteral[T] for List[T].literal_push#0 [*std.meta.VariantRecord[std.fs.StoredFile]]
 std/format/impl Display for string.to_string#0
 std/rt.scan/utf8_valid_len#0
 std/meta/Structure.structure tuple.structure handle 0 1#1 [std.fs.StoredFile, std.fs.EntryKind]
+std/meta/impl[HdS] MembersRecord[HdS].find_position#0 [std.fs.StoredFile]
 std/rt.memory/impl[T] Buffer[T].new#0 [std.meta.Member]
 std/rt.cycle/hold_room#0
 std/rt.alloc/lower_hint#0
@@ -312,6 +309,7 @@ std/fs/read_text#0
 std/collections.map/impl[K < Eq & Hash, V] IndexSet[K, V] for Map[K, V].index_set#0 [u64, *std.fs.StoredFile]
 std/text/impl StringBuilder.build#0
 std/collections.map/impl[K < Eq & Hash, V] Map[K, V].index_base#0 [string, u64]
+std/iter/impl[T] FromListLiteral[T] for List[T].literal_push#0 [*std.meta.KeyRecord[std.fs.StoredFile]]
 std/core/impl['a, S] Source[S] for CloneSource[S, 'a].member#0 [std.fs.StoredFile, std.fs.EntryKind]
 std/rt.hash/impl FoldHasher.write_long_str#0
 std/num/Integer.max_value#0 [usize]
@@ -355,6 +353,7 @@ std/format/Display.write#0 [std.path.Path]
 std/collections.map/impl[K < Eq & Hash, V] Map[K, V].allocate_seeded#0 [string, std.time.Timestamp]
 std/collections.map/impl[K < Eq & Hash, V] Map[K, V] #2.get_ref#0 [string, u64]
 std/meta/Structure.structure tuple.structure handle 0#1 [std.fs.StoredFile]
+std/collections.list/impl[T, 'a] Iterable[&'a T] for &'a List[T].into_iter#0 [string]
 std/rt.scan/utf8_vector_start#3
 std/collections.list/growth_capacity#0
 std/rt.cycle/visit#0
@@ -385,8 +384,6 @@ std/rt.alloc/take#0
 std/rt.cycle/color#0
 std/rt.alloc/set_head#0
 std/fs/impl MemoryFs.missing_parent#0
-std/rt.memory/impl[T] Drop for Buffer[T].drop#0 [*std.meta.VariantRecord[std.fs.StoredFile]]
-std/collections.list/impl[T, 'a] Iterator[&'a T] for ListIter[T, 'a].next#0 [*std.meta.VariantRecord[std.fs.StoredFile]]
 std/text/continuation_byte#0
 std/text/plain_windows#0
 std/rt.alloc/release_value#0 [std.rt.memory.Buffer[std.collections.map.MapSlot[string, string]]]
@@ -417,8 +414,6 @@ std/rt.alloc/release_value#0 [List[u8]?]
 std/rt.alloc/release_value#0 [std.collections.list.ListIntoIter[(usize, usize)]]
 std/rt.alloc/release_value#0 [std.collections.list.ListIntoIter[(usize, usize)]]
 std/rt.alloc/release_value#0 [Map[string, std.fs.FileId]]
-std/rt.alloc/release_value#0 [List[*std.meta.VariantRecord[std.fs.StoredFile]]]
-std/rt.alloc/release_value#0 [List[*std.meta.VariantRecord[std.fs.StoredFile]]]
 std/rt.alloc/release_value#0 [std.rt.memory.Buffer[std.collections.map.MapSlot[string, u64]]]
 std/rt.alloc/release_value#0 [Result[string, std.fs.FsError]]
 std/rt.alloc/release_value#0 [std.text.StringBuilder]
@@ -427,7 +422,6 @@ std/rt.alloc/release_value#0 [std.rt.bytes.TextBuffer]
 std/rt.alloc/release_value#0 [List[*std.meta.Inspectable]]
 std/rt.alloc/release_value#0 [List[*std.meta.Inspectable]]
 std/rt.alloc/release_value#0 [std.collections.map.MapSlot[string, std.fs.FileId]]
-std/rt.alloc/release_value#0 [std.rt.memory.Buffer[*std.meta.VariantRecord[std.fs.StoredFile]]]
 std/rt.alloc/release_value#0 [std.rt.memory.Buffer[u8]]
 std/rt.alloc/release_value#0 [Map[u64, *std.fs.StoredFile]]
 std/rt.alloc/release_value#0 [List[u8]]

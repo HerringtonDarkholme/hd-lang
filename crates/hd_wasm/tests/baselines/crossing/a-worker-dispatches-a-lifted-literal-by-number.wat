@@ -37,7 +37,7 @@
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (import "fixture" "table0" (table $table0 67 funcref))
+  (import "fixture" "table0" (table $table0 61 funcref))
   (func $main#2 (param $env i32) (param $t2 i32) (param $ctx i32) (result i32 i32 i32 i32) (local $t0 i32) (local $t1 i64) (local $t4 i32) (local $t3 i32)
     ;; 31 |     a := workers.run!(fn() -> u32: side * 2)
     local.get $env
@@ -733,14 +733,14 @@
                   i32.const 0
                   call $rt:new/class-1
                   local.get $t1
-                  i32.const 4824 ;; &vtable[rt:dyn_slot, rt:drive]
+                  i32.const 4492 ;; &vtable[rt:dyn_slot, rt:drive]
                   i32.store $heap offset=12
                   local.set $provider0.vtable
                   local.get $t1
                   local.get $provider0.vtable
                   i32.store $heap offset=8
     ;; 30 |     name := "thumb"
-                  i32.const 5204 ;; &"thumb"
+                  i32.const 4824 ;; &"thumb"
                   local.get $t1
                   i32.const 5
                   i32.store $heap offset=20
@@ -769,7 +769,7 @@
                     call $retain
                   end
                   local.get $t1
-                  i32.const 4840 ;; &vtable[main#1]
+                  i32.const 4508 ;; &vtable[main#1]
                   i32.store $heap offset=32
                   local.get $t1
                   i32.load $heap offset=32
@@ -782,7 +782,7 @@
                   i32.const -2147450878
                   call $rt:new/class-2
                   local.tee $b.1
-                  i32.const 54
+                  i32.const 48
                   i32.store $heap
                   local.get $b.1
                   local.get $t1
@@ -989,7 +989,7 @@
                 local.get $provider0.vtable
                 i32.store $heap offset=60
                 local.get $t1
-                i32.const 4852 ;; &vtable[main#3]
+                i32.const 4520 ;; &vtable[main#3]
                 i32.store $heap offset=68
                 local.get $t1
                 i32.load $heap offset=68
@@ -1002,7 +1002,7 @@
                 i32.const -2147483645
                 call $rt:new/class-2
                 local.tee $b.1
-                i32.const 55
+                i32.const 49
                 i32.store $heap
                 local.get $b.1
                 local.get $t1
@@ -1206,7 +1206,7 @@
                   i32.const 0
                   local.tee $b.1
                   local.set $provider0.vtable
-                  i32.const 928
+                  i32.const 3040
                   local.set $provider0
                   local.set $text.0
                   local.set $t5
@@ -1276,7 +1276,7 @@
               i32.add
               i32.const 32
               i32.store8 $heap
-              i32.const 5209 ;; &" "
+              i32.const 4829 ;; &" "
               call $rt:release_ref'2
               local.get $t5
               local.get $text.0
@@ -1869,7 +1869,7 @@
             i32.const 8
             i32.add
             local.tee $t5
-            i32.const 56
+            i32.const 50
             i32.store $heap
             local.get $t1
             local.get $t5
@@ -2316,7 +2316,7 @@
         call $"wire_decode[(u32)]"
         local.set $t1
         if (result i32)
-          i32.const 5080 ;; &vtable[std/remote/crossing_absent#adapter]
+          i32.const 4748 ;; &vtable[std/remote/crossing_absent#adapter]
           local.get $t1
           i32.const 0
           call $main#1
@@ -2342,7 +2342,7 @@
       local.set $t1
       local.tee $t2
       if
-        i32.const 5092 ;; &vtable[std/remote/crossing_absent#adapter]
+        i32.const 4760 ;; &vtable[std/remote/crossing_absent#adapter]
         local.get $t2
         local.get $t1
         i32.const 0

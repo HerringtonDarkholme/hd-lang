@@ -1,4 +1,4 @@
-//! Closed-instance specialization of compiler-generated `Structure.walk`
+//! Closed-instance specialization of compiler-generated `Structure`
 //! traversals. The generator owns the traversal order, so copying one at a
 //! closed call site preserves its semantics while making the concrete walker
 //! and target visible to the ordinary instance pipeline.
@@ -10,12 +10,24 @@ use hd_types::{Ty, TyList};
 
 use crate::inline::{InlineEnv, InlineHint};
 
+/// The operation selected by collection for a supplied body.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Traversal {
+    Walk,
+    Build,
+    Describe,
+}
+
 /// The generator facts needed by this pass, supplied by the driver so
 /// `hd_opt` remains independent of `hd_structure`.
 pub trait StructureEnv: InlineEnv {
     /// A compiler-supplied traversal, with the same generated family used
     /// by collection. User Structure implementations do not satisfy this.
-    fn supplied_structure_walk(&self, callee: &Callee) -> Option<(Body, Hash128, TyList)>;
+    fn supplied_traversal(
+        &self,
+        origin: DefId,
+        callee: &Callee,
+    ) -> Option<(Body, Hash128, TyList, Traversal)>;
 
     /// Whether `def` is the hidden `walk` body emitted by `hd_structure`.
     fn generated_structure_walk(&self, def: DefId) -> bool;
@@ -96,7 +108,7 @@ pub fn drop_unread_records(env: &dyn StructureEnv, body: &mut Body, hash: Hash12
     key.finish()
 }
 
-/// Copies every closed generated `Structure.walk` call into `body`, after
+/// Copies closed generated walks, builds and descriptions into `body` after
 /// substituting its concrete instance and reselecting trait implementations.
 /// Open targets and custom `Structure` implementations never satisfy the
 /// generator predicate and remain calls.
@@ -110,8 +122,8 @@ pub fn specialize_calls(env: &dyn StructureEnv, body: &mut Body, hash: Hash128) 
         let Some(callee) = hd_tir::inline::known_call(body, call) else {
             continue;
         };
-        let supplied = env.supplied_structure_walk(&callee);
-        let (def, targs) = if let Some((copy, _, args)) = &supplied {
+        let supplied = env.supplied_traversal(body.item, &callee);
+        let (def, targs) = if let Some((copy, _, args, _)) = &supplied {
             (copy.item, *args)
         } else {
             match callee {
@@ -124,14 +136,15 @@ pub fn specialize_calls(env: &dyn StructureEnv, body: &mut Body, hash: Hash128) 
                 }
             }
         };
-        let walk = supplied.is_some() || env.generated_structure_walk(def);
-        let build = env.generated_structure_build(def);
-        let describe = env.generated_structure_describe(def);
+        let kind = supplied.as_ref().map(|s| s.3);
+        let walk = kind == Some(Traversal::Walk) || env.generated_structure_walk(def);
+        let build = kind == Some(Traversal::Build) || env.generated_structure_build(def);
+        let describe = kind == Some(Traversal::Describe) || env.generated_structure_describe(def);
         if (!walk && !build && !describe) || !closed(env, targs) {
             continue;
         }
         let instance = match supplied {
-            Some((copy, hash, _)) => instantiate(env, copy, hash, def, targs),
+            Some((copy, hash, _, _)) => instantiate(env, copy, hash, def, targs),
             None => instance(env, def, targs, usize::MAX).map(|(copy, hash, _)| (copy, hash)),
         };
         let Some((mut copy, copy_hash)) = instance else {
@@ -232,7 +245,9 @@ fn drop_unused_records(env: &dyn StructureEnv, body: &mut Body) -> Vec<Hash128> 
             })
         });
     }
-    crate::unused::drop_unused(body, &|_, i| inert.get(i) == Some(&true));
+    if inert.contains(&true) {
+        crate::unused::drop_unused(body, &|_, i| inert.get(i) == Some(&true));
+    }
     hashes
 }
 

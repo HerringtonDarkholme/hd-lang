@@ -56,6 +56,8 @@
 //! pass over the row tables. O(instructions + operand words + locals +
 //! sub-bodies + capture rows).
 
+mod allocations;
+pub use allocations::remove as allocations;
 use hd_base::HashMap;
 use hd_tir::ir::{Body, NONE, Op, PlaceRoot, Proj, ReadMode, Ref, Tag, Word, slots, u32_of};
 use hd_types::Ty;

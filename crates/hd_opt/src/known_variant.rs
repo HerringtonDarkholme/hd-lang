@@ -441,6 +441,9 @@ impl Since {
 #[derive(Clone, Copy)]
 struct Fact {
     set: Set,
+    // A proven constructor, for querying a payload's static value only.
+    // Its operands may not dominate here, so never splice them as TIR.
+    constructor: u32,
     /// The last preorder number of the fact's scope.
     hi: u32,
     at: Gen,
@@ -477,6 +480,12 @@ struct Walk<'a> {
     keys: Keys,
     /// The key of each tested value, and the read its fact rests on.
     tested: HashMap<u32, (u32, u32)>,
+    // Canonical result of a suite-free scope, and the tag seen at a
+    // whole read. A move kills the place but not the value it returned.
+    origin: Vec<u32>,
+    snapshots: HashMap<u32, Fact>,
+    // Last preorder index reached through fall-through scopes.
+    through: Vec<u32>,
     kill: Vec<u8>,
     inner_kill: Vec<u8>,
     /// Each block's `Break`s and the value of its last one.
@@ -497,7 +506,7 @@ struct Walk<'a> {
     mapped: Vec<(u32, u64)>,
     /// Per `Scope` that finishes only through one `Break`: the
     /// generations and the facts there, which hold after the `Scope`.
-    carried: HashMap<u32, (Gen, Vec<(u32, Set)>)>,
+    carried: HashMap<u32, (Gen, Vec<(u32, Fact)>)>,
     /// Each fact in the order it was recorded, with its key: a `Scope`'s
     /// are those recorded since it opened ([`Frame::log`]).
     log: Vec<(u32, Fact)>,
@@ -529,7 +538,7 @@ pub fn run(
     writes: &dyn Fn(&Callee) -> bool,
     access: &dyn Fn(&Callee) -> Option<Check>,
 ) -> bool {
-    fold_known(b, writes, &[], Some(access))
+    fold_known(b, writes, &[], Some(access), None, None)
 }
 
 /// A variant one call site gives a parameter of its callee: parameter
@@ -549,14 +558,38 @@ pub struct Given {
 /// here), and a shared reference's referent is a place no write reaches
 /// for the call ([`Arguments`]).
 pub fn run_given(b: &mut Body, writes: &dyn Fn(&Callee) -> bool, given: &[Given]) -> bool {
-    fold_known(b, writes, given, None)
+    fold_known(b, writes, given, None, None, None)
 }
+
+/// Static payloads exposed by deciding tag tests after inlining. A site
+/// can ask about a forwarded value, but must still execute its original
+/// read, including moves, and all control leading to it.
+pub(crate) fn projections(
+    b: &mut Body,
+    writes: &dyn Fn(&Callee) -> bool,
+    mut inspect: impl FnMut(&Body, &dyn Fn(u32, u32) -> bool),
+) -> HashMap<u32, u32> {
+    let mut values = HashMap::default();
+    fold_known(
+        b,
+        writes,
+        &[],
+        None,
+        Some(&mut values),
+        Some(&mut |body, tree| inspect(body, &|row, at| dominates(body, tree, row, at))),
+    );
+    values
+}
+
+type Inspect<'a> = &'a mut dyn FnMut(&Body, &Tree);
 
 fn fold_known(
     b: &mut Body,
     writes: &dyn Fn(&Callee) -> bool,
     given: &[Given],
     access: Option<Access<'_>>,
+    projections: Option<&mut HashMap<u32, u32>>,
+    inspect: Option<Inspect<'_>>,
 ) -> bool {
     // A fold needs a test.
     let compares = access.is_some() && compare::candidates(b);
@@ -574,6 +607,19 @@ fn fold_known(
         walk.seed(given);
         walk.kills(writes);
         walk.walk();
+        if let Some(visit) = inspect {
+            visit(b, &tree);
+        }
+        if let Some(values) = projections {
+            for &(switch, arm, _) in &walk.decided {
+                if let Some(value) = walk.payload(switch, arm) {
+                    values.insert(switch, value);
+                }
+            }
+            // A projection query shares the caller's row numbers. Leave
+            // control edits to the fold that also sweeps disconnected arms.
+            return false;
+        }
         (walk.decided, walk.cmp, walk.mapped)
     };
     let mut changed = cmp.apply(b);
@@ -932,6 +978,9 @@ impl<'a> Walk<'a> {
                 fixed: Vec::new(),
             },
             tested: HashMap::default(),
+            origin: (0..u32_of(n)).collect(),
+            snapshots: HashMap::default(),
+            through: vec![0; n],
             kill: vec![0; n],
             inner_kill: vec![0; n],
             breaks,
@@ -963,6 +1012,24 @@ impl<'a> Walk<'a> {
         let init = initializers(b, tree, &single);
         walk.keys.fixed = fixed_locals(b, &init);
         for i in 0..n {
+            charge(1);
+            // Blocks are topological. Record the sole incoming value once
+            // rather than chasing a scope chain again at every use.
+            let [a, z] = b.data[i];
+            if b.tags[i] == Tag::Scope && b.record(z).is_empty() {
+                let tail = b.data[a as usize][1];
+                let input = match (walk.breaks[a as usize], tail) {
+                    ((0, _), w) | ((1, w), NONE) => w,
+                    _ => NONE,
+                };
+                if let Some(&v) = walk.origin.get(input as usize) {
+                    walk.origin[i] = v;
+                }
+            } else if b.same_value_coercion(i)
+                && let Some(&v) = walk.origin.get(a as usize)
+            {
+                walk.origin[i] = v;
+            }
             let source = if b.tags[i] == Tag::SwitchTag {
                 Some(b.data[i][0])
             } else if b.tags[i] == Tag::Intrinsic
@@ -978,6 +1045,9 @@ impl<'a> Walk<'a> {
                 && let Some(k) = walk.value_key(v, &exposed, &single)
             {
                 walk.tested.insert(v, k);
+                if let Some(l) = b.local_read(walk.origin[v as usize] as usize) {
+                    walk.keys.root(true, l.raw(), &exposed);
+                }
             }
         }
         if walk.access.is_some() {
@@ -1250,14 +1320,17 @@ impl<'a> Walk<'a> {
 
     /// The fact on `node` that holds at preorder number `p`.
     fn lookup(&mut self, node: u32, p: u32) -> Option<Set> {
+        self.fact(node, p).map(|f| f.set)
+    }
+
+    fn fact(&mut self, node: u32, p: u32) -> Option<Fact> {
         let stack = self.facts.get_mut(&node)?;
         while stack.last().is_some_and(|f| f.hi < p) {
             charge(1);
             stack.pop();
         }
-        let top = stack.last()?;
-        let (set, at) = (top.set, top.at);
-        self.valid(node, at).then_some(set)
+        let top = *stack.last()?;
+        self.valid(node, top.at).then_some(top)
     }
 
     /// Records that `node` holds a variant of `set` through preorder
@@ -1266,12 +1339,12 @@ impl<'a> Walk<'a> {
         if hi < p || !self.current(node, since) {
             return;
         }
-        self.put(node, set, p, hi);
+        self.put(node, set, p, hi, NONE);
     }
 
     /// Records that `node` holds a variant of `set` from here, preorder
     /// number `p`, through `hi`.
-    fn put(&mut self, node: u32, set: Set, p: u32, hi: u32) {
+    fn put(&mut self, node: u32, set: Set, p: u32, hi: u32, constructor: u32) {
         if hi < p {
             return;
         }
@@ -1281,6 +1354,7 @@ impl<'a> Walk<'a> {
         };
         let fact = Fact {
             set,
+            constructor,
             hi,
             at: self.now,
         };
@@ -1303,7 +1377,7 @@ impl<'a> Walk<'a> {
             charge(1);
             let (node, f) = self.log[k];
             if f.hi >= p && self.valid(node, f.at) {
-                facts.push((node, f.set));
+                facts.push((node, f));
             }
         }
         self.carried.insert(scope, (self.now, facts));
@@ -1339,8 +1413,26 @@ impl<'a> Walk<'a> {
                     self.enter(x, owner, p);
                 }
             }
+            if b.tags[i] == Tag::Block {
+                let owner = tree.parent[i];
+                self.through[i] = if b.tags.get(owner as usize) == Some(&Tag::Scope)
+                    && b.data[owner as usize][0] == x
+                    && self.falls_out(owner)
+                    && let Some(&end) = self.through.get(tree.parent[owner as usize] as usize)
+                {
+                    end
+                } else {
+                    tree.exit[i]
+                };
+            }
             self.stamps[i] = self.now;
             let tag = b.tags[i];
+            if let Some(l) = b.local_read(i)
+                && let Some(&node) = self.keys.roots.get(&(true, l.raw()))
+                && let Some(fact) = self.fact(node, p)
+            {
+                self.snapshots.insert(x, fact);
+            }
             if tag == Tag::SwitchTag {
                 self.switch(x, p);
             } else if tag == Tag::Intrinsic
@@ -1358,6 +1450,18 @@ impl<'a> Walk<'a> {
             if self.kill[i] != 0 {
                 let k = self.kill[i];
                 self.now = self.after(self.now, k);
+            }
+            // Install after the write advances its generation, exactly
+            // where the new value starts to dominate (LLVM EarlyCSE).
+            if tag == Tag::Store
+                && let Some((l, true)) = b.stored_local(i)
+                && let Some(&node) = self.keys.roots.get(&(true, l.raw()))
+                && let Some(&source) = self.origin.get(b.data[i][1] as usize)
+                && b.tags[source as usize] == Tag::NewVariant
+                && let variant @ 0..64 = b.data[source as usize][0]
+                && let Some(&hi) = self.through.get(tree.parent[i] as usize)
+            {
+                self.put(node, Set::In(bit(variant)), p, hi, source);
             }
             if b.tags[i] != Tag::Block && tree.exit[i] > p {
                 self.open(x);
@@ -1482,7 +1586,7 @@ impl<'a> Walk<'a> {
         };
         let parent = self.tree.parent[i];
         let hi = if (parent as usize) < b.len() {
-            self.reach(parent)
+            self.through[parent as usize]
         } else {
             0
         };
@@ -1516,9 +1620,9 @@ impl<'a> Walk<'a> {
                 // there hold after it, as of that `Break`.
                 self.now = at;
                 self.log.truncate(f.log);
-                for (node, set) in facts {
+                for (node, fact) in facts {
                     charge(1);
-                    self.put(node, set, p, hi);
+                    self.put(node, fact.set, p, hi, fact.constructor);
                 }
             }
             Tag::Match => {
@@ -1625,25 +1729,20 @@ impl<'a> Walk<'a> {
         .then_some(scope)
     }
 
-    /// The last preorder number a fact that holds at the end of block
-    /// `blk` holds through: past each `Scope` that only its block's end
-    /// leaves, out to the first block that ends otherwise.
-    fn reach(&self, mut blk: u32) -> u32 {
+    fn payload(&self, switch: u32, arm: u32) -> Option<u32> {
         let b = self.b;
-        loop {
-            charge(1);
-            let owner = self.tree.parent[blk as usize];
-            if b.tags.get(owner as usize) == Some(&Tag::Scope)
-                && b.data[owner as usize][0] == blk
-                && self.falls_out(owner)
-                && let Some(&up) = self.tree.parent.get(owner as usize)
-                && (up as usize) < b.len()
-            {
-                blk = up;
-            } else {
-                return self.tree.exit[blk as usize];
-            }
+        let tested = b.data[switch as usize][0];
+        let fact = self.snapshots.get(self.origin.get(tested as usize)?)?;
+        let constructor = fact.constructor as usize;
+        let &[variant, fields] = b.data.get(constructor)?;
+        let tail = Ref(b.data.get(arm as usize)?[1]).as_inst()?;
+        let (root, hd_tir::ir::Step::Variant(tag, field)) = b.read_step(tail.0 as usize)? else {
+            return None;
+        };
+        if root != tested || tag != variant {
+            return None;
         }
+        b.record(fields).get(field as usize).copied()
     }
 
     fn tag_map(&mut self, row: u32, preorder: u32) {
@@ -1681,13 +1780,22 @@ impl<'a> Walk<'a> {
         let rec = b.record(b.data[i][1]);
         // The switch tests the value it reads, which stands for its place
         // only while nothing changed the place since the read.
-        if let Some(&(node, since)) = self.tested.get(&b.data[i][0])
-            && self.valid(node, self.stamps[since as usize])
-            && let Some(set) = match self.built.get(&node) {
+        let v = b.data[i][0];
+        let known = self
+            .origin
+            .get(v as usize)
+            .and_then(|r| self.snapshots.get(r))
+            .map(|f| f.set);
+        if let Some(set) = known.or_else(|| {
+            let &(node, since) = self.tested.get(&v)?;
+            if !self.valid(node, self.stamps[since as usize]) {
+                return None;
+            }
+            match self.built.get(&node) {
                 Some(&v) if v < 64 => Some(Set::In(bit(v))),
                 _ => self.lookup(node, p),
             }
-            && let Some(blk) = target(rec, set)
+        }) && let Some(blk) = target(rec, set)
             && rec != [blk]
         {
             let m = self

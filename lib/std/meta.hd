@@ -390,6 +390,10 @@ impl[HdS] MembersRecord[HdS]:
     pub fn at(&self, position: usize) -> Key[HdS]?:
         if position < self.infos.len() && self.infos[position].position == position:
             return .Some(self.hd_keys[position])
+        self.find_position(position)
+
+    # Omitted members leave gaps in the declared positions.
+    fn find_position(&self, position: usize) -> Key[HdS]?:
         let k: usize = 0
         while k < self.infos.len():
             if self.infos[k].position == position:

@@ -1,0 +1,33 @@
+# @dump: functions stdout
+# @build: v8 release
+# A concrete tuple supplies its own handles. The linked program must
+# compute the layout without a separate Layout.member function.
+use std.ops.Tuple
+use std.meta.{Structure, Field, Variant, Describer}
+use std.testing.assert_equal
+
+struct Layout:
+    positions: usize
+
+impl[S] Describer[S] for Layout:
+    type Error = never
+    fn variant(&mut self, v: Variant[S]) -> Result[void, never]:
+        .Ok(())
+    fn member[F](&mut self, h: Field[S, F]) -> Result[void, never]:
+        self.positions = self.positions * 10 + h.info.position + 1
+        .Ok(())
+
+trait Shape:
+    fn positions() -> usize
+
+impl[T < Tuple] Shape for T by Structure:
+    fn positions() -> usize:
+        let mut layout = Layout { positions: 0 }
+        _ := T::describe(&mut layout)
+        layout.positions
+
+fn shape[T < Shape]() -> usize:
+    T::positions()
+
+pub fn main() -> void:
+    assert_equal(shape::[(string, i32)](), 12)

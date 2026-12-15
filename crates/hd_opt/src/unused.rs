@@ -34,6 +34,7 @@ enum Source {
 
 #[cfg(test)]
 std::thread_local! {
+    static SCOPE_WORK: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
     static SOURCE_WORK: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
 
@@ -51,7 +52,27 @@ pub(crate) fn drop_unused(body: &mut Body, quiet: &dyn Fn(&Body, usize) -> bool)
     for &l in &body.cap_local {
         carrier[l.idx()] = false;
     }
+    // A suite-free scope with one incoming result is a block parameter
+    // with one argument (Cranelift block parameters). Keep its control
+    // flow, and propagate demand for the argument only from the result.
+    let mut incoming = vec![NONE; n];
+    let mut blocked = vec![false; n];
+    let mut lent = vec![false; n];
     for i in 0..n {
+        let [first, tail] = body.data[i];
+        if body.tags[i] == Tag::Block && tail != NONE {
+            blocked[i] |= incoming[i] != NONE;
+            incoming[i] = hd_tir::ir::u32_of(i);
+        } else if body.tags[i] == Tag::Break {
+            let target = body.label_inst[first as usize] as usize;
+            blocked[target] |= incoming[target] != NONE || tail == NONE;
+            incoming[target] = hd_tir::ir::u32_of(i);
+        } else if body.tags[i] == Tag::LoanBegin
+            && let Some(l) = lent.get_mut(first as usize)
+        {
+            *l = true;
+        }
+
         let (a, b) = body.tags[i].operands();
         for (op, word) in [(a, body.data[i][0]), (b, body.data[i][1])] {
             if op != Op::Place || word == NONE {
@@ -71,14 +92,32 @@ pub(crate) fn drop_unused(body: &mut Body, quiet: &dyn Fn(&Body, usize) -> bool)
     // rustc's ssa::compute_copy_classes representative table, without its
     // local unification: mutable carrier eligibility is checked below.
     let mut sources = vec![None; n];
-    let mut coerced = vec![None; n];
+    let mut forwarded = vec![None; n];
+    let mut owner = vec![NONE; n];
     for i in 0..n {
         #[cfg(test)]
         SOURCE_WORK.with(|work| work.set(work.get() + 1));
         sources[i] = if body.same_value_coercion(i) {
             let operand = body.data[i][0];
-            coerced[i] = Some(operand);
+            forwarded[i] = Some(operand);
             sources.get(operand as usize).copied().flatten()
+        } else if body.tags[i] == Tag::Scope
+            && body.record(body.data[i][1]).is_empty()
+            && !lent[i]
+            && !matches!(body.ty[i], hd_types::Ty::VOID | hd_types::Ty::NEVER)
+        {
+            let block = body.data[i][0] as usize;
+            let at = incoming[block] as usize;
+            if blocked[block] || at >= i {
+                continue;
+            }
+            let value = body.data[at][1];
+            if value as usize >= i || lent[value as usize] {
+                continue;
+            }
+            owner[at] = hd_tir::ir::u32_of(i);
+            forwarded[i] = Some(value);
+            sources[value as usize]
         } else if body.tags[i] == Tag::Call {
             quiet(body, i).then_some(Source::Quiet)
         } else {
@@ -118,14 +157,21 @@ pub(crate) fn drop_unused(body: &mut Body, quiet: &dyn Fn(&Body, usize) -> bool)
     }
     // Demand flows from every other use back through the carriers: a
     // used read demands its local, a demanded local each value stored
-    // into it, a used coercion its operand.
+    // into it, a used coercion or scope its incoming value.
     let mut used = vec![false; n];
     let mut wanted = vec![false; locals];
     let mut into: Vec<Vec<u32>> = vec![Vec::new(); locals];
     let mut work: Vec<u32> = Vec::new();
     for i in 0..n {
         let into_carrier = stored(i).filter(|&l| carrier[l as usize]);
-        let forwards = coerced[i].is_some();
+        let forwards = forwarded[i].is_some() || source(&carrier, owner[i]).is_some();
+        if body.tags[i] == Tag::LoanBegin
+            && forwarded
+                .get(body.data[i][0] as usize)
+                .is_some_and(Option::is_some)
+        {
+            work.push(body.data[i][0]);
+        }
         slots(body, i, |_, v, w| {
             if !matches!(w, Word::Value(_)) || v & hd_tir::ir::Ref::CONST_BIT != 0 {
                 return;
@@ -142,7 +188,11 @@ pub(crate) fn drop_unused(body: &mut Body, quiet: &dyn Fn(&Body, usize) -> bool)
         if i >= n || std::mem::replace(&mut used[i], true) {
             continue;
         }
-        if let Some(operand) = coerced[i] {
+        #[cfg(test)]
+        if body.tags[i] == Tag::Scope {
+            SCOPE_WORK.with(|w| w.set(w.get() + 1));
+        }
+        if let Some(operand) = forwarded[i] {
             work.push(operand);
         }
         if let Some(l) = body
@@ -164,7 +214,7 @@ pub(crate) fn drop_unused(body: &mut Body, quiet: &dyn Fn(&Body, usize) -> bool)
                 !used[i]
                     && (body.tags[i] == Tag::Call
                         || body.tags[i] == Tag::Read
-                        || coerced[i].is_some())
+                        || forwarded[i].is_some())
                     && source(&carrier, hd_tir::ir::u32_of(i)).is_some()
             }
         };
@@ -181,6 +231,16 @@ pub(crate) fn drop_unused(body: &mut Body, quiet: &dyn Fn(&Body, usize) -> bool)
     }
     let empty = body.push_record(&[]);
     for i in (0..n).filter(|&i| gone[i]) {
+        if body.tags[i] == Tag::Scope {
+            let block = body.data[i][0] as usize;
+            let at = incoming[block] as usize;
+            body.data[at][1] = NONE;
+            body.ty[i] = hd_types::Ty::VOID;
+            if body.ty[block] != hd_types::Ty::NEVER {
+                body.ty[block] = hd_types::Ty::VOID;
+            }
+            continue;
+        }
         body.tags[i] = Tag::Block;
         body.data[i] = [empty, NONE];
         body.ty[i] = hd_types::Ty::VOID;
@@ -374,6 +434,107 @@ mod tests {
         assert!(!drop_unused(&mut b, &quiet));
         assert_eq!(b.tags, before);
         assert_eq!(hd_tir::ir::verify_checked(&b), []);
+        Ok(())
+    }
+
+    #[derive(Clone, Copy, PartialEq)]
+    enum End {
+        Unused,
+        Loan,
+        Branch,
+        Effect,
+        Owned,
+    }
+
+    fn scopes(depth: usize, end: End) -> Result<usize, Vec<VerifyError>> {
+        let mut b = TirBuilder::new(DefId::from_raw(13), BodyKind::Fn);
+        let root = b.open_block();
+        let cond = b.local(Ty::BOOL, Symbol::NONE, local_flags::PARAM, N);
+        let ty = if end == End::Owned {
+            Ty::STRING
+        } else {
+            Ty::I32
+        };
+        let owned = b.local(ty, Symbol::NONE, local_flags::PARAM | local_flags::READ, N);
+        let mut marks = Vec::new();
+        for _ in 0..depth {
+            marks.push(b.open_block());
+        }
+        let call = |b: &mut TirBuilder, def, args: &[hd_tir::ir::Ref]| {
+            b.call(
+                &Callee::Item {
+                    def,
+                    targs: TyList::EMPTY,
+                },
+                args,
+                Providers::None,
+                Ty::I32,
+                N,
+            )
+        };
+        // An owned parameter has no quiet-factory proof. Its move and
+        // the eventual drop of the scope result must both stay.
+        let mut value = if end == End::Owned {
+            b.get(owned, hd_tir::ir::ReadMode::Move, ty, N)
+        } else {
+            call(&mut b, if end == End::Effect { LOUD } else { QUIET }, &[])
+        };
+        call(&mut b, LOUD, &[]);
+        let empty = b.refs_record(&[]);
+        for (i, mark) in marks.into_iter().rev().enumerate() {
+            let block = if i % 2 == 0 {
+                b.close_block(mark, Some(value), ty, N)
+            } else {
+                let label = hd_tir::ir::u32_of(b.body().label_inst.len());
+                b.emit(Tag::Break, label, value.0, Ty::NEVER, N);
+                let block = b.close_block(mark, None, ty, N);
+                b.body_mut().label_inst.push(block.0);
+                block
+            };
+            value = b.emit(Tag::Scope, block.0, empty, ty, N);
+        }
+        if end == End::Loan {
+            let loan = b.emit(Tag::LoanBegin, value.0, 0, Ty::VOID, N);
+            b.emit(Tag::LoanClose, loan.0, NONE, Ty::VOID, N);
+        }
+        if end == End::Branch {
+            let gate = b.get(cond, hd_tir::ir::ReadMode::Copy, Ty::BOOL, N);
+            let mark = b.open_block();
+            call(&mut b, LOUD, &[value]);
+            let yes = b.close_block(mark, None, Ty::VOID, N);
+            let arms = b.refs_record(&[yes, hd_tir::ir::Ref(NONE)]);
+            b.emit(Tag::If, gate.0, arms, Ty::VOID, N);
+        }
+        let root = b.close_block(root, None, Ty::VOID, N);
+        let mut body = b.finish(root, &[])?;
+        let before = body.data.clone();
+        super::SCOPE_WORK.with(|w| w.set(0));
+        SOURCE_WORK.with(|w| w.set(0));
+        assert_eq!(drop_unused(&mut body, &quiet), end == End::Unused);
+        if end == End::Unused {
+            assert_eq!(body.tags.iter().filter(|&&tag| tag == Tag::Call).count(), 1);
+            assert!((0..body.len()).all(
+                |i| !quiet(&body, i) && (body.tags[i] != Tag::Scope || body.ty[i] == Ty::VOID)
+            ));
+        } else {
+            assert_eq!(body.data, before);
+        }
+        assert_eq!(hd_tir::ir::verify_checked(&body), []);
+        let visits = super::SCOPE_WORK.with(std::cell::Cell::get);
+        assert!(visits <= depth);
+        if end == End::Branch {
+            assert_eq!(visits, depth);
+        }
+        Ok(SOURCE_WORK.with(std::cell::Cell::get) + visits)
+    }
+
+    #[test]
+    fn single_input_scopes_preserve_effects_loans_and_live_results() -> Result<(), Vec<VerifyError>>
+    {
+        for end in [End::Unused, End::Loan, End::Branch, End::Effect, End::Owned] {
+            let small = scopes(100, end)?;
+            assert!(scopes(1000, end)? <= 10 * small);
+        }
         Ok(())
     }
 }

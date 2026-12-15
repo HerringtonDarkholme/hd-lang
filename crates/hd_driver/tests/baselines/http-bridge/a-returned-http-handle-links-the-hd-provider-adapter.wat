@@ -769,7 +769,7 @@
     i32.const 1
     i32.store $heap offset=220
     local.get $t20
-    i32.const 7428 ;; &vtable[]
+    i32.const 7204 ;; &vtable[]
   )
 )
 == @build: release checked program
@@ -995,6 +995,6 @@
     i32.const 1
     i32.store $heap offset=220
     local.get $t20
-    i32.const 7864 ;; &vtable[]
+    i32.const 7636 ;; &vtable[]
   )
 )
