@@ -1094,6 +1094,13 @@ pub fn stdout(p: &Program, build: Build) -> String {
     }
 }
 
+/// Whether a view's output records a run that overran the host's limit.
+fn timed_out(shown: &str) -> bool {
+    shown
+        .lines()
+        .any(|line| line.starts_with(&format!("host failed: {}", node_host::TIMED_OUT)))
+}
+
 /// How long one `stdout` case's program may run on the shared host. A
 /// stage program runs in milliseconds; one that overruns fails alone.
 const RUN_LIMIT: std::time::Duration = std::time::Duration::from_mins(1);
@@ -1525,6 +1532,18 @@ fn run_case(
                 output = None;
                 break;
             };
+            // A program that ran past the host's limit hangs or is too
+            // slow for a stage case: either is a failure, never a
+            // baseline, so a hang cannot be blessed as the expected run
+            // (#3152). Its baseline stays, even when blessing.
+            if timed_out(&shown) {
+                failures.push(format!(
+                    "{} `{dump}` at {spec}: the program did not end within the host's limit",
+                    path.display()
+                ));
+                baselines.push(baseline_root.join(relative).with_extension(dump));
+                continue 'dumps;
+            }
             if case.builds.len() > 1 {
                 let _ = writeln!(out, "== @build: {spec}");
             }
@@ -1571,8 +1590,8 @@ fn run_case(
 #[cfg(test)]
 mod tests {
     use super::{
-        Build, Program, diff, functions, parse, program_wasm, shown_run, tokens,
-        without_cycle_report_in_json,
+        Build, Program, diff, functions, node_host, parse, program_wasm, shown_run, timed_out,
+        tokens, without_cycle_report_in_json,
     };
 
     #[test]
@@ -1781,6 +1800,19 @@ mod tests {
     fn a_diff_marks_missing_and_new_lines() {
         assert_eq!(diff("a\nb\nc\n", "a\nc\nd\n"), "  a\n- b\n  c\n+ d\n");
     }
+    #[test]
+    fn a_run_past_the_host_limit_is_never_a_baseline() {
+        let ran = format!(
+            "== @build: dev\nhost failed: {} 60s\n",
+            node_host::TIMED_OUT
+        );
+        assert!(timed_out(&ran));
+        assert!(!timed_out(
+            "exit: 0\n-- stdout\nthe run did not end within reason\n"
+        ));
+        assert!(!timed_out("host failed: node host crashed\n"));
+    }
+
     #[test]
     fn blessing_changes_only_baselines_and_normal_runs_require_them() {
         struct Cleanup(std::path::PathBuf);

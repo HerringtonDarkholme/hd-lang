@@ -1,0 +1,61 @@
+# expect-stdout: 6
+# expect-stdout: 1
+# expect-stdout: 5 6
+# expect-stdout: 0 1
+# expect-stdout: 2
+# test: a copied `&mut self` method sees what its earlier runs wrote: in a `while true` loop matched to its `.None`, after a call left a call, after a write in one branch arm, and after a read-only call
+# Spec 14 Inline Hints: annot.inline.meaning (issue #3152).
+use std.meta.inline
+
+struct Cur:
+    at: usize
+    end: usize
+
+impl Cur:
+    @inline
+    fn step(&mut self) -> usize?:
+        if self.at >= self.end:
+            return .None
+        v := self.at
+        self.at = v + 1
+        .Some(v)
+
+    @inline(.Never)
+    fn skip(&mut self) -> void:
+        self.at = self.at + 1
+
+    @inline
+    fn peek(&self) -> usize:
+        self.at
+
+fn drain_local(end: usize) -> usize:
+    let mut cur = Cur { at: 0, end: end }
+    let total = 0
+    while true:
+        match cur.step():
+            .Some(item) => total = total + item
+            .None => break
+    total
+
+fn after_a_call() -> usize:
+    let mut cur = Cur { at: 0, end: 4 }
+    cur.skip()
+    cur.step().unwrap_or(9)
+
+fn after_a_branch(moved: bool) -> usize:
+    let mut cur = Cur { at: 0, end: 9 }
+    if moved:
+        cur.at = 5
+    cur.step().unwrap_or(9)
+
+fn after_a_read(end: usize) -> usize:
+    let mut cur = Cur { at: 0, end: end }
+    seen := cur.peek()
+    seen + cur.step().unwrap_or(9) + cur.step().unwrap_or(9) * 2
+
+pub fn main() -> void $ Console:
+    println(drain_local(4))
+    println(after_a_call())
+    println("${after_a_branch(true)} ${after_a_branch(false) + 6}")
+    println("${after_a_branch(false)} ${after_a_call()}")
+    println(after_a_read(4))
