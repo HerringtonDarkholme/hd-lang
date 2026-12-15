@@ -1,0 +1,93 @@
+use pkg.array.{Array, ArrayView}
+use std.iter.{Iterator, ExactSizeIterator}
+
+# #3053's rank-one header: fixed shape/stride words, owned numeric data.
+struct RankOne:
+    data: List[f64]
+    dims: Array[usize, 1]
+    steps: Array[i64, 1]
+    start: usize
+
+fn plus_one(source: &RankOne) -> RankOne:
+    RankOne {
+        data: [for value in &source.data => *value + 1.0],
+        dims: Array::[usize, 1]::from_fn(fn(index): source.dims[index]),
+        steps: Array::[i64, 1]::from_fn(fn(index): 1i64),
+        start: 0,
+    }
+
+fn rank_one(data: List[f64]) -> RankOne:
+    count := data.len()
+    RankOne {
+        data: data,
+        dims: Array::[usize, 1]::from_fn(fn(index): count),
+        steps: Array::[i64, 1]::from_fn(fn(index): 1i64),
+        start: 0,
+    }
+
+fn rank(source: &RankOne) -> usize:
+    source.dims.len()
+
+fn element_at(source: &RankOne, index: usize) -> f64?:
+    if index >= source.dims[0]:
+        return .None
+    offset := i64(source.start) + i64(index) * source.steps[0]
+    if offset < 0:
+        return .None
+    source.data.get(usize(offset))
+
+# A job owns its payload; indexing and inspection must not clone that list.
+struct Job:
+    id: string
+    payload: List[u8]
+
+# An incorrect batch size returns every original job to the caller.
+fn accept_batch(jobs: List[Job]) -> Result[Array[Job, 4], List[Job]]:
+    Array::[Job, 4]::from_list(jobs)
+
+fn prepare_first(batch: &mut Array[Job, 4], replacement: Job) -> void:
+    batch[0] = replacement
+    batch[0].payload.push(42)
+    match batch.get_mut(1):
+        .Some(job) => job.payload.push(43)
+        .None => pass
+
+fn payload_bytes(batch: &Array[Job, 4]) -> usize:
+    let bytes: usize = 0
+    for job in batch.iter():
+        bytes += job.payload.len()
+    bytes
+
+fn first_job(batch: &Array[Job, 4]) -> string?:
+    match batch.get(0):
+        .Some(job) => .Some(job.id)
+        .None => .None
+
+# A scheduler checks a borrowed subwindow against a byte budget without
+# copying jobs. Subtract from the budget to avoid overflowing a sum.
+fn routed_window_fits(batch: &Array[Job, 4], byte_limit: usize) -> bool:
+    window_fits(batch.slice(1..3), byte_limit)
+
+fn window_fits['a](view: ArrayView[Job, 'a], byte_limit: usize) -> bool:
+    cursor := view.iter()
+    if cursor.len() == 0:
+        return true
+    let remaining = byte_limit
+    for job in cursor:
+        if job.payload.len() > remaining:
+            return false
+        remaining -= job.payload.len()
+    true
+
+fn routed_window_first['a](view: ArrayView[Job, 'a]) -> string?:
+    match view.get(0):
+        .Some(job) => .Some(job.id)
+        .None => .None
+
+fn batch_width(batch: &Array[Job, 4]) -> usize:
+    batch.view().len()
+
+fn submit_batch(jobs: List[Job]) -> List[Job]:
+    match accept_batch(jobs):
+        .Ok(batch) => batch.into_list()
+        .Err(original) => original

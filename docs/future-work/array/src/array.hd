@@ -1,0 +1,81 @@
+# Signature-only proposal. No body implements inline storage yet.
+use std.ops.{Index, IndexMut, IndexSet, Range, FnMut}
+use std.iter.{Iterator, ExactSizeIterator}
+
+# Future representation: N inline T fields, including zero fields at N=0.
+pub struct Array[T, N < const usize]: pass
+
+# Conservative for the signature stub: its empty representation cannot
+# establish the future element-dependent Copy rule.
+impl[T, N < const usize] !Copy for Array[T, N]
+
+impl[T, N < const usize] Array[T, N]:
+    # Calls make once per index in ascending order, without a temporary list.
+    pub fn from_fn[F < FnMut(usize) -> T](mut make: F) -> Array[T, N]:
+        panic("signature-only proposal")
+
+    # Success moves all elements; failure returns the original list unchanged.
+    pub fn from_list(items: List[T]) -> Result[Array[T, N], List[T]]:
+        panic("signature-only proposal")
+
+    pub fn into_list(self) -> List[T]:
+        panic("signature-only proposal")
+
+    pub fn len(&self) -> usize:
+        panic("signature-only proposal")
+
+    pub fn get['a](&'a self, index: usize) -> (&'a T)?:
+        panic("signature-only proposal")
+
+    pub fn get_mut['a](&'a mut self, index: usize) -> (&'a mut T)?:
+        panic("signature-only proposal")
+
+    pub fn iter['a](&'a self) -> ArrayIter[T, 'a]:
+        panic("signature-only proposal")
+
+    pub fn view['a](&'a self) -> ArrayView[T, 'a]:
+        panic("signature-only proposal")
+
+    # Same half-open/inclusive Range conventions as Span.slice; invalid
+    # bounds panic rather than copying or truncating elements.
+    pub fn slice['a](&'a self, range: Range[usize]) -> ArrayView[T, 'a]:
+        panic("signature-only proposal")
+
+impl[T, N < const usize] Index[usize] for Array[T, N]:
+    type Out = T
+    fn index(&self, index: usize) -> &T:
+        panic("signature-only proposal")
+
+impl[T, N < const usize] IndexMut[usize] for Array[T, N]:
+    fn index_mut(&mut self, index: usize) -> &mut T:
+        panic("signature-only proposal")
+
+impl[T, N < const usize] IndexSet[usize, T] for Array[T, N]:
+    fn index_set(&mut self, index: usize, value: T) -> void:
+        panic("signature-only proposal")
+
+# A borrowed contiguous slice, with a runtime length and no element copy.
+pub struct ArrayView[T, 'a]: pass
+
+impl[T, 'a] ArrayView[T, 'a]:
+    pub fn len(&self) -> usize:
+        panic("signature-only proposal")
+
+    pub fn get(self, index: usize) -> (&'a T)?:
+        panic("signature-only proposal")
+
+    pub fn iter(self) -> ArrayIter[T, 'a]:
+        panic("signature-only proposal")
+
+pub struct ArrayIter[T, 'a]: pass
+
+impl[T, 'a] Iterator[&'a T] for ArrayIter[T, 'a]:
+    fn next(&mut self) -> (&'a T)?:
+        panic("signature-only proposal")
+
+    fn size_hint(&self) -> (usize, usize?):
+        panic("signature-only proposal")
+
+impl[T, 'a] ExactSizeIterator[&'a T] for ArrayIter[T, 'a]:
+    fn len(&self) -> usize:
+        panic("signature-only proposal")
