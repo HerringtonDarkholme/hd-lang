@@ -464,9 +464,8 @@ impl Em<'_, '_, '_> {
     /// case `(at, label)` goes to `label`, and every other entry and
     /// value to `other`. One table per window of at most [`MAX_TABLE`]
     /// entries that holds a case, trimmed to its cases, in entry order:
-    /// a single window with two entries and a default can use direct
-    /// comparisons instead, including a redundant third entry for the
-    /// default. Each window but the
+    /// a single window below four entries uses direct comparisons
+    /// instead. Each window but the
     /// last is in a block it leaves for the next one when the value is
     /// outside it. `index(em, start, len, out)` pushes the value's `i32`
     /// index less entry `start`, of a window of `len` entries, whose
@@ -513,21 +512,27 @@ impl Em<'_, '_, '_> {
                 hd_tir::ir::u32_of(table.len()),
                 out,
             )?;
-            // A three-way decision needs at most two comparisons. As in
-            // LLVM's minimum jump-table size, avoid an indirect branch
-            // for tiny switches. A trailing default is already covered by
-            // the final branch. Keep the normalized index in a local so
-            // even a niche load or checked conversion runs exactly once.
-            if windows.len() == 1 && (table.len() == 2 || (table.len() == 3 && table[2] == out)) {
+            // Follow LLVM TargetLoweringBase's default minimum of four
+            // jump-table entries. For a smaller single window, skip the
+            // indirect jump. Even a niche load or checked conversion
+            // must run exactly once, before any of the direct tests.
+            // cost: at most three tests, none for a default target.
+            if windows.len() == 1 && table.len() < 4 {
                 let key = self.f.local(Val::I32);
                 self.f.set(key);
-                self.f.get(key);
-                self.f.op(I::I32Eqz);
-                self.f.op(I::BrIf(table[0]));
-                self.f.get(key);
-                self.f.u32(1);
-                self.f.op(I::I32Eq);
-                self.f.op(I::BrIf(table[1]));
+                for (tag, &target) in (0_u32..).zip(&table) {
+                    if target == out {
+                        continue;
+                    }
+                    self.f.get(key);
+                    if tag == 0 {
+                        self.f.op(I::I32Eqz);
+                    } else {
+                        self.f.u32(tag);
+                        self.f.op(I::I32Eq);
+                    }
+                    self.f.op(I::BrIf(target));
+                }
                 self.f.op(I::Br(out));
             } else {
                 self.f.br_table(table, out);

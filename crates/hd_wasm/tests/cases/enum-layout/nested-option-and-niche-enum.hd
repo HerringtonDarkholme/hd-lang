@@ -2,8 +2,8 @@
 # A nested optional and an enum whose variant fits in a niche of its
 # largest payload (#1422).
 # expected: `i32??` and `A` are 8 bytes and 2 values (niches), and each
-# match is one `br_table` on value 0: the nested switches on one cell are
-# grouped (#1532). Through `&`, the cell loads once before the table and
+# match tests value 0 directly. The nested switches on one cell are
+# grouped (#1532). Through `&`, the cell loads once before the tests and
 # each arm loads only its own field.
 enum A:
     Maybe(i32?)

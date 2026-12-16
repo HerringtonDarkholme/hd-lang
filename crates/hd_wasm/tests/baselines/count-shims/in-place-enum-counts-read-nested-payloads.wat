@@ -298,7 +298,7 @@
       i32.store8 $heap offset=88
     end
   )
-  (func $"release_value[Result[S?, string]]" (param $t0 i32) (param $t15 i32) (param $t1 i64) (param $t16 i32) (param $t2 i32) (param $t3 i32) (param $t4 i32) (param $t5 i64) (param $t6 i32) (param $t7 i64) (param $t8 i64) (param $t9 i32) (param $t10 i32) (param $t11 i32) (param $t12 i32) (param $t13 i64) (param $t14 i32)
+  (func $"release_value[Result[S?, string]]" (param $t0 i32) (param $t16 i32) (param $t2 i64) (param $t17 i32) (param $t3 i32) (param $t4 i32) (param $t5 i32) (param $t6 i64) (param $t7 i32) (param $t8 i64) (param $t9 i64) (param $t10 i32) (param $t11 i32) (param $t12 i32) (param $t13 i32) (param $t14 i64) (param $t15 i32) (local $t1 i32)
     block
       block
         block
@@ -308,14 +308,17 @@
               local.get $t0
               i32.const 3
               i32.sub
-              br_table 1 0
+              local.set $t1
+              local.get $t1
+              i32.eqz
+              br_if 1
+              br 0
             end
             local.get $t0
             i32.const 2
             i32.lt_u
             if
               local.get $t0
-              local.get $t1
               local.get $t2
               local.get $t3
               local.get $t4
@@ -329,11 +332,12 @@
               local.get $t12
               local.get $t13
               local.get $t14
+              local.get $t15
               call $"release_value[S?]"
             end
             br 2
           end
-          local.get $t15
+          local.get $t16
           call $rt:release_ref
           br 1
         end
@@ -384,7 +388,11 @@
               local.get $t1
               i32.const 3
               i32.sub
-              br_table 1 0
+              local.set $t1
+              local.get $t1
+              i32.eqz
+              br_if 1
+              br 0
             end
             local.get $t0
             i32.load $heap
