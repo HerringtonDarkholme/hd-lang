@@ -14,22 +14,29 @@ fn seen(s: &mut Set[string], a: string, b: string) -> bool:
 >   local $0 s: &mut Set[string] [param read]
 >   local $1 a: string [param read]
 >   local $2 b: string [param read captured]
->   %0 = Retain %13 Entry local $1 #0 : ()
->   %1 = Retain %13 Entry local $2 #0 : ()
+>   %0 = Retain %20 Entry local $1 #0 : ()
+>   %1 = Retain %20 Entry local $2 #0 : ()
     _ := s.insert(a)
 >   %2 = Box #2 #0 : ()
 >   %3 = Read borrow [$0] : &mut Set[string]
 >   %4 = Read move [$1] : string
 >   %5 = Intrinsic Empty [] : ()
 >   %6 = Call std/collections.set/impl[T < Eq & Hash] Set[T].insert[string] (%3, %4) : bool
->   %13 = Block %10 : bool
+>   %20 = Block %17 : bool
     s.contains(&b)
->   %7 = Read borrow [$0] : &mut Set[string]
->   %8 = Coerce %7 [Weaken -] : &Set[string]
+>   %7 = Block - : ()
+>   %8 = Block - : ()
 >   %9 = Ref local frame [$2] : &string
->   %10 = Call std/collections.set/impl[T < Eq & Hash] Set[T].contains[string] (%8, %9) : bool
->   %11 = LoanEnd [%9] : ()
->   %12 = Drop [$2] : ()
+>   %10 = Ref local [*$0 .entries] : &Map[string, ()]
+>   %11 = Read borrow [%9] : &string
+>   %12 = Coerce %11 [Identity -] : &string
+>   %13 = Call std/collections.map/impl[K < Eq & Hash, V] Map[K, V] #2.contains_key[string, ()] (%10, %12) : bool
+>   %14 = LoanEnd [%10] : ()
+>   %15 = Break L0 %13 : never
+>   %16 = Block - : bool
+>   %17 = Scope %16 [] : bool
+>   %18 = LoanEnd [%9] : ()
+>   %19 = Drop [$2] : ()
 >   exit sub 0 drops [$1 $2]
 >   storage sub 0: $2 slot
 >   summary kept [$1 $2] writes
