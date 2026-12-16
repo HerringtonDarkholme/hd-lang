@@ -2,7 +2,7 @@
 (module
   (import "fixture" "heap" (memory $heap 1))
   (import "fixture" "table0" (table $table0 2 funcref))
-  (func $"impl Table.tally" (param $self'1 i32) (param $marks i32) (param $counts i32) (param $column i32) (local $t1 i32) (local $t0 i32) (local $value'1 i32) (local $self'2 i32) (local $value'2 i32) (local $self'3 i32)
+  (func $"impl Table.tally" (param $self'1 i32) (param $marks i32) (param $counts i32) (param $column i32) (local $t1 i32) (local $t0 i32) (local $value'1 i32) (local $self'2 i32) (local $t2 i32) (local $t3 i32) (local $value'2 i32) (local $self'3 i32)
     ;; 13 |         for r in 0..9:
     local.get $self'1
     i32.load $heap offset=8
@@ -115,6 +115,12 @@
     ;; 18 |             for k in 0..4:
           i32.const 0
           local.set $self'2
+          local.get $counts
+          i32.load $heap offset=8
+          local.set $t2
+          local.get $counts
+          i32.load $heap
+          local.set $t3
           block
             loop
               local.get $self'2
@@ -166,8 +172,7 @@
               i32.add
               i32.load $heap
               local.tee $value'2
-              local.get $counts
-              i32.load $heap offset=8
+              local.get $t2
               i32.ge_u
               if
                 i32.const 159 ;; &"index-out-of-bounds"
@@ -178,8 +183,7 @@
                 call_indirect $table0 (param i32 i32 i32 i32)
                 unreachable
               end
-              local.get $counts
-              i32.load $heap
+              local.get $t3
               local.get $value'2
               i32.const 4
               i32.mul

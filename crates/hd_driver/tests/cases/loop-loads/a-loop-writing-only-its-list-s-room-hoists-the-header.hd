@@ -1,0 +1,12 @@
+# @dump: wat
+# @build: wasmtime release
+# The loop writes only elements of `bodies`, through pointers offset
+# from the room pointer `bodies` holds. A room never holds its own
+# header, so `bodies`' `ptr` and `len` load once, before the loop.
+pub struct Body:
+    pub x: f64
+    pub v: f64
+
+pub fn drift(bodies: &mut List[Body], dt: f64) -> void:
+    for i in 0..bodies.len():
+        bodies[i].x = bodies[i].x + dt * bodies[i].v
