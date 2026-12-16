@@ -1,4 +1,4 @@
-mod tests {
+pub(super) mod tests {
     use hd_wasm::testing::opt::bounds::*;
 
     use hd_wasm::testing::module::{Func, Ins};
@@ -124,7 +124,7 @@ const cases = [
     /// Runs `cases` (JavaScript that defines `cases` and may test `a`)
     /// against the base and head modules' `scan` exports, which must
     /// return the same value or both trap.
-    fn node(base: Func, head: Func, cases: &str) {
+    pub(in crate::opt) fn node(base: Func, head: Func, cases: &str) {
         let base = wasm(base);
         let head = wasm(head);
         let script = format!(

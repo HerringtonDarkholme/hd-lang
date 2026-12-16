@@ -132,6 +132,7 @@ pub(crate) mod byte_search;
 mod chains;
 pub(crate) mod fill;
 mod frame;
+pub(crate) mod minmax;
 mod narrow;
 pub(crate) mod peel;
 pub(crate) mod rotate;

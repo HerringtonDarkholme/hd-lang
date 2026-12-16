@@ -176,6 +176,7 @@ pub mod op {
 }
 pub mod opt {
     pub use crate::opt::fill::run as guarded_fill;
+    pub use crate::opt::minmax::run as loop_minmax;
     pub use crate::opt::rotate::run as rotate_guard;
     pub use crate::opt::{
         Arity, Live, OPERAND_REACH, Rule, Settled, basic_blocks, blocks, blocks_with, buried_drops,
