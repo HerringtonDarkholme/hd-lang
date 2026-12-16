@@ -20,6 +20,8 @@ fn has(xs: &List[usize?], v: usize) -> bool:
 >   local $2 $ref: ListIter[usize?] [read assigned captured captured-assigned]
 >   local $4 x: &(usize?) [read assigned]
 >   local $5 $ref: usize? [read assigned captured captured-assigned]
+>   local $6 self: &(usize?) [read]
+>   local $7 other: &(usize?) [read]
 >   local $8 left: &usize [read assigned]
 >   local $9 right: &usize [read assigned]
 >   local $11 at: usize [:= read assigned]
@@ -88,10 +90,10 @@ fn has(xs: &List[usize?], v: usize) -> bool:
 >   %44 = Store [$5] %42 : ()
 >   %45 = Release %44 Operation #3 : ()
 >   %46 = Ref local frame [$5] : &(usize?)
->   %47 = Read borrow [%40] : &(usize?)
->   %48 = Coerce %47 [Identity -] : &(usize?)
->   %49 = Read borrow [%46] : &(usize?)
->   %50 = Coerce %49 [Identity -] : &(usize?)
+>   %47 = Store [$6] %40 : ()
+>   %48 = Store [$7] %46 : ()
+>   %49 = Read borrow [$6] : &(usize?)
+>   %50 = Read borrow [$7] : &(usize?)
 >   %51 = Read borrow [$8] : &usize
 >   %52 = Read borrow [$9] : &usize
 >   %53 = Read copy [*%51] : usize
@@ -114,17 +116,17 @@ fn has(xs: &List[usize?], v: usize) -> bool:
 >   %72 = Block - : ()
 >   %73 = Scope %70 [] : bool
 >   %74 = Block %73 : bool
->   %75 = Read copy [*%48] : usize?
->   %76 = Ref local [*%48 as #1 .0] : &usize
+>   %75 = Read copy [*%49] : usize?
+>   %76 = Ref local [*%49 as #1 .0] : &usize
 >   %77 = Store [$8] %76 : ()
 >   %79 = Block - : never
 >   %82 = SwitchTag %75 [#1 %79 %81] : never
 >   %83 = Block - : never
->   %84 = Match %48 [%83 %69 %74] : bool
+>   %84 = Match %49 [%83 %69 %74] : bool
 >   %85 = Break L1 %84 : never
 >   %86 = Block - : bool
 >   %87 = Scope %86 [] : bool
->   %88 = LoanEnd [%46] : ()
+>   %88 = LoanEnd [$7] : ()
 >   %89 = Drop [$5] : ()
 >   %94 = If %87 [%93 -] : ()
             return true
@@ -202,6 +204,8 @@ fn has_just(xs: &List[Maybe[usize]], v: usize) -> bool:
 >   local $2 $ref: ListIter[Maybe[usize]] [read assigned captured captured-assigned]
 >   local $4 x: &Maybe[usize] [read assigned]
 >   local $5 $ref: Maybe[usize] [read assigned captured captured-assigned]
+>   local $6 self: &Maybe[usize] [read]
+>   local $7 other: &Maybe[usize] [read]
 >   local $8 left: &usize [read assigned]
 >   local $9 right: &usize [read assigned]
 >   local $11 at: usize [:= read assigned]
@@ -270,10 +274,10 @@ fn has_just(xs: &List[Maybe[usize]], v: usize) -> bool:
 >   %44 = Store [$5] %42 : ()
 >   %45 = Release %44 Operation #3 : ()
 >   %46 = Ref local frame [$5] : &Maybe[usize]
->   %47 = Read borrow [%40] : &Maybe[usize]
->   %48 = Coerce %47 [Identity -] : &Maybe[usize]
->   %49 = Read borrow [%46] : &Maybe[usize]
->   %50 = Coerce %49 [Identity -] : &Maybe[usize]
+>   %47 = Store [$6] %40 : ()
+>   %48 = Store [$7] %46 : ()
+>   %49 = Read borrow [$6] : &Maybe[usize]
+>   %50 = Read borrow [$7] : &Maybe[usize]
 >   %51 = Read borrow [$8] : &usize
 >   %52 = Read borrow [$9] : &usize
 >   %53 = Read copy [*%51] : usize
@@ -296,17 +300,17 @@ fn has_just(xs: &List[Maybe[usize]], v: usize) -> bool:
 >   %72 = Block - : ()
 >   %73 = Scope %70 [] : bool
 >   %74 = Block %73 : bool
->   %75 = Read copy [*%48] : Maybe[usize]
->   %76 = Ref local [*%48 as #0 .0] : &usize
+>   %75 = Read copy [*%49] : Maybe[usize]
+>   %76 = Ref local [*%49 as #0 .0] : &usize
 >   %77 = Store [$8] %76 : ()
 >   %79 = Block - : never
 >   %82 = SwitchTag %75 [#0 %79 %81] : never
 >   %83 = Block - : never
->   %84 = Match %48 [%83 %69 %74] : bool
+>   %84 = Match %49 [%83 %69 %74] : bool
 >   %85 = Break L1 %84 : never
 >   %86 = Block - : bool
 >   %87 = Scope %86 [] : bool
->   %88 = LoanEnd [%46] : ()
+>   %88 = LoanEnd [$7] : ()
 >   %89 = Drop [$5] : ()
 >   %94 = If %87 [%93 -] : ()
             return true
@@ -328,6 +332,8 @@ fn has_ok(xs: &List[Result[usize, i32]], v: usize) -> bool:
 >   local $2 $ref: ListIter[Result[usize, i32]] [read assigned captured captured-assigned]
 >   local $4 x: &Result[usize, i32] [read assigned]
 >   local $5 $ref: Result[usize, i32] [read assigned captured captured-assigned]
+>   local $6 self: &Result[usize, i32] [read]
+>   local $7 other: &Result[usize, i32] [read]
 >   local $8 left: &usize [read assigned]
 >   local $9 right: &usize [read assigned]
 >   local $13 at: usize [:= read assigned]
@@ -396,10 +402,10 @@ fn has_ok(xs: &List[Result[usize, i32]], v: usize) -> bool:
 >   %44 = Store [$5] %42 : ()
 >   %45 = Release %44 Operation #3 : ()
 >   %46 = Ref local frame [$5] : &Result[usize, i32]
->   %47 = Read borrow [%40] : &Result[usize, i32]
->   %48 = Coerce %47 [Identity -] : &Result[usize, i32]
->   %49 = Read borrow [%46] : &Result[usize, i32]
->   %50 = Coerce %49 [Identity -] : &Result[usize, i32]
+>   %47 = Store [$6] %40 : ()
+>   %48 = Store [$7] %46 : ()
+>   %49 = Read borrow [$6] : &Result[usize, i32]
+>   %50 = Read borrow [$7] : &Result[usize, i32]
 >   %51 = Read borrow [$8] : &usize
 >   %52 = Read borrow [$9] : &usize
 >   %53 = Read copy [*%51] : usize
@@ -422,19 +428,19 @@ fn has_ok(xs: &List[Result[usize, i32]], v: usize) -> bool:
 >   %72 = Block - : ()
 >   %73 = Scope %71 [] : bool
 >   %74 = Block %73 : bool
->   %75 = Read copy [*%48] : Result[usize, i32]
->   %76 = Ref local [*%48 as #0 .0] : &usize
+>   %75 = Read copy [*%49] : Result[usize, i32]
+>   %76 = Ref local [*%49 as #0 .0] : &usize
 >   %77 = Store [$8] %76 : ()
 >   %79 = Block - : never
 >   %80 = Block - : ()
 >   %81 = Block - : ()
 >   %84 = SwitchTag %75 [#0 %79 %83] : never
 >   %85 = Block - : never
->   %86 = Match %48 [%85 %69 %74] : bool
+>   %86 = Match %49 [%85 %69 %74] : bool
 >   %87 = Break L1 %86 : never
 >   %88 = Block - : bool
 >   %89 = Scope %88 [] : bool
->   %90 = LoanEnd [%46] : ()
+>   %90 = LoanEnd [$7] : ()
 >   %91 = Drop [$5] : ()
 >   %96 = If %89 [%95 -] : ()
             return true

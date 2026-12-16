@@ -156,17 +156,16 @@ The fields would compete for callee-saved registers across the call
 and the epoch check on the back edge. Siblings can leave their results
 live together. A conditional loop could skip the work that would repay
 the frame setup. The optimized wasmtime row
-also divides by a constant with `MUL_DIVIDE` and inlines counted readers
-of lent local places with `LOCAL_READERS` (`docs/compiler/tir-v2.md`,
-"The inliner") and derived methods under their own budget with
-`DERIVED_INLINE` (the same section), and writes a float times 2.0 of a
+also divides by a constant with `MUL_DIVIDE` and inlines readers
+of lent local places and functions taking shared inputs with `LOCAL_READERS` (`docs/compiler/tir-v2.md`,
+"The inliner"), and writes a float times 2.0 of a
 local's value as an add with `DOUBLE_ADD` (#2934), all of which V8 ran
 slower.
 
 | Level | Flags | Knobs | Engine |
 | --- | --- | --- | --- |
 | `DEV` | none (wasmtime: `INLINE_COUNTS`) | none | V8 tiers by itself; Cranelift `None` |
-| `OPTIMIZED` | `PLAN`, `CONST_FOLD`, `SROA`, `KNOWN_CTOR`, `SUMMARIES`, `ARG_PROMOTE`, `SELECT` (§10) (wasmtime: and `INLINE_COUNTS`, `MUL_DIVIDE`, `LOCAL_READERS`, `DERIVED_INLINE`, `DOUBLE_ADD`) | `max_insts` 64, `max_depth` 2 (§8), `cold_spill` | Cranelift `Speed` |
+| `OPTIMIZED` | `PLAN`, `CONST_FOLD`, `SROA`, `KNOWN_CTOR`, `SUMMARIES`, `ARG_PROMOTE`, `SELECT` (§10) (wasmtime: and `INLINE_COUNTS`, `MUL_DIVIDE`, `LOCAL_READERS`, `DOUBLE_ADD`) | `max_insts` 64, `max_depth` 2 (§8), `cold_spill` | Cranelift `Speed` |
 
 Code generation is shared by every target (§4), except that inlining:
 Cranelift does not inline the small count helpers, while V8 does and ran
@@ -221,7 +220,7 @@ refactor can prove its output byte-identical.
    runs on every engine.
 4. A knob or pass list may differ per target when the E8 rule says so
    (crates/hd_mono/DESIGN.md §12.8); only wasmtime's `INLINE_COUNTS`,
-   `MUL_DIVIDE`, `LOCAL_READERS`, `DERIVED_INLINE`, `DOUBLE_ADD` and
+   `MUL_DIVIDE`, `LOCAL_READERS`, `DOUBLE_ADD` and
    `cold_spill` differ.
 
 ## 8. Inline Budget

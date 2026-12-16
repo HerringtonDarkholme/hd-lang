@@ -4,7 +4,7 @@
   (import "fixture" "retain" (func $retain (param i32)))
   (import "fixture" "impl FoldHasher.write_long_str" (func $"impl FoldHasher.write_long_str" (param i32 i32 i32)))
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
-  (import "fixture" "impl[K < Eq & Hash, V] Map[K, V] #2.contains_key[string, i32]" (func $"impl[K < Eq & Hash, V] Map[K, V] #2.contains_key[string, i32]" (param i32 i32) (result i32)))
+  (import "fixture" "impl[K < Eq & Hash, V] Map[K, V] #2.find_index[string, i32]" (func $"impl[K < Eq & Hash, V] Map[K, V] #2.find_index[string, i32]" (param i32 i32) (result i32 i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap_floor" (global $heap_floor i32))
@@ -565,7 +565,10 @@
     local.get $t0
     i32.const 8
     i32.add
-    call $"impl[K < Eq & Hash, V] Map[K, V] #2.contains_key[string, i32]"
+    call $"impl[K < Eq & Hash, V] Map[K, V] #2.find_index[string, i32]"
+    drop
+    i32.const 0
+    i32.ne
     local.get $t0
     i32.const 16
     i32.add

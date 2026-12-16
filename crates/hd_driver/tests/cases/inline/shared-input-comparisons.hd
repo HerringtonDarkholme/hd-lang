@@ -1,0 +1,50 @@
+# @dump: wat
+# @build: wasmtime release | v8 release
+# The same policy covers a handwritten comparison and a derived one.
+# On wasmtime the two local references can bind directly. The inliner
+# prices each prepared body after simplification. Entry's string
+# comparisons are expensive. The V8 build retains its ordinary policy.
+@derive(Eq, PartialOrd, Ord)
+struct Point:
+    x: i32
+    y: i32
+
+@derive(Eq, PartialOrd, Ord)
+struct Entry:
+    group: string
+    name: string
+    kind: string
+    rank: i32
+
+fn ascending(points: List[Point]) -> usize:
+    let mut n = 0
+    for i in 1..points.len():
+        if points[i - 1].cmp(&points[i]) == .Less:
+            n += 1
+    n
+
+fn ascending_entries(entries: List[Entry]) -> usize:
+    let mut n = 0
+    for i in 1..entries.len():
+        if entries[i - 1].cmp(&entries[i]) == .Less:
+            n += 1
+    n
+
+fn extremes(points: List[Point]) -> usize:
+    let mut n = 0
+    for i in 1..points.len():
+        if points[i - 1].cmp(&points[i]) == .Less:
+            n += 1
+        if points[i].cmp(&points[0]) == .Greater:
+            n += 1
+    n
+
+fn precedes(left: &Point, right: &Point) -> bool:
+    left.x < right.x || (left.x == right.x && left.y < right.y)
+
+fn ascending_by_hand(points: List[Point]) -> usize:
+    let mut n = 0
+    for i in 1..points.len():
+        if precedes(&points[i - 1], &points[i]):
+            n += 1
+    n

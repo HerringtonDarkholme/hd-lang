@@ -49,7 +49,7 @@ const fn wasm_threshold(llvm: usize) -> usize {
 pub const INLINE_THRESHOLD: usize = wasm_threshold(225);
 
 /// The threshold at a site of a function marked `@inline` or
-/// `@inline(.Auto)`, and of a derived method: LLVM's
+/// `@inline(.Auto)`, and of a shared-input reader: LLVM's
 /// `-inlinehint-threshold` 325 (`InlineCost.cpp`, `HintThreshold`).
 pub const HINT_THRESHOLD: usize = wasm_threshold(325);
 
@@ -218,6 +218,8 @@ pub enum InlineHint {
     Default,
     /// Prefer a copy in every build, up to [`HINT_THRESHOLD`].
     Auto,
+    /// Automatic binding of several shared inputs on local-reader targets.
+    Shared,
     /// Require a copy at every statically known call.
     Always,
     /// Keep every call as a call.
@@ -249,7 +251,7 @@ pub trait InlineEnv: ProgramEnv + RowCost {
     /// The run's type pool.
     fn pool(&self) -> &InternPool;
     /// The run's [`Memo`] in a release build; `None` in a dev build,
-    /// which copies hinted callees (including derived walks) and remembers no copy.
+    /// which copies hinted callees (including shared-input readers) and remembers no copy.
     fn memo(&self) -> Option<&Memo>;
     /// Release reuse of inlined bodies (#2826): opens a frame of what the
     /// inliner reads of the program (checked bodies, summaries) until the
@@ -366,11 +368,6 @@ pub trait InlineEnv: ProgramEnv + RowCost {
     /// may copy up to its site's threshold. The TIR it makes is
     /// the same for every engine.
     fn local_readers(&self) -> bool;
-    /// Whether the pipeline holds `derived_inline`, a cost policy
-    /// of the target engine as [`InlineEnv::local_readers`] is: a derived
-    /// method with no written hint takes `.Auto`, and its site's
-    /// [`HINT_THRESHOLD`].
-    fn derived_inline(&self) -> bool;
     /// Whether `def` is a freeing allocator entry (`@allocator(.Free)`):
     /// its declaration says every write it makes is to the block it
     /// frees, a fact about each write inside its body that a copy has
@@ -1326,6 +1323,8 @@ impl dyn InlineEnv + '_ {
         let topo = OnceCell::new();
         // The rows of the caller's cold arms, for its cold sites.
         let cold = OnceCell::new();
+        // An initializer without a signature needs a scan for awaits.
+        let suspending = OnceCell::new();
         // Whether `body` may be copied into its callers whole.
         let release = self.memo().is_some();
         let (origins, uses) = (OnceCell::new(), OnceCell::new());
@@ -1410,6 +1409,11 @@ impl dyn InlineEnv + '_ {
             }
             let key = Key::new(def, targs, lifted.is_some(), closure.is_some());
             let hint = self.hint(key);
+            // Binding the borrowed inputs in a suspending frame can box
+            // arguments that the original call lends from stack slots.
+            if hint == InlineHint::Shared && *suspending.get_or_init(|| self.suspends(body.item)) {
+                continue;
+            }
             // `.Always` holds at every site, one a copy exposed outside a
             // loop too (a forwarder's call, `Self::forwarded_refs`).
             let always = hint == InlineHint::Always;
@@ -1624,7 +1628,13 @@ impl dyn InlineEnv + '_ {
                     cost: &self.rows(),
                     slots: hd_tir::inline::slot_params(&copy, lent),
                 };
-                let threshold = self.site_threshold(hint, body, c, &topo, &cold);
+                let mut threshold = self.site_threshold(hint, body, c, &topo, &cold);
+                // LLVM getCallsiteCost credits the removed instruction and
+                // call penalty. Keep argument evaluation in the price, as
+                // the shared bindings still need their address computations.
+                if hint == InlineHint::Shared && self.lowers_to_call(body, c) {
+                    threshold += 1 + CALL_PENALTY;
+                }
                 if !self.fits_size_by(&copy, threshold, &slots)
                     && (!self.const_fold() || hd_mono::defaults::collapse(&copy).is_none())
                 {
@@ -1801,18 +1811,7 @@ impl dyn InlineEnv + '_ {
             }
             return Some(c);
         }
-        let mut instance = self.instance(key);
-        // A derived method's own instance folds (its structure traversal,
-        // `InlineEnv::prepare_copy`) expose the walk its copy runs. One
-        // whose walk stays a call (over the traversal's own budget) keeps
-        // its call: its copy would only bind the operands for that call.
-        let derived = !key.local() && self.derived_walk(def);
-        if derived {
-            instance = instance.and_then(|(mut copy, hash, fits)| {
-                let prepared = self.prepare_copy(&mut copy, hash);
-                (prepared != hash || hd_tir::inline::leaf(&copy)).then_some((copy, prepared, fits))
-            });
-        }
+        let instance = self.instance(key);
         let nested = if let Some((copy, hash, _)) =
             instance.as_ref().filter(|c| !hd_tir::inline::leaf(&c.0))
         {
@@ -1850,12 +1849,12 @@ impl dyn InlineEnv + '_ {
                     || !self.memory_value(c.ty[c.sub_root[0] as usize]).0)
                     .then_some((c, nested.as_ref().map_or(hash, |n| n.1)));
             }
-            // A derived walk is judged only once its walk is copied and
-            // cleaned up: as written it is a call of that walk.
             match nested {
-                Some((nested, h)) if derived => self.fits(key, &nested).then_some((nested, h)),
-                _ if derived => None,
-                Some((nested, h)) if fits && hint != InlineHint::Default => Some((nested, h)),
+                Some((nested, h))
+                    if fits && matches!(hint, InlineHint::Auto | InlineHint::Always) =>
+                {
+                    Some((nested, h))
+                }
                 Some((nested, h)) if self.fits(key, &nested) => Some((nested, h)),
                 // Charge a tiny one-call forwarding body as well as its
                 // scalar writer, rather than losing the known target at
@@ -2115,21 +2114,22 @@ impl dyn InlineEnv + '_ {
     /// its types do not settle.
     fn instance(&self, key: Key) -> Option<(Body, Hash128, bool)> {
         let (pool, def) = (self.pool(), key.def);
-        let (mut copy, hash) = if !key.local() && self.const_fold() && self.intrinsic(def).is_some()
-        {
-            self.constant_intrinsic(key)?
-        } else if key.local() {
-            if key.lifted {
-                self.lifted_body(def, key.args)?
+        let (mut copy, mut hash) =
+            if !key.local() && self.const_fold() && self.intrinsic(def).is_some() {
+                self.constant_intrinsic(key)?
+            } else if key.local() {
+                if key.lifted {
+                    self.lifted_body(def, key.args)?
+                } else {
+                    self.closure_code(key.args)?
+                }
             } else {
-                self.closure_code(key.args)?
-            }
-        } else {
-            let (copy, hash) = self.inline_callee(def)?;
-            let choose = |t, s, a| self.select_choice(t, s, a);
-            let copy = hd_mono::instantiate(pool, self, def, key.args, Cow::Owned(copy), &choose);
-            (copy, hash)
-        };
+                let (copy, hash) = self.inline_callee(def)?;
+                let choose = |t, s, a| self.select_choice(t, s, a);
+                let copy =
+                    hd_mono::instantiate(pool, self, def, key.args, Cow::Owned(copy), &choose);
+                (copy, hash)
+            };
         // A projection left open names a type the caller's bounds may
         // fix, which the call's type already shows; such a copy waits, as
         // does one an opaque result left poison: the call stays.
@@ -2144,6 +2144,16 @@ impl dyn InlineEnv + '_ {
             && !(copy_metadata_fits(&copy) && self.priced(&copy, hd_tir::inline::inlinable))
         {
             return None;
+        }
+        // Expand a structure traversal before applying the same size
+        // and reference checks as for any other concrete instance. A
+        // traversal that did not expand would just rebind its operands.
+        if !key.local() && self.structure_method(def) {
+            let prepared = self.prepare_copy(&mut copy, hash);
+            if prepared == hash && !hd_tir::inline::leaf(&copy) {
+                return None;
+            }
+            hash = prepared;
         }
         let fits = self.fits(key, &copy);
         Some((copy, hash, fits))
@@ -2235,7 +2245,7 @@ impl dyn InlineEnv + '_ {
             }
             // A by-value parameter of a type still open waits for the instance:
             // an erased body cannot bind one in a local.
-            InlineHint::Auto => {
+            InlineHint::Shared | InlineHint::Auto => {
                 self.fits_size(copy, LOCALLY_HOT_THRESHOLD)
                     && self.reference_params(copy, true).is_some()
             }
@@ -2250,17 +2260,12 @@ impl dyn InlineEnv + '_ {
     /// `@inline(.Never)` or `@cold` (`annot.inline.never`), and that does
     /// not call itself. Driven bang calls use this same preparation path,
     /// but only copies with no remaining suspension point may inline.
-    /// Dev builds consider hinted functions, including derived walks;
+    /// Dev builds consider explicitly hinted functions;
     /// release builds consider all functions. `fits` applies the hint's size and
     /// reference policy.
     fn inline_callee(&self, def: DefId) -> Option<(Body, Hash128)> {
         let release = self.memo().is_some();
-        let derived = self.derived_walk(def);
-        let hint = if derived {
-            InlineHint::Auto
-        } else {
-            self.inline_hint(def)
-        };
+        let hint = self.item_hint(def);
         let decorated = matches!(hint, InlineHint::Auto | InlineHint::Always);
         if !(release || decorated)
             || self.intrinsic(def).is_some()
@@ -2280,7 +2285,7 @@ impl dyn InlineEnv + '_ {
         }
         // Any other derived body (a generated `structure facts` or
         // handle factory) keeps its call, which the facts folds read.
-        if body.kind == hd_tir::ir::BodyKind::DeriveInstance && !derived {
+        if body.kind == hd_tir::ir::BodyKind::DeriveInstance && !self.structure_method(def) {
             return None;
         }
         // Defaults that may call other code keep their runtime guard.
@@ -2310,9 +2315,9 @@ impl dyn InlineEnv + '_ {
         };
         let body_fits = match hint {
             InlineHint::Default => self.priced(body, sized),
-            // A derived walk is judged once its calls are copied and
-            // cleaned up (`fits`): as written it is mostly the walk.
-            InlineHint::Auto if derived => hd_tir::inline::copyable(body),
+            // Start bounded shared inputs at the simplified price.
+            // The raw declaration already passed copy_metadata_fits.
+            InlineHint::Shared => hd_tir::inline::copyable(body),
             InlineHint::Auto => fits(LOCALLY_HOT_THRESHOLD),
             InlineHint::Always => hd_tir::inline::copyable(body),
             InlineHint::Never => false,
@@ -2337,19 +2342,51 @@ impl dyn InlineEnv + '_ {
     fn hint(&self, key: Key) -> InlineHint {
         if key.local() {
             InlineHint::Default
-        } else if self.derived_walk(key.def) {
-            InlineHint::Auto
         } else {
-            self.inline_hint(key.def)
+            self.item_hint(key.def)
         }
     }
 
-    /// Whether `def` is a compiler-derived method with no written hint,
-    /// in a release build whose engine asks ([`InlineEnv::derived_inline`]):
-    /// `.Auto`, at its site's [`HINT_THRESHOLD`]. It takes its receiver; a
-    /// generated factory, which takes nothing, is not one.
-    fn derived_walk(&self, def: DefId) -> bool {
-        self.derived_inline()
+    /// Several borrowed addresses can share a caller's frame. Keep
+    /// single-input promotion on its usual path. An escaping reference
+    /// extends a loan and copying a loop can lose its own loop optimizations.
+    /// Cost: linear in the declaration's arity and a metadata-bounded
+    /// tag scan. Check the vector lengths before reading any body rows.
+    fn item_hint(&self, def: DefId) -> InlineHint {
+        let hint = self.inline_hint(def);
+        if hint == InlineHint::Default
+            && self.local_readers()
+            && self.memo().is_some()
+            && self
+                .result(def)
+                .is_some_and(|t| !self.pool().types().has_ref(t))
+            && self.signature(def).is_some_and(|(params, _, _)| {
+                params.len() > 1
+                    && params.iter().all(|&t| {
+                        matches!(
+                            self.pool().get(t),
+                            TyData::Ref {
+                                counted: false,
+                                mutable: false,
+                                ..
+                            }
+                        )
+                    })
+            })
+            && self.checked_body(def).is_some_and(|(body, _)| {
+                copy_metadata_fits(body) && !body.tags.contains(&Tag::Loop)
+            })
+        {
+            InlineHint::Shared
+        } else {
+            hint
+        }
+    }
+
+    /// Only methods need structure preparation. Zero-argument factories
+    /// stay visible to the facts folds.
+    fn structure_method(&self, def: DefId) -> bool {
+        self.local_readers()
             && self.memo().is_some()
             && self.inline_hint(def) == InlineHint::Default
             && self.derived_method(def)
@@ -2493,7 +2530,7 @@ impl dyn InlineEnv + '_ {
         }
         let base = match hint {
             InlineHint::Default | InlineHint::Never => INLINE_THRESHOLD,
-            InlineHint::Auto | InlineHint::Always => HINT_THRESHOLD,
+            InlineHint::Shared | InlineHint::Auto | InlineHint::Always => HINT_THRESHOLD,
         };
         let loops = &topo.get_or_init(|| hd_tir::ir::Topology::new(body)).loop_of;
         let mut frequency = 1u64;

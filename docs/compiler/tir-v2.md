@@ -898,17 +898,26 @@ inline cost model credits a call whose pointer argument is a caller's
 own alloca. This is the wasmtime pipeline's `local_readers` flag, a
 cost policy as LLVM's inliner asks TargetTransformInfo: V8 inlines
 small Wasm calls itself and ran the larger loops 2 to 5% slower, so a V8
-build keeps the call. In a wasmtime build a derived method (a `by
-Structure` template's or derivation's, at one type) with no written hint
-takes `.Auto`, the hinted threshold, judged on its copy once its
-structure walk is copied and cleaned up; one whose walk stays a call
-keeps its call, and generated factories always do. Once the caller's
-folds decide the copy's `holds`, the
-handle record nothing reads goes with its call
-(`structure_specialize::drop_unread_records`, in every release build).
-Derived comparisons and validators measured 97 to 205 and
-serializers 265 to 667. This is the `derived_inline` flag: V8 ran a
-validator copied at eight calls 9% slower. A weakened `&mut` parameter (`&self` called
+build keeps the call.
+
+On wasmtime, `local_readers` also covers a function whose inputs
+are all shared local references, with at least two inputs. It must
+have no loop in the declaration and no reference in its declared
+result. Calls in suspending functions keep their boundary because a
+binding in the suspension frame can heap-box a stack argument.
+A single input keeps the existing promotion path. A copied
+loop can lose hoisting opportunities, and a returned borrow can
+extend a caller's loan. Handwritten and derived functions qualify
+on the same terms. The declaration must fit the metadata limit.
+After specializing structure traversals and simplifying nested calls,
+the copy must fit the candidate ceiling. Each site uses the hinted
+threshold and credits the removed call instruction and penalty,
+as in LLVM's `getCallsiteCost`. The address computations still cost
+their full price. Generated factories remain visible to the facts
+folds. The caller can then drop unread handle records
+(`structure_specialize::drop_unread_records`).
+
+A weakened `&mut` parameter (`&self` called
 through it) is that parameter's reference, and the ownership pass sees
 through the weakening when it decides the parameter's exclusive mode.
 A callee that takes `&mut` keeps its call boundary, with

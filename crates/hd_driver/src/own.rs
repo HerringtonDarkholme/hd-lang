@@ -3175,10 +3175,6 @@ impl InlineEnv for Env<'_> {
         self.run.local_readers
     }
 
-    fn derived_inline(&self) -> bool {
-        self.run.derived_inline
-    }
-
     fn fresh_allocator(&self, def: DefId) -> bool {
         self.p
             .items
