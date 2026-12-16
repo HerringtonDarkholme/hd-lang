@@ -2,7 +2,7 @@
 (module
   (func $json_bytes (result i32)
     ;; 8 |     size_of::[Json]()
-    i32.const 56
+    i32.const 24
   )
   (func $cursor_bytes (result i32)
     ;; 14 |     size_of::[JsonObjectIter]()
@@ -10,6 +10,6 @@
   )
   (func $object_bytes (result i32)
     ;; 11 |     size_of::[JsonObject]()
-    i32.const 48
+    i32.const 12
   )
 )

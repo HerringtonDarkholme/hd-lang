@@ -6,7 +6,7 @@
   (import "fixture" "rt:release_ref'1" (func $rt:release_ref'1 (param i32)))
   (import "fixture" "advance" (func $advance (param i32) (result i32)))
   (import "fixture" "rt:release_ref'2" (func $rt:release_ref'2 (param i32)))
-  (import "fixture" "impl Vm.groups" (func $"impl Vm.groups" (param i32 i32) (result i32 i32 i32 i32 i32 i32 i32 i32)))
+  (import "fixture" "impl Vm.groups" (func $"impl Vm.groups" (param i32 i32) (result i32 i32 i32 i32 i32 i32 i32)))
   (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "tracing" (global $tracing (mut i32)))
@@ -15,20 +15,20 @@
   (func $"impl SearchCursor.next" (param $t0 i32) (result i32) (local $t1 i64) (local $t3 i32) (local $t2 i32) (local $t4 i32) (local $t5 i32) (local $t6 i32)
     ;; (no span)
     local.get $t0
-    i32.load8_u $heap offset=88
+    i32.load8_u $heap offset=80
     if
       i32.const 0
       return
     end
     local.get $t0
-    i32.load $heap offset=84
+    i32.load $heap offset=76
     i32.eqz
     if
       local.get $t0
       local.get $t0
-      i32.load $heap offset=72
+      i32.load $heap offset=64
       local.get $t0
-      i32.load $heap offset=76
+      i32.load $heap offset=68
       i32.const 0
       call $"impl Regex.first_literal_at"
       local.tee $t1
@@ -37,14 +37,14 @@
       if
         local.get $t0
         i32.const 1
-        i32.store8 $heap offset=88
+        i32.store8 $heap offset=80
         i32.const 0
         return
       end
       local.get $t0
-      i32.load $heap offset=72
+      i32.load $heap offset=64
       local.get $t0
-      i32.load $heap offset=76
+      i32.load $heap offset=68
       local.set $t2
       local.tee $t3
       global.get $heap_floor
@@ -54,7 +54,7 @@
         call $retain
       end
       local.get $t0
-      i32.load $heap offset=80
+      i32.load $heap offset=72
       local.set $t4
       local.get $t0
       local.get $t3
@@ -64,7 +64,7 @@
       call $"impl Regex.take"
       local.set $t2
       local.get $t0
-      i32.const 84
+      i32.const 76
       i32.add
       local.tee $t3
       i32.load $heap
@@ -112,7 +112,7 @@
       end
     end
     local.get $t0
-    i32.const 84
+    i32.const 76
     i32.add
     local.tee $t4
     local.set $t2
@@ -143,7 +143,7 @@
     i32.eqz
     if
       local.get $t0
-      i32.load $heap offset=84
+      i32.load $heap offset=76
       local.set $t4
       block
         block
@@ -229,7 +229,7 @@
         end
       end
       local.get $t0
-      i32.const 84
+      i32.const 76
       i32.add
       local.tee $t2
       i32.load $heap
@@ -277,16 +277,16 @@
       end
       local.get $t0
       i32.const 1
-      i32.store8 $heap offset=88
+      i32.store8 $heap offset=80
     end
     local.get $t6
   )
-  (func $next_capture (param $matches i32) (result i32 i32 i32 i32 i32 i32 i32 i32)
+  (func $next_capture (param $matches i32) (result i32 i32 i32 i32 i32 i32 i32)
     ;; 14 |     matches.next()
     local.get $matches
     return_call $"impl Iterator[Captures] for CaptureMatches.next"
   )
-  (func $"impl Iterator[Captures] for CaptureMatches.next" (param $t0 i32) (result i32 i32 i32 i32 i32 i32 i32 i32) (local $t1 i32) (local $t3 i32) (local $t2 i32) (local $t4 i32) (local $t5 i32)
+  (func $"impl Iterator[Captures] for CaptureMatches.next" (param $t0 i32) (result i32 i32 i32 i32 i32 i32 i32) (local $t1 i32) (local $t3 i32) (local $t2 i32) (local $t4 i32)
     ;; (no span)
     local.get $t0
     call $"impl SearchCursor.next"
@@ -299,11 +299,10 @@
       i32.const 0
       i32.const 0
       i32.const 0
-      i32.const 0
       return
     end
     local.get $t0
-    i32.const 84
+    i32.const 76
     i32.add
     local.tee $t1
     local.set $t2
@@ -325,16 +324,43 @@
       local.get $t3
       i32.load $heap
       local.get $t0
-      i32.const 56
-      i32.add
+      i32.load $heap offset=56
+      local.tee $t0
+      local.set $t3
+      block
+        local.get $t3
+        i32.eqz
+        br_if 0
+        local.get $t3
+        i32.const 8
+        i32.sub
+        local.tee $t3
+        i32.load $heap
+        local.tee $t1
+        i32.eqz
+        br_if 0
+        local.get $t3
+        local.get $t1
+        i32.const 1
+        i32.add
+        i32.store $heap
+      end
+      local.get $t0
       call $"impl Vm.groups"
+      local.set $t0
+      local.set $t3
+      local.set $t1
+      local.set $t2
+      local.set $t4
+      local.get $t3
+      local.get $t0
+      local.get $t4
+      local.get $t2
+      local.get $t1
       return
     end
     i32.const 0
-    local.set $t0
-    local.get $t0
-    local.get $t4
-    local.get $t5
+    i32.const 0
     i32.const 0
     i32.const 0
     i32.const 0
@@ -359,7 +385,7 @@
       return
     end
     local.get $t0
-    i32.const 84
+    i32.const 76
     i32.add
     local.tee $t0
     local.set $t1

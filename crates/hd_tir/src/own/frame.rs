@@ -7,15 +7,16 @@
 //!
 //! 1. **Candidates.** A local of the root sub-body, a parameter too but
 //!    not a capture, every `Ref` of whose storage is local
-//!    (`ref_word::LOCAL`) there, in a root with no suspension point; the
-//!    first 64. A parameter's value moves into its slot at entry.
+//!    (`ref_word::LOCAL`) there, in a root with no suspension point,
+//!    however many. A parameter's value moves into its slot at entry.
 //! 2. **Origins.** Per value and local, the candidates it may point into,
 //!    as the checker solves them (`hd_check/src/dep_results.rs`) but over
 //!    this body, where the inliner binds parameters to locals: a `Ref`
 //!    points where its place lies, a read of a reference holds what its
 //!    place holds, a `Store` adds to what its place's locals hold (an
 //!    element's is whatever holds its list, as for a `ListPush` or
-//!    `MapSet`), a
+//!    `MapSet`; through a pointer, only the locals whose type may hold a
+//!    reference, [`note_inert`]), a
 //!    `Break` to its target, and any other value that may hold a reference
 //!    ([`OwnCx::holds_ref`]) or a suspension, which holds what its call's
 //!    arguments held (`ref.dep.suspension`, [`OwnCx::holds_suspension`]),
@@ -177,6 +178,10 @@ pub(crate) struct Tables {
     loans: Vec<(u32, u32, u32)>,
     /// The candidates a use lets escape.
     out: Origins,
+    /// The candidates whose local's type holds no reference and none of
+    /// whose places may become an address ([`note_inert`]): no slot in them
+    /// holds what a store through a pointer writes.
+    inert: Origins,
     /// The candidates the last run found frame locals.
     frame: Origins,
     /// Projected places for a field-liveness query; empty for frame planning.
@@ -657,7 +662,7 @@ fn analyze(
             if !cells && topo.sub[i] != 0 {
                 continue;
             }
-            if t.bad[l] == cells && t.bit[l] == 0 && t.cands.len() < 64 {
+            if t.bad[l] == cells && t.bit[l] == 0 {
                 t.bit[l] = Origins::bit(t.cands.len());
                 t.cands.push(u32_of(l));
             }
@@ -681,6 +686,7 @@ fn analyze(
     }
     index_loans(b, t);
     let mut ops = std::mem::take(&mut t.ops);
+    note_inert(b, cx, t);
     let mut changed = true;
     while changed {
         changed = false;
@@ -690,7 +696,7 @@ fn analyze(
     }
     escape_exits(b, t);
     t.ops = ops;
-    let tracked = Origins::Small(u64::MAX >> (64 - t.cands.len()));
+    let tracked = Origins::below(t.cands.len());
     let frame = tracked.without(&t.out);
     t.frame = frame.clone();
     let mut ops = std::mem::take(&mut t.ops);
@@ -699,12 +705,7 @@ fn analyze(
         let (m, raw) = used_at(b, cx, t, i, &mut ops);
         for k in (m & tracked.clone()).bits() {
             let kind = use_kind(&raw, k);
-            uses(
-                u32_of(i),
-                t.cands[k],
-                frame.clone() & Origins::bit(k) != 0,
-                kind,
-            );
+            uses(u32_of(i), t.cands[k], frame.contains(k), kind);
         }
         if b.tags[i] == Tag::Ref
             && let Some(l) = b.local_in_place(a)
@@ -757,10 +758,24 @@ pub(crate) fn runs_framed(b: &Body, topo: &Topology, cx: &dyn OwnCx) -> bool {
 }
 
 /// Each local's first store and the loop round around it ([`Tables::round`]).
+/// Only a store in the sub-body that declares the local counts: a
+/// closure's store to a local it captures (`base = base + 5` in its body)
+/// assigns the outer local, and may come first in instruction order, as
+/// it does when a pattern binds the local after the closure is lowered.
+///
+/// Cost: one pass over the body, plus a sort of the captures.
 fn rounds(b: &Body, topo: &Topology, t: &mut Tables) {
     let locals = b.local_ty.len();
     fill(&mut t.round, locals, (NONE, NONE));
     fill(&mut t.decl, locals, NONE);
+    let mut captured: Vec<(u32, u32)> = Vec::new();
+    for i in 0..b.len() {
+        if b.tags[i] == Tag::Closure {
+            let sub = b.data[i][0];
+            captured.extend(closure_caps(b, i).map(|(l, _)| (sub, l.raw())));
+        }
+    }
+    captured.sort_stable();
     for i in (0..b.len()).rev() {
         if b.tags[i] != Tag::Store {
             continue;
@@ -768,7 +783,9 @@ fn rounds(b: &Body, topo: &Topology, t: &mut Tables) {
         let Some(l) = b.view(b.data[i][0]).local().map(|l| l as usize) else {
             continue;
         };
-        if b.local_flags[l] & local_flags::PARAM != 0 {
+        if b.local_flags[l] & local_flags::PARAM != 0
+            || captured.binary_search(&(topo.sub[i], u32_of(l))).is_ok()
+        {
             continue;
         }
         t.decl[l] = u32_of(i);
@@ -801,10 +818,12 @@ fn rounds(b: &Body, topo: &Topology, t: &mut Tables) {
 /// `t.envs`, and the bits returned are the frame cells' and their
 /// locals'.
 ///
-/// Cost: one pass to number at most 64 candidates, then a worklist over
-/// the body's transfers: a fact only grows, by at most 64 bits, and each
-/// growth schedules only the transfers that read it, so the work is
-/// O(64 * (instructions + fact reads)), whatever the loop nesting.
+/// Cost: one pass to number the candidates, then a worklist over the
+/// body's transfers: a fact only grows, by at most one bit per
+/// candidate, and each growth schedules only the transfers that read it,
+/// so the work is O(candidates a fact holds * (instructions + fact
+/// reads)), whatever the loop nesting. A fact keeps only its nonzero
+/// words, so independent references cost one bit each.
 fn plan_cells(b: &Body, topo: &Topology, cx: &dyn OwnCx, t: &mut Tables) -> Origins {
     let (n, locals) = (b.len(), b.local_ty.len());
     t.cells = true;
@@ -884,11 +903,7 @@ fn plan_cells(b: &Body, topo: &Topology, cx: &dyn OwnCx, t: &mut Tables) -> Orig
     for copies in [false, true] {
         for i in (0..n).filter(|&i| b.tags[i] == Tag::Closure && topo.sub[i] == 0) {
             for (l, _) in closure_caps(b, i) {
-                if lent[l.idx()].is_some() == copies
-                    && !t.bad[l.idx()]
-                    && t.bit[l.idx()] == 0
-                    && t.cands.len() < 64
-                {
+                if lent[l.idx()].is_some() == copies && !t.bad[l.idx()] && t.bit[l.idx()] == 0 {
                     t.bit[l.idx()] = Origins::bit(t.cands.len());
                     t.cands.push(l.raw());
                 }
@@ -897,7 +912,7 @@ fn plan_cells(b: &Body, topo: &Topology, cx: &dyn OwnCx, t: &mut Tables) -> Orig
         if copies {
             for &(_, l) in &t.coerces {
                 let l = l as usize;
-                if !t.bad[l] && t.bit[l] == 0 && t.cands.len() < 64 {
+                if !t.bad[l] && t.bit[l] == 0 {
                     t.bit[l] = Origins::bit(t.cands.len());
                     t.cands.push(u32_of(l));
                 }
@@ -905,7 +920,7 @@ fn plan_cells(b: &Body, topo: &Topology, cx: &dyn OwnCx, t: &mut Tables) -> Orig
         } else {
             for &(sub, capture) in &b.inlined.shared {
                 let l = b.cap_local[capture as usize];
-                if sub.raw() == 0 && !t.bad[l.idx()] && t.bit[l.idx()] == 0 && t.cands.len() < 64 {
+                if sub.raw() == 0 && !t.bad[l.idx()] && t.bit[l.idx()] == 0 {
                     t.bit[l.idx()] = Origins::bit(t.cands.len());
                     t.cands.push(l.raw());
                 }
@@ -932,6 +947,7 @@ fn plan_cells(b: &Body, topo: &Topology, cx: &dyn OwnCx, t: &mut Tables) -> Orig
     addresses(b, cx, t);
     index_loans(b, t);
     let mut ops = std::mem::take(&mut t.ops);
+    note_inert(b, cx, t);
     t.work = Some(std::cell::RefCell::new(Worklist::new(n, locals)));
     loop {
         let next = t.work.as_mut().and_then(|work| work.get_mut().next());
@@ -944,7 +960,7 @@ fn plan_cells(b: &Body, topo: &Topology, cx: &dyn OwnCx, t: &mut Tables) -> Orig
     t.work = None;
     escape_exits(b, t);
     t.ops = ops;
-    let kept = Origins::Small(u64::MAX >> (64 - t.cands.len())).without(&t.out);
+    let kept = Origins::below(t.cands.len()).without(&t.out);
     // A frame environment is a function value only locals and calls hold:
     // an aggregate's release finds its count through the block that holds
     // it, and a thread's stack is such a block.
@@ -1620,6 +1636,7 @@ fn origin_uses(
     addresses(b, cx, t);
     index_loans(b, t);
     let mut ops = std::mem::take(&mut t.ops);
+    note_inert(b, cx, t);
     t.work = Some(std::cell::RefCell::new(Worklist::new(n, locals)));
     loop {
         let next = t.work.as_mut().and_then(|work| work.get_mut().next());
@@ -1690,7 +1707,7 @@ fn used_at(
 /// How a use reaches candidate `k`, given the candidates `raw` it reaches
 /// through raw addresses alone ([`used_at`]).
 fn use_kind(raw: &Origins, k: usize) -> UseKind {
-    if raw.clone() & Origins::bit(k) != 0 {
+    if raw.contains(k) {
         UseKind::DropOnly
     } else {
         UseKind::Access
@@ -1705,13 +1722,37 @@ fn escape_exits(b: &Body, t: &mut Tables) {
     }
 }
 
-/// Adds `m` to `set`: whether it grew.
+/// Sets [`Tables::inert`] for the numbered candidates: a store through a
+/// pointer that may point into one of them writes a slot that holds a
+/// value of the stored type, and no part of such a candidate's type can
+/// hold a reference or an address. This is the declared-type filter of
+/// points-to sets (Lhotak and Hendren, Spark, CC 2003): without it, every
+/// candidate a list's elements point into would hold every other
+/// element's origins, a clique of candidates squared.
+///
+/// Cost: one type query per candidate.
+fn note_inert(b: &Body, cx: &dyn OwnCx, t: &mut Tables) {
+    let mut inert = Vec::new();
+    for (k, &l) in t.cands.iter().enumerate() {
+        let l = l as usize;
+        if l < b.local_ty.len()
+            && !holds(cx, b.local_ty[l])
+            && t.laddr.get(l).is_none_or(Vec::is_empty)
+        {
+            inert.push(k);
+        }
+    }
+    t.inert = Origins::of_bits(&inert);
+}
+
+/// Adds `m` to `set`: whether it grew. A fact that already holds `m`,
+/// the common case once a fixed point nears, is tested without building
+/// a set.
 fn grow(set: &mut Origins, m: Origins) -> bool {
-    let next = set.clone() | m;
-    if *set == next {
+    if m.is_subset(set) {
         return false;
     }
-    *set = next;
+    *set = set.clone() | m;
     true
 }
 
@@ -2229,8 +2270,17 @@ fn step_val(
         }
         Tag::Store if t.of(w) != 0 => {
             let m = t.of(w);
-            let holders = t.slot_holders(b, a);
-            return t.stored(holders, m);
+            let (direct, holders) = t.slot_holders(b, a);
+            // Only a candidate whose value may hold a reference can hold
+            // what is stored ([`Tables::inert`]). When none of them can,
+            // the slot is elsewhere, and the store keeps its old holders.
+            let typed = holders.without(&t.inert);
+            let holders = if direct.is_some() || !typed.is_empty() {
+                typed
+            } else {
+                holders
+            };
+            return t.stored((direct, holders), m);
         }
         Tag::Store => return false,
         // A capture of a reference is a checker error; one that held it

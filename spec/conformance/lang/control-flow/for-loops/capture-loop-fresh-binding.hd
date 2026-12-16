@@ -54,6 +54,20 @@ tests:
         assert_equal(steps[0](), 11, reason="first iteration again")
         assert_equal(steps[1](), 8, reason="second iteration")
 
+    it("two closures pushed in one round share that round's variable only"):
+        let mut readers: List[fn() -> i32] = []
+        let mut writers: List[fn() -> i32] = []
+        for (base, extra) in [(+1, +5), (2, 6)]:
+            readers.push(fn() -> i32: base)
+            writers.push(fn() -> i32:
+                base = base + extra
+                base
+            )
+        assert_equal(writers[0](), 6, reason="the first round's writer")
+        assert_equal(readers[0](), 6, reason="the first round's reader sees its writer")
+        assert_equal(readers[1](), 2, reason="the second round's variable is its own")
+        assert_equal(writers[1](), 8, reason="the second round's writer starts from 2")
+
     it("a loop over structs captures a copy of each element"):
         let mut points: List[Point] = [Point { x: 1, y: 1 }, Point { x: 2, y: 2 }]
         let mut readers: List[fn() -> i32] = []

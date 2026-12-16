@@ -6,7 +6,8 @@
 # argument only in their result, so the closure's shared `seen` stays a
 # frame cell, as it does when `sum` is called: no count per round.
 # A callee that writes the closure field through its `&mut` keeps the
-# count, and so does a closure pushed onto a list that outlives the round.
+# count. A closure pushed onto a list does not: `seen` is declared outside
+# the loop, and `steps` holds it no longer than the frame does.
 use std.cli.{Args, args}
 use std.meta.inline
 use std.iter.Iterator
@@ -81,7 +82,6 @@ fn kept(rounds: i64) -> void $ Console:
     for step in steps.span().iter():
         total += step(2)
     println("$total $seen")
->   release counted reference (last use)
 
 pub fn main() -> void $ Console + Args:
     rounds := args().get(0).and_then(fn(value): value.parse::[i64]().ok()).unwrap_or(10)

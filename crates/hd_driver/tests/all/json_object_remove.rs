@@ -2,7 +2,6 @@
 use hd_driver::{Goal, Packages, build_packages};
 
 #[test]
-#[ignore = "#3125: object layout allocations increased by forty bytes"]
 fn ordered_object_removal_has_linear_work_for_unique_and_duplicate_keys() -> Result<(), String> {
     let json = &hd_testkit::demote_module_doc(include_str!("../../../../lib/std/encoding/json.hd"));
     let scan = include_str!("programs/json_object_remove/scan_anchor.hd");

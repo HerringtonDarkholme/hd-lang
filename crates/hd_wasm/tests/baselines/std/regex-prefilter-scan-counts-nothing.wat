@@ -265,14 +265,14 @@
     global.get $stack
     global.get $stack_limit
     i32.sub
-    i32.const 96
+    i32.const 88
     i32.lt_u
     if
       call $rt:panic'2
       unreachable
     end
     global.get $stack
-    i32.const 96
+    i32.const 88
     i32.sub
     local.tee $self.cursor.text.1
     global.set $stack
@@ -310,21 +310,17 @@
     local.get $self.cursor.text.1
     i32.load $heap offset=56
     local.get $self.cursor.text.1
-    i32.load $heap offset=60
-    local.get $self.cursor.text.1
     i32.load $heap offset=64
+    local.get $self.cursor.text.1
+    i32.load $heap offset=68
     local.get $self.cursor.text.1
     i32.load $heap offset=72
     local.get $self.cursor.text.1
     i32.load $heap offset=76
     local.get $self.cursor.text.1
-    i32.load $heap offset=80
+    i32.load8_u $heap offset=80
     local.get $self.cursor.text.1
-    i32.load $heap offset=84
-    local.get $self.cursor.text.1
-    i32.load8_u $heap offset=88
-    local.get $self.cursor.text.1
-    i32.const 96
+    i32.const 88
     i32.add
     global.set $stack
     ;; ...

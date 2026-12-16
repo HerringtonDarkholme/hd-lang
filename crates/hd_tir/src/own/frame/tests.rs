@@ -371,8 +371,8 @@ fn closure_chains(width: usize, depth: usize, escape: bool) -> Body {
 }
 
 /// Rule 8's planning moves a closure's environment to the frame when its
-/// value only reaches a call that keeps nothing, at most 64 a body, and
-/// its work is linear in the body: tenfold width or fiftyfold depth
+/// value only reaches a call that keeps nothing, however many a body
+/// has, and its work is linear in the body: tenfold width or fiftyfold depth
 /// multiplies the transfers at most so.
 #[test]
 fn frame_environments_are_planned_in_linear_work_at_width_and_depth() {
@@ -399,12 +399,8 @@ fn frame_environments_are_planned_in_linear_work_at_width_and_depth() {
                 }
             },
         );
-        assert_eq!(
-            flagged(&body),
-            width.min(64),
-            "width {width}, depth {depth}"
-        );
-        assert_eq!(copied.len(), width.min(64));
+        assert_eq!(flagged(&body), width, "width {width}, depth {depth}");
+        assert_eq!(copied.len(), width);
         assert!(
             cx.transfers.get() < 64 * body.len(),
             "linear at width {width}, depth {depth}: {} transfers for {} instructions",
@@ -444,5 +440,76 @@ fn frame_environments_are_planned_in_linear_work_at_width_and_depth() {
         flagged(&again),
         0,
         "only insertion's plan moves an environment"
+    );
+}
+
+/// A list local that `width` pointers lead into, through each of which a
+/// reference into its own cell local is stored, as a pushed box is: each
+/// cell's local has type `cell`. The pointers are call results whose
+/// origins take what the list holds, so each may point into every cell.
+fn stored_elements(width: usize, cell: Ty) -> (Body, u32, Vec<u32>) {
+    let mut b = TirBuilder::new(DefId::from_raw(1), BodyKind::Fn);
+    let root = b.open_block();
+    let list = b.local(LOCAL, Symbol::NONE, 0, NodeIdx::NONE);
+    let initial = call(&mut b, &[], LOCAL);
+    b.set(list, initial, NodeIdx::NONE);
+    let mut cells = Vec::new();
+    for _ in 0..width {
+        let local = b.local(cell, Symbol::NONE, 0, NodeIdx::NONE);
+        let value = call(&mut b, &[], cell);
+        b.set(local, value, NodeIdx::NONE);
+        cells.push(local.raw());
+        let place = b.place(&Place::local(local));
+        let element = b.emit(Tag::Ref, place, ref_word::MUT, COUNTED, NodeIdx::NONE);
+        let place = b.place(&Place::local(list));
+        let lent = b.emit(Tag::Ref, place, ref_word::LOCAL, LOCAL, NodeIdx::NONE);
+        let slot = call(&mut b, &[lent], LOCAL);
+        let place = b.place(&Place {
+            root: crate::ir::PlaceRoot::Ptr(slot),
+            proj: Vec::new(),
+        });
+        b.emit(Tag::Store, place, element.0, Ty::VOID, NodeIdx::NONE);
+    }
+    let place = b.place(&Place::local(list));
+    let read = b.emit(
+        Tag::Read,
+        place,
+        ReadMode::Copy as u32,
+        LOCAL,
+        NodeIdx::NONE,
+    );
+    call(&mut b, &[read], Ty::VOID);
+    let root = b.close_block(root, None, Ty::VOID, NodeIdx::NONE);
+    // ruled out: all blocks are closed and every value has a type.
+    (
+        b.finish(root, &[]).expect("valid stored elements"),
+        list.raw(),
+        cells,
+    )
+}
+
+#[test]
+fn a_store_through_a_pointer_fills_only_locals_whose_type_holds_it() {
+    for width in [100, 1000] {
+        let (body, list, cells) = stored_elements(width, Ty::I32);
+        let topo = Topology::new(&body);
+        let mut t = Tables::default();
+        uses(&body, &topo, &Cx::default(), &mut t, |_, _, _, _| {});
+        let held = |l: u32| t.held[l as usize].bits().count();
+        assert_eq!(held(list), width, "the list holds every stored element");
+        assert!(
+            cells.iter().all(|&l| held(l) == 0),
+            "an `i32` cell holds no reference stored through a pointer"
+        );
+    }
+    // A cell whose type may hold a reference stays a holder.
+    let (body, _, cells) = stored_elements(100, MIXED);
+    let topo = Topology::new(&body);
+    let mut t = Tables::default();
+    uses(&body, &topo, &Cx::default(), &mut t, |_, _, _, _| {});
+    assert!(
+        cells
+            .iter()
+            .all(|&l| t.held[l as usize].bits().count() == 100)
     );
 }
