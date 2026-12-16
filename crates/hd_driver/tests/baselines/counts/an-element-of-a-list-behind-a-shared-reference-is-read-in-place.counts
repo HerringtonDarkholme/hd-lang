@@ -46,12 +46,6 @@ pub fn main() -> void $ Console:
 > app/main/main
 >   release string (last use)
     println("${nested(&grid.cells, 1, 0)} ${bound(&grid.cells, 0, 0)} ${field(&grid, 0, 0)}")
->   retain *mut app.main.Cell (conservative: copy read)
->   release *mut app.main.Cell (last use)
->   retain *mut app.main.Cell (conservative: copy read)
->   release *mut app.main.Cell (last use)
->   retain *mut app.main.Cell (conservative: copy read)
->   release *mut app.main.Cell (last use)
 >   release app.main.Grid (last use)
 >   release string (last use)
     # No other owner keeps a replaced cell alive. Both writes change

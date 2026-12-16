@@ -5,7 +5,8 @@
 # (`ref.excl.shared`). The inner loop writes through `cell` and through
 # `other`, a copy of it. Those writes reach the cells, not the row, so the
 # ownership verifier lets the borrow cross them (#2948). `touch_mut` takes
-# `&mut self` and keeps its count.
+# `&mut self`, and borrows too: each write stores a scalar field, which
+# overwrites no counted word and releases nothing (#3170).
 struct Cell:
     n: usize
 

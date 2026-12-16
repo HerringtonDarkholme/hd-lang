@@ -53,10 +53,10 @@ fn write_between(xs: &mut List[Big], i: usize) -> void:
 
 fn other_index(xs: &mut List[Big], i: usize, j: usize) -> void:
     let mut c = xs[i]
-> app/main/other_index
->   retain app.main.Big [name.0, items] (stored)
     c.a += 1
     xs[j] = c
+> app/main/other_index
+>   retain app.main.Big [name.0, items] (stored)
 >   release app.main.Big [name.0, items] (last use)
 
 fn index_changed(xs: &mut List[Big], i: usize) -> void:
@@ -92,33 +92,32 @@ fn set_in_one_arm(xs: &mut List[Big], i: usize, up: bool) -> void:
 
 fn callee_reads_it(xs: &mut List[Big], i: usize) -> string:
     let mut c = xs[i]
-> app/main/callee_reads_it
->   retain app.main.Big [name.0, items] (stored)
     c.a += 1
     name := first_name(xs)
     xs[i] = c
+> app/main/callee_reads_it
+>   retain app.main.Big [name.0, items] (stored)
 >   release app.main.Big [name.0, items] (last use)
     name
 
 fn read_between(xs: &mut List[Big], i: usize) -> i64:
     let mut c = xs[i]
-> app/main/read_between
->   retain app.main.Big [name.0, items] (stored)
     c.a += 1
     n := xs[i].a
     xs[i] = c
+> app/main/read_between
+>   retain app.main.Big [name.0, items] (stored)
 >   release app.main.Big [name.0, items] (last use)
     n
 
 fn returned_between(xs: &mut List[Big], i: usize, stop: bool) -> void:
     let mut c = xs[i]
-> app/main/returned_between
->   retain app.main.Big [name.0, items] (stored)
     c.a += 1
     if stop:
->   release app.main.Big [name.0, items] (last use)
         return
     xs[i] = c
+> app/main/returned_between
+>   retain app.main.Big [name.0, items] (stored)
 >   release app.main.Big [name.0, items] (last use)
 
 fn lent_then_dropped(b: &mut Big) -> usize:

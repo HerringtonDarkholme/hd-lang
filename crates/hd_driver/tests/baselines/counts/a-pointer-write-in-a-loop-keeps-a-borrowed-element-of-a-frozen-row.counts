@@ -7,7 +7,8 @@
 # (`ref.excl.shared`). The inner loop writes through `cell` and through
 # `other`, a copy of it. Those writes reach the cells, not the row, so the
 # ownership verifier lets the borrow cross them (#2948). `touch_mut` takes
-# `&mut self` and keeps its count.
+# `&mut self`, and borrows too: each write stores a scalar field, which
+# overwrites no counted word and releases nothing (#3170).
 struct Cell:
     n: usize
 
@@ -57,7 +58,8 @@ pub fn main() -> void $ Console:
 # (`ref.excl.shared`). The inner loop writes through `cell` and through
 # `other`, a copy of it. Those writes reach the cells, not the row, so the
 # ownership verifier lets the borrow cross them (#2948). `touch_mut` takes
-# `&mut self` and keeps its count.
+# `&mut self`, and borrows too: each write stores a scalar field, which
+# overwrites no counted word and releases nothing (#3170).
 struct Cell:
     n: usize
 
@@ -78,10 +80,7 @@ impl Grid:
     fn touch_mut(&mut self) -> void:
         for y in 0..self.cells.len():
             for x in 0..self.width:
-> app/main/impl Grid.touch_mut
->   release *mut app.main.Cell (last use)
                 cell := self.cells[y][x]
->   retain *mut app.main.Cell (stored)
                 for d in 0..2:
                     other := cell
                     other.n += d
@@ -104,7 +103,8 @@ pub fn main() -> void $ Console:
 # (`ref.excl.shared`). The inner loop writes through `cell` and through
 # `other`, a copy of it. Those writes reach the cells, not the row, so the
 # ownership verifier lets the borrow cross them (#2948). `touch_mut` takes
-# `&mut self` and keeps its count.
+# `&mut self`, and borrows too: each write stores a scalar field, which
+# overwrites no counted word and releases nothing (#3170).
 struct Cell:
     n: usize
 
@@ -125,10 +125,7 @@ impl Grid:
     fn touch_mut(&mut self) -> void:
         for y in 0..self.cells.len():
             for x in 0..self.width:
-> app/main/impl Grid.touch_mut
->   release *mut app.main.Cell (last use)
                 cell := self.cells[y][x]
->   retain *mut app.main.Cell (stored)
                 for d in 0..2:
                     other := cell
                     other.n += d

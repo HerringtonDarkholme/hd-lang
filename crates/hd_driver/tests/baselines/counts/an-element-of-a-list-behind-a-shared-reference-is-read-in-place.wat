@@ -4,15 +4,15 @@
   (import "fixture" "alloc" (func $alloc (param i32) (result i32)))
   (import "fixture" "rt:new/class-1" (func $rt:new/class-1 (param i32 i32) (result i32)))
   (import "fixture" "impl[T] FromListLiteral[T] for List[T].literal_push[*Cell]" (func $"impl[T] FromListLiteral[T] for List[T].literal_push[*Cell]" (param i32 i32)))
-  (import "fixture" "retain_known" (func $retain_known (param i32)))
-  (import "fixture" "rt:release_ref'1" (func $rt:release_ref'1 (param i32)))
   (import "fixture" "rt:release_spilled" (func $rt:release_spilled (param i32 i32 i32)))
   (import "fixture" "rt:str" (func $rt:str (param i32) (result i32)))
   (import "fixture" "rt:memory_copy/0/0" (func $rt:memory_copy/0/0 (param i32 i32 i32)))
   (import "fixture" "println[string]" (func $"println[string]" (param i32 i32 i32 i32)))
-  (import "fixture" "rt:release_ref'2" (func $rt:release_ref'2 (param i32)))
+  (import "fixture" "rt:release_ref'1" (func $rt:release_ref'1 (param i32)))
   (import "fixture" "release_value[List[*mut Cell]]" (func $"release_value[List[*mut Cell]]" (param i32)))
+  (import "fixture" "retain_known" (func $retain_known (param i32)))
   (import "fixture" "impl[T] List[T].swap[*Cell]" (func $"impl[T] List[T].swap[*Cell]" (param i32 i32 i32)))
+  (import "fixture" "rt:release_ref'2" (func $rt:release_ref'2 (param i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap_floor" (global $heap_floor i32))
@@ -181,30 +181,7 @@
     local.get $t1
     i32.load $heap
     i32.load $heap offset=4
-    local.tee $t1
-    if
-      local.get $t1
-      i32.const 8
-      i32.sub
-      i32.load $heap
-      if
-        local.get $t1
-        call $retain_known
-      end
-    end
-    local.get $t1
     i32.load8_u $heap
-    local.get $t1
-    if
-      local.get $t1
-      i32.const 8
-      i32.sub
-      i32.load $heap
-      if
-        local.get $t1
-        call $rt:release_ref'1
-      end
-    end
     if (result i32)
       i32.const 593 ;; &"true"
       i32.const 4
@@ -231,30 +208,7 @@
     local.get $block'2
     i32.load $heap
     i32.load $heap
-    local.tee $t2
-    if
-      local.get $t2
-      i32.const 8
-      i32.sub
-      i32.load $heap
-      if
-        local.get $t2
-        call $retain_known
-      end
-    end
-    local.get $t2
     i32.load8_u $heap
-    local.get $t2
-    if
-      local.get $t2
-      i32.const 8
-      i32.sub
-      i32.load $heap
-      if
-        local.get $t2
-        call $rt:release_ref'1
-      end
-    end
     if (result i32)
       i32.const 593 ;; &"true"
       i32.const 4
@@ -281,30 +235,7 @@
     local.get $block'2
     i32.load $heap
     i32.load $heap
-    local.tee $t4
-    if
-      local.get $t4
-      i32.const 8
-      i32.sub
-      i32.load $heap
-      if
-        local.get $t4
-        call $retain_known
-      end
-    end
-    local.get $t4
     i32.load8_u $heap
-    local.get $t4
-    if
-      local.get $t4
-      i32.const 8
-      i32.sub
-      i32.load $heap
-      if
-        local.get $t4
-        call $rt:release_ref'1
-      end
-    end
     local.get $block'2
     local.get $block'1
     i32.const 1
@@ -376,7 +307,7 @@
     i32.ge_u
     if
       local.get $t8
-      call $rt:release_ref'2
+      call $rt:release_ref'1
     end
     ;; 41 |     let mut cells: List[*mut Cell] = [box(Cell { alive: true }), box(Cell {})]
     i32.const 16
@@ -548,7 +479,7 @@
     i32.ge_u
     if
       local.get $t4
-      call $rt:release_ref'2
+      call $rt:release_ref'1
     end
     local.get $t0
     i32.const 112
@@ -605,7 +536,7 @@
       i32.load $heap
       if
         local.get $t0
-        call $rt:release_ref'1
+        call $rt:release_ref'2
       end
     end
   )
@@ -677,7 +608,7 @@
       i32.load $heap
       if
         local.get $t1
-        call $rt:release_ref'1
+        call $rt:release_ref'2
       end
     end
     local.get $cells
@@ -700,7 +631,7 @@
       i32.load $heap
       if
         local.get $cell
-        call $rt:release_ref'1
+        call $rt:release_ref'2
       end
     end
   )

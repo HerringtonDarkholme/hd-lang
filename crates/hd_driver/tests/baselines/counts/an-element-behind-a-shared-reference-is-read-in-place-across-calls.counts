@@ -51,6 +51,7 @@ pub fn main() -> void $ Console:
 >   release *mut app.main.Cell (last use)
 == @build: release
 # @dump: counts
+> no count operations
 # @build: dev | release
 # #2948: a `&T` parameter's referent is frozen for the call
 # (`ref.excl.shared`), so a pointer copied out of a row of `self.cells`
@@ -79,10 +80,7 @@ impl Grid:
     fn step_mut(&mut self) -> void:
         for y in 0..self.cells.len():
             for x in 0..self.cells[y].len():
-> app/main/impl Grid.step_mut
->   release *mut app.main.Cell (last use)
                 cell := self.cells[y][x]
->   retain *mut app.main.Cell (stored)
                 next := cell.decide(&self.cells)
                 cell.next = next
 
@@ -93,6 +91,3 @@ pub fn main() -> void $ Console:
     grid.step()
     grid.step_mut()
     println(grid.cells[0][1].next)
-> app/main/main
->   retain *mut app.main.Cell (conservative: copy read)
->   release *mut app.main.Cell (last use)

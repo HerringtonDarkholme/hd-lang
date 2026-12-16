@@ -107,6 +107,9 @@ struct Write {
 #[derive(Clone, Copy)]
 struct Effect {
     reach: bool,
+    /// A `Store` of a value that holds no counted leaf to a field: it
+    /// releases nothing and, in typed storage, overwrites no counted word.
+    trivial: bool,
     may: bool,
     through: u32,
     /// A `CallValue`'s callee read through a local reference, which the
@@ -214,6 +217,8 @@ pub(crate) struct Tables {
     reached: Vec<u64>,
     suspended: Vec<u64>,
     mask: Vec<u64>,
+    /// The bits whose read is one counted address and nothing else.
+    single: Vec<u64>,
     /// Each bit's own walk ([`Tables::source`]), the steps it adds to its
     /// parent's, and how a binding parent is reached.
     walked: Vec<(Source, bool, Option<bool>)>,
@@ -319,6 +324,7 @@ impl Tables {
         };
         let effect = Effect {
             reach: false,
+            trivial: false,
             may: false,
             through: NONE,
             callee: NONE,
@@ -666,6 +672,14 @@ impl Tables {
         // What lives across each of these, which changes a source the
         // solve finds `heap`, exposed or no frame slot's ([`effective`]).
         if e.reach {
+            // A trivial store changes no single counted address read
+            // anywhere: the word is no field of the stored type, and the
+            // store releases nothing that could free what holds it.
+            if e.trivial {
+                for (m, single) in self.mask.iter_mut().zip(&self.single) {
+                    *m &= !single;
+                }
+            }
             // Exclusive mode: a write through one reference parameter's
             // referent reaches no other's. The caller's loans keep a `&mut`
             // from overlapping any other reference it passes, and an
@@ -728,6 +742,7 @@ fn scan(b: &Body, cx: &dyn OwnCx, t: &mut Tables, constructors: &[u32]) {
     let n = b.len();
     let neutral = count_neutral_stores(b, cx);
     wrappers(b, t, constructors);
+    let joins = single_arm_joins(b);
     let recursive = super::RecursiveBindings::new(b);
     let mut ops = std::mem::take(&mut t.ops);
     let mut through = super::promote::ReadThroughUses::default();
@@ -812,6 +827,10 @@ fn scan(b: &Body, cx: &dyn OwnCx, t: &mut Tables, constructors: &[u32]) {
                 Role::Consume => true,
                 // A move question: a callee that borrows the counts still
                 // takes the unique parts, so the value is not read in place.
+                Role::Tail if t.v[v].alias == NONE && joins[i] != NONE => {
+                    t.v[v].alias = joins[i];
+                    false
+                }
                 Role::Tail => moves_value(b, cx, i, op, NONE),
                 Role::Arg(_) => moves_value(b, cx, i, op, NONE),
                 Role::Dropped => false,
@@ -1084,6 +1103,178 @@ fn collapse_aliases(values: &mut [Value], mut visit: impl FnMut()) {
     }
 }
 
+/// Per instruction, the `If` or `Match` whose one producing arm it is: a
+/// `Block` with a tail and no `Break` to it, whose every sibling arm is a
+/// `never` block, so the join's value is that tail. It is
+/// [`Body::scope_forwarders`]' single-producing-exit rule over a join, as
+/// Swift's SIL keeps RC identity through a block argument with one
+/// incoming value: `x := opt.expect(m)` binds the payload the `.Some` arm
+/// reads, and the `.None` arm panics. The tail is a read that does not
+/// move, of a place behind a dereference ([`behind_reads`]): nothing owns
+/// what it reads, so no move could take its count. Where an owner holds
+/// the payload, as `decode(s).expect(m)`'s `Result`, the tail keeps its
+/// move out of it. Cost: linear in the instructions and the arms.
+fn single_arm_joins(b: &Body) -> Vec<u32> {
+    let n = b.len();
+    let mut targeted = vec![false; n];
+    for i in 0..n {
+        if b.tags[i] == Tag::Break
+            && b.data[i][1] != NONE
+            && let Some(&blk) = b.label_inst.get(b.data[i][0] as usize)
+            && let Some(at) = targeted.get_mut(blk as usize)
+        {
+            *at = true;
+        }
+    }
+    let roots = read_roots(b);
+    let behind = behind_reads(b, &roots);
+    let lends = |v: u32| {
+        (v as usize) < n
+            && b.tags[v as usize] == Tag::Read
+            && match roots[v as usize] {
+                ReadRoot::Deref => true,
+                ReadRoot::Owned => false,
+                ReadRoot::Local(l) => behind[l as usize],
+            }
+    };
+    let mut joins = vec![NONE; n];
+    for m in 0..n {
+        let arms = match b.tags[m] {
+            Tag::If => b.record(b.data[m][1]),
+            Tag::Match => b.record(b.data[m][1]).get(1..).unwrap_or(&[]),
+            _ => continue,
+        };
+        if arms.contains(&NONE) {
+            continue;
+        }
+        let mut producing = arms
+            .iter()
+            .filter(|&&a| b.ty[a as usize] != hd_types::Ty::NEVER);
+        if let (Some(&a), None) = (producing.next(), producing.next()) {
+            let a = a as usize;
+            if b.tags[a] == Tag::Block
+                && b.data[a][1] != NONE
+                && !targeted[a]
+                && b.ty[a] == b.ty[m]
+                && lends(b.data[a][1])
+            {
+                joins[a] = u32_of(m);
+            }
+        }
+    }
+    joins
+}
+
+/// Where a walk from a place ends, back through the values it reads: at a
+/// dereference, at a root no read fills, or at all of a binding local.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum ReadRoot {
+    Deref,
+    Owned,
+    Local(u32),
+}
+
+/// [`ReadRoot`] per value, for each `Read` that does not move: one pass in
+/// instruction order, where a read's root value comes first. Cost: linear.
+fn read_roots(b: &Body) -> Vec<ReadRoot> {
+    let mut roots = vec![ReadRoot::Owned; b.len()];
+    for i in 0..b.len() {
+        if b.tags[i] == Tag::Read && b.data[i][1] != ReadMode::Move as u32 {
+            roots[i] = read_root(b, &roots, b.data[i][0]);
+        }
+    }
+    roots
+}
+
+/// The [`ReadRoot`] of place word `w`, given those of the values before.
+fn read_root(b: &Body, roots: &[ReadRoot], w: u32) -> ReadRoot {
+    let p = b.view(w);
+    if p.derefs(b) > 0 {
+        return ReadRoot::Deref;
+    }
+    match p.root {
+        Root::Value(v) => roots.get(v as usize).copied().unwrap_or(ReadRoot::Owned),
+        Root::Local(l) if p.whole() => ReadRoot::Local(l),
+        _ => ReadRoot::Owned,
+    }
+}
+
+/// Per local: some store fills all of it, and every such store fills it
+/// with a read that does not move, of a place behind a dereference, here
+/// or through the values and binding locals it reads ([`read_roots`]). A
+/// cycle of locals reads nothing behind one. Cost: one pass over the
+/// instructions, then each local and each store once, by an explicit
+/// stack.
+fn behind_reads(b: &Body, roots: &[ReadRoot]) -> Vec<bool> {
+    const UNSEEN: u8 = 0;
+    const OPEN: u8 = 1;
+    const YES: u8 = 2;
+    const NO: u8 = 3;
+    let n = b.len();
+    let locals = b.local_ty.len();
+    let mut start = vec![0u32; locals + 1];
+    let whole_store = |i: usize| {
+        (b.tags[i] == Tag::Store && b.view(b.data[i][0]).whole())
+            .then(|| b.local_in_place(b.data[i][0]))
+            .flatten()
+    };
+    for i in 0..n {
+        if let Some(l) = whole_store(i) {
+            start[l.idx() + 1] += 1;
+        }
+    }
+    for l in 0..locals {
+        start[l + 1] += start[l];
+    }
+    let mut fill = start.clone();
+    let mut values = vec![NONE; start[locals] as usize];
+    for i in 0..n {
+        if let Some(l) = whole_store(i) {
+            values[fill[l.idx()] as usize] = b.data[i][1];
+            fill[l.idx()] += 1;
+        }
+    }
+    let mut state = vec![UNSEEN; locals];
+    let mut stack: Vec<(u32, u32)> = Vec::new();
+    for root in 0..locals {
+        if state[root] != UNSEEN {
+            continue;
+        }
+        state[root] = OPEN;
+        stack.push((u32_of(root), start[root]));
+        while let Some(top) = stack.last_mut() {
+            let (l, k) = (top.0, &mut top.1);
+            let end = start[l as usize + 1];
+            let mut result = if start[l as usize] < end { YES } else { NO };
+            let mut descend = None;
+            while result == YES && *k < end {
+                let v = values[*k as usize] as usize;
+                let read = v < n && b.tags[v] == Tag::Read;
+                match if read { roots[v] } else { ReadRoot::Owned } {
+                    ReadRoot::Deref => *k += 1,
+                    ReadRoot::Owned => result = NO,
+                    ReadRoot::Local(m) => match state[m as usize] {
+                        YES => *k += 1,
+                        UNSEEN => {
+                            descend = Some(m);
+                            break;
+                        }
+                        _ => result = NO,
+                    },
+                }
+            }
+            if let Some(m) = descend {
+                state[m as usize] = OPEN;
+                stack.push((m, start[m as usize]));
+                continue;
+            }
+            state[l as usize] = result;
+            stack.pop();
+        }
+    }
+    state.iter().map(|&s| s == YES).collect()
+}
+
 /// Each label's single-producing-exit `Scope`, `NONE` for none. The shared
 /// RC source index proves its result even when loan cleanup follows the
 /// producing `Break`. A read there is used where the `Scope` is.
@@ -1237,8 +1428,14 @@ fn candidates(b: &Body, cx: &dyn OwnCx, t: &mut Tables) {
         &mut t.reached,
         &mut t.suspended,
         &mut t.mask,
+        &mut t.single,
     ] {
         fill(mask, words, 0);
+    }
+    for (bit, f) in t.bits.iter().enumerate() {
+        if cx.single_counted_address(b.ty[f.read as usize]) {
+            t.single[bit / 64] |= 1 << (bit % 64);
+        }
     }
     t.back.arena.words = words;
 }
@@ -1484,6 +1681,7 @@ fn borrowed_callee(b: &Body, cx: &dyn OwnCx, i: usize) -> u32 {
 /// What each instruction writes.
 fn index_writes(b: &Body, cx: &dyn OwnCx, t: &mut Tables) {
     let n = b.len();
+    let silent = silent_reference_ends(b, cx);
     fill(&mut t.write_start, n + 1, 0);
     for i in 0..n {
         let [a, w] = b.data[i];
@@ -1528,6 +1726,9 @@ fn index_writes(b: &Body, cx: &dyn OwnCx, t: &mut Tables) {
         }
         let mutable_ref = tag == Tag::Ref && w & ref_word::MUT != 0;
         let moved = tag == Tag::Read && w == ReadMode::Move as u32;
+        if silent[i] {
+            continue;
+        }
         if mutable_ref || moved || matches!(tag, Tag::Store | Tag::Drop) {
             let p = b.view(a);
             let derefs = match p.root {
@@ -1541,6 +1742,7 @@ fn index_writes(b: &Body, cx: &dyn OwnCx, t: &mut Tables) {
                     _ => true,
                 };
             t.effects[i].through = p.value().unwrap_or(NONE);
+            t.effects[i].trivial = trivial_store(b, cx, i);
             t.effects[i].writer = if t.excl && derefs == 1 {
                 exclusive_writer(b, t, &p)
             } else {
@@ -1566,6 +1768,71 @@ fn index_writes(b: &Body, cx: &dyn OwnCx, t: &mut Tables) {
         }
     }
     t.write_start[n] = u32_of(t.writes.len());
+}
+
+/// Whether instruction `i` is a `Store` of a value that holds no counted
+/// leaf to a field, through no variant: in typed storage it overwrites no
+/// counted word, and it releases nothing, so it changes no read of one
+/// counted address ([`OwnCx::single_counted_address`]) anywhere. The
+/// verifier's invariant 23 lets such a read's borrow cross it by this same
+/// rule.
+pub(crate) fn trivial_store(b: &Body, cx: &dyn OwnCx, i: usize) -> bool {
+    if b.tags[i] != Tag::Store {
+        return false;
+    }
+    let [a, w] = b.data[i];
+    let p = b.view(a);
+    matches!(p.steps(b).last(), Some(Proj::Field(_)))
+        && !p.steps(b).any(|s| matches!(s, Proj::Variant(_)))
+        && b.value_ty(w).is_some_and(|ty| !cx.counted(ty))
+}
+
+/// Per instruction: a `Drop` that empties nothing. It ends a whole value
+/// of a local reference type (`&T`, `&mut T`) that points into a buffer's
+/// room ([`element_room_reads`]) whose room pointer is read behind a
+/// dereference, as `self.nodes[i]` behind `&mut self` is. A local
+/// reference counts nothing (`ref.count.local`): its end releases no count
+/// and runs no hook. Every change to storage behind a dereference is a
+/// write that reaches the heap or a call that may write, which the
+/// derivation already marks, so a read through the reference needs no
+/// other end. MIR's `StorageDead` of a `&T` temporary likewise ends no
+/// borrow of the place it points to. A room a local owns can change by a
+/// move of that local, which reaches nothing, so that reference's end
+/// stays a write. The verifier's invariant 23 reads such a `Drop` as no
+/// write by this same rule. Cost: O(n), and nothing without a candidate.
+pub(crate) fn silent_reference_ends(b: &Body, cx: &dyn OwnCx) -> Vec<bool> {
+    let n = b.len();
+    let mut silent = vec![false; n];
+    let Some(pool) = cx.pool() else { return silent };
+    let candidate = |i: usize| {
+        let p = b.view(b.data[i][0]);
+        match p.root {
+            Root::Value(v)
+                if b.tags[i] == Tag::Drop
+                    && p.whole()
+                    && matches!(
+                        pool.get(b.ty[v as usize]),
+                        hd_types::TyData::Ref { counted: false, .. }
+                    ) =>
+            {
+                Some(v as usize)
+            }
+            _ => None,
+        }
+    };
+    if !(0..n).any(|i| candidate(i).is_some()) {
+        return silent;
+    }
+    let rooms = element_room_reads(b, cx);
+    for (i, at) in silent.iter_mut().enumerate() {
+        if let Some(v) = candidate(i)
+            && let Some(&room) = rooms.get(v)
+            && room != NONE
+        {
+            *at = b.view(b.data[room as usize][0]).derefs(b) > 0;
+        }
+    }
+    silent
 }
 
 fn overlap(a: &[u32], c: &[u32]) -> bool {
@@ -1603,6 +1870,13 @@ impl Backward for Tables {
 
     fn reads(&mut self, b: &Body, x: u32, s: &mut BitArena, live: usize) {
         let tag = b.tags[x as usize];
+        // A store uses its place's root for the address before it writes,
+        // and releases what it overwrites after: its change reaches what
+        // lives after it, not that root's use by the store itself. MIR's
+        // `*p.f = v` likewise ends a use of `p` at the assignment.
+        if tag == Tag::Store {
+            self.change_at(x, tag, s, live);
+        }
         // A read through a binding local uses what it holds.
         if matches!(tag, Tag::Read | Tag::Ref | Tag::Store)
             && let Some(l) = b.view(b.data[x as usize][0]).local()
@@ -1614,7 +1888,9 @@ impl Backward for Tables {
         for &(_, bit) in self.root_uses[k..].iter().take_while(|u| u.0 == x) {
             s.set(live, bit, true);
         }
-        self.change_at(x, tag, s, live);
+        if tag != Tag::Store {
+            self.change_at(x, tag, s, live);
+        }
     }
 }
 
@@ -2291,6 +2567,13 @@ pub(crate) fn rc_sources(b: &Body, cx: &dyn OwnCx) -> Vec<u32> {
 /// [`rc_sources`], counting its work in `visit`: a test bounds each loop.
 fn rc_sources_with(b: &Body, cx: &dyn OwnCx, mut visit: impl FnMut(usize)) -> Vec<u32> {
     let mut sources = b.scope_forwarders(|| visit(1));
+    for (a, &m) in single_arm_joins(b).iter().enumerate() {
+        visit(1);
+        if m != NONE {
+            sources[a] = b.data[a][1];
+            sources[m as usize] = u32_of(a);
+        }
+    }
     let mut shapes = hd_base::HashMap::default();
     let mut fields = Vec::new();
     for (i, source) in sources.iter_mut().enumerate() {
@@ -4097,7 +4380,7 @@ mod aggregate_identity_tests {
                 };
                 let mut work = 0;
                 let sources = rc_sources_with(&b, &cx, |n| work += n);
-                assert_eq!(work, 3 * b.len() + 2 * depth);
+                assert_eq!(work, 4 * b.len() + 2 * depth);
                 assert_eq!(
                     cx.queries.get(),
                     depth,
