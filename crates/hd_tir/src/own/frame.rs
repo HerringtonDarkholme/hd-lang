@@ -758,10 +758,24 @@ pub(crate) fn runs_framed(b: &Body, topo: &Topology, cx: &dyn OwnCx) -> bool {
 }
 
 /// Each local's first store and the loop round around it ([`Tables::round`]).
+/// Only a store in the sub-body that declares the local counts: a
+/// closure's store to a local it captures (`base = base + 5` in its body)
+/// assigns the outer local, and may come first in instruction order, as
+/// it does when a pattern binds the local after the closure is lowered.
+///
+/// Cost: one pass over the body, plus a sort of the captures.
 fn rounds(b: &Body, topo: &Topology, t: &mut Tables) {
     let locals = b.local_ty.len();
     fill(&mut t.round, locals, (NONE, NONE));
     fill(&mut t.decl, locals, NONE);
+    let mut captured: Vec<(u32, u32)> = Vec::new();
+    for i in 0..b.len() {
+        if b.tags[i] == Tag::Closure {
+            let sub = b.data[i][0];
+            captured.extend(closure_caps(b, i).map(|(l, _)| (sub, l.raw())));
+        }
+    }
+    captured.sort_stable();
     for i in (0..b.len()).rev() {
         if b.tags[i] != Tag::Store {
             continue;
@@ -769,7 +783,9 @@ fn rounds(b: &Body, topo: &Topology, t: &mut Tables) {
         let Some(l) = b.view(b.data[i][0]).local().map(|l| l as usize) else {
             continue;
         };
-        if b.local_flags[l] & local_flags::PARAM != 0 {
+        if b.local_flags[l] & local_flags::PARAM != 0
+            || captured.binary_search(&(topo.sub[i], u32_of(l))).is_ok()
+        {
             continue;
         }
         t.decl[l] = u32_of(i);
