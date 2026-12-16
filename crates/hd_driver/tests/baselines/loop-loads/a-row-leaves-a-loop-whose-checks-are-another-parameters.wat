@@ -87,28 +87,10 @@
           i32.load $heap
           i32.const 1
           i32.add
+          local.tee $self'2
           i32.store $heap
     ;; 16 |             if marks[hit] != 1:
-          local.get $value'1
-          local.get $marks
-          i32.load $heap offset=8
-          i32.ge_u
-          if
-            i32.const 159 ;; &"index-out-of-bounds"
-            i32.const 19
-            i32.const 178 ;; &"list index out of bounds"
-            i32.const 24
-            i32.const 0
-            call_indirect $table0 (param i32 i32 i32 i32)
-            unreachable
-          end
-          local.get $marks
-          i32.load $heap
-          local.get $value'1
-          i32.const 4
-          i32.mul
-          i32.add
-          i32.load $heap
+          local.get $self'2
           i32.const 1
           i32.ne
           br_if 2

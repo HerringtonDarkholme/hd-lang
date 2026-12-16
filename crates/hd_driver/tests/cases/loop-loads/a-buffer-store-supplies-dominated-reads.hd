@@ -1,0 +1,13 @@
+# @dump: wat
+# @build: wasmtime release
+# #3172: one check, one element load, one store. Both the comparison
+# and the conditional assignment use the stored value.
+
+pub fn smallest(xs: &mut List[i32], indices: &List[usize]) -> i32:
+    let mut result: i32 = 0
+    for i in 0..indices.len():
+        at := indices[i]
+        xs[at] -= 1
+        if xs[at] < result:
+            result = xs[at]
+    result

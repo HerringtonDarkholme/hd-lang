@@ -322,6 +322,7 @@ pub(super) fn run(b: &mut Body, cx: &dyn super::Cx) -> Result<(), String> {
     let mut kills = vec![0u32; b.len() + 1];
     let mut unscoped_kills = vec![0u32; b.len() + 1];
     let mut decided = Vec::new();
+    let mut reads = super::readback::Available::default();
     let mut hoists: Vec<Hoist> = Vec::new();
     {
         let plain = |i: usize| -> bool {
@@ -409,6 +410,9 @@ pub(super) fn run(b: &mut Body, cx: &dyn super::Cx) -> Result<(), String> {
             {
                 calls.push((e, x));
             }
+            if in_loop && !f.awaits[f.topo.sub[i] as usize] {
+                reads.visit(&lists, i, &kills);
+            }
             if kill {
                 writers.push((e, x));
                 let pointer = !scoped
@@ -483,6 +487,8 @@ pub(super) fn run(b: &mut Body, cx: &dyn super::Cx) -> Result<(), String> {
             }
         }
     }
+    let mut inserts = Vec::new();
+    reads.apply(b, cx, &f.topo, &mut inserts, &mut decided);
     if !decided.is_empty() {
         let no = u32_of(b.consts.len());
         b.consts.push((Ty::BOOL, 0));
@@ -490,8 +496,8 @@ pub(super) fn run(b: &mut Body, cx: &dyn super::Cx) -> Result<(), String> {
             b.data[g as usize][0] = Ref::konst(no).0;
         }
     }
-    if !hoists.is_empty() {
-        hoist_loads(b, cx, &f.topo, hoists)?;
+    if !hoists.is_empty() || !inserts.is_empty() {
+        hoist_loads(b, cx, &f.topo, hoists, inserts)?;
     }
     Ok(())
 }
@@ -503,9 +509,9 @@ fn hoist_loads(
     cx: &dyn super::Cx,
     topo: &Topology,
     hoists: Vec<Hoist>,
+    mut inserts: Vec<hd_tir::own::BatchInsert>,
 ) -> Result<(), String> {
     let n = b.len();
-    let mut inserts = Vec::new();
     for (l, (block, pos), (root, proj), ty, loads) in hoists {
         let local = super::new_local(b, ty, cx.load_name(), b.local_syn[root as usize]);
         let words = hd_tir::ir::Place {
@@ -542,7 +548,7 @@ fn hoist_loads(
 
 /// The operands `[i, n]` of `If` `x` when it is `if i >= n: panic(..)`,
 /// whatever loop holds it.
-fn guard_shape(lists: &Lists<'_>, x: u32) -> Option<[u32; 2]> {
+pub(super) fn guard_shape(lists: &Lists<'_>, x: u32) -> Option<[u32; 2]> {
     let b = lists.b;
     if b.tags[x as usize] != Tag::If {
         return None;

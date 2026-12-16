@@ -31,6 +31,7 @@ mod induction;
 mod load_reuse;
 mod loop_loads;
 mod places;
+mod readback;
 mod signs;
 mod table;
 pub(crate) mod unroll;
