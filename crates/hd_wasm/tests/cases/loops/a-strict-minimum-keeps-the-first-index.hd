@@ -1,0 +1,23 @@
+# @dump: wat
+# @build: wasmtime release std
+# The minimum and its index use the same strict comparison. A tie
+# preserves the old index. The non-strict version takes the last tie.
+pub fn first(xs: &List[i32], seed: i32, n: usize) -> usize:
+    let mut best = seed
+    let mut winner = n
+    for i in 0..n:
+        let x = xs[i]
+        if x < best:
+            best = x
+            winner = i
+    winner
+
+pub fn last(xs: &List[i32], seed: i32, n: usize) -> usize:
+    let mut best = seed
+    let mut winner = n
+    for i in 0..n:
+        let x = xs[i]
+        if x <= best:
+            best = x
+            winner = i
+    winner

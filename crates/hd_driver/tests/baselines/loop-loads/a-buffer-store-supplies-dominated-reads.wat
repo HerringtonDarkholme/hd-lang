@@ -71,13 +71,11 @@
     ;; 11 |         if xs[at] < result:
               local.get $value
               local.get $result
+              local.get $value
+              local.get $result
               i32.lt_s
-              if
-    ;; 12 |             result = xs[at]
-                local.get $value
-                local.set $result
-    ;; 11 |         if xs[at] < result:
-              end
+              select
+              local.set $result
     ;; 8 |     for i in 0..indices.len():
               br 1
             end
@@ -146,13 +144,11 @@
     ;; 11 |         if xs[at] < result:
               local.get $value
               local.get $result
+              local.get $value
+              local.get $result
               i32.lt_s
-              if
-    ;; 12 |             result = xs[at]
-                local.get $value
-                local.set $result
-    ;; 11 |         if xs[at] < result:
-              end
+              select
+              local.set $result
     ;; 8 |     for i in 0..indices.len():
               br 1
             end
