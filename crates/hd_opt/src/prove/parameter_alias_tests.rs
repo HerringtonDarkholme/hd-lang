@@ -9,12 +9,14 @@ const SHARED: Ty = Ty(29_001);
 const MUTABLE: Ty = Ty(29_002);
 const RECORD: Ty = Ty(29_004);
 const RAW: Ty = Ty(29_003);
+const ROOM: Ty = Ty(29_005);
+const BOXED: Ty = Ty(29_006);
 const AT: NodeIdx = NodeIdx::NONE;
 
 struct AliasCx;
 impl Cx for AliasCx {
     fn tracked(&self, ty: Ty) -> bool {
-        matches!(ty, LIST | RAW)
+        matches!(ty, LIST | RAW | BOXED)
     }
     fn load_name(&self) -> Symbol {
         Symbol::NONE
@@ -24,7 +26,7 @@ impl Cx for AliasCx {
     }
     fn ref_target(&self, ty: Ty) -> Option<(Ty, bool)> {
         match ty {
-            SHARED | MUTABLE => Some((LIST, false)),
+            SHARED | MUTABLE | BOXED => Some((LIST, false)),
             RAW => Some((LIST, true)),
             _ => None,
         }
@@ -32,6 +34,9 @@ impl Cx for AliasCx {
     fn field(&self, ty: Ty, field: u32) -> Option<Ty> {
         match (ty, field) {
             (RECORD, 0) => Some(SHARED),
+            (LIST, 2) => Some(Ty::BOOL),
+            (LIST, 3) => Some(ROOM),
+            (LIST, 4) => Some(BOXED),
             (LIST, 0 | 1) | (RECORD, 1) => Some(usize_ty()),
             _ => None,
         }
@@ -55,6 +60,9 @@ impl Cx for AliasCx {
     }
     fn mutable_ref(&self, ty: Ty) -> bool {
         ty == MUTABLE
+    }
+    fn room_pointer(&self, b: &Body, word: u32) -> bool {
+        b.view(word).steps(b).last() == Some(Proj::Field(3))
     }
     fn call_writes(&self, c: &Callee) -> bool {
         !matches!(c, Callee::Item {def, ..} if def.raw()==9)
@@ -214,6 +222,63 @@ fn loop_hoists_only_past_scoped_parameter_writers() {
             .filter(|&i| topo.loop_of[i] != NONE)
             .count();
         assert_eq!(in_loop, usize::from(!writer.scoped()), "{writer:?}");
+    }
+}
+
+#[test]
+fn counted_field_writes_preserve_only_disjoint_shared_scalars() {
+    // The shared formal may point at the same object as the box. Only
+    // a different scalar type gives independence. A second dereference
+    // (field 4) loses the direct-field proof, even for a bool store.
+    for (writers, opaque, expected) in [
+        (&[2][..], false, [false, true, false]),
+        (&[0], false, [true, false, true]),
+        (&[1], false, [true, false, true]),
+        (&[4], false, [true; 3]),
+        (&[0, 2], false, [true; 3]),
+        (&[2], true, [true; 3]),
+    ] {
+        let mut b = TirBuilder::new(DefId::from_raw(1), BodyKind::Fn);
+        let root = b.open_block();
+        let xs = local(&mut b, SHARED);
+        let target = local(&mut b, BOXED);
+        let lp = b.open_loop();
+        let block = b.open_block();
+        for &field in writers {
+            let mut proj = vec![Proj::Deref, Proj::Field(field)];
+            if field == 4 {
+                proj.extend([Proj::Deref, Proj::Field(2)]);
+            }
+            let ty = if field >= 2 { Ty::BOOL } else { usize_ty() };
+            let value = b.const_value(ty, 1);
+            let word = b.place(&Place {
+                root: PlaceRoot::Local(target),
+                proj,
+            });
+            b.emit(Tag::Store, word, value.0, Ty::VOID, AT);
+        }
+        if opaque {
+            write(&mut b, Writer::Opaque);
+        }
+        for (field, ty) in [(1, usize_ty()), (2, Ty::BOOL), (3, ROOM)] {
+            let word = b.place(&Place {
+                root: PlaceRoot::Local(xs),
+                proj: vec![Proj::Deref, Proj::Field(field)],
+            });
+            b.emit(Tag::Read, word, ReadMode::Copy as u32, ty, AT);
+        }
+        let block = b.close_block(block, None, Ty::VOID, AT);
+        b.close_loop(lp, block, Ty::VOID, AT);
+        let root = b.close_block(root, None, Ty::VOID, AT);
+        let mut body = finish(b, root);
+        assert_eq!(loop_loads::run(&mut body, &AliasCx), Ok(()));
+        let topo = Topology::new(&body);
+        let inside = [1, 2, 3].map(|field| {
+            let loads = memory_loads(&body, field);
+            assert_eq!(loads.len(), 1);
+            topo.loop_of[loads[0]] != NONE
+        });
+        assert_eq!(inside, expected, "writers {writers:?}, opaque {opaque}");
     }
 }
 
