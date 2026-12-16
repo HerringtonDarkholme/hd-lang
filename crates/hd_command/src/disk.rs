@@ -267,24 +267,23 @@ pub(crate) enum Kind {
 }
 
 pub(crate) fn kind_of(entry: &std::fs::DirEntry) -> Kind {
-    let Ok(t) = entry.file_type() else {
-        return Kind::Other;
-    };
+    entry_kind(entry).unwrap_or(Kind::Other)
+}
+
+fn entry_kind(entry: &std::fs::DirEntry) -> std::io::Result<Kind> {
+    let t = entry.file_type()?;
     let t = if t.is_symlink() {
-        match std::fs::metadata(entry.path()) {
-            Ok(m) => m.file_type(),
-            Err(_) => return Kind::Other,
-        }
+        std::fs::metadata(entry.path())?.file_type()
     } else {
         t
     };
-    if t.is_dir() {
+    Ok(if t.is_dir() {
         Kind::Dir
     } else if t.is_file() {
         Kind::File
     } else {
         Kind::Other
-    }
+    })
 }
 
 /// The bytes of `path` if it is a regular file (after links), else `None`
@@ -323,13 +322,14 @@ pub fn source_dir(root: &Path) -> String {
 }
 
 fn walk(
+    listing: Listing,
     root: &Path,
     dir: &Path,
     now: std::time::SystemTime,
     out: &mut Vec<SourceEntry>,
 ) -> Result<(), String> {
     let real = std::fs::canonicalize(dir).unwrap_or_else(|_| dir.to_path_buf());
-    walk_below(root, dir, now, out, &mut vec![real])
+    walk_below(listing, root, dir, now, out, &mut vec![real])
 }
 
 /// Lists the sources below `dir`. `open` holds the real paths of the
@@ -337,6 +337,7 @@ fn walk(
 /// above one of them (`src/loop -> ..`) would be walked again forever, so
 /// it is skipped; any other linked directory is walked like a real one.
 fn walk_below(
+    listing: Listing,
     root: &Path,
     dir: &Path,
     now: std::time::SystemTime,
@@ -349,8 +350,10 @@ fn walk_below(
     // cost: per run, one listing per source directory and one `stat` per
     // file: metadata only, no file is opened or read.
     let entries = std::fs::read_dir(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
-    let mut paths: Vec<(PathBuf, Kind)> =
-        entries.flatten().map(|e| (e.path(), kind_of(&e))).collect();
+    let mut paths: Vec<_> = entries
+        .flatten()
+        .map(|e| (e.path(), entry_kind(&e)))
+        .collect();
     paths.sort_stable_by(|a, b| a.0.cmp(&b.0));
     for (p, kind) in paths {
         let name = p
@@ -359,6 +362,15 @@ fn walk_below(
         if name.starts_with('.') || name == "build" {
             continue;
         }
+        let source = p.extension().is_some_and(|x| x == "hd");
+        let kind = match kind {
+            Ok(kind) => kind,
+            // A dangling .hd link must not make a format check look clean.
+            Err(e) if source && listing == Listing::Format => {
+                return Err(format!("{}: {e}", p.display()));
+            }
+            Err(_) => continue,
+        };
         if kind == Kind::Dir {
             let Ok(real) = std::fs::canonicalize(&p) else {
                 continue;
@@ -367,9 +379,9 @@ fn walk_below(
                 continue;
             }
             open.push(real);
-            walk_below(root, &p, now, out, open)?;
+            walk_below(listing, root, &p, now, out, open)?;
             open.pop();
-        } else if kind == Kind::File && p.extension().is_some_and(|x| x == "hd") {
+        } else if kind == Kind::File && source {
             let rel = p
                 .strip_prefix(root)
                 .map_err(|e| e.to_string())?
@@ -718,7 +730,7 @@ fn selected_dependencies(
     let mut deps = Vec::new();
     for &i in &order[1..] {
         let p = &sel.packages[i];
-        let (sources, name) = sources_listed(&p.dir, false)?;
+        let (sources, name) = sources_listed(&p.dir, Listing::Library)?;
         deps.push(DiskPackage {
             name,
             identity: p.identity.clone(),
@@ -1061,15 +1073,28 @@ fn single_file_package(dir: &Path, written: &Path) -> Result<(String, Vec<Diag>)
 /// in a directory of its own is no part of it. A directory without that
 /// layout has every file under it.
 pub fn sources_of(root: &Path) -> Result<(DiskSources, String), String> {
-    sources_listed(root, true)
+    sources_listed(root, Listing::Package)
 }
 
-/// [`sources_of`], with the test root and `tasks` only when `whole`. A
+/// The full package, reporting unresolved source links to the formatter.
+pub(crate) fn format_sources(root: &Path) -> Result<DiskSources, String> {
+    sources_listed(root, Listing::Format).map(|(sources, _)| sources)
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Listing {
+    Library,
+    Package,
+    Format,
+}
+
+/// [`sources_of`], with tests and tasks only for a whole package. A
 /// dependency is used through its library alone: its tests and tasks are
 /// no modules a dependent reaches (`cli.task.no-path`), so its listing
 /// skips them and is partial, keeping their rows in the set's records.
 /// Cost: one `stat` per library file, none per test or task file.
-fn sources_listed(root: &Path, whole: bool) -> Result<(DiskSources, String), String> {
+fn sources_listed(root: &Path, listing: Listing) -> Result<(DiskSources, String), String> {
+    let whole = listing != Listing::Library;
     let package = package_name(root)?;
     let src = source_dir(root);
     let mut files = Vec::new();
@@ -1080,11 +1105,11 @@ fn sources_listed(root: &Path, whole: bool) -> Result<(DiskSources, String), Str
         let dirs = if whole { &["tasks", "tests"][..] } else { &[] };
         for dir in std::iter::once(src.as_str()).chain(dirs.iter().copied()) {
             if root.join(dir).is_dir() {
-                walk(root, &root.join(dir), now, &mut files)?;
+                walk(listing, root, &root.join(dir), now, &mut files)?;
             }
         }
     } else {
-        walk(root, root, now, &mut files)?;
+        walk(listing, root, root, now, &mut files)?;
     }
     let identity = std::fs::canonicalize(root).ok().map(|real| {
         let mut h = hd_base::StableHasher::new("disk-sources");

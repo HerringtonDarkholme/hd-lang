@@ -3,6 +3,7 @@
 //! No other module is read and no type is checked (`cli.fmt.no-check`).
 
 use std::ffi::OsString;
+use std::io::Write as _;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
@@ -65,7 +66,7 @@ pub(crate) fn command(args: &[OsString]) -> ExitCode {
         // once; formatting below reads each selected file once, in order.
         for (root, member) in roots {
             // `cli.fmt.package`: the source root, the test root and `tasks`.
-            let (sources, _) = match disk::sources_of(&root) {
+            let sources = match disk::format_sources(&root) {
                 Ok(sources) => sources,
                 Err(e) => return fail(&e),
             };
@@ -107,20 +108,34 @@ pub(crate) fn command(args: &[OsString]) -> ExitCode {
 /// path of a file that would change and writes nothing (`cli.fmt.check`);
 /// otherwise a changed file is replaced whole, through a temporary file.
 fn format_one(path: &Path, shown: &str, check: bool) -> Result<bool, Vec<Diag>> {
-    let text = std::fs::read_to_string(path)
-        .map_err(|e| vec![Diag::error(None, &format!("{shown}: {e}"))])?;
+    let error = |e: std::io::Error| vec![Diag::error(None, &format!("{shown}: {e}"))];
+    // Resolve the whole path once, including linked parent directories.
+    // Stage beside the file we read so rename preserves every link.
+    let target = hd_run::canonicalize(path).map_err(error)?;
+    let text = std::fs::read_to_string(&target).map_err(error)?;
     let formatted = hd_fmt::format(&text).map_err(|diags| syntax_errors(&text, shown, &diags))?;
     if formatted == text {
         return Ok(false);
     }
     if check {
-        println!("{shown}");
+        let absolute = std::path::absolute(path).map_err(error)?;
+        if hd_run::lexical_path(&absolute) == target {
+            println!("{shown}");
+        } else {
+            println!("{}", target.display());
+        }
         return Ok(true);
     }
-    let temp = path.with_extension("hd.fmt-tmp");
-    std::fs::write(&temp, &formatted)
-        .and_then(|()| std::fs::rename(&temp, path))
-        .map_err(|e| vec![Diag::error(None, &format!("{shown}: {e}"))])?;
+    // The target can have any extension and share a directory with
+    // unrelated files. Never truncate a pre-existing staging path.
+    let temp = target.with_added_extension("fmt-tmp");
+    let mut file = std::fs::File::create_new(&temp).map_err(error)?;
+    let written = file.write_all(formatted.as_bytes());
+    drop(file);
+    if let Err(e) = written.and_then(|()| std::fs::rename(&temp, &target)) {
+        let _ = std::fs::remove_file(&temp);
+        return Err(error(e));
+    }
     Ok(true)
 }
 
