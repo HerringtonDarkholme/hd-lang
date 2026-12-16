@@ -130,6 +130,7 @@ pub mod branch_shapes;
 pub(crate) mod buried;
 pub(crate) mod byte_search;
 mod chains;
+pub(crate) mod fill;
 mod frame;
 mod narrow;
 pub(crate) mod peel;

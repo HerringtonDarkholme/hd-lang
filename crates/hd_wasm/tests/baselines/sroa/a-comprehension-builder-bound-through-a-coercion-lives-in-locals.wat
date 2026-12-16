@@ -105,6 +105,61 @@
       local.set $alignment
     end
     block
+      local.get $t1
+      local.get $n
+      i32.lt_u
+      local.get $t2
+      i64.extend_i32_u
+      local.get $n
+      local.get $t1
+      i32.sub
+      i64.extend_i32_u
+      i64.add
+      local.get $capacity'1
+      i64.extend_i32_u
+      i64.le_u
+      i32.and
+      local.get $t2
+      i64.extend_i32_u
+      local.get $n
+      local.get $t1
+      i32.sub
+      i64.extend_i32_u
+      i64.add
+      i64.const 1
+      i64.mul
+      local.get $alignment
+      i64.extend_i32_u
+      i64.add
+      memory.size $heap
+      i64.extend_i32_u
+      i64.const 16
+      i64.shl
+      i64.lt_u
+      i32.and
+      if
+        local.get $alignment
+        local.get $t2
+        i32.const 1
+        i32.mul
+        i32.add
+        i32.const 1
+        local.get $n
+        local.get $t1
+        i32.sub
+        i32.const 1
+        i32.mul
+        memory.fill $heap
+        local.get $t2
+        local.get $n
+        local.get $t1
+        i32.sub
+        i32.add
+        local.set $t2
+        local.get $n
+        local.set $t1
+        br 1
+      end
       loop
         local.get $t1
         local.get $n

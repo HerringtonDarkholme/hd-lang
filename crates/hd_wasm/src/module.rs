@@ -3936,6 +3936,7 @@ impl Module {
                 if let Some(f) = f {
                     crate::opt::loop_bases(f, &arity);
                     crate::opt::final_blocks_with(f, &arity, || {});
+                    crate::opt::fill::run(f, &mut || {});
                 }
             });
         }

@@ -71,6 +71,61 @@
     local.set $capacity
     ;; 10 |     for i in 0..n:
     block
+      local.get $t1
+      local.get $n
+      i32.lt_u
+      local.get $xs.len
+      i64.extend_i32_u
+      local.get $n
+      local.get $t1
+      i32.sub
+      i64.extend_i32_u
+      i64.add
+      local.get $capacity
+      i64.extend_i32_u
+      i64.le_u
+      i32.and
+      local.get $xs.len
+      i64.extend_i32_u
+      local.get $n
+      local.get $t1
+      i32.sub
+      i64.extend_i32_u
+      i64.add
+      i64.const 8
+      i64.mul
+      local.get $alignment
+      i64.extend_i32_u
+      i64.add
+      memory.size $heap
+      i64.extend_i32_u
+      i64.const 16
+      i64.shl
+      i64.lt_u
+      i32.and
+      if
+        local.get $alignment
+        local.get $xs.len
+        i32.const 8
+        i32.mul
+        i32.add
+        i32.const 0
+        local.get $n
+        local.get $t1
+        i32.sub
+        i32.const 8
+        i32.mul
+        memory.fill $heap
+        local.get $xs.len
+        local.get $n
+        local.get $t1
+        i32.sub
+        i32.add
+        local.set $xs.len
+        local.get $n
+        local.set $t1
+        br 1
+      end
       loop
         local.get $t1
         local.get $n

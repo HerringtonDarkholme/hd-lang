@@ -711,4 +711,119 @@ const cases = [
             assert_eq!(f.origins.as_ref().map(Vec::len), Some(f.body.len()));
         }
     }
+
+    // Parameters: index, limit, length, capacity, buffer. The growth
+    // branch traps so even one incorrectly skipped growth is observable.
+    fn builder(stride: i32, value: i32, read: bool, copies: usize) -> Func {
+        use hd_wasm::testing::module::{HEAP, mem};
+        let mut f = Module::default().func("scan", vec![Val::I32; 5], vec![Val::I32; 3]);
+        let word = mem(HEAP, 0, 2);
+        for _ in 0..copies {
+            for op in [
+                I::Block(Empty),
+                I::Loop(Empty),
+                I::LocalGet(0),
+                I::LocalGet(1),
+                I::I32GeU,
+                I::BrIf(1),
+                I::LocalGet(0),
+                I::I32Const(1),
+                I::I32Add,
+                I::LocalSet(0),
+                I::LocalGet(3),
+                I::LocalGet(2),
+                I::I32LeU,
+                I::If(Empty),
+                I::Unreachable,
+                I::End,
+                I::LocalGet(4),
+                I::LocalGet(2),
+                I::I32Const(stride),
+                I::I32Mul,
+                I::I32Add,
+            ] {
+                f.op(op);
+            }
+            if read {
+                f.op(I::LocalGet(4));
+                f.op(I::I32Load(word));
+                f.op(I::Drop);
+            }
+            for op in [
+                I::I32Const(value),
+                I::I32Store(word),
+                I::LocalGet(2),
+                I::I32Const(1),
+                I::I32Add,
+                I::LocalSet(2),
+                I::Br(0),
+                I::End,
+                I::End,
+            ] {
+                f.op(op);
+            }
+        }
+        for op in [
+            I::LocalGet(0),
+            I::LocalGet(2),
+            I::I32Const(1024),
+            I::I32Load(word),
+        ] {
+            f.op(op);
+        }
+        f
+    }
+
+    #[test]
+    fn bulk_fill_preserves_growth_wrap_and_both_inductions() {
+        let base = builder(4, 0x1212_1212, false, 1);
+        let mut fast = base.clone();
+        assert!(hd_wasm::testing::opt::guarded_fill(&mut fast, &mut || {}));
+        assert!(
+            fast.body
+                .iter()
+                .any(|i| matches!(i, Ins::Op(I::MemoryFill(_))))
+        );
+        node(
+            base,
+            fast,
+            r"
+const cases = [
+ [3,3,0,0,-1], [4,1,1,1,-1], [2,5,1,4,1020], [2,5,1,3,1020],
+ [0,2,0,2,-4], [0,2,-2,-1,1032], [0,1,1,2,-4], [-3,-1,0,2,1024]
+];",
+        );
+    }
+
+    #[test]
+    fn bulk_fill_requires_a_contiguous_write_only_splat() {
+        for mut f in [
+            builder(4, 1, false, 1),
+            builder(8, 0, false, 1),
+            builder(4, 0, true, 1),
+        ] {
+            assert!(!hd_wasm::testing::opt::guarded_fill(&mut f, &mut || {}));
+        }
+    }
+
+    #[test]
+    fn bulk_fill_indexes_growth_arms_once() {
+        for n in [100, 1000] {
+            let mut f = builder(4, -1, false, n);
+            let len = f.body.len();
+            let mut visits = 0;
+            assert!(hd_wasm::testing::opt::guarded_fill(&mut f, &mut || {
+                visits += 1;
+            }));
+            assert_eq!(visits, 2 * len);
+            assert_eq!(
+                f.body
+                    .iter()
+                    .filter(|i| matches!(i, Ins::Op(I::MemoryFill(_))))
+                    .count(),
+                n
+            );
+            assert!(f.body.len() < 3 * len);
+        }
+    }
 }
