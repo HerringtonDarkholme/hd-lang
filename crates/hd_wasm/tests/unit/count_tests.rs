@@ -116,12 +116,19 @@ mod tests {
     }
 
     #[test]
-    fn interior_counts_skip_static_and_stack_addresses_but_keep_heap_calls() {
+    fn interior_counts_use_a_conservative_floor() {
+        check_interior_counts(true);
+        check_interior_counts(false);
+    }
+
+    fn check_interior_counts(stack: bool) {
         use hd_wasm::testing::module::Import;
         use std::io::Write as _;
 
         let mut module = Module::default();
-        let data = module.static_bytes(b"static", 1);
+        // Span a 4 KiB boundary. Without a stack the last byte is
+        // static data immediately below the actual heap start.
+        let data = module.static_bytes(&[7; 4128], 1);
         let mut run = module.func("check", vec![Val::I32], vec![]);
         let retain = Sym::Inst(config().retain);
         let release = Sym::Helper(Helper::ReleaseRef);
@@ -153,11 +160,16 @@ mod tests {
         module.define(entry.clone(), run);
         module.export("check", entry);
 
-        let mut places = module.func("places", vec![], vec![Val::I32; 3]);
+        let mut places = module.func("places", vec![], vec![Val::I32; 4]);
         places.static_addr(data);
-        places.global_get(Global::Stack);
-        places.i32(16);
-        places.op(I::I32Sub);
+        if stack {
+            places.global_get(Global::Stack);
+            places.i32(4096);
+            places.op(I::I32Sub);
+        } else {
+            places.i32(0);
+        }
+        places.global_get(Global::HeapFloor);
         places.global_get(Global::HeapTop);
         let addresses = Sym::Inst(Hash128(2));
         module.define(addresses.clone(), places);
@@ -175,11 +187,14 @@ mod tests {
             }
             const { instance } = await WebAssembly.instantiate(Buffer.concat(chunks), { counts })
             const { places, check } = instance.exports
-            const [data, frame, heap] = places()
-            assert.ok(0 < data && data < frame && frame < heap)
-            for (const addr of [0, data + 1, frame, heap - 1]) check(addr)
+            const [data, frame, floor, heap] = places()
+            assert.equal(floor, heap & ~4095)
+            assert.ok(0 < data && data < floor && floor < heap)
+            if (frame) assert.ok(data < frame && frame < floor)
+            else assert.equal(data + 4128, heap)
+            for (const addr of [0, data + 1, frame, floor - 1]) check(addr)
             assert.deepEqual(calls, [])
-            for (const addr of [heap, heap + 17, -1]) {
+            for (const addr of [floor, heap - 1, heap, heap + 17, -1]) {
                 check(addr)
                 assert.deepEqual(calls.splice(0), [['retain', addr], ['release', addr]])
             }
